@@ -7,7 +7,7 @@ use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::ptr;
-use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
+use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread::{Builder, JoinHandle};
 use windows_sys::Win32::Foundation::HANDLE;
@@ -337,14 +337,18 @@ impl Shell {
     }
 
     pub(super) fn write(&self, bytes: &[u8]) -> Result<(), String> {
-        let live = self.control.0.lock().unwrap();
-        let input = &live.as_ref().ok_or("This terminal has exited.")?.input;
-        input.try_send(bytes.to_vec()).map_err(|error| match error {
-            TrySendError::Full(_) => {
-                "The terminal input queue is full. Try again after it catches up.".into()
-            }
-            TrySendError::Disconnected(_) => "This terminal has exited.".into(),
-        })
+        let input = {
+            let live = self.control.0.lock().unwrap();
+            live.as_ref()
+                .ok_or("This terminal has exited.")?
+                .input
+                .clone()
+        };
+        // A paste can outpace the pipe. Wait for space without holding up resize or close.
+        // Closing the job and ConPTY breaks a blocked pipe write and drops its receiver.
+        input
+            .send(bytes.to_vec())
+            .map_err(|_| "This terminal has exited.".into())
     }
 
     pub(super) fn resize(&self, size: Dimensions) -> Result<(), String> {
@@ -368,3 +372,6 @@ impl Drop for Shell {
         self.close();
     }
 }
+
+#[cfg(test)]
+mod tests;
