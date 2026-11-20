@@ -12,6 +12,8 @@ Select **Review request** to answer the oldest pending request in this workspace
 
 Open a workspace folder to work on a real project. Start two sessions in that folder to share its uncommitted changes. The managed console starts an installed Codex CLI and uses its existing sign-in and permission settings. You can also open a Claude or Grok native terminal or track an existing IDE or terminal by its label and location. The existing host handles its own input and approvals.
 
+Select a terminal in the sidebar or activity display to open its session. The transcript shows that run’s output. **Board messages** shows recent posts addressed to or from the session across tasks in this workspace. Open a post to read its full thread. **Switch session** includes the full workspace roster.
+
 The task board remembers your choice of **Board** or **List**. Open a task in either view to read the thread, address another session, record evidence, or choose **Continue with…**. A managed destination receives the card context as a new turn once it can accept input. A linked destination gives you text to copy. The board stays on disk when a session closes. Closing Century stops its managed Codex processes. Native terminals keep their own lifecycle.
 
 ## Use the board from an agent
@@ -44,7 +46,7 @@ cargo build --locked --release --manifest-path src-tauri/Cargo.toml
 
 The two executables are in `src-tauri/target/release/`. `SPEC.md` describes the IPC, storage, and provider contracts.
 
-The desktop bundles the Libraries.dev Border Beam stylesheet, prerendered Bot Avatars, and the Geist and JetBrains Mono fonts locally. The asset notices appear in `ui/assets/THIRD-PARTY-NOTICES.txt` and beside the portable executable.
+Century’s four original terminal portraits were generated for the app and ship as transparent WebP images in `ui/assets/terminals/`. The desktop also bundles Libraries.dev Border Beam and the Geist and JetBrains Mono fonts. Their notices appear in `ui/assets/THIRD-PARTY-NOTICES.txt` and beside the portable executable.
 
 With Node.js 22 or newer, `node tests/windows/test-century-desktop.mjs --measure` checks the built window, board CLI, scoped approvals, handoffs, and display latency. It starts three offline provider fixtures and tracks nine linked sessions for the timing run. The test records its screenshot and results in a new temporary folder and prints its path. Measure live provider latency separately.
 

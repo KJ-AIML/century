@@ -249,7 +249,7 @@ function paint() {
       paintThread();
     }
   }
-  if (state.dialog?.type === "approval" || state.dialog?.type === "workspaces")
+  if (["approval", "workspaces", "choose-session"].includes(state.dialog?.type))
     paintDialog();
 }
 function paintLogs() {
@@ -500,6 +500,11 @@ async function act(button) {
   }
   if (action === "session" || action === "search-session") {
     openSession(id);
+    return;
+  }
+  if (action === "choose-session") {
+    closeRail();
+    openDialog({type: "choose-session"});
     return;
   }
   if (action === "task" || action === "search-task") {
@@ -924,6 +929,58 @@ async function setup() {
 }
 for (const el of document.querySelectorAll("[data-icon]"))
   el.innerHTML = icon(el.dataset.icon);
+
+function connectTitlebar() {
+  const current = window.__TAURI__?.window?.getCurrentWindow?.();
+  if (!current) return;
+  const controls = $("window-actions");
+  const slot = $("caption-slot");
+  slot.dataset.native = "";
+  const toggle = controls.querySelector('[data-window="maximize"]');
+  let resizeTimer;
+  async function reflectSize() {
+    const maximized = await current.isMaximized();
+    const label = maximized ? "Restore down" : "Maximize";
+    toggle.title = label;
+    toggle.setAttribute("aria-label", label);
+    toggle.innerHTML = icon(maximized ? "restore" : "maximize", 14);
+  }
+  controls.hidden = false;
+  // Modal dialogs make their siblings inert. Keep this one native caption
+  // operable above the top dialog, including when a live update repaints it.
+  if (typeof controls.showPopover === "function") {
+    const followDialog = () => {
+      const host = $("modal").open ? $("modal") : $("sheet").open ? $("sheet") : slot;
+      if (controls.parentElement !== host) {
+        if (controls.matches(":popover-open")) controls.hidePopover();
+        if (host === slot) controls.removeAttribute("popover");
+        else controls.setAttribute("popover", "manual");
+        host.append(controls);
+      }
+      if (host !== slot && !controls.matches(":popover-open")) controls.showPopover();
+    };
+    const changes = new MutationObserver(followDialog);
+    for (const dialog of [$("modal"), $("sheet")])
+      changes.observe(dialog, {attributes:true, attributeFilter:["open"], childList:true});
+  }
+  reflectSize().catch(showError);
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => reflectSize().catch(showError), 90);
+  });
+  controls.addEventListener("click", async event => {
+    const action = event.target.closest("button")?.dataset.window;
+    try {
+      if (action === "minimize") await current.minimize();
+      if (action === "close") await current.close();
+      if (action === "maximize") {
+        await current.toggleMaximize();
+        await reflectSize();
+      }
+    } catch (error) { showError(error); }
+  });
+}
+connectTitlebar();
 document.addEventListener("visibilitychange", () => {
   document.documentElement.toggleAttribute("data-sleep", document.hidden);
   if (!document.hidden) notifyChanged();

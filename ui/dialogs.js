@@ -11,7 +11,7 @@ import {
   noItems,
   time,
 } from "./visuals.js";
-import { workspace, sessions, tasks } from "./views.js";
+import { workspace, sessions, tasks, alphabeticalSessions } from "./views.js";
 
 function title(text) {
   return (
@@ -68,6 +68,14 @@ function shell(d, body) {
 export function dialogContent(s) {
   const d = s.dialog;
   if (!d) return "";
+  if (d.type === "choose-session") {
+    const rows = alphabeticalSessions(s).map(session =>
+      `<button type="button" class="workspace-choice session-choice" data-act="session" data-id="${esc(session.id)}"
+        aria-current="${session.id === s.sessionId}">
+        ${avatar(session.provider, "small")}<span class="row-text"><strong>${esc(session.name)}</strong>
+        <small>${esc(modes[session.mode] || session.provider)}</small></span>${statusPill(session.status)}</button>`).join("");
+    return shell(d, title("Switch session") + '<div class="workspace-list">' + rows + "</div>");
+  }
   if (d.type === "workspaces")
     return shell(
       d,

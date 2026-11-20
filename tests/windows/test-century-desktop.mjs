@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
 import net from "node:net";
@@ -166,6 +167,12 @@ try {
       env,
       windowsHide: true,
     }).trim();
+  async function pointerClick(selector) {
+    const point = await value(`(() => {const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return {x:r.x+r.width/2, y:r.y+r.height/2};})()`);
+    await send("Input.dispatchMouseEvent", {type:"mouseMoved", ...point});
+    await send("Input.dispatchMouseEvent", {type:"mousePressed", button:"left", clickCount:1, ...point});
+    await send("Input.dispatchMouseEvent", {type:"mouseReleased", button:"left", clickCount:1, ...point});
+  }
   await send("Runtime.enable");
   await until(
     () =>
@@ -191,6 +198,42 @@ try {
     }
   }
   await until(() => value("!!document.querySelector('.attention-card[data-active]')"), "Show the sample request");
+  await until(() => value("!document.querySelector('#window-actions').hidden"), "Show the integrated window controls");
+  const restoredWidth = await value("innerWidth");
+  await pointerClick('[data-window="maximize"]');
+  await until(() => value("window.__TAURI__.window.getCurrentWindow().isMaximized()"), "Maximize the real Windows window from its caption button");
+  await until(() => value("document.querySelector('[data-window=maximize]').getAttribute('aria-label') === 'Restore down'"), "Update the restore control");
+  await pointerClick('[data-window="maximize"]');
+  await until(() => value("window.__TAURI__.window.getCurrentWindow().isMaximized().then(v => !v)"), "Restore the real window");
+  await until(() => value("innerWidth === " + restoredWidth + " && document.querySelector('[data-window=maximize]').title === 'Maximize'"),
+    "Finish restoring the WebView geometry before clicking Minimize");
+  const fixtureHandle = Number(execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+    "(Get-Process -Id " + shell.pid + ").MainWindowHandle.ToInt64()"], {windowsHide:true, encoding:"utf8"}).trim());
+  assert.ok(fixtureHandle, "Find the fixture's native window before minimizing");
+  await value("document.querySelector('[data-window=minimize]').addEventListener('click',()=>window.minimizeClicked=true,{once:true})");
+  await pointerClick('[data-window="minimize"]');
+  assert.equal(await value("window.minimizeClicked"), true, "The pointer reached the minimize button");
+  execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `
+    $ErrorActionPreference = 'Stop'
+    Add-Type -Namespace CenturyTest -Name Caption -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr window);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool ShowWindowAsync(System.IntPtr window, int command);
+'@
+    $fixtureWindow = [IntPtr]${fixtureHandle}
+    for ($n=0; $n -lt 20 -and -not [CenturyTest.Caption]::IsIconic($fixtureWindow); $n++) { Start-Sleep -Milliseconds 40 }
+    if (-not [CenturyTest.Caption]::IsIconic($fixtureWindow)) { throw "The test window did not minimize (HWND $fixtureWindow)" }
+    [CenturyTest.Caption]::ShowWindowAsync($fixtureWindow, 9) | Out-Null`], {windowsHide:true});
+  await until(() => value("!document.hidden"), "Bring the minimized test window back");
+  const portraits = await value(`Promise.all(['codex','claude','grok','other'].map(async provider => {
+    const img=new Image(); img.src='assets/terminals/'+provider+'.webp'; await img.decode();
+    const canvas=document.createElement('canvas'); canvas.width=canvas.height=24;
+    const ctx=canvas.getContext('2d'); ctx.drawImage(img,0,0,24,24);
+    const pixels=ctx.getImageData(0,0,24,24).data;
+    return [img.naturalWidth,img.naturalHeight,pixels[3],pixels[(12*24+12)*4+3]];
+  }))`);
+  for (const [width,height,corner,center] of portraits) {
+    assert.equal(width,384); assert.equal(height,384); assert.ok(corner<16 && center>240);
+  }
   const mediaMotion = (preference) => send("Emulation.setEmulatedMedia", {
     features: [{name: "prefers-reduced-motion", value: preference}],
   });
@@ -230,6 +273,23 @@ try {
   assert.match(await value("document.querySelector('.activity-route').textContent"), /Claude.*→.*Grok/);
   await sleep(1300);
   await capture("overview");
+  await pointerClick('.channel[data-id="sample-tests"]');
+  await until(() => value("document.querySelector('#logs')?.dataset.scroll === 'log-sample-tests' && !!document.querySelector('.log-row')"),
+    "Open the terminal transcript from the workspace activity strip");
+  assert.match(await value("document.querySelector('.console-heading').innerText"), /Codex.*Queue tests/s);
+  assert.match(await value("document.querySelector('.console-byline').innerText"), /Waiting/);
+  assert.match(await value("document.querySelector('.hero-terminal').getAttribute('src')"), /terminals\/codex.webp/);
+  await capture("sessions");
+  await pointerClick('.console-board .peer-post');
+  await until(() => value("document.querySelector('#sheet').open && document.querySelector('#thread')?.innerText.includes('deduplicates')"), "Read the full addressed conversation from this session");
+  await until(() => value("document.querySelector('#sheet #window-actions')?.matches(':popover-open')"), "Keep the Windows caption available above the task drawer");
+  assert.equal(await value("document.querySelector('#sheet [data-act=close-sheet]').getBoundingClientRect().top >= 48"), true);
+  await clickWhen('[data-act="close-sheet"]');
+  await clickWhen('.switch-session');
+  await until(() => value("document.querySelector('#modal #window-actions')?.matches(':popover-open')"), "Keep the Windows caption available above the session switcher");
+  await clickWhen('#modal [data-act="session"][data-id="sample-review"]');
+  await until(() => value("document.querySelector('.console-heading h1')?.textContent.includes('Grok')"), "Switch terminal from the full roster");
+  await clickWhen('#nav [data-view="overview"]');
   await mediaMotion("reduce");
   await motionState("off");
   assert.equal(await value("getComputedStyle(document.querySelector('[data-beam]')).animationName"), "none");
@@ -507,6 +567,20 @@ try {
     );
   }
   assert.deepEqual(errors, []);
+  const hit = await value(`(() => {
+    const button=document.querySelector('[data-window=close]');
+    const r=button.getBoundingClientRect(), target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+    return [target?.closest('button')?.dataset.window,document.querySelector('#modal').open,document.querySelector('#sheet').open];
+  })()`);
+  assert.equal(hit[0],"close","The top-level Close control must receive the click: " + JSON.stringify(hit));
+  await value("document.querySelector('[data-window=close]').addEventListener('click',()=>window.captionCloseClicked=true,{once:true})");
+  const closed = once(shell, "exit", {signal:AbortSignal.timeout(12000)});
+  await Promise.race([closed, pointerClick('[data-window="close"]')]);
+  const [exitCode] = await closed.catch(async e => {
+    const diagnostic = await Promise.race([value(`({clicked:!!window.captionCloseClicked, notice:document.querySelector('#notice').textContent, visible:!document.hidden})`),sleep(700).then(()=>"WebView disconnected")]);
+    throw Error("Window close failed: " + JSON.stringify(diagnostic), {cause:e});
+  });
+  assert.equal(exitCode, 0, "The integrated close button shuts down the fixture normally");
   console.log(
     "PASS packaged WebView, native board and approval UI, two same-checkout managed fixtures, one-time scoped resume, linked and managed handoff, cross-process peer inbox. Results " +
       test,

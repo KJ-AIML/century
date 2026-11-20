@@ -92,7 +92,7 @@ export async function measure({
     const target = i % 2 === 0 ? b : a;
     const elapsed = await value(`new Promise((resolve,reject)=>{
       const target=${JSON.stringify(target.id)};
-      const button=document.querySelector('.picker-row[data-id="'+target+'"]');
+      const button=document.querySelector('.rail-peer[data-id="'+target+'"]');
       const timer=setTimeout(()=>reject(Error('Session transcript did not load')),4000);
       const start=performance.now();
       button.click();

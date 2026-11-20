@@ -20,7 +20,7 @@ export const workspace = (s) =>
   s.data.workspaces.find((w) => w.id === s.workspaceId);
 export const sessions = (s) =>
   s.data.sessions.filter((x) => x.workspaceId === s.workspaceId);
-const alphabeticalSessions = (s) => sessions(s).sort((a, b) =>
+export const alphabeticalSessions = (s) => sessions(s).sort((a, b) =>
   a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 export const tasks = (s) =>
   s.data.tasks.filter((x) => x.workspaceId === s.workspaceId);
@@ -128,13 +128,13 @@ export function rail(s) {
               (s.view === "sessions" && s.sessionId === x.id
                 ? "selected"
                 : "") +
-              '" title="' +
+              '" ' + (s.view === "sessions" && s.sessionId === x.id ? 'aria-current="page" ' : "") + 'title="' +
               esc(x.name + " · " + (statuses[x.status] || x.status)) +
-              '"><span class="rail-peer-name">' + esc(x.name) +
+              '">' + avatar(x.provider, "rail-terminal") + '<span class="rail-peer-copy"><span class="rail-peer-name">' + esc(x.name) +
               '</span><span class="rail-peer-state"><i class="light ' +
-              mood(x.status) + '"></i>' + esc(statuses[x.status] || x.status) + "</span></button>",
+              mood(x.status) + '"></i>' + esc(statuses[x.status] || x.status) + "</span></span></button>",
           )
-          .join("")
+          .join("") + (roster.length > 12 ? btn("All " + roster.length + " sessions", "choose-session", {cls:"text-button",tail:"right"}) : "")
       : '<span class="rail-note">No sessions yet</span>',
     crumbs:
       icon("stack", 16) +
@@ -196,9 +196,11 @@ function signalPanel(s, roster) {
       (count === 1 ? "event" : "events") + " in the displayed hour. Open session.";
     return `<button type="button" class="channel" data-act="session" data-id="${esc(session.id)}"
       data-tone="${tone}" data-state="${esc(session.status)}" title="${esc(hint)}" aria-label="${esc(hint)}">
+      <span class="station-body">${avatar(session.provider, "station-terminal")}
+        <span class="channel-caption"><strong class="channel-title">${esc(session.name)}</strong>
+        <small>${esc(task?.title || modes[session.mode] || stateLabel)}</small></span>
+        <span class="channel-open" aria-hidden="true">${icon("right",13)}</span></span>
       <span class="signal-lens" data-readable="${esc(stateLabel)}" aria-hidden="true"><canvas data-session="${esc(session.id)}" data-label="${label}" data-bins="${bins.join(",")}"></canvas><i class="signal-scan"></i></span>
-      <span class="channel-caption"><span class="channel-title"><i class="pilot"></i>${esc(session.name)}<span class="channel-open" aria-hidden="true">${icon("right",12)}</span></span>
-      <small>${esc(task?.title || modes[session.mode] || stateLabel)}</small></span>
     </button>`;
   }).join("");
   return `<section class="monitor" aria-label="Session activity">
@@ -206,7 +208,7 @@ function signalPanel(s, roster) {
     ${roster.length ? `<div class="channels" data-count="${Math.min(3, roster.length)}">${channels}</div>`
       : `<div class="monitor-empty">${icon("terminal", 25)}<strong>No sessions in this checkout</strong>
         <span>Start a session or link an existing terminal to see its activity.</span>${addSession()}</div>`}
-    ${roster.length > 6 ? `<div class="monitor-more">${actionLink("View all " + roster.length + " sessions", "nav", "sessions")}</div>` : ""}
+    ${roster.length > 6 ? `<div class="monitor-more">${actionLink("View all " + roster.length + " sessions", "choose-session")}</div>` : ""}
   </section>`;
 }
 
@@ -344,186 +346,85 @@ export function board(s) {
   return title + tabs + '<div class="kanban">' + columns + '</div>';
 }
 export function sessionsPage(s) {
-  const ss = sessions(s),
-    chosen = ss.find((x) => x.id === s.sessionId);
-  const picker =
-    '<div class="session-picker"><div class="picker-cap">Sessions <span class="count">' +
-    ss.length +
-    "</span></div>" +
-    ss
-      .map(
-        (x) =>
-          '<button class="picker-row ' +
-          (x.id === chosen?.id ? "picked" : "") +
-          '" data-act="session" data-id="' +
-          esc(x.id) +
-          '">' +
-          avatar(x.provider, "small") +
-          '<span class="row-text"><strong>' +
-          esc(x.name) +
-          "</strong><small>" +
-          esc(x.provider) +
-          '</small></span><i class="light ' +
-          mood(x.status) +
-          '"></i></button>',
-      )
-      .join("") +
-    "</div>";
-  let detail;
-  if (!chosen)
-    detail = noItems(
-      "Choose a session",
-      "Its activity, task, and open requests appear here.",
-    );
-  else {
-    const task = namedTask(s, chosen.taskId),
-      pending = requests(s).filter(
-        (q) => q.sessionId === chosen.id && q.runId === chosen.runId,
-      );
-    const canStop =
-      chosen.mode === "managed" &&
-      !["stopped", "failed", "offline"].includes(chosen.status);
-    const canSend =
-      chosen.mode === "managed" && ["ready", "review"].includes(chosen.status);
-    const info =
-      '<div class="session-detail-head">' +
-      avatar(chosen.provider) +
-      '<div class="row-text"><h2>' +
-      esc(chosen.name) +
-      "</h2><small>" +
-      esc(chosen.provider) +
-      " · " +
-      esc(modes[chosen.mode]) +
-      "</small></div>" +
-      statusPill(chosen.status) +
-      (canStop
-        ? btn("Stop", "stop-session", {
-            id: chosen.id,
-            cls: "button compact",
-            glyph: "stop",
-          })
-        : "") +
-      "</div>" +
-      '<div class="session-context"><div>' +
-      icon("folder", 14) +
-      '<span title="' +
-      esc(workspace(s)?.path) +
-      '">' +
-      esc(workspace(s)?.path) +
-      "</span></div>" +
-      (task
-        ? '<button data-act="task" data-id="' +
-          esc(task.id) +
-          '">' +
-          icon("card", 14) +
-          esc(task.title) +
-          icon("right", 11) +
-          "</button>"
-        : "") +
-      "</div>";
-    const composer =
-      chosen.mode === "managed"
-        ? '<form class="composer live-composer" data-form="prompt" data-session="' +
-          esc(chosen.id) +
-          '" data-run="' +
-          esc(chosen.runId) +
-          '"><label class="sr-only" for="prompt">Message this run</label><textarea id="prompt" rows="2" name="text" required maxlength="16000" data-draft="prompt-' +
-          esc(chosen.runId) +
-          '" placeholder="' +
-          (canSend
-            ? "Message this run…"
-            : "This run is " +
-              esc((statuses[chosen.status] || chosen.status).toLowerCase()) +
-              ".") +
-          '"></textarea><div class="compose-foot"><small>Ctrl + Enter to send</small><button class="button primary compact" ' +
-          (!canSend ? "disabled" : "") +
-          ">" +
-          icon("send", 14) +
-          "Send</button></div></form>"
-        : "";
-    detail =
-      info +
-      (chosen.mode === "linked"
-        ? '<div class="linked-locator">' +
-          icon("link") +
-          "<div><small>Original terminal or IDE</small><strong>" +
-          esc(chosen.locator || "Location unavailable") +
-          "</strong></div>" +
-          btn("Copy", "copy-locator", {
-            cls: "button compact",
-            id: chosen.id,
-            glyph: "copy",
-          }) +
-          "</div>"
-        : "") +
-      pending
-        .map(
-          (r) =>
-            '<div class="session-request">' +
-            icon("inbox") +
-            "<span>" +
-            esc(r.label) +
-            "</span>" +
-            btn("Review", "request", {
-              cls: "button review-button",
-              id: r.id,
-            }) +
-            "</div>",
-        )
-        .join("") +
-      '<div class="transcript-cap">' +
-      icon("terminal", 14) +
-      "<span>Session activity</span><small>" +
-      esc(
-        chosen.status === "unknown"
-          ? "Activity unknown"
-          : ago(chosen.updatedAt),
-      ) +
-      '</small></div><div id="logs" class="log-list" data-scroll="log-' +
-      esc(chosen.id) +
-      '"></div>' +
-      composer;
+  const roster = sessions(s);
+  const chosen = roster.find(session => session.id === s.sessionId);
+  const w = workspace(s);
+  if (!chosen) {
+    return head("Sessions", esc(w?.name), addSession()) +
+      '<section class="console-empty">' + noItems("No session selected",
+        roster.length ? "Choose a session in this workspace." : "Start a session or link an existing terminal.") +
+      (roster.length ? btn("Switch session", "choose-session", {cls:"button"}) : "") + '</section>';
   }
-  return (
-    head(
-      "Sessions",
-      icon("folder", 15) +
-        '<span class="mono ellip">' +
-        esc(workspace(s)?.path) +
-        "</span>",
-      addSession(),
-    ) +
-    (ss.length
-      ? '<div class="session-layout panel">' +
-        picker +
-        '<section class="session-detail">' +
-        detail +
-        "</section></div>"
-      : '<div class="panel">' +
-        noItems(
-          "No sessions yet",
-          "Use New session to connect a coding tool in this workspace.",
-        ) +
-        "</div>")
-  );
+  const task = namedTask(s, chosen.taskId);
+  const pending = requests(s).filter(request => request.sessionId === chosen.id && request.runId === chosen.runId);
+  const managed = chosen.mode === "managed";
+  const canStop = managed && !["stopped", "failed", "offline"].includes(chosen.status);
+  const canSend = managed && ["ready", "review"].includes(chosen.status);
+  const stateName = statuses[chosen.status] || chosen.status;
+  const switcher = roster.length > 1
+    ? btn("Switch session", "choose-session", {cls:"button switch-session",tail:"chevrons"})
+    : "";
+  const taskLine = task ? `<button class="console-task" data-act="task" data-id="${esc(task.id)}">
+    ${icon("card",15)}<span>${esc(task.title)}</span>${icon("right",12)}</button>` : "";
+  const locator = chosen.mode === "linked" ? `<div class="linked-locator">${icon("link")}
+    <div><small>Original terminal or IDE</small><strong>${esc(chosen.locator || "Location unavailable")}</strong></div>
+    ${btn("Copy", "copy-locator", {cls:"button compact",id:chosen.id,glyph:"copy"})}</div>` : "";
+  const approvals = pending.map(r => `<div class="session-request">${icon("inbox",17)}
+    <div><small>${r.status === "sending" ? "Awaiting confirmation" : "Needs your review"}</small>
+    <strong>${esc(r.label)}</strong></div>${btn(r.status === "sending" ? "View" : "Review", "request", {
+      cls:"button review-button", id:r.id, tail:"right",
+    })}</div>`).join("");
+  const visibleTasks = new Map(tasks(s).map(t => [t.id, t]));
+  const peerPosts = sortNew(s.data.messages.filter(m =>
+    m.recipientId && (m.recipientId === chosen.id || m.sessionId === chosen.id) && visibleTasks.has(m.taskId))).slice(0, 3);
+  const boardMessages = peerPosts.length ? `<aside class="console-board" aria-label="Board messages for this session">
+    <h2>${icon("chat",17)}Board messages</h2>
+    ${peerPosts.map(m => {
+      const recipient = namedSession(s, m.recipientId);
+      return `<button class="peer-post" data-act="task" data-id="${esc(m.taskId)}">
+        <span class="peer-post-meta">${badge(m.kind)}<time>${esc(ago(m.createdAt))}</time></span>
+        <strong>${esc(visibleTasks.get(m.taskId).title)}</strong><span class="peer-excerpt">${esc(m.body)}</span>
+        <small>${esc(m.author)} ${icon("arrow",11)} ${esc(recipient?.name || "Session")}</small>
+      </button>`;
+    }).join("")}</aside>` : "";
+  const composer = managed ? `<form class="composer live-composer" data-form="prompt"
+    data-session="${esc(chosen.id)}" data-run="${esc(chosen.runId)}">
+    <label class="sr-only" for="prompt">Message this run</label>
+    <textarea id="prompt" name="text" rows="2" required maxlength="16000" data-draft="prompt-${esc(chosen.runId)}"
+      placeholder="${canSend ? "Message this run…" : "This run is " + esc(stateName.toLowerCase()) + "."}"></textarea>
+    <div class="compose-foot"><small>Ctrl + Enter to send</small>
+    <button class="button primary compact" ${canSend ? "" : "disabled"}>${icon("send",14)}Send</button></div></form>` : "";
+  return `<div class="console-page">
+    <header class="console-identity">
+      <div class="console-portrait">${avatar(chosen.provider, "hero-terminal")}</div>
+      <div class="console-heading"><div class="console-byline"><span>${esc(chosen.provider)} · ${esc(modes[chosen.mode] || "Session")}</span>
+        <i aria-hidden="true"></i>${statusPill(chosen.status)}</div>
+        <h1>${esc(chosen.name)}</h1>
+        <div class="console-context">${taskLine}
+          <span class="console-path" title="${esc(w?.path)}">${icon("folder",14)}<span>${esc(w?.path)}</span></span></div>
+      </div><div class="console-actions">${switcher}
+      ${canStop ? btn("Stop run", "stop-session", {id:chosen.id,cls:"text-button",glyph:"stop"}) : ""}</div>
+    </header>
+    ${locator}${approvals}
+    <div class="console-work${boardMessages ? " with-posts" : ""}"><section class="transcript" aria-label="Session transcript">
+      <header class="transcript-cap"><span>${icon("terminal",17)}Transcript</span>
+        <small>${esc(chosen.status === "unknown" ? "Activity unknown" : ago(chosen.updatedAt))}</small></header>
+      <div id="logs" class="log-list" data-scroll="log-${esc(chosen.id)}"></div>${composer}
+    </section>${boardMessages}</div></div>`;
 }
 export function logRows(s) {
   if (s.logFor !== s.sessionId)
     return '<div class="empty compact-empty">Loading session activity…</div>';
   if (!s.logs.length)
     return '<div class="empty compact-empty">No activity recorded for this session.</div>';
-  return s.logs
-    .map(
-      (r) =>
-        '<div class="log-row"><span class="log-meta"><strong>' +
-        esc(r.role) +
-        "</strong><time>" +
-        esc(time(r.createdAt)) +
-        "</time></span><pre>" +
-        esc(r.body) +
-        "</pre></div>",
-    )
-    .join("");
+  return s.logs.map(row => {
+    const role = String(row.role || "system");
+    const speaker = role === "agent" || role === "user";
+    return `<div class="log-row ${speaker ? "log-message" : "log-event"}">
+      <span class="log-mark" aria-hidden="true">${icon(speaker ? (role === "user" ? "send" : "prompt") : "terminal", 14)}</span>
+      <div class="log-entry"><div class="log-meta"><strong>${esc(role)}</strong><time>${esc(time(row.createdAt))}</time></div>
+      <pre>${esc(row.body)}</pre></div></div>`;
+  }).join("");
 }
 export function drawer(s, t) {
   const ss = s.data.sessions.filter((x) => x.workspaceId === t.workspaceId),

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { overview, inbox, board } from "../ui/views.js";
+import { overview, inbox, board, sessionsPage, rail } from "../ui/views.js";
 import { signalFace, signalHistory, bucketMs } from "../ui/signals.js";
 
 const state = {
@@ -43,6 +43,18 @@ assert.match(list, /class="board-list-row" data-act="task" data-id="task"/);
 assert.match(list, /Shared task/);
 assert.match(list, /data-layout="list" aria-pressed="true"/);
 assert.doesNotMatch(list, /class="kanban"/);
+const localConsole = {...state, view:"sessions", sessionId:"a", data:{...state.data, messages:[
+  ...state.data.messages,
+  {taskId:"task", author:"Claude · UI", sessionId:"a", recipientId:null, body:"Unaddressed board note"},
+  {taskId:"foreign-task", author:"External", sessionId:"c", recipientId:"a", body:"Foreign thread"},
+]}};
+const selected = sessionsPage(localConsole);
+assert.match(selected, /src\/data\.rs/);
+assert.match(selected, /Which file\?/);
+assert.match(selected, /class="peer-post" data-act="task" data-id="task"/);
+assert.doesNotMatch(selected, /Unaddressed board note|Foreign thread/);
+assert.match(rail(localConsole).peers, /assets\/terminals\/claude.webp/);
+assert.match(selected, /hero-terminal/);
 state.data.requests = state.data.requests.filter(r => ["sending", "elsewhere"].includes(r.id));
 assert.match(overview(state), /Awaiting confirmation/);
 assert.doesNotMatch(overview(state), /data-beam=/);

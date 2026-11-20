@@ -1,4 +1,7 @@
 const paths = {
+  minimize: '<path d="M4 12h16"/>',
+  maximize: '<rect x="4.5" y="4.5" width="15" height="15" rx="1"/>',
+  restore: '<path d="M8 7V4h12v12h-3"/><rect x="4" y="8" width="12" height="12" rx="1"/>',
   waves: '<path d="M3 13h2m2-5v9m4-13v16m4-13v11m4-8v6m2-4h1"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01" stroke-width="2.8"/>',
   pause: '<path d="M8 5v14m8-14v14" stroke-width="3"/>',
@@ -129,7 +132,7 @@ export function stageName(stage) {
 export function avatar(provider, size = "") {
   const name = { Codex: "codex", Claude: "claude", Grok: "grok" };
   const file = Object.hasOwn(name, provider) ? name[provider] : "other";
-  return '<img class="avatar ' + size + '" src="assets/' + file +
+  return '<img class="avatar ' + size + '" src="assets/terminals/' + file +
     '.webp" width="40" height="40" alt="" aria-hidden="true" draggable="false">';
 }
 export function ago(ts) {
