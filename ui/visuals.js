@@ -1,0 +1,67 @@
+const paths = {
+  overview: '<rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/>',
+  board: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m6-16v16M5.6 8h.8m5.2 0h.8m5.2 0h.8"/>',
+  terminal: '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="m6.5 9 3 3-3 3m5.5 0h4.5"/>',
+  inbox: '<path d="M6.4 4h11.2L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5z"/><path d="M3.5 13h5l1.5 3h4l1.5-3h5"/>',
+  folder: '<path d="M3 7V5.5A1.5 1.5 0 0 1 4.5 4h4L11 7h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm0 2h18"/>',
+  'folder-plus': '<path d="M3 7V5.5A1.5 1.5 0 0 1 4.5 4h4L11 7h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm7 6h6m-3-3v6"/>',
+  chevrons: '<path d="m8 9 4-4 4 4m-8 6 4 4 4-4"/>', down: '<path d="m6 9 6 6 6-6"/>',
+  right: '<path d="m9 6 6 6-6 6"/>', arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
+  plus: '<path d="M12 5v14m-7-7h14"/>', x: '<path d="m6 6 12 12M6 18 18 6"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.8 4.8"/>',
+  menu: '<path d="M3 5h18M3 12h18M3 19h18"/>', link: '<path d="m10 14 4-4m-2-3 2.5-2.5a4.2 4.2 0 0 1 6 6L18 13m-6 4-2.5 2.5a4.2 4.2 0 0 1-6-6L6 11"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/>',
+  check: '<path d="m4 12 5 5L20 6"/>', stop: '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
+  card: '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M7 9h10M7 14h6"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8m-8 3h5"/>',
+  send: '<path d="m4 11 16-7-4 16-4.5-6zM11.5 14 20 4"/>',
+  copy: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 8V3H3v13h5"/>',
+  alert: '<path d="M12 3 2.5 20h19z"/><path d="M12 9v5m0 3h.01"/>',
+  branch: '<circle cx="7" cy="5" r="2"/><circle cx="7" cy="19" r="2"/><circle cx="17" cy="8" r="2"/><path d="M7 7v10m1-3c5 0 9-1 9-4"/>',
+  stack: '<path d="m3 8 9-5 9 5-9 5zm0 4.5 9 5 9-5m-18 4.5 9 5 9-5"/>',
+  activity: '<path d="M2 12h5l3-7 4 14 3-7h5"/>', corner: '<path d="M18 5v11H5m5-5-5 5 5 5"/>',
+  play: '<path d="m7 4 13 8-13 8z"/>', monitor: '<rect x="2.5" y="4.5" width="19" height="13" rx="2"/><path d="M12 18v3m-4 0h8"/>',
+  open: '<path d="M13 4h7v7m0-7L9 15M9 6H4v14h14v-5"/>',
+  dots: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'
+};
+export function icon(name, size = 16) {
+  return '<svg class="glyph" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(paths[name] || paths.card)+'</svg>';
+}
+export function esc(value = '') {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+}
+export const stages = {open:'Open', in_progress:'In progress', review:'In review', done:'Done'};
+export const statuses = {starting:'Starting', ready:'Ready', working:'Working', waiting:'Waiting', review:'Ready to review', offline:'Offline', unknown:'Activity unknown', stopped:'Stopped', failed:'Failed'};
+export const kinds = {note:'Note', question:'Question', reference:'Reference', decision:'Decision', result:'Result', handoff:'Handoff'};
+export const modes = {managed:'Managed', linked:'Linked · read-only', sample:'Sample'};
+const moodMap = {starting:'sky', ready:'green', working:'green', waiting:'amber', review:'lilac', offline:'gray', unknown:'gray', stopped:'gray', failed:'red'};
+export const mood = status => moodMap[status] || 'gray';
+export function statusPill(status) {
+  return '<span class="status '+mood(status)+'"><i class="light"></i>'+esc(statuses[status] || status)+'</span>';
+}
+export function stageName(stage) {
+  return '<span class="stage-name"><i class="stage-mark '+(Object.hasOwn(stages,stage)?stage:'open')+'"></i>'+esc(stages[stage] || stage)+'</span>';
+}
+export function avatar(provider, size = '') {
+  const options = {Codex:['CX','codex'],Claude:['CL','claude'],Grok:['GK','grok'],Other:['AI','other']};
+  const [text, cls] = options[provider] || options.Other;
+  return '<span aria-hidden="true" class="avatar '+cls+' '+size+'">'+text+'</span>';
+}
+export function ago(ts) {
+  const ms = Date.now() - Number(ts);
+  if (!Number.isFinite(ms) || !ts) return '';
+  if (ms < 60000) return 'now';
+  if (ms < 3600000) return Math.floor(ms/60000)+'m ago';
+  if (ms < 86400000) return Math.floor(ms/3600000)+'h ago';
+  return new Date(ts).toLocaleDateString(undefined,{month:'short',day:'numeric'});
+}
+export function time(ts) {
+  return ts ? new Date(ts).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}) : '';
+}
+export function btn(label, action, options = {}) {
+  const {id='', cls='button', glyph='', tail='', attrs='', title=''} = options;
+  return '<button type="button" class="'+cls+'" data-act="'+action+'"'+(id?' data-id="'+esc(id)+'"':'')+(title?' title="'+esc(title)+'"':'')+' '+attrs+'>'+(glyph?icon(glyph):'')+esc(label)+(tail?icon(tail):'')+'</button>';
+}
+export function noItems(title, hint = '') {
+  return '<div class="empty"><strong>'+esc(title)+'</strong>'+(hint?'<p>'+esc(hint)+'</p>':'')+'</div>';
+}
