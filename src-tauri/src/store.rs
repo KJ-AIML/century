@@ -756,7 +756,10 @@ fn open_request(db: &Connection, p: &Value) -> Result<Value> {
             same_workspace(&by_id(db, TASKS, id)?, field(&session, "workspaceId"))?;
             Some(id)
         }
-        None => session["taskId"].as_str(),
+        None if session["mode"] == "sample" && p.get("taskId").is_none() => {
+            session["taskId"].as_str()
+        }
+        None => None,
     };
     let request_id = new_id();
     let t = now();

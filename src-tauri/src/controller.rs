@@ -1,4 +1,6 @@
 mod board;
+#[cfg(test)]
+mod tests;
 use crate::runtime::{RunEvent, Runtime, Sink, SubmitError};
 use crate::store::Store;
 use serde_json::{json, Value};
@@ -95,7 +97,7 @@ impl Controller {
                     }
                     let guide = self.session_guide(&session, None)?;
                     self.runtime
-                        .submit_with_context(id, run, prompt, guide)
+                        .submit_with_context(id, run, prompt, guide, session["taskId"].as_str())
                         .map_err(|e| e.to_string())?;
                 }
                 json!(true)
@@ -224,7 +226,7 @@ impl Controller {
                     store.apply("session.status",json!({"sessionId":id,"runId":run,"status":status}))
                 }
                 RunEvent::Text{role,body} => store.apply("log.add",json!({"sessionId":id,"runId":run,"role":role,"body":body})),
-                RunEvent::Approval{key,label,detail} => store.apply("request.open",json!({"sessionId":id,"runId":run,"providerKey":key,"label":label,"detail":detail})),
+                RunEvent::Approval{key,label,detail,task_id} => store.apply("request.open",json!({"sessionId":id,"runId":run,"providerKey":key,"label":label,"detail":detail,"taskId":task_id})),
                 RunEvent::Resolved{key} => store.apply("request.resolve",json!({"sessionId":id,"runId":run,"providerKey":key})),
             };
             match result {
@@ -339,6 +341,7 @@ impl Controller {
                     field(&session, "runId")?,
                     context,
                     guide,
+                    Some(task_id),
                 ) {
                     Ok(()) => "sent",
                     Err(SubmitError::Rejected(error)) => {

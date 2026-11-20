@@ -239,7 +239,13 @@ fn input_answers_close_the_original_request_once_without_resolving_approvals_or_
             json!({"sessionId":original["id"],"taskId":first["id"]}),
         )
         .unwrap();
-    let approval = request(&store, &original, "logo-check");
+    let approval = store
+        .apply(
+            "request.open",
+            json!({"sessionId":original["id"],"runId":original["runId"],
+        "taskId":first["id"],"providerKey":"logo-check","label":"Check the logo"}),
+        )
+        .unwrap();
     store
         .apply(
             "session.attach",

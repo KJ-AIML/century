@@ -24,6 +24,7 @@ pub enum RunEvent {
         key: String,
         label: String,
         detail: String,
+        task_id: Option<String>,
     },
     Resolved {
         key: String,
@@ -53,7 +54,12 @@ const MAX_FRAME: usize = 16 * 1024 * 1024;
 enum Action {
     Frame(Value),
     End(String),
-    Send(String, Option<String>, Reply),
+    Send {
+        text: String,
+        guide: Option<String>,
+        task_id: Option<String>,
+        reply: Reply,
+    },
     Answer {
         key: String,
         allow: bool,
@@ -196,7 +202,7 @@ impl Runtime {
     }
 
     pub fn submit(&self, session_id: &str, run_id: &str, text: &str) -> Result<(), SubmitError> {
-        self.submit_with_context(session_id, run_id, text, None)
+        self.submit_with_context(session_id, run_id, text, None, None)
     }
 
     pub(crate) fn submit_with_context(
@@ -204,10 +210,14 @@ impl Runtime {
         session_id: &str,
         run_id: &str,
         text: &str,
-        context: Option<String>,
+        guide: Option<String>,
+        task_id: Option<&str>,
     ) -> Result<(), SubmitError> {
-        self.call(session_id, run_id, |reply| {
-            Action::Send(text.to_owned(), context, reply)
+        self.call(session_id, run_id, |reply| Action::Send {
+            text: text.to_owned(),
+            guide,
+            task_id: task_id.map(str::to_owned),
+            reply,
         })
     }
 
@@ -355,8 +365,13 @@ fn drive(rx: mpsc::Receiver<Action>, run: &Run, mut driver: Driver<ChildStdin>, 
         };
         let (result, reply) = match action {
             Action::Frame(frame) => (driver.receive(frame), None),
-            Action::Send(text, context, reply) => (
-                driver.send_with_context(&text, context.as_deref()),
+            Action::Send {
+                text,
+                guide,
+                task_id,
+                reply,
+            } => (
+                driver.send_with_context(&text, guide.as_deref(), task_id.as_deref()),
                 Some(reply),
             ),
             Action::Answer { key, allow, reply } => (driver.answer(&key, allow), Some(reply)),

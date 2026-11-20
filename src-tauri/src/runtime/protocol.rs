@@ -41,6 +41,10 @@ pub(super) struct Driver<W> {
 struct Turn {
     request: String,
     id: Option<String>,
+    // A turn/started notification can arrive before the matching RPC response.
+    // Only the latter proves which local submission owns this provider turn.
+    confirmed: bool,
+    task_id: Option<String>,
     completed_items: HashSet<String>,
 }
 
@@ -104,13 +108,14 @@ impl<W: Write> Driver<W> {
 
     #[cfg(test)]
     pub(super) fn send(&mut self, text: &str) -> Result<(), Failure> {
-        self.send_with_context(text, None)
+        self.send_with_context(text, None, None)
     }
 
     pub(super) fn send_with_context(
         &mut self,
         text: &str,
         context: Option<&str>,
+        task_id: Option<&str>,
     ) -> Result<(), Failure> {
         if text.trim().is_empty() || text.len() > 131_072 {
             return Err(Failure::Invalid(
@@ -140,6 +145,8 @@ impl<W: Write> Driver<W> {
         self.turn = Some(Turn {
             request: id,
             id: None,
+            confirmed: false,
+            task_id: task_id.map(str::to_owned),
             completed_items: HashSet::new(),
         });
         self.text("user", text);
@@ -316,6 +323,7 @@ impl<W: Write> Driver<W> {
                 } else if let Some(turn_id) = frame["result"]["turn"]["id"].as_str() {
                     if let Some(turn) = &mut self.turn {
                         turn.id = Some(turn_id.into());
+                        turn.confirmed = true;
                     }
                 }
             }
@@ -411,6 +419,11 @@ impl<W: Write> Driver<W> {
             key,
             label: label.into(),
             detail: bounded(&lines.join("\n"), 8192),
+            task_id: self
+                .turn
+                .as_ref()
+                .filter(|turn| turn.confirmed)
+                .and_then(|turn| turn.task_id.clone()),
         });
         self.set_status("waiting");
         Ok(())
