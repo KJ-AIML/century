@@ -117,7 +117,13 @@ export function threadRows(s,t) {
   if(!s.thread.length) return noItems('Start the conversation','A question, a decision, or a file reference can live on this card.');
   return s.thread.map(m=>{
     const from=namedSession(s,m.sessionId), to=namedSession(s,m.recipientId);
-    return '<article class="message"><div class="message-meta">'+(from?avatar(from.provider,'tiny'):'<span class="human-initial">'+esc((m.author||'?').charAt(0))+'</span>')+'<strong>'+esc(m.author)+'</strong><time>'+esc(ago(m.createdAt))+'</time></div><div class="message-badges">'+badge(m.kind)+(to?'<span class="to-name">'+icon('arrow',12)+esc(to.name)+'</span>':'')+'</div><p>'+esc(m.body)+'</p></article>';
+    const context=typeof m.handoffContext==='string'?m.handoffContext:'';
+    const delivery={pending:'Pending delivery',sent:'Sent to session',copied:'Prepared to copy',sample:'Sample handoff',failed:'Delivery failed'};
+    const outcome=Object.hasOwn(delivery,m.handoffDelivery)?delivery[m.handoffDelivery]:'Delivery unknown';
+    const details=context?'<details class="handoff-record" data-expand="'+esc(m.id)+'"><summary data-focus="handoff-'+esc(m.id)+'">'+icon('right',13)+'<strong>Handoff context</strong><span>'+esc(outcome)+'</span></summary><pre>'+esc(context)+'</pre></details>':'';
+    const raw=String(m.body||'').trimEnd(), duplicate=context.trimEnd();
+    const body=duplicate&&raw.endsWith(duplicate)?raw.slice(0,-duplicate.length).trimEnd():raw;
+    return '<article class="message"><div class="message-meta">'+(from?avatar(from.provider,'tiny'):'<span class="human-initial">'+esc((m.author||'?').charAt(0))+'</span>')+'<strong>'+esc(m.author)+'</strong><time>'+esc(ago(m.createdAt))+'</time></div><div class="message-badges">'+badge(m.kind)+(to?'<span class="to-name">'+icon('arrow',12)+esc(to.name)+'</span>':'')+'</div>'+(body?'<p>'+esc(body)+'</p>':'')+details+'</article>';
   }).join('');
 }
 export function startupError(error) { return '<div class="start-error">'+icon('terminal',27)+'<h1>Century desktop</h1><p>'+esc(error)+'</p>'+btn('Try again','retry',{cls:'button'})+'</div>'; }

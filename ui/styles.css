@@ -163,6 +163,11 @@ dialog::backdrop{background:rgba(4,6,7,.56)}.modal{width:min(440px,calc(100% - 3
 .message-badges{display:flex;align-items:center;gap:7px;margin:6px 0}.kind{font-size:9px;color:#c0c6c5;background:#2a2e30;padding:1px 5px;border-radius:3px}
 .kind.question{background:#3c3025;color:#e5bd90}.kind.result{background:#29392d;color:#bbd9bd}.kind.decision,.kind.handoff{background:#332d3d;color:#cdbde1}
 .to-name{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:10px}.message p{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}
+.handoff-record{margin-top:8px;border:1px solid var(--line);border-radius:5px;background:#151719}
+.handoff-record summary{display:flex;align-items:center;gap:6px;padding:7px 8px;cursor:pointer;font-size:11px}
+.handoff-record summary::-webkit-details-marker{display:none}.handoff-record summary strong{font-weight:550}
+.handoff-record summary>span:last-child{margin-left:auto;color:var(--muted);font-size:10px}
+.handoff-record[open] summary .glyph{transform:rotate(90deg)}.handoff-record pre{border-top:1px solid var(--line);margin:0;padding:9px;font:11px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:32vh;overflow:auto}
 .card-composer{background:#17191b;padding:12px 20px 16px}.recipient{min-width:0}.recipient select{max-width:150px}.sheet .empty{padding-left:0}
 .search-input{display:flex;gap:8px;align-items:center;padding:0 10px;background:#111315;border:1px solid var(--line-hi);border-radius:6px;color:var(--muted)}.search-input input{border:none;background:transparent;outline:0}
 .search-input:focus-within{border-color:var(--mint)}.search-results{max-height:45vh;overflow:auto}.search-results h3{font:10px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:15px 6px 5px}

@@ -8,7 +8,7 @@ let saved={};
 try { saved=JSON.parse(localStorage.getItem('century-desk-view')||'{}')||{}; } catch {}
 const views={overview,inbox,board,sessions:sessionsPage};
 const state={data:emptyData,workspaceId:saved.workspaceId||'',view:Object.hasOwn(views,saved.view)?saved.view:'overview',sessionId:saved.sessionId||'',taskId:'',dialog:null,logs:[],thread:[],logFor:'',threadFor:'',loaded:false};
-const drafts=new Map(), locks=new Set();
+const drafts=new Map(), locks=new Set(), expandedHandoffs=new Set();
 let unlisten, activeRefresh, refreshAgain=false, refreshTimer, noticeTimer, detailGeneration=0, lastSnapshot='', dueMinute=-1;
 
 function saveView(){ try {localStorage.setItem('century-desk-view',JSON.stringify({workspaceId:state.workspaceId,view:state.view,sessionId:state.sessionId}));} catch {} }
@@ -27,7 +27,7 @@ function showError(err) {
 function rememberFocus(el) {
   if(!el || el===document.body) return null;
   if(el.id) return '#'+CSS.escape(el.id);
-  const parts=['draft','act','id','view','change','task','run','allow','mode','stage'].filter(k=>el.dataset?.[k]!==undefined).map(k=>'[data-'+k+'="'+CSS.escape(el.dataset[k])+'"]');
+  const parts=['draft','focus','act','id','view','change','task','run','allow','mode','stage'].filter(k=>el.dataset?.[k]!==undefined).map(k=>'[data-'+k+'="'+CSS.escape(el.dataset[k])+'"]');
   if(parts.length) return el.tagName.toLowerCase()+parts.join('');
   if(el.name) return el.tagName.toLowerCase()+'[name="'+CSS.escape(el.name)+'"]';
   return null;
@@ -37,7 +37,12 @@ function patch(node, html) {
   const active=node.contains(document.activeElement)?document.activeElement:null, focus=rememberFocus(active);
   const selection=active&&typeof active.selectionStart==='number'?[active.selectionStart,active.selectionEnd]:null;
   const offsets=new Map([...node.querySelectorAll('[data-scroll]')].map(el=>[el.dataset.scroll,[el.scrollTop,el.scrollHeight-el.clientHeight-el.scrollTop<4,el.scrollLeft]]));
+  for(const detail of node.querySelectorAll('details[data-expand]')) {
+    if(detail.open)expandedHandoffs.add(detail.dataset.expand);
+    else expandedHandoffs.delete(detail.dataset.expand);
+  }
   node.innerHTML=html;node._html=html;
+  for(const detail of node.querySelectorAll('details[data-expand]'))detail.open=expandedHandoffs.has(detail.dataset.expand);
   for(const input of node.querySelectorAll('[data-draft]')) if(drafts.has(input.dataset.draft)) {
     const value=drafts.get(input.dataset.draft);
     if(input.tagName!=='SELECT'||[...input.options].some(o=>o.value===value))input.value=value;
@@ -48,7 +53,10 @@ function patch(node, html) {
   if(focus){const restored=node.querySelector(focus);if(restored) {restored.focus({preventScroll:true});if(selection&&typeof restored.setSelectionRange==='function')restored.setSelectionRange(...selection);}}
   return true;
 }
-function notifyChanged(){clearTimeout(refreshTimer);refreshTimer=setTimeout(()=>refresh().catch(showError),65);}
+function notifyChanged(){
+  if(refreshTimer||document.hidden)return;
+  refreshTimer=setTimeout(()=>{refreshTimer=null;refresh().catch(showError);},60);
+}
 function ensureSelected() {
   if(!workspace(state)) state.workspaceId=state.data.workspaces[0]?.id||'';
   if(!sessions(state).some(x=>x.id===state.sessionId)) state.sessionId=sessions(state)[0]?.id||'';
@@ -288,7 +296,10 @@ document.addEventListener('keydown',e=>{
 async function setup() {
   if(!canInvoke()){patch($('page'),startupError('Open Century.exe to use this workspace.'));return;}
   try{
-    if(!unlisten&&window.__TAURI__.event?.listen)unlisten=await window.__TAURI__.event.listen('century-changed',notifyChanged);
+    if(!unlisten&&window.__TAURI__.event?.listen){
+      try{unlisten=await window.__TAURI__.event.listen('century-changed',notifyChanged);}
+      catch{announce('Live updates are unavailable. Checking for changes every few seconds.');}
+    }
     await refresh();
   }catch(err){if(!state.loaded)patch($('page'),startupError(detailError(err)));else showError(err);}
 }
