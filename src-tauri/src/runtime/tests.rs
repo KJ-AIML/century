@@ -179,6 +179,43 @@ fn turn_completion_publishes_final_text_once_and_allows_next_turn() {
 }
 
 #[test]
+fn failed_and_rejected_turns_show_the_diagnostic_for_review_and_allow_retry() {
+    let mut fixture = Fixture::new("thread");
+    fixture.start_turn("first");
+    fixture.driver.receive(json!({
+        "method":"turn/completed","params":{"threadId":"thread","turn":{"id":"first","status":"failed",
+        "error":{"message":"The test directory was unavailable."}}}
+    })).unwrap();
+    fixture.driver.send("Try the test again.").unwrap();
+    fixture
+        .driver
+        .receive(json!({
+            "id":"century/turn/2","error":{"code":-32000,"message":"Could not start the retry."}
+        }))
+        .unwrap();
+    let events = fixture.events.lock().unwrap();
+    for diagnostic in [
+        "The test directory was unavailable.",
+        "Could not start the retry.",
+    ] {
+        assert!(events.windows(2).any(|pair| {
+            pair[0]
+                == RunEvent::Text {
+                    role: "system".into(),
+                    body: diagnostic.into(),
+                }
+                && pair[1] == RunEvent::Status("review".into())
+        }));
+    }
+    drop(events);
+    fixture
+        .driver
+        .send("Run after reviewing the diagnostic.")
+        .unwrap();
+    assert_eq!(fixture.frames().last().unwrap()["id"], "century/turn/3");
+}
+
+#[test]
 fn frames_and_multibyte_text_remain_bounded() {
     let mut data = BufReader::with_capacity(3, Cursor::new(b"\n  \nhello\r\nabcdefghij"));
     let mut frame = Vec::new();
@@ -186,6 +223,30 @@ fn frames_and_multibyte_text_remain_bounded() {
     assert_eq!(frame, b"hello\r");
     assert!(read_frame(&mut data, &mut frame, 7).is_err());
     assert_eq!(protocol::bounded("abc🧑", 4), "abc…");
+}
+
+#[test]
+fn distinguishes_failure_to_enqueue_from_losing_confirmation_after_enqueue() {
+    let runtime = Runtime::new();
+    assert!(matches!(
+        runtime.submit("missing", "old", "text"),
+        Err(SubmitError::Rejected(_))
+    ));
+    let (tx, rx) = mpsc::sync_channel(1);
+    drop(rx);
+    assert!(matches!(
+        deliver(&tx, |reply| Action::Send("text".into(), reply)),
+        Err(SubmitError::Rejected(_))
+    ));
+    let (tx, rx) = mpsc::sync_channel(1);
+    let disconnect = thread::spawn(move || {
+        drop(rx.recv().unwrap());
+    });
+    assert!(matches!(
+        deliver(&tx, |reply| Action::Send("text".into(), reply)),
+        Err(SubmitError::Uncertain(_))
+    ));
+    disconnect.join().unwrap();
 }
 
 #[test]
