@@ -1,0 +1,648 @@
+use rusqlite::{params, Connection, OptionalExtension, Params, TransactionBehavior};
+use serde_json::{json, Map, Value};
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use uuid::Uuid;
+
+mod sample;
+#[cfg(test)]
+mod tests;
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+const WORKSPACES: &str = "SELECT id,name,path,sample FROM workspaces";
+const SESSIONS: &str = "SELECT id,workspace_id AS workspaceId,name,provider,mode,status,
+    run_id AS runId,task_id AS taskId,locator,updated_at AS updatedAt FROM sessions";
+const TASKS: &str =
+    "SELECT id,workspace_id AS workspaceId,title,goal,stage,updated_at AS updatedAt FROM tasks";
+const MESSAGES: &str = "SELECT id,task_id AS taskId,author,session_id AS sessionId,
+    recipient_id AS recipientId,kind,body,created_at AS createdAt FROM messages";
+const REQUESTS: &str =
+    "SELECT id,session_id AS sessionId,run_id AS runId,provider_key AS providerKey,
+    label,detail,status,created_at AS createdAt FROM requests";
+const STAGES: &[&str] = &["open", "in_progress", "review", "done"];
+const KINDS: &[&str] = &[
+    "note",
+    "question",
+    "reference",
+    "decision",
+    "result",
+    "handoff",
+];
+const STATUSES: &[&str] = &[
+    "starting", "ready", "working", "waiting", "review", "offline", "unknown", "stopped", "failed",
+];
+const LOG_LIMIT: i64 = 160;
+
+#[derive(Clone)]
+pub struct Store {
+    db: Arc<Mutex<Connection>>,
+}
+
+impl Store {
+    pub fn open(path: &Path) -> std::result::Result<Self, String> {
+        Self::initialize(path).map_err(|err| err.to_string())
+    }
+
+    fn initialize(path: &Path) -> Result<Self> {
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut db = Connection::open(path)?;
+        db.busy_timeout(Duration::from_secs(5))?;
+        db.execute_batch(
+            "PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;",
+        )?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version > 1 {
+            return Err("This workspace database was written by a newer Century version.".into());
+        }
+        if version == 0 {
+            tx.execute_batch(include_str!("store/schema.sql"))?;
+            tx.pragma_update(None, "user_version", 1)?;
+        }
+        if !tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id='sample')",
+            [],
+            |r| r.get::<_, bool>(0),
+        )? {
+            sample::seed(&tx)?;
+        }
+        tx.commit()?;
+        Ok(Self {
+            db: Arc::new(Mutex::new(db)),
+        })
+    }
+
+    pub fn apply(&self, op: &str, p: Value) -> std::result::Result<Value, String> {
+        self.run(op, &p).map_err(|err| err.to_string())
+    }
+
+    fn run(&self, op: &str, p: &Value) -> Result<Value> {
+        if !p.is_object() {
+            return Err("Expected an object for this operation.".into());
+        }
+        let behavior = match op {
+            "snapshot" | "workspace.get" | "session.get" | "session.logs" | "session.inbox"
+            | "task.get" | "task.thread" | "task.context" | "request.get" => {
+                TransactionBehavior::Deferred
+            }
+            _ => TransactionBehavior::Immediate,
+        };
+        let mut db = self
+            .db
+            .lock()
+            .map_err(|_| "The local board connection is unavailable.")?;
+        let tx = db.transaction_with_behavior(behavior)?;
+        let result = match op {
+            "snapshot" => snapshot(&tx)?,
+            "workspace.get" => by_id(&tx, WORKSPACES, required(p, "workspaceId", 160)?)?,
+            "workspace.create" => create_workspace(&tx, p)?,
+            "task.get" => by_id(&tx, TASKS, required(p, "taskId", 160)?)?,
+            "task.create" => create_task(&tx, p)?,
+            "task.move" => move_task(&tx, p)?,
+            "task.thread" => {
+                let id = required(p, "taskId", 160)?;
+                by_id(&tx, TASKS, id)?;
+                Value::Array(query(&tx, MESSAGES, "WHERE task_id=?1 ORDER BY seq", [id])?)
+            }
+            "task.context" => Value::String(context(&tx, required(p, "taskId", 160)?)?),
+            "message.post" => post_message(&tx, p)?,
+            "session.create" => create_session(&tx, p)?,
+            "session.get" => by_id(&tx, SESSIONS, required(p, "sessionId", 160)?)?,
+            "session.status" => update_status(&tx, p)?,
+            "session.logs" => {
+                let id = required(p, "sessionId", 160)?;
+                by_id(&tx, SESSIONS, id)?;
+                Value::Array(query(
+                    &tx,
+                    "SELECT role,body,created_at AS createdAt FROM logs",
+                    "WHERE session_id=?1 ORDER BY seq",
+                    [id],
+                )?)
+            }
+            "session.inbox" => {
+                let id = required(p, "sessionId", 160)?;
+                by_id(&tx, SESSIONS, id)?;
+                Value::Array(query(&tx,MESSAGES,
+                    "WHERE seq IN (SELECT seq FROM messages WHERE recipient_id=?1 ORDER BY seq DESC LIMIT 200) ORDER BY seq",[id])?)
+            }
+            "session.attach" => attach_session(&tx, p)?,
+            "log.add" => {
+                let session = bound_session(&tx, p)?;
+                let role = required(p, "role", 40)?;
+                let body = p
+                    .get("body")
+                    .and_then(Value::as_str)
+                    .ok_or("Missing log body.")?;
+                add_log(&tx, field(&session, "id"), role, body, now())?;
+                Value::Bool(true)
+            }
+            "request.open" => open_request(&tx, p)?,
+            "request.get" => by_id(&tx, REQUESTS, required(p, "id", 160)?)?,
+            "request.begin" => begin_request(&tx, p)?,
+            "request.reopen" => {
+                let request = bound_request(&tx, p)?;
+                if tx.execute(
+                    "UPDATE requests SET status='pending' WHERE id=?1 AND status='sending'",
+                    [field(&request, "id")],
+                )? == 0
+                {
+                    return Err("This request is no longer awaiting confirmation.".into());
+                }
+                by_id(&tx, REQUESTS, field(&request, "id"))?
+            }
+            "request.resolve" => {
+                let session = bound_session(&tx, p)?;
+                resolve_request(&tx, &session, required(p, "providerKey", 2048)?)?;
+                Value::Bool(true)
+            }
+            "request.expire" => {
+                expire_requests(
+                    &tx,
+                    required(p, "sessionId", 160)?,
+                    required(p, "runId", 160)?,
+                )?;
+                Value::Bool(true)
+            }
+            "sample.answer" => sample::answer(&tx, p)?,
+            "startup.reconcile" => {
+                tx.execute(
+                    "UPDATE requests SET status='expired' WHERE status IN ('pending','sending')
+                    AND session_id IN (SELECT id FROM sessions WHERE mode='managed')",
+                    [],
+                )?;
+                tx.execute(
+                    "UPDATE sessions SET status='offline',updated_at=?1 WHERE mode='managed'
+                    AND status NOT IN ('stopped','failed','offline')",
+                    [now()],
+                )?;
+                Value::Bool(true)
+            }
+            _ => return Err(format!("Unknown board operation: {op}").into()),
+        };
+        tx.commit()?;
+        Ok(result)
+    }
+}
+
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
+}
+fn new_id() -> String {
+    Uuid::new_v4().to_string()
+}
+
+fn required<'a>(p: &'a Value, key: &str, limit: usize) -> Result<&'a str> {
+    optional(p, key, limit)?.ok_or_else(|| format!("{} is required.", key).into())
+}
+
+fn optional<'a>(p: &'a Value, key: &str, limit: usize) -> Result<Option<&'a str>> {
+    let Some(value) = p.get(key).filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let text = value
+        .as_str()
+        .ok_or_else(|| format!("{key} must be text."))?
+        .trim();
+    if text.chars().count() > limit || text.contains('\0') {
+        return Err(format!("{key} must contain up to {limit} characters of plain text.").into());
+    }
+    Ok((!text.is_empty()).then_some(text))
+}
+
+fn choice<'a>(value: &'a str, options: &[&str], field: &str) -> Result<&'a str> {
+    if options.contains(&value) {
+        Ok(value)
+    } else {
+        Err(format!("Unknown {field}: {value}").into())
+    }
+}
+
+fn field<'a>(record: &'a Value, key: &str) -> &'a str {
+    record[key]
+        .as_str()
+        .expect("text field in board projection")
+}
+
+fn clipped(text: &str, limit: usize) -> String {
+    if let Some((end, _)) = text.char_indices().nth(limit) {
+        format!("{}…", &text[..end])
+    } else {
+        text.to_owned()
+    }
+}
+
+// Every projection and WHERE clause is a private constant. All user values are bound parameters.
+fn query(db: &Connection, base: &str, clause: &str, params: impl Params) -> Result<Vec<Value>> {
+    use rusqlite::types::ValueRef;
+    let mut statement = db.prepare_cached(&format!("{base} {clause}"))?;
+    let names: Vec<String> = statement
+        .column_names()
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    let rows = statement.query_map(params, |r| {
+        let mut out = Map::with_capacity(names.len());
+        for (index, key) in names.iter().enumerate() {
+            let value = match r.get_ref(index)? {
+                ValueRef::Null => Value::Null,
+                ValueRef::Integer(n) if key == "sample" => Value::Bool(n != 0),
+                ValueRef::Integer(n) => Value::from(n),
+                ValueRef::Real(n) => Value::from(n),
+                ValueRef::Text(_) => Value::String(r.get::<_, String>(index)?),
+                ValueRef::Blob(_) => {
+                    return Err(rusqlite::Error::InvalidColumnType(
+                        index,
+                        key.clone(),
+                        rusqlite::types::Type::Blob,
+                    ))
+                }
+            };
+            out.insert(key.clone(), value);
+        }
+        Ok(Value::Object(out))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+fn by_id(db: &Connection, base: &str, id: &str) -> Result<Value> {
+    query(db, base, "WHERE id=?1", [id])?
+        .pop()
+        .ok_or_else(|| "The requested record no longer exists.".into())
+}
+
+fn snapshot(db: &Connection) -> Result<Value> {
+    let messages =
+        "SELECT id,task_id AS taskId,author,session_id AS sessionId,recipient_id AS recipientId,
+        kind,substr(body,1,360) AS body,created_at AS createdAt FROM messages";
+    Ok(json!({
+        "workspaces": query(db,WORKSPACES,"ORDER BY sample DESC, name COLLATE NOCASE, id",[])?,
+        "sessions": query(db,SESSIONS,"ORDER BY updated_at DESC, id",[])?,
+        "tasks": query(db,TASKS,"ORDER BY updated_at DESC, id",[])?,
+        "messages": query(db,messages,"WHERE seq IN (SELECT seq FROM messages ORDER BY seq DESC LIMIT 100) ORDER BY seq",[])?,
+        "requests": query(db,REQUESTS,"WHERE status IN ('pending','sending') OR rowid IN
+            (SELECT rowid FROM requests ORDER BY created_at DESC, rowid DESC LIMIT 100)
+            ORDER BY created_at DESC, rowid DESC",[])?,
+    }))
+}
+
+fn workspace_path(raw: &str) -> Result<String> {
+    let path = Path::new(raw);
+    if !path.is_absolute() || !path.is_dir() {
+        return Err("Choose an existing folder using its absolute path.".into());
+    }
+    let canonical = path.canonicalize()?;
+    let path = canonical
+        .to_str()
+        .ok_or("This folder path is not valid Unicode.")?;
+    #[cfg(windows)]
+    {
+        if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
+            return Ok(format!(r"\\{rest}"));
+        }
+        Ok(path.strip_prefix(r"\\?\").unwrap_or(path).to_owned())
+    }
+    #[cfg(not(windows))]
+    Ok(path.to_owned())
+}
+
+fn create_workspace(db: &Connection, p: &Value) -> Result<Value> {
+    let name = required(p, "name", 120)?;
+    let path = workspace_path(required(p, "path", 32768)?)?;
+    let existing: Option<String> = db
+        .query_row(
+            "SELECT id FROM workspaces WHERE path=?1 AND sample=0",
+            [&path],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(id) = existing {
+        return by_id(db, WORKSPACES, &id);
+    }
+    let id = new_id();
+    db.execute(
+        "INSERT INTO workspaces(id,name,path,sample) VALUES (?1,?2,?3,0)",
+        params![id, name, path],
+    )?;
+    by_id(db, WORKSPACES, &id)
+}
+
+fn create_task(db: &Connection, p: &Value) -> Result<Value> {
+    let workspace = required(p, "workspaceId", 160)?;
+    by_id(db, WORKSPACES, workspace)?;
+    let title = required(p, "title", 240)?;
+    let goal = optional(p, "goal", 8192)?.unwrap_or("");
+    let stage = choice(
+        optional(p, "stage", 24)?.unwrap_or("open"),
+        STAGES,
+        "task stage",
+    )?;
+    let id = new_id();
+    db.execute(
+        "INSERT INTO tasks(id,workspace_id,title,goal,stage,updated_at) VALUES(?1,?2,?3,?4,?5,?6)",
+        params![id, workspace, title, goal, stage, now()],
+    )?;
+    by_id(db, TASKS, &id)
+}
+
+fn move_task(db: &Connection, p: &Value) -> Result<Value> {
+    let id = required(p, "taskId", 160)?;
+    let stage = choice(required(p, "stage", 24)?, STAGES, "task stage")?;
+    db.execute(
+        "UPDATE tasks SET stage=?2,updated_at=?3 WHERE id=?1 AND stage<>?2",
+        params![id, stage, now()],
+    )?;
+    by_id(db, TASKS, id)
+}
+
+fn same_workspace(record: &Value, workspace: &str) -> Result<()> {
+    if record["workspaceId"] != workspace {
+        return Err("Choose a session and task in the same workspace.".into());
+    }
+    Ok(())
+}
+
+fn create_session(db: &Connection, p: &Value) -> Result<Value> {
+    let workspace_id = required(p, "workspaceId", 160)?;
+    let workspace = by_id(db, WORKSPACES, workspace_id)?;
+    let name = required(p, "name", 160)?;
+    let provider = choice(
+        required(p, "provider", 32)?,
+        &["Codex", "Claude", "Grok", "Other"],
+        "provider",
+    )?;
+    let mode = choice(
+        required(p, "mode", 32)?,
+        &["managed", "linked", "sample"],
+        "session mode",
+    )?;
+    if workspace["sample"] == true && mode != "sample" {
+        return Err("Open a real folder to start or link a live session.".into());
+    }
+    if workspace["sample"] != true && mode == "sample" {
+        return Err("Sample sessions belong in the sample workspace.".into());
+    }
+    if mode == "managed" && provider != "Codex" {
+        return Err("Choose Codex for a managed session.".into());
+    }
+    let locator = optional(p, "locator", 4096)?.unwrap_or("");
+    let open_terminal = p
+        .get("openTerminal")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if mode == "linked" && locator.is_empty() && !open_terminal {
+        return Err("Enter the IDE or terminal location for this session.".into());
+    }
+    let task = optional(p, "taskId", 160)?;
+    if let Some(task) = task {
+        same_workspace(&by_id(db, TASKS, task)?, workspace_id)?;
+    }
+    let status = match mode {
+        "managed" => "starting",
+        "sample" => "ready",
+        _ => "unknown",
+    };
+    let id = new_id();
+    db.execute("INSERT INTO sessions(id,workspace_id,name,provider,mode,status,run_id,task_id,locator,updated_at)
+        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+        params![id,workspace_id,name,provider,mode,status,new_id(),task,locator,now()])?;
+    by_id(db, SESSIONS, &id)
+}
+
+fn bound_session(db: &Connection, p: &Value) -> Result<Value> {
+    let session = by_id(db, SESSIONS, required(p, "sessionId", 160)?)?;
+    if session["runId"] != required(p, "runId", 160)? {
+        return Err("This notification belongs to a different run.".into());
+    }
+    Ok(session)
+}
+
+fn ended(status: &str) -> bool {
+    matches!(status, "offline" | "stopped" | "failed")
+}
+
+fn update_status(db: &Connection, p: &Value) -> Result<Value> {
+    let current = bound_session(db, p)?;
+    let id = field(&current, "id");
+    let run = field(&current, "runId");
+    let incoming = choice(required(p, "status", 24)?, STATUSES, "status")?;
+    if current["mode"] == "managed" && ended(field(&current, "status")) {
+        return Ok(current);
+    }
+    let mut status = incoming;
+    if ended(status) {
+        expire_requests(db, id, run)?;
+    } else if matches!(status, "ready" | "working" | "review") && has_open_requests(db, id, run)? {
+        status = "waiting";
+    }
+    db.execute(
+        "UPDATE sessions SET status=?2,updated_at=?3 WHERE id=?1",
+        params![id, status, now()],
+    )?;
+    by_id(db, SESSIONS, id)
+}
+
+fn attach_session(db: &Connection, p: &Value) -> Result<Value> {
+    let task_id = required(p, "taskId", 160)?;
+    let session_id = required(p, "sessionId", 160)?;
+    let session = by_id(db, SESSIONS, session_id)?;
+    let task = by_id(db, TASKS, task_id)?;
+    same_workspace(&session, field(&task, "workspaceId"))?;
+    db.execute(
+        "UPDATE sessions SET task_id=?2,updated_at=?3 WHERE id=?1",
+        params![session_id, task_id, now()],
+    )?;
+    by_id(db, SESSIONS, session_id)
+}
+
+fn post_message(db: &Connection, p: &Value) -> Result<Value> {
+    let task_id = required(p, "taskId", 160)?;
+    let task = by_id(db, TASKS, task_id)?;
+    let workspace_id = field(&task, "workspaceId");
+    let kind = choice(
+        optional(p, "kind", 24)?.unwrap_or("note"),
+        KINDS,
+        "message kind",
+    )?;
+    let body = required(p, "body", 32_768)?;
+    let session_id = optional(p, "sessionId", 160)?;
+    let recipient_id = optional(p, "recipientId", 160)?;
+    let sender = session_id.map(|id| by_id(db, SESSIONS, id)).transpose()?;
+    if let Some(s) = &sender {
+        same_workspace(s, workspace_id)?;
+    }
+    if let Some(id) = recipient_id {
+        same_workspace(&by_id(db, SESSIONS, id)?, workspace_id)?;
+    }
+    let author = match &sender {
+        Some(s) => field(s, "name"),
+        None => optional(p, "author", 160)?.unwrap_or("You"),
+    };
+    let id = new_id();
+    let t = now();
+    db.execute(
+        "INSERT INTO messages(id,task_id,author,session_id,recipient_id,kind,body,created_at)
+        VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+        params![id, task_id, author, session_id, recipient_id, kind, body, t],
+    )?;
+    db.execute(
+        "UPDATE tasks SET updated_at=?2 WHERE id=?1",
+        params![task_id, t],
+    )?;
+    by_id(db, MESSAGES, &id)
+}
+
+fn context(db: &Connection, id: &str) -> Result<String> {
+    use std::fmt::Write;
+    let task = by_id(db, TASKS, id)?;
+    let workspace = by_id(db, WORKSPACES, field(&task, "workspaceId"))?;
+    let mut out = format!(
+        "Task: {}\nTask ID: {}\nWorkspace: {}\nCheckout: {}\nStage: {}\nGoal: {}\n",
+        field(&task, "title"),
+        id,
+        field(&workspace, "name"),
+        field(&workspace, "path"),
+        field(&task, "stage"),
+        field(&task, "goal")
+    );
+    // Keep decisions and evidence available after newer conversation pushes them off the overview.
+    let rows = query(db,MESSAGES,"WHERE seq IN (
+        SELECT seq FROM (SELECT seq,kind,ROW_NUMBER() OVER (PARTITION BY kind ORDER BY seq DESC) AS rank
+        FROM messages WHERE task_id=?1) WHERE rank<=CASE WHEN kind IN ('note','handoff') THEN 2 ELSE 5 END)
+        ORDER BY seq",[id])?;
+    if !rows.is_empty() {
+        out.push_str("\nConversation and evidence\n");
+    }
+    for row in rows {
+        writeln!(
+            &mut out,
+            "- [{}] {}: {}",
+            field(&row, "kind"),
+            field(&row, "author"),
+            clipped(field(&row, "body"), 850)
+        )?;
+    }
+    Ok(out)
+}
+
+fn add_log(db: &Connection, id: &str, role: &str, body: &str, at: i64) -> Result<()> {
+    db.execute(
+        "INSERT INTO logs(session_id,role,body,created_at) VALUES(?1,?2,?3,?4)",
+        params![id, role, clipped(body, 4096), at],
+    )?;
+    db.execute(
+        "DELETE FROM logs WHERE session_id=?1 AND seq<=(SELECT seq FROM logs WHERE
+        session_id=?1 ORDER BY seq DESC LIMIT 1 OFFSET ?2)",
+        params![id, LOG_LIMIT],
+    )?;
+    Ok(())
+}
+
+fn has_open_requests(db: &Connection, id: &str, run: &str) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM requests WHERE session_id=?1 AND run_id=?2
+        AND status IN ('pending','sending'))",
+        params![id, run],
+        |r| r.get(0),
+    )?)
+}
+
+fn expire_requests(db: &Connection, id: &str, run: &str) -> Result<()> {
+    db.execute("UPDATE requests SET status='expired' WHERE session_id=?1 AND run_id=?2 AND status IN ('pending','sending')",params![id,run])?;
+    Ok(())
+}
+
+fn open_request(db: &Connection, p: &Value) -> Result<Value> {
+    let session = bound_session(db, p)?;
+    let id = field(&session, "id");
+    let run = field(&session, "runId");
+    let key = required(p, "providerKey", 2048)?;
+    if let Some(old) = query(
+        db,
+        REQUESTS,
+        "WHERE session_id=?1 AND run_id=?2 AND provider_key=?3",
+        params![id, run, key],
+    )?
+    .pop()
+    {
+        return Ok(old);
+    }
+    if session["mode"] == "linked" || ended(field(&session, "status")) {
+        return Err("This run cannot receive an approval request.".into());
+    }
+    let label = p
+        .get("label")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or("Missing request label.")?;
+    let detail = p.get("detail").and_then(Value::as_str).unwrap_or("");
+    let request_id = new_id();
+    let t = now();
+    db.execute(
+        "INSERT INTO requests(id,session_id,run_id,provider_key,label,detail,status,created_at)
+        VALUES(?1,?2,?3,?4,?5,?6,'pending',?7)",
+        params![
+            request_id,
+            id,
+            run,
+            key,
+            clipped(label, 512),
+            clipped(detail, 16384),
+            t
+        ],
+    )?;
+    db.execute(
+        "UPDATE sessions SET status='waiting',updated_at=?2 WHERE id=?1",
+        params![id, t],
+    )?;
+    by_id(db, REQUESTS, &request_id)
+}
+
+fn bound_request(db: &Connection, p: &Value) -> Result<Value> {
+    let request = by_id(db, REQUESTS, required(p, "id", 160)?)?;
+    let session = by_id(db, SESSIONS, field(&request, "sessionId"))?;
+    if request["runId"] != required(p, "runId", 160)?
+        || request["runId"] != session["runId"]
+        || ended(field(&session, "status"))
+    {
+        return Err("This request belongs to a run that is no longer active.".into());
+    }
+    Ok(request)
+}
+
+fn begin_request(db: &Connection, p: &Value) -> Result<Value> {
+    let request = bound_request(db, p)?;
+    let id = field(&request, "id");
+    if db.execute(
+        "UPDATE requests SET status='sending' WHERE id=?1 AND status='pending'",
+        [id],
+    )? == 0
+    {
+        return Err("This request has already been answered or expired.".into());
+    }
+    by_id(db, REQUESTS, id)
+}
+
+fn resolve_request(db: &Connection, session: &Value, key: &str) -> Result<()> {
+    let id = field(session, "id");
+    let run = field(session, "runId");
+    let changed = db.execute(
+        "UPDATE requests SET status='resolved' WHERE session_id=?1 AND run_id=?2
+        AND provider_key=?3 AND status IN ('pending','sending')",
+        params![id, run, key],
+    )?;
+    if changed > 0 && !has_open_requests(db, id, run)? {
+        db.execute(
+            "UPDATE sessions SET status='working',updated_at=?2 WHERE id=?1 AND status='waiting'",
+            params![id, now()],
+        )?;
+    }
+    Ok(())
+}
