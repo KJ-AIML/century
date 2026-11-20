@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
+mod collaboration;
 mod handoff;
 mod sample;
 #[cfg(test)]
@@ -17,8 +18,8 @@ const SESSIONS: &str = "SELECT id,workspace_id AS workspaceId,name,provider,mode
     run_id AS runId,task_id AS taskId,locator,updated_at AS updatedAt FROM sessions";
 const TASKS: &str =
     "SELECT id,workspace_id AS workspaceId,title,goal,stage,updated_at AS updatedAt FROM tasks";
-const MESSAGES: &str = "SELECT id,task_id AS taskId,author,session_id AS sessionId,
-    recipient_id AS recipientId,kind,body,created_at AS createdAt FROM messages";
+const MESSAGES: &str = "SELECT id,seq,task_id AS taskId,author,session_id AS sessionId,
+    recipient_id AS recipientId,reply_to AS replyTo,kind,body,created_at AS createdAt FROM messages";
 const REQUESTS: &str =
     "SELECT id,session_id AS sessionId,run_id AS runId,provider_key AS providerKey,
     label,detail,status,created_at AS createdAt FROM requests";
@@ -66,7 +67,7 @@ impl Store {
         )?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version > 2 {
+        if version > 3 {
             return Err("This workspace database was written by a newer Century version.".into());
         }
         if version == 0 {
@@ -76,12 +77,25 @@ impl Store {
             tx.execute_batch(include_str!("store/handoffs.sql"))?;
             tx.pragma_update(None, "user_version", 2)?;
         }
-        if !tx.query_row(
+        let new_sample = !tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id='sample')",
             [],
             |r| r.get::<_, bool>(0),
-        )? {
+        )?;
+        if new_sample {
             sample::seed(&tx)?;
+        }
+        if version < 3 {
+            tx.execute_batch(include_str!("store/collaboration.sql"))?;
+            tx.execute("INSERT INTO task_participants(task_id,session_id) SELECT task_id,id FROM sessions WHERE task_id IS NOT NULL",[])?;
+            tx.pragma_update(None, "user_version", 3)?;
+        }
+        if version < 3 || new_sample {
+            sample::upgrade_conversation(&tx)?;
+            // Preserve earlier direct inbox history. Historical posts can never enqueue provider turns.
+            tx.execute("INSERT OR IGNORE INTO board_deliveries(message_id,session_id,run_id,state)
+                SELECT m.id,s.id,s.run_id,'inbox' FROM messages m JOIN sessions s ON s.id=m.recipient_id
+                WHERE ?1 OR s.workspace_id='sample'",[version<3])?;
         }
         tx.commit()?;
         Ok(Self {
@@ -99,9 +113,8 @@ impl Store {
         }
         let behavior = match op {
             "snapshot" | "workspace.get" | "session.get" | "session.logs" | "session.inbox"
-            | "task.get" | "task.thread" | "task.context" | "request.get" => {
-                TransactionBehavior::Deferred
-            }
+            | "task.get" | "task.thread" | "task.context" | "request.get" | "task.members"
+            | "session.tasks" => TransactionBehavior::Deferred,
             _ => TransactionBehavior::Immediate,
         };
         let mut db = self
@@ -116,6 +129,21 @@ impl Store {
             "task.get" => by_id(&tx, TASKS, required(p, "taskId", 160)?)?,
             "task.create" => create_task(&tx, p)?,
             "task.move" => move_task(&tx, p)?,
+            "task.participate" => collaboration::participate(&tx, p)?,
+            "task.members" => collaboration::members(&tx, p)?,
+            "session.tasks" => {
+                let id = required(p, "sessionId", 160)?;
+                by_id(&tx, SESSIONS, id)?;
+                Value::Array(query(
+                    &tx,
+                    TASKS,
+                    "WHERE id IN (SELECT task_id FROM task_participants WHERE session_id=?1)
+                    ORDER BY updated_at DESC,id",
+                    [id],
+                )?)
+            }
+            "board.claim" => collaboration::claim(&tx)?,
+            "board.finish" => collaboration::finish(&tx, p)?,
             "task.thread" => {
                 let id = required(p, "taskId", 160)?;
                 by_id(&tx, TASKS, id)?;
@@ -143,14 +171,7 @@ impl Store {
                     [id],
                 )?)
             }
-            "session.inbox" => {
-                let id = required(p, "sessionId", 160)?;
-                by_id(&tx, SESSIONS, id)?;
-                Value::Array(query(&tx,MESSAGES,
-                    "WHERE seq IN (SELECT seq FROM messages WHERE recipient_id=?1 AND NOT EXISTS
-                    (SELECT 1 FROM handoffs h WHERE h.message_id=messages.id AND h.delivery IN ('pending','failed'))
-                    ORDER BY seq DESC LIMIT 200) ORDER BY seq",[id])?)
-            }
+            "session.inbox" => collaboration::inbox(&tx, p)?,
             "session.attach" => attach_session(&tx, p)?,
             "log.add" => {
                 let session = bound_session(&tx, p)?;
@@ -192,6 +213,14 @@ impl Store {
             "sample.answer" => sample::answer(&tx, p)?,
             "startup.reconcile" => {
                 handoff::recover_local_preparations(&tx)?;
+                tx.execute(
+                    "UPDATE board_deliveries SET state='uncertain' WHERE state='claimed'",
+                    [],
+                )?;
+                tx.execute(
+                    "UPDATE board_deliveries SET state='inbox' WHERE state='queued'",
+                    [],
+                )?;
                 tx.execute(
                     "UPDATE requests SET status='expired' WHERE status IN ('pending','sending')
                     AND session_id IN (SELECT id FROM sessions WHERE mode='managed')",
@@ -304,12 +333,13 @@ fn by_id(db: &Connection, base: &str, id: &str) -> Result<Value> {
 
 fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
     let messages =
-        "SELECT id,task_id AS taskId,author,session_id AS sessionId,recipient_id AS recipientId,
+        "SELECT id,seq,task_id AS taskId,author,session_id AS sessionId,recipient_id AS recipientId,reply_to AS replyTo,
         kind,substr(body,1,360) AS body,created_at AS createdAt FROM messages";
     let mut data = json!({
         "workspaces": query(db,WORKSPACES,"ORDER BY sample DESC, name COLLATE NOCASE, id",[])?,
         "sessions": query(db,SESSIONS,"ORDER BY updated_at DESC, id",[])?,
         "tasks": query(db,TASKS,"ORDER BY updated_at DESC, id",[])?,
+        "participants": query(db,"SELECT task_id AS taskId,session_id AS sessionId FROM task_participants","ORDER BY task_id,session_id",[])?,
         "messages": query(db,messages,"WHERE seq IN (SELECT seq FROM messages ORDER BY seq DESC LIMIT 100) ORDER BY seq",[])?,
         "requests": query(db,REQUESTS,"WHERE status IN ('pending','sending') OR rowid IN
             (SELECT rowid FROM requests ORDER BY created_at DESC, rowid DESC LIMIT 100)
@@ -385,6 +415,18 @@ fn create_task(db: &Connection, p: &Value) -> Result<Value> {
         "INSERT INTO tasks(id,workspace_id,title,goal,stage,updated_at) VALUES(?1,?2,?3,?4,?5,?6)",
         params![id, workspace, title, goal, stage, now()],
     )?;
+    if let Some(value) = p.get("participantIds").filter(|v| !v.is_null()) {
+        let participants = value
+            .as_array()
+            .ok_or("participantIds must be a list of session IDs.")?;
+        for entry in participants {
+            let session_id = entry
+                .as_str()
+                .ok_or("Each participant must be a session ID.")?;
+            same_workspace(&by_id(db, SESSIONS, session_id)?, workspace)?;
+            collaboration::join(db, &id, session_id)?;
+        }
+    }
     by_id(db, TASKS, &id)
 }
 
@@ -408,12 +450,15 @@ fn same_workspace(record: &Value, workspace: &str) -> Result<()> {
 fn create_session(db: &Connection, p: &Value) -> Result<Value> {
     let workspace_id = required(p, "workspaceId", 160)?;
     let workspace = by_id(db, WORKSPACES, workspace_id)?;
-    let name = required(p, "name", 160)?;
     let provider = choice(
         required(p, "provider", 32)?,
         &["Codex", "Claude", "Grok", "Other"],
         "provider",
     )?;
+    let name = match optional(p, "name", 160)? {
+        Some(name) => name.to_owned(),
+        None => collaboration::default_name(db, workspace_id, provider)?,
+    };
     let mode = choice(
         required(p, "mode", 32)?,
         &["managed", "linked", "sample"],
@@ -449,6 +494,9 @@ fn create_session(db: &Connection, p: &Value) -> Result<Value> {
     db.execute("INSERT INTO sessions(id,workspace_id,name,provider,mode,status,run_id,task_id,locator,updated_at)
         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
         params![id,workspace_id,name,provider,mode,status,new_id(),task,locator,now()])?;
+    if let Some(task) = task {
+        collaboration::join(db, task, &id)?;
+    }
     by_id(db, SESSIONS, &id)
 }
 
@@ -475,6 +523,7 @@ fn update_status(db: &Connection, p: &Value) -> Result<Value> {
     let mut status = incoming;
     if ended(status) {
         expire_requests(db, id, run)?;
+        db.execute("UPDATE board_deliveries SET state='inbox' WHERE session_id=?1 AND run_id=?2 AND state='queued'",params![id,run])?;
     } else if matches!(status, "ready" | "working" | "review") && has_open_requests(db, id, run)? {
         status = "waiting";
     }
@@ -491,6 +540,7 @@ fn attach_session(db: &Connection, p: &Value) -> Result<Value> {
     let session = by_id(db, SESSIONS, session_id)?;
     let task = by_id(db, TASKS, task_id)?;
     same_workspace(&session, field(&task, "workspaceId"))?;
+    collaboration::join(db, task_id, session_id)?;
     db.execute(
         "UPDATE sessions SET task_id=?2,updated_at=?3 WHERE id=?1",
         params![session_id, task_id, now()],
@@ -499,17 +549,38 @@ fn attach_session(db: &Connection, p: &Value) -> Result<Value> {
 }
 
 fn post_message(db: &Connection, p: &Value) -> Result<Value> {
-    let task_id = required(p, "taskId", 160)?;
+    let reply_to = optional(p, "replyTo", 160)?;
+    let parent = reply_to.map(|id| by_id(db, MESSAGES, id)).transpose()?;
+    let requested_task = optional(p, "taskId", 160)?;
+    let requested_recipient = optional(p, "recipientId", 160)?;
+    let (task_id, recipient_id, kind) = if let Some(question) = &parent {
+        if question["kind"] != "question" {
+            return Err("A reply must refer to a question.".into());
+        }
+        let task = field(question, "taskId");
+        let recipient = question["sessionId"].as_str();
+        if requested_task.is_some_and(|v| v != task)
+            || requested_recipient.is_some_and(|v| Some(v) != recipient)
+        {
+            return Err("The task or recipient conflicts with the original question.".into());
+        }
+        (task, recipient, "reply")
+    } else {
+        let kind = choice(
+            optional(p, "kind", 24)?.unwrap_or("note"),
+            KINDS,
+            "message kind",
+        )?;
+        (
+            requested_task.ok_or("taskId is required.")?,
+            requested_recipient,
+            kind,
+        )
+    };
     let task = by_id(db, TASKS, task_id)?;
     let workspace_id = field(&task, "workspaceId");
-    let kind = choice(
-        optional(p, "kind", 24)?.unwrap_or("note"),
-        KINDS,
-        "message kind",
-    )?;
     let body = required(p, "body", 32_768)?;
     let session_id = optional(p, "sessionId", 160)?;
-    let recipient_id = optional(p, "recipientId", 160)?;
     let sender = session_id.map(|id| by_id(db, SESSIONS, id)).transpose()?;
     if let Some(s) = &sender {
         same_workspace(s, workspace_id)?;
@@ -524,15 +595,17 @@ fn post_message(db: &Connection, p: &Value) -> Result<Value> {
     let id = new_id();
     let t = now();
     db.execute(
-        "INSERT INTO messages(id,task_id,author,session_id,recipient_id,kind,body,created_at)
-        VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
-        params![id, task_id, author, session_id, recipient_id, kind, body, t],
+        "INSERT INTO messages(id,task_id,author,session_id,recipient_id,kind,body,created_at,reply_to)
+        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+        params![id, task_id, author, session_id, recipient_id, kind, body, t,reply_to],
     )?;
     db.execute(
         "UPDATE tasks SET updated_at=?2 WHERE id=?1",
         params![task_id, t],
     )?;
-    by_id(db, MESSAGES, &id)
+    let message = by_id(db, MESSAGES, &id)?;
+    collaboration::route(db, &message)?;
+    Ok(message)
 }
 
 fn context(db: &Connection, id: &str) -> Result<String> {
