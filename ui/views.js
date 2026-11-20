@@ -1,7 +1,8 @@
 import {
   icon,
   esc,
-  stages,
+  approvalOrigin,
+  projectStages,
   statuses,
   kinds,
   modes,
@@ -15,6 +16,7 @@ import {
   noItems,
 } from "./visuals.js";
 import { signalHistory } from "./signals.js";
+import { attentionItems, attentionRow, attentionView, isGlobal, realProjects } from "./portfolio.js";
 
 export const workspace = (s) =>
   s.data.workspaces.find((w) => w.id === s.workspaceId);
@@ -51,18 +53,20 @@ function peopleSummary(peers) {
 }
 
 function sharedTaskPanel(s, cards, roster, messages) {
+  const workflow = projectStages(s.data,s.workspaceId);
+  const finalStages = new Set(workflow.filter(row => row.done).map(row => row.stage));
   const groups = taskGroups(s);
   const ordered = sortNew(cards);
   const shared = ordered.filter(task => groups.get(task.id).length >= 2);
-  const task = shared.find(task => task.stage !== "done") || shared[0];
+  const task = shared.find(task => !finalStages.has(task.stage)) || shared[0];
   if (!task) {
-    const existing = ordered.find(card => card.stage !== "done");
+    const existing = ordered.find(card => !finalStages.has(card.stage));
     const needsSession = roster.length < 2;
     const title = needsSession
-      ? (roster.length ? "Add a second session" : "Start a session in this folder")
+      ? (roster.length ? "Add a second session" : workspace(s)?.folderless ? "Link a session to this project" : "Start a session in this folder")
       : (existing ? "Bring your sessions onto a task" : "Give your sessions a shared task");
     const hint = needsSession
-      ? "Launch a coding tool or link a terminal. Two sessions can use the same tool and checkout."
+      ? (workspace(s)?.folderless ? "Link an existing terminal, or attach a folder to launch a coding tool." : "Launch a coding tool or link a terminal. Two sessions can use the same tool and checkout.")
       : "Choose the participants who should receive questions on this task.";
     const action = needsSession ? addSession() : existing
       ? btn("Choose participants", "task-people", {id: existing.id, cls: "button primary", glyph: "chat"})
@@ -91,7 +95,7 @@ function sharedTaskPanel(s, cards, roster, messages) {
   const target = exchange[0]?.id;
   const extra = shared.length - 1;
   return `<section class="shared-work" aria-labelledby="shared-title">
-    <div class="shared-intro"><div class="shared-label">${icon("chat",16)} Shared task ${stageName(task.stage)}</div>
+    <div class="shared-intro"><div class="shared-label">${icon("chat",16)} Shared task ${stageName(task.stage,workflow)}</div>
       <h2 id="shared-title">${esc(task.title)}</h2>${task.goal ? `<p class="shared-goal">${esc(task.goal)}</p>` : ""}
       <div class="shared-people" title="${esc(members.map(person => person.name).join(", "))}">
         <span class="shared-avatars">${members.slice(0,3).map(person => avatar(person.provider,"tiny")).join("")}</span>
@@ -107,7 +111,7 @@ function sharedTaskPanel(s, cards, roster, messages) {
 const namedSession = (s, id) => s.data.sessions.find((x) => x.id === id);
 const namedTask = (s, id) => s.data.tasks.find((x) => x.id === id);
 export const requests = (s) => {
-  const sample = Boolean(workspace(s)?.sample);
+  const sample = !isGlobal(s) && Boolean(workspace(s)?.sample);
   const scope = new Set(
     s.data.workspaces
       .filter((w) => Boolean(w.sample) === sample)
@@ -124,14 +128,6 @@ const currentRequests = (s) =>
   requests(s).filter(
     (r) => namedSession(s, r.sessionId)?.workspaceId === s.workspaceId,
   );
-const sub = (label, count, end = "") =>
-  '<div class="subhead"><h2>' +
-  esc(label) +
-  "</h2>" +
-  (count === null ? "" : '<span class="count">' + count + "</span>") +
-  '<div class="sub-actions">' +
-  end +
-  "</div></div>";
 const actionLink = (label, action, view) =>
   btn(label, action, {
     cls: "text-button",
@@ -158,26 +154,30 @@ function sortNew(list) {
 
 export function rail(s) {
   const w = workspace(s);
-  const roster = alphabeticalSessions(s);
+  const global = isGlobal(s), real = realProjects(s.data);
+  const projectMap = new Map(real.map(project => [project.id,project.name]));
+  const roster = global ? s.data.sessions.filter(peer => projectMap.has(peer.workspaceId)).sort((a,b) =>
+    sessionNameOrder.compare(a.name,b.name) || sessionNameOrder.compare(projectMap.get(a.workspaceId),projectMap.get(b.workspaceId))) : alphabeticalSessions(s);
   const names = {
+    projects: ["Projects", "stack"],
     overview: ["Overview", "overview"],
     inbox: ["Needs you", "inbox"],
     board: ["Task board", "board"],
     sessions: ["Sessions", "terminal"],
   };
-  const waiting = requests(s).length;
+  const waiting = attentionItems(s.data,!global && Boolean(w?.sample)).owner.length;
   return {
     ws:
       '<button class="switch" data-act="workspace-menu" aria-label="Switch workspace"><span class="ws-ico">' +
       icon("folder", 19) +
       '</span><span class="switch-text"><strong>' +
-      esc(w?.name || "Choose workspace") +
+      esc(global ? "Switch project" : w?.name || "Choose project") +
       "</strong><small>" +
-      (w?.sample ? "Sample workspace" : "Local workspace") +
+      (global ? real.length + (real.length === 1 ? " project" : " projects") : w?.sample ? "Sample workspace" : w?.folderless ? "No folder attached" : "Local workspace") +
       "</small></span>" +
       icon("chevrons", 14) +
       "</button>",
-    nav: Object.entries(names)
+    nav: Object.entries(names).filter(([id]) => !global || ["projects","inbox"].includes(id))
       .map(
         ([id, [name, glyph]]) =>
           '<button data-act="nav" data-view="' +
@@ -212,17 +212,15 @@ export function rail(s) {
               esc(x.name + " · " + (statuses[x.status] || x.status)) +
               '">' + avatar(x.provider, "rail-terminal") + '<span class="rail-peer-copy"><span class="rail-peer-name">' + esc(x.name) +
               '</span><span class="rail-peer-state"><i class="light ' +
-              mood(x.status) + '"></i>' + esc(statuses[x.status] || x.status) + "</span></span></button>",
+              mood(x.status) + '"></i>' + esc((global ? projectMap.get(x.workspaceId) + " · " : "") + (statuses[x.status] || x.status)) + "</span></span></button>",
           )
           .join("") + (roster.length > 12 ? btn("All " + roster.length + " sessions", "choose-session", {cls:"text-button",tail:"right"}) : "")
       : '<span class="rail-note">No sessions yet</span>',
     crumbs:
-      icon("stack", 16) +
-      "<span>" + esc(w?.name || "Workspaces") + "</span>" +
-      icon("right", 12) +
-      "<strong>" +
-      esc(names[s.view]?.[0] || "Overview") +
-      "</strong>",
+      (s.view === "projects" ? icon("stack",16) + "<strong>All projects</strong>" :
+        btn("Projects","nav",{cls:"crumb-projects",glyph:"stack",attrs:'data-view="projects"'}) + icon("right",12) +
+        (global ? "" : "<span>" + esc(w?.name || "Project") + "</span>" + icon("right",12)) +
+        "<strong>" + esc(names[s.view]?.[0] || "Overview") + "</strong>"),
   };
 }
 function head(title, detail, buttons = "") {
@@ -241,20 +239,6 @@ function addSession() {
     cls: "button primary",
     glyph: "plus",
   });
-}
-function requestRow(s, request) {
-  const session = namedSession(s, request.sessionId);
-  const ws = s.data.workspaces.find(w => w.id === session?.workspaceId);
-  const task = namedTask(s, session?.taskId);
-  const origin = [session?.name, ws?.name, task?.title].filter(Boolean).join(" · ");
-  return `<div class="request-row">
-    ${avatar(session?.provider)}
-    <div class="row-text"><strong>${esc(request.label)}</strong><small>${esc(origin)}</small></div>
-    <span class="request-age">${request.status === "sending" ? "Awaiting confirmation" : esc(ago(request.createdAt))}</span>
-    ${btn(request.status === "sending" ? "View" : "Review", "request", {
-      id: request.id, cls: "button review-button", tail: "right",
-    })}
-  </div>`;
 }
 function signalPanel(s, roster, needs, messages) {
   const sample = Boolean(workspace(s)?.sample);
@@ -293,17 +277,17 @@ function signalPanel(s, roster, needs, messages) {
 
 function attention(s, needs) {
   if (!needs.length) {
-    const elsewhere = requests(s).length;
+    const elsewhere = attentionItems(s.data,Boolean(workspace(s)?.sample)).owner.filter(item=>item.project.id!==s.workspaceId).length;
     const status = elsewhere
       ? "<strong>This workspace is clear.</strong> " +
         (elsewhere === 1 ? "One request is waiting in another workspace." : elsewhere + " requests are waiting in other workspaces.")
-      : "<strong>All caught up.</strong> No open requests in this workspace.";
+      : "<strong>All caught up.</strong> No requests need your response in this workspace.";
     return `<section class="queue-clear" aria-label="Request status">${icon(elsewhere ? "inbox" : "check", 17)}
       <span>${status}</span>${actionLink("Open inbox", "nav", "inbox")}</section>`;
   }
   const ordered = [...needs].sort((a, b) =>
     Number(a.status === "sending") - Number(b.status === "sending") || a.createdAt - b.createdAt);
-  const r = ordered[0], agent = namedSession(s, r.sessionId), task = namedTask(s, agent?.taskId);
+  const r = ordered[0], {session:agent,task} = approvalOrigin(s.data,r);
   const sending = r.status === "sending";
   const excerpt = String(r.detail || "").trim().split(/\r?\n/, 1)[0];
   const title = sending ? "Awaiting confirmation" : "Needs your review";
@@ -338,7 +322,11 @@ function activityRow(s, m) {
 export function overview(s) {
   const w = workspace(s), cards = tasks(s), needs = currentRequests(s);
   const roster = alphabeticalSessions(s);
-  const open = cards.filter(task => task.stage !== "done").length;
+  const pending = attentionItems(s.data,Boolean(w?.sample));
+  const questionsForPeople = [...pending.owner.filter(item=>item.kind==="input"),...pending.external].filter(item=>item.project.id===s.workspaceId);
+  const localQuestions = questionsForPeople.length ? '<div class="workspace-questions">'+questionsForPeople.map(attentionRow).join("")+'</div>' : "";
+  const finalStages = new Set(projectStages(s.data,s.workspaceId).filter(row=>row.done).map(row=>row.stage));
+  const open = cards.filter(task => !finalStages.has(task.stage)).length;
   const taskIds = new Set(cards.map(task => task.id));
   const recent = s.data.overviewWorkspace === s.workspaceId ? s.data.overviewMessages : s.data.messages;
   const allMessages = sortNew(recent.filter(m => taskIds.has(m.taskId)));
@@ -351,10 +339,10 @@ export function overview(s) {
     : btn("New task","new-task",{cls:"button top-new",glyph:"plus"});
   return `<div class="overview">
     ${head(w?.name || "Workspace", counts + (checkout ? `<span class="checkout-path" title="${esc(checkout)}">${icon("folder", 13)} ${esc(checkout)}</span>` : ""),
-      guide + mainAction)}
-    <div class="workspace-activity">${needs.length ? attention(s, needs) : ""}
+      guide + (w?.folderless ? btn("Attach folder","attach-project",{id:w.id,cls:"button",glyph:"folder"}) : "") + mainAction)}
+    <div class="workspace-activity">${needs.length ? attention(s, needs) : ""}${localQuestions}
       ${sharedTaskPanel(s, cards, roster, allMessages)}
-      ${!needs.length ? attention(s, needs) : ""}
+      ${!needs.length && !questionsForPeople.some(item=>item.row.target==="you") ? attention(s, needs) : ""}
       ${signalPanel(s, roster, needs, allMessages)}</div>
     <section class="board-feed" aria-labelledby="feed-title">
       <header class="feed-head"><h2 id="feed-title">Recent posts</h2>
@@ -367,25 +355,10 @@ export function overview(s) {
     </section></div>`;
 }
 export function inbox(s) {
-  const rr = sortNew(requests(s));
-  return (
-    head(
-      "Needs you",
-      workspace(s)?.sample
-        ? "Requests in the sample workspace"
-        : "Requests across your local workspaces",
-    ) +
-    sub("Open requests", rr.length) +
-    '<div class="panel requests">' +
-    (rr.length
-      ? rr.map((r) => requestRow(s, r)).join("")
-      : '<div class="clear-line">' +
-        icon("check") +
-        "<span>Your inbox is clear.</span></div>") +
-    "</div>"
-  );
+  return attentionView(s);
 }
 export function board(s) {
+  const workflow = projectStages(s.data,s.workspaceId);
   const cards = sortNew(tasks(s));
   const latest = new Map();
   for (const m of s.data.messages) {
@@ -408,11 +381,11 @@ export function board(s) {
   if (list) {
     const items = cards.map(c => `<button class="board-list-row" data-act="task" data-id="${esc(c.id)}">
       <span class="board-list-title"><strong>${esc(c.title)}</strong><small>${esc(c.goal)}</small></span>
-      ${stageName(c.stage)}${people(c)}${icon("right",14)}</button>`).join("");
+      ${stageName(c.stage,workflow)}${people(c)}${icon("right",14)}</button>`).join("");
     return title + tabs + `<div class="board-list">
       ${cards.length ? '<div class="board-list-head"><span>Task</span><span>Status</span><span>Participants</span></div>' + items : noItems("No tasks yet", "Create a task to start a conversation.")}</div>`;
   }
-  const columns = Object.entries(stages).map(([id, label]) => {
+  const columns = workflow.map(({stage:id, label}) => {
     const col = cards.filter(c => c.stage === id);
     const body = col.map(c => {
       const message = latest.get(c.id);
@@ -421,12 +394,12 @@ export function board(s) {
         ${message ? '<span class="card-conversation">' + badge(message.kind) + '<span>' + esc(message.body) + '</span></span>' : ""}
         ${people(c)}</button>`;
     }).join("");
-    return `<section class="column" data-stage="${id}" aria-label="${esc(label)}">
-      <div class="column-head">${stageName(id)}<span class="count">${col.length}</span>
-        ${btn("", "new-task", {cls:"icon-button", glyph:"plus", title:"New task in " + label, attrs:'data-stage="' + id + '"'})}</div>
+    return `<section class="column" data-stage="${esc(id)}" aria-label="${esc(label)}">
+      <div class="column-head">${stageName(id,workflow)}<span class="count">${col.length}</span>
+        ${btn("", "new-task", {cls:"icon-button", glyph:"plus", title:"New task in " + label, attrs:'data-stage="' + esc(id) + '"'})}</div>
       <div class="column-cards">${body || '<div class="col-empty">No tasks</div>'}</div></section>`;
   }).join("");
-  return title + tabs + '<div class="kanban">' + columns + '</div>';
+  return title + tabs + '<div class="kanban workflow-board">' + columns + '</div>';
 }
 export function sessionBoardRows(s, chosen) {
   const localTasks = new Map(tasks(s).map(task => [task.id, task]));
@@ -567,11 +540,12 @@ function taskComposer(s, task, roster) {
 
 export function drawer(s, t) {
   const roster = alphabeticalSessions(s), members = taskGroups(s).get(t.id) || [];
-  const stageOptions = Object.entries(stages).map(([value,label]) =>
-    `<option value="${value}" ${value === t.stage ? "selected" : ""}>${label}</option>`).join("");
+  const project = workspace(s);
+  const stageOptions = projectStages(s.data,t.workspaceId).map(({stage:value,label}) =>
+    `<option value="${esc(value)}" ${value === t.stage ? "selected" : ""}>${esc(label)}</option>`).join("");
   const names = members.map(person => `<button class="person" data-act="session" data-id="${esc(person.id)}"
     title="Open ${esc(person.name)}">${avatar(person.provider,"tiny")}${esc(person.name)}</button>`).join("");
-  return `<div class="drawer-top"><span>${icon("card")}Task card</span>
+  return `<div class="drawer-top"><span>${icon("card")}Task card · ${esc(project?.name)}</span>
     ${btn("", "close-sheet", {cls:"icon-button",glyph:"x",title:"Close task"})}</div>
     <div class="sheet-scroll" data-scroll="task-${esc(t.id)}">
       <div class="drawer-title"><h2>${esc(t.title)}</h2><label class="stage-control"><span class="sr-only">Task stage</span>
@@ -581,7 +555,9 @@ export function drawer(s, t) {
         <div class="members-heading"><h3>Participants</h3><span class="count">${members.length}</span>
         ${btn("Manage", "manage-members", {id:t.id,cls:"text-button",title:"Manage task participants"})}</div>
         <div class="participants">${names || '<span class="muted">No sessions have joined this task.</span>'}</div></section>
-      <div class="drawer-actions">${btn("Continue with…","handoff",{cls:"button primary",id:t.id,glyph:"arrow"})}
+      <div class="drawer-actions">${project?.path && !project.sample && !project.folderless ? btn("Open terminal","task-terminal",{cls:"button primary",id:t.id,glyph:"terminal"}) : ""}
+        ${members.length ? btn("Ask a participant","investigate",{cls:"button",id:t.id,glyph:"ask"}) : ""}
+        ${btn("Continue with…","handoff",{cls:"button",id:t.id,glyph:"arrow"})}
         ${btn("Copy context","copy-context",{cls:"button",id:t.id,glyph:"copy"})}
         ${btn("Copy task ID","copy-task-id",{cls:"text-button",id:t.id})}</div>
       <div class="thread-head">${icon("chat", 15)}<h3>Conversation</h3></div><div id="thread"></div></div>
@@ -613,13 +589,14 @@ export function threadRows(s, t) {
   return s.thread.map(message => {
     const from = namedSession(s, message.sessionId), to = namedSession(s, message.recipientId);
     const parent = questions.get(message.replyTo);
-    const audience = to?.name || (message.replyTo ? parent?.author || "Task thread" : "Everyone on task");
+    const audience = message.inputTarget ? (message.inputTarget === "you" ? "You" : message.inputTarget) :
+      to?.name || (message.replyTo ? parent?.author || "Task thread" : "Everyone on task");
     const quote = parent ? `<button class="reply-quote" data-act="jump-question" data-id="${esc(parent.id)}">
       ${icon("corner",13)}<span><strong>Reply to ${esc(parent.author)}</strong><small>${esc(excerpt(parent.body))}</small></span></button>`
       : message.replyTo ? '<small class="reply-origin">Reply to an earlier question</small>' : "";
     const raw = String(message.body || "").trimEnd(), duplicate = String(message.handoffContext || "").trimEnd();
     const body = duplicate && raw.endsWith(duplicate) ? raw.slice(0,-duplicate.length).trimEnd() : raw;
-    const reply = message.kind === "question" && message.id ? btn("Reply", "reply-question", {
+    const reply = message.inputAnswerId ? '<span class="to-name">Response recorded</span>' : message.kind === "question" && message.id ? btn("Reply", "reply-question", {
       id:message.id, cls:"text-button", glyph:"corner", title:"Reply to "+String(message.author || "the question"),
       attrs:'aria-label="Reply to '+esc(message.author)+' about '+esc(excerpt(message.body))+'"',
     }) : "";

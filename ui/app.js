@@ -1,5 +1,7 @@
-import { icon, esc, stages } from "./visuals.js";
-import { messageSubmission, newTaskSubmission } from "./forms.js";
+import { icon, esc, approvalOrigin, projectStages } from "./visuals.js";
+import { messageSubmission, newProjectSubmission, newTaskSubmission } from "./forms.js";
+import { projects, isGlobal, realProjects } from "./portfolio.js";
+import { openTaskTerminal } from "./task-terminal.js";
 import {
   workspace,
   sessions,
@@ -24,17 +26,19 @@ const emptyData = {
   tasks: [],
   messages: [],
   requests: [],
+  projectStages: [], ideas: [], inputs: [],
 };
 let saved = {};
 try {
   saved = JSON.parse(localStorage.getItem("century-desk-view") || "{}") || {};
 } catch {}
-const views = { overview, inbox, board, sessions: sessionsPage };
+const views = { projects, overview, inbox, board, sessions: sessionsPage };
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const state = {
   data: emptyData,
   workspaceId: saved.workspaceId || "",
-  view: Object.hasOwn(views, saved.view) ? saved.view : "overview",
+  view: "projects",
+  inboxGlobal: false,
   sessionId: saved.sessionId || "",
   taskId: "",
   dialog: null,
@@ -203,7 +207,7 @@ function notifyChanged() {
   }, 60);
 }
 function ensureSelected() {
-  if (!workspace(state)) state.workspaceId = state.data.workspaces[0]?.id || "";
+  if (!workspace(state)) state.workspaceId = realProjects(state.data)[0]?.id || "";
   if (!sessions(state).some((x) => x.id === state.sessionId))
     state.sessionId = sessions(state)[0]?.id || "";
   if (state.taskId && !state.data.tasks.some((t) => t.id === state.taskId))
@@ -233,15 +237,7 @@ function paint() {
   patch($("nav"), nav.nav);
   patch($("rail-sessions"), nav.peers);
   patch($("crumbs"), nav.crumbs);
-  if (!workspace(state)) {
-    patch(
-      $("page"),
-      '<div class="start-error">' +
-        icon("folder", 28) +
-        '<h1>Open a workspace</h1><p>Select the checkout where you want to work.</p><button class="button primary" data-act="new-workspace">Open folder</button></div>',
-    );
-    return;
-  }
+  if (!workspace(state) && !isGlobal(state)) state.view = "projects";
   if (patch($("page"), views[state.view](state))) {
     if (state.view === "overview") restoreAttentionMotion();
   }
@@ -253,7 +249,7 @@ function paint() {
       paintThread();
     }
   }
-  if (["approval", "workspaces", "choose-session", "members"].includes(state.dialog?.type))
+  if (["approval", "input", "workspaces", "choose-session", "project-target", "members"].includes(state.dialog?.type))
     paintDialog();
 }
 function paintLogs() {
@@ -365,7 +361,9 @@ function navigate(view) {
   closeModal();
   closeSheet();
   closeRail();
+  const fromGlobal = isGlobal(state);
   state.view = view;
+  state.inboxGlobal = view === "inbox" && fromGlobal;
   ensureSelected();
   saveView();
   paint();
@@ -373,13 +371,13 @@ function navigate(view) {
   loadDetails().catch(showError);
   if (view === "overview") notifyChanged();
 }
-function switchWorkspace(id) {
+function switchWorkspace(id, view = "overview") {
   if (!state.data.workspaces.some((w) => w.id === id)) return;
   state.workspaceId = id;
   state.sessionId = "";
   state.logFor = "";
   state.logs = [];
-  navigate("overview");
+  navigate(view);
 }
 function openSession(id) {
   const item = state.data.sessions.find((x) => x.id === id);
@@ -440,6 +438,16 @@ function openDialog(d) {
 function closeModal() {
   if ($("modal").open) $("modal").close();
   state.dialog = null;
+}
+function startSession(projectId) {
+  const project = state.data.workspaces.find(p=>p.id===projectId);
+  if (!project) { openDialog({type:"project-target"}); return; }
+  if (isGlobal(state) || state.workspaceId !== project.id) switchWorkspace(project.id);
+  clearDrafts("new-session-task","new-session-name","new-session-locator");
+  openDialog({type:"new-session",mode:project.folderless ? "linked" : "managed"});
+}
+function showRequestProject(projectId) {
+  if (projectId && !isGlobal(state) && state.workspaceId !== projectId) switchWorkspace(projectId);
 }
 function clearDrafts(...keys) {
   for (const k of keys) drafts.delete(k);
@@ -568,6 +576,15 @@ async function act(button) {
     switchWorkspace(id);
     return;
   }
+  if (action === "project-board" || action === "project-sessions") {
+    switchWorkspace(id,action === "project-board" ? "board" : "sessions");
+    return;
+  }
+  if (action === "new-project" || action === "capture-idea" || action === "assign-idea" || action === "attach-project") {
+    closeRail();
+    openDialog({type:action === "new-project" ? "project" : action,id});
+    return;
+  }
   if (action === "new-workspace") {
     closeRail();
     clearDrafts("workspace-name", "workspace-path");
@@ -581,8 +598,13 @@ async function act(button) {
   }
   if (action === "new-session") {
     closeRail();
-    clearDrafts("new-session-task", "new-session-name", "new-session-locator");
-    openDialog({ type: "new-session", mode: "managed" });
+    const real = realProjects(state.data);
+    if (isGlobal(state) && real.length !== 1) openDialog({type:"project-target"});
+    else startSession(isGlobal(state) ? real[0].id : state.workspaceId);
+    return;
+  }
+  if (action === "start-project-session") {
+    startSession(id);
     return;
   }
   if (action === "set-mode") {
@@ -602,6 +624,17 @@ async function act(button) {
   }
   if (action === "manage-members") {
     if (state.taskId === id) openDialog({type:"members", id});
+    return;
+  }
+  if (action === "investigate") {
+    if (id === state.taskId) openDialog({type:"investigate",id});
+    return;
+  }
+  if (action === "task-terminal") {
+    const task = state.data.tasks.find(t=>t.id===id);
+    const project = state.data.workspaces.find(p=>p.id===task?.workspaceId);
+    if (id===state.taskId && project?.path && !project.sample && !project.folderless)
+      await openTaskTerminal({taskId:id,title:task.title,workspaceName:project.name,invoke,onError:showError});
     return;
   }
   if (action === "reply-question") {
@@ -628,7 +661,18 @@ async function act(button) {
   }
   if (action === "request") {
     const r = state.data.requests.find((q) => q.id === id);
-    if (r) openDialog({ type: "approval", id, runId: r.runId });
+    if (r) {
+      showRequestProject(approvalOrigin(state.data,r).project?.id);
+      openDialog({ type: "approval", id, runId: r.runId });
+    }
+    return;
+  }
+  if (action === "input") {
+    const row = state.data.inputs?.find(item=>item.id===id);
+    if (row) {
+      showRequestProject(row.workspaceId);
+      openDialog({type:"input",id,questionId:row.questionId});
+    }
     return;
   }
   if (action === "stop-session") {
@@ -658,18 +702,20 @@ async function act(button) {
       return;
     }
     if (action === "pick-folder") {
+      const source = state.dialog;
+      if (!["workspace","project","attach-project"].includes(source?.type)) return;
       const selected = await invoke("workspace.pick");
-      if (!selected || state.dialog?.type !== "workspace") return;
+      if (!selected || state.dialog !== source) return;
       const newName = selected.split(/[\\/]/).filter(Boolean).pop() || selected;
       const path = $("modal").querySelector('input[name="path"]'),
         name = $("modal").querySelector('input[name="name"]');
       path.value = selected;
-      drafts.set("workspace-path", selected);
-      if (!name.value.trim()) {
+      if (path.dataset.draft) drafts.set(path.dataset.draft, selected);
+      if (name && !name.value.trim()) {
         name.value = newName;
-        drafts.set("workspace-name", newName);
+        if (name.dataset.draft) drafts.set(name.dataset.draft, newName);
       }
-      name.focus();
+      (name || path).focus();
       return;
     }
     if (action === "copy-context") {
@@ -714,7 +760,7 @@ async function act(button) {
         if (r?.status !== "pending")
           throw new Error("This request is no longer pending.");
         await invoke("approval.answer", { id, runId, allow });
-        closeModal();
+        if (state.dialog?.type==="approval" && state.dialog.id===id && state.dialog.runId===runId) closeModal();
         announce(
           allow ? "Approval sent to this run." : "Decline sent to this run.",
         );
@@ -768,10 +814,12 @@ document.addEventListener("input", (e) => {
   if (el.id === "search-box") patch($("results"), searchRows(state, el.value));
 });
 async function moveTask(taskId, stage) {
-  if (!Object.hasOwn(stages, stage)) return;
+  const task = state.data.tasks.find(t=>t.id===taskId);
+  const step = task && projectStages(state.data,task.workspaceId).find(row=>row.stage===stage);
+  if (!step) return;
   await invoke("task.move", { taskId, stage });
   await refresh();
-  announce("Moved to " + stages[stage] + ".");
+  announce("Moved to " + step.label + ".");
 }
 document.addEventListener("change", (e) => {
   const el = e.target;
@@ -799,11 +847,64 @@ document.addEventListener("submit", (e) => {
   // A reply and the main composer can both be submitted while the thread is refreshing.
   const submissionKey = mode === "message"
     ? draftKey(form.dataset.task, form.dataset.reply)
-    : mode + "-" + (form.dataset.task || form.dataset.run || "");
+    : mode + "-" + (form.dataset.id || form.dataset.task || form.dataset.run || "");
   locked(
     submissionKey,
     submit,
     async () => {
+      if (mode === "project") {
+        const record = await invoke("project.create",newProjectSubmission(fields));
+        closeModal();
+        await refresh();
+        switchWorkspace(record.id);
+        announce("Project created.");
+        return;
+      }
+      if (mode === "attach-project") {
+        const id = form.dataset.id;
+        await invoke("project.attach",{workspaceId:id,path:data.path});
+        if (state.dialog?.id===id) closeModal();
+        await refresh();
+        announce("Project folder attached.");
+        return;
+      }
+      if (mode === "idea") {
+        if (!data.title) throw new Error("Write an idea before saving it.");
+        await invoke("idea.capture",{title:data.title});
+        if (state.dialog?.type==="capture-idea") closeModal();
+        await refresh();
+        announce("Idea saved.");
+        return;
+      }
+      if (mode === "assign-idea") {
+        const row = await invoke("idea.assign",{id:form.dataset.id,workspaceId:data.workspaceId});
+        closeModal();
+        await refresh();
+        switchWorkspace(row.workspaceId,"board");
+        openTask(row.id);
+        return;
+      }
+      if (mode === "input") {
+        const id = form.dataset.id, questionId = form.dataset.question;
+        if (!data.body) throw new Error("Write a response before posting.");
+        if (!state.data.inputs?.some(row=>row.id===id && row.questionId===questionId)) throw new Error("This question has already been answered.");
+        await invoke("input.answer",{id,body:data.body});
+        clearSubmitted("input-"+id,data.body);
+        if (state.dialog?.type==="input" && state.dialog.id===id) closeModal();
+        await refresh();
+        announce("Response posted to the original task.");
+        return;
+      }
+      if (mode === "investigate") {
+        const taskId = form.dataset.task;
+        if (!data.body) throw new Error("Write your question before posting.");
+        await invoke("message.post",{taskId,recipientId:data.recipientId,kind:"question",body:data.body});
+        clearSubmitted("investigate-"+taskId,data.body);
+        if (state.dialog?.type==="investigate" && state.dialog.id===taskId) closeModal();
+        await refresh();
+        announce("Question posted to the task.");
+        return;
+      }
       if (mode === "workspace") {
         const row = await invoke("workspace.create", {
           name: data.name,
@@ -815,17 +916,18 @@ document.addEventListener("submit", (e) => {
         return;
       }
       if (mode === "task") {
-        const row = await invoke("task.create", newTaskSubmission(fields, state.workspaceId));
+        const projectId = form.dataset.project;
+        const row = await invoke("task.create", newTaskSubmission(fields, projectId,projectStages(state.data,projectId)[0].stage));
         clearDrafts("new-task-title", "new-task-goal");
         await refresh();
-        navigate("board");
+        switchWorkspace(projectId,"board");
         openTask(row.id);
         return;
       }
       if (mode === "session") {
         const type = form.dataset.mode;
         const p = {
-          workspaceId: state.workspaceId,
+          workspaceId: form.dataset.project,
           name: data.name,
           provider: data.provider,
           mode: type === "native" ? "linked" : type,
@@ -933,6 +1035,8 @@ document.addEventListener("drop", (e) => {
   moveTask(id, col.dataset.stage).catch(showError);
 });
 document.addEventListener("keydown", (e) => {
+  const focusedDialog = e.target.closest?.("dialog");
+  if (focusedDialog && !["sheet","modal"].includes(focusedDialog.id)) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n" && !e.shiftKey && !e.altKey &&
       state.loaded && !state.dialog && !state.taskId && !e.repeat) {
     e.preventDefault();
@@ -1030,8 +1134,14 @@ function connectTitlebar() {
   // Modal dialogs make their siblings inert. Keep this one native caption
   // operable above the top dialog, including when a live update repaints it.
   if (typeof controls.showPopover === "function") {
+    let observedTerminal;
     const followDialog = () => {
-      const host = $("modal").open ? $("modal") : $("sheet").open ? $("sheet") : slot;
+      const terminal = $("terminal-dock");
+      if (terminal && terminal !== observedTerminal) {
+        changes.observe(terminal,{attributes:true,attributeFilter:["open"]});
+        observedTerminal = terminal;
+      }
+      const host = terminal?.open ? terminal : $("modal").open ? $("modal") : $("sheet").open ? $("sheet") : slot;
       if (controls.parentElement !== host) {
         if (controls.matches(":popover-open")) controls.hidePopover();
         if (host === slot) controls.removeAttribute("popover");
@@ -1041,8 +1151,10 @@ function connectTitlebar() {
       if (host !== slot && !controls.matches(":popover-open")) controls.showPopover();
     };
     const changes = new MutationObserver(followDialog);
+    changes.observe(document.body,{childList:true});
     for (const dialog of [$("modal"), $("sheet")])
       changes.observe(dialog, {attributes:true, attributeFilter:["open"], childList:true});
+    followDialog();
   }
   reflectSize().catch(showError);
   window.addEventListener("resize", () => {
