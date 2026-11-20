@@ -89,7 +89,11 @@ fn board_context_is_a_separate_input_when_membership_changes() {
     let mut fixture = Fixture::new("thread-a");
     fixture
         .driver
-        .send_with_context("Keep my prompt exactly.", Some("Task A. Read the members."))
+        .send_with_context(
+            "Keep my prompt exactly.",
+            Some("Task A. Read the members."),
+            None,
+        )
         .unwrap();
     let input = fixture.frames().pop().unwrap()["params"]["input"].clone();
     assert_eq!(input[0]["text"], "Keep my prompt exactly.");
@@ -97,7 +101,7 @@ fn board_context_is_a_separate_input_when_membership_changes() {
     fixture.driver.receive(json!({"method":"turn/completed","params":{"threadId":"thread-a","turn":{"id":"a1","status":"completed"}}})).unwrap();
     fixture
         .driver
-        .send_with_context("Next.", Some("Task A. Read the members."))
+        .send_with_context("Next.", Some("Task A. Read the members."), None)
         .unwrap();
     assert_eq!(
         fixture.frames().pop().unwrap()["params"]["input"]
@@ -109,7 +113,7 @@ fn board_context_is_a_separate_input_when_membership_changes() {
     fixture.driver.receive(json!({"method":"turn/completed","params":{"threadId":"thread-a","turn":{"id":"a2","status":"completed"}}})).unwrap();
     fixture
         .driver
-        .send_with_context("Look at B.", Some("Task B. Read the members."))
+        .send_with_context("Look at B.", Some("Task B. Read the members."), None)
         .unwrap();
     assert_eq!(
         fixture.frames().pop().unwrap()["params"]["input"][1]["text"],
@@ -180,6 +184,41 @@ fn mismatched_turn_cannot_raise_a_prompt_or_finish_active_work() {
     assert!(Runtime::new()
         .answer("session", "old-run", "9", true)
         .is_err());
+}
+
+#[test]
+fn an_approval_only_names_a_card_when_the_submitted_turn_is_identified() {
+    let mut f = Fixture::new("thread");
+    f.approval(json!(1), "thread", "idle");
+    assert!(f.frames().last().unwrap().get("error").is_some());
+    f.driver
+        .send_with_context("Inspect B.", None, Some("B"))
+        .unwrap();
+    f.driver
+        .receive(
+            json!({"method":"turn/started","params":{"threadId":"thread","turn":{"id":"turn-b"}}}),
+        )
+        .unwrap();
+    f.approval(json!(2), "thread", "turn-b");
+    f.driver
+        .receive(json!({"id":"century/turn/1","result":{"turn":{"id":"turn-b"}}}))
+        .unwrap();
+    f.approval(json!(3), "thread", "turn-b");
+    f.driver.receive(json!({"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"turn-b","status":"completed"}}})).unwrap();
+    f.driver.send("A session-level message.").unwrap();
+    f.driver
+        .receive(json!({"id":"century/turn/2","result":{"turn":{"id":"unscoped"}}}))
+        .unwrap();
+    f.approval(json!(4), "thread", "unscoped");
+    let events = f.events.lock().unwrap();
+    let approvals: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            RunEvent::Approval { key, task_id, .. } => Some((key.as_str(), task_id.as_deref())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(approvals, [("2", None), ("3", Some("B")), ("4", None)]);
 }
 
 #[test]
@@ -264,31 +303,33 @@ fn distinguishes_failure_to_enqueue_from_losing_confirmation_after_enqueue() {
     ));
     let (tx, rx) = mpsc::sync_channel(1);
     drop(rx);
-    assert!(matches!(
-        deliver(&tx, |reply| Action::Send("text".into(), None, reply)),
-        Err(SubmitError::Rejected(_))
-    ));
+    let send = |reply| Action::Send {
+        text: "text".into(),
+        guide: None,
+        task_id: None,
+        reply,
+    };
+    assert!(matches!(deliver(&tx, send), Err(SubmitError::Rejected(_))));
     let (tx, rx) = mpsc::sync_channel(1);
     let disconnect = thread::spawn(move || {
         drop(rx.recv().unwrap());
     });
-    assert!(matches!(
-        deliver(&tx, |reply| Action::Send("text".into(), None, reply)),
-        Err(SubmitError::Uncertain(_))
-    ));
+    assert!(matches!(deliver(&tx, send), Err(SubmitError::Uncertain(_))));
     disconnect.join().unwrap();
 }
 
-#[test]
-#[ignore = "requires Node.js for an offline, two-process provider fixture"]
-fn two_private_stdio_processes_share_a_checkout_and_resume_independently() {
-    use std::process::{Command, Stdio};
-    let checkout = tempfile::tempdir().unwrap();
-    let runtime = Runtime::new();
-    let start = |session, run| {
+impl Runtime {
+    pub(crate) fn launch_fixture(
+        &self,
+        session: &str,
+        run: &str,
+        checkout: &Path,
+        sink: Sink,
+    ) -> Result<(), String> {
+        use std::process::{Command, Stdio};
         let mut cmd = Command::new("node");
         cmd.args(["-e", include_str!("fixture.cjs")])
-            .current_dir(checkout.path())
+            .current_dir(checkout)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -297,13 +338,22 @@ fn two_private_stdio_processes_share_a_checkout_and_resume_independently() {
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x0800_0000);
         }
+        self.launch(session, run, checkout, cmd, sink)
+    }
+}
+
+#[test]
+#[ignore = "requires Node.js for an offline, two-process provider fixture"]
+fn two_private_stdio_processes_share_a_checkout_and_resume_independently() {
+    let checkout = tempfile::tempdir().unwrap();
+    let runtime = Runtime::new();
+    let start = |session, run| {
         let (tx, rx) = mpsc::channel();
         runtime
-            .launch(
+            .launch_fixture(
                 session,
                 run,
                 checkout.path(),
-                cmd,
                 Arc::new(move |event| {
                     let _ = tx.send(event);
                 }),

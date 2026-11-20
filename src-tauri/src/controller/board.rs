@@ -287,12 +287,20 @@ fn route(
         return Ok("queued");
     }
     // submit also checks the live driver's active turn and approvals after the database claim.
-    Ok(match runtime.submit(session, run, &prompt) {
-        Ok(()) => "delivered",
-        Err(SubmitError::Rejected(_)) if runtime.is_live(session, run) => "queued",
-        Err(SubmitError::Rejected(_)) => "inbox",
-        Err(SubmitError::Uncertain(_)) => "uncertain",
-    })
+    Ok(
+        match runtime.submit_with_context(
+            session,
+            run,
+            &prompt,
+            None,
+            Some(field(claim, "taskId")?),
+        ) {
+            Ok(()) => "delivered",
+            Err(SubmitError::Rejected(_)) if runtime.is_live(session, run) => "queued",
+            Err(SubmitError::Rejected(_)) => "inbox",
+            Err(SubmitError::Uncertain(_)) => "uncertain",
+        },
+    )
 }
 
 #[cfg(test)]
