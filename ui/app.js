@@ -1,5 +1,4 @@
 import { icon, esc, stages } from "./visuals.js";
-import { mountSignals } from "./signals.js";
 import { messageSubmission, newTaskSubmission } from "./forms.js";
 import {
   workspace,
@@ -244,7 +243,6 @@ function paint() {
     return;
   }
   if (patch($("page"), views[state.view](state))) {
-    mountSignals($("page"));
     if (state.view === "overview") restoreAttentionMotion();
   }
   paintLogs();
@@ -264,9 +262,18 @@ function paintLogs() {
   const atEnd = el.scrollHeight - el.clientHeight - el.scrollTop < 7;
   if (patch(el, logRows(state)) && atEnd) el.scrollTop = el.scrollHeight;
 }
+let pendingThreadPost = "";
 function paintThread() {
   const t = state.data.tasks.find((x) => x.id === state.taskId);
-  if (t) patch($("thread"), threadRows(state, t));
+  if (!t) return;
+  patch($("thread"), threadRows(state, t));
+  if (!pendingThreadPost || state.threadFor !== t.id || !$("sheet").open) return;
+  const post = $("thread")?.querySelector('[data-message="' + CSS.escape(pendingThreadPost) + '"]');
+  pendingThreadPost = "";
+  if (post) {
+    post.scrollIntoView({block:"center"});
+    post.focus({preventScroll:true});
+  }
 }
 function paintDialog() {
   if (!state.dialog) return;
@@ -387,9 +394,10 @@ function openSession(id) {
   state.sessionId = id;
   navigate("sessions");
 }
-function openTask(id) {
+function openTask(id, at = "") {
   const item = state.data.tasks.find((x) => x.id === id);
   if (!item) return;
+  pendingThreadPost = at;
   closeModal();
   closeRail();
   if (state.workspaceId !== item.workspaceId) {
@@ -407,6 +415,7 @@ function openTask(id) {
   loadDetails().catch(showError);
 }
 function closeSheet() {
+  pendingThreadPost = "";
   if ($("sheet").open) $("sheet").close();
   state.taskId = "";
   state.threadFor = "";
@@ -525,7 +534,16 @@ async function act(button) {
     return;
   }
   if (action === "task" || action === "search-task") {
+    openTask(id, button.dataset.at);
+    return;
+  }
+  if (action === "task-people") {
     openTask(id);
+    if (state.taskId === id) openDialog({type:"members",id});
+    return;
+  }
+  if (action === "quick-start") {
+    openDialog({type:"quick-start"});
     return;
   }
   if (action === "close-modal") {

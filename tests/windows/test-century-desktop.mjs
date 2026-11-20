@@ -217,6 +217,11 @@ try {
   const fixtureHandle = Number(execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
     "(Get-Process -Id " + shell.pid + ").MainWindowHandle.ToInt64()"], {windowsHide:true, encoding:"utf8"}).trim());
   assert.ok(fixtureHandle, "Find the fixture's native window before minimizing");
+  const iconCheck = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-File",
+    path.join(here, "test-century-icon.ps1"), "-CenturyProcessId", String(shell.pid),
+    "-Executable", executable, "-ReferenceIco", path.resolve(here, "../../src-tauri/icons/icon.ico")],
+    {windowsHide:true, encoding:"utf8"});
+  console.log(iconCheck.trim());
   await value("document.querySelector('[data-window=minimize]').addEventListener('click',()=>window.minimizeClicked=true,{once:true})");
   await pointerClick('[data-window="minimize"]');
   assert.equal(await value("window.minimizeClicked"), true, "The pointer reached the minimize button");
@@ -286,17 +291,24 @@ try {
   await expectAppearance("dark", "dark");
   await mediaMotion("no-preference");
   assert.equal(await value("document.fonts.ready.then(() => [...document.fonts].some(f => f.family.replaceAll('\"','') === 'Century Geist' && f.status === 'loaded'))"), true);
-  const matricesPainted = () => value(`(() => {
-    const matrices = [...document.querySelectorAll('.channel canvas:not(.signal-previous)')];
-    return matrices.map(c => c.dataset.label).sort().join() === 'REVIEW,RUN,WAIT' && matrices.every(c => {
-      const pixels = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-      return c.width > 70 && c.height > 40 && c.dataset.bins.split(',').length === 12 &&
-        pixels.some((v, i) => i % 4 === 3 && v > 225);
-    });
-  })()`);
-  await until(matricesPainted, "Paint all three recorded status displays and their history");
-  const scan = "getComputedStyle(document.querySelector('.channel[data-state=working] .signal-scan')).animationName";
-  assert.equal(await value(scan), "channel-sweep");
+  await until(() => value(`(() => {
+    const rows = [...document.querySelectorAll('.channel')];
+    return rows.length === 3 && rows.every(row => row.querySelectorAll('.history-plot i').length === 12) &&
+      rows.some(row => row.querySelector('.channel-state').textContent === 'Needs your approval') &&
+      rows.some(row => row.querySelector('.channel-state').textContent === 'Turn finished');
+  })()`), "Show recorded activity beside plain session states");
+  assert.equal(await value("document.querySelectorAll('.channel canvas').length"), 0);
+  await clickWhen('[data-act="quick-start"]');
+  await until(() => value("document.querySelector('#modal').open && document.querySelector('.guide-steps')?.children.length === 3"), "Show the three working steps");
+  await clickWhen('#modal [data-act="new-workspace"]');
+  await until(() => value("!!document.querySelector('#modal [data-form=workspace]')"), "Open a real workspace from the quick start");
+  await clickWhen('#modal [data-act="close-modal"]');
+  const shownQuestion = await value("document.querySelector('.open-conversation').dataset.at");
+  await clickWhen('.open-conversation');
+  await until(() => value("document.activeElement.dataset.message === " + JSON.stringify(shownQuestion)), "Open the precise exchange shown on the overview");
+  await clickWhen('[data-act="close-sheet"]');
+  const scan = "getComputedStyle(document.querySelector('.channel[data-state=working] .channel-state .light'), '::after').animationName";
+  assert.equal(await value(scan), "working-pulse");
   await clickWhen("[data-act=motion]");
   await motionState("off");
   assert.equal(await value(scan), "none");
@@ -342,12 +354,13 @@ try {
     assert.equal(await value(`(() => {
       const page = document.querySelector('#page');
       const button = page.querySelector('.attention-button').getBoundingClientRect();
-      const lenses = [...page.querySelectorAll('.signal-lens')].map(el => el.getBoundingClientRect().top);
+      const rows = [...page.querySelectorAll('.channel')];
       const rail = document.querySelector('.rail');
       const root = document.documentElement;
+      const withinPage = el => el.getBoundingClientRect().right <= page.getBoundingClientRect().right + 1;
       return root.scrollHeight <= root.clientHeight + 1 && page.scrollWidth <= page.clientWidth + 1 &&
-        button.right <= innerWidth && button.left >= 0 &&
-        Math.max(...lenses) - Math.min(...lenses) < 2 && rail.scrollWidth <= rail.clientWidth + 1;
+        button.right <= innerWidth && button.left >= 0 && rows.every(withinPage) &&
+        withinPage(page.querySelector('.exchange-preview')) && rail.scrollWidth <= rail.clientWidth + 1;
     })()`), true, "Overview fits the Windows viewport at " + width + "px");
   }
   await send("Emulation.clearDeviceMetricsOverride");
@@ -371,9 +384,10 @@ try {
   );
   await until(() => value("!!document.querySelector('.queue-clear') && !document.querySelector('[data-beam]')"),
     "Clear the attention treatment once the response is delivered");
-  await until(() => value("document.querySelector('.channel[data-id=sample-tests] canvas:not(.signal-previous)')?.dataset.label === 'REVIEW'"),
-    "Show the updated session state after responding");
+  await until(() => value("document.querySelector('.channel[data-id=sample-tests] .channel-state')?.textContent === 'Turn finished'"),
+    "Show that the demo turn ended after its approval");
   if (recording) await recording;
+  await capture("overview-clear");
   await clickWhen('[data-act="nav"][data-view="board"]');
   await until(() => value("document.querySelectorAll('.kanban .column').length === 4"), "Render the task board");
   await until(() => value("document.querySelector('#notice').hidden"), "Finish showing the approval receipt");
@@ -458,6 +472,12 @@ try {
       ),
     "Open a real local workspace from the UI",
   );
+  await until(() => value("document.querySelector('.getting-started h2')?.textContent === 'Start a session in this folder'"),
+    "Explain how to start in an empty real checkout");
+  await clickWhen('.getting-started [data-act="new-session"]');
+  await clickWhen('#modal [data-act="set-mode"][data-mode="native"]');
+  assert.deepEqual(await value("[...document.querySelector('#modal select[name=provider]').options].map(option=>option.value)"), ["Claude", "Grok"]);
+  await clickWhen('#modal [data-act="close-modal"]');
   const task = await invoke("task.create", {
     workspaceId: ws.id,
     title: "One retry, one job",

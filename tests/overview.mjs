@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { overview, inbox, board, sessionsPage, rail, drawer, threadRows, taskGroups, draftKey } from "../ui/views.js";
 import { dialogContent } from "../ui/dialogs.js";
 import { newTaskSubmission, messageSubmission } from "../ui/forms.js";
-import { signalFace, signalHistory, bucketMs } from "../ui/signals.js";
+import { signalHistory, bucketMs } from "../ui/signals.js";
 
 const state = {
   workspaceId: "one",
@@ -33,9 +33,9 @@ assert.match(view, /&lt;review&gt;/);
 assert.doesNotMatch(view, /data-id="elsewhere"/);
 assert.match(inbox(state), /data-id="elsewhere"/);
 assert.match(view, /Claude · Data.*?→.*?Claude · UI/);
-assert.match(view, /data-label="WAIT"/);
-assert.match(view, /data-label="RUN"/);
-assert.doesNotMatch(view, /data-session="c"/);
+assert.match(view, /Needs your approval/);
+assert.match(view, /class="history-plot"/);
+assert.doesNotMatch(view, /\b(RUN|WAIT|REVIEW)\b|<canvas|data-act="session" data-id="c"/);
 assert.match(overview({...state, feedFilter: "questions"}), /Which file\?/);
 assert.doesNotMatch(overview({...state, feedFilter: "questions"}), /src\/data\.rs/);
 assert.match(board(state), /src\/data\.rs/);
@@ -83,9 +83,9 @@ assert.equal(history.history.has("c"), false);
 const later = base + 60 * bucketMs;
 assert.equal(signalHistory(local, [], [], false, later).history.get("a").at(-1), 0);
 assert.equal(signalHistory(local, [], [], true, later).history.get("a").at(-1), 1);
-assert.deepEqual(signalFace("connected"), ["OPEN", "ice"]);
-assert.deepEqual(signalFace("unknown"), ["LINK", "stone"]);
-assert.deepEqual(signalFace("unreported"), ["LINK", "stone"]);
+assert.match(overview({...state,data:{...state.data,sessions:[]}}),/Start a session in this folder/);
+assert.match(overview({...state,data:{...state.data,sessions:[localConsole.data.sessions[0]]}}),/Add a second session/);
+assert.match(overview(state),/Choose participants/);
 console.log("PASS request scope, conversation filtering, board layouts, real and sample signal counts");
 
 const people = [
@@ -116,7 +116,15 @@ for (const layout of ["board","list"]) {
   assert.match(rendered, /title="Claude 1, Claude 2, Codex 1"/);
   assert.doesNotMatch(rendered, /Foreign session/);
 }
-assert.match(overview(collaboration), /class="shared-task-link" data-act="task" data-id="share"/);
+const sharedOverview = overview(collaboration);
+assert.match(sharedOverview, /class="button primary open-conversation" data-act="task" data-id="share"\s+data-at="q"/);
+assert.match(sharedOverview, /Latest exchange[\s\S]*Claude 1<\/strong> asked Claude 2[\s\S]*Does &lt;retry&gt; reuse its ID\?[\s\S]*Claude 2<\/strong> replied[\s\S]*Reuse the same ID/);
+assert.doesNotMatch(sharedOverview, /Private foreign/);
+assert.match(dialogContent({...collaboration,dialog:{type:"quick-start"}}), /Everyone on task[\s\S]*Board connection/);
+const laterQuestion = {...question,id:"other-question",body:"Which build recorded that?",createdAt:50};
+const scoped = overview({...collaboration,data:{...collaboration.data,overviewWorkspace:"one",overviewMessages:[question,reply,laterQuestion]}});
+assert.match(scoped,/Latest question[\s\S]*Which build recorded that\?/);
+assert.doesNotMatch(scoped,/Latest exchange/);
 const taskDrawer = drawer(collaboration,shared);
 assert.match(taskDrawer, /class="members-heading"><h3>Participants<\/h3><span class="count">3/);
 assert.match(taskDrawer, /data-act="manage-members" data-id="share"/);

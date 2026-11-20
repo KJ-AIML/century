@@ -1,4 +1,5 @@
 const paths = {
+  guide: '<path d="M3 5.5c3.3-1.3 6.1-.9 9 1 2.9-1.9 5.7-2.3 9-1v13c-3.3-1.3-6.1-.9-9 1-2.9-1.9-5.7-2.3-9-1zM12 6.5v13"/>',
   appearance: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/>',
   minimize: '<path d="M4 12h16"/>',
   maximize: '<rect x="4.5" y="4.5" width="15" height="15" rx="1"/>',
@@ -77,12 +78,12 @@ export const stages = {
 export const statuses = {
   starting: "Starting",
   connected: "Terminal open",
-  ready: "Ready",
+  ready: "Ready for input",
   working: "Working",
-  waiting: "Waiting",
-  review: "Ready to review",
+  waiting: "Waiting for input",
+  review: "Turn finished",
   offline: "Offline",
-  unknown: "Activity unknown",
+  unknown: "Status unavailable",
   stopped: "Stopped",
   failed: "Failed",
 };

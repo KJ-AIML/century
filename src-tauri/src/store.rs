@@ -346,6 +346,19 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
             ORDER BY created_at DESC, rowid DESC",[])?,
     });
     if let Some(workspace) = signal_workspace {
+        // Other busy workspaces must not push a visible conversation out of the overview.
+        // Include each reply's question even when it predates the hundred recent posts.
+        let recent = "WHERE seq IN (
+            WITH recent AS (
+                SELECT m.seq,m.task_id,m.reply_to FROM messages m
+                JOIN tasks t ON t.id=m.task_id WHERE t.workspace_id=?1
+                ORDER BY m.seq DESC LIMIT 100
+            )
+            SELECT seq FROM recent UNION SELECT q.seq FROM recent r
+            JOIN messages q ON q.id=r.reply_to AND q.task_id=r.task_id
+        ) ORDER BY seq";
+        data["overviewWorkspace"] = json!(workspace);
+        data["overviewMessages"] = json!(query(db, messages, recent, [workspace])?);
         // The transcript is already bounded per session. Return counts only,
         // scoped to the visible checkout and at most twelve bins per session.
         let bins = "WITH samples AS (

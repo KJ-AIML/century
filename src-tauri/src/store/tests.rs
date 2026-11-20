@@ -339,6 +339,41 @@ fn inbox_cursor_pages_in_order_and_sees_confirmed_handoffs() {
 }
 
 #[test]
+fn overview_finds_a_reply_and_its_older_question_in_the_visible_workspace() {
+    let (dir, store) = fresh();
+    let ws = workspace(&store, dir.path(), "Shared checkout");
+    let task = store
+        .apply(
+            "task.create",
+            json!({"workspaceId":ws["id"],"title":"Read the same file"}),
+        )
+        .unwrap();
+    let post = |payload| store.apply("message.post", payload).unwrap();
+    let question = post(json!({"taskId":task["id"],"kind":"question","body":"Where is the key?"}));
+    for _ in 0..101 {
+        post(json!({"taskId":task["id"],"body":"Progress"}));
+    }
+    let reply = post(json!({"replyTo":question["id"],"body":"In the consumer."}));
+    for _ in 0..101 {
+        post(json!({"taskId":"sample-fixture","body":"Activity in another workspace"}));
+    }
+    let snapshot = store
+        .apply("snapshot", json!({"signalWorkspace":ws["id"]}))
+        .unwrap();
+    assert_eq!(snapshot["overviewWorkspace"], ws["id"]);
+    let rows = snapshot["overviewMessages"].as_array().unwrap();
+    assert_eq!(rows.len(), 101);
+    assert_eq!(rows.first().unwrap()["id"], question["id"]);
+    assert_eq!(rows.last().unwrap()["id"], reply["id"]);
+    assert!(rows.iter().all(|message| message["taskId"] == task["id"]));
+    assert!(snapshot["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|message| message["taskId"] != task["id"]));
+}
+
+#[test]
 fn signal_snapshot_returns_only_requested_workspace_counts() {
     let (_dir, store) = fresh();
     let plain = store.apply("snapshot", json!({})).unwrap();

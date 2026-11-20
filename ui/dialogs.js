@@ -68,6 +68,22 @@ function shell(d, body) {
 export function dialogContent(s) {
   const d = s.dialog;
   if (!d) return "";
+  if (d.type === "quick-start") {
+    const sample = Boolean(workspace(s)?.sample);
+    const members = taskGroups(s);
+    const shared = tasks(s).find(task => task.stage !== "done" && members.get(task.id)?.length > 1);
+    const explore = shared ? btn(sample ? "Explore sample conversation" : "Open shared task", "task", {id:shared.id, cls:"button"}) : "";
+    const next = sample ? btn("Open your folder","new-workspace",{cls:"button primary",glyph:"folder-plus"})
+      : sessions(s).length < 2 ? btn("New session","new-session",{cls:"button primary",glyph:"plus"})
+      : btn("New task","new-task",{cls:"button primary",glyph:"plus"});
+    return shell(d, title("Work together in Century") +
+      (sample ? '<p class="guide-intro">This workspace contains recorded sessions. Open your project folder to work with live agents.</p>' : "") +
+      '<ol class="guide-steps"><li><div><strong>Open one project folder</strong><p>Choose the checkout that both sessions should read and edit.</p></div></li>' +
+      '<li><div><strong>Add two sessions</strong><p>In New session, choose Native terminal for Claude or Grok, In Century for Codex, or Link existing for an open terminal. You can add the same tool twice.</p></div></li>' +
+      '<li><div><strong>Start a conversation on a task</strong><p>Choose New task, select both participants, then post a Question to Everyone on task. Use Reply to answer a specific question.</p></div></li></ol>' +
+      '<p class="guide-delivery">Managed Codex picks up questions between turns. For a native or linked terminal, open its session and choose <strong>Board connection</strong> for the inbox and reply commands.</p>' +
+      '<div class="modal-foot">'+explore+next+'</div>');
+  }
   if (d.type === "members") {
     const task = tasks(s).find(task => task.id === d.id);
     if (!task) return shell(d, title("Task unavailable"));
