@@ -188,6 +188,87 @@ fn frames_and_multibyte_text_remain_bounded() {
     assert_eq!(protocol::bounded("abc🧑", 4), "abc…");
 }
 
+#[test]
+#[ignore = "requires Node.js for an offline, two-process provider fixture"]
+fn two_private_stdio_processes_share_a_checkout_and_resume_independently() {
+    use std::process::{Command, Stdio};
+    let checkout = tempfile::tempdir().unwrap();
+    let runtime = Runtime::new();
+    let start = |session, run| {
+        let mut cmd = Command::new("node");
+        cmd.args(["-e", include_str!("fixture.cjs")])
+            .current_dir(checkout.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        let (tx, rx) = mpsc::channel();
+        runtime
+            .launch(
+                session,
+                run,
+                checkout.path(),
+                cmd,
+                Arc::new(move |event| {
+                    let _ = tx.send(event);
+                }),
+            )
+            .unwrap();
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(10)).unwrap(),
+            RunEvent::Status("ready".into())
+        );
+        rx
+    };
+    let a = start("session-a", "run-a");
+    let b = start("session-b", "run-b");
+    for (session, run, events) in [("session-a", "run-a", &a), ("session-b", "run-b", &b)] {
+        runtime.send(session, run, "test the working copy").unwrap();
+        let mut saw_approval = false;
+        loop {
+            match events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                RunEvent::Approval { key, detail, .. } => {
+                    assert_eq!(key, "7");
+                    assert!(detail.contains("cargo test"));
+                    saw_approval = true;
+                }
+                RunEvent::Status(s) if s == "waiting" => break,
+                _ => {}
+            }
+        }
+        assert!(saw_approval);
+    }
+    assert!(runtime.answer("session-b", "run-a", "7", true).is_err());
+    runtime.answer("session-a", "run-a", "7", true).unwrap();
+    let until_review = |events: &mpsc::Receiver<RunEvent>, expected| {
+        let mut got_reply = false;
+        let mut resolved = false;
+        loop {
+            match events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                RunEvent::Resolved { key } if key == "7" => resolved = true,
+                RunEvent::Text { role, body } if role == "agent" && body == expected => {
+                    got_reply = true
+                }
+                RunEvent::Status(s) if s == "review" => break,
+                _ => {}
+            }
+        }
+        assert!(got_reply && resolved);
+    };
+    until_review(&a, "Fixture received accept");
+    assert!(b.try_recv().is_err());
+    assert!(runtime.answer("session-a", "run-a", "7", true).is_err());
+    runtime.answer("session-b", "run-b", "7", false).unwrap();
+    until_review(&b, "Fixture received decline");
+    runtime.stop("session-a", "run-a").unwrap();
+    runtime.stop("session-b", "run-b").unwrap();
+    assert!(runtime.send("session-a", "run-a", "stale request").is_err());
+}
+
 // Opt in explicitly on a machine with Codex CLI installed. Uses an empty temporary provider
 // profile and private stdio. No thread or model turn is created by this handshake.
 #[test]
