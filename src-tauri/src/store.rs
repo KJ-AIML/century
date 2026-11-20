@@ -7,13 +7,15 @@ use uuid::Uuid;
 
 mod collaboration;
 mod handoff;
+mod projects;
 mod sample;
 #[cfg(test)]
 mod tests;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-const WORKSPACES: &str = "SELECT id,name,path,sample FROM workspaces";
+const WORKSPACES: &str =
+    "SELECT id,name,coalesce(path,'') AS path,sample,path IS NULL AS folderless FROM workspaces";
 const SESSIONS: &str = "SELECT id,workspace_id AS workspaceId,name,provider,mode,status,
     run_id AS runId,task_id AS taskId,locator,updated_at AS updatedAt FROM sessions";
 const TASKS: &str =
@@ -22,8 +24,8 @@ const MESSAGES: &str = "SELECT id,seq,task_id AS taskId,author,session_id AS ses
     recipient_id AS recipientId,reply_to AS replyTo,kind,body,created_at AS createdAt FROM messages";
 const REQUESTS: &str =
     "SELECT id,session_id AS sessionId,run_id AS runId,provider_key AS providerKey,
-    label,detail,status,created_at AS createdAt FROM requests";
-const STAGES: &[&str] = &["open", "in_progress", "review", "done"];
+    label,detail,status,created_at AS createdAt,task_id AS taskId,
+    (SELECT workspace_id FROM sessions WHERE sessions.id=requests.session_id) AS workspaceId FROM requests";
 const KINDS: &[&str] = &[
     "note",
     "question",
@@ -62,12 +64,14 @@ impl Store {
         }
         let mut db = Connection::open(path)?;
         db.busy_timeout(Duration::from_secs(5))?;
-        db.execute_batch(
-            "PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;",
-        )?;
+        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")?;
+        // SQLite requires foreign keys disabled *before* the transaction that rebuilds
+        // a referenced parent. Other connections keep enforcing their own constraints.
+        let before: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        db.pragma_update(None, "foreign_keys", before >= 4)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version > 3 {
+        if version > 4 {
             return Err("This workspace database was written by a newer Century version.".into());
         }
         if version == 0 {
@@ -97,7 +101,33 @@ impl Store {
                 SELECT m.id,s.id,s.run_id,'inbox' FROM messages m JOIN sessions s ON s.id=m.recipient_id
                 WHERE ?1 OR s.workspace_id='sample'",[version<3])?;
         }
+        if version < 4 {
+            tx.execute_batch(include_str!("store/projects.sql"))?;
+            for workspace in query(&tx, "SELECT id FROM workspaces", "", [])? {
+                projects::install_stages(&tx, field(&workspace, "id"), None)?;
+            }
+            tx.pragma_update(None, "user_version", 4)?;
+        } else if new_sample {
+            projects::install_stages(&tx, "sample", None)?;
+        }
+        if version < 4 || new_sample {
+            // This built-in request has a known task. Earlier real approvals did
+            // not record one, and the session could have changed focus since then.
+            tx.execute(
+                "UPDATE requests SET task_id='sample-retry' WHERE id='sample-approval'
+                AND session_id='sample-tests' AND provider_key='sample-lost-reply'
+                AND EXISTS(SELECT 1 FROM tasks WHERE id='sample-retry' AND workspace_id='sample')",
+                [],
+            )?;
+        }
+        if before < 4 && tx.prepare("PRAGMA foreign_key_check")?.exists([])? {
+            return Err(
+                "The board contains broken references. The project migration was rolled back."
+                    .into(),
+            );
+        }
         tx.commit()?;
+        db.pragma_update(None, "foreign_keys", true)?;
         Ok(Self {
             db: Arc::new(Mutex::new(db)),
         })
@@ -125,7 +155,13 @@ impl Store {
         let result = match op {
             "snapshot" => snapshot(&tx, optional(p, "signalWorkspace", 160)?)?,
             "workspace.get" => by_id(&tx, WORKSPACES, required(p, "workspaceId", 160)?)?,
-            "workspace.create" => create_workspace(&tx, p)?,
+            "workspace.create" => projects::create(&tx, p, true)?,
+            "project.create" => projects::create(&tx, p, false)?,
+            "project.attach" => projects::attach(&tx, p)?,
+            "idea.capture" => projects::capture(&tx, p)?,
+            "idea.assign" => projects::assign(&tx, p)?,
+            "input.create" => projects::create_input(&tx, p)?,
+            "input.answer" => projects::answer_input(&tx, p)?,
             "task.get" => by_id(&tx, TASKS, required(p, "taskId", 160)?)?,
             "task.create" => create_task(&tx, p)?,
             "task.move" => move_task(&tx, p)?,
@@ -306,7 +342,11 @@ fn query(db: &Connection, base: &str, clause: &str, params: impl Params) -> Resu
         for (index, key) in names.iter().enumerate() {
             let value = match r.get_ref(index)? {
                 ValueRef::Null => Value::Null,
-                ValueRef::Integer(n) if key == "sample" => Value::Bool(n != 0),
+                ValueRef::Integer(n)
+                    if matches!(key.as_str(), "sample" | "folderless" | "done") =>
+                {
+                    Value::Bool(n != 0)
+                }
                 ValueRef::Integer(n) => Value::from(n),
                 ValueRef::Real(n) => Value::from(n),
                 ValueRef::Text(_) => Value::String(r.get::<_, String>(index)?),
@@ -339,6 +379,9 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
         "workspaces": query(db,WORKSPACES,"ORDER BY sample DESC, name COLLATE NOCASE, id",[])?,
         "sessions": query(db,SESSIONS,"ORDER BY updated_at DESC, id",[])?,
         "tasks": query(db,TASKS,"ORDER BY updated_at DESC, id",[])?,
+        "projectStages": query(db,projects::STAGES,"ORDER BY workspace_id,position",[])?,
+        "ideas": query(db,projects::IDEAS,"WHERE assigned_task_id IS NULL ORDER BY created_at DESC,id",[])?,
+        "inputs": query(db,projects::INPUTS,"WHERE answer_id IS NULL ORDER BY created_at DESC,id",[])?,
         "participants": query(db,"SELECT task_id AS taskId,session_id AS sessionId FROM task_participants","ORDER BY task_id,session_id",[])?,
         "messages": query(db,messages,"WHERE seq IN (SELECT seq FROM messages ORDER BY seq DESC LIMIT 100) ORDER BY seq",[])?,
         "requests": query(db,REQUESTS,"WHERE status IN ('pending','sending') OR rowid IN
@@ -392,37 +435,12 @@ fn workspace_path(raw: &str) -> Result<String> {
     Ok(path.to_owned())
 }
 
-fn create_workspace(db: &Connection, p: &Value) -> Result<Value> {
-    let name = required(p, "name", 120)?;
-    let path = workspace_path(required(p, "path", 32768)?)?;
-    let existing: Option<String> = db
-        .query_row(
-            "SELECT id FROM workspaces WHERE path=?1 AND sample=0",
-            [&path],
-            |r| r.get(0),
-        )
-        .optional()?;
-    if let Some(id) = existing {
-        return by_id(db, WORKSPACES, &id);
-    }
-    let id = new_id();
-    db.execute(
-        "INSERT INTO workspaces(id,name,path,sample) VALUES (?1,?2,?3,0)",
-        params![id, name, path],
-    )?;
-    by_id(db, WORKSPACES, &id)
-}
-
 fn create_task(db: &Connection, p: &Value) -> Result<Value> {
     let workspace = required(p, "workspaceId", 160)?;
     by_id(db, WORKSPACES, workspace)?;
     let title = required(p, "title", 240)?;
     let goal = optional(p, "goal", 8192)?.unwrap_or("");
-    let stage = choice(
-        optional(p, "stage", 24)?.unwrap_or("open"),
-        STAGES,
-        "task stage",
-    )?;
+    let stage = projects::task_stage(db, workspace, optional(p, "stage", 160)?)?;
     let id = new_id();
     db.execute(
         "INSERT INTO tasks(id,workspace_id,title,goal,stage,updated_at) VALUES(?1,?2,?3,?4,?5,?6)",
@@ -445,7 +463,12 @@ fn create_task(db: &Connection, p: &Value) -> Result<Value> {
 
 fn move_task(db: &Connection, p: &Value) -> Result<Value> {
     let id = required(p, "taskId", 160)?;
-    let stage = choice(required(p, "stage", 24)?, STAGES, "task stage")?;
+    let task = by_id(db, TASKS, id)?;
+    let stage = projects::task_stage(
+        db,
+        field(&task, "workspaceId"),
+        Some(required(p, "stage", 160)?),
+    )?;
     db.execute(
         "UPDATE tasks SET stage=?2,updated_at=?3 WHERE id=?1 AND stage<>?2",
         params![id, stage, now()],
@@ -491,6 +514,9 @@ fn create_session(db: &Connection, p: &Value) -> Result<Value> {
         .get("openTerminal")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    if workspace["folderless"] == true && (mode == "managed" || open_terminal) {
+        return Err("Attach a folder to this project before launching a tool.".into());
+    }
     if mode == "linked" && locator.is_empty() && !open_terminal {
         return Err("Enter the IDE or terminal location for this session.".into());
     }
@@ -562,6 +588,17 @@ fn attach_session(db: &Connection, p: &Value) -> Result<Value> {
 }
 
 fn post_message(db: &Connection, p: &Value) -> Result<Value> {
+    if let Some(question) = optional(p, "replyTo", 160)? {
+        if let Some(input) = projects::input_for_question(db, question)? {
+            return projects::reply(db, &input, p);
+        }
+    }
+    let message = save_message(db, p)?;
+    collaboration::route(db, &message, None)?;
+    Ok(message)
+}
+
+fn save_message(db: &Connection, p: &Value) -> Result<Value> {
     let reply_to = optional(p, "replyTo", 160)?;
     let parent = reply_to.map(|id| by_id(db, MESSAGES, id)).transpose()?;
     let requested_task = optional(p, "taskId", 160)?;
@@ -616,22 +653,30 @@ fn post_message(db: &Connection, p: &Value) -> Result<Value> {
         "UPDATE tasks SET updated_at=?2 WHERE id=?1",
         params![task_id, t],
     )?;
-    let message = by_id(db, MESSAGES, &id)?;
-    collaboration::route(db, &message)?;
-    Ok(message)
+    by_id(db, MESSAGES, &id)
 }
 
 fn context(db: &Connection, id: &str) -> Result<String> {
     use std::fmt::Write;
     let task = by_id(db, TASKS, id)?;
     let workspace = by_id(db, WORKSPACES, field(&task, "workspaceId"))?;
+    let stage_label: String = db.query_row(
+        "SELECT label FROM project_stages WHERE workspace_id=?1 AND stage=?2",
+        params![field(&workspace, "id"), field(&task, "stage")],
+        |r| r.get(0),
+    )?;
+    let checkout = if workspace["folderless"] == true {
+        "No folder attached"
+    } else {
+        field(&workspace, "path")
+    };
     let mut out = format!(
         "Task: {}\nTask ID: {}\nWorkspace: {}\nCheckout: {}\nStage: {}\nGoal: {}\n",
         field(&task, "title"),
         id,
         field(&workspace, "name"),
-        field(&workspace, "path"),
-        field(&task, "stage"),
+        checkout,
+        stage_label,
         field(&task, "goal")
     );
     // Keep decisions and evidence available after newer conversation pushes them off the overview.
@@ -706,11 +751,18 @@ fn open_request(db: &Connection, p: &Value) -> Result<Value> {
         .filter(|s| !s.is_empty())
         .ok_or("Missing request label.")?;
     let detail = p.get("detail").and_then(Value::as_str).unwrap_or("");
+    let task = match optional(p, "taskId", 160)? {
+        Some(id) => {
+            same_workspace(&by_id(db, TASKS, id)?, field(&session, "workspaceId"))?;
+            Some(id)
+        }
+        None => session["taskId"].as_str(),
+    };
     let request_id = new_id();
     let t = now();
     db.execute(
-        "INSERT INTO requests(id,session_id,run_id,provider_key,label,detail,status,created_at)
-        VALUES(?1,?2,?3,?4,?5,?6,'pending',?7)",
+        "INSERT INTO requests(id,session_id,run_id,provider_key,label,detail,status,created_at,task_id)
+        VALUES(?1,?2,?3,?4,?5,?6,'pending',?7,?8)",
         params![
             request_id,
             id,
@@ -718,7 +770,8 @@ fn open_request(db: &Connection, p: &Value) -> Result<Value> {
             key,
             clipped(label, 512),
             clipped(detail, 16384),
-            t
+            t,
+            task
         ],
     )?;
     db.execute(

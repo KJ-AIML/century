@@ -3,10 +3,12 @@ use super::*;
 pub(super) const THREAD_MESSAGES: &str = "SELECT m.id,m.seq,m.reply_to AS replyTo,m.task_id AS taskId,m.author,m.session_id AS sessionId,
     m.recipient_id AS recipientId,m.kind,m.body,m.created_at AS createdAt,h.id AS handoffId,
     h.delivery AS handoffDelivery,h.context AS handoffContext,
+    i.id AS inputId,i.target AS inputTarget,i.answer_id AS inputAnswerId,
     (SELECT count(*) FROM board_deliveries d WHERE d.message_id=m.id AND d.state IN ('queued','claimed')) AS queuedCount,
     (SELECT count(*) FROM board_deliveries d WHERE d.message_id=m.id AND d.state='delivered') AS deliveredCount,
     (SELECT count(*) FROM board_deliveries d WHERE d.message_id=m.id AND d.state='uncertain') AS uncertainCount
-    FROM messages m LEFT JOIN handoffs h ON h.message_id=m.id";
+    FROM messages m LEFT JOIN handoffs h ON h.message_id=m.id
+    LEFT JOIN project_inputs i ON i.question_id=m.id";
 
 const HANDOFFS: &str = "SELECT id,task_id AS taskId,session_id AS sessionId,run_id AS runId,
     message_id AS messageId,delivery FROM handoffs";
