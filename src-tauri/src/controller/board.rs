@@ -9,7 +9,17 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 fn ps_literal(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "''"))
+    let mut literal = String::with_capacity(text.len() + 2);
+    literal.push('\'');
+    for ch in text.chars() {
+        // PowerShell also recognizes typographic single quotation marks as string delimiters.
+        if ch == '\'' || ('\u{2018}'..='\u{201b}').contains(&ch) {
+            literal.push(ch);
+        }
+        literal.push(ch);
+    }
+    literal.push('\'');
+    literal
 }
 
 fn cli_path() -> Result<PathBuf, String> {
@@ -291,6 +301,7 @@ mod tests {
 
     #[test]
     fn connection_quotes_powershell_literals_and_keeps_writes_as_examples() {
+        assert_eq!(ps_literal("Jane’s “work”"), "'Jane’’s “work”'");
         let session = json!({"id":"s'1","workspaceId":"workspace"});
         let instructions = instructions(
             Path::new("C:/O'Brien/board.db"),
