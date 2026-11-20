@@ -1,6 +1,7 @@
 use century_app::{paths::database_path, store::Store};
 use serde_json::{json, Value};
 use std::io::{self, Read};
+use std::time::{Duration, Instant};
 
 const HELP: &str = "Century local task board
 
@@ -9,11 +10,20 @@ const HELP: &str = "Century local task board
   century-board tasks [WORKSPACE_ID]
   century-board thread TASK_ID
   century-board context TASK_ID
-  century-board inbox [SESSION_ID]
+  century-board members TASK_ID
+  century-board joined [SESSION_ID]
+  century-board join TASK_ID [--session SESSION_ID]
+  century-board leave TASK_ID [--session SESSION_ID]
+  century-board inbox [SESSION_ID] [--after SEQ]
+  century-board wait [SESSION_ID] --after SEQ [--timeout SECONDS]
   century-board post TASK_ID --kind question --to SESSION_ID --body TEXT
+  century-board post TASK_ID --kind question --body TEXT
   century-board post TASK_ID --kind result --stdin
+  century-board reply QUESTION_ID --body TEXT
 
-Posts use CENTURY_SESSION_ID or an explicit --session SESSION_ID.
+Omit --to to address the task participants. Replies return to the original asker.
+Use the last inbox row's seq as --after, or 0 to start. Wait returns [] at timeout (default 30 seconds).
+The agent's identity comes from CENTURY_SESSION_ID or an explicit --session SESSION_ID.
 The board uses the desktop database. CENTURY_BOARD_DB can select an absolute database path.";
 
 fn main() {
@@ -54,18 +64,29 @@ fn execute(args: Vec<String>) -> Result<(), String> {
         }
         "thread" => store.apply("task.thread", json!({"taskId": one_id()?}))?,
         "context" => store.apply("task.context", json!({"taskId": one_id()?}))?,
-        "inbox" => {
+        "members" => store.apply("task.members", json!({"taskId": one_id()?}))?,
+        "joined" => {
             if args.len() > 2 {
-                return Err(HELP.into());
+                return Err("Supply at most one session ID after joined.".into());
             }
-            let id = args
-                .get(1)
-                .cloned()
-                .or_else(|| std::env::var("CENTURY_SESSION_ID").ok())
-                .ok_or_else(|| "Supply a session ID or set CENTURY_SESSION_ID.".to_owned())?;
-            store.apply("session.inbox", json!({"sessionId":id}))?
+            store.apply("session.tasks", json!({"sessionId": identity(args.get(1).map(String::as_str))?}))?
         }
-        "post" => post(&store, &args[1..])?,
+        "join" | "leave" => {
+            let (task, rest) = args[1..].split_first().ok_or_else(|| HELP.to_owned())?;
+            let explicit = match rest {
+                [] => None,
+                [flag, id] if flag == "--session" => Some(id.as_str()),
+                _ => return Err(HELP.to_owned()),
+            };
+            store.apply(
+                "task.participate",
+                json!({
+                    "taskId":task, "sessionId":identity(explicit)?, "joined":op == "join"
+                }),
+            )?
+        }
+        "inbox" | "wait" => read_inbox(&store, &args[1..], op == "wait")?,
+        "post" | "reply" => post(&store, &args[1..], op == "reply")?,
         _ => return Err(HELP.into()),
     };
     if let Some(text) = result.as_str() {
@@ -79,9 +100,64 @@ fn execute(args: Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
-fn post(store: &Store, args: &[String]) -> Result<Value, String> {
-    let task = args.first().ok_or_else(|| HELP.to_owned())?;
-    let mut author = std::env::var("CENTURY_SESSION_ID").ok();
+fn identity(explicit: Option<&str>) -> Result<String, String> {
+    explicit
+        .map(str::to_owned)
+        .or_else(|| std::env::var("CENTURY_SESSION_ID").ok())
+        .filter(|id| !id.trim().is_empty())
+        .ok_or_else(|| "Supply a session ID or set CENTURY_SESSION_ID.".to_owned())
+}
+
+fn read_inbox(store: &Store, args: &[String], wait: bool) -> Result<Value, String> {
+    let mut session = None;
+    let mut after = None;
+    let mut timeout = Duration::from_secs(30);
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--after" => {
+                let seq = args
+                    .next()
+                    .and_then(|value| value.parse::<i64>().ok())
+                    .filter(|n| *n >= 0)
+                    .ok_or("--after needs a nonnegative message sequence number.")?;
+                after = Some(seq);
+            }
+            "--timeout" if wait => {
+                let seconds = args
+                    .next()
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .ok_or("--timeout needs a nonnegative number of seconds.")?;
+                timeout = Duration::from_secs(seconds);
+            }
+            "--session" if session.is_none() => {
+                session = Some(args.next().ok_or("Missing session ID.")?.as_str());
+            }
+            id if session.is_none() && !id.starts_with('-') => session = Some(id),
+            _ => return Err(format!("Unexpected inbox argument: {arg}.")),
+        }
+    }
+    if wait && after.is_none() {
+        return Err("Pass --after with the last sequence number, or 0 to start.".into());
+    }
+    let mut request = json!({"sessionId":identity(session)?});
+    if let Some(seq) = after {
+        request["after"] = json!(seq);
+    }
+    let started = Instant::now();
+    loop {
+        let rows = store.apply("session.inbox", request.clone())?;
+        let remaining = timeout.saturating_sub(started.elapsed());
+        if !wait || remaining.is_zero() || rows.as_array().is_some_and(|r| !r.is_empty()) {
+            return Ok(rows);
+        }
+        std::thread::sleep(remaining.min(Duration::from_millis(350)));
+    }
+}
+
+fn post(store: &Store, args: &[String], reply: bool) -> Result<Value, String> {
+    let target = args.first().ok_or_else(|| HELP.to_owned())?;
+    let mut author = None;
     let mut to = None;
     let mut kind = String::from("note");
     let mut body = None;
@@ -98,8 +174,8 @@ fn post(store: &Store, args: &[String]) -> Result<Value, String> {
             .clone();
         match flag.as_str() {
             "--session" => author = Some(value),
-            "--to" => to = Some(value),
-            "--kind" => kind = value,
+            "--to" if !reply => to = Some(value),
+            "--kind" if !reply => kind = value,
             "--body" => body = Some(value),
             _ => return Err(format!("Unknown option {flag}.")),
         }
@@ -118,13 +194,16 @@ fn post(store: &Store, args: &[String]) -> Result<Value, String> {
         }
         body = Some(input);
     }
-    let author = author.ok_or_else(|| "Supply --session or set CENTURY_SESSION_ID.".to_owned())?;
-    let session = store.apply("session.get", json!({"sessionId":author}))?;
-    store.apply(
-        "message.post",
-        json!({
-            "taskId": task, "sessionId": author, "author":session["name"], "kind":kind,
-            "body":body.ok_or_else(|| "Supply --body or --stdin.".to_owned())?, "recipientId": to
-        }),
-    )
+    let mut request = json!({
+        "sessionId":identity(author.as_deref())?,
+        "body":body.ok_or_else(|| "Supply --body or --stdin.".to_owned())?
+    });
+    if reply {
+        request["replyTo"] = json!(target);
+    } else {
+        request["taskId"] = json!(target);
+        request["kind"] = json!(kind);
+        request["recipientId"] = json!(to);
+    }
+    store.apply("message.post", request)
 }

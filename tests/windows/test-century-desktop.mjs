@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
 import { once } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
@@ -167,6 +168,12 @@ try {
       env,
       windowsHide: true,
     }).trim();
+  const boardWait = async (sessionId, after) => {
+    const result = await promisify(execFile)(cli, ["wait", sessionId, "--after", String(after), "--timeout", "12"], {
+      cwd: checkout, env, windowsHide: true, encoding: "utf8", timeout: 17000,
+    });
+    return JSON.parse(result.stdout);
+  };
   async function pointerClick(selector) {
     const point = await value(`(() => {const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return {x:r.x+r.width/2, y:r.y+r.height/2};})()`);
     await send("Input.dispatchMouseEvent", {type:"mouseMoved", ...point});
@@ -306,18 +313,18 @@ try {
   await clickWhen("[data-filter=all]");
   assert.equal(await feedRows(), allPosts);
   assert.match(await value("document.querySelector('.request-excerpt').textContent"), /cargo test/);
-  assert.match(await value("document.querySelector('.activity-route').textContent"), /Claude.*→.*Grok/);
+  assert.ok(await value("[...document.querySelectorAll('.activity-route')].some(el=>/Claude 1|Codex 1|Grok 1/.test(el.textContent))"));
   await sleep(1300);
   await capture("overview");
   await pointerClick('.channel[data-id="sample-tests"]');
   await until(() => value("document.querySelector('#logs')?.dataset.scroll === 'log-sample-tests' && !!document.querySelector('.log-row')"),
     "Open the terminal transcript from the workspace activity strip");
-  assert.match(await value("document.querySelector('.console-heading').innerText"), /Codex.*Queue tests/s);
+  assert.match(await value("document.querySelector('.console-heading').innerText"), /Codex 1/);
   assert.match(await value("document.querySelector('.console-byline').innerText"), /Waiting/);
   assert.match(await value("document.querySelector('.hero-terminal').getAttribute('src')"), /terminals\/codex.webp/);
   await capture("sessions");
   await pointerClick('.console-board .peer-post');
-  await until(() => value("document.querySelector('#sheet').open && document.querySelector('#thread')?.innerText.includes('deduplicates')"), "Read the full addressed conversation from this session");
+  await until(() => value("document.querySelector('#sheet').open && !!document.querySelector('#thread .message')"), "Read the full task conversation from this session");
   await until(() => value("document.querySelector('#sheet #window-actions')?.matches(':popover-open')"), "Keep the Windows caption available above the task drawer");
   assert.equal(await value("document.querySelector('#sheet [data-act=close-sheet]').getBoundingClientRect().top >= 48"), true);
   await clickWhen('[data-act="close-sheet"]');
@@ -346,8 +353,8 @@ try {
   await send("Emulation.clearDeviceMetricsOverride");
   await mediaMotion("no-preference");
   await motionState("on");
-  await clickWhen('.updates-list [data-act="task"][data-id="sample-importer"]');
-  await until(() => value("document.querySelector('#sheet').open && document.querySelector('#thread')?.innerText.includes('batch importer')"),
+  await clickWhen('.updates-list [data-act="task"][data-id="sample-retry"]');
+  await until(() => value("document.querySelector('#sheet').open && !!document.querySelector('#thread .message')"),
     "Open the conversation from the addressed board post");
   await clickWhen('[data-act="close-sheet"]');
   const recording = motionCapture && recordReview();
@@ -427,11 +434,13 @@ try {
       mode,
       provider,
       taskId: task.id,
-      locator: "Existing IDE · Queue tests",
+      locator: "Existing IDE · Terminal 2",
     });
-  const a = await make("Implementation", "managed", "Codex"),
-    b = await make("Testing", "managed", "Codex"),
-    linked = await make("Existing Claude", "linked", "Claude");
+  const a = await make("", "managed", "Codex"),
+    b = await make("", "managed", "Codex"),
+    linked = await make("Claude 1", "linked", "Claude");
+  assert.equal(a.name, "Codex 1");
+  assert.equal(b.name, "Codex 2");
   await until(
     async () => {
       const s = (await invoke("snapshot")).sessions;
@@ -442,34 +451,42 @@ try {
     "Start two independent managed providers in one checkout",
     18000,
   );
-  const posted = JSON.parse(
-    board([
-      "post",
-      task.id,
-      "--session",
-      a.id,
-      "--to",
-      b.id,
-      "--kind",
-      "question",
-      "--body",
-      "What happens if the first reply is lost?",
-    ]),
-  );
-  assert.equal(posted.sessionId, a.id);
-  assert.ok(JSON.parse(board(["inbox", b.id])).some((m) => m.id === posted.id));
-  board([
-    "post",
-    task.id,
-    "--session",
-    b.id,
-    "--to",
-    a.id,
-    "--kind",
-    "decision",
-    "--body",
-    "Reuse the same job ID for both attempts.",
-  ]);
+  const boardJson = (...args) => JSON.parse(board(args));
+  const team = boardJson("members", task.id).map(row => row.id).sort();
+  assert.deepEqual(team, [a.id,b.id,linked.id].sort());
+  const second = await invoke("task.create", {workspaceId:ws.id, title:"Second shared task", participantIds:[a.id,linked.id]});
+  boardJson("join", second.id, "--session", b.id);
+  boardJson("leave", second.id, "--session", linked.id);
+  assert.deepEqual(boardJson("members", second.id).map(x=>x.id).sort(),[a.id,b.id].sort());
+  assert.equal((await invoke("snapshot")).sessions.find(x=>x.id===a.id).taskId, task.id);
+  const dormantPeer = await invoke("session.create", {workspaceId:ws.id, name:"Grok 1",mode:"linked",provider:"Grok",locator:"Existing terminal"});
+  const lastSeq = id => boardJson("inbox", id).at(-1)?.seq || 0;
+  const cursor = lastSeq(linked.id);
+  const awaitingNote = boardWait(linked.id, cursor);
+  const note = boardJson("post", task.id, "--session", a.id, "--body", "The checkout has a reproducible lost acknowledgement.");
+  assert.ok((await awaitingNote).some(m => m.id === note.id));
+  assert.ok(boardJson("inbox", b.id).some(m=>m.id === note.id));
+  assert.ok(!boardJson("inbox", dormantPeer.id).some(m=>m.id === note.id));
+  assert.ok(!boardJson("inbox", a.id).some(m=>m.id === note.id));
+  assert.deepEqual(boardJson("wait", linked.id, "--after", String(lastSeq(linked.id)), "--timeout", "0"), []);
+  fs.writeFileSync(path.join(checkout, "job-policy.txt"), "Reuse the same job ID for both attempts.\n");
+  fs.writeFileSync(path.join(checkout, "retry-note.txt"), "Pick a new ID on each attempt.\n");
+  await invoke("session.send", {
+    sessionId:a.id, runId:a.runId,
+    text:"FIXTURE ASK PEER " + JSON.stringify({taskId:task.id, peerId:b.id}),
+  });
+  await until(async () => (await invoke("task.thread", {taskId:task.id})).some(m=>m.kind==="decision" && m.sessionId===a.id && m.body.includes("peer's evidence")),
+    "Two separate provider processes ask, reply and revise the shared checkout through the board",18000);
+  const thread = await invoke("task.thread",{taskId:task.id});
+  const question = thread.find(m => m.kind === "question" && m.sessionId === a.id && m.recipientId === b.id);
+  const response = thread.find(m => m.replyTo === question?.id && m.sessionId === b.id);
+  assert.equal(response.recipientId, a.id);
+  assert.match(response.body, /job-policy\.txt/);
+  assert.equal(thread.filter(m=>m.replyTo===question.id).length, 1);
+  assert.match(fs.readFileSync(path.join(checkout,"retry-note.txt"),"utf8"), /Reuse the same job ID/);
+  assert.ok(!boardJson("inbox", linked.id).some(m=>m.id===question.id || m.id===response.id));
+  await until(async () => (await invoke("snapshot")).sessions.filter(s=>s.id===a.id || s.id===b.id).every(s=>s.status==="review"),"Finish both peer turns");
+  console.log("PASS Two same-provider sessions exchanged an anchored reply and revised a shared file. A third tool received the team note.");
   assert.match(board(["context", task.id]), /Reuse the same job ID/);
   await invoke("session.send", {
     sessionId: a.id,
@@ -490,6 +507,11 @@ try {
   const ra = requests.find((r) => r.sessionId === a.id),
     rb = requests.find((r) => r.sessionId === b.id);
   assert.equal(ra.providerKey, rb.providerKey);
+  const held = boardJson("post", task.id, "--session", linked.id, "--to", a.id, "--kind", "question", "--body", "Can you confirm the job ID from the shared file?");
+  const queued = (await invoke("task.thread",{taskId:task.id})).find(m=>m.id===held.id);
+  assert.equal(queued.queuedCount, 1);
+  assert.equal(queued.deliveredCount, 0);
+  const awaitingReply = boardWait(linked.id, lastSeq(linked.id));
   await assert.rejects(
     invoke("approval.answer", { id: ra.id, runId: b.runId, allow: true }),
   );
@@ -504,6 +526,8 @@ try {
       ),
     "Confirm the originating provider resumed",
   );
+  assert.ok((await awaitingReply).some(m=>m.replyTo===held.id && m.sessionId===a.id && m.recipientId===linked.id),
+    "The linked peer receives the reply once the managed session finishes its approved turn.");
   assert.equal(
     (await invoke("snapshot")).requests.find((x) => x.id === rb.id).status,
     "pending",

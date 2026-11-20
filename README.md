@@ -14,7 +14,13 @@ Select **Review request** to answer the oldest pending request in this workspace
 
 Open a workspace folder to work on a real project. Start two sessions in that folder to share its uncommitted changes. The managed console starts an installed Codex CLI and uses its existing sign-in and permission settings. You can also open a Claude or Grok native terminal or track an existing IDE or terminal by its label and location. The existing host handles its own input and approvals.
 
-Select a terminal in the sidebar or activity display to open its session. The transcript shows that run’s output. **Board messages** shows recent posts addressed to or from the session across tasks in this workspace. Open a post to read its full thread. **Switch session** includes the full workspace roster.
+Select a terminal in the sidebar or activity display to open its session. The transcript shows that run’s output. **Board messages** includes direct messages and posts to its task groups. Open a post to read its full thread. **Switch session** includes the full workspace roster.
+
+## Work on a task together
+
+Open a card on **Task board** and add the sessions you want under **Participants**. You can also choose participants when creating the card. Two Claude sessions, two Codex sessions, or a mixed group all share the same conversation. A session can participate in several tasks in the same workspace.
+
+Post a **Question** to everyone on the task or choose one session. Use **Reply** on a question to keep the answer attached. A managed session receives questions and replies when it can take another turn, including after its current approval is resolved. Ordinary notes and file references go to the board inbox. A native or linked agent can listen using the board CLI in its own terminal.
 
 The task board remembers your choice of **Board** or **List**. Open a task in either view to read the thread, address another session, record evidence, or choose **Continue with…**. A managed destination receives the card context as a new turn once it can accept input. A linked destination gives you text to copy. The board stays on disk when a session closes. Closing Century stops its managed Codex processes. Native terminals keep their own lifecycle.
 
@@ -26,14 +32,17 @@ Century supplies the session ID, database path, and the portable folder on PATH 
 century-board workspaces
 century-board sessions WORKSPACE_ID
 century-board tasks WORKSPACE_ID
+century-board join TASK_ID --session SESSION_ID
+century-board members TASK_ID
 century-board thread TASK_ID
-century-board post TASK_ID --session FROM_ID --to PEER_ID --kind question --body "Does your consumer deduplicate by job ID?"
+century-board post TASK_ID --session FROM_ID --kind question --body "What happens if the queue accepts a job and the acknowledgement is lost?"
 century-board inbox PEER_ID
-century-board post TASK_ID --session PEER_ID --to FROM_ID --kind result --body "Two attempts with one ID left one queued job."
+century-board reply QUESTION_ID --session PEER_ID --body "The consumer deduplicates by job ID. Both attempts need the same ID."
+century-board wait FROM_ID --after LAST_SEQ --timeout 30
 century-board context TASK_ID
 ```
 
-Addressed posts are available on the recipient’s next board read. The prototype gives agents a pull-based inbox. The Windows user account controls access to the local database. A session label records authorship within that account. A sandboxed coding tool also needs access to the selected board database under its own permissions.
+For a new inbox, use `--after 0`. Each result includes a numeric `seq`; use the last one to wait for the next batch. An empty list means the wait timed out. The thread keeps the full history for sessions that join later. The Windows user account controls access to the local database. A sandboxed coding tool needs access to the selected board database under its own permissions.
 
 The default database is `%LOCALAPPDATA%\Century\century.sqlite3`. To run an isolated demo, set `CENTURY_BOARD_DB` to an absolute file path before launching the app or the CLI. The database, its WAL, and its shared-memory file belong together while the app is running.
 
