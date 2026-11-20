@@ -79,7 +79,8 @@ export function dialogContent(s) {
         <span class="row-text"><strong>${esc(person.name)}</strong><small>${esc(person.provider)}</small></span>
         ${btn(isMember ? "Remove" : "Add", "participate", {id:person.id,cls:"button compact",
           title:(isMember ? "Remove " : "Add ")+person.name,
-          attrs:'data-task="'+esc(task.id)+'" data-joined="'+(!isMember)+'"'})}</div>`;
+          attrs:'data-task="'+esc(task.id)+'" data-joined="'+(!isMember)+'" aria-label="'+
+            (isMember ? 'Remove ' : 'Add ')+esc(person.name)+(isMember ? ' from task' : ' to task')+'"'})}</div>`;
     }).join("");
     return shell(d, title("Task participants") + '<p class="form-hint">'+ esc(task.title) + '</p>' +
       '<div class="member-choices">'+(rows || noItems("No sessions in this workspace"))+'</div>' +
