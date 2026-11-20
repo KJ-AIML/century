@@ -20,8 +20,10 @@ const HELP: &str = "Century local task board
   century-board post TASK_ID --kind question --body TEXT
   century-board post TASK_ID --kind result --stdin
   century-board reply QUESTION_ID --body TEXT
+  century-board ask TASK_ID --session SESSION_ID --for TARGET --body TEXT
 
 Omit --to to address the task participants. Replies return to the original asker.
+Use ask with --for you or the name of an external party to put a request on the project.
 Use the last inbox row's seq as --after, or 0 to start. Wait returns [] at timeout (default 30 seconds).
 The agent's identity comes from CENTURY_SESSION_ID or an explicit --session SESSION_ID.
 The board uses the desktop database. CENTURY_BOARD_DB can select an absolute database path.";
@@ -89,7 +91,7 @@ fn execute(args: Vec<String>) -> Result<(), String> {
             )?
         }
         "inbox" | "wait" => read_inbox(&store, &args[1..], op == "wait")?,
-        "post" | "reply" => post(&store, &args[1..], op == "reply")?,
+        "post" | "reply" | "ask" => post(&store, &args[1..], op)?,
         _ => return Err(HELP.into()),
     };
     if let Some(text) = result.as_str() {
@@ -158,10 +160,11 @@ fn read_inbox(store: &Store, args: &[String], wait: bool) -> Result<Value, Strin
     }
 }
 
-fn post(store: &Store, args: &[String], reply: bool) -> Result<Value, String> {
+fn post(store: &Store, args: &[String], command: &str) -> Result<Value, String> {
     let target = args.first().ok_or_else(|| HELP.to_owned())?;
     let mut author = None;
     let mut to = None;
+    let mut requested_from = None;
     let mut kind = String::from("note");
     let mut body = None;
     let mut from_stdin = false;
@@ -177,8 +180,9 @@ fn post(store: &Store, args: &[String], reply: bool) -> Result<Value, String> {
             .clone();
         match flag.as_str() {
             "--session" => author = Some(value),
-            "--to" if !reply => to = Some(value),
-            "--kind" if !reply => kind = value,
+            "--to" if command == "post" => to = Some(value),
+            "--kind" if command == "post" => kind = value,
+            "--for" if command == "ask" => requested_from = Some(value),
             "--body" => body = Some(value),
             _ => return Err(format!("Unknown option {flag}.")),
         }
@@ -197,11 +201,20 @@ fn post(store: &Store, args: &[String], reply: bool) -> Result<Value, String> {
         }
         body = Some(input);
     }
-    let mut request = json!({
-        "sessionId":identity(author.as_deref())?,
-        "body":body.ok_or_else(|| "Supply --body or --stdin.".to_owned())?
-    });
-    if reply {
+    let session = identity(author.as_deref())?;
+    let body = body.ok_or("Supply --body or --stdin.")?;
+    if command == "ask" {
+        let mut request = json!({"taskId":target,"sessionId":session,"label":body,
+            "target":requested_from.ok_or("Use --for you or the external party's name.")?});
+        if std::env::var("CENTURY_SESSION_ID").as_deref() == Ok(session.as_str()) {
+            if let Ok(run) = std::env::var("CENTURY_RUN_ID") {
+                request["runId"] = json!(run);
+            }
+        }
+        return store.apply("input.create", request);
+    }
+    let mut request = json!({"sessionId":session,"body":body});
+    if command == "reply" {
         request["replyTo"] = json!(target);
     } else {
         request["taskId"] = json!(target);
@@ -209,4 +222,43 @@ fn post(store: &Store, args: &[String], reply: bool) -> Result<Value, String> {
         request["recipientId"] = json!(to);
     }
     store.apply("message.post", request)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ask_uses_the_requested_session_and_external_party() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("board.db")).unwrap();
+        let args = [
+            "sample-retry",
+            "--session",
+            "sample-tests",
+            "--for",
+            "Print studio",
+            "--body",
+            "Which file can we print?",
+        ]
+        .map(str::to_owned);
+        let input = post(&store, &args, "ask").unwrap();
+        assert_eq!(input["sessionId"], "sample-tests");
+        assert_eq!(input["workspaceId"], "sample");
+        assert_eq!(input["target"], "Print studio");
+        assert_eq!(input["label"], "Which file can we print?");
+        let missing = [
+            "sample-retry",
+            "--session",
+            "sample-tests",
+            "--body",
+            "File?",
+        ]
+        .map(str::to_owned);
+        assert!(post(&store, &missing, "ask").is_err());
+        assert_eq!(
+            store.apply("snapshot", json!({})).unwrap()["inputs"],
+            json!([input])
+        );
+    }
 }

@@ -55,6 +55,16 @@ impl Controller {
                 self.store
                     .apply(op, json!({"name":p["name"],"path":path}))?
             }
+            "project.create" => self
+                .store
+                .apply(op, pick(&p, &["name", "stages", "path"]))?,
+            "project.attach" => self.store.apply(op, pick(&p, &["workspaceId", "path"]))?,
+            "idea.capture" => self.store.apply(op, pick(&p, &["title"]))?,
+            "idea.assign" => self.store.apply(op, pick(&p, &["id", "workspaceId"]))?,
+            "input.create" => self
+                .store
+                .apply(op, pick(&p, &["taskId", "sessionId", "target", "label"]))?,
+            "input.answer" => self.store.apply(op, pick(&p, &["id", "body"]))?,
             "task.create" => self.store.apply(
                 op,
                 pick(

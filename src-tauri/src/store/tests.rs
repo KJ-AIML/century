@@ -2,6 +2,8 @@ use super::*;
 use std::sync::Barrier;
 use tempfile::TempDir;
 
+mod projects_v4;
+
 fn members_on(store: &Store, task: &Value) -> Vec<String> {
     store
         .apply("task.members", json!({"taskId":task["id"]}))

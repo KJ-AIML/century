@@ -238,12 +238,7 @@ pub(super) fn answer(db: &Connection, p: &Value) -> Result<Value> {
         "Sample test skipped. The request to run the lost-reply test was declined."
     };
     add_log(db, session_id, "system", body, t)?;
-    let task = if request["id"] == "sample-approval" {
-        Some("sample-retry")
-    } else {
-        session["taskId"].as_str()
-    };
-    if let Some(task) = task {
+    if let Some(task) = request["taskId"].as_str() {
         post_message(
             db,
             &json!({"taskId":task,"sessionId":session_id,"kind":"result","body":body}),

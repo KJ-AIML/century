@@ -62,7 +62,7 @@ pub(super) fn default_name(db: &Connection, workspace: &str, provider: &str) -> 
     unreachable!("N names cannot occupy N + 1 distinct labels")
 }
 
-pub(super) fn route(db: &Connection, message: &Value) -> Result<()> {
+pub(super) fn route(db: &Connection, message: &Value, original_run: Option<&str>) -> Result<()> {
     let sender = message["sessionId"].as_str();
     let to = message["recipientId"].as_str();
     let kind = field(message, "kind");
@@ -71,11 +71,12 @@ pub(super) fn route(db: &Connection, message: &Value) -> Result<()> {
     }
     let wake = matches!(kind, "question" | "reply");
     db.execute("INSERT INTO board_deliveries(message_id,session_id,run_id,state)
-        SELECT ?1,s.id,s.run_id,CASE WHEN ?2 AND s.mode='managed' AND s.status NOT IN ('offline','stopped','failed')
+        SELECT ?1,s.id,coalesce(?6,s.run_id),CASE WHEN ?2 AND s.mode='managed'
+            AND (?6 IS NULL OR ?6=s.run_id) AND s.status NOT IN ('offline','stopped','failed')
             THEN 'queued' ELSE 'inbox' END FROM sessions s
         WHERE (?3 IS NULL OR s.id<>?3) AND
             (s.id=?4 OR (?4 IS NULL AND s.id IN (SELECT session_id FROM task_participants WHERE task_id=?5)))",
-        params![field(message,"id"),wake,sender,to,field(message,"taskId")])?;
+        params![field(message,"id"),wake,sender,to,field(message,"taskId"),original_run])?;
     Ok(())
 }
 
