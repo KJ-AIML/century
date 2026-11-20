@@ -72,19 +72,49 @@ impl Fixture {
 }
 
 #[test]
-fn initialize_preserves_provider_settings_and_gives_access_to_the_board() {
+fn standalone_initialize_preserves_provider_instructions_and_settings() {
     let fixture = Fixture::new("thread-a");
     let frames = fixture.frames();
     assert_eq!(frames[0]["method"], "initialize");
     assert_eq!(frames[1]["method"], "initialized");
     assert_eq!(frames[2]["method"], "thread/start");
     assert_eq!(frames[2]["params"]["cwd"], "sample");
-    assert!(frames[2]["params"]["developerInstructions"]
-        .as_str()
-        .unwrap()
-        .contains("century-board inbox"));
+    assert!(frames[2]["params"].get("developerInstructions").is_none());
     assert!(frames[2]["params"].get("approvalPolicy").is_none());
     assert!(frames[2]["params"].get("sandbox").is_none());
+}
+
+#[test]
+fn board_context_is_a_separate_input_when_membership_changes() {
+    let mut fixture = Fixture::new("thread-a");
+    fixture
+        .driver
+        .send_with_context("Keep my prompt exactly.", Some("Task A. Read the members."))
+        .unwrap();
+    let input = fixture.frames().pop().unwrap()["params"]["input"].clone();
+    assert_eq!(input[0]["text"], "Keep my prompt exactly.");
+    assert_eq!(input[1]["text"], "Task A. Read the members.");
+    fixture.driver.receive(json!({"method":"turn/completed","params":{"threadId":"thread-a","turn":{"id":"a1","status":"completed"}}})).unwrap();
+    fixture
+        .driver
+        .send_with_context("Next.", Some("Task A. Read the members."))
+        .unwrap();
+    assert_eq!(
+        fixture.frames().pop().unwrap()["params"]["input"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    fixture.driver.receive(json!({"method":"turn/completed","params":{"threadId":"thread-a","turn":{"id":"a2","status":"completed"}}})).unwrap();
+    fixture
+        .driver
+        .send_with_context("Look at B.", Some("Task B. Read the members."))
+        .unwrap();
+    assert_eq!(
+        fixture.frames().pop().unwrap()["params"]["input"][1]["text"],
+        "Task B. Read the members."
+    );
 }
 
 #[test]
@@ -235,7 +265,7 @@ fn distinguishes_failure_to_enqueue_from_losing_confirmation_after_enqueue() {
     let (tx, rx) = mpsc::sync_channel(1);
     drop(rx);
     assert!(matches!(
-        deliver(&tx, |reply| Action::Send("text".into(), reply)),
+        deliver(&tx, |reply| Action::Send("text".into(), None, reply)),
         Err(SubmitError::Rejected(_))
     ));
     let (tx, rx) = mpsc::sync_channel(1);
@@ -243,7 +273,7 @@ fn distinguishes_failure_to_enqueue_from_losing_confirmation_after_enqueue() {
         drop(rx.recv().unwrap());
     });
     assert!(matches!(
-        deliver(&tx, |reply| Action::Send("text".into(), reply)),
+        deliver(&tx, |reply| Action::Send("text".into(), None, reply)),
         Err(SubmitError::Uncertain(_))
     ));
     disconnect.join().unwrap();

@@ -53,7 +53,7 @@ pub fn run() {
                 let _ = handle.emit("century-changed", ());
             });
             app.manage(Desktop {
-                core: Arc::new(Controller::new(store, db, changed)),
+                core: Arc::new(Controller::new(store, db, changed).map_err(std::io::Error::other)?),
                 _owner_lock: lock,
             });
             Ok(())

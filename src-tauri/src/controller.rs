@@ -1,3 +1,4 @@
+mod board;
 use crate::runtime::{RunEvent, Runtime, Sink, SubmitError};
 use crate::store::Store;
 use serde_json::{json, Value};
@@ -9,19 +10,23 @@ type Changed = Arc<dyn Fn() + Send + Sync>;
 
 pub struct Controller {
     store: Store,
-    runtime: Runtime,
+    runtime: Arc<Runtime>,
     db: PathBuf,
     changed: Changed,
+    board: board::BoardWorker,
 }
 
 impl Controller {
-    pub fn new(store: Store, db: PathBuf, changed: Changed) -> Self {
-        Self {
+    pub fn new(store: Store, db: PathBuf, changed: Changed) -> Result<Self, String> {
+        let runtime = Arc::new(Runtime::new());
+        let board = board::BoardWorker::start(store.clone(), runtime.clone(), changed.clone())?;
+        Ok(Self {
             store,
             db,
             changed,
-            runtime: Runtime::new(),
-        }
+            runtime,
+            board,
+        })
     }
 
     pub fn dispatch(&self, op: &str, p: Value) -> Reply {
@@ -31,6 +36,12 @@ impl Controller {
         let result = match op {
             "snapshot" | "task.thread" | "task.context" | "session.logs" => {
                 return self.store.apply(op, p)
+            }
+            "task.members" => return self.store.apply(op, pick(&p, &["taskId"])),
+            "session.inbox" => return self.store.apply(op, pick(&p, &["sessionId", "after"])),
+            "session.connection" => {
+                let session = self.store.apply("session.get", pick(&p, &["sessionId"]))?;
+                return Ok(json!(board::connection(&self.db, &session)?));
             }
             "workspace.pick" => {
                 return Ok(rfd::FileDialog::new()
@@ -44,12 +55,19 @@ impl Controller {
                 self.store
                     .apply(op, json!({"name":p["name"],"path":path}))?
             }
-            "task.create" => self
-                .store
-                .apply(op, pick(&p, &["workspaceId", "title", "goal", "stage"]))?,
+            "task.create" => self.store.apply(
+                op,
+                pick(
+                    &p,
+                    &["workspaceId", "title", "goal", "stage", "participantIds"],
+                ),
+            )?,
             "task.move" => self.store.apply(op, pick(&p, &["taskId", "stage"]))?,
+            "task.participate" => self
+                .store
+                .apply(op, pick(&p, &["taskId", "sessionId", "joined"]))?,
             "message.post" => {
-                let mut post = pick(&p, &["taskId", "body", "kind", "recipientId"]);
+                let mut post = pick(&p, &["taskId", "body", "kind", "recipientId", "replyTo"]);
                 post["author"] = json!("You");
                 self.store.apply(op, post)?
             }
@@ -57,7 +75,7 @@ impl Controller {
             "session.send" | "session.stop" => {
                 let id = field(&p, "sessionId")?;
                 let run = field(&p, "runId")?;
-                self.live_managed(id, run)?;
+                let session = self.live_managed(id, run)?;
                 if op == "session.stop" {
                     self.runtime.stop(id, run)?;
                 } else {
@@ -65,7 +83,10 @@ impl Controller {
                     if prompt.len() > 65_536 {
                         return Err("The prompt is too long.".into());
                     }
-                    self.runtime.send(id, run, prompt)?;
+                    let guide = self.session_guide(&session, None)?;
+                    self.runtime
+                        .submit_with_context(id, run, prompt, guide)
+                        .map_err(|e| e.to_string())?;
                 }
                 json!(true)
             }
@@ -73,8 +94,27 @@ impl Controller {
             "task.handoff" => self.handoff(&p)?,
             _ => return Err("Unknown desktop action.".into()),
         };
+        let _ = self.board.wake.try_send(());
         (self.changed)();
         Ok(result)
+    }
+
+    fn session_guide(
+        &self,
+        session: &Value,
+        joining: Option<&str>,
+    ) -> Result<Option<String>, String> {
+        let rows = self
+            .store
+            .apply("session.tasks", json!({"sessionId":field(session,"id")?}))?;
+        let mut tasks = rows
+            .as_array()
+            .cloned()
+            .ok_or("Cannot read session task memberships.")?;
+        if let Some(task) = joining.filter(|id| !tasks.iter().any(|row| row["id"] == *id)) {
+            tasks.push(json!({"id":task}));
+        }
+        board::guide(&self.db, session, &tasks)
     }
 
     fn live_managed(&self, id: &str, run: &str) -> Reply {
@@ -163,7 +203,9 @@ impl Controller {
         let store = self.store.clone();
         let (id, run) = (id.to_owned(), run.to_owned());
         let changed = self.changed.clone();
+        let wake = self.board.wake.clone();
         Arc::new(move |event| {
+            let may_be_ready = matches!(&event, RunEvent::Status(_) | RunEvent::Resolved { .. });
             let result = match event {
                 RunEvent::Status(status) => {
                     if matches!(status.as_str(),"stopped"|"offline"|"failed") {
@@ -176,7 +218,12 @@ impl Controller {
                 RunEvent::Resolved{key} => store.apply("request.resolve",json!({"sessionId":id,"runId":run,"providerKey":key})),
             };
             match result {
-                Ok(_) => changed(),
+                Ok(_) => {
+                    if may_be_ready {
+                        let _ = wake.try_send(());
+                    }
+                    changed();
+                }
                 Err(error) => eprintln!("Update session: {error}"),
             }
         })
@@ -264,6 +311,11 @@ impl Controller {
                 "This session can receive a handoff when it is ready for a new turn.".into(),
             );
         }
+        let guide = if mode == "managed" {
+            self.session_guide(&session, Some(task_id))?
+        } else {
+            None
+        };
         let prepared = self.store.apply(
             "handoff.prepare",
             json!({"taskId":task_id,"sessionId":session_id}),
@@ -272,10 +324,12 @@ impl Controller {
         let context = field(&prepared, "context")?;
         let delivery = match mode {
             "managed" => {
-                match self
-                    .runtime
-                    .submit(session_id, field(&session, "runId")?, context)
-                {
+                match self.runtime.submit_with_context(
+                    session_id,
+                    field(&session, "runId")?,
+                    context,
+                    guide,
+                ) {
                     Ok(()) => "sent",
                     Err(SubmitError::Rejected(error)) => {
                         self.store.apply(
@@ -306,18 +360,15 @@ impl Controller {
     }
 
     pub fn shutdown(&self) {
-        if let Ok(snapshot) = self.store.apply("snapshot", json!({})) {
-            for row in snapshot["sessions"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|s| s["mode"] == "managed")
-            {
-                if let (Some(id), Some(run)) = (row["id"].as_str(), row["runId"].as_str()) {
-                    let _ = self.runtime.stop(id, run);
-                }
-            }
-        }
+        self.board.request_stop();
+        self.runtime.shutdown();
+        self.board.join();
+    }
+}
+
+impl Drop for Controller {
+    fn drop(&mut self) {
+        self.shutdown();
     }
 }
 

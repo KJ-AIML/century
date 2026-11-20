@@ -6,7 +6,6 @@ use std::path::Path;
 
 const INIT: &str = "century/initialize";
 const THREAD: &str = "century/thread";
-const BOARD_GUIDE: &str = "Century supplies a local task board in this workspace. When a task mentions a board, read its conversation with century-board thread TASK_ID. Use century-board inbox to check for work addressed to this session. To ask a peer about code, use century-board post TASK_ID --kind question --to SESSION_ID --body TEXT. Post relevant file references, decisions, and test results on the card. Existing checkout instructions and provider approvals still apply.";
 
 pub(super) fn bounded(s: &str, max: usize) -> String {
     if s.len() <= max {
@@ -30,6 +29,7 @@ pub(super) struct Driver<W> {
     sink: Sink,
     cwd: String,
     initialized: bool,
+    last_context: Option<String>,
     pub(super) thread: Option<String>,
     next_turn: u64,
     turn: Option<Turn>,
@@ -56,6 +56,7 @@ impl<W: Write> Driver<W> {
             sink,
             cwd: cwd.to_string_lossy().into_owned(),
             initialized: false,
+            last_context: None,
             thread: None,
             next_turn: 0,
             turn: None,
@@ -101,7 +102,16 @@ impl<W: Write> Driver<W> {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn send(&mut self, text: &str) -> Result<(), Failure> {
+        self.send_with_context(text, None)
+    }
+
+    pub(super) fn send_with_context(
+        &mut self,
+        text: &str,
+        context: Option<&str>,
+    ) -> Result<(), Failure> {
         if text.trim().is_empty() || text.len() > 131_072 {
             return Err(Failure::Invalid(
                 "Enter a message between 1 and 131072 bytes.".into(),
@@ -117,9 +127,16 @@ impl<W: Write> Driver<W> {
         }
         self.next_turn += 1;
         let id = format!("century/turn/{}", self.next_turn);
+        let mut input = vec![json!({"type":"text","text":text})];
+        if let Some(guide) = context.filter(|guide| Some(*guide) != self.last_context.as_deref()) {
+            input.push(json!({"type":"text","text":guide}));
+        }
         self.write(json!({
-            "id":id, "method":"turn/start", "params":{"threadId":thread,"input":[{"type":"text","text":text}]}
+            "id":id, "method":"turn/start", "params":{"threadId":thread,"input":input}
         }))?;
+        if let Some(guide) = context {
+            self.last_context = Some(guide.to_owned());
+        }
         self.turn = Some(Turn {
             request: id,
             id: None,
@@ -274,7 +291,7 @@ impl<W: Write> Driver<W> {
                 }
                 self.initialized = true;
                 self.write(json!({"method":"initialized","params":{}}))?;
-                self.write(json!({"id":THREAD,"method":"thread/start","params":{"cwd":self.cwd,"developerInstructions":BOARD_GUIDE}}))?;
+                self.write(json!({"id":THREAD,"method":"thread/start","params":{"cwd":self.cwd}}))?;
             }
             THREAD if self.initialized && self.thread.is_none() => {
                 if let Some(error) = error {
