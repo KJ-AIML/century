@@ -74,6 +74,18 @@ impl Runtime {
         if !cwd.is_absolute() || !cwd.is_dir() {
             return Err("Select an existing checkout folder for the Codex session.".into());
         }
+        let command = process::command(cwd, db, session_id, run_id)?;
+        self.launch(session_id, run_id, cwd, command, sink)
+    }
+
+    fn launch(
+        &self,
+        session_id: &str,
+        run_id: &str,
+        cwd: &Path,
+        mut command: std::process::Command,
+        sink: Sink,
+    ) -> Result<(), String> {
         let mut runs = self
             .runs
             .lock()
@@ -82,7 +94,7 @@ impl Runtime {
         if runs.contains_key(session_id) {
             return Err("This session already has a live Codex connection.".into());
         }
-        let mut child = process::command(cwd, db, session_id, run_id)?
+        let mut child = command
             .spawn()
             .map_err(|e| format!("Could not launch the installed Codex CLI ({e})."))?;
         let input = child.stdin.take().expect("piped provider stdin");
