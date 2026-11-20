@@ -30,10 +30,18 @@ export const tasks = (s) =>
 // explicitly distinguishes that focus from the tasks a session participates in.
 export function taskGroups(s) {
   const roster = alphabeticalSessions(s);
-  const members = new Map(tasks(s).map(task => [task.id, new Set()]));
+  const groups = new Map(tasks(s).map(task => [task.id, []]));
   const links = s.data.participants ?? roster.map(session => ({taskId: session.taskId, sessionId: session.id}));
-  for (const link of links) members.get(link.taskId)?.add(link.sessionId);
-  return new Map([...members].map(([id, ids]) => [id, roster.filter(session => ids.has(session.id))]));
+  const joinedTasks = new Map();
+  for (const {taskId, sessionId} of links) {
+    if (!groups.has(taskId)) continue;
+    if (!joinedTasks.has(sessionId)) joinedTasks.set(sessionId, new Set());
+    joinedTasks.get(sessionId).add(taskId);
+  }
+  for (const session of roster) {
+    for (const id of joinedTasks.get(session.id) || []) groups.get(id).push(session);
+  }
+  return groups;
 }
 
 function peopleSummary(peers) {
@@ -563,6 +571,7 @@ export function threadRows(s, t) {
     const body = duplicate && raw.endsWith(duplicate) ? raw.slice(0,-duplicate.length).trimEnd() : raw;
     const reply = message.kind === "question" && message.id ? btn("Reply", "reply-question", {
       id:message.id, cls:"text-button", glyph:"corner", title:"Reply to "+String(message.author || "the question"),
+      attrs:'aria-label="Reply to '+esc(message.author)+' about '+esc(excerpt(message.body))+'"',
     }) : "";
     return `<article class="message" data-message="${esc(message.id)}" tabindex="-1">
       <div class="message-meta">${from ? avatar(from.provider,"tiny") : '<span class="human-initial">'+esc((message.author || "?").charAt(0))+'</span>'}

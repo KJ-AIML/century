@@ -633,7 +633,7 @@ async function act(button) {
       const person = sessions(state).find(session => session.id === id);
       if (!person) return;
       const context = await invoke("session.connection", {sessionId:id});
-      if (state.view === "sessions" && state.sessionId === id) openDialog({
+      if (state.view === "sessions" && state.sessionId === id && !state.taskId && !state.dialog) openDialog({
         type:"connection", context,
         hint:"Use these PowerShell instructions in the terminal for "+person.name+".",
       });
