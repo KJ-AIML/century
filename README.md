@@ -41,3 +41,5 @@ cargo build --locked --release --manifest-path src-tauri/Cargo.toml
 The two executables are in `src-tauri/target/release/`. `SPEC.md` describes the IPC, storage, and provider contracts.
 
 With Node.js 22 or newer, `node tests/windows/test-century-desktop.mjs --measure` checks the built window, board CLI, scoped approvals, handoffs, and display latency. It starts three offline provider fixtures and tracks nine linked sessions for the timing run. The test records its screenshot and results in a new temporary folder and prints its path. Measure live provider latency separately.
+
+Add `--native-terminals` to check both external terminal launchers with a small Rust console fixture. It confirms each terminal receives interactive input and output handles, the checkout folder, and the board connection.

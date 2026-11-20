@@ -244,7 +244,7 @@ export function overview(s) {
         '<span class="mono ellip" title="' +
         esc(w?.path) +
         '">' +
-        esc(w?.path || w?.name) +
+        esc(w?.sample ? "Sample checkout" : w?.path || w?.name) +
         "</span>",
       addTask() + addSession(),
     ) +

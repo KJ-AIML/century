@@ -32,7 +32,16 @@ const KINDS: &[&str] = &[
     "handoff",
 ];
 const STATUSES: &[&str] = &[
-    "starting", "ready", "working", "waiting", "review", "offline", "unknown", "stopped", "failed",
+    "starting",
+    "ready",
+    "working",
+    "waiting",
+    "review",
+    "offline",
+    "unknown",
+    "stopped",
+    "failed",
+    "connected",
 ];
 const LOG_LIMIT: i64 = 160;
 
@@ -193,6 +202,8 @@ impl Store {
                     AND status NOT IN ('stopped','failed','offline')",
                     [now()],
                 )?;
+                // A new desktop process has no handle to a previously launched native terminal.
+                tx.execute("UPDATE sessions SET status='unknown' WHERE mode='linked' AND status='connected'", [])?;
                 Value::Bool(true)
             }
             _ => return Err(format!("Unknown board operation: {op}").into()),

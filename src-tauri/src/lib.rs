@@ -1,4 +1,5 @@
 mod controller;
+mod native_console;
 pub mod paths;
 pub mod runtime;
 pub mod store;

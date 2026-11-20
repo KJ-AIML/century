@@ -14,7 +14,7 @@ One local Tauri 2 window backed by Rust and SQLite. Open the sample on first lau
 All responses and payloads use camelCase. Timestamps are Unix milliseconds. Optional foreign keys can be null. All text is plain text. The public `snapshot` returns `{workspaces,sessions,tasks,messages,requests}` arrays. Snapshot messages can contain a recent excerpt for the overview. `task.thread` returns full ordered messages for one task.
 
 - workspace `{id,name,path,sample:bool}`
-- session `{id,workspaceId,name,provider,mode,status,runId,taskId,locator,updatedAt}`. Providers are `Codex|Claude|Grok|Other`. Modes are `managed|linked|sample`. Status values are `starting|ready|working|waiting|review|offline|unknown|stopped|failed`.
+- session `{id,workspaceId,name,provider,mode,status,runId,taskId,locator,updatedAt}`. Providers are `Codex|Claude|Grok|Other`. Modes are `managed|linked|sample`. Status values are `starting|ready|working|waiting|review|offline|unknown|stopped|failed|connected`. A known live native process is shown as **Terminal open**. Reading its exit code supplies its terminal state while Century has its handle.
 - task `{id,workspaceId,title,goal,stage,updatedAt}`. Stages are `open|in_progress|review|done`.
 - message `{id,taskId,author,sessionId,recipientId,kind,body,createdAt}`. Kinds are `note|question|reference|decision|result|handoff`. Sender and addressee sessions must belong to the task workspace.
 - approval `{id,sessionId,runId,providerKey,label,detail,status,createdAt}`. Statuses are `pending|sending|resolved|expired`. Keep one row per run and provider request.

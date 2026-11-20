@@ -67,6 +67,7 @@ export const stages = {
 };
 export const statuses = {
   starting: "Starting",
+  connected: "Terminal open",
   ready: "Ready",
   working: "Working",
   waiting: "Waiting",
@@ -91,6 +92,7 @@ export const modes = {
 };
 const moodMap = {
   starting: "sky",
+  connected: "sky",
   ready: "green",
   working: "green",
   waiting: "amber",

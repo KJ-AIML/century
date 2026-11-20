@@ -2,7 +2,6 @@ use crate::runtime::{RunEvent, Runtime, Sink, SubmitError};
 use crate::store::Store;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
 
 type Reply = Result<Value, String>;
@@ -190,28 +189,9 @@ impl Controller {
         run: &str,
         sink: Sink,
     ) -> Result<(), String> {
-        let mut cmd = Command::new(exe);
-        cmd.current_dir(cwd)
-            .env("CENTURY_BOARD_DB", &self.db)
-            .env("CENTURY_SESSION_ID", id)
-            .env("CENTURY_RUN_ID", run);
-        if let (Ok(exe), Some(paths)) = (std::env::current_exe(), std::env::var_os("PATH")) {
-            if let Some(parent) = exe.parent() {
-                if let Ok(joined) = std::env::join_paths(
-                    std::iter::once(parent.to_owned()).chain(std::env::split_paths(&paths)),
-                ) {
-                    cmd.env("PATH", joined);
-                }
-            }
-        }
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x10);
-        }
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| format!("Could not open the native terminal: {e}"))?;
+        let child: crate::native_console::NativeChild =
+            crate::native_console::start(&exe, cwd, &self.db, id, run)?;
+        sink(RunEvent::Status("connected".into()));
         sink(RunEvent::Text {
             role: "system".into(),
             body:

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { measure } from "./century-window-timing.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const exeArgument = process.argv.slice(2).find((arg) => arg !== "--measure");
+const exeArgument = process.argv.slice(2).find((arg) => !arg.startsWith("--"));
 const executable = path.resolve(
   exeArgument || path.join(here, "../../src-tauri/target/release/Century.exe"),
 );
@@ -37,6 +37,24 @@ const env = {
   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
     "--remote-debugging-address=127.0.0.1 --remote-debugging-port=" + port,
 };
+if (process.argv.includes("--native-terminals")) {
+  const bin = path.join(test, "native-tools");
+  fs.mkdirSync(bin);
+  execFileSync(
+    "rustc",
+    [
+      path.join(here, "native-terminal.rs"),
+      "--crate-name",
+      "terminal_fixture",
+      "-o",
+      path.join(bin, "claude.exe"),
+    ],
+    { cwd: test, windowsHide: true },
+  );
+  fs.copyFileSync(path.join(bin, "claude.exe"), path.join(bin, "grok.exe"));
+  const pathKey = Object.keys(env).find((k) => k.toLowerCase() === "path");
+  env[pathKey] = bin + path.delimiter + env[pathKey];
+}
 const shell = spawn(executable, [], {
   env,
   cwd: test,
@@ -358,6 +376,44 @@ try {
   });
   assert.equal(sent.delivery, "sent");
   await invoke("session.stop", { sessionId: a.id, runId: a.runId });
+  if (process.argv.includes("--native-terminals")) {
+    for (const tool of ["Claude", "Grok"]) {
+      const t = await invoke("session.create", {
+        workspaceId: ws.id,
+        name: tool + " console check",
+        mode: "linked",
+        provider: tool,
+        openTerminal: true,
+      });
+      assert.equal(
+        t.status,
+        "connected",
+        "A launched terminal reports that its window is open",
+      );
+      const marker = path.join(checkout, "terminal-" + t.id + ".txt");
+      await until(
+        () => fs.existsSync(marker),
+        "Start " + tool + " in its own terminal",
+      );
+      const [folder, stdin, stdout, db] = fs
+        .readFileSync(marker, "utf8")
+        .trim()
+        .split(/\r?\n/);
+      assert.equal(path.resolve(folder), path.resolve(checkout));
+      assert.equal(stdin, "true", "The provider needs console input");
+      assert.equal(stdout, "true", "The provider needs console output");
+      assert.equal(db, env.CENTURY_BOARD_DB);
+      await until(
+        async () =>
+          (await invoke("snapshot")).sessions.find((s) => s.id === t.id)
+            ?.status === (tool === "Grok" ? "failed" : "stopped"),
+        "Track native exit status",
+      );
+    }
+    console.log(
+      "PASS native launcher console handles, working directory, board binding, and exit status for Claude and Grok fixtures.",
+    );
+  }
   assert.deepEqual(errors, []);
   console.log(
     "PASS packaged WebView, native board and approval UI, two same-checkout managed fixtures, one-time scoped resume, linked and managed handoff, cross-process peer inbox. Results " +
