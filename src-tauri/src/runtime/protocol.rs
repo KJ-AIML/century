@@ -202,7 +202,7 @@ impl<W: Write> Driver<W> {
                                 .as_str()
                                 .unwrap_or("Codex reported that this turn failed."),
                         );
-                        self.set_status("ready");
+                        self.set_status("review");
                     }
                     "interrupted" => {
                         self.text("system", "Codex interrupted this turn.");
@@ -295,7 +295,7 @@ impl<W: Write> Driver<W> {
                 if let Some(error) = error {
                     self.finish_turn();
                     self.text("system", &error);
-                    self.set_status("ready");
+                    self.set_status("review");
                 } else if let Some(turn_id) = frame["result"]["turn"]["id"].as_str() {
                     if let Some(turn) = &mut self.turn {
                         turn.id = Some(turn_id.into());

@@ -179,6 +179,43 @@ fn turn_completion_publishes_final_text_once_and_allows_next_turn() {
 }
 
 #[test]
+fn failed_and_rejected_turns_show_the_diagnostic_for_review_and_allow_retry() {
+    let mut fixture = Fixture::new("thread");
+    fixture.start_turn("first");
+    fixture.driver.receive(json!({
+        "method":"turn/completed","params":{"threadId":"thread","turn":{"id":"first","status":"failed",
+        "error":{"message":"The test directory was unavailable."}}}
+    })).unwrap();
+    fixture.driver.send("Try the test again.").unwrap();
+    fixture
+        .driver
+        .receive(json!({
+            "id":"century/turn/2","error":{"code":-32000,"message":"Could not start the retry."}
+        }))
+        .unwrap();
+    let events = fixture.events.lock().unwrap();
+    for diagnostic in [
+        "The test directory was unavailable.",
+        "Could not start the retry.",
+    ] {
+        assert!(events.windows(2).any(|pair| {
+            pair[0]
+                == RunEvent::Text {
+                    role: "system".into(),
+                    body: diagnostic.into(),
+                }
+                && pair[1] == RunEvent::Status("review".into())
+        }));
+    }
+    drop(events);
+    fixture
+        .driver
+        .send("Run after reviewing the diagnostic.")
+        .unwrap();
+    assert_eq!(fixture.frames().last().unwrap()["id"], "century/turn/3");
+}
+
+#[test]
 fn frames_and_multibyte_text_remain_bounded() {
     let mut data = BufReader::with_capacity(3, Cursor::new(b"\n  \nhello\r\nabcdefghij"));
     let mut frame = Vec::new();
