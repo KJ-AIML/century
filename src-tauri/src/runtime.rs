@@ -31,7 +31,23 @@ pub enum RunEvent {
 }
 
 pub type Sink = Arc<dyn Fn(RunEvent) + Send + Sync>;
-type Reply = mpsc::Sender<Result<(), String>>;
+#[derive(Debug, PartialEq, Eq)]
+pub enum SubmitError {
+    Rejected(String),
+    Uncertain(String),
+}
+
+impl std::fmt::Display for SubmitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Rejected(message) | Self::Uncertain(message) => f.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for SubmitError {}
+
+type Reply = mpsc::Sender<Result<(), SubmitError>>;
 const MAX_FRAME: usize = 16 * 1024 * 1024;
 
 enum Action {
@@ -161,27 +177,29 @@ impl Runtime {
         session_id: &str,
         run_id: &str,
         make: impl FnOnce(Reply) -> Action,
-    ) -> Result<(), String> {
+    ) -> Result<(), SubmitError> {
         let run = self
             .runs
             .lock()
-            .map_err(|_| "Session registry is unavailable.")?
+            .map_err(|_| SubmitError::Rejected("Session registry is unavailable.".into()))?
             .get(session_id)
             .filter(|run| run.id == run_id && run.alive.load(Ordering::Acquire))
             .cloned()
-            .ok_or("This Codex run is no longer connected.")?;
-        let (tx, rx) = mpsc::channel();
-        run.inbox
-            .send(make(tx))
-            .map_err(|_| "This Codex run has closed.")?;
-        rx.recv()
-            .map_err(|_| "The Codex connection closed before confirming delivery.")?
+            .ok_or_else(|| {
+                SubmitError::Rejected("This Codex run is no longer connected.".into())
+            })?;
+        deliver(&run.inbox, make)
     }
 
-    pub fn send(&self, session_id: &str, run_id: &str, text: &str) -> Result<(), String> {
+    pub fn submit(&self, session_id: &str, run_id: &str, text: &str) -> Result<(), SubmitError> {
         self.call(session_id, run_id, |reply| {
             Action::Send(text.to_owned(), reply)
         })
+    }
+
+    pub fn send(&self, session_id: &str, run_id: &str, text: &str) -> Result<(), String> {
+        self.submit(session_id, run_id, text)
+            .map_err(|error| error.to_string())
     }
 
     pub fn answer(
@@ -196,11 +214,26 @@ impl Runtime {
             allow,
             reply,
         })
+        .map_err(|error| error.to_string())
     }
 
     pub fn stop(&self, session_id: &str, run_id: &str) -> Result<(), String> {
         self.call(session_id, run_id, Action::Stop)
+            .map_err(|error| error.to_string())
     }
+}
+
+fn deliver(
+    inbox: &mpsc::SyncSender<Action>,
+    make: impl FnOnce(Reply) -> Action,
+) -> Result<(), SubmitError> {
+    let (tx, rx) = mpsc::channel();
+    inbox
+        .send(make(tx))
+        .map_err(|_| SubmitError::Rejected("This Codex run has closed.".into()))?;
+    rx.recv().map_err(|_| {
+        SubmitError::Uncertain("The Codex connection closed before confirming delivery.".into())
+    })?
 }
 
 impl Drop for Runtime {
@@ -310,12 +343,12 @@ fn drive(rx: mpsc::Receiver<Action>, run: &Run, mut driver: Driver<ChildStdin>, 
             }
             Err(Failure::Invalid(message)) => {
                 if let Some(reply) = reply {
-                    let _ = reply.send(Err(message));
+                    let _ = reply.send(Err(SubmitError::Rejected(message)));
                 }
             }
             Err(Failure::Connection(message)) => {
                 if let Some(reply) = reply {
-                    let _ = reply.send(Err(message.clone()));
+                    let _ = reply.send(Err(SubmitError::Uncertain(message.clone())));
                 }
                 break ("failed", Some(message));
             }

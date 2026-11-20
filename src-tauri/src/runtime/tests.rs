@@ -226,6 +226,30 @@ fn frames_and_multibyte_text_remain_bounded() {
 }
 
 #[test]
+fn distinguishes_failure_to_enqueue_from_losing_confirmation_after_enqueue() {
+    let runtime = Runtime::new();
+    assert!(matches!(
+        runtime.submit("missing", "old", "text"),
+        Err(SubmitError::Rejected(_))
+    ));
+    let (tx, rx) = mpsc::sync_channel(1);
+    drop(rx);
+    assert!(matches!(
+        deliver(&tx, |reply| Action::Send("text".into(), reply)),
+        Err(SubmitError::Rejected(_))
+    ));
+    let (tx, rx) = mpsc::sync_channel(1);
+    let disconnect = thread::spawn(move || {
+        drop(rx.recv().unwrap());
+    });
+    assert!(matches!(
+        deliver(&tx, |reply| Action::Send("text".into(), reply)),
+        Err(SubmitError::Uncertain(_))
+    ));
+    disconnect.join().unwrap();
+}
+
+#[test]
 #[ignore = "requires Node.js for an offline, two-process provider fixture"]
 fn two_private_stdio_processes_share_a_checkout_and_resume_independently() {
     use std::process::{Command, Stdio};
