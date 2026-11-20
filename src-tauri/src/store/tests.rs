@@ -2,6 +2,342 @@ use super::*;
 use std::sync::Barrier;
 use tempfile::TempDir;
 
+fn members_on(store: &Store, task: &Value) -> Vec<String> {
+    store
+        .apply("task.members", json!({"taskId":task["id"]}))
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| field(row, "id").to_owned())
+        .collect()
+}
+
+#[test]
+fn v2_upgrade_preserves_personal_history_and_links_the_shared_example() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("century.sqlite3");
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(include_str!("schema.sql")).unwrap();
+    db.execute_batch(include_str!("handoffs.sql")).unwrap();
+    sample::seed(&db).unwrap();
+    db.execute_batch("UPDATE sessions SET name='My Codex' WHERE id='sample-tests';
+        UPDATE sessions SET task_id='sample-importer' WHERE id='sample-review';
+        INSERT INTO messages(id,task_id,author,session_id,recipient_id,kind,body,created_at)
+        VALUES('mine','sample-retry','Claude · Implementation','sample-implementation','sample-tests','note','A personal annotation.',10);
+        PRAGMA user_version=2;").unwrap();
+    let original: String = db
+        .query_row(
+            "SELECT id FROM messages WHERE task_id='sample-retry' AND kind='question' LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    drop(db);
+    let store = Store::open(&path).unwrap();
+    let snapshot = store.apply("snapshot", json!({})).unwrap();
+    let rows = snapshot["sessions"].as_array().unwrap();
+    let session = |id: &str| rows.iter().find(|s| s["id"] == id).unwrap();
+    assert_eq!(session("sample-tests")["name"], "My Codex");
+    assert_eq!(session("sample-review")["taskId"], "sample-importer");
+    assert_eq!(session("sample-implementation")["name"], "Claude 1");
+    let members = members_on(&store, &json!({"id":"sample-retry"}));
+    assert_eq!(members.len(), 3);
+    let thread = store
+        .apply("task.thread", json!({"taskId":"sample-retry"}))
+        .unwrap();
+    let rows = thread.as_array().unwrap();
+    let custom = rows.iter().find(|m| m["id"] == "mine").unwrap();
+    assert_eq!(custom["author"], "Claude · Implementation");
+    assert_eq!(custom["body"], "A personal annotation.");
+    assert!(rows
+        .iter()
+        .any(|m| m["replyTo"] == original && m["author"] == "My Codex"));
+    assert!(rows
+        .iter()
+        .any(|m| m["kind"] == "reply" && m["sessionId"] == "sample-review"));
+    let inbox = store
+        .apply(
+            "session.inbox",
+            json!({"sessionId":"sample-tests","after":0}),
+        )
+        .unwrap();
+    assert!(inbox.as_array().unwrap().iter().any(|m| m["id"] == "mine"));
+    assert_eq!(store.apply("board.claim", json!({})).unwrap(), Value::Null);
+    drop(store);
+    let again = Store::open(&path)
+        .unwrap()
+        .apply("task.thread", json!({"taskId":"sample-retry"}))
+        .unwrap();
+    assert_eq!(again, thread);
+}
+
+#[test]
+fn same_provider_memberships_snapshot_fanout_and_inverse_replies() {
+    let (dir, store) = fresh();
+    let ws = workspace(&store, dir.path(), "Repo");
+    let new = || {
+        store
+            .apply(
+                "session.create",
+                json!({"workspaceId":ws["id"],"provider":"Codex","mode":"managed","name":""}),
+            )
+            .unwrap()
+    };
+    let alice = new();
+    let bob = new();
+    let later = new();
+    assert_eq!(alice["name"], "Codex 1");
+    assert_eq!(bob["name"], "Codex 2");
+    let task=store.apply("task.create",json!({"workspaceId":ws["id"],"title":"Joint edit","participantIds":[alice["id"],bob["id"],bob["id"]]})).unwrap();
+    assert_eq!(members_on(&store, &task).len(), 2);
+    let partial = json!({"workspaceId":ws["id"],"title":"Must roll back","participantIds":[alice["id"],"sample-tests"]});
+    assert!(store.apply("task.create", partial).is_err());
+    assert!(!store.apply("snapshot", json!({})).unwrap()["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|t| t["title"] == "Must roll back"));
+    let focus = store
+        .apply(
+            "task.create",
+            json!({"workspaceId":ws["id"],"title":"Other focus"}),
+        )
+        .unwrap();
+    store
+        .apply(
+            "session.attach",
+            json!({"sessionId":later["id"],"taskId":focus["id"]}),
+        )
+        .unwrap();
+    let q=store.apply("message.post",json!({"taskId":task["id"],"sessionId":alice["id"],"kind":"question","body":"Is this the same ID?"})).unwrap();
+    let inbox = |recipient: &Value| {
+        store
+            .apply(
+                "session.inbox",
+                json!({"sessionId":recipient["id"],"after":0}),
+            )
+            .unwrap()
+    };
+    assert_eq!(inbox(&alice), json!([]));
+    assert_eq!(inbox(&bob)[0]["id"], q["id"]);
+    let join = json!({"taskId":task["id"],"sessionId":later["id"],"joined":true});
+    store.apply("task.participate", join.clone()).unwrap();
+    store.apply("task.participate", join).unwrap();
+    assert_eq!(members_on(&store, &task).len(), 3);
+    assert_eq!(inbox(&later), json!([]));
+    assert_eq!(
+        store
+            .apply("session.get", json!({"sessionId":later["id"]}))
+            .unwrap()["taskId"],
+        focus["id"]
+    );
+    let reply = store
+        .apply(
+            "message.post",
+            json!({"replyTo":q["id"],"sessionId":bob["id"],"body":"Yes, in retry.rs."}),
+        )
+        .unwrap();
+    assert_eq!(reply["taskId"], task["id"]);
+    assert_eq!(reply["kind"], "reply");
+    assert_eq!(reply["replyTo"], q["id"]);
+    assert_eq!(inbox(&alice)[0]["id"], reply["id"]);
+    assert_eq!(inbox(&bob).as_array().unwrap().len(), 1);
+    assert!(store
+        .apply(
+            "message.post",
+            json!({"replyTo":q["id"],"taskId":focus["id"],"body":"wrong task"})
+        )
+        .is_err());
+    assert!(store
+        .apply(
+            "message.post",
+            json!({"replyTo":q["id"],"recipientId":later["id"],"body":"wrong recipient"})
+        )
+        .is_err());
+    assert!(store
+        .apply(
+            "message.post",
+            json!({"replyTo":reply["id"],"body":"wrong parent kind"})
+        )
+        .is_err());
+    let human=store.apply("message.post",json!({"taskId":task["id"],"recipientId":bob["id"],"kind":"question","body":"Any news?"})).unwrap();
+    let to_human = store
+        .apply(
+            "message.post",
+            json!({"replyTo":human["id"],"sessionId":bob["id"],"body":"The test passed."}),
+        )
+        .unwrap();
+    assert!(to_human["recipientId"].is_null());
+    assert!(inbox(&later).as_array().unwrap().is_empty());
+    assert_eq!(inbox(&alice).as_array().unwrap().len(), 1);
+    let left = json!({"taskId":task["id"],"sessionId":later["id"],"joined":false});
+    store.apply("task.participate", left.clone()).unwrap();
+    store.apply("task.participate", left).unwrap();
+    assert_eq!(members_on(&store, &task).len(), 2);
+}
+
+#[test]
+fn provider_deliveries_wait_for_approvals_and_never_replay_uncertain_claims() {
+    let (dir, store) = fresh();
+    let ws = workspace(&store, dir.path(), "Repo");
+    let agent = managed(&store, &ws, "Agent 1");
+    let task = store
+        .apply(
+            "task.create",
+            json!({"workspaceId":ws["id"],"title":"Peer approval","participantIds":[agent["id"]]}),
+        )
+        .unwrap();
+    let question = store
+        .apply(
+            "message.post",
+            json!({"taskId":task["id"],"kind":"question","body":"How does this retry?"}),
+        )
+        .unwrap();
+    let poll = |s: &Store| s.apply("board.claim", json!({})).unwrap();
+    assert!(poll(&store).is_null());
+    request(&store, &agent, "cmd");
+    let status = |value: &str| {
+        store
+            .apply(
+                "session.status",
+                json!({"sessionId":agent["id"],"runId":agent["runId"],"status":value}),
+            )
+            .unwrap()
+    };
+    status("ready");
+    assert!(poll(&store).is_null());
+    store
+        .apply(
+            "request.resolve",
+            json!({"sessionId":agent["id"],"runId":agent["runId"],"providerKey":"cmd"}),
+        )
+        .unwrap();
+    assert!(poll(&store).is_null());
+    status("review");
+    let other = Store::open(&dir.path().join("century.sqlite3")).unwrap();
+    let barrier = Arc::new(Barrier::new(2));
+    let contenders = [store.clone(), other].map(|s| {
+        let b = barrier.clone();
+        std::thread::spawn(move || {
+            b.wait();
+            s.apply("board.claim", json!({})).unwrap()
+        })
+    });
+    let mut claimed = contenders
+        .into_iter()
+        .map(|t| t.join().unwrap())
+        .filter(|x| !x.is_null());
+    let claim = claimed.next().unwrap();
+    assert!(claimed.next().is_none());
+    assert_eq!(claim["messageId"], question["id"]);
+    assert_eq!(claim["runId"], agent["runId"]);
+    let finish = |c: &Value, outcome: &str| json!({"messageId":c["messageId"],"sessionId":c["sessionId"],"runId":c["runId"],"claimId":c["claimId"],"outcome":outcome});
+    let mut wrong = finish(&claim, "delivered");
+    wrong["runId"] = json!("other-run");
+    assert!(store.apply("board.finish", wrong).is_err());
+    store
+        .apply("board.finish", finish(&claim, "queued"))
+        .unwrap();
+    assert!(poll(&store).is_null());
+    let db = Connection::open(dir.path().join("century.sqlite3")).unwrap();
+    db.execute(
+        "UPDATE board_deliveries SET next_attempt=0 WHERE message_id=?1",
+        [field(&question, "id")],
+    )
+    .unwrap();
+    let retry = poll(&store);
+    assert_ne!(retry["claimId"], claim["claimId"]);
+    assert!(store
+        .apply("board.finish", finish(&claim, "delivered"))
+        .is_err());
+    store
+        .apply("board.finish", finish(&retry, "uncertain"))
+        .unwrap();
+    store
+        .apply("board.finish", finish(&retry, "uncertain"))
+        .unwrap();
+    assert!(poll(&store).is_null());
+    let thread = || {
+        store
+            .apply("task.thread", json!({"taskId":task["id"]}))
+            .unwrap()
+    };
+    assert_eq!(thread()[0]["uncertainCount"], 1);
+    store
+        .apply(
+            "message.post",
+            json!({"taskId":task["id"],"kind":"question","body":"Another question"}),
+        )
+        .unwrap();
+    assert!(!poll(&store).is_null());
+    store.apply("startup.reconcile", json!({})).unwrap();
+    assert_eq!(thread()[1]["uncertainCount"], 1);
+    assert!(poll(&store).is_null());
+}
+
+#[test]
+fn inbox_cursor_pages_in_order_and_sees_confirmed_handoffs() {
+    let (_dir, store) = fresh();
+    let task = store
+        .apply(
+            "task.create",
+            json!({"workspaceId":"sample","title":"Cursor","participantIds":["sample-review"]}),
+        )
+        .unwrap();
+    let inbox = |after: Option<i64>| {
+        store
+            .apply(
+                "session.inbox",
+                json!({"sessionId":"sample-review","after":after}),
+            )
+            .unwrap()
+    };
+    let start = inbox(None).as_array().unwrap().last().unwrap()["seq"]
+        .as_i64()
+        .unwrap();
+    let handoff = store
+        .apply(
+            "handoff.prepare",
+            json!({"taskId":task["id"],"sessionId":"sample-review"}),
+        )
+        .unwrap();
+    for n in 0..205 {
+        store
+            .apply(
+                "message.post",
+                json!({"taskId":task["id"],"body":format!("Note {n}")}),
+            )
+            .unwrap();
+    }
+    let p1 = inbox(Some(start));
+    assert_eq!(p1.as_array().unwrap().len(), 200);
+    assert_eq!(p1[0]["body"], "Note 0");
+    let end1 = p1[199]["seq"].as_i64().unwrap();
+    let p2 = inbox(Some(end1));
+    assert_eq!(p2.as_array().unwrap().len(), 5);
+    assert_eq!(p2[4]["body"], "Note 204");
+    let end2 = p2[4]["seq"].as_i64().unwrap();
+    assert_eq!(inbox(Some(end2)), json!([]));
+    let tail = inbox(None);
+    assert_eq!(tail[0]["body"], "Note 5");
+    store
+        .apply(
+            "handoff.finish",
+            json!({"id":handoff["id"],"delivery":"sample"}),
+        )
+        .unwrap();
+    let published = inbox(Some(end2));
+    assert_eq!(published.as_array().unwrap().len(), 1);
+    assert_eq!(published[0]["kind"], "handoff");
+    assert!(store
+        .apply(
+            "session.inbox",
+            json!({"sessionId":"sample-review","after":-1})
+        )
+        .is_err());
+}
+
 #[test]
 fn signal_snapshot_returns_only_requested_workspace_counts() {
     let (_dir, store) = fresh();
@@ -29,6 +365,12 @@ fn signal_snapshot_returns_only_requested_workspace_counts() {
 #[test]
 fn handoffs_keep_the_submitted_snapshot_and_retry_only_definite_failures() {
     let (dir, store) = fresh();
+    store
+        .apply(
+            "session.attach",
+            json!({"sessionId":"sample-review","taskId":"sample-docs"}),
+        )
+        .unwrap();
     let to = json!({"taskId":"sample-retry","sessionId":"sample-review"});
     let first = store.apply("handoff.prepare", to.clone()).unwrap();
     let session = || {
@@ -107,6 +449,12 @@ fn handoffs_keep_the_submitted_snapshot_and_retry_only_definite_failures() {
 #[test]
 fn handoff_link_and_audit_rollback_together() {
     let (dir, store) = fresh();
+    store
+        .apply(
+            "session.attach",
+            json!({"sessionId":"sample-review","taskId":"sample-docs"}),
+        )
+        .unwrap();
     let p = json!({"taskId":"sample-retry","sessionId":"sample-review"});
     let prepare = store.apply("handoff.prepare", p.clone()).unwrap();
     let fail_write = Connection::open(dir.path().join("century.sqlite3")).unwrap();
@@ -242,7 +590,7 @@ fn one_time_sample_answer_survives_reopen() {
     assert_eq!(snapshot["requests"].as_array().unwrap().len(), 1);
     assert_eq!(snapshot["requests"][0]["status"], "resolved");
     let thread = reopened
-        .apply("task.thread", json!({"taskId":"sample-duplicates"}))
+        .apply("task.thread", json!({"taskId":"sample-retry"}))
         .unwrap();
     let results = thread
         .as_array()

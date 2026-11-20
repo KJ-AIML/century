@@ -1,8 +1,12 @@
 use super::*;
 
-pub(super) const THREAD_MESSAGES: &str = "SELECT m.id,m.task_id AS taskId,m.author,m.session_id AS sessionId,
+pub(super) const THREAD_MESSAGES: &str = "SELECT m.id,m.seq,m.reply_to AS replyTo,m.task_id AS taskId,m.author,m.session_id AS sessionId,
     m.recipient_id AS recipientId,m.kind,m.body,m.created_at AS createdAt,h.id AS handoffId,
-    h.delivery AS handoffDelivery,h.context AS handoffContext FROM messages m LEFT JOIN handoffs h ON h.message_id=m.id";
+    h.delivery AS handoffDelivery,h.context AS handoffContext,
+    (SELECT count(*) FROM board_deliveries d WHERE d.message_id=m.id AND d.state IN ('queued','claimed')) AS queuedCount,
+    (SELECT count(*) FROM board_deliveries d WHERE d.message_id=m.id AND d.state='delivered') AS deliveredCount,
+    (SELECT count(*) FROM board_deliveries d WHERE d.message_id=m.id AND d.state='uncertain') AS uncertainCount
+    FROM messages m LEFT JOIN handoffs h ON h.message_id=m.id";
 
 const HANDOFFS: &str = "SELECT id,task_id AS taskId,session_id AS sessionId,run_id AS runId,
     message_id AS messageId,delivery FROM handoffs";
@@ -99,6 +103,7 @@ pub(super) fn finish(db: &Connection, p: &Value) -> Result<Value> {
         if handoff["runId"] != session["runId"] {
             return Err("The handoff was prepared for an earlier run.".into());
         }
+        collaboration::join(db, task_id, field(&session, "id"))?;
         db.execute(
             "UPDATE sessions SET task_id=?2,updated_at=?3 WHERE id=?1",
             params![field(&session, "id"), task_id, timestamp],
@@ -112,6 +117,13 @@ pub(super) fn finish(db: &Connection, p: &Value) -> Result<Value> {
         "UPDATE messages SET body=?2 WHERE id=?1",
         params![field(&handoff, "messageId"), description],
     )?;
+    if delivery != "failed" {
+        // A listener can advance its cursor while a pending audit is hidden. Publish it at a new sequence.
+        db.execute(
+            "UPDATE messages SET seq=(SELECT max(seq)+1 FROM messages) WHERE id=?1",
+            [field(&handoff, "messageId")],
+        )?;
+    }
     db.execute(
         "UPDATE tasks SET updated_at=?2 WHERE id=?1",
         params![task_id, timestamp],
