@@ -5,9 +5,9 @@ fn main() {
     let cwd = env::current_dir().unwrap();
     let session = env::var("CENTURY_SESSION_ID").unwrap();
     let arguments: Vec<_> = env::args().skip(1).collect();
-    let has_board_guide = arguments.windows(2).any(|pair| {
-        pair[0] == "--append-system-prompt" && pair[1].contains("century-board")
-    });
+    let has_board_guide = arguments
+        .windows(2)
+        .any(|pair| pair[0] == "--append-system-prompt" && pair[1].contains("century-board"));
     let report = format!(
         "{}\n{}\n{}\n{}\n{}\n",
         cwd.display(),

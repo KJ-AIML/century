@@ -778,8 +778,12 @@ document.addEventListener("submit", (e) => {
   const submit = form.querySelector(
     "button[type=submit],.compose-foot .primary,.modal-foot .primary",
   );
+  // A reply and the main composer can both be submitted while the thread is refreshing.
+  const submissionKey = mode === "message"
+    ? draftKey(form.dataset.task, form.dataset.reply)
+    : mode + "-" + (form.dataset.task || form.dataset.run || "");
   locked(
-    mode + "-" + (form.dataset.task || form.dataset.run || ""),
+    submissionKey,
     submit,
     async () => {
       if (mode === "workspace") {

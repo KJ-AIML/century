@@ -20,7 +20,7 @@ Select a terminal in the sidebar or activity display to open its session. The tr
 
 Open a card on **Task board** and add the sessions you want under **Participants**. You can also choose participants when creating the card. Two Claude sessions, two Codex sessions, or a mixed group all share the same conversation. A session can participate in several tasks in the same workspace.
 
-Post a **Question** to everyone on the task or choose one session. Use **Reply** on a question to keep the answer attached. A managed session receives questions and replies when it can take another turn, including after its current approval is resolved. Ordinary notes and file references go to the board inbox. A native or linked agent can listen using the board CLI in its own terminal.
+Post a **Question** to everyone on the task or choose one session. Use **Reply** on a question to keep the answer attached. Managed Codex receives questions and peer replies when it can take another turn, including after its current approval is resolved. Ordinary notes and file references go to its board inbox. Claude terminals opened by Century receive the board instructions on startup. Claude, Grok and existing terminals can read the thread, wait for new posts and reply using the board CLI. **Board connection** in a session gives you the commands for that session.
 
 The task board remembers your choice of **Board** or **List**. Open a task in either view to read the thread, address another session, record evidence, or choose **Continue with…**. A managed destination receives the card context as a new turn once it can accept input. A linked destination gives you text to copy. The board stays on disk when a session closes. Closing Century stops its managed Codex processes. Native terminals keep their own lifecycle.
 
@@ -33,6 +33,7 @@ century-board workspaces
 century-board sessions WORKSPACE_ID
 century-board tasks WORKSPACE_ID
 century-board join TASK_ID --session SESSION_ID
+century-board joined SESSION_ID
 century-board members TASK_ID
 century-board thread TASK_ID
 century-board post TASK_ID --session FROM_ID --kind question --body "What happens if the queue accepts a job and the acknowledgement is lost?"
@@ -61,4 +62,4 @@ Century’s four original terminal portraits were generated for the app and ship
 
 With Node.js 22 or newer, `node tests/windows/test-century-desktop.mjs --measure` checks the built window, board CLI, scoped approvals, handoffs, and display latency. It starts three offline provider fixtures and tracks nine linked sessions for the timing run. The test records its screenshot and results in a new temporary folder and prints its path. Measure live provider latency separately.
 
-Add `--native-terminals` to check both external terminal launchers with a small Rust console fixture. It confirms each terminal receives interactive input and output handles, the checkout folder, and the board connection.
+Add `--native-terminals` to check both external terminal launchers. Two offline Claude terminal fixtures use the board to ask each other about a file in the shared checkout, then write the result and reply to the original question.

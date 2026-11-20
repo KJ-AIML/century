@@ -395,9 +395,45 @@ try {
       ),
     "Open the task’s thread",
   );
-  await until(() => value("document.querySelector('#thread')?.innerText.includes('deduplicates')"), "Show the peer reply");
-  await value("Promise.all(document.querySelector('#sheet').getAnimations().map(a=>a.finished)).then(()=>true)");
+  await until(
+    () => value("!!document.querySelector('#thread [data-act=jump-question]')"),
+    "Show a peer's answer linked to its original question",
+  );
+  const sampleMembers = await value(
+    "document.querySelector('.task-members').innerText",
+  );
+  for (const peer of ["Claude 1", "Codex 1", "Grok 1"])
+    assert.ok(sampleMembers.includes(peer));
+  await value(
+    "Promise.all(document.querySelector('#sheet').getAnimations().map(a=>a.finished)).then(()=>true)",
+  );
   await capture("conversation");
+  const questionId = await value(
+    "document.querySelector('#thread [data-act=reply-question]').dataset.id",
+  );
+  await clickWhen('#thread [data-act="reply-question"]');
+  await until(
+    () =>
+      value(
+        "document.querySelector('[data-form=message]')?.dataset.reply === " +
+          JSON.stringify(questionId),
+      ),
+    "Address the answer to the selected question",
+  );
+  await value(
+    "(()=>{const f=document.querySelector('[data-form=message]'); f.elements.body.value='I checked both paths in the same checkout.';f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));f.requestSubmit();})()",
+  );
+  await until(
+    async () =>
+      (await invoke("task.thread", { taskId: "sample-retry" })).some(
+        (m) => m.replyTo === questionId && m.author === "You" && !m.sessionId,
+      ),
+    "Store an attributable reply from the packaged composer",
+  );
+  await until(
+    () => value("!document.querySelector('[data-form=message]').dataset.reply"),
+    "Return to the normal task composer",
+  );
   await value(
     "(()=>{const f=document.querySelector('[data-form=message]');f.elements.body.value='Native UI message smoke check';f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));f.requestSubmit();})()",
   );
@@ -452,41 +488,115 @@ try {
     18000,
   );
   const boardJson = (...args) => JSON.parse(board(args));
-  const team = boardJson("members", task.id).map(row => row.id).sort();
-  assert.deepEqual(team, [a.id,b.id,linked.id].sort());
-  const second = await invoke("task.create", {workspaceId:ws.id, title:"Second shared task", participantIds:[a.id,linked.id]});
+  const team = boardJson("members", task.id)
+    .map((row) => row.id)
+    .sort();
+  assert.deepEqual(team, [a.id, b.id, linked.id].sort());
+  const second = await invoke("task.create", {
+    workspaceId: ws.id,
+    title: "Second shared task",
+    participantIds: [a.id, linked.id],
+  });
   boardJson("join", second.id, "--session", b.id);
   boardJson("leave", second.id, "--session", linked.id);
-  assert.deepEqual(boardJson("members", second.id).map(x=>x.id).sort(),[a.id,b.id].sort());
-  assert.equal((await invoke("snapshot")).sessions.find(x=>x.id===a.id).taskId, task.id);
-  const dormantPeer = await invoke("session.create", {workspaceId:ws.id, name:"Grok 1",mode:"linked",provider:"Grok",locator:"Existing terminal"});
-  const lastSeq = id => boardJson("inbox", id).at(-1)?.seq || 0;
+  assert.deepEqual(
+    boardJson("members", second.id)
+      .map((x) => x.id)
+      .sort(),
+    [a.id, b.id].sort(),
+  );
+  assert.equal(
+    (await invoke("snapshot")).sessions.find((x) => x.id === a.id).taskId,
+    task.id,
+  );
+  const dormantPeer = await invoke("session.create", {
+    workspaceId: ws.id,
+    name: "Grok 1",
+    mode: "linked",
+    provider: "Grok",
+    locator: "Existing terminal",
+  });
+  const lastSeq = (id) => boardJson("inbox", id).at(-1)?.seq || 0;
   const cursor = lastSeq(linked.id);
   const awaitingNote = boardWait(linked.id, cursor);
-  const note = boardJson("post", task.id, "--session", a.id, "--body", "The checkout has a reproducible lost acknowledgement.");
-  assert.ok((await awaitingNote).some(m => m.id === note.id));
-  assert.ok(boardJson("inbox", b.id).some(m=>m.id === note.id));
-  assert.ok(!boardJson("inbox", dormantPeer.id).some(m=>m.id === note.id));
-  assert.ok(!boardJson("inbox", a.id).some(m=>m.id === note.id));
-  assert.deepEqual(boardJson("wait", linked.id, "--after", String(lastSeq(linked.id)), "--timeout", "0"), []);
-  fs.writeFileSync(path.join(checkout, "job-policy.txt"), "Reuse the same job ID for both attempts.\n");
-  fs.writeFileSync(path.join(checkout, "retry-note.txt"), "Pick a new ID on each attempt.\n");
+  const note = boardJson(
+    "post",
+    task.id,
+    "--session",
+    a.id,
+    "--body",
+    "The checkout has a reproducible lost acknowledgement.",
+  );
+  assert.ok((await awaitingNote).some((m) => m.id === note.id));
+  assert.ok(boardJson("inbox", b.id).some((m) => m.id === note.id));
+  assert.ok(!boardJson("inbox", dormantPeer.id).some((m) => m.id === note.id));
+  assert.ok(!boardJson("inbox", a.id).some((m) => m.id === note.id));
+  assert.deepEqual(
+    boardJson(
+      "wait",
+      linked.id,
+      "--after",
+      String(lastSeq(linked.id)),
+      "--timeout",
+      "0",
+    ),
+    [],
+  );
+  fs.writeFileSync(
+    path.join(checkout, "job-policy.txt"),
+    "Reuse the same job ID for both attempts.\n",
+  );
+  fs.writeFileSync(
+    path.join(checkout, "retry-note.txt"),
+    "Pick a new ID on each attempt.\n",
+  );
   await invoke("session.send", {
-    sessionId:a.id, runId:a.runId,
-    text:"FIXTURE ASK PEER " + JSON.stringify({taskId:task.id, peerId:b.id}),
+    sessionId: a.id,
+    runId: a.runId,
+    text:
+      "FIXTURE ASK PEER " + JSON.stringify({ taskId: task.id, peerId: b.id }),
   });
-  await until(async () => (await invoke("task.thread", {taskId:task.id})).some(m=>m.kind==="decision" && m.sessionId===a.id && m.body.includes("peer's evidence")),
-    "Two separate provider processes ask, reply and revise the shared checkout through the board",18000);
-  const thread = await invoke("task.thread",{taskId:task.id});
-  const question = thread.find(m => m.kind === "question" && m.sessionId === a.id && m.recipientId === b.id);
-  const response = thread.find(m => m.replyTo === question?.id && m.sessionId === b.id);
+  await until(
+    async () =>
+      (await invoke("task.thread", { taskId: task.id })).some(
+        (m) =>
+          m.kind === "decision" &&
+          m.sessionId === a.id &&
+          m.body.includes("peer's evidence"),
+      ),
+    "Two separate provider processes ask, reply and revise the shared checkout through the board",
+    18000,
+  );
+  const thread = await invoke("task.thread", { taskId: task.id });
+  const question = thread.find(
+    (m) =>
+      m.kind === "question" && m.sessionId === a.id && m.recipientId === b.id,
+  );
+  const response = thread.find(
+    (m) => m.replyTo === question?.id && m.sessionId === b.id,
+  );
   assert.equal(response.recipientId, a.id);
   assert.match(response.body, /job-policy\.txt/);
-  assert.equal(thread.filter(m=>m.replyTo===question.id).length, 1);
-  assert.match(fs.readFileSync(path.join(checkout,"retry-note.txt"),"utf8"), /Reuse the same job ID/);
-  assert.ok(!boardJson("inbox", linked.id).some(m=>m.id===question.id || m.id===response.id));
-  await until(async () => (await invoke("snapshot")).sessions.filter(s=>s.id===a.id || s.id===b.id).every(s=>s.status==="review"),"Finish both peer turns");
-  console.log("PASS Two same-provider sessions exchanged an anchored reply and revised a shared file. A third tool received the team note.");
+  assert.equal(thread.filter((m) => m.replyTo === question.id).length, 1);
+  assert.match(
+    fs.readFileSync(path.join(checkout, "retry-note.txt"), "utf8"),
+    /Reuse the same job ID/,
+  );
+  assert.ok(
+    !boardJson("inbox", linked.id).some(
+      (m) => m.id === question.id || m.id === response.id,
+    ),
+  );
+  await until(
+    async () =>
+      (await invoke("snapshot")).sessions
+        .filter((s) => s.id === a.id || s.id === b.id)
+        .every((s) => s.status === "review"),
+    "Finish both peer turns",
+  );
+  console.log(
+    "PASS Two same-provider sessions exchanged an anchored reply and revised a shared file. A third tool received the team note.",
+  );
   assert.match(board(["context", task.id]), /Reuse the same job ID/);
   await invoke("session.send", {
     sessionId: a.id,
@@ -507,8 +617,21 @@ try {
   const ra = requests.find((r) => r.sessionId === a.id),
     rb = requests.find((r) => r.sessionId === b.id);
   assert.equal(ra.providerKey, rb.providerKey);
-  const held = boardJson("post", task.id, "--session", linked.id, "--to", a.id, "--kind", "question", "--body", "Can you confirm the job ID from the shared file?");
-  const queued = (await invoke("task.thread",{taskId:task.id})).find(m=>m.id===held.id);
+  const held = boardJson(
+    "post",
+    task.id,
+    "--session",
+    linked.id,
+    "--to",
+    a.id,
+    "--kind",
+    "question",
+    "--body",
+    "Can you confirm the job ID from the shared file?",
+  );
+  const queued = (await invoke("task.thread", { taskId: task.id })).find(
+    (m) => m.id === held.id,
+  );
   assert.equal(queued.queuedCount, 1);
   assert.equal(queued.deliveredCount, 0);
   const awaitingReply = boardWait(linked.id, lastSeq(linked.id));
@@ -607,7 +730,7 @@ try {
         () => fs.existsSync(marker),
         "Start " + tool + " in its own terminal",
       );
-      const [folder, stdin, stdout, db] = fs
+      const [folder, stdin, stdout, db, hasBoardGuide] = fs
         .readFileSync(marker, "utf8")
         .trim()
         .split(/\r?\n/);
@@ -615,6 +738,7 @@ try {
       assert.equal(stdin, "true", "The provider needs console input");
       assert.equal(stdout, "true", "The provider needs console output");
       assert.equal(db, env.CENTURY_BOARD_DB);
+      assert.equal(hasBoardGuide, String(tool === "Claude"), "Only the launcher with an additive system prompt receives a board guide");
       await until(
         async () =>
           (await invoke("snapshot")).sessions.find((s) => s.id === t.id)
@@ -622,6 +746,75 @@ try {
         "Track native exit status",
       );
     }
+    const sharedCheckout = path.join(test, "native-peers");
+    fs.mkdirSync(sharedCheckout);
+    fs.copyFileSync(
+      path.join(here, "century-native-peer-fixture.cjs"),
+      path.join(sharedCheckout, "century-native-peer-fixture.cjs"),
+    );
+    fs.writeFileSync(
+      path.join(sharedCheckout, "consumer-field.txt"),
+      "stable_job_id\n",
+    );
+    const peerWs = await invoke("workspace.create", {
+      name: "Two native terminals",
+      path: sharedCheckout,
+    });
+    const peerTask = await invoke("task.create", {
+      workspaceId: peerWs.id,
+      title: "Identify the shared key",
+    });
+    const launchPeer = () =>
+      invoke("session.create", {
+        workspaceId: peerWs.id,
+        taskId: peerTask.id,
+        provider: "Claude",
+        mode: "linked",
+        openTerminal: true,
+      });
+    const one = await launchPeer(),
+      two = await launchPeer();
+    assert.equal(one.name, "Claude 1");
+    assert.equal(two.name, "Claude 2");
+    const ask = await invoke("message.post", {
+      taskId: peerTask.id,
+      recipientId: one.id,
+      kind: "question",
+      body: "Find the consumer key together.",
+    });
+    await until(
+      async () =>
+        (await invoke("task.thread", { taskId: peerTask.id })).some(
+          (m) =>
+            m.replyTo === ask.id &&
+            m.sessionId === one.id &&
+            m.body.includes("stable_job_id"),
+        ),
+      "Two independent native terminals wait, ask one another, and return the shared finding",
+      25000,
+    );
+    const nativeThread = await invoke("task.thread", { taskId: peerTask.id });
+    const peerQuestion = nativeThread.find(
+      (m) =>
+        m.kind === "question" &&
+        m.sessionId === one.id &&
+        m.recipientId === two.id,
+    );
+    assert.ok(
+      nativeThread.some(
+        (m) =>
+          m.kind === "reply" &&
+          m.replyTo === peerQuestion.id &&
+          m.sessionId === two.id,
+      ),
+    );
+    assert.match(
+      fs.readFileSync(path.join(sharedCheckout, "joint-finding.txt"), "utf8"),
+      /stable_job_id/,
+    );
+    console.log(
+      "PASS two identical native Claude test terminals picked up group context, exchanged file evidence and answered the original question.",
+    );
     console.log(
       "PASS native launcher console handles, working directory, board binding, and exit status for Claude and Grok fixtures.",
     );

@@ -69,7 +69,10 @@ fn execute(args: Vec<String>) -> Result<(), String> {
             if args.len() > 2 {
                 return Err("Supply at most one session ID after joined.".into());
             }
-            store.apply("session.tasks", json!({"sessionId": identity(args.get(1).map(String::as_str))?}))?
+            store.apply(
+                "session.tasks",
+                json!({"sessionId": identity(args.get(1).map(String::as_str))?}),
+            )?
         }
         "join" | "leave" => {
             let (task, rest) = args[1..].split_first().ok_or_else(|| HELP.to_owned())?;

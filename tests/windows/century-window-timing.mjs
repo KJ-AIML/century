@@ -14,7 +14,10 @@ export async function measure({
   clickWhen,
 }) {
   const noise = await make("Build output", "managed", "Codex");
-  for (let i = 0; i < 8; i++)
+  const existing = (await invoke("snapshot")).sessions.filter(
+    (session) => session.workspaceId === ws.id,
+  ).length;
+  for (let i = 0; i < 12 - existing; i++)
     await make("Linked terminal " + (i + 1), "linked", "Other");
   await until(
     async () =>
