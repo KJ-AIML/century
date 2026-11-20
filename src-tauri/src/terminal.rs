@@ -88,6 +88,18 @@ struct Registry {
 pub(super) struct Terminals(Mutex<Registry>);
 
 impl Terminals {
+    pub(super) fn active_tasks(&self) -> Vec<String> {
+        let registry = self.0.lock().unwrap();
+        let mut tasks: Vec<_> = registry
+            .by_id
+            .values()
+            .filter(|card| !card.output.lock().unwrap().eof)
+            .map(|card| card.task.clone())
+            .collect();
+        tasks.sort_unstable();
+        tasks
+    }
+
     pub(super) fn open(
         &self,
         task: &str,

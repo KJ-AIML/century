@@ -59,9 +59,12 @@ impl Controller {
             "terminal.read" | "terminal.write" | "terminal.resize" | "terminal.close" => {
                 return self.terminals.interact(op, field(&p, "terminalId")?, &p);
             }
-            "snapshot" | "task.thread" | "task.context" | "session.logs" => {
-                return self.store.apply(op, p)
+            "snapshot" => {
+                let mut data = self.store.apply(op, p)?;
+                data["terminalTasks"] = json!(self.terminals.active_tasks());
+                return Ok(data);
             }
+            "task.thread" | "task.context" | "session.logs" => return self.store.apply(op, p),
             "task.members" => return self.store.apply(op, pick(&p, &["taskId"])),
             "session.inbox" => return self.store.apply(op, pick(&p, &["sessionId", "after"])),
             "session.connection" => {

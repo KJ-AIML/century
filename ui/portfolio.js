@@ -72,7 +72,7 @@ function byProject(rows) {
   }
   return result;
 }
-function projectRow(project, workflow, tasks, sessions) {
+function projectRow(project, workflow, tasks, sessions, liveTerminals) {
   const counts = new Map();
   for (const task of tasks) counts.set(task.stage,(counts.get(task.stage)||0)+1);
   const completed = workflow.reduce((n,step) => n + (step.done ? counts.get(step.stage)||0 : 0),0);
@@ -85,13 +85,16 @@ function projectRow(project, workflow, tasks, sessions) {
     esc(statuses[peer.status] || peer.status || "Status unavailable") + '</small></button>';
   const stages = workflow.map(step => '<span class="portfolio-stage' + (step.done ? ' final' : '') +
     '"><i aria-hidden="true"></i>' + esc(step.label) + '<b>' + (counts.get(step.stage)||0) + '</b></span>').join("");
+  const shells = tasks.filter(task => liveTerminals.has(task.id));
+  const dockLinks = shells.length ? '<div class="project-terminals"><span>Open terminals</span>' +
+    shells.map(task=>btn(task.title,"task-terminal",{id:task.id,cls:"text-button",glyph:"prompt",title:"Return to the terminal for " + task.title})).join("") + '</div>' : "";
+  const progress = tasks.length ? '<span>' + completed + ' / ' + amount(tasks.length,"task") + ' complete</span>' +
+    '<progress aria-label="' + esc(project.name + " completed tasks") + '" max="' + tasks.length + '" value="' + completed + '"></progress>' : '<span>No tasks yet</span>';
   return '<article class="portfolio-project" data-project="' + esc(project.id) + '"><div class="project-overline">' +
     '<button type="button" class="project-open" data-act="switch-workspace" data-id="' + esc(project.id) + '">' +
     '<span class="project-icon">' + icon(project.folderless ? "stack":"folder",19) + '</span><span class="project-identity"><strong>' +
     esc(project.name) + '</strong><small>' + esc(project.path || "No folder attached") + '</small></span>' + icon("right",15) + '</button>' +
-    '<div class="project-progress"><span>' + completed + ' / ' + amount(tasks.length,"task") + ' complete</span>' +
-    '<progress aria-label="' + esc(project.name + " completed tasks") + '" max="' + Math.max(1,tasks.length) +
-    '" value="' + completed + '"></progress></div></div>' + '<div class="portfolio-stages" aria-label="Tasks by stage">' + stages + '</div>' +
+    '<div class="project-progress">' + progress + '</div></div>' + '<div class="portfolio-stages" aria-label="Tasks by stage">' + stages + '</div>' + dockLinks +
     '<div class="portfolio-project-bottom"><div class="project-sessions">' +
     (people.length ? people.slice(0,3).map(sessionTag).join("") : '<span class="portfolio-no-sessions">No sessions</span>') +
     (people.length > 3 ? btn("+" + (people.length - 3) + " more","project-sessions",{id:project.id,cls:"text-button",title:"See all sessions in " + project.name}) : "") +
@@ -108,6 +111,7 @@ function ideasSection(data, projects) {
 export function projects(s) {
   const data = s.data, all = realProjects(data), sample = data.workspaces.find(p => p.sample);
   const tasks = byProject(data.tasks), sessions = byProject(data.sessions);
+  const liveTerminals = new Set(data.terminalTasks || []);
   const work = all.map(project => ({project,workflow:projectStages(data,project.id),tasks:tasks.get(project.id)||[],sessions:sessions.get(project.id)||[]}));
   const {owner,external} = attentionItems(data);
   const total = work.reduce((n,group) => n+group.tasks.length,0);
@@ -120,7 +124,7 @@ export function projects(s) {
     '</div></div><div class="actions">' + btn("Capture idea","capture-idea",{glyph:"card"}) +
     btn("New project","new-project",{glyph:"plus",cls:"button primary"}) + '</div></div><div class="portfolio-grid">' +
     '<div class="portfolio-main"><section class="portfolio-section" aria-label="Your projects">' + sectionTitle("Your projects",all.length) +
-    (all.length ? '<div class="portfolio-project-list">' + work.map(g => projectRow(g.project,g.workflow,g.tasks,g.sessions)).join("") + '</div>' :
+    (all.length ? '<div class="portfolio-project-list">' + work.map(g => projectRow(g.project,g.workflow,g.tasks,g.sessions,liveTerminals)).join("") + '</div>' :
       '<div class="portfolio-empty"><span class="project-icon">' + icon("folder-plus",24) + '</span><h3>Start your first project</h3>' +
       '<p>Give it a name and a workflow. You can attach a checkout whenever you’re ready to run a terminal.</p>' +
       btn("Create project","new-project",{cls:"button",tail:"right"}) + '</div>') + '</section>' +

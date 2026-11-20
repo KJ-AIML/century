@@ -55,6 +55,9 @@ fn instructions(
          # & $centuryBoard thread {task}\n\n\
          # Send a question using a session ID returned by members.\n\
          # & $centuryBoard post {task} --kind question --to 'PEER_SESSION_ID' --body 'Your question'\n\
+         # Ask the owner for a decision, or name an outside party to track a dependency.\n\
+         # & $centuryBoard ask {task} --for you --body 'What do you need from the owner?'\n\
+         # & $centuryBoard ask {task} --for 'Supplier' --body 'Which file do we need?'\n\
          # Answer an existing question using its message ID from the thread.\n\
          # & $centuryBoard reply 'QUESTION_ID' --body 'Your answer and file reference'\n\
          # Wait for new inbox entries. Replace 0 with the highest seq already read.\n\

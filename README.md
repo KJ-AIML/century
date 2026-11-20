@@ -1,10 +1,18 @@
 # Century
 
-Century is a local Windows desktop for working with parallel coding sessions in a shared checkout. It uses a Tauri window, a Rust session controller and a SQLite task board.
+Century is a local Windows command center for projects, tasks, and parallel coding sessions. It uses a Tauri window, a Rust session controller and a SQLite task board.
 
 ## Run the portable app
 
-Keep `Century.exe` and `century-board.exe` in the same folder. Open `Century.exe`. The first workspace, **Retry Lab**, is a sample you can explore without starting an AI provider. Its approval runs a demonstration and adds the example result to the card.
+Keep `Century.exe` and `century-board.exe` in the same folder. Open `Century.exe` to see **Projects**. Create a project and choose its board stages, or open an existing project folder. You can capture an idea before choosing where it belongs, then move it to a project's first stage. **Retry Lab** is an optional example you can explore without starting an AI provider. Its approval runs a demonstration and adds the example result to the sample card.
+
+The Projects view brings work from real projects together. Open a project to read its board or a session to see its activity. An input request names the project, task and requesting session. Your answer is saved as a reply to that question on its original card. Questions for a supplier or another outside party stay visible while you wait. Review a provider approval to allow or decline that particular run's request.
+
+### Open a terminal on a card
+
+Attach a folder to the project, open a task, and choose **Open terminal**. Century starts Windows PowerShell in that folder inside the app. Type a command or start an installed agent from the prompt. Each card has its own shell. Minimize it to work on the board, then use the terminal button to return. The tabs retain their output and working directories while Century is open. **End shell** closes that terminal and its child processes. Closing the app ends its embedded terminals.
+
+In the embedded shell, `century-board thread $env:CENTURY_TASK_ID` reads the current card. Use an explicitly registered session ID with the board CLI to post or ask for input. A shell opened manually from a card does not assume the identity of any of the card's participants.
 
 Century opens in Dark on first use. **Appearance** at the bottom of the sidebar offers Dark, Light, and System. System follows your Windows app theme. Century remembers the choice across workspaces and restarts.
 
@@ -19,6 +27,8 @@ Select a terminal in the sidebar or activity display to open its session. The tr
 ## Work on a task together
 
 Open a card on **Task board** and add the sessions you want under **Participants**. You can also choose participants when creating the card. Two Claude sessions, two Codex sessions, or a mixed group all share the same conversation. A session can participate in several tasks in the same workspace.
+
+Use **Ask a participant** on a card to send one of those sessions a specific investigation. Ask for a file reference or a test result. The session can use the board CLI to reply to that question with its finding. Your other cards stay available while it works.
 
 Post a **Question** to everyone on the task or choose one session. Use **Reply** on a question to keep the answer attached. Managed Codex receives questions and peer replies when it can take another turn, including after its current approval is resolved. Ordinary notes and file references go to its board inbox. Claude terminals opened by Century receive the board instructions on startup. Claude, Grok and existing terminals can read the thread, wait for new posts and reply using the board CLI. **Board connection** in a session gives you the commands for that session.
 
@@ -37,6 +47,8 @@ century-board joined SESSION_ID
 century-board members TASK_ID
 century-board thread TASK_ID
 century-board post TASK_ID --session FROM_ID --kind question --body "What happens if the queue accepts a job and the acknowledgement is lost?"
+century-board ask TASK_ID --session FROM_ID --for you --body "Which logo should I use on the product page?"
+century-board ask TASK_ID --session FROM_ID --for Supplier --body "Please send the product photo."
 century-board inbox PEER_ID
 century-board reply QUESTION_ID --session PEER_ID --body "The consumer deduplicates by job ID. Both attempts need the same ID."
 century-board wait FROM_ID --after LAST_SEQ --timeout 30

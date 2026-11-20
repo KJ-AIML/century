@@ -633,7 +633,7 @@ async function act(button) {
   if (action === "task-terminal") {
     const task = state.data.tasks.find(t=>t.id===id);
     const project = state.data.workspaces.find(p=>p.id===task?.workspaceId);
-    if (id===state.taskId && project?.path && !project.sample && !project.folderless)
+    if ((id===state.taskId || state.data.terminalTasks?.includes(id)) && project?.path && !project.sample && !project.folderless)
       await openTaskTerminal({taskId:id,title:task.title,workspaceName:project.name,invoke,onError:showError});
     return;
   }

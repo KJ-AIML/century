@@ -8,6 +8,7 @@ import net from "node:net";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { measure } from "./century-window-timing.mjs";
+import { exerciseCommandCenter } from "./command-center.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const exeArgument = process.argv.slice(2).find((arg) => !arg.startsWith("--"));
@@ -181,13 +182,8 @@ try {
     await send("Input.dispatchMouseEvent", {type:"mouseReleased", button:"left", clickCount:1, ...point});
   }
   await send("Runtime.enable");
-  await until(
-    () =>
-      value(
-        "document.querySelector('#page')?.innerText?.includes('Retry Lab') || (!!document.querySelector('[data-act=request]') && !!document.querySelector('#nav button'))",
-      ),
-    "Load Retry Lab",
-  );
+  await until(() => value("document.querySelector('#page .portfolio h1')?.textContent === 'Projects'"),
+    "Start in the global Projects view on a fresh board");
   const before = await invoke("snapshot");
   assert.equal(before.workspaces.find((s) => s.id === "sample").sample, true);
   const capture = async (name) => {
@@ -195,6 +191,7 @@ try {
     fs.writeFileSync(path.join(test, name + ".png"), Buffer.from(shot.data, "base64"));
   };
   const motionCapture = process.argv.includes("--capture-motion");
+  await clickWhen('#page [data-act="switch-workspace"][data-id="sample"]');
   async function recordReview() {
     const dir = path.join(test, "motion");
     fs.mkdirSync(dir);
@@ -277,8 +274,10 @@ try {
   await expectAppearance("light", "light");
   const previousLoad = await value("performance.timeOrigin");
   await send("Page.reload", {ignoreCache: true});
-  await until(() => value("performance.timeOrigin !== " + previousLoad + " && !!document.querySelector('.attention-card[data-active]')"), "Reopen the saved workspace");
+  await until(() => value("performance.timeOrigin !== " + previousLoad + " && !!document.querySelector('#page .portfolio')"), "Reopen Projects after viewing a workspace");
   await expectAppearance("light", "light");
+  await clickWhen('#page [data-act="switch-workspace"][data-id="sample"]');
+  await until(() => value("!!document.querySelector('.attention-card[data-active]')"), "Return to the sample request in the saved appearance");
   await capture("light-overview");
   await chooseAppearance("system");
   await expectAppearance("system", "dark");
@@ -839,6 +838,7 @@ try {
       "PASS native launcher console handles, working directory, board binding, and exit status for Claude and Grok fixtures.",
     );
   }
+  await exerciseCommandCenter({value,send,invoke,clickWhen,until,board,capture,test});
   assert.deepEqual(errors, []);
   const hit = await value(`(() => {
     const button=document.querySelector('[data-window=close]');

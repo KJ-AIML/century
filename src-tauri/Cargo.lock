@@ -305,6 +305,7 @@ dependencies = [
 name = "century"
 version = "0.6.0"
 dependencies = [
+ "base64 0.23.1",
  "rfd",
  "rusqlite",
  "serde_json",

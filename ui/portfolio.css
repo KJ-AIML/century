@@ -15,6 +15,9 @@
 .project-identity small { color: var(--muted); font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .project-progress { flex: 0 0 auto; display: grid; justify-items: end; gap: 5px; }
 .project-progress span { color: var(--soft); font-size: 11px; font-variant-numeric: tabular-nums; }
+.project-terminals { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 0 15px 10px; }
+.project-terminals > span { font-size: 12px; color: var(--muted); }
+.project-terminals button { max-width: 100%; overflow-wrap: anywhere; }
 .project-progress progress { appearance: none; display: block; width: 90px; height: 4px; border: 0; border-radius: 2px; overflow: hidden; background: var(--line); accent-color: var(--positive); }
 .project-progress progress::-webkit-progress-bar { background: var(--line); }
 .project-progress progress::-webkit-progress-value { background: var(--positive); border-radius: 2px; }
