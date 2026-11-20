@@ -6,6 +6,8 @@ Century is a local Windows desktop for working with parallel coding sessions in 
 
 Keep `Century.exe` and `century-board.exe` in the same folder. Open `Century.exe`. The first workspace, **Retry Lab**, is a sample you can explore without starting an AI provider. Its approval runs a demonstration and adds the example result to the card.
 
+Century opens in Dark on first use. **Appearance** at the bottom of the sidebar offers Dark, Light, and System. System follows your Windows app theme. Century remembers the choice across workspaces and restarts.
+
 The sidebar groups sessions under the selected workspace. The overview shows each session’s state and recent activity. Select a display to open that session. Its twelve columns each cover five minutes. Each dot represents one retained transcript entry, board message sent or received, request arrival, or latest session update. A column displays up to eight dots. The display’s accessible label includes its exact total. **Sample hour** follows the sample’s recorded events. Real workspaces show the past hour.
 
 Select **Review request** to answer the oldest pending request in this workspace. **Needs you** gathers requests from all real workspaces. **Board conversations** opens the task behind a message. Choose **Questions** to see just the questions. The activity display has a pause control and follows the Windows reduced-motion setting.

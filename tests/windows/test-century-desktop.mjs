@@ -241,7 +241,43 @@ try {
     () => value("document.documentElement.dataset.motion === " + JSON.stringify(state)), "Apply " + state + " motion preference");
   await mediaMotion("no-preference");
   await motionState("on");
-  assert.equal(await value("getComputedStyle(document.documentElement).colorScheme"), "light");
+  const emulateColors = (scheme) => send("Emulation.setEmulatedMedia", {
+    features: [{name: "prefers-color-scheme", value: scheme}],
+  });
+  async function chooseAppearance(choice) {
+    await value(`(() => {
+      const picker = document.getElementById('appearance');
+      picker.value = ${JSON.stringify(choice)};
+      picker.dispatchEvent(new Event('change', {bubbles: true}));
+    })()`);
+  }
+  const expectAppearance = (choice, scheme) => until(() => value(`(() => {
+    const root = document.documentElement;
+    const picker = document.getElementById('appearance');
+    return picker?.value === ${JSON.stringify(choice)} &&
+      getComputedStyle(root).colorScheme === ${JSON.stringify(scheme)} &&
+      getComputedStyle(root).backgroundColor === ${JSON.stringify(scheme === "dark" ? "rgb(25, 26, 27)" : "rgb(252, 252, 251)")};
+  })()`), "Show " + scheme + " for " + choice + " appearance");
+  await emulateColors("light");
+  await expectAppearance("dark", "dark");
+  await chooseAppearance("light");
+  await emulateColors("dark");
+  await expectAppearance("light", "light");
+  const previousLoad = await value("performance.timeOrigin");
+  await send("Page.reload", {ignoreCache: true});
+  await until(() => value("performance.timeOrigin !== " + previousLoad + " && !!document.querySelector('.attention-card[data-active]')"), "Reopen the saved workspace");
+  await expectAppearance("light", "light");
+  await capture("light-overview");
+  await chooseAppearance("system");
+  await expectAppearance("system", "dark");
+  await emulateColors("light");
+  await expectAppearance("system", "light");
+  await emulateColors("dark");
+  await expectAppearance("system", "dark");
+  await chooseAppearance("dark");
+  await emulateColors("light");
+  await expectAppearance("dark", "dark");
+  await mediaMotion("no-preference");
   assert.equal(await value("document.fonts.ready.then(() => [...document.fonts].some(f => f.family.replaceAll('\"','') === 'Century Geist' && f.status === 'loaded'))"), true);
   const matricesPainted = () => value(`(() => {
     const matrices = [...document.querySelectorAll('.channel canvas:not(.signal-previous)')];
