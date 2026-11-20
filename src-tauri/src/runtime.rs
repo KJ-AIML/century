@@ -53,7 +53,7 @@ const MAX_FRAME: usize = 16 * 1024 * 1024;
 enum Action {
     Frame(Value),
     End(String),
-    Send(String, Reply),
+    Send(String, Option<String>, Reply),
     Answer {
         key: String,
         allow: bool,
@@ -72,6 +72,7 @@ struct Run {
 #[derive(Default)]
 pub struct Runtime {
     runs: Mutex<HashMap<String, Arc<Run>>>,
+    closing: AtomicBool,
 }
 
 impl Runtime {
@@ -106,6 +107,9 @@ impl Runtime {
             .runs
             .lock()
             .map_err(|_| "Session registry is unavailable.")?;
+        if self.closing.load(Ordering::Acquire) {
+            return Err("Century is closing its managed sessions.".into());
+        }
         runs.retain(|_, run| run.alive.load(Ordering::Acquire));
         if runs.contains_key(session_id) {
             return Err("This session already has a live Codex connection.".into());
@@ -192,9 +196,47 @@ impl Runtime {
     }
 
     pub fn submit(&self, session_id: &str, run_id: &str, text: &str) -> Result<(), SubmitError> {
+        self.submit_with_context(session_id, run_id, text, None)
+    }
+
+    pub(crate) fn submit_with_context(
+        &self,
+        session_id: &str,
+        run_id: &str,
+        text: &str,
+        context: Option<String>,
+    ) -> Result<(), SubmitError> {
         self.call(session_id, run_id, |reply| {
-            Action::Send(text.to_owned(), reply)
+            Action::Send(text.to_owned(), context, reply)
         })
+    }
+
+    pub(crate) fn is_live(&self, session: &str, run_id: &str) -> bool {
+        self.runs.lock().is_ok_and(|runs| {
+            runs.get(session)
+                .is_some_and(|run| run.id == run_id && run.alive.load(Ordering::Acquire))
+        })
+    }
+
+    pub(crate) fn has_live_runs(&self) -> bool {
+        self.runs
+            .lock()
+            .is_ok_and(|runs| runs.values().any(|run| run.alive.load(Ordering::Acquire)))
+    }
+
+    pub(crate) fn shutdown(&self) {
+        self.closing.store(true, Ordering::Release);
+        let runs: Vec<_> = self
+            .runs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .cloned()
+            .collect();
+        for run in runs {
+            run.alive.store(false, Ordering::Release);
+            run.process.terminate();
+        }
     }
 
     pub fn send(&self, session_id: &str, run_id: &str, text: &str) -> Result<(), String> {
@@ -238,12 +280,7 @@ fn deliver(
 
 impl Drop for Runtime {
     fn drop(&mut self) {
-        if let Ok(runs) = self.runs.get_mut() {
-            for run in runs.values() {
-                run.alive.store(false, Ordering::Release);
-                run.process.terminate();
-            }
-        }
+        self.shutdown();
     }
 }
 
@@ -318,7 +355,10 @@ fn drive(rx: mpsc::Receiver<Action>, run: &Run, mut driver: Driver<ChildStdin>, 
         };
         let (result, reply) = match action {
             Action::Frame(frame) => (driver.receive(frame), None),
-            Action::Send(text, reply) => (driver.send(&text), Some(reply)),
+            Action::Send(text, context, reply) => (
+                driver.send_with_context(&text, context.as_deref()),
+                Some(reply),
+            ),
             Action::Answer { key, allow, reply } => (driver.answer(&key, allow), Some(reply)),
             Action::Stop(reply) => {
                 stop_reply = Some(reply);

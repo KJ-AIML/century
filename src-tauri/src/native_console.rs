@@ -17,6 +17,27 @@ mod platform {
         CREATE_UNICODE_ENVIRONMENT, INFINITE, PROCESS_INFORMATION, STARTUPINFOW,
     };
 
+    const CLAUDE_BOARD_GUIDE: &str = "Century gives this session a local task board through the century-board CLI. Run century-board joined to find your task IDs, century-board members TASK_ID to find teammates, and century-board thread TASK_ID to read their conversation. Check century-board inbox for questions. Use century-board post TASK_ID --kind question --to SESSION_ID --body TEXT to ask a teammate and century-board reply QUESTION_ID --body TEXT to answer on the same thread. While waiting for a peer, use century-board wait --after SEQ --timeout 30 with the last inbox sequence you read. Share relevant file references and test results on the card. Continue to follow your configured permissions and project instructions.";
+
+    fn command_line(executable: &Path, app: &[u16]) -> Vec<u16> {
+        let mut line = Vec::with_capacity(app.len() + 3);
+        line.push(b'"' as u16);
+        line.extend_from_slice(app);
+        line.push(b'"' as u16);
+        if executable
+            .file_name()
+            .and_then(OsStr::to_str)
+            .is_some_and(|name| name.eq_ignore_ascii_case("claude.exe"))
+        {
+            // Every added character is fixed. Task titles, provider prompts and board messages never enter the command line.
+            line.extend(" --append-system-prompt \"".encode_utf16());
+            line.extend(CLAUDE_BOARD_GUIDE.encode_utf16());
+            line.push(b'"' as u16);
+        }
+        line.push(0);
+        line
+    }
+
     // Environment blocks require case-insensitive Unicode ordinal order, including for
     // inherited non-ASCII keys. This kernel32 entry point keeps the native ordering exact.
     #[link(name = "kernel32")]
@@ -128,10 +149,7 @@ mod platform {
         if app.contains(&(b'"' as u16)) {
             return Err("The executable path contains a quotation mark.".into());
         }
-        let mut args = Vec::with_capacity(app.len() + 3);
-        args.push(b'"' as u16);
-        args.extend_from_slice(&app);
-        args.extend([b'"' as u16, 0]);
+        let mut args = command_line(executable, &app);
         app.push(0);
         let mut folder = wide(cwd.as_os_str())?;
         folder.push(0);
@@ -165,6 +183,28 @@ mod platform {
             let process = OwnedHandle::from_raw_handle(info.hProcess);
             drop(OwnedHandle::from_raw_handle(info.hThread));
             Ok(NativeChild(process))
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn only_native_claude_receives_fixed_additive_board_instructions() {
+            let cmd = |name: &str| {
+                let path = Path::new("C:/tools with spaces").join(name);
+                let raw = command_line(&path, &wide(path.as_os_str()).unwrap());
+                String::from_utf16(&raw[..raw.len() - 1]).unwrap()
+            };
+            let claude = cmd("Claude.exe");
+            assert!(claude.contains("\" --append-system-prompt \"Century "));
+            for operation in ["joined", "inbox", "wait", "reply"] {
+                assert!(claude.contains(&format!("century-board {operation}")));
+            }
+            assert!(!CLAUDE_BOARD_GUIDE.contains(['"', '\\']));
+            assert_eq!(cmd("grok.exe").matches('"').count(), 2);
+            assert!(!cmd("grok.exe").contains("--append-system-prompt"));
         }
     }
 }
