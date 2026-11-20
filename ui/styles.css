@@ -1235,6 +1235,41 @@ dialog::backdrop {
   font-size: 11px;
   margin: 12px 0;
 }
+.task-members { margin: 16px 0; border: 1px solid var(--line); border-radius: 7px; padding: 9px 11px; background: var(--inset); }
+.members-heading { display: flex; align-items: center; gap: 7px; }
+.members-heading h3 { font-size: 13px; font-weight: 560; }
+.members-heading .text-button { margin-inline-start: auto; }
+.task-members .participants { margin: 8px 0 0; gap: 5px; }
+.task-members .person { min-width: 0; max-width: 100%; overflow-wrap: anywhere; padding: 3px 6px 3px 3px; background: var(--surface); border: 1px solid var(--line); border-radius: 5px; }
+.member-choices, .new-task-members > div { max-height: 34vh; overflow-y: auto; }
+.member-choice { display: flex; align-items: center; gap: 9px; padding: 8px 1px; }
+.member-choice + .member-choice { border-block-start: 1px solid var(--line); }
+.member-choice .row-text { min-width: 0; flex: 1; }
+.new-task-members { margin: 0; min-width: 0; padding: 5px 9px 8px; border: 1px solid var(--line); border-radius: 7px; }
+.new-task-members legend { color: var(--soft); padding: 0 4px; font-size: 12px; font-weight: 550; }
+.new-task-members legend small { color: var(--muted); font-weight: 400; }
+.new-task-members > div { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1px 5px; }
+.new-task-members label { min-width: 0; display: flex; align-items: center; gap: 6px; padding: 5px 0; cursor: pointer; font-size: 12px; }
+.new-task-members input { width: 15px; height: 15px; flex: none; padding: 0; margin: 0; accent-color: var(--accent); }
+.new-task-members label span:last-child { overflow-wrap: anywhere; }
+.console-groups { margin-block-end: 8px; }
+.session-team-task { display: flex; align-items: center; width: 100%; gap: 7px; padding: 6px 0; text-align: start; color: var(--soft); }
+.session-team-task strong { flex: 1; overflow-wrap: anywhere; font-size: 12px; font-weight: 500; }
+.session-team-task small { border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; color: var(--muted); font-size: 10px; }
+.session-team-task:hover strong { color: var(--accent); text-decoration: underline; }
+.small-empty { font-size: 12px; padding: 3px 0 14px; color: var(--muted); }
+.reply-target, .reply-quote { display: flex; align-items: flex-start; gap: 7px; min-width: 0; border-inline-start: 2px solid var(--accent); padding: 6px 8px; background: var(--inset); border-radius: 3px; text-align: start; }
+.reply-target { margin-block-end: 7px; }
+.reply-target > div, .reply-quote > span { display: grid; flex: 1; min-width: 0; gap: 2px; }
+.reply-target strong, .reply-quote strong { font-size: 11px; color: var(--accent); font-weight: 550; }
+.reply-target p, .reply-quote small { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reply-target .icon-button { height: 23px; width: 23px; }
+.reply-quote { width: 100%; margin: 6px 0; }
+.reply-quote:hover { background: var(--hover); }
+.reply-origin, .delivery-summary { font-size: 10px; color: var(--muted); }
+.thread-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.thread-actions:not(:empty) { margin-block-start: 3px; }.thread-actions:empty { display: none; }
+.kind.reply { color: var(--info); background: var(--surface2); }
 .person {
   display: inline-flex;
   align-items: center;

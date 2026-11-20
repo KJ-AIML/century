@@ -87,6 +87,7 @@ export const statuses = {
   failed: "Failed",
 };
 export const kinds = {
+  reply: "Reply",
   note: "Note",
   question: "Question",
   reference: "Reference",
