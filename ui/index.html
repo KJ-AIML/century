@@ -12,6 +12,11 @@
     <link rel="stylesheet" href="assets/border-beam.css" />
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="overview.css" />
+    <link rel="stylesheet" href="portfolio.css" />
+    <link rel="stylesheet" href="assets/xterm/xterm.css" />
+    <link rel="stylesheet" href="task-terminal.css" />
+    <script defer src="assets/xterm/xterm.js"></script>
+    <script defer src="assets/xterm/addon-fit.js"></script>
     <script type="module" src="app.js"></script>
   </head>
   <body>
@@ -19,10 +24,10 @@
       <div class="brand-bar" data-tauri-drag-region>
         <a
           class="brand"
-          href="#overview"
+          href="#projects"
           data-act="nav"
-          data-view="overview"
-          aria-label="Century overview"
+          data-view="projects"
+          aria-label="Century projects"
         >
           <svg viewBox="0 0 32 32" width="25" height="25" fill="none" aria-hidden="true">
             <g stroke="currentColor" stroke-width="2.3" stroke-linecap="round">
@@ -38,8 +43,8 @@
         <button type="button" class="icon-button rail-toggle" data-act="toggle-rail" title="Toggle navigation" aria-label="Toggle navigation"><span data-icon="menu"></span></button>
         <div id="crumbs" class="crumbs" data-tauri-drag-region></div>
         <div class="title-drag" data-tauri-drag-region></div>
-        <button type="button" class="search-trigger" data-act="search" title="Find a task or session">
-          <span data-icon="search"></span><span>Find task or session</span><kbd>Ctrl K</kbd>
+        <button type="button" class="search-trigger" data-act="search" title="Find a project, task, session or request">
+          <span data-icon="search"></span><span>Search Century</span><kbd>Ctrl K</kbd>
         </button>
         <div class="caption-slot" id="caption-slot"><div class="window-actions" id="window-actions" aria-label="Window controls" role="group" hidden>
           <button type="button" data-window="minimize" aria-label="Minimize" title="Minimize"><span data-icon="minimize"></span></button>
@@ -47,7 +52,7 @@
           <button type="button" data-window="close" aria-label="Close window" title="Close window"><span data-icon="x"></span></button>
         </div></div>
       </header>
-      <aside class="rail" aria-label="Workspace navigation">
+      <aside class="rail" aria-label="Century navigation">
         <button type="button" class="rail-start" data-act="new-session"><span data-icon="plus"></span>New session<kbd>Ctrl N</kbd></button>
         <nav id="nav" class="nav"></nav>
         <div class="rail-divider"></div>

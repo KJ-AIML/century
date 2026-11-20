@@ -1,7 +1,8 @@
 import {
   icon,
   esc,
-  stages,
+  approvalOrigin,
+  projectStages,
   statuses,
   modes,
   statusPill,
@@ -12,6 +13,7 @@ import {
   time,
 } from "./visuals.js";
 import { workspace, sessions, tasks, alphabeticalSessions, taskGroups } from "./views.js";
+import {attentionItems, isGlobal, realProjects} from "./portfolio.js";
 
 function title(text) {
   return (
@@ -64,21 +66,89 @@ function shell(d, body) {
     '<div id="modal-error" class="form-error" role="alert" hidden></div></div>'
   );
 }
+function originList(rows) {
+  return '<dl class="portfolio-form-context">' + rows.map(([label,value]) =>
+    '<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join("")+'</dl>';
+}
+function projectChoice(p, action) {
+  return '<button type="button" class="workspace-choice" data-act="'+action+'" data-id="'+esc(p.id)+'"><span class="ws-ico">'+
+    icon(p.folderless ? "stack" : "folder")+'</span><span class="row-text"><strong>'+esc(p.name)+'</strong><small>'+
+    esc(p.sample ? "Sample project · recorded sessions" : p.path || "No folder attached")+'</small></span>'+icon("right",14)+'</button>';
+}
 
 export function dialogContent(s) {
   const d = s.dialog;
   if (!d) return "";
+  if (d.type === "project") {
+    return shell(d,title("New project")+'<form class="form-grid" data-form="project">'+
+      field("Project name",'<input autofocus name="name" required autocomplete="off" placeholder="e.g. Store API">')+
+      field("Workflow stages (optional)",'<input name="stages" aria-describedby="workflow-hint" placeholder="Open, In progress, In review, Done">')+
+      '<p class="field-note" id="workflow-hint">Separate stages with commas, in working order. Tasks in the last stage count as complete.</p>'+
+      field("Checkout folder (optional)",'<span class="input-with-button"><input name="path" autocomplete="off" placeholder="Attach a folder now or later">'+
+        btn("Browse…","pick-folder",{glyph:"folder"})+'</span>')+footer("Create project")+'</form>');
+  }
+  if (d.type === "attach-project") {
+    const project = s.data.workspaces.find(p => p.id === d.id);
+    return shell(d,title("Attach a folder")+'<p class="form-hint">'+esc(project?.name)+'</p><form class="form-grid" data-form="attach-project" data-id="'+esc(d.id)+'">'+
+      field("Checkout folder",'<span class="input-with-button"><input autofocus name="path" required autocomplete="off" placeholder="Select the project checkout">'+
+        btn("Browse…","pick-folder",{glyph:"folder"})+'</span>')+footer("Attach folder")+'</form>');
+  }
+  if (d.type === "capture-idea") {
+    return shell(d,title("Capture idea")+'<form class="form-grid" data-form="idea">'+
+      field("Idea",'<input autofocus name="title" required placeholder="What would you like to work on?">')+
+      '<p class="field-note">Find this in Unassigned ideas until you choose a project.</p>'+footer("Save idea")+'</form>');
+  }
+  if (d.type === "assign-idea") {
+    const item = (s.data.ideas || []).find(row=>row.id===d.id), projects = realProjects(s.data);
+    if (!item) return shell(d,title("Idea assigned")+noItems("This idea is no longer unassigned."));
+    return shell(d,title("Assign idea")+'<p class="form-hint">'+esc(item.title)+'</p>'+(projects.length ?
+      '<form class="form-grid" data-form="assign-idea" data-id="'+esc(item.id)+'">'+
+      field("Project",'<select autofocus name="workspaceId" required><option value="">Choose a project…</option>'+
+        opts(projects.map(p=>[p.id,p.name]))+'</select>')+'<p class="field-note">Creates a task in the project’s first stage.</p>'+footer("Create task")+'</form>' :
+      '<p class="form-hint">Create a project first. This idea will stay in your list.</p><div class="modal-foot">'+btn("New project","new-project",{cls:"button primary"})+'</div>'));
+  }
+  if (d.type === "project-target") {
+    const projects = realProjects(s.data);
+    return shell(d,title("Choose a project")+'<p class="form-hint">Where should the new session work?</p><div class="workspace-list">'+
+      (projects.length ? projects.map(p=>projectChoice(p,"start-project-session")).join("") : noItems("No projects yet"))+
+      '</div><div class="modal-foot">'+btn("New project","new-project",{cls:"button primary",glyph:"plus"})+'</div>');
+  }
+  if (d.type === "input") {
+    const row = (s.data.inputs || []).find(item=>item.id===d.id && item.questionId === d.questionId);
+    if (!row) return shell(d,title("Request closed")+noItems("This question already has a recorded response.")+
+      '<div class="modal-foot">'+btn("Done","close-modal",{cls:"button primary"})+'</div>');
+    const project = s.data.workspaces.find(p=>p.id===row.workspaceId), task = s.data.tasks.find(t=>t.id===row.taskId && t.workspaceId===row.workspaceId);
+    const person = s.data.sessions.find(x=>x.id===row.sessionId && x.workspaceId===row.workspaceId), external = row.target !== "you";
+    return shell(d,title(external ? "Record an external response" : "Answer question")+'<h3 class="portfolio-question">'+esc(row.label)+'</h3>'+
+      originList([["Project",project?.name],["Task",task?.title],["Asked by",person?.name],["For",external ? row.target : "You"],
+        ...(row.runId ? [["Run",row.runId]] : [])])+
+      '<form class="form-grid" data-form="input" data-id="'+esc(row.id)+'" data-question="'+esc(row.questionId)+'">'+
+      field(external ? "Response from "+row.target : "Your answer",'<textarea autofocus name="body" required rows="4" data-draft="input-'+esc(row.id)+'"></textarea>')+
+      '<p class="field-note">Your response is posted as a reply to this question on the original card, addressed to '+esc(person?.name)+'.</p>'+
+      footer(external ? "Record response" : "Post answer")+'</form>');
+  }
+  if (d.type === "investigate") {
+    const task = tasks(s).find(t=>t.id===d.id);
+    const members = taskGroups(s).get(d.id) || [];
+    if (!task || !members.length) return shell(d,title("Ask a participant")+noItems("Add a participant to this task first."));
+    return shell(d,title("Ask a participant")+'<p class="form-hint">'+esc(task.title)+'</p><form class="form-grid" data-form="investigate" data-task="'+esc(task.id)+'">'+
+      field("Ask",'<select name="recipientId" required>'+opts(members.map(p=>[p.id,p.name+" · "+(modes[p.mode]||p.provider)]))+'</select>')+
+      field("What should they investigate?",'<textarea autofocus name="body" rows="3" required maxlength="12000" data-draft="investigate-'+esc(task.id)+'" placeholder="Which test failed, and what does its output tell us?"></textarea>')+
+      '<p class="field-note">Managed sessions pick up questions between turns. Linked sessions can read them through their board connection.</p>'+
+      footer("Post question")+'</form>');
+  }
   if (d.type === "quick-start") {
     const sample = Boolean(workspace(s)?.sample);
     const members = taskGroups(s);
-    const shared = tasks(s).find(task => task.stage !== "done" && members.get(task.id)?.length > 1);
+    const done = new Set(projectStages(s.data,s.workspaceId).filter(p=>p.done).map(p=>p.stage));
+    const shared = tasks(s).find(task => !done.has(task.stage) && members.get(task.id)?.length > 1);
     const explore = shared ? btn(sample ? "Explore sample conversation" : "Open shared task", "task", {id:shared.id, cls:"button"}) : "";
     const next = sample ? btn("Open your folder","new-workspace",{cls:"button primary",glyph:"folder-plus"})
       : sessions(s).length < 2 ? btn("New session","new-session",{cls:"button primary",glyph:"plus"})
       : btn("New task","new-task",{cls:"button primary",glyph:"plus"});
     return shell(d, title("Work together in Century") +
       (sample ? '<p class="guide-intro">This workspace contains recorded sessions. Open your project folder to work with live agents.</p>' : "") +
-      '<ol class="guide-steps"><li><div><strong>Open one project folder</strong><p>Choose the checkout that both sessions should read and edit.</p></div></li>' +
+      '<ol class="guide-steps"><li><div><strong>Choose a project</strong><p>A project can start with ideas and tasks. Attach its checkout to open an in-window terminal from a card or launch coding tools in the same folder.</p></div></li>' +
       '<li><div><strong>Add two sessions</strong><p>In New session, choose Native terminal for Claude or Grok, In Century for Codex, or Link existing for an open terminal. You can add the same tool twice.</p></div></li>' +
       '<li><div><strong>Start a conversation on a task</strong><p>Choose New task, select both participants, then post a Question to Everyone on task. Use Reply to answer a specific question.</p></div></li></ol>' +
       '<p class="guide-delivery">Managed Codex picks up questions between turns. For a native or linked terminal, open its session and choose <strong>Board connection</strong> for the inbox and reply commands.</p>' +
@@ -103,19 +173,21 @@ export function dialogContent(s) {
       '<div class="modal-foot">' + btn("Done","close-modal",{cls:"button primary"}) + '</div>');
   }
   if (d.type === "choose-session") {
-    const rows = alphabeticalSessions(s).map(session =>
+    const allowed = new Set(realProjects(s.data).map(p=>p.id));
+    const roster = isGlobal(s) ? s.data.sessions.filter(x=>allowed.has(x.workspaceId)) : alphabeticalSessions(s);
+    const rows = roster.map(session =>
       `<button type="button" class="workspace-choice session-choice" data-act="session" data-id="${esc(session.id)}"
         aria-current="${session.id === s.sessionId}">
         ${avatar(session.provider, "small")}<span class="row-text"><strong>${esc(session.name)}</strong>
-        <small>${esc(modes[session.mode] || session.provider)}</small></span>${statusPill(session.status)}</button>`).join("");
+        <small>${esc(isGlobal(s) ? s.data.workspaces.find(p=>p.id===session.workspaceId)?.name : modes[session.mode] || session.provider)}</small></span>${statusPill(session.status)}</button>`).join("");
     return shell(d, title("Switch session") + '<div class="workspace-list">' + rows + "</div>");
   }
   if (d.type === "workspaces")
     return shell(
       d,
-      title("Workspaces") +
+      title("Projects") +
         '<div class="workspace-list">' +
-        s.data.workspaces
+        [...realProjects(s.data),...s.data.workspaces.filter(p=>p.sample)]
           .map(
             (w) =>
               '<button class="workspace-choice" data-act="switch-workspace" data-id="' +
@@ -125,15 +197,16 @@ export function dialogContent(s) {
               '</span><span class="row-text"><strong>' +
               esc(w.name) +
               "</strong><small>" +
-              esc(w.sample ? "Sample workspace" : w.path) +
+              esc(w.sample ? "Sample project · recorded sessions" : w.path || "No folder attached") +
               "</small></span>" +
               (w.id === s.workspaceId ? icon("check") : icon("right", 14)) +
               "</button>",
           )
           .join("") +
         '</div><div class="modal-foot">' +
+        btn("New project","new-project",{cls:"button primary",glyph:"plus"})+
         btn("Open workspace", "new-workspace", {
-          cls: "button primary",
+          cls: "button",
           glyph: "folder-plus",
         }) +
         "</div>",
@@ -162,13 +235,14 @@ export function dialogContent(s) {
     );
   if (d.type === "new-task") {
     const roster = alphabeticalSessions(s);
+    const workflow = projectStages(s.data,s.workspaceId);
     const people = roster.length ? `<fieldset class="new-task-members"><legend>Participants <small>(optional)</small></legend>
       <div>${roster.map(person=>`<label><input type="checkbox" name="participantIds" value="${esc(person.id)}">
         ${avatar(person.provider,"tiny")}<span>${esc(person.name)}</span></label>`).join("")}</div></fieldset>` : "";
     return shell(
       d,
       title("New task") +
-        '<form data-form="task" class="form-grid">' +
+        '<form data-form="task" data-project="'+esc(s.workspaceId)+'" class="form-grid">' +
         field(
           "Task name",
           '<input autofocus required maxlength="160" name="title" data-draft="new-task-title" placeholder="What needs to be done?">',
@@ -180,7 +254,7 @@ export function dialogContent(s) {
         field(
           "Stage",
           '<select name="stage">' +
-            opts(Object.entries(stages), d.stage || "open") +
+            opts(workflow.map(row=>[row.stage,row.label]), d.stage || workflow[0].stage) +
             "</select>",
         ) +
         people + footer("Create task") +
@@ -189,7 +263,7 @@ export function dialogContent(s) {
   }
   if (d.type === "new-session") {
     const w = workspace(s),
-      type = w?.sample ? "sample" : d.mode || "managed";
+      type = w?.sample ? "sample" : w?.folderless ? "linked" : d.mode || "managed";
     const choices = [
       ["managed", "In Century"],
       ["native", "Native terminal"],
@@ -214,7 +288,7 @@ export function dialogContent(s) {
       title("New session") +
         (type !== "sample"
           ? '<div class="mode-tabs" aria-label="Session connection">' +
-            choices
+            choices.filter(([mode]) => !w.folderless || mode === "linked")
               .map(([id, text]) =>
                 btn(text, "set-mode", {
                   cls: "tab " + (type === id ? "selected" : ""),
@@ -230,8 +304,8 @@ export function dialogContent(s) {
             "</div>"
           : "") +
         '<p class="form-hint">' +
-        esc(descriptions[type]) +
-        '</p><form class="form-grid" data-form="session" data-mode="' +
+        esc(descriptions[type]) + (w?.folderless ? ' Attach a folder to run an installed tool here.' : '') +
+        '</p><form class="form-grid" data-form="session" data-project="'+esc(w?.id)+'" data-mode="' +
         type +
         '">' +
         field(
@@ -261,7 +335,7 @@ export function dialogContent(s) {
         '<div class="checkout-note">' +
         icon("folder", 14) +
         "<span>" +
-        esc(w?.path) +
+        esc(w?.path || w?.name) +
         "</span></div>" +
         footer(
           type === "linked"
@@ -276,15 +350,14 @@ export function dialogContent(s) {
     );
   }
   if (d.type === "approval") {
-    const r = s.data.requests.find((x) => x.id === d.id && x.runId === d.runId),
-      session = s.data.sessions.find((x) => x.id === r?.sessionId),
-      task = s.data.tasks.find((x) => x.id === session?.taskId);
+    const r = s.data.requests.find((x) => x.id === d.id && x.runId === d.runId);
     if (!r)
       return shell(
         d,
         title("Request closed") +
           noItems("This request is no longer available."),
       );
+    const {project,session,task} = approvalOrigin(s.data,r);
     const pending = r.status === "pending",
       sending = r.status === "sending";
     return shell(
@@ -311,7 +384,8 @@ export function dialogContent(s) {
         "<strong>" +
         esc(session?.name) +
         "</strong>" +
-        (task ? "<span>· " + esc(task.title) + "</span>" : "") +
+        (project ? "<span>· " + esc(project.name) + "</span>" : "") +
+        "<span>· " + esc(task?.title || "No recorded task") + "</span>" +
         "</div>" +
         (r.detail
           ? '<pre class="request-detail">' + esc(r.detail) + "</pre>"
@@ -420,21 +494,33 @@ export function dialogContent(s) {
   if (d.type === "search")
     return shell(
       d,
-      title("Find in workspace") +
+      title("Find in Century") +
         '<div class="search-input">' +
         icon("search") +
-        '<input id="search-box" aria-label="Search workspace" placeholder="Search tasks and sessions…" autocomplete="off"></div><div id="results" class="search-results"></div>',
+        '<input id="search-box" aria-label="Search Century" placeholder="Search projects, tasks, sessions or requests…" autocomplete="off"></div><div id="results" class="search-results"></div>',
     );
   return "";
 }
 export function searchRows(s, q = "") {
   const term = q.trim().toLowerCase();
-  const cs = tasks(s)
-      .filter((t) => (t.title + " " + t.goal).toLowerCase().includes(term))
+  const sample = !isGlobal(s) && Boolean(workspace(s)?.sample);
+  const projects = s.data.workspaces.filter(p=>!p.sample || sample);
+  const projectMap = new Map(projects.map(p=>[p.id,p]));
+  const matches = (...text) => text.filter(Boolean).join(" ").toLowerCase().includes(term);
+  const cs = s.data.tasks
+      .filter(t => projectMap.has(t.workspaceId) && matches(t.title,t.goal,projectMap.get(t.workspaceId).name))
       .slice(0, 9),
-    ss = sessions(s)
-      .filter((x) => (x.name + " " + x.provider).toLowerCase().includes(term))
+    ss = s.data.sessions
+      .filter(x => projectMap.has(x.workspaceId) && matches(x.name,x.provider,projectMap.get(x.workspaceId).name))
       .slice(0, 8);
+  const foundProjects = projects.filter(p=>matches(p.name,p.path)).slice(0,8);
+  const scoped = attentionItems(s.data,false);
+  const sampleItems = sample ? attentionItems(s.data,true) : {owner:[],external:[]};
+  const needs = [...scoped.owner,...sampleItems.owner,...scoped.external,...sampleItems.external].filter(item=>
+    matches(item.row.label,item.project.name,item.task?.title,item.session.name,item.row.target)).slice(0,8);
+  function resultName(name,project) {
+    return '<span>'+esc(name)+'<small class="search-project-name"> · '+esc(project.name)+(project.sample ? ' · Sample' : '')+'</small></span>';
+  }
   return (
     (cs.length
       ? "<h3>Tasks</h3>" +
@@ -445,10 +531,8 @@ export function searchRows(s, q = "") {
               esc(t.id) +
               '">' +
               icon("card") +
-              "<span>" +
-              esc(t.title) +
-              "</span>" +
-              stageName(t.stage) +
+              resultName(t.title,projectMap.get(t.workspaceId)) +
+              stageName(t.stage,projectStages(s.data,t.workspaceId)) +
               "</button>",
           )
           .join("")
@@ -462,14 +546,15 @@ export function searchRows(s, q = "") {
               esc(x.id) +
               '">' +
               avatar(x.provider, "tiny") +
-              "<span>" +
-              esc(x.name) +
-              "</span>" +
+              resultName(x.name,projectMap.get(x.workspaceId)) +
               statusPill(x.status) +
               "</button>",
           )
           .join("")
       : "") +
-    (!cs.length && !ss.length ? noItems("No matching tasks or sessions") : "")
+    (needs.length ? "<h3>Requests</h3>"+needs.map(item=>'<button data-act="'+(item.kind === "approval" ? "request":"input")+
+      '" data-id="'+esc(item.row.id)+'">'+icon(item.kind === "approval" ? "prompt":"ask")+resultName(item.row.label,item.project)+'</button>').join("") : "")+
+    (foundProjects.length ? "<h3>Projects</h3>"+foundProjects.map(p=>projectChoice(p,"switch-workspace")).join("") : "")+
+    (!cs.length && !ss.length && !foundProjects.length && !needs.length ? noItems("No matches") : "")
   );
 }

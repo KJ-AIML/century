@@ -75,6 +75,33 @@ export const stages = {
   review: "In review",
   done: "Done",
 };
+const defaultStages = Object.entries(stages).map(([stage, label], position) => ({
+  stage, label, position, done: stage === "done",
+}));
+const workflowIndex = new WeakMap();
+export function projectStages(data, workspaceId) {
+  const rows = data.projectStages;
+  if (!rows?.length) return defaultStages;
+  let projects = workflowIndex.get(rows);
+  if (!projects) {
+    projects = new Map();
+    for (const step of rows) {
+      if (!projects.has(step.workspaceId)) projects.set(step.workspaceId,[]);
+      projects.get(step.workspaceId).push(step);
+    }
+    for (const workflow of projects.values()) workflow.sort((a,b)=>a.position-b.position);
+    workflowIndex.set(rows,projects);
+  }
+  return projects.get(workspaceId) || defaultStages;
+}
+export function approvalOrigin(data, request) {
+  const session = data.sessions.find(row => row.id === request.sessionId);
+  const projectId = request.workspaceId ?? session?.workspaceId;
+  const project = data.workspaces.find(row => row.id === projectId);
+  const taskId = Object.hasOwn(request, "taskId") ? request.taskId : session?.taskId;
+  const task = data.tasks.find(row => row.id === taskId && row.workspaceId === projectId);
+  return {project, task, session: session?.workspaceId === projectId ? session : null};
+}
 export const statuses = {
   starting: "Starting",
   connected: "Terminal open",
@@ -123,12 +150,15 @@ export function statusPill(status) {
     "</span>"
   );
 }
-export function stageName(stage) {
+export function stageName(stage, workflow = defaultStages) {
+  const row = workflow.find(item => item.stage === stage);
+  const mark = row?.done ? "done" : Object.hasOwn(stages, stage) ? stage :
+    row?.position > 0 ? "in_progress" : "open";
   return (
     '<span class="stage-name"><i class="stage-mark ' +
-    (Object.hasOwn(stages, stage) ? stage : "open") +
+    mark +
     '"></i>' +
-    esc(stages[stage] || stage) +
+    esc(row?.label || stage) +
     "</span>"
   );
 }
