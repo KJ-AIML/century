@@ -41,7 +41,6 @@ const currentRequests = (s) =>
   requests(s).filter(
     (r) => namedSession(s, r.sessionId)?.workspaceId === s.workspaceId,
   );
-const sampleBadge = '<span class="sample-badge">Sample</span>';
 const sub = (label, count, end = "") =>
   '<div class="subhead"><h2>' +
   esc(label) +
@@ -137,12 +136,11 @@ export function rail(s) {
       : '<span class="rail-note">No sessions yet</span>',
     crumbs:
       icon("stack", 16) +
-      "<span>Workspaces</span>" +
+      "<span>" + esc(w?.name || "Workspaces") + "</span>" +
       icon("right", 12) +
       "<strong>" +
-      esc(w?.name || "Century") +
-      "</strong>" +
-      (w?.sample ? sampleBadge : ""),
+      esc(names[s.view]?.[0] || "Overview") +
+      "</strong>",
   };
 }
 function head(title, detail, buttons = "") {
@@ -162,169 +160,116 @@ function addSession() {
     glyph: "plus",
   });
 }
-function addTask() {
-  return btn("New task", "new-task", { cls: "button", glyph: "plus" });
+function requestRow(s, request) {
+  const session = namedSession(s, request.sessionId);
+  const ws = s.data.workspaces.find(w => w.id === session?.workspaceId);
+  const task = namedTask(s, session?.taskId);
+  const origin = [session?.name, ws?.name, task?.title].filter(Boolean).join(" · ");
+  return `<div class="request-row">
+    ${avatar(session?.provider)}
+    <div class="row-text"><strong>${esc(request.label)}</strong><small>${esc(origin)}</small></div>
+    <span class="request-age">${request.status === "sending" ? "Awaiting confirmation" : esc(ago(request.createdAt))}</span>
+    ${btn(request.status === "sending" ? "View" : "Review", "request", {
+      id: request.id, cls: "button review-button", tail: "right",
+    })}
+  </div>`;
 }
-function requestRow(s, r) {
+function sessionRow(s, session) {
+  const task = namedTask(s, session.taskId);
+  return `<button class="session-row" data-act="session" data-id="${esc(session.id)}">
+    ${avatar(session.provider)}
+    <span class="row-text"><strong>${esc(session.name)}</strong><small>${esc(task?.title || modes[session.mode])}</small></span>
+    ${statusPill(session.status)}${icon("right", 14)}
+  </button>`;
+}
+
+function attention(s, needs) {
+  if (!needs.length) {
+    const elsewhere = requests(s).length;
+    const status = elsewhere
+      ? "<strong>This workspace is clear.</strong> " +
+        (elsewhere === 1 ? "One request is waiting in another workspace." : elsewhere + " requests are waiting in other workspaces.")
+      : "<strong>All caught up.</strong> No open requests in this workspace.";
+    return `<section class="queue-clear" aria-label="Request status">
+      ${icon(elsewhere ? "inbox" : "check", 17)}<span>${status}</span>
+      ${actionLink("Open inbox", "nav", "inbox")}
+    </section>`;
+  }
+  // Show the oldest unanswered request before any decision already in flight.
+  const ordered = [...needs].sort((a, b) =>
+    Number(a.status === "sending") - Number(b.status === "sending") || a.createdAt - b.createdAt);
+  const r = ordered[0];
   const agent = namedSession(s, r.sessionId);
-  const ws = s.data.workspaces.find((w) => w.id === agent?.workspaceId);
   const task = namedTask(s, agent?.taskId);
-  return (
-    '<div class="request-row"><span class="req-glyph">' +
-    icon("inbox", 19) +
-    '</span><div class="row-text"><strong>' +
-    esc(r.label) +
-    "</strong><small>" +
-    esc(
-      [agent?.name, s.view === "inbox" ? ws?.name : task?.title]
-        .filter(Boolean)
-        .join(" · "),
-    ) +
-    "</small></div>" +
-    (r.status === "sending"
-      ? '<span class="status amber">Awaiting confirmation</span>'
-      : "") +
-    btn("Review", "request", {
-      id: r.id,
-      cls: "button review-button",
-      tail: "right",
-    }) +
-    "</div>"
-  );
+  const sending = r.status === "sending";
+  const detail = String(r.detail || "").trim();
+  const excerpt = detail.split(/\r?\n/, 1)[0];
+  const queueLink = needs.length > 1
+    ? actionLink("All " + needs.length + " requests", "nav", "inbox") : "";
+  return `<section class="attention-card" data-request-id="${esc(r.id)}" aria-labelledby="attention-title"
+      ${sending ? "" : 'data-beam="attention" data-active'}>
+    <div class="attention-content">
+      <div class="attention-state">${icon(sending ? "clock" : "inbox", 16)}
+        ${sending ? "Awaiting confirmation" : "Needs your review"}
+        <span class="attention-age">${esc(ago(r.createdAt))}</span></div>
+      <h2 id="attention-title">${esc(r.label)}</h2>
+      <div class="attention-origin">
+        ${btn(agent?.name || "Session", "session", {id: r.sessionId, cls: "origin-link"})}
+        ${task ? '<span aria-hidden="true">/</span>' + btn(task.title, "task", {id: task.id, cls: "origin-link"}) : ""}
+      </div>
+      ${excerpt ? `<div class="request-excerpt">${icon("terminal", 15)}<code>${esc(excerpt)}</code></div>` : ""}
+      <div class="attention-actions">
+        ${btn(sending ? "View request" : "Review request", "request", {id: r.id, cls: "button attention-button", tail: "arrow"})}
+        ${queueLink}
+      </div>
+    </div>
+    <div class="portrait-stage" aria-hidden="true">${avatar(agent?.provider, "portrait")}</div>
+    ${sending ? "" : '<div data-beam-bloom aria-hidden="true"></div>'}
+  </section>`;
 }
-function sessionRow(s, x) {
-  const task = namedTask(s, x.taskId);
-  return (
-    '<button class="session-row" data-act="session" data-id="' +
-    esc(x.id) +
-    '">' +
-    avatar(x.provider) +
-    '<span class="row-text"><strong>' +
-    esc(x.name) +
-    "</strong><small>" +
-    esc(
-      [x.provider, task?.title || modes[x.mode]].filter(Boolean).join(" · "),
-    ) +
-    "</small></span>" +
-    statusPill(x.status) +
-    icon("right", 14) +
-    "</button>"
-  );
+
+function activityRow(s, message) {
+  const task = namedTask(s, message.taskId);
+  const author = namedSession(s, message.sessionId);
+  const recipient = namedSession(s, message.recipientId);
+  // Keep the actual session name. Two sessions can use the same provider.
+  const byline = esc(message.author) + (recipient
+    ? ' <span class="address-arrow" aria-label="to">→</span> ' + esc(recipient.name) : "");
+  const image = author ? avatar(author.provider, "activity-avatar") : icon("chat", 22);
+  return `<button class="activity-row" data-act="task" data-id="${esc(message.taskId)}">
+    <span class="activity-author">${image}</span>
+    <span class="activity-copy">
+      <span class="activity-meta">${badge(message.kind)}<small>${esc(ago(message.createdAt))}</small></span>
+      <strong class="activity-title">${esc(task?.title)}</strong>
+      <span class="activity-summary">${esc(message.body)}</span>
+      <span class="activity-route">${byline}</span>
+    </span>
+  </button>`;
 }
-function metric(view, num, label, kind, detail) {
-  return (
-    '<button class="metric" data-act="nav" data-view="' +
-    view +
-    '"><span class="metric-label"><i class="metric-dot ' +
-    kind +
-    '"></i>' +
-    esc(label) +
-    '</span><span class="metric-main"><b>' +
-    num +
-    "</b><small>" +
-    esc(detail) +
-    "</small></span>" +
-    icon("right", 15) +
-    "</button>"
-  );
-}
+
 export function overview(s) {
   const w = workspace(s);
-  const ss = sessions(s),
-    cards = tasks(s),
-    needs = currentRequests(s);
-  const taskIds = new Set(cards.map((x) => x.id));
-  const messages = sortNew(
-    s.data.messages.filter((x) => taskIds.has(x.taskId)),
-  ).slice(0, 5);
-  return (
-    head(
-      "Overview",
-      icon("folder", 15) +
-        '<span class="mono ellip" title="' +
-        esc(w?.path) +
-        '">' +
-        esc(w?.sample ? "Sample checkout" : w?.path || w?.name) +
-        "</span>",
-      addTask() + addSession(),
-    ) +
-    '<div class="metrics">' +
-    metric(
-      "sessions",
-      ss.length,
-      "Sessions",
-      "green",
-      ss.filter((x) => x.status === "working").length + " working",
-    ) +
-    metric(
-      "inbox",
-      needs.length,
-      "Needs you",
-      needs.length ? "amber" : "gray",
-      needs.length === 1 ? "open request" : "open requests",
-    ) +
-    metric(
-      "board",
-      cards.filter((t) => t.stage !== "done").length,
-      "Open tasks",
-      "lilac",
-      cards.filter((t) => t.stage === "review").length + " in review",
-    ) +
-    "</div>" +
-    '<div class="overview-grid"><div class="overview-left">' +
-    sub("Needs you", needs.length, actionLink("View inbox", "nav", "inbox")) +
-    '<div class="panel requests">' +
-    (needs.length
-      ? needs
-          .slice(0, 4)
-          .map((x) => requestRow(s, x))
-          .join("")
-      : '<div class="clear-line">' +
-        icon("check", 17) +
-        "<span>No open requests in this workspace.</span></div>") +
-    "</div>" +
-    sub("Sessions", ss.length, actionLink("View sessions", "nav", "sessions")) +
-    '<div class="panel">' +
-    (ss.length
-      ? sortNew(ss)
-          .slice(0, 8)
-          .map((x) => sessionRow(s, x))
-          .join("")
-      : noItems(
-          "No sessions here yet",
-          "Start Codex or link a terminal in this folder.",
-        )) +
-    "</div>" +
-    '</div><div class="overview-right">' +
-    sub("Board activity", null, actionLink("Open board", "nav", "board")) +
-    '<div class="panel activity-list">' +
-    (messages.length
-      ? messages
-          .map((m) => {
-            const t = namedTask(s, m.taskId);
-            return (
-              '<button class="activity-row" data-act="task" data-id="' +
-              esc(m.taskId) +
-              '"><span class="activity-point ' +
-              safe(m.kind, kinds, "note") +
-              '"></span><span class="activity-copy"><span class="activity-meta"><strong>' +
-              esc(m.author) +
-              "</strong><small>" +
-              esc(ago(m.createdAt)) +
-              '</small></span><span class="activity-title">' +
-              esc(t?.title) +
-              '</span><span class="activity-summary">' +
-              esc(m.body) +
-              "</span></span></button>"
-            );
-          })
-          .join("")
-      : noItems(
-          "No board activity",
-          "Create a task and post the first note.",
-        )) +
-    "</div></div></div>"
-  );
+  const roster = sortNew(sessions(s));
+  const cards = tasks(s);
+  const needs = currentRequests(s);
+  const open = cards.filter(task => task.stage !== "done").length;
+  const taskIds = new Set(cards.map(task => task.id));
+  const messages = sortNew(s.data.messages.filter(m => taskIds.has(m.taskId))).slice(0, 5);
+  const counts = `<span class="overview-summary">${roster.length} ${roster.length === 1 ? "session" : "sessions"}<i></i>${open} open ${open === 1 ? "task" : "tasks"}</span>`;
+  const checkout = w?.sample ? "" : (w?.path || "");
+  return `<div class="overview">
+    ${head(w?.name || "Workspace", counts + (checkout ? `<span class="checkout-path" title="${esc(checkout)}">${icon("folder", 13)} ${esc(checkout)}</span>` : ""), addSession())}
+    ${attention(s, needs)}
+    <div class="overview-grid">
+      <section class="overview-roster">${sub("Sessions", roster.length, actionLink("View all", "nav", "sessions"))}
+        <div class="roster-list">${roster.length ? roster.slice(0, 8).map(x => sessionRow(s, x)).join("")
+          : noItems("No sessions yet", "Start a session or link a terminal to this checkout.")}</div>
+      </section>
+      <section class="overview-activity">${sub("From the board", null, btn("", "new-task", {cls: "icon-button", glyph: "plus", title: "New task"}) + actionLink("Open board", "nav", "board"))}
+        <div class="updates-list">${messages.length ? messages.map(m => activityRow(s, m)).join("")
+          : noItems("No conversations yet", "Agents can share questions and file references on a task.")}</div>
+      </section>
+    </div></div>`;
 }
 export function inbox(s) {
   const rr = sortNew(requests(s));
@@ -348,6 +293,11 @@ export function inbox(s) {
 export function board(s) {
   const cards = tasks(s),
     ss = sessions(s);
+  const latest = new Map();
+  for (const message of s.data.messages) {
+    const previous = latest.get(message.taskId);
+    if (!previous || message.createdAt > previous.createdAt) latest.set(message.taskId, message);
+  }
   return (
     head(
       "Task board",
@@ -386,9 +336,7 @@ export function board(s) {
             ? col
                 .map((c) => {
                   const owners = ss.filter((x) => x.taskId === c.id);
-                  const lastMsg = sortNew(
-                    s.data.messages.filter((x) => x.taskId === c.id),
-                  )[0];
+                  const lastMsg = latest.get(c.id);
                   return (
                     '<button type="button" draggable="true" data-act="task" data-id="' +
                     esc(c.id) +
@@ -396,6 +344,8 @@ export function board(s) {
                     esc(c.title) +
                     "</strong>" +
                     (c.goal ? "<p>" + esc(c.goal) + "</p>" : "") +
+                    (lastMsg ? '<span class="card-conversation">' +
+                      badge(lastMsg.kind) + '<span>' + esc(lastMsg.body) + '</span></span>' : "") +
                     '<span class="card-foot"><span class="mini-avatars">' +
                     owners
                       .slice(0, 3)
@@ -410,7 +360,6 @@ export function board(s) {
                         : "Unassigned",
                     ) +
                     "</span>" +
-                    (lastMsg ? icon("chat", 13) : "") +
                     "</span></button>"
                   );
                 })

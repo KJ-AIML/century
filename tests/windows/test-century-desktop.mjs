@@ -176,15 +176,36 @@ try {
   );
   const before = await invoke("snapshot");
   assert.equal(before.workspaces.find((s) => s.id === "sample").sample, true);
-  await sleep(280);
-  const screenshot = await send("Page.captureScreenshot", {
-    format: "png",
-    fromSurface: true,
-  });
-  fs.writeFileSync(
-    path.join(test, "overview.png"),
-    Buffer.from(screenshot.data, "base64"),
-  );
+  const capture = async (name) => {
+    const shot = await send("Page.captureScreenshot", {format: "png", fromSurface: true});
+    fs.writeFileSync(path.join(test, name + ".png"), Buffer.from(shot.data, "base64"));
+  };
+  await until(() => value("!!document.querySelector('.attention-card[data-active]')"), "Show the sample request");
+  assert.equal(await value(`(async () => {
+    const images = [...document.querySelectorAll('#page img.avatar')];
+    await Promise.all(images.map(img => img.decode()));
+    return images.length >= 4 && images.every(img => img.naturalWidth === 300);
+  })()`), true);
+  assert.match(await value("document.querySelector('.request-excerpt').textContent"), /cargo test/);
+  assert.match(await value("document.querySelector('.activity-route').textContent"), /Claude.*→.*Grok/);
+  await sleep(1300);
+  await capture("overview");
+  await send("Emulation.setEmulatedMedia", {features: [{name: "prefers-reduced-motion", value: "reduce"}]});
+  assert.equal(await value("getComputedStyle(document.querySelector('[data-beam]')).animationName"), "none");
+  for (const width of [840, 1100]) {
+    await send("Emulation.setDeviceMetricsOverride", {width, height: 650, deviceScaleFactor: 1, mobile: false});
+    assert.equal(await value(`(() => {
+      const page = document.querySelector('#page');
+      const button = page.querySelector('.attention-button').getBoundingClientRect();
+      return page.scrollWidth <= page.clientWidth + 1 && button.right <= innerWidth && button.left >= 0;
+    })()`), true, "Overview fits the Windows viewport at " + width + "px");
+  }
+  await send("Emulation.clearDeviceMetricsOverride");
+  await send("Emulation.setEmulatedMedia", {features: []});
+  await clickWhen('.updates-list [data-act="task"][data-id="sample-importer"]');
+  await until(() => value("document.querySelector('#sheet').open && document.querySelector('#thread')?.innerText.includes('batch importer')"),
+    "Open the conversation from the addressed board post");
+  await clickWhen('[data-act="close-sheet"]');
   await clickWhen('[data-act="request"][data-id="sample-approval"]');
   await clickWhen('[data-act="answer"][data-allow="yes"]');
   await until(
@@ -194,7 +215,12 @@ try {
       )?.status === "resolved",
     "Resolve sample approval from its dialog",
   );
+  await until(() => value("!!document.querySelector('.queue-clear') && !document.querySelector('[data-beam]')"),
+    "Clear the attention treatment once the response is delivered");
   await clickWhen('[data-act="nav"][data-view="board"]');
+  await until(() => value("document.querySelectorAll('.kanban .column').length === 4"), "Render the task board");
+  await until(() => value("document.querySelector('#notice').hidden"), "Finish showing the approval receipt");
+  await capture("board");
   await clickWhen('[data-act="task"][data-id="sample-retry"]');
   await until(
     () =>
@@ -203,6 +229,8 @@ try {
       ),
     "Open the task’s thread",
   );
+  await until(() => value("document.querySelector('#thread')?.innerText.includes('deduplicates')"), "Show the peer reply");
+  await capture("conversation");
   await value(
     "(()=>{const f=document.querySelector('[data-form=message]');f.elements.body.value='Native UI message smoke check';f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));f.requestSubmit();})()",
   );

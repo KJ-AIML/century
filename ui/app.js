@@ -185,6 +185,23 @@ function ensureSelected() {
   if (state.taskId && !state.data.tasks.some((t) => t.id === state.taskId))
     closeSheet();
 }
+let attentionId = "";
+let attentionSince = 0;
+
+function restoreAttentionMotion() {
+  const card = document.querySelector(".attention-card[data-active]");
+  if (!card) return;
+  const now = performance.now();
+  if (attentionId !== card.dataset.requestId) {
+    attentionId = card.dataset.requestId;
+    attentionSince = now;
+    return;
+  }
+  // New board posts can replace the overview while the same request is pending.
+  // Continue its one pass from the original time on the new DOM element.
+  for (const animation of card.getAnimations())
+    animation.currentTime = now - attentionSince;
+}
 function paint() {
   if (!state.loaded) return;
   const nav = rail(state);
@@ -201,7 +218,8 @@ function paint() {
     );
     return;
   }
-  patch($("page"), views[state.view](state));
+  if (patch($("page"), views[state.view](state)) && state.view === "overview")
+    restoreAttentionMotion();
   paintLogs();
   if (state.taskId) {
     const t = state.data.tasks.find((x) => x.id === state.taskId);

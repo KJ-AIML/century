@@ -103,7 +103,9 @@ pub(super) fn seed(db: &Connection) -> Result<()> {
     }
     db.execute("INSERT INTO requests(id,session_id,run_id,provider_key,label,detail,status,created_at)
         VALUES('sample-approval','sample-tests','sample-run-tests','sample-lost-reply','Run the lost-reply test',
-        'Codex · Queue tests wants to run cargo test lost_reply_keeps_one_job in the sample checkout.','pending',?1)",[t-60_000])?;
+        'cargo test lost_reply_keeps_one_job
+Check that retrying a lost acknowledgement leaves one queued job.
+Working folder: sample://retry-lab','pending',?1)",[t-60_000])?;
     add_log(db,"sample-implementation","agent","I moved job ID creation outside the retry loop. Codex can run the regression against our shared files.",t-4*60_000)?;
     add_log(db,"sample-tests","agent","The original loop queued two jobs after a lost acknowledgement. The updated loop is ready for the same test.",t-2*60_000)?;
     add_log(

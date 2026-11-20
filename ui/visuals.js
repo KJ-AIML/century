@@ -122,22 +122,10 @@ export function stageName(stage) {
   );
 }
 export function avatar(provider, size = "") {
-  const options = {
-    Codex: ["CX", "codex"],
-    Claude: ["CL", "claude"],
-    Grok: ["GK", "grok"],
-    Other: ["AI", "other"],
-  };
-  const [text, cls] = options[provider] || options.Other;
-  return (
-    '<span aria-hidden="true" class="avatar ' +
-    cls +
-    " " +
-    size +
-    '">' +
-    text +
-    "</span>"
-  );
+  const name = { Codex: "codex", Claude: "claude", Grok: "grok" };
+  const file = Object.hasOwn(name, provider) ? name[provider] : "other";
+  return '<img class="avatar ' + size + '" src="assets/' + file +
+    '.webp" width="40" height="40" alt="" aria-hidden="true" draggable="false">';
 }
 export function ago(ts) {
   const ms = Date.now() - Number(ts);

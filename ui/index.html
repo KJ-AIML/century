@@ -5,7 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
     <title>Century</title>
+    <link rel="stylesheet" href="assets/border-beam.css" />
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="overview.css" />
     <script type="module" src="app.js"></script>
   </head>
   <body>
@@ -29,12 +31,11 @@
               d="M26 7H13L5 15v9l5 5h16v-5H12l-2-2v-5l5-5h11z"
               fill="currentColor"
             />
-            <path d="M25 15h6v6h-6z" fill="#afe2be" />
+            <path d="M25 15h6v6h-6z" fill="#bacfee" />
           </svg>
           <span>Century</span>
         </a>
         <div id="workspace-switch" class="switch-slot"></div>
-        <div class="section-cap">Workspace</div>
         <nav id="nav" class="nav"></nav>
         <div class="rail-divider"></div>
         <div class="section-cap rail-cap">
@@ -72,7 +73,7 @@
             data-act="search"
             title="Find a task or session"
           >
-            <span data-icon="search"></span><span>Search</span><kbd>Ctrl K</kbd>
+            <span data-icon="search"></span><span>Find task or session</span><kbd>Ctrl K</kbd>
           </button>
         </header>
         <main id="page" class="page" tabindex="-1">
