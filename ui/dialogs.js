@@ -11,7 +11,7 @@ import {
   noItems,
   time,
 } from "./visuals.js";
-import { workspace, sessions, tasks, alphabeticalSessions } from "./views.js";
+import { workspace, sessions, tasks, alphabeticalSessions, taskGroups } from "./views.js";
 
 function title(text) {
   return (
@@ -68,6 +68,23 @@ function shell(d, body) {
 export function dialogContent(s) {
   const d = s.dialog;
   if (!d) return "";
+  if (d.type === "members") {
+    const task = tasks(s).find(task => task.id === d.id);
+    if (!task) return shell(d, title("Task unavailable"));
+    const joined = new Set(taskGroups(s).get(task.id).map(person => person.id));
+    const roster = alphabeticalSessions(s);
+    const rows = roster.map(person => {
+      const isMember = joined.has(person.id);
+      return `<div class="member-choice">${avatar(person.provider,"small")}
+        <span class="row-text"><strong>${esc(person.name)}</strong><small>${esc(person.provider)}</small></span>
+        ${btn(isMember ? "Remove" : "Add", "participate", {id:person.id,cls:"button compact",
+          title:(isMember ? "Remove " : "Add ")+person.name,
+          attrs:'data-task="'+esc(task.id)+'" data-joined="'+(!isMember)+'"'})}</div>`;
+    }).join("");
+    return shell(d, title("Task participants") + '<p class="form-hint">'+ esc(task.title) + '</p>' +
+      '<div class="member-choices">'+(rows || noItems("No sessions in this workspace"))+'</div>' +
+      '<div class="modal-foot">' + btn("Done","close-modal",{cls:"button primary"}) + '</div>');
+  }
   if (d.type === "choose-session") {
     const rows = alphabeticalSessions(s).map(session =>
       `<button type="button" class="workspace-choice session-choice" data-act="session" data-id="${esc(session.id)}"
@@ -126,7 +143,11 @@ export function dialogContent(s) {
         footer("Open workspace") +
         "</form>",
     );
-  if (d.type === "new-task")
+  if (d.type === "new-task") {
+    const roster = alphabeticalSessions(s);
+    const people = roster.length ? `<fieldset class="new-task-members"><legend>Participants <small>(optional)</small></legend>
+      <div>${roster.map(person=>`<label><input type="checkbox" name="participantIds" value="${esc(person.id)}">
+        ${avatar(person.provider,"tiny")}<span>${esc(person.name)}</span></label>`).join("")}</div></fieldset>` : "";
     return shell(
       d,
       title("New task") +
@@ -145,9 +166,10 @@ export function dialogContent(s) {
             opts(Object.entries(stages), d.stage || "open") +
             "</select>",
         ) +
-        footer("Create task") +
+        people + footer("Create task") +
         "</form>",
     );
+  }
   if (d.type === "new-session") {
     const w = workspace(s),
       type = w?.sample ? "sample" : d.mode || "managed";
@@ -204,8 +226,8 @@ export function dialogContent(s) {
             "</select>",
         ) +
         field(
-          "Session name",
-          '<input name="name" required maxlength="100" data-draft="new-session-name" placeholder="e.g. Queue tests" autocomplete="off">',
+          "Nickname (optional)",
+          '<input name="name" maxlength="100" data-draft="new-session-name" placeholder="Leave blank for a numbered name" autocomplete="off">',
         ) +
         (type === "linked"
           ? field(
@@ -345,22 +367,24 @@ export function dialogContent(s) {
             "</div>"),
     );
   }
-  if (d.type === "context")
+  if (d.type === "context" || d.type === "connection") {
+    const connection = d.type === "connection";
     return shell(
       d,
-      title("Task context") +
+      title(connection ? "Connect to the board" : "Task context") +
         '<p class="form-hint">' +
         esc(d.hint || "Copy this context into the receiving session.") +
-        '</p><textarea class="context-text" aria-label="Task context" readonly rows="12">' +
+        '</p><textarea class="context-text" aria-label="' + (connection ? "Board connection instructions" : "Task context") + '" readonly rows="12">' +
         esc(d.context) +
         '</textarea><div class="modal-foot">' +
         btn("Close", "close-modal") +
-        btn("Copy context", "copy-prepared", {
+        btn(connection ? "Copy instructions" : "Copy context", "copy-prepared", {
           cls: "button primary",
           glyph: "copy",
         }) +
         "</div>",
     );
+  }
   if (d.type === "stop")
     return shell(
       d,

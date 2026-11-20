@@ -1,5 +1,6 @@
 import { icon, esc, stages } from "./visuals.js";
 import { mountSignals } from "./signals.js";
+import { messageSubmission, newTaskSubmission } from "./forms.js";
 import {
   workspace,
   sessions,
@@ -8,6 +9,8 @@ import {
   inbox,
   board,
   sessionsPage,
+  sessionBoardRows,
+  draftKey,
   drawer,
   threadRows,
   logRows,
@@ -38,6 +41,9 @@ const state = {
   dialog: null,
   logs: [],
   thread: [],
+  inboxFor: "",
+  inboxRows: [],
+  replyTargets: new Map(),
   logFor: "",
   threadFor: "",
   loaded: false,
@@ -249,7 +255,7 @@ function paint() {
       paintThread();
     }
   }
-  if (["approval", "workspaces", "choose-session"].includes(state.dialog?.type))
+  if (["approval", "workspaces", "choose-session", "members"].includes(state.dialog?.type))
     paintDialog();
 }
 function paintLogs() {
@@ -267,7 +273,7 @@ function paintDialog() {
   const modal = $("modal");
   modal.classList.toggle(
     "wide-modal",
-    state.dialog.type === "search" || state.dialog.type === "context",
+    ["search", "context", "connection"].includes(state.dialog.type),
   );
   patch(modal, dialogContent(state));
   if (state.dialog.type === "search")
@@ -302,6 +308,15 @@ async function loadDetails() {
         }
       }),
     );
+  if (state.view === "sessions" && sid && Array.isArray(state.data.participants)) {
+    calls.push(invoke("session.inbox", {sessionId: sid}).then(rows => {
+      if (gen !== detailGeneration || state.view !== "sessions" || state.sessionId !== sid) return;
+      state.inboxRows = rows;
+      state.inboxFor = sid;
+      const session = sessions(state).find(person => person.id === sid);
+      if (session) patch($("session-board-messages"), sessionBoardRows(state, session));
+    }));
+  }
   await Promise.all(calls);
 }
 async function refresh() {
@@ -366,6 +381,8 @@ function openSession(id) {
   if (id !== state.sessionId) {
     state.logs = [];
     state.logFor = "";
+    state.inboxFor = "";
+    state.inboxRows = [];
   }
   state.sessionId = id;
   navigate("sessions");
@@ -565,6 +582,32 @@ async function act(button) {
     openDialog({ type: "handoff", id });
     return;
   }
+  if (action === "manage-members") {
+    if (state.taskId === id) openDialog({type:"members", id});
+    return;
+  }
+  if (action === "reply-question") {
+    const parent = state.threadFor === state.taskId &&
+      state.thread.find(message => message.id === id && message.kind === "question");
+    if (parent) {
+      state.replyTargets.set(state.taskId, parent);
+      paint();
+      $("message")?.focus();
+    }
+    return;
+  }
+  if (action === "cancel-reply") {
+    state.replyTargets.delete(id);
+    paint();
+    $("message")?.focus();
+    return;
+  }
+  if (action === "jump-question") {
+    const message = $("thread")?.querySelector('[data-message="'+CSS.escape(id)+'"]');
+    message?.scrollIntoView({block:"center"});
+    message?.focus({preventScroll:true});
+    return;
+  }
   if (action === "request") {
     const r = state.data.requests.find((q) => q.id === id);
     if (r) openDialog({ type: "approval", id, runId: r.runId });
@@ -579,7 +622,23 @@ async function act(button) {
     await setup();
     return;
   }
-  await locked(action + "-" + (id || ""), button, async () => {
+  await locked([action,button.dataset.task || "",id || ""].join(":"), button, async () => {
+    if (action === "participate") {
+      const taskId = button.dataset.task, joined = button.dataset.joined === "true";
+      await invoke("task.participate", {taskId, sessionId:id, joined});
+      await refresh();
+      return;
+    }
+    if (action === "session-connection") {
+      const person = sessions(state).find(session => session.id === id);
+      if (!person) return;
+      const context = await invoke("session.connection", {sessionId:id});
+      if (state.view === "sessions" && state.sessionId === id) openDialog({
+        type:"connection", context,
+        hint:"Use these PowerShell instructions in the terminal for "+person.name+".",
+      });
+      return;
+    }
     if (action === "pick-folder") {
       const selected = await invoke("workspace.pick");
       if (!selected || state.dialog?.type !== "workspace") return;
@@ -600,8 +659,9 @@ async function act(button) {
       return;
     }
     if (action === "copy-prepared") {
-      if (await copy(state.dialog?.context)) announce("Task context copied.");
-      else showError("Select and copy the task context.");
+      const connection = state.dialog?.type === "connection";
+      if (await copy(state.dialog?.context)) announce(connection ? "Connection instructions copied." : "Task context copied.");
+      else showError("Select the text and copy it.");
       return;
     }
     if (action === "copy-task-id" || action === "copy-locator") {
@@ -711,7 +771,8 @@ document.addEventListener("submit", (e) => {
   if (!form.dataset.form) return;
   e.preventDefault();
   const mode = form.dataset.form,
-    data = Object.fromEntries(new FormData(form));
+    fields = new FormData(form),
+    data = Object.fromEntries(fields);
   for (const [key, val] of Object.entries(data))
     if (typeof val === "string") data[key] = val.trim();
   const submit = form.querySelector(
@@ -732,12 +793,7 @@ document.addEventListener("submit", (e) => {
         return;
       }
       if (mode === "task") {
-        const row = await invoke("task.create", {
-          workspaceId: state.workspaceId,
-          title: data.title,
-          goal: data.goal,
-          stage: data.stage,
-        });
+        const row = await invoke("task.create", newTaskSubmission(fields, state.workspaceId));
         clearDrafts("new-task-title", "new-task-goal");
         await refresh();
         navigate("board");
@@ -766,16 +822,19 @@ document.addEventListener("submit", (e) => {
         return;
       }
       if (mode === "message") {
-        if (!data.body) throw new Error("Write a message before posting.");
-        const taskId = form.dataset.task,
-          p = { taskId, kind: data.kind, body: data.body };
-        if (data.recipientId) p.recipientId = data.recipientId;
+        const taskId = form.dataset.task, replyTo = form.dataset.reply;
+        const p = messageSubmission(fields, taskId, replyTo);
         await invoke("message.post", p);
-        clearSubmitted("message-" + taskId, data.body);
+        const key = draftKey(taskId, replyTo);
+        clearSubmitted(key, p.body);
+        if (replyTo && !drafts.has(key) && state.replyTargets.get(taskId)?.id === replyTo) {
+          state.replyTargets.delete(taskId);
+          paint();
+        }
         await refresh();
-        const scroll = $("sheet").querySelector(".sheet-scroll");
+        const scroll = state.taskId === taskId && $("sheet").querySelector(".sheet-scroll");
         if (scroll) scroll.scrollTop = scroll.scrollHeight;
-        announce("Message posted.");
+        announce(replyTo ? "Reply posted." : "Message posted.");
         return;
       }
       if (mode === "prompt") {

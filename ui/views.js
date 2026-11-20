@@ -20,10 +20,39 @@ export const workspace = (s) =>
   s.data.workspaces.find((w) => w.id === s.workspaceId);
 export const sessions = (s) =>
   s.data.sessions.filter((x) => x.workspaceId === s.workspaceId);
+const sessionNameOrder = new Intl.Collator(undefined, {numeric:true, sensitivity:"base"});
 export const alphabeticalSessions = (s) => sessions(s).sort((a, b) =>
-  a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  sessionNameOrder.compare(a.name, b.name) || a.id.localeCompare(b.id));
 export const tasks = (s) =>
   s.data.tasks.filter((x) => x.workspaceId === s.workspaceId);
+
+// Older snapshots only recorded a session's current focus. A v3 snapshot
+// explicitly distinguishes that focus from the tasks a session participates in.
+export function taskGroups(s) {
+  const roster = alphabeticalSessions(s);
+  const members = new Map(tasks(s).map(task => [task.id, new Set()]));
+  const links = s.data.participants ?? roster.map(session => ({taskId: session.taskId, sessionId: session.id}));
+  for (const link of links) members.get(link.taskId)?.add(link.sessionId);
+  return new Map([...members].map(([id, ids]) => [id, roster.filter(session => ids.has(session.id))]));
+}
+
+function peopleSummary(peers) {
+  if (!peers.length) return "No participants";
+  return peers.slice(0, 2).map(peer => peer.name).join(", ") +
+    (peers.length > 2 ? " +" + (peers.length - 2) : "");
+}
+
+function sharedTasks(s) {
+  const groups = taskGroups(s);
+  const shared = sortNew(tasks(s)).filter(task => groups.get(task.id)?.length > 1);
+  if (!shared.length) return "";
+  const links = shared.slice(0, 3).map(task => {
+    const members = groups.get(task.id);
+    return `<button type="button" class="shared-task-link" data-act="task" data-id="${esc(task.id)}">
+      ${icon("chat", 15)}<strong>${esc(task.title)}</strong><span>${members.length} participants</span>${icon("right", 13)}</button>`;
+  }).join("");
+  return `<section class="shared-tasks" aria-label="Shared tasks"><h2>Shared tasks</h2><div>${links}</div></section>`;
+}
 const namedSession = (s, id) => s.data.sessions.find((x) => x.id === id);
 const namedTask = (s, id) => s.data.tasks.find((x) => x.id === id);
 export const requests = (s) => {
@@ -241,7 +270,7 @@ function attention(s, needs) {
       <span>${sending ? "View request" : "Review request"}</span>${icon("arrow", 15)}${sending ? "" : '<i data-beam-bloom aria-hidden="true"></i>'}</button>
   </section>`;
 }
-const eventIcons = {question:"ask", decision:"branch", result:"check", handoff:"corner", note:"chat", reference:"link"};
+const eventIcons = {question:"ask", reply:"corner", decision:"branch", result:"check", handoff:"corner", note:"chat", reference:"link"};
 function activityRow(s, m) {
   const task = namedTask(s, m.taskId), recipient = namedSession(s, m.recipientId);
   const kind = safe(m.kind, kinds, "note");
@@ -268,7 +297,7 @@ export function overview(s) {
   return `<div class="overview">
     ${head(w?.name || "Workspace", counts + (checkout ? `<span class="checkout-path" title="${esc(checkout)}">${icon("folder", 13)} ${esc(checkout)}</span>` : ""),
       btn("New task", "new-task", {cls:"button top-new",glyph:"plus"}))}
-    <div class="instrument">${signalPanel(s, roster)}${attention(s, needs)}</div>
+    <div class="instrument">${signalPanel(s, roster)}${attention(s, needs)}</div>${sharedTasks(s)}
     <section class="board-feed" aria-labelledby="feed-title">
       <header class="feed-head"><h2 id="feed-title">Board conversations</h2>
         <div class="feed-filters" role="group" aria-label="Filter board conversations">
@@ -299,16 +328,12 @@ export function inbox(s) {
   );
 }
 export function board(s) {
-  const cards = sortNew(tasks(s)), ss = sessions(s);
+  const cards = sortNew(tasks(s));
   const latest = new Map();
   for (const m of s.data.messages) {
     if (!latest.has(m.taskId) || m.createdAt >= latest.get(m.taskId).createdAt) latest.set(m.taskId, m);
   }
-  const owners = new Map();
-  for (const session of ss) {
-    if (!owners.has(session.taskId)) owners.set(session.taskId, []);
-    owners.get(session.taskId).push(session);
-  }
+  const groups = taskGroups(s);
   const list = s.boardLayout === "list";
   const tabs = `<div class="board-toolbar"><div class="layout-switch" role="group" aria-label="Task layout">
     <button data-act="board-layout" data-layout="board" aria-pressed="${!list}">${icon("board", 15)}Board</button>
@@ -317,17 +342,17 @@ export function board(s) {
   const title = head("Task board", esc(workspace(s)?.name) + " · " + cards.length +
     (cards.length === 1 ? " task" : " tasks"), btn("New task","new-task",{cls:"button primary",glyph:"plus"}));
   function people(card) {
-    const peers = owners.get(card.id) || [];
-    const name = peers.length > 1 ? peers.length + " sessions" : peers[0]?.name || "Unassigned";
-    return `<span class="card-foot"><span class="mini-avatars" aria-hidden="true">${peers.slice(0,3).map(x => avatar(x.provider,"tiny")).join("")}</span>
-      <span>${esc(name)}</span></span>`;
+    const peers = groups.get(card.id) || [];
+    const names = peers.map(peer => peer.name).join(", ");
+    return `<span class="card-foot" title="${esc(names || 'No participants')}"><span class="mini-avatars" aria-hidden="true">${peers.slice(0,3).map(x => avatar(x.provider,"tiny")).join("")}</span>
+      <span>${esc(peopleSummary(peers))}</span></span>`;
   }
   if (list) {
     const items = cards.map(c => `<button class="board-list-row" data-act="task" data-id="${esc(c.id)}">
       <span class="board-list-title"><strong>${esc(c.title)}</strong><small>${esc(c.goal)}</small></span>
       ${stageName(c.stage)}${people(c)}${icon("right",14)}</button>`).join("");
     return title + tabs + `<div class="board-list">
-      ${cards.length ? '<div class="board-list-head"><span>Task</span><span>Status</span><span>Session</span></div>' + items : noItems("No tasks yet", "Create a task to start a conversation.")}</div>`;
+      ${cards.length ? '<div class="board-list-head"><span>Task</span><span>Status</span><span>Participants</span></div>' + items : noItems("No tasks yet", "Create a task to start a conversation.")}</div>`;
   }
   const columns = Object.entries(stages).map(([id, label]) => {
     const col = cards.filter(c => c.stage === id);
@@ -345,6 +370,43 @@ export function board(s) {
   }).join("");
   return title + tabs + '<div class="kanban">' + columns + '</div>';
 }
+export function sessionBoardRows(s, chosen) {
+  const localTasks = new Map(tasks(s).map(task => [task.id, task]));
+  const groups = taskGroups(s);
+  const joined = [...localTasks.values()].filter(task =>
+    groups.get(task.id).some(member => member.id === chosen.id));
+  const joinedIds = new Set(joined.map(task => task.id));
+  const hasInbox = s.inboxFor === chosen.id;
+  const matches = s.data.messages.filter(message => {
+    if (!localTasks.has(message.taskId)) return false;
+    if (message.sessionId === chosen.id) return Boolean(message.recipientId);
+    if (hasInbox) return false;
+    return message.recipientId === chosen.id ||
+      (!message.recipientId && joinedIds.has(message.taskId) && !message.replyTo);
+  });
+  const rows = new Map();
+  for (const message of [...matches, ...(hasInbox ? s.inboxRows : [])]) {
+    if (!localTasks.has(message.taskId)) continue;
+    const key = message.id ?? JSON.stringify([message.taskId, message.createdAt, message.author, message.body]);
+    rows.set(key, message);
+  }
+  const memberships = joined.map(task => {
+    const count = groups.get(task.id).length;
+    return `<button type="button" class="session-team-task" data-act="task" data-id="${esc(task.id)}">
+      ${icon("card", 14)}<strong>${esc(task.title)}</strong><small>${count} ${count === 1 ? "participant" : "participants"}</small></button>`;
+  }).join("");
+  const messages = sortNew([...rows.values()]).slice(0, 8).map(message => {
+    const recipient = namedSession(s, message.recipientId);
+    const audience = recipient?.name || (message.replyTo ? "Task thread" : "Everyone on task");
+    return `<button class="peer-post" data-act="task" data-id="${esc(message.taskId)}">
+      <span class="peer-post-meta">${badge(message.kind)}<time>${esc(ago(message.createdAt))}</time></span>
+      <strong>${esc(localTasks.get(message.taskId).title)}</strong><span class="peer-excerpt">${esc(message.body)}</span>
+      <small>${esc(message.author)} ${icon("arrow",11)} ${esc(audience)}</small></button>`;
+  }).join("");
+  return (memberships ? `<div class="console-groups"><h2>${icon("board",16)}Task conversations</h2>${memberships}</div>` : "") +
+    `<h2>${icon("chat",17)}Board messages</h2>${messages || '<p class="small-empty">No board messages for this session yet.</p>'}`;
+}
+
 export function sessionsPage(s) {
   const roster = sessions(s);
   const chosen = roster.find(session => session.id === s.sessionId);
@@ -364,7 +426,7 @@ export function sessionsPage(s) {
   const switcher = roster.length > 1
     ? btn("Switch session", "choose-session", {cls:"button switch-session",tail:"chevrons"})
     : "";
-  const taskLine = task ? `<button class="console-task" data-act="task" data-id="${esc(task.id)}">
+  const taskLine = task ? `<button class="console-task" data-act="task" data-id="${esc(task.id)}" title="Current focus">
     ${icon("card",15)}<span>${esc(task.title)}</span>${icon("right",12)}</button>` : "";
   const locator = chosen.mode === "linked" ? `<div class="linked-locator">${icon("link")}
     <div><small>Original terminal or IDE</small><strong>${esc(chosen.locator || "Location unavailable")}</strong></div>
@@ -374,19 +436,7 @@ export function sessionsPage(s) {
     <strong>${esc(r.label)}</strong></div>${btn(r.status === "sending" ? "View" : "Review", "request", {
       cls:"button review-button", id:r.id, tail:"right",
     })}</div>`).join("");
-  const visibleTasks = new Map(tasks(s).map(t => [t.id, t]));
-  const peerPosts = sortNew(s.data.messages.filter(m =>
-    m.recipientId && (m.recipientId === chosen.id || m.sessionId === chosen.id) && visibleTasks.has(m.taskId))).slice(0, 3);
-  const boardMessages = peerPosts.length ? `<aside class="console-board" aria-label="Board messages for this session">
-    <h2>${icon("chat",17)}Board messages</h2>
-    ${peerPosts.map(m => {
-      const recipient = namedSession(s, m.recipientId);
-      return `<button class="peer-post" data-act="task" data-id="${esc(m.taskId)}">
-        <span class="peer-post-meta">${badge(m.kind)}<time>${esc(ago(m.createdAt))}</time></span>
-        <strong>${esc(visibleTasks.get(m.taskId).title)}</strong><span class="peer-excerpt">${esc(m.body)}</span>
-        <small>${esc(m.author)} ${icon("arrow",11)} ${esc(recipient?.name || "Session")}</small>
-      </button>`;
-    }).join("")}</aside>` : "";
+  const boardMessages = `<aside class="console-board" id="session-board-messages" aria-label="Board messages for this session">${sessionBoardRows(s, chosen)}</aside>`;
   const composer = managed ? `<form class="composer live-composer" data-form="prompt"
     data-session="${esc(chosen.id)}" data-run="${esc(chosen.runId)}">
     <label class="sr-only" for="prompt">Message this run</label>
@@ -403,10 +453,11 @@ export function sessionsPage(s) {
         <div class="console-context">${taskLine}
           <span class="console-path" title="${esc(w?.path)}">${icon("folder",14)}<span>${esc(w?.path)}</span></span></div>
       </div><div class="console-actions">${switcher}
+      ${btn("Board connection", "session-connection", {id: chosen.id, cls: "button", glyph: "link"})}
       ${canStop ? btn("Stop run", "stop-session", {id:chosen.id,cls:"text-button",glyph:"stop"}) : ""}</div>
     </header>
     ${locator}${approvals}
-    <div class="console-work${boardMessages ? " with-posts" : ""}"><section class="transcript" aria-label="Session transcript">
+    <div class="console-work with-posts"><section class="transcript" aria-label="Session transcript">
       <header class="transcript-cap"><span>${icon("terminal",17)}Transcript</span>
         <small>${esc(chosen.status === "unknown" ? "Activity unknown" : ago(chosen.updatedAt))}</small></header>
       <div id="logs" class="log-list" data-scroll="log-${esc(chosen.id)}"></div>${composer}
@@ -426,161 +477,100 @@ export function logRows(s) {
       <pre>${esc(row.body)}</pre></div></div>`;
   }).join("");
 }
-export function drawer(s, t) {
-  const ss = s.data.sessions.filter((x) => x.workspaceId === t.workspaceId),
-    attached = ss.filter((x) => x.taskId === t.id);
-  return (
-    '<div class="drawer-top"><span>' +
-    icon("card") +
-    "Task card</span>" +
-    btn("", "close-sheet", {
-      cls: "icon-button",
-      glyph: "x",
-      title: "Close task",
-    }) +
-    '</div><div class="sheet-scroll" data-scroll="task-' +
-    esc(t.id) +
-    '"><div class="drawer-title"><h2>' +
-    esc(t.title) +
-    '</h2><label class="stage-control"><span class="sr-only">Task stage</span><select data-change="move" data-task="' +
-    esc(t.id) +
-    '">' +
-    Object.entries(stages)
-      .map(
-        ([id, label]) =>
-          '<option value="' +
-          id +
-          '" ' +
-          (t.stage === id ? "selected" : "") +
-          ">" +
-          label +
-          "</option>",
-      )
-      .join("") +
-    "</select></label></div>" +
-    (t.goal ? '<p class="task-goal">' + esc(t.goal) + "</p>" : "") +
-    '<div class="participants">' +
-    (attached.length
-      ? attached
-          .map(
-            (x) =>
-              '<button class="person" data-act="session" data-id="' +
-              esc(x.id) +
-              '">' +
-              avatar(x.provider, "tiny") +
-              esc(x.name) +
-              "</button>",
-          )
-          .join("")
-      : '<span class="muted">No session assigned</span>') +
-    '</div><div class="drawer-actions">' +
-    btn("Continue with…", "handoff", {
-      cls: "button primary",
-      id: t.id,
-      glyph: "arrow",
-    }) +
-    btn("Copy context", "copy-context", {
-      cls: "button",
-      id: t.id,
-      glyph: "copy",
-    }) +
-    btn("Copy task ID", "copy-task-id", { cls: "text-button", id: t.id }) +
-    '</div><div class="thread-head">' +
-    icon("chat", 15) +
-    '<h3>Conversation</h3></div><div id="thread"></div></div>' +
-    '<form class="composer card-composer" data-form="message" data-task="' +
-    esc(t.id) +
-    '"><label class="sr-only" for="message">Post to task</label><textarea id="message" rows="2" name="body" required maxlength="12000" data-draft="message-' +
-    esc(t.id) +
-    '" placeholder="Add a note or ask a session…"></textarea><div class="compose-foot"><label><span class="sr-only">Message kind</span><select name="kind" data-draft="kind-' +
-    esc(t.id) +
-    '">' +
-    Object.entries(kinds)
-      .filter(([k]) => k !== "handoff")
-      .map(([k, l]) => '<option value="' + k + '">' + l + "</option>")
-      .join("") +
-    '</select></label><label class="recipient"><span class="sr-only">Addressed session</span><select name="recipientId" data-draft="to-' +
-    esc(t.id) +
-    '"><option value="">Everyone on task</option>' +
-    ss
-      .map(
-        (x) => '<option value="' + esc(x.id) + '">' + esc(x.name) + "</option>",
-      )
-      .join("") +
-    '</select></label><button class="button primary compact">' +
-    icon("send", 13) +
-    "Post</button></div></form>"
-  );
+function excerpt(body) {
+  const text = String(body || "").replace(/\s+/g, " ").trim();
+  return text.length > 120 ? text.slice(0, 117) + "…" : text;
 }
+
+export function draftKey(taskId, questionId) {
+  return questionId ? "reply-" + JSON.stringify([taskId, questionId]) : "message-" + taskId;
+}
+
+function taskComposer(s, task, roster) {
+  const question = s.replyTargets?.get(task.id);
+  const key = draftKey(task.id, question?.id);
+  const replyBar = question ? `<div class="reply-target">${icon("corner", 15)}
+    <div><strong>Replying to ${esc(question.author)}</strong><p>${esc(excerpt(question.body))}</p></div>
+    ${btn("", "cancel-reply", {id:task.id,cls:"icon-button",glyph:"x",title:"Cancel reply"})}</div>` : "";
+  const address = question ? "" : `<label><span class="sr-only">Message kind</span>
+    <select name="kind" data-draft="kind-${esc(task.id)}">
+    ${Object.entries(kinds).filter(([kind]) => !["handoff","reply"].includes(kind))
+      .map(([kind,label])=>`<option value="${kind}">${label}</option>`).join("")}</select></label>
+    <label class="recipient"><span class="sr-only">Addressed session</span>
+    <select name="recipientId" data-draft="to-${esc(task.id)}"><option value="">Everyone on task</option>
+    ${roster.map(person=>`<option value="${esc(person.id)}">${esc(person.name)}</option>`).join("")}</select></label>`;
+  return `<form class="composer card-composer" data-form="message" data-task="${esc(task.id)}" data-reply="${esc(question?.id)}">
+    ${replyBar}<label class="sr-only" for="message">${question ? "Reply to question" : "Post to task"}</label>
+    <textarea id="message" name="body" rows="2" required maxlength="12000" data-draft="${esc(key)}"
+      placeholder="${question ? "Write your reply…" : "Add a note or ask a session…"}"></textarea>
+    <div class="compose-foot">${address}
+      <button class="button primary compact">${icon("send",13)}${question ? "Post reply" : "Post"}</button></div></form>`;
+}
+
+export function drawer(s, t) {
+  const roster = alphabeticalSessions(s), members = taskGroups(s).get(t.id) || [];
+  const stageOptions = Object.entries(stages).map(([value,label]) =>
+    `<option value="${value}" ${value === t.stage ? "selected" : ""}>${label}</option>`).join("");
+  const names = members.map(person => `<button class="person" data-act="session" data-id="${esc(person.id)}"
+    title="Open ${esc(person.name)}">${avatar(person.provider,"tiny")}${esc(person.name)}</button>`).join("");
+  return `<div class="drawer-top"><span>${icon("card")}Task card</span>
+    ${btn("", "close-sheet", {cls:"icon-button",glyph:"x",title:"Close task"})}</div>
+    <div class="sheet-scroll" data-scroll="task-${esc(t.id)}">
+      <div class="drawer-title"><h2>${esc(t.title)}</h2><label class="stage-control"><span class="sr-only">Task stage</span>
+        <select data-change="move" data-task="${esc(t.id)}">${stageOptions}</select></label></div>
+      ${t.goal ? `<p class="task-goal">${esc(t.goal)}</p>` : ""}
+      <section class="task-members" aria-label="Task participants">
+        <div class="members-heading"><h3>Participants</h3><span class="count">${members.length}</span>
+        ${btn("Manage", "manage-members", {id:t.id,cls:"text-button",title:"Manage task participants"})}</div>
+        <div class="participants">${names || '<span class="muted">No sessions have joined this task.</span>'}</div></section>
+      <div class="drawer-actions">${btn("Continue with…","handoff",{cls:"button primary",id:t.id,glyph:"arrow"})}
+        ${btn("Copy context","copy-context",{cls:"button",id:t.id,glyph:"copy"})}
+        ${btn("Copy task ID","copy-task-id",{cls:"text-button",id:t.id})}</div>
+      <div class="thread-head">${icon("chat", 15)}<h3>Conversation</h3></div><div id="thread"></div></div>
+    ${taskComposer(s, t, roster)}`;
+}
+
+function handoffRecord(message) {
+  const context = typeof message.handoffContext === "string" ? message.handoffContext : "";
+  if (!context) return "";
+  const delivery = {pending:"Pending delivery",sent:"Sent to session",copied:"Prepared to copy",sample:"Sample handoff",failed:"Delivery failed"};
+  const outcome = Object.hasOwn(delivery, message.handoffDelivery) ? delivery[message.handoffDelivery] : "Delivery unknown";
+  return `<details class="handoff-record" data-expand="${esc(message.id)}"><summary data-focus="handoff-${esc(message.id)}">
+    ${icon("right",13)}<strong>Handoff context</strong><span>${outcome}</span></summary><pre>${esc(context)}</pre></details>`;
+}
+
+function providerSubmission(message) {
+  const values = [
+    [message.queuedCount, "queued"],
+    [message.deliveredCount, "submitted"],
+    [message.uncertainCount, "unconfirmed"],
+  ].filter(([count]) => Number.isInteger(count) && count > 0);
+  return values.length ? `<small class="delivery-summary">Provider turns · ${values.map(([n,label])=>n+" "+label).join(" · ")}</small>` : "";
+}
+
 export function threadRows(s, t) {
-  if (s.threadFor !== t.id)
-    return '<div class="empty compact-empty">Loading conversation…</div>';
-  if (!s.thread.length)
-    return noItems(
-      "Start the conversation",
-      "A question, a decision, or a file reference can live on this card.",
-    );
-  return s.thread
-    .map((m) => {
-      const from = namedSession(s, m.sessionId),
-        to = namedSession(s, m.recipientId);
-      const context =
-        typeof m.handoffContext === "string" ? m.handoffContext : "";
-      const delivery = {
-        pending: "Pending delivery",
-        sent: "Sent to session",
-        copied: "Prepared to copy",
-        sample: "Sample handoff",
-        failed: "Delivery failed",
-      };
-      const outcome = Object.hasOwn(delivery, m.handoffDelivery)
-        ? delivery[m.handoffDelivery]
-        : "Delivery unknown";
-      const details = context
-        ? '<details class="handoff-record" data-expand="' +
-          esc(m.id) +
-          '"><summary data-focus="handoff-' +
-          esc(m.id) +
-          '">' +
-          icon("right", 13) +
-          "<strong>Handoff context</strong><span>" +
-          esc(outcome) +
-          "</span></summary><pre>" +
-          esc(context) +
-          "</pre></details>"
-        : "";
-      const raw = String(m.body || "").trimEnd(),
-        duplicate = context.trimEnd();
-      const body =
-        duplicate && raw.endsWith(duplicate)
-          ? raw.slice(0, -duplicate.length).trimEnd()
-          : raw;
-      return (
-        '<article class="message"><div class="message-meta">' +
-        (from
-          ? avatar(from.provider, "tiny")
-          : '<span class="human-initial">' +
-            esc((m.author || "?").charAt(0)) +
-            "</span>") +
-        "<strong>" +
-        esc(m.author) +
-        "</strong><time>" +
-        esc(ago(m.createdAt)) +
-        '</time></div><div class="message-badges">' +
-        badge(m.kind) +
-        (to
-          ? '<span class="to-name">' +
-            icon("arrow", 12) +
-            esc(to.name) +
-            "</span>"
-          : "") +
-        "</div>" +
-        (body ? "<p>" + esc(body) + "</p>" : "") +
-        details +
-        "</article>"
-      );
-    })
-    .join("");
+  if (s.threadFor !== t.id) return '<div class="empty compact-empty">Loading conversation…</div>';
+  if (!s.thread.length) return noItems("Start the conversation", "Ask a question or share a file with the participants.");
+  const questions = new Map(s.thread.filter(m => m.kind === "question").map(m => [m.id,m]));
+  return s.thread.map(message => {
+    const from = namedSession(s, message.sessionId), to = namedSession(s, message.recipientId);
+    const parent = questions.get(message.replyTo);
+    const audience = to?.name || (message.replyTo ? parent?.author || "Task thread" : "Everyone on task");
+    const quote = parent ? `<button class="reply-quote" data-act="jump-question" data-id="${esc(parent.id)}">
+      ${icon("corner",13)}<span><strong>Reply to ${esc(parent.author)}</strong><small>${esc(excerpt(parent.body))}</small></span></button>`
+      : message.replyTo ? '<small class="reply-origin">Reply to an earlier question</small>' : "";
+    const raw = String(message.body || "").trimEnd(), duplicate = String(message.handoffContext || "").trimEnd();
+    const body = duplicate && raw.endsWith(duplicate) ? raw.slice(0,-duplicate.length).trimEnd() : raw;
+    const reply = message.kind === "question" && message.id ? btn("Reply", "reply-question", {
+      id:message.id, cls:"text-button", glyph:"corner", title:"Reply to "+String(message.author || "the question"),
+    }) : "";
+    return `<article class="message" data-message="${esc(message.id)}" tabindex="-1">
+      <div class="message-meta">${from ? avatar(from.provider,"tiny") : '<span class="human-initial">'+esc((message.author || "?").charAt(0))+'</span>'}
+        <strong>${esc(message.author)}</strong><time>${esc(ago(message.createdAt))}</time></div>
+      <div class="message-badges">${badge(message.kind)}<span class="to-name">${icon("arrow",12)}${esc(audience)}</span></div>
+      ${quote}${body ? '<p>'+esc(body)+'</p>' : ""}${handoffRecord(message)}
+      <div class="thread-actions">${reply}${providerSubmission(message)}</div></article>`;
+  }).join("");
 }
 export function startupError(error) {
   return (
