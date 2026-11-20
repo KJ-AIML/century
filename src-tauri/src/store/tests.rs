@@ -3,6 +3,150 @@ use std::sync::Barrier;
 use tempfile::TempDir;
 
 #[test]
+fn handoffs_keep_the_submitted_snapshot_and_retry_only_definite_failures() {
+    let (dir, store) = fresh();
+    let to = json!({"taskId":"sample-retry","sessionId":"sample-review"});
+    let first = store.apply("handoff.prepare", to.clone()).unwrap();
+    let session = || {
+        store
+            .apply("session.get", json!({"sessionId":"sample-review"}))
+            .unwrap()
+    };
+    assert_eq!(session()["taskId"], "sample-docs");
+    let another = Store::open(&dir.path().join("century.sqlite3")).unwrap();
+    assert!(another.apply("handoff.prepare", to.clone()).is_err());
+    assert!(store
+        .apply(
+            "handoff.finish",
+            json!({"id":first["id"],"delivery":"sent"})
+        )
+        .is_err());
+    let inbox = store
+        .apply("session.inbox", json!({"sessionId":"sample-review"}))
+        .unwrap();
+    assert!(inbox
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|m| m["kind"] != "handoff"));
+    let fail = json!({"id":first["id"],"delivery":"failed","detail":"Destination was busy."});
+    store.apply("handoff.finish", fail.clone()).unwrap();
+    another.apply("handoff.finish", fail).unwrap();
+    assert_eq!(session()["taskId"], "sample-docs");
+
+    store
+        .apply(
+            "message.post",
+            json!({"taskId":"sample-retry","body":"New evidence arrived after the first attempt."}),
+        )
+        .unwrap();
+    let second = store.apply("handoff.prepare", to).unwrap();
+    assert_ne!(first["id"], second["id"]);
+    assert!(field(&second, "context").contains("New evidence arrived"));
+    let confirm = json!({"id":second["id"],"delivery":"sample"});
+    store.apply("handoff.finish", confirm.clone()).unwrap();
+    another.apply("handoff.finish", confirm).unwrap();
+    assert_eq!(session()["taskId"], "sample-retry");
+    assert!(store
+        .apply(
+            "handoff.finish",
+            json!({"id":second["id"],"delivery":"failed"})
+        )
+        .is_err());
+    let thread = store
+        .apply("task.thread", json!({"taskId":"sample-retry"}))
+        .unwrap();
+    let audits = thread
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["kind"] == "handoff")
+        .collect::<Vec<_>>();
+    assert_eq!(audits.len(), 2);
+    assert_eq!(audits[0]["handoffDelivery"], "failed");
+    assert_eq!(audits[0]["handoffContext"], first["context"]);
+    assert_eq!(audits[1]["handoffDelivery"], "sample");
+    assert_eq!(audits[1]["handoffContext"], second["context"]);
+    let new_context = store
+        .apply("task.context", json!({"taskId":"sample-retry"}))
+        .unwrap();
+    assert_eq!(
+        new_context
+            .as_str()
+            .unwrap()
+            .matches("Conversation and evidence")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn handoff_link_and_audit_rollback_together() {
+    let (dir, store) = fresh();
+    let p = json!({"taskId":"sample-retry","sessionId":"sample-review"});
+    let prepare = store.apply("handoff.prepare", p.clone()).unwrap();
+    let fail_write = Connection::open(dir.path().join("century.sqlite3")).unwrap();
+    fail_write
+        .execute_batch(
+            "CREATE TRIGGER busy_audit BEFORE UPDATE OF body ON messages BEGIN
+        SELECT RAISE(ABORT,'fixture: interrupted audit write'); END;",
+        )
+        .unwrap();
+    let finish = json!({"id":prepare["id"],"delivery":"sample"});
+    assert!(store.apply("handoff.finish", finish.clone()).is_err());
+    let old = store
+        .apply("session.get", json!({"sessionId":"sample-review"}))
+        .unwrap();
+    assert_eq!(old["taskId"], "sample-docs");
+    assert!(store.apply("handoff.prepare", p).is_err());
+    fail_write.execute_batch("DROP TRIGGER busy_audit").unwrap();
+    store.apply("handoff.finish", finish).unwrap();
+    let thread = store
+        .apply("task.thread", json!({"taskId":"sample-retry"}))
+        .unwrap();
+    assert_eq!(
+        thread.as_array().unwrap().last().unwrap()["handoffDelivery"],
+        "sample"
+    );
+}
+
+#[test]
+fn v1_board_migrates_and_a_restart_preserves_uncertain_managed_turns() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("century.sqlite3");
+    let original = Connection::open(&path).unwrap();
+    original.execute_batch(include_str!("schema.sql")).unwrap();
+    original
+        .execute(
+            "INSERT INTO workspaces(id,name,path,sample) VALUES('old','Old workspace',?1,0)",
+            [dir.path().to_str().unwrap()],
+        )
+        .unwrap();
+    original.pragma_update(None, "user_version", 1).unwrap();
+    drop(original);
+    let store = Store::open(&path).unwrap();
+    let ws = store
+        .apply("workspace.get", json!({"workspaceId":"old"}))
+        .unwrap();
+    let live = managed(&store, &ws, "Live agent");
+    let task = store
+        .apply(
+            "task.create",
+            json!({"workspaceId":"old","title":"Handoff migration"}),
+        )
+        .unwrap();
+    let dest = json!({"taskId":task["id"],"sessionId":live["id"]});
+    store.apply("handoff.prepare", dest.clone()).unwrap();
+    let demo = json!({"taskId":"sample-retry","sessionId":"sample-review"});
+    store.apply("handoff.prepare", demo.clone()).unwrap();
+    drop(store);
+    let reopened = Store::open(&path).unwrap();
+    reopened.apply("startup.reconcile", json!({})).unwrap();
+    assert!(reopened.apply("handoff.prepare", dest).is_err());
+    assert!(reopened.apply("handoff.prepare", demo).is_ok());
+}
+
+#[test]
 fn answering_one_of_two_requests_preserves_the_other() {
     let (dir, store) = fresh();
     let ws = workspace(&store, dir.path(), "Requests");

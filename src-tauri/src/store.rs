@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
+mod handoff;
 mod sample;
 #[cfg(test)]
 mod tests;
@@ -56,12 +57,15 @@ impl Store {
         )?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version > 1 {
+        if version > 2 {
             return Err("This workspace database was written by a newer Century version.".into());
         }
         if version == 0 {
             tx.execute_batch(include_str!("store/schema.sql"))?;
-            tx.pragma_update(None, "user_version", 1)?;
+        }
+        if version < 2 {
+            tx.execute_batch(include_str!("store/handoffs.sql"))?;
+            tx.pragma_update(None, "user_version", 2)?;
         }
         if !tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id='sample')",
@@ -106,9 +110,16 @@ impl Store {
             "task.thread" => {
                 let id = required(p, "taskId", 160)?;
                 by_id(&tx, TASKS, id)?;
-                Value::Array(query(&tx, MESSAGES, "WHERE task_id=?1 ORDER BY seq", [id])?)
+                Value::Array(query(
+                    &tx,
+                    handoff::THREAD_MESSAGES,
+                    "WHERE m.task_id=?1 ORDER BY m.seq",
+                    [id],
+                )?)
             }
             "task.context" => Value::String(context(&tx, required(p, "taskId", 160)?)?),
+            "handoff.prepare" => handoff::prepare(&tx, p)?,
+            "handoff.finish" => handoff::finish(&tx, p)?,
             "message.post" => post_message(&tx, p)?,
             "session.create" => create_session(&tx, p)?,
             "session.get" => by_id(&tx, SESSIONS, required(p, "sessionId", 160)?)?,
@@ -127,7 +138,9 @@ impl Store {
                 let id = required(p, "sessionId", 160)?;
                 by_id(&tx, SESSIONS, id)?;
                 Value::Array(query(&tx,MESSAGES,
-                    "WHERE seq IN (SELECT seq FROM messages WHERE recipient_id=?1 ORDER BY seq DESC LIMIT 200) ORDER BY seq",[id])?)
+                    "WHERE seq IN (SELECT seq FROM messages WHERE recipient_id=?1 AND NOT EXISTS
+                    (SELECT 1 FROM handoffs h WHERE h.message_id=messages.id AND h.delivery IN ('pending','failed'))
+                    ORDER BY seq DESC LIMIT 200) ORDER BY seq",[id])?)
             }
             "session.attach" => attach_session(&tx, p)?,
             "log.add" => {
@@ -169,6 +182,7 @@ impl Store {
             }
             "sample.answer" => sample::answer(&tx, p)?,
             "startup.reconcile" => {
+                handoff::recover_local_preparations(&tx)?;
                 tx.execute(
                     "UPDATE requests SET status='expired' WHERE status IN ('pending','sending')
                     AND session_id IN (SELECT id FROM sessions WHERE mode='managed')",
