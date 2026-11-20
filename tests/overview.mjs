@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { overview, inbox, board } from "../ui/views.js";
+import { signalFace, signalHistory, bucketMs } from "../ui/signals.js";
 
 const state = {
   workspaceId: "one",
@@ -30,8 +31,18 @@ assert.match(view, /&lt;review&gt;/);
 assert.doesNotMatch(view, /data-id="elsewhere"/);
 assert.match(inbox(state), /data-id="elsewhere"/);
 assert.match(view, /Claude · Data.*?→.*?Claude · UI/);
+assert.match(view, /data-label="WAIT"/);
+assert.match(view, /data-label="RUN"/);
+assert.doesNotMatch(view, /data-session="c"/);
+assert.match(overview({...state, feedFilter: "questions"}), /Which file\?/);
+assert.doesNotMatch(overview({...state, feedFilter: "questions"}), /src\/data\.rs/);
 assert.match(board(state), /src\/data\.rs/);
 assert.doesNotMatch(board(state), /Which file\?/);
+const list = board({...state, boardLayout: "list"});
+assert.match(list, /class="board-list-row" data-act="task" data-id="task"/);
+assert.match(list, /Shared task/);
+assert.match(list, /data-layout="list" aria-pressed="true"/);
+assert.doesNotMatch(list, /class="kanban"/);
 state.data.requests = state.data.requests.filter(r => ["sending", "elsewhere"].includes(r.id));
 assert.match(overview(state), /Awaiting confirmation/);
 assert.doesNotMatch(overview(state), /data-beam=/);
@@ -41,4 +52,24 @@ assert.match(overview(state), /One request is waiting in another workspace/);
 assert.doesNotMatch(overview(state), /attention-card/);
 state.data.requests = [];
 assert.match(overview(state), /All caught up/);
-console.log("PASS request order and scope, shared-provider names, and latest task replies");
+const base = 100 * bucketMs;
+const local = [{id: "a", updatedAt: base + 32}, {id: "b"}];
+const messages = [
+  {sessionId: "a", recipientId: "b", createdAt: base + 7},
+  {sessionId: "a", recipientId: "a", createdAt: base + 17},
+  {sessionId: "a", createdAt: base - 12 * bucketMs},
+  {sessionId: "a", createdAt: base + bucketMs},
+];
+const rows = [{sessionId: "a", bucketStart: base, count: 13}, {sessionId: "c", bucketStart: base, count: 40}];
+const history = signalHistory(local, messages, [{sessionId:"a", createdAt:base - bucketMs}], false, base + 48, rows);
+assert.equal(history.end - history.start, 12 * bucketMs);
+assert.deepEqual(history.history.get("a"), [...Array(10).fill(0), 1, 16]);
+assert.deepEqual(history.history.get("b"), [...Array(11).fill(0), 1]);
+assert.equal(history.history.has("c"), false);
+const later = base + 60 * bucketMs;
+assert.equal(signalHistory(local, [], [], false, later).history.get("a").at(-1), 0);
+assert.equal(signalHistory(local, [], [], true, later).history.get("a").at(-1), 1);
+assert.deepEqual(signalFace("connected"), ["OPEN", "ice"]);
+assert.deepEqual(signalFace("unknown"), ["LINK", "stone"]);
+assert.deepEqual(signalFace("unreported"), ["LINK", "stone"]);
+console.log("PASS request scope, conversation filtering, board layouts, real and sample signal counts");

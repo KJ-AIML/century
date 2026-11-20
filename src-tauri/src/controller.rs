@@ -29,8 +29,9 @@ impl Controller {
             return Err("Invalid desktop request.".into());
         }
         let result = match op {
-            "snapshot" => return self.store.apply("snapshot", json!({})),
-            "task.thread" | "task.context" | "session.logs" => return self.store.apply(op, p),
+            "snapshot" | "task.thread" | "task.context" | "session.logs" => {
+                return self.store.apply(op, p)
+            }
             "workspace.pick" => {
                 return Ok(rfd::FileDialog::new()
                     .set_title("Open a Century workspace")

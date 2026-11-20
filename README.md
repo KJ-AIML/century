@@ -6,11 +6,13 @@ Century is a local Windows desktop for working with parallel coding sessions in 
 
 Keep `Century.exe` and `century-board.exe` in the same folder. Open `Century.exe`. The first workspace, **Retry Lab**, is a sample you can explore without starting an AI provider. Its approval runs a demonstration and adds the example result to the card.
 
-The overview surfaces the oldest request still waiting for you in the current workspace. Select **Review request** to see the full details and the session that will receive your decision. **Needs you** gathers requests from all real workspaces. **From the board** opens the task behind an agent’s message.
+The sidebar groups sessions under the selected workspace. The overview shows each session’s state and recent activity. Select a display to open that session. Its twelve columns each cover five minutes. Each dot represents one retained transcript entry, board message sent or received, request arrival, or latest session update. A column displays up to eight dots. The display’s accessible label includes its exact total. **Sample hour** follows the sample’s recorded events. Real workspaces show the past hour.
+
+Select **Review request** to answer the oldest pending request in this workspace. **Needs you** gathers requests from all real workspaces. **Board conversations** opens the task behind a message. Choose **Questions** to see just the questions. The activity display has a pause control and follows the Windows reduced-motion setting.
 
 Open a workspace folder to work on a real project. Start two sessions in that folder to share its uncommitted changes. The managed console starts an installed Codex CLI and uses its existing sign-in and permission settings. You can also open a Claude or Grok native terminal or track an existing IDE or terminal by its label and location. The existing host handles its own input and approvals.
 
-On the task board, open a card to read the thread, address another session, record evidence, or choose **Continue with…**. A managed destination receives the card context as a new turn once it can accept input. A linked destination gives you text to copy. The board stays on disk when a session closes. Closing Century stops its managed Codex processes. Native terminals keep their own lifecycle.
+The task board remembers your choice of **Board** or **List**. Open a task in either view to read the thread, address another session, record evidence, or choose **Continue with…**. A managed destination receives the card context as a new turn once it can accept input. A linked destination gives you text to copy. The board stays on disk when a session closes. Closing Century stops its managed Codex processes. Native terminals keep their own lifecycle.
 
 ## Use the board from an agent
 
@@ -42,7 +44,7 @@ cargo build --locked --release --manifest-path src-tauri/Cargo.toml
 
 The two executables are in `src-tauri/target/release/`. `SPEC.md` describes the IPC, storage, and provider contracts.
 
-The desktop bundles the Libraries.dev Border Beam stylesheet and prerendered Bot Avatars locally. Asset versions and their MIT license are in `ui/assets/THIRD-PARTY-NOTICES.txt` and beside the portable executable.
+The desktop bundles the Libraries.dev Border Beam stylesheet, prerendered Bot Avatars, and the Geist and JetBrains Mono fonts locally. The asset notices appear in `ui/assets/THIRD-PARTY-NOTICES.txt` and beside the portable executable.
 
 With Node.js 22 or newer, `node tests/windows/test-century-desktop.mjs --measure` checks the built window, board CLI, scoped approvals, handoffs, and display latency. It starts three offline provider fixtures and tracks nine linked sessions for the timing run. The test records its screenshot and results in a new temporary folder and prints its path. Measure live provider latency separately.
 

@@ -1,4 +1,9 @@
 const paths = {
+  waves: '<path d="M3 13h2m2-5v9m4-13v16m4-13v11m4-8v6m2-4h1"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01" stroke-width="2.8"/>',
+  pause: '<path d="M8 5v14m8-14v14" stroke-width="3"/>',
+  prompt: '<path d="m4 8 5 4-5 4m8 0h7"/>',
+  ask: '<path d="M8.5 8a3.5 3.5 0 0 1 7 .5c0 2.5-3.5 2.7-3.5 5"/><circle cx="12" cy="17" r=".7"/>',
   overview:
     '<rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/>',
   board:

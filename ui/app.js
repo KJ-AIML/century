@@ -1,4 +1,5 @@
 import { icon, esc, stages } from "./visuals.js";
+import { mountSignals } from "./signals.js";
 import {
   workspace,
   sessions,
@@ -27,6 +28,7 @@ try {
   saved = JSON.parse(localStorage.getItem("century-desk-view") || "{}") || {};
 } catch {}
 const views = { overview, inbox, board, sessions: sessionsPage };
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const state = {
   data: emptyData,
   workspaceId: saved.workspaceId || "",
@@ -39,7 +41,20 @@ const state = {
   logFor: "",
   threadFor: "",
   loaded: false,
+  feedFilter: "all",
+  boardLayout: saved.boardLayout === "list" ? "list" : "board",
+  motionOff: saved.motionOff === true,
+  systemReduced: reducedMotion.matches,
 };
+function setMotionPreference() {
+  document.documentElement.dataset.motion = state.motionOff || state.systemReduced ? "off" : "on";
+}
+setMotionPreference();
+reducedMotion.addEventListener("change", () => {
+  state.systemReduced = reducedMotion.matches;
+  setMotionPreference();
+  paint();
+});
 const drafts = new Map(),
   locks = new Set(),
   expandedHandoffs = new Set();
@@ -60,6 +75,8 @@ function saveView() {
         workspaceId: state.workspaceId,
         view: state.view,
         sessionId: state.sessionId,
+        motionOff: state.motionOff,
+        boardLayout: state.boardLayout,
       }),
     );
   } catch {}
@@ -109,6 +126,8 @@ function rememberFocus(el) {
     "allow",
     "mode",
     "stage",
+    "filter",
+    "layout",
   ]
     .filter((k) => el.dataset?.[k] !== undefined)
     .map((k) => "[data-" + k + '="' + CSS.escape(el.dataset[k]) + '"]');
@@ -199,7 +218,7 @@ function restoreAttentionMotion() {
   }
   // New board posts can replace the overview while the same request is pending.
   // Continue its one pass from the original time on the new DOM element.
-  for (const animation of card.getAnimations())
+  for (const animation of card.querySelector("[data-beam]").getAnimations())
     animation.currentTime = now - attentionSince;
 }
 function paint() {
@@ -218,8 +237,10 @@ function paint() {
     );
     return;
   }
-  if (patch($("page"), views[state.view](state)) && state.view === "overview")
-    restoreAttentionMotion();
+  if (patch($("page"), views[state.view](state))) {
+    mountSignals($("page"));
+    if (state.view === "overview") restoreAttentionMotion();
+  }
   paintLogs();
   if (state.taskId) {
     const t = state.data.tasks.find((x) => x.id === state.taskId);
@@ -292,7 +313,8 @@ async function refresh() {
   activeRefresh = (async () => {
     do {
       refreshAgain = false;
-      const result = await invoke("snapshot"),
+      const scope = state.view === "overview" ? {signalWorkspace: state.workspaceId || "sample"} : {};
+      const result = await invoke("snapshot", scope),
         digest = JSON.stringify(result),
         minute = Math.floor(Date.now() / 60000);
       if (!state.loaded || digest !== lastSnapshot || dueMinute !== minute) {
@@ -327,6 +349,7 @@ function navigate(view) {
   paint();
   $("page").scrollTop = 0;
   loadDetails().catch(showError);
+  if (view === "overview") notifyChanged();
 }
 function switchWorkspace(id) {
   if (!state.data.workspaces.some((w) => w.id === id)) return;
@@ -453,6 +476,24 @@ async function copiedContext(taskId) {
 }
 async function act(button) {
   const { act: action, id, view } = button.dataset;
+  if (action === "board-layout") {
+    state.boardLayout = button.dataset.layout === "list" ? "list" : "board";
+    saveView();
+    paint();
+    return;
+  }
+  if (action === "motion" && !state.systemReduced) {
+    state.motionOff = !state.motionOff;
+    setMotionPreference();
+    saveView();
+    paint();
+    return;
+  }
+  if (action === "feed-filter") {
+    state.feedFilter = button.dataset.filter === "questions" ? "questions" : "all";
+    paint();
+    return;
+  }
   if (action === "nav") {
     navigate(view);
     return;
@@ -806,6 +847,12 @@ document.addEventListener("drop", (e) => {
   moveTask(id, col.dataset.stage).catch(showError);
 });
 document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n" && !e.shiftKey && !e.altKey &&
+      state.loaded && !state.dialog && !state.taskId && !e.repeat) {
+    e.preventDefault();
+    document.querySelector(".rail-start").click();
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
     if (state.loaded) openDialog({ type: "search" });
@@ -878,6 +925,7 @@ async function setup() {
 for (const el of document.querySelectorAll("[data-icon]"))
   el.innerHTML = icon(el.dataset.icon);
 document.addEventListener("visibilitychange", () => {
+  document.documentElement.toggleAttribute("data-sleep", document.hidden);
   if (!document.hidden) notifyChanged();
 });
 setInterval(() => {

@@ -3,8 +3,9 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="light" />
     <title>Century</title>
+    <link rel="preload" href="assets/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="assets/border-beam.css" />
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="overview.css" />
@@ -20,36 +21,23 @@
           data-view="overview"
           aria-label="Century overview"
         >
-          <svg
-            viewBox="0 0 36 36"
-            width="30"
-            height="30"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path
-              d="M26 7H13L5 15v9l5 5h16v-5H12l-2-2v-5l5-5h11z"
-              fill="currentColor"
-            />
-            <path d="M25 15h6v6h-6z" fill="#bacfee" />
+          <svg viewBox="0 0 32 32" width="29" height="29" fill="none" aria-hidden="true">
+            <g stroke="currentColor" stroke-width="2.3" stroke-linecap="round">
+              <path d="M24.5 6.7a12.2 12.2 0 1 0 0 18.6"/>
+              <path d="M22.1 10a8.2 8.2 0 1 0 0 12"/>
+              <path d="M19.3 13.4a4.2 4.2 0 1 0 0 5.2"/>
+            </g>
           </svg>
           <span>Century</span>
         </a>
-        <div id="workspace-switch" class="switch-slot"></div>
+        <button type="button" class="rail-start" data-act="new-session"><span data-icon="plus"></span>New session<kbd>Ctrl N</kbd></button>
         <nav id="nav" class="nav"></nav>
         <div class="rail-divider"></div>
-        <div class="section-cap rail-cap">
-          Sessions
-          <button
-            class="quiet-icon"
-            data-act="new-session"
-            title="New session"
-            aria-label="New session"
-          >
-            <span aria-hidden="true">+</span>
-          </button>
-        </div>
-        <div id="rail-sessions" class="rail-sessions"></div>
+        <div id="workspace-switch" class="switch-slot"></div>
+        <details class="rail-group" open>
+          <summary><span data-icon="down"></span>Sessions</summary>
+          <div id="rail-sessions" class="rail-sessions"></div>
+        </details>
         <div class="rail-bottom">
           <button class="rail-action" data-act="new-workspace">
             <span class="icon-slot" data-icon="folder-plus"></span> Open

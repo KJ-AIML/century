@@ -14,19 +14,19 @@
 
 [data-beam="attention"] {
   position: relative;
-  border-radius: 16px;
+  border-radius: 8px;
   overflow: hidden;
 }
 
 [data-beam="attention"][data-active] {
   animation:
-    beam-spin-attention 4.7s linear infinite,
+    beam-spin-attention 3.7s linear infinite,
     beam-fade-in-attention 0.6s ease forwards;
 }
 
 [data-beam="attention"][data-fading] {
   animation:
-    beam-spin-attention 4.7s linear infinite,
+    beam-spin-attention 3.7s linear infinite,
     beam-fade-out-attention 0.5s ease forwards;
 }
 
@@ -35,9 +35,9 @@
   content: "";
   position: absolute;
   inset: 0;
-  border-radius: 15px;
+  border-radius: 7px;
   padding: 1px;
-  clip-path: inset(0 round 16px);
+  clip-path: inset(0 round 8px);
   background: conic-gradient(
         from var(--beam-angle-attention),
         transparent 0%, transparent 54%,
@@ -49,15 +49,14 @@
         rgba(255, 255, 255, 0.3) 72%,
         rgba(255, 255, 255, 0.1) 75%,
         transparent 78%, transparent 100%
-      ),radial-gradient(ellipse 70px 40px at 33% -7.4%, rgb(90, 200, 240), transparent),
-    radial-gradient(ellipse 60px 35px at 12% -5%, rgb(60, 175, 230), transparent),
-    radial-gradient(ellipse 40px 70px at 2.1% 68.3%, rgb(130, 220, 250), transparent),
-    radial-gradient(ellipse 20px 35px at 2.1% 68.3%, rgb(70, 190, 215), transparent),
-    radial-gradient(ellipse 180px 32px at 74.4% 100%, rgb(110, 210, 255), transparent),
-    radial-gradient(ellipse 85px 26px at 55% 100%, rgb(50, 165, 220), transparent),
-    radial-gradient(ellipse 74px 32px at 93.9% 0%, rgb(150, 230, 250), transparent),
-    radial-gradient(ellipse 26px 42px at 100% 27.1%, rgb(85, 195, 235), transparent),
-    radial-gradient(ellipse 52px 48px at 100% 27.1%, rgb(65, 180, 245), transparent);
+      ),radial-gradient(ellipse 9px 18px at 2% 68%, rgb(240, 190, 60), transparent),
+    radial-gradient(ellipse 4px 8px at 2% 68%, rgb(255, 210, 90), transparent),
+    radial-gradient(ellipse 59px 9px at 72% -3%, rgb(225, 165, 40), transparent),
+    radial-gradient(ellipse 42px 7px at 74% 100%, rgb(250, 200, 70), transparent),
+    radial-gradient(ellipse 10px 17px at 100% 27%, rgb(255, 225, 120), transparent),
+    radial-gradient(ellipse 10px 18px at 100% 27%, rgb(230, 175, 50), transparent),
+    radial-gradient(ellipse 5px 10px at 100% 27%, rgb(245, 205, 85), transparent),
+    radial-gradient(ellipse 11px 12px at 100% 27%, rgb(215, 155, 35), transparent);
   -webkit-mask:
     conic-gradient(
       from var(--beam-angle-attention),
@@ -84,7 +83,7 @@
   mask-composite: intersect, exclude;
   pointer-events: none;
   z-index: 2;
-  opacity: calc(var(--beam-opacity-attention) * 1.05 * var(--beam-stroke-opacity, 1) * var(--beam-strength, 1));
+  opacity: calc(var(--beam-opacity-attention) * 1.10 * var(--beam-stroke-opacity, 1) * var(--beam-strength, 1));
 
 }
 
@@ -93,45 +92,38 @@
   content: "";
   position: absolute;
   inset: 0;
-  border-radius: 16px;
-  background: radial-gradient(ellipse 63px 36px at 33% -7.4%, rgba(90, 200, 240, 0.45), transparent),
-    radial-gradient(ellipse 54px 32px at 12% -5%, rgba(60, 175, 230, 0.45), transparent),
-    radial-gradient(ellipse 36px 63px at 2.1% 68.3%, rgba(130, 220, 250, 0.45), transparent),
-    radial-gradient(ellipse 18px 32px at 2.1% 68.3%, rgba(70, 190, 215, 0.45), transparent),
-    radial-gradient(ellipse 162px 29px at 74.4% 100%, rgba(110, 210, 255, 0.45), transparent),
-    radial-gradient(ellipse 77px 23px at 55% 100%, rgba(50, 165, 220, 0.45), transparent),
-    radial-gradient(ellipse 67px 29px at 93.9% 0%, rgba(150, 230, 250, 0.45), transparent),
-    radial-gradient(ellipse 23px 38px at 100% 27.1%, rgba(85, 195, 235, 0.45), transparent),
-    radial-gradient(ellipse 47px 43px at 100% 27.1%, rgba(65, 180, 245, 0.45), transparent);
-  box-shadow: inset 0 0 9px 1px rgba(255, 255, 255, 0.27);
-  -webkit-mask-image:
-    conic-gradient(
-      from var(--beam-angle-attention),
-      transparent 0%, transparent 30%,
-      rgba(255, 255, 255, 0.1) 36%, rgba(255, 255, 255, 0.35) 44%,
-      white 52%, white 80%,
-      rgba(255, 255, 255, 0.35) 86%, rgba(255, 255, 255, 0.1) 92%,
-      transparent 95%, transparent 100%
-    ),
-    linear-gradient(white, transparent 28px, transparent calc(100% - 28px), white),
-    linear-gradient(to right, white, transparent 28px, transparent calc(100% - 28px), white);
-  -webkit-mask-composite: source-in, source-over;
-  mask-image:
-    conic-gradient(
-      from var(--beam-angle-attention),
-      transparent 0%, transparent 30%,
-      rgba(255, 255, 255, 0.1) 36%, rgba(255, 255, 255, 0.35) 44%,
-      white 52%, white 80%,
-      rgba(255, 255, 255, 0.35) 86%, rgba(255, 255, 255, 0.1) 92%,
-      transparent 95%, transparent 100%
-    ),
-    linear-gradient(white, transparent 28px, transparent calc(100% - 28px), white),
-    linear-gradient(to right, white, transparent 28px, transparent calc(100% - 28px), white);
-  mask-composite: intersect, add;
+  border-radius: 8px;
+  clip-path: inset(0 round 8px);
+  background: radial-gradient(ellipse 9px 18px at 2% 68%, rgba(255, 215, 100,, 0.5), transparent),
+    radial-gradient(ellipse 4px 8px at 2% 68%, rgba(240, 190, 60,, 0.45), transparent),
+    radial-gradient(ellipse 59px 9px at 72% -3%, rgba(255, 210, 90,, 0.35), transparent),
+    radial-gradient(ellipse 42px 7px at 74% 100%, rgba(225, 165, 40,, 0.35), transparent),
+    radial-gradient(ellipse 10px 17px at 100% 27%, rgba(250, 200, 70,, 0.3), transparent),
+    radial-gradient(ellipse 10px 18px at 100% 27%, rgba(255, 225, 120,, 0.4), transparent),
+    radial-gradient(ellipse 5px 10px at 100% 27%, rgba(230, 175, 50,, 0.3), transparent),
+    radial-gradient(ellipse 11px 12px at 100% 27%, rgba(245, 205, 85,, 0.3), transparent);
+  box-shadow: inset 0 0 5px 1px rgba(255, 255, 255, 0.3);
+  -webkit-mask-image: conic-gradient(
+    from var(--beam-angle-attention),
+    transparent 0%, transparent 22%,
+    rgba(255, 255, 255, 0.12) 28%, rgba(255, 255, 255, 0.4) 36%,
+    white 46%, white 82%,
+    rgba(255, 255, 255, 0.4) 88%, rgba(255, 255, 255, 0.12) 94%,
+    transparent 97%, transparent 100%
+  );
+  -webkit-mask-composite: source-over;
+  mask-image: conic-gradient(
+    from var(--beam-angle-attention),
+    transparent 0%, transparent 22%,
+    rgba(255, 255, 255, 0.12) 28%, rgba(255, 255, 255, 0.4) 36%,
+    white 46%, white 82%,
+    rgba(255, 255, 255, 0.4) 88%, rgba(255, 255, 255, 0.12) 94%,
+    transparent 97%, transparent 100%
+  );
+  mask-composite: add;
   pointer-events: none;
   z-index: 1;
-  opacity: calc(var(--beam-opacity-attention) * 0.36 * var(--beam-inner-opacity, 1) * var(--beam-strength, 1));
-  clip-path: inset(0 round 16px);
+  opacity: calc(var(--beam-opacity-attention) * 0.55 * var(--beam-inner-opacity, 1) * var(--beam-strength, 1));
 
 }
 
@@ -139,8 +131,8 @@
   display: none;
   position: absolute;
   inset: 0;
-  border-radius: 15px;
-  clip-path: inset(0 round 16px);
+  border-radius: 7px;
+  clip-path: inset(0 round 8px);
   background: conic-gradient(
         from var(--beam-angle-attention),
         transparent 0%, transparent 58%,
@@ -161,7 +153,7 @@
   mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   mask-composite: exclude;
   padding: 1px;
-  filter: blur(8px) brightness(1.08) saturate(0.84);
+  filter: blur(8px) brightness(1.05) saturate(0.90);
   pointer-events: none;
   z-index: 3;
   opacity: 0;
@@ -170,7 +162,7 @@
 [data-beam="attention"][data-active] [data-beam-bloom],
 [data-beam="attention"][data-fading] [data-beam-bloom] {
   display: block;
-  opacity: calc(var(--beam-opacity-attention) * 0.58 * var(--beam-bloom-opacity, 1) * var(--beam-strength, 1));
+  opacity: calc(var(--beam-opacity-attention) * 0.65 * var(--beam-bloom-opacity, 1) * var(--beam-strength, 1));
 }
 
 @keyframes beam-spin-attention {

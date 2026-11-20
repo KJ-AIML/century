@@ -180,33 +180,84 @@ try {
     const shot = await send("Page.captureScreenshot", {format: "png", fromSurface: true});
     fs.writeFileSync(path.join(test, name + ".png"), Buffer.from(shot.data, "base64"));
   };
+  const motionCapture = process.argv.includes("--capture-motion");
+  async function recordReview() {
+    const dir = path.join(test, "motion");
+    fs.mkdirSync(dir);
+    const start = Date.now();
+    for (let frame = 0; frame < 54; frame++) {
+      await sleep(Math.max(0, start + frame * 100 - Date.now()));
+      await capture("motion/frame-" + String(frame).padStart(3, "0"));
+    }
+  }
   await until(() => value("!!document.querySelector('.attention-card[data-active]')"), "Show the sample request");
-  assert.equal(await value(`(async () => {
-    const images = [...document.querySelectorAll('#page img.avatar')];
-    await Promise.all(images.map(img => img.decode()));
-    return images.length >= 4 && images.every(img => img.naturalWidth === 300);
-  })()`), true);
+  const mediaMotion = (preference) => send("Emulation.setEmulatedMedia", {
+    features: [{name: "prefers-reduced-motion", value: preference}],
+  });
+  const motionState = (state) => until(
+    () => value("document.documentElement.dataset.motion === " + JSON.stringify(state)), "Apply " + state + " motion preference");
+  await mediaMotion("no-preference");
+  await motionState("on");
+  assert.equal(await value("getComputedStyle(document.documentElement).colorScheme"), "light");
+  assert.equal(await value("document.fonts.ready.then(() => [...document.fonts].some(f => f.family.replaceAll('\"','') === 'Century Geist' && f.status === 'loaded'))"), true);
+  const matricesPainted = () => value(`(() => {
+    const matrices = [...document.querySelectorAll('.channel canvas:not(.signal-previous)')];
+    return matrices.map(c => c.dataset.label).sort().join() === 'REVIEW,RUN,WAIT' && matrices.every(c => {
+      const pixels = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      return c.width > 70 && c.height > 40 && c.dataset.bins.split(',').length === 12 &&
+        pixels.some((v, i) => i % 4 === 3 && v > 225);
+    });
+  })()`);
+  await until(matricesPainted, "Paint all three recorded status displays and their history");
+  const scan = "getComputedStyle(document.querySelector('.channel[data-state=working] .signal-scan')).animationName";
+  assert.equal(await value(scan), "channel-sweep");
+  await clickWhen("[data-act=motion]");
+  await motionState("off");
+  assert.equal(await value(scan), "none");
+  await clickWhen("[data-act=motion]");
+  await motionState("on");
+  await clickWhen(".rail-group summary");
+  assert.equal(await value("document.querySelector('.rail-group').open"), false);
+  await clickWhen(".rail-group summary");
+  const feedRows = () => value("document.querySelectorAll('.updates-list .activity-row').length");
+  const allPosts = await feedRows();
+  await clickWhen("[data-filter=questions]");
+  assert.ok(await feedRows() < allPosts);
+  assert.equal(await value("[...document.querySelectorAll('.updates-list .activity-row')].every(row => row.querySelector('.event-icon.question'))"), true);
+  await clickWhen("[data-filter=all]");
+  assert.equal(await feedRows(), allPosts);
   assert.match(await value("document.querySelector('.request-excerpt').textContent"), /cargo test/);
   assert.match(await value("document.querySelector('.activity-route').textContent"), /Claude.*→.*Grok/);
   await sleep(1300);
   await capture("overview");
-  await send("Emulation.setEmulatedMedia", {features: [{name: "prefers-reduced-motion", value: "reduce"}]});
+  await mediaMotion("reduce");
+  await motionState("off");
   assert.equal(await value("getComputedStyle(document.querySelector('[data-beam]')).animationName"), "none");
+  assert.equal(await value(scan), "none");
   for (const width of [840, 1100]) {
     await send("Emulation.setDeviceMetricsOverride", {width, height: 650, deviceScaleFactor: 1, mobile: false});
     assert.equal(await value(`(() => {
       const page = document.querySelector('#page');
       const button = page.querySelector('.attention-button').getBoundingClientRect();
-      return page.scrollWidth <= page.clientWidth + 1 && button.right <= innerWidth && button.left >= 0;
+      const lenses = [...page.querySelectorAll('.signal-lens')].map(el => el.getBoundingClientRect().top);
+      const rail = document.querySelector('.rail');
+      const root = document.documentElement;
+      return root.scrollHeight <= root.clientHeight + 1 && page.scrollWidth <= page.clientWidth + 1 &&
+        button.right <= innerWidth && button.left >= 0 &&
+        Math.max(...lenses) - Math.min(...lenses) < 2 && rail.scrollWidth <= rail.clientWidth + 1;
     })()`), true, "Overview fits the Windows viewport at " + width + "px");
   }
   await send("Emulation.clearDeviceMetricsOverride");
-  await send("Emulation.setEmulatedMedia", {features: []});
+  await mediaMotion("no-preference");
+  await motionState("on");
   await clickWhen('.updates-list [data-act="task"][data-id="sample-importer"]');
   await until(() => value("document.querySelector('#sheet').open && document.querySelector('#thread')?.innerText.includes('batch importer')"),
     "Open the conversation from the addressed board post");
   await clickWhen('[data-act="close-sheet"]');
+  const recording = motionCapture && recordReview();
+  if (recording) await sleep(1250);
   await clickWhen('[data-act="request"][data-id="sample-approval"]');
+  if (recording) await sleep(1550);
   await clickWhen('[data-act="answer"][data-allow="yes"]');
   await until(
     async () =>
@@ -217,10 +268,22 @@ try {
   );
   await until(() => value("!!document.querySelector('.queue-clear') && !document.querySelector('[data-beam]')"),
     "Clear the attention treatment once the response is delivered");
+  await until(() => value("document.querySelector('.channel[data-id=sample-tests] canvas:not(.signal-previous)')?.dataset.label === 'REVIEW'"),
+    "Show the updated session state after responding");
+  if (recording) await recording;
   await clickWhen('[data-act="nav"][data-view="board"]');
   await until(() => value("document.querySelectorAll('.kanban .column').length === 4"), "Render the task board");
   await until(() => value("document.querySelector('#notice').hidden"), "Finish showing the approval receipt");
   await capture("board");
+  const taskIds = (selector) => value("[...document.querySelectorAll(" + JSON.stringify(selector) + ")].map(el=>el.dataset.id).sort()");
+  const cardIds = await taskIds(".kanban .task-card");
+  await clickWhen('[data-act="board-layout"][data-layout="list"]');
+  assert.deepEqual(await taskIds(".board-list-row"), cardIds);
+  await capture("list");
+  await clickWhen('.board-list-row[data-id="sample-retry"]');
+  await until(() => value("document.querySelector('#sheet').open && !!document.querySelector('[data-form=message]')"), "Open a board conversation from the list");
+  await clickWhen('[data-act="close-sheet"]');
+  await clickWhen('[data-act="board-layout"][data-layout="board"]');
   await clickWhen('[data-act="task"][data-id="sample-retry"]');
   await until(
     () =>
@@ -230,6 +293,7 @@ try {
     "Open the task’s thread",
   );
   await until(() => value("document.querySelector('#thread')?.innerText.includes('deduplicates')"), "Show the peer reply");
+  await value("Promise.all(document.querySelector('#sheet').getAnimations().map(a=>a.finished)).then(()=>true)");
   await capture("conversation");
   await value(
     "(()=>{const f=document.querySelector('[data-form=message]');f.elements.body.value='Native UI message smoke check';f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));f.requestSubmit();})()",

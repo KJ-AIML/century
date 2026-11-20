@@ -3,6 +3,30 @@ use std::sync::Barrier;
 use tempfile::TempDir;
 
 #[test]
+fn signal_snapshot_returns_only_requested_workspace_counts() {
+    let (_dir, store) = fresh();
+    let plain = store.apply("snapshot", json!({})).unwrap();
+    assert!(plain.get("signalLogBins").is_none());
+    let scoped = store
+        .apply("snapshot", json!({"signalWorkspace":"sample"}))
+        .unwrap();
+    let bins = scoped["signalLogBins"].as_array().unwrap();
+    assert_eq!(
+        bins.iter()
+            .map(|b| b["count"].as_i64().unwrap())
+            .sum::<i64>(),
+        4
+    );
+    assert!(bins
+        .iter()
+        .all(|b| b["bucketStart"].as_i64().unwrap() % 300_000 == 0 && b.get("body").is_none()));
+    let other = store
+        .apply("snapshot", json!({"signalWorkspace":"other"}))
+        .unwrap();
+    assert_eq!(other["signalLogBins"], json!([]));
+}
+
+#[test]
 fn handoffs_keep_the_submitted_snapshot_and_retry_only_definite_failures() {
     let (dir, store) = fresh();
     let to = json!({"taskId":"sample-retry","sessionId":"sample-review"});

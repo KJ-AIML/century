@@ -11,7 +11,7 @@ One local Tauri 2 window backed by Rust and SQLite. Open the sample on first lau
 
 ## Record shapes
 
-All responses and payloads use camelCase. Timestamps are Unix milliseconds. Optional foreign keys can be null. All text is plain text. The public `snapshot` returns `{workspaces,sessions,tasks,messages,requests}` arrays. Snapshot messages can contain a recent excerpt for the overview. `task.thread` returns full ordered messages for one task.
+All responses and payloads use camelCase. Timestamps are Unix milliseconds. Optional foreign keys can be null. All text is plain text. The public `snapshot` returns `{workspaces,sessions,tasks,messages,requests}` arrays. Snapshot messages can contain a recent excerpt for the overview. With `signalWorkspace`, the snapshot adds `signalLogBins`, a list of retained transcript counts grouped by session and five-minute bucket in that workspace. `task.thread` returns full ordered messages for one task.
 
 - workspace `{id,name,path,sample:bool}`
 - session `{id,workspaceId,name,provider,mode,status,runId,taskId,locator,updatedAt}`. Providers are `Codex|Claude|Grok|Other`. Modes are `managed|linked|sample`. Status values are `starting|ready|working|waiting|review|offline|unknown|stopped|failed|connected`. A known live native process is shown as **Terminal open**. Reading its exit code supplies its terminal state while Century has its handle.
@@ -24,7 +24,7 @@ All responses and payloads use camelCase. Timestamps are Unix milliseconds. Opti
 
 | op | payload | result |
 | --- | --- | --- |
-| snapshot | {} | snapshot |
+| snapshot | {signalWorkspace?} | snapshot |
 | workspace.pick | {} | selected absolute folder as a string, null on cancellation |
 | workspace.create | {name,path} | workspace |
 | task.create | {workspaceId,title,goal?,stage?} | task |

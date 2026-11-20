@@ -110,7 +110,7 @@ impl Store {
             .map_err(|_| "The local board connection is unavailable.")?;
         let tx = db.transaction_with_behavior(behavior)?;
         let result = match op {
-            "snapshot" => snapshot(&tx)?,
+            "snapshot" => snapshot(&tx, optional(p, "signalWorkspace", 160)?)?,
             "workspace.get" => by_id(&tx, WORKSPACES, required(p, "workspaceId", 160)?)?,
             "workspace.create" => create_workspace(&tx, p)?,
             "task.get" => by_id(&tx, TASKS, required(p, "taskId", 160)?)?,
@@ -302,11 +302,11 @@ fn by_id(db: &Connection, base: &str, id: &str) -> Result<Value> {
         .ok_or_else(|| "The requested record no longer exists.".into())
 }
 
-fn snapshot(db: &Connection) -> Result<Value> {
+fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
     let messages =
         "SELECT id,task_id AS taskId,author,session_id AS sessionId,recipient_id AS recipientId,
         kind,substr(body,1,360) AS body,created_at AS createdAt FROM messages";
-    Ok(json!({
+    let mut data = json!({
         "workspaces": query(db,WORKSPACES,"ORDER BY sample DESC, name COLLATE NOCASE, id",[])?,
         "sessions": query(db,SESSIONS,"ORDER BY updated_at DESC, id",[])?,
         "tasks": query(db,TASKS,"ORDER BY updated_at DESC, id",[])?,
@@ -314,7 +314,19 @@ fn snapshot(db: &Connection) -> Result<Value> {
         "requests": query(db,REQUESTS,"WHERE status IN ('pending','sending') OR rowid IN
             (SELECT rowid FROM requests ORDER BY created_at DESC, rowid DESC LIMIT 100)
             ORDER BY created_at DESC, rowid DESC",[])?,
-    }))
+    });
+    if let Some(workspace) = signal_workspace {
+        // The transcript is already bounded per session. Return counts only,
+        // scoped to the visible checkout and at most twelve bins per session.
+        let bins = "WITH samples AS (
+                SELECT l.session_id, (l.created_at / 300000) * 300000 AS bucket
+                FROM sessions s JOIN logs l ON l.session_id=s.id WHERE s.workspace_id=?1
+            ) SELECT session_id AS sessionId, bucket AS bucketStart, count(*) AS count
+              FROM samples WHERE bucket >= (SELECT max(bucket) FROM samples) - 3300000
+              GROUP BY session_id, bucket ORDER BY session_id, bucket";
+        data["signalLogBins"] = json!(query(db, bins, "", [workspace])?);
+    }
+    Ok(data)
 }
 
 fn workspace_path(raw: &str) -> Result<String> {
