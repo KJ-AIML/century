@@ -1,0 +1,327 @@
+mod process;
+mod protocol;
+
+use process::Process;
+use protocol::{Driver, Failure};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::io::{self, BufRead, BufReader};
+use std::path::Path;
+use std::process::ChildStdin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum RunEvent {
+    Status(String),
+    Text {
+        role: String,
+        body: String,
+    },
+    Approval {
+        key: String,
+        label: String,
+        detail: String,
+    },
+    Resolved {
+        key: String,
+    },
+}
+
+pub type Sink = Arc<dyn Fn(RunEvent) + Send + Sync>;
+type Reply = mpsc::Sender<Result<(), String>>;
+const MAX_FRAME: usize = 16 * 1024 * 1024;
+
+enum Action {
+    Frame(Value),
+    End(String),
+    Send(String, Reply),
+    Answer {
+        key: String,
+        allow: bool,
+        reply: Reply,
+    },
+    Stop(Reply),
+}
+
+struct Run {
+    id: String,
+    inbox: mpsc::SyncSender<Action>,
+    alive: AtomicBool,
+    process: Process,
+}
+
+#[derive(Default)]
+pub struct Runtime {
+    runs: Mutex<HashMap<String, Arc<Run>>>,
+}
+
+impl Runtime {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn start(
+        &self,
+        session_id: &str,
+        run_id: &str,
+        cwd: &Path,
+        db: &Path,
+        sink: Sink,
+    ) -> Result<(), String> {
+        if !cwd.is_absolute() || !cwd.is_dir() {
+            return Err("Select an existing checkout folder for the Codex session.".into());
+        }
+        let mut runs = self
+            .runs
+            .lock()
+            .map_err(|_| "Session registry is unavailable.")?;
+        runs.retain(|_, run| run.alive.load(Ordering::Acquire));
+        if runs.contains_key(session_id) {
+            return Err("This session already has a live Codex connection.".into());
+        }
+        let mut child = process::command(cwd, db, session_id, run_id)?
+            .spawn()
+            .map_err(|e| format!("Could not launch the installed Codex CLI ({e})."))?;
+        let input = child.stdin.take().expect("piped provider stdin");
+        let output = child.stdout.take().expect("piped provider stdout");
+        let mut errors = child.stderr.take().expect("piped provider stderr");
+        let (tx, rx) = mpsc::sync_channel(16);
+        let run = Arc::new(Run {
+            id: run_id.into(),
+            inbox: tx.clone(),
+            alive: AtomicBool::new(true),
+            process: Process::new(child),
+        });
+        let mut driver = Driver::new(input, cwd, sink.clone());
+        if let Err(failure) = driver.initialize() {
+            return Err(match failure {
+                Failure::Connection(s) | Failure::Invalid(s) => s,
+            });
+        }
+        // CLI diagnostics may include private environment details. Drain stderr, store only structured protocol events.
+        thread::Builder::new()
+            .name("century-codex-stderr".into())
+            .spawn(move || {
+                let _ = io::copy(&mut errors, &mut io::sink());
+            })
+            .map_err(|e| e.to_string())?;
+        thread::Builder::new()
+            .name("century-codex-stdout".into())
+            .spawn(move || {
+                let mut reader = BufReader::new(output);
+                let mut frame = Vec::with_capacity(8192);
+                let exit = loop {
+                    match read_frame(&mut reader, &mut frame, MAX_FRAME) {
+                        Ok(false) => break "The Codex process closed its connection.".to_owned(),
+                        Ok(true) => match serde_json::from_slice::<Value>(&frame) {
+                            Ok(value) if relevant(&value) => {
+                                if tx.send(Action::Frame(value)).is_err() {
+                                    return;
+                                }
+                            }
+                            Ok(_) => {}
+                            Err(error) => {
+                                break format!(
+                                    "Codex sent an unreadable protocol message ({error})."
+                                )
+                            }
+                        },
+                        Err(e) => break format!("Could not read a Codex protocol message ({e})."),
+                    }
+                };
+                let _ = tx.send(Action::End(exit));
+            })
+            .map_err(|e| e.to_string())?;
+        let running = run.clone();
+        thread::Builder::new()
+            .name("century-codex-run".into())
+            .spawn(move || drive(rx, &running, driver, sink))
+            .map_err(|e| e.to_string())?;
+        runs.insert(session_id.into(), run);
+        Ok(())
+    }
+
+    fn call(
+        &self,
+        session_id: &str,
+        run_id: &str,
+        make: impl FnOnce(Reply) -> Action,
+    ) -> Result<(), String> {
+        let run = self
+            .runs
+            .lock()
+            .map_err(|_| "Session registry is unavailable.")?
+            .get(session_id)
+            .filter(|run| run.id == run_id && run.alive.load(Ordering::Acquire))
+            .cloned()
+            .ok_or("This Codex run is no longer connected.")?;
+        let (tx, rx) = mpsc::channel();
+        run.inbox
+            .send(make(tx))
+            .map_err(|_| "This Codex run has closed.")?;
+        rx.recv()
+            .map_err(|_| "The Codex connection closed before confirming delivery.")?
+    }
+
+    pub fn send(&self, session_id: &str, run_id: &str, text: &str) -> Result<(), String> {
+        self.call(session_id, run_id, |reply| {
+            Action::Send(text.to_owned(), reply)
+        })
+    }
+
+    pub fn answer(
+        &self,
+        session_id: &str,
+        run_id: &str,
+        key: &str,
+        allow: bool,
+    ) -> Result<(), String> {
+        self.call(session_id, run_id, |reply| Action::Answer {
+            key: key.into(),
+            allow,
+            reply,
+        })
+    }
+
+    pub fn stop(&self, session_id: &str, run_id: &str) -> Result<(), String> {
+        self.call(session_id, run_id, Action::Stop)
+    }
+}
+
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        if let Ok(runs) = self.runs.get_mut() {
+            for run in runs.values() {
+                run.alive.store(false, Ordering::Release);
+                run.process.terminate();
+            }
+        }
+    }
+}
+
+fn relevant(frame: &Value) -> bool {
+    frame.get("id").is_some()
+        || matches!(
+            frame["method"].as_str(),
+            Some(
+                "serverRequest/resolved"
+                    | "turn/started"
+                    | "turn/completed"
+                    | "item/started"
+                    | "item/completed"
+                    | "error"
+            )
+        )
+}
+
+fn read_frame(reader: &mut impl BufRead, frame: &mut Vec<u8>, limit: usize) -> io::Result<bool> {
+    frame.clear();
+    loop {
+        let chunk = reader.fill_buf()?;
+        if chunk.is_empty() {
+            return Ok(!frame.is_empty());
+        }
+        let end = chunk.iter().position(|&b| b == b'\n');
+        let count = end.unwrap_or(chunk.len());
+        if count > limit.saturating_sub(frame.len()) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "protocol frame exceeded its size limit",
+            ));
+        }
+        frame.extend_from_slice(&chunk[..count]);
+        reader.consume(count + usize::from(end.is_some()));
+        if end.is_some() {
+            if frame.iter().all(u8::is_ascii_whitespace) {
+                frame.clear();
+                continue;
+            }
+            return Ok(true);
+        }
+    }
+}
+
+fn drive(rx: mpsc::Receiver<Action>, run: &Run, mut driver: Driver<ChildStdin>, sink: Sink) {
+    let start = Instant::now();
+    let mut stop_reply = None;
+    let (status, explanation) = loop {
+        let action = if driver.thread.is_none() {
+            let Some(left) = Duration::from_secs(45).checked_sub(start.elapsed()) else {
+                break (
+                    "failed",
+                    Some("Codex did not finish opening the thread within 45 seconds.".to_owned()),
+                );
+            };
+            match rx.recv_timeout(left) {
+                Ok(action) => action,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    break (
+                        "failed",
+                        Some("Codex did not finish opening the thread within 45 seconds.".into()),
+                    )
+                }
+                Err(_) => break ("offline", None),
+            }
+        } else {
+            match rx.recv() {
+                Ok(action) => action,
+                Err(_) => break ("offline", None),
+            }
+        };
+        let (result, reply) = match action {
+            Action::Frame(frame) => (driver.receive(frame), None),
+            Action::Send(text, reply) => (driver.send(&text), Some(reply)),
+            Action::Answer { key, allow, reply } => (driver.answer(&key, allow), Some(reply)),
+            Action::Stop(reply) => {
+                stop_reply = Some(reply);
+                break ("stopped", None);
+            }
+            Action::End(reason) => {
+                break (
+                    if driver.thread.is_none() {
+                        "failed"
+                    } else {
+                        "offline"
+                    },
+                    Some(reason),
+                )
+            }
+        };
+        match result {
+            Ok(()) => {
+                if let Some(reply) = reply {
+                    let _ = reply.send(Ok(()));
+                }
+            }
+            Err(Failure::Invalid(message)) => {
+                if let Some(reply) = reply {
+                    let _ = reply.send(Err(message));
+                }
+            }
+            Err(Failure::Connection(message)) => {
+                if let Some(reply) = reply {
+                    let _ = reply.send(Err(message.clone()));
+                }
+                break ("failed", Some(message));
+            }
+        }
+    };
+    run.alive.store(false, Ordering::Release);
+    run.process.terminate();
+    if let Some(body) = explanation {
+        sink(RunEvent::Text {
+            role: "system".into(),
+            body,
+        });
+    }
+    sink(RunEvent::Status(status.into()));
+    if let Some(reply) = stop_reply {
+        let _ = reply.send(Ok(()));
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,232 @@
+use super::*;
+use serde_json::json;
+use std::io::{Cursor, Write};
+
+#[derive(Clone, Default)]
+struct Wire(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Wire {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+struct Fixture {
+    driver: Driver<Wire>,
+    wire: Wire,
+    events: Arc<Mutex<Vec<RunEvent>>>,
+}
+
+impl Fixture {
+    fn new(thread_id: &str) -> Self {
+        let wire = Wire::default();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let event_log = events.clone();
+        let mut driver = Driver::new(
+            wire.clone(),
+            Path::new("sample"),
+            Arc::new(move |event| event_log.lock().unwrap().push(event)),
+        );
+        driver.initialize().unwrap();
+        driver
+            .receive(json!({"id":"century/initialize","result":{"userAgent":"mock"}}))
+            .unwrap();
+        driver
+            .receive(json!({"id":"century/thread","result":{"thread":{"id":thread_id}}}))
+            .unwrap();
+        Self {
+            driver,
+            wire,
+            events,
+        }
+    }
+
+    fn frames(&self) -> Vec<Value> {
+        serde_json::Deserializer::from_slice(&self.wire.0.lock().unwrap())
+            .into_iter::<Value>()
+            .map(Result::unwrap)
+            .collect()
+    }
+
+    fn start_turn(&mut self, turn_id: &str) {
+        self.driver
+            .send("Inspect the shared working copy.")
+            .unwrap();
+        self.driver
+            .receive(json!({"id":"century/turn/1","result":{"turn":{"id":turn_id}}}))
+            .unwrap();
+    }
+
+    fn approval(&mut self, id: Value, thread: &str, turn: &str) {
+        self.driver
+            .receive(
+                json!({"id":id,"method":"item/commandExecution/requestApproval","params":{
+            "threadId":thread,"turnId":turn,"itemId":"cmd","command":"cargo test"}}),
+            )
+            .unwrap();
+    }
+}
+
+#[test]
+fn initialize_preserves_provider_settings_and_gives_access_to_the_board() {
+    let fixture = Fixture::new("thread-a");
+    let frames = fixture.frames();
+    assert_eq!(frames[0]["method"], "initialize");
+    assert_eq!(frames[1]["method"], "initialized");
+    assert_eq!(frames[2]["method"], "thread/start");
+    assert_eq!(frames[2]["params"]["cwd"], "sample");
+    assert!(frames[2]["params"]["developerInstructions"]
+        .as_str()
+        .unwrap()
+        .contains("century-board inbox"));
+    assert!(frames[2]["params"].get("approvalPolicy").is_none());
+    assert!(frames[2]["params"].get("sandbox").is_none());
+}
+
+#[test]
+fn two_sessions_reusing_request_ids_receive_only_their_own_one_time_answers() {
+    let mut a = Fixture::new("thread-a");
+    let mut b = Fixture::new("thread-b");
+    a.start_turn("a1");
+    b.start_turn("b1");
+    a.approval(json!(7), "thread-a", "a1");
+    a.approval(json!(7), "thread-a", "a1");
+    b.approval(json!("7"), "thread-b", "b1");
+    assert!(a.driver.answer("\"7\"", true).is_err());
+    assert!(b.driver.answer("7", true).is_err());
+    a.driver.answer("7", true).unwrap();
+    assert!(a.driver.answer("7", false).is_err());
+    b.driver.answer("\"7\"", false).unwrap();
+    assert_eq!(
+        a.frames().last().unwrap(),
+        &json!({"id":7,"result":{"decision":"accept"}})
+    );
+    assert_eq!(
+        b.frames().last().unwrap(),
+        &json!({"id":"7","result":{"decision":"decline"}})
+    );
+    assert_eq!(
+        a.events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| matches!(e, RunEvent::Approval { .. }))
+            .count(),
+        1
+    );
+    a.driver.receive(json!({"method":"serverRequest/resolved","params":{"threadId":"thread-a","requestId":7}})).unwrap();
+    assert!(a
+        .events
+        .lock()
+        .unwrap()
+        .contains(&RunEvent::Resolved { key: "7".into() }));
+    assert!(!b
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|e| matches!(e, RunEvent::Resolved { .. })));
+    assert!(a.driver.answer("7", true).is_err());
+}
+
+#[test]
+fn mismatched_turn_cannot_raise_a_prompt_or_finish_active_work() {
+    let mut fixture = Fixture::new("thread");
+    fixture.start_turn("current");
+    fixture.approval(json!(9), "thread", "stale-turn");
+    assert!(fixture.frames().last().unwrap().get("error").is_some());
+    fixture.driver.receive(json!({"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"stale-turn","status":"completed"}}})).unwrap();
+    assert!(fixture.driver.send("still busy").is_err());
+    assert!(!fixture
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|e| matches!(e, RunEvent::Approval { .. })));
+    assert!(Runtime::new()
+        .answer("session", "old-run", "9", true)
+        .is_err());
+}
+
+#[test]
+fn turn_completion_publishes_final_text_once_and_allows_next_turn() {
+    let mut fixture = Fixture::new("thread");
+    fixture.start_turn("first");
+    let item = json!({"id":"m","type":"agentMessage","text":"One queued job remains."});
+    fixture.driver.receive(json!({"method":"item/completed","params":{"threadId":"thread","turnId":"first","item":item}})).unwrap();
+    fixture.driver.receive(json!({"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"first","status":"completed","items":[item]}}})).unwrap();
+    assert_eq!(
+        fixture
+            .events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| matches!(e,RunEvent::Text{role,..} if role == "agent"))
+            .count(),
+        1
+    );
+    assert!(fixture
+        .events
+        .lock()
+        .unwrap()
+        .contains(&RunEvent::Status("review".into())));
+    fixture.driver.send("Continue from the result.").unwrap();
+    assert_eq!(fixture.frames().last().unwrap()["method"], "turn/start");
+}
+
+#[test]
+fn frames_and_multibyte_text_remain_bounded() {
+    let mut data = BufReader::with_capacity(3, Cursor::new(b"\n  \nhello\r\nabcdefghij"));
+    let mut frame = Vec::new();
+    assert!(read_frame(&mut data, &mut frame, 7).unwrap());
+    assert_eq!(frame, b"hello\r");
+    assert!(read_frame(&mut data, &mut frame, 7).is_err());
+    assert_eq!(protocol::bounded("abc🧑", 4), "abc…");
+}
+
+// Opt in explicitly on a machine with Codex CLI installed. Uses an empty temporary provider
+// profile and private stdio. No thread or model turn is created by this handshake.
+#[test]
+#[ignore = "requires an installed Codex CLI"]
+fn installed_cli_negotiates_private_stdio() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut cmd = process::command(
+        temp.path(),
+        &temp.path().join("board.sqlite3"),
+        "check-session",
+        "check-run",
+    )
+    .unwrap();
+    cmd.env("CODEX_HOME", temp.path())
+        .env_remove("OPENAI_API_KEY")
+        .env_remove("CODEX_API_KEY");
+    let mut child = cmd.spawn().unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let mut stderr = child.stderr.take().unwrap();
+    let owned = Process::new(child);
+    let _drain = thread::spawn(move || io::copy(&mut stderr, &mut io::sink()));
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut reader = BufReader::new(stdout);
+        let mut line = Vec::new();
+        while matches!(read_frame(&mut reader, &mut line, MAX_FRAME), Ok(true)) {
+            if let Ok(data) = serde_json::from_slice::<Value>(&line) {
+                if data["id"] == "hello" {
+                    let _ = tx.send(data);
+                    break;
+                }
+            }
+        }
+    });
+    writeln!(input,"{}",json!({"id":"hello","method":"initialize","params":{"clientInfo":{"name":"century_test","version":"0.1"}}})).unwrap();
+    input.flush().unwrap();
+    let response = rx.recv_timeout(Duration::from_secs(20));
+    drop(input);
+    owned.terminate();
+    assert!(response.unwrap()["result"]["userAgent"].is_string());
+}
