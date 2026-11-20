@@ -1,0 +1,293 @@
+// Each card owns a resident screen. Only the visible screen reads from its PTY.
+const terminals = new Map();
+let selected, dock, restore, tabStrip, screens, caption, status, end, cancelEnd, restart;
+let confirming = false;
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+
+function button(label, action) {
+  const node = element("button", "terminal-control", label);
+  node.type = "button";
+  node.dataset.terminalAction = action;
+  return node;
+}
+
+function createDock() {
+  if (dock) return;
+  dock = element("dialog", "terminal-dock");
+  dock.id = "terminal-dock";
+  dock.setAttribute("aria-labelledby", "terminal-heading");
+  const header = element("header", "terminal-header");
+  const identity = element("div", "terminal-identity");
+  const name = element("strong", "", "Terminal");
+  name.id = "terminal-heading";
+  caption = element("span", "terminal-context");
+  identity.append(name, caption);
+  const actions = element("div", "terminal-actions");
+  status = element("span", "terminal-status");
+  status.setAttribute("role", "status");
+  restart = button("Start new shell", "restart");
+  cancelEnd = button("Cancel", "cancel-end");
+  end = button("End shell", "end");
+  const hide = button("Minimize", "minimize");
+  actions.append(status, restart, cancelEnd, end, hide);
+  header.append(identity, actions);
+  tabStrip = element("div", "terminal-tabs");
+  tabStrip.setAttribute("role", "tablist");
+  tabStrip.setAttribute("aria-label", "Task terminals");
+  screens = element("div", "terminal-screens");
+  dock.append(header, tabStrip, screens);
+  restore = button("Terminals", "restore");
+  restore.className = "terminal-restore";
+  restore.hidden = true;
+  document.body.append(dock, restore);
+  restore.addEventListener("click", () => selected && show(selected));
+  hide.addEventListener("click", () => dock.close());
+  cancelEnd.addEventListener("click", () => { confirming = false; controls(); });
+  end.addEventListener("click", () => {
+    if (!selected || selected.closing) return;
+    if (confirming || selected.exited || selected.failed) { void closeTab(selected); return; }
+    confirming = true;
+    controls();
+    cancelEnd.focus();
+  });
+  restart.addEventListener("click", async () => {
+    const old = selected;
+    if (old && await closeTab(old)) void openTaskTerminal(old.options);
+  });
+  dock.addEventListener("cancel", event => {
+    event.preventDefault();
+    if (!event.target.closest?.(".xterm") && !screens.contains(document.activeElement)) dock.close();
+  });
+  dock.addEventListener("keydown", event => event.stopPropagation());
+  dock.addEventListener("click", event => {
+    if (event.target !== dock) return;
+    const rect = dock.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dock.close();
+  });
+  dock.addEventListener("close", () => {
+    if (dock.open) return;
+    confirming = false;
+    clearTimeout(selected?.timer);
+    controls();
+  });
+  new ResizeObserver(() => fitScreen(selected)).observe(screens);
+  new MutationObserver(() => {
+    for (const row of terminals.values()) row.xterm.options.theme = colors();
+  }).observe(document.documentElement, {attributes:true, attributeFilter:["data-theme"]});
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && dock.open && selected) scheduleRead(selected, 0);
+  });
+}
+
+function colors() {
+  const style = getComputedStyle(document.documentElement);
+  const color = name => style.getPropertyValue("--" + name).trim();
+  return {background:color("inset"), foreground:color("text"), cursor:color("accent"),
+    cursorAccent:color("bg"), selectionBackground:color("selected")};
+}
+
+function controls() {
+  if (!dock) return;
+  const row = selected;
+  restore.hidden = dock.open || terminals.size === 0;
+  restore.textContent = terminals.size === 1 ? "Terminal · " + (row?.options.title || "Task") : "Terminals · " + terminals.size;
+  if (!row) return;
+  const label = row.error || (row.closing ? "Closing…" : row.exited ? "Shell exited" : row.id ? "Connected" : "Starting…");
+  status.textContent = label;
+  status.title = label;
+  dock.dataset.terminalState = row.failed ? "failed" : row.exited ? "exited" : row.id ? "running" : "starting";
+  end.textContent = confirming ? "End this shell" : row.exited || row.failed ? "Close tab" : "End shell";
+  end.disabled = row.closing || (!row.id && !row.failed);
+  cancelEnd.hidden = !confirming;
+  restart.hidden = !(row.exited || row.failed) || confirming;
+  restart.disabled = row.closing;
+}
+
+function renderTabs() {
+  const buttons = [];
+  for (const row of terminals.values()) {
+    const tab = button(row.options.title, "select");
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-selected", String(row === selected));
+    tab.setAttribute("aria-controls", row.host.id);
+    tab.title = row.options.workspaceName + " / " + row.options.title;
+    tab.tabIndex = row === selected ? 0 : -1;
+    tab.dataset.terminalTask = row.options.taskId;
+    tab.addEventListener("click", () => show(row));
+    tab.addEventListener("keydown", event => {
+      const tabs = [...terminals.values()];
+      const offset = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+      if (!offset) return;
+      event.preventDefault();
+      show(tabs[(tabs.indexOf(row) + offset + tabs.length) % tabs.length], false);
+      tabStrip.querySelector('[aria-selected="true"]')?.focus();
+    });
+    buttons.push(tab);
+  }
+  tabStrip.replaceChildren(...buttons);
+}
+
+function show(row, focus = true) {
+  clearTimeout(selected?.timer);
+  selected = row;
+  confirming = false;
+  for (const item of terminals.values()) item.host.hidden = item !== row;
+  dock.dataset.terminalTask = row.options.taskId;
+  caption.textContent = row.options.workspaceName + " / " + row.options.title;
+  renderTabs();
+  if (!dock.open) dock.showModal();
+  if (!row.xterm.element) row.xterm.open(row.host);
+  fitScreen(row);
+  controls();
+  if (focus) row.xterm.focus();
+  scheduleRead(row, 0);
+}
+
+function fitScreen(row) {
+  if (!row || !dock?.open || !row.xterm.element || !row.host.clientWidth || row.host.hidden) return;
+  const size = row.fit.proposeDimensions();
+  if (!size || !Number.isFinite(size.cols) || !Number.isFinite(size.rows)) return;
+  const cols = Math.max(20, Math.min(300, size.cols));
+  const rows = Math.max(5, Math.min(150, size.rows));
+  if (cols !== row.xterm.cols || rows !== row.xterm.rows) row.xterm.resize(cols, rows);
+  if (row.id && !row.exited && !row.closing) void resizeNative(row);
+}
+
+async function resizeNative(row) {
+  if (row.resizing) return;
+  row.resizing = true;
+  try {
+    while (row.id && !row.closing && !row.exited) {
+      const {cols, rows} = row.xterm;
+      if (row.lastCols === cols && row.lastRows === rows) break;
+      await row.options.invoke("terminal.resize", {terminalId:row.id, cols, rows});
+      row.lastCols = cols;
+      row.lastRows = rows;
+    }
+  } catch (err) {
+    if (!row.closing && !row.exited) updateError(row, err);
+  } finally { row.resizing = false; }
+}
+
+function updateError(row, err) {
+  row.error = typeof err === "string" ? err : err?.message || "The terminal connection was interrupted.";
+  if (row === selected) controls();
+}
+
+function scheduleRead(row, delay) {
+  clearTimeout(row.timer);
+  if (!row.id || row.exited || row.closing || !dock.open || row !== selected || document.hidden) return;
+  row.timer = setTimeout(() => void readScreen(row), delay);
+}
+
+async function readScreen(row) {
+  if (row.reading || row.closing || row !== selected || !dock.open || document.hidden) return;
+  row.reading = true;
+  let delay = 140;
+  try {
+    const result = await row.options.invoke("terminal.read", {terminalId:row.id, after:row.cursor});
+    if (row.closing || terminals.get(row.options.taskId) !== row) return;
+    if (result.truncated) {
+      row.xterm.reset();
+      row.xterm.writeln("[Older terminal output has scrolled out of the buffer.]");
+    }
+    if (result.data) {
+      const data = Uint8Array.from(atob(result.data), c => c.charCodeAt(0));
+      await new Promise(done => row.xterm.write(data, done));
+      delay = 12;
+    }
+    row.cursor = result.next;
+    row.exited = result.exited;
+    row.error = "";
+    if (row.exited) row.xterm.options.disableStdin = true;
+    if (row === selected) controls();
+  } catch (err) {
+    if (!row.closing) updateError(row, err);
+    delay = 1000;
+  } finally {
+    row.reading = false;
+    scheduleRead(row, delay);
+  }
+}
+
+function sendKeys(row, data) {
+  if (!row.id || row.exited || row.closing) return;
+  row.input = row.input.then(async () => {
+    for (let start = 0; start < data.length;) {
+      if (row.closing || row.exited) return;
+      let end = Math.min(start + 4096, data.length);
+      if (end < data.length && /[\uD800-\uDBFF]/.test(data[end - 1])) end--;
+      await row.options.invoke("terminal.write", {terminalId:row.id, data:data.slice(start, end)});
+      start = end;
+    }
+    scheduleRead(row, 0);
+  }).catch(err => { if (!row.closing) updateError(row, err); });
+}
+
+async function closeTab(row) {
+  if (row.closing) return false;
+  row.closing = true;
+  controls();
+  clearTimeout(row.timer);
+  try {
+    if (row.id) await row.options.invoke("terminal.close", {terminalId:row.id});
+  } catch (err) {
+    row.closing = false;
+    updateError(row, err);
+    scheduleRead(row, 0);
+    return false;
+  }
+  terminals.delete(row.options.taskId);
+  row.xterm.dispose();
+  row.host.remove();
+  if (selected === row) selected = [...terminals.values()].at(-1);
+  if (selected) show(selected);
+  else { dock.close(); controls(); }
+  return true;
+}
+
+export async function openTaskTerminal(options) {
+  const {taskId, title, invoke, onError} = options;
+  createDock();
+  const existing = terminals.get(taskId);
+  if (existing) { show(existing); return; }
+  if (!window.Terminal || !window.FitAddon?.FitAddon) {
+    onError?.("The bundled terminal renderer could not be loaded.");
+    return;
+  }
+  const host = element("div", "terminal-screen");
+  host.id = "terminal-screen-" + taskId;
+  host.setAttribute("role", "tabpanel");
+  host.setAttribute("aria-label", title + " PowerShell");
+  screens.append(host);
+  const xterm = new window.Terminal({cols:80, rows:24, cursorBlink:!matchMedia("(prefers-reduced-motion: reduce)").matches,
+    fontFamily:'"Century Mono", Consolas, monospace', fontSize:13, scrollback:2000, theme:colors(),
+    screenReaderMode:true, disableStdin:true, allowProposedApi:false});
+  const fit = new window.FitAddon.FitAddon();
+  xterm.loadAddon(fit);
+  const row = {options, xterm, fit, host, cursor:0, input:Promise.resolve(), id:null, error:""};
+  terminals.set(taskId, row);
+  xterm.onData(data => sendKeys(row, data));
+  show(row);
+  try {
+    const {cols, rows} = xterm;
+    const run = await invoke("terminal.open", {taskId, cols, rows});
+    if (run.taskId !== taskId || !run.terminalId) throw Error("Century could not identify this task’s shell.");
+    row.id = run.terminalId;
+    row.lastCols = cols;
+    row.lastRows = rows;
+    xterm.options.disableStdin = false;
+    if (row === selected && dock.open) { fitScreen(row); xterm.focus(); }
+    scheduleRead(row, 0);
+  } catch (err) {
+    row.failed = true;
+    updateError(row, err);
+  }
+  if (row === selected) controls();
+}

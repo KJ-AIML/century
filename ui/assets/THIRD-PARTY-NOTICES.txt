@@ -38,3 +38,10 @@ and JetBrains Mono by the JetBrains Mono Project Authors. Both fonts use the
 SIL Open Font License, Version 1.1. The full notices are in Geist-OFL.txt
 and JetBrains-Mono-OFL.txt, under ui/assets/fonts in the source and under
 licenses in the portable distribution.
+
+xterm.js 6.0.0 and @xterm/addon-fit 0.11.0
+
+Century embeds the two MIT-licensed browser distributions from
+https://github.com/xtermjs/xterm.js as offline terminal assets. Their
+notices are in ui/assets/xterm/XTERM-LICENSE.txt and FIT-LICENSE.txt
+in the source and under licenses in the portable distribution.
