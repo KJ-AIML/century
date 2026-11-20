@@ -78,7 +78,10 @@ mod platform {
         Ok(words)
     }
 
-    fn environment_block(db: &Path, session: &str, run: &str) -> Result<Vec<u16>, String> {
+    pub(crate) fn board_environment(
+        db: &Path,
+        identity: &[(&str, Option<&str>)],
+    ) -> Result<Vec<u16>, String> {
         let app =
             env::current_exe().map_err(|e| format!("Cannot locate Century's executable: {e}"))?;
         let bin_dir = app
@@ -89,19 +92,22 @@ mod platform {
             path.push(";");
             path.push(inherited);
         }
-        let additions = [
-            ("PATH", path),
-            ("CENTURY_BOARD_DB", db.as_os_str().to_owned()),
-            ("CENTURY_SESSION_ID", OsString::from(session)),
-            ("CENTURY_RUN_ID", OsString::from(run)),
+        let mut additions = vec![
+            ("PATH", Some(path)),
+            ("CENTURY_BOARD_DB", Some(db.as_os_str().to_owned())),
         ];
+        for &(name, value) in identity {
+            additions.push((name, value.map(OsString::from)));
+        }
         let mut entries: Vec<(Vec<u16>, Vec<u16>)> = env::vars_os()
             .map(|(key, value)| (key.encode_wide().collect(), value.encode_wide().collect()))
             .collect();
         for (name, value) in additions {
             let key: Vec<_> = name.encode_utf16().collect();
             entries.retain(|(old, _)| compare_names(old, &key) != Ordering::Equal);
-            entries.push((key, wide(&value)?));
+            if let Some(value) = value {
+                entries.push((key, wide(&value)?));
+            }
         }
         entries.sort_unstable_by(|(left, _), (right, _)| compare_names(left, right));
         let mut block = Vec::new();
@@ -153,7 +159,13 @@ mod platform {
         app.push(0);
         let mut folder = wide(cwd.as_os_str())?;
         folder.push(0);
-        let environment = environment_block(db, session, run)?;
+        let environment = board_environment(
+            db,
+            &[
+                ("CENTURY_SESSION_ID", Some(session)),
+                ("CENTURY_RUN_ID", Some(run)),
+            ],
+        )?;
         let startup = STARTUPINFOW {
             cb: std::mem::size_of::<STARTUPINFOW>() as u32,
             ..STARTUPINFOW::default()
@@ -227,6 +239,8 @@ mod platform {
     }
 }
 
+#[cfg(windows)]
+pub(crate) use platform::board_environment;
 pub use platform::NativeChild;
 
 pub fn start(

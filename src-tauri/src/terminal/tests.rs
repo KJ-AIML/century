@@ -1,0 +1,271 @@
+use super::*;
+
+#[test]
+fn reads_evicted_bytes_in_bounded_batches_and_preserves_split_utf8() {
+    let mut output = Output::default();
+    let stream: Vec<_> = (0..OUTPUT_HISTORY + 23).map(|i| (i % 251) as u8).collect();
+    output.append(&stream);
+    let first = output.read(0).unwrap();
+    assert_eq!(first["truncated"], true);
+    assert_eq!(first["next"], (23 + READ_BATCH) as u64);
+    assert_eq!(
+        STANDARD.decode(first["data"].as_str().unwrap()).unwrap(),
+        stream[23..23 + READ_BATCH]
+    );
+    let end = output.end;
+    let bytes = "🍊".as_bytes();
+    output.append(&bytes[..2]);
+    let left = output.read(end).unwrap();
+    assert_eq!(
+        STANDARD.decode(left["data"].as_str().unwrap()).unwrap(),
+        bytes[..2]
+    );
+    output.append(&bytes[2..]);
+    output.eof = true;
+    assert_eq!(output.read(23).unwrap()["exited"], false);
+    let right = output.read(left["next"].as_u64().unwrap()).unwrap();
+    assert_eq!(
+        STANDARD.decode(right["data"].as_str().unwrap()).unwrap(),
+        bytes[2..]
+    );
+    assert_eq!(right["exited"], true);
+    assert!(output.read(output.end + 1).is_err());
+}
+
+#[cfg(windows)]
+mod conpty {
+    use super::*;
+    use crate::{controller::Controller, store::Store};
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
+    };
+
+    struct Client {
+        id: String,
+        cursor: u64,
+        bytes: Vec<u8>,
+        exited: bool,
+    }
+
+    impl Client {
+        fn open(core: &Controller, task: &str) -> Self {
+            let opened = core
+                .dispatch(
+                    "terminal.open",
+                    json!({"taskId":task,"cols":215,"rows":37,"path":"C:\\"}),
+                )
+                .unwrap();
+            assert_eq!(opened["taskId"], task);
+            Self {
+                id: opened["terminalId"].as_str().unwrap().into(),
+                cursor: 0,
+                bytes: Vec::new(),
+                exited: false,
+            }
+        }
+
+        fn send(&self, core: &Controller, input: &str) {
+            core.dispatch("terminal.write", json!({"terminalId":self.id,"data":input}))
+                .unwrap();
+        }
+
+        fn wait(&mut self, core: &Controller, needle: &str, exit: bool) -> String {
+            let limit = Instant::now() + Duration::from_secs(18);
+            loop {
+                let reply = core
+                    .dispatch(
+                        "terminal.read",
+                        json!({"terminalId":self.id,"after":self.cursor}),
+                    )
+                    .unwrap();
+                assert_eq!(reply["truncated"], false);
+                let chunk = STANDARD.decode(reply["data"].as_str().unwrap()).unwrap();
+                self.cursor = reply["next"].as_u64().unwrap();
+                let old_len = self.bytes.len();
+                self.bytes.extend_from_slice(&chunk);
+                self.exited = reply["exited"].as_bool().unwrap();
+                // This fixture stands in for xterm's normal response to a cursor-position query.
+                if !self.exited
+                    && self.bytes[old_len.saturating_sub(3)..]
+                        .windows(4)
+                        .any(|part| part == b"\x1b[6n")
+                {
+                    self.send(core, "\x1b[1;1R");
+                }
+                let transcript = String::from_utf8_lossy(&self.bytes);
+                if transcript.contains(needle) && (!exit || self.exited) {
+                    return transcript.into_owned();
+                }
+                assert!(
+                    Instant::now() < limit && !self.exited,
+                    "Missing {needle:?}; exited={}: {transcript:?}",
+                    self.exited
+                );
+                std::thread::sleep(Duration::from_millis(30));
+            }
+        }
+    }
+
+    #[test]
+    fn real_powershell_tasks_keep_folders_input_size_and_descendants_separate() {
+        let temp = tempfile::tempdir().unwrap();
+        let db = temp.path().join("isolated board.sqlite");
+        let changes = Arc::new(AtomicUsize::new(0));
+        let events = changes.clone();
+        let core = Controller::new(
+            Store::open(&db).unwrap(),
+            db.clone(),
+            Arc::new(move || {
+                events.fetch_add(1, Ordering::Relaxed);
+            }),
+        )
+        .unwrap();
+        let make_task = |name: &str| {
+            let path = temp.path().join(name);
+            std::fs::create_dir(&path).unwrap();
+            let project = core
+                .dispatch("workspace.create", json!({"path":path,"name":name}))
+                .unwrap();
+            let task = core
+                .dispatch(
+                    "task.create",
+                    json!({"workspaceId":project["id"],"title":name}),
+                )
+                .unwrap();
+            task["id"].as_str().unwrap().to_owned()
+        };
+        let left_task = make_task("folder one");
+        let right_task = make_task("folder-สอง");
+        let missing_task = make_task("folder removed during test");
+        std::fs::remove_dir(temp.path().join("folder removed during test")).unwrap();
+        let before = changes.load(Ordering::Relaxed);
+        assert!(core
+            .dispatch(
+                "terminal.open",
+                json!({"taskId":missing_task,"cols":80,"rows":24})
+            )
+            .is_err());
+        assert!(core
+            .dispatch(
+                "terminal.open",
+                json!({"taskId":"sample-retry","cols":80,"rows":24})
+            )
+            .is_err());
+        assert!(core
+            .dispatch(
+                "terminal.open",
+                json!({"taskId":"unknown-task","cols":80,"rows":24})
+            )
+            .is_err());
+        let mut left = Client::open(&core, &left_task);
+        let mut right = Client::open(&core, &right_task);
+        assert_ne!(left.id, right.id);
+        assert_eq!(left.id, Client::open(&core, &left_task).id);
+        left.wait(&core, "> ", false);
+        right.wait(&core, "> ", false);
+        let where_am_i = "Write-Output ('PTY-' + 'CWD=' + (Get-Item (Get-Location)).Name)\r";
+        left.send(&core, where_am_i);
+        right.send(&core, where_am_i);
+        left.wait(&core, "PTY-CWD=folder one", false);
+        right.wait(&core, "PTY-CWD=folder-สอง", false);
+        right.send(&core, "Write-Output ('KEY-' + 'IN=' + 'พร้อม')\r");
+        right.wait(&core, "KEY-IN=พร้อม", false);
+
+        core.dispatch(
+            "terminal.resize",
+            json!({"terminalId":left.id,"cols":117,"rows":29}),
+        )
+        .unwrap();
+        left.send(&core, "Write-Output ('SIZE-' + 'NOW=' + [Console]::WindowWidth + 'x' + [Console]::WindowHeight)\r");
+        left.wait(&core, "SIZE-NOW=117x29", false);
+        right.send(&core, "Write-Output ('SIZE-' + 'NOW=' + [Console]::WindowWidth + 'x' + [Console]::WindowHeight)\r");
+        right.wait(&core, "SIZE-NOW=215x37", false);
+
+        left.send(
+            &core,
+            "Write-Output ('TASK-' + 'ID=' + $env:CENTURY_TASK_ID)\r",
+        );
+        left.wait(&core, &format!("TASK-ID={left_task}"), false);
+        right.send(
+            &core,
+            "Write-Output ('TASK-' + 'ID=' + $env:CENTURY_TASK_ID)\r",
+        );
+        right.wait(&core, &format!("TASK-ID={right_task}"), false);
+        left.send(
+            &core,
+            "Write-Output ('DB-' + 'FILE=' + $env:CENTURY_BOARD_DB)\r",
+        );
+        left.wait(&core, &format!("DB-FILE={}", db.display()), false);
+        let exe = std::env::current_exe().unwrap();
+        // The complete path can wrap, so print a Boolean comparison with the expected directory.
+        let expected = exe
+            .parent()
+            .unwrap()
+            .display()
+            .to_string()
+            .replace('\'', "''");
+        left.send(
+            &core,
+            &format!(
+                "Write-Output ('BIN-' + 'FIRST=' + ($env:PATH.Split(';')[0] -eq '{expected}'))\r"
+            ),
+        );
+        left.wait(&core, "BIN-FIRST=True", false);
+        left.send(&core, "Write-Output ('AGENT-' + 'EMPTY=' + (!$env:CENTURY_SESSION_ID -and !$env:CENTURY_RUN_ID))\r");
+        left.wait(&core, "AGENT-EMPTY=True", false);
+
+        left.send(&core,"$sub = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList '-NoProfile -Command Start-Sleep 25' -WindowStyle Hidden -PassThru\r");
+        left.send(
+            &core,
+            "Write-Output ('CHILD-' + 'ID=' + $sub.Id + '-END' + '-CHILD')\r",
+        );
+        let transcript = left.wait(&core, "-END-CHILD", false);
+        let pid = transcript
+            .split("CHILD-ID=")
+            .nth(1)
+            .unwrap()
+            .split_once("-END-CHILD")
+            .unwrap()
+            .0
+            .parse::<u32>()
+            .unwrap();
+        let child = unsafe {
+            let handle = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+            assert!(!handle.is_null());
+            OwnedHandle::from_raw_handle(handle)
+        };
+        assert_eq!(
+            unsafe { WaitForSingleObject(child.as_raw_handle(), 0) },
+            WAIT_TIMEOUT
+        );
+        core.dispatch("terminal.close", json!({"terminalId":left.id}))
+            .unwrap();
+        assert_eq!(
+            unsafe { WaitForSingleObject(child.as_raw_handle(), 3000) },
+            WAIT_OBJECT_0
+        );
+        assert!(core
+            .dispatch(
+                "terminal.write",
+                json!({"terminalId":left.id,"data":"stale"})
+            )
+            .is_err());
+        right.send(&core, "Write-Output ('FINAL-' + 'RIGHT'); exit\r");
+        let right_out = right.wait(&core, "FINAL-RIGHT", true);
+        assert!(!right_out.contains("CHILD-ID="));
+        let reopened = Client::open(&core, &right_task);
+        assert_ne!(right.id, reopened.id);
+        assert!(core
+            .dispatch("terminal.close", json!({"terminalId":right.id}))
+            .is_err());
+        core.shutdown();
+        assert!(core
+            .dispatch("terminal.read", json!({"terminalId":reopened.id,"after":0}))
+            .is_err());
+        assert_eq!(changes.load(Ordering::Relaxed), before);
+    }
+}

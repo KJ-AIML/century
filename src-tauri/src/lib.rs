@@ -3,6 +3,7 @@ mod native_console;
 pub mod paths;
 pub mod runtime;
 pub mod store;
+mod terminal;
 
 use controller::Controller;
 use serde_json::Value;

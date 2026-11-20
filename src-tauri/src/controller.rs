@@ -14,6 +14,7 @@ pub struct Controller {
     db: PathBuf,
     changed: Changed,
     board: board::BoardWorker,
+    terminals: crate::terminal::Terminals,
 }
 
 impl Controller {
@@ -26,6 +27,7 @@ impl Controller {
             changed,
             runtime,
             board,
+            terminals: crate::terminal::Terminals::default(),
         })
     }
 
@@ -34,6 +36,27 @@ impl Controller {
             return Err("Invalid desktop request.".into());
         }
         let result = match op {
+            "terminal.open" => {
+                let task_id = field(&p, "taskId")?;
+                let size = crate::terminal::Dimensions::parse(&p)?;
+                let task = self.store.apply("task.get", json!({"taskId":task_id}))?;
+                let project = self
+                    .store
+                    .apply("workspace.get", json!({"workspaceId":task["workspaceId"]}))?;
+                if project["sample"] == true {
+                    return Err("Open a terminal from a task in your own project.".into());
+                }
+                let path = project["path"]
+                    .as_str()
+                    .filter(|s| project["folderless"] != true && !s.trim().is_empty())
+                    .ok_or("Attach a folder to this project before opening its terminal.")?;
+                let cwd = checked_directory(path)?;
+                let id = self.terminals.open(task_id, &cwd, &self.db, size)?;
+                return Ok(json!({"taskId":task_id,"terminalId":id}));
+            }
+            "terminal.read" | "terminal.write" | "terminal.resize" | "terminal.close" => {
+                return self.terminals.interact(op, field(&p, "terminalId")?, &p);
+            }
             "snapshot" | "task.thread" | "task.context" | "session.logs" => {
                 return self.store.apply(op, p)
             }
@@ -361,6 +384,7 @@ impl Controller {
 
     pub fn shutdown(&self) {
         self.board.request_stop();
+        self.terminals.shutdown();
         self.runtime.shutdown();
         self.board.join();
     }
