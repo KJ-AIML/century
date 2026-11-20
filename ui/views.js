@@ -209,10 +209,10 @@ export function rail(s) {
                 ? "selected"
                 : "") +
               '" ' + (s.view === "sessions" && s.sessionId === x.id ? 'aria-current="page" ' : "") + 'title="' +
-              esc(x.name + " · " + (statuses[x.status] || x.status)) +
+              esc((global ? projectMap.get(x.workspaceId) + " · " : "") + x.name + " · " + (statuses[x.status] || x.status)) +
               '">' + avatar(x.provider, "rail-terminal") + '<span class="rail-peer-copy"><span class="rail-peer-name">' + esc(x.name) +
               '</span><span class="rail-peer-state"><i class="light ' +
-              mood(x.status) + '"></i>' + esc((global ? projectMap.get(x.workspaceId) + " · " : "") + (statuses[x.status] || x.status)) + "</span></span></button>",
+              mood(x.status) + '"></i><span class="rail-peer-caption">' + esc((global ? projectMap.get(x.workspaceId) + " · " : "") + (statuses[x.status] || x.status)) + "</span></span></span></button>",
           )
           .join("") + (roster.length > 12 ? btn("All " + roster.length + " sessions", "choose-session", {cls:"text-button",tail:"right"}) : "")
       : '<span class="rail-note">No sessions yet</span>',
@@ -555,7 +555,8 @@ export function drawer(s, t) {
         <div class="members-heading"><h3>Participants</h3><span class="count">${members.length}</span>
         ${btn("Manage", "manage-members", {id:t.id,cls:"text-button",title:"Manage task participants"})}</div>
         <div class="participants">${names || '<span class="muted">No sessions have joined this task.</span>'}</div></section>
-      <div class="drawer-actions">${project?.path && !project.sample && !project.folderless ? btn("Open terminal","task-terminal",{cls:"button primary",id:t.id,glyph:"terminal"}) : ""}
+      <div class="drawer-actions">${project?.folderless && !project.sample ? btn("Attach folder","attach-project",{id:project.id,glyph:"folder"}) :
+        project?.path && !project.sample ? btn("Open terminal","task-terminal",{cls:"button primary",id:t.id,glyph:"terminal"}) : ""}
         ${members.length ? btn("Ask a participant","investigate",{cls:"button",id:t.id,glyph:"ask"}) : ""}
         ${btn("Continue with…","handoff",{cls:"button",id:t.id,glyph:"arrow"})}
         ${btn("Copy context","copy-context",{cls:"button",id:t.id,glyph:"copy"})}

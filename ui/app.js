@@ -837,6 +837,7 @@ document.addEventListener("submit", (e) => {
   if (!form.dataset.form) return;
   e.preventDefault();
   const mode = form.dataset.form,
+    sourceDialog = state.dialog,
     fields = new FormData(form),
     data = Object.fromEntries(fields);
   for (const [key, val] of Object.entries(data))
@@ -854,16 +855,15 @@ document.addEventListener("submit", (e) => {
     async () => {
       if (mode === "project") {
         const record = await invoke("project.create",newProjectSubmission(fields));
-        closeModal();
         await refresh();
-        switchWorkspace(record.id);
+        if (state.dialog === sourceDialog) switchWorkspace(record.id);
         announce("Project created.");
         return;
       }
       if (mode === "attach-project") {
         const id = form.dataset.id;
         await invoke("project.attach",{workspaceId:id,path:data.path});
-        if (state.dialog?.id===id) closeModal();
+        if (state.dialog === sourceDialog) closeModal();
         await refresh();
         announce("Project folder attached.");
         return;
@@ -871,17 +871,18 @@ document.addEventListener("submit", (e) => {
       if (mode === "idea") {
         if (!data.title) throw new Error("Write an idea before saving it.");
         await invoke("idea.capture",{title:data.title});
-        if (state.dialog?.type==="capture-idea") closeModal();
+        if (state.dialog === sourceDialog) closeModal();
         await refresh();
         announce("Idea saved.");
         return;
       }
       if (mode === "assign-idea") {
         const row = await invoke("idea.assign",{id:form.dataset.id,workspaceId:data.workspaceId});
-        closeModal();
         await refresh();
-        switchWorkspace(row.workspaceId,"board");
-        openTask(row.id);
+        if (state.dialog === sourceDialog) {
+          switchWorkspace(row.workspaceId,"board");
+          openTask(row.id);
+        }
         return;
       }
       if (mode === "input") {
@@ -890,7 +891,7 @@ document.addEventListener("submit", (e) => {
         if (!state.data.inputs?.some(row=>row.id===id && row.questionId===questionId)) throw new Error("This question has already been answered.");
         await invoke("input.answer",{id,body:data.body});
         clearSubmitted("input-"+id,data.body);
-        if (state.dialog?.type==="input" && state.dialog.id===id) closeModal();
+        if (state.dialog === sourceDialog) closeModal();
         await refresh();
         announce("Response posted to the original task.");
         return;
@@ -900,7 +901,7 @@ document.addEventListener("submit", (e) => {
         if (!data.body) throw new Error("Write your question before posting.");
         await invoke("message.post",{taskId,recipientId:data.recipientId,kind:"question",body:data.body});
         clearSubmitted("investigate-"+taskId,data.body);
-        if (state.dialog?.type==="investigate" && state.dialog.id===taskId) closeModal();
+        if (state.dialog === sourceDialog) closeModal();
         await refresh();
         announce("Question posted to the task.");
         return;
