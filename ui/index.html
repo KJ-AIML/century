@@ -1,40 +1,99 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <title>Century</title>
-  <link rel="stylesheet" href="styles.css">
-  <script type="module" src="app.js"></script>
-</head>
-<body>
-  <div class="shell">
-    <aside class="rail" aria-label="Workspace navigation">
-      <a class="brand" href="#overview" data-act="nav" data-view="overview" aria-label="Century overview">
-        <svg viewBox="0 0 36 36" width="30" height="30" fill="none" aria-hidden="true"><path d="M26 7H13L5 15v9l5 5h16v-5H12l-2-2v-5l5-5h11z" fill="currentColor"/><path d="M25 15h6v6h-6z" fill="#afe2be"/></svg>
-        <span>Century</span>
-      </a>
-      <div id="workspace-switch" class="switch-slot"></div>
-      <div class="section-cap">Workspace</div>
-      <nav id="nav" class="nav"></nav>
-      <div class="rail-divider"></div>
-      <div class="section-cap rail-cap">Sessions <button class="quiet-icon" data-act="new-session" title="New session" aria-label="New session"><span aria-hidden="true">+</span></button></div>
-      <div id="rail-sessions" class="rail-sessions"></div>
-      <div class="rail-bottom"><button class="rail-action" data-act="new-workspace"><span class="icon-slot" data-icon="folder-plus"></span> Open workspace</button></div>
-    </aside>
-    <div class="frame">
-      <header class="topbar">
-        <button class="icon-button rail-toggle" data-act="toggle-rail" title="Toggle navigation" aria-label="Toggle navigation"><span data-icon="menu"></span></button>
-        <div id="crumbs" class="crumbs"></div>
-        <button class="search-trigger" data-act="search" title="Find a task or session"><span data-icon="search"></span><span>Search</span><kbd>Ctrl K</kbd></button>
-      </header>
-      <main id="page" class="page" tabindex="-1"><p class="boot">Opening Century…</p></main>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Century</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="rail" aria-label="Workspace navigation">
+        <a
+          class="brand"
+          href="#overview"
+          data-act="nav"
+          data-view="overview"
+          aria-label="Century overview"
+        >
+          <svg
+            viewBox="0 0 36 36"
+            width="30"
+            height="30"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M26 7H13L5 15v9l5 5h16v-5H12l-2-2v-5l5-5h11z"
+              fill="currentColor"
+            />
+            <path d="M25 15h6v6h-6z" fill="#afe2be" />
+          </svg>
+          <span>Century</span>
+        </a>
+        <div id="workspace-switch" class="switch-slot"></div>
+        <div class="section-cap">Workspace</div>
+        <nav id="nav" class="nav"></nav>
+        <div class="rail-divider"></div>
+        <div class="section-cap rail-cap">
+          Sessions
+          <button
+            class="quiet-icon"
+            data-act="new-session"
+            title="New session"
+            aria-label="New session"
+          >
+            <span aria-hidden="true">+</span>
+          </button>
+        </div>
+        <div id="rail-sessions" class="rail-sessions"></div>
+        <div class="rail-bottom">
+          <button class="rail-action" data-act="new-workspace">
+            <span class="icon-slot" data-icon="folder-plus"></span> Open
+            workspace
+          </button>
+        </div>
+      </aside>
+      <div class="frame">
+        <header class="topbar">
+          <button
+            class="icon-button rail-toggle"
+            data-act="toggle-rail"
+            title="Toggle navigation"
+            aria-label="Toggle navigation"
+          >
+            <span data-icon="menu"></span>
+          </button>
+          <div id="crumbs" class="crumbs"></div>
+          <button
+            class="search-trigger"
+            data-act="search"
+            title="Find a task or session"
+          >
+            <span data-icon="search"></span><span>Search</span><kbd>Ctrl K</kbd>
+          </button>
+        </header>
+        <main id="page" class="page" tabindex="-1">
+          <p class="boot">Opening Century…</p>
+        </main>
+      </div>
     </div>
-  </div>
-  <button class="rail-shade" data-act="toggle-rail" aria-label="Close navigation" hidden></button>
-  <dialog class="sheet" id="sheet" aria-label="Task details"></dialog>
-  <dialog class="modal" id="modal" aria-labelledby="modal-title"></dialog>
-  <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
-</body>
+    <button
+      class="rail-shade"
+      data-act="toggle-rail"
+      aria-label="Close navigation"
+      hidden
+    ></button>
+    <dialog class="sheet" id="sheet" aria-label="Task details"></dialog>
+    <dialog class="modal" id="modal" aria-labelledby="modal-title"></dialog>
+    <div
+      id="notice"
+      class="notice"
+      role="status"
+      aria-live="polite"
+      hidden
+    ></div>
+  </body>
 </html>

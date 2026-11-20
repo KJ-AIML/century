@@ -1,0 +1,77 @@
+mod controller;
+pub mod paths;
+pub mod runtime;
+pub mod store;
+
+use controller::Controller;
+use serde_json::Value;
+use std::fs::{self, File, OpenOptions};
+use std::sync::Arc;
+use tauri::{Emitter, Manager};
+
+struct Desktop {
+    core: Arc<Controller>,
+    _owner_lock: File,
+}
+
+#[tauri::command]
+async fn dispatch(
+    state: tauri::State<'_, Desktop>,
+    op: String,
+    payload: Value,
+) -> Result<Value, String> {
+    let core = state.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.dispatch(&op, payload))
+        .await
+        .map_err(|e| format!("The desktop request stopped: {e}"))?
+}
+
+pub fn run() {
+    let app = tauri::Builder::default()
+        .setup(|app| {
+            let db = paths::database_path().map_err(std::io::Error::other)?;
+            let dir = db
+                .parent()
+                .ok_or_else(|| std::io::Error::other("Invalid board database path."))?;
+            fs::create_dir_all(dir)?;
+            let lock = OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .read(true)
+                .write(true)
+                .open(db.with_extension("desktop.lock"))?;
+            lock.try_lock().map_err(|_| {
+                std::io::Error::other("A Century window already has this board open.")
+            })?;
+            let store = store::Store::open(&db).map_err(std::io::Error::other)?;
+            store
+                .apply("startup.reconcile", serde_json::json!({}))
+                .map_err(std::io::Error::other)?;
+            let handle = app.handle().clone();
+            let changed = Arc::new(move || {
+                let _ = handle.emit("century-changed", ());
+            });
+            app.manage(Desktop {
+                core: Arc::new(Controller::new(store, db, changed)),
+                _owner_lock: lock,
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![dispatch])
+        .build(tauri::generate_context!());
+    match app {
+        Ok(app) => app.run(|handle, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                if let Some(desktop) = handle.try_state::<Desktop>() {
+                    desktop.core.shutdown();
+                }
+            }
+        }),
+        Err(error) => {
+            let _ = rfd::MessageDialog::new()
+                .set_title("Century")
+                .set_description(error.to_string())
+                .show();
+        }
+    }
+}

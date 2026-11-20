@@ -1,0 +1,6 @@
+{
+  "identifier": "desktop",
+  "description": "The local Century window can subscribe to changes from the Rust core.",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

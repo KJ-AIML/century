@@ -1,0 +1,369 @@
+import assert from "node:assert/strict";
+import { spawn, execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import net from "node:net";
+import os from "node:os";
+import { fileURLToPath } from "node:url";
+import { measure } from "./century-window-timing.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const exeArgument = process.argv.slice(2).find((arg) => arg !== "--measure");
+const executable = path.resolve(
+  exeArgument || path.join(here, "../../src-tauri/target/release/Century.exe"),
+);
+const cli = path.join(path.dirname(executable), "century-board.exe");
+const results = process.env.CENTURY_TEST_OUTPUT || os.tmpdir();
+fs.mkdirSync(results, { recursive: true });
+const test = fs.mkdtempSync(path.join(results, "century-native-test-"));
+const checkout = path.join(test, "checkout");
+const roaming = path.join(test, "roaming");
+const shim = path.join(roaming, "npm/node_modules/@openai/codex/bin");
+fs.mkdirSync(shim, { recursive: true });
+fs.mkdirSync(checkout);
+fs.copyFileSync(
+  path.join(here, "century-provider-fixture.cjs"),
+  path.join(shim, "codex.js"),
+);
+const listener = net.createServer();
+await new Promise((r) => listener.listen(0, "127.0.0.1", r));
+const port = listener.address().port;
+await new Promise((r) => listener.close(r));
+const env = {
+  ...process.env,
+  APPDATA: roaming,
+  CENTURY_BOARD_DB: path.join(test, "board.sqlite3"),
+  WEBVIEW2_USER_DATA_FOLDER: path.join(test, "webview"),
+  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
+    "--remote-debugging-address=127.0.0.1 --remote-debugging-port=" + port,
+};
+const shell = spawn(executable, [], {
+  env,
+  cwd: test,
+  windowsHide: true,
+  stdio: "ignore",
+});
+let spawnError;
+shell.on("error", (e) => {
+  spawnError = e;
+});
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, message, limit = 12000) {
+  const start = Date.now();
+  let last;
+  while (Date.now() - start < limit) {
+    if (spawnError) throw spawnError;
+    if (shell.exitCode !== null)
+      throw Error("Desktop exited with " + shell.exitCode + ": " + message);
+    try {
+      last = await fn();
+      if (last) return last;
+    } catch (e) {
+      last = String(e);
+    }
+    await sleep(120);
+  }
+  throw Error(message + " (last: " + JSON.stringify(last) + ")");
+}
+let socket;
+try {
+  const page = await until(
+    async () => {
+      const list = await (
+        await fetch("http://127.0.0.1:" + port + "/json/list")
+      ).json();
+      return list.find(
+        (x) =>
+          x.type === "page" &&
+          x.webSocketDebuggerUrl &&
+          /tauri\.localhost|tauri:\/\//.test(x.url),
+      );
+    },
+    "Find the packaged Century webview",
+    30000,
+  );
+  socket = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    socket.addEventListener("open", resolve, { once: true });
+    socket.addEventListener("error", reject, { once: true });
+  });
+  const pending = new Map(),
+    errors = [];
+  let seq = 0;
+  socket.addEventListener("message", (event) => {
+    const m = JSON.parse(event.data);
+    if (m.id && pending.has(m.id)) {
+      const { resolve, reject } = pending.get(m.id);
+      pending.delete(m.id);
+      if (m.error) reject(Error(JSON.stringify(m.error)));
+      else resolve(m.result);
+    } else if (m.method === "Runtime.exceptionThrown")
+      errors.push(
+        m.params.exceptionDetails?.exception?.description ??
+          m.params.exceptionDetails?.text,
+      );
+  });
+  const send = (method, params = {}) =>
+    new Promise((resolve, reject) => {
+      const id = ++seq;
+      pending.set(id, { resolve, reject });
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+  const value = async (expr) => {
+    const out = await send("Runtime.evaluate", {
+      expression: expr,
+      returnByValue: true,
+      awaitPromise: true,
+    });
+    if (out.exceptionDetails)
+      throw Error(
+        out.exceptionDetails.exception?.description ??
+          out.exceptionDetails.text,
+      );
+    return out.result.value;
+  };
+  const invoke = (op, payload = {}) =>
+    value(
+      "window.__TAURI__.core.invoke('dispatch'," +
+        JSON.stringify({ op, payload }) +
+        ")",
+    );
+  const click = (selector) =>
+    value(
+      "(()=>{const el=document.querySelector(" +
+        JSON.stringify(selector) +
+        "); if(!el)throw Error('missing button');el.click();return true})()",
+    );
+  const clickWhen = async (s) => {
+    await until(
+      () => value("!!document.querySelector(" + JSON.stringify(s) + ")"),
+      "Find " + s,
+    );
+    await click(s);
+  };
+  const board = (args) =>
+    execFileSync(cli, args, {
+      encoding: "utf8",
+      cwd: checkout,
+      env,
+      windowsHide: true,
+    }).trim();
+  await send("Runtime.enable");
+  await until(
+    () =>
+      value(
+        "document.querySelector('#page')?.innerText?.includes('Retry Lab') || (!!document.querySelector('[data-act=request]') && !!document.querySelector('#nav button'))",
+      ),
+    "Load Retry Lab",
+  );
+  const before = await invoke("snapshot");
+  assert.equal(before.workspaces.find((s) => s.id === "sample").sample, true);
+  await sleep(280);
+  const screenshot = await send("Page.captureScreenshot", {
+    format: "png",
+    fromSurface: true,
+  });
+  fs.writeFileSync(
+    path.join(test, "overview.png"),
+    Buffer.from(screenshot.data, "base64"),
+  );
+  await clickWhen('[data-act="request"][data-id="sample-approval"]');
+  await clickWhen('[data-act="answer"][data-allow="yes"]');
+  await until(
+    async () =>
+      (await invoke("snapshot")).requests.find(
+        (r) => r.id === "sample-approval",
+      )?.status === "resolved",
+    "Resolve sample approval from its dialog",
+  );
+  await clickWhen('[data-act="nav"][data-view="board"]');
+  await clickWhen('[data-act="task"][data-id="sample-retry"]');
+  await until(
+    () =>
+      value(
+        "document.querySelector('#sheet').open && !!document.querySelector('[data-form=message]')",
+      ),
+    "Open the task’s thread",
+  );
+  await value(
+    "(()=>{const f=document.querySelector('[data-form=message]');f.elements.body.value='Native UI message smoke check';f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));f.requestSubmit();})()",
+  );
+  await until(
+    async () =>
+      (await invoke("task.thread", { taskId: "sample-retry" })).some(
+        (m) => m.body === "Native UI message smoke check",
+      ),
+    "Post using the thread composer",
+  );
+  await clickWhen('[data-act="close-sheet"]');
+  await clickWhen('[data-act="new-workspace"]');
+  await value(
+    "(()=>{const f=document.querySelector('[data-form=workspace]');f.elements.path.value=" +
+      JSON.stringify(checkout) +
+      ";f.elements.name.value='Integration workspace';f.requestSubmit();})()",
+  );
+  const ws = await until(
+    async () =>
+      (await invoke("snapshot")).workspaces.find(
+        (x) => x.name === "Integration workspace",
+      ),
+    "Open a real local workspace from the UI",
+  );
+  const task = await invoke("task.create", {
+    workspaceId: ws.id,
+    title: "One retry, one job",
+    goal: "Verify a stable job ID across attempts",
+  });
+  const make = (name, mode, provider) =>
+    invoke("session.create", {
+      workspaceId: ws.id,
+      name,
+      mode,
+      provider,
+      taskId: task.id,
+      locator: "Existing IDE · Queue tests",
+    });
+  const a = await make("Implementation", "managed", "Codex"),
+    b = await make("Testing", "managed", "Codex"),
+    linked = await make("Existing Claude", "linked", "Claude");
+  await until(
+    async () => {
+      const s = (await invoke("snapshot")).sessions;
+      return [a, b].every((x) =>
+        s.some((y) => y.id === x.id && y.status === "ready"),
+      );
+    },
+    "Start two independent managed providers in one checkout",
+    18000,
+  );
+  const posted = JSON.parse(
+    board([
+      "post",
+      task.id,
+      "--session",
+      a.id,
+      "--to",
+      b.id,
+      "--kind",
+      "question",
+      "--body",
+      "What happens if the first reply is lost?",
+    ]),
+  );
+  assert.equal(posted.sessionId, a.id);
+  assert.ok(JSON.parse(board(["inbox", b.id])).some((m) => m.id === posted.id));
+  board([
+    "post",
+    task.id,
+    "--session",
+    b.id,
+    "--to",
+    a.id,
+    "--kind",
+    "decision",
+    "--body",
+    "Reuse the same job ID for both attempts.",
+  ]);
+  assert.match(board(["context", task.id]), /Reuse the same job ID/);
+  await invoke("session.send", {
+    sessionId: a.id,
+    runId: a.runId,
+    text: "Check the retry case",
+  });
+  await invoke("session.send", {
+    sessionId: b.id,
+    runId: b.runId,
+    text: "Check the same action on my separate run",
+  });
+  const requests = await until(async () => {
+    const r = (await invoke("snapshot")).requests.filter(
+      (x) => [a.id, b.id].includes(x.sessionId) && x.status === "pending",
+    );
+    return r.length === 2 && r;
+  }, "Show two requests with identical provider IDs on independent runs");
+  const ra = requests.find((r) => r.sessionId === a.id),
+    rb = requests.find((r) => r.sessionId === b.id);
+  assert.equal(ra.providerKey, rb.providerKey);
+  await assert.rejects(
+    invoke("approval.answer", { id: ra.id, runId: b.runId, allow: true }),
+  );
+  await invoke("approval.answer", { id: ra.id, runId: a.runId, allow: true });
+  await assert.rejects(
+    invoke("approval.answer", { id: ra.id, runId: a.runId, allow: true }),
+  );
+  await until(
+    async () =>
+      (await invoke("snapshot")).requests.some(
+        (x) => x.id === ra.id && x.status === "resolved",
+      ),
+    "Confirm the originating provider resumed",
+  );
+  assert.equal(
+    (await invoke("snapshot")).requests.find((x) => x.id === rb.id).status,
+    "pending",
+  );
+  assert.equal(
+    fs.readFileSync(path.join(checkout, "fixture-" + a.id + ".log"), "utf8"),
+    "accept\n",
+  );
+  assert.ok(!fs.existsSync(path.join(checkout, "fixture-" + b.id + ".log")));
+  assert.match(
+    JSON.stringify(await invoke("session.logs", { sessionId: a.id })),
+    /Two attempts left one job/,
+  );
+  if (process.argv.includes("--measure")) {
+    const result = await measure({
+      a,
+      b,
+      ws,
+      task,
+      make,
+      invoke,
+      until,
+      value,
+      clickWhen,
+    });
+    fs.writeFileSync(
+      path.join(test, "timing.json"),
+      JSON.stringify(result, null, 2),
+    );
+    console.log("Window timing: " + JSON.stringify(result));
+  }
+  const handoff = await invoke("task.handoff", {
+    taskId: task.id,
+    sessionId: linked.id,
+  });
+  assert.equal(handoff.delivery, "copied");
+  assert.match(handoff.context, /Reuse the same job ID/);
+  await assert.rejects(
+    invoke("session.send", {
+      sessionId: linked.id,
+      runId: linked.runId,
+      text: "try input",
+    }),
+  );
+  await invoke("session.stop", { sessionId: b.id, runId: b.runId });
+  await until(
+    async () =>
+      (await invoke("snapshot")).requests.find((x) => x.id === rb.id)
+        ?.status === "expired",
+    "Expire the stopped run’s approval",
+  );
+  await assert.rejects(
+    invoke("approval.answer", { id: rb.id, runId: b.runId, allow: true }),
+  );
+  const sent = await invoke("task.handoff", {
+    taskId: task.id,
+    sessionId: a.id,
+  });
+  assert.equal(sent.delivery, "sent");
+  await invoke("session.stop", { sessionId: a.id, runId: a.runId });
+  assert.deepEqual(errors, []);
+  console.log(
+    "PASS packaged WebView, native board and approval UI, two same-checkout managed fixtures, one-time scoped resume, linked and managed handoff, cross-process peer inbox. Results " +
+      test,
+  );
+} finally {
+  socket?.close();
+  if (shell.exitCode === null) shell.kill();
+}

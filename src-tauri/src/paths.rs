@@ -1,0 +1,16 @@
+use std::path::PathBuf;
+
+pub fn database_path() -> Result<PathBuf, String> {
+    let configured =
+        std::env::var_os("CENTURY_BOARD_DB").or_else(|| std::env::var_os("CENTURY_DB"));
+    if let Some(value) = configured {
+        let path = PathBuf::from(value);
+        return path
+            .is_absolute()
+            .then_some(path)
+            .ok_or_else(|| "The Century database path must be absolute.".to_owned());
+    }
+    let base = std::env::var_os("LOCALAPPDATA")
+        .ok_or_else(|| "The Windows local application data folder is unavailable.".to_owned())?;
+    Ok(PathBuf::from(base).join("Century").join("century.sqlite3"))
+}

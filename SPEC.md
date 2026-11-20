@@ -43,4 +43,6 @@ Internal store ops share the public names for simple record reads/writes. Additi
 
 ## Acceptance
 
+The controller prepares a durable handoff before it submits text to a live run. Each handoff stores the original context, destination, and run. A saved submission links its session and updates the task audit in one transaction. A lost confirmation stays pending. The task thread exposes the saved context and delivery outcome, and a repeated unresolved submission is rejected.
+
 Exercise same-checkout concurrent sessions, cross-process card messages, read-only linked context, a different agent receiving a handoff, single-run approval with a double-click and expired run, and persistence after reopen. Verify a genuine local Codex initialization separately from deterministic test fixtures for provider approvals. Exercise the packaged WebView and everyday UI controls. Keep sample data and verification data separate from real user sessions. Performance targets in the brief require measurements on a representative live workload.

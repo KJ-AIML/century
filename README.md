@@ -1,0 +1,43 @@
+# Century
+
+Century is a local Windows desktop for working with parallel coding sessions in a shared checkout. It uses a Tauri window, a Rust session controller and a SQLite task board.
+
+## Run the portable app
+
+Keep `Century.exe` and `century-board.exe` in the same folder. Open `Century.exe`. The first workspace, **Retry Lab**, is a sample you can explore without starting an AI provider. Its approval runs a demonstration and adds the example result to the card.
+
+Open a workspace folder to work on a real project. Start two sessions in that folder to share its uncommitted changes. The managed console starts an installed Codex CLI and uses its existing sign-in and permission settings. You can also open a Claude or Grok native terminal or track an existing IDE or terminal by its label and location. The existing host handles its own input and approvals.
+
+On the task board, open a card to read the thread, address another session, record evidence, or choose **Continue with…**. A managed destination receives the card context as a new turn once it can accept input. A linked destination gives you text to copy. The board stays on disk when a session closes. Closing Century stops its managed Codex processes. Native terminals keep their own lifecycle.
+
+## Use the board from an agent
+
+Century supplies the session ID, database path, and the portable folder on PATH to processes it starts. In an existing terminal, put the portable folder on PATH or invoke the board executable by its full path. Use the registered session's ID with `--session` when posting from that terminal. These examples use IDs returned by the list commands.
+
+```powershell
+century-board workspaces
+century-board sessions WORKSPACE_ID
+century-board tasks WORKSPACE_ID
+century-board thread TASK_ID
+century-board post TASK_ID --session FROM_ID --to PEER_ID --kind question --body "Does your consumer deduplicate by job ID?"
+century-board inbox PEER_ID
+century-board post TASK_ID --session PEER_ID --to FROM_ID --kind result --body "Two attempts with one ID left one queued job."
+century-board context TASK_ID
+```
+
+Addressed posts are available on the recipient’s next board read. The prototype gives agents a pull-based inbox. The Windows user account controls access to the local database. A session label records authorship within that account. A sandboxed coding tool also needs access to the selected board database under its own permissions.
+
+The default database is `%LOCALAPPDATA%\Century\century.sqlite3`. To run an isolated demo, set `CENTURY_BOARD_DB` to an absolute file path before launching the app or the CLI. The database, its WAL, and its shared-memory file belong together while the app is running.
+
+## Build from source
+
+Use a Windows x64 Rust MSVC toolchain, Visual C++ build tools with the Windows SDK, and the WebView2 runtime. The static frontend ships directly inside the executable. Build and test from this source folder.
+
+```powershell
+cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+cargo build --locked --release --manifest-path src-tauri/Cargo.toml
+```
+
+The two executables are in `src-tauri/target/release/`. `SPEC.md` describes the IPC, storage, and provider contracts.
+
+With Node.js 22 or newer, `node tests/windows/test-century-desktop.mjs --measure` checks the built window, board CLI, scoped approvals, handoffs, and display latency. It starts three offline provider fixtures and tracks nine linked sessions for the timing run. The test records its screenshot and results in a new temporary folder and prints its path. Measure live provider latency separately.

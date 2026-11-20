@@ -1,309 +1,868 @@
-import {icon,esc,stages} from './visuals.js';
-import {workspace,sessions,rail,overview,inbox,board,sessionsPage,drawer,threadRows,logRows,startupError} from './views.js';
-import {dialogContent,searchRows} from './dialogs.js';
+import { icon, esc, stages } from "./visuals.js";
+import {
+  workspace,
+  sessions,
+  rail,
+  overview,
+  inbox,
+  board,
+  sessionsPage,
+  drawer,
+  threadRows,
+  logRows,
+  startupError,
+} from "./views.js";
+import { dialogContent, searchRows } from "./dialogs.js";
 
-const $=id=>document.getElementById(id);
-const emptyData={workspaces:[],sessions:[],tasks:[],messages:[],requests:[]};
-let saved={};
-try { saved=JSON.parse(localStorage.getItem('century-desk-view')||'{}')||{}; } catch {}
-const views={overview,inbox,board,sessions:sessionsPage};
-const state={data:emptyData,workspaceId:saved.workspaceId||'',view:Object.hasOwn(views,saved.view)?saved.view:'overview',sessionId:saved.sessionId||'',taskId:'',dialog:null,logs:[],thread:[],logFor:'',threadFor:'',loaded:false};
-const drafts=new Map(), locks=new Set(), expandedHandoffs=new Set();
-let unlisten, activeRefresh, refreshAgain=false, refreshTimer, noticeTimer, detailGeneration=0, lastSnapshot='', dueMinute=-1;
+const $ = (id) => document.getElementById(id);
+const emptyData = {
+  workspaces: [],
+  sessions: [],
+  tasks: [],
+  messages: [],
+  requests: [],
+};
+let saved = {};
+try {
+  saved = JSON.parse(localStorage.getItem("century-desk-view") || "{}") || {};
+} catch {}
+const views = { overview, inbox, board, sessions: sessionsPage };
+const state = {
+  data: emptyData,
+  workspaceId: saved.workspaceId || "",
+  view: Object.hasOwn(views, saved.view) ? saved.view : "overview",
+  sessionId: saved.sessionId || "",
+  taskId: "",
+  dialog: null,
+  logs: [],
+  thread: [],
+  logFor: "",
+  threadFor: "",
+  loaded: false,
+};
+const drafts = new Map(),
+  locks = new Set(),
+  expandedHandoffs = new Set();
+let unlisten,
+  activeRefresh,
+  refreshAgain = false,
+  refreshTimer,
+  noticeTimer,
+  detailGeneration = 0,
+  lastSnapshot = "",
+  dueMinute = -1;
 
-function saveView(){ try {localStorage.setItem('century-desk-view',JSON.stringify({workspaceId:state.workspaceId,view:state.view,sessionId:state.sessionId}));} catch {} }
-function canInvoke(){return Boolean(window.__TAURI__?.core?.invoke);}
-const invoke=(op,payload={})=>window.__TAURI__.core.invoke('dispatch',{op,payload});
-const detailError=err=>typeof err==='string'?err:err?.message||'The operation could not be completed.';
-function announce(message,error=false) {
-  const notice=$('notice');notice.textContent=message;notice.classList.toggle('is-error',error);notice.hidden=false;
-  clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>{notice.hidden=true;},error?7100:3300);
+function saveView() {
+  try {
+    localStorage.setItem(
+      "century-desk-view",
+      JSON.stringify({
+        workspaceId: state.workspaceId,
+        view: state.view,
+        sessionId: state.sessionId,
+      }),
+    );
+  } catch {}
+}
+function canInvoke() {
+  return Boolean(window.__TAURI__?.core?.invoke);
+}
+const invoke = (op, payload = {}) =>
+  window.__TAURI__.core.invoke("dispatch", { op, payload });
+const detailError = (err) =>
+  typeof err === "string"
+    ? err
+    : err?.message || "The operation could not be completed.";
+function announce(message, error = false) {
+  const notice = $("notice");
+  notice.textContent = message;
+  notice.classList.toggle("is-error", error);
+  notice.hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(
+    () => {
+      notice.hidden = true;
+    },
+    error ? 7100 : 3300,
+  );
 }
 function showError(err) {
-  const text=detailError(err), region=$('modal-error');
-  if($('modal').open&&region){region.textContent=text;region.hidden=false;}
-  else announce(text,true);
+  const text = detailError(err),
+    region = $("modal-error");
+  if ($("modal").open && region) {
+    region.textContent = text;
+    region.hidden = false;
+  } else announce(text, true);
 }
 function rememberFocus(el) {
-  if(!el || el===document.body) return null;
-  if(el.id) return '#'+CSS.escape(el.id);
-  const parts=['draft','focus','act','id','view','change','task','run','allow','mode','stage'].filter(k=>el.dataset?.[k]!==undefined).map(k=>'[data-'+k+'="'+CSS.escape(el.dataset[k])+'"]');
-  if(parts.length) return el.tagName.toLowerCase()+parts.join('');
-  if(el.name) return el.tagName.toLowerCase()+'[name="'+CSS.escape(el.name)+'"]';
+  if (!el || el === document.body) return null;
+  if (el.id) return "#" + CSS.escape(el.id);
+  const parts = [
+    "draft",
+    "focus",
+    "act",
+    "id",
+    "view",
+    "change",
+    "task",
+    "run",
+    "allow",
+    "mode",
+    "stage",
+  ]
+    .filter((k) => el.dataset?.[k] !== undefined)
+    .map((k) => "[data-" + k + '="' + CSS.escape(el.dataset[k]) + '"]');
+  if (parts.length) return el.tagName.toLowerCase() + parts.join("");
+  if (el.name)
+    return el.tagName.toLowerCase() + '[name="' + CSS.escape(el.name) + '"]';
   return null;
 }
 function patch(node, html) {
-  if(!node || node._html===html) return false;
-  const active=node.contains(document.activeElement)?document.activeElement:null, focus=rememberFocus(active);
-  const selection=active&&typeof active.selectionStart==='number'?[active.selectionStart,active.selectionEnd]:null;
-  const offsets=new Map([...node.querySelectorAll('[data-scroll]')].map(el=>[el.dataset.scroll,[el.scrollTop,el.scrollHeight-el.clientHeight-el.scrollTop<4,el.scrollLeft]]));
-  for(const detail of node.querySelectorAll('details[data-expand]')) {
-    if(detail.open)expandedHandoffs.add(detail.dataset.expand);
+  if (!node || node._html === html) return false;
+  const active = node.contains(document.activeElement)
+      ? document.activeElement
+      : null,
+    focus = rememberFocus(active);
+  const selection =
+    active && typeof active.selectionStart === "number"
+      ? [active.selectionStart, active.selectionEnd]
+      : null;
+  const offsets = new Map(
+    [...node.querySelectorAll("[data-scroll]")].map((el) => [
+      el.dataset.scroll,
+      [
+        el.scrollTop,
+        el.scrollHeight - el.clientHeight - el.scrollTop < 4,
+        el.scrollLeft,
+      ],
+    ]),
+  );
+  for (const detail of node.querySelectorAll("details[data-expand]")) {
+    if (detail.open) expandedHandoffs.add(detail.dataset.expand);
     else expandedHandoffs.delete(detail.dataset.expand);
   }
-  node.innerHTML=html;node._html=html;
-  for(const detail of node.querySelectorAll('details[data-expand]'))detail.open=expandedHandoffs.has(detail.dataset.expand);
-  for(const input of node.querySelectorAll('[data-draft]')) if(drafts.has(input.dataset.draft)) {
-    const value=drafts.get(input.dataset.draft);
-    if(input.tagName!=='SELECT'||[...input.options].some(o=>o.value===value))input.value=value;
+  node.innerHTML = html;
+  node._html = html;
+  for (const detail of node.querySelectorAll("details[data-expand]"))
+    detail.open = expandedHandoffs.has(detail.dataset.expand);
+  for (const input of node.querySelectorAll("[data-draft]"))
+    if (drafts.has(input.dataset.draft)) {
+      const value = drafts.get(input.dataset.draft);
+      if (
+        input.tagName !== "SELECT" ||
+        [...input.options].some((o) => o.value === value)
+      )
+        input.value = value;
+    }
+  for (const el of node.querySelectorAll("[data-scroll]")) {
+    const record = offsets.get(el.dataset.scroll);
+    if (record) {
+      el.scrollTop = record[1] ? el.scrollHeight : record[0];
+      el.scrollLeft = record[2];
+    }
   }
-  for(const el of node.querySelectorAll('[data-scroll]')) {
-    const record=offsets.get(el.dataset.scroll);if(record) {el.scrollTop=record[1]?el.scrollHeight:record[0];el.scrollLeft=record[2];}
+  if (focus) {
+    const restored = node.querySelector(focus);
+    if (restored) {
+      restored.focus({ preventScroll: true });
+      if (selection && typeof restored.setSelectionRange === "function")
+        restored.setSelectionRange(...selection);
+    }
   }
-  if(focus){const restored=node.querySelector(focus);if(restored) {restored.focus({preventScroll:true});if(selection&&typeof restored.setSelectionRange==='function')restored.setSelectionRange(...selection);}}
   return true;
 }
-function notifyChanged(){
-  if(refreshTimer||document.hidden)return;
-  refreshTimer=setTimeout(()=>{refreshTimer=null;refresh().catch(showError);},60);
+function notifyChanged() {
+  if (refreshTimer || document.hidden) return;
+  refreshTimer = setTimeout(() => {
+    refreshTimer = null;
+    refresh().catch(showError);
+  }, 60);
 }
 function ensureSelected() {
-  if(!workspace(state)) state.workspaceId=state.data.workspaces[0]?.id||'';
-  if(!sessions(state).some(x=>x.id===state.sessionId)) state.sessionId=sessions(state)[0]?.id||'';
-  if(state.taskId&&!state.data.tasks.some(t=>t.id===state.taskId)) closeSheet();
+  if (!workspace(state)) state.workspaceId = state.data.workspaces[0]?.id || "";
+  if (!sessions(state).some((x) => x.id === state.sessionId))
+    state.sessionId = sessions(state)[0]?.id || "";
+  if (state.taskId && !state.data.tasks.some((t) => t.id === state.taskId))
+    closeSheet();
 }
 function paint() {
-  if(!state.loaded)return;
-  const nav=rail(state);
-  patch($('workspace-switch'),nav.ws);patch($('nav'),nav.nav);patch($('rail-sessions'),nav.peers);patch($('crumbs'),nav.crumbs);
-  if(!workspace(state)) {patch($('page'),'<div class="start-error">'+icon('folder',28)+'<h1>Open a workspace</h1><p>Select the checkout where you want to work.</p><button class="button primary" data-act="new-workspace">Open folder</button></div>');return;}
-  patch($('page'),views[state.view](state));
-  paintLogs();
-  if(state.taskId) {
-    const t=state.data.tasks.find(x=>x.id===state.taskId);
-    if(t){patch($('sheet'),drawer(state,t));paintThread();}
+  if (!state.loaded) return;
+  const nav = rail(state);
+  patch($("workspace-switch"), nav.ws);
+  patch($("nav"), nav.nav);
+  patch($("rail-sessions"), nav.peers);
+  patch($("crumbs"), nav.crumbs);
+  if (!workspace(state)) {
+    patch(
+      $("page"),
+      '<div class="start-error">' +
+        icon("folder", 28) +
+        '<h1>Open a workspace</h1><p>Select the checkout where you want to work.</p><button class="button primary" data-act="new-workspace">Open folder</button></div>',
+    );
+    return;
   }
-  if(state.dialog?.type==='approval'||state.dialog?.type==='workspaces')paintDialog();
+  patch($("page"), views[state.view](state));
+  paintLogs();
+  if (state.taskId) {
+    const t = state.data.tasks.find((x) => x.id === state.taskId);
+    if (t) {
+      patch($("sheet"), drawer(state, t));
+      paintThread();
+    }
+  }
+  if (state.dialog?.type === "approval" || state.dialog?.type === "workspaces")
+    paintDialog();
 }
-function paintLogs(){
-  const el=$('logs');if(!el)return;
-  const atEnd=el.scrollHeight-el.clientHeight-el.scrollTop<7;
-  if(patch(el,logRows(state))&&atEnd)el.scrollTop=el.scrollHeight;
+function paintLogs() {
+  const el = $("logs");
+  if (!el) return;
+  const atEnd = el.scrollHeight - el.clientHeight - el.scrollTop < 7;
+  if (patch(el, logRows(state)) && atEnd) el.scrollTop = el.scrollHeight;
 }
-function paintThread(){const t=state.data.tasks.find(x=>x.id===state.taskId);if(t)patch($('thread'),threadRows(state,t));}
+function paintThread() {
+  const t = state.data.tasks.find((x) => x.id === state.taskId);
+  if (t) patch($("thread"), threadRows(state, t));
+}
 function paintDialog() {
-  if(!state.dialog)return;
-  const modal=$('modal');modal.classList.toggle('wide-modal',state.dialog.type==='search'||state.dialog.type==='context');
-  patch(modal,dialogContent(state));
-  if(state.dialog.type==='search')patch($('results'),searchRows(state,$('search-box')?.value||''));
+  if (!state.dialog) return;
+  const modal = $("modal");
+  modal.classList.toggle(
+    "wide-modal",
+    state.dialog.type === "search" || state.dialog.type === "context",
+  );
+  patch(modal, dialogContent(state));
+  if (state.dialog.type === "search")
+    patch($("results"), searchRows(state, $("search-box")?.value || ""));
 }
 async function loadDetails() {
-  const gen=++detailGeneration;
-  const id=state.taskId,sid=state.sessionId;
-  const calls=[];
-  if(id) calls.push(invoke('task.thread',{taskId:id}).then(thread=>{
-    if(gen===detailGeneration&&state.taskId===id){state.thread=thread;state.threadFor=id;paintThread();}
-  }));
-  if(state.view==='sessions'&&sid) calls.push(invoke('session.logs',{sessionId:sid}).then(logs=>{
-    if(gen===detailGeneration&&state.view==='sessions'&&state.sessionId===sid){state.logs=logs;state.logFor=sid;paintLogs();}
-  }));
+  const gen = ++detailGeneration;
+  const id = state.taskId,
+    sid = state.sessionId;
+  const calls = [];
+  if (id)
+    calls.push(
+      invoke("task.thread", { taskId: id }).then((thread) => {
+        if (gen === detailGeneration && state.taskId === id) {
+          state.thread = thread;
+          state.threadFor = id;
+          paintThread();
+        }
+      }),
+    );
+  if (state.view === "sessions" && sid)
+    calls.push(
+      invoke("session.logs", { sessionId: sid }).then((logs) => {
+        if (
+          gen === detailGeneration &&
+          state.view === "sessions" &&
+          state.sessionId === sid
+        ) {
+          state.logs = logs;
+          state.logFor = sid;
+          paintLogs();
+        }
+      }),
+    );
   await Promise.all(calls);
 }
 async function refresh() {
-  if(!canInvoke()) return;
-  if(activeRefresh){refreshAgain=true;return activeRefresh;}
-  activeRefresh=(async()=>{
-    do{
-      refreshAgain=false;
-      const result=await invoke('snapshot'),digest=JSON.stringify(result),minute=Math.floor(Date.now()/60000);
-      if(!state.loaded||digest!==lastSnapshot||dueMinute!==minute){
-        state.data=result;lastSnapshot=digest;dueMinute=minute;state.loaded=true;ensureSelected();paint();
+  if (!canInvoke()) return;
+  if (activeRefresh) {
+    refreshAgain = true;
+    return activeRefresh;
+  }
+  activeRefresh = (async () => {
+    do {
+      refreshAgain = false;
+      const result = await invoke("snapshot"),
+        digest = JSON.stringify(result),
+        minute = Math.floor(Date.now() / 60000);
+      if (!state.loaded || digest !== lastSnapshot || dueMinute !== minute) {
+        state.data = result;
+        lastSnapshot = digest;
+        dueMinute = minute;
+        state.loaded = true;
+        ensureSelected();
+        paint();
       }
       await loadDetails();
-    }while(refreshAgain);
+    } while (refreshAgain);
   })();
-  try{await activeRefresh;}finally{activeRefresh=null;}
+  try {
+    await activeRefresh;
+  } finally {
+    activeRefresh = null;
+  }
 }
-function closeRail(){document.body.classList.remove('rail-open');document.querySelector('.rail-shade').hidden=true;}
-function navigate(view){
-  if(!Object.hasOwn(views,view))return;
-  closeModal();closeSheet();closeRail();state.view=view;ensureSelected();saveView();paint();$('page').scrollTop=0;
+function closeRail() {
+  document.body.classList.remove("rail-open");
+  document.querySelector(".rail-shade").hidden = true;
+}
+function navigate(view) {
+  if (!Object.hasOwn(views, view)) return;
+  closeModal();
+  closeSheet();
+  closeRail();
+  state.view = view;
+  ensureSelected();
+  saveView();
+  paint();
+  $("page").scrollTop = 0;
   loadDetails().catch(showError);
 }
-function switchWorkspace(id){
-  if(!state.data.workspaces.some(w=>w.id===id))return;
-  state.workspaceId=id;state.sessionId='';state.logFor='';state.logs=[];navigate('overview');
+function switchWorkspace(id) {
+  if (!state.data.workspaces.some((w) => w.id === id)) return;
+  state.workspaceId = id;
+  state.sessionId = "";
+  state.logFor = "";
+  state.logs = [];
+  navigate("overview");
 }
-function openSession(id){
-  const item=state.data.sessions.find(x=>x.id===id);if(!item)return;
-  state.workspaceId=item.workspaceId;if(id!==state.sessionId){state.logs=[];state.logFor='';}
-  state.sessionId=id;navigate('sessions');
+function openSession(id) {
+  const item = state.data.sessions.find((x) => x.id === id);
+  if (!item) return;
+  state.workspaceId = item.workspaceId;
+  if (id !== state.sessionId) {
+    state.logs = [];
+    state.logFor = "";
+  }
+  state.sessionId = id;
+  navigate("sessions");
 }
-function openTask(id){
-  const item=state.data.tasks.find(x=>x.id===id);if(!item)return;
-  closeModal();closeRail();if(state.workspaceId!==item.workspaceId){state.workspaceId=item.workspaceId;ensureSelected();}
-  if(id!==state.taskId){state.thread=[];state.threadFor='';}
-  state.taskId=id;saveView();paint();if(!$('sheet').open)$('sheet').showModal();loadDetails().catch(showError);
+function openTask(id) {
+  const item = state.data.tasks.find((x) => x.id === id);
+  if (!item) return;
+  closeModal();
+  closeRail();
+  if (state.workspaceId !== item.workspaceId) {
+    state.workspaceId = item.workspaceId;
+    ensureSelected();
+  }
+  if (id !== state.taskId) {
+    state.thread = [];
+    state.threadFor = "";
+  }
+  state.taskId = id;
+  saveView();
+  paint();
+  if (!$("sheet").open) $("sheet").showModal();
+  loadDetails().catch(showError);
 }
-function closeSheet(){if($('sheet').open)$('sheet').close();state.taskId='';state.threadFor='';}
-function openDialog(d){
-  state.dialog=d;const modal=$('modal');
-  modal._html=null;
-  paintDialog();if(!modal.open)modal.showModal();
-  const err=$('modal-error');if(err){err.hidden=true;err.textContent='';}
-  if(d.type==='search')$('search-box')?.focus();
-  else modal.querySelector('[autofocus],input:not([type=hidden]),.form-grid select')?.focus();
+function closeSheet() {
+  if ($("sheet").open) $("sheet").close();
+  state.taskId = "";
+  state.threadFor = "";
 }
-function closeModal(){if($('modal').open)$('modal').close();state.dialog=null;}
-function clearDrafts(...keys){for(const k of keys) drafts.delete(k);}
-function clearSubmitted(key,text){
-  if(drafts.get(key)?.trim()!==text)return;
+function openDialog(d) {
+  state.dialog = d;
+  const modal = $("modal");
+  modal._html = null;
+  paintDialog();
+  if (!modal.open) modal.showModal();
+  const err = $("modal-error");
+  if (err) {
+    err.hidden = true;
+    err.textContent = "";
+  }
+  if (d.type === "search") $("search-box")?.focus();
+  else
+    modal
+      .querySelector("[autofocus],input:not([type=hidden]),.form-grid select")
+      ?.focus();
+}
+function closeModal() {
+  if ($("modal").open) $("modal").close();
+  state.dialog = null;
+}
+function clearDrafts(...keys) {
+  for (const k of keys) drafts.delete(k);
+}
+function clearSubmitted(key, text) {
+  if (drafts.get(key)?.trim() !== text) return;
   drafts.delete(key);
-  const el=document.querySelector('[data-draft="'+CSS.escape(key)+'"]');
-  if(el?.value.trim()===text)el.value='';
+  const el = document.querySelector('[data-draft="' + CSS.escape(key) + '"]');
+  if (el?.value.trim() === text) el.value = "";
 }
 async function locked(key, control, fn) {
-  if(locks.has(key))return;
+  if (locks.has(key)) return;
   locks.add(key);
-  const wasDisabled=Boolean(control?.disabled);
-  if(control)control.disabled=true;
-  try{await fn();}catch(err){showError(err);}
-  finally{locks.delete(key);if(control?.isConnected)control.disabled=wasDisabled;}
+  const wasDisabled = Boolean(control?.disabled);
+  if (control) control.disabled = true;
+  try {
+    await fn();
+  } catch (err) {
+    showError(err);
+  } finally {
+    locks.delete(key);
+    if (control?.isConnected) control.disabled = wasDisabled;
+  }
 }
-async function copy(text){
-  if(!text)return false;
-  try{await navigator.clipboard.writeText(text);return true;}catch{}
-  const dest=$('modal').open?$('modal'):$('sheet').open?$('sheet'):document.body;
-  const field=document.createElement('textarea');field.value=text;field.setAttribute('aria-label','Copy text');field.className='clipboard-fallback';dest.append(field);
-  const prior=document.activeElement;field.select();let ok=false;
-  try{ok=document.execCommand('copy');}catch{}field.remove();prior?.focus({preventScroll:true});return ok;
+async function copy(text) {
+  if (!text) return false;
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {}
+  const dest = $("modal").open
+    ? $("modal")
+    : $("sheet").open
+      ? $("sheet")
+      : document.body;
+  const field = document.createElement("textarea");
+  field.value = text;
+  field.setAttribute("aria-label", "Copy text");
+  field.className = "clipboard-fallback";
+  dest.append(field);
+  const prior = document.activeElement;
+  field.select();
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch {}
+  field.remove();
+  prior?.focus({ preventScroll: true });
+  return ok;
 }
 async function copiedContext(taskId) {
-  const context=await invoke('task.context',{taskId});
-  if(await copy(context))announce('Task context copied.');
-  else openDialog({type:'context',context,hint:'Select and copy the task context below.'});
+  const context = await invoke("task.context", { taskId });
+  if (await copy(context)) announce("Task context copied.");
+  else
+    openDialog({
+      type: "context",
+      context,
+      hint: "Select and copy the task context below.",
+    });
 }
 async function act(button) {
-  const {act:action,id,view}=button.dataset;
-  if(action==='nav'){navigate(view);return;}
-  if(action==='session'||action==='search-session'){openSession(id);return;}
-  if(action==='task'||action==='search-task'){openTask(id);return;}
-  if(action==='close-modal'){closeModal();return;}
-  if(action==='close-sheet'){closeSheet();return;}
-  if(action==='toggle-rail'){const open=document.body.classList.toggle('rail-open');document.querySelector('.rail-shade').hidden=!open;return;}
-  if(action==='workspace-menu'){closeRail();openDialog({type:'workspaces'});return;}
-  if(action==='switch-workspace'){switchWorkspace(id);return;}
-  if(action==='new-workspace'){closeRail();clearDrafts('workspace-name','workspace-path');openDialog({type:'workspace'});return;}
-  if(action==='new-task'){clearDrafts('new-task-title','new-task-goal');openDialog({type:'new-task',stage:button.dataset.stage});return;}
-  if(action==='new-session'){closeRail();clearDrafts('new-session-task','new-session-name','new-session-locator');openDialog({type:'new-session',mode:'managed'});return;}
-  if(action==='set-mode'){if(state.dialog?.type==='new-session'){state.dialog.mode=button.dataset.mode;paintDialog();}return;}
-  if(action==='search'){openDialog({type:'search'});return;}
-  if(action==='handoff'){openDialog({type:'handoff',id});return;}
-  if(action==='request'){const r=state.data.requests.find(q=>q.id===id);if(r)openDialog({type:'approval',id,runId:r.runId});return;}
-  if(action==='stop-session'){const x=state.data.sessions.find(y=>y.id===id);if(x)openDialog({type:'stop',id,runId:x.runId,name:x.name});return;}
-  if(action==='retry'){await setup();return;}
-  await locked(action+'-'+(id||''),button,async()=>{
-    if(action==='pick-folder'){
-      const selected=await invoke('workspace.pick');
-      if(!selected||state.dialog?.type!=='workspace')return;
-      const newName=selected.split(/[\\/]/).filter(Boolean).pop()||selected;
-      const path=$('modal').querySelector('input[name="path"]'), name=$('modal').querySelector('input[name="name"]');
-      path.value=selected;drafts.set('workspace-path',selected);
-      if(!name.value.trim()){name.value=newName;drafts.set('workspace-name',newName);}name.focus();return;
+  const { act: action, id, view } = button.dataset;
+  if (action === "nav") {
+    navigate(view);
+    return;
+  }
+  if (action === "session" || action === "search-session") {
+    openSession(id);
+    return;
+  }
+  if (action === "task" || action === "search-task") {
+    openTask(id);
+    return;
+  }
+  if (action === "close-modal") {
+    closeModal();
+    return;
+  }
+  if (action === "close-sheet") {
+    closeSheet();
+    return;
+  }
+  if (action === "toggle-rail") {
+    const open = document.body.classList.toggle("rail-open");
+    document.querySelector(".rail-shade").hidden = !open;
+    return;
+  }
+  if (action === "workspace-menu") {
+    closeRail();
+    openDialog({ type: "workspaces" });
+    return;
+  }
+  if (action === "switch-workspace") {
+    switchWorkspace(id);
+    return;
+  }
+  if (action === "new-workspace") {
+    closeRail();
+    clearDrafts("workspace-name", "workspace-path");
+    openDialog({ type: "workspace" });
+    return;
+  }
+  if (action === "new-task") {
+    clearDrafts("new-task-title", "new-task-goal");
+    openDialog({ type: "new-task", stage: button.dataset.stage });
+    return;
+  }
+  if (action === "new-session") {
+    closeRail();
+    clearDrafts("new-session-task", "new-session-name", "new-session-locator");
+    openDialog({ type: "new-session", mode: "managed" });
+    return;
+  }
+  if (action === "set-mode") {
+    if (state.dialog?.type === "new-session") {
+      state.dialog.mode = button.dataset.mode;
+      paintDialog();
     }
-    if(action==='copy-context'){await copiedContext(id);return;}
-    if(action==='copy-prepared'){if(await copy(state.dialog?.context))announce('Task context copied.');else showError('Select and copy the task context.');return;}
-    if(action==='copy-task-id'||action==='copy-locator'){
-      const value=action==='copy-task-id'?id:state.data.sessions.find(x=>x.id===id)?.locator;
-      if(await copy(value))announce(action==='copy-task-id'?'Task ID copied.':'Session location copied.');
-      else openDialog({type:'context',context:value||'',hint:'Select and copy this text.'});return;
+    return;
+  }
+  if (action === "search") {
+    openDialog({ type: "search" });
+    return;
+  }
+  if (action === "handoff") {
+    openDialog({ type: "handoff", id });
+    return;
+  }
+  if (action === "request") {
+    const r = state.data.requests.find((q) => q.id === id);
+    if (r) openDialog({ type: "approval", id, runId: r.runId });
+    return;
+  }
+  if (action === "stop-session") {
+    const x = state.data.sessions.find((y) => y.id === id);
+    if (x) openDialog({ type: "stop", id, runId: x.runId, name: x.name });
+    return;
+  }
+  if (action === "retry") {
+    await setup();
+    return;
+  }
+  await locked(action + "-" + (id || ""), button, async () => {
+    if (action === "pick-folder") {
+      const selected = await invoke("workspace.pick");
+      if (!selected || state.dialog?.type !== "workspace") return;
+      const newName = selected.split(/[\\/]/).filter(Boolean).pop() || selected;
+      const path = $("modal").querySelector('input[name="path"]'),
+        name = $("modal").querySelector('input[name="name"]');
+      path.value = selected;
+      drafts.set("workspace-path", selected);
+      if (!name.value.trim()) {
+        name.value = newName;
+        drafts.set("workspace-name", newName);
+      }
+      name.focus();
+      return;
     }
-    if(action==='answer'){
-      const runId=button.dataset.run,allow=button.dataset.allow==='yes';
-      const key='approval-answer-'+runId+'-'+id;if(locks.has(key))return;locks.add(key);
-      try{
-        const r=state.data.requests.find(x=>x.id===id&&x.runId===runId);
-        if(r?.status!=='pending')throw new Error('This request is no longer pending.');
-        await invoke('approval.answer',{id,runId,allow});closeModal();
-        announce(allow?'Approval sent to this run.':'Decline sent to this run.');await refresh();
-      }finally{locks.delete(key);}return;
+    if (action === "copy-context") {
+      await copiedContext(id);
+      return;
     }
-    if(action==='confirm-stop'){await invoke('session.stop',{sessionId:id,runId:button.dataset.run});closeModal();announce('Run stopped.');await refresh();}
-  });
-}
-document.addEventListener('click',e=>{
-  if(e.target===$('modal')||e.target===$('sheet')){const rect=e.target.getBoundingClientRect();if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom){if(e.target===$('modal'))closeModal();else closeSheet();}return;}
-  const b=e.target.closest('[data-act]');if(!b)return;e.preventDefault();act(b).catch(showError);
-});
-for(const [id,close] of [['modal',closeModal],['sheet',closeSheet]])$(id).addEventListener('cancel',e=>{e.preventDefault();close();});
-document.addEventListener('input',e=>{
-  const el=e.target;if(el.dataset.draft)drafts.set(el.dataset.draft,el.value);
-  if(el.id==='search-box')patch($('results'),searchRows(state,el.value));
-});
-async function moveTask(taskId,stage){
-  if(!Object.hasOwn(stages,stage))return;
-  await invoke('task.move',{taskId,stage});await refresh();announce('Moved to '+stages[stage]+'.');
-}
-document.addEventListener('change',e=>{const el=e.target;if(el.dataset.draft)drafts.set(el.dataset.draft,el.value);
-  if(el.dataset.change==='move')locked('move-'+el.dataset.task,el,async()=>{await moveTask(el.dataset.task,el.value);}).finally(()=>{const row=state.data.tasks.find(x=>x.id===el.dataset.task);if(row&&el.isConnected)el.value=row.stage;});
-});
-document.addEventListener('submit',e=>{
-  const form=e.target;if(!form.dataset.form)return;e.preventDefault();
-  const mode=form.dataset.form, data=Object.fromEntries(new FormData(form));
-  for(const [key,val] of Object.entries(data))if(typeof val==='string')data[key]=val.trim();
-  const submit=form.querySelector('button[type=submit],.compose-foot .primary,.modal-foot .primary');
-  locked(mode+'-'+(form.dataset.task||form.dataset.run||''),submit,async()=>{
-    if(mode==='workspace'){
-      const row=await invoke('workspace.create',{name:data.name,path:data.path});clearDrafts('workspace-name','workspace-path');await refresh();switchWorkspace(row.id);return;
+    if (action === "copy-prepared") {
+      if (await copy(state.dialog?.context)) announce("Task context copied.");
+      else showError("Select and copy the task context.");
+      return;
     }
-    if(mode==='task'){
-      const row=await invoke('task.create',{workspaceId:state.workspaceId,title:data.title,goal:data.goal,stage:data.stage});
-      clearDrafts('new-task-title','new-task-goal');await refresh();navigate('board');openTask(row.id);return;
+    if (action === "copy-task-id" || action === "copy-locator") {
+      const value =
+        action === "copy-task-id"
+          ? id
+          : state.data.sessions.find((x) => x.id === id)?.locator;
+      if (await copy(value))
+        announce(
+          action === "copy-task-id"
+            ? "Task ID copied."
+            : "Session location copied.",
+        );
+      else
+        openDialog({
+          type: "context",
+          context: value || "",
+          hint: "Select and copy this text.",
+        });
+      return;
     }
-    if(mode==='session'){
-      const type=form.dataset.mode;
-      const p={workspaceId:state.workspaceId,name:data.name,provider:data.provider,mode:type==='native'?'linked':type};
-      if(data.taskId)p.taskId=data.taskId;if(type==='linked')p.locator=data.locator;if(type==='native')p.openTerminal=true;
-      const row=await invoke('session.create',p);clearDrafts('new-session-name','new-session-task','new-session-locator');await refresh();openSession(row.id);return;
+    if (action === "answer") {
+      const runId = button.dataset.run,
+        allow = button.dataset.allow === "yes";
+      const key = "approval-answer-" + runId + "-" + id;
+      if (locks.has(key)) return;
+      locks.add(key);
+      try {
+        const r = state.data.requests.find(
+          (x) => x.id === id && x.runId === runId,
+        );
+        if (r?.status !== "pending")
+          throw new Error("This request is no longer pending.");
+        await invoke("approval.answer", { id, runId, allow });
+        closeModal();
+        announce(
+          allow ? "Approval sent to this run." : "Decline sent to this run.",
+        );
+        await refresh();
+      } finally {
+        locks.delete(key);
+      }
+      return;
     }
-    if(mode==='message'){
-      if(!data.body)throw new Error('Write a message before posting.');
-      const taskId=form.dataset.task,p={taskId,kind:data.kind,body:data.body};if(data.recipientId)p.recipientId=data.recipientId;
-      await invoke('message.post',p);
-      clearSubmitted('message-'+taskId,data.body);
-      await refresh();const scroll=$('sheet').querySelector('.sheet-scroll');if(scroll)scroll.scrollTop=scroll.scrollHeight;announce('Message posted.');return;
-    }
-    if(mode==='prompt'){
-      if(!data.text)throw new Error('Write a message before sending.');
-      await invoke('session.send',{sessionId:form.dataset.session,runId:form.dataset.run,text:data.text});
-      clearSubmitted('prompt-'+form.dataset.run,data.text);
-      await refresh();return;
-    }
-    if(mode==='handoff'){
-      const result=await invoke('task.handoff',{taskId:form.dataset.task,sessionId:data.sessionId});
-      if(result.delivery==='copied'){const didCopy=await copy(result.context);openDialog({type:'context',context:result.context,hint:didCopy?'Copied. Paste this into the linked session.':'Select and copy this context into the linked session.'});}
-      else{closeModal();announce(result.delivery==='sample'?'Sample handoff saved.':'Task context sent to the selected run.');}
+    if (action === "confirm-stop") {
+      await invoke("session.stop", {
+        sessionId: id,
+        runId: button.dataset.run,
+      });
+      closeModal();
+      announce("Run stopped.");
       await refresh();
     }
   });
-});
-let dragTask='';
-document.addEventListener('dragstart',e=>{const card=e.target.closest('.task-card');if(!card)return;dragTask=card.dataset.id;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',dragTask);card.classList.add('dragging');});
-document.addEventListener('dragover',e=>{const col=e.target.closest('.column');if(dragTask&&col){e.preventDefault();e.dataTransfer.dropEffect='move';document.querySelectorAll('.column.dropping').forEach(c=>c.classList.remove('dropping'));col.classList.add('dropping');}});
-function resetDrag(){dragTask='';document.querySelectorAll('.dragging,.dropping').forEach(el=>el.classList.remove('dragging','dropping'));}
-document.addEventListener('dragend',resetDrag);
-document.addEventListener('drop',e=>{const col=e.target.closest('.column'),id=dragTask;if(!col||!id)return;e.preventDefault();resetDrag();moveTask(id,col.dataset.stage).catch(showError);});
-document.addEventListener('keydown',e=>{
-  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();if(state.loaded)openDialog({type:'search'});return;}
-  if((e.ctrlKey||e.metaKey)&&e.key==='Enter'&&e.target.tagName==='TEXTAREA'&&!e.target.readOnly){const f=e.target.form,b=f?.querySelector('button.primary');if(f&&b&&!b.disabled){e.preventDefault();f.requestSubmit(b);}return;}
-  if(state.dialog?.type==='search'&&['ArrowDown','ArrowUp','Enter'].includes(e.key)){
-    const buttons=[...$('results').querySelectorAll('button')],cur=buttons.indexOf(document.activeElement);
-    if(e.key==='Enter'&&document.activeElement===$('search-box')&&buttons[0]){e.preventDefault();buttons[0].click();}
-    if(e.key!=='Enter'&&buttons.length){e.preventDefault();buttons[Math.max(0,Math.min(buttons.length-1,cur+(e.key==='ArrowDown'?1:-1)))].focus();}
+}
+document.addEventListener("click", (e) => {
+  if (e.target === $("modal") || e.target === $("sheet")) {
+    const rect = e.target.getBoundingClientRect();
+    if (
+      e.clientX < rect.left ||
+      e.clientX > rect.right ||
+      e.clientY < rect.top ||
+      e.clientY > rect.bottom
+    ) {
+      if (e.target === $("modal")) closeModal();
+      else closeSheet();
+    }
+    return;
   }
-  if(e.key==='Escape')closeRail();
+  const b = e.target.closest("[data-act]");
+  if (!b) return;
+  e.preventDefault();
+  act(b).catch(showError);
+});
+for (const [id, close] of [
+  ["modal", closeModal],
+  ["sheet", closeSheet],
+])
+  $(id).addEventListener("cancel", (e) => {
+    e.preventDefault();
+    close();
+  });
+document.addEventListener("input", (e) => {
+  const el = e.target;
+  if (el.dataset.draft) drafts.set(el.dataset.draft, el.value);
+  if (el.id === "search-box") patch($("results"), searchRows(state, el.value));
+});
+async function moveTask(taskId, stage) {
+  if (!Object.hasOwn(stages, stage)) return;
+  await invoke("task.move", { taskId, stage });
+  await refresh();
+  announce("Moved to " + stages[stage] + ".");
+}
+document.addEventListener("change", (e) => {
+  const el = e.target;
+  if (el.dataset.draft) drafts.set(el.dataset.draft, el.value);
+  if (el.dataset.change === "move")
+    locked("move-" + el.dataset.task, el, async () => {
+      await moveTask(el.dataset.task, el.value);
+    }).finally(() => {
+      const row = state.data.tasks.find((x) => x.id === el.dataset.task);
+      if (row && el.isConnected) el.value = row.stage;
+    });
+});
+document.addEventListener("submit", (e) => {
+  const form = e.target;
+  if (!form.dataset.form) return;
+  e.preventDefault();
+  const mode = form.dataset.form,
+    data = Object.fromEntries(new FormData(form));
+  for (const [key, val] of Object.entries(data))
+    if (typeof val === "string") data[key] = val.trim();
+  const submit = form.querySelector(
+    "button[type=submit],.compose-foot .primary,.modal-foot .primary",
+  );
+  locked(
+    mode + "-" + (form.dataset.task || form.dataset.run || ""),
+    submit,
+    async () => {
+      if (mode === "workspace") {
+        const row = await invoke("workspace.create", {
+          name: data.name,
+          path: data.path,
+        });
+        clearDrafts("workspace-name", "workspace-path");
+        await refresh();
+        switchWorkspace(row.id);
+        return;
+      }
+      if (mode === "task") {
+        const row = await invoke("task.create", {
+          workspaceId: state.workspaceId,
+          title: data.title,
+          goal: data.goal,
+          stage: data.stage,
+        });
+        clearDrafts("new-task-title", "new-task-goal");
+        await refresh();
+        navigate("board");
+        openTask(row.id);
+        return;
+      }
+      if (mode === "session") {
+        const type = form.dataset.mode;
+        const p = {
+          workspaceId: state.workspaceId,
+          name: data.name,
+          provider: data.provider,
+          mode: type === "native" ? "linked" : type,
+        };
+        if (data.taskId) p.taskId = data.taskId;
+        if (type === "linked") p.locator = data.locator;
+        if (type === "native") p.openTerminal = true;
+        const row = await invoke("session.create", p);
+        clearDrafts(
+          "new-session-name",
+          "new-session-task",
+          "new-session-locator",
+        );
+        await refresh();
+        openSession(row.id);
+        return;
+      }
+      if (mode === "message") {
+        if (!data.body) throw new Error("Write a message before posting.");
+        const taskId = form.dataset.task,
+          p = { taskId, kind: data.kind, body: data.body };
+        if (data.recipientId) p.recipientId = data.recipientId;
+        await invoke("message.post", p);
+        clearSubmitted("message-" + taskId, data.body);
+        await refresh();
+        const scroll = $("sheet").querySelector(".sheet-scroll");
+        if (scroll) scroll.scrollTop = scroll.scrollHeight;
+        announce("Message posted.");
+        return;
+      }
+      if (mode === "prompt") {
+        if (!data.text) throw new Error("Write a message before sending.");
+        await invoke("session.send", {
+          sessionId: form.dataset.session,
+          runId: form.dataset.run,
+          text: data.text,
+        });
+        clearSubmitted("prompt-" + form.dataset.run, data.text);
+        await refresh();
+        return;
+      }
+      if (mode === "handoff") {
+        const result = await invoke("task.handoff", {
+          taskId: form.dataset.task,
+          sessionId: data.sessionId,
+        });
+        if (result.delivery === "copied") {
+          const didCopy = await copy(result.context);
+          openDialog({
+            type: "context",
+            context: result.context,
+            hint: didCopy
+              ? "Copied. Paste this into the linked session."
+              : "Select and copy this context into the linked session.",
+          });
+        } else {
+          closeModal();
+          announce(
+            result.delivery === "sample"
+              ? "Sample handoff saved."
+              : "Task context sent to the selected run.",
+          );
+        }
+        await refresh();
+      }
+    },
+  );
+});
+let dragTask = "";
+document.addEventListener("dragstart", (e) => {
+  const card = e.target.closest(".task-card");
+  if (!card) return;
+  dragTask = card.dataset.id;
+  e.dataTransfer.effectAllowed = "move";
+  e.dataTransfer.setData("text/plain", dragTask);
+  card.classList.add("dragging");
+});
+document.addEventListener("dragover", (e) => {
+  const col = e.target.closest(".column");
+  if (dragTask && col) {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    document
+      .querySelectorAll(".column.dropping")
+      .forEach((c) => c.classList.remove("dropping"));
+    col.classList.add("dropping");
+  }
+});
+function resetDrag() {
+  dragTask = "";
+  document
+    .querySelectorAll(".dragging,.dropping")
+    .forEach((el) => el.classList.remove("dragging", "dropping"));
+}
+document.addEventListener("dragend", resetDrag);
+document.addEventListener("drop", (e) => {
+  const col = e.target.closest(".column"),
+    id = dragTask;
+  if (!col || !id) return;
+  e.preventDefault();
+  resetDrag();
+  moveTask(id, col.dataset.stage).catch(showError);
+});
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    if (state.loaded) openDialog({ type: "search" });
+    return;
+  }
+  if (
+    (e.ctrlKey || e.metaKey) &&
+    e.key === "Enter" &&
+    e.target.tagName === "TEXTAREA" &&
+    !e.target.readOnly
+  ) {
+    const f = e.target.form,
+      b = f?.querySelector("button.primary");
+    if (f && b && !b.disabled) {
+      e.preventDefault();
+      f.requestSubmit(b);
+    }
+    return;
+  }
+  if (
+    state.dialog?.type === "search" &&
+    ["ArrowDown", "ArrowUp", "Enter"].includes(e.key)
+  ) {
+    const buttons = [...$("results").querySelectorAll("button")],
+      cur = buttons.indexOf(document.activeElement);
+    if (
+      e.key === "Enter" &&
+      document.activeElement === $("search-box") &&
+      buttons[0]
+    ) {
+      e.preventDefault();
+      buttons[0].click();
+    }
+    if (e.key !== "Enter" && buttons.length) {
+      e.preventDefault();
+      buttons[
+        Math.max(
+          0,
+          Math.min(buttons.length - 1, cur + (e.key === "ArrowDown" ? 1 : -1)),
+        )
+      ].focus();
+    }
+  }
+  if (e.key === "Escape") closeRail();
 });
 async function setup() {
-  if(!canInvoke()){patch($('page'),startupError('Open Century.exe to use this workspace.'));return;}
-  try{
-    if(!unlisten&&window.__TAURI__.event?.listen){
-      try{unlisten=await window.__TAURI__.event.listen('century-changed',notifyChanged);}
-      catch{announce('Live updates are unavailable. Checking for changes every few seconds.');}
+  if (!canInvoke()) {
+    patch($("page"), startupError("Open Century.exe to use this workspace."));
+    return;
+  }
+  try {
+    if (!unlisten && window.__TAURI__.event?.listen) {
+      try {
+        unlisten = await window.__TAURI__.event.listen(
+          "century-changed",
+          notifyChanged,
+        );
+      } catch {
+        announce(
+          "Live updates are unavailable. Checking for changes every few seconds.",
+        );
+      }
     }
     await refresh();
-  }catch(err){if(!state.loaded)patch($('page'),startupError(detailError(err)));else showError(err);}
+  } catch (err) {
+    if (!state.loaded) patch($("page"), startupError(detailError(err)));
+    else showError(err);
+  }
 }
-for(const el of document.querySelectorAll('[data-icon]'))el.innerHTML=icon(el.dataset.icon);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)notifyChanged();});
-setInterval(()=>{if(!document.hidden&&state.loaded)notifyChanged();},4500);
+for (const el of document.querySelectorAll("[data-icon]"))
+  el.innerHTML = icon(el.dataset.icon);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) notifyChanged();
+});
+setInterval(() => {
+  if (!document.hidden && state.loaded) notifyChanged();
+}, 4500);
 setup();
