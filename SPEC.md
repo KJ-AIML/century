@@ -33,7 +33,9 @@ All responses and payloads use camelCase. Timestamps are Unix milliseconds. Opti
 | task.context | {taskId} | formatted handoff string with goal and selected recent evidence |
 | message.post | {taskId,body,kind,recipientId?} | saved message. Human author is You |
 | session.create | {workspaceId,name,provider,mode,taskId?,locator?,openTerminal?:bool} | session. Real in-app managed mode supports Codex. With linked mode, openTerminal may launch Claude or Grok in a native terminal. Existing linked sessions need a locator. Sample workspace may create sample sessions and task cards. |
-| session.logs | {sessionId} | array of logs, ascending |
+| session.logs | {sessionId, preview?} | ordered logs; preview rows carry a sequence number, a bounded body and a hasMore flag |
+| session.log | {sessionId, seq} | full body of one retained log entry belonging to the session |
+| request.get | {id} | full permission detail, including the run ID used to bind the review |
 | session.send | {sessionId,runId,text} | true on submission for live managed sessions |
 | session.stop | {sessionId,runId} | true, only managed |
 | approval.answer | {id,runId,allow:bool} | true. For demo, resolves the single request and runs the sample test outcome. For managed, wait for the provider resolution. |

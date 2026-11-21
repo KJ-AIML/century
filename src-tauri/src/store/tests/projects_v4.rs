@@ -4,6 +4,55 @@ fn rows(value: &Value) -> &[Value] {
     value.as_array().unwrap()
 }
 
+#[test]
+fn board_keeps_peer_questions_visible_until_an_anchored_reply() {
+    let (dir, store) = fresh();
+    let ws = workspace(&store, dir.path(), "Studio");
+    let a = managed(&store, &ws, "Session A");
+    let b = managed(&store, &ws, "Session B");
+    let task = store
+        .apply(
+            "task.create",
+            json!({"workspaceId":ws["id"],"title":"Shared change"}),
+        )
+        .unwrap();
+    let post = |p: Value| store.apply("message.post", p).unwrap();
+    let ask = |text: &str| {
+        post(
+            json!({"taskId":task["id"],"sessionId":a["id"],"recipientId":b["id"],"kind":"question","body":text}),
+        )
+    };
+    let reply = |q: &Value| post(json!({"replyTo":q["id"],"sessionId":b["id"],"body":"Found it."}));
+    let old = ask("Which file?");
+    let next = ask("Which branch?");
+    reply(&next);
+    for target in ["you", "Supplier"] {
+        store.apply("input.create", json!({"taskId":task["id"],"sessionId":a["id"],"target":target,"label":"Which logo?"})).unwrap();
+    }
+    for _ in 0..105 {
+        post(json!({"taskId":task["id"],"kind":"note","body":"Progress"}));
+    }
+    let board = || {
+        store
+            .apply("snapshot", json!({"boardWorkspace":ws["id"]}))
+            .unwrap()
+    };
+    let first = board();
+    assert_eq!(rows(&first["boardExchanges"]).len(), 1);
+    assert_eq!(first["boardExchanges"][0]["questionId"], old["id"]);
+    assert_eq!(first["boardExchanges"][0]["unanswered"], 1);
+    let answer = reply(&old);
+    let second = board();
+    assert_eq!(second["boardExchanges"][0]["replyId"], answer["id"]);
+    assert_eq!(second["boardExchanges"][0]["replySessionId"], b["id"]);
+    assert_eq!(second["boardExchanges"][0]["unanswered"], 0);
+    assert!(store
+        .apply("snapshot", json!({}))
+        .unwrap()
+        .get("boardExchanges")
+        .is_none());
+}
+
 fn stages(store: &Store, project: &Value) -> Vec<Value> {
     rows(&store.apply("snapshot", json!({})).unwrap()["projectStages"])
         .iter()

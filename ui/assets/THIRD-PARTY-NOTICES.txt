@@ -1,5 +1,17 @@
 Century desktop assets
 
+T3 Stardust v1.0.2 and T3 Code (MIT), Copyright (c) 2026 T3 Tools Inc.
+https://github.com/zds-xiaoxin/xiaoxin-t3code/tree/v1.0.2
+The published workbench and provider record formats informed Century's
+account limits, composer and usage views. The comparison gallery credits
+the upstream desktop screenshot separately. The original MIT notice is
+included in ui/assets/licenses/T3-Stardust-MIT.txt and in the Windows bundle.
+
+Markdown-it 15.0.3 (MIT), https://github.com/markdown-it/markdown-it
+Century embeds the offline browser distribution from the published markdown-it
+package. Its license is included in ui/assets/markdown-it/LICENSE and in the
+portable app's licenses/Markdown-it-LICENSE.txt.
+
 Libraries.dev by Jakub Antalik
 https://github.com/Jakubantalik/Libraries.dev/tree/14ae9d2dad18fcee251f4b06333b492a2a41d2ed/packages
 
@@ -45,3 +57,9 @@ Century embeds the two MIT-licensed browser distributions from
 https://github.com/xtermjs/xterm.js as offline terminal assets. Their
 notices are in ui/assets/xterm/XTERM-LICENSE.txt and FIT-LICENSE.txt
 in the source and under licenses in the portable distribution.
+
+Workbench reference
+
+The accompanying design comparison includes a published image from T3
+Stardust v1.0.2. Its MIT notice is included in licenses/T3-Stardust-MIT.txt.
+The card file tools' dependency notices are included in licenses/CARD-FILES.txt.

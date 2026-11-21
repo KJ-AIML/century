@@ -23,8 +23,8 @@ export function newProjectSubmission(fields) {
 }
 
 export function messageSubmission(fields, taskId, replyTo) {
-  const body = String(fields.get("body") || "").trim();
-  if (!body) throw new Error("Write a message before posting.");
+  const body = String(fields.get("body") || "");
+  if (!body.trim()) throw new Error("Write a message before posting.");
   if (replyTo) return { taskId, body, replyTo };
   const kind = String(fields.get("kind") || "note");
   const recipientId = fields.get("recipientId");

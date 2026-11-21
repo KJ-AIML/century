@@ -10,10 +10,10 @@ import {
   avatar,
   btn,
   noItems,
-  time,
 } from "./visuals.js";
 import { workspace, sessions, tasks, alphabeticalSessions, taskGroups } from "./views.js";
-import {attentionItems, isGlobal, realProjects} from "./portfolio.js";
+import {attentionItems, isGlobal, realProjects, sessionAttention} from "./portfolio.js";
+import { readingPanel } from "./reader.js";
 
 function title(text) {
   return (
@@ -175,11 +175,12 @@ export function dialogContent(s) {
   if (d.type === "choose-session") {
     const allowed = new Set(realProjects(s.data).map(p=>p.id));
     const roster = isGlobal(s) ? s.data.sessions.filter(x=>allowed.has(x.workspaceId)) : alphabeticalSessions(s);
+    const attention = sessionAttention(attentionItems(s.data,!isGlobal(s) && Boolean(workspace(s)?.sample)).owner);
     const rows = roster.map(session =>
       `<button type="button" class="workspace-choice session-choice" data-act="session" data-id="${esc(session.id)}"
         aria-current="${session.id === s.sessionId}">
         ${avatar(session.provider, "small")}<span class="row-text"><strong>${esc(session.name)}</strong>
-        <small>${esc(isGlobal(s) ? s.data.workspaces.find(p=>p.id===session.workspaceId)?.name : modes[session.mode] || session.provider)}</small></span>${statusPill(session.status)}</button>`).join("");
+        <small>${esc(isGlobal(s) ? s.data.workspaces.find(p=>p.id===session.workspaceId)?.name : modes[session.mode] || session.provider)}</small></span>${statusPill(session.status,attention.get(session.id))}</button>`).join("");
     return shell(d, title("Switch session") + '<div class="workspace-list">' + rows + "</div>");
   }
   if (d.type === "workspaces")
@@ -349,70 +350,31 @@ export function dialogContent(s) {
         "</form>",
     );
   }
+  if (d.type === "read-message") {
+    return readingPanel(s, {
+      kind: d.kind, title: d.title, person: d.person, context: d.context,
+      createdAt: d.createdAt, body: d.fullBody,
+    });
+  }
   if (d.type === "approval") {
     const r = s.data.requests.find((x) => x.id === d.id && x.runId === d.runId);
-    if (!r)
-      return shell(
-        d,
-        title("Request closed") +
-          noItems("This request is no longer available."),
-      );
+    if (!r) return readingPanel(s, {kind:"Review request",title:"Request closed",context:[],
+      body:"This request is no longer available."});
     const {project,session,task} = approvalOrigin(s.data,r);
-    const pending = r.status === "pending",
-      sending = r.status === "sending";
-    return shell(
-      d,
-      title("Review request") +
-        '<div class="approval-detail"><div class="request-state"><i class="light ' +
-        (pending || sending ? "amber" : "green") +
-        '"></i>' +
-        esc(
-          pending
-            ? "Needs you"
-            : sending
-              ? "Awaiting confirmation"
-              : r.status === "expired"
-                ? "Expired"
-                : "Resolved",
-        ) +
-        (session?.mode === "sample" ? " · Sample run" : "") +
-        "</div><h3>" +
-        esc(r.label) +
-        "</h3>" +
-        '<div class="approval-context">' +
-        (session ? avatar(session.provider, "tiny") : "") +
-        "<strong>" +
-        esc(session?.name) +
-        "</strong>" +
-        (project ? "<span>· " + esc(project.name) + "</span>" : "") +
-        "<span>· " + esc(task?.title || "No recorded task") + "</span>" +
-        "</div>" +
-        (r.detail
-          ? '<pre class="request-detail">' + esc(r.detail) + "</pre>"
-          : "") +
-        '<div class="request-time">' +
-        icon("clock", 13) +
-        esc(time(r.createdAt)) +
-        '<span title="' +
-        esc(r.runId) +
-        '">Run ' +
-        esc(String(r.runId || "").slice(-8)) +
-        '</span></div></div><div class="modal-foot">' +
-        (pending
-          ? btn("Decline", "answer", {
-              cls: "button",
-              id: r.id,
-              attrs: 'data-allow="no" data-run="' + esc(r.runId) + '"',
-            }) +
-            btn("Approve once", "answer", {
-              cls: "button primary",
-              id: r.id,
-              glyph: "check",
-              attrs: 'data-allow="yes" data-run="' + esc(r.runId) + '"',
-            })
-          : btn("Done", "close-modal", { cls: "button primary" })) +
-        "</div>",
-    );
+    const pending = r.status === "pending", sending = r.status === "sending";
+    const status = pending ? "Needs your approval" : sending ? "Awaiting confirmation" : r.status === "expired" ? "Expired" : "Resolved";
+    const body = r.detailTruncated ? d.fullBody : r.detail || "";
+    const run = 'data-run="' + esc(r.runId) + '"';
+    const actions = pending ? btn("Decline","answer",{id:r.id,attrs:'data-allow="no" ' + run}) +
+      btn("Approve once","answer",{cls:"button primary",glyph:"check",id:r.id,
+        attrs:'data-allow="yes" ' + run + (body == null ? " disabled" : "")}) : "";
+    return readingPanel(s,{
+      kind:"Review request", title:r.label, person:session,
+      context:[project?.name, task?.title, session?.mode === "sample" ? "Sample run" : ""],
+      createdAt:r.createdAt, body, actions,
+      status:'<i class="light ' + (pending || sending ? "amber" : "positive") + '" aria-hidden="true"></i>' + status +
+        ' <small title="' + esc(r.runId) + '">Run ' + esc(String(r.runId || "").slice(-8)) + '</small>',
+    });
   }
   if (d.type === "handoff") {
     const t = s.data.tasks.find((x) => x.id === d.id);
@@ -516,6 +478,7 @@ export function searchRows(s, q = "") {
   const foundProjects = projects.filter(p=>matches(p.name,p.path)).slice(0,8);
   const scoped = attentionItems(s.data,false);
   const sampleItems = sample ? attentionItems(s.data,true) : {owner:[],external:[]};
+  const attention = sessionAttention([...scoped.owner,...sampleItems.owner]);
   const needs = [...scoped.owner,...sampleItems.owner,...scoped.external,...sampleItems.external].filter(item=>
     matches(item.row.label,item.project.name,item.task?.title,item.session.name,item.row.target)).slice(0,8);
   function resultName(name,project) {
@@ -547,7 +510,7 @@ export function searchRows(s, q = "") {
               '">' +
               avatar(x.provider, "tiny") +
               resultName(x.name,projectMap.get(x.workspaceId)) +
-              statusPill(x.status) +
+              statusPill(x.status,attention.get(x.id)) +
               "</button>",
           )
           .join("")

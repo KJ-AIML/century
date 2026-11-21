@@ -1,3 +1,6 @@
+import { collaborationBoard } from "./board.js";
+import { divider, modelLabel } from "./workbench.js";
+import { inlineMarkdown } from "./reader.js";
 import {
   icon,
   esc,
@@ -6,7 +9,8 @@ import {
   statuses,
   kinds,
   modes,
-  mood,
+  sessionMark,
+  sessionSignal,
   statusPill,
   stageName,
   avatar,
@@ -16,7 +20,7 @@ import {
   noItems,
 } from "./visuals.js";
 import { signalHistory } from "./signals.js";
-import { attentionItems, attentionRow, attentionView, isGlobal, realProjects } from "./portfolio.js";
+import { attentionItems, attentionRow, attentionView, isGlobal, realProjects, sessionAttention } from "./portfolio.js";
 
 export const workspace = (s) =>
   s.data.workspaces.find((w) => w.id === s.workspaceId);
@@ -44,12 +48,6 @@ export function taskGroups(s) {
     for (const id of joinedTasks.get(session.id) || []) groups.get(id).push(session);
   }
   return groups;
-}
-
-function peopleSummary(peers) {
-  if (!peers.length) return "No participants";
-  return peers.slice(0, 2).map(peer => peer.name).join(", ") +
-    (peers.length > 2 ? " +" + (peers.length - 2) : "");
 }
 
 function sharedTaskPanel(s, cards, roster, messages) {
@@ -159,14 +157,33 @@ export function rail(s) {
   const roster = global ? s.data.sessions.filter(peer => projectMap.has(peer.workspaceId)).sort((a,b) =>
     sessionNameOrder.compare(a.name,b.name) || sessionNameOrder.compare(projectMap.get(a.workspaceId),projectMap.get(b.workspaceId))) : alphabeticalSessions(s);
   const names = {
+    desk: ["Desk", "chat"],
     projects: ["Projects", "stack"],
     overview: ["Overview", "overview"],
     inbox: ["Needs you", "inbox"],
     board: ["Task board", "board"],
     sessions: ["Sessions", "terminal"],
+    examples: ["Examples", "guide"],
+    quotas: ["Quotas","clock"], costs: ["Costs","list"], tokens: ["Tokens","waves"],
   };
-  const waiting = attentionItems(s.data,!global && Boolean(w?.sample)).owner.length;
+  const {owner} = attentionItems(s.data,!global && Boolean(w?.sample));
+  const attention = sessionAttention(owner);
+  const waiting = owner.filter(item=>item.row.status !== "sending").length;
+  const here = global ? owner : owner.filter(item=>item.project.id===s.workspaceId);
+  const running = roster.filter(person=>["working","starting"].includes(person.status));
+  const queueGroup = (label,list) => list.length ? '<details class="rail-queue-group" open><summary>'+esc(label)+'<small>'+list.length+'</small></summary>'+list.slice(0,4).join("")+'</details>' : "";
+  const queue = queueGroup("In progress", running.map(person=>btn(person.name,"session",{id:person.id,cls:"rail-queue-row",glyph:"waves",title:person.name})))+
+    queueGroup("Waiting for you",here.map(item=>btn(item.row.label,item.kind==="approval"?"request":"input",{id:item.row.id,cls:"rail-queue-row needs",glyph:"ask",title:item.row.label})));
+  const participants = s.view === "desk" && s.taskId ? taskGroups(s).get(s.taskId) || [] : [];
+  const presence = participants.slice(0,3).map(person => {
+    const signal = sessionSignal(person, attention.get(person.id));
+    const label = person.name + " · " + signal.label;
+    return '<button type="button" data-act="session" data-id="'+esc(person.id)+'" title="'+esc(label)+'" aria-label="'+esc(label)+'">'+
+      sessionMark(signal.state)+'<span>'+esc(person.name)+'</span></button>';
+  }).join("") + (participants.length > 3 ? btn("+"+(participants.length-3),"desk-tab",{id:"people",cls:"presence-more",title:"See all participants"}) : "");
   return {
+    presence,
+    queue,
     ws:
       '<button class="switch" data-act="workspace-menu" aria-label="Switch workspace"><span class="ws-ico">' +
       icon("folder", 19) +
@@ -176,8 +193,9 @@ export function rail(s) {
       (global ? real.length + (real.length === 1 ? " project" : " projects") : w?.sample ? "Sample workspace" : w?.folderless ? "No folder attached" : "Local workspace") +
       "</small></span>" +
       icon("chevrons", 14) +
-      "</button>",
-    nav: Object.entries(names).filter(([id]) => !global || ["projects","inbox"].includes(id))
+      "</button>" + (global && real.length ? '<div class="rail-projects" aria-label="Project shortcuts">' + real.slice(0,4).map(project =>
+        btn(project.name, "switch-workspace", {id:project.id,cls:"rail-project",glyph:project.folderless ? "stack" : "folder",title:project.name})).join("") + '</div>' : ''),
+    nav: Object.entries(names).filter(([id]) => !global || ["desk","projects","inbox","examples","quotas","costs","tokens"].includes(id))
       .map(
         ([id, [name, glyph]]) =>
           '<button data-act="nav" data-view="' +
@@ -197,27 +215,35 @@ export function rail(s) {
           "</button>",
       )
       .join(""),
+    cards: !global && w ? '<div class="rail-task-head"><strong>Tasks</strong>'+btn("","new-task",{cls:"icon-button",glyph:"plus",title:"New task"})+'</div>'+
+      (sortNew(tasks(s)).map(card=>'<button type="button" class="rail-task" data-act="task" data-id="'+esc(card.id)+'" '+
+      (s.view==="desk" && s.taskId===card.id?'aria-current="page"':"")+' title="'+esc(card.title)+'">'+
+      stageName(card.stage,projectStages(s.data,w.id))+'<strong>'+esc(card.title)+'</strong></button>').join("") ||
+      btn("Create your first task","new-task",{cls:"text-button",glyph:"plus"})) : "",
     peers: roster.length
       ? roster
           .slice(0, 12)
           .map(
-            (x) =>
-              '<button data-act="session" data-id="' +
+            (x) => {
+              const {state,label} = sessionSignal(x,attention.get(x.id));
+              return '<button data-act="session" data-id="' +
               esc(x.id) +
               '" class="rail-peer ' +
               (s.view === "sessions" && s.sessionId === x.id
                 ? "selected"
                 : "") +
               '" ' + (s.view === "sessions" && s.sessionId === x.id ? 'aria-current="page" ' : "") + 'title="' +
-              esc((global ? projectMap.get(x.workspaceId) + " · " : "") + x.name + " · " + (statuses[x.status] || x.status)) +
+              esc((global ? projectMap.get(x.workspaceId) + " · " : "") + x.name + " · " + label) +
               '">' + avatar(x.provider, "rail-terminal") + '<span class="rail-peer-copy"><span class="rail-peer-name">' + esc(x.name) +
-              '</span><span class="rail-peer-state"><i class="light ' +
-              mood(x.status) + '"></i><span class="rail-peer-caption">' + esc((global ? projectMap.get(x.workspaceId) + " · " : "") + (statuses[x.status] || x.status)) + "</span></span></span></button>",
+              '</span><span class="rail-peer-state">' + sessionMark(state) + '<span class="rail-peer-caption">' +
+              esc((global ? projectMap.get(x.workspaceId) + " · " : "") + label) + "</span></span></span></button>";
+            },
           )
           .join("") + (roster.length > 12 ? btn("All " + roster.length + " sessions", "choose-session", {cls:"text-button",tail:"right"}) : "")
       : '<span class="rail-note">No sessions yet</span>',
     crumbs:
-      (s.view === "projects" ? icon("stack",16) + "<strong>All projects</strong>" :
+      (s.view === "desk" ? icon("folder",15)+'<span>'+esc(w?.name || "Workspace")+'</span>'+icon("right",12)+'<strong>'+esc(s.data.tasks.find(task=>task.id===s.taskId)?.title || "Desk")+'</strong>' :
+       s.view === "projects" ? icon("stack",16) + "<strong>All projects</strong>" :
         btn("Projects","nav",{cls:"crumb-projects",glyph:"stack",attrs:'data-view="projects"'}) + icon("right",12) +
         (global ? "" : "<span>" + esc(w?.name || "Project") + "</span>" + icon("right",12)) +
         "<strong>" + esc(names[s.view]?.[0] || "Overview") + "</strong>"),
@@ -240,8 +266,9 @@ function addSession() {
     glyph: "plus",
   });
 }
-function signalPanel(s, roster, needs, messages) {
+function signalPanel(s, roster, messages) {
   const sample = Boolean(workspace(s)?.sample);
+  const attention = sessionAttention(attentionItems(s.data,sample).owner);
   const {history, start, end} = signalHistory(roster, messages, s.data.requests, sample, Date.now(), s.data.signalLogBins);
   const paused = s.motionOff || s.systemReduced;
   const motion = s.systemReduced ? "Reduced motion is enabled in Windows" : paused ? "Play motion" : "Pause motion";
@@ -252,10 +279,7 @@ function signalPanel(s, roster, needs, messages) {
       ${icon(paused ? "play" : "pause", 13)}</button></div>`;
   const channels = roster.slice(0, 6).map(session => {
     const task = namedTask(s, session.taskId);
-    const pending = needs.filter(request => request.sessionId === session.id && (!request.runId || request.runId === session.runId));
-    const prompt = pending.find(request => request.status === "pending") || pending[0];
-    const stateLabel = prompt?.status === "pending" ? "Needs your approval" : prompt ? "Awaiting confirmation"
-      : statuses[session.status] || statuses.unknown;
+    const {state,label:stateLabel} = sessionSignal(session,attention.get(session.id));
     const bins = history.get(session.id);
     const count = bins.reduce((sum, n) => sum + n, 0);
     const hint = session.name + ". " + stateLabel + ". " + count + (count === 1 ? " event" : " events") + " in the displayed hour. Open session.";
@@ -263,7 +287,7 @@ function signalPanel(s, roster, needs, messages) {
       title="${esc(hint)}" aria-label="${esc(hint)}">
       ${avatar(session.provider,"station-terminal")}
       <span class="channel-caption"><strong>${esc(session.name)}</strong><small>${esc(task?.title || modes[session.mode] || session.provider)}</small></span>
-      <span class="channel-state ${prompt ? "amber" : mood(session.status)}"><i class="light ${prompt ? "amber" : mood(session.status)}"></i>${esc(stateLabel)}</span>
+      <span class="channel-state">${sessionMark(state)}${esc(stateLabel)}</span>
       <span class="history-plot" aria-hidden="true">${bins.map(n => `<i data-level="${Math.min(8,n)}" style="--dots:${Math.min(8,n)}"></i>`).join("")}</span>
       <span class="channel-open" aria-hidden="true">${icon("right",14)}</span></button>`;
   }).join("");
@@ -343,7 +367,7 @@ export function overview(s) {
     <div class="workspace-activity">${needs.length ? attention(s, needs) : ""}${localQuestions}
       ${sharedTaskPanel(s, cards, roster, allMessages)}
       ${!needs.length && !questionsForPeople.some(item=>item.row.target==="you") ? attention(s, needs) : ""}
-      ${signalPanel(s, roster, needs, allMessages)}</div>
+      ${signalPanel(s, roster, allMessages)}</div>
     <section class="board-feed" aria-labelledby="feed-title">
       <header class="feed-head"><h2 id="feed-title">Recent posts</h2>
         <div class="feed-filters" role="group" aria-label="Filter board conversations">
@@ -358,48 +382,10 @@ export function inbox(s) {
   return attentionView(s);
 }
 export function board(s) {
-  const workflow = projectStages(s.data,s.workspaceId);
-  const cards = sortNew(tasks(s));
-  const latest = new Map();
-  for (const m of s.data.messages) {
-    if (!latest.has(m.taskId) || m.createdAt >= latest.get(m.taskId).createdAt) latest.set(m.taskId, m);
-  }
-  const groups = taskGroups(s);
-  const list = s.boardLayout === "list";
-  const tabs = `<div class="board-toolbar"><div class="layout-switch" role="group" aria-label="Task layout">
-    <button data-act="board-layout" data-layout="board" aria-pressed="${!list}">${icon("board", 15)}Board</button>
-    <button data-act="board-layout" data-layout="list" aria-pressed="${list}">${icon("list", 15)}List</button>
-    </div></div>`;
-  const title = head("Task board", esc(workspace(s)?.name) + " · " + cards.length +
-    (cards.length === 1 ? " task" : " tasks"), btn("New task","new-task",{cls:"button primary",glyph:"plus"}));
-  function people(card) {
-    const peers = groups.get(card.id) || [];
-    const names = peers.map(peer => peer.name).join(", ");
-    return `<span class="card-foot" title="${esc(names || 'No participants')}"><span class="mini-avatars" aria-hidden="true">${peers.slice(0,3).map(x => avatar(x.provider,"tiny")).join("")}</span>
-      <span>${esc(peopleSummary(peers))}</span></span>`;
-  }
-  if (list) {
-    const items = cards.map(c => `<button class="board-list-row" data-act="task" data-id="${esc(c.id)}">
-      <span class="board-list-title"><strong>${esc(c.title)}</strong><small>${esc(c.goal)}</small></span>
-      ${stageName(c.stage,workflow)}${people(c)}${icon("right",14)}</button>`).join("");
-    return title + tabs + `<div class="board-list">
-      ${cards.length ? '<div class="board-list-head"><span>Task</span><span>Status</span><span>Participants</span></div>' + items : noItems("No tasks yet", "Create a task to start a conversation.")}</div>`;
-  }
-  const columns = workflow.map(({stage:id, label}) => {
-    const col = cards.filter(c => c.stage === id);
-    const body = col.map(c => {
-      const message = latest.get(c.id);
-      return `<button type="button" draggable="true" data-act="task" data-id="${esc(c.id)}" class="task-card">
-        <strong>${esc(c.title)}</strong>${c.goal ? "<p>" + esc(c.goal) + "</p>" : ""}
-        ${message ? '<span class="card-conversation">' + badge(message.kind) + '<span>' + esc(message.body) + '</span></span>' : ""}
-        ${people(c)}</button>`;
-    }).join("");
-    return `<section class="column" data-stage="${esc(id)}" aria-label="${esc(label)}">
-      <div class="column-head">${stageName(id,workflow)}<span class="count">${col.length}</span>
-        ${btn("", "new-task", {cls:"icon-button", glyph:"plus", title:"New task in " + label, attrs:'data-stage="' + esc(id) + '"'})}</div>
-      <div class="column-cards">${body || '<div class="col-empty">No tasks</div>'}</div></section>`;
-  }).join("");
-  return title + tabs + '<div class="kanban workflow-board">' + columns + '</div>';
+  return collaborationBoard(s, {
+    project: workspace(s), cards: sortNew(tasks(s)),
+    workflow: projectStages(s.data,s.workspaceId), groups: taskGroups(s),
+  });
 }
 export function sessionBoardRows(s, chosen) {
   const localTasks = new Map(tasks(s).map(task => [task.id, task]));
@@ -450,6 +436,7 @@ export function sessionsPage(s) {
   }
   const task = namedTask(s, chosen.taskId);
   const pending = requests(s).filter(request => request.sessionId === chosen.id && request.runId === chosen.runId);
+  const attention = sessionAttention(attentionItems(s.data,Boolean(w?.sample)).owner);
   const managed = chosen.mode === "managed";
   const canStop = managed && !["stopped", "failed", "offline"].includes(chosen.status);
   const canSend = managed && ["ready", "review"].includes(chosen.status);
@@ -479,7 +466,7 @@ export function sessionsPage(s) {
     <header class="console-identity">
       <div class="console-portrait">${avatar(chosen.provider, "hero-terminal")}</div>
       <div class="console-heading"><div class="console-byline"><span>${esc(chosen.provider)} · ${esc(modes[chosen.mode] || "Session")}</span>
-        <i aria-hidden="true"></i>${statusPill(chosen.status)}</div>
+        <i aria-hidden="true"></i>${statusPill(chosen.status,attention.get(chosen.id))}</div>
         <h1>${esc(chosen.name)}</h1>
         <div class="console-context">${taskLine}
           <span class="console-path" title="${esc(w?.path)}">${icon("folder",14)}<span>${esc(w?.path)}</span></span></div>
@@ -502,10 +489,14 @@ export function logRows(s) {
   return s.logs.map(row => {
     const role = String(row.role || "system");
     const speaker = role === "agent" || role === "user";
+    const read = row.seq != null ? btn(row.hasMore ? "Read full message" : "Read message","read-log",{
+      cls:"text-button read-message", id:row.seq, glyph:"open",
+    }) : "";
     return `<div class="log-row ${speaker ? "log-message" : "log-event"}">
       <span class="log-mark" aria-hidden="true">${icon(speaker ? (role === "user" ? "send" : "prompt") : "terminal", 14)}</span>
-      <div class="log-entry"><div class="log-meta"><strong>${esc(role)}</strong><time>${esc(time(row.createdAt))}</time></div>
-      <pre>${esc(row.body)}</pre></div></div>`;
+      <div class="log-entry"><div class="log-meta"><strong>${esc(role)}</strong><time>${esc(time(row.createdAt))}</time>${read}</div>
+      ${speaker ? inlineMarkdown(row.body) : '<pre>' + esc(row.body) + '</pre>'}
+      ${row.hasMore ? btn("Continue reading","read-log",{cls:"text-button reading-continuation",id:row.seq,tail:"right"}) : ""}</div></div>`;
   }).join("");
 }
 function excerpt(body) {
@@ -519,6 +510,10 @@ export function draftKey(taskId, questionId) {
 
 function taskComposer(s, task, roster) {
   const question = s.replyTargets?.get(task.id);
+  const chosen=s.composeTargets?.get(task.id);
+  const direct=chosen&&roster.find(person=>person.id===chosen.id&&person.mode==="managed"&&person.runId&&
+    !["offline","failed","stopped"].includes(person.status))&&
+    (s.data.participants||[]).some(link=>link.taskId===task.id&&link.sessionId===chosen.id);
   const key = draftKey(task.id, question?.id);
   const replyBar = question ? `<div class="reply-target">${icon("corner", 15)}
     <div><strong>Replying to ${esc(question.author)}</strong><p>${esc(excerpt(question.body))}</p></div>
@@ -533,36 +528,107 @@ function taskComposer(s, task, roster) {
   return `<form class="composer card-composer" data-form="message" data-task="${esc(task.id)}" data-reply="${esc(question?.id)}">
     ${replyBar}<label class="sr-only" for="message">${question ? "Reply to question" : "Post to task"}</label>
     <textarea id="message" name="body" rows="2" required maxlength="12000" data-draft="${esc(key)}"
-      placeholder="${question ? "Write your reply…" : "Add a note or ask a session…"}"></textarea>
-    <div class="compose-foot">${address}
+      placeholder="${question ? "Write your reply…" : "Message this card…"}   @ files · $ skills · / commands"></textarea>
+    <div class="compose-foot">${btn("","desk-files",{cls:"compose-attach",glyph:"link",title:"Attach a file or insert a reference"})}${address}
+      ${btn(modelLabel(s,task.id),"model-picker",{cls:"compose-model",glyph:"terminal",title:"Choose a session, model and reasoning effort",tail:"down"})}
+      ${btn("","composer-voice",{cls:"compose-attach",glyph:"mic",title:"Start Windows voice typing (Win+H)"})}
+      ${direct&&!question?'<label class="composer-delivery"><span class="sr-only">Delivery</span><select name="delivery" data-draft="delivery-'+esc(task.id)+'"><option value="board">Board post</option><option value="direct">Agent turn</option></select></label>':""}
       <button class="button primary compact">${icon("send",13)}${question ? "Post reply" : "Post"}</button></div></form>`;
+}
+
+function inlineTaskFigure(s, t, members, workflow) {
+  const exchange = s.data.boardWorkspace===t.workspaceId && s.data.boardExchanges?.find(row=>row.taskId===t.id);
+  const showingExchange = Boolean(exchange && s.deskFigure==="exchange");
+  const controls = '<div class="figure-options">'+btn("Workflow","desk-figure",{id:"workflow",cls:"figure-option",attrs:'aria-pressed="'+!showingExchange+'"'})+
+    (exchange ? btn("Exchange","desk-figure",{id:"exchange",cls:"figure-option",attrs:'aria-pressed="'+showingExchange+'"'}) : "")+'</div>';
+  const track = '<ol class="desk-workflow">'+workflow.map(step=>'<li data-current="'+(step.stage===t.stage)+'"><i aria-hidden="true"></i><span>'+esc(step.label)+'</span></li>').join("")+'</ol>';
+  const author = id=>namedSession(s,id)?.name;
+  const body = showingExchange ? '<div class="figure-exchange"><small>'+esc(author(exchange.sessionId)||exchange.author)+' → '+esc(author(exchange.recipientId)||"Task group")+
+    '</small><button type="button" data-act="jump-question" data-id="'+esc(exchange.questionId)+'">'+esc(exchange.question)+icon("right",13)+'</button></div>' :
+    track+'<div id="workflow-outline" class="workflow-outline"></div>';
+  const people = members.map(person=>person.name).join(" · ");
+  const goal = t.goal ? '<p class="task-goal">'+esc(t.goal)+'</p>' : "";
+  return '<details class="desk-figure" data-expand="context-'+esc(t.id)+'"><summary data-focus="context-'+esc(t.id)+'">'+
+    '<strong>Task context</strong><span>'+esc(people||"No participants yet")+'</span>'+icon("down",14)+'</summary>'+
+    '<div class="figure-paper">'+goal+controls+body+'</div></details>';
+}
+
+export function workflowOutline(s,t) {
+  if (s.threadFor !== t.id) return "";
+  const groups = new Map([
+    ["question", {label:"Questions", posts:[]}],
+    ["decision", {label:"Decisions", posts:[]}],
+    ["result", {label:"Results", posts:[]}]
+  ]);
+  for (const post of s.thread) groups.get(post.kind)?.posts.push(post);
+  return [...groups].filter(([,group])=>group.posts.length).map(([kind,group])=>{
+    const newest = group.posts.at(-1);
+    const key = esc(t.id+"-"+kind);
+    const list = group.posts.slice().reverse().map(post=>
+      '<button type="button" data-act="jump-question" data-id="'+esc(post.id)+'"><span>'+esc(post.author)+'</span><strong>'+
+      esc(excerpt(post.body))+'</strong>'+icon("arrow",13)+'</button>').join("");
+    return '<details data-expand="workflow-'+key+'"><summary data-focus="workflow-'+key+'">'+icon(eventIcons[kind],14)+
+      '<strong>'+group.label+'</strong><span class="outline-excerpt">'+esc(excerpt(newest.body))+'</span><small>'+group.posts.length+'</small>'+
+      icon("right",12)+'</summary><div class="outline-posts">'+list+'</div></details>';
+  }).join("");
 }
 
 export function drawer(s, t) {
   const roster = alphabeticalSessions(s), members = taskGroups(s).get(t.id) || [];
-  const project = workspace(s);
-  const stageOptions = projectStages(s.data,t.workspaceId).map(({stage:value,label}) =>
-    `<option value="${esc(value)}" ${value === t.stage ? "selected" : ""}>${esc(label)}</option>`).join("");
-  const names = members.map(person => `<button class="person" data-act="session" data-id="${esc(person.id)}"
-    title="Open ${esc(person.name)}">${avatar(person.provider,"tiny")}${esc(person.name)}</button>`).join("");
-  return `<div class="drawer-top"><span>${icon("card")}Task card · ${esc(project?.name)}</span>
-    ${btn("", "close-sheet", {cls:"icon-button",glyph:"x",title:"Close task"})}</div>
-    <div class="sheet-scroll" data-scroll="task-${esc(t.id)}">
-      <div class="drawer-title"><h2>${esc(t.title)}</h2><label class="stage-control"><span class="sr-only">Task stage</span>
-        <select data-change="move" data-task="${esc(t.id)}">${stageOptions}</select></label></div>
-      ${t.goal ? `<p class="task-goal">${esc(t.goal)}</p>` : ""}
-      <section class="task-members" aria-label="Task participants">
-        <div class="members-heading"><h3>Participants</h3><span class="count">${members.length}</span>
-        ${btn("Manage", "manage-members", {id:t.id,cls:"text-button",title:"Manage task participants"})}</div>
-        <div class="participants">${names || '<span class="muted">No sessions have joined this task.</span>'}</div></section>
-      <div class="drawer-actions">${project?.folderless && !project.sample ? btn("Attach folder","attach-project",{id:project.id,glyph:"folder"}) :
-        project?.path && !project.sample ? btn("Open terminal","task-terminal",{cls:"button primary",id:t.id,glyph:"terminal"}) : ""}
-        ${members.length ? btn("Ask a participant","investigate",{cls:"button",id:t.id,glyph:"ask"}) : ""}
-        ${btn("Continue with…","handoff",{cls:"button",id:t.id,glyph:"arrow"})}
-        ${btn("Copy context","copy-context",{cls:"button",id:t.id,glyph:"copy"})}
-        ${btn("Copy task ID","copy-task-id",{cls:"text-button",id:t.id})}</div>
-      <div class="thread-head">${icon("chat", 15)}<h3>Conversation</h3></div><div id="thread"></div></div>
-    ${taskComposer(s, t, roster)}`;
+  const project = workspace(s), workflow = projectStages(s.data,t.workspaceId);
+  const stageOptions = workflow.map(({stage,label}) => '<option value="'+esc(stage)+'" '+(stage===t.stage?"selected":"")+'>'+esc(label)+'</option>').join("");
+  const {owner,external} = attentionItems(s.data,Boolean(project?.sample));
+  const local = [...owner,...external].filter(item=>item.project.id===t.workspaceId && item.task?.id===t.id);
+  const active = sessionAttention(owner);
+  const names = members.map(person => '<button class="person" data-act="session" data-id="'+esc(person.id)+'" title="Open '+esc(person.name)+'">'+
+    avatar(person.provider,"tiny")+'<span><strong>'+esc(person.name)+'</strong>'+statusPill(person.status,active.get(person.id))+'</span></button>').join("");
+  const tab=s.inspectorTab||"evidence", open=s.inspectorOpen!==false;
+  const tabs=[["evidence","Artifacts"],["steps","Steps"],["people","People"],["details","Card"]].map(([id,label])=>btn(label,"desk-tab",{id,cls:"desk-tab",attrs:'aria-pressed="'+(tab===id)+'"'})).join("");
+  const tools = (project?.folderless && !project.sample ? btn("Attach folder","attach-project",{id:project.id,glyph:"folder"}) :
+    project?.path && !project.sample ? btn("Open terminal","task-terminal",{cls:"button primary",id:t.id,glyph:"terminal"}) : "")+
+    (members.length ? btn("Ask a participant","investigate",{id:t.id,glyph:"ask"}) : "")+
+    btn("Continue with…","handoff",{id:t.id,glyph:"arrow"})+btn("Copy context","copy-context",{id:t.id,glyph:"copy"})+btn("Copy task ID","copy-task-id",{cls:"text-button",id:t.id});
+  return '<div class="live-desk'+(open?'':' inspector-folded')+'"><section class="desk-reading" aria-label="Task conversation">'+
+    '<header class="live-toolbar"><div class="desk-modes">'+btn("Conversation","desk-mode",{id:"conversation",cls:"mode-button",glyph:"chat",attrs:'aria-pressed="'+(s.deskMode!=="workbench")+'"'})+
+    btn("Workbench","desk-mode",{id:"workbench",cls:"mode-button",glyph:"guide",attrs:'aria-pressed="'+(s.deskMode==="workbench")+'"'})+'</div><div>'+
+    btn(s.deskReturn?"Back":"Task board","close-sheet",{cls:"desk-back",glyph:"corner",title:s.deskReturn?"Return to the previous view":"Open this project's task board"})+
+    btn(open?"Hide context":"Show context","desk-inspector",{cls:"desk-context-toggle",glyph:"board",attrs:'aria-expanded="'+open+'"'} )+'</div></header>'+
+    '<div class="sheet-scroll" data-scroll="task-'+esc(t.id)+'" data-follow="off" tabindex="-1" aria-label="Read task messages">'+
+    '<div id="wb-current"'+(s.deskMode==="workbench"?'':' hidden')+'></div><div class="desk-document"'+(s.deskMode==="workbench"?' hidden':'')+'><div class="desk-kicker">'+esc(project?.sample?"Sample workspace":project?.name||"Workspace")+' <span> / </span> '+stageName(t.stage,workflow)+'</div>'+
+    '<div class="drawer-title"><h2 id="desk-title" tabindex="-1">'+esc(t.title)+'</h2></div>'+
+    inlineTaskFigure(s,t,members,workflow)+
+    '<div class="thread-head">'+icon("chat",15)+'<h3>Messages</h3></div><div id="thread"></div></div></div><div id="steps-capsule"></div>'+taskComposer(s,t,roster)+'<div id="composer-meter"></div></section>'+
+    (open?divider("context"):"")+'<aside class="desk-inspector" aria-label="Task context"'+(open?'':' hidden')+'><nav class="desk-tabs" aria-label="Context panel">'+tabs+'</nav>'+
+    '<div class="inspector-scroll" data-scroll="desk-context-'+esc(t.id)+'-'+tab+'" data-follow="off">'+
+    (local.length?'<section class="desk-requests"><h3>Waiting on a response</h3>'+local.map(item=>btn(item.row.label,item.kind==="approval"?"request":"input",{id:item.row.id,cls:"desk-request",glyph:item.kind==="approval"?"prompt":"ask",tail:"right"})).join("")+'</section>':"")+
+    '<section class="desk-evidence"'+(tab==="evidence"?'':' hidden')+'><div id="artifact-files"></div><div id="task-evidence"></div></section>'+
+    '<section class="task-steps"'+(tab==="steps"?'':' hidden')+'><h3>Task steps</h3><div id="task-steps"></div></section>'+
+    '<section class="task-members" aria-label="Task participants"'+(tab==="people"?'':' hidden')+'><div class="members-heading"><h3>Participants</h3><span class="count">'+members.length+'</span>'+
+    btn("Manage","manage-members",{id:t.id,cls:"text-button"})+'</div><div class="participants">'+(names||'<p class="muted">No sessions have joined this task.</p>')+'</div></section>'+
+    '<section class="desk-details"'+(tab==="details"?'':' hidden')+'><label class="stage-control"><span>Task stage</span><select data-change="move" data-task="'+esc(t.id)+'">'+stageOptions+'</select></label>'+
+    '<div class="drawer-actions">'+tools+'</div></section></div></aside></div>';
+}
+
+export function taskEvidence(s, task) {
+  if (s.threadFor !== task.id) return '<p>Loading evidence…</p>';
+  const rows = s.thread.filter(post=>["reference","result","decision","handoff"].includes(post.kind)).slice().reverse();
+  const mentioned=new Map();
+  const filePattern=/[\w./-]+\.(?:html|css|json|md|rs|js|ts|py|tsx|jsx|png|webp|jpe?g|svg)\b/gi;
+  for (const post of s.thread.slice().reverse()) {
+    for (const file of String(post.body||"").match(filePattern)||[]) if (!mentioned.has(file)) mentioned.set(file,post);
+  }
+  const active=s.thread.find(post=>post.id===s.evidenceId)||rows[0]||mentioned.values().next().value;
+  if (!active) return '<h3>Evidence</h3><p>File mentions, references and results from this task appear here.</p>';
+  const files=[...new Set(String(active.body||"").match(filePattern)||[])].slice(0,4);
+  const mentions = mentioned.size ? '<h3 class="evidence-list-title">Mentioned files <span>'+mentioned.size+'</span></h3>'+
+    [...mentioned].map(([file,post])=>'<button class="mentioned-file" data-act="inspect-post" data-id="'+esc(post.id)+'" title="Preview the post mentioning '+esc(file)+'">'+
+    '<small>'+esc(file.split(".").at(-1).toUpperCase())+'</small><span>'+esc(file)+'</span>'+icon("right",12)+'</button>').join("") : "";
+  return '<div class="evidence-object"><small>'+icon(eventIcons[active.kind],15)+esc(kinds[active.kind]||"Post")+'</small><blockquote>'+esc(String(active.body||"").slice(0,320))+'</blockquote>'+
+    (files.length?'<div class="evidence-files">'+files.map(name=>'<code>'+esc(name)+'</code>').join("")+'</div>':"")+
+    '<footer>'+esc(active.author)+'</footer>'+btn("Go to message","jump-question",{id:active.id,cls:"text-button",tail:"arrow"})+'</div>'+
+    mentions+(rows.length ? '<h3 class="evidence-list-title">Decisions &amp; results <span>'+rows.length+'</span></h3>' : '')+
+    rows.map(post=>'<button type="button" class="evidence-entry" data-act="inspect-post" data-id="'+esc(post.id)+'" aria-pressed="'+(post.id===active.id)+'">'+
+      icon(eventIcons[post.kind],15)+'<span><small>'+esc(kinds[post.kind])+' · '+esc(post.author)+'</small><strong>'+esc(excerpt(post.body)||kinds[post.kind])+'</strong></span></button>').join("");
 }
 
 function handoffRecord(message) {
@@ -595,17 +661,18 @@ export function threadRows(s, t) {
     const quote = parent ? `<button class="reply-quote" data-act="jump-question" data-id="${esc(parent.id)}">
       ${icon("corner",13)}<span><strong>Reply to ${esc(parent.author)}</strong><small>${esc(excerpt(parent.body))}</small></span></button>`
       : message.replyTo ? '<small class="reply-origin">Reply to an earlier question</small>' : "";
-    const raw = String(message.body || "").trimEnd(), duplicate = String(message.handoffContext || "").trimEnd();
-    const body = duplicate && raw.endsWith(duplicate) ? raw.slice(0,-duplicate.length).trimEnd() : raw;
+    const raw = String(message.body || ""), duplicate = String(message.handoffContext || "").trimEnd();
+    const body = duplicate && raw.trimEnd().endsWith(duplicate) ? raw.trimEnd().slice(0,-duplicate.length).trimEnd() : raw;
     const reply = message.inputAnswerId ? '<span class="to-name">Response recorded</span>' : message.kind === "question" && message.id ? btn("Reply", "reply-question", {
       id:message.id, cls:"text-button", glyph:"corner", title:"Reply to "+String(message.author || "the question"),
       attrs:'aria-label="Reply to '+esc(message.author)+' about '+esc(excerpt(message.body))+'"',
     }) : "";
     return `<article class="message" data-message="${esc(message.id)}" tabindex="-1">
       <div class="message-meta">${from ? avatar(from.provider,"tiny") : '<span class="human-initial">'+esc((message.author || "?").charAt(0))+'</span>'}
-        <strong>${esc(message.author)}</strong><time>${esc(ago(message.createdAt))}</time></div>
+        <strong>${esc(message.author)}</strong><time>${esc(ago(message.createdAt))}</time>
+        ${body ? btn("Read message","read-post",{id:message.id,cls:"text-button read-message",glyph:"open"}) : ""}</div>
       <div class="message-badges">${badge(message.kind)}<span class="to-name">${icon("arrow",12)}${esc(audience)}</span></div>
-      ${quote}${body ? '<p>'+esc(body)+'</p>' : ""}${handoffRecord(message)}
+      ${quote}${body ? inlineMarkdown(body) : ""}${handoffRecord(message)}
       <div class="thread-actions">${reply}${providerSubmission(message)}</div></article>`;
   }).join("");
 }

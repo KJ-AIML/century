@@ -3,6 +3,8 @@ import { overview, inbox, board, sessionsPage, rail, drawer, threadRows, taskGro
 import { dialogContent } from "../ui/dialogs.js";
 import { newTaskSubmission, messageSubmission } from "../ui/forms.js";
 import { signalHistory, bucketMs } from "../ui/signals.js";
+import { sessionAttention } from "../ui/portfolio.js";
+import { sessionSignal } from "../ui/visuals.js";
 
 const state = {
   workspaceId: "one",
@@ -27,6 +29,11 @@ const state = {
   },
 };
 const view = overview(state);
+const signalSession = {id:"peer",runId:"now",status:"working"};
+const asks = sessionAttention(["then","now"].map(runId=>({session:signalSession,kind:"input",row:{runId}})));
+assert.equal(asks.get("peer").row.runId,"now");
+assert.equal(sessionSignal(signalSession,asks.get("peer")).state,"needsYou");
+assert.equal(sessionSignal({status:"waiting"}).state,"waiting");
 assert.match(view, /data-request-id="old"/);
 assert.match(view, /All 3 requests/);
 assert.match(view, /&lt;review&gt;/);
@@ -39,7 +46,9 @@ assert.doesNotMatch(view, /\b(RUN|WAIT|REVIEW)\b|<canvas|data-act="session" data
 assert.match(overview({...state, feedFilter: "questions"}), /Which file\?/);
 assert.doesNotMatch(overview({...state, feedFilter: "questions"}), /src\/data\.rs/);
 assert.match(board(state), /src\/data\.rs/);
-assert.doesNotMatch(board(state), /Which file\?/);
+const peerPreview = {...state,data:{...state.data,boardWorkspace:"one",boardExchanges:[{taskId:"task",questionId:"q1",sessionId:"a",recipientId:"b",question:"Which file?",unanswered:1}]}};
+assert.match(board(peerPreview), /1 open question[\s\S]*Which file\?/);
+assert.doesNotMatch(board(peerPreview), /Latest post/);
 const list = board({...state, boardLayout: "list"});
 assert.match(list, /class="board-list-row" data-act="task" data-id="task"/);
 assert.match(list, /Shared task/);
@@ -113,7 +122,7 @@ delete legacyData.participants;
 assert.deepEqual(taskGroups({...collaboration,data:legacyData}).get("focus").map(s=>s.id),["c1","c2"]);
 for (const layout of ["board","list"]) {
   const rendered = board({...collaboration,boardLayout:layout});
-  assert.match(rendered, /title="Claude 1, Claude 2, Codex 1"/);
+  for (const name of ["Claude 1","Claude 2","Codex 1"]) assert.ok(rendered.includes("<strong>"+name+"</strong>"));
   assert.doesNotMatch(rendered, /Foreign session/);
 }
 const sharedOverview = overview(collaboration);
@@ -162,7 +171,9 @@ const replyDraft=drawer({...collaboration,replyTargets:new Map([["share",questio
 assert.match(replyDraft,/Replying to Claude 1/);assert.match(replyDraft,/data-reply="q"/);
 assert.doesNotMatch(replyDraft,/name="recipientId"|name="kind"/);
 assert.notEqual(draftKey("share","q"),draftKey("share"));
-const post=new FormData();post.set("body","  Hello  ");post.set("kind","note");post.set("recipientId","g");
-assert.deepEqual(messageSubmission(post,"share"),{taskId:"share",kind:"note",body:"Hello",recipientId:"g"});
-assert.deepEqual(messageSubmission(post,"share","q"),{taskId:"share",body:"Hello",replyTo:"q"});
+const codePost="    cargo test\n\n";
+const post=new FormData();post.set("body",codePost);post.set("kind","note");post.set("recipientId","g");
+assert.deepEqual(messageSubmission(post,"share"),{taskId:"share",kind:"note",body:codePost,recipientId:"g"});
+assert.deepEqual(messageSubmission(post,"share","q"),{taskId:"share",body:codePost,replyTo:"q"});
+post.set("body"," \n  ");assert.throws(()=>messageSubmission(post,"share"),/Write a message/);
 console.log("PASS membership, same-provider peers, multi-select task creation, group inbox, reply routing and connection instructions");

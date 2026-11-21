@@ -49,6 +49,7 @@ export async function exerciseCommandCenter({value,send,invoke,clickWhen,until,b
   await assert.rejects(invoke("terminal.open",{taskId:task.id,cols:80,rows:20}));
   await home();
   await clickWhen('#page [data-act=switch-workspace][data-id="'+project.id+'"]');
+  await clickWhen('#nav [data-view=overview]');
   await clickWhen('[data-act=attach-project][data-id="'+project.id+'"]');
   const folder=path.join(test,"studio-checkout");fs.mkdirSync(folder);
   await submitForm("attach-project",{path:folder});
@@ -66,6 +67,15 @@ export async function exerciseCommandCenter({value,send,invoke,clickWhen,until,b
   const logoSelector='[data-act=input][data-id="'+logo.id+'"]';
   await until(()=>value("!!document.querySelector("+JSON.stringify(logoSelector)+")"),"Show owner inputs from all projects");
   await shot("projects");
+  const colleague=await invoke("session.create",{workspaceId:project.id,taskId:task.id,provider:"Codex",name:"Codex 1",mode:"linked",locator:"Second terminal"});
+  const peerQuestion=JSON.parse(board(["post",task.id,"--session",studioPeer.id,"--kind","question","--to",colleague.id,"--body","Which component reads the logo asset?"]));
+  await clickWhen('[data-act=project-board][data-id="'+project.id+'"]');
+  await until(()=>value("!!document.querySelector('.board-exchange[data-at="+JSON.stringify(peerQuestion.id)+"]')"),"Load exact peer exchange on the card");
+  await clickWhen('[data-act=board-filter][data-filter=needs]');
+  await until(()=>value("document.querySelectorAll('.work-card').length===1"),"Filter to the card waiting on its owner");
+  const cardText=await value("document.querySelector('.work-card').innerText");
+  for(const snippet of ["Claude 2","Codex 1","Waiting on Supplier","Needs your answer","Which component reads the logo asset?"]) assert.ok(cardText.includes(snippet),snippet);
+  await shot("card-collaboration");
   await clickWhen(logoSelector);
   const formContext=await value("document.querySelector('#modal').innerText");
   for(const part of [projectName,taskTitle,"Claude 2"])assert.ok(formContext.includes(part),part);
@@ -76,8 +86,14 @@ export async function exerciseCommandCenter({value,send,invoke,clickWhen,until,b
   assert.ok(!open.includes(logo.id)&&open.includes(supplier.id)&&open.includes(backend.id));
   assert.ok(!JSON.parse(board(["inbox",backendPeer.id])).some(m=>m.id===reply.id));
   assert.ok(JSON.parse(board(["inbox",studioPeer.id])).some(m=>m.id===reply.id));
+  await until(()=>value("!!document.querySelector('.workboard-empty')"),"Resolving your request clears the Needs you filter while the supplier request remains");
+  await clickWhen('[data-act=board-filter][data-filter=all]');
+  await clickWhen('.board-exchange[data-at="'+peerQuestion.id+'"]');
+  await until(()=>value("document.activeElement.dataset.message==="+JSON.stringify(peerQuestion.id)),"Jump to the question shown on the card");
+  await home();
   await clickWhen('[data-act=project-board][data-id="'+project.id+'"]');
   await clickWhen('#page [data-act=task][data-id="'+task.id+'"]');
+  await clickWhen('#sheet [data-act=desk-tab][data-id=details]');
   await clickWhen('#sheet [data-act=investigate]');
   await submitForm("investigate",{recipientId:studioPeer.id,body:"Check where the product logo is used."});
   const question=await until(async()=>(await invoke("task.thread",{taskId:task.id})).find(m=>m.kind==="question"&&m.body.includes("Check where the product logo")),"Send a task investigation to its selected peer");
@@ -89,6 +105,7 @@ export async function exerciseCommandCenter({value,send,invoke,clickWhen,until,b
     await home();
     await clickWhen('[data-act=project-board][data-id="'+ws+'"]');
     await clickWhen('#page [data-act=task][data-id="'+card+'"]');
+    await clickWhen('#sheet [data-act=desk-tab][data-id=details]');
     await clickWhen('#sheet [data-act=task-terminal][data-id="'+card+'"]');
     await until(()=>value("document.querySelector('#terminal-dock')?.dataset.terminalState==='running' && document.querySelector('#terminal-dock').dataset.terminalTask==="+JSON.stringify(card)),"Start task shell");
   }
@@ -138,6 +155,7 @@ export async function exerciseCommandCenter({value,send,invoke,clickWhen,until,b
   await home();
   await clickWhen('[data-act=project-board][data-id="'+project.id+'"]');
   await clickWhen('#page [data-act=task][data-id="'+task.id+'"]');
+  await clickWhen('#sheet [data-act=desk-tab][data-id=details]');
   await value(`(()=>{const s=document.querySelector('#sheet [data-change=move]');s.value=${JSON.stringify(stages[2].stage)};s.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
   await until(async()=>(await invoke("snapshot")).tasks.find(t=>t.id===task.id)?.stage===stages[2].stage,"Move card to the project's custom final stage");
   await home();

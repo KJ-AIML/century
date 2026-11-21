@@ -2,6 +2,9 @@ use super::*;
 use serde_json::json;
 use std::io::{Cursor, Write};
 
+mod reader;
+mod workbench;
+
 #[derive(Clone, Default)]
 struct Wire(Arc<Mutex<Vec<u8>>>);
 

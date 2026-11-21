@@ -3,15 +3,19 @@
   const key = "century-appearance";
   const system = matchMedia("(prefers-color-scheme: dark)");
   const options = ["dark", "light", "system"];
-  let preference = "dark";
+  let preference = "light";
   try {
     const saved = localStorage.getItem(key);
     if (options.includes(saved)) preference = saved;
   } catch {}
 
   function applyPalette() {
-    document.documentElement.dataset.theme =
-      preference === "system" ? (system.matches ? "dark" : "light") : preference;
+    const root = document.documentElement;
+    const theme = preference === "system" ? (system.matches ? "dark" : "light") : preference;
+    if (root.dataset.theme === theme) return;
+    root.dataset.themeSwitching = "";
+    root.dataset.theme = theme;
+    requestAnimationFrame(() => requestAnimationFrame(() => delete root.dataset.themeSwitching));
   }
   applyPalette();
   system.addEventListener("change", () => {

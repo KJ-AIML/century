@@ -18,13 +18,11 @@
 .project-terminals { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 0 15px 10px; }
 .project-terminals > span { font-size: 12px; color: var(--muted); }
 .project-terminals button { max-width: 100%; overflow-wrap: anywhere; }
-.project-progress progress { appearance: none; display: block; width: 90px; height: 4px; border: 0; border-radius: 2px; overflow: hidden; background: var(--line); accent-color: var(--positive); }
-.project-progress progress::-webkit-progress-bar { background: var(--line); }
-.project-progress progress::-webkit-progress-value { background: var(--positive); border-radius: 2px; }
+.portfolio-project .stage-distribution { height: 19px; margin-top: 13px; }
 .portfolio-stages { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 12px 1px; }
 .portfolio-stage { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11.5px; overflow-wrap: anywhere; }
 .portfolio-stage i { width: 7px; height: 7px; flex: none; border: 1px solid var(--icon); border-radius: 2px; }
-.portfolio-stage.final i { background: var(--positive); border-color: var(--positive); }
+.portfolio-stage:not([data-tone="open"]) i { background: var(--stage-ink); border-color: var(--stage-ink); }
 .portfolio-stage b { font-weight: 550; color: var(--text); font-variant-numeric: tabular-nums; }
 .portfolio-project-bottom { align-items: flex-start; gap: 6px; }
 .portfolio-project-bottom > .text-button { white-space: nowrap; padding-block: 4px; }
@@ -86,4 +84,89 @@
   .portfolio-grid { grid-template-columns: minmax(0,1fr); }
   .portfolio-side:has(.portfolio-request) { grid-row: 1; }
   .portfolio .page-head { gap: 10px; flex-wrap: wrap; }
+}
+
+.projects-home .page-head { margin-bottom: 21px; align-items: center; }
+.projects-home .page-detail { margin-top: 6px; font-size: 13px; }
+.projects-home .portfolio-grid {
+  grid-template-columns: minmax(0,1.9fr) minmax(250px,.96fr);
+  gap: 27px clamp(18px,2vw,32px);
+  grid-template-areas: "spotlight spotlight" "directory side";
+}
+.projects-home .portfolio-main { grid-area: directory; gap: 24px; }
+.projects-home .portfolio-side {
+  grid-area: side; gap: 0; overflow: hidden; border: 1px solid var(--line);
+  border-radius: 13px; background: var(--inset);
+}
+.work-spotlight {
+  grid-area: spotlight; display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 18px; align-items: center;
+  padding: 18px 20px; color: var(--text); background: var(--inset); border: 1px solid var(--line); border-radius: 9px;
+}
+.spotlight-copy { min-width: 0; }
+.spotlight-label { display: flex; align-items: center; gap: 8px; color: var(--soft); font-size: 12px; font-weight: 560; }
+.work-spotlight h2 { margin: 5px 0 4px; font-size: clamp(20px,1.8vw,26px); font-weight: 570; line-height: 1.2; letter-spacing: -.035em; overflow-wrap: anywhere; }
+.work-spotlight p { color: var(--soft); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.work-spotlight p span { opacity: .65; margin-inline: 3px; }
+.work-spotlight .spotlight-label { color: var(--soft); }
+.work-spotlight .spotlight-action { min-height: 32px; padding: 6px 11px; gap: 9px; border-radius: 6px; background: var(--primary); color: var(--on-primary); border: 0; font-size: 13px; }
+.work-spotlight .spotlight-action:hover { background: var(--primary-hover); }
+.spotlight-art { display: grid; place-items: center; width: 74px; height: 74px; pointer-events: none; }
+.spotlight-art img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 4px 3px #00000033); }
+.projects-home .portfolio-section-head { border: 0; padding: 0 0 12px; }
+.projects-home .portfolio-section h2 { font-size: 17px; font-weight: 550; }
+.projects-home .portfolio-project-list { display: grid; gap: 10px; }
+.directory-toolbar { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 11px; }
+.directory-toolbar .portfolio-section-head { padding: 0; }
+.directory-filters { display: inline-flex; align-items: center; gap: 3px; }
+.directory-filter { border-radius: 5px; padding: 4px 8px; color: var(--muted); font-size: 12px; }
+.directory-filter:hover { color: var(--text); background: var(--inset); }
+.directory-filter[aria-pressed="true"] { color: var(--text); background: var(--surface2); }
+.projects-home .portfolio-project { padding: 17px 18px 12px; background: var(--inset); border: 1px solid var(--line); border-radius: 11px; }
+.projects-home .project-open { flex: 1; }
+.projects-home .project-icon { width: 39px; height: 39px; border-radius: 8px; color: var(--text); background: var(--surface); border-color: var(--line); }
+.projects-home .project-identity strong { font-size: 17px; font-weight: 555; }
+.projects-home .project-identity small { max-width: 100%; font-size: 12px; }
+.projects-home .portfolio-stages { padding: 12px 0; gap: 6px 15px; }
+.projects-home .portfolio-stage { font-size: 12px; }
+.projects-home .portfolio-project-bottom { border-top: 1px solid var(--line); padding-top: 8px; align-items: center; }
+.projects-home .portfolio-project-bottom > .text-button { color: var(--text); }
+.projects-home .portfolio-queue { padding: 18px; }
+.projects-home .portfolio-queue + .portfolio-queue { border-top: 1px solid var(--line); }
+.projects-home .portfolio-queue .portfolio-section-head { justify-content: space-between; padding-bottom: 1px; }
+.projects-home .portfolio-queue:has(.portfolio-request-kind.approval) .portfolio-section-head .count { color: var(--amber); background: var(--warning-bg); }
+.projects-home .portfolio-request { padding-block: 15px; }
+.projects-home .portfolio-request:last-child { border-bottom: 0; padding-bottom: 0; }
+.projects-home .portfolio-request h3 { font-size: 15px; font-weight: 540; line-height: 1.35; }
+.projects-home .portfolio-clear { margin: 10px 0 0; }
+.projects-home .portfolio-ideas { padding-inline: 2px; }
+.projects-home .portfolio-ideas .portfolio-section-head { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.rail-projects { display: grid; margin: 3px 0 9px 14px; padding-left: 7px; border-left: 1px solid var(--line); }
+.rail-project { display: block; padding: 5px 8px; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); font-size: 12.5px; border-radius: 5px; }
+.rail-project .glyph { margin-right: 8px; vertical-align: -3px; width: 14px; color: var(--icon); }
+.rail-project:hover { color: var(--text); background: var(--hover); }
+.workflow-board .column-head { border-bottom: 1px solid var(--line); margin-bottom: 9px; }
+.workflow-board .stage-name { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.workflow-board .stage-mark { flex: none; }
+.workflow-board .task-card { padding: 14px; border-radius: 9px; }
+@media (prefers-reduced-motion:no-preference) {
+  :root[data-motion="on"] .spotlight-action .glyph, :root[data-motion="on"] .workflow-board .task-card { transition: transform .18s ease; }
+  :root[data-motion="on"] .spotlight-action:hover .glyph { transform: translateX(3px); }
+  :root[data-motion="on"] .workflow-board .task-card:hover { transform: translateY(-2px); }
+}
+@media (max-width:1130px) {
+  .projects-home .portfolio-grid { grid-template-columns: minmax(0,1.6fr) minmax(215px,1fr); gap: 20px 14px; }
+  .projects-home .portfolio-project { padding-inline: 13px; }
+  .projects-home .portfolio-queue { padding: 14px; }
+  .projects-home .project-overline { flex-wrap: wrap; }
+}
+@media (max-width:960px) {
+  .projects-home .portfolio-grid { grid-template-columns: minmax(0,1fr); grid-template-areas: "spotlight" "directory" "side"; }
+  .projects-home .portfolio-grid:has(.portfolio-side .portfolio-request) { grid-template-areas: "spotlight" "side" "directory"; }
+  .projects-home .portfolio-side { grid-row: auto; grid-area: side; }
+}
+@media (max-width:540px) {
+  .work-spotlight { grid-template-columns: 42px minmax(0,1fr); gap: 9px 12px; padding: 14px; }
+  .spotlight-art { width: 42px; height: 48px; }
+  .work-spotlight .spotlight-action { grid-column: 2; justify-self: start; }
+  .projects-home .page-head { align-items: start; }
 }

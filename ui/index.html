@@ -15,6 +15,13 @@
     <link rel="stylesheet" href="portfolio.css" />
     <link rel="stylesheet" href="assets/xterm/xterm.css" />
     <link rel="stylesheet" href="task-terminal.css" />
+    <link rel="stylesheet" href="board.css" />
+    <link rel="stylesheet" href="reader.css" />
+    <link rel="stylesheet" href="studio.css" />
+    <link rel="stylesheet" href="workspace.css" />
+    <link rel="stylesheet" href="workbench.css" />
+    <link rel="stylesheet" href="insights.css" />
+    <link rel="stylesheet" href="composer-shortcuts.css" />
     <script defer src="assets/xterm/xterm.js"></script>
     <script defer src="assets/xterm/addon-fit.js"></script>
     <script type="module" src="app.js"></script>
@@ -29,20 +36,17 @@
           data-view="projects"
           aria-label="Century projects"
         >
-          <svg viewBox="0 0 32 32" width="25" height="25" fill="none" aria-hidden="true">
-            <g stroke="currentColor" stroke-width="2.3" stroke-linecap="round">
-              <path d="M24.5 6.7a12.2 12.2 0 1 0 0 18.6"/>
-              <path d="M22.1 10a8.2 8.2 0 1 0 0 12"/>
-              <path d="M19.3 13.4a4.2 4.2 0 1 0 0 5.2"/>
-            </g>
-          </svg>
+          <img class="brand-icon" src="assets/century-icon.svg" width="32" height="32" alt="" />
           <span>Century</span>
         </a>
+        <small id="app-version" aria-label="Application version"></small>
       </div>
       <header class="topbar" data-tauri-drag-region>
         <button type="button" class="icon-button rail-toggle" data-act="toggle-rail" title="Toggle navigation" aria-label="Toggle navigation"><span data-icon="menu"></span></button>
         <div id="crumbs" class="crumbs" data-tauri-drag-region></div>
         <div class="title-drag" data-tauri-drag-region></div>
+        <div id="quota-strip"></div>
+        <div id="desk-presence" class="desk-presence" role="group" aria-label="Sessions on this task"></div>
         <button type="button" class="search-trigger" data-act="search" title="Find a project, task, session or request">
           <span data-icon="search"></span><span>Search Century</span><kbd>Ctrl K</kbd>
         </button>
@@ -53,19 +57,25 @@
         </div></div>
       </header>
       <aside class="rail" aria-label="Century navigation">
-        <button type="button" class="rail-start" data-act="new-session"><span data-icon="plus"></span>New session<kbd>Ctrl N</kbd></button>
-        <nav id="nav" class="nav"></nav>
-        <div class="rail-divider"></div>
+        <div class="rail-tools"><button type="button" class="rail-finder" data-act="search"><span data-icon="search"></span>Find in Century<kbd>Ctrl K</kbd></button>
+        <button type="button" class="rail-start" data-act="new-session" title="New session · Ctrl N" aria-label="New session"><span data-icon="plus"></span></button></div>
         <div id="workspace-switch" class="switch-slot"></div>
+        <div id="rail-queue"></div>
+        <nav id="rail-tasks" class="rail-tasks" aria-label="Project tasks"></nav>
         <details class="rail-group" open>
           <summary><span data-icon="down"></span>Sessions</summary>
           <div id="rail-sessions" class="rail-sessions"></div>
         </details>
         <div class="rail-bottom">
+          <nav id="nav" class="nav" aria-label="Main views"></nav>
           <button class="rail-action" data-act="new-workspace">
             <span class="icon-slot" data-icon="folder-plus"></span> Open
             workspace
           </button>
+          <label class="rail-appearance" for="app-text-size">
+            <span class="type-icon" aria-hidden="true">Aa</span><span>Text size</span>
+            <select id="app-text-size" data-change="reader-size"></select>
+          </label>
           <label class="rail-appearance" for="appearance">
             <span data-icon="appearance"></span><span>Appearance</span>
             <select id="appearance" name="appearance">
@@ -76,10 +86,12 @@
           </label>
         </div>
       </aside>
+      <div class="pane-divider divider-rail" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize sidebar" aria-valuemin="164" aria-valuemax="360" data-pane="rail"></div>
       <div class="frame">
         <main id="page" class="page" tabindex="-1">
           <p class="boot">Opening Century…</p>
         </main>
+        <dialog class="sheet" id="sheet" aria-labelledby="desk-title"></dialog>
       </div>
     </div>
     <button
@@ -88,8 +100,10 @@
       aria-label="Close navigation"
       hidden
     ></button>
-    <dialog class="sheet" id="sheet" aria-label="Task details"></dialog>
     <dialog class="modal" id="modal" aria-labelledby="modal-title"></dialog>
+    <dialog id="artifact-reader" aria-label="Expanded file preview"></dialog>
+    <div id="model-popover" class="desk-popover" role="dialog" aria-label="Session and model" popover="auto"></div>
+    <div id="quota-popover" class="desk-popover" role="dialog" aria-label="Account limits" popover="auto"></div>
     <div
       id="notice"
       class="notice"

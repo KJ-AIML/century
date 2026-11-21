@@ -11,6 +11,10 @@ const HELP: &str = "Century local task board
   century-board thread TASK_ID
   century-board context TASK_ID
   century-board members TASK_ID
+  century-board steps TASK_ID [--session SESSION_ID]
+  century-board step-add TASK_ID --title TEXT [--parent STEP_ID] [--session SESSION_ID]
+  century-board step-done TASK_ID STEP_ID [--open] [--session SESSION_ID]
+  century-board files TASK_ID [--session SESSION_ID]
   century-board joined [SESSION_ID]
   century-board join TASK_ID [--session SESSION_ID]
   century-board leave TASK_ID [--session SESSION_ID]
@@ -67,6 +71,7 @@ fn execute(args: Vec<String>) -> Result<(), String> {
         "thread" => store.apply("task.thread", json!({"taskId": one_id()?}))?,
         "context" => store.apply("task.context", json!({"taskId": one_id()?}))?,
         "members" => store.apply("task.members", json!({"taskId": one_id()?}))?,
+        "steps" | "step-add" | "step-done" | "files" => card_action(&store, op, &args[1..])?,
         "joined" => {
             if args.len() > 2 {
                 return Err("Supply at most one session ID after joined.".into());
@@ -111,6 +116,74 @@ fn identity(explicit: Option<&str>) -> Result<String, String> {
         .or_else(|| std::env::var("CENTURY_SESSION_ID").ok())
         .filter(|id| !id.trim().is_empty())
         .ok_or_else(|| "Supply a session ID or set CENTURY_SESSION_ID.".to_owned())
+}
+
+fn peer_identity(
+    explicit: Option<&str>,
+    bound: Option<&str>,
+    run: Option<&str>,
+) -> Result<(String, Option<String>), String> {
+    if let (Some(selected), Some(inherited)) = (explicit, bound) {
+        if selected != inherited {
+            return Err(
+                "The requested session differs from this terminal's board identity.".into(),
+            );
+        }
+    }
+    let session = explicit
+        .or(bound)
+        .filter(|id| !id.trim().is_empty())
+        .ok_or("Supply --session or set CENTURY_SESSION_ID.")?;
+    Ok((session.to_owned(), bound.and(run).map(str::to_owned)))
+}
+
+fn card_action(store: &Store, action: &str, args: &[String]) -> Result<Value, String> {
+    let bound = std::env::var("CENTURY_SESSION_ID").ok();
+    let run = std::env::var("CENTURY_RUN_ID").ok();
+    let request = card_request(action, args, bound.as_deref(), run.as_deref())?;
+    store.apply(&format!("peer.{action}"), request)
+}
+
+fn card_request(
+    action: &str,
+    args: &[String],
+    bound: Option<&str>,
+    run: Option<&str>,
+) -> Result<Value, String> {
+    let (task, rest) = args.split_first().ok_or("Supply a task ID.")?;
+    let mut request = json!({"taskId":task});
+    let mut args = rest.iter();
+    if action == "step-done" {
+        let id = args
+            .next()
+            .filter(|s| !s.starts_with("--"))
+            .ok_or("Supply the step ID to complete or reopen.")?;
+        request["id"] = json!(id);
+        request["done"] = json!(true);
+    }
+    let mut session = None;
+    while let Some(flag) = args.next() {
+        let key = match flag.as_str() {
+            "--session" if session.is_none() => {
+                session = Some(args.next().ok_or("Missing session ID.")?.as_str());
+                continue;
+            }
+            "--title" if action == "step-add" && request.get("title").is_none() => "title",
+            "--parent" if action == "step-add" && request.get("parentId").is_none() => "parentId",
+            "--open" if action == "step-done" && request["done"] == true => {
+                request["done"] = json!(false);
+                continue;
+            }
+            _ => return Err(format!("Unexpected {action} option: {flag}.")),
+        };
+        request[key] = json!(args
+            .next()
+            .ok_or_else(|| format!("Missing value for {flag}."))?);
+    }
+    let (session, run) = peer_identity(session, bound, run)?;
+    request["sessionId"] = json!(session);
+    request["runId"] = json!(run);
+    Ok(request)
 }
 
 fn read_inbox(store: &Store, args: &[String], wait: bool) -> Result<Value, String> {
@@ -227,6 +300,33 @@ fn post(store: &Store, args: &[String], command: &str) -> Result<Value, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn peer_commands_bind_the_declared_actor_and_preserve_task_and_parent() {
+        let data = [
+            "task",
+            "--title",
+            "Share results",
+            "--parent",
+            "step",
+            "--session",
+            "alice",
+        ]
+        .map(str::to_owned);
+        let add = card_request("step-add", &data, Some("alice"), Some("current-run")).unwrap();
+        assert_eq!(
+            add,
+            json!({"taskId":"task","title":"Share results","parentId":"step","sessionId":"alice","runId":"current-run"})
+        );
+        assert!(card_request("step-add", &data, Some("bob"), Some("bob-run")).is_err());
+        let done = ["task", "child", "--open"].map(str::to_owned);
+        let done = card_request("step-done", &done, Some("alice"), None).unwrap();
+        assert_eq!(done["id"], "child");
+        assert_eq!(done["done"], false);
+        assert!(card_request("steps", &["task".to_owned()], None, None).is_err());
+        let invalid = ["task", "--session", "alice", "--open"].map(str::to_owned);
+        assert!(card_request("files", &invalid, None, None).is_err());
+    }
 
     #[test]
     fn ask_uses_the_requested_session_and_external_party() {

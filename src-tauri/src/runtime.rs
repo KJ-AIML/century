@@ -1,3 +1,6 @@
+mod approval_details;
+mod measurements;
+pub(crate) mod models;
 mod process;
 mod protocol;
 
@@ -15,6 +18,10 @@ use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum RunEvent {
+    Catalog,
+    Usage(Value),
+    Quota(Value),
+    Plan(Value),
     Status(String),
     Text {
         role: String,
@@ -53,6 +60,10 @@ const MAX_FRAME: usize = 16 * 1024 * 1024;
 
 enum Action {
     Frame(Value),
+    Models {
+        config: Option<Value>,
+        reply: mpsc::Sender<Result<Value, String>>,
+    },
     End(String),
     Send {
         text: String,
@@ -228,6 +239,34 @@ impl Runtime {
         })
     }
 
+    pub(crate) fn model_options(
+        &self,
+        session: &str,
+        run_id: &str,
+        config: Option<Value>,
+    ) -> Result<Value, String> {
+        let run = self
+            .runs
+            .lock()
+            .map_err(|_| "Session registry unavailable.")?
+            .get(session)
+            .filter(|run| run.id == run_id && run.alive.load(Ordering::Acquire))
+            .cloned();
+        let Some(run) = run else {
+            return if config.is_none() {
+                Ok(models::unavailable("This managed session is offline."))
+            } else {
+                Err("This managed session is offline.".into())
+            };
+        };
+        let (tx, rx) = mpsc::channel();
+        run.inbox
+            .send(Action::Models { config, reply: tx })
+            .map_err(|_| "The Codex run has ended.")?;
+        rx.recv()
+            .map_err(|_| "The Codex run closed while reading its options.".to_string())?
+    }
+
     pub(crate) fn has_live_runs(&self) -> bool {
         self.runs
             .lock()
@@ -300,6 +339,10 @@ fn relevant(frame: &Value) -> bool {
             frame["method"].as_str(),
             Some(
                 "serverRequest/resolved"
+                    | "account/rateLimits/updated"
+                    | "account/updated"
+                    | "thread/tokenUsage/updated"
+                    | "turn/plan/updated"
                     | "turn/started"
                     | "turn/completed"
                     | "item/started"
@@ -365,6 +408,14 @@ fn drive(rx: mpsc::Receiver<Action>, run: &Run, mut driver: Driver<ChildStdin>, 
         };
         let (result, reply) = match action {
             Action::Frame(frame) => (driver.receive(frame), None),
+            Action::Models { config, reply } => {
+                let answer = match config {
+                    Some(p) => driver.models.configure(&p),
+                    None => Ok(driver.models.options()),
+                };
+                let _ = reply.send(answer);
+                continue;
+            }
             Action::Send {
                 text,
                 guide,

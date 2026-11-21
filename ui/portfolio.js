@@ -1,11 +1,12 @@
-import { ago, avatar, btn, esc, icon, modes, mood, projectStages, statuses } from "./visuals.js";
+import { ago, avatar, btn, esc, icon, modes, projectStages, sessionMark, sessionSignal, stageDistribution, stageLegend, stageTone } from "./visuals.js";
+import { exampleMenu } from "./examples.js";
 
 const amount = (n, singular, plural = singular + "s") => n + " " + (n === 1 ? singular : plural);
 const orderedNames = new Intl.Collator(undefined, {numeric:true, sensitivity:"base"});
 export const realProjects = data => data.workspaces.filter(project => !project.sample)
   .sort((a,b) => orderedNames.compare(a.name,b.name) || a.id.localeCompare(b.id));
 export function isGlobal(s) {
-  return s.view === "projects" || (s.view === "inbox" && s.inboxGlobal);
+  return s.view === "projects" || s.view === "examples" || (s.view === "inbox" && s.inboxGlobal);
 }
 
 export function attentionItems(data, sample = false) {
@@ -29,6 +30,16 @@ export function attentionItems(data, sample = false) {
   const byAge = (a,b) => Number(a.row.status === "sending") - Number(b.row.status === "sending")
     || a.row.createdAt - b.row.createdAt || String(a.row.id).localeCompare(String(b.row.id));
   return {owner:owner.sort(byAge),external:external.sort(byAge)};
+}
+
+export function sessionAttention(items) {
+  const bySession = new Map();
+  for (const item of items) {
+    const {session,row} = item;
+    if (row.runId && row.runId !== session.runId) continue;
+    if (!bySession.has(session.id)) bySession.set(session.id,item);
+  }
+  return bySession;
 }
 
 export function attentionRow(item) {
@@ -61,8 +72,8 @@ export function attentionView(s) {
   const {owner,external} = attentionItems(s.data,sample);
   return '<div class="portfolio attention-page"><div class="page-head"><div><h1>Needs you</h1><div class="page-detail">' +
     (sample ? "Sample project" : "Across all your projects") + '</div></div></div>' +
-    queueSection("Your queue",owner,"No approvals or questions need your response.") +
-    queueSection("Waiting on others",external,"No outstanding external requests.") + '</div>';
+    '<div class="attention-columns">' + queueSection("Your queue",owner,"No approvals or questions need your response.") +
+    queueSection("Waiting on others",external,"No outstanding external requests.") + '</div></div>';
 }
 function byProject(rows) {
   const result = new Map();
@@ -72,29 +83,68 @@ function byProject(rows) {
   }
   return result;
 }
-function projectRow(project, workflow, tasks, sessions, liveTerminals) {
+
+function recentWork(groups, liveTerminals) {
+  let selected;
+  for (const {project, workflow, tasks} of groups) {
+    const stages = new Map(workflow.map(step => [step.stage, step]));
+    for (const task of tasks) {
+      const stage = stages.get(task.stage);
+      const terminal = liveTerminals.has(task.id);
+      const priority = terminal ? 2 : stage?.done ? 0 : 1;
+      const updated = Number(task.updatedAt) || 0;
+      if (!selected || priority > selected.priority || (priority === selected.priority && updated > selected.updated))
+        selected = {project, task, stage, terminal, priority, updated};
+    }
+  }
+  return selected;
+}
+
+function workSpotlight(groups, liveTerminals) {
+  const recent = recentWork(groups, liveTerminals);
+  let label, title, detail, action;
+  if (recent) {
+    const {project, task, stage, terminal} = recent;
+    label = terminal ? "Open terminal" : stage?.done ? "Last completed" : "Continue working";
+    title = task.title;
+    detail = [project.name, stage?.label, ago(task.updatedAt)].filter(Boolean).map(esc).join(' <span aria-hidden="true">/</span> ');
+    action = btn(terminal ? "Resume terminal" : "Open task", terminal ? "task-terminal" : "task", {id:task.id,cls:"button spotlight-action",tail:"arrow"});
+  } else {
+    const project = groups[0]?.project;
+    label = project ? "Task board" : "Get started";
+    title = project ? project.name : "Start your first project";
+    detail = project ? "Create a task to bring your sessions together." : "Choose a folder or start with an idea.";
+    action = project ? btn("Open board","project-board",{id:project.id,cls:"button spotlight-action",tail:"arrow"}) :
+      btn("Create project","new-project",{cls:"button spotlight-action",tail:"arrow"});
+  }
+  return `<section class="work-spotlight" data-tone="${recent?.terminal ? "in_progress" : stageTone(recent?.stage)}" aria-labelledby="spotlight-title">
+    <div class="spotlight-art" aria-hidden="true"></div>
+    <div class="spotlight-copy"><div class="spotlight-label">${icon("terminal",15)}${label}</div>
+    <h2 id="spotlight-title">${esc(title)}</h2><p>${detail}</p></div>${action}</section>`;
+}
+function projectRow(project, workflow, tasks, sessions, liveTerminals, attention) {
   const counts = new Map();
   for (const task of tasks) counts.set(task.stage,(counts.get(task.stage)||0)+1);
   const completed = workflow.reduce((n,step) => n + (step.done ? counts.get(step.stage)||0 : 0),0);
   const sessionOrder = {working:0, waiting:1, starting:2, ready:3, connected:4, review:5};
   const people = [...sessions].sort((a,b) => (sessionOrder[a.status] ?? 6) - (sessionOrder[b.status] ?? 6) ||
     orderedNames.compare(a.name,b.name));
-  const sessionTag = peer => '<button type="button" class="portfolio-person" data-act="session" data-id="' + esc(peer.id) +
+  const sessionTag = peer => {
+    const {state,label} = sessionSignal(peer,attention.get(peer.id));
+    return '<button type="button" class="portfolio-person" data-act="session" data-id="' + esc(peer.id) +
     '" title="' + esc(peer.provider + " · " + (modes[peer.mode] || peer.mode || "Session")) + '">' + avatar(peer.provider,"tiny") +
-    '<span>' + esc(peer.name) + '</span><i class="light ' + mood(peer.status) + '"></i><small>' +
-    esc(statuses[peer.status] || peer.status || "Status unavailable") + '</small></button>';
-  const stages = workflow.map(step => '<span class="portfolio-stage' + (step.done ? ' final' : '') +
-    '"><i aria-hidden="true"></i>' + esc(step.label) + '<b>' + (counts.get(step.stage)||0) + '</b></span>').join("");
+    '<span>' + esc(peer.name) + '</span>' + sessionMark(state) + '<small>' + esc(label) + '</small></button>';
+  };
+  const stages = stageLegend(workflow,counts);
   const shells = tasks.filter(task => liveTerminals.has(task.id));
   const dockLinks = shells.length ? '<div class="project-terminals"><span>Open terminals</span>' +
     shells.map(task=>btn(task.title,"task-terminal",{id:task.id,cls:"text-button",glyph:"prompt",title:"Return to the terminal for " + task.title})).join("") + '</div>' : "";
-  const progress = tasks.length ? '<span>' + completed + ' / ' + amount(tasks.length,"task") + ' complete</span>' +
-    '<progress aria-label="' + esc(project.name + " completed tasks") + '" max="' + tasks.length + '" value="' + completed + '"></progress>' : '<span>No tasks yet</span>';
+  const progress = tasks.length ? '<span>' + completed + ' / ' + amount(tasks.length,"task") + ' complete</span>' : '<span>No tasks yet</span>';
   return '<article class="portfolio-project" data-project="' + esc(project.id) + '"><div class="project-overline">' +
     '<button type="button" class="project-open" data-act="switch-workspace" data-id="' + esc(project.id) + '">' +
     '<span class="project-icon">' + icon(project.folderless ? "stack":"folder",19) + '</span><span class="project-identity"><strong>' +
-    esc(project.name) + '</strong><small>' + esc(project.path || "No folder attached") + '</small></span>' + icon("right",15) + '</button>' +
-    '<div class="project-progress">' + progress + '</div></div>' + '<div class="portfolio-stages" aria-label="Tasks by stage">' + stages + '</div>' + dockLinks +
+    esc(project.name) + '</strong><small title="' + esc(project.path || "No folder attached") + '">' + esc(project.path || "No folder attached") + '</small></span>' + icon("right",15) + '</button>' +
+    '<div class="project-progress">' + progress + '</div></div>' + stageDistribution(workflow,counts) + '<div class="portfolio-stages" aria-label="Tasks by stage">' + stages + '</div>' + dockLinks +
     '<div class="portfolio-project-bottom"><div class="project-sessions">' +
     (people.length ? people.slice(0,3).map(sessionTag).join("") : '<span class="portfolio-no-sessions">No sessions</span>') +
     (people.length > 3 ? btn("+" + (people.length - 3) + " more","project-sessions",{id:project.id,cls:"text-button",title:"See all sessions in " + project.name}) : "") +
@@ -114,21 +164,30 @@ export function projects(s) {
   const liveTerminals = new Set(data.terminalTasks || []);
   const work = all.map(project => ({project,workflow:projectStages(data,project.id),tasks:tasks.get(project.id)||[],sessions:sessions.get(project.id)||[]}));
   const {owner,external} = attentionItems(data);
+  const attention = sessionAttention(owner);
+  const filter = all.length > 1 ? s.projectFilter || "all" : "all";
+  const needsYou = new Set(owner.map(item => item.project.id));
+  const visible = work.filter(({project,sessions}) => filter === "needs-you" ? needsYou.has(project.id) :
+    filter === "working" ? sessions.some(peer => peer.status === "working") : true);
+  const filters = all.length > 1 ? '<div class="directory-filters" role="group" aria-label="Filter projects">' +
+    [["all","All"],["needs-you","Needs you"],["working","Working"]].map(([key,label]) =>
+      btn(label,"project-filter",{cls:"directory-filter",attrs:'data-filter="' + key + '" aria-pressed="' + (key === filter) + '"'})).join("") + '</div>' : '';
   const total = work.reduce((n,group) => n+group.tasks.length,0);
   const roster = work.flatMap(group => group.sessions);
   const working = roster.filter(peer=>peer.status==="working").length, linked = roster.filter(peer=>peer.mode==="linked").length;
   const sampleLink = !all.length && sample ? '<aside class="portfolio-sample"><div><strong>Sample project</strong><small>Explore ' +
     esc(sample.name) + ' with recorded sessions.</small></div>' + btn("Open sample","switch-workspace",{id:sample.id,cls:"text-button",tail:"right"}) + '</aside>' : '';
-  return '<div class="portfolio"><div class="page-head"><div><h1>Projects</h1><div class="page-detail">' +
+  return '<div class="portfolio projects-home"><div class="page-head"><div><h1>Projects</h1><div class="page-detail">' +
     [amount(all.length,"project"),amount(total,"task"),amount(roster.length,"session"),...(roster.length ? [working+" working",linked+" linked"] : [])].join(" · ") +
     '</div></div><div class="actions">' + btn("Capture idea","capture-idea",{glyph:"card"}) +
     btn("New project","new-project",{glyph:"plus",cls:"button primary"}) + '</div></div><div class="portfolio-grid">' +
-    '<div class="portfolio-main"><section class="portfolio-section" aria-label="Your projects">' + sectionTitle("Your projects",all.length) +
-    (all.length ? '<div class="portfolio-project-list">' + work.map(g => projectRow(g.project,g.workflow,g.tasks,g.sessions,liveTerminals)).join("") + '</div>' :
-      '<div class="portfolio-empty"><span class="project-icon">' + icon("folder-plus",24) + '</span><h3>Start your first project</h3>' +
-      '<p>Give it a name and a workflow. You can attach a checkout whenever you’re ready to run a terminal.</p>' +
-      btn("Create project","new-project",{cls:"button",tail:"right"}) + '</div>') + '</section>' +
+    workSpotlight(work,liveTerminals) + '<div class="portfolio-main">' +
+    (all.length ? '<section class="portfolio-section project-directory" aria-label="Your projects"><div class="directory-toolbar">' +
+      sectionTitle("Your projects",visible.length) + filters + '</div><div class="portfolio-project-list">' +
+      (visible.length ? visible.map(g => projectRow(g.project,g.workflow,g.tasks,g.sessions,liveTerminals,attention)).join("") :
+        '<p class="portfolio-clear">' + icon("check",15) + (filter === "working" ? "No sessions are reporting work." : "No projects need your response.") + '</p>') + '</div></section>' : '') +
     ideasSection(data,all) + sampleLink + '</div><div class="portfolio-side">' +
     queueSection("Needs you",owner,"No approvals or questions need your response.",3) +
-    queueSection("Waiting on others",external,"No outstanding external requests.",2) + '</div></div></div>';
+    queueSection("Waiting on others",external,"No outstanding external requests.",2) +
+    '<section class="home-examples"><h2>Examples</h2>'+exampleMenu()+'</section></div></div></div>';
 }

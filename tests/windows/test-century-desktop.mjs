@@ -9,6 +9,7 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { measure } from "./century-window-timing.mjs";
 import { exerciseCommandCenter } from "./command-center.mjs";
+import { exerciseReader } from "./reader.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const exeArgument = process.argv.slice(2).find((arg) => !arg.startsWith("--"));
@@ -16,7 +17,8 @@ const executable = path.resolve(
   exeArgument || path.join(here, "../../src-tauri/target/release/Century.exe"),
 );
 const cli = path.join(path.dirname(executable), "century-board.exe");
-const results = process.env.CENTURY_TEST_OUTPUT || os.tmpdir();
+const readerOnly = process.argv.includes("--reader-only");
+const results = process.env.CENTURY_TEST_OUTPUT || (readerOnly ? path.resolve("work", "reader-checks") : os.tmpdir());
 fs.mkdirSync(results, { recursive: true });
 const test = fs.mkdtempSync(path.join(results, "century-native-test-"));
 const checkout = path.join(test, "checkout");
@@ -40,7 +42,20 @@ const env = {
   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
     "--remote-debugging-address=127.0.0.1 --remote-debugging-port=" + port,
 };
-if (process.argv.includes("--native-terminals")) {
+if (readerOnly) {
+  const local = path.join(test, "local"), temp = path.join(test, "temp");
+  fs.mkdirSync(local); fs.mkdirSync(temp);
+  Object.assign(env,{LOCALAPPDATA:local,TEMP:temp,TMP:temp,CENTURY_DB:env.CENTURY_BOARD_DB});
+  // Give Windows only this fixture's node.exe. No installed coding provider is on the child's PATH.
+  const tools = path.join(test,"reader-tools");
+  fs.mkdirSync(tools);
+  const isolatedNode = path.join(tools,"node.exe");
+  try { fs.linkSync(process.execPath,isolatedNode); } catch { fs.copyFileSync(process.execPath,isolatedNode); }
+  const pathKey = Object.keys(env).find(key=>key.toLowerCase()==="path") || "Path";
+  const systemRoot = process.env.SystemRoot || process.env.WINDIR;
+  env[pathKey] = [tools,path.join(systemRoot,"System32"),systemRoot].join(path.delimiter);
+}
+if (!readerOnly && process.argv.includes("--native-terminals")) {
   const bin = path.join(test, "native-tools");
   fs.mkdirSync(bin);
   execFileSync(
@@ -87,7 +102,7 @@ async function until(fn, message, limit = 12000) {
   throw Error(message + " (last: " + JSON.stringify(last) + ")");
 }
 let socket;
-try {
+async function runChecks() {
   const page = await until(
     async () => {
       const list = await (
@@ -182,16 +197,30 @@ try {
     await send("Input.dispatchMouseEvent", {type:"mouseReleased", button:"left", clickCount:1, ...point});
   }
   await send("Runtime.enable");
-  await until(() => value("document.querySelector('#page .portfolio h1')?.textContent === 'Projects'"),
-    "Start in the global Projects view on a fresh board");
+  await until(() => value("document.body.dataset.screen==='desk' && !!document.querySelector('#sheet[open] .live-desk')"),
+    "Start in the task workspace on a fresh board");
+  assert.equal(await value("document.querySelector('#appearance').value"),"light");
+  await clickWhen('#nav [data-view=projects]');
   const before = await invoke("snapshot");
   assert.equal(before.workspaces.find((s) => s.id === "sample").sample, true);
   const capture = async (name) => {
     const shot = await send("Page.captureScreenshot", {format: "png", fromSurface: true});
     fs.writeFileSync(path.join(test, name + ".png"), Buffer.from(shot.data, "base64"));
   };
+  if (readerOnly) {
+    assert.deepEqual(before.workspaces.map(w=>w.id),["sample"],"The reader fixture started with a new board");
+    assert.ok(fs.existsSync(path.join(test,"board.sqlite3")),"The native host opened the unique fixture database");
+    await exerciseReader({value, send, invoke, clickWhen, until, capture, board, checkout, fixturePid:shell.pid,fixtureEnv:env});
+    assert.deepEqual(errors,[]);
+    const closed=once(shell,"exit",{signal:AbortSignal.timeout(12000)});
+    await Promise.race([closed,pointerClick('[data-window="close"]')]);
+    assert.equal((await closed)[0],0,"The isolated reader-test window closed normally");
+    console.log("PASS packaged Century reader, Markdown and exact permission details. Results " + test);
+    return;
+  }
   const motionCapture = process.argv.includes("--capture-motion");
   await clickWhen('#page [data-act="switch-workspace"][data-id="sample"]');
+  await clickWhen('#nav [data-view=overview]');
   async function recordReview() {
     const dir = path.join(test, "motion");
     fs.mkdirSync(dir);
@@ -265,18 +294,65 @@ try {
     const picker = document.getElementById('appearance');
     return picker?.value === ${JSON.stringify(choice)} &&
       getComputedStyle(root).colorScheme === ${JSON.stringify(scheme)} &&
-      getComputedStyle(root).backgroundColor === ${JSON.stringify(scheme === "dark" ? "rgb(25, 26, 27)" : "rgb(252, 252, 251)")};
+      getComputedStyle(root).backgroundColor === ${JSON.stringify(scheme === "dark" ? "rgb(21, 23, 26)" : "rgb(245, 244, 239)")};
   })()`), "Show " + scheme + " for " + choice + " appearance");
+  async function checkNavigation() {
+    const colors = await value(`(() => {
+      const nav = document.querySelector('.nav-item.current');
+      return [
+        getComputedStyle(nav).backgroundColor, getComputedStyle(nav).color,
+        getComputedStyle(nav.querySelector('.glyph')).color,
+      ];
+    })()`);
+    const luminance = color => color.match(/\d+/g).map(n=>Number(n)/255)
+      .map(s=>s<=.04045 ? s/12.92 : ((s+.055)/1.055)**2.4)
+      .reduce((sum,channel,i)=>sum+channel*[.2126,.7152,.0722][i],0);
+    const [background,label,glyph] = colors.map(luminance);
+    const contrast = (a,b) => (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+    assert.ok(contrast(label,background)>=4.5 && contrast(glyph,background)>=3,"Readable active navigation");
+    assert.notEqual(colors[1],colors[2],"The selected icon carries the mineral accent");
+  }
+  async function checkBoardPalette() {
+    await checkNavigation();
+    await value("Promise.all(document.getAnimations().filter(a=>a instanceof CSSTransition).map(a=>a.finished.catch(()=>{})))");
+    const appearance = await value(`(() => {
+      const css = selector => getComputedStyle(document.querySelector(selector));
+      return {
+        display: [...document.querySelectorAll('.board-meter .stage-segment')].map(s => getComputedStyle(s).backgroundColor),
+        widths: [...document.querySelectorAll('.board-meter .stage-segment')].map(s => Number(s.style.flexGrow)),
+        totals: [...document.querySelectorAll('.board-meter .portfolio-stage b')].map(s => Number(s.textContent)),
+        requestEdge: css('.board-request:not(.delegated)').borderInlineStartWidth,
+        requestColor: css('.board-request:not(.delegated)').borderInlineStartColor,
+        label: css('.board-request:not(.delegated) .request-label').color,
+        thread: css('.exchange-thread').borderInlineStartWidth,
+        exchange: css('.board-exchange:not(.board-update)').backgroundColor,
+        card: css('.work-card').backgroundColor,
+        order: ['.board-card-title','.board-members','.board-request','.board-exchange'].map(selector =>
+          document.querySelector('.work-card.needs-owner').querySelector(selector).getBoundingClientRect().top),
+        signals: [...document.querySelectorAll('.work-card.needs-owner .board-member .session-mark')].map(mark=>mark.dataset.signal),
+      };
+    })()`);
+    assert.deepEqual(appearance.widths,appearance.totals.filter(n=>n>0));
+    assert.ok(new Set(appearance.display).size === 4 && appearance.display.every(s=>s.startsWith("rgb(")));
+    assert.notEqual(appearance.exchange,appearance.card);
+    assert.equal(appearance.thread,"1px");
+    assert.equal(appearance.requestEdge,"3px");
+    assert.equal(appearance.requestColor,appearance.label);
+    assert.deepEqual(appearance.order,[...appearance.order].sort((a,b)=>a-b));
+    assert.deepEqual(new Set(appearance.signals),new Set(["working","needsYou","review"]));
+  }
   await emulateColors("light");
+  await chooseAppearance("dark");
   await expectAppearance("dark", "dark");
   await chooseAppearance("light");
   await emulateColors("dark");
   await expectAppearance("light", "light");
   const previousLoad = await value("performance.timeOrigin");
   await send("Page.reload", {ignoreCache: true});
-  await until(() => value("performance.timeOrigin !== " + previousLoad + " && !!document.querySelector('#page .portfolio')"), "Reopen Projects after viewing a workspace");
+  await until(() => value("performance.timeOrigin !== " + previousLoad + " && !!document.querySelector('#sheet[open] .live-desk')"), "Reopen the task desk after viewing a workspace");
   await expectAppearance("light", "light");
-  await clickWhen('#page [data-act="switch-workspace"][data-id="sample"]');
+  await checkNavigation();
+  await clickWhen('#nav [data-view=overview]');
   await until(() => value("!!document.querySelector('.attention-card[data-active]')"), "Return to the sample request in the saved appearance");
   await capture("light-overview");
   await chooseAppearance("system");
@@ -297,6 +373,17 @@ try {
       rows.some(row => row.querySelector('.channel-state').textContent === 'Turn finished');
   })()`), "Show recorded activity beside plain session states");
   assert.equal(await value("document.querySelectorAll('.channel canvas').length"), 0);
+  await clickWhen('#nav [data-view="board"]');
+  await until(() => value("!!document.querySelector('.work-card.needs-owner .board-exchange[data-at]')"), "Load peer conversation and outstanding approval on their card");
+  await checkBoardPalette();
+  await capture("collaboration-board-dark");
+  await chooseAppearance("light");
+  await expectAppearance("light","light");
+  await checkBoardPalette();
+  await capture("collaboration-board-light");
+  await chooseAppearance("dark");
+  await expectAppearance("dark","dark");
+  await clickWhen('#nav [data-view="overview"]');
   await clickWhen('[data-act="quick-start"]');
   await until(() => value("document.querySelector('#modal').open && document.querySelector('.guide-steps')?.children.length === 3"), "Show the three working steps");
   await clickWhen('#modal [data-act="new-workspace"]');
@@ -306,8 +393,8 @@ try {
   await clickWhen('.open-conversation');
   await until(() => value("document.activeElement.dataset.message === " + JSON.stringify(shownQuestion)), "Open the precise exchange shown on the overview");
   await clickWhen('[data-act="close-sheet"]');
-  const scan = "getComputedStyle(document.querySelector('.channel[data-state=working] .channel-state .light'), '::after').animationName";
-  assert.equal(await value(scan), "working-pulse");
+  const scan = "getComputedStyle(document.querySelector('.channel[data-state=working] .channel-state .cursor-stroke')).animationName";
+  assert.equal(await value(scan), "session-cursor");
   await clickWhen("[data-act=motion]");
   await motionState("off");
   assert.equal(await value(scan), "none");
@@ -331,13 +418,13 @@ try {
   await until(() => value("document.querySelector('#logs')?.dataset.scroll === 'log-sample-tests' && !!document.querySelector('.log-row')"),
     "Open the terminal transcript from the workspace activity strip");
   assert.match(await value("document.querySelector('.console-heading').innerText"), /Codex 1/);
-  assert.match(await value("document.querySelector('.console-byline').innerText"), /Waiting/);
+  assert.match(await value("document.querySelector('.console-byline').innerText"), /Needs your approval/);
   assert.match(await value("document.querySelector('.hero-terminal').getAttribute('src')"), /terminals\/codex.webp/);
   await capture("sessions");
   await pointerClick('.console-board .peer-post');
   await until(() => value("document.querySelector('#sheet').open && !!document.querySelector('#thread .message')"), "Read the full task conversation from this session");
-  await until(() => value("document.querySelector('#sheet #window-actions')?.matches(':popover-open')"), "Keep the Windows caption available above the task drawer");
-  assert.equal(await value("document.querySelector('#sheet [data-act=close-sheet]').getBoundingClientRect().top >= 48"), true);
+  await until(() => value("!!document.querySelector('#caption-slot #window-actions') && !document.querySelector('#sheet').matches(':modal')"), "Keep the Windows caption and navigation available beside the task");
+  assert.equal(await value("document.querySelector('#sheet [data-act=close-sheet]').getBoundingClientRect().top >= 45"), true);
   await clickWhen('[data-act="close-sheet"]');
   await clickWhen('.switch-session');
   await until(() => value("document.querySelector('#modal #window-actions')?.matches(':popover-open')"), "Keep the Windows caption available above the session switcher");
@@ -350,17 +437,23 @@ try {
   assert.equal(await value(scan), "none");
   for (const width of [840, 1100]) {
     await send("Emulation.setDeviceMetricsOverride", {width, height: 650, deviceScaleFactor: 1, mobile: false});
-    assert.equal(await value(`(() => {
+    const overflow = await value(`(() => {
       const page = document.querySelector('#page');
       const button = page.querySelector('.attention-button').getBoundingClientRect();
       const rows = [...page.querySelectorAll('.channel')];
       const rail = document.querySelector('.rail');
       const root = document.documentElement;
       const withinPage = el => el.getBoundingClientRect().right <= page.getBoundingClientRect().right + 1;
-      return root.scrollHeight <= root.clientHeight + 1 && page.scrollWidth <= page.clientWidth + 1 &&
-        button.right <= innerWidth && button.left >= 0 && rows.every(withinPage) &&
-        withinPage(page.querySelector('.exchange-preview')) && rail.scrollWidth <= rail.clientWidth + 1;
-    })()`), true, "Overview fits the Windows viewport at " + width + "px");
+      return Object.entries({
+        root: root.scrollHeight - root.clientHeight,
+        page: page.scrollWidth - page.clientWidth,
+        rail: rail.scrollWidth - rail.clientWidth,
+        action: Math.max(button.right - innerWidth, -button.left),
+        rows: rows.every(withinPage) ? 0 : 2,
+        exchange: withinPage(page.querySelector('.exchange-preview')) ? 0 : 2
+      }).filter(([name, pixels]) => pixels > (name === 'action' ? 0 : 1));
+    })()`);
+    assert.deepEqual(overflow, [], "Overview fits the Windows viewport at " + width + "px: " + JSON.stringify(overflow));
   }
   await send("Emulation.clearDeviceMetricsOverride");
   await mediaMotion("no-preference");
@@ -412,6 +505,7 @@ try {
     () => value("!!document.querySelector('#thread [data-act=jump-question]')"),
     "Show a peer's answer linked to its original question",
   );
+  await clickWhen('#sheet [data-act=desk-tab][data-id=people]');
   const sampleMembers = await value(
     "document.querySelector('.task-members').innerText",
   );
@@ -471,9 +565,9 @@ try {
       ),
     "Open a real local workspace from the UI",
   );
-  await until(() => value("document.querySelector('.getting-started h2')?.textContent === 'Start a session in this folder'"),
-    "Explain how to start in an empty real checkout");
-  await clickWhen('.getting-started [data-act="new-session"]');
+  await until(() => value("document.body.dataset.screen === 'desk' && !!document.querySelector('.empty-desk [data-act=new-task]')"),
+    "Open an empty real checkout with the option to create its first card");
+  await clickWhen('.rail-tools [data-act="new-session"]');
   await clickWhen('#modal [data-act="set-mode"][data-mode="native"]');
   assert.deepEqual(await value("[...document.querySelector('#modal select[name=provider]').options].map(option=>option.value)"), ["Claude", "Grok"]);
   await clickWhen('#modal [data-act="close-modal"]');
@@ -858,6 +952,9 @@ try {
     "PASS packaged WebView, native board and approval UI, two same-checkout managed fixtures, one-time scoped resume, linked and managed handoff, cross-process peer inbox. Results " +
       test,
   );
+}
+try {
+  await runChecks();
 } finally {
   socket?.close();
   if (shell.exitCode === null) shell.kill();

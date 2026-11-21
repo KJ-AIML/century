@@ -165,15 +165,37 @@ mod conpty {
         let mut right = Client::open(&core, &right_task);
         assert_ne!(left.id, right.id);
         assert_eq!(left.id, Client::open(&core, &left_task).id);
-        left.wait(&core, "> ", false);
-        right.wait(&core, "> ", false);
+        // ConPTY can position the cursor after the prompt with a VT sequence.
+        left.wait(&core, "folder one>", false);
+        right.wait(&core, "folder-สอง>", false);
+        for shell in [&left, &right] {
+            shell.send(
+                &core,
+                "if(Get-Module PSReadLine){ Set-PSReadLineOption -HistorySaveStyle SaveNothing }\r",
+            );
+        }
         let where_am_i = "Write-Output ('PTY-' + 'CWD=' + (Get-Item (Get-Location)).Name)\r";
         left.send(&core, where_am_i);
         right.send(&core, where_am_i);
         left.wait(&core, "PTY-CWD=folder one", false);
         right.wait(&core, "PTY-CWD=folder-สอง", false);
-        right.send(&core, "Write-Output ('KEY-' + 'IN=' + 'พร้อม')\r");
-        right.wait(&core, "KEY-IN=พร้อม", false);
+        // Verify every input code unit independently of how conhost paints combining marks.
+        right.send(&core, "Write-Output ('KEY-' + 'IN=' + (('พร้อม'.ToCharArray() | ForEach-Object { [int]$_ }) -join ','))\r");
+        let code_units = "พร้อม"
+            .encode_utf16()
+            .map(|c| c.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        right.wait(&core, &format!("KEY-IN={code_units}"), false);
+        right.send(&core,"Write-Output ('READ-'+'READY'); $entered=[Console]::ReadLine(); Write-Output ('READ-'+'UNITS='+(($entered.ToCharArray() | ForEach-Object { [int]$_ }) -join ','))\r");
+        right.wait(&core, "READ-READY", false);
+        right.send(&core, "พร้อม🍊\r");
+        let cooked_units = "พร้อม🍊"
+            .encode_utf16()
+            .map(|c| c.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        right.wait(&core, &format!("READ-UNITS={cooked_units}"), false);
 
         core.dispatch(
             "terminal.resize",

@@ -5,9 +5,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
+mod card_tools;
 mod collaboration;
 mod handoff;
+mod insights;
+mod usage_import;
 mod projects;
+mod reader;
 mod sample;
 #[cfg(test)]
 mod tests;
@@ -22,10 +26,15 @@ const TASKS: &str =
     "SELECT id,workspace_id AS workspaceId,title,goal,stage,updated_at AS updatedAt FROM tasks";
 const MESSAGES: &str = "SELECT id,seq,task_id AS taskId,author,session_id AS sessionId,
     recipient_id AS recipientId,reply_to AS replyTo,kind,body,created_at AS createdAt FROM messages";
-const REQUESTS: &str =
-    "SELECT id,session_id AS sessionId,run_id AS runId,provider_key AS providerKey,
-    label,detail,status,created_at AS createdAt,task_id AS taskId,
-    (SELECT workspace_id FROM sessions WHERE sessions.id=requests.session_id) AS workspaceId FROM requests";
+macro_rules! request_columns {
+    ($detail:literal) => {
+        concat!("SELECT id,session_id AS sessionId,run_id AS runId,provider_key AS providerKey,label,",
+            $detail,",status,created_at AS createdAt,task_id AS taskId,
+            (SELECT workspace_id FROM sessions WHERE sessions.id=requests.session_id) AS workspaceId FROM requests")
+    };
+}
+const REQUESTS: &str = request_columns!("detail");
+const REQUEST_HEADERS: &str = request_columns!("rowid AS storageRow");
 const KINDS: &[&str] = &[
     "note",
     "question",
@@ -126,6 +135,8 @@ impl Store {
                     .into(),
             );
         }
+        card_tools::initialize(&tx)?;
+        tx.execute_batch(include_str!("store/insights.sql"))?;
         tx.commit()?;
         db.pragma_update(None, "foreign_keys", true)?;
         Ok(Self {
@@ -141,10 +152,14 @@ impl Store {
         if !p.is_object() {
             return Err("Expected an object for this operation.".into());
         }
+        if matches!(op, "task.files" | "task.skills" | "peer.files" | "file.preview" | "file.attach" | "file.pick" | "file.reveal") {
+            return card_tools::files(self, op, p);
+        }
         let behavior = match op {
-            "snapshot" | "workspace.get" | "session.get" | "session.logs" | "session.inbox"
-            | "task.get" | "task.thread" | "task.context" | "request.get" | "task.members"
-            | "session.tasks" => TransactionBehavior::Deferred,
+            "task.steps" | "peer.steps" => TransactionBehavior::Deferred,
+            "snapshot" | "workspace.get" | "session.get" | "session.logs" | "session.log"
+            | "session.inbox" | "task.get" | "task.thread" | "task.context" | "request.get"
+            | "task.members" | "session.tasks" | "insights.read" => TransactionBehavior::Deferred,
             _ => TransactionBehavior::Immediate,
         };
         let mut db = self
@@ -153,7 +168,27 @@ impl Store {
             .map_err(|_| "The local board connection is unavailable.")?;
         let tx = db.transaction_with_behavior(behavior)?;
         let result = match op {
-            "snapshot" => snapshot(&tx, optional(p, "signalWorkspace", 160)?)?,
+            "task.steps" | "step.add" | "step.toggle" => card_tools::steps(&tx, op, p)?,
+            "insights.read" => insights::read(&tx, p)?,
+            "provider.usage" | "provider.quota" | "provider.plan" => insights::write(&tx, op, p)?,
+            "peer.steps" | "peer.step-add" | "peer.step-done" => {
+                card_tools::peer_access(&tx,p)?;
+                let action=match op {"peer.steps"=>"task.steps","peer.step-add"=>"step.add",_=>"step.toggle"};
+                card_tools::steps(&tx,action,p)?
+            }
+            "snapshot" => {
+                let mut data = snapshot(&tx, optional(p, "signalWorkspace", 160)?)?;
+                if let Some(workspace) = optional(p, "boardWorkspace", 160)? {
+                    data["boardWorkspace"] = json!(workspace);
+                    data["boardExchanges"] = json!(query(
+                        &tx,
+                        include_str!("store/board_exchanges.sql"),
+                        "",
+                        [workspace],
+                    )?);
+                }
+                data
+            }
             "workspace.get" => by_id(&tx, WORKSPACES, required(p, "workspaceId", 160)?)?,
             "workspace.create" => projects::create(&tx, p, true)?,
             "project.create" => projects::create(&tx, p, false)?,
@@ -197,16 +232,8 @@ impl Store {
             "session.create" => create_session(&tx, p)?,
             "session.get" => by_id(&tx, SESSIONS, required(p, "sessionId", 160)?)?,
             "session.status" => update_status(&tx, p)?,
-            "session.logs" => {
-                let id = required(p, "sessionId", 160)?;
-                by_id(&tx, SESSIONS, id)?;
-                Value::Array(query(
-                    &tx,
-                    "SELECT role,body,created_at AS createdAt FROM logs",
-                    "WHERE session_id=?1 ORDER BY seq",
-                    [id],
-                )?)
-            }
+            "session.logs" => reader::logs(&tx, p)?,
+            "session.log" => reader::log(&tx, p)?,
             "session.inbox" => collaboration::inbox(&tx, p)?,
             "session.attach" => attach_session(&tx, p)?,
             "log.add" => {
@@ -290,6 +317,17 @@ fn new_id() -> String {
 
 fn required<'a>(p: &'a Value, key: &str, limit: usize) -> Result<&'a str> {
     optional(p, key, limit)?.ok_or_else(|| format!("{} is required.", key).into())
+}
+
+fn message_body(p: &Value) -> Result<&str> {
+    let text = p["body"].as_str().ok_or("body must be text.")?;
+    if text.trim().is_empty() {
+        return Err("body is required.".into());
+    }
+    if text.chars().count() > 32_768 || text.contains('\0') {
+        return Err("body must contain up to 32768 characters of plain text.".into());
+    }
+    Ok(text)
 }
 
 fn optional<'a>(p: &'a Value, key: &str, limit: usize) -> Result<Option<&'a str>> {
@@ -384,9 +422,7 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
         "inputs": query(db,projects::INPUTS,"WHERE answer_id IS NULL ORDER BY created_at DESC,id",[])?,
         "participants": query(db,"SELECT task_id AS taskId,session_id AS sessionId FROM task_participants","ORDER BY task_id,session_id",[])?,
         "messages": query(db,messages,"WHERE seq IN (SELECT seq FROM messages ORDER BY seq DESC LIMIT 100) ORDER BY seq",[])?,
-        "requests": query(db,REQUESTS,"WHERE status IN ('pending','sending') OR rowid IN
-            (SELECT rowid FROM requests ORDER BY created_at DESC, rowid DESC LIMIT 100)
-            ORDER BY created_at DESC, rowid DESC",[])?,
+        "requests": reader::requests(db)?,
     });
     if let Some(workspace) = signal_workspace {
         // Other busy workspaces must not push a visible conversation out of the overview.
@@ -629,7 +665,7 @@ fn save_message(db: &Connection, p: &Value) -> Result<Value> {
     };
     let task = by_id(db, TASKS, task_id)?;
     let workspace_id = field(&task, "workspaceId");
-    let body = required(p, "body", 32_768)?;
+    let body = message_body(p)?;
     let session_id = optional(p, "sessionId", 160)?;
     let sender = session_id.map(|id| by_id(db, SESSIONS, id)).transpose()?;
     if let Some(s) = &sender {
@@ -700,9 +736,18 @@ fn context(db: &Connection, id: &str) -> Result<String> {
 }
 
 fn add_log(db: &Connection, id: &str, role: &str, body: &str, at: i64) -> Result<()> {
+    // Provider messages are reader content. System and tool telemetry retain
+    // their existing per-row cap as well as the shared per-session count cap.
+    let telemetry;
+    let stored = if matches!(role, "agent" | "user") {
+        body
+    } else {
+        telemetry = clipped(body, 4096);
+        &telemetry
+    };
     db.execute(
         "INSERT INTO logs(session_id,role,body,created_at) VALUES(?1,?2,?3,?4)",
-        params![id, role, clipped(body, 4096), at],
+        params![id, role, stored, at],
     )?;
     db.execute(
         "DELETE FROM logs WHERE session_id=?1 AND seq<=(SELECT seq FROM logs WHERE
@@ -772,7 +817,7 @@ fn open_request(db: &Connection, p: &Value) -> Result<Value> {
             run,
             key,
             clipped(label, 512),
-            clipped(detail, 16384),
+            detail,
             t,
             task
         ],

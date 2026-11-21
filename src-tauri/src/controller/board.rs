@@ -53,6 +53,11 @@ fn instructions(
          # & $centuryBoard tasks {workspace}\n\
          # & $centuryBoard members {task}\n\
          # & $centuryBoard thread {task}\n\n\
+         # Update shared progress and find the files mentioned on this card.\n\
+         # & $centuryBoard steps {task}\n\
+         # & $centuryBoard step-add {task} --title 'Verify keyboard input'\n\
+         # & $centuryBoard step-done {task} 'STEP_ID'\n\
+         # & $centuryBoard files {task}\n\n\
          # Send a question using a session ID returned by members.\n\
          # & $centuryBoard post {task} --kind question --to 'PEER_SESSION_ID' --body 'Your question'\n\
          # Ask the owner for a decision, or name an outside party to track a dependency.\n\

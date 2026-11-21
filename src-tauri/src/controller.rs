@@ -38,6 +38,55 @@ impl Controller {
             return Err("Invalid desktop request.".into());
         }
         let result = match op {
+            "task.steps" | "task.files" | "task.skills" | "file.preview" | "file.reveal" => {
+                return self.store.apply(op, p);
+            }
+            "step.add" | "step.toggle" | "file.attach" | "file.pick" => self.store.apply(op, p)?,
+            "insights.read" => return self.store.apply(op, pick(&p, &["workspaceId"])),
+            "insights.importUsage" | "insights.importClaude" => {
+                let project = field(&p, "workspaceId")?;
+                let id = field(&p, "sessionId")?;
+                let (provider, _) = self.store.import_target(project, id)?;
+                if op == "insights.importClaude" && provider != "Claude" {
+                    return Err("Choose a Claude session.".into());
+                }
+                let title = if provider == "Grok" {
+                    "Select Grok's original updates.jsonl for this checkout"
+                } else {
+                    "Select a Claude Code transcript for this checkout"
+                };
+                let Some(path) = rfd::FileDialog::new()
+                    .set_title(title)
+                    .add_filter("Local usage transcript", &["jsonl"])
+                    .pick_file()
+                else {
+                    return Ok(json!({"cancelled":true,"added":0,"updated":0,"unchanged":0}));
+                };
+                let result = self.store.import_selected(project, id, &path)?;
+                (self.changed)();
+                return Ok(result);
+            }
+            "model.options" | "model.configure" => {
+                let id = field(&p, "sessionId")?;
+                let session = self.store.apply("session.get", json!({"sessionId":id}))?;
+                let run = field(&session, "runId")?;
+                if p.get("runId").is_some_and(|v| v != run) {
+                    return Err("The model selection belongs to an earlier run.".into());
+                }
+                if session["mode"] != "managed" || session["provider"] != "Codex" {
+                    let reason = "This session manages its model and permissions in its own host.";
+                    return if op == "model.options" {
+                        Ok(crate::runtime::models::unavailable(reason))
+                    } else {
+                        Err(reason.into())
+                    };
+                }
+                let config =
+                    (op == "model.configure").then(|| pick(&p, &["model", "effort", "permission"]));
+                let mut options = self.runtime.model_options(id, run, config)?;
+                options["runId"] = json!(run);
+                return Ok(options);
+            }
             "terminal.open" => {
                 let task_id = field(&p, "taskId")?;
                 let size = crate::terminal::Dimensions::parse(&p)?;
@@ -62,9 +111,12 @@ impl Controller {
             "snapshot" => {
                 let mut data = self.store.apply(op, p)?;
                 data["terminalTasks"] = json!(self.terminals.active_tasks());
+                data["appVersion"] = json!(env!("CARGO_PKG_VERSION"));
                 return Ok(data);
             }
-            "task.thread" | "task.context" | "session.logs" => return self.store.apply(op, p),
+            "task.thread" | "task.context" | "session.logs" | "session.log" | "request.get" => {
+                return self.store.apply(op, p)
+            }
             "task.members" => return self.store.apply(op, pick(&p, &["taskId"])),
             "session.inbox" => return self.store.apply(op, pick(&p, &["sessionId", "after"])),
             "session.connection" => {
@@ -121,9 +173,24 @@ impl Controller {
                     if prompt.len() > 65_536 {
                         return Err("The prompt is too long.".into());
                     }
-                    let guide = self.session_guide(&session, None)?;
+                    let task_id = if p.get("taskId").is_some_and(|v| !v.is_null()) {
+                        let requested = field(&p, "taskId")?;
+                        let members = self
+                            .store
+                            .apply("task.members", json!({"taskId":requested}))?;
+                        if !members
+                            .as_array()
+                            .is_some_and(|rows| rows.iter().any(|row| row["id"] == id))
+                        {
+                            return Err("Choose a session participating in this task.".into());
+                        }
+                        Some(requested)
+                    } else {
+                        session["taskId"].as_str()
+                    };
+                    let guide = self.session_guide(&session, task_id)?;
                     self.runtime
-                        .submit_with_context(id, run, prompt, guide, session["taskId"].as_str())
+                        .submit_with_context(id, run, prompt, guide, task_id)
                         .map_err(|e| e.to_string())?;
                 }
                 json!(true)
@@ -245,6 +312,10 @@ impl Controller {
         Arc::new(move |event| {
             let may_be_ready = matches!(&event, RunEvent::Status(_) | RunEvent::Resolved { .. });
             let result = match event {
+                RunEvent::Usage(data) => store.apply("provider.usage",json!({"sessionId":id,"runId":run,"report":data})),
+                RunEvent::Quota(data) => store.apply("provider.quota",json!({"sessionId":id,"runId":run,"report":data})),
+                RunEvent::Plan(data) => store.apply("provider.plan",json!({"sessionId":id,"runId":run,"report":data})),
+                RunEvent::Catalog => Ok(json!(true)),
                 RunEvent::Status(status) => {
                     if matches!(status.as_str(),"stopped"|"offline"|"failed") {
                         if let Err(error) = store.apply("request.expire",json!({"sessionId":id,"runId":run})) {eprintln!("Expire requests: {error}");}

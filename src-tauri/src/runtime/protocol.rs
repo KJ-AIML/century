@@ -1,4 +1,4 @@
-use super::{RunEvent, Sink};
+use super::{approval_details, measurements::Measurements, models::Models, RunEvent, Sink};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
@@ -24,6 +24,14 @@ pub(super) enum Failure {
     Connection(String),
 }
 
+impl From<rusqlite::Error> for Failure {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Connection(format!(
+            "Could not retain the full local approval context ({error})."
+        ))
+    }
+}
+
 pub(super) struct Driver<W> {
     writer: W,
     sink: Sink,
@@ -34,8 +42,12 @@ pub(super) struct Driver<W> {
     next_turn: u64,
     turn: Option<Turn>,
     approvals: HashMap<String, Approval>,
-    items: HashMap<String, String>,
+    items: approval_details::PendingItems,
     status: String,
+    pub(super) models: Models,
+    catalog_page: u32,
+    quota_request: u64,
+    measurements: Measurements,
 }
 
 struct Turn {
@@ -46,6 +58,10 @@ struct Turn {
     confirmed: bool,
     task_id: Option<String>,
     completed_items: HashSet<String>,
+    model: Option<String>,
+    early_usage: Option<Value>,
+    early_plan: Option<Value>,
+    early_reroute: Option<Value>,
 }
 
 struct Approval {
@@ -65,8 +81,12 @@ impl<W: Write> Driver<W> {
             next_turn: 0,
             turn: None,
             approvals: HashMap::new(),
-            items: HashMap::new(),
+            items: approval_details::PendingItems::default(),
             status: "starting".into(),
+            models: Models::default(),
+            catalog_page: 0,
+            quota_request: 0,
+            measurements: Measurements::default(),
         }
     }
 
@@ -91,12 +111,21 @@ impl<W: Write> Driver<W> {
     }
 
     fn text(&self, role: &str, body: &str) {
-        if !body.trim().is_empty() {
-            (self.sink)(RunEvent::Text {
-                role: role.into(),
-                body: bounded(body, 16_384),
-            });
-        }
+        let body = if matches!(role, "agent" | "user") {
+            if body.is_empty() {
+                return;
+            }
+            body.to_owned()
+        } else {
+            if body.trim().is_empty() {
+                return;
+            }
+            bounded(body, 16_384)
+        };
+        (self.sink)(RunEvent::Text {
+            role: role.into(),
+            body,
+        });
     }
 
     fn set_status(&mut self, status: &str) {
@@ -136,9 +165,10 @@ impl<W: Write> Driver<W> {
         if let Some(guide) = context.filter(|guide| Some(*guide) != self.last_context.as_deref()) {
             input.push(json!({"type":"text","text":guide}));
         }
-        self.write(json!({
-            "id":id, "method":"turn/start", "params":{"threadId":thread,"input":input}
-        }))?;
+        let mut params = json!({"threadId":thread,"input":input});
+        self.models
+            .apply_to_turn(params.as_object_mut().expect("turn parameters"));
+        self.write(json!({"id":id, "method":"turn/start", "params":params}))?;
         if let Some(guide) = context {
             self.last_context = Some(guide.to_owned());
         }
@@ -148,6 +178,10 @@ impl<W: Write> Driver<W> {
             confirmed: false,
             task_id: task_id.map(str::to_owned),
             completed_items: HashSet::new(),
+            model: self.models.current_model().map(Into::into),
+            early_usage: None,
+            early_plan: None,
+            early_reroute: None,
         });
         self.text("user", text);
         self.set_status("working");
@@ -188,11 +222,34 @@ impl<W: Write> Driver<W> {
             }
             return self.request(method, id, params);
         }
+        if self.thread.is_some() && method == "account/updated" {
+            self.measurements.clear_account(&self.sink);
+            return self.read_quota();
+        }
+        if self.thread.is_some() && method == "account/rateLimits/updated" {
+            self.measurements.quotas(params, false, &self.sink);
+            return Ok(());
+        }
         if self.thread.as_deref().is_none() || params["threadId"].as_str() != self.thread.as_deref()
         {
             return Ok(());
         }
         match method {
+            "thread/tokenUsage/updated" | "turn/plan/updated" | "model/rerouted" => {
+                if !self.measurements.turn_event(method, params, &self.sink) {
+                    if let Some(turn) = self.turn.as_mut().filter(|t| {
+                        !t.confirmed
+                            && t.id.as_deref() == params["turnId"].as_str()
+                            && t.id.is_some()
+                    }) {
+                        match method {
+                            "thread/tokenUsage/updated" => turn.early_usage = Some(params.clone()),
+                            "turn/plan/updated" => turn.early_plan = Some(params.clone()),
+                            _ => turn.early_reroute = Some(params.clone()),
+                        }
+                    }
+                }
+            }
             "serverRequest/resolved" => {
                 let key = params["requestId"].to_string();
                 if self.approvals.remove(&key).is_some() {
@@ -214,7 +271,7 @@ impl<W: Write> Driver<W> {
                 let outcome = turn["status"].as_str().unwrap_or("completed");
                 if let Some(items) = turn["items"].as_array() {
                     for item in items {
-                        self.completed_item(item);
+                        self.completed_item(item)?;
                     }
                 }
                 self.finish_turn();
@@ -239,27 +296,17 @@ impl<W: Write> Driver<W> {
                 let item = &params["item"];
                 if let Some(id) = item["id"].as_str() {
                     let description = match item["type"].as_str() {
-                        Some("fileChange") => item["changes"].as_array().map(|files| {
-                            files
-                                .iter()
-                                .filter_map(|f| f["path"].as_str())
-                                .take(24)
-                                .collect::<Vec<_>>()
-                                .join("\n")
-                        }),
+                        Some("fileChange") => item.get("changes").map(approval_details::changes),
                         Some("commandExecution") => item["command"].as_str().map(str::to_owned),
                         _ => None,
                     };
                     if let Some(detail) = description {
-                        if self.items.len() >= 64 {
-                            self.items.clear();
-                        }
-                        self.items.insert(id.to_owned(), bounded(&detail, 4096));
+                        self.items.remember(id, detail, item["cwd"].as_str())?;
                     }
                 }
             }
             "item/completed" if self.owns_turn(params["turnId"].as_str()) => {
-                self.completed_item(&params["item"])
+                self.completed_item(&params["item"])?
             }
             "error" if self.owns_turn(params["turnId"].as_str()) => {
                 if let Some(message) = params["error"]["message"].as_str() {
@@ -313,7 +360,43 @@ impl<W: Write> Driver<W> {
                         Failure::Connection("Codex returned a thread without an identifier.".into())
                     })?;
                 self.thread = Some(id.to_owned());
+                self.models.baseline(&frame["result"]);
+                self.write(
+                    json!({"id":"century/requirements","method":"configRequirements/read"}),
+                )?;
+                self.catalog_page = 1;
+                self.write(
+                    json!({"id":"century/models/1","method":"model/list","params":{"limit":100}}),
+                )?;
+                self.read_quota()?;
                 self.set_status("ready");
+            }
+            "century/requirements" if self.thread.is_some() => {
+                self.models.requirements(&frame["result"]);
+                (self.sink)(RunEvent::Catalog);
+            }
+            _ if self.catalog_page > 0 && id == format!("century/models/{}", self.catalog_page) => {
+                let result = &frame["result"];
+                if let Some(rows) = result["data"].as_array() {
+                    let cursor = result["nextCursor"]
+                        .as_str()
+                        .filter(|s| !s.is_empty() && s.len() <= 4096 && self.catalog_page < 40);
+                    self.models.add_page(rows, cursor.is_none());
+                    if let Some(cursor) = cursor {
+                        self.catalog_page += 1;
+                        self.write(json!({"id":format!("century/models/{}",self.catalog_page),"method":"model/list","params":{"limit":100,"cursor":cursor}}))?;
+                    } else {
+                        self.catalog_page = 0;
+                        (self.sink)(RunEvent::Catalog);
+                    }
+                } else {
+                    self.catalog_page = 0;
+                }
+            }
+            _ if self.quota_request > 0
+                && id == format!("century/quota/{}", self.quota_request) =>
+            {
+                self.measurements.quotas(&frame["result"], true, &self.sink);
             }
             _ if self.turn.as_ref().is_some_and(|turn| turn.request == id) => {
                 if let Some(error) = error {
@@ -324,12 +407,31 @@ impl<W: Write> Driver<W> {
                     if let Some(turn) = &mut self.turn {
                         turn.id = Some(turn_id.into());
                         turn.confirmed = true;
+                        self.measurements.confirm(
+                            turn_id,
+                            turn.model.as_deref(),
+                            turn.task_id.as_deref(),
+                        );
+                        for (method, early) in [
+                            ("model/rerouted", turn.early_reroute.take()),
+                            ("thread/tokenUsage/updated", turn.early_usage.take()),
+                            ("turn/plan/updated", turn.early_plan.take()),
+                        ] {
+                            if let Some(params) = early.filter(|p| p["turnId"] == turn_id) {
+                                self.measurements.turn_event(method, &params, &self.sink);
+                            }
+                        }
                     }
                 }
             }
             _ => {}
         }
         Ok(())
+    }
+
+    fn read_quota(&mut self) -> Result<(), Failure> {
+        self.quota_request += 1;
+        self.write(json!({"id":format!("century/quota/{}",self.quota_request),"method":"account/rateLimits/read","params":{}}))
     }
 
     fn request(&mut self, method: &str, id: &Value, params: &Value) -> Result<(), Failure> {
@@ -372,42 +474,14 @@ impl<W: Write> Driver<W> {
             (_, Some("humanCommand")) => "Approve a Codex checkpoint",
             _ => "Approve a command",
         };
-        let item = params["itemId"]
-            .as_str()
-            .and_then(|id| self.items.get(id))
-            .map(String::as_str);
-        let mut lines = Vec::new();
-        for value in [
-            params["command"].as_str().or(item),
-            params["reason"].as_str(),
-        ] {
-            if let Some(value) = value.filter(|value| !value.is_empty()) {
-                lines.push(value.to_owned());
-            }
-        }
-        if let Some(path) = params["cwd"].as_str() {
-            lines.push(format!("Working folder: {path}"));
-        }
-        if let Some(path) = params["grantRoot"].as_str() {
-            lines.push(format!("Requested folder: {path}"));
-        }
-        for (field, title) in [
-            ("networkApprovalContext", "Network"),
-            ("additionalPermissions", "Additional permissions"),
-        ] {
-            if let Some(value) = params.get(field).filter(|value| !value.is_null()) {
-                lines.push(format!("{title}: {value}"));
-            }
-        }
-        if lines.is_empty() {
-            lines.push(format!(
-                "Codex requested approval for item {}.",
-                params["itemId"].as_str().unwrap_or("in this turn")
-            ));
-        }
         if self.approvals.len() >= 128 {
             return self.write(json!({"id":id,"error":{"code":-32000,"message":"Too many pending requests on this connection."}}));
         }
+        let detail = approval_details::describe(
+            params,
+            method == "item/fileChange/requestApproval",
+            &self.items,
+        )?;
         self.approvals.insert(
             key.clone(),
             Approval {
@@ -418,7 +492,7 @@ impl<W: Write> Driver<W> {
         (self.sink)(RunEvent::Approval {
             key,
             label: label.into(),
-            detail: bounded(&lines.join("\n"), 8192),
+            detail,
             task_id: self
                 .turn
                 .as_ref()
@@ -435,16 +509,16 @@ impl<W: Write> Driver<W> {
             .is_some_and(|turn| id.is_some() && (turn.id.is_none() || turn.id.as_deref() == id))
     }
 
-    fn completed_item(&mut self, item: &Value) {
+    fn completed_item(&mut self, item: &Value) -> Result<(), Failure> {
         let Some(id) = item["id"].as_str() else {
-            return;
+            return Ok(());
         };
-        self.items.remove(id);
+        self.items.remove(id)?;
         let Some(turn) = &mut self.turn else {
-            return;
+            return Ok(());
         };
         if !turn.completed_items.insert(id.to_owned()) {
-            return;
+            return Ok(());
         }
         match item["type"].as_str() {
             Some("agentMessage" | "plan") => {
@@ -469,13 +543,14 @@ impl<W: Write> Driver<W> {
             }
             _ => {}
         }
+        Ok(())
     }
 
     fn finish_turn(&mut self) {
         for (key, _) in self.approvals.drain() {
             (self.sink)(RunEvent::Resolved { key });
         }
-        self.items.clear();
+        self.items = approval_details::PendingItems::default();
         self.turn = None;
     }
 }

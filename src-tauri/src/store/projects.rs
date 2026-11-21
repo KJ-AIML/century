@@ -209,7 +209,7 @@ pub(super) fn answer_input(db: &Connection, p: &Value) -> Result<Value> {
     reply(
         db,
         &input,
-        &json!({"replyTo":input["questionId"],"body":required(p,"body",32768)?}),
+        &json!({"replyTo":input["questionId"],"body":message_body(p)?}),
     )
 }
 
@@ -229,7 +229,7 @@ pub(super) fn reply(db: &Connection, input: &Value, p: &Value) -> Result<Value> 
             {
                 return Err("The task or recipient conflicts with the original question.".into());
             }
-            if saved["body"] == required(p, "body", 32768)? {
+            if saved["body"] == message_body(p)? {
                 return Ok(saved);
             }
             return Err("This input already has a different answer on its original card.".into());

@@ -4,6 +4,7 @@ pub mod paths;
 pub mod runtime;
 pub mod store;
 mod terminal;
+mod voice;
 
 use controller::Controller;
 use serde_json::Value;
@@ -22,6 +23,11 @@ async fn dispatch(
     op: String,
     payload: Value,
 ) -> Result<Value, String> {
+    if op == "desktop.voiceTyping" {
+        // Only the foreground native Century window can request this fixed OS shortcut.
+        voice::start()?;
+        return Ok(Value::Bool(true));
+    }
     let core = state.core.clone();
     tauri::async_runtime::spawn_blocking(move || core.dispatch(&op, payload))
         .await

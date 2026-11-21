@@ -1,5 +1,6 @@
 use super::*;
 use std::time::{Duration, Instant};
+mod workbench;
 
 fn wait_for<T>(mut check: impl FnMut() -> Option<T>) -> T {
     let deadline = Instant::now() + Duration::from_secs(10);

@@ -37,6 +37,19 @@ const data = {workspaces:[sample,w2,w1],projectStages:stageRows,tasks:cards,sess
   participants:[{taskId:"original",sessionId:"ac"}],messages:[],ideas:[{id:"idea",title:"Compare retry logs <later>"}]};
 const s={view:"projects",workspaceId:"s",data,thread:[],replyTargets:new Map()};
 const dashboard = projects(s);
+const featured = d => projects({...s,data:d}).match(/<section class="work-spotlight"[\s\S]*?<\/section>/)[0];
+const dated = {...data, tasks:cards.map((t,i)=>({...t,updatedAt: (i+1)*1000}))};
+assert.match(featured(dated),/Continue working[\s\S]*Retry job[\s\S]*data-act="task" data-id="original"/);
+assert.match(featured({...dated, terminalTasks:["later"]}),/Open terminal[\s\S]*data-act="task-terminal" data-id="later"/);
+assert.match(featured({...dated,tasks:dated.tasks.filter(t=>t.id==="notes"||t.id==="fake")}),/Last completed[\s\S]*Notes index/);
+assert.match(featured({...dated,tasks:[]}),/data-act="project-board" data-id="b"/);
+assert.match(featured({...dated,workspaces:[sample]}),/Start your first project[\s\S]*data-act="new-project"/);
+assert.doesNotMatch(rail(s).ws,/Retry Lab/);
+for (const projectFilter of ["needs-you","working"]) {
+  const directory = projects({...s,projectFilter}).split('class="portfolio-project-list"')[1].split("</section>")[0];
+  assert.match(directory,/data-project="a"/);
+  assert.doesNotMatch(directory,/data-project="b"/);
+}
 assert.match(dashboard,/2 projects · 3 tasks · 2 sessions · 1 working · 1 linked/);
 assert.match(dashboard,/1 \/ 2 tasks complete/);
 assert.match(dashboard,/Investigate &lt;retry&gt;<b>1<\/b>/);
@@ -62,7 +75,8 @@ assert.match(searchRows({...s,view:"overview",workspaceId:"a"},"Notes"),/data-ac
 assert.doesNotMatch(searchRows(s,"Recorded"),/Recorded approval/);
 const local={...s,view:"board",workspaceId:"a"};
 assert.deepEqual(projectStages(data,"a").map(x=>x.stage),["draft","shipped"]);
-assert.match(board(local),/data-stage="draft" aria-label="Investigate &lt;retry&gt;"/);
+assert.match(board(local),/data-stage="draft" data-tone="open" aria-label="Investigate &lt;retry&gt;"/);
+assert.match(board(local),/class="stage-segment" data-tone="done" style="flex-grow:1" title="Shipped · 1"/);
 assert.doesNotMatch(board(local),/data-stage="done"/);
 assert.match(board({...local,boardLayout:"list"}),/Shipped/);
 assert.match(drawer(local,cards[0]),/data-act="task-terminal" data-id="original"/);

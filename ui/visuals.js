@@ -1,4 +1,5 @@
 const paths = {
+  mic:'<rect x="8.5" y="2.5" width="7" height="12" rx="3.5"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v3m-4 0h8"/>',
   guide: '<path d="M3 5.5c3.3-1.3 6.1-.9 9 1 2.9-1.9 5.7-2.3 9-1v13c-3.3-1.3-6.1-.9-9 1-2.9-1.9-5.7-2.3-9-1zM12 6.5v13"/>',
   appearance: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/>',
   minimize: '<path d="M4 12h16"/>',
@@ -8,6 +9,7 @@ const paths = {
   list: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01" stroke-width="2.8"/>',
   pause: '<path d="M8 5v14m8-14v14" stroke-width="3"/>',
   prompt: '<path d="m4 8 5 4-5 4m8 0h7"/>',
+  cursor: '<path d="m3 6 7 6-7 6"/><path class="cursor-stroke" d="M13 18h8"/>',
   ask: '<path d="M8.5 8a3.5 3.5 0 0 1 7 .5c0 2.5-3.5 2.7-3.5 5"/><circle cx="12" cy="17" r=".7"/>',
   overview:
     '<rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/>',
@@ -128,35 +130,47 @@ export const modes = {
   linked: "Linked · read-only",
   sample: "Sample",
 };
-const moodMap = {
-  starting: "sky",
-  connected: "sky",
-  ready: "green",
-  working: "green",
-  waiting: "amber",
-  review: "lilac",
-  offline: "gray",
-  unknown: "gray",
-  stopped: "gray",
-  failed: "red",
+const signalIcons = {
+  working: "cursor", starting: "clock", connected: "terminal", ready: "terminal",
+  waiting: "pause", needsYou: "ask", confirming: "clock", review: "check",
+  failed: "alert", offline: "stop", stopped: "stop", unknown: "dots",
 };
-export const mood = (status) => moodMap[status] || "gray";
-export function statusPill(status) {
-  return (
-    '<span class="status ' +
-    mood(status) +
-    '"><i class="light"></i>' +
-    esc(statuses[status] || status) +
-    "</span>"
-  );
+export function sessionMark(state) {
+  const known = Object.hasOwn(signalIcons,state) ? state : "unknown";
+  return `<span class="session-mark" data-signal="${known}" aria-hidden="true">${icon(signalIcons[known],13)}</span>`;
+}
+export function sessionSignal(session, item) {
+  if (item) {
+    if (item.row.status === "sending") return {state:"confirming",label:"Awaiting confirmation"};
+    return {state:"needsYou",label:item.kind === "approval" ? "Needs your approval" : "Needs your answer"};
+  }
+  return {state:session.status,label:statuses[session.status] || statuses.unknown};
+}
+export function statusPill(status, item) {
+  const {state,label} = sessionSignal({status},item);
+  return '<span class="status">'+sessionMark(state)+esc(label)+'</span>';
+}
+export function stageTone(row, stage = row?.stage) {
+  return row?.done ? "done" : Object.hasOwn(stages, stage) ? stage :
+    row?.position > 0 ? "in_progress" : "open";
+}
+export function stageDistribution(workflow, totals) {
+  const populated = workflow.filter(step => totals.get(step.stage) > 0);
+  if (!populated.length) return "";
+  const segments = populated.map(step => {
+    const count = totals.get(step.stage);
+    return `<span class="stage-segment" data-tone="${stageTone(step)}" style="flex-grow:${count}" title="${esc(step.label)} · ${count}"></span>`;
+  }).join("");
+  return '<div class="stage-distribution" aria-hidden="true">' + segments + '</div>';
+}
+export function stageLegend(workflow, totals) {
+  return workflow.map(step => `<span class="portfolio-stage" data-tone="${stageTone(step)}"><i aria-hidden="true"></i>${esc(step.label)}<b>${totals.get(step.stage) || 0}</b></span>`).join("");
 }
 export function stageName(stage, workflow = defaultStages) {
   const row = workflow.find(item => item.stage === stage);
-  const mark = row?.done ? "done" : Object.hasOwn(stages, stage) ? stage :
-    row?.position > 0 ? "in_progress" : "open";
   return (
     '<span class="stage-name"><i class="stage-mark ' +
-    mark +
+    stageTone(row, stage) +
     '"></i>' +
     esc(row?.label || stage) +
     "</span>"
@@ -165,7 +179,7 @@ export function stageName(stage, workflow = defaultStages) {
 export function avatar(provider, size = "") {
   const name = { Codex: "codex", Claude: "claude", Grok: "grok" };
   const file = Object.hasOwn(name, provider) ? name[provider] : "other";
-  return '<img class="avatar ' + size + '" src="assets/terminals/' + file +
+  return '<img class="avatar ' + size + '" data-device="' + file + '" src="assets/terminals/' + file +
     '.webp" width="40" height="40" alt="" aria-hidden="true" draggable="false">';
 }
 export function ago(ts) {

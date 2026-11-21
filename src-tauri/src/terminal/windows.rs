@@ -1,12 +1,13 @@
 use super::{Dimensions, Output};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::mem::{size_of, size_of_val};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::ptr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread::{Builder, JoinHandle};
@@ -27,6 +28,7 @@ use windows_sys::Win32::System::Threading::{
     PROC_THREAD_ATTRIBUTE_JOB_LIST, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, STARTF_USESTDHANDLES,
     STARTUPINFOEXW,
 };
+mod input;
 
 struct PseudoConsole(HPCON);
 
@@ -138,7 +140,11 @@ fn spawn_shell(
     job: &OwnedHandle,
 ) -> io::Result<OwnedHandle> {
     let app = wide(powershell()?.as_os_str())?;
-    let mut command = wide(OsStr::new("powershell.exe -NoLogo -NoProfile"))?;
+    // These encodings belong to this pseudoconsole. Legacy Console.ReadLine
+    // would otherwise transcode a Unicode input line through the OEM code page.
+    let mut command = wide(OsStr::new(
+        r#"powershell.exe -NoLogo -NoProfile -NoExit -Command "[Console]::InputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)""#,
+    ))?;
     let cwd = wide(cwd.as_os_str())?;
     let environment = crate::native_console::board_environment(
         db,
@@ -274,15 +280,21 @@ impl Shell {
     ) -> io::Result<Self> {
         let (input_read, input_write) = pipe()?;
         let (output_read, output_write) = pipe()?;
+        let win32_input = Arc::new(AtomicBool::new(false));
+        let read_mode = win32_input.clone();
         let reader = Builder::new()
             .name("century-pty-output".into())
             .spawn(move || {
                 let mut pipe = File::from(output_read);
                 let mut chunk = [0; 16384];
+                let mut mode = input::ModeReader::default();
                 loop {
                     match pipe.read(&mut chunk) {
                         Ok(0) => break,
-                        Ok(n) => output.lock().unwrap().append(&chunk[..n]),
+                        Ok(n) => {
+                            mode.observe(&chunk[..n], &read_mode);
+                            output.lock().unwrap().append(&chunk[..n]);
+                        }
                         Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                         Err(_) => break,
                     }
@@ -311,8 +323,12 @@ impl Shell {
             .name("century-pty-input".into())
             .spawn(move || {
                 let mut pipe = File::from(input_write);
+                let mut keyboard = input::Keyboard::default();
                 for bytes in queued {
-                    if pipe.write_all(&bytes).is_err() {
+                    if keyboard
+                        .write(&mut pipe, &bytes, win32_input.load(Ordering::Relaxed))
+                        .is_err()
+                    {
                         break;
                     }
                 }

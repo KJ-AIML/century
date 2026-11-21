@@ -2,7 +2,11 @@ use super::*;
 use std::sync::Barrier;
 use tempfile::TempDir;
 
+mod card_tools;
 mod projects_v4;
+mod reader;
+mod insights;
+mod usage_import;
 
 fn members_on(store: &Store, task: &Value) -> Vec<String> {
     store

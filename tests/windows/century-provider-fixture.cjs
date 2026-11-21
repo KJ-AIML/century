@@ -57,14 +57,47 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     return;
   }
   if (r.method === "thread/start") {
-    write({ id: r.id, result: { thread: { id: thread } } });
+    write({ id: r.id, result: { thread: { id: thread }, model:"fixture-default", reasoningEffort:"low", approvalPolicy:"on-request" } });
+    return;
+  }
+  if (r.method === "configRequirements/read") {
+    write({id:r.id,result:{requirements:null}});
+    return;
+  }
+  if (r.method === "model/list") {
+    const model=(id,levels)=>({id,model:id,displayName:id,defaultReasoningEffort:levels[0],supportedReasoningEfforts:levels.map(reasoningEffort=>({reasoningEffort}))});
+    write({id:r.id,result:{data:[model("fixture-default",["low","medium"]),model("fixture-deep",["medium","high"])],nextCursor:null}});
+    return;
+  }
+  if (r.method === "account/rateLimits/read") {
+    const now=Math.floor(Date.now()/1000);
+    write({id:r.id,result:{accountId:"offline-fixture",rateLimits:{limitId:"codex",
+      primary:{usedPercent:25,windowDurationMins:300,resetsAt:now+3600},secondary:{usedPercent:46,windowDurationMins:10080,resetsAt:now+172800}}}});
     return;
   }
   if (r.method === "turn/start") {
     turn = "turn-" + ++count;
     write({ id: r.id, result: { turn: { id: turn, status: "inProgress" } } });
     notify("turn/started", { turn: { id: turn, status: "inProgress" } });
+    const last={inputTokens:130,cachedInputTokens:35,outputTokens:44,reasoningOutputTokens:11,totalTokens:174};
+    const total=Object.fromEntries(Object.entries(last).map(([k,v])=>[k,v*count]));
+    notify("thread/tokenUsage/updated",{turnId:turn,tokenUsage:{last,total,modelContextWindow:16000}});
+    notify("turn/plan/updated",{turnId:turn,plan:[{step:"Read the shared task",status:"completed"},{step:"Check the result",status:"inProgress"}]});
     const first = r.params.input[0].text;
+    const readerPrompt = r.params.input.find(input => typeof input.text === "string" && input.text.startsWith("FIXTURE READER "))?.text;
+    if (readerPrompt) {
+      const content = JSON.parse(readFileSync(path.join(process.cwd(), "reader-fixture.json"), "utf8"));
+      if (readerPrompt === "FIXTURE READER REPORT") {
+        finish(content.report);
+      } else {
+        requestId = 10 + ++approvalCount;
+        write({id:requestId, method:"item/commandExecution/requestApproval", params:{
+          threadId:thread, turnId:turn, itemId:"reader-permission", command:content.command,
+          reason:readerPrompt === "FIXTURE READER PEER" ? "Independent fixture request" : content.permission,
+        }});
+      }
+      return;
+    }
     if (first.startsWith("FIXTURE ASK PEER ")) {
       const { taskId, peerId } = JSON.parse(
         first.slice("FIXTURE ASK PEER ".length),

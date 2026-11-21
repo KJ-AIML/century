@@ -6,7 +6,7 @@
 .overview-summary { font-variant-numeric: tabular-nums; }
 .overview-summary i { width: 3px; height: 3px; border-radius: 50%; background: var(--muted); }
 .checkout-path { font: 11.5px/1.45 var(--mono); overflow-wrap: anywhere; }
-.button.top-new { background: var(--surface); border-color: var(--line); color: var(--text); box-shadow: 0 1px 2px #1b251009; }
+.button.top-new { background: var(--surface); border-color: var(--line); color: var(--text); box-shadow: 0 1px 2px #12121209; }
 .workspace-activity { display: grid; gap: 14px; }
 .guide-link { padding: 7px 9px; }
 .guide-link:hover { background: var(--hover); color: var(--text); }
@@ -34,7 +34,7 @@
 .exchange-turn:has(+ .exchange-turn) { padding-block-end: 11px; }
 .exchange-turn:has(+ .exchange-turn)::before { content: ""; position: absolute; top: 10px; bottom: -7px; left: 3px; border-inline-start: 1px solid var(--line-hi); }
 .exchange-point { position: relative; width: 7px; height: 7px; margin-block-start: 6px; border: 1.5px solid var(--icon); border-radius: 50%; background: var(--inset); }
-.exchange-turn + .exchange-turn .exchange-point { background: var(--accent); border-color: var(--accent); }
+.exchange-turn + .exchange-turn .exchange-point { background: var(--soft); border-color: var(--soft); }
 .exchange-byline { color: var(--muted); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
 .exchange-byline strong { color: var(--text); font-size: 13px; font-weight: 560; }
 .exchange-turn p, .exchange-empty { color: var(--soft); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
@@ -76,14 +76,9 @@
 .monitor-more { padding-block: 7px; text-align: end; }
 .monitor-empty { padding: 14px 0; font-size: 13px; color: var(--muted); }
 @media (prefers-reduced-motion: no-preference) {
-  html[data-motion="on"]:not([data-sleep]) .channel[data-state="working"] .channel-state.green .light::after {
-    content: ""; position: absolute; inset: -2px; border: 1px solid var(--positive); border-radius: 50%;
-    animation: working-pulse 2.8s ease-out infinite;
-  }
   html[data-motion="on"] .channel .station-terminal { transition: transform 160ms ease-out; }
   @media (hover: hover) { html[data-motion="on"] .channel:hover .station-terminal { transform: translateY(-1px); } }
 }
-@keyframes working-pulse { 0%, 22% { opacity: .55; transform: scale(.64); } 68%, 100% { opacity: 0; transform: scale(1.55); } }
 .guide-intro, .guide-delivery { color: var(--soft); font-size: 13px; line-height: 1.55; }
 .guide-intro { margin-block: 0 14px; }
 .guide-steps { list-style: none; counter-reset: guide; padding: 0; }
@@ -140,8 +135,7 @@ html[data-motion="off"] .attention-button[data-beam][data-active] {
   align-items: center; gap: 13px; width: 100%; padding: 14px 3px; text-align: start; border-block-end: 1px solid var(--line);
 }
 .event-icon { width: 31px; height: 31px; color: var(--icon); border: 1px solid var(--line); background: var(--inset); }
-.event-icon.question { color: var(--amber); }
-.event-icon.decision, .event-icon.handoff { color: var(--lilac); }
+.event-icon.question, .event-icon.decision, .event-icon.handoff { color: var(--soft); }
 .event-icon.result { color: var(--positive); }
 .activity-text { display: grid; gap: 3px; min-width: 0; }
 .activity-title { color: var(--text); font-size: 14px; font-weight: 540; letter-spacing: -.015em; overflow-wrap: anywhere; }
