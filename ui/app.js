@@ -958,7 +958,26 @@ async function act(button) {
     await setup();
     return;
   }
-  await locked([action,button.dataset.task || "",id || ""].join(":"), button, async () => {
+  await locked([action,button.dataset.task || "",button.dataset.session || "",id || ""].join(":"), button, async () => {
+    if (action === "copy-task-brief") {
+      const sessionId = button.dataset.session || "";
+      const res = await invoke("board.taskBrief", { taskId: id, sessionId });
+      const brief = res?.brief || "";
+      if (await copy(brief)) announce("Agent brief copied to clipboard.");
+      else
+        openDialog({
+          type: "context",
+          context: brief,
+          hint: "Select and copy the agent brief below.",
+        });
+      return;
+    }
+    if (action === "install-board-skill") {
+      await invoke("board.installSkill", { workspaceId: id });
+      if (state.taskId) await workbench.updateCard(state.taskId);
+      announce("Installed century-board skill in .agents/skills and .claude/skills.");
+      return;
+    }
     if (action === "participate") {
       const taskId = button.dataset.task, joined = button.dataset.joined === "true";
       await invoke("task.participate", {taskId, sessionId:id, joined});

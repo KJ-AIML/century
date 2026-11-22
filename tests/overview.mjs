@@ -137,6 +137,8 @@ assert.doesNotMatch(scoped,/Latest exchange/);
 const taskDrawer = drawer(collaboration,shared);
 assert.match(taskDrawer, /class="members-heading"><h3>Participants<\/h3><span class="count">3/);
 assert.match(taskDrawer, /data-act="manage-members" data-id="share"/);
+assert.match(taskDrawer, /data-act="copy-task-brief" data-id="share"/);
+assert.match(taskDrawer, /data-act="copy-task-brief" data-id="share"[^>]+data-session="c1"/);
 assert.doesNotMatch(taskDrawer, /<option value="reply">/);
 const manager = dialogContent({...collaboration,dialog:{type:"members",id:"share"}});
 assert.match(manager, /data-id="c2"[^>]+data-joined="false"/);

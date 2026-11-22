@@ -1,7 +1,23 @@
 // Each card owns a resident screen. Only the visible screen reads from its PTY.
 const terminals = new Map();
-let selected, dock, restore, tabStrip, screens, caption, status, end, cancelEnd, restart;
+let selected, dock, restore, quickBar, tabStrip, screens, caption, status, end, cancelEnd, restart;
 let confirming = false;
+
+const QUICK_LAUNCHERS = [
+  { id: "agy", label: "Agy", cmd: "agy", logo: "assets/providers/agy.svg", title: "Launch Antigravity CLI (agy) in this task terminal" },
+  { id: "claude", label: "Claude", cmd: "claude", logo: "assets/providers/claude.svg", title: "Launch Claude Code (claude) in this task terminal" },
+  { id: "codex", label: "Codex", cmd: "codex", logo: "assets/providers/codex.svg", title: "Launch OpenAI Codex CLI (codex) in this task terminal" },
+  { id: "opencode", label: "OpenCode", cmd: "opencode", logo: "assets/providers/opencode.svg", title: "Launch OpenCode (opencode) in this task terminal" },
+  { id: "pi", label: "Pi", cmd: "pi", logo: "assets/providers/pi.svg", title: "Launch Pi Coding Agent (pi) in this task terminal" },
+  { id: "grok", label: "Grok", cmd: "grok", logo: "assets/providers/grok.svg", title: "Launch xAI Grok CLI (grok) in this task terminal" },
+];
+
+const QUICK_BOARD_CMDS = [
+  { id: "board-thread", label: "Thread", cmd: "century-board thread $env:CENTURY_TASK_ID", title: "Read this task's Century board thread" },
+  { id: "board-members", label: "Members", cmd: "century-board members $env:CENTURY_TASK_ID", title: "List AI sessions participating on this task" },
+  { id: "board-steps", label: "Steps", cmd: "century-board steps $env:CENTURY_TASK_ID", title: "List checklist steps on this task" },
+  { id: "board-inbox", label: "Inbox", cmd: "century-board inbox", title: "Check Century board inbox" },
+];
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -37,11 +53,54 @@ function createDock() {
   const hide = button("Minimize", "minimize");
   actions.append(status, restart, cancelEnd, end, hide);
   header.append(identity, actions);
+  quickBar = element("div", "terminal-quick-bar");
+  quickBar.setAttribute("role", "toolbar");
+  quickBar.setAttribute("aria-label", "Quick launch AI tools and Century board commands");
+  const quickLabel = element("span", "terminal-quick-label", "Quick launch");
+  quickBar.append(quickLabel);
+  for (const item of QUICK_LAUNCHERS) {
+    const pill = element("button", "terminal-quick-pill");
+    pill.type = "button";
+    pill.dataset.quickLaunch = item.id;
+    pill.dataset.quickCmd = item.cmd;
+    pill.title = item.title;
+    const img = element("img", "terminal-quick-logo");
+    img.src = item.logo;
+    img.alt = "";
+    img.width = 13;
+    img.height = 13;
+    pill.append(img, element("span", "", item.label));
+    pill.addEventListener("click", () => {
+      if (!selected || !selected.id || selected.exited || selected.closing) return;
+      sendKeys(selected, item.cmd + "\r");
+      selected.xterm.focus();
+    });
+    quickBar.append(pill);
+  }
+  const sep = element("span", "terminal-quick-sep");
+  sep.setAttribute("aria-hidden", "true");
+  quickBar.append(sep);
+  const boardLabel = element("span", "terminal-quick-label", "Board");
+  quickBar.append(boardLabel);
+  for (const item of QUICK_BOARD_CMDS) {
+    const pill = element("button", "terminal-quick-pill board-cmd");
+    pill.type = "button";
+    pill.dataset.quickLaunch = item.id;
+    pill.dataset.quickCmd = item.cmd;
+    pill.title = item.title;
+    pill.textContent = item.label;
+    pill.addEventListener("click", () => {
+      if (!selected || !selected.id || selected.exited || selected.closing) return;
+      sendKeys(selected, item.cmd + "\r");
+      selected.xterm.focus();
+    });
+    quickBar.append(pill);
+  }
   tabStrip = element("div", "terminal-tabs");
   tabStrip.setAttribute("role", "tablist");
   tabStrip.setAttribute("aria-label", "Task terminals");
   screens = element("div", "terminal-screens");
-  dock.append(header, tabStrip, screens);
+  dock.append(header, quickBar, tabStrip, screens);
   restore = button("Terminals", "restore");
   restore.className = "terminal-restore";
   restore.hidden = true;
@@ -107,6 +166,12 @@ function controls() {
   cancelEnd.hidden = !confirming;
   restart.hidden = !(row.exited || row.failed) || confirming;
   restart.disabled = row.closing;
+  const disableQuick = !row.id || row.exited || row.closing || row.failed;
+  if (quickBar) {
+    for (const btn of quickBar.querySelectorAll(".terminal-quick-pill")) {
+      btn.disabled = disableQuick;
+    }
+  }
 }
 
 function renderTabs() {

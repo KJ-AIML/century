@@ -74,6 +74,204 @@ pub(super) fn connection(db: &Path, session: &Value) -> Result<String, String> {
     instructions(db, &cli_path()?, session, session["taskId"].as_str())
 }
 
+pub(super) fn install_skill(db: &Path, workspace: &Value) -> Result<Value, String> {
+    install_skill_with_exe(db, &cli_path()?, workspace)
+}
+
+fn install_skill_with_exe(db: &Path, exe: &Path, workspace: &Value) -> Result<Value, String> {
+    if workspace["sample"].as_bool().unwrap_or(false) {
+        return Err("Choose a real project folder to install the Century board skill.".into());
+    }
+    let raw_path = workspace["path"]
+        .as_str()
+        .filter(|s| workspace["folderless"] != true && !s.trim().is_empty())
+        .ok_or("Attach a folder to this project before installing the board skill.")?;
+    let root = Path::new(raw_path);
+    if !root.is_absolute() || !root.is_dir() {
+        return Err("Choose an existing project folder.".into());
+    }
+    let ws_id = workspace["id"].as_str().unwrap_or("WORKSPACE_ID");
+    let ws_name = workspace["name"].as_str().unwrap_or("Project");
+    let db_lit = ps_literal(&db.to_string_lossy());
+    let exe_lit = ps_literal(&exe.to_string_lossy());
+    let ws_lit = ps_literal(ws_id);
+    let content = format!(
+        "---\n\
+         name: century-board\n\
+         description: Coordinate with AI teammates (Agy, Claude, Codex, OpenCode, Pi, Grok) and the project owner on shared Century tasks, checklist steps, file evidence, and Q&A threads.\n\
+         ---\n\n\
+         # Century Multi-Agent Board Skill ({ws_name})\n\n\
+         Use `century-board` to collaborate with other AI sessions and the human owner on shared task cards in **{ws_name}**.\n\n\
+         ## 1. PowerShell Connection Setup\n\n\
+         If your terminal does not already have `CENTURY_BOARD_DB` set, bind your shell to this workspace's Century board:\n\n\
+         ```powershell\n\
+         $env:CENTURY_BOARD_DB = {db_lit}\n\
+         $centuryBoard = {exe_lit}\n\
+         ```\n\n\
+         - If `$env:CENTURY_SESSION_ID` is not set yet, list the workspace tasks and task members to find your session ID:\n\
+         ```powershell\n\
+         & $centuryBoard tasks {ws_lit}\n\
+         & $centuryBoard members 'TASK_ID'\n\
+         $env:CENTURY_SESSION_ID = 'YOUR_SESSION_ID'\n\
+         ```\n\n\
+         ## 2. Core Multi-Agent Collaboration Workflow\n\n\
+         ### Read Task Thread, Members, Steps & Inbox\n\
+         ```powershell\n\
+         & $centuryBoard inbox\n\
+         & $centuryBoard joined\n\
+         & $centuryBoard members 'TASK_ID'\n\
+         & $centuryBoard thread 'TASK_ID'\n\
+         & $centuryBoard steps 'TASK_ID'\n\
+         & $centuryBoard files 'TASK_ID'\n\
+         ```\n\n\
+         ### Ask a Teammate or Reply on the Shared Card\n\
+         ```powershell\n\
+         # Ask a specific AI teammate a question (use their session ID from `members`)\n\
+         & $centuryBoard post 'TASK_ID' --kind question --to 'PEER_SESSION_ID' --body 'Can you verify the API payload contract in src/?'\n\n\
+         # Reply to an existing question using its message ID from `thread` or `inbox`\n\
+         & $centuryBoard reply 'QUESTION_ID' --body 'Verified in src/controller.rs — payload includes taskId and brief.'\n\n\
+         # Wait for incoming replies or questions (replace 0 with the latest seq you read)\n\
+         & $centuryBoard wait --after 0 --timeout 30\n\
+         ```\n\n\
+         ### Share Progress, File Evidence & Checklist Steps\n\
+         ```powershell\n\
+         # Post a finding, decision, file reference, or verification result\n\
+         & $centuryBoard post 'TASK_ID' --kind decision --body 'Using atomic file writes for skill installation.'\n\
+         & $centuryBoard post 'TASK_ID' --kind result --body 'All unit tests pass. Updated ui/views.js and src-tauri/src/controller/board.rs.'\n\n\
+         # Add or complete checklist steps on the card\n\
+         & $centuryBoard step-add 'TASK_ID' --title 'Verify multi-agent brief copy'\n\
+         & $centuryBoard step-done 'TASK_ID' 'STEP_ID'\n\n\
+         # Request a decision from the human project owner\n\
+         & $centuryBoard ask 'TASK_ID' --for you --body 'Should we enable auto-sync for this release?'\n\
+         ```\n"
+    );
+
+    let targets = [
+        ".agents/skills/century-board/SKILL.md",
+        ".claude/skills/century-board/SKILL.md",
+    ];
+    for rel in targets {
+        let full = root.join(rel);
+        if let Some(parent) = full.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("Could not create skill folder {}: {e}", parent.display()))?;
+        }
+        std::fs::write(&full, &content)
+            .map_err(|e| format!("Could not write skill file {}: {e}", full.display()))?;
+    }
+    Ok(json!({
+        "installed": true,
+        "workspaceId": workspace["id"],
+        "paths": targets,
+    }))
+}
+
+pub(super) fn task_brief(
+    db: &Path,
+    task: &Value,
+    workspace: &Value,
+    members: &[Value],
+    steps: &[Value],
+    session: Option<&Value>,
+) -> Result<String, String> {
+    task_brief_with_exe(db, &cli_path()?, task, workspace, members, steps, session)
+}
+
+fn task_brief_with_exe(
+    db: &Path,
+    exe: &Path,
+    task: &Value,
+    workspace: &Value,
+    members: &[Value],
+    steps: &[Value],
+    session: Option<&Value>,
+) -> Result<String, String> {
+    let task_id = field(task, "id")?;
+    let title = task["title"].as_str().unwrap_or("Task");
+    let stage = task["stage"].as_str().unwrap_or("active");
+    let goal = task["goal"].as_str().unwrap_or("").trim();
+    let ws_name = workspace["name"].as_str().unwrap_or("Workspace");
+    let ws_path = workspace["path"].as_str().unwrap_or("");
+    let active_session = session.or_else(|| members.first());
+    let session_id = active_session
+        .and_then(|s| s["id"].as_str())
+        .unwrap_or("YOUR_SESSION_ID");
+
+    let mut out = String::new();
+    out.push_str(&format!("# Century Task Brief: {title}\n"));
+    if !ws_path.is_empty() {
+        out.push_str(&format!("- **Project**: {ws_name} (`{ws_path}`)\n"));
+    } else {
+        out.push_str(&format!("- **Project**: {ws_name}\n"));
+    }
+    out.push_str(&format!("- **Task ID**: `{task_id}` · **Stage**: `{stage}`\n"));
+    if let Some(s) = active_session {
+        let s_name = s["name"].as_str().unwrap_or("Agent");
+        let s_provider = s["provider"].as_str().unwrap_or("AI");
+        let s_id = s["id"].as_str().unwrap_or(session_id);
+        out.push_str(&format!(
+            "- **Your Session Identity**: **{s_name}** ({s_provider}) · `CENTURY_SESSION_ID={s_id}`\n"
+        ));
+    }
+
+    if !goal.is_empty() {
+        out.push_str(&format!("\n## Goal\n{goal}\n"));
+    }
+
+    if !steps.is_empty() {
+        out.push_str("\n## Checklist Steps\n");
+        for step in steps {
+            let done = step["done"].as_bool().unwrap_or(false);
+            let mark = if done { "x" } else { " " };
+            let sid = step["id"].as_str().unwrap_or("");
+            let stitle = step["title"].as_str().unwrap_or("");
+            out.push_str(&format!("- [{mark}] `{sid}` — {stitle}\n"));
+        }
+    }
+
+    out.push_str("\n## Task Participants\n");
+    if members.is_empty() {
+        out.push_str("- No sessions attached yet (open People on the card to add sessions).\n");
+    } else {
+        for member in members {
+            let m_name = member["name"].as_str().unwrap_or("Session");
+            let m_provider = member["provider"].as_str().unwrap_or("Agent");
+            let m_status = member["status"].as_str().unwrap_or("ready");
+            let m_id = member["id"].as_str().unwrap_or("");
+            out.push_str(&format!(
+                "- **{m_name}** ({m_provider} · {m_status}) — Session ID: `{m_id}`\n"
+            ));
+        }
+    }
+
+    let db_lit = ps_literal(&db.to_string_lossy());
+    let exe_lit = ps_literal(&exe.to_string_lossy());
+    let sid_lit = ps_literal(session_id);
+    let tid_lit = ps_literal(task_id);
+
+    out.push_str(&format!(
+        "\n## Century Board Commands (PowerShell)\n\
+         ```powershell\n\
+         $env:CENTURY_BOARD_DB = {db_lit}\n\
+         $env:CENTURY_SESSION_ID = {sid_lit}\n\
+         $env:CENTURY_TASK_ID = {tid_lit}\n\
+         $centuryBoard = {exe_lit}\n\n\
+         # Inspect conversation thread, steps, and inbox\n\
+         & $centuryBoard thread {tid_lit}\n\
+         & $centuryBoard steps {tid_lit}\n\
+         & $centuryBoard inbox\n\n\
+         # Ask a teammate a question or reply on the board\n\
+         # & $centuryBoard post {tid_lit} --kind question --to 'PEER_SESSION_ID' --body 'Your question'\n\
+         # & $centuryBoard reply 'QUESTION_ID' --body 'Your answer'\n\n\
+         # Share your result and complete a step\n\
+         # & $centuryBoard post {tid_lit} --kind result --body 'Summary of changes and files touched'\n\
+         # & $centuryBoard step-done {tid_lit} 'STEP_ID'\n\
+         ```"
+    ));
+
+    Ok(out)
+}
+
 pub(super) fn guide(db: &Path, session: &Value, tasks: &[Value]) -> Result<Option<String>, String> {
     if tasks.is_empty() {
         return Ok(None);
@@ -359,5 +557,55 @@ mod tests {
         assert_eq!(rows[0]["replyTo"], "q");
         assert_eq!(rows[0]["questionBody"], "Where is the reference?");
         assert!(!prompt.lines().any(|l| l.starts_with("& do-something")));
+    }
+
+    #[test]
+    fn install_skill_and_task_brief_generate_multi_agent_collaboration_artifacts() {
+        let dir = std::env::temp_dir().join(format!(
+            "century-skill-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ws = json!({
+            "id": "ws-collab",
+            "name": "Century Core",
+            "path": dir.to_string_lossy(),
+            "sample": false,
+            "folderless": false
+        });
+        let db = Path::new("C:/Data/century.db");
+        let exe = Path::new("C:/Tools/century-board.exe");
+        let res = install_skill_with_exe(db, exe, &ws).unwrap();
+        assert_eq!(res["installed"], true);
+        let agents_md = std::fs::read_to_string(dir.join(".agents/skills/century-board/SKILL.md")).unwrap();
+        let claude_md = std::fs::read_to_string(dir.join(".claude/skills/century-board/SKILL.md")).unwrap();
+        assert!(agents_md.contains("name: century-board"));
+        assert!(agents_md.contains("C:/Tools/century-board.exe"));
+        assert_eq!(agents_md, claude_md);
+
+        let task = json!({
+            "id": "task-42",
+            "title": "Unified Quota & Multi-Agent Sync",
+            "stage": "in-progress",
+            "goal": "Align Agy, Claude, Codex, and OpenCode on quota refresh."
+        });
+        let members = vec![
+            json!({"id": "sess-agy", "name": "Agy Architect", "provider": "Agy", "status": "working"}),
+            json!({"id": "sess-claude", "name": "Claude Reviewer", "provider": "Claude", "status": "ready"}),
+        ];
+        let steps = vec![
+            json!({"id": "step-1", "title": "Inspect live_quotas.rs", "done": true}),
+            json!({"id": "step-2", "title": "Verify board skill", "done": false}),
+        ];
+        let brief = task_brief_with_exe(db, exe, &task, &ws, &members, &steps, Some(&members[1])).unwrap();
+        assert!(brief.contains("Unified Quota & Multi-Agent Sync"));
+        assert!(brief.contains("Claude Reviewer"));
+        assert!(brief.contains("CENTURY_SESSION_ID = 'sess-claude'"));
+        assert!(brief.contains("- [x] `step-1`"));
+        assert!(brief.contains("- [ ] `step-2`"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1883,3 +1883,136 @@ code,
   .empty-desk > :nth-child(4) { animation-delay: 110ms; }
   .empty-desk > :nth-child(5) { animation-delay: 145ms; }
 }
+
+/* ============================================================================
+   11. MULTI-MODEL AI COLLABORATION CONTROLS & IN-APP TERMINAL QUICK-LAUNCH BAR
+   ============================================================================ */
+.board-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.board-card-head .board-card-title,
+.board-card-head .board-list-row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.board-card-brief {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--desk-edge);
+  background: var(--desk-well);
+  color: var(--soft);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.board-card-brief:hover {
+  background: var(--surface2, var(--desk-mist));
+  color: var(--text);
+  border-color: var(--line-hi);
+}
+.board-card-brief .glyph {
+  width: 12px;
+  height: 12px;
+}
+
+.person-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.person-row .person {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.person-row .person-brief {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  font-size: 11.5px;
+  border-radius: 6px;
+}
+.member-collab-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--desk-edge);
+}
+
+.terminal-quick-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 7px 14px;
+  background: var(--desk-rail, var(--surface));
+  border-bottom: 1px solid var(--desk-edge, var(--line));
+}
+.terminal-quick-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-right: 2px;
+  user-select: none;
+}
+.terminal-quick-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--desk-edge, var(--line));
+  margin: 0 4px;
+}
+.terminal-quick-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--desk-edge, var(--line));
+  background: var(--desk-well, var(--inset));
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, transform 100ms ease;
+}
+.terminal-quick-pill:hover:not(:disabled) {
+  background: var(--surface2, var(--hover));
+  border-color: var(--line-hi, var(--accent));
+}
+.terminal-quick-pill:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+.terminal-quick-pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.terminal-quick-pill.board-cmd {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--soft);
+}
+.terminal-quick-logo {
+  width: 13px;
+  height: 13px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="codex"] .terminal-quick-logo,
+html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="grok"] .terminal-quick-logo,
+html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="pi"] .terminal-quick-logo {
+  filter: brightness(0) invert(0.92);
+}
+

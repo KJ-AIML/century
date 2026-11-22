@@ -80,9 +80,11 @@ assert.match(board(local),/class="stage-segment" data-tone="done" style="flex-gr
 assert.doesNotMatch(board(local),/data-stage="done"/);
 assert.match(board({...local,boardLayout:"list"}),/Shipped/);
 assert.match(drawer(local,cards[0]),/data-act="task-terminal" data-id="original"/);
+assert.match(drawer(local,cards[0]),/data-act="install-board-skill" data-id="a"/);
+assert.match(drawer(local,cards[0]),/data-act="copy-task-brief" data-id="original"/);
 assert.match(drawer(local,cards[0]),/data-act="investigate"/);
-assert.doesNotMatch(drawer({...local,workspaceId:"b"},cards[2]),/data-act="task-terminal"/);
-assert.doesNotMatch(drawer({...local,workspaceId:"s"},cards[3]),/data-act="task-terminal"/);
+assert.doesNotMatch(drawer({...local,workspaceId:"b"},cards[2]),/data-act="task-terminal"|data-act="install-board-skill"/);
+assert.doesNotMatch(drawer({...local,workspaceId:"s"},cards[3]),/data-act="task-terminal"|data-act="install-board-skill"/);
 const questionsOnly={...local,data:{...data,requests:[]}};
 assert.doesNotMatch(overview(questionsOnly),/All caught up/);
 assert.match(overview(questionsOnly),/Which retry count/);

@@ -72,10 +72,12 @@ export function collaborationBoard(s, {project, cards, workflow, groups}) {
       <strong>${esc(exchange.question)}</strong></span><span class="lead-open">Open thread ${icon("arrow",15)}</span></button>`;
   }
   const tabs = [["all","All tasks",cards.length],["needs","Needs you",needsOwner.size],["questions","Open questions",scoped ? questionCards : "…"]];
+  const canInstallSkill = Boolean(project?.path && !project.sample && !project.folderless);
   const controls = `<div class="workboard-controls"><div class="workboard-filters" role="group" aria-label="Filter tasks">${tabs.map(([id,label,n]) =>
     `<button type="button" data-act="board-filter" data-filter="${id}" aria-pressed="${filter===id}">${esc(label)} <span${id!=="all" && n>0 ? " data-nonzero" : ""}>${n}</span></button>`).join("")}</div>
     <div class="layout-switch" role="group" aria-label="Task layout">${["board","list"].map(layout =>
       `<button data-act="board-layout" data-layout="${layout}" aria-pressed="${(layout === "list") === list}">${icon(layout,14)}${layout === "list" ? "List" : "Board"}</button>`).join("")}</div>
+      ${canInstallSkill ? btn("Install board skill","install-board-skill",{id:project.id,cls:"button",glyph:"terminal",title:"Install century-board SKILL.md into .agents/skills and .claude/skills"}) : ""}
       ${visible.length ? btn("Open desk","task",{id:visible[0].id,cls:"button board-open-desk",glyph:"open",title:"Read a card beside its participants and evidence"}) : ""}
       ${btn("New task","new-task",{cls:"button primary",glyph:"plus"})}</div>`;
   const header = `<header class="workboard-head"><div class="workboard-heading"><span class="workboard-project">${icon("folder",14)}${esc(project?.name || "Project")}</span><h1>Task board</h1>
@@ -89,7 +91,8 @@ export function collaborationBoard(s, {project, cards, workflow, groups}) {
       <span class="exchange-label">${icon("chat",13)}Latest post${icon("right",12)}</span><span class="exchange-route">${esc(names.get(post.sessionId) || post.author)}</span><span class="exchange-body">${esc(post.body)}</span></button>` : "";
     return `<article class="work-card ${list ? "list-card" : "task-card"}${needsOwner.has(card.id)?" needs-owner":""}" data-id="${esc(card.id)}" ${list ? "" : 'draggable="true"'}>
       <div class="board-card-core">${list ? stageName(card.stage,workflow) : ""}
-      <button type="button" class="${list ? "board-list-row" : "board-card-title"}" data-act="task" data-id="${esc(card.id)}">${esc(card.title)}</button>
+      <div class="board-card-head"><button type="button" class="${list ? "board-list-row" : "board-card-title"}" data-act="task" data-id="${esc(card.id)}">${esc(card.title)}</button>
+      ${btn("Copy brief","copy-task-brief",{id:card.id,cls:"board-card-brief",glyph:"copy",title:"Copy agent brief & board commands for "+card.title})}</div>
       ${card.goal ? `<p class="board-goal">${esc(card.goal)}</p>` : ""}
       ${memberStrip(members,card.id,memberAttention)}
       ${ask.length ? '<div class="board-requests">'+ask.map(requestPreview).join("")+'</div>' : ""}</div>

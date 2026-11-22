@@ -100,6 +100,7 @@ function sharedTaskPanel(s, cards, roster, messages) {
         <span>${esc(memberNames)}</span></div>
       <div class="shared-actions">${btn("Open conversation","task",{id:task.id,cls:"button primary open-conversation",tail:"arrow",
         attrs:target ? 'data-at="'+esc(target)+'"' : ""})}
+      ${btn("Copy agent brief","copy-task-brief",{id:task.id,cls:"button",glyph:"copy",title:"Copy ready-to-paste brief & board commands for any AI agent"})}
       ${extra ? actionLink("Open task board","nav","board") : ""}</div>
     </div>
     <div class="exchange-preview"><h3>${label}</h3>
@@ -381,9 +382,10 @@ export function overview(s) {
     <div class="fernhill-kpi"><span class="kpi-label">Completed</span><div class="kpi-row"><div class="kpi-val"><strong>${doneCount}</strong><small class="kpi-sub">${cards.length ? Math.round((doneCount / cards.length) * 100) + "%" : "0%"}</small></div><span class="kpi-dots" aria-hidden="true">${kpiDots}</span></div></div>
     <div class="fernhill-kpi"><span class="kpi-label">Requests waiting</span><div class="kpi-row"><div class="kpi-val"><strong>${waitCount}</strong><small class="kpi-sub">${waitCount === 1 ? "1 item" : waitCount + " items"}</small></div><span class="kpi-chips" aria-hidden="true">${roster.slice(0,3).map((p,i)=>`<b data-chip="${i}">${esc((p.name||p.provider||"?").charAt(0).toUpperCase())}</b>`).join("")}</span></div></div>
   </section>`;
+  const canInstallSkill = Boolean(w?.path && !w.sample && !w.folderless);
   return `<div class="overview">
     ${head(w?.name || "Workspace", counts + (checkout ? `<span class="checkout-path" title="${esc(checkout)}">${icon("folder", 13)} ${esc(checkout)}</span>` : ""),
-      guide + (w?.folderless ? btn("Attach folder","attach-project",{id:w.id,cls:"button",glyph:"folder"}) : "") + mainAction)}
+      guide + (canInstallSkill ? btn("Install board skill","install-board-skill",{id:w.id,cls:"button",glyph:"terminal",title:"Install century-board SKILL.md into .agents/skills and .claude/skills"}) : "") + (w?.folderless ? btn("Attach folder","attach-project",{id:w.id,cls:"button",glyph:"folder"}) : "") + mainAction)}
     ${kpiStrip}
     <div class="workspace-activity">${needs.length ? attention(s, needs) : ""}${localQuestions}
       ${sharedTaskPanel(s, cards, roster, allMessages)}
@@ -492,6 +494,8 @@ export function sessionsPage(s) {
         <div class="console-context">${taskLine}
           <span class="console-path" title="${esc(w?.path)}">${icon("folder",14)}<span>${esc(w?.path)}</span></span></div>
       </div><div class="console-actions">${switcher}
+      ${task ? btn("Copy agent brief", "copy-task-brief", {id: task.id, cls: "button", glyph: "copy", title: "Copy kickoff brief for " + chosen.name, attrs: 'data-session="'+esc(chosen.id)+'"'}) : ""}
+      ${w?.path && !w.sample && !w.folderless ? btn("Install board skill", "install-board-skill", {id: w.id, cls: "button", glyph: "terminal", title: "Install century-board SKILL.md into .agents/skills and .claude/skills"}) : ""}
       ${btn("Board connection", "session-connection", {id: chosen.id, cls: "button", glyph: "link"})}
       ${canStop ? btn("Stop run", "stop-session", {id:chosen.id,cls:"text-button",glyph:"stop"}) : ""}</div>
     </header>
@@ -601,17 +605,26 @@ export function drawer(s, t) {
   const {owner,external} = attentionItems(s.data,Boolean(project?.sample));
   const local = [...owner,...external].filter(item=>item.project.id===t.workspaceId && item.task?.id===t.id);
   const active = sessionAttention(owner);
-  const names = members.map(person => '<button class="person" data-act="session" data-id="'+esc(person.id)+'" title="Open '+esc(person.name)+'">'+
-    avatar(person.provider,"tiny")+'<span><strong>'+esc(person.name)+'</strong>'+statusPill(person.status,active.get(person.id))+'</span></button>').join("");
+  const canInstallSkill = Boolean(project?.path && !project.sample && !project.folderless);
+  const names = members.map(person => '<div class="person-row"><button class="person" data-act="session" data-id="'+esc(person.id)+'" title="Open '+esc(person.name)+'">'+
+    avatar(person.provider,"tiny")+'<span><strong>'+esc(person.name)+'</strong>'+statusPill(person.status,active.get(person.id))+'</span></button>'+
+    btn("Brief","copy-task-brief",{id:t.id,cls:"button compact person-brief",glyph:"copy",title:"Copy kickoff brief for "+person.name,attrs:'data-session="'+esc(person.id)+'"'})+'</div>').join("");
+  const memberActions = '<div class="member-collab-actions">'+
+    btn("Copy agent brief","copy-task-brief",{id:t.id,cls:"button compact",glyph:"copy",title:"Copy ready-to-paste brief & board commands for any AI agent"})+
+    (canInstallSkill ? btn("Install board skill","install-board-skill",{id:project.id,cls:"button compact",glyph:"terminal",title:"Install century-board SKILL.md into .agents/skills and .claude/skills"}) : "")+
+    '</div>';
   const tab=s.inspectorTab||"evidence", open=s.inspectorOpen!==false;
   const tabs=[["evidence","Artifacts"],["steps","Steps"],["people","People"],["details","Card"]].map(([id,label])=>btn(label,"desk-tab",{id,cls:"desk-tab",attrs:'aria-pressed="'+(tab===id)+'"'})).join("");
   const tools = (project?.folderless && !project.sample ? btn("Attach folder","attach-project",{id:project.id,glyph:"folder"}) :
     project?.path && !project.sample ? btn("Open terminal","task-terminal",{cls:"button primary",id:t.id,glyph:"terminal"}) : "")+
+    btn("Copy agent brief","copy-task-brief",{id:t.id,glyph:"copy"})+
+    (canInstallSkill ? btn("Install board skill","install-board-skill",{id:project.id,glyph:"guide"}) : "")+
     (members.length ? btn("Ask a participant","investigate",{id:t.id,glyph:"ask"}) : "")+
     btn("Continue with…","handoff",{id:t.id,glyph:"arrow"})+btn("Copy context","copy-context",{id:t.id,glyph:"copy"})+btn("Copy task ID","copy-task-id",{cls:"text-button",id:t.id});
   return '<div class="live-desk'+(open?'':' inspector-folded')+'"><section class="desk-reading" aria-label="Task conversation">'+
     '<header class="live-toolbar"><div class="desk-modes">'+btn("Conversation","desk-mode",{id:"conversation",cls:"mode-button",glyph:"chat",attrs:'aria-pressed="'+(s.deskMode!=="workbench")+'"'})+
     btn("Workbench","desk-mode",{id:"workbench",cls:"mode-button",glyph:"guide",attrs:'aria-pressed="'+(s.deskMode==="workbench")+'"'})+'</div><div>'+
+    btn("Copy agent brief","copy-task-brief",{id:t.id,cls:"desk-back",glyph:"copy",title:"Copy ready-to-paste brief & board commands for any AI agent"})+
     btn(s.deskReturn?"Back":"Task board","close-sheet",{cls:"desk-back",glyph:"corner",title:s.deskReturn?"Return to the previous view":"Open this project's task board"})+
     btn(open?"Hide context":"Show context","desk-inspector",{cls:"desk-context-toggle",glyph:"board",attrs:'aria-expanded="'+open+'"'} )+'</div></header>'+
     '<div class="sheet-scroll" data-scroll="task-'+esc(t.id)+'" data-follow="off" tabindex="-1" aria-label="Read task messages">'+
@@ -625,7 +638,7 @@ export function drawer(s, t) {
     '<section class="desk-evidence"'+(tab==="evidence"?'':' hidden')+'><div id="artifact-files"></div><div id="task-evidence"></div></section>'+
     '<section class="task-steps"'+(tab==="steps"?'':' hidden')+'><h3>Task steps</h3><div id="task-steps"></div></section>'+
     '<section class="task-members" aria-label="Task participants"'+(tab==="people"?'':' hidden')+'><div class="members-heading"><h3>Participants</h3><span class="count">'+members.length+'</span>'+
-    btn("Manage","manage-members",{id:t.id,cls:"text-button"})+'</div><div class="participants">'+(names||'<p class="muted">No sessions have joined this task.</p>')+'</div></section>'+
+    btn("Manage","manage-members",{id:t.id,cls:"text-button"})+'</div><div class="participants">'+(names||'<p class="muted">No sessions have joined this task.</p>')+'</div>'+memberActions+'</section>'+
     '<section class="desk-details"'+(tab==="details"?'':' hidden')+'><label class="stage-control"><span>Task stage</span><select data-change="move" data-task="'+esc(t.id)+'">'+stageOptions+'</select></label>'+
     '<div class="drawer-actions">'+tools+'</div></section></div></aside></div>';
 }

@@ -134,6 +134,46 @@ impl Controller {
                 let session = self.store.apply("session.get", pick(&p, &["sessionId"]))?;
                 return Ok(json!(board::connection(&self.db, &session)?));
             }
+            "board.installSkill" => {
+                let ws = self.store.apply(
+                    "workspace.get",
+                    json!({"workspaceId": field(&p, "workspaceId")?}),
+                )?;
+                return Ok(board::install_skill(&self.db, &ws)?);
+            }
+            "board.taskBrief" => {
+                let task_id = field(&p, "taskId")?;
+                let task = self.store.apply("task.get", json!({"taskId": task_id}))?;
+                let ws = self.store.apply(
+                    "workspace.get",
+                    json!({"workspaceId": field(&task, "workspaceId")?}),
+                )?;
+                let members = self
+                    .store
+                    .apply("task.members", json!({"taskId": task_id}))?
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                let steps = self
+                    .store
+                    .apply("task.steps", json!({"taskId": task_id}))?
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                let session = match p["sessionId"].as_str().filter(|s| !s.trim().is_empty()) {
+                    Some(sid) => self.store.apply("session.get", json!({"sessionId": sid})).ok(),
+                    None => None,
+                };
+                let brief = board::task_brief(
+                    &self.db,
+                    &task,
+                    &ws,
+                    &members,
+                    &steps,
+                    session.as_ref(),
+                )?;
+                return Ok(json!({ "taskId": task_id, "brief": brief }));
+            }
             "workspace.pick" => {
                 return Ok(rfd::FileDialog::new()
                     .set_title("Open a Century workspace")
