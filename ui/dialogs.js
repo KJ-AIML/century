@@ -183,27 +183,30 @@ export function dialogContent(s) {
         <small>${esc(isGlobal(s) ? s.data.workspaces.find(p=>p.id===session.workspaceId)?.name : modes[session.mode] || session.provider)}</small></span>${statusPill(session.status,attention.get(session.id))}</button>`).join("");
     return shell(d, title("Switch session") + '<div class="workspace-list">' + rows + "</div>");
   }
-  if (d.type === "workspaces")
+  if (d.type === "workspaces") {
+    const real = realProjects(s.data);
     return shell(
       d,
       title("Projects") +
         '<div class="workspace-list">' +
-        [...realProjects(s.data),...s.data.workspaces.filter(p=>p.sample)]
-          .map(
-            (w) =>
-              '<button class="workspace-choice" data-act="switch-workspace" data-id="' +
-              esc(w.id) +
-              '"><span class="ws-ico">' +
-              icon("folder") +
-              '</span><span class="row-text"><strong>' +
-              esc(w.name) +
-              "</strong><small>" +
-              esc(w.sample ? "Sample project · recorded sessions" : w.path || "No folder attached") +
-              "</small></span>" +
-              (w.id === s.workspaceId ? icon("check") : icon("right", 14)) +
-              "</button>",
-          )
-          .join("") +
+        (real.length
+          ? real
+              .map(
+                (w) =>
+                  '<button class="workspace-choice" data-act="switch-workspace" data-id="' +
+                  esc(w.id) +
+                  '"><span class="ws-ico">' +
+                  icon(w.folderless ? "stack" : "folder") +
+                  '</span><span class="row-text"><strong>' +
+                  esc(w.name) +
+                  "</strong><small>" +
+                  esc(w.path || "No folder attached") +
+                  "</small></span>" +
+                  (w.id === s.workspaceId ? icon("check") : icon("right", 14)) +
+                  "</button>",
+              )
+              .join("")
+          : noItems("No workspaces yet", "Open a local folder or create a project to get started.")) +
         '</div><div class="modal-foot">' +
         btn("New project","new-project",{cls:"button primary",glyph:"plus"})+
         btn("Open workspace", "new-workspace", {
@@ -212,6 +215,7 @@ export function dialogContent(s) {
         }) +
         "</div>",
     );
+  }
   if (d.type === "workspace")
     return shell(
       d,
@@ -272,17 +276,27 @@ export function dialogContent(s) {
     ];
     const descriptions = {
       managed: "Run Codex here with a transcript and approval inbox.",
-      native: "Open Claude or Grok in its own terminal in this checkout.",
+      native: "Open Agy, Claude, OpenCode, Pi, or Grok in its own terminal in this checkout.",
       linked: "Track an existing session by its terminal or IDE location.",
       sample:
         "This session belongs to the sample workspace. Open a local folder to run an installed tool.",
     };
+    const installedMap = new Map(
+      (s.data?.installedTools || []).map((t) => [t.provider, Boolean(t.installed)]),
+    );
     const list =
       type === "managed"
         ? ["Codex"]
         : type === "native"
-          ? ["Claude", "Grok"]
-          : ["Claude", "Codex", "Grok", "Other"];
+          ? ["Agy", "Claude", "OpenCode", "Pi", "Grok"]
+          : ["Agy", "Claude", "Codex", "OpenCode", "Pi", "Grok", "Other"];
+    const toolOptions = list.map((p) => {
+      const known = installedMap.has(p);
+      const label = known
+        ? p + (installedMap.get(p) ? " · installed" : " · not found")
+        : p;
+      return [p, label];
+    });
     const cards = tasks(s);
     return shell(
       d,
@@ -314,7 +328,7 @@ export function dialogContent(s) {
           '<select name="provider" data-draft="provider-' +
             type +
             '">' +
-            opts(list) +
+            opts(toolOptions) +
             "</select>",
         ) +
         field(

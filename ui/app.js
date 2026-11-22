@@ -1,4 +1,4 @@
-import { icon, esc, approvalOrigin, projectStages } from "./visuals.js";
+import { icon, esc, avatar, approvalOrigin, projectStages } from "./visuals.js";
 import { messageSubmission, newProjectSubmission, newTaskSubmission } from "./forms.js";
 import { projects, isGlobal, realProjects } from "./portfolio.js";
 import { examples, exampleIds } from "./examples.js";
@@ -41,9 +41,32 @@ try {
 } catch {}
 const views = { projects, overview, inbox, board, sessions: sessionsPage, examples,
   quotas:insightsPage,costs:insightsPage,tokens:insightsPage,
-  desk: s => s.taskId ? "" : '<section class="empty-desk"><h1>Workspace desk</h1><p>Open a task to see its conversation and evidence here.</p><div>' +
-    (workspace(s) ? '<button class="button primary" data-act="new-task">Create task</button>' : '<button class="button primary" data-act="new-project">Create project</button>')+
-    '<button class="button" data-act="nav" data-view="examples">Explore examples</button></div></section>' };
+  desk: s => {
+    if (s.taskId) return "";
+    const w = workspace(s);
+    if (w) {
+      return '<section class="empty-desk"><h1>' + esc(w.name) + '</h1>' +
+        '<p>No tasks in this workspace yet. Create a task or launch an AI coding session to get started.</p>' +
+        '<div class="empty-desk-actions">' +
+        '<button class="button primary" data-act="new-task">New task</button>' +
+        '<button class="button" data-act="new-session">New session</button></div></section>';
+    }
+    const tools = Array.isArray(s.data.installedTools) ? s.data.installedTools : [];
+    const installed = tools.filter(t => t.installed);
+    const toolPills = installed.length
+      ? '<div class="empty-desk-tools" aria-label="Installed AI CLIs">' +
+        '<span class="empty-tools-label">Ready on this PC</span><div class="empty-tools-row">' +
+        installed.map(t => '<button type="button" class="empty-tool-pill" data-act="nav" data-view="quotas" title="View ' + esc(t.provider) + ' usage">' + avatar(t.provider, "tiny") + '<span>' + esc(t.provider) + '</span><i class="live-dot" aria-hidden="true"></i></button>').join("") +
+        '</div></div>'
+      : "";
+    return '<section class="empty-desk"><span class="empty-desk-eyebrow"><img src="assets/century-icon.svg" width="16" height="16" alt="" aria-hidden="true">Century Workspace</span><h1>Start a workspace</h1>' +
+      '<p>Open a local folder to run Agy, Claude, Codex, OpenCode, Pi, or Grok — or inspect your real CLI usage on this PC.</p>' +
+      '<div class="empty-desk-actions">' +
+      '<button class="button primary" data-act="new-workspace">' + icon("folder-plus", 15) + 'Open folder</button>' +
+      '<button class="button" data-act="new-project">' + icon("plus", 15) + 'New project</button>' +
+      '<button class="button" data-act="nav" data-view="quotas">' + icon("activity", 15) + 'This PC usage</button></div>' +
+      toolPills + '</section>';
+  } };
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const narrowDesk = matchMedia("(max-width: 1050px)");
 const compactRail = matchMedia("(min-width: 701px) and (max-width: 940px)");
@@ -53,7 +76,8 @@ const railByWidth = {
 };
 const state = {
   data: emptyData,
-  workspaceId: saved.workspaceId || "",
+  workspaceId: saved.workspaceId && saved.workspaceId !== "sample" ? saved.workspaceId : "",
+  allowSample: false,
   view: "desk",
   deskTarget: saved.deskTarget || "",
   deskReturn: null,
@@ -282,14 +306,17 @@ function notifyChanged() {
   }, 60);
 }
 function ensureSelected() {
-  if (!workspace(state)) state.workspaceId = realProjects(state.data)[0]?.id || (state.view==="desk" ? state.data.workspaces.find(w=>w.sample)?.id : "") || "";
+  const current = workspace(state);
+  if (!current || (current.sample && !state.allowSample)) {
+    state.workspaceId = realProjects(state.data)[0]?.id || "";
+  }
   if (!sessions(state).some((x) => x.id === state.sessionId))
     state.sessionId = sessions(state)[0]?.id || "";
   if (state.taskId && !state.data.tasks.some((t) => t.id === state.taskId))
     closeSheet();
   if (state.view === "desk") {
     const group = state.data.tasks.filter(t=>t.workspaceId===state.workspaceId);
-    const choice = group.find(t=>t.id===state.deskTarget) || group.find(t=>t.id==="sample-retry") ||
+    const choice = group.find(t=>t.id===state.deskTarget) ||
       group.sort((a,b)=>b.updatedAt-a.updatedAt)[0];
     if (state.taskId !== (choice?.id || "")) {
       state.taskId = choice?.id || "";
@@ -332,10 +359,17 @@ function paint() {
   patch($("rail-queue"), nav.queue);
   patch($("crumbs"), nav.crumbs);
   patch($("desk-presence"), nav.presence);
-  if (!workspace(state) && !isGlobal(state) && state.view!=="desk") state.view = "projects";
+  if (!workspace(state) && !isGlobal(state) && !["desk","quotas","costs","tokens"].includes(state.view)) state.view = "projects";
+  const viewChanged = document.body.dataset.screen !== state.view;
   document.body.dataset.screen = state.view;
   $("page").hidden = state.view === "desk" && Boolean(state.taskId);
   if (patch($("page"), views[state.view](state))) {
+    if (viewChanged) {
+      const pageEl = $("page");
+      pageEl.dataset.viewEnter = "";
+      clearTimeout(pageEl._viewEnterTimer);
+      pageEl._viewEnterTimer = setTimeout(() => delete pageEl.dataset.viewEnter, 360);
+    }
     if (state.view === "overview") restoreAttentionMotion();
   }
   paintLogs();
@@ -439,8 +473,8 @@ async function refresh() {
   activeRefresh = (async () => {
     do {
       refreshAgain = false;
-      const scope = state.view === "overview" ? {signalWorkspace: state.workspaceId || "sample"} :
-        ["board","desk"].includes(state.view) ? {boardWorkspace: state.workspaceId} : {};
+      const scope = state.view === "overview" ? (state.workspaceId ? {signalWorkspace: state.workspaceId} : {}) :
+        ["board","desk"].includes(state.view) ? (state.workspaceId ? {boardWorkspace: state.workspaceId} : {}) : {};
       const result = await invoke("snapshot", scope),
         digest = JSON.stringify(result),
         minute = Math.floor(Date.now() / 60000);
@@ -486,9 +520,11 @@ function navigate(view, options = {}) {
   if (["overview","board","desk"].includes(view)) notifyChanged();
 }
 function switchWorkspace(id, view = "desk") {
-  if (!state.data.workspaces.some((w) => w.id === id)) return;
+  const target = state.data.workspaces.find((w) => w.id === id);
+  if (!target) return;
   const origin = deskOrigin();
   if (state.workspaceId !== id) state.boardFilter = "all";
+  state.allowSample = Boolean(target.sample);
   state.workspaceId = id;
   state.sessionId = "";
   state.logFor = "";

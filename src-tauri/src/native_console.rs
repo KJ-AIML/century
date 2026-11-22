@@ -8,7 +8,7 @@ mod platform {
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use std::os::windows::process::ExitStatusExt;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::process::ExitStatus;
     use std::ptr;
     use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
@@ -19,7 +19,28 @@ mod platform {
 
     const CLAUDE_BOARD_GUIDE: &str = "Century gives this session a local task board through the century-board CLI. Run century-board joined to find your task IDs, century-board members TASK_ID to find teammates, and century-board thread TASK_ID to read their conversation. Check century-board inbox for questions. Use century-board post TASK_ID --kind question --to SESSION_ID --body TEXT to ask a teammate and century-board reply QUESTION_ID --body TEXT to answer on the same thread. Use century-board ask TASK_ID --for you --body TEXT when you need the owner, or name a supplier after --for to record an outside dependency. While waiting for a peer, use century-board wait --after SEQ --timeout 30 with the last inbox sequence you read. Share relevant file references and test results on the card. Continue to follow your configured permissions and project instructions.";
 
+    fn is_batch_script(executable: &Path) -> bool {
+        executable
+            .extension()
+            .and_then(OsStr::to_str)
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"))
+    }
+
+    fn cmd_exe_path() -> PathBuf {
+        env::var_os("ComSpec")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows\System32\cmd.exe"))
+    }
+
     fn command_line(executable: &Path, app: &[u16]) -> Vec<u16> {
+        if is_batch_script(executable) {
+            let mut line: Vec<u16> = "cmd.exe /c \"\"".encode_utf16().collect();
+            line.extend_from_slice(app);
+            line.extend("\"\"".encode_utf16());
+            line.push(0);
+            return line;
+        }
         let mut line = Vec::with_capacity(app.len() + 3);
         line.push(b'"' as u16);
         line.extend_from_slice(app);
@@ -151,11 +172,16 @@ mod platform {
                 "The native terminal requires an absolute executable and working folder.".into(),
             );
         }
-        let mut app = wide(executable.as_os_str())?;
-        if app.contains(&(b'"' as u16)) {
+        let raw_app = wide(executable.as_os_str())?;
+        if raw_app.contains(&(b'"' as u16)) {
             return Err("The executable path contains a quotation mark.".into());
         }
-        let mut args = command_line(executable, &app);
+        let mut args = command_line(executable, &raw_app);
+        let mut app = if is_batch_script(executable) {
+            wide(cmd_exe_path().as_os_str())?
+        } else {
+            raw_app
+        };
         app.push(0);
         let mut folder = wide(cwd.as_os_str())?;
         folder.push(0);

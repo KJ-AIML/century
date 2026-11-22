@@ -9,6 +9,7 @@ mod card_tools;
 mod collaboration;
 mod handoff;
 mod insights;
+pub(crate) mod local_usage;
 mod usage_import;
 mod projects;
 mod reader;
@@ -524,7 +525,7 @@ fn create_session(db: &Connection, p: &Value) -> Result<Value> {
     let workspace = by_id(db, WORKSPACES, workspace_id)?;
     let provider = choice(
         required(p, "provider", 32)?,
-        &["Codex", "Claude", "Grok", "Other"],
+        &["Codex", "Claude", "Grok", "Agy", "OpenCode", "Pi", "Other"],
         "provider",
     )?;
     let name = match optional(p, "name", 160)? {

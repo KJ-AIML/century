@@ -171,7 +171,7 @@ export function rail(s) {
   const waiting = owner.filter(item=>item.row.status !== "sending").length;
   const here = global ? owner : owner.filter(item=>item.project.id===s.workspaceId);
   const running = roster.filter(person=>["working","starting"].includes(person.status));
-  const queueGroup = (label,list) => list.length ? '<details class="rail-queue-group" open><summary>'+esc(label)+'<small>'+list.length+'</small></summary>'+list.slice(0,4).join("")+'</details>' : "";
+  const queueGroup = (label,list) => list.length ? '<details class="rail-queue-group"><summary>'+esc(label)+'<small>'+list.length+'</small></summary>'+list.slice(0,4).join("")+'</details>' : "";
   const queue = queueGroup("In progress", running.map(person=>btn(person.name,"session",{id:person.id,cls:"rail-queue-row",glyph:"waves",title:person.name})))+
     queueGroup("Waiting for you",here.map(item=>btn(item.row.label,item.kind==="approval"?"request":"input",{id:item.row.id,cls:"rail-queue-row needs",glyph:"ask",title:item.row.label})));
   const participants = s.view === "desk" && s.taskId ? taskGroups(s).get(s.taskId) || [] : [];
@@ -188,33 +188,37 @@ export function rail(s) {
       '<button class="switch" data-act="workspace-menu" aria-label="Switch workspace"><span class="ws-ico">' +
       icon("folder", 19) +
       '</span><span class="switch-text"><strong>' +
-      esc(global ? "Switch project" : w?.name || "Choose project") +
+      esc(global ? "Switch project" : w?.name || "No workspace open") +
       "</strong><small>" +
-      (global ? real.length + (real.length === 1 ? " project" : " projects") : w?.sample ? "Sample workspace" : w?.folderless ? "No folder attached" : "Local workspace") +
+      (global ? real.length + (real.length === 1 ? " project" : " projects") : !w ? "Open or create a project" : w.sample ? "Sample workspace" : w.folderless ? "No folder attached" : "Local workspace") +
       "</small></span>" +
       icon("chevrons", 14) +
       "</button>" + (global && real.length ? '<div class="rail-projects" aria-label="Project shortcuts">' + real.slice(0,4).map(project =>
         btn(project.name, "switch-workspace", {id:project.id,cls:"rail-project",glyph:project.folderless ? "stack" : "folder",title:project.name})).join("") + '</div>' : ''),
-    nav: Object.entries(names).filter(([id]) => !global || ["desk","projects","inbox","examples","quotas","costs","tokens"].includes(id))
-      .map(
-        ([id, [name, glyph]]) =>
-          '<button data-act="nav" data-view="' +
-          id +
-          '" class="nav-item ' +
-          (s.view === id ? "current" : "") +
-          '" ' +
-          (s.view === id ? 'aria-current="page"' : "") +
-          ">" +
-          icon(glyph, 18) +
-          "<span>" +
-          name +
-          "</span>" +
-          (id === "inbox" && waiting
-            ? '<span class="nav-count">' + waiting + "</span>"
-            : "") +
-          "</button>",
-      )
-      .join(""),
+    nav: (() => {
+      const secondaryIds = new Set(["examples", "quotas", "costs", "tokens"]);
+      const visible = Object.entries(names).filter(([id]) => !global || ["desk","projects","inbox","examples","quotas","costs","tokens"].includes(id));
+      const renderItem = ([id, [name, glyph]]) =>
+        '<button data-act="nav" data-view="' +
+        id +
+        '" class="nav-item ' +
+        (s.view === id ? "current" : "") +
+        '" ' +
+        (s.view === id ? 'aria-current="page"' : "") +
+        ">" +
+        icon(glyph, 17) +
+        "<span>" +
+        name +
+        "</span>" +
+        (id === "inbox" && waiting
+          ? '<span class="nav-count">' + waiting + "</span>"
+          : "") +
+        "</button>";
+      const primary = visible.filter(([id]) => !secondaryIds.has(id)).map(renderItem).join("");
+      const secondary = visible.filter(([id]) => secondaryIds.has(id)).map(renderItem).join("");
+      const moreOpen = secondaryIds.has(s.view) ? " open" : "";
+      return primary + (secondary ? '<details class="nav-more"' + moreOpen + '><summary>' + icon("down", 12) + '<span>More</span></summary><div class="nav-more-list">' + secondary + '</div></details>' : "");
+    })(),
     cards: !global && w ? '<div class="rail-task-head"><strong>Tasks</strong>'+btn("","new-task",{cls:"icon-button",glyph:"plus",title:"New task"})+'</div>'+
       (sortNew(tasks(s)).map(card=>'<button type="button" class="rail-task" data-act="task" data-id="'+esc(card.id)+'" '+
       (s.view==="desk" && s.taskId===card.id?'aria-current="page"':"")+' title="'+esc(card.title)+'">'+
@@ -245,7 +249,7 @@ export function rail(s) {
       (s.view === "desk" ? icon("folder",15)+'<span>'+esc(w?.name || "Workspace")+'</span>'+icon("right",12)+'<strong>'+esc(s.data.tasks.find(task=>task.id===s.taskId)?.title || "Desk")+'</strong>' :
        s.view === "projects" ? icon("stack",16) + "<strong>All projects</strong>" :
         btn("Projects","nav",{cls:"crumb-projects",glyph:"stack",attrs:'data-view="projects"'}) + icon("right",12) +
-        (global ? "" : "<span>" + esc(w?.name || "Project") + "</span>" + icon("right",12)) +
+        (global ? "" : "<span>" + esc(w?.name || (["quotas","costs","tokens"].includes(s.view) ? "This PC" : "Workspace")) + "</span>" + icon("right",12)) +
         "<strong>" + esc(names[s.view]?.[0] || "Overview") + "</strong>"),
   };
 }
@@ -361,9 +365,26 @@ export function overview(s) {
   const guide = btn("Quick start","quick-start",{cls:"text-button guide-link",glyph:"guide"});
   const mainAction = w?.sample ? btn("Open your folder","new-workspace",{cls:"button top-new",glyph:"folder-plus"})
     : btn("New task","new-task",{cls:"button top-new",glyph:"plus"});
+  const liveCount = roster.filter(p => ["working","ready","connected"].includes(p.status)).length;
+  const doneCount = Math.max(0, cards.length - open);
+  const waitCount = needs.length + questionsForPeople.length;
+  const stageRows = projectStages(s.data, s.workspaceId);
+  const stageCounts = stageRows.slice(0, 4).map(st => cards.filter(c => c.stage === st.stage).length);
+  const maxStage = Math.max(1, ...stageCounts);
+  const kpiBars = (stageCounts.length ? stageCounts : [0, 0, 0, 0]).map(n => `<i style="height:${Math.max(20, Math.round((n / maxStage) * 100))}%"></i>`).join("");
+  const doneDots = cards.length ? Math.round((doneCount / cards.length) * 5) : 0;
+  const kpiDots = Array.from({length: 5}, (_, i) => `<i${i < doneDots ? ' class="on"' : ""}></i>`).join("");
+  const livePct = roster.length ? Math.round((liveCount / roster.length) * 100) : 0;
+  const kpiStrip = `<section class="fernhill-strip" aria-label="Workspace metrics">
+    <div class="fernhill-kpi"><span class="kpi-label">Open tasks</span><div class="kpi-row"><div class="kpi-val"><strong>${open}</strong><span class="kpi-pill neutral">${cards.length} total</span></div><span class="kpi-bars" aria-hidden="true">${kpiBars}</span></div></div>
+    <div class="fernhill-kpi"><span class="kpi-label">Active sessions</span><div class="kpi-row"><div class="kpi-val"><strong>${roster.length}</strong><span class="kpi-pill mint">${liveCount} live</span></div><span class="kpi-ratio" aria-hidden="true"><i style="width:${livePct}%"></i></span></div></div>
+    <div class="fernhill-kpi"><span class="kpi-label">Completed</span><div class="kpi-row"><div class="kpi-val"><strong>${doneCount}</strong><small class="kpi-sub">${cards.length ? Math.round((doneCount / cards.length) * 100) + "%" : "0%"}</small></div><span class="kpi-dots" aria-hidden="true">${kpiDots}</span></div></div>
+    <div class="fernhill-kpi"><span class="kpi-label">Requests waiting</span><div class="kpi-row"><div class="kpi-val"><strong>${waitCount}</strong><small class="kpi-sub">${waitCount === 1 ? "1 item" : waitCount + " items"}</small></div><span class="kpi-chips" aria-hidden="true">${roster.slice(0,3).map((p,i)=>`<b data-chip="${i}">${esc((p.name||p.provider||"?").charAt(0).toUpperCase())}</b>`).join("")}</span></div></div>
+  </section>`;
   return `<div class="overview">
     ${head(w?.name || "Workspace", counts + (checkout ? `<span class="checkout-path" title="${esc(checkout)}">${icon("folder", 13)} ${esc(checkout)}</span>` : ""),
       guide + (w?.folderless ? btn("Attach folder","attach-project",{id:w.id,cls:"button",glyph:"folder"}) : "") + mainAction)}
+    ${kpiStrip}
     <div class="workspace-activity">${needs.length ? attention(s, needs) : ""}${localQuestions}
       ${sharedTaskPanel(s, cards, roster, allMessages)}
       ${!needs.length && !questionsForPeople.some(item=>item.row.target==="you") ? attention(s, needs) : ""}
@@ -528,7 +549,7 @@ function taskComposer(s, task, roster) {
   return `<form class="composer card-composer" data-form="message" data-task="${esc(task.id)}" data-reply="${esc(question?.id)}">
     ${replyBar}<label class="sr-only" for="message">${question ? "Reply to question" : "Post to task"}</label>
     <textarea id="message" name="body" rows="2" required maxlength="12000" data-draft="${esc(key)}"
-      placeholder="${question ? "Write your reply…" : "Message this card…"}   @ files · $ skills · / commands"></textarea>
+      placeholder="${question ? "Write a reply…" : "Message this card… (@ files, $ skills, / commands)"}"></textarea>
     <div class="compose-foot">${btn("","desk-files",{cls:"compose-attach",glyph:"link",title:"Attach a file or insert a reference"})}${address}
       ${btn(modelLabel(s,task.id),"model-picker",{cls:"compose-model",glyph:"terminal",title:"Choose a session, model and reasoning effort",tail:"down"})}
       ${btn("","composer-voice",{cls:"compose-attach",glyph:"mic",title:"Start Windows voice typing (Win+H)"})}

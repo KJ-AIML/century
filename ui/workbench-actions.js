@@ -9,7 +9,15 @@ export function connectWorkbench(s, api) {
   const open=id=>$(id).matches(":popover-open");
   const effectiveState=()=>hasDoc()&&isChart(s.chapter)?{...s,view:s.chapter}:s;
   let anchor=null, pendingModels=0, fileRequest=0, contextRequest=0;
-  let appliedSource="", lastFilesKey="",lastFilesAt=0,audioContext;
+  let appliedSource="", lastFilesKey="",lastFilesAt=0,lastLocalAt=0,localScanPending=null,audioContext;
+  function loadLocalUsage(force=false) {
+    if(!force && s.localInsights && Date.now()-lastLocalAt<30000) return Promise.resolve(s.localInsights);
+    if(localScanPending) return localScanPending;
+    localScanPending=invoke("insights.local",{}).then(data=>{
+      s.localInsights=data; lastLocalAt=Date.now(); render(); return data;
+    }).catch(()=>null).finally(()=>{localScanPending=null;});
+    return localScanPending;
+  }
   function setTheme(mode) {
     const appearance=$("appearance");appearance.value=mode;appearance.dispatchEvent(new Event("change",{bubbles:true}));
   }
@@ -91,11 +99,11 @@ export function connectWorkbench(s, api) {
   async function load(taskId,ws,valid) {
     const active=++contextRequest;
     if(appliedSource!==ws){s.insights=null;appliedSource=ws;render();}
-    if(!ws)return;
-    const jobs=[invoke("insights.read",{workspaceId:ws}).then(data=>{
+    const jobs=[loadLocalUsage(false)];
+    if(ws) jobs.push(invoke("insights.read",{workspaceId:ws}).then(data=>{
       if(active!==contextRequest||!valid()||s.workspaceId!==ws)return;
       s.insights=data;render();
-    })];
+    }));
     const fileKey=taskId+"|"+(s.data.messages||[]).filter(row=>row.taskId===taskId).map(row=>row.id).join(",");
     const scanFiles=s.toolsFor!==taskId||fileKey!==lastFilesKey||Date.now()-lastFilesAt>60000;
     if(taskId&&s.view==="desk") jobs.push(Promise.all([invoke("task.steps",{taskId}),scanFiles?invoke("task.files",{taskId}):Promise.resolve(s.cardTools.files),
@@ -180,6 +188,16 @@ export function connectWorkbench(s, api) {
       dismiss();const card=s.data.tasks.find(t=>t.id===who.taskId&&t.workspaceId===s.workspaceId)||
         s.data.tasks.find(t=>t.workspaceId===s.workspaceId&&s.data.participants?.some(link=>link.taskId===t.id&&link.sessionId===id));
       if(card){openTask(card.id);address(who,"");}else openSession(id);return true;
+    }
+    if(act==="insight-refresh-local"){
+      await locked("insight-refresh-local",button,async()=>{
+        const data=await loadLocalUsage(true);
+        if(data){
+          const total=(data.usage||[]).length;
+          const activeTools=(data.tools||[]).filter(t=>t.installed).length;
+          announce(activeTools+" installed tools · "+total+" local usage reports (14d).");
+        }
+      });return true;
     }
     if(act==="usage-import-session"||act==="usage-import-claude"){
       const owner=s.data.sessions.find(v=>v.id===id&&v.workspaceId===s.workspaceId&&["claude","grok"].includes(String(v.provider).toLowerCase()));

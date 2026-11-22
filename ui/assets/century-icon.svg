@@ -1,16 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 64 64" role="img" aria-label="Century">
   <defs>
-    <linearGradient id="case" x2=".85" y2="1">
-      <stop stop-color="#32383d"/><stop offset=".54" stop-color="#13171b"/><stop offset="1" stop-color="#251a17"/>
-    </linearGradient>
-    <linearGradient id="cold" x1="0" y1=".1" x2="1" y2=".6">
-      <stop stop-color="#69bef0"/><stop offset=".58" stop-color="#c4e9f6"/><stop offset="1" stop-color="#fff3de"/>
-    </linearGradient>
-    <linearGradient id="warm" x2="1" y2=".3">
-      <stop stop-color="#ff9459"/><stop offset=".62" stop-color="#ffc296"/><stop offset="1" stop-color="#f6dfc4"/>
-    </linearGradient>
+    <style>
+      .c-ink { fill: #353535; }
+      .c-iris { fill: #4959e4; }
+      @media (prefers-color-scheme: dark) {
+        .c-ink { fill: #f2f2f2; }
+        .c-iris { fill: #5e6eff; }
+      }
+    </style>
+    <mask id="c-cut">
+      <rect width="64" height="64" fill="#ffffff"/>
+      <rect x="25.5" y="25.5" width="13" height="13" rx="3.5" fill="#000000"/>
+    </mask>
   </defs>
-  <rect x="1.5" y="1.5" width="61" height="61" rx="14" fill="url(#case)" stroke="#525254" stroke-width="1.4"/>
-  <path fill="url(#cold)" d="M10 36 15 23Q21 10 35 10H53L47 22H34Q26 22 23 28L20 34Z"/>
-  <path fill="url(#warm)" d="M10 40 22 37Q23 43 30 43H49L43 55H29Q14 55 10 40Z"/>
+  <g mask="url(#c-cut)">
+    <path class="c-ink" d="M6 29.5V20C6 12.268 12.268 6 20 6H29.5V29.5H6Z"/>
+    <rect class="c-ink" x="34.5" y="6" width="23.5" height="23.5" rx="5.5"/>
+    <path class="c-ink" d="M6 34.5H29.5V58H20C12.268 58 6 51.732 6 44V34.5Z"/>
+    <path class="c-iris" d="M34.5 39.5C34.5 36.739 36.739 34.5 39.5 34.5H58V44C58 51.732 51.732 58 44 58H34.5V39.5Z"/>
+  </g>
 </svg>

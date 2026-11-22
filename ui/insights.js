@@ -1,4 +1,4 @@
-import { esc, icon } from "./visuals.js";
+import { avatar, esc, icon } from "./visuals.js";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -40,7 +40,7 @@ export function insightPreferences(state) {
   const workspaceId = state.workspaceId || "";
   if (state.insightControls?.workspaceId !== workspaceId) {
     state.insightControls = {
-      workspaceId, example:false, range:"day", chart:"bar", model:"", session:"",
+      workspaceId, example:false, sourceMode:"auto", range:"day", chart:"bar", model:"", session:"",
       bucket:"", heatKey:"", selectedReset:"", selectedAccount:"", quotaView:"cards", detailAccounts:[],
       exampleNext:"", rateModel:"", rateNotice:"",
       rates:readRates(workspaceId), rateForm:++rateFormVersion
@@ -82,16 +82,45 @@ function exampleData(now) {
   return cachedExample;
 }
 
+function effectiveSourceMode(state, prefs) {
+  if (prefs.example || prefs.sourceMode === "example") return "example";
+  const hasLocal = Boolean(state.localInsights && Array.isArray(state.localInsights.tools));
+  if (prefs.sourceMode === "project" || !hasLocal) return "project";
+  if (prefs.sourceMode === "local") return "local";
+  const sessions = (state.data?.sessions || []).filter(s => s.workspaceId === state.workspaceId);
+  const lookup = new Set(sessions.map(s => s.id));
+  const active = state.insights;
+  const matchesWorkspace = active && (!active.workspaceId || active.workspaceId === state.workspaceId);
+  const projectHasUsage = matchesWorkspace && (
+    (active.usage || []).some(item => lookup.has(item.sessionId)) ||
+    (active.accounts || []).some(item => lookup.has(item.sessionId))
+  );
+  return projectHasUsage ? "project" : "local";
+}
+
 function source(state, includeUsage=false) {
   const prefs = insightPreferences(state);
-  if (prefs.example && PAGES.includes(state.view)) return { ...exampleData(nowFor(state)), example:true };
+  const mode = effectiveSourceMode(state, prefs);
+  if (mode === "example" && PAGES.includes(state.view)) return { ...exampleData(nowFor(state)), example:true, local:false };
+  if (mode === "local" && state.localInsights) {
+    const loc = state.localInsights;
+    return {
+      sessions: Array.isArray(loc.sessions) ? loc.sessions : [],
+      accounts: Array.isArray(loc.accounts) ? loc.accounts : [],
+      usage: includeUsage && Array.isArray(loc.usage) ? loc.usage : [],
+      tools: Array.isArray(loc.tools) ? loc.tools : [],
+      scannedAt: loc.scannedAt || null,
+      example: false,
+      local: true,
+    };
+  }
   const sessions = (state.data?.sessions || []).filter(s => s.workspaceId === state.workspaceId);
   const lookup = new Set(sessions.map(s => s.id));
   const active = state.insights;
   const matchesWorkspace = active && (!active.workspaceId || active.workspaceId === state.workspaceId);
   const relevant = rows => Array.isArray(rows) ? rows.filter(item => lookup.has(item.sessionId)) : [];
   return {sessions, accounts:matchesWorkspace ? relevant(active.accounts) : [],
-    usage:includeUsage && matchesWorkspace ? relevant(active.usage) : [], example:false};
+    usage:includeUsage && matchesWorkspace ? relevant(active.usage) : [], example:false, local:false};
 }
 
 function projectLabel(state) {
@@ -104,10 +133,16 @@ function control(action, value, label, selected, cls="ix-segment") {
 function nav(view,label,cls="ix-nav") {
   return '<button type="button" class="'+cls+'" data-act="nav" data-view="'+view+'">'+label+'</button>';
 }
-function modeButtons(prefs) {
-  return '<div class="ix-source-switch" role="group" aria-label="Data source">'+
-    control("source","project","Project data",prefs.example?"example":"project")+
-    control("source","example","Example data",prefs.example?"example":"project")+'</div>';
+function modeButtons(state, prefs) {
+  const hasLocal = Boolean(state.localInsights && Array.isArray(state.localInsights.tools));
+  const current = effectiveSourceMode(state, prefs);
+  const refresh = current === "local"
+    ? '<button type="button" class="button compact ix-refresh" data-act="insight-refresh-local" title="Re-scan local CLI logs">' + icon("refresh", 13) + 'Refresh</button>'
+    : "";
+  return '<div class="ix-head-controls">' + refresh + '<div class="ix-source-switch" role="group" aria-label="Data source">'+
+    (hasLocal ? control("source","local","This PC",current) : "") +
+    control("source","project","Project data",current)+
+    control("source","example","Example data",current)+'</div></div>';
 }
 function periodStart(now,offset) {
   const date = new Date(now);
@@ -169,10 +204,11 @@ function windowBars(account, now, mini=false) {
 
 export function quotasPopover(state) {
   const data=source(state), now=nowFor(state), accounts=accountRows(data);
-  return '<section class="ix-pop"><header><div><h2>Quota windows</h2><p>'+esc(data.example ? "Example data" : projectLabel(state))+
+  const subtitle = data.example ? "Example data" : data.local ? "This PC · local CLIs" : projectLabel(state);
+  return '<section class="ix-pop"><header><div><h2>Quota windows</h2><p>'+esc(subtitle)+
     '</p></div><button class="ix-close" type="button" data-act="quota-menu" aria-label="Close quota details">'+icon("x",15)+
     '</button></header><div class="ix-pop-list">'+(accounts.map(account=>'<article><h3>'+
-      ring(tightest(account,now))+'<span>'+esc(account.label)+'</span></h3>'+windowBars(account,now,true)+'</article>').join("") ||
+      avatar(account.provider,"tiny")+ring(tightest(account,now))+'<span>'+esc(account.label)+'</span></h3>'+windowBars(account,now,true)+'</article>').join("") ||
       '<p class="ix-quiet">Quota windows appear when a session reports a limit.</p>')+'</div>'+
     '<footer>'+nav("quotas",'View quotas and resets '+icon("right",13),"ix-link")+'</footer></section>';
 }
@@ -226,9 +262,10 @@ function accountCard(account, data, prefs, now, highlighted) {
   const use = data.example ?
     '<button type="button" class="ix-link" data-act="insight-example-next" aria-pressed="'+(prefs.exampleNext===account.sessionId)+'" data-id="'+esc(account.sessionId)+'">'+
       (prefs.exampleNext===account.sessionId?"Selected in example":"Preview selection")+' '+icon("right",12)+'</button>' :
+    data.local ? "" :
     '<button type="button" class="ix-link" data-act="insight-use-session" data-id="'+esc(account.sessionId)+'">Use session '+icon("arrow",13)+'</button>';
-  return '<article class="ix-account '+tone(left)+(highlighted?' is-linked':'')+'" data-face="'+(detailed?'details':'overview')+'"><header><span><small>'+
-    esc(account.provider||"Session")+'</small><h2>'+esc(account.label)+'</h2></span>'+ring(left,true)+'</header>'+
+  return '<article class="ix-account '+tone(left)+(highlighted?' is-linked':'')+'" data-face="'+(detailed?'details':'overview')+'"><header><span class="ix-account-title">'+
+    avatar(account.provider,"small")+'<span><small>'+esc(account.provider||"Session")+'</small><h2>'+esc(account.label)+'</h2></span></span>'+ring(left,true)+'</header>'+
     '<div class="ix-card-face" id="'+esc(bodyId)+'">'+(detailed?accountDetails(account,now):windowBars(account,now))+'</div>'+
     '<footer><small>'+esc(observed)+'</small><div>'+flip+use+'</div></footer></article>';
 }
@@ -305,18 +342,50 @@ function resetsPanel(accounts,events,selection,now) {
   return '<section class="ix-panel ix-resets"><div class="ix-panel-head"><h2>Upcoming resets</h2><span>'+esc(shortDate.format(start)+" – "+shortDate.format(end-1))+
     '</span></div>'+body+'</section>';
 }
+function localToolsPanel(data) {
+  if (!data.local || !Array.isArray(data.tools) || !data.tools.length) return "";
+  const sessionByProvider = new Map((data.sessions || []).map(s => [s.provider, s]));
+  const rows = data.tools.map(tool => {
+    const s = sessionByProvider.get(tool.provider);
+    const reports = s?.recentReports || 0;
+    const tokens = s?.recentTokens || 0;
+    const statusCls = tool.installed ? "installed" : "missing";
+    const statusText = tool.installed ? "Installed" : "Not found";
+    const activity = reports
+      ? count(reports, "turn") + " · " + small(tokens) + " tokens"
+      : (tool.installed ? "No recent local logs (30d)" : "Install CLI on PATH");
+    const extras = [];
+    if (measured(s?.recentCostUsd) && s.recentCostUsd > 0) extras.push("≈ " + money(s.recentCostUsd));
+    if (measured(s?.cacheHitPct)) extras.push(s.cacheHitPct + "% cache");
+    if (Array.isArray(s?.surfaces) && s.surfaces.length > 1) extras.push(s.surfaces.join(" · "));
+    return '<div class="ix-tool-row">' +
+      '<div class="ix-tool-id"><span class="ix-tool-brand">' + avatar(tool.provider, "small") +
+      '<strong>' + esc(tool.provider) + '</strong></span>' +
+      '<span class="ix-tool-badge ' + statusCls + '">' + statusText + '</span></div>' +
+      '<div class="ix-tool-meta"><span>' + esc(activity) + '</span>' +
+      (extras.length ? '<span class="ix-tool-sub">' + esc(extras.join(" · ")) + '</span>' : '') +
+      (s?.lastActiveAt ? '<small>Last active ' + esc(stamp(s.lastActiveAt)) + '</small>' : '') +
+      '</div></div>';
+  }).join("");
+  return '<section class="ix-panel ix-local-tools"><div class="ix-panel-head"><h2>AI tools detected on this PC</h2><span>Last 30 days</span></div>' +
+    '<div class="ix-tool-grid">' + rows + '</div></section>';
+}
+
 function quotasContent(data,prefs,now) {
-  const accounts=accountRows(data);
+  const allAccounts=accountRows(data);
+  const accounts=data.local ? allAccounts.filter(a=>a.windows.length>0) : allAccounts;
   const events=resetEvents(accounts,now,periodStart(now,7)), selected=quotaSelection(accounts,events,prefs);
-  let content='<div class="ix-panel ix-empty"><h2>No sessions in this project</h2><p>Start a session to see the quota windows its provider reports, or choose Example data to explore the controls.</p></div>';
+  let content=data.local
+    ? ""
+    : '<div class="ix-panel ix-empty"><h2>No sessions in this project</h2><p>Start a session to see the quota windows its provider reports, or choose Example data to explore the controls.</p></div>';
   if (accounts.length) {
     const layout=prefs.quotaView==="map"?"map":"cards";
-    const switcher='<div class="ix-quota-layout" role="group" aria-label="Quota view">'+control("quota-view","cards","Cards",layout)+
-      control("quota-view","map","Account map",layout)+'</div>';
-    content=switcher+(layout==="map"?accountMap(accounts,data,prefs,now,selected.account):
+    const switcher=accounts.length>1 ? '<div class="ix-quota-layout" role="group" aria-label="Quota view">'+control("quota-view","cards","Cards",layout)+
+      control("quota-view","map","Account map",layout)+'</div>' : "";
+    content=switcher+(layout==="map"&&accounts.length>1?accountMap(accounts,data,prefs,now,selected.account):
       '<div class="ix-account-grid">'+accounts.map(account=>accountCard(account,data,prefs,now,Boolean(prefs.selectedAccount)&&account===selected.account)).join("")+'</div>');
   }
-  return content+resetsPanel(accounts,events,selected,now);
+  return localToolsPanel(data)+content+(accounts.length||!data.local?resetsPanel(accounts,events,selected,now):"");
 }
 
 function costOf(row, rates) {
@@ -350,14 +419,14 @@ function amountFor(view,value,brief=false) {
 }
 function makeBuckets(now,range) {
   const hourly=range==="day";
-  const count=hourly?24:7;
+  const count=hourly?24:range==="month"?30:7;
   const hour=Math.floor(now/HOUR)*HOUR;
   return Array.from({length:count},(_,index)=>{
     const offset=index-count+1;
     const at=hourly?hour+offset*HOUR:periodStart(now,offset);
     const end=hourly?at+HOUR:periodStart(now,offset+1);
     return {at,end,rows:[],label:hourly?stamp(at):shortDate.format(at),
-      axis:hourly?clock.format(at):dayName.format(at)};
+      axis:hourly?clock.format(at):range==="month"?shortDate.format(at):dayName.format(at)};
   });
 }
 function optionsFor(rows, sessions) {
@@ -464,7 +533,7 @@ function breakdown(view,rows,data,prefs) {
   const text=view==="tokens"?"Tokens":"USD";
   return '<section class="ix-panel ix-breakdown"><div class="ix-panel-head"><h2>Model breakdown</h2><span>'+ (prefs.bucket||prefs.heatKey?"Selected period":"Current range")+'</span></div>'+
     (list.length?'<table><thead><tr><th scope="col">Model / session</th><th scope="col">Reports</th><th scope="col">'+text+'</th></tr></thead><tbody>'+
-    list.map(item=>'<tr><td><strong>'+esc(item.model||"Model unavailable")+'</strong><span>'+esc(item.session||item.provider)+'</span></td><td>'+number(item.n)+
+    list.map(item=>'<tr><td><div class="ix-model-cell">'+avatar(item.provider,"tiny")+'<div><strong>'+esc(item.model||"Model unavailable")+'</strong><span>'+esc(item.session||item.provider)+'</span></div></div></td><td>'+number(item.n)+
     '</td><td><strong>'+amountFor(view,item.total.value)+'</strong>'+
     (item.total.known>0 && item.total.known<item.n?'<span>Partial</span>':item.total.estimated?'<span>Estimated</span>':'')+'</td></tr>').join("")+
     '</tbody></table>':'<p class="ix-empty-small">No usage reports for this selection.</p>')+'</section>';
@@ -509,6 +578,40 @@ function transcriptImport(data) {
     '<div>'+available.map(session=>'<button type="button" class="ix-link" data-act="usage-import-session" data-id="'+esc(session.id)+'" title="'+esc(session.name)+'">'+
     icon("folder",13)+'Import '+esc(session.provider)+' usage'+(available.length>1?' · '+esc(session.name||session.id):'')+'</button>').join('')+'</div></section>';
 }
+function agentSharePanel(view, rows, prefs) {
+  if (!rows.length) return "";
+  const byProvider = new Map();
+  for (const row of rows) {
+    const provider = row.provider || "Other";
+    if (!byProvider.has(provider)) {
+      byProvider.set(provider, { provider, reports: 0, value: 0, known: 0, input: 0, cached: 0 });
+    }
+    const g = byProvider.get(provider);
+    g.reports++;
+    const m = metric(view, row, prefs.rates);
+    if (measured(m.value)) { g.value += m.value; g.known++; }
+    if (measured(row.input)) g.input += row.input;
+    if (measured(row.cachedInput)) g.cached += row.cachedInput;
+  }
+  const items = [...byProvider.values()]
+    .filter(item => item.known > 0)
+    .sort((a, b) => b.value - a.value);
+  if (!items.length) return "";
+  const total = items.reduce((sum, item) => sum + item.value, 0);
+  const rowsHtml = items.map(item => {
+    const share = total > 0 ? Math.round((item.value / total) * 100) : 0;
+    const cachePct = item.input > 0 && item.cached > 0 ? Math.round((item.cached / item.input) * 100) : null;
+    return '<div class="ix-share-row">' +
+      '<div class="ix-share-head"><span class="ix-tool-brand">' + avatar(item.provider, "tiny") +
+      '<strong>' + esc(item.provider) + '</strong><small>' + esc(count(item.reports, "turn")) +
+      (cachePct !== null ? ' · ' + cachePct + '% cache' : '') + '</small></span>' +
+      '<span class="ix-share-val"><strong>' + esc(amountFor(view, item.value, true)) + '</strong><small>' + share + '%</small></span></div>' +
+      '<div class="ix-share-track" aria-hidden="true"><i style="width:' + Math.max(2, share) + '%"></i></div></div>';
+  }).join("");
+  return '<section class="ix-panel ix-share-panel"><div class="ix-panel-head"><h2>Agent share</h2><span>' +
+    esc(count(items.length, "active tool")) + '</span></div><div class="ix-share-list">' + rowsHtml + '</div></section>';
+}
+
 function usageContent(state,data,prefs,view,now) {
   const rows=data.usage.filter(row=>timestamp(row.at) && row.at<=now), options=optionsFor(rows,data.sessions);
   const model=options.models.some(m=>m.id===prefs.model)?prefs.model:"";
@@ -528,7 +631,7 @@ function usageContent(state,data,prefs,view,now) {
   const hot=prefs.heatKey ? filtered.filter(r=>hourKey(r.at)===prefs.heatKey) : [];
   const displayRows=hot.length?hot:selected?selected.rows:inRange;
   const filters='<div class="ix-filters"><div class="ix-period-switch" role="group" aria-label="Time range">'+
-    control("range","day","24 hours",prefs.range)+control("range","week","7 days",prefs.range)+'</div><div class="ix-filter-picks">'+
+    control("range","day","24 hours",prefs.range)+control("range","week","7 days",prefs.range)+control("range","month","30 days",prefs.range)+'</div><div class="ix-filter-picks">'+
     picker("model","Model",model,options.models,"All models")+picker("session","Session",session,options.people,"All sessions")+'</div></div>';
   let coverage=count(inRange.length,"usage report");
   if (whole.known<inRange.length) coverage+=" · "+whole.known+" with "+(view==="costs"?"a cost":"a token total");
@@ -563,6 +666,7 @@ function usageContent(state,data,prefs,view,now) {
     (summary.length?'<div class="ix-summary-extra">'+summary.map(label=>'<span>'+esc(label)+'</span>').join("")+'</div>':'')+'</div>'+empty+
     chart(view,buckets,prefs,selected)+'</section>'+
     (view==="tokens"?tokenDetails(inRange):'')+
+    (data.local?agentSharePanel(view,displayRows,prefs):'')+
     heatPanel(view,filtered,now,prefs.rates,prefs)+
     (hot.length?'<p class="ix-reading" aria-live="polite"><strong>'+esc(stamp(Math.floor(hot[0].at/HOUR)*HOUR))+'</strong>'+
       esc(count(hot.length,"report"))+control("clear","","Show whole range","-","ix-link")+'</p>':'')+
@@ -573,8 +677,13 @@ function usageContent(state,data,prefs,view,now) {
 export function insightsPage(state) {
   const view=PAGES.includes(state.view)?state.view:"quotas", prefs=insightPreferences(state);
   const data=source(state,view!=="quotas"), now=nowFor(state);
+  const subtitle = data.example
+    ? projectLabel(state) + " · Illustrative data"
+    : data.local
+      ? "This PC · Live local CLI usage (Agy, Claude, Codex, OpenCode, Pi, Grok)"
+      : projectLabel(state);
   return '<section class="ix-page" data-insight-view="'+view+'" aria-label="'+pageNames[view]+'"><header class="ix-head">'+
-    '<div><p>'+esc(projectLabel(state))+(data.example?' · Illustrative data':'')+'</p><h1>'+pageNames[view]+'</h1></div>'+modeButtons(prefs)+'</header>'+
+    '<div><p>'+esc(subtitle)+'</p><h1>'+pageNames[view]+'</h1></div>'+modeButtons(state,prefs)+'</header>'+
     '<nav class="ix-page-tabs" aria-label="Usage views">'+PAGES.map(key=>'<button type="button" data-act="nav" data-view="'+key+
       '"'+(view===key?' aria-current="page"':'')+'>'+pageNames[key]+'</button>').join("")+'</nav>'+
     (view==="quotas"?quotasContent(data,prefs,now):usageContent(state,data,prefs,view,now))+'</section>';
@@ -582,16 +691,17 @@ export function insightsPage(state) {
 
 export function handleInsightAction(state, button) {
   const action=button.dataset.act || button.dataset.change || "";
-  if (!action.startsWith("insight-") || action==="insight-use-session") return false;
+  if (!action.startsWith("insight-") || action==="insight-use-session" || action==="insight-refresh-local") return false;
   const prefs=insightPreferences(state), value=button.dataset.change?button.value:button.dataset.id;
   switch(action) {
     case "insight-source":
-      if(value!=="project"&&value!=="example") return false;
+      if(value!=="project"&&value!=="example"&&value!=="local") return false;
+      prefs.sourceMode=value;
       prefs.example=value==="example"; prefs.model=""; prefs.session=""; prefs.selectedReset="";
       prefs.selectedAccount=""; prefs.detailAccounts=[];
       prefs.rateModel=""; prefs.rateNotice=""; break;
     case "insight-range":
-      if(!["day","week"].includes(value)) return false;
+      if(!["day","week","month"].includes(value)) return false;
       prefs.range=value; break;
     case "insight-chart":
       if(!["bar","area"].includes(value)) return false;

@@ -177,10 +177,22 @@ export function projects(s) {
   const working = roster.filter(peer=>peer.status==="working").length, linked = roster.filter(peer=>peer.mode==="linked").length;
   const sampleLink = !all.length && sample ? '<aside class="portfolio-sample"><div><strong>Sample project</strong><small>Explore ' +
     esc(sample.name) + ' with recorded sessions.</small></div>' + btn("Open sample","switch-workspace",{id:sample.id,cls:"text-button",tail:"right"}) + '</aside>' : '';
+  const projBars = work.slice(0, 4).map(g => g.tasks.length);
+  const maxProj = Math.max(1, ...projBars);
+  const kpiProjBars = (projBars.length ? projBars : [0, 0, 0, 0]).map(n => '<i style="height:' + Math.max(20, Math.round((n / maxProj) * 100)) + '%"></i>').join("");
+  const termDots = Math.min(5, liveTerminals.size);
+  const kpiTermDots = Array.from({length: 5}, (_, i) => '<i' + (i < termDots ? ' class="on"' : '') + '></i>').join("");
+  const activePct = roster.length ? Math.round((working / roster.length) * 100) : 0;
+  const kpiStrip = '<section class="fernhill-strip" aria-label="Portfolio summary">' +
+    '<div class="fernhill-kpi"><span class="kpi-label">Active projects</span><div class="kpi-row"><div class="kpi-val"><strong>' + all.length + '</strong><span class="kpi-pill neutral">' + total + ' tasks</span></div><span class="kpi-bars" aria-hidden="true">' + kpiProjBars + '</span></div></div>' +
+    '<div class="fernhill-kpi"><span class="kpi-label">Live sessions</span><div class="kpi-row"><div class="kpi-val"><strong>' + roster.length + '</strong><span class="kpi-pill mint">' + working + ' active</span></div><span class="kpi-ratio" aria-hidden="true"><i style="width:' + activePct + '%"></i></span></div></div>' +
+    '<div class="fernhill-kpi"><span class="kpi-label">Open terminals</span><div class="kpi-row"><div class="kpi-val"><strong>' + liveTerminals.size + '</strong><small class="kpi-sub">' + linked + ' linked</small></div><span class="kpi-dots" aria-hidden="true">' + kpiTermDots + '</span></div></div>' +
+    '<div class="fernhill-kpi"><span class="kpi-label">Requests waiting</span><div class="kpi-row"><div class="kpi-val"><strong>' + (owner.length + external.length) + '</strong><small class="kpi-sub">' + owner.length + ' for you</small></div><span class="kpi-chips" aria-hidden="true">' + roster.slice(0,3).map((p,i)=>'<b data-chip="'+i+'">'+esc((p.name||p.provider||"?").charAt(0).toUpperCase())+'</b>').join("") + '</span></div></div>' +
+  '</section>';
   return '<div class="portfolio projects-home"><div class="page-head"><div><h1>Projects</h1><div class="page-detail">' +
     [amount(all.length,"project"),amount(total,"task"),amount(roster.length,"session"),...(roster.length ? [working+" working",linked+" linked"] : [])].join(" · ") +
     '</div></div><div class="actions">' + btn("Capture idea","capture-idea",{glyph:"card"}) +
-    btn("New project","new-project",{glyph:"plus",cls:"button primary"}) + '</div></div><div class="portfolio-grid">' +
+    btn("New project","new-project",{glyph:"plus",cls:"button primary"}) + '</div></div>' + kpiStrip + '<div class="portfolio-grid">' +
     workSpotlight(work,liveTerminals) + '<div class="portfolio-main">' +
     (all.length ? '<section class="portfolio-section project-directory" aria-label="Your projects"><div class="directory-toolbar">' +
       sectionTitle("Your projects",visible.length) + filters + '</div><div class="portfolio-project-list">' +

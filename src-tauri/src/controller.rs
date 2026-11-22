@@ -43,6 +43,8 @@ impl Controller {
             }
             "step.add" | "step.toggle" | "file.attach" | "file.pick" => self.store.apply(op, p)?,
             "insights.read" => return self.store.apply(op, pick(&p, &["workspaceId"])),
+            "insights.local" => return Ok(crate::store::local_usage::scan_local_usage()),
+            "tools.detect" => return Ok(json!(crate::store::local_usage::detect_tools())),
             "insights.importUsage" | "insights.importClaude" => {
                 let project = field(&p, "workspaceId")?;
                 let id = field(&p, "sessionId")?;
@@ -112,6 +114,7 @@ impl Controller {
                 let mut data = self.store.apply(op, p)?;
                 data["terminalTasks"] = json!(self.terminals.active_tasks());
                 data["appVersion"] = json!(env!("CARGO_PKG_VERSION"));
+                data["installedTools"] = json!(crate::store::local_usage::detect_tools());
                 return Ok(data);
             }
             "task.thread" | "task.context" | "session.logs" | "session.log" | "request.get" => {
@@ -247,15 +250,19 @@ impl Controller {
         }
         if mode == "managed" && provider != "Codex" {
             return Err(
-                "The in-app console supports Codex. Claude and Grok use their native terminal."
+                "The in-app console supports Codex. Agy, Claude, OpenCode, Pi, and Grok use their native terminal."
                     .into(),
             );
         }
         let native = if start_terminal {
-            if mode != "linked" || !matches!(provider, "Claude" | "Grok") {
-                return Err("Choose Claude or Grok for a native terminal.".into());
+            if mode != "linked"
+                || !matches!(provider, "Claude" | "Grok" | "Agy" | "OpenCode" | "Pi")
+            {
+                return Err(
+                    "Choose Agy, Claude, OpenCode, Pi, or Grok for a native terminal.".into(),
+                );
             }
-            Some(native_executable(provider)?)
+            Some(crate::store::local_usage::find_native_executable(provider)?)
         } else {
             None
         };
@@ -517,29 +524,4 @@ fn checked_directory(input: &str) -> Result<PathBuf, String> {
         }
     }
     Ok(canonical)
-}
-
-fn native_executable(provider: &str) -> Result<PathBuf, String> {
-    let executable = match provider {
-        "Claude" => "claude.exe",
-        "Grok" => "grok.exe",
-        _ => return Err("Unsupported native tool.".into()),
-    };
-    let paths = std::env::var_os("PATH").unwrap_or_default();
-    let mut directories: Vec<_> = std::env::split_paths(&paths)
-        .filter(|p| p.is_absolute())
-        .collect();
-    if let Some(profile) = std::env::var_os("USERPROFILE") {
-        let base = PathBuf::from(profile);
-        directories.push(base.join(if provider == "Claude" {
-            ".local/bin"
-        } else {
-            ".grok/bin"
-        }));
-    }
-    directories
-        .into_iter()
-        .map(|d| d.join(executable))
-        .find(|p| p.is_file())
-        .ok_or_else(|| format!("Install {provider} or link its existing terminal by location."))
 }

@@ -33,6 +33,7 @@ const paths = {
   menu: '<path d="M3 5h18M3 12h18M3 19h18"/>',
   link: '<path d="m10 14 4-4m-2-3 2.5-2.5a4.2 4.2 0 0 1 6 6L18 13m-6 4-2.5 2.5a4.2 4.2 0 0 1-6-6L6 11"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/>',
+  refresh: '<path d="M20 11a8 8 0 0 0-14.5-4.6L4 8m0-4v4h4M4 13a8 8 0 0 0 14.5 4.6L20 16m0 4v-4h-4"/>',
   check: '<path d="m4 12 5 5L20 6"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
   card: '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M7 9h10M7 14h6"/>',
@@ -177,10 +178,17 @@ export function stageName(stage, workflow = defaultStages) {
   );
 }
 export function avatar(provider, size = "") {
-  const name = { Codex: "codex", Claude: "claude", Grok: "grok" };
-  const file = Object.hasOwn(name, provider) ? name[provider] : "other";
-  return '<img class="avatar ' + size + '" data-device="' + file + '" src="assets/terminals/' + file +
-    '.webp" width="40" height="40" alt="" aria-hidden="true" draggable="false">';
+  const map = {
+    Agy: "agy",
+    Claude: "claude",
+    Codex: "codex",
+    OpenCode: "opencode",
+    Pi: "pi",
+    Grok: "grok",
+  };
+  const file = Object.hasOwn(map, provider) ? map[provider] : "other";
+  return '<img class="avatar provider-logo ' + size + '" data-device="' + file + '" src="assets/providers/' + file +
+    '.svg" width="40" height="40" alt="' + esc(provider || "CLI") + '" draggable="false">';
 }
 export function ago(ts) {
   const ms = Date.now() - Number(ts);

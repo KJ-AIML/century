@@ -63,3 +63,8 @@ Workbench reference
 The accompanying design comparison includes a published image from T3
 Stardust v1.0.2. Its MIT notice is included in licenses/T3-Stardust-MIT.txt.
 The card file tools' dependency notices are included in licenses/CARD-FILES.txt.
+
+Agent HUD (Apache-2.0)
+https://github.com/jazzenchen/agent-hud-open
+Century bundles the vendor list-price catalog (`src-tauri/src/store/pricing_catalog.json`)
+and local transcript reader conventions from Agent HUD under the Apache License, Version 2.0.

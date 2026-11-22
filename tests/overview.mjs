@@ -64,7 +64,7 @@ assert.match(selected, /src\/data\.rs/);
 assert.match(selected, /Which file\?/);
 assert.match(selected, /class="peer-post" data-act="task" data-id="task"/);
 assert.doesNotMatch(selected, /Unaddressed board note|Foreign thread/);
-assert.match(rail(localConsole).peers, /assets\/terminals\/claude.webp/);
+assert.match(rail(localConsole).peers, /assets\/providers\/claude\.svg/);
 assert.match(selected, /hero-terminal/);
 state.data.requests = state.data.requests.filter(r => ["sending", "elsewhere"].includes(r.id));
 assert.match(overview(state), /Awaiting confirmation/);

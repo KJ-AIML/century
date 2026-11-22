@@ -7,7 +7,7 @@
     <title>Century</title>
     <link rel="icon" type="image/svg+xml" href="assets/century-icon.svg" />
     <script src="appearance.js"></script>
-    <link rel="preload" href="assets/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="fonts.css" />
     <link rel="stylesheet" href="palette.css" />
     <link rel="stylesheet" href="assets/border-beam.css" />
     <link rel="stylesheet" href="styles.css" />
@@ -22,6 +22,7 @@
     <link rel="stylesheet" href="workbench.css" />
     <link rel="stylesheet" href="insights.css" />
     <link rel="stylesheet" href="composer-shortcuts.css" />
+    <link rel="stylesheet" href="architectural.css" />
     <script defer src="assets/xterm/xterm.js"></script>
     <script defer src="assets/xterm/addon-fit.js"></script>
     <script type="module" src="app.js"></script>
@@ -36,7 +37,20 @@
           data-view="projects"
           aria-label="Century projects"
         >
-          <img class="brand-icon" src="assets/century-icon.svg" width="32" height="32" alt="" />
+          <svg class="brand-icon" width="26" height="26" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <defs>
+              <mask id="brand-c-cut">
+                <rect width="64" height="64" fill="#ffffff"/>
+                <rect x="25.5" y="25.5" width="13" height="13" rx="3.5" fill="#000000"/>
+              </mask>
+            </defs>
+            <g mask="url(#brand-c-cut)">
+              <path d="M6 29.5V20C6 12.268 12.268 6 20 6H29.5V29.5H6Z" fill="currentColor"/>
+              <rect x="34.5" y="6" width="23.5" height="23.5" rx="5.5" fill="currentColor"/>
+              <path d="M6 34.5H29.5V58H20C12.268 58 6 51.732 6 44V34.5Z" fill="currentColor"/>
+              <path d="M34.5 39.5C34.5 36.739 36.739 34.5 39.5 34.5H58V44C58 51.732 51.732 58 44 58H34.5V39.5Z" fill="var(--accent, #6d4aff)"/>
+            </g>
+          </svg>
           <span>Century</span>
         </a>
         <small id="app-version" aria-label="Application version"></small>
@@ -57,33 +71,37 @@
         </div></div>
       </header>
       <aside class="rail" aria-label="Century navigation">
-        <div class="rail-tools"><button type="button" class="rail-finder" data-act="search"><span data-icon="search"></span>Find in Century<kbd>Ctrl K</kbd></button>
-        <button type="button" class="rail-start" data-act="new-session" title="New session · Ctrl N" aria-label="New session"><span data-icon="plus"></span></button></div>
         <div id="workspace-switch" class="switch-slot"></div>
+        <div class="rail-tools"><button type="button" class="rail-finder" data-act="search"><span data-icon="search"></span><span>Search</span><kbd>Ctrl K</kbd></button>
+        <button type="button" class="rail-start" data-act="new-session" title="New session · Ctrl N" aria-label="New session"><span data-icon="plus"></span></button></div>
+        <nav id="nav" class="nav" aria-label="Main views"></nav>
         <div id="rail-queue"></div>
         <nav id="rail-tasks" class="rail-tasks" aria-label="Project tasks"></nav>
-        <details class="rail-group" open>
+        <details class="rail-group">
           <summary><span data-icon="down"></span>Sessions</summary>
           <div id="rail-sessions" class="rail-sessions"></div>
         </details>
         <div class="rail-bottom">
-          <nav id="nav" class="nav" aria-label="Main views"></nav>
-          <button class="rail-action" data-act="new-workspace">
-            <span class="icon-slot" data-icon="folder-plus"></span> Open
-            workspace
-          </button>
-          <label class="rail-appearance" for="app-text-size">
-            <span class="type-icon" aria-hidden="true">Aa</span><span>Text size</span>
-            <select id="app-text-size" data-change="reader-size"></select>
-          </label>
-          <label class="rail-appearance" for="appearance">
-            <span data-icon="appearance"></span><span>Appearance</span>
-            <select id="appearance" name="appearance">
-              <option value="dark">Dark</option>
-              <option value="light">Light</option>
-              <option value="system">System</option>
-            </select>
-          </label>
+          <div class="rail-card">
+            <button class="rail-action" data-act="new-workspace">
+              <span class="icon-slot" data-icon="folder-plus"></span> Open
+              workspace
+            </button>
+            <div class="rail-prefs">
+              <label class="rail-appearance" for="app-text-size" title="Text size">
+                <span class="type-icon" aria-hidden="true">Aa</span><span class="sr-only">Text size</span>
+                <select id="app-text-size" data-change="reader-size" aria-label="Text size"></select>
+              </label>
+              <label class="rail-appearance" for="appearance" title="Appearance">
+                <span data-icon="appearance"></span><span class="sr-only">Appearance</span>
+                <select id="appearance" name="appearance" aria-label="Appearance">
+                  <option value="dark">Dark</option>
+                  <option value="light">Light</option>
+                  <option value="system">System</option>
+                </select>
+              </label>
+            </div>
+          </div>
         </div>
       </aside>
       <div class="pane-divider divider-rail" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize sidebar" aria-valuemin="164" aria-valuemax="360" data-pane="rail"></div>

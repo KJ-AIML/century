@@ -40,7 +40,7 @@ export function inlineMarkdown(text) {
 
 const sizes = [15, 17, 20, 24];
 export function readingSize(value) {
-  return sizes.includes(Number(value)) ? Number(value) : 20;
+  return sizes.includes(Number(value)) ? Number(value) : 15;
 }
 
 export function readingSizeOptions(size) {

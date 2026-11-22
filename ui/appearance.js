@@ -1,9 +1,9 @@
 // Read the choice before styles load so the first painted frame uses it.
 (() => {
-  const key = "century-appearance";
+  const key = "century-appearance-v2";
   const system = matchMedia("(prefers-color-scheme: dark)");
   const options = ["dark", "light", "system"];
-  let preference = "light";
+  let preference = "dark";
   try {
     const saved = localStorage.getItem(key);
     if (options.includes(saved)) preference = saved;
@@ -15,6 +15,7 @@
     if (root.dataset.theme === theme) return;
     root.dataset.themeSwitching = "";
     root.dataset.theme = theme;
+    void root.offsetHeight;
     requestAnimationFrame(() => requestAnimationFrame(() => delete root.dataset.themeSwitching));
   }
   applyPalette();
