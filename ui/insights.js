@@ -371,7 +371,111 @@ function localToolsPanel(data) {
     '<div class="ix-tool-grid">' + rows + '</div></section>';
 }
 
-function quotasContent(data,prefs,now) {
+function formatCountdown(resetAtMs, now) {
+  if (!timestamp(resetAtMs) || resetAtMs <= now) return "";
+  const mins = Math.max(1, Math.ceil((resetAtMs - now) / 60_000));
+  const days = Math.floor(mins / 1440);
+  const hours = Math.floor((mins % 1440) / 60);
+  const remMins = mins % 60;
+  if (days > 0) return hours > 0 ? `in ${days}d ${hours}h` : `in ${days}d`;
+  if (hours > 0) return remMins > 0 ? `in ${hours}h ${remMins}m` : `in ${hours}h`;
+  return `in ${remMins}m`;
+}
+
+function liveBarTone(pctVal) {
+  if (!measured(pctVal)) return "quiet";
+  if (pctVal >= 50) return "good";
+  if (pctVal >= 15) return "warn";
+  return "low";
+}
+
+function liveQuotasPanel(state, data, prefs, now) {
+  if (!data.local) return "";
+  const live = state.liveQuotas;
+  const loadingAll = state.liveQuotasLoading === "all";
+  const allAccounts = Array.isArray(live?.accounts) ? live.accounts : [];
+  const providerCounts = new Map();
+  for (const acc of allAccounts) {
+    providerCounts.set(acc.provider, (providerCounts.get(acc.provider) || 0) + 1);
+  }
+  const activeProv = prefs.liveProvider && providerCounts.has(prefs.liveProvider) ? prefs.liveProvider : "";
+  const query = String(prefs.liveSearch || "").trim().toLowerCase();
+  const visible = allAccounts.filter(acc => {
+    if (activeProv && acc.provider !== activeProv) return false;
+    if (query) {
+      const hay = `${acc.provider} ${acc.label} ${acc.plan || ""}`.toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  });
+
+  const providerPills = [
+    '<button type="button" class="ix-pill-filter" data-act="insight-live-provider" data-id="" aria-pressed="' + (!activeProv) + '">All <b>' + allAccounts.length + '</b></button>',
+    ...[...providerCounts.entries()].map(([prov, n]) =>
+      '<button type="button" class="ix-pill-filter" data-act="insight-live-provider" data-id="' + esc(prov) + '" aria-pressed="' + (activeProv === prov) + '">' +
+      avatar(prov, "tiny") + '<span>' + esc(prov) + '</span><b>' + n + '</b></button>'
+    ),
+  ].join("");
+
+  const toolbar = '<div class="ix-live-head">' +
+    '<div class="ix-live-status">' + icon("activity", 15) + '<strong>' +
+    (loadingAll && !allAccounts.length ? 'Querying live account quotas…' : count(allAccounts.length, "queryable account")) +
+    '</strong>' + (live?.fetchedAt ? '<small>Updated ' + esc(clock.format(live.fetchedAt)) + '</small>' : '') + '</div>' +
+    '<div class="ix-live-actions">' +
+    '<button type="button" class="button compact" data-act="insight-pick-cred-dir" title="Add an OAuth folder such as EasyCLIProxyAPI oauth">' + icon("folder-plus", 13) + 'Add credentials folder</button>' +
+    '<button type="button" class="button primary compact" data-act="insight-refresh-live-quotas">' + icon("refresh", 13) + (loadingAll ? 'Refreshing…' : 'Refresh Quota') + '</button>' +
+    '</div></div>' +
+    '<div class="ix-live-bar"><div class="ix-live-pills" role="group" aria-label="Filter accounts by provider">' + providerPills + '</div>' +
+    '<input type="search" class="ix-live-search" data-change="insight-live-search" placeholder="Search accounts…" value="' + esc(prefs.liveSearch || "") + '" aria-label="Search accounts"></div>';
+
+  const cards = visible.map(acc => {
+    const refreshing = state.liveQuotasLoading === acc.id;
+    const groups = Array.isArray(acc.groups) ? acc.groups : [];
+    const groupsHtml = groups.map(group => {
+      const rows = (group.rows || []).map(row => {
+        const rem = row.remainingPercent;
+        const barTone = liveBarTone(rem);
+        const pctText = row.quotaAvailable ? "Quota available" : measured(rem) ? (Number.isInteger(rem) ? rem : rem.toFixed(1)) + "% remaining" : "Unavailable";
+        const cd = formatCountdown(row.resetAtMs, now);
+        const right = '<strong>' + esc(pctText) + '</strong>' + (cd ? ' <small>' + esc(cd) + '</small>' : row.detail ? ' <small>' + esc(row.detail) + '</small>' : '');
+        return '<div class="ix-live-row"><div class="ix-live-row-head"><span>' + esc(row.label) + '</span><span class="ix-live-row-val">' + right + '</span></div>' +
+          '<div class="ix-live-bar-track" aria-hidden="true"><i class="' + barTone + '" style="width:' + (measured(rem) ? Math.max(0, Math.min(100, rem)) : 0) + '%"></i></div></div>';
+      }).join("");
+      return '<div class="ix-live-group"><h3>' + esc(group.title) + '</h3>' +
+        (group.description ? '<p class="ix-live-group-desc">' + esc(group.description) + '</p>' : '') +
+        rows + '</div>';
+    }).join("");
+
+    const noteHtml = acc.status === "error" && acc.error
+      ? '<p class="ix-live-note is-err">' + esc(acc.error) + '</p>'
+      : acc.status === "info" && acc.info
+        ? '<p class="ix-live-note">' + esc(acc.info) + '</p>'
+        : !groups.length
+          ? '<p class="ix-live-note">No active quota buckets returned for this account.</p>'
+          : "";
+
+    return '<article class="ix-live-card">' +
+      '<header class="ix-live-card-head"><div class="ix-live-card-id">' + avatar(acc.provider, "small") +
+      '<strong title="' + esc(acc.label) + '">' + esc(acc.label) + '</strong></div>' +
+      (acc.plan ? '<div class="ix-live-plan"><span>Plan</span><b>' + esc(acc.plan) + '</b></div>' : '') +
+      '</header>' +
+      '<div class="ix-live-card-body">' + groupsHtml + noteHtml + '</div>' +
+      '<footer class="ix-live-card-foot"><small>' + (acc.fetchedAt ? esc(clock.format(acc.fetchedAt)) : '') + '</small>' +
+      '<button type="button" class="button compact" data-act="insight-refresh-quota-account" data-id="' + esc(acc.id) + '">' +
+      icon("refresh", 12) + (refreshing ? 'Refreshing…' : 'Refresh Quota') + '</button></footer></article>';
+  }).join("");
+
+  const empty = !allAccounts.length && !loadingAll
+    ? '<p class="ix-empty-small">No OAuth credential files found yet. Click <strong>Add credentials folder</strong> to point Century at your EasyCLIProxyAPI <code>oauth</code> folder, or sign in via Claude Code / Codex CLI.</p>'
+    : !visible.length && !loadingAll
+      ? '<p class="ix-empty-small">No accounts match this filter.</p>'
+      : "";
+
+  return '<section class="ix-live-section" aria-label="Live account quotas">' + toolbar +
+    (cards ? '<div class="ix-live-grid">' + cards + '</div>' : empty) + '</section>';
+}
+
+function quotasContent(state,data,prefs,now) {
   const allAccounts=accountRows(data);
   const accounts=data.local ? allAccounts.filter(a=>a.windows.length>0) : allAccounts;
   const events=resetEvents(accounts,now,periodStart(now,7)), selected=quotaSelection(accounts,events,prefs);
@@ -385,7 +489,7 @@ function quotasContent(data,prefs,now) {
     content=switcher+(layout==="map"&&accounts.length>1?accountMap(accounts,data,prefs,now,selected.account):
       '<div class="ix-account-grid">'+accounts.map(account=>accountCard(account,data,prefs,now,Boolean(prefs.selectedAccount)&&account===selected.account)).join("")+'</div>');
   }
-  return localToolsPanel(data)+content+(accounts.length||!data.local?resetsPanel(accounts,events,selected,now):"");
+  return liveQuotasPanel(state,data,prefs,now)+localToolsPanel(data)+content+(accounts.length||!data.local?resetsPanel(accounts,events,selected,now):"");
 }
 
 function costOf(row, rates) {
@@ -686,12 +790,12 @@ export function insightsPage(state) {
     '<div><p>'+esc(subtitle)+'</p><h1>'+pageNames[view]+'</h1></div>'+modeButtons(state,prefs)+'</header>'+
     '<nav class="ix-page-tabs" aria-label="Usage views">'+PAGES.map(key=>'<button type="button" data-act="nav" data-view="'+key+
       '"'+(view===key?' aria-current="page"':'')+'>'+pageNames[key]+'</button>').join("")+'</nav>'+
-    (view==="quotas"?quotasContent(data,prefs,now):usageContent(state,data,prefs,view,now))+'</section>';
+    (view==="quotas"?quotasContent(state,data,prefs,now):usageContent(state,data,prefs,view,now))+'</section>';
 }
 
 export function handleInsightAction(state, button) {
   const action=button.dataset.act || button.dataset.change || "";
-  if (!action.startsWith("insight-") || action==="insight-use-session" || action==="insight-refresh-local") return false;
+  if (!action.startsWith("insight-") || ["insight-use-session","insight-refresh-local","insight-refresh-live-quotas","insight-refresh-quota-account","insight-pick-cred-dir"].includes(action)) return false;
   const prefs=insightPreferences(state), value=button.dataset.change?button.value:button.dataset.id;
   switch(action) {
     case "insight-source":
@@ -706,6 +810,8 @@ export function handleInsightAction(state, button) {
     case "insight-chart":
       if(!["bar","area"].includes(value)) return false;
       prefs.chart=value; return true;
+    case "insight-live-provider": prefs.liveProvider=value||""; return true;
+    case "insight-live-search": prefs.liveSearch=value||""; return true;
     case "insight-model": prefs.model=value; break;
     case "insight-session": prefs.session=value; break;
     case "insight-quota-view":

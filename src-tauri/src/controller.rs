@@ -44,6 +44,14 @@ impl Controller {
             "step.add" | "step.toggle" | "file.attach" | "file.pick" => self.store.apply(op, p)?,
             "insights.read" => return self.store.apply(op, pick(&p, &["workspaceId"])),
             "insights.local" => return Ok(crate::store::local_usage::scan_local_usage()),
+            "quotas.live" => return Ok(crate::store::live_quotas::fetch_live_quotas(&p)),
+            "quotas.pickDir" => {
+                let picked = rfd::FileDialog::new()
+                    .set_title("Select OAuth credentials folder (e.g. EasyCLIProxyAPI oauth)")
+                    .pick_folder()
+                    .map(|path| path.to_string_lossy().into_owned());
+                return Ok(json!({ "path": picked }));
+            }
             "tools.detect" => return Ok(json!(crate::store::local_usage::detect_tools())),
             "insights.importUsage" | "insights.importClaude" => {
                 let project = field(&p, "workspaceId")?;

@@ -9,7 +9,16 @@ export function connectWorkbench(s, api) {
   const open=id=>$(id).matches(":popover-open");
   const effectiveState=()=>hasDoc()&&isChart(s.chapter)?{...s,view:s.chapter}:s;
   let anchor=null, pendingModels=0, fileRequest=0, contextRequest=0;
-  let appliedSource="", lastFilesKey="",lastFilesAt=0,lastLocalAt=0,localScanPending=null,audioContext;
+  let appliedSource="", lastFilesKey="",lastFilesAt=0,lastLocalAt=0,localScanPending=null,lastLiveQuotaAt=0,liveQuotaPending=null,audioContext;
+  const CRED_DIR_KEY="century-quota-cred-dirs-v1";
+  function readCredDirs() {
+    try { const arr=JSON.parse(localStorage.getItem(CRED_DIR_KEY)||"[]"); return Array.isArray(arr)?arr.filter(v=>typeof v==="string"&&v.trim()):[]; } catch { return []; }
+  }
+  function saveCredDir(dir) {
+    if(!dir) return;
+    const dirs=readCredDirs();
+    if(!dirs.includes(dir)) { dirs.push(dir); try { localStorage.setItem(CRED_DIR_KEY,JSON.stringify(dirs)); } catch {} }
+  }
   function loadLocalUsage(force=false) {
     if(!force && s.localInsights && Date.now()-lastLocalAt<30000) return Promise.resolve(s.localInsights);
     if(localScanPending) return localScanPending;
@@ -17,6 +26,37 @@ export function connectWorkbench(s, api) {
       s.localInsights=data; lastLocalAt=Date.now(); render(); return data;
     }).catch(()=>null).finally(()=>{localScanPending=null;});
     return localScanPending;
+  }
+  function loadLiveQuotas(force=false, accountId="") {
+    if(!force && !accountId && s.liveQuotas && Date.now()-lastLiveQuotaAt<45000) return Promise.resolve(s.liveQuotas);
+    if(!accountId && liveQuotaPending) return liveQuotaPending;
+    s.liveQuotasLoading = accountId || "all";
+    render();
+    const p = invoke("quotas.live", { credentialDirs: readCredDirs(), ...(accountId ? { accountId } : {}) })
+      .then(res => {
+        if (accountId && s.liveQuotas && Array.isArray(s.liveQuotas.accounts)) {
+          const updated = (res.accounts || [])[0];
+          if (updated) {
+            s.liveQuotas = {
+              ...s.liveQuotas,
+              fetchedAt: res.fetchedAt || Date.now(),
+              accounts: s.liveQuotas.accounts.map(a => a.id === updated.id ? updated : a),
+            };
+          }
+        } else {
+          s.liveQuotas = res;
+          lastLiveQuotaAt = Date.now();
+        }
+        return s.liveQuotas;
+      })
+      .catch(() => null)
+      .finally(() => {
+        if (!accountId) liveQuotaPending = null;
+        s.liveQuotasLoading = "";
+        render();
+      });
+    if (!accountId) liveQuotaPending = p;
+    return p;
   }
   function setTheme(mode) {
     const appearance=$("appearance");appearance.value=mode;appearance.dispatchEvent(new Event("change",{bubbles:true}));
@@ -100,6 +140,7 @@ export function connectWorkbench(s, api) {
     const active=++contextRequest;
     if(appliedSource!==ws){s.insights=null;appliedSource=ws;render();}
     const jobs=[loadLocalUsage(false)];
+    if(s.view==="quotas" || (hasDoc() && s.chapter==="quotas")) jobs.push(loadLiveQuotas(false));
     if(ws) jobs.push(invoke("insights.read",{workspaceId:ws}).then(data=>{
       if(active!==contextRequest||!valid()||s.workspaceId!==ws)return;
       s.insights=data;render();
@@ -191,11 +232,32 @@ export function connectWorkbench(s, api) {
     }
     if(act==="insight-refresh-local"){
       await locked("insight-refresh-local",button,async()=>{
-        const data=await loadLocalUsage(true);
+        const [data, live]=await Promise.all([loadLocalUsage(true), s.view==="quotas"?loadLiveQuotas(true):Promise.resolve(null)]);
         if(data){
           const total=(data.usage||[]).length;
-          const activeTools=(data.tools||[]).filter(t=>t.installed).length;
-          announce(activeTools+" installed tools · "+total+" local usage reports (14d).");
+          const liveCount=(live?.accounts||[]).length;
+          announce((liveCount?liveCount+" live accounts · ":"")+total+" local usage reports (30d).");
+        }
+      });return true;
+    }
+    if(act==="insight-refresh-live-quotas"){
+      await locked("insight-refresh-live-quotas",button,async()=>{
+        const live=await loadLiveQuotas(true);
+        if(live) announce((live.accounts||[]).length+" accounts checked.");
+      });return true;
+    }
+    if(act==="insight-refresh-quota-account"){
+      await locked("insight-refresh-acc-"+id,button,async()=>{
+        await loadLiveQuotas(true, id);
+      });return true;
+    }
+    if(act==="insight-pick-cred-dir"){
+      await locked("insight-pick-cred-dir",button,async()=>{
+        const res=await invoke("quotas.pickDir",{});
+        if(res?.path){
+          saveCredDir(res.path);
+          const live=await loadLiveQuotas(true);
+          announce("Added credentials folder · "+(live?.accounts||[]).length+" accounts found.");
         }
       });return true;
     }
@@ -289,6 +351,7 @@ export function connectWorkbench(s, api) {
       return true;
     }
     if(el.id==="model-query"&&s.picker){s.picker.query=el.value;repaintPicker();return true;}
+    if(el.dataset.change==="insight-live-search"){action(el).catch(showError);return true;}
     if(el.dataset.change==="effort-slider"&&s.picker){const levels=s.picker.options?.models.find(v=>v.id===s.picker.model)?.efforts||[];s.picker.effort=levels[Number(el.value)]||"";
       const knob=el.closest(".effort-orbit");knob.style.setProperty("--effort",((Number(el.value)+.5)/Math.max(1,levels.length)*100)+"%");
       el.setAttribute("aria-valuetext",s.picker.effort);const output=$("model-popover").querySelector(".effort-head span");if(output)output.textContent=s.picker.effort;return true;}

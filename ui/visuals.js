@@ -185,6 +185,7 @@ export function avatar(provider, size = "") {
     OpenCode: "opencode",
     Pi: "pi",
     Grok: "grok",
+    Kimi: "kimi",
   };
   const file = Object.hasOwn(map, provider) ? map[provider] : "other";
   return '<img class="avatar provider-logo ' + size + '" data-device="' + file + '" src="assets/providers/' + file +
