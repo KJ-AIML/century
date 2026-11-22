@@ -118,7 +118,7 @@ textarea::placeholder {
   color: color-mix(in srgb, var(--muted) 78%, transparent);
 }
 ::selection {
-  background: #4959e4;
+  background: rgba(229, 146, 68, 0.35);
   color: #ffffff;
 }
 input, textarea {
@@ -769,9 +769,9 @@ h1 {
   border: 1px solid color-mix(in srgb,var(--device-ink) 30%,var(--line));
   border-radius: 6px; background: color-mix(in srgb,var(--device-ink) 14%,var(--inset)); padding: 2px;
 }
-.avatar[data-device="claude"] { --device-ink: #8b5cf6; }
-.avatar[data-device="codex"] { --device-ink: #6d4aff; }
-.avatar[data-device="grok"] { --device-ink: #a855f7; }
+.avatar[data-device="claude"] { --device-ink: #d97757; }
+.avatar[data-device="codex"] { --device-ink: #e59244; }
+.avatar[data-device="grok"] { --device-ink: #a1a1aa; }
 .avatar[data-device="other"] { --device-ink: #64748b; }
 .human-initial {
   display: inline-grid;

@@ -1,8 +1,8 @@
 /* Continuous workspace shell — calm, borderless, Linear/Apple-grade minimalism. */
 :root { --desk-canvas:#141517; --desk-rail:#0f1012; --desk-paper:#1b1c20; --desk-edge:rgba(255,255,255,0.07);
-  --desk-mist:rgba(255,255,255,0.045); --desk-ticks:rgba(255,255,255,0.18); --desk-mark:#9580ff; --desk-action:#ededef; --desk-well:#17181b; }
+  --desk-mist:rgba(255,255,255,0.045); --desk-ticks:rgba(255,255,255,0.18); --desk-mark:#e59244; --desk-action:#ededef; --desk-well:#17181b; }
 :root[data-theme=light] { --desk-canvas:#ffffff; --desk-rail:#f7f7f8; --desk-paper:#ffffff; --desk-edge:rgba(0,0,0,0.07);
-  --desk-mist:rgba(0,0,0,0.036); --desk-ticks:rgba(0,0,0,0.18); --desk-mark:#6d4aff; --desk-action:#16161a; --desk-well:#f5f5f7; }
+  --desk-mist:rgba(0,0,0,0.036); --desk-ticks:rgba(0,0,0,0.18); --desk-mark:#c87424; --desk-action:#16161a; --desk-well:#f5f5f7; }
 .shell { grid-template-columns:clamp(214px,17.4vw,264px) minmax(0,1fr); grid-template-rows:46px minmax(0,1fr); }
 .brand-bar,.rail,.rail-bottom { background:var(--desk-rail); }
 .brand-bar { border-bottom:none; border-right:1px solid var(--desk-edge); padding:0 14px; }

@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 64 64" role="img" aria-label="Century">
   <defs>
     <style>
-      .c-ink { fill: #353535; }
-      .c-iris { fill: #4959e4; }
+      .c-ink { fill: #26262a; }
+      .c-iris { fill: #e59244; }
       @media (prefers-color-scheme: dark) {
-        .c-ink { fill: #f2f2f2; }
-        .c-iris { fill: #5e6eff; }
+        .c-ink { fill: #ececee; }
+        .c-iris { fill: #e59244; }
       }
     </style>
     <mask id="c-cut">

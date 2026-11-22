@@ -150,8 +150,8 @@
   border-radius: 50%;
   font-size: 10.5px;
   font-weight: 650;
-  background: var(--pill-violet-bg, #efeaff);
-  color: var(--pill-violet-ink, #6d4aff);
+  background: var(--pill-violet-bg, rgba(229, 146, 68, 0.14));
+  color: var(--pill-violet-ink, #e59244);
 }
 .kpi-chips b[data-chip="1"] {
   background: #e0f2fe;

@@ -1,6 +1,6 @@
 .ix-page, .ix-quota-trigger, .ix-pop {
-  --ix-accent:var(--desk-action,#7c5cfc);
-  --ix-cool:var(--desk-mark,#6d4aff);
+  --ix-accent:var(--desk-action,#e59244);
+  --ix-cool:var(--desk-mark,#e59244);
   --ix-wash:color-mix(in srgb,var(--ix-accent) 11%,var(--desk-paper));
   --ix-quiet:var(--muted);
   --ix-line:var(--desk-edge,var(--line));
