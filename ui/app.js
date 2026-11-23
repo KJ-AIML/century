@@ -1,4 +1,5 @@
 import { icon, esc, avatar, approvalOrigin, projectStages } from "./visuals.js";
+import { ONBOARD_VARIANTS, renderOnboardingDesk } from "./onboard-variants.js";
 import { messageSubmission, newProjectSubmission, newTaskSubmission } from "./forms.js";
 import { projects, isGlobal, realProjects } from "./portfolio.js";
 import { examples, exampleIds } from "./examples.js";
@@ -43,29 +44,7 @@ const views = { projects, overview, inbox, board, sessions: sessionsPage, exampl
   quotas:insightsPage,costs:insightsPage,tokens:insightsPage,
   desk: s => {
     if (s.taskId) return "";
-    const w = workspace(s);
-    if (w) {
-      return '<section class="empty-desk"><h1>' + esc(w.name) + '</h1>' +
-        '<p>No tasks in this workspace yet. Create a task or launch an AI coding session to get started.</p>' +
-        '<div class="empty-desk-actions">' +
-        '<button class="button primary" data-act="new-task">New task</button>' +
-        '<button class="button" data-act="new-session">New session</button></div></section>';
-    }
-    const tools = Array.isArray(s.data.installedTools) ? s.data.installedTools : [];
-    const installed = tools.filter(t => t.installed);
-    const toolPills = installed.length
-      ? '<div class="empty-desk-tools" aria-label="Installed AI CLIs">' +
-        '<span class="empty-tools-label">Ready on this PC</span><div class="empty-tools-row">' +
-        installed.map(t => '<button type="button" class="empty-tool-pill" data-act="nav" data-view="quotas" title="View ' + esc(t.provider) + ' usage">' + avatar(t.provider, "tiny") + '<span>' + esc(t.provider) + '</span><i class="live-dot" aria-hidden="true"></i></button>').join("") +
-        '</div></div>'
-      : "";
-    return '<section class="empty-desk"><span class="empty-desk-eyebrow"><img src="assets/century-icon.svg" width="16" height="16" alt="" aria-hidden="true">Century Workspace</span><h1>Start a workspace</h1>' +
-      '<p>Open a local folder to run Agy, Claude, Codex, OpenCode, Pi, or Grok — or inspect your real CLI usage on this PC.</p>' +
-      '<div class="empty-desk-actions">' +
-      '<button class="button primary" data-act="new-workspace">' + icon("folder-plus", 15) + 'Open folder</button>' +
-      '<button class="button" data-act="new-project">' + icon("plus", 15) + 'New project</button>' +
-      '<button class="button" data-act="nav" data-view="quotas">' + icon("activity", 15) + 'This PC usage</button></div>' +
-      toolPills + '</section>';
+    return renderOnboardingDesk(s);
   } };
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const narrowDesk = matchMedia("(max-width: 1050px)");
@@ -117,6 +96,9 @@ const state = {
   readerSize: readingSize(saved.readerSize),
   readerExpanded: saved.readerExpanded === true,
   systemReduced: reducedMotion.matches,
+  onboardVariant: new URLSearchParams(location.search).get("__variant") || saved.onboardVariant || "solid-glass",
+  hideOnboardPicker: false,
+  showOnboarding: true,
 };
 const contextByWidth = {wide:true,narrow:false};
 compactRail.addEventListener("change", ({ matches }) => {
@@ -315,6 +297,10 @@ function ensureSelected() {
   if (state.taskId && !state.data.tasks.some((t) => t.id === state.taskId))
     closeSheet();
   if (state.view === "desk") {
+    if (state.showOnboarding) {
+      if (state.taskId) closeSheet();
+      return;
+    }
     const group = state.data.tasks.filter(t=>t.workspaceId===state.workspaceId);
     const choice = group.find(t=>t.id===state.deskTarget) ||
       group.sort((a,b)=>b.updatedAt-a.updatedAt)[0];
@@ -547,6 +533,7 @@ function openSession(id) {
 function openTask(id, at = "") {
   const item = state.data.tasks.find((x) => x.id === id);
   if (!item) return;
+  state.showOnboarding = false;
   workbench.dismiss();
   if(at)state.deskMode="conversation";
   pendingThreadPost = at;
@@ -698,6 +685,18 @@ async function copiedContext(taskId) {
 async function act(button) {
   const { act: action, id, view } = button.dataset;
   if(workbench.handles(action) && await workbench.action(button))return;
+  if (action === "onboard-variant" && ONBOARD_VARIANTS.some(v => v.id === id)) {
+    state.onboardVariant = id;
+    try {
+      const u = new URL(location.href);
+      u.searchParams.set("__variant", id);
+      history.replaceState({}, "", u);
+    } catch {}
+    saveView();
+    paint();
+    document.querySelector(`.variant-picker button[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
+    return;
+  }
   if (action === "desk-figure" && ["workflow","exchange"].includes(id)) {
     state.deskFigure = id;
     paint();
@@ -791,6 +790,7 @@ async function act(button) {
     return;
   }
   if (action === "nav") {
+    if (view === "desk") state.showOnboarding = true;
     navigate(view);
     return;
   }
@@ -1121,6 +1121,17 @@ async function moveTask(taskId, stage) {
 document.addEventListener("change", (e) => {
   const el = e.target;
   if(workbench.onChange(el))return;
+  if (el.dataset.change === "onboard-variant" && ONBOARD_VARIANTS.some(v => v.id === el.value)) {
+    state.onboardVariant = el.value;
+    try {
+      const u = new URL(location.href);
+      u.searchParams.set("__variant", el.value);
+      history.replaceState({}, "", u);
+    } catch {}
+    saveView();
+    paint();
+    return;
+  }
   if (el.dataset.change === "reader-size") {
     applyReadingSize(el.value);
     saveView();
@@ -1408,6 +1419,39 @@ document.addEventListener("keydown", (e) => {
           Math.min(buttons.length - 1, cur + (e.key === "ArrowDown" ? 1 : -1)),
         )
       ].focus();
+    }
+  }
+  if (
+    state.view === "desk" &&
+    !state.taskId &&
+    !state.dialog &&
+    !e.defaultPrevented &&
+    !e.ctrlKey &&
+    !e.altKey &&
+    !e.metaKey &&
+    !["INPUT", "TEXTAREA", "SELECT"].includes(e.target?.tagName) &&
+    !e.target?.isContentEditable
+  ) {
+    if (e.key === "h" || e.key === "H") {
+      e.preventDefault();
+      state.hideOnboardPicker = !state.hideOnboardPicker;
+      paint();
+      return;
+    }
+    if (["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft"].includes(e.key)) {
+      e.preventDefault();
+      const idx = Math.max(0, ONBOARD_VARIANTS.findIndex(v => v.id === state.onboardVariant));
+      const step = (e.key === "ArrowDown" || e.key === "ArrowRight") ? 1 : -1;
+      const next = ONBOARD_VARIANTS[(idx + step + ONBOARD_VARIANTS.length) % ONBOARD_VARIANTS.length];
+      state.onboardVariant = next.id;
+      try {
+        const u = new URL(location.href);
+        u.searchParams.set("__variant", next.id);
+        history.replaceState({}, "", u);
+      } catch {}
+      saveView();
+      paint();
+      return;
     }
   }
   if (e.key === "Escape") closeRail();

@@ -1,5 +1,6 @@
 import { artifactsPanel, bindDividers, cardTools, chapters, clampPane, composerMeter, demoOptions, demoParticipants, modelPicker, stepsCapsule, stepsPanel, workbenchDocument } from "./workbench.js";
 import { buildInsightsReport, handleInsightAction, insightPreferences, insightsPage, quotaStrip, quotasPopover } from "./insights.js";
+import { renderOnboardingDesk } from "./onboard-variants.js";
 
 export function connectWorkbench(s, api) {
   const { invoke, patch, paint, refresh, navigate, openTask, openSession, saveView, announce, locked, showError }=api;
@@ -135,6 +136,7 @@ export function connectWorkbench(s, api) {
       if(hasDoc())patch($("wb-current"),workbenchDocument(s));
     }
     if(isChart(s.view))patch($("page"),insightsPage(s));
+    else if(s.view==="desk"&&!s.taskId)patch($("page"),renderOnboardingDesk(s));
   }
   async function load(taskId,ws,valid) {
     const active=++contextRequest;
