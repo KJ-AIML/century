@@ -554,7 +554,7 @@ function openTask(id, at = "") {
   pendingThreadPost = at;
   closeModal();
   closeRail();
-  if (state.view !== "desk") state.deskReturn = deskOrigin();
+  if (state.view !== "desk" || !state.taskId) state.deskReturn = deskOrigin();
   state.view = "desk";
   if (state.workspaceId !== item.workspaceId) {
     state.workspaceId = item.workspaceId;
@@ -1404,19 +1404,32 @@ document.addEventListener("submit", (e) => {
       }
       if (mode === "group-chat") {
         const projectId = form.dataset.project || state.workspaceId;
+        const existingRoomId = form.dataset.room || "";
         const body = (data.body || "").trim();
-        if (!body) throw new Error("Write a message to start the group chat.");
+        if (!body) throw new Error("Write a message to send to the group chat.");
         const ws = state.data.workspaces.find(w => w.id === projectId);
         if (!ws || ws.sample) throw new Error("Open a project first.");
         const wsSessions = state.data.sessions.filter(x => x.workspaceId === projectId);
-        const firstStage = projectStages(state.data, projectId)[0]?.stage || "open";
-        const room = await invoke("task.create", {
-          workspaceId: projectId,
-          title: `Team Group Chat · ${ws.name}`,
-          goal: "Shared multi-agent group chat for all AI sessions in this workspace.",
-          stage: firstStage,
-          participantIds: wsSessions.map(x => x.id),
-        });
+        let room = existingRoomId ? state.data.tasks.find(t => t.id === existingRoomId) : null;
+        if (!room) {
+          const firstStage = projectStages(state.data, projectId)[0]?.stage || "open";
+          room = await invoke("task.create", {
+            workspaceId: projectId,
+            title: `Team Group Chat · ${ws.name}`,
+            goal: "Shared multi-agent group chat for all AI sessions in this workspace.",
+            stage: firstStage,
+            participantIds: wsSessions.map(x => x.id),
+          });
+        } else {
+          const existingMembers = new Set(
+            (state.data.participants || []).filter(p => p.taskId === room.id).map(p => p.sessionId),
+          );
+          for (const sess of wsSessions) {
+            if (!existingMembers.has(sess.id)) {
+              await invoke("task.participate", { taskId: room.id, sessionId: sess.id, joined: true });
+            }
+          }
+        }
         await invoke("message.post", {
           taskId: room.id,
           kind: "question",
@@ -1425,7 +1438,7 @@ document.addEventListener("submit", (e) => {
         form.reset();
         await refresh();
         openTask(room.id);
-        announce(`Started Team Group Chat with ${wsSessions.length} session${wsSessions.length === 1 ? "" : "s"}.`);
+        announce(existingRoomId ? "Posted to Team Group Chat." : `Started Team Group Chat with ${wsSessions.length} session${wsSessions.length === 1 ? "" : "s"}.`);
         return;
       }
       if (mode === "task") {
@@ -1446,7 +1459,10 @@ document.addEventListener("submit", (e) => {
           mode: type === "native" ? "linked" : type,
         };
         if (data.taskId) p.taskId = data.taskId;
-        if (type === "linked") p.locator = data.locator;
+        if (type === "linked") {
+          const ws = state.data.workspaces.find(w => w.id === form.dataset.project);
+          p.locator = data.locator || `${data.provider} · ${ws?.path || ws?.name || "External terminal"}`;
+        }
         if (type === "native") p.openTerminal = true;
         const row = await invoke("session.create", p);
         clearDrafts(

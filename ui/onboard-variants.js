@@ -122,14 +122,19 @@ function renderActiveWorkspaceHub(s, t) {
       </div>`
     : "";
 
+  const existingRoom = t.openTasks.find(x => /group chat|team chat/i.test(x.title)) || null;
   const memberNames = t.wsSessions.map(x => x.name).join(", ");
-  const chatHint = t.wsSessions.length
+  const chatHint = existingRoom
     ? (th
-        ? `พิมพ์สั่งงานด้านล่างเพื่อเปิดห้องแชทรวมทันที (ระบบจะดึง ${memberNames} เข้าห้องแชทรวมให้อัตโนมัติ)`
-        : `Write a message to start a shared group chat with ${memberNames} automatically joined…`)
-    : (th
-        ? "พิมพ์ข้อความเพื่อเริ่มห้องแชทรวมของโปรเจกต์นี้ (เพิ่ม AI Session ทีหลังได้ตลอด)"
-        : "Write a message to start this project's shared group chat (you can add AI sessions anytime)…");
+        ? `พิมพ์ข้อความส่งเข้าห้องแชทรวม "${existingRoom.title}" ได้ทันที…`
+        : `Post directly into "${existingRoom.title}"…`)
+    : t.wsSessions.length
+      ? (th
+          ? `พิมพ์สั่งงานด้านล่างเพื่อเปิดห้องแชทรวมทันที (ระบบจะดึง ${memberNames} เข้าห้องแชทรวมให้อัตโนมัติ)`
+          : `Write a message to start a shared group chat with ${memberNames} automatically joined…`)
+      : (th
+          ? "พิมพ์ข้อความเพื่อเริ่มห้องแชทรวมของโปรเจกต์นี้ (เพิ่ม AI Session ทีหลังได้ตลอด)"
+          : "Write a message to start this project's shared group chat (you can add AI sessions anytime)…");
 
   return `<section class="ws-hub" aria-label="${esc(ws.name)} workspace desk">
     <header class="ws-hub-head">
@@ -146,15 +151,21 @@ function renderActiveWorkspaceHub(s, t) {
       </div>
     </header>
 
-    <form class="ws-hub-composer" data-form="group-chat" data-project="${esc(ws.id)}">
+    <form class="ws-hub-composer" data-form="group-chat" data-project="${esc(ws.id)}"${existingRoom ? ` data-room="${esc(existingRoom.id)}"` : ""}>
       <div class="ws-hub-composer-head">
-        <strong>${icon("chat", 15)}<span>${th ? `Team Group Chat · ห้องแชทรวมทุก Session ใน ${esc(ws.name)}` : `Team Group Chat · ${esc(ws.name)}`}</span></strong>
-        <small>${t.wsSessions.length} ${t.wsSessions.length === 1 ? "session" : "sessions"} ready to join</small>
+        <strong>${icon("chat", 15)}<span>${existingRoom
+          ? (th ? `ส่งข้อความเข้าห้องแชทรวม · ${esc(existingRoom.title)}` : `Quick Post to ${esc(existingRoom.title)}`)
+          : (th ? `Team Group Chat · ห้องแชทรวมทุก Session ใน ${esc(ws.name)}` : `Team Group Chat · ${esc(ws.name)}`)}</span></strong>
+        <small>${existingRoom
+          ? `${t.wsSessions.length} ${t.wsSessions.length === 1 ? "session" : "sessions"} in workspace`
+          : `${t.wsSessions.length} ${t.wsSessions.length === 1 ? "session" : "sessions"} ready to join`}</small>
       </div>
       <textarea name="body" rows="2" required maxlength="12000" placeholder="${esc(chatHint)}"></textarea>
       <div class="ws-hub-composer-foot">
-        <span class="ws-hub-composer-tip">${th ? "ข้อความแรกจะสร้างห้องแชทรวมและเชื่อมทุก Session ในโปรเจกต์นี้เข้าด้วยกันอัตโนมัติ" : "Your first post creates a shared group chat and joins all sessions in this workspace automatically."}</span>
-        <button type="submit" class="button primary compact">${icon("send", 13)}<span>Start Group Chat</span></button>
+        <span class="ws-hub-composer-tip">${existingRoom
+          ? (th ? "ข้อความจะถูกส่งเข้าห้องแชทรวมเดิมและเปิดห้องแชทให้ทันที" : "Sends directly to your existing team group chat and opens the conversation.")
+          : (th ? "ข้อความแรกจะสร้างห้องแชทรวมและเชื่อมทุก Session ในโปรเจกต์นี้เข้าด้วยกันอัตโนมัติ" : "Your first post creates a shared group chat and joins all sessions in this workspace automatically.")}</span>
+        <button type="submit" class="button primary compact">${icon("send", 13)}<span>${existingRoom ? "Send to Group Chat" : "Start Group Chat"}</span></button>
       </div>
     </form>
 

@@ -337,8 +337,8 @@ export function dialogContent(s) {
         ) +
         (type === "linked"
           ? field(
-              "Terminal or IDE location",
-              '<input name="locator" required maxlength="500" data-draft="new-session-locator" placeholder="e.g. VS Code · Terminal 2">',
+              "Terminal or IDE location (optional)",
+              '<input name="locator" maxlength="500" data-draft="new-session-locator" placeholder="Leave blank to use provider + folder, or e.g. VS Code · Terminal 2">',
             )
           : "") +
         field(
