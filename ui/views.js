@@ -198,8 +198,8 @@ export function rail(s) {
       "</button>" + (global && real.length ? '<div class="rail-projects" aria-label="Project shortcuts">' + real.slice(0,4).map(project =>
         btn(project.name, "switch-workspace", {id:project.id,cls:"rail-project",glyph:project.folderless ? "stack" : "folder",title:project.name})).join("") + '</div>' : ''),
     nav: (() => {
-      const secondaryIds = new Set(["examples", "quotas", "costs", "tokens"]);
-      const visible = Object.entries(names).filter(([id]) => id !== "settings" && (!global || ["desk","projects","inbox","examples","quotas","costs","tokens"].includes(id)));
+      const secondaryIds = new Set(["quotas", "costs", "tokens"]);
+      const visible = Object.entries(names).filter(([id]) => id !== "settings" && id !== "examples" && (!global || ["desk","projects","inbox","quotas","costs","tokens"].includes(id)));
       const renderItem = ([id, [name, glyph]]) =>
         '<button data-act="nav" data-view="' +
         id +
@@ -464,14 +464,19 @@ export function sessionsPage(s) {
   const managed = chosen.mode === "managed";
   const canStop = managed && !["stopped", "failed", "offline"].includes(chosen.status);
   const canSend = managed && ["ready", "review"].includes(chosen.status);
+  const canLaunchTerm = Boolean(w?.path && !w.sample && !w.folderless);
+  const isStopped = ["stopped", "failed", "offline"].includes(chosen.status);
+  const canReopen = canLaunchTerm && (chosen.mode === "linked" || isStopped);
   const stateName = statuses[chosen.status] || chosen.status;
   const switcher = roster.length > 1
     ? btn("Switch session", "choose-session", {cls:"button switch-session",tail:"chevrons"})
     : "";
   const taskLine = task ? `<button class="console-task" data-act="task" data-id="${esc(task.id)}" title="Current focus">
     ${icon("card",15)}<span>${esc(task.title)}</span>${icon("right",12)}</button>` : "";
-  const locator = chosen.mode === "linked" ? `<div class="linked-locator">${icon("link")}
-    <div><small>Original terminal or IDE</small><strong>${esc(chosen.locator || "Location unavailable")}</strong></div>
+  const locator = chosen.mode === "linked" ? `<div class="linked-locator">${icon(isStopped ? "alert" : "link")}
+    <div><small>${isStopped ? "External terminal closed — click Reopen terminal or use In-App Terminal" : "Connected external terminal / IDE"}</small><strong>${esc(chosen.locator || "Location unavailable")}</strong></div>
+    ${canReopen ? btn("Reopen terminal", "reopen-session", {cls:"button primary compact",id:chosen.id,glyph:"refresh"}) : ""}
+    ${canLaunchTerm ? btn("In-App Terminal", "workspace-terminal", {cls:"button compact",id:w.id,glyph:"terminal"}) : ""}
     ${btn("Copy", "copy-locator", {cls:"button compact",id:chosen.id,glyph:"copy"})}</div>` : "";
   const approvals = pending.map(r => `<div class="session-request">${icon("inbox",17)}
     <div><small>${r.status === "sending" ? "Awaiting confirmation" : "Needs your review"}</small>
@@ -495,8 +500,11 @@ export function sessionsPage(s) {
         <div class="console-context">${taskLine}
           <span class="console-path" title="${esc(w?.path)}">${icon("folder",14)}<span>${esc(w?.path)}</span></span></div>
       </div><div class="console-actions">${switcher}
+      ${canLaunchTerm ? btn("Group chat", "open-group-chat", {id: w.id, cls: "button primary", glyph: "chat", title: "Open shared team chat with all sessions in this workspace"}) : ""}
+      ${canReopen && managed ? btn("Restart run", "reopen-session", {id: chosen.id, cls: "button", glyph: "refresh"}) : ""}
+      ${canLaunchTerm && managed ? btn("In-App Terminal", "workspace-terminal", {id: w.id, cls: "button", glyph: "terminal"}) : ""}
       ${task ? btn("Copy agent brief", "copy-task-brief", {id: task.id, cls: "button", glyph: "copy", title: "Copy kickoff brief for " + chosen.name, attrs: 'data-session="'+esc(chosen.id)+'"'}) : ""}
-      ${w?.path && !w.sample && !w.folderless ? btn("Install board skill", "install-board-skill", {id: w.id, cls: "button", glyph: "terminal", title: "Install century-board SKILL.md into .agents/skills and .claude/skills"}) : ""}
+      ${canLaunchTerm ? btn("Install board skill", "install-board-skill", {id: w.id, cls: "button", glyph: "guide", title: "Install century-board SKILL.md into .agents/skills and .claude/skills"}) : ""}
       ${btn("Board connection", "session-connection", {id: chosen.id, cls: "button", glyph: "link"})}
       ${canStop ? btn("Stop run", "stop-session", {id:chosen.id,cls:"text-button",glyph:"stop"}) : ""}</div>
     </header>

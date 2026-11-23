@@ -4616,6 +4616,228 @@ html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="pi"] .terminal-q
   font-weight: 600;
 }
 
+/* ============================================================================
+   17. ACTIVE WORKSPACE HUB & INSTANT GROUP CHAT COMPOSER (.ws-hub)
+   ============================================================================ */
+.ws-hub {
+  display: grid;
+  gap: 20px;
+  max-width: 900px;
+  margin: 4px auto 0;
+}
+.ws-hub-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 22px 24px;
+  border-radius: 14px;
+  background: var(--desk-paper);
+  border: 1px solid var(--desk-edge);
+}
+.ws-hub-title {
+  display: grid;
+  gap: 4px;
+}
+.ws-hub-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+}
+.ws-hub-title h1 {
+  margin: 0;
+  font-size: 25px;
+  font-weight: 600;
+  color: var(--text);
+}
+.ws-hub-path {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+.ws-hub-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ws-hub-actions .button {
+  height: 36px;
+  padding: 0 14px;
+  gap: 7px;
+  font-size: 13px;
+}
+.ws-hub-composer {
+  display: grid;
+  gap: 10px;
+  padding: 18px 20px;
+  border-radius: 14px;
+  background: var(--desk-paper);
+  border: 1.5px solid color-mix(in srgb, var(--accent) 45%, var(--desk-edge));
+  box-shadow: var(--shadow-sm);
+}
+.ws-hub-composer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.ws-hub-composer-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  color: var(--text);
+}
+.ws-hub-composer-head strong .glyph {
+  color: var(--accent);
+}
+.ws-hub-composer-head small {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--positive);
+}
+.ws-hub-composer textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 64px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid var(--desk-edge);
+  background: var(--desk-well);
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.ws-hub-composer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.ws-hub-composer-tip {
+  font-size: 12px;
+  color: var(--muted);
+}
+.ws-hub-block {
+  display: grid;
+  gap: 10px;
+  padding: 18px 20px;
+  border-radius: 14px;
+  background: var(--desk-paper);
+  border: 1px solid var(--desk-edge);
+}
+.ws-hub-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--desk-edge);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--soft);
+}
+.ws-hub-sessions {
+  display: grid;
+  gap: 8px;
+}
+.ws-hub-session {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--desk-well);
+  border: 1px solid var(--desk-edge);
+}
+.ws-hub-session-main {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+}
+.ws-hub-session-copy {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.ws-hub-session-copy strong {
+  font-size: 13.5px;
+  color: var(--text);
+}
+.ws-hub-session-copy small {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.ws-hub-session-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ws-hub-task-list {
+  display: grid;
+  gap: 6px;
+}
+.ws-hub-task-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--desk-edge);
+  background: var(--desk-well);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+.ws-hub-task-row:hover {
+  border-color: var(--line-hi);
+}
+.ws-hub-task-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+}
+.ws-hub-task-left small {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.ws-hub-task-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--accent);
+}
+.ws-hub-empty {
+  padding: 12px 6px;
+  font-size: 13px;
+  color: var(--soft);
+}
+/* Keep production UI 100% real data — hide opt-in Example data toggle */
+.ix-source-switch [data-id="example"] {
+  display: none;
+}
+
+
 
 
 

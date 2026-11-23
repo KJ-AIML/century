@@ -501,7 +501,7 @@ function liveQuotasPanel(state, data, prefs, now) {
     (loadingAll && !allAccounts.length ? 'Querying live account quotas…' : count(allAccounts.length, "queryable account")) +
     '</strong>' + (live?.fetchedAt ? '<small>Updated ' + esc(clock.format(live.fetchedAt)) + '</small>' : '') + '</div>' +
     '<div class="ix-live-actions">' +
-    '<button type="button" class="button compact" data-act="insight-pick-cred-dir" title="Add an OAuth folder such as EasyCLIProxyAPI oauth">' + icon("folder-plus", 13) + 'Add credentials folder</button>' +
+    '<button type="button" class="button compact" data-act="insight-pick-cred-dir" title="Import an optional external OAuth credentials folder">' + icon("folder-plus", 13) + 'Import OAuth folder</button>' +
     '<button type="button" class="button primary compact" data-act="insight-refresh-live-quotas">' + icon("refresh", 13) + (loadingAll ? 'Refreshing…' : 'Refresh Quota') + '</button>' +
     '</div></div>' +
     '<div class="ix-live-bar"><div class="ix-live-pills" role="group" aria-label="Filter accounts by provider">' + providerPills + '</div>' +
@@ -545,7 +545,7 @@ function liveQuotasPanel(state, data, prefs, now) {
   }).join("");
 
   const empty = !allAccounts.length && !loadingAll
-    ? '<p class="ix-empty-small">No OAuth credential files found yet. Click <strong>Add credentials folder</strong> to point Century at your EasyCLIProxyAPI <code>oauth</code> folder, or sign in via Claude Code / Codex CLI.</p>'
+    ? '<p class="ix-empty-small">No local CLI accounts found yet. Sign in via your own Claude Code, Codex CLI, Gemini/Agy CLI, or Pi CLI on this PC — Century reads only your own local logins automatically.</p>'
     : !visible.length && !loadingAll
       ? '<p class="ix-empty-small">No accounts match this filter.</p>'
       : "";

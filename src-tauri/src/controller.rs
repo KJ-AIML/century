@@ -127,22 +127,37 @@ impl Controller {
                 return Ok(options);
             }
             "terminal.open" => {
-                let task_id = field(&p, "taskId")?;
                 let size = crate::terminal::Dimensions::parse(&p)?;
-                let task = self.store.apply("task.get", json!({"taskId":task_id}))?;
-                let project = self
-                    .store
-                    .apply("workspace.get", json!({"workspaceId":task["workspaceId"]}))?;
+                let (key, project) = if let Some(task_id) = p["taskId"]
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty() && !s.starts_with("ws:"))
+                {
+                    let task = self.store.apply("task.get", json!({"taskId":task_id}))?;
+                    let project = self
+                        .store
+                        .apply("workspace.get", json!({"workspaceId":task["workspaceId"]}))?;
+                    (task_id.to_owned(), project)
+                } else {
+                    let ws_id = p["workspaceId"]
+                        .as_str()
+                        .filter(|s| !s.trim().is_empty())
+                        .or_else(|| p["taskId"].as_str().and_then(|s| s.strip_prefix("ws:")))
+                        .ok_or("Missing taskId or workspaceId.")?;
+                    let project = self
+                        .store
+                        .apply("workspace.get", json!({"workspaceId":ws_id}))?;
+                    (format!("ws:{ws_id}"), project)
+                };
                 if project["sample"] == true {
-                    return Err("Open a terminal from a task in your own project.".into());
+                    return Err("Open a terminal from your own project.".into());
                 }
                 let path = project["path"]
                     .as_str()
                     .filter(|s| project["folderless"] != true && !s.trim().is_empty())
                     .ok_or("Attach a folder to this project before opening its terminal.")?;
                 let cwd = checked_directory(path)?;
-                let id = self.terminals.open(task_id, &cwd, &self.db, size)?;
-                return Ok(json!({"taskId":task_id,"terminalId":id}));
+                let id = self.terminals.open(&key, &cwd, &self.db, size)?;
+                return Ok(json!({"taskId":key,"terminalId":id}));
             }
             "terminal.read" | "terminal.write" | "terminal.resize" | "terminal.close" => {
                 return self.terminals.interact(op, field(&p, "terminalId")?, &p);
@@ -268,6 +283,7 @@ impl Controller {
                 self.store.apply(op, post)?
             }
             "session.create" => self.new_session(&p)?,
+            "session.reopen" => self.reopen_session(&p)?,
             "session.send" | "session.stop" => {
                 let id = field(&p, "sessionId")?;
                 let run = field(&p, "runId")?;
@@ -412,6 +428,44 @@ impl Controller {
             return Err(error);
         }
         self.store.apply("session.get", json!({"sessionId":id}))
+    }
+
+    fn reopen_session(&self, p: &Value) -> Reply {
+        let id = field(p, "sessionId")?;
+        let session = self.store.apply("session.get", json!({"sessionId": id}))?;
+        let ws = self.store.apply(
+            "workspace.get",
+            json!({"workspaceId": field(&session, "workspaceId")?}),
+        )?;
+        if ws["sample"] == true {
+            return Err("Sample sessions cannot be reopened.".into());
+        }
+        let path = ws["path"]
+            .as_str()
+            .filter(|s| ws["folderless"] != true && !s.trim().is_empty())
+            .ok_or("Attach a folder to this project before reopening its terminal.")?;
+        let cwd = checked_directory(path)?;
+        let run = field(&session, "runId")?;
+        let mode = field(&session, "mode")?;
+        let provider = field(&session, "provider")?;
+        let sink = self.sink(id, run);
+        let started = if mode == "managed" {
+            self.runtime.start(id, run, &cwd, &self.db, sink.clone())
+        } else if matches!(provider, "Claude" | "Grok" | "Agy" | "OpenCode" | "Pi" | "Codex") {
+            let exe = crate::store::local_usage::find_native_executable(provider)?;
+            self.launch_native(exe, &cwd, id, run, sink.clone())
+        } else {
+            return Err(format!("Cannot automatically launch a terminal for {provider}."));
+        };
+        if let Err(error) = started {
+            sink(RunEvent::Text {
+                role: "system".into(),
+                body: error.clone(),
+            });
+            sink(RunEvent::Status("failed".into()));
+            return Err(error);
+        }
+        self.store.apply("session.get", json!({"sessionId": id}))
     }
 
     fn sink(&self, id: &str, run: &str) -> Sink {

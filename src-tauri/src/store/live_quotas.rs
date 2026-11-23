@@ -190,59 +190,6 @@ struct DiscoveredCredential {
     expired_hint: bool,
 }
 
-fn find_default_oauth_dirs(home: &Path) -> Vec<PathBuf> {
-    let mut dirs = BTreeSet::new();
-    let direct = [
-        home.join(".cli-proxy-api"),
-        home.join(".easycliproxyapi").join("oauth"),
-    ];
-    for d in direct {
-        if d.is_dir() {
-            dirs.insert(d);
-        }
-    }
-    // Discover EasyCLIProxyAPI portable folders in Downloads / Desktop / Documents (bounded depth 3)
-    for base in [
-        home.join("Downloads"),
-        home.join("Desktop"),
-        home.join("Documents"),
-    ] {
-        if !base.is_dir() {
-            continue;
-        }
-        let Ok(entries) = fs::read_dir(&base) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().to_lowercase();
-            if !path.is_dir()
-                || !(name.contains("cliproxy") || name.contains("easycli") || name.contains("cpa"))
-            {
-                continue;
-            }
-            for candidate in [path.join("oauth"), path.join("auths")] {
-                if candidate.is_dir() {
-                    dirs.insert(candidate);
-                }
-            }
-            if let Ok(sub) = fs::read_dir(&path) {
-                for s in sub.flatten() {
-                    let sp = s.path();
-                    if sp.is_dir() {
-                        for candidate in [sp.join("oauth"), sp.join("auths")] {
-                            if candidate.is_dir() {
-                                dirs.insert(candidate);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    dirs.into_iter().collect()
-}
-
 fn is_token_expired(v: &Value, now: i64) -> bool {
     if let Some(exp) = parse_ts(&v["expired"]).or_else(|| parse_ts(&v["expiresAt"])) {
         return exp > 0 && exp < now - 15_000;
@@ -306,32 +253,59 @@ fn discover_credentials(extra_dirs: &[PathBuf]) -> (Vec<DiscoveredCredential>, V
     let mut creds = Vec::new();
     let mut dirs_used = BTreeSet::new();
 
-    if let Some(home) = user_home() {
-        let mut scan_dirs = find_default_oauth_dirs(&home);
-        for d in extra_dirs {
-            if d.is_dir() && !scan_dirs.contains(d) {
-                scan_dirs.push(d.clone());
+    // Only scan user-selected extra credential folders (never silently scrape Downloads/Desktop proxy pools)
+    for dir in extra_dirs {
+        if !dir.is_dir() {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(dir) else {
+            continue;
+        };
+        let mut found_here = false;
+        let mut json_files: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|ext| ext == "json") && p.is_file())
+            .collect();
+        json_files.sort();
+        for file in json_files {
+            if let Some(cred) = parse_cpa_credential(&file, now) {
+                found_here = true;
+                creds.push(cred);
             }
         }
-        for dir in scan_dirs {
-            let Ok(entries) = fs::read_dir(&dir) else {
-                continue;
-            };
-            let mut found_here = false;
-            let mut json_files: Vec<PathBuf> = entries
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| p.extension().is_some_and(|ext| ext == "json") && p.is_file())
-                .collect();
-            json_files.sort();
-            for file in json_files {
-                if let Some(cred) = parse_cpa_credential(&file, now) {
-                    found_here = true;
-                    creds.push(cred);
+        if found_here {
+            dirs_used.insert(dir.to_string_lossy().into_owned());
+        }
+    }
+
+    if let Some(home) = user_home() {
+        // Native Antigravity / Gemini CLI credentials (~/.gemini/oauth_creds.json + google_accounts.json)
+        let gemini_creds_path = home.join(".gemini").join("oauth_creds.json");
+        if let Ok(raw) = fs::read_to_string(&gemini_creds_path) {
+            if let Ok(v) = serde_json::from_str::<Value>(&raw) {
+                if let Some(token) = str_field(&v, &["access_token", "accessToken"]) {
+                    let active_email = fs::read_to_string(home.join(".gemini").join("google_accounts.json"))
+                        .ok()
+                        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                        .and_then(|a| str_field(&a, &["active"]).map(ToOwned::to_owned));
+                    let expiry = parse_ts(&v["expiry_date"])
+                        .or_else(|| parse_ts(&v["expires_at"]))
+                        .or_else(|| parse_ts(&v["expired"]));
+                    let expired_hint = expiry.is_some_and(|exp| exp > 0 && exp < now - 15_000);
+                    creds.push(DiscoveredCredential {
+                        id: "native:Agy".into(),
+                        provider: "Agy".into(),
+                        label: active_email.unwrap_or_else(|| "Antigravity · local account".into()),
+                        access_token: token.to_owned(),
+                        project_id: str_field(&v, &["project_id", "projectId"]).map(ToOwned::to_owned),
+                        account_id: None,
+                        user_id: None,
+                        plan_hint: None,
+                        auth_mode: Some("oauth".into()),
+                        expired_hint,
+                    });
                 }
-            }
-            if found_here {
-                dirs_used.insert(dir.to_string_lossy().into_owned());
             }
         }
 
@@ -536,13 +510,18 @@ fn fetch_antigravity_quota(cred: &DiscoveredCredential) -> Value {
     });
 
     let Some(project_id) = project.filter(|p| !p.is_empty()) else {
+        let err_msg = if cred.expired_hint {
+            "Local Google OAuth token expired — open Gemini / Antigravity CLI to refresh login"
+        } else {
+            "Could not load Cloud Code project for this local Google login"
+        };
         return json!({
             "id": cred.id,
             "provider": cred.provider,
             "label": cred.label,
             "plan": plan,
             "status": "error",
-            "error": "Missing project_id in credential file",
+            "error": err_msg,
             "groups": [],
             "fetchedAt": now_ms()
         });
@@ -571,7 +550,7 @@ fn fetch_antigravity_quota(cred: &DiscoveredCredential) -> Value {
 
     let Some(payload) = summary else {
         let msg = if cred.expired_hint && last_err.contains("401") {
-            "OAuth token expired — refresh in EasyCLIProxyAPI".into()
+            "Local OAuth token expired — sign in again via your local CLI".into()
         } else {
             last_err
         };

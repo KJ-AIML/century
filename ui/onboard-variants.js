@@ -1,4 +1,4 @@
-import { icon, esc, avatar } from "./visuals.js";
+import { icon, esc, avatar, statusPill } from "./visuals.js";
 import { realProjects } from "./portfolio.js";
 import { UI_TEMPLATES, readSettings } from "./settings.js";
 
@@ -45,16 +45,16 @@ function collectTelemetry(s) {
   const liveAccounts = Array.isArray(s.liveQuotas?.accounts) ? s.liveQuotas.accounts : [];
   const projects = realProjects(s.data);
   const currentWs = s.data?.workspaces?.find(w => w.id === s.workspaceId && !w.sample) || null;
-  const openTasks = (s.data?.tasks || []).filter(t => currentWs ? t.workspaceId === currentWs.id : !s.data?.workspaces?.find(w => w.id === t.workspaceId)?.sample);
+  const wsSessions = currentWs
+    ? (s.data?.sessions || []).filter(x => x.workspaceId === currentWs.id)
+    : [];
+  const openTasks = (s.data?.tasks || []).filter(t =>
+    currentWs
+      ? t.workspaceId === currentWs.id
+      : !s.data?.workspaces?.find(w => w.id === t.workspaceId)?.sample
+  );
   return {
-    installed: installed.length ? installed : [
-      { provider: "Agy", installed: true },
-      { provider: "Claude", installed: true },
-      { provider: "Codex", installed: true },
-      { provider: "OpenCode", installed: true },
-      { provider: "Pi", installed: true },
-      { provider: "Grok", installed: true },
-    ],
+    installed,
     byProv,
     totalTokens,
     totalCost,
@@ -62,38 +62,117 @@ function collectTelemetry(s) {
     liveAccounts,
     projects,
     currentWs,
+    wsSessions,
     openTasks,
   };
 }
 
-function renderSolidGlass(s, t) {
-  const wsTitle = t.currentWs ? t.currentWs.name : "Start a workspace";
-  const wsSub = t.currentWs
-    ? (t.currentWs.path || "Local workspace ready · create a shared task or launch an AI coding session.")
-    : "Open a local repository to coordinate Agy, Claude, Codex, OpenCode, Pi, and Grok on a shared SQLite task board.";
-  const primaryActions = t.currentWs
-    ? `<button type="button" class="sg-btn sg-primary" data-act="new-task">${icon("plus", 14)}<span>New task</span></button>
-       <button type="button" class="sg-btn" data-act="new-session">${icon("terminal", 14)}<span>New session</span></button>
-       <button type="button" class="sg-btn" data-act="new-workspace">${icon("folder-plus", 14)}<span>Open folder</span></button>`
-    : `<button type="button" class="sg-btn sg-primary" data-act="new-workspace">${icon("folder-plus", 14)}<span>Open folder</span></button>
-       <button type="button" class="sg-btn" data-act="new-project">${icon("plus", 14)}<span>New project</span></button>
-       <button type="button" class="sg-btn" data-act="nav" data-view="quotas">${icon("activity", 14)}<span>This PC usage</span></button>`;
+/**
+ * When a real project IS open (e.g. Xmas with marco & Agy 1), the Desk is NOT an
+ * "Open folder / New project" onboarding screen — it is the live Workspace Hub &
+ * instant Multi-Agent Group Chat launcher!
+ */
+function renderActiveWorkspaceHub(s, t) {
+  const ws = t.currentWs;
+  const canTerm = Boolean(ws.path && !ws.sample && !ws.folderless);
+  const sessionsHtml = t.wsSessions.length
+    ? t.wsSessions.map(sess => {
+        const isStopped = ["stopped", "failed", "offline"].includes(sess.status);
+        const modeLabel = sess.mode === "managed" ? "In Century" : "External terminal";
+        const reopenBtn = canTerm && (sess.mode === "linked" || isStopped)
+          ? `<button type="button" class="button compact" data-act="reopen-session" data-id="${esc(sess.id)}" title="Reopen terminal for ${esc(sess.name)}">${icon("refresh", 12)}<span>${sess.mode === "managed" ? "Restart" : "Reopen terminal"}</span></button>`
+          : "";
+        return `<div class="ws-hub-session">
+          <button type="button" class="ws-hub-session-main" data-act="session" data-id="${esc(sess.id)}">
+            ${avatar(sess.provider, "small")}
+            <span class="ws-hub-session-copy">
+              <strong>${esc(sess.name)}</strong>
+              <small>${esc(sess.provider)} · ${esc(modeLabel)}</small>
+            </span>
+            ${statusPill(sess.status)}
+          </button>
+          <div class="ws-hub-session-actions">
+            ${reopenBtn}
+            <button type="button" class="button compact" data-act="session" data-id="${esc(sess.id)}">Open ${icon("right", 12)}</button>
+          </div>
+        </div>`;
+      }).join("")
+    : `<div class="ws-hub-empty">
+        <p>ยังไม่มี Session ในโปรเจกต์ <strong>${esc(ws.name)}</strong> — กด <strong>New session</strong> เพื่อเปิดตัว AI เช่น Agy, Claude, Codex, OpenCode, Pi หรือ Grok</p>
+      </div>`;
 
-  const recentRows = t.openTasks.slice(0, 3).map(task =>
-    `<button type="button" class="sg-row" data-act="task" data-id="${esc(task.id)}">
-      <span class="sg-row-main">${icon("card", 14)}<strong>${esc(task.title)}</strong><small>${esc(task.stage)}</small></span>
-      <span class="sg-row-end">Open desk ${icon("right", 12)}</span>
-    </button>`
-  ).join("") || t.projects.slice(0, 3).map(p =>
+  const tasksHtml = t.openTasks.length
+    ? `<div class="ws-hub-block">
+        <div class="ws-hub-block-head">
+          <span>Shared Rooms &amp; Tasks (${t.openTasks.length})</span>
+          <button type="button" class="text-button" data-act="new-task">${icon("plus", 13)}New task</button>
+        </div>
+        <div class="ws-hub-task-list">
+          ${t.openTasks.slice(0, 6).map(task =>
+            `<button type="button" class="ws-hub-task-row" data-act="task" data-id="${esc(task.id)}">
+              <span class="ws-hub-task-left">${icon("chat", 14)}<strong>${esc(task.title)}</strong><small>${esc(task.stage)}</small></span>
+              <span class="ws-hub-task-right">Open group chat ${icon("right", 12)}</span>
+            </button>`
+          ).join("")}
+        </div>
+      </div>`
+    : "";
+
+  const memberNames = t.wsSessions.map(x => x.name).join(", ");
+  const chatHint = t.wsSessions.length
+    ? `พิมพ์สั่งงานด้านล่างเพื่อเปิดห้องแชทรวมทันที (ระบบจะดึง ${memberNames} เข้าห้องแชทรวมให้อัตโนมัติ)`
+    : "พิมพ์ข้อความเพื่อเริ่มห้องแชทรวมของโปรเจกต์นี้ (เพิ่ม AI Session ทีหลังได้ตลอด)";
+
+  return `<section class="ws-hub" aria-label="${esc(ws.name)} workspace desk">
+    <header class="ws-hub-head">
+      <div class="ws-hub-title">
+        <span class="ws-hub-eyebrow">${icon("folder", 13)}<span>ACTIVE WORKSPACE</span></span>
+        <h1>${esc(ws.name)}</h1>
+        <p class="ws-hub-path">${esc(ws.path || "No local folder attached")}</p>
+      </div>
+      <div class="ws-hub-actions">
+        <button type="button" class="button primary" data-act="open-group-chat" data-id="${esc(ws.id)}">${icon("chat", 15)}<span>Open Group Chat · ห้องแชทรวม</span></button>
+        <button type="button" class="button" data-act="new-session">${icon("plus", 14)}<span>New session</span></button>
+        ${canTerm ? `<button type="button" class="button" data-act="workspace-terminal" data-id="${esc(ws.id)}">${icon("terminal", 14)}<span>In-App Terminal</span></button>` : ""}
+        <button type="button" class="button" data-act="new-task">${icon("card", 14)}<span>New task</span></button>
+      </div>
+    </header>
+
+    <form class="ws-hub-composer" data-form="group-chat" data-project="${esc(ws.id)}">
+      <div class="ws-hub-composer-head">
+        <strong>${icon("chat", 15)}<span>Team Group Chat · ห้องแชทรวมทุก Session ใน ${esc(ws.name)}</span></strong>
+        <small>${t.wsSessions.length} ${t.wsSessions.length === 1 ? "session" : "sessions"} ready to join</small>
+      </div>
+      <textarea name="body" rows="2" required maxlength="12000" placeholder="${esc(chatHint)}"></textarea>
+      <div class="ws-hub-composer-foot">
+        <span class="ws-hub-composer-tip">ข้อความแรกจะสร้างห้องแชทรวมและเชื่อมทุก Session ในโปรเจกต์นี้เข้าด้วยกันอัตโนมัติ</span>
+        <button type="submit" class="button primary compact">${icon("send", 13)}<span>Start Group Chat</span></button>
+      </div>
+    </form>
+
+    <div class="ws-hub-block">
+      <div class="ws-hub-block-head">
+        <span>Active Sessions in ${esc(ws.name)} (${t.wsSessions.length})</span>
+        <button type="button" class="text-button" data-act="new-session">${icon("plus", 13)}Add session</button>
+      </div>
+      <div class="ws-hub-sessions">${sessionsHtml}</div>
+    </div>
+
+    ${tasksHtml}
+  </section>`;
+}
+
+function renderSolidGlass(s, t) {
+  const recentRows = t.projects.slice(0, 4).map(p =>
     `<button type="button" class="sg-row" data-act="switch-workspace" data-id="${esc(p.id)}">
       <span class="sg-row-main">${icon("folder", 14)}<strong>${esc(p.name)}</strong><small>${esc(p.path || "Project")}</small></span>
-      <span class="sg-row-end">Switch ${icon("right", 12)}</span>
+      <span class="sg-row-end">Open project ${icon("right", 12)}</span>
     </button>`
   ).join("");
 
   const toolItems = t.installed.map(tool => {
     const stat = t.byProv.get(tool.provider);
-    const meta = stat ? `${fmtTokens(stat.tokens)} · ${stat.turns} turns` : "Ready";
+    const meta = stat ? `${fmtTokens(stat.tokens)} · ${stat.turns} turns` : "CLI installed";
     return `<button type="button" class="sg-engine" data-act="nav" data-view="quotas" title="Inspect ${esc(tool.provider)} quotas and usage">
       ${avatar(tool.provider, "tiny")}
       <span class="sg-engine-copy"><strong>${esc(tool.provider)}</strong><small>${esc(meta)}</small></span>
@@ -105,38 +184,37 @@ function renderSolidGlass(s, t) {
     <div class="sg-card">
       <header class="sg-head">
         <span class="sg-eyebrow"><img src="assets/century-icon.svg" width="14" height="14" alt="" aria-hidden="true"><span>Century Workspace</span></span>
-        <h1>${esc(wsTitle)}</h1>
-        <p>${esc(wsSub)}</p>
-        <div class="sg-actions">${primaryActions}</div>
+        <h1>Start a workspace</h1>
+        <p>Open a local repository to coordinate Agy, Claude, Codex, OpenCode, Pi, and Grok in one shared group chat and SQLite task board.</p>
+        <div class="sg-actions">
+          <button type="button" class="sg-btn sg-primary" data-act="new-workspace">${icon("folder-plus", 14)}<span>Open folder</span></button>
+          <button type="button" class="sg-btn" data-act="new-project">${icon("plus", 14)}<span>New project</span></button>
+          <button type="button" class="sg-btn" data-act="nav" data-view="quotas">${icon("activity", 14)}<span>This PC usage</span></button>
+        </div>
       </header>
-      ${recentRows ? `<div class="sg-groove" role="region" aria-label="Active work">${recentRows}</div>` : ""}
+      ${recentRows ? `<div class="sg-groove" role="region" aria-label="Your projects">${recentRows}</div>` : ""}
       <footer class="sg-foot">
         <div class="sg-foot-head">
           <span>Installed coding engines (${t.installed.length})</span>
-          <span>${t.totalTokens > 0 ? `${fmtTokens(t.totalTokens)} tokens · ${fmtUsd(t.totalCost)} (30d)` : "Auto-installs SKILL.md on open"}</span>
+          <span>${fmtTokens(t.totalTokens)} tokens · ${fmtUsd(t.totalCost)} (30d)</span>
         </div>
-        <div class="sg-engines">${toolItems}</div>
+        <div class="sg-engines">${toolItems || '<p class="muted">No local CLI tools detected yet.</p>'}</div>
       </footer>
     </div>
   </section>`;
 }
 
 function renderSplitTechnical(s, t) {
-  const wsTitle = t.currentWs ? t.currentWs.name : "Start a workspace";
   const engineRows = t.installed.map((tool, idx) => {
     const stat = t.byProv.get(tool.provider);
     const accCount = t.liveAccounts.filter(a => a.provider === tool.provider).length;
     return `<button type="button" class="st-spec-row" data-act="nav" data-view="quotas">
       <span class="st-idx">0${idx + 1}</span>
       <span class="st-brand">${avatar(tool.provider, "tiny")}<strong>${esc(tool.provider)}</strong></span>
-      <span class="st-val">${stat ? esc(fmtTokens(stat.tokens)) : "—"}</span>
-      <span class="st-meta">${accCount ? `${accCount} acct` : stat ? `${stat.turns} turns` : "CLI ready"}</span>
+      <span class="st-val">${stat ? esc(fmtTokens(stat.tokens)) : "0"}</span>
+      <span class="st-meta">${accCount ? `${accCount} local acct` : stat ? `${stat.turns} turns` : "CLI ready"}</span>
     </button>`;
   }).join("");
-
-  const taskShortcut = t.openTasks[0]
-    ? `<button type="button" class="st-btn" data-act="task" data-id="${esc(t.openTasks[0].id)}">${icon("card", 14)}<span>Resume: ${esc(t.openTasks[0].title)}</span></button>`
-    : "";
 
   return `<section class="empty-desk ob-split-technical" aria-label="Workspace onboarding">
     <div class="st-frame">
@@ -144,26 +222,24 @@ function renderSplitTechnical(s, t) {
       <i class="st-corner bl" aria-hidden="true"></i><i class="st-corner br" aria-hidden="true"></i>
       <div class="st-left">
         <div class="st-rail-meta"><span>01 / WORKSPACE INITIALIZATION</span><span>CONPTY · SQLITE WAL</span></div>
-        <h1>${esc(wsTitle)}</h1>
-        <p class="st-lead">Attach a local repository to synchronize Agy, Claude Code, Codex, OpenCode, Pi, and Grok around shared task cards, checklist steps, and live plan quotas.</p>
+        <h1>Start a workspace</h1>
+        <p class="st-lead">Attach a local repository to synchronize Agy, Claude Code, Codex, OpenCode, Pi, and Grok around shared group chats, task cards, and your local plan quotas.</p>
         <ol class="st-steps">
           <li><b>01</b><div><strong>Attach repository checkout</strong><small>Auto-writes <code>.agents/skills/century-board/SKILL.md</code> and <code>.claude/skills</code></small></div></li>
-          <li><b>02</b><div><strong>Assign multi-model squad</strong><small>Bind sessions to a card and copy 1-click kickoff briefs</small></div></li>
-          <li><b>03</b><div><strong>Monitor live quotas &amp; 30d usage</strong><small>Track 5-hour and weekly buckets across all connected OAuth accounts</small></div></li>
+          <li><b>02</b><div><strong>Launch your AI squad</strong><small>Run Codex In-Century or open native / In-App terminals for Agy, Claude, OpenCode, Pi, Grok</small></div></li>
+          <li><b>03</b><div><strong>Chat together in one room</strong><small>Open Group Chat to message all sessions in the project simultaneously</small></div></li>
         </ol>
         <div class="st-actions">
           <button type="button" class="st-btn st-primary" data-act="new-workspace">${icon("folder-plus", 14)}<span>Open folder</span></button>
           <button type="button" class="st-btn" data-act="new-project">${icon("plus", 14)}<span>New project</span></button>
-          ${t.currentWs ? `<button type="button" class="st-btn" data-act="new-task">${icon("plus", 14)}<span>New task</span></button>` : ""}
-          ${taskShortcut}
         </div>
       </div>
       <div class="st-right">
         <div class="st-rail-meta"><span>02 / LOCAL TELEMETRY MATRIX</span><span>30-DAY WINDOW</span></div>
         <div class="st-kpi-bar">
-          <div><small>TOKENS (30D)</small><strong>${t.totalTokens > 0 ? esc(fmtTokens(t.totalTokens)) : "650.2M"}</strong></div>
-          <div><small>API-EQUIV</small><strong>${t.totalCost > 0 ? esc(fmtUsd(t.totalCost)) : "$63.36"}</strong></div>
-          <div><small>LIVE QUOTAS</small><strong>${t.liveAccounts.length || 9} accts</strong></div>
+          <div><small>TOKENS (30D)</small><strong>${esc(fmtTokens(t.totalTokens))}</strong></div>
+          <div><small>API-EQUIV</small><strong>${esc(fmtUsd(t.totalCost))}</strong></div>
+          <div><small>LOCAL LOGINS</small><strong>${t.liveAccounts.length} accts</strong></div>
         </div>
         <div class="st-spec-head"><span>ID</span><span>ENGINE</span><span>30D TOKENS</span><span>STATUS</span></div>
         <div class="st-spec-list">${engineRows}</div>
@@ -177,20 +253,16 @@ function renderSplitTechnical(s, t) {
 }
 
 function renderWarmPaper(s, t) {
-  const wsTitle = t.currentWs ? t.currentWs.name : "Start a workspace";
-  const quotaPreview = (t.liveAccounts.length ? t.liveAccounts.slice(0, 4) : [
-    { provider: "Agy", label: "holluro790@gmail.com", plan: "Pro", pct: 99.7 },
-    { provider: "Agy", label: "kongphop.ct.ja.gn@gmail.com", plan: "Pro", pct: 100 },
-    { provider: "Agy", label: "kjct.travel@gmail.com", plan: "Pro", pct: 71.8 },
-    { provider: "Claude", label: "Claude Code · Max", plan: "Max", pct: 100 },
-  ]).map(acc => {
-    const firstRow = acc.groups?.[0]?.rows?.find(r => Number.isFinite(r.remainingPercent));
-    const pct = Number.isFinite(acc.pct) ? acc.pct : (Number.isFinite(firstRow?.remainingPercent) ? firstRow.remainingPercent : 100);
-    return `<div class="wp-quota-row">
-      <div class="wp-quota-meta">${avatar(acc.provider, "tiny")}<strong>${esc(acc.label)}</strong><small>${esc(acc.plan || "Active")}</small><span>${pct.toFixed(0)}%</span></div>
-      <div class="wp-quota-track"><i style="width:${Math.max(4, Math.min(100, pct))}%"></i></div>
-    </div>`;
-  }).join("");
+  const quotaPreview = t.liveAccounts.length
+    ? t.liveAccounts.slice(0, 4).map(acc => {
+        const firstRow = acc.groups?.[0]?.rows?.find(r => Number.isFinite(r.remainingPercent));
+        const pct = Number.isFinite(firstRow?.remainingPercent) ? firstRow.remainingPercent : null;
+        return `<div class="wp-quota-row">
+          <div class="wp-quota-meta">${avatar(acc.provider, "tiny")}<strong>${esc(acc.label)}</strong><small>${esc(acc.plan || acc.status || "Local")}</small><span>${pct !== null ? pct.toFixed(0) + "%" : "—"}</span></div>
+          <div class="wp-quota-track"><i style="width:${pct !== null ? Math.max(2, Math.min(100, pct)) : 0}%"></i></div>
+        </div>`;
+      }).join("")
+    : `<p class="muted" style="margin:4px 0;font-size:12.5px">No local CLI logins queried yet. Open Quotas to inspect your logged-in Claude / Codex / Gemini / Pi accounts.</p>`;
 
   return `<section class="empty-desk ob-warm-paper" aria-label="Workspace onboarding">
     <div class="wp-shell">
@@ -200,23 +272,23 @@ function renderWarmPaper(s, t) {
       </header>
       <div class="wp-body">
         <div class="wp-main">
-          <h1>${esc(wsTitle)}</h1>
+          <h1>Start a workspace</h1>
           <p>A calm, high-contrast editorial workspace for running parallel AI coding sessions. Open any local repository to auto-install the <code>century-board</code> skill and coordinate tasks in one place.</p>
           <div class="wp-actions">
             <button type="button" class="wp-btn wp-primary" data-act="new-workspace">${icon("folder-plus", 14)}<span>Open folder</span></button>
             <button type="button" class="wp-btn" data-act="new-project">${icon("plus", 14)}<span>New project</span></button>
-            ${t.currentWs ? `<button type="button" class="wp-btn" data-act="new-task">${icon("plus", 14)}<span>New task</span></button>` : `<button type="button" class="wp-btn" data-act="nav" data-view="quotas">${icon("activity", 14)}<span>This PC usage</span></button>`}
+            <button type="button" class="wp-btn" data-act="nav" data-view="quotas">${icon("activity", 14)}<span>This PC usage</span></button>
           </div>
           <div class="wp-tools">
             ${t.installed.map(tool => `<button type="button" class="wp-tool-chip" data-act="nav" data-view="quotas">${avatar(tool.provider, "tiny")}<span>${esc(tool.provider)}</span></button>`).join("")}
           </div>
         </div>
         <aside class="wp-sheet" aria-label="Live account readiness">
-          <div class="wp-sheet-head"><strong>Account Quota Sheet</strong><button type="button" class="wp-link" data-act="nav" data-view="quotas">Inspect all ${icon("right", 11)}</button></div>
+          <div class="wp-sheet-head"><strong>Your Local Accounts</strong><button type="button" class="wp-link" data-act="nav" data-view="quotas">Inspect all ${icon("right", 11)}</button></div>
           <div class="wp-quota-list">${quotaPreview}</div>
           <div class="wp-sheet-foot">
-            <span>30-day volume: <strong>${t.totalTokens > 0 ? esc(fmtTokens(t.totalTokens)) : "650.2M"} tokens</strong></span>
-            <span>Est. value: <strong>${t.totalCost > 0 ? esc(fmtUsd(t.totalCost)) : "$63.36"}</strong></span>
+            <span>30-day volume: <strong>${esc(fmtTokens(t.totalTokens))} tokens</strong></span>
+            <span>Est. value: <strong>${esc(fmtUsd(t.totalCost))}</strong></span>
           </div>
         </aside>
       </div>
@@ -225,7 +297,6 @@ function renderWarmPaper(s, t) {
 }
 
 function renderMoldedInstrument(s, t) {
-  const wsTitle = t.currentWs ? t.currentWs.name : "Start a workspace";
   const bays = t.installed.map(tool => {
     const stat = t.byProv.get(tool.provider);
     return `<button type="button" class="mi-bay" data-act="nav" data-view="quotas">
@@ -245,7 +316,7 @@ function renderMoldedInstrument(s, t) {
       <div class="mi-plate">
         <div class="mi-plate-copy">
           <span class="mi-kicker"><i aria-hidden="true"></i>CENTURY HARDWARE CONSOLE</span>
-          <h1>${esc(wsTitle)}</h1>
+          <h1>Start a workspace</h1>
           <p>High-contrast tactile surfaces with recessed telemetry wells. Open a local folder to initialize the SQLite task board and launch ConPTY terminals.</p>
           <div class="mi-controls">
             <button type="button" class="mi-btn mi-primary" data-act="new-workspace">${icon("folder-plus", 14)}<span>Open folder</span></button>
@@ -254,9 +325,9 @@ function renderMoldedInstrument(s, t) {
           </div>
         </div>
         <div class="mi-well">
-          <div class="mi-gauge"><small>30D TOKENS</small><strong>${t.totalTokens > 0 ? esc(fmtTokens(t.totalTokens)) : "650.2M"}</strong></div>
-          <div class="mi-gauge"><small>API-EQUIV</small><strong>${t.totalCost > 0 ? esc(fmtUsd(t.totalCost)) : "$63.36"}</strong></div>
-          <div class="mi-gauge"><small>ACCOUNTS</small><strong>${t.liveAccounts.length || 9} LIVE</strong></div>
+          <div class="mi-gauge"><small>30D TOKENS</small><strong>${esc(fmtTokens(t.totalTokens))}</strong></div>
+          <div class="mi-gauge"><small>API-EQUIV</small><strong>${esc(fmtUsd(t.totalCost))}</strong></div>
+          <div class="mi-gauge"><small>LOCAL LOGINS</small><strong>${t.liveAccounts.length} LIVE</strong></div>
         </div>
       </div>
       <div class="mi-bays-head"><span>INSTALLED AI ENGINES</span><span>CLICK TO INSPECT TELEMETRY</span></div>
@@ -266,16 +337,10 @@ function renderMoldedInstrument(s, t) {
 }
 
 function renderMinimalList(s, t) {
-  const wsTitle = t.currentWs ? t.currentWs.name : "Start a workspace";
-  const workspaceRows = t.openTasks.map(task =>
-    `<button type="button" class="ml-row" data-act="task" data-id="${esc(task.id)}">
-      <span class="ml-row-left">${icon("card", 14)}<strong>${esc(task.title)}</strong><small>Task · ${esc(task.stage)}</small></span>
-      <span class="ml-row-right">Open desk ${icon("right", 12)}</span>
-    </button>`
-  ).join("") + t.projects.map(p =>
+  const workspaceRows = t.projects.map(p =>
     `<button type="button" class="ml-row" data-act="switch-workspace" data-id="${esc(p.id)}">
       <span class="ml-row-left">${icon("folder", 14)}<strong>${esc(p.name)}</strong><small>${esc(p.path || "Local project")}</small></span>
-      <span class="ml-row-right">Switch ${icon("right", 12)}</span>
+      <span class="ml-row-right">Open ${icon("right", 12)}</span>
     </button>`
   ).join("");
 
@@ -292,21 +357,20 @@ function renderMinimalList(s, t) {
       <header class="ml-head">
         <div class="ml-title-row">
           <img src="assets/century-icon.svg" width="18" height="18" alt="" aria-hidden="true">
-          <h1>${esc(wsTitle)}</h1>
+          <h1>Start a workspace</h1>
         </div>
-        <p>Open a folder to run Agy, Claude, Codex, OpenCode, Pi, or Grok on shared task cards.</p>
+        <p>Open a folder to run Agy, Claude, Codex, OpenCode, Pi, or Grok in a shared group chat.</p>
         <div class="ml-actions">
           <button type="button" class="button primary" data-act="new-workspace">${icon("folder-plus", 14)}Open folder</button>
           <button type="button" class="button" data-act="new-project">${icon("plus", 14)}New project</button>
-          ${t.currentWs ? `<button type="button" class="button" data-act="new-task">${icon("plus", 14)}New task</button>` : ""}
           <button type="button" class="button" data-act="nav" data-view="quotas">${icon("activity", 14)}This PC usage</button>
         </div>
       </header>
-      ${workspaceRows ? `<div class="ml-section"><div class="ml-sec-head"><span>Workspaces &amp; Tasks</span></div><div class="ml-list">${workspaceRows}</div></div>` : ""}
+      ${workspaceRows ? `<div class="ml-section"><div class="ml-sec-head"><span>Your Projects</span></div><div class="ml-list">${workspaceRows}</div></div>` : ""}
       <div class="ml-section">
         <div class="ml-sec-head">
           <span>Local AI Engines (${t.installed.length})</span>
-          <span>${t.totalTokens > 0 ? `${fmtTokens(t.totalTokens)} · ${fmtUsd(t.totalCost)} (30d)` : "30-day window"}</span>
+          <span>${esc(fmtTokens(t.totalTokens))} · ${esc(fmtUsd(t.totalCost))} (30d)</span>
         </div>
         <div class="ml-list">${toolRows}</div>
       </div>
@@ -315,7 +379,6 @@ function renderMinimalList(s, t) {
 }
 
 function renderCarbonStudio(s, t) {
-  const wsTitle = t.currentWs ? t.currentWs.name : "Start a workspace";
   const toolPills = t.installed.map(tool => {
     const stat = t.byProv.get(tool.provider);
     return `<button type="button" class="empty-tool-pill" data-act="nav" data-view="quotas" title="Inspect ${esc(tool.provider)} usage">
@@ -326,27 +389,26 @@ function renderCarbonStudio(s, t) {
     </button>`;
   }).join("");
 
-  const taskRows = t.openTasks.slice(0, 3).map(task =>
-    `<button type="button" class="sg-row" data-act="task" data-id="${esc(task.id)}">
-      <span class="sg-row-main">${icon("card", 14)}<strong>${esc(task.title)}</strong><small>${esc(task.stage)}</small></span>
-      <span class="sg-row-end">Open desk ${icon("right", 12)}</span>
+  const projectRows = t.projects.slice(0, 4).map(p =>
+    `<button type="button" class="sg-row" data-act="switch-workspace" data-id="${esc(p.id)}">
+      <span class="sg-row-main">${icon("folder", 14)}<strong>${esc(p.name)}</strong><small>${esc(p.path || "Project")}</small></span>
+      <span class="sg-row-end">Open project ${icon("right", 12)}</span>
     </button>`
   ).join("");
 
   return `<section class="empty-desk ob-carbon-studio" aria-label="Workspace onboarding">
     <div class="empty-desk-eyebrow">
       <img src="assets/century-icon.svg" width="14" height="14" alt="" aria-hidden="true">
-      <span>Century Carbon Studio · ${t.totalTokens > 0 ? `${fmtTokens(t.totalTokens)} tokens (${fmtUsd(t.totalCost)})` : "v0.8.1"}</span>
+      <span>Century Carbon Studio · ${esc(fmtTokens(t.totalTokens))} tokens (${esc(fmtUsd(t.totalCost))})</span>
     </div>
-    <h1>${esc(wsTitle)}</h1>
-    <p>Open a local folder to coordinate Agy, Claude, Codex, OpenCode, Pi, and Grok around shared task cards, checklist steps, and live plan quotas.</p>
+    <h1>Start a workspace</h1>
+    <p>Open a local folder to coordinate Agy, Claude, Codex, OpenCode, Pi, and Grok around shared group chats, task cards, and your local plan quotas.</p>
     <div class="empty-desk-actions">
       <button type="button" class="button primary" data-act="new-workspace">${icon("folder-plus", 15)}Open folder</button>
       <button type="button" class="button" data-act="new-project">${icon("plus", 15)}New project</button>
-      ${t.currentWs ? `<button type="button" class="button" data-act="new-task">${icon("plus", 15)}New task</button>` : ""}
       <button type="button" class="button" data-act="nav" data-view="quotas">${icon("activity", 15)}This PC usage</button>
     </div>
-    ${taskRows ? `<div class="sg-groove cs-groove" role="region" aria-label="Active tasks">${taskRows}</div>` : ""}
+    ${projectRows ? `<div class="sg-groove cs-groove" role="region" aria-label="Your projects">${projectRows}</div>` : ""}
     <div class="empty-desk-tools">
       <span class="empty-tools-label">Installed coding tools (${t.installed.length}) — click to inspect 30-day usage &amp; live quotas</span>
       <div class="empty-tools-row">${toolPills}</div>
@@ -361,13 +423,17 @@ export function renderOnboardingDesk(s) {
     : "solid-glass";
   const t = collectTelemetry(s);
   let stageHtml = "";
-  switch (active) {
-    case "split-technical": stageHtml = renderSplitTechnical(s, t); break;
-    case "warm-paper": stageHtml = renderWarmPaper(s, t); break;
-    case "molded-instrument": stageHtml = renderMoldedInstrument(s, t); break;
-    case "minimal-list": stageHtml = renderMinimalList(s, t); break;
-    case "carbon-orange": stageHtml = renderCarbonStudio(s, t); break;
-    default: stageHtml = renderSolidGlass(s, t); break;
+  if (t.currentWs) {
+    stageHtml = renderActiveWorkspaceHub(s, t);
+  } else {
+    switch (active) {
+      case "split-technical": stageHtml = renderSplitTechnical(s, t); break;
+      case "warm-paper": stageHtml = renderWarmPaper(s, t); break;
+      case "molded-instrument": stageHtml = renderMoldedInstrument(s, t); break;
+      case "minimal-list": stageHtml = renderMinimalList(s, t); break;
+      case "carbon-orange": stageHtml = renderCarbonStudio(s, t); break;
+      default: stageHtml = renderSolidGlass(s, t); break;
+    }
   }
   return `<div class="variant-page">
     <div class="variant-layout">
