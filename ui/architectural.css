@@ -8,27 +8,27 @@
    ============================================================================ */
 
 :root {
-  --desk-canvas: #131315;
-  --desk-rail: #19191b;
-  --desk-paper: #19191c;
-  --desk-inspector: #18181a;
-  --desk-edge: rgba(255, 255, 255, 0.072);
-  --desk-mist: #1f1f23;
-  --desk-ticks: rgba(255, 255, 255, 0.16);
-  --desk-mark: #e59244;
-  --desk-action: #ececee;
-  --desk-well: #1e1e22;
-  --ix-accent: #e59244;
-  --ix-cool: #e59244;
-  --ix-sheet: #19191c;
-  --ix-well: #1e1e22;
-  --ix-line: rgba(255, 255, 255, 0.072);
-  --ix-wash: rgba(229, 146, 68, 0.14);
-  --shadow-beautiful-sm: inset 0 1px 0 rgba(255, 255, 255, 0.045), 0 1px 2px rgba(0, 0, 0, 0.36), 0 0 0 1px rgba(255, 255, 255, 0.075);
-  --shadow-beautiful-md: inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 0 0 1px rgba(255, 255, 255, 0.072), 0 4px 16px -6px rgba(0, 0, 0, 0.44);
-  --shadow-beautiful-lg: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 0 0 1px rgba(255, 255, 255, 0.085), 0 16px 40px -12px rgba(0, 0, 0, 0.6);
+  --desk-canvas: #0d0f13;
+  --desk-rail: #12151b;
+  --desk-paper: #171b23;
+  --desk-inspector: #13171e;
+  --desk-edge: rgba(255, 255, 255, 0.11);
+  --desk-mist: #242a37;
+  --desk-ticks: rgba(255, 255, 255, 0.22);
+  --desk-mark: #ff8c38;
+  --desk-action: #f8fafc;
+  --desk-well: #1d222c;
+  --ix-accent: #ff8c38;
+  --ix-cool: #38bdf8;
+  --ix-sheet: #171b23;
+  --ix-well: #1d222c;
+  --ix-line: rgba(255, 255, 255, 0.11);
+  --ix-wash: rgba(255, 140, 56, 0.18);
+  --shadow-beautiful-sm: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 3px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.1);
+  --shadow-beautiful-md: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 0 0 1px rgba(255, 255, 255, 0.1), 0 6px 20px -6px rgba(0, 0, 0, 0.55);
+  --shadow-beautiful-lg: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 0 0 1px rgba(255, 255, 255, 0.12), 0 18px 44px -12px rgba(0, 0, 0, 0.7);
   --billdr-card-shadow: var(--shadow-beautiful-md);
-  --billdr-card-hover: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 0 0 1px rgba(255, 255, 255, 0.13), 0 6px 20px -8px rgba(0, 0, 0, 0.52);
+  --billdr-card-hover: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 0 0 1px rgba(255, 255, 255, 0.18), 0 8px 24px -8px rgba(0, 0, 0, 0.62);
   --ease-tactile: cubic-bezier(0.2, 0, 0, 1);
 }
 
@@ -1403,12 +1403,12 @@ body .empty-desk {
 }
 .ix-live-plan b {
   font-size: 11.5px;
-  font-weight: 560;
-  color: var(--text);
-  padding: 1px 7px;
+  font-weight: 600;
+  color: #38bdf8;
+  padding: 2px 8px;
   border-radius: 6px;
-  background: var(--desk-well);
-  border: 1px solid var(--desk-edge);
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.32);
 }
 .ix-live-card-body {
   display: grid;
@@ -1426,11 +1426,11 @@ body .empty-desk {
 }
 .ix-live-group h3 {
   margin: 0;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 11.5px;
+  font-weight: 650;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--soft);
+  color: var(--text);
 }
 .ix-live-group-desc {
   margin: -4px 0 2px;
@@ -1440,14 +1440,15 @@ body .empty-desk {
 }
 .ix-live-row {
   display: grid;
-  gap: 5px;
+  gap: 6px;
 }
 .ix-live-row-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 500;
   color: var(--soft);
 }
 .ix-live-row-val {
@@ -1458,18 +1459,18 @@ body .empty-desk {
   font-variant-numeric: tabular-nums;
 }
 .ix-live-row-val strong {
-  font-size: 12px;
-  font-weight: 560;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--text);
 }
 .ix-live-row-val small {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--muted);
 }
 .ix-live-bar-track {
-  height: 4px;
+  height: 6px;
   border-radius: 999px;
-  background: var(--desk-well);
+  background: rgba(255, 255, 255, 0.1);
   overflow: hidden;
 }
 .ix-live-bar-track > i {
@@ -1479,13 +1480,13 @@ body .empty-desk {
   transition: width 260ms var(--ease-tactile);
 }
 .ix-live-bar-track > i.good {
-  background: #4ea976;
+  background: linear-gradient(90deg, #10b981, #34d399);
 }
 .ix-live-bar-track > i.warn {
-  background: #e59244;
+  background: linear-gradient(90deg, #f97316, #fb923c);
 }
 .ix-live-bar-track > i.low {
-  background: #e25c4d;
+  background: linear-gradient(90deg, #ef4444, #f87171);
 }
 .ix-live-bar-track > i.quiet {
   background: var(--muted);
@@ -1860,7 +1861,80 @@ code,
   box-shadow: none;
 }
 
-/* Subtle calm settle animations (strictly reduced-motion gated) */
+/* High-Contrast Semantic Badges, Readable Code Spans & Vivid Surface Hierarchy */
+:root:not([data-theme="light"]) code,
+:root:not([data-theme="light"]) .reader-markdown code,
+:root:not([data-theme="light"]) .message-body code,
+:root:not([data-theme="light"]) .evidence-files code {
+  background: rgba(255, 140, 56, 0.13);
+  border: 1px solid rgba(255, 140, 56, 0.28);
+  color: #ffd599;
+  font-weight: 500;
+}
+:root[data-theme="light"] code,
+:root[data-theme="light"] .reader-markdown code,
+:root[data-theme="light"] .message-body code,
+:root[data-theme="light"] .evidence-files code {
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  color: #9a3412;
+  font-weight: 500;
+}
+.kind.question {
+  background: rgba(255, 140, 56, 0.18) !important;
+  color: #ffb36b !important;
+  border: 1px solid rgba(255, 140, 56, 0.38) !important;
+  font-weight: 600 !important;
+}
+.kind.reply {
+  background: rgba(56, 189, 248, 0.16) !important;
+  color: #7dd3fc !important;
+  border: 1px solid rgba(56, 189, 248, 0.35) !important;
+  font-weight: 600 !important;
+}
+.kind.result {
+  background: rgba(52, 211, 153, 0.16) !important;
+  color: #6ee7b7 !important;
+  border: 1px solid rgba(52, 211, 153, 0.35) !important;
+  font-weight: 600 !important;
+}
+.kind.decision {
+  background: rgba(250, 204, 21, 0.16) !important;
+  color: #fde047 !important;
+  border: 1px solid rgba(250, 204, 21, 0.35) !important;
+  font-weight: 600 !important;
+}
+.live-desk .message {
+  background: var(--desk-paper);
+  border: 1px solid var(--desk-edge);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
+}
+.live-desk .message p,
+.live-desk .message li,
+.evidence-object blockquote {
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.65;
+}
+.desk-evidence .mentioned-file span,
+.artifact-row span,
+.rail .nav-item,
+.rail-task strong {
+  color: var(--soft);
+}
+.desk-evidence .mentioned-file:hover span,
+.artifact-row:hover span,
+.rail .nav-item:hover,
+.rail-task:hover strong {
+  color: var(--text);
+}
+.live-desk .message .read-message,
+.live-desk .message .message-actions,
+.steps-capsule,
+.composer-meter {
+  opacity: 0.85;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   @keyframes century-settle {
     from {
