@@ -8,42 +8,48 @@ export const UI_TEMPLATES = [
     id: "solid-glass",
     name: "Solid Glass",
     tag: "DeepLethe Console",
-    summary: "กระจกทึบแสงโทน Neutral Smoky พร้อมเส้นแสงสะท้อนขอบบน 1px (Top Rim Light) และถาดเซาะร่องลึก",
+    summary: "Neutral smoky glass panes with a crisp 1px top rim light and recessed active trays.",
+    summaryTh: "กระจกทึบแสงโทน Neutral Smoky พร้อมเส้นแสงสะท้อนขอบบน 1px และถาดเซาะร่องลึก",
     previewKind: "glass",
   },
   {
     id: "split-technical",
     name: "Technical Blueprint",
     tag: "Architectural CAD Grid",
-    summary: "ตารางวิศวกรรมพิมพ์เขียว 55/45 ขอบเหลี่ยมคม 2px หมุดมุม L-Bracket และตารางข้อมูล Monospace",
+    summary: "55/45 engineering blueprint layout, sharp 2px corners, corner brackets, and monospace metrics.",
+    summaryTh: "ตารางวิศวกรรมพิมพ์เขียว 55/45 ขอบเหลี่ยมคม 2px หมุดมุม L-Bracket และตัวเลข Monospace",
     previewKind: "technical",
   },
   {
     id: "warm-paper",
     name: "Warm Paper & Espresso",
     tag: "Editorial Ledger",
-    summary: "โทนกระดาษปอนด์อบอุ่นและหมึกสีเข้มคมชัดระดับสิ่งพิมพ์ อ่านสบายตาที่สุดทั้งโหมดสว่างและโหมดมืด",
+    summary: "Warm archival stone parchment with deep espresso ink for effortless all-day readability.",
+    summaryTh: "โทนกระดาษปอนด์อบอุ่นและหมึกสีเข้มคมชัดระดับสิ่งพิมพ์ อ่านสบายตาตลอดวัน",
     previewKind: "paper",
   },
   {
     id: "molded-instrument",
     name: "Tactile Instrument",
     tag: "Hardware Console",
-    summary: "แผงควบคุมฮาร์ดแวร์มีมิติปุ่มกดจริง พร้อมหน้าจอแสดงผลเซาะร่องลึกและไฟสถานะดิจิทัลคมชัด",
+    summary: "Molded beveled hardware plates, recessed digital telemetry wells, and high-contrast LEDs.",
+    summaryTh: "แผงควบคุมฮาร์ดแวร์มีมิติปุ่มกดจริง พร้อมหน้าจอแสดงผลเซาะร่องลึกและไฟสถานะ LED",
     previewKind: "instrument",
   },
   {
     id: "minimal-list",
     name: "Minimal Linear",
     tag: "Pure Directory",
-    summary: "ตัดกรอบการ์ดและกล่องรกตาทิ้งทั้งหมด เหลือเพียงเส้นคั่นแนวนอนบางเฉียบและ Typography สไตล์ Linear",
+    summary: "Zero-card flat typography with thin horizontal hairline dividers inspired by Linear and Zed.",
+    summaryTh: "ตัดกรอบการ์ดทิ้งทั้งหมด เหลือเพียงเส้นคั่นแนวนอนบางเฉียบและ Typography สไตล์ Linear",
     previewKind: "minimal",
   },
   {
     id: "carbon-orange",
     name: "Carbon Studio",
     tag: "Classic Workbench",
-    summary: "โทนคาร์บอนมาตรฐานของ Century คมชัด สมดุล กรอบการ์ดโค้ง 10px พร้อมแถบไฮไลต์งานหลัก",
+    summary: "Century's classic high-contrast carbon slate with warm orange focal accents.",
+    summaryTh: "โทนคาร์บอนมาตรฐานของ Century คมชัด สมดุล พร้อมไฮไลต์สีส้มอบอุ่น",
     previewKind: "carbon",
   },
 ];
@@ -58,8 +64,9 @@ export const ACCENT_COLORS = [
 ];
 
 const DEFAULTS = {
-  userName: "Sam",
+  userName: "You",
   userRole: "Local Studio · This PC",
+  language: "en",
   themeMode: "dark",
   uiTemplate: "solid-glass",
   accentColor: "orange",
@@ -67,7 +74,7 @@ const DEFAULTS = {
   uiDensity: "default",
   autoInstallSkill: true,
   quotaAlertThreshold: 20,
-  defaultProvider: "Claude",
+  defaultProvider: "Codex",
 };
 
 export function readSettings() {
@@ -83,6 +90,7 @@ export function readSettings() {
   return {
     userName: typeof parsed.userName === "string" && parsed.userName.trim() ? parsed.userName.trim().slice(0, 40) : DEFAULTS.userName,
     userRole: typeof parsed.userRole === "string" && parsed.userRole.trim() ? parsed.userRole.trim().slice(0, 50) : DEFAULTS.userRole,
+    language: ["en", "th"].includes(parsed.language) ? parsed.language : DEFAULTS.language,
     themeMode: ["dark", "light", "system"].includes(appearance) ? appearance : DEFAULTS.themeMode,
     uiTemplate: UI_TEMPLATES.some((t) => t.id === parsed.uiTemplate) ? parsed.uiTemplate : DEFAULTS.uiTemplate,
     accentColor: ACCENT_COLORS.some((c) => c.id === parsed.accentColor) ? parsed.accentColor : DEFAULTS.accentColor,
@@ -150,10 +158,10 @@ export function applySettingsToDom(state, customSettings = null) {
 }
 
 function userInitials(name = "") {
-  const clean = String(name || "S").trim();
+  const clean = String(name || "Y").trim();
   const parts = clean.split(/\s+/).filter(Boolean);
   if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-  return clean.slice(0, 2).toUpperCase() || "S";
+  return clean.slice(0, 2).toUpperCase() || "YO";
 }
 
 export function renderRailProfile(state) {
@@ -163,7 +171,7 @@ export function renderRailProfile(state) {
   const modeText = cfg.themeMode === "light" ? "Light" : cfg.themeMode === "system" ? "Auto" : "Dark";
   const initials = userInitials(cfg.userName);
 
-  return `<button type="button" class="rail-profile-btn ${isCurrent ? "current" : ""}" data-act="nav" data-view="settings" ${isCurrent ? 'aria-current="page"' : ""} title="Open Settings &amp; Themes (${esc(cfg.userName)})">
+  return `<button type="button" class="rail-profile-btn ${isCurrent ? "current" : ""}" data-act="nav" data-view="settings" ${isCurrent ? 'aria-current="page"' : ""} title="Settings &amp; Appearance (${esc(cfg.userName)})">
     <span class="rail-profile-avatar" aria-hidden="true">
       <b>${esc(initials)}</b>
       <i class="rail-profile-dot"></i>
@@ -242,11 +250,12 @@ function renderTemplateMiniPreview(kind) {
 
 export function settingsPage(state) {
   const cfg = state.settings || readSettings();
+  const th = cfg.language === "th";
   const activeTheme = document.documentElement.dataset.theme || "dark";
   const currentTemplate = UI_TEMPLATES.find((t) => t.id === cfg.uiTemplate) || UI_TEMPLATES[0];
   const initials = userInitials(cfg.userName);
 
-  const namePresets = ["Sam", "KJ", "Kongphop", "Operator"].map((preset) => {
+  const namePresets = ["You", "Operator", "Lead", "Dev"].map((preset) => {
     const active = cfg.userName.toLowerCase() === preset.toLowerCase();
     return `<button type="button" class="st-name-chip ${active ? "is-active" : ""}" data-act="set-user-name-preset" data-id="${esc(preset)}">${esc(preset)}</button>`;
   }).join("");
@@ -254,22 +263,22 @@ export function settingsPage(state) {
   const modeCards = [
     {
       id: "dark",
-      title: "Dark Mode · ธีมมืด",
-      desc: "พื้นหลังเข้มความเปรียบต่างสูง ลดแสงสะท้อนเวลาเขียนโค้ดและคุมทีม AI ยาวๆ",
+      title: th ? "Dark Mode · ธีมมืด" : "Dark Mode",
+      desc: th ? "พื้นหลังเข้มความเปรียบต่างสูง ลดแสงสะท้อนเวลาทำงานยาวๆ" : "High-contrast dark surfaces engineered for long multi-agent coding sessions.",
       iconName: "moon",
       previewCls: "mode-prev-dark",
     },
     {
       id: "light",
-      title: "Light Mode · ธีมสว่าง",
-      desc: "พื้นหลังสว่างโทนกระดาษ/สตูดิโอ ตัวอักษรสีหมึกเข้มคมชัด อ่านง่ายในห้องสว่าง",
+      title: th ? "Light Mode · ธีมสว่าง" : "Light Mode",
+      desc: th ? "พื้นหลังสว่างโทนกระดาษ ตัวอักษรหมึกเข้มคมชัด อ่านง่ายในห้องสว่าง" : "Crisp daylight studio surfaces with deep ink contrast for bright rooms.",
       iconName: "sun",
       previewCls: "mode-prev-light",
     },
     {
       id: "system",
-      title: "System · ตามระบบ Windows",
-      desc: "สลับธีมมืดและธีมสว่างอัตโนมัติตามการตั้งค่าของระบบปฏิบัติการ",
+      title: th ? "System · ตามระบบ Windows" : "System",
+      desc: th ? "สลับธีมมืดและธีมสว่างอัตโนมัติตามระบบปฏิบัติการ" : "Automatically follows your Windows dark and light appearance setting.",
       iconName: "monitor",
       previewCls: "mode-prev-system",
     },
@@ -300,14 +309,14 @@ export function settingsPage(state) {
       <div class="st-tpl-preview-wrap">
         ${renderTemplateMiniPreview(tpl.previewKind)}
         <span class="st-tpl-index">0${idx + 1}</span>
-        ${active ? `<span class="st-tpl-badge">${icon("check", 12)}ใช้งานอยู่</span>` : ""}
+        ${active ? `<span class="st-tpl-badge">${icon("check", 12)}${th ? "ใช้งานอยู่" : "Active"}</span>` : ""}
       </div>
       <div class="st-tpl-body">
         <div class="st-tpl-head">
           <strong>${esc(tpl.name)}</strong>
           <small>${esc(tpl.tag)}</small>
         </div>
-        <p>${esc(tpl.summary)}</p>
+        <p>${esc(th ? tpl.summaryTh : tpl.summary)}</p>
       </div>
     </button>`;
   }).join("");
@@ -325,13 +334,13 @@ export function settingsPage(state) {
   const contrastButtons = [
     {
       id: "high",
-      label: "High Contrast · คมชัดพิเศษ (แนะนำ)",
-      sub: "เร่งความชัดของตัวอักษรรอง เส้นขอบ และป้ายสถานะ ไม่ให้สีดูจืดจาง",
+      label: th ? "High Contrast · คมชัดพิเศษ" : "High Contrast (Recommended)",
+      sub: th ? "เร่งความชัดของตัวอักษรรอง เส้นขอบ และป้ายสถานะ ไม่ให้สีจืดจาง" : "Boosts secondary text, dividers, and badges for razor-sharp readability.",
     },
     {
       id: "standard",
-      label: "Standard · มาตรฐาน",
-      sub: "ความเปรียบต่างระดับปกติสำหรับหน้าจอทั่วไป",
+      label: th ? "Standard · มาตรฐาน" : "Standard",
+      sub: th ? "ความเปรียบต่างระดับปกติสำหรับหน้าจอทั่วไป" : "Balanced everyday contrast across panels and text.",
     },
   ]
     .map((c) => {
@@ -347,9 +356,9 @@ export function settingsPage(state) {
     .join("");
 
   const densityButtons = [
-    { id: "compact", label: "Compact · กะทัดรัด (15px)", size: 15 },
-    { id: "default", label: "Default · มาตรฐาน (16px)", size: 16 },
-    { id: "comfortable", label: "Comfortable · อ่านสบาย (18px)", size: 18 },
+    { id: "compact", label: "Compact (15px)", size: 15 },
+    { id: "default", label: "Default (16px)", size: 16 },
+    { id: "comfortable", label: "Comfortable (18px)", size: 18 },
   ]
     .map((d) => {
       const active = cfg.uiDensity === d.id;
@@ -382,13 +391,13 @@ export function settingsPage(state) {
   return `<section class="settings-studio" aria-label="Settings and appearance">
     <header class="st-hero">
       <div class="st-hero-copy">
-        <div class="st-eyebrow">${icon("settings", 13)}<span>SETTINGS &amp; APPEARANCE STUDIO</span></div>
-        <h1>Profile, Theme Mode &amp; App Templates</h1>
-        <p>ตั้งค่าโปรไฟล์ผู้ใช้ของเครื่องนี้ สลับธีมมืด/ธีมสว่าง เลือกเทมเพลตดีไซน์ของทั้งแอป ปรับขนาดฟอนต์และความคมชัดในที่เดียว</p>
+        <div class="st-eyebrow">${icon("settings", 13)}<span>SETTINGS &amp; APPEARANCE</span></div>
+        <h1>${th ? "โปรไฟล์ ธีมมืด/สว่าง และเทมเพลตของแอป" : "Profile, Theme Mode &amp; App Templates"}</h1>
+        <p>${th ? "ตั้งค่าชื่อโปรไฟล์มุมซ้ายล่าง สลับธีมมืด/ธีมสว่าง เลือกสไตล์เทมเพลตของทั้งแอป ปรับขนาดฟอนต์ และตั้งค่าระบบทีม AI" : "Customize your local profile, switch Dark or Light mode, choose a whole-app design template, and configure AI workspace preferences."}</p>
       </div>
       <div class="st-hero-actions">
-        <button type="button" class="button primary" data-act="preview-template-desk">${icon("chat", 15)}<span>กลับไปหน้า Desk (${esc(currentTemplate.name)})</span></button>
-        <button type="button" class="button" data-act="reset-all-settings">${icon("refresh", 14)}<span>คืนค่าเริ่มต้น</span></button>
+        <button type="button" class="button primary" data-act="preview-template-desk">${icon("chat", 15)}<span>${th ? `กลับไปหน้า Desk (${esc(currentTemplate.name)})` : `Back to Desk (${esc(currentTemplate.name)})`}</span></button>
+        <button type="button" class="button" data-act="reset-all-settings">${icon("refresh", 14)}<span>${th ? "คืนค่าเริ่มต้น" : "Reset defaults"}</span></button>
       </div>
     </header>
 
@@ -396,18 +405,25 @@ export function settingsPage(state) {
       <div class="st-profile-left">
         <div class="st-profile-avatar"><b>${esc(initials)}</b></div>
         <div class="st-profile-meta">
-          <span class="st-sec-num">LOCAL OPERATOR PROFILE · โปรไฟล์มุมซ้ายล่าง</span>
+          <span class="st-sec-num">${th ? "LOCAL OPERATOR PROFILE · โปรไฟล์มุมซ้ายล่าง" : "LOCAL OPERATOR PROFILE"}</span>
           <strong>${esc(cfg.userName)}</strong>
           <small>${esc(cfg.userRole)} · ${cfg.themeMode === "light" ? "Light Mode" : "Dark Mode"} · ${esc(currentTemplate.name)}</small>
         </div>
       </div>
       <div class="st-profile-controls">
         <label class="st-profile-field">
-          <span>Display Name · ชื่อผู้ใช้เครื่องนี้</span>
-          <input type="text" value="${esc(cfg.userName)}" maxlength="36" data-change="set-user-name" placeholder="เช่น Sam, KJ">
+          <span>${th ? "Display Name · ชื่อผู้ใช้เครื่องนี้" : "Display Name"}</span>
+          <input type="text" value="${esc(cfg.userName)}" maxlength="36" data-change="set-user-name" placeholder="Enter your name">
         </label>
         <div class="st-name-chips" aria-label="Quick name presets">
           ${namePresets}
+        </div>
+        <div class="st-profile-field">
+          <span>${th ? "Language · ภาษา" : "Language"}</span>
+          <div class="st-seg-row">
+            <button type="button" class="st-seg-btn ${cfg.language === "en" ? "is-active" : ""}" data-act="set-language" data-id="en" aria-pressed="${cfg.language === "en"}">English</button>
+            <button type="button" class="st-seg-btn ${cfg.language === "th" ? "is-active" : ""}" data-act="set-language" data-id="th" aria-pressed="${cfg.language === "th"}">ไทย</button>
+          </div>
         </div>
       </div>
     </section>
@@ -416,8 +432,8 @@ export function settingsPage(state) {
       <div class="st-sec-head">
         <div>
           <span class="st-sec-num">01 / COLOR MODE</span>
-          <h2 id="st-sec-mode">Theme Mode · ธีมมืด / ธีมสว่าง / ตามระบบ</h2>
-          <p>เลือกโหมดสีหลักของแอปพลิเคชัน เปลี่ยนทั้ง Sidebar, Topbar, หน้า Desk, Task Board และหน้า Quotas ทันที</p>
+          <h2 id="st-sec-mode">${th ? "Theme Mode · ธีมมืด / ธีมสว่าง / ตามระบบ" : "Theme Mode"}</h2>
+          <p>${th ? "เปลี่ยนโหมดสีหลักทั้งแอปพลิเคชัน ตั้งแต่ Sidebar, Topbar, Desk, Task Board และ Quotas ทันที" : "Applies across the entire application — sidebar, topbar, Desk, Task Board, Sessions, and Quotas."}</p>
         </div>
       </div>
       <div class="st-mode-grid">
@@ -429,8 +445,8 @@ export function settingsPage(state) {
       <div class="st-sec-head">
         <div>
           <span class="st-sec-num">02 / UI TEMPLATE &amp; STYLE PRESET</span>
-          <h2 id="st-sec-tpl">Choose App Template · เลือกสไตล์และเทมเพลตดีไซน์ (6 แบบ)</h2>
-          <p>คลิกเลือกสไตล์ที่คุณชอบ — ระบบจะเปลี่ยนวัสดุพื้นผิว กรอบการ์ด มุมโค้ง และโครงสร้างหน้า Desk ของแอปทั้งหมดทันที (ใช้คู่กับธีมมืดหรือธีมสว่างก็ได้)</p>
+          <h2 id="st-sec-tpl">${th ? "Choose App Template · เลือกเทมเพลตดีไซน์ (6 แบบ)" : "Choose App Template (6 Styles)"}</h2>
+          <p>${th ? "คลิกเลือกสไตล์ที่ชอบเพื่อเปลี่ยนพื้นผิว กรอบการ์ด มุมโค้ง และเลย์เอาต์หน้า Desk ทันที (รองรับทั้งธีมมืดและธีมสว่าง)" : "Transforms surface materiality, borders, corner radius, and Desk layout across both Dark and Light modes."}</p>
         </div>
       </div>
       <div class="st-tpl-grid">
@@ -442,16 +458,16 @@ export function settingsPage(state) {
       <div class="st-sec-head">
         <div>
           <span class="st-sec-num">03 / ACCENT, CONTRAST &amp; FONT SIZE</span>
-          <h2 id="st-sec-visual">Accent Color, Text Contrast &amp; Font Scale · สีหลัก ความคมชัด และขนาดฟอนต์</h2>
-          <p>รวมการตั้งค่าขนาดตัวอักษร สีเน้น และความคมชัดไว้ที่นี่ทั้งหมด (แทนปุ่มปรับฟอนต์/ธีมด้านซ้ายล่างแบบเดิม)</p>
+          <h2 id="st-sec-visual">${th ? "สีหลัก ความคมชัด และขนาดตัวอักษร" : "Accent Color, Contrast &amp; Font Size"}</h2>
+          <p>${th ? "ปรับสีไฮไลต์ ความคมชัดของตัวอักษร และขนาดฟอนต์ของทุกหน้าไว้ในที่เดียว" : "Fine-tune highlight color, text contrast boost, and global typography scale."}</p>
         </div>
       </div>
 
       <div class="st-subgrid">
         <div class="st-box">
           <div class="st-box-head">
-            <strong>Accent Color · สีเน้นของแอป</strong>
-            <small>เปลี่ยนสีไฮไลต์หลัก ปุ่มสถานะ และกราฟ Token ทั้งแอป</small>
+            <strong>${th ? "Accent Color · สีเน้นของแอป" : "Accent Color"}</strong>
+            <small>${th ? "เปลี่ยนสีไฮไลต์หลัก ปุ่มสถานะ และกราฟทั้งแอป" : "Updates primary highlights, active borders, and usage charts."}</small>
           </div>
           <div class="st-accent-list">
             ${accentSwatches}
@@ -460,8 +476,8 @@ export function settingsPage(state) {
 
         <div class="st-box">
           <div class="st-box-head">
-            <strong>Text Contrast &amp; Legibility · ความคมชัดตัวอักษร</strong>
-            <small>โหมด High Contrast ช่วยให้ข้อความรองและตารางคมชัดอ่านง่ายขึ้น</small>
+            <strong>${th ? "Text Contrast · ความคมชัดตัวอักษร" : "Text Contrast &amp; Legibility"}</strong>
+            <small>${th ? "โหมด High Contrast ช่วยให้ข้อความรองและเส้นตารางอ่านชัดขึ้น" : "High Contrast prevents faded secondary text and faint borders."}</small>
           </div>
           <div class="st-choice-stack">
             ${contrastButtons}
@@ -470,8 +486,8 @@ export function settingsPage(state) {
 
         <div class="st-box">
           <div class="st-box-head">
-            <strong>Font Size &amp; UI Scale · ขนาดตัวอักษร</strong>
-            <small>ปรับขนาดฟอนต์และระยะห่างของข้อมูลในทุกหน้า</small>
+            <strong>${th ? "Font Size · ขนาดตัวอักษร" : "Font Size &amp; UI Scale"}</strong>
+            <small>${th ? "ปรับขนาดฟอนต์หลักที่ใช้ทั่วทั้งแอป" : "Adjust base reading and interface text size across all screens."}</small>
           </div>
           <div class="st-seg-row">
             ${densityButtons}
@@ -484,31 +500,31 @@ export function settingsPage(state) {
       <div class="st-sec-head">
         <div>
           <span class="st-sec-num">04 / AI TEAM &amp; QUOTA GUARD</span>
-          <h2 id="st-sec-ai">Collaboration, Board Skill &amp; Quota Alerts · ตั้งค่าระบบทีม AI</h2>
-          <p>กำหนดค่าเริ่มต้นสำหรับการทำงานร่วมกันของ AI 6 ค่าย และการแจ้งเตือนโควต้าบัญชี OAuth</p>
+          <h2 id="st-sec-ai">${th ? "ระบบทีม AI และการแจ้งเตือนโควต้า" : "Collaboration, Board Skill &amp; Quota Alerts"}</h2>
+          <p>${th ? "กำหนดค่าเริ่มต้นสำหรับการทำงานร่วมกันของ AI 6 ค่าย และเกณฑ์แจ้งเตือนโควต้า" : "Configure multi-agent skill installation, low-quota alerts, and default coding engine."}</p>
         </div>
       </div>
 
       <div class="st-subgrid">
         <div class="st-box">
           <div class="st-box-head">
-            <strong>Auto-Install Century Board Skill · ติดตั้ง Skill อัตโนมัติ</strong>
-            <small>สร้างไฟล์ .agents/skills/century-board/SKILL.md และ .claude/skills อัตโนมัติเมื่อเปิดโปรเจกต์</small>
+            <strong>${th ? "ติดตั้ง Board Skill อัตโนมัติ" : "Auto-Install Century Board Skill"}</strong>
+            <small>${th ? "เขียนไฟล์ .agents/skills และ .claude/skills อัตโนมัติเมื่อเปิดโปรเจกต์" : "Automatically writes .agents/skills and .claude/skills when adding a project."}</small>
           </div>
           <div class="st-seg-row">
             <button type="button" class="st-seg-btn ${cfg.autoInstallSkill ? "is-active" : ""}" data-act="set-auto-skill" data-id="true" aria-pressed="${cfg.autoInstallSkill}">
-              ${icon("check", 13)} Enabled · ติดตั้งอัตโนมัติ
+              ${icon("check", 13)} ${th ? "เปิดอัตโนมัติ" : "Enabled"}
             </button>
             <button type="button" class="st-seg-btn ${!cfg.autoInstallSkill ? "is-active" : ""}" data-act="set-auto-skill" data-id="false" aria-pressed="${!cfg.autoInstallSkill}">
-              Manual · ติดตั้งเองเมื่อต้องการ
+              ${th ? "ติดตั้งเอง" : "Manual"}
             </button>
           </div>
         </div>
 
         <div class="st-box">
           <div class="st-box-head">
-            <strong>Low-Quota Warning Threshold · เกณฑ์เตือนโควต้าใกล้หมด</strong>
-            <small>แจ้งเตือนบนแถบด้านบนและหน้า Quotas เมื่อโควต้า 5-hour เหลือต่ำกว่าเกณฑ์ที่ตั้งไว้</small>
+            <strong>${th ? "เกณฑ์เตือนโควต้าใกล้หมด" : "Low-Quota Warning Threshold"}</strong>
+            <small>${th ? "แจ้งเตือนเมื่อโควต้า 5-hour เหลือต่ำกว่าเกณฑ์ที่ตั้งไว้" : "Shows topbar and Quotas alert banner when 5-hour remaining quota drops below threshold."}</small>
           </div>
           <div class="st-seg-row">
             ${thresholdButtons}
@@ -517,8 +533,8 @@ export function settingsPage(state) {
 
         <div class="st-box">
           <div class="st-box-head">
-            <strong>Default AI Engine · ค่าย AI เริ่มต้น</strong>
-            <small>ค่าย AI ที่ถูกเลือกไว้เป็นค่าเริ่มต้นเมื่อกดสร้าง Session ใหม่</small>
+            <strong>${th ? "ค่าย AI เริ่มต้น" : "Default AI Engine"}</strong>
+            <small>${th ? "ค่าย AI ที่เลือกไว้ล่วงหน้าเมื่อกดสร้าง Session ใหม่" : "Pre-selected AI tool when opening the New Session dialog."}</small>
           </div>
           <div class="st-prov-list">
             ${providerButtons}

@@ -445,19 +445,26 @@ impl Controller {
             .filter(|s| ws["folderless"] != true && !s.trim().is_empty())
             .ok_or("Attach a folder to this project before reopening its terminal.")?;
         let cwd = checked_directory(path)?;
-        let run = field(&session, "runId")?;
+        let old_run = field(&session, "runId")?;
         let mode = field(&session, "mode")?;
         let provider = field(&session, "provider")?;
-        let sink = self.sink(id, run);
-        let started = if mode == "managed" {
-            self.runtime.start(id, run, &cwd, &self.db, sink.clone())
+        let (active_run, started) = if mode == "managed" {
+            let _ = self.runtime.stop(id, old_run);
+            let restarted = self.store.apply("session.restart", json!({"sessionId": id}))?;
+            let new_run = field(&restarted, "runId")?.to_owned();
+            let sink = self.sink(id, &new_run);
+            let res = self.runtime.start(id, &new_run, &cwd, &self.db, sink.clone());
+            (new_run, res)
         } else if matches!(provider, "Claude" | "Grok" | "Agy" | "OpenCode" | "Pi" | "Codex") {
             let exe = crate::store::local_usage::find_native_executable(provider)?;
-            self.launch_native(exe, &cwd, id, run, sink.clone())
+            let sink = self.sink(id, old_run);
+            let res = self.launch_native(exe, &cwd, id, old_run, sink.clone());
+            (old_run.to_owned(), res)
         } else {
             return Err(format!("Cannot automatically launch a terminal for {provider}."));
         };
         if let Err(error) = started {
+            let sink = self.sink(id, &active_run);
             sink(RunEvent::Text {
                 role: "system".into(),
                 body: error.clone(),

@@ -110,10 +110,7 @@ function createDock() {
   cancelEnd.addEventListener("click", () => { confirming = false; controls(); });
   end.addEventListener("click", () => {
     if (!selected || selected.closing) return;
-    if (confirming || selected.exited || selected.failed) { void closeTab(selected); return; }
-    confirming = true;
-    controls();
-    cancelEnd.focus();
+    void closeTab(selected);
   });
   restart.addEventListener("click", async () => {
     const old = selected;

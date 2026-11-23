@@ -174,7 +174,7 @@ export function rail(s) {
   const here = global ? owner : owner.filter(item=>item.project.id===s.workspaceId);
   const running = roster.filter(person=>["working","starting"].includes(person.status));
   const queueGroup = (label,list) => list.length ? '<details class="rail-queue-group"><summary>'+esc(label)+'<small>'+list.length+'</small></summary>'+list.slice(0,4).join("")+'</details>' : "";
-  const queue = queueGroup("In progress", running.map(person=>btn(person.name,"session",{id:person.id,cls:"rail-queue-row",glyph:"waves",title:person.name})))+
+  const queue = queueGroup("Active agents", running.map(person=>btn(person.name,"session",{id:person.id,cls:"rail-queue-row",glyph:"waves",title:person.name})))+
     queueGroup("Waiting for you",here.map(item=>btn(item.row.label,item.kind==="approval"?"request":"input",{id:item.row.id,cls:"rail-queue-row needs",glyph:"ask",title:item.row.label})));
   const participants = s.view === "desk" && s.taskId ? taskGroups(s).get(s.taskId) || [] : [];
   const presence = participants.slice(0,3).map(person => {
@@ -198,7 +198,7 @@ export function rail(s) {
       "</button>" + (global && real.length ? '<div class="rail-projects" aria-label="Project shortcuts">' + real.slice(0,4).map(project =>
         btn(project.name, "switch-workspace", {id:project.id,cls:"rail-project",glyph:project.folderless ? "stack" : "folder",title:project.name})).join("") + '</div>' : ''),
     nav: (() => {
-      const secondaryIds = new Set(["quotas", "costs", "tokens"]);
+      const secondaryIds = new Set([]);
       const visible = Object.entries(names).filter(([id]) => id !== "settings" && id !== "examples" && (!global || ["desk","projects","inbox","quotas","costs","tokens"].includes(id)));
       const renderItem = ([id, [name, glyph]]) =>
         '<button data-act="nav" data-view="' +
@@ -484,13 +484,14 @@ export function sessionsPage(s) {
       cls:"button review-button", id:r.id, tail:"right",
     })}</div>`).join("");
   const boardMessages = `<aside class="console-board" id="session-board-messages" aria-label="Board messages for this session">${sessionBoardRows(s, chosen)}</aside>`;
-  const composer = managed ? `<form class="composer live-composer" data-form="prompt"
+  const composer = managed && !isStopped ? `<form class="composer live-composer" data-form="prompt"
     data-session="${esc(chosen.id)}" data-run="${esc(chosen.runId)}">
     <label class="sr-only" for="prompt">Message this run</label>
     <textarea id="prompt" name="text" rows="2" required maxlength="16000" data-draft="prompt-${esc(chosen.runId)}"
       placeholder="${canSend ? "Message this run…" : "This run is " + esc(stateName.toLowerCase()) + "."}"></textarea>
     <div class="compose-foot"><small>Ctrl + Enter to send</small>
-    <button class="button primary compact" ${canSend ? "" : "disabled"}>${icon("send",14)}Send</button></div></form>` : "";
+    <button class="button primary compact" ${canSend ? "" : "disabled"}>${icon("send",14)}Send</button></div></form>`
+    : managed && isStopped ? `<div class="stopped-composer-note"><span>This managed run is stopped. Click <strong>Restart run</strong> above to resume.</span></div>` : "";
   return `<div class="console-page">
     <header class="console-identity">
       <div class="console-portrait">${avatar(chosen.provider, "hero-terminal")}</div>
@@ -500,11 +501,12 @@ export function sessionsPage(s) {
         <div class="console-context">${taskLine}
           <span class="console-path" title="${esc(w?.path)}">${icon("folder",14)}<span>${esc(w?.path)}</span></span></div>
       </div><div class="console-actions">${switcher}
+      ${btn("New session", "new-session", {cls: "button", glyph: "plus", title: "Add another AI session to this workspace"})}
       ${canLaunchTerm ? btn("Group chat", "open-group-chat", {id: w.id, cls: "button primary", glyph: "chat", title: "Open shared team chat with all sessions in this workspace"}) : ""}
       ${canReopen && managed ? btn("Restart run", "reopen-session", {id: chosen.id, cls: "button", glyph: "refresh"}) : ""}
       ${canLaunchTerm && managed ? btn("In-App Terminal", "workspace-terminal", {id: w.id, cls: "button", glyph: "terminal"}) : ""}
       ${task ? btn("Copy agent brief", "copy-task-brief", {id: task.id, cls: "button", glyph: "copy", title: "Copy kickoff brief for " + chosen.name, attrs: 'data-session="'+esc(chosen.id)+'"'}) : ""}
-      ${canLaunchTerm ? btn("Install board skill", "install-board-skill", {id: w.id, cls: "button", glyph: "guide", title: "Install century-board SKILL.md into .agents/skills and .claude/skills"}) : ""}
+      ${canLaunchTerm ? btn("Install board skill", "install-board-skill", {id: w.id, cls: "button", glyph: "guide", title: "Install or update century-board SKILL.md in .agents/skills and .claude/skills"}) : ""}
       ${btn("Board connection", "session-connection", {id: chosen.id, cls: "button", glyph: "link"})}
       ${canStop ? btn("Stop run", "stop-session", {id:chosen.id,cls:"text-button",glyph:"stop"}) : ""}</div>
     </header>
@@ -515,6 +517,24 @@ export function sessionsPage(s) {
       <div id="logs" class="log-list" data-scroll="log-${esc(chosen.id)}"></div>${composer}
     </section>${boardMessages}</div></div>`;
 }
+function formatLogBody(role, body) {
+  const text = String(body || "");
+  if (role === "user" && text.startsWith("Century task board delivered a")) {
+    const match = text.match(/\{[^\n]*\}/);
+    if (match) {
+      try {
+        const parsed = JSON.parse(match[0]);
+        if (parsed && typeof parsed.body === "string") {
+          const sender = parsed.author || "Group Chat";
+          const kind = parsed.kind || "message";
+          return `<div class="log-board-delivery"><span class="log-delivery-tag">Group Chat · ${esc(sender)} (${esc(kind)})</span>${inlineMarkdown(parsed.body)}</div>`;
+        }
+      } catch {}
+    }
+  }
+  return role === "agent" || role === "user" ? inlineMarkdown(text) : "<pre>" + esc(text) + "</pre>";
+}
+
 export function logRows(s) {
   if (s.logFor !== s.sessionId)
     return '<div class="empty compact-empty">Loading session activity…</div>';
@@ -529,7 +549,7 @@ export function logRows(s) {
     return `<div class="log-row ${speaker ? "log-message" : "log-event"}">
       <span class="log-mark" aria-hidden="true">${icon(speaker ? (role === "user" ? "send" : "prompt") : "terminal", 14)}</span>
       <div class="log-entry"><div class="log-meta"><strong>${esc(role)}</strong><time>${esc(time(row.createdAt))}</time>${read}</div>
-      ${speaker ? inlineMarkdown(row.body) : '<pre>' + esc(row.body) + '</pre>'}
+      ${formatLogBody(role, row.body)}
       ${row.hasMore ? btn("Continue reading","read-log",{cls:"text-button reading-continuation",id:row.seq,tail:"right"}) : ""}</div></div>`;
   }).join("");
 }
@@ -639,6 +659,12 @@ export function drawer(s, t) {
     '<div class="sheet-scroll" data-scroll="task-'+esc(t.id)+'" data-follow="off" tabindex="-1" aria-label="Read task messages">'+
     '<div id="wb-current"'+(s.deskMode==="workbench"?'':' hidden')+'></div><div class="desk-document"'+(s.deskMode==="workbench"?' hidden':'')+'><div class="desk-kicker">'+esc(project?.sample?"Sample workspace":project?.name||"Workspace")+' <span> / </span> '+stageName(t.stage,workflow)+'</div>'+
     '<div class="drawer-title"><h2 id="desk-title" tabindex="-1">'+esc(t.title)+'</h2></div>'+
+    (members.length ? '<div class="desk-roster-bar" aria-label="Session delivery status">'+members.map(person => {
+      const modeHint = person.mode === "managed" ? "Auto-delivered in Century" : "External / terminal — sync via board or In-App Terminal";
+      return '<button type="button" class="desk-roster-chip" data-act="session" data-id="'+esc(person.id)+'" title="'+esc(person.name + ' · ' + modeHint)+'">'+
+        avatar(person.provider,"tiny")+'<strong>'+esc(person.name)+'</strong>'+statusPill(person.status,active.get(person.id))+
+        '<small>'+esc(person.mode === "managed" ? "Auto" : "Terminal")+'</small></button>';
+    }).join("")+'</div>' : "")+
     inlineTaskFigure(s,t,members,workflow)+
     '<div class="thread-head">'+icon("chat",15)+'<h3>Messages</h3></div><div id="thread"></div></div></div><div id="steps-capsule"></div>'+taskComposer(s,t,roster)+'<div id="composer-meter"></div></section>'+
     (open?divider("context"):"")+'<aside class="desk-inspector" aria-label="Task context"'+(open?'':' hidden')+'><nav class="desk-tabs" aria-label="Context panel">'+tabs+'</nav>'+

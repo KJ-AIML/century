@@ -272,12 +272,12 @@ export function dialogContent(s) {
     const choices = [
       ["managed", "In Century"],
       ["native", "Native terminal"],
-      ["linked", "Link existing"],
+      ["linked", "Track external"],
     ];
     const descriptions = {
-      managed: "Run Codex here with a transcript and approval inbox.",
-      native: "Open Agy, Claude, OpenCode, Pi, or Grok in its own terminal in this checkout.",
-      linked: "Track an existing session by its terminal or IDE location.",
+      managed: "Runs Codex directly inside Century with live Group Chat delivery, transcript, and approval inbox. For other CLIs, use Native terminal or In-App Terminal.",
+      native: "Launches Agy, Claude, OpenCode, Pi, or Grok in a board-connected terminal in this folder (or open In-App Terminal from Desk to run any CLI inside Century).",
+      linked: "Tracks an already-open terminal or IDE window (manual board sync via century-board commands; does not auto-receive prompts until connected).",
       sample:
         "This session belongs to the sample workspace. Open a local folder to run an installed tool.",
     };

@@ -73,6 +73,8 @@ function collectTelemetry(s) {
  * instant Multi-Agent Group Chat launcher!
  */
 function renderActiveWorkspaceHub(s, t) {
+  const cfg = s.settings || readSettings();
+  const th = cfg.language === "th";
   const ws = t.currentWs;
   const canTerm = Boolean(ws.path && !ws.sample && !ws.folderless);
   const sessionsHtml = t.wsSessions.length
@@ -80,7 +82,7 @@ function renderActiveWorkspaceHub(s, t) {
         const isStopped = ["stopped", "failed", "offline"].includes(sess.status);
         const modeLabel = sess.mode === "managed" ? "In Century" : "External terminal";
         const reopenBtn = canTerm && (sess.mode === "linked" || isStopped)
-          ? `<button type="button" class="button compact" data-act="reopen-session" data-id="${esc(sess.id)}" title="Reopen terminal for ${esc(sess.name)}">${icon("refresh", 12)}<span>${sess.mode === "managed" ? "Restart" : "Reopen terminal"}</span></button>`
+          ? `<button type="button" class="button compact" data-act="reopen-session" data-id="${esc(sess.id)}" title="Reopen terminal for ${esc(sess.name)}">${icon("refresh", 12)}<span>${sess.mode === "managed" ? "Restart run" : "Reopen terminal"}</span></button>`
           : "";
         return `<div class="ws-hub-session">
           <button type="button" class="ws-hub-session-main" data-act="session" data-id="${esc(sess.id)}">
@@ -98,13 +100,15 @@ function renderActiveWorkspaceHub(s, t) {
         </div>`;
       }).join("")
     : `<div class="ws-hub-empty">
-        <p>ยังไม่มี Session ในโปรเจกต์ <strong>${esc(ws.name)}</strong> — กด <strong>New session</strong> เพื่อเปิดตัว AI เช่น Agy, Claude, Codex, OpenCode, Pi หรือ Grok</p>
+        <p>${th
+          ? `ยังไม่มี Session ในโปรเจกต์ <strong>${esc(ws.name)}</strong> — กด <strong>New session</strong> เพื่อเปิดตัว AI เช่น Agy, Claude, Codex, OpenCode, Pi หรือ Grok`
+          : `No AI sessions in <strong>${esc(ws.name)}</strong> yet — click <strong>New session</strong> to launch Codex in Century or connect Agy, Claude, OpenCode, Pi, and Grok.`}</p>
       </div>`;
 
   const tasksHtml = t.openTasks.length
     ? `<div class="ws-hub-block">
         <div class="ws-hub-block-head">
-          <span>Shared Rooms &amp; Tasks (${t.openTasks.length})</span>
+          <span>${th ? `ห้องแชทรวมและงาน (${t.openTasks.length})` : `Shared Rooms & Tasks (${t.openTasks.length})`}</span>
           <button type="button" class="text-button" data-act="new-task">${icon("plus", 13)}New task</button>
         </div>
         <div class="ws-hub-task-list">
@@ -120,8 +124,12 @@ function renderActiveWorkspaceHub(s, t) {
 
   const memberNames = t.wsSessions.map(x => x.name).join(", ");
   const chatHint = t.wsSessions.length
-    ? `พิมพ์สั่งงานด้านล่างเพื่อเปิดห้องแชทรวมทันที (ระบบจะดึง ${memberNames} เข้าห้องแชทรวมให้อัตโนมัติ)`
-    : "พิมพ์ข้อความเพื่อเริ่มห้องแชทรวมของโปรเจกต์นี้ (เพิ่ม AI Session ทีหลังได้ตลอด)";
+    ? (th
+        ? `พิมพ์สั่งงานด้านล่างเพื่อเปิดห้องแชทรวมทันที (ระบบจะดึง ${memberNames} เข้าห้องแชทรวมให้อัตโนมัติ)`
+        : `Write a message to start a shared group chat with ${memberNames} automatically joined…`)
+    : (th
+        ? "พิมพ์ข้อความเพื่อเริ่มห้องแชทรวมของโปรเจกต์นี้ (เพิ่ม AI Session ทีหลังได้ตลอด)"
+        : "Write a message to start this project's shared group chat (you can add AI sessions anytime)…");
 
   return `<section class="ws-hub" aria-label="${esc(ws.name)} workspace desk">
     <header class="ws-hub-head">
@@ -131,7 +139,7 @@ function renderActiveWorkspaceHub(s, t) {
         <p class="ws-hub-path">${esc(ws.path || "No local folder attached")}</p>
       </div>
       <div class="ws-hub-actions">
-        <button type="button" class="button primary" data-act="open-group-chat" data-id="${esc(ws.id)}">${icon("chat", 15)}<span>Open Group Chat · ห้องแชทรวม</span></button>
+        <button type="button" class="button primary" data-act="open-group-chat" data-id="${esc(ws.id)}">${icon("chat", 15)}<span>${th ? "Open Group Chat · ห้องแชทรวม" : "Open Group Chat"}</span></button>
         <button type="button" class="button" data-act="new-session">${icon("plus", 14)}<span>New session</span></button>
         ${canTerm ? `<button type="button" class="button" data-act="workspace-terminal" data-id="${esc(ws.id)}">${icon("terminal", 14)}<span>In-App Terminal</span></button>` : ""}
         <button type="button" class="button" data-act="new-task">${icon("card", 14)}<span>New task</span></button>
@@ -140,12 +148,12 @@ function renderActiveWorkspaceHub(s, t) {
 
     <form class="ws-hub-composer" data-form="group-chat" data-project="${esc(ws.id)}">
       <div class="ws-hub-composer-head">
-        <strong>${icon("chat", 15)}<span>Team Group Chat · ห้องแชทรวมทุก Session ใน ${esc(ws.name)}</span></strong>
+        <strong>${icon("chat", 15)}<span>${th ? `Team Group Chat · ห้องแชทรวมทุก Session ใน ${esc(ws.name)}` : `Team Group Chat · ${esc(ws.name)}`}</span></strong>
         <small>${t.wsSessions.length} ${t.wsSessions.length === 1 ? "session" : "sessions"} ready to join</small>
       </div>
       <textarea name="body" rows="2" required maxlength="12000" placeholder="${esc(chatHint)}"></textarea>
       <div class="ws-hub-composer-foot">
-        <span class="ws-hub-composer-tip">ข้อความแรกจะสร้างห้องแชทรวมและเชื่อมทุก Session ในโปรเจกต์นี้เข้าด้วยกันอัตโนมัติ</span>
+        <span class="ws-hub-composer-tip">${th ? "ข้อความแรกจะสร้างห้องแชทรวมและเชื่อมทุก Session ในโปรเจกต์นี้เข้าด้วยกันอัตโนมัติ" : "Your first post creates a shared group chat and joins all sessions in this workspace automatically."}</span>
         <button type="submit" class="button primary compact">${icon("send", 13)}<span>Start Group Chat</span></button>
       </div>
     </form>

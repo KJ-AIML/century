@@ -99,7 +99,7 @@ const state = {
   systemReduced: reducedMotion.matches,
   onboardVariant: new URLSearchParams(location.search).get("__variant") || saved.onboardVariant || "solid-glass",
   hideOnboardPicker: false,
-  showOnboarding: false,
+  showOnboarding: true,
 };
 const contextByWidth = {wide:true,narrow:false};
 compactRail.addEventListener("change", ({ matches }) => {
@@ -125,6 +125,9 @@ applySettingsToDom(state);
 $("appearance")?.addEventListener("change", () => {
   state.settings = readSettings();
   if (state.loaded) paint();
+});
+document.querySelector("details.rail-group")?.addEventListener("toggle", (e) => {
+  if (e.isTrusted) e.currentTarget.dataset.userToggled = "1";
 });
 function setMotionPreference() {
   document.documentElement.dataset.motion = state.motionOff || state.systemReduced ? "off" : "on";
@@ -347,6 +350,10 @@ function paint() {
   patch($("workspace-switch"), nav.ws);
   patch($("nav"), nav.nav);
   patch($("rail-sessions"), nav.peers);
+  const sessGroup = $("rail-sessions")?.closest("details.rail-group");
+  if (sessGroup && sessions(state).length > 0 && !sessGroup.dataset.userToggled) {
+    sessGroup.open = true;
+  }
   patch($("rail-tasks"), nav.cards);
   patch($("rail-queue"), nav.queue);
   patch($("crumbs"), nav.crumbs);
@@ -518,7 +525,7 @@ function switchWorkspace(id, view = "desk") {
   const origin = deskOrigin();
   if (state.workspaceId !== id) state.boardFilter = "all";
   state.allowSample = Boolean(target.sample);
-  state.showOnboarding = false;
+  state.showOnboarding = true;
   state.workspaceId = id;
   state.sessionId = "";
   state.logFor = "";
@@ -626,7 +633,7 @@ function startSession(projectId) {
   if (!project) { openDialog({type:"project-target"}); return; }
   if (isGlobal(state) || state.workspaceId !== project.id) switchWorkspace(project.id);
   clearDrafts("new-session-task","new-session-name","new-session-locator");
-  const defaultMode = project.folderless ? "linked" : (state.defaultProvider && state.defaultProvider !== "Codex" ? "native" : "managed");
+  const defaultMode = project.folderless ? "linked" : "managed";
   openDialog({type:"new-session",mode:defaultMode});
 }
 function showRequestProject(projectId) {
@@ -694,6 +701,13 @@ async function copiedContext(taskId) {
 async function act(button) {
   const { act: action, id, view } = button.dataset;
   if(workbench.handles(action) && await workbench.action(button))return;
+  if (action === "set-language" && ["en", "th"].includes(id)) {
+    const next = saveSettings({ language: id });
+    applySettingsToDom(state, next);
+    paint();
+    announce(id === "th" ? "เปลี่ยนภาษาเป็น ภาษาไทย แล้ว" : "Language switched to English.");
+    return;
+  }
   if (action === "set-user-name-preset" && id) {
     const next = saveSettings({ userName: id });
     applySettingsToDom(state, next);
@@ -773,7 +787,7 @@ async function act(button) {
     return;
   }
   if (action === "preview-template-desk") {
-    state.showOnboarding = false;
+    state.showOnboarding = true;
     navigate("desk");
     return;
   }
@@ -879,7 +893,10 @@ async function act(button) {
     return;
   }
   if (action === "nav") {
-    state.showOnboarding = false;
+    if (view === "desk") {
+      state.showOnboarding = true;
+      closeSheet();
+    }
     navigate(view);
     return;
   }
@@ -915,7 +932,9 @@ async function act(button) {
       state.workspaceId = origin.workspaceId;
       state.sessionId = origin.sessionId;
     }
-    navigate(origin?.view || "board", {inboxGlobal:origin?.inboxGlobal});
+    const dest = origin?.view && origin.view !== "projects" ? origin.view : "desk";
+    if (dest === "desk") state.showOnboarding = true;
+    navigate(dest, {inboxGlobal:origin?.inboxGlobal});
     return;
   }
   if (action === "toggle-rail") {
@@ -1056,9 +1075,10 @@ async function act(button) {
   }
   await locked([action,button.dataset.task || "",button.dataset.session || "",id || ""].join(":"), button, async () => {
     if (action === "reopen-session") {
+      const targetSess = state.data.sessions.find(x => x.id === id);
       await invoke("session.reopen", { sessionId: id });
       await refresh();
-      announce("Terminal reopened and connected to Century board.");
+      announce(targetSess?.mode === "managed" ? "Managed run restarted." : "Terminal reopened and connected to Century board.");
       return;
     }
     if (action === "open-group-chat") {

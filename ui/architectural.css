@@ -4837,6 +4837,63 @@ html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="pi"] .terminal-q
   display: none;
 }
 
+/* Group Chat Live Per-Agent Roster Strip & Clean Transcript Delivery Badges */
+.desk-roster-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+.desk-roster-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--desk-edge);
+  background: var(--desk-well);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.desk-roster-chip:hover {
+  border-color: var(--line-hi);
+  background: var(--surface2, var(--desk-mist));
+}
+.desk-roster-chip small {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
+  padding-left: 4px;
+  border-left: 1px solid var(--desk-edge);
+}
+.log-board-delivery {
+  display: grid;
+  gap: 6px;
+}
+.log-delivery-tag {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, var(--desk-well));
+  border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--desk-edge));
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+.stopped-composer-note {
+  padding: 12px 16px;
+  border-top: 1px solid var(--desk-edge);
+  background: var(--desk-well);
+  font-size: 12.5px;
+  color: var(--soft);
+  text-align: center;
+}
+
 
 
 

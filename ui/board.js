@@ -6,7 +6,7 @@ function memberStrip(members, taskId, attention) {
   return '<div class="board-members" aria-label="Participating sessions">' + members.map(peer => {
     const {state,label} = sessionSignal(peer,attention.get(peer.id));
     let status = label;
-    if (state === "working" && peer.taskId !== taskId) status = peer.taskId ? "Working on another task" : "Session working · task unknown";
+    if (state === "working" && peer.taskId !== taskId) status = peer.taskId ? "Working on another task" : "Working in workspace";
     return `<button type="button" data-act="session" data-id="${esc(peer.id)}" class="board-member" title="${esc(peer.name + " · " + status)}">
       ${avatar(peer.provider,"tiny")}<span><strong>${esc(peer.name)}</strong><small>${sessionMark(state)}${esc(status)}</small></span></button>`;
   }).join("") + '</div>';

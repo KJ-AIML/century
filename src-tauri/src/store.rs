@@ -232,6 +232,7 @@ impl Store {
             "handoff.finish" => handoff::finish(&tx, p)?,
             "message.post" => post_message(&tx, p)?,
             "session.create" => create_session(&tx, p)?,
+            "session.restart" => restart_session(&tx, p)?,
             "session.get" => by_id(&tx, SESSIONS, required(p, "sessionId", 160)?)?,
             "session.status" => update_status(&tx, p)?,
             "session.logs" => reader::logs(&tx, p)?,
@@ -575,6 +576,24 @@ fn create_session(db: &Connection, p: &Value) -> Result<Value> {
         collaboration::join(db, task, &id)?;
     }
     by_id(db, SESSIONS, &id)
+}
+
+fn restart_session(db: &Connection, p: &Value) -> Result<Value> {
+    let id = required(p, "sessionId", 160)?;
+    let current = by_id(db, SESSIONS, id)?;
+    let old_run = field(&current, "runId");
+    expire_requests(db, id, old_run)?;
+    let next_run = new_id();
+    let status = if current["mode"] == "managed" {
+        "starting"
+    } else {
+        "connected"
+    };
+    db.execute(
+        "UPDATE sessions SET run_id=?2, status=?3, updated_at=?4 WHERE id=?1",
+        params![id, next_run, status, now()],
+    )?;
+    by_id(db, SESSIONS, id)
 }
 
 fn bound_session(db: &Connection, p: &Value) -> Result<Value> {
