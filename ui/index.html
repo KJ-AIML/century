@@ -60,7 +60,6 @@
         <div id="crumbs" class="crumbs" data-tauri-drag-region></div>
         <div class="title-drag" data-tauri-drag-region></div>
         <div id="quota-strip"></div>
-        <button type="button" class="icon-button top-settings-btn" data-act="nav" data-view="settings" title="Settings &amp; Themes · ตั้งค่าธีมและเทมเพลต (Ctrl+,)" aria-label="Settings and themes"><span data-icon="settings"></span></button>
         <div id="desk-presence" class="desk-presence" role="group" aria-label="Sessions on this task"></div>
         <button type="button" class="search-trigger" data-act="search" title="Find a project, task, session or request">
           <span data-icon="search"></span><span>Search Century</span><kbd>Ctrl K</kbd>
@@ -88,19 +87,14 @@
               <span class="icon-slot" data-icon="folder-plus"></span> Open
               workspace
             </button>
-            <div class="rail-prefs">
-              <label class="rail-appearance" for="app-text-size" title="Text size">
-                <span class="type-icon" aria-hidden="true">Aa</span><span class="sr-only">Text size</span>
-                <select id="app-text-size" data-change="reader-size" aria-label="Text size"></select>
-              </label>
-              <label class="rail-appearance" for="appearance" title="Appearance">
-                <span data-icon="appearance"></span><span class="sr-only">Appearance</span>
-                <select id="appearance" name="appearance" aria-label="Appearance">
-                  <option value="dark">Dark</option>
-                  <option value="light">Light</option>
-                  <option value="system">System</option>
-                </select>
-              </label>
+            <div id="rail-profile"></div>
+            <div class="rail-prefs" hidden aria-hidden="true">
+              <select id="app-text-size" data-change="reader-size" aria-label="Text size" tabindex="-1"></select>
+              <select id="appearance" name="appearance" aria-label="Appearance" tabindex="-1">
+                <option value="dark">Dark</option>
+                <option value="light">Light</option>
+                <option value="system">System</option>
+              </select>
             </div>
           </div>
         </div>

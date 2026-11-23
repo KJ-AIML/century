@@ -199,7 +199,7 @@ export function rail(s) {
         btn(project.name, "switch-workspace", {id:project.id,cls:"rail-project",glyph:project.folderless ? "stack" : "folder",title:project.name})).join("") + '</div>' : ''),
     nav: (() => {
       const secondaryIds = new Set(["examples", "quotas", "costs", "tokens"]);
-      const visible = Object.entries(names).filter(([id]) => !global || ["desk","projects","inbox","settings","examples","quotas","costs","tokens"].includes(id));
+      const visible = Object.entries(names).filter(([id]) => id !== "settings" && (!global || ["desk","projects","inbox","examples","quotas","costs","tokens"].includes(id)));
       const renderItem = ([id, [name, glyph]]) =>
         '<button data-act="nav" data-view="' +
         id +

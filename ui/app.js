@@ -1,6 +1,6 @@
 import { icon, esc, avatar, approvalOrigin, projectStages } from "./visuals.js";
 import { ONBOARD_VARIANTS, renderOnboardingDesk } from "./onboard-variants.js";
-import { settingsPage, readSettings, saveSettings, resetSettings, applySettingsToDom, UI_TEMPLATES, ACCENT_COLORS } from "./settings.js";
+import { settingsPage, readSettings, saveSettings, resetSettings, applySettingsToDom, renderRailProfile, UI_TEMPLATES, ACCENT_COLORS } from "./settings.js";
 import { messageSubmission, newProjectSubmission, newTaskSubmission } from "./forms.js";
 import { projects, isGlobal, realProjects } from "./portfolio.js";
 import { examples, exampleIds } from "./examples.js";
@@ -351,6 +351,7 @@ function paint() {
   patch($("rail-queue"), nav.queue);
   patch($("crumbs"), nav.crumbs);
   patch($("desk-presence"), nav.presence);
+  patch($("rail-profile"), renderRailProfile(state));
   if (!workspace(state) && !isGlobal(state) && !["desk","quotas","costs","tokens","settings"].includes(state.view)) state.view = "projects";
   const viewChanged = document.body.dataset.screen !== state.view;
   document.body.dataset.screen = state.view;
@@ -692,6 +693,13 @@ async function copiedContext(taskId) {
 async function act(button) {
   const { act: action, id, view } = button.dataset;
   if(workbench.handles(action) && await workbench.action(button))return;
+  if (action === "set-user-name-preset" && id) {
+    const next = saveSettings({ userName: id });
+    applySettingsToDom(state, next);
+    paint();
+    announce(`Profile name updated to ${id}.`);
+    return;
+  }
   if (action === "set-theme-mode" && ["dark", "light", "system"].includes(id)) {
     const next = saveSettings({ themeMode: id });
     applySettingsToDom(state, next);
@@ -1212,6 +1220,14 @@ document.addEventListener("change", (e) => {
     paint();
     return;
   }
+  if (el.dataset.change === "set-user-name") {
+    const val = (el.value || "").trim() || "Sam";
+    const next = saveSettings({ userName: val });
+    applySettingsToDom(state, next);
+    paint();
+    announce(`Profile name updated to ${val}.`);
+    return;
+  }
   if (el.dataset.change === "reader-size") {
     applyReadingSize(el.value);
     saveView();
@@ -1504,41 +1520,6 @@ document.addEventListener("keydown", (e) => {
           Math.min(buttons.length - 1, cur + (e.key === "ArrowDown" ? 1 : -1)),
         )
       ].focus();
-    }
-  }
-  if (
-    state.view === "desk" &&
-    !state.taskId &&
-    !state.dialog &&
-    !e.defaultPrevented &&
-    !e.ctrlKey &&
-    !e.altKey &&
-    !e.metaKey &&
-    !["INPUT", "TEXTAREA", "SELECT"].includes(e.target?.tagName) &&
-    !e.target?.isContentEditable
-  ) {
-    if (e.key === "h" || e.key === "H") {
-      e.preventDefault();
-      state.hideOnboardPicker = !state.hideOnboardPicker;
-      paint();
-      return;
-    }
-    if (["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft"].includes(e.key)) {
-      e.preventDefault();
-      const idx = Math.max(0, ONBOARD_VARIANTS.findIndex(v => v.id === state.onboardVariant));
-      const step = (e.key === "ArrowDown" || e.key === "ArrowRight") ? 1 : -1;
-      const next = ONBOARD_VARIANTS[(idx + step + ONBOARD_VARIANTS.length) % ONBOARD_VARIANTS.length];
-      state.onboardVariant = next.id;
-      const cfg = saveSettings({ uiTemplate: next.id });
-      applySettingsToDom(state, cfg);
-      try {
-        const u = new URL(location.href);
-        u.searchParams.set("__variant", next.id);
-        history.replaceState({}, "", u);
-      } catch {}
-      saveView();
-      paint();
-      return;
     }
   }
   if (e.key === "Escape") closeRail();

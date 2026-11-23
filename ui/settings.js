@@ -58,6 +58,8 @@ export const ACCENT_COLORS = [
 ];
 
 const DEFAULTS = {
+  userName: "Sam",
+  userRole: "Local Studio · This PC",
   themeMode: "dark",
   uiTemplate: "solid-glass",
   accentColor: "orange",
@@ -79,6 +81,8 @@ export function readSettings() {
     if (["dark", "light", "system"].includes(savedApp)) appearance = savedApp;
   } catch {}
   return {
+    userName: typeof parsed.userName === "string" && parsed.userName.trim() ? parsed.userName.trim().slice(0, 40) : DEFAULTS.userName,
+    userRole: typeof parsed.userRole === "string" && parsed.userRole.trim() ? parsed.userRole.trim().slice(0, 50) : DEFAULTS.userRole,
     themeMode: ["dark", "light", "system"].includes(appearance) ? appearance : DEFAULTS.themeMode,
     uiTemplate: UI_TEMPLATES.some((t) => t.id === parsed.uiTemplate) ? parsed.uiTemplate : DEFAULTS.uiTemplate,
     accentColor: ACCENT_COLORS.some((c) => c.id === parsed.accentColor) ? parsed.accentColor : DEFAULTS.accentColor,
@@ -118,7 +122,6 @@ export function applySettingsToDom(state, customSettings = null) {
   const cfg = customSettings || readSettings();
   const root = document.documentElement;
 
-  // 1. Sync Dark / Light / System color mode
   const picker = document.getElementById("appearance");
   if (picker && picker.value !== cfg.themeMode) {
     picker.value = cfg.themeMode;
@@ -131,13 +134,11 @@ export function applySettingsToDom(state, customSettings = null) {
     }
   }
 
-  // 2. Sync App-Wide UI Template, Accent Color, Contrast Mode & UI Density
   root.dataset.uiTemplate = cfg.uiTemplate;
   root.dataset.accentColor = cfg.accentColor;
   root.dataset.contrastMode = cfg.contrastMode;
   root.dataset.uiDensity = cfg.uiDensity;
 
-  // 3. Keep state synchronized so Desk, Quotas & New Project forms use active settings
   if (state) {
     state.settings = cfg;
     state.onboardVariant = cfg.uiTemplate;
@@ -146,6 +147,33 @@ export function applySettingsToDom(state, customSettings = null) {
     state.defaultProvider = cfg.defaultProvider;
   }
   return cfg;
+}
+
+function userInitials(name = "") {
+  const clean = String(name || "S").trim();
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return clean.slice(0, 2).toUpperCase() || "S";
+}
+
+export function renderRailProfile(state) {
+  const cfg = state?.settings || readSettings();
+  const isCurrent = state?.view === "settings";
+  const tpl = UI_TEMPLATES.find((t) => t.id === cfg.uiTemplate) || UI_TEMPLATES[0];
+  const modeText = cfg.themeMode === "light" ? "Light" : cfg.themeMode === "system" ? "Auto" : "Dark";
+  const initials = userInitials(cfg.userName);
+
+  return `<button type="button" class="rail-profile-btn ${isCurrent ? "current" : ""}" data-act="nav" data-view="settings" ${isCurrent ? 'aria-current="page"' : ""} title="Open Settings &amp; Themes (${esc(cfg.userName)})">
+    <span class="rail-profile-avatar" aria-hidden="true">
+      <b>${esc(initials)}</b>
+      <i class="rail-profile-dot"></i>
+    </span>
+    <span class="rail-profile-copy">
+      <strong>${esc(cfg.userName)}</strong>
+      <small>${esc(modeText)} · ${esc(tpl.name)}</small>
+    </span>
+    <span class="rail-profile-gear" aria-hidden="true">${icon("settings", 16)}</span>
+  </button>`;
 }
 
 function renderTemplateMiniPreview(kind) {
@@ -216,6 +244,12 @@ export function settingsPage(state) {
   const cfg = state.settings || readSettings();
   const activeTheme = document.documentElement.dataset.theme || "dark";
   const currentTemplate = UI_TEMPLATES.find((t) => t.id === cfg.uiTemplate) || UI_TEMPLATES[0];
+  const initials = userInitials(cfg.userName);
+
+  const namePresets = ["Sam", "KJ", "Kongphop", "Operator"].map((preset) => {
+    const active = cfg.userName.toLowerCase() === preset.toLowerCase();
+    return `<button type="button" class="st-name-chip ${active ? "is-active" : ""}" data-act="set-user-name-preset" data-id="${esc(preset)}">${esc(preset)}</button>`;
+  }).join("");
 
   const modeCards = [
     {
@@ -313,9 +347,9 @@ export function settingsPage(state) {
     .join("");
 
   const densityButtons = [
-    { id: "compact", label: "Compact · กะทัดรัด", size: 15 },
-    { id: "default", label: "Default · มาตรฐาน", size: 16 },
-    { id: "comfortable", label: "Comfortable · อ่านสบาย", size: 18 },
+    { id: "compact", label: "Compact · กะทัดรัด (15px)", size: 15 },
+    { id: "default", label: "Default · มาตรฐาน (16px)", size: 16 },
+    { id: "comfortable", label: "Comfortable · อ่านสบาย (18px)", size: 18 },
   ]
     .map((d) => {
       const active = cfg.uiDensity === d.id;
@@ -349,33 +383,34 @@ export function settingsPage(state) {
     <header class="st-hero">
       <div class="st-hero-copy">
         <div class="st-eyebrow">${icon("settings", 13)}<span>SETTINGS &amp; APPEARANCE STUDIO</span></div>
-        <h1>Appearance, Templates &amp; Workspace Preferences</h1>
-        <p>ปรับแต่งธีมมืด/ธีมสว่าง เลือกเทมเพลตดีไซน์ของทั้งแอป ปรับระดับความคมชัดไม่ให้สีจืดจาง และตั้งค่าระบบทีม AI</p>
+        <h1>Profile, Theme Mode &amp; App Templates</h1>
+        <p>ตั้งค่าโปรไฟล์ผู้ใช้ของเครื่องนี้ สลับธีมมืด/ธีมสว่าง เลือกเทมเพลตดีไซน์ของทั้งแอป ปรับขนาดฟอนต์และความคมชัดในที่เดียว</p>
       </div>
       <div class="st-hero-actions">
-        <button type="button" class="button primary" data-act="preview-template-desk">${icon("chat", 15)}<span>ดูหน้า Desk (${esc(currentTemplate.name)})</span></button>
+        <button type="button" class="button primary" data-act="preview-template-desk">${icon("chat", 15)}<span>กลับไปหน้า Desk (${esc(currentTemplate.name)})</span></button>
         <button type="button" class="button" data-act="reset-all-settings">${icon("refresh", 14)}<span>คืนค่าเริ่มต้น</span></button>
       </div>
     </header>
 
-    <div class="st-status-banner">
-      <div class="st-status-item">
-        <small>ACTIVE COLOR MODE</small>
-        <strong>${cfg.themeMode === "light" ? "Light Mode (ธีมสว่าง)" : cfg.themeMode === "system" ? `System (${activeTheme === "light" ? "Light" : "Dark"})` : "Dark Mode (ธีมมืด)"}</strong>
+    <section class="st-profile-card" aria-label="Local user profile">
+      <div class="st-profile-left">
+        <div class="st-profile-avatar"><b>${esc(initials)}</b></div>
+        <div class="st-profile-meta">
+          <span class="st-sec-num">LOCAL OPERATOR PROFILE · โปรไฟล์มุมซ้ายล่าง</span>
+          <strong>${esc(cfg.userName)}</strong>
+          <small>${esc(cfg.userRole)} · ${cfg.themeMode === "light" ? "Light Mode" : "Dark Mode"} · ${esc(currentTemplate.name)}</small>
+        </div>
       </div>
-      <div class="st-status-item">
-        <small>ACTIVE UI TEMPLATE</small>
-        <strong>${esc(currentTemplate.name)} · ${esc(currentTemplate.tag)}</strong>
+      <div class="st-profile-controls">
+        <label class="st-profile-field">
+          <span>Display Name · ชื่อผู้ใช้เครื่องนี้</span>
+          <input type="text" value="${esc(cfg.userName)}" maxlength="36" data-change="set-user-name" placeholder="เช่น Sam, KJ">
+        </label>
+        <div class="st-name-chips" aria-label="Quick name presets">
+          ${namePresets}
+        </div>
       </div>
-      <div class="st-status-item">
-        <small>READABILITY &amp; CONTRAST</small>
-        <strong>${cfg.contrastMode === "high" ? "High Contrast (คมชัดพิเศษ)" : "Standard"}</strong>
-      </div>
-      <div class="st-status-item">
-        <small>QUOTA GUARD ALERT</small>
-        <strong>Warn at &le; ${cfg.quotaAlertThreshold}% remaining</strong>
-      </div>
-    </div>
+    </section>
 
     <section class="st-section" aria-labelledby="st-sec-mode">
       <div class="st-sec-head">
@@ -406,9 +441,9 @@ export function settingsPage(state) {
     <section class="st-section" aria-labelledby="st-sec-visual">
       <div class="st-sec-head">
         <div>
-          <span class="st-sec-num">03 / ACCENT, CONTRAST &amp; READABILITY</span>
-          <h2 id="st-sec-visual">Accent Color, Text Contrast &amp; Font Scale · สีหลักและความคมชัด</h2>
-          <p>ปรับสีเน้นของปุ่มและกราฟ เร่งความคมชัดของตัวอักษรเพื่อแก้ปัญหาสีจืดจาง และปรับขนาดตัวอักษร</p>
+          <span class="st-sec-num">03 / ACCENT, CONTRAST &amp; FONT SIZE</span>
+          <h2 id="st-sec-visual">Accent Color, Text Contrast &amp; Font Scale · สีหลัก ความคมชัด และขนาดฟอนต์</h2>
+          <p>รวมการตั้งค่าขนาดตัวอักษร สีเน้น และความคมชัดไว้ที่นี่ทั้งหมด (แทนปุ่มปรับฟอนต์/ธีมด้านซ้ายล่างแบบเดิม)</p>
         </div>
       </div>
 
@@ -435,7 +470,7 @@ export function settingsPage(state) {
 
         <div class="st-box">
           <div class="st-box-head">
-            <strong>Typography &amp; UI Scale · ขนาดตัวอักษร</strong>
+            <strong>Font Size &amp; UI Scale · ขนาดตัวอักษร</strong>
             <small>ปรับขนาดฟอนต์และระยะห่างของข้อมูลในทุกหน้า</small>
           </div>
           <div class="st-seg-row">
