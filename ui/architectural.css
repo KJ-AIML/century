@@ -2016,3 +2016,98 @@ html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="pi"] .terminal-q
   filter: brightness(0) invert(0.92);
 }
 
+/* ============================================================================
+   12. LOW QUOTA THRESHOLD ALERT BANNER & EXPORT CONTROLS
+   ============================================================================ */
+.ix-chip.ix-low-alert {
+  background: rgba(229, 146, 68, 0.16);
+  border: 1px solid rgba(229, 146, 68, 0.35);
+  color: var(--amber, #e59244);
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+.ix-chip.ix-low-alert b {
+  color: var(--amber, #e59244);
+  font-weight: 600;
+}
+.ix-low-banner {
+  margin: 0 0 14px;
+  padding: 12px 15px;
+  border-radius: 11px;
+  border: 1px solid rgba(229, 146, 68, 0.34);
+  background: linear-gradient(180deg, rgba(229, 146, 68, 0.11), rgba(229, 146, 68, 0.05));
+  display: grid;
+  gap: 8px;
+}
+.ix-low-banner-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+}
+.ix-low-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(229, 146, 68, 0.2);
+  color: var(--amber, #e59244);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+.ix-low-banner-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 5px;
+}
+.ix-low-banner-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: var(--desk-well, rgba(0, 0, 0, 0.18));
+  border: 1px solid var(--desk-edge);
+  font-size: 12px;
+}
+.ix-low-banner-acc {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ix-low-banner-group {
+  color: var(--soft);
+  flex: 1 1 auto;
+}
+.ix-low-banner-group em {
+  font-style: normal;
+  color: var(--text);
+  font-weight: 500;
+}
+.ix-low-banner-pct {
+  font-family: var(--mono);
+  font-weight: 600;
+}
+.ix-low-banner-pct.is-warn {
+  color: var(--amber, #e59244);
+}
+.ix-low-banner-pct.is-crit {
+  color: var(--danger, #e25c4d);
+}
+.ix-low-banner-switch {
+  font-size: 12px;
+  color: var(--soft);
+  padding-top: 4px;
+  border-top: 1px solid rgba(229, 146, 68, 0.18);
+}
+.ix-low-banner-switch strong {
+  color: var(--positive, #4ea976);
+}
+
+

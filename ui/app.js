@@ -1164,18 +1164,18 @@ document.addEventListener("submit", (e) => {
         form.reset();await workbench.updateCard(taskId);return;
       }
       if (mode === "project") {
-        const record = await invoke("project.create",newProjectSubmission(fields));
+        const record = await invoke("project.create",{...newProjectSubmission(fields),installSkill:true});
         await refresh();
         if (state.dialog === sourceDialog) switchWorkspace(record.id);
-        announce("Project created.");
+        announce(record.skillInstalled ? "Project created and century-board skill installed." : "Project created.");
         return;
       }
       if (mode === "attach-project") {
         const id = form.dataset.id;
-        await invoke("project.attach",{workspaceId:id,path:data.path});
+        const record = await invoke("project.attach",{workspaceId:id,path:data.path,installSkill:true});
         if (state.dialog === sourceDialog) closeModal();
         await refresh();
-        announce("Project folder attached.");
+        announce(record?.skillInstalled ? "Project folder attached and century-board skill installed." : "Project folder attached.");
         return;
       }
       if (mode === "idea") {
@@ -1220,10 +1220,12 @@ document.addEventListener("submit", (e) => {
         const row = await invoke("workspace.create", {
           name: data.name,
           path: data.path,
+          installSkill: true,
         });
         clearDrafts("workspace-name", "workspace-path");
         await refresh();
         switchWorkspace(row.id);
+        if (row.skillInstalled) announce("Workspace opened and century-board skill installed.");
         return;
       }
       if (mode === "task") {

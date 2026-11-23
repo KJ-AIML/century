@@ -139,7 +139,12 @@ function modeButtons(state, prefs) {
   const refresh = current === "local"
     ? '<button type="button" class="button compact ix-refresh" data-act="insight-refresh-local" title="Re-scan local CLI logs">' + icon("refresh", 13) + 'Refresh</button>'
     : "";
-  return '<div class="ix-head-controls">' + refresh + '<div class="ix-source-switch" role="group" aria-label="Data source">'+
+  const canExport = state.view === "tokens" || state.view === "costs";
+  const exports = canExport
+    ? '<button type="button" class="button compact ix-export" data-act="insight-export-csv" title="Export usage and cost report as CSV">' + icon("list", 13) + 'Export CSV</button>' +
+      '<button type="button" class="button compact ix-export" data-act="insight-export-md" title="Export usage and cost report as Markdown">' + icon("copy", 13) + 'Export MD</button>'
+    : "";
+  return '<div class="ix-head-controls">' + exports + refresh + '<div class="ix-source-switch" role="group" aria-label="Data source">'+
     (hasLocal ? control("source","local","This PC",current) : "") +
     control("source","project","Project data",current)+
     control("source","example","Example data",current)+'</div></div>';
@@ -185,9 +190,13 @@ export function quotaStrip(state) {
     return '<span class="ix-chip" title="'+esc(account.label+" · "+(measured(left)?pct(left)+" left":"No current window"))+'">'+
       ring(left)+'<span>'+esc(account.label)+'</span>'+(measured(left)&&left<=20 ? '<b>'+pct(left)+'</b>' : '')+'</span>';
   }).join("");
+  const liveLow = collectLiveLowQuotas(state.liveQuotas?.accounts, now);
+  const lowBadge = !data.example && liveLow.alerts.length
+    ? '<span class="ix-chip ix-low-alert" title="' + esc(liveLow.alerts.map(a => `${a.label} · ${a.group} (${a.window}): ${a.pctText}`).join(" | ")) + '"><b>⚠ ' + liveLow.alerts.length + ' low</b></span>'
+    : "";
   return '<button type="button" id="quota-trigger" class="ix-quota-trigger" data-act="quota-menu" aria-controls="quota-popover" aria-expanded="'+
     Boolean(state.quotaOpen)+'" aria-haspopup="dialog"><span class="ix-trigger-label">'+(signals?'':icon("activity",13))+label+
-    '</span>'+signals+(accounts.length>3?'<small>+'+(accounts.length-3)+'</small>':'')+icon("down",12)+'</button>';
+    '</span>'+lowBadge+signals+(accounts.length>3?'<small>+'+(accounts.length-3)+'</small>':'')+icon("down",12)+'</button>';
 }
 
 function windowBars(account, now, mini=false) {
@@ -389,6 +398,75 @@ function liveBarTone(pctVal) {
   return "low";
 }
 
+function collectLiveLowQuotas(accounts, now, threshold = 20) {
+  const list = Array.isArray(accounts) ? accounts : [];
+  const alerts = [];
+  const healthyByProvider = new Map();
+  for (const acc of list) {
+    const groups = Array.isArray(acc.groups) ? acc.groups : [];
+    let minRem = 100;
+    let hasBuckets = false;
+    for (const g of groups) {
+      for (const row of g.rows || []) {
+        const rem = row.remainingPercent;
+        if (!measured(rem)) continue;
+        hasBuckets = true;
+        if (rem < minRem) minRem = rem;
+        if (rem <= threshold) {
+          const isFiveHour = /5-hour|5h/i.test(row.label || "");
+          alerts.push({
+            accountId: acc.id,
+            provider: acc.provider,
+            label: acc.label,
+            group: g.title,
+            window: row.label,
+            isFiveHour,
+            remainingPercent: rem,
+            pctText: (Number.isInteger(rem) ? rem : rem.toFixed(1)) + "%",
+            countdown: formatCountdown(row.resetAtMs, now),
+          });
+        }
+      }
+    }
+    if (hasBuckets && minRem >= 70) {
+      const arr = healthyByProvider.get(acc.provider) || [];
+      arr.push({ label: acc.label, minRem });
+      healthyByProvider.set(acc.provider, arr);
+    }
+  }
+  alerts.sort((a, b) => Number(b.isFiveHour) - Number(a.isFiveHour) || a.remainingPercent - b.remainingPercent);
+  return { alerts, healthyByProvider };
+}
+
+function renderLowQuotaBanner(allAccounts, now) {
+  const { alerts, healthyByProvider } = collectLiveLowQuotas(allAccounts, now, 20);
+  if (!alerts.length) return "";
+  const fiveHourCount = alerts.filter(a => a.isFiveHour).length;
+  const title = fiveHourCount
+    ? `Low 5-hour & weekly quota alert (${alerts.length} ${alerts.length === 1 ? "bucket" : "buckets"} ≤ 20%)`
+    : `Low quota alert (${alerts.length} ${alerts.length === 1 ? "bucket" : "buckets"} ≤ 20% remaining)`;
+  const itemsHtml = alerts.slice(0, 6).map(a =>
+    '<li class="ix-low-banner-item">' +
+      '<span class="ix-low-banner-acc">' + avatar(a.provider, "tiny") + '<strong>' + esc(a.label) + '</strong></span>' +
+      '<span class="ix-low-banner-group">' + esc(a.group) + ' · <em>' + esc(a.window) + '</em></span>' +
+      '<span class="ix-low-banner-pct ' + (a.remainingPercent <= 5 ? 'is-crit' : 'is-warn') + '">' + esc(a.pctText) + ' remaining' +
+      (a.countdown ? ' <small>(' + esc(a.countdown) + ')</small>' : '') + '</span>' +
+    '</li>'
+  ).join("");
+  const switches = [];
+  for (const [prov, list] of healthyByProvider.entries()) {
+    if (alerts.some(a => a.provider === prov) && list.length) {
+      switches.push(prov + ": " + list.map(x => `${x.label} (${Number.isInteger(x.minRem) ? x.minRem : x.minRem.toFixed(1)}% min)`).join(", "));
+    }
+  }
+  const switchHtml = switches.length
+    ? '<div class="ix-low-banner-switch"><strong>Recommended healthy accounts:</strong> <span>' + esc(switches.join(" · ")) + '</span></div>'
+    : "";
+  return '<section class="ix-low-banner" role="region" aria-label="Low quota alerts">' +
+    '<div class="ix-low-banner-head"><span class="ix-low-badge">⚠ Quota Threshold Alert</span><strong>' + esc(title) + '</strong></div>' +
+    '<ul class="ix-low-banner-list">' + itemsHtml + '</ul>' + switchHtml + '</section>';
+}
+
 function liveQuotasPanel(state, data, prefs, now) {
   if (!data.local) return "";
   const live = state.liveQuotas;
@@ -472,6 +550,7 @@ function liveQuotasPanel(state, data, prefs, now) {
       : "";
 
   return '<section class="ix-live-section" aria-label="Live account quotas">' + toolbar +
+    renderLowQuotaBanner(allAccounts, now) +
     (cards ? '<div class="ix-live-grid">' + cards + '</div>' : empty) + '</section>';
 }
 
@@ -778,6 +857,108 @@ function usageContent(state,data,prefs,view,now) {
     transcriptImport(data);
 }
 
+export function buildInsightsReport(state, format = "md") {
+  const prefs = insightPreferences(state);
+  const data = source(state, true);
+  const now = nowFor(state);
+  const rows = data.usage.filter(row => timestamp(row.at) && row.at <= now);
+  const options = optionsFor(rows, data.sessions);
+  const model = options.models.some(m => m.id === prefs.model) ? prefs.model : "";
+  const session = options.people.some(s => s.id === prefs.session) ? prefs.session : "";
+  const filtered = rows.filter(row => (!model || modelKey(row) === model) && (!session || row.sessionId === session));
+  const buckets = makeBuckets(now, prefs.range);
+  const hourly = prefs.range === "day";
+  const start = buckets[0].at, ends = buckets.map(b => b.end);
+  const inRange = filtered.filter(row => row.at >= start);
+  for (const row of inRange) {
+    const i = hourly ? Math.floor((row.at - start) / HOUR) : ends.findIndex(end => row.at < end);
+    if (buckets[i]) buckets[i].rows.push(row);
+  }
+  const totalTokens = totalFor(inRange, row => ({ value: tokensOf(row) }));
+  const totalCost = totalFor(inRange, row => costOf(row, prefs.rates));
+  const rangeLabel = prefs.range === "day" ? "24 hours" : prefs.range === "month" ? "30 days" : "7 days";
+  const sourceLabel = data.example ? "Example data" : data.local ? "This PC (Local CLIs)" : projectLabel(state);
+
+  const byProvider = new Map();
+  for (const row of inRange) {
+    const prov = row.provider || "Other";
+    const entry = byProvider.get(prov) || { provider: prov, turns: 0, input: 0, cached: 0, output: 0, reasoning: 0, tokens: 0, costUsd: 0 };
+    entry.turns++;
+    if (measured(row.input)) entry.input += row.input;
+    if (measured(row.cachedInput)) entry.cached += row.cachedInput;
+    if (measured(row.output)) entry.output += row.output;
+    if (measured(row.reasoningOutput)) entry.reasoning += row.reasoningOutput;
+    const tok = tokensOf(row);
+    if (measured(tok)) entry.tokens += tok;
+    const c = costOf(row, prefs.rates);
+    if (measured(c.value)) entry.costUsd += c.value;
+    byProvider.set(prov, entry);
+  }
+  const providers = [...byProvider.values()].sort((a, b) => b.tokens - a.tokens || b.costUsd - a.costUsd);
+  const sumTokens = totalTokens.value || 0;
+
+  if (format === "csv") {
+    const csvCell = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = [
+      ["Report", "Century Usage & Cost Report"],
+      ["Source", sourceLabel],
+      ["Range", rangeLabel],
+      ["Total Turns", inRange.length],
+      ["Total Tokens", Math.round(sumTokens)],
+      ["Total Cost (USD)", (totalCost.value || 0).toFixed(4)],
+      [],
+      ["Provider", "Turns", "Input Tokens", "Cached Read Tokens", "Output Tokens", "Reasoning Tokens", "Total Tokens", "Token Share %", "API-Equiv Cost (USD)"],
+      ...providers.map(p => [
+        p.provider,
+        p.turns,
+        Math.round(p.input),
+        Math.round(p.cached),
+        Math.round(p.output),
+        Math.round(p.reasoning),
+        Math.round(p.tokens),
+        sumTokens > 0 ? ((p.tokens / sumTokens) * 100).toFixed(1) + "%" : "0%",
+        p.costUsd.toFixed(4),
+      ]),
+      [],
+      ["Period", "Turns", "Total Tokens", "API-Equiv Cost (USD)"],
+      ...buckets.map(b => {
+        const bTok = totalFor(b.rows, r => ({ value: tokensOf(r) })).value || 0;
+        const bCost = totalFor(b.rows, r => costOf(r, prefs.rates)).value || 0;
+        return [b.label, b.rows.length, Math.round(bTok), bCost.toFixed(4)];
+      }),
+    ];
+    return lines.map(row => row.map(csvCell).join(",")).join("\r\n");
+  }
+
+  const md = [
+    `# Century Usage & Cost Report (${rangeLabel})`,
+    `- **Source**: ${sourceLabel}`,
+    `- **Generated**: ${new Date(now).toISOString()}`,
+    `- **Total Turns**: ${number(inRange.length)}`,
+    `- **Total Tokens**: ${number(Math.round(sumTokens))} (${small(sumTokens)})`,
+    `- **Estimated API-Equiv Cost**: ${money(totalCost.value || 0)}`,
+    "",
+    "## Agent Share by Provider",
+    "| Provider | Turns | Input Tokens | Cached Read | Output Tokens | Reasoning | Total Tokens | Share | API-Equiv Cost |",
+    "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ...providers.map(p => {
+      const share = sumTokens > 0 ? ((p.tokens / sumTokens) * 100).toFixed(1) + "%" : "0%";
+      return `| **${p.provider}** | ${number(p.turns)} | ${number(Math.round(p.input))} | ${number(Math.round(p.cached))} | ${number(Math.round(p.output))} | ${number(Math.round(p.reasoning))} | **${small(p.tokens)}** | ${share} | **${money(p.costUsd)}** |`;
+    }),
+    "",
+    `## Timeline Breakdown (${rangeLabel})`,
+    "| Period | Turns | Total Tokens | API-Equiv Cost |",
+    "| :--- | ---: | ---: | ---: |",
+    ...buckets.filter(b => b.rows.length > 0).map(b => {
+      const bTok = totalFor(b.rows, r => ({ value: tokensOf(r) })).value || 0;
+      const bCost = totalFor(b.rows, r => costOf(r, prefs.rates)).value || 0;
+      return `| ${b.label} | ${number(b.rows.length)} | ${small(bTok)} (${number(Math.round(bTok))}) | ${money(bCost)} |`;
+    }),
+    "",
+  ];
+  return md.join("\n");
+}
+
 export function insightsPage(state) {
   const view=PAGES.includes(state.view)?state.view:"quotas", prefs=insightPreferences(state);
   const data=source(state,view!=="quotas"), now=nowFor(state);
@@ -795,7 +976,7 @@ export function insightsPage(state) {
 
 export function handleInsightAction(state, button) {
   const action=button.dataset.act || button.dataset.change || "";
-  if (!action.startsWith("insight-") || ["insight-use-session","insight-refresh-local","insight-refresh-live-quotas","insight-refresh-quota-account","insight-pick-cred-dir"].includes(action)) return false;
+  if (!action.startsWith("insight-") || ["insight-use-session","insight-refresh-local","insight-refresh-live-quotas","insight-refresh-quota-account","insight-pick-cred-dir","insight-export-csv","insight-export-md"].includes(action)) return false;
   const prefs=insightPreferences(state), value=button.dataset.change?button.value:button.dataset.id;
   switch(action) {
     case "insight-source":

@@ -1,5 +1,5 @@
 import { artifactsPanel, bindDividers, cardTools, chapters, clampPane, composerMeter, demoOptions, demoParticipants, modelPicker, stepsCapsule, stepsPanel, workbenchDocument } from "./workbench.js";
-import { handleInsightAction, insightPreferences, insightsPage, quotaStrip, quotasPopover } from "./insights.js";
+import { buildInsightsReport, handleInsightAction, insightPreferences, insightsPage, quotaStrip, quotasPopover } from "./insights.js";
 
 export function connectWorkbench(s, api) {
   const { invoke, patch, paint, refresh, navigate, openTask, openSession, saveView, announce, locked, showError }=api;
@@ -139,8 +139,7 @@ export function connectWorkbench(s, api) {
   async function load(taskId,ws,valid) {
     const active=++contextRequest;
     if(appliedSource!==ws){s.insights=null;appliedSource=ws;render();}
-    const jobs=[loadLocalUsage(false)];
-    if(s.view==="quotas" || (hasDoc() && s.chapter==="quotas")) jobs.push(loadLiveQuotas(false));
+    const jobs=[loadLocalUsage(false), loadLiveQuotas(false)];
     if(ws) jobs.push(invoke("insights.read",{workspaceId:ws}).then(data=>{
       if(active!==contextRequest||!valid()||s.workspaceId!==ws)return;
       s.insights=data;render();
@@ -249,6 +248,19 @@ export function connectWorkbench(s, api) {
     if(act==="insight-refresh-quota-account"){
       await locked("insight-refresh-acc-"+id,button,async()=>{
         await loadLiveQuotas(true, id);
+      });return true;
+    }
+    if(act==="insight-export-csv"||act==="insight-export-md"){
+      const ext=act==="insight-export-csv"?"csv":"md";
+      await locked(act,button,async()=>{
+        const content=buildInsightsReport(effectiveState(),ext);
+        try { await navigator.clipboard?.writeText(content); } catch {}
+        const dateTag=new Date().toISOString().slice(0,10);
+        const fileName=`century-usage-${dateTag}.${ext}`;
+        const directPath=button.dataset.exportPath||"";
+        const res=await invoke("insights.exportFile",{content,ext,fileName,...(directPath?{path:directPath}:{})});
+        if(res?.saved) announce(`Saved ${ext.toUpperCase()} report to ${res.path} (and copied to clipboard).`);
+        else announce(`Copied ${ext.toUpperCase()} report to clipboard.`);
       });return true;
     }
     if(act==="insight-pick-cred-dir"){

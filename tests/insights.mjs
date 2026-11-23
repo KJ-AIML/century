@@ -131,6 +131,60 @@ assert.equal(total(insightsPage(state)),"—");
 assert.equal(insightPreferences(state).example,false);
 assert.match(quotasPopover(state),/no quota report/);
 
+// Test Low-Quota Threshold Alert Banner & 1-Click CSV/Markdown Export
+const { buildInsightsReport } = await import("../ui/insights.js");
+const liveQuotaState = {
+  view: "quotas",
+  workspaceId: "real",
+  insightNow: now,
+  data: { workspaces: [{ id: "real", name: "App" }] },
+  localInsights: {
+    tools: [{ provider: "Agy", installed: true }],
+    sessions: [{ id: "local-agy", provider: "Agy", name: "Agy · this PC", mode: "native" }],
+    accounts: [],
+    usage: [
+      { sessionId: "local-agy", provider: "Agy", model: "claude-opus-4-6", at: now - 3600_000, input: 100000, cachedInput: 80000, output: 10000, reasoningOutput: 2000, totalTokens: 110000, costUsd: 1.45, costEstimated: true },
+    ],
+  },
+  liveQuotas: {
+    fetchedAt: now,
+    accounts: [
+      {
+        id: "agy-low",
+        provider: "Agy",
+        label: "antigravity-trade@gmail.com.json",
+        plan: "Pro",
+        status: "ok",
+        groups: [
+          { title: "GEMINI MODELS", rows: [{ label: "5-hour limit", remainingPercent: 14, resetAtMs: now + 7200_000 }] },
+        ],
+      },
+      {
+        id: "agy-healthy",
+        provider: "Agy",
+        label: "antigravity-travel@gmail.com.json",
+        plan: "Pro",
+        status: "ok",
+        groups: [
+          { title: "GEMINI MODELS", rows: [{ label: "5-hour limit", remainingPercent: 100, resetAtMs: now + 7200_000 }] },
+        ],
+      },
+    ],
+  },
+};
+const liveQuotasHtml = insightsPage(liveQuotaState);
+assert.match(liveQuotasHtml, /Quota Threshold Alert/);
+assert.match(liveQuotasHtml, /14% remaining/);
+assert.match(liveQuotasHtml, /Recommended healthy accounts:[\s\S]*antigravity-travel@gmail\.com\.json/);
+assert.match(quotaStrip(liveQuotaState), /⚠ 1 low/);
+
+const mdReport = buildInsightsReport({ ...liveQuotaState, view: "tokens" }, "md");
+assert.match(mdReport, /# Century Usage & Cost Report/);
+assert.match(mdReport, /\*\*Agy\*\*/);
+const csvReport = buildInsightsReport({ ...liveQuotaState, view: "costs" }, "csv");
+assert.match(csvReport, /"Provider","Turns","Input Tokens"/);
+assert.match(csvReport, /"Agy","1","100000"/);
+
 console.log("PASS scoped quota windows and resets, partial/zero/unknown measurements, token subsets, interactive ranges and segments, validated project rates, filters, and opt-in example isolation");
 
 // Optional real-browser coverage via the same local CDP adapter as composer-shortcuts.

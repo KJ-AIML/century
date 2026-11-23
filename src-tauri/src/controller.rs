@@ -52,6 +52,35 @@ impl Controller {
                     .map(|path| path.to_string_lossy().into_owned());
                 return Ok(json!({ "path": picked }));
             }
+            "insights.exportFile" => {
+                let content = field(&p, "content")?;
+                let ext = p["ext"].as_str().unwrap_or("md");
+                let default_name = p["fileName"].as_str().unwrap_or(if ext == "csv" {
+                    "century-usage-30d.csv"
+                } else {
+                    "century-usage-30d.md"
+                });
+                if let Some(target) = p["path"].as_str().filter(|s| !s.trim().is_empty()) {
+                    std::fs::write(target, content).map_err(|e| e.to_string())?;
+                    return Ok(json!({ "saved": true, "path": target }));
+                }
+                let filter_name = if ext == "csv" {
+                    "CSV Report"
+                } else {
+                    "Markdown Report"
+                };
+                let Some(path) = rfd::FileDialog::new()
+                    .set_title("Export Century Usage & Cost Report")
+                    .set_file_name(default_name)
+                    .add_filter(filter_name, &[ext])
+                    .save_file()
+                else {
+                    return Ok(json!({ "cancelled": true }));
+                };
+                std::fs::write(&path, content)
+                    .map_err(|e| format!("Could not write report: {e}"))?;
+                return Ok(json!({ "saved": true, "path": path.to_string_lossy() }));
+            }
             "tools.detect" => return Ok(json!(crate::store::local_usage::detect_tools())),
             "insights.importUsage" | "insights.importClaude" => {
                 let project = field(&p, "workspaceId")?;
@@ -183,13 +212,39 @@ impl Controller {
             }
             "workspace.create" => {
                 let path = checked_directory(field(&p, "path")?)?;
-                self.store
-                    .apply(op, json!({"name":p["name"],"path":path}))?
+                let mut ws = self
+                    .store
+                    .apply(op, json!({"name":p["name"],"path":path}))?;
+                if p["installSkill"].as_bool().unwrap_or(false) {
+                    if let Ok(skill) = board::install_skill(&self.db, &ws) {
+                        ws["skillInstalled"] = skill["installed"].clone();
+                    }
+                }
+                ws
             }
-            "project.create" => self
-                .store
-                .apply(op, pick(&p, &["name", "stages", "path"]))?,
-            "project.attach" => self.store.apply(op, pick(&p, &["workspaceId", "path"]))?,
+            "project.create" => {
+                let mut ws = self
+                    .store
+                    .apply(op, pick(&p, &["name", "stages", "path"]))?;
+                if p["installSkill"].as_bool().unwrap_or(false)
+                    && ws["folderless"] != true
+                    && ws["sample"] != true
+                {
+                    if let Ok(skill) = board::install_skill(&self.db, &ws) {
+                        ws["skillInstalled"] = skill["installed"].clone();
+                    }
+                }
+                ws
+            }
+            "project.attach" => {
+                let mut ws = self.store.apply(op, pick(&p, &["workspaceId", "path"]))?;
+                if p["installSkill"].as_bool().unwrap_or(false) {
+                    if let Ok(skill) = board::install_skill(&self.db, &ws) {
+                        ws["skillInstalled"] = skill["installed"].clone();
+                    }
+                }
+                ws
+            }
             "idea.capture" => self.store.apply(op, pick(&p, &["title"]))?,
             "idea.assign" => self.store.apply(op, pick(&p, &["id", "workspaceId"]))?,
             "input.create" => self
