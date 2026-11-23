@@ -328,7 +328,7 @@ export function dialogContent(s) {
           '<select name="provider" data-draft="provider-' +
             type +
             '">' +
-            opts(toolOptions) +
+            opts(toolOptions, s.defaultProvider || "") +
             "</select>",
         ) +
         field(

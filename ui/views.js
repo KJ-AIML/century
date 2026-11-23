@@ -164,6 +164,7 @@ export function rail(s) {
     inbox: ["Needs you", "inbox"],
     board: ["Task board", "board"],
     sessions: ["Sessions", "terminal"],
+    settings: ["Settings", "settings"],
     examples: ["Examples", "guide"],
     quotas: ["Quotas","clock"], costs: ["Costs","list"], tokens: ["Tokens","waves"],
   };
@@ -198,7 +199,7 @@ export function rail(s) {
         btn(project.name, "switch-workspace", {id:project.id,cls:"rail-project",glyph:project.folderless ? "stack" : "folder",title:project.name})).join("") + '</div>' : ''),
     nav: (() => {
       const secondaryIds = new Set(["examples", "quotas", "costs", "tokens"]);
-      const visible = Object.entries(names).filter(([id]) => !global || ["desk","projects","inbox","examples","quotas","costs","tokens"].includes(id));
+      const visible = Object.entries(names).filter(([id]) => !global || ["desk","projects","inbox","settings","examples","quotas","costs","tokens"].includes(id));
       const renderItem = ([id, [name, glyph]]) =>
         '<button data-act="nav" data-view="' +
         id +
@@ -250,7 +251,7 @@ export function rail(s) {
       (s.view === "desk" ? icon("folder",15)+'<span>'+esc(w?.name || "Workspace")+'</span>'+icon("right",12)+'<strong>'+esc(s.data.tasks.find(task=>task.id===s.taskId)?.title || "Desk")+'</strong>' :
        s.view === "projects" ? icon("stack",16) + "<strong>All projects</strong>" :
         btn("Projects","nav",{cls:"crumb-projects",glyph:"stack",attrs:'data-view="projects"'}) + icon("right",12) +
-        (global ? "" : "<span>" + esc(w?.name || (["quotas","costs","tokens"].includes(s.view) ? "This PC" : "Workspace")) + "</span>" + icon("right",12)) +
+        (global ? "" : "<span>" + esc(w?.name || (["quotas","costs","tokens","settings"].includes(s.view) ? "This PC" : "Workspace")) + "</span>" + icon("right",12)) +
         "<strong>" + esc(names[s.view]?.[0] || "Overview") + "</strong>"),
   };
 }

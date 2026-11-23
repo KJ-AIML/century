@@ -1,5 +1,6 @@
 import { icon, esc, avatar, approvalOrigin, projectStages } from "./visuals.js";
 import { ONBOARD_VARIANTS, renderOnboardingDesk } from "./onboard-variants.js";
+import { settingsPage, readSettings, saveSettings, resetSettings, applySettingsToDom, UI_TEMPLATES, ACCENT_COLORS } from "./settings.js";
 import { messageSubmission, newProjectSubmission, newTaskSubmission } from "./forms.js";
 import { projects, isGlobal, realProjects } from "./portfolio.js";
 import { examples, exampleIds } from "./examples.js";
@@ -41,7 +42,7 @@ try {
   saved = JSON.parse(localStorage.getItem("century-desk-view") || "{}") || {};
 } catch {}
 const views = { projects, overview, inbox, board, sessions: sessionsPage, examples,
-  quotas:insightsPage,costs:insightsPage,tokens:insightsPage,
+  quotas:insightsPage,costs:insightsPage,tokens:insightsPage,settings:settingsPage,
   desk: s => {
     if (s.taskId) return "";
     return renderOnboardingDesk(s);
@@ -120,6 +121,11 @@ function applyReadingSize(size) {
 }
 $("app-text-size").innerHTML = readingSizeOptions(state.readerSize);
 applyReadingSize(state.readerSize);
+applySettingsToDom(state);
+$("appearance")?.addEventListener("change", () => {
+  state.settings = readSettings();
+  if (state.loaded) paint();
+});
 function setMotionPreference() {
   document.documentElement.dataset.motion = state.motionOff || state.systemReduced ? "off" : "on";
 }
@@ -345,7 +351,7 @@ function paint() {
   patch($("rail-queue"), nav.queue);
   patch($("crumbs"), nav.crumbs);
   patch($("desk-presence"), nav.presence);
-  if (!workspace(state) && !isGlobal(state) && !["desk","quotas","costs","tokens"].includes(state.view)) state.view = "projects";
+  if (!workspace(state) && !isGlobal(state) && !["desk","quotas","costs","tokens","settings"].includes(state.view)) state.view = "projects";
   const viewChanged = document.body.dataset.screen !== state.view;
   document.body.dataset.screen = state.view;
   $("page").hidden = state.view === "desk" && Boolean(state.taskId);
@@ -618,7 +624,8 @@ function startSession(projectId) {
   if (!project) { openDialog({type:"project-target"}); return; }
   if (isGlobal(state) || state.workspaceId !== project.id) switchWorkspace(project.id);
   clearDrafts("new-session-task","new-session-name","new-session-locator");
-  openDialog({type:"new-session",mode:project.folderless ? "linked" : "managed"});
+  const defaultMode = project.folderless ? "linked" : (state.defaultProvider && state.defaultProvider !== "Codex" ? "native" : "managed");
+  openDialog({type:"new-session",mode:defaultMode});
 }
 function showRequestProject(projectId) {
   if (projectId && !isGlobal(state) && state.workspaceId !== projectId) switchWorkspace(projectId);
@@ -685,8 +692,18 @@ async function copiedContext(taskId) {
 async function act(button) {
   const { act: action, id, view } = button.dataset;
   if(workbench.handles(action) && await workbench.action(button))return;
-  if (action === "onboard-variant" && ONBOARD_VARIANTS.some(v => v.id === id)) {
+  if (action === "set-theme-mode" && ["dark", "light", "system"].includes(id)) {
+    const next = saveSettings({ themeMode: id });
+    applySettingsToDom(state, next);
+    saveView();
+    paint();
+    announce(id === "light" ? "Switched to Light Mode (ธีมสว่าง)." : id === "dark" ? "Switched to Dark Mode (ธีมมืด)." : "Switched to System Theme.");
+    return;
+  }
+  if ((action === "set-ui-template" || action === "onboard-variant") && UI_TEMPLATES.some(v => v.id === id)) {
+    const next = saveSettings({ uiTemplate: id });
     state.onboardVariant = id;
+    applySettingsToDom(state, next);
     try {
       const u = new URL(location.href);
       u.searchParams.set("__variant", id);
@@ -694,7 +711,70 @@ async function act(button) {
     } catch {}
     saveView();
     paint();
-    document.querySelector(`.variant-picker button[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
+    const tpl = UI_TEMPLATES.find(v => v.id === id);
+    if (action === "set-ui-template" && tpl) announce(`Applied template: ${tpl.name} (${tpl.tag}).`);
+    return;
+  }
+  if (action === "set-accent-color" && ACCENT_COLORS.some(c => c.id === id)) {
+    const next = saveSettings({ accentColor: id });
+    applySettingsToDom(state, next);
+    paint();
+    const acc = ACCENT_COLORS.find(c => c.id === id);
+    if (acc) announce(`Accent color changed to ${acc.name}.`);
+    return;
+  }
+  if (action === "set-contrast-mode" && ["high", "standard"].includes(id)) {
+    const next = saveSettings({ contrastMode: id });
+    applySettingsToDom(state, next);
+    paint();
+    announce(id === "high" ? "High Contrast mode enabled." : "Standard contrast enabled.");
+    return;
+  }
+  if (action === "set-ui-density" && ["compact", "default", "comfortable"].includes(id)) {
+    const size = Number(button.dataset.size) || 16;
+    const next = saveSettings({ uiDensity: id });
+    applyReadingSize(size);
+    applySettingsToDom(state, next);
+    saveView();
+    paint();
+    announce(`Typography density set to ${id}.`);
+    return;
+  }
+  if (action === "set-auto-skill" && ["true", "false"].includes(id)) {
+    const enabled = id === "true";
+    const next = saveSettings({ autoInstallSkill: enabled });
+    applySettingsToDom(state, next);
+    paint();
+    announce(enabled ? "Auto-install century-board skill enabled." : "Auto-install century-board skill set to manual.");
+    return;
+  }
+  if (action === "set-quota-threshold" && [10, 15, 20, 25, 30].includes(Number(id))) {
+    const pct = Number(id);
+    const next = saveSettings({ quotaAlertThreshold: pct });
+    applySettingsToDom(state, next);
+    paint();
+    announce(`Low-quota warning threshold set to ≤ ${pct}%.`);
+    return;
+  }
+  if (action === "set-default-provider" && ["Agy", "Claude", "Codex", "OpenCode", "Pi", "Grok"].includes(id)) {
+    const next = saveSettings({ defaultProvider: id });
+    applySettingsToDom(state, next);
+    paint();
+    announce(`Default AI engine set to ${id}.`);
+    return;
+  }
+  if (action === "preview-template-desk") {
+    state.showOnboarding = true;
+    navigate("desk");
+    return;
+  }
+  if (action === "reset-all-settings") {
+    const def = resetSettings();
+    applyReadingSize(16);
+    applySettingsToDom(state, def);
+    saveView();
+    paint();
+    announce("Restored default theme, template, and workspace settings.");
     return;
   }
   if (action === "desk-figure" && ["workflow","exchange"].includes(id)) {
@@ -1175,7 +1255,7 @@ document.addEventListener("submit", (e) => {
         form.reset();await workbench.updateCard(taskId);return;
       }
       if (mode === "project") {
-        const record = await invoke("project.create",{...newProjectSubmission(fields),installSkill:true});
+        const record = await invoke("project.create",{...newProjectSubmission(fields),installSkill:state.autoInstallSkill!==false});
         await refresh();
         if (state.dialog === sourceDialog) switchWorkspace(record.id);
         announce(record.skillInstalled ? "Project created and century-board skill installed." : "Project created.");
@@ -1183,7 +1263,7 @@ document.addEventListener("submit", (e) => {
       }
       if (mode === "attach-project") {
         const id = form.dataset.id;
-        const record = await invoke("project.attach",{workspaceId:id,path:data.path,installSkill:true});
+        const record = await invoke("project.attach",{workspaceId:id,path:data.path,installSkill:state.autoInstallSkill!==false});
         if (state.dialog === sourceDialog) closeModal();
         await refresh();
         announce(record?.skillInstalled ? "Project folder attached and century-board skill installed." : "Project folder attached.");
@@ -1231,7 +1311,7 @@ document.addEventListener("submit", (e) => {
         const row = await invoke("workspace.create", {
           name: data.name,
           path: data.path,
-          installSkill: true,
+          installSkill: state.autoInstallSkill !== false,
         });
         clearDrafts("workspace-name", "workspace-path");
         await refresh();
@@ -1378,6 +1458,11 @@ document.addEventListener("keydown", (e) => {
     document.querySelector(".rail-start").click();
     return;
   }
+  if ((e.ctrlKey || e.metaKey) && e.key === ",") {
+    e.preventDefault();
+    if (state.loaded) navigate("settings");
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
     if (state.loaded) openDialog({ type: "search" });
@@ -1444,6 +1529,8 @@ document.addEventListener("keydown", (e) => {
       const step = (e.key === "ArrowDown" || e.key === "ArrowRight") ? 1 : -1;
       const next = ONBOARD_VARIANTS[(idx + step + ONBOARD_VARIANTS.length) % ONBOARD_VARIANTS.length];
       state.onboardVariant = next.id;
+      const cfg = saveSettings({ uiTemplate: next.id });
+      applySettingsToDom(state, cfg);
       try {
         const u = new URL(location.href);
         u.searchParams.set("__variant", next.id);

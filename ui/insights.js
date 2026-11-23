@@ -190,7 +190,8 @@ export function quotaStrip(state) {
     return '<span class="ix-chip" title="'+esc(account.label+" · "+(measured(left)?pct(left)+" left":"No current window"))+'">'+
       ring(left)+'<span>'+esc(account.label)+'</span>'+(measured(left)&&left<=20 ? '<b>'+pct(left)+'</b>' : '')+'</span>';
   }).join("");
-  const liveLow = collectLiveLowQuotas(state.liveQuotas?.accounts, now);
+  const threshold = Number(state?.quotaAlertThreshold) || 20;
+  const liveLow = collectLiveLowQuotas(state.liveQuotas?.accounts, now, threshold);
   const lowBadge = !data.example && liveLow.alerts.length
     ? '<span class="ix-chip ix-low-alert" title="' + esc(liveLow.alerts.map(a => `${a.label} · ${a.group} (${a.window}): ${a.pctText}`).join(" | ")) + '"><b>⚠ ' + liveLow.alerts.length + ' low</b></span>'
     : "";
@@ -438,13 +439,13 @@ function collectLiveLowQuotas(accounts, now, threshold = 20) {
   return { alerts, healthyByProvider };
 }
 
-function renderLowQuotaBanner(allAccounts, now) {
-  const { alerts, healthyByProvider } = collectLiveLowQuotas(allAccounts, now, 20);
+function renderLowQuotaBanner(allAccounts, now, threshold = 20) {
+  const { alerts, healthyByProvider } = collectLiveLowQuotas(allAccounts, now, threshold);
   if (!alerts.length) return "";
   const fiveHourCount = alerts.filter(a => a.isFiveHour).length;
   const title = fiveHourCount
-    ? `Low 5-hour & weekly quota alert (${alerts.length} ${alerts.length === 1 ? "bucket" : "buckets"} ≤ 20%)`
-    : `Low quota alert (${alerts.length} ${alerts.length === 1 ? "bucket" : "buckets"} ≤ 20% remaining)`;
+    ? `Low 5-hour & weekly quota alert (${alerts.length} ${alerts.length === 1 ? "bucket" : "buckets"} ≤ ${threshold}%)`
+    : `Low quota alert (${alerts.length} ${alerts.length === 1 ? "bucket" : "buckets"} ≤ ${threshold}% remaining)`;
   const itemsHtml = alerts.slice(0, 6).map(a =>
     '<li class="ix-low-banner-item">' +
       '<span class="ix-low-banner-acc">' + avatar(a.provider, "tiny") + '<strong>' + esc(a.label) + '</strong></span>' +
@@ -550,7 +551,7 @@ function liveQuotasPanel(state, data, prefs, now) {
       : "";
 
   return '<section class="ix-live-section" aria-label="Live account quotas">' + toolbar +
-    renderLowQuotaBanner(allAccounts, now) +
+    renderLowQuotaBanner(allAccounts, now, Number(state?.quotaAlertThreshold) || 20) +
     (cards ? '<div class="ix-live-grid">' + cards + '</div>' : empty) + '</section>';
 }
 

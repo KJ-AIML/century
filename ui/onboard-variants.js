@@ -1,13 +1,13 @@
 import { icon, esc, avatar } from "./visuals.js";
 import { realProjects } from "./portfolio.js";
+import { UI_TEMPLATES, readSettings } from "./settings.js";
 
-export const ONBOARD_VARIANTS = [
-  { id: "solid-glass", group: "Structure & Material", label: "Solid Glass", hint: "Smoky panes · top rim light" },
-  { id: "split-technical", group: "Structure & Material", label: "Split Technical", hint: "55/45 architectural grid" },
-  { id: "warm-paper", group: "Structure & Material", label: "Warm Paper Ledger", hint: "Daylight parchment & ink" },
-  { id: "molded-instrument", group: "Structure & Material", label: "Molded Instrument", hint: "Tactile recessed bays" },
-  { id: "minimal-list", group: "Structure & Material", label: "Minimal Directory", hint: "Zero-card linear rows" },
-];
+export const ONBOARD_VARIANTS = UI_TEMPLATES.map(t => ({
+  id: t.id,
+  group: "Structure & Material",
+  label: t.name,
+  hint: t.tag,
+}));
 
 function fmtTokens(n) {
   if (!Number.isFinite(n) || n <= 0) return "0";
@@ -66,29 +66,33 @@ function collectTelemetry(s) {
   };
 }
 
-function renderPicker(activeId) {
-  const arrowSvg = '<svg aria-hidden="true" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v4a3 3 0 0 0 3 3h7"/><path d="m10 7 3 3-3 3"/></svg>';
-  const chevronSvg = '<svg aria-hidden="true" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 4 4 4-4"/></svg>';
-  const buttons = ONBOARD_VARIANTS.map(v =>
-    `<button type="button" data-act="onboard-variant" data-id="${esc(v.id)}" aria-pressed="${v.id === activeId}">` +
-      `<span>${esc(v.label)}</span><small>${esc(v.hint)}</small></button>`
-  ).join("");
-  const options = ONBOARD_VARIANTS.map(v =>
-    `<option value="${esc(v.id)}"${v.id === activeId ? " selected" : ""}>${esc(v.label)} — ${esc(v.hint)}</option>`
-  ).join("");
-  return `<nav class="variant-picker" aria-label="Variants">
-      <div class="variant-picker-group" role="group" aria-labelledby="variants-structure">
-        <span class="variant-picker-heading" id="variants-structure">${arrowSvg}Structure &amp; Material</span>
-        ${buttons}
+function renderDeskThemeBar(activeId) {
+  const cfg = readSettings();
+  const isLight = (document.documentElement.dataset.theme || cfg.themeMode) === "light";
+  const nextTheme = isLight ? "dark" : "light";
+  const tplPills = UI_TEMPLATES.map(tpl => {
+    const active = tpl.id === activeId;
+    return `<button type="button" class="desk-tpl-pill ${active ? "is-active" : ""}" data-act="set-ui-template" data-id="${esc(tpl.id)}" aria-pressed="${active}">
+      <span>${esc(tpl.name)}</span>
+    </button>`;
+  }).join("");
+
+  return `<nav class="desk-theme-bar" aria-label="Quick theme and template switcher">
+    <div class="desk-theme-left">
+      <button type="button" class="desk-mode-toggle" data-act="set-theme-mode" data-id="${nextTheme}" title="Switch between Dark and Light mode">
+        ${icon(isLight ? "sun" : "moon", 14)}
+        <span>${isLight ? "Light · ธีมสว่าง" : "Dark · ธีมมืด"}</span>
+      </button>
+      <span class="desk-theme-sep" aria-hidden="true"></span>
+      <div class="desk-tpl-group" role="group" aria-label="UI Templates">
+        ${tplPills}
       </div>
-      <div class="variant-picker-foot">↑ / ↓ to switch · H to hide</div>
-    </nav>
-    <div class="variant-picker-select">
-      <select aria-label="Variant" data-change="onboard-variant">
-        <optgroup label="Structure &amp; Material">${options}</optgroup>
-      </select>
-      ${chevronSvg}
-    </div>`;
+    </div>
+    <button type="button" class="desk-settings-btn" data-act="nav" data-view="settings">
+      ${icon("settings", 14)}
+      <span>Settings &amp; Themes · ตั้งค่าทั้งหมด</span>
+    </button>
+  </nav>`;
 }
 
 function renderSolidGlass(s, t) {
@@ -99,10 +103,12 @@ function renderSolidGlass(s, t) {
   const primaryActions = t.currentWs
     ? `<button type="button" class="sg-btn sg-primary" data-act="new-task">${icon("plus", 14)}<span>New task</span></button>
        <button type="button" class="sg-btn" data-act="new-session">${icon("terminal", 14)}<span>New session</span></button>
-       <button type="button" class="sg-btn" data-act="new-workspace">${icon("folder-plus", 14)}<span>Open folder</span></button>`
+       <button type="button" class="sg-btn" data-act="new-workspace">${icon("folder-plus", 14)}<span>Open folder</span></button>
+       <button type="button" class="sg-btn" data-act="nav" data-view="settings">${icon("settings", 14)}<span>Theme &amp; Settings</span></button>`
     : `<button type="button" class="sg-btn sg-primary" data-act="new-workspace">${icon("folder-plus", 14)}<span>Open folder</span></button>
        <button type="button" class="sg-btn" data-act="new-project">${icon("plus", 14)}<span>New project</span></button>
-       <button type="button" class="sg-btn" data-act="nav" data-view="quotas">${icon("activity", 14)}<span>This PC usage</span></button>`;
+       <button type="button" class="sg-btn" data-act="nav" data-view="quotas">${icon("activity", 14)}<span>This PC usage</span></button>
+       <button type="button" class="sg-btn" data-act="nav" data-view="settings">${icon("settings", 14)}<span>Theme &amp; Settings</span></button>`;
 
   const recentRows = t.openTasks.slice(0, 3).map(task =>
     `<button type="button" class="sg-row" data-act="task" data-id="${esc(task.id)}">
@@ -129,7 +135,7 @@ function renderSolidGlass(s, t) {
   return `<section class="empty-desk ob-solid-glass" aria-label="Workspace onboarding">
     <div class="sg-card">
       <header class="sg-head">
-        <span class="sg-eyebrow"><img src="assets/century-icon.svg" width="14" height="14" alt="" aria-hidden="true"><span>Century Workspace</span></span>
+        <span class="sg-eyebrow"><img src="assets/century-icon.svg" width="14" height="14" alt="" aria-hidden="true"><span>Century Workspace · Solid Glass</span></span>
         <h1>${esc(wsTitle)}</h1>
         <p>${esc(wsSub)}</p>
         <div class="sg-actions">${primaryActions}</div>
@@ -180,6 +186,7 @@ function renderSplitTechnical(s, t) {
           <button type="button" class="st-btn st-primary" data-act="new-workspace">${icon("folder-plus", 14)}<span>Open folder</span></button>
           <button type="button" class="st-btn" data-act="new-project">${icon("plus", 14)}<span>New project</span></button>
           ${t.currentWs ? `<button type="button" class="st-btn" data-act="new-task">${icon("plus", 14)}<span>New task</span></button>` : ""}
+          <button type="button" class="st-btn" data-act="nav" data-view="settings">${icon("settings", 14)}<span>Settings</span></button>
           ${taskShortcut}
         </div>
       </div>
@@ -226,11 +233,12 @@ function renderWarmPaper(s, t) {
       <div class="wp-body">
         <div class="wp-main">
           <h1>${esc(wsTitle)}</h1>
-          <p>A calm, daylight-first workspace for running parallel AI coding sessions. Open any local repository to auto-install the <code>century-board</code> skill and coordinate tasks in one place.</p>
+          <p>A calm, high-contrast editorial workspace for running parallel AI coding sessions. Open any local repository to auto-install the <code>century-board</code> skill and coordinate tasks in one place.</p>
           <div class="wp-actions">
             <button type="button" class="wp-btn wp-primary" data-act="new-workspace">${icon("folder-plus", 14)}<span>Open folder</span></button>
             <button type="button" class="wp-btn" data-act="new-project">${icon("plus", 14)}<span>New project</span></button>
             ${t.currentWs ? `<button type="button" class="wp-btn" data-act="new-task">${icon("plus", 14)}<span>New task</span></button>` : `<button type="button" class="wp-btn" data-act="nav" data-view="quotas">${icon("activity", 14)}<span>This PC usage</span></button>`}
+            <button type="button" class="wp-btn" data-act="nav" data-view="settings">${icon("settings", 14)}<span>Settings</span></button>
           </div>
           <div class="wp-tools">
             ${t.installed.map(tool => `<button type="button" class="wp-tool-chip" data-act="nav" data-view="quotas">${avatar(tool.provider, "tiny")}<span>${esc(tool.provider)}</span></button>`).join("")}
@@ -271,11 +279,12 @@ function renderMoldedInstrument(s, t) {
         <div class="mi-plate-copy">
           <span class="mi-kicker"><i aria-hidden="true"></i>CENTURY HARDWARE CONSOLE</span>
           <h1>${esc(wsTitle)}</h1>
-          <p>High-contrast molded dark surfaces with recessed telemetry wells. Open a local folder to initialize the SQLite task board and launch ConPTY terminals.</p>
+          <p>High-contrast tactile surfaces with recessed telemetry wells. Open a local folder to initialize the SQLite task board and launch ConPTY terminals.</p>
           <div class="mi-controls">
             <button type="button" class="mi-btn mi-primary" data-act="new-workspace">${icon("folder-plus", 14)}<span>Open folder</span></button>
             <button type="button" class="mi-btn" data-act="new-project">${icon("plus", 14)}<span>New project</span></button>
             <button type="button" class="mi-btn" data-act="nav" data-view="quotas">${icon("activity", 14)}<span>This PC usage</span></button>
+            <button type="button" class="mi-btn" data-act="nav" data-view="settings">${icon("settings", 14)}<span>Settings</span></button>
           </div>
         </div>
         <div class="mi-well">
@@ -325,6 +334,7 @@ function renderMinimalList(s, t) {
           <button type="button" class="button" data-act="new-project">${icon("plus", 14)}New project</button>
           ${t.currentWs ? `<button type="button" class="button" data-act="new-task">${icon("plus", 14)}New task</button>` : ""}
           <button type="button" class="button" data-act="nav" data-view="quotas">${icon("activity", 14)}This PC usage</button>
+          <button type="button" class="button" data-act="nav" data-view="settings">${icon("settings", 14)}Settings</button>
         </div>
       </header>
       ${workspaceRows ? `<div class="ml-section"><div class="ml-sec-head"><span>Workspaces &amp; Tasks</span></div><div class="ml-list">${workspaceRows}</div></div>` : ""}
@@ -339,9 +349,51 @@ function renderMinimalList(s, t) {
   </section>`;
 }
 
+function renderCarbonStudio(s, t) {
+  const wsTitle = t.currentWs ? t.currentWs.name : "Start a workspace";
+  const toolPills = t.installed.map(tool => {
+    const stat = t.byProv.get(tool.provider);
+    return `<button type="button" class="empty-tool-pill" data-act="nav" data-view="quotas" title="Inspect ${esc(tool.provider)} usage">
+      ${avatar(tool.provider, "tiny")}
+      <span>${esc(tool.provider)}</span>
+      ${stat ? `<small class="cs-tok-badge">${esc(fmtTokens(stat.tokens))}</small>` : ""}
+      <i class="live-dot" aria-hidden="true"></i>
+    </button>`;
+  }).join("");
+
+  const taskRows = t.openTasks.slice(0, 3).map(task =>
+    `<button type="button" class="sg-row" data-act="task" data-id="${esc(task.id)}">
+      <span class="sg-row-main">${icon("card", 14)}<strong>${esc(task.title)}</strong><small>${esc(task.stage)}</small></span>
+      <span class="sg-row-end">Open desk ${icon("right", 12)}</span>
+    </button>`
+  ).join("");
+
+  return `<section class="empty-desk ob-carbon-studio" aria-label="Workspace onboarding">
+    <div class="empty-desk-eyebrow">
+      <img src="assets/century-icon.svg" width="14" height="14" alt="" aria-hidden="true">
+      <span>Century Carbon Studio · ${t.totalTokens > 0 ? `${fmtTokens(t.totalTokens)} tokens (${fmtUsd(t.totalCost)})` : "v0.8.1"}</span>
+    </div>
+    <h1>${esc(wsTitle)}</h1>
+    <p>Open a local folder to coordinate Agy, Claude, Codex, OpenCode, Pi, and Grok around shared task cards, checklist steps, and live plan quotas.</p>
+    <div class="empty-desk-actions">
+      <button type="button" class="button primary" data-act="new-workspace">${icon("folder-plus", 15)}Open folder</button>
+      <button type="button" class="button" data-act="new-project">${icon("plus", 15)}New project</button>
+      ${t.currentWs ? `<button type="button" class="button" data-act="new-task">${icon("plus", 15)}New task</button>` : ""}
+      <button type="button" class="button" data-act="nav" data-view="quotas">${icon("activity", 15)}This PC usage</button>
+      <button type="button" class="button" data-act="nav" data-view="settings">${icon("settings", 15)}Settings</button>
+    </div>
+    ${taskRows ? `<div class="sg-groove cs-groove" role="region" aria-label="Active tasks">${taskRows}</div>` : ""}
+    <div class="empty-desk-tools">
+      <span class="empty-tools-label">Installed coding tools (${t.installed.length}) — click to inspect 30-day usage &amp; live quotas</span>
+      <div class="empty-tools-row">${toolPills}</div>
+    </div>
+  </section>`;
+}
+
 export function renderOnboardingDesk(s) {
-  const active = ONBOARD_VARIANTS.some(v => v.id === s.onboardVariant)
-    ? s.onboardVariant
+  const cfg = s.settings || readSettings();
+  const active = UI_TEMPLATES.some(v => v.id === (s.onboardVariant || cfg.uiTemplate))
+    ? (s.onboardVariant || cfg.uiTemplate)
     : "solid-glass";
   const t = collectTelemetry(s);
   let stageHtml = "";
@@ -350,12 +402,12 @@ export function renderOnboardingDesk(s) {
     case "warm-paper": stageHtml = renderWarmPaper(s, t); break;
     case "molded-instrument": stageHtml = renderMoldedInstrument(s, t); break;
     case "minimal-list": stageHtml = renderMinimalList(s, t); break;
+    case "carbon-orange": stageHtml = renderCarbonStudio(s, t); break;
     default: stageHtml = renderSolidGlass(s, t); break;
   }
-  const hiddenAttr = s.hideOnboardPicker ? ' data-picker-hidden="true"' : "";
-  return `<div class="variant-page"${hiddenAttr}>
+  return `<div class="variant-page">
     <div class="variant-layout">
-      ${renderPicker(active)}
+      ${renderDeskThemeBar(active)}
       <div class="variant-stage">${stageHtml}</div>
     </div>
   </div>`;
