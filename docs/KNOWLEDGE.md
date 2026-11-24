@@ -27,7 +27,7 @@ Century is a local-first Windows desktop command center for coordinating paralle
 ## 2. Build & Verification Commands (Windows)
 
 ```powershell
-# Rust unit tests (60 tests)
+# Rust unit tests (69 tests)
 cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
 
 # Release build -> outputs src-tauri/target/release/Century.exe and century-board.exe
@@ -38,6 +38,11 @@ node tests/composer-shortcuts.mjs
 node tests/insights.mjs
 node tests/overview.mjs
 node tests/projects.mjs
+node tests/mentions.mjs
+node tests/delivery.mjs
+
+# End-to-end smoke test against the built window (isolated board, offline Codex fixture)
+node tests/windows/test-century-smoke.mjs [path\to\Century.exe]
 ```
 
 ### Safe Isolated Desktop Testing (Never Touch User's Real DB)
@@ -73,7 +78,13 @@ These rules come directly from user feedback and two rounds of blind first-time 
 5. **Clean Transcripts & Default Language**:
    - `formatLogBody` in `ui/views.js` must strip internal `century-board.exe` / JSON wrapper framing into a readable `Group Chat · Author (kind)` pill.
    - Default UI language is English (`en`), with an explicit `English / ไทย` toggle in Settings. Default local profile name is neutral (`You`), never hardcoded personal names.
-6. **PowerShell 5.1 Compatibility**:
+6. **Agent launch safety (`native_console.rs`, `controller/models.rs`)**:
+   - Command lines for native and in-app agents contain only fixed text. The owner's words travel on the board (first message = a board question), never on the command line.
+   - Model and effort come from the provider's own list (`session.models`), are checked in the controller and again as safe tokens in the launcher.
+   - Never inject keystrokes into an agent terminal to "wake" it: an Enter could approve a pending permission prompt. Agents stay on call by waiting on the board instead.
+7. **Sessions are soft-deleted** (`deleted_sessions`): they leave every roster and lookup but keep posts, logs, approvals and usage. A deleted session's posts render with a "Deleted" tag. Worktrees stay on disk.
+8. **Chat text follows the Text size setting** (`--reader-size` / `--type-reading`); never hard-code a body font size in the thread.
+9. **PowerShell 5.1 Compatibility**:
    - Windows PowerShell 5.1 is common on user machines; avoid `&&` in copied PowerShell commands (use `;` or separate lines).
 
 ---

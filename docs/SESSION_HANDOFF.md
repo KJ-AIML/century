@@ -5,6 +5,28 @@
 
 ---
 
+## 0. Progress — 2026-11-24, session 2
+
+Seven commits on `main` after `873d7e3`, all with tests:
+
+| Commit | What changed |
+|---|---|
+| `8c5d656` | **Sessions: right-click Rename / Delete** (soft delete in `deleted_sessions`; history, logs and usage kept; sample sessions protected). **Slack-style card conversation**: avatar gutter, one-line header, grouped posts, day dividers, hover toolbar. |
+| `64c6212` | **@mentions** (people first in the `@` picker, addressed posts, clickable chips, "mentions you" highlight). New **Signal Paper** app template (paper/carbon, signal orange, braced mono labels). Fixed: switching Dark/Light reverted the template/accent until restart. |
+| `b5cf360` | Readable chat (follows **Text size** again — the restyle had fixed it at 15px), **Workbench tab removed**, 3D ASCII Century "C" on the Desk. |
+| `9e6f106` | **First message** on New session (posted as a direct question). Fixed **on-call kickoff** for native Claude/Grok/Agy (fixed text only). **Own git worktree** per session (`century/<name>` branch beside the repo). Composer shows **Posting to <card>**. |
+| `d4748f3` | New end-to-end **smoke test** `tests/windows/test-century-smoke.mjs` (9 checks, isolated board, offline Codex fixture). |
+| `2d35643` | **Claude, Grok, Agy, OpenCode, Pi "In Century"** — run in Century's own ConPTY terminal tab (`session:<id>`) with their board identity, on call. **An @mention asks** (note → question). **Delivery line** under your latest post (gets a turn / inbox only / on call / own terminal / tracked). |
+| `570c2cf` | **Model & effort** for Claude, Grok, Agy on New session and the session page (from `grok models`, `agy models`, Claude aliases; validated twice). **Apply & restart** reattaches the terminal tab. |
+
+**Real multi-agent runs inside Century** (recorded, all on an isolated demo board):
+- *KLYVRA style lab* — Claude (lead), Codex (prototype), Grok (concept images) agreed `STYLE.md` "Keystroke"; Codex caught a contrast bug in the spec.
+- *KLYVRA website clone* — Claude + Codex built the page from one screenshot, Grok generated 5 product photos. **Agy** reviewed it: **71/100**; after a fix round started purely with first messages (no typing into terminals) and agents coordinating among themselves: **76/100**.
+
+Lessons that shaped the features: native agents went idle after one turn (→ on call), Agy stalled silently on a permission prompt in its own window (→ in-app terminals), a note with @mentions woke nobody (→ mentions ask, delivery line), posts could land on the wrong card (→ "Posting to").
+
+---
+
 ## 1. Current State on `main`
 
 - **App version**: Century `0.8.1` (Windows Tauri 2 + Rust + SQLite + vanilla ES module UI).
@@ -32,10 +54,12 @@
 
 ---
 
-## 2. Verification Snapshot (Last Run)
+## 2. Verification Snapshot (Last Run — 2026-11-24, `570c2cf`)
 
-- `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib` — **60 passed, 0 failed**
-- `node tests/composer-shortcuts.mjs`, `insights.mjs`, `overview.mjs`, `projects.mjs` — **all passed**
+- `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib` — **69 passed, 0 failed** (5 ignored)
+- `node tests/composer-shortcuts.mjs`, `delivery.mjs`, `insights.mjs`, `mentions.mjs`, `overview.mjs`, `projects.mjs` — **all passed**
+- `node tests/windows/test-century-smoke.mjs` — **9/9 passed** against the release build
+- `tests/windows/test-century-desktop.mjs` (0.8.1 suite) — **stale**: fails at its first startup check on the current Desk; needs a rewrite
 - `cargo build --locked --release --manifest-path src-tauri/Cargo.toml` — **clean build**
 - `node examples/anon-draw-board/verify.mjs` — **18/18 passed**
 - Live Thai narrated screen-review walkthrough recorded & verified end-to-end across all 8 core flows.
@@ -66,6 +90,16 @@ node .\examples\anon-draw-board\server.js
 ---
 
 ## 4. Suggested Next Backlog (Pick Up Anytime)
+
+From session 2 (newest first):
+
+1. **Provider approvals in Century** — Claude/Grok/Agy permission prompts still appear inside their terminal tab; a managed adapter per provider (Claude stream-json / Agent SDK, Agy `acp`) would put them in Review requests like Codex.
+2. **Rewrite `test-century-desktop.mjs`** for the current Desk and palette (keep the smoke test as the fast gate).
+3. **Status for in-app sessions after a restart of Century** — they show "Status unavailable" until their terminal is started again; derive it from `terminalTasks`.
+4. **OpenCode / Pi on call** — find a safe initial-prompt slot so they get the fixed kickoff too.
+5. **KLYVRA clone** (`century-ws/tmp/klyvra-clone`, outside the repo): Collections still use CSS keyboards; needs product photos (Grok quota) to pass ~80/100.
+
+Earlier backlog:
 
 1. **In-App "Quick Multi-Provider Team Run" (UI feature)**:
    - Add a 1-click workflow in Century to launch `Claude + Agy + Codex` on a task with choice of **Human-Pinned Orchestrator** or **Ranked-Choice Election**, automatic `CONTRACT.md` step, parallel worker dispatch, and black-box E2E verification.
