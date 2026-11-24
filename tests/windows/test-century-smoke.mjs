@@ -1,0 +1,201 @@
+// End-to-end smoke test for the current Century desktop UI.
+// Drives the packaged window over the WebView2 debugging port with an isolated
+// board, an offline Codex fixture and a throwaway git checkout. No real
+// provider accounts are used.
+//
+//   node tests/windows/test-century-smoke.mjs [path\to\Century.exe]
+import assert from "node:assert/strict";
+import { spawn, execFileSync } from "node:child_process";
+import { once } from "node:events";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const executable = path.resolve(process.argv[2] || path.join(here, "../../src-tauri/target/release/Century.exe"));
+const test = fs.mkdtempSync(path.join(process.env.CENTURY_TEST_OUTPUT || os.tmpdir(), "century-smoke-"));
+const checkout = path.join(test, "shop");
+const roaming = path.join(test, "roaming");
+const shim = path.join(roaming, "npm/node_modules/@openai/codex/bin");
+fs.mkdirSync(shim, { recursive: true });
+fs.mkdirSync(checkout);
+fs.copyFileSync(path.join(here, "century-provider-fixture.cjs"), path.join(shim, "codex.js"));
+
+// A real git checkout with one commit, so a session can get its own worktree.
+const git = (...args) => execFileSync("git", ["-C", checkout, ...args], { windowsHide: true, encoding: "utf8" }).trim();
+git("init", "-q");
+fs.writeFileSync(path.join(checkout, "README.md"), "# shop\n");
+git("add", ".");
+git("-c", "user.email=qa@example.test", "-c", "user.name=QA", "commit", "-qm", "init");
+
+const port = await new Promise((resolve) => {
+  const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); });
+});
+const env = {
+  ...process.env,
+  APPDATA: roaming,
+  CENTURY_BOARD_DB: path.join(test, "board.sqlite3"),
+  WEBVIEW2_USER_DATA_FOLDER: path.join(test, "webview"),
+  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-address=127.0.0.1 --remote-debugging-port=" + port,
+};
+const app = spawn(executable, [], { env, cwd: test, windowsHide: true, stdio: "ignore" });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, message, limit = 15000) {
+  const start = Date.now();
+  let last;
+  while (Date.now() - start < limit) {
+    if (app.exitCode !== null) throw Error("Century exited with " + app.exitCode + ": " + message);
+    try { last = await fn(); if (last) return last; } catch (e) { last = String(e); }
+    await sleep(120);
+  }
+  throw Error(message + " (last: " + JSON.stringify(last) + ")");
+}
+
+let socket;
+let diagnose = async () => "";
+const errors = [];
+const step = (name) => console.log("  ✓ " + name);
+try {
+  const page = await until(async () => {
+    const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    return list.find((x) => x.type === "page" && x.webSocketDebuggerUrl && /tauri/.test(x.url));
+  }, "Find the Century WebView", 30000);
+  socket = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+  let seq = 0;
+  const pending = new Map();
+  socket.onmessage = (event) => {
+    const m = JSON.parse(event.data);
+    if (m.id && pending.has(m.id)) {
+      const { resolve, reject } = pending.get(m.id);
+      pending.delete(m.id);
+      m.error ? reject(Error(JSON.stringify(m.error))) : resolve(m.result);
+    } else if (m.method === "Runtime.exceptionThrown") {
+      errors.push(m.params.exceptionDetails?.exception?.description ?? m.params.exceptionDetails?.text);
+    }
+  };
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = ++seq; pending.set(id, { resolve, reject }); socket.send(JSON.stringify({ id, method, params }));
+  });
+  const value = async (expr) => {
+    const out = await send("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true });
+    if (out.exceptionDetails) throw Error(out.exceptionDetails.exception?.description ?? out.exceptionDetails.text);
+    return out.result.value;
+  };
+  const invoke = (op, payload = {}) => value(`window.__TAURI__.core.invoke('dispatch',${JSON.stringify({ op, payload })})`);
+  const act = (action, data = {}) => value(`(()=>{const b=document.createElement('button');b.dataset.act=${JSON.stringify(action)};
+    Object.assign(b.dataset,${JSON.stringify(data)});document.body.append(b);b.click();b.remove();return true})()`);
+  const fill = (form, values) => value(`(()=>{const f=document.querySelector(${JSON.stringify(form)});
+    for(const [k,v] of Object.entries(${JSON.stringify(values)})){const el=f.elements[k];
+      if(el.type==='checkbox'){el.checked=!!v}else{el.value=v}
+      el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{bubbles:true}));}
+    f.requestSubmit();return true})()`);
+  const snapshot = () => invoke("snapshot");
+  diagnose = () => value(`JSON.stringify({screen:document.body.dataset.screen, modal:document.querySelector('#modal')?.open,
+    dialog:document.querySelector('#modal .modal-inner')?.dataset.dialog, error:document.querySelector('#modal-error')?.textContent,
+    notice:document.querySelector('#notice')?.textContent})`).catch(String);
+  await send("Runtime.enable");
+
+  await until(() => value("document.body.dataset.screen === 'desk' && !!document.querySelector('#page')"), "Open on the Desk");
+  step("opens on the Desk");
+
+  // Project from a real folder, through the New project dialog.
+  await act("new-project");
+  await until(() => value("!!document.querySelector('#modal form[data-form=project]')"), "Open New project");
+  await fill("#modal form[data-form=project]", { name: "Shop", path: checkout.replaceAll("\\", "/") });
+  const project = await until(async () => (await snapshot()).workspaces.find((w) => w.name === "Shop"), "Create the project");
+  // The app switches to a project created from its dialog; wait for that like a user would.
+  await until(() => value("document.querySelector('.ws-hub-head h1')?.textContent === 'Shop' && !document.querySelector('#modal').open"),
+    "Show the new project's Desk");
+  step("creates a project from a folder and opens it");
+
+  // A linked session to rename, mention and delete.
+  const reviewer = await invoke("session.create", { workspaceId: project.id, provider: "Claude", mode: "linked", name: "Reviewer", locator: "QA terminal" });
+  await until(() => value(`!!document.querySelector('.rail [data-act=session][data-id=${JSON.stringify(reviewer.id)}]')`), "Show the reviewer in the sidebar");
+
+  // Task through the dialog, with the reviewer on it. The new card opens and its composer names it.
+  await act("new-task");
+  await until(() => value("!!document.querySelector('#modal form[data-form=task]')"), "Open New task");
+  await value(`(()=>{for(const b of document.querySelectorAll('#modal input[name=participantIds]'))b.checked=true;return true})()`);
+  await fill("#modal form[data-form=task]", { title: "Checkout flow", goal: "Smoke test card" });
+  const task = await until(async () => (await snapshot()).tasks.find((t) => t.title === "Checkout flow"), "Create the task");
+  await until(() => value(`document.querySelector('#message')?.form?.dataset.task === ${JSON.stringify(task.id)}`), "Open the new card");
+  assert.equal(await value("document.querySelector('.composer-target strong')?.textContent"), "Checkout flow");
+  assert.ok((await invoke("task.members", { taskId: task.id })).some((s) => s.id === reviewer.id), "The reviewer joined the card");
+  step("creates a task, opens its card and names the card in the composer");
+
+  // @mention: the picker lists people first, the post is addressed, and the chip renders.
+  await value("document.querySelector('#message').focus()");
+  await send("Input.insertText", { text: "@Rev" });
+  await until(() => value("document.querySelector('#compose-shortcuts .shortcut-option.is-person')?.textContent.includes('Reviewer')"), "List the reviewer under @");
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+  await send("Input.insertText", { text: "please check the totals." });
+  await until(() => value(`document.querySelector('[name=recipientId]').value === ${JSON.stringify(reviewer.id)}`), "Address the post from the mention");
+  await value("document.querySelector('#message').form.requestSubmit()");
+  await until(() => value(`[...document.querySelectorAll('#thread .mention')].some(m=>m.dataset.id===${JSON.stringify(reviewer.id)})`), "Render the mention chip");
+  await until(() => value("document.querySelector('[name=recipientId]').value === ''"), "Reset the recipient after a mention post");
+  step("@mention addresses the post, renders a chip and resets the recipient");
+
+  // Right-click → Rename.
+  const contextOn = (id) => value(`(()=>{const row=document.querySelector('.rail [data-act=session][data-id=${JSON.stringify(id)}]');
+    const r=row.getBoundingClientRect();row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:r.left+20,clientY:r.top+10}));
+    return [...document.querySelectorAll('.ctx-item')].map(b=>b.dataset.act)})()`);
+  assert.deepEqual(await contextOn(reviewer.id), ["session", "rename-session", "copy-session-id", "delete-session"]);
+  await value("document.querySelector('.ctx-item[data-act=rename-session]').click()");
+  await until(() => value("!!document.querySelector('#modal form[data-form=rename-session]')"), "Open Rename");
+  await fill("#modal form[data-form=rename-session]", { name: "QA Reviewer" });
+  await until(async () => (await snapshot()).sessions.some((s) => s.id === reviewer.id && s.name === "QA Reviewer"), "Rename the session");
+  step("renames a session from the right-click menu");
+
+  // Managed Codex with a first message and its own git worktree.
+  await act("new-session");
+  await until(() => value("!!document.querySelector('#modal form[data-form=session]')"), "Open New session");
+  await value("document.querySelector('#modal [data-act=set-mode][data-mode=managed]')?.click()");
+  await until(() => value("document.querySelector('#modal form[data-form=session]')?.dataset.mode === 'managed'"), "Choose In Century");
+  await fill("#modal form[data-form=session]", { provider: "Codex", name: "Builder", taskId: task.id, firstMessage: "Start on the checkout totals.", worktree: true });
+  const builder = await until(async () => (await snapshot()).sessions.find((s) => s.name === "Builder"), "Start the managed session");
+  assert.match(builder.branch, /^century\/builder-[0-9a-f]{6}$/);
+  assert.ok(fs.existsSync(path.join(builder.worktree, "README.md")), "The worktree is a checkout of the project");
+  assert.equal(git("-C", builder.worktree, "rev-parse", "--abbrev-ref", "HEAD"), builder.branch);
+  const thread = await invoke("task.thread", { taskId: task.id });
+  assert.ok(thread.some((m) => m.recipientId === builder.id && m.kind === "question" && m.body === "Start on the checkout totals."),
+    "The first message is a question to the new session on its card");
+  step("starts Codex with a first message on its own branch and worktree");
+
+  // Right-click → Delete. The session leaves every roster; its card stays.
+  await contextOn(reviewer.id);
+  await value("document.querySelector('.ctx-item[data-act=delete-session]').click()");
+  await until(() => value("!!document.querySelector('#modal [data-act=confirm-delete-session]')"), "Open Delete");
+  await value("document.querySelector('#modal [data-act=confirm-delete-session]').click()");
+  await until(async () => !(await snapshot()).sessions.some((s) => s.id === reviewer.id), "Delete the session");
+  await until(() => value(`!document.querySelector('.rail [data-act=session][data-id=${JSON.stringify(reviewer.id)}]')`), "Remove it from the sidebar");
+  assert.ok((await invoke("task.thread", { taskId: task.id })).some((m) => m.recipientId === reviewer.id), "Its conversation history stays");
+  step("deletes a session but keeps its history");
+
+  // Template survives a Dark/Light switch (regression: it used to revert to the startup template).
+  await act("set-ui-template", { id: "signal-paper" });
+  for (const mode of ["dark", "light"]) {
+    await value(`(()=>{const p=document.getElementById('appearance');p.value=${JSON.stringify(mode)};p.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+    await until(() => value(`document.documentElement.dataset.theme === ${JSON.stringify(mode)}`), "Switch to " + mode);
+    assert.equal(await value("document.documentElement.dataset.uiTemplate"), "signal-paper", "Template kept in " + mode);
+  }
+  step("keeps the chosen template across Dark and Light");
+
+  assert.deepEqual(errors, [], "No uncaught errors in the page");
+  const closed = once(app, "exit", { signal: AbortSignal.timeout(12000) });
+  await value("document.querySelector('[data-window=close]').click()");
+  const [code] = await closed;
+  assert.equal(code, 0, "Closes cleanly from its own caption button");
+  step("closes cleanly");
+  console.log("PASS Century smoke test. Results in " + test);
+} catch (error) {
+  console.error("On screen: " + await diagnose());
+  throw error;
+} finally {
+  socket?.close();
+  if (app.exitCode === null) app.kill();
+  try { execFileSync("git", ["-C", checkout, "worktree", "prune"], { windowsHide: true }); } catch {}
+}

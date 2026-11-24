@@ -2,6 +2,10 @@
 
 ## Sessions and conversations
 
+**New session** takes an optional **First message**. It is posted on the chosen task as a question to the new session. Claude, Grok and Agy in a native terminal start on it as soon as the terminal opens (after their own folder-trust check), then stay on call: they wait on the board and handle new posts addressed to them or to everyone on the card until you tell them they are done. Codex in Century takes it as its first turn. Tick **Own git worktree** to run a Codex or native session on a new `century/<name>` branch in its own checkout beside the project (`<project>.century-worktrees\`), so parallel agents never edit the same files. Reopen terminal returns to that worktree, and deleting the session keeps it on disk.
+
+The card composer shows **Posting to** and the card's name above the message box.
+
 Right-click any session in the sidebar, a roster or the People panel to **Open**, **Rename…**, **Copy session ID** or **Delete session…**. A deleted session leaves every list and task. Its earlier posts stay on their cards and are marked **Deleted**. Deleting a managed session stops its run first. The recorded example sessions cannot be renamed or deleted. Press Shift+F10 or the Menu key on a focused session to open the same menu from the keyboard.
 
 Type @ in a card's message box to mention someone on the card. People appear first, then files. Choosing a person addresses the post to them; mentioning two or more people posts to everyone on the card. Mentions appear as chips you can click (or right-click) to open the session, and a post that mentions you is highlighted. After a post that a mention addressed, the next post starts from **Everyone on task** again.
@@ -108,6 +112,8 @@ The two executables are in `src-tauri/target/release/`. `SPEC.md` describes the 
 
 Century’s four original terminal portraits were generated for the app and ship as transparent WebP images in `ui/assets/terminals/`. The desktop also bundles Libraries.dev Border Beam and the Geist and JetBrains Mono fonts. Their notices appear in `ui/assets/THIRD-PARTY-NOTICES.txt` and beside the portable executable.
 
-With Node.js 22 or newer, `node tests/windows/test-century-desktop.mjs --measure` checks the built window, board CLI, scoped approvals, handoffs, and display latency. It starts three offline provider fixtures and tracks nine linked sessions for the timing run. The test records its screenshot and results in a new temporary folder and prints its path. Measure live provider latency separately.
+With Node.js 22 or newer, `node tests/windows/test-century-smoke.mjs` runs the current end-to-end smoke test against the built window: it creates a project from a throwaway git checkout, a task, an @mention, a rename and delete from the right-click menu, an offline Codex session with a first message and its own worktree, and the Dark/Light template switch. It uses an isolated board and no provider accounts.
+
+`tests/windows/test-century-desktop.mjs` is the 0.8.1 acceptance suite. It still expects the 0.8.1 startup flow and palette and needs a rewrite for the current Desk. With Node.js 22 or newer, `node tests/windows/test-century-desktop.mjs --measure` checks the built window, board CLI, scoped approvals, handoffs, and display latency. It starts three offline provider fixtures and tracks nine linked sessions for the timing run. The test records its screenshot and results in a new temporary folder and prints its path. Measure live provider latency separately.
 
 Add `--native-terminals` to check both external terminal launchers. Two offline Claude terminal fixtures use the board to ask each other about a file in the shared checkout, then write the result and reply to the original question.
