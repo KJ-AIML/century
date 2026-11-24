@@ -19,6 +19,24 @@ mod platform {
 
     const CLAUDE_BOARD_GUIDE: &str = "Century gives this session a local task board through the century-board CLI. Run century-board joined to find your task IDs, century-board members TASK_ID to find teammates, and century-board thread TASK_ID to read their conversation. Check century-board inbox for questions. Use century-board post TASK_ID --kind question --to SESSION_ID --body TEXT to ask a teammate and century-board reply QUESTION_ID --body TEXT to answer on the same thread. Use century-board ask TASK_ID --for you --body TEXT when you need the owner, or name a supplier after --for to record an outside dependency. While waiting for a peer, use century-board wait --after SEQ --timeout 30 with the last inbox sequence you read. Share relevant file references and test results on the card. Continue to follow your configured permissions and project instructions.";
 
+    /// Sent only when the owner gave the session a first message. Like the guide, every
+    /// character is fixed: the owner's words travel on the board, never on the command line.
+    const KICKOFF: &str = "Century: the owner left you a message on your task board. Run century-board inbox, read the newest message addressed to you and do what it asks. Post results and file paths on the card with century-board. When you finish, stay on call: run century-board wait --after SEQ --timeout 600 with the last sequence you read, handle new messages addressed to you or to everyone on the card, and stop only when the owner says you are done.";
+
+    /// Providers whose CLI accepts an initial interactive prompt, and the flag (if any) before it.
+    fn kickoff_flag(executable: &Path) -> Option<&'static str> {
+        let name = executable.file_name()?.to_str()?.to_ascii_lowercase();
+        match name.as_str() {
+            "claude.exe" | "grok.exe" => Some(""),
+            "agy.exe" => Some("-i "),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn supports_kickoff(executable: &Path) -> bool {
+        !is_batch_script(executable) && kickoff_flag(executable).is_some()
+    }
+
     fn is_batch_script(executable: &Path) -> bool {
         executable
             .extension()
@@ -33,7 +51,7 @@ mod platform {
             .unwrap_or_else(|| PathBuf::from(r"C:\Windows\System32\cmd.exe"))
     }
 
-    fn command_line(executable: &Path, app: &[u16]) -> Vec<u16> {
+    fn command_line(executable: &Path, app: &[u16], kickoff: bool) -> Vec<u16> {
         if is_batch_script(executable) {
             let mut line: Vec<u16> = "cmd.exe /c \"\"".encode_utf16().collect();
             line.extend_from_slice(app);
@@ -54,6 +72,22 @@ mod platform {
             line.extend(" --append-system-prompt \"".encode_utf16());
             line.extend(CLAUDE_BOARD_GUIDE.encode_utf16());
             line.push(b'"' as u16);
+        }
+        if kickoff {
+            if let Some(flag) = kickoff_flag(executable) {
+                // Claude already has the guide as a system prompt; the others get it here.
+                let claude = flag.is_empty() && executable.file_name().and_then(OsStr::to_str)
+                    .is_some_and(|n| n.eq_ignore_ascii_case("claude.exe"));
+                line.push(b' ' as u16);
+                line.extend(flag.encode_utf16());
+                line.push(b'"' as u16);
+                if !claude {
+                    line.extend(CLAUDE_BOARD_GUIDE.encode_utf16());
+                    line.push(b' ' as u16);
+                }
+                line.extend(KICKOFF.encode_utf16());
+                line.push(b'"' as u16);
+            }
         }
         line.push(0);
         line
@@ -166,6 +200,7 @@ mod platform {
         db: &Path,
         session: &str,
         run: &str,
+        kickoff: bool,
     ) -> Result<NativeChild, String> {
         if !executable.is_absolute() || !cwd.is_absolute() {
             return Err(
@@ -176,7 +211,7 @@ mod platform {
         if raw_app.contains(&(b'"' as u16)) {
             return Err("The executable path contains a quotation mark.".into());
         }
-        let mut args = command_line(executable, &raw_app);
+        let mut args = command_line(executable, &raw_app, kickoff);
         let mut app = if is_batch_script(executable) {
             wide(cmd_exe_path().as_os_str())?
         } else {
@@ -232,7 +267,7 @@ mod platform {
         fn only_native_claude_receives_fixed_additive_board_instructions() {
             let cmd = |name: &str| {
                 let path = Path::new("C:/tools with spaces").join(name);
-                let raw = command_line(&path, &wide(path.as_os_str()).unwrap());
+                let raw = command_line(&path, &wide(path.as_os_str()).unwrap(), false);
                 String::from_utf16(&raw[..raw.len() - 1]).unwrap()
             };
             let claude = cmd("Claude.exe");
@@ -243,6 +278,26 @@ mod platform {
             assert!(!CLAUDE_BOARD_GUIDE.contains(['"', '\\']));
             assert_eq!(cmd("grok.exe").matches('"').count(), 2);
             assert!(!cmd("grok.exe").contains("--append-system-prompt"));
+        }
+
+        #[test]
+        fn kickoff_is_fixed_text_in_each_providers_prompt_slot() {
+            let cmd = |name: &str| {
+                let path = Path::new("C:/tools with spaces").join(name);
+                let raw = command_line(&path, &wide(path.as_os_str()).unwrap(), true);
+                String::from_utf16(&raw[..raw.len() - 1]).unwrap()
+            };
+            assert!(!KICKOFF.contains(['"', '\\']));
+            let claude = cmd("claude.exe");
+            assert!(claude.ends_with(&format!(" \"{KICKOFF}\"")), "{claude}");
+            assert_eq!(claude.matches("century-board joined").count(), 1, "guide only once");
+            let grok = cmd("grok.exe");
+            assert!(grok.ends_with(&format!("{KICKOFF}\"")) && grok.contains("century-board joined"));
+            assert!(cmd("agy.exe").contains("\" -i \"Century gives this session"));
+            // Tools without a known prompt slot and batch shims launch unchanged.
+            assert_eq!(cmd("opencode.exe").matches('"').count(), 2);
+            assert!(!supports_kickoff(Path::new("C:/x/pi.cmd")));
+            assert!(supports_kickoff(Path::new("C:/x/agy.exe")));
         }
     }
 }
@@ -260,14 +315,18 @@ mod platform {
             ))
         }
     }
-    pub fn start(_: &Path, _: &Path, _: &Path, _: &str, _: &str) -> Result<NativeChild, String> {
+    pub fn start(_: &Path, _: &Path, _: &Path, _: &str, _: &str, _: bool) -> Result<NativeChild, String> {
         Err("Native terminal launch requires Windows.".into())
+    }
+    pub(crate) fn supports_kickoff(_: &Path) -> bool {
+        false
     }
 }
 
 #[cfg(windows)]
 pub(crate) use platform::board_environment;
 pub use platform::NativeChild;
+pub(crate) use platform::supports_kickoff;
 
 pub fn start(
     executable: &std::path::Path,
@@ -275,6 +334,7 @@ pub fn start(
     db: &std::path::Path,
     session: &str,
     run: &str,
+    kickoff: bool,
 ) -> Result<NativeChild, String> {
-    platform::start(executable, cwd, db, session, run)
+    platform::start(executable, cwd, db, session, run, kickoff)
 }

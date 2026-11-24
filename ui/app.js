@@ -1071,7 +1071,7 @@ async function act(button) {
   }
   if (action === "rename-session" || action === "delete-session") {
     const x = state.data.sessions.find((y) => y.id === id);
-    if (x) openDialog({ type: action, id, name: x.name, provider: x.provider, mode: x.mode, status: x.status });
+    if (x) openDialog({ type: action, id, name: x.name, provider: x.provider, mode: x.mode, status: x.status, branch: x.branch });
     return;
   }
   if (action === "copy-session-id") {
@@ -1493,6 +1493,8 @@ document.addEventListener("submit", (e) => {
           mode: type === "native" ? "linked" : type,
         };
         if (data.taskId) p.taskId = data.taskId;
+        if (fields.get("firstMessage")?.trim()) p.firstMessage = String(fields.get("firstMessage"));
+        if (fields.get("worktree")) p.worktree = true;
         if (type === "linked") {
           const ws = state.data.workspaces.find(w => w.id === form.dataset.project);
           p.locator = data.locator || `${data.provider} · ${ws?.path || ws?.name || "External terminal"}`;
@@ -1503,6 +1505,7 @@ document.addEventListener("submit", (e) => {
           "new-session-name",
           "new-session-task",
           "new-session-locator",
+          "new-session-first",
         );
         await refresh();
         openSession(row.id);

@@ -101,3 +101,22 @@ fn sample_sessions_cannot_be_deleted() {
     assert!(store.apply("session.delete", json!({"sessionId":"sample-tests"})).is_err());
     assert!(roster(&store).iter().any(|s| s["id"] == "sample-tests"));
 }
+
+#[test]
+fn a_session_remembers_its_worktree_and_keeps_it_after_delete() {
+    let (dir, store) = fresh();
+    let ws = workspace(&store, dir.path(), "Checkout");
+    let alice = managed(&store, &ws, "Alice");
+    assert!(alice["worktree"].is_null());
+    let row = store
+        .apply("session.worktree", json!({"sessionId":alice["id"],"path":"C:/w/shop.century-worktrees/alice-1","branch":"century/alice-1"}))
+        .unwrap();
+    assert_eq!(row["branch"], "century/alice-1");
+    assert!(roster(&store).iter().any(|s| s["id"] == alice["id"] && s["worktree"] == "C:/w/shop.century-worktrees/alice-1"));
+    assert!(store.apply("session.worktree", json!({"sessionId":alice["id"],"path":"","branch":"x"})).is_err());
+    store.apply("session.delete", json!({"sessionId":alice["id"]})).unwrap();
+    let kept: i64 = store.db.lock().unwrap()
+        .query_row("SELECT count(*) FROM session_worktrees WHERE session_id=?1", [field(&alice, "id")], |r| r.get(0))
+        .unwrap();
+    assert_eq!(kept, 1, "the worktree record stays with the deleted session's history");
+}

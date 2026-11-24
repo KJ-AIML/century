@@ -499,7 +499,9 @@ export function sessionsPage(s) {
         <i aria-hidden="true"></i>${statusPill(chosen.status,attention.get(chosen.id))}</div>
         <h1>${esc(chosen.name)}</h1>
         <div class="console-context">${taskLine}
-          <span class="console-path" title="${esc(w?.path)}">${icon("folder",14)}<span>${esc(w?.path)}</span></span></div>
+          ${chosen.worktree
+            ? `<span class="console-path console-branch" title="${esc(chosen.worktree)}">${icon("branch",14)}<span>${esc(chosen.branch)} · own worktree</span></span>`
+            : `<span class="console-path" title="${esc(w?.path)}">${icon("folder",14)}<span>${esc(w?.path)}</span></span>`}</div>
       </div><div class="console-actions">${switcher}
       ${btn("New session", "new-session", {cls: "button", glyph: "plus", title: "Add another AI session to this workspace"})}
       ${canLaunchTerm ? btn("Group chat", "open-group-chat", {id: w.id, cls: "button primary", glyph: "chat", title: "Open shared team chat with all sessions in this workspace"}) : ""}
@@ -582,7 +584,7 @@ function taskComposer(s, task, roster) {
     <select name="recipientId" data-draft="to-${esc(task.id)}"><option value="">Everyone on task</option>
     ${roster.map(person=>`<option value="${esc(person.id)}">${esc(person.name)}</option>`).join("")}</select></label>`;
   return `<form class="composer card-composer" data-form="message" data-task="${esc(task.id)}" data-reply="${esc(question?.id)}">
-    ${replyBar}<label class="sr-only" for="message">${question ? "Reply to question" : "Post to task"}</label>
+    ${replyBar}${question ? "" : `<div class="composer-target" aria-hidden="true">${icon("card",13)}<span>Posting to</span><strong>${esc(task.title)}</strong></div>`}<label class="sr-only" for="message">${question ? "Reply to question" : "Post to task " + esc(task.title)}</label>
     <textarea id="message" name="body" rows="2" required maxlength="12000" data-draft="${esc(key)}"
       placeholder="${question ? "Write a reply…" : "Message " + esc(task.title) + " — @ people or files, $ skills, / commands"}"></textarea>
     <div class="compose-foot">${btn("","desk-files",{cls:"compose-attach",glyph:"link",title:"Attach a file or insert a reference"})}${address}

@@ -30,6 +30,21 @@ pub(super) fn rename(db: &Connection, p: &Value) -> Result<Value> {
     by_id(db, SESSIONS, id)
 }
 
+/// `session.worktree {sessionId,path,branch}` records the git worktree a session runs in.
+/// The desktop creates the worktree first; this only remembers where it is.
+pub(super) fn worktree(db: &Connection, p: &Value) -> Result<Value> {
+    let id = required(p, "sessionId", 160)?;
+    by_id(db, SESSIONS, id)?;
+    let path = required(p, "path", 4096)?;
+    let branch = required(p, "branch", 255)?;
+    db.execute(
+        "INSERT INTO session_worktrees(session_id,path,branch,created_at) VALUES(?1,?2,?3,?4)
+         ON CONFLICT(session_id) DO UPDATE SET path=?2,branch=?3",
+        params![id, path, branch, now()],
+    )?;
+    by_id(db, SESSIONS, id)
+}
+
 /// `session.delete {sessionId}` removes a session from every roster and task.
 /// Its posts, transcript and usage history remain readable on their cards.
 /// The caller stops a live managed run first.

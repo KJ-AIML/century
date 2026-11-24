@@ -1,4 +1,5 @@
 mod board;
+mod worktree;
 #[cfg(test)]
 mod tests;
 use crate::runtime::{RunEvent, Runtime, Sink, SubmitError};
@@ -413,17 +414,66 @@ impl Controller {
             field(&record, "locator")
                 .map_err(|_| "Enter the terminal or IDE location.".to_string())?;
         }
-        let path = if mode == "managed" || native.is_some() {
+        let mut path = if mode == "managed" || native.is_some() {
             Some(checked_directory(field(&ws, "path")?)?)
         } else {
             None
         };
+        // An optional first message is posted on the card as a direct question to the new
+        // session before it starts. Managed runs pick it up from their board delivery;
+        // native terminals get a fixed kickoff telling them to read their inbox.
+        let first = p["firstMessage"].as_str().map(str::trim).filter(|s| !s.is_empty());
+        if let Some(text) = first {
+            if text.len() > 12_000 {
+                return Err("Keep the first message under 12,000 characters.".into());
+            }
+            if p["taskId"].as_str().is_none_or(|t| t.trim().is_empty()) {
+                return Err("Choose a task so the first message has a card to go on.".into());
+            }
+        }
+        // Optional: run this session on its own branch in its own git worktree.
+        let own_worktree = if p["worktree"].as_bool().unwrap_or(false) {
+            let repo = path
+                .as_ref()
+                .ok_or("Only a Codex or native terminal session can have its own worktree.")?;
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_micros() % 0x100_0000)
+                .unwrap_or(0);
+            let name = p["name"].as_str().filter(|s| !s.trim().is_empty()).unwrap_or(provider);
+            let label = format!("{}-{stamp:06x}", worktree::slug(name));
+            let (tree, branch) = worktree::create(repo, &label)?;
+            path = Some(tree.clone());
+            Some((tree, branch))
+        } else {
+            None
+        };
+        if native.is_some() {
+            if let Some(cwd) = path.as_ref() {
+                record["locator"] = json!(format!("{provider} terminal · {}", cwd.display()));
+            }
+        }
         let session = self.store.apply("session.create", record)?;
         let id = field(&session, "id")?;
         let run = field(&session, "runId")?;
+        if let Some((tree, branch)) = &own_worktree {
+            self.store.apply(
+                "session.worktree",
+                json!({"sessionId": id, "path": tree.to_string_lossy(), "branch": branch}),
+            )?;
+        }
+        if let Some(text) = first {
+            self.store.apply(
+                "message.post",
+                json!({"taskId": field(p, "taskId")?, "author": "You", "recipientId": id,
+                    "kind": "question", "body": text}),
+            )?;
+        }
+        let kickoff = first.is_some()
+            && native.as_ref().is_some_and(|exe| crate::native_console::supports_kickoff(exe));
         let sink = self.sink(id, run);
         let started = if let (Some(exe), Some(cwd)) = (native, path.as_ref()) {
-            self.launch_native(exe, cwd, id, run, sink.clone())
+            self.launch_native(exe, cwd, id, run, sink.clone(), kickoff)
         } else if let Some(cwd) = path {
             self.runtime.start(id, run, &cwd, &self.db, sink.clone())
         } else {
@@ -454,7 +504,11 @@ impl Controller {
             .as_str()
             .filter(|s| ws["folderless"] != true && !s.trim().is_empty())
             .ok_or("Attach a folder to this project before reopening its terminal.")?;
-        let cwd = checked_directory(path)?;
+        // A session with its own worktree reopens there, as long as the folder still exists.
+        let cwd = match session["worktree"].as_str().filter(|t| Path::new(t).is_dir()) {
+            Some(tree) => checked_directory(tree)?,
+            None => checked_directory(path)?,
+        };
         let old_run = field(&session, "runId")?;
         let mode = field(&session, "mode")?;
         let provider = field(&session, "provider")?;
@@ -468,7 +522,7 @@ impl Controller {
         } else if matches!(provider, "Claude" | "Grok" | "Agy" | "OpenCode" | "Pi" | "Codex") {
             let exe = crate::store::local_usage::find_native_executable(provider)?;
             let sink = self.sink(id, old_run);
-            let res = self.launch_native(exe, &cwd, id, old_run, sink.clone());
+            let res = self.launch_native(exe, &cwd, id, old_run, sink.clone(), false);
             (old_run.to_owned(), res)
         } else {
             return Err(format!("Cannot automatically launch a terminal for {provider}."));
@@ -526,15 +580,19 @@ impl Controller {
         id: &str,
         run: &str,
         sink: Sink,
+        kickoff: bool,
     ) -> Result<(), String> {
         let child: crate::native_console::NativeChild =
-            crate::native_console::start(&exe, cwd, &self.db, id, run)?;
+            crate::native_console::start(&exe, cwd, &self.db, id, run, kickoff)?;
         sink(RunEvent::Status("connected".into()));
         sink(RunEvent::Text {
             role: "system".into(),
-            body:
+            body: if kickoff {
+                "Opened the provider in its native terminal and asked it to read its first message from the board. Permission prompts still appear in that window."
+            } else {
                 "Opened the provider in its native terminal. Input and prompts stay in that window."
-                    .into(),
+            }
+            .into(),
         });
         std::thread::spawn(move || {
             let status = match child.wait() {

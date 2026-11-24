@@ -347,6 +347,18 @@ export function dialogContent(s) {
             opts(cards.map((t) => [t.id, t.title])) +
             "</select>",
         ) +
+        (type === "managed" || type === "native"
+          ? field(
+              "First message (optional)",
+              '<textarea name="firstMessage" rows="3" maxlength="12000" data-draft="new-session-first" placeholder="What should this session start on? Needs a task."></textarea>',
+            ) +
+            '<p class="field-note">Posted on the task as a question to this session. ' +
+            (type === "native"
+              ? "Claude, Grok and Agy start on it as soon as their terminal opens and then stay on call for new posts. OpenCode and Pi open as usual."
+              : "Codex picks it up as its first turn.") +
+            "</p>" +
+            '<label class="check-row"><input type="checkbox" name="worktree" value="1"> <span><strong>Own git worktree</strong> — work on a new branch in a separate checkout beside the project, so it never edits the same files as other sessions. The project must be a git repository with at least one commit.</span></label>'
+          : "") +
         '<div class="checkout-note">' +
         icon("folder", 14) +
         "<span>" +
@@ -470,6 +482,7 @@ export function dialogContent(s) {
         "Its posts, transcript and usage history stay readable on their cards." +
         (live ? " Its managed run stops first, and any open approval expires." : "") +
         (d.mode === "linked" ? " The external terminal or IDE keeps running on its own." : "") +
+        (d.branch ? " Its worktree on " + esc(d.branch) + " stays on disk." : "") +
         '</p><div class="modal-foot">' +
         btn("Cancel", "close-modal") +
         btn("Delete session", "confirm-delete-session", { cls: "button danger", glyph: "trash", id: d.id }) +

@@ -25,7 +25,9 @@ const WORKSPACES: &str =
     "SELECT id,name,coalesce(path,'') AS path,sample,path IS NULL AS folderless FROM workspaces";
 // Deleted sessions keep their rows for history but disappear from every lookup.
 const SESSIONS: &str = "SELECT * FROM (SELECT id,workspace_id AS workspaceId,name,provider,mode,status,
-    run_id AS runId,task_id AS taskId,locator,updated_at AS updatedAt FROM sessions
+    run_id AS runId,task_id AS taskId,locator,updated_at AS updatedAt,
+    (SELECT path FROM session_worktrees w WHERE w.session_id=sessions.id) AS worktree,
+    (SELECT branch FROM session_worktrees w WHERE w.session_id=sessions.id) AS branch FROM sessions
     WHERE id NOT IN (SELECT session_id FROM deleted_sessions))";
 const TASKS: &str =
     "SELECT id,workspace_id AS workspaceId,title,goal,stage,updated_at AS updatedAt FROM tasks";
@@ -240,6 +242,7 @@ impl Store {
             "session.get" => by_id(&tx, SESSIONS, required(p, "sessionId", 160)?)?,
             "session.rename" => session_admin::rename(&tx, p)?,
             "session.delete" => session_admin::delete(&tx, p)?,
+            "session.worktree" => session_admin::worktree(&tx, p)?,
             "session.status" => update_status(&tx, p)?,
             "session.logs" => reader::logs(&tx, p)?,
             "session.log" => reader::log(&tx, p)?,
