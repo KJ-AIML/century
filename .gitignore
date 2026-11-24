@@ -2,3 +2,7 @@
 /src-tauri/gen/
 /target/
 *.sqlite3*
+*.desktop.lock
+debug.log
+.agents/
+.claude/
