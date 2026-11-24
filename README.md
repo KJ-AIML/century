@@ -4,6 +4,10 @@
 
 Right-click any session in the sidebar, a roster or the People panel to **Open**, **Rename…**, **Copy session ID** or **Delete session…**. A deleted session leaves every list and task. Its earlier posts stay on their cards and are marked **Deleted**. Deleting a managed session stops its run first. The recorded example sessions cannot be renamed or deleted. Press Shift+F10 or the Menu key on a focused session to open the same menu from the keyboard.
 
+Type @ in a card's message box to mention someone on the card. People appear first, then files. Choosing a person addresses the post to them; mentioning two or more people posts to everyone on the card. Mentions appear as chips you can click (or right-click) to open the session, and a post that mentions you is highlighted. After a post that a mention addressed, the next post starts from **Everyone on task** again.
+
+**Settings → Choose App Template → Signal Paper** gives Century a research-sheet look: warm paper (or warm carbon in dark mode), one signal orange, braced mono labels, hairline rules and square corners. Its Desk draws the Century C as an ASCII field.
+
 A card conversation reads like a chat channel. Posts show the author, provider and time on one line, consecutive posts from the same author within five minutes are grouped together, and a divider marks each day. Hover over a post to open it in the reader.
 
 ## Reading in 0.8.1

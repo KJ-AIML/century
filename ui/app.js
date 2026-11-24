@@ -1323,6 +1323,7 @@ document.addEventListener("change", (e) => {
     return;
   }
   if (el.dataset.draft) drafts.set(el.dataset.draft, el.value);
+  if (e.isTrusted && el.name === "recipientId") state.mentionAddressed?.delete(el.form?.dataset.task);
   if (el.dataset.change === "move")
     locked("move-" + el.dataset.task, el, async () => {
       await moveTask(el.dataset.task, el.value);
@@ -1517,6 +1518,10 @@ document.addEventListener("submit", (e) => {
         await invoke("message.post", p);
         const key = draftKey(taskId, replyTo);
         clearSubmitted(key, p.body);
+        if (state.mentionAddressed?.delete(taskId)) {
+          drafts.delete("to-" + taskId);
+          if (form.elements.recipientId) form.elements.recipientId.value = "";
+        }
         if (replyTo && !drafts.has(key) && state.replyTargets.get(taskId)?.id === replyTo) {
           state.replyTargets.delete(taskId);
           paint();
@@ -1754,6 +1759,25 @@ const shortcuts=connectComposerShortcuts({
   getTaskId:()=>state.view==="desk"?state.taskId:"",
   getFiles:id=>state.toolsFor===id?state.cardTools.files:[],
   getSkills:id=>state.toolsFor===id?state.cardTools.skills:[],
+  getPeople:id=>{
+    const joined=new Set((state.data.participants||[]).filter(p=>p.taskId===id).map(p=>p.sessionId));
+    return state.data.sessions.filter(x=>joined.has(x.id)).sort((a,b)=>a.name.localeCompare(b.name));
+  },
+  // Address the post from its @mentions: one person gets it directly, several go to everyone on the card.
+  onMention:(_id,el)=>{
+    const select=el.form?.elements.recipientId;
+    if(!select)return;
+    const ids=[...select.options].map(o=>o.value).filter(Boolean);
+    const named=ids.filter(id=>{
+      const name=state.data.sessions.find(x=>x.id===id)?.name;
+      return name && el.value.includes("@"+name);
+    });
+    const next=named.length===1?named[0]:"";
+    if(select.value!==next){select.value=next;select.dispatchEvent(new Event("change",{bubbles:true}));}
+    // Remember that a mention chose the recipient, so the next post starts from everyone again.
+    (state.mentionAddressed ||= new Set()).add(el.form.dataset.task);
+    announce(named.length===1?"Addressed to "+state.data.sessions.find(x=>x.id===next).name+".":"Addressed to everyone on the card.");
+  },
   isAvailable:action=>{
     const project=workspace(state);
     return action!=="task-terminal" || Boolean(project?.path && !project.sample && !project.folderless);

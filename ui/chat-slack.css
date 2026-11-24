@@ -135,9 +135,10 @@
   font-size: 10.5px;
   line-height: 16px;
 }
-:root[data-theme="light"] #thread .chat-head .kind.question { color: #b45309; }
-:root[data-theme="light"] #thread .chat-head .kind.result { color: #047857; }
-:root[data-theme="light"] #thread .chat-head .kind:is(.decision, .handoff) { color: #c2410c; }
+:root[data-theme="light"] #thread .chat-head .kind.question { color: #9a3f06 !important; background: #fdeedd !important; border-color: #f2c79c !important; }
+:root[data-theme="light"] #thread .chat-head .kind.result { color: #046443 !important; background: #e1f4ea !important; border-color: #a6dcbf !important; }
+:root[data-theme="light"] #thread .chat-head .kind.reply { color: #0b5f94 !important; background: #e2f1fa !important; border-color: #a9d3ee !important; }
+:root[data-theme="light"] #thread .chat-head .kind:is(.decision, .handoff) { color: #a33a07 !important; }
 #thread .chat-head .to-name {
   align-self: center;
   font-size: 12px;
@@ -291,3 +292,42 @@
   border-color: var(--danger-line);
   background: var(--danger-bg);
 }
+
+/* ---------- @mentions ---------- */
+#thread .mention {
+  display: inline;
+  padding: 0 3px;
+  margin: 0;
+  border: 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--info, #38bdf8) 16%, transparent);
+  color: var(--info, #38bdf8);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+#thread button.mention:hover {
+  background: color-mix(in srgb, var(--info, #38bdf8) 28%, transparent);
+  text-decoration: underline;
+}
+#thread .mention.is-me {
+  background: color-mix(in srgb, var(--amber, #ff9838) 22%, transparent);
+  color: var(--amber, #ff9838);
+  cursor: default;
+}
+:root[data-theme="light"] #thread .mention { color: #0b6fb0; }
+:root[data-theme="light"] #thread .mention.is-me { color: #9a4a06; }
+#thread .chat-message[data-mentions-me="true"] {
+  background: color-mix(in srgb, var(--amber, #ff9838) 8%, transparent);
+  box-shadow: inset 3px 0 0 var(--amber, #ff9838);
+}
+/* People in the @ picker read as people, not paths. */
+.compose-shortcuts .shortcut-option.is-person .shortcut-type {
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--on-primary, #fff);
+  font: 700 12px/1 var(--display, inherit);
+}
+.text-button.danger-text { color: var(--danger); }
+.text-button.danger-text:hover { text-decoration: underline; }

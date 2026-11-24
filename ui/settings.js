@@ -5,6 +5,14 @@ const APPEARANCE_KEY = "century-appearance-v2";
 
 export const UI_TEMPLATES = [
   {
+    id: "signal-paper",
+    name: "Signal Paper",
+    tag: "Research Ledger",
+    summary: "Warm paper, one signal orange, braced mono labels, hairline rules and square corners.",
+    summaryTh: "กระดาษโทนอุ่น สีส้มสัญญาณหนึ่งสี ป้ายกำกับ Mono ในวงเล็บปีกกา เส้นบางและมุมเหลี่ยม",
+    previewKind: "signal",
+  },
+  {
     id: "solid-glass",
     name: "Solid Glass",
     tag: "DeepLethe Console",
@@ -213,6 +221,21 @@ function renderTemplateMiniPreview(kind) {
           <div class="tp-paper-copy"><b></b><s></s><span class="tp-cta-terra"></span></div>
           <div class="tp-paper-card"><i></i><i></i><i></i></div>
         </div>
+      </div>
+    </div>`;
+  }
+  if (kind === "signal") {
+    return `<div class="tp-mini tp-mini-signal" aria-hidden="true">
+      <div class="tp-mini-rail"><i></i><i></i><i></i></div>
+      <div class="tp-mini-main">
+        <div class="tp-signal-copy"><em>{ }</em><b></b><b></b><s></s><span></span></div>
+        <pre class="tp-signal-field">.:=+*#%@
+:=+*#%@@
+=+*#%@%#
++*#  .:=
+*#%  :=+
+=+*#%@%#
+.:=+*#%@</pre>
       </div>
     </div>`;
   }
@@ -445,7 +468,7 @@ export function settingsPage(state) {
       <div class="st-sec-head">
         <div>
           <span class="st-sec-num">02 / UI TEMPLATE &amp; STYLE PRESET</span>
-          <h2 id="st-sec-tpl">${th ? "Choose App Template · เลือกเทมเพลตดีไซน์ (6 แบบ)" : "Choose App Template (6 Styles)"}</h2>
+          <h2 id="st-sec-tpl">${th ? `Choose App Template · เลือกเทมเพลตดีไซน์ (${UI_TEMPLATES.length} แบบ)` : `Choose App Template (${UI_TEMPLATES.length} Styles)`}</h2>
           <p>${th ? "คลิกเลือกสไตล์ที่ชอบเพื่อเปลี่ยนพื้นผิว กรอบการ์ด มุมโค้ง และเลย์เอาต์หน้า Desk ทันที (รองรับทั้งธีมมืดและธีมสว่าง)" : "Transforms surface materiality, borders, corner radius, and Desk layout across both Dark and Light modes."}</p>
         </div>
       </div>

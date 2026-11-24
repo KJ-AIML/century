@@ -1,6 +1,7 @@
 import { icon, esc, avatar, statusPill } from "./visuals.js";
 import { realProjects } from "./portfolio.js";
 import { UI_TEMPLATES, readSettings } from "./settings.js";
+import { asciiField } from "./ascii-field.js";
 
 export const ONBOARD_VARIANTS = UI_TEMPLATES.map(t => ({
   id: t.id,
@@ -143,6 +144,7 @@ function renderActiveWorkspaceHub(s, t) {
         <h1>${esc(ws.name)}</h1>
         <p class="ws-hub-path">${esc(ws.path || "No local folder attached")}</p>
       </div>
+      <pre class="ws-hub-field" aria-hidden="true">${esc(asciiField(30, 9, {cx: 0.6, radius: 0.34, band: 0.2}))}</pre>
       <div class="ws-hub-actions">
         <button type="button" class="button primary" data-act="open-group-chat" data-id="${esc(ws.id)}">${icon("chat", 15)}<span>${th ? "Open Group Chat · ห้องแชทรวม" : "Open Group Chat"}</span></button>
         <button type="button" class="button" data-act="new-session">${icon("plus", 14)}<span>New session</span></button>
@@ -315,6 +317,39 @@ function renderWarmPaper(s, t) {
   </section>`;
 }
 
+// Signal Paper: the page as a research sheet. Left, what Century is and the two
+// ways to begin; right, the Century "C" as an ASCII field over vertical rules.
+function renderSignalPaper(s, t) {
+  const th = (s.settings || readSettings()).language === "th";
+  const projects = realProjects(s.data).slice(0, 4);
+  const tools = t.installed.length
+    ? t.installed.map(tool => `<li><button type="button" data-act="nav" data-view="quotas">${avatar(tool.provider, "tiny")}<span>${esc(tool.provider)}</span><small>${tool.supportsManaged ? (th ? "ติดตั้งแล้ว · ทำงานใน Century" : "Installed · runs in Century") : (th ? "ติดตั้งแล้ว · เทอร์มินัล" : "Installed · terminal")}</small></button></li>`).join("")
+    : `<li class="sp-none">${th ? "ยังไม่พบเครื่องมือเขียนโค้ดในเครื่องนี้" : "No coding tools found on this PC yet."}</li>`;
+  const recent = projects.length
+    ? `<div class="sp-block"><span class="sp-label">{${th ? "โปรเจกต์ล่าสุด" : "RECENT PROJECTS"}}</span><ul class="sp-list">${projects.map(p =>
+        `<li><button type="button" data-act="switch-workspace" data-id="${esc(p.id)}"><strong>${esc(p.name)}</strong><small>${esc(p.path || (th ? "ไม่มีโฟลเดอร์" : "No folder"))}</small>${icon("right", 12)}</button></li>`).join("")}</ul></div>`
+    : "";
+  return `<section class="empty-desk ob-signal-paper" aria-label="Workspace onboarding">
+    <div class="sp-sheet">
+      <div class="sp-copy">
+        <span class="sp-mark" aria-hidden="true">${icon("terminal", 16)}</span>
+        <span class="sp-label">{${th ? "ศูนย์สั่งงานในเครื่อง" : "LOCAL COMMAND CENTER"}}</span>
+        <h1>${th ? "ทุกเอเจนต์เขียนโค้ด บนโต๊ะเดียว" : "Every coding agent, one desk."}</h1>
+        <p>${th
+          ? "เปิดโฟลเดอร์โปรเจกต์ เริ่ม Session ของ Codex, Claude หรือ Grok แล้วให้พวกเขาคุยกันในห้องแชทของงานเดียวกัน"
+          : "Open a project folder, start Codex, Claude or Grok sessions, and let them work the same task in one shared chat."}</p>
+        <div class="sp-actions">
+          <button type="button" class="sp-btn sp-primary" data-act="new-workspace">${th ? "เปิดโฟลเดอร์" : "Open folder"}</button>
+          <button type="button" class="sp-btn" data-act="new-project">${th ? "โปรเจกต์ใหม่" : "New project"}</button>
+        </div>
+        ${recent}
+        <div class="sp-block"><span class="sp-label">{${th ? "เครื่องมือในเครื่องนี้" : "ON THIS PC"} · ${t.installed.length}}</span><ul class="sp-list sp-tools">${tools}</ul></div>
+      </div>
+      <figure class="sp-field" aria-hidden="true"><pre>${esc(asciiField(40, 30, {cx: 0.56}))}</pre></figure>
+    </div>
+  </section>`;
+}
+
 function renderMoldedInstrument(s, t) {
   const bays = t.installed.map(tool => {
     const stat = t.byProv.get(tool.provider);
@@ -448,6 +483,7 @@ export function renderOnboardingDesk(s) {
     switch (active) {
       case "split-technical": stageHtml = renderSplitTechnical(s, t); break;
       case "warm-paper": stageHtml = renderWarmPaper(s, t); break;
+      case "signal-paper": stageHtml = renderSignalPaper(s, t); break;
       case "molded-instrument": stageHtml = renderMoldedInstrument(s, t); break;
       case "minimal-list": stageHtml = renderMinimalList(s, t); break;
       case "carbon-orange": stageHtml = renderCarbonStudio(s, t); break;

@@ -8,7 +8,7 @@ const commands = [
   { name:"terminal", label:"Open this card's terminal", act:"task-terminal" }
 ];
 const types = {
-  "@":{title:"Workspace files",empty:"No existing files are available on this card."},
+  "@":{title:"People and files",empty:"No people or files are available on this card."},
   "$":{title:"Workspace skills",empty:"No SKILL.md files are available on this card."},
   "/":{title:"Century commands",empty:"No available commands match."}
 };
@@ -90,7 +90,13 @@ function score(option, query) {
   if (path.split(/[\s/_.-]+/u).some(word=>word.startsWith(query))) return 3;
   return path.includes(query) || name.includes(query) ? 4 : -1;
 }
-export function composerMatches(token, files, taskId, isAvailable) {
+// People on the card come first for @, then files. Each list keeps its own ranking.
+export function composerMatches(token, files, taskId, isAvailable, people=[]) {
+  if (token.prefix==="@" && people.length) {
+    const who=composerMatches(token,{files:people,skills:[]},taskId,isAvailable);
+    const what=composerMatches(token,files,taskId,isAvailable);
+    return {items:[...who.items,...what.items].slice(0,cap),total:who.total+what.total,available:who.available+what.available};
+  }
   const options=token.prefix==="/"
     ? commands.filter(c=>available(c,taskId,isAvailable)).map(command=>({...command,key:command.name,kind:"command"}))
     : token.prefix==="$"?files.skills:files.files;
@@ -103,6 +109,11 @@ export function composerMatches(token, files, taskId, isAvailable) {
 
 export function composerInsertion(value, token, option) {
   if (option.kind==="command") return {text:"",caret:token.from};
+  if (option.kind==="person") {
+    const following=value[token.to]||"";
+    const text="@"+option.name+(following===" "?"":" ");
+    return {text,caret:token.from+text.length+(following===" "?1:0)};
+  }
   const longest=Math.max(0,...(option.path.match(/\x60+/gu)||[]).map(run=>run.length));
   const fence=tick.repeat(longest+1),pad=longest>0?" ":"";
   const reference=fence+pad+option.path+pad+fence;
@@ -121,7 +132,7 @@ const newElement=(tag,cls,text)=>{
 
 // getFiles is a synchronous read of the current card's cached, scoped file index.
 // runAction receives only a built-in dataset and the originating textarea.
-export function connectComposerShortcuts({getTaskId,getFiles,getSkills,isAvailable,runAction}) {
+export function connectComposerShortcuts({getTaskId,getFiles,getSkills,getPeople,isAvailable,runAction,onMention}) {
   const host=document.getElementById("compose-shortcuts") || newElement("div");
   host.id="compose-shortcuts";host.className="compose-shortcuts";host.setAttribute("popover","manual");
   const header=newElement("div","shortcut-heading"),heading=newElement("strong");
@@ -166,6 +177,10 @@ export function connectComposerShortcuts({getTaskId,getFiles,getSkills,isAvailab
     if(cache?.taskId!==id || cache.rows!==rows || cache.skills!==skills) cache={taskId:id,rows,skills,index:indexComposerFiles(rows,skills)};
     return cache.index;
   }
+  function peopleFor(id) {
+    return (getPeople?.(id)||[]).map(person=>({key:"person:"+person.id,id:person.id,name:person.name,label:person.name,
+      detail:person.provider+(person.mode==="managed"?" · managed":""),kind:"person"}));
+  }
   function place() {
     const input=current?.input;
     if(!input?.isConnected)return;
@@ -190,7 +205,7 @@ export function connectComposerShortcuts({getTaskId,getFiles,getSkills,isAvailab
   function display(el,token) {
     const taskId=getTaskId(),draft=el.dataset.draft||"",type=types[token.prefix];
     const group=token.prefix==="/"?{files:[],skills:[]}:filesFor(taskId);
-    const found=composerMatches(token,group,taskId,isAvailable);
+    const found=composerMatches(token,group,taskId,isAvailable,token.prefix==="@"?peopleFor(taskId):[]);
     const same=current?.taskId===taskId && current.draft===draft && current.token.prefix===token.prefix;
     const activeKey=same && current.items[current.index]?.key;
     const index=activeKey ? Math.max(0,found.items.findIndex(o=>o.key===activeKey)) : 0;
@@ -205,12 +220,14 @@ export function connectComposerShortcuts({getTaskId,getFiles,getSkills,isAvailab
       found.items.forEach((option,i)=>{
         const row=newElement("button","shortcut-option");row.type="button";row.tabIndex=-1;row.id="compose-shortcut-option-"+i;
         row.setAttribute("role","option");row.dataset.shortcutKey=option.key;
-        const badge=newElement("span","shortcut-type",option.kind==="command"?"/":option.kind==="skill"?"$":"@");
+        if(option.kind==="person")row.classList.add("is-person");
+        const badge=newElement("span","shortcut-type",option.kind==="command"?"/":option.kind==="skill"?"$":option.kind==="person"?option.name.charAt(0).toUpperCase():"@");
         badge.setAttribute("aria-hidden","true");
         const text=newElement("span","shortcut-names");
         const primary=newElement("strong",null,option.kind==="command"?"/"+option.name:option.name);
         text.append(primary);
-        if(option.label!==option.name)text.append(newElement("small",null,option.label));
+        if(option.detail)text.append(newElement("small",null,option.detail));
+        else if(option.label!==option.name)text.append(newElement("small",null,option.label));
         row.append(badge,text);row.title=option.label;fragment.append(row);
       });
       list.replaceChildren(fragment);
@@ -249,7 +266,7 @@ export function connectComposerShortcuts({getTaskId,getFiles,getSkills,isAvailab
     if(!isEditor(el) || document.activeElement!==el || current.taskId!==taskId || current.draft!==(el.dataset.draft||"")){close();return;}
     const token=composerToken(el.value,el.selectionStart,el.selectionEnd);
     if(!token || token.prefix!==current.token.prefix || token.from!==current.token.from || token.query!==current.token.query){close();return;}
-    const found=composerMatches(token,token.prefix==="/"?{files:[],skills:[]}:filesFor(taskId),taskId,isAvailable);
+    const found=composerMatches(token,token.prefix==="/"?{files:[],skills:[]}:filesFor(taskId),taskId,isAvailable,token.prefix==="@"?peopleFor(taskId):[]);
     const option=found.items.find(item=>item.key===key);
     if(!option){inspect(el);return;}
     const insert=composerInsertion(el.value,token,option);
@@ -260,6 +277,7 @@ export function connectComposerShortcuts({getTaskId,getFiles,getSkills,isAvailab
     el.setRangeText(insert.text,token.from,token.to,"end");
     el.setSelectionRange(insert.caret,insert.caret);
     el.dispatchEvent(new Event("input",{bubbles:true}));
+    if(option.kind==="person") onMention?.(option.id,el);
     if(option.kind==="command") {
       const dataset={act:option.act};
       if(option.view) dataset.view=option.view;

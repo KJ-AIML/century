@@ -508,7 +508,9 @@ export function sessionsPage(s) {
       ${task ? btn("Copy agent brief", "copy-task-brief", {id: task.id, cls: "button", glyph: "copy", title: "Copy kickoff brief for " + chosen.name, attrs: 'data-session="'+esc(chosen.id)+'"'}) : ""}
       ${canLaunchTerm ? btn("Install board skill", "install-board-skill", {id: w.id, cls: "button", glyph: "guide", title: "Install or update century-board SKILL.md in .agents/skills and .claude/skills"}) : ""}
       ${btn("Board connection", "session-connection", {id: chosen.id, cls: "button", glyph: "link"})}
-      ${canStop ? btn("Stop run", "stop-session", {id:chosen.id,cls:"text-button",glyph:"stop"}) : ""}</div>
+      ${chosen.mode !== "sample" ? btn("Rename", "rename-session", {id: chosen.id, cls: "button", glyph: "pencil", title: "Rename " + chosen.name}) : ""}
+      ${canStop ? btn("Stop run", "stop-session", {id:chosen.id,cls:"text-button",glyph:"stop"}) : ""}
+      ${chosen.mode !== "sample" ? btn("Delete", "delete-session", {id: chosen.id, cls: "text-button danger-text", glyph: "trash", title: "Delete " + chosen.name}) : ""}</div>
     </header>
     ${locator}${approvals}
     <div class="console-work with-posts"><section class="transcript" aria-label="Session transcript">
@@ -582,7 +584,7 @@ function taskComposer(s, task, roster) {
   return `<form class="composer card-composer" data-form="message" data-task="${esc(task.id)}" data-reply="${esc(question?.id)}">
     ${replyBar}<label class="sr-only" for="message">${question ? "Reply to question" : "Post to task"}</label>
     <textarea id="message" name="body" rows="2" required maxlength="12000" data-draft="${esc(key)}"
-      placeholder="${question ? "Write a reply…" : "Message this card… (@ files, $ skills, / commands)"}"></textarea>
+      placeholder="${question ? "Write a reply…" : "Message " + esc(task.title) + " — @ people or files, $ skills, / commands"}"></textarea>
     <div class="compose-foot">${btn("","desk-files",{cls:"compose-attach",glyph:"link",title:"Attach a file or insert a reference"})}${address}
       ${btn(modelLabel(s,task.id),"model-picker",{cls:"compose-model",glyph:"terminal",title:"Choose a session, model and reasoning effort",tail:"down"})}
       ${btn("","composer-voice",{cls:"compose-attach",glyph:"mic",title:"Start Windows voice typing (Win+H)"})}
@@ -739,10 +741,37 @@ function chatAvatar(from, message) {
   const gone = message.sessionId ? " is-deleted" : "";
   return '<span class="human-initial chat-avatar' + gone + '" aria-hidden="true">' + esc(name.charAt(0).toUpperCase()) + "</span>";
 }
+// Turn @Name in rendered post HTML into mention chips. Only text outside tags,
+// code and pre blocks changes. Session chips open the session (and its menu).
+function mentionPattern(s, t) {
+  const people = s.data.sessions.filter(x => x.workspaceId === t.workspaceId && x.name)
+    .map(x => ({name: x.name, id: x.id}));
+  const me = [...new Set(["You", s.settings?.userName].filter(Boolean))].map(name => ({name, me: true}));
+  const all = [...people, ...me].sort((a, b) => b.name.length - a.name.length);
+  if (!all.length) return null;
+  const quote = text => esc(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const byName = new Map(all.map(p => [esc(p.name), p]));
+  return {re: new RegExp("(^|[^\\w@])@(" + all.map(p => quote(p.name)).join("|") + ")(?![\\w])", "g"), byName};
+}
+function mentionize(html, pattern) {
+  if (!pattern) return {html, me: false};
+  let me = false;
+  const out = html.split(/(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>|<[^>]+>)/).map((part, i) => {
+    if (i % 2) return part;
+    return part.replace(pattern.re, (all, lead, name) => {
+      const who = pattern.byName.get(name);
+      if (!who) return all;
+      if (who.me) { me = true; return lead + '<span class="mention is-me">@' + name + "</span>"; }
+      return lead + '<button type="button" class="mention" data-act="session" data-id="' + esc(who.id) + '" title="Open ' + name + '">@' + name + "</button>";
+    });
+  }).join("");
+  return {html: out, me};
+}
 export function threadRows(s, t) {
   if (s.threadFor !== t.id) return '<div class="empty compact-empty">Loading conversation…</div>';
   if (!s.thread.length) return noItems("Start the conversation", "Ask a question or share a file with the participants.");
   const questions = new Map(s.thread.filter(m => m.kind === "question").map(m => [m.id,m]));
+  const mentions = mentionPattern(s, t);
   let previous = null;
   return s.thread.map(message => {
     const from = namedSession(s, message.sessionId), to = namedSession(s, message.recipientId);
@@ -767,13 +796,14 @@ export function threadRows(s, t) {
     const directed = audience !== "Everyone on task";
     const stamp = new Date(Number(message.createdAt)).toLocaleString();
     const actions = reply + providerSubmission(message);
+    const rendered = body ? mentionize(inlineMarkdown(body), mentions) : {html: "", me: false};
     const divider = newDay ? `<div class="chat-day" role="separator" aria-label="${esc(dayLabel(message.createdAt))}"><span>${esc(dayLabel(message.createdAt))}</span></div>` : "";
-    return divider + `<article class="message chat-message${continued ? " is-continued" : ""}${from || message.sessionId ? "" : " is-human"}" data-kind="${esc(message.kind)}" data-message="${esc(message.id)}" tabindex="-1">
+    return divider + `<article class="message chat-message${continued ? " is-continued" : ""}${from || message.sessionId ? "" : " is-human"}" data-kind="${esc(message.kind)}"${rendered.me && from ? ' data-mentions-me="true"' : ""} data-message="${esc(message.id)}" tabindex="-1">
       <div class="chat-gutter">${continued ? `<time class="chat-hover-time" title="${esc(stamp)}">${esc(time(message.createdAt))}</time>` : chatAvatar(from, message)}</div>
       <div class="chat-main">
         <div class="message-meta chat-head"${continued ? " hidden" : ""}><strong>${esc(message.author)}</strong>${from ? `<span class="chat-app">${esc(from.provider)}</span>` : message.sessionId ? '<span class="chat-app is-deleted" title="This session was deleted">Deleted</span>' : ""}
           <time title="${esc(stamp)}">${esc(time(message.createdAt))}</time>${plain ? "" : badge(message.kind)}${directed ? `<span class="to-name">${icon("arrow",12)}${esc(audience)}</span>` : ""}</div>
-        ${quote}${body ? inlineMarkdown(body) : ""}${handoffRecord(message)}
+        ${quote}${rendered.html}${handoffRecord(message)}
         ${actions ? `<div class="thread-actions">${actions}</div>` : ""}
       </div>
       <div class="chat-tools" role="toolbar" aria-label="Message actions">${body ? btn("", "read-post", {id:message.id, cls:"icon-button read-message", glyph:"open", title:"Read message", attrs:'aria-label="Read message"'}) : ""}</div></article>`;

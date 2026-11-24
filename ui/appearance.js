@@ -15,6 +15,8 @@
 
   function applyPalette() {
     const root = document.documentElement;
+    // Re-read: the template, accent, contrast and density may have changed since startup.
+    try { cfg = JSON.parse(localStorage.getItem(settingsKey) || "{}") || {}; } catch {}
     const theme = preference === "system" ? (system.matches ? "dark" : "light") : preference;
     root.dataset.uiTemplate = cfg.uiTemplate || "solid-glass";
     root.dataset.accentColor = cfg.accentColor || "orange";
