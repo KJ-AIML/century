@@ -452,6 +452,30 @@ export function dialogContent(s) {
         "</div>",
     );
   }
+  if (d.type === "rename-session")
+    return shell(
+      d,
+      title("Rename session") +
+        '<p class="form-hint">' + esc(d.provider) + " · " + esc(d.mode) +
+        '. Earlier posts keep the name they were written with.</p><form class="form-grid" data-form="rename-session" data-id="' + esc(d.id) + '">' +
+        field("Session name", '<input autofocus required maxlength="100" name="name" autocomplete="off" value="' + esc(d.name) + '">') +
+        footer("Rename") + "</form>",
+    );
+  if (d.type === "delete-session") {
+    const live = d.mode === "managed" && !["stopped", "failed", "offline"].includes(d.status);
+    return shell(
+      d,
+      title("Delete " + d.name + "?") +
+        '<p class="form-hint">The session leaves the sidebar and every task it joined. ' +
+        "Its posts, transcript and usage history stay readable on their cards." +
+        (live ? " Its managed run stops first, and any open approval expires." : "") +
+        (d.mode === "linked" ? " The external terminal or IDE keeps running on its own." : "") +
+        '</p><div class="modal-foot">' +
+        btn("Cancel", "close-modal") +
+        btn("Delete session", "confirm-delete-session", { cls: "button danger", glyph: "trash", id: d.id }) +
+        "</div>",
+    );
+  }
   if (d.type === "stop")
     return shell(
       d,

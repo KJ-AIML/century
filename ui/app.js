@@ -8,6 +8,7 @@ import { openTaskTerminal } from "./task-terminal.js";
 import { connectWorkbench } from "./workbench-actions.js";
 import { connectComposerShortcuts } from "./composer-shortcuts.js";
 import { insightsPage } from "./insights.js";
+import { connectSessionMenu, closeSessionMenu } from "./session-menu.js";
 import {
   workspace,
   sessions,
@@ -582,6 +583,7 @@ function closeSheet() {
   state.threadFor = "";
 }
 function openDialog(d) {
+  closeSessionMenu();
   workbench.dismiss();
   state.dialog = d;
   const modal = $("modal");
@@ -597,10 +599,11 @@ function openDialog(d) {
   }
   if (isReader(d)) modal.querySelector(".reader-body")?.focus({preventScroll:true});
   else if (d.type === "search") $("search-box")?.focus();
-  else
-    modal
-      .querySelector("[autofocus],input:not([type=hidden]),.form-grid select")
-      ?.focus();
+  else {
+    const first = modal.querySelector("[autofocus],input:not([type=hidden]),.form-grid select");
+    first?.focus();
+    if (d.type === "rename-session") first?.select?.();
+  }
 }
 function closeModal() {
   if ($("modal").open) $("modal").close();
@@ -1064,6 +1067,16 @@ async function act(button) {
     }
     return;
   }
+  if (action === "rename-session" || action === "delete-session") {
+    const x = state.data.sessions.find((y) => y.id === id);
+    if (x) openDialog({ type: action, id, name: x.name, provider: x.provider, mode: x.mode, status: x.status });
+    return;
+  }
+  if (action === "copy-session-id") {
+    if (await copy(id)) announce("Session ID copied.");
+    else openDialog({ type: "context", context: id, hint: "Select and copy this session ID." });
+    return;
+  }
   if (action === "stop-session") {
     const x = state.data.sessions.find((y) => y.id === id);
     if (x) openDialog({ type: "stop", id, runId: x.runId, name: x.name });
@@ -1221,6 +1234,15 @@ async function act(button) {
       }
       return;
     }
+    if (action === "confirm-delete-session") {
+      const gone = state.data.sessions.find((x) => x.id === id);
+      await invoke("session.delete", { sessionId: id });
+      closeModal();
+      if (state.sessionId === id) state.sessionId = "";
+      await refresh();
+      announce((gone?.name || "Session") + " deleted. Its messages stay on their cards.");
+      return;
+    }
     if (action === "confirm-stop") {
       await invoke("session.stop", {
         sessionId: id,
@@ -1367,6 +1389,15 @@ document.addEventListener("submit", (e) => {
           switchWorkspace(row.workspaceId,"board");
           openTask(row.id);
         }
+        return;
+      }
+      if (mode === "rename-session") {
+        const id = form.dataset.id;
+        if (!data.name) throw new Error("Enter a name for this session.");
+        const row = await invoke("session.rename", { sessionId: id, name: data.name });
+        if (state.dialog === sourceDialog) closeModal();
+        await refresh();
+        announce("Renamed to " + row.name + ".");
         return;
       }
       if (mode === "input") {
@@ -1734,6 +1765,7 @@ const shortcuts=connectComposerShortcuts({
     act(button).catch(showError);
   }
 });
+connectSessionMenu({ session: (id) => state.data.sessions.find((x) => x.id === id) });
 const workbench=connectWorkbench(state,{invoke,patch,paint,refresh,navigate,openTask,openSession,saveView,announce,locked,showError,refreshShortcuts:shortcuts.refresh});
 document.addEventListener("visibilitychange", () => {
   document.documentElement.toggleAttribute("data-sleep", document.hidden);

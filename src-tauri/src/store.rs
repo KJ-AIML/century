@@ -15,6 +15,7 @@ mod usage_import;
 mod projects;
 mod reader;
 mod sample;
+mod session_admin;
 #[cfg(test)]
 mod tests;
 
@@ -22,8 +23,10 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>
 
 const WORKSPACES: &str =
     "SELECT id,name,coalesce(path,'') AS path,sample,path IS NULL AS folderless FROM workspaces";
-const SESSIONS: &str = "SELECT id,workspace_id AS workspaceId,name,provider,mode,status,
-    run_id AS runId,task_id AS taskId,locator,updated_at AS updatedAt FROM sessions";
+// Deleted sessions keep their rows for history but disappear from every lookup.
+const SESSIONS: &str = "SELECT * FROM (SELECT id,workspace_id AS workspaceId,name,provider,mode,status,
+    run_id AS runId,task_id AS taskId,locator,updated_at AS updatedAt FROM sessions
+    WHERE id NOT IN (SELECT session_id FROM deleted_sessions))";
 const TASKS: &str =
     "SELECT id,workspace_id AS workspaceId,title,goal,stage,updated_at AS updatedAt FROM tasks";
 const MESSAGES: &str = "SELECT id,seq,task_id AS taskId,author,session_id AS sessionId,
@@ -88,6 +91,7 @@ impl Store {
         if version == 0 {
             tx.execute_batch(include_str!("store/schema.sql"))?;
         }
+        session_admin::initialize(&tx)?;
         if version < 2 {
             tx.execute_batch(include_str!("store/handoffs.sql"))?;
             tx.pragma_update(None, "user_version", 2)?;
@@ -234,6 +238,8 @@ impl Store {
             "session.create" => create_session(&tx, p)?,
             "session.restart" => restart_session(&tx, p)?,
             "session.get" => by_id(&tx, SESSIONS, required(p, "sessionId", 160)?)?,
+            "session.rename" => session_admin::rename(&tx, p)?,
+            "session.delete" => session_admin::delete(&tx, p)?,
             "session.status" => update_status(&tx, p)?,
             "session.logs" => reader::logs(&tx, p)?,
             "session.log" => reader::log(&tx, p)?,
@@ -418,11 +424,12 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
         kind,substr(body,1,360) AS body,created_at AS createdAt FROM messages";
     let mut data = json!({
         "workspaces": query(db,WORKSPACES,"ORDER BY sample DESC, name COLLATE NOCASE, id",[])?,
-        "sessions": query(db,SESSIONS,"ORDER BY updated_at DESC, id",[])?,
+        "sessions": query(db,SESSIONS,"ORDER BY updatedAt DESC, id",[])?,
         "tasks": query(db,TASKS,"ORDER BY updated_at DESC, id",[])?,
         "projectStages": query(db,projects::STAGES,"ORDER BY workspace_id,position",[])?,
         "ideas": query(db,projects::IDEAS,"WHERE assigned_task_id IS NULL ORDER BY created_at DESC,id",[])?,
-        "inputs": query(db,projects::INPUTS,"WHERE answer_id IS NULL ORDER BY created_at DESC,id",[])?,
+        "inputs": query(db,projects::INPUTS,"WHERE answer_id IS NULL
+            AND session_id NOT IN (SELECT session_id FROM deleted_sessions) ORDER BY created_at DESC,id",[])?,
         "participants": query(db,"SELECT task_id AS taskId,session_id AS sessionId FROM task_participants","ORDER BY task_id,session_id",[])?,
         "messages": query(db,messages,"WHERE seq IN (SELECT seq FROM messages ORDER BY seq DESC LIMIT 100) ORDER BY seq",[])?,
         "requests": reader::requests(db)?,

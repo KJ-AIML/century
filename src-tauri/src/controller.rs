@@ -284,6 +284,16 @@ impl Controller {
             }
             "session.create" => self.new_session(&p)?,
             "session.reopen" => self.reopen_session(&p)?,
+            "session.rename" => self.store.apply(op, pick(&p, &["sessionId", "name"]))?,
+            "session.delete" => {
+                let id = field(&p, "sessionId")?;
+                let session = self.store.apply("session.get", json!({"sessionId": id}))?;
+                if session["mode"] == "managed" {
+                    // A run that already ended has nothing to stop.
+                    let _ = self.runtime.stop(id, field(&session, "runId")?);
+                }
+                self.store.apply(op, json!({"sessionId": id}))?
+            }
             "session.send" | "session.stop" => {
                 let id = field(&p, "sessionId")?;
                 let run = field(&p, "runId")?;

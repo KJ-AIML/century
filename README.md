@@ -1,5 +1,11 @@
 # Century
 
+## Sessions and conversations
+
+Right-click any session in the sidebar, a roster or the People panel to **Open**, **Rename…**, **Copy session ID** or **Delete session…**. A deleted session leaves every list and task. Its earlier posts stay on their cards and are marked **Deleted**. Deleting a managed session stops its run first. The recorded example sessions cannot be renamed or deleted. Press Shift+F10 or the Menu key on a focused session to open the same menu from the keyboard.
+
+A card conversation reads like a chat channel. Posts show the author, provider and time on one line, consecutive posts from the same author within five minutes are grouped together, and a divider marks each day. Hover over a post to open it in the reader.
+
 ## Reading in 0.8.1
 
 Choose **Text size** in the sidebar or in an open message or approval. Conversation and the full reader start at 20 px. The setting carries across views and restarts. Expand **Task context** above the thread for the goal, workflow and participants. In a narrow window, use **Toggle navigation** in the title bar for the sidebar and **Show context** for the card inspector.

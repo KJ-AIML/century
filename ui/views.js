@@ -718,10 +718,32 @@ function providerSubmission(message) {
   return values.length ? `<small class="delivery-summary">Provider turns · ${values.map(([n,label])=>n+" "+label).join(" · ")}</small>` : "";
 }
 
+// Slack-style grouping: a post continues the previous one when the same author
+// writes again within five minutes, without a reply quote or a new kind badge.
+const GROUP_MS = 5 * 60 * 1000;
+function dayLabel(ts) {
+  const d = new Date(Number(ts)), today = new Date();
+  const start = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((start(today) - start(d)) / 86400000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  return d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric",
+    ...(d.getFullYear() !== today.getFullYear() ? { year: "numeric" } : {}) });
+}
+const dayKey = ts => new Date(Number(ts)).toDateString();
+const authorKey = m => m.sessionId || "human:" + (m.author || "");
+function chatAvatar(from, message) {
+  if (from) return avatar(from.provider, "chat-avatar");
+  const name = String(message.author || "?");
+  // A post with a session that no longer exists came from a deleted session.
+  const gone = message.sessionId ? " is-deleted" : "";
+  return '<span class="human-initial chat-avatar' + gone + '" aria-hidden="true">' + esc(name.charAt(0).toUpperCase()) + "</span>";
+}
 export function threadRows(s, t) {
   if (s.threadFor !== t.id) return '<div class="empty compact-empty">Loading conversation…</div>';
   if (!s.thread.length) return noItems("Start the conversation", "Ask a question or share a file with the participants.");
   const questions = new Map(s.thread.filter(m => m.kind === "question").map(m => [m.id,m]));
+  let previous = null;
   return s.thread.map(message => {
     const from = namedSession(s, message.sessionId), to = namedSession(s, message.recipientId);
     const parent = questions.get(message.replyTo);
@@ -736,13 +758,25 @@ export function threadRows(s, t) {
       id:message.id, cls:"text-button", glyph:"corner", title:"Reply to "+String(message.author || "the question"),
       attrs:'aria-label="Reply to '+esc(message.author)+' about '+esc(excerpt(message.body))+'"',
     }) : "";
-    return `<article class="message" data-message="${esc(message.id)}" tabindex="-1">
-      <div class="message-meta">${from ? avatar(from.provider,"tiny") : '<span class="human-initial">'+esc((message.author || "?").charAt(0))+'</span>'}
-        <strong>${esc(message.author)}</strong><time>${esc(ago(message.createdAt))}</time>
-        ${body ? btn("Read message","read-post",{id:message.id,cls:"text-button read-message",glyph:"open"}) : ""}</div>
-      <div class="message-badges">${badge(message.kind)}<span class="to-name">${icon("arrow",12)}${esc(audience)}</span></div>
-      ${quote}${body ? inlineMarkdown(body) : ""}${handoffRecord(message)}
-      <div class="thread-actions">${reply}${providerSubmission(message)}</div></article>`;
+    const newDay = !previous || dayKey(previous.createdAt) !== dayKey(message.createdAt);
+    const plain = message.kind === "note" || message.kind === "reply";
+    const continued = !newDay && previous && authorKey(previous) === authorKey(message) &&
+      Number(message.createdAt) - Number(previous.createdAt) < GROUP_MS && !message.replyTo && plain &&
+      (previous.recipientId || "") === (message.recipientId || "");
+    previous = message;
+    const directed = audience !== "Everyone on task";
+    const stamp = new Date(Number(message.createdAt)).toLocaleString();
+    const actions = reply + providerSubmission(message);
+    const divider = newDay ? `<div class="chat-day" role="separator" aria-label="${esc(dayLabel(message.createdAt))}"><span>${esc(dayLabel(message.createdAt))}</span></div>` : "";
+    return divider + `<article class="message chat-message${continued ? " is-continued" : ""}${from || message.sessionId ? "" : " is-human"}" data-kind="${esc(message.kind)}" data-message="${esc(message.id)}" tabindex="-1">
+      <div class="chat-gutter">${continued ? `<time class="chat-hover-time" title="${esc(stamp)}">${esc(time(message.createdAt))}</time>` : chatAvatar(from, message)}</div>
+      <div class="chat-main">
+        <div class="message-meta chat-head"${continued ? " hidden" : ""}><strong>${esc(message.author)}</strong>${from ? `<span class="chat-app">${esc(from.provider)}</span>` : message.sessionId ? '<span class="chat-app is-deleted" title="This session was deleted">Deleted</span>' : ""}
+          <time title="${esc(stamp)}">${esc(time(message.createdAt))}</time>${plain ? "" : badge(message.kind)}${directed ? `<span class="to-name">${icon("arrow",12)}${esc(audience)}</span>` : ""}</div>
+        ${quote}${body ? inlineMarkdown(body) : ""}${handoffRecord(message)}
+        ${actions ? `<div class="thread-actions">${actions}</div>` : ""}
+      </div>
+      <div class="chat-tools" role="toolbar" aria-label="Message actions">${body ? btn("", "read-post", {id:message.id, cls:"icon-button read-message", glyph:"open", title:"Read message", attrs:'aria-label="Read message"'}) : ""}</div></article>`;
   }).join("");
 }
 export function startupError(error) {

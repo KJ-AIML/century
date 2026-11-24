@@ -1,0 +1,69 @@
+/* Right-click menu for sessions (session-menu.js). */
+.ctx-menu {
+  position: fixed;
+  z-index: 2147483000;
+  min-width: 212px;
+  max-width: 280px;
+  padding: 5px;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  font-size: 13px;
+  animation: ctx-in 120ms var(--ease-out);
+  transform-origin: top left;
+}
+@keyframes ctx-in {
+  from { opacity: 0; transform: scale(0.97) translateY(-2px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ctx-menu { animation: none; }
+}
+.ctx-head {
+  display: grid;
+  gap: 1px;
+  padding: 7px 10px 8px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.ctx-head strong {
+  color: var(--text);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ctx-head small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--soft);
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+.ctx-item .glyph { color: var(--icon); flex: none; }
+.ctx-item:hover:not([disabled]),
+.ctx-item:focus-visible {
+  outline: none;
+  background: var(--hover);
+  color: var(--text);
+}
+.ctx-item.danger { color: var(--danger); }
+.ctx-item.danger .glyph { color: var(--danger); }
+.ctx-item.danger:hover:not([disabled]),
+.ctx-item.danger:focus-visible { background: var(--danger-bg); color: var(--danger); }
+.ctx-item[disabled] { opacity: 0.42; }
+.ctx-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line);
+}

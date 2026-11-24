@@ -5,6 +5,7 @@ use tempfile::TempDir;
 mod card_tools;
 mod projects_v4;
 mod reader;
+mod session_admin;
 mod insights;
 mod usage_import;
 

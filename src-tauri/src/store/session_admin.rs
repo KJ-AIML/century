@@ -1,0 +1,58 @@
+use super::{by_id, expire_requests, field, now, required, Result, SESSIONS};
+use rusqlite::{params, Connection};
+use serde_json::{json, Value};
+
+pub(super) const NAME_LIMIT: usize = 100;
+
+pub(super) fn initialize(db: &Connection) -> Result<()> {
+    db.execute_batch(include_str!("session_admin.sql"))?;
+    Ok(())
+}
+
+/// `session.rename {sessionId,name}` changes the display name only. Earlier posts
+/// keep the author name they were written with.
+pub(super) fn rename(db: &Connection, p: &Value) -> Result<Value> {
+    let id = required(p, "sessionId", 160)?;
+    by_id(db, SESSIONS, id)?;
+    let name = p
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .ok_or("Enter a name for this session.")?;
+    if name.chars().count() > NAME_LIMIT {
+        return Err(format!("Use at most {NAME_LIMIT} characters for a session name.").into());
+    }
+    if name.chars().any(char::is_control) {
+        return Err("A session name must fit on one line.".into());
+    }
+    db.execute("UPDATE sessions SET name=?2 WHERE id=?1", params![id, name])?;
+    by_id(db, SESSIONS, id)
+}
+
+/// `session.delete {sessionId}` removes a session from every roster and task.
+/// Its posts, transcript and usage history remain readable on their cards.
+/// The caller stops a live managed run first.
+pub(super) fn delete(db: &Connection, p: &Value) -> Result<Value> {
+    let id = required(p, "sessionId", 160)?;
+    let session = by_id(db, SESSIONS, id)?;
+    if session["mode"] == "sample" {
+        return Err("Sample sessions belong to the recorded example and stay available.".into());
+    }
+    let run = field(&session, "runId");
+    expire_requests(db, id, run)?;
+    db.execute(
+        "UPDATE board_deliveries SET state='inbox' WHERE session_id=?1 AND state='queued'",
+        [id],
+    )?;
+    db.execute("DELETE FROM task_participants WHERE session_id=?1", [id])?;
+    db.execute(
+        "UPDATE sessions SET status='stopped',updated_at=?2 WHERE id=?1",
+        params![id, now()],
+    )?;
+    db.execute(
+        "INSERT OR IGNORE INTO deleted_sessions(session_id,deleted_at) VALUES(?1,?2)",
+        params![id, now()],
+    )?;
+    Ok(json!({"id": id, "deleted": true}))
+}

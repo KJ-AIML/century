@@ -1,0 +1,293 @@
+/* Slack-style card conversation (views.js threadRows).
+   Scoped to #thread so it wins over the editorial card styles and UI templates. */
+
+#thread {
+  --chat-pad-x: 18px;
+  --chat-gutter: 40px;
+  --chat-gap: 10px;
+  display: block;
+  padding: 4px 0 10px;
+  margin-inline: calc(var(--chat-pad-x) * -1);
+}
+
+/* ---------- Message row ---------- */
+#thread .chat-message {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--chat-gutter) minmax(0, 1fr);
+  column-gap: var(--chat-gap);
+  align-items: start;
+  margin: 0;
+  padding: 7px var(--chat-pad-x) 7px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  transition: background-color 90ms linear;
+}
+#thread .chat-message.is-continued {
+  padding-top: 1px;
+  padding-bottom: 3px;
+}
+#thread .chat-message:hover,
+#thread .chat-message:focus-within {
+  background: var(--hover);
+  border-color: transparent;
+}
+#thread .chat-message:focus,
+#thread .chat-message:target {
+  outline: none;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* ---------- Gutter: avatar or hover time ---------- */
+#thread .chat-gutter {
+  display: flex;
+  justify-content: center;
+  padding-top: 2px;
+}
+#thread .chat-avatar {
+  width: 36px;
+  height: 36px;
+  padding: 6px;
+  border-radius: 8px;
+  flex: none;
+}
+#thread .human-initial.chat-avatar {
+  padding: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-primary, #0d0f13);
+  font: 700 15px/1 var(--display, inherit);
+}
+#thread .human-initial.chat-avatar.is-deleted {
+  background: var(--surface2, var(--inset));
+  color: var(--muted);
+}
+#thread .chat-app.is-deleted {
+  background: transparent;
+  border: 1px dashed var(--line-hi);
+}
+#thread .chat-hover-time {
+  margin-top: 3px;
+  font-size: 10.5px;
+  line-height: 18px;
+  color: var(--muted);
+  white-space: nowrap;
+  opacity: 0;
+  font-variant-numeric: tabular-nums;
+}
+#thread .chat-message:hover .chat-hover-time,
+#thread .chat-message:focus-within .chat-hover-time {
+  opacity: 1;
+}
+
+/* ---------- Header line: Name  [APP]  10:42  [Question] → Someone ---------- */
+#thread .chat-main {
+  min-width: 0;
+}
+#thread .chat-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 0 0 1px;
+  line-height: 1.35;
+}
+#thread .chat-head[hidden] {
+  display: none;
+}
+#thread .chat-head strong {
+  font-size: 15px;
+  font-weight: 750;
+  color: var(--text);
+  letter-spacing: -0.005em;
+}
+#thread .chat-app {
+  align-self: center;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface2, var(--hover));
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+#thread .chat-head time,
+#thread .chat-hover-time {
+  font-family: inherit;
+}
+#thread .chat-head time {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+#thread .chat-head time:hover {
+  text-decoration: underline;
+}
+#thread .chat-head .kind {
+  align-self: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  line-height: 16px;
+}
+:root[data-theme="light"] #thread .chat-head .kind.question { color: #b45309; }
+:root[data-theme="light"] #thread .chat-head .kind.result { color: #047857; }
+:root[data-theme="light"] #thread .chat-head .kind:is(.decision, .handoff) { color: #c2410c; }
+#thread .chat-head .to-name {
+  align-self: center;
+  font-size: 12px;
+}
+
+/* ---------- Body ---------- */
+#thread .chat-message .reader-markdown {
+  margin: 0;
+  max-inline-size: 80ch;
+  line-height: 1.5;
+  color: var(--soft);
+}
+#thread .chat-message .reader-markdown p,
+#thread .chat-message .reader-markdown li {
+  margin-block: 0 0.35em;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--soft);
+}
+#thread .chat-message .reader-markdown > :last-child {
+  margin-bottom: 0;
+}
+#thread .chat-message .reader-markdown :not(pre) > code {
+  padding: 1px 4px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--inset);
+  color: var(--accent);
+  font-size: 0.86em;
+}
+#thread .reply-quote {
+  width: auto;
+  max-width: min(100%, 560px);
+  margin: 2px 0 5px;
+  padding: 5px 10px;
+  border-radius: 0 6px 6px 0;
+  background: transparent;
+}
+#thread .reply-quote:hover {
+  background: var(--hover);
+}
+#thread .thread-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 3px;
+  opacity: 1;
+}
+#thread .thread-actions .text-button {
+  padding: 2px 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--info, var(--accent));
+}
+#thread .thread-actions .text-button:hover {
+  text-decoration: underline;
+}
+
+/* ---------- Floating hover toolbar ---------- */
+#thread .chat-tools {
+  position: absolute;
+  top: -14px;
+  right: var(--chat-pad-x);
+  z-index: 2;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line-hi);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 90ms linear;
+}
+#thread .chat-tools:empty {
+  display: none;
+}
+#thread .chat-message:hover .chat-tools,
+#thread .chat-message:focus-within .chat-tools {
+  opacity: 1;
+  pointer-events: auto;
+}
+#thread .chat-tools .icon-button,
+#thread .chat-tools .read-message {
+  width: 30px;
+  min-height: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--icon);
+  opacity: 1;
+}
+#thread .chat-tools .icon-button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* ---------- Day divider ---------- */
+#thread .chat-day {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin: 10px 0 4px;
+  padding-inline: var(--chat-pad-x);
+  pointer-events: none;
+}
+#thread .chat-day::before {
+  content: "";
+  position: absolute;
+  inset: 50% var(--chat-pad-x) auto;
+  height: 1px;
+  background: var(--line);
+}
+#thread .chat-day span {
+  position: relative;
+  margin-inline: auto;
+  padding: 3px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--desk-paper, var(--surface));
+  color: var(--soft);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+/* ---------- Composer: Slack-like message box ---------- */
+.live-desk .card-composer {
+  border-radius: 10px;
+  border: 1px solid var(--line-hi);
+  transition: border-color 120ms linear, box-shadow 120ms linear;
+}
+.live-desk .card-composer:focus-within {
+  border-color: color-mix(in srgb, var(--text) 45%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #thread .chat-message,
+  #thread .chat-tools {
+    transition: none;
+  }
+}
+
+/* Delete confirmation keeps its warning colour under every UI template. */
+#modal [data-act="confirm-delete-session"] {
+  color: var(--danger);
+  border-color: var(--danger-line);
+  background: var(--danger-bg);
+}
