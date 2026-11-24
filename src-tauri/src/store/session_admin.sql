@@ -13,3 +13,11 @@ CREATE TABLE IF NOT EXISTS session_worktrees (
     branch TEXT NOT NULL,
     created_at INTEGER NOT NULL
 );
+
+-- Model and reasoning effort a terminal agent (Claude, Grok, Agy) starts with.
+-- Empty means the provider's own default.
+CREATE TABLE IF NOT EXISTS session_settings (
+    session_id TEXT PRIMARY KEY REFERENCES sessions(id),
+    model TEXT NOT NULL DEFAULT '',
+    effort TEXT NOT NULL DEFAULT ''
+);

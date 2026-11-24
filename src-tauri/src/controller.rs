@@ -1,5 +1,13 @@
 mod board;
+mod models;
 mod worktree;
+
+fn tuning(session: &Value) -> crate::native_console::Tuning {
+    crate::native_console::Tuning {
+        model: session["model"].as_str().unwrap_or("").to_owned(),
+        effort: session["effort"].as_str().unwrap_or("").to_owned(),
+    }
+}
 
 /// Marks a session whose agent CLI runs in Century's own terminal (in its locator).
 const IN_APP: &str = "in Century";
@@ -292,6 +300,23 @@ impl Controller {
             "session.create" => self.new_session(&p)?,
             "session.reopen" => self.reopen_session(&p)?,
             "session.rename" => self.store.apply(op, pick(&p, &["sessionId", "name"]))?,
+            "session.models" => models::catalog(field(&p, "provider")?)?,
+            "session.configure" => {
+                let id = field(&p, "sessionId")?;
+                let session = self.store.apply("session.get", json!({"sessionId": id}))?;
+                let model = p["model"].as_str().unwrap_or("").trim();
+                let effort = p["effort"].as_str().unwrap_or("").trim();
+                models::check(field(&session, "provider")?, model, effort)?;
+                let row = self.store.apply(op, json!({"sessionId": id, "model": model, "effort": effort}))?;
+                // An agent in Century's terminal restarts on the new model when asked.
+                if p["restart"].as_bool().unwrap_or(false)
+                    && session["locator"].as_str().unwrap_or("").contains(IN_APP)
+                {
+                    self.terminals.close_key(&format!("session:{id}"));
+                    self.open_in_app(id, None)?;
+                }
+                row
+            }
             "session.delete" => {
                 let id = field(&p, "sessionId")?;
                 let session = self.store.apply("session.get", json!({"sessionId": id}))?;
@@ -443,6 +468,9 @@ impl Controller {
                 return Err("Choose a task so the first message has a card to go on.".into());
             }
         }
+        let model = p["model"].as_str().unwrap_or("").trim();
+        let effort = p["effort"].as_str().unwrap_or("").trim();
+        models::check(provider, model, effort)?;
         // Optional: run this session on its own branch in its own git worktree.
         let own_worktree = if p["worktree"].as_bool().unwrap_or(false) {
             let repo = path
@@ -472,6 +500,11 @@ impl Controller {
         let session = self.store.apply("session.create", record)?;
         let id = field(&session, "id")?;
         let run = field(&session, "runId")?;
+        let tune = if model.is_empty() && effort.is_empty() {
+            tuning(&session)
+        } else {
+            tuning(&self.store.apply("session.configure", json!({"sessionId": id, "model": model, "effort": effort}))?)
+        };
         if let Some((tree, branch)) = &own_worktree {
             self.store.apply(
                 "session.worktree",
@@ -492,7 +525,7 @@ impl Controller {
             && native.as_ref().is_some_and(|exe| crate::native_console::supports_kickoff(exe));
         let sink = self.sink(id, run);
         let started = if let (true, Some(exe), Some(cwd)) = (in_app, native.as_ref(), path.as_ref()) {
-            self.start_in_app(id, run, exe, cwd, kickoff, None).map(|_| {
+            self.start_in_app(id, run, exe, cwd, kickoff, None, &tune).map(|_| {
                 sink(RunEvent::Status("connected".into()));
                 sink(RunEvent::Text {
                     role: "system".into(),
@@ -500,7 +533,7 @@ impl Controller {
                 });
             })
         } else if let (Some(exe), Some(cwd)) = (native, path.as_ref()) {
-            self.launch_native(exe, cwd, id, run, sink.clone(), kickoff)
+            self.launch_native(exe, cwd, id, run, sink.clone(), kickoff, &tune)
         } else if let Some(cwd) = path {
             self.runtime.start(id, run, &cwd, &self.db, sink.clone())
         } else {
@@ -553,7 +586,7 @@ impl Controller {
         } else if matches!(provider, "Claude" | "Grok" | "Agy" | "OpenCode" | "Pi" | "Codex") {
             let exe = crate::store::local_usage::find_native_executable(provider)?;
             let sink = self.sink(id, old_run);
-            let res = self.launch_native(exe, &cwd, id, old_run, sink.clone(), false);
+            let res = self.launch_native(exe, &cwd, id, old_run, sink.clone(), false, &tuning(&session));
             (old_run.to_owned(), res)
         } else {
             return Err(format!("Cannot automatically launch a terminal for {provider}."));
@@ -613,10 +646,11 @@ impl Controller {
         cwd: &Path,
         kickoff: bool,
         size: Option<crate::terminal::Dimensions>,
+        tune: &crate::native_console::Tuning,
     ) -> Result<String, String> {
         #[cfg(windows)]
         {
-            let (app, args) = crate::native_console::launch(exe, kickoff)?;
+            let (app, args) = crate::native_console::launch(exe, kickoff, tune)?;
             self.terminals.open_agent(
                 id,
                 cwd,
@@ -627,7 +661,7 @@ impl Controller {
         }
         #[cfg(not(windows))]
         {
-            let _ = (id, run, exe, cwd, kickoff, size);
+            let _ = (id, run, exe, cwd, kickoff, size, tune);
             Err("Century's terminal requires Windows.".into())
         }
     }
@@ -654,7 +688,7 @@ impl Controller {
         let cwd = self.session_cwd(&session)?;
         let run = field(&session, "runId")?;
         let kickoff = crate::native_console::supports_kickoff(&exe);
-        let terminal = self.start_in_app(session_id, run, &exe, &cwd, kickoff, size)?;
+        let terminal = self.start_in_app(session_id, run, &exe, &cwd, kickoff, size, &tuning(&session))?;
         if session["status"] != "connected" {
             let _ = self.store.apply("session.status", json!({"sessionId": session_id, "runId": run, "status": "connected"}));
         }
@@ -669,9 +703,10 @@ impl Controller {
         run: &str,
         sink: Sink,
         kickoff: bool,
+        tune: &crate::native_console::Tuning,
     ) -> Result<(), String> {
         let child: crate::native_console::NativeChild =
-            crate::native_console::start(&exe, cwd, &self.db, id, run, kickoff)?;
+            crate::native_console::start(&exe, cwd, &self.db, id, run, kickoff, tune)?;
         sink(RunEvent::Status("connected".into()));
         sink(RunEvent::Text {
             role: "system".into(),

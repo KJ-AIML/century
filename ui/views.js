@@ -108,6 +108,32 @@ function sharedTaskPanel(s, cards, roster, messages) {
   </section>`;
 }
 const namedSession = (s, id) => s.data.sessions.find((x) => x.id === id);
+/** Providers whose CLI takes a model and effort at launch. */
+export const TUNABLE = ["Claude", "Grok", "Agy"];
+/** <option>s for a model or effort select: "Provider default" first, then the provider's list. */
+export function tuningOptions(rows, selected) {
+  return '<option value="">Provider default</option>' + (rows || []).map(row => {
+    const id = typeof row === "string" ? row : row.id, label = typeof row === "string" ? row : row.label || row.id;
+    return '<option value="' + esc(id) + '"' + (id === selected ? " selected" : "") + ">" + esc(label) + "</option>";
+  }).join("");
+}
+function modelConfig(s, session, inApp, live) {
+  if (!TUNABLE.includes(session.provider)) return "";
+  const catalog = s.modelCatalog?.[session.provider];
+  const runsHere = inApp || String(session.locator || "").includes(" terminal · ");
+  if (!runsHere) return "";
+  if (!catalog) return '<div class="model-config is-loading">' + icon("refresh", 14) + "<span>Loading " + esc(session.provider) + " models…</span></div>";
+  if (catalog.error) return '<div class="model-config is-loading">' + icon("alert", 14) + "<span>" + esc(catalog.error) + "</span></div>";
+  const restart = inApp && live;
+  return '<form class="model-config" data-form="session-model" data-id="' + esc(session.id) + '" data-restart="' + restart + '">' +
+    '<label><span>Model</span><select name="model">' + tuningOptions(catalog.models, session.model || "") + "</select></label>" +
+    '<label><span>Effort</span><select name="effort">' + tuningOptions(catalog.efforts, session.effort || "") + "</select></label>" +
+    '<button class="button compact' + (restart ? " primary" : "") + '">' + (restart ? "Apply &amp; restart" : "Save for next start") + "</button>" +
+    '<small>' + (restart
+      ? "Restarts this agent on the new model. Its card and board history stay; its own conversation starts fresh."
+      : inApp ? "Used the next time its terminal starts." : "Used the next time you reopen its terminal.") + "</small></form>";
+}
+
 /** A session whose agent CLI runs in Century's own terminal (see controller IN_APP). */
 export const isInApp = (session) => String(session?.locator || "").includes(" · in Century · ");
 const namedTask = (s, id) => s.data.tasks.find((x) => x.id === id);
@@ -479,12 +505,12 @@ export function sessionsPage(s) {
   const live = inApp && (s.data.terminalTasks || []).includes("session:" + chosen.id);
   const locator = inApp ? `<div class="linked-locator in-app-locator">${icon("terminal")}
     <div><small>${live ? "Running in Century's terminal · on call for the board" : "Runs in Century's terminal · not running now"}</small><strong>${esc(chosen.provider)} · ${esc(chosen.worktree || w?.path || "")}</strong></div>
-    ${btn(live ? "Open terminal" : "Start terminal", "open-session-terminal", {cls:"button primary compact",id:chosen.id,glyph:"terminal"})}</div>`
+    ${btn(live ? "Open terminal" : "Start terminal", "open-session-terminal", {cls:"button primary compact",id:chosen.id,glyph:"terminal"})}</div>${modelConfig(s, chosen, true, live)}`
   : chosen.mode === "linked" ? `<div class="linked-locator">${icon(isStopped ? "alert" : "link")}
     <div><small>${isStopped ? "External terminal closed — click Reopen terminal or use In-App Terminal" : "Connected external terminal / IDE"}</small><strong>${esc(chosen.locator || "Location unavailable")}</strong></div>
     ${canReopen ? btn("Reopen terminal", "reopen-session", {cls:"button primary compact",id:chosen.id,glyph:"refresh"}) : ""}
     ${canLaunchTerm ? btn("In-App Terminal", "workspace-terminal", {cls:"button compact",id:w.id,glyph:"terminal"}) : ""}
-    ${btn("Copy", "copy-locator", {cls:"button compact",id:chosen.id,glyph:"copy"})}</div>` : "";
+    ${btn("Copy", "copy-locator", {cls:"button compact",id:chosen.id,glyph:"copy"})}</div>${modelConfig(s, chosen, false, false)}` : "";
   const approvals = pending.map(r => `<div class="session-request">${icon("inbox",17)}
     <div><small>${r.status === "sending" ? "Awaiting confirmation" : "Needs your review"}</small>
     <strong>${esc(r.label)}</strong></div>${btn(r.status === "sending" ? "View" : "Review", "request", {
@@ -502,7 +528,7 @@ export function sessionsPage(s) {
   return `<div class="console-page">
     <header class="console-identity">
       <div class="console-portrait">${avatar(chosen.provider, "hero-terminal")}</div>
-      <div class="console-heading"><div class="console-byline"><span>${esc(chosen.provider)} · ${esc(modes[chosen.mode] || "Session")}</span>
+      <div class="console-heading"><div class="console-byline"><span>${esc(chosen.provider)} · ${esc(inApp ? "In Century" : modes[chosen.mode] || "Session")}${chosen.model ? " · " + esc(chosen.model) : ""}${chosen.effort ? " · " + esc(chosen.effort) : ""}</span>
         <i aria-hidden="true"></i>${statusPill(chosen.status,attention.get(chosen.id))}</div>
         <h1>${esc(chosen.name)}</h1>
         <div class="console-context">${taskLine}

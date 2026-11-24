@@ -293,6 +293,24 @@ function sendKeys(row, data) {
   }).catch(err => { if (!row.closing) updateError(row, err); });
 }
 
+// Drop a tab whose backend terminal is already gone (restarted or exited), without closing it again.
+function discard(row) {
+  row.closing = true;
+  clearTimeout(row.timer);
+  terminals.delete(row.options.taskId);
+  row.xterm.dispose();
+  row.host.remove();
+  if (selected === row) selected = [...terminals.values()].at(-1);
+}
+
+/** Reattach an open tab to a terminal the backend just restarted (for example a new model). */
+export async function reattachTaskTerminal(options) {
+  const existing = terminals.get(options.taskId);
+  if (!existing) return;
+  discard(existing);
+  await openTaskTerminal(options);
+}
+
 async function closeTab(row) {
   if (row.closing) return false;
   row.closing = true;
@@ -319,7 +337,8 @@ export async function openTaskTerminal(options) {
   const {taskId, title, invoke, onError} = options;
   createDock();
   const existing = terminals.get(taskId);
-  if (existing) { show(existing); return; }
+  if (existing && !(existing.exited || existing.failed || existing.error)) { show(existing); return; }
+  if (existing) discard(existing);
   if (!window.Terminal || !window.FitAddon?.FitAddon) {
     onError?.("The bundled terminal renderer could not be loaded.");
     return;

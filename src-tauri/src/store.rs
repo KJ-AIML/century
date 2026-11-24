@@ -27,7 +27,9 @@ const WORKSPACES: &str =
 const SESSIONS: &str = "SELECT * FROM (SELECT id,workspace_id AS workspaceId,name,provider,mode,status,
     run_id AS runId,task_id AS taskId,locator,updated_at AS updatedAt,
     (SELECT path FROM session_worktrees w WHERE w.session_id=sessions.id) AS worktree,
-    (SELECT branch FROM session_worktrees w WHERE w.session_id=sessions.id) AS branch FROM sessions
+    (SELECT branch FROM session_worktrees w WHERE w.session_id=sessions.id) AS branch,
+    (SELECT model FROM session_settings c WHERE c.session_id=sessions.id) AS model,
+    (SELECT effort FROM session_settings c WHERE c.session_id=sessions.id) AS effort FROM sessions
     WHERE id NOT IN (SELECT session_id FROM deleted_sessions))";
 const TASKS: &str =
     "SELECT id,workspace_id AS workspaceId,title,goal,stage,updated_at AS updatedAt FROM tasks";
@@ -243,6 +245,7 @@ impl Store {
             "session.rename" => session_admin::rename(&tx, p)?,
             "session.delete" => session_admin::delete(&tx, p)?,
             "session.worktree" => session_admin::worktree(&tx, p)?,
+            "session.configure" => session_admin::configure(&tx, p)?,
             "session.status" => update_status(&tx, p)?,
             "session.logs" => reader::logs(&tx, p)?,
             "session.log" => reader::log(&tx, p)?,

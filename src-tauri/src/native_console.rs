@@ -11,6 +11,7 @@ mod platform {
     use std::path::{Path, PathBuf};
     use std::process::ExitStatus;
     use std::ptr;
+    use super::Tuning;
     use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
     use windows_sys::Win32::System::Threading::{
         CreateProcessW, GetExitCodeProcess, WaitForSingleObject, CREATE_NEW_CONSOLE,
@@ -33,6 +34,22 @@ mod platform {
         }
     }
 
+    /// The effort flag each provider accepts at launch (all accept `--model`).
+    fn effort_flag(executable: &Path) -> Option<&'static str> {
+        let name = executable.file_name()?.to_str()?.to_ascii_lowercase();
+        match name.as_str() {
+            "claude.exe" | "agy.exe" => Some("--effort"),
+            "grok.exe" => Some("--reasoning-effort"),
+            _ => None,
+        }
+    }
+
+    /// Safe characters for a value placed on the command line without quotes.
+    fn launch_token(value: &str) -> bool {
+        !value.is_empty() && value.len() <= 80
+            && value.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/'))
+    }
+
     pub(crate) fn supports_kickoff(executable: &Path) -> bool {
         !is_batch_script(executable) && kickoff_flag(executable).is_some()
     }
@@ -51,7 +68,7 @@ mod platform {
             .unwrap_or_else(|| PathBuf::from(r"C:\Windows\System32\cmd.exe"))
     }
 
-    fn command_line(executable: &Path, app: &[u16], kickoff: bool) -> Vec<u16> {
+    fn command_line(executable: &Path, app: &[u16], kickoff: bool, tuning: &Tuning) -> Vec<u16> {
         if is_batch_script(executable) {
             let mut line: Vec<u16> = "cmd.exe /c \"\"".encode_utf16().collect();
             line.extend_from_slice(app);
@@ -72,6 +89,15 @@ mod platform {
             line.extend(" --append-system-prompt \"".encode_utf16());
             line.extend(CLAUDE_BOARD_GUIDE.encode_utf16());
             line.push(b'"' as u16);
+        }
+        // Model and effort come from the provider's own list and are re-checked here.
+        if let Some(effort_flag) = effort_flag(executable) {
+            if launch_token(&tuning.model) {
+                line.extend(format!(" --model {}", tuning.model).encode_utf16());
+            }
+            if launch_token(&tuning.effort) {
+                line.extend(format!(" {effort_flag} {}", tuning.effort).encode_utf16());
+            }
         }
         if kickoff {
             if let Some(flag) = kickoff_flag(executable) {
@@ -196,7 +222,7 @@ mod platform {
 
     /// The program and fixed command line for a provider CLI, shared by the external
     /// console and Century's in-app terminal. Both are null-terminated.
-    pub(crate) fn launch(executable: &Path, kickoff: bool) -> Result<(Vec<u16>, Vec<u16>), String> {
+    pub(crate) fn launch(executable: &Path, kickoff: bool, tuning: &Tuning) -> Result<(Vec<u16>, Vec<u16>), String> {
         if !executable.is_absolute() {
             return Err("The provider requires an absolute executable path.".into());
         }
@@ -204,7 +230,7 @@ mod platform {
         if raw_app.contains(&(b'"' as u16)) {
             return Err("The executable path contains a quotation mark.".into());
         }
-        let args = command_line(executable, &raw_app, kickoff);
+        let args = command_line(executable, &raw_app, kickoff, tuning);
         let mut app = if is_batch_script(executable) {
             wide(cmd_exe_path().as_os_str())?
         } else {
@@ -221,13 +247,14 @@ mod platform {
         session: &str,
         run: &str,
         kickoff: bool,
+        tuning: &Tuning,
     ) -> Result<NativeChild, String> {
         if !executable.is_absolute() || !cwd.is_absolute() {
             return Err(
                 "The native terminal requires an absolute executable and working folder.".into(),
             );
         }
-        let (app, mut args) = launch(executable, kickoff)?;
+        let (app, mut args) = launch(executable, kickoff, tuning)?;
         let mut folder = wide(cwd.as_os_str())?;
         folder.push(0);
         let environment = board_environment(
@@ -277,7 +304,7 @@ mod platform {
         fn only_native_claude_receives_fixed_additive_board_instructions() {
             let cmd = |name: &str| {
                 let path = Path::new("C:/tools with spaces").join(name);
-                let raw = command_line(&path, &wide(path.as_os_str()).unwrap(), false);
+                let raw = command_line(&path, &wide(path.as_os_str()).unwrap(), false, &Tuning::default());
                 String::from_utf16(&raw[..raw.len() - 1]).unwrap()
             };
             let claude = cmd("Claude.exe");
@@ -294,7 +321,7 @@ mod platform {
         fn kickoff_is_fixed_text_in_each_providers_prompt_slot() {
             let cmd = |name: &str| {
                 let path = Path::new("C:/tools with spaces").join(name);
-                let raw = command_line(&path, &wide(path.as_os_str()).unwrap(), true);
+                let raw = command_line(&path, &wide(path.as_os_str()).unwrap(), true, &Tuning::default());
                 String::from_utf16(&raw[..raw.len() - 1]).unwrap()
             };
             assert!(!KICKOFF.contains(['"', '\\']));
@@ -308,6 +335,24 @@ mod platform {
             assert_eq!(cmd("opencode.exe").matches('"').count(), 2);
             assert!(!supports_kickoff(Path::new("C:/x/pi.cmd")));
             assert!(supports_kickoff(Path::new("C:/x/agy.exe")));
+        }
+
+        #[test]
+        fn model_and_effort_use_each_providers_flags_and_only_safe_values() {
+            let cmd = |name: &str, model: &str, effort: &str| {
+                let path = Path::new("C:/tools").join(name);
+                let tuning = Tuning { model: model.into(), effort: effort.into() };
+                let raw = command_line(&path, &wide(path.as_os_str()).unwrap(), true, &tuning);
+                String::from_utf16(&raw[..raw.len() - 1]).unwrap()
+            };
+            let claude = cmd("claude.exe", "opus", "max");
+            assert!(claude.contains(" --model opus --effort max \""), "{claude}");
+            assert!(cmd("grok.exe", "grok-4.7", "high").contains("\" --model grok-4.7 --reasoning-effort high \""));
+            assert!(cmd("agy.exe", "gemini-4-neon-high", "").contains(" --model gemini-4-neon-high -i \""));
+            // Unsafe values never reach the command line; unknown tools get no flags.
+            assert!(!cmd("claude.exe", "opus --dangerously-skip-permissions", "").contains("--model"));
+            assert!(!cmd("claude.exe", "", "x\"y").contains("--effort"));
+            assert!(!cmd("opencode.exe", "gpt", "high").contains("--model"));
         }
     }
 }
@@ -325,7 +370,7 @@ mod platform {
             ))
         }
     }
-    pub fn start(_: &Path, _: &Path, _: &Path, _: &str, _: &str, _: bool) -> Result<NativeChild, String> {
+    pub fn start(_: &Path, _: &Path, _: &Path, _: &str, _: &str, _: bool, _: &super::Tuning) -> Result<NativeChild, String> {
         Err("Native terminal launch requires Windows.".into())
     }
     pub(crate) fn supports_kickoff(_: &Path) -> bool {
@@ -336,6 +381,13 @@ mod platform {
 #[cfg(windows)]
 pub(crate) use platform::board_environment;
 pub use platform::NativeChild;
+
+/// The model and effort a terminal agent starts with; empty strings mean the provider default.
+#[derive(Default, Clone)]
+pub struct Tuning {
+    pub model: String,
+    pub effort: String,
+}
 pub(crate) use platform::supports_kickoff;
 #[cfg(windows)]
 pub(crate) use platform::launch;
@@ -347,6 +399,7 @@ pub fn start(
     session: &str,
     run: &str,
     kickoff: bool,
+    tuning: &Tuning,
 ) -> Result<NativeChild, String> {
-    platform::start(executable, cwd, db, session, run, kickoff)
+    platform::start(executable, cwd, db, session, run, kickoff, tuning)
 }

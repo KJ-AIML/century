@@ -348,7 +348,11 @@ export function dialogContent(s) {
             "</select>",
         ) +
         (type === "managed" || type === "native"
-          ? field(
+          ? '<div class="session-tuning" hidden>' +
+            field("Model", '<select name="model"><option value="">Provider default</option></select>') +
+            field("Effort", '<select name="effort"><option value="">Provider default</option></select>') +
+            '<p class="field-note session-tuning-note">Claude, Grok and Agy start on this model and effort. Change it later on the session page.</p></div>' +
+            field(
               "First message (optional)",
               '<textarea name="firstMessage" rows="3" maxlength="12000" data-draft="new-session-first" placeholder="What should this session start on? Needs a task."></textarea>',
             ) +

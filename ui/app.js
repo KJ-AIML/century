@@ -4,7 +4,7 @@ import { settingsPage, readSettings, saveSettings, resetSettings, applySettingsT
 import { messageSubmission, newProjectSubmission, newTaskSubmission } from "./forms.js";
 import { projects, isGlobal, realProjects } from "./portfolio.js";
 import { examples, exampleIds } from "./examples.js";
-import { openTaskTerminal } from "./task-terminal.js";
+import { openTaskTerminal, reattachTaskTerminal } from "./task-terminal.js";
 import { connectWorkbench } from "./workbench-actions.js";
 import { connectComposerShortcuts } from "./composer-shortcuts.js";
 import { insightsPage } from "./insights.js";
@@ -26,6 +26,8 @@ import {
   threadRows,
   logRows,
   startupError,
+  TUNABLE,
+  tuningOptions,
 } from "./views.js";
 import { dialogContent, searchRows } from "./dialogs.js";
 import { fillOriginal, isReader, readingSize, readingSizeOptions } from "./reader.js";
@@ -69,6 +71,7 @@ const state = {
   deskFigure: "workflow",
   // The Workbench tab was removed; the Desk always shows the conversation.
   deskMode:"conversation",
+  modelCatalog: {},
   chapter:["compose","steps","limits","layout","quotas","costs","tokens"].includes(saved.chapter)?saved.chapter:"compose",
   layoutPreset:saved.layoutPreset||"balanced", paneSizes:saved.paneSizes||{},
   fieldFocus:["soft","outline","hairline","blue"].includes(saved.fieldFocus)?saved.fieldFocus:"soft",
@@ -376,6 +379,10 @@ function paint() {
     if (state.view === "overview") restoreAttentionMotion();
   }
   paintLogs();
+  if (state.view === "sessions") {
+    const chosen = state.data.sessions.find(x => x.id === state.sessionId);
+    if (chosen && TUNABLE.includes(chosen.provider)) loadCatalog(chosen.provider);
+  }
   if (state.taskId) {
     const t = state.data.tasks.find((x) => x.id === state.taskId);
     if (t) {
@@ -422,7 +429,8 @@ function paintDialog() {
     ["search", "context", "connection"].includes(state.dialog.type),
   );
   const content = dialogContent(state);
-  patch(modal, content, isReader(state.dialog) ? node => fillOriginal(node,state.dialog.sourceText) : undefined);
+  if (patch(modal, content, isReader(state.dialog) ? node => fillOriginal(node,state.dialog.sourceText) : undefined) &&
+    state.dialog.type === "new-session") fillSessionTuning();
   if (state.dialog.type === "search")
     patch($("results"), searchRows(state, $("search-box")?.value || ""));
 }
@@ -584,6 +592,39 @@ function closeSheet() {
   state.taskId = "";
   state.threadFor = "";
 }
+// Models and efforts each provider offers, fetched once from its CLI.
+const catalogLoads = new Map();
+function loadCatalog(provider) {
+  if (state.modelCatalog[provider] || catalogLoads.has(provider)) return catalogLoads.get(provider);
+  const load = invoke("session.models", {provider})
+    .then(result => { state.modelCatalog[provider] = result; })
+    .catch(err => { state.modelCatalog[provider] = {error: "Could not list " + provider + " models: " + detailError(err)}; })
+    .finally(() => { catalogLoads.delete(provider); paint(); fillSessionTuning(); });
+  catalogLoads.set(provider, load);
+  return load;
+}
+// New session: show Model and Effort for Claude, Grok and Agy, filled from their own lists.
+function fillSessionTuning() {
+  const form = document.querySelector('#modal form[data-form="session"]');
+  const row = form?.querySelector(".session-tuning");
+  if (!row) return;
+  const provider = form.elements.provider?.value;
+  const show = TUNABLE.includes(provider) && form.dataset.mode !== "linked";
+  row.hidden = !show;
+  if (!show) return;
+  const catalog = state.modelCatalog[provider];
+  if (!catalog) { row.dataset.state = "loading"; loadCatalog(provider); return; }
+  row.dataset.state = catalog.error ? "error" : "ready";
+  const keep = (name) => form.elements[name].dataset.provider === provider ? form.elements[name].value : "";
+  for (const [name, rows] of [["model", catalog.models], ["effort", catalog.efforts]]) {
+    const select = form.elements[name], value = keep(name);
+    select.innerHTML = tuningOptions(rows, value);
+    select.dataset.provider = provider;
+  }
+}
+document.addEventListener("change", (e) => {
+  if (e.target.matches?.('#modal form[data-form="session"] select[name="provider"]')) fillSessionTuning();
+});
 function openDialog(d) {
   closeSessionMenu();
   workbench.dismiss();
@@ -599,6 +640,7 @@ function openDialog(d) {
     err.hidden = true;
     err.textContent = "";
   }
+  if (d.type === "new-session") fillSessionTuning();
   if (isReader(d)) modal.querySelector(".reader-body")?.focus({preventScroll:true});
   else if (d.type === "search") $("search-box")?.focus();
   else {
@@ -1400,6 +1442,16 @@ document.addEventListener("submit", (e) => {
         }
         return;
       }
+      if (mode === "session-model") {
+        const id = form.dataset.id, restart = form.dataset.restart === "true";
+        const row = await invoke("session.configure", {sessionId: id, model: data.model, effort: data.effort, restart});
+        await refresh();
+        if (restart) await reattachTaskTerminal({taskId:"session:"+row.id,title:row.name,
+          workspaceName:state.data.workspaces.find(w=>w.id===row.workspaceId)?.name,invoke,onError:showError});
+        const what = [row.model || "default model", row.effort ? row.effort + " effort" : ""].filter(Boolean).join(", ");
+        announce(restart ? row.name + " restarted on " + what + "." : row.name + " will start on " + what + ".");
+        return;
+      }
       if (mode === "rename-session") {
         const id = form.dataset.id;
         if (!data.name) throw new Error("Enter a name for this session.");
@@ -1502,6 +1554,10 @@ document.addEventListener("submit", (e) => {
         };
         if (inApp) p.inApp = true;
         if (type === "native" && fields.get("onCall")) p.onCall = true;
+        if (TUNABLE.includes(data.provider) && type !== "linked") {
+          if (data.model) p.model = data.model;
+          if (data.effort) p.effort = data.effort;
+        }
         if (data.taskId) p.taskId = data.taskId;
         if (fields.get("firstMessage")?.trim()) p.firstMessage = String(fields.get("firstMessage"));
         if (fields.get("worktree")) p.worktree = true;

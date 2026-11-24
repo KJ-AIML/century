@@ -45,6 +45,31 @@ pub(super) fn worktree(db: &Connection, p: &Value) -> Result<Value> {
     by_id(db, SESSIONS, id)
 }
 
+/// A model or effort value as it may appear on a provider's command line:
+/// letters, digits, `.`, `_`, `-`, `:` and `/`; empty means the provider default.
+pub(super) fn launch_token(value: &str) -> bool {
+    value.len() <= 80
+        && value.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/'))
+}
+
+/// `session.configure {sessionId, model, effort}` stores what a terminal agent starts with.
+/// The desktop checks the values against the provider's own list first.
+pub(super) fn configure(db: &Connection, p: &Value) -> Result<Value> {
+    let id = required(p, "sessionId", 160)?;
+    by_id(db, SESSIONS, id)?;
+    let model = p.get("model").and_then(Value::as_str).unwrap_or("").trim();
+    let effort = p.get("effort").and_then(Value::as_str).unwrap_or("").trim();
+    if !launch_token(model) || !launch_token(effort) {
+        return Err("Choose a model and effort from the provider's list.".into());
+    }
+    db.execute(
+        "INSERT INTO session_settings(session_id,model,effort) VALUES(?1,?2,?3)
+         ON CONFLICT(session_id) DO UPDATE SET model=?2,effort=?3",
+        params![id, model, effort],
+    )?;
+    by_id(db, SESSIONS, id)
+}
+
 /// `session.delete {sessionId}` removes a session from every roster and task.
 /// Its posts, transcript and usage history remain readable on their cards.
 /// The caller stops a live managed run first.

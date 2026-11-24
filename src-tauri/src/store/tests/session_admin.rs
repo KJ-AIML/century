@@ -120,3 +120,20 @@ fn a_session_remembers_its_worktree_and_keeps_it_after_delete() {
         .unwrap();
     assert_eq!(kept, 1, "the worktree record stays with the deleted session's history");
 }
+
+#[test]
+fn a_session_stores_a_safe_model_and_effort() {
+    let (dir, store) = fresh();
+    let ws = workspace(&store, dir.path(), "Checkout");
+    let s = managed(&store, &ws, "Agent");
+    assert!(s["model"].is_null() && s["effort"].is_null());
+    let row = store
+        .apply("session.configure", json!({"sessionId":s["id"],"model":"gemini-4-neon-high","effort":"xhigh"}))
+        .unwrap();
+    assert_eq!((row["model"].as_str(), row["effort"].as_str()), (Some("gemini-4-neon-high"), Some("xhigh")));
+    let row = store.apply("session.configure", json!({"sessionId":s["id"],"model":"","effort":""})).unwrap();
+    assert_eq!(row["model"], "", "empty returns to the provider default");
+    for bad in ["opus --dangerously-skip-permissions", "a\"b", "x y", "$(whoami)"] {
+        assert!(store.apply("session.configure", json!({"sessionId":s["id"],"model":bad})).is_err(), "{bad}");
+    }
+}
