@@ -1,5 +1,8 @@
 mod board;
 mod worktree;
+
+/// Marks a session whose agent CLI runs in Century's own terminal (in its locator).
+const IN_APP: &str = "in Century";
 #[cfg(test)]
 mod tests;
 use crate::runtime::{RunEvent, Runtime, Sink, SubmitError};
@@ -129,6 +132,9 @@ impl Controller {
             }
             "terminal.open" => {
                 let size = crate::terminal::Dimensions::parse(&p)?;
+                if let Some(session_id) = p["taskId"].as_str().and_then(|s| s.strip_prefix("session:")) {
+                    return self.open_in_app(session_id, Some(size));
+                }
                 let (key, project) = if let Some(task_id) = p["taskId"]
                     .as_str()
                     .filter(|s| !s.trim().is_empty() && !s.starts_with("ws:"))
@@ -293,6 +299,7 @@ impl Controller {
                     // A run that already ended has nothing to stop.
                     let _ = self.runtime.stop(id, field(&session, "runId")?);
                 }
+                self.terminals.close_key(&format!("session:{id}"));
                 self.store.apply(op, json!({"sessionId": id}))?
             }
             "session.send" | "session.stop" => {
@@ -374,6 +381,8 @@ impl Controller {
         let mode = field(p, "mode")?;
         let provider = field(p, "provider")?;
         let start_terminal = p["openTerminal"].as_bool().unwrap_or(false);
+        // Claude, Grok, Agy, OpenCode or Pi inside Century's own terminal instead of a separate window.
+        let in_app = p["inApp"].as_bool().unwrap_or(false);
         let sample = ws["sample"].as_bool().unwrap_or(false);
         if sample != (mode == "sample") {
             return Err("Choose a real workspace to start or link a live session. Sample sessions belong in Retry Lab.".into());
@@ -384,7 +393,10 @@ impl Controller {
                     .into(),
             );
         }
-        let native = if start_terminal {
+        if in_app && start_terminal {
+            return Err("Choose either Century's terminal or a separate native terminal.".into());
+        }
+        let native = if start_terminal || in_app {
             if mode != "linked"
                 || !matches!(provider, "Claude" | "Grok" | "Agy" | "OpenCode" | "Pi")
             {
@@ -450,7 +462,11 @@ impl Controller {
         };
         if native.is_some() {
             if let Some(cwd) = path.as_ref() {
-                record["locator"] = json!(format!("{provider} terminal · {}", cwd.display()));
+                record["locator"] = json!(if in_app {
+                    format!("{provider} · {IN_APP} · {}", cwd.display())
+                } else {
+                    format!("{provider} terminal · {}", cwd.display())
+                });
             }
         }
         let session = self.store.apply("session.create", record)?;
@@ -469,10 +485,21 @@ impl Controller {
                     "kind": "question", "body": text}),
             )?;
         }
-        let kickoff = first.is_some()
+        // Stay on call: the agent reads its inbox and keeps waiting on the board. In-app
+        // agents always do; a separate terminal does when asked or when it has a first message.
+        let on_call = in_app || first.is_some() || p["onCall"].as_bool().unwrap_or(false);
+        let kickoff = on_call
             && native.as_ref().is_some_and(|exe| crate::native_console::supports_kickoff(exe));
         let sink = self.sink(id, run);
-        let started = if let (Some(exe), Some(cwd)) = (native, path.as_ref()) {
+        let started = if let (true, Some(exe), Some(cwd)) = (in_app, native.as_ref(), path.as_ref()) {
+            self.start_in_app(id, run, exe, cwd, kickoff, None).map(|_| {
+                sink(RunEvent::Status("connected".into()));
+                sink(RunEvent::Text {
+                    role: "system".into(),
+                    body: "Started in Century's terminal and put on call for the board. Open it from the session or the terminal dock.".into(),
+                });
+            })
+        } else if let (Some(exe), Some(cwd)) = (native, path.as_ref()) {
             self.launch_native(exe, cwd, id, run, sink.clone(), kickoff)
         } else if let Some(cwd) = path {
             self.runtime.start(id, run, &cwd, &self.db, sink.clone())
@@ -493,6 +520,10 @@ impl Controller {
     fn reopen_session(&self, p: &Value) -> Reply {
         let id = field(p, "sessionId")?;
         let session = self.store.apply("session.get", json!({"sessionId": id}))?;
+        if session["locator"].as_str().unwrap_or("").contains(IN_APP) {
+            self.open_in_app(id, None)?;
+            return self.store.apply("session.get", json!({"sessionId": id}));
+        }
         let ws = self.store.apply(
             "workspace.get",
             json!({"workspaceId": field(&session, "workspaceId")?}),
@@ -571,6 +602,63 @@ impl Controller {
                 Err(error) => eprintln!("Update session: {error}"),
             }
         })
+    }
+
+    /// Start (or reuse) a session's agent CLI in Century's embedded terminal.
+    fn start_in_app(
+        &self,
+        id: &str,
+        run: &str,
+        exe: &Path,
+        cwd: &Path,
+        kickoff: bool,
+        size: Option<crate::terminal::Dimensions>,
+    ) -> Result<String, String> {
+        #[cfg(windows)]
+        {
+            let (app, args) = crate::native_console::launch(exe, kickoff)?;
+            self.terminals.open_agent(
+                id,
+                cwd,
+                &self.db,
+                size.unwrap_or(crate::terminal::Dimensions::AGENT),
+                crate::terminal::Program::Agent { app, args, session: id.into(), run: run.into() },
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (id, run, exe, cwd, kickoff, size);
+            Err("Century's terminal requires Windows.".into())
+        }
+    }
+
+    /// The working folder for a session: its own worktree when it still exists, else the project.
+    fn session_cwd(&self, session: &Value) -> Result<PathBuf, String> {
+        if let Some(tree) = session["worktree"].as_str().filter(|t| Path::new(t).is_dir()) {
+            return checked_directory(tree);
+        }
+        let ws = self.store.apply("workspace.get", json!({"workspaceId": field(session, "workspaceId")?}))?;
+        let path = ws["path"]
+            .as_str()
+            .filter(|s| ws["folderless"] != true && ws["sample"] != true && !s.trim().is_empty())
+            .ok_or("Attach a folder to this project before starting the session.")?;
+        checked_directory(path)
+    }
+
+    fn open_in_app(&self, session_id: &str, size: Option<crate::terminal::Dimensions>) -> Reply {
+        let session = self.store.apply("session.get", json!({"sessionId": session_id}))?;
+        if !session["locator"].as_str().unwrap_or("").contains(IN_APP) {
+            return Err("This session runs outside Century. Use Reopen terminal.".into());
+        }
+        let exe = crate::store::local_usage::find_native_executable(field(&session, "provider")?)?;
+        let cwd = self.session_cwd(&session)?;
+        let run = field(&session, "runId")?;
+        let kickoff = crate::native_console::supports_kickoff(&exe);
+        let terminal = self.start_in_app(session_id, run, &exe, &cwd, kickoff, size)?;
+        if session["status"] != "connected" {
+            let _ = self.store.apply("session.status", json!({"sessionId": session_id, "runId": run, "status": "connected"}));
+        }
+        Ok(json!({"taskId": format!("session:{session_id}"), "terminalId": terminal}))
     }
 
     fn launch_native(

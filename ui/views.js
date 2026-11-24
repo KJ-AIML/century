@@ -108,6 +108,8 @@ function sharedTaskPanel(s, cards, roster, messages) {
   </section>`;
 }
 const namedSession = (s, id) => s.data.sessions.find((x) => x.id === id);
+/** A session whose agent CLI runs in Century's own terminal (see controller IN_APP). */
+export const isInApp = (session) => String(session?.locator || "").includes(" · in Century · ");
 const namedTask = (s, id) => s.data.tasks.find((x) => x.id === id);
 export const requests = (s) => {
   const sample = !isGlobal(s) && Boolean(workspace(s)?.sample);
@@ -473,7 +475,12 @@ export function sessionsPage(s) {
     : "";
   const taskLine = task ? `<button class="console-task" data-act="task" data-id="${esc(task.id)}" title="Current focus">
     ${icon("card",15)}<span>${esc(task.title)}</span>${icon("right",12)}</button>` : "";
-  const locator = chosen.mode === "linked" ? `<div class="linked-locator">${icon(isStopped ? "alert" : "link")}
+  const inApp = isInApp(chosen);
+  const live = inApp && (s.data.terminalTasks || []).includes("session:" + chosen.id);
+  const locator = inApp ? `<div class="linked-locator in-app-locator">${icon("terminal")}
+    <div><small>${live ? "Running in Century's terminal · on call for the board" : "Runs in Century's terminal · not running now"}</small><strong>${esc(chosen.provider)} · ${esc(chosen.worktree || w?.path || "")}</strong></div>
+    ${btn(live ? "Open terminal" : "Start terminal", "open-session-terminal", {cls:"button primary compact",id:chosen.id,glyph:"terminal"})}</div>`
+  : chosen.mode === "linked" ? `<div class="linked-locator">${icon(isStopped ? "alert" : "link")}
     <div><small>${isStopped ? "External terminal closed — click Reopen terminal or use In-App Terminal" : "Connected external terminal / IDE"}</small><strong>${esc(chosen.locator || "Location unavailable")}</strong></div>
     ${canReopen ? btn("Reopen terminal", "reopen-session", {cls:"button primary compact",id:chosen.id,glyph:"refresh"}) : ""}
     ${canLaunchTerm ? btn("In-App Terminal", "workspace-terminal", {cls:"button compact",id:w.id,glyph:"terminal"}) : ""}
@@ -768,11 +775,31 @@ function mentionize(html, pattern) {
   }).join("");
   return {html: out, me};
 }
+// Who will actually receive an owner's post, from each recipient's kind of session.
+function deliveryLine(s, t, message) {
+  const targets = message.recipientId
+    ? [namedSession(s, message.recipientId)].filter(Boolean)
+    : (s.data.participants || []).filter(p => p.taskId === t.id).map(p => namedSession(s, p.sessionId)).filter(Boolean);
+  if (!targets.length) return "";
+  const live = new Set(s.data.terminalTasks || []);
+  const wakes = ["question", "reply"].includes(message.kind) || Boolean(message.recipientId && message.kind !== "note");
+  const state = person => {
+    if (person.mode === "managed") return wakes ? ["gets a turn", "ok"] : ["inbox only (note)", "warn"];
+    if (isInApp(person)) return live.has("session:" + person.id) ? ["on call", "ok"] : ["terminal not running", "warn"];
+    if (String(person.locator || "").includes(" terminal · ")) return ["own terminal · answers if on call", "maybe"];
+    return ["tracked · not run by Century", "warn"];
+  };
+  return '<div class="delivery-line" aria-label="Delivery">' + targets.map(person => {
+    const [label, tone] = state(person);
+    return '<span data-tone="' + tone + '"><strong>' + esc(person.name) + "</strong> " + esc(label) + "</span>";
+  }).join("") + "</div>";
+}
 export function threadRows(s, t) {
   if (s.threadFor !== t.id) return '<div class="empty compact-empty">Loading conversation…</div>';
   if (!s.thread.length) return noItems("Start the conversation", "Ask a question or share a file with the participants.");
   const questions = new Map(s.thread.filter(m => m.kind === "question").map(m => [m.id,m]));
   const mentions = mentionPattern(s, t);
+  const lastOwnerPost = [...s.thread].reverse().find(m => !m.sessionId && !m.inputTarget)?.id;
   let previous = null;
   return s.thread.map(message => {
     const from = namedSession(s, message.sessionId), to = namedSession(s, message.recipientId);
@@ -804,7 +831,7 @@ export function threadRows(s, t) {
       <div class="chat-main">
         <div class="message-meta chat-head"${continued ? " hidden" : ""}><strong>${esc(message.author)}</strong>${from ? `<span class="chat-app">${esc(from.provider)}</span>` : message.sessionId ? '<span class="chat-app is-deleted" title="This session was deleted">Deleted</span>' : ""}
           <time title="${esc(stamp)}">${esc(time(message.createdAt))}</time>${plain ? "" : badge(message.kind)}${directed ? `<span class="to-name">${icon("arrow",12)}${esc(audience)}</span>` : ""}</div>
-        ${quote}${rendered.html}${handoffRecord(message)}
+        ${quote}${rendered.html}${handoffRecord(message)}${message.id === lastOwnerPost ? deliveryLine(s, t, message) : ""}
         ${actions ? `<div class="thread-actions">${actions}</div>` : ""}
       </div>
       <div class="chat-tools" role="toolbar" aria-label="Message actions">${body ? btn("", "read-post", {id:message.id, cls:"icon-button read-message", glyph:"open", title:"Read message", attrs:'aria-label="Read message"'}) : ""}</div></article>`;

@@ -1069,6 +1069,12 @@ async function act(button) {
     }
     return;
   }
+  if (action === "open-session-terminal") {
+    const x = state.data.sessions.find((y) => y.id === id);
+    if (x) await openTaskTerminal({taskId:"session:"+x.id,title:x.name,workspaceName:state.data.workspaces.find(w=>w.id===x.workspaceId)?.name,invoke,onError:showError});
+    await refresh();
+    return;
+  }
   if (action === "rename-session" || action === "delete-session") {
     const x = state.data.sessions.find((y) => y.id === id);
     if (x) openDialog({ type: action, id, name: x.name, provider: x.provider, mode: x.mode, status: x.status, branch: x.branch });
@@ -1486,12 +1492,16 @@ document.addEventListener("submit", (e) => {
       }
       if (mode === "session") {
         const type = form.dataset.mode;
+        // "In Century" runs Codex directly and any other CLI in Century's own terminal.
+        const inApp = type === "managed" && data.provider !== "Codex";
         const p = {
           workspaceId: form.dataset.project,
           name: data.name,
           provider: data.provider,
-          mode: type === "native" ? "linked" : type,
+          mode: type === "native" || inApp ? "linked" : type,
         };
+        if (inApp) p.inApp = true;
+        if (type === "native" && fields.get("onCall")) p.onCall = true;
         if (data.taskId) p.taskId = data.taskId;
         if (fields.get("firstMessage")?.trim()) p.firstMessage = String(fields.get("firstMessage"));
         if (fields.get("worktree")) p.worktree = true;
@@ -1509,6 +1519,7 @@ document.addEventListener("submit", (e) => {
         );
         await refresh();
         openSession(row.id);
+        if (inApp) await openTaskTerminal({taskId:"session:"+row.id,title:row.name,workspaceName:state.data.workspaces.find(w=>w.id===row.workspaceId)?.name,invoke,onError:showError});
         return;
       }
       if (mode === "message") {
@@ -1520,6 +1531,12 @@ document.addEventListener("submit", (e) => {
           await invoke("session.send",{sessionId:person.id,runId:person.runId,taskId,text:p.body});
           clearSubmitted(draftKey(taskId),p.body);await refresh();announce("Sent to "+person.name+". Follow the response in Sessions.");return;
         }
+        // An @mention asks: a note that mentions a session goes out as a question,
+        // so mentioned agents get a turn instead of only an inbox entry.
+        const workspaceId = state.data.tasks.find(t => t.id === taskId)?.workspaceId;
+        const mentioned = !replyTo && p.kind === "note" && state.data.sessions.some(x =>
+          x.workspaceId === workspaceId && x.name && p.body.includes("@" + x.name));
+        if (mentioned) p.kind = "question";
         await invoke("message.post", p);
         const key = draftKey(taskId, replyTo);
         clearSubmitted(key, p.body);
@@ -1534,7 +1551,7 @@ document.addEventListener("submit", (e) => {
         await refresh();
         const scroll = state.taskId === taskId && $("sheet").querySelector(".sheet-scroll");
         if (scroll) scroll.scrollTop = scroll.scrollHeight;
-        announce(replyTo ? "Reply posted." : "Message posted.");
+        announce(replyTo ? "Reply posted." : mentioned ? "Sent as a question so the people you mentioned answer." : "Message posted.");
         return;
       }
       if (mode === "prompt") {

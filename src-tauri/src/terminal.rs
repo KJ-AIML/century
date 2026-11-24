@@ -21,6 +21,9 @@ pub(super) struct Dimensions {
 }
 
 impl Dimensions {
+    /// The size an in-app agent starts at before its tab is first shown and fitted.
+    pub(super) const AGENT: Dimensions = Dimensions { cols: 120, rows: 32 };
+
     pub(super) fn parse(p: &Value) -> Result<Self, String> {
         let dimension = |key: &str, maximum: u64| {
             p[key]
@@ -34,6 +37,14 @@ impl Dimensions {
             rows: dimension("rows", 500)?,
         })
     }
+}
+
+/// What an embedded terminal runs: a card's PowerShell, or a session's agent CLI.
+pub(super) enum Program {
+    Shell { task: String },
+    /// `app` and `args` are null-terminated wide strings from `native_console::launch`.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Agent { app: Vec<u16>, args: Vec<u16>, session: String, run: String },
 }
 
 #[derive(Default)]
@@ -107,6 +118,41 @@ impl Terminals {
         db: &Path,
         size: Dimensions,
     ) -> Result<String, String> {
+        self.launch(task, cwd, db, size, &Program::Shell { task: task.to_owned() })
+    }
+
+    /// A session's agent CLI in Century's own terminal, keyed `session:<id>`. A live terminal
+    /// is reused; an exited one is replaced by a fresh run.
+    pub(super) fn open_agent(
+        &self,
+        session: &str,
+        cwd: &Path,
+        db: &Path,
+        size: Dimensions,
+        program: Program,
+    ) -> Result<String, String> {
+        self.launch(&format!("session:{session}"), cwd, db, size, &program)
+    }
+
+    /// Close a terminal by its key (for example `session:<id>`) if it is open.
+    pub(super) fn close_key(&self, key: &str) {
+        let mut registry = self.0.lock().unwrap();
+        let ids: Vec<_> = registry.by_id.iter().filter(|(_, c)| c.task == key).map(|(id, _)| id.clone()).collect();
+        let cards: Vec<_> = ids.iter().filter_map(|id| registry.by_id.remove(id)).collect();
+        drop(registry);
+        for card in cards {
+            card.shell.close();
+        }
+    }
+
+    fn launch(
+        &self,
+        task: &str,
+        cwd: &Path,
+        db: &Path,
+        size: Dimensions,
+        program: &Program,
+    ) -> Result<String, String> {
         let mut registry = self.0.lock().unwrap();
         if registry.closed {
             return Err("Century is closing.".into());
@@ -118,7 +164,7 @@ impl Terminals {
             None => None,
         };
         let output = Arc::new(Mutex::new(Output::default()));
-        let shell = Shell::start(cwd, db, task, size, output.clone())?;
+        let shell = Shell::start(cwd, db, program, size, output.clone())?;
         let id = Uuid::new_v4().to_string();
         let card = Arc::new(CardTerminal {
             task: task.to_owned(),
@@ -182,7 +228,7 @@ impl Shell {
     fn start(
         _: &Path,
         _: &Path,
-        _: &str,
+        _: &Program,
         _: Dimensions,
         _: Arc<Mutex<Output>>,
     ) -> Result<Self, String> {

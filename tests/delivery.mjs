@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import { threadRows, isInApp } from "../ui/views.js";
+
+const sessions = [
+  {id: "codex", workspaceId: "w", provider: "Codex", name: "Cody", mode: "managed", status: "ready", locator: ""},
+  {id: "claude", workspaceId: "w", provider: "Claude", name: "Cave", mode: "linked", status: "connected", locator: "Claude · in Century · D:/shop"},
+  {id: "native", workspaceId: "w", provider: "Grok", name: "Gro", mode: "linked", status: "connected", locator: "Grok terminal · D:/shop"},
+  {id: "agy", workspaceId: "w", provider: "Agy", name: "Mate", mode: "linked", status: "unknown", locator: "Agy · D:/shop"},
+];
+const task = {id: "t", workspaceId: "w", title: "Intro", stage: "open"};
+const participants = sessions.map(s => ({taskId: "t", sessionId: s.id}));
+const state = (thread, terminalTasks = ["session:claude"]) => ({threadFor: "t", thread, settings: {},
+  data: {sessions, tasks: [task], participants, terminalTasks, workspaces: [{id: "w", name: "W"}], messages: [], requests: []}});
+const post = (id, kind, extra = {}) => ({id, taskId: "t", author: "You", kind, body: "Hi", createdAt: Date.now(), ...extra});
+
+assert.equal(isInApp(sessions[1]), true);
+assert.equal(isInApp(sessions[2]), false);
+
+// A note to everyone: Codex only gets it in its inbox; the in-app agent is on call;
+// a tracked session is not run by Century.
+let html = threadRows(state([post("1", "note")]), task);
+assert.match(html, /<strong>Cody<\/strong> inbox only \(note\)/);
+assert.match(html, /<strong>Cave<\/strong> on call/);
+assert.match(html, /<strong>Gro<\/strong> own terminal/);
+assert.match(html, /<strong>Mate<\/strong> tracked · not run by Century/);
+
+// A question wakes the managed session; an in-app terminal that is not running says so.
+html = threadRows(state([post("1", "question")], []), task);
+assert.match(html, /<strong>Cody<\/strong> gets a turn/);
+assert.match(html, /<strong>Cave<\/strong> terminal not running/);
+
+// Only the latest owner post carries the line, and agent posts never do.
+html = threadRows(state([post("1", "question"), post("2", "note"), {...post("3", "note"), sessionId: "codex", author: "Cody"}]), task);
+assert.equal((html.match(/class="delivery-line"/g) || []).length, 1);
+assert.ok(html.indexOf('data-message="2"') < html.indexOf('class="delivery-line"'));
+console.log("delivery ok");

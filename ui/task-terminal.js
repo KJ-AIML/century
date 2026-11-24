@@ -158,7 +158,8 @@ function controls() {
   status.textContent = label;
   status.title = label;
   dock.dataset.terminalState = row.failed ? "failed" : row.exited ? "exited" : row.id ? "running" : "starting";
-  end.textContent = confirming ? "End this shell" : row.exited || row.failed ? "Close tab" : "End shell";
+  const agent = String(row.options.taskId).startsWith("session:");
+  end.textContent = confirming ? (agent ? "End this agent" : "End this shell") : row.exited || row.failed ? "Close tab" : agent ? "End agent" : "End shell";
   end.disabled = row.closing || (!row.id && !row.failed);
   cancelEnd.hidden = !confirming;
   restart.hidden = !(row.exited || row.failed) || confirming;
@@ -326,7 +327,8 @@ export async function openTaskTerminal(options) {
   const host = element("div", "terminal-screen");
   host.id = "terminal-screen-" + taskId;
   host.setAttribute("role", "tabpanel");
-  host.setAttribute("aria-label", title + " PowerShell");
+  // A session tab runs that session's agent; card and project tabs run PowerShell.
+  host.setAttribute("aria-label", title + (String(taskId).startsWith("session:") ? " agent terminal" : " PowerShell"));
   screens.append(host);
   const xterm = new window.Terminal({cols:80, rows:24, cursorBlink:!matchMedia("(prefers-reduced-motion: reduce)").matches,
     fontFamily:'"Century Mono", Consolas, monospace', fontSize:13, scrollback:2000, theme:colors(),

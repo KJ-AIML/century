@@ -275,9 +275,9 @@ export function dialogContent(s) {
       ["linked", "Track external"],
     ];
     const descriptions = {
-      managed: "Runs Codex directly inside Century with live Group Chat delivery, transcript, and approval inbox. For other CLIs, use Native terminal or In-App Terminal.",
-      native: "Launches Agy, Claude, OpenCode, Pi, or Grok in a board-connected terminal in this folder (or open In-App Terminal from Desk to run any CLI inside Century).",
-      linked: "Tracks an already-open terminal or IDE window (manual board sync via century-board commands; does not auto-receive prompts until connected).",
+      managed: "Runs inside Century. Codex is driven directly, with its transcript and approvals here. Claude, Grok, Agy, OpenCode and Pi run in Century's own terminal, on call for the board: they answer posts addressed to them or to everyone on their card.",
+      native: "Opens Agy, Claude, OpenCode, Pi or Grok in a separate Windows terminal in this folder, connected to the board.",
+      linked: "Only records a terminal or IDE you run yourself. Century does not start anything, so the session sees board posts only if that terminal runs century-board.",
       sample:
         "This session belongs to the sample workspace. Open a local folder to run an installed tool.",
     };
@@ -286,7 +286,7 @@ export function dialogContent(s) {
     );
     const list =
       type === "managed"
-        ? ["Codex"]
+        ? ["Codex", "Claude", "Grok", "Agy", "OpenCode", "Pi"]
         : type === "native"
           ? ["Agy", "Claude", "OpenCode", "Pi", "Grok"]
           : ["Agy", "Claude", "Codex", "OpenCode", "Pi", "Grok", "Other"];
@@ -354,9 +354,12 @@ export function dialogContent(s) {
             ) +
             '<p class="field-note">Posted on the task as a question to this session. ' +
             (type === "native"
-              ? "Claude, Grok and Agy start on it as soon as their terminal opens and then stay on call for new posts. OpenCode and Pi open as usual."
-              : "Codex picks it up as its first turn.") +
+              ? "Claude, Grok and Agy start on it as soon as their terminal opens. OpenCode and Pi open as usual."
+              : "Codex takes it as its first turn; the others read it as soon as they start.") +
             "</p>" +
+            (type === "native"
+              ? '<label class="check-row"><input type="checkbox" name="onCall" value="1" checked> <span><strong>Stay on call</strong> — Claude, Grok and Agy read the board when they start and keep answering posts addressed to them or to everyone on their card.</span></label>'
+              : "") +
             '<label class="check-row"><input type="checkbox" name="worktree" value="1"> <span><strong>Own git worktree</strong> — work on a new branch in a separate checkout beside the project, so it never edits the same files as other sessions. The project must be a git repository with at least one commit.</span></label>'
           : "") +
         '<div class="checkout-note">' +

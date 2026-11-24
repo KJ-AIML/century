@@ -1,4 +1,4 @@
-use super::{Dimensions, Output};
+use super::{Dimensions, Output, Program};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Read};
@@ -135,26 +135,43 @@ fn wide(value: &OsStr) -> io::Result<Vec<u16>> {
 fn spawn_shell(
     cwd: &Path,
     db: &Path,
-    task: &str,
+    program: &Program,
     console: HPCON,
     job: &OwnedHandle,
 ) -> io::Result<OwnedHandle> {
-    let app = wide(powershell()?.as_os_str())?;
-    // These encodings belong to this pseudoconsole. Legacy Console.ReadLine
-    // would otherwise transcode a Unicode input line through the OEM code page.
-    let mut command = wide(OsStr::new(
-        r#"powershell.exe -NoLogo -NoProfile -NoExit -Command "[Console]::InputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)""#,
-    ))?;
+    let (app, mut command, environment) = match program {
+        Program::Shell { task } => {
+            // These encodings belong to this pseudoconsole. Legacy Console.ReadLine
+            // would otherwise transcode a Unicode input line through the OEM code page.
+            let command = wide(OsStr::new(
+                r#"powershell.exe -NoLogo -NoProfile -NoExit -Command "[Console]::InputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)""#,
+            ))?;
+            let environment = crate::native_console::board_environment(
+                db,
+                &[
+                    ("CENTURY_TASK_ID", Some(task.as_str())),
+                    ("CENTURY_SESSION_ID", None),
+                    ("CENTURY_RUN_ID", None),
+                ],
+            )
+            .map_err(io::Error::other)?;
+            (wide(powershell()?.as_os_str())?, command, environment)
+        }
+        // An agent CLI runs as the session it belongs to, so its board posts carry its identity.
+        Program::Agent { app, args, session, run } => {
+            let environment = crate::native_console::board_environment(
+                db,
+                &[
+                    ("CENTURY_TASK_ID", None),
+                    ("CENTURY_SESSION_ID", Some(session.as_str())),
+                    ("CENTURY_RUN_ID", Some(run.as_str())),
+                ],
+            )
+            .map_err(io::Error::other)?;
+            (app.clone(), args.clone(), environment)
+        }
+    };
     let cwd = wide(cwd.as_os_str())?;
-    let environment = crate::native_console::board_environment(
-        db,
-        &[
-            ("CENTURY_TASK_ID", Some(task)),
-            ("CENTURY_SESSION_ID", None),
-            ("CENTURY_RUN_ID", None),
-        ],
-    )
-    .map_err(io::Error::other)?;
     let jobs = [job.as_raw_handle()];
     let mut list = AttributeList::new()?;
     // Windows takes the HPCON value directly and a pointer to the array of jobs. Both live
@@ -263,18 +280,18 @@ impl Shell {
     pub(super) fn start(
         cwd: &Path,
         db: &Path,
-        task: &str,
+        program: &Program,
         size: Dimensions,
         output: Arc<Mutex<Output>>,
     ) -> Result<Self, String> {
-        Self::spawn(cwd, db, task, size, output)
-            .map_err(|e| format!("Could not open the project terminal: {e}"))
+        Self::spawn(cwd, db, program, size, output)
+            .map_err(|e| format!("Could not open the terminal: {e}"))
     }
 
     fn spawn(
         cwd: &Path,
         db: &Path,
-        task: &str,
+        program: &Program,
         size: Dimensions,
         output: Arc<Mutex<Output>>,
     ) -> io::Result<Self> {
@@ -313,7 +330,7 @@ impl Shell {
         })?;
         let console = PseudoConsole(raw);
         let job = process_job()?;
-        let process = spawn_shell(cwd, db, task, console.0, &job)?;
+        let process = spawn_shell(cwd, db, program, console.0, &job)?;
         // The host's extra copies would prevent broken-pipe/EOF when ConPTY exits.
         drop(input_read);
         drop(output_write);

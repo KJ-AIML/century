@@ -21,7 +21,7 @@ mod platform {
 
     /// Sent only when the owner gave the session a first message. Like the guide, every
     /// character is fixed: the owner's words travel on the board, never on the command line.
-    const KICKOFF: &str = "Century: the owner left you a message on your task board. Run century-board inbox, read the newest message addressed to you and do what it asks. Post results and file paths on the card with century-board. When you finish, stay on call: run century-board wait --after SEQ --timeout 600 with the last sequence you read, handle new messages addressed to you or to everyone on the card, and stop only when the owner says you are done.";
+    const KICKOFF: &str = "Century: you are on call for your task board. Run century-board inbox. If there is a message addressed to you or to everyone on your card, do what it asks and post results and file paths on the card with century-board. Then stay on call: run century-board wait --after SEQ --timeout 600 with the last sequence you read, handle new messages addressed to you or to everyone on the card, and stop only when the owner says you are done.";
 
     /// Providers whose CLI accepts an initial interactive prompt, and the flag (if any) before it.
     fn kickoff_flag(executable: &Path) -> Option<&'static str> {
@@ -194,6 +194,26 @@ mod platform {
         }
     }
 
+    /// The program and fixed command line for a provider CLI, shared by the external
+    /// console and Century's in-app terminal. Both are null-terminated.
+    pub(crate) fn launch(executable: &Path, kickoff: bool) -> Result<(Vec<u16>, Vec<u16>), String> {
+        if !executable.is_absolute() {
+            return Err("The provider requires an absolute executable path.".into());
+        }
+        let raw_app = wide(executable.as_os_str())?;
+        if raw_app.contains(&(b'"' as u16)) {
+            return Err("The executable path contains a quotation mark.".into());
+        }
+        let args = command_line(executable, &raw_app, kickoff);
+        let mut app = if is_batch_script(executable) {
+            wide(cmd_exe_path().as_os_str())?
+        } else {
+            raw_app
+        };
+        app.push(0);
+        Ok((app, args))
+    }
+
     pub fn start(
         executable: &Path,
         cwd: &Path,
@@ -207,17 +227,7 @@ mod platform {
                 "The native terminal requires an absolute executable and working folder.".into(),
             );
         }
-        let raw_app = wide(executable.as_os_str())?;
-        if raw_app.contains(&(b'"' as u16)) {
-            return Err("The executable path contains a quotation mark.".into());
-        }
-        let mut args = command_line(executable, &raw_app, kickoff);
-        let mut app = if is_batch_script(executable) {
-            wide(cmd_exe_path().as_os_str())?
-        } else {
-            raw_app
-        };
-        app.push(0);
+        let (app, mut args) = launch(executable, kickoff)?;
         let mut folder = wide(cwd.as_os_str())?;
         folder.push(0);
         let environment = board_environment(
@@ -327,6 +337,8 @@ mod platform {
 pub(crate) use platform::board_environment;
 pub use platform::NativeChild;
 pub(crate) use platform::supports_kickoff;
+#[cfg(windows)]
+pub(crate) use platform::launch;
 
 pub fn start(
     executable: &std::path::Path,

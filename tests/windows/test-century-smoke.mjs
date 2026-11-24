@@ -108,7 +108,7 @@ try {
   const project = await until(async () => (await snapshot()).workspaces.find((w) => w.name === "Shop"), "Create the project");
   // The app switches to a project created from its dialog; wait for that like a user would.
   await until(() => value("document.querySelector('.ws-hub-head h1')?.textContent === 'Shop' && !document.querySelector('#modal').open"),
-    "Show the new project's Desk");
+    "Show the new project's Desk", 40000); // a cold first launch can be slow to finish the dialog
   step("creates a project from a folder and opens it");
 
   // A linked session to rename, mention and delete.
@@ -193,6 +193,7 @@ try {
   console.log("PASS Century smoke test. Results in " + test);
 } catch (error) {
   console.error("On screen: " + await diagnose());
+  if (errors.length) console.error("Page errors: " + JSON.stringify(errors));
   throw error;
 } finally {
   socket?.close();

@@ -10,7 +10,7 @@ fn a_full_queue_preserves_paste_order_and_a_busy_native_pipe_closes() {
         Shell::start(
             temp.path(),
             &temp.path().join("board.sqlite"),
-            "paste-card",
+            &Program::Shell { task: "paste-card".into() },
             Dimensions { cols: 80, rows: 24 },
             Arc::new(Mutex::new(Output::default())),
         )
@@ -85,4 +85,33 @@ fn a_full_queue_preserves_paste_order_and_a_busy_native_pipe_closes() {
     assert!(shell.write(b"late").is_err());
     close.join().unwrap();
     load.join().unwrap();
+}
+
+#[test]
+fn an_in_app_agent_runs_as_its_session_not_as_a_card_shell() {
+    let temp = tempfile::tempdir().unwrap();
+    let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let app = wide(powershell().unwrap().to_str().unwrap());
+    let args = wide(r#"powershell.exe -NoLogo -NoProfile -Command "Write-Output ('ID=' + $env:CENTURY_SESSION_ID + '|RUN=' + $env:CENTURY_RUN_ID + '|TASK=' + $env:CENTURY_TASK_ID + '|')""#);
+    let output = Arc::new(Mutex::new(Output::default()));
+    let shell = Shell::start(
+        temp.path(),
+        &temp.path().join("board.sqlite"),
+        &Program::Agent { app, args, session: "session-7".into(), run: "run-3".into() },
+        Dimensions { cols: 120, rows: 24 },
+        output.clone(),
+    )
+    .unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    let text = loop {
+        let out = output.lock().unwrap();
+        let text = String::from_utf8_lossy(&out.bytes.iter().copied().collect::<Vec<_>>()).into_owned();
+        if out.eof || text.contains("TASK=|") || std::time::Instant::now() > deadline {
+            break text;
+        }
+        drop(out);
+        thread::sleep(Duration::from_millis(100));
+    };
+    shell.close();
+    assert!(text.contains("ID=session-7|RUN=run-3|TASK=|"), "{text}");
 }
