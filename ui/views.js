@@ -653,8 +653,7 @@ export function drawer(s, t) {
     (members.length ? btn("Ask a participant","investigate",{id:t.id,glyph:"ask"}) : "")+
     btn("Continue with…","handoff",{id:t.id,glyph:"arrow"})+btn("Copy context","copy-context",{id:t.id,glyph:"copy"})+btn("Copy task ID","copy-task-id",{cls:"text-button",id:t.id});
   return '<div class="live-desk'+(open?'':' inspector-folded')+'"><section class="desk-reading" aria-label="Task conversation">'+
-    '<header class="live-toolbar"><div class="desk-modes">'+btn("Conversation","desk-mode",{id:"conversation",cls:"mode-button",glyph:"chat",attrs:'aria-pressed="'+(s.deskMode!=="workbench")+'"'})+
-    btn("Workbench","desk-mode",{id:"workbench",cls:"mode-button",glyph:"guide",attrs:'aria-pressed="'+(s.deskMode==="workbench")+'"'})+'</div><div>'+
+    '<header class="live-toolbar"><div class="desk-modes"><span class="desk-mode-title">'+icon("chat",15)+'Conversation</span></div><div>'+
     btn("Copy agent brief","copy-task-brief",{id:t.id,cls:"desk-back",glyph:"copy",title:"Copy ready-to-paste brief & board commands for any AI agent"})+
     btn(s.deskReturn?"Back":"Task board","close-sheet",{cls:"desk-back",glyph:"corner",title:s.deskReturn?"Return to the previous view":"Open this project's task board"})+
     btn(open?"Hide context":"Show context","desk-inspector",{cls:"desk-context-toggle",glyph:"board",attrs:'aria-expanded="'+open+'"'} )+'</div></header>'+

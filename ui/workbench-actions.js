@@ -314,8 +314,7 @@ export function connectWorkbench(s, api) {
       }finally{if(s.picker===p){p.saving=false;repaintPicker();}}
       return true;
     }
-    if(act==="desk-mode"||act==="chapter"){if(act==="desk-mode")s.deskMode=id==="workbench"?"workbench":"conversation";
-      else if(chapters.some(([v])=>v===id)){s.chapter=id;s.deskMode="workbench";}else return true;
+    if(act==="desk-mode"||act==="chapter"){s.deskMode="conversation";
       saveView();paint();const area=document.querySelector(".sheet-scroll");if(area)area.scrollTop=0;cue();return true;}
     if(act==="open-steps"||act==="desk-files"){s.inspectorTab=act==="open-steps"?"steps":"evidence";s.inspectorOpen=true;paint();
       document.querySelector(act==="open-steps"?"#task-steps input":".artifact-section [data-act=pick-file]")?.focus({preventScroll:true});return true;}

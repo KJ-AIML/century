@@ -57,6 +57,7 @@
   --billdr-card-shadow: 0 0 0 1px rgba(22, 20, 15, 0.14);
   --billdr-card-hover: 0 0 0 1px rgba(22, 20, 15, 0.32);
   --sp-rule: rgba(232, 70, 30, 0.55);
+  --sp-field-rule: rgba(232, 70, 30, 0.16);
 }
 
 /* ---------- Tokens: dark (carbon sheet) ---------- */
@@ -101,6 +102,7 @@
   --billdr-card-shadow: 0 0 0 1px rgba(243, 239, 228, 0.12);
   --billdr-card-hover: 0 0 0 1px rgba(243, 239, 228, 0.28);
   --sp-rule: rgba(255, 90, 42, 0.5);
+  --sp-field-rule: rgba(255, 90, 42, 0.14);
 }
 
 /* The template's own signal orange, unless the person picked another accent. */
@@ -252,30 +254,47 @@
   box-shadow: none !important;
 }
 
-/* Conversation: hairline between authors, signal on the human. */
-:root[data-ui-template="signal-paper"] #thread .chat-message:not(.is-continued) {
-  border-top: 1px solid var(--line);
-}
-:root[data-ui-template="signal-paper"] #thread .chat-day + .chat-message { border-top: 0; }
+/* Conversation: built for reading. Full ink, the UI face for names and times,
+   space (not rules) between authors, neutral code. Mono stays on the tags only. */
+:root[data-ui-template="signal-paper"] #thread .chat-message:not(.is-continued) { padding-top: 12px; }
+:root[data-ui-template="signal-paper"] #thread .chat-message { padding-bottom: 6px; }
 :root[data-ui-template="signal-paper"] #thread .chat-avatar { border-radius: var(--sp-radius); }
 :root[data-ui-template="signal-paper"] #thread .human-initial.chat-avatar:not(.is-deleted) {
   background: var(--accent);
   color: var(--sp-signal-ink);
 }
-:root[data-ui-template="signal-paper"] #thread .chat-app,
-:root[data-ui-template="signal-paper"] #thread .chat-head time,
-:root[data-ui-template="signal-paper"] #thread .chat-hover-time {
-  font-family: var(--sp-mono);
-  letter-spacing: 0.02em;
-}
-:root[data-ui-template="signal-paper"] #thread .chat-app { border-radius: var(--sp-radius); background: transparent; border: 1px solid var(--line); }
+:root[data-ui-template="signal-paper"] #thread .chat-head { gap: 4px 10px; margin-bottom: 3px; }
+:root[data-ui-template="signal-paper"] #thread .chat-head strong { font-size: max(15.5px, var(--type-reading, 15px)); font-weight: 700; letter-spacing: -0.01em; }
+/* The avatar already says which tool it is. */
+:root[data-ui-template="signal-paper"] #thread .chat-app:not(.is-deleted) { display: none; }
+:root[data-ui-template="signal-paper"] #thread .chat-app.is-deleted { border-radius: var(--sp-radius); font-size: 10.5px; }
+:root[data-ui-template="signal-paper"] #thread .chat-head time { font-size: 12.5px; color: var(--muted); }
+:root[data-ui-template="signal-paper"] #thread .chat-hover-time { font-size: 11px; }
 :root[data-ui-template="signal-paper"] #thread .chat-head .kind {
   border-radius: var(--sp-radius);
   font-family: var(--sp-mono);
+  font-size: 10.5px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  font-size: 10px;
+  padding: 0 6px;
+  line-height: 17px;
 }
+:root[data-ui-template="signal-paper"] #thread .chat-message .reader-markdown p,
+:root[data-ui-template="signal-paper"] #thread .chat-message .reader-markdown li {
+  font-size: var(--reader-size, var(--type-reading, 15px));
+  line-height: 1.62;
+  color: var(--text);
+}
+:root[data-ui-template="signal-paper"] #thread .chat-message .reader-markdown :not(pre) > code {
+  padding: 1px 5px;
+  border: 0;
+  border-radius: var(--sp-radius);
+  background: var(--surface2);
+  color: var(--text);
+  font-size: 0.85em;
+  font-weight: 500;
+}
+:root[data-ui-template="signal-paper"] #thread .thread-actions .text-button { color: var(--accent); }
 :root[data-ui-template="signal-paper"] #thread .chat-day span {
   border-radius: var(--sp-radius);
   font-family: var(--sp-mono);
@@ -447,10 +466,10 @@
   margin: 0;
   padding: 24px 0;
   color: var(--accent);
-  font: 500 4cqw/1.12 var(--sp-mono, var(--mono));
+  font: 600 4.8cqw/1.12 var(--sp-mono, var(--mono));
   white-space: pre;
   user-select: none;
-  background-image: repeating-linear-gradient(90deg, var(--sp-rule, rgba(232, 70, 30, 0.5)) 0 1px, transparent 1px 1ch);
+  background-image: repeating-linear-gradient(90deg, var(--sp-field-rule) 0 1px, transparent 1px 1ch);
 }
 @media (max-width: 1100px) {
   .ob-signal-paper .sp-sheet { grid-template-columns: 1fr; }
@@ -490,9 +509,9 @@
   padding: 18px 22px 0 14px;
   border-left: 1px solid var(--line);
   color: var(--accent);
-  font: 500 13px/1.12 var(--sp-mono);
+  font: 600 12px/1.12 var(--sp-mono);
   white-space: pre;
-  background-image: repeating-linear-gradient(90deg, var(--sp-rule) 0 1px, transparent 1px 1ch);
+  background-image: repeating-linear-gradient(90deg, var(--sp-field-rule) 0 1px, transparent 1px 1ch);
   opacity: 0.9;
   pointer-events: none;
   user-select: none;

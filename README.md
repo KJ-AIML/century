@@ -14,9 +14,9 @@ A card conversation reads like a chat channel. Posts show the author, provider a
 
 Choose **Text size** in the sidebar or in an open message or approval. Conversation and the full reader start at 20 px. The setting carries across views and restarts. Expand **Task context** above the thread for the goal, workflow and participants. In a narrow window, use **Toggle navigation** in the title bar for the sidebar and **Show context** for the card inspector.
 
-## Workbench in 0.8
+## Card tools
 
-Open a card and choose **Workbench** beside Conversation. Its seven sections cover the model picker, shared steps, quota bar, input focus and reading width, reset timeline, costs and tokens. The composer and the card inspector stay available while you switch sections. The model controls in the example are labeled. Use **Session & model** in the actual composer to address a participant and inspect the capabilities of its connected provider.
+A card opens straight into its conversation; the separate Workbench tab has been removed. Use **Session & model** in the composer to address a participant and inspect the capabilities of its connected provider. Shared steps and artifacts are in the card inspector, and quotas, costs and tokens have their own pages in the navigation.
 
 Managed Codex can report available models, reasoning effort, approval options, plans, quota windows and token usage. Changes apply to that session's next turn. Select **Agent turn** in the composer to send directly to the selected managed participant, or leave delivery on **Board post** to share a message with the card. The provider still owns its approvals. Native or linked sessions use their own model controls.
 

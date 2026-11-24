@@ -144,7 +144,7 @@ function renderActiveWorkspaceHub(s, t) {
         <h1>${esc(ws.name)}</h1>
         <p class="ws-hub-path">${esc(ws.path || "No local folder attached")}</p>
       </div>
-      <pre class="ws-hub-field" aria-hidden="true">${esc(asciiField(30, 9, {cx: 0.6, radius: 0.34, band: 0.2}))}</pre>
+      <pre class="ws-hub-field" aria-hidden="true" data-ascii="ring" data-cols="34" data-rows="12">${esc(asciiField(34, 12))}</pre>
       <div class="ws-hub-actions">
         <button type="button" class="button primary" data-act="open-group-chat" data-id="${esc(ws.id)}">${icon("chat", 15)}<span>${th ? "Open Group Chat · ห้องแชทรวม" : "Open Group Chat"}</span></button>
         <button type="button" class="button" data-act="new-session">${icon("plus", 14)}<span>New session</span></button>
@@ -345,7 +345,7 @@ function renderSignalPaper(s, t) {
         ${recent}
         <div class="sp-block"><span class="sp-label">{${th ? "เครื่องมือในเครื่องนี้" : "ON THIS PC"} · ${t.installed.length}}</span><ul class="sp-list sp-tools">${tools}</ul></div>
       </div>
-      <figure class="sp-field" aria-hidden="true"><pre>${esc(asciiField(40, 30, {cx: 0.56}))}</pre></figure>
+      <figure class="sp-field" aria-hidden="true"><pre data-ascii="ring" data-cols="34" data-rows="20">${esc(asciiField(34, 20))}</pre></figure>
     </div>
   </section>`;
 }

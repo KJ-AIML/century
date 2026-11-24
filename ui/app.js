@@ -9,6 +9,7 @@ import { connectWorkbench } from "./workbench-actions.js";
 import { connectComposerShortcuts } from "./composer-shortcuts.js";
 import { insightsPage } from "./insights.js";
 import { connectSessionMenu, closeSessionMenu } from "./session-menu.js";
+import { startAsciiMotion } from "./ascii-field.js";
 import {
   workspace,
   sessions,
@@ -66,7 +67,8 @@ const state = {
   inspectorOpen: !narrowDesk.matches,
   evidenceId: "",
   deskFigure: "workflow",
-  deskMode:saved.deskMode==="workbench"?"workbench":"conversation",
+  // The Workbench tab was removed; the Desk always shows the conversation.
+  deskMode:"conversation",
   chapter:["compose","steps","limits","layout","quotas","costs","tokens"].includes(saved.chapter)?saved.chapter:"compose",
   layoutPreset:saved.layoutPreset||"balanced", paneSizes:saved.paneSizes||{},
   fieldFocus:["soft","outline","hairline","blue"].includes(saved.fieldFocus)?saved.fieldFocus:"soft",
@@ -1790,6 +1792,7 @@ const shortcuts=connectComposerShortcuts({
   }
 });
 connectSessionMenu({ session: (id) => state.data.sessions.find((x) => x.id === id) });
+startAsciiMotion();
 const workbench=connectWorkbench(state,{invoke,patch,paint,refresh,navigate,openTask,openSession,saveView,announce,locked,showError,refreshShortcuts:shortcuts.refresh});
 document.addEventListener("visibilitychange", () => {
   document.documentElement.toggleAttribute("data-sleep", document.hidden);
