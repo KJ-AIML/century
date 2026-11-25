@@ -56,6 +56,14 @@ pub(super) fn worktree(db: &Connection, p: &Value) -> Result<Value> {
     by_id(db, SESSIONS, id)
 }
 
+/// `session.worktree.clear {sessionId}` removes the worktree link after it has been removed from disk.
+pub(super) fn clear_worktree(db: &Connection, p: &Value) -> Result<Value> {
+    let id = required(p, "sessionId", 160)?;
+    by_id(db, SESSIONS, id)?;
+    db.execute("DELETE FROM session_worktrees WHERE session_id=?1", [id])?;
+    by_id(db, SESSIONS, id)
+}
+
 /// A model or effort value as it may appear on a provider's command line:
 /// letters, digits, `.`, `_`, `-`, `:` and `/`; empty means the provider default.
 pub(super) fn launch_token(value: &str) -> bool {

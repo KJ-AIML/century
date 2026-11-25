@@ -81,7 +81,18 @@
   color: var(--soft);
   cursor: pointer;
 }
-.check-row input { margin-top: 2px; accent-color: var(--accent); }
+.check-row input[type="checkbox"] {
+  width: 15px;
+  min-width: 15px;
+  height: 15px;
+  flex: none;
+  padding: 0;
+  margin: 2px 0 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  accent-color: var(--accent);
+}
 .check-row strong { color: var(--text); font-weight: 600; }
 .console-branch { color: var(--text); }
 
@@ -110,3 +121,78 @@
 .model-config select { min-height: 32px; }
 .model-config small { flex-basis: 100%; color: var(--muted); font-size: 12px; }
 .model-config.is-loading { align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
+
+/* Session git worktree controls (status, diff, merge, remove) */
+.worktree-panel {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface2);
+}
+.worktree-panel.is-loading, .worktree-panel.is-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.wt-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; }
+.wt-head { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; min-width: 0; font-size: 13px; }
+.wt-head strong { font-family: var(--mono); font-size: 12.5px; font-weight: 600; color: var(--text); }
+.wt-head small { color: var(--muted); font-size: 12px; }
+.wt-arrow { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-family: var(--mono); font-size: 12px; }
+.wt-chips { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.wt-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--muted);
+}
+.wt-chip.is-ok { color: var(--positive); border-color: color-mix(in srgb, var(--positive) 40%, var(--line)); }
+.wt-chip.is-warn { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, var(--line)); }
+.wt-chip.is-danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
+.wt-chip.is-accent { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.wt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.wt-files { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 11.5px; color: var(--muted); }
+.wt-stat { color: var(--soft); margin-right: 4px; }
+.wt-file { font-family: var(--mono); font-size: 11px; padding: 2px 6px; border-radius: 5px; background: var(--surface); border: 1px solid var(--line); }
+.wt-file b { color: var(--accent); font-weight: 600; margin-right: 2px; }
+.wt-file-more { font-size: 11px; color: var(--muted); }
+.wt-note { margin: 0; font-size: 12px; color: var(--amber); }
+.wt-dialog-files { margin: 8px 0 12px; padding: 8px 12px; list-style: none; border: 1px solid var(--line); border-radius: 8px; background: var(--inset); max-height: 180px; overflow: auto; display: grid; gap: 4px; font-size: 12px; }
+.wt-dialog-files li { display: flex; gap: 8px; align-items: baseline; font-family: var(--mono); }
+.wt-dialog-files code { color: var(--accent); font-weight: 600; }
+.wt-dialog-more { color: var(--muted); font-family: var(--display) !important; }
+
+/* Live ConPTY attention callout & sidebar unread dot */
+.linked-locator.is-attention { border-color: color-mix(in srgb, var(--amber) 60%, var(--line)); }
+.terminal-attention-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
+  color: var(--amber);
+  font-size: 12px;
+}
+.terminal-attention-note strong { color: var(--text); font-weight: 560; }
+.rail-unread-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  vertical-align: middle;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.rail-peer.has-attention .rail-peer-caption { color: var(--amber); font-weight: 540; }

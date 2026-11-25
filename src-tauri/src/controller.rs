@@ -189,23 +189,41 @@ impl Controller {
             "snapshot" => {
                 let mut data = self.store.apply(op, p)?;
                 let active_terms = self.terminals.active_tasks();
-                // Derive live status for in-app ConPTY sessions from the active terminal registry
-                // so restarted apps and closed tabs never display stale "connected" or "unknown".
+                let signals = self.terminals.signals();
+                // Derive live status, working/attention state, and unread output for in-app ConPTY
+                // sessions directly from the live terminal registry.
                 if let Some(sessions) = data["sessions"].as_array_mut() {
                     for session in sessions.iter_mut() {
                         if is_in_app(session) {
-                            let live = session["id"].as_str().is_some_and(|id| {
-                                active_terms.iter().any(|k| k == &format!("session:{id}"))
-                            });
-                            session["status"] = json!(if live { "connected" } else { "stopped" });
+                            let key = session["id"].as_str().map(|id| format!("session:{id}"));
+                            if let Some(sig) = key.as_deref().and_then(|k| signals.get(k)) {
+                                let state = sig["state"].as_str().unwrap_or("connected");
+                                session["status"] = json!(match state {
+                                    "working" => "working",
+                                    "attention" => "waiting",
+                                    _ => "connected",
+                                });
+                                session["terminalUnread"] = json!(sig["unread"].as_bool().unwrap_or(false));
+                                if let Some(hint) = sig["hint"].as_str() {
+                                    session["terminalAttention"] = json!(hint);
+                                }
+                            } else {
+                                session["status"] = json!("stopped");
+                                session["terminalUnread"] = json!(false);
+                            }
                         }
                     }
                 }
                 data["terminalTasks"] = json!(active_terms);
+                data["terminalSignals"] = json!(signals);
                 data["appVersion"] = json!(env!("CARGO_PKG_VERSION"));
                 data["installedTools"] = json!(crate::store::local_usage::detect_tools());
                 return Ok(data);
             }
+            "worktree.status" => return self.worktree_info(field(&p, "sessionId")?, false),
+            "worktree.diff" => return self.worktree_info(field(&p, "sessionId")?, true),
+            "worktree.merge" => self.worktree_merge(&p)?,
+            "worktree.remove" => self.worktree_remove(&p)?,
             "task.thread" | "task.context" | "session.logs" | "session.log" | "request.get" => {
                 return self.store.apply(op, p)
             }
@@ -740,6 +758,96 @@ impl Controller {
             let _ = self.store.apply("session.status", json!({"sessionId": session_id, "runId": run, "status": "connected"}));
         }
         Ok(json!({"taskId": format!("session:{session_id}"), "terminalId": terminal}))
+    }
+
+    fn worktree_context(&self, session_id: &str) -> Result<(Value, PathBuf, PathBuf, String), String> {
+        let session = self.store.apply("session.get", json!({"sessionId": session_id}))?;
+        let tree = PathBuf::from(
+            session["worktree"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .ok_or("This session does not have its own git worktree.")?,
+        );
+        let branch = session["branch"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or("This session's worktree branch is unavailable.")?
+            .to_owned();
+        let ws = self.store.apply(
+            "workspace.get",
+            json!({"workspaceId": field(&session, "workspaceId")?}),
+        )?;
+        let repo = checked_directory(field(&ws, "path")?)?;
+        Ok((session, repo, tree, branch))
+    }
+
+    fn worktree_info(&self, session_id: &str, full_diff: bool) -> Reply {
+        let (_session, repo, tree, branch) = self.worktree_context(session_id)?;
+        if full_diff {
+            worktree::diff(&repo, &tree, &branch)
+        } else {
+            worktree::status(&repo, &tree, &branch)
+        }
+    }
+
+    fn worktree_merge(&self, p: &Value) -> Reply {
+        let id = field(p, "sessionId")?;
+        let remove_after = p["removeAfter"].as_bool().unwrap_or(false);
+        let (session, repo, tree, branch) = self.worktree_context(id)?;
+        let mut res = worktree::merge(&repo, &tree, &branch)?;
+        let run = field(&session, "runId")?;
+        let base = res["baseBranch"].as_str().unwrap_or("main");
+        let commit = res["commit"].as_str().unwrap_or("");
+        let _ = self.store.apply(
+            "log.add",
+            json!({
+                "sessionId": id,
+                "runId": run,
+                "role": "system",
+                "body": format!("Merged worktree branch {branch} into {base} ({commit})."),
+            }),
+        );
+        if remove_after {
+            if session["mode"] == "managed" {
+                let _ = self.runtime.stop(id, run);
+            }
+            self.terminals.close_key(&format!("session:{id}"));
+            match worktree::clean_remove(&repo, &tree, &branch, false) {
+                Ok(_) => {
+                    let _ = self.store.apply("session.worktree.clear", json!({"sessionId": id}));
+                    res["removed"] = json!(true);
+                }
+                Err(err) => {
+                    res["removed"] = json!(false);
+                    res["removeWarning"] = json!(err);
+                }
+            }
+        }
+        Ok(res)
+    }
+
+    fn worktree_remove(&self, p: &Value) -> Reply {
+        let id = field(p, "sessionId")?;
+        let force = p["force"].as_bool().unwrap_or(false);
+        let (session, repo, tree, branch) = self.worktree_context(id)?;
+        let run = field(&session, "runId")?;
+        // Close any live process whose cwd is inside this worktree so Windows releases directory handles.
+        if session["mode"] == "managed" {
+            let _ = self.runtime.stop(id, run);
+        }
+        self.terminals.close_key(&format!("session:{id}"));
+        let res = worktree::clean_remove(&repo, &tree, &branch, force)?;
+        let _ = self.store.apply("session.worktree.clear", json!({"sessionId": id}));
+        let _ = self.store.apply(
+            "log.add",
+            json!({
+                "sessionId": id,
+                "runId": run,
+                "role": "system",
+                "body": format!("Removed worktree branch {branch}. Future runs will use the main project folder."),
+            }),
+        );
+        Ok(res)
     }
 
     fn launch_native(

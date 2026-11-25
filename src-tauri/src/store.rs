@@ -246,6 +246,7 @@ impl Store {
             "session.rename" => session_admin::rename(&tx, p)?,
             "session.delete" => session_admin::delete(&tx, p)?,
             "session.worktree" => session_admin::worktree(&tx, p)?,
+            "session.worktree.clear" => session_admin::clear_worktree(&tx, p)?,
             "session.configure" => session_admin::configure(&tx, p)?,
             "session.status" => update_status(&tx, p)?,
             "session.logs" => reader::logs(&tx, p)?,

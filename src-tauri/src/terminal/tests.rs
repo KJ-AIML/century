@@ -32,6 +32,57 @@ fn reads_evicted_bytes_in_bounded_batches_and_preserves_split_utf8() {
     assert!(output.read(output.end + 1).is_err());
 }
 
+#[test]
+fn strips_ansi_and_detects_interactive_attention_without_false_positives() {
+    let raw = b"\x1b]0;Claude Code\x07\x1b[33mDo you want to run \x1b[1mnpm test\x1b[0m?\r\n\x1b[32m> 1. Yes\x1b[0m\r\n  2. No\r\n";
+    let plain = strip_ansi(raw);
+    assert!(plain.contains("Do you want to run npm test?"));
+    assert!(!plain.contains("\x1b"));
+
+    // Positive detections across Claude / Agy / Grok / PowerShell patterns.
+    assert!(detect_attention(&plain).unwrap().contains("Do you want to run npm test?"));
+    assert!(detect_attention("Tool request: bash\nAllow once  |  Allow always  |  Deny").is_some());
+    assert!(detect_attention("Overwrite existing file? [y/N]").is_some());
+    assert!(detect_attention("Proceed with deployment? (yes/no)").is_some());
+    assert!(detect_attention("Press Enter to continue...").is_some());
+
+    // Zero false positives on ordinary build, test, or git output.
+    assert!(detect_attention("   Compiling century v0.8.1\ntest result: ok. 72 passed; 0 failed").is_none());
+    assert!(detect_attention("PS C:\\work\\century> git status\nnothing to commit, working tree clean").is_none());
+    assert!(detect_attention("1. Install dependencies\n2. Build release binary").is_none());
+}
+
+#[test]
+fn output_signal_tracks_working_unread_attention_and_input_reset() {
+    let mut output = Output::default();
+    let base = Instant::now();
+    // Initial empty terminal is connected with no unread bytes.
+    assert_eq!(output.signal(base)["state"], "connected");
+    assert_eq!(output.signal(base)["unread"], false);
+
+    // Writing visible prompt output marks working + unread immediately.
+    output.append(b"\x1b[36mDo you want to allow this command? (y/n)\x1b[0m\r\n");
+    let now = Instant::now();
+    let s1 = output.signal(now);
+    assert_eq!(s1["state"], "working");
+    assert_eq!(s1["unread"], true);
+    assert!(s1["hint"].is_null(), "never alert mid-stream while working");
+
+    // Once output settles beyond WORKING_WINDOW, the prompt surfaces as attention.
+    let settled = now + WORKING_WINDOW + Duration::from_millis(200);
+    let s2 = output.signal(settled);
+    assert_eq!(s2["state"], "attention");
+    assert!(s2["hint"].as_str().unwrap().contains("Do you want to allow this command?"));
+
+    // Reading catches up unread; sending keyboard input clears the attention state.
+    let _ = output.read(0).unwrap();
+    assert_eq!(output.signal(settled)["unread"], false);
+    output.mark_input();
+    let s3 = output.signal(settled);
+    assert_eq!(s3["state"], "connected");
+    assert!(s3["hint"].is_null());
+}
+
 #[cfg(windows)]
 mod conpty {
     use super::*;

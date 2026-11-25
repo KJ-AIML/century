@@ -135,6 +135,65 @@ function modelConfig(s, session, inApp, live) {
       : inApp ? "Used the next time its terminal starts." : "Used the next time you reopen its terminal.") + "</small></form>";
 }
 
+function effectiveSessionSignal(session, item) {
+  if (item) return sessionSignal(session, item);
+  if (session.terminalAttention) {
+    return { state: "needsYou", label: "Terminal needs input" };
+  }
+  return sessionSignal(session, null);
+}
+
+function worktreePanel(s, chosen) {
+  if (!chosen.worktree) return "";
+  const info = s.worktreeStatus?.[chosen.id];
+  const branch = chosen.branch || "worktree";
+  if (!info) {
+    return `<section class="worktree-panel is-loading" aria-label="Session git worktree">
+      <div class="wt-head">${icon("branch", 15)}<strong>${esc(branch)}</strong><small>Checking worktree status…</small></div>
+      <div class="wt-actions">${btn("View Diff", "worktree-diff", {id: chosen.id, cls: "button compact", glyph: "open"})}
+      ${btn("Refresh", "worktree-refresh", {id: chosen.id, cls: "text-button", glyph: "refresh"})}</div></section>`;
+  }
+  if (info.error) {
+    return `<section class="worktree-panel is-error" aria-label="Session git worktree">
+      <div class="wt-head">${icon("alert", 15)}<strong>${esc(branch)}</strong><small>${esc(info.error)}</small></div>
+      <div class="wt-actions">${btn("Retry", "worktree-refresh", {id: chosen.id, cls: "button compact", glyph: "refresh"})}
+      ${btn("Remove worktree", "worktree-remove-dialog", {id: chosen.id, cls: "text-button danger-text", glyph: "trash"})}</div></section>`;
+  }
+  const base = info.baseBranch || "main";
+  const chips = [];
+  if (!info.exists) {
+    chips.push('<span class="wt-chip is-danger">Missing on disk</span>');
+  } else {
+    if (info.ahead > 0) chips.push(`<span class="wt-chip is-ok">+${info.ahead} ${info.ahead === 1 ? "commit" : "commits"}</span>`);
+    if (info.behind > 0) chips.push(`<span class="wt-chip">${info.behind} behind</span>`);
+    if (info.dirtyCount > 0) chips.push(`<span class="wt-chip is-warn">${info.dirtyCount} uncommitted</span>`);
+    if (info.ahead === 0 && info.dirtyCount === 0) chips.push('<span class="wt-chip">Up to date</span>');
+  }
+  const filesPreview = (info.changedFiles || []).slice(0, 5)
+    .map(f => `<span class="wt-file"><b>${esc(f.status)}</b> ${esc(f.path)}</span>`).join("");
+  const extraFiles = (info.changedFiles || []).length > 5
+    ? `<span class="wt-file-more">+${info.changedFiles.length - 5} more</span>` : "";
+  const mergeTitle = info.canMerge ? `Merge ${branch} into ${base}` : (info.mergeBlocker || "Cannot merge right now");
+  return `<section class="worktree-panel" aria-label="Session git worktree" data-exists="${Boolean(info.exists)}">
+    <div class="wt-top">
+      <div class="wt-head">${icon("branch", 15)}<strong>${esc(branch)}</strong><span class="wt-arrow">${icon("arrow", 12)}${esc(base)}</span>
+        <span class="wt-chips">${chips.join("")}</span></div>
+      <div class="wt-actions">
+        ${btn("", "worktree-refresh", {id: chosen.id, cls: "icon-button", glyph: "refresh", title: "Refresh git status", attrs: 'aria-label="Refresh worktree status"'})}
+        ${info.exists ? btn("View Diff", "worktree-diff", {id: chosen.id, cls: "button compact", glyph: "open"}) : ""}
+        ${info.exists ? btn("Merge into " + base, "worktree-merge-dialog", {
+          id: chosen.id, cls: "button primary compact", glyph: "check", title: mergeTitle,
+          attrs: info.canMerge ? "" : "disabled",
+        }) : ""}
+        ${btn("Remove", "worktree-remove-dialog", {id: chosen.id, cls: "text-button danger-text", glyph: "trash", title: "Remove this git worktree and branch"})}
+      </div>
+    </div>
+    ${info.stat || filesPreview ? `<div class="wt-files">${info.stat ? `<small class="wt-stat">${esc(info.stat)}</small>` : ""}${filesPreview}${extraFiles}</div>` : ""}
+    ${!info.canMerge && info.mergeBlocker && info.exists && (info.ahead > 0 || info.dirtyCount > 0)
+      ? `<p class="wt-note">${esc(info.mergeBlocker)}</p>` : ""}
+  </section>`;
+}
+
 /** A session whose agent CLI runs in Century's own terminal (preferring explicit runner, with legacy locator fallback). */
 export const isInApp = (session) =>
   session?.runner === "in_app" || (!session?.runner && String(session?.locator || "").includes(" · in Century · "));
@@ -264,16 +323,21 @@ export function rail(s) {
           .slice(0, 12)
           .map(
             (x) => {
-              const {state,label} = sessionSignal(x,attention.get(x.id));
+              const {state,label} = effectiveSessionSignal(x,attention.get(x.id));
+              const unread = x.terminalUnread && !x.terminalAttention
+                ? '<i class="rail-unread-dot" aria-label="New terminal output" title="New output in terminal"></i>' : "";
+              const tip = (global ? projectMap.get(x.workspaceId) + " · " : "") + x.name + " · " + label +
+                (x.terminalAttention ? " (" + x.terminalAttention + ")" : "");
               return '<button data-act="session" data-id="' +
               esc(x.id) +
               '" class="rail-peer ' +
               (s.view === "sessions" && s.sessionId === x.id
                 ? "selected"
                 : "") +
+              (x.terminalAttention ? " has-attention" : "") +
               '" ' + (s.view === "sessions" && s.sessionId === x.id ? 'aria-current="page" ' : "") + 'title="' +
-              esc((global ? projectMap.get(x.workspaceId) + " · " : "") + x.name + " · " + label) +
-              '">' + avatar(x.provider, "rail-terminal") + '<span class="rail-peer-copy"><span class="rail-peer-name">' + esc(x.name) +
+              esc(tip) +
+              '">' + avatar(x.provider, "rail-terminal") + '<span class="rail-peer-copy"><span class="rail-peer-name">' + esc(x.name) + unread +
               '</span><span class="rail-peer-state">' + sessionMark(state) + '<span class="rail-peer-caption">' +
               esc((global ? projectMap.get(x.workspaceId) + " · " : "") + label) + "</span></span></span></button>";
             },
@@ -318,7 +382,7 @@ function signalPanel(s, roster, messages) {
       ${icon(paused ? "play" : "pause", 13)}</button></div>`;
   const channels = roster.slice(0, 6).map(session => {
     const task = namedTask(s, session.taskId);
-    const {state,label:stateLabel} = sessionSignal(session,attention.get(session.id));
+    const {state,label:stateLabel} = effectiveSessionSignal(session,attention.get(session.id));
     const bins = history.get(session.id);
     const count = bins.reduce((sum, n) => sum + n, 0);
     const hint = session.name + ". " + stateLabel + ". " + count + (count === 1 ? " event" : " events") + " in the displayed hour. Open session.";
@@ -508,9 +572,13 @@ export function sessionsPage(s) {
     ${icon("card",15)}<span>${esc(task.title)}</span>${icon("right",12)}</button>` : "";
   const inApp = isInApp(chosen);
   const live = inApp && (s.data.terminalTasks || []).includes("session:" + chosen.id);
-  const locator = inApp ? `<div class="linked-locator in-app-locator">${icon("terminal")}
-    <div><small>${live ? "Running in Century's terminal · on call for the board" : "Runs in Century's terminal · not running now"}</small><strong>${esc(chosen.provider)} · ${esc(chosen.worktree || w?.path || "")}</strong></div>
-    ${btn(live ? "Open terminal" : "Start terminal", "open-session-terminal", {cls:"button primary compact",id:chosen.id,glyph:"terminal"})}</div>${modelConfig(s, chosen, true, live)}`
+  const unreadTag = live && chosen.terminalUnread ? ' <span class="wt-chip is-accent">New output</span>' : "";
+  const attnCallout = live && chosen.terminalAttention
+    ? `<div class="terminal-attention-note" role="status">${icon("alert", 14)}<span>Terminal may be waiting for input: <strong>${esc(chosen.terminalAttention)}</strong></span></div>`
+    : "";
+  const locator = inApp ? `<div class="linked-locator in-app-locator${chosen.terminalAttention ? " is-attention" : ""}">${icon("terminal")}
+    <div><small>${live ? (chosen.status === "working" ? "Running in Century's terminal · actively working" : chosen.terminalAttention ? "Running in Century's terminal · waiting for input" : "Running in Century's terminal · on call for the board") : "Runs in Century's terminal · not running now"}${unreadTag}</small><strong>${esc(chosen.provider)} · ${esc(chosen.worktree || w?.path || "")}</strong>${attnCallout}</div>
+    ${btn(live ? (chosen.terminalAttention ? "Review in terminal" : "Open terminal") : "Start terminal", "open-session-terminal", {cls:"button primary compact",id:chosen.id,glyph:"terminal"})}</div>${modelConfig(s, chosen, true, live)}`
   : chosen.mode === "linked" ? `<div class="linked-locator">${icon(isStopped ? "alert" : "link")}
     <div><small>${isStopped ? "External terminal closed — click Reopen terminal or use In-App Terminal" : "Connected external terminal / IDE"}</small><strong>${esc(chosen.locator || "Location unavailable")}</strong></div>
     ${canReopen ? btn("Reopen terminal", "reopen-session", {cls:"button primary compact",id:chosen.id,glyph:"refresh"}) : ""}
@@ -552,7 +620,7 @@ export function sessionsPage(s) {
       ${canStop ? btn("Stop run", "stop-session", {id:chosen.id,cls:"text-button",glyph:"stop"}) : ""}
       ${chosen.mode !== "sample" ? btn("Delete", "delete-session", {id: chosen.id, cls: "text-button danger-text", glyph: "trash", title: "Delete " + chosen.name}) : ""}</div>
     </header>
-    ${locator}${approvals}
+    ${locator}${worktreePanel(s, chosen)}${approvals}
     <div class="console-work with-posts"><section class="transcript" aria-label="Session transcript">
       <header class="transcript-cap"><span>${icon("terminal",17)}Transcript</span>
         <small>${esc(chosen.status === "unknown" ? "Activity unknown" : ago(chosen.updatedAt))}</small></header>

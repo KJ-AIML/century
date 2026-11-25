@@ -512,6 +512,43 @@ export function dialogContent(s) {
         }) +
         "</div>",
     );
+  if (d.type === "worktree-merge") {
+    const files = (d.changedFiles || []).slice(0, 12);
+    const listHtml = files.length
+      ? '<ul class="wt-dialog-files">' + files.map(f => `<li><code>${esc(f.status)}</code> <span>${esc(f.path)}</span></li>`).join("") +
+        ((d.changedFiles || []).length > 12 ? `<li class="wt-dialog-more">+${d.changedFiles.length - 12} more files</li>` : "") + "</ul>"
+      : "";
+    return shell(
+      d,
+      title(`Merge ${d.branch} into ${d.baseBranch}?`) +
+        `<p class="form-hint">Merges <strong>${esc(String(d.ahead || 0))}</strong> ${d.ahead === 1 ? "commit" : "commits"} from <code>${esc(d.branch)}</code> into <code>${esc(d.baseBranch)}</code> with a conflict dry-run check first.${d.stat ? " " + esc(d.stat) + "." : ""}</p>` +
+        listHtml +
+        `<form class="form-grid" data-form="worktree-merge" data-id="${esc(d.id)}">` +
+        `<label class="check-row"><input type="checkbox" name="removeAfter" value="1" checked> <span><strong>Remove worktree and delete branch after merging</strong> — cleans up <code>${esc(d.branch)}</code> once merged cleanly.</span></label>` +
+        footer(`Merge into ${d.baseBranch}`, "button primary") +
+        "</form>",
+    );
+  }
+  if (d.type === "worktree-remove") {
+    const risky = (d.dirtyCount || 0) > 0 || (d.ahead || 0) > 0;
+    const riskNote = risky
+      ? `<p class="form-hint"><strong>Warning:</strong> This worktree still has ${[
+          d.dirtyCount > 0 ? `${d.dirtyCount} uncommitted ${d.dirtyCount === 1 ? "file" : "files"}` : "",
+          d.ahead > 0 ? `${d.ahead} unmerged ${d.ahead === 1 ? "commit" : "commits"} ahead of ${d.baseBranch || "main"}` : "",
+        ].filter(Boolean).join(" and ")}. Tick Force remove below if you want to discard that work.</p>`
+      : `<p class="form-hint">Removes the separate checkout folder for <code>${esc(d.branch)}</code> and deletes its branch. Your session history and messages stay on the board.</p>`;
+    return shell(
+      d,
+      title(`Remove worktree for ${d.name}?`) +
+        riskNote +
+        `<form class="form-grid" data-form="worktree-remove" data-id="${esc(d.id)}">` +
+        (risky
+          ? `<label class="check-row"><input type="checkbox" name="force" value="1" required> <span><strong>Force remove and discard unmerged work</strong> — permanently deletes uncommitted files and branch <code>${esc(d.branch)}</code>.</span></label>`
+          : "") +
+        footer(risky ? "Force remove worktree" : "Remove worktree", risky ? "button danger" : "button primary") +
+        "</form>",
+    );
+  }
   if (d.type === "search")
     return shell(
       d,

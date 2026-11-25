@@ -2,6 +2,7 @@
 const terminals = new Map();
 let selected, dock, restore, quickBar, tabStrip, screens, caption, status, end, cancelEnd, restart;
 let confirming = false;
+let latestSignals = {};
 
 const QUICK_LAUNCHERS = [
   { id: "agy", label: "Agy", cmd: "agy", logo: "assets/providers/agy.svg", title: "Launch Antigravity CLI (agy) in this task terminal" },
@@ -148,11 +149,53 @@ function colors() {
     cursorAccent:color("bg"), selectionBackground:color("selected")};
 }
 
+function tabSignal(taskId) {
+  const sig = latestSignals?.[taskId];
+  if (!sig) return "";
+  if (sig.state === "attention") return "attention";
+  if (sig.unread) return "unread";
+  if (sig.state === "working") return "working";
+  return "";
+}
+
+/** Update live ConPTY activity/attention/unread indicators on tabs and the minimized dock pill. */
+export function syncTerminalSignals(signals = {}) {
+  latestSignals = signals || {};
+  if (!dock) return;
+  if (tabStrip) {
+    for (const tab of tabStrip.querySelectorAll("button[data-terminal-task]")) {
+      const sig = tabSignal(tab.dataset.terminalTask);
+      if (sig) tab.dataset.signal = sig;
+      else delete tab.dataset.signal;
+    }
+  }
+  controls();
+}
+
 function controls() {
   if (!dock) return;
   const row = selected;
   restore.hidden = dock.open || terminals.size === 0;
-  restore.textContent = terminals.size === 1 ? "Terminal · " + (row?.options.title || "Task") : "Terminals · " + terminals.size;
+  let attnRow = null, unreadCount = 0, workingCount = 0;
+  for (const item of terminals.values()) {
+    const sig = tabSignal(item.options.taskId);
+    if (sig === "attention" && !attnRow) attnRow = item;
+    else if (sig === "unread") unreadCount++;
+    else if (sig === "working") workingCount++;
+  }
+  if (attnRow) {
+    restore.dataset.signal = "attention";
+    restore.textContent = "Needs input · " + attnRow.options.title;
+  } else if (unreadCount > 0) {
+    restore.dataset.signal = "unread";
+    restore.textContent = terminals.size === 1 ? "New output · " + (row?.options.title || "Task") : "Terminals · " + terminals.size + " (" + unreadCount + " new)";
+  } else if (workingCount > 0) {
+    restore.dataset.signal = "working";
+    restore.textContent = terminals.size === 1 ? "Working · " + (row?.options.title || "Task") : "Terminals · " + terminals.size + " working";
+  } else {
+    delete restore.dataset.signal;
+    restore.textContent = terminals.size === 1 ? "Terminal · " + (row?.options.title || "Task") : "Terminals · " + terminals.size;
+  }
   if (!row) return;
   const label = row.error || (row.closing ? "Closing…" : row.exited ? "Shell exited" : row.id ? "Connected" : "Starting…");
   status.textContent = label;
@@ -182,6 +225,8 @@ function renderTabs() {
     tab.title = row.options.workspaceName + " / " + row.options.title;
     tab.tabIndex = row === selected ? 0 : -1;
     tab.dataset.terminalTask = row.options.taskId;
+    const sig = tabSignal(row.options.taskId);
+    if (sig) tab.dataset.signal = sig;
     tab.addEventListener("click", () => show(row));
     tab.addEventListener("keydown", event => {
       const tabs = [...terminals.values()];

@@ -3,6 +3,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 #[cfg(windows)]
@@ -13,6 +14,9 @@ use windows::Shell;
 const OUTPUT_HISTORY: usize = 512 * 1024;
 const READ_BATCH: usize = 64 * 1024;
 const INPUT_BATCH: usize = 64 * 1024;
+const PLAIN_TAIL_LIMIT: usize = 1600;
+const WORKING_WINDOW: Duration = Duration::from_secs(3);
+const ATTENTION_IDLE: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy)]
 pub(super) struct Dimensions {
@@ -47,11 +51,179 @@ pub(super) enum Program {
     Agent { app: Vec<u16>, args: Vec<u16>, session: String, run: String },
 }
 
+/// Strip VT/ANSI escape sequences (CSI, OSC, and 2-byte ESC codes) into plain text.
+pub(super) fn strip_ansi(data: &[u8]) -> String {
+    let raw = String::from_utf8_lossy(data);
+    let bytes = raw.as_bytes();
+    let mut out = String::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == 0x1b {
+            i += 1;
+            if i >= bytes.len() {
+                break;
+            }
+            match bytes[i] {
+                b'[' => {
+                    // CSI: ESC [ params intermediate final (0x40..=0x7E)
+                    i += 1;
+                    while i < bytes.len() && !(0x40..=0x7e).contains(&bytes[i]) {
+                        i += 1;
+                    }
+                    if i < bytes.len() {
+                        i += 1;
+                    }
+                }
+                b']' => {
+                    // OSC: ESC ] ... (BEL or ST = ESC \)
+                    i += 1;
+                    while i < bytes.len() {
+                        if bytes[i] == 0x07 {
+                            i += 1;
+                            break;
+                        }
+                        if bytes[i] == 0x1b && i + 1 < bytes.len() && bytes[i + 1] == b'\\' {
+                            i += 2;
+                            break;
+                        }
+                        i += 1;
+                    }
+                }
+                _ => {
+                    // 2-byte escape sequence
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        // Safe slice at UTF-8 char boundary
+        if let Some(ch) = raw[i..].chars().next() {
+            i += ch.len_utf8();
+            match ch {
+                '\r' => {
+                    if !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                }
+                '\n' | '\t' => out.push(ch),
+                c if !c.is_control() => out.push(c),
+                _ => {}
+            }
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+fn compact_hint(line: &str) -> String {
+    let clean: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut out = String::new();
+    for ch in clean.chars().take(88) {
+        out.push(ch);
+    }
+    if clean.chars().count() > 88 {
+        out.push('…');
+    }
+    out
+}
+
+/// Inspect the last few non-empty lines of settled terminal output for an interactive
+/// permission, trust, or confirmation prompt (Claude Code, Agy, Grok, OpenCode, Pi, shells).
+pub(super) fn detect_attention(tail: &str) -> Option<String> {
+    let lines: Vec<&str> = tail
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    if lines.is_empty() {
+        return None;
+    }
+    let window = &lines[lines.len().saturating_sub(6)..];
+    let joined = window.join("\n").to_ascii_lowercase();
+
+    // 1. High-confidence CLI permission / trust prompts across Claude, Agy, Grok, Pi, OpenCode.
+    let permission_phrases = [
+        "allow once",
+        "allow always",
+        "allow for this session",
+        "always allow",
+        "do you want to proceed",
+        "do you want to run",
+        "do you want to allow",
+        "do you want to execute",
+        "do you want to edit",
+        "do you want to create",
+        "do you want to make this edit",
+        "do you trust the files",
+        "approve this",
+        "permission required",
+        "waiting for approval",
+    ];
+    for phrase in permission_phrases {
+        if joined.contains(phrase) {
+            let best = window
+                .iter()
+                .find(|l| l.to_ascii_lowercase().contains(phrase))
+                .or_else(|| window.first())
+                .copied()
+                .unwrap_or("Waiting for approval in terminal");
+            return Some(compact_hint(best));
+        }
+    }
+
+    // 2. Paired approve/deny or numbered "1. Yes" / "2. ..." interactive choice menu.
+    if joined.contains("approve")
+        && (joined.contains("deny") || joined.contains("reject") || joined.contains("decline"))
+    {
+        return Some(compact_hint(window[0]));
+    }
+    let has_opt1_yes = window.iter().any(|l| {
+        let low = l.to_ascii_lowercase();
+        let trimmed = low.trim_start_matches(|c: char| !c.is_ascii_alphanumeric());
+        trimmed.starts_with("1. yes") || trimmed.starts_with("1) yes")
+    });
+    let has_opt2 = window.iter().any(|l| {
+        let low = l.to_ascii_lowercase();
+        let trimmed = low.trim_start_matches(|c: char| !c.is_ascii_alphanumeric());
+        trimmed.starts_with("2. ") || trimmed.starts_with("2) ")
+    });
+    if has_opt1_yes && has_opt2 {
+        let prompt_line = window
+            .iter()
+            .find(|l| l.ends_with('?'))
+            .or_else(|| window.first())
+            .copied()
+            .unwrap_or("Waiting for confirmation in terminal");
+        return Some(compact_hint(prompt_line));
+    }
+
+    // 3. Explicit [y/n] / (y/n) / (yes/no) / "press enter to continue" on the final 2 lines.
+    for line in &window[window.len().saturating_sub(2)..] {
+        let low = line.to_ascii_lowercase();
+        let trimmed = low.trim_end_matches(|c: char| matches!(c, ' ' | ':' | '?'));
+        if trimmed.ends_with("[y/n]")
+            || trimmed.ends_with("(y/n)")
+            || trimmed.ends_with("[yes/no]")
+            || trimmed.ends_with("(yes/no)")
+            || low.contains("press enter to continue")
+        {
+            return Some(compact_hint(line));
+        }
+    }
+
+    None
+}
+
 #[derive(Default)]
 struct Output {
     bytes: VecDeque<u8>,
     end: u64,
     eof: bool,
+    last_visible_at: Option<Instant>,
+    last_visible_end: u64,
+    last_read_end: u64,
+    tail_plain: String,
 }
 
 impl Output {
@@ -65,9 +237,22 @@ impl Output {
             self.bytes.drain(..discard);
             self.bytes.extend(data);
         }
+        let plain = strip_ansi(data);
+        if plain.chars().any(|c| !c.is_whitespace()) {
+            self.last_visible_at = Some(Instant::now());
+            self.last_visible_end = self.end;
+            self.tail_plain.push_str(&plain);
+            if self.tail_plain.len() > PLAIN_TAIL_LIMIT {
+                let mut cut = self.tail_plain.len() - PLAIN_TAIL_LIMIT;
+                while cut < self.tail_plain.len() && !self.tail_plain.is_char_boundary(cut) {
+                    cut += 1;
+                }
+                self.tail_plain.drain(..cut);
+            }
+        }
     }
 
-    fn read(&self, after: u64) -> Result<Value, String> {
+    fn read(&mut self, after: u64) -> Result<Value, String> {
         if after > self.end {
             return Err("The terminal cursor is ahead of its output.".into());
         }
@@ -76,10 +261,42 @@ impl Output {
         let count = (self.bytes.len() - offset).min(READ_BATCH);
         let chunk: Vec<_> = self.bytes.range(offset..offset + count).copied().collect();
         let next = start + (offset + count) as u64;
+        self.last_read_end = self.last_read_end.max(next);
         Ok(json!({
             "data":STANDARD.encode(chunk), "next":next, "truncated":after < start,
             "exited":self.eof && next == self.end
         }))
+    }
+
+    fn mark_input(&mut self) {
+        self.tail_plain.clear();
+        self.last_read_end = self.last_read_end.max(self.last_visible_end);
+    }
+
+    fn signal(&self, now: Instant) -> Value {
+        let elapsed = self
+            .last_visible_at
+            .map(|t| now.saturating_duration_since(t));
+        let working = elapsed.is_some_and(|d| d < WORKING_WINDOW);
+        let hint = if !working && elapsed.is_some_and(|d| d >= ATTENTION_IDLE) {
+            detect_attention(&self.tail_plain)
+        } else {
+            None
+        };
+        let state = if working {
+            "working"
+        } else if hint.is_some() {
+            "attention"
+        } else {
+            "connected"
+        };
+        let unread = self.last_visible_end > self.last_read_end;
+        json!({
+            "state": state,
+            "unread": unread,
+            "hint": hint,
+            "bytes": self.end,
+        })
     }
 }
 
@@ -109,6 +326,20 @@ impl Terminals {
             .collect();
         tasks.sort_unstable();
         tasks
+    }
+
+    /// Live activity/attention/unread signals for all running ConPTY terminals, keyed by task/session key.
+    pub(super) fn signals(&self) -> HashMap<String, Value> {
+        let registry = self.0.lock().unwrap();
+        let now = Instant::now();
+        let mut out = HashMap::new();
+        for card in registry.by_id.values() {
+            let guard = card.output.lock().unwrap();
+            if !guard.eof {
+                out.insert(card.task.clone(), guard.signal(now));
+            }
+        }
+        out
     }
 
     pub(super) fn open(
@@ -201,6 +432,7 @@ impl Terminals {
                     return Err("Send at most 64 KiB of terminal input at a time.".into());
                 }
                 card.shell.write(input.as_bytes())?;
+                card.output.lock().unwrap().mark_input();
             }
             "terminal.resize" => card.shell.resize(Dimensions::parse(p)?)?,
             "terminal.close" => card.shell.close(),

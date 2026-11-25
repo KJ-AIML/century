@@ -165,6 +165,26 @@ try {
     "The first message is a question to the new session on its card");
   step("starts Codex with a first message on its own branch and worktree");
 
+  // Commit a real change inside Builder's worktree, then inspect Diff + Merge + Clean via Century UI!
+  fs.writeFileSync(path.join(builder.worktree, "totals.js"), "export const total = (a, b) => a + b;\n");
+  execFileSync("git", ["-C", builder.worktree, "add", "totals.js"], { windowsHide: true });
+  execFileSync("git", ["-C", builder.worktree, "-c", "user.email=qa@example.test", "-c", "user.name=QA", "commit", "-qm", "add totals helper"], { windowsHide: true });
+  await value(`document.querySelector('[data-act=worktree-refresh]')?.click(); true`);
+  await until(() => value("document.querySelector('.worktree-panel')?.textContent.includes('+1 commit') && !document.querySelector('[data-act=worktree-merge-dialog]')?.disabled"),
+    "Show +1 commit and enabled Merge button in Worktree panel", 15000);
+  await value("document.querySelector('[data-act=worktree-diff]').click()");
+  await until(() => value("document.querySelector('#modal .reader-source')?.textContent.includes('export const total')"),
+    "Render the worktree unified diff in the Reader modal", 15000);
+  await value("document.querySelector('#modal [data-act=close-modal]').click()");
+  await until(() => value("!document.querySelector('#modal').open"), "Close diff reader");
+  await value("document.querySelector('[data-act=worktree-merge-dialog]').click()");
+  await until(() => value("!!document.querySelector('#modal form[data-form=worktree-merge]')"), "Open Worktree Merge dialog");
+  await value("document.querySelector('#modal form[data-form=worktree-merge]').requestSubmit()");
+  await until(() => fs.existsSync(path.join(checkout, "totals.js")), "Merge worktree commit into main checkout", 15000);
+  await until(async () => !(await snapshot()).sessions.find((s) => s.id === builder.id)?.worktree, "Clear worktree link after merge + remove", 15000);
+  assert.equal(fs.existsSync(builder.worktree), false, "Merged worktree folder is cleanly removed");
+  step("views worktree diff, merges into main branch, and removes worktree cleanly");
+
   // Right-click → Delete. The session leaves every roster; its card stays.
   await contextOn(reviewer.id);
   await value("document.querySelector('.ctx-item[data-act=delete-session]').click()");

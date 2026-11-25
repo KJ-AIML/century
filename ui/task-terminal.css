@@ -45,6 +45,22 @@
 .terminal-screen .xterm { height: 100%; }
 .terminal-dock [hidden], .terminal-restore[hidden] { display: none; }
 .terminal-restore { position: fixed; bottom: 16px; right: 24px; z-index: 15; box-shadow: 0 3px 12px var(--elevation); max-width: 35ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.terminal-restore[data-signal="attention"] { border-color: var(--amber); color: var(--amber); font-weight: 600; }
+.terminal-restore[data-signal="unread"]::before,
+.terminal-tabs button[data-signal="unread"]::after,
+.terminal-tabs button[data-signal="attention"]::after,
+.terminal-tabs button[data-signal="working"]::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  vertical-align: middle;
+}
+.terminal-restore[data-signal="unread"]::before { margin-right: 7px; background: var(--accent); }
+.terminal-tabs button[data-signal="unread"]::after { margin-left: 7px; background: var(--accent); }
+.terminal-tabs button[data-signal="attention"]::after { margin-left: 7px; background: var(--amber); }
+.terminal-tabs button[data-signal="working"]::after { margin-left: 7px; background: var(--positive); }
 @media (max-width: 900px) {
   .terminal-dock { inset: auto 7px 7px; width: auto; height: 69vh; }
   .terminal-context { max-width: 34ch; }

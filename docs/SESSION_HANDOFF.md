@@ -18,7 +18,8 @@ Eight commits on `main` after `873d7e3`, all verified with Rust + JS + E2E smoke
 | `d4748f3` | New end-to-end **smoke test** `tests/windows/test-century-smoke.mjs` (9 checks, isolated board, offline Codex fixture). |
 | `2d35643` | **Claude, Grok, Agy, OpenCode, Pi "In Century"** — run in Century's own ConPTY terminal tab (`session:<id>`) with their board identity, on call. **An @mention asks** (note → question). **Delivery line** under your latest post (gets a turn / inbox only / on call / own terminal / tracked). |
 | `570c2cf` | **Model & effort** for Claude, Grok, Agy on New session and the session page (from `grok models`, `agy models`, Claude aliases; validated twice). **Apply & restart** reattaches the terminal tab. |
-| `session 3` | **Hardening pass**: explicit `runner` column in `session_settings` + live `snapshot` status derivation from `terminalTasks` for in-app sessions; non-zero exit/stderr checking + no empty-cache poisoning in `models.rs` + UI Retry button; longest-first boundary `mentionedSessions()` fixing `@Claude` vs `@Claude 2` prefix collisions; automatic git worktree & branch rollback on failed `session.create`; dynamic `"Start <Provider>"` submit label in `New session`. |
+| `a7c61de` | **Hardening pass**: explicit `runner` column in `session_settings` + live `snapshot` status derivation from `terminalTasks` for in-app sessions; non-zero exit/stderr checking + no empty-cache poisoning in `models.rs` + UI Retry button; longest-first boundary `mentionedSessions()` fixing `@Claude` vs `@Claude 2` prefix collisions; automatic git worktree & branch rollback on failed `session.create`; dynamic `"Start <Provider>"` submit label in `New session`. |
+| `session 4` | **ConPTY Live Activity & Attention + Full Git Worktree Lifecycle**: ANSI-stripped live `working` / `attention` (interactive approval prompt hint) / `unread` signals from ConPTY terminals surfaced in sidebar, Overview, Sessions callout, and minimized dock pill; full `worktree.status`, `worktree.diff` (Reader modal), conflict-safe `worktree.merge` (`git merge-tree --write-tree` dry-run + optional post-merge cleanup), and guarded `worktree.remove` (closes live handles first on Windows). |
 
 **Real multi-agent runs inside Century** (recorded, all on an isolated demo board):
 - *KLYVRA style lab* — Claude (lead), Codex (prototype), Grok (concept images) agreed `STYLE.md` "Keystroke"; Codex caught a contrast bug in the spec.
@@ -57,9 +58,9 @@ Lessons that shaped the features: native agents went idle after one turn (→ on
 
 ## 2. Verification Snapshot (Last Run — 2026-11-25)
 
-- `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib` — **72 passed, 0 failed** (5 ignored)
-- `node tests/composer-shortcuts.mjs`, `delivery.mjs`, `insights.mjs`, `mentions.mjs`, `overview.mjs`, `projects.mjs` — **all passed**
-- `node tests/windows/test-century-smoke.mjs` — **9/9 passed** against the release build
+- `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib` — **75 passed, 0 failed** (5 ignored)
+- `node tests/composer-shortcuts.mjs`, `delivery.mjs`, `insights.mjs`, `mentions.mjs`, `overview.mjs`, `projects.mjs`, `worktree-and-signals.mjs` — **7/7 passed**
+- `node tests/windows/test-century-smoke.mjs` — **10/10 passed** against the release build (including live Worktree Diff -> Reader -> Merge -> Clean Remove)
 - `tests/windows/test-century-desktop.mjs` (0.8.1 suite) — **stale**: fails at its first startup check on the current Desk; needs a rewrite
 - `cargo build --locked --release --manifest-path src-tauri/Cargo.toml` — **clean build**
 - `node examples/anon-draw-board/verify.mjs` — **18/18 passed**

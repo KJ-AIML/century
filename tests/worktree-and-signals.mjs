@@ -1,0 +1,105 @@
+import assert from "node:assert/strict";
+import { rail, sessionsPage } from "../ui/views.js";
+
+const ws = { id: "w", name: "Shop", path: "D:/shop", sample: false, folderless: false };
+const wtSession = {
+  id: "s-wt",
+  workspaceId: "w",
+  provider: "Claude",
+  name: "Claude · Feat",
+  mode: "linked",
+  runner: "in_app",
+  status: "waiting",
+  runId: "r1",
+  locator: "Claude · in Century · D:/shop.century-worktrees/claude-feat",
+  worktree: "D:/shop.century-worktrees/claude-feat",
+  branch: "century/claude-feat",
+  terminalAttention: "Do you want to run npm test? (y/n)",
+  terminalUnread: true,
+  updatedAt: Date.now(),
+};
+const unreadSession = {
+  id: "s-un",
+  workspaceId: "w",
+  provider: "Agy",
+  name: "Agy · UI",
+  mode: "linked",
+  runner: "in_app",
+  status: "connected",
+  runId: "r2",
+  locator: "Agy · in Century · D:/shop",
+  terminalUnread: true,
+  updatedAt: Date.now(),
+};
+
+const makeState = (worktreeStatus = {}) => ({
+  view: "sessions",
+  workspaceId: "w",
+  sessionId: "s-wt",
+  taskId: "",
+  inboxGlobal: false,
+  settings: {},
+  modelCatalog: { Claude: { models: [{ id: "opus", label: "Opus" }], efforts: ["high"] } },
+  worktreeStatus,
+  data: {
+    workspaces: [ws],
+    sessions: [wtSession, unreadSession],
+    tasks: [],
+    participants: [],
+    messages: [],
+    requests: [],
+    inputs: [],
+    terminalTasks: ["session:s-wt", "session:s-un"],
+  },
+});
+
+// 1. Sidebar surfaces attention state ("Terminal needs input") and unread dot for non-attention unread sessions.
+const nav = rail(makeState());
+assert.match(nav.peers, /has-attention/);
+assert.match(nav.peers, /Terminal needs input/);
+assert.match(nav.peers, /rail-unread-dot/);
+
+// 2. Sessions page shows ConPTY attention callout, Review in terminal CTA, and full Worktree panel controls.
+const pageReady = sessionsPage(makeState({
+  "s-wt": {
+    exists: true,
+    branch: "century/claude-feat",
+    baseBranch: "main",
+    ahead: 2,
+    behind: 0,
+    dirtyCount: 0,
+    changedFiles: [{ status: "M", path: "src/app.js" }, { status: "A", path: "src/cart.js" }],
+    stat: "2 files changed, 48 insertions(+)",
+    canMerge: true,
+    mergeBlocker: null,
+  },
+}));
+assert.match(pageReady, /terminal-attention-note/);
+assert.match(pageReady, /Do you want to run npm test\? \(y\/n\)/);
+assert.match(pageReady, /Review in terminal/);
+assert.match(pageReady, /worktree-panel/);
+assert.match(pageReady, /\+2 commits/);
+assert.match(pageReady, /data-act="worktree-diff"/);
+assert.match(pageReady, /data-act="worktree-merge-dialog"[^>]*>.*Merge into main/);
+assert.doesNotMatch(pageReady, /data-act="worktree-merge-dialog"[^>]*disabled/);
+
+// 3. When worktree has uncommitted files, Merge button is disabled with clear blocker note.
+const pageDirty = sessionsPage(makeState({
+  "s-wt": {
+    exists: true,
+    branch: "century/claude-feat",
+    baseBranch: "main",
+    ahead: 1,
+    behind: 0,
+    dirtyCount: 2,
+    changedFiles: [],
+    stat: "",
+    canMerge: false,
+    mergeBlocker: "Commit or discard 2 uncommitted files in the worktree before merging.",
+  },
+}));
+assert.match(pageDirty, /2 uncommitted/);
+assert.match(pageDirty, /data-act="worktree-merge-dialog"[^>]*disabled/);
+assert.match(pageDirty, /Commit or discard 2 uncommitted files/);
+
+console.log("worktree-and-signals ok");

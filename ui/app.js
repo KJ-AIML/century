@@ -4,7 +4,7 @@ import { settingsPage, readSettings, saveSettings, resetSettings, applySettingsT
 import { messageSubmission, newProjectSubmission, newTaskSubmission } from "./forms.js";
 import { projects, isGlobal, realProjects } from "./portfolio.js";
 import { examples, exampleIds } from "./examples.js";
-import { openTaskTerminal, reattachTaskTerminal } from "./task-terminal.js";
+import { openTaskTerminal, reattachTaskTerminal, syncTerminalSignals } from "./task-terminal.js";
 import { connectWorkbench } from "./workbench-actions.js";
 import { connectComposerShortcuts } from "./composer-shortcuts.js";
 import { insightsPage } from "./insights.js";
@@ -73,6 +73,7 @@ const state = {
   // The Workbench tab was removed; the Desk always shows the conversation.
   deskMode:"conversation",
   modelCatalog: {},
+  worktreeStatus: {},
   chapter:["compose","steps","limits","layout","quotas","costs","tokens"].includes(saved.chapter)?saved.chapter:"compose",
   layoutPreset:saved.layoutPreset||"balanced", paneSizes:saved.paneSizes||{},
   fieldFocus:["soft","outline","hairline","blue"].includes(saved.fieldFocus)?saved.fieldFocus:"soft",
@@ -383,6 +384,7 @@ function paint() {
   if (state.view === "sessions") {
     const chosen = state.data.sessions.find(x => x.id === state.sessionId);
     if (chosen && TUNABLE.includes(chosen.provider)) loadCatalog(chosen.provider);
+    if (chosen && chosen.worktree) loadWorktreeStatus(chosen.id);
   }
   if (state.taskId) {
     const t = state.data.tasks.find((x) => x.id === state.taskId);
@@ -498,6 +500,7 @@ async function refresh() {
         ensureSelected();
         paint();
       }
+      syncTerminalSignals(state.data.terminalSignals || {});
       await loadDetails();
     } while (refreshAgain);
   })();
@@ -604,6 +607,25 @@ function loadCatalog(provider, { retry = false } = {}) {
     .catch(err => { state.modelCatalog[provider] = {error: "Could not list " + provider + " models: " + detailError(err)}; })
     .finally(() => { catalogLoads.delete(provider); paint(); fillSessionTuning(); });
   catalogLoads.set(provider, load);
+  return load;
+}
+// Live git worktree status for a session, refreshed on view entry or explicit refresh.
+const worktreeLoads = new Map();
+function loadWorktreeStatus(sessionId, { force = false } = {}) {
+  if (!sessionId) return;
+  if (worktreeLoads.has(sessionId)) return worktreeLoads.get(sessionId);
+  const cached = state.worktreeStatus[sessionId];
+  if (cached && !force) return Promise.resolve(cached);
+  if (force) delete state.worktreeStatus[sessionId];
+  const load = invoke("worktree.status", { sessionId })
+    .then(result => { state.worktreeStatus[sessionId] = result; return result; })
+    .catch(err => {
+      const failed = { error: detailError(err) };
+      state.worktreeStatus[sessionId] = failed;
+      return failed;
+    })
+    .finally(() => { worktreeLoads.delete(sessionId); paint(); });
+  worktreeLoads.set(sessionId, load);
   return load;
 }
 // New session: show Model and Effort for Claude, Grok and Agy, filled from their own lists,
@@ -1140,6 +1162,76 @@ async function act(button) {
     }
     return;
   }
+  if (action === "worktree-refresh") {
+    if (id) {
+      loadWorktreeStatus(id, { force: true });
+      paint();
+    }
+    return;
+  }
+  if (action === "worktree-diff") {
+    const x = state.data.sessions.find((y) => y.id === id);
+    if (!x) return;
+    const d = {
+      type: "read-message",
+      id: "wt-diff-" + x.id,
+      format: "source",
+      kind: "Worktree diff",
+      title: "Diff · " + (x.branch || x.name),
+      person: x,
+      context: [workspace(state)?.name, x.worktree],
+      createdAt: Date.now(),
+      fullBody: null,
+    };
+    openDialog(d);
+    try {
+      const diff = await invoke("worktree.diff", { sessionId: x.id });
+      if (state.dialog === d) {
+        d.title = diff.title || d.title;
+        d.fullBody = diff.body || "";
+        paintDialog();
+      }
+    } catch (err) {
+      if (state.dialog === d) {
+        d.readError = detailError(err);
+        paintDialog();
+      }
+    }
+    return;
+  }
+  if (action === "worktree-merge-dialog") {
+    const x = state.data.sessions.find((y) => y.id === id);
+    if (!x) return;
+    const info = await loadWorktreeStatus(x.id, { force: true });
+    if (!info || info.error) { showError(info?.error || "Could not read worktree status."); return; }
+    if (!info.canMerge) { showError(info.mergeBlocker || "This worktree cannot be merged right now."); return; }
+    openDialog({
+      type: "worktree-merge",
+      id: x.id,
+      name: x.name,
+      branch: info.branch || x.branch,
+      baseBranch: info.baseBranch || "main",
+      ahead: info.ahead || 0,
+      stat: info.stat || "",
+      changedFiles: info.changedFiles || [],
+    });
+    return;
+  }
+  if (action === "worktree-remove-dialog") {
+    const x = state.data.sessions.find((y) => y.id === id);
+    if (!x) return;
+    const info = await loadWorktreeStatus(x.id, { force: true });
+    openDialog({
+      type: "worktree-remove",
+      id: x.id,
+      name: x.name,
+      branch: info?.branch || x.branch || "worktree",
+      baseBranch: info?.baseBranch || "main",
+      ahead: info?.ahead || 0,
+      dirtyCount: info?.dirtyCount || 0,
+    });
+    return;
+  }
   if (action === "open-session-terminal") {
     const x = state.data.sessions.find((y) => y.id === id);
     if (x) await openTaskTerminal({taskId:"session:"+x.id,title:x.name,workspaceName:state.data.workspaces.find(w=>w.id===x.workspaceId)?.name,invoke,onError:showError});
@@ -1479,6 +1571,31 @@ document.addEventListener("submit", (e) => {
           workspaceName:state.data.workspaces.find(w=>w.id===row.workspaceId)?.name,invoke,onError:showError});
         const what = [row.model || "default model", row.effort ? row.effort + " effort" : ""].filter(Boolean).join(", ");
         announce(restart ? row.name + " restarted on " + what + "." : row.name + " will start on " + what + ".");
+        return;
+      }
+      if (mode === "worktree-merge") {
+        const id = form.dataset.id;
+        const removeAfter = Boolean(fields.get("removeAfter"));
+        const res = await invoke("worktree.merge", { sessionId: id, removeAfter });
+        delete state.worktreeStatus[id];
+        if (state.dialog === sourceDialog) closeModal();
+        await refresh();
+        if (!res.removed) loadWorktreeStatus(id, { force: true });
+        announce(
+          "Merged " + res.branch + " into " + res.baseBranch +
+          (res.commit ? " (" + res.commit + ")" : "") +
+          (res.removed ? " and removed worktree." : "."),
+        );
+        return;
+      }
+      if (mode === "worktree-remove") {
+        const id = form.dataset.id;
+        const force = Boolean(fields.get("force"));
+        const res = await invoke("worktree.remove", { sessionId: id, force });
+        delete state.worktreeStatus[id];
+        if (state.dialog === sourceDialog) closeModal();
+        await refresh();
+        announce("Removed worktree " + (res.branch || "") + ".");
         return;
       }
       if (mode === "rename-session") {
@@ -1899,9 +2016,23 @@ startAsciiMotion();
 const workbench=connectWorkbench(state,{invoke,patch,paint,refresh,navigate,openTask,openSession,saveView,announce,locked,showError,refreshShortcuts:shortcuts.refresh});
 document.addEventListener("visibilitychange", () => {
   document.documentElement.toggleAttribute("data-sleep", document.hidden);
-  if (!document.hidden) notifyChanged();
+  if (!document.hidden) {
+    notifyChanged();
+    const chosen = state.view === "sessions" && state.data.sessions.find(x => x.id === state.sessionId);
+    if (chosen?.worktree) loadWorktreeStatus(chosen.id, { force: true });
+  }
+});
+addEventListener("focus", () => {
+  const chosen = state.view === "sessions" && state.data.sessions.find(x => x.id === state.sessionId);
+  if (chosen?.worktree) loadWorktreeStatus(chosen.id, { force: true });
 });
 setInterval(() => {
   if (!document.hidden && state.loaded) notifyChanged();
 }, 4500);
+// Faster cadence while any in-app ConPTY terminal is open so working/attention/unread badges stay snappy.
+setInterval(() => {
+  if (!document.hidden && state.loaded && (state.data.terminalTasks || []).length > 0 && !activeRefresh) {
+    refresh().catch(() => {});
+  }
+}, 2000);
 setup();

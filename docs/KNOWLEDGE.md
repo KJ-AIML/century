@@ -27,7 +27,7 @@ Century is a local-first Windows desktop command center for coordinating paralle
 ## 2. Build & Verification Commands (Windows)
 
 ```powershell
-# Rust unit tests (72 tests)
+# Rust unit tests (75 tests)
 cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
 
 # Release build -> outputs src-tauri/target/release/Century.exe and century-board.exe
@@ -40,8 +40,9 @@ node tests/overview.mjs
 node tests/projects.mjs
 node tests/mentions.mjs
 node tests/delivery.mjs
+node tests/worktree-and-signals.mjs
 
-# End-to-end smoke test against the built window (isolated board, offline Codex fixture)
+# End-to-end smoke test against the built window (10 checks, isolated board, offline Codex fixture)
 node tests/windows/test-century-smoke.mjs [path\to\Century.exe]
 ```
 
@@ -84,6 +85,8 @@ These rules come directly from user feedback and two rounds of blind first-time 
    - Never inject keystrokes into an agent terminal to "wake" it: an Enter could approve a pending permission prompt. Agents stay on call by waiting on the board instead.
    - Explicit `runner` (`in_app | native | external`) is persisted in `session_settings` (with legacy ` · in Century · ` fallback) so external locator text can never misclassify a session as in-app, and `snapshot` derives live `"connected"` / `"stopped"` status for `in_app` sessions from `terminalTasks`.
    - Creating a git worktree rolls back (`worktree::remove`) automatically if `session.create` / setup fails, leaving zero orphan branches or folders.
+   - Worktree lifecycle ops (`worktree.status`, `worktree.diff`, `worktree.merge`, `worktree.remove`) run a `git merge-tree --write-tree` conflict dry-run before touching the main repo, refuse dirty/unmerged removals unless `force: true`, and close any live runtime/terminal holding directory handles on Windows before removing the worktree.
+   - ConPTY activity & attention tracking (`terminal.rs` `Output::signal` + `detect_attention`) exposes `terminalSignals` in `snapshot` (`working`, `attention` with prompt hint, `connected`, `unread`) WITHOUT firing `century-changed` (preserving `terminal/tests.rs` isolation contract).
    - `@mention` addressing and `note -> question` conversion use `mentionedSessions()` (longest-first word-boundary matching, skipping code spans and e-mails) so prefix names like `@Claude` vs `@Claude 2` never collide.
 7. **Sessions are soft-deleted** (`deleted_sessions`): they leave every roster and lookup but keep posts, logs, approvals and usage. A deleted session's posts render with a "Deleted" tag. Worktrees stay on disk.
 8. **Chat text follows the Text size setting** (`--reader-size` / `--type-reading`); never hard-code a body font size in the thread.
