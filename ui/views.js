@@ -170,7 +170,7 @@ function worktreePanel(s, chosen) {
     if (info.ahead === 0 && info.dirtyCount === 0) chips.push('<span class="wt-chip">Up to date</span>');
   }
   const filesPreview = (info.changedFiles || []).slice(0, 5)
-    .map(f => `<span class="wt-file"><b>${esc(f.status)}</b> ${esc(f.path)}</span>`).join("");
+    .map(f => `<span class="wt-file" data-status="${esc(String(f.status || "").charAt(0).toUpperCase())}"><b>${esc(f.status)}</b><span>${esc(f.path)}</span></span>`).join("");
   const extraFiles = (info.changedFiles || []).length > 5
     ? `<span class="wt-file-more">+${info.changedFiles.length - 5} more</span>` : "";
   const mergeTitle = info.canMerge ? `Merge ${branch} into ${base}` : (info.mergeBlocker || "Cannot merge right now");
@@ -182,7 +182,7 @@ function worktreePanel(s, chosen) {
         ${btn("", "worktree-refresh", {id: chosen.id, cls: "icon-button", glyph: "refresh", title: "Refresh git status", attrs: 'aria-label="Refresh worktree status"'})}
         ${info.exists ? btn("View Diff", "worktree-diff", {id: chosen.id, cls: "button compact", glyph: "open"}) : ""}
         ${info.exists ? btn("Merge into " + base, "worktree-merge-dialog", {
-          id: chosen.id, cls: "button primary compact", glyph: "check", title: mergeTitle,
+          id: chosen.id, cls: "button wt-merge-btn compact", glyph: "check", title: mergeTitle,
           attrs: info.canMerge ? "" : "disabled",
         }) : ""}
         ${btn("Remove", "worktree-remove-dialog", {id: chosen.id, cls: "text-button danger-text", glyph: "trash", title: "Remove this git worktree and branch"})}
@@ -576,14 +576,14 @@ export function sessionsPage(s) {
   const attnCallout = live && chosen.terminalAttention
     ? `<div class="terminal-attention-note" role="status">${icon("alert", 14)}<span>Terminal may be waiting for input: <strong>${esc(chosen.terminalAttention)}</strong></span></div>`
     : "";
-  const locator = inApp ? `<div class="linked-locator in-app-locator${chosen.terminalAttention ? " is-attention" : ""}">${icon("terminal")}
+  const locator = inApp ? `<section class="session-runtime-card${chosen.terminalAttention ? " is-attention" : ""}" aria-label="In-app terminal runtime"><div class="linked-locator in-app-locator${chosen.terminalAttention ? " is-attention" : ""}">${icon("terminal")}
     <div><small>${live ? (chosen.status === "working" ? "Running in Century's terminal · actively working" : chosen.terminalAttention ? "Running in Century's terminal · waiting for input" : "Running in Century's terminal · on call for the board") : "Runs in Century's terminal · not running now"}${unreadTag}</small><strong>${esc(chosen.provider)} · ${esc(chosen.worktree || w?.path || "")}</strong>${attnCallout}</div>
-    ${btn(live ? (chosen.terminalAttention ? "Review in terminal" : "Open terminal") : "Start terminal", "open-session-terminal", {cls:"button primary compact",id:chosen.id,glyph:"terminal"})}</div>${modelConfig(s, chosen, true, live)}`
-  : chosen.mode === "linked" ? `<div class="linked-locator">${icon(isStopped ? "alert" : "link")}
+    ${btn(live ? (chosen.terminalAttention ? "Review in terminal" : "Open terminal") : "Start terminal", "open-session-terminal", {cls: chosen.terminalAttention ? "button primary compact" : "button compact", id:chosen.id, glyph:"terminal"})}</div>${modelConfig(s, chosen, true, live)}</section>`
+  : chosen.mode === "linked" ? `<section class="session-runtime-card" aria-label="Connected terminal"><div class="linked-locator">${icon(isStopped ? "alert" : "link")}
     <div><small>${isStopped ? "External terminal closed — click Reopen terminal or use In-App Terminal" : "Connected external terminal / IDE"}</small><strong>${esc(chosen.locator || "Location unavailable")}</strong></div>
-    ${canReopen ? btn("Reopen terminal", "reopen-session", {cls:"button primary compact",id:chosen.id,glyph:"refresh"}) : ""}
+    ${canReopen ? btn("Reopen terminal", "reopen-session", {cls:"button compact",id:chosen.id,glyph:"refresh"}) : ""}
     ${canLaunchTerm ? btn("In-App Terminal", "workspace-terminal", {cls:"button compact",id:w.id,glyph:"terminal"}) : ""}
-    ${btn("Copy", "copy-locator", {cls:"button compact",id:chosen.id,glyph:"copy"})}</div>${modelConfig(s, chosen, false, false)}` : "";
+    ${btn("Copy", "copy-locator", {cls:"button compact",id:chosen.id,glyph:"copy"})}</div>${modelConfig(s, chosen, false, false)}</section>` : "";
   const approvals = pending.map(r => `<div class="session-request">${icon("inbox",17)}
     <div><small>${r.status === "sending" ? "Awaiting confirmation" : "Needs your review"}</small>
     <strong>${esc(r.label)}</strong></div>${btn(r.status === "sending" ? "View" : "Review", "request", {
@@ -598,27 +598,36 @@ export function sessionsPage(s) {
     <div class="compose-foot"><small>Ctrl + Enter to send</small>
     <button class="button primary compact" ${canSend ? "" : "disabled"}>${icon("send",14)}Send</button></div></form>`
     : managed && isStopped ? `<div class="stopped-composer-note"><span>This managed run is stopped. Click <strong>Restart run</strong> above to resume.</span></div>` : "";
+  const utilButtons = [
+    task ? btn("Copy agent brief", "copy-task-brief", {id: task.id, cls: "text-button console-util-btn", glyph: "copy", title: "Copy kickoff brief for " + chosen.name, attrs: 'data-session="'+esc(chosen.id)+'"'}) : "",
+    canLaunchTerm ? btn("Install board skill", "install-board-skill", {id: w.id, cls: "text-button console-util-btn", glyph: "guide", title: "Install or update century-board SKILL.md in .agents/skills and .claude/skills"}) : "",
+    btn("Board connection", "session-connection", {id: chosen.id, cls: "text-button console-util-btn", glyph: "link"}),
+    chosen.mode !== "sample" ? btn("Rename", "rename-session", {id: chosen.id, cls: "text-button console-util-btn", glyph: "pencil", title: "Rename " + chosen.name}) : "",
+  ].filter(Boolean).join("");
+  const dangerButtons = [
+    canStop ? btn("Stop run", "stop-session", {id:chosen.id,cls:"text-button console-util-btn",glyph:"stop"}) : "",
+    chosen.mode !== "sample" ? btn("Delete", "delete-session", {id: chosen.id, cls: "text-button console-util-btn danger-text", glyph: "trash", title: "Delete " + chosen.name}) : "",
+  ].filter(Boolean).join("");
   return `<div class="console-page">
     <header class="console-identity">
-      <div class="console-portrait">${avatar(chosen.provider, "hero-terminal")}</div>
-      <div class="console-heading"><div class="console-byline"><span>${esc(chosen.provider)} · ${esc(inApp ? "In Century" : modes[chosen.mode] || "Session")}${chosen.model ? " · " + esc(chosen.model) : ""}${chosen.effort ? " · " + esc(chosen.effort) : ""}</span>
-        <i aria-hidden="true"></i>${statusPill(chosen.status,attention.get(chosen.id))}</div>
-        <h1>${esc(chosen.name)}</h1>
-        <div class="console-context">${taskLine}
-          ${chosen.worktree
-            ? `<span class="console-path console-branch" title="${esc(chosen.worktree)}">${icon("branch",14)}<span>${esc(chosen.branch)} · own worktree</span></span>`
-            : `<span class="console-path" title="${esc(w?.path)}">${icon("folder",14)}<span>${esc(w?.path)}</span></span>`}</div>
-      </div><div class="console-actions">${switcher}
-      ${btn("New session", "new-session", {cls: "button", glyph: "plus", title: "Add another AI session to this workspace"})}
-      ${canLaunchTerm ? btn("Group chat", "open-group-chat", {id: w.id, cls: "button primary", glyph: "chat", title: "Open shared team chat with all sessions in this workspace"}) : ""}
-      ${canReopen && managed ? btn("Restart run", "reopen-session", {id: chosen.id, cls: "button", glyph: "refresh"}) : ""}
-      ${canLaunchTerm && managed ? btn("In-App Terminal", "workspace-terminal", {id: w.id, cls: "button", glyph: "terminal"}) : ""}
-      ${task ? btn("Copy agent brief", "copy-task-brief", {id: task.id, cls: "button", glyph: "copy", title: "Copy kickoff brief for " + chosen.name, attrs: 'data-session="'+esc(chosen.id)+'"'}) : ""}
-      ${canLaunchTerm ? btn("Install board skill", "install-board-skill", {id: w.id, cls: "button", glyph: "guide", title: "Install or update century-board SKILL.md in .agents/skills and .claude/skills"}) : ""}
-      ${btn("Board connection", "session-connection", {id: chosen.id, cls: "button", glyph: "link"})}
-      ${chosen.mode !== "sample" ? btn("Rename", "rename-session", {id: chosen.id, cls: "button", glyph: "pencil", title: "Rename " + chosen.name}) : ""}
-      ${canStop ? btn("Stop run", "stop-session", {id:chosen.id,cls:"text-button",glyph:"stop"}) : ""}
-      ${chosen.mode !== "sample" ? btn("Delete", "delete-session", {id: chosen.id, cls: "text-button danger-text", glyph: "trash", title: "Delete " + chosen.name}) : ""}</div>
+      <div class="console-id-top">
+        <div class="console-portrait">${avatar(chosen.provider, "hero-terminal")}</div>
+        <div class="console-heading"><div class="console-byline"><span>${esc(chosen.provider)} · ${esc(inApp ? "In Century" : modes[chosen.mode] || "Session")}${chosen.model ? " · " + esc(chosen.model) : ""}${chosen.effort ? " · " + esc(chosen.effort) : ""}</span>
+          <i aria-hidden="true"></i>${statusPill(chosen.status,attention.get(chosen.id))}</div>
+          <h1>${esc(chosen.name)}</h1>
+          <div class="console-context">${taskLine}
+            ${chosen.worktree
+              ? `<span class="console-path console-branch" title="${esc(chosen.worktree)}">${icon("branch",14)}<span>${esc(chosen.branch)} · own worktree</span></span>`
+              : `<span class="console-path" title="${esc(w?.path)}">${icon("folder",14)}<span>${esc(w?.path)}</span></span>`}</div>
+        </div>
+        <div class="console-actions">${switcher}
+          ${canLaunchTerm ? btn("Group chat", "open-group-chat", {id: w.id, cls: "button compact", glyph: "chat", title: "Open shared team chat with all sessions in this workspace"}) : ""}
+          ${canLaunchTerm && managed ? btn("In-App Terminal", "workspace-terminal", {id: w.id, cls: "button compact", glyph: "terminal"}) : ""}
+          ${canReopen && managed ? btn("Restart run", "reopen-session", {id: chosen.id, cls: "button compact", glyph: "refresh"}) : ""}
+          ${btn("New session", "new-session", {cls: "button compact", glyph: "plus", title: "Add another AI session to this workspace"})}
+        </div>
+      </div>
+      ${utilButtons || dangerButtons ? `<div class="console-id-tools"><div class="console-util-group">${utilButtons}</div><div class="console-danger-group">${dangerButtons}</div></div>` : ""}
     </header>
     ${locator}${worktreePanel(s, chosen)}${approvals}
     <div class="console-work with-posts"><section class="transcript" aria-label="Session transcript">

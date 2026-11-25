@@ -173,13 +173,15 @@
   .live-desk .card-composer, .modal, .sheet, .desk-roster-chip, .ws-hub, .ws-hub-composer, .ws-hub-session,
   .ws-hub-task-row, .ws-hub-block, input, select, textarea, .kind, .status-pill, .reply-quote,
   .compose-shortcuts, .ctx-menu, .ctx-item, .desk-tab, .desk-request, .artifact-row, .rail-profile-btn,
-  .channel, .rail-task, .notice
+  .channel, .rail-task, .notice, .console-identity, .console-portrait, .session-runtime-card, .worktree-panel,
+  .transcript, .console-board, .wt-file, .wt-dialog-files, .wt-chip
 ) {
   border-radius: var(--sp-radius) !important;
 }
 :root[data-ui-template="signal-paper"] :is(
   .ix-live-card, .ix-panel, .work-card, .portfolio-project, .st-section, .live-desk .message,
-  .ws-hub, .ws-hub-composer, .ws-hub-session, .desk-roster-chip, .rail-card, .button, .live-desk .card-composer
+  .ws-hub, .ws-hub-composer, .ws-hub-session, .desk-roster-chip, .rail-card, .button, .live-desk .card-composer,
+  .console-identity, .session-runtime-card, .worktree-panel, .transcript, .console-board
 ) {
   box-shadow: none !important;
   background-image: none !important;

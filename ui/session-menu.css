@@ -110,27 +110,146 @@
   flex-wrap: wrap;
   align-items: end;
   gap: 8px 12px;
-  margin-top: -6px;
-  padding: 12px 16px;
-  border: 1px solid var(--line);
-  border-top: 0;
-  border-radius: 0 0 10px 10px;
-  background: var(--surface);
+  margin-top: 0;
+  padding: 14px 20px;
+  border: 0;
+  border-top: 1px solid var(--desk-edge, var(--line));
+  border-radius: 0;
+  background: var(--desk-well, var(--inset));
 }
 .model-config label { display: grid; gap: 4px; min-width: 180px; font-size: 11.5px; color: var(--muted); }
 .model-config select { min-height: 32px; }
 .model-config small { flex-basis: 100%; color: var(--muted); font-size: 12px; }
 .model-config.is-loading { align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
 
-/* Session git worktree controls (status, diff, merge, remove) */
+/* ============================================================================
+   UNIFIED SESSIONS PAGE LAYOUT & DESIGN SYSTEM RHYTHM (16px section gap, 20px card inset)
+   ============================================================================ */
+.console-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.console-page .console-identity {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+  margin: 0;
+  padding: 18px 20px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--desk-edge, var(--line));
+  background: var(--desk-paper, var(--surface));
+  box-shadow: var(--card-shadow);
+}
+.console-id-top {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+}
+.console-page .console-portrait {
+  width: 72px;
+  height: 72px;
+  aspect-ratio: 1;
+  padding: 10px;
+  border-radius: 12px;
+}
+.console-page .console-heading h1 {
+  margin-block: 4px 6px;
+  font-size: clamp(21px, 2vw, 27px);
+}
+.console-page .console-actions {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  align-self: center;
+  gap: 8px;
+  padding: 0;
+}
+.console-id-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--desk-edge, var(--line));
+}
+.console-util-group, .console-danger-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.console-danger-group { margin-inline-start: auto; }
+.console-util-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--muted);
+}
+@media (hover: hover) {
+  .console-util-btn:hover { background: var(--hover); color: var(--text); }
+  .console-util-btn.danger-text:hover { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
+}
+
+/* Unified runtime card wrapping .linked-locator + .model-config without negative margins */
+.session-runtime-card {
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid var(--desk-edge, var(--line));
+  background: var(--desk-paper, var(--surface));
+  box-shadow: var(--card-shadow);
+}
+.session-runtime-card.is-attention {
+  border-color: color-mix(in srgb, var(--amber) 55%, var(--desk-edge, var(--line)));
+}
+.session-runtime-card .linked-locator {
+  margin: 0;
+  padding: 14px 20px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.console-page .session-request {
+  margin: 0;
+  border-radius: 14px;
+  padding: 14px 20px;
+}
+.console-page .console-work {
+  gap: 16px;
+}
+.console-page .console-board {
+  padding: 16px 20px;
+}
+
+@media (max-width: 960px) {
+  .console-id-top {
+    grid-template-columns: 60px minmax(0, 1fr);
+  }
+  .console-page .console-portrait { width: 60px; height: 60px; }
+  .console-page .console-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}
+
+/* Session git worktree card (same surface, border, radius, and padding as sibling cards) */
 .worktree-panel {
   display: grid;
-  gap: 8px;
-  margin-top: 10px;
-  padding: 12px 16px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface2);
+  gap: 10px;
+  margin: 0;
+  padding: 16px 20px;
+  border: 1px solid var(--desk-edge, var(--line));
+  border-radius: 14px;
+  background: var(--desk-paper, var(--surface));
+  box-shadow: var(--card-shadow);
 }
 .worktree-panel.is-loading, .worktree-panel.is-error {
   display: flex;
@@ -138,8 +257,9 @@
   justify-content: space-between;
   gap: 12px;
 }
-.wt-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; }
-.wt-head { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; min-width: 0; font-size: 13px; }
+.wt-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.wt-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; font-size: 13px; }
+.wt-head > .glyph { color: var(--icon); flex: none; }
 .wt-head strong { font-family: var(--mono); font-size: 12.5px; font-weight: 600; color: var(--text); }
 .wt-head small { color: var(--muted); font-size: 12px; }
 .wt-arrow { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-family: var(--mono); font-size: 12px; }
@@ -147,40 +267,136 @@
 .wt-chip {
   display: inline-flex;
   align-items: center;
-  padding: 1px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--surface);
+  border: 1px solid var(--desk-edge, var(--line));
+  background: var(--desk-well, var(--inset));
   font-size: 11px;
-  font-weight: 550;
+  font-weight: 560;
   color: var(--muted);
 }
-.wt-chip.is-ok { color: var(--positive); border-color: color-mix(in srgb, var(--positive) 40%, var(--line)); }
-.wt-chip.is-warn { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, var(--line)); }
-.wt-chip.is-danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
-.wt-chip.is-accent { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
-.wt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.wt-files { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 11.5px; color: var(--muted); }
-.wt-stat { color: var(--soft); margin-right: 4px; }
-.wt-file { font-family: var(--mono); font-size: 11px; padding: 2px 6px; border-radius: 5px; background: var(--surface); border: 1px solid var(--line); }
-.wt-file b { color: var(--accent); font-weight: 600; margin-right: 2px; }
-.wt-file-more { font-size: 11px; color: var(--muted); }
+.wt-chip.is-ok {
+  color: var(--positive);
+  background: color-mix(in srgb, var(--positive) 10%, transparent);
+  border-color: color-mix(in srgb, var(--positive) 35%, var(--desk-edge, var(--line)));
+}
+.wt-chip.is-warn {
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+  border-color: color-mix(in srgb, var(--amber) 40%, var(--desk-edge, var(--line)));
+}
+.wt-chip.is-danger {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--desk-edge, var(--line)));
+}
+.wt-chip.is-accent {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--desk-edge, var(--line)));
+}
+.wt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* Semantic positive merge button: distinct emerald edge/glyph without fighting the primary Send CTA */
+.console-page .worktree-panel .button.wt-merge-btn:not(:disabled) {
+  color: var(--positive);
+  border-color: color-mix(in srgb, var(--positive) 48%, var(--desk-edge, var(--line)));
+  background: color-mix(in srgb, var(--positive) 10%, var(--desk-paper, var(--surface)));
+}
+@media (hover: hover) {
+  .console-page .worktree-panel .button.wt-merge-btn:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--positive) 18%, var(--desk-paper, var(--surface)));
+    border-color: color-mix(in srgb, var(--positive) 72%, var(--desk-edge, var(--line)));
+  }
+}
+.wt-files {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--desk-edge, var(--line));
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.wt-stat { color: var(--soft); margin-inline-end: 4px; }
+.wt-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--desk-well, var(--inset));
+  border: 1px solid var(--desk-edge, var(--line));
+  color: var(--soft);
+}
+.wt-file b { font-weight: 650; color: var(--muted); }
+.wt-file[data-status="A"] b, .wt-dialog-files code[data-status="A"] { color: var(--positive); }
+.wt-file[data-status="M"] b, .wt-dialog-files code[data-status="M"] { color: var(--amber); }
+.wt-file[data-status="D"] b, .wt-dialog-files code[data-status="D"] { color: var(--danger); }
+.wt-file[data-status="R"] b, .wt-dialog-files code[data-status="R"] { color: var(--accent); }
+.wt-file-more { font-size: 11.5px; color: var(--muted); }
 .wt-note { margin: 0; font-size: 12px; color: var(--amber); }
-.wt-dialog-files { margin: 8px 0 12px; padding: 8px 12px; list-style: none; border: 1px solid var(--line); border-radius: 8px; background: var(--inset); max-height: 180px; overflow: auto; display: grid; gap: 4px; font-size: 12px; }
-.wt-dialog-files li { display: flex; gap: 8px; align-items: baseline; font-family: var(--mono); }
-.wt-dialog-files code { color: var(--accent); font-weight: 600; }
+
+/* Worktree confirmation modals: balanced 16px stack + calm neutral branch code pills */
+.wt-modal-stack { display: grid; gap: 16px; }
+.wt-modal-stack .form-hint { margin: 0; line-height: 1.55; }
+.modal-inner code.wt-branch-code {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--desk-edge, var(--line));
+  background: var(--desk-well, var(--inset));
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.9em;
+  font-weight: 540;
+}
+.wt-dialog-files {
+  margin: 0;
+  padding: 10px 14px;
+  list-style: none;
+  border: 1px solid var(--desk-edge, var(--line));
+  border-radius: 10px;
+  background: var(--desk-well, var(--inset));
+  max-height: 180px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+}
+.wt-dialog-files li { display: flex; gap: 10px; align-items: baseline; font-family: var(--mono); color: var(--soft); }
+.wt-dialog-files code {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid var(--desk-edge, var(--line));
+  background: var(--desk-paper, var(--surface));
+  color: var(--muted);
+  font-weight: 650;
+  font-size: 11px;
+}
 .wt-dialog-more { color: var(--muted); font-family: var(--display) !important; }
+.wt-modal-stack .modal-foot {
+  margin-top: 2px;
+  padding-top: 14px;
+  border-top: 1px solid var(--desk-edge, var(--line));
+}
 
 /* Live ConPTY attention callout & sidebar unread dot */
-.linked-locator.is-attention { border-color: color-mix(in srgb, var(--amber) 60%, var(--line)); }
 .terminal-attention-note {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-  padding: 5px 8px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--amber) 14%, transparent);
+  gap: 7px;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent);
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
   color: var(--amber);
   font-size: 12px;
 }
@@ -189,7 +405,7 @@
   display: inline-block;
   width: 7px;
   height: 7px;
-  margin-left: 6px;
+  margin-inline-start: 6px;
   border-radius: 999px;
   background: var(--accent);
   vertical-align: middle;

@@ -3554,7 +3554,7 @@ html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="pi"] .terminal-q
   --desk-paper: #1b1f27;
   --desk-well: #13161b;
 }
-:root[data-ui-template="solid-glass"] :is(.ix-live-card, .ix-panel, .work-card, .portfolio-project, .st-section, .live-desk .message) {
+:root[data-ui-template="solid-glass"] :is(.ix-live-card, .ix-panel, .work-card, .portfolio-project, .st-section, .live-desk .message, .console-identity, .session-runtime-card, .worktree-panel, .transcript, .console-board) {
   border-radius: 14px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 6px 20px -8px rgba(0, 0, 0, 0.32);
 }
@@ -3578,7 +3578,8 @@ html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="pi"] .terminal-q
   .ix-live-card, .ix-panel, .work-card, .portfolio-project, .st-section, .st-box,
   .st-mode-card, .st-tpl-card, .button, .rail .nav-item, .desk-theme-bar,
   .desk-mode-toggle, .desk-tpl-pill, .desk-settings-btn, .live-desk .message,
-  .live-desk .card-composer, .modal
+  .live-desk .card-composer, .modal, .console-identity, .console-portrait, .session-runtime-card,
+  .worktree-panel, .transcript, .console-board, .wt-file, .wt-dialog-files, .wt-chip
 ) {
   border-radius: 2px !important;
 }
