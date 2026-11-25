@@ -180,7 +180,7 @@ export function dialogContent(s) {
       `<button type="button" class="workspace-choice session-choice" data-act="session" data-id="${esc(session.id)}"
         aria-current="${session.id === s.sessionId}">
         ${avatar(session.provider, "small")}<span class="row-text"><strong>${esc(session.name)}</strong>
-        <small>${esc(isGlobal(s) ? s.data.workspaces.find(p=>p.id===session.workspaceId)?.name : modes[session.mode] || session.provider)}</small></span>${statusPill(session.status,attention.get(session.id))}</button>`).join("");
+        <small>${esc(isGlobal(s) ? s.data.workspaces.find(p=>p.id===session.workspaceId)?.name : modes[session.mode] || session.provider)}</small></span>${statusPill(session,attention.get(session.id))}</button>`).join("");
     return shell(d, title("Switch session") + '<div class="workspace-list">' + rows + "</div>");
   }
   if (d.type === "workspaces") {
@@ -355,7 +355,7 @@ export function dialogContent(s) {
             '<div class="field-note session-tuning-error" hidden></div></div>' +
             field(
               "First message (optional)",
-              '<textarea name="firstMessage" rows="3" maxlength="12000" data-draft="new-session-first" placeholder="What should this session start on? Needs a task."></textarea>',
+              '<textarea name="firstMessage" rows="2" maxlength="12000" data-draft="new-session-first" placeholder="What should this session start on? Needs a task."></textarea>',
             ) +
             '<p class="field-note">Posted on the task as a question to this session. ' +
             (type === "native"

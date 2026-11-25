@@ -100,11 +100,41 @@
 .session-tuning {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 0 12px;
+  gap: 8px 12px;
 }
 .session-tuning[hidden] { display: none; }
-.session-tuning .session-tuning-note { grid-column: 1 / -1; margin-top: -4px; }
+.session-tuning .session-tuning-note { grid-column: 1 / -1; margin-top: 2px; }
 .session-tuning[data-state="loading"] .session-tuning-note::before { content: "Loading models… "; color: var(--accent); }
+
+/* Keep tall form dialogs scrollable with sticky action footers so submit buttons never clip */
+.modal:not(.reader-modal) {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.modal:has([data-dialog="new-session"]) {
+  width: min(504px, calc(100% - 32px));
+}
+[data-dialog="new-session"] .form-hint {
+  margin-bottom: 12px;
+}
+[data-dialog="new-session"] .form-grid {
+  gap: 11px;
+}
+.modal:not(.reader-modal) .modal-inner:has(> .form-grid) {
+  padding-bottom: 0;
+}
+.modal:not(.reader-modal) .form-grid .modal-foot {
+  position: sticky;
+  bottom: 0;
+  margin: 4px -24px 0;
+  padding: 12px 24px 18px;
+  background: var(--desk-paper, var(--surface));
+  border-top: 1px solid var(--desk-edge, var(--line));
+  z-index: 2;
+}
+.modal:not(.reader-modal) .modal-inner:has(> .form-grid) > #modal-error:not([hidden]) {
+  margin: 12px 0 18px;
+}
 .model-config {
   display: flex;
   flex-wrap: wrap;
@@ -412,3 +442,40 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 24%, transparent);
 }
 .rail-peer.has-attention .rail-peer-caption { color: var(--amber); font-weight: 540; }
+
+/* Desk Hub & Card Roster parity (worktree branches, live ConPTY attention) */
+.ws-hub-session-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.ws-hub-branch,
+.desk-roster-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--desk-edge, var(--line));
+  background: var(--desk-paper, var(--surface));
+  color: var(--soft);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+.ws-hub-session.has-attention,
+.desk-roster-chip.has-attention {
+  border-color: color-mix(in srgb, var(--amber) 50%, var(--desk-edge, var(--line)));
+}
+.ws-hub-session .button.ws-hub-attn-btn {
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 48%, var(--desk-edge, var(--line)));
+  background: color-mix(in srgb, var(--amber) 10%, var(--desk-paper, var(--surface)));
+}
+@media (hover: hover) {
+  .ws-hub-session .button.ws-hub-attn-btn:hover {
+    background: color-mix(in srgb, var(--amber) 18%, var(--desk-paper, var(--surface)));
+    border-color: color-mix(in srgb, var(--amber) 72%, var(--desk-edge, var(--line)));
+  }
+}

@@ -71,7 +71,15 @@ pub(super) fn strip_ansi(data: &[u8]) -> String {
                         i += 1;
                     }
                     if i < bytes.len() {
+                        let final_byte = bytes[i];
                         i += 1;
+                        // Cursor positioning / line-motion sequences separate ConPTY repainted lines.
+                        if matches!(final_byte, b'H' | b'f' | b'E' | b'F' | b'A' | b'B')
+                            && !out.is_empty()
+                            && !out.ends_with('\n')
+                        {
+                            out.push('\n');
+                        }
                     }
                 }
                 b']' => {
@@ -128,6 +136,20 @@ fn compact_hint(line: &str) -> String {
     out
 }
 
+fn is_idle_shell_prompt(line: &str) -> bool {
+    let t = line.trim();
+    if t.is_empty() {
+        return false;
+    }
+    // Windows PowerShell (`PS C:\path>`) or cmd (`C:\path>`) or bare POSIX prompt (`user@host:~$`)
+    if (t.starts_with("PS ") && t.ends_with('>'))
+        || (t.len() >= 3 && t.as_bytes()[1] == b':' && t.as_bytes()[2] == b'\\' && t.ends_with('>'))
+    {
+        return true;
+    }
+    false
+}
+
 /// Inspect the last few non-empty lines of settled terminal output for an interactive
 /// permission, trust, or confirmation prompt (Claude Code, Agy, Grok, OpenCode, Pi, shells).
 pub(super) fn detect_attention(tail: &str) -> Option<String> {
@@ -137,6 +159,11 @@ pub(super) fn detect_attention(tail: &str) -> Option<String> {
         .filter(|l| !l.is_empty())
         .collect();
     if lines.is_empty() {
+        return None;
+    }
+    // If output returned cleanly to an idle PowerShell / cmd prompt, any earlier prompt text
+    // was just command output or echoed input — never raise a false alarm.
+    if is_idle_shell_prompt(lines[lines.len() - 1]) {
         return None;
     }
     let window = &lines[lines.len().saturating_sub(6)..];

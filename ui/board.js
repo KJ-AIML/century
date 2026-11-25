@@ -92,7 +92,7 @@ export function collaborationBoard(s, {project, cards, workflow, groups}) {
     return `<article class="work-card ${list ? "list-card" : "task-card"}${needsOwner.has(card.id)?" needs-owner":""}" data-id="${esc(card.id)}" ${list ? "" : 'draggable="true"'}>
       <div class="board-card-core">${list ? stageName(card.stage,workflow) : ""}
       <div class="board-card-head"><button type="button" class="${list ? "board-list-row" : "board-card-title"}" data-act="task" data-id="${esc(card.id)}">${esc(card.title)}</button>
-      ${btn("Copy brief","copy-task-brief",{id:card.id,cls:"board-card-brief",glyph:"copy",title:"Copy agent brief & board commands for "+card.title})}</div>
+      ${btn(list ? "Copy brief" : "Brief","copy-task-brief",{id:card.id,cls:"board-card-brief",glyph:"copy",title:"Copy agent brief & board commands for "+card.title})}</div>
       ${card.goal ? `<p class="board-goal">${esc(card.goal)}</p>` : ""}
       ${memberStrip(members,card.id,memberAttention)}
       ${ask.length ? '<div class="board-requests">'+ask.map(requestPreview).join("")+'</div>' : ""}</div>

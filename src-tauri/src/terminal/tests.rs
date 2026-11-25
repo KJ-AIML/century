@@ -46,10 +46,14 @@ fn strips_ansi_and_detects_interactive_attention_without_false_positives() {
     assert!(detect_attention("Proceed with deployment? (yes/no)").is_some());
     assert!(detect_attention("Press Enter to continue...").is_some());
 
-    // Zero false positives on ordinary build, test, or git output.
+    // Zero false positives on ordinary build, test, git output, or echoed commands that returned to an idle shell prompt.
     assert!(detect_attention("   Compiling century v0.8.1\ntest result: ok. 72 passed; 0 failed").is_none());
     assert!(detect_attention("PS C:\\work\\century> git status\nnothing to commit, working tree clean").is_none());
     assert!(detect_attention("1. Install dependencies\n2. Build release binary").is_none());
+    assert!(detect_attention("Allow once | Allow always\nPS C:\\work\\century>").is_none());
+    // ConPTY cursor-positioning CSI breaks repainted lines cleanly instead of mashing them together.
+    let repainted = strip_ansi(b"\x1b[1;1HLine one\x1b[2;1HDo you want to proceed? (y/n)");
+    assert_eq!(detect_attention(&repainted).as_deref(), Some("Do you want to proceed? (y/n)"));
 }
 
 #[test]

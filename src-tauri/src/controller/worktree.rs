@@ -259,6 +259,30 @@ pub(super) fn diff(repo: &Path, tree: &Path, branch: &str) -> Result<Value, Stri
             block.push_str("\n\n");
             block.push_str(&unstaged);
         }
+        // Include bounded previews of untracked text files so newly created agent files are reviewable before commit.
+        let untracked: Vec<&str> = dirty
+            .iter()
+            .filter_map(|line| line.strip_prefix("?? ").map(str::trim))
+            .filter(|rel| !rel.is_empty() && !rel.ends_with('/'))
+            .take(6)
+            .collect();
+        if !untracked.is_empty() {
+            let mut previews = Vec::new();
+            for rel in untracked {
+                let full = tree.join(rel);
+                if let Ok(bytes) = std::fs::read(&full) {
+                    if !bytes.iter().take(1024).any(|&b| b == 0) {
+                        let snippet = String::from_utf8_lossy(&bytes[..bytes.len().min(8 * 1024)]);
+                        let suffix = if bytes.len() > 8 * 1024 { "\n[file preview truncated at 8 KiB]" } else { "" };
+                        previews.push(format!("--- new file: {rel} ---\n{snippet}{suffix}"));
+                    }
+                }
+            }
+            if !previews.is_empty() {
+                block.push_str("\n\n=== New untracked files ===\n");
+                block.push_str(&previews.join("\n\n"));
+            }
+        }
         sections.push(block);
     }
 
@@ -503,7 +527,9 @@ mod tests {
         assert_eq!(st1["canMerge"], false);
         assert!(clean_remove(&repo, &tree, &branch, false).is_err());
         let d1 = diff(&repo, &tree, &branch).unwrap();
-        assert!(d1["body"].as_str().unwrap().contains("feature.txt"));
+        let d1_body = d1["body"].as_str().unwrap();
+        assert!(d1_body.contains("feature.txt"));
+        assert!(d1_body.contains("hello world"), "untracked new text file content should be previewed in diff");
 
         // 3. Commit in worktree -> ahead=1, canMerge=true, safe remove still refuses unmerged commit.
         run(&tree, &["add", "feature.txt"]);

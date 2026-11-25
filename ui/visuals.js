@@ -152,10 +152,13 @@ export function sessionSignal(session, item) {
     if (item.row.status === "sending") return {state:"confirming",label:"Awaiting confirmation"};
     return {state:"needsYou",label:item.kind === "approval" ? "Needs your approval" : "Needs your answer"};
   }
+  if (session?.terminalAttention) {
+    return {state:"needsYou",label:"Terminal needs input"};
+  }
   return {state:session.status,label:statuses[session.status] || statuses.unknown};
 }
 export function statusPill(status, item) {
-  const {state,label} = sessionSignal({status},item);
+  const {state,label} = sessionSignal(typeof status === "object" && status ? status : {status},item);
   return '<span class="status">'+sessionMark(state)+esc(label)+'</span>';
 }
 export function stageTone(row, stage = row?.stage) {

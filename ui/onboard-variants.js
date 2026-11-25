@@ -1,7 +1,8 @@
 import { icon, esc, avatar, statusPill } from "./visuals.js";
-import { realProjects } from "./portfolio.js";
+import { attentionItems, realProjects, sessionAttention } from "./portfolio.js";
 import { UI_TEMPLATES, readSettings } from "./settings.js";
 import { asciiField } from "./ascii-field.js";
+import { isInApp, isNative } from "./views.js";
 
 export const ONBOARD_VARIANTS = UI_TEMPLATES.map(t => ({
   id: t.id,
@@ -78,24 +79,49 @@ function renderActiveWorkspaceHub(s, t) {
   const th = cfg.language === "th";
   const ws = t.currentWs;
   const canTerm = Boolean(ws.path && !ws.sample && !ws.folderless);
+  const liveTerminals = new Set(s.data?.terminalTasks || []);
+  const attention = sessionAttention(attentionItems(s.data, false).owner);
   const sessionsHtml = t.wsSessions.length
     ? t.wsSessions.map(sess => {
+        const inApp = isInApp(sess);
+        const native = isNative(sess);
+        const live = liveTerminals.has("session:" + sess.id);
         const isStopped = ["stopped", "failed", "offline"].includes(sess.status);
-        const modeLabel = sess.mode === "managed" ? "In Century" : "External terminal";
-        const reopenBtn = canTerm && (sess.mode === "linked" || isStopped)
-          ? `<button type="button" class="button compact" data-act="reopen-session" data-id="${esc(sess.id)}" title="Reopen terminal for ${esc(sess.name)}">${icon("refresh", 12)}<span>${sess.mode === "managed" ? "Restart run" : "Reopen terminal"}</span></button>`
+        const modeLabel = sess.mode === "managed"
+          ? "In Century"
+          : inApp
+            ? (live ? "In Century · On call" : "In Century")
+            : native
+              ? "Native terminal"
+              : "External terminal";
+        const metaLine = [sess.provider, sess.model || "", modeLabel].filter(Boolean).join(" · ");
+        const branchBadge = sess.branch
+          ? `<span class="ws-hub-branch" title="Git worktree branch">${icon("branch", 11)}<span>${esc(sess.branch)}</span></span>`
           : "";
-        return `<div class="ws-hub-session">
-          <button type="button" class="ws-hub-session-main" data-act="session" data-id="${esc(sess.id)}">
+        const unreadDot = sess.terminalUnread && !sess.terminalAttention
+          ? '<span class="rail-unread-dot" title="Unread terminal output"></span>'
+          : "";
+        let primaryAction = "";
+        if (canTerm && inApp) {
+          const label = live ? (sess.terminalAttention ? "Review in terminal" : "Open terminal") : "Start terminal";
+          const cls = sess.terminalAttention ? "button compact ws-hub-attn-btn" : "button compact";
+          primaryAction = `<button type="button" class="${cls}" data-act="open-session-terminal" data-id="${esc(sess.id)}" title="${esc(label)} for ${esc(sess.name)}">${icon("terminal", 12)}<span>${esc(label)}</span></button>`;
+        } else if (canTerm && sess.mode === "managed" && isStopped) {
+          primaryAction = `<button type="button" class="button compact" data-act="reopen-session" data-id="${esc(sess.id)}" title="Restart run for ${esc(sess.name)}">${icon("refresh", 12)}<span>Restart run</span></button>`;
+        } else if (canTerm && (native || sess.mode === "linked")) {
+          primaryAction = `<button type="button" class="button compact" data-act="reopen-session" data-id="${esc(sess.id)}" title="Reopen terminal for ${esc(sess.name)}">${icon("refresh", 12)}<span>Reopen terminal</span></button>`;
+        }
+        return `<div class="ws-hub-session${sess.terminalAttention ? " has-attention" : ""}">
+          <button type="button" class="ws-hub-session-main" data-act="session" data-id="${esc(sess.id)}"${sess.terminalAttention ? ` title="${esc(sess.terminalAttention)}"` : ""}>
             ${avatar(sess.provider, "small")}
             <span class="ws-hub-session-copy">
-              <strong>${esc(sess.name)}</strong>
-              <small>${esc(sess.provider)} · ${esc(modeLabel)}</small>
+              <strong>${esc(sess.name)}${unreadDot}</strong>
+              <span class="ws-hub-session-meta"><small>${esc(metaLine)}</small>${branchBadge}</span>
             </span>
-            ${statusPill(sess.status)}
+            ${statusPill(sess, attention.get(sess.id))}
           </button>
           <div class="ws-hub-session-actions">
-            ${reopenBtn}
+            ${primaryAction}
             <button type="button" class="button compact" data-act="session" data-id="${esc(sess.id)}">Open ${icon("right", 12)}</button>
           </div>
         </div>`;
@@ -146,7 +172,7 @@ function renderActiveWorkspaceHub(s, t) {
       </div>
       <pre class="ws-hub-field" aria-hidden="true" data-ascii="ring" data-cols="34" data-rows="12">${esc(asciiField(34, 12))}</pre>
       <div class="ws-hub-actions">
-        <button type="button" class="button primary" data-act="open-group-chat" data-id="${esc(ws.id)}">${icon("chat", 15)}<span>${th ? "Open Group Chat · ห้องแชทรวม" : "Open Group Chat"}</span></button>
+        <button type="button" class="button" data-act="open-group-chat" data-id="${esc(ws.id)}">${icon("chat", 15)}<span>${th ? "Open Group Chat · ห้องแชทรวม" : "Open Group Chat"}</span></button>
         <button type="button" class="button" data-act="new-session">${icon("plus", 14)}<span>New session</span></button>
         ${canTerm ? `<button type="button" class="button" data-act="workspace-terminal" data-id="${esc(ws.id)}">${icon("terminal", 14)}<span>In-App Terminal</span></button>` : ""}
         <button type="button" class="button" data-act="new-task">${icon("card", 14)}<span>New task</span></button>

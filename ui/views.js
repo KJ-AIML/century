@@ -754,8 +754,9 @@ export function drawer(s, t) {
   const local = [...owner,...external].filter(item=>item.project.id===t.workspaceId && item.task?.id===t.id);
   const active = sessionAttention(owner);
   const canInstallSkill = Boolean(project?.path && !project.sample && !project.folderless);
+  const liveTerminals = new Set(s.data.terminalTasks || []);
   const names = members.map(person => '<div class="person-row"><button class="person" data-act="session" data-id="'+esc(person.id)+'" title="Open '+esc(person.name)+'">'+
-    avatar(person.provider,"tiny")+'<span><strong>'+esc(person.name)+'</strong>'+statusPill(person.status,active.get(person.id))+'</span></button>'+
+    avatar(person.provider,"tiny")+'<span><strong>'+esc(person.name)+'</strong>'+statusPill(person,active.get(person.id))+'</span></button>'+
     btn("Brief","copy-task-brief",{id:t.id,cls:"button compact person-brief",glyph:"copy",title:"Copy kickoff brief for "+person.name,attrs:'data-session="'+esc(person.id)+'"'})+'</div>').join("");
   const memberActions = '<div class="member-collab-actions">'+
     btn("Copy agent brief","copy-task-brief",{id:t.id,cls:"button compact",glyph:"copy",title:"Copy ready-to-paste brief & board commands for any AI agent"})+
@@ -778,10 +779,22 @@ export function drawer(s, t) {
     '<div id="wb-current"'+(s.deskMode==="workbench"?'':' hidden')+'></div><div class="desk-document"'+(s.deskMode==="workbench"?' hidden':'')+'><div class="desk-kicker">'+esc(project?.sample?"Sample workspace":project?.name||"Workspace")+' <span> / </span> '+stageName(t.stage,workflow)+'</div>'+
     '<div class="drawer-title"><h2 id="desk-title" tabindex="-1">'+esc(t.title)+'</h2></div>'+
     (members.length ? '<div class="desk-roster-bar" aria-label="Session delivery status">'+members.map(person => {
-      const modeHint = person.mode === "managed" ? "Auto-delivered in Century" : "External / terminal — sync via board or In-App Terminal";
-      return '<button type="button" class="desk-roster-chip" data-act="session" data-id="'+esc(person.id)+'" title="'+esc(person.name + ' · ' + modeHint)+'">'+
-        avatar(person.provider,"tiny")+'<strong>'+esc(person.name)+'</strong>'+statusPill(person.status,active.get(person.id))+
-        '<small>'+esc(person.mode === "managed" ? "Auto" : "Terminal")+'</small></button>';
+      const inApp = isInApp(person), native = isNative(person);
+      const live = liveTerminals.has("session:" + person.id);
+      const modeTag = person.mode === "managed" ? "Auto" : inApp ? (live ? "On call" : "In Century") : native ? "Native" : "Tracked";
+      const modeHint = person.mode === "managed"
+        ? "Auto-delivered in Century"
+        : inApp
+          ? (live ? "Running in Century's terminal, on call for this card" : "Runs in Century's terminal — start it from the session page")
+          : native
+            ? "Native terminal connected to the board"
+            : "External terminal — sync via century-board";
+      const branchPill = person.branch ? '<span class="desk-roster-branch" title="Git worktree: '+esc(person.branch)+'">'+icon("branch",11)+esc(person.branch)+'</span>' : "";
+      const unreadDot = person.terminalUnread && !person.terminalAttention ? '<span class="rail-unread-dot" title="Unread terminal output"></span>' : "";
+      const tip = person.name + " · " + modeHint + (person.branch ? " · " + person.branch : "") + (person.terminalAttention ? " · " + person.terminalAttention : "");
+      return '<button type="button" class="desk-roster-chip'+(person.terminalAttention ? ' has-attention' : '')+'" data-act="session" data-id="'+esc(person.id)+'" title="'+esc(tip)+'">'+
+        avatar(person.provider,"tiny")+'<strong>'+esc(person.name)+unreadDot+'</strong>'+statusPill(person,active.get(person.id))+
+        branchPill+'<small>'+esc(modeTag)+'</small></button>';
     }).join("")+'</div>' : "")+
     inlineTaskFigure(s,t,members,workflow)+
     '<div class="thread-head">'+icon("chat",15)+'<h3>Messages</h3></div><div id="thread"></div></div></div><div id="steps-capsule"></div>'+taskComposer(s,t,roster)+'<div id="composer-meter"></div></section>'+

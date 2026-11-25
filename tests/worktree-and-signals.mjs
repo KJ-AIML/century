@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { rail, sessionsPage } from "../ui/views.js";
+import { drawer, rail, sessionsPage } from "../ui/views.js";
+import { renderOnboardingDesk } from "../ui/onboard-variants.js";
 
 const ws = { id: "w", name: "Shop", path: "D:/shop", sample: false, folderless: false };
 const wtSession = {
@@ -101,5 +102,39 @@ const pageDirty = sessionsPage(makeState({
 assert.match(pageDirty, /2 uncommitted/);
 assert.match(pageDirty, /data-act="worktree-merge-dialog"[^>]*disabled/);
 assert.match(pageDirty, /Commit or discard 2 uncommitted files/);
+
+// 4. Desk Active Workspace Hub reflects In-Century runners, worktree branches, live attention, unread dots, and single primary CTA.
+const deskHtml = renderOnboardingDesk({
+  ...makeState(),
+  view: "desk",
+});
+assert.match(deskHtml, /In Century · On call/);
+assert.match(deskHtml, /century\/claude-feat/);
+assert.match(deskHtml, /data-act="open-session-terminal"[^>]*>.*Review in terminal/);
+assert.match(deskHtml, /Terminal needs input/);
+assert.match(deskHtml, /rail-unread-dot/);
+assert.equal((deskHtml.match(/class="button primary/g) || []).length, 1);
+
+// 5. Card Conversation roster chips surface On call, worktree branch, attention, and unread indicator.
+const task = { id: "t1", workspaceId: "w", title: "Ship checkout", stage: "open", goal: "", updatedAt: Date.now() };
+const cardHtml = drawer({
+  ...makeState(),
+  view: "desk",
+  taskId: "t1",
+  thread: [],
+  data: {
+    ...makeState().data,
+    tasks: [task],
+    participants: [
+      { taskId: "t1", sessionId: "s-wt" },
+      { taskId: "t1", sessionId: "s-un" },
+    ],
+  },
+}, task);
+assert.match(cardHtml, /desk-roster-chip has-attention/);
+assert.match(cardHtml, /Terminal needs input/);
+assert.match(cardHtml, /desk-roster-branch[^>]*>.*century\/claude-feat/);
+assert.match(cardHtml, /<small>On call<\/small>/);
+assert.match(cardHtml, /rail-unread-dot/);
 
 console.log("worktree-and-signals ok");
