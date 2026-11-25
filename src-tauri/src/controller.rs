@@ -222,6 +222,7 @@ impl Controller {
             }
             "worktree.status" => return self.worktree_info(field(&p, "sessionId")?, false),
             "worktree.diff" => return self.worktree_info(field(&p, "sessionId")?, true),
+            "worktree.commit" => self.worktree_commit(&p)?,
             "worktree.merge" => self.worktree_merge(&p)?,
             "worktree.remove" => self.worktree_remove(&p)?,
             "task.thread" | "task.context" | "session.logs" | "session.log" | "request.get" => {
@@ -788,6 +789,30 @@ impl Controller {
         } else {
             worktree::status(&repo, &tree, &branch)
         }
+    }
+
+    fn worktree_commit(&self, p: &Value) -> Reply {
+        let id = field(p, "sessionId")?;
+        let message = field(p, "message")?;
+        let (session, _repo, tree, branch) = self.worktree_context(id)?;
+        let res = worktree::commit(&tree, &branch, message)?;
+        let run = field(&session, "runId")?;
+        let sha = res["commit"].as_str().unwrap_or("");
+        let n = res["fileCount"].as_u64().unwrap_or(0);
+        let msg = res["message"].as_str().unwrap_or(message);
+        let _ = self.store.apply(
+            "log.add",
+            json!({
+                "sessionId": id,
+                "runId": run,
+                "role": "system",
+                "body": format!(
+                    "Committed {n} {} on {branch} ({sha}): {msg}",
+                    if n == 1 { "file" } else { "files" }
+                ),
+            }),
+        );
+        Ok(res)
     }
 
     fn worktree_merge(&self, p: &Value) -> Reply {

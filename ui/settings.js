@@ -430,7 +430,7 @@ export function settingsPage(state) {
         <div class="st-profile-meta">
           <span class="st-sec-num">${th ? "LOCAL OPERATOR PROFILE · โปรไฟล์มุมซ้ายล่าง" : "LOCAL OPERATOR PROFILE"}</span>
           <strong>${esc(cfg.userName)}</strong>
-          <small>${esc(cfg.userRole)} · ${cfg.themeMode === "light" ? "Light Mode" : "Dark Mode"} · ${esc(currentTemplate.name)}</small>
+          <small>${esc(cfg.userRole)} · ${cfg.themeMode === "light" ? "Light Mode" : cfg.themeMode === "system" ? "System Mode" : "Dark Mode"} · ${esc(currentTemplate.name)}</small>
         </div>
       </div>
       <div class="st-profile-controls">

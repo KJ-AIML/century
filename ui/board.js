@@ -25,11 +25,13 @@ function exchangePreview(exchange, names) {
 }
 
 function requestPreview({kind,row,session}) {
-  const approval = kind === "approval", sending = row.status === "sending", external = !approval && row.target !== "you";
-  const label = sending ? "Awaiting confirmation" : external ? "Waiting on " + row.target : approval ? "Needs your approval" : "Needs your answer";
-  const verb = sending ? "View request" : approval ? "Review" : external ? "Record response" : "Answer";
-  return `<button type="button" class="board-request${external || sending ? ' delegated' : ''}" data-act="${approval ? "request" : "input"}" data-id="${esc(row.id)}">
-    <span class="request-label">${icon(approval ? "prompt" : "inbox",14)}${esc(label)}</span>
+  const approval = kind === "approval", terminal = kind === "terminal", sending = row.status === "sending", external = !approval && !terminal && row.target !== "you";
+  const label = sending ? "Awaiting confirmation" : terminal ? "Terminal needs input" : external ? "Waiting on " + row.target : approval ? "Needs your approval" : "Needs your answer";
+  const verb = sending ? "View request" : terminal ? "Review in terminal" : approval ? "Review" : external ? "Record response" : "Answer";
+  const act = approval ? "request" : terminal ? "open-session-terminal" : "input";
+  const glyph = approval ? "prompt" : terminal ? "terminal" : "inbox";
+  return `<button type="button" class="board-request${external || sending ? ' delegated' : ''}" data-act="${act}" data-id="${esc(row.id)}">
+    <span class="request-label">${icon(glyph,14)}${esc(label)}</span>
     <strong>${esc(row.label)}</strong>${approval && row.detail && row.detail !== row.label ? `<span class="request-detail">${esc(row.detail)}</span>` : ""}
     <span class="request-from">${esc(session.name)}<b>${verb} ${icon("arrow",12)}</b></span></button>`;
 }
@@ -50,7 +52,7 @@ export function collaborationBoard(s, {project, cards, workflow, groups}) {
     if (item.project.id !== s.workspaceId || !item.task) continue;
     if (!requests.has(item.task.id)) requests.set(item.task.id,[]);
     requests.get(item.task.id).push(item);
-    if (item.row.status !== "sending" && (item.kind === "approval" || item.row.target === "you")) needsOwner.add(item.task.id);
+    if (item.row.status !== "sending" && (item.kind === "approval" || item.kind === "terminal" || item.row.target === "you")) needsOwner.add(item.task.id);
   }
   for (const members of groups.values()) for (const peer of members) collaborators.add(peer.id);
   const totals = new Map();
@@ -85,7 +87,7 @@ export function collaborationBoard(s, {project, cards, workflow, groups}) {
     ${distribution ? '<figure class="board-meter"><figcaption>Tasks by stage</figcaption>'+distribution+'<div class="portfolio-stages">'+stageLegend(workflow,totals)+'</div></figure>' : ''}</header>`;
   function cardView(card) {
     const members = groups.get(card.id) || [], ask = requests.get(card.id) || [];
-    const memberAttention = sessionAttention(ask.filter(item=>item.kind === "approval" || item.row.target === "you"));
+    const memberAttention = sessionAttention(ask.filter(item=>item.kind === "approval" || item.kind === "terminal" || item.row.target === "you"));
     const post = lastPost.get(card.id);
     const update = post && post.kind !== "question" && post.kind !== "reply" ? `<button type="button" class="board-exchange board-update" data-act="task" data-id="${esc(card.id)}" data-at="${esc(post.id)}">
       <span class="exchange-label">${icon("chat",13)}Latest post${icon("right",12)}</span><span class="exchange-route">${esc(names.get(post.sessionId) || post.author)}</span><span class="exchange-body">${esc(post.body)}</span></button>` : "";

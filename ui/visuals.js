@@ -150,6 +150,7 @@ export function sessionMark(state) {
 export function sessionSignal(session, item) {
   if (item) {
     if (item.row.status === "sending") return {state:"confirming",label:"Awaiting confirmation"};
+    if (item.kind === "terminal") return {state:"needsYou",label:"Terminal needs input"};
     return {state:"needsYou",label:item.kind === "approval" ? "Needs your approval" : "Needs your answer"};
   }
   if (session?.terminalAttention) {

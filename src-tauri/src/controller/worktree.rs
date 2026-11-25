@@ -378,6 +378,47 @@ pub(super) fn merge(repo: &Path, tree: &Path, branch: &str) -> Result<Value, Str
     }))
 }
 
+/// Stage and commit all uncommitted files inside the session's isolated worktree.
+pub(super) fn commit(tree: &Path, branch: &str, message: &str) -> Result<Value, String> {
+    if !tree.is_dir() {
+        return Err("This session's worktree folder no longer exists on disk.".into());
+    }
+    let msg = message.trim();
+    if msg.is_empty() {
+        return Err("Enter a commit message before committing.".into());
+    }
+    if msg.len() > 500 {
+        return Err("Keep the commit message under 500 characters.".into());
+    }
+    if msg.contains('\0') {
+        return Err("Commit message cannot contain null bytes.".into());
+    }
+    let dirty = porcelain_lines(tree, true);
+    if dirty.is_empty() {
+        return Err("No uncommitted changes to commit in this worktree.".into());
+    }
+    git(tree, &["add", "-A"])?;
+    if let Err(err) = git(tree, &["commit", "-m", msg]) {
+        if err.to_ascii_lowercase().contains("please tell me who you are")
+            || err.to_ascii_lowercase().contains("author identity unknown")
+        {
+            return Err(
+                "Git author identity is not configured. Run `git config user.name` and `git config user.email`, then retry."
+                    .into(),
+            );
+        }
+        return Err(err);
+    }
+    let head = git_readonly(tree, &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
+    Ok(json!({
+        "committed": true,
+        "branch": branch,
+        "commit": head,
+        "fileCount": dirty.len(),
+        "message": msg,
+    }))
+}
+
 /// Remove a session's worktree and branch safely; refuses uncommitted/unmerged work unless `force` is true.
 pub(super) fn clean_remove(repo: &Path, tree: &Path, branch: &str, force: bool) -> Result<Value, String> {
     if !force {
@@ -507,11 +548,13 @@ mod tests {
             assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
         };
         run(&repo, &["init", "-q", "-b", "main"]);
+        run(&repo, &["config", "user.email", "t@t"]);
+        run(&repo, &["config", "user.name", "t"]);
         std::fs::write(repo.join("README.md"), "line 1\n").unwrap();
         run(&repo, &["add", "."]);
-        run(&repo, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"]);
+        run(&repo, &["commit", "-qm", "init"]);
 
-        // 1. Clean newly created worktree: 0 ahead, cannot merge yet.
+        // 1. Clean newly created worktree: 0 ahead, cannot merge yet, commit refuses empty tree.
         let (tree, branch) = create(&repo, "claude-feat").unwrap();
         let st0 = status(&repo, &tree, &branch).unwrap();
         assert_eq!(st0["exists"], true);
@@ -519,6 +562,7 @@ mod tests {
         assert_eq!(st0["ahead"], 0);
         assert_eq!(st0["dirtyCount"], 0);
         assert_eq!(st0["canMerge"], false);
+        assert!(commit(&tree, &branch, "nothing here").unwrap_err().contains("No uncommitted"));
 
         // 2. Uncommitted edit blocks merge & safe remove, and shows up in diff().
         std::fs::write(tree.join("feature.txt"), "hello world\n").unwrap();
@@ -531,9 +575,11 @@ mod tests {
         assert!(d1_body.contains("feature.txt"));
         assert!(d1_body.contains("hello world"), "untracked new text file content should be previewed in diff");
 
-        // 3. Commit in worktree -> ahead=1, canMerge=true, safe remove still refuses unmerged commit.
-        run(&tree, &["add", "feature.txt"]);
-        run(&tree, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "add feature"]);
+        // 3. Commit in worktree via worktree::commit -> ahead=1, canMerge=true, safe remove still refuses unmerged commit.
+        assert!(commit(&tree, &branch, "   ").unwrap_err().contains("commit message"));
+        let committed = commit(&tree, &branch, "add feature").unwrap();
+        assert_eq!(committed["committed"], true);
+        assert_eq!(committed["fileCount"], 1);
         let st2 = status(&repo, &tree, &branch).unwrap();
         assert_eq!(st2["ahead"], 1);
         assert_eq!(st2["dirtyCount"], 0);

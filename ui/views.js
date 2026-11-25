@@ -181,6 +181,7 @@ function worktreePanel(s, chosen) {
       <div class="wt-actions">
         ${btn("", "worktree-refresh", {id: chosen.id, cls: "icon-button", glyph: "refresh", title: "Refresh git status", attrs: 'aria-label="Refresh worktree status"'})}
         ${info.exists ? btn("View Diff", "worktree-diff", {id: chosen.id, cls: "button compact", glyph: "open"}) : ""}
+        ${info.exists && info.dirtyCount > 0 ? btn("Commit changes…", "worktree-commit-dialog", {id: chosen.id, cls: "button wt-commit-btn compact", glyph: "check", title: "Stage and commit uncommitted files on " + branch}) : ""}
         ${info.exists ? btn("Merge into " + base, "worktree-merge-dialog", {
           id: chosen.id, cls: "button wt-merge-btn compact", glyph: "check", title: mergeTitle,
           attrs: info.canMerge ? "" : "disabled",
@@ -267,7 +268,7 @@ export function rail(s) {
   const running = roster.filter(person=>["working","starting"].includes(person.status));
   const queueGroup = (label,list) => list.length ? '<details class="rail-queue-group"><summary>'+esc(label)+'<small>'+list.length+'</small></summary>'+list.slice(0,4).join("")+'</details>' : "";
   const queue = queueGroup("Active agents", running.map(person=>btn(person.name,"session",{id:person.id,cls:"rail-queue-row",glyph:"waves",title:person.name})))+
-    queueGroup("Waiting for you",here.map(item=>btn(item.row.label,item.kind==="approval"?"request":"input",{id:item.row.id,cls:"rail-queue-row needs",glyph:"ask",title:item.row.label})));
+    queueGroup("Waiting for you",here.map(item=>btn(item.row.label,item.kind==="approval"?"request":item.kind==="terminal"?"open-session-terminal":"input",{id:item.row.id,cls:"rail-queue-row needs",glyph:item.kind==="terminal"?"terminal":"ask",title:item.row.label})));
   const participants = s.view === "desk" && s.taskId ? taskGroups(s).get(s.taskId) || [] : [];
   const presence = participants.slice(0,3).map(person => {
     const signal = sessionSignal(person, attention.get(person.id));
@@ -450,7 +451,7 @@ export function overview(s) {
   const w = workspace(s), cards = tasks(s), needs = currentRequests(s);
   const roster = alphabeticalSessions(s);
   const pending = attentionItems(s.data,Boolean(w?.sample));
-  const questionsForPeople = [...pending.owner.filter(item=>item.kind==="input"),...pending.external].filter(item=>item.project.id===s.workspaceId);
+  const questionsForPeople = [...pending.owner.filter(item=>item.kind==="input" || item.kind==="terminal"),...pending.external].filter(item=>item.project.id===s.workspaceId);
   const localQuestions = questionsForPeople.length ? '<div class="workspace-questions">'+questionsForPeople.map(attentionRow).join("")+'</div>' : "";
   const finalStages = new Set(projectStages(s.data,s.workspaceId).filter(row=>row.done).map(row=>row.stage));
   const open = cards.filter(task => !finalStages.has(task.stage)).length;
@@ -487,7 +488,7 @@ export function overview(s) {
     ${kpiStrip}
     <div class="workspace-activity">${needs.length ? attention(s, needs) : ""}${localQuestions}
       ${sharedTaskPanel(s, cards, roster, allMessages)}
-      ${!needs.length && !questionsForPeople.some(item=>item.row.target==="you") ? attention(s, needs) : ""}
+      ${!needs.length && !questionsForPeople.some(item=>item.kind==="terminal" || item.row.target==="you") ? attention(s, needs) : ""}
       ${signalPanel(s, roster, allMessages)}</div>
     <section class="board-feed" aria-labelledby="feed-title">
       <header class="feed-head"><h2 id="feed-title">Recent posts</h2>
@@ -800,7 +801,7 @@ export function drawer(s, t) {
     '<div class="thread-head">'+icon("chat",15)+'<h3>Messages</h3></div><div id="thread"></div></div></div><div id="steps-capsule"></div>'+taskComposer(s,t,roster)+'<div id="composer-meter"></div></section>'+
     (open?divider("context"):"")+'<aside class="desk-inspector" aria-label="Task context"'+(open?'':' hidden')+'><nav class="desk-tabs" aria-label="Context panel">'+tabs+'</nav>'+
     '<div class="inspector-scroll" data-scroll="desk-context-'+esc(t.id)+'-'+tab+'" data-follow="off">'+
-    (local.length?'<section class="desk-requests"><h3>Waiting on a response</h3>'+local.map(item=>btn(item.row.label,item.kind==="approval"?"request":"input",{id:item.row.id,cls:"desk-request",glyph:item.kind==="approval"?"prompt":"ask",tail:"right"})).join("")+'</section>':"")+
+    (local.length?'<section class="desk-requests"><h3>Waiting on a response</h3>'+local.map(item=>btn(item.row.label,item.kind==="approval"?"request":item.kind==="terminal"?"open-session-terminal":"input",{id:item.row.id,cls:"desk-request",glyph:item.kind==="approval"?"prompt":item.kind==="terminal"?"terminal":"ask",tail:"right"})).join("")+'</section>':"")+
     '<section class="desk-evidence"'+(tab==="evidence"?'':' hidden')+'><div id="artifact-files"></div><div id="task-evidence"></div></section>'+
     '<section class="task-steps"'+(tab==="steps"?'':' hidden')+'><h3>Task steps</h3><div id="task-steps"></div></section>'+
     '<section class="task-members" aria-label="Task participants"'+(tab==="people"?'':' hidden')+'><div class="members-heading"><h3>Participants</h3><span class="count">'+members.length+'</span>'+

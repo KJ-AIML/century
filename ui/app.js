@@ -130,8 +130,11 @@ function applyReadingSize(size) {
 $("app-text-size").innerHTML = readingSizeOptions(state.readerSize);
 applyReadingSize(state.readerSize);
 applySettingsToDom(state);
-$("appearance")?.addEventListener("change", () => {
-  state.settings = readSettings();
+$("appearance")?.addEventListener("change", (e) => {
+  const mode = e.target?.value;
+  state.settings = ["dark", "light", "system"].includes(mode)
+    ? saveSettings({ themeMode: mode })
+    : readSettings();
   if (state.loaded) paint();
 });
 document.querySelector("details.rail-group")?.addEventListener("toggle", (e) => {
@@ -1199,6 +1202,22 @@ async function act(button) {
     }
     return;
   }
+  if (action === "worktree-commit-dialog") {
+    const x = state.data.sessions.find((y) => y.id === id);
+    if (!x) return;
+    const info = await loadWorktreeStatus(x.id, { force: true });
+    if (!info || info.error) { showError(info?.error || "Could not read worktree status."); return; }
+    if (!info.dirtyCount) { announce("Worktree has no uncommitted changes."); return; }
+    openDialog({
+      type: "worktree-commit",
+      id: x.id,
+      name: x.name,
+      branch: info.branch || x.branch || "worktree",
+      dirtyCount: info.dirtyCount || 0,
+      dirtyFiles: info.dirtyFiles || [],
+    });
+    return;
+  }
   if (action === "worktree-merge-dialog") {
     const x = state.data.sessions.find((y) => y.id === id);
     if (!x) return;
@@ -1234,6 +1253,7 @@ async function act(button) {
   }
   if (action === "open-session-terminal") {
     const x = state.data.sessions.find((y) => y.id === id);
+    if (state.dialog) closeModal();
     if (x) await openTaskTerminal({taskId:"session:"+x.id,title:x.name,workspaceName:state.data.workspaces.find(w=>w.id===x.workspaceId)?.name,invoke,onError:showError});
     await refresh();
     return;
@@ -1571,6 +1591,21 @@ document.addEventListener("submit", (e) => {
           workspaceName:state.data.workspaces.find(w=>w.id===row.workspaceId)?.name,invoke,onError:showError});
         const what = [row.model || "default model", row.effort ? row.effort + " effort" : ""].filter(Boolean).join(", ");
         announce(restart ? row.name + " restarted on " + what + "." : row.name + " will start on " + what + ".");
+        return;
+      }
+      if (mode === "worktree-commit") {
+        const id = form.dataset.id;
+        const message = String(data.message || "").trim();
+        if (!message) throw new Error("Enter a commit message before committing.");
+        const res = await invoke("worktree.commit", { sessionId: id, message });
+        delete state.worktreeStatus[id];
+        if (state.dialog === sourceDialog) closeModal();
+        await refresh();
+        loadWorktreeStatus(id, { force: true });
+        announce(
+          "Committed " + (res.fileCount || 0) + (res.fileCount === 1 ? " file" : " files") +
+          " on " + (res.branch || "worktree") + (res.commit ? " (" + res.commit + ")" : "") + ".",
+        );
         return;
       }
       if (mode === "worktree-merge") {

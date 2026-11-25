@@ -27,6 +27,26 @@ export function attentionItems(data, sample = false) {
     if (!project || task?.workspaceId !== project.id || session?.workspaceId !== project.id) continue;
     (row.target === "you" ? owner : external).push({kind:"input",row,project,session,task});
   }
+  for (const session of data.sessions || []) {
+    if (!session.terminalAttention) continue;
+    const project = projectMap.get(session.workspaceId);
+    if (!project) continue;
+    const candidate = session.taskId ? taskMap.get(session.taskId) : null;
+    owner.push({
+      kind: "terminal",
+      row: {
+        id: session.id,
+        label: session.terminalAttention,
+        createdAt: session.updatedAt || Date.now(),
+        status: "pending",
+        runId: session.runId,
+        target: "you",
+      },
+      project,
+      session,
+      task: candidate?.workspaceId === project.id ? candidate : null,
+    });
+  }
   const byAge = (a,b) => Number(a.row.status === "sending") - Number(b.row.status === "sending")
     || a.row.createdAt - b.row.createdAt || String(a.row.id).localeCompare(String(b.row.id));
   return {owner:owner.sort(byAge),external:external.sort(byAge)};
@@ -44,16 +64,18 @@ export function sessionAttention(items) {
 
 export function attentionRow(item) {
   const {kind, row, project, session, task} = item;
-  const approval = kind === "approval", external = !approval && row.target !== "you", sending = row.status === "sending";
-  const label = approval ? (sending ? "Awaiting confirmation" : "Approval requested") : external ? "Waiting on " + row.target : "Question for you";
-  const action = approval ? "request" : "input";
-  const verb = approval ? (sending ? "View request" : "Review request") : external ? "Record response" : "Answer";
+  const approval = kind === "approval", terminal = kind === "terminal", external = !approval && !terminal && row.target !== "you", sending = row.status === "sending";
+  const label = approval ? (sending ? "Awaiting confirmation" : "Approval requested") : terminal ? "Terminal needs input" : external ? "Waiting on " + row.target : "Question for you";
+  const action = approval ? "request" : terminal ? "open-session-terminal" : "input";
+  const verb = approval ? (sending ? "View request" : "Review request") : terminal ? "Review in terminal" : external ? "Record response" : "Answer";
+  const glyph = approval ? "prompt" : terminal ? "terminal" : "chat";
   return '<article class="portfolio-request" data-request-kind="' + kind + '" data-project="' + esc(project.id) + '">' +
-    '<div class="portfolio-request-top"><span class="portfolio-request-kind ' + (approval ? "approval" : "") + '">' +
-    icon(approval ? "prompt" : "chat",14) + esc(label) + '</span><time>' + esc(ago(row.createdAt)) + '</time></div>' +
+    '<div class="portfolio-request-top"><span class="portfolio-request-kind ' + (approval ? "approval" : terminal ? "terminal" : "") + '">' +
+    icon(glyph,14) + esc(label) + '</span><time>' + esc(ago(row.createdAt)) + '</time></div>' +
     '<h3>' + esc(row.label) + '</h3><div class="portfolio-origin">' +
     [project.name, task?.title || "No recorded task", session.name].map(name => '<span>' + esc(name) + '</span>').join('<i aria-hidden="true">/</i>') +
     '</div><div class="portfolio-request-actions">' + btn(verb, action, {id:row.id,cls:"button compact",tail:"right"}) +
+    (terminal ? btn("Open session","session",{id:session.id,cls:"text-button"}) : "") +
     (task ? btn("Open card","task",{id:task.id,cls:"text-button",attrs:row.questionId ? 'data-at="'+esc(row.questionId)+'"' : ""}) : "") +
     '</div></article>';
 }
@@ -137,7 +159,9 @@ function projectRow(project, workflow, tasks, sessions, liveTerminals, attention
   };
   const stages = stageLegend(workflow,counts);
   const shells = tasks.filter(task => liveTerminals.has(task.id));
-  const dockLinks = shells.length ? '<div class="project-terminals"><span>Open terminals</span>' +
+  const agentShells = sessions.filter(peer => liveTerminals.has("session:" + peer.id));
+  const dockLinks = (shells.length || agentShells.length) ? '<div class="project-terminals"><span>Open terminals</span>' +
+    agentShells.map(peer=>btn(peer.name,"open-session-terminal",{id:peer.id,cls:"text-button",glyph:"terminal",title:"Open in-app terminal for " + peer.name})).join("") +
     shells.map(task=>btn(task.title,"task-terminal",{id:task.id,cls:"text-button",glyph:"prompt",title:"Return to the terminal for " + task.title})).join("") + '</div>' : "";
   const progress = tasks.length ? '<span>' + completed + ' / ' + amount(tasks.length,"task") + ' complete</span>' : '<span>No tasks yet</span>';
   return '<article class="portfolio-project" data-project="' + esc(project.id) + '"><div class="project-overline">' +
@@ -174,7 +198,9 @@ export function projects(s) {
       btn(label,"project-filter",{cls:"directory-filter",attrs:'data-filter="' + key + '" aria-pressed="' + (key === filter) + '"'})).join("") + '</div>' : '';
   const total = work.reduce((n,group) => n+group.tasks.length,0);
   const roster = work.flatMap(group => group.sessions);
-  const working = roster.filter(peer=>peer.status==="working").length, linked = roster.filter(peer=>peer.mode==="linked").length;
+  const working = roster.filter(peer=>peer.status==="working").length,
+    liveSessions = roster.filter(peer=>["working","ready","connected"].includes(peer.status)).length,
+    linked = roster.filter(peer=>peer.mode==="linked").length;
   const sampleLink = !all.length && sample ? '<aside class="portfolio-sample"><div><strong>Sample project</strong><small>Explore ' +
     esc(sample.name) + ' with recorded sessions.</small></div>' + btn("Open sample","switch-workspace",{id:sample.id,cls:"text-button",tail:"right"}) + '</aside>' : '';
   const projBars = work.slice(0, 4).map(g => g.tasks.length);
@@ -182,10 +208,10 @@ export function projects(s) {
   const kpiProjBars = (projBars.length ? projBars : [0, 0, 0, 0]).map(n => '<i style="height:' + Math.max(20, Math.round((n / maxProj) * 100)) + '%"></i>').join("");
   const termDots = Math.min(5, liveTerminals.size);
   const kpiTermDots = Array.from({length: 5}, (_, i) => '<i' + (i < termDots ? ' class="on"' : '') + '></i>').join("");
-  const activePct = roster.length ? Math.round((working / roster.length) * 100) : 0;
+  const activePct = roster.length ? Math.round((liveSessions / roster.length) * 100) : 0;
   const kpiStrip = '<section class="fernhill-strip" aria-label="Portfolio summary">' +
-    '<div class="fernhill-kpi"><span class="kpi-label">Active projects</span><div class="kpi-row"><div class="kpi-val"><strong>' + all.length + '</strong><span class="kpi-pill neutral">' + total + ' tasks</span></div><span class="kpi-bars" aria-hidden="true">' + kpiProjBars + '</span></div></div>' +
-    '<div class="fernhill-kpi"><span class="kpi-label">Sessions</span><div class="kpi-row"><div class="kpi-val"><strong>' + roster.length + '</strong><span class="kpi-pill mint">' + working + ' active</span></div><span class="kpi-ratio" aria-hidden="true"><i style="width:' + activePct + '%"></i></span></div></div>' +
+    '<div class="fernhill-kpi"><span class="kpi-label">Active projects</span><div class="kpi-row"><div class="kpi-val"><strong>' + all.length + '</strong><span class="kpi-pill neutral">' + amount(total, "task") + '</span></div><span class="kpi-bars" aria-hidden="true">' + kpiProjBars + '</span></div></div>' +
+    '<div class="fernhill-kpi"><span class="kpi-label">Sessions</span><div class="kpi-row"><div class="kpi-val"><strong>' + roster.length + '</strong><span class="kpi-pill mint">' + liveSessions + ' active</span></div><span class="kpi-ratio" aria-hidden="true"><i style="width:' + activePct + '%"></i></span></div></div>' +
     '<div class="fernhill-kpi"><span class="kpi-label">Open terminals</span><div class="kpi-row"><div class="kpi-val"><strong>' + liveTerminals.size + '</strong><small class="kpi-sub">' + linked + ' linked</small></div><span class="kpi-dots" aria-hidden="true">' + kpiTermDots + '</span></div></div>' +
     '<div class="fernhill-kpi"><span class="kpi-label">Requests waiting</span><div class="kpi-row"><div class="kpi-val"><strong>' + (owner.length + external.length) + '</strong><small class="kpi-sub">' + owner.length + ' for you</small></div><span class="kpi-chips" aria-hidden="true">' + roster.slice(0,3).map((p,i)=>'<b data-chip="'+i+'">'+esc((p.name||p.provider||"?").charAt(0).toUpperCase())+'</b>').join("") + '</span></div></div>' +
   '</section>';

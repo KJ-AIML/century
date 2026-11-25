@@ -326,6 +326,17 @@
   border-color: color-mix(in srgb, var(--accent) 40%, var(--desk-edge, var(--line)));
 }
 .wt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.console-page .worktree-panel .button.wt-commit-btn:not(:disabled) {
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 48%, var(--desk-edge, var(--line)));
+  background: color-mix(in srgb, var(--amber) 10%, var(--desk-paper, var(--surface)));
+}
+@media (hover: hover) {
+  .console-page .worktree-panel .button.wt-commit-btn:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--amber) 18%, var(--desk-paper, var(--surface)));
+    border-color: color-mix(in srgb, var(--amber) 72%, var(--desk-edge, var(--line)));
+  }
+}
 /* Semantic positive merge button: distinct emerald edge/glyph without fighting the primary Send CTA */
 .console-page .worktree-panel .button.wt-merge-btn:not(:disabled) {
   color: var(--positive);
@@ -412,9 +423,14 @@
 }
 .wt-dialog-more { color: var(--muted); font-family: var(--display) !important; }
 .wt-modal-stack .modal-foot {
-  margin-top: 2px;
-  padding-top: 14px;
+  position: static;
+  margin: 2px 0 0;
+  padding: 14px 0 0;
+  background: transparent;
   border-top: 1px solid var(--desk-edge, var(--line));
+}
+.portfolio-request-kind.terminal {
+  color: var(--amber);
 }
 
 /* Live ConPTY attention callout & sidebar unread dot */

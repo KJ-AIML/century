@@ -512,6 +512,36 @@ export function dialogContent(s) {
         }) +
         "</div>",
     );
+  if (d.type === "worktree-commit") {
+    const rawFiles = (d.dirtyFiles || []).slice(0, 14);
+    const parsePorcelain = (line) => {
+      const m = String(line || "").match(/^\s*([^\s]+)\s+(.+)$/);
+      if (!m) return { status: "M", path: String(line || "").trim() };
+      const code = m[1] === "??" ? "A" : m[1].charAt(0).toUpperCase();
+      return { status: code, label: m[1], path: m[2].trim() };
+    };
+    const listHtml = rawFiles.length
+      ? '<ul class="wt-dialog-files">' + rawFiles.map(line => {
+          const f = parsePorcelain(line);
+          return `<li><code data-status="${esc(f.status)}">${esc(f.label || f.status)}</code> <span>${esc(f.path)}</span></li>`;
+        }).join("") +
+        ((d.dirtyFiles || []).length > 14 ? `<li class="wt-dialog-more">+${d.dirtyFiles.length - 14} more files</li>` : "") + "</ul>"
+      : "";
+    const n = d.dirtyCount || rawFiles.length;
+    return shell(
+      d,
+      title(`Commit changes on ${d.branch}?`) +
+        `<div class="wt-modal-stack"><p class="form-hint">Stages and commits <strong>${esc(String(n))}</strong> uncommitted ${n === 1 ? "file" : "files"} inside <code class="wt-branch-code">${esc(d.branch)}</code> so the branch is ready to merge.</p>` +
+        listHtml +
+        `<form class="form-grid" data-form="worktree-commit" data-id="${esc(d.id)}">` +
+        field(
+          "Commit message",
+          `<input autofocus required maxlength="500" name="message" placeholder="Describe what changed on this branch" autocomplete="off">`,
+        ) +
+        footer(`Commit ${n} ${n === 1 ? "file" : "files"}`, "button primary") +
+        "</form></div>",
+    );
+  }
   if (d.type === "worktree-merge") {
     const files = (d.changedFiles || []).slice(0, 12);
     const listHtml = files.length
@@ -607,13 +637,13 @@ export function searchRows(s, q = "") {
               '">' +
               avatar(x.provider, "tiny") +
               resultName(x.name,projectMap.get(x.workspaceId)) +
-              statusPill(x.status,attention.get(x.id)) +
+              statusPill(x,attention.get(x.id)) +
               "</button>",
           )
           .join("")
       : "") +
-    (needs.length ? "<h3>Requests</h3>"+needs.map(item=>'<button data-act="'+(item.kind === "approval" ? "request":"input")+
-      '" data-id="'+esc(item.row.id)+'">'+icon(item.kind === "approval" ? "prompt":"ask")+resultName(item.row.label,item.project)+'</button>').join("") : "")+
+    (needs.length ? "<h3>Requests</h3>"+needs.map(item=>'<button data-act="'+(item.kind === "approval" ? "request" : item.kind === "terminal" ? "open-session-terminal" : "input")+
+      '" data-id="'+esc(item.row.id)+'">'+icon(item.kind === "approval" ? "prompt" : item.kind === "terminal" ? "terminal" : "ask")+resultName(item.row.label,item.project)+'</button>').join("") : "")+
     (foundProjects.length ? "<h3>Projects</h3>"+foundProjects.map(p=>projectChoice(p,"switch-workspace")).join("") : "")+
     (!cs.length && !ss.length && !foundProjects.length && !needs.length ? noItems("No matches") : "")
   );

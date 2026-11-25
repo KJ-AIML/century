@@ -26,9 +26,11 @@ fs.copyFileSync(path.join(here, "century-provider-fixture.cjs"), path.join(shim,
 // A real git checkout with one commit, so a session can get its own worktree.
 const git = (...args) => execFileSync("git", ["-C", checkout, ...args], { windowsHide: true, encoding: "utf8" }).trim();
 git("init", "-q");
+git("config", "user.email", "qa@example.test");
+git("config", "user.name", "QA");
 fs.writeFileSync(path.join(checkout, "README.md"), "# shop\n");
 git("add", ".");
-git("-c", "user.email=qa@example.test", "-c", "user.name=QA", "commit", "-qm", "init");
+git("commit", "-qm", "init");
 
 const port = await new Promise((resolve) => {
   const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); });
@@ -165,25 +167,28 @@ try {
     "The first message is a question to the new session on its card");
   step("starts Codex with a first message on its own branch and worktree");
 
-  // Commit a real change inside Builder's worktree, then inspect Diff + Merge + Clean via Century UI!
+  // Write an uncommitted file inside Builder's worktree, preview it in Diff, commit via Century's UI modal, then Merge + Clean!
   fs.writeFileSync(path.join(builder.worktree, "totals.js"), "export const total = (a, b) => a + b;\n");
-  execFileSync("git", ["-C", builder.worktree, "add", "totals.js"], { windowsHide: true });
-  execFileSync("git", ["-C", builder.worktree, "-c", "user.email=qa@example.test", "-c", "user.name=QA", "commit", "-qm", "add totals helper"], { windowsHide: true });
   await value(`document.querySelector('[data-act=worktree-refresh]')?.click(); true`);
-  await until(() => value("document.querySelector('.worktree-panel')?.textContent.includes('+1 commit') && !document.querySelector('[data-act=worktree-merge-dialog]')?.disabled"),
-    "Show +1 commit and enabled Merge button in Worktree panel", 15000);
+  await until(() => value("document.querySelector('.worktree-panel')?.textContent.includes('1 uncommitted') && !!document.querySelector('[data-act=worktree-commit-dialog]') && document.querySelector('[data-act=worktree-merge-dialog]')?.disabled"),
+    "Show 1 uncommitted, Commit changes button, and disabled Merge button", 15000);
   await value("document.querySelector('[data-act=worktree-diff]').click()");
-  await until(() => value("document.querySelector('#modal .reader-source')?.textContent.includes('export const total')"),
-    "Render the worktree unified diff in the Reader modal", 15000);
+  await until(() => value("document.querySelector('#modal .reader-source')?.textContent.includes('export const total') && document.querySelector('#modal .reader-source')?.textContent.includes('New untracked files')"),
+    "Preview untracked worktree file inside the Reader diff modal", 15000);
   await value("document.querySelector('#modal [data-act=close-modal]').click()");
   await until(() => value("!document.querySelector('#modal').open"), "Close diff reader");
+  await value("document.querySelector('[data-act=worktree-commit-dialog]').click()");
+  await until(() => value("!!document.querySelector('#modal form[data-form=worktree-commit]')"), "Open Worktree Commit dialog");
+  await fill("#modal form[data-form=worktree-commit]", { message: "feat: add totals helper" });
+  await until(() => value("document.querySelector('.worktree-panel')?.textContent.includes('+1 commit') && !document.querySelector('[data-act=worktree-merge-dialog]')?.disabled"),
+    "Commit inside worktree and enable Merge into main", 15000);
   await value("document.querySelector('[data-act=worktree-merge-dialog]').click()");
   await until(() => value("!!document.querySelector('#modal form[data-form=worktree-merge]')"), "Open Worktree Merge dialog");
   await value("document.querySelector('#modal form[data-form=worktree-merge]').requestSubmit()");
   await until(() => fs.existsSync(path.join(checkout, "totals.js")), "Merge worktree commit into main checkout", 15000);
   await until(async () => !(await snapshot()).sessions.find((s) => s.id === builder.id)?.worktree, "Clear worktree link after merge + remove", 15000);
   assert.equal(fs.existsSync(builder.worktree), false, "Merged worktree folder is cleanly removed");
-  step("views worktree diff, merges into main branch, and removes worktree cleanly");
+  step("previews untracked diff, commits via UI, merges into main, and removes worktree cleanly");
 
   // Right-click → Delete. The session leaves every roster; its card stays.
   await contextOn(reviewer.id);
