@@ -39,27 +39,62 @@ pub(super) fn parse_agy(text: &str) -> Vec<(String, String)> {
 }
 
 fn run_models(exe: &Path) -> Result<String, String> {
+    use std::io::Read;
     let mut command = Command::new(exe);
-    command.arg("models").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    command
+        .arg("models")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     let mut child = command.spawn().map_err(|e| format!("Could not list models: {e}"))?;
+    let mut out_pipe = child.stdout.take();
+    let mut err_pipe = child.stderr.take();
+    let out_reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut p) = out_pipe.take() {
+            let _ = p.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let err_reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut p) = err_pipe.take() {
+            let _ = p.read_to_end(&mut buf);
+        }
+        buf
+    });
     let started = Instant::now();
-    while child.try_wait().map_err(|e| e.to_string())?.is_none() {
+    let status = loop {
+        if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
+            break s;
+        }
         if started.elapsed() > Duration::from_secs(25) {
             let _ = child.kill();
+            let _ = child.wait();
             return Err("Listing models took too long.".into());
         }
-        std::thread::sleep(Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(80));
+    };
+    let stdout = String::from_utf8_lossy(&out_reader.join().unwrap_or_default()).into_owned();
+    let stderr = String::from_utf8_lossy(&err_reader.join().unwrap_or_default()).trim().to_owned();
+    if !status.success() {
+        let detail = stderr
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .map(str::trim)
+            .unwrap_or("command failed");
+        return Err(format!("Could not list models ({detail})."));
     }
-    let output = child.wait_with_output().map_err(|e| e.to_string())?;
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    Ok(stdout)
 }
 
-/// `{provider, models:[{id,label}], efforts:[...]}` — cached for the app's lifetime.
+/// `{provider, models:[{id,label}], efforts:[...]}` — cached once non-empty for the app's lifetime.
 pub(super) fn catalog(provider: &str) -> Result<Value, String> {
     if let Some(hit) = CACHE.lock().unwrap().as_ref().and_then(|c| c.get(provider)).cloned() {
         return Ok(hit);
@@ -73,7 +108,11 @@ pub(super) fn catalog(provider: &str) -> Result<Value, String> {
         "Grok" | "Agy" => {
             let exe = crate::store::local_usage::find_native_executable(provider)?;
             let text = run_models(&exe)?;
-            if provider == "Grok" { parse_grok(&text) } else { parse_agy(&text) }
+            let parsed = if provider == "Grok" { parse_grok(&text) } else { parse_agy(&text) };
+            if parsed.is_empty() {
+                return Err(format!("{provider} returned no models. Check that its CLI is signed in."));
+            }
+            parsed
         }
         _ => Vec::new(),
     };
@@ -124,5 +163,18 @@ mod tests {
         assert!(check("Claude", "", "").is_ok());
         assert!(check("Claude", "gpt-9", "").is_err());
         assert!(check("Claude", "opus", "turbo").is_err());
+    }
+
+    #[test]
+    fn run_models_reports_nonzero_exit_instead_of_empty_ok() {
+        #[cfg(windows)]
+        {
+            let dir = tempfile::TempDir::new().unwrap();
+            let script = dir.path().join("fail.cmd");
+            std::fs::write(&script, "@echo off\r\necho Not logged in 1>&2\r\nexit /b 1\r\n").unwrap();
+            let res = run_models(&script);
+            assert!(res.is_err());
+            assert!(res.unwrap_err().contains("Not logged in"));
+        }
     }
 }

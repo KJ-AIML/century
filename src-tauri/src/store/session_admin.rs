@@ -6,6 +6,17 @@ pub(super) const NAME_LIMIT: usize = 100;
 
 pub(super) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch(include_str!("session_admin.sql"))?;
+    let has_runner: bool = db
+        .prepare("PRAGMA table_info(session_settings)")?
+        .query_map([], |row| row.get::<_, String>(1))?
+        .filter_map(std::result::Result::ok)
+        .any(|name| name == "runner");
+    if !has_runner {
+        db.execute(
+            "ALTER TABLE session_settings ADD COLUMN runner TEXT NOT NULL DEFAULT ''",
+            [],
+        )?;
+    }
     Ok(())
 }
 
@@ -52,20 +63,33 @@ pub(super) fn launch_token(value: &str) -> bool {
         && value.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/'))
 }
 
-/// `session.configure {sessionId, model, effort}` stores what a terminal agent starts with.
-/// The desktop checks the values against the provider's own list first.
+/// `session.configure {sessionId, model?, effort?, runner?}` stores what a terminal agent
+/// starts with and how Century launches it. Omitted fields keep their existing value.
 pub(super) fn configure(db: &Connection, p: &Value) -> Result<Value> {
     let id = required(p, "sessionId", 160)?;
-    by_id(db, SESSIONS, id)?;
-    let model = p.get("model").and_then(Value::as_str).unwrap_or("").trim();
-    let effort = p.get("effort").and_then(Value::as_str).unwrap_or("").trim();
-    if !launch_token(model) || !launch_token(effort) {
+    let existing = by_id(db, SESSIONS, id)?;
+    let model = match p.get("model") {
+        Some(v) => v.as_str().unwrap_or("").trim().to_owned(),
+        None => existing["model"].as_str().unwrap_or("").to_owned(),
+    };
+    let effort = match p.get("effort") {
+        Some(v) => v.as_str().unwrap_or("").trim().to_owned(),
+        None => existing["effort"].as_str().unwrap_or("").to_owned(),
+    };
+    let runner = match p.get("runner") {
+        Some(v) => v.as_str().unwrap_or("").trim().to_owned(),
+        None => existing["runner"].as_str().unwrap_or("").to_owned(),
+    };
+    if !launch_token(&model) || !launch_token(&effort) {
         return Err("Choose a model and effort from the provider's list.".into());
     }
+    if !matches!(runner.as_str(), "" | "in_app" | "native" | "external") {
+        return Err("Unsupported session runner.".into());
+    }
     db.execute(
-        "INSERT INTO session_settings(session_id,model,effort) VALUES(?1,?2,?3)
-         ON CONFLICT(session_id) DO UPDATE SET model=?2,effort=?3",
-        params![id, model, effort],
+        "INSERT INTO session_settings(session_id,model,effort,runner) VALUES(?1,?2,?3,?4)
+         ON CONFLICT(session_id) DO UPDATE SET model=?2,effort=?3,runner=?4",
+        params![id, model, effort, runner],
     )?;
     by_id(db, SESSIONS, id)
 }

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { threadRows, isInApp } from "../ui/views.js";
+import { threadRows, isInApp, isNative } from "../ui/views.js";
 
 const sessions = [
   {id: "codex", workspaceId: "w", provider: "Codex", name: "Cody", mode: "managed", status: "ready", locator: ""},
-  {id: "claude", workspaceId: "w", provider: "Claude", name: "Cave", mode: "linked", status: "connected", locator: "Claude · in Century · D:/shop"},
-  {id: "native", workspaceId: "w", provider: "Grok", name: "Gro", mode: "linked", status: "connected", locator: "Grok terminal · D:/shop"},
-  {id: "agy", workspaceId: "w", provider: "Agy", name: "Mate", mode: "linked", status: "unknown", locator: "Agy · D:/shop"},
+  {id: "claude", workspaceId: "w", provider: "Claude", name: "Cave", mode: "linked", status: "connected", runner: "in_app", locator: "Claude · in Century · D:/shop"},
+  {id: "native", workspaceId: "w", provider: "Grok", name: "Gro", mode: "linked", status: "connected", runner: "native", locator: "Grok terminal · D:/shop"},
+  {id: "agy", workspaceId: "w", provider: "Agy", name: "Mate", mode: "linked", status: "unknown", runner: "external", locator: "Agy · in Century folder · D:/shop"},
 ];
 const task = {id: "t", workspaceId: "w", title: "Intro", stage: "open"};
 const participants = sessions.map(s => ({taskId: "t", sessionId: s.id}));
@@ -15,6 +15,10 @@ const post = (id, kind, extra = {}) => ({id, taskId: "t", author: "You", kind, b
 
 assert.equal(isInApp(sessions[1]), true);
 assert.equal(isInApp(sessions[2]), false);
+assert.equal(isInApp(sessions[3]), false, "External runner with 'in Century' text must not be treated as in-app");
+assert.equal(isNative(sessions[2]), true);
+assert.equal(isNative(sessions[3]), false);
+assert.equal(isInApp({locator: "Claude · in Century · D:/legacy"}), true, "Legacy rows without runner still resolve");
 
 // A note to everyone: Codex only gets it in its inbox; the in-app agent is on call;
 // a tracked session is not run by Century.

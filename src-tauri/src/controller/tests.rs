@@ -124,3 +124,119 @@ fn a_group_question_anchors_approval_to_its_card_across_session_focus_changes() 
     assert_eq!(approval("8")["taskId"], focus["id"]);
     finish(&handoff);
 }
+
+#[test]
+fn snapshot_derives_in_app_status_and_respects_explicit_runner() {
+    let folder = tempfile::tempdir().unwrap();
+    let db = folder.path().join("board.sqlite3");
+    let store = Store::open(&db).unwrap();
+    let ws = store
+        .apply("workspace.create", json!({"name":"Shop","path":folder.path()}))
+        .unwrap();
+    let controller = Controller::new(store.clone(), db, Arc::new(|| {})).unwrap();
+
+    // An external session whose locator happens to mention "in Century" stays external.
+    let ext = controller
+        .dispatch(
+            "session.create",
+            json!({
+                "workspaceId": ws["id"],
+                "provider": "Claude",
+                "mode": "linked",
+                "name": "External",
+                "locator": "VS Code · running in Century folder",
+            }),
+        )
+        .unwrap();
+    assert_eq!(ext["runner"], "external");
+    assert!(!is_in_app(&ext));
+    assert!(controller
+        .dispatch("terminal.open", json!({"taskId": format!("session:{}", field(&ext, "id").unwrap()), "cols": 80, "rows": 24}))
+        .is_err());
+
+    // An in-app session whose ConPTY terminal is not currently open reports "stopped", not "connected" or "unknown".
+    let in_app = store
+        .apply(
+            "session.create",
+            json!({
+                "workspaceId": ws["id"],
+                "provider": "Claude",
+                "mode": "linked",
+                "name": "InApp",
+                "locator": "Claude · in Century · C:/shop",
+            }),
+        )
+        .unwrap();
+    store
+        .apply(
+            "session.configure",
+            json!({"sessionId": in_app["id"], "runner": "in_app"}),
+        )
+        .unwrap();
+    store
+        .apply(
+            "session.status",
+            json!({"sessionId": in_app["id"], "runId": in_app["runId"], "status": "connected"}),
+        )
+        .unwrap();
+
+    let snap = controller.dispatch("snapshot", json!({})).unwrap();
+    let sessions = snap["sessions"].as_array().unwrap();
+    let in_app_row = sessions.iter().find(|s| s["id"] == in_app["id"]).unwrap();
+    let ext_row = sessions.iter().find(|s| s["id"] == ext["id"]).unwrap();
+    assert_eq!(in_app_row["status"], "stopped");
+    assert_eq!(ext_row["status"], "unknown");
+}
+
+#[test]
+fn failed_session_create_rolls_back_git_worktree_and_branch() {
+    if std::process::Command::new("git").arg("--version").output().is_err() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("shop");
+    std::fs::create_dir(&repo).unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).trim().to_owned()
+    };
+    git(&["init", "-q"]);
+    std::fs::write(repo.join("README.md"), "hi\n").unwrap();
+    git(&["add", "."]);
+    git(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"]);
+
+    let db = dir.path().join("board.sqlite3");
+    let store = Store::open(&db).unwrap();
+    let ws = store
+        .apply("workspace.create", json!({"name":"Shop","path":&repo}))
+        .unwrap();
+    let controller = Controller::new(store, db, Arc::new(|| {})).unwrap();
+
+    // Pass an invalid taskId so session.create fails AFTER worktree::create would run.
+    let err = controller.dispatch(
+        "session.create",
+        json!({
+            "workspaceId": ws["id"],
+            "provider": "Codex",
+            "mode": "managed",
+            "name": "RollbackTest",
+            "taskId": "non-existent-task-id",
+            "worktree": true,
+        }),
+    );
+    assert!(err.is_err());
+
+    let trees_dir = dir.path().join("shop.century-worktrees");
+    let remaining: Vec<_> = std::fs::read_dir(&trees_dir)
+        .map(|rd| rd.filter_map(Result::ok).collect())
+        .unwrap_or_default();
+    assert!(remaining.is_empty(), "worktree folder should be rolled back on error: {remaining:?}");
+    let branches = git(&["branch", "--list", "century/*"]);
+    assert!(branches.is_empty(), "worktree branch should be deleted on error: {branches}");
+}

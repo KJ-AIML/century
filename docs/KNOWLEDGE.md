@@ -27,7 +27,7 @@ Century is a local-first Windows desktop command center for coordinating paralle
 ## 2. Build & Verification Commands (Windows)
 
 ```powershell
-# Rust unit tests (69 tests)
+# Rust unit tests (72 tests)
 cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
 
 # Release build -> outputs src-tauri/target/release/Century.exe and century-board.exe
@@ -80,8 +80,11 @@ These rules come directly from user feedback and two rounds of blind first-time 
    - Default UI language is English (`en`), with an explicit `English / ไทย` toggle in Settings. Default local profile name is neutral (`You`), never hardcoded personal names.
 6. **Agent launch safety (`native_console.rs`, `controller/models.rs`)**:
    - Command lines for native and in-app agents contain only fixed text. The owner's words travel on the board (first message = a board question), never on the command line.
-   - Model and effort come from the provider's own list (`session.models`), are checked in the controller and again as safe tokens in the launcher.
+   - Model and effort come from the provider's own list (`session.models`), are checked in the controller and again as safe tokens in the launcher. Failed or empty CLI model lookups must NOT be cached permanently (`models.rs` verifies exit status + stderr; UI offers one-click Retry).
    - Never inject keystrokes into an agent terminal to "wake" it: an Enter could approve a pending permission prompt. Agents stay on call by waiting on the board instead.
+   - Explicit `runner` (`in_app | native | external`) is persisted in `session_settings` (with legacy ` · in Century · ` fallback) so external locator text can never misclassify a session as in-app, and `snapshot` derives live `"connected"` / `"stopped"` status for `in_app` sessions from `terminalTasks`.
+   - Creating a git worktree rolls back (`worktree::remove`) automatically if `session.create` / setup fails, leaving zero orphan branches or folders.
+   - `@mention` addressing and `note -> question` conversion use `mentionedSessions()` (longest-first word-boundary matching, skipping code spans and e-mails) so prefix names like `@Claude` vs `@Claude 2` never collide.
 7. **Sessions are soft-deleted** (`deleted_sessions`): they leave every roster and lookup but keep posts, logs, approvals and usage. A deleted session's posts render with a "Deleted" tag. Worktrees stay on disk.
 8. **Chat text follows the Text size setting** (`--reader-size` / `--type-reading`); never hard-code a body font size in the thread.
 9. **PowerShell 5.1 Compatibility**:

@@ -28,6 +28,7 @@ import {
   startupError,
   TUNABLE,
   tuningOptions,
+  mentionedSessions,
 } from "./views.js";
 import { dialogContent, searchRows } from "./dialogs.js";
 import { fillOriginal, isReader, readingSize, readingSizeOptions } from "./reader.js";
@@ -592,10 +593,12 @@ function closeSheet() {
   state.taskId = "";
   state.threadFor = "";
 }
-// Models and efforts each provider offers, fetched once from its CLI.
+// Models and efforts each provider offers, fetched once from its CLI (retryable on error).
 const catalogLoads = new Map();
-function loadCatalog(provider) {
-  if (state.modelCatalog[provider] || catalogLoads.has(provider)) return catalogLoads.get(provider);
+function loadCatalog(provider, { retry = false } = {}) {
+  if (catalogLoads.has(provider)) return catalogLoads.get(provider);
+  if (state.modelCatalog[provider] && !(retry && state.modelCatalog[provider].error)) return;
+  if (retry) delete state.modelCatalog[provider];
   const load = invoke("session.models", {provider})
     .then(result => { state.modelCatalog[provider] = result; })
     .catch(err => { state.modelCatalog[provider] = {error: "Could not list " + provider + " models: " + detailError(err)}; })
@@ -603,18 +606,36 @@ function loadCatalog(provider) {
   catalogLoads.set(provider, load);
   return load;
 }
-// New session: show Model and Effort for Claude, Grok and Agy, filled from their own lists.
-function fillSessionTuning() {
+// New session: show Model and Effort for Claude, Grok and Agy, filled from their own lists,
+// and keep the "In Century" submit label aligned with the selected provider.
+function fillSessionTuning({ retryError = false } = {}) {
   const form = document.querySelector('#modal form[data-form="session"]');
-  const row = form?.querySelector(".session-tuning");
+  if (!form) return;
+  const provider = form.elements.provider?.value || "";
+  if (form.dataset.mode === "managed") {
+    const submit = form.querySelector('.modal-foot button[type="submit"], button.primary[type="submit"]');
+    if (submit && provider) submit.textContent = "Start " + provider;
+  }
+  const row = form.querySelector(".session-tuning");
   if (!row) return;
-  const provider = form.elements.provider?.value;
   const show = TUNABLE.includes(provider) && form.dataset.mode !== "linked";
   row.hidden = !show;
   if (!show) return;
+  const errBox = row.querySelector(".session-tuning-error");
   const catalog = state.modelCatalog[provider];
-  if (!catalog) { row.dataset.state = "loading"; loadCatalog(provider); return; }
+  if (!catalog || (retryError && catalog.error)) {
+    row.dataset.state = "loading";
+    if (errBox) { errBox.hidden = true; errBox.innerHTML = ""; }
+    loadCatalog(provider, { retry: retryError });
+    return;
+  }
   row.dataset.state = catalog.error ? "error" : "ready";
+  if (errBox) {
+    errBox.hidden = !catalog.error;
+    errBox.innerHTML = catalog.error
+      ? `<span>${esc(catalog.error)}</span> <button type="button" class="text-button" data-act="retry-models" data-id="${esc(provider)}">Retry</button>`
+      : "";
+  }
   const keep = (name) => form.elements[name].dataset.provider === provider ? form.elements[name].value : "";
   for (const [name, rows] of [["model", catalog.models], ["effort", catalog.efforts]]) {
     const select = form.elements[name], value = keep(name);
@@ -623,7 +644,7 @@ function fillSessionTuning() {
   }
 }
 document.addEventListener("change", (e) => {
-  if (e.target.matches?.('#modal form[data-form="session"] select[name="provider"]')) fillSessionTuning();
+  if (e.target.matches?.('#modal form[data-form="session"] select[name="provider"]')) fillSessionTuning({ retryError: true });
 });
 function openDialog(d) {
   closeSessionMenu();
@@ -1111,6 +1132,14 @@ async function act(button) {
     }
     return;
   }
+  if (action === "retry-models") {
+    if (id) {
+      loadCatalog(id, { retry: true });
+      paint();
+      fillSessionTuning();
+    }
+    return;
+  }
   if (action === "open-session-terminal") {
     const x = state.data.sessions.find((y) => y.id === id);
     if (x) await openTaskTerminal({taskId:"session:"+x.id,title:x.name,workspaceName:state.data.workspaces.find(w=>w.id===x.workspaceId)?.name,invoke,onError:showError});
@@ -1590,8 +1619,8 @@ document.addEventListener("submit", (e) => {
         // An @mention asks: a note that mentions a session goes out as a question,
         // so mentioned agents get a turn instead of only an inbox entry.
         const workspaceId = state.data.tasks.find(t => t.id === taskId)?.workspaceId;
-        const mentioned = !replyTo && p.kind === "note" && state.data.sessions.some(x =>
-          x.workspaceId === workspaceId && x.name && p.body.includes("@" + x.name));
+        const wsSessions = state.data.sessions.filter(x => x.workspaceId === workspaceId && x.name);
+        const mentioned = !replyTo && p.kind === "note" && mentionedSessions(p.body, wsSessions).length > 0;
         if (mentioned) p.kind = "question";
         await invoke("message.post", p);
         const key = draftKey(taskId, replyTo);
@@ -1845,16 +1874,14 @@ const shortcuts=connectComposerShortcuts({
   onMention:(_id,el)=>{
     const select=el.form?.elements.recipientId;
     if(!select)return;
-    const ids=[...select.options].map(o=>o.value).filter(Boolean);
-    const named=ids.filter(id=>{
-      const name=state.data.sessions.find(x=>x.id===id)?.name;
-      return name && el.value.includes("@"+name);
-    });
-    const next=named.length===1?named[0]:"";
+    const ids=new Set([...select.options].map(o=>o.value).filter(Boolean));
+    const eligible=state.data.sessions.filter(x=>ids.has(x.id));
+    const named=mentionedSessions(el.value,eligible);
+    const next=named.length===1?named[0].id:"";
     if(select.value!==next){select.value=next;select.dispatchEvent(new Event("change",{bubbles:true}));}
     // Remember that a mention chose the recipient, so the next post starts from everyone again.
     (state.mentionAddressed ||= new Set()).add(el.form.dataset.task);
-    announce(named.length===1?"Addressed to "+state.data.sessions.find(x=>x.id===next).name+".":"Addressed to everyone on the card.");
+    announce(named.length===1?"Addressed to "+named[0].name+".":"Addressed to everyone on the card.");
   },
   isAvailable:action=>{
     const project=workspace(state);

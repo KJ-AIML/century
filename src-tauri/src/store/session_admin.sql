@@ -14,10 +14,11 @@ CREATE TABLE IF NOT EXISTS session_worktrees (
     created_at INTEGER NOT NULL
 );
 
--- Model and reasoning effort a terminal agent (Claude, Grok, Agy) starts with.
--- Empty means the provider's own default.
+-- Model, reasoning effort, and launch runner ('in_app' | 'native' | 'external')
+-- for a terminal agent. Empty means the provider's own default / legacy row.
 CREATE TABLE IF NOT EXISTS session_settings (
     session_id TEXT PRIMARY KEY REFERENCES sessions(id),
     model TEXT NOT NULL DEFAULT '',
-    effort TEXT NOT NULL DEFAULT ''
+    effort TEXT NOT NULL DEFAULT '',
+    runner TEXT NOT NULL DEFAULT ''
 );

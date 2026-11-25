@@ -29,7 +29,8 @@ const SESSIONS: &str = "SELECT * FROM (SELECT id,workspace_id AS workspaceId,nam
     (SELECT path FROM session_worktrees w WHERE w.session_id=sessions.id) AS worktree,
     (SELECT branch FROM session_worktrees w WHERE w.session_id=sessions.id) AS branch,
     (SELECT model FROM session_settings c WHERE c.session_id=sessions.id) AS model,
-    (SELECT effort FROM session_settings c WHERE c.session_id=sessions.id) AS effort FROM sessions
+    (SELECT effort FROM session_settings c WHERE c.session_id=sessions.id) AS effort,
+    (SELECT runner FROM session_settings c WHERE c.session_id=sessions.id) AS runner FROM sessions
     WHERE id NOT IN (SELECT session_id FROM deleted_sessions))";
 const TASKS: &str =
     "SELECT id,workspace_id AS workspaceId,title,goal,stage,updated_at AS updatedAt FROM tasks";

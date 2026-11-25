@@ -128,11 +128,17 @@ fn a_session_stores_a_safe_model_and_effort() {
     let s = managed(&store, &ws, "Agent");
     assert!(s["model"].is_null() && s["effort"].is_null());
     let row = store
-        .apply("session.configure", json!({"sessionId":s["id"],"model":"gemini-4-neon-high","effort":"xhigh"}))
+        .apply("session.configure", json!({"sessionId":s["id"],"model":"gemini-4-neon-high","effort":"xhigh","runner":"in_app"}))
         .unwrap();
-    assert_eq!((row["model"].as_str(), row["effort"].as_str()), (Some("gemini-4-neon-high"), Some("xhigh")));
+    assert_eq!(
+        (row["model"].as_str(), row["effort"].as_str(), row["runner"].as_str()),
+        (Some("gemini-4-neon-high"), Some("xhigh"), Some("in_app"))
+    );
+    // Clearing model & effort keeps the explicit runner intact.
     let row = store.apply("session.configure", json!({"sessionId":s["id"],"model":"","effort":""})).unwrap();
     assert_eq!(row["model"], "", "empty returns to the provider default");
+    assert_eq!(row["runner"], "in_app", "omitted runner keeps its saved value");
+    assert!(store.apply("session.configure", json!({"sessionId":s["id"],"runner":"bogus"})).is_err());
     for bad in ["opus --dangerously-skip-permissions", "a\"b", "x y", "$(whoami)"] {
         assert!(store.apply("session.configure", json!({"sessionId":s["id"],"model":bad})).is_err(), "{bad}");
     }

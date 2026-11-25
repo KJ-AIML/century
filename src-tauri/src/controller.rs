@@ -9,8 +9,17 @@ fn tuning(session: &Value) -> crate::native_console::Tuning {
     }
 }
 
-/// Marks a session whose agent CLI runs in Century's own terminal (in its locator).
+/// Marks a legacy session whose agent CLI runs in Century's own terminal (in its locator).
 const IN_APP: &str = "in Century";
+const IN_APP_DELIMITED: &str = " · in Century · ";
+
+fn is_in_app(session: &Value) -> bool {
+    match session["runner"].as_str().unwrap_or("") {
+        "in_app" => true,
+        "native" | "external" => false,
+        _ => session["locator"].as_str().unwrap_or("").contains(IN_APP_DELIMITED),
+    }
+}
 #[cfg(test)]
 mod tests;
 use crate::runtime::{RunEvent, Runtime, Sink, SubmitError};
@@ -179,7 +188,20 @@ impl Controller {
             }
             "snapshot" => {
                 let mut data = self.store.apply(op, p)?;
-                data["terminalTasks"] = json!(self.terminals.active_tasks());
+                let active_terms = self.terminals.active_tasks();
+                // Derive live status for in-app ConPTY sessions from the active terminal registry
+                // so restarted apps and closed tabs never display stale "connected" or "unknown".
+                if let Some(sessions) = data["sessions"].as_array_mut() {
+                    for session in sessions.iter_mut() {
+                        if is_in_app(session) {
+                            let live = session["id"].as_str().is_some_and(|id| {
+                                active_terms.iter().any(|k| k == &format!("session:{id}"))
+                            });
+                            session["status"] = json!(if live { "connected" } else { "stopped" });
+                        }
+                    }
+                }
+                data["terminalTasks"] = json!(active_terms);
                 data["appVersion"] = json!(env!("CARGO_PKG_VERSION"));
                 data["installedTools"] = json!(crate::store::local_usage::detect_tools());
                 return Ok(data);
@@ -309,9 +331,7 @@ impl Controller {
                 models::check(field(&session, "provider")?, model, effort)?;
                 let row = self.store.apply(op, json!({"sessionId": id, "model": model, "effort": effort}))?;
                 // An agent in Century's terminal restarts on the new model when asked.
-                if p["restart"].as_bool().unwrap_or(false)
-                    && session["locator"].as_str().unwrap_or("").contains(IN_APP)
-                {
+                if p["restart"].as_bool().unwrap_or(false) && is_in_app(&session) {
                     self.terminals.close_key(&format!("session:{id}"));
                     self.open_in_app(id, None)?;
                 }
@@ -472,8 +492,9 @@ impl Controller {
         let effort = p["effort"].as_str().unwrap_or("").trim();
         models::check(provider, model, effort)?;
         // Optional: run this session on its own branch in its own git worktree.
+        let repo_root = path.clone();
         let own_worktree = if p["worktree"].as_bool().unwrap_or(false) {
-            let repo = path
+            let repo = repo_root
                 .as_ref()
                 .ok_or("Only a Codex or native terminal session can have its own worktree.")?;
             let stamp = std::time::SystemTime::now()
@@ -497,27 +518,53 @@ impl Controller {
                 });
             }
         }
-        let session = self.store.apply("session.create", record)?;
+        let runner = if in_app {
+            "in_app"
+        } else if start_terminal {
+            "native"
+        } else if mode == "linked" {
+            "external"
+        } else {
+            ""
+        };
+        let setup_res: Result<(Value, crate::native_console::Tuning), String> = (|| {
+            let session = self.store.apply("session.create", record)?;
+            let id = field(&session, "id")?;
+            let tune = if model.is_empty() && effort.is_empty() && runner.is_empty() {
+                tuning(&session)
+            } else {
+                let mut cfg = json!({"sessionId": id, "model": model, "effort": effort});
+                if !runner.is_empty() {
+                    cfg["runner"] = json!(runner);
+                }
+                tuning(&self.store.apply("session.configure", cfg)?)
+            };
+            if let Some((tree, branch)) = &own_worktree {
+                self.store.apply(
+                    "session.worktree",
+                    json!({"sessionId": id, "path": tree.to_string_lossy(), "branch": branch}),
+                )?;
+            }
+            if let Some(text) = first {
+                self.store.apply(
+                    "message.post",
+                    json!({"taskId": field(p, "taskId")?, "author": "You", "recipientId": id,
+                        "kind": "question", "body": text}),
+                )?;
+            }
+            Ok((session, tune))
+        })();
+        let (session, tune) = match setup_res {
+            Ok(pair) => pair,
+            Err(err) => {
+                if let (Some(repo), Some((tree, branch))) = (repo_root.as_ref(), own_worktree.as_ref()) {
+                    worktree::remove(repo, tree, branch);
+                }
+                return Err(err);
+            }
+        };
         let id = field(&session, "id")?;
         let run = field(&session, "runId")?;
-        let tune = if model.is_empty() && effort.is_empty() {
-            tuning(&session)
-        } else {
-            tuning(&self.store.apply("session.configure", json!({"sessionId": id, "model": model, "effort": effort}))?)
-        };
-        if let Some((tree, branch)) = &own_worktree {
-            self.store.apply(
-                "session.worktree",
-                json!({"sessionId": id, "path": tree.to_string_lossy(), "branch": branch}),
-            )?;
-        }
-        if let Some(text) = first {
-            self.store.apply(
-                "message.post",
-                json!({"taskId": field(p, "taskId")?, "author": "You", "recipientId": id,
-                    "kind": "question", "body": text}),
-            )?;
-        }
         // Stay on call: the agent reads its inbox and keeps waiting on the board. In-app
         // agents always do; a separate terminal does when asked or when it has a first message.
         let on_call = in_app || first.is_some() || p["onCall"].as_bool().unwrap_or(false);
@@ -553,7 +600,7 @@ impl Controller {
     fn reopen_session(&self, p: &Value) -> Reply {
         let id = field(p, "sessionId")?;
         let session = self.store.apply("session.get", json!({"sessionId": id}))?;
-        if session["locator"].as_str().unwrap_or("").contains(IN_APP) {
+        if is_in_app(&session) {
             self.open_in_app(id, None)?;
             return self.store.apply("session.get", json!({"sessionId": id}));
         }
@@ -681,7 +728,7 @@ impl Controller {
 
     fn open_in_app(&self, session_id: &str, size: Option<crate::terminal::Dimensions>) -> Reply {
         let session = self.store.apply("session.get", json!({"sessionId": session_id}))?;
-        if !session["locator"].as_str().unwrap_or("").contains(IN_APP) {
+        if !is_in_app(&session) {
             return Err("This session runs outside Century. Use Reopen terminal.".into());
         }
         let exe = crate::store::local_usage::find_native_executable(field(&session, "provider")?)?;

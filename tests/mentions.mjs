@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { threadRows } from "../ui/views.js";
+import { threadRows, mentionedSessions } from "../ui/views.js";
 import { composerMatches, composerInsertion, composerToken } from "../ui/composer-shortcuts.js";
 
 const sessions = [
@@ -40,4 +40,15 @@ assert.deepEqual(found.items.map(x => x.kind), ["person", "file"]);
 const insert = composerInsertion("Hi @cl", token, people[0]);
 assert.equal(insert.text, "@Claude · Backend ");
 assert.equal(insert.caret, 3 + insert.text.length);
+
+// Prefix collision regression: "@Claude 2" must match only "Claude 2", never "Claude".
+const prefixTeam = [
+  {id: "c1", name: "Claude"},
+  {id: "c2", name: "Claude 2"},
+  {id: "cx", name: "Codex"},
+];
+assert.deepEqual(mentionedSessions("Hey @Claude 2 please review", prefixTeam).map(x => x.id), ["c2"]);
+assert.deepEqual(mentionedSessions("Hey @Claude and @Claude 2", prefixTeam).map(x => x.id), ["c1", "c2"]);
+assert.deepEqual(mentionedSessions("Mail ops@Claude.dev or run `@Claude test`", prefixTeam).map(x => x.id), []);
+assert.deepEqual(mentionedSessions("```\n@Codex inside fence\n```", prefixTeam).map(x => x.id), []);
 console.log("mentions ok");

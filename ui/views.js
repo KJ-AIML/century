@@ -120,10 +120,11 @@ export function tuningOptions(rows, selected) {
 function modelConfig(s, session, inApp, live) {
   if (!TUNABLE.includes(session.provider)) return "";
   const catalog = s.modelCatalog?.[session.provider];
-  const runsHere = inApp || String(session.locator || "").includes(" terminal · ");
+  const runsHere = inApp || isNative(session);
   if (!runsHere) return "";
   if (!catalog) return '<div class="model-config is-loading">' + icon("refresh", 14) + "<span>Loading " + esc(session.provider) + " models…</span></div>";
-  if (catalog.error) return '<div class="model-config is-loading">' + icon("alert", 14) + "<span>" + esc(catalog.error) + "</span></div>";
+  if (catalog.error) return '<div class="model-config is-loading">' + icon("alert", 14) + "<span>" + esc(catalog.error) + "</span>" +
+    btn("Retry", "retry-models", {id: session.provider, cls: "text-button", glyph: "refresh"}) + "</div>";
   const restart = inApp && live;
   return '<form class="model-config" data-form="session-model" data-id="' + esc(session.id) + '" data-restart="' + restart + '">' +
     '<label><span>Model</span><select name="model">' + tuningOptions(catalog.models, session.model || "") + "</select></label>" +
@@ -134,8 +135,12 @@ function modelConfig(s, session, inApp, live) {
       : inApp ? "Used the next time its terminal starts." : "Used the next time you reopen its terminal.") + "</small></form>";
 }
 
-/** A session whose agent CLI runs in Century's own terminal (see controller IN_APP). */
-export const isInApp = (session) => String(session?.locator || "").includes(" · in Century · ");
+/** A session whose agent CLI runs in Century's own terminal (preferring explicit runner, with legacy locator fallback). */
+export const isInApp = (session) =>
+  session?.runner === "in_app" || (!session?.runner && String(session?.locator || "").includes(" · in Century · "));
+/** A session launched by Century in its own separate native terminal window. */
+export const isNative = (session) =>
+  session?.runner === "native" || (!session?.runner && String(session?.locator || "").includes(" terminal · "));
 const namedTask = (s, id) => s.data.tasks.find((x) => x.id === id);
 export const requests = (s) => {
   const sample = !isGlobal(s) && Boolean(workspace(s)?.sample);
@@ -775,6 +780,27 @@ function chatAvatar(from, message) {
   const gone = message.sessionId ? " is-deleted" : "";
   return '<span class="human-initial chat-avatar' + gone + '" aria-hidden="true">' + esc(name.charAt(0).toUpperCase()) + "</span>";
 }
+// Extract @mentioned sessions from plain post text using longest-first word-boundary matching,
+// ignoring e-mail addresses and code spans so "@Claude 2" never falsely matches "@Claude".
+export function mentionedSessions(body, list = []) {
+  const text = String(body || "");
+  const people = (list || []).filter(x => x && x.name).sort((a, b) => b.name.length - a.name.length);
+  if (!text || !people.length) return [];
+  const stripped = text.replace(/```[\s\S]*?```/g, " ").replace(/`[^`\n]*`/g, " ");
+  const quote = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const byName = new Map(people.map(p => [p.name, p]));
+  const re = new RegExp("(^|[^\\w@])@(" + people.map(p => quote(p.name)).join("|") + ")(?![\\w])", "g");
+  const seen = new Set(), found = [];
+  let match;
+  while ((match = re.exec(stripped))) {
+    const person = byName.get(match[2]);
+    if (person && !seen.has(person.id)) {
+      seen.add(person.id);
+      found.push(person);
+    }
+  }
+  return found;
+}
 // Turn @Name in rendered post HTML into mention chips. Only text outside tags,
 // code and pre blocks changes. Session chips open the session (and its menu).
 function mentionPattern(s, t) {
@@ -812,7 +838,7 @@ function deliveryLine(s, t, message) {
   const state = person => {
     if (person.mode === "managed") return wakes ? ["gets a turn", "ok"] : ["inbox only (note)", "warn"];
     if (isInApp(person)) return live.has("session:" + person.id) ? ["on call", "ok"] : ["terminal not running", "warn"];
-    if (String(person.locator || "").includes(" terminal · ")) return ["own terminal · answers if on call", "maybe"];
+    if (isNative(person)) return ["own terminal · answers if on call", "maybe"];
     return ["tracked · not run by Century", "warn"];
   };
   return '<div class="delivery-line" aria-label="Delivery">' + targets.map(person => {

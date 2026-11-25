@@ -69,6 +69,16 @@ pub(super) fn create(repo: &Path, label: &str) -> Result<(PathBuf, String), Stri
     Ok((path, branch))
 }
 
+/// Best-effort rollback when session creation fails after creating a worktree.
+pub(super) fn remove(repo: &Path, path: &Path, branch: &str) {
+    let target = path.to_string_lossy().into_owned();
+    if git(repo, &["worktree", "remove", "--force", &target]).is_err() && path.exists() {
+        let _ = std::fs::remove_dir_all(path);
+        let _ = git(repo, &["worktree", "prune"]);
+    }
+    let _ = git(repo, &["branch", "-D", branch]);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,5 +114,9 @@ mod tests {
         assert!(path.join("README.md").is_file());
         assert_eq!(git(&path, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap(), branch);
         assert!(create(&repo, "claude-lead-1").unwrap_err().contains("already exists"));
+        // Rollback removes both the worktree directory and its branch cleanly.
+        remove(&repo, &path, &branch);
+        assert!(!path.exists(), "removed worktree directory should be gone");
+        assert!(git(&repo, &["rev-parse", "--verify", &branch]).is_err(), "removed branch should be gone");
     }
 }

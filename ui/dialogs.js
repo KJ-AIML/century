@@ -351,7 +351,8 @@ export function dialogContent(s) {
           ? '<div class="session-tuning" hidden>' +
             field("Model", '<select name="model"><option value="">Provider default</option></select>') +
             field("Effort", '<select name="effort"><option value="">Provider default</option></select>') +
-            '<p class="field-note session-tuning-note">Claude, Grok and Agy start on this model and effort. Change it later on the session page.</p></div>' +
+            '<p class="field-note session-tuning-note">Claude, Grok and Agy start on this model and effort. Change it later on the session page.</p>' +
+            '<div class="field-note session-tuning-error" hidden></div></div>' +
             field(
               "First message (optional)",
               '<textarea name="firstMessage" rows="3" maxlength="12000" data-draft="new-session-first" placeholder="What should this session start on? Needs a task."></textarea>',
@@ -378,7 +379,7 @@ export function dialogContent(s) {
               ? "Open terminal"
               : type === "sample"
                 ? "Create sample session"
-                : "Start Codex",
+                : "Start " + (list.includes(s.defaultProvider) ? s.defaultProvider : list[0] || "session"),
         ) +
         "</form>",
     );
