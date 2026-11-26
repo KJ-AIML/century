@@ -33,8 +33,8 @@
 .portfolio-person .light { width: 5px; height: 5px; }
 .portfolio-person .avatar.tiny { width: 19px; height: 19px; border-radius: 50%; }
 .portfolio-no-sessions { color: var(--muted); font-size: 12px; padding-block: 4px; }
-.portfolio-request { padding: 12px; border-bottom: 1px solid var(--desk-edge, var(--line)); border-radius: 10px; }
-.portfolio-request:first-of-type { background: var(--desk-mist, var(--surface)); border-bottom-color: transparent; margin-bottom: 4px; }
+.portfolio-request { padding: 12px 14px; border: 1px solid var(--desk-edge, var(--line)); border-radius: 10px; background: var(--desk-well, var(--desk-mist, var(--inset))); }
+.portfolio-request + .portfolio-request { margin-top: 10px; }
 .portfolio-request-top { align-items: center; color: var(--muted); font-size: 11px; }
 .portfolio-request-kind { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; padding: 2px 8px; border-radius: 6px; background: var(--pill-neutral-bg); color: var(--pill-neutral-ink); }
 .portfolio-request-kind.approval { color: var(--pill-violet-ink); background: var(--pill-violet-bg); }
@@ -68,8 +68,8 @@
 .portfolio-form-context dd { margin: 0; overflow-wrap: anywhere; font-weight: 540; }
 .portfolio-question { margin: 0 0 14px; font-size: 17px; line-height: 1.45; overflow-wrap: anywhere; }
 .portfolio-form-context + .form-grid { margin-top: 16px; }
-.workspace-questions { padding: 6px 12px; border: 1px solid var(--desk-edge, var(--line)); border-radius: 14px; background: var(--desk-paper, var(--surface)); box-shadow: var(--card-shadow); }
-.workspace-questions .portfolio-request:last-child { border-bottom: 0; }
+.workspace-questions { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--desk-edge, var(--line)); border-radius: 14px; background: var(--desk-paper, var(--surface)); box-shadow: var(--card-shadow); }
+.workspace-questions .portfolio-request + .portfolio-request { margin-top: 0; }
 .kanban.workflow-board { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(170px,1fr); }
 .crumbs .crumb-projects { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); padding: 3px 0; app-region: no-drag; }
 .search-project-name { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }

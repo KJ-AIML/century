@@ -429,6 +429,21 @@
   background: transparent;
   border-top: 1px solid var(--desk-edge, var(--line));
 }
+/* Opaque elevated toast anchored bottom-right so page text never bleeds through */
+.notice {
+  left: auto;
+  right: 22px;
+  bottom: 20px;
+  transform: none;
+  background: color-mix(in srgb, var(--positive) 14%, var(--desk-paper, var(--surface)));
+  border-color: color-mix(in srgb, var(--positive) 45%, var(--desk-edge, var(--line)));
+  box-shadow: var(--shadow-lg, 0 12px 32px rgba(0, 0, 0, 0.35));
+  font-weight: 540;
+}
+.notice.is-error {
+  background: color-mix(in srgb, var(--danger) 14%, var(--desk-paper, var(--surface)));
+  border-color: color-mix(in srgb, var(--danger) 48%, var(--desk-edge, var(--line)));
+}
 .portfolio-request-kind.terminal {
   color: var(--amber);
 }

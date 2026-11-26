@@ -48,6 +48,9 @@
 .ix-ring.quiet::before { display:none; }
 .ix-ring-large { width:43px; height:43px; }
 .ix-ring-large::before { inset:3px; }
+.ix-ring.ix-ring-large.quiet { width:43px; height:43px; background:var(--ix-line); }
+.ix-ring.ix-ring-large.quiet::before { display:block; inset:3px; }
+.ix-ring.ix-ring-large.quiet span { color:var(--muted); font-weight:500; }
 .ix-ring span { font-size:var(--type-label); font-weight:650; font-style:normal; z-index:1; line-height:1; font-variant-numeric:tabular-nums; color:var(--text); }
 .ix-windows { display:grid; gap:14px; margin:16px 0; }
 .ix-window>div:first-child { display:flex; justify-content:space-between; gap:8px; align-items:baseline; font-size:var(--type-label); color:var(--soft); }
@@ -144,6 +147,7 @@
 .ix-total>span { color:var(--soft); font-size:var(--type-ui); }
 .ix-total>strong { font-size:clamp(38px,4.6vw,65px); font-weight:560; letter-spacing:-.075em; line-height:1.07;
   font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.ix-usage:has(> .ix-unreported) .ix-total>strong { font-weight:360; color:var(--muted); letter-spacing:0; }
 .ix-summary-extra { display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:4px; color:var(--ix-quiet); font-size:var(--type-label); }
 .ix-chart-head { margin:20px 0 8px; }
 .ix-chart-head h2 { font-size:var(--type-ui); }

@@ -91,6 +91,7 @@
 .request-from { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; font-size: var(--type-meta); color: var(--muted); }
 .workboard-list { display: grid; gap: 10px; }
 .workboard-list .list-card { display: grid; grid-template-columns: minmax(150px,1fr) minmax(0,1fr); align-items: start; }
+.workboard-list .list-card:not(:has(.board-exchange)) { grid-template-columns: minmax(0,1fr); }
 .workboard-list .board-card-core { grid-column: 1; grid-row: 1/span 2; }
 .workboard-list .board-card-core .stage-name { margin-bottom: 5px; color: var(--muted); font-size: var(--type-meta); }
 .workboard-list .board-exchange { grid-column: 2; margin: 8px; width: auto; border: 1px solid var(--desk-edge, var(--line)); border-radius: 10px; }
