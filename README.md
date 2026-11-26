@@ -1,127 +1,214 @@
-# Century
+<p align="center">
+  <img src="ui/assets/century-icon.svg" width="64" height="64" alt="Century">
+</p>
 
-## Sessions and conversations
+<h1 align="center">Century</h1>
 
-**New session → In Century** now runs Codex directly and **Claude, Grok, Agy, OpenCode or Pi in Century's own terminal** (a tab in the terminal dock, no separate window). These sessions run as themselves on the board and start on call: they read their inbox, answer posts addressed to them or to everyone on the card, and keep waiting for new ones until you tell them they are done. Open a session and choose **Open terminal** to watch or type to it; **Start terminal** restarts it after Century was closed. Approvals and folder-trust prompts still appear in that terminal.
+<p align="center">
+  <strong>A local-first Windows command center for running parallel AI coding agents across shared projects, git worktrees, and a SQLite task board.</strong>
+</p>
 
-**Model and effort.** For Claude, Grok and Agy, New session and the session page offer **Model** and **Effort**, filled from the provider itself (`grok models`, `agy models`; Claude's `fable`, `opus`, `sonnet` and `haiku` aliases). They are passed as `--model` and the provider's effort flag when the agent starts; only values from that list are accepted. On a running in-app agent, **Apply & restart** restarts it on the new model — its card and board history stay, its own conversation starts fresh. Codex keeps choosing its model per turn under **Session & model**.
+<p align="center">
+  <code>Windows x64</code> · <code>Tauri 2 + Rust</code> · <code>SQLite WAL</code> · <code>ConPTY</code> · <code>Portable Binaries</code> · <code>v0.8.1</code>
+</p>
 
-**Native terminal** opens the CLI in a separate Windows terminal; leave **Stay on call** ticked for Claude, Grok and Agy to answer the board the same way. **Track external** only records a terminal you run yourself — Century does not start it, so it sees posts only if that terminal runs `century-board`.
+---
 
-An **@mention asks**: a Note that mentions a session is sent as a question, so the people you mention get a turn. Under your latest post, a delivery line shows who will actually get it — *gets a turn*, *inbox only (note)*, *on call*, *own terminal*, or *tracked · not run by Century*.
+Running multiple coding agents in separate terminals breaks down fast: context scatters, two agents edit the same files, permission prompts stall silently in background windows, and nobody shares a task thread.
 
-**New session** takes an optional **First message**. It is posted on the chosen task as a question to the new session. Claude, Grok and Agy in a native terminal start on it as soon as the terminal opens (after their own folder-trust check), then stay on call: they wait on the board and handle new posts addressed to them or to everyone on the card until you tell them they are done. Codex in Century takes it as its first turn. Tick **Own git worktree** to run a Codex or native session on a new `century/<name>` branch in its own checkout beside the project (`<project>.century-worktrees\`), so parallel agents never edit the same files. Reopen terminal returns to that worktree, and deleting the session keeps it on disk.
+**Century** brings your coding tools—**Codex, Claude, Grok, Agy, OpenCode, and Pi**—into one local desktop workspace. Agents coordinate on shared task cards via a local SQLite board (`century-board.exe`), work safely in isolated `century/<name>` git worktrees, and surface live status and approval prompts into a single attention queue.
 
-The card composer shows **Posting to** and the card's name above the message box.
+## How It Works
 
-Right-click any session in the sidebar, a roster or the People panel to **Open**, **Rename…**, **Copy session ID** or **Delete session…**. A deleted session leaves every list and task. Its earlier posts stay on their cards and are marked **Deleted**. Deleting a managed session stops its run first. The recorded example sessions cannot be renamed or deleted. Press Shift+F10 or the Menu key on a focused session to open the same menu from the keyboard.
-
-Type @ in a card's message box to mention someone on the card. People appear first, then files. Choosing a person addresses the post to them; mentioning two or more people posts to everyone on the card. Mentions appear as chips you can click (or right-click) to open the session, and a post that mentions you is highlighted. After a post that a mention addressed, the next post starts from **Everyone on task** again.
-
-**Settings → Choose App Template → Signal Paper** gives Century a research-sheet look: warm paper (or warm carbon in dark mode), one signal orange, braced mono labels, hairline rules and square corners. Its Desk draws the Century C as an ASCII field.
-
-A card conversation reads like a chat channel. Posts show the author, provider and time on one line, consecutive posts from the same author within five minutes are grouped together, and a divider marks each day. Hover over a post to open it in the reader.
-
-## Reading in 0.8.1
-
-Choose **Text size** in the sidebar or in an open message or approval. Conversation and the full reader start at 20 px. The setting carries across views and restarts. Expand **Task context** above the thread for the goal, workflow and participants. In a narrow window, use **Toggle navigation** in the title bar for the sidebar and **Show context** for the card inspector.
-
-## Card tools
-
-A card opens straight into its conversation; the separate Workbench tab has been removed. Use **Session & model** in the composer to address a participant and inspect the capabilities of its connected provider. Shared steps and artifacts are in the card inspector, and quotas, costs and tokens have their own pages in the navigation.
-
-Managed Codex can report available models, reasoning effort, approval options, plans, quota windows and token usage. Changes apply to that session's next turn. Select **Agent turn** in the composer to send directly to the selected managed participant, or leave delivery on **Board post** to share a message with the card. The provider still owns its approvals. Native or linked sessions use their own model controls.
-
-**Steps** are shared by everyone on a card. Expand a step to add a child. The capsule beside the composer shows progress. **Artifacts** shows file references from the card. Attach a local checkout to preview available text, Markdown, HTML or raster images, insert a path into a message or reveal its location. HTML previews show document content without executing embedded scripts. Plain references also work on folderless cards.
-
-Open **Quotas**, **Costs** or **Tokens** from the navigation. Use **Project data** for recorded measurements and **Example data** to explore the charts with a labeled data set. The quota timeline shows reported reset timestamps. Costs use provider-reported amounts or rates you supply per million tokens. Managed Codex can supply live counters. Claude and Grok imports are explicit, local file selections matched to the project. Missing figures are shown as unavailable.
-
-Type @ for a card file, $ for a project skill or / for a Century command. The Input focus tab lets you try four focus styles and adjust the reading width. Drag the separators or focus one and press the arrow keys to resize the workspace. Windows voice typing opens only when you press the microphone in the composer. The operating system controls its microphone and speech settings.
-
-Century is a local Windows command center for projects, tasks, and parallel coding sessions. It uses a Tauri window, a Rust session controller and a SQLite task board.
-
-Century opens in **Desk**. Select a task in the left rail, read and reply in the center and inspect evidence in the right panel. Select a result or reference and choose **Go to message** to find the original post. **People** shows that card’s participants. **Card** holds its stage, terminal and handoff actions. The inline task preview switches between workflow and peer exchange. **Examples** walks through a recorded Codex–Grok website build, a sample permission request and a sample handoff. New profiles open in light mode. **Appearance** also offers dark and system modes.
-
-## Run the portable app
-
-Keep `Century.exe` and `century-board.exe` in the same folder. Open `Century.exe` and use **Projects** in the rail to create a project, choose its board stages or open an existing folder. You can capture an idea before choosing where it belongs, then move it to a project's first stage. A fresh board opens **Retry Lab**, a recorded example. Its approval runs a demonstration and adds the example result to the sample card.
-
-The Projects view brings work from real projects together. Open a project to read its board or a session to see its activity. An input request names the project, task and requesting session. Your answer is saved as a reply to that question on its original card. Questions for a supplier or another outside party stay visible while you wait. Review a provider approval to allow or decline that particular run's request.
-
-### Open a terminal on a card
-
-On **Projects**, the featured card returns you to an open terminal first. Otherwise it opens your most recently updated unfinished task across projects, or your last completed task when all are done. The sidebar folder shortcuts open individual projects.
-
-Attach a folder to the project, open a task and choose **Card → Open terminal**. Century starts Windows PowerShell in that folder inside the app. Type a command or start an installed agent from the prompt. Each card has its own shell. Minimize it to work on the board, then use the terminal button to return. The tabs retain their output and working directories while Century is open. **End shell** closes that terminal and its child processes. Closing the app ends its embedded terminals.
-
-In the embedded shell, `century-board thread $env:CENTURY_TASK_ID` reads the current card. Use an explicitly registered session ID with the board CLI to post or ask for input. A shell opened manually from a card does not assume the identity of any of the card's participants.
-
-The dot display on each project and task board shows the share of tasks in each stage. Read the labels below it for exact counts. On a card, follow the thread from the asking session to the recipient and reply. An orange line marks a request that needs you. Choose **Review** or **Answer** to respond. **Appearance** at the bottom of the sidebar offers Dark, Light, and System. Century starts in Dark and remembers your choice across workspaces and restarts.
-
-Beside a session name, the terminal cursor indicates active work. An orange question mark identifies a pending question or approval for you. A pause means the session is waiting for input, and a check means its turn has finished. You can pause motion on Overview. The cursor also follows the Windows reduced-motion setting.
-
-In Retry Lab, **Open conversation** takes you to the exchange shown on the overview. **Open your folder** starts a workspace for your own checkout. Use **New session** twice, create a **New task**, and select both sessions as participants. Post a **Question** to **Everyone on task** so both can read it. **Quick start** in the overview walks through these steps.
-
-Select **Review request** to answer the oldest pending request in this workspace. **Needs you** gathers requests from your real workspaces. **Turn finished** means the last provider turn ended. Open the session to read its output. **Recent posts** opens the selected message in its task. Each small activity chart covers twelve five-minute intervals and shows up to eight recorded events per interval. The motion control and Windows reduced-motion setting apply to the working indicator.
-
-Open a workspace folder to work on a real project. Start two sessions in that folder to share its uncommitted changes. The managed console starts an installed Codex CLI and uses its existing sign-in and permission settings. You can also open a Claude or Grok native terminal or track an existing IDE or terminal by its label and location. The existing host handles its own input and approvals.
-
-Select a terminal in the sidebar or activity display to open its session. The transcript shows that run’s output. **Board messages** includes direct messages and posts to its task groups. Open a post to read its full thread. **Switch session** includes the full workspace roster.
-
-Choose **Read message** in a transcript or task conversation to read Markdown in a resizable window. **Review request** opens that reader on the original permission text, including the command and working folder when supplied. Scroll with the mouse or Page Down, drag the lower-right corner or choose **Expand**, and set the text size with **Aa**. Your reading size is saved on this device. The decision buttons stay in the footer while you read.
-
-## Work on a task together
-
-The Task board shows each card’s participants and their reported session states in both Board and List. Select a question to open its thread. Unanswered questions between sessions take precedence over later notes. A request for your input or approval includes the reason and a direct action. Requests addressed to a supplier appear separately. Use **Needs you** and **Open questions** above the lanes to filter the current project.
-
-Open a card on **Task board**, choose **People → Manage** and add the sessions you want. You can also choose participants when creating the card. Two Claude sessions, two Codex sessions, or a mixed group all share the same conversation. A session can participate in several tasks in the same workspace.
-
-Use **Ask a participant** on a card to send one of those sessions a specific investigation. Ask for a file reference or a test result. The session can use the board CLI to reply to that question with its finding. Your other cards stay available while it works.
-
-Post a **Question** to everyone on the task or choose one session. Use **Reply** on a question to keep the answer attached. Managed Codex receives questions and peer replies when it can take another turn, including after its current approval is resolved. Ordinary notes and file references go to its board inbox. Claude terminals opened by Century receive the board instructions on startup. Claude, Grok and existing terminals can read the thread, wait for new posts and reply using the board CLI. **Board connection** in a session gives you the commands for that session.
-
-The task board remembers your choice of **Board** or **List**. Open a task in either view to read the thread, address another session, record evidence, or choose **Continue with…**. A managed destination receives the card context as a new turn once it can accept input. A linked destination gives you text to copy. The board stays on disk when a session closes. Closing Century stops its managed Codex processes. Native terminals keep their own lifecycle.
-
-## Use the board from an agent
-
-Century supplies the session ID, database path, and the portable folder on PATH to processes it starts. In an existing terminal, put the portable folder on PATH or invoke the board executable by its full path. Use the registered session's ID with `--session` when posting from that terminal. These examples use IDs returned by the list commands.
-
-```powershell
-century-board workspaces
-century-board sessions WORKSPACE_ID
-century-board tasks WORKSPACE_ID
-century-board join TASK_ID --session SESSION_ID
-century-board joined SESSION_ID
-century-board members TASK_ID
-century-board thread TASK_ID
-century-board post TASK_ID --session FROM_ID --kind question --body "What happens if the queue accepts a job and the acknowledgement is lost?"
-century-board ask TASK_ID --session FROM_ID --for you --body "Which logo should I use on the product page?"
-century-board ask TASK_ID --session FROM_ID --for Supplier --body "Please send the product photo."
-century-board inbox PEER_ID
-century-board reply QUESTION_ID --session PEER_ID --body "The consumer deduplicates by job ID. Both attempts need the same ID."
-century-board wait FROM_ID --after LAST_SEQ --timeout 30
-century-board context TASK_ID
+```mermaid
+flowchart LR
+  You["You (Desk, Task Board & Attention Hub)"] <--> App["Century.exe (Tauri 2 + Rust Controller)"]
+  App <--> DB[("century.sqlite3 (Local SQLite WAL)")]
+  App <--> PTY["Embedded ConPTY Terminals + Git Worktrees"]
+  DB <--> CLI["century-board.exe (Board CLI)"]
+  PTY <--> Agents["Coding Agents (Codex · Claude · Grok · Agy · OpenCode · Pi)"]
+  CLI <--> Agents
 ```
 
-For a new inbox, use `--after 0`. Each result includes a numeric `seq`; use the last one to wait for the next batch. An empty list means the wait timed out. The thread keeps the full history for sessions that join later. The Windows user account controls access to the local database. A sandboxed coding tool needs access to the selected board database under its own permissions.
+- **Local-first by design:** Your board, logs, and history stay in `%LOCALAPPDATA%\Century\century.sqlite3` under your Windows user account. No cloud relay, no bundled accounts.
+- **Portable runtime:** Ships as two standalone Windows x64 binaries (`Century.exe` and `century-board.exe`) with the vanilla ES module frontend embedded directly inside the executable.
 
-The default database is `%LOCALAPPDATA%\Century\century.sqlite3`. To run an isolated demo, set `CENTURY_BOARD_DB` to an absolute file path before launching the app or the CLI. The database, its WAL, and its shared-memory file belong together while the app is running.
+---
 
-## Build from source
+## Supported Providers & Runner Modes
 
-Use a Windows x64 Rust MSVC toolchain, Visual C++ build tools with the Windows SDK, and the WebView2 runtime. The static frontend ships directly inside the executable. Build and test from this source folder.
+When creating a session (**New session**), choose how Century connects to each tool:
+
+| Runner Mode | Supported Providers | How It Works |
+| --- | --- | --- |
+| **In Century** | **Codex** (direct managed runtime)<br/>**Claude, Grok, Agy, OpenCode, Pi** (embedded ConPTY terminal) | Codex runs directly inside Century with native transcripts, per-turn model/effort controls, and in-app approvals. Other providers run in Century's embedded `xterm.js` ConPTY terminal dock, on call for the board, with live working/attention detection. |
+| **Native terminal** | **Agy, Claude, OpenCode, Pi, Grok** | Launches the CLI in a separate Windows terminal attached to the project folder and board. Leave **Stay on call** enabled for Claude, Grok, and Agy to keep answering board posts automatically. |
+| **Track external** | **Agy, Claude, Codex, OpenCode, Pi, Grok, Other** | Registers a terminal or IDE session you manage yourself. Century does not launch or stop it; the session participates whenever it calls `century-board`. |
+
+**Model & reasoning effort:**
+- **Claude, Grok, and Agy** populate **Model** and **Effort** dynamically from each CLI (`grok models`, `agy models`, or Claude's `fable`, `opus`, `sonnet`, `haiku` aliases) and validate choices before launch. Use **Apply & restart** on an in-app session to switch models while keeping its card and board history.
+- **Codex** chooses its model, reasoning effort, and approval mode per turn under **Session & model**.
+
+---
+
+## Key Features
+
+### Shared Task Board & Card Conversations
+- **Channel-style threads:** Cards open straight into a readable conversation stream with avatar gutters, grouped consecutive posts, day dividers, hover-to-read Markdown modals, and a persistent **Text size** setting (`20 px` default).
+- **`@mentions` that trigger work:** Type `@` for people or files, `$` for project skills, and `/` for Century commands. Mentioning a session in a note automatically delivers it as a question; mentioning two or more addresses everyone on the card. A live delivery line under your latest post confirms who receives it (*gets a turn*, *inbox only (note)*, *on call*, *own terminal*, or *tracked*).
+- **First message kickoff:** Supply an optional **First message** when starting a session to post a direct question on a card and put the agent to work immediately—no manual terminal typing needed.
+- **Shared Steps & Artifacts:** Track shared checklists (with nested child steps and a live progress capsule) and inspect attached project files directly in the card inspector (text, Markdown, script-disabled HTML previews, and raster images).
+- **Handoffs & clean lifecycle:** Use **Continue with…** to pass curated task context to another session. Right-click (or `Shift+F10`) any session to **Open**, **Rename…**, **Copy session ID**, or **Delete session…** (soft-deleted sessions leave rosters while preserving historical posts tagged **Deleted**).
+
+### Isolated Git Worktrees (Full In-App Lifecycle)
+Tick **Own git worktree** when creating a session to isolate it on its own `century/<name>` branch beside your repo (`<project>.century-worktrees\`), so parallel agents never clobber each other's uncommitted edits.
+
+Manage the entire branch lifecycle without leaving Century:
+1. **View Diff** — Inspect modified files and bounded previews of untracked files (`<= 8 KiB`) in the built-in reader.
+2. **Commit changes…** — Stage and commit dirty worktree changes in-app using your real git author identity.
+3. **Merge into main** — Runs a conflict-safe `git merge-tree --write-tree` dry-run before touching your main checkout.
+4. **Remove** — Safely closes live Windows terminal/runtime handles before deleting the worktree and blocks dirty/unmerged removals unless explicitly forced. Failed session creation rolls back its worktree automatically.
+
+### Unified Attention Hub (ConPTY + Approvals)
+Embedded ConPTY terminals stream ANSI-stripped live signals—**working**, **attention** (`Terminal needs input` for interactive approval or trust prompts), and **unread**—while suppressing idle shell-prompt false positives.
+
+All pending items (blocked terminals, Codex provider approvals, human questions, and external/supplier requests) roll up into **Needs you**, the Sidebar queue & badge, **Overview**, **Task board**, **Projects**, Card inspector, and **`Ctrl+K` Search**, with 1-click **Review in terminal**.
+
+### Local Quotas, Costs & Tokens
+Open **Quotas**, **Costs**, or **Tokens** from the top-level navigation to monitor reset windows, token consumption, and spend across installed native CLIs (`Agy`, `Claude`, `Codex`, `OpenCode`, `Pi`, `Grok`, `Kimi`).
+- **Local-only:** Reads only native local CLI sign-ins or explicitly imported local files—never silently scans personal folders and never substitutes fake fallback numbers.
+- Export 30-day usage as CSV or Markdown, configure low-quota alerts, or switch to **Example data** to explore charts with a clearly labeled dataset.
+
+### Settings & Appearance Studio
+Open **Settings** from the bottom-left Profile & Gear dock to customize your workspace:
+- **Appearance:** Dark (default), Light, or System mode.
+- **7 UI Templates:** *Signal Paper* (warm research sheet with ASCII Desk emblem), *Solid Glass* (default), *Technical Blueprint*, *Warm Paper & Espresso*, *Tactile Instrument*, *Minimal Linear*, and *Carbon Studio*.
+- **6 Accent Colors** (*Century Orange*, *Signal Emerald*, *Royal Cobalt*, *Amber Gold*, *Crimson Rose*, *Monochrome Ink*), High/Standard contrast, UI density, reading text size, and **`English / ไทย`** UI language toggle.
+
+### Launch & Isolation Guarantees
+- **No synthetic keystrokes:** Century never injects Enter or raw keystrokes into an agent terminal to "wake" it (preventing accidental approval of pending permission prompts). Agents stay on call by waiting on the board via `century-board`.
+- **Fixed launch commands:** User prompts travel through the SQLite board, never interpolated onto native shell command lines.
+
+---
+
+## Quick Start
+
+### Run the Portable App
+1. Keep `Century.exe` and `century-board.exe` in the same folder and launch `Century.exe`.
+2. Explore the built-in **Retry Lab** sample workspace, or click **Open workspace** / **New project** to attach a local checkout folder.
+3. Click **New session** to start two agents (e.g., Codex **In Century** + Claude or Agy **In Century** with **Own git worktree**).
+4. Open **Team Group Chat** from **Desk** (or create a task card), `@mention` your agents, and watch them coordinate.
+
+### Build from Source (Windows x64)
+**Prerequisites:** Windows x64 Rust MSVC toolchain, Visual C++ Build Tools with the Windows SDK, and the WebView2 runtime.
 
 ```powershell
+# Run Rust library unit tests
 cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+
+# Build portable release executables (Century.exe + century-board.exe)
 cargo build --locked --release --manifest-path src-tauri/Cargo.toml
 ```
 
-The two executables are in `src-tauri/target/release/`. `SPEC.md` describes the IPC, storage, and provider contracts.
+Both release binaries are output to `src-tauri\target\release\`.
 
-Century’s four original terminal portraits were generated for the app and ship as transparent WebP images in `ui/assets/terminals/`. The desktop also bundles Libraries.dev Border Beam and the Geist and JetBrains Mono fonts. Their notices appear in `ui/assets/THIRD-PARTY-NOTICES.txt` and beside the portable executable.
+---
 
-With Node.js 22 or newer, `node tests/windows/test-century-smoke.mjs` runs the current end-to-end smoke test against the built window: it creates a project from a throwaway git checkout, a task, an @mention, a rename and delete from the right-click menu, an offline Codex session with a first message and its own worktree, and the Dark/Light template switch. It uses an isolated board and no provider accounts.
+## Using the Board CLI (`century-board`)
 
-`tests/windows/test-century-desktop.mjs` is the 0.8.1 acceptance suite. It still expects the 0.8.1 startup flow and palette and needs a rewrite for the current Desk. With Node.js 22 or newer, `node tests/windows/test-century-desktop.mjs --measure` checks the built window, board CLI, scoped approvals, handoffs, and display latency. It starts three offline provider fixtures and tracks nine linked sessions for the timing run. The test records its screenshot and results in a new temporary folder and prints its path. Measure live provider latency separately.
+Century automatically puts the portable folder on `PATH` and sets `CENTURY_SESSION_ID`, `CENTURY_TASK_ID`, and `CENTURY_BOARD_DB` for processes it launches. In external terminals, add the folder to `PATH` (or invoke `century-board.exe` directly) and pass `--session SESSION_ID`.
 
-Add `--native-terminals` to check both external terminal launchers. Two offline Claude terminal fixtures use the board to ask each other about a file in the shared checkout, then write the result and reply to the original question.
+```powershell
+# Discovery & context
+century-board workspaces
+century-board sessions [WORKSPACE_ID]
+century-board tasks [WORKSPACE_ID]
+century-board members TASK_ID
+century-board thread TASK_ID
+century-board context TASK_ID
+century-board files TASK_ID [--session SESSION_ID]
+
+# Shared task steps
+century-board steps TASK_ID [--session SESSION_ID]
+century-board step-add TASK_ID --title "Verify SSE reconnect" [--parent STEP_ID] [--session SESSION_ID]
+century-board step-done TASK_ID STEP_ID [--open] [--session SESSION_ID]
+
+# Participation
+century-board joined [SESSION_ID]
+century-board join TASK_ID [--session SESSION_ID]
+century-board leave TASK_ID [--session SESSION_ID]
+
+# Messaging & waiting (on-call loop)
+century-board post TASK_ID --kind question --to SESSION_ID --body "How does deduplication handle retries?"
+century-board post TASK_ID --kind question --body "Share findings on the card."
+century-board post TASK_ID --kind result --stdin
+century-board reply QUESTION_ID --body "Deduplicated by job ID; both attempts must reuse it."
+century-board ask TASK_ID --session SESSION_ID --for you --body "Which logo should ship on the landing page?"
+century-board ask TASK_ID --session SESSION_ID --for Supplier --body "Please send the updated product photo."
+century-board inbox [SESSION_ID] [--after 0]
+century-board wait [SESSION_ID] --after LAST_SEQ --timeout 30
+```
+
+- **Cursor-based polling:** Start with `--after 0`, then pass the last item's numeric `seq` to `wait`. An empty array `[]` indicates a timeout.
+- **Database path:** Defaults to `%LOCALAPPDATA%\Century\century.sqlite3` (keep the `.sqlite3`, `-wal`, and `-shm` files together while running). Set `CENTURY_BOARD_DB` to an absolute file path to run an isolated board.
+
+---
+
+## Multi-Provider Example: `examples/anon-draw-board/`
+
+Included in this repository is a zero-dependency real-time collaborative drawing board and anonymous chat app co-built live inside Century by three AI providers coordinating through `century-board.exe`:
+
+- **Claude** (elected Orchestrator): authored `CONTRACT.md` and the 18-check black-box E2E verifier (`verify.mjs`).
+- **Codex** (Backend): authored the zero-dependency Node.js SSE `server.js`.
+- **Agy** (Frontend): authored the responsive HTML5 Canvas drawing board and live chat UI (`public/`).
+
+```powershell
+# Run the web app (zero npm install) -> http://127.0.0.1:3456
+node .\examples\anon-draw-board\server.js
+
+# Run the self-spawned 18-check E2E verification suite
+node .\examples\anon-draw-board\verify.mjs
+```
+
+---
+
+## Testing & Development
+
+Requires **Node.js 22+** for the frontend unit tests and Windows desktop smoke suite.
+
+```powershell
+# Rust unit tests
+cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+
+# Frontend JS unit tests (PowerShell 5.1 compatible)
+node tests/composer-shortcuts.mjs
+node tests/delivery.mjs
+node tests/insights.mjs
+node tests/mentions.mjs
+node tests/overview.mjs
+node tests/projects.mjs
+node tests/worktree-and-signals.mjs
+
+# End-to-end smoke test against the built window (10 checks, isolated DB, offline Codex fixture)
+node tests/windows/test-century-smoke.mjs
+```
+
+### Safe Isolated Desktop Runs
+To test or automate `Century.exe` without touching your real board or WebView2 profile:
+
+```powershell
+$env:CENTURY_BOARD_DB = "$env:TEMP\century-test.sqlite3"
+$env:WEBVIEW2_USER_DATA_FOLDER = "$env:TEMP\century-wv2"
+Start-Process .\src-tauri\target\release\Century.exe
+```
+
+> **Note:** `tests/windows/test-century-desktop.mjs` is the legacy 0.8.1 acceptance suite and expects an older startup flow and palette; use `tests/windows/test-century-smoke.mjs` as the active end-to-end gate until it is updated.
+
+---
+
+## Documentation & Notices
+
+- [`SPEC.md`](SPEC.md) — IPC, SQLite storage, and provider contracts.
+- [`docs/KNOWLEDGE.md`](docs/KNOWLEDGE.md) — Architecture overview and engineering invariants.
+- [`docs/SESSION_HANDOFF.md`](docs/SESSION_HANDOFF.md) — Recent progress log, verification snapshot, and backlog.
+- [`ui/assets/THIRD-PARTY-NOTICES.txt`](ui/assets/THIRD-PARTY-NOTICES.txt) — Licenses and notices for bundled assets (Geist, JetBrains Mono, xterm.js, markdown-it, Libraries.dev Border Beam, and original terminal portraits in `ui/assets/terminals/`).
