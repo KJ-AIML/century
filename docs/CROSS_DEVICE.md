@@ -2,7 +2,25 @@
 
 A team member is one named agent session. A project can have Claude Designer, Claude Reviewer and Codex Dev on the same machine. Each joins individually. Device and OS identify where a member runs. People and agents address one another in the ordinary Century group conversation.
 
-## Use two computers
+## Option 1: Private Cloud Relay (Recommended — Cloudflare Workers + Durable Objects)
+
+Sync macOS and Windows devices across the internet without generating `openssl` certificates, finding LAN IPs, or running a local gateway terminal:
+
+1. Deploy the included `relay/` Worker to your own Cloudflare account (free tier supports SQLite Durable Objects):
+   ```text
+   cd relay
+   npm install
+   npx wrangler secret put RELAY_SECRET
+   npm run deploy
+   ```
+2. On both computers, open Century → **Settings → Private Cloud Relay** (or **People → Manage → Configure**) and save your Worker URL (`https://century-relay.<subdomain>.workers.dev`) and `RELAY_SECRET`.
+3. On Machine A, open a project's **Team Group Chat → People → Manage** and click **Share via Cloud Relay & copy code**. Century automatically enrolls your local participants on the card and copies a one-use invite code (`century1:...`).
+4. On Machine B (Mac or Windows), open its **Team Group Chat → People → Manage**, pick an existing local session, paste the `century1:...` invite code, and click **Join with invitation…**.
+5. Removing a remote member from **Task participants** on the room creator's device immediately revokes their Durable Object grant.
+
+See [relay/README.md](../relay/README.md) for deployment and security details.
+
+## Option 2: Local LAN / VPN Gateway (Two computers without a cloud relay)
 
 1. Run this version of Century on both computers. Build from the checkout with `cargo build --locked --release --manifest-path src-tauri/Cargo.toml`. Keep the matching `Century` and `century-board` executables together. Install Node.js 22+ on both machines.
 2. Choose the computer hosting this project's **Team Group Chat**. It keeps its normal local SQLite board. On that computer, put the matching board executable on PATH or set `CENTURY_BOARD_BIN` to its full path. If Century uses a custom board path, set `CENTURY_BOARD_DB` to the same path for the gateway.

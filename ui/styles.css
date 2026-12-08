@@ -1342,6 +1342,24 @@ dialog::backdrop {
 .member-choice { display: flex; align-items: center; gap: 9px; padding: 8px 1px; }
 .member-choice + .member-choice { border-block-start: 1px solid var(--line); }
 .member-choice .row-text { min-width: 0; flex: 1; }
+.team-remote-section { display: grid; gap: 14px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.team-relay-card { display: grid; gap: 10px; padding: 12px; border-radius: var(--radius-sm, 8px); border: 1px solid var(--line); background: var(--surface-subtle, rgba(127, 127, 127, 0.06)); }
+.team-relay-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.team-relay-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.9rem; }
+.team-relay-badge { font-size: 0.72rem; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.team-relay-badge.is-ready { color: var(--ok, #10b981); border-color: color-mix(in srgb, var(--ok, #10b981) 42%, transparent); background: color-mix(in srgb, var(--ok, #10b981) 12%, transparent); }
+.team-relay-form { gap: 10px; padding-top: 6px; border-top: 1px solid var(--line); }
+.team-relay-form-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.team-relay-actions { display: grid; }
+.team-code-box { display: grid; gap: 6px; padding-top: 4px; }
+.team-code-label { font-size: 0.78rem; color: var(--muted); }
+.team-code-box input { font-family: var(--mono, ui-monospace, monospace); font-size: 0.78rem; }
+.team-join-form { gap: 10px; }
+.team-lan-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding-top: 6px; border-top: 1px solid var(--line); }
+.team-lan-label { font-size: 0.8rem; color: var(--muted); }
+.st-relay-box { display: grid; gap: 12px; }
+.st-relay-form { max-width: 640px; }
+.st-relay-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .new-task-members { margin: 0; min-width: 0; padding: 5px 9px 8px; border: 1px solid var(--line); border-radius: 7px; }
 .new-task-members legend { color: var(--soft); padding: 0 4px; font-size: 12px; font-weight: 550; }
 .new-task-members legend small { color: var(--muted); font-weight: 400; }

@@ -1,0 +1,891 @@
+import { DurableObject } from "cloudflare:workers";
+
+interface RelayEnv extends Env {
+  RELAY_SECRET?: string;
+}
+
+const MAX_BODY_BYTES = 1024 * 1024; // 1 MiB
+const INVITE_TTL_MS = 86_400_000; // 24 hours
+const ONLINE_WINDOW_MS = 45_000;
+const PAGE_LIMIT = 12;
+const MAX_OUTBOX_POSTS = 8;
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const HEX64_RE = /^[a-f0-9]{64}$/;
+const CONTROL_RE = /[\u0000-\u001f\u007f]/;
+
+const PLATFORMS = new Set(["win32", "linux", "darwin"]);
+const PROVIDERS = new Set([
+  "Claude",
+  "Codex",
+  "Agy",
+  "Grok",
+  "OpenCode",
+  "Pi",
+  "Other",
+]);
+const KINDS = new Set([
+  "note",
+  "question",
+  "reference",
+  "decision",
+  "result",
+  "handoff",
+]);
+const STATUSES = new Set([
+  "starting",
+  "ready",
+  "working",
+  "waiting",
+  "review",
+  "offline",
+  "unknown",
+  "stopped",
+  "failed",
+  "connected",
+]);
+
+interface RpcResult {
+  status: number;
+  bodyJson: string;
+}
+
+interface InviteRpcResult extends RpcResult {
+  title?: string;
+}
+
+function randomHex64(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  let out = "";
+  for (let i = 0; i < bytes.length; i++) {
+    out += bytes[i].toString(16).padStart(2, "0");
+  }
+  return out;
+}
+
+async function sha256Bytes(value: string): Promise<Uint8Array> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(value),
+  );
+  return new Uint8Array(digest);
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const bytes = await sha256Bytes(value);
+  let out = "";
+  for (let i = 0; i < bytes.length; i++) {
+    out += bytes[i].toString(16).padStart(2, "0");
+  }
+  return out;
+}
+
+async function timingSafeStringEqual(a: string, b: string): Promise<boolean> {
+  const [da, db] = await Promise.all([sha256Bytes(a), sha256Bytes(b)]);
+  return crypto.subtle.timingSafeEqual(da, db);
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return rawJsonResponse(JSON.stringify(body), status);
+}
+
+function rawJsonResponse(bodyJson: string, status = 200): Response {
+  return new Response(bodyJson, {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
+async function readRawBody(request: Request): Promise<string> {
+  const declared = Number(request.headers.get("content-length") || "0");
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+    throw new HttpError(413, "Request body exceeds the 1 MiB limit.");
+  }
+  const reader = request.body?.getReader();
+  if (!reader) return "{}";
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    total += value.byteLength;
+    if (total > MAX_BODY_BYTES) {
+      await reader.cancel();
+      throw new HttpError(413, "Request body exceeds the 1 MiB limit.");
+    }
+    chunks.push(value);
+  }
+  if (total === 0) return "{}";
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(merged);
+}
+
+function parseJsonObject(raw: string): Record<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new HttpError(400, "Invalid JSON body.");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new HttpError(400, "JSON object body required.");
+  }
+  return parsed as Record<string, unknown>;
+}
+
+async function readJsonBody(request: Request): Promise<Record<string, unknown>> {
+  return parseJsonObject(await readRawBody(request));
+}
+
+class HttpError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function reqStr(
+  obj: Record<string, unknown>,
+  key: string,
+  maxLen: number,
+  allowEmpty = false,
+): string {
+  const v = obj[key];
+  if (typeof v !== "string") throw new HttpError(400, `Missing ${key}.`);
+  const trimmed = v.trim();
+  if (!allowEmpty && !trimmed) throw new HttpError(400, `Empty ${key}.`);
+  if (v.length > maxLen) throw new HttpError(400, `${key} is too long.`);
+  return trimmed;
+}
+
+function optStr(
+  obj: Record<string, unknown>,
+  key: string,
+  maxLen: number,
+): string | null {
+  const v = obj[key];
+  if (v === undefined || v === null || v === "") return null;
+  if (typeof v !== "string") throw new HttpError(400, `Invalid ${key}.`);
+  const trimmed = v.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > maxLen) throw new HttpError(400, `${key} is too long.`);
+  return trimmed;
+}
+
+function clipped(value: string, maxLen: number): string {
+  return value.length <= maxLen ? value : value.slice(0, maxLen);
+}
+
+export class CenturyRoom extends DurableObject<RelayEnv> {
+  constructor(ctx: DurableObjectState, env: RelayEnv) {
+    super(ctx, env);
+    ctx.blockConcurrencyWhile(async () => {
+      this.ctx.storage.sql.exec(`
+        CREATE TABLE IF NOT EXISTS room_meta (
+          slot INTEGER PRIMARY KEY CHECK(slot = 1),
+          room_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          admin_token_hash TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS grants (
+          token_hash TEXT PRIMARY KEY,
+          session_id TEXT,
+          device_id TEXT,
+          live_after INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS members (
+          id TEXT PRIMARY KEY,
+          device_id TEXT NOT NULL,
+          device TEXT NOT NULL,
+          platform TEXT NOT NULL,
+          name TEXT NOT NULL,
+          provider TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'unknown',
+          last_seen INTEGER NOT NULL,
+          removed INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS messages (
+          seq INTEGER PRIMARY KEY AUTOINCREMENT,
+          id TEXT NOT NULL UNIQUE,
+          author TEXT NOT NULL,
+          session_id TEXT,
+          recipient_id TEXT,
+          reply_to TEXT,
+          kind TEXT NOT NULL,
+          body TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+      `);
+    });
+  }
+
+  async createRoom(
+    roomId: string,
+    title: string,
+    adminTokenHash: string,
+    initialTokenHashes: string[],
+  ): Promise<RpcResult> {
+    const now = Date.now();
+    return this.ctx.storage.transactionSync(() => {
+      const existing = this.ctx.storage.sql
+        .exec("SELECT room_id FROM room_meta WHERE slot = 1")
+        .toArray();
+      if (existing.length > 0) {
+        return {
+          status: 409,
+          bodyJson: JSON.stringify({ error: "Room already exists." }),
+        };
+      }
+      this.ctx.storage.sql.exec(
+        "INSERT INTO room_meta(slot, room_id, title, admin_token_hash, created_at) VALUES(1, ?, ?, ?, ?)",
+        roomId,
+        clipped(title || "Team Group Chat", 160),
+        adminTokenHash,
+        now,
+      );
+      for (const tokenHash of initialTokenHashes) {
+        this.ctx.storage.sql.exec(
+          "INSERT INTO grants(token_hash, created_at) VALUES(?, ?)",
+          tokenHash,
+          now,
+        );
+      }
+      return {
+        status: 200,
+        bodyJson: JSON.stringify({ ok: true, roomId }),
+      };
+    });
+  }
+
+  async issueInvites(
+    adminTokenHash: string,
+    tokenHashes: string[],
+  ): Promise<InviteRpcResult> {
+    const now = Date.now();
+    return this.ctx.storage.transactionSync(() => {
+      const meta = this.ctx.storage.sql
+        .exec("SELECT room_id, title, admin_token_hash FROM room_meta WHERE slot = 1")
+        .toArray()[0];
+      if (!meta || String(meta.admin_token_hash) !== adminTokenHash) {
+        return {
+          status: 403,
+          bodyJson: JSON.stringify({ error: "Room admin token invalid." }),
+        };
+      }
+      for (const tokenHash of tokenHashes) {
+        this.ctx.storage.sql.exec(
+          "INSERT INTO grants(token_hash, created_at) VALUES(?, ?)",
+          tokenHash,
+          now,
+        );
+      }
+      const title = String(meta.title);
+      return {
+        status: 200,
+        title,
+        bodyJson: JSON.stringify({
+          ok: true,
+          roomId: String(meta.room_id),
+          title,
+        }),
+      };
+    });
+  }
+
+  async revokeMember(
+    adminTokenHash: string,
+    sessionId: string,
+  ): Promise<RpcResult> {
+    return this.ctx.storage.transactionSync(() => {
+      const meta = this.ctx.storage.sql
+        .exec("SELECT admin_token_hash FROM room_meta WHERE slot = 1")
+        .toArray()[0];
+      if (!meta || String(meta.admin_token_hash) !== adminTokenHash) {
+        return {
+          status: 403,
+          bodyJson: JSON.stringify({ error: "Room admin token invalid." }),
+        };
+      }
+      this.ctx.storage.sql.exec(
+        "UPDATE members SET removed = 1 WHERE id = ?",
+        sessionId,
+      );
+      this.ctx.storage.sql.exec(
+        "DELETE FROM grants WHERE session_id = ?",
+        sessionId,
+      );
+      return { status: 200, bodyJson: JSON.stringify({ ok: true }) };
+    });
+  }
+
+  async handleCard(tokenHash: string, payloadJson: string): Promise<RpcResult> {
+    try {
+      const payload = parseJsonObject(payloadJson);
+      return this.ctx.storage.transactionSync(() =>
+        this.handleCardTx(tokenHash, payload),
+      );
+    } catch (err) {
+      if (err instanceof HttpError) {
+        return {
+          status: err.status,
+          bodyJson: JSON.stringify({ error: err.message }),
+        };
+      }
+      const message =
+        err instanceof Error ? err.message : "Relay room operation failed.";
+      return { status: 400, bodyJson: JSON.stringify({ error: message }) };
+    }
+  }
+
+  private handleCardTx(
+    tokenHash: string,
+    p: Record<string, unknown>,
+  ): RpcResult {
+    const denied = "Group invitation unavailable.";
+    const now = Date.now();
+    const meta = this.ctx.storage.sql
+      .exec("SELECT room_id FROM room_meta WHERE slot = 1")
+      .toArray()[0];
+    if (!meta) throw new HttpError(403, denied);
+    const roomId = String(meta.room_id);
+
+    const grant = this.ctx.storage.sql
+      .exec(
+        "SELECT session_id, device_id, live_after, created_at FROM grants WHERE token_hash = ?",
+        tokenHash,
+      )
+      .toArray()[0];
+    if (!grant) throw new HttpError(403, denied);
+
+    const op = reqStr(p, "op", 16);
+    const sessionId = reqStr(p, "localSessionId", 64);
+    const deviceId = reqStr(p, "deviceId", 64);
+    if (!UUID_RE.test(sessionId) || !UUID_RE.test(deviceId)) {
+      throw new HttpError(403, denied);
+    }
+    const platform = reqStr(p, "platform", 16);
+    if (!PLATFORMS.has(platform)) {
+      throw new HttpError(400, "Unsupported platform.");
+    }
+
+    const boundSession = grant.session_id ? String(grant.session_id) : null;
+    const boundDevice = grant.device_id ? String(grant.device_id) : null;
+    let liveAfter = Number(grant.live_after || 0);
+    const issued = Number(grant.created_at || 0);
+
+    if (boundSession) {
+      if (boundSession !== sessionId || boundDevice !== deviceId) {
+        throw new HttpError(403, denied);
+      }
+      const active = this.ctx.storage.sql
+        .exec("SELECT 1 FROM members WHERE id = ? AND removed = 0", sessionId)
+        .toArray();
+      if (active.length === 0) {
+        throw new HttpError(403, denied);
+      }
+    } else {
+      if (op !== "enroll" || now - issued > INVITE_TTL_MS) {
+        throw new HttpError(403, denied);
+      }
+      const device = reqStr(p, "device", 100);
+      const name = reqStr(p, "name", 160);
+      if (CONTROL_RE.test(device) || CONTROL_RE.test(name)) {
+        throw new HttpError(400, "Invalid member name.");
+      }
+      const provider = reqStr(p, "provider", 32);
+      if (!PROVIDERS.has(provider)) {
+        throw new HttpError(400, "Unsupported provider.");
+      }
+      const statusRaw =
+        typeof p.status === "string" && STATUSES.has(p.status)
+          ? p.status
+          : "unknown";
+
+      const existing = this.ctx.storage.sql
+        .exec("SELECT device_id FROM members WHERE id = ?", sessionId)
+        .toArray()[0];
+      if (existing && String(existing.device_id) !== deviceId) {
+        throw new HttpError(
+          403,
+          "Session identity already belongs to another device.",
+        );
+      }
+      this.ctx.storage.sql.exec(
+        `INSERT INTO members(id, device_id, device, platform, name, provider, status, last_seen, removed)
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0)
+         ON CONFLICT(id) DO UPDATE SET
+           device = excluded.device,
+           platform = excluded.platform,
+           name = excluded.name,
+           provider = excluded.provider,
+           status = excluded.status,
+           last_seen = excluded.last_seen,
+           removed = 0`,
+        sessionId,
+        deviceId,
+        clipped(device, 64),
+        platform,
+        clipped(name, 120),
+        provider,
+        statusRaw,
+        now,
+      );
+
+      const maxRow = this.ctx.storage.sql
+        .exec("SELECT coalesce(max(seq), 0) AS seq FROM messages")
+        .toArray()[0];
+      liveAfter = Number(maxRow?.seq || 0);
+
+      // An explicit new invitation for this session supersedes its previous grant.
+      this.ctx.storage.sql.exec(
+        "DELETE FROM grants WHERE session_id = ? AND token_hash <> ?",
+        sessionId,
+        tokenHash,
+      );
+      this.ctx.storage.sql.exec(
+        "UPDATE grants SET session_id = ?, device_id = ?, live_after = ? WHERE token_hash = ?",
+        sessionId,
+        deviceId,
+        liveAfter,
+        tokenHash,
+      );
+    }
+
+    // Refresh presence, status, and display metadata on every authenticated call.
+    const nextStatus =
+      typeof p.status === "string" && STATUSES.has(p.status) ? p.status : null;
+    const nextName =
+      typeof p.name === "string" &&
+      p.name.trim() &&
+      p.name.length <= 160 &&
+      !CONTROL_RE.test(p.name)
+        ? clipped(p.name.trim(), 120)
+        : null;
+    const nextDevice =
+      typeof p.device === "string" &&
+      p.device.trim() &&
+      p.device.length <= 100 &&
+      !CONTROL_RE.test(p.device)
+        ? clipped(p.device.trim(), 64)
+        : null;
+
+    this.ctx.storage.sql.exec(
+      `UPDATE members
+       SET last_seen = ?,
+           platform = ?,
+           status = coalesce(?, status),
+           name = coalesce(?, name),
+           device = coalesce(?, device)
+       WHERE id = ?`,
+      now,
+      platform,
+      nextStatus,
+      nextName,
+      nextDevice,
+      sessionId,
+    );
+
+    if (op === "enroll") {
+      return {
+        status: 200,
+        bodyJson: JSON.stringify({ taskId: roomId, liveAfter }),
+      };
+    }
+    if (op !== "sync") {
+      throw new HttpError(400, "Unknown group operation.");
+    }
+
+    const after = p.after;
+    if (
+      typeof after !== "number" ||
+      !Number.isSafeInteger(after) ||
+      after < 0
+    ) {
+      throw new HttpError(400, "Invalid cursor.");
+    }
+    const posts = p.posts;
+    if (!Array.isArray(posts) || posts.length > MAX_OUTBOX_POSTS) {
+      throw new HttpError(400, "Invalid outbox.");
+    }
+
+    const caller = this.ctx.storage.sql
+      .exec("SELECT name, device, device_id FROM members WHERE id = ?", sessionId)
+      .toArray()[0];
+    const callerName = String(caller?.name || "Agent");
+    const callerDevice = String(caller?.device || "Remote device");
+    const callerDeviceId = String(caller?.device_id || deviceId);
+
+    const acked: string[] = [];
+    for (const rawPost of posts) {
+      if (!rawPost || typeof rawPost !== "object" || Array.isArray(rawPost)) {
+        throw new HttpError(400, "Invalid outbox post.");
+      }
+      const post = rawPost as Record<string, unknown>;
+      const postId = reqStr(post, "id", 64);
+      if (!UUID_RE.test(postId)) {
+        throw new HttpError(400, "Invalid message ID.");
+      }
+      const recipientId = optStr(post, "recipientId", 64);
+      if (recipientId) {
+        const existsMsg = this.ctx.storage.sql
+          .exec("SELECT 1 FROM messages WHERE id = ?", postId)
+          .toArray();
+        const activeTarget = this.ctx.storage.sql
+          .exec("SELECT 1 FROM members WHERE id = ? AND removed = 0", recipientId)
+          .toArray();
+        // Match room.rs: skip stale drafts addressed to a departed member
+        // without blocking roster updates.
+        if (activeTarget.length === 0 && existsMsg.length === 0) {
+          continue;
+        }
+      }
+      this.acceptPost(
+        post,
+        postId,
+        sessionId,
+        callerName,
+        callerDevice,
+        callerDeviceId,
+        now,
+      );
+      acked.push(postId);
+    }
+
+    const msgRows = this.ctx.storage.sql
+      .exec(
+        `SELECT id, seq, author, session_id, recipient_id, reply_to, kind, body, created_at
+         FROM messages
+         WHERE seq > ?
+         ORDER BY seq ASC
+         LIMIT ?`,
+        after,
+        PAGE_LIMIT,
+      )
+      .toArray();
+
+    const messages = msgRows.map((row) => ({
+      id: String(row.id),
+      seq: Number(row.seq),
+      taskId: roomId,
+      author: String(row.author),
+      sessionId: row.session_id === null ? null : String(row.session_id),
+      recipientId: row.recipient_id === null ? null : String(row.recipient_id),
+      replyTo: row.reply_to === null ? null : String(row.reply_to),
+      kind: String(row.kind),
+      body: String(row.body),
+      createdAt: Number(row.created_at),
+    }));
+
+    const onlineThreshold = now - ONLINE_WINDOW_MS;
+    const memberRows = this.ctx.storage.sql
+      .exec(
+        `SELECT id, name, provider, status, device, platform, last_seen
+         FROM members
+         WHERE removed = 0
+         ORDER BY id ASC`,
+      )
+      .toArray();
+
+    const members = memberRows.map((row) => ({
+      id: String(row.id),
+      name: String(row.name),
+      provider: String(row.provider),
+      status: String(row.status),
+      device: String(row.device),
+      platform: String(row.platform),
+      online: Number(row.last_seen) > onlineThreshold ? 1 : 0,
+    }));
+
+    return {
+      status: 200,
+      bodyJson: JSON.stringify({
+        taskId: roomId,
+        liveAfter,
+        more: messages.length === PAGE_LIMIT,
+        members,
+        messages,
+        acked,
+      }),
+    };
+  }
+
+  private acceptPost(
+    post: Record<string, unknown>,
+    postId: string,
+    callerSessionId: string,
+    callerName: string,
+    callerDevice: string,
+    callerDeviceId: string,
+    now: number,
+  ): void {
+    const authorSession = optStr(post, "sessionId", 64);
+    if (authorSession !== null && authorSession !== callerSessionId) {
+      throw new HttpError(400, "Message belongs to another member.");
+    }
+    const rawBody = post.body;
+    if (typeof rawBody !== "string" || !rawBody.trim() || rawBody.length > 256_000) {
+      throw new HttpError(400, "Invalid message body.");
+    }
+    const body = rawBody;
+    const kind = reqStr(post, "kind", 24);
+    const recipientId = optStr(post, "recipientId", 64);
+    const replyTo = optStr(post, "replyTo", 64);
+
+    if (recipientId && !UUID_RE.test(recipientId)) {
+      throw new HttpError(400, "Invalid recipient ID.");
+    }
+    if (replyTo && !UUID_RE.test(replyTo)) {
+      throw new HttpError(400, "Invalid reply target.");
+    }
+
+    const stored = this.ctx.storage.sql
+      .exec(
+        "SELECT session_id, recipient_id, reply_to, kind, body FROM messages WHERE id = ?",
+        postId,
+      )
+      .toArray()[0];
+    if (stored) {
+      const sameSession =
+        (stored.session_id === null ? null : String(stored.session_id)) ===
+        authorSession;
+      const sameRecipient =
+        (stored.recipient_id === null ? null : String(stored.recipient_id)) ===
+        recipientId;
+      const sameReply =
+        (stored.reply_to === null ? null : String(stored.reply_to)) === replyTo;
+      if (
+        !sameSession ||
+        !sameRecipient ||
+        !sameReply ||
+        String(stored.kind) !== kind ||
+        String(stored.body) !== body
+      ) {
+        throw new HttpError(400, "Conflicting group message ID.");
+      }
+      return;
+    }
+
+    if (replyTo) {
+      if (kind !== "reply") {
+        throw new HttpError(400, "Replies must use kind=reply.");
+      }
+      const parent = this.ctx.storage.sql
+        .exec("SELECT kind, recipient_id FROM messages WHERE id = ?", replyTo)
+        .toArray()[0];
+      if (!parent || String(parent.kind) !== "question") {
+        throw new HttpError(400, "Reply target question not found.");
+      }
+      const parentRecipient =
+        parent.recipient_id === null ? null : String(parent.recipient_id);
+      if (parentRecipient && parentRecipient !== callerSessionId) {
+        // Allow a human reply forwarded by another session on the same device.
+        const sameDeviceTarget =
+          authorSession === null &&
+          this.ctx.storage.sql
+            .exec(
+              "SELECT 1 FROM members WHERE id = ? AND device_id = ? AND removed = 0",
+              parentRecipient,
+              callerDeviceId,
+            )
+            .toArray().length > 0;
+        if (!sameDeviceTarget) {
+          throw new HttpError(
+            400,
+            "Question belongs to another recipient.",
+          );
+        }
+      }
+    } else if (!KINDS.has(kind)) {
+      throw new HttpError(400, "Unsupported message kind.");
+    }
+
+    const author = authorSession
+      ? clipped(callerName, 120)
+      : clipped(`You · ${callerDevice}`, 120);
+
+    this.ctx.storage.sql.exec(
+      `INSERT INTO messages(id, author, session_id, recipient_id, reply_to, kind, body, created_at)
+       VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
+      postId,
+      author,
+      authorSession,
+      recipientId,
+      replyTo,
+      kind,
+      body,
+      now,
+    );
+  }
+}
+
+export default {
+  async fetch(request: Request, env: RelayEnv): Promise<Response> {
+    try {
+      const url = new URL(request.url);
+      const path = url.pathname.replace(/\/+$/, "") || "/";
+
+      if (request.method === "GET" && (path === "/" || path === "/health")) {
+        return jsonResponse({
+          ok: true,
+          service: "century-relay",
+          version: 1,
+          configured: Boolean(env.RELAY_SECRET && env.RELAY_SECRET.trim()),
+        });
+      }
+
+      if (request.method !== "POST") {
+        return jsonResponse({ error: "Method not allowed." }, 405);
+      }
+
+      // POST /v1/rooms — create a new private Durable Object room.
+      if (path === "/v1/rooms") {
+        const expectedSecret = env.RELAY_SECRET?.trim();
+        if (!expectedSecret) {
+          return jsonResponse(
+            {
+              error:
+                "Relay is not configured yet. Run `npx wrangler secret put RELAY_SECRET`.",
+            },
+            503,
+          );
+        }
+        const auth = request.headers.get("authorization") || "";
+        const providedSecret =
+          request.headers.get("x-relay-secret")?.trim() ||
+          (auth.startsWith("Bearer ") ? auth.slice(7).trim() : "");
+        if (
+          !providedSecret ||
+          !(await timingSafeStringEqual(providedSecret, expectedSecret))
+        ) {
+          return jsonResponse({ error: "Invalid relay access secret." }, 403);
+        }
+
+        const body = await readJsonBody(request);
+        const title =
+          typeof body.title === "string" && body.title.trim()
+            ? clipped(body.title.trim(), 160)
+            : "Team Group Chat";
+        const countRaw =
+          typeof body.inviteCount === "number" &&
+          Number.isInteger(body.inviteCount)
+            ? body.inviteCount
+            : 1;
+        const inviteCount = Math.min(16, Math.max(1, countRaw));
+
+        const roomId = crypto.randomUUID();
+        const adminToken = randomHex64();
+        const tokens = Array.from({ length: inviteCount }, () => randomHex64());
+        const [adminTokenHash, ...tokenHashes] = await Promise.all([
+          sha256Hex(adminToken),
+          ...tokens.map((t) => sha256Hex(t)),
+        ]);
+
+        const stub = env.CENTURY_ROOM.getByName(roomId);
+        const result = await stub.createRoom(
+          roomId,
+          title,
+          adminTokenHash,
+          tokenHashes,
+        );
+        if (result.status !== 200) {
+          return rawJsonResponse(result.bodyJson, result.status);
+        }
+        return jsonResponse({
+          roomId,
+          url: `${url.origin}/r/${roomId}`,
+          ca: "system",
+          title,
+          adminToken,
+          tokens,
+        });
+      }
+
+      // Room-scoped endpoints: /r/<roomId>/v1/(card|invites|revoke)
+      const roomMatch = /^\/r\/([^/]+)\/v1\/(card|invites|revoke)$/.exec(path);
+      if (!roomMatch) {
+        return jsonResponse({ error: "Not found." }, 404);
+      }
+      const [, roomId, action] = roomMatch;
+      if (!UUID_RE.test(roomId)) {
+        return jsonResponse({ error: "Invalid room ID." }, 400);
+      }
+
+      const stub = env.CENTURY_ROOM.getByName(roomId);
+
+      if (action === "card") {
+        const auth = request.headers.get("authorization") || "";
+        const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+        if (!HEX64_RE.test(token)) {
+          return jsonResponse({ error: "Group invitation unavailable." }, 403);
+        }
+        const rawBody = await readRawBody(request);
+        const tokenHash = await sha256Hex(token);
+        const result = await stub.handleCard(tokenHash, rawBody);
+        return rawJsonResponse(result.bodyJson, result.status);
+      }
+
+      const adminToken = (
+        request.headers.get("x-century-admin") || ""
+      ).trim();
+      if (!HEX64_RE.test(adminToken)) {
+        return jsonResponse({ error: "Room admin token invalid." }, 403);
+      }
+      const adminTokenHash = await sha256Hex(adminToken);
+      const body = await readJsonBody(request);
+
+      if (action === "invites") {
+        const countRaw =
+          typeof body.count === "number" && Number.isInteger(body.count)
+            ? body.count
+            : 1;
+        const count = Math.min(8, Math.max(1, countRaw));
+        const tokens = Array.from({ length: count }, () => randomHex64());
+        const tokenHashes = await Promise.all(tokens.map((t) => sha256Hex(t)));
+        const result = await stub.issueInvites(adminTokenHash, tokenHashes);
+        if (result.status !== 200) {
+          return rawJsonResponse(result.bodyJson, result.status);
+        }
+        return jsonResponse({
+          roomId,
+          url: `${url.origin}/r/${roomId}`,
+          ca: "system",
+          title: result.title || "Team Group Chat",
+          token: tokens[0],
+          tokens,
+        });
+      }
+
+      if (action === "revoke") {
+        const sessionId = reqStr(body, "sessionId", 64);
+        if (!UUID_RE.test(sessionId)) {
+          return jsonResponse({ error: "Invalid session ID." }, 400);
+        }
+        const result = await stub.revokeMember(adminTokenHash, sessionId);
+        return rawJsonResponse(result.bodyJson, result.status);
+      }
+
+      return jsonResponse({ error: "Not found." }, 404);
+    } catch (err) {
+      if (err instanceof HttpError) {
+        return jsonResponse({ error: err.message }, err.status);
+      }
+      console.error("century-relay unhandled error:", err);
+      return jsonResponse({ error: "Internal relay error." }, 500);
+    }
+  },
+} satisfies ExportedHandler<RelayEnv>;

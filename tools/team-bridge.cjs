@@ -23,25 +23,43 @@ function identity(binding) {
   };
 }
 
-async function exchange(invite, action) {
-  const url = new URL(invite.url);
-  if (url.protocol !== "https:" || url.username || url.password ||
-      typeof invite.ca !== "string" || !invite.ca.includes("-----BEGIN CERTIFICATE-----") ||
-      typeof invite.token !== "string" || !/^[a-f0-9]{64}$/.test(invite.token)) {
-    throw new Error("Invalid Century team invitation.");
+function assertHttpsUrl(rawUrl, label = "Century team URL") {
+  let parsed;
+  try { parsed = new URL(rawUrl); }
+  catch { throw new Error(`Invalid ${label}.`); }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new Error(`Invalid ${label}. Use an https:// URL without credentials or query parameters.`);
   }
-  const body = encode({ ...action, platform: process.platform }, REQUEST_LIMIT);
+  return parsed;
+}
+
+function resolveCa(ca) {
+  if (ca === "system" || ca === undefined || ca === null) return undefined;
+  if (typeof ca === "string" && ca.includes("-----BEGIN CERTIFICATE-----")) return ca;
+  throw new Error("Invalid Century team invitation.");
+}
+
+function joinUrlPath(baseUrl, suffix) {
+  const basePath = baseUrl.pathname.replace(/\/+$/, "");
+  if (basePath.endsWith(suffix)) return new URL(basePath, baseUrl.origin);
+  return new URL(basePath + suffix, baseUrl.origin);
+}
+
+function requestJson(targetUrl, { method = "POST", headers = {}, body, ca } = {}) {
   const options = {
-    method: "POST", ca: invite.ca, rejectUnauthorized: true, minVersion: "TLSv1.2",
+    method,
+    rejectUnauthorized: true,
+    minVersion: "TLSv1.2",
     signal: AbortSignal.timeout(20_000),
-    headers: {
-      authorization: "Bearer " + invite.token,
-      "content-type": "application/json",
-      "content-length": body.length,
-    },
+    headers: { ...headers },
   };
+  if (ca) options.ca = ca;
+  if (body !== undefined) {
+    options.headers["content-type"] = "application/json";
+    options.headers["content-length"] = body.length;
+  }
   return new Promise((resolve, reject) => {
-    const request = https.request(new URL("/v1/card", url.origin), options, response => {
+    const request = https.request(targetUrl, options, response => {
       const chunks = [];
       let length = 0;
       response.on("error", reject);
@@ -51,17 +69,105 @@ async function exchange(invite, action) {
         else chunks.push(chunk);
       });
       response.on("end", () => {
+        const raw = Buffer.concat(chunks, length);
+        let parsed;
+        try { parsed = raw.length ? JSON.parse(raw) : {}; }
+        catch { parsed = null; }
         if (response.statusCode !== 200) {
-          const error = new Error("Century team host returned HTTP " + response.statusCode + ".");
+          const detail = parsed && typeof parsed.error === "string" && parsed.error.trim()
+            ? parsed.error.trim()
+            : "Century team host returned HTTP " + response.statusCode + ".";
+          const error = new Error(detail);
           error.status = response.statusCode;
           return reject(error);
         }
-        try { resolve(JSON.parse(Buffer.concat(chunks, length))); }
-        catch { reject(new Error("Invalid JSON from the Century team host.")); }
+        if (parsed === null) {
+          return reject(new Error("Invalid JSON from the Century team host."));
+        }
+        resolve(parsed);
       });
     });
     request.on("error", reject);
-    request.end(body);
+    if (body !== undefined) request.end(body);
+    else request.end();
+  });
+}
+
+async function exchange(invite, action) {
+  const url = assertHttpsUrl(invite.url, "Century team invitation");
+  if (typeof invite.ca !== "string" ||
+      (invite.ca !== "system" && !invite.ca.includes("-----BEGIN CERTIFICATE-----")) ||
+      typeof invite.token !== "string" || !/^[a-f0-9]{64}$/.test(invite.token)) {
+    throw new Error("Invalid Century team invitation.");
+  }
+  const ca = resolveCa(invite.ca);
+  const body = encode({ ...action, platform: process.platform }, REQUEST_LIMIT);
+  const target = joinUrlPath(url, "/v1/card");
+  return requestJson(target, {
+    method: "POST",
+    ca,
+    body,
+    headers: { authorization: "Bearer " + invite.token },
+  });
+}
+
+async function relayCheck(binding) {
+  const base = assertHttpsUrl(binding.url, "Cloud Relay URL");
+  const ca = resolveCa(binding.ca);
+  const data = await requestJson(joinUrlPath(base, "/health"), { method: "GET", ca });
+  if (!data || data.ok !== true || data.service !== "century-relay") {
+    throw new Error("The URL did not respond as a Century Cloud Relay.");
+  }
+  return data;
+}
+
+async function relayCreate(binding) {
+  const base = assertHttpsUrl(binding.url, "Cloud Relay URL");
+  const ca = resolveCa(binding.ca);
+  if (typeof binding.secret !== "string" || !binding.secret.trim()) {
+    throw new Error("Enter your Cloud Relay access secret first.");
+  }
+  const body = encode({
+    title: typeof binding.title === "string" ? binding.title : "Team Group Chat",
+    inviteCount: Number.isInteger(binding.inviteCount) ? binding.inviteCount : 2,
+  }, REQUEST_LIMIT);
+  return requestJson(joinUrlPath(base, "/v1/rooms"), {
+    method: "POST",
+    ca,
+    body,
+    headers: { authorization: "Bearer " + binding.secret.trim() },
+  });
+}
+
+async function relayInvite(binding) {
+  const roomUrl = assertHttpsUrl(binding.url, "Cloud Relay room URL");
+  const ca = resolveCa(binding.ca);
+  if (typeof binding.adminToken !== "string" || !/^[a-f0-9]{64}$/.test(binding.adminToken)) {
+    throw new Error("Missing room admin token.");
+  }
+  const body = encode({
+    count: Number.isInteger(binding.count) ? binding.count : 1,
+  }, REQUEST_LIMIT);
+  return requestJson(joinUrlPath(roomUrl, "/v1/invites"), {
+    method: "POST",
+    ca,
+    body,
+    headers: { "x-century-admin": binding.adminToken },
+  });
+}
+
+async function relayRevoke(binding) {
+  const roomUrl = assertHttpsUrl(binding.url, "Cloud Relay room URL");
+  const ca = resolveCa(binding.ca);
+  if (typeof binding.adminToken !== "string" || !/^[a-f0-9]{64}$/.test(binding.adminToken)) {
+    throw new Error("Missing room admin token.");
+  }
+  const body = encode({ sessionId: binding.sessionId }, REQUEST_LIMIT);
+  return requestJson(joinUrlPath(roomUrl, "/v1/revoke"), {
+    method: "POST",
+    ca,
+    body,
+    headers: { "x-century-admin": binding.adminToken },
   });
 }
 
@@ -122,8 +228,12 @@ async function run(input) {
       throw new Error("Invalid enrollment response from the Century team host.");
     }
     if (!Number.isSafeInteger(result.liveAfter) || result.liveAfter < 0) throw new Error("Invalid enrollment cursor.");
-    return { taskId: result.taskId, liveAfter:result.liveAfter };
+    return { taskId: result.taskId, liveAfter: result.liveAfter };
   }
+  if (op === "relay-check") return relayCheck(binding);
+  if (op === "relay-create") return relayCreate(binding);
+  if (op === "relay-invite") return relayInvite(binding);
+  if (op === "relay-revoke") return relayRevoke(binding);
   throw new Error("Unknown Century team bridge operation.");
 }
 

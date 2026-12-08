@@ -162,15 +162,69 @@ export function dialogContent(s) {
     const roster = alphabeticalSessions(s).filter(person => !person.roomPeer || joined.has(person.id));
     const locals = roster.filter(person => person.mode !== "sample" && !person.roomPeer);
     const th = s.settings?.language === "th";
+    const relay = s.data.teamRelay || { url: "", hasSecret: false };
+    const relayReady = Boolean(relay.url && relay.hasSecret);
+    const taskLinks = (s.data.teamLinks || []).filter(link => link.taskId === task.id);
+    const hostedCloud = (s.data.teamRelayRooms || []).some(r => r.taskId === task.id);
+    const canCloudInvite = hostedCloud || taskLinks.length === 0;
+    const showRelayForm = Boolean(d.relayConfigOpen);
+    const relayConfigForm = showRelayForm
+      ? '<form class="form-grid team-relay-form" data-form="team-relay-config">' +
+        field(th ? "URL ของ Cloudflare Relay" : "Cloud Relay URL",
+          '<input name="url" type="url" required autocomplete="off" placeholder="https://century-relay.your-name.workers.dev" value="' + esc(relay.url || "") + '">') +
+        field(th ? "รหัสผ่าน Relay Secret" : "Relay access secret",
+          '<input name="secret" type="password" autocomplete="off" placeholder="' +
+          esc(relay.hasSecret ? (th ? "ตั้งค่าไว้แล้ว (เว้นว่างเพื่อใช้ค่าเดิม)" : "Saved (leave blank to keep current)") : "RELAY_SECRET") + '">') +
+        '<div class="team-relay-form-actions">' +
+        (relay.url ? btn(th ? "ล้างค่า" : "Clear", "clear-relay-config", { cls: "button compact" }) : "") +
+        '<button type="submit" class="button primary compact">' + esc(th ? "บันทึกและทดสอบ" : "Save & test") + '</button></div></form>'
+      : "";
+    const codeBanner = d.relayCode
+      ? '<div class="team-code-box">' +
+        '<span class="team-code-label">' + esc(th ? "โค้ดเชิญใช้ครั้งเดียว (อายุ 24 ชม.) — ส่งให้เครื่องอื่นวางเพื่อเข้าร่วม" : "One-use invite code (valid 24h) — paste on another Mac or Windows PC") + '</span>' +
+        '<div class="input-with-button"><input type="text" readonly value="' + esc(d.relayCode) + '" onclick="this.select()">' +
+        btn(th ? "คัดลอก" : "Copy", "copy-relay-code", { cls: "button compact", glyph: "copy" }) + '</div></div>'
+      : "";
     const remoteActions = workspace(s)?.sample === false ?
-      ((s.data.teamLinks || []).some(link => link.taskId === task.id) ? "" :
-        '<div class="form-grid">' + btn(th ? "เชิญสมาชิกจากเครื่องอื่น…" : "Invite member from another device…",
-        "team-invite",{id:task.id,cls:"button",glyph:"plus"}) + '</div>') +
-      (locals.length ? '<form class="form-grid" data-form="team-join" data-task="'+esc(task.id)+'">'+
-        field(th ? "เซสชันบนเครื่องนี้" : "Session on this device",
-          '<select name="sessionId" required><option value="">'+(th ? "เลือกเซสชัน" : "Choose a session")+'</option>'+
-          opts(locals.map(person => [person.id, person.name+" · "+person.provider]))+'</select>')+
-        '<button type="submit" class="button">'+(th ? "เข้าร่วมด้วยคำเชิญ…" : "Join with invitation…")+'</button></form>' : "") : "";
+      '<div class="team-remote-section">' +
+        '<div class="team-relay-card">' +
+          '<div class="team-relay-head">' +
+            '<div class="team-relay-title">' +
+              '<strong>' + esc(th ? "Cloud Relay (ข้ามอินเทอร์เน็ต)" : "Cloud Relay") + '</strong>' +
+              '<span class="team-relay-badge ' + (relayReady ? "is-ready" : "") + '">' +
+                esc(relayReady ? (hostedCloud ? (th ? "ห้องแชร์ออนไลน์แล้ว" : "Room shared") : (th ? "พร้อมใช้งาน" : "Ready")) : (th ? "ยังไม่ตั้งค่า" : "Not configured")) +
+              '</span>' +
+            '</div>' +
+            btn(showRelayForm ? (th ? "ซ่อน" : "Hide") : (th ? "ตั้งค่า" : "Configure"), "toggle-relay-setup", { cls: "button compact" }) +
+          '</div>' +
+          relayConfigForm +
+          (canCloudInvite
+            ? '<div class="team-relay-actions">' +
+                btn(
+                  hostedCloud
+                    ? (th ? "สร้างโค้ดเชิญเพิ่ม (Cloud)" : "Create another Cloud invite code")
+                    : (th ? "แชร์ห้องผ่าน Cloud และสร้างโค้ดเชิญ" : "Share via Cloud Relay & copy code"),
+                  "team-relay-invite",
+                  { id: task.id, cls: "button" + (relayReady ? " primary" : ""), glyph: "plus" },
+                ) +
+              '</div>'
+            : "") +
+          codeBanner +
+        '</div>' +
+        (locals.length ? '<form class="form-grid team-join-form" data-form="team-join" data-task="'+esc(task.id)+'">'+
+          field(th ? "เข้าร่วมด้วยเซสชันบนเครื่องนี้" : "Join with session on this device",
+            '<select name="sessionId" required><option value="">'+(th ? "เลือกเซสชัน" : "Choose a session")+'</option>'+
+            opts(locals.map(person => [person.id, person.name+" · "+person.provider]))+'</select>')+
+          field(th ? "โค้ดเชิญ (วาง century1:... หรือเว้นว่างเพื่อเลือกไฟล์ .json)" : "Invite code (paste century1:... or leave blank for .json file)",
+            '<input name="code" autocomplete="off" spellcheck="false" placeholder="century1:...">')+
+          '<button type="submit" class="button">'+(th ? "เข้าร่วมห้องทีม…" : "Join with invitation…")+'</button></form>' : "") +
+        (taskLinks.length ? "" :
+          '<div class="team-lan-row">' +
+            '<span class="team-lan-label">' + esc(th ? "หรือแชร์ในวง LAN:" : "Or local LAN gateway:") + '</span>' +
+            btn(th ? "สร้างไฟล์เชิญ .json…" : "Invite via LAN (.json)…",
+              "team-invite", { id: task.id, cls: "button compact" }) +
+          '</div>') +
+      '</div>' : "";
     const rows = roster.map(person => {
       const isMember = joined.has(person.id);
       const link = (s.data.teamLinks || []).find(v=>v.taskId===task.id && v.sessionId===person.id);

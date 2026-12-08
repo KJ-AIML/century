@@ -444,6 +444,8 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
             AND session_id NOT IN (SELECT session_id FROM deleted_sessions) ORDER BY created_at DESC,id",[])?,
         "participants": query(db,"SELECT task_id AS taskId,session_id AS sessionId FROM task_participants","ORDER BY task_id,session_id",[])?,
         "teamLinks": query(db,"SELECT task_id AS taskId,session_id AS sessionId,last_error AS error FROM team_links","",[])?,
+        "teamRelay": room::relay_snapshot(db)?,
+        "teamRelayRooms": query(db,"SELECT task_id AS taskId,room_id AS roomId,url FROM team_relay_rooms","",[])?,
         "messages": query(db,messages,"WHERE seq IN (SELECT seq FROM messages ORDER BY seq DESC LIMIT 100) ORDER BY seq",[])?,
         "requests": reader::requests(db)?,
     });

@@ -1,6 +1,14 @@
 CREATE TABLE IF NOT EXISTS team_host_config (
     single INTEGER PRIMARY KEY CHECK(single=1), url TEXT NOT NULL, ca TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS team_relay_config (
+    single INTEGER PRIMARY KEY CHECK(single=1), url TEXT NOT NULL, secret TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS team_relay_rooms (
+    task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+    room_id TEXT NOT NULL, url TEXT NOT NULL, admin_token TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS team_host_proxies (
     id TEXT PRIMARY KEY REFERENCES sessions(id), device_id TEXT NOT NULL, device TEXT NOT NULL,
     platform TEXT NOT NULL, last_seen INTEGER NOT NULL

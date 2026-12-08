@@ -25,11 +25,38 @@ async fn dispatch(
     op: String,
     payload: Value,
 ) -> Result<Value, String> {
-    if matches!(op.as_str(),"desktop.teamInvite" | "desktop.teamJoin") {
+    if matches!(
+        op.as_str(),
+        "desktop.teamInvite"
+            | "desktop.teamJoin"
+            | "desktop.teamJoinCode"
+            | "desktop.teamRelayConfig"
+            | "desktop.teamRelayInvite"
+    ) {
         let team = state.team.clone();
-        return tauri::async_runtime::spawn_blocking(move || {
-            if op == "desktop.teamInvite" { team.invite(&payload) } else { team.join(&payload) }
-        }).await.map_err(|e|e.to_string())?;
+        return tauri::async_runtime::spawn_blocking(move || match op.as_str() {
+            "desktop.teamInvite" => team.invite(&payload),
+            "desktop.teamJoin" => team.join(&payload),
+            "desktop.teamJoinCode" => team.join_code(&payload),
+            "desktop.teamRelayConfig" => team.relay_config(&payload),
+            "desktop.teamRelayInvite" => team.relay_invite(&payload),
+            _ => unreachable!(),
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    if op == "task.participate" && payload["joined"] == false {
+        if let (Some(task_id), Some(session_id)) = (
+            payload["taskId"].as_str().map(str::to_owned),
+            payload["sessionId"].as_str().map(str::to_owned),
+        ) {
+            let team = state.team.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                team.relay_revoke_if_hosted(&task_id, &session_id)
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+        }
     }
     if op == "desktop.voiceTyping" {
         // Only the foreground native Century window can request this fixed OS shortcut.

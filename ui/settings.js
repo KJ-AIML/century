@@ -565,5 +565,38 @@ export function settingsPage(state) {
         </div>
       </div>
     </section>
+
+    <section class="st-section" aria-labelledby="st-sec-relay">
+      <div class="st-sec-head">
+        <div>
+          <span class="st-sec-num">05 / CLOUD RELAY · CROSS-DEVICE TEAM</span>
+          <h2 id="st-sec-relay">${th ? "เซิร์ฟเวอร์กลางส่วนตัว (Cloudflare Workers)" : "Private Cloud Relay (Cloudflare Workers)"}</h2>
+          <p>${th ? "เชื่อมต่อ Mac และ Windows PC ข้ามอินเทอร์เน็ตโดยไม่ต้องตั้งค่า openssl หรือรันสคริปต์ LAN ในเครื่อง" : "Sync Mac and Windows agent sessions across the internet without openssl certificates or local LAN gateways."}</p>
+        </div>
+      </div>
+
+      <div class="st-box st-relay-box">
+        <div class="st-box-head">
+          <strong>${th ? "เชื่อมต่อ Cloudflare Relay ของคุณ" : "Connect Your Private Relay"}</strong>
+          <small>${state.data?.teamRelay?.url
+            ? esc((th ? "เชื่อมต่ออยู่กับ " : "Configured: ") + state.data.teamRelay.url)
+            : esc(th ? "Deploy โฟลเดอร์ relay/ ขึ้น Cloudflare Workers แล้วนำ URL + RELAY_SECRET มาใส่ที่นี่" : "Deploy the relay/ folder to Cloudflare Workers, then enter your Worker URL and RELAY_SECRET below.")}</small>
+        </div>
+        <form class="form-grid st-relay-form" data-form="team-relay-config">
+          <label class="field">
+            <span>${th ? "Cloud Relay URL" : "Cloud Relay URL"}</span>
+            <input name="url" type="url" required autocomplete="off" placeholder="https://century-relay.your-name.workers.dev" value="${esc(state.data?.teamRelay?.url || "")}">
+          </label>
+          <label class="field">
+            <span>${th ? "Relay Access Secret (RELAY_SECRET)" : "Relay Access Secret (RELAY_SECRET)"}</span>
+            <input name="secret" type="password" autocomplete="off" placeholder="${esc(state.data?.teamRelay?.hasSecret ? (th ? "บันทึกไว้แล้ว (เว้นว่างเพื่อใช้ค่าเดิม)" : "Saved (leave blank to keep current)") : "Enter your RELAY_SECRET")}">
+          </label>
+          <div class="st-relay-actions">
+            ${state.data?.teamRelay?.url ? `<button type="button" class="button" data-act="clear-relay-config">${th ? "ล้างการตั้งค่า" : "Clear relay"}</button>` : ""}
+            <button type="submit" class="button primary">${th ? "บันทึกและทดสอบการเชื่อมต่อ" : "Save & test connection"}</button>
+          </div>
+        </form>
+      </div>
+    </section>
   </section>`;
 }

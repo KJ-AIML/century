@@ -27,7 +27,14 @@ impl Store {
         let mut db = self.db.lock().map_err(|_| "Board unavailable.")?;
         let behavior = if matches!(
             op,
-            "team-bindings" | "team-outbox" | "team-identity" | "team-check-invite"
+            "team-bindings"
+                | "team-outbox"
+                | "team-identity"
+                | "team-check-invite"
+                | "relay-config-get"
+                | "relay-room-get"
+                | "team-local-members"
+                | "team-is-proxy"
         ) {
             TransactionBehavior::Deferred
         } else {
@@ -52,6 +59,140 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
                 params![required(p, "url", 1024)?, required(p, "ca", 32768)?],
             )?;
             Ok(json!(true))
+        }
+        "relay-config-get" => {
+            let row = db
+                .query_row(
+                    "SELECT url,secret FROM team_relay_config WHERE single=1",
+                    [],
+                    |r| Ok(json!({"url": r.get::<_, String>(0)?, "secret": r.get::<_, String>(1)?})),
+                )
+                .optional()?;
+            Ok(row.unwrap_or(Value::Null))
+        }
+        "relay-config-set" => {
+            let raw_url = optional(p, "url", 512)?.unwrap_or("").trim_end_matches('/');
+            if raw_url.is_empty() {
+                db.execute("DELETE FROM team_relay_config WHERE single=1", [])?;
+                return Ok(json!({"url": "", "hasSecret": false}));
+            }
+            if !raw_url.starts_with("https://")
+                || raw_url.len() <= 8
+                || raw_url.contains('@')
+                || raw_url.contains('?')
+                || raw_url.contains('#')
+                || raw_url.chars().any(|c| c.is_control() || c.is_whitespace())
+            {
+                return Err("Cloud Relay URL must be a valid https:// address.".into());
+            }
+            let existing_secret: Option<String> = db
+                .query_row(
+                    "SELECT secret FROM team_relay_config WHERE single=1",
+                    [],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let secret = if p["clearSecret"] == true {
+                String::new()
+            } else if let Some(next) = optional(p, "secret", 512)? {
+                next.to_owned()
+            } else {
+                existing_secret.unwrap_or_default()
+            };
+            db.execute(
+                "INSERT OR REPLACE INTO team_relay_config(single,url,secret) VALUES(1,?1,?2)",
+                params![raw_url, secret],
+            )?;
+            Ok(json!({"url": raw_url, "hasSecret": !secret.is_empty()}))
+        }
+        "relay-room-get" => {
+            let t = task()?;
+            let room = by_id(db, TASKS, t)?;
+            if by_id(db, WORKSPACES, field(&room, "workspaceId"))?["sample"] == true {
+                return Err("Choose a real project group.".into());
+            }
+            let existing = db
+                .query_row(
+                    "SELECT room_id,url,admin_token FROM team_relay_rooms WHERE task_id=?1",
+                    [t],
+                    |r| {
+                        Ok(json!({
+                            "roomId": r.get::<_, String>(0)?,
+                            "url": r.get::<_, String>(1)?,
+                            "adminToken": r.get::<_, String>(2)?,
+                        }))
+                    },
+                )
+                .optional()?;
+            Ok(json!({
+                "taskId": t,
+                "title": room["title"],
+                "room": existing,
+            }))
+        }
+        "relay-room-save" => {
+            let t = task()?;
+            let room = by_id(db, TASKS, t)?;
+            if by_id(db, WORKSPACES, field(&room, "workspaceId"))?["sample"] == true {
+                return Err("Choose a real project group.".into());
+            }
+            let room_id = required(p, "roomId", 160)?;
+            let url = required(p, "url", 1024)?;
+            let admin_token = required(p, "adminToken", 64)?;
+            if db
+                .prepare("SELECT 1 FROM room_grants WHERE task_id=?1")?
+                .exists([t])?
+            {
+                return Err("This group is already hosted on a local LAN gateway.".into());
+            }
+            db.execute(
+                "INSERT OR REPLACE INTO team_relay_rooms(task_id,room_id,url,admin_token,created_at)
+                 VALUES(?1,?2,?3,?4,?5)",
+                params![t, room_id, url, admin_token, now()],
+            )?;
+            Ok(json!(true))
+        }
+        "team-local-members" => {
+            let t = task()?;
+            let room = by_id(db, TASKS, t)?;
+            if by_id(db, WORKSPACES, field(&room, "workspaceId"))?["sample"] == true {
+                return Err("Choose a real project group.".into());
+            }
+            let linked = query(
+                db,
+                "SELECT l.session_id AS id FROM team_links l
+                 WHERE l.task_id=?1 AND NOT EXISTS(SELECT 1 FROM team_revocations r
+                 WHERE r.task_id=l.task_id AND r.session_id=l.session_id)",
+                "ORDER BY l.session_id",
+                [t],
+            )?;
+            let unlinked = query(
+                db,
+                "SELECT p.session_id AS id FROM task_participants p
+                 JOIN sessions s ON s.id=p.session_id
+                 WHERE p.task_id=?1 AND s.mode<>'sample'
+                 AND s.id NOT IN (SELECT session_id FROM deleted_sessions)
+                 AND s.id NOT IN (SELECT id FROM team_proxies)
+                 AND s.id NOT IN (SELECT id FROM team_host_proxies)
+                 AND NOT EXISTS(SELECT 1 FROM team_links l
+                   WHERE l.task_id=p.task_id AND l.session_id=p.session_id
+                   AND NOT EXISTS(SELECT 1 FROM team_revocations r
+                     WHERE r.task_id=l.task_id AND r.session_id=l.session_id))",
+                "ORDER BY p.session_id",
+                [t],
+            )?;
+            Ok(json!({
+                "title": room["title"],
+                "linked": linked.into_iter().map(|r| r["id"].clone()).collect::<Vec<_>>(),
+                "unlinked": unlinked.into_iter().map(|r| r["id"].clone()).collect::<Vec<_>>(),
+            }))
+        }
+        "team-is-proxy" => {
+            let s = session()?;
+            let is_proxy = db
+                .prepare("SELECT 1 FROM team_proxies WHERE id=?1")?
+                .exists([s])?;
+            Ok(json!(is_proxy))
         }
         "team-invite" => {
             let t = task()?;
@@ -410,6 +551,22 @@ fn accept_post(db: &Connection, task: &str, session: &str, p: &Value) -> Result<
     )?;
     collaboration::route(db, &msg, None)?;
     Ok(())
+}
+
+pub(super) fn relay_snapshot(db: &Connection) -> Result<Value> {
+    let row = db
+        .query_row(
+            "SELECT url, secret<>'' FROM team_relay_config WHERE single=1",
+            [],
+            |r| {
+                Ok(json!({
+                    "url": r.get::<_, String>(0)?,
+                    "hasSecret": r.get::<_, bool>(1)?,
+                }))
+            },
+        )
+        .optional()?;
+    Ok(row.unwrap_or_else(|| json!({"url": "", "hasSecret": false})))
 }
 
 pub(super) fn add_presence(db: &Connection, sessions: &mut Value) -> Result<()> {

@@ -1358,6 +1358,48 @@ async function act(button) {
       }
       return;
     }
+    if (action === "toggle-relay-setup") {
+      if (state.dialog?.type !== "members") return;
+      state.dialog.relayConfigOpen = !state.dialog.relayConfigOpen;
+      paintDialog();
+      return;
+    }
+    if (action === "team-relay-invite") {
+      if (state.dialog?.type !== "members" || state.dialog.id !== id) return;
+      const relay = state.data.teamRelay || {};
+      const hostedCloud = (state.data.teamRelayRooms || []).some(r => r.taskId === id);
+      if (!hostedCloud && (!relay.url || !relay.hasSecret)) {
+        state.dialog.relayConfigOpen = true;
+        paintDialog();
+        announce("Enter your Cloud Relay URL and access secret first.");
+        return;
+      }
+      const res = await invoke("desktop.teamRelayInvite", {taskId:id});
+      if (res?.code) {
+        state.dialog.relayCode = res.code;
+        state.dialog.relayConfigOpen = false;
+        try { await navigator.clipboard?.writeText(res.code); } catch {}
+        await refresh();
+        if (state.dialog?.type === "members" && state.dialog.id === id) paintDialog();
+        announce("Cloud invite code copied. Paste it on your other device to join.");
+      }
+      return;
+    }
+    if (action === "copy-relay-code") {
+      const code = state.dialog?.relayCode;
+      if (!code) return;
+      await navigator.clipboard.writeText(code);
+      announce("Invite code copied to clipboard.");
+      return;
+    }
+    if (action === "clear-relay-config") {
+      await invoke("desktop.teamRelayConfig", {url:"", verify:false});
+      if (state.dialog?.type === "members") state.dialog.relayConfigOpen = false;
+      await refresh();
+      if (state.dialog?.type === "members") paintDialog();
+      announce("Cloud Relay settings cleared.");
+      return;
+    }
     if (action === "session-connection") {
       const person = sessions(state).find(session => session.id === id);
       if (!person) return;
@@ -1566,6 +1608,24 @@ document.addEventListener("submit", (e) => {
         clearSubmitted(form.elements.title.dataset.draft,fields.get("title"));
         form.reset();await workbench.updateCard(taskId);return;
       }
+      if (mode === "team-relay-config") {
+        const url = String(data.url || "").trim();
+        const secret = String(data.secret || "").trim();
+        const res = await invoke("desktop.teamRelayConfig", {
+          url,
+          ...(secret ? { secret } : {}),
+          verify: true,
+        });
+        if (state.dialog?.type === "members") state.dialog.relayConfigOpen = false;
+        await refresh();
+        if (state.dialog?.type === "members") paintDialog();
+        if (res?.health && res.health.configured === false) {
+          announce("Relay reached, but RELAY_SECRET is not set on Cloudflare yet.");
+        } else {
+          announce(res?.url ? "Cloud Relay connected and saved." : "Cloud Relay settings cleared.");
+        }
+        return;
+      }
       if (mode === "team-join") {
         const taskId = form.dataset.task;
         if (state.dialog?.type !== "members" || state.dialog.id !== taskId) return;
@@ -1573,7 +1633,11 @@ document.addEventListener("submit", (e) => {
         const task = state.data.tasks.find(item => item.id === taskId);
         if (!task || !session || session.workspaceId !== task.workspaceId || session.mode === "sample" || session.roomPeer)
           throw new Error("Choose a local session from this project.");
-        if (await invoke("desktop.teamJoin", {taskId,sessionId:session.id})) {
+        const code = String(data.code || "").trim();
+        const joined = code
+          ? await invoke("desktop.teamJoinCode", {taskId, sessionId:session.id, code})
+          : await invoke("desktop.teamJoin", {taskId, sessionId:session.id});
+        if (joined) {
           await refresh();
           if (state.dialog === sourceDialog) closeModal();
           announce(session.name + " joined the shared conversation.");
