@@ -89,6 +89,16 @@ fn provider(cwd: &Path) -> Result<Command, String> {
     Err("Install the Codex CLI and make it available on PATH, then start a new session.".into())
 }
 
+fn board_writable_root_override(db: &Path) -> Option<String> {
+    let parent = db.parent().filter(|p| !p.as_os_str().is_empty())?;
+    #[cfg(unix)]
+    let resolved = std::fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+    #[cfg(not(unix))]
+    let resolved = parent.to_path_buf();
+    let encoded = serde_json::to_string(resolved.to_str()?).ok()?;
+    Some(format!("sandbox_workspace_write.writable_roots=[{encoded}]"))
+}
+
 pub(super) fn command(
     cwd: &Path,
     db: &Path,
@@ -96,8 +106,13 @@ pub(super) fn command(
     run_id: &str,
 ) -> Result<Command, String> {
     let mut cmd = provider(cwd)?;
-    cmd.args(["app-server", "--listen", "stdio://"])
-        .current_dir(cwd)
+    cmd.args(["app-server", "--listen", "stdio://"]);
+    // Allow sandboxed Codex shell commands (workspace-write) to run `century-board`
+    // against Century's WAL database directory without loosening any other paths.
+    if let Some(writable_root) = board_writable_root_override(db) {
+        cmd.args(["-c", &writable_root]);
+    }
+    cmd.current_dir(cwd)
         .env("CENTURY_BOARD_DB", db)
         .env("CENTURY_DB", db)
         .env("CENTURY_SESSION_ID", session_id)
@@ -212,5 +227,23 @@ fn attach_job(child: &Child) -> Option<std::os::windows::io::OwnedHandle> {
             return None;
         }
         Some(job)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writable_root_override_encodes_board_parent_as_valid_toml_array() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("Application Support").join("Century").join("board.sqlite3");
+        std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+        let flag = board_writable_root_override(&db).unwrap();
+        assert!(flag.starts_with("sandbox_workspace_write.writable_roots=[\""));
+        assert!(flag.ends_with("\"]"));
+        assert!(flag.contains("Application Support"));
+        assert!(flag.contains("Century"));
+        assert!(!flag.contains("board.sqlite3"));
     }
 }
