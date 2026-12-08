@@ -56,7 +56,24 @@ async function until(fn, message, limit = 15000) {
 }
 
 let socket;
-let diagnose = async () => "";
+let diagnose = () => {
+  // WebView2 may fail before CDP opens. Report the native window or startup
+  // dialog for this test process while it is still alive.
+  return execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `
+    $ErrorActionPreference = 'Stop'
+    $app = Get-Process -Id ${app.pid}
+    Write-Output "Century pid=$($app.Id) session=$($app.SessionId) title=$($app.MainWindowTitle)"
+    Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id)" | Select-Object -ExpandProperty Name
+    Add-Type -AssemblyName UIAutomationClient
+    $uia = [System.Windows.Automation.AutomationElement]
+    $scope = [System.Windows.Automation.TreeScope]
+    $owner = [System.Windows.Automation.PropertyCondition]::new($uia::ProcessIdProperty, $app.Id)
+    $nativeText = [System.Windows.Automation.PropertyCondition]::new($uia::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
+    foreach ($win in $uia::RootElement.FindAll($scope::Children, $owner)) {
+      Write-Output $win.Current.Name
+      $win.FindAll($scope::Descendants, $nativeText) | Select-Object -First 12 | ForEach-Object { $_.Current.Name }
+    }`], { windowsHide: true, timeout: 8000, encoding: "utf8" });
+};
 const errors = [];
 const step = (name) => console.log("  ✓ " + name);
 try {
@@ -233,7 +250,8 @@ try {
   step("closes cleanly");
   console.log("PASS Century smoke test. Results in " + test);
 } catch (error) {
-  console.error("On screen: " + await diagnose());
+  try { console.error("On screen: " + await diagnose()); }
+  catch (diagnosticError) { console.error("Window diagnostics unavailable: " + diagnosticError.message); }
   if (errors.length) console.error("Page errors: " + JSON.stringify(errors));
   throw error;
 } finally {

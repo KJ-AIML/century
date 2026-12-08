@@ -36,7 +36,7 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --test team_chat -- --i
 
 This test uses Node.js and OpenSSL. Set `OPENSSL_BIN` to the executable if needed. Desktop smoke coverage exercises the participant manager in the packaged Windows window.
 
-CI runs the full desktop suite on Windows Server 2025 and on Intel and Apple Silicon Macs. Windows Server 2022 also runs the team membership and TLS conversation tests. Its older console host can drop Thai combining marks during interactive PowerShell input.
+CI runs native controller, board, terminal, and TLS tests and builds both release binaries on Windows Server 2025 and on Intel and Apple Silicon Macs. Windows Server 2022 exercises the packaged desktop UI, two native windows exchanging messages, and team membership and reconnect. The Thai keyboard test runs on Server 2025 because the older console host can drop combining marks.
 
 On Windows, build the release binaries and run `node tests/windows/test-team-desktops.mjs --routing-only` to open two isolated native desktops. The test saves and opens a one-session invitation through the participant manager on each desktop. The managed provider fixture reads a value in its own project and replies to a question from the other desktop. Both desktops use their normal background sync. For environments without access to native file pickers, `--cli-pairing` exercises enrollment through the board tools.
 
