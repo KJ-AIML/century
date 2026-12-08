@@ -30,12 +30,6 @@ jobs:
       - name: Select macOS OpenSSL
         if: runner.os == 'macOS'
         run: echo "OPENSSL_BIN=$(brew --prefix openssl@3)/bin/openssl" >> "$GITHUB_ENV"
-      - name: Select Windows OpenSSL
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          'OPENSSL_BIN=C:/Program Files/Git/mingw64/bin/openssl.exe' >> $env:GITHUB_ENV
-          'OPENSSL_CONF=C:/Program Files/Git/mingw64/etc/ssl/openssl.cnf' >> $env:GITHUB_ENV
       - name: Native controller, board and terminal tests
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - name: Two-board team conversation over TLS
@@ -64,9 +58,6 @@ jobs:
         with:
           node-version: 22
       - name: Membership, delivery and reconnect
-        env:
-          OPENSSL_BIN: C:/Program Files/Git/mingw64/bin/openssl.exe
-          OPENSSL_CONF: C:/Program Files/Git/mingw64/etc/ssl/openssl.cnf
         run: |
           cargo test --locked --manifest-path src-tauri/Cargo.toml --test team_regression
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

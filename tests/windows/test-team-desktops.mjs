@@ -11,6 +11,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { createTeamCertificate } from "../team-certificate.mjs";
 
 assert.equal(process.platform, "win32", "The desktop dogfood harness uses WebView2.");
 const repo = path.resolve(process.env.CENTURY_QA_REPO || process.cwd());
@@ -186,13 +187,7 @@ async function runDemo() {
   const guest=await launch("guest");
   const h=await prepare(host,hostDir,"Reviewer","Codex");
   const g=await prepare(guest,siteDir,"Designer","Claude");
-  const key=path.join(testDir,"key.pem"), cert=path.join(testDir,"certificate.pem");
-  const gitSSL="C:/Program Files/Git/mingw64/bin/openssl.exe";
-  const openssl=process.env.CENTURY_TEST_OPENSSL || process.env.OPENSSL_BIN || (fs.existsSync(gitSSL)?gitSSL:"openssl");
-  const sslEnv={...process.env};
-  if(!sslEnv.OPENSSL_CONF && openssl===gitSSL)sslEnv.OPENSSL_CONF="C:/Program Files/Git/mingw64/etc/ssl/openssl.cnf";
-  execFileSync(openssl,["req","-new","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=localhost",
-    "-addext","subjectAltName=IP:127.0.0.1","-keyout",key,"-out",cert],{env:sslEnv,windowsHide:true,stdio:"pipe",timeout:20000});
+  const { cert, key } = createTeamCertificate(testDir);
   process.env.CENTURY_BOARD_DB=host.db;process.env.CENTURY_BOARD_BIN=boardBin;
   gateway=await serve("127.0.0.1",0,cert,key);
   const invitation=path.join(testDir,"member-invitation.json");

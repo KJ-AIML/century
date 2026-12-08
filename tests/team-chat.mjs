@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "../tools/century-team.mjs";
 import bridge from "../tools/team-bridge.cjs";
+import { createTeamCertificate } from "./team-certificate.mjs";
 
 const script = fileURLToPath(import.meta.url);
 const bin = process.env.CENTURY_BOARD_BIN;
@@ -31,10 +32,7 @@ function answer(guestDb, session, question) {
 async function test(config) {
   const c = JSON.parse(readFileSync(config, "utf8"));
   process.env.CENTURY_BOARD_DB = c.guestDb;
-  const cert = join(c.temp, "certificate.pem"), key = join(c.temp, "key.pem");
-  execFileSync(process.env.OPENSSL_BIN || "openssl", ["req", "-new", "-x509", "-newkey", "rsa:2048",
-    "-nodes", "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1",
-    "-keyout", key, "-out", cert], { windowsHide: true, stdio: "pipe" });
+  const { cert, key } = createTeamCertificate(c.temp);
   let gateway, port = 0;
   async function start() {
     gateway = fork(script, ["gateway", String(port), cert, key], {
