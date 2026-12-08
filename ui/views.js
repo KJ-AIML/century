@@ -349,7 +349,7 @@ export function rail(s) {
       (s.view === "desk" ? icon("folder",15)+'<span>'+esc(w?.name || "Workspace")+'</span>'+icon("right",12)+'<strong>'+esc(s.data.tasks.find(task=>task.id===s.taskId)?.title || "Desk")+'</strong>' :
        s.view === "projects" ? icon("stack",16) + "<strong>All projects</strong>" :
         btn("Projects","nav",{cls:"crumb-projects",glyph:"stack",attrs:'data-view="projects"'}) + icon("right",12) +
-        (global ? "" : "<span>" + esc(w?.name || (["quotas","costs","tokens","settings"].includes(s.view) ? "This PC" : "Workspace")) + "</span>" + icon("right",12)) +
+        (global ? "" : "<span>" + esc(w?.name || (["quotas","costs","tokens","settings"].includes(s.view) ? (typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "") ? "This Mac" : "This PC") : "Workspace")) + "</span>" + icon("right",12)) +
         "<strong>" + esc(names[s.view]?.[0] || "Overview") + "</strong>"),
   };
 }
@@ -375,7 +375,7 @@ function signalPanel(s, roster, messages) {
   const attention = sessionAttention(attentionItems(s.data,sample).owner);
   const {history, start, end} = signalHistory(roster, messages, s.data.requests, sample, Date.now(), s.data.signalLogBins);
   const paused = s.motionOff || s.systemReduced;
-  const motion = s.systemReduced ? "Reduced motion is enabled in Windows" : paused ? "Play motion" : "Pause motion";
+  const motion = s.systemReduced ? "Reduced motion is enabled in system settings" : paused ? "Play motion" : "Pause motion";
   const controls = `<div class="monitor-controls"><details class="signal-help" data-expand="signal-hour">
     <summary class="monitor-range" title="How activity is counted">${icon("waves", 14)} ${sample ? "Recorded hour" : "Past hour"}</summary>
     <div><strong>${esc(time(start) + " – " + time(end))}</strong><p>Each column covers five minutes. A dot is a recorded transcript entry, message sent or received, request, or status update. Each column shows up to eight.</p></div></details>
@@ -705,7 +705,7 @@ function taskComposer(s, task, roster) {
       placeholder="${question ? "Write a reply…" : "Message " + esc(task.title) + " — @ people or files, $ skills, / commands"}"></textarea>
     <div class="compose-foot">${btn("","desk-files",{cls:"compose-attach",glyph:"link",title:"Attach a file or insert a reference"})}${address}
       ${btn(modelLabel(s,task.id),"model-picker",{cls:"compose-model",glyph:"terminal",title:"Choose a session, model and reasoning effort",tail:"down"})}
-      ${btn("","composer-voice",{cls:"compose-attach",glyph:"mic",title:"Start Windows voice typing (Win+H)"})}
+      ${btn("","composer-voice",{cls:"compose-attach",glyph:"mic",title:"Start voice dictation (Win+H on Windows, Fn×2 on macOS)"})}
       ${direct&&!question?'<label class="composer-delivery"><span class="sr-only">Delivery</span><select name="delivery" data-draft="delivery-'+esc(task.id)+'"><option value="board">Board post</option><option value="direct">Agent turn</option></select></label>':""}
       <button class="button primary compact">${icon("send",13)}${question ? "Post reply" : "Post"}</button></div></form>`;
 }

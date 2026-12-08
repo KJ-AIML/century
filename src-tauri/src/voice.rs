@@ -26,7 +26,12 @@ pub(crate) fn start() -> Result<(), String> {
     }
     Ok(())
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub(crate) fn start() -> Result<(), String> {
+    Err("Use macOS Dictation (press Fn twice or your Dictation shortcut) in the message box.".into())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub(crate) fn start() -> Result<(), String> {
     Err("Use your system’s dictation shortcut in the message box.".into())
 }

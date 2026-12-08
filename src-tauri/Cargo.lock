@@ -319,6 +319,7 @@ dependencies = [
  "chrono",
  "ignore",
  "imagesize",
+ "libc",
  "percent-encoding",
  "regex",
  "rfd",

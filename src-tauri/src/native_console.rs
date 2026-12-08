@@ -357,7 +357,382 @@ mod platform {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(unix)]
+mod platform {
+    use super::Tuning;
+    use std::env;
+    use std::ffi::{CString, OsStr, OsString};
+    use std::fs::{self, File, OpenOptions};
+    use std::io::{self, Read, Write};
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::process::ExitStatusExt;
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, ExitStatus};
+    use uuid::Uuid;
+
+    const CLAUDE_BOARD_GUIDE: &str = "Century gives this session a local task board through the century-board CLI. Run century-board joined to find your task IDs, century-board members TASK_ID to find teammates, and century-board thread TASK_ID to read their conversation. Check century-board inbox for questions. Use century-board post TASK_ID --kind question --to SESSION_ID --body TEXT to ask a teammate and century-board reply QUESTION_ID --body TEXT to answer on the same thread. Use century-board ask TASK_ID --for you --body TEXT when you need the owner, or name a supplier after --for to record an outside dependency. While waiting for a peer, use century-board wait --after SEQ --timeout 30 with the last inbox sequence you read. Share relevant file references and test results on the card. Continue to follow your configured permissions and project instructions.";
+
+    /// Sent only when the owner gave the session a first message. Like the guide, every
+    /// character is fixed: the owner's words travel on the board, never on the command line.
+    const KICKOFF: &str = "Century: you are on call for your task board. Run century-board inbox. If there is a message addressed to you or to everyone on your card, do what it asks and post results and file paths on the card with century-board. Then stay on call: run century-board wait --after SEQ --timeout 600 with the last sequence you read, handle new messages addressed to you or to everyone on the card, and stop only when the owner says you are done.";
+
+    fn exe_name(executable: &Path) -> Option<String> {
+        let name = executable.file_name()?.to_str()?.to_ascii_lowercase();
+        Some(name.strip_suffix(".exe").unwrap_or(&name).to_owned())
+    }
+
+    fn kickoff_flag(executable: &Path) -> Option<&'static str> {
+        match exe_name(executable)?.as_str() {
+            "claude" | "grok" => Some(""),
+            "agy" => Some("-i"),
+            _ => None,
+        }
+    }
+
+    fn effort_flag(executable: &Path) -> Option<&'static str> {
+        match exe_name(executable)?.as_str() {
+            "claude" | "agy" => Some("--effort"),
+            "grok" => Some("--reasoning-effort"),
+            _ => None,
+        }
+    }
+
+    fn launch_token(value: &str) -> bool {
+        !value.is_empty()
+            && value.len() <= 80
+            && value
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/'))
+    }
+
+    pub(crate) fn supports_kickoff(executable: &Path) -> bool {
+        kickoff_flag(executable).is_some()
+    }
+
+    /// Fixed argument vector for a provider CLI, shared by external terminals and Century's PTY.
+    pub(crate) fn launch_argv(
+        executable: &Path,
+        kickoff: bool,
+        tuning: &Tuning,
+    ) -> Result<Vec<String>, String> {
+        if !executable.is_absolute() {
+            return Err("The provider requires an absolute executable path.".into());
+        }
+        let name = exe_name(executable).unwrap_or_default();
+        let mut args = Vec::new();
+        if name == "claude" {
+            args.push("--append-system-prompt".into());
+            args.push(CLAUDE_BOARD_GUIDE.into());
+        }
+        if let Some(flag) = effort_flag(executable) {
+            if launch_token(&tuning.model) {
+                args.push("--model".into());
+                args.push(tuning.model.clone());
+            }
+            if launch_token(&tuning.effort) {
+                args.push(flag.into());
+                args.push(tuning.effort.clone());
+            }
+        }
+        if kickoff {
+            if let Some(flag) = kickoff_flag(executable) {
+                if !flag.is_empty() {
+                    args.push(flag.into());
+                }
+                if name == "claude" {
+                    args.push(KICKOFF.into());
+                } else {
+                    args.push(format!("{CLAUDE_BOARD_GUIDE} {KICKOFF}"));
+                }
+            }
+        }
+        Ok(args)
+    }
+
+    /// Extra directories where macOS/Unix developer CLIs (Homebrew, npm/nvm, volta, cargo, bun)
+    /// are commonly installed, even when a GUI app inherits a minimal PATH from Finder/Dock.
+    pub(crate) fn unix_extra_bin_dirs() -> Vec<PathBuf> {
+        let mut extras = vec![
+            PathBuf::from("/opt/homebrew/bin"),
+            PathBuf::from("/opt/homebrew/sbin"),
+            PathBuf::from("/usr/local/bin"),
+        ];
+        if let Some(home) = env::var_os("HOME").filter(|v| !v.is_empty()).map(PathBuf::from) {
+            for rel in [
+                ".local/bin",
+                ".npm-global/bin",
+                ".bun/bin",
+                ".cargo/bin",
+                ".volta/bin",
+                ".grok/bin",
+                ".opencode/bin",
+            ] {
+                extras.push(home.join(rel));
+            }
+            if let Ok(entries) = fs::read_dir(home.join(".nvm").join("versions").join("node")) {
+                let mut versions: Vec<PathBuf> = entries
+                    .flatten()
+                    .map(|e| e.path().join("bin"))
+                    .filter(|p| p.is_dir())
+                    .collect();
+                versions.sort();
+                versions.reverse();
+                extras.extend(versions);
+            }
+        }
+        extras
+    }
+
+    /// Standard PATH augmented with Century's binary directory and common macOS/Unix CLI bins
+    /// so GUI-launched terminals (whose inherited PATH can be minimal) still find user tools.
+    pub(crate) fn augmented_path() -> Result<OsString, String> {
+        let mut dirs: Vec<PathBuf> = Vec::new();
+        if let Ok(app) = env::current_exe() {
+            if let Some(bin_dir) = app.parent() {
+                dirs.push(bin_dir.to_owned());
+            }
+        }
+        if let Some(inherited) = env::var_os("PATH").filter(|p| !p.is_empty()) {
+            for d in env::split_paths(&inherited) {
+                if !d.as_os_str().is_empty() && !dirs.contains(&d) {
+                    dirs.push(d);
+                }
+            }
+        }
+        for d in unix_extra_bin_dirs() {
+            if d.is_dir() && !dirs.contains(&d) {
+                dirs.push(d);
+            }
+        }
+        env::join_paths(dirs).map_err(|e| e.to_string())
+    }
+
+    pub(crate) fn board_env(
+        db: &Path,
+        identity: &[(&str, Option<&str>)],
+    ) -> Result<Vec<(OsString, Option<OsString>)>, String> {
+        let mut vars = vec![
+            (OsString::from("PATH"), Some(augmented_path()?)),
+            (OsString::from("CENTURY_BOARD_DB"), Some(db.as_os_str().to_owned())),
+            (OsString::from("CENTURY_DB"), Some(db.as_os_str().to_owned())),
+        ];
+        for &(name, value) in identity {
+            vars.push((OsString::from(name), value.map(OsString::from)));
+        }
+        Ok(vars)
+    }
+
+    fn sh_quote(value: &OsStr) -> Result<String, String> {
+        let text = value
+            .to_str()
+            .ok_or("The native terminal configuration contains invalid Unicode.")?;
+        if text.contains('\0') {
+            return Err("The native terminal configuration contains a null character.".into());
+        }
+        Ok(format!("'{}'", text.replace('\'', "'\\''")))
+    }
+
+    pub struct NativeChild {
+        fifo_path: PathBuf,
+        script_path: PathBuf,
+    }
+
+    impl NativeChild {
+        pub fn wait(self) -> io::Result<ExitStatus> {
+            let mut body = String::new();
+            let read_res = File::open(&self.fifo_path).and_then(|mut f| f.read_to_string(&mut body));
+            let _ = fs::remove_file(&self.fifo_path);
+            let _ = fs::remove_file(&self.script_path);
+            read_res?;
+            let code = body.trim().parse::<i32>().unwrap_or(0).clamp(0, 255);
+            Ok(ExitStatus::from_raw(code << 8))
+        }
+    }
+
+    impl Drop for NativeChild {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.fifo_path);
+            let _ = fs::remove_file(&self.script_path);
+        }
+    }
+
+    pub fn start(
+        executable: &Path,
+        cwd: &Path,
+        db: &Path,
+        session: &str,
+        run: &str,
+        kickoff: bool,
+        tuning: &Tuning,
+    ) -> Result<NativeChild, String> {
+        if !executable.is_absolute() || !cwd.is_absolute() {
+            return Err(
+                "The native terminal requires an absolute executable and working folder.".into(),
+            );
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (db, session, run, kickoff, tuning);
+            return Err("External native terminal launch is currently supported on Windows and macOS. Use Century's in-app terminal instead.".into());
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let argv = launch_argv(executable, kickoff, tuning)?;
+            let env_vars = board_env(
+                db,
+                &[
+                    ("CENTURY_SESSION_ID", Some(session)),
+                    ("CENTURY_RUN_ID", Some(run)),
+                    ("CENTURY_TASK_ID", None),
+                ],
+            )?;
+            let token = Uuid::new_v4().to_string();
+            let tmp = env::temp_dir();
+            let fifo_path = tmp.join(format!("century-term-{token}.fifo"));
+            let script_path = tmp.join(format!("century-term-{token}.command"));
+
+            let c_fifo = CString::new(fifo_path.as_os_str().as_bytes())
+                .map_err(|_| "Invalid temporary FIFO path.")?;
+            if unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) } != 0 {
+                return Err(format!(
+                    "Could not prepare native terminal monitor: {}",
+                    io::Error::last_os_error()
+                ));
+            }
+
+            let mut script = String::from("#!/bin/sh\n");
+            let q_fifo = sh_quote(fifo_path.as_os_str())?;
+            let q_script = sh_quote(script_path.as_os_str())?;
+            script.push_str(&format!("rm -f {q_script}\n"));
+            script.push_str(&format!(
+                "_century_code=0\n\
+                 _century_sent=0\n\
+                 _century_done() {{\n\
+                   if [ \"$_century_sent\" = 0 ]; then\n\
+                     _century_sent=1\n\
+                     trap - EXIT HUP INT TERM\n\
+                     if [ -p {q_fifo} ]; then printf '%s\\n' \"$_century_code\" > {q_fifo} 2>/dev/null || true; fi\n\
+                   fi\n\
+                 }}\n\
+                 trap _century_done EXIT\n\
+                 trap '_century_code=129; _century_done; exit 129' HUP\n\
+                 trap '_century_code=130; _century_done; exit 130' INT\n\
+                 trap '_century_code=143; _century_done; exit 143' TERM\n"
+            ));
+            for (k, v) in env_vars {
+                let key = k.to_string_lossy();
+                match v {
+                    Some(val) => script.push_str(&format!("export {key}={}\n", sh_quote(&val)?)),
+                    None => script.push_str(&format!("unset {key}\n")),
+                }
+            }
+            script.push_str(&format!("cd {} || exit 1\n", sh_quote(cwd.as_os_str())?));
+            script.push_str(&sh_quote(executable.as_os_str())?);
+            for arg in argv {
+                script.push(' ');
+                script.push_str(&sh_quote(OsStr::new(&arg))?);
+            }
+            script.push_str("\n_century_code=$?\nexit \"$_century_code\"\n");
+
+            let write_res = OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .mode(0o700)
+                .open(&script_path)
+                .and_then(|mut f| f.write_all(script.as_bytes()));
+            if let Err(err) = write_res {
+                let _ = fs::remove_file(&fifo_path);
+                let _ = fs::remove_file(&script_path);
+                return Err(format!("Could not prepare native terminal launcher: {err}"));
+            }
+
+            let status = Command::new("/usr/bin/open")
+                .args(["-a", "Terminal"])
+                .arg(&script_path)
+                .status();
+            match status {
+                Ok(s) if s.success() => Ok(NativeChild {
+                    fifo_path,
+                    script_path,
+                }),
+                Ok(s) => {
+                    let _ = fs::remove_file(&fifo_path);
+                    let _ = fs::remove_file(&script_path);
+                    Err(format!(
+                        "Could not open macOS Terminal (exit status: {s})."
+                    ))
+                }
+                Err(err) => {
+                    let _ = fs::remove_file(&fifo_path);
+                    let _ = fs::remove_file(&script_path);
+                    Err(format!("Could not open macOS Terminal: {err}"))
+                }
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn unix_argv_applies_fixed_guide_kickoff_and_safe_tuning() {
+            let claude = launch_argv(Path::new("/usr/local/bin/claude"), false, &Tuning::default()).unwrap();
+            assert_eq!(claude.len(), 2);
+            assert_eq!(claude[0], "--append-system-prompt");
+            assert!(claude[1].contains("century-board inbox"));
+
+            let claude_ko = launch_argv(
+                Path::new("/usr/local/bin/claude"),
+                true,
+                &Tuning { model: "opus".into(), effort: "high".into() },
+            )
+            .unwrap();
+            assert_eq!(claude_ko[2], "--model");
+            assert_eq!(claude_ko[3], "opus");
+            assert_eq!(claude_ko[4], "--effort");
+            assert_eq!(claude_ko[5], "high");
+            assert_eq!(claude_ko[6], KICKOFF);
+
+            let agy = launch_argv(
+                Path::new("/opt/homebrew/bin/agy"),
+                true,
+                &Tuning { model: "gemini-4-neon-high".into(), effort: "xhigh".into() },
+            )
+            .unwrap();
+            assert_eq!(agy[0], "--model");
+            assert_eq!(agy[1], "gemini-4-neon-high");
+            assert_eq!(agy[2], "--effort");
+            assert_eq!(agy[3], "xhigh");
+            assert_eq!(agy[4], "-i");
+            assert!(agy[5].contains(CLAUDE_BOARD_GUIDE) && agy[5].contains(KICKOFF));
+
+            let grok = launch_argv(
+                Path::new("/usr/local/bin/grok"),
+                true,
+                &Tuning { model: "grok-4.7".into(), effort: "high".into() },
+            )
+            .unwrap();
+            assert_eq!(grok[2], "--reasoning-effort");
+            assert_eq!(grok[3], "high");
+            assert!(grok[4].contains(KICKOFF));
+
+            // Unsafe values are filtered out cleanly.
+            let bad = launch_argv(
+                Path::new("/usr/local/bin/claude"),
+                false,
+                &Tuning { model: "opus --dangerously-skip-permissions".into(), effort: "x\"y".into() },
+            )
+            .unwrap();
+            assert!(!bad.iter().any(|a| a == "--model" || a == "--effort"));
+            assert!(supports_kickoff(Path::new("/opt/homebrew/bin/agy")));
+            assert!(!supports_kickoff(Path::new("/opt/homebrew/bin/opencode")));
+        }
+    }
+}
+
+#[cfg(not(any(windows, unix)))]
 mod platform {
     use std::{io, path::Path, process::ExitStatus};
 
@@ -366,12 +741,12 @@ mod platform {
         pub fn wait(self) -> io::Result<ExitStatus> {
             Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                "Native terminal launch requires Windows.",
+                "Native terminal launch is unsupported on this platform.",
             ))
         }
     }
     pub fn start(_: &Path, _: &Path, _: &Path, _: &str, _: &str, _: bool, _: &super::Tuning) -> Result<NativeChild, String> {
-        Err("Native terminal launch requires Windows.".into())
+        Err("Native terminal launch is unsupported on this platform.".into())
     }
     pub(crate) fn supports_kickoff(_: &Path) -> bool {
         false
@@ -380,6 +755,8 @@ mod platform {
 
 #[cfg(windows)]
 pub(crate) use platform::board_environment;
+#[cfg(unix)]
+pub(crate) use platform::{augmented_path, board_env, launch_argv, unix_extra_bin_dirs};
 pub use platform::NativeChild;
 
 /// The model and effort a terminal agent starts with; empty strings mean the provider default.

@@ -10,6 +10,10 @@ use uuid::Uuid;
 mod windows;
 #[cfg(windows)]
 use windows::Shell;
+#[cfg(unix)]
+mod unix;
+#[cfg(unix)]
+use unix::Shell;
 
 const OUTPUT_HISTORY: usize = 512 * 1024;
 const READ_BATCH: usize = 64 * 1024;
@@ -43,12 +47,17 @@ impl Dimensions {
     }
 }
 
-/// What an embedded terminal runs: a card's PowerShell, or a session's agent CLI.
+/// What an embedded terminal runs: a card's shell, or a session's agent CLI.
 pub(super) enum Program {
     Shell { task: String },
     /// `app` and `args` are null-terminated wide strings from `native_console::launch`.
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg(windows)]
     Agent { app: Vec<u16>, args: Vec<u16>, session: String, run: String },
+    #[cfg(unix)]
+    Agent { exe: std::path::PathBuf, args: Vec<String>, session: String, run: String },
+    #[cfg(not(any(windows, unix)))]
+    #[allow(dead_code)]
+    Agent { session: String, run: String },
 }
 
 /// Strip VT/ANSI escape sequences (CSI, OSC, and 2-byte ESC codes) into plain text.
@@ -141,10 +150,19 @@ fn is_idle_shell_prompt(line: &str) -> bool {
     if t.is_empty() {
         return false;
     }
-    // Windows PowerShell (`PS C:\path>`) or cmd (`C:\path>`) or bare POSIX prompt (`user@host:~$`)
+    // Windows PowerShell (`PS C:\path>`) or cmd (`C:\path>`) or bare POSIX prompt (`user@host:~$` / `user@host dir %`)
     if (t.starts_with("PS ") && t.ends_with('>'))
         || (t.len() >= 3 && t.as_bytes()[1] == b':' && t.as_bytes()[2] == b'\\' && t.ends_with('>'))
     {
+        return true;
+    }
+    if (t.ends_with('%') || t.ends_with('$') || t.ends_with('#'))
+        && !t.contains('?')
+        && (t.contains('@') || t.contains('~'))
+    {
+        return true;
+    }
+    if (t.ends_with('❯') || t.ends_with('➜')) && !t.contains('?') {
         return true;
     }
     false
@@ -479,10 +497,10 @@ impl Terminals {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, unix)))]
 struct Shell;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, unix)))]
 impl Shell {
     fn start(
         _: &Path,
@@ -491,7 +509,7 @@ impl Shell {
         _: Dimensions,
         _: Arc<Mutex<Output>>,
     ) -> Result<Self, String> {
-        Err("Embedded terminals require Windows ConPTY.".into())
+        Err("Embedded terminals are not supported on this platform.".into())
     }
     fn write(&self, _: &[u8]) -> Result<(), String> {
         Err("This terminal is closed.".into())

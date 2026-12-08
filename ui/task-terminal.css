@@ -14,7 +14,7 @@
   box-shadow: 0 18px 60px var(--elevation);
   font-family: var(--display);
 }
-.terminal-dock[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr); }
+.terminal-dock[open] { display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); }
 .terminal-dock::backdrop { background: color-mix(in srgb, var(--scrim) 58%, transparent); }
 .terminal-header, .terminal-actions, .terminal-identity { display: flex; align-items: center; }
 .terminal-header { min-width: 0; justify-content: space-between; gap: 16px; padding: 11px 14px; }

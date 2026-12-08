@@ -13,10 +13,13 @@ const QUICK_LAUNCHERS = [
   { id: "grok", label: "Grok", cmd: "grok", logo: "assets/providers/grok.svg", title: "Launch xAI Grok CLI (grok) in this task terminal" },
 ];
 
+const IS_WIN = typeof navigator !== "undefined" && /Win/i.test(navigator.platform || navigator.userAgent || "");
+const TASK_ID_VAR = IS_WIN ? "$env:CENTURY_TASK_ID" : '"$CENTURY_TASK_ID"';
+
 const QUICK_BOARD_CMDS = [
-  { id: "board-thread", label: "Thread", cmd: "century-board thread $env:CENTURY_TASK_ID", title: "Read this task's Century board thread" },
-  { id: "board-members", label: "Members", cmd: "century-board members $env:CENTURY_TASK_ID", title: "List AI sessions participating on this task" },
-  { id: "board-steps", label: "Steps", cmd: "century-board steps $env:CENTURY_TASK_ID", title: "List checklist steps on this task" },
+  { id: "board-thread", label: "Thread", cmd: `century-board thread ${TASK_ID_VAR}`, title: "Read this task's Century board thread" },
+  { id: "board-members", label: "Members", cmd: `century-board members ${TASK_ID_VAR}`, title: "List AI sessions participating on this task" },
+  { id: "board-steps", label: "Steps", cmd: `century-board steps ${TASK_ID_VAR}`, title: "List checklist steps on this task" },
   { id: "board-inbox", label: "Inbox", cmd: "century-board inbox", title: "Check Century board inbox" },
 ];
 
@@ -391,8 +394,8 @@ export async function openTaskTerminal(options) {
   const host = element("div", "terminal-screen");
   host.id = "terminal-screen-" + taskId;
   host.setAttribute("role", "tabpanel");
-  // A session tab runs that session's agent; card and project tabs run PowerShell.
-  host.setAttribute("aria-label", title + (String(taskId).startsWith("session:") ? " agent terminal" : " PowerShell"));
+  // A session tab runs that session's agent; card and project tabs run the local shell.
+  host.setAttribute("aria-label", title + (String(taskId).startsWith("session:") ? " agent terminal" : IS_WIN ? " PowerShell" : " shell"));
   screens.append(host);
   const xterm = new window.Terminal({cols:80, rows:24, cursorBlink:!matchMedia("(prefers-reduced-motion: reduce)").matches,
     fontFamily:'"Century Mono", Consolas, monospace', fontSize:13, scrollback:2000, theme:colors(),

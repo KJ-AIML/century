@@ -65,7 +65,7 @@ export function sessionAttention(items) {
 export function attentionRow(item) {
   const {kind, row, project, session, task} = item;
   const approval = kind === "approval", terminal = kind === "terminal", external = !approval && !terminal && row.target !== "you", sending = row.status === "sending";
-  const label = approval ? (sending ? "Awaiting confirmation" : "Approval requested") : terminal ? "Terminal needs input" : external ? "Waiting on " + row.target : "Question for you";
+  const label = approval ? (sending ? "Awaiting confirmation" : "Approval requested") : terminal ? "Terminal needs input" : external ? "Waiting on " + (row.target || "response") : "Question for you";
   const action = approval ? "request" : terminal ? "open-session-terminal" : "input";
   const verb = approval ? (sending ? "View request" : "Review request") : terminal ? "Review in terminal" : external ? "Record response" : "Answer";
   const glyph = approval ? "prompt" : terminal ? "terminal" : "chat";

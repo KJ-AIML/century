@@ -204,12 +204,25 @@ fn real_file(path: &Path) -> bool {
         .is_ok_and(|meta| meta.is_file() && meta.len() > 0)
 }
 
+fn executable_file(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        return path
+            .metadata()
+            .is_ok_and(|meta| meta.is_file() && meta.len() > 0 && (meta.permissions().mode() & 0o111) != 0);
+    }
+    #[cfg(not(unix))]
+    real_file(path)
+}
+
 fn user_home() -> Option<PathBuf> {
     env::var_os("USERPROFILE")
         .or_else(|| env::var_os("HOME"))
         .map(PathBuf::from)
 }
 
+#[cfg(windows)]
 fn env_dir(key: &str) -> Option<PathBuf> {
     env::var_os(key).filter(|v| !v.is_empty()).map(PathBuf::from)
 }
@@ -221,70 +234,97 @@ fn path_dirs() -> Vec<PathBuf> {
         .collect()
 }
 
+#[cfg(unix)]
+fn append_unix_search_dirs(dirs: &mut Vec<PathBuf>) {
+    for p in crate::native_console::unix_extra_bin_dirs() {
+        if !dirs.contains(&p) {
+            dirs.push(p);
+        }
+    }
+}
+
 pub(crate) fn find_native_executable(provider: &str) -> Result<PathBuf, String> {
     let mut dirs = path_dirs();
     let home = user_home();
-    let local_app = env_dir("LOCALAPPDATA");
-    let app_data = env_dir("APPDATA");
 
-    let names: &[&str] = match provider {
-        "Claude" => {
-            if let Some(h) = &home {
-                dirs.push(h.join(".local").join("bin"));
+    #[cfg(windows)]
+    let names: &[&str] = {
+        let local_app = env_dir("LOCALAPPDATA");
+        let app_data = env_dir("APPDATA");
+        match provider {
+            "Claude" => {
+                if let Some(h) = &home {
+                    dirs.push(h.join(".local").join("bin"));
+                }
+                &["claude.exe", "claude.cmd"]
             }
-            &["claude.exe", "claude.cmd"]
+            "Grok" => {
+                if let Some(h) = &home {
+                    dirs.push(h.join(".grok").join("bin"));
+                }
+                &["grok.exe", "grok.cmd"]
+            }
+            "Agy" => {
+                if let Some(local) = &local_app {
+                    dirs.push(local.join("agy").join("bin"));
+                }
+                if let Some(h) = &home {
+                    dirs.push(h.join(".local").join("bin"));
+                }
+                &["agy.exe", "agy.cmd"]
+            }
+            "OpenCode" => {
+                if let Some(roaming) = &app_data {
+                    dirs.push(roaming.join("npm"));
+                }
+                if let Some(local) = &local_app {
+                    dirs.push(local.join("opencode"));
+                    dirs.push(local.join("ai.opencode.desktop").join("opencode"));
+                }
+                if let Some(h) = &home {
+                    dirs.push(h.join(".opencode").join("bin"));
+                    dirs.push(h.join(".local").join("bin"));
+                }
+                &["opencode.exe", "opencode.cmd"]
+            }
+            "Pi" => {
+                if let Some(roaming) = &app_data {
+                    dirs.push(roaming.join("npm"));
+                }
+                if let Some(h) = &home {
+                    dirs.push(h.join(".local").join("bin"));
+                }
+                &["pi.exe", "pi.cmd"]
+            }
+            "Codex" => {
+                if let Some(roaming) = &app_data {
+                    dirs.push(roaming.join("npm"));
+                }
+                &["codex.exe", "codex.cmd"]
+            }
+            _ => return Err("Unsupported tool.".into()),
         }
-        "Grok" => {
-            if let Some(h) = &home {
-                dirs.push(h.join(".grok").join("bin"));
-            }
-            &["grok.exe", "grok.cmd"]
+    };
+
+    #[cfg(unix)]
+    let names: &[&str] = {
+        let _ = &home;
+        append_unix_search_dirs(&mut dirs);
+        match provider {
+            "Claude" => &["claude"],
+            "Grok" => &["grok"],
+            "Agy" => &["agy"],
+            "OpenCode" => &["opencode"],
+            "Pi" => &["pi"],
+            "Codex" => &["codex"],
+            _ => return Err("Unsupported tool.".into()),
         }
-        "Agy" => {
-            if let Some(local) = &local_app {
-                dirs.push(local.join("agy").join("bin"));
-            }
-            if let Some(h) = &home {
-                dirs.push(h.join(".local").join("bin"));
-            }
-            &["agy.exe", "agy.cmd"]
-        }
-        "OpenCode" => {
-            if let Some(roaming) = &app_data {
-                dirs.push(roaming.join("npm"));
-            }
-            if let Some(local) = &local_app {
-                dirs.push(local.join("opencode"));
-                dirs.push(local.join("ai.opencode.desktop").join("opencode"));
-            }
-            if let Some(h) = &home {
-                dirs.push(h.join(".opencode").join("bin"));
-                dirs.push(h.join(".local").join("bin"));
-            }
-            &["opencode.exe", "opencode.cmd"]
-        }
-        "Pi" => {
-            if let Some(roaming) = &app_data {
-                dirs.push(roaming.join("npm"));
-            }
-            if let Some(h) = &home {
-                dirs.push(h.join(".local").join("bin"));
-            }
-            &["pi.exe", "pi.cmd"]
-        }
-        "Codex" => {
-            if let Some(roaming) = &app_data {
-                dirs.push(roaming.join("npm"));
-            }
-            &["codex.exe", "codex.cmd"]
-        }
-        _ => return Err("Unsupported tool.".into()),
     };
 
     for dir in dirs {
         for name in names {
             let candidate = dir.join(name);
-            if real_file(&candidate) {
+            if executable_file(&candidate) {
                 return Ok(candidate);
             }
         }
@@ -1034,9 +1074,10 @@ pub(crate) fn scan_local_usage() -> Value {
         } else {
             Vec::new()
         };
+        let host_label = if cfg!(target_os = "macos") { "this Mac" } else { "this PC" };
         sessions.push(json!({
             "id": sid,
-            "name": format!("{provider} · this PC"),
+            "name": format!("{provider} · {host_label}"),
             "provider": provider,
             "mode": "local",
             "installed": installed,
@@ -1065,7 +1106,7 @@ pub(crate) fn scan_local_usage() -> Value {
         accounts.push(json!({
             "sessionId": sid,
             "provider": provider,
-            "label": format!("{provider} · this PC"),
+            "label": format!("{provider} · {host_label}"),
             "observedAt": observed_at,
             "installed": installed,
             "recentReports": reports,

@@ -346,3 +346,177 @@ mod conpty {
         assert_eq!(changes.load(Ordering::Relaxed), before);
     }
 }
+
+#[cfg(unix)]
+mod pty {
+    use super::*;
+    use crate::{controller::Controller, store::Store};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
+
+    struct Client {
+        id: String,
+        cursor: u64,
+        bytes: Vec<u8>,
+        exited: bool,
+    }
+
+    impl Client {
+        fn open(core: &Controller, task: &str) -> Self {
+            let opened = core
+                .dispatch(
+                    "terminal.open",
+                    json!({"taskId":task,"cols":140,"rows":34}),
+                )
+                .unwrap();
+            assert_eq!(opened["taskId"], task);
+            Self {
+                id: opened["terminalId"].as_str().unwrap().into(),
+                cursor: 0,
+                bytes: Vec::new(),
+                exited: false,
+            }
+        }
+
+        fn send(&self, core: &Controller, input: &str) {
+            core.dispatch("terminal.write", json!({"terminalId":self.id,"data":input}))
+                .unwrap();
+        }
+
+        fn wait(&mut self, core: &Controller, needle: &str, exit: bool) -> String {
+            let limit = Instant::now() + Duration::from_secs(15);
+            loop {
+                let reply = core
+                    .dispatch(
+                        "terminal.read",
+                        json!({"terminalId":self.id,"after":self.cursor}),
+                    )
+                    .unwrap();
+                assert_eq!(reply["truncated"], false);
+                let chunk = STANDARD.decode(reply["data"].as_str().unwrap()).unwrap();
+                self.cursor = reply["next"].as_u64().unwrap();
+                self.bytes.extend_from_slice(&chunk);
+                self.exited = reply["exited"].as_bool().unwrap();
+                let transcript = String::from_utf8_lossy(&self.bytes);
+                if transcript.contains(needle) && (!exit || self.exited) {
+                    return transcript.into_owned();
+                }
+                assert!(
+                    Instant::now() < limit && !self.exited,
+                    "Missing {needle:?}; exited={}: {transcript:?}",
+                    self.exited
+                );
+                std::thread::sleep(Duration::from_millis(25));
+            }
+        }
+    }
+
+    #[test]
+    fn real_posix_pty_tasks_keep_folders_input_size_and_descendants_separate() {
+        let temp = tempfile::tempdir().unwrap();
+        let db = temp.path().join("isolated board.sqlite");
+        let changes = Arc::new(AtomicUsize::new(0));
+        let events = changes.clone();
+        let core = Controller::new(
+            Store::open(&db).unwrap(),
+            db.clone(),
+            Arc::new(move || {
+                events.fetch_add(1, Ordering::Relaxed);
+            }),
+        )
+        .unwrap();
+        let make_task = |name: &str| {
+            let path = temp.path().join(name);
+            std::fs::create_dir(&path).unwrap();
+            let project = core
+                .dispatch("workspace.create", json!({"path":path,"name":name}))
+                .unwrap();
+            let task = core
+                .dispatch(
+                    "task.create",
+                    json!({"workspaceId":project["id"],"title":name}),
+                )
+                .unwrap();
+            task["id"].as_str().unwrap().to_owned()
+        };
+        let left_task = make_task("folder one");
+        let right_task = make_task("folder-สอง");
+        let missing_task = make_task("folder removed during test");
+        std::fs::remove_dir(temp.path().join("folder removed during test")).unwrap();
+        let before = changes.load(Ordering::Relaxed);
+        assert!(core
+            .dispatch("terminal.open", json!({"taskId":missing_task,"cols":80,"rows":24}))
+            .is_err());
+        assert!(core
+            .dispatch("terminal.open", json!({"taskId":"sample-retry","cols":80,"rows":24}))
+            .is_err());
+        assert!(core
+            .dispatch("terminal.open", json!({"taskId":"unknown-task","cols":80,"rows":24}))
+            .is_err());
+
+        let mut left = Client::open(&core, &left_task);
+        let mut right = Client::open(&core, &right_task);
+        assert_ne!(left.id, right.id);
+        assert_eq!(left.id, Client::open(&core, &left_task).id);
+
+        left.send(&core, "printf 'PTY-CWD=%s TASK=%s SID=%s RID=%s\\n' \"$(basename \"$PWD\")\" \"$CENTURY_TASK_ID\" \"${CENTURY_SESSION_ID:-none}\" \"${CENTURY_RUN_ID:-none}\"\n");
+        right.send(&core, "printf 'PTY-CWD=%s UTF8=%s\\n' \"$(basename \"$PWD\")\" 'พร้อม🍊'\n");
+        left.wait(&core, &format!("PTY-CWD=folder one TASK={left_task} SID=none RID=none"), false);
+        right.wait(&core, "PTY-CWD=folder-สอง UTF8=พร้อม🍊", false);
+
+        core.dispatch(
+            "terminal.resize",
+            json!({"terminalId":left.id,"cols":92,"rows":28}),
+        )
+        .unwrap();
+        left.send(&core, "printf 'PTY-SIZE=%s\\n' \"$(stty size)\"\n");
+        left.wait(&core, "PTY-SIZE=28 92", false);
+
+        // Spawn a background descendant in left's process group and ensure close tears it down.
+        left.send(&core, "sleep 60 & p=$!; printf 'CH%s=%s%s\\n' 'ILD' \"$p\" ':END'\n");
+        let out = left.wait(&core, "CHILD=", false);
+        let out = if out.rsplit("CHILD=").next().unwrap_or("").contains(":END") {
+            out
+        } else {
+            left.wait(&core, ":END", false)
+        };
+        let pid = out
+            .rsplit("CHILD=")
+            .next()
+            .unwrap()
+            .split(":END")
+            .next()
+            .unwrap()
+            .trim()
+            .parse::<libc::pid_t>()
+            .unwrap();
+        assert_eq!(unsafe { libc::kill(pid, 0) }, 0);
+
+        core.dispatch("terminal.close", json!({"terminalId":left.id}))
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && unsafe { libc::kill(pid, 0) } == 0 {
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "descendant process {pid} should be gone");
+
+        assert!(core
+            .dispatch("terminal.write", json!({"terminalId":left.id,"data":"stale"}))
+            .is_err());
+
+        right.send(&core, "printf 'FINAL-RIGHT\\n'; exit 0\n");
+        let right_out = right.wait(&core, "FINAL-RIGHT", true);
+        assert!(!right_out.contains("CHILD-ID="));
+
+        let reopened = Client::open(&core, &right_task);
+        assert_ne!(right.id, reopened.id);
+        assert!(core
+            .dispatch("terminal.close", json!({"terminalId":right.id}))
+            .is_err());
+        core.shutdown();
+        assert!(core
+            .dispatch("terminal.read", json!({"terminalId":reopened.id,"after":0}))
+            .is_err());
+        assert_eq!(changes.load(Ordering::Relaxed), before);
+    }
+}

@@ -1,6 +1,8 @@
 use super::{Result, RESTRICTED};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, ErrorKind};
+#[cfg(windows)]
+use std::io;
+use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 #[cfg(windows)]
@@ -280,7 +282,28 @@ pub(super) fn reveal(path: &Path) -> Result<()> {
     Ok(())
 }
 
-#[cfg(not(windows))]
-pub(super) fn reveal(_path: &Path) -> Result<()> {
-    Err("File selection in Explorer is available on Windows.".into())
+#[cfg(target_os = "macos")]
+pub(super) fn reveal(path: &Path) -> Result<()> {
+    let status = std::process::Command::new("/usr/bin/open")
+        .arg("-R")
+        .arg(path)
+        .status()
+        .map_err(|e| format!("macOS could not open Finder: {e}"))?;
+    if !status.success() {
+        return Err("macOS could not reveal this item in Finder.".into());
+    }
+    Ok(())
+}
+
+#[cfg(all(not(windows), not(target_os = "macos")))]
+pub(super) fn reveal(path: &Path) -> Result<()> {
+    let target = path.parent().unwrap_or(path);
+    let status = std::process::Command::new("xdg-open")
+        .arg(target)
+        .status()
+        .map_err(|e| format!("Could not open the project folder: {e}"))?;
+    if !status.success() {
+        return Err("Could not open the project folder.".into());
+    }
+    Ok(())
 }

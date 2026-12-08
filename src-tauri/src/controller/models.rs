@@ -51,6 +51,10 @@ fn run_models(exe: &Path) -> Result<String, String> {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
+    #[cfg(unix)]
+    if let Ok(path) = crate::native_console::augmented_path() {
+        command.env("PATH", path);
+    }
     let mut child = command.spawn().map_err(|e| format!("Could not list models: {e}"))?;
     let mut out_pipe = child.stdout.take();
     let mut err_pipe = child.stderr.take();
@@ -172,6 +176,19 @@ mod tests {
             let dir = tempfile::TempDir::new().unwrap();
             let script = dir.path().join("fail.cmd");
             std::fs::write(&script, "@echo off\r\necho Not logged in 1>&2\r\nexit /b 1\r\n").unwrap();
+            let res = run_models(&script);
+            assert!(res.is_err());
+            assert!(res.unwrap_err().contains("Not logged in"));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let dir = tempfile::TempDir::new().unwrap();
+            let script = dir.path().join("fail.sh");
+            std::fs::write(&script, "#!/bin/sh\necho 'Not logged in' 1>&2\nexit 1\n").unwrap();
+            let mut perms = std::fs::metadata(&script).unwrap().permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&script, perms).unwrap();
             let res = run_models(&script);
             assert!(res.is_err());
             assert!(res.unwrap_err().contains("Not logged in"));

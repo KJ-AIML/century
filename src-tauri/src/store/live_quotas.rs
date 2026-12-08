@@ -78,7 +78,7 @@ fn clamp_pct(v: f64) -> f64 {
 }
 
 // ---------------------------------------------------------------------------
-// Secure native HTTPS helper via Windows built-in curl.exe (stdin config -K -)
+// Secure native HTTPS helper via system curl (stdin config -K -)
 // Tokens NEVER appear in command-line arguments.
 // ---------------------------------------------------------------------------
 
@@ -104,10 +104,20 @@ fn http_json(
     body: Option<&str>,
     timeout_secs: u64,
 ) -> Result<Value, String> {
+    #[cfg(windows)]
     let curl_bin = env::var_os("SystemRoot")
         .map(|sr| PathBuf::from(sr).join("System32").join("curl.exe"))
         .filter(|p| p.is_file())
         .unwrap_or_else(|| PathBuf::from("curl.exe"));
+    #[cfg(not(windows))]
+    let curl_bin = {
+        let sys = PathBuf::from("/usr/bin/curl");
+        if sys.is_file() {
+            sys
+        } else {
+            PathBuf::from("curl")
+        }
+    };
 
     let mut cfg = String::new();
     cfg.push_str(&format!("url = {}\n", curl_escape(url)));
@@ -133,7 +143,7 @@ fn http_json(
 
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("Could not launch curl.exe: {e}"))?;
+        .map_err(|e| format!("Could not launch curl: {e}"))?;
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(cfg.as_bytes());
     }
@@ -173,16 +183,15 @@ fn http_json(
 }
 
 // ---------------------------------------------------------------------------
-// Credential Discovery (EasyCLIProxyAPI / CLIProxyAPI + Native CLIs)
+// Credential Discovery (Native CLIs & Optional Local Credential Folders)
 // ---------------------------------------------------------------------------
 
 #[derive(Clone)]
 struct DiscoveredCredential {
     id: String,
-    provider: String, // "Agy" | "Claude" | "Codex" | "Grok" | "Kimi"
+    provider: String, // "Claude" | "Codex" | "Grok" | "Kimi"
     label: String,
     access_token: String,
-    project_id: Option<String>,
     account_id: Option<String>,
     user_id: Option<String>,
     plan_hint: Option<String>,
@@ -210,7 +219,7 @@ fn parse_cpa_credential(path: &Path, now: i64) -> Option<DiscoveredCredential> {
         .to_lowercase()
         .replace('_', "-");
     let provider = match raw_type.as_str() {
-        "antigravity" | "anti-gravity" => "Agy",
+        // Antigravity OAuth tokens must never be extracted or used outside the official runtime.
         "claude" | "anthropic" => "Claude",
         "codex" | "openai" => "Codex",
         "xai" | "x-ai" | "grok" => "Grok",
@@ -227,9 +236,6 @@ fn parse_cpa_credential(path: &Path, now: i64) -> Option<DiscoveredCredential> {
         .to_owned();
     let email = str_field(&v, &["email", "account_email", "accountEmail"]).map(ToOwned::to_owned);
     let label = email.unwrap_or_else(|| filename.clone());
-    let project_id = str_field(&v, &["project_id", "projectId", "project"])
-        .or_else(|| str_field(&v["metadata"], &["project_id", "projectId"]))
-        .map(ToOwned::to_owned);
     let account_id = str_field(&v, &["account_id", "accountId", "chatgpt_account_id"])
         .or_else(|| str_field(&v["tokens"], &["account_id", "accountId"]))
         .map(ToOwned::to_owned);
@@ -239,7 +245,6 @@ fn parse_cpa_credential(path: &Path, now: i64) -> Option<DiscoveredCredential> {
         provider: provider.to_owned(),
         label,
         access_token: token,
-        project_id,
         account_id,
         user_id,
         plan_hint: str_field(&v, &["plan", "plan_type", "subscriptionType"]).map(ToOwned::to_owned),
@@ -280,34 +285,8 @@ fn discover_credentials(extra_dirs: &[PathBuf]) -> (Vec<DiscoveredCredential>, V
     }
 
     if let Some(home) = user_home() {
-        // Native Antigravity / Gemini CLI credentials (~/.gemini/oauth_creds.json + google_accounts.json)
-        let gemini_creds_path = home.join(".gemini").join("oauth_creds.json");
-        if let Ok(raw) = fs::read_to_string(&gemini_creds_path) {
-            if let Ok(v) = serde_json::from_str::<Value>(&raw) {
-                if let Some(token) = str_field(&v, &["access_token", "accessToken"]) {
-                    let active_email = fs::read_to_string(home.join(".gemini").join("google_accounts.json"))
-                        .ok()
-                        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-                        .and_then(|a| str_field(&a, &["active"]).map(ToOwned::to_owned));
-                    let expiry = parse_ts(&v["expiry_date"])
-                        .or_else(|| parse_ts(&v["expires_at"]))
-                        .or_else(|| parse_ts(&v["expired"]));
-                    let expired_hint = expiry.is_some_and(|exp| exp > 0 && exp < now - 15_000);
-                    creds.push(DiscoveredCredential {
-                        id: "native:Agy".into(),
-                        provider: "Agy".into(),
-                        label: active_email.unwrap_or_else(|| "Antigravity · local account".into()),
-                        access_token: token.to_owned(),
-                        project_id: str_field(&v, &["project_id", "projectId"]).map(ToOwned::to_owned),
-                        account_id: None,
-                        user_id: None,
-                        plan_hint: None,
-                        auth_mode: Some("oauth".into()),
-                        expired_hint,
-                    });
-                }
-            }
-        }
+        // Antigravity OAuth credentials (~/.gemini/oauth_creds.json) are intentionally never
+        // read or sent to internal endpoints; check live quota via `/usage` in the official `agy` CLI.
 
         // Native Claude Code credentials (~/.claude/.credentials.json)
         let claude_path = home.join(".claude").join(".credentials.json");
@@ -328,7 +307,6 @@ fn discover_credentials(extra_dirs: &[PathBuf]) -> (Vec<DiscoveredCredential>, V
                         provider: "Claude".into(),
                         label: "Claude Code · local CLI".into(),
                         access_token: token.to_owned(),
-                        project_id: None,
                         account_id: None,
                         user_id: None,
                         plan_hint: sub,
@@ -352,7 +330,6 @@ fn discover_credentials(extra_dirs: &[PathBuf]) -> (Vec<DiscoveredCredential>, V
                         provider: "Codex".into(),
                         label: "Codex CLI · local account".into(),
                         access_token: token.to_owned(),
-                        project_id: None,
                         account_id: str_field(&v["tokens"], &["account_id", "accountId"])
                             .or_else(|| str_field(&v, &["account_id", "accountId"]))
                             .map(ToOwned::to_owned),
@@ -369,7 +346,6 @@ fn discover_credentials(extra_dirs: &[PathBuf]) -> (Vec<DiscoveredCredential>, V
                         provider: "Codex".into(),
                         label: "Codex CLI · API Key".into(),
                         access_token: String::new(),
-                        project_id: None,
                         account_id: None,
                         user_id: None,
                         plan_hint: Some("API Key".into()),
@@ -391,7 +367,6 @@ fn discover_credentials(extra_dirs: &[PathBuf]) -> (Vec<DiscoveredCredential>, V
                         provider: "Kimi".into(),
                         label: "Kimi Coding · via Pi".into(),
                         access_token: key.to_owned(),
-                        project_id: None,
                         account_id: None,
                         user_id: None,
                         plan_hint: None,
@@ -407,235 +382,18 @@ fn discover_credentials(extra_dirs: &[PathBuf]) -> (Vec<DiscoveredCredential>, V
 }
 
 // ---------------------------------------------------------------------------
-// Provider Live Quota Fetchers (modeled on EasyCLIProxyAPI quotaService.ts)
+// Provider Live Quota Fetchers
 // ---------------------------------------------------------------------------
 
-fn agy_window_kind(label: &str, window: &str) -> &'static str {
-    let norm = label
-        .trim()
-        .to_lowercase()
-        .replace("remaining", "")
-        .replace([':', '-'], " ");
-    let norm = norm.split_whitespace().collect::<Vec<_>>().join(" ");
-    if norm.contains("5 hour") || norm.contains("five hour") {
-        return "5h";
-    }
-    if norm.contains("weekly") {
-        return "weekly";
-    }
-    if norm.contains("daily") {
-        return "daily";
-    }
-    if norm.contains("monthly") {
-        return "monthly";
-    }
-    match window.trim().to_lowercase().as_str() {
-        "five-hour" | "five_hour" | "5h" => "5h",
-        "week" | "weekly" => "weekly",
-        "day" | "daily" => "daily",
-        "month" | "monthly" => "monthly",
-        _ => "other",
-    }
-}
-
-fn agy_window_label(label: &str, window: &str) -> String {
-    match agy_window_kind(label, window) {
-        "5h" => "5-hour limit".into(),
-        "weekly" => "Weekly limit".into(),
-        "daily" => "Daily limit".into(),
-        "monthly" => "Monthly limit".into(),
-        _ => {
-            if !label.trim().is_empty() {
-                label.trim().to_owned()
-            } else if !window.trim().is_empty() {
-                window.trim().to_owned()
-            } else {
-                "Quota limit".into()
-            }
-        }
-    }
-}
-
-fn fetch_antigravity_quota(cred: &DiscoveredCredential) -> Value {
-    let headers = [
-        ("Authorization", format!("Bearer {}", cred.access_token)),
-        ("Content-Type", "application/json".into()),
-        ("User-Agent", "antigravity/hub/2.23.0 darwin/arm64".into()),
-    ];
-
-    // 1. Fetch plan tier + fallback project_id via loadCodeAssist
-    let assist = http_json(
-        "POST",
-        "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
-        &headers,
-        Some(r#"{"metadata":{"ideType":"ANTIGRAVITY"}}"#),
-        8,
-    )
-    .ok();
-
-    let plan = assist
-        .as_ref()
-        .and_then(|v| {
-            let paid = v.get("paidTier").or_else(|| v.get("paid_tier"));
-            let curr = v.get("currentTier").or_else(|| v.get("current_tier"));
-            let eff = paid
-                .filter(|t| str_field(t, &["id"]).is_some())
-                .or(curr)?;
-            let id = str_field(eff, &["id"]).unwrap_or("").to_lowercase();
-            let name = str_field(eff, &["name"]).unwrap_or("");
-            let mapped = match id.as_str() {
-                "free-tier" => "Free",
-                "g1-pro-tier" => "Pro",
-                "g1-ultra-tier" => "Ultra",
-                "g1-ultra-lite-tier" => "Ultra Lite",
-                _ => {
-                    if !name.is_empty() {
-                        name
-                    } else if !id.is_empty() {
-                        &id
-                    } else {
-                        return None;
-                    }
-                }
-            };
-            Some(mapped.to_owned())
-        })
-        .or_else(|| cred.plan_hint.clone());
-
-    let project = cred.project_id.clone().or_else(|| {
-        assist.as_ref().and_then(|v| {
-            str_field(v, &["cloudaicompanionProject", "cloudaicompanion_project"])
-                .map(ToOwned::to_owned)
-        })
-    });
-
-    let Some(project_id) = project.filter(|p| !p.is_empty()) else {
-        let err_msg = if cred.expired_hint {
-            "Local Google OAuth token expired — open Gemini / Antigravity CLI to refresh login"
-        } else {
-            "Could not load Cloud Code project for this local Google login"
-        };
-        return json!({
-            "id": cred.id,
-            "provider": cred.provider,
-            "label": cred.label,
-            "plan": plan,
-            "status": "error",
-            "error": err_msg,
-            "groups": [],
-            "fetchedAt": now_ms()
-        });
-    };
-
-    let body = json!({ "project": project_id }).to_string();
-    let urls = [
-        "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
-        "https://daily-cloudcode-pa.sandbox.googleapis.com/v1internal:retrieveUserQuotaSummary",
-        "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
-    ];
-    let mut summary = None;
-    let mut last_err = String::new();
-    for url in urls {
-        match http_json("POST", url, &headers, Some(&body), 10) {
-            Ok(v) => {
-                if v["groups"].as_array().is_some_and(|g| !g.is_empty()) {
-                    summary = Some(v);
-                    break;
-                }
-                last_err = "Quota summary returned no model groups".into();
-            }
-            Err(e) => last_err = e,
-        }
-    }
-
-    let Some(payload) = summary else {
-        let msg = if cred.expired_hint && last_err.contains("401") {
-            "Local OAuth token expired — sign in again via your local CLI".into()
-        } else {
-            last_err
-        };
-        return json!({
-            "id": cred.id,
-            "provider": cred.provider,
-            "label": cred.label,
-            "plan": plan,
-            "status": "error",
-            "error": msg,
-            "groups": [],
-            "fetchedAt": now_ms()
-        });
-    };
-
-    let mut groups = Vec::new();
-    if let Some(raw_groups) = payload["groups"].as_array() {
-        for g in raw_groups {
-            let Some(raw_buckets) = g["buckets"].as_array() else {
-                continue;
-            };
-            let title = str_field(g, &["display_name", "displayName"]).unwrap_or("Models");
-            let description = str_field(g, &["description"]).unwrap_or("");
-            let weekly_exhausted = raw_buckets.iter().any(|b| {
-                let b_label = str_field(b, &["display_name", "displayName", "description"]).unwrap_or("");
-                let b_win = str_field(b, &["window"]).unwrap_or("");
-                agy_window_kind(b_label, b_win) == "weekly"
-                    && num_f64(&b["remaining_fraction"])
-                        .or_else(|| num_f64(&b["remainingFraction"]))
-                        .is_some_and(|f| f <= 0.0)
-            });
-
-            let mut sorted: Vec<&Value> = raw_buckets.iter().collect();
-            sorted.sort_by_key(|b| {
-                let b_label = str_field(b, &["display_name", "displayName", "description"]).unwrap_or("");
-                let b_win = str_field(b, &["window"]).unwrap_or("");
-                match agy_window_kind(b_label, b_win) {
-                    "5h" => 0,
-                    "weekly" => 1,
-                    "daily" => 2,
-                    "monthly" => 3,
-                    _ => 4,
-                }
-            });
-
-            let mut rows = Vec::new();
-            for b in sorted {
-                let frac = num_f64(&b["remaining_fraction"])
-                    .or_else(|| num_f64(&b["remainingFraction"]));
-                let Some(frac) = frac else {
-                    continue;
-                };
-                let pct = if frac <= 1.0 {
-                    clamp_pct(frac * 100.0)
-                } else {
-                    clamp_pct(frac)
-                };
-                let b_label = str_field(b, &["display_name", "displayName", "description"]).unwrap_or("");
-                let b_win = str_field(b, &["window"]).unwrap_or("");
-                let kind = agy_window_kind(b_label, b_win);
-                let reset_at = parse_ts(&b["reset_time"]).or_else(|| parse_ts(&b["resetTime"]));
-                rows.push(json!({
-                    "label": agy_window_label(b_label, b_win),
-                    "remainingPercent": pct,
-                    "quotaAvailable": pct >= 100.0 && !(kind == "5h" && weekly_exhausted),
-                    "resetAtMs": reset_at
-                }));
-            }
-            if !rows.is_empty() {
-                groups.push(json!({
-                    "title": title,
-                    "description": description,
-                    "rows": rows
-                }));
-            }
-        }
-    }
-
+fn agy_info_card() -> Value {
     json!({
-        "id": cred.id,
-        "provider": cred.provider,
-        "label": cred.label,
-        "plan": plan,
-        "status": "ok",
-        "groups": groups,
+        "id": "native:Agy",
+        "provider": "Agy",
+        "label": "Antigravity CLI",
+        "plan": null,
+        "status": "info",
+        "info": "Antigravity has no public quota API. Check live limits inside the official agy CLI using /usage or /quota (offline token stats appear below).",
+        "groups": [],
         "fetchedAt": now_ms()
     })
 }
@@ -1075,7 +833,6 @@ fn fetch_grok_quota(cred: &DiscoveredCredential) -> Value {
 
 fn fetch_one(cred: &DiscoveredCredential) -> Value {
     match cred.provider.as_str() {
-        "Agy" => fetch_antigravity_quota(cred),
         "Claude" => fetch_claude_quota(cred),
         "Codex" => fetch_codex_quota(cred),
         "Kimi" => fetch_kimi_quota(cred),
@@ -1112,7 +869,7 @@ pub(crate) fn fetch_live_quotas(payload: &Value) -> Value {
         creds.retain(|c| c.id == target);
     }
 
-    let results: Vec<Value> = std::thread::scope(|scope| {
+    let mut results: Vec<Value> = std::thread::scope(|scope| {
         let handles: Vec<_> = creds
             .iter()
             .map(|cred| scope.spawn(move || fetch_one(cred)))
@@ -1123,9 +880,37 @@ pub(crate) fn fetch_live_quotas(payload: &Value) -> Value {
             .collect()
     });
 
+    if (only_id.is_none() || only_id == Some("native:Agy"))
+        && crate::store::local_usage::find_native_executable("Agy").is_ok()
+    {
+        results.push(agy_info_card());
+    }
+
     json!({
         "fetchedAt": now_ms(),
         "scannedDirs": scanned_dirs,
         "accounts": results
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn never_extracts_antigravity_oauth_credentials_from_imported_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let agy_cred = dir.path().join("antigravity-user.json");
+        fs::write(
+            &agy_cred,
+            r#"{"type":"antigravity","email":"user@example.com","access_token":"secret-token"}"#,
+        )
+        .unwrap();
+        assert!(parse_cpa_credential(&agy_cred, now_ms()).is_none());
+
+        let info = agy_info_card();
+        assert_eq!(info["provider"], "Agy");
+        assert_eq!(info["status"], "info");
+        assert!(info["info"].as_str().unwrap().contains("/usage"));
+    }
 }

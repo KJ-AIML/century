@@ -26,7 +26,7 @@ function exchangePreview(exchange, names) {
 
 function requestPreview({kind,row,session}) {
   const approval = kind === "approval", terminal = kind === "terminal", sending = row.status === "sending", external = !approval && !terminal && row.target !== "you";
-  const label = sending ? "Awaiting confirmation" : terminal ? "Terminal needs input" : external ? "Waiting on " + row.target : approval ? "Needs your approval" : "Needs your answer";
+  const label = sending ? "Awaiting confirmation" : terminal ? "Terminal needs input" : external ? "Waiting on " + (row.target || "response") : approval ? "Needs your approval" : "Needs your answer";
   const verb = sending ? "View request" : terminal ? "Review in terminal" : approval ? "Review" : external ? "Record response" : "Answer";
   const act = approval ? "request" : terminal ? "open-session-terminal" : "input";
   const glyph = approval ? "prompt" : terminal ? "terminal" : "inbox";

@@ -73,7 +73,7 @@ export const ACCENT_COLORS = [
 
 const DEFAULTS = {
   userName: "You",
-  userRole: "Local Studio · This PC",
+  userRole: typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "") ? "Local Studio · This Mac" : "Local Studio · This PC",
   language: "en",
   themeMode: "dark",
   uiTemplate: "solid-glass",
@@ -300,8 +300,8 @@ export function settingsPage(state) {
     },
     {
       id: "system",
-      title: th ? "System · ตามระบบ Windows" : "System",
-      desc: th ? "สลับธีมมืดและธีมสว่างอัตโนมัติตามระบบปฏิบัติการ" : "Automatically follows your Windows dark and light appearance setting.",
+      title: th ? "System · ตามระบบปฏิบัติการ" : "System",
+      desc: th ? "สลับธีมมืดและธีมสว่างอัตโนมัติตามระบบปฏิบัติการ" : "Automatically follows your system dark and light appearance setting.",
       iconName: "monitor",
       previewCls: "mode-prev-system",
     },

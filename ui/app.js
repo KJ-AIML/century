@@ -357,6 +357,7 @@ function paint() {
   document.body.classList.toggle("rail-hidden",state.railHidden);
   document.querySelector(".topbar .rail-toggle")?.setAttribute("aria-expanded",String(matchMedia("(min-width:701px)").matches ? !state.railHidden : document.body.classList.contains("rail-open")));
   $("app-version").textContent = state.data.appVersion || "";
+  if (!workspace(state) && !isGlobal(state) && !["desk","quotas","costs","tokens","settings"].includes(state.view)) state.view = "projects";
   const nav = rail(state);
   patch($("workspace-switch"), nav.ws);
   patch($("nav"), nav.nav);
@@ -370,7 +371,6 @@ function paint() {
   patch($("crumbs"), nav.crumbs);
   patch($("desk-presence"), nav.presence);
   patch($("rail-profile"), renderRailProfile(state));
-  if (!workspace(state) && !isGlobal(state) && !["desk","quotas","costs","tokens","settings"].includes(state.view)) state.view = "projects";
   const viewChanged = document.body.dataset.screen !== state.view;
   document.body.dataset.screen = state.view;
   $("page").hidden = state.view === "desk" && Boolean(state.taskId);
@@ -813,7 +813,14 @@ async function act(button) {
     applySettingsToDom(state, next);
     saveView();
     paint();
-    announce(id === "light" ? "Switched to Light Mode (ธีมสว่าง)." : id === "dark" ? "Switched to Dark Mode (ธีมมืด)." : "Switched to System Theme.");
+    const th = next.language === "th";
+    announce(
+      id === "light"
+        ? (th ? "สลับเป็นธีมสว่างแล้ว" : "Switched to Light Mode.")
+        : id === "dark"
+          ? (th ? "สลับเป็นธีมมืดแล้ว" : "Switched to Dark Mode.")
+          : (th ? "สลับเป็นธีมตามระบบแล้ว" : "Switched to System Theme.")
+    );
     return;
   }
   if ((action === "set-ui-template" || action === "onboard-variant") && UI_TEMPLATES.some(v => v.id === id)) {
@@ -1349,7 +1356,7 @@ async function act(button) {
       const context = await invoke("session.connection", {sessionId:id});
       if (state.view === "sessions" && state.sessionId === id && !state.taskId && !state.dialog) openDialog({
         type:"connection", context,
-        hint:"Use these PowerShell instructions in the terminal for "+person.name+".",
+        hint:"Use these shell instructions in the terminal for "+person.name+".",
       });
       return;
     }
@@ -1930,7 +1937,7 @@ document.addEventListener("keydown", (e) => {
 });
 async function setup() {
   if (!canInvoke()) {
-    patch($("page"), startupError("Open Century.exe to use this workspace."));
+    patch($("page"), startupError("Open Century to use this workspace."));
     return;
   }
   try {
@@ -1955,8 +1962,69 @@ async function setup() {
 for (const el of document.querySelectorAll("[data-icon]"))
   el.innerHTML = icon(el.dataset.icon);
 
+const IS_MAC = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "");
+if (IS_MAC) {
+  document.documentElement.dataset.platform = "macos";
+  for (const kbd of document.querySelectorAll("kbd")) {
+    if (kbd.textContent.trim() === "Ctrl K") kbd.textContent = "⌘ K";
+  }
+  const newBtn = document.querySelector(".rail-start");
+  if (newBtn) newBtn.title = "New session · ⌘ N";
+}
+
+function setupMacBrandLayout(current) {
+  const brandBar = document.querySelector(".brand-bar");
+  const railEl = document.querySelector(".rail");
+  const brand = brandBar?.querySelector(".brand");
+  const version = $("app-version");
+  if (!brandBar || !railEl || !brand) return;
+
+  let slot = railEl.querySelector(".mac-brand-row");
+  if (!slot) {
+    slot = document.createElement("div");
+    slot.className = "mac-brand-row";
+    slot.setAttribute("data-tauri-drag-region", "");
+    railEl.prepend(slot);
+  }
+
+  function apply(fullscreen) {
+    if (fullscreen) {
+      document.documentElement.dataset.fullscreen = "true";
+      if (brand.parentElement !== brandBar) brandBar.append(brand);
+      if (version && version.parentElement !== brandBar) brandBar.append(version);
+    } else {
+      delete document.documentElement.dataset.fullscreen;
+      if (brand.parentElement !== slot) slot.append(brand);
+      if (version && version.parentElement !== slot) slot.append(version);
+    }
+  }
+
+  // Start in windowed layout so traffic lights have dedicated breathing room.
+  apply(false);
+
+  const checkFullscreen = () => {
+    if (typeof current?.isFullscreen !== "function") return;
+    current.isFullscreen().then(fs => apply(Boolean(fs))).catch(() => {});
+  };
+  checkFullscreen();
+  let fsTimers = [];
+  const scheduleCheck = () => {
+    for (const id of fsTimers) clearTimeout(id);
+    fsTimers = [0, 180, 450].map(ms => setTimeout(checkFullscreen, ms));
+  };
+  window.addEventListener("resize", scheduleCheck);
+  current?.onResized?.(scheduleCheck).catch?.(() => {});
+}
+
 function connectTitlebar() {
   const current = window.__TAURI__?.window?.getCurrentWindow?.();
+  if (IS_MAC) {
+    // macOS uses native traffic-light window controls via TitleBarStyle::Overlay.
+    const controls = $("window-actions");
+    if (controls) controls.hidden = true;
+    setupMacBrandLayout(current);
+    return;
+  }
   if (!current) return;
   const controls = $("window-actions");
   const slot = $("caption-slot");

@@ -46,6 +46,18 @@ fn pointer(base: &Path, raw: &str) -> Result<PathBuf> {
     if path.as_os_str().to_string_lossy().contains('~') {
         return handle::expand_git_short_name(&path);
     }
+    #[cfg(target_os = "macos")]
+    if raw.is_absolute() {
+        for link in ["/var", "/tmp", "/etc"] {
+            if let Ok(rest) = path.strip_prefix(link) {
+                let mut private = PathBuf::from("/private").join(link.trim_start_matches('/'));
+                if !rest.as_os_str().is_empty() {
+                    private.push(rest);
+                }
+                return Ok(private);
+            }
+        }
+    }
     Ok(path)
 }
 

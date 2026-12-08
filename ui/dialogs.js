@@ -276,7 +276,7 @@ export function dialogContent(s) {
     ];
     const descriptions = {
       managed: "Runs inside Century. Codex is driven directly, with its transcript and approvals here. Claude, Grok, Agy, OpenCode and Pi run in Century's own terminal, on call for the board: they answer posts addressed to them or to everyone on their card.",
-      native: "Opens Agy, Claude, OpenCode, Pi or Grok in a separate Windows terminal in this folder, connected to the board.",
+      native: "Opens Agy, Claude, OpenCode, Pi or Grok in a separate terminal window in this folder, connected to the board.",
       linked: "Only records a terminal or IDE you run yourself. Century does not start anything, so the session sees board posts only if that terminal runs century-board.",
       sample:
         "This session belongs to the sample workspace. Open a local folder to run an installed tool.",

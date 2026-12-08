@@ -68,7 +68,7 @@ impl Controller {
             "quotas.live" => return Ok(crate::store::live_quotas::fetch_live_quotas(&p)),
             "quotas.pickDir" => {
                 let picked = rfd::FileDialog::new()
-                    .set_title("Select OAuth credentials folder (e.g. EasyCLIProxyAPI oauth)")
+                    .set_title("Select local provider credentials folder")
                     .pick_folder()
                     .map(|path| path.to_string_lossy().into_owned());
                 return Ok(json!({ "path": picked }));
@@ -725,10 +725,26 @@ impl Controller {
                 crate::terminal::Program::Agent { app, args, session: id.into(), run: run.into() },
             )
         }
-        #[cfg(not(windows))]
+        #[cfg(unix)]
+        {
+            let args = crate::native_console::launch_argv(exe, kickoff, tune)?;
+            self.terminals.open_agent(
+                id,
+                cwd,
+                &self.db,
+                size.unwrap_or(crate::terminal::Dimensions::AGENT),
+                crate::terminal::Program::Agent {
+                    exe: exe.to_path_buf(),
+                    args,
+                    session: id.into(),
+                    run: run.into(),
+                },
+            )
+        }
+        #[cfg(not(any(windows, unix)))]
         {
             let _ = (id, run, exe, cwd, kickoff, size, tune);
-            Err("Century's terminal requires Windows.".into())
+            Err("Century's embedded terminal is not supported on this platform.".into())
         }
     }
 

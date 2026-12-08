@@ -1,12 +1,24 @@
 use std::env;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(windows)]
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
 
 fn real_file(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        return path
+            .metadata()
+            .is_ok_and(|entry| entry.is_file() && entry.len() > 0 && (entry.permissions().mode() & 0o111) != 0);
+    }
+    #[cfg(not(unix))]
     path.metadata()
         .is_ok_and(|entry| entry.is_file() && entry.len() > 0)
 }
@@ -59,11 +71,19 @@ fn provider(cwd: &Path) -> Result<Command, String> {
             }
         }
     }
-    #[cfg(not(windows))]
-    for dir in &dirs {
-        let candidate = dir.join("codex");
-        if real_file(&candidate) {
-            return Ok(Command::new(candidate));
+    #[cfg(unix)]
+    {
+        let mut search_dirs = dirs;
+        for p in crate::native_console::unix_extra_bin_dirs() {
+            if p != cwd && !search_dirs.contains(&p) {
+                search_dirs.push(p);
+            }
+        }
+        for dir in &search_dirs {
+            let candidate = dir.join("codex");
+            if real_file(&candidate) {
+                return Ok(Command::new(candidate));
+            }
         }
     }
     Err("Install the Codex CLI and make it available on PATH, then start a new session.".into())
@@ -85,6 +105,11 @@ pub(super) fn command(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    #[cfg(unix)]
+    if let Ok(path) = crate::native_console::augmented_path() {
+        cmd.env("PATH", path);
+    }
+    #[cfg(not(unix))]
     if let Some(bin_dir) = env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_owned))
@@ -97,6 +122,8 @@ pub(super) fn command(
     }
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW for private stdio.
+    #[cfg(unix)]
+    cmd.process_group(0); // Own process group so terminate() tears down descendant commands.
     Ok(cmd)
 }
 
@@ -124,6 +151,25 @@ impl Process {
             unsafe {
                 windows_sys::Win32::System::JobObjects::TerminateJobObject(job.as_raw_handle(), 1)
             };
+        }
+        #[cfg(unix)]
+        {
+            let pid = child.id() as libc::pid_t;
+            if pid > 0 && !matches!(child.try_wait(), Ok(Some(_))) {
+                unsafe {
+                    libc::kill(-pid, libc::SIGTERM);
+                }
+                let deadline = std::time::Instant::now() + std::time::Duration::from_millis(150);
+                while std::time::Instant::now() < deadline {
+                    if matches!(child.try_wait(), Ok(Some(_))) {
+                        return;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(15));
+                }
+                unsafe {
+                    libc::kill(-pid, libc::SIGKILL);
+                }
+            }
         }
         if !matches!(child.try_wait(), Ok(Some(_))) {
             let _ = child.kill();

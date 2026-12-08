@@ -4,6 +4,10 @@ import { UI_TEMPLATES, readSettings } from "./settings.js";
 import { asciiField } from "./ascii-field.js";
 import { isInApp, isNative } from "./views.js";
 
+const IS_MAC = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "");
+const THIS_MACHINE = IS_MAC ? "This Mac" : "This PC";
+const THIS_MACHINE_LOWER = IS_MAC ? "this Mac" : "this PC";
+
 export const ONBOARD_VARIANTS = UI_TEMPLATES.map(t => ({
   id: t.id,
   group: "Structure & Material",
@@ -236,7 +240,7 @@ function renderSolidGlass(s, t) {
         <div class="sg-actions">
           <button type="button" class="sg-btn sg-primary" data-act="new-workspace">${icon("folder-plus", 14)}<span>Open folder</span></button>
           <button type="button" class="sg-btn" data-act="new-project">${icon("plus", 14)}<span>New project</span></button>
-          <button type="button" class="sg-btn" data-act="nav" data-view="quotas">${icon("activity", 14)}<span>This PC usage</span></button>
+          <button type="button" class="sg-btn" data-act="nav" data-view="quotas">${icon("activity", 14)}<span>${THIS_MACHINE} usage</span></button>
         </div>
       </header>
       ${recentRows ? `<div class="sg-groove" role="region" aria-label="Your projects">${recentRows}</div>` : ""}
@@ -268,7 +272,7 @@ function renderSplitTechnical(s, t) {
       <i class="st-corner tl" aria-hidden="true"></i><i class="st-corner tr" aria-hidden="true"></i>
       <i class="st-corner bl" aria-hidden="true"></i><i class="st-corner br" aria-hidden="true"></i>
       <div class="st-left">
-        <div class="st-rail-meta"><span>01 / WORKSPACE INITIALIZATION</span><span>CONPTY · SQLITE WAL</span></div>
+        <div class="st-rail-meta"><span>01 / WORKSPACE INITIALIZATION</span><span>${IS_MAC ? "PTY" : "CONPTY"} · SQLITE WAL</span></div>
         <h1>Start a workspace</h1>
         <p class="st-lead">Attach a local repository to synchronize Agy, Claude Code, Codex, OpenCode, Pi, and Grok around shared group chats, task cards, and your local plan quotas.</p>
         <ol class="st-steps">
@@ -324,7 +328,7 @@ function renderWarmPaper(s, t) {
           <div class="wp-actions">
             <button type="button" class="wp-btn wp-primary" data-act="new-workspace">${icon("folder-plus", 14)}<span>Open folder</span></button>
             <button type="button" class="wp-btn" data-act="new-project">${icon("plus", 14)}<span>New project</span></button>
-            <button type="button" class="wp-btn" data-act="nav" data-view="quotas">${icon("activity", 14)}<span>This PC usage</span></button>
+            <button type="button" class="wp-btn" data-act="nav" data-view="quotas">${icon("activity", 14)}<span>${THIS_MACHINE} usage</span></button>
           </div>
           <div class="wp-tools">
             ${t.installed.map(tool => `<button type="button" class="wp-tool-chip" data-act="nav" data-view="quotas">${avatar(tool.provider, "tiny")}<span>${esc(tool.provider)}</span></button>`).join("")}
@@ -350,7 +354,7 @@ function renderSignalPaper(s, t) {
   const projects = realProjects(s.data).slice(0, 4);
   const tools = t.installed.length
     ? t.installed.map(tool => `<li><button type="button" data-act="nav" data-view="quotas">${avatar(tool.provider, "tiny")}<span>${esc(tool.provider)}</span><small>${tool.supportsManaged ? (th ? "ติดตั้งแล้ว · ทำงานใน Century" : "Installed · runs in Century") : (th ? "ติดตั้งแล้ว · เทอร์มินัล" : "Installed · terminal")}</small></button></li>`).join("")
-    : `<li class="sp-none">${th ? "ยังไม่พบเครื่องมือเขียนโค้ดในเครื่องนี้" : "No coding tools found on this PC yet."}</li>`;
+    : `<li class="sp-none">${th ? "ยังไม่พบเครื่องมือเขียนโค้ดในเครื่องนี้" : `No coding tools found on ${THIS_MACHINE_LOWER} yet.`}</li>`;
   const recent = projects.length
     ? `<div class="sp-block"><span class="sp-label">{${th ? "โปรเจกต์ล่าสุด" : "RECENT PROJECTS"}}</span><ul class="sp-list">${projects.map(p =>
         `<li><button type="button" data-act="switch-workspace" data-id="${esc(p.id)}"><strong>${esc(p.name)}</strong><small>${esc(p.path || (th ? "ไม่มีโฟลเดอร์" : "No folder"))}</small>${icon("right", 12)}</button></li>`).join("")}</ul></div>`
@@ -369,7 +373,7 @@ function renderSignalPaper(s, t) {
           <button type="button" class="sp-btn" data-act="new-project">${th ? "โปรเจกต์ใหม่" : "New project"}</button>
         </div>
         ${recent}
-        <div class="sp-block"><span class="sp-label">{${th ? "เครื่องมือในเครื่องนี้" : "ON THIS PC"} · ${t.installed.length}}</span><ul class="sp-list sp-tools">${tools}</ul></div>
+        <div class="sp-block"><span class="sp-label">{${th ? "เครื่องมือในเครื่องนี้" : `ON ${THIS_MACHINE.toUpperCase()}`} · ${t.installed.length}}</span><ul class="sp-list sp-tools">${tools}</ul></div>
       </div>
       <figure class="sp-field" aria-hidden="true"><pre data-ascii="ring" data-cols="34" data-rows="20">${esc(asciiField(34, 20))}</pre></figure>
     </div>
@@ -397,11 +401,11 @@ function renderMoldedInstrument(s, t) {
         <div class="mi-plate-copy">
           <span class="mi-kicker"><i aria-hidden="true"></i>CENTURY HARDWARE CONSOLE</span>
           <h1>Start a workspace</h1>
-          <p>High-contrast tactile surfaces with recessed telemetry wells. Open a local folder to initialize the SQLite task board and launch ConPTY terminals.</p>
+          <p>High-contrast tactile surfaces with recessed telemetry wells. Open a local folder to initialize the SQLite task board and launch integrated terminals.</p>
           <div class="mi-controls">
             <button type="button" class="mi-btn mi-primary" data-act="new-workspace">${icon("folder-plus", 14)}<span>Open folder</span></button>
             <button type="button" class="mi-btn" data-act="new-project">${icon("plus", 14)}<span>New project</span></button>
-            <button type="button" class="mi-btn" data-act="nav" data-view="quotas">${icon("activity", 14)}<span>This PC usage</span></button>
+            <button type="button" class="mi-btn" data-act="nav" data-view="quotas">${icon("activity", 14)}<span>${THIS_MACHINE} usage</span></button>
           </div>
         </div>
         <div class="mi-well">
@@ -427,7 +431,7 @@ function renderMinimalList(s, t) {
   const toolRows = t.installed.map(tool => {
     const stat = t.byProv.get(tool.provider);
     return `<button type="button" class="ml-row" data-act="nav" data-view="quotas">
-      <span class="ml-row-left">${avatar(tool.provider, "tiny")}<strong>${esc(tool.provider)}</strong><small>${stat ? `${stat.turns} turns recorded` : "Installed on this PC"}</small></span>
+      <span class="ml-row-left">${avatar(tool.provider, "tiny")}<strong>${esc(tool.provider)}</strong><small>${stat ? `${stat.turns} turns recorded` : `Installed on ${THIS_MACHINE_LOWER}`}</small></span>
       <span class="ml-row-right"><code>${stat ? esc(fmtTokens(stat.tokens)) : "Ready"}</code>${icon("right", 12)}</span>
     </button>`;
   }).join("");
@@ -443,7 +447,7 @@ function renderMinimalList(s, t) {
         <div class="ml-actions">
           <button type="button" class="button primary" data-act="new-workspace">${icon("folder-plus", 14)}Open folder</button>
           <button type="button" class="button" data-act="new-project">${icon("plus", 14)}New project</button>
-          <button type="button" class="button" data-act="nav" data-view="quotas">${icon("activity", 14)}This PC usage</button>
+          <button type="button" class="button" data-act="nav" data-view="quotas">${icon("activity", 14)}${THIS_MACHINE} usage</button>
         </div>
       </header>
       ${workspaceRows ? `<div class="ml-section"><div class="ml-sec-head"><span>Your Projects</span></div><div class="ml-list">${workspaceRows}</div></div>` : ""}
@@ -486,7 +490,7 @@ function renderCarbonStudio(s, t) {
     <div class="empty-desk-actions">
       <button type="button" class="button primary" data-act="new-workspace">${icon("folder-plus", 15)}Open folder</button>
       <button type="button" class="button" data-act="new-project">${icon("plus", 15)}New project</button>
-      <button type="button" class="button" data-act="nav" data-view="quotas">${icon("activity", 15)}This PC usage</button>
+      <button type="button" class="button" data-act="nav" data-view="quotas">${icon("activity", 15)}${THIS_MACHINE} usage</button>
     </div>
     ${projectRows ? `<div class="sg-groove cs-groove" role="region" aria-label="Your projects">${projectRows}</div>` : ""}
     <div class="empty-desk-tools">

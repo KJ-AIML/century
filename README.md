@@ -5,11 +5,11 @@
 <h1 align="center">Century</h1>
 
 <p align="center">
-  <strong>A local-first Windows command center for running parallel AI coding agents across shared projects, git worktrees, and a SQLite task board.</strong>
+  <strong>A local-first desktop command center (Windows &amp; macOS) for running parallel AI coding agents across shared projects, git worktrees, and a SQLite task board.</strong>
 </p>
 
 <p align="center">
-  <code>Windows x64</code> · <code>Tauri 2 + Rust</code> · <code>SQLite WAL</code> · <code>ConPTY</code> · <code>Portable Binaries</code> · <code>v0.8.1</code>
+  <code>Windows x64 · macOS</code> · <code>Tauri 2 + Rust</code> · <code>SQLite WAL</code> · <code>ConPTY / POSIX PTY</code> · <code>Portable Binaries</code> · <code>v0.8.1</code>
 </p>
 
 ---
@@ -111,6 +111,22 @@ cargo build --locked --release --manifest-path src-tauri/Cargo.toml
 ```
 
 Both release binaries are output to `src-tauri\target\release\`.
+
+### Build from Source (macOS)
+**Prerequisites:** Xcode Command Line Tools (`xcode-select --install`) and the Rust toolchain (`rustup`).
+
+```zsh
+# Run Rust unit + PTY + CLI integration tests
+cargo test --manifest-path src-tauri/Cargo.toml
+
+# Build release binaries (Century + century-board)
+cargo build --release --manifest-path src-tauri/Cargo.toml
+
+# Run Century directly (keep Century and century-board in the same directory)
+./src-tauri/target/release/Century
+```
+
+On macOS, the board database defaults to `~/Library/Application Support/Century/century.sqlite3` (override with `CENTURY_BOARD_DB=/abs/path/century.sqlite3` for isolated runs). Century launches unmodified local CLIs (`agy`, `claude`, `codex`, `opencode`, `pi`, `grok`) in an embedded POSIX PTY or macOS Terminal, and never extracts Antigravity OAuth tokens (check live Antigravity quota directly via `/usage` or `/quota` inside `agy`).
 
 ---
 

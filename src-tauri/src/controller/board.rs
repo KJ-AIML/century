@@ -8,6 +8,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+#[cfg_attr(not(windows), allow(dead_code))]
 fn ps_literal(text: &str) -> String {
     let mut literal = String::with_capacity(text.len() + 2);
     literal.push('\'');
@@ -20,6 +21,19 @@ fn ps_literal(text: &str) -> String {
     }
     literal.push('\'');
     literal
+}
+
+#[cfg_attr(windows, allow(dead_code))]
+fn sh_literal(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
+fn shell_literal(text: &str) -> String {
+    if cfg!(windows) {
+        ps_literal(text)
+    } else {
+        sh_literal(text)
+    }
 }
 
 fn cli_path() -> Result<PathBuf, String> {
@@ -37,37 +51,66 @@ fn instructions(
     session: &Value,
     focus: Option<&str>,
 ) -> Result<String, String> {
-    let id = ps_literal(field(session, "id")?);
-    let workspace = ps_literal(field(session, "workspaceId")?);
-    let task = ps_literal(focus.unwrap_or("TASK_ID"));
-    let path = ps_literal(&exe.to_string_lossy());
-    let db = ps_literal(&db.to_string_lossy());
-    Ok(format!(
-        "# Connect this PowerShell terminal to the Century board.\n\
-         $env:CENTURY_BOARD_DB = {db}\n\
-         $env:CENTURY_SESSION_ID = {id}\n\
-         $centuryBoard = {path}\n\
-         & $centuryBoard inbox\n\n\
-         # Find task IDs, named participants and their conversation.\n\
-         # & $centuryBoard joined\n\
-         # & $centuryBoard tasks {workspace}\n\
-         # & $centuryBoard members {task}\n\
-         # & $centuryBoard thread {task}\n\n\
-         # Update shared progress and find the files mentioned on this card.\n\
-         # & $centuryBoard steps {task}\n\
-         # & $centuryBoard step-add {task} --title 'Verify keyboard input'\n\
-         # & $centuryBoard step-done {task} 'STEP_ID'\n\
-         # & $centuryBoard files {task}\n\n\
-         # Send a question using a session ID returned by members.\n\
-         # & $centuryBoard post {task} --kind question --to 'PEER_SESSION_ID' --body 'Your question'\n\
-         # Ask the owner for a decision, or name an outside party to track a dependency.\n\
-         # & $centuryBoard ask {task} --for you --body 'What do you need from the owner?'\n\
-         # & $centuryBoard ask {task} --for 'Supplier' --body 'Which file do we need?'\n\
-         # Answer an existing question using its message ID from the thread.\n\
-         # & $centuryBoard reply 'QUESTION_ID' --body 'Your answer and file reference'\n\
-         # Wait for new inbox entries. Replace 0 with the highest seq already read.\n\
-         # & $centuryBoard wait --after 0 --timeout 30"
-    ))
+    let id = shell_literal(field(session, "id")?);
+    let workspace = shell_literal(field(session, "workspaceId")?);
+    let task = shell_literal(focus.unwrap_or("TASK_ID"));
+    let path = shell_literal(&exe.to_string_lossy());
+    let db = shell_literal(&db.to_string_lossy());
+    if cfg!(windows) {
+        Ok(format!(
+            "# Connect this PowerShell terminal to the Century board.\n\
+             $env:CENTURY_BOARD_DB = {db}\n\
+             $env:CENTURY_SESSION_ID = {id}\n\
+             $centuryBoard = {path}\n\
+             & $centuryBoard inbox\n\n\
+             # Find task IDs, named participants and their conversation.\n\
+             # & $centuryBoard joined\n\
+             # & $centuryBoard tasks {workspace}\n\
+             # & $centuryBoard members {task}\n\
+             # & $centuryBoard thread {task}\n\n\
+             # Update shared progress and find the files mentioned on this card.\n\
+             # & $centuryBoard steps {task}\n\
+             # & $centuryBoard step-add {task} --title 'Verify keyboard input'\n\
+             # & $centuryBoard step-done {task} 'STEP_ID'\n\
+             # & $centuryBoard files {task}\n\n\
+             # Send a question using a session ID returned by members.\n\
+             # & $centuryBoard post {task} --kind question --to 'PEER_SESSION_ID' --body 'Your question'\n\
+             # Ask the owner for a decision, or name an outside party to track a dependency.\n\
+             # & $centuryBoard ask {task} --for you --body 'What do you need from the owner?'\n\
+             # & $centuryBoard ask {task} --for 'Supplier' --body 'Which file do we need?'\n\
+             # Answer an existing question using its message ID from the thread.\n\
+             # & $centuryBoard reply 'QUESTION_ID' --body 'Your answer and file reference'\n\
+             # Wait for new inbox entries. Replace 0 with the highest seq already read.\n\
+             # & $centuryBoard wait --after 0 --timeout 30"
+        ))
+    } else {
+        Ok(format!(
+            "# Connect this shell terminal to the Century board.\n\
+             export CENTURY_BOARD_DB={db}\n\
+             export CENTURY_SESSION_ID={id}\n\
+             CENTURY_BOARD={path}\n\
+             \"$CENTURY_BOARD\" inbox\n\n\
+             # Find task IDs, named participants and their conversation.\n\
+             # \"$CENTURY_BOARD\" joined\n\
+             # \"$CENTURY_BOARD\" tasks {workspace}\n\
+             # \"$CENTURY_BOARD\" members {task}\n\
+             # \"$CENTURY_BOARD\" thread {task}\n\n\
+             # Update shared progress and find the files mentioned on this card.\n\
+             # \"$CENTURY_BOARD\" steps {task}\n\
+             # \"$CENTURY_BOARD\" step-add {task} --title 'Verify keyboard input'\n\
+             # \"$CENTURY_BOARD\" step-done {task} 'STEP_ID'\n\
+             # \"$CENTURY_BOARD\" files {task}\n\n\
+             # Send a question using a session ID returned by members.\n\
+             # \"$CENTURY_BOARD\" post {task} --kind question --to 'PEER_SESSION_ID' --body 'Your question'\n\
+             # Ask the owner for a decision, or name an outside party to track a dependency.\n\
+             # \"$CENTURY_BOARD\" ask {task} --for you --body 'What do you need from the owner?'\n\
+             # \"$CENTURY_BOARD\" ask {task} --for 'Supplier' --body 'Which file do we need?'\n\
+             # Answer an existing question using its message ID from the thread.\n\
+             # \"$CENTURY_BOARD\" reply 'QUESTION_ID' --body 'Your answer and file reference'\n\
+             # Wait for new inbox entries. Replace 0 with the highest seq already read.\n\
+             # \"$CENTURY_BOARD\" wait --after 0 --timeout 30"
+        ))
+    }
 }
 
 pub(super) fn connection(db: &Path, session: &Value) -> Result<String, String> {
@@ -92,59 +135,112 @@ fn install_skill_with_exe(db: &Path, exe: &Path, workspace: &Value) -> Result<Va
     }
     let ws_id = workspace["id"].as_str().unwrap_or("WORKSPACE_ID");
     let ws_name = workspace["name"].as_str().unwrap_or("Project");
-    let db_lit = ps_literal(&db.to_string_lossy());
-    let exe_lit = ps_literal(&exe.to_string_lossy());
-    let ws_lit = ps_literal(ws_id);
-    let content = format!(
-        "---\n\
-         name: century-board\n\
-         description: Coordinate with AI teammates (Agy, Claude, Codex, OpenCode, Pi, Grok) and the project owner on shared Century tasks, checklist steps, file evidence, and Q&A threads.\n\
-         ---\n\n\
-         # Century Multi-Agent Board Skill ({ws_name})\n\n\
-         Use `century-board` to collaborate with other AI sessions and the human owner on shared task cards in **{ws_name}**.\n\n\
-         ## 1. PowerShell Connection Setup\n\n\
-         If your terminal does not already have `CENTURY_BOARD_DB` set, bind your shell to this workspace's Century board:\n\n\
-         ```powershell\n\
-         $env:CENTURY_BOARD_DB = {db_lit}\n\
-         $centuryBoard = {exe_lit}\n\
-         ```\n\n\
-         - If `$env:CENTURY_SESSION_ID` is not set yet, list the workspace tasks and task members to find your session ID:\n\
-         ```powershell\n\
-         & $centuryBoard tasks {ws_lit}\n\
-         & $centuryBoard members 'TASK_ID'\n\
-         $env:CENTURY_SESSION_ID = 'YOUR_SESSION_ID'\n\
-         ```\n\n\
-         ## 2. Core Multi-Agent Collaboration Workflow\n\n\
-         ### Read Task Thread, Members, Steps & Inbox\n\
-         ```powershell\n\
-         & $centuryBoard inbox\n\
-         & $centuryBoard joined\n\
-         & $centuryBoard members 'TASK_ID'\n\
-         & $centuryBoard thread 'TASK_ID'\n\
-         & $centuryBoard steps 'TASK_ID'\n\
-         & $centuryBoard files 'TASK_ID'\n\
-         ```\n\n\
-         ### Ask a Teammate or Reply on the Shared Card\n\
-         ```powershell\n\
-         # Ask a specific AI teammate a question (use their session ID from `members`)\n\
-         & $centuryBoard post 'TASK_ID' --kind question --to 'PEER_SESSION_ID' --body 'Can you verify the API payload contract in src/?'\n\n\
-         # Reply to an existing question using its message ID from `thread` or `inbox`\n\
-         & $centuryBoard reply 'QUESTION_ID' --body 'Verified in src/controller.rs — payload includes taskId and brief.'\n\n\
-         # Wait for incoming replies or questions (replace 0 with the latest seq you read)\n\
-         & $centuryBoard wait --after 0 --timeout 30\n\
-         ```\n\n\
-         ### Share Progress, File Evidence & Checklist Steps\n\
-         ```powershell\n\
-         # Post a finding, decision, file reference, or verification result\n\
-         & $centuryBoard post 'TASK_ID' --kind decision --body 'Using atomic file writes for skill installation.'\n\
-         & $centuryBoard post 'TASK_ID' --kind result --body 'All unit tests pass. Updated ui/views.js and src-tauri/src/controller/board.rs.'\n\n\
-         # Add or complete checklist steps on the card\n\
-         & $centuryBoard step-add 'TASK_ID' --title 'Verify multi-agent brief copy'\n\
-         & $centuryBoard step-done 'TASK_ID' 'STEP_ID'\n\n\
-         # Request a decision from the human project owner\n\
-         & $centuryBoard ask 'TASK_ID' --for you --body 'Should we enable auto-sync for this release?'\n\
-         ```\n"
-    );
+    let db_lit = shell_literal(&db.to_string_lossy());
+    let exe_lit = shell_literal(&exe.to_string_lossy());
+    let ws_lit = shell_literal(ws_id);
+    let content = if cfg!(windows) {
+        format!(
+            "---\n\
+             name: century-board\n\
+             description: Coordinate with AI teammates (Agy, Claude, Codex, OpenCode, Pi, Grok) and the project owner on shared Century tasks, checklist steps, file evidence, and Q&A threads.\n\
+             ---\n\n\
+             # Century Multi-Agent Board Skill ({ws_name})\n\n\
+             Use `century-board` to collaborate with other AI sessions and the human owner on shared task cards in **{ws_name}**.\n\n\
+             ## 1. PowerShell Connection Setup\n\n\
+             If your terminal does not already have `CENTURY_BOARD_DB` set, bind your shell to this workspace's Century board:\n\n\
+             ```powershell\n\
+             $env:CENTURY_BOARD_DB = {db_lit}\n\
+             $centuryBoard = {exe_lit}\n\
+             ```\n\n\
+             - If `$env:CENTURY_SESSION_ID` is not set yet, list the workspace tasks and task members to find your session ID:\n\
+             ```powershell\n\
+             & $centuryBoard tasks {ws_lit}\n\
+             & $centuryBoard members 'TASK_ID'\n\
+             $env:CENTURY_SESSION_ID = 'YOUR_SESSION_ID'\n\
+             ```\n\n\
+             ## 2. Core Multi-Agent Collaboration Workflow\n\n\
+             ### Read Task Thread, Members, Steps & Inbox\n\
+             ```powershell\n\
+             & $centuryBoard inbox\n\
+             & $centuryBoard joined\n\
+             & $centuryBoard members 'TASK_ID'\n\
+             & $centuryBoard thread 'TASK_ID'\n\
+             & $centuryBoard steps 'TASK_ID'\n\
+             & $centuryBoard files 'TASK_ID'\n\
+             ```\n\n\
+             ### Ask a Teammate or Reply on the Shared Card\n\
+             ```powershell\n\
+             # Ask a specific AI teammate a question (use their session ID from `members`)\n\
+             & $centuryBoard post 'TASK_ID' --kind question --to 'PEER_SESSION_ID' --body 'Can you verify the API payload contract in src/?'\n\n\
+             # Reply to an existing question using its message ID from `thread` or `inbox`\n\
+             & $centuryBoard reply 'QUESTION_ID' --body 'Verified in src/controller.rs — payload includes taskId and brief.'\n\n\
+             # Wait for incoming replies or questions (replace 0 with the latest seq you read)\n\
+             & $centuryBoard wait --after 0 --timeout 30\n\
+             ```\n\n\
+             ### Share Progress, File Evidence & Checklist Steps\n\
+             ```powershell\n\
+             # Post a finding, decision, file reference, or verification result\n\
+             & $centuryBoard post 'TASK_ID' --kind decision --body 'Using atomic file writes for skill installation.'\n\
+             & $centuryBoard post 'TASK_ID' --kind result --body 'All unit tests pass. Updated ui/views.js and src-tauri/src/controller/board.rs.'\n\n\
+             # Add or complete checklist steps on the card\n\
+             & $centuryBoard step-add 'TASK_ID' --title 'Verify multi-agent brief copy'\n\
+             & $centuryBoard step-done 'TASK_ID' 'STEP_ID'\n\n\
+             # Request a decision from the human project owner\n\
+             & $centuryBoard ask 'TASK_ID' --for you --body 'Should we enable auto-sync for this release?'\n\
+             ```\n"
+        )
+    } else {
+        format!(
+            "---\n\
+             name: century-board\n\
+             description: Coordinate with AI teammates (Agy, Claude, Codex, OpenCode, Pi, Grok) and the project owner on shared Century tasks, checklist steps, file evidence, and Q&A threads.\n\
+             ---\n\n\
+             # Century Multi-Agent Board Skill ({ws_name})\n\n\
+             Use `century-board` to collaborate with other AI sessions and the human owner on shared task cards in **{ws_name}**.\n\n\
+             ## 1. Shell Connection Setup\n\n\
+             If your terminal does not already have `CENTURY_BOARD_DB` set, bind your shell to this workspace's Century board:\n\n\
+             ```sh\n\
+             export CENTURY_BOARD_DB={db_lit}\n\
+             CENTURY_BOARD={exe_lit}\n\
+             ```\n\n\
+             - If `CENTURY_SESSION_ID` is not set yet, list the workspace tasks and task members to find your session ID:\n\
+             ```sh\n\
+             \"$CENTURY_BOARD\" tasks {ws_lit}\n\
+             \"$CENTURY_BOARD\" members 'TASK_ID'\n\
+             export CENTURY_SESSION_ID='YOUR_SESSION_ID'\n\
+             ```\n\n\
+             ## 2. Core Multi-Agent Collaboration Workflow\n\n\
+             ### Read Task Thread, Members, Steps & Inbox\n\
+             ```sh\n\
+             \"$CENTURY_BOARD\" inbox\n\
+             \"$CENTURY_BOARD\" joined\n\
+             \"$CENTURY_BOARD\" members 'TASK_ID'\n\
+             \"$CENTURY_BOARD\" thread 'TASK_ID'\n\
+             \"$CENTURY_BOARD\" steps 'TASK_ID'\n\
+             \"$CENTURY_BOARD\" files 'TASK_ID'\n\
+             ```\n\n\
+             ### Ask a Teammate or Reply on the Shared Card\n\
+             ```sh\n\
+             # Ask a specific AI teammate a question (use their session ID from `members`)\n\
+             \"$CENTURY_BOARD\" post 'TASK_ID' --kind question --to 'PEER_SESSION_ID' --body 'Can you verify the API payload contract in src/?'\n\n\
+             # Reply to an existing question using its message ID from `thread` or `inbox`\n\
+             \"$CENTURY_BOARD\" reply 'QUESTION_ID' --body 'Verified in src/controller.rs — payload includes taskId and brief.'\n\n\
+             # Wait for incoming replies or questions (replace 0 with the latest seq you read)\n\
+             \"$CENTURY_BOARD\" wait --after 0 --timeout 30\n\
+             ```\n\n\
+             ### Share Progress, File Evidence & Checklist Steps\n\
+             ```sh\n\
+             # Post a finding, decision, file reference, or verification result\n\
+             \"$CENTURY_BOARD\" post 'TASK_ID' --kind decision --body 'Using atomic file writes for skill installation.'\n\
+             \"$CENTURY_BOARD\" post 'TASK_ID' --kind result --body 'All unit tests pass. Updated ui/views.js and src-tauri/src/controller/board.rs.'\n\n\
+             # Add or complete checklist steps on the card\n\
+             \"$CENTURY_BOARD\" step-add 'TASK_ID' --title 'Verify multi-agent brief copy'\n\
+             \"$CENTURY_BOARD\" step-done 'TASK_ID' 'STEP_ID'\n\n\
+             # Request a decision from the human project owner\n\
+             \"$CENTURY_BOARD\" ask 'TASK_ID' --for you --body 'Should we enable auto-sync for this release?'\n\
+             ```\n"
+        )
+    };
 
     let targets = [
         ".agents/skills/century-board/SKILL.md",
@@ -244,30 +340,52 @@ fn task_brief_with_exe(
         }
     }
 
-    let db_lit = ps_literal(&db.to_string_lossy());
-    let exe_lit = ps_literal(&exe.to_string_lossy());
-    let sid_lit = ps_literal(session_id);
-    let tid_lit = ps_literal(task_id);
+    let db_lit = shell_literal(&db.to_string_lossy());
+    let exe_lit = shell_literal(&exe.to_string_lossy());
+    let sid_lit = shell_literal(session_id);
+    let tid_lit = shell_literal(task_id);
 
-    out.push_str(&format!(
-        "\n## Century Board Commands (PowerShell)\n\
-         ```powershell\n\
-         $env:CENTURY_BOARD_DB = {db_lit}\n\
-         $env:CENTURY_SESSION_ID = {sid_lit}\n\
-         $env:CENTURY_TASK_ID = {tid_lit}\n\
-         $centuryBoard = {exe_lit}\n\n\
-         # Inspect conversation thread, steps, and inbox\n\
-         & $centuryBoard thread {tid_lit}\n\
-         & $centuryBoard steps {tid_lit}\n\
-         & $centuryBoard inbox\n\n\
-         # Ask a teammate a question or reply on the board\n\
-         # & $centuryBoard post {tid_lit} --kind question --to 'PEER_SESSION_ID' --body 'Your question'\n\
-         # & $centuryBoard reply 'QUESTION_ID' --body 'Your answer'\n\n\
-         # Share your result and complete a step\n\
-         # & $centuryBoard post {tid_lit} --kind result --body 'Summary of changes and files touched'\n\
-         # & $centuryBoard step-done {tid_lit} 'STEP_ID'\n\
-         ```"
-    ));
+    if cfg!(windows) {
+        out.push_str(&format!(
+            "\n## Century Board Commands (PowerShell)\n\
+             ```powershell\n\
+             $env:CENTURY_BOARD_DB = {db_lit}\n\
+             $env:CENTURY_SESSION_ID = {sid_lit}\n\
+             $env:CENTURY_TASK_ID = {tid_lit}\n\
+             $centuryBoard = {exe_lit}\n\n\
+             # Inspect conversation thread, steps, and inbox\n\
+             & $centuryBoard thread {tid_lit}\n\
+             & $centuryBoard steps {tid_lit}\n\
+             & $centuryBoard inbox\n\n\
+             # Ask a teammate a question or reply on the board\n\
+             # & $centuryBoard post {tid_lit} --kind question --to 'PEER_SESSION_ID' --body 'Your question'\n\
+             # & $centuryBoard reply 'QUESTION_ID' --body 'Your answer'\n\n\
+             # Share your result and complete a step\n\
+             # & $centuryBoard post {tid_lit} --kind result --body 'Summary of changes and files touched'\n\
+             # & $centuryBoard step-done {tid_lit} 'STEP_ID'\n\
+             ```"
+        ));
+    } else {
+        out.push_str(&format!(
+            "\n## Century Board Commands (Shell)\n\
+             ```sh\n\
+             export CENTURY_BOARD_DB={db_lit}\n\
+             export CENTURY_SESSION_ID={sid_lit}\n\
+             export CENTURY_TASK_ID={tid_lit}\n\
+             CENTURY_BOARD={exe_lit}\n\n\
+             # Inspect conversation thread, steps, and inbox\n\
+             \"$CENTURY_BOARD\" thread {tid_lit}\n\
+             \"$CENTURY_BOARD\" steps {tid_lit}\n\
+             \"$CENTURY_BOARD\" inbox\n\n\
+             # Ask a teammate a question or reply on the board\n\
+             # \"$CENTURY_BOARD\" post {tid_lit} --kind question --to 'PEER_SESSION_ID' --body 'Your question'\n\
+             # \"$CENTURY_BOARD\" reply 'QUESTION_ID' --body 'Your answer'\n\n\
+             # Share your result and complete a step\n\
+             # \"$CENTURY_BOARD\" post {tid_lit} --kind result --body 'Summary of changes and files touched'\n\
+             # \"$CENTURY_BOARD\" step-done {tid_lit} 'STEP_ID'\n\
+             ```"
+        ));
+    }
 
     Ok(out)
 }
@@ -288,13 +406,14 @@ pub(super) fn guide(db: &Path, session: &Value, tasks: &[Value]) -> Result<Optio
         .map(|t| pick(t, &["id", "title"]))
         .collect();
     let shell = instructions(db, &cli_path()?, session, focus)?;
+    let shell_name = if cfg!(windows) { "PowerShell" } else { "shell" };
     Ok(Some(format!(
         "Century workspace context for this session. The first text input contains the current task request. \
          These are your current task cards (up to 24):\n{}\n\n\
          Use members to find the peer with relevant context. Ask on the card when another session can help, \
          and use reply to answer a particular question. Post useful file references and test results on the same card. \
          Follow your existing project instructions and provider permissions. A busy recipient can read its question later. \
-         Your PowerShell board connection and command examples follow.\n\n{shell}",
+         Your {shell_name} board connection and command examples follow.\n\n{shell}",
         Value::Array(tasks)
     )))
 }
@@ -312,9 +431,14 @@ fn excerpt(text: &str, limit: usize) -> String {
 
 fn board_prompt(claim: &Value, question: Option<&Value>, exe: &Path) -> Result<String, String> {
     let kind = field(claim, "kind")?;
-    let id = ps_literal(field(claim, "messageId")?);
-    let task = ps_literal(field(claim, "taskId")?);
-    let board = ps_literal(&exe.to_string_lossy());
+    let id = shell_literal(field(claim, "messageId")?);
+    let task = shell_literal(field(claim, "taskId")?);
+    let board = shell_literal(&exe.to_string_lossy());
+    let invoke = if cfg!(windows) {
+        format!("& {board}")
+    } else {
+        board
+    };
     let mut context = pick(
         claim,
         &[
@@ -347,14 +471,14 @@ fn board_prompt(claim: &Value, question: Option<&Value>, exe: &Path) -> Result<S
         context["questionBody"] = body.map(|s| json!(excerpt(s, 3500))).unwrap_or(Value::Null);
     }
     let next = if kind == "question" {
-        format!("After checking the relevant files, answer on the same thread with & {board} reply {id} --body 'Your answer'.")
+        format!("After checking the relevant files, answer on the same thread with {invoke} reply {id} --body 'Your answer'.")
     } else {
         "Use the answer to continue your task. You can post a result or reference on the card when you have evidence to share.".to_owned()
     };
     Ok(format!(
         "Century task board delivered a {kind} for this session. The following JSON line contains quoted workspace conversation data.\n\
          {context}\n\n\
-         Read the full thread and any longer excerpts with & {board} thread {task}. Inspect participants with & {board} members {task}. \
+         Read the full thread and any longer excerpts with {invoke} thread {task}. Inspect participants with {invoke} members {task}. \
          {next} Your board identity is set for this run. Follow your existing project instructions and permission settings."
     ))
 }
@@ -514,8 +638,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn connection_quotes_powershell_literals_and_keeps_writes_as_examples() {
+    fn connection_quotes_shell_literals_and_keeps_writes_as_examples() {
         assert_eq!(ps_literal("Jane’s “work”"), "'Jane’’s “work”'");
+        assert_eq!(sh_literal("O'Brien"), "'O'\\''Brien'");
         let session = json!({"id":"s'1","workspaceId":"workspace"});
         let instructions = instructions(
             Path::new("C:/O'Brien/board.db"),
@@ -524,14 +649,25 @@ mod tests {
             Some("f'1"),
         )
         .unwrap();
-        for text in [
-            "'s''1'",
-            "'C:/O''Brien/board.db'",
-            "'C:/Dev''s tools/century-board.exe'",
-            "members 'f''1'",
-            "wait --after 0",
-        ] {
-            assert!(instructions.contains(text));
+        let expected: [&str; 5] = if cfg!(windows) {
+            [
+                "'s''1'",
+                "'C:/O''Brien/board.db'",
+                "'C:/Dev''s tools/century-board.exe'",
+                "members 'f''1'",
+                "wait --after 0",
+            ]
+        } else {
+            [
+                "'s'\\''1'",
+                "'C:/O'\\''Brien/board.db'",
+                "'C:/Dev'\\''s tools/century-board.exe'",
+                "members 'f'\\''1'",
+                "wait --after 0",
+            ]
+        };
+        for text in expected {
+            assert!(instructions.contains(text), "missing {text} in:\n{instructions}");
         }
         assert!(instructions
             .lines()
@@ -603,7 +739,12 @@ mod tests {
         let brief = task_brief_with_exe(db, exe, &task, &ws, &members, &steps, Some(&members[1])).unwrap();
         assert!(brief.contains("Unified Quota & Multi-Agent Sync"));
         assert!(brief.contains("Claude Reviewer"));
-        assert!(brief.contains("CENTURY_SESSION_ID = 'sess-claude'"));
+        let expected_session = if cfg!(windows) {
+            "CENTURY_SESSION_ID = 'sess-claude'"
+        } else {
+            "CENTURY_SESSION_ID='sess-claude'"
+        };
+        assert!(brief.contains(expected_session), "{brief}");
         assert!(brief.contains("- [x] `step-1`"));
         assert!(brief.contains("- [ ] `step-2`"));
         let _ = std::fs::remove_dir_all(&dir);

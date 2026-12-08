@@ -1,5 +1,9 @@
 import { avatar, esc, icon } from "./visuals.js";
 
+const IS_MAC = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "");
+const THIS_MACHINE = IS_MAC ? "This Mac" : "This PC";
+const THIS_MACHINE_LOWER = IS_MAC ? "this Mac" : "this PC";
+
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const PAGES = ["quotas", "costs", "tokens"];
@@ -136,7 +140,7 @@ function nav(view,label,cls="ix-nav") {
 function modeButtons(state, prefs) {
   const hasLocal = Boolean(state.localInsights && Array.isArray(state.localInsights.tools));
   const current = effectiveSourceMode(state, prefs);
-  const refresh = current === "local"
+  const refresh = current === "local" && state.view !== "quotas"
     ? '<button type="button" class="button compact ix-refresh" data-act="insight-refresh-local" title="Re-scan local CLI logs">' + icon("refresh", 13) + 'Refresh</button>'
     : "";
   const canExport = state.view === "tokens" || state.view === "costs";
@@ -145,7 +149,7 @@ function modeButtons(state, prefs) {
       '<button type="button" class="button compact ix-export" data-act="insight-export-md" title="Export usage and cost report as Markdown">' + icon("copy", 13) + 'Export MD</button>'
     : "";
   return '<div class="ix-head-controls">' + exports + refresh + '<div class="ix-source-switch" role="group" aria-label="Data source">'+
-    (hasLocal ? control("source","local","This PC",current) : "") +
+    (hasLocal ? control("source","local",THIS_MACHINE,current) : "") +
     control("source","project","Project data",current)+
     control("source","example","Example data",current)+'</div></div>';
 }
@@ -214,7 +218,7 @@ function windowBars(account, now, mini=false) {
 
 export function quotasPopover(state) {
   const data=source(state), now=nowFor(state), accounts=accountRows(data);
-  const subtitle = data.example ? "Example data" : data.local ? "This PC · local CLIs" : projectLabel(state);
+  const subtitle = data.example ? "Example data" : data.local ? `${THIS_MACHINE} · local CLIs` : projectLabel(state);
   return '<section class="ix-pop"><header><div><h2>Quota windows</h2><p>'+esc(subtitle)+
     '</p></div><button class="ix-close" type="button" data-act="quota-menu" aria-label="Close quota details">'+icon("x",15)+
     '</button></header><div class="ix-pop-list">'+(accounts.map(account=>'<article><h3>'+
@@ -377,7 +381,7 @@ function localToolsPanel(data) {
       (s?.lastActiveAt ? '<small>Last active ' + esc(stamp(s.lastActiveAt)) + '</small>' : '') +
       '</div></div>';
   }).join("");
-  return '<section class="ix-panel ix-local-tools"><div class="ix-panel-head"><h2>AI tools detected on this PC</h2><span>Last 30 days</span></div>' +
+  return `<section class="ix-panel ix-local-tools"><div class="ix-panel-head"><h2>AI tools detected on ${THIS_MACHINE_LOWER}</h2><span>Last 30 days</span></div>` +
     '<div class="ix-tool-grid">' + rows + '</div></section>';
 }
 
@@ -545,7 +549,7 @@ function liveQuotasPanel(state, data, prefs, now) {
   }).join("");
 
   const empty = !allAccounts.length && !loadingAll
-    ? '<p class="ix-empty-small">No local CLI accounts found yet. Sign in via your own Claude Code, Codex CLI, Gemini/Agy CLI, or Pi CLI on this PC — Century reads only your own local logins automatically.</p>'
+    ? '<p class="ix-empty-small">No local CLI accounts found yet. Sign in via your own Claude Code, Codex CLI, or Pi CLI on this machine — Century reads only your own local logins automatically (check Antigravity quota via /usage inside agy).</p>'
     : !visible.length && !loadingAll
       ? '<p class="ix-empty-small">No accounts match this filter.</p>'
       : "";
@@ -878,7 +882,7 @@ export function buildInsightsReport(state, format = "md") {
   const totalTokens = totalFor(inRange, row => ({ value: tokensOf(row) }));
   const totalCost = totalFor(inRange, row => costOf(row, prefs.rates));
   const rangeLabel = prefs.range === "day" ? "24 hours" : prefs.range === "month" ? "30 days" : "7 days";
-  const sourceLabel = data.example ? "Example data" : data.local ? "This PC (Local CLIs)" : projectLabel(state);
+  const sourceLabel = data.example ? "Example data" : data.local ? `${THIS_MACHINE} (Local CLIs)` : projectLabel(state);
 
   const byProvider = new Map();
   for (const row of inRange) {
@@ -966,7 +970,7 @@ export function insightsPage(state) {
   const subtitle = data.example
     ? projectLabel(state) + " · Illustrative data"
     : data.local
-      ? "This PC · Live local CLI usage (Agy, Claude, Codex, OpenCode, Pi, Grok)"
+      ? `${THIS_MACHINE} · Live local CLI usage (Agy, Claude, Codex, OpenCode, Pi, Grok)`
       : projectLabel(state);
   return '<section class="ix-page" data-insight-view="'+view+'" aria-label="'+pageNames[view]+'"><header class="ix-head">'+
     '<div><p>'+esc(subtitle)+'</p><h1>'+pageNames[view]+'</h1></div>'+modeButtons(state,prefs)+'</header>'+

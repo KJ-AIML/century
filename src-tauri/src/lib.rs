@@ -63,6 +63,21 @@ pub fn run() {
                 core: Arc::new(Controller::new(store, db, changed).map_err(std::io::Error::other)?),
                 _owner_lock: lock,
             });
+            let win_cfg = app
+                .config()
+                .app
+                .windows
+                .first()
+                .cloned()
+                .ok_or_else(|| std::io::Error::other("Missing main window configuration."))?;
+            let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &win_cfg)?;
+            #[cfg(target_os = "macos")]
+            let builder = builder
+                .decorations(true)
+                .title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true)
+                .traffic_light_position(tauri::LogicalPosition::new(16.0, 22.0));
+            let _ = builder.build()?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![dispatch])

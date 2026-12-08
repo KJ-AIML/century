@@ -212,7 +212,7 @@ time,
   padding: 16px 12px;
 }
 .brand-bar {
-  grid-area: brand; display: flex; align-items: center; padding-inline: 20px;
+  grid-area: brand; display: flex; align-items: center; gap: 6px; padding-inline: 20px; overflow: hidden;
   user-select: none; background: var(--rail); border-inline-end: 1px solid var(--line);
   border-block-end: 1px solid var(--line);
 }
@@ -460,6 +460,19 @@ time,
 .crumbs > * { pointer-events: none; }
 .caption-slot { align-self: stretch; margin-inline-start: 5px; }
 .caption-slot[data-native] { width: calc(3 * var(--caption-button, 43px)); flex: none; }
+html[data-platform="macos"] .caption-slot { display: none; }
+html[data-platform="macos"] .brand-icon { width: 22px; height: 22px; flex: none; }
+html[data-platform="macos"] .mac-brand-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 8px 12px;
+  user-select: none;
+}
+html[data-platform="macos"] .mac-brand-row:empty { display: none; }
+html[data-platform="macos"]:not([data-fullscreen="true"]) .brand-bar { border-bottom: 0; }
+html[data-platform="macos"]:not([data-fullscreen="true"]) body.rail-hidden .topbar { padding-inline-start: 86px !important; }
 .window-actions { display: flex; height: 100%; }
 .window-actions:popover-open { position: fixed; inset: 0 0 auto auto; margin: 0; padding: 0; height: 48px; border: 0; background: var(--bg); app-region: no-drag; }
 .window-actions button { display: grid; place-items: center; width: var(--caption-button,43px); color: var(--soft); border-radius: 0; }
@@ -1659,6 +1672,7 @@ dialog::backdrop {
     grid-template-areas: "bar" "frame";
   }
   .brand-bar { display: none; }
+  html[data-platform="macos"]:not([data-fullscreen="true"]) .topbar { padding-inline-start: 86px !important; }
   .rail {
     display: none;
   }

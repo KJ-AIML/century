@@ -166,7 +166,7 @@ export function artifactsPanel(s,expanded=false) {
       '<div class="artifact-body" tabindex="0" aria-label="File content" data-scroll="'+(expanded?"large-file-":"file-")+esc(file.path)+'" data-follow="off">'+content+'</div>'+
       (d?.truncated?'<small>Showing the start of this file.</small>':"")+
       '<footer>'+btn("Add to message","insert-file",{id:file.path,cls:"text-button",glyph:"plus"})+
-      (d?btn("Show in Explorer","reveal-file",{id:file.path,cls:"text-button",glyph:"folder"}):"")+'</footer></article>';
+      (d?btn(typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "") ? "Reveal in Finder" : "Show in Explorer","reveal-file",{id:file.path,cls:"text-button",glyph:"folder"}):"")+'</footer></article>';
   }
   if(expanded)return preview;
   return '<section class="artifact-section"><header><h3>Files on this card <small>'+files.length+'</small></h3>'+
