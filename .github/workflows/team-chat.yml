@@ -18,7 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, macos-15, macos-15-intel]
+        # Full desktop coverage includes Unicode keyboard records in ConPTY.
+        os: [windows-2025, macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -52,3 +53,21 @@ jobs:
       - name: Two Windows desktops with a managed agent
         if: runner.os == 'Windows'
         run: node tests/windows/test-team-desktops.mjs --routing-only
+
+  legacy-windows-chat:
+    name: Team chat on Windows Server 2022
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Membership, delivery and reconnect
+        env:
+          OPENSSL_BIN: C:/Program Files/Git/mingw64/bin/openssl.exe
+          OPENSSL_CONF: C:/Program Files/Git/mingw64/etc/ssl/openssl.cnf
+        run: |
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --test team_regression
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --test team_chat -- --ignored --nocapture

@@ -473,18 +473,15 @@ mod pty {
         left.wait(&core, "PTY-SIZE=28 92", false);
 
         // Spawn a background descendant in left's process group and ensure close tears it down.
-        left.send(&core, "sleep 60 & p=$!; printf 'CH%s=%s%s\\n' 'ILD' \"$p\" ':END'\n");
-        let out = left.wait(&core, "CHILD=", false);
-        let out = if out.rsplit("CHILD=").next().unwrap_or("").contains(":END") {
-            out
-        } else {
-            left.wait(&core, ":END", false)
-        };
+        // A space after $! avoids history expansion in interactive macOS Bash.
+        // Split the sentinel so the echoed command cannot satisfy the wait.
+        left.send(&core, "sleep 60 & printf 'CH%s=%s:%s%s\\n' 'ILD' $! 'END-' 'CHILD'\n");
+        let out = left.wait(&core, ":END-CHILD", false);
         let pid = out
             .rsplit("CHILD=")
             .next()
             .unwrap()
-            .split(":END")
+            .split(":END-CHILD")
             .next()
             .unwrap()
             .trim()

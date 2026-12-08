@@ -36,6 +36,8 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --test team_chat -- --i
 
 This test uses Node.js and OpenSSL. Set `OPENSSL_BIN` to the executable if needed. Desktop smoke coverage exercises the participant manager in the packaged Windows window.
 
+CI runs the full desktop suite on Windows Server 2025 and on Intel and Apple Silicon Macs. Windows Server 2022 also runs the team membership and TLS conversation tests. Its older console host can drop Thai combining marks during interactive PowerShell input.
+
 On Windows, build the release binaries and run `node tests/windows/test-team-desktops.mjs --routing-only` to open two isolated native desktops. The test saves and opens a one-session invitation through the participant manager on each desktop. The managed provider fixture reads a value in its own project and replies to a question from the other desktop. Both desktops use their normal background sync. For environments without access to native file pickers, `--cli-pairing` exercises enrollment through the board tools.
 
 To exercise a real project handoff, omit `--routing-only`. The test posts a website brief to Designer and prints a manifest path at `TEAM_READY`. Each collaborator sets `CENTURY_BOARD_DB` and `CENTURY_SESSION_ID` to their own board and session from that manifest. Designer reads the assignment in the guest inbox, creates the site in `siteDir`, and answers the original question with `century-board reply`. Reviewer tests the website and posts a verdict beginning with `QA passed` when it passes. The harness saves a transcript after both desktops receive the verdict. The website, transcript and isolated boards stay in the test run folder under `src-tauri/target`. Set `CENTURY_QA_SITE` to use a separate demo directory.
