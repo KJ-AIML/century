@@ -42,7 +42,7 @@ const env = {
   WEBVIEW2_USER_DATA_FOLDER: path.join(test, "webview"),
   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-address=127.0.0.1 --remote-debugging-port=" + port,
 };
-const app = spawn(executable, [], { env, cwd: test, windowsHide: true, stdio: "ignore" });
+const app = spawn(executable, [], { env, cwd: test, windowsHide: true, stdio: ["ignore", "ignore", "inherit"] });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, message, limit = 15000) {
   const start = Date.now();

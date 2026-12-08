@@ -75,7 +75,7 @@ async function launch(label) {
     WEBVIEW2_USER_DATA_FOLDER:path.join(folder,"webview"),
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:"--remote-debugging-address=127.0.0.1 --remote-debugging-port="+port};
   delete env.CENTURY_SESSION_ID;delete env.CENTURY_RUN_ID;delete env.CENTURY_TASK_ID;
-  const proc=spawn(executable,[],{env,cwd:folder,windowsHide:true,stdio:"ignore"});
+  const proc=spawn(executable,[],{env,cwd:folder,windowsHide:true,stdio:["ignore","ignore","inherit"]});
   children.push(proc);
   const peer={label,folder,db,env,proc,socket:null};
   profiles.push(peer);

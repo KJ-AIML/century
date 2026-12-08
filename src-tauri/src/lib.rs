@@ -101,6 +101,7 @@ pub fn run() {
             }
         }),
         Err(error) => {
+            eprintln!("Century startup failed: {error}");
             let _ = rfd::MessageDialog::new()
                 .set_title("Century")
                 .set_description(error.to_string())

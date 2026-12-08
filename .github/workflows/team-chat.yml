@@ -30,6 +30,30 @@ jobs:
       - name: Select macOS OpenSSL
         if: runner.os == 'macOS'
         run: echo "OPENSSL_BIN=$(brew --prefix openssl@3)/bin/openssl" >> "$GITHUB_ENV"
+      - name: Ensure the Windows WebView2 Runtime is available
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $client = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          function Get-WebViewVersion {
+            foreach ($key in "HKLM:\SOFTWARE\WOW6432Node\$client", "HKCU:\Software\$client") {
+              $v = Get-ItemPropertyValue -LiteralPath $key -Name pv -ErrorAction SilentlyContinue
+              if ($v -and [version]$v -gt [version]'0.0.0.0') { return $v }
+            }
+          }
+          $version = Get-WebViewVersion
+          if (!$version) {
+            $installer = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $installer
+            $signature = Get-AuthenticodeSignature -LiteralPath $installer
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation,') {
+              throw 'The WebView2 installer signature could not be verified.'
+            }
+            $setup = Start-Process -FilePath $installer -ArgumentList '/silent','/install' -Wait -PassThru -WindowStyle Hidden
+            $version = Get-WebViewVersion
+            if (!$version) { throw "WebView2 was not registered after setup (exit $($setup.ExitCode))." }
+          }
+          Write-Host "WebView2 Runtime $version"
       - name: Native controller, board and terminal tests
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - name: Two-board team conversation over TLS
