@@ -14,6 +14,8 @@ pub(crate) mod local_usage;
 mod usage_import;
 mod projects;
 mod reader;
+mod room;
+mod team_mirror;
 mod sample;
 mod session_admin;
 #[cfg(test)]
@@ -147,6 +149,8 @@ impl Store {
             );
         }
         card_tools::initialize(&tx)?;
+        tx.execute_batch(include_str!("store/room.sql"))?;
+        team_mirror::initialize(&tx)?;
         tx.execute_batch(include_str!("store/insights.sql"))?;
         tx.commit()?;
         db.pragma_update(None, "foreign_keys", true)?;
@@ -439,9 +443,11 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
         "inputs": query(db,projects::INPUTS,"WHERE answer_id IS NULL
             AND session_id NOT IN (SELECT session_id FROM deleted_sessions) ORDER BY created_at DESC,id",[])?,
         "participants": query(db,"SELECT task_id AS taskId,session_id AS sessionId FROM task_participants","ORDER BY task_id,session_id",[])?,
+        "teamLinks": query(db,"SELECT task_id AS taskId,session_id AS sessionId,last_error AS error FROM team_links","",[])?,
         "messages": query(db,messages,"WHERE seq IN (SELECT seq FROM messages ORDER BY seq DESC LIMIT 100) ORDER BY seq",[])?,
         "requests": reader::requests(db)?,
     });
+    room::add_presence(db, &mut data["sessions"])?;
     if let Some(workspace) = signal_workspace {
         // Other busy workspaces must not push a visible conversation out of the overview.
         // Include each reply's question even when it predates the hundred recent posts.
@@ -671,6 +677,10 @@ fn post_message(db: &Connection, p: &Value) -> Result<Value> {
 }
 
 fn save_message(db: &Connection, p: &Value) -> Result<Value> {
+    save_message_with_id(db, p, &new_id())
+}
+
+fn save_message_with_id(db: &Connection, p: &Value, id: &str) -> Result<Value> {
     let reply_to = optional(p, "replyTo", 160)?;
     let parent = reply_to.map(|id| by_id(db, MESSAGES, id)).transpose()?;
     let requested_task = optional(p, "taskId", 160)?;
@@ -714,7 +724,6 @@ fn save_message(db: &Connection, p: &Value) -> Result<Value> {
         Some(s) => field(s, "name"),
         None => optional(p, "author", 160)?.unwrap_or("You"),
     };
-    let id = new_id();
     let t = now();
     db.execute(
         "INSERT INTO messages(id,task_id,author,session_id,recipient_id,kind,body,created_at,reply_to)

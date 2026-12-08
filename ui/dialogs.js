@@ -6,6 +6,7 @@ import {
   statuses,
   modes,
   statusPill,
+  roomDeviceLabel,
   stageName,
   avatar,
   btn,
@@ -158,11 +159,24 @@ export function dialogContent(s) {
     const task = tasks(s).find(task => task.id === d.id);
     if (!task) return shell(d, title("Task unavailable"));
     const joined = new Set(taskGroups(s).get(task.id).map(person => person.id));
-    const roster = alphabeticalSessions(s);
+    const roster = alphabeticalSessions(s).filter(person => !person.roomPeer || joined.has(person.id));
+    const locals = roster.filter(person => person.mode !== "sample" && !person.roomPeer);
+    const th = s.settings?.language === "th";
+    const remoteActions = workspace(s)?.sample === false ?
+      ((s.data.teamLinks || []).some(link => link.taskId === task.id) ? "" :
+        '<div class="form-grid">' + btn(th ? "เชิญสมาชิกจากเครื่องอื่น…" : "Invite member from another device…",
+        "team-invite",{id:task.id,cls:"button",glyph:"plus"}) + '</div>') +
+      (locals.length ? '<form class="form-grid" data-form="team-join" data-task="'+esc(task.id)+'">'+
+        field(th ? "เซสชันบนเครื่องนี้" : "Session on this device",
+          '<select name="sessionId" required><option value="">'+(th ? "เลือกเซสชัน" : "Choose a session")+'</option>'+
+          opts(locals.map(person => [person.id, person.name+" · "+person.provider]))+'</select>')+
+        '<button type="submit" class="button">'+(th ? "เข้าร่วมด้วยคำเชิญ…" : "Join with invitation…")+'</button></form>' : "") : "";
     const rows = roster.map(person => {
       const isMember = joined.has(person.id);
+      const link = (s.data.teamLinks || []).find(v=>v.taskId===task.id && v.sessionId===person.id);
+      const connection = link ? (link.error || (th ? "แชร์กับกลุ่มแล้ว" : "Shared with team")) : "";
       return `<div class="member-choice">${avatar(person.provider,"small")}
-        <span class="row-text"><strong>${esc(person.name)}</strong><small>${esc(person.provider)}</small></span>
+        <span class="row-text"><strong>${esc(person.name)}</strong><small>${esc([person.provider,person.roomPeer && roomDeviceLabel(person.roomPeer),connection].filter(Boolean).join(" · "))}</small></span>
         ${btn(isMember ? "Remove" : "Add", "participate", {id:person.id,cls:"button compact",
           title:(isMember ? "Remove " : "Add ")+person.name,
           attrs:'data-task="'+esc(task.id)+'" data-joined="'+(!isMember)+'" aria-label="'+
@@ -170,6 +184,7 @@ export function dialogContent(s) {
     }).join("");
     return shell(d, title("Task participants") + '<p class="form-hint">'+ esc(task.title) + '</p>' +
       '<div class="member-choices">'+(rows || noItems("No sessions in this workspace"))+'</div>' +
+      remoteActions +
       '<div class="modal-foot">' + btn("Done","close-modal",{cls:"button primary"}) + '</div>');
   }
   if (d.type === "choose-session") {

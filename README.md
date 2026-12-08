@@ -93,6 +93,8 @@ Open **Settings** from the bottom-left Profile & Gear dock to customize your wor
 
 ## Quick Start
 
+To invite a named Claude, Codex, Agy or other Century session on another computer into the same Team Group Chat, use **People → Manage**. See [Cross-device team setup](docs/CROSS_DEVICE.md) for the optional HTTPS gateway and invitations.
+
 ### Run the Portable App
 1. Keep `Century.exe` and `century-board.exe` in the same folder and launch `Century.exe`.
 2. Explore the built-in **Retry Lab** sample workspace, or click **Open workspace** / **New project** to attach a local checkout folder.

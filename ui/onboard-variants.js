@@ -1,4 +1,4 @@
-import { icon, esc, avatar, statusPill } from "./visuals.js";
+import { icon, esc, avatar, statusPill, roomDeviceLabel } from "./visuals.js";
 import { attentionItems, realProjects, sessionAttention } from "./portfolio.js";
 import { UI_TEMPLATES, readSettings } from "./settings.js";
 import { asciiField } from "./ascii-field.js";
@@ -91,7 +91,7 @@ function renderActiveWorkspaceHub(s, t) {
         const native = isNative(sess);
         const live = liveTerminals.has("session:" + sess.id);
         const isStopped = ["stopped", "failed", "offline"].includes(sess.status);
-        const modeLabel = sess.mode === "managed"
+        const modeLabel = sess.roomPeer ? roomDeviceLabel(sess.roomPeer) : sess.mode === "managed"
           ? "In Century"
           : inApp
             ? (live ? "In Century · On call" : "In Century")
@@ -112,7 +112,7 @@ function renderActiveWorkspaceHub(s, t) {
           primaryAction = `<button type="button" class="${cls}" data-act="open-session-terminal" data-id="${esc(sess.id)}" title="${esc(label)} for ${esc(sess.name)}">${icon("terminal", 12)}<span>${esc(label)}</span></button>`;
         } else if (canTerm && sess.mode === "managed" && isStopped) {
           primaryAction = `<button type="button" class="button compact" data-act="reopen-session" data-id="${esc(sess.id)}" title="Restart run for ${esc(sess.name)}">${icon("refresh", 12)}<span>Restart run</span></button>`;
-        } else if (canTerm && (native || sess.mode === "linked")) {
+        } else if (canTerm && !sess.roomPeer && (native || sess.mode === "linked")) {
           primaryAction = `<button type="button" class="button compact" data-act="reopen-session" data-id="${esc(sess.id)}" title="Reopen terminal for ${esc(sess.name)}">${icon("refresh", 12)}<span>Reopen terminal</span></button>`;
         }
         return `<div class="ws-hub-session${sess.terminalAttention ? " has-attention" : ""}">

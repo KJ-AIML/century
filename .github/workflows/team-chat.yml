@@ -1,0 +1,54 @@
+name: Century desktop team chat
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'src-tauri/**'
+      - 'tools/**'
+      - 'ui/**'
+      - 'tests/**'
+      - '.github/workflows/team-chat.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Select macOS OpenSSL
+        if: runner.os == 'macOS'
+        run: echo "OPENSSL_BIN=$(brew --prefix openssl@3)/bin/openssl" >> "$GITHUB_ENV"
+      - name: Select Windows OpenSSL
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          'OPENSSL_BIN=C:/Program Files/Git/mingw64/bin/openssl.exe' >> $env:GITHUB_ENV
+          'OPENSSL_CONF=C:/Program Files/Git/mingw64/etc/ssl/openssl.cnf' >> $env:GITHUB_ENV
+      - name: Native controller, board and terminal tests
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Two-board team conversation over TLS
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --test team_chat -- --ignored --nocapture
+      - name: Mention routing and board delivery
+        run: |
+          node tests/mentions.mjs
+          node tests/delivery.mjs
+          node tests/projects.mjs
+      - name: Build the desktop and board binaries
+        run: cargo build --locked --release --manifest-path src-tauri/Cargo.toml
+      - name: Windows desktop group membership smoke
+        if: runner.os == 'Windows'
+        run: node tests/windows/test-century-smoke.mjs
+      - name: Two Windows desktops with a managed agent
+        if: runner.os == 'Windows'
+        run: node tests/windows/test-team-desktops.mjs --routing-only

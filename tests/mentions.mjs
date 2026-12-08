@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { threadRows, mentionedSessions } from "../ui/views.js";
 import { composerMatches, composerInsertion, composerToken } from "../ui/composer-shortcuts.js";
+import { sessionSignal } from "../ui/visuals.js";
+
+for (const [platform, device, os] of [["darwin", "Studio Mac", "macOS"], ["win32", "Build PC", "Windows"]]) {
+  const member = {status:"unknown", roomPeer:{device, platform, lastSeen:Date.now()}};
+  assert.equal(sessionSignal(member).label, device + " · " + os + " · Device online");
+  member.roomPeer.lastSeen = 0;
+  assert.equal(sessionSignal(member).label, device + " · " + os + " · Device offline");
+}
 
 const sessions = [
   {id: "a", workspaceId: "w", provider: "Claude", name: "Claude · Backend", status: "ready", mode: "linked"},

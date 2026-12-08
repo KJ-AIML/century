@@ -231,6 +231,7 @@ impl Controller {
             "task.members" => return self.store.apply(op, pick(&p, &["taskId"])),
             "session.inbox" => return self.store.apply(op, pick(&p, &["sessionId", "after"])),
             "session.connection" => {
+                self.store.require_local_agent(field(&p,"sessionId")?)?;
                 let session = self.store.apply("session.get", pick(&p, &["sessionId"]))?;
                 return Ok(json!(board::connection(&self.db, &session)?));
             }
@@ -617,6 +618,7 @@ impl Controller {
     }
 
     fn reopen_session(&self, p: &Value) -> Reply {
+        self.store.require_local_agent(field(p,"sessionId")?)?;
         let id = field(p, "sessionId")?;
         let session = self.store.apply("session.get", json!({"sessionId": id}))?;
         if is_in_app(&session) {

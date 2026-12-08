@@ -1,4 +1,4 @@
-import { icon, esc, avatar, approvalOrigin, projectStages } from "./visuals.js";
+import { icon, esc, avatar, approvalOrigin, projectStages, roomDeviceLabel } from "./visuals.js";
 import { ONBOARD_VARIANTS, renderOnboardingDesk } from "./onboard-variants.js";
 import { settingsPage, readSettings, saveSettings, resetSettings, applySettingsToDom, renderRailProfile, UI_TEMPLATES, ACCENT_COLORS } from "./settings.js";
 import { messageSubmission, newProjectSubmission, newTaskSubmission } from "./forms.js";
@@ -29,6 +29,7 @@ import {
   TUNABLE,
   tuningOptions,
   mentionedSessions,
+  mentionRoster,
 } from "./views.js";
 import { dialogContent, searchRows } from "./dialogs.js";
 import { fillOriginal, isReader, readingSize, readingSizeOptions } from "./reader.js";
@@ -1296,11 +1297,11 @@ async function act(button) {
       const wsId = id || state.workspaceId;
       const ws = state.data.workspaces.find(w => w.id === wsId);
       if (!ws || ws.sample) throw new Error("Open a project first to start a group chat.");
-      const wsSessions = state.data.sessions.filter(x => x.workspaceId === wsId);
+      const wsSessions = state.data.sessions.filter(x => x.workspaceId === wsId && !x.roomPeer);
       const wsTasks = state.data.tasks
         .filter(t => t.workspaceId === wsId)
         .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-      let room = wsTasks.find(t => /group chat|team chat/i.test(t.title)) || wsTasks[0];
+      let room = wsTasks.find(t => /group chat|team chat/i.test(t.title));
       if (!room) {
         const firstStage = projectStages(state.data, wsId)[0]?.stage || "open";
         room = await invoke("task.create", {
@@ -1322,7 +1323,7 @@ async function act(button) {
       }
       await refresh();
       openTask(room.id);
-      announce(`Opened Group Chat with ${wsSessions.length} session${wsSessions.length === 1 ? "" : "s"}.`);
+      announce("Opened " + room.title + ".");
       return;
     }
     if (action === "copy-task-brief") {
@@ -1348,6 +1349,13 @@ async function act(button) {
       const taskId = button.dataset.task, joined = button.dataset.joined === "true";
       await invoke("task.participate", {taskId, sessionId:id, joined});
       await refresh();
+      return;
+    }
+    if (action === "team-invite") {
+      if (state.dialog?.type !== "members" || state.dialog.id !== id) return;
+      if (await invoke("desktop.teamInvite", {taskId:id})) {
+        announce("Invitation saved. Share it privately with the member on the other device.");
+      }
       return;
     }
     if (action === "session-connection") {
@@ -1558,6 +1566,20 @@ document.addEventListener("submit", (e) => {
         clearSubmitted(form.elements.title.dataset.draft,fields.get("title"));
         form.reset();await workbench.updateCard(taskId);return;
       }
+      if (mode === "team-join") {
+        const taskId = form.dataset.task;
+        if (state.dialog?.type !== "members" || state.dialog.id !== taskId) return;
+        const session = state.data.sessions.find(person => person.id === data.sessionId);
+        const task = state.data.tasks.find(item => item.id === taskId);
+        if (!task || !session || session.workspaceId !== task.workspaceId || session.mode === "sample" || session.roomPeer)
+          throw new Error("Choose a local session from this project.");
+        if (await invoke("desktop.teamJoin", {taskId,sessionId:session.id})) {
+          await refresh();
+          if (state.dialog === sourceDialog) closeModal();
+          announce(session.name + " joined the shared conversation.");
+        }
+        return;
+      }
       if (mode === "project") {
         const record = await invoke("project.create",{...newProjectSubmission(fields),installSkill:state.autoInstallSkill!==false});
         await refresh();
@@ -1689,7 +1711,7 @@ document.addEventListener("submit", (e) => {
         if (!body) throw new Error("Write a message to send to the group chat.");
         const ws = state.data.workspaces.find(w => w.id === projectId);
         if (!ws || ws.sample) throw new Error("Open a project first.");
-        const wsSessions = state.data.sessions.filter(x => x.workspaceId === projectId);
+        const wsSessions = state.data.sessions.filter(x => x.workspaceId === projectId && !x.roomPeer);
         let room = existingRoomId ? state.data.tasks.find(t => t.id === existingRoomId) : null;
         if (!room) {
           const firstStage = projectStages(state.data, projectId)[0]?.stage || "open";
@@ -2088,20 +2110,24 @@ const shortcuts=connectComposerShortcuts({
   getSkills:id=>state.toolsFor===id?state.cardTools.skills:[],
   getPeople:id=>{
     const joined=new Set((state.data.participants||[]).filter(p=>p.taskId===id).map(p=>p.sessionId));
-    return state.data.sessions.filter(x=>joined.has(x.id)).sort((a,b)=>a.name.localeCompare(b.name));
+    const projectId=state.data.tasks.find(t=>t.id===id)?.workspaceId;
+    return mentionRoster(state.data.sessions.filter(x=>x.workspaceId===projectId)).filter(x=>joined.has(x.id)).sort((a,b)=>a.name.localeCompare(b.name))
+      .map(person => person.roomPeer ? {...person, deviceLabel:roomDeviceLabel(person.roomPeer)} : person);
   },
   // Address the post from its @mentions: one person gets it directly, several go to everyone on the card.
-  onMention:(_id,el)=>{
+  onMention:(pickedId,el)=>{
     const select=el.form?.elements.recipientId;
     if(!select)return;
     const ids=new Set([...select.options].map(o=>o.value).filter(Boolean));
-    const eligible=state.data.sessions.filter(x=>ids.has(x.id));
+    const projectId=state.data.tasks.find(t=>t.id===el.form.dataset.task)?.workspaceId;
+    const eligible=mentionRoster(state.data.sessions.filter(x=>x.workspaceId===projectId)).filter(x=>ids.has(x.id));
     const named=mentionedSessions(el.value,eligible);
-    const next=named.length===1?named[0].id:"";
+    const picked=eligible.find(person=>person.id===pickedId);
+    const next=named.length===1 && picked ? picked.id : "";
     if(select.value!==next){select.value=next;select.dispatchEvent(new Event("change",{bubbles:true}));}
     // Remember that a mention chose the recipient, so the next post starts from everyone again.
     (state.mentionAddressed ||= new Set()).add(el.form.dataset.task);
-    announce(named.length===1?"Addressed to "+named[0].name+".":"Addressed to everyone on the card.");
+    announce(next?"Addressed to "+picked.name+".":"Addressed to everyone on the card.");
   },
   isAvailable:action=>{
     const project=workspace(state);

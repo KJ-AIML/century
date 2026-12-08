@@ -12,6 +12,7 @@ import {
   sessionMark,
   sessionSignal,
   statusPill,
+  roomDeviceLabel,
   stageName,
   avatar,
   ago,
@@ -564,7 +565,7 @@ export function sessionsPage(s) {
   const canSend = managed && ["ready", "review"].includes(chosen.status);
   const canLaunchTerm = Boolean(w?.path && !w.sample && !w.folderless);
   const isStopped = ["stopped", "failed", "offline"].includes(chosen.status);
-  const canReopen = canLaunchTerm && (chosen.mode === "linked" || isStopped);
+  const canReopen = !chosen.roomPeer && canLaunchTerm && (chosen.mode === "linked" || isStopped);
   const stateName = statuses[chosen.status] || chosen.status;
   const switcher = roster.length > 1
     ? btn("Switch session", "choose-session", {cls:"button switch-session",tail:"chevrons"})
@@ -580,6 +581,7 @@ export function sessionsPage(s) {
   const locator = inApp ? `<section class="session-runtime-card${chosen.terminalAttention ? " is-attention" : ""}" aria-label="In-app terminal runtime"><div class="linked-locator in-app-locator${chosen.terminalAttention ? " is-attention" : ""}">${icon("terminal")}
     <div><small>${live ? (chosen.status === "working" ? "Running in Century's terminal · actively working" : chosen.terminalAttention ? "Running in Century's terminal · waiting for input" : "Running in Century's terminal · on call for the board") : "Runs in Century's terminal · not running now"}${unreadTag}</small><strong>${esc(chosen.provider)} · ${esc(chosen.worktree || w?.path || "")}</strong>${attnCallout}</div>
     ${btn(live ? (chosen.terminalAttention ? "Review in terminal" : "Open terminal") : "Start terminal", "open-session-terminal", {cls: chosen.terminalAttention ? "button primary compact" : "button compact", id:chosen.id, glyph:"terminal"})}</div>${modelConfig(s, chosen, true, live)}</section>`
+  : chosen.roomPeer ? `<section class="session-runtime-card"><div class="linked-locator">${icon("link")}<div><small>Shared team session</small><strong>${esc(roomDeviceLabel(chosen.roomPeer))}</strong></div></div></section>`
   : chosen.mode === "linked" ? `<section class="session-runtime-card" aria-label="Connected terminal"><div class="linked-locator">${icon(isStopped ? "alert" : "link")}
     <div><small>${isStopped ? "External terminal closed — click Reopen terminal or use In-App Terminal" : "Connected external terminal / IDE"}</small><strong>${esc(chosen.locator || "Location unavailable")}</strong></div>
     ${canReopen ? btn("Reopen terminal", "reopen-session", {cls:"button compact",id:chosen.id,glyph:"refresh"}) : ""}
@@ -602,7 +604,7 @@ export function sessionsPage(s) {
   const utilButtons = [
     task ? btn("Copy agent brief", "copy-task-brief", {id: task.id, cls: "text-button console-util-btn", glyph: "copy", title: "Copy kickoff brief for " + chosen.name, attrs: 'data-session="'+esc(chosen.id)+'"'}) : "",
     canLaunchTerm ? btn("Install board skill", "install-board-skill", {id: w.id, cls: "text-button console-util-btn", glyph: "guide", title: "Install or update century-board SKILL.md in .agents/skills and .claude/skills"}) : "",
-    btn("Board connection", "session-connection", {id: chosen.id, cls: "text-button console-util-btn", glyph: "link"}),
+    chosen.roomPeer ? "" : btn("Board connection", "session-connection", {id: chosen.id, cls: "text-button console-util-btn", glyph: "link"}),
     chosen.mode !== "sample" ? btn("Rename", "rename-session", {id: chosen.id, cls: "text-button console-util-btn", glyph: "pencil", title: "Rename " + chosen.name}) : "",
   ].filter(Boolean).join("");
   const dangerButtons = [
@@ -698,7 +700,7 @@ function taskComposer(s, task, roster) {
       .map(([kind,label])=>`<option value="${kind}">${label}</option>`).join("")}</select></label>
     <label class="recipient"><span class="sr-only">Addressed session</span>
     <select name="recipientId" data-draft="to-${esc(task.id)}"><option value="">Everyone on task</option>
-    ${roster.map(person=>`<option value="${esc(person.id)}">${esc(person.name)}</option>`).join("")}</select></label>`;
+    ${roster.map(person=>`<option value="${esc(person.id)}">${esc(person.name + (person.roomPeer ? " · "+roomDeviceLabel(person.roomPeer) : ""))}</option>`).join("")}</select></label>`;
   return `<form class="composer card-composer" data-form="message" data-task="${esc(task.id)}" data-reply="${esc(question?.id)}">
     ${replyBar}${question ? "" : `<div class="composer-target" aria-hidden="true">${icon("card",13)}<span>Posting to</span><strong>${esc(task.title)}</strong></div>`}<label class="sr-only" for="message">${question ? "Reply to question" : "Post to task " + esc(task.title)}</label>
     <textarea id="message" name="body" rows="2" required maxlength="12000" data-draft="${esc(key)}"
@@ -782,8 +784,8 @@ export function drawer(s, t) {
     (members.length ? '<div class="desk-roster-bar" aria-label="Session delivery status">'+members.map(person => {
       const inApp = isInApp(person), native = isNative(person);
       const live = liveTerminals.has("session:" + person.id);
-      const modeTag = person.mode === "managed" ? "Auto" : inApp ? (live ? "On call" : "In Century") : native ? "Native" : "Tracked";
-      const modeHint = person.mode === "managed"
+      const modeTag = person.roomPeer ? "Remote" : person.mode === "managed" ? "Auto" : inApp ? (live ? "On call" : "In Century") : native ? "Native" : "Tracked";
+      const modeHint = person.roomPeer ? "Session on " + roomDeviceLabel(person.roomPeer) : person.mode === "managed"
         ? "Auto-delivered in Century"
         : inApp
           ? (live ? "Running in Century's terminal, on call for this card" : "Runs in Century's terminal — start it from the session page")
@@ -873,9 +875,21 @@ function chatAvatar(from, message) {
 }
 // Extract @mentioned sessions from plain post text using longest-first word-boundary matching,
 // ignoring e-mail addresses and code spans so "@Claude 2" never falsely matches "@Claude".
+// Two computers may each have a session named Codex. Keep their textual
+// mentions distinct so a saved draft resolves to the same participant.
+export function mentionRoster(roster) {
+  return roster.map(person => {
+    if (!person.roomPeer || !roster.some(p=>p.id!==person.id && p.name===person.name)) return person;
+    const alias = person.name + " · " + person.roomPeer.device;
+    const sameAlias = roster.some(p => p.id !== person.id &&
+      (p.name === alias || (p.name === person.name && p.roomPeer?.device === person.roomPeer.device)));
+    return {...person, name:sameAlias ? alias+" · "+person.id : alias};
+  });
+}
+
 export function mentionedSessions(body, list = []) {
   const text = String(body || "");
-  const people = (list || []).filter(x => x && x.name).sort((a, b) => b.name.length - a.name.length);
+  const people = mentionRoster((list || []).filter(x => x && x.name)).sort((a, b) => b.name.length - a.name.length);
   if (!text || !people.length) return [];
   const stripped = text.replace(/```[\s\S]*?```/g, " ").replace(/`[^`\n]*`/g, " ");
   const quote = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -895,7 +909,7 @@ export function mentionedSessions(body, list = []) {
 // Turn @Name in rendered post HTML into mention chips. Only text outside tags,
 // code and pre blocks changes. Session chips open the session (and its menu).
 function mentionPattern(s, t) {
-  const people = s.data.sessions.filter(x => x.workspaceId === t.workspaceId && x.name)
+  const people = mentionRoster(s.data.sessions.filter(x => x.workspaceId === t.workspaceId && x.name))
     .map(x => ({name: x.name, id: x.id}));
   const me = [...new Set(["You", s.settings?.userName].filter(Boolean))].map(name => ({name, me: true}));
   const all = [...people, ...me].sort((a, b) => b.name.length - a.name.length);
@@ -927,6 +941,7 @@ function deliveryLine(s, t, message) {
   const live = new Set(s.data.terminalTasks || []);
   const wakes = ["question", "reply"].includes(message.kind) || Boolean(message.recipientId && message.kind !== "note");
   const state = person => {
+    if (person.roomPeer) return ["shared with " + roomDeviceLabel(person.roomPeer), "maybe"];
     if (person.mode === "managed") return wakes ? ["gets a turn", "ok"] : ["inbox only (note)", "warn"];
     if (isInApp(person)) return live.has("session:" + person.id) ? ["on call", "ok"] : ["terminal not running", "warn"];
     if (isNative(person)) return ["own terminal · answers if on call", "maybe"];

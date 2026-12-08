@@ -209,6 +209,22 @@ try {
   }
   step("keeps the chosen template across Dark and Light");
 
+  await act("open-group-chat", {id:project.id});
+  const team = await until(async () => (await snapshot()).tasks.find(t =>
+    t.workspaceId === project.id && /team group chat/i.test(t.title)), "Open the project group chat");
+  await until(() => value(`document.querySelector('#message')?.form?.dataset.task === ${JSON.stringify(team.id)}`), "Show the existing team conversation");
+  await act("manage-members", {id:team.id});
+  await until(() => value("!!document.querySelector('#modal form[data-form=team-join]')"), "Show remote membership actions");
+  assert.equal(await value("document.querySelector('#modal [data-act=team-invite]').dataset.id"), team.id);
+  const eligible = (await snapshot()).sessions.filter(p =>
+    p.workspaceId === project.id && p.mode !== "sample" && !p.roomPeer).map(p => p.id).sort();
+  const choices = await value("Array.from(document.querySelector('#modal [name=sessionId]').options, o=>o.value).filter(Boolean).sort()");
+  assert.deepEqual(choices, eligible);
+  assert.ok(choices.includes(builder.id), "An existing real Codex session can join the group");
+  await act("close-modal");
+  assert.equal(await value("document.querySelector('#message').form.dataset.task"), team.id);
+  step("invites another device and offers this project's sessions through the team member dialog");
+
   assert.deepEqual(errors, [], "No uncaught errors in the page");
   const closed = once(app, "exit", { signal: AbortSignal.timeout(12000) });
   await value("document.querySelector('[data-window=close]').click()");

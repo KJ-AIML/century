@@ -147,6 +147,11 @@ export function sessionMark(state) {
   const known = Object.hasOwn(signalIcons,state) ? state : "unknown";
   return `<span class="session-mark" data-signal="${known}" aria-hidden="true">${icon(signalIcons[known],13)}</span>`;
 }
+export function roomDeviceLabel(peer) {
+  const os = {win32:"Windows", darwin:"macOS", linux:"Linux"}[peer.platform];
+  return os ? peer.device + " · " + os : peer.device;
+}
+
 export function sessionSignal(session, item) {
   if (item) {
     if (item.row.status === "sending") return {state:"confirming",label:"Awaiting confirmation"};
@@ -155,6 +160,13 @@ export function sessionSignal(session, item) {
   }
   if (session?.terminalAttention) {
     return {state:"needsYou",label:"Terminal needs input"};
+  }
+  if (session?.roomPeer) {
+    const {lastSeen} = session.roomPeer;
+    const online = lastSeen > Date.now() - 45000;
+    const runtime = online && ["working","waiting","review","stopped","failed","ready"].includes(session.status) ?
+      " · " + (statuses[session.status] || session.status) : "";
+    return {state:online ? "connected" : "offline",label:roomDeviceLabel(session.roomPeer) + (online ? " · Device online" : " · Device offline") + runtime};
   }
   return {state:session.status,label:statuses[session.status] || statuses.unknown};
 }

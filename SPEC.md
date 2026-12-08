@@ -1,5 +1,11 @@
 # Century Windows prototype
 
+## Team Group Chat across devices (opt-in)
+
+The unit of membership is a named session. A host invitation binds one actual session on another Century installation to the existing group. Its device ID, name and OS accompany the session UUID. The host's card sequence orders messages. Each machine retains its own SQLite file, runtime and provider approvals.
+
+Native participant controls handle invitations and joining. The bridge exchanges member metadata, board messages, recipient IDs and reply IDs. Local import, targeted delivery, deduplication and the sequence cursor commit together. An offline peer catches up when it reconnects. Earlier history does not start new turns. Removing a participant on the host revokes the paired session. See [Cross-device team setup](docs/CROSS_DEVICE.md).
+
 One local Tauri 2 window backed by Rust and SQLite. Open the sample on first launch. A real workspace is a physical folder. Sessions can share that folder without a lease. The first structured live integration is Codex app-server over private stdio. Claude and Grok can run in their native terminal or be registered as existing, read-only sessions. Agents can read and post to a card through a local board CLI. Sample runs are explicitly marked.
 
 ## Modules

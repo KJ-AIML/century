@@ -1,5 +1,6 @@
 mod controller;
 mod native_console;
+mod team;
 pub mod paths;
 pub mod runtime;
 pub mod store;
@@ -13,6 +14,7 @@ use std::sync::Arc;
 use tauri::{Emitter, Manager};
 
 struct Desktop {
+    team: Arc<team::Team>,
     core: Arc<Controller>,
     _owner_lock: File,
 }
@@ -23,6 +25,12 @@ async fn dispatch(
     op: String,
     payload: Value,
 ) -> Result<Value, String> {
+    if matches!(op.as_str(),"desktop.teamInvite" | "desktop.teamJoin") {
+        let team = state.team.clone();
+        return tauri::async_runtime::spawn_blocking(move || {
+            if op == "desktop.teamInvite" { team.invite(&payload) } else { team.join(&payload) }
+        }).await.map_err(|e|e.to_string())?;
+    }
     if op == "desktop.voiceTyping" {
         // Only the foreground native Century window can request this fixed OS shortcut.
         voice::start()?;
@@ -60,6 +68,7 @@ pub fn run() {
                 let _ = handle.emit("century-changed", ());
             });
             app.manage(Desktop {
+                team: team::Team::start(store.clone(), db.clone()),
                 core: Arc::new(Controller::new(store, db, changed).map_err(std::io::Error::other)?),
                 _owner_lock: lock,
             });
@@ -86,6 +95,7 @@ pub fn run() {
         Ok(app) => app.run(|handle, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 if let Some(desktop) = handle.try_state::<Desktop>() {
+                    desktop.team.stop();
                     desktop.core.shutdown();
                 }
             }
