@@ -1,10 +1,11 @@
 import { icon, esc, avatar, approvalOrigin, projectStages, roomDeviceLabel } from "./visuals.js";
 import { ONBOARD_VARIANTS, renderOnboardingDesk } from "./onboard-variants.js";
-import { settingsPage, readSettings, saveSettings, resetSettings, applySettingsToDom, renderRailProfile, UI_TEMPLATES, ACCENT_COLORS } from "./settings.js";
+import { settingsPage, readSettings, saveSettings, resetSettings, applySettingsToDom, UI_TEMPLATES, ACCENT_COLORS } from "./settings.js";
 import { messageSubmission, newProjectSubmission, newTaskSubmission } from "./forms.js";
 import { projects, isGlobal, realProjects } from "./portfolio.js";
 import { examples, exampleIds } from "./examples.js";
-import { openTaskTerminal, reattachTaskTerminal, syncTerminalSignals } from "./task-terminal.js";
+import { openTaskTerminal, reattachTaskTerminal, syncTerminalSignals, terminalOverview, showTerminalDock } from "./task-terminal.js";
+import { sidebarFooter, connectSidebarKeys } from "./sidebar.js";
 import { connectWorkbench } from "./workbench-actions.js";
 import { connectComposerShortcuts } from "./composer-shortcuts.js";
 import { insightsPage } from "./insights.js";
@@ -391,7 +392,6 @@ function paint() {
     else if (emptyWelcome) patch($("space-rail"), renderEmptySpaceSidebar(state));
   }
   const nav = rail(state);
-  patch($("workspace-switch"), nav.ws);
   patch($("nav"), nav.nav);
   patch($("rail-sessions"), nav.peers);
   const sessGroup = $("rail-sessions")?.closest("details.rail-group");
@@ -399,7 +399,6 @@ function paint() {
     sessGroup.open = true;
   }
   patch($("rail-tasks"), nav.cards);
-  patch($("rail-queue"), nav.queue);
   const customCrumbs = state.activeSpaceId && state.spaceDetail?.space
     ? (() => {
         const sp = state.spaceDetail.space;
@@ -412,7 +411,7 @@ function paint() {
       : nav.crumbs;
   patch($("crumbs"), customCrumbs);
   patch($("desk-presence"), nav.presence);
-  patch($("rail-profile"), renderRailProfile(state));
+  patch($("rail-profile"), sidebarFooter(state));
   const viewChanged = document.body.dataset.screen !== state.view;
   document.body.dataset.screen = state.view;
   $("page").hidden = state.view === "desk" && Boolean(state.taskId);
@@ -547,6 +546,8 @@ async function refresh() {
         paint();
       }
       syncTerminalSignals(state.data.terminalSignals || {});
+      // The sidebar Terminal row shows the dock's signals, which only change after the sync above.
+      if (state.loaded && !state.activeSpaceId) patch($("nav"), rail(state).nav);
       await loadDetails();
       loadSpacesList().catch(() => {});
     } while (refreshAgain);
@@ -654,6 +655,7 @@ async function loadSpacesList({ force = false } = {}) {
     .then((res) => {
       state.spacesList = Array.isArray(res?.spaces) ? res.spaces : [];
       state.spacesLoadedFor = key;
+      state.relayUnreachable = false;
       const savedStillValid =
         state.activeSpaceId && state.spacesList.some((sp) => sp.id === state.activeSpaceId);
       if (savedStillValid && !state.spaceDetail) {
@@ -673,6 +675,12 @@ async function loadSpacesList({ force = false } = {}) {
         saveView();
       }
       paint();
+    })
+    .catch((error) => {
+      // Footer relay status (R3) shows "Relay unreachable"; the error still reaches the caller.
+      state.relayUnreachable = true;
+      paint();
+      throw error;
     })
     .finally(() => {
       spacesListInFlight = null;
@@ -1286,6 +1294,25 @@ async function act(button) {
       await openTaskTerminal({taskId:id,title:task.title,workspaceName:project.name,invoke,onError:showError});
     return;
   }
+  if (action === "sidebar-terminal") {
+    // Sidebar Terminal row (R3): bring back the open terminal dock, else open one for this
+    // workspace (today's In-App Terminal). The Terminal view itself arrives in R9.
+    if (showTerminalDock()) return;
+    const project = state.data.workspaces.find(p=>p.id===state.workspaceId);
+    if (project?.path && !project.sample && !project.folderless)
+      { await openTaskTerminal({taskId:"ws:"+project.id,title:project.name+" · Terminal",workspaceName:project.name,invoke,onError:showError}); paint(); }
+    else announce("Attach a folder to this project to open a terminal.");
+    return;
+  }
+  if (action === "toggle-theme") {
+    // Footer theme toggle: flips the hidden #appearance select, so the saved setting and the
+    // Settings page stay the single source of truth.
+    const picker = $("appearance");
+    if (!picker) return;
+    picker.value = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    picker.dispatchEvent(new Event("change", {bubbles:true}));
+    return;
+  }
   if (action === "workspace-terminal") {
     const wsId = id || state.workspaceId;
     const project = state.data.workspaces.find(p=>p.id===wsId);
@@ -1587,6 +1614,7 @@ async function act(button) {
       return;
     }
     if (action === "select-space-channel") {
+      state.spaceSection = "";
       selectSpaceChannel(id);
       return;
     }
@@ -1615,8 +1643,25 @@ async function act(button) {
       paint();
       return;
     }
+    if (action === "space-tools") {
+      // Space sidebar "Tools & secrets" (R3): today's local credentials live on the resources
+      // channel; open it and bring the credentials form into view. Its own page arrives later.
+      const res = (state.spaceDetail?.channels || []).find((c) => c.kind === "resources");
+      if (!res) return;
+      selectSpaceChannel(res.id);
+      state.spaceSection = "tools";
+      paint();
+      requestAnimationFrame(() => {
+        const form = document.querySelector('#page [data-form="space-secret-set"]');
+        form?.scrollIntoView({block:"center"});
+        form?.querySelector("input")?.focus({preventScroll:true});
+      });
+      return;
+    }
     if (action === "space-sync-resources") {
       const res = await invoke("desktop.spaceSyncResources", { spaceId: id });
+      // Remember what the last sync kept locally, for the conflict dot on share-resources.
+      state.spaceConflicts = { ...(state.spaceConflicts || {}), [id]: Array.isArray(res?.conflicts) ? res.conflicts.length : 0 };
       const summary = syncSummary(res);
       announce(summary.text, false, summary.hold ? 12000 : undefined);
       return;
@@ -2667,6 +2712,7 @@ const shortcuts=connectComposerShortcuts({
   }
 });
 connectSessionMenu({ session: (id) => state.data.sessions.find((x) => x.id === id) });
+connectSidebarKeys(document.querySelector("#app-shell > .rail"));
 startAsciiMotion();
 const workbench=connectWorkbench(state,{invoke,patch,paint,refresh,navigate,openTask,openSession,saveView,announce,locked,showError,refreshShortcuts:shortcuts.refresh});
 document.addEventListener("visibilitychange", () => {

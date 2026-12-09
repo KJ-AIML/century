@@ -30,6 +30,7 @@
     <link rel="stylesheet" href="spaces.css" />
     <link rel="stylesheet" href="theme-signal.css" />
     <link rel="stylesheet" href="shell.css" />
+    <link rel="stylesheet" href="sidebar.css" />
     <script defer src="assets/xterm/xterm.js"></script>
     <script defer src="assets/xterm/addon-fit.js"></script>
     <script type="module" src="app.js"></script>
@@ -68,34 +69,24 @@
         </div></div>
       </header>
       <nav id="server-rail" class="server-rail" aria-label="Places"></nav>
-      <aside class="rail" aria-label="Century navigation">
-        <div id="space-rail" hidden></div>
-        <div id="workspace-switch" class="switch-slot"></div>
-        <div class="rail-tools"><button type="button" class="rail-finder" data-act="search"><span data-icon="search"></span><span>Search</span><kbd>Ctrl K</kbd></button>
-        <button type="button" class="rail-start" data-act="new-session" title="New session · Ctrl N" aria-label="New session"><span data-icon="plus"></span></button></div>
-        <nav id="nav" class="nav" aria-label="Main views"></nav>
-        <div id="rail-queue"></div>
-        <nav id="rail-tasks" class="rail-tasks" aria-label="Project tasks"></nav>
-        <details class="rail-group">
-          <summary><span data-icon="down"></span>Sessions</summary>
-          <div id="rail-sessions" class="rail-sessions"></div>
-        </details>
-        <div class="rail-bottom">
-          <div class="rail-card">
-            <button class="rail-action" data-act="new-workspace">
-              <span class="icon-slot" data-icon="folder-plus"></span> Open
-              workspace
-            </button>
-            <div id="rail-profile"></div>
-            <div class="rail-prefs" hidden aria-hidden="true">
-              <select id="app-text-size" data-change="reader-size" aria-label="Text size" tabindex="-1"></select>
-              <select id="appearance" name="appearance" aria-label="Appearance" tabindex="-1">
-                <option value="dark">Dark</option>
-                <option value="light">Light</option>
-                <option value="system">System</option>
-              </select>
-            </div>
-          </div>
+      <aside class="rail sidebar" aria-label="Century navigation">
+        <div id="space-rail" class="sb-place-pane" hidden></div>
+        <div id="local-rail" class="sb-scroll sb-local">
+          <nav id="nav" class="sb-nav" aria-label="Main views"></nav>
+          <nav id="rail-tasks" class="sb-section sb-tasks" aria-label="Tasks"></nav>
+          <details class="rail-group sb-group" open>
+            <summary><span>Agents</span><svg class="sb-caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+            <div id="rail-sessions" class="sb-agents"></div>
+          </details>
+        </div>
+        <div id="rail-profile" class="sb-foot-slot"></div>
+        <div class="rail-prefs" hidden aria-hidden="true">
+          <select id="app-text-size" data-change="reader-size" aria-label="Text size" tabindex="-1"></select>
+          <select id="appearance" name="appearance" aria-label="Appearance" tabindex="-1">
+            <option value="dark">Dark</option>
+            <option value="light">Light</option>
+            <option value="system">System</option>
+          </select>
         </div>
       </aside>
       <div class="pane-divider divider-rail" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize sidebar" aria-valuemin="164" aria-valuemax="360" data-pane="rail"></div>

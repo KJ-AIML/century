@@ -1,0 +1,473 @@
+/* R3 navigation: Local and Space sidebars (design: century-brand/app-redesign COMPONENTS.md
+   "Sidebar header", "Section label", "Row", "Profile dock"; IA.md section 1).
+   Loaded after shell.css and scoped to #app-shell .rail so it outranks the older .rail / .nav-item /
+   .rail-peer rules (architectural.css, styles.css, workspace.css, templates) without !important.
+   Existing tokens only (R2 owns token values). */
+
+#app-shell > .rail {
+  --sb-bg: var(--desk-rail, var(--bg-rail));
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  font-size: 13px;
+}
+
+/* ---------- panes: Local (#local-rail), Space (#space-rail), footer ---------- */
+#app-shell .rail .sb-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 0 8px 12px;
+  background: inherit;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb, var(--border-strong)) transparent;
+  overscroll-behavior: contain;
+}
+#app-shell .rail #local-rail { display: block; }
+body.in-space #app-shell .rail #local-rail,
+body.empty-welcome #app-shell .rail #local-rail { display: none; }
+#app-shell .rail #space-rail:not([hidden]) {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: inherit;
+}
+#app-shell .rail .sb-space {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  background: inherit;
+}
+#app-shell .rail .sb-nav { display: block; padding: 0; margin: 0; background: inherit; }
+
+/* ---------- header (44 px): place name menu, trailing icon buttons ---------- */
+#app-shell .rail .sb-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: 44px;
+  margin: 0 -8px 4px;
+  padding: 0 8px 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--sb-bg);
+  border-bottom: 1px solid var(--border-subtle);
+}
+#app-shell .rail .sb-space > .sb-head { position: relative; margin: 0 0 4px; flex: none; }
+#app-shell .rail .sb-place {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-default);
+  font: inherit;
+  font-weight: 600;
+  font-size: 13.5px;
+  text-align: start;
+  cursor: pointer;
+  list-style: none;
+}
+#app-shell .rail .sb-place::-webkit-details-marker { display: none; }
+#app-shell .rail .sb-place .glyph { flex: none; color: var(--fg-muted); }
+#app-shell .rail .sb-place:hover { background: var(--bg-hover); }
+#app-shell .rail .sb-place-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#app-shell .rail .sb-head > .sb-place-name { padding: 0 8px; font-weight: 600; font-size: 13.5px; color: var(--fg-default); }
+#app-shell .rail .sb-place-name.is-loading { color: var(--fg-muted); font-weight: 500; }
+#app-shell .rail .rail-tools,
+#app-shell .rail .sb-head-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+}
+
+/* ---------- icon button (24 x 24) ---------- */
+#app-shell .rail .sb-icon-btn {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-icon, var(--fg-muted));
+  box-shadow: none;
+  cursor: pointer;
+}
+#app-shell .rail .sb-icon-btn:hover { background: var(--bg-hover); color: var(--fg-default); }
+#app-shell .rail .sb-icon-btn.is-on,
+#app-shell .rail .sb-icon-btn.current { background: var(--bg-selected); color: var(--fg-default); }
+
+/* ---------- path row ---------- */
+#app-shell .rail .sb-path {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  min-width: 0;
+}
+#app-shell .rail .sb-path .glyph { flex: none; }
+#app-shell .rail .sb-path > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#app-shell .rail .sb-path .mono { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11.5px; }
+#app-shell .rail .sb-path.is-unset > span { color: var(--fg-soft); }
+#app-shell .rail .sb-path-action {
+  flex: none;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-default);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+#app-shell .rail .sb-path-action:hover { background: var(--bg-hover); }
+#app-shell .rail .sb-projects { display: grid; gap: 1px; margin-bottom: 4px; }
+
+/* ---------- section label (24 px, 11 px caps) ---------- */
+#app-shell .rail .sb-rows { display: grid; gap: 1px; margin-top: 2px; }
+#app-shell .rail .sb-section { display: grid; gap: 1px; margin-top: 12px; }
+#app-shell .rail .sb-label,
+#app-shell .rail .sb-group > summary {
+  height: 24px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 0 8px;
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  list-style: none;
+}
+#app-shell .rail .sb-label > span,
+#app-shell .rail .sb-group > summary > span { flex: 1 1 auto; min-width: 0; }
+#app-shell .rail .sb-label .sb-icon-btn { width: 20px; height: 20px; opacity: 0; }
+#app-shell .rail .sb-label:hover .sb-icon-btn,
+#app-shell .rail .sb-label:focus-within .sb-icon-btn,
+#app-shell .rail .sb-section:hover .sb-label .sb-icon-btn { opacity: 1; }
+@media (hover: none) { #app-shell .rail .sb-label .sb-icon-btn { opacity: 1; } }
+
+/* AGENTS is a <details> (kept: .rail-group summary toggles it). */
+#app-shell .rail .sb-group { margin-top: 12px; padding: 0; border: 0; background: none; }
+#app-shell .rail .sb-group > summary { cursor: pointer; border-radius: 6px; margin: 0; background: none; }
+#app-shell .rail .sb-group > summary::-webkit-details-marker { display: none; }
+#app-shell .rail .sb-group > summary:hover { color: var(--fg-soft); }
+#app-shell .rail .sb-group > summary .sb-caret { flex: none; margin-inline-end: 4px; transition: transform 120ms var(--ease-standard, ease); }
+#app-shell .rail .sb-group:not([open]) > summary .sb-caret { transform: rotate(-90deg); }
+#app-shell .rail .sb-agents { display: grid; gap: 1px; padding: 0; }
+
+/* ---------- row (28 px; tall 40 px) ---------- */
+#app-shell .rail .sb-row {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--fg-soft);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1;
+  text-align: start;
+  cursor: pointer;
+  transform: none;
+}
+#app-shell .rail .sb-row.is-tall { height: 40px; }
+#app-shell .rail .sb-row:hover { background: var(--bg-hover); color: var(--fg-default); }
+#app-shell .rail .sb-row.current {
+  background: var(--bg-selected);
+  color: var(--fg-default);
+  font-weight: 500;
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+#app-shell .rail .sb-row.is-unread { color: var(--fg-default); font-weight: 600; }
+#app-shell .rail .sb-row.is-unread::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 9px;
+  width: 4px;
+  height: 10px;
+  border-radius: 0 3px 3px 0;
+  background: var(--fg-default);
+}
+#app-shell .rail .sb-row.is-muted { color: var(--fg-muted); }
+#app-shell .rail .sb-row.is-muted:hover { color: var(--fg-soft); }
+#app-shell .rail .sb-row[aria-disabled="true"] { cursor: default; }
+#app-shell .rail .sb-row.is-static { cursor: default; }
+#app-shell .rail .sb-row.is-static:hover { background: transparent; color: var(--fg-soft); }
+#app-shell .rail .sb-row.is-static.is-muted:hover { color: var(--fg-muted); }
+#app-shell .rail .sb-lead {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  color: var(--fg-muted);
+}
+#app-shell .rail .sb-lead > .glyph { width: 16px; height: 16px; color: var(--fg-muted); }
+#app-shell .rail .sb-row.current .sb-lead > .glyph { color: var(--fg-soft); }
+#app-shell .rail .sb-lbl {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 28px;
+}
+#app-shell .rail .sb-two { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+#app-shell .rail .sb-two .sb-lbl { line-height: 1.25; }
+#app-shell .rail .sb-sub { color: var(--fg-muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#app-shell .rail .sb-trail {
+  flex: none;
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+#app-shell .rail .sb-count { font-variant-numeric: tabular-nums; color: var(--fg-muted); font-size: 11px; }
+#app-shell .rail .sb-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--warn-fg);
+  color: var(--bg-canvas);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+#app-shell .rail .sb-pill {
+  height: 18px;
+  padding: 0 6px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--fg-soft);
+  font-size: 11px;
+  font-weight: 500;
+}
+#app-shell .rail .sb-meta {
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-muted);
+  font-size: 11px;
+}
+#app-shell .rail .sb-meta.mono { font-family: var(--font-mono, ui-monospace, monospace); font-size: 10.5px; }
+#app-shell .rail .sb-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  display: inline-block;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+#app-shell .rail .sb-dot[data-tone="warn"] { background: var(--warn-fg); }
+#app-shell .rail .sb-dot[data-tone="ok"] { background: var(--ok-fg); }
+#app-shell .rail .sb-dot[data-tone="info"] { background: var(--info); }
+#app-shell .rail .sb-row .rail-unread-dot { width: 6px; height: 6px; margin-inline-start: 6px; box-shadow: none; vertical-align: 1px; }
+#app-shell .rail .sb-note { display: block; padding: 4px 8px; color: var(--fg-muted); font-size: 12px; }
+
+/* stage ring (12 px): open ring, in progress half, in review three quarters, done filled */
+#app-shell .rail .sb-lead > .sb-stage { width: 12px; height: 12px; }
+#app-shell .rail .sb-stage[data-tone="open"] { color: var(--fg-muted); }
+#app-shell .rail .sb-stage[data-tone="in_progress"],
+#app-shell .rail .sb-row.current .sb-lead > .sb-stage[data-tone="in_progress"] { color: var(--ok-fg); }
+#app-shell .rail .sb-stage[data-tone="review"],
+#app-shell .rail .sb-row.current .sb-lead > .sb-stage[data-tone="review"] { color: var(--info); }
+#app-shell .rail .sb-stage[data-tone="done"],
+#app-shell .rail .sb-row.current .sb-lead > .sb-stage[data-tone="done"] { color: var(--ok-fg); }
+
+/* provider avatar (16 px) with a presence dot */
+#app-shell .rail .sb-avatar { position: relative; width: 16px; height: 16px; display: block; }
+#app-shell .rail .sb-avatar > img.sb-provider {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  box-shadow: none;
+  object-fit: contain;
+}
+#app-shell .rail .sb-presence {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sb-bg);
+  box-shadow: 0 0 0 2px var(--sb-bg), inset 0 0 0 1.5px var(--fg-muted);
+}
+#app-shell .rail .sb-presence[data-presence="working"] { background: var(--ok-fg); box-shadow: 0 0 0 2px var(--sb-bg); }
+#app-shell .rail .sb-presence[data-presence="needs"] { background: var(--warn-fg); box-shadow: 0 0 0 2px var(--sb-bg); }
+#app-shell .rail .sb-presence[data-presence="failed"] { background: var(--danger-fg); box-shadow: 0 0 0 2px var(--sb-bg); }
+#app-shell .rail .sb-presence[data-presence="offline"] { background: var(--border-strong); box-shadow: 0 0 0 2px var(--sb-bg); }
+#app-shell .rail .sb-presence[data-presence="starting"] { box-shadow: 0 0 0 2px var(--sb-bg), inset 0 0 0 1.5px var(--info); }
+
+/* ---------- place menu (Space header) ---------- */
+#app-shell .rail .sb-menu { position: static; flex: 1 1 auto; min-width: 0; display: flex; }
+#app-shell .rail .sb-menu > summary { width: 100%; }
+#app-shell .rail .sb-menu[open] > summary { background: var(--bg-selected); }
+#app-shell .rail .sb-menu-list {
+  position: absolute;
+  top: 40px;
+  left: 8px;
+  z-index: 20;
+  min-width: 220px;
+  padding: 4px;
+  display: grid;
+  gap: 1px;
+  border-radius: 8px;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-3), 0 0 0 1px var(--border-subtle);
+}
+#app-shell .rail .sb-menu-list button {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-default);
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+}
+#app-shell .rail .sb-menu-list button .glyph { color: var(--fg-muted); flex: none; }
+#app-shell .rail .sb-menu-list button > span { flex: 1 1 auto; }
+#app-shell .rail .sb-menu-list button small { color: var(--fg-muted); font-size: 11px; }
+#app-shell .rail .sb-menu-list button:hover:not(:disabled) { background: var(--bg-hover); }
+#app-shell .rail .sb-menu-list button:disabled { opacity: .4; cursor: default; }
+#app-shell .rail .sb-menu-sep { height: 1px; margin: 4px 0; background: var(--border-subtle); }
+
+/* ---------- temporary device list (until the Members drawer, R7) ---------- */
+#app-shell .rail .sb-devices { margin: 4px 0 0; padding: 0; border: 0; display: block; }
+#app-shell .rail .sb-devices > summary {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  cursor: pointer;
+  list-style: none;
+}
+#app-shell .rail .sb-devices > summary::-webkit-details-marker { display: none; }
+#app-shell .rail .sb-devices > summary > span:first-of-type { flex: 1 1 auto; }
+#app-shell .rail .sb-devices > summary:hover { background: var(--bg-hover); color: var(--fg-soft); }
+#app-shell .rail .sb-device {
+  margin: 2px 0 0 24px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+#app-shell .rail .sb-device .space-device-head { justify-content: flex-start; gap: 8px; font-weight: 500; color: var(--fg-soft); }
+#app-shell .rail .sb-device .space-device-head small { margin-inline-start: auto; color: var(--fg-muted); font-size: 11px; font-weight: 400; }
+#app-shell .rail .sb-device .sb-dot[data-tone="off"] { background: var(--border-strong); }
+#app-shell .rail .sb-device-path { color: var(--fg-muted); font-size: 10.5px; padding-inline-start: 15px; }
+#app-shell .rail .sb-empty { padding: 8px; display: grid; gap: 10px; color: var(--fg-soft); font-size: 12.5px; line-height: 1.45; }
+#app-shell .rail .sb-empty p { margin: 0; }
+
+/* ---------- footer (48 px) ---------- */
+#app-shell .rail .sb-foot-slot { flex: none; background: inherit; }
+#app-shell .rail .sb-foot {
+  height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px 0 12px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--sb-bg);
+}
+#app-shell .rail .sb-me { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; }
+#app-shell .rail .sb-me-avatar {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+#app-shell .rail .sb-me-copy { min-width: 0; display: grid; gap: 1px; line-height: 1.2; }
+#app-shell .rail .sb-me-copy strong { font-size: 12.5px; font-weight: 600; color: var(--fg-default); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#app-shell .rail .sb-me-copy small { font-size: 11px; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#app-shell .rail .sb-me-copy small[data-relay="unreachable"] { color: var(--warn-fg); }
+
+/* ---------- focus: 2 px canvas gap, then 2 px ring ---------- */
+#app-shell .rail :is(.sb-row, .sb-icon-btn, .sb-place, .sb-path-action, .sb-group > summary, .sb-devices > summary, .sb-menu-list button):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--focus-ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #app-shell .rail .sb-group > summary .sb-caret { transition: none; }
+}
