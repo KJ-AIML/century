@@ -1,6 +1,6 @@
 import { icon, esc, avatar, approvalOrigin, projectStages, roomDeviceLabel } from "./visuals.js";
 import { renderOnboardingDesk } from "./onboard-variants.js";
-import { settingsPage, readSettings, saveSettings, resetSettings, applySettingsToDom, renderRailProfile, ACCENT_COLORS, THEME_MODES } from "./settings.js";
+import { settingsPage, readSettings, saveSettings, resetSettings, applySettingsToDom, renderRailProfile, ACCENT_COLORS, THEME_MODES, SETTINGS_PAGES } from "./settings.js";
 import { messageSubmission, newProjectSubmission, newTaskSubmission } from "./forms.js";
 import { projects, isGlobal, realProjects } from "./portfolio.js";
 import { examples, exampleIds } from "./examples.js";
@@ -37,6 +37,7 @@ import { dialogContent, searchRows } from "./dialogs.js";
 import { fillOriginal, isReader, readingSize, readingSizeOptions } from "./reader.js";
 import { needsChip } from "./shell.js";
 import { installBoard } from "./board.js";
+import { installNeeds } from "./needs.js";
 import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage, syncSummary } from "./spaces.js";
 
 const $ = (id) => document.getElementById(id);
@@ -94,6 +95,9 @@ const state = {
   slowMotion:saved.slowMotion===true, soundCues:saved.soundCues===true, sliderStyle:saved.sliderStyle||"Orbit",
   toolsFor:"",cardTools:{steps:[],files:[]},insights:null,composeTargets:new Map(),quotaOpen:false,
   inboxGlobal: false,
+  needsTab: "you",
+  needsSel: "",
+  sessionTab: "overview",
   projectFilter: "all",
   boardFilter: "all",
   sessionId: saved.sessionId || "",
@@ -428,7 +432,7 @@ function paint() {
       clearTimeout(pageEl._viewEnterTimer);
       pageEl._viewEnterTimer = setTimeout(() => delete pageEl.dataset.viewEnter, 360);
     }
-    if (state.view === "overview") restoreAttentionMotion();
+    if (state.view === "overview" || (state.view === "desk" && !state.taskId)) restoreAttentionMotion();
   }
   paintLogs();
   if (state.view === "sessions") {
@@ -540,8 +544,12 @@ async function refresh() {
   activeRefresh = (async () => {
     do {
       refreshAgain = false;
-      const scope = state.view === "overview" ? (state.workspaceId ? {signalWorkspace: state.workspaceId} : {}) :
-        ["board","desk"].includes(state.view) ? (state.workspaceId ? {boardWorkspace: state.workspaceId} : {}) : {};
+      // R8: Home is the Overview and the Desk without an open task; both get the signal scope.
+      const home = state.view === "overview" || (state.view === "desk" && !state.taskId);
+      const scope = !state.workspaceId ? {} : {
+        ...(home ? {signalWorkspace: state.workspaceId} : {}),
+        ...(["board","desk"].includes(state.view) ? {boardWorkspace: state.workspaceId} : {}),
+      };
       const result = await invoke("snapshot", scope),
         digest = JSON.stringify(result),
         minute = Math.floor(Date.now() / 60000);
@@ -577,6 +585,7 @@ function navigate(view, options = {}) {
   if (!Object.hasOwn(views, view)) return;
   workbench.dismiss();
   if (view === "desk" && state.view !== "desk") state.deskReturn = options.origin || deskOrigin();
+  if (view === "settings" && state.view !== "settings") state.settingsReturn = state.view;
   closeModal();
   closeSheet();
   closeRail();
@@ -1080,6 +1089,20 @@ async function act(button) {
     applySettingsToDom(state, next);
     paint();
     announce(`Default AI engine set to ${id}.`);
+    return;
+  }
+  // R10 Settings: section nav, and Done returns to the view Settings was opened from.
+  if (action === "settings-page" && SETTINGS_PAGES.some((p) => p.id === id)) {
+    state.settingsPage = id;
+    if (state.view !== "settings") { state.activeSpaceId = ""; state.activeSpaceChannelId = ""; navigate("settings"); }
+    else paint();
+    $("page").querySelector(".set-panel h2")?.focus({ preventScroll: true });
+    return;
+  }
+  if (action === "settings-done") {
+    const back = state.settingsReturn && !["settings", "space"].includes(state.settingsReturn) && Object.hasOwn(views, state.settingsReturn) ? state.settingsReturn : "desk";
+    if (back === "desk") state.showOnboarding = true;
+    navigate(back);
     return;
   }
   if (action === "preview-template-desk") {
@@ -2486,6 +2509,8 @@ document.addEventListener("submit", (e) => {
     },
   );
 });
+// R8: Needs you selection / tabs, A / D keys, session tabs and the Home / Sessions "…" menus.
+installNeeds({ state, paint: () => paint() });
 // R5: board drag and drop (pointer events), keyboard move, Move to… menu and undo live in board.js.
 installBoard({
   state,

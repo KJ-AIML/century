@@ -21,10 +21,11 @@ import {
   noItems,
   stageTone,
 } from "./visuals.js";
-import { signalHistory } from "./signals.js";
+import { home } from "./home.js";
+import { needsView } from "./needs.js";
 import { sideRow, sideLabel, sideIconButton, stageRing, presenceOf, withPresence } from "./sidebar.js";
 import { terminalOverview } from "./task-terminal.js";
-import { attentionItems, attentionRow, attentionView, isGlobal, realProjects, sessionAttention } from "./portfolio.js";
+import { attentionItems, isGlobal, realProjects, sessionAttention } from "./portfolio.js";
 
 export const workspace = (s) =>
   s.data.workspaces.find((w) => w.id === s.workspaceId);
@@ -54,63 +55,6 @@ export function taskGroups(s) {
   return groups;
 }
 
-function sharedTaskPanel(s, cards, roster, messages) {
-  const workflow = projectStages(s.data,s.workspaceId);
-  const finalStages = new Set(workflow.filter(row => row.done).map(row => row.stage));
-  const groups = taskGroups(s);
-  const ordered = sortNew(cards);
-  const shared = ordered.filter(task => groups.get(task.id).length >= 2);
-  const task = shared.find(task => !finalStages.has(task.stage)) || shared[0];
-  if (!task) {
-    const existing = ordered.find(card => !finalStages.has(card.stage));
-    const needsSession = roster.length < 2;
-    const title = needsSession
-      ? (roster.length ? "Add a second session" : workspace(s)?.folderless ? "Link a session to this project" : "Start a session in this folder")
-      : (existing ? "Bring your sessions onto a task" : "Give your sessions a shared task");
-    const hint = needsSession
-      ? (workspace(s)?.folderless ? "Link an existing terminal, or attach a folder to launch a coding tool." : "Launch a coding tool or link a terminal. Two sessions can use the same tool and checkout.")
-      : "Choose the participants who should receive questions on this task.";
-    const action = needsSession ? addSession() : existing
-      ? btn("Choose participants", "task-people", {id: existing.id, cls: "button primary", glyph: "chat"})
-      : btn("Create a task", "new-task", {cls: "button primary", glyph: "plus"});
-    return `<section class="shared-work getting-started"><div class="shared-label">${icon("chat",16)} Shared work</div>
-      <h2>${title}</h2><p>${esc(hint)}</p>${action}</section>`;
-  }
-  const members = groups.get(task.id);
-  const names = members.slice(0, 3).map(person => person.name).join(", ");
-  const memberNames = names + (members.length > 3 ? " +" + (members.length - 3) : "");
-  const posts = messages.filter(message => message.taskId === task.id);
-  const latest = posts.find(message => message.kind === "question" || message.kind === "reply") || posts[0];
-  const parent = latest?.replyTo && posts.find(message => message.id === latest.replyTo && message.kind === "question");
-  const exchange = parent ? [parent, latest] : latest ? [latest] : [];
-  const label = parent ? "Latest exchange" : latest?.kind === "question" ? "Latest question"
-    : latest?.kind === "reply" ? "Latest reply" : "Conversation";
-  const preview = exchange.map(message => {
-    const author = namedSession(s, message.sessionId)?.name || message.author;
-    const to = namedSession(s, message.recipientId);
-    const verb = message.kind === "question" ? "asked " + (to?.name || "the group")
-      : message.kind === "reply" ? "replied" : "posted";
-    return `<div class="exchange-turn"><span class="exchange-point" aria-hidden="true"></span>
-      <div><span class="exchange-byline"><strong>${esc(author)}</strong> ${esc(verb)}</span>
-      <p>${esc(message.body)}</p></div></div>`;
-  }).join("");
-  const target = exchange[0]?.id;
-  const extra = shared.length - 1;
-  return `<section class="shared-work" aria-labelledby="shared-title">
-    <div class="shared-intro"><div class="shared-label">${icon("chat",16)} Shared task ${stageName(task.stage,workflow)}</div>
-      <h2 id="shared-title">${esc(task.title)}</h2>${task.goal ? `<p class="shared-goal">${esc(task.goal)}</p>` : ""}
-      <div class="shared-people" title="${esc(members.map(person => person.name).join(", "))}">
-        <span class="shared-avatars">${members.slice(0,3).map(person => avatar(person.provider,"tiny")).join("")}</span>
-        <span>${esc(memberNames)}</span></div>
-      <div class="shared-actions">${btn("Open conversation","task",{id:task.id,cls:"button primary open-conversation",tail:"arrow",
-        attrs:target ? 'data-at="'+esc(target)+'"' : ""})}
-      ${btn("Copy agent brief","copy-task-brief",{id:task.id,cls:"button",glyph:"copy",title:"Copy ready-to-paste brief & board commands for any AI agent"})}
-      ${extra ? actionLink("Open task board","nav","board") : ""}</div>
-    </div>
-    <div class="exchange-preview"><h3>${label}</h3>
-      ${preview || '<p class="exchange-empty">Open the thread to ask a participant a question or share a file reference.</p>'}</div>
-  </section>`;
-}
 const namedSession = (s, id) => s.data.sessions.find((x) => x.id === id);
 /** Providers whose CLI takes a model and effort at launch. */
 export const TUNABLE = ["Claude", "Grok", "Agy"];
@@ -139,7 +83,7 @@ function modelConfig(s, session, inApp, live) {
       : inApp ? "Used the next time its terminal starts." : "Used the next time you reopen its terminal.") + "</small></form>";
 }
 
-function effectiveSessionSignal(session, item) {
+export function effectiveSessionSignal(session, item) {
   if (item) return sessionSignal(session, item);
   if (session.terminalAttention) {
     return { state: "needsYou", label: "Terminal needs input" };
@@ -220,16 +164,6 @@ export const requests = (s) => {
     (x) => agents.has(x.sessionId) && ["pending", "sending"].includes(x.status),
   );
 };
-const currentRequests = (s) =>
-  requests(s).filter(
-    (r) => namedSession(s, r.sessionId)?.workspaceId === s.workspaceId,
-  );
-const actionLink = (label, action, view) =>
-  btn(label, action, {
-    cls: "text-button",
-    tail: "right",
-    attrs: view ? 'data-view="' + view + '"' : "",
-  });
 const safe = (value, map, fallback = "") =>
   Object.hasOwn(map, value) ? value : fallback;
 function badge(kind) {
@@ -241,7 +175,7 @@ function badge(kind) {
     "</span>"
   );
 }
-function sortNew(list) {
+export function sortNew(list) {
   return [...list].sort(
     (a, b) =>
       (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0) || (b.seq || 0) - (a.seq || 0),
@@ -367,155 +301,13 @@ export function rail(s) {
         "<strong>" + esc(names[s.view]?.[0] || "Home") + "</strong>"),
   };
 }
-function head(title, detail, buttons = "") {
-  return (
-    '<div class="page-head"><div><h1>' +
-    esc(title) +
-    "</h1>" +
-    (detail ? '<div class="page-detail">' + detail + "</div>" : "") +
-    '</div><div class="actions">' +
-    buttons +
-    "</div></div>"
-  );
-}
-function addSession() {
-  return btn("New session", "new-session", {
-    cls: "button primary",
-    glyph: "plus",
-  });
-}
-function signalPanel(s, roster, messages) {
-  const sample = Boolean(workspace(s)?.sample);
-  const attention = sessionAttention(attentionItems(s.data,sample).owner);
-  const {history, start, end} = signalHistory(roster, messages, s.data.requests, sample, Date.now(), s.data.signalLogBins);
-  const paused = s.motionOff || s.systemReduced;
-  const motion = s.systemReduced ? "Reduced motion is enabled in system settings" : paused ? "Play motion" : "Pause motion";
-  const controls = `<div class="monitor-controls"><details class="signal-help" data-expand="signal-hour">
-    <summary class="monitor-range" title="How activity is counted">${icon("waves", 14)} ${sample ? "Recorded hour" : "Past hour"}</summary>
-    <div><strong>${esc(time(start) + " – " + time(end))}</strong><p>Each column covers five minutes. A dot is a recorded transcript entry, message sent or received, request, or status update. Each column shows up to eight.</p></div></details>
-    <button type="button" class="motion-switch" data-act="motion" aria-label="${motion}" title="${motion}" ${s.systemReduced ? "disabled" : ""}>
-      ${icon(paused ? "play" : "pause", 13)}</button></div>`;
-  const channels = roster.slice(0, 6).map(session => {
-    const task = namedTask(s, session.taskId);
-    const {state,label:stateLabel} = effectiveSessionSignal(session,attention.get(session.id));
-    const bins = history.get(session.id);
-    const count = bins.reduce((sum, n) => sum + n, 0);
-    const hint = session.name + ". " + stateLabel + ". " + count + (count === 1 ? " event" : " events") + " in the displayed hour. Open session.";
-    return `<button type="button" class="channel" data-act="session" data-id="${esc(session.id)}" data-state="${esc(session.status)}"
-      title="${esc(hint)}" aria-label="${esc(hint)}">
-      ${avatar(session.provider,"station-terminal")}
-      <span class="channel-caption"><strong>${esc(session.name)}</strong><small>${esc(task?.title || modes[session.mode] || session.provider)}</small></span>
-      <span class="channel-state">${sessionMark(state)}${esc(stateLabel)}</span>
-      <span class="history-plot" aria-hidden="true">${bins.map(n => `<i data-level="${Math.min(8,n)}" style="--dots:${Math.min(8,n)}"></i>`).join("")}</span>
-      <span class="channel-open" aria-hidden="true">${icon("right",14)}</span></button>`;
-  }).join("");
-  return `<section class="monitor" aria-label="Session activity"><header class="monitor-head">
-      <h2>Sessions <span class="section-count">${roster.length}</span></h2>${roster.length ? controls : ""}</header>
-    ${roster.length ? `<div class="channels">${channels}</div>`
-      : '<p class="monitor-empty">Sessions you launch or link in this folder will appear here.</p>'}
-    ${roster.length > 6 ? `<div class="monitor-more">${actionLink("View all " + roster.length + " sessions", "choose-session")}</div>` : ""}
-  </section>`;
-}
-
-function attention(s, needs) {
-  if (!needs.length) {
-    const elsewhere = attentionItems(s.data,Boolean(workspace(s)?.sample)).owner.filter(item=>item.project.id!==s.workspaceId).length;
-    const status = elsewhere
-      ? "<strong>This workspace is clear.</strong> " +
-        (elsewhere === 1 ? "One request is waiting in another workspace." : elsewhere + " requests are waiting in other workspaces.")
-      : "<strong>All caught up.</strong> No requests need your response in this workspace.";
-    return `<section class="queue-clear" aria-label="Request status">${icon(elsewhere ? "inbox" : "check", 17)}
-      <span>${status}</span>${actionLink("Open inbox", "nav", "inbox")}</section>`;
-  }
-  const ordered = [...needs].sort((a, b) =>
-    Number(a.status === "sending") - Number(b.status === "sending") || a.createdAt - b.createdAt);
-  const r = ordered[0], {session:agent,task} = approvalOrigin(s.data,r);
-  const sending = r.status === "sending";
-  const excerpt = String(r.detail || "").trim().split(/\r?\n/, 1)[0];
-  const title = sending ? "Awaiting confirmation" : "Needs your review";
-  return `<section class="attention-card" data-request-id="${esc(r.id)}" ${sending ? "" : "data-active"} aria-labelledby="attention-title">
-    <div class="request-emblem" aria-hidden="true">${icon(sending ? "clock" : "prompt", 20)}</div>
-    <div class="request-copy"><div class="request-state-line"><strong>${title}</strong><span class="state-space"></span>
-      <time>${esc(ago(r.createdAt))}</time>${needs.length > 1 ? actionLink("All " + needs.length + " requests", "nav", "inbox") : ""}</div>
-      <h2 id="attention-title">${esc(r.label)}</h2>
-      <div class="request-origin">${btn(agent?.name || "Session", "session", {id: r.sessionId, cls: "origin-link"})}
-        ${task ? '<span aria-hidden="true">/</span>' + btn(task.title, "task", {id: task.id, cls: "origin-link"}) : ""}</div>
-      ${excerpt ? `<div class="request-excerpt">${icon("terminal", 13)}<code>${esc(excerpt)}</code></div>` : ""}
-    </div>
-    <button type="button" class="button attention-button" data-act="request" data-id="${esc(r.id)}" ${sending ? "" : 'data-beam="attention" data-active'}>
-      <span>${sending ? "View request" : "Review request"}</span>${icon("arrow", 15)}${sending ? "" : '<i data-beam-bloom aria-hidden="true"></i>'}</button>
-  </section>`;
-}
 const eventIcons = {question:"ask", reply:"corner", decision:"branch", result:"check", handoff:"corner", note:"chat", reference:"link"};
-function activityRow(s, m) {
-  const task = namedTask(s, m.taskId), recipient = namedSession(s, m.recipientId);
-  const author = namedSession(s, m.sessionId)?.name || m.author;
-  const kind = safe(m.kind, kinds, "note");
-  return `<button class="activity-row" data-act="task" data-id="${esc(m.taskId)}" data-at="${esc(m.id)}">
-    <span class="event-icon ${kind}" aria-hidden="true">${icon(eventIcons[kind], 17)}</span>
-    <span class="activity-text"><span class="activity-title">${esc(task?.title)}</span>
-      <span class="activity-summary">${esc(m.body)}</span></span>
-    <span class="activity-route"><span class="sr-only">${esc(kinds[kind])} from </span>${esc(author)}${recipient
-      ? ' <span class="address-arrow" aria-label="to">→</span> ' + esc(recipient.name) : ""}</span>
-    <time>${esc(ago(m.createdAt))}</time>${icon("right", 12)}
-  </button>`;
-}
-
+// R8: Home (ui/home.js) replaces the Overview and the Desk workspace hub; Needs you is ui/needs.js.
 export function overview(s) {
-  const w = workspace(s), cards = tasks(s), needs = currentRequests(s);
-  const roster = alphabeticalSessions(s);
-  const pending = attentionItems(s.data,Boolean(w?.sample));
-  const questionsForPeople = [...pending.owner.filter(item=>item.kind==="input" || item.kind==="terminal"),...pending.external].filter(item=>item.project.id===s.workspaceId);
-  const localQuestions = questionsForPeople.length ? '<div class="workspace-questions">'+questionsForPeople.map(attentionRow).join("")+'</div>' : "";
-  const finalStages = new Set(projectStages(s.data,s.workspaceId).filter(row=>row.done).map(row=>row.stage));
-  const open = cards.filter(task => !finalStages.has(task.stage)).length;
-  const taskIds = new Set(cards.map(task => task.id));
-  const recent = s.data.overviewWorkspace === s.workspaceId ? s.data.overviewMessages : s.data.messages;
-  const allMessages = sortNew(recent.filter(m => taskIds.has(m.taskId)));
-  const questions = s.feedFilter === "questions";
-  const messages = (questions ? allMessages.filter(m => m.kind === "question") : allMessages).slice(0, 5);
-  const counts = `<span class="overview-summary">${w?.sample ? 'Sample workspace<i></i>' : ''}${roster.length} ${w?.sample ? "recorded " : ""}${roster.length === 1 ? "session" : "sessions"}<i></i>${open} open ${open === 1 ? "task" : "tasks"}</span>`;
-  const checkout = w?.sample ? "" : (w?.path || "");
-  const guide = btn("Quick start","quick-start",{cls:"text-button guide-link",glyph:"guide"});
-  const mainAction = w?.sample ? btn("Open your folder","new-workspace",{cls:"button top-new",glyph:"folder-plus"})
-    : btn("New task","new-task",{cls:"button top-new",glyph:"plus"});
-  const liveCount = roster.filter(p => ["working","ready","connected"].includes(p.status)).length;
-  const doneCount = Math.max(0, cards.length - open);
-  const waitCount = needs.length + questionsForPeople.length;
-  const stageRows = projectStages(s.data, s.workspaceId);
-  const stageCounts = stageRows.slice(0, 4).map(st => cards.filter(c => c.stage === st.stage).length);
-  const maxStage = Math.max(1, ...stageCounts);
-  const kpiBars = (stageCounts.length ? stageCounts : [0, 0, 0, 0]).map(n => `<i style="height:${Math.max(20, Math.round((n / maxStage) * 100))}%"></i>`).join("");
-  const doneDots = cards.length ? Math.round((doneCount / cards.length) * 5) : 0;
-  const kpiDots = Array.from({length: 5}, (_, i) => `<i${i < doneDots ? ' class="on"' : ""}></i>`).join("");
-  const livePct = roster.length ? Math.round((liveCount / roster.length) * 100) : 0;
-  const kpiStrip = `<section class="fernhill-strip" aria-label="Workspace metrics">
-    <div class="fernhill-kpi"><span class="kpi-label">Open tasks</span><div class="kpi-row"><div class="kpi-val"><strong>${open}</strong><span class="kpi-pill neutral">${cards.length} total</span></div><span class="kpi-bars" aria-hidden="true">${kpiBars}</span></div></div>
-    <div class="fernhill-kpi"><span class="kpi-label">Active sessions</span><div class="kpi-row"><div class="kpi-val"><strong>${roster.length}</strong><span class="kpi-pill mint">${liveCount} live</span></div><span class="kpi-ratio" aria-hidden="true"><i style="width:${livePct}%"></i></span></div></div>
-    <div class="fernhill-kpi"><span class="kpi-label">Completed</span><div class="kpi-row"><div class="kpi-val"><strong>${doneCount}</strong><small class="kpi-sub">${cards.length ? Math.round((doneCount / cards.length) * 100) + "%" : "0%"}</small></div><span class="kpi-dots" aria-hidden="true">${kpiDots}</span></div></div>
-    <div class="fernhill-kpi"><span class="kpi-label">Requests waiting</span><div class="kpi-row"><div class="kpi-val"><strong>${waitCount}</strong><small class="kpi-sub">${waitCount === 1 ? "1 item" : waitCount + " items"}</small></div><span class="kpi-chips" aria-hidden="true">${roster.slice(0,3).map((p,i)=>`<b data-chip="${i}">${esc((p.name||p.provider||"?").charAt(0).toUpperCase())}</b>`).join("")}</span></div></div>
-  </section>`;
-  const canInstallSkill = Boolean(w?.path && !w.sample && !w.folderless);
-  return `<div class="overview">
-    ${head(w?.name || "Workspace", counts + (checkout ? `<span class="checkout-path" title="${esc(checkout)}">${icon("folder", 13)} ${esc(checkout)}</span>` : ""),
-      guide + (canInstallSkill ? btn("Install board skill","install-board-skill",{id:w.id,cls:"button",glyph:"terminal",title:"Install century-board SKILL.md into .agents/skills and .claude/skills"}) : "") + (w?.folderless ? btn("Attach folder","attach-project",{id:w.id,cls:"button",glyph:"folder"}) : "") + mainAction)}
-    ${kpiStrip}
-    <div class="workspace-activity">${needs.length ? attention(s, needs) : ""}${localQuestions}
-      ${sharedTaskPanel(s, cards, roster, allMessages)}
-      ${!needs.length && !questionsForPeople.some(item=>item.kind==="terminal" || item.row.target==="you") ? attention(s, needs) : ""}
-      ${signalPanel(s, roster, allMessages)}</div>
-    <section class="board-feed" aria-labelledby="feed-title">
-      <header class="feed-head"><h2 id="feed-title">Recent posts</h2>
-        <div class="feed-filters" role="group" aria-label="Filter board conversations">
-          <button data-act="feed-filter" data-filter="all" aria-pressed="${!questions}">Latest</button>
-          <button data-act="feed-filter" data-filter="questions" aria-pressed="${questions}">Questions</button>
-        </div>${actionLink("Open board", "nav", "board")}</header>
-      <div class="updates-list">${messages.length ? messages.map(m => activityRow(s, m)).join("")
-        : noItems(questions ? "No questions yet" : "No conversations yet", "Open a task to post a question or a file reference.")}</div>
-    </section></div>`;
+  return home(s);
 }
 export function inbox(s) {
-  return attentionView(s);
+  return needsView(s);
 }
 export function board(s) {
   return collaborationBoard(s, {
@@ -560,19 +352,56 @@ export function sessionBoardRows(s, chosen) {
     `<h2>${icon("chat",17)}Board messages</h2>${messages || '<p class="small-empty">No board messages for this session yet.</p>'}`;
 }
 
+// R8 Sessions: session list (300 px) + detail with tabs Overview · Transcript · Board · Worktree.
+// Design: IA.md §2 "Sessions", COMPONENTS.md "View header", "Tabs", "Status", "Avatar", "Menu";
+// renders sessions-*. Kept: .console-page, .console-identity, .console-heading h1, .console-byline
+// (with the status), .hero-terminal, .console-task, .switch-session, .session-runtime-card,
+// .linked-locator, .terminal-attention-note, .model-config, .worktree-panel, .session-request,
+// .transcript #logs, form[data-form=prompt], .console-board #session-board-messages .peer-post.
+const SESSION_STATES = {working:"Working", starting:"Starting", needsYou:"Needs you", confirming:"Needs you", failed:"Failed", offline:"Offline", stopped:"Stopped"};
+/** Short list label for a session signal (the design's six states; idle covers ready, turn finished, …). */
+export const sessionShortState = (state) => SESSION_STATES[state] || "Idle";
+function sessionListRow(s, x, on, attention) {
+  const {state, label} = effectiveSessionSignal(x, attention.get(x.id));
+  const task = namedTask(s, x.taskId);
+  const live = (s.data.terminalTasks || []).includes("session:" + x.id);
+  const mode = x.roomPeer ? roomDeviceLabel(x.roomPeer) : isInApp(x) ? (live ? "In Century · On call" : "In Century")
+    : isNative(x) ? "Native terminal" : x.mode === "managed" ? "In Century" : x.mode === "linked" ? "Track external" : modes[x.mode] || "";
+  const sub = [mode, x.branch, task?.title].filter(Boolean).join(" · ");
+  const unread = x.terminalUnread && !x.terminalAttention ? '<i class="rail-unread-dot" title="New output in terminal" aria-label="New terminal output"></i>' : "";
+  return `<button type="button" class="ss-row${on ? " is-on" : ""}${x.terminalAttention ? " has-attention" : ""}" data-act="session" data-id="${esc(x.id)}"${on ? ' aria-current="true"' : ""} title="${esc(x.name + " · " + label)}">` +
+    `<span class="ss-row-av">${withPresence(avatar(x.provider, "ss-provider"), presenceOf(state))}</span>` +
+    `<span class="ss-row-main"><span class="ss-row-top"><strong>${esc(x.name)}</strong><span class="ss-row-prov">${esc(x.provider)}</span>${unread}` +
+    `<span class="ss-state" data-presence="${presenceOf(state)}"><i aria-hidden="true"></i>${esc(sessionShortState(state))}<span class="sr-only"> · ${esc(label)}</span></span></span>` +
+    `<span class="ss-row-sub">${esc(sub)}</span></span></button>`;
+}
+function sessionsHead(s, roster, attention) {
+  const w = workspace(s);
+  const working = roster.filter(x => effectiveSessionSignal(x, attention.get(x.id)).state === "working").length;
+  const topic = roster.length + " in " + (w?.name || "this workspace") + " · " + working + " working";
+  const mac = /Mac/i.test(globalThis.navigator?.platform || "");
+  return `<header class="ss-head"><h1>${icon("people", 15)}<span>Sessions</span></h1><span class="ss-topic">${esc(topic)}</span>` +
+    `<div class="ss-acts"><button type="button" class="ss-btn primary" data-act="new-session" title="Add another AI session to this workspace">${icon("plus", 14)}<span>New session</span><kbd>${mac ? "⌘N" : "Ctrl N"}</kbd></button></div></header>`;
+}
 export function sessionsPage(s) {
-  const roster = sessions(s);
+  const roster = alphabeticalSessions(s);
   const chosen = roster.find(session => session.id === s.sessionId);
   const w = workspace(s);
+  const attention = sessionAttention(attentionItems(s.data,Boolean(w?.sample)).owner);
+  const head = sessionsHead(s, roster, attention);
+  if (!roster.length) {
+    return `<div class="ss">${head}<div class="ss-body is-empty"><section class="console-empty ss-empty">` +
+      `<span class="ss-glyphbox" aria-hidden="true">${icon("people", 20)}</span>` + noItems("No session selected", "Start a session or link an existing terminal.") +
+      btn("New session", "new-session", {cls:"ss-btn primary", glyph:"plus"}) + '</section></div></div>';
+  }
+  const list = `<nav class="ss-list" aria-label="Sessions in ${esc(w?.name || "this workspace")}" data-scroll="sessions-list">${roster.map(x => sessionListRow(s, x, x === chosen, attention)).join("")}</nav>`;
   if (!chosen) {
-    return head("Sessions", esc(w?.name), addSession()) +
-      '<section class="console-empty">' + noItems("No session selected",
-        roster.length ? "Choose a session in this workspace." : "Start a session or link an existing terminal.") +
-      (roster.length ? btn("Switch session", "choose-session", {cls:"button"}) : "") + '</section>';
+    return `<div class="ss">${head}<div class="ss-body">${list}<section class="console-empty ss-empty">` +
+      noItems("No session selected", "Choose a session in this workspace.") +
+      (roster.length > 1 ? btn("Switch session", "choose-session", {cls:"ss-btn switch-session", tail:"chevrons"}) : "") + '</section></div></div>';
   }
   const task = namedTask(s, chosen.taskId);
   const pending = requests(s).filter(request => request.sessionId === chosen.id && request.runId === chosen.runId);
-  const attention = sessionAttention(attentionItems(s.data,Boolean(w?.sample)).owner);
   const managed = chosen.mode === "managed";
   const canStop = managed && !["stopped", "failed", "offline"].includes(chosen.status);
   const canSend = managed && ["ready", "review"].includes(chosen.status);
@@ -580,77 +409,82 @@ export function sessionsPage(s) {
   const isStopped = ["stopped", "failed", "offline"].includes(chosen.status);
   const canReopen = !chosen.roomPeer && canLaunchTerm && (chosen.mode === "linked" || isStopped);
   const stateName = statuses[chosen.status] || chosen.status;
-  const switcher = roster.length > 1
-    ? btn("Switch session", "choose-session", {cls:"button switch-session",tail:"chevrons"})
-    : "";
-  const taskLine = task ? `<button class="console-task" data-act="task" data-id="${esc(task.id)}" title="Current focus">
-    ${icon("card",15)}<span>${esc(task.title)}</span>${icon("right",12)}</button>` : "";
   const inApp = isInApp(chosen);
   const live = inApp && (s.data.terminalTasks || []).includes("session:" + chosen.id);
   const unreadTag = live && chosen.terminalUnread ? ' <span class="wt-chip is-accent">New output</span>' : "";
   const attnCallout = live && chosen.terminalAttention
     ? `<div class="terminal-attention-note" role="status">${icon("alert", 14)}<span>Terminal may be waiting for input: <strong>${esc(chosen.terminalAttention)}</strong></span></div>`
     : "";
-  const locator = inApp ? `<section class="session-runtime-card${chosen.terminalAttention ? " is-attention" : ""}" aria-label="In-app terminal runtime"><div class="linked-locator in-app-locator${chosen.terminalAttention ? " is-attention" : ""}">${icon("terminal")}
+  const locator = inApp ? `<div class="linked-locator in-app-locator${chosen.terminalAttention ? " is-attention" : ""}">${icon("terminal")}
     <div><small>${live ? (chosen.status === "working" ? "Running in Century's terminal · actively working" : chosen.terminalAttention ? "Running in Century's terminal · waiting for input" : "Running in Century's terminal · on call for the board") : "Runs in Century's terminal · not running now"}${unreadTag}</small><strong>${esc(chosen.provider)} · ${esc(chosen.worktree || w?.path || "")}</strong>${attnCallout}</div>
-    ${btn(live ? (chosen.terminalAttention ? "Review in terminal" : "Open terminal") : "Start terminal", "open-session-terminal", {cls: chosen.terminalAttention ? "button primary compact" : "button compact", id:chosen.id, glyph:"terminal"})}</div>${modelConfig(s, chosen, true, live)}</section>`
-  : chosen.roomPeer ? `<section class="session-runtime-card"><div class="linked-locator">${icon("link")}<div><small>Shared team session</small><strong>${esc(roomDeviceLabel(chosen.roomPeer))}</strong></div></div></section>`
-  : chosen.mode === "linked" ? `<section class="session-runtime-card" aria-label="Connected terminal"><div class="linked-locator">${icon(isStopped ? "alert" : "link")}
+    ${btn(live ? (chosen.terminalAttention ? "Review in terminal" : "Open terminal") : "Start terminal", "open-session-terminal", {cls: chosen.terminalAttention ? "button primary compact" : "button compact", id:chosen.id, glyph:"terminal"})}</div>${modelConfig(s, chosen, true, live)}`
+  : chosen.roomPeer ? `<div class="linked-locator">${icon("link")}<div><small>Shared team session</small><strong>${esc(roomDeviceLabel(chosen.roomPeer))}</strong></div></div>`
+  : chosen.mode === "linked" ? `<div class="linked-locator">${icon(isStopped ? "alert" : "link")}
     <div><small>${isStopped ? "External terminal closed — click Reopen terminal or use In-App Terminal" : "Connected external terminal / IDE"}</small><strong>${esc(chosen.locator || "Location unavailable")}</strong></div>
     ${canReopen ? btn("Reopen terminal", "reopen-session", {cls:"button compact",id:chosen.id,glyph:"refresh"}) : ""}
     ${canLaunchTerm ? btn("In-App Terminal", "workspace-terminal", {cls:"button compact",id:w.id,glyph:"terminal"}) : ""}
-    ${btn("Copy", "copy-locator", {cls:"button compact",id:chosen.id,glyph:"copy"})}</div>${modelConfig(s, chosen, false, false)}</section>` : "";
-  const approvals = pending.map(r => `<div class="session-request">${icon("inbox",17)}
+    ${btn("Copy", "copy-locator", {cls:"button compact",id:chosen.id,glyph:"copy"})}</div>${modelConfig(s, chosen, false, false)}`
+  : managed ? `<div class="linked-locator">${icon("prompt")}<div><small>Managed run in Century · ${esc(stateName.toLowerCase())}</small><strong>${esc(chosen.provider)} · ${esc(chosen.worktree || w?.path || "")}</strong></div></div>${modelConfig(s, chosen, false, false)}`
+  : `<div class="linked-locator">${icon("guide")}<div><small>Recorded sample session</small><strong>${esc(chosen.provider)}</strong></div></div>`;
+  const runtime = `<section class="session-runtime-card ss-card${chosen.terminalAttention ? " is-attention" : ""}" aria-label="${inApp ? "In-app terminal runtime" : "Runtime"}">` +
+    `<header class="ss-card-h"><h2>Runtime</h2><span class="ss-chip" data-presence="${presenceOf(effectiveSessionSignal(chosen, attention.get(chosen.id)).state)}">${esc(stateName)}</span></header>` +
+    `<div class="ss-card-b">${locator}${canStop ? btn("Stop run", "stop-session", {id:chosen.id, cls:"ss-ghost danger-text", glyph:"stop"}) : ""}</div></section>`;
+  const approvals = pending.map(r => `<div class="session-request">${icon("inbox",16)}
     <div><small>${r.status === "sending" ? "Awaiting confirmation" : "Needs your review"}</small>
     <strong>${esc(r.label)}</strong></div>${btn(r.status === "sending" ? "View" : "Review", "request", {
-      cls:"button review-button", id:r.id, tail:"right",
+      cls:"ss-btn review-button", id:r.id, tail:"right",
     })}</div>`).join("");
-  const boardMessages = `<aside class="console-board" id="session-board-messages" aria-label="Board messages for this session">${sessionBoardRows(s, chosen)}</aside>`;
   const composer = managed && !isStopped ? `<form class="composer live-composer" data-form="prompt"
     data-session="${esc(chosen.id)}" data-run="${esc(chosen.runId)}">
     <label class="sr-only" for="prompt">Message this run</label>
-    <textarea id="prompt" name="text" rows="2" required maxlength="16000" data-draft="prompt-${esc(chosen.runId)}"
+    <textarea id="prompt" name="text" rows="1" required maxlength="16000" data-draft="prompt-${esc(chosen.runId)}"
       placeholder="${canSend ? "Message this run…" : "This run is " + esc(stateName.toLowerCase()) + "."}"></textarea>
     <div class="compose-foot"><small>Ctrl + Enter to send</small>
     <button class="button primary compact" ${canSend ? "" : "disabled"}>${icon("send",14)}Send</button></div></form>`
     : managed && isStopped ? `<div class="stopped-composer-note"><span>This managed run is stopped. Click <strong>Restart run</strong> above to resume.</span></div>` : "";
-  const utilButtons = [
-    task ? btn("Copy agent brief", "copy-task-brief", {id: task.id, cls: "text-button console-util-btn", glyph: "copy", title: "Copy kickoff brief for " + chosen.name, attrs: 'data-session="'+esc(chosen.id)+'"'}) : "",
-    canLaunchTerm ? btn("Install board skill", "install-board-skill", {id: w.id, cls: "text-button console-util-btn", glyph: "guide", title: "Install or update century-board SKILL.md in .agents/skills and .claude/skills"}) : "",
-    chosen.roomPeer ? "" : btn("Board connection", "session-connection", {id: chosen.id, cls: "text-button console-util-btn", glyph: "link"}),
-    chosen.mode !== "sample" ? btn("Rename", "rename-session", {id: chosen.id, cls: "text-button console-util-btn", glyph: "pencil", title: "Rename " + chosen.name}) : "",
-  ].filter(Boolean).join("");
-  const dangerButtons = [
-    canStop ? btn("Stop run", "stop-session", {id:chosen.id,cls:"text-button console-util-btn",glyph:"stop"}) : "",
-    chosen.mode !== "sample" ? btn("Delete", "delete-session", {id: chosen.id, cls: "text-button console-util-btn danger-text", glyph: "trash", title: "Delete " + chosen.name}) : "",
-  ].filter(Boolean).join("");
-  return `<div class="console-page">
-    <header class="console-identity">
-      <div class="console-id-top">
-        <div class="console-portrait">${avatar(chosen.provider, "hero-terminal")}</div>
-        <div class="console-heading"><div class="console-byline"><span>${esc(chosen.provider)} · ${esc(inApp ? "In Century" : modes[chosen.mode] || "Session")}${chosen.model ? " · " + esc(chosen.model) : ""}${chosen.effort ? " · " + esc(chosen.effort) : ""}</span>
-          <i aria-hidden="true"></i>${statusPill(chosen.status,attention.get(chosen.id))}</div>
-          <h1>${esc(chosen.name)}</h1>
-          <div class="console-context">${taskLine}
-            ${chosen.worktree
-              ? `<span class="console-path console-branch" title="${esc(chosen.worktree)}">${icon("branch",14)}<span>${esc(chosen.branch)} · own worktree</span></span>`
-              : `<span class="console-path" title="${esc(w?.path)}">${icon("folder",14)}<span>${esc(w?.path)}</span></span>`}</div>
-        </div>
-        <div class="console-actions">${switcher}
-          ${canLaunchTerm ? btn("Group chat", "open-group-chat", {id: w.id, cls: "button compact", glyph: "chat", title: "Open shared team chat with all sessions in this workspace"}) : ""}
-          ${canLaunchTerm && managed ? btn("In-App Terminal", "workspace-terminal", {id: w.id, cls: "button compact", glyph: "terminal"}) : ""}
-          ${canReopen && managed ? btn("Restart run", "reopen-session", {id: chosen.id, cls: "button compact", glyph: "refresh"}) : ""}
-          ${btn("New session", "new-session", {cls: "button compact", glyph: "plus", title: "Add another AI session to this workspace"})}
-        </div>
-      </div>
-      ${utilButtons || dangerButtons ? `<div class="console-id-tools"><div class="console-util-group">${utilButtons}</div><div class="console-danger-group">${dangerButtons}</div></div>` : ""}
-    </header>
-    ${locator}${worktreePanel(s, chosen)}${approvals}
-    <div class="console-work with-posts"><section class="transcript" aria-label="Session transcript">
-      <header class="transcript-cap"><span>${icon("terminal",17)}Transcript</span>
-        <small>${esc(chosen.status === "unknown" ? "Activity unknown" : ago(chosen.updatedAt))}</small></header>
+  const tab = ["transcript", "board", "worktree"].includes(s.sessionTab) && (s.sessionTab !== "worktree" || chosen.worktree) ? s.sessionTab : "overview";
+  const transcript = `<section class="transcript ss-card ss-transcript" aria-label="Session transcript">
+      <header class="transcript-cap ss-card-h"><h2>Transcript</h2>
+        <small>${esc(chosen.status === "unknown" ? "Activity unknown" : ago(chosen.updatedAt))}</small>
+        ${tab === "overview" ? `<button type="button" class="ss-link" data-act="session-tab" data-id="transcript">Open transcript</button>` : ""}</header>
       <div id="logs" class="log-list" data-scroll="log-${esc(chosen.id)}"></div>${composer}
-    </section>${boardMessages}</div></div>`;
+    </section>`;
+  const boardCard = `<section class="console-board ss-card" id="session-board-messages" aria-label="Board messages for this session">${sessionBoardRows(s, chosen)}</section>`;
+  const joined = [...taskGroups(s).values()].filter(list => list.some(m => m.id === chosen.id)).length;
+  const tabs = [["overview","Overview"],["transcript","Transcript"],["board","Board",joined],chosen.worktree && ["worktree","Worktree"]].filter(Boolean);
+  const tabBar = `<div class="ss-tabs" role="tablist" aria-label="${esc(chosen.name)}">` + tabs.map(([id,label,n]) =>
+    `<button type="button" role="tab" id="ss-tab-${id}" data-act="session-tab" data-id="${id}" aria-selected="${tab === id}" aria-controls="ss-panel" tabindex="${tab === id ? 0 : -1}">${esc(label)}${n ? `<span class="n">${n}</span>` : ""}</button>`).join("") + "</div>";
+  const panel = tab === "transcript" ? transcript
+    : tab === "board" ? boardCard
+    : tab === "worktree" ? worktreePanel(s, chosen)
+    : `<div class="ss-grid${chosen.worktree ? "" : " is-single"}">${runtime}${worktreePanel(s, chosen)}</div>${approvals}${transcript}${boardCard}`;
+  const menu = [
+    roster.length > 1 ? btn("Switch session…", "choose-session", {cls:"ss-mi switch-session", glyph:"chevrons"}) : "",
+    task ? btn("Copy agent brief", "copy-task-brief", {id: task.id, cls: "ss-mi", glyph: "copy", title: "Copy kickoff brief for " + chosen.name, attrs: 'data-session="'+esc(chosen.id)+'"'}) : "",
+    canLaunchTerm ? btn("Install board skill", "install-board-skill", {id: w.id, cls: "ss-mi", glyph: "guide", title: "Install or update century-board SKILL.md in .agents/skills and .claude/skills"}) : "",
+    chosen.roomPeer ? "" : btn("Board connection", "session-connection", {id: chosen.id, cls: "ss-mi", glyph: "link"}),
+    chosen.mode !== "sample" ? btn("Rename…", "rename-session", {id: chosen.id, cls: "ss-mi", glyph: "pencil", title: "Rename " + chosen.name}) : "",
+    chosen.mode !== "sample" ? '<hr>' + btn("Delete…", "delete-session", {id: chosen.id, cls: "ss-mi danger-text", glyph: "trash", title: "Delete " + chosen.name}) : "",
+  ].join("");
+  const signal = effectiveSessionSignal(chosen, attention.get(chosen.id));
+  const meta = [chosen.provider, inApp ? "In Century" : modes[chosen.mode] || "Session", chosen.model, chosen.effort].filter(Boolean).map(esc).join(" · ");
+  const taskLine = task ? `<button type="button" class="console-task" data-act="task" data-id="${esc(task.id)}" title="Current focus">focus: <span>${esc(task.title)}</span></button>` : "";
+  const where = chosen.worktree
+    ? `<span class="console-path console-branch" title="${esc(chosen.worktree)}">${icon("branch",12)}<span>${esc(chosen.branch)} · own worktree</span></span>`
+    : w?.path ? `<span class="console-path" title="${esc(w.path)}">${icon("folder",12)}<span>${esc(w.path)}</span></span>` : "";
+  const detail = `<div class="console-page ss-detail">
+    <header class="console-identity ss-id">
+      <div class="console-portrait">${withPresence(avatar(chosen.provider, "hero-terminal"), presenceOf(signal.state))}</div>
+      <div class="console-heading"><div class="console-byline ss-id-line"><h1>${esc(chosen.name)}</h1>${statusPill(chosen,attention.get(chosen.id))}</div>
+        <div class="ss-meta">${meta}${taskLine ? '<i aria-hidden="true">·</i>' + taskLine : ""}${where ? '<i aria-hidden="true">·</i>' + where : ""}</div></div>
+      <div class="console-actions">
+        ${canLaunchTerm ? btn("Group chat", "open-group-chat", {id: w.id, cls: "ss-btn", glyph: "chat", title: "Open shared team chat with all sessions in this workspace"}) : ""}
+        ${canLaunchTerm && managed ? btn("In-App Terminal", "workspace-terminal", {id: w.id, cls: "ss-btn", glyph: "terminal"}) : ""}
+        ${canReopen && managed ? btn("Restart run", "reopen-session", {id: chosen.id, cls: "ss-btn", glyph: "refresh"}) : ""}
+        ${menu ? `<details class="hm-menu ss-menu"><summary class="ss-icon" title="More" aria-label="More actions for ${esc(chosen.name)}">${icon("dots", 14)}</summary><div class="hm-menu-pop" role="menu">${menu}</div></details>` : ""}
+      </div>
+    </header>${tabBar}<div class="ss-panel" id="ss-panel" role="tabpanel" aria-labelledby="ss-tab-${tab}" data-tab="${tab}" data-scroll="session-${esc(chosen.id)}-${tab}">${panel}</div></div>`;
+  return `<div class="ss">${head}<div class="ss-body">${list}${detail}</div></div>`;
 }
 function formatLogBody(role, body) {
   const text = String(body || "");

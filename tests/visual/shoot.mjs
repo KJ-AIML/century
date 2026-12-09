@@ -66,8 +66,8 @@ const views = [
   { name: "settings", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }] },
   // R2 themes: Settings > Appearance (scrolled into view by focusing the selected theme card), and
   // the same panel after picking the Sky accent and Standard contrast.
-  { name: "settings-appearance", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }, { focus: ".ap-theme.is-on" }] },
-  { name: "settings-accent-contrast", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }, { click: '.ap-swatch[data-id="blue"]' }, { wait: '.ap-swatch.is-on[data-id="blue"]' }, { click: '.ap-seg [data-act="set-contrast-mode"][data-id="standard"]' }, { wait: 'html[data-contrast-mode="standard"]' }, { focus: ".ap-theme.is-on" }] },
+  { name: "settings-appearance", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }, { click: '.set-nav-item[data-id="appearance"]' }, { wait: "#settings-appearance" }, { focus: ".ap-theme.is-on" }] },
+  { name: "settings-accent-contrast", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }, { click: '.set-nav-item[data-id="appearance"]' }, { wait: "#settings-appearance" }, { click: '.ap-swatch[data-id="blue"]' }, { wait: '.ap-swatch.is-on[data-id="blue"]' }, { click: '.ap-seg [data-act="set-contrast-mode"][data-id="standard"]' }, { wait: 'html[data-contrast-mode="standard"]' }, { focus: ".ap-theme.is-on" }] },
   { name: "search", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '.topbar .search-trigger' }, { wait: "#modal[open] #search-box" }] },
   { name: "sidebar-hidden", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '.topbar .rail-toggle' }, { wait: "body.rail-hidden" }] },
   { name: "mac-fullscreen", kind: "local", view: { view: "desk", workspaceId: "ws1" }, fullscreen: true, onlyPlatform: "macos", steps: [{ wait: 'html[data-fullscreen="true"]' }] },
@@ -99,6 +99,10 @@ const views = [
   ...boardViews(),
   // R9 terminal: the Terminal view and the in-task panel, with a fake PTY (fixtures.mjs TERM_OUT).
   ...terminalViews(),
+  // R10 Insights (Quotas / Costs / Tokens, quota chip + popover) and Settings pages.
+  ...insightsSettingsViews(),
+  // R8 Home, Needs you, Sessions (rich fixture: fixtures.mjs richSnapshot).
+  ...homeViews(),
   { name: "space-nav-general", kind: "space", widths: [1360, 840], view: space("c-board"), steps: [{ click: '.space-ch-btn[data-id="c-general"]' }, { wait: "#sheet[open]" }] },
   // R4 conversation: one view for task cards and joined #channels, every state reached like a user.
   ...(() => {
@@ -143,10 +147,64 @@ function terminalViews() {
     t("terminal-empty", [...nav, { click: '#terminal-dock [data-terminal-action="end"]' }, { wait: '#terminal-dock:not([open])' }, { wait: '#page .tv-empty' }], { widths: [1360, 840] }),
     t("terminal-keyboard", [...nav, { focus: '#terminal-dock [role="tab"][aria-selected="true"]' }], { keepFocus: true, widths: [1360] }),
     // In-task panel (⌃`): opened from the header Terminal button; hidden again with Ctrl+`; Esc on the panel chrome.
+    // R8 entry points (rich fixture): a Home Agents row terminal button and Needs you "Review in terminal" open the view.
+    t("terminal-from-home", [{ click: '#nav [data-view="overview"]' }, { wait: "#page .hm [data-act=\"open-session-terminal\"]" }, { click: '#page .hm [data-act="open-session-terminal"]' }, { wait: '#terminal-dock[open][data-mode="view"][data-terminal-state="running"] .xterm-rows' }], { rich: true, widths: [1360, 840] }),
+    t("terminal-from-needs", [{ click: '#nav [data-view="inbox"]' }, { wait: '#page .ny-item[data-kind="terminal"][data-id="s3"]' }, { click: '#page .ny-item[data-kind="terminal"][data-id="s3"]' }, { wait: '#page .ny-detail [data-act="open-session-terminal"]' }, { click: '#page .ny-detail [data-act="open-session-terminal"]' }, { wait: '#terminal-dock[open][data-mode="view"][data-terminal-state="running"] .xterm-rows' }], { rich: true, widths: [1360] }),
     t("task-term", panel),
     t("task-term-hidden", [...panel, { press: "Ctrl+`" }, { wait: '#terminal-dock:not([open])' }, { wait: '#app-shell > .frame:not([data-term])' }], { widths: [1360, 840] }),
     t("task-term-reopen", [...panel, { press: "Ctrl+`" }, { wait: '#terminal-dock:not([open])' }, { focus: "#message" }, { press: "Ctrl+`" }, { wait: '#terminal-dock[open][data-mode="panel"]' }], { widths: [1360] }),
     t("task-term-back", [...panel, { click: '#terminal-dock [data-terminal-action="expand"]' }, { wait: '#terminal-dock[data-mode="view"]' }, { click: '#terminal-dock [data-terminal-action="minimize"]' }, { wait: '#sheet[open] .conv-head' }, { wait: '#terminal-dock[open][data-mode="panel"]' }], { widths: [1360] }),
+  ];
+}
+
+function insightsSettingsViews() {
+  const desk = { view: "desk", workspaceId: "ws1" };
+  const open = [{ click: '#nav [data-view="quotas"]' }, { wait: 'body[data-screen="quotas"] #page .ix-page' }];
+  const tab = (v) => [{ click: `#page .ix-page-tabs [data-view="${v}"]` }, { wait: `#page .ix-page[data-insight-view="${v}"]` }];
+  const ix = (name, insights, steps, extra = {}) => ({ name, kind: "local", widths: [1360, 840], view: desk, insights, steps: [...open, ...steps], ...extra });
+  const settings = (page) => [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"] #page .set' },
+    ...(page === "general" ? [] : [{ click: `.set-nav-item[data-id="${page}"]` }, { wait: `#settings-${page}` }])];
+  return [
+    ix("insights-quotas", "local", [{ wait: "#page .ix-live-card" }], { widths: [1360, 1040, 840] }),
+    ix("insights-costs", "local", [...tab("costs"), { wait: "#page .ix-kpis" }], { widths: [1360, 1040, 840] }),
+    ix("insights-tokens", "local", [...tab("tokens"), { wait: "#page .ix-heat-grid" }], { widths: [1360, 1040, 840] }),
+    ix("insights-costs-month-area", "local", [...tab("costs"), { click: '#page [data-act="insight-range"][data-id="month"]' }, { wait: '#page [data-act="insight-range"][data-id="month"][aria-pressed="true"]' }, { click: '#page [data-act="insight-chart"][data-id="area"]' }, { wait: "#page .ix-plot-area" }]),
+    ix("insights-bucket", "local", [...tab("costs"), { click: "#page .ix-bucket.is-current" }, { wait: '#page .ix-bucket[aria-pressed="true"]' }]),
+    ix("insights-export-menu", "local", [...tab("tokens"), { click: "#page .ix-menu > summary" }, { wait: "#page .ix-menu[open]" }]),
+    ix("insights-example", "local", [{ click: '#page [data-act="insight-source"][data-id="example"]' }, { wait: "#page .ix-note" }]),
+    ix("insights-project", "project", [{ wait: "#page .ix-account" }]),
+    ix("insights-card-details", "project", [{ click: '#page [data-act="insight-flip"][data-id="s1"]' }, { wait: '#page .ix-account[data-face="details"]' }]),
+    ix("insights-empty", "", [...tab("costs"), { wait: "#insights-empty" }]),
+    { name: "quota-popover", kind: "local", widths: [1360, 840], view: desk, insights: "local", steps: [{ wait: "#quota-strip .ix-chip-pct" }, { click: '#quota-strip [data-act="quota-menu"]' }, { wait: "#quota-popover:popover-open .ix-pop" }] },
+    ...["general", "appearance", "agents", "relay", "keyboard", "advanced", "about"].map((page) => ({ name: `settings-page-${page}`, kind: "local", widths: page === "appearance" || page === "general" ? [1360, 1040, 840] : [1360, 840], view: desk, steps: settings(page) })),
+    { name: "settings-done", kind: "local", widths: [1360], view: desk, steps: [{ click: '#nav [data-view="board"]' }, { wait: 'body[data-screen="board"]' }, ...settings("general"), { click: '#page [data-act="settings-done"]' }, { wait: 'body[data-screen="board"] #page .bd' }] },
+    { name: "settings-keyboard-focus", kind: "local", widths: [1360], keepFocus: true, view: desk, steps: [...settings("relay"), { focus: '#page .set-field input[name="url"]' }] },
+  ];
+}
+
+function homeViews() {
+  const local = { view: "desk", workspaceId: "ws1", sessionId: "s1" };
+  const r = (name, steps, extra = {}) => ({ name, kind: "local", rich: true, view: local, steps, ...extra });
+  const needs = [{ click: '#nav [data-view="inbox"]' }, { wait: 'body[data-screen="inbox"] #page .ny' }];
+  const sess = [{ click: '#nav [data-view="sessions"]' }, { wait: 'body[data-screen="sessions"] #page .ss-detail' }];
+  const two = { widths: [1360, 840] };
+  return [
+    r("home", [{ wait: "#page .hm" }]),
+    r("home-from-nav", [{ click: '#nav [data-view="board"]' }, { wait: 'body[data-screen="board"]' }, { click: '#nav [data-view="overview"]' }, { wait: 'body[data-screen="overview"] #page .hm' }], two),
+    r("home-menu", [{ wait: "#page .hm" }, { click: "#page .hm-menu > summary" }, { wait: "#page .hm-menu[open]" }], two),
+    r("home-questions", [{ wait: "#page .hm" }, { click: '#page [data-act="feed-filter"][data-filter="questions"]' }, { wait: '#page [data-filter="questions"][aria-pressed="true"]' }], { widths: [1360] }),
+    r("needs-you", needs),
+    r("needs-you-question", [...needs, { click: '#page .ny-item[data-kind="input"][data-id="in1"]' }, { wait: '#page .ny-detail[data-request-kind="input"]' }], two),
+    r("needs-you-terminal", [...needs, { click: '#page .ny-item[data-kind="terminal"][data-id="s3"]' }, { wait: '#page .ny-detail[data-request-kind="terminal"]' }], two),
+    r("needs-you-others", [...needs, { click: '#page [data-act="needs-tab"][data-id="others"]' }, { wait: '#page .ny[data-tab="others"] .ny-detail' }], two),
+    r("needs-you-keyboard", [...needs, { focus: "#page .ny-item" }, { press: "ArrowDown" }, { wait: "#page .ny-item.is-on:focus" }], { ...two, keepFocus: true }),
+    { name: "needs-you-empty", kind: "local", widths: [1360, 840], view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#nav [data-view="inbox"]' }, { wait: "#page .ny" }, { click: '#page [data-act="needs-tab"][data-id="others"]' }, { wait: "#page .ny-empty" }] },
+    r("sessions", sess),
+    r("sessions-transcript", [...sess, { click: '#page [data-act="session-tab"][data-id="transcript"]' }, { wait: '#page .ss-panel[data-tab="transcript"] .log-row' }], two),
+    r("sessions-board", [...sess, { click: '#page [data-act="session-tab"][data-id="board"]' }, { wait: '#page .ss-panel[data-tab="board"]' }], two),
+    r("sessions-worktree", [...sess, { click: '#page [data-act="session-tab"][data-id="worktree"]' }, { wait: '#page .ss-panel[data-tab="worktree"] .worktree-panel' }], two),
+    r("sessions-menu", [...sess, { click: "#page .ss-menu > summary" }, { wait: "#page .ss-menu[open]" }], two),
+    r("sessions-in-app", [...sess, { click: '#page .ss-row[data-id="s4"]' }, { wait: '#page .ss-row.is-on[data-id="s4"]' }, { wait: "#page .model-config select" }], two),
   ];
 }
 

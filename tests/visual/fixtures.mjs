@@ -48,6 +48,42 @@ function snapshot(kind) {
     messages: hasWs ? thread : [],
   };
 }
+// R8 Home / Needs you / Sessions: a fuller Local project (opt-in per shot with `rich: true`) so the
+// stat row, the Needs you queue (approval, question, terminal prompt, waiting on others), the Agents
+// table and the session detail tabs have the content the design renders show.
+function richSnapshot(base) {
+  const extraSessions = [
+    { id: 's3', workspaceId: 'ws1', name: 'Vega', provider: 'Agy', mode: 'linked', runner: 'native', status: 'waiting', runId: 'r3', taskId: 't3', locator: 'Agy terminal · century-jang-ws', updatedAt: now - 720000, terminalAttention: 'Trust this folder?' },
+    { id: 's4', workspaceId: 'ws1', name: 'Kite', provider: 'Grok', mode: 'linked', runner: 'in_app', status: 'ready', runId: 'r4', taskId: 't5', locator: 'Grok · in Century · century-jang-ws', updatedAt: now - 1500000, model: 'grok-4', effort: 'high' },
+    { id: 's5', workspaceId: 'ws1', name: 'Ember', provider: 'OpenCode', mode: 'linked', status: 'offline', runId: null, taskId: null, locator: 'Existing developer terminal', updatedAt: now - 7200000 },
+  ];
+  const sessions = base.sessions.map((x) => x.id === 's1'
+    ? { ...x, status: 'waiting', runId: 'r1', taskId: 't2', worktree: '/Users/kj/workspaces/century-jang-ws.century-worktrees/jackal', branch: 'century/jackal' }
+    : x).concat(extraSessions);
+  return {
+    ...base,
+    sessions,
+    tasks: base.tasks.concat([
+      { id: 't4', workspaceId: 'ws1', title: 'Members drawer', goal: '', stage: 'todo', updatedAt: now - 2600000 },
+      { id: 't5', workspaceId: 'ws1', title: 'Release notes 0.9', goal: '', stage: 'done', updatedAt: now - 3600000 },
+    ]),
+    participants: base.participants.concat([{ taskId: 't2', sessionId: 's1' }, { taskId: 't3', sessionId: 's3' }, { taskId: 't3', sessionId: 's1' }, { taskId: 't5', sessionId: 's4' }]),
+    requests: [{ ...base.requests[0], label: 'Jackal wants to run a command', detail: 'cargo build --release --manifest-path src-tauri/Cargo.toml', createdAt: now - 120000 }],
+    inputs: [
+      { id: 'in1', workspaceId: 'ws1', taskId: 't1', sessionId: 's1', questionId: 'm3', target: 'you', label: 'Should the board channel use the same card component as Local Studio?', status: 'pending', createdAt: now - 300000 },
+      { id: 'in2', workspaceId: 'ws1', taskId: 't3', sessionId: 's3', questionId: 'x1', target: 'Design team', label: 'Which accent should Light use for links?', status: 'pending', createdAt: now - 1800000 },
+    ],
+    terminalTasks: ['session:s4'],
+    projectStages: [['todo', 'Open'], ['in_progress', 'In progress'], ['review', 'In review'], ['done', 'Done']].map(([stage, label], position) => ({ workspaceId: 'ws1', stage, label, position, done: stage === 'done' })),
+  };
+}
+const logs = [
+  { seq: 3, role: 'agent', body: 'Needs approval: cargo build --release --manifest-path src-tauri/Cargo.toml', createdAt: now - 120000 },
+  { seq: 2, role: 'agent', body: 'Reproduced. The caption slot is 32 px tall; the title bar is 38 px, so the buttons drop 4 px.', createdAt: now - 500000 },
+  { seq: 1, role: 'user', body: '@Jackal reproduce at 1040 x 720 in light theme, then fix it in the caption slot only.', createdAt: now - 900000 },
+].reverse();
+const worktree = { exists: true, branch: 'century/jackal', baseBranch: 'main', ahead: 2, behind: 0, dirtyCount: 3, changedFiles: [{ status: 'M', path: 'ui/styles.css' }, { status: 'M', path: 'ui/index.html' }, { status: '??', path: 'docs/qa/caption-1040.md' }], stat: '', canMerge: false, mergeBlocker: 'Commit the 3 changed files first.' };
+
 const spaceList = { spaces: [{ id: 'sp1', name: 'Century Jang', icon: 'CJ', channelCount: 6, onlineDevices: 2 }, { id: 'sp2', name: 'H1', icon: 'H1', channelCount: 5, onlineDevices: 0 }] };
 const detail = {
   space: { id: 'sp1', name: 'Century Jang', icon: 'CJ', wsFolderName: 'century-jang-ws', pinnedBrief: 'Cross-device AI team for Century. Read rules/AGENTS.md first.' },
@@ -88,7 +124,62 @@ const TERM_OUT = {
 };
 const TERM_EXIT = `\r\n${E}32m•${E}0m Build finished in 1m 12s\r\n${E}2m[Process exited with code 0]${E}0m\r\n`;
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', termMode = '' }) {
+// R10 Insights: canned local CLI usage, live quota accounts and project quota windows (opt-in per shot,
+// so the other views keep their empty insights). Deterministic: derived from NOW only.
+const H = 3600000;
+function insightsFixtures() {
+  const tools = ['Agy', 'Claude', 'Codex', 'OpenCode', 'Pi', 'Grok'].map((provider) => ({ provider, installed: provider !== 'OpenCode' }));
+  const people = [
+    { id: 'loc-claude', provider: 'Claude', model: 'opus', w: 5 },
+    { id: 'loc-codex', provider: 'Codex', model: 'gpt-5-codex', w: 3 },
+    { id: 'loc-grok', provider: 'Grok', model: 'grok-code', w: 1 },
+    { id: 'loc-agy', provider: 'Agy', model: '', w: 1 },
+  ];
+  const usage = [];
+  const base = Math.floor(NOW / H) * H;
+  for (let off = 0; off < 24 * 30; off += 1) {
+    const hourOfDay = new Date(base - off * H).getUTCHours();
+    if (hourOfDay < 7 || hourOfDay > 22) continue;
+    people.forEach((p, i) => {
+      const seed = (off * 37 + i * 53 + 11) % 97;
+      if (seed > 18 + p.w * 6) return;
+      const input = 4000 + seed * 900 * p.w, cachedInput = Math.floor(input * (40 + (seed % 40)) / 100);
+      const output = Math.floor(input * (12 + i * 3) / 100);
+      const priced = p.provider !== 'Agy';
+      usage.push({ at: base - off * H - (i + 1) * 97000, sessionId: p.id, provider: p.provider, model: p.model || undefined,
+        input, cachedInput, output, reasoningOutput: Math.floor(output * 0.2), totalTokens: input + output,
+        costUsd: priced ? +(((input - cachedInput) * 3 + cachedInput * 0.3 + output * 15) / 1e6 * p.w).toFixed(4) : null,
+        costEstimated: p.provider === 'Grok' });
+    });
+  }
+  const sessions = people.map((p) => {
+    const mine = usage.filter((u) => u.sessionId === p.id);
+    return { id: p.id, provider: p.provider, name: p.provider + ' · this Mac', mode: 'native', recentReports: mine.length,
+      recentTokens: mine.reduce((n, u) => n + u.totalTokens, 0), recentCostUsd: mine.reduce((n, u) => n + (u.costUsd || 0), 0),
+      cacheHitPct: 40 + people.indexOf(p) * 9, lastActiveAt: mine[0]?.at || null, surfaces: p.provider === 'Claude' ? ['CLI', 'IDE'] : ['CLI'] };
+  });
+  const row = (label, remainingPercent, inH) => ({ label, remainingPercent, resetAtMs: inH == null ? null : NOW + inH * H });
+  const live = { fetchedAt: NOW - 60000, accounts: [
+    { id: 'claude-max', provider: 'Claude', label: 'kj@studio.dev', plan: 'Max', status: 'ok', fetchedAt: NOW - 60000, groups: [{ title: 'Usage', rows: [row('5-hour window', 62, 2.17), row('Weekly', 81, 71)] }] },
+    { id: 'codex-plus', provider: 'Codex', label: 'kj@studio.dev', plan: 'Plus', status: 'ok', fetchedAt: NOW - 60000, groups: [{ title: 'Usage', rows: [row('5-hour window', 14, 1.67), row('Weekly', 48, 107)] }] },
+    { id: 'grok-super', provider: 'Grok', label: 'kj-grok', plan: 'SuperGrok', status: 'ok', fetchedAt: NOW - 60000, groups: [{ title: 'Usage', rows: [row('5-hour window', 90, 4.08), row('Weekly', 77, null)] }] },
+    { id: 'pi-local', provider: 'Pi', label: 'pi-local.json', status: 'ok', fetchedAt: NOW - 60000, groups: [] },
+    { id: 'agy-info', provider: 'Agy', label: 'antigravity.json', status: 'info', info: 'Check Antigravity quota with /usage inside agy.', fetchedAt: NOW - 60000, groups: [] },
+  ] };
+  const project = { workspaceId: 'ws1',
+    accounts: [
+      { sessionId: 's1', provider: 'Codex', label: 'Jackal', observedAt: NOW - 4 * 60000, windows: [
+        { label: '5-hour window', usedPercent: 86, windowMinutes: 300, resetsAt: NOW + 1.67 * H }, { label: 'Weekly', usedPercent: 52, windowMinutes: 10080, resetsAt: NOW + 107 * H }] },
+      { sessionId: 's2', provider: 'Claude', label: 'Molt', observedAt: NOW - 2 * 60000, windows: [
+        { label: '5-hour window', usedPercent: 38, windowMinutes: 300, resetsAt: NOW + 2.17 * H }, { label: 'Weekly', usedPercent: 19, windowMinutes: 10080, resetsAt: NOW + 71 * H }] },
+    ],
+    usage: usage.filter((u) => u.provider === 'Codex' || u.provider === 'Claude').slice(0, 160)
+      .map((u) => ({ ...u, sessionId: u.provider === 'Codex' ? 's1' : 's2' })) };
+  return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
+}
+
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '' }) {
+  const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
     { const RealDate = Date, start = RealDate.now(), offset = ${NOW} - start;
@@ -101,7 +192,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       localStorage.setItem('century-appearance-v2', ${JSON.stringify(theme)});
       localStorage.setItem('century-desk-view', ${JSON.stringify(JSON.stringify(view))});
     } catch {}
-    const SNAP = ${JSON.stringify(termMode ? { ...snapshot(kind), terminalSignals: termMode === 'attention' ? { t2: { state: 'attention' }, 'ws:ws1': { state: 'working' } } : {} } : snapshot(kind))};
+    const SNAP = ${JSON.stringify(((snap) => (termMode ? { ...snap, terminalSignals: termMode === 'attention' ? { t2: { state: 'attention' }, 'ws:ws1': { state: 'working' } } : {} } : snap))(rich && kind !== 'welcome' ? richSnapshot(snapshot(kind)) : snapshot(kind)))};
     // R9: a fake PTY. open answers (or refuses with 'fail'), read prints TERM_OUT once (then
     // exits with 'exited'), write / resize / close succeed.
     const TERM_MODE = ${JSON.stringify(termMode)}, TERM_OUT = ${JSON.stringify(TERM_OUT)}, TERM_EXIT = ${JSON.stringify(TERM_EXIT)};
@@ -116,6 +207,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     // R5 board moves: the fake backend applies task.move / spaceBoardUpdate to its data (moveMode ''),
     // refuses them ('fail'), or never answers ('hang', to show the updating state).
     const MOVE_MODE = ${JSON.stringify(moveMode)}, DETAIL_MODE = ${JSON.stringify(detailMode)};
+    const IX = ${JSON.stringify(ix)}, INSIGHTS = ${JSON.stringify(insights)};
     const move = (rows, id, stage) => {
       if (MOVE_MODE === 'hang') return new Promise(() => {});
       if (MOVE_MODE === 'fail') return Promise.reject('The board did not answer.');
@@ -134,7 +226,10 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'desktop.spaceDefaults': () => ({ defaultBase: '~/Library/Application Support/Century/workspaces', platform: ${JSON.stringify(platform === 'windows' ? 'windows' : 'macos')} }),
       'desktop.spaceCheckTools': () => ({ tools: [] }),
       'task.thread': (p) => THREADS[p?.taskId] || [],
-      'insights.local': () => ({}), 'quotas.live': () => ({}), 'insights.read': () => ({}),
+      // R10: insights '' (empty, every other view), 'local' (This Mac + live quotas) or 'project' (session windows + usage).
+      'insights.local': () => (IX ? IX.local : {}), 'quotas.live': () => (IX ? IX.live : {}),
+      'insights.read': () => (IX && INSIGHTS === 'project' ? IX.project : {}),
+      'insights.exportFile': () => ({ saved: false }), 'quotas.pickDir': () => ({}),
       'model.options': () => ({}),
       'terminal.open': (p) => (TERM_MODE === 'fail' ? Promise.reject('ConPTY could not start PowerShell: the folder is not available.') : (termTask['term-' + p.taskId] = p.taskId, { taskId: p.taskId, terminalId: 'term-' + p.taskId })),
       'terminal.read': (p) => {
@@ -144,6 +239,11 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
         return { data: b64(TERM_MODE === 'exited' ? out + TERM_EXIT : out), next: 1, exited: TERM_MODE === 'exited', truncated: false };
       },
       'terminal.write': () => ({ ok: true }), 'terminal.resize': () => ({ ok: true }), 'terminal.close': () => ({ ok: true }),
+      // R8 Sessions detail: transcript preview, board inbox, worktree status, model list.
+      'session.logs': () => ${JSON.stringify(logs)},
+      'session.inbox': () => [],
+      'worktree.status': () => (${JSON.stringify(worktree)}),
+      'session.models': () => ({ models: [{ id: 'grok-4', label: 'grok-4' }], efforts: ['low', 'medium', 'high'] }),
     };
     const win = { setTheme: async () => {}, isFullscreen: async () => ${fullscreen ? 'true' : 'false'}, isMaximized: async () => false, onResized: async () => () => {}, minimize: async () => {}, close: async () => {}, toggleMaximize: async () => {} };
     window.__TAURI__ = {
