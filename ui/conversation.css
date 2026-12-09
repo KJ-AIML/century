@@ -1,0 +1,905 @@
+/* R4 conversation: one view for Local task cards and joined Space #channels
+   (design: century-brand/app-redesign COMPONENTS.md "View header", "Roster strip", "Pinned bar",
+   "Message row", "Outcome badge", "Delivery line", "Mention chip", "Composer", "Composer menu",
+   "Tabs", "Right drawer"; renders task-*, space-chat-*, composer-*).
+   Loaded after sidebar.css. Everything is scoped to #sheet .live-desk.conv, #thread or
+   #compose-shortcuts, so it outranks the older .live-desk / .message / template rules
+   (architectural.css, workspace.css, workbench.css, studio.css, styles.css) without !important.
+   Existing tokens only (R2 owns token values). */
+
+#sheet .live-desk.conv {
+  --conv-pad: 16px;
+  --context-size: 288px;
+  font-size: 13px;
+}
+@media (max-width: 1150px) {
+  #sheet .live-desk.conv { --context-size: 264px; }
+}
+
+/* ---------- reading column ---------- */
+#sheet .live-desk.conv .desk-reading {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-canvas);
+}
+
+/* ---------- view header, 44 px: title · stage · topic · actions ---------- */
+#sheet .live-desk.conv .conv-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  min-height: 44px;
+  flex: none;
+  min-width: 0;
+  margin: 0;
+  padding: 0 8px 0 var(--conv-pad);
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
+  box-shadow: none;
+}
+#sheet .live-desk.conv .conv-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 46%;
+  margin: 0;
+  color: var(--fg-default);
+  font: 600 14px/20px var(--display);
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+#sheet .live-desk.conv .conv-title > span { overflow: hidden; text-overflow: ellipsis; }
+#sheet .live-desk.conv .conv-title > .glyph { flex: none; color: var(--fg-muted); }
+#sheet .live-desk.conv .conv-title > .sb-stage { width: 12px; height: 12px; }
+#sheet .live-desk.conv .sb-stage[data-tone="open"] { color: var(--fg-muted); }
+#sheet .live-desk.conv .sb-stage[data-tone="in_progress"],
+#sheet .live-desk.conv .sb-stage[data-tone="done"] { color: var(--ok-fg); }
+#sheet .live-desk.conv .sb-stage[data-tone="review"] { color: var(--info); }
+#sheet .live-desk.conv .conv-title:focus { outline: none; }
+#sheet .live-desk.conv .conv-title:focus-visible { border-radius: 4px; box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--focus-ring); }
+#sheet .live-desk.conv .conv-stage {
+  flex: none;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--bg-raised);
+  color: var(--fg-soft);
+  font: 500 11.5px/18px var(--display);
+  white-space: nowrap;
+}
+#sheet .live-desk.conv .conv-stage[data-tone="in_progress"] { background: var(--info-bg); color: var(--info-fg); }
+#sheet .live-desk.conv .conv-stage[data-tone="review"] { background: var(--info-bg); color: var(--info-fg); }
+#sheet .live-desk.conv .conv-stage[data-tone="done"] { background: var(--ok-bg); color: var(--ok-fg); }
+#sheet .live-desk.conv .conv-topic {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: 2px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border-subtle);
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#sheet .live-desk.conv .conv-topic:empty { border-left: 0; }
+#sheet .live-desk.conv .conv-acts { display: flex; align-items: center; gap: 2px; flex: none; margin-left: auto; }
+#sheet .live-desk.conv .conv-acts .desk-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  box-shadow: none;
+  color: var(--fg-soft);
+  font: 500 12.5px/1 var(--display);
+  white-space: nowrap;
+}
+#sheet .live-desk.conv .conv-acts .desk-back .glyph { width: 14px; height: 14px; color: var(--fg-icon); }
+#sheet .live-desk.conv .conv-acts .desk-back:hover { background: var(--bg-hover); color: var(--fg-default); }
+#sheet .live-desk.conv .conv-icon,
+#sheet .live-desk.conv .conv-close,
+#sheet .live-desk.conv .conv-brief .icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  box-shadow: none;
+  color: var(--fg-icon);
+}
+#sheet .live-desk.conv .conv-icon .glyph,
+#sheet .live-desk.conv .conv-close .glyph,
+#sheet .live-desk.conv .conv-brief .icon-button .glyph { width: 15px; height: 15px; }
+#sheet .live-desk.conv .conv-icon:hover,
+#sheet .live-desk.conv .conv-close:hover,
+#sheet .live-desk.conv .conv-brief .icon-button:hover { background: var(--bg-hover); color: var(--fg-default); }
+#sheet .live-desk.conv .conv-icon.is-on { background: var(--bg-raised); color: var(--fg-default); }
+
+/* ---------- roster strip, 36 px ---------- */
+#sheet .live-desk.conv .conv-roster {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  flex: none;
+  margin: 0;
+  padding: 5px var(--conv-pad);
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-bottom: 1px solid var(--border-subtle);
+  scrollbar-width: none;
+}
+#sheet .live-desk.conv .conv-roster::-webkit-scrollbar { display: none; }
+#sheet .live-desk.conv .conv-roster-label { flex: none; margin-right: 2px; color: var(--fg-muted); font-size: 11.5px; white-space: nowrap; }
+#sheet .live-desk.conv .desk-roster-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 24px;
+  min-height: 0;
+  padding: 0 8px 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+  color: var(--fg-default);
+  font-size: 12px;
+  white-space: nowrap;
+}
+#sheet .live-desk.conv .desk-roster-chip:hover { background: var(--bg-hover); }
+#sheet .live-desk.conv .desk-roster-chip.has-attention { box-shadow: inset 0 0 0 1px var(--warn-fg); }
+#sheet .live-desk.conv .desk-roster-chip .avatar { width: 16px; height: 16px; margin-left: 2px; }
+#sheet .live-desk.conv .desk-roster-chip strong { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; }
+#sheet .live-desk.conv .desk-roster-chip .status { display: inline-flex; align-items: center; gap: 4px; color: var(--fg-soft); font-size: 11px; }
+#sheet .live-desk.conv .desk-roster-chip .session-mark { width: 12px; height: 12px; }
+#sheet .live-desk.conv .desk-roster-chip .session-mark .glyph { width: 11px; height: 11px; }
+#sheet .live-desk.conv .desk-roster-chip small {
+  padding-left: 6px;
+  border-left: 1px solid var(--border-subtle);
+  color: var(--fg-muted);
+  font: 11px var(--display);
+}
+#sheet .live-desk.conv .desk-roster-branch { display: inline-flex; align-items: center; gap: 3px; color: var(--fg-muted); font: 11px var(--mono); }
+#sheet .live-desk.conv .conv-roster-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  height: 24px;
+  min-height: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  box-shadow: none;
+  color: var(--fg-soft);
+  font-size: 12px;
+}
+#sheet .live-desk.conv .conv-roster-add .glyph { width: 13px; height: 13px; }
+#sheet .live-desk.conv .conv-roster-add:hover { background: var(--bg-hover); color: var(--fg-default); }
+
+/* ---------- pinned bar (Space brief), pushes the thread down ---------- */
+#sheet .live-desk.conv .conv-brief {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  flex: none;
+  padding: 4px 8px 4px var(--conv-pad);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--fg-soft);
+  font-size: 12.5px;
+}
+#sheet .live-desk.conv .conv-brief > .glyph { flex: none; color: var(--fg-icon); }
+#sheet .live-desk.conv .conv-brief p { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sheet .live-desk.conv .conv-brief strong { color: var(--fg-default); font-weight: 600; }
+
+/* ---------- scroll area ---------- */
+#sheet .live-desk.conv .sheet-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 0 8px;
+  scrollbar-gutter: auto;
+}
+#sheet .live-desk.conv .desk-document { width: 100%; max-width: none; margin: 0; }
+
+/* ---------- thread ---------- */
+#thread {
+  display: block;
+  margin: 0;
+  padding: 4px 0 4px;
+}
+#thread > .empty { margin: 32px var(--conv-pad, 16px); }
+#thread .chat-day {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 16px 4px;
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+#thread .chat-day::before,
+#thread .chat-day::after { content: ""; flex: 1; height: 1px; background: var(--border-subtle); }
+#thread .chat-day span { padding: 0; border: 0; background: none; color: inherit; font: inherit; }
+
+/* Message row: avatar 32, gap 10, padding 6/16. */
+#thread .chat-message {
+  position: relative;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: start;
+  margin: 0;
+  padding: 6px 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  transition: background-color 90ms linear;
+}
+#thread .chat-message.is-continued { padding-top: 1px; padding-bottom: 1px; }
+#thread .chat-message:hover,
+#thread .chat-message:focus-within { background: color-mix(in srgb, var(--bg-hover) 55%, transparent); }
+#thread .chat-message:focus,
+#thread .chat-message:target {
+  outline: none;
+  background: color-mix(in srgb, var(--bg-hover) 80%, transparent);
+  box-shadow: inset 2px 0 0 var(--focus-ring);
+}
+/* Mention of you: info tint; waiting on you: warn tint (wins). */
+#thread .chat-message[data-mentions-me="true"] {
+  background: color-mix(in srgb, var(--info-bg) 60%, transparent);
+  box-shadow: inset 2px 0 0 var(--info);
+}
+#thread .chat-message[data-waiting="true"] {
+  background: color-mix(in srgb, var(--warn-bg) 55%, transparent);
+  box-shadow: inset 2px 0 0 var(--warn-fg);
+}
+
+#thread .chat-gutter { display: flex; justify-content: center; padding-top: 2px; }
+#thread .chat-message:has(.reply-quote, .reply-origin) .chat-gutter { padding-top: 22px; }
+#thread .chat-avatar {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 7px;
+  border-radius: 8px;
+  background: var(--bg-raised);
+  flex: none;
+}
+#thread .chat-avatar.is-provider { padding: 0; }
+#thread .chat-avatar .chat-logo { width: 18px; height: 18px; }
+#thread .human-initial.chat-avatar {
+  padding: 0;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: 600 12px/1 var(--display);
+}
+#thread .human-initial.chat-avatar.is-deleted { background: var(--bg-raised); color: var(--fg-muted); }
+#thread .chat-hover-time {
+  width: 32px;
+  padding-top: 3px;
+  color: transparent;
+  font-size: 10px;
+  line-height: 18px;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#thread .chat-message:hover .chat-hover-time,
+#thread .chat-message:focus-within .chat-hover-time { color: var(--fg-muted); }
+
+#thread .chat-main { min-width: 0; }
+#thread .chat-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  margin: 0;
+  line-height: 20px;
+}
+#thread .chat-head[hidden] { display: none; }
+#thread .chat-head strong { color: var(--fg-default); font-size: 13.5px; font-weight: 600; letter-spacing: 0; }
+#thread .chat-app {
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--bg-raised);
+  color: var(--fg-soft);
+  font: 600 10px/16px var(--display);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+#thread .chat-app.is-deleted { background: transparent; box-shadow: inset 0 0 0 1px var(--border-strong); color: var(--fg-muted); }
+#thread .chat-device,
+#thread .chat-head time { color: var(--fg-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+#thread .chat-head time:hover { color: var(--fg-soft); }
+
+/* Outcome badge, 18 px: Question warn, Result ok, Decision info, Reference / Handoff neutral. */
+#thread .chat-head .outcome {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  margin: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--bg-raised);
+  color: var(--fg-soft);
+  font: 500 11.5px/18px var(--display);
+  letter-spacing: 0;
+  text-transform: none;
+}
+#thread .chat-head .outcome .glyph { width: 12px; height: 12px; }
+#thread .chat-head .outcome[data-outcome="question"] { background: var(--warn-bg); color: var(--warn-fg); }
+#thread .chat-head .outcome[data-outcome="result"] { background: var(--ok-bg); color: var(--ok-fg); }
+#thread .chat-head .outcome[data-outcome="decision"] { background: var(--info-bg); color: var(--info-fg); }
+#thread .chat-head .to-name,
+#thread .thread-actions .to-name { display: inline-flex; align-items: center; gap: 3px; color: var(--fg-muted); font-size: 11.5px; }
+#thread .chat-head .to-name .glyph { width: 12px; height: 12px; }
+
+/* Reply-to line above the name. */
+#thread .reply-quote,
+#thread .reply-origin {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0 0 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: left;
+}
+#thread .reply-quote > span { display: flex; gap: 6px; min-width: 0; }
+#thread .reply-quote strong { flex: none; color: var(--fg-muted); font-size: 12px; font-weight: 500; }
+#thread .reply-quote small { min-width: 0; overflow: hidden; color: var(--fg-muted); font-size: 12px; opacity: .8; text-overflow: ellipsis; white-space: nowrap; }
+#thread .reply-quote .glyph,
+#thread .reply-origin .glyph { flex: none; width: 12px; height: 12px; }
+#thread .reply-quote:hover strong { color: var(--fg-default); }
+
+/* Body: Markdown (reader.js, sanitised: html off, links and images inert). */
+#thread .chat-message .reader-markdown {
+  --reader-size: 13.5px;
+  color: var(--fg-default);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+#thread .chat-message .reader-markdown p,
+#thread .chat-message .reader-markdown li { margin: 0 0 4px; font-size: inherit; line-height: inherit; }
+#thread .chat-message .reader-markdown > :last-child { margin-bottom: 0; }
+#thread .chat-message .reader-markdown :is(h1, h2, h3, h4) { margin: 6px 0 4px; font-size: 13.5px; font-weight: 600; }
+#thread .chat-message .reader-markdown :not(pre) > code {
+  padding: 1px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--bg-raised);
+  color: var(--fg-default);
+  font: 12px var(--mono);
+}
+#thread .chat-message .reader-markdown pre {
+  margin: 6px 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 0;
+  border-radius: 6px;
+  background: var(--bg-input);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+  color: var(--fg-default);
+  font: 12px/1.5 var(--mono);
+}
+#thread .chat-message .reader-markdown pre code { padding: 0; background: none; font: inherit; }
+#thread .chat-message .reader-markdown blockquote { margin: 4px 0; padding-left: 10px; border-left: 2px solid var(--border-strong); color: var(--fg-soft); }
+
+/* Mention chip. */
+#thread .mention {
+  display: inline;
+  margin: 0;
+  padding: 0 3px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--info-bg);
+  color: var(--info-fg);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+#thread button.mention:hover { text-decoration: underline; }
+#thread .mention.is-me { background: var(--warn-bg); color: var(--warn-fg); cursor: default; }
+
+/* File chips. */
+#thread .conv-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+#thread .conv-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 0;
+  height: 28px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+  color: var(--fg-default);
+  font: 12px var(--mono);
+}
+#thread .conv-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#thread .conv-file .glyph { flex: none; width: 14px; height: 14px; color: var(--fg-icon); }
+#thread .conv-file:hover { background: var(--bg-hover); }
+
+/* Delivery line under your latest post. */
+#thread .delivery-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin-top: 4px;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+}
+#thread .delivery-line span { display: inline-flex; align-items: center; gap: 5px; }
+#thread .delivery-line span::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fg-muted);
+}
+#thread .delivery-line [data-tone="ok"]::before { background: var(--ok-fg); }
+#thread .delivery-line [data-tone="maybe"]::before { background: var(--info); }
+#thread .delivery-line [data-tone="warn"]::before { background: var(--warn-fg); }
+#thread .delivery-line strong { color: var(--fg-soft); font-weight: 500; }
+
+/* Actions under a post: Reply, Waiting on you, provider turns. */
+#thread .thread-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 6px; }
+#thread .thread-actions .text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  min-height: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--fg-default);
+  font: 500 12px/1 var(--display);
+  text-decoration: none;
+}
+#thread .thread-actions .text-button .glyph { width: 13px; height: 13px; }
+#thread .thread-actions .text-button:hover { background: var(--bg-hover); }
+#thread .conv-waiting,
+#thread .delivery-summary { color: var(--fg-muted); font-size: 11.5px; }
+#thread .handoff-record { margin-top: 6px; }
+
+/* Hover toolbar (Read message). */
+#thread .chat-tools {
+  position: absolute;
+  top: -12px;
+  right: 16px;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-3);
+  opacity: 0;
+  pointer-events: none;
+}
+#thread .chat-tools:empty { display: none; }
+#thread .chat-message:hover .chat-tools,
+#thread .chat-message:focus-within .chat-tools { opacity: 1; pointer-events: auto; }
+#thread .chat-tools .icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--fg-icon);
+}
+#thread .chat-tools .icon-button .glyph { width: 14px; height: 14px; }
+#thread .chat-tools .icon-button:hover { background: var(--bg-hover); color: var(--fg-default); }
+
+/* Typing indicator (participants whose session is working). */
+#sheet .live-desk.conv .conv-typing {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  padding: 0 16px 0 58px;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+}
+#sheet .live-desk.conv .conv-typing .avatar { width: 14px; height: 14px; }
+
+/* ---------- composer ---------- */
+#sheet .live-desk.conv .card-composer {
+  position: relative;
+  display: block;
+  flex: none;
+  margin: 0 var(--conv-pad) 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: linear-gradient(var(--bg-inset), var(--bg-surface));
+  box-shadow: inset 0 1px 0 var(--glint), 0 0 0 1px var(--border-strong), var(--shadow-2);
+  transition: box-shadow 120ms linear;
+}
+#sheet .live-desk.conv .card-composer:focus-within {
+  border: 0;
+  box-shadow: inset 0 1px 0 var(--glint), 0 0 0 1px var(--focus-ring), 0 0 0 4px color-mix(in srgb, var(--focus-ring) 18%, transparent);
+}
+#sheet .live-desk.conv .card-composer textarea {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  max-height: 40vh;
+  margin: 0;
+  padding: 8px 12px 4px;
+  border: 0;
+  border-radius: 8px 8px 0 0;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--fg-default);
+  font: 13.5px/1.5 var(--display);
+  resize: none;
+  field-sizing: content;
+}
+#sheet .live-desk.conv .card-composer textarea::placeholder { color: var(--fg-muted); }
+#sheet .live-desk.conv .card-composer .reply-target {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 6px 0 10px;
+  border: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+#sheet .live-desk.conv .card-composer .reply-target > div { display: flex; gap: 6px; flex: 1; min-width: 0; }
+#sheet .live-desk.conv .card-composer .reply-target strong { flex: none; color: var(--fg-default); font-size: 12px; font-weight: 500; }
+#sheet .live-desk.conv .card-composer .reply-target p { min-width: 0; margin: 0; overflow: hidden; color: var(--fg-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+#sheet .live-desk.conv .card-composer .reply-target .icon-button { display: inline-grid; place-items: center; width: 20px; height: 20px; min-height: 0; padding: 0; border: 0; background: none; color: var(--fg-icon); }
+#sheet .live-desk.conv .card-composer .compose-foot {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 4px 6px 6px;
+  border: 0;
+}
+#sheet .live-desk.conv .conv-vr { flex: none; width: 1px; height: 14px; margin: 0 4px; background: var(--border-subtle); }
+#sheet .live-desk.conv .compose-foot :is(.compose-attach, .compose-model) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 24px;
+  min-height: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  box-shadow: none;
+  color: var(--fg-soft);
+  font: 12px var(--display);
+  white-space: nowrap;
+}
+#sheet .live-desk.conv .compose-foot .compose-model { flex: 0 1 auto; min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+#sheet .live-desk.conv .compose-foot .compose-attach { width: 24px; justify-content: center; padding: 0; }
+#sheet .live-desk.conv .compose-foot :is(.compose-attach, .compose-model) .glyph { flex: none; width: 14px; height: 14px; color: var(--fg-icon); }
+#sheet .live-desk.conv .compose-foot .compose-model .glyph:last-child { width: 10px; height: 10px; }
+#sheet .live-desk.conv .compose-foot :is(.compose-attach, .compose-model):hover { background: var(--bg-hover); color: var(--fg-default); }
+#sheet .live-desk.conv .conv-select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 24px;
+  margin: 0;
+  padding: 0 0 0 6px;
+  border-radius: 5px;
+  color: var(--fg-soft);
+}
+#sheet .live-desk.conv .conv-select:hover { background: var(--bg-hover); color: var(--fg-default); }
+#sheet .live-desk.conv .conv-select > .glyph { flex: none; width: 14px; height: 14px; color: var(--fg-icon); }
+#sheet .live-desk.conv .conv-select select {
+  appearance: none;
+  -webkit-appearance: none;
+  width: auto;
+  min-width: 0;
+  max-width: 150px;
+  height: 24px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 18px 0 0;
+  border: 0;
+  border-radius: 5px;
+  outline: none;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: 12px var(--display);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+#sheet .live-desk.conv .conv-select:focus-within { box-shadow: 0 0 0 2px var(--focus-ring); }
+#sheet .live-desk.conv .conv-chev { position: absolute; right: 5px; top: 7px; display: grid; pointer-events: none; color: var(--fg-muted); }
+#sheet .live-desk.conv .conv-chev .glyph { width: 10px; height: 10px; }
+#sheet .live-desk.conv .compose-foot .primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 28px;
+  min-height: 28px;
+  margin-left: auto;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--primary-bg);
+  box-shadow: var(--shadow-1);
+  color: var(--fg-on-primary);
+  font: 500 12.5px/1 var(--display);
+}
+#sheet .live-desk.conv .compose-foot .primary .glyph { width: 13px; height: 13px; color: currentColor; }
+#sheet .live-desk.conv .compose-foot .primary:hover:not(:disabled) { background: var(--primary-bg-hover); transform: none; }
+#sheet .live-desk.conv .compose-foot .primary:active:not(:disabled) { background: var(--primary-bg-press); }
+#sheet .live-desk.conv .compose-foot .primary:disabled { opacity: .4; pointer-events: none; }
+
+/* ---------- footer: steps · ⌘↵ · context % · usage ---------- */
+#sheet .live-desk.conv .conv-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  min-width: 0;
+  padding: 0 var(--conv-pad) 8px;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+}
+#sheet .live-desk.conv #steps-capsule,
+#sheet .live-desk.conv #composer-meter { display: flex; flex: 0 1 auto; min-width: 0; margin: 0; text-align: left; }
+#sheet .live-desk.conv #composer-meter { margin-left: auto; }
+#sheet .live-desk.conv :is(.steps-capsule, .composer-meter) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  height: 22px;
+  min-height: 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  box-shadow: none;
+  color: var(--fg-muted);
+  font: 11.5px var(--display);
+}
+#sheet .live-desk.conv :is(.steps-capsule, .composer-meter) .glyph { flex: none; width: 13px; height: 13px; }
+#sheet .live-desk.conv .steps-capsule > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sheet .live-desk.conv .steps-capsule > strong { font: 500 11.5px var(--display); white-space: nowrap; }
+#sheet .live-desk.conv :is(.steps-capsule, .composer-meter):hover { background: var(--bg-hover); color: var(--fg-default); }
+#sheet .live-desk.conv .conv-kbd { flex: none; white-space: nowrap; }
+#sheet .live-desk.conv .conv-kbd kbd { padding: 0; border: 0; background: none; box-shadow: none; color: inherit; font: inherit; }
+html[data-platform="macos"] #sheet .live-desk.conv .conv-kbd .k-win,
+html:not([data-platform="macos"]) #sheet .live-desk.conv .conv-kbd .k-mac { display: none; }
+
+/* ---------- right panel: Files · Steps · People · Card ---------- */
+#sheet .live-desk.conv .desk-inspector {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: var(--desk-rail, var(--bg-rail));
+  box-shadow: inset 1px 0 0 var(--border-subtle);
+}
+#sheet .live-desk.conv .desk-inspector[hidden] { display: none; }
+#sheet .live-desk.conv .desk-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
+  height: 44px;
+  flex: none;
+  margin: 0;
+  padding: 0 8px 0 16px;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  background: none;
+}
+#sheet .live-desk.conv .desk-tabs .desk-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--fg-muted);
+  font: 500 12.5px/1 var(--display);
+}
+#sheet .live-desk.conv .desk-tabs .desk-tab:hover { color: var(--fg-default); background: none; }
+#sheet .live-desk.conv .desk-tabs .desk-tab[aria-pressed="true"] { color: var(--fg-default); background: none; }
+#sheet .live-desk.conv .desk-tabs .desk-tab::after { content: none; }
+#sheet .live-desk.conv .desk-tabs .desk-tab[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+#sheet .live-desk.conv .desk-tabs .conv-close { align-self: center; margin-left: auto; }
+#sheet .live-desk.conv .inspector-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 12px; }
+#sheet .live-desk.conv .desk-inspector h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  color: var(--fg-default);
+  font: 600 12.5px/1.4 var(--display);
+  letter-spacing: 0;
+  text-transform: none;
+}
+#sheet .live-desk.conv .desk-inspector h3 :is(.count, span) { color: var(--fg-muted); font-weight: 400; }
+#sheet .live-desk.conv .desk-requests {
+  margin: 16px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+#sheet .live-desk.conv .desk-request {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  margin: 0;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  box-shadow: none;
+  color: var(--fg-default);
+  font-size: 12.5px;
+  text-align: left;
+}
+#sheet .live-desk.conv .desk-request .glyph { flex: none; width: 14px; height: 14px; color: var(--warn-fg); }
+#sheet .live-desk.conv .desk-request .glyph:last-child { margin-left: auto; color: var(--fg-muted); }
+#sheet .live-desk.conv .desk-request:hover { background: var(--bg-hover); }
+#sheet .live-desk.conv .desk-details { display: grid; gap: 16px; }
+#sheet .live-desk.conv .desk-details[hidden] { display: none; }
+#sheet .live-desk.conv .conv-card-context { margin: 0; padding: 0; border: 0; background: none; }
+#sheet .live-desk.conv .conv-card-people { margin: 0 0 6px; color: var(--fg-soft); font-size: 12px; }
+#sheet .live-desk.conv .conv-card-context .task-goal { margin: 0 0 8px; color: var(--fg-default); font-size: 12.5px; line-height: 1.5; }
+#sheet .live-desk.conv .conv-card-context .figure-paper { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+#sheet .live-desk.conv .drawer-actions { display: grid; gap: 4px; }
+#sheet .live-desk.conv .drawer-actions .button {
+  justify-content: flex-start;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 12.5px;
+}
+
+/* At or under 900 px the panel overlays the thread (IA: overlay with shadow). */
+@media (max-width: 900px) {
+  #sheet .live-desk.conv { grid-template-columns: minmax(0, 1fr); position: relative; }
+  #sheet .live-desk.conv .pane-divider { display: none; }
+  #sheet .live-desk.conv .desk-inspector {
+    position: absolute;
+    z-index: 3;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(264px, 86%);
+    box-shadow: inset 1px 0 0 var(--border-subtle), var(--shadow-3);
+  }
+  #sheet .live-desk.conv .conv-topic { display: none; }
+  #sheet .live-desk.conv .conv-title { max-width: none; flex: 0 1 auto; }
+  #sheet .live-desk.conv .conv-acts .desk-back { width: 28px; padding: 0; justify-content: center; font-size: 0; gap: 0; }
+  #sheet .live-desk.conv .conv-kbd { display: none; }
+}
+@media (max-width: 1150px) {
+  #sheet .live-desk.conv .conv-acts .desk-back[data-act="copy-task-brief"] { width: 28px; padding: 0; justify-content: center; font-size: 0; gap: 0; }
+}
+
+/* ---------- composer menus (@ $ /), 340 w, rows 28 ---------- */
+#compose-shortcuts.compose-shortcuts:popover-open {
+  border: 0;
+  border-radius: 8px;
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 1px var(--border-subtle), var(--shadow-3);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+#compose-shortcuts .shortcut-heading { padding: 8px 12px 4px; border: 0; }
+#compose-shortcuts .shortcut-heading strong { color: var(--fg-muted); font-size: 11.5px; font-weight: 500; }
+#compose-shortcuts .shortcut-keys { color: var(--fg-muted); font: 11px var(--display); }
+#compose-shortcuts .shortcut-list { padding: 2px 4px 4px; }
+#compose-shortcuts .shortcut-option {
+  min-height: 28px;
+  gap: 8px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  color: var(--fg-default);
+}
+#compose-shortcuts .shortcut-option:hover { background: var(--bg-hover); }
+#compose-shortcuts .shortcut-option[aria-selected="true"] { background: var(--bg-selected); box-shadow: inset 0 0 0 1px var(--border-subtle); }
+#compose-shortcuts .shortcut-type {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--bg-raised);
+  color: var(--fg-soft);
+  font: 500 11px var(--mono);
+}
+#compose-shortcuts .shortcut-option.is-person .shortcut-type { background: var(--accent); color: var(--on-accent); font: 600 10px/1 var(--display); }
+#compose-shortcuts .shortcut-names { display: flex; flex: 1; align-items: baseline; justify-content: space-between; gap: 10px; }
+#compose-shortcuts .shortcut-names strong { font-size: 13px; font-weight: 400; }
+#compose-shortcuts .shortcut-names small { flex: none; max-width: 50%; color: var(--fg-muted); font-size: 11.5px; }
+#compose-shortcuts .shortcut-hint { padding: 8px 12px; color: var(--fg-muted); font-size: 12px; }
+#compose-shortcuts .shortcut-list:not(:empty) + .shortcut-hint { border-top: 1px solid var(--border-subtle); }
+
+@media (prefers-reduced-motion: reduce) {
+  #thread .chat-message,
+  #sheet .live-desk.conv .card-composer { transition: none; }
+}
+
+/* ---------- legacy overrides inside the thread ---------- */
+#thread .chat-head time { margin: 0; font-family: var(--display); }
+#thread .chat-message .reader-markdown { max-inline-size: none; margin: 0; line-height: 1.5; }
+#thread .chat-message .reader-markdown code { border: 0; font-weight: 400; }
+#thread .chat-message .reader-markdown :not(pre) > code { background: var(--bg-raised); color: var(--fg-default); }
+#thread .chat-message .reader-markdown pre code { background: none; color: inherit; white-space: pre; }
