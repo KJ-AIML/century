@@ -178,7 +178,10 @@ assert.match(inboxHtml, /Do you want to run npm test\? \(y\/n\)/);
 assert.match(inboxHtml, /data-act="open-session-terminal"[^>]*>.*Review in terminal/);
 const navWithCount = rail(linkedTaskState);
 assert.match(navWithCount.nav, /nav-count">1<\/span>/);
-assert.match(navWithCount.queue, /data-act="open-session-terminal"/);
+// R3: the sidebar "Waiting for you" queue merged into the Needs you row (count above) and the
+// Needs you view, which keeps "Review in terminal" (open-session-terminal, asserted above).
+assert.equal(navWithCount.queue, "");
+assert.match(navWithCount.peers, /has-attention/);
 const boardHtml = collaborationBoard(linkedTaskState, {
   project: ws,
   cards: [task],

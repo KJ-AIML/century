@@ -19,8 +19,11 @@ import {
   time,
   btn,
   noItems,
+  stageTone,
 } from "./visuals.js";
 import { signalHistory } from "./signals.js";
+import { sideRow, sideLabel, sideIconButton, stageRing, presenceOf, withPresence } from "./sidebar.js";
+import { terminalOverview } from "./task-terminal.js";
 import { attentionItems, attentionRow, attentionView, isGlobal, realProjects, sessionAttention } from "./portfolio.js";
 
 export const workspace = (s) =>
@@ -245,19 +248,25 @@ function sortNew(list) {
   );
 }
 
+// R3 Local sidebar (design: IA.md section 1, COMPONENTS.md "Row" / "Section label" / "Sidebar header").
+// #nav holds the place header, the path row and the view rows; #rail-tasks the TASKS section;
+// #rail-sessions (inside details.rail-group) the AGENTS section. Kept selectors: #nav [data-view=*],
+// .nav-item.current .glyph, .rail-tools .rail-start, .rail-group summary, .rail-peer[data-id],
+// .rail [data-act=task][data-id], rail-unread-dot, nav-count.
 export function rail(s) {
   const w = workspace(s);
   const global = isGlobal(s), real = realProjects(s.data);
   const projectMap = new Map(real.map(project => [project.id,project.name]));
   const roster = global ? s.data.sessions.filter(peer => projectMap.has(peer.workspaceId)).sort((a,b) =>
     sessionNameOrder.compare(a.name,b.name) || sessionNameOrder.compare(projectMap.get(a.workspaceId),projectMap.get(b.workspaceId))) : alphabeticalSessions(s);
+  // Crumb names for every view (the sidebar shows fewer rows: Overview is Home, Quotas/Costs/Tokens are Insights).
   const names = {
-    desk: ["Desk", "chat"],
+    desk: ["Home", "home"],
     projects: ["Projects", "stack"],
-    overview: ["Overview", "overview"],
+    overview: ["Home", "home"],
     inbox: ["Needs you", "inbox"],
-    board: ["Task board", "board"],
-    sessions: ["Sessions", "terminal"],
+    board: ["Board", "board"],
+    sessions: ["Sessions", "people"],
     settings: ["Settings", "settings"],
     examples: ["Examples", "guide"],
     quotas: ["Quotas","clock"], costs: ["Costs","list"], tokens: ["Tokens","waves"],
@@ -265,11 +274,6 @@ export function rail(s) {
   const {owner} = attentionItems(s.data,!global && Boolean(w?.sample));
   const attention = sessionAttention(owner);
   const waiting = owner.filter(item=>item.row.status !== "sending").length;
-  const here = global ? owner : owner.filter(item=>item.project.id===s.workspaceId);
-  const running = roster.filter(person=>["working","starting"].includes(person.status));
-  const queueGroup = (label,list) => list.length ? '<details class="rail-queue-group"><summary>'+esc(label)+'<small>'+list.length+'</small></summary>'+list.slice(0,4).join("")+'</details>' : "";
-  const queue = queueGroup("Active agents", running.map(person=>btn(person.name,"session",{id:person.id,cls:"rail-queue-row",glyph:"waves",title:person.name})))+
-    queueGroup("Waiting for you",here.map(item=>btn(item.row.label,item.kind==="approval"?"request":item.kind==="terminal"?"open-session-terminal":"input",{id:item.row.id,cls:"rail-queue-row needs",glyph:item.kind==="terminal"?"terminal":"ask",title:item.row.label})));
   const participants = s.view === "desk" && s.taskId ? taskGroups(s).get(s.taskId) || [] : [];
   const presence = participants.slice(0,3).map(person => {
     const signal = sessionSignal(person, attention.get(person.id));
@@ -277,81 +281,89 @@ export function rail(s) {
     return '<button type="button" data-act="session" data-id="'+esc(person.id)+'" title="'+esc(label)+'" aria-label="'+esc(label)+'">'+
       sessionMark(signal.state)+'<span>'+esc(person.name)+'</span></button>';
   }).join("") + (participants.length > 3 ? btn("+"+(participants.length-3),"desk-tab",{id:"people",cls:"presence-more",title:"See all participants"}) : "");
+
+  // Header: place name opens today's project menu (switch, New project, Open workspace); the
+  // trailing buttons are All projects and New session (.rail-tools .rail-start, Ctrl N).
+  const placeName = global ? "All projects" : w?.name || "No workspace open";
+  const placeSub = global ? real.length + (real.length === 1 ? " project" : " projects") : !w ? "Open or create a project" : "";
+  const header = '<div class="sb-head">' +
+    '<button type="button" class="sb-place" data-act="workspace-menu" aria-label="Switch project" title="Switch project">' +
+      '<span class="sb-place-name">' + esc(placeName) + '</span>' + icon("down", 13) + '</button>' +
+    '<span class="rail-tools">' +
+      '<button type="button" class="sb-icon-btn' + (s.view === "projects" ? " is-on" : "") + '" data-act="nav" data-view="projects" title="All projects" aria-label="All projects"' + (s.view === "projects" ? ' aria-current="page"' : "") + '>' + icon("stack", 15) + '</button>' +
+      '<button type="button" class="sb-icon-btn rail-start" data-act="new-session" title="New session · Ctrl N" aria-label="New session">' + icon("plus", 16) + '</button>' +
+    '</span></div>';
+  const pathRow = global
+    ? (real.length ? '<div class="sb-projects" aria-label="Project shortcuts">' + real.slice(0,4).map(project =>
+        sideRow({act:"switch-workspace", id:project.id, cls:"rail-project", lead:icon(project.folderless ? "stack" : "folder", 15), label:project.name, title:project.name})).join("") + '</div>' : "")
+    : !w ? '<div class="sb-path is-empty"><span>' + esc(placeSub) + '</span></div>'
+    : w.sample ? '<div class="sb-path" title="Sample workspace">' + icon("folder", 14) + '<span>Sample workspace</span></div>'
+    : w.folderless ? '<div class="sb-path">' + icon("folder", 14) + '<span>No folder attached</span>' +
+        btn("Attach", "attach-project", {id:w.id, cls:"sb-path-action", title:"Attach a folder to this project"}) + '</div>'
+    : '<div class="sb-path" title="' + esc(w.path || w.name) + '">' + icon("folder", 14) + '<span class="mono">' + esc(w.path || "Local workspace") + '</span></div>';
+
+  const term = terminalOverview();
+  const termOk = Boolean(w?.path && !w.sample && !w.folderless);
+  const termTip = term.count ? (term.count === 1 ? "1 terminal open" : term.count + " terminals open") + (term.signal === "attention" ? " · needs input" : term.signal === "unread" ? " · new output" : term.signal === "working" ? " · working" : "")
+    : termOk ? "Open a terminal in this workspace" : "Attach a folder to open a terminal";
+  const homeOn = s.view === "overview" || (s.view === "desk" && !s.taskId);
+  const insightsOn = ["quotas","costs","tokens"].includes(s.view);
+  const navRows = [
+    !global && {view:"overview", label:"Home", glyph:"home", current:homeOn},
+    global && {view:"projects", label:"Projects", glyph:"stack", current:s.view === "projects"},
+    {view:"inbox", label:"Needs you", glyph:"inbox", current:s.view === "inbox", badge:waiting || ""},
+    !global && {view:"board", label:"Board", glyph:"board", current:s.view === "board", count:tasks(s).length || ""},
+    !global && {view:"sessions", label:"Sessions", glyph:"people", current:s.view === "sessions", count:roster.length || ""},
+    !global && {act:"sidebar-terminal", label:"Terminal", glyph:"terminal", count:term.count || "", title:termTip,
+      dot:term.signal === "attention" ? "warn" : term.signal === "unread" ? "info" : term.signal === "working" ? "ok" : "",
+      muted:!termOk && !term.count, attrs:(!termOk && !term.count) ? 'aria-disabled="true"' : ""},
+    {view:"quotas", label:"Insights", glyph:"chart", current:insightsOn},
+  ].filter(Boolean).map(row => sideRow({act:row.act || "nav", view:row.view, cls:"nav-item", lead:icon(row.glyph, 16), label:row.label,
+    current:row.current, badge:row.badge, count:row.count, dot:row.dot, muted:row.muted, title:row.title, attrs:row.attrs})).join("");
+
+  // TASKS: one row per task card, newest first, stage ring + Needs you count.
+  const taskNeeds = new Map();
+  for (const item of owner) if (item.task && item.row.status !== "sending") taskNeeds.set(item.task.id, (taskNeeds.get(item.task.id) || 0) + 1);
+  const workflow = w ? projectStages(s.data, w.id) : [];
+  const cards = !global && w
+    ? sideLabel("Tasks", sideIconButton("plus", "new-task", "New task")) +
+      (sortNew(tasks(s)).map(card => {
+        const step = workflow.find(item => item.stage === card.stage);
+        return sideRow({act:"task", id:card.id, cls:"nav-item rail-task", lead:stageRing(stageTone(step, card.stage), step?.label || card.stage),
+          label:card.title, title:card.title, current:s.view === "desk" && s.taskId === card.id, badge:taskNeeds.get(card.id) || ""});
+      }).join("") || sideRow({act:"new-task", cls:"is-muted", lead:icon("plus", 15), label:"Create your first task"}))
+    : "";
+
+  // AGENTS: one row per session with provider icon, presence dot, Needs you count or branch.
+  const peers = roster.length
+    ? roster.slice(0, 12).map(x => {
+        const {state,label} = effectiveSessionSignal(x,attention.get(x.id));
+        const unread = x.terminalUnread && !x.terminalAttention
+          ? '<i class="rail-unread-dot" aria-label="New terminal output" title="New output in terminal"></i>' : "";
+        const where = global ? projectMap.get(x.workspaceId) : "";
+        const tip = (where ? where + " · " : "") + x.name + " · " + label + (x.terminalAttention ? " (" + x.terminalAttention + ")" : "");
+        const needs = attention.get(x.id) ? 1 : 0;
+        const meta = !needs && (where || x.branch) ? '<span class="sb-meta' + (where ? "" : " mono") + '">' + esc(where || x.branch) + '</span>' : "";
+        const on = s.view === "sessions" && s.sessionId === x.id;
+        return sideRow({act:"session", id:x.id, cls:"rail-peer" + (on ? " selected" : "") + (x.terminalAttention ? " has-attention" : ""),
+          lead:withPresence(avatar(x.provider, "sb-provider"), presenceOf(state)), label:x.name,
+          after:unread + '<span class="sr-only"> · ' + esc(label) + '</span>', title:tip, current:on, badge:needs || "", meta});
+      }).join("") + (roster.length > 12 ? sideRow({act:"choose-session", cls:"is-muted", lead:icon("dots", 15), label:"All " + roster.length + " sessions"}) : "")
+    : '<span class="sb-note">No sessions yet</span>';
+
   return {
     presence,
-    queue,
-    ws:
-      '<button class="switch" data-act="workspace-menu" aria-label="Switch workspace"><span class="ws-ico">' +
-      icon("folder", 19) +
-      '</span><span class="switch-text"><strong>' +
-      esc(global ? "Switch project" : w?.name || "No workspace open") +
-      "</strong><small>" +
-      (global ? real.length + (real.length === 1 ? " project" : " projects") : !w ? "Open or create a project" : w.sample ? "Sample workspace" : w.folderless ? "No folder attached" : "Local workspace") +
-      "</small></span>" +
-      icon("chevrons", 14) +
-      "</button>" + (global && real.length ? '<div class="rail-projects" aria-label="Project shortcuts">' + real.slice(0,4).map(project =>
-        btn(project.name, "switch-workspace", {id:project.id,cls:"rail-project",glyph:project.folderless ? "stack" : "folder",title:project.name})).join("") + '</div>' : ''),
-    nav: (() => {
-      const secondaryIds = new Set([]);
-      const visible = Object.entries(names).filter(([id]) => id !== "settings" && id !== "examples" && (!global || ["desk","projects","inbox","quotas","costs","tokens"].includes(id)));
-      const renderItem = ([id, [name, glyph]]) =>
-        '<button data-act="nav" data-view="' +
-        id +
-        '" class="nav-item ' +
-        (s.view === id ? "current" : "") +
-        '" ' +
-        (s.view === id ? 'aria-current="page"' : "") +
-        ">" +
-        icon(glyph, 17) +
-        "<span>" +
-        name +
-        "</span>" +
-        (id === "inbox" && waiting
-          ? '<span class="nav-count">' + waiting + "</span>"
-          : "") +
-        "</button>";
-      const primary = visible.filter(([id]) => !secondaryIds.has(id)).map(renderItem).join("");
-      const secondary = visible.filter(([id]) => secondaryIds.has(id)).map(renderItem).join("");
-      const moreOpen = secondaryIds.has(s.view) ? " open" : "";
-      return primary + (secondary ? '<details class="nav-more"' + moreOpen + '><summary>' + icon("down", 12) + '<span>More</span></summary><div class="nav-more-list">' + secondary + '</div></details>' : "");
-    })(),
-    cards: !global && w ? '<div class="rail-task-head"><strong>Tasks</strong>'+btn("","new-task",{cls:"icon-button",glyph:"plus",title:"New task"})+'</div>'+
-      (sortNew(tasks(s)).map(card=>'<button type="button" class="rail-task" data-act="task" data-id="'+esc(card.id)+'" '+
-      (s.view==="desk" && s.taskId===card.id?'aria-current="page"':"")+' title="'+esc(card.title)+'">'+
-      stageName(card.stage,projectStages(s.data,w.id))+'<strong>'+esc(card.title)+'</strong></button>').join("") ||
-      btn("Create your first task","new-task",{cls:"text-button",glyph:"plus"})) : "",
-    peers: roster.length
-      ? roster
-          .slice(0, 12)
-          .map(
-            (x) => {
-              const {state,label} = effectiveSessionSignal(x,attention.get(x.id));
-              const unread = x.terminalUnread && !x.terminalAttention
-                ? '<i class="rail-unread-dot" aria-label="New terminal output" title="New output in terminal"></i>' : "";
-              const tip = (global ? projectMap.get(x.workspaceId) + " · " : "") + x.name + " · " + label +
-                (x.terminalAttention ? " (" + x.terminalAttention + ")" : "");
-              return '<button data-act="session" data-id="' +
-              esc(x.id) +
-              '" class="rail-peer ' +
-              (s.view === "sessions" && s.sessionId === x.id
-                ? "selected"
-                : "") +
-              (x.terminalAttention ? " has-attention" : "") +
-              '" ' + (s.view === "sessions" && s.sessionId === x.id ? 'aria-current="page" ' : "") + 'title="' +
-              esc(tip) +
-              '">' + avatar(x.provider, "rail-terminal") + '<span class="rail-peer-copy"><span class="rail-peer-name">' + esc(x.name) + unread +
-              '</span><span class="rail-peer-state">' + sessionMark(state) + '<span class="rail-peer-caption">' +
-              esc((global ? projectMap.get(x.workspaceId) + " · " : "") + label) + "</span></span></span></button>";
-            },
-          )
-          .join("") + (roster.length > 12 ? btn("All " + roster.length + " sessions", "choose-session", {cls:"text-button",tail:"right"}) : "")
-      : '<span class="rail-note">No sessions yet</span>',
+    queue: "",
+    ws: header,
+    nav: header + pathRow + '<div class="sb-rows">' + navRows + '</div>',
+    cards,
+    peers,
     crumbs:
-      (s.view === "desk" ? icon("folder",15)+'<span>'+esc(w?.name || "Workspace")+'</span>'+icon("right",12)+'<strong>'+esc(s.data.tasks.find(task=>task.id===s.taskId)?.title || "Desk")+'</strong>' :
+      (s.view === "desk" ? icon("folder",15)+'<span>'+esc(w?.name || "Workspace")+'</span>'+icon("right",12)+'<strong>'+esc(s.data.tasks.find(task=>task.id===s.taskId)?.title || "Home")+'</strong>' :
        s.view === "projects" ? icon("stack",16) + "<strong>All projects</strong>" :
         btn("Projects","nav",{cls:"crumb-projects",glyph:"stack",attrs:'data-view="projects"'}) + icon("right",12) +
         (global ? "" : "<span>" + esc(w?.name || (["quotas","costs","tokens","settings"].includes(s.view) ? (typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "") ? "This Mac" : "This PC") : "Workspace")) + "</span>" + icon("right",12)) +
-        "<strong>" + esc(names[s.view]?.[0] || "Overview") + "</strong>"),
+        "<strong>" + esc(names[s.view]?.[0] || "Home") + "</strong>"),
   };
 }
 function head(title, detail, buttons = "") {

@@ -161,6 +161,26 @@ function tabSignal(taskId) {
   return "";
 }
 
+/** What the sidebar Terminal row shows: open terminals and the strongest signal among them. */
+export function terminalOverview() {
+  let signal = "";
+  for (const item of terminals.values()) {
+    const sig = tabSignal(item.options.taskId);
+    if (sig === "attention") { signal = "attention"; break; }
+    if (sig === "unread" && signal !== "unread") signal = "unread";
+    else if (sig === "working" && !signal) signal = "working";
+  }
+  return { count: terminals.size, signal, open: Boolean(dock?.open) };
+}
+
+/** Bring the terminal dock back (same as the minimised restore pill). False when no terminal is open. */
+export function showTerminalDock() {
+  const row = selected || terminals.values().next().value;
+  if (!row) return false;
+  show(row);
+  return true;
+}
+
 /** Update live ConPTY activity/attention/unread indicators on tabs and the minimized dock pill. */
 export function syncTerminalSignals(signals = {}) {
   latestSignals = signals || {};
