@@ -87,6 +87,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     const LIST = ${JSON.stringify(kind === 'welcome' ? { spaces: [] } : spaceList)};
     const DETAIL = ${JSON.stringify(detail)};
     const THREAD = ${JSON.stringify(thread)};
+    window.__boardMarkMs = 600000; // hold the board's moved / failed ring for the shot
     const log = (window.__mockLog = []);
     // R5 board moves: the fake backend applies task.move / spaceBoardUpdate to its data (moveMode ''),
     // refuses them ('fail'), or never answers ('hang', to show the updating state).

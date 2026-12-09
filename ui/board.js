@@ -320,6 +320,8 @@ export function installBoard(app) {
     if (kind === "space") state.spaceDetail = { ...state.spaceDetail, boardCards: next };
     else state.data = { ...state.data, tasks: next };
   };
+  // How long the moved / failed ring stays (the visual harness holds it so its shots are stable).
+  const markMs = (ms) => globalThis.__boardMarkMs ?? ms;
   const focusCard = (id) => requestAnimationFrame(() => cardEl(id)?.focus({ preventScroll: false }));
 
   // ----- toasts (bottom right; Undo / Retry) -----
@@ -369,7 +371,7 @@ export function installBoard(app) {
         ? `${icon("check", 14)}<span>Move undone. “${esc(card.title)}” is back in ${esc(name(move.to))}.</span>`
         : `${icon("check", 14)}<span>Moved “${esc(card.title)}” to ${esc(name(move.to))}.</span><button type="button" class="button bd-toast-btn" data-bd-undo>Undo <kbd>${modKey()}Z</kbd></button>`,
       "ok", move.undo ? 3300 : 6000);
-      setTimeout(() => { moves.clearMark(card.id, "just-moved"); app.paint(); }, 1600);
+      setTimeout(() => { moves.clearMark(card.id, "just-moved"); app.paint(); }, markMs(1600));
     } catch (err) {
       moves.fail();
       setCards(kind, cardsFor(kind).map((row) => (row.id === card.id ? { ...row, ...move.before } : row)));
@@ -377,7 +379,7 @@ export function installBoard(app) {
       focusCard(card.id);
       toast(`${icon("alert", 14)}<span>Could not move “${esc(card.title)}”: ${esc(app.detailError(err))} It is back in ${esc(name(move.from))}.</span>` +
         `<button type="button" class="button bd-toast-btn" data-bd-retry="${esc(JSON.stringify({ kind, id: card.id, to: move.to, scope: move.scope }))}">Retry</button>`, "err", 7100);
-      setTimeout(() => { moves.clearMark(card.id, "move-failed"); app.paint(); }, 2400);
+      setTimeout(() => { moves.clearMark(card.id, "move-failed"); app.paint(); }, markMs(2400));
       (kind === "space" ? app.loadSpace(move.scope) : app.refresh())?.catch?.(() => {});
     }
   }
