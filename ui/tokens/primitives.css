@@ -1,12 +1,29 @@
 /* Century design tokens, layer 1: primitives (raw scales). Nothing outside ui/tokens/ should
    reference these directly; use the semantic roles in semantic.css. Colour values are the
    approved brand "Table" palette (docs/design/brand-table/STYLE.md, PR B "loki/brand-tokens"):
-   graphite (dark neutrals), paper (warm light neutrals), coral (accent), saffron (needs you),
+   onyx (Black theme neutrals, no blue cast), graphite (Graphite theme neutrals, light-theme ink), paper (warm light neutrals), coral (accent), saffron (needs you),
    jade (working / ok), sky (mentions, links, info). `-text` shades are text-safe (>= 4.5:1 on
    every resting surface of their theme); see docs/design-system/prs/loki-brand-tokens.md.
    Names: --c-<family>-<HSL lightness>[-a<alpha %>]. */
 :root {
-  /* Graphite: dark surfaces, light-theme ink */
+  /* Onyx: the Black theme (default dark), neutral near-black (app-redesign COMPONENTS.md "Themes") */
+  --c-onyx-4: #0a0a0b;
+  --c-onyx-6: #0f0f10;
+  --c-onyx-9: #151517;
+  --c-onyx-10: #18181b;
+  --c-onyx-11: #1a1a1d;
+  --c-onyx-11-b: #1b1b1e;
+  --c-onyx-14: #222226;
+  --c-onyx-15: #232327;
+  --c-onyx-19: #2e2e33;
+  --c-onyx-45: #6e6e76;
+  --c-onyx-57: #8e8e96;
+  --c-onyx-65: #a1a1a8;
+  --c-onyx-84: #d4d4d8;
+  --c-onyx-93: #ededef;
+  --c-black-a66: rgba(0, 0, 0, 0.66);
+
+  /* Graphite: the Graphite theme, light-theme ink */
   --c-graphite-7: #0f1013;
   --c-graphite-10: #17191d;
   --c-graphite-13: #1d2026;
@@ -49,6 +66,10 @@
   --c-coral-18: #3a2520;
   --c-coral-selection: #f9c9bb;
   --c-coral-selection-dark: #6b2e20;
+  --c-coral-68: #fa7e62;
+  --c-coral-56: #e25a3c;
+  --c-coral-12: #2b1712;
+  --c-coral-19: #4a2118;
 
   /* Saffron: needs you, question, warning */
   --c-saffron-57: #f7b52c;
@@ -58,6 +79,7 @@
   --c-saffron-96: #fef8ea;
   --c-saffron-68: #e9c873;
   --c-saffron-17: #3a311c;
+  --c-saffron-12: #2a2312;
   --c-saffron-57-a09: rgba(247, 181, 44, 0.09);
   --c-saffron-57-a16: rgba(247, 181, 44, 0.16);
   --c-saffron-57-a35: rgba(247, 181, 44, 0.35);
@@ -68,6 +90,8 @@
   --c-jade-89: #d5f1e8;
   --c-jade-74: #9fdcc8;
   --c-jade-15: #17332b;
+  --c-jade-11: #10261f;
+  --c-jade-34: #1c9474;
   --c-jade-42-a34: rgba(34, 180, 141, 0.34);
 
   /* Sky: mentions, links, info */
@@ -77,6 +101,7 @@
   --c-sky-93: #dceafd;
   --c-sky-81: #a9c8f5;
   --c-sky-18: #1b2a40;
+  --c-sky-13: #121e30;
   --c-sky-59-a34: rgba(62, 142, 240, 0.34);
 
   /* Danger */
@@ -86,13 +111,13 @@
   --c-red-text: #b42318;
   --c-red-94: #fde7e4;
   --c-red-18: #3a2224;
+  --c-red-13: #2c1618;
 
-  /* Text-safe shades for the other accent choices (architectural.css "Accent Color Engine").
-     Thor QA finding 1: each accent gets a shade that is >= 4.5:1 on every resting surface. */
-  --c-emerald-text: #0f7549;
-  --c-amber-text: #a54c08;
-  --c-blue-text-dark: #5895f7;
-  --c-rose-text-dark: #f6647d;
+  /* Rose: the "Rose" accent choice. The other choices reuse jade, sky, saffron and graphite.
+     -text = text-safe on Light surfaces, -70 = text-safe on Black and Graphite (>= 4.5:1). */
+  --c-rose-59: #e5484d;
+  --c-rose-70: #f47376;
+  --c-rose-text: #b8282e;
 
   /* Neutral alphas */
   --c-black-a14: oklch(0 0 0 / 0.14);
@@ -100,6 +125,12 @@
   --c-black-a48: rgba(0, 0, 0, 0.48);
   --c-black-a68: rgba(0, 0, 0, 0.68);
   --c-black-a52: rgba(0, 0, 0, 0.52);
+  --c-black-a35: rgba(0, 0, 0, 0.35);
+  --c-black-a50: rgba(0, 0, 0, 0.5);
+  --c-black-a55: rgba(0, 0, 0, 0.55);
+  --c-black-a70: rgba(0, 0, 0, 0.7);
+  --c-black-a80: rgba(0, 0, 0, 0.8);
+  --c-black-a90: rgba(0, 0, 0, 0.9);
   --c-slate-11-a07: rgba(15, 23, 42, 0.07);
   --c-slate-11-a08: rgba(15, 23, 42, 0.08);
   --c-slate-11-a10: rgba(15, 23, 42, 0.1);
@@ -110,6 +141,7 @@
   --c-white: #ffffff;
   /* Windows 11 caption close hover (platform colour, same in every theme). */
   --c-caption-close: #c42b1c;
+  --c-white-a06: rgba(255, 255, 255, 0.06);
   --c-white-a08-b: rgba(255, 255, 255, 0.08);
   --c-white-a09: rgba(255, 255, 255, 0.09);
   --c-white-a10: rgba(255, 255, 255, 0.1);

@@ -1,74 +1,26 @@
 import { avatar, esc, icon } from "./visuals.js";
+import { readingSize, readingSizeOptions } from "./reader.js";
 
 export const SETTINGS_KEY = "century-settings-v1";
 const APPEARANCE_KEY = "century-appearance-v2";
 
-export const UI_TEMPLATES = [
-  {
-    id: "signal-paper",
-    name: "Signal Paper",
-    tag: "Research Ledger",
-    summary: "Warm paper, one signal orange, braced mono labels, hairline rules and square corners.",
-    summaryTh: "กระดาษโทนอุ่น สีส้มสัญญาณหนึ่งสี ป้ายกำกับ Mono ในวงเล็บปีกกา เส้นบางและมุมเหลี่ยม",
-    previewKind: "signal",
-  },
-  {
-    id: "solid-glass",
-    name: "Solid Glass",
-    tag: "DeepLethe Console",
-    summary: "Neutral smoky glass panes with a crisp 1px top rim light and recessed active trays.",
-    summaryTh: "กระจกทึบแสงโทน Neutral Smoky พร้อมเส้นแสงสะท้อนขอบบน 1px และถาดเซาะร่องลึก",
-    previewKind: "glass",
-  },
-  {
-    id: "split-technical",
-    name: "Technical Blueprint",
-    tag: "Architectural CAD Grid",
-    summary: "55/45 engineering blueprint layout, sharp 2px corners, corner brackets, and monospace metrics.",
-    summaryTh: "ตารางวิศวกรรมพิมพ์เขียว 55/45 ขอบเหลี่ยมคม 2px หมุดมุม L-Bracket และตัวเลข Monospace",
-    previewKind: "technical",
-  },
-  {
-    id: "warm-paper",
-    name: "Warm Paper & Espresso",
-    tag: "Editorial Ledger",
-    summary: "Warm archival stone parchment with deep espresso ink for effortless all-day readability.",
-    summaryTh: "โทนกระดาษปอนด์อบอุ่นและหมึกสีเข้มคมชัดระดับสิ่งพิมพ์ อ่านสบายตาตลอดวัน",
-    previewKind: "paper",
-  },
-  {
-    id: "molded-instrument",
-    name: "Tactile Instrument",
-    tag: "Hardware Console",
-    summary: "Molded beveled hardware plates, recessed digital telemetry wells, and high-contrast LEDs.",
-    summaryTh: "แผงควบคุมฮาร์ดแวร์มีมิติปุ่มกดจริง พร้อมหน้าจอแสดงผลเซาะร่องลึกและไฟสถานะ LED",
-    previewKind: "instrument",
-  },
-  {
-    id: "minimal-list",
-    name: "Minimal Linear",
-    tag: "Pure Directory",
-    summary: "Zero-card flat typography with thin horizontal hairline dividers inspired by Linear and Zed.",
-    summaryTh: "ตัดกรอบการ์ดทิ้งทั้งหมด เหลือเพียงเส้นคั่นแนวนอนบางเฉียบและ Typography สไตล์ Linear",
-    previewKind: "minimal",
-  },
-  {
-    id: "carbon-orange",
-    name: "Carbon Studio",
-    tag: "Classic Workbench",
-    summary: "Century's classic high-contrast carbon slate with warm orange focal accents.",
-    summaryTh: "โทนคาร์บอนมาตรฐานของ Century คมชัด สมดุล พร้อมไฮไลต์สีส้มอบอุ่น",
-    previewKind: "carbon",
-  },
+// Theme choices. "dark" is Black, the default; "system" follows the OS (dark -> Black).
+// The seven app templates were retired in rework R2 (ui/appearance.js migrates a saved one).
+export const THEME_MODES = ["dark", "graphite", "light", "system"];
+export const THEMES = [
+  { id: "dark", name: "Black" },
+  { id: "graphite", name: "Graphite" },
+  { id: "light", name: "Light" },
 ];
 
+// Ids are the saved values from before R2; names and swatches follow the Table palette.
 export const ACCENT_COLORS = [
-  { id: "orange", name: "Century Orange", hex: "#ff8c38", lightHex: "#d45d22" },
-  { id: "emerald", name: "Signal Emerald", hex: "#10b981", lightHex: "#0f764a" },
-  { id: "blue", name: "Royal Cobalt", hex: "#3b82f6", lightHex: "#1d4ed8" },
-  { id: "amber", name: "Amber Gold", hex: "#f59e0b", lightHex: "#b45309" },
-  { id: "rose", name: "Crimson Rose", hex: "#f43f5e", lightHex: "#be123c" },
-  { id: "mono", name: "Monochrome Ink", hex: "#e2e8f0", lightHex: "#1e293b" },
+  { id: "orange", name: "Coral", hex: "#f86a4b", lightHex: "#f86a4b" },
+  { id: "emerald", name: "Jade", hex: "#22b48d", lightHex: "#22b48d" },
+  { id: "blue", name: "Sky", hex: "#3e8ef0", lightHex: "#3e8ef0" },
+  { id: "amber", name: "Saffron", hex: "#f7b52c", lightHex: "#f7b52c" },
+  { id: "rose", name: "Rose", hex: "#e5484d", lightHex: "#e5484d" },
+  { id: "mono", name: "Ink", hex: "#b2b0aa", lightHex: "#1d2026" },
 ];
 
 const DEFAULTS = {
@@ -76,10 +28,10 @@ const DEFAULTS = {
   userRole: typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "") ? "Local Studio · This Mac" : "Local Studio · This PC",
   language: "en",
   themeMode: "dark",
-  uiTemplate: "solid-glass",
   accentColor: "orange",
   contrastMode: "high",
-  uiDensity: "default",
+  uiDensity: "compact",
+  appearanceVersion: 3,
   autoInstallSkill: true,
   quotaAlertThreshold: 20,
   defaultProvider: "Codex",
@@ -93,17 +45,17 @@ export function readSettings() {
   let appearance = parsed.themeMode;
   try {
     const savedApp = localStorage.getItem(APPEARANCE_KEY);
-    if (["dark", "light", "system"].includes(savedApp)) appearance = savedApp;
+    if (THEME_MODES.includes(savedApp)) appearance = savedApp;
   } catch {}
   return {
     userName: typeof parsed.userName === "string" && parsed.userName.trim() ? parsed.userName.trim().slice(0, 40) : DEFAULTS.userName,
     userRole: typeof parsed.userRole === "string" && parsed.userRole.trim() ? parsed.userRole.trim().slice(0, 50) : DEFAULTS.userRole,
     language: ["en", "th"].includes(parsed.language) ? parsed.language : DEFAULTS.language,
-    themeMode: ["dark", "light", "system"].includes(appearance) ? appearance : DEFAULTS.themeMode,
-    uiTemplate: UI_TEMPLATES.some((t) => t.id === parsed.uiTemplate) ? parsed.uiTemplate : DEFAULTS.uiTemplate,
+    themeMode: THEME_MODES.includes(appearance) ? appearance : DEFAULTS.themeMode,
     accentColor: ACCENT_COLORS.some((c) => c.id === parsed.accentColor) ? parsed.accentColor : DEFAULTS.accentColor,
     contrastMode: ["high", "standard"].includes(parsed.contrastMode) ? parsed.contrastMode : DEFAULTS.contrastMode,
     uiDensity: ["compact", "default", "comfortable"].includes(parsed.uiDensity) ? parsed.uiDensity : DEFAULTS.uiDensity,
+    appearanceVersion: DEFAULTS.appearanceVersion,
     autoInstallSkill: typeof parsed.autoInstallSkill === "boolean" ? parsed.autoInstallSkill : DEFAULTS.autoInstallSkill,
     quotaAlertThreshold: [10, 15, 20, 25, 30].includes(Number(parsed.quotaAlertThreshold))
       ? Number(parsed.quotaAlertThreshold)
@@ -119,7 +71,7 @@ export function saveSettings(patch = {}) {
   const next = { ...current, ...patch };
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
-    if (patch.themeMode && ["dark", "light", "system"].includes(patch.themeMode)) {
+    if (patch.themeMode && THEME_MODES.includes(patch.themeMode)) {
       localStorage.setItem(APPEARANCE_KEY, patch.themeMode);
     }
   } catch {}
@@ -134,6 +86,14 @@ export function resetSettings() {
   return { ...DEFAULTS };
 }
 
+export function resolvedThemeOf(mode, systemDark = true) {
+  return mode === "system" ? (systemDark ? "dark" : "light") : mode;
+}
+
+function themeLabel(mode) {
+  return mode === "system" ? "System" : (THEMES.find((t) => t.id === mode) || THEMES[0]).name;
+}
+
 export function applySettingsToDom(state, customSettings = null) {
   const cfg = customSettings || readSettings();
   const root = document.documentElement;
@@ -144,20 +104,18 @@ export function applySettingsToDom(state, customSettings = null) {
     picker.dispatchEvent(new Event("change", { bubbles: true }));
   } else {
     const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)")?.matches ?? true;
-    const resolvedTheme = cfg.themeMode === "system" ? (systemDark ? "dark" : "light") : cfg.themeMode;
+    const resolvedTheme = resolvedThemeOf(cfg.themeMode, systemDark);
     if (root.dataset.theme !== resolvedTheme) {
       root.dataset.theme = resolvedTheme;
     }
   }
 
-  root.dataset.uiTemplate = cfg.uiTemplate;
   root.dataset.accentColor = cfg.accentColor;
   root.dataset.contrastMode = cfg.contrastMode;
   root.dataset.uiDensity = cfg.uiDensity;
 
   if (state) {
     state.settings = cfg;
-    state.onboardVariant = cfg.uiTemplate;
     state.quotaAlertThreshold = cfg.quotaAlertThreshold;
     state.autoInstallSkill = cfg.autoInstallSkill;
     state.defaultProvider = cfg.defaultProvider;
@@ -175,8 +133,7 @@ function userInitials(name = "") {
 export function renderRailProfile(state) {
   const cfg = state?.settings || readSettings();
   const isCurrent = state?.view === "settings";
-  const tpl = UI_TEMPLATES.find((t) => t.id === cfg.uiTemplate) || UI_TEMPLATES[0];
-  const modeText = cfg.themeMode === "light" ? "Light" : cfg.themeMode === "system" ? "Auto" : "Dark";
+  const modeText = themeLabel(cfg.themeMode);
   const initials = userInitials(cfg.userName);
 
   return `<button type="button" class="rail-profile-btn ${isCurrent ? "current" : ""}" data-act="nav" data-view="settings" ${isCurrent ? 'aria-current="page"' : ""} title="Settings &amp; Appearance (${esc(cfg.userName)})">
@@ -186,96 +143,16 @@ export function renderRailProfile(state) {
     </span>
     <span class="rail-profile-copy">
       <strong>${esc(cfg.userName)}</strong>
-      <small>${esc(modeText)} · ${esc(tpl.name)}</small>
+      <small>${esc(modeText)}</small>
     </span>
     <span class="rail-profile-gear" aria-hidden="true">${icon("settings", 16)}</span>
   </button>`;
-}
-
-function renderTemplateMiniPreview(kind) {
-  if (kind === "glass") {
-    return `<div class="tp-mini tp-mini-glass" aria-hidden="true">
-      <div class="tp-mini-rail"><i></i><i></i><i></i></div>
-      <div class="tp-mini-main">
-        <div class="tp-mini-rim-card"><span class="tp-dot"></span><div class="tp-lines"><b></b><s></s></div><span class="tp-cta-white"></span></div>
-        <div class="tp-mini-grid"><div></div><div></div><div></div></div>
-      </div>
-    </div>`;
-  }
-  if (kind === "technical") {
-    return `<div class="tp-mini tp-mini-technical" aria-hidden="true">
-      <div class="tp-mini-rail"><i></i><i></i><i></i></div>
-      <div class="tp-mini-main">
-        <div class="tp-mini-blueprint">
-          <div class="tp-bp-left"><b>01</b><s></s><s></s></div>
-          <div class="tp-bp-right"><b>942M</b><s></s><s></s></div>
-        </div>
-      </div>
-    </div>`;
-  }
-  if (kind === "paper") {
-    return `<div class="tp-mini tp-mini-paper" aria-hidden="true">
-      <div class="tp-mini-rail"><i></i><i></i><i></i></div>
-      <div class="tp-mini-main">
-        <div class="tp-paper-sheet">
-          <div class="tp-paper-copy"><b></b><s></s><span class="tp-cta-terra"></span></div>
-          <div class="tp-paper-card"><i></i><i></i><i></i></div>
-        </div>
-      </div>
-    </div>`;
-  }
-  if (kind === "signal") {
-    return `<div class="tp-mini tp-mini-signal" aria-hidden="true">
-      <div class="tp-mini-rail"><i></i><i></i><i></i></div>
-      <div class="tp-mini-main">
-        <div class="tp-signal-copy"><em>{ }</em><b></b><b></b><s></s><span></span></div>
-        <pre class="tp-signal-field">.:=+*#%@
-:=+*#%@@
-=+*#%@%#
-+*#  .:=
-*#%  :=+
-=+*#%@%#
-.:=+*#%@</pre>
-      </div>
-    </div>`;
-  }
-  if (kind === "instrument") {
-    return `<div class="tp-mini tp-mini-instrument" aria-hidden="true">
-      <div class="tp-mini-rail"><i></i><i></i><i></i></div>
-      <div class="tp-mini-main">
-        <div class="tp-inst-plate">
-          <div class="tp-inst-well"><b>942.6M</b><b>$178</b></div>
-          <div class="tp-inst-bays"><i></i><i></i><i></i></div>
-        </div>
-      </div>
-    </div>`;
-  }
-  if (kind === "minimal") {
-    return `<div class="tp-mini tp-mini-minimal" aria-hidden="true">
-      <div class="tp-mini-rail"><i></i><i></i><i></i></div>
-      <div class="tp-mini-main">
-        <div class="tp-min-rows">
-          <div><b></b><span></span></div>
-          <div><b></b><span></span></div>
-          <div><b></b><span></span></div>
-        </div>
-      </div>
-    </div>`;
-  }
-  return `<div class="tp-mini tp-mini-carbon" aria-hidden="true">
-    <div class="tp-mini-rail"><i></i><i></i><i></i></div>
-    <div class="tp-mini-main">
-      <div class="tp-carbon-hero"><b></b><s></s></div>
-      <div class="tp-mini-grid"><div></div><div></div><div></div></div>
-    </div>
-  </div>`;
 }
 
 export function settingsPage(state) {
   const cfg = state.settings || readSettings();
   const th = cfg.language === "th";
   const activeTheme = document.documentElement.dataset.theme || "dark";
-  const currentTemplate = UI_TEMPLATES.find((t) => t.id === cfg.uiTemplate) || UI_TEMPLATES[0];
   const initials = userInitials(cfg.userName);
 
   const namePresets = ["You", "Operator", "Lead", "Dev"].map((preset) => {
@@ -283,113 +160,30 @@ export function settingsPage(state) {
     return `<button type="button" class="st-name-chip ${active ? "is-active" : ""}" data-act="set-user-name-preset" data-id="${esc(preset)}">${esc(preset)}</button>`;
   }).join("");
 
-  const modeCards = [
-    {
-      id: "dark",
-      title: th ? "Dark Mode · ธีมมืด" : "Dark Mode",
-      desc: th ? "พื้นหลังเข้มความเปรียบต่างสูง ลดแสงสะท้อนเวลาทำงานยาวๆ" : "High-contrast dark surfaces engineered for long multi-agent coding sessions.",
-      iconName: "moon",
-      previewCls: "mode-prev-dark",
-    },
-    {
-      id: "light",
-      title: th ? "Light Mode · ธีมสว่าง" : "Light Mode",
-      desc: th ? "พื้นหลังสว่างโทนกระดาษ ตัวอักษรหมึกเข้มคมชัด อ่านง่ายในห้องสว่าง" : "Crisp daylight studio surfaces with deep ink contrast for bright rooms.",
-      iconName: "sun",
-      previewCls: "mode-prev-light",
-    },
-    {
-      id: "system",
-      title: th ? "System · ตามระบบปฏิบัติการ" : "System",
-      desc: th ? "สลับธีมมืดและธีมสว่างอัตโนมัติตามระบบปฏิบัติการ" : "Automatically follows your system dark and light appearance setting.",
-      iconName: "monitor",
-      previewCls: "mode-prev-system",
-    },
-  ]
-    .map((m) => {
-      const active = cfg.themeMode === m.id;
-      return `<button type="button" class="st-mode-card ${active ? "is-active" : ""}" data-act="set-theme-mode" data-id="${esc(m.id)}" aria-pressed="${active}">
-        <div class="st-mode-preview ${m.previewCls}" aria-hidden="true">
-          <div class="st-mp-window">
-            <div class="st-mp-rail"><i></i><i></i></div>
-            <div class="st-mp-body"><b></b><s></s><i></i></div>
-          </div>
-        </div>
-        <div class="st-mode-info">
-          <div class="st-mode-title-row">
-            <span class="st-mode-title">${icon(m.iconName, 15)}<strong>${esc(m.title)}</strong></span>
-            ${active ? `<span class="st-active-pill">${icon("check", 12)}Active</span>` : `<span class="st-select-hint">Select</span>`}
-          </div>
-          <p>${esc(m.desc)}</p>
-        </div>
-      </button>`;
-    })
-    .join("");
-
-  const templateCards = UI_TEMPLATES.map((tpl, idx) => {
-    const active = cfg.uiTemplate === tpl.id;
-    return `<button type="button" class="st-tpl-card ${active ? "is-active" : ""}" data-act="set-ui-template" data-id="${esc(tpl.id)}" aria-pressed="${active}">
-      <div class="st-tpl-preview-wrap">
-        ${renderTemplateMiniPreview(tpl.previewKind)}
-        <span class="st-tpl-index">0${idx + 1}</span>
-        ${active ? `<span class="st-tpl-badge">${icon("check", 12)}${th ? "ใช้งานอยู่" : "Active"}</span>` : ""}
-      </div>
-      <div class="st-tpl-body">
-        <div class="st-tpl-head">
-          <strong>${esc(tpl.name)}</strong>
-          <small>${esc(tpl.tag)}</small>
-        </div>
-        <p>${esc(th ? tpl.summaryTh : tpl.summary)}</p>
-      </div>
+  const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)")?.matches ?? true;
+  const following = cfg.themeMode === "system";
+  const shownTheme = resolvedThemeOf(cfg.themeMode, systemDark);
+  const themeCards = THEMES.map((t) => {
+    const on = shownTheme === t.id;
+    return `<button type="button" class="ap-theme ${on ? "is-on" : ""}" data-act="set-theme-mode" data-id="${esc(t.id)}" aria-pressed="${on}">
+      <span class="ap-theme-preview" data-preview="${esc(t.id)}" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="ap-theme-label"><span class="ap-radio" aria-hidden="true"></span><b>${esc(t.name)}</b>${t.id === "dark" ? `<small>${th ? "ค่าเริ่มต้น" : "Default"}</small>` : ""}</span>
     </button>`;
   }).join("");
 
   const accentSwatches = ACCENT_COLORS.map((acc) => {
-    const active = cfg.accentColor === acc.id;
+    const on = cfg.accentColor === acc.id;
     const color = activeTheme === "light" ? acc.lightHex : acc.hex;
-    return `<button type="button" class="st-accent-pill ${active ? "is-active" : ""}" data-act="set-accent-color" data-id="${esc(acc.id)}" aria-pressed="${active}">
-      <span class="st-accent-dot" style="background:${esc(color)}"></span>
-      <span>${esc(acc.name)}</span>
-      ${active ? icon("check", 13) : ""}
-    </button>`;
+    const label = acc.id === "orange" ? `${acc.name} (${th ? "ค่าเริ่มต้น" : "default"})` : acc.name;
+    return `<button type="button" class="ap-swatch ${on ? "is-on" : ""}" data-act="set-accent-color" data-id="${esc(acc.id)}" aria-pressed="${on}" aria-label="${esc(label)}" title="${esc(label)}" style="--swatch:${esc(color)}"></button>`;
   }).join("");
 
-  const contrastButtons = [
-    {
-      id: "high",
-      label: th ? "High Contrast · คมชัดพิเศษ" : "High Contrast (Recommended)",
-      sub: th ? "เร่งความชัดของตัวอักษรรอง เส้นขอบ และป้ายสถานะ ไม่ให้สีจืดจาง" : "Boosts secondary text, dividers, and badges for razor-sharp readability.",
-    },
-    {
-      id: "standard",
-      label: th ? "Standard · มาตรฐาน" : "Standard",
-      sub: th ? "ความเปรียบต่างระดับปกติสำหรับหน้าจอทั่วไป" : "Balanced everyday contrast across panels and text.",
-    },
-  ]
-    .map((c) => {
-      const active = cfg.contrastMode === c.id;
-      return `<button type="button" class="st-choice-card ${active ? "is-active" : ""}" data-act="set-contrast-mode" data-id="${esc(c.id)}" aria-pressed="${active}">
-        <div class="st-choice-head">
-          <strong>${esc(c.label)}</strong>
-          ${active ? `<span class="st-active-pill">${icon("check", 12)}Active</span>` : ""}
-        </div>
-        <small>${esc(c.sub)}</small>
-      </button>`;
-    })
-    .join("");
-
-  const densityButtons = [
-    { id: "compact", label: "Compact (15px)", size: 15 },
-    { id: "default", label: "Default (16px)", size: 16 },
-    { id: "comfortable", label: "Comfortable (18px)", size: 18 },
-  ]
-    .map((d) => {
-      const active = cfg.uiDensity === d.id;
-      return `<button type="button" class="st-seg-btn ${active ? "is-active" : ""}" data-act="set-ui-density" data-id="${esc(d.id)}" data-size="${d.size}" aria-pressed="${active}">
-        ${esc(d.label)}
-      </button>`;
-    })
-    .join("");
+  const seg = (act, current, items) => `<span class="ap-seg" role="group">${items.map(([id, label]) =>
+    `<button type="button" class="${current === id ? "is-on" : ""}" data-act="${act}" data-id="${esc(id)}" aria-pressed="${current === id}">${esc(label)}</button>`).join("")}</span>`;
+  const contrastSeg = seg("set-contrast-mode", cfg.contrastMode, [["high", th ? "สูง" : "High"], ["standard", th ? "มาตรฐาน" : "Standard"]]);
+  const densitySeg = seg("set-ui-density", cfg.uiDensity, [["compact", th ? "กะทัดรัด" : "Compact"], ["default", th ? "ปกติ" : "Default"], ["comfortable", th ? "โปร่ง" : "Comfortable"]]);
+  const textSize = `<select class="ap-select" data-change="reader-size" aria-label="${th ? "ขนาดตัวอักษรข้อความ" : "Message text size"}">${readingSizeOptions(readingSize(state.readerSize))}</select>`;
+  const row = (title, sub, control) => `<div class="ap-row"><div class="ap-row-text"><b>${title}</b><small>${sub}</small></div>${control}</div>`;
 
   const thresholdButtons = [10, 15, 20, 25, 30]
     .map((pct) => {
@@ -415,11 +209,11 @@ export function settingsPage(state) {
     <header class="st-hero">
       <div class="st-hero-copy">
         <div class="st-eyebrow">${icon("settings", 13)}<span>SETTINGS &amp; APPEARANCE</span></div>
-        <h1>${th ? "โปรไฟล์ ธีมมืด/สว่าง และเทมเพลตของแอป" : "Profile, Theme Mode &amp; App Templates"}</h1>
-        <p>${th ? "ตั้งค่าชื่อโปรไฟล์มุมซ้ายล่าง สลับธีมมืด/ธีมสว่าง เลือกสไตล์เทมเพลตของทั้งแอป ปรับขนาดฟอนต์ และตั้งค่าระบบทีม AI" : "Customize your local profile, switch Dark or Light mode, choose a whole-app design template, and configure AI workspace preferences."}</p>
+        <h1>${th ? "โปรไฟล์ ธีม และการตั้งค่า" : "Profile, Appearance &amp; Preferences"}</h1>
+        <p>${th ? "ตั้งค่าชื่อโปรไฟล์ เลือกธีม Black, Graphite หรือ Light สีเน้น ความคมชัด ความหนาแน่น และตั้งค่าระบบทีม AI" : "Your local profile, theme (Black, Graphite or Light), accent, contrast and density, and AI workspace preferences."}</p>
       </div>
       <div class="st-hero-actions">
-        <button type="button" class="button primary" data-act="preview-template-desk">${icon("chat", 15)}<span>${th ? `กลับไปหน้า Desk (${esc(currentTemplate.name)})` : `Back to Desk (${esc(currentTemplate.name)})`}</span></button>
+        <button type="button" class="button primary" data-act="preview-template-desk">${icon("chat", 15)}<span>${th ? "กลับไปหน้า Desk" : "Back to Desk"}</span></button>
         <button type="button" class="button" data-act="reset-all-settings">${icon("refresh", 14)}<span>${th ? "คืนค่าเริ่มต้น" : "Reset defaults"}</span></button>
       </div>
     </header>
@@ -430,7 +224,7 @@ export function settingsPage(state) {
         <div class="st-profile-meta">
           <span class="st-sec-num">${th ? "LOCAL OPERATOR PROFILE · โปรไฟล์มุมซ้ายล่าง" : "LOCAL OPERATOR PROFILE"}</span>
           <strong>${esc(cfg.userName)}</strong>
-          <small>${esc(cfg.userRole)} · ${cfg.themeMode === "light" ? "Light Mode" : cfg.themeMode === "system" ? "System Mode" : "Dark Mode"} · ${esc(currentTemplate.name)}</small>
+          <small>${esc(cfg.userRole)} · ${esc(themeLabel(cfg.themeMode))}</small>
         </div>
       </div>
       <div class="st-profile-controls">
@@ -451,70 +245,28 @@ export function settingsPage(state) {
       </div>
     </section>
 
-    <section class="st-section" aria-labelledby="st-sec-mode">
+    <section class="st-section ap-section" aria-labelledby="st-sec-appearance">
       <div class="st-sec-head">
         <div>
-          <span class="st-sec-num">01 / COLOR MODE</span>
-          <h2 id="st-sec-mode">${th ? "Theme Mode · ธีมมืด / ธีมสว่าง / ตามระบบ" : "Theme Mode"}</h2>
-          <p>${th ? "เปลี่ยนโหมดสีหลักทั้งแอปพลิเคชัน ตั้งแต่ Sidebar, Topbar, Desk, Task Board และ Quotas ทันที" : "Applies across the entire application — sidebar, topbar, Desk, Task Board, Sessions, and Quotas."}</p>
+          <h2 id="st-sec-appearance">${th ? "รูปลักษณ์" : "Appearance"}</h2>
+          <p>${th ? "Black เป็นค่าเริ่มต้น Graphite เป็นธีมมืดที่นุ่มกว่า ส่วน Light ใช้โทนกระดาษอุ่น" : "Black is the default. Graphite is a softer dark; Light keeps warm paper."}</p>
         </div>
       </div>
-      <div class="st-mode-grid">
-        ${modeCards}
-      </div>
-    </section>
-
-    <section class="st-section" aria-labelledby="st-sec-tpl">
-      <div class="st-sec-head">
-        <div>
-          <span class="st-sec-num">02 / UI TEMPLATE &amp; STYLE PRESET</span>
-          <h2 id="st-sec-tpl">${th ? `Choose App Template · เลือกเทมเพลตดีไซน์ (${UI_TEMPLATES.length} แบบ)` : `Choose App Template (${UI_TEMPLATES.length} Styles)`}</h2>
-          <p>${th ? "คลิกเลือกสไตล์ที่ชอบเพื่อเปลี่ยนพื้นผิว กรอบการ์ด มุมโค้ง และเลย์เอาต์หน้า Desk ทันที (รองรับทั้งธีมมืดและธีมสว่าง)" : "Transforms surface materiality, borders, corner radius, and Desk layout across both Dark and Light modes."}</p>
+      <div class="ap-group">
+        <h3 class="ap-group-title">${th ? "ธีม" : "Theme"}</h3>
+        <div class="ap-themes">${themeCards}</div>
+        <div class="ap-card">
+          ${row(th ? "ตามรูปลักษณ์ของระบบ" : "Follow system appearance", th ? "ใช้ Light ตอนระบบสว่าง และ Black ตอนระบบมืด" : "Uses Light when your system is light and Black when it is dark",
+            `<button type="button" class="ap-switch ${following ? "is-on" : ""}" role="switch" aria-checked="${following}" aria-label="${th ? "ตามรูปลักษณ์ของระบบ" : "Follow system appearance"}" data-act="set-theme-mode" data-id="${following ? esc(shownTheme) : "system"}"></button>`)}
         </div>
       </div>
-      <div class="st-tpl-grid">
-        ${templateCards}
-      </div>
-    </section>
-
-    <section class="st-section" aria-labelledby="st-sec-visual">
-      <div class="st-sec-head">
-        <div>
-          <span class="st-sec-num">03 / ACCENT, CONTRAST &amp; FONT SIZE</span>
-          <h2 id="st-sec-visual">${th ? "สีหลัก ความคมชัด และขนาดตัวอักษร" : "Accent Color, Contrast &amp; Font Size"}</h2>
-          <p>${th ? "ปรับสีไฮไลต์ ความคมชัดของตัวอักษร และขนาดฟอนต์ของทุกหน้าไว้ในที่เดียว" : "Fine-tune highlight color, text contrast boost, and global typography scale."}</p>
-        </div>
-      </div>
-
-      <div class="st-subgrid">
-        <div class="st-box">
-          <div class="st-box-head">
-            <strong>${th ? "Accent Color · สีเน้นของแอป" : "Accent Color"}</strong>
-            <small>${th ? "เปลี่ยนสีไฮไลต์หลัก ปุ่มสถานะ และกราฟทั้งแอป" : "Updates primary highlights, active borders, and usage charts."}</small>
-          </div>
-          <div class="st-accent-list">
-            ${accentSwatches}
-          </div>
-        </div>
-
-        <div class="st-box">
-          <div class="st-box-head">
-            <strong>${th ? "Text Contrast · ความคมชัดตัวอักษร" : "Text Contrast &amp; Legibility"}</strong>
-            <small>${th ? "โหมด High Contrast ช่วยให้ข้อความรองและเส้นตารางอ่านชัดขึ้น" : "High Contrast prevents faded secondary text and faint borders."}</small>
-          </div>
-          <div class="st-choice-stack">
-            ${contrastButtons}
-          </div>
-        </div>
-
-        <div class="st-box">
-          <div class="st-box-head">
-            <strong>${th ? "Font Size · ขนาดตัวอักษร" : "Font Size &amp; UI Scale"}</strong>
-            <small>${th ? "ปรับขนาดฟอนต์หลักที่ใช้ทั่วทั้งแอป" : "Adjust base reading and interface text size across all screens."}</small>
-          </div>
-          <div class="st-seg-row">
-            ${densityButtons}
-          </div>
+      <div class="ap-group">
+        <h3 class="ap-group-title">${th ? "สีเน้นและการแสดงผล" : "Accent"}</h3>
+        <div class="ap-card">
+          ${row(th ? "สีเน้น" : "Accent colour", th ? "การเลือก โฟกัส และตำแหน่งปัจจุบัน" : "Selection, focus and the current place", `<span class="ap-swatches" role="group" aria-label="${th ? "สีเน้น" : "Accent colour"}">${accentSwatches}</span>`)}
+          ${row(th ? "ความคมชัด" : "Contrast", th ? "สูง เพิ่มความคมชัดของข้อความและเส้น" : "High raises text and line contrast", contrastSeg)}
+          ${row(th ? "ความหนาแน่น" : "Density", th ? "ความสูงของแถวและปุ่ม" : "Row and control height", densitySeg)}
+          ${row(th ? "ขนาดตัวอักษรข้อความ" : "Message text size", th ? "บทสนทนาและหน้าอ่าน" : "Conversations and the reader", textSize)}
         </div>
       </div>
     </section>
@@ -522,7 +274,7 @@ export function settingsPage(state) {
     <section class="st-section" aria-labelledby="st-sec-ai">
       <div class="st-sec-head">
         <div>
-          <span class="st-sec-num">04 / AI TEAM &amp; QUOTA GUARD</span>
+          <span class="st-sec-num">AI TEAM &amp; QUOTA GUARD</span>
           <h2 id="st-sec-ai">${th ? "ระบบทีม AI และการแจ้งเตือนโควต้า" : "Collaboration, Board Skill &amp; Quota Alerts"}</h2>
           <p>${th ? "กำหนดค่าเริ่มต้นสำหรับการทำงานร่วมกันของ AI 6 ค่าย และเกณฑ์แจ้งเตือนโควต้า" : "Configure multi-agent skill installation, low-quota alerts, and default coding engine."}</p>
         </div>
@@ -569,7 +321,7 @@ export function settingsPage(state) {
     <section class="st-section" aria-labelledby="st-sec-relay">
       <div class="st-sec-head">
         <div>
-          <span class="st-sec-num">05 / CLOUD RELAY · CROSS-DEVICE TEAM</span>
+          <span class="st-sec-num">CLOUD RELAY · CROSS-DEVICE TEAM</span>
           <h2 id="st-sec-relay">${th ? "เซิร์ฟเวอร์กลางส่วนตัว (Cloudflare Workers)" : "Private Cloud Relay (Cloudflare Workers)"}</h2>
           <p>${th ? "เชื่อมต่อ Mac และ Windows PC ข้ามอินเทอร์เน็ตโดยไม่ต้องตั้งค่า openssl หรือรันสคริปต์ LAN ในเครื่อง" : "Sync Mac and Windows agent sessions across the internet without openssl certificates or local LAN gateways."}</p>
         </div>

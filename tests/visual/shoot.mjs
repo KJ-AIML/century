@@ -29,7 +29,12 @@ const CONCURRENCY = Number(opt("--jobs") || 4);
 
 // ---- the matrix (Thor's gate: docs/team/2026-12-09-thor-reply.md) ----
 const sizes = [{ width: 1360, height: 880 }, { width: 1040, height: 720 }, { width: 840, height: 570 }];
-const combos = [{ tag: "mac-dark", platform: "macos", theme: "dark" }, { tag: "win-light", platform: "windows", theme: "light" }];
+// Themes (rework R2): mac-dark is Black (the default dark), mac-graphite the second dark, win-light Light.
+const combos = [
+  { tag: "mac-dark", platform: "macos", theme: "dark", scheme: "dark" },
+  { tag: "mac-graphite", platform: "macos", theme: "graphite", scheme: "dark" },
+  { tag: "win-light", platform: "windows", theme: "light", scheme: "light" },
+];
 const space = (channel) => ({ view: "space", activeSpaceId: "sp1", activeSpaceChannelId: channel });
 const onboarding = (n) => [
   { click: '[data-act="open-space-onboard"]' },
@@ -59,6 +64,10 @@ const views = [
   { name: "needs-you-all", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: 'body[data-screen="inbox"]' }] },
   { name: "examples", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#server-rail .is-help' }, { wait: 'body[data-screen="examples"]' }] },
   { name: "settings", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }] },
+  // R2 themes: Settings > Appearance (scrolled into view by focusing the selected theme card), and
+  // the same panel after picking the Sky accent and Standard contrast.
+  { name: "settings-appearance", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }, { focus: ".ap-theme.is-on" }] },
+  { name: "settings-accent-contrast", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }, { click: '.ap-swatch[data-id="blue"]' }, { wait: '.ap-swatch.is-on[data-id="blue"]' }, { click: '.ap-seg [data-act="set-contrast-mode"][data-id="standard"]' }, { wait: 'html[data-contrast-mode="standard"]' }, { focus: ".ap-theme.is-on" }] },
   { name: "search", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '.topbar .search-trigger' }, { wait: "#modal[open] #search-box" }] },
   { name: "sidebar-hidden", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '.topbar .rail-toggle' }, { wait: "body.rail-hidden" }] },
   { name: "mac-fullscreen", kind: "local", view: { view: "desk", workspaceId: "ws1" }, fullscreen: true, onlyPlatform: "macos", steps: [{ wait: 'html[data-fullscreen="true"]' }] },
@@ -118,7 +127,7 @@ async function shoot(browser, port, job) {
   try {
     await page.send("Page.enable"); await page.send("Runtime.enable"); await page.send("Log.enable");
     await page.send("Emulation.setDeviceMetricsOverride", { width: job.size.width, height: job.size.height, deviceScaleFactor: 2, mobile: false });
-    await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: job.theme }, { name: "prefers-reduced-motion", value: "reduce" }] });
+    await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: job.scheme }, { name: "prefers-reduced-motion", value: "reduce" }] });
     await page.send("Emulation.setUserAgentOverride", { userAgent: job.platform === "windows" ? WIN_UA : MAC_UA, platform: job.platform === "windows" ? "Win32" : "MacIntel" });
     await page.send("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
     await page.send("Emulation.setLocaleOverride", { locale: "en-US" });
