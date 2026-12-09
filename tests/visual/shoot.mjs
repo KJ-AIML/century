@@ -66,8 +66,8 @@ const views = [
   { name: "settings", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }] },
   // R2 themes: Settings > Appearance (scrolled into view by focusing the selected theme card), and
   // the same panel after picking the Sky accent and Standard contrast.
-  { name: "settings-appearance", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }, { focus: ".ap-theme.is-on" }] },
-  { name: "settings-accent-contrast", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }, { click: '.ap-swatch[data-id="blue"]' }, { wait: '.ap-swatch.is-on[data-id="blue"]' }, { click: '.ap-seg [data-act="set-contrast-mode"][data-id="standard"]' }, { wait: 'html[data-contrast-mode="standard"]' }, { focus: ".ap-theme.is-on" }] },
+  { name: "settings-appearance", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }, { click: '.set-nav-item[data-id="appearance"]' }, { wait: "#settings-appearance" }, { focus: ".ap-theme.is-on" }] },
+  { name: "settings-accent-contrast", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }, { click: '.set-nav-item[data-id="appearance"]' }, { wait: "#settings-appearance" }, { click: '.ap-swatch[data-id="blue"]' }, { wait: '.ap-swatch.is-on[data-id="blue"]' }, { click: '.ap-seg [data-act="set-contrast-mode"][data-id="standard"]' }, { wait: 'html[data-contrast-mode="standard"]' }, { focus: ".ap-theme.is-on" }] },
   { name: "search", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '.topbar .search-trigger' }, { wait: "#modal[open] #search-box" }] },
   { name: "sidebar-hidden", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '.topbar .rail-toggle' }, { wait: "body.rail-hidden" }] },
   { name: "mac-fullscreen", kind: "local", view: { view: "desk", workspaceId: "ws1" }, fullscreen: true, onlyPlatform: "macos", steps: [{ wait: 'html[data-fullscreen="true"]' }] },
@@ -97,6 +97,8 @@ const views = [
   ].map(([name, click, wait]) => ({ name, kind: "space", widths: [1360, 840], view: space("c-board"), steps: [{ click }, { wait }] })),
   // R5 board: one component for Local and Space; drag between columns, keyboard move, undo, states.
   ...boardViews(),
+  // R10 Insights (Quotas / Costs / Tokens, quota chip + popover) and Settings pages.
+  ...insightsSettingsViews(),
   // R8 Home, Needs you, Sessions (rich fixture: fixtures.mjs richSnapshot).
   ...homeViews(),
   { name: "space-nav-general", kind: "space", widths: [1360, 840], view: space("c-board"), steps: [{ click: '.space-ch-btn[data-id="c-general"]' }, { wait: "#sheet[open]" }] },
@@ -123,6 +125,31 @@ const views = [
     ].map(([name, view, steps, keepFocus, widths]) => ({ name, kind: view.view === "space" ? "space" : "local", view, steps, keepFocus: Boolean(keepFocus), ...(widths ? { widths } : {}) }));
   })(),
 ];
+
+function insightsSettingsViews() {
+  const desk = { view: "desk", workspaceId: "ws1" };
+  const open = [{ click: '#nav [data-view="quotas"]' }, { wait: 'body[data-screen="quotas"] #page .ix-page' }];
+  const tab = (v) => [{ click: `#page .ix-page-tabs [data-view="${v}"]` }, { wait: `#page .ix-page[data-insight-view="${v}"]` }];
+  const ix = (name, insights, steps, extra = {}) => ({ name, kind: "local", widths: [1360, 840], view: desk, insights, steps: [...open, ...steps], ...extra });
+  const settings = (page) => [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"] #page .set' },
+    ...(page === "general" ? [] : [{ click: `.set-nav-item[data-id="${page}"]` }, { wait: `#settings-${page}` }])];
+  return [
+    ix("insights-quotas", "local", [{ wait: "#page .ix-live-card" }], { widths: [1360, 1040, 840] }),
+    ix("insights-costs", "local", [...tab("costs"), { wait: "#page .ix-kpis" }], { widths: [1360, 1040, 840] }),
+    ix("insights-tokens", "local", [...tab("tokens"), { wait: "#page .ix-heat-grid" }], { widths: [1360, 1040, 840] }),
+    ix("insights-costs-month-area", "local", [...tab("costs"), { click: '#page [data-act="insight-range"][data-id="month"]' }, { wait: '#page [data-act="insight-range"][data-id="month"][aria-pressed="true"]' }, { click: '#page [data-act="insight-chart"][data-id="area"]' }, { wait: "#page .ix-plot-area" }]),
+    ix("insights-bucket", "local", [...tab("costs"), { click: "#page .ix-bucket.is-current" }, { wait: '#page .ix-bucket[aria-pressed="true"]' }]),
+    ix("insights-export-menu", "local", [...tab("tokens"), { click: "#page .ix-menu > summary" }, { wait: "#page .ix-menu[open]" }]),
+    ix("insights-example", "local", [{ click: '#page [data-act="insight-source"][data-id="example"]' }, { wait: "#page .ix-note" }]),
+    ix("insights-project", "project", [{ wait: "#page .ix-account" }]),
+    ix("insights-card-details", "project", [{ click: '#page [data-act="insight-flip"][data-id="s1"]' }, { wait: '#page .ix-account[data-face="details"]' }]),
+    ix("insights-empty", "", [...tab("costs"), { wait: "#insights-empty" }]),
+    { name: "quota-popover", kind: "local", widths: [1360, 840], view: desk, insights: "local", steps: [{ wait: "#quota-strip .ix-chip-pct" }, { click: '#quota-strip [data-act="quota-menu"]' }, { wait: "#quota-popover:popover-open .ix-pop" }] },
+    ...["general", "appearance", "agents", "relay", "keyboard", "advanced", "about"].map((page) => ({ name: `settings-page-${page}`, kind: "local", widths: page === "appearance" || page === "general" ? [1360, 1040, 840] : [1360, 840], view: desk, steps: settings(page) })),
+    { name: "settings-done", kind: "local", widths: [1360], view: desk, steps: [{ click: '#nav [data-view="board"]' }, { wait: 'body[data-screen="board"]' }, ...settings("general"), { click: '#page [data-act="settings-done"]' }, { wait: 'body[data-screen="board"] #page .bd' }] },
+    { name: "settings-keyboard-focus", kind: "local", widths: [1360], keepFocus: true, view: desk, steps: [...settings("relay"), { focus: '#page .set-field input[name="url"]' }] },
+  ];
+}
 
 function homeViews() {
   const local = { view: "desk", workspaceId: "ws1", sessionId: "s1" };

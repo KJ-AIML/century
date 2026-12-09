@@ -24,13 +24,15 @@ const state={workspaceId:"a",insightNow:now,view:"quotas",data:{workspaces:[{id:
 ]}};
 const click=(action,id,extras={})=>handleInsightAction(state,{dataset:{act:"insight-"+action,id},...extras});
 const change=(name,value)=>handleInsightAction(state,{dataset:{change:"insight-"+name},value});
-const total=html=>html.match(/<div class="ix-total"><span>.*?<\/span><strong>(.*?)<\/strong>/)?.[1];
+const total=html=>html.match(/<div class="ix-kpi ix-total"><span>.*?<\/span><strong>(.*?)<\/strong>/)?.[1] ?? (/id="insights-empty"/.test(html)?"—":undefined);
 const store=new Map();
 globalThis.localStorage={getItem:key=>store.get(key)??null,setItem:(key,value)=>store.set(key,value)};
 
 const strip=quotaStrip(state);
 assert.match(strip,/quota-popover/);
 assert.match(strip,/5% left/);
+assert.match(strip,/1 window at or under 20%/);
+assert.match(strip,/class="ix-quota-trigger title-chip is-low"/);
 assert.doesNotMatch(strip,/Never expose|100% left|<trusted\?>/);
 assert.match(quotasPopover(state),/Window ended/);
 assert.match(quotasPopover(state),/This session has no quota report/);
@@ -40,40 +42,37 @@ assert.equal((html.match(/data-act="insight-reset"/g)||[]).length,1);
 assert.doesNotMatch(html,/Never expose/);
 assert.ok(!click("use-session","first"));
 assert.ok(!click("example-next","first"));
-assert.match(html,/class="ix-account-grid"/);
-assert.doesNotMatch(html,/class="ix-orbit-stage"|data-face="details"/);
-assert.ok(click("quota-view","map"));
-html=insightsPage(state);
-assert.equal((html.match(/class="ix-orbit-node /g)||[]).length,3);
-assert.match(html,/lowest remaining window 5%/);
+assert.match(html,/class="ix-card-grid ix-account-grid"/);
+assert.doesNotMatch(html,/ix-orbit|Account map|data-act="insight-quota-view"|data-face="details"/, "the orbit map is retired; cards replace it");
+assert.ok(!click("quota-view","map"), "the old map toggle is gone");
+assert.match(html,/Low quota: 1 window at or under 20%/);
+assert.match(html,/role="meter"[^>]*aria-valuenow="5" aria-label="Weekly, 5% left"/);
+assert.match(html,/data-act="settings-page" data-id="agents"/);
 assert.ok(!click("account","foreign"));assert.ok(!click("flip","foreign"));assert.ok(!click("reset","bogus"));
 assert.ok(click("flip","first"));
 html=insightsPage(state);assert.match(html,/data-face="details"/);assert.match(html,/Window length<\/dt><dd>7 days/);
 assert.match(html,/Last reported use<\/dt><dd>95%/);assert.doesNotMatch(html,/100% left/);
 assert.ok(click("account","other"));html=insightsPage(state);
-assert.match(html,/Peer local, current allowance unavailable/);
+assert.match(html,/ix-account is-linked" data-face="overview" data-account="other"/);
 assert.match(html,/data-account="other"><button[^>]*aria-pressed="true"/);
 assert.match(html,/Peer local<\/strong> · No reset time reported/);
 assert.ok(click("flip","other"));assert.match(insightsPage(state),/Connection<\/dt><dd>Linked/);
 assert.ok(click("reset",JSON.stringify(["first",0,now+48*hour])));
 assert.equal(insightPreferences(state).selectedAccount,"first");
-assert.ok(click("reset-row","first"));assert.match(insightsPage(state),/lowest remaining window 5%/);
-assert.ok(click("flip","first"));assert.match(insightsPage(state),/data-face="overview"/);
+assert.ok(click("reset-row","first"));assert.match(insightsPage(state),/Weekly resets/);
+assert.ok(click("flip","first"));assert.match(insightsPage(state),/data-account="first"[^]*?data-face|data-face="overview" data-account="first"/);
 const many=structuredClone(state);
 many.data.sessions.push(...Array.from({length:9},(_,i)=>({workspaceId:"a",id:"extra-"+i,provider:"Codex",name:"Session "+i})));
-assert.equal((insightsPage(many).match(/class="ix-orbit-node /g)||[]).length,6);
-assert.ok(handleInsightAction(many,{dataset:{change:"insight-account"},value:"extra-8"}));
-assert.match(insightsPage(many),/data-focus="map" data-id="extra-8" aria-pressed="true"/);
-assert.doesNotMatch(insightsPage(many),/data-focus="map" data-id="first"/);
+assert.equal((insightsPage(many).match(/<article class="ix-card ix-account/g)||[]).length,12, "every session gets a card");
 const exhausted=structuredClone(state);
 exhausted.insights.accounts[0].windows[0].usedPercent=100;
-assert.match(insightsPage(exhausted),/lowest remaining window 0%/);
-assert.ok(click("quota-view","cards"));assert.match(insightsPage(state),/class="ix-account-grid"/);
+assert.match(insightsPage(exhausted),/aria-label="Weekly, 0% left"/);
 
 state.view="tokens";
 html=insightsPage(state);
 assert.equal(total(html),"240");
 assert.match(html,/3 usage reports · 2 with a token total/);
+assert.match(html,/class="ix-kpi"><span>Input<\/span>/);
 assert.match(html,/data-act="usage-import-session" data-id="other"/);
 assert.match(html,/data-act="usage-import-session" data-id="grok"/);
 assert.match(html,/11% of measured input|18% of measured input/);
@@ -92,7 +91,7 @@ assert.ok(click("clear",""));assert.equal(insightPreferences(state).bucket,"");
 
 state.view="costs";
 assert.match(total(insightsPage(state)),/0\.00/);
-assert.match(insightsPage(state),/2 usage reports · 1 with a cost/);
+assert.match(insightsPage(state),/<span>Usage reports<\/span><strong>2<\/strong><small>1 with a cost/);
 assert.ok(!Object.keys(insightPreferences(state).rates).length);
 const fakeEditor=(values)=>({querySelector:query=>{
   const name=query.match(/name="([^"]+)"/)[1],raw=values[name];
@@ -105,7 +104,7 @@ const editor=fakeEditor({input:1000,cachedInput:200,output:5000});
 click("rate-save",key,{closest:()=>editor});
 assert.match(total(insightsPage(state)),/0\.21/);
 assert.match(insightsPage(state),/1 local estimate/);
-assert.match(insightsPage(state),/estimated cache savings/);
+assert.match(insightsPage(state),/<span>Estimated cache savings<\/span><strong>\$0\.02/);
 assert.ok(store.get("century-model-rates-v1:a"));
 state.insights.usage[1].cacheWriteInput=12;
 assert.match(insightsPage(state),/1 with a cost/);
@@ -173,10 +172,15 @@ const liveQuotaState = {
   },
 };
 const liveQuotasHtml = insightsPage(liveQuotaState);
-assert.match(liveQuotasHtml, /Quota Threshold Alert/);
-assert.match(liveQuotasHtml, /14% remaining/);
-assert.match(liveQuotasHtml, /Recommended healthy accounts:[\s\S]*antigravity-travel@gmail\.com\.json/);
-assert.match(quotaStrip(liveQuotaState), /⚠ 1 low/);
+assert.match(liveQuotasHtml, /Low quota: 1 window at or under 20%/);
+assert.match(liveQuotasHtml, /has <b>14% left<\/b>, resets in 2 h/);
+assert.match(liveQuotasHtml, /Healthy accounts: Agy: antigravity-travel@gmail\.com\.json \(100%\)/);
+assert.match(liveQuotasHtml, /data-act="insight-refresh-quota-account" data-id="agy-low"/);
+assert.match(liveQuotasHtml, /AI tools on this (Mac|PC)/);
+assert.match(quotaStrip(liveQuotaState), /Agy<\/span><b class="ix-chip-pct">14%<\/b>/);
+assert.match(quotaStrip(liveQuotaState), /1 window at or under 20%/);
+assert.doesNotMatch(liveQuotasHtml + quotaStrip(liveQuotaState), /\u26a0/, "no emoji warning glyphs");
+assert.match(quotasPopover(liveQuotaState), /Agy · 5-hour limit/);
 
 const mdReport = buildInsightsReport({ ...liveQuotaState, view: "tokens" }, "md");
 assert.match(mdReport, /# Century Usage & Cost Report/);
@@ -221,30 +225,24 @@ if(browserFlag!==-1) {
       await page.send("Input.dispatchKeyEvent",{type:"keyDown",...key,text:"\r",unmodifiedText:"\r"});
       await page.send("Input.dispatchKeyEvent",{type:"keyUp",...key});
     };
-    await enter('[data-act="insight-quota-view"][data-id="map"]');
-    await enter('[data-focus="map"][data-id="other"]');
-    assert.equal(await page.eval(()=>document.querySelector(".ix-orbit-dial strong").textContent),"—");
     await enter('[data-act="insight-flip"][data-id="other"]');
     assert.ok(await page.eval(()=>document.querySelector(".ix-card-details").textContent.includes("Linked")));
     assert.equal(await page.eval(()=>getComputedStyle(document.querySelector(".ix-card-face")).animationName),"none");
-    await enter('[data-act="insight-reset-row"]');
-    await page.eval(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)))));
-    assert.equal(await page.eval(()=>document.activeElement.id),"ix-reset-row-other");
+    await enter('#ix-reset-row-first');
+    assert.equal(await page.eval(()=>document.querySelector('.ix-account.is-linked').dataset.account),"first");
     await enter('[data-act="insight-reset"]');
-    assert.equal(await page.eval(()=>document.querySelector(".ix-orbit-dial strong").textContent),"5%");
+    assert.match(await page.eval(()=>document.querySelector(".ix-reading").textContent),/Weekly resets/);
     for(const [width,theme] of [[840,"light"],[368,"dark"]]) {
       await page.setViewport({width,height:570,dsf:1,mobile:false});
       const geometry=await page.eval(theme=>{
         document.documentElement.dataset.theme=theme;
-        const stage=document.querySelector(".ix-orbit-stage").getBoundingClientRect();
-        const nodes=[...document.querySelectorAll(".ix-orbit-node")].map(el=>el.getBoundingClientRect());
+        const cards=[...document.querySelectorAll(".ix-account")].map(el=>el.getBoundingClientRect());
         return {overflow:document.documentElement.scrollWidth>innerWidth,
-          inside:nodes.every(r=>r.left>=stage.left && r.right<=stage.right && r.top>=stage.top && r.bottom<=stage.bottom),
-          overlap:nodes.some((r,i)=>nodes.slice(i+1).some(s=>s.left<r.right && s.right>r.left && s.top<r.bottom && s.bottom>r.top))};
+          overlap:cards.some((r,i)=>cards.slice(i+1).some(s=>s.left<r.right-1 && s.right>r.left+1 && s.top<r.bottom-1 && s.bottom>r.top+1))};
       },theme);
-      assert.deepEqual(geometry,{overflow:false,inside:true,overlap:false});
+      assert.deepEqual(geometry,{overflow:false,overlap:false});
     }
     assert.deepEqual(page.consoleErrors,[]);
-    console.log("PASS real keyboard map selection, card faces, linked reset focus, reduced motion and responsive map geometry");
+    console.log("PASS real keyboard card faces, linked reset lanes, reduced motion and responsive card geometry");
   } finally {await browser.close();}
 }

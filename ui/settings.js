@@ -149,206 +149,167 @@ export function renderRailProfile(state) {
   </button>`;
 }
 
+// Settings (rework R10): a full view with a left section nav (IA.md "Settings", renders settings-*).
+// Every control keeps today's data-act / data-change / data-form, so app.js saves exactly as before.
+export const SETTINGS_PAGES = [
+  { id: "general", name: "General", th: "ทั่วไป", glyph: "settings" },
+  { id: "appearance", name: "Appearance", th: "รูปลักษณ์", glyph: "moon" },
+  { id: "agents", name: "Agents and quotas", th: "เอเจนต์และโควต้า", glyph: "people" },
+  { id: "relay", name: "Cloud relay", th: "Cloud relay", glyph: "link" },
+  { id: "keyboard", name: "Keyboard", th: "แป้นพิมพ์", glyph: "prompt" },
+  { id: "advanced", name: "Advanced", th: "ขั้นสูง", glyph: "stack" },
+  { id: "about", name: "About", th: "เกี่ยวกับ", glyph: "guide" },
+];
+const PROVIDERS = ["Agy", "Claude", "Codex", "OpenCode", "Pi", "Grok"];
+const CRED_DIR_KEY = "century-quota-cred-dirs-v1";
+function credentialDirs() {
+  try {
+    const dirs = JSON.parse(localStorage.getItem(CRED_DIR_KEY) || "[]");
+    return Array.isArray(dirs) ? dirs.filter((d) => typeof d === "string" && d.trim()) : [];
+  } catch { return []; }
+}
+const isMac = () => typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "");
+function relayStatus(state) {
+  const relay = state.data?.teamRelay || {};
+  if (!relay.url || !relay.hasSecret) return relay.url ? { key: "set", label: "Secret missing" } : { key: "none", label: "No relay" };
+  if (state.relayUnreachable) return { key: "unreachable", label: "Relay unreachable" };
+  if (state.spacesLoadedFor === relay.url) return { key: "ok", label: "Connected" };
+  return { key: "set", label: "Relay set up" };
+}
+
 export function settingsPage(state) {
   const cfg = state.settings || readSettings();
   const th = cfg.language === "th";
+  const t = (en, thai) => (th ? thai : en);
+  const page = SETTINGS_PAGES.some((p) => p.id === state.settingsPage) ? state.settingsPage : "general";
+  const meta = SETTINGS_PAGES.find((p) => p.id === page);
   const activeTheme = document.documentElement.dataset.theme || "dark";
-  const initials = userInitials(cfg.userName);
 
-  const namePresets = ["You", "Operator", "Lead", "Dev"].map((preset) => {
-    const active = cfg.userName.toLowerCase() === preset.toLowerCase();
-    return `<button type="button" class="st-name-chip ${active ? "is-active" : ""}" data-act="set-user-name-preset" data-id="${esc(preset)}">${esc(preset)}</button>`;
-  }).join("");
+  const row = (title, sub, control, cls = "") => `<div class="ap-row${cls ? " " + cls : ""}"><div class="ap-row-text"><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}</div>${control}</div>`;
+  const group = (title, rows) => `${title ? `<h3 class="set-group-title">${title}</h3>` : ""}<div class="ap-card">${rows}</div>`;
+  const seg = (act, current, items, label) => `<span class="ap-seg" role="group" aria-label="${esc(label)}">${items.map(([id, text]) =>
+    `<button type="button" class="${String(current) === String(id) ? "is-on" : ""}" data-act="${act}" data-id="${esc(id)}" aria-pressed="${String(current) === String(id)}">${esc(text)}</button>`).join("")}</span>`;
+  const sw = (on, label, act, id, extra = "") => `<button type="button" class="ap-switch ${on ? "is-on" : ""}" role="switch" aria-checked="${on}" aria-label="${esc(label)}" data-act="${act}"${id !== null ? ` data-id="${esc(id)}"` : ""}${extra}></button>`;
 
-  const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)")?.matches ?? true;
-  const following = cfg.themeMode === "system";
-  const shownTheme = resolvedThemeOf(cfg.themeMode, systemDark);
-  const themeCards = THEMES.map((t) => {
-    const on = shownTheme === t.id;
-    return `<button type="button" class="ap-theme ${on ? "is-on" : ""}" data-act="set-theme-mode" data-id="${esc(t.id)}" aria-pressed="${on}">
-      <span class="ap-theme-preview" data-preview="${esc(t.id)}" aria-hidden="true"><i></i><i></i><i></i></span>
-      <span class="ap-theme-label"><span class="ap-radio" aria-hidden="true"></span><b>${esc(t.name)}</b>${t.id === "dark" ? `<small>${th ? "ค่าเริ่มต้น" : "Default"}</small>` : ""}</span>
-    </button>`;
-  }).join("");
-
-  const accentSwatches = ACCENT_COLORS.map((acc) => {
-    const on = cfg.accentColor === acc.id;
-    const color = activeTheme === "light" ? acc.lightHex : acc.hex;
-    const label = acc.id === "orange" ? `${acc.name} (${th ? "ค่าเริ่มต้น" : "default"})` : acc.name;
-    return `<button type="button" class="ap-swatch ${on ? "is-on" : ""}" data-act="set-accent-color" data-id="${esc(acc.id)}" aria-pressed="${on}" aria-label="${esc(label)}" title="${esc(label)}" style="--swatch:${esc(color)}"></button>`;
-  }).join("");
-
-  const seg = (act, current, items) => `<span class="ap-seg" role="group">${items.map(([id, label]) =>
-    `<button type="button" class="${current === id ? "is-on" : ""}" data-act="${act}" data-id="${esc(id)}" aria-pressed="${current === id}">${esc(label)}</button>`).join("")}</span>`;
-  const contrastSeg = seg("set-contrast-mode", cfg.contrastMode, [["high", th ? "สูง" : "High"], ["standard", th ? "มาตรฐาน" : "Standard"]]);
-  const densitySeg = seg("set-ui-density", cfg.uiDensity, [["compact", th ? "กะทัดรัด" : "Compact"], ["default", th ? "ปกติ" : "Default"], ["comfortable", th ? "โปร่ง" : "Comfortable"]]);
-  const textSize = `<select class="ap-select" data-change="reader-size" aria-label="${th ? "ขนาดตัวอักษรข้อความ" : "Message text size"}">${readingSizeOptions(readingSize(state.readerSize))}</select>`;
-  const row = (title, sub, control) => `<div class="ap-row"><div class="ap-row-text"><b>${title}</b><small>${sub}</small></div>${control}</div>`;
-
-  const thresholdButtons = [10, 15, 20, 25, 30]
-    .map((pct) => {
-      const active = Number(cfg.quotaAlertThreshold) === pct;
-      return `<button type="button" class="st-seg-btn ${active ? "is-active" : ""}" data-act="set-quota-threshold" data-id="${pct}" aria-pressed="${active}">
-        &le; ${pct}%
+  let body = "";
+  let lead = "";
+  if (page === "general") {
+    lead = t("How Century names you and which language it speaks.", "ชื่อที่ Century ใช้เรียกคุณ และภาษาที่ใช้แสดงผล");
+    const presets = ["You", "Operator", "Lead", "Dev"].map((preset) => {
+      const on = cfg.userName.toLowerCase() === preset.toLowerCase();
+      return `<button type="button" class="${on ? "is-on" : ""}" data-act="set-user-name-preset" data-id="${esc(preset)}" aria-pressed="${on}">${esc(preset)}</button>`;
+    }).join("");
+    body = group(t("Profile", "โปรไฟล์"),
+      row(t("Display name", "ชื่อที่แสดง"), t("Shown on your posts in every place", "แสดงบนข้อความของคุณในทุกที่"),
+        `<input class="ap-input" type="text" value="${esc(cfg.userName)}" maxlength="36" data-change="set-user-name" placeholder="${t("Enter your name", "ใส่ชื่อของคุณ")}" aria-label="${t("Display name", "ชื่อที่แสดง")}">`) +
+      row(t("Quick names", "ชื่อสำเร็จรูป"), t("One click to use a common name", "คลิกเดียวเพื่อใช้ชื่อที่ใช้บ่อย"), `<span class="ap-seg" role="group" aria-label="${t("Quick names", "ชื่อสำเร็จรูป")}">${presets}</span>`) +
+      row(t("Language", "ภาษา"), t("Interface language", "ภาษาของหน้าจอ"), seg("set-language", cfg.language, [["en", "English"], ["th", "ไทย"]], t("Language", "ภาษา"))));
+  } else if (page === "appearance") {
+    lead = t("Black is the default. Graphite is a softer dark; Light keeps warm paper.", "Black เป็นค่าเริ่มต้น Graphite เป็นธีมมืดที่นุ่มกว่า ส่วน Light ใช้โทนกระดาษอุ่น");
+    const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)")?.matches ?? true;
+    const following = cfg.themeMode === "system";
+    const shownTheme = resolvedThemeOf(cfg.themeMode, systemDark);
+    const themeCards = THEMES.map((th0) => {
+      const on = shownTheme === th0.id;
+      return `<button type="button" class="ap-theme ${on ? "is-on" : ""}" data-act="set-theme-mode" data-id="${esc(th0.id)}" aria-pressed="${on}">
+        <span class="ap-theme-preview" data-preview="${esc(th0.id)}" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="ap-theme-label"><span class="ap-radio" aria-hidden="true"></span><b>${esc(th0.name)}</b>${th0.id === "dark" ? `<small>${t("Default", "ค่าเริ่มต้น")}</small>` : ""}</span>
       </button>`;
-    })
-    .join("");
+    }).join("");
+    const swatches = ACCENT_COLORS.map((acc) => {
+      const on = cfg.accentColor === acc.id;
+      const color = activeTheme === "light" ? acc.lightHex : acc.hex;
+      const label = acc.id === "orange" ? `${acc.name} (${t("default", "ค่าเริ่มต้น")})` : acc.name;
+      return `<button type="button" class="ap-swatch ${on ? "is-on" : ""}" data-act="set-accent-color" data-id="${esc(acc.id)}" aria-pressed="${on}" aria-label="${esc(label)}" title="${esc(label)}" style="--swatch:${esc(color)}"></button>`;
+    }).join("");
+    const motionOff = Boolean(state.motionOff || state.systemReduced);
+    body = `<h3 class="set-group-title">${t("Theme", "ธีม")}</h3><div class="ap-themes" role="group" aria-label="${t("Theme", "ธีม")}">${themeCards}</div>` +
+      `<div class="ap-card set-follow">${row(t("Follow system appearance", "ตามรูปลักษณ์ของระบบ"), t("Uses Light when your system is light and Black when it is dark", "ใช้ Light ตอนระบบสว่าง และ Black ตอนระบบมืด"),
+        sw(following, t("Follow system appearance", "ตามรูปลักษณ์ของระบบ"), "set-theme-mode", following ? shownTheme : "system"))}</div>` +
+      group(t("Accent", "สีเน้นและการแสดงผล"),
+        row(t("Accent colour", "สีเน้น"), t("Selection, focus and the current place", "การเลือก โฟกัส และตำแหน่งปัจจุบัน"), `<span class="ap-swatches" role="group" aria-label="${t("Accent colour", "สีเน้น")}">${swatches}</span>`) +
+        row(t("Contrast", "ความคมชัด"), t("High raises text and line contrast", "สูง เพิ่มความคมชัดของข้อความและเส้น"), seg("set-contrast-mode", cfg.contrastMode, [["high", t("High", "สูง")], ["standard", t("Standard", "มาตรฐาน")]], t("Contrast", "ความคมชัด"))) +
+        row(t("Density", "ความหนาแน่น"), t("Row and control height", "ความสูงของแถวและปุ่ม"), seg("set-ui-density", cfg.uiDensity, [["compact", t("Compact", "กะทัดรัด")], ["default", t("Default", "ปกติ")], ["comfortable", t("Comfortable", "โปร่ง")]], t("Density", "ความหนาแน่น"))) +
+        row(t("Message text size", "ขนาดตัวอักษรข้อความ"), t("Conversations and the reader", "บทสนทนาและหน้าอ่าน"),
+          `<span class="ap-select-wrap"><select class="ap-select" data-change="reader-size" aria-label="${t("Message text size", "ขนาดตัวอักษรข้อความ")}">${readingSizeOptions(readingSize(state.readerSize))}</select>${icon("down", 12)}</span>`) +
+        row(t("Reduce motion", "ลดการเคลื่อนไหว"), state.systemReduced ? t("On because your system asks for reduced motion", "เปิดอยู่เพราะระบบขอให้ลดการเคลื่อนไหว") : t("Stops moving backgrounds and slow transitions", "หยุดพื้นหลังที่เคลื่อนไหวและการเปลี่ยนภาพช้า ๆ"),
+          sw(motionOff, t("Reduce motion", "ลดการเคลื่อนไหว"), "motion", null, state.systemReduced ? " disabled" : "")));
+  } else if (page === "agents") {
+    lead = t("Defaults for new sessions and when to warn about limits.", "ค่าเริ่มต้นของ session ใหม่ และเวลาที่จะเตือนเรื่องโควต้า");
+    const providers = PROVIDERS.map((prov) => {
+      const on = cfg.defaultProvider === prov;
+      return `<button type="button" class="${on ? "is-on" : ""}" data-act="set-default-provider" data-id="${esc(prov)}" aria-pressed="${on}">${avatar(prov, "tiny")}<span>${esc(prov)}</span></button>`;
+    }).join("");
+    const dirs = credentialDirs();
+    body = group("",
+      row(t("Default tool", "เครื่องมือเริ่มต้น"), t("Preselected in New session", "เลือกไว้ล่วงหน้าตอนสร้าง Session ใหม่"), `<span class="ap-seg set-providers" role="group" aria-label="${t("Default tool", "เครื่องมือเริ่มต้น")}">${providers}</span>`, "set-row-wrap") +
+      row(t("Install the century-board skill automatically", "ติดตั้ง century-board skill อัตโนมัติ"), t("Writes .agents/skills and .claude/skills when you open a folder", "เขียน .agents/skills และ .claude/skills เมื่อเปิดโฟลเดอร์"),
+        sw(cfg.autoInstallSkill, t("Install the century-board skill automatically", "ติดตั้ง century-board skill อัตโนมัติ"), "set-auto-skill", cfg.autoInstallSkill ? "false" : "true")) +
+      row(t("Low-quota warning", "เตือนเมื่อโควต้าใกล้หมด"), t("Warn when any window has this much left or less", "เตือนเมื่อหน้าต่างใดเหลือเท่านี้หรือน้อยกว่า"),
+        seg("set-quota-threshold", cfg.quotaAlertThreshold, [10, 15, 20, 25, 30].map((n) => [n, n + "%"]), t("Low-quota warning", "เตือนเมื่อโควต้าใกล้หมด"))) +
+      row(t("Credential folders", "โฟลเดอร์ credential"), dirs.length
+        ? `${t("Extra OAuth folders read for live quotas", "โฟลเดอร์ OAuth เพิ่มเติมที่ใช้อ่านโควต้า")}<span class="set-dirs">${dirs.map((d) => `<code>${esc(d)}</code>`).join("")}</span>`
+        : t("Extra OAuth folders read for live quotas", "โฟลเดอร์ OAuth เพิ่มเติมที่ใช้อ่านโควต้า"),
+        `<button type="button" class="set-btn" data-act="insight-pick-cred-dir">${t("Add folder…", "เพิ่มโฟลเดอร์…")}</button>`));
+  } else if (page === "relay") {
+    lead = t("Your private relay on Cloudflare Workers. Spaces, channels, the shared board and issues travel through it.", "relay ส่วนตัวบน Cloudflare Workers ที่ Space ช่อง บอร์ด และ issue ใช้ส่งข้อมูล");
+    const relay = state.data?.teamRelay || {};
+    const status = relayStatus(state);
+    const spaces = Array.isArray(state.spacesList) && state.spacesLoadedFor === relay.url ? state.spacesList.length : null;
+    body = `<div class="ap-card set-relay">
+      <p class="set-relay-status" data-relay="${status.key}"><i aria-hidden="true"></i><b>${esc(status.label)}</b>${relay.url ? `<code>${esc(relay.url)}</code>` : `<span>${esc(t("Deploy the relay/ folder to Cloudflare Workers, then enter your Worker URL and RELAY_SECRET below.", "Deploy โฟลเดอร์ relay/ ขึ้น Cloudflare Workers แล้วนำ URL + RELAY_SECRET มาใส่ที่นี่"))}</span>`}${spaces !== null ? `<small>${spaces === 1 ? "1 Space" : spaces + " Spaces"}</small>` : ""}</p>
+      <form class="set-form st-relay-form" data-form="team-relay-config">
+        <label class="set-field"><span>${t("Relay URL", "Relay URL")}</span>
+          <input name="url" type="url" required autocomplete="off" spellcheck="false" placeholder="https://century-relay.your-name.workers.dev" value="${esc(relay.url || "")}"></label>
+        <label class="set-field"><span>${t("Relay access secret", "Relay access secret")}</span>
+          <input name="secret" type="password" autocomplete="off" placeholder="${esc(relay.hasSecret ? t("Saved (leave blank to keep current)", "บันทึกไว้แล้ว (เว้นว่างเพื่อใช้ค่าเดิม)") : t("Enter your RELAY_SECRET", "ใส่ RELAY_SECRET ของคุณ"))}"></label>
+        <div class="set-form-acts">
+          <button type="submit" class="set-btn is-primary">${t("Save and test", "บันทึกและทดสอบ")}</button>
+          ${relay.url ? `<button type="button" class="set-btn is-danger" data-act="clear-relay-config">${t("Clear relay", "ล้างการตั้งค่า")}</button>` : ""}
+        </div>
+      </form>
+    </div>`;
+  } else if (page === "keyboard") {
+    lead = t("Shortcuts work in every place.", "ปุ่มลัดใช้ได้ในทุกที่");
+    const mac = isMac();
+    const mod = mac ? "⌘" : "Ctrl", alt = mac ? "⌥" : "Alt", shift = mac ? "⇧" : "Shift";
+    const keys = (...k) => `<span class="set-keys">${k.map((x) => `<kbd>${esc(x)}</kbd>`).join("")}</span>`;
+    const list = [
+      [t("Search and commands", "ค้นหาและคำสั่ง"), keys(mod, "K")],
+      [t("New session", "Session ใหม่"), keys(mod, "N")],
+      [t("New task or card (on the board)", "งานหรือการ์ดใหม่ (บนบอร์ด)"), keys(mod, shift, "N")],
+      [t("Settings", "การตั้งค่า"), keys(mod, ",")],
+      [t("Post a message", "ส่งข้อความ"), keys(mod, "↵")],
+      [t("Next or previous sidebar row", "แถวถัดไปหรือก่อนหน้าในแถบข้าง"), keys(alt, "↓") + keys(alt, "↑")],
+      [t("Move a focused board card", "ย้ายการ์ดที่โฟกัสบนบอร์ด"), keys("M") + keys(alt, "←") + keys(alt, "→")],
+      [t("Undo the last board move", "เลิกทำการย้ายการ์ดล่าสุด"), keys(mod, "Z")],
+    ];
+    body = group("", list.map(([label, k]) => row(label, "", k, "set-key-row")).join(""));
+  } else if (page === "advanced") {
+    lead = t("Reset parts of Century on this device. Your git checkouts are never touched.", "รีเซ็ตบางส่วนของ Century บนเครื่องนี้ โดยไม่แตะ git checkout ของคุณ");
+    body = group("", row(t("Restore default settings", "คืนค่าเริ่มต้น"), t("Theme, accent, contrast, density, text size and agent defaults", "ธีม สีเน้น ความคมชัด ความหนาแน่น ขนาดตัวอักษร และค่าเริ่มต้นของเอเจนต์"),
+      `<button type="button" class="set-btn" data-act="reset-all-settings">${t("Reset defaults", "คืนค่าเริ่มต้น")}</button>`));
+  } else {
+    const version = state.data?.appVersion || "";
+    body = `<div class="ap-card set-about">
+      <span class="set-about-mark" aria-hidden="true"><svg width="32" height="18" viewBox="0 0 16 9" shape-rendering="crispEdges"><path class="mk-coral" d="M1 2h4v4h-4z"/><path class="mk-saffron" d="M6 1h4v5h-4z"/><path class="mk-jade" d="M11 2h4v4h-4z"/><path class="mk-table" d="M0 6h16v2h-16z"/></svg></span>
+      <span class="set-about-text"><b>Century</b><code>${esc(version ? "Version " + version : t("Version unavailable", "ไม่ทราบเวอร์ชัน"))}</code></span>
+    </div>`;
+  }
 
-  const providerButtons = ["Agy", "Claude", "Codex", "OpenCode", "Pi", "Grok"]
-    .map((prov) => {
-      const active = cfg.defaultProvider === prov;
-      return `<button type="button" class="st-prov-pill ${active ? "is-active" : ""}" data-act="set-default-provider" data-id="${esc(prov)}" aria-pressed="${active}">
-        ${avatar(prov, "tiny")}
-        <span>${esc(prov)}</span>
-        ${active ? icon("check", 12) : ""}
-      </button>`;
-    })
-    .join("");
-
-  return `<section class="settings-studio" aria-label="Settings and appearance">
-    <header class="st-hero">
-      <div class="st-hero-copy">
-        <div class="st-eyebrow">${icon("settings", 13)}<span>SETTINGS &amp; APPEARANCE</span></div>
-        <h1>${th ? "โปรไฟล์ ธีม และการตั้งค่า" : "Profile, Appearance &amp; Preferences"}</h1>
-        <p>${th ? "ตั้งค่าชื่อโปรไฟล์ เลือกธีม Black, Graphite หรือ Light สีเน้น ความคมชัด ความหนาแน่น และตั้งค่าระบบทีม AI" : "Your local profile, theme (Black, Graphite or Light), accent, contrast and density, and AI workspace preferences."}</p>
+  const navItems = SETTINGS_PAGES.map((p) => {
+    const on = p.id === page;
+    return `<button type="button" class="set-nav-item${on ? " is-on" : ""}" data-act="settings-page" data-id="${p.id}"${on ? ' aria-current="page"' : ""}>${icon(p.glyph, 15)}<span>${esc(th ? p.th : p.name)}</span></button>`;
+  }).join("");
+  return `<section class="set settings-studio" aria-label="${t("Settings", "การตั้งค่า")}">
+    <header class="set-head"><h1>${icon("settings", 16)}<span>${t("Settings", "การตั้งค่า")}</span></h1>
+      <button type="button" class="set-btn set-done" data-act="settings-done">${t("Done", "เสร็จ")}</button></header>
+    <div class="set-body">
+      <nav class="set-nav" aria-label="${t("Settings sections", "หมวดการตั้งค่า")}">${navItems}</nav>
+      <div class="set-panel" id="settings-${page}" data-settings-page="${page}">
+        <h2 tabindex="-1">${esc(th ? meta.th : meta.name)}</h2>${lead ? `<p class="set-lead">${lead}</p>` : ""}
+        ${body}
       </div>
-      <div class="st-hero-actions">
-        <button type="button" class="button primary" data-act="preview-template-desk">${icon("chat", 15)}<span>${th ? "กลับไปหน้า Desk" : "Back to Desk"}</span></button>
-        <button type="button" class="button" data-act="reset-all-settings">${icon("refresh", 14)}<span>${th ? "คืนค่าเริ่มต้น" : "Reset defaults"}</span></button>
-      </div>
-    </header>
-
-    <section class="st-profile-card" aria-label="Local user profile">
-      <div class="st-profile-left">
-        <div class="st-profile-avatar"><b>${esc(initials)}</b></div>
-        <div class="st-profile-meta">
-          <span class="st-sec-num">${th ? "LOCAL OPERATOR PROFILE · โปรไฟล์มุมซ้ายล่าง" : "LOCAL OPERATOR PROFILE"}</span>
-          <strong>${esc(cfg.userName)}</strong>
-          <small>${esc(cfg.userRole)} · ${esc(themeLabel(cfg.themeMode))}</small>
-        </div>
-      </div>
-      <div class="st-profile-controls">
-        <label class="st-profile-field">
-          <span>${th ? "Display Name · ชื่อผู้ใช้เครื่องนี้" : "Display Name"}</span>
-          <input type="text" value="${esc(cfg.userName)}" maxlength="36" data-change="set-user-name" placeholder="Enter your name">
-        </label>
-        <div class="st-name-chips" aria-label="Quick name presets">
-          ${namePresets}
-        </div>
-        <div class="st-profile-field">
-          <span>${th ? "Language · ภาษา" : "Language"}</span>
-          <div class="st-seg-row">
-            <button type="button" class="st-seg-btn ${cfg.language === "en" ? "is-active" : ""}" data-act="set-language" data-id="en" aria-pressed="${cfg.language === "en"}">English</button>
-            <button type="button" class="st-seg-btn ${cfg.language === "th" ? "is-active" : ""}" data-act="set-language" data-id="th" aria-pressed="${cfg.language === "th"}">ไทย</button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="st-section ap-section" aria-labelledby="st-sec-appearance">
-      <div class="st-sec-head">
-        <div>
-          <h2 id="st-sec-appearance">${th ? "รูปลักษณ์" : "Appearance"}</h2>
-          <p>${th ? "Black เป็นค่าเริ่มต้น Graphite เป็นธีมมืดที่นุ่มกว่า ส่วน Light ใช้โทนกระดาษอุ่น" : "Black is the default. Graphite is a softer dark; Light keeps warm paper."}</p>
-        </div>
-      </div>
-      <div class="ap-group">
-        <h3 class="ap-group-title">${th ? "ธีม" : "Theme"}</h3>
-        <div class="ap-themes">${themeCards}</div>
-        <div class="ap-card">
-          ${row(th ? "ตามรูปลักษณ์ของระบบ" : "Follow system appearance", th ? "ใช้ Light ตอนระบบสว่าง และ Black ตอนระบบมืด" : "Uses Light when your system is light and Black when it is dark",
-            `<button type="button" class="ap-switch ${following ? "is-on" : ""}" role="switch" aria-checked="${following}" aria-label="${th ? "ตามรูปลักษณ์ของระบบ" : "Follow system appearance"}" data-act="set-theme-mode" data-id="${following ? esc(shownTheme) : "system"}"></button>`)}
-        </div>
-      </div>
-      <div class="ap-group">
-        <h3 class="ap-group-title">${th ? "สีเน้นและการแสดงผล" : "Accent"}</h3>
-        <div class="ap-card">
-          ${row(th ? "สีเน้น" : "Accent colour", th ? "การเลือก โฟกัส และตำแหน่งปัจจุบัน" : "Selection, focus and the current place", `<span class="ap-swatches" role="group" aria-label="${th ? "สีเน้น" : "Accent colour"}">${accentSwatches}</span>`)}
-          ${row(th ? "ความคมชัด" : "Contrast", th ? "สูง เพิ่มความคมชัดของข้อความและเส้น" : "High raises text and line contrast", contrastSeg)}
-          ${row(th ? "ความหนาแน่น" : "Density", th ? "ความสูงของแถวและปุ่ม" : "Row and control height", densitySeg)}
-          ${row(th ? "ขนาดตัวอักษรข้อความ" : "Message text size", th ? "บทสนทนาและหน้าอ่าน" : "Conversations and the reader", textSize)}
-        </div>
-      </div>
-    </section>
-
-    <section class="st-section" aria-labelledby="st-sec-ai">
-      <div class="st-sec-head">
-        <div>
-          <span class="st-sec-num">AI TEAM &amp; QUOTA GUARD</span>
-          <h2 id="st-sec-ai">${th ? "ระบบทีม AI และการแจ้งเตือนโควต้า" : "Collaboration, Board Skill &amp; Quota Alerts"}</h2>
-          <p>${th ? "กำหนดค่าเริ่มต้นสำหรับการทำงานร่วมกันของ AI 6 ค่าย และเกณฑ์แจ้งเตือนโควต้า" : "Configure multi-agent skill installation, low-quota alerts, and default coding engine."}</p>
-        </div>
-      </div>
-
-      <div class="st-subgrid">
-        <div class="st-box">
-          <div class="st-box-head">
-            <strong>${th ? "ติดตั้ง Board Skill อัตโนมัติ" : "Auto-Install Century Board Skill"}</strong>
-            <small>${th ? "เขียนไฟล์ .agents/skills และ .claude/skills อัตโนมัติเมื่อเปิดโปรเจกต์" : "Automatically writes .agents/skills and .claude/skills when adding a project."}</small>
-          </div>
-          <div class="st-seg-row">
-            <button type="button" class="st-seg-btn ${cfg.autoInstallSkill ? "is-active" : ""}" data-act="set-auto-skill" data-id="true" aria-pressed="${cfg.autoInstallSkill}">
-              ${icon("check", 13)} ${th ? "เปิดอัตโนมัติ" : "Enabled"}
-            </button>
-            <button type="button" class="st-seg-btn ${!cfg.autoInstallSkill ? "is-active" : ""}" data-act="set-auto-skill" data-id="false" aria-pressed="${!cfg.autoInstallSkill}">
-              ${th ? "ติดตั้งเอง" : "Manual"}
-            </button>
-          </div>
-        </div>
-
-        <div class="st-box">
-          <div class="st-box-head">
-            <strong>${th ? "เกณฑ์เตือนโควต้าใกล้หมด" : "Low-Quota Warning Threshold"}</strong>
-            <small>${th ? "แจ้งเตือนเมื่อโควต้า 5-hour เหลือต่ำกว่าเกณฑ์ที่ตั้งไว้" : "Shows topbar and Quotas alert banner when 5-hour remaining quota drops below threshold."}</small>
-          </div>
-          <div class="st-seg-row">
-            ${thresholdButtons}
-          </div>
-        </div>
-
-        <div class="st-box">
-          <div class="st-box-head">
-            <strong>${th ? "ค่าย AI เริ่มต้น" : "Default AI Engine"}</strong>
-            <small>${th ? "ค่าย AI ที่เลือกไว้ล่วงหน้าเมื่อกดสร้าง Session ใหม่" : "Pre-selected AI tool when opening the New Session dialog."}</small>
-          </div>
-          <div class="st-prov-list">
-            ${providerButtons}
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="st-section" aria-labelledby="st-sec-relay">
-      <div class="st-sec-head">
-        <div>
-          <span class="st-sec-num">CLOUD RELAY · CROSS-DEVICE TEAM</span>
-          <h2 id="st-sec-relay">${th ? "เซิร์ฟเวอร์กลางส่วนตัว (Cloudflare Workers)" : "Private Cloud Relay (Cloudflare Workers)"}</h2>
-          <p>${th ? "เชื่อมต่อ Mac และ Windows PC ข้ามอินเทอร์เน็ตโดยไม่ต้องตั้งค่า openssl หรือรันสคริปต์ LAN ในเครื่อง" : "Sync Mac and Windows agent sessions across the internet without openssl certificates or local LAN gateways."}</p>
-        </div>
-      </div>
-
-      <div class="st-box st-relay-box">
-        <div class="st-box-head">
-          <strong>${th ? "เชื่อมต่อ Cloudflare Relay ของคุณ" : "Connect Your Private Relay"}</strong>
-          <small>${state.data?.teamRelay?.url
-            ? esc((th ? "เชื่อมต่ออยู่กับ " : "Configured: ") + state.data.teamRelay.url)
-            : esc(th ? "Deploy โฟลเดอร์ relay/ ขึ้น Cloudflare Workers แล้วนำ URL + RELAY_SECRET มาใส่ที่นี่" : "Deploy the relay/ folder to Cloudflare Workers, then enter your Worker URL and RELAY_SECRET below.")}</small>
-        </div>
-        <form class="form-grid st-relay-form" data-form="team-relay-config">
-          <label class="field">
-            <span>${th ? "Cloud Relay URL" : "Cloud Relay URL"}</span>
-            <input name="url" type="url" required autocomplete="off" placeholder="https://century-relay.your-name.workers.dev" value="${esc(state.data?.teamRelay?.url || "")}">
-          </label>
-          <label class="field">
-            <span>${th ? "Relay Access Secret (RELAY_SECRET)" : "Relay Access Secret (RELAY_SECRET)"}</span>
-            <input name="secret" type="password" autocomplete="off" placeholder="${esc(state.data?.teamRelay?.hasSecret ? (th ? "บันทึกไว้แล้ว (เว้นว่างเพื่อใช้ค่าเดิม)" : "Saved (leave blank to keep current)") : "Enter your RELAY_SECRET")}">
-          </label>
-          <div class="st-relay-actions">
-            ${state.data?.teamRelay?.url ? `<button type="button" class="button" data-act="clear-relay-config">${th ? "ล้างการตั้งค่า" : "Clear relay"}</button>` : ""}
-            <button type="submit" class="button primary">${th ? "บันทึกและทดสอบการเชื่อมต่อ" : "Save & test connection"}</button>
-          </div>
-        </form>
-      </div>
-    </section>
+    </div>
   </section>`;
 }

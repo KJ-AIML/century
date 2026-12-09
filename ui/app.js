@@ -1,6 +1,6 @@
 import { icon, esc, avatar, approvalOrigin, projectStages, roomDeviceLabel } from "./visuals.js";
 import { renderOnboardingDesk } from "./onboard-variants.js";
-import { settingsPage, readSettings, saveSettings, resetSettings, applySettingsToDom, renderRailProfile, ACCENT_COLORS, THEME_MODES } from "./settings.js";
+import { settingsPage, readSettings, saveSettings, resetSettings, applySettingsToDom, renderRailProfile, ACCENT_COLORS, THEME_MODES, SETTINGS_PAGES } from "./settings.js";
 import { messageSubmission, newProjectSubmission, newTaskSubmission } from "./forms.js";
 import { projects, isGlobal, realProjects } from "./portfolio.js";
 import { examples, exampleIds } from "./examples.js";
@@ -582,6 +582,7 @@ function navigate(view, options = {}) {
   if (!Object.hasOwn(views, view)) return;
   workbench.dismiss();
   if (view === "desk" && state.view !== "desk") state.deskReturn = options.origin || deskOrigin();
+  if (view === "settings" && state.view !== "settings") state.settingsReturn = state.view;
   closeModal();
   closeSheet();
   closeRail();
@@ -1060,6 +1061,20 @@ async function act(button) {
     applySettingsToDom(state, next);
     paint();
     announce(`Default AI engine set to ${id}.`);
+    return;
+  }
+  // R10 Settings: section nav, and Done returns to the view Settings was opened from.
+  if (action === "settings-page" && SETTINGS_PAGES.some((p) => p.id === id)) {
+    state.settingsPage = id;
+    if (state.view !== "settings") { state.activeSpaceId = ""; state.activeSpaceChannelId = ""; navigate("settings"); }
+    else paint();
+    $("page").querySelector(".set-panel h2")?.focus({ preventScroll: true });
+    return;
+  }
+  if (action === "settings-done") {
+    const back = state.settingsReturn && !["settings", "space"].includes(state.settingsReturn) && Object.hasOwn(views, state.settingsReturn) ? state.settingsReturn : "desk";
+    if (back === "desk") state.showOnboarding = true;
+    navigate(back);
     return;
   }
   if (action === "preview-template-desk") {
