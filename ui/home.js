@@ -35,7 +35,7 @@ export function homeStats(s) {
   return {
     total: cards.length, open: cards.length - done.length, byStage,
     agents: roster.length, working: working.map((x) => x.name),
-    needs: mine.filter((item) => item.row.status !== "sending").length,
+    needs: mine.length,
     approvals: count("approval"), terminals: count("terminal"), questions: count("input"), waiting: theirs.length,
     done: done.length, latestDone: done[0]?.title || "",
     mine, theirs, attention,
@@ -83,21 +83,27 @@ function needRow(s, item, first) {
 }
 
 function needsBlock(s, st) {
-  const rows = [...st.mine, ...st.theirs];
+  // Your queue only (same count as the stat tile and the Needs you view's "Your queue" tab);
+  // questions waiting on someone else get one subrow that opens the "Waiting on others" tab.
+  const rows = st.mine;
+  const others = st.theirs.length
+    ? `<div class="hm-need-sub">${icon("clock", 14)}<span>Waiting on others</span><span class="hm-n">${st.theirs.length}</span>` +
+      link("Open", "nav", "inbox", 'data-needs-tab="others" aria-label="Open Waiting on others"') + "</div>" : "";
+  const head = (more) => `<header class="hm-sec-h"><h2 id="hm-needs-h">Needs you</h2><span class="hm-n">${rows.length} here</span>${more}</header>`;
   if (!rows.length) {
     const elsewhere = attentionItems(s.data, Boolean(workspace(s)?.sample)).owner.filter((item) => item.project.id !== s.workspaceId).length;
     const status = elsewhere
       ? "<strong>This workspace is clear.</strong> " + (elsewhere === 1 ? "One request is waiting in another workspace." : elsewhere + " requests are waiting in other workspaces.")
       : "<strong>All caught up.</strong> No requests need your response in this workspace.";
-    return `<section class="hm-sec hm-needs" aria-labelledby="hm-needs-h"><header class="hm-sec-h"><h2 id="hm-needs-h">Needs you</h2><span class="hm-n">0 here</span></header>` +
-      `<div class="queue-clear" role="status">${icon(elsewhere ? "inbox" : "check", 16)}<span>${status}</span>${link("Open inbox", "nav", "inbox")}</div></section>`;
+    return `<section class="hm-sec hm-needs" aria-labelledby="hm-needs-h">${head("")}` +
+      `<div class="hm-list"><div class="queue-clear" role="status">${icon(elsewhere ? "inbox" : "check", 16)}<span>${status}</span>${link("Open inbox", "nav", "inbox")}</div>${others}</div></section>`;
   }
   const firstApproval = rows.find((item) => item.kind === "approval");
   const shown = rows.slice(0, 4);
   if (firstApproval && !shown.includes(firstApproval)) shown[shown.length - 1] = firstApproval;
   const more = rows.length > 1 ? link("All " + rows.length + " requests", "nav", "inbox") : link("Open all", "nav", "inbox");
-  return `<section class="hm-sec hm-needs" aria-labelledby="hm-needs-h"><header class="hm-sec-h"><h2 id="hm-needs-h">Needs you</h2><span class="hm-n">${rows.length} here</span>${more}</header>` +
-    `<div class="hm-list">${shown.map((item) => needRow(s, item, item === firstApproval)).join("")}</div></section>`;
+  return `<section class="hm-sec hm-needs" aria-labelledby="hm-needs-h">${head(more)}` +
+    `<div class="hm-list">${shown.map((item) => needRow(s, item, item === firstApproval)).join("")}${others}</div></section>`;
 }
 
 // ---------- Agents table (today's signal monitor + the Desk hub's session actions) ----------

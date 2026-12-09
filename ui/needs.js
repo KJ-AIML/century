@@ -166,6 +166,8 @@ export function installNeeds({ state, paint }) {
     else if (t && t.closest(".hm-menu-pop")) t.closest(".hm-menu").open = false;
     if (!t) return;
     const act = t.dataset.act;
+    // Home's "Waiting on others" subrow: open the Needs you view on that tab (the app navigates).
+    if (act === "nav" && t.dataset.needsTab) { state.needsTab = t.dataset.needsTab === "others" ? "others" : "you"; state.needsSel = ""; }
     if (act === "needs-select") {
       e.stopPropagation();
       state.needsSel = t.dataset.kind + ":" + t.dataset.id;

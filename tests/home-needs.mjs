@@ -106,7 +106,10 @@ assert.match(page, /<span class="home-place">Shop &lt;main&gt;<\/span> · 4 agen
 assert.match(page, /class="hm-need attention-card" data-request-id="q1" data-active/);
 assert.match(page, /data-beam="attention" data-active/);
 assert.match(page, /class="request-excerpt">[\s\S]*<code>cargo build --release<\/code>/);
-assert.match(page, /All 4 requests/);
+assert.match(page, /<span class="hm-n">3 here<\/span>[\s\S]*All 3 requests/, "the Home block counts your queue only, like the tile");
+assert.doesNotMatch(page, /data-act="input" data-id="i2"/, "waiting-on-others items are not rows in Home's block");
+assert.match(page, /class="hm-need-sub">[\s\S]*Waiting on others<\/span><span class="hm-n">1<\/span>[\s\S]*data-view="inbox" data-needs-tab="others"/);
+assert.match(page, /<span class="hm-kpi-label">Needs you<\/span><strong class="hm-kpi-value">3<\/strong>/);
 assert.doesNotMatch(page, /Api approval/, "other projects' requests stay in the Needs you view");
 assert.match(page, /class="channel" data-act="session" data-id="k" data-state="working"/);
 assert.equal((page.match(/class="history-plot"/g) || []).length, 4);

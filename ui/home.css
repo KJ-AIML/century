@@ -182,6 +182,10 @@
 #page .hm .request-excerpt code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px/1.4 var(--mono); }
 #page .hm .attention-button { min-width: 0; border-radius: 6px; }
 #page .hm .attention-button > span { position: relative; z-index: 4; }
+#page .hm .hm-need-sub { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 10px 4px 16px; font-size: 12.5px; color: var(--fg-muted); }
+#page .hm .hm-need-sub > .glyph { color: var(--fg-icon); flex: none; }
+#page .hm .hm-need-sub > .hm-link { margin-left: auto; }
+#page .hm .hm-list > .queue-clear { box-shadow: none; border-radius: 0; background: none; }
 #page .hm .queue-clear { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px; color: var(--fg-muted); font-size: 13px; min-height: 44px; }
 #page .hm .queue-clear > .glyph { color: var(--ok-fg); flex: none; }
 #page .hm .queue-clear strong { color: var(--fg-default); font-weight: 600; }
