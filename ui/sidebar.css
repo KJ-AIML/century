@@ -367,8 +367,8 @@ body.empty-welcome #app-shell .rail #local-rail { display: none; }
   position: absolute;
   top: 40px;
   left: 8px;
+  right: 8px;
   z-index: 20;
-  min-width: 220px;
   padding: 4px;
   display: grid;
   gap: 1px;
