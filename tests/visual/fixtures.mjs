@@ -29,7 +29,9 @@ function snapshot(kind) {
     sessions: hasWs ? sessions : [],
     tasks: hasWs ? tasks : [],
     projectStages: hasWs ? stages : [],
-    ideas: [], inputs: [], requests: [],
+    ideas: [], inputs: [],
+    // One pending approval so the title-bar Needs you chip and the Needs you view have content (R1).
+    requests: hasWs ? [{ id: 'q1', workspaceId: 'ws1', taskId: 't2', sessionId: 's1', runId: 'r1', label: 'Run npm test in ui/', status: 'pending', createdAt: now - 300000 }] : [],
     participants: hasWs ? [{ taskId: 't1', sessionId: 's1' }, { taskId: 't1', sessionId: 's2' }] : [],
     teamLinks: [], teamRelay: relay, teamRelayRooms: [],
     localSpaces: hasWs ? { spaces: [{ spaceId: 'sp1', slug: 'century-jang', name: 'Century Jang', workspaceId: 'ws1', localWsPath: ws.path, credMode: 'local', onboardedAt: now }], channels: [{ spaceId: 'sp1', channelId: 'c-general', localTaskId: 't1', roomId: 'r', kind: 'chat' }], secretKeys: [] } : { spaces: [], channels: [], secretKeys: [] },
@@ -68,7 +70,7 @@ const detail = {
   secretKeys: [],
 };
 
-export function initScript({ kind, theme, platform, view }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false }) {
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
     { const RealDate = Date, start = RealDate.now(), offset = ${NOW} - start;
@@ -97,7 +99,7 @@ export function initScript({ kind, theme, platform, view }) {
       'insights.local': () => ({}), 'quotas.live': () => ({}), 'insights.read': () => ({}),
       'model.options': () => ({}),
     };
-    const win = { setTheme: async () => {}, isFullscreen: async () => false, isMaximized: async () => false, onResized: async () => () => {}, minimize: async () => {}, close: async () => {}, toggleMaximize: async () => {} };
+    const win = { setTheme: async () => {}, isFullscreen: async () => ${fullscreen ? 'true' : 'false'}, isMaximized: async () => false, onResized: async () => () => {}, minimize: async () => {}, close: async () => {}, toggleMaximize: async () => {} };
     window.__TAURI__ = {
       core: { invoke: async (cmd, args) => { const op = args?.op; log.push(op); const h = handlers[op]; return h ? h(args.payload) : []; } },
       event: { listen: async () => () => {} },

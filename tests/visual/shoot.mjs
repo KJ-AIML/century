@@ -11,7 +11,7 @@
 // Exit codes: 0 ok, 1 console/page errors or failed steps, 2 pixel differences found.
 import { createServer } from "node:http";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync } from "node:fs";
-import { join, extname, resolve, dirname } from "node:path";
+import { join, extname, resolve, dirname, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { launch } from "./cdp.mjs";
 import { initScript } from "./fixtures.mjs";
@@ -42,12 +42,26 @@ const views = [
   { name: "space-chat", kind: "space", view: space("c-general") },
   { name: "space-board", kind: "space", view: space("c-board") },
   { name: "space-issues", kind: "space", view: space("c-issues") },
+  { name: "space-resources", kind: "space", view: space("c-res") },
   ...[1, 2, 3, 4].map((n) => ({ name: `onboarding-${n}`, kind: "space", view: space("c-general"), steps: onboarding(n) })),
   // Keyboard focus states (focus is kept for these shots): a server pill, a channel item, a text input.
-  // The rails are hidden at 840 px today (audit §6 defect 1), so the rail shots start at 1040.
-  { name: "focus-server-pill", kind: "space", view: space("c-issues"), keepFocus: true, minWidth: 1040, steps: [{ focus: ".server-pill.is-active" }] },
-  { name: "focus-channel", kind: "space", view: space("c-issues"), keepFocus: true, minWidth: 1040, steps: [{ focus: ".space-ch-btn" }] },
+  // Since the R1 shell the rails stay visible at 840 px, so these shots cover every size.
+  { name: "focus-server-pill", kind: "space", view: space("c-issues"), keepFocus: true, steps: [{ focus: ".server-pill.is-active" }] },
+  { name: "focus-channel", kind: "space", view: space("c-issues"), keepFocus: true, steps: [{ focus: ".space-ch-btn" }] },
   { name: "focus-input", kind: "space", view: space("c-issues"), keepFocus: true, steps: [{ focus: "#page input, #page textarea" }] },
+  // R1 shell: every Local view inside the new grid, reached the way a user would.
+  { name: "local-task", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '.rail [data-act="task"][data-id="t2"]' }, { wait: "#sheet[open]" }] },
+  { name: "local-overview", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#nav [data-view="overview"]' }, { wait: 'body[data-screen="overview"]' }] },
+  { name: "local-board", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#nav [data-view="board"]' }, { wait: 'body[data-screen="board"]' }] },
+  { name: "local-sessions", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#nav [data-view="sessions"]' }, { wait: 'body[data-screen="sessions"]' }] },
+  { name: "local-insights", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#nav [data-view="quotas"]' }, { wait: 'body[data-screen="quotas"]' }] },
+  { name: "projects", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#nav [data-view="projects"]' }, { wait: 'body[data-screen="projects"]' }] },
+  { name: "needs-you-all", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: 'body[data-screen="inbox"]' }] },
+  { name: "examples", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#server-rail .is-help' }, { wait: 'body[data-screen="examples"]' }] },
+  { name: "settings", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }] },
+  { name: "search", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '.topbar .search-trigger' }, { wait: "#modal[open] #search-box" }] },
+  { name: "sidebar-hidden", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '.topbar .rail-toggle' }, { wait: "body.rail-hidden" }] },
+  { name: "mac-fullscreen", kind: "local", view: { view: "desk", workspaceId: "ws1" }, fullscreen: true, onlyPlatform: "macos", steps: [{ wait: 'html[data-fullscreen="true"]' }] },
 ];
 
 const WIN_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 Edg/130.0";
@@ -61,7 +75,7 @@ function serve() {
   const server = createServer((req, res) => {
     const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
     const file = resolve(UI, "." + (path === "/" ? "/index.html" : path));
-    if (!file.startsWith(UI) || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404); res.end(); return; }
+    if (!(file === UI || file.startsWith(UI + sep)) || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404); res.end(); return; }
     res.writeHead(200, { "content-type": MIME[extname(file)] || "application/octet-stream", "cache-control": "no-store" });
     res.end(readFileSync(file));
   });
@@ -146,6 +160,7 @@ async function main() {
   for (const v of views) for (const c of combos) for (const size of sizes) {
     const file = `${v.name}--${c.tag}-${size.width}x${size.height}.png`;
     if (v.minWidth && size.width < v.minWidth) continue;
+    if (v.onlyPlatform && v.onlyPlatform !== c.platform) continue;
     if (!ONLY || file.includes(ONLY)) jobs.push({ ...v, ...c, size, file });
   }
   const server = await serve();
