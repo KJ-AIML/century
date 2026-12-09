@@ -88,7 +88,7 @@
 .picker-search { display:flex; align-items:center; gap:7px; height:36px; background:var(--input-bg,var(--desk-paper)); border:1px solid var(--input-border,var(--bench-line)); padding:0 10px; margin:8px 0; border-radius:9px; color:var(--muted); box-shadow:var(--shadow-sm); transition:border-color 140ms ease, box-shadow 160ms var(--ease-out); }
 .picker-search input { padding:0; min-width:0; width:100%; height:100%; font-size:13px; outline:0; background:transparent; border:0; box-shadow:none; }
 .picker-search input:focus, .picker-search input:focus-visible { outline:0; border:0; box-shadow:none; }
-.picker-search:focus-within { border-color:var(--focus); outline:none; box-shadow:0 0 0 3px color-mix(in srgb,var(--focus) 14%,transparent); }
+.picker-search:focus-within { border-color:var(--focus-ring); outline:none; box-shadow:0 0 0 1px var(--focus-ring); }
 .picker-filters,.picker-models,.study-providers,.effort-levels,.orbit-styles,.layout-presets,.layout-controls,.wb-chapters,.file-formats { display:flex; flex-wrap:wrap; align-items:center; gap:3px; }
 .wb-choice { padding:4px 7px; border:1px solid transparent; border-radius:6px; font-size:var(--type-label); color:var(--muted); }
 .wb-choice:hover { background:var(--bench-soft); }.wb-choice[aria-pressed=true] { color:var(--text); background:var(--desk-paper); border-color:var(--bench-line); box-shadow:0 1px 3px #191a250e; }
@@ -112,7 +112,7 @@
 .picker-footer { border-top:1px solid var(--bench-line); padding-top:9px; margin-top:8px; }.picker-footer small,.picker-description,.wb-empty { font-size:var(--type-label); line-height:1.5; color:var(--muted); }
 .wb-document { max-width:940px; margin:7px auto 14px; }
 .wb-document>header { display:flex; align-items:center; gap:11px; margin:7px 0 16px; }
-.wb-doc-symbol { display:grid; place-items:center; width:38px; height:40px; color:var(--desk-mark); background:var(--desk-paper); border:1px solid var(--bench-line); border-radius:10px; }
+.wb-doc-symbol { display:grid; place-items:center; width:38px; height:40px; color:var(--accent-fg); background:var(--desk-paper); border:1px solid var(--bench-line); border-radius:10px; }
 .wb-document>header small { display:block; color:var(--muted); font-size:var(--type-label); }.wb-document h1 { margin:4px 0 0; font-size:clamp(26px,2.2vw,34px); font-weight:590; letter-spacing:-.035em; line-height:1.22; overflow-wrap:anywhere; }
 .wb-chapters { gap:3px; padding:4px; border-radius:8px; background:var(--bench-soft); }.wb-chapters .wb-choice { padding:5px 8px; font-size:var(--type-label); }
 .wb-controls { display:flex; flex-wrap:wrap; align-items:flex-start; gap:6px 12px; padding:4px 0 12px; border-bottom:1px solid var(--desk-edge); }
@@ -152,7 +152,7 @@
 .study-picker { width:min(440px,100%); margin:0 auto; padding:12px 15px; border:1px solid var(--bench-line); border-radius:12px; box-shadow:0 10px 24px #15152612; background:var(--desk-paper); }
 .study-picker>header { margin-bottom:8px; font-size:var(--type-label); color:var(--muted); }.study-picker .text-button { font-size:var(--type-label); }
 .study-model { display:flex; align-items:center; gap:7px; margin:8px 0 10px; padding:6px 0; border-block:1px solid var(--bench-line); font-size:var(--type-label); }.study-model .avatar { width:19px; }.study-model span { font-size:var(--type-meta); margin-left:auto; color:var(--muted); }
-.study-foot { margin:12px auto 0; font-size:var(--type-label); color:var(--muted); }.study-foot strong { color:var(--desk-mark); font-weight:540; }
+.study-foot { margin:12px auto 0; font-size:var(--type-label); color:var(--muted); }.study-foot strong { color:var(--accent-fg); font-weight:540; }
 .effort-orbit { height:42px; border-radius:22px; border:2px solid color-mix(in srgb,var(--text) 12%,transparent); background-clip:padding-box; }
 .effort-orbit input { z-index:3; }
 .effort-orbit::after { content:""; position:absolute; z-index:-1; inset:-210% -12% -190% -16%; border-radius:50%; border-bottom:1px solid #b7bad475; box-shadow:0 4px 0 -3px #aeb2e08a,0 9px 0 -7px #d7b69c80; transform:rotate(-8deg); pointer-events:none; }
