@@ -1,4 +1,4 @@
-import { esc, btn, noItems } from "./visuals.js";
+import { esc, btn, noItems, icon } from "./visuals.js";
 
 const PROVIDERS = ["Codex", "Claude", "Agy", "OpenCode", "Grok", "Pi"];
 
@@ -22,6 +22,15 @@ export function syncSummary(res) {
   return { text, hold: conflicts.length > 0 || skipped > 0 };
 }
 
+// The Table mark (31 x 11 pixel grid) for the Local tile; colours come from shell.css tokens.
+const TABLE_MARK = '<svg class="table-mark" viewBox="0 0 31 11" shape-rendering="crispEdges" aria-hidden="true">' +
+  '<path class="mk-coral" d="M3 1h5v1h-5zM2 2h7v1h-7zM2 3h2v1h-2zM5 3h1v1h-1zM7 3h2v1h-2zM2 4h2v1h-2zM5 4h1v1h-1zM7 4h2v1h-2zM2 5h7v1h-7zM2 6h7v1h-7z"/>' +
+  '<path class="mk-saffron" d="M13 0h5v1h-5zM12 1h7v1h-7zM12 2h2v1h-2zM15 2h1v1h-1zM17 2h2v1h-2zM12 3h2v1h-2zM15 3h1v1h-1zM17 3h2v1h-2zM12 4h7v1h-7zM12 5h7v1h-7zM12 6h7v1h-7z"/>' +
+  '<path class="mk-jade" d="M23 1h5v1h-5zM22 2h7v1h-7zM22 3h2v1h-2zM25 3h1v1h-1zM27 3h2v1h-2zM22 4h2v1h-2zM25 4h1v1h-1zM27 4h2v1h-2zM22 5h7v1h-7zM22 6h7v1h-7z"/>' +
+  '<path class="mk-table" d="M0 7h31v1h-31z"/><path class="mk-table2" d="M0 8h31v1h-31zM2 9h2v1h-2zM27 9h2v1h-2zM2 10h2v1h-2zM27 10h2v1h-2z"/></svg>';
+
+// Server rail (R1 shell): Local first with the Table mark, a hairline, one tile per Space, "+",
+// then Help (Examples) at the bottom. The rail is visible at every window size.
 export function renderServerRail(s) {
   const th = s.settings?.language === "th";
   const spaces = s.spacesList || [];
@@ -31,17 +40,22 @@ export function renderServerRail(s) {
     .map((sp) => {
       const active = activeId === sp.id;
       const tip = `${sp.name} · ${sp.channelCount || 0} channels${sp.onlineDevices ? ` · ${sp.onlineDevices} online` : ""}`;
-      return `<button type="button" class="server-pill ${active ? "is-active" : ""}" data-act="select-space" data-id="${esc(sp.id)}" title="${esc(tip)}">
-        <span>${esc(sp.icon || sp.name.slice(0, 2).toUpperCase())}</span>
+      return `<button type="button" class="server-pill ${active ? "is-active" : ""}" data-act="select-space" data-id="${esc(sp.id)}" title="${esc(tip)}" aria-label="${esc(tip)}"${active ? ' aria-current="page"' : ""}>
+        <span aria-hidden="true">${esc(sp.icon || sp.name.slice(0, 2).toUpperCase())}</span>
         ${sp.onlineDevices > 0 ? '<span class="server-online-dot" aria-hidden="true"></span>' : ""}
       </button>`;
     })
     .join("");
   const addTip = th ? "สร้างหรือเชื่อมต่อ Space ใหม่" : "Create or connect a Space";
-  const addBtn = `<button type="button" class="server-pill is-add ${isEmptyWelcome && !activeId ? "is-active" : ""}" data-act="open-space-create" title="${esc(addTip)}" aria-label="${esc(addTip)}">+</button>`;
-  const hasRealProjects = (s.data?.workspaces || []).some((w) => !w.sample);
-  const localBtn = `<button type="button" class="server-pill server-pill-local ${!activeId && !isEmptyWelcome ? "is-active" : ""}" data-act="select-local-studio" title="${esc(th ? "Local Studio (โฟลเดอร์ในเครื่อง)" : "Local Studio")}">${hasRealProjects ? "LS" : "⌂"}</button>`;
-  return `${items}${addBtn}<div class="server-rail-spacer" aria-hidden="true"></div><div class="server-sep" aria-hidden="true"></div>${localBtn}`;
+  const addOn = isEmptyWelcome && !activeId;
+  const addBtn = `<button type="button" class="server-pill is-add ${addOn ? "is-active" : ""}" data-act="open-space-create" title="${esc(addTip)}" aria-label="${esc(addTip)}"><span aria-hidden="true">+</span></button>`;
+  const localOn = !activeId && !isEmptyWelcome;
+  const version = s.data?.appVersion ? ` · Century ${s.data.appVersion}` : "";
+  const localTip = (th ? "Local (เครื่องนี้)" : "Local · this computer") + version;
+  const localBtn = `<button type="button" class="server-pill server-pill-local ${localOn ? "is-active" : ""}" data-act="select-local-studio" title="${esc(localTip)}" aria-label="${esc(localTip)}"${localOn ? ' aria-current="page"' : ""}>${TABLE_MARK}</button>`;
+  const helpTip = th ? "ตัวอย่างและความช่วยเหลือ" : "Help and examples";
+  const helpBtn = `<button type="button" class="server-pill is-help ${s.view === "examples" && !activeId ? "is-active" : ""}" data-act="nav" data-view="examples" title="${esc(helpTip)}" aria-label="${esc(helpTip)}">${icon("guide", 16)}</button>`;
+  return `${localBtn}<div class="server-sep" aria-hidden="true"></div>${items}${addBtn}<div class="server-rail-spacer" aria-hidden="true"></div>${helpBtn}`;
 }
 
 export function renderEmptySpaceSidebar(s) {

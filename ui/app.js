@@ -33,6 +33,7 @@ import {
 } from "./views.js";
 import { dialogContent, searchRows } from "./dialogs.js";
 import { fillOriginal, isReader, readingSize, readingSizeOptions } from "./reader.js";
+import { needsChip } from "./shell.js";
 import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage, syncSummary } from "./spaces.js";
 
 const $ = (id) => document.getElementById(id);
@@ -61,7 +62,8 @@ const narrowDesk = matchMedia("(max-width: 1050px)");
 const compactRail = matchMedia("(min-width: 701px) and (max-width: 940px)");
 const railByWidth = {
   wide: saved.railHidden === true,
-  compact: saved.compactRailHidden !== false,
+  // R1 shell: the sidebar stays open at 701–940 px (IA.md: 200 px at 840) unless the user hid it.
+  compact: saved.compactSidebarHidden === true,
 };
 const state = {
   data: emptyData,
@@ -183,7 +185,7 @@ function saveView() {
         deskTarget: state.deskTarget,
         deskMode: state.deskMode, chapter:state.chapter, layoutPreset:state.layoutPreset, paneSizes:state.paneSizes,
         railHidden: compactRail.matches ? railByWidth.wide : state.railHidden,
-        compactRailHidden: compactRail.matches ? state.railHidden : railByWidth.compact,
+        compactSidebarHidden: compactRail.matches ? state.railHidden : railByWidth.compact,
         lastArtifact:state.lastArtifact,
         fieldFocus:state.fieldFocus,deskAccent:state.deskAccent,readingWidth:state.readingWidth,
         slowMotion:state.slowMotion, soundCues:state.soundCues, sliderStyle:state.sliderStyle,
@@ -381,6 +383,7 @@ function paint() {
   $("app-version").textContent = state.data.appVersion || "";
   if (!workspace(state) && !isGlobal(state) && !["desk","quotas","costs","tokens","settings","space"].includes(state.view)) state.view = "projects";
   if ($("server-rail")) patch($("server-rail"), renderServerRail(state));
+  if ($("needs-chip")) patch($("needs-chip"), emptyWelcome ? "" : needsChip(state));
   if ($("space-rail")) {
     const showSpaceRail = Boolean(state.activeSpaceId) || emptyWelcome;
     $("space-rail").hidden = !showSpaceRail;
@@ -1196,6 +1199,12 @@ async function act(button) {
     const dest = origin?.view && origin.view !== "projects" ? origin.view : "desk";
     if (dest === "desk") state.showOnboarding = true;
     navigate(dest, {inboxGlobal:origin?.inboxGlobal});
+    return;
+  }
+  if (action === "needs-you") {
+    state.activeSpaceId = "";
+    state.activeSpaceChannelId = "";
+    navigate("inbox", {inboxGlobal:true});
     return;
   }
   if (action === "toggle-rail") {
@@ -2533,36 +2542,14 @@ if (IS_MAC) {
   if (newBtn) newBtn.title = "New session · ⌘ N";
 }
 
-function setupMacBrandLayout(current) {
-  const brandBar = document.querySelector(".brand-bar");
-  const railEl = document.querySelector(".rail");
-  const brand = brandBar?.querySelector(".brand");
-  const version = $("app-version");
-  if (!brandBar || !railEl || !brand) return;
-
-  let slot = railEl.querySelector(".mac-brand-row");
-  if (!slot) {
-    slot = document.createElement("div");
-    slot.className = "mac-brand-row";
-    slot.setAttribute("data-tauri-drag-region", "");
-    railEl.prepend(slot);
-  }
-
+// macOS: the traffic lights sit in the 38 px title bar (TitleBarStyle::Overlay). Track
+// fullscreen so shell.css can collapse the 80 px light inset to 12 px.
+function trackMacFullscreen(current) {
   function apply(fullscreen) {
-    if (fullscreen) {
-      document.documentElement.dataset.fullscreen = "true";
-      if (brand.parentElement !== brandBar) brandBar.append(brand);
-      if (version && version.parentElement !== brandBar) brandBar.append(version);
-    } else {
-      delete document.documentElement.dataset.fullscreen;
-      if (brand.parentElement !== slot) slot.append(brand);
-      if (version && version.parentElement !== slot) slot.append(version);
-    }
+    if (fullscreen) document.documentElement.dataset.fullscreen = "true";
+    else delete document.documentElement.dataset.fullscreen;
   }
-
-  // Start in windowed layout so traffic lights have dedicated breathing room.
   apply(false);
-
   const checkFullscreen = () => {
     if (typeof current?.isFullscreen !== "function") return;
     current.isFullscreen().then(fs => apply(Boolean(fs))).catch(() => {});
@@ -2583,7 +2570,7 @@ function connectTitlebar() {
     // macOS uses native traffic-light window controls via TitleBarStyle::Overlay.
     const controls = $("window-actions");
     if (controls) controls.hidden = true;
-    setupMacBrandLayout(current);
+    trackMacFullscreen(current);
     return;
   }
   if (!current) return;

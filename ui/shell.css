@@ -1,0 +1,249 @@
+/* Century app shell (rework R1). One grid for every view:
+     title bar 38 px (spans the window)
+     server rail 56 | sidebar 240 | main | right drawer slot
+   Loaded last so it owns the shell geometry; earlier files still style the contents.
+   `#app-shell` (an id) outranks the many older `.shell` / `.rail-hidden .shell` rules
+   without !important. Colours are existing tokens only; themes are R2. */
+
+:root {
+  --title-h: 38px;
+  --rail-w: 56px;
+  --side-default: 240px;
+  --drawer-w: 288px;
+  /* macOS TitleBarStyle::Overlay: lights at x 13, 12 px, 8 px gaps -> 80 px inset. */
+  --traffic-inset: 80px;
+  --caption-button: 46px;
+}
+html[data-platform="macos"][data-fullscreen="true"] { --traffic-inset: 12px; }
+
+/* ---------- grid ---------- */
+#app-shell.shell {
+  --side-w: var(--user-rail, var(--side-default));
+  display: grid;
+  grid-template-columns: var(--rail-w) var(--side-w) minmax(0, 1fr) auto;
+  grid-template-rows: var(--title-h) minmax(0, 1fr);
+  grid-template-areas:
+    "title title title title"
+    "servers rail frame drawer";
+  height: 100vh;
+  min-height: 0;
+  background: var(--desk-rail, var(--rail));
+}
+body.rail-hidden #app-shell.shell { --side-w: 0px; }
+
+/* ---------- title bar ---------- */
+#app-shell > .topbar {
+  grid-area: title;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--title-h);
+  min-width: 0;
+  padding: 0;
+  background: var(--desk-rail, var(--rail));
+  border-bottom: 1px solid var(--desk-edge, var(--line));
+  user-select: none;
+  -webkit-user-select: none;
+}
+#app-shell .title-lead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  box-sizing: border-box;
+  width: calc(var(--rail-w) + var(--side-w));
+  min-width: calc(var(--rail-w) + 32px);
+  height: 100%;
+  padding-inline: 12px 4px;
+}
+html[data-platform="macos"] #app-shell .title-lead { padding-inline-start: var(--traffic-inset); }
+body.rail-hidden #app-shell .title-lead { width: auto; }
+#app-shell .title-lead .brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+#app-shell .title-lead .brand span { font: 600 12px/1 var(--sans, inherit); letter-spacing: 0; color: var(--soft); }
+#app-shell .title-lead .brand-mark { width: 16px; height: 9px; flex: none; }
+/* macOS: the Local tile carries the mark; the lights own the corner. */
+html[data-platform="macos"] #app-shell .title-lead .brand { display: none; }
+/* The version moved out of the chrome (Local tile tooltip now; Settings › About in R10). */
+#app-version {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap; margin: -1px;
+}
+#app-shell .title-lead .rail-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-inline-start: auto;
+  flex: none;
+}
+body.rail-hidden #app-shell .title-lead .rail-toggle { margin-inline-start: 0; }
+
+#app-shell .crumbs {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: calc(50% - var(--rail-w) - var(--side-w) - 152px);
+  padding-inline-start: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 12px;
+}
+body.rail-hidden #app-shell .crumbs { max-width: calc(50% - 260px); padding-inline-start: 4px; }
+#app-shell .title-drag { flex: 1; align-self: stretch; min-width: 8px; }
+
+/* Search: 280 px centred over the window; 220 px in line at <= 1150; an icon at <= 900. */
+#app-shell > .topbar .search-trigger {
+  position: absolute;
+  left: 50%;
+  top: calc((var(--title-h) - 24px) / 2);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 280px;
+  height: 24px;
+  min-height: 0;
+  padding: 0 6px 0 8px;
+  border: 1px solid var(--desk-edge, var(--line));
+  border-radius: 6px;
+  background: var(--desk-paper, var(--surface));
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  z-index: 1;
+}
+#app-shell > .topbar .search-trigger > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; display: inline; }
+#app-shell > .topbar .search-trigger kbd { display: inline-block; margin-inline-start: auto; font-size: 11px; line-height: 1; padding: 3px 5px; }
+#app-shell > .topbar .search-trigger [data-icon], #app-shell > .topbar .search-trigger .glyph { width: 14px; height: 14px; flex: none; }
+
+#app-shell .title-right { display: flex; align-items: center; gap: 4px; flex: none; min-width: 0; padding-inline-end: 8px; }
+html:not([data-platform="macos"]) #app-shell .title-right { padding-inline-end: 4px; }
+#app-shell .title-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 24px; padding: 0 8px; border: 0; border-radius: 6px;
+  background: none; color: var(--soft); font-size: 12px; white-space: nowrap;
+}
+#app-shell .title-chip .glyph { width: 14px; height: 14px; flex: none; }
+#app-shell .needs-chip.has-items { color: var(--warn-fg, var(--amber)); }
+#app-shell .needs-chip .num { font-variant-numeric: tabular-nums; font-weight: 600; }
+@media (hover: hover) { #app-shell .title-chip:hover { background: var(--hover); color: var(--text); } }
+#app-shell #quota-strip { display: flex; align-items: center; min-width: 0; }
+#app-shell #quota-strip .ix-quota-trigger { height: 24px; padding-block: 0; }
+
+/* Windows caption buttons: 46 x 38 at the far right (also when hosted above a modal). */
+#app-shell .caption-slot { align-self: stretch; margin: 0; }
+#app-shell .caption-slot[data-native] { width: calc(3 * var(--caption-button)); flex: none; }
+html .window-actions:popover-open { height: var(--title-h); }
+html .window-actions button { width: var(--caption-button); }
+html .window-actions .glyph { width: 12px; height: 12px; }
+@media (hover: hover) { html .window-actions [data-window="close"]:hover { background: var(--c-caption-close); color: var(--c-white); } }
+
+/* ---------- server rail ---------- */
+#app-shell > .server-rail {
+  grid-area: servers;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: var(--rail-w);
+  padding: 10px 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+  background: var(--desk-rail, var(--rail));
+  border: 0;
+}
+#app-shell > .server-rail .server-pill { border-radius: 10px; }
+#app-shell > .server-rail .server-pill:hover,
+#app-shell > .server-rail .server-pill.is-active { border-radius: 8px; }
+#app-shell > .server-rail .server-pill.is-active::before {
+  inset-inline-start: -11px; width: 4px; height: 20px; border-radius: 0 3px 3px 0; background: var(--text);
+}
+#app-shell > .server-rail .server-sep { margin: 0; }
+#app-shell > .server-rail .server-pill-local {
+  background: var(--c-graphite-10);
+  border-color: var(--c-graphite-21);
+  color: var(--c-graphite-91);
+}
+#app-shell > .server-rail .server-pill-local.is-active {
+  background: var(--c-graphite-10);
+  border-color: var(--c-graphite-21);
+  box-shadow: 0 0 0 2px var(--desk-rail, var(--rail)), 0 0 0 3.5px var(--accent);
+}
+#app-shell > .server-rail .server-pill.is-help { border-color: transparent; background: none; }
+#app-shell > .server-rail .server-pill.is-help .glyph { width: 16px; height: 16px; }
+.table-mark { width: 26px; height: auto; display: block; }
+.mk-coral { fill: var(--c-coral-63); }
+.mk-saffron { fill: var(--c-saffron-57); }
+.mk-jade { fill: var(--c-jade-42); }
+.mk-table { fill: var(--c-graphite-91); }
+.mk-table2 { fill: var(--c-graphite-68); }
+:root[data-theme="light"] .brand-mark .mk-table { fill: var(--c-graphite-31); }
+
+/* ---------- sidebar (today's contents, R3 redesigns them) ---------- */
+#app-shell > .rail {
+  grid-area: rail;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  border-top-left-radius: 10px;
+  border-right: 1px solid var(--desk-edge, var(--line));
+  box-shadow: inset 1px 1px 0 var(--desk-edge, var(--line));
+}
+body.rail-hidden #app-shell > .rail { display: none; }
+#app-shell > .divider-rail {
+  position: absolute;
+  top: var(--title-h);
+  bottom: 8px;
+  left: calc(var(--rail-w) + var(--side-w) - 3px);
+  width: 7px;
+}
+body.rail-hidden #app-shell > .divider-rail { display: none; }
+
+/* ---------- main + drawer slot ---------- */
+#app-shell > .frame { grid-area: frame; min-width: 0; min-height: 0; background: var(--desk-canvas, var(--bg)); }
+#app-shell > .drawer-slot {
+  grid-area: drawer;
+  width: var(--drawer-w);
+  min-height: 0;
+  overflow: auto;
+  background: var(--desk-rail, var(--rail));
+  border-left: 1px solid var(--desk-edge, var(--line));
+}
+#app-shell > .drawer-slot[hidden] { display: none; }
+
+/* ---------- first run ---------- */
+body.empty-welcome #app-shell .title-right { display: none; }
+
+/* ---------- 1040 x 720 ---------- */
+@media (max-width: 1150px) {
+  :root { --side-default: 220px; --drawer-w: 264px; }
+  #app-shell > .topbar .search-trigger { position: static; transform: none; width: 220px; flex: none; }
+  #app-shell .crumbs, body.rail-hidden #app-shell .crumbs { max-width: none; flex: 1 1 auto; }
+  #app-shell .title-drag { flex: 0 0 8px; }
+}
+
+/* ---------- 840 x 570 (minimum window) ---------- */
+@media (max-width: 900px) {
+  :root { --side-default: 200px; --title-h: 36px; }
+  #app-shell > .topbar .search-trigger { width: 28px; height: 24px; padding: 0; justify-content: center; border-color: transparent; background: none; }
+  #app-shell > .topbar .search-trigger > span:nth-child(2),
+  #app-shell > .topbar .search-trigger kbd { display: none; }
+  #app-shell .title-chip .chip-label { display: none; }
+  #app-shell #quota-strip .ix-trigger-label { display: none; }
+  #app-shell > .drawer-slot { position: absolute; right: 0; top: var(--title-h); bottom: 0; z-index: 30; box-shadow: var(--shadow-lg); }
+}
+
+/* Below the supported minimum (700 px): the sidebar becomes an overlay; the rail stays. */
+@media (max-width: 700px) {
+  #app-shell.shell { --side-w: 0px; }
+  #app-shell .title-lead { width: auto; }
+  #app-shell > .rail { display: none; }
+  body.rail-open #app-shell > .rail {
+    display: flex; position: fixed; z-index: 12;
+    top: var(--title-h); bottom: 0; left: var(--rail-w); width: min(240px, 70vw);
+  }
+  #app-shell > .divider-rail { display: none; }
+  .rail-shade:not([hidden]) { inset: var(--title-h) 0 0 var(--rail-w); }
+}
