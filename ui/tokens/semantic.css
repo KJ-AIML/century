@@ -1,176 +1,303 @@
-/* Century design tokens, layer 2: semantic roles, dark (default) and light.
-   Values: brand "Table" (docs/design/brand-table/STYLE.md). Coral is the default accent,
-   saffron = needs you / warning, jade = working / ok, sky = mentions / links / info.
+/* Century design tokens, layer 2: semantic roles per theme.
+   Themes (app-redesign COMPONENTS.md "Themes", approved 2026-12-09):
+     Black     :root, html[data-theme="dark"]  default dark, neutral near-black (no blue cast)
+     Graphite  html[data-theme="graphite"]     the earlier Table dark, a softer dark
+     Light     html[data-theme="light"]        warm paper
+   ui/appearance.js sets data-theme (plus data-accent-color, data-contrast-mode, data-ui-density)
+   before the first paint. Coral is the default accent, saffron = needs you / warning,
+   jade = working / ok, sky = mentions / links / info.
+   Contrast: text roles >= 4.5:1 and --border-input / --focus-ring >= 3:1 on every resting surface
+   of their theme (table in docs/design-system/prs/loki-rework-r2-themes.md).
    Old names (--bg, --line, --muted, ...) point here via legacy-aliases.css. */
+
+/* ---------- Black (default dark) ---------- */
 :root {
   color-scheme: dark;
-  --bg-canvas: var(--c-graphite-10);
-  --bg-rail: var(--c-graphite-7);
-  --bg-surface: var(--c-graphite-13);
-  --bg-inset: var(--c-graphite-15);
-  --bg-raised: var(--c-graphite-19);
-  --bg-hover: var(--c-graphite-16);
-  --bg-pressed: var(--c-graphite-20);
-  --bg-selected: var(--c-graphite-19);
-  --border-subtle: var(--c-graphite-21);
-  --border-strong: var(--c-graphite-31);
-  --fg-default: var(--c-graphite-91);
-  --fg-soft: var(--c-graphite-68);
-  --fg-muted: var(--c-graphite-59);
-  --fg-icon: var(--c-graphite-68);
-  --accent: var(--c-coral-63);
-  --accent-hover: var(--c-coral-71);
-  --accent-press: var(--c-coral-58);
-  --accent-soft: var(--c-coral-18);
-  --on-accent: var(--c-graphite-7);
-  --primary-bg: var(--c-graphite-91);
+  --bg-canvas: var(--c-onyx-4);
+  --bg-rail: var(--c-onyx-6);
+  --bg-sidebar: var(--c-onyx-6);
+  --bg-surface: var(--c-onyx-9);
+  --bg-inset: var(--c-onyx-11);
+  --bg-raised: var(--c-onyx-11-b);
+  --bg-hover: var(--c-onyx-10);
+  --bg-pressed: var(--c-onyx-14);
+  --bg-selected: var(--c-onyx-14);
+  --bg-menu: var(--c-onyx-10);
+  --bg-input: var(--c-onyx-6);
+  --bg-term: var(--c-onyx-6);
+  --bg-scrim: var(--c-black-a66);
+  --tile-home: var(--c-onyx-9);
+  --tile-home-ring: var(--c-onyx-19);
+  --border-subtle: var(--c-onyx-15);
+  --border-strong: var(--c-onyx-19);
+  --border-input: var(--c-onyx-45);
+  --border-input-hover: var(--c-onyx-57);
+  --fg-default: var(--c-onyx-93);
+  --fg-soft: var(--c-onyx-65);
+  --fg-muted: var(--c-onyx-57);
+  --fg-faint: var(--c-onyx-45); /* non-text only: lines, disabled glyphs (3.6:1) */
+  --fg-icon: var(--c-onyx-65);
+  --primary-bg: var(--c-onyx-93);
   --primary-bg-hover: var(--c-white);
-  --primary-bg-press: var(--c-graphite-81);
-  --fg-on-primary: var(--c-graphite-7);
-  --knob: var(--c-graphite-91);
+  --primary-bg-press: var(--c-onyx-84);
+  --fg-on-primary: var(--c-onyx-4);
+  --knob: var(--c-onyx-93);
   --scrollbar-thumb: var(--c-white-a22);
+
+  /* Accent (coral by default; other choices below) */
+  --accent: var(--c-coral-63);
+  --accent-hover: var(--c-coral-68);
+  --accent-press: var(--c-coral-56);
+  --accent-fg: var(--c-coral-63);
+  --accent-soft: var(--c-coral-12);
+  --on-accent: var(--c-onyx-4);
+  --focus-ring: var(--accent-fg);
+  --pill-accent-bg: var(--accent-soft);
+  --pill-accent-fg: var(--accent-fg);
+  --selection-bg: var(--c-coral-19);
+  --selection-fg: var(--c-white);
+
+  /* Status */
   --ok-fg: var(--c-jade-42);
-  --ok-bg: var(--c-jade-15);
+  --ok-bg: var(--c-jade-11);
   --ok-border: var(--c-jade-42-a34);
+  --warn-fg: var(--c-saffron-57);
+  --warn-bg: var(--c-saffron-12);
+  --warn-tint: var(--c-saffron-57-a09);
+  --warn-border: var(--c-saffron-57-a35);
+  --danger: var(--c-red-71);
+  --danger-fg: var(--danger);
+  --danger-bg: var(--c-red-13);
+  --danger-border: var(--c-red-71-a36);
   --info: var(--info-fg);
+  --info-fg: var(--c-sky-65);
+  --info-bg: var(--c-sky-13);
+  --info-border: var(--c-sky-59-a34);
+  --ok: var(--ok-fg);
+  --warn: var(--warn-fg);
   --stage-review: var(--c-saffron-57);
   --stage-done: var(--c-jade-42);
   --stage-review-bg: var(--c-saffron-57-a16);
-  --warn-fg: var(--c-saffron-57);
-  --warn-bg: var(--c-saffron-17);
-  --warn-tint: var(--c-saffron-57-a09);
-  --warn-border: var(--c-saffron-57-a35);
-  --meter-open: var(--c-graphite-31);
+  --meter-open: var(--border-strong);
   --meter-working: var(--accent);
   --meter-review: var(--c-saffron-57);
   --meter-done: var(--c-jade-42);
-  --danger: var(--c-red-71);
-  --danger-bg: var(--c-red-18);
-  --danger-border: var(--c-red-71-a36);
-  --station-top: var(--c-graphite-15);
-  --station-base: var(--c-graphite-10);
-  --device-light: transparent;
-  --border-etch: var(--c-white-a09);
-  --glint: var(--c-graphite-91-a07);
-  --bg-scrim: var(--c-graphite-7-a72);
-  --shadow-color: var(--c-black-a52);
-  --ease-standard: var(--ease-standard-curve);
-  --shadow-1: 0 1px 3px var(--c-black-a45);
-  --shadow-2: 0 6px 18px var(--c-black-a48);
-  --shadow-3: 0 20px 48px var(--c-black-a68), 0 0 0 1px var(--c-white-a12);
-  --shadow-ring: 0 0 0 1px var(--border-subtle);
-  --shadow-ring-hover: 0 0 0 1px var(--border-strong);
-  --border-image: var(--c-white-a12);
-  --card-shadow: none;
-  --pill-accent-bg: var(--accent-soft);
-  --pill-accent-fg: var(--c-coral-71);
-  --pill-ok-bg: var(--ok-bg);
-  --pill-ok-fg: var(--ok-fg);
-  --pill-neutral-bg: var(--c-white-a10);
-  --pill-neutral-fg: var(--c-graphite-91);
-  --bg-input: var(--c-graphite-7);
-  --border-hatch: var(--c-white-a08-b);
 
   /* Brand (mark, hero, first primary button only; controls use --accent) */
   --brand-coral: var(--c-coral-63);
   --brand-saffron: var(--c-saffron-57);
   --brand-jade: var(--c-jade-42);
   --brand-sky: var(--c-sky-59);
+  --mark-coral: var(--c-coral-63);
+  --mark-saffron: var(--c-saffron-57);
+  --mark-jade: var(--c-jade-42);
+  --mark-table: var(--c-onyx-93);
+  --mark-table-2: var(--c-onyx-65);
 
-  /* Accessibility */
-  --accent-fg: var(--accent);
-  --focus-ring: var(--accent-fg);
-  --ok: var(--ok-fg);
-  --warn: var(--warn-fg);
-  --danger-fg: var(--danger);
-  --info-fg: var(--c-sky-65);
-  --info-bg: var(--c-sky-18);
-  --info-border: var(--c-sky-59-a34);
-  --border-input: var(--c-graphite-47);
-  --border-input-hover: var(--c-graphite-56);
-  --selection-bg: var(--c-coral-selection-dark);
-  --selection-fg: var(--c-white);
+  /* Depth */
+  --station-top: var(--bg-inset);
+  --station-base: var(--bg-canvas);
+  --device-light: transparent;
+  --border-etch: var(--c-white-a09);
+  --border-image: var(--c-white-a12);
+  --border-hatch: var(--c-white-a08-b);
+  --glint: var(--c-white-a06);
+  --shadow-color: var(--c-black-a52);
+  --shadow-1: 0 1px 2px var(--c-black-a50);
+  --shadow-2: 0 24px 48px -28px var(--c-black-a90);
+  --shadow-3: 0 18px 44px var(--c-black-a70), 0 0 0 1px var(--border-strong);
+  --shadow-ring: 0 0 0 1px var(--border-subtle);
+  --shadow-ring-hover: 0 0 0 1px var(--border-strong);
+  --card-shadow: none;
+  --pill-ok-bg: var(--ok-bg);
+  --pill-ok-fg: var(--ok-fg);
+  --pill-neutral-bg: var(--c-white-a10);
+  --pill-neutral-fg: var(--fg-default);
+  --ease-standard: var(--ease-standard-curve);
+
+  /* Density (Settings > Appearance). Compact is the designed default: 28 px controls.
+     Components adopt these from R3 on. */
+  --h-ctl: 28px;
+  --h-ctl-sm: 24px;
+  --h-ctl-lg: 32px;
+  --h-row: 28px;
 }
 
+/* ---------- Graphite (second dark) ---------- */
+:root[data-theme="graphite"] {
+  color-scheme: dark;
+  --bg-canvas: var(--c-graphite-10);
+  --bg-rail: var(--c-graphite-7);
+  --bg-sidebar: var(--c-graphite-13);
+  --bg-surface: var(--c-graphite-13);
+  --bg-inset: var(--c-graphite-15);
+  --bg-raised: var(--c-graphite-19);
+  --bg-hover: var(--c-graphite-16);
+  --bg-pressed: var(--c-graphite-20);
+  --bg-selected: var(--c-graphite-19);
+  --bg-menu: var(--c-graphite-16);
+  --bg-input: var(--c-graphite-7);
+  --bg-term: var(--c-graphite-7);
+  --bg-scrim: var(--c-graphite-7-a72);
+  --tile-home: var(--c-graphite-10);
+  --tile-home-ring: var(--c-graphite-21);
+  --border-subtle: var(--c-graphite-21);
+  --border-strong: var(--c-graphite-31);
+  --border-input: var(--c-graphite-47);
+  --border-input-hover: var(--c-graphite-56);
+  --fg-default: var(--c-graphite-91);
+  --fg-soft: var(--c-graphite-68);
+  /* Design value #8A8D94 is 4.1:1 on --bg-raised; #93959C keeps 4.56:1. */
+  --fg-muted: var(--c-graphite-59);
+  --fg-faint: var(--c-graphite-47);
+  --fg-icon: var(--c-graphite-68);
+  --primary-bg: var(--c-graphite-91);
+  --primary-bg-press: var(--c-graphite-81);
+  --fg-on-primary: var(--c-graphite-7);
+  --knob: var(--c-graphite-91);
+  --accent-soft: var(--c-coral-18);
+  --on-accent: var(--c-graphite-7);
+  --selection-bg: var(--c-coral-selection-dark);
+  --ok-bg: var(--c-jade-15);
+  --warn-bg: var(--c-saffron-17);
+  --danger-bg: var(--c-red-18);
+  --info-bg: var(--c-sky-18);
+  --mark-table: var(--c-graphite-91);
+  --mark-table-2: var(--c-graphite-68);
+  --glint: var(--c-graphite-91-a07);
+  --shadow-1: 0 1px 2px var(--c-black-a35);
+  --shadow-2: 0 24px 48px -28px var(--c-black-a80);
+  --shadow-3: 0 18px 44px var(--c-black-a55), 0 0 0 1px var(--border-subtle);
+}
+
+/* ---------- Light (warm paper) ---------- */
 :root[data-theme="light"] {
   color-scheme: light;
   --bg-canvas: var(--c-paper-94);
   --bg-rail: var(--c-paper-90);
+  --bg-sidebar: var(--c-white);
   --bg-surface: var(--c-white);
   --bg-inset: var(--c-paper-97);
   --bg-raised: var(--c-paper-89);
   --bg-hover: var(--c-paper-89-b);
   --bg-pressed: var(--c-paper-85);
   --bg-selected: var(--c-white);
+  --bg-menu: var(--c-white);
+  --bg-input: var(--c-white);
+  --bg-term: var(--c-graphite-13);
+  --bg-scrim: var(--c-slate-11-a42);
+  --tile-home: var(--c-graphite-13);
+  --tile-home-ring: transparent;
   --border-subtle: var(--c-paper-85-b);
   --border-strong: var(--c-paper-77);
+  --border-input: var(--c-paper-line);
+  --border-input-hover: var(--c-paper-line-hover);
   --fg-default: var(--c-graphite-13);
   --fg-soft: var(--c-graphite-38);
+  /* Design value #65686F is 4.44:1 on --bg-raised; #64666D keeps 4.56:1. */
   --fg-muted: var(--c-graphite-41);
+  --fg-faint: var(--c-paper-line);
   --fg-icon: var(--c-graphite-38);
-  --accent: var(--c-coral-63);
-  --accent-hover: var(--c-coral-58);
-  --accent-press: var(--c-coral-49);
-  --accent-soft: var(--c-coral-93);
-  --on-accent: var(--c-graphite-7);
   --primary-bg: var(--c-graphite-13);
   --primary-bg-hover: var(--c-graphite-19);
   --primary-bg-press: var(--c-graphite-7);
   --fg-on-primary: var(--c-white);
   --knob: var(--c-white);
   --scrollbar-thumb: var(--c-slate-8-a24);
+
+  /* Design value #B8401F is 4.41:1 on --bg-raised; #B43E1E keeps 4.58:1. */
+  --accent-fg: var(--c-coral-text);
+  --accent-soft: var(--c-coral-93);
+  --selection-bg: var(--c-coral-selection);
+  --selection-fg: var(--fg-default);
+
+  --ok-fg: var(--c-jade-text);
   --ok-bg: var(--c-jade-89);
   --ok-border: var(--c-jade-74);
-  --stage-review: var(--c-saffron-text);
-  --stage-done: var(--c-jade-text);
-  --stage-review-bg: var(--c-saffron-90);
+  --warn-fg: var(--c-saffron-text);
   --warn-bg: var(--c-saffron-90);
   --warn-tint: var(--c-saffron-96);
   --warn-border: var(--c-saffron-68);
-  --meter-open: var(--c-paper-77);
-  --meter-review: var(--c-saffron-36);
-  --meter-done: var(--c-jade-text);
+  --danger-fg: var(--c-red-text);
+  --danger: var(--danger-fg);
   --danger-bg: var(--c-red-94);
   --danger-border: var(--c-red-82);
+  /* Design value #1F66C2 is 4.47:1 on --bg-raised; #1E64BE keeps 4.61:1. */
+  --info-fg: var(--c-sky-text);
+  --info-bg: var(--c-sky-93);
+  --info-border: var(--c-sky-81);
+  --stage-review: var(--c-saffron-text);
+  --stage-done: var(--c-jade-text);
+  --stage-review-bg: var(--c-saffron-90);
+  --meter-review: var(--c-saffron-36);
+  --meter-done: var(--c-jade-text);
+
+  --mark-coral: var(--c-coral-49);
+  --mark-saffron: var(--c-saffron-36);
+  --mark-jade: var(--c-jade-34);
+  --mark-table: var(--c-graphite-13);
+  --mark-table-2: var(--c-graphite-38);
+
   --station-top: var(--c-white);
   --station-base: var(--c-paper-94);
   --border-etch: var(--c-slate-8-a09);
+  --border-image: var(--c-black-a14);
+  --border-hatch: var(--c-slate-8-a09);
   --glint: var(--c-white);
-  --bg-scrim: var(--c-slate-11-a42);
   --shadow-color: var(--c-slate-11-a10);
   --shadow-1: 0 1px 2px var(--c-slate-11-a07);
   --shadow-2: 0 4px 12px var(--c-slate-11-a08);
   --shadow-3: 0 16px 36px var(--c-slate-11-a16), 0 0 0 1px var(--border-subtle);
-  --border-image: var(--c-black-a14);
-  --pill-accent-fg: var(--accent-fg);
   --pill-neutral-bg: var(--c-paper-89);
-  --pill-neutral-fg: var(--c-graphite-13);
-  --bg-input: var(--c-white);
-  --border-hatch: var(--c-slate-8-a09);
-
-  /* Accessibility: text >= 4.5:1 and lines/focus >= 3:1 on every resting light surface. */
-  --accent-fg: var(--c-coral-text);
-  --ok-fg: var(--c-jade-text);
-  --warn-fg: var(--c-saffron-text);
-  --danger-fg: var(--c-red-text);
-  --danger: var(--danger-fg);
-  --info-fg: var(--c-sky-text);
-  --info-bg: var(--c-sky-93);
-  --info-border: var(--c-sky-81);
-  --border-input: var(--c-paper-line);
-  --border-input-hover: var(--c-paper-line-hover);
-  --selection-bg: var(--c-coral-selection);
-  --selection-fg: var(--fg-default);
 }
 
-/* Other accent choices (Settings > Appearance; the hues live in architectural.css "Accent Color Engine").
-   Each gets a text-safe --accent-fg (>= 4.5:1 on every resting surface) and a readable --on-accent.
-   "orange" is the default id and now means coral, so it needs no rule. */
-:root[data-accent-color="emerald"],
-:root[data-accent-color="amber"],
-:root[data-accent-color="mono"] { --accent-fg: var(--accent); --on-accent: var(--c-graphite-7); }
-:root[data-accent-color="blue"] { --accent-fg: var(--c-blue-text-dark); --on-accent: var(--c-graphite-7); }
-:root[data-accent-color="rose"] { --accent-fg: var(--c-rose-text-dark); --on-accent: var(--c-graphite-7); }
-:root[data-theme="light"]:is([data-accent-color="blue"], [data-accent-color="rose"], [data-accent-color="mono"]) { --accent-fg: var(--accent); --on-accent: var(--c-white); }
-:root[data-theme="light"][data-accent-color="emerald"] { --accent-fg: var(--c-emerald-text); --on-accent: var(--c-white); }
-:root[data-theme="light"][data-accent-color="amber"] { --accent-fg: var(--c-amber-text); --on-accent: var(--c-white); }
+/* ---------- Accent choices (Settings > Appearance) ----------
+   Ids are kept from the old settings so saved choices still apply ("orange" = coral, the default).
+   Each choice has a fill (--accent), a text-safe --accent-fg (>= 4.5:1 on every resting surface
+   of the theme) and an --on-accent with >= 4.5:1 on the fill. */
+:root[data-accent-color="emerald"] { --accent: var(--c-jade-42); --accent-fg: var(--c-jade-42); }
+:root[data-accent-color="blue"] { --accent: var(--c-sky-59); --accent-fg: var(--c-sky-65); }
+:root[data-accent-color="amber"] { --accent: var(--c-saffron-57); --accent-fg: var(--c-saffron-57); }
+:root[data-accent-color="rose"] { --accent: var(--c-rose-59); --accent-fg: var(--c-rose-70); }
+:root[data-accent-color="mono"] { --accent: var(--c-graphite-68); --accent-fg: var(--c-graphite-68); }
+:root[data-theme="light"][data-accent-color="emerald"] { --accent-fg: var(--c-jade-text); }
+:root[data-theme="light"][data-accent-color="blue"] { --accent-fg: var(--c-sky-text); }
+:root[data-theme="light"][data-accent-color="amber"] { --accent-fg: var(--c-saffron-text); }
+:root[data-theme="light"][data-accent-color="rose"] { --accent-fg: var(--c-rose-text); }
+:root[data-theme="light"][data-accent-color="mono"] { --accent: var(--c-graphite-13); --accent-fg: var(--c-graphite-13); --on-accent: var(--c-white); }
+:root:is([data-accent-color="emerald"], [data-accent-color="blue"], [data-accent-color="amber"], [data-accent-color="rose"], [data-accent-color="mono"]) {
+  --accent-hover: color-mix(in srgb, var(--accent) 86%, var(--c-white));
+  --accent-press: color-mix(in srgb, var(--accent) 88%, var(--c-black));
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, var(--bg-canvas));
+  --selection-bg: color-mix(in srgb, var(--accent) 30%, var(--bg-canvas));
+}
+:root[data-theme="light"]:is([data-accent-color="emerald"], [data-accent-color="blue"], [data-accent-color="amber"], [data-accent-color="rose"], [data-accent-color="mono"]) {
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, var(--c-white));
+  --selection-bg: color-mix(in srgb, var(--accent) 24%, var(--c-white));
+}
+
+/* ---------- Contrast: Standard ----------
+   High (the default) is the designed theme above. Standard softens secondary text and lines;
+   every text role stays >= 4.5:1 and --border-input / --focus-ring stay >= 3:1. */
+:root[data-contrast-mode="standard"] {
+  --fg-default: var(--c-onyx-84);
+  --fg-soft: var(--c-onyx-57);
+  --border-subtle: var(--c-onyx-14);
+  --border-strong: var(--c-onyx-15);
+}
+:root[data-theme="graphite"][data-contrast-mode="standard"] {
+  --fg-default: var(--c-graphite-81);
+  --fg-soft: var(--c-graphite-59);
+  --border-subtle: var(--c-graphite-20);
+  --border-strong: var(--c-graphite-21);
+}
+:root[data-theme="light"][data-contrast-mode="standard"] {
+  --fg-default: var(--c-graphite-19);
+  --fg-soft: var(--c-graphite-41);
+  --border-subtle: var(--c-paper-89);
+  --border-strong: var(--c-paper-85-b);
+}
+
+/* ---------- Density ---------- */
+:root[data-ui-density="default"] { --h-ctl: 32px; --h-ctl-sm: 28px; --h-ctl-lg: 36px; --h-row: 32px; }
+:root[data-ui-density="comfortable"] { --h-ctl: 36px; --h-ctl-sm: 32px; --h-ctl-lg: 40px; --h-row: 36px; }
