@@ -208,8 +208,10 @@ try {
   step("previews untracked diff, commits via UI, merges into main, and removes worktree cleanly");
 
   // Right-click → Delete. The session leaves every roster; its card stays.
-  await contextOn(reviewer.id);
-  await value("document.querySelector('.ctx-item[data-act=delete-session]').click()");
+  // Open the menu and pick Delete in one step: a repaint, scroll or blur closes the menu between two
+  // CDP calls (seen on Server 2022 right after the merge notice), so retry until the item is there.
+  await until(async () => (await contextOn(reviewer.id)).includes("delete-session") &&
+    value("(()=>{const b=document.querySelector('.ctx-item[data-act=delete-session]');if(!b)return false;b.click();return true})()"), "Pick Delete from the right-click menu");
   await until(() => value("!!document.querySelector('#modal [data-act=confirm-delete-session]')"), "Open Delete");
   await value("document.querySelector('#modal [data-act=confirm-delete-session]').click()");
   await until(async () => !(await snapshot()).sessions.some((s) => s.id === reviewer.id), "Delete the session");
@@ -245,13 +247,19 @@ try {
 
   assert.deepEqual(errors, [], "No uncaught errors in the page");
   const closed = once(app, "exit", { signal: AbortSignal.timeout(12000) });
-  await value("document.querySelector('[data-window=close]').click()");
+  // The real, visible caption close button (in the title bar's caption slot, not a dialog). Click it
+  // after this evaluate returns: closing the window can drop the CDP reply ("target closed").
+  assert.equal(await value(`(()=>{const b=document.querySelector('#caption-slot > #window-actions:not([hidden]) [data-window=close]');
+    if(!b||!b.getClientRects().length||document.querySelectorAll('[data-window=close]').length!==1)return false;
+    setTimeout(()=>b.click(),50);return true})()`), true, "The caption close button is the only one and is visible");
   const [code] = await closed;
   assert.equal(code, 0, "Closes cleanly from its own caption button");
   step("closes cleanly");
   console.log("PASS Century smoke test. Results in " + test);
 } catch (error) {
-  try { console.error("On screen: " + await diagnose()); }
+  console.error("Century " + (app.exitCode === null ? "still running" : "exited with " + app.exitCode) + ": " + (error?.message || error));
+  // Bounded: once the window is gone, CDP never answers and an unbounded await hides the error.
+  try { console.error("On screen: " + await Promise.race([diagnose(), sleep(5000).then(() => "(no answer from the window)")])); }
   catch (diagnosticError) { console.error("Window diagnostics unavailable: " + diagnosticError.message); }
   if (errors.length) console.error("Page errors: " + JSON.stringify(errors));
   throw error;
