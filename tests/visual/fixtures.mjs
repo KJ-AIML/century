@@ -48,6 +48,42 @@ function snapshot(kind) {
     messages: hasWs ? thread : [],
   };
 }
+// R8 Home / Needs you / Sessions: a fuller Local project (opt-in per shot with `rich: true`) so the
+// stat row, the Needs you queue (approval, question, terminal prompt, waiting on others), the Agents
+// table and the session detail tabs have the content the design renders show.
+function richSnapshot(base) {
+  const extraSessions = [
+    { id: 's3', workspaceId: 'ws1', name: 'Vega', provider: 'Agy', mode: 'linked', runner: 'native', status: 'waiting', runId: 'r3', taskId: 't3', locator: 'Agy terminal · century-jang-ws', updatedAt: now - 720000, terminalAttention: 'Trust this folder?' },
+    { id: 's4', workspaceId: 'ws1', name: 'Kite', provider: 'Grok', mode: 'linked', runner: 'in_app', status: 'ready', runId: 'r4', taskId: 't5', locator: 'Grok · in Century · century-jang-ws', updatedAt: now - 1500000, model: 'grok-4', effort: 'high' },
+    { id: 's5', workspaceId: 'ws1', name: 'Ember', provider: 'OpenCode', mode: 'linked', status: 'offline', runId: null, taskId: null, locator: 'Existing developer terminal', updatedAt: now - 7200000 },
+  ];
+  const sessions = base.sessions.map((x) => x.id === 's1'
+    ? { ...x, status: 'waiting', runId: 'r1', taskId: 't2', worktree: '/Users/kj/workspaces/century-jang-ws.century-worktrees/jackal', branch: 'century/jackal' }
+    : x).concat(extraSessions);
+  return {
+    ...base,
+    sessions,
+    tasks: base.tasks.concat([
+      { id: 't4', workspaceId: 'ws1', title: 'Members drawer', goal: '', stage: 'todo', updatedAt: now - 2600000 },
+      { id: 't5', workspaceId: 'ws1', title: 'Release notes 0.9', goal: '', stage: 'done', updatedAt: now - 3600000 },
+    ]),
+    participants: base.participants.concat([{ taskId: 't2', sessionId: 's1' }, { taskId: 't3', sessionId: 's3' }, { taskId: 't3', sessionId: 's1' }, { taskId: 't5', sessionId: 's4' }]),
+    requests: [{ ...base.requests[0], label: 'Jackal wants to run a command', detail: 'cargo build --release --manifest-path src-tauri/Cargo.toml', createdAt: now - 120000 }],
+    inputs: [
+      { id: 'in1', workspaceId: 'ws1', taskId: 't1', sessionId: 's1', questionId: 'm3', target: 'you', label: 'Should the board channel use the same card component as Local Studio?', status: 'pending', createdAt: now - 300000 },
+      { id: 'in2', workspaceId: 'ws1', taskId: 't3', sessionId: 's3', questionId: 'x1', target: 'Design team', label: 'Which accent should Light use for links?', status: 'pending', createdAt: now - 1800000 },
+    ],
+    terminalTasks: ['session:s4'],
+    projectStages: [['todo', 'Open'], ['in_progress', 'In progress'], ['review', 'In review'], ['done', 'Done']].map(([stage, label], position) => ({ workspaceId: 'ws1', stage, label, position, done: stage === 'done' })),
+  };
+}
+const logs = [
+  { seq: 3, role: 'agent', body: 'Needs approval: cargo build --release --manifest-path src-tauri/Cargo.toml', createdAt: now - 120000 },
+  { seq: 2, role: 'agent', body: 'Reproduced. The caption slot is 32 px tall; the title bar is 38 px, so the buttons drop 4 px.', createdAt: now - 500000 },
+  { seq: 1, role: 'user', body: '@Jackal reproduce at 1040 x 720 in light theme, then fix it in the caption slot only.', createdAt: now - 900000 },
+].reverse();
+const worktree = { exists: true, branch: 'century/jackal', baseBranch: 'main', ahead: 2, behind: 0, dirtyCount: 3, changedFiles: [{ status: 'M', path: 'ui/styles.css' }, { status: 'M', path: 'ui/index.html' }, { status: '??', path: 'docs/qa/caption-1040.md' }], stat: '', canMerge: false, mergeBlocker: 'Commit the 3 changed files first.' };
+
 const spaceList = { spaces: [{ id: 'sp1', name: 'Century Jang', icon: 'CJ', channelCount: 6, onlineDevices: 2 }, { id: 'sp2', name: 'H1', icon: 'H1', channelCount: 5, onlineDevices: 0 }] };
 const detail = {
   space: { id: 'sp1', name: 'Century Jang', icon: 'CJ', wsFolderName: 'century-jang-ws', pinnedBrief: 'Cross-device AI team for Century. Read rules/AGENTS.md first.' },
@@ -134,7 +170,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', insights = '' }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '' }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -148,7 +184,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       localStorage.setItem('century-appearance-v2', ${JSON.stringify(theme)});
       localStorage.setItem('century-desk-view', ${JSON.stringify(JSON.stringify(view))});
     } catch {}
-    const SNAP = ${JSON.stringify(snapshot(kind))};
+    const SNAP = ${JSON.stringify(rich && kind !== 'welcome' ? richSnapshot(snapshot(kind)) : snapshot(kind))};
     const LIST = ${JSON.stringify(kind === 'welcome' ? { spaces: [] } : spaceList)};
     const DETAIL = ${JSON.stringify(detail)};
     const THREAD = ${JSON.stringify(thread)};
@@ -182,6 +218,11 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'insights.read': () => (IX && INSIGHTS === 'project' ? IX.project : {}),
       'insights.exportFile': () => ({ saved: false }), 'quotas.pickDir': () => ({}),
       'model.options': () => ({}),
+      // R8 Sessions detail: transcript preview, board inbox, worktree status, model list.
+      'session.logs': () => ${JSON.stringify(logs)},
+      'session.inbox': () => [],
+      'worktree.status': () => (${JSON.stringify(worktree)}),
+      'session.models': () => ({ models: [{ id: 'grok-4', label: 'grok-4' }], efforts: ['low', 'medium', 'high'] }),
     };
     const win = { setTheme: async () => {}, isFullscreen: async () => ${fullscreen ? 'true' : 'false'}, isMaximized: async () => false, onResized: async () => () => {}, minimize: async () => {}, close: async () => {}, toggleMaximize: async () => {} };
     window.__TAURI__ = {

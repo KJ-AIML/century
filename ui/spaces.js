@@ -25,7 +25,7 @@ export function syncSummary(res) {
 }
 
 // The Table mark (31 x 11 pixel grid) for the Local tile; colours come from shell.css tokens.
-const TABLE_MARK = '<svg class="table-mark" viewBox="0 0 31 11" shape-rendering="crispEdges" aria-hidden="true">' +
+export const TABLE_MARK = '<svg class="table-mark" viewBox="0 0 31 11" shape-rendering="crispEdges" aria-hidden="true">' +
   '<path class="mk-coral" d="M3 1h5v1h-5zM2 2h7v1h-7zM2 3h2v1h-2zM5 3h1v1h-1zM7 3h2v1h-2zM2 4h2v1h-2zM5 4h1v1h-1zM7 4h2v1h-2zM2 5h7v1h-7zM2 6h7v1h-7z"/>' +
   '<path class="mk-saffron" d="M13 0h5v1h-5zM12 1h7v1h-7zM12 2h2v1h-2zM15 2h1v1h-1zM17 2h2v1h-2zM12 3h2v1h-2zM15 3h1v1h-1zM17 3h2v1h-2zM12 4h7v1h-7zM12 5h7v1h-7zM12 6h7v1h-7z"/>' +
   '<path class="mk-jade" d="M23 1h5v1h-5zM22 2h7v1h-7zM22 3h2v1h-2zM25 3h1v1h-1zM27 3h2v1h-2zM22 4h2v1h-2zM25 4h1v1h-1zM27 4h2v1h-2zM22 5h7v1h-7zM22 6h7v1h-7z"/>' +

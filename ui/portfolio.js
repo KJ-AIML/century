@@ -1,5 +1,6 @@
 import { ago, avatar, btn, esc, icon, modes, projectStages, sessionMark, sessionSignal, stageDistribution, stageLegend, stageTone } from "./visuals.js";
 import { exampleMenu } from "./examples.js";
+import { needsView } from "./needs.js";
 
 const amount = (n, singular, plural = singular + "s") => n + " " + (n === 1 ? singular : plural);
 const orderedNames = new Intl.Collator(undefined, {numeric:true, sensitivity:"base"});
@@ -89,13 +90,9 @@ function queueSection(title, items, none, limit = Infinity) {
       '<p class="portfolio-clear">' + icon("check",15) + esc(none) + '</p>') +
     (items.length > limit ? btn("View all " + items.length, "nav",{cls:"text-button portfolio-more",tail:"right",attrs:'data-view="inbox"'}) : "") + '</section>';
 }
+// R8: the Needs you view (list grouped per place + detail with inline actions) lives in needs.js.
 export function attentionView(s) {
-  const sample = !isGlobal(s) && Boolean(s.data.workspaces.find(p => p.id === s.workspaceId)?.sample);
-  const {owner,external} = attentionItems(s.data,sample);
-  return '<div class="portfolio attention-page"><div class="page-head"><div><h1>Needs you</h1><div class="page-detail">' +
-    (sample ? "Sample project" : "Across all your projects") + '</div></div></div>' +
-    '<div class="attention-columns">' + queueSection("Your queue",owner,"No approvals or questions need your response.") +
-    queueSection("Waiting on others",external,"No outstanding external requests.") + '</div></div>';
+  return needsView(s);
 }
 function byProject(rows) {
   const result = new Map();

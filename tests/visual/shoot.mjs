@@ -99,6 +99,8 @@ const views = [
   ...boardViews(),
   // R10 Insights (Quotas / Costs / Tokens, quota chip + popover) and Settings pages.
   ...insightsSettingsViews(),
+  // R8 Home, Needs you, Sessions (rich fixture: fixtures.mjs richSnapshot).
+  ...homeViews(),
   { name: "space-nav-general", kind: "space", widths: [1360, 840], view: space("c-board"), steps: [{ click: '.space-ch-btn[data-id="c-general"]' }, { wait: "#sheet[open]" }] },
   // R4 conversation: one view for task cards and joined #channels, every state reached like a user.
   ...(() => {
@@ -146,6 +148,32 @@ function insightsSettingsViews() {
     ...["general", "appearance", "agents", "relay", "keyboard", "advanced", "about"].map((page) => ({ name: `settings-page-${page}`, kind: "local", widths: page === "appearance" || page === "general" ? [1360, 1040, 840] : [1360, 840], view: desk, steps: settings(page) })),
     { name: "settings-done", kind: "local", widths: [1360], view: desk, steps: [{ click: '#nav [data-view="board"]' }, { wait: 'body[data-screen="board"]' }, ...settings("general"), { click: '#page [data-act="settings-done"]' }, { wait: 'body[data-screen="board"] #page .bd' }] },
     { name: "settings-keyboard-focus", kind: "local", widths: [1360], keepFocus: true, view: desk, steps: [...settings("relay"), { focus: '#page .set-field input[name="url"]' }] },
+  ];
+}
+
+function homeViews() {
+  const local = { view: "desk", workspaceId: "ws1", sessionId: "s1" };
+  const r = (name, steps, extra = {}) => ({ name, kind: "local", rich: true, view: local, steps, ...extra });
+  const needs = [{ click: '#nav [data-view="inbox"]' }, { wait: 'body[data-screen="inbox"] #page .ny' }];
+  const sess = [{ click: '#nav [data-view="sessions"]' }, { wait: 'body[data-screen="sessions"] #page .ss-detail' }];
+  const two = { widths: [1360, 840] };
+  return [
+    r("home", [{ wait: "#page .hm" }]),
+    r("home-from-nav", [{ click: '#nav [data-view="board"]' }, { wait: 'body[data-screen="board"]' }, { click: '#nav [data-view="overview"]' }, { wait: 'body[data-screen="overview"] #page .hm' }], two),
+    r("home-menu", [{ wait: "#page .hm" }, { click: "#page .hm-menu > summary" }, { wait: "#page .hm-menu[open]" }], two),
+    r("home-questions", [{ wait: "#page .hm" }, { click: '#page [data-act="feed-filter"][data-filter="questions"]' }, { wait: '#page [data-filter="questions"][aria-pressed="true"]' }], { widths: [1360] }),
+    r("needs-you", needs),
+    r("needs-you-question", [...needs, { click: '#page .ny-item[data-kind="input"][data-id="in1"]' }, { wait: '#page .ny-detail[data-request-kind="input"]' }], two),
+    r("needs-you-terminal", [...needs, { click: '#page .ny-item[data-kind="terminal"][data-id="s3"]' }, { wait: '#page .ny-detail[data-request-kind="terminal"]' }], two),
+    r("needs-you-others", [...needs, { click: '#page [data-act="needs-tab"][data-id="others"]' }, { wait: '#page .ny[data-tab="others"] .ny-detail' }], two),
+    r("needs-you-keyboard", [...needs, { focus: "#page .ny-item" }, { press: "ArrowDown" }, { wait: "#page .ny-item.is-on:focus" }], { ...two, keepFocus: true }),
+    { name: "needs-you-empty", kind: "local", widths: [1360, 840], view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#nav [data-view="inbox"]' }, { wait: "#page .ny" }, { click: '#page [data-act="needs-tab"][data-id="others"]' }, { wait: "#page .ny-empty" }] },
+    r("sessions", sess),
+    r("sessions-transcript", [...sess, { click: '#page [data-act="session-tab"][data-id="transcript"]' }, { wait: '#page .ss-panel[data-tab="transcript"] .log-row' }], two),
+    r("sessions-board", [...sess, { click: '#page [data-act="session-tab"][data-id="board"]' }, { wait: '#page .ss-panel[data-tab="board"]' }], two),
+    r("sessions-worktree", [...sess, { click: '#page [data-act="session-tab"][data-id="worktree"]' }, { wait: '#page .ss-panel[data-tab="worktree"] .worktree-panel' }], two),
+    r("sessions-menu", [...sess, { click: "#page .ss-menu > summary" }, { wait: "#page .ss-menu[open]" }], two),
+    r("sessions-in-app", [...sess, { click: '#page .ss-row[data-id="s4"]' }, { wait: '#page .ss-row.is-on[data-id="s4"]' }, { wait: "#page .model-config select" }], two),
   ];
 }
 

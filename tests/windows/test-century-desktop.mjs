@@ -423,6 +423,8 @@ async function runChecks() {
   assert.ok(await value("[...document.querySelectorAll('.activity-route')].some(el=>/Claude 1|Codex 1|Grok 1/.test(el.textContent))"));
   await sleep(1300);
   await capture("overview");
+  // R8: the Agents table sits in Home's scrolling body; bring the row into view before the real click.
+  await value("(document.querySelector('.channel[data-id=\"sample-tests\"]').scrollIntoView({block:'center'}),true)");
   await pointerClick('.channel[data-id="sample-tests"]');
   await until(() => value("document.querySelector('#logs')?.dataset.scroll === 'log-sample-tests' && !!document.querySelector('.log-row')"),
     "Open the terminal transcript from the workspace activity strip");
@@ -430,6 +432,9 @@ async function runChecks() {
   assert.match(await value("document.querySelector('.console-byline').innerText"), /Needs your approval/);
   assert.match(await value("document.querySelector('.hero-terminal').getAttribute('src')"), /terminals\/codex.webp/);
   await capture("sessions");
+  // R8: board messages are the session detail's Board tab (also at the end of Overview).
+  await clickWhen('[data-act="session-tab"][data-id="board"]');
+  await until(() => value("!!document.querySelector('.ss-panel[data-tab=board] .console-board .peer-post')"), "Open the session's Board tab");
   await pointerClick('.console-board .peer-post');
   await until(() => value("document.querySelector('#sheet').open && !!document.querySelector('#thread .message')"), "Read the full task conversation from this session");
   await until(() => value("!!document.querySelector('#caption-slot #window-actions') && !document.querySelector('#sheet').matches(':modal')"), "Keep the Windows caption and navigation available beside the task");

@@ -36,6 +36,7 @@ import { dialogContent, searchRows } from "./dialogs.js";
 import { fillOriginal, isReader, readingSize, readingSizeOptions } from "./reader.js";
 import { needsChip } from "./shell.js";
 import { installBoard } from "./board.js";
+import { installNeeds } from "./needs.js";
 import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage, syncSummary } from "./spaces.js";
 
 const $ = (id) => document.getElementById(id);
@@ -92,6 +93,9 @@ const state = {
   slowMotion:saved.slowMotion===true, soundCues:saved.soundCues===true, sliderStyle:saved.sliderStyle||"Orbit",
   toolsFor:"",cardTools:{steps:[],files:[]},insights:null,composeTargets:new Map(),quotaOpen:false,
   inboxGlobal: false,
+  needsTab: "you",
+  needsSel: "",
+  sessionTab: "overview",
   projectFilter: "all",
   boardFilter: "all",
   sessionId: saved.sessionId || "",
@@ -426,7 +430,7 @@ function paint() {
       clearTimeout(pageEl._viewEnterTimer);
       pageEl._viewEnterTimer = setTimeout(() => delete pageEl.dataset.viewEnter, 360);
     }
-    if (state.view === "overview") restoreAttentionMotion();
+    if (state.view === "overview" || (state.view === "desk" && !state.taskId)) restoreAttentionMotion();
   }
   paintLogs();
   if (state.view === "sessions") {
@@ -537,8 +541,12 @@ async function refresh() {
   activeRefresh = (async () => {
     do {
       refreshAgain = false;
-      const scope = state.view === "overview" ? (state.workspaceId ? {signalWorkspace: state.workspaceId} : {}) :
-        ["board","desk"].includes(state.view) ? (state.workspaceId ? {boardWorkspace: state.workspaceId} : {}) : {};
+      // R8: Home is the Overview and the Desk without an open task; both get the signal scope.
+      const home = state.view === "overview" || (state.view === "desk" && !state.taskId);
+      const scope = !state.workspaceId ? {} : {
+        ...(home ? {signalWorkspace: state.workspaceId} : {}),
+        ...(["board","desk"].includes(state.view) ? {boardWorkspace: state.workspaceId} : {}),
+      };
       const result = await invoke("snapshot", scope),
         digest = JSON.stringify(result),
         minute = Math.floor(Date.now() / 60000);
@@ -2475,6 +2483,8 @@ document.addEventListener("submit", (e) => {
     },
   );
 });
+// R8: Needs you selection / tabs, A / D keys, session tabs and the Home / Sessions "…" menus.
+installNeeds({ state, paint: () => paint() });
 // R5: board drag and drop (pointer events), keyboard move, Move to… menu and undo live in board.js.
 installBoard({
   state,

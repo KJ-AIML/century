@@ -125,7 +125,8 @@ assert.match(commitDialog, /data-form="worktree-commit"/);
 assert.match(commitDialog, /draft\.md/);
 assert.match(commitDialog, /Commit 2 files/);
 
-// 4. Desk Active Workspace Hub reflects In-Century runners, worktree branches, live attention, unread dots, and single primary CTA.
+// 4. Home (R8: the Desk hub merged into Home's Agents table) reflects In-Century runners, worktree branches,
+// live attention, unread dots, and a single primary action in its header.
 const deskHtml = renderOnboardingDesk({
   ...makeState(),
   view: "desk",
@@ -135,7 +136,7 @@ assert.match(deskHtml, /century\/claude-feat/);
 assert.match(deskHtml, /data-act="open-session-terminal"[^>]*>.*Review in terminal/);
 assert.match(deskHtml, /Terminal needs input/);
 assert.match(deskHtml, /rail-unread-dot/);
-assert.equal((deskHtml.match(/class="button primary/g) || []).length, 1);
+assert.equal((deskHtml.match(/<header class="hm-head">[\s\S]*?<\/header>/)[0].match(/class="hm-btn primary/g) || []).length, 1);
 
 // 5. Card Conversation roster chips surface On call, worktree branch, attention, and unread indicator.
 const task = { id: "t1", workspaceId: "w", title: "Ship checkout", stage: "open", goal: "", updatedAt: Date.now() };
