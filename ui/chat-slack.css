@@ -317,7 +317,7 @@
   color: var(--amber, #ff9838);
   cursor: default;
 }
-:root[data-theme="light"] #thread .mention { color: #0b6fb0; }
+:root[data-theme="light"] #thread .mention { color: var(--info-fg); }
 :root[data-theme="light"] #thread .mention.is-me { color: #9a4a06; }
 #thread .chat-message[data-mentions-me="true"] {
   background: color-mix(in srgb, var(--amber, #ff9838) 8%, transparent);

@@ -1,157 +1,176 @@
 /* Century design tokens, layer 2: semantic roles, dark (default) and light.
-   Each value aliases today's palette.css value exactly (PR 2: zero pixel diff).
+   Values: brand "Table" (docs/design/brand-table/STYLE.md). Coral is the default accent,
+   saffron = needs you / warning, jade = working / ok, sky = mentions / links / info.
    Old names (--bg, --line, --muted, ...) point here via legacy-aliases.css. */
 :root {
   color-scheme: dark;
-  --bg-canvas: var(--c-slate-6);
-  --bg-rail: var(--c-slate-9);
-  --bg-surface: var(--c-slate-11);
-  --bg-inset: var(--c-slate-14);
-  --bg-raised: var(--c-slate-18);
-  --bg-hover: var(--c-white-a08);
-  --bg-selected: var(--c-slate-18-b);
-  --border-subtle: var(--c-white-a11);
-  --border-strong: var(--c-white-a21);
-  --fg-default: var(--c-slate-98);
-  --fg-soft: var(--c-slate-89);
-  --fg-muted: var(--c-slate-66);
-  --fg-icon: var(--c-slate-72);
-  --accent: var(--c-orange-61);
-  --primary-bg: var(--c-slate-98);
+  --bg-canvas: var(--c-graphite-10);
+  --bg-rail: var(--c-graphite-7);
+  --bg-surface: var(--c-graphite-13);
+  --bg-inset: var(--c-graphite-15);
+  --bg-raised: var(--c-graphite-19);
+  --bg-hover: var(--c-graphite-16);
+  --bg-pressed: var(--c-graphite-20);
+  --bg-selected: var(--c-graphite-19);
+  --border-subtle: var(--c-graphite-21);
+  --border-strong: var(--c-graphite-31);
+  --fg-default: var(--c-graphite-91);
+  --fg-soft: var(--c-graphite-68);
+  --fg-muted: var(--c-graphite-59);
+  --fg-icon: var(--c-graphite-68);
+  --accent: var(--c-coral-63);
+  --accent-hover: var(--c-coral-71);
+  --accent-press: var(--c-coral-58);
+  --accent-soft: var(--c-coral-18);
+  --on-accent: var(--c-graphite-7);
+  --primary-bg: var(--c-graphite-91);
   --primary-bg-hover: var(--c-white);
-  --fg-on-primary: var(--c-slate-6);
+  --primary-bg-press: var(--c-graphite-81);
+  --fg-on-primary: var(--c-graphite-7);
+  --knob: var(--c-graphite-91);
   --scrollbar-thumb: var(--c-white-a22);
-  --ok-fg: var(--c-teal-50);
-  --ok-bg: var(--c-teal-50-a15);
-  --ok-border: var(--c-teal-50-a34);
-  --info: var(--c-sky-60);
-  --stage-review: var(--c-orange-61-b);
-  --stage-done: var(--c-teal-52);
-  --stage-review-bg: var(--c-orange-61-a16);
-  --warn-fg: var(--c-orange-61-c);
-  --warn-bg: var(--c-orange-61-a16-b);
-  --warn-tint: var(--c-orange-61-a09);
-  --warn-border: var(--c-orange-61-a35);
-  --meter-open: var(--c-slate-27);
-  --meter-working: var(--c-orange-61);
-  --meter-review: var(--c-orange-56);
-  --meter-done: var(--c-teal-52);
+  --ok-fg: var(--c-jade-42);
+  --ok-bg: var(--c-jade-15);
+  --ok-border: var(--c-jade-42-a34);
+  --info: var(--info-fg);
+  --stage-review: var(--c-saffron-57);
+  --stage-done: var(--c-jade-42);
+  --stage-review-bg: var(--c-saffron-57-a16);
+  --warn-fg: var(--c-saffron-57);
+  --warn-bg: var(--c-saffron-17);
+  --warn-tint: var(--c-saffron-57-a09);
+  --warn-border: var(--c-saffron-57-a35);
+  --meter-open: var(--c-graphite-31);
+  --meter-working: var(--accent);
+  --meter-review: var(--c-saffron-57);
+  --meter-done: var(--c-jade-42);
   --danger: var(--c-red-71);
-  --danger-bg: var(--c-red-71-a16);
+  --danger-bg: var(--c-red-18);
   --danger-border: var(--c-red-71-a36);
-  --station-top: var(--c-slate-13);
-  --station-base: var(--c-slate-9-b);
+  --station-top: var(--c-graphite-15);
+  --station-base: var(--c-graphite-10);
   --device-light: transparent;
   --border-etch: var(--c-white-a09);
-  --glint: var(--c-white-a04);
-  --bg-scrim: var(--c-slate-3-a72);
+  --glint: var(--c-graphite-91-a07);
+  --bg-scrim: var(--c-graphite-7-a72);
   --shadow-color: var(--c-black-a52);
   --ease-standard: var(--ease-standard-curve);
   --shadow-1: 0 1px 3px var(--c-black-a45);
   --shadow-2: 0 6px 18px var(--c-black-a48);
   --shadow-3: 0 20px 48px var(--c-black-a68), 0 0 0 1px var(--c-white-a12);
-  --shadow-ring: 0 0 0 1px var(--c-white-a11);
-  --shadow-ring-hover: 0 0 0 1px var(--c-white-a22);
+  --shadow-ring: 0 0 0 1px var(--border-subtle);
+  --shadow-ring-hover: 0 0 0 1px var(--border-strong);
   --border-image: var(--c-white-a12);
   --card-shadow: none;
-  --pill-accent-bg: var(--c-orange-61-a17);
-  --pill-accent-fg: var(--c-orange-72);
-  --pill-ok-bg: var(--c-teal-52-a16);
-  --pill-ok-fg: var(--c-teal-67);
+  --pill-accent-bg: var(--accent-soft);
+  --pill-accent-fg: var(--c-coral-71);
+  --pill-ok-bg: var(--ok-bg);
+  --pill-ok-fg: var(--ok-fg);
   --pill-neutral-bg: var(--c-white-a10);
-  --pill-neutral-fg: var(--c-slate-91);
-  --bg-input: var(--c-slate-11);
+  --pill-neutral-fg: var(--c-graphite-91);
+  --bg-input: var(--c-graphite-7);
   --border-hatch: var(--c-white-a08-b);
 
-  /* Accessibility (PR 3) */
+  /* Brand (mark, hero, first primary button only; controls use --accent) */
+  --brand-coral: var(--c-coral-63);
+  --brand-saffron: var(--c-saffron-57);
+  --brand-jade: var(--c-jade-42);
+  --brand-sky: var(--c-sky-59);
+
+  /* Accessibility */
   --accent-fg: var(--accent);
-  --focus-ring: var(--accent);
+  --focus-ring: var(--accent-fg);
   --ok: var(--ok-fg);
   --warn: var(--warn-fg);
   --danger-fg: var(--danger);
-  --info-fg: var(--info);
-  --info-bg: var(--c-sky-60-a15);
-  --info-border: var(--c-sky-60-a34);
-  --border-input: var(--c-slate-line);
-  --border-input-hover: var(--c-slate-line-hover);
-  --selection-bg: var(--c-orange-selection-dark);
+  --info-fg: var(--c-sky-65);
+  --info-bg: var(--c-sky-18);
+  --info-border: var(--c-sky-59-a34);
+  --border-input: var(--c-graphite-47);
+  --border-input-hover: var(--c-graphite-56);
+  --selection-bg: var(--c-coral-selection-dark);
   --selection-fg: var(--c-white);
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg-canvas: var(--c-stone-95);
-  --bg-rail: var(--c-stone-91);
+  --bg-canvas: var(--c-paper-94);
+  --bg-rail: var(--c-paper-90);
   --bg-surface: var(--c-white);
-  --bg-inset: var(--c-stone-89);
-  --bg-raised: var(--c-stone-86);
-  --bg-hover: var(--c-slate-8-a06);
+  --bg-inset: var(--c-paper-97);
+  --bg-raised: var(--c-paper-89);
+  --bg-hover: var(--c-paper-89-b);
+  --bg-pressed: var(--c-paper-85);
   --bg-selected: var(--c-white);
-  --border-subtle: var(--c-stone-81);
-  --border-strong: var(--c-stone-69);
-  --fg-default: var(--c-slate-8);
-  --fg-soft: var(--c-slate-22);
-  --fg-muted: var(--c-slate-37);
-  --fg-icon: var(--c-slate-33);
-  --accent: var(--c-orange-48);
-  --primary-bg: var(--c-slate-9-c);
-  --primary-bg-hover: var(--c-slate-17);
+  --border-subtle: var(--c-paper-85-b);
+  --border-strong: var(--c-paper-77);
+  --fg-default: var(--c-graphite-13);
+  --fg-soft: var(--c-graphite-38);
+  --fg-muted: var(--c-graphite-41);
+  --fg-icon: var(--c-graphite-38);
+  --accent: var(--c-coral-63);
+  --accent-hover: var(--c-coral-58);
+  --accent-press: var(--c-coral-49);
+  --accent-soft: var(--c-coral-93);
+  --on-accent: var(--c-graphite-7);
+  --primary-bg: var(--c-graphite-13);
+  --primary-bg-hover: var(--c-graphite-19);
+  --primary-bg-press: var(--c-graphite-7);
   --fg-on-primary: var(--c-white);
+  --knob: var(--c-white);
   --scrollbar-thumb: var(--c-slate-8-a24);
-  --ok-bg: var(--c-slate-93);
-  --ok-border: var(--c-teal-76);
-  --stage-review: var(--c-orange-48);
-  --stage-done: var(--c-teal-26);
-  --stage-review-bg: var(--c-stone-95-b);
-  --warn-bg: var(--c-amber-92);
-  --warn-tint: var(--c-stone-97);
-  --warn-border: var(--c-orange-69);
-  --meter-open: var(--c-slate-82);
-  --meter-working: var(--c-orange-48);
-  --meter-review: var(--c-orange-44);
-  --meter-done: var(--c-teal-26);
-  --danger-bg: var(--c-stone-97-b);
+  --ok-bg: var(--c-jade-89);
+  --ok-border: var(--c-jade-74);
+  --stage-review: var(--c-saffron-text);
+  --stage-done: var(--c-jade-text);
+  --stage-review-bg: var(--c-saffron-90);
+  --warn-bg: var(--c-saffron-90);
+  --warn-tint: var(--c-saffron-96);
+  --warn-border: var(--c-saffron-68);
+  --meter-open: var(--c-paper-77);
+  --meter-review: var(--c-saffron-36);
+  --meter-done: var(--c-jade-text);
+  --danger-bg: var(--c-red-94);
   --danger-border: var(--c-red-82);
   --station-top: var(--c-white);
-  --station-base: var(--c-stone-95);
+  --station-base: var(--c-paper-94);
   --border-etch: var(--c-slate-8-a09);
   --glint: var(--c-white);
   --bg-scrim: var(--c-slate-11-a42);
   --shadow-color: var(--c-slate-11-a10);
   --shadow-1: 0 1px 2px var(--c-slate-11-a07);
   --shadow-2: 0 4px 12px var(--c-slate-11-a08);
-  --shadow-3: 0 16px 36px var(--c-slate-11-a16), 0 0 0 1px var(--c-stone-81);
-  --shadow-ring: 0 0 0 1px var(--c-stone-81);
-  --shadow-ring-hover: 0 0 0 1px var(--c-stone-69);
+  --shadow-3: 0 16px 36px var(--c-slate-11-a16), 0 0 0 1px var(--border-subtle);
   --border-image: var(--c-black-a14);
-  --pill-accent-bg: var(--c-stone-93);
-  --pill-accent-fg: var(--c-orange-40);
-  --pill-ok-bg: var(--c-slate-93);
-  --pill-ok-fg: var(--c-teal-26);
-  --pill-neutral-bg: var(--c-stone-88);
-  --pill-neutral-fg: var(--c-slate-22);
+  --pill-accent-fg: var(--accent-fg);
+  --pill-neutral-bg: var(--c-paper-89);
+  --pill-neutral-fg: var(--c-graphite-13);
   --bg-input: var(--c-white);
   --border-hatch: var(--c-slate-8-a09);
 
-  /* Accessibility (PR 3): text ≥ 4.5:1 and lines/focus ≥ 3:1 on every light surface. */
-  --accent-fg: var(--accent);
-  --focus-ring: var(--accent-fg);
-  --ok-fg: var(--c-green-text);
-  --warn-fg: var(--c-amber-text);
+  /* Accessibility: text >= 4.5:1 and lines/focus >= 3:1 on every resting light surface. */
+  --accent-fg: var(--c-coral-text);
+  --ok-fg: var(--c-jade-text);
+  --warn-fg: var(--c-saffron-text);
   --danger-fg: var(--c-red-text);
   --danger: var(--danger-fg);
   --info-fg: var(--c-sky-text);
-  --info: var(--info-fg);
-  --info-bg: var(--c-sky-94);
-  --info-border: var(--c-sky-74);
-  --border-input: var(--c-stone-line);
-  --border-input-hover: var(--c-stone-line-hover);
-  --selection-bg: var(--c-orange-selection);
+  --info-bg: var(--c-sky-93);
+  --info-border: var(--c-sky-81);
+  --border-input: var(--c-paper-line);
+  --border-input-hover: var(--c-paper-line-hover);
+  --selection-bg: var(--c-coral-selection);
   --selection-fg: var(--fg-default);
 }
 
-/* The default orange accent is too light for text on paper (3.1–3.9:1); other accents are already dark in light mode. */
-:root[data-theme="light"]:not([data-accent-color]),
-:root[data-theme="light"][data-accent-color="orange"] {
-  --accent-fg: var(--c-orange-text);
-}
+/* Other accent choices (Settings > Appearance; the hues live in architectural.css "Accent Color Engine").
+   Each gets a text-safe --accent-fg (>= 4.5:1 on every resting surface) and a readable --on-accent.
+   "orange" is the default id and now means coral, so it needs no rule. */
+:root[data-accent-color="emerald"],
+:root[data-accent-color="amber"],
+:root[data-accent-color="mono"] { --accent-fg: var(--accent); --on-accent: var(--c-graphite-7); }
+:root[data-accent-color="blue"] { --accent-fg: var(--c-blue-text-dark); --on-accent: var(--c-graphite-7); }
+:root[data-accent-color="rose"] { --accent-fg: var(--c-rose-text-dark); --on-accent: var(--c-graphite-7); }
+:root[data-theme="light"]:is([data-accent-color="blue"], [data-accent-color="rose"], [data-accent-color="mono"]) { --accent-fg: var(--accent); --on-accent: var(--c-white); }
+:root[data-theme="light"][data-accent-color="emerald"] { --accent-fg: var(--c-emerald-text); --on-accent: var(--c-white); }
+:root[data-theme="light"][data-accent-color="amber"] { --accent-fg: var(--c-amber-text); --on-accent: var(--c-white); }

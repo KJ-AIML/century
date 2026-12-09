@@ -8,22 +8,22 @@
    ============================================================================ */
 
 :root {
-  --desk-canvas: #0d0f13;
-  --desk-rail: #12151b;
-  --desk-paper: #171b23;
-  --desk-inspector: #13171e;
-  --desk-edge: rgba(255, 255, 255, 0.11);
-  --desk-mist: #242a37;
+  --desk-canvas: var(--bg-canvas);
+  --desk-rail: var(--bg-rail);
+  --desk-paper: var(--bg-surface);
+  --desk-inspector: var(--bg-canvas);
+  --desk-edge: var(--border-subtle);
+  --desk-mist: var(--bg-selected);
   --desk-ticks: rgba(255, 255, 255, 0.22);
-  --desk-mark: #ff8c38;
-  --desk-action: #f8fafc;
-  --desk-well: #1d222c;
-  --ix-accent: #ff8c38;
-  --ix-cool: #38bdf8;
-  --ix-sheet: #171b23;
-  --ix-well: #1d222c;
-  --ix-line: rgba(255, 255, 255, 0.11);
-  --ix-wash: rgba(255, 140, 56, 0.18);
+  --desk-mark: var(--accent);
+  --desk-action: var(--fg-default);
+  --desk-well: var(--bg-inset);
+  --ix-accent: var(--accent);
+  --ix-cool: var(--info);
+  --ix-sheet: var(--bg-surface);
+  --ix-well: var(--bg-inset);
+  --ix-line: var(--border-subtle);
+  --ix-wash: var(--pill-accent-bg);
   --shadow-beautiful-sm: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 3px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.1);
   --shadow-beautiful-md: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 0 0 1px rgba(255, 255, 255, 0.1), 0 6px 20px -6px rgba(0, 0, 0, 0.55);
   --shadow-beautiful-lg: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 0 0 1px rgba(255, 255, 255, 0.12), 0 18px 44px -12px rgba(0, 0, 0, 0.7);
@@ -40,15 +40,15 @@
   --desk-edge: rgba(17, 19, 24, 0.13);
   --desk-mist: #e4e1d8;
   --desk-ticks: #beb9ac;
-  --desk-mark: #d45d22;
+  --desk-mark: var(--accent);
   --desk-action: #111318;
   --desk-well: #eceae2;
-  --ix-accent: #d45d22;
-  --ix-cool: #0284c7;
+  --ix-accent: var(--accent);
+  --ix-cool: var(--info);
   --ix-sheet: #ffffff;
   --ix-well: #eceae2;
   --ix-line: rgba(17, 19, 24, 0.13);
-  --ix-wash: rgba(212, 93, 34, 0.14);
+  --ix-wash: var(--pill-accent-bg);
   --shadow-beautiful-sm: 0px 1px 3px rgba(15, 23, 42, 0.08), 0px 0px 0px 1px rgba(15, 23, 42, 0.11);
   --shadow-beautiful-md: 0px 0px 0px 1px rgba(15, 23, 42, 0.1), 0px 4px 12px -2px rgba(15, 23, 42, 0.08), 0px 12px 24px -12px rgba(15, 23, 42, 0.09);
   --shadow-beautiful-lg: 0px 0px 0px 1px rgba(15, 23, 42, 0.12), 0 10px 28px -8px rgba(15, 23, 42, 0.14), 0 24px 48px -18px rgba(15, 23, 42, 0.16);
@@ -3379,7 +3379,7 @@ html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="pi"] .terminal-q
 :root[data-theme="light"] .ob-split-technical .st-btn.st-primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
 }
 :root[data-theme="light"] .ob-split-technical .st-kpi-bar {
   background: #ffffff;
@@ -3566,10 +3566,10 @@ html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="pi"] .terminal-q
 
 /* App-Wide Template 1: Solid Glass */
 :root:not([data-theme="light"])[data-ui-template="solid-glass"] {
-  --desk-canvas: #101216;
-  --desk-rail: #15181e;
-  --desk-paper: #1b1f27;
-  --desk-well: #13161b;
+  --desk-canvas: var(--bg-canvas);
+  --desk-rail: var(--bg-surface);
+  --desk-paper: var(--bg-surface);
+  --desk-well: var(--bg-canvas);
 }
 :root[data-ui-template="solid-glass"] :is(.ix-live-card, .ix-panel, .work-card, .portfolio-project, .st-section, .live-desk .message, .console-identity, .session-runtime-card, .worktree-panel, .transcript, .console-board) {
   border-radius: 14px;
