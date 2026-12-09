@@ -321,13 +321,14 @@ async function runChecks() {
         display: [...document.querySelectorAll('.board-meter .stage-segment')].map(s => getComputedStyle(s).backgroundColor),
         widths: [...document.querySelectorAll('.board-meter .stage-segment')].map(s => Number(s.style.flexGrow)),
         totals: [...document.querySelectorAll('.board-meter .portfolio-stage b')].map(s => Number(s.textContent)),
-        requestEdge: css('.board-request:not(.delegated)').borderInlineStartWidth,
+        needsEdge: css('.work-card.needs-owner').boxShadow.includes('2px 0px 0px'),
         requestColor: css('.board-request:not(.delegated)').borderInlineStartColor,
         label: css('.board-request:not(.delegated) .request-label').color,
         thread: css('.exchange-thread').borderInlineStartWidth,
         exchange: css('.board-exchange:not(.board-update)').backgroundColor,
         card: css('.work-card').backgroundColor,
-        order: ['.board-card-title','.board-members','.board-request','.board-exchange'].map(selector =>
+        // R5 card order (design): title, attention line, exchange preview, then agents in the footer.
+        order: ['.board-card-title','.board-request','.board-exchange','.board-members'].map(selector =>
           document.querySelector('.work-card.needs-owner').querySelector(selector).getBoundingClientRect().top),
         signals: [...document.querySelectorAll('.work-card.needs-owner .board-member .session-mark')].map(mark=>mark.dataset.signal),
       };
@@ -336,7 +337,7 @@ async function runChecks() {
     assert.ok(new Set(appearance.display).size === 4 && appearance.display.every(s=>s.startsWith("rgb(")));
     assert.notEqual(appearance.exchange,appearance.card);
     assert.equal(appearance.thread,"1px");
-    assert.equal(appearance.requestEdge,"3px");
+    assert.equal(appearance.needsEdge,true);
     assert.equal(appearance.requestColor,appearance.label);
     assert.deepEqual(appearance.order,[...appearance.order].sort((a,b)=>a-b));
     assert.deepEqual(new Set(appearance.signals),new Set(["working","needsYou","review"]));
