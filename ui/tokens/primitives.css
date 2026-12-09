@@ -108,6 +108,8 @@
   --c-slate-8-a09: rgba(17, 19, 24, 0.09);
   --c-slate-8-a24: rgba(17, 19, 24, 0.24);
   --c-white: #ffffff;
+  /* Windows 11 caption close hover (platform colour, same in every theme). */
+  --c-caption-close: #c42b1c;
   --c-white-a08-b: rgba(255, 255, 255, 0.08);
   --c-white-a09: rgba(255, 255, 255, 0.09);
   --c-white-a10: rgba(255, 255, 255, 0.1);

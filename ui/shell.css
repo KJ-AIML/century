@@ -137,7 +137,7 @@ html:not([data-platform="macos"]) #app-shell .title-right { padding-inline-end: 
 html .window-actions:popover-open { height: var(--title-h); }
 html .window-actions button { width: var(--caption-button); }
 html .window-actions .glyph { width: 12px; height: 12px; }
-@media (hover: hover) { html .window-actions [data-window="close"]:hover { background: #c42b1c; color: #fff; } }
+@media (hover: hover) { html .window-actions [data-window="close"]:hover { background: var(--c-caption-close); color: var(--c-white); } }
 
 /* ---------- server rail ---------- */
 #app-shell > .server-rail {
