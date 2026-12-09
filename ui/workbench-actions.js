@@ -136,7 +136,7 @@ export function connectWorkbench(s, api) {
       if(hasDoc())patch($("wb-current"),workbenchDocument(s));
     }
     if(isChart(s.view))patch($("page"),insightsPage(s));
-    else if(s.view==="desk"&&!s.taskId)patch($("page"),renderOnboardingDesk(s));
+    else if(s.view==="desk"&&!s.taskId&&!s.isEmptyWelcome)patch($("page"),renderOnboardingDesk(s));
   }
   async function load(taskId,ws,valid) {
     const active=++contextRequest;

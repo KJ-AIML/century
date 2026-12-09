@@ -6,7 +6,7 @@ export function renderServerRail(s) {
   const th = s.settings?.language === "th";
   const spaces = s.spacesList || [];
   const activeId = s.activeSpaceId || "";
-  const localBtn = `<button type="button" class="server-pill ${activeId ? "" : "is-active"}" data-act="select-local-studio" title="${esc(th ? "Local Studio (โหมดปกติ)" : "Local Studio")}">LS</button>`;
+  const isEmptyWelcome = Boolean(s.isEmptyWelcome);
   const items = spaces
     .map((sp) => {
       const active = activeId === sp.id;
@@ -18,8 +18,109 @@ export function renderServerRail(s) {
     })
     .join("");
   const addTip = th ? "สร้างหรือเชื่อมต่อ Space ใหม่" : "Create or connect a Space";
-  const addBtn = `<button type="button" class="server-pill is-add" data-act="open-space-create" title="${esc(addTip)}" aria-label="${esc(addTip)}">+</button>`;
-  return `${localBtn}<div class="server-sep" aria-hidden="true"></div>${items}${addBtn}`;
+  const addBtn = `<button type="button" class="server-pill is-add ${isEmptyWelcome && !activeId ? "is-active" : ""}" data-act="open-space-create" title="${esc(addTip)}" aria-label="${esc(addTip)}">+</button>`;
+  const hasRealProjects = (s.data?.workspaces || []).some((w) => !w.sample);
+  const localBtn = `<button type="button" class="server-pill server-pill-local ${!activeId && !isEmptyWelcome ? "is-active" : ""}" data-act="select-local-studio" title="${esc(th ? "Local Studio (โฟลเดอร์ในเครื่อง)" : "Local Studio")}">${hasRealProjects ? "LS" : "⌂"}</button>`;
+  return `${items}${addBtn}<div class="server-rail-spacer" aria-hidden="true"></div><div class="server-sep" aria-hidden="true"></div>${localBtn}`;
+}
+
+export function renderEmptySpaceSidebar(s) {
+  const th = s.settings?.language === "th";
+  const relay = s.data?.teamRelay || {};
+  const ready = Boolean(relay.url && relay.hasSecret);
+  const spaces = s.spacesList || [];
+  return `<div class="space-rail space-rail-empty">
+    <div class="space-rail-head">
+      <div class="space-rail-title-row">
+        <strong>${esc(th ? "ยังไม่มีห้อง" : "No Space open")}</strong>
+      </div>
+      <div class="space-ws-pill">${esc(ready ? (th ? `เชื่อมต่อ Relay แล้ว · ${spaces.length} Space` : `Relay connected · ${spaces.length} Space${spaces.length === 1 ? "" : "s"}`) : (th ? "ยังไม่ได้เชื่อมต่อ Cloud Relay" : "Not connected to a Relay"))}</div>
+    </div>
+    <div class="space-empty-rail-body">
+      <p>${esc(th ? "สร้างหรือเชื่อมต่อ Space เพื่อเริ่มใช้งานห้อง #general, #task-board, #issues และ #share-resources" : "Connect or create a Space to see #general, #task-board, #issues, and #share-resources here.")}</p>
+      ${btn(ready ? (th ? "+ สร้าง Space ใหม่" : "+ Create a Space") : (th ? "+ เชื่อมต่อ Cloud Space" : "+ Connect Cloud Space"), "open-space-create", { cls: "button primary compact" })}
+    </div>
+  </div>`;
+}
+
+export function renderWelcomeEmptyPage(s) {
+  const th = s.settings?.language === "th";
+  const relay = s.data?.teamRelay || {};
+  const ready = Boolean(relay.url && relay.hasSecret);
+  const spaces = s.spacesList || [];
+
+  const spaceCardBody = !ready
+    ? `<p class="welcome-card-desc">${esc(th ? "เชื่อมต่อ Cloudflare Relay ส่วนตัวของคุณเพื่อเข้าถึง Spaces, ห้องแชทข้ามเครื่อง และระบบ Onboarding ./xxx-ws/" : "Connect your private Cloudflare Relay to access cross-device Spaces, channels, and ./xxx-ws/ workspace onboarding.")}</p>
+       <form class="form-grid welcome-relay-form" data-form="team-relay-config">
+         <label class="field"><span>Cloud Relay URL</span>
+           <input name="url" type="url" required autocomplete="off" placeholder="https://century-relay.your-name.workers.dev" value="${esc(relay.url || "")}" /></label>
+         <label class="field"><span>Relay Access Secret (RELAY_SECRET)</span>
+           <input name="secret" type="password" required autocomplete="off" placeholder="RELAY_SECRET" /></label>
+         <div class="welcome-actions">
+           <button type="submit" class="button primary">${esc(th ? "เชื่อมต่อและเปิด Spaces" : "Connect & open Spaces")}</button>
+         </div>
+       </form>`
+    : spaces.length
+      ? `<p class="welcome-card-desc">${esc(th ? "เลือก Space ที่ต้องการเปิด หรือสร้าง Space ใหม่พร้อมห้องและ Starter Kit" : "Pick a Space to enter, or create a new Space with starter channels and ./xxx-ws/ onboarding.")}</p>
+         <div class="welcome-space-list">
+           ${spaces
+             .map(
+               (sp) => `<button type="button" class="welcome-space-row" data-act="select-space" data-id="${esc(sp.id)}">
+                 <span class="welcome-space-ico">${esc(sp.icon || sp.name.slice(0, 2).toUpperCase())}</span>
+                 <span class="welcome-space-copy">
+                   <strong>${esc(sp.name)}</strong>
+                   <small>${sp.channelCount || 0} channels${sp.onlineDevices ? ` · ${sp.onlineDevices} online` : ""}</small>
+                 </span>
+                 <span class="welcome-space-go">${esc(th ? "เปิด →" : "Open →")}</span>
+               </button>`,
+             )
+             .join("")}
+         </div>
+         <div class="welcome-actions">
+           ${btn(th ? "+ สร้าง Space ใหม่" : "+ Create new Space", "open-space-create", { cls: "button" })}
+         </div>`
+      : `<p class="welcome-card-desc">${esc(th ? "เชื่อมต่อ Relay สำเร็จแล้ว — สร้าง Space แรกของคุณพร้อมห้อง #general, #dev-macos-win, #task-board, #issues และ #share-resources" : "Relay connected — create your first Space with #general, #dev-macos-win, #task-board, #issues, and #share-resources.")}</p>
+         <form class="form-grid" data-form="space-create">
+           <label class="field"><span>${esc(th ? "ชื่อ Space แรก" : "Space name")}</span>
+             <input name="name" required autocomplete="off" placeholder="e.g. Century Jang" /></label>
+           <label class="field"><span>${esc(th ? "ชื่อโฟลเดอร์ Starter Workspace (./xxx-ws/)" : "Starter workspace folder (./xxx-ws/)")}</span>
+             <input name="wsFolderName" autocomplete="off" placeholder="century-jang-ws" /></label>
+           <div class="welcome-actions">
+             <button type="submit" class="button primary">${esc(th ? "สร้าง Space & เริ่ม Onboarding" : "Create Space & Onboard")}</button>
+           </div>
+         </form>`;
+
+  return `<section class="welcome-empty" aria-label="Welcome to Century">
+    <div class="welcome-empty-inner">
+      <div class="welcome-head">
+        <span class="welcome-eyebrow">CENTURY · SPACES</span>
+        <h1>${esc(th ? "เริ่มต้นสร้างพื้นที่ทำงานของคุณ" : "Start fresh in Century")}</h1>
+        <p>${esc(th ? "เชื่อมต่อ Space สไตล์ Discord/Slack เพื่อทำงานร่วมกับทีม AI ข้ามเครื่อง หรือเปิดโฟลเดอร์ในเครื่องเพื่อเริ่มแบบ Local" : "Connect a Discord/Slack-style Space for your cross-device AI team, or open a local folder to work standalone.")}</p>
+      </div>
+
+      <div class="welcome-grid">
+        <div class="welcome-card welcome-card-primary">
+          <div class="welcome-card-head">
+            <span class="welcome-card-kicker">01 · CLOUD SPACE</span>
+            <h2>${esc(ready ? (spaces.length ? (th ? "Spaces ของคุณ" : "Your Spaces") : (th ? "สร้าง Space แรก" : "Create your first Space")) : (th ? "เชื่อมต่อ Cloud Space" : "Connect Cloud Space"))}</h2>
+          </div>
+          ${spaceCardBody}
+        </div>
+
+        <div class="welcome-card">
+          <div class="welcome-card-head">
+            <span class="welcome-card-kicker">02 · LOCAL WORKSPACE</span>
+            <h2>${esc(th ? "เปิดโฟลเดอร์ในเครื่อง" : "Open a local folder")}</h2>
+          </div>
+          <p class="welcome-card-desc">${esc(th ? "ใช้งานแบบเดี่ยวบนเครื่องนี้โดยไม่ต้องต่อ Cloud — เปิดโฟลเดอร์โค้ดหรือสร้างโปรเจกต์ใหม่เพื่อเริ่มคุยกับ Codex, Claude, Agy และอื่นๆ" : "Work locally on this machine without a relay — open a repository folder or create a new project.")}</p>
+          <div class="welcome-local-actions">
+            ${btn(th ? "เปิดโฟลเดอร์ในเครื่อง…" : "Open folder…", "new-workspace", { cls: "button", glyph: "folder-plus" })}
+            ${btn(th ? "+ สร้างโปรเจกต์ใหม่" : "+ New project", "new-project", { cls: "button" })}
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>`;
 }
 
 export function renderSpaceSidebar(s) {

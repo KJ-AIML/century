@@ -33,7 +33,7 @@ import {
 } from "./views.js";
 import { dialogContent, searchRows } from "./dialogs.js";
 import { fillOriginal, isReader, readingSize, readingSizeOptions } from "./reader.js";
-import { renderServerRail, renderSpaceSidebar, renderSpaceStage } from "./spaces.js";
+import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage } from "./spaces.js";
 
 const $ = (id) => document.getElementById(id);
 const emptyData = {
@@ -53,6 +53,7 @@ const views = { projects, overview, inbox, board, sessions: sessionsPage, exampl
   space: renderSpaceStage,
   desk: s => {
     if (s.taskId) return "";
+    if (s.isEmptyWelcome) return renderWelcomeEmptyPage(s);
     return renderOnboardingDesk(s);
   } };
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -365,15 +366,26 @@ function restoreAttentionMotion() {
 }
 function paint() {
   if (!state.loaded) return;
+  const hasRealProjects = (state.data.workspaces || []).some((w) => !w.sample);
+  const emptyWelcome =
+    !state.activeSpaceId &&
+    !hasRealProjects &&
+    state.view === "desk" &&
+    !state.taskId &&
+    !state.forceLocalStudio;
+  state.isEmptyWelcome = emptyWelcome;
   document.body.classList.toggle("rail-hidden",state.railHidden);
   document.body.classList.toggle("in-space", Boolean(state.activeSpaceId));
+  document.body.classList.toggle("empty-welcome", emptyWelcome);
   document.querySelector(".topbar .rail-toggle")?.setAttribute("aria-expanded",String(matchMedia("(min-width:701px)").matches ? !state.railHidden : document.body.classList.contains("rail-open")));
   $("app-version").textContent = state.data.appVersion || "";
   if (!workspace(state) && !isGlobal(state) && !["desk","quotas","costs","tokens","settings","space"].includes(state.view)) state.view = "projects";
   if ($("server-rail")) patch($("server-rail"), renderServerRail(state));
   if ($("space-rail")) {
-    $("space-rail").hidden = !state.activeSpaceId;
+    const showSpaceRail = Boolean(state.activeSpaceId) || emptyWelcome;
+    $("space-rail").hidden = !showSpaceRail;
     if (state.activeSpaceId) patch($("space-rail"), renderSpaceSidebar(state));
+    else if (emptyWelcome) patch($("space-rail"), renderEmptySpaceSidebar(state));
   }
   const nav = rail(state);
   patch($("workspace-switch"), nav.ws);
@@ -385,7 +397,17 @@ function paint() {
   }
   patch($("rail-tasks"), nav.cards);
   patch($("rail-queue"), nav.queue);
-  patch($("crumbs"), nav.crumbs);
+  const customCrumbs = state.activeSpaceId && state.spaceDetail?.space
+    ? (() => {
+        const sp = state.spaceDetail.space;
+        const ch = (state.spaceDetail.channels || []).find((c) => c.id === state.activeSpaceChannelId);
+        const glyph = ch ? (ch.kind === "board" ? "▦" : ch.kind === "issues" ? "⚑" : ch.kind === "resources" ? "📦" : "#") : "";
+        return `<span class="crumb-root">${esc(sp.name)}</span>${ch ? `<span class="crumb-sep" aria-hidden="true">›</span><span class="crumb-cur mono">${glyph} ${esc(ch.name)}</span>` : ""}`;
+      })()
+    : emptyWelcome
+      ? `<span class="crumb-root">Century</span><span class="crumb-sep" aria-hidden="true">›</span><span class="crumb-cur">${state.settings?.language === "th" ? "เริ่มต้น" : "Welcome"}</span>`
+      : nav.crumbs;
+  patch($("crumbs"), customCrumbs);
   patch($("desk-presence"), nav.presence);
   patch($("rail-profile"), renderRailProfile(state));
   const viewChanged = document.body.dataset.screen !== state.view;
@@ -1545,6 +1567,7 @@ async function act(button) {
     if (action === "select-local-studio") {
       state.activeSpaceId = "";
       state.activeSpaceChannelId = "";
+      state.forceLocalStudio = true;
       saveView();
       if (state.view === "space") state.view = "desk";
       paint();
@@ -1941,17 +1964,19 @@ document.addEventListener("submit", (e) => {
           verify: true,
         });
         const fromSpaceCreate = state.dialog?.type === "space-create";
+        const fromEmptyWelcome = Boolean(state.isEmptyWelcome);
         if (state.dialog?.type === "members") state.dialog.relayConfigOpen = false;
         state.spacesLoadedFor = "";
         await refresh();
         await loadSpacesList({ force: true }).catch(() => {});
-        if (fromSpaceCreate) {
+        if (fromSpaceCreate || fromEmptyWelcome) {
           if ((state.spacesList || []).length > 0) {
             await openSpace(state.spacesList[0].id);
             announce(`Connected to Cloud Relay — opened Space "${state.spacesList[0].name}".`);
             return;
           }
-          paintDialog();
+          if (fromSpaceCreate) paintDialog();
+          else paint();
         } else if (state.dialog?.type === "members") {
           paintDialog();
         }
