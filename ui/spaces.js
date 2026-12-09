@@ -1,4 +1,5 @@
-import { esc, btn, noItems, icon } from "./visuals.js";
+import { esc, btn, noItems, icon, avatar } from "./visuals.js";
+import { sideRow, sideLabel, sideIconButton, withPresence } from "./sidebar.js";
 
 const PROVIDERS = ["Codex", "Claude", "Agy", "OpenCode", "Grok", "Pi"];
 
@@ -63,16 +64,14 @@ export function renderEmptySpaceSidebar(s) {
   const relay = s.data?.teamRelay || {};
   const ready = Boolean(relay.url && relay.hasSecret);
   const spaces = s.spacesList || [];
-  return `<div class="space-rail space-rail-empty">
-    <div class="space-rail-head">
-      <div class="space-rail-title-row">
-        <strong>${esc(th ? "ยังไม่มีห้อง" : "No Space open")}</strong>
+  return `<div class="space-rail space-rail-empty sb-space">
+    <div class="sb-head"><span class="sb-place-name">${esc(th ? "ยังไม่มีห้อง" : "No Space open")}</span></div>
+    <div class="sb-scroll">
+      <div class="sb-path${ready ? "" : " is-unset"}">${icon("link", 14)}<span>${esc(ready ? (th ? `เชื่อมต่อ Relay แล้ว · ${spaces.length} Space` : `Relay connected · ${spaces.length} Space${spaces.length === 1 ? "" : "s"}`) : (th ? "ยังไม่ได้เชื่อมต่อ Cloud Relay" : "Not connected to a Relay"))}</span></div>
+      <div class="space-empty-rail-body sb-empty">
+        <p>${esc(th ? "สร้างหรือเชื่อมต่อ Space เพื่อเริ่มใช้งานห้อง #general, #task-board, #issues และ #share-resources" : "Connect or create a Space to see #general, #task-board, #issues, and #share-resources here.")}</p>
+        ${btn(ready ? (th ? "+ สร้าง Space ใหม่" : "+ Create a Space") : (th ? "+ เชื่อมต่อ Cloud Space" : "+ Connect Cloud Space"), "open-space-create", { cls: "button primary compact" })}
       </div>
-      <div class="space-ws-pill">${esc(ready ? (th ? `เชื่อมต่อ Relay แล้ว · ${spaces.length} Space` : `Relay connected · ${spaces.length} Space${spaces.length === 1 ? "" : "s"}`) : (th ? "ยังไม่ได้เชื่อมต่อ Cloud Relay" : "Not connected to a Relay"))}</div>
-    </div>
-    <div class="space-empty-rail-body">
-      <p>${esc(th ? "สร้างหรือเชื่อมต่อ Space เพื่อเริ่มใช้งานห้อง #general, #task-board, #issues และ #share-resources" : "Connect or create a Space to see #general, #task-board, #issues, and #share-resources here.")}</p>
-      ${btn(ready ? (th ? "+ สร้าง Space ใหม่" : "+ Create a Space") : (th ? "+ เชื่อมต่อ Cloud Space" : "+ Connect Cloud Space"), "open-space-create", { cls: "button primary compact" })}
     </div>
   </div>`;
 }
@@ -157,11 +156,15 @@ export function renderWelcomeEmptyPage(s) {
   </section>`;
 }
 
+// R3 Space sidebar (design: IA.md section 1, render space-chat-*). Same row component as Local.
+// Kept: .space-ch-btn / .is-active and data-act=select-space-channel on channel rows,
+// open-space-add-channel, open-space-onboard (with the Space id), refresh-space, and today's
+// online-devices list (temporary "Devices" group until the Members drawer, R7).
 export function renderSpaceSidebar(s) {
   const th = s.settings?.language === "th";
   const detail = s.spaceDetail;
   if (!detail || !detail.space) {
-    return `<div class="space-rail"><p class="muted" style="font-size:12px;padding:6px;">${esc(th ? "กำลังโหลด Space…" : "Loading Space…")}</p></div>`;
+    return `<div class="space-rail sb-space"><div class="sb-head"><span class="sb-place-name is-loading">${esc(th ? "กำลังโหลด Space…" : "Loading Space…")}</span></div></div>`;
   }
   const sp = detail.space;
   const local = detail.local;
@@ -169,81 +172,81 @@ export function renderSpaceSidebar(s) {
   const localChMap = new Map((detail.localChannels || []).map((c) => [c.channelId, c]));
   const openIssues = (detail.issues || []).filter((i) => i.status === "open" || i.status === "investigating").length;
   const fileCount = (detail.files || []).length;
+  const cardCount = (detail.boardCards || []).length;
+  const conflicts = Number(s.spaceConflicts?.[sp.id]) || 0;
+  const tools = s.spaceSection === "tools";
 
-  const categories = [];
-  for (const ch of channels) {
-    const cat = ch.category || "CHANNELS";
-    if (!categories.includes(cat)) categories.push(cat);
-  }
+  const glyph = { board: "board", issues: "flag", resources: "box" };
+  const channelRow = (ch) => {
+    const active = s.activeSpaceChannelId === ch.id && !(tools && ch.kind === "resources");
+    const kind = glyph[ch.kind] ? ch.kind : "chat";
+    const joined = localChMap.has(ch.id);
+    const o = {
+      act: "select-space-channel", id: ch.id, cls: "space-ch-btn" + (active ? " is-active" : ""), current: active,
+      lead: icon(glyph[kind] || "hash", 16), label: ch.name, title: ch.topic ? `${ch.name} · ${ch.topic}` : ch.name,
+    };
+    if (kind === "chat" && !joined) { o.pill = th ? "เข้าร่วม" : "Join"; o.muted = true; }
+    if (kind === "issues" && openIssues) o.count = openIssues;
+    if (kind === "board" && cardCount) o.count = cardCount;
+    if (kind === "resources") {
+      if (fileCount) o.count = fileCount;
+      if (conflicts) { o.dot = "warn"; o.title = `${ch.name} · ${conflicts} ${conflicts === 1 ? "file" : "files"} kept on this computer at the last sync`; }
+    }
+    return sideRow(o);
+  };
+  const byKind = (kinds) => channels.filter((c) => kinds.includes(glyph[c.kind] ? c.kind : "chat"));
+  const chats = byKind(["chat"]), work = byKind(["board", "issues"]), resources = byKind(["resources"]);
 
-  const groupsHtml = categories
-    .map((cat) => {
-      const rows = channels
-        .filter((c) => (c.category || "CHANNELS") === cat)
-        .map((ch) => {
-          const active = s.activeSpaceChannelId === ch.id;
-          const glyph =
-            ch.kind === "board" ? "▦" : ch.kind === "issues" ? "⚑" : ch.kind === "resources" ? "📦" : "#";
-          let badge = "";
-          if (ch.kind === "chat") {
-            const joined = localChMap.has(ch.id);
-            badge = `<span class="space-ch-tag ${joined ? "is-joined" : ""}">${esc(joined ? (th ? "เชื่อมต่อแล้ว" : "synced") : "join")}</span>`;
-          } else if (ch.kind === "issues" && openIssues > 0) {
-            badge = `<span class="space-ch-tag">${openIssues}</span>`;
-          } else if (ch.kind === "resources" && fileCount > 0) {
-            badge = `<span class="space-ch-tag">${fileCount}</span>`;
-          }
-          return `<button type="button" class="space-ch-btn ${active ? "is-active" : ""}" data-act="select-space-channel" data-id="${esc(ch.id)}">
-            <span class="space-ch-glyph" aria-hidden="true">${glyph}</span>
-            <span class="space-ch-name">${esc(ch.name)}</span>
-            ${badge}
-          </button>`;
-        })
-        .join("");
-      return `<div class="space-cat-group"><div class="space-cat-label"><span>${esc(cat)}</span></div>${rows}</div>`;
-    })
-    .join("");
+  const menu = `<details class="sb-menu">
+      <summary class="sb-place" title="${esc(sp.name)}"><span class="sb-place-name">${esc(sp.name)}</span>${icon("down", 13)}</summary>
+      <div class="sb-menu-list" role="menu">
+        <button type="button" role="menuitem" data-act="open-space-add-channel">${icon("plus", 14)}<span>${esc(th ? "เพิ่มห้อง" : "Add channel")}</span></button>
+        <button type="button" role="menuitem" data-act="space-sync-resources" data-id="${esc(sp.id)}">${icon("refresh", 14)}<span>${esc(th ? "ซิงก์ไฟล์ที่แชร์" : "Sync resources")}</span></button>
+        <button type="button" role="menuitem" data-act="open-space-onboard" data-id="${esc(sp.id)}">${icon("settings", 14)}<span>${esc(th ? "ตั้งค่าอีกครั้ง" : "Run setup again")}</span></button>
+        <button type="button" role="menuitem" data-act="refresh-space">${icon("refresh", 14)}<span>${esc(th ? "รีเฟรช" : "Refresh")}</span></button>
+        <div class="sb-menu-sep" role="separator"></div>
+        <button type="button" role="menuitem" disabled>${icon("people", 14)}<span>${esc(th ? "เชิญอุปกรณ์" : "Invite a device")}</span><small>Later</small></button>
+        <button type="button" role="menuitem" disabled>${icon("settings", 14)}<span>${esc(th ? "ตั้งค่า Space" : "Space settings…")}</span><small>Later</small></button>
+      </div>
+    </details>`;
+  const header = `<div class="sb-head">${menu}<span class="sb-head-actions">${sideIconButton("plus", "open-space-add-channel", th ? "เพิ่มห้อง" : "Add channel")}</span></div>`;
+  const pathRow = local?.localWsPath
+    ? `<div class="sb-path" title="${esc(local.localWsPath)}">${icon("folder", 14)}<span class="mono">${esc(local.localWsPath)}</span></div>`
+    : `<div class="sb-path is-unset">${icon("folder", 14)}<span>${esc(th ? "ยังไม่ได้ตั้งค่าบนเครื่องนี้" : "Not set up on this device")}</span>${btn(th ? "ตั้งค่า" : "Set up", "open-space-onboard", { id: sp.id, cls: "sb-path-action" })}</div>`;
 
+  // AT THE TABLE: agents grouped by device (presence from the device's online state); the device
+  // list with paths stays in a closed group until the Members drawer (R7) takes it over.
   const devices = detail.devices || [];
-  const devicesHtml = devices.length
-    ? devices
-        .map((d) => {
-          const icon = d.platform === "darwin" ? "💻" : d.platform === "win32" ? "🖥️" : "🖧";
-          const agents = (d.agents || [])
-            .map((a) => `<span class="space-agent-chip">${esc(a.name)} · ${esc(a.provider)}</span>`)
-            .join("");
-          return `<div class="space-device-row">
-            <div class="space-device-head">
-              <span class="ellip">${icon} ${esc(d.deviceName)}</span>
-              <span class="space-device-dot ${d.online ? "is-online" : ""}" title="${d.online ? "Online" : "Offline"}"></span>
-            </div>
-            ${d.wsPath ? `<div class="muted ellip mono" style="font-size:10.5px;">${esc(d.wsPath)}</div>` : ""}
-            ${agents ? `<div class="space-device-agents">${agents}</div>` : ""}
-          </div>`;
-        })
-        .join("")
-    : `<div class="muted" style="font-size:11.5px;padding:0 4px;">${esc(th ? "ยังไม่มีเครื่องอื่นออนไลน์" : "No other devices online yet")}</div>`;
+  const agents = devices.flatMap((d) => (d.agents || []).map((a) => ({ ...a, device: d })));
+  const agentRows = agents.length
+    ? agents.map((a) => sideRow({
+        tag: "div", lead: withPresence(avatar(a.provider, "sb-provider"), a.device.online ? "working" : "offline"),
+        label: a.name, title: `${a.name} · ${a.provider} · ${a.device.deviceName}${a.device.online ? "" : " (offline)"}`,
+        meta: `<span class="sb-meta">${esc(a.device.deviceName)}</span>`, muted: !a.device.online,
+      })).join("")
+    : `<span class="sb-note">${esc(th ? "ยังไม่มีเอเจนต์ใน Space นี้" : "No agents in this Space yet")}</span>`;
+  const online = devices.filter((d) => d.online).length;
+  const platformName = (p) => (p === "darwin" ? "macOS" : p === "win32" ? "Windows" : p === "linux" ? "Linux" : "");
+  const deviceRows = devices.length
+    ? devices.map((d) => `<div class="space-device-row sb-device">
+        <div class="space-device-head"><i class="sb-dot" data-tone="${d.online ? "ok" : "off"}" title="${d.online ? "Online" : "Offline"}"></i>
+          <span class="ellip">${esc(d.deviceName)}</span>${platformName(d.platform) ? `<small>${esc(platformName(d.platform))}</small>` : ""}</div>
+        ${d.wsPath ? `<div class="sb-device-path mono ellip" title="${esc(d.wsPath)}">${esc(d.wsPath)}</div>` : ""}
+      </div>`).join("")
+    : `<span class="sb-note">${esc(th ? "ยังไม่มีเครื่องอื่นออนไลน์" : "No other devices online yet")}</span>`;
 
-  return `<div class="space-rail">
-    <div class="space-rail-head">
-      <div class="space-rail-title-row">
-        <strong title="${esc(sp.name)}">${esc(sp.name)}</strong>
-        <div class="space-rail-actions">
-          ${btn("+", "open-space-add-channel", { cls: "button compact", title: th ? "เพิ่มห้อง/Sub-channel" : "Add channel" })}
-          ${btn("⚙", "open-space-onboard", { id: sp.id, cls: "button compact", title: th ? "ตั้งค่า Workspace / Onboarding" : "Workspace Onboarding" })}
-        </div>
+  return `<div class="space-rail sb-space">
+    ${header}
+    <div class="sb-scroll">
+      ${pathRow}
+      ${chats.length ? `<div class="sb-section">${sideLabel(th ? "ห้องแชท" : "Channels", sideIconButton("plus", "open-space-add-channel", th ? "เพิ่มห้อง" : "Add channel"))}${chats.map(channelRow).join("")}</div>` : ""}
+      <div class="sb-section">${sideLabel(th ? "งาน" : "Work")}${work.map(channelRow).join("")}
+        ${sideRow({ act: "needs-you", lead: icon("inbox", 16), label: th ? "ต้องการคุณ" : "Needs you", title: th ? "ต้องการคุณ (ทุกที่)" : "Needs you, every place" })}</div>
+      <div class="sb-section">${sideLabel(th ? "ทรัพยากร" : "Resources")}${resources.map(channelRow).join("")}
+        ${sideRow({ act: "space-tools", lead: icon("key", 16), label: th ? "เครื่องมือและความลับ" : "Tools & secrets", current: tools, title: th ? "คีย์และความลับบนเครื่องนี้" : "Local keys and CLI readiness on this device" })}</div>
+      <div class="sb-section">${sideLabel(th ? "ที่โต๊ะ" : "At the table", sideIconButton("refresh", "refresh-space", th ? "รีเฟรช" : "Refresh"))}${agentRows}
+        <details class="sb-devices space-devices-box"><summary>${icon("monitor", 14)}<span>${esc(th ? "อุปกรณ์" : "Devices")}</span><span class="sb-count">${online} ${esc(th ? "ออนไลน์" : "online")}</span></summary>${deviceRows}</details>
       </div>
-      <div class="space-ws-pill" title="${esc(local?.localWsPath || sp.wsFolderName)}">
-        ${local?.localWsPath ? `📁 ${esc(local.localWsPath)}` : esc(th ? "ยังไม่ได้ Onboard — กด ⚙ เพื่อตั้งค่า ./xxx-ws/" : "Not onboarded yet — click ⚙ to setup ./xxx-ws/")}
-      </div>
-    </div>
-    ${groupsHtml}
-    <div class="space-devices-box">
-      <div class="space-cat-label">
-        <span>${esc(th ? "เครื่องที่ออนไลน์" : "ONLINE DEVICES")}</span>
-        <button type="button" class="muted" data-act="refresh-space" title="${esc(th ? "รีเฟรช" : "Refresh")}" style="font-size:11px;">↻</button>
-      </div>
-      ${devicesHtml}
     </div>
   </div>`;
 }
