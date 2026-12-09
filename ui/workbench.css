@@ -12,9 +12,9 @@
 :root[data-desk-accent=blue] { --wb-color:#5489db; --desk-mark:#6292d5; }
 :root[data-desk-accent=graphite] { --wb-color:#82828c; --desk-mark:var(--soft); }
 :root[data-theme=light][data-desk-accent=blue] { --primary:#335f9e; --primary-hover:#254e87; --on-primary:#fff; --desk-mark:#345a88; }
-:root[data-theme=dark][data-desk-accent=blue] { --primary:#aecdfa; --primary-hover:#c4dbff; --on-primary:#152c4b; --desk-mark:#abcaf4; }
+:root:not([data-theme=light])[data-desk-accent=blue] { --primary:#aecdfa; --primary-hover:#c4dbff; --on-primary:#152c4b; --desk-mark:#abcaf4; }
 :root[data-theme=light][data-desk-accent=graphite] { --primary:#44464f; --primary-hover:#30313a; --on-primary:#fff; }
-:root[data-theme=dark][data-desk-accent=graphite] { --primary:#d2d2dc; --primary-hover:#e4e4ef; --on-primary:#292932; }
+:root:not([data-theme=light])[data-desk-accent=graphite] { --primary:#d2d2dc; --primary-hover:#e4e4ef; --on-primary:#292932; }
 :root[data-field-focus=outline] { --wb-field-shadow:0 0 0 1px var(--desk-paper),0 0 0 3px var(--wb-color); }
 :root[data-field-focus=hairline] { --wb-field-shadow:0 0 0 1px var(--text); }
 :root[data-field-focus=blue] { --wb-field-shadow:0 0 0 2px #6292d5,0 2px 8px #396ec12b; }

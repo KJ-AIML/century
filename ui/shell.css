@@ -161,14 +161,15 @@ html .window-actions .glyph { width: 12px; height: 12px; }
   inset-inline-start: -11px; width: 4px; height: 20px; border-radius: 0 3px 3px 0; background: var(--text);
 }
 #app-shell > .server-rail .server-sep { margin: 0; }
+/* The Local tile is a dark tile with the Table mark in every theme (--tile-home). */
 #app-shell > .server-rail .server-pill-local {
-  background: var(--c-graphite-10);
-  border-color: var(--c-graphite-21);
+  background: var(--tile-home);
+  border-color: var(--tile-home-ring);
   color: var(--c-graphite-91);
 }
 #app-shell > .server-rail .server-pill-local.is-active {
-  background: var(--c-graphite-10);
-  border-color: var(--c-graphite-21);
+  background: var(--tile-home);
+  border-color: var(--tile-home-ring);
   box-shadow: 0 0 0 2px var(--desk-rail, var(--rail)), 0 0 0 3.5px var(--accent);
 }
 #app-shell > .server-rail .server-pill.is-help { border-color: transparent; background: none; }
@@ -188,6 +189,11 @@ html .window-actions .glyph { width: 12px; height: 12px; }
   min-width: 0;
   min-height: 0;
   border-top-left-radius: 10px;
+  /* The sidebar's own ground (Graphite and Light differ from the rail); its children paint
+     --desk-rail / --rail, so point those at it inside the sidebar. */
+  --desk-rail: var(--bg-sidebar);
+  --rail: var(--bg-sidebar);
+  background: var(--bg-sidebar);
   border-right: 1px solid var(--desk-edge, var(--line));
   box-shadow: inset 1px 1px 0 var(--desk-edge, var(--line));
 }
