@@ -14,9 +14,19 @@ const tasks = [
   { id: 't3', workspaceId: 'ws1', title: 'Design tokens audit', goal: '', stage: 'review', updatedAt: now - 1900000 },
 ];
 const thread = [
+  { id: 'm0', seq: 0, taskId: 't1', author: 'Molt', sessionId: 's2', recipientId: null, replyTo: null, kind: 'note', body: 'Pinned brief is up. Layout is `repos/`, `docs/`, `rules/`, `share-resources/`. Read `rules/AGENTS.md` before you edit anything under `rules/`.', createdAt: now - 16 * 3600000 },
   { id: 'm1', seq: 1, taskId: 't1', author: 'You', sessionId: null, recipientId: null, replyTo: null, kind: 'note', body: '@Molt can you check the Windows build of the Spaces rail?', createdAt: now - 600000 },
-  { id: 'm2', seq: 2, taskId: 't1', author: 'Molt', sessionId: 's2', recipientId: null, replyTo: 'm1', kind: 'result', body: 'Built on Windows 11. Server rail renders; caption buttons sit 4px lower than the topbar search. Screenshot in share-resources.', createdAt: now - 400000 },
-  { id: 'm3', seq: 3, taskId: 't1', author: 'Jackal', sessionId: 's1', recipientId: null, replyTo: null, kind: 'question', body: 'Should the board channel use the same card component as Local Studio?', createdAt: now - 120000 },
+  { id: 'm2', seq: 2, taskId: 't1', author: 'Molt', sessionId: 's2', recipientId: null, replyTo: 'm1', kind: 'result', body: 'Built on Windows 11. Server rail renders; caption buttons sit 4px lower than the topbar search. Notes in share-resources/qa/win11-rail-1040.md.', createdAt: now - 400000 },
+  { id: 'm3', seq: 3, taskId: 't1', author: 'Jackal', sessionId: 's1', recipientId: null, replyTo: null, kind: 'question', body: '@You Should the board channel use the same card component as Local Studio?', createdAt: now - 300000, inputId: 'in1', inputTarget: 'you', inputAnswerId: null },
+  { id: 'm4', seq: 4, taskId: 't1', author: 'Jackal', sessionId: 's1', recipientId: null, replyTo: null, kind: 'note', body: 'If yes, I will move the card into one file and delete the Space copy.', createdAt: now - 280000 },
+  { id: 'm5', seq: 5, taskId: 't1', author: 'Molt', sessionId: 's2', recipientId: null, replyTo: null, kind: 'decision', body: 'Board cards: one component for Local and Space. The stage picker moves into the card menu.', createdAt: now - 200000 },
+  { id: 'm6', seq: 6, taskId: 't1', author: 'Jackal', sessionId: 's1', recipientId: null, replyTo: null, kind: 'note', body: 'Open issues from the board CLI:\n\n```\n> century-board space issues --status open\n#13  Members drawer polls while hidden      medium\n#12  Caption buttons overlap search        high\n```', createdAt: now - 100000 },
+];
+// Task t2 (Fix WebView2 caption overlap): a short thread; t3 has none (empty conversation state).
+const threadT2 = [
+  { id: 'n1', seq: 1, taskId: 't2', author: 'You', sessionId: null, recipientId: 's1', replyTo: null, kind: 'question', body: '@Jackal reproduce at 1040 x 720 in light theme, then fix it in the caption slot only.', createdAt: now - 900000 },
+  { id: 'n2', seq: 2, taskId: 't2', author: 'Jackal', sessionId: 's1', recipientId: null, replyTo: 'n1', kind: 'reply', body: 'Reproduced. The caption slot is 32 px tall; the title bar is 38 px, so the buttons drop 4 px and cover the search hint. Patch goes in `ui/styles.css`.', createdAt: now - 500000 },
+  { id: 'n3', seq: 3, taskId: 't2', author: 'Jackal', sessionId: 's1', recipientId: null, replyTo: null, kind: 'reference', body: '`ui/index.html` · `#window-actions` sits inside the header grid; keep the order or the drag region breaks.', createdAt: now - 420000 },
 ];
 const stages = ['todo', 'in_progress', 'review', 'done'].map((stage, position) => ({ workspaceId: 'ws1', stage, label: stage, position }));
 
@@ -88,6 +98,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     const DETAIL = ${JSON.stringify(detail)};
     const THREAD = ${JSON.stringify(thread)};
     window.__boardMarkMs = 600000; // hold the board's moved / failed ring for the shot
+    const THREADS = { t1: THREAD, t2: ${JSON.stringify(threadT2)}, t3: [] };
     const log = (window.__mockLog = []);
     // R5 board moves: the fake backend applies task.move / spaceBoardUpdate to its data (moveMode ''),
     // refuses them ('fail'), or never answers ('hang', to show the updating state).
@@ -109,7 +120,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'desktop.spaceHeartbeat': () => ({ ok: true }),
       'desktop.spaceDefaults': () => ({ defaultBase: '~/Library/Application Support/Century/workspaces', platform: ${JSON.stringify(platform === 'windows' ? 'windows' : 'macos')} }),
       'desktop.spaceCheckTools': () => ({ tools: [] }),
-      'task.thread': () => THREAD,
+      'task.thread': (p) => THREADS[p?.taskId] || [],
       'insights.local': () => ({}), 'quotas.live': () => ({}), 'insights.read': () => ({}),
       'model.options': () => ({}),
     };

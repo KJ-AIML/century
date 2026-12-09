@@ -217,14 +217,15 @@ try {
   assert.ok((await invoke("task.thread", { taskId: task.id })).some((m) => m.recipientId === reviewer.id), "Its conversation history stays");
   step("deletes a session but keeps its history");
 
-  // Template survives a Dark/Light switch (regression: it used to revert to the startup template).
-  await act("set-ui-template", { id: "signal-paper" });
+  // The accent survives a Dark/Light switch (the seven templates were retired in the rework, R2;
+  // the accent is the per-user choice that must not revert to the startup value).
+  await act("set-accent-color", { id: "emerald" });
   for (const mode of ["dark", "light"]) {
     await value(`(()=>{const p=document.getElementById('appearance');p.value=${JSON.stringify(mode)};p.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
     await until(() => value(`document.documentElement.dataset.theme === ${JSON.stringify(mode)}`), "Switch to " + mode);
-    assert.equal(await value("document.documentElement.dataset.uiTemplate"), "signal-paper", "Template kept in " + mode);
+    assert.equal(await value("document.documentElement.dataset.accentColor"), "emerald", "Accent kept in " + mode);
   }
-  step("keeps the chosen template across Dark and Light");
+  step("keeps the chosen accent across Dark and Light");
 
   await act("open-group-chat", {id:project.id});
   const team = await until(async () => (await snapshot()).tasks.find(t =>

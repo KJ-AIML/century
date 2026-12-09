@@ -1,8 +1,9 @@
 /* Old token names -> semantic roles. Kept so existing CSS keeps working while components
    migrate; remove a line once nothing references the old name (tests/visual/token-lint.mjs).
    Names already equal to their semantic role (--accent, --danger, --info, --meter-*, ...) need no alias.
-   The light selector keeps the specificity palette.css had, so later plain :root rules still lose in light. */
+   The theme selectors keep the specificity palette.css had, so later plain :root rules still lose there. */
 :root,
+:root[data-theme="graphite"],
 :root[data-theme="light"] {
   --bg: var(--bg-canvas);
   --rail: var(--bg-rail);

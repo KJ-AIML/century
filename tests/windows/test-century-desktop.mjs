@@ -294,7 +294,15 @@ async function runChecks() {
     const picker = document.getElementById('appearance');
     return picker?.value === ${JSON.stringify(choice)} &&
       getComputedStyle(root).colorScheme === ${JSON.stringify(scheme)} &&
-      getComputedStyle(root).backgroundColor === ${JSON.stringify(scheme === "dark" ? "rgb(21, 23, 26)" : "rgb(245, 244, 239)")};
+      getComputedStyle(root).backgroundColor === (() => {
+        // The theme's own --bg token (themes changed in the rework, R2), not a hard-coded colour.
+        const probe = document.createElement('div');
+        probe.style.background = 'var(--bg)';
+        document.body.append(probe);
+        const want = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return want;
+      })();
   })()`), "Show " + scheme + " for " + choice + " appearance");
   async function checkNavigation() {
     const colors = await value(`(() => {

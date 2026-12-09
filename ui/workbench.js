@@ -182,7 +182,7 @@ export function workbenchDocument(s) {
   const chart=["quotas","costs","tokens"].includes(id);
   const appearance=document.documentElement.dataset.theme;
   const display='<div class="wb-display-controls" aria-label="Workbench appearance">'+
-    groupButton("Light","desk-theme","light",appearance==="light")+groupButton("Dark","desk-theme","dark",appearance==="dark")+
+    groupButton("Light","desk-theme","light",appearance==="light")+groupButton("Dark","desk-theme","dark",appearance!=="light")+
     groupButton("Slow 0.35×","slow-motion","slow",s.slowMotion)+groupButton("Sound","sound-cues","sound",s.soundCues)+
     '<div class="wb-swatches" role="group" aria-label="Accent color">'+["ember","blue","graphite"].map(color=>'<button type="button" class="wb-swatch" data-act="desk-accent" data-id="'+color+'" aria-label="'+color+' accent" title="'+color+'" aria-pressed="'+(s.deskAccent===color)+'"></button>').join("")+'</div></div>';
   const controls='<div class="wb-controls"><nav class="wb-chapters" aria-label="Workbench sections">'+chapters.map(([key,label])=>groupButton(label,"chapter",key,id===key)).join("")+'</nav>'+

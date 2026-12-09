@@ -1,6 +1,6 @@
 import { icon, esc, avatar, approvalOrigin, projectStages, roomDeviceLabel } from "./visuals.js";
-import { ONBOARD_VARIANTS, renderOnboardingDesk } from "./onboard-variants.js";
-import { settingsPage, readSettings, saveSettings, resetSettings, applySettingsToDom, UI_TEMPLATES, ACCENT_COLORS } from "./settings.js";
+import { renderOnboardingDesk } from "./onboard-variants.js";
+import { settingsPage, readSettings, saveSettings, resetSettings, applySettingsToDom, renderRailProfile, ACCENT_COLORS, THEME_MODES } from "./settings.js";
 import { messageSubmission, newProjectSubmission, newTaskSubmission } from "./forms.js";
 import { projects, isGlobal, realProjects } from "./portfolio.js";
 import { examples, exampleIds } from "./examples.js";
@@ -113,8 +113,6 @@ const state = {
   readerSize: readingSize(saved.readerSize),
   readerExpanded: saved.readerExpanded === true,
   systemReduced: reducedMotion.matches,
-  onboardVariant: new URLSearchParams(location.search).get("__variant") || saved.onboardVariant || "solid-glass",
-  hideOnboardPicker: false,
   showOnboarding: true,
   spacesList: [],
   spacesLoadedFor: "",
@@ -999,34 +997,16 @@ async function act(button) {
     announce(`Profile name updated to ${id}.`);
     return;
   }
-  if (action === "set-theme-mode" && ["dark", "light", "system"].includes(id)) {
+  if (action === "set-theme-mode" && THEME_MODES.includes(id)) {
     const next = saveSettings({ themeMode: id });
     applySettingsToDom(state, next);
     saveView();
     paint();
     const th = next.language === "th";
-    announce(
-      id === "light"
-        ? (th ? "สลับเป็นธีมสว่างแล้ว" : "Switched to Light Mode.")
-        : id === "dark"
-          ? (th ? "สลับเป็นธีมมืดแล้ว" : "Switched to Dark Mode.")
-          : (th ? "สลับเป็นธีมตามระบบแล้ว" : "Switched to System Theme.")
-    );
-    return;
-  }
-  if ((action === "set-ui-template" || action === "onboard-variant") && UI_TEMPLATES.some(v => v.id === id)) {
-    const next = saveSettings({ uiTemplate: id });
-    state.onboardVariant = id;
-    applySettingsToDom(state, next);
-    try {
-      const u = new URL(location.href);
-      u.searchParams.set("__variant", id);
-      history.replaceState({}, "", u);
-    } catch {}
-    saveView();
-    paint();
-    const tpl = UI_TEMPLATES.find(v => v.id === id);
-    if (action === "set-ui-template" && tpl) announce(`Applied template: ${tpl.name} (${tpl.tag}).`);
+    const name = { dark: "Black", graphite: "Graphite", light: "Light" }[id];
+    announce(name
+      ? (th ? `เปลี่ยนเป็นธีม ${name} แล้ว` : `Theme set to ${name}.`)
+      : (th ? "ธีมตามรูปลักษณ์ของระบบแล้ว" : "Theme follows the system appearance."));
     return;
   }
   if (action === "set-accent-color" && ACCENT_COLORS.some(c => c.id === id)) {
@@ -1045,13 +1025,10 @@ async function act(button) {
     return;
   }
   if (action === "set-ui-density" && ["compact", "default", "comfortable"].includes(id)) {
-    const size = Number(button.dataset.size) || 16;
     const next = saveSettings({ uiDensity: id });
-    applyReadingSize(size);
     applySettingsToDom(state, next);
-    saveView();
     paint();
-    announce(`Typography density set to ${id}.`);
+    announce(`Density set to ${id}.`);
     return;
   }
   if (action === "set-auto-skill" && ["true", "false"].includes(id)) {
@@ -1088,7 +1065,7 @@ async function act(button) {
     applySettingsToDom(state, def);
     saveView();
     paint();
-    announce("Restored default theme, template, and workspace settings.");
+    announce("Restored the default theme and workspace settings.");
     return;
   }
   if (action === "desk-figure" && ["workflow","exchange"].includes(id)) {
@@ -1099,6 +1076,20 @@ async function act(button) {
   if (action === "inspect-post" && state.threadFor===state.taskId && state.thread.some(post=>post.id===id)) {
     state.evidenceId = id;
     paintThread();
+    return;
+  }
+  if (action === "open-post-files" && state.threadFor===state.taskId && state.thread.some(post=>post.id===id)) {
+    state.evidenceId = id;
+    state.inspectorTab = "evidence";
+    state.inspectorOpen = true;
+    paint();
+    return;
+  }
+  if (action === "conv-brief" && id) {
+    state.briefHidden ||= new Set();
+    if (state.briefHidden.has(id)) state.briefHidden.delete(id);
+    else state.briefHidden.add(id);
+    paint();
     return;
   }
   if (action === "desk-inspector") {
@@ -1946,17 +1937,6 @@ async function moveTask(taskId, stage) {
 document.addEventListener("change", (e) => {
   const el = e.target;
   if(workbench.onChange(el))return;
-  if (el.dataset.change === "onboard-variant" && ONBOARD_VARIANTS.some(v => v.id === el.value)) {
-    state.onboardVariant = el.value;
-    try {
-      const u = new URL(location.href);
-      u.searchParams.set("__variant", el.value);
-      history.replaceState({}, "", u);
-    } catch {}
-    saveView();
-    paint();
-    return;
-  }
   if (el.dataset.change === "set-user-name") {
     const val = (el.value || "").trim() || "Sam";
     const next = saveSettings({ userName: val });

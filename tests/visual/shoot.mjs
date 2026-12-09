@@ -29,7 +29,12 @@ const CONCURRENCY = Number(opt("--jobs") || 4);
 
 // ---- the matrix (Thor's gate: docs/team/2026-12-09-thor-reply.md) ----
 const sizes = [{ width: 1360, height: 880 }, { width: 1040, height: 720 }, { width: 840, height: 570 }];
-const combos = [{ tag: "mac-dark", platform: "macos", theme: "dark" }, { tag: "win-light", platform: "windows", theme: "light" }];
+// Themes (rework R2): mac-dark is Black (the default dark), mac-graphite the second dark, win-light Light.
+const combos = [
+  { tag: "mac-dark", platform: "macos", theme: "dark", scheme: "dark" },
+  { tag: "mac-graphite", platform: "macos", theme: "graphite", scheme: "dark" },
+  { tag: "win-light", platform: "windows", theme: "light", scheme: "light" },
+];
 const space = (channel) => ({ view: "space", activeSpaceId: "sp1", activeSpaceChannelId: channel });
 const onboarding = (n) => [
   { click: '[data-act="open-space-onboard"]' },
@@ -59,6 +64,10 @@ const views = [
   { name: "needs-you-all", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: 'body[data-screen="inbox"]' }] },
   { name: "examples", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#server-rail .is-help' }, { wait: 'body[data-screen="examples"]' }] },
   { name: "settings", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }] },
+  // R2 themes: Settings > Appearance (scrolled into view by focusing the selected theme card), and
+  // the same panel after picking the Sky accent and Standard contrast.
+  { name: "settings-appearance", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }, { focus: ".ap-theme.is-on" }] },
+  { name: "settings-accent-contrast", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }, { click: '.ap-swatch[data-id="blue"]' }, { wait: '.ap-swatch.is-on[data-id="blue"]' }, { click: '.ap-seg [data-act="set-contrast-mode"][data-id="standard"]' }, { wait: 'html[data-contrast-mode="standard"]' }, { focus: ".ap-theme.is-on" }] },
   { name: "search", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '.topbar .search-trigger' }, { wait: "#modal[open] #search-box" }] },
   { name: "sidebar-hidden", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '.topbar .rail-toggle' }, { wait: "body.rail-hidden" }] },
   { name: "mac-fullscreen", kind: "local", view: { view: "desk", workspaceId: "ws1" }, fullscreen: true, onlyPlatform: "macos", steps: [{ wait: 'html[data-fullscreen="true"]' }] },
@@ -89,6 +98,28 @@ const views = [
   // R5 board: one component for Local and Space; drag between columns, keyboard move, undo, states.
   ...boardViews(),
   { name: "space-nav-general", kind: "space", widths: [1360, 840], view: space("c-board"), steps: [{ click: '.space-ch-btn[data-id="c-general"]' }, { wait: "#sheet[open]" }] },
+  // R4 conversation: one view for task cards and joined #channels, every state reached like a user.
+  ...(() => {
+    const card = (id) => [{ click: `.rail [data-act="task"][data-id="${id}"]` }, { wait: "#sheet[open] #thread .chat-message, #sheet[open] #thread .empty" }];
+    const local = { view: "desk", workspaceId: "ws1" };
+    return [
+      ["conv-card", local, card("t1")],
+      ["conv-empty", local, card("t3")],
+      ["conv-reply", local, [...card("t1"), { click: '#thread [data-act="reply-question"]' }, { wait: '[data-form=message][data-reply="m3"]' }]],
+      ["conv-composer-at", local, [...card("t1"), { focus: "#message" }, { type: "Can you check this on Windows, @" }, { wait: "#compose-shortcuts:popover-open" }], true],
+      ["conv-composer-slash", local, [...card("t1"), { focus: "#message" }, { type: "/" }, { wait: "#compose-shortcuts:popover-open" }], true],
+      ["conv-composer-skill", local, [...card("t1"), { focus: "#message" }, { type: "$" }, { wait: "#compose-shortcuts:popover-open" }], true],
+      ["conv-composer-focus", local, [...card("t2"), { focus: "#message" }], true],
+      ["conv-tab-steps", local, [...card("t1"), { click: '#sheet [data-act="desk-tab"][data-id="steps"]' }, { wait: "#sheet .task-steps:not([hidden])" }]],
+      ["conv-tab-people", local, [...card("t1"), { click: '#sheet [data-act="desk-tab"][data-id="people"]' }, { wait: "#sheet .task-members:not([hidden])" }]],
+      ["conv-tab-card", local, [...card("t1"), { click: '#sheet .conv-acts [data-act="desk-tab"][data-id="details"]' }, { wait: "#sheet .desk-details:not([hidden])" }]],
+      ["conv-file-chip", local, [...card("t1"), { click: '#thread [data-act="open-post-files"]' }, { wait: "#sheet .desk-evidence:not([hidden])" }]],
+      // The panel starts open at 1360 and closed at <= 1050 (overlay at <= 900), so the toggle hides or shows it.
+      ["conv-panel-hidden", local, [...card("t1"), { click: '#sheet .conv-acts [data-act="desk-inspector"]' }, { wait: "#sheet .live-desk.inspector-folded" }], false, [1360]],
+      ["conv-panel-open", local, [...card("t1"), { click: '#sheet .conv-acts [data-act="desk-inspector"]' }, { wait: "#sheet .desk-inspector:not([hidden])" }], false, [1040, 840]],
+      ["conv-channel-brief-hidden", space("c-general"), [{ wait: "#sheet[open] .conv-brief" }, { click: '#sheet .conv-brief [data-act="conv-brief"]' }, { wait: "#sheet[open] .conv-head [data-act=conv-brief]" }]],
+    ].map(([name, view, steps, keepFocus, widths]) => ({ name, kind: view.view === "space" ? "space" : "local", view, steps, keepFocus: Boolean(keepFocus), ...(widths ? { widths } : {}) }));
+  })(),
 ];
 
 function boardViews() {
@@ -148,7 +179,7 @@ async function shoot(browser, port, job) {
   try {
     await page.send("Page.enable"); await page.send("Runtime.enable"); await page.send("Log.enable");
     await page.send("Emulation.setDeviceMetricsOverride", { width: job.size.width, height: job.size.height, deviceScaleFactor: 2, mobile: false });
-    await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: job.theme }, { name: "prefers-reduced-motion", value: "reduce" }] });
+    await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: job.scheme }, { name: "prefers-reduced-motion", value: "reduce" }] });
     await page.send("Emulation.setUserAgentOverride", { userAgent: job.platform === "windows" ? WIN_UA : MAC_UA, platform: job.platform === "windows" ? "Win32" : "MacIntel" });
     await page.send("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
     await page.send("Emulation.setLocaleOverride", { locale: "en-US" });
@@ -167,6 +198,7 @@ async function shoot(browser, port, job) {
         const ok = await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(step.focus)}); if (!el) return false; el.focus({ focusVisible: true }); return document.activeElement === el; })()`);
         if (!ok) errors.push(`step: could not focus ${step.focus}`);
       }
+      if (step.type) await page.send("Input.insertText", { text: step.type });
       if (step.press) {
         // "Alt+ArrowRight", "m", "Escape": modifiers before the last "+".
         const parts = step.press.split("+"), key = parts.pop();
