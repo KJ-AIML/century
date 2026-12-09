@@ -62,6 +62,31 @@ const views = [
   { name: "search", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '.topbar .search-trigger' }, { wait: "#modal[open] #search-box" }] },
   { name: "sidebar-hidden", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '.topbar .rail-toggle' }, { wait: "body.rail-hidden" }] },
   { name: "mac-fullscreen", kind: "local", view: { view: "desk", workspaceId: "ws1" }, fullscreen: true, onlyPlatform: "macos", steps: [{ wait: 'html[data-fullscreen="true"]' }] },
+  // R3 navigation: every sidebar item clicked through like a user (1360 and 840 unless noted).
+  ...[
+    ["nav-needs-you", '#nav [data-view="inbox"]', 'body[data-screen="inbox"]'],
+    ["nav-terminal", '#nav [data-act="sidebar-terminal"]', "#terminal-dock[open]"],
+    ["nav-agent", '#rail-sessions [data-act="session"]', 'body[data-screen="sessions"]'],
+    ["nav-new-task", '#rail-tasks [data-act="new-task"]', "#modal[open]"],
+    ["nav-new-session", ".rail-tools .rail-start", "#modal[open]"],
+    ["nav-project-menu", '#nav [data-act="workspace-menu"]', "#modal[open]"],
+    ["nav-agents-collapsed", ".rail-group summary", ".rail-group:not([open])"],
+    ["nav-theme-toggle", '#rail-profile [data-act="toggle-theme"]', "#rail-profile .sb-foot"],
+  ].map(([name, click, wait]) => ({ name, kind: "local", widths: [1360, 840], view: { view: "desk", workspaceId: "ws1" }, steps: [{ click }, { wait }] })),
+  { name: "nav-home-from-board", kind: "local", widths: [1360, 840], view: { view: "board", workspaceId: "ws1" }, steps: [{ click: '#nav .sb-row[data-view="overview"]' }, { wait: 'body[data-screen="overview"]' }] },
+  { name: "nav-keyboard", kind: "local", keepFocus: true, view: { view: "desk", workspaceId: "ws1" }, steps: [{ focus: '#nav .sb-row[data-view="overview"]' }, { press: "ArrowDown" }, { press: "ArrowDown" }, { wait: '#nav [data-view="board"]:focus' }] },
+  ...[
+    ["space-nav-unjoined", '.space-ch-btn[data-id="c-dev"]', '.space-ch-btn.is-active[data-id="c-dev"]'],
+    ["space-nav-board", '.space-ch-btn[data-id="c-board"]', '.space-ch-btn.is-active[data-id="c-board"]'],
+    ["space-nav-issues", '.space-ch-btn[data-id="c-issues"]', '.space-ch-btn.is-active[data-id="c-issues"]'],
+    ["space-nav-resources", '.space-ch-btn[data-id="c-res"]', '.space-ch-btn.is-active[data-id="c-res"]'],
+    ["space-nav-tools", '#space-rail [data-act="space-tools"]', '#space-rail [data-act="space-tools"].current'],
+    ["space-nav-needs-you", '#space-rail [data-act="needs-you"]', 'body[data-screen="inbox"]'],
+    ["space-menu", "#space-rail .sb-menu > summary", "#space-rail .sb-menu[open]"],
+    ["space-devices", "#space-rail .sb-devices > summary", "#space-rail .sb-devices[open]"],
+    ["space-add-channel", '#space-rail .sb-head-actions [data-act="open-space-add-channel"]', "#modal[open]"],
+  ].map(([name, click, wait]) => ({ name, kind: "space", widths: [1360, 840], view: space("c-board"), steps: [{ click }, { wait }] })),
+  { name: "space-nav-general", kind: "space", widths: [1360, 840], view: space("c-board"), steps: [{ click: '.space-ch-btn[data-id="c-general"]' }, { wait: "#sheet[open]" }] },
 ];
 
 const WIN_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 Edg/130.0";
@@ -112,6 +137,9 @@ async function shoot(browser, port, job) {
         const ok = await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(step.focus)}); if (!el) return false; el.focus({ focusVisible: true }); return document.activeElement === el; })()`);
         if (!ok) errors.push(`step: could not focus ${step.focus}`);
       }
+      if (step.press) {
+        for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key: step.press, code: step.press, windowsVirtualKeyCode: { ArrowDown: 40, ArrowUp: 38, Enter: 13, Home: 36, End: 35 }[step.press] || 0 });
+      }
       if (step.wait) {
         let found = false;
         for (let i = 0; i < 40 && !found; i++) { found = await page.evaluate(`!!document.querySelector(${JSON.stringify(step.wait)})`); if (!found) await sleep(100); }
@@ -161,6 +189,7 @@ async function main() {
     const file = `${v.name}--${c.tag}-${size.width}x${size.height}.png`;
     if (v.minWidth && size.width < v.minWidth) continue;
     if (v.onlyPlatform && v.onlyPlatform !== c.platform) continue;
+    if (v.widths && !v.widths.includes(size.width)) continue;
     if (!ONLY || file.includes(ONLY)) jobs.push({ ...v, ...c, size, file });
   }
   const server = await serve();
