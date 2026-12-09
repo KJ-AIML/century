@@ -29,41 +29,45 @@
     <link rel="stylesheet" href="chat-slack.css" />
     <link rel="stylesheet" href="spaces.css" />
     <link rel="stylesheet" href="theme-signal.css" />
+    <link rel="stylesheet" href="shell.css" />
     <script defer src="assets/xterm/xterm.js"></script>
     <script defer src="assets/xterm/addon-fit.js"></script>
     <script type="module" src="app.js"></script>
   </head>
   <body>
-    <div class="shell">
-      <div class="brand-bar" data-tauri-drag-region>
-        <a
-          class="brand"
-          href="#projects"
-          data-act="nav"
-          data-view="projects"
-          aria-label="Century projects"
-        >
-          <svg class="brand-icon" width="26" height="26" viewBox="0 0 64 64" aria-hidden="true"><image href="assets/century-icon.svg" width="64" height="64"/></svg>
-          <span>Century</span>
-        </a>
-        <small id="app-version" aria-label="Application version"></small>
-      </div>
-      <header class="topbar" data-tauri-drag-region>
-        <button type="button" class="icon-button rail-toggle" data-act="toggle-rail" title="Toggle navigation" aria-label="Toggle navigation"><span data-icon="menu"></span></button>
+    <div class="shell" id="app-shell">
+      <header class="topbar titlebar" data-tauri-drag-region>
+        <div class="title-lead" data-tauri-drag-region>
+          <a
+            class="brand"
+            href="#projects"
+            data-act="nav"
+            data-view="projects"
+            aria-label="Century projects"
+          >
+            <svg class="brand-icon brand-mark" width="16" height="9" viewBox="0 0 16 9" shape-rendering="crispEdges" aria-hidden="true"><path class="mk-coral" d="M1 2h4v4h-4z"/><path class="mk-saffron" d="M6 1h4v5h-4z"/><path class="mk-jade" d="M11 2h4v4h-4z"/><path class="mk-table" d="M0 6h16v2h-16z"/></svg>
+            <span>Century</span>
+          </a>
+          <small id="app-version" aria-label="Application version"></small>
+          <button type="button" class="icon-button rail-toggle" data-act="toggle-rail" title="Toggle sidebar" aria-label="Toggle sidebar"><span data-icon="menu"></span></button>
+        </div>
         <div id="crumbs" class="crumbs" data-tauri-drag-region></div>
         <div class="title-drag" data-tauri-drag-region></div>
-        <div id="quota-strip"></div>
-        <div id="desk-presence" class="desk-presence" role="group" aria-label="Sessions on this task"></div>
-        <button type="button" class="search-trigger" data-act="search" title="Find a project, task, session or request">
+        <button type="button" class="search-trigger" data-act="search" title="Find a project, task, session or request" aria-label="Search Century">
           <span data-icon="search"></span><span>Search Century</span><kbd>Ctrl K</kbd>
         </button>
+        <div class="title-right">
+          <div id="needs-chip"></div>
+          <div id="quota-strip"></div>
+          <div id="desk-presence" class="desk-presence" role="group" aria-label="Sessions on this task"></div>
+        </div>
         <div class="caption-slot" id="caption-slot"><div class="window-actions" id="window-actions" aria-label="Window controls" role="group" hidden>
           <button type="button" data-window="minimize" aria-label="Minimize" title="Minimize"><span data-icon="minimize"></span></button>
           <button type="button" data-window="maximize" aria-label="Maximize" title="Maximize"><span data-icon="maximize"></span></button>
           <button type="button" data-window="close" aria-label="Close window" title="Close window"><span data-icon="x"></span></button>
         </div></div>
       </header>
-      <aside id="server-rail" class="server-rail" aria-label="Spaces"></aside>
+      <nav id="server-rail" class="server-rail" aria-label="Places"></nav>
       <aside class="rail" aria-label="Century navigation">
         <div id="space-rail" hidden></div>
         <div id="workspace-switch" class="switch-slot"></div>
@@ -101,6 +105,7 @@
         </main>
         <dialog class="sheet" id="sheet" aria-labelledby="desk-title"></dialog>
       </div>
+      <aside id="drawer-slot" class="drawer-slot" aria-label="Details" hidden></aside>
     </div>
     <button
       class="rail-shade"

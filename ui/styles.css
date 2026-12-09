@@ -473,7 +473,6 @@ html[data-platform="macos"] .mac-brand-row {
 }
 html[data-platform="macos"] .mac-brand-row:empty { display: none; }
 html[data-platform="macos"]:not([data-fullscreen="true"]) .brand-bar { border-bottom: 0; }
-html[data-platform="macos"]:not([data-fullscreen="true"]) body.rail-hidden .topbar { padding-inline-start: 86px !important; }
 .window-actions { display: flex; height: 100%; }
 .window-actions:popover-open { position: fixed; inset: 0 0 auto auto; margin: 0; padding: 0; height: 48px; border: 0; background: var(--bg); app-region: no-drag; }
 .window-actions button { display: grid; place-items: center; width: var(--caption-button,43px); color: var(--soft); border-radius: 0; }
@@ -1691,7 +1690,6 @@ dialog::backdrop {
     grid-template-areas: "bar" "frame";
   }
   .brand-bar { display: none; }
-  html[data-platform="macos"]:not([data-fullscreen="true"]) .topbar { padding-inline-start: 86px !important; }
   .rail {
     display: none;
   }
