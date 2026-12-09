@@ -1,5 +1,6 @@
 import { esc, btn, noItems, icon, avatar } from "./visuals.js";
 import { sideRow, sideLabel, sideIconButton, withPresence } from "./sidebar.js";
+import { spaceBoard, boardSkeleton, boardError } from "./board.js";
 
 const PROVIDERS = ["Codex", "Claude", "Agy", "OpenCode", "Grok", "Pi"];
 
@@ -255,6 +256,10 @@ export function renderSpaceStage(s) {
   const th = s.settings?.language === "th";
   const detail = s.spaceDetail;
   if (!detail || !detail.space) {
+    // R5: the board channel gets its own loading skeleton and error state.
+    if (s.activeSpaceChannelKind === "board") {
+      return s.spaceDetailError ? boardError("task-board", s.spaceDetailError) : boardSkeleton("task-board");
+    }
     return `<div class="space-stage"><p class="muted">${esc(th ? "กำลังโหลดข้อมูล Space…" : "Loading Space…")}</p></div>`;
   }
   const sp = detail.space;
@@ -308,75 +313,9 @@ function renderUnjoinedChatChannel(s, detail, ch, th) {
   </div>`;
 }
 
-function renderSpaceBoard(s, detail, ch, th) {
-  const sp = detail.space;
-  const cards = detail.boardCards || [];
-  const stages = [
-    ["open", th ? "Open · รอทำ" : "Open"],
-    ["in_progress", th ? "In Progress · กำลังทำ" : "In Progress"],
-    ["review", th ? "Review · รอตรวจ" : "In Review"],
-    ["done", th ? "Done · เสร็จแล้ว" : "Done"],
-  ];
-
-  const colsHtml = stages
-    .map(([stageId, label]) => {
-      const items = cards.filter((c) => c.stage === stageId);
-      const cardsHtml = items.length
-        ? items
-            .map((card) => {
-              const stageOpts = stages
-                .map(([sid, sl]) => `<option value="${sid}" ${card.stage === sid ? "selected" : ""}>${esc(sl)}</option>`)
-                .join("");
-              return `<div class="space-card">
-                <div class="space-card-title">${esc(card.title)}</div>
-                ${card.body ? `<div class="space-card-body">${esc(card.body)}</div>` : ""}
-                <div class="space-card-foot">
-                  <span>${esc(card.assignee || card.author || "Unassigned")}</span>
-                  <select data-change="space-board-stage" data-space="${esc(sp.id)}" data-card="${esc(card.id)}" style="width:auto;padding:3px 22px 3px 7px;font-size:11px;">
-                    ${stageOpts}
-                  </select>
-                </div>
-              </div>`;
-            })
-            .join("")
-        : `<p class="muted" style="font-size:12px;">${esc(th ? "ยังไม่มีการ์ด" : "No cards")}</p>`;
-      return `<div class="space-board-col">
-        <div class="space-board-col-head"><span>${esc(label)}</span><span class="space-ch-tag">${items.length}</span></div>
-        ${cardsHtml}
-      </div>`;
-    })
-    .join("");
-
-  return `<div class="space-stage">
-    <div class="space-stage-head">
-      <div>
-        <h1 class="mono">▦ ${esc(ch.name)}</h1>
-        <p>${esc(ch.topic || (th ? "Task Board กลางซิงก์ข้ามทุกเครื่องผ่าน Cloudflare SpaceHub" : "Shared Kanban board synced across all devices"))}</p>
-      </div>
-      <div class="space-head-actions">
-        ${btn(th ? "รีเฟรช" : "Refresh", "refresh-space", { cls: "button compact" })}
-      </div>
-    </div>
-
-    <form class="space-inline-form" data-form="space-board-create" data-space="${esc(sp.id)}" data-channel="${esc(ch.id)}">
-      <div class="space-inline-row">
-        <input name="title" required placeholder="${esc(th ? "เพิ่มงานใหม่บน Task Board…" : "New task card title…")}" autocomplete="off" />
-        <input name="assignee" placeholder="${esc(th ? "ผู้รับผิดชอบ (เช่น Jackal-CJ, Molt)" : "Assignee (e.g. Jackal-CJ, Molt)")}" autocomplete="off" />
-        <select name="stage">
-          <option value="open">Open</option>
-          <option value="in_progress">In Progress</option>
-          <option value="review">In Review</option>
-          <option value="done">Done</option>
-        </select>
-      </div>
-      <div style="display:flex;gap:8px;align-items:center;">
-        <input name="body" placeholder="${esc(th ? "รายละเอียดสั้นๆ หรือเกณฑ์ผ่าน (ไม่บังคับ)" : "Brief notes or acceptance criteria (optional)")}" autocomplete="off" />
-        <button type="submit" class="button primary" style="white-space:nowrap;">${esc(th ? "+ เพิ่มการ์ด" : "+ Add card")}</button>
-      </div>
-    </form>
-
-    <div class="space-board-grid">${colsHtml}</div>
-  </div>`;
+// R5: the shared board component (board.js), same as the Local Board view.
+function renderSpaceBoard(s, detail, ch) {
+  return spaceBoard(s, detail, ch);
 }
 
 function renderSpaceIssues(s, detail, ch, th) {
