@@ -171,6 +171,31 @@ async function relayRevoke(binding) {
   });
 }
 
+async function relayApi(binding) {
+  const base = assertHttpsUrl(binding.url, "Cloud Relay URL");
+  const ca = resolveCa(binding.ca);
+  if (typeof binding.secret !== "string" || !binding.secret.trim()) {
+    throw new Error("Configure your Cloud Relay URL and access secret first.");
+  }
+  const method = typeof binding.method === "string" ? binding.method.toUpperCase() : "GET";
+  if (!["GET", "POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+    throw new Error("Unsupported relay HTTP method.");
+  }
+  const apiPath = typeof binding.path === "string" && binding.path.startsWith("/") ? binding.path : "";
+  if (!apiPath || apiPath.includes("..")) {
+    throw new Error("Invalid relay API path.");
+  }
+  const body = binding.body === undefined || binding.body === null || method === "GET"
+    ? undefined
+    : encode(binding.body, REQUEST_LIMIT);
+  return requestJson(joinUrlPath(base, apiPath), {
+    method,
+    ca,
+    body,
+    headers: { authorization: "Bearer " + binding.secret.trim() },
+  });
+}
+
 function board(boardPath, args, payload) {
   if (!isAbsolute(boardPath) || !/^century-board(?:\.exe)?$/i.test(basename(boardPath))) {
     throw new Error("An absolute path to the Century board executable is required.");
@@ -234,6 +259,7 @@ async function run(input) {
   if (op === "relay-create") return relayCreate(binding);
   if (op === "relay-invite") return relayInvite(binding);
   if (op === "relay-revoke") return relayRevoke(binding);
+  if (op === "relay-api") return relayApi(binding);
   throw new Error("Unknown Century team bridge operation.");
 }
 

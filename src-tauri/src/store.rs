@@ -446,6 +446,7 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
         "teamLinks": query(db,"SELECT task_id AS taskId,session_id AS sessionId,last_error AS error FROM team_links","",[])?,
         "teamRelay": room::relay_snapshot(db)?,
         "teamRelayRooms": query(db,"SELECT task_id AS taskId,room_id AS roomId,url FROM team_relay_rooms","",[])?,
+        "localSpaces": room::spaces_snapshot(db)?,
         "messages": query(db,messages,"WHERE seq IN (SELECT seq FROM messages ORDER BY seq DESC LIMIT 100) ORDER BY seq",[])?,
         "requests": reader::requests(db)?,
     });

@@ -25,6 +25,7 @@
     <link rel="stylesheet" href="architectural.css" />
     <link rel="stylesheet" href="session-menu.css" />
     <link rel="stylesheet" href="chat-slack.css" />
+    <link rel="stylesheet" href="spaces.css" />
     <link rel="stylesheet" href="theme-signal.css" />
     <script defer src="assets/xterm/xterm.js"></script>
     <script defer src="assets/xterm/addon-fit.js"></script>
@@ -73,7 +74,9 @@
           <button type="button" data-window="close" aria-label="Close window" title="Close window"><span data-icon="x"></span></button>
         </div></div>
       </header>
+      <aside id="server-rail" class="server-rail" aria-label="Spaces"></aside>
       <aside class="rail" aria-label="Century navigation">
+        <div id="space-rail" hidden></div>
         <div id="workspace-switch" class="switch-slot"></div>
         <div class="rail-tools"><button type="button" class="rail-finder" data-act="search"><span data-icon="search"></span><span>Search</span><kbd>Ctrl K</kbd></button>
         <button type="button" class="rail-start" data-act="new-session" title="New session · Ctrl N" aria-label="New session"><span data-icon="plus"></span></button></div>

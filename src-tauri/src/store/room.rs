@@ -35,6 +35,8 @@ impl Store {
                 | "relay-room-get"
                 | "team-local-members"
                 | "team-is-proxy"
+                | "space-local-get"
+                | "space-device-info"
         ) {
             TransactionBehavior::Deferred
         } else {
@@ -193,6 +195,144 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
                 .prepare("SELECT 1 FROM team_proxies WHERE id=?1")?
                 .exists([s])?;
             Ok(json!(is_proxy))
+        }
+        "space-bind-save" => {
+            let space_id = required(p, "spaceId", 160)?;
+            let slug = required(p, "slug", 80)?;
+            let name = required(p, "name", 120)?;
+            let workspace_id = required(p, "workspaceId", 160)?;
+            let local_ws_path = required(p, "localWsPath", 2048)?;
+            let cred_mode = optional(p, "credMode", 24)?.unwrap_or("local");
+            db.execute(
+                "INSERT INTO local_spaces(space_id,slug,name,workspace_id,local_ws_path,cred_mode,onboarded_at)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7)
+                 ON CONFLICT(space_id) DO UPDATE SET
+                   slug=excluded.slug,
+                   name=excluded.name,
+                   workspace_id=excluded.workspace_id,
+                   local_ws_path=excluded.local_ws_path,
+                   cred_mode=excluded.cred_mode",
+                params![space_id, slug, name, workspace_id, local_ws_path, cred_mode, now()],
+            )?;
+            Ok(json!(true))
+        }
+        "space-channel-bind" => {
+            let space_id = required(p, "spaceId", 160)?;
+            let channel_id = required(p, "channelId", 160)?;
+            let local_task_id = required(p, "localTaskId", 160)?;
+            let room_id = required(p, "roomId", 160)?;
+            let kind = optional(p, "kind", 24)?.unwrap_or("chat");
+            db.execute(
+                "INSERT INTO local_space_channels(space_id,channel_id,local_task_id,room_id,kind)
+                 VALUES(?1,?2,?3,?4,?5)
+                 ON CONFLICT(space_id,channel_id) DO UPDATE SET
+                   local_task_id=excluded.local_task_id,
+                   room_id=excluded.room_id,
+                   kind=excluded.kind",
+                params![space_id, channel_id, local_task_id, room_id, kind],
+            )?;
+            Ok(json!(true))
+        }
+        "space-secret-set" => {
+            let space_id = required(p, "spaceId", 160)?;
+            let key_name = required(p, "keyName", 120)?;
+            let value = optional(p, "value", 4096)?.unwrap_or("");
+            if value.is_empty() {
+                db.execute(
+                    "DELETE FROM local_space_secrets WHERE space_id=?1 AND key_name=?2",
+                    params![space_id, key_name],
+                )?;
+                Ok(json!({"spaceId": space_id, "keyName": key_name, "configured": false}))
+            } else {
+                db.execute(
+                    "INSERT INTO local_space_secrets(space_id,key_name,value,updated_at)
+                     VALUES(?1,?2,?3,?4)
+                     ON CONFLICT(space_id,key_name) DO UPDATE SET
+                       value=excluded.value, updated_at=excluded.updated_at",
+                    params![space_id, key_name, value, now()],
+                )?;
+                Ok(json!({"spaceId": space_id, "keyName": key_name, "configured": true}))
+            }
+        }
+        "space-local-get" => {
+            let space_id = required(p, "spaceId", 160)?;
+            let row = db
+                .query_row(
+                    "SELECT space_id,slug,name,workspace_id,local_ws_path,cred_mode,onboarded_at
+                     FROM local_spaces WHERE space_id=?1",
+                    [space_id],
+                    |r| {
+                        Ok(json!({
+                            "spaceId": r.get::<_, String>(0)?,
+                            "slug": r.get::<_, String>(1)?,
+                            "name": r.get::<_, String>(2)?,
+                            "workspaceId": r.get::<_, String>(3)?,
+                            "localWsPath": r.get::<_, String>(4)?,
+                            "credMode": r.get::<_, String>(5)?,
+                            "onboardedAt": r.get::<_, i64>(6)?,
+                        }))
+                    },
+                )
+                .optional()?;
+            let channels = query(
+                db,
+                "SELECT channel_id AS channelId, local_task_id AS localTaskId, room_id AS roomId, kind
+                 FROM local_space_channels",
+                "WHERE space_id=?1",
+                [space_id],
+            )?;
+            let secrets = query(
+                db,
+                "SELECT key_name AS keyName FROM local_space_secrets",
+                "WHERE space_id=?1 ORDER BY key_name",
+                [space_id],
+            )?;
+            Ok(json!({
+                "local": row,
+                "channels": channels,
+                "secretKeys": secrets.into_iter().map(|r| r["keyName"].clone()).collect::<Vec<_>>(),
+            }))
+        }
+        "space-device-info" => {
+            let device_id: String = db.query_row(
+                "SELECT device_id FROM team_identity WHERE slot=1",
+                [],
+                |r| r.get(0),
+            )?;
+            let space_id = optional(p, "spaceId", 160)?;
+            let (ws_path, agents) = if let Some(sid) = space_id {
+                let binding: Option<(String, String)> = db
+                    .query_row(
+                        "SELECT workspace_id, local_ws_path FROM local_spaces WHERE space_id=?1",
+                        [sid],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()?;
+                if let Some((ws_id, path)) = binding {
+                    let list = query(
+                        db,
+                        "SELECT id, name, provider, status FROM sessions",
+                        "WHERE workspace_id=?1 AND mode<>'sample'
+                         AND id NOT IN (SELECT session_id FROM deleted_sessions)
+                         AND id NOT IN (SELECT id FROM team_proxies)
+                         AND id NOT IN (SELECT id FROM team_host_proxies)
+                         ORDER BY name",
+                        [&ws_id],
+                    )?;
+                    (path, list)
+                } else {
+                    (String::new(), Vec::new())
+                }
+            } else {
+                (String::new(), Vec::new())
+            };
+            Ok(json!({
+                "deviceId": device_id,
+                "deviceName": team_mirror::device_label(),
+                "platform": platform_name(),
+                "wsPath": ws_path,
+                "agents": agents,
+            }))
         }
         "team-invite" => {
             let t = task()?;
@@ -567,6 +707,35 @@ pub(super) fn relay_snapshot(db: &Connection) -> Result<Value> {
         )
         .optional()?;
     Ok(row.unwrap_or_else(|| json!({"url": "", "hasSecret": false})))
+}
+
+pub(super) fn spaces_snapshot(db: &Connection) -> Result<Value> {
+    let spaces = query(
+        db,
+        "SELECT space_id AS spaceId, slug, name, workspace_id AS workspaceId,
+         local_ws_path AS localWsPath, cred_mode AS credMode, onboarded_at AS onboardedAt
+         FROM local_spaces",
+        "ORDER BY onboarded_at ASC",
+        [],
+    )?;
+    let channels = query(
+        db,
+        "SELECT space_id AS spaceId, channel_id AS channelId, local_task_id AS localTaskId,
+         room_id AS roomId, kind FROM local_space_channels",
+        "",
+        [],
+    )?;
+    let secrets = query(
+        db,
+        "SELECT space_id AS spaceId, key_name AS keyName FROM local_space_secrets",
+        "ORDER BY space_id, key_name",
+        [],
+    )?;
+    Ok(json!({
+        "spaces": spaces,
+        "channels": channels,
+        "secretKeys": secrets,
+    }))
 }
 
 pub(super) fn add_presence(db: &Connection, sessions: &mut Value) -> Result<()> {

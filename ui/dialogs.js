@@ -15,6 +15,7 @@ import {
 import { workspace, sessions, tasks, alphabeticalSessions, taskGroups } from "./views.js";
 import {attentionItems, isGlobal, realProjects, sessionAttention} from "./portfolio.js";
 import { readingPanel } from "./reader.js";
+import { renderSpaceDialog } from "./spaces.js";
 
 function title(text) {
   return (
@@ -80,6 +81,9 @@ function projectChoice(p, action) {
 export function dialogContent(s) {
   const d = s.dialog;
   if (!d) return "";
+  if (typeof d.type === "string" && d.type.startsWith("space-")) {
+    return renderSpaceDialog(s);
+  }
   if (d.type === "project") {
     return shell(d,title("New project")+'<form class="form-grid" data-form="project">'+
       field("Project name",'<input autofocus name="name" required autocomplete="off" placeholder="e.g. Store API">')+

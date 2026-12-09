@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+export { SpaceHub } from "./space-hub";
 
 interface RelayEnv extends Env {
   RELAY_SECRET?: string;
@@ -743,9 +744,151 @@ export default {
         return jsonResponse({
           ok: true,
           service: "century-relay",
-          version: 1,
+          version: 2,
+          spaces: true,
           configured: Boolean(env.RELAY_SECRET && env.RELAY_SECRET.trim()),
         });
+      }
+
+      // Space Hub routes (/v1/spaces...) — authenticated with RELAY_SECRET.
+      if (path === "/v1/spaces" || path.startsWith("/v1/spaces/")) {
+        const expectedSecret = env.RELAY_SECRET?.trim();
+        if (!expectedSecret) {
+          return jsonResponse(
+            {
+              error:
+                "Relay is not configured yet. Run `npx wrangler secret put RELAY_SECRET`.",
+            },
+            503,
+          );
+        }
+        const auth = request.headers.get("authorization") || "";
+        const providedSecret =
+          request.headers.get("x-relay-secret")?.trim() ||
+          (auth.startsWith("Bearer ") ? auth.slice(7).trim() : "");
+        if (
+          !providedSecret ||
+          !(await timingSafeStringEqual(providedSecret, expectedSecret))
+        ) {
+          return jsonResponse({ error: "Invalid relay access secret." }, 403);
+        }
+        const tenantKey = "tenant-" + (await sha256Hex(expectedSecret)).slice(0, 24);
+        const hub = env.SPACE_HUB.getByName(tenantKey);
+
+        if (path === "/v1/spaces" && request.method === "GET") {
+          const res = await hub.listSpaces();
+          return rawJsonResponse(res.bodyJson, res.status);
+        }
+        if (path === "/v1/spaces" && request.method === "POST") {
+          const raw = await readRawBody(request);
+          const res = await hub.createSpace(raw);
+          if (res.status === 200 && res.roomsToInit) {
+            for (const room of res.roomsToInit) {
+              const adminHash = await sha256Hex(room.adminToken);
+              const stub = env.CENTURY_ROOM.getByName(room.roomId);
+              await stub.createRoom(room.roomId, room.title, adminHash, []);
+            }
+          }
+          return rawJsonResponse(res.bodyJson, res.status);
+        }
+
+        const spaceMatch = /^\/v1\/spaces\/([^/]+)(?:\/(.*))?$/.exec(path);
+        if (!spaceMatch) return jsonResponse({ error: "Not found." }, 404);
+        const [, spaceId, rest = ""] = spaceMatch;
+        if (!UUID_RE.test(spaceId)) {
+          return jsonResponse({ error: "Invalid space ID." }, 400);
+        }
+
+        if (!rest && request.method === "GET") {
+          const res = await hub.getSpace(spaceId);
+          return rawJsonResponse(res.bodyJson, res.status);
+        }
+        if (rest === "channels" && request.method === "POST") {
+          const raw = await readRawBody(request);
+          const res = await hub.createChannel(spaceId, raw);
+          if (res.status === 200 && res.roomsToInit) {
+            for (const room of res.roomsToInit) {
+              const adminHash = await sha256Hex(room.adminToken);
+              const stub = env.CENTURY_ROOM.getByName(room.roomId);
+              await stub.createRoom(room.roomId, room.title, adminHash, []);
+            }
+          }
+          return rawJsonResponse(res.bodyJson, res.status);
+        }
+
+        const joinMatch = /^channels\/([^/]+)\/join-token$/.exec(rest);
+        if (joinMatch && request.method === "POST") {
+          const channelId = joinMatch[1];
+          if (!UUID_RE.test(channelId)) {
+            return jsonResponse({ error: "Invalid channel ID." }, 400);
+          }
+          const adminRes = await hub.getChannelRoomAdmin(spaceId, channelId);
+          if (adminRes.status !== 200 || !adminRes.roomId || !adminRes.adminToken) {
+            return rawJsonResponse(adminRes.bodyJson, adminRes.status);
+          }
+          const body = await readJsonBody(request);
+          const countRaw =
+            typeof body.count === "number" && Number.isInteger(body.count)
+              ? body.count
+              : 1;
+          const count = Math.min(8, Math.max(1, countRaw));
+          const tokens = Array.from({ length: count }, () => randomHex64());
+          const [adminHash, ...tokenHashes] = await Promise.all([
+            sha256Hex(adminRes.adminToken),
+            ...tokens.map((t) => sha256Hex(t)),
+          ]);
+          const roomStub = env.CENTURY_ROOM.getByName(adminRes.roomId);
+          const issued = await roomStub.issueInvites(adminHash, tokenHashes);
+          if (issued.status !== 200) {
+            return rawJsonResponse(issued.bodyJson, issued.status);
+          }
+          return jsonResponse({
+            roomId: adminRes.roomId,
+            url: `${url.origin}/r/${adminRes.roomId}`,
+            ca: "system",
+            title: adminRes.title || "Channel",
+            token: tokens[0],
+            tokens,
+          });
+        }
+
+        if (rest === "files" && (request.method === "PUT" || request.method === "POST")) {
+          const raw = await readRawBody(request);
+          const res = await hub.saveFile(spaceId, raw);
+          return rawJsonResponse(res.bodyJson, res.status);
+        }
+
+        if (rest === "issues" && request.method === "POST") {
+          const raw = await readRawBody(request);
+          const res = await hub.createIssue(spaceId, raw);
+          return rawJsonResponse(res.bodyJson, res.status);
+        }
+        const issueMatch = /^issues\/([^/]+)$/.exec(rest);
+        if (issueMatch && (request.method === "PATCH" || request.method === "POST")) {
+          const raw = await readRawBody(request);
+          const res = await hub.updateIssue(spaceId, issueMatch[1], raw);
+          return rawJsonResponse(res.bodyJson, res.status);
+        }
+
+        if (rest === "board" && request.method === "POST") {
+          const raw = await readRawBody(request);
+          const res = await hub.createBoardCard(spaceId, raw);
+          return rawJsonResponse(res.bodyJson, res.status);
+        }
+        const boardMatch = /^board\/([^/]+)$/.exec(rest);
+        if (boardMatch && (request.method === "PATCH" || request.method === "POST")) {
+          const raw = await readRawBody(request);
+          const res = await hub.updateBoardCard(spaceId, boardMatch[1], raw);
+          return rawJsonResponse(res.bodyJson, res.status);
+        }
+
+        if (rest === "presence" && request.method === "POST") {
+          const raw = await readRawBody(request);
+          const res = await hub.heartbeatDevice(spaceId, raw);
+          return rawJsonResponse(res.bodyJson, res.status);
+        }
+
+        return jsonResponse({ error: "Not found." }, 404);
       }
 
       if (request.method !== "POST") {

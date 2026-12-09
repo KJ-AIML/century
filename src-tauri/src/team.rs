@@ -52,6 +52,38 @@ impl Team {
         self.stopping.store(true, Ordering::Release);
     }
 
+    pub(crate) fn store(&self) -> &Store {
+        &self.store
+    }
+
+    pub(crate) fn db_path(&self) -> &Path {
+        &self.db
+    }
+
+    pub(crate) fn relay_api(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, String> {
+        let cfg = self.store.team("relay-config-get", &json!({}))?;
+        let relay_url = cfg["url"].as_str().unwrap_or("").trim();
+        let relay_secret = cfg["secret"].as_str().unwrap_or("").trim();
+        if relay_url.is_empty() || relay_secret.is_empty() {
+            return Err("Configure your Cloud Relay URL and access secret first.".into());
+        }
+        self.bridge(
+            "relay-api",
+            &json!({
+                "url": relay_url,
+                "secret": relay_secret,
+                "method": method,
+                "path": path,
+                "body": body,
+            }),
+        )
+    }
+
     fn schedule(self: &Arc<Self>, link: Value) {
         let key = (
             link["taskId"].as_str().unwrap_or_default().to_owned(),
@@ -325,7 +357,12 @@ impl Team {
         Ok(())
     }
 
-    fn enroll_and_bind(&self, p: &Value, path: &Path, invite: Value) -> Result<(), String> {
+    pub(crate) fn enroll_and_bind(
+        &self,
+        p: &Value,
+        path: &Path,
+        invite: Value,
+    ) -> Result<(), String> {
         let mut identity = self.store.team("team-identity", p)?;
         identity["invite"] = invite;
         let enrollment = self
@@ -350,7 +387,7 @@ impl Team {
         Ok(())
     }
 
-    fn persist_managed_invite(&self, invite: &Value) -> Result<PathBuf, String> {
+    pub(crate) fn persist_managed_invite(&self, invite: &Value) -> Result<PathBuf, String> {
         let dir = self
             .db
             .parent()

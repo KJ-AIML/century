@@ -342,7 +342,149 @@ async function main() {
     assert.equal(afterRevoke.members.some((m) => m.id === win.sessionId), false);
     assert.equal(afterRevoke.members.some((m) => m.id === mac.sessionId), true);
 
-    console.log("PASS Cloudflare Workers + Durable Objects cross-device E2E sync & revocation");
+    // 10. SpaceHub E2E: Create Space -> List -> Add Channel -> Join Token -> Files -> Issues -> Board -> Presence
+    const spaceRes = await bridge.run({
+      op: "relay-api",
+      binding: {
+        url: relayBaseUrl,
+        ca: caPem,
+        secret,
+        method: "POST",
+        path: "/v1/spaces",
+        body: {
+          name: "Century Jang",
+          wsFolderName: "century-jang-ws",
+          description: "Cross-OS Space",
+        },
+      },
+    });
+    assert.ok(spaceRes.space?.id);
+    assert.equal(spaceRes.channels.length, 5);
+    const spaceId = spaceRes.space.id;
+
+    const listed = await bridge.run({
+      op: "relay-api",
+      binding: { url: relayBaseUrl, ca: caPem, secret, method: "GET", path: "/v1/spaces" },
+    });
+    assert.ok(listed.spaces.some((s) => s.id === spaceId && s.channelCount === 5));
+
+    const newCh = await bridge.run({
+      op: "relay-api",
+      binding: {
+        url: relayBaseUrl,
+        ca: caPem,
+        secret,
+        method: "POST",
+        path: `/v1/spaces/${spaceId}/channels`,
+        body: { name: "backend-api", kind: "chat", topic: "API contract chat" },
+      },
+    });
+    assert.equal(newCh.channel.name, "backend-api");
+    assert.ok(newCh.channel.roomId);
+
+    const joinTok = await bridge.run({
+      op: "relay-api",
+      binding: {
+        url: relayBaseUrl,
+        ca: caPem,
+        secret,
+        method: "POST",
+        path: `/v1/spaces/${spaceId}/channels/${newCh.channel.id}/join-token`,
+        body: { count: 1 },
+      },
+    });
+    assert.equal(joinTok.roomId, newCh.channel.roomId);
+    assert.match(joinTok.token, /^[a-f0-9]{64}$/);
+
+    const savedFile = await bridge.run({
+      op: "relay-api",
+      binding: {
+        url: relayBaseUrl,
+        ca: caPem,
+        secret,
+        method: "PUT",
+        path: `/v1/spaces/${spaceId}/files`,
+        body: { relPath: "share-resources/api.json", content: '{"ok":true}', updatedBy: "MacBook" },
+      },
+    });
+    assert.equal(savedFile.file.version, 1);
+
+    const issueRes = await bridge.run({
+      op: "relay-api",
+      binding: {
+        url: relayBaseUrl,
+        ca: caPem,
+        secret,
+        method: "POST",
+        path: `/v1/spaces/${spaceId}/issues`,
+        body: { title: "Check Windows rail layout", priority: "high", assignee: "Molt-CJ" },
+      },
+    });
+    assert.equal(issueRes.issue.number, 1);
+    await bridge.run({
+      op: "relay-api",
+      binding: {
+        url: relayBaseUrl,
+        ca: caPem,
+        secret,
+        method: "PATCH",
+        path: `/v1/spaces/${spaceId}/issues/${issueRes.issue.id}`,
+        body: { status: "fixed" },
+      },
+    });
+
+    const cardRes = await bridge.run({
+      op: "relay-api",
+      binding: {
+        url: relayBaseUrl,
+        ca: caPem,
+        secret,
+        method: "POST",
+        path: `/v1/spaces/${spaceId}/board`,
+        body: { title: "Build Onboarding Wizard", stage: "open", assignee: "Jackal-CJ" },
+      },
+    });
+    await bridge.run({
+      op: "relay-api",
+      binding: {
+        url: relayBaseUrl,
+        ca: caPem,
+        secret,
+        method: "PATCH",
+        path: `/v1/spaces/${spaceId}/board/${cardRes.card.id}`,
+        body: { stage: "done" },
+      },
+    });
+
+    await bridge.run({
+      op: "relay-api",
+      binding: {
+        url: relayBaseUrl,
+        ca: caPem,
+        secret,
+        method: "POST",
+        path: `/v1/spaces/${spaceId}/presence`,
+        body: {
+          deviceId: randomUUID(),
+          deviceName: "KJ-MacBook",
+          platform: "darwin",
+          wsPath: "~/Developer/century-jang-ws",
+          agents: [{ name: "Jackal-CJ", provider: "Codex" }],
+        },
+      },
+    });
+
+    const detail = await bridge.run({
+      op: "relay-api",
+      binding: { url: relayBaseUrl, ca: caPem, secret, method: "GET", path: `/v1/spaces/${spaceId}` },
+    });
+    assert.equal(detail.channels.length, 6);
+    assert.ok(detail.files.some((f) => f.relPath === "share-resources/api.json"));
+    assert.equal(detail.issues[0].status, "fixed");
+    assert.equal(detail.boardCards[0].stage, "done");
+    assert.equal(detail.devices[0].online, true);
+
+    console.log("PASS Cloudflare Workers + Durable Objects (CenturyRoom + SpaceHub) E2E sync, spaces, channels, files, issues, board & revocation");
   } catch (err) {
     console.error("Wrangler logs:\n" + wranglerLogs);
     throw err;

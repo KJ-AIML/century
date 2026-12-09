@@ -1,5 +1,6 @@
 mod controller;
 mod native_console;
+mod spaces;
 mod team;
 pub mod paths;
 pub mod runtime;
@@ -41,6 +42,14 @@ async fn dispatch(
             "desktop.teamRelayConfig" => team.relay_config(&payload),
             "desktop.teamRelayInvite" => team.relay_invite(&payload),
             _ => unreachable!(),
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    if op.starts_with("desktop.space") {
+        let team = state.team.clone();
+        return tauri::async_runtime::spawn_blocking(move || {
+            spaces::dispatch_space(&team, &op, &payload)
         })
         .await
         .map_err(|e| e.to_string())?;

@@ -33,6 +33,7 @@ import {
 } from "./views.js";
 import { dialogContent, searchRows } from "./dialogs.js";
 import { fillOriginal, isReader, readingSize, readingSizeOptions } from "./reader.js";
+import { renderServerRail, renderSpaceSidebar, renderSpaceStage } from "./spaces.js";
 
 const $ = (id) => document.getElementById(id);
 const emptyData = {
@@ -49,6 +50,7 @@ try {
 } catch {}
 const views = { projects, overview, inbox, board, sessions: sessionsPage, examples,
   quotas:insightsPage,costs:insightsPage,tokens:insightsPage,settings:settingsPage,
+  space: renderSpaceStage,
   desk: s => {
     if (s.taskId) return "";
     return renderOnboardingDesk(s);
@@ -109,6 +111,12 @@ const state = {
   onboardVariant: new URLSearchParams(location.search).get("__variant") || saved.onboardVariant || "solid-glass",
   hideOnboardPicker: false,
   showOnboarding: true,
+  spacesList: [],
+  spacesLoadedFor: "",
+  activeSpaceId: "",
+  activeSpaceChannelId: "",
+  spaceDetail: null,
+  spaceSelectedFile: "",
 };
 const contextByWidth = {wide:true,narrow:false};
 compactRail.addEventListener("change", ({ matches }) => {
@@ -356,9 +364,15 @@ function restoreAttentionMotion() {
 function paint() {
   if (!state.loaded) return;
   document.body.classList.toggle("rail-hidden",state.railHidden);
+  document.body.classList.toggle("in-space", Boolean(state.activeSpaceId));
   document.querySelector(".topbar .rail-toggle")?.setAttribute("aria-expanded",String(matchMedia("(min-width:701px)").matches ? !state.railHidden : document.body.classList.contains("rail-open")));
   $("app-version").textContent = state.data.appVersion || "";
-  if (!workspace(state) && !isGlobal(state) && !["desk","quotas","costs","tokens","settings"].includes(state.view)) state.view = "projects";
+  if (!workspace(state) && !isGlobal(state) && !["desk","quotas","costs","tokens","settings","space"].includes(state.view)) state.view = "projects";
+  if ($("server-rail")) patch($("server-rail"), renderServerRail(state));
+  if ($("space-rail")) {
+    $("space-rail").hidden = !state.activeSpaceId;
+    if (state.activeSpaceId) patch($("space-rail"), renderSpaceSidebar(state));
+  }
   const nav = rail(state);
   patch($("workspace-switch"), nav.ws);
   patch($("nav"), nav.nav);
@@ -435,6 +449,7 @@ function paintDialog() {
     "wide-modal",
     ["search", "context", "connection"].includes(state.dialog.type),
   );
+  modal.classList.toggle("space-wizard-modal", state.dialog.type === "space-onboard");
   const content = dialogContent(state);
   if (patch(modal, content, isReader(state.dialog) ? node => fillOriginal(node,state.dialog.sourceText) : undefined) &&
     state.dialog.type === "new-session") fillSessionTuning();
@@ -506,6 +521,7 @@ async function refresh() {
       }
       syncTerminalSignals(state.data.terminalSignals || {});
       await loadDetails();
+      loadSpacesList().catch(() => {});
     } while (refreshAgain);
   })();
   try {
@@ -600,6 +616,103 @@ function closeSheet() {
   state.taskId = "";
   state.threadFor = "";
 }
+let spacesListInFlight = null;
+async function loadSpacesList({ force = false } = {}) {
+  const relay = state.data?.teamRelay || {};
+  if (!relay.url || !relay.hasSecret) return;
+  const key = relay.url;
+  if (!force && state.spacesLoadedFor === key) return;
+  if (spacesListInFlight) return spacesListInFlight;
+  spacesListInFlight = invoke("desktop.spaceList")
+    .then((res) => {
+      state.spacesList = Array.isArray(res?.spaces) ? res.spaces : [];
+      state.spacesLoadedFor = key;
+      paint();
+    })
+    .finally(() => {
+      spacesListInFlight = null;
+    });
+  return spacesListInFlight;
+}
+async function openSpace(spaceId) {
+  if (!spaceId) return;
+  state.activeSpaceId = spaceId;
+  state.spaceDetail = null;
+  state.view = "space";
+  closeSheet();
+  paint();
+  await loadSpaceDetail(spaceId);
+}
+async function loadSpaceDetail(spaceId, { selectChannel = "", keepChannel = false } = {}) {
+  const detail = await invoke("desktop.spaceDetail", { spaceId });
+  if (state.activeSpaceId !== spaceId) return detail;
+  state.spaceDetail = detail;
+  if (detail?.local?.spaceId) {
+    invoke("desktop.spaceHeartbeat", { spaceId }).catch(() => {});
+  }
+  const channels = detail?.channels || [];
+  let targetCh = selectChannel || (keepChannel ? state.activeSpaceChannelId : "");
+  if (!targetCh || !channels.some((c) => c.id === targetCh)) {
+    targetCh = channels[0]?.id || "";
+  }
+  if (targetCh) selectSpaceChannel(targetCh);
+  else paint();
+  return detail;
+}
+function selectSpaceChannel(channelId) {
+  const detail = state.spaceDetail;
+  const ch = (detail?.channels || []).find((c) => c.id === channelId);
+  if (!ch) return;
+  state.activeSpaceChannelId = ch.id;
+  if (ch.kind === "chat") {
+    const localBinding = (detail.localChannels || []).find((row) => row.channelId === ch.id);
+    if (localBinding?.localTaskId && (state.data.tasks || []).some((t) => t.id === localBinding.localTaskId)) {
+      openTask(localBinding.localTaskId);
+      return;
+    }
+  }
+  closeSheet();
+  state.view = "space";
+  paint();
+}
+async function openSpaceOnboardDialog(spaceId) {
+  if (!spaceId) return;
+  const [detail, defaults, toolsRes] = await Promise.all([
+    invoke("desktop.spaceDetail", { spaceId }),
+    invoke("desktop.spaceDefaults"),
+    invoke("desktop.spaceCheckTools"),
+  ]);
+  const sp = detail?.space || {};
+  const chatChannels = (detail?.channels || []).filter((c) => c.kind === "chat");
+  const locals = (state.data.sessions || []).filter((x) => x.mode !== "sample" && !x.roomPeer);
+  openDialog({
+    type: "space-onboard",
+    spaceId,
+    step: 1,
+    detail,
+    platform: defaults?.platform || "macos",
+    defaultBase: defaults?.defaultBase || "./workspaces",
+    pathMode: "default",
+    customBase: "",
+    wsFolderName: sp.wsFolderName || "space-ws",
+    folders: { repos: true, docs: true, rules: true, "share-resources": true },
+    channelIds: Object.fromEntries(chatChannels.map((c) => [c.id, true])),
+    previewFile: detail?.files?.[0]?.relPath || "",
+    tools: toolsRes?.tools || [],
+    agentMode: "clean",
+    provider: state.settings?.defaultProvider || "Codex",
+    agentName: `${state.settings?.defaultProvider || "Codex"}-${sp.icon || "SP"}`,
+    existingSessionId: locals[0]?.id || "",
+    secretToolKey: "",
+    autoBrief: true,
+    busy: false,
+  });
+}
+setInterval(() => {
+  if (state.activeSpaceId && state.spaceDetail?.local?.spaceId && canInvoke()) {
+    invoke("desktop.spaceHeartbeat", { spaceId: state.activeSpaceId }).catch(() => {});
+  }
+}, 30_000);
 // Models and efforts each provider offers, fetched once from its CLI (retryable on error).
 const catalogLoads = new Map();
 function loadCatalog(provider, { retry = false } = {}) {
@@ -994,6 +1107,8 @@ async function act(button) {
     return;
   }
   if (action === "nav") {
+    state.activeSpaceId = "";
+    state.activeSpaceChannelId = "";
     if (view === "desk") {
       state.showOnboarding = true;
       closeSheet();
@@ -1395,9 +1510,153 @@ async function act(button) {
     if (action === "clear-relay-config") {
       await invoke("desktop.teamRelayConfig", {url:"", verify:false});
       if (state.dialog?.type === "members") state.dialog.relayConfigOpen = false;
+      state.spacesList = [];
+      state.spacesLoadedFor = "";
+      state.activeSpaceId = "";
+      state.spaceDetail = null;
       await refresh();
       if (state.dialog?.type === "members") paintDialog();
       announce("Cloud Relay settings cleared.");
+      return;
+    }
+    if (action === "select-local-studio") {
+      state.activeSpaceId = "";
+      state.activeSpaceChannelId = "";
+      if (state.view === "space") state.view = "desk";
+      paint();
+      return;
+    }
+    if (action === "select-space") {
+      await openSpace(id);
+      return;
+    }
+    if (action === "select-space-channel") {
+      selectSpaceChannel(id);
+      return;
+    }
+    if (action === "refresh-space") {
+      if (state.activeSpaceId) {
+        await loadSpaceDetail(state.activeSpaceId, { keepChannel: true });
+        announce("Space refreshed.");
+      }
+      return;
+    }
+    if (action === "open-space-create") {
+      openDialog({ type: "space-create" });
+      return;
+    }
+    if (action === "open-space-add-channel") {
+      if (!state.activeSpaceId) return;
+      openDialog({ type: "space-add-channel", spaceId: state.activeSpaceId });
+      return;
+    }
+    if (action === "open-space-onboard") {
+      await openSpaceOnboardDialog(id || state.activeSpaceId);
+      return;
+    }
+    if (action === "select-space-file") {
+      state.spaceSelectedFile = id;
+      paint();
+      return;
+    }
+    if (action === "space-sync-resources") {
+      const res = await invoke("desktop.spaceSyncResources", { spaceId: id });
+      announce(`Synced ${res.syncedCount} shared file${res.syncedCount === 1 ? "" : "s"} to ${res.localWsPath}.`);
+      return;
+    }
+    if (action === "so-step") {
+      if (state.dialog?.type !== "space-onboard") return;
+      state.dialog.step = Math.max(1, Math.min(4, Number(id) || 1));
+      paintDialog();
+      return;
+    }
+    if (action === "so-path-mode") {
+      if (state.dialog?.type !== "space-onboard") return;
+      state.dialog.pathMode = id === "custom" ? "custom" : "default";
+      paintDialog();
+      return;
+    }
+    if (action === "so-pick-base") {
+      if (state.dialog?.type !== "space-onboard") return;
+      const picked = await invoke("desktop.pickFolder");
+      if (picked) {
+        state.dialog.customBase = picked;
+        state.dialog.pathMode = "custom";
+        paintDialog();
+      }
+      return;
+    }
+    if (action === "so-preview-file") {
+      if (state.dialog?.type !== "space-onboard") return;
+      state.dialog.previewFile = id;
+      paintDialog();
+      return;
+    }
+    if (action === "so-recheck-tools") {
+      if (state.dialog?.type !== "space-onboard") return;
+      const res = await invoke("desktop.spaceCheckTools");
+      state.dialog.tools = res.tools || [];
+      paintDialog();
+      return;
+    }
+    if (action === "so-agent-mode") {
+      if (state.dialog?.type !== "space-onboard") return;
+      state.dialog.agentMode = id === "existing" ? "existing" : "clean";
+      paintDialog();
+      return;
+    }
+    if (action === "so-provider") {
+      if (state.dialog?.type !== "space-onboard") return;
+      state.dialog.provider = id;
+      const spIcon = state.dialog.detail?.space?.icon || "SP";
+      state.dialog.agentName = `${id}-${spIcon}`;
+      paintDialog();
+      return;
+    }
+    if (action === "so-submit") {
+      if (state.dialog?.type !== "space-onboard") return;
+      const d = state.dialog;
+      d.busy = true;
+      paintDialog();
+      try {
+        const folders = Object.entries(d.folders || { repos: true, docs: true, rules: true, "share-resources": true })
+          .filter(([, on]) => on !== false)
+          .map(([k]) => k);
+        const chatChannels = (d.detail?.channels || []).filter((c) => c.kind === "chat");
+        const channelIds = chatChannels
+          .filter((c) => (d.channelIds ? d.channelIds[c.id] !== false : true))
+          .map((c) => c.id);
+        const secrets = {};
+        if ((d.secretToolKey || "").trim()) secrets.SPACE_TOOL_KEY = d.secretToolKey.trim();
+        const res = await invoke("desktop.spaceOnboard", {
+          spaceId: d.spaceId,
+          pathMode: d.pathMode || "default",
+          customBase: d.customBase || "",
+          wsFolderName: d.wsFolderName || d.detail?.space?.wsFolderName || "space-ws",
+          folders,
+          channelIds,
+          credMode: "local",
+          secrets,
+          agentMode: d.agentMode || "clean",
+          provider: d.provider || "Codex",
+          agentName: (d.agentName || "").trim() || `${d.provider || "Codex"}-${d.detail?.space?.icon || "SP"}`,
+          existingSessionId: d.existingSessionId || "",
+          autoBrief: d.autoBrief !== false,
+        });
+        if (res?.workspaceId) {
+          await invoke("project.installSkill", { workspaceId: res.workspaceId }).catch(() => {});
+        }
+        closeModal();
+        await refresh();
+        await loadSpacesList({ force: true });
+        await loadSpaceDetail(d.spaceId, { selectChannel: res?.channels?.[0]?.channelId || "" });
+        announce(`Workspace created at ${res.localWsPath} and joined Space.`);
+      } finally {
+        if (state.dialog === d) {
+          d.busy = false;
+          paintDialog();
+        }
+      }
       return;
     }
     if (action === "session-connection") {
@@ -1532,6 +1791,10 @@ for (const [id, close] of [
 document.addEventListener("input", (e) => {
   const el = e.target;
   if(workbench.onInput(el))return;
+  if (el.dataset.soInput && state.dialog?.type === "space-onboard") {
+    state.dialog[el.dataset.soInput] = el.value;
+    return;
+  }
   if (el.dataset.draft) drafts.set(el.dataset.draft, el.value);
   if (el.id === "search-box") patch($("results"), searchRows(state, el.value));
 });
@@ -1572,6 +1835,43 @@ document.addEventListener("change", (e) => {
   }
   if (el.dataset.draft) drafts.set(el.dataset.draft, el.value);
   if (e.isTrusted && el.name === "recipientId") state.mentionAddressed?.delete(el.form?.dataset.task);
+  if (el.dataset.soFolder && state.dialog?.type === "space-onboard") {
+    state.dialog.folders = { repos: true, docs: true, rules: true, "share-resources": true, ...(state.dialog.folders || {}) };
+    state.dialog.folders[el.dataset.soFolder] = el.checked;
+    paintDialog();
+    return;
+  }
+  if (el.dataset.soChannel && state.dialog?.type === "space-onboard") {
+    state.dialog.channelIds = { ...(state.dialog.channelIds || {}) };
+    state.dialog.channelIds[el.dataset.soChannel] = el.checked;
+    paintDialog();
+    return;
+  }
+  if (el.dataset.soSelect && state.dialog?.type === "space-onboard") {
+    state.dialog[el.dataset.soSelect] = el.value;
+    paintDialog();
+    return;
+  }
+  if ("soAutobrief" in el.dataset && state.dialog?.type === "space-onboard") {
+    state.dialog.autoBrief = el.checked;
+    return;
+  }
+  if (el.dataset.change === "space-board-stage") {
+    locked("space-board-" + el.dataset.card, el, async () => {
+      await invoke("desktop.spaceBoardUpdate", { spaceId: el.dataset.space, cardId: el.dataset.card, stage: el.value });
+      await loadSpaceDetail(el.dataset.space, { keepChannel: true });
+      announce("Task card updated.");
+    });
+    return;
+  }
+  if (el.dataset.change === "space-issue-status") {
+    locked("space-issue-" + el.dataset.issue, el, async () => {
+      await invoke("desktop.spaceIssueUpdate", { spaceId: el.dataset.space, issueId: el.dataset.issue, status: el.value });
+      await loadSpaceDetail(el.dataset.space, { keepChannel: true });
+      announce("Issue status updated.");
+    });
+    return;
+  }
   if (el.dataset.change === "move")
     locked("move-" + el.dataset.task, el, async () => {
       await moveTask(el.dataset.task, el.value);
@@ -1617,13 +1917,128 @@ document.addEventListener("submit", (e) => {
           verify: true,
         });
         if (state.dialog?.type === "members") state.dialog.relayConfigOpen = false;
+        state.spacesLoadedFor = "";
         await refresh();
+        await loadSpacesList({ force: true }).catch(() => {});
         if (state.dialog?.type === "members") paintDialog();
         if (res?.health && res.health.configured === false) {
           announce("Relay reached, but RELAY_SECRET is not set on Cloudflare yet.");
         } else {
           announce(res?.url ? "Cloud Relay connected and saved." : "Cloud Relay settings cleared.");
         }
+        return;
+      }
+      if (mode === "space-create") {
+        const res = await invoke("desktop.spaceCreate", {
+          name: data.name,
+          wsFolderName: data.wsFolderName || "",
+          description: data.description || "",
+        });
+        closeModal();
+        await loadSpacesList({ force: true });
+        if (res?.space?.id) {
+          state.activeSpaceId = res.space.id;
+          await loadSpaceDetail(res.space.id);
+          await openSpaceOnboardDialog(res.space.id);
+          announce(`Space "${res.space.name}" created. Complete onboarding to scaffold ./xxx-ws/.`);
+        }
+        return;
+      }
+      if (mode === "space-add-channel") {
+        const spaceId = form.dataset.space;
+        const res = await invoke("desktop.spaceCreateChannel", {
+          spaceId,
+          name: data.name,
+          kind: data.kind || "chat",
+          topic: data.topic || "",
+        });
+        closeModal();
+        await loadSpaceDetail(spaceId, { selectChannel: res?.channel?.id || "" });
+        announce(`Created #${res?.channel?.name || data.name}.`);
+        return;
+      }
+      if (mode === "space-join-channel") {
+        const spaceId = form.dataset.space;
+        const channelId = form.dataset.channel;
+        await invoke("desktop.spaceJoinChannel", {
+          spaceId,
+          channelId,
+          sessionId: data.sessionId,
+        });
+        await refresh();
+        await loadSpaceDetail(spaceId, { selectChannel: channelId });
+        announce("Joined channel on this device.");
+        return;
+      }
+      if (mode === "space-board-create") {
+        const spaceId = form.dataset.space;
+        await invoke("desktop.spaceBoardCreate", {
+          spaceId,
+          channelId: form.dataset.channel,
+          title: data.title,
+          body: data.body || "",
+          stage: data.stage || "open",
+          assignee: data.assignee || "",
+          author: state.settings?.userName || "You",
+        });
+        form.reset();
+        await loadSpaceDetail(spaceId, { keepChannel: true });
+        announce("Task card added.");
+        return;
+      }
+      if (mode === "space-issue-create") {
+        const spaceId = form.dataset.space;
+        await invoke("desktop.spaceIssueCreate", {
+          spaceId,
+          channelId: form.dataset.channel,
+          title: data.title,
+          body: data.body || "",
+          priority: data.priority || "medium",
+          assignee: data.assignee || "",
+          author: state.settings?.userName || "You",
+        });
+        form.reset();
+        await loadSpaceDetail(spaceId, { keepChannel: true });
+        announce("Issue reported.");
+        return;
+      }
+      if (mode === "space-file-new") {
+        const spaceId = form.dataset.space;
+        const relPath = data.relPath;
+        await invoke("desktop.spaceFileSave", {
+          spaceId,
+          relPath,
+          content: `# ${relPath}\n\n`,
+          updatedBy: state.settings?.userName || "You",
+        });
+        form.reset();
+        state.spaceSelectedFile = relPath;
+        await loadSpaceDetail(spaceId, { keepChannel: true });
+        announce(`Created ${relPath}.`);
+        return;
+      }
+      if (mode === "space-file-save") {
+        const spaceId = form.dataset.space;
+        await invoke("desktop.spaceFileSave", {
+          spaceId,
+          relPath: data.relPath,
+          content: fields.get("content") || "",
+          updatedBy: state.settings?.userName || "You",
+        });
+        await loadSpaceDetail(spaceId, { keepChannel: true });
+        announce(`Saved & synced ${data.relPath}.`);
+        return;
+      }
+      if (mode === "space-secret-set") {
+        const spaceId = form.dataset.space;
+        const res = await invoke("desktop.spaceSecretSet", {
+          spaceId,
+          keyName: data.keyName,
+          value: data.value || "",
+        });
+        form.reset();
+        await loadSpaceDetail(spaceId, { keepChannel: true });
+        announce(res.configured ? `Saved local secret ${res.keyName}.` : `Cleared local secret ${res.keyName}.`);
         return;
       }
       if (mode === "team-join") {

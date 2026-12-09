@@ -14,6 +14,10 @@
       {
         "name": "CENTURY_ROOM",
         "class_name": "CenturyRoom"
+      },
+      {
+        "name": "SPACE_HUB",
+        "class_name": "SpaceHub"
       }
     ]
   },
@@ -22,6 +26,12 @@
       "tag": "v1",
       "new_sqlite_classes": [
         "CenturyRoom"
+      ]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": [
+        "SpaceHub"
       ]
     }
   ]
