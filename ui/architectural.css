@@ -3379,7 +3379,7 @@ html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="pi"] .terminal-q
 :root[data-theme="light"] .ob-split-technical .st-btn.st-primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
 }
 :root[data-theme="light"] .ob-split-technical .st-kpi-bar {
   background: #ffffff;
