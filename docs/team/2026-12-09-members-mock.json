@@ -1,0 +1,54 @@
+{
+  "channel": { "id": "6f1c2b8e-3a4d-4c5e-9f10-111111111111", "name": "general" },
+  "fetchedAt": 1765280000000,
+  "devices": [
+    {
+      "deviceId": "0b7e6a52-8c41-4d3a-a1f2-222222222222",
+      "deviceName": "KJ MacBook Air",
+      "platform": "darwin",
+      "isThisDevice": true,
+      "online": true,
+      "lastSeen": 1765279990000,
+      "workspace": { "onboarded": true, "path": "/Users/kj/Developer/workspaces/century-jang-ws" },
+      "agents": [
+        { "id": "a1a1a1a1-0000-4000-8000-000000000001", "name": "Thor", "provider": "Claude", "status": "running", "inChannel": true, "lastSeen": 1765279995000 },
+        { "id": "a1a1a1a1-0000-4000-8000-000000000002", "name": "Scout", "provider": "Codex", "status": "idle", "inChannel": false, "lastSeen": 1765279990000 }
+      ]
+    },
+    {
+      "deviceId": "3c9d1f77-2e6b-4f80-b4c3-333333333333",
+      "deviceName": "KJ-WIN",
+      "platform": "win32",
+      "isThisDevice": false,
+      "online": true,
+      "lastSeen": 1765279975000,
+      "workspace": { "onboarded": true, "path": "D:\\KJ\\workspaces\\century-jang-ws" },
+      "agents": [
+        { "id": "b2b2b2b2-0000-4000-8000-000000000003", "name": "Molt", "provider": "Codex", "status": "waiting", "inChannel": true, "lastSeen": 1765279970000 },
+        { "id": "b2b2b2b2-0000-4000-8000-000000000004", "name": "Loki", "provider": "Claude", "status": "unknown", "inChannel": false, "lastSeen": 1765279975000 }
+      ]
+    },
+    {
+      "deviceId": "9a8b7c6d-5e4f-4a3b-8c2d-444444444444",
+      "deviceName": "Studio Mini",
+      "platform": "darwin",
+      "isThisDevice": false,
+      "online": false,
+      "lastSeen": 1765279280000,
+      "workspace": { "onboarded": false, "path": "" },
+      "agents": []
+    },
+    {
+      "deviceId": "5d4c3b2a-1f0e-4d9c-8b7a-555555555555",
+      "deviceName": "Old Laptop",
+      "platform": "linux",
+      "isThisDevice": false,
+      "online": false,
+      "lastSeen": 1765193600000,
+      "workspace": { "onboarded": true, "path": "/home/kj/workspaces/century-jang-ws" },
+      "agents": [
+        { "id": "c3c3c3c3-0000-4000-8000-000000000005", "name": "Pi", "provider": "Pi", "status": "unknown", "inChannel": true, "lastSeen": 1765193590000 }
+      ]
+    }
+  ]
+}
