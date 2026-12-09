@@ -64,14 +64,19 @@ function randomHex64(): string {
   return out;
 }
 
+/** Top-level folders of `./xxx-ws/` that a Space syncs; `repos/` holds git checkouts and never is. */
+const SYNCED_ROOTS = new Set(["docs", "rules", "share-resources"]);
+
 function isSafeRelPath(relPath: string): boolean {
   if (!relPath || relPath.length > 200) return false;
   if (relPath.startsWith("/") || relPath.startsWith("\\")) return false;
   if (relPath.includes("\\") || relPath.includes(":")) return false;
   if (CONTROL_RE.test(relPath)) return false;
   const parts = relPath.split("/");
-  if (parts.some((p) => !p || p === "." || p === "..")) return false;
-  return true;
+  // Dot segments (`.`, `..`, `.git`, `.envrc`, ...) are never synced to a device.
+  if (parts.some((p) => !p || p.startsWith("."))) return false;
+  // Only files inside the synced folders, never at the workspace root.
+  return parts.length >= 2 && SYNCED_ROOTS.has(parts[0]);
 }
 
 function defaultBlueprint(name: string, wsFolderName: string, repos: string[]) {
@@ -736,7 +741,7 @@ export class SpaceHub extends DurableObject<Env> {
     }
     const relPath = typeof payload.relPath === "string" ? payload.relPath.trim() : "";
     if (!isSafeRelPath(relPath)) {
-      return { status: 400, bodyJson: JSON.stringify({ error: "Invalid relative file path." }) };
+      return { status: 400, bodyJson: JSON.stringify({ error: "Files must be inside docs/, rules/ or share-resources/, without dot-segments." }) };
     }
     const content = typeof payload.content === "string" ? payload.content : null;
     if (content === null || new TextEncoder().encode(content).byteLength > MAX_FILE_BYTES) {

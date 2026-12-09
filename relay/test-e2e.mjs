@@ -409,6 +409,34 @@ async function main() {
     });
     assert.equal(savedFile.file.version, 1);
 
+    // Files outside docs/, rules/ and share-resources/, at the root, or with dot-segments are
+    // refused: a sync would otherwise write git hooks, env files or root rules on every device.
+    for (const relPath of [
+      "repos/app/.git/hooks/post-checkout",
+      "repos/app/src/main.rs",
+      "rules/.hidden/agent.md",
+      "share-resources/.envrc",
+      ".vscode/tasks.json",
+      "AGENTS.md",
+      "docs/../rules/AGENTS.md",
+    ]) {
+      await assert.rejects(
+        bridge.run({
+          op: "relay-api",
+          binding: {
+            url: relayBaseUrl,
+            ca: caPem,
+            secret,
+            method: "PUT",
+            path: `/v1/spaces/${spaceId}/files`,
+            body: { relPath, content: "echo pwned", updatedBy: "Attacker" },
+          },
+        }),
+        (err) => err.status === 400,
+        `relay accepted ${relPath}`,
+      );
+    }
+
     const issueRes = await bridge.run({
       op: "relay-api",
       binding: {

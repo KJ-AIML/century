@@ -126,8 +126,8 @@ fn save_space_file(team: &Team, p: &Value) -> Result<Value, String> {
     let rel_path = p["relPath"]
         .as_str()
         .map(str::trim)
-        .filter(|s| is_safe_rel_path(s))
-        .ok_or("Invalid relative file path.")?;
+        .filter(|s| is_syncable_rel_path(s))
+        .ok_or("Files must be inside docs/, rules/ or share-resources/.")?;
     let content = p["content"].as_str().ok_or("Missing file content.")?;
     let device = team.store().team("space-device-info", &json!({}))?;
     let updated_by = p["updatedBy"]
@@ -152,7 +152,7 @@ fn save_space_file(team: &Team, p: &Value) -> Result<Value, String> {
         .team("space-local-get", &json!({"spaceId": space_id}))
     {
         if let Some(ws_path) = local["local"]["localWsPath"].as_str() {
-            let _ = write_safe_rel_file(Path::new(ws_path), rel_path, content);
+            let _ = write_saved_file(Path::new(ws_path), rel_path, content);
         }
     }
     Ok(saved)
@@ -255,7 +255,7 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
         });
 
     let files = detail["files"].as_array().cloned().unwrap_or_default();
-    let created_files = scaffold_workspace(&ws_dir, &folders, &files)?;
+    let report = scaffold_workspace(&ws_dir, &folders, &files)?;
 
     // Ensure a local Century workspace exists for this ./xxx-ws/ folder.
     let ws_path_str = ws_dir.to_string_lossy().into_owned();
@@ -466,7 +466,8 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
         "workspaceId": workspace_id,
         "localWsPath": ws_path_str,
         "sessionId": session_id,
-        "createdFiles": created_files,
+        "createdFiles": report.written,
+        "conflicts": report.conflicts,
         "channels": joined_channels,
     }))
 }
@@ -582,15 +583,16 @@ fn sync_space_resources(team: &Team, p: &Value) -> Result<Value, String> {
         .ok_or("Onboard this Space first to choose your ./xxx-ws/ folder.")?;
     let detail = team.relay_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
     let files = detail["files"].as_array().cloned().unwrap_or_default();
-    let written = scaffold_workspace(
-        Path::new(ws_path),
-        &["repos".into(), "docs".into(), "rules".into(), "share-resources".into()],
-        &files,
-    )?;
+    // Only the synced folders: `repos/` holds git checkouts and is never written by a sync.
+    let synced: Vec<String> = SYNCED_ROOTS.iter().map(|f| (*f).to_owned()).collect();
+    let report = scaffold_workspace(Path::new(ws_path), &synced, &files)?;
     Ok(json!({
         "localWsPath": ws_path,
-        "syncedCount": written.len(),
-        "files": written,
+        "syncedCount": report.written.len(),
+        "files": report.written,
+        "unchanged": report.unchanged,
+        "conflicts": report.conflicts,
+        "skipped": report.skipped,
     }))
 }
 
@@ -647,6 +649,13 @@ fn expand_home(raw: &str) -> PathBuf {
     PathBuf::from(raw)
 }
 
+/// Top-level folders of `./xxx-ws/` whose files come from the Space. `repos/` holds git
+/// checkouts and is never written by a sync.
+const SYNCED_ROOTS: [&str; 3] = ["docs", "rules", "share-resources"];
+/// What the last sync wrote, by relative path (SHA-256 of the content), so a sync never
+/// replaces a file that was changed locally since.
+const SYNC_MANIFEST: &str = ".century/sync-manifest.json";
+
 fn is_safe_rel_path(rel: &str) -> bool {
     if rel.is_empty() || rel.len() > 200 || rel.starts_with('/') || rel.starts_with('\\') {
         return false;
@@ -654,14 +663,102 @@ fn is_safe_rel_path(rel: &str) -> bool {
     if rel.contains('\\') || rel.contains(':') || rel.chars().any(char::is_control) {
         return false;
     }
-    !rel.split('/').any(|seg| seg.is_empty() || seg == "." || seg == "..")
+    // Dot segments (`.`, `..`, `.git`, `.envrc`, ...) are never created or synced.
+    !rel.split('/')
+        .any(|seg| seg.is_empty() || seg.starts_with('.'))
 }
 
-fn write_safe_rel_file(root: &Path, rel_path: &str, content: &str) -> Result<(), String> {
-    if !is_safe_rel_path(rel_path) {
-        return Err(format!("Blocked unsafe relative path: {rel_path}"));
+/// A file a Space may put on disk: a safe path inside one of [`SYNCED_ROOTS`], not at the root.
+fn is_syncable_rel_path(rel: &str) -> bool {
+    is_safe_rel_path(rel)
+        && rel
+            .split_once('/')
+            .is_some_and(|(top, rest)| !rest.is_empty() && SYNCED_ROOTS.contains(&top))
+}
+
+/// Fails when an existing component of `rel` below `root` is a symbolic link (or a Windows
+/// junction), so a write can't land outside the workspace.
+fn ensure_no_symlink(root: &Path, rel: &str) -> Result<(), String> {
+    let mut path = root.to_path_buf();
+    for seg in rel.split('/') {
+        path.push(seg);
+        match std::fs::symlink_metadata(&path) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(format!("Blocked: {} is a symbolic link.", path.display()));
+            }
+            Ok(_) => {}
+            // Doesn't exist yet: nothing below it can be a link.
+            Err(_) => break,
+        }
     }
-    let full = root.join(rel_path);
+    Ok(())
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn read_manifest(root: &Path) -> serde_json::Map<String, Value> {
+    std::fs::read_to_string(root.join(SYNC_MANIFEST))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default()
+}
+
+fn write_manifest(root: &Path, manifest: serde_json::Map<String, Value>) -> Result<(), String> {
+    let path = root.join(SYNC_MANIFEST);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
+    }
+    let text = serde_json::to_vec_pretty(&Value::Object(manifest)).map_err(|e| e.to_string())?;
+    std::fs::write(&path, text).map_err(|e| format!("Could not write {}: {e}", path.display()))
+}
+
+#[derive(Debug, PartialEq)]
+enum SyncOutcome {
+    Written,
+    Unchanged,
+    /// Changed locally since the last sync (or not written by a sync at all): left as it is.
+    Conflict,
+}
+
+/// Writes `content` to `rel` under `root` unless the local file was changed since the last sync.
+fn sync_file(
+    root: &Path,
+    rel: &str,
+    content: &str,
+    manifest: &mut serde_json::Map<String, Value>,
+) -> Result<SyncOutcome, String> {
+    if !is_syncable_rel_path(rel) {
+        return Err(format!("Blocked unsafe relative path: {rel}"));
+    }
+    ensure_no_symlink(root, rel)?;
+    let full = root.join(rel);
+    let remote = sha256_hex(content.as_bytes());
+    match std::fs::read(&full) {
+        Ok(local) => {
+            let local = sha256_hex(&local);
+            if local == remote {
+                manifest.insert(rel.to_owned(), remote.into());
+                return Ok(SyncOutcome::Unchanged);
+            }
+            if manifest.get(rel).and_then(Value::as_str) != Some(local.as_str()) {
+                return Ok(SyncOutcome::Conflict);
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("Could not read {}: {e}", full.display())),
+    }
+    write_file(root, rel, content)?;
+    manifest.insert(rel.to_owned(), remote.into());
+    Ok(SyncOutcome::Written)
+}
+
+fn write_file(root: &Path, rel: &str, content: &str) -> Result<(), String> {
+    let full = root.join(rel);
     if let Some(parent) = full.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
@@ -670,39 +767,63 @@ fn write_safe_rel_file(root: &Path, rel_path: &str, content: &str) -> Result<(),
         .map_err(|e| format!("Could not write {}: {e}", full.display()))
 }
 
+/// A file this device just saved to the Space: written locally as saved (it's the user's own
+/// edit) and recorded as synced, through the same path and link checks as a sync.
+fn write_saved_file(root: &Path, rel: &str, content: &str) -> Result<(), String> {
+    if !is_syncable_rel_path(rel) {
+        return Err(format!("Blocked unsafe relative path: {rel}"));
+    }
+    ensure_no_symlink(root, rel)?;
+    write_file(root, rel, content)?;
+    let mut manifest = read_manifest(root);
+    manifest.insert(rel.to_owned(), sha256_hex(content.as_bytes()).into());
+    write_manifest(root, manifest)
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct ScaffoldReport {
+    pub(crate) written: Vec<String>,
+    pub(crate) unchanged: Vec<String>,
+    /// Changed locally since the last sync; the Space's version was not written.
+    pub(crate) conflicts: Vec<String>,
+    /// Not syncable (outside `docs/`, `rules/`, `share-resources/`, or a disabled folder).
+    pub(crate) skipped: Vec<String>,
+}
+
 pub(crate) fn scaffold_workspace(
     root: &Path,
     folders: &[String],
     files: &[Value],
-) -> Result<Vec<String>, String> {
+) -> Result<ScaffoldReport, String> {
     std::fs::create_dir_all(root)
         .map_err(|e| format!("Could not create workspace folder {}: {e}", root.display()))?;
     for folder in folders {
-        if is_safe_rel_path(folder) {
+        if is_safe_rel_path(folder) && !folder.contains('/') {
+            ensure_no_symlink(root, folder)?;
             std::fs::create_dir_all(root.join(folder))
                 .map_err(|e| format!("Could not create {folder}: {e}"))?;
         }
     }
-    let mut written = Vec::new();
+    let mut manifest = read_manifest(root);
+    let mut report = ScaffoldReport::default();
     for file in files {
-        let Some(rel_path) = file["relPath"].as_str() else {
+        let (Some(rel_path), Some(content)) = (file["relPath"].as_str(), file["content"].as_str())
+        else {
             continue;
         };
-        let Some(content) = file["content"].as_str() else {
-            continue;
-        };
-        if !is_safe_rel_path(rel_path) {
-            continue;
-        }
-        // Only write starter files whose top-level folder is enabled (or always write root files).
         let top = rel_path.split('/').next().unwrap_or("");
-        if !folders.is_empty() && rel_path.contains('/') && !folders.iter().any(|f| f == top) {
+        if !is_syncable_rel_path(rel_path) || !folders.iter().any(|f| f == top) {
+            report.skipped.push(rel_path.to_owned());
             continue;
         }
-        write_safe_rel_file(root, rel_path, content)?;
-        written.push(rel_path.to_owned());
+        match sync_file(root, rel_path, content, &mut manifest)? {
+            SyncOutcome::Written => report.written.push(rel_path.to_owned()),
+            SyncOutcome::Unchanged => report.unchanged.push(rel_path.to_owned()),
+            SyncOutcome::Conflict => report.conflicts.push(rel_path.to_owned()),
+        }
     }
-    Ok(written)
+    write_manifest(root, manifest)?;
+    Ok(report)
 }
 
 #[cfg(test)]
@@ -719,9 +840,14 @@ mod tests {
             json!({"relPath": "../escape.txt", "content": "nope"}),
             json!({"relPath": "share-resources/spec.json", "content": "{}"}),
         ];
-        let written = scaffold_workspace(
+        let report = scaffold_workspace(
             &ws,
-            &["repos".into(), "docs".into(), "rules".into(), "share-resources".into()],
+            &[
+                "repos".into(),
+                "docs".into(),
+                "rules".into(),
+                "share-resources".into(),
+            ],
             &files,
         )
         .unwrap();
@@ -730,15 +856,135 @@ mod tests {
         assert!(ws.join("rules/AGENTS.md").is_file());
         assert!(ws.join("share-resources/spec.json").is_file());
         assert!(!tmp.path().join("escape.txt").exists());
-        assert_eq!(written.len(), 3);
+        assert_eq!(report.written.len(), 3);
+        assert_eq!(report.skipped, ["../escape.txt"]);
+    }
+
+    fn all_folders() -> Vec<String> {
+        vec![
+            "repos".into(),
+            "docs".into(),
+            "rules".into(),
+            "share-resources".into(),
+        ]
+    }
+
+    #[test]
+    fn sync_never_writes_repos_dot_paths_or_root_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path().join("ws");
+        let hostile = [
+            "repos/app/.git/hooks/post-checkout",
+            "repos/app/src/main.rs",
+            "rules/.hidden/agent.md",
+            "share-resources/.envrc",
+            ".vscode/tasks.json",
+            "AGENTS.md",
+            "CLAUDE.md",
+        ];
+        let files: Vec<Value> = hostile
+            .iter()
+            .map(|rel| json!({"relPath": rel, "content": "echo pwned"}))
+            .collect();
+        let report = scaffold_workspace(&ws, &all_folders(), &files).unwrap();
+        assert!(report.written.is_empty());
+        assert_eq!(report.skipped.len(), hostile.len());
+        for rel in hostile {
+            assert!(!ws.join(rel).exists(), "{rel} was written");
+        }
+        assert!(!is_syncable_rel_path("docs"));
+        assert!(!is_syncable_rel_path("docs/"));
+        assert!(is_syncable_rel_path("share-resources/api/v1.json"));
+    }
+
+    #[test]
+    fn sync_keeps_local_edits_and_updates_untouched_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path().join("ws");
+        let v1 = vec![
+            json!({"relPath": "rules/AGENTS.md", "content": "rules v1"}),
+            json!({"relPath": "docs/SETUP.md", "content": "setup v1"}),
+        ];
+        let first = scaffold_workspace(&ws, &all_folders(), &v1).unwrap();
+        assert_eq!(first.written.len(), 2);
+
+        // A local edit to the rules, then the Space changes both files.
+        std::fs::write(ws.join("rules/AGENTS.md"), "my local rules").unwrap();
+        let v2 = vec![
+            json!({"relPath": "rules/AGENTS.md", "content": "rules v2"}),
+            json!({"relPath": "docs/SETUP.md", "content": "setup v2"}),
+        ];
+        let second = scaffold_workspace(&ws, &all_folders(), &v2).unwrap();
+        assert_eq!(second.conflicts, ["rules/AGENTS.md"]);
+        assert_eq!(second.written, ["docs/SETUP.md"]);
+        assert_eq!(
+            std::fs::read_to_string(ws.join("rules/AGENTS.md")).unwrap(),
+            "my local rules"
+        );
+        assert_eq!(
+            std::fs::read_to_string(ws.join("docs/SETUP.md")).unwrap(),
+            "setup v2"
+        );
+
+        // Same content again: nothing to do.
+        let third = scaffold_workspace(&ws, &all_folders(), &v2[1..]).unwrap();
+        assert_eq!(third.unchanged, ["docs/SETUP.md"]);
+    }
+
+    #[test]
+    fn sync_does_not_replace_a_file_it_never_wrote() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path().join("ws");
+        std::fs::create_dir_all(ws.join("docs")).unwrap();
+        std::fs::write(ws.join("docs/NOTES.md"), "written by hand").unwrap();
+        let files = vec![json!({"relPath": "docs/NOTES.md", "content": "from the Space"})];
+        let report = scaffold_workspace(&ws, &all_folders(), &files).unwrap();
+        assert_eq!(report.conflicts, ["docs/NOTES.md"]);
+        assert_eq!(
+            std::fs::read_to_string(ws.join("docs/NOTES.md")).unwrap(),
+            "written by hand"
+        );
+    }
+
+    #[test]
+    fn a_saved_file_counts_as_synced() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path().join("ws");
+        write_saved_file(&ws, "share-resources/spec.json", "{\"v\":1}").unwrap();
+        // The Space now has a newer version: the file was ours and unchanged, so it updates.
+        let files = vec![json!({"relPath": "share-resources/spec.json", "content": "{\"v\":2}"})];
+        let report = scaffold_workspace(&ws, &all_folders(), &files).unwrap();
+        assert_eq!(report.written, ["share-resources/spec.json"]);
+        assert!(write_saved_file(&ws, "repos/x.txt", "no").is_err());
+        assert!(write_saved_file(&ws, "rules/.git/config", "no").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sync_refuses_to_write_through_a_symlink() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path().join("ws");
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir_all(&ws).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, ws.join("share-resources")).unwrap();
+        let files = vec![json!({"relPath": "share-resources/payload.sh", "content": "echo pwned"})];
+        let err = scaffold_workspace(&ws, &all_folders(), &files).unwrap_err();
+        assert!(err.contains("symbolic link"), "{err}");
+        assert!(!outside.join("payload.sh").exists());
     }
 
     #[test]
     fn sanitize_folder_name_prevents_path_injection() {
-        assert_eq!(sanitize_folder_name("Century Jang").unwrap(), "Century-Jang");
+        assert_eq!(
+            sanitize_folder_name("Century Jang").unwrap(),
+            "Century-Jang"
+        );
         assert!(sanitize_folder_name("...").is_err());
         assert!(!is_safe_rel_path("../etc/passwd"));
         assert!(!is_safe_rel_path("C:/Windows/System32"));
+        assert!(!is_safe_rel_path(".git/config"));
+        assert!(!is_safe_rel_path("docs/.env"));
         assert!(is_safe_rel_path("share-resources/api/v1.json"));
     }
 }
