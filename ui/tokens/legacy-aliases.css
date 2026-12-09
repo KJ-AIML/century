@@ -1,0 +1,57 @@
+/* Old token names -> semantic roles. Kept so existing CSS keeps working while components
+   migrate; remove a line once nothing references the old name (tests/visual/token-lint.mjs).
+   Names already equal to their semantic role (--accent, --danger, --info, --meter-*, ...) need no alias.
+   The light selector keeps the specificity palette.css had, so later plain :root rules still lose in light. */
+:root,
+:root[data-theme="light"] {
+  --bg: var(--bg-canvas);
+  --rail: var(--bg-rail);
+  --surface: var(--bg-surface);
+  --inset: var(--bg-inset);
+  --surface2: var(--bg-raised);
+  --hover: var(--bg-hover);
+  --selected: var(--bg-selected);
+  --line: var(--border-subtle);
+  --line-hi: var(--border-strong);
+  --text: var(--fg-default);
+  --soft: var(--fg-soft);
+  --muted: var(--fg-muted);
+  --icon: var(--fg-icon);
+  --focus: var(--focus-ring);
+  --primary: var(--primary-bg);
+  --primary-hover: var(--primary-bg-hover);
+  --on-primary: var(--fg-on-primary);
+  --scroll-thumb: var(--scrollbar-thumb);
+  --positive: var(--ok-fg);
+  --positive-bg: var(--ok-bg);
+  --positive-line: var(--ok-border);
+  --amber: var(--warn-fg);
+  --warning-bg: var(--warn-bg);
+  --warning-tint: var(--warn-tint);
+  --warning-line: var(--warn-border);
+  --danger-line: var(--danger-border);
+  --review: var(--stage-review);
+  --done: var(--stage-done);
+  --review-bg: var(--stage-review-bg);
+  --etch: var(--border-etch);
+  --scrim: var(--bg-scrim);
+  --elevation: var(--shadow-color);
+  --ease-out: var(--ease-standard);
+  --ease-spring: var(--ease-standard);
+  --ease-drawer: var(--ease-standard);
+  --shadow-sm: var(--shadow-1);
+  --shadow-md: var(--shadow-2);
+  --shadow-lg: var(--shadow-3);
+  --shadow-border: var(--shadow-ring);
+  --shadow-border-hover: var(--shadow-ring-hover);
+  --image-outline: var(--border-image);
+  --pill-violet-bg: var(--pill-accent-bg);
+  --pill-violet-ink: var(--pill-accent-fg);
+  --pill-mint-bg: var(--pill-ok-bg);
+  --pill-mint-ink: var(--pill-ok-fg);
+  --pill-neutral-ink: var(--pill-neutral-fg);
+  --input-border: var(--border-input);
+  --input-hover: var(--border-input-hover);
+  --input-bg: var(--bg-input);
+  --hatch-line: var(--border-hatch);
+}
