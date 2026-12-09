@@ -17,7 +17,6 @@
   --fg-muted: var(--c-slate-66);
   --fg-icon: var(--c-slate-72);
   --accent: var(--c-orange-61);
-  --focus-ring: var(--c-orange-61-a55);
   --primary-bg: var(--c-slate-98);
   --primary-bg-hover: var(--c-white);
   --fg-on-primary: var(--c-slate-6);
@@ -61,10 +60,22 @@
   --pill-ok-fg: var(--c-teal-67);
   --pill-neutral-bg: var(--c-white-a10);
   --pill-neutral-fg: var(--c-slate-91);
-  --border-input: var(--c-white-a15);
-  --border-input-hover: var(--c-white-a26);
   --bg-input: var(--c-slate-11);
   --border-hatch: var(--c-white-a08-b);
+
+  /* Accessibility (PR 3) */
+  --accent-fg: var(--accent);
+  --focus-ring: var(--accent);
+  --ok: var(--ok-fg);
+  --warn: var(--warn-fg);
+  --danger-fg: var(--danger);
+  --info-fg: var(--info);
+  --info-bg: var(--c-sky-60-a15);
+  --info-border: var(--c-sky-60-a34);
+  --border-input: var(--c-slate-line);
+  --border-input-hover: var(--c-slate-line-hover);
+  --selection-bg: var(--c-orange-selection-dark);
+  --selection-fg: var(--c-white);
 }
 
 :root[data-theme="light"] {
@@ -83,19 +94,15 @@
   --fg-muted: var(--c-slate-37);
   --fg-icon: var(--c-slate-33);
   --accent: var(--c-orange-48);
-  --focus-ring: var(--c-orange-48-a38);
   --primary-bg: var(--c-slate-9-c);
   --primary-bg-hover: var(--c-slate-17);
   --fg-on-primary: var(--c-white);
   --scrollbar-thumb: var(--c-slate-8-a24);
-  --ok-fg: var(--c-teal-26);
   --ok-bg: var(--c-slate-93);
   --ok-border: var(--c-teal-76);
-  --info: var(--c-sky-39);
   --stage-review: var(--c-orange-48);
   --stage-done: var(--c-teal-26);
   --stage-review-bg: var(--c-stone-95-b);
-  --warn-fg: var(--c-orange-37);
   --warn-bg: var(--c-amber-92);
   --warn-tint: var(--c-stone-97);
   --warn-border: var(--c-orange-69);
@@ -103,7 +110,6 @@
   --meter-working: var(--c-orange-48);
   --meter-review: var(--c-orange-44);
   --meter-done: var(--c-teal-26);
-  --danger: var(--c-red-51);
   --danger-bg: var(--c-stone-97-b);
   --danger-border: var(--c-red-82);
   --station-top: var(--c-white);
@@ -124,8 +130,28 @@
   --pill-ok-fg: var(--c-teal-26);
   --pill-neutral-bg: var(--c-stone-88);
   --pill-neutral-fg: var(--c-slate-22);
-  --border-input: var(--c-stone-75);
-  --border-input-hover: var(--c-stone-61);
   --bg-input: var(--c-white);
   --border-hatch: var(--c-slate-8-a09);
+
+  /* Accessibility (PR 3): text ≥ 4.5:1 and lines/focus ≥ 3:1 on every light surface. */
+  --accent-fg: var(--accent);
+  --focus-ring: var(--accent-fg);
+  --ok-fg: var(--c-green-text);
+  --warn-fg: var(--c-amber-text);
+  --danger-fg: var(--c-red-text);
+  --danger: var(--danger-fg);
+  --info-fg: var(--c-sky-text);
+  --info: var(--info-fg);
+  --info-bg: var(--c-sky-94);
+  --info-border: var(--c-sky-74);
+  --border-input: var(--c-stone-line);
+  --border-input-hover: var(--c-stone-line-hover);
+  --selection-bg: var(--c-orange-selection);
+  --selection-fg: var(--fg-default);
+}
+
+/* The default orange accent is too light for text on paper (3.1–3.9:1); other accents are already dark in light mode. */
+:root[data-theme="light"]:not([data-accent-color]),
+:root[data-theme="light"][data-accent-color="orange"] {
+  --accent-fg: var(--c-orange-text);
 }

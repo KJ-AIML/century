@@ -43,6 +43,11 @@ const views = [
   { name: "space-board", kind: "space", view: space("c-board") },
   { name: "space-issues", kind: "space", view: space("c-issues") },
   ...[1, 2, 3, 4].map((n) => ({ name: `onboarding-${n}`, kind: "space", view: space("c-general"), steps: onboarding(n) })),
+  // Keyboard focus states (focus is kept for these shots): a server pill, a channel item, a text input.
+  // The rails are hidden at 840 px today (audit §6 defect 1), so the rail shots start at 1040.
+  { name: "focus-server-pill", kind: "space", view: space("c-issues"), keepFocus: true, minWidth: 1040, steps: [{ focus: ".server-pill.is-active" }] },
+  { name: "focus-channel", kind: "space", view: space("c-issues"), keepFocus: true, minWidth: 1040, steps: [{ focus: ".space-ch-btn" }] },
+  { name: "focus-input", kind: "space", view: space("c-issues"), keepFocus: true, steps: [{ focus: "#page input, #page textarea" }] },
 ];
 
 const WIN_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 Edg/130.0";
@@ -89,6 +94,10 @@ async function shoot(browser, port, job) {
         const ok = await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(step.click)}); if (!el) return false; el.click(); return true; })()`);
         if (!ok) errors.push(`step: nothing matches ${step.click}`);
       }
+      if (step.focus) {
+        const ok = await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(step.focus)}); if (!el) return false; el.focus({ focusVisible: true }); return document.activeElement === el; })()`);
+        if (!ok) errors.push(`step: could not focus ${step.focus}`);
+      }
       if (step.wait) {
         let found = false;
         for (let i = 0; i < 40 && !found; i++) { found = await page.evaluate(`!!document.querySelector(${JSON.stringify(step.wait)})`); if (!found) await sleep(100); }
@@ -96,7 +105,7 @@ async function shoot(browser, port, job) {
       }
       await sleep(400);
     }
-    await page.evaluate(`(() => { const s = document.createElement('style'); s.id = '__visual_freeze'; s.textContent = ${JSON.stringify(FREEZE_CSS)}; document.head.append(s); document.activeElement?.blur?.(); document.getAnimations?.().forEach(a => { try { a.finish(); } catch { a.cancel(); } }); return true; })()`);
+    await page.evaluate(`(() => { const s = document.createElement('style'); s.id = '__visual_freeze'; s.textContent = ${JSON.stringify(FREEZE_CSS)}; document.head.append(s); ${job.keepFocus ? '' : 'document.activeElement?.blur?.();'} document.getAnimations?.().forEach(a => { try { a.finish(); } catch { a.cancel(); } }); return true; })()`);
     await sleep(300);
     const info = await page.evaluate(`({ theme: document.documentElement.dataset.theme, platform: document.documentElement.dataset.platform || '', ops: [...new Set(window.__mockLog || [])].join(',') })`);
     const { data } = await page.send("Page.captureScreenshot", { format: "png" });
@@ -136,6 +145,7 @@ async function main() {
   const jobs = [];
   for (const v of views) for (const c of combos) for (const size of sizes) {
     const file = `${v.name}--${c.tag}-${size.width}x${size.height}.png`;
+    if (v.minWidth && size.width < v.minWidth) continue;
     if (!ONLY || file.includes(ONLY)) jobs.push({ ...v, ...c, size, file });
   }
   const server = await serve();

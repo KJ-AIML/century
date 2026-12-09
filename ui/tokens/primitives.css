@@ -98,6 +98,23 @@
   --c-white-a22: rgba(255, 255, 255, 0.22);
   --c-white-a26: rgba(255, 255, 255, 0.26);
 
+  /* Accessibility values (PR 3): text-safe status/accent on light surfaces, ≥3:1 input lines, selection. */
+  --c-orange-text: #a3411a;
+  --c-green-text: #0c6a42;
+  --c-amber-text: #8f3f06;
+  --c-red-text: #b42318;
+  --c-sky-text: #075f96;
+  --c-sky-94: #e0f2fe;
+  --c-sky-74: #7dd3fc;
+  --c-sky-60-a15: rgba(56, 189, 248, 0.15);
+  --c-sky-60-a34: rgba(56, 189, 248, 0.34);
+  --c-stone-line: #857f73;
+  --c-stone-line-hover: #5f5a50;
+  --c-slate-line: #6e7689;
+  --c-slate-line-hover: #8a93a5;
+  --c-orange-selection: #f7c9a8;
+  --c-orange-selection-dark: #6b3a1a;
+
   /* Type scale (decisions: 8 steps, 3 weights). Not used by components yet. */
   --text-11: 11px; --text-12: 12px; --text-13: 13px; --text-14: 14px;
   --text-16: 16px; --text-20: 20px; --text-24: 24px; --text-32: 32px;

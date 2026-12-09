@@ -360,8 +360,9 @@ textarea {
 input:focus,
 select:focus,
 textarea:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
+  /* Opaque 2px ring (border + 1px shadow), ≥ 3:1 on every surface. */
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 1px var(--focus-ring);
 }
 
 /* ============================================================================
@@ -423,7 +424,7 @@ textarea:focus {
   border-radius: 7px;
   background: var(--desk-paper);
   border: 1px solid var(--desk-edge);
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 .rail-tools {
   margin: 0 0 12px;
@@ -473,7 +474,7 @@ textarea:focus {
   box-shadow: var(--shadow-beautiful-sm);
 }
 .rail .nav-item.current .glyph {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 .rail .nav-count {
   font-family: var(--display);
@@ -1217,7 +1218,7 @@ body .empty-desk {
 }
 .ix-tool-sub {
   font-size: 11.5px;
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 .ix-share-panel {
   margin-top: 14px;
@@ -2253,7 +2254,7 @@ html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="pi"] .terminal-q
   background: var(--hover);
 }
 .desk-mode-toggle .glyph {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 .desk-theme-sep {
   width: 1px;
@@ -2309,7 +2310,7 @@ html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="pi"] .terminal-q
   border-color: var(--accent);
 }
 .desk-settings-btn .glyph {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 .top-settings-btn {
   flex-shrink: 0;
@@ -2335,7 +2336,7 @@ html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="pi"] .terminal-q
 .cs-tok-badge {
   font-family: var(--mono);
   font-size: 11px;
-  color: var(--accent);
+  color: var(--accent-fg);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   padding: 1px 6px;
   border-radius: 999px;
@@ -3399,7 +3400,7 @@ html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="pi"] .terminal-q
   color: #0f764a;
 }
 :root[data-theme="light"] .ob-split-technical .st-link {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 
 :root[data-theme="light"] .ob-molded-instrument .mi-chassis {
@@ -3679,7 +3680,7 @@ html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="pi"] .terminal-q
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.06em;
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 .st-hero h1 {
   margin: 0;
@@ -3754,7 +3755,7 @@ html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="pi"] .terminal-q
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.06em;
-  color: var(--accent);
+  color: var(--accent-fg);
   margin-bottom: 4px;
 }
 .st-sec-head h2 {
@@ -3899,7 +3900,7 @@ html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="pi"] .terminal-q
   font-size: 14px;
 }
 .st-mode-title .glyph {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 .st-mode-info p {
   margin: 0;
@@ -4011,7 +4012,7 @@ html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="pi"] .terminal-q
 .st-tpl-head small {
   font-family: var(--mono);
   font-size: 10.5px;
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 .st-tpl-body p {
   margin: 0;
@@ -4343,7 +4344,7 @@ html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="pi"] .terminal-q
 .st-accent-pill .glyph,
 .st-prov-pill .glyph {
   margin-left: auto;
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 .st-accent-dot {
   width: 11px;
@@ -4527,7 +4528,7 @@ html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="pi"] .terminal-q
 }
 .rail-profile-btn:hover .rail-profile-gear,
 .rail-profile-btn.current .rail-profile-gear {
-  color: var(--accent);
+  color: var(--accent-fg);
   border-color: var(--accent);
   transform: rotate(30deg);
 }
@@ -4665,7 +4666,7 @@ html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="pi"] .terminal-q
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.06em;
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 .ws-hub-title h1 {
   margin: 0;
@@ -4713,7 +4714,7 @@ html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="pi"] .terminal-q
   color: var(--text);
 }
 .ws-hub-composer-head strong .glyph {
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 .ws-hub-composer-head small {
   font-family: var(--mono);
@@ -4842,7 +4843,7 @@ html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="pi"] .terminal-q
   align-items: center;
   gap: 5px;
   font-size: 12px;
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 .ws-hub-empty {
   padding: 12px 6px;
@@ -4913,7 +4914,7 @@ html[data-theme="dark"] .terminal-quick-pill[data-quick-launch="pi"] .terminal-q
   border-radius: 999px;
   background: color-mix(in srgb, var(--accent) 16%, var(--desk-well));
   border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--desk-edge));
-  color: var(--accent);
+  color: var(--accent-fg);
   font-size: 11px;
   font-weight: 600;
 }
