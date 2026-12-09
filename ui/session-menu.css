@@ -104,7 +104,7 @@
 }
 .session-tuning[hidden] { display: none; }
 .session-tuning .session-tuning-note { grid-column: 1 / -1; margin-top: 2px; }
-.session-tuning[data-state="loading"] .session-tuning-note::before { content: "Loading models… "; color: var(--accent); }
+.session-tuning[data-state="loading"] .session-tuning-note::before { content: "Loading models… "; color: var(--accent-fg); }
 
 /* Keep tall form dialogs scrollable with sticky action footers so submit buttons never clip */
 .modal:not(.reader-modal) {
@@ -321,7 +321,7 @@
   border-color: color-mix(in srgb, var(--danger) 40%, var(--desk-edge, var(--line)));
 }
 .wt-chip.is-accent {
-  color: var(--accent);
+  color: var(--accent-fg);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   border-color: color-mix(in srgb, var(--accent) 40%, var(--desk-edge, var(--line)));
 }
@@ -376,7 +376,7 @@
 .wt-file[data-status="A"] b, .wt-dialog-files code[data-status="A"] { color: var(--positive); }
 .wt-file[data-status="M"] b, .wt-dialog-files code[data-status="M"] { color: var(--amber); }
 .wt-file[data-status="D"] b, .wt-dialog-files code[data-status="D"] { color: var(--danger); }
-.wt-file[data-status="R"] b, .wt-dialog-files code[data-status="R"] { color: var(--accent); }
+.wt-file[data-status="R"] b, .wt-dialog-files code[data-status="R"] { color: var(--accent-fg); }
 .wt-file-more { font-size: 11.5px; color: var(--muted); }
 .wt-note { margin: 0; font-size: 12px; color: var(--amber); }
 

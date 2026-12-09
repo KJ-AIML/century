@@ -68,7 +68,7 @@
   border: 1px solid var(--desk-edge);
   border-radius: 7px;
   background: var(--desk-paper);
-  color: var(--desk-mark);
+  color: var(--accent-fg);
   font: 13px var(--mono, monospace);
 }
 .compose-shortcuts .shortcut-names { display: grid; min-width: 0; gap: 2px; }

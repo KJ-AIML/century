@@ -166,7 +166,7 @@
   border: 1px solid var(--line);
   border-radius: 4px;
   background: var(--inset);
-  color: var(--accent);
+  color: var(--accent-fg);
   font-size: 0.86em;
 }
 #thread .reply-quote strong { font-size: 12.5px; }

@@ -98,7 +98,7 @@
 .workboard-empty { display: grid; justify-items: center; gap: 9px; padding: 38px 15px; background: var(--desk-paper, var(--surface)); border: 1px solid var(--desk-edge, var(--line)); border-radius: 14px; box-shadow: var(--card-shadow); }
 .workboard-empty h2 { font-size: 16px; font-weight: 600; }
 @media (hover:hover) {
-  .workboard .board-card-title:hover, .workboard .board-list-row:hover, .board-member:hover strong, .board-add-members:hover { color: var(--accent); text-decoration: none; }
+  .workboard .board-card-title:hover, .workboard .board-list-row:hover, .board-member:hover strong, .board-add-members:hover { color: var(--accent-fg); text-decoration: none; }
   .workboard .work-card:hover { transform: none; border-color: var(--line-hi); }
   .board-exchange:hover, .lane-add:hover { background: var(--hover); }
   .board-request:hover { background: var(--hover); }

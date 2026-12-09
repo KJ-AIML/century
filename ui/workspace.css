@@ -32,7 +32,7 @@
 .rail .nav-item .glyph { width:15px; height:15px; color:var(--icon); }
 .rail .nav-item:hover { background:var(--desk-mist); color:var(--text); }
 .rail .nav-item.current { background:var(--selected); color:var(--text); font-weight:580; border:0; box-shadow:none; }
-.rail .nav-item.current .glyph { color:var(--accent); }
+.rail .nav-item.current .glyph { color:var(--accent-fg); }
 .rail .nav-count { margin-left:auto; min-width:18px; height:18px; padding:0 5px; border-radius:999px; background:transparent; color:var(--muted); font-size:11px; font-weight:560; }
 .rail .nav-item > span:not(.nav-count) { min-width:0; line-height:1.35; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .rail-tasks { min-width:0; margin:6px 0 12px; }
@@ -103,7 +103,7 @@
 .desk-workflow li { flex:1 0 45px; position:relative; display:grid; gap:5px; font-size:var(--type-meta); color:var(--muted); }
 .desk-workflow li i { width:9px; height:9px; border-radius:50%; border:1.5px solid var(--desk-ticks); background:var(--desk-paper); }
 .desk-workflow li:not(:last-child)::after { content:""; position:absolute; left:11px; right:2px; top:4px; height:1.5px; background:var(--desk-edge); }
-.desk-workflow li[data-current=true] { color:var(--accent); font-weight:630; }
+.desk-workflow li[data-current=true] { color:var(--accent-fg); font-weight:630; }
 .desk-workflow li[data-current=true] i { background:var(--accent); border-color:var(--accent); }
 .figure-roster { display:flex; align-items:center; gap:7px; border-top:1px solid var(--desk-edge); padding-top:7px; color:var(--muted); font-size:var(--type-label); }
 .figure-roster>span { display:flex; }.figure-roster .avatar { width:18px; height:18px; border-radius:50%; }.figure-roster .avatar+.avatar { margin-left:-3px; }

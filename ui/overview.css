@@ -117,7 +117,7 @@
 }
 .kpi-spark {
   flex: none;
-  color: var(--accent);
+  color: var(--accent-fg);
 }
 .kpi-dots {
   display: inline-flex;
@@ -322,7 +322,7 @@ html[data-motion="off"] .attention-button[data-beam][data-active] {
 @media (hover: hover) {
   .channel:hover { background: var(--desk-mist, var(--hover)); }
   .channel:hover .channel-open { color: var(--text); }
-  .origin-link:hover { color: var(--accent); text-decoration: underline; }
+  .origin-link:hover { color: var(--accent-fg); text-decoration: underline; }
   .motion-switch:hover { color: var(--text); background: var(--hover); }
   .feed-filters button:hover { color: var(--text); }
   .updates-list .activity-row:hover { background: var(--desk-mist, var(--hover)); }
