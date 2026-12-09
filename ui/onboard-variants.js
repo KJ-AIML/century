@@ -238,7 +238,8 @@ function renderSolidGlass(s, t) {
         <h1>Start a workspace</h1>
         <p>Open a local repository to coordinate Agy, Claude, Codex, OpenCode, Pi, and Grok in one shared group chat and SQLite task board.</p>
         <div class="sg-actions">
-          <button type="button" class="sg-btn sg-primary" data-act="new-workspace">${icon("folder-plus", 14)}<span>Open folder</span></button>
+          <button type="button" class="sg-btn sg-primary" data-act="open-space-create">${icon("plus", 14)}<span>Cloud Spaces</span></button>
+          <button type="button" class="sg-btn" data-act="new-workspace">${icon("folder-plus", 14)}<span>Open folder</span></button>
           <button type="button" class="sg-btn" data-act="new-project">${icon("plus", 14)}<span>New project</span></button>
           <button type="button" class="sg-btn" data-act="nav" data-view="quotas">${icon("activity", 14)}<span>${THIS_MACHINE} usage</span></button>
         </div>
@@ -281,7 +282,8 @@ function renderSplitTechnical(s, t) {
           <li><b>03</b><div><strong>Chat together in one room</strong><small>Open Group Chat to message all sessions in the project simultaneously</small></div></li>
         </ol>
         <div class="st-actions">
-          <button type="button" class="st-btn st-primary" data-act="new-workspace">${icon("folder-plus", 14)}<span>Open folder</span></button>
+          <button type="button" class="st-btn st-primary" data-act="open-space-create">${icon("plus", 14)}<span>Cloud Spaces</span></button>
+          <button type="button" class="st-btn" data-act="new-workspace">${icon("folder-plus", 14)}<span>Open folder</span></button>
           <button type="button" class="st-btn" data-act="new-project">${icon("plus", 14)}<span>New project</span></button>
         </div>
       </div>
@@ -326,7 +328,8 @@ function renderWarmPaper(s, t) {
           <h1>Start a workspace</h1>
           <p>A calm, high-contrast editorial workspace for running parallel AI coding sessions. Open any local repository to auto-install the <code>century-board</code> skill and coordinate tasks in one place.</p>
           <div class="wp-actions">
-            <button type="button" class="wp-btn wp-primary" data-act="new-workspace">${icon("folder-plus", 14)}<span>Open folder</span></button>
+            <button type="button" class="wp-btn wp-primary" data-act="open-space-create">${icon("plus", 14)}<span>Cloud Spaces</span></button>
+            <button type="button" class="wp-btn" data-act="new-workspace">${icon("folder-plus", 14)}<span>Open folder</span></button>
             <button type="button" class="wp-btn" data-act="new-project">${icon("plus", 14)}<span>New project</span></button>
             <button type="button" class="wp-btn" data-act="nav" data-view="quotas">${icon("activity", 14)}<span>${THIS_MACHINE} usage</span></button>
           </div>
@@ -369,7 +372,8 @@ function renderSignalPaper(s, t) {
           ? "เปิดโฟลเดอร์โปรเจกต์ เริ่ม Session ของ Codex, Claude หรือ Grok แล้วให้พวกเขาคุยกันในห้องแชทของงานเดียวกัน"
           : "Open a project folder, start Codex, Claude or Grok sessions, and let them work the same task in one shared chat."}</p>
         <div class="sp-actions">
-          <button type="button" class="sp-btn sp-primary" data-act="new-workspace">${th ? "เปิดโฟลเดอร์" : "Open folder"}</button>
+          <button type="button" class="sp-btn sp-primary" data-act="open-space-create">${th ? "เชื่อมต่อ Cloud Spaces" : "Cloud Spaces"}</button>
+          <button type="button" class="sp-btn" data-act="new-workspace">${th ? "เปิดโฟลเดอร์" : "Open folder"}</button>
           <button type="button" class="sp-btn" data-act="new-project">${th ? "โปรเจกต์ใหม่" : "New project"}</button>
         </div>
         ${recent}
@@ -403,7 +407,8 @@ function renderMoldedInstrument(s, t) {
           <h1>Start a workspace</h1>
           <p>High-contrast tactile surfaces with recessed telemetry wells. Open a local folder to initialize the SQLite task board and launch integrated terminals.</p>
           <div class="mi-controls">
-            <button type="button" class="mi-btn mi-primary" data-act="new-workspace">${icon("folder-plus", 14)}<span>Open folder</span></button>
+            <button type="button" class="mi-btn mi-primary" data-act="open-space-create">${icon("plus", 14)}<span>Cloud Spaces</span></button>
+            <button type="button" class="mi-btn" data-act="new-workspace">${icon("folder-plus", 14)}<span>Open folder</span></button>
             <button type="button" class="mi-btn" data-act="new-project">${icon("plus", 14)}<span>New project</span></button>
             <button type="button" class="mi-btn" data-act="nav" data-view="quotas">${icon("activity", 14)}<span>${THIS_MACHINE} usage</span></button>
           </div>
@@ -445,7 +450,8 @@ function renderMinimalList(s, t) {
         </div>
         <p>Open a folder to run Agy, Claude, Codex, OpenCode, Pi, or Grok in a shared group chat.</p>
         <div class="ml-actions">
-          <button type="button" class="button primary" data-act="new-workspace">${icon("folder-plus", 14)}Open folder</button>
+          <button type="button" class="button primary" data-act="open-space-create">${icon("plus", 14)}Cloud Spaces</button>
+          <button type="button" class="button" data-act="new-workspace">${icon("folder-plus", 14)}Open folder</button>
           <button type="button" class="button" data-act="new-project">${icon("plus", 14)}New project</button>
           <button type="button" class="button" data-act="nav" data-view="quotas">${icon("activity", 14)}${THIS_MACHINE} usage</button>
         </div>
@@ -488,7 +494,8 @@ function renderCarbonStudio(s, t) {
     <h1>Start a workspace</h1>
     <p>Open a local folder to coordinate Agy, Claude, Codex, OpenCode, Pi, and Grok around shared group chats, task cards, and your local plan quotas.</p>
     <div class="empty-desk-actions">
-      <button type="button" class="button primary" data-act="new-workspace">${icon("folder-plus", 15)}Open folder</button>
+      <button type="button" class="button primary" data-act="open-space-create">${icon("plus", 15)}Cloud Spaces</button>
+      <button type="button" class="button" data-act="new-workspace">${icon("folder-plus", 15)}Open folder</button>
       <button type="button" class="button" data-act="new-project">${icon("plus", 15)}New project</button>
       <button type="button" class="button" data-act="nav" data-view="quotas">${icon("activity", 15)}${THIS_MACHINE} usage</button>
     </div>

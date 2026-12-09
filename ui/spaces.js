@@ -382,11 +382,36 @@ export function renderSpaceDialog(s) {
   if (d.type === "space-create") {
     const relay = s.data.teamRelay || {};
     const ready = Boolean(relay.url && relay.hasSecret);
+    const existing = s.spacesList || [];
     return `<div class="modal-inner" data-dialog="space-create">
-      ${head(th ? "สร้าง Space ใหม่ (สไตล์ Discord / Slack)" : "Create a New Space")}
-      ${!ready ? `<p class="form-hint">${esc(th ? "ตั้งค่า Cloudflare Relay URL และ RELAY_SECRET ใน Settings → 05 / Cloud Relay ก่อนสร้าง Space" : "Configure your Cloudflare Relay URL and RELAY_SECRET in Settings → 05 / Cloud Relay first.")}</p>
-        <div class="modal-foot">${btn(th ? "ไปที่ Settings" : "Open Settings", "nav", { view: "settings", cls: "button primary" })}</div>` : `
-        <p class="form-hint">${esc(th ? "Space หนึ่งแห่งจะมีห้อง #general, #dev-macos-win, #task-board, #issues, #share-resources และ Starter Kit ./xxx-ws/ พร้อมให้ทุกเครื่องมา Onboard" : "Each Space comes with #general, #dev-macos-win, #task-board, #issues, #share-resources, and a ./xxx-ws/ Starter Kit for onboarding any Mac or Windows PC.")}</p>
+      ${head(ready ? (th ? "สร้างหรือเปิด Space (Discord / Slack)" : "Create or Open a Space") : (th ? "เชื่อมต่อ Cloudflare Cloud Space" : "Connect Private Cloud Space"))}
+      ${!ready ? `
+        <p class="form-hint">${esc(th ? "ใส่ Cloudflare Relay URL และ RELAY_SECRET ครั้งเดียว — แอปจะดึง Space และห้องทั้งหมดของคุณขึ้นมาในแถบซ้ายทันที" : "Enter your Cloudflare Relay URL and RELAY_SECRET once — Century will load your Spaces and channels immediately.")}</p>
+        <form class="form-grid" data-form="team-relay-config">
+          <label class="field"><span>${esc(th ? "Cloud Relay URL" : "Cloud Relay URL")}</span>
+            <input name="url" type="url" required autofocus autocomplete="off" placeholder="https://century-relay.your-name.workers.dev" value="${esc(relay.url || "")}" /></label>
+          <label class="field"><span>${esc(th ? "Relay Access Secret (RELAY_SECRET)" : "Relay Access Secret (RELAY_SECRET)")}</span>
+            <input name="secret" type="password" required autocomplete="off" placeholder="Enter your RELAY_SECRET" /></label>
+          <div class="modal-foot">
+            ${btn("Cancel", "close-modal", { cls: "button" })}
+            <button type="submit" class="button primary">${esc(th ? "เชื่อมต่อและโหลด Spaces" : "Connect & load Spaces")}</button>
+          </div>
+        </form>
+      ` : `
+        ${existing.length ? `
+          <div class="so-card" style="margin-bottom:12px;">
+            <strong>${esc(th ? "Spaces บน Relay ของคุณ" : "Your Spaces on this Relay")}</strong>
+            ${existing
+              .map(
+                (sp) => `<div class="so-tool-row">
+                  <span><strong>${esc(sp.name)}</strong> <span class="muted">· ${sp.channelCount || 0} channels</span></span>
+                  ${btn(th ? "เปิด Space" : "Open", "select-space", { id: sp.id, cls: "button compact primary" })}
+                </div>`,
+              )
+              .join("")}
+          </div>
+        ` : ""}
+        <p class="form-hint">${esc(th ? "สร้าง Space ใหม่พร้อมห้อง #general, #dev-macos-win, #task-board, #issues, #share-resources และ Starter Kit ./xxx-ws/" : "Create a new Space with #general, #dev-macos-win, #task-board, #issues, #share-resources, and a ./xxx-ws/ Starter Kit.")}</p>
         <form class="form-grid" data-form="space-create">
           <label class="field"><span>${esc(th ? "ชื่อ Space" : "Space name")}</span>
             <input name="name" required autofocus autocomplete="off" placeholder="e.g. Century Jang" /></label>

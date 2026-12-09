@@ -113,8 +113,8 @@ const state = {
   showOnboarding: true,
   spacesList: [],
   spacesLoadedFor: "",
-  activeSpaceId: "",
-  activeSpaceChannelId: "",
+  activeSpaceId: saved.activeSpaceId || "",
+  activeSpaceChannelId: saved.activeSpaceChannelId || "",
   spaceDetail: null,
   spaceSelectedFile: "",
 };
@@ -176,6 +176,8 @@ function saveView() {
       "century-desk-view",
       JSON.stringify({
         workspaceId: state.workspaceId,
+        activeSpaceId: state.activeSpaceId,
+        activeSpaceChannelId: state.activeSpaceChannelId,
         view: state.view,
         deskTarget: state.deskTarget,
         deskMode: state.deskMode, chapter:state.chapter, layoutPreset:state.layoutPreset, paneSizes:state.paneSizes,
@@ -627,6 +629,24 @@ async function loadSpacesList({ force = false } = {}) {
     .then((res) => {
       state.spacesList = Array.isArray(res?.spaces) ? res.spaces : [];
       state.spacesLoadedFor = key;
+      const savedStillValid =
+        state.activeSpaceId && state.spacesList.some((sp) => sp.id === state.activeSpaceId);
+      if (savedStillValid && !state.spaceDetail) {
+        loadSpaceDetail(state.activeSpaceId, { keepChannel: true }).catch(() => {});
+      } else if (
+        !state.activeSpaceId &&
+        state.spacesList.length > 0 &&
+        !state.workspaceId &&
+        state.view === "desk" &&
+        !state.taskId
+      ) {
+        openSpace(state.spacesList[0].id).catch(() => {});
+        return;
+      } else if (state.activeSpaceId && !savedStillValid) {
+        state.activeSpaceId = "";
+        state.activeSpaceChannelId = "";
+        saveView();
+      }
       paint();
     })
     .finally(() => {
@@ -636,9 +656,11 @@ async function loadSpacesList({ force = false } = {}) {
 }
 async function openSpace(spaceId) {
   if (!spaceId) return;
+  closeModal();
   state.activeSpaceId = spaceId;
   state.spaceDetail = null;
   state.view = "space";
+  saveView();
   closeSheet();
   paint();
   await loadSpaceDetail(spaceId);
@@ -664,6 +686,7 @@ function selectSpaceChannel(channelId) {
   const ch = (detail?.channels || []).find((c) => c.id === channelId);
   if (!ch) return;
   state.activeSpaceChannelId = ch.id;
+  saveView();
   if (ch.kind === "chat") {
     const localBinding = (detail.localChannels || []).find((row) => row.channelId === ch.id);
     if (localBinding?.localTaskId && (state.data.tasks || []).some((t) => t.id === localBinding.localTaskId)) {
@@ -1522,6 +1545,7 @@ async function act(button) {
     if (action === "select-local-studio") {
       state.activeSpaceId = "";
       state.activeSpaceChannelId = "";
+      saveView();
       if (state.view === "space") state.view = "desk";
       paint();
       return;
@@ -1916,11 +1940,21 @@ document.addEventListener("submit", (e) => {
           ...(secret ? { secret } : {}),
           verify: true,
         });
+        const fromSpaceCreate = state.dialog?.type === "space-create";
         if (state.dialog?.type === "members") state.dialog.relayConfigOpen = false;
         state.spacesLoadedFor = "";
         await refresh();
         await loadSpacesList({ force: true }).catch(() => {});
-        if (state.dialog?.type === "members") paintDialog();
+        if (fromSpaceCreate) {
+          if ((state.spacesList || []).length > 0) {
+            await openSpace(state.spacesList[0].id);
+            announce(`Connected to Cloud Relay — opened Space "${state.spacesList[0].name}".`);
+            return;
+          }
+          paintDialog();
+        } else if (state.dialog?.type === "members") {
+          paintDialog();
+        }
         if (res?.health && res.health.configured === false) {
           announce("Relay reached, but RELAY_SECRET is not set on Cloudflare yet.");
         } else {
