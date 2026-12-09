@@ -120,7 +120,7 @@ async function prepare(peer,folder,role,provider) {
     ";f.elements.path.value="+JSON.stringify(folder.replaceAll("\\","/"))+
     ";for(const e of [f.elements.name,f.elements.path])e.dispatchEvent(new Event('input',{bubbles:true}));f.requestSubmit();return true})()");
   const project=await until(async()=>(await peer.invoke("snapshot")).workspaces.find(w=>w.name===projectName),"create "+projectName);
-  await until(()=>peer.value("!document.querySelector('#modal').open && !!document.querySelector('.ws-hub-head')"),"activate project");
+  await until(()=>peer.value("!document.querySelector('#modal').open && !!document.querySelector('.hm-head')"),"activate project");
   const actor=await peer.invoke("session.create",{workspaceId:project.id,provider,mode:"linked",name:role,locator:"Local QA teammate "+role});
   await until(()=>peer.value("!!document.querySelector('.rail [data-act=session][data-id="+JSON.stringify(actor.id)+"]')"),peer.label+" real local session in roster");
   await peer.act("open-group-chat",{id:project.id});
