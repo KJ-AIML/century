@@ -1,0 +1,116 @@
+/* Century design tokens, layer 1: primitives (raw scales). Nothing outside ui/tokens/ should
+   reference these directly; use the semantic roles in semantic.css. Colour values are exactly
+   today's palette.css values (docs/design-system/01-decisions-v0.md, PR 2: no visual change).
+   Names: --c-<family>-<HSL lightness>[-a<alpha %>]. */
+:root {
+  --c-amber-92: #fef5d8;
+  --c-black-a14: oklch(0 0 0 / 0.14);
+  --c-black-a45: rgba(0, 0, 0, 0.45);
+  --c-black-a48: rgba(0, 0, 0, 0.48);
+  --c-black-a52: rgba(0, 0, 0, 0.52);
+  --c-black-a68: rgba(0, 0, 0, 0.68);
+  --c-orange-37: #b45309;
+  --c-orange-40: #b84712;
+  --c-orange-44: #d97706;
+  --c-orange-48: #d45d22;
+  --c-orange-48-a38: rgba(212, 93, 34, 0.38);
+  --c-orange-56: #fbbf24;
+  --c-orange-61: #ff8c38;
+  --c-orange-61-a09: rgba(255, 152, 56, 0.09);
+  --c-orange-61-a16: rgba(251, 146, 60, 0.16);
+  --c-orange-61-a16-b: rgba(255, 152, 56, 0.16);
+  --c-orange-61-a17: rgba(255, 140, 56, 0.17);
+  --c-orange-61-a35: rgba(255, 152, 56, 0.35);
+  --c-orange-61-a55: rgba(255, 140, 56, 0.55);
+  --c-orange-61-b: #fb923c;
+  --c-orange-61-c: #ff9838;
+  --c-orange-69: #e5c77b;
+  --c-orange-72: #ffb370;
+  --c-red-51: #dc2626;
+  --c-red-71: #f87171;
+  --c-red-71-a16: rgba(248, 113, 113, 0.16);
+  --c-red-71-a36: rgba(248, 113, 113, 0.36);
+  --c-red-82: #fca5a5;
+  --c-sky-39: #0284c7;
+  --c-sky-60: #38bdf8;
+  --c-slate-11: #171b23;
+  --c-slate-11-a07: rgba(15, 23, 42, 0.07);
+  --c-slate-11-a08: rgba(15, 23, 42, 0.08);
+  --c-slate-11-a10: rgba(15, 23, 42, 0.1);
+  --c-slate-11-a16: rgba(15, 23, 42, 0.16);
+  --c-slate-11-a42: rgba(15, 23, 42, 0.42);
+  --c-slate-13: #1a1f29;
+  --c-slate-14: #1d222c;
+  --c-slate-17: #252934;
+  --c-slate-18: #252b38;
+  --c-slate-18-b: #242a37;
+  --c-slate-22: #2e3440;
+  --c-slate-27: #384152;
+  --c-slate-3-a72: rgba(4, 6, 10, 0.72);
+  --c-slate-33: #475061;
+  --c-slate-37: #525b6c;
+  --c-slate-6: #0d0f13;
+  --c-slate-66: #9ba5b7;
+  --c-slate-72: #aab4c6;
+  --c-slate-8: #111318;
+  --c-slate-8-a06: rgba(17, 19, 24, 0.06);
+  --c-slate-8-a09: rgba(17, 19, 24, 0.09);
+  --c-slate-8-a24: rgba(17, 19, 24, 0.24);
+  --c-slate-82: #cbd0d8;
+  --c-slate-89: #dce2ec;
+  --c-slate-9: #12151b;
+  --c-slate-9-b: #12151c;
+  --c-slate-9-c: #14161c;
+  --c-slate-91: #e2e8f0;
+  --c-slate-93: #e3f5ec;
+  --c-slate-98: #f8fafc;
+  --c-stone-61: #a6a193;
+  --c-stone-69: #b8b3a6;
+  --c-stone-75: #c8c4b8;
+  --c-stone-81: #d5d2c8;
+  --c-stone-86: #e2dfd7;
+  --c-stone-88: #e6e4dd;
+  --c-stone-89: #e8e6df;
+  --c-stone-91: #eceae3;
+  --c-stone-93: #fcece0;
+  --c-stone-95: #f4f3ee;
+  --c-stone-95-b: #fdf1e6;
+  --c-stone-97: #fdfaf0;
+  --c-stone-97-b: #fef2f2;
+  --c-teal-26: #0f764a;
+  --c-teal-50: #2dd4bf;
+  --c-teal-50-a15: rgba(45, 212, 191, 0.15);
+  --c-teal-50-a34: rgba(45, 212, 191, 0.34);
+  --c-teal-52: #34d399;
+  --c-teal-52-a16: rgba(52, 211, 153, 0.16);
+  --c-teal-67: #6ee7b7;
+  --c-teal-76: #a7dfc3;
+  --c-white: #ffffff;
+  --c-white-a04: rgba(255, 255, 255, 0.045);
+  --c-white-a08: rgba(255, 255, 255, 0.075);
+  --c-white-a08-b: rgba(255, 255, 255, 0.08);
+  --c-white-a09: rgba(255, 255, 255, 0.09);
+  --c-white-a10: rgba(255, 255, 255, 0.1);
+  --c-white-a11: rgba(255, 255, 255, 0.11);
+  --c-white-a12: rgba(255, 255, 255, 0.12);
+  --c-white-a15: rgba(255, 255, 255, 0.15);
+  --c-white-a21: rgba(255, 255, 255, 0.21);
+  --c-white-a22: rgba(255, 255, 255, 0.22);
+  --c-white-a26: rgba(255, 255, 255, 0.26);
+
+  /* Type scale (decisions: 8 steps, 3 weights). Not used by components yet. */
+  --text-11: 11px; --text-12: 12px; --text-13: 13px; --text-14: 14px;
+  --text-16: 16px; --text-20: 20px; --text-24: 24px; --text-32: 32px;
+  --weight-400: 400; --weight-500: 500; --weight-600: 600;
+
+  /* Space scale (4-px base). Not used by components yet. */
+  --space-2: 2px; --space-4: 4px; --space-6: 6px; --space-8: 8px; --space-12: 12px; --space-16: 16px;
+  --space-20: 20px; --space-24: 24px; --space-32: 32px; --space-40: 40px; --space-48: 48px; --space-64: 64px;
+
+  /* Radii. Numeric names on purpose: styles.css references an undefined --radius-sm and must keep its fallback. */
+  --radius-4: 4px; --radius-6: 6px; --radius-8: 8px; --radius-12: 12px; --radius-16: 16px; --radius-full: 999px;
+
+  /* Motion */
+  --ease-standard-curve: cubic-bezier(0.2, 0, 0, 1);
+  --dur-120: 120ms; --dur-160: 160ms; --dur-240: 240ms;
+}
