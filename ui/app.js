@@ -1755,7 +1755,7 @@ async function act(button) {
     }
     if (action === "so-pick-base") {
       if (state.dialog?.type !== "space-onboard") return;
-      const picked = await invoke("desktop.pickFolder");
+      const picked = await invoke("workspace.pick");
       if (picked) {
         state.dialog.customBase = picked;
         state.dialog.pathMode = "custom";

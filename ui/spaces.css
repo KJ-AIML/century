@@ -750,6 +750,8 @@ dialog.modal.space-wizard-modal {
   background: var(--surface);
   padding: 12px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 10px;
 }
 
@@ -856,12 +858,24 @@ dialog.modal.space-wizard-modal {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  min-width: 0;
   gap: 8px;
   padding: 7px 9px;
   border-radius: 7px;
   border: 1px solid var(--line);
   background: var(--bg);
   font-size: 12px;
+}
+
+.so-summary .so-tool-row > :first-child {
+  flex: none;
+}
+.so-summary .so-tool-row > :last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
 }
 
 .so-foot-between {

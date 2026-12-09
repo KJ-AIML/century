@@ -707,10 +707,10 @@ function renderOnboardingWizardDialog(s, d, th, head) {
         </label>
       </div>
 
-      <div class="so-card">
+      <div class="so-card so-summary">
         <strong>${esc(th ? "สรุปก่อนสร้าง Workspace" : "Onboarding Summary")}</strong>
         <div class="so-tool-row"><span class="muted">Space</span><strong>${esc(sp.name)}</strong></div>
-        <div class="so-tool-row"><span class="muted">Workspace</span><span class="mono ellip">${esc(fullTarget)}</span></div>
+        <div class="so-tool-row"><span class="muted">Workspace</span><span class="mono ellip" title="${esc(fullTarget)}">${esc(fullTarget)}</span></div>
         <div class="so-tool-row"><span class="muted">Folders</span><span class="mono">${Object.entries(folders).filter(([, v]) => v !== false).map(([k]) => k + "/").join(", ")}</span></div>
         <div class="so-tool-row"><span class="muted">Chat Channels</span><span>${chatChannels.filter((c) => selectedChs[c.id] !== false).length} / ${chatChannels.length}</span></div>
         <div class="so-tool-row"><span class="muted">Agent</span><strong>${esc(d.agentMode === "existing" ? (pickedExisting?.name || "—") : `${d.agentName || "Agent"} (${d.provider || "Codex"})`)}</strong></div>
