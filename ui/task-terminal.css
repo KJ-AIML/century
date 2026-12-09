@@ -1,71 +1,294 @@
+/* Rework R9, the Terminal (design: century-brand/app-redesign COMPONENTS.md "Terminal", "Tabs",
+   "Empty state"; IA.md §2 Terminal, §3 ⌃` and ← →; renders terminal-*, task-term-*).
+   One #terminal-dock for two places, set by task-terminal.js on .frame[data-term]:
+     view  : the Terminal view, the whole main column (tabs row 44, quick bar 36, screen);
+     panel : under a task conversation, as wide as the conversation column, 42 % high.
+   The terminal is graphite in every theme (--bg-term). Tokens only; the ANSI colours below are
+   terminal tokens built from the palette primitives. */
+
+:root {
+  --term-bg: var(--bg-term);
+  --term-fg: var(--c-onyx-93);
+  --term-muted: var(--c-onyx-57);
+  --term-line: var(--c-onyx-15);
+  --term-cursor: var(--accent);
+  --term-selection: var(--c-white-a22);
+  --term-black: var(--c-onyx-19);
+  --term-red: var(--c-rose-70);
+  --term-green: var(--c-jade-42);
+  --term-yellow: var(--c-saffron-57);
+  --term-blue: var(--c-sky-65);
+  --term-white: var(--c-onyx-84);
+  --term-bright-black: var(--c-onyx-57);
+  --term-bright-red: var(--c-red-82);
+  --term-bright-green: var(--c-jade-74);
+  --term-bright-yellow: var(--c-saffron-68);
+  --term-bright-blue: var(--c-sky-81);
+  --term-bright-white: var(--c-white);
+}
+:root[data-theme="graphite"] {
+  --term-fg: var(--c-graphite-91);
+  --term-muted: var(--c-graphite-56);
+  --term-line: var(--c-graphite-21);
+  --term-black: var(--c-graphite-31);
+  --term-white: var(--c-graphite-81);
+  --term-bright-black: var(--c-graphite-56);
+}
+/* Light keeps a graphite terminal, so its ink stays light; the coral cursor is the dark-theme one. */
+:root[data-theme="light"] {
+  --term-fg: var(--c-graphite-91);
+  --term-muted: var(--c-graphite-59);
+  --term-line: var(--c-graphite-21);
+  --term-cursor: var(--c-coral-63);
+  --term-black: var(--c-graphite-31);
+  --term-white: var(--c-graphite-81);
+  --term-bright-black: var(--c-graphite-59);
+}
+
+/* ---------- placement in the main column ---------- */
+#app-shell > .frame { position: relative; }
+#app-shell > .frame[data-term="view"] > #page,
+#app-shell > .frame[data-term="view"] > #sheet { display: none; }
+#app-shell > .frame[data-term="panel"] #sheet .live-desk.conv .desk-reading { padding-bottom: var(--term-panel-h, 0px); }
+
 .terminal-dock {
-  position: fixed;
-  inset: auto 14px 14px auto;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
   margin: 0;
   padding: 0;
-  width: min(1040px, calc(100vw - 34px));
-  height: min(570px, 67vh);
+  width: auto;
+  height: auto;
   max-width: none;
   max-height: none;
-  border: 1px solid var(--line-hi);
-  border-radius: 13px;
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: 0 18px 60px var(--elevation);
-  font-family: var(--display);
+  border: 0;
+  border-radius: 0;
+  background: var(--bg-canvas);
+  color: var(--fg-default);
+  box-shadow: none;
+  font: 13px/1.4 var(--sans, inherit);
 }
-.terminal-dock[open] { display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); }
-.terminal-dock::backdrop { background: color-mix(in srgb, var(--scrim) 58%, transparent); }
-.terminal-header, .terminal-actions, .terminal-identity { display: flex; align-items: center; }
-.terminal-header { min-width: 0; justify-content: space-between; gap: 16px; padding: 11px 14px; }
-.terminal-identity { min-width: 0; gap: 10px; }
-.terminal-identity strong { font-size: 15px; font-weight: 600; }
-.terminal-context { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
-.terminal-actions { flex: none; gap: 7px; }
-.terminal-status { max-width: 26ch; overflow-wrap: anywhere; color: var(--muted); font-size: 11px; line-height: 1.3; }
-.terminal-dock[data-terminal-state=running] .terminal-status { color: var(--positive); }
-.terminal-dock[data-terminal-state=failed] .terminal-status { color: var(--danger); }
-.terminal-control, .terminal-restore {
-  border: 1px solid var(--line);
+.terminal-dock[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.terminal-dock[data-mode="panel"] {
+  inset: auto var(--term-right, 0px) 0 0;
+  height: var(--term-panel-h, 42%);
+  border-top: 1px solid var(--border-subtle);
+}
+#terminal-dock [hidden] { display: none; }
+
+/* ---------- header: tabs + new shell + status + actions ---------- */
+.terminal-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+}
+.terminal-dock[data-mode="panel"] .terminal-header { height: 36px; padding-left: 8px; }
+.terminal-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 4px; /* room for the focus ring inside the scroller */
+  margin-left: -4px;
+}
+.terminal-tabs::-webkit-scrollbar { display: none; }
+.terminal-actions { display: flex; align-items: center; gap: 4px; flex: none; margin-left: auto; padding-left: 8px; }
+
+.terminal-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
   border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  font: 500 12px/1.4 var(--display);
-  padding: 6px 10px;
+  background: transparent;
+  color: var(--fg-soft);
+  font: 500 13px/1 var(--sans, inherit);
+  white-space: nowrap;
   cursor: pointer;
 }
-.terminal-control:hover, .terminal-restore:hover { background: var(--hover); }
-.terminal-control:focus-visible, .terminal-restore:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.terminal-control:disabled { opacity: .5; cursor: default; }
-.terminal-tabs { display: flex; overflow-x: auto; gap: 5px; padding: 6px 10px; border-block: 1px solid var(--line); background: var(--rail); }
-.terminal-tabs button { flex: none; max-width: min(32ch, 50%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.terminal-tabs [aria-selected=true] { color: var(--text); border-color: var(--line-hi); background: var(--selected); }
-.terminal-screens { overflow: hidden; min-width: 0; min-height: 0; position: relative; padding: 10px 9px 9px 12px; background: var(--inset); }
-.terminal-screen { height: 100%; width: 100%; min-height: 0; min-width: 0; }
-.terminal-screen .xterm { height: 100%; }
-.terminal-dock [hidden], .terminal-restore[hidden] { display: none; }
-.terminal-restore { position: fixed; bottom: 16px; right: 24px; z-index: 15; box-shadow: 0 3px 12px var(--elevation); max-width: 35ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.terminal-restore[data-signal="attention"] { border-color: var(--amber); color: var(--amber); font-weight: 600; }
-.terminal-restore[data-signal="unread"]::before,
-.terminal-tabs button[data-signal="unread"]::after,
-.terminal-tabs button[data-signal="attention"]::after,
-.terminal-tabs button[data-signal="working"]::after {
-  content: "";
-  display: inline-block;
-  width: 7px;
-  height: 7px;
+.terminal-control:hover:enabled { background: var(--bg-hover); color: var(--fg-default); }
+.terminal-control:focus-visible,
+.terminal-quick-pill:focus-visible,
+.terminal-icon:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--focus-ring); }
+.terminal-control:disabled { opacity: .4; cursor: default; }
+.terminal-dock[data-mode="panel"] .terminal-control { height: 24px; font-size: 12px; }
+
+.terminal-tab { flex: none; max-width: 32ch; padding: 0 10px; box-shadow: inset 0 0 0 1px transparent; }
+.terminal-tab[aria-selected="true"] { background: var(--bg-selected); color: var(--fg-default); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.terminal-tab:focus-visible { box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--focus-ring); }
+.terminal-tab[aria-selected="true"]:focus-visible { box-shadow: inset 0 0 0 1px var(--border-strong), 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--focus-ring); }
+.terminal-tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.terminal-tab-note { display: none; color: var(--warn-fg); }
+.terminal-tab-note::before { content: "· "; }
+.terminal-dock[data-mode="panel"] .terminal-tab[aria-selected="true"] .terminal-tab-note:not(:empty) { display: inline; }
+.terminal-tab[data-signal="working"] .terminal-tab-note { color: var(--ok-fg); }
+.terminal-tab[data-signal="unread"] .terminal-tab-note { color: var(--info); }
+.terminal-dock[data-mode="panel"] .terminal-tab[aria-selected="true"][data-signal="attention"] { color: var(--warn-fg); }
+
+/* Signal dot before the name: idle ring, working jade, attention saffron, unread info, ended grey. */
+.terminal-tab-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
   border-radius: 999px;
-  vertical-align: middle;
+  box-shadow: inset 0 0 0 1.5px var(--fg-faint);
 }
-.terminal-restore[data-signal="unread"]::before { margin-right: 7px; background: var(--accent); }
-.terminal-tabs button[data-signal="unread"]::after { margin-left: 7px; background: var(--accent); }
-.terminal-tabs button[data-signal="attention"]::after { margin-left: 7px; background: var(--amber); }
-.terminal-tabs button[data-signal="working"]::after { margin-left: 7px; background: var(--positive); }
+.terminal-tab[data-signal="working"] .terminal-tab-dot { background: var(--ok-fg); box-shadow: none; }
+.terminal-tab[data-signal="attention"] .terminal-tab-dot { background: var(--warn-fg); box-shadow: none; }
+.terminal-tab[data-signal="unread"] .terminal-tab-dot { background: var(--info); box-shadow: none; }
+.terminal-tab[data-state="ended"] .terminal-tab-dot { background: var(--fg-faint); box-shadow: none; }
+
+.terminal-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-icon);
+  cursor: pointer;
+}
+.terminal-icon:hover { background: var(--bg-hover); color: var(--fg-default); }
+.terminal-dock[data-mode="panel"] .terminal-icon { width: 24px; height: 24px; }
+.terminal-dock[data-mode="view"] [data-terminal-action="expand"],
+.terminal-dock[data-mode="panel"] .terminal-new { display: none; }
+
+.terminal-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 32ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-right: 4px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.terminal-status:empty { display: none; }
+.terminal-status::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 999px; background: var(--fg-faint); }
+.terminal-status[data-tone="ok"]::before { background: var(--ok-fg); }
+.terminal-status[data-tone="warn"] { color: var(--warn-fg); }
+.terminal-status[data-tone="warn"]::before { background: var(--warn-fg); }
+.terminal-status[data-tone="info"]::before { background: var(--info); }
+.terminal-status[data-tone="danger"] { color: var(--danger-fg); }
+.terminal-status[data-tone="danger"]::before { background: var(--danger-fg); }
+.terminal-end:enabled { color: var(--danger-fg); }
+.terminal-end:hover:enabled { color: var(--danger-fg); }
+.terminal-dock[data-terminal-state="exited"] .terminal-end,
+.terminal-dock[data-terminal-state="failed"] .terminal-end { color: var(--fg-soft); }
+
+/* ---------- quick bar (view only): provider launchers + board commands ---------- */
+.terminal-quick-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 36px;
+  min-width: 0;
+  padding: 0 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+.terminal-quick-bar::-webkit-scrollbar { display: none; }
+.terminal-quick-bar > * { flex: none; }
+.terminal-dock[data-mode="panel"] .terminal-quick-bar { display: none; }
+.terminal-quick-label { margin-right: 4px; color: var(--fg-muted); font-size: 12px; user-select: none; -webkit-user-select: none; }
+.terminal-quick-sep { width: 1px; height: 16px; margin: 0 8px; background: var(--border-strong); }
+.terminal-quick-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-soft);
+  font: 12.5px/1 var(--mono);
+  cursor: pointer;
+}
+.terminal-quick-pill.board-cmd { font-family: var(--sans, inherit); font-size: 12.5px; color: var(--fg-default); }
+.terminal-quick-pill:hover:enabled { background: var(--bg-hover); color: var(--fg-default); }
+.terminal-quick-pill:disabled { opacity: .4; cursor: default; }
+.terminal-quick-logo { width: 14px; height: 14px; object-fit: contain; flex: none; }
+/* Provider marks with #111 ink read on the dark themes. */
+html:not([data-theme="light"]) .terminal-quick-pill[data-quick-launch="codex"] .terminal-quick-logo,
+html:not([data-theme="light"]) .terminal-quick-pill[data-quick-launch="grok"] .terminal-quick-logo,
+html:not([data-theme="light"]) .terminal-quick-pill[data-quick-launch="pi"] .terminal-quick-logo,
+html:not([data-theme="light"]) .terminal-quick-pill[data-quick-launch="opencode"] .terminal-quick-logo {
+  filter: brightness(0) invert(0.92);
+}
+
+/* ---------- screen: mono 13 px, xterm owns the cell metrics ---------- */
+.terminal-screens {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 12px 8px 8px 16px;
+  background: var(--term-bg);
+}
+.terminal-dock[data-mode="panel"] .terminal-screens { padding: 8px 8px 6px 16px; }
+.terminal-screen { width: 100%; height: 100%; min-width: 0; min-height: 0; }
+.terminal-screen .xterm { height: 100%; }
+/* xterm.css paints the viewport #000 under the last partial row; match the terminal instead. */
+.terminal-screen .xterm .xterm-viewport { background-color: var(--term-bg); scrollbar-width: thin; scrollbar-color: var(--term-black) transparent; }
+
+/* ---------- exited / failed banner with Start new shell ---------- */
+.terminal-exit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 8px 6px 16px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--fg-soft);
+  font-size: 12.5px;
+}
+.terminal-exit > .glyph { flex: none; color: var(--fg-muted); }
+/* Info mark for an exit, alert mark for a failure or an error. */
+.terminal-exit > .glyph:not(.terminal-exit-info) { display: none; color: var(--danger-fg); }
+.terminal-dock:is([data-terminal-state="failed"], [data-terminal-error]) .terminal-exit > .glyph:not(.terminal-exit-info) { display: block; }
+.terminal-dock:is([data-terminal-state="failed"], [data-terminal-error]) .terminal-exit > .terminal-exit-info { display: none; }
+.terminal-exit-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.terminal-restart.terminal-control { flex: none; height: 28px; background: var(--primary-bg); color: var(--fg-on-primary); }
+.terminal-restart.terminal-control:hover:enabled { background: var(--primary-bg-hover); color: var(--fg-on-primary); }
+
+/* ---------- the Terminal view's empty state (#page) ---------- */
+#page .tv-page { display: grid; place-items: center; min-height: 100%; }
+#page .tv-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 48px 24px; text-align: center; }
+#page .tv-glyphbox {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--bg-inset);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+  color: var(--fg-soft);
+}
+#page .tv-empty h2 { margin: 4px 0 0; color: var(--fg-default); font-size: 14px; font-weight: 600; letter-spacing: 0; }
+#page .tv-empty p { max-width: 360px; margin: 0; color: var(--fg-muted); font-size: 12.5px; }
+#page .tv-empty-acts { display: flex; gap: 8px; margin-top: 8px; }
+#page .tv-empty .button { gap: 6px; height: 28px; min-height: 0; padding: 0 10px; border-radius: 6px; font-size: 12.5px; }
+
 @media (max-width: 900px) {
-  .terminal-dock { inset: auto 7px 7px; width: auto; height: 69vh; }
-  .terminal-context { max-width: 34ch; }
-}
-@media (max-width: 630px) {
-  .terminal-header { flex-wrap: wrap; gap: 5px; padding: 8px 9px; }
-  .terminal-actions { flex-wrap: wrap; }
+  .terminal-header { padding-left: 8px; }
+  .terminal-tab { max-width: 22ch; }
+  .terminal-status { max-width: 16ch; }
 }

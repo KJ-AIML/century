@@ -97,6 +97,8 @@ const views = [
   ].map(([name, click, wait]) => ({ name, kind: "space", widths: [1360, 840], view: space("c-board"), steps: [{ click }, { wait }] })),
   // R5 board: one component for Local and Space; drag between columns, keyboard move, undo, states.
   ...boardViews(),
+  // R9 terminal: the Terminal view and the in-task panel, with a fake PTY (fixtures.mjs TERM_OUT).
+  ...terminalViews(),
   // R10 Insights (Quotas / Costs / Tokens, quota chip + popover) and Settings pages.
   ...insightsSettingsViews(),
   // R8 Home, Needs you, Sessions (rich fixture: fixtures.mjs richSnapshot).
@@ -125,6 +127,35 @@ const views = [
     ].map(([name, view, steps, keepFocus, widths]) => ({ name, kind: view.view === "space" ? "space" : "local", view, steps, keepFocus: Boolean(keepFocus), ...(widths ? { widths } : {}) }));
   })(),
 ];
+
+function terminalViews() {
+  const local = { view: "desk", workspaceId: "ws1" };
+  const task = [{ click: '.rail [data-act="task"][data-id="t2"]' }, { wait: "#sheet[open] #thread .chat-message" }];
+  const panel = [...task, { click: '#sheet .conv-acts [data-act="task-terminal"][data-id="t2"]' }, { wait: '#terminal-dock[open][data-mode="panel"][data-terminal-state="running"] .xterm-rows' }];
+  const t = (name, steps, extra = {}) => ({ name, kind: "local", view: local, steps, termMode: "attention", ...extra });
+  const nav = [{ click: '#nav [data-act="sidebar-terminal"]' }, { wait: '#terminal-dock[open][data-mode="view"][data-terminal-state="running"] .xterm-rows' }];
+  return [
+    // Terminal view from the sidebar row: a shell for the project (no terminal open yet).
+    t("terminal", nav),
+    // Two tabs: the task's terminal (needs input) opened from the task, expanded, plus a new shell.
+    t("terminal-tabs", [...panel, { click: '#terminal-dock [data-terminal-action="expand"]' }, { wait: '#terminal-dock[data-mode="view"]' },
+      { click: "#terminal-dock .terminal-new" }, { wait: '#terminal-dock [role="tab"][data-terminal-task="ws:ws1"][aria-selected="true"]' },
+      { click: '#terminal-dock [role="tab"][data-terminal-task="t2"]' }, { wait: '#terminal-dock[data-terminal-task="t2"] .terminal-screen:not([hidden]) .xterm-rows' }]),
+    t("terminal-exited", [...task, { click: '#sheet .conv-acts [data-act="task-terminal"][data-id="t2"]' }, { wait: '#terminal-dock[data-terminal-state="exited"] .terminal-exit:not([hidden])' }, { click: '#terminal-dock [data-terminal-action="expand"]' }, { wait: '#terminal-dock[data-mode="view"]' }], { termMode: "exited", widths: [1360, 840] }),
+    t("terminal-failed", [...nav.slice(0, -1), { wait: '#terminal-dock[data-terminal-state="failed"] .terminal-exit:not([hidden])' }], { termMode: "fail", widths: [1360, 840] }),
+    // Ending the last shell leaves the view's empty state.
+    t("terminal-empty", [...nav, { click: '#terminal-dock [data-terminal-action="end"]' }, { wait: '#terminal-dock:not([open])' }, { wait: '#page .tv-empty' }], { widths: [1360, 840] }),
+    t("terminal-keyboard", [...nav, { focus: '#terminal-dock [role="tab"][aria-selected="true"]' }], { keepFocus: true, widths: [1360] }),
+    // In-task panel (⌃`): opened from the header Terminal button; hidden again with Ctrl+`; Esc on the panel chrome.
+    // R8 entry points (rich fixture): a Home Agents row terminal button and Needs you "Review in terminal" open the view.
+    t("terminal-from-home", [{ click: '#nav [data-view="overview"]' }, { wait: "#page .hm [data-act=\"open-session-terminal\"]" }, { click: '#page .hm [data-act="open-session-terminal"]' }, { wait: '#terminal-dock[open][data-mode="view"][data-terminal-state="running"] .xterm-rows' }], { rich: true, widths: [1360, 840] }),
+    t("terminal-from-needs", [{ click: '#nav [data-view="inbox"]' }, { wait: '#page .ny-item[data-kind="terminal"][data-id="s3"]' }, { click: '#page .ny-item[data-kind="terminal"][data-id="s3"]' }, { wait: '#page .ny-detail [data-act="open-session-terminal"]' }, { click: '#page .ny-detail [data-act="open-session-terminal"]' }, { wait: '#terminal-dock[open][data-mode="view"][data-terminal-state="running"] .xterm-rows' }], { rich: true, widths: [1360] }),
+    t("task-term", panel),
+    t("task-term-hidden", [...panel, { press: "Ctrl+`" }, { wait: '#terminal-dock:not([open])' }, { wait: '#app-shell > .frame:not([data-term])' }], { widths: [1360, 840] }),
+    t("task-term-reopen", [...panel, { press: "Ctrl+`" }, { wait: '#terminal-dock:not([open])' }, { focus: "#message" }, { press: "Ctrl+`" }, { wait: '#terminal-dock[open][data-mode="panel"]' }], { widths: [1360] }),
+    t("task-term-back", [...panel, { click: '#terminal-dock [data-terminal-action="expand"]' }, { wait: '#terminal-dock[data-mode="view"]' }, { click: '#terminal-dock [data-terminal-action="minimize"]' }, { wait: '#sheet[open] .conv-head' }, { wait: '#terminal-dock[open][data-mode="panel"]' }], { widths: [1360] }),
+  ];
+}
 
 function insightsSettingsViews() {
   const desk = { view: "desk", workspaceId: "ws1" };
@@ -258,8 +289,8 @@ async function shoot(browser, port, job) {
         // "Alt+ArrowRight", "m", "Escape": modifiers before the last "+".
         const parts = step.press.split("+"), key = parts.pop();
         const modifiers = (parts.includes("Alt") ? 1 : 0) | (parts.includes("Ctrl") ? 2 : 0) | (parts.includes("Meta") ? 4 : 0) | (parts.includes("Shift") ? 8 : 0);
-        const code = key.length === 1 ? "Key" + key.toUpperCase() : key;
-        const vk = { ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, Enter: 13, Home: 36, End: 35, Escape: 27 }[key] || (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0);
+        const code = key === "`" ? "Backquote" : key.length === 1 ? "Key" + key.toUpperCase() : key;
+        const vk = { ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, Enter: 13, Home: 36, End: 35, Escape: 27, "`": 192 }[key] || (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0);
         for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key, code, modifiers, windowsVirtualKeyCode: vk });
       }
       if (step.drag) {

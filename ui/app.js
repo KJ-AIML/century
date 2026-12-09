@@ -4,7 +4,8 @@ import { settingsPage, readSettings, saveSettings, resetSettings, applySettingsT
 import { messageSubmission, newProjectSubmission, newTaskSubmission } from "./forms.js";
 import { projects, isGlobal, realProjects } from "./portfolio.js";
 import { examples, exampleIds } from "./examples.js";
-import { openTaskTerminal, reattachTaskTerminal, syncTerminalSignals, terminalOverview, showTerminalDock } from "./task-terminal.js";
+import { openTaskTerminal, reattachTaskTerminal, syncTerminalSignals, terminalOverview, showTerminalDock, configureTerminal, placeTerminal } from "./task-terminal.js";
+import { terminalPage } from "./terminal-view.js";
 import { sidebarFooter, connectSidebarKeys } from "./sidebar.js";
 import { connectWorkbench } from "./workbench-actions.js";
 import { connectComposerShortcuts } from "./composer-shortcuts.js";
@@ -55,6 +56,7 @@ try {
 const views = { projects, overview, inbox, board, sessions: sessionsPage, examples,
   quotas:insightsPage,costs:insightsPage,tokens:insightsPage,settings:settingsPage,
   space: renderSpaceStage,
+  terminal: s => terminalPage(s, terminalOverview()),
   desk: s => {
     if (s.taskId) return "";
     if (s.isEmptyWelcome) return renderWelcomeEmptyPage(s);
@@ -448,6 +450,7 @@ function paint() {
   }
   workbench.render();
   state.boardAfterPaint?.();
+  placeTerminal({view:state.view, taskId:state.view === "desk" ? state.taskId : ""});
   if (["approval", "input", "workspaces", "choose-session", "project-target", "members"].includes(state.dialog?.type))
     paintDialog();
 }
@@ -652,6 +655,31 @@ function openTask(id, at = "") {
   loadDetails().catch(showError);
   notifyChanged();
 }
+async function openTaskShell(id) {
+  const task = state.data.tasks.find(t=>t.id===id);
+  const project = state.data.workspaces.find(p=>p.id===task?.workspaceId);
+  if ((id===state.taskId || state.data.terminalTasks?.includes(id)) && project?.path && !project.sample && !project.folderless)
+    await openTaskTerminal({taskId:id,title:task.title,workspaceName:project.name,invoke,onError:showError});
+}
+// R9 Terminal view: remember where it was opened from, so Hide (Esc) goes back there.
+function openTerminalView() {
+  if (state.view === "terminal") return;
+  state.terminalReturn = state.view === "desk" && state.taskId ? {taskId:state.taskId} : {view:state.view};
+  navigate("terminal");
+}
+function leaveTerminalView() {
+  const back = state.terminalReturn || {};
+  state.terminalReturn = null;
+  if (back.taskId && state.data.tasks.some(t=>t.id===back.taskId)) openTask(back.taskId);
+  else navigate(back.view && back.view !== "terminal" ? back.view : "desk");
+}
+configureTerminal({
+  inTask: () => state.view === "desk" && Boolean(state.taskId) && $("sheet").open,
+  openView: openTerminalView,
+  leaveView: leaveTerminalView,
+  openForTask: () => openTaskShell(state.taskId).catch(showError),
+  changed: () => paint(),
+});
 function closeSheet() {
   pendingThreadPost = "";
   if ($("sheet").open) $("sheet").close();
@@ -1337,15 +1365,13 @@ async function act(button) {
     return;
   }
   if (action === "task-terminal") {
-    const task = state.data.tasks.find(t=>t.id===id);
-    const project = state.data.workspaces.find(p=>p.id===task?.workspaceId);
-    if ((id===state.taskId || state.data.terminalTasks?.includes(id)) && project?.path && !project.sample && !project.folderless)
-      await openTaskTerminal({taskId:id,title:task.title,workspaceName:project.name,invoke,onError:showError});
+    await openTaskShell(id);
     return;
   }
   if (action === "sidebar-terminal") {
-    // Sidebar Terminal row (R3): bring back the open terminal dock, else open one for this
-    // workspace (today's In-App Terminal). The Terminal view itself arrives in R9.
+    // Sidebar Terminal row: the Terminal view (R9) with the open terminals, else a new shell for
+    // this workspace (today's In-App Terminal), else the view's empty state.
+    openTerminalView();
     if (showTerminalDock()) return;
     const project = state.data.workspaces.find(p=>p.id===state.workspaceId);
     if (project?.path && !project.sample && !project.folderless)
@@ -2644,14 +2670,9 @@ function connectTitlebar() {
   // Modal dialogs make their siblings inert. Keep this one native caption
   // operable above the top dialog, including when a live update repaints it.
   if (typeof controls.showPopover === "function") {
-    let observedTerminal;
+    // The terminal (R9) is no longer modal, so the caption buttons stay in the title bar for it.
     const followDialog = () => {
-      const terminal = $("terminal-dock");
-      if (terminal && terminal !== observedTerminal) {
-        changes.observe(terminal,{attributes:true,attributeFilter:["open"]});
-        observedTerminal = terminal;
-      }
-      const host = terminal?.open ? terminal : $("modal").open ? $("modal") : slot;
+      const host = $("modal").open ? $("modal") : slot;
       if (controls.parentElement !== host) {
         if (controls.matches(":popover-open")) controls.hidePopover();
         if (host === slot) controls.removeAttribute("popover");
