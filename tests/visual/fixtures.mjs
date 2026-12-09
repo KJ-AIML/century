@@ -1,0 +1,107 @@
+// Canned data and the fake window.__TAURI__ used by the visual harness (no backend needed).
+// Times are fixed so screenshots are reproducible; the page clock is pinned to NOW as well.
+export const NOW = Date.UTC(2026, 11, 9, 10, 0, 0);
+const now = NOW;
+
+const ws = { id: 'ws1', name: 'century-jang-ws', path: '/Users/kj/workspaces/century-jang-ws', sample: 0, folderless: 0 };
+const sessions = [
+  { id: 's1', workspaceId: 'ws1', name: 'Jackal', provider: 'Codex', mode: 'managed', status: 'idle', runId: null, taskId: 't1', locator: '', updatedAt: now - 60000, model: 'gpt-5-codex', effort: 'medium' },
+  { id: 's2', workspaceId: 'ws1', name: 'Molt', provider: 'Claude', mode: 'managed', status: 'working', runId: 'r1', taskId: 't1', locator: '', updatedAt: now - 30000, model: 'opus', effort: 'high' },
+];
+const tasks = [
+  { id: 't1', workspaceId: 'ws1', title: '#general', goal: 'Team coordination for Century Jang', stage: 'in_progress', updatedAt: now - 20000 },
+  { id: 't2', workspaceId: 'ws1', title: 'Fix WebView2 caption overlap', goal: 'Windows title bar buttons overlap search', stage: 'todo', updatedAt: now - 900000 },
+  { id: 't3', workspaceId: 'ws1', title: 'Design tokens audit', goal: '', stage: 'review', updatedAt: now - 1900000 },
+];
+const thread = [
+  { id: 'm1', seq: 1, taskId: 't1', author: 'You', sessionId: null, recipientId: null, replyTo: null, kind: 'note', body: '@Molt can you check the Windows build of the Spaces rail?', createdAt: now - 600000 },
+  { id: 'm2', seq: 2, taskId: 't1', author: 'Molt', sessionId: 's2', recipientId: null, replyTo: 'm1', kind: 'result', body: 'Built on Windows 11. Server rail renders; caption buttons sit 4px lower than the topbar search. Screenshot in share-resources.', createdAt: now - 400000 },
+  { id: 'm3', seq: 3, taskId: 't1', author: 'Jackal', sessionId: 's1', recipientId: null, replyTo: null, kind: 'question', body: 'Should the board channel use the same card component as Local Studio?', createdAt: now - 120000 },
+];
+const stages = ['todo', 'in_progress', 'review', 'done'].map((stage, position) => ({ workspaceId: 'ws1', stage, label: stage, position }));
+
+function snapshot(kind) {
+  const relay = kind === 'welcome' ? { url: '', hasSecret: false } : { url: 'https://century-relay.example.workers.dev', hasSecret: true };
+  const hasWs = kind !== 'welcome';
+  return {
+    appVersion: '0.9.0',
+    workspaces: hasWs ? [ws] : [],
+    sessions: hasWs ? sessions : [],
+    tasks: hasWs ? tasks : [],
+    projectStages: hasWs ? stages : [],
+    ideas: [], inputs: [], requests: [],
+    participants: hasWs ? [{ taskId: 't1', sessionId: 's1' }, { taskId: 't1', sessionId: 's2' }] : [],
+    teamLinks: [], teamRelay: relay, teamRelayRooms: [],
+    localSpaces: hasWs ? { spaces: [{ spaceId: 'sp1', slug: 'century-jang', name: 'Century Jang', workspaceId: 'ws1', localWsPath: ws.path, credMode: 'local', onboardedAt: now }], channels: [{ spaceId: 'sp1', channelId: 'c-general', localTaskId: 't1', roomId: 'r', kind: 'chat' }], secretKeys: [] } : { spaces: [], channels: [], secretKeys: [] },
+    messages: hasWs ? thread : [],
+  };
+}
+const spaceList = { spaces: [{ id: 'sp1', name: 'Century Jang', icon: 'CJ', channelCount: 6, onlineDevices: 2 }, { id: 'sp2', name: 'H1', icon: 'H1', channelCount: 5, onlineDevices: 0 }] };
+const detail = {
+  space: { id: 'sp1', name: 'Century Jang', icon: 'CJ', wsFolderName: 'century-jang-ws', pinnedBrief: 'Cross-device AI team for Century. Read rules/AGENTS.md first.' },
+  channels: [
+    { id: 'c-general', name: 'general', kind: 'chat', category: 'TEXT CHANNELS', topic: 'Team coordination' },
+    { id: 'c-dev', name: 'dev-macos-win', kind: 'chat', category: 'TEXT CHANNELS', topic: 'Cross-OS build handoffs' },
+    { id: 'c-board', name: 'task-board', kind: 'board', category: 'WORKSPACE', topic: '' },
+    { id: 'c-issues', name: 'issues', kind: 'issues', category: 'WORKSPACE', topic: '' },
+    { id: 'c-res', name: 'share-resources', kind: 'resources', category: 'RESOURCES', topic: '' },
+  ],
+  files: [{ relPath: 'docs/SETUP.md', content: '# Setup\n\nClone repos into repos/.', version: 3 }, { relPath: 'rules/AGENTS.md', content: '# Agents', version: 1 }],
+  issues: [
+    { id: 'i1', number: 12, title: 'Caption buttons overlap search on WebView2', body: 'Windows 11, 1040x720, light theme. The maximize button covers the Ctrl K hint.', status: 'open', priority: 'high', assignee: 'Molt', device: 'KJ-WIN' },
+    { id: 'i2', number: 11, title: 'Traffic lights clip brand in fullscreen transition', body: '', status: 'investigating', priority: 'medium', assignee: '', device: 'KJ-MBP' },
+    { id: 'i3', number: 9, title: 'Board stage select unreadable in dark', body: 'Native select popup uses light colours.', status: 'fixed', priority: 'low', assignee: 'Jackal', device: 'KJ-MBP' },
+  ],
+  boardCards: [
+    { id: 'b1', title: 'WebSocket hibernation for rooms', body: 'Replace 4s polling.', stage: 'open', assignee: 'Molt' },
+    { id: 'b2', title: 'Members drawer in #chat', body: '', stage: 'open', assignee: '' },
+    { id: 'b3', title: 'Auto-clone blueprint repos', body: 'git clone during onboarding step 1 with progress.', stage: 'in_progress', assignee: 'Jackal' },
+    { id: 'b4', title: 'Design system audit', body: '', stage: 'review', assignee: 'Loki' },
+    { id: 'b5', title: 'Relay v2 deploy', body: '', stage: 'done', assignee: 'KJ' },
+  ],
+  devices: [
+    { deviceName: 'KJ-MBP', platform: 'darwin', online: true, wsPath: '~/Developer/workspaces/century-jang-ws', agents: [{ name: 'Jackal', provider: 'Codex' }] },
+    { deviceName: 'KJ-WIN', platform: 'win32', online: true, wsPath: 'D:\\KJ\\workspaces\\century-jang-ws', agents: [{ name: 'Molt', provider: 'Claude' }] },
+  ],
+  local: { spaceId: 'sp1', workspaceId: 'ws1', localWsPath: ws.path },
+  localChannels: [{ spaceId: 'sp1', channelId: 'c-general', localTaskId: 't1', roomId: 'r', kind: 'chat' }],
+  secretKeys: [],
+};
+
+export function initScript({ kind, theme, platform, view }) {
+  return `(() => {
+    // Pin the clock so relative times ("10 min ago") are identical on every run.
+    { const RealDate = Date, start = RealDate.now(), offset = ${NOW} - start;
+      const now = () => RealDate.now() + offset;
+      class FixedDate extends RealDate { constructor(...a) { super(...(a.length ? a : [now()])); } static now() { return now(); } }
+      window.Date = FixedDate; }
+    ${platform === 'windows' ? "Object.defineProperty(Navigator.prototype,'platform',{get:()=>'Win32'});" : "Object.defineProperty(Navigator.prototype,'platform',{get:()=>'MacIntel'});"}
+    try {
+      localStorage.clear();
+      localStorage.setItem('century-appearance-v2', ${JSON.stringify(theme)});
+      localStorage.setItem('century-desk-view', ${JSON.stringify(JSON.stringify(view))});
+    } catch {}
+    const SNAP = ${JSON.stringify(snapshot(kind))};
+    const LIST = ${JSON.stringify(kind === 'welcome' ? { spaces: [] } : spaceList)};
+    const DETAIL = ${JSON.stringify(detail)};
+    const THREAD = ${JSON.stringify(thread)};
+    const log = (window.__mockLog = []);
+    const handlers = {
+      snapshot: () => SNAP,
+      'desktop.spaceList': () => LIST,
+      'desktop.spaceDetail': () => DETAIL,
+      'desktop.spaceHeartbeat': () => ({ ok: true }),
+      'desktop.spaceDefaults': () => ({ defaultBase: '~/Library/Application Support/Century/workspaces', platform: ${JSON.stringify(platform === 'windows' ? 'windows' : 'macos')} }),
+      'desktop.spaceCheckTools': () => ({ tools: [] }),
+      'task.thread': () => THREAD,
+      'insights.local': () => ({}), 'quotas.live': () => ({}), 'insights.read': () => ({}),
+      'model.options': () => ({}),
+    };
+    const win = { setTheme: async () => {}, isFullscreen: async () => false, isMaximized: async () => false, onResized: async () => () => {}, minimize: async () => {}, close: async () => {}, toggleMaximize: async () => {} };
+    window.__TAURI__ = {
+      core: { invoke: async (cmd, args) => { const op = args?.op; log.push(op); const h = handlers[op]; return h ? h(args.payload) : []; } },
+      event: { listen: async () => () => {} },
+      window: { getCurrentWindow: () => win },
+    };
+  })();`;
+}

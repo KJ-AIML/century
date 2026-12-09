@@ -1,0 +1,163 @@
+#!/usr/bin/env node
+// Century visual matrix: renders ui/ in headless Chrome with a fake window.__TAURI__ and
+// writes screenshots for Thor's QA gate. See tests/visual/README.md.
+//
+//   node tests/visual/shoot.mjs                         # shoot the matrix into tests/visual/out/current
+//   node tests/visual/shoot.mjs --out DIR               # ... into DIR
+//   node tests/visual/shoot.mjs --only space            # only shots whose file name contains "space"
+//   node tests/visual/shoot.mjs --baseline DIR          # shoot, then pixel-diff against DIR
+//   node tests/visual/shoot.mjs --compare BASE CURRENT  # pixel-diff two folders, no browser
+//
+// Exit codes: 0 ok, 1 console/page errors or failed steps, 2 pixel differences found.
+import { createServer } from "node:http";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync } from "node:fs";
+import { join, extname, resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { launch } from "./cdp.mjs";
+import { initScript } from "./fixtures.mjs";
+import { decodePng, encodePng, diffPng } from "./png.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const UI = resolve(HERE, "../../ui");
+
+const args = process.argv.slice(2);
+const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
+const OUT = resolve(opt("--out") || join(HERE, "out/current"));
+const ONLY = opt("--only");
+const BASELINE = opt("--baseline") && resolve(opt("--baseline"));
+const CONCURRENCY = Number(opt("--jobs") || 4);
+
+// ---- the matrix (Thor's gate: docs/team/2026-12-09-thor-reply.md) ----
+const sizes = [{ width: 1360, height: 880 }, { width: 1040, height: 720 }, { width: 840, height: 570 }];
+const combos = [{ tag: "mac-dark", platform: "macos", theme: "dark" }, { tag: "win-light", platform: "windows", theme: "light" }];
+const space = (channel) => ({ view: "space", activeSpaceId: "sp1", activeSpaceChannelId: channel });
+const onboarding = (n) => [
+  { click: '[data-act="open-space-onboard"]' },
+  { wait: '#modal [data-dialog="space-onboard"] .so-stepper' },
+  ...(n > 1 ? [{ click: `#modal [data-act="so-step"][data-id="${n}"]` }, { wait: `#modal .so-step-pill.is-active[data-id="${n}"]` }] : []),
+];
+const views = [
+  { name: "welcome", kind: "welcome", view: { view: "desk" } },
+  { name: "local-studio", kind: "local", view: { view: "desk", workspaceId: "ws1" } },
+  { name: "space-chat", kind: "space", view: space("c-general") },
+  { name: "space-board", kind: "space", view: space("c-board") },
+  { name: "space-issues", kind: "space", view: space("c-issues") },
+  ...[1, 2, 3, 4].map((n) => ({ name: `onboarding-${n}`, kind: "space", view: space("c-general"), steps: onboarding(n) })),
+];
+
+const WIN_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 Edg/130.0";
+const MAC_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
+// Freeze animations and the caret so two runs of the same UI are pixel-identical.
+const FREEZE_CSS = `*,*::before,*::after{animation-play-state:paused!important;animation-delay:0s!important;animation-duration:0s!important;transition:none!important;caret-color:transparent!important}`;
+
+const MIME = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".json": "application/json", ".ico": "image/x-icon" };
+
+function serve() {
+  const server = createServer((req, res) => {
+    const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
+    const file = resolve(UI, "." + (path === "/" ? "/index.html" : path));
+    if (!file.startsWith(UI) || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { "content-type": MIME[extname(file)] || "application/octet-stream", "cache-control": "no-store" });
+    res.end(readFileSync(file));
+  });
+  return new Promise((r) => server.listen(0, "127.0.0.1", () => r(server)));
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function shoot(browser, port, job) {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("Runtime.consoleAPICalled", (p) => { if (p.type === "error" || p.type === "warning" || p.type === "assert") errors.push(`console.${p.type}: ${p.args.map((a) => a.value ?? a.description).join(" ")}`); });
+  page.on("Runtime.exceptionThrown", (p) => errors.push(`pageerror: ${p.exceptionDetails.exception?.description || p.exceptionDetails.text}`));
+  page.on("Log.entryAdded", (p) => { if (p.entry.level === "error" || p.entry.level === "warning") errors.push(`log.${p.entry.level}: ${p.entry.text} ${p.entry.url || ""}`.trim()); });
+  try {
+    await page.send("Page.enable"); await page.send("Runtime.enable"); await page.send("Log.enable");
+    await page.send("Emulation.setDeviceMetricsOverride", { width: job.size.width, height: job.size.height, deviceScaleFactor: 2, mobile: false });
+    await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: job.theme }, { name: "prefers-reduced-motion", value: "reduce" }] });
+    await page.send("Emulation.setUserAgentOverride", { userAgent: job.platform === "windows" ? WIN_UA : MAC_UA, platform: job.platform === "windows" ? "Win32" : "MacIntel" });
+    await page.send("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
+    await page.send("Emulation.setLocaleOverride", { locale: "en-US" });
+    await page.send("Page.addScriptToEvaluateOnNewDocument", { source: initScript(job) });
+    const loaded = page.once("Page.loadEventFired");
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/index.html` });
+    await loaded;
+    await page.evaluate("document.fonts.ready.then(() => true)");
+    await sleep(1200);
+    for (const step of job.steps || []) {
+      if (step.click) {
+        const ok = await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(step.click)}); if (!el) return false; el.click(); return true; })()`);
+        if (!ok) errors.push(`step: nothing matches ${step.click}`);
+      }
+      if (step.wait) {
+        let found = false;
+        for (let i = 0; i < 40 && !found; i++) { found = await page.evaluate(`!!document.querySelector(${JSON.stringify(step.wait)})`); if (!found) await sleep(100); }
+        if (!found) errors.push(`step: timed out waiting for ${step.wait}`);
+      }
+      await sleep(400);
+    }
+    await page.evaluate(`(() => { const s = document.createElement('style'); s.id = '__visual_freeze'; s.textContent = ${JSON.stringify(FREEZE_CSS)}; document.head.append(s); document.activeElement?.blur?.(); document.getAnimations?.().forEach(a => { try { a.finish(); } catch { a.cancel(); } }); return true; })()`);
+    await sleep(300);
+    const info = await page.evaluate(`({ theme: document.documentElement.dataset.theme, platform: document.documentElement.dataset.platform || '', ops: [...new Set(window.__mockLog || [])].join(',') })`);
+    const { data } = await page.send("Page.captureScreenshot", { format: "png" });
+    writeFileSync(join(OUT, job.file), Buffer.from(data, "base64"));
+    return { file: job.file, ...info, errors };
+  } catch (e) {
+    return { file: job.file, errors: [...errors, `harness: ${e.message}`] };
+  } finally {
+    await page.close();
+  }
+}
+
+function compare(baseDir, curDir) {
+  const diffDir = join(curDir, "diff");
+  mkdirSync(diffDir, { recursive: true });
+  const files = readdirSync(curDir).filter((f) => f.endsWith(".png")).sort();
+  const rows = [];
+  for (const f of files) {
+    const bp = join(baseDir, f);
+    if (!existsSync(bp)) { rows.push({ file: f, status: "new" }); continue; }
+    const r = diffPng(decodePng(readFileSync(bp)), decodePng(readFileSync(join(curDir, f))));
+    if (r.diff === -1) rows.push({ file: f, status: "size-changed" });
+    else if (r.diff === 0) rows.push({ file: f, status: "same", diff: 0 });
+    else { writeFileSync(join(diffDir, f), encodePng(r.image)); rows.push({ file: f, status: "changed", diff: r.diff, pct: +(100 * r.diff / r.total).toFixed(3) }); }
+  }
+  for (const f of readdirSync(baseDir).filter((f) => f.endsWith(".png"))) if (!files.includes(f) && (!ONLY || f.includes(ONLY))) rows.push({ file: f, status: "missing" });
+  writeFileSync(join(curDir, "diff-report.json"), JSON.stringify(rows, null, 1));
+  const bad = rows.filter((r) => r.status !== "same");
+  for (const r of bad) console.log(`  ${r.status.padEnd(12)} ${r.file}${r.diff ? `  ${r.diff} px (${r.pct}%)` : ""}`);
+  console.log(`pixel diff vs ${baseDir}: ${rows.length - bad.length}/${rows.length} identical, ${bad.length} different${bad.length ? ` (diff images in ${diffDir})` : ""}`);
+  return bad.length;
+}
+
+async function main() {
+  if (args[0] === "--compare") { process.exit(compare(resolve(args[1]), resolve(args[2])) ? 2 : 0); }
+  mkdirSync(OUT, { recursive: true });
+  const jobs = [];
+  for (const v of views) for (const c of combos) for (const size of sizes) {
+    const file = `${v.name}--${c.tag}-${size.width}x${size.height}.png`;
+    if (!ONLY || file.includes(ONLY)) jobs.push({ ...v, ...c, size, file });
+  }
+  const server = await serve();
+  const browser = await launch();
+  const report = [];
+  try {
+    const queue = [...jobs];
+    await Promise.all(Array.from({ length: CONCURRENCY }, async () => {
+      for (let job; (job = queue.shift());) report.push(await shoot(browser, server.address().port, job));
+    }));
+  } finally {
+    await browser.close();
+    server.close();
+  }
+  report.sort((a, b) => a.file.localeCompare(b.file));
+  writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 1));
+  const withErrors = report.filter((r) => r.errors.length);
+  for (const r of withErrors) console.log(`  ERRORS ${r.file}\n    ${r.errors.join("\n    ")}`);
+  console.log(`${report.length} screenshots in ${OUT}; ${withErrors.length} with console/page errors (${report.reduce((n, r) => n + r.errors.length, 0)} total)`);
+  let code = withErrors.length ? 1 : 0;
+  if (BASELINE) { if (compare(BASELINE, OUT)) code = code || 2; }
+  process.exit(code);
+}
+
+main().catch((e) => { console.error(e.message); process.exit(1); });

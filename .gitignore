@@ -6,3 +6,6 @@
 debug.log
 .agents/
 .claude/
+
+# Visual harness output (screenshots, diffs, reports)
+/tests/visual/out/
