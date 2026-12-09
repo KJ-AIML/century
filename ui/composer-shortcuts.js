@@ -185,7 +185,7 @@ export function connectComposerShortcuts({getTaskId,getFiles,getSkills,getPeople
     const input=current?.input;
     if(!input?.isConnected)return;
     const rect=input.getBoundingClientRect(), gap=7, edge=8;
-    const width=Math.min(410,Math.max(250,rect.width),innerWidth-edge*2);
+    const width=Math.min(340,Math.max(250,rect.width),innerWidth-edge*2);
     const above=Math.max(0,rect.top-gap-edge),below=Math.max(0,innerHeight-rect.bottom-gap-edge);
     host.style.width=width+"px";host.style.maxHeight=Math.max(40,Math.min(342,Math.max(above,below)))+"px";
     host.style.left=Math.max(edge,Math.min(innerWidth-width-edge,rect.left))+"px";
