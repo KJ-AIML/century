@@ -5,6 +5,23 @@
    older .workboard / .kanban / .task-card / .work-card rules in styles.css, architectural.css,
    studio.css, workspace.css and the templates without !important. Existing tokens only, 0 hex. */
 
+/* Kept from the old board.css: rules for other views that lived in this file (not board styles). */
+#app-version { font: var(--type-meta) var(--mono); color: var(--muted); margin-inline-start: 9px; align-self: center; }
+.page .page-head h1 { font-size: clamp(23px,2.1vw,29px); line-height: 1.15; font-weight: 650; letter-spacing: -.035em; }
+.overview .shared-work, .console-identity {
+  border-radius: 14px; background-color: var(--desk-paper, var(--surface));
+  border-color: var(--desk-edge, var(--line));
+}
+.console-page .console-identity { padding: clamp(16px,1.8vw,24px); margin-bottom: 16px; border: 1px solid var(--desk-edge, var(--line)); box-shadow: var(--card-shadow); }
+.console-page .console-portrait { border-color: transparent; background-color: transparent; box-shadow: none; }
+.attention-page .portfolio-queue { padding: 18px 20px; border-radius: 14px; background: var(--desk-paper, var(--surface)); border: 1px solid var(--desk-edge, var(--line)); box-shadow: var(--card-shadow); }
+.attention-page .portfolio-request:last-child { border-bottom: 0; }
+.sheet .drawer-top { background: var(--desk-paper, var(--surface)); }
+.sheet .drawer-title h2 { font-weight: 640; letter-spacing: -.035em; }
+.sheet .task-members { border-radius: 12px; }
+.page:has(.projects-home) { padding-inline: clamp(20px,2.4vw,38px); }
+.rail-peer-state:has([data-signal="needsYou"]), .channel-state:has([data-signal="needsYou"]) { color: var(--amber); }
+
 #page:has(> .bd) { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
 #page > .bd {
   --bd-card-bg: linear-gradient(var(--bg-inset), var(--bg-surface) 40px);
