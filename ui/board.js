@@ -1,15 +1,117 @@
+// R5: one board for Local (Board view) and Spaces (#task-board channel).
+// Design: century-brand/app-redesign COMPONENTS.md "Board column", "Board card", "Board drag",
+// "Move to… menu", "Stage ring", "Segmented", "Toast", "Empty state"; renders board-* and space-board-*.
+//
+// Rendering is a pure function of the app state (boardView); the controller at the bottom handles
+// pointer drag between columns, the keyboard (M / Shift F10 menu, Alt+Left/Right, Cmd/Ctrl Z) and the
+// move lifecycle (board-dnd.js). Moves use today's calls only: task.move (Local) and
+// desktop.spaceBoardUpdate (Space). In-column reordering stays off until the backend stores an order.
+// Every relay or user value goes through esc().
 import { attentionItems, sessionAttention } from "./portfolio.js";
-import { avatar, btn, esc, icon, sessionMark, sessionSignal, stageDistribution, stageLegend, stageName, stageTone } from "./visuals.js";
+import { ago, avatar, esc, icon, sessionMark, sessionSignal, stageDistribution, stageLegend, stageTone } from "./visuals.js";
+import { stageRing } from "./sidebar.js";
+import { STAGE_LABELS, adjacentStage, createMoves, dropStage, landingIndex, passedThreshold, stageForKey, stageLabel, withStage } from "./board-dnd.js";
+
+const SPACE_STAGES = ["open", "in_progress", "review", "done"];
+const isMac = () => /Mac/i.test(globalThis.navigator?.platform || "");
+const modKey = () => (isMac() ? "⌘" : "Ctrl ");
+const iconButton = (glyph, act, label, extra = "") =>
+  `<button type="button" class="bd-icon" data-act="${act}" title="${esc(label)}" aria-label="${esc(label)}"${extra ? " " + extra : ""}>${icon(glyph, 14)}</button>`;
+
+/** The board's columns, with the shared label set (Local custom stages keep their own label). */
+export function boardStages(s, kind = "local") {
+  if (kind === "space") return SPACE_STAGES.map((stage, position) => ({ stage, label: STAGE_LABELS[stage], position, done: stage === "done" }));
+  return (s.workflow || []).map((step) => ({ ...step, label: stageLabel(step.stage, step.label) }));
+}
+
+// ---------- shared pieces ----------
+
+function filters(model) {
+  return `<div class="workboard-filters bd-seg" role="group" aria-label="Filter ${model.kind === "space" ? "cards" : "tasks"}">${model.filters.map(([id, label, n]) =>
+    `<button type="button" data-act="board-filter" data-filter="${id}"${model.kind === "space" ? ' data-scope="space"' : ""} aria-pressed="${model.filter === id}">${esc(label)} <span class="n"${id !== "all" && n > 0 ? " data-nonzero" : ""}>${n}</span></button>`).join("")}</div>`;
+}
+
+function layoutSwitch(model) {
+  return `<div class="layout-switch bd-seg" role="group" aria-label="Layout">${["board", "list"].map((layout) =>
+    `<button type="button" data-act="board-layout" data-layout="${layout}" aria-pressed="${(layout === "list") === model.list}">${icon(layout === "list" ? "list" : "board", 13)}${layout === "list" ? "List" : "Board"}</button>`).join("")}</div>`;
+}
+
+function emptyState(title, line, actions = "") {
+  return `<div class="workboard-empty bd-empty"><span class="bd-glyphbox" aria-hidden="true">${icon("board", 20)}</span><h2>${esc(title)}</h2>${line ? `<p>${esc(line)}</p>` : ""}${actions ? `<div class="bd-empty-acts">${actions}</div>` : ""}</div>`;
+}
+
+const cardAttrs = (model, card, label) =>
+  `data-id="${esc(card.id)}" data-stage="${esc(card.stage)}" tabindex="0" aria-roledescription="${model.list ? "task row" : "draggable card"}" aria-label="${esc(label)}" aria-keyshortcuts="M Shift+F10 Alt+ArrowLeft Alt+ArrowRight"`;
+
+function columnView(model, step, cards) {
+  const drag = model.drag;
+  const over = Boolean(drag?.id) && drag.over === step.stage;
+  const parts = cards.map((card) => model.card(card));
+  if (over) {
+    // The card comes from another column; show where it will land (no in-column order yet).
+    const source = model.cards.find((card) => card.id === drag.id);
+    parts.splice(source ? landingIndex(cards, source, model.pinned) : 0, 0, '<div class="bd-drop-line" aria-hidden="true"></div>');
+  }
+  const html = parts.join("");
+  const add = model.kind === "space"
+    ? `<button type="button" class="lane-add bd-ghost-add" data-act="space-board-new" data-stage="${esc(step.stage)}">${icon("plus", 12)}Add card</button>`
+    : `<button type="button" class="lane-add bd-ghost-add" data-act="new-task" data-stage="${esc(step.stage)}">${icon("plus", 12)}Add task</button>`;
+  const newAct = model.kind === "space" ? "space-board-new" : "new-task";
+  return `<section class="column bd-col${over ? " drop-target" : ""}" data-stage="${esc(step.stage)}" data-tone="${stageTone(step)}" aria-label="${esc(step.label)}">` +
+    `<div class="column-head bd-col-h">${stageRing(stageTone(step))}<span class="bd-col-name">${esc(step.label)}</span><span class="count">${cards.length}</span>` +
+    `${iconButton("plus", newAct, (model.kind === "space" ? "New card in " : "New task in ") + step.label, `data-stage="${esc(step.stage)}"`)}</div>` +
+    `<div class="column-cards bd-cards">${html}${cards.length ? "" : add}</div></section>`;
+}
+
+/** The shared board: header, toolbar, then columns or list, or an empty state. */
+export function boardView(model) {
+  const head = `<header class="workboard-head bd-head"><h1>${icon("board", 15)}<span>${esc(model.title)}</span></h1>` +
+    `${model.topic ? `<span class="bd-topic">${esc(model.topic)}</span>` : ""}<div class="bd-acts">${model.actions}</div></header>`;
+  const toolbar = `<div class="workboard-controls bd-toolbar">${filters(model)}<span class="bd-spacer"></span>${model.meter || ""}${layoutSwitch(model)}</div>`;
+  const byStage = new Map(model.stages.map((step) => [step.stage, []]));
+  for (const card of model.visible) byStage.get(card.stage)?.push(card);
+  let body;
+  if (!model.visible.length && model.filter !== "all") body = model.filteredEmpty;
+  else if (model.list) {
+    body = model.visible.length
+      ? '<div class="workboard-list bd-list">' + model.stages.map((step) => {
+        const rows = byStage.get(step.stage);
+        if (!rows.length) return "";
+        return `<div class="bd-lgroup">${stageRing(stageTone(step))}<span>${esc(step.label)}</span><span class="n">${rows.length}</span></div>` + rows.map((card) => model.row(card)).join("");
+      }).join("") + "</div>"
+      : model.noCards;
+  } else {
+    body = `<div class="kanban workflow-board bd-board" data-kind="${model.kind}">` + model.stages.map((step) => columnView(model, step, byStage.get(step.stage))).join("") + "</div>";
+  }
+  return `<div class="bd" data-kind="${model.kind}" data-scope="${esc(model.scope)}" data-layout="${model.list ? "list" : "board"}"${model.busy ? ' aria-busy="true"' : ""}>` +
+    head + toolbar + (model.composer || "") + `<div class="bd-body" data-scroll="board-${model.kind}">${body}</div></div>`;
+}
+
+/** Loading skeleton (three bars per column) for a board whose data is not here yet. */
+export function boardSkeleton(title) {
+  const col = (n) => `<section class="bd-col is-skeleton" aria-hidden="true"><div class="bd-col-h"><i class="bd-skel" style="width:72px"></i></div><div class="bd-cards">${Array.from({ length: n }, () => '<div class="bd-card bd-skel-card"><i class="bd-skel"></i><i class="bd-skel" style="width:70%"></i></div>').join("")}</div></section>`;
+  return `<div class="bd" data-kind="space" aria-busy="true"><header class="bd-head"><h1>${icon("board", 15)}<span>${esc(title)}</span></h1><span class="bd-topic">Loading the board…</span><div class="bd-acts"></div></header>` +
+    `<div class="bd-body"><div class="bd-board">${col(2)}${col(1)}${col(1)}${col(2)}</div></div><span class="sr-only" role="status">Loading the board…</span></div>`;
+}
+
+/** Board error (the Space could not be read): message and Retry. */
+export function boardError(title, message) {
+  return `<div class="bd" data-kind="space"><header class="bd-head"><h1>${icon("board", 15)}<span>${esc(title)}</span></h1><div class="bd-acts"></div></header>` +
+    `<div class="bd-body">${emptyState("Could not load the board", message || "The relay did not answer.", `<button type="button" class="button" data-act="refresh-space">${icon("refresh", 14)}Retry</button>`)
+      .replace('class="workboard-empty bd-empty"', 'class="workboard-empty bd-empty is-error" role="alert"')}</div></div>`;
+}
+
+// ---------- Local ----------
 
 function memberStrip(members, taskId, attention) {
-  if (!members.length) return btn("Add sessions", "task-people", {id:taskId, cls:"board-add-members", glyph:"plus", title:"Add participants to this task"});
-  return '<div class="board-members" aria-label="Participating sessions">' + members.map(peer => {
-    const {state,label} = sessionSignal(peer,attention.get(peer.id));
+  if (!members.length) return `<button type="button" class="board-add-members bd-add-members" data-act="task-people" data-id="${esc(taskId)}" title="Add participants to this task">${icon("plus", 12)}Add sessions</button>`;
+  const avatars = members.map((peer) => {
+    const { state, label } = sessionSignal(peer, attention.get(peer.id));
     let status = label;
     if (state === "working" && peer.taskId !== taskId) status = peer.taskId ? "Working on another task" : "Working in workspace";
-    return `<button type="button" data-act="session" data-id="${esc(peer.id)}" class="board-member" title="${esc(peer.name + " · " + status)}">
-      ${avatar(peer.provider,"tiny")}<span><strong>${esc(peer.name)}</strong><small>${sessionMark(state)}${esc(status)}</small></span></button>`;
-  }).join("") + '</div>';
+    return `<button type="button" data-act="session" data-id="${esc(peer.id)}" class="board-member" title="${esc(peer.name + " · " + status)}" aria-label="${esc(peer.name + ", " + status)}">${avatar(peer.provider, "tiny")}${sessionMark(state)}</button>`;
+  }).join("");
+  return `<div class="board-members" aria-label="Participating sessions"><span class="bd-avs">${avatars}</span><span class="bd-names">${members.map((peer) => `<strong>${esc(peer.name)}</strong>`).join(", ")}</span></div>`;
 }
 
 function exchangePreview(exchange, names) {
@@ -17,101 +119,477 @@ function exchangePreview(exchange, names) {
   const sender = names.get(exchange.sessionId) || exchange.author;
   const target = exchange.recipientId ? names.get(exchange.recipientId) || "Session" : "Everyone on task";
   const label = exchange.unanswered ? exchange.unanswered + (exchange.unanswered === 1 ? " open question" : " open questions") : "Latest exchange";
-  return `<button type="button" class="board-exchange" data-act="task" data-id="${esc(exchange.taskId)}" data-at="${esc(exchange.questionId)}">
-    <span class="exchange-label">${icon("chat",13)}${label}${icon("right",12)}</span>
-    <span class="exchange-thread"><span class="exchange-route"><b>${esc(sender)}</b> <span aria-label="asked">→</span> ${esc(target)}</span>
-    <span class="exchange-body">${esc(exchange.question)}</span>
-    ${exchange.replyId ? `<span class="board-answer">${icon("corner",12)}<span><b>${esc(names.get(exchange.replySessionId) || exchange.replyAuthor)}</b> · ${esc(exchange.reply)}</span></span>` : ""}</span></button>`;
+  return `<button type="button" class="board-exchange" data-act="task" data-id="${esc(exchange.taskId)}" data-at="${esc(exchange.questionId)}">` +
+    `<span class="exchange-label">${icon("chat", 12)}${label}<span class="exchange-route"><b>${esc(sender)}</b> <span aria-label="asked">→</span> ${esc(target)}</span></span>` +
+    `<span class="exchange-thread"><span class="exchange-body">${esc(exchange.question)}</span>` +
+    `${exchange.replyId ? `<span class="board-answer">${icon("corner", 12)}<span><b>${esc(names.get(exchange.replySessionId) || exchange.replyAuthor)}</b> · ${esc(exchange.reply)}</span></span>` : ""}</span></button>`;
 }
 
-function requestPreview({kind,row,session}) {
+function requestPreview({ kind, row, session }) {
   const approval = kind === "approval", terminal = kind === "terminal", sending = row.status === "sending", external = !approval && !terminal && row.target !== "you";
   const label = sending ? "Awaiting confirmation" : terminal ? "Terminal needs input" : external ? "Waiting on " + (row.target || "response") : approval ? "Needs your approval" : "Needs your answer";
   const verb = sending ? "View request" : terminal ? "Review in terminal" : approval ? "Review" : external ? "Record response" : "Answer";
   const act = approval ? "request" : terminal ? "open-session-terminal" : "input";
-  const glyph = approval ? "prompt" : terminal ? "terminal" : "inbox";
-  return `<button type="button" class="board-request${external || sending ? ' delegated' : ''}" data-act="${act}" data-id="${esc(row.id)}">
-    <span class="request-label">${icon(glyph,14)}${esc(label)}</span>
-    <strong>${esc(row.label)}</strong>${approval && row.detail && row.detail !== row.label ? `<span class="request-detail">${esc(row.detail)}</span>` : ""}
-    <span class="request-from">${esc(session.name)}<b>${verb} ${icon("arrow",12)}</b></span></button>`;
+  const glyph = approval ? "shield" : terminal ? "terminal" : "inbox";
+  const detail = row.label && row.label !== label ? row.label : "";
+  return `<button type="button" class="board-request${external || sending ? " delegated" : ""}" data-act="${act}" data-id="${esc(row.id)}"${detail ? ` title="${esc(detail)}"` : ""}>` +
+    `<span class="request-label">${icon(glyph, 12)}<span>${esc(session.name)} · ${esc(label)}</span></span>` +
+    `${detail ? `<span class="request-detail">${esc(detail)}</span>` : ""}<b class="request-verb">${esc(verb)}</b></button>`;
 }
 
-export function collaborationBoard(s, {project, cards, workflow, groups}) {
+export function collaborationBoard(s, { project, cards, workflow, groups }) {
   const list = s.boardLayout === "list", filter = s.boardFilter || "all";
+  const stages = boardStages({ workflow }, "local");
   const scoped = s.data.boardWorkspace === s.workspaceId;
-  const exchanges = new Map((scoped ? s.data.boardExchanges || [] : []).map(row => [row.taskId,row]));
-  const lastPost = new Map();
-  for (const post of s.data.messages) {
+  const exchanges = new Map((scoped ? s.data.boardExchanges || [] : []).map((row) => [row.taskId, row]));
+  const lastPost = new Map(), posts = new Map();
+  for (const post of s.data.messages || []) {
+    posts.set(post.taskId, (posts.get(post.taskId) || 0) + 1);
     const previous = lastPost.get(post.taskId);
-    if (!previous || (post.seq ?? post.createdAt) >= (previous.seq ?? previous.createdAt)) lastPost.set(post.taskId,post);
+    if (!previous || (post.seq ?? post.createdAt) >= (previous.seq ?? previous.createdAt)) lastPost.set(post.taskId, post);
   }
-  const names = new Map(s.data.sessions.filter(row=>row.workspaceId === s.workspaceId).map(row=>[row.id,row.name]));
-  const {owner,external} = attentionItems(s.data,Boolean(project?.sample));
+  const names = new Map(s.data.sessions.filter((row) => row.workspaceId === s.workspaceId).map((row) => [row.id, row.name]));
+  const { owner, external } = attentionItems(s.data, Boolean(project?.sample));
   const requests = new Map(), needsOwner = new Set(), collaborators = new Set();
-  for (const item of [...owner,...external]) {
+  for (const item of [...owner, ...external]) {
     if (item.project.id !== s.workspaceId || !item.task) continue;
-    if (!requests.has(item.task.id)) requests.set(item.task.id,[]);
+    if (!requests.has(item.task.id)) requests.set(item.task.id, []);
     requests.get(item.task.id).push(item);
     if (item.row.status !== "sending" && (item.kind === "approval" || item.kind === "terminal" || item.row.target === "you")) needsOwner.add(item.task.id);
   }
   for (const members of groups.values()) for (const peer of members) collaborators.add(peer.id);
   const totals = new Map();
-  for (const card of cards) totals.set(card.stage,(totals.get(card.stage) || 0) + 1);
-  const completed = workflow.reduce((n,step)=>n + (step.done ? totals.get(step.stage) || 0 : 0),0);
-  const distribution = stageDistribution(workflow,totals);
-  const visible = cards.filter(card => filter === "needs" ? needsOwner.has(card.id) : filter === "questions" ? exchanges.get(card.id)?.unanswered > 0 : true)
-    .sort((a,b) => Number(needsOwner.has(b.id)) - Number(needsOwner.has(a.id)));
-  const questionCards = [...exchanges.values()].filter(item => item.unanswered > 0).length;
-  const featured = visible.find(card=>exchanges.get(card.id)?.unanswered > 0) ||
-    visible.find(card=>(groups.get(card.id)?.length || 0) > 1 && exchanges.has(card.id));
-  let conversation = "";
-  if (featured) {
-    const exchange = exchanges.get(featured.id);
-    const sender = names.get(exchange.sessionId) || exchange.author;
-    const target = names.get(exchange.recipientId) || "Everyone on task";
-    conversation = `<button type="button" class="board-lead" data-act="task" data-id="${esc(featured.id)}" data-at="${esc(exchange.questionId)}">
-      <span class="lead-symbol" aria-hidden="true">${icon("chat",21)}</span><span class="lead-copy"><small>${exchange.unanswered ? "Open question" : "Shared conversation"} <i>/</i> ${esc(sender)} → ${esc(target)}</small>
-      <strong>${esc(exchange.question)}</strong></span><span class="lead-open">Open thread ${icon("arrow",15)}</span></button>`;
-  }
-  const tabs = [["all","All tasks",cards.length],["needs","Needs you",needsOwner.size],["questions","Open questions",scoped ? questionCards : "…"]];
+  for (const card of cards) totals.set(card.stage, (totals.get(card.stage) || 0) + 1);
+  const completed = stages.reduce((n, step) => n + (step.done ? totals.get(step.stage) || 0 : 0), 0);
+  const distribution = stageDistribution(stages, totals);
+  const pinned = (card) => needsOwner.has(card.id);
+  const visible = cards.filter((card) => (filter === "needs" ? needsOwner.has(card.id) : filter === "questions" ? exchanges.get(card.id)?.unanswered > 0 : true))
+    .sort((a, b) => Number(pinned(b)) - Number(pinned(a)));
+  const questionCards = [...exchanges.values()].filter((item) => item.unanswered > 0).length;
   const canInstallSkill = Boolean(project?.path && !project.sample && !project.folderless);
-  const controls = `<div class="workboard-controls"><div class="workboard-filters" role="group" aria-label="Filter tasks">${tabs.map(([id,label,n]) =>
-    `<button type="button" data-act="board-filter" data-filter="${id}" aria-pressed="${filter===id}">${esc(label)} <span${id!=="all" && n>0 ? " data-nonzero" : ""}>${n}</span></button>`).join("")}</div>
-    <div class="layout-switch" role="group" aria-label="Task layout">${["board","list"].map(layout =>
-      `<button data-act="board-layout" data-layout="${layout}" aria-pressed="${(layout === "list") === list}">${icon(layout,14)}${layout === "list" ? "List" : "Board"}</button>`).join("")}</div>
-      ${canInstallSkill ? btn("Install board skill","install-board-skill",{id:project.id,cls:"button",glyph:"terminal",title:"Install century-board SKILL.md into .agents/skills and .claude/skills"}) : ""}
-      ${visible.length ? btn("Open desk","task",{id:visible[0].id,cls:"button board-open-desk",glyph:"open",title:"Read a card beside its participants and evidence"}) : ""}
-      ${btn("New task","new-task",{cls:"button primary",glyph:"plus"})}</div>`;
-  const header = `<header class="workboard-head"><div class="workboard-heading"><span class="workboard-project">${icon("folder",14)}${esc(project?.name || "Project")}</span><h1>Task board</h1>
-    <p>${completed} of ${cards.length} tasks complete <i>·</i> ${collaborators.size} participating session${collaborators.size===1?"":"s"}</p></div>
-    ${distribution ? '<figure class="board-meter"><figcaption>Tasks by stage</figcaption>'+distribution+'<div class="portfolio-stages">'+stageLegend(workflow,totals)+'</div></figure>' : ''}</header>`;
-  function cardView(card) {
-    const members = groups.get(card.id) || [], ask = requests.get(card.id) || [];
-    const memberAttention = sessionAttention(ask.filter(item=>item.kind === "approval" || item.kind === "terminal" || item.row.target === "you"));
-    const post = lastPost.get(card.id);
-    const update = post && post.kind !== "question" && post.kind !== "reply" ? `<button type="button" class="board-exchange board-update" data-act="task" data-id="${esc(card.id)}" data-at="${esc(post.id)}">
-      <span class="exchange-label">${icon("chat",13)}Latest post${icon("right",12)}</span><span class="exchange-route">${esc(names.get(post.sessionId) || post.author)}</span><span class="exchange-body">${esc(post.body)}</span></button>` : "";
-    return `<article class="work-card ${list ? "list-card" : "task-card"}${needsOwner.has(card.id)?" needs-owner":""}" data-id="${esc(card.id)}" ${list ? "" : 'draggable="true"'}>
-      <div class="board-card-core">${list ? stageName(card.stage,workflow) : ""}
-      <div class="board-card-head"><button type="button" class="${list ? "board-list-row" : "board-card-title"}" data-act="task" data-id="${esc(card.id)}">${esc(card.title)}</button>
-      ${btn(list ? "Copy brief" : "Brief","copy-task-brief",{id:card.id,cls:"board-card-brief",glyph:"copy",title:"Copy agent brief & board commands for "+card.title})}</div>
-      ${card.goal ? `<p class="board-goal">${esc(card.goal)}</p>` : ""}
-      ${memberStrip(members,card.id,memberAttention)}
-      ${ask.length ? '<div class="board-requests">'+ask.map(requestPreview).join("")+'</div>' : ""}</div>
-      ${exchangePreview(exchanges.get(card.id),names) || update}</article>`;
+  const moves = s.boardMoves;
+  const label = (stage) => stages.find((step) => step.stage === stage)?.label || stage;
+
+  function attentionOf(card) {
+    const ask = requests.get(card.id) || [];
+    return { ask, attention: sessionAttention(ask.filter((item) => item.kind === "approval" || item.kind === "terminal" || item.row.target === "you")) };
   }
-  const byStage = new Map(workflow.map(step=>[step.stage,[]]));
-  for (const card of visible) byStage.get(card.stage)?.push(card);
-  let body;
-  if (!visible.length && filter !== "all") body = `<div class="workboard-empty">${icon("check",20)}<h2>${filter === "needs" ? "No tasks need your response" : scoped ? "No open peer questions" : "Loading conversations…"}</h2>${btn("Show all tasks","board-filter",{cls:"text-button",attrs:'data-filter="all"'})}</div>`;
-  else if (list) body = visible.length ? '<div class="workboard-list">'+visible.map(cardView).join("")+'</div>' :
-    '<div class="workboard-empty"><h2>No tasks yet</h2>'+btn("Create a task","new-task",{cls:"button",glyph:"plus"})+'</div>';
-  else body = '<div class="kanban workflow-board">' + workflow.map(step=>{
-    const {stage,label} = step;
-    const lane = byStage.get(stage);
-    return `<section class="column" data-stage="${esc(stage)}" data-tone="${stageTone(step)}" aria-label="${esc(label)}"><div class="column-head">${stageName(stage,workflow)}<span class="count">${lane.length}</span>
-      ${btn("", "new-task", {cls:"icon-button", glyph:"plus", title:"New task in " + label, attrs:'data-stage="' + esc(stage) + '"'})}</div>
-      <div class="column-cards">${lane.length ? lane.map(cardView).join("") : btn("Add task","new-task",{cls:"lane-add",glyph:"plus",attrs:'data-stage="' + esc(stage) + '"'})}</div></section>`;
-  }).join("") + '</div>';
-  return '<div class="workboard">'+header+conversation+controls+body+'</div>';
+  function card(c) {
+    const members = groups.get(c.id) || [];
+    const { ask, attention } = attentionOf(c);
+    const post = lastPost.get(c.id);
+    const update = post && post.kind !== "question" && post.kind !== "reply"
+      ? `<button type="button" class="board-exchange board-update" data-act="task" data-id="${esc(c.id)}" data-at="${esc(post.id)}"><span class="exchange-label">${icon("chat", 12)}Latest post<span class="exchange-route">${esc(names.get(post.sessionId) || post.author)}</span></span><span class="exchange-body">${esc(post.body)}</span></button>` : "";
+    const mark = moves?.mark(c.id) || "";
+    const placeholder = s.boardDrag?.id === c.id ? " placeholder" : "";
+    const count = posts.get(c.id) || 0;
+    return `<article class="work-card task-card bd-card${needsOwner.has(c.id) ? " needs-owner" : ""}${mark ? " " + mark : ""}${placeholder}" ${cardAttrs(model, c, c.title + ", " + label(c.stage))}${mark === "updating" ? ' aria-busy="true"' : ""}>` +
+      `<div class="board-card-core"><div class="board-card-head"><button type="button" class="board-card-title" data-act="task" data-id="${esc(c.id)}">${esc(c.title)}</button>` +
+      `<button type="button" class="board-card-brief bd-icon" data-act="copy-task-brief" data-id="${esc(c.id)}" title="${esc("Copy agent brief & board commands for " + c.title)}" aria-label="Copy brief">${icon("copy", 13)}</button></div>` +
+      `${c.goal ? `<p class="board-goal">${esc(c.goal)}</p>` : ""}` +
+      `${ask.length ? '<div class="board-requests">' + ask.map(requestPreview).join("") + "</div>" : ""}` +
+      `${exchangePreview(exchanges.get(c.id), names) || update}</div>` +
+      `<div class="bd-foot">${memberStrip(members, c.id, attention)}<span class="bd-foot-r">${count ? `<span class="bd-count" title="${count} post${count === 1 ? "" : "s"}">${icon("chat", 12)}${count}</span>` : ""}</span></div></article>`;
+  }
+  function row(c) {
+    const members = groups.get(c.id) || [];
+    const { ask, attention } = attentionOf(c);
+    const needs = needsOwner.has(c.id);
+    const first = ask[0];
+    const mark = moves?.mark(c.id) || "";
+    return `<article class="work-card list-card bd-lrow${needs ? " needs-owner" : ""}${mark ? " " + mark : ""}" ${cardAttrs(model, c, c.title + ", " + label(c.stage))}>` +
+      `<button type="button" class="board-list-row" data-act="task" data-id="${esc(c.id)}"><span class="bd-lglyph${needs ? " is-needs" : ""}">${icon(needs ? "shield" : "chat", 14)}</span><span class="bd-lt">${esc(c.title)}</span>${c.goal ? `<span class="bd-lm">${esc(c.goal)}</span>` : ""}</button>` +
+      `${first ? `<button type="button" class="bd-lneeds${needs ? "" : " delegated"}" data-act="${first.kind === "approval" ? "request" : first.kind === "terminal" ? "open-session-terminal" : "input"}" data-id="${esc(first.row.id)}">${esc(requestLabel(first))}</button>` : ""}` +
+      `${members.length ? memberStrip(members, c.id, attention) : ""}<span class="bd-tag">${esc(label(c.stage))}</span>` +
+      `<button type="button" class="board-card-brief bd-icon" data-act="copy-task-brief" data-id="${esc(c.id)}" title="${esc("Copy agent brief & board commands for " + c.title)}" aria-label="Copy brief">${icon("copy", 13)}</button></article>`;
+  }
+  const menuItems = [
+    canInstallSkill ? `<button type="button" role="menuitem" data-act="install-board-skill" data-id="${esc(project.id)}" title="Install century-board SKILL.md into .agents/skills and .claude/skills">${icon("terminal", 14)}<span>Install board skill</span></button>` : "",
+    visible.length ? `<button type="button" role="menuitem" class="board-open-desk" data-act="task" data-id="${esc(visible[0].id)}" title="Read a card beside its participants and evidence">${icon("open", 14)}<span>Open desk</span></button>` : "",
+  ].filter(Boolean).join("");
+  const actions = (menuItems ? `<details class="bd-menu"><summary class="bd-icon" title="Board menu" aria-label="Board menu">${icon("dots", 14)}</summary><div class="bd-menu-pop" role="menu">${menuItems}</div></details>` : "") +
+    `<button type="button" class="button primary bd-new" data-act="new-task" data-bd-new>${icon("plus", 14)}New task<kbd>${modKey()}⇧N</kbd></button>`;
+  const model = {
+    kind: "local", scope: s.workspaceId || "", list, filter, stages, cards, visible, pinned, drag: s.boardDrag,
+    busy: Boolean(moves?.busy),
+    title: "Board",
+    topic: `${completed} of ${cards.length} task${cards.length === 1 ? "" : "s"} done · ${collaborators.size} session${collaborators.size === 1 ? "" : "s"}`,
+    actions,
+    filters: [["all", "All", cards.length], ["needs", "Needs you", needsOwner.size], ["questions", "Open questions", scoped ? questionCards : "…"]],
+    meter: distribution ? `<figure class="board-meter" title="Tasks by stage"><figcaption class="sr-only">Tasks by stage</figcaption>${distribution}<div class="portfolio-stages sr-only">${stageLegend(stages, totals)}</div></figure>` : "",
+    card, row,
+    filteredEmpty: emptyState(
+      filter === "needs" ? "No tasks need your response" : scoped ? "No open peer questions" : "Loading conversations…",
+      filter === "needs" ? "Cards that wait on an approval or an answer show up here." : scoped ? "Questions between sessions show up here until someone answers." : "",
+      `<button type="button" class="button" data-act="board-filter" data-filter="all">Show all tasks</button>`),
+    noCards: emptyState("No tasks yet", "A task is a shared card that people and sessions work on together.", `<button type="button" class="button" data-act="new-task">${icon("plus", 14)}Create a task</button>`),
+  };
+  return boardView(model);
+}
+
+function requestLabel({ kind, row, session }) {
+  const sending = row.status === "sending", external = kind !== "approval" && kind !== "terminal" && row.target !== "you";
+  return session.name + " · " + (sending ? "Awaiting confirmation" : kind === "terminal" ? "Terminal needs input" : external ? "Waiting on " + (row.target || "response") : kind === "approval" ? "Needs your approval" : "Needs your answer");
+}
+
+// ---------- Space ----------
+
+function assigneeMark(name, agents) {
+  const provider = agents.get(String(name || "").toLowerCase());
+  if (provider) return avatar(provider, "tiny");
+  const initials = String(name || "?").trim().split(/[\s_-]+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "?";
+  return `<span class="bd-initials" aria-hidden="true">${esc(initials)}</span>`;
+}
+
+/** Space #task-board channel on the shared board (stages Open / In progress / In review / Done). */
+export function spaceBoard(s, detail, ch) {
+  const sp = detail.space;
+  const cards = [...(detail.boardCards || [])].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const stages = boardStages(s, "space");
+  const list = s.boardLayout === "list", filter = s.spaceBoardFilter || "all";
+  const agents = new Map();
+  for (const device of detail.devices || []) for (const agent of device.agents || []) if (agent?.name) agents.set(String(agent.name).toLowerCase(), agent.provider);
+  // The Space board has no Needs you or question data yet (R8); the filters are there and stay empty.
+  const visible = filter === "all" ? cards : [];
+  const moves = s.boardMoves;
+  const totals = new Map();
+  for (const c of cards) totals.set(c.stage, (totals.get(c.stage) || 0) + 1);
+  const label = (stage) => stageLabel(stage);
+  function card(c) {
+    const mark = moves?.mark(c.id) || "";
+    const placeholder = s.boardDrag?.id === c.id ? " placeholder" : "";
+    const who = c.assignee || "";
+    const when = c.updatedAt ? ago(c.updatedAt) : "";
+    return `<article class="work-card space-card bd-card${mark ? " " + mark : ""}${placeholder}" ${cardAttrs(model, c, c.title + ", " + label(c.stage))}${mark === "updating" ? ' aria-busy="true"' : ""}>` +
+      `<div class="board-card-core"><div class="board-card-head"><span class="board-card-title">${esc(c.title)}</span></div>` +
+      `${c.body ? `<p class="board-goal">${esc(c.body)}</p>` : ""}</div>` +
+      `<div class="bd-foot"><span class="bd-assignee">${who ? assigneeMark(who, agents) + `<strong>${esc(who)}</strong>` : `${icon("plus", 12)}<span>Unassigned</span>`}</span>` +
+      `<span class="bd-foot-r">${when ? `<span>${esc(when)}</span>` : ""}</span></div></article>`;
+  }
+  function row(c) {
+    const mark = moves?.mark(c.id) || "";
+    return `<article class="work-card list-card bd-lrow${mark ? " " + mark : ""}" ${cardAttrs(model, c, c.title + ", " + label(c.stage))}>` +
+      `<span class="board-list-row"><span class="bd-lglyph">${icon("board", 14)}</span><span class="bd-lt">${esc(c.title)}</span>${c.body ? `<span class="bd-lm">${esc(c.body)}</span>` : ""}</span>` +
+      `<span class="bd-assignee">${c.assignee ? assigneeMark(c.assignee, agents) + `<strong>${esc(c.assignee)}</strong>` : "<span>Unassigned</span>"}</span><span class="bd-tag">${esc(label(c.stage))}</span></article>`;
+  }
+  const composing = typeof s.spaceBoardNew === "string";
+  const composer = composing ? `<form class="space-inline-form bd-composer" data-form="space-board-create" data-space="${esc(sp.id)}" data-channel="${esc(ch.id)}" aria-label="New card">
+      <input name="title" required placeholder="Card title" autocomplete="off" aria-label="Card title" data-draft="space-board-title" />
+      <input name="body" placeholder="Notes or acceptance criteria (optional)" autocomplete="off" aria-label="Notes" />
+      <input name="assignee" placeholder="Assignee" autocomplete="off" aria-label="Assignee" />
+      <select name="stage" aria-label="Stage">${stages.map((step) => `<option value="${step.stage}"${(s.spaceBoardNew || "open") === step.stage ? " selected" : ""}>${esc(step.label)}</option>`).join("")}</select>
+      <button type="submit" class="button primary">Add card</button><button type="button" class="button bd-ghost" data-act="space-board-new-cancel">Cancel</button>
+    </form>` : "";
+  const model = {
+    kind: "space", scope: sp.id, list, filter, stages, cards, visible, pinned: () => false, drag: s.boardDrag,
+    busy: Boolean(moves?.busy),
+    title: ch.name || "task-board",
+    topic: ch.topic || `Shared board for ${sp.name} · synced across devices`,
+    actions: iconButton("refresh", "refresh-space", "Refresh") +
+      `<button type="button" class="button primary bd-new" data-act="space-board-new" data-bd-new>${icon("plus", 14)}New card<kbd>${modKey()}⇧N</kbd></button>`,
+    filters: [["all", "All", cards.length], ["needs", "Needs you", 0], ["questions", "Open questions", 0]],
+    meter: cards.length ? `<figure class="board-meter" title="Cards by stage"><figcaption class="sr-only">Cards by stage</figcaption>${stageDistribution(stages, totals)}<div class="portfolio-stages sr-only">${stageLegend(stages, totals)}</div></figure>` : "",
+    card, row, composer,
+    filteredEmpty: emptyState(filter === "needs" ? "No cards need your response" : "No open questions",
+      "This Space board does not track approvals or questions yet.",
+      `<button type="button" class="button" data-act="board-filter" data-scope="space" data-filter="all">Show all cards</button>`),
+    noCards: emptyState("No cards yet", "Cards on this board sync to every device in the Space.", `<button type="button" class="button" data-act="space-board-new">${icon("plus", 14)}New card</button>`),
+  };
+  return boardView(model);
+}
+
+// ---------- controller: drag between columns, keyboard, move menu, undo ----------
+
+/**
+ * Wire the board once. `app` gives the controller what it needs from app.js:
+ *   state, paint(), invoke(op, payload), refresh() (Local), loadSpace(spaceId) (Space), detailError(err)
+ */
+export function installBoard(app) {
+  const { state } = app;
+  const moves = createMoves();
+  state.boardMoves = moves;
+  let press = null, drag = null, swallow = false, menu = null;
+
+  const root = () => document.querySelector("#page .bd");
+  const kindOf = (el) => el?.closest(".bd")?.dataset.kind || "local";
+  const scopeOf = (el) => el?.closest(".bd")?.dataset.scope || "";
+  const cardEl = (id) => document.querySelector(`#page .bd-card[data-id="${CSS.escape(id)}"], #page .bd-lrow[data-id="${CSS.escape(id)}"]`);
+  const stagesFor = (kind) => (kind === "space" ? boardStages(state, "space") : boardStages({ workflow: app.workflow() }, "local"));
+  const cardsFor = (kind) => (kind === "space" ? state.spaceDetail?.boardCards || [] : state.data?.tasks || []);
+  const setCards = (kind, next) => {
+    if (kind === "space") state.spaceDetail = { ...state.spaceDetail, boardCards: next };
+    else state.data = { ...state.data, tasks: next };
+  };
+  // How long the moved / failed ring stays (the visual harness holds it so its shots are stable).
+  const markMs = (ms) => globalThis.__boardMarkMs ?? ms;
+  const focusCard = (id) => requestAnimationFrame(() => cardEl(id)?.focus({ preventScroll: false }));
+
+  // ----- toasts (bottom right; Undo / Retry) -----
+  function toast(html, kind, ms) {
+    let box = document.getElementById("board-toasts");
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "board-toasts";
+      box.className = "bd-toasts";
+      document.body.append(box);
+    }
+    const el = document.createElement("div");
+    el.className = "bd-toast " + kind;
+    el.setAttribute("role", kind === "err" ? "alert" : "status");
+    el.innerHTML = html;
+    box.replaceChildren(el);
+    clearTimeout(box._timer);
+    box._timer = setTimeout(() => el.remove(), ms);
+  }
+  const closeToasts = () => document.getElementById("board-toasts")?.replaceChildren();
+
+  // ----- the move itself -----
+  async function run(request) {
+    const kind = request.kind;
+    const card = cardsFor(kind).find((row) => row.id === request.id);
+    if (!card) return;
+    const stages = stagesFor(kind);
+    const name = (stage) => stages.find((step) => step.stage === stage)?.label || stageLabel(stage);
+    const move = moves.begin({ ...request, from: card.stage, title: card.title, before: { stage: card.stage, updatedAt: card.updatedAt } });
+    if (!move) return;
+    closeToasts();
+    setCards(kind, withStage(cardsFor(kind), card.id, move.to));
+    app.paint();
+    focusCard(card.id);
+    try {
+      if (kind === "space") {
+        await app.invoke("desktop.spaceBoardUpdate", { spaceId: move.scope, cardId: card.id, stage: move.to });
+        await app.loadSpace(move.scope);
+      } else {
+        await app.invoke("task.move", { taskId: card.id, stage: move.to });
+        await app.refresh();
+      }
+      moves.succeed();
+      app.paint();
+      focusCard(card.id);
+      toast(move.undo
+        ? `${icon("check", 14)}<span>Move undone. “${esc(card.title)}” is back in ${esc(name(move.to))}.</span>`
+        : `${icon("check", 14)}<span>Moved “${esc(card.title)}” to ${esc(name(move.to))}.</span><button type="button" class="button bd-toast-btn" data-bd-undo>Undo <kbd>${modKey()}Z</kbd></button>`,
+      "ok", move.undo ? 3300 : 6000);
+      setTimeout(() => { moves.clearMark(card.id, "just-moved"); app.paint(); }, markMs(1600));
+    } catch (err) {
+      moves.fail();
+      setCards(kind, cardsFor(kind).map((row) => (row.id === card.id ? { ...row, ...move.before } : row)));
+      app.paint();
+      focusCard(card.id);
+      toast(`${icon("alert", 14)}<span>Could not move “${esc(card.title)}”: ${esc(app.detailError(err))} It is back in ${esc(name(move.from))}.</span>` +
+        `<button type="button" class="button bd-toast-btn" data-bd-retry="${esc(JSON.stringify({ kind, id: card.id, to: move.to, scope: move.scope }))}">Retry</button>`, "err", 7100);
+      setTimeout(() => { moves.clearMark(card.id, "move-failed"); app.paint(); }, markMs(2400));
+      (kind === "space" ? app.loadSpace(move.scope) : app.refresh())?.catch?.(() => {});
+    }
+  }
+  const moveTo = (el, to) => run({ kind: kindOf(el), id: el.dataset.id, to, scope: scopeOf(el) });
+  function undo() {
+    const back = moves.takeUndo();
+    if (back) run(back);
+  }
+
+  // ----- pointer drag between columns -----
+  function columnAt(x, y) {
+    const col = document.elementFromPoint(x, y)?.closest?.("#page .bd-board .bd-col");
+    return col || null;
+  }
+  function showTarget(stage) {
+    if (!drag || drag.over === stage) return;
+    drag.over = stage;
+    state.boardDrag = { id: drag.id, over: stage };
+    document.querySelectorAll("#page .bd-col.drop-target").forEach((col) => col.classList.remove("drop-target"));
+    document.querySelectorAll("#page .bd-drop-line").forEach((line) => line.remove());
+    if (!stage) return;
+    const col = document.querySelector(`#page .bd-col[data-stage="${CSS.escape(stage)}"]`);
+    if (!col) return;
+    col.classList.add("drop-target");
+    const list = col.querySelector(".bd-cards");
+    const rest = [...list.querySelectorAll(".bd-card")].filter((el) => el.dataset.id !== drag.id);
+    const pinned = (el) => el.classList.contains("needs-owner");
+    const at = landingIndex(rest, drag.source, pinned);
+    const line = document.createElement("div");
+    line.className = "bd-drop-line";
+    line.setAttribute("aria-hidden", "true");
+    list.insertBefore(line, rest[at] || list.querySelector(".bd-ghost-add") || null);
+  }
+  function endDrag(commit) {
+    const was = drag;
+    press = null;
+    drag = null;
+    state.boardDrag = null;
+    if (!was) return;
+    swallow = true;
+    setTimeout(() => { swallow = false; }, 0);
+    was.ghost.remove();
+    document.body.classList.remove("bd-dragging");
+    document.querySelectorAll("#page .bd-card.placeholder").forEach((el) => el.classList.remove("placeholder"));
+    document.querySelectorAll("#page .bd-col.drop-target").forEach((col) => col.classList.remove("drop-target"));
+    document.querySelectorAll("#page .bd-drop-line").forEach((line) => line.remove());
+    if (commit && was.over) run({ kind: was.kind, id: was.id, to: was.over, scope: was.scope });
+  }
+  document.addEventListener("pointerdown", (e) => {
+    const card = e.target.closest?.("#page .bd-board .bd-card");
+    if (!card || e.button !== 0 || !e.isPrimary || card.classList.contains("updating")) return;
+    if (e.target.closest("button:not(.board-card-title), a, input, select, textarea, summary")) return;
+    if (moves.busy) return; // one move at a time
+    press = { card, x: e.clientX, y: e.clientY };
+  });
+  document.addEventListener("pointermove", (e) => {
+    if (!press) return;
+    if (!drag) {
+      if (!passedThreshold(press, { x: e.clientX, y: e.clientY })) return;
+      const card = press.card;
+      if (!card.isConnected) { press = null; return; }
+      const rect = card.getBoundingClientRect();
+      const ghost = card.cloneNode(true);
+      ghost.classList.add("lifted");
+      ghost.classList.remove("placeholder", "just-moved", "move-failed");
+      ghost.removeAttribute("tabindex");
+      ghost.setAttribute("aria-hidden", "true");
+      ghost.style.width = rect.width + "px";
+      document.body.append(ghost);
+      drag = { id: card.dataset.id, kind: kindOf(card), scope: scopeOf(card), from: card.dataset.stage, source: card, ghost, dx: press.x - rect.left, dy: press.y - rect.top, over: "" };
+      state.boardDrag = { id: drag.id, over: "" };
+      card.classList.add("placeholder");
+      document.body.classList.add("bd-dragging");
+      getSelection?.()?.removeAllRanges?.();
+    }
+    e.preventDefault();
+    drag.ghost.style.left = e.clientX - drag.dx + "px";
+    drag.ghost.style.top = e.clientY - drag.dy + "px";
+    const body = document.querySelector("#page .bd-body");
+    if (body) {
+      const r = body.getBoundingClientRect();
+      if (e.clientX < r.left + 40) body.scrollLeft -= 14;
+      else if (e.clientX > r.right - 40) body.scrollLeft += 14;
+    }
+    const col = columnAt(e.clientX, e.clientY);
+    showTarget(dropStage(drag.from, col?.dataset.stage, stagesFor(drag.kind)));
+  });
+  document.addEventListener("pointerup", () => { if (drag) endDrag(true); else press = null; });
+  document.addEventListener("pointercancel", () => endDrag(false));
+  window.addEventListener("blur", () => endDrag(false));
+  document.addEventListener("click", (e) => {
+    if (swallow) { e.preventDefault(); e.stopPropagation(); return; }
+    const undoBtn = e.target.closest?.("[data-bd-undo]");
+    if (undoBtn) { e.stopPropagation(); undoBtn.closest(".bd-toast")?.remove(); undo(); return; }
+    const retry = e.target.closest?.("[data-bd-retry]");
+    if (retry) {
+      e.stopPropagation();
+      retry.closest(".bd-toast")?.remove();
+      try { run(JSON.parse(retry.dataset.bdRetry)); } catch {}
+      return;
+    }
+    const item = e.target.closest?.(".bd-move-menu [data-move-to]");
+    if (item) {
+      e.stopPropagation();
+      if (item.getAttribute("aria-disabled") === "true") return;
+      const card = menu?.card;
+      closeMenu(false);
+      if (card?.isConnected) moveTo(card, item.dataset.moveTo);
+      return;
+    }
+    if (menu && !e.target.closest?.(".bd-move-menu")) closeMenu(false);
+    if (!e.target.closest?.(".bd-menu")) document.querySelectorAll("#page .bd-menu[open]").forEach((d) => { d.open = false; });
+  }, true);
+
+  // ----- Move to… menu -----
+  function openMenu(card) {
+    closeMenu(false);
+    const kind = kindOf(card), stages = stagesFor(kind);
+    const current = card.dataset.stage;
+    const title = cardsFor(kind).find((row) => row.id === card.dataset.id)?.title || "card";
+    const el = document.createElement("div");
+    el.className = "bd-move-menu";
+    el.setAttribute("role", "menu");
+    el.setAttribute("aria-label", "Move " + title + " to");
+    el.innerHTML = `<div class="bd-mh">Move “${esc(title)}” to…</div>` + stages.map((step, i) => {
+      const on = step.stage === current;
+      return `<button type="button" role="menuitem" data-move-to="${esc(step.stage)}"${on ? ' aria-disabled="true"' : ""} tabindex="-1">${stageRing(stageTone(step))}<span>${esc(step.label)}</span>${on ? '<span class="bd-k">Current</span>' : i < 9 ? `<kbd>${i + 1}</kbd>` : ""}</button>`;
+    }).join("") + `<div class="bd-mnote">Order inside a column is not saved yet.</div>`;
+    document.body.append(el);
+    const r = card.getBoundingClientRect();
+    const w = el.offsetWidth, h = el.offsetHeight;
+    el.style.left = Math.max(8, Math.min(r.left + 12, innerWidth - w - 8)) + "px";
+    el.style.top = Math.max(8, r.top + 28 + h > innerHeight - 8 ? r.top - h - 4 : r.top + 28) + "px";
+    menu = { el, card, id: card.dataset.id };
+    el.querySelector('[data-move-to]:not([aria-disabled="true"])')?.focus();
+  }
+  function closeMenu(refocus = true) {
+    if (!menu) return;
+    const { el, id } = menu;
+    menu = null;
+    el.remove();
+    if (refocus) cardEl(id)?.focus();
+  }
+  // Re-attach the menu's card after a repaint replaced the DOM.
+  state.boardAfterPaint = () => {
+    const board = root();
+    if (!board) { closeMenu(false); endDrag(false); return; }
+    moves.forget(board.dataset.scope);
+    if (menu && !menu.card.isConnected) menu.card = cardEl(menu.id) || menu.card;
+    if (drag && !drag.source.isConnected) {
+      // A repaint replaced the board mid-drag: the render kept the placeholder and target; re-link them.
+      drag.source = cardEl(drag.id) || drag.source;
+    }
+  };
+
+  document.addEventListener("keydown", (e) => {
+    if (drag && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); endDrag(false); return; }
+    if (menu) {
+      const items = [...menu.el.querySelectorAll("[data-move-to]")];
+      const enabled = items.filter((b) => b.getAttribute("aria-disabled") !== "true");
+      const at = enabled.indexOf(document.activeElement);
+      if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); e.stopPropagation(); closeMenu(true); return; }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault(); e.stopPropagation();
+        enabled[(at + (e.key === "ArrowDown" ? 1 : -1) + enabled.length) % enabled.length]?.focus();
+        return;
+      }
+      if (e.key === "Home" || e.key === "End") { e.preventDefault(); e.stopPropagation(); (e.key === "Home" ? enabled[0] : enabled.at(-1))?.focus(); return; }
+      const stage = stageForKey(stagesFor(kindOf(menu.card)), e.key);
+      if (stage) {
+        e.preventDefault(); e.stopPropagation();
+        const card = menu.card;
+        if (stage !== card.dataset.stage) { closeMenu(false); if (card.isConnected) moveTo(card, stage); }
+        return;
+      }
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault(); e.stopPropagation();
+        document.activeElement?.closest?.(".bd-move-menu") && document.activeElement.click();
+      }
+      return;
+    }
+    const field = e.target.closest?.("input, textarea, select, [contenteditable=''], [contenteditable='true']");
+    if (field || document.querySelector("dialog[open]#modal")) return;
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && !e.altKey && e.key.toLowerCase() === "z" && !e.shiftKey && root() && moves.last) {
+      e.preventDefault(); e.stopPropagation(); undo(); return;
+    }
+    if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === "n" && root()) {
+      const add = document.querySelector("#page .bd [data-bd-new]");
+      if (add) { e.preventDefault(); e.stopPropagation(); add.click(); }
+      return;
+    }
+    const card = e.target.closest?.("#page .bd-card, #page .bd-lrow");
+    if (!card || e.target !== card) return;
+    if (moves.busy && (e.key.toLowerCase() === "m" || e.altKey)) { e.preventDefault(); return; }
+    if ((e.key.toLowerCase() === "m" && !mod && !e.altKey) || (e.shiftKey && e.key === "F10") || e.key === "ContextMenu") {
+      e.preventDefault(); e.stopPropagation(); openMenu(card); return;
+    }
+    if (e.altKey && !mod && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      e.preventDefault(); e.stopPropagation();
+      const to = adjacentStage(stagesFor(kindOf(card)), card.dataset.stage, e.key === "ArrowRight" ? 1 : -1);
+      if (to) moveTo(card, to);
+      return;
+    }
+    if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); e.stopPropagation(); return; } // in-column order: not stored yet
+    if (e.key === "Enter" && !mod && !e.altKey) {
+      const open = card.querySelector(".board-card-title[data-act], .board-list-row[data-act]");
+      if (open) { e.preventDefault(); open.click(); }
+    }
+  }, true);
+
+  return { moves, undo, openMenu: (id) => { const el = cardEl(id); if (el) openMenu(el); }, forget: (scope) => moves.forget(scope) };
 }

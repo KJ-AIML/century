@@ -95,6 +95,8 @@ const views = [
     ["space-devices", "#space-rail .sb-devices > summary", "#space-rail .sb-devices[open]"],
     ["space-add-channel", '#space-rail .sb-head-actions [data-act="open-space-add-channel"]', "#modal[open]"],
   ].map(([name, click, wait]) => ({ name, kind: "space", widths: [1360, 840], view: space("c-board"), steps: [{ click }, { wait }] })),
+  // R5 board: one component for Local and Space; drag between columns, keyboard move, undo, states.
+  ...boardViews(),
   { name: "space-nav-general", kind: "space", widths: [1360, 840], view: space("c-board"), steps: [{ click: '.space-ch-btn[data-id="c-general"]' }, { wait: "#sheet[open]" }] },
   // R4 conversation: one view for task cards and joined #channels, every state reached like a user.
   ...(() => {
@@ -119,6 +121,34 @@ const views = [
     ].map(([name, view, steps, keepFocus, widths]) => ({ name, kind: view.view === "space" ? "space" : "local", view, steps, keepFocus: Boolean(keepFocus), ...(widths ? { widths } : {}) }));
   })(),
 ];
+
+function boardViews() {
+  const local = { view: "board", workspaceId: "ws1" };
+  const open = [{ click: '#nav [data-view="board"]' }, { wait: 'body[data-screen="board"] #page .bd' }];
+  const lb = (name, steps, extra = {}) => ({ name, kind: "local", widths: [1360, 840], view: local, steps: [...open, ...steps], ...extra });
+  const sb = (name, steps, extra = {}) => ({ name, kind: "space", widths: [1360, 840], view: space("c-board"), steps, ...extra });
+  const t2 = '#page .bd-card[data-id="t2"]', prog = '#page .bd-col[data-stage="in_progress"] .bd-col-h';
+  const b2 = '#page .bd-card[data-id="b2"]', sprog = '#page .bd-col[data-stage="in_progress"] .bd-col-h';
+  const card = (sel) => sel.replace("#page ", "#page .bd-board ");
+  return [
+    lb("board-drag", [{ wait: t2 }, { drag: { from: t2, to: prog, dy: 60, hold: true } }, { wait: '.bd-card.lifted' }]),
+    lb("board-drop", [{ wait: t2 }, { drag: { from: t2, to: prog, dy: 60 } }, { wait: '.bd-toast.ok [data-bd-undo]' }, { wait: '#page .bd-col[data-stage="in_progress"] .bd-card[data-id="t2"].just-moved' }]),
+    lb("board-undo", [{ wait: t2 }, { drag: { from: t2, to: prog, dy: 60 } }, { wait: '.bd-toast.ok [data-bd-undo]' }, { click: '.bd-toast [data-bd-undo]' }, { wait: '#page .bd-col[data-stage="todo"] .bd-card[data-id="t2"]' }, { wait: '.bd-toast.ok:not(:has([data-bd-undo]))' }]),
+    lb("board-updating", [{ wait: t2 }, { drag: { from: t2, to: prog, dy: 60 } }, { wait: '#page .bd-card.updating[data-id="t2"]' }], { moveMode: "hang" }),
+    lb("board-error", [{ wait: t2 }, { drag: { from: t2, to: prog, dy: 60 } }, { wait: '.bd-toast.err [data-bd-retry]' }, { wait: '#page .bd-col[data-stage="todo"] .bd-card.move-failed[data-id="t2"]' }], { moveMode: "fail" }),
+    lb("board-move-menu", [{ focus: card(t2) }, { press: "m" }, { wait: ".bd-move-menu [data-move-to]:focus" }], { keepFocus: true }),
+    lb("board-keyboard-move", [{ focus: card(t2) }, { press: "Alt+ArrowRight" }, { wait: '#page .bd-col[data-stage="in_progress"] .bd-card[data-id="t2"]:focus' }], { keepFocus: true }),
+    lb("board-list", [{ click: '#page [data-act="board-layout"][data-layout="list"]' }, { wait: "#page .bd-list .board-list-row" }]),
+    lb("board-empty", [{ click: '#page [data-act="board-filter"][data-filter="questions"]' }, { wait: "#page .bd-empty" }]),
+    sb("space-board-drag", [{ wait: b2 }, { drag: { from: b2, to: sprog, dy: 60, hold: true } }, { wait: '.bd-card.lifted' }]),
+    sb("space-board-drop", [{ wait: b2 }, { drag: { from: b2, to: sprog, dy: 60 } }, { wait: '.bd-toast.ok [data-bd-undo]' }]),
+    sb("space-board-error", [{ wait: b2 }, { drag: { from: b2, to: sprog, dy: 60 } }, { wait: '.bd-toast.err' }], { moveMode: "fail" }),
+    sb("space-board-list", [{ click: '#page [data-act="board-layout"][data-layout="list"]' }, { wait: "#page .bd-list" }]),
+    sb("space-board-new", [{ click: '#page .bd-col[data-stage="review"] [data-act="space-board-new"]' }, { wait: '#page form[data-form="space-board-create"] input[name="title"]:focus' }]),
+    { name: "space-board-loading", kind: "space", widths: [1360, 840], view: { ...space("c-board"), activeSpaceChannelKind: "board" }, detailMode: "hang", steps: [{ click: '.server-pill[data-act="select-space"][data-id="sp1"]' }, { wait: "#page .bd .bd-skel" }] },
+    { name: "space-board-load-error", kind: "space", widths: [1360, 840], view: { ...space("c-board"), activeSpaceChannelKind: "board" }, detailMode: "fail", steps: [{ click: '.server-pill[data-act="select-space"][data-id="sp1"]' }, { wait: '#page .bd-empty.is-error' }] },
+  ];
+}
 
 const WIN_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 Edg/130.0";
 const MAC_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
@@ -170,7 +200,27 @@ async function shoot(browser, port, job) {
       }
       if (step.type) await page.send("Input.insertText", { text: step.type });
       if (step.press) {
-        for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key: step.press, code: step.press, windowsVirtualKeyCode: { ArrowDown: 40, ArrowUp: 38, Enter: 13, Home: 36, End: 35 }[step.press] || 0 });
+        // "Alt+ArrowRight", "m", "Escape": modifiers before the last "+".
+        const parts = step.press.split("+"), key = parts.pop();
+        const modifiers = (parts.includes("Alt") ? 1 : 0) | (parts.includes("Ctrl") ? 2 : 0) | (parts.includes("Meta") ? 4 : 0) | (parts.includes("Shift") ? 8 : 0);
+        const code = key.length === 1 ? "Key" + key.toUpperCase() : key;
+        const vk = { ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, Enter: 13, Home: 36, End: 35, Escape: 27 }[key] || (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0);
+        for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key, code, modifiers, windowsVirtualKeyCode: vk });
+      }
+      if (step.drag) {
+        // Real mouse input (Chrome turns it into pointer events): press on `from`, move in steps onto `to`,
+        // release unless `hold` (the mid-drag shot).
+        const at = (sel) => page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + Math.min(r.width / 2, 60), y: r.top + Math.min(r.height / 2, 18) }; })()`);
+        const from = await at(step.drag.from), to = await at(step.drag.to);
+        if (!from || !to) errors.push(`step: drag could not find ${from ? step.drag.to : step.drag.from}`);
+        else {
+          const mouse = (type, p, extra = {}) => page.send("Input.dispatchMouseEvent", { type, x: p.x, y: p.y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1, ...extra });
+          await mouse("mouseMoved", from, { buttons: 0, button: "none" });
+          await mouse("mousePressed", from);
+          const target = { x: to.x + (step.drag.dx || 0), y: to.y + (step.drag.dy || 0) };
+          for (let i = 1; i <= 8; i++) { await mouse("mouseMoved", { x: from.x + (target.x - from.x) * i / 8, y: from.y + (target.y - from.y) * i / 8 }); await sleep(16); }
+          if (!step.drag.hold) await mouse("mouseReleased", target);
+        }
       }
       if (step.wait) {
         let found = false;

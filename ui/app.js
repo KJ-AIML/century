@@ -35,6 +35,7 @@ import {
 import { dialogContent, searchRows } from "./dialogs.js";
 import { fillOriginal, isReader, readingSize, readingSizeOptions } from "./reader.js";
 import { needsChip } from "./shell.js";
+import { installBoard } from "./board.js";
 import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage, syncSummary } from "./spaces.js";
 
 const $ = (id) => document.getElementById(id);
@@ -117,6 +118,10 @@ const state = {
   spacesLoadedFor: "",
   activeSpaceId: saved.activeSpaceId || "",
   activeSpaceChannelId: saved.activeSpaceChannelId || "",
+  activeSpaceChannelKind: saved.activeSpaceChannelKind || "",
+  spaceBoardFilter: "all",
+  spaceBoardNew: null,
+  spaceDetailError: "",
   spaceDetail: null,
   spaceSelectedFile: "",
 };
@@ -180,6 +185,7 @@ function saveView() {
         workspaceId: state.workspaceId,
         activeSpaceId: state.activeSpaceId,
         activeSpaceChannelId: state.activeSpaceChannelId,
+        activeSpaceChannelKind: state.activeSpaceChannelKind,
         view: state.view,
         deskTarget: state.deskTarget,
         deskMode: state.deskMode, chapter:state.chapter, layoutPreset:state.layoutPreset, paneSizes:state.paneSizes,
@@ -437,6 +443,7 @@ function paint() {
     }
   }
   workbench.render();
+  state.boardAfterPaint?.();
   if (["approval", "input", "workspaces", "choose-session", "project-target", "members"].includes(state.dialog?.type))
     paintDialog();
 }
@@ -690,6 +697,7 @@ async function openSpace(spaceId) {
   closeModal();
   state.activeSpaceId = spaceId;
   state.spaceDetail = null;
+  state.spaceDetailError = "";
   state.view = "space";
   saveView();
   closeSheet();
@@ -697,8 +705,19 @@ async function openSpace(spaceId) {
   await loadSpaceDetail(spaceId);
 }
 async function loadSpaceDetail(spaceId, { selectChannel = "", keepChannel = false } = {}) {
-  const detail = await invoke("desktop.spaceDetail", { spaceId });
+  let detail;
+  try {
+    detail = await invoke("desktop.spaceDetail", { spaceId });
+  } catch (err) {
+    // R5: the board channel shows this with Retry while the Space has no detail yet.
+    if (state.activeSpaceId === spaceId && !state.spaceDetail) {
+      state.spaceDetailError = detailError(err);
+      paint();
+    }
+    throw err;
+  }
   if (state.activeSpaceId !== spaceId) return detail;
+  state.spaceDetailError = "";
   state.spaceDetail = detail;
   if (detail?.local?.spaceId) {
     invoke("desktop.spaceHeartbeat", { spaceId }).catch(() => {});
@@ -717,6 +736,8 @@ function selectSpaceChannel(channelId) {
   const ch = (detail?.channels || []).find((c) => c.id === channelId);
   if (!ch) return;
   state.activeSpaceChannelId = ch.id;
+  if (state.activeSpaceChannelKind !== ch.kind || ch.kind !== "board") state.spaceBoardNew = null;
+  state.activeSpaceChannelKind = ch.kind;
   saveView();
   if (ch.kind === "chat") {
     const localBinding = (detail.localChannels || []).find((row) => row.channelId === ch.id);
@@ -1126,7 +1147,8 @@ async function act(button) {
     return;
   }
   if (action === "board-filter") {
-    state.boardFilter = button.dataset.filter;
+    if (button.dataset.scope === "space") state.spaceBoardFilter = button.dataset.filter;
+    else state.boardFilter = button.dataset.filter;
     paint();
     return;
   }
@@ -1237,6 +1259,19 @@ async function act(button) {
     closeRail();
     clearDrafts("workspace-name", "workspace-path");
     openDialog({ type: "workspace" });
+    return;
+  }
+  if (action === "space-board-new") {
+    state.spaceBoardNew = button.dataset.stage || "open";
+    if (state.spaceBoardFilter !== "all") state.spaceBoardFilter = "all";
+    paint();
+    document.querySelector('#page form[data-form="space-board-create"] input[name="title"]')?.focus();
+    return;
+  }
+  if (action === "space-board-new-cancel") {
+    state.spaceBoardNew = null;
+    paint();
+    document.querySelector('#page .bd [data-bd-new]')?.focus();
     return;
   }
   if (action === "new-task") {
@@ -1938,14 +1973,6 @@ document.addEventListener("change", (e) => {
     state.dialog.autoBrief = el.checked;
     return;
   }
-  if (el.dataset.change === "space-board-stage") {
-    locked("space-board-" + el.dataset.card, el, async () => {
-      await invoke("desktop.spaceBoardUpdate", { spaceId: el.dataset.space, cardId: el.dataset.card, stage: el.value });
-      await loadSpaceDetail(el.dataset.space, { keepChannel: true });
-      announce("Task card updated.");
-    });
-    return;
-  }
   if (el.dataset.change === "space-issue-status") {
     locked("space-issue-" + el.dataset.issue, el, async () => {
       await invoke("desktop.spaceIssueUpdate", { spaceId: el.dataset.space, issueId: el.dataset.issue, status: el.value });
@@ -2076,6 +2103,8 @@ document.addEventListener("submit", (e) => {
           author: state.settings?.userName || "You",
         });
         form.reset();
+        state.spaceBoardNew = null;
+        drafts.delete("space-board-title");
         await loadSpaceDetail(spaceId, { keepChannel: true });
         announce("Task card added.");
         return;
@@ -2431,40 +2460,15 @@ document.addEventListener("submit", (e) => {
     },
   );
 });
-let dragTask = "";
-document.addEventListener("dragstart", (e) => {
-  const card = e.target.closest(".task-card");
-  if (!card) return;
-  dragTask = card.dataset.id;
-  e.dataTransfer.effectAllowed = "move";
-  e.dataTransfer.setData("text/plain", dragTask);
-  card.classList.add("dragging");
-});
-document.addEventListener("dragover", (e) => {
-  const col = e.target.closest(".column");
-  if (dragTask && col) {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
-    document
-      .querySelectorAll(".column.dropping")
-      .forEach((c) => c.classList.remove("dropping"));
-    col.classList.add("dropping");
-  }
-});
-function resetDrag() {
-  dragTask = "";
-  document
-    .querySelectorAll(".dragging,.dropping")
-    .forEach((el) => el.classList.remove("dragging", "dropping"));
-}
-document.addEventListener("dragend", resetDrag);
-document.addEventListener("drop", (e) => {
-  const col = e.target.closest(".column"),
-    id = dragTask;
-  if (!col || !id) return;
-  e.preventDefault();
-  resetDrag();
-  moveTask(id, col.dataset.stage).catch(showError);
+// R5: board drag and drop (pointer events), keyboard move, Move to… menu and undo live in board.js.
+installBoard({
+  state,
+  paint: () => paint(),
+  invoke: (op, payload) => invoke(op, payload),
+  refresh: () => refresh(),
+  loadSpace: (spaceId) => loadSpaceDetail(spaceId, { keepChannel: true }),
+  workflow: () => projectStages(state.data, state.workspaceId),
+  detailError,
 });
 document.addEventListener("keydown", (e) => {
   if(e.target.matches?.(".reader-body,.artifact-body") && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key==="Home"||e.key==="End")) {
