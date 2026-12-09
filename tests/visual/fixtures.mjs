@@ -80,7 +80,62 @@ const detail = {
   secretKeys: [],
 };
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '' }) {
+// R10 Insights: canned local CLI usage, live quota accounts and project quota windows (opt-in per shot,
+// so the other views keep their empty insights). Deterministic: derived from NOW only.
+const H = 3600000;
+function insightsFixtures() {
+  const tools = ['Agy', 'Claude', 'Codex', 'OpenCode', 'Pi', 'Grok'].map((provider) => ({ provider, installed: provider !== 'OpenCode' }));
+  const people = [
+    { id: 'loc-claude', provider: 'Claude', model: 'opus', w: 5 },
+    { id: 'loc-codex', provider: 'Codex', model: 'gpt-5-codex', w: 3 },
+    { id: 'loc-grok', provider: 'Grok', model: 'grok-code', w: 1 },
+    { id: 'loc-agy', provider: 'Agy', model: '', w: 1 },
+  ];
+  const usage = [];
+  const base = Math.floor(NOW / H) * H;
+  for (let off = 0; off < 24 * 30; off += 1) {
+    const hourOfDay = new Date(base - off * H).getUTCHours();
+    if (hourOfDay < 7 || hourOfDay > 22) continue;
+    people.forEach((p, i) => {
+      const seed = (off * 37 + i * 53 + 11) % 97;
+      if (seed > 18 + p.w * 6) return;
+      const input = 4000 + seed * 900 * p.w, cachedInput = Math.floor(input * (40 + (seed % 40)) / 100);
+      const output = Math.floor(input * (12 + i * 3) / 100);
+      const priced = p.provider !== 'Agy';
+      usage.push({ at: base - off * H - (i + 1) * 97000, sessionId: p.id, provider: p.provider, model: p.model || undefined,
+        input, cachedInput, output, reasoningOutput: Math.floor(output * 0.2), totalTokens: input + output,
+        costUsd: priced ? +(((input - cachedInput) * 3 + cachedInput * 0.3 + output * 15) / 1e6 * p.w).toFixed(4) : null,
+        costEstimated: p.provider === 'Grok' });
+    });
+  }
+  const sessions = people.map((p) => {
+    const mine = usage.filter((u) => u.sessionId === p.id);
+    return { id: p.id, provider: p.provider, name: p.provider + ' · this Mac', mode: 'native', recentReports: mine.length,
+      recentTokens: mine.reduce((n, u) => n + u.totalTokens, 0), recentCostUsd: mine.reduce((n, u) => n + (u.costUsd || 0), 0),
+      cacheHitPct: 40 + people.indexOf(p) * 9, lastActiveAt: mine[0]?.at || null, surfaces: p.provider === 'Claude' ? ['CLI', 'IDE'] : ['CLI'] };
+  });
+  const row = (label, remainingPercent, inH) => ({ label, remainingPercent, resetAtMs: inH == null ? null : NOW + inH * H });
+  const live = { fetchedAt: NOW - 60000, accounts: [
+    { id: 'claude-max', provider: 'Claude', label: 'kj@studio.dev', plan: 'Max', status: 'ok', fetchedAt: NOW - 60000, groups: [{ title: 'Usage', rows: [row('5-hour window', 62, 2.17), row('Weekly', 81, 71)] }] },
+    { id: 'codex-plus', provider: 'Codex', label: 'kj@studio.dev', plan: 'Plus', status: 'ok', fetchedAt: NOW - 60000, groups: [{ title: 'Usage', rows: [row('5-hour window', 14, 1.67), row('Weekly', 48, 107)] }] },
+    { id: 'grok-super', provider: 'Grok', label: 'kj-grok', plan: 'SuperGrok', status: 'ok', fetchedAt: NOW - 60000, groups: [{ title: 'Usage', rows: [row('5-hour window', 90, 4.08), row('Weekly', 77, null)] }] },
+    { id: 'pi-local', provider: 'Pi', label: 'pi-local.json', status: 'ok', fetchedAt: NOW - 60000, groups: [] },
+    { id: 'agy-info', provider: 'Agy', label: 'antigravity.json', status: 'info', info: 'Check Antigravity quota with /usage inside agy.', fetchedAt: NOW - 60000, groups: [] },
+  ] };
+  const project = { workspaceId: 'ws1',
+    accounts: [
+      { sessionId: 's1', provider: 'Codex', label: 'Jackal', observedAt: NOW - 4 * 60000, windows: [
+        { label: '5-hour window', usedPercent: 86, windowMinutes: 300, resetsAt: NOW + 1.67 * H }, { label: 'Weekly', usedPercent: 52, windowMinutes: 10080, resetsAt: NOW + 107 * H }] },
+      { sessionId: 's2', provider: 'Claude', label: 'Molt', observedAt: NOW - 2 * 60000, windows: [
+        { label: '5-hour window', usedPercent: 38, windowMinutes: 300, resetsAt: NOW + 2.17 * H }, { label: 'Weekly', usedPercent: 19, windowMinutes: 10080, resetsAt: NOW + 71 * H }] },
+    ],
+    usage: usage.filter((u) => u.provider === 'Codex' || u.provider === 'Claude').slice(0, 160)
+      .map((u) => ({ ...u, sessionId: u.provider === 'Codex' ? 's1' : 's2' })) };
+  return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
+}
+
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', insights = '' }) {
+  const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
     { const RealDate = Date, start = RealDate.now(), offset = ${NOW} - start;
@@ -103,6 +158,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     // R5 board moves: the fake backend applies task.move / spaceBoardUpdate to its data (moveMode ''),
     // refuses them ('fail'), or never answers ('hang', to show the updating state).
     const MOVE_MODE = ${JSON.stringify(moveMode)}, DETAIL_MODE = ${JSON.stringify(detailMode)};
+    const IX = ${JSON.stringify(ix)}, INSIGHTS = ${JSON.stringify(insights)};
     const move = (rows, id, stage) => {
       if (MOVE_MODE === 'hang') return new Promise(() => {});
       if (MOVE_MODE === 'fail') return Promise.reject('The board did not answer.');
@@ -121,7 +177,10 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'desktop.spaceDefaults': () => ({ defaultBase: '~/Library/Application Support/Century/workspaces', platform: ${JSON.stringify(platform === 'windows' ? 'windows' : 'macos')} }),
       'desktop.spaceCheckTools': () => ({ tools: [] }),
       'task.thread': (p) => THREADS[p?.taskId] || [],
-      'insights.local': () => ({}), 'quotas.live': () => ({}), 'insights.read': () => ({}),
+      // R10: insights '' (empty, every other view), 'local' (This Mac + live quotas) or 'project' (session windows + usage).
+      'insights.local': () => (IX ? IX.local : {}), 'quotas.live': () => (IX ? IX.live : {}),
+      'insights.read': () => (IX && INSIGHTS === 'project' ? IX.project : {}),
+      'insights.exportFile': () => ({ saved: false }), 'quotas.pickDir': () => ({}),
       'model.options': () => ({}),
     };
     const win = { setTheme: async () => {}, isFullscreen: async () => ${fullscreen ? 'true' : 'false'}, isMaximized: async () => false, onResized: async () => () => {}, minimize: async () => {}, close: async () => {}, toggleMaximize: async () => {} };

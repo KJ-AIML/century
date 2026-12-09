@@ -45,7 +45,7 @@ export function insightPreferences(state) {
   if (state.insightControls?.workspaceId !== workspaceId) {
     state.insightControls = {
       workspaceId, example:false, sourceMode:"auto", range:"day", chart:"bar", model:"", session:"",
-      bucket:"", heatKey:"", selectedReset:"", selectedAccount:"", quotaView:"cards", detailAccounts:[],
+      bucket:"", heatKey:"", selectedReset:"", selectedAccount:"", detailAccounts:[],
       exampleNext:"", rateModel:"", rateNotice:"",
       rates:readRates(workspaceId), rateForm:++rateFormVersion
     };
@@ -130,29 +130,49 @@ function source(state, includeUsage=false) {
 function projectLabel(state) {
   return state.data?.workspaces?.find(row => row.id === state.workspaceId)?.name || "Workspace";
 }
-function control(action, value, label, selected, cls="ix-segment") {
+function control(action, value, label, selected, cls="ix-segment", extra="") {
   return '<button type="button" class="'+cls+'" data-act="insight-'+action+'" data-id="'+esc(value)+
-    '" aria-pressed="'+(value===selected)+'">'+esc(label)+'</button>';
+    '" aria-pressed="'+(value===selected)+'"'+extra+'>'+label+'</button>';
 }
 function nav(view,label,cls="ix-nav") {
   return '<button type="button" class="'+cls+'" data-act="nav" data-view="'+view+'">'+label+'</button>';
 }
-function modeButtons(state, prefs) {
+const threshold = state => [10,15,20,25,30].includes(Number(state?.quotaAlertThreshold)) ? Number(state.quotaAlertThreshold) : 20;
+// Meter tones (COMPONENTS.md "Meter"): ok >= 50 %, warn >= 15 %, danger below. Text never relies on the colour:
+// every meter has its number next to it.
+function meterTone(value) { return !measured(value) ? "quiet" : value>=50 ? "ok" : value>=15 ? "warn" : "danger"; }
+function meter(value, label) {
+  const width = measured(value) ? Math.max(0, Math.min(100, value)) : 0;
+  return '<span class="ix-meter '+meterTone(value)+(measured(value)?'':' is-unreported')+'" role="meter" aria-valuemin="0" aria-valuemax="100"'+
+    (measured(value)?' aria-valuenow="'+Math.round(width)+'"':'')+' aria-label="'+esc(label)+'"><i style="width:'+width.toFixed(1)+'%"></i></span>';
+}
+function liveSources(state) {
+  return effectiveSourceMode(state, insightPreferences(state)) === "local" && Array.isArray(state.liveQuotas?.accounts) ? state.liveQuotas.accounts : [];
+}
+function headActions(state, prefs, view) {
   const hasLocal = Boolean(state.localInsights && Array.isArray(state.localInsights.tools));
   const current = effectiveSourceMode(state, prefs);
-  const refresh = current === "local" && state.view !== "quotas"
-    ? '<button type="button" class="button compact ix-refresh" data-act="insight-refresh-local" title="Re-scan local CLI logs">' + icon("refresh", 13) + 'Refresh</button>'
-    : "";
-  const canExport = state.view === "tokens" || state.view === "costs";
-  const exports = canExport
-    ? '<button type="button" class="button compact ix-export" data-act="insight-export-csv" title="Export usage and cost report as CSV">' + icon("list", 13) + 'Export CSV</button>' +
-      '<button type="button" class="button compact ix-export" data-act="insight-export-md" title="Export usage and cost report as Markdown">' + icon("copy", 13) + 'Export MD</button>'
-    : "";
-  return '<div class="ix-head-controls">' + exports + refresh + '<div class="ix-source-switch" role="group" aria-label="Data source">'+
+  const sourceSwitch = '<div class="ix-seg ix-source-switch" role="group" aria-label="Data source">'+
     (hasLocal ? control("source","local",THIS_MACHINE,current) : "") +
-    control("source","project","Project data",current)+
-    control("source","example","Example data",current)+'</div></div>';
+    control("source","project","Project",current)+control("source","example","Example data",current)+'</div>';
+  let actions = "";
+  if (view === "quotas") {
+    if (current === "local") {
+      const busy = state.liveQuotasLoading === "all";
+      actions = '<button type="button" class="ix-btn" data-act="insight-refresh-live-quotas" title="Check every account again">'+icon("refresh",14)+'<span>'+(busy?"Refreshing…":"Refresh")+'</span></button>';
+    }
+  } else {
+    if (current === "local") actions += '<button type="button" class="ix-icon-btn ix-refresh" data-act="insight-refresh-local" title="Re-scan local CLI logs" aria-label="Re-scan local CLI logs">'+icon("refresh",14)+'</button>';
+    actions += '<details class="ix-menu" data-expand="insight-export"><summary class="ix-btn" aria-label="Export report">'+icon("file",14)+'<span>Export</span>'+icon("down",12)+'</summary>'+
+      '<div class="ix-menu-pop" role="group" aria-label="Export">'+
+      '<button type="button" class="ix-export" data-act="insight-export-csv" title="Export usage and cost report as CSV">'+icon("list",14)+'<span>Export CSV</span></button>'+
+      '<button type="button" class="ix-export" data-act="insight-export-md" title="Export usage and cost report as Markdown">'+icon("copy",14)+'<span>Export Markdown</span></button>'+
+      '</div></details>';
+  }
+  return '<div class="ix-head-controls">'+sourceSwitch+actions+'</div>';
 }
+
+function tone(value) { return meterTone(value); }
 function periodStart(now,offset) {
   const date = new Date(now);
   return new Date(date.getFullYear(),date.getMonth(),date.getDate()+offset).getTime();
@@ -179,54 +199,98 @@ function accountRows(data) {
       windows:Array.isArray(report?.windows) ? report.windows : [] };
   });
 }
-function tone(value) { return !measured(value) ? "quiet" : value<=20 ? "low" : "clear"; }
-function ring(value, large=false) {
-  const label = measured(value) ? "Lowest remaining quota across current windows: "+pct(value) : "Current allowance unavailable";
-  return '<i '+(large?'role="img" title="'+label+'" aria-label="'+label+'"':'aria-hidden="true"')+' class="ix-ring '+tone(value)+(large?' ix-ring-large':'')+
-    '" style="--ring:'+ (measured(value)?value:0)+'%">'+(large?'<span>'+pct(value)+'</span>':'')+'</i>';
+function countdown(at, now) {
+  if (!timestamp(at) || at <= now) return "";
+  const mins = Math.max(1, Math.ceil((at - now) / 60_000));
+  const days = Math.floor(mins / 1440), hours = Math.floor((mins % 1440) / 60), rest = mins % 60;
+  if (days > 0) return "in " + days + " d" + (hours ? " " + hours + " h" : "");
+  if (hours > 0) return "in " + hours + " h" + (rest ? " " + rest + " min" : "");
+  return "in " + rest + " min";
 }
+function resetText(at, now) {
+  if (!timestamp(at)) return "Reset time unavailable";
+  if (at <= now) return "Window ended " + stamp(at);
+  if (at - now < DAY) return "Resets " + countdown(at, now);
+  return "Resets " + dayName.format(at) + " " + clock.format(at);
+}
+const pctText = value => measured(value) ? (Number.isInteger(value) ? value : value.toFixed(1)) + "%" : "—";
+function liveLowest(acc) {
+  let best = null;
+  for (const group of Array.isArray(acc.groups) ? acc.groups : []) for (const row of group.rows || []) {
+    if (measured(row.remainingPercent) && (!best || row.remainingPercent < best.row.remainingPercent)) best = { group, row };
+  }
+  return best;
+}
+// Title-bar chip (COMPONENTS.md "Title chip"): the lowest remaining window, saffron at or under the threshold.
 export function quotaStrip(state) {
-  const data = source(state), now = nowFor(state);
-  const accounts = accountRows(data).sort((a,b)=>Number(Boolean(b.windows.length))-Number(Boolean(a.windows.length)));
-  const label = data.example ? "Example quotas" : "Quotas";
-  const signals = accounts.slice(0,3).map(account => {
-    const left = tightest(account,now);
-    return '<span class="ix-chip" title="'+esc(account.label+" · "+(measured(left)?pct(left)+" left":"No current window"))+'">'+
-      ring(left)+'<span>'+esc(account.label)+'</span>'+(measured(left)&&left<=20 ? '<b>'+pct(left)+'</b>' : '')+'</span>';
-  }).join("");
-  const threshold = Number(state?.quotaAlertThreshold) || 20;
-  const liveLow = collectLiveLowQuotas(state.liveQuotas?.accounts, now, threshold);
-  const lowBadge = !data.example && liveLow.alerts.length
-    ? '<span class="ix-chip ix-low-alert" title="' + esc(liveLow.alerts.map(a => `${a.label} · ${a.group} (${a.window}): ${a.pctText}`).join(" | ")) + '"><b>⚠ ' + liveLow.alerts.length + ' low</b></span>'
-    : "";
-  return '<button type="button" id="quota-trigger" class="ix-quota-trigger" data-act="quota-menu" aria-controls="quota-popover" aria-expanded="'+
-    Boolean(state.quotaOpen)+'" aria-haspopup="dialog"><span class="ix-trigger-label">'+(signals?'':icon("activity",13))+label+
-    '</span>'+lowBadge+signals+(accounts.length>3?'<small>+'+(accounts.length-3)+'</small>':'')+icon("down",12)+'</button>';
+  const data = source(state), now = nowFor(state), limit = threshold(state);
+  const accounts = accountRows(data);
+  const readings = [];
+  for (const account of accounts) {
+    const left = tightest(account, now);
+    readings.push({ name: account.label, provider: account.provider, left, title: account.label + " · " + (measured(left) ? pct(left) + " left" : "No current window") });
+  }
+  const live = data.example ? [] : liveSources(state);
+  for (const acc of live) {
+    const low = liveLowest(acc);
+    readings.push({ name: acc.provider || acc.label, provider: acc.provider, left: low ? low.row.remainingPercent : null,
+      title: (acc.label || acc.provider) + " · " + (low ? pctText(low.row.remainingPercent) + " left" : "No current window") });
+  }
+  const lowest = readings.filter(r => measured(r.left)).sort((a, b) => a.left - b.left)[0];
+  const sessionLow = accounts.reduce((n, a) => n + a.windows.filter(w => { const left = remaining(w, now); return measured(left) && left <= limit; }).length, 0);
+  const liveLow = data.example ? 0 : collectLiveLowQuotas(live, now, limit).alerts.length;
+  const lowCount = sessionLow + liveLow;
+  const prefix = data.example ? "Example quotas" : "Quotas";
+  const lowText = lowCount ? count(lowCount, "window") + " at or under " + limit + "%" : "";
+  const summary = [prefix + (lowest ? ": lowest " + lowest.name + " " + pctText(lowest.left) + " left" : ""), lowText].filter(Boolean).join(". ");
+  const title = readings.map(r => r.title).join(" | ") + (lowText ? " | " + lowText : "");
+  const isLow = lowest && lowest.left <= limit;
+  return '<button type="button" id="quota-trigger" class="ix-quota-trigger title-chip'+(isLow ? " is-low" : "")+'" data-act="quota-menu" aria-controls="quota-popover" aria-expanded="'+
+    Boolean(state.quotaOpen)+'" aria-haspopup="dialog" aria-label="'+esc(summary)+'" title="'+esc(title || prefix)+'">'+icon("clock",14)+
+    (lowest
+      ? '<span class="ix-trigger-label">'+esc(lowest.name)+'</span><b class="ix-chip-pct">'+esc(pctText(lowest.left))+'</b>'
+      : '<span class="ix-trigger-label">'+esc(prefix)+'</span>')+
+    (lowCount > 1 ? '<small class="ix-chip-more">'+esc(lowCount + " low")+'</small>' : "")+'</button>';
 }
 
-function windowBars(account, now, mini=false) {
+function windowRow(name, left, resetLine, limit, opts = {}) {
+  const low = measured(left) && left <= limit;
+  const value = opts.value || (measured(left) ? pctText(left) + (opts.short ? "" : " left") : "—");
+  return '<div class="ix-window'+(low ? " is-low" : "")+'"><div class="ix-window-head"><span class="ix-window-name">'+(opts.lead || "")+'<span>'+esc(name)+'</span></span>'+
+    '<strong class="ix-window-val">'+esc(value)+'</strong></div>'+meter(left, name + ", " + (measured(left) ? pctText(left) + " left" : "no current reading"))+
+    (resetLine ? '<small>'+esc(resetLine)+'</small>' : '')+'</div>';
+}
+function windowBars(account, now, limit, mini=false) {
   if (!account.windows.length) return '<p class="ix-quiet">This session has no quota report.</p>';
   return '<div class="ix-windows">'+account.windows.map(w => {
-    const left = remaining(w,now), expired = timestamp(w.resetsAt) && w.resetsAt<=now;
-    const reset = timestamp(w.resetsAt) ? (expired ? "Window ended " : "Resets ")+stamp(w.resetsAt) : "Reset time unavailable";
     const text = w.label || (measured(w.windowMinutes) ? number(w.windowMinutes) + " min" : "Reported window");
-    return '<div class="ix-window '+tone(left)+'"><div><span>'+esc(text)+'</span><strong>'+pct(left)+
-      (measured(left)&&!mini?' left':'')+'</strong></div><div class="ix-meter '+(!measured(left)?'is-unreported':'')+
-      '" aria-hidden="true"><i style="width:'+(measured(left)?left:0)+'%"></i></div><small>'+esc(reset)+'</small></div>';
+    return windowRow(text, remaining(w, now), resetText(w.resetsAt, now), limit, { short: mini });
   }).join("")+'</div>';
 }
 
 export function quotasPopover(state) {
-  const data=source(state), now=nowFor(state), accounts=accountRows(data);
+  const data = source(state), now = nowFor(state), limit = threshold(state);
+  // This Mac lists every local CLI as a session; only the ones that report a window belong here.
+  const accounts = accountRows(data).filter(a => !data.local || a.windows.length);
+  const live = data.example ? [] : liveSources(state);
   const subtitle = data.example ? "Example data" : data.local ? `${THIS_MACHINE} · local CLIs` : projectLabel(state);
-  return '<section class="ix-pop"><header><div><h2>Quota windows</h2><p>'+esc(subtitle)+
-    '</p></div><button class="ix-close" type="button" data-act="quota-menu" aria-label="Close quota details">'+icon("x",15)+
-    '</button></header><div class="ix-pop-list">'+(accounts.map(account=>'<article><h3>'+
-      avatar(account.provider,"tiny")+ring(tightest(account,now))+'<span>'+esc(account.label)+'</span></h3>'+windowBars(account,now,true)+'</article>').join("") ||
+  const sessionRows = accounts.map(account => account.windows.length
+    ? account.windows.map(w => windowRow(account.label + " · " + windowLabel(w), remaining(w, now), resetText(w.resetsAt, now), limit,
+        { short: true, lead: avatar(account.provider, "tiny") })).join("")
+    : '<div class="ix-window"><div class="ix-window-head"><span class="ix-window-name">'+avatar(account.provider, "tiny")+'<span>'+esc(account.label)+
+      '</span></span></div><p class="ix-quiet">This session has no quota report.</p></div>').join("");
+  const liveRows = live.map(acc => {
+    const low = liveLowest(acc);
+    if (!low) return "";
+    return windowRow((acc.provider || acc.label) + " · " + (low.row.label || low.group.title || "Window"), low.row.remainingPercent,
+      timestamp(low.row.resetAtMs) ? resetText(low.row.resetAtMs, now) : (low.row.detail || ""), limit, { short: true, lead: avatar(acc.provider, "tiny") });
+  }).join("");
+  return '<section class="ix-pop"><header><h2>Quota windows</h2><span>'+esc(subtitle)+
+    '</span><button class="ix-close" type="button" data-act="quota-menu" aria-label="Close quota details">'+icon("x",14)+
+    '</button></header><div class="ix-pop-list">'+((liveRows + sessionRows) ||
       '<p class="ix-quiet">Quota windows appear when a session reports a limit.</p>')+'</div>'+
     '<footer>'+nav("quotas",'View quotas and resets '+icon("right",13),"ix-link")+'</footer></section>';
 }
-
 function resetEvents(accounts, start, end) {
   const result = [];
   for (const account of accounts) for (const [idx,w] of account.windows.entries()) {
@@ -265,58 +329,24 @@ function accountDetails(account, now) {
     (windows?'<ul>'+windows+'</ul>':'<p class="ix-quiet">This session has no quota report.</p>')+'</div>';
 }
 const accountDomId=(part, id)=>"ix-"+part+"-"+encodeURIComponent(id);
-function accountCard(account, data, prefs, now, highlighted) {
-  const left=tightest(account,now);
+// Session quota card (the account map / orbit was retired in R10; KJ agreed cards replace it).
+function accountCard(account, data, prefs, now, highlighted, limit) {
   const observed = timestamp(account.observedAt) ? "Reported "+stamp(account.observedAt) : account.windows.length ? "Report time unavailable" : "No report yet";
   const detailed=prefs.detailAccounts?.includes(account.sessionId);
   const bodyId=accountDomId("quota-body",account.sessionId);
   const flip='<button type="button" class="ix-link ix-flip" data-act="insight-flip" data-id="'+esc(account.sessionId)+
     '" aria-label="'+esc((detailed?"Show overview of ":"Show quota details for ")+account.label)+'" aria-expanded="'+Boolean(detailed)+
-    '" aria-controls="'+esc(bodyId)+'">'+icon("stack",13)+(detailed?"Overview":"Details")+'</button>';
+    '" aria-controls="'+esc(bodyId)+'">'+(detailed?"Overview":"Details")+'</button>';
   const use = data.example ?
     '<button type="button" class="ix-link" data-act="insight-example-next" aria-pressed="'+(prefs.exampleNext===account.sessionId)+'" data-id="'+esc(account.sessionId)+'">'+
       (prefs.exampleNext===account.sessionId?"Selected in example":"Preview selection")+' '+icon("right",12)+'</button>' :
     data.local ? "" :
     '<button type="button" class="ix-link" data-act="insight-use-session" data-id="'+esc(account.sessionId)+'">Use session '+icon("arrow",13)+'</button>';
-  return '<article class="ix-account '+tone(left)+(highlighted?' is-linked':'')+'" data-face="'+(detailed?'details':'overview')+'"><header><span class="ix-account-title">'+
-    avatar(account.provider,"small")+'<span><small>'+esc(account.provider||"Session")+'</small><h2>'+esc(account.label)+'</h2></span></span>'+ring(left,true)+'</header>'+
-    '<div class="ix-card-face" id="'+esc(bodyId)+'">'+(detailed?accountDetails(account,now):windowBars(account,now))+'</div>'+
-    '<footer><small>'+esc(observed)+'</small><div>'+flip+use+'</div></footer></article>';
-}
-function quotaSelection(accounts,events,prefs) {
-  const explicit=accounts.find(account=>account.sessionId===prefs.selectedAccount);
-  const event=events.find(item=>item.key===prefs.selectedReset && (!explicit || item.account===explicit)) ||
-    (explicit?events.find(item=>item.account===explicit):events[0]);
-  return {event,account:explicit || event?.account || accounts[0]};
-}
-function accountMap(accounts, data, prefs, now, selected) {
-  // Keep pointer targets separated when a workspace has many sessions. Selecting
-  // a reset on another page moves the map to that session's group automatically.
-  const groupSize=6, selectedIndex=accounts.indexOf(selected);
-  const group=Math.floor(Math.max(0,selectedIndex)/groupSize),groups=Math.ceil(accounts.length/groupSize);
-  const visible=accounts.slice(group*groupSize,(group+1)*groupSize);
-  const lowest=tightest(selected,now);
-  const nodes=visible.map((account,i)=>{
-    const angle=2*Math.PI*i/visible.length-Math.PI/2;
-    const x=(50+34*Math.cos(angle)).toFixed(2), y=(50+33*Math.sin(angle)).toFixed(2);
-    const left=tightest(account,now), label=account.label+(measured(left)?" · "+pct(left)+" left":" · No current reading");
-    return '<button class="ix-orbit-node '+tone(left)+'" type="button" data-act="insight-account" data-focus="map" data-id="'+esc(account.sessionId)+
-      '" aria-pressed="'+(account===selected)+'" aria-label="'+esc(label)+'" title="'+esc(label)+'" style="--orbit-x:'+x+'%;--orbit-y:'+y+
-      '%"><span class="ix-orbit-signal">'+(measured(left)?pct(left):'—')+'</span><span class="ix-orbit-name">'+esc(account.label)+'</span></button>';
-  }).join("");
-  const pager=groups>1?'<label class="ix-map-pick"><span>Session</span><select data-change="insight-account" aria-label="Choose any session">'+
-    accounts.map(account=>'<option value="'+esc(account.sessionId)+'"'+(account===selected?' selected':'')+'>'+esc(account.label)+'</option>').join("")+
-    '</select></label>':'';
-  const measuredSessions=accounts.filter(account=>measured(tightest(account,now))).length;
-  return '<div class="ix-map-grid"><section class="ix-panel ix-orbit"><div class="ix-panel-head"><h2>Account map</h2><span>'+
-    number(measuredSessions)+' of '+count(accounts.length,"session")+' with a reading</span></div>'+
-    '<div class="ix-orbit-stage" role="group" aria-label="Choose a session to inspect">'+
-    '<div class="ix-orbit-dial '+tone(lowest)+'" style="--ring:'+(measured(lowest)?lowest:0)+'%" role="img" aria-label="'+
-    esc(selected.label+(measured(lowest)?", lowest remaining window "+pct(lowest):", current allowance unavailable"))+
-    '"><div><strong>'+pct(lowest)+'</strong><small>Min. remaining</small></div></div>'+nodes+'</div>'+
-    '<footer>'+pager+'<button type="button" class="ix-link" data-act="insight-reset-row" data-id="'+esc(selected.sessionId)+
-    '" aria-controls="'+esc(accountDomId("reset-row",selected.sessionId))+'">Show reset row '+icon("down",12)+'</button></footer></section>'+
-    accountCard(selected,data,prefs,now,true)+'</div>';
+  const left = tightest(account, now);
+  return '<article class="ix-card ix-account'+(measured(left) && left<=limit ? ' is-low' : '')+(highlighted?' is-linked':'')+'" data-face="'+(detailed?'details':'overview')+'" data-account="'+esc(account.sessionId)+'">'+
+    '<header class="ix-card-head">'+avatar(account.provider,"small")+'<h3>'+esc(account.label)+'</h3><span class="ix-card-sub">'+esc(account.provider||"Session")+'</span></header>'+
+    '<div class="ix-card-face" id="'+esc(bodyId)+'">'+(detailed?accountDetails(account,now):windowBars(account,now,limit))+'</div>'+
+    '<footer class="ix-card-foot"><small>'+esc(observed)+'</small><div>'+flip+use+'</div></footer></article>';
 }
 function resetsPanel(accounts,events,selection,now) {
   const start=periodStart(now,0), end=periodStart(now,7);
@@ -329,32 +359,29 @@ function resetsPanel(accounts,events,selection,now) {
       byAccount.get(event.account).push(event);
     }
     const days = Array.from({length:7},(_,i)=>'<span>'+esc(dayName.format(periodStart(now,i)))+'</span>').join("");
+    const nowAt=((now-start)/(end-start)*100).toFixed(2);
     const lines=accounts.map(account=>{
       const hits=byAccount.get(account) || [];
-      const until=selected?.account===account ? selected : hits.at(-1);
-      const left=(now-start)/(end-start)*100;
-      const span=until?'<i class="ix-time-span '+tone(remaining(until.window,now))+'" style="left:'+left.toFixed(2)+'%;width:'+
-        ((until.window.resetsAt-now)/(end-start)*100).toFixed(2)+'%" aria-hidden="true"></i>':'';
       const linked=selection.account===account;
       return '<div class="ix-lane'+(linked?' is-linked':'')+'" data-account="'+esc(account.sessionId)+'"><button type="button" class="ix-lane-label" id="'+
         esc(accountDomId("reset-row",account.sessionId))+'" data-act="insight-account" data-focus="timeline" data-id="'+esc(account.sessionId)+
-        '" aria-pressed="'+linked+'" title="'+esc(account.label)+'">'+esc(account.label)+'</button><div class="ix-track">'+span+
-        '<i class="ix-now" style="left:'+left.toFixed(2)+'%" title="Now" aria-hidden="true"></i>'+
+        '" aria-pressed="'+linked+'" title="'+esc(account.label)+'">'+avatar(account.provider,"tiny")+'<span>'+esc(account.label)+'</span></button><div class="ix-track">'+
+        '<i class="ix-now" style="left:'+nowAt+'%" title="Now" aria-hidden="true"></i>'+
         (hits.length?'':'<small class="ix-no-reset">No reset reported</small>')+hits.map((event,index)=>{
         const at=event.window.resetsAt;
         const percent=((at-start)/(end-start))*100;
         const overlap=index>0 && at-hits[index-1].window.resetsAt<(end-start)*.04;
-        return '<button type="button" class="ix-pin '+tone(remaining(event.window,now))+(overlap?' stacked':'')+'" style="left:clamp(7px,'+percent.toFixed(3)+'%,calc(100% - 7px))" '+
+        return '<button type="button" class="ix-pin'+(overlap?' stacked':'')+'" style="left:clamp(6px,'+percent.toFixed(3)+'%,calc(100% - 6px))" '+
           'data-act="insight-reset" data-id="'+esc(event.key)+'" aria-pressed="'+(event===selected)+'" title="'+esc(account.label+" · "+windowLabel(event.window)+" · "+stamp(at))+
           '" aria-label="'+esc(account.label+" · "+windowLabel(event.window)+" resets "+stamp(at))+'"></button>';
       }).join("")+'</div></div>';
     }).join("");
     const reading=selected?esc(windowLabel(selected.window))+' resets '+esc(stamp(selected.window.resetsAt)):'No reset time reported for this week.';
-    body='<div class="ix-timeline"><div class="ix-axis"><span>Local time</span><div>'+days+'</div></div>'+lines+'</div>'+
+    body='<div class="ix-timeline">'+lines+'<div class="ix-axis" aria-hidden="true"><span></span><div>'+days+'</div></div></div>'+
       '<p class="ix-reading" aria-live="polite">'+icon("clock",14)+'<strong>'+esc(selection.account.label)+'</strong> · '+reading+'</p>';
   }
-  return '<section class="ix-panel ix-resets"><div class="ix-panel-head"><h2>Upcoming resets</h2><span>'+esc(shortDate.format(start)+" – "+shortDate.format(end-1))+
-    '</span></div>'+body+'</section>';
+  return '<section class="ix-section ix-resets"><h2 class="ix-h">Upcoming resets <span>next 7 days · local time · '+esc(shortDate.format(start)+" – "+shortDate.format(end-1))+
+    '</span></h2><div class="ix-panel">'+body+'</div></section>';
 }
 function localToolsPanel(data) {
   if (!data.local || !Array.isArray(data.tools) || !data.tools.length) return "";
@@ -362,47 +389,28 @@ function localToolsPanel(data) {
   const rows = data.tools.map(tool => {
     const s = sessionByProvider.get(tool.provider);
     const reports = s?.recentReports || 0;
-    const tokens = s?.recentTokens || 0;
-    const statusCls = tool.installed ? "installed" : "missing";
-    const statusText = tool.installed ? "Installed" : "Not found";
-    const activity = reports
-      ? count(reports, "turn") + " · " + small(tokens) + " tokens"
-      : (tool.installed ? "No recent local logs (30d)" : "Install CLI on PATH");
     const extras = [];
     if (measured(s?.recentCostUsd) && s.recentCostUsd > 0) extras.push("≈ " + money(s.recentCostUsd));
-    if (measured(s?.cacheHitPct)) extras.push(s.cacheHitPct + "% cache");
     if (Array.isArray(s?.surfaces) && s.surfaces.length > 1) extras.push(s.surfaces.join(" · "));
-    return '<div class="ix-tool-row">' +
-      '<div class="ix-tool-id"><span class="ix-tool-brand">' + avatar(tool.provider, "small") +
-      '<strong>' + esc(tool.provider) + '</strong></span>' +
-      '<span class="ix-tool-badge ' + statusCls + '">' + statusText + '</span></div>' +
-      '<div class="ix-tool-meta"><span>' + esc(activity) + '</span>' +
-      (extras.length ? '<span class="ix-tool-sub">' + esc(extras.join(" · ")) + '</span>' : '') +
-      (s?.lastActiveAt ? '<small>Last active ' + esc(stamp(s.lastActiveAt)) + '</small>' : '') +
-      '</div></div>';
+    const note = reports ? "" : (tool.installed ? "No recent local logs (30d)" : "Install CLI on PATH");
+    return '<tr><th scope="row"><span class="ix-tool-brand">' + avatar(tool.provider, "tiny") + '<strong>' + esc(tool.provider) + '</strong>' +
+      ((extras.length || note) ? '<small>' + esc([note, ...extras].filter(Boolean).join(" · ")) + '</small>' : '') + '</span></th>' +
+      '<td><span class="ix-tag ' + (tool.installed ? "ok" : "quiet") + '">' + (tool.installed ? "Installed" : "Not found") + '</span></td>' +
+      '<td class="num">' + (reports ? number(reports) : "—") + '</td>' +
+      '<td class="num">' + (reports ? small(s?.recentTokens || 0) : "—") + '</td>' +
+      '<td class="num">' + (measured(s?.cacheHitPct) ? esc(pctText(s.cacheHitPct)) : "—") + '</td>' +
+      '<td>' + (s?.lastActiveAt ? esc(stamp(s.lastActiveAt)) : "—") + '</td></tr>';
   }).join("");
-  return `<section class="ix-panel ix-local-tools"><div class="ix-panel-head"><h2>AI tools detected on ${THIS_MACHINE_LOWER}</h2><span>Last 30 days</span></div>` +
-    '<div class="ix-tool-grid">' + rows + '</div></section>';
+  return `<section class="ix-section ix-local-tools"><h2 class="ix-h">AI tools on ${THIS_MACHINE_LOWER} <span>last 30 days</span></h2>` +
+    '<div class="ix-panel ix-table-wrap"><table class="ix-table"><thead><tr><th scope="col">Tool</th><th scope="col">Status</th><th scope="col" class="num">Turns</th>' +
+    '<th scope="col" class="num">Tokens</th><th scope="col" class="num">Cache</th><th scope="col">Last active</th></tr></thead><tbody>' + rows + '</tbody></table></div></section>';
 }
-
-function formatCountdown(resetAtMs, now) {
-  if (!timestamp(resetAtMs) || resetAtMs <= now) return "";
-  const mins = Math.max(1, Math.ceil((resetAtMs - now) / 60_000));
-  const days = Math.floor(mins / 1440);
-  const hours = Math.floor((mins % 1440) / 60);
-  const remMins = mins % 60;
-  if (days > 0) return hours > 0 ? `in ${days}d ${hours}h` : `in ${days}d`;
-  if (hours > 0) return remMins > 0 ? `in ${hours}h ${remMins}m` : `in ${hours}h`;
-  return `in ${remMins}m`;
+function quotaSelection(accounts,events,prefs) {
+  const explicit=accounts.find(account=>account.sessionId===prefs.selectedAccount);
+  const event=events.find(item=>item.key===prefs.selectedReset && (!explicit || item.account===explicit)) ||
+    (explicit?events.find(item=>item.account===explicit):events[0]);
+  return {event,account:explicit || event?.account || accounts[0]};
 }
-
-function liveBarTone(pctVal) {
-  if (!measured(pctVal)) return "quiet";
-  if (pctVal >= 50) return "good";
-  if (pctVal >= 15) return "warn";
-  return "low";
-}
-
 function collectLiveLowQuotas(accounts, now, threshold = 20) {
   const list = Array.isArray(accounts) ? accounts : [];
   const alerts = [];
@@ -428,7 +436,7 @@ function collectLiveLowQuotas(accounts, now, threshold = 20) {
             isFiveHour,
             remainingPercent: rem,
             pctText: (Number.isInteger(rem) ? rem : rem.toFixed(1)) + "%",
-            countdown: formatCountdown(row.resetAtMs, now),
+            resetAtMs: row.resetAtMs,
           });
         }
       }
@@ -443,139 +451,119 @@ function collectLiveLowQuotas(accounts, now, threshold = 20) {
   return { alerts, healthyByProvider };
 }
 
-function renderLowQuotaBanner(allAccounts, now, threshold = 20) {
-  const { alerts, healthyByProvider } = collectLiveLowQuotas(allAccounts, now, threshold);
+function renderLowQuotaBanner(allAccounts, now, limit = 20) {
+  const { alerts, healthyByProvider } = collectLiveLowQuotas(allAccounts, now, limit);
   if (!alerts.length) return "";
-  const fiveHourCount = alerts.filter(a => a.isFiveHour).length;
-  const title = fiveHourCount
-    ? `Low 5-hour & weekly quota alert (${alerts.length} ${alerts.length === 1 ? "bucket" : "buckets"} ≤ ${threshold}%)`
-    : `Low quota alert (${alerts.length} ${alerts.length === 1 ? "bucket" : "buckets"} ≤ ${threshold}% remaining)`;
-  const itemsHtml = alerts.slice(0, 6).map(a =>
-    '<li class="ix-low-banner-item">' +
-      '<span class="ix-low-banner-acc">' + avatar(a.provider, "tiny") + '<strong>' + esc(a.label) + '</strong></span>' +
-      '<span class="ix-low-banner-group">' + esc(a.group) + ' · <em>' + esc(a.window) + '</em></span>' +
-      '<span class="ix-low-banner-pct ' + (a.remainingPercent <= 5 ? 'is-crit' : 'is-warn') + '">' + esc(a.pctText) + ' remaining' +
-      (a.countdown ? ' <small>(' + esc(a.countdown) + ')</small>' : '') + '</span>' +
-    '</li>'
-  ).join("");
-  const switches = [];
+  const items = alerts.slice(0, 3).map(a => {
+    const cd = countdown(a.resetAtMs, now);
+    return '<span class="ix-banner-item">' + esc(a.label) + ' · ' + esc(a.group ? a.group + " · " : "") + esc(a.window) + ' has <b>' + esc(a.pctText) + ' left</b>' +
+      (cd ? ', resets ' + esc(cd) : '') + '.</span>';
+  }).join(" ");
+  const more = alerts.length > 3 ? '<span class="ix-banner-item">' + esc("+" + (alerts.length - 3) + " more.") + '</span>' : "";
+  const healthy = [];
   for (const [prov, list] of healthyByProvider.entries()) {
     if (alerts.some(a => a.provider === prov) && list.length) {
-      switches.push(prov + ": " + list.map(x => `${x.label} (${Number.isInteger(x.minRem) ? x.minRem : x.minRem.toFixed(1)}% min)`).join(", "));
+      healthy.push(prov + ": " + list.map(x => `${x.label} (${pctText(x.minRem)})`).join(", "));
     }
   }
-  const switchHtml = switches.length
-    ? '<div class="ix-low-banner-switch"><strong>Recommended healthy accounts:</strong> <span>' + esc(switches.join(" · ")) + '</span></div>'
-    : "";
-  return '<section class="ix-low-banner" role="region" aria-label="Low quota alerts">' +
-    '<div class="ix-low-banner-head"><span class="ix-low-badge">⚠ Quota Threshold Alert</span><strong>' + esc(title) + '</strong></div>' +
-    '<ul class="ix-low-banner-list">' + itemsHtml + '</ul>' + switchHtml + '</section>';
+  return '<section class="ix-banner is-warn" role="region" aria-label="Low quota alerts">' + icon("alert", 16) +
+    '<p><strong>Low quota: ' + esc(count(alerts.length, "window")) + ' at or under ' + limit + '%.</strong> ' + items + more +
+    (healthy.length ? ' <span class="ix-banner-item">Healthy accounts: ' + esc(healthy.join(" · ")) + '.</span>' : '') + '</p>' +
+    '<button type="button" class="ix-link ix-banner-limit" data-act="settings-page" data-id="agents" title="Change the low-quota warning in Settings">Threshold ' + limit + '%</button></section>';
 }
 
-function liveQuotasPanel(state, data, prefs, now) {
+function liveCard(state, acc, now, limit) {
+  const refreshing = state.liveQuotasLoading === acc.id;
+  const groups = Array.isArray(acc.groups) ? acc.groups : [];
+  const body = groups.map(group => {
+    const rows = (group.rows || []).map(row => {
+      const rem = row.remainingPercent;
+      const value = row.quotaAvailable ? "Quota available" : measured(rem) ? pctText(rem) + " left" : "Unavailable";
+      const sub = timestamp(row.resetAtMs) ? resetText(row.resetAtMs, now) : row.detail || "";
+      return windowRow(row.label || "Window", measured(rem) ? rem : null, sub, limit, { value });
+    }).join("");
+    const titled = groups.length > 1 || group.description;
+    return '<div class="ix-live-group">' + (titled ? '<h4>' + esc(group.title) + '</h4>' : '') +
+      (group.description ? '<p class="ix-quiet">' + esc(group.description) + '</p>' : '') + rows + '</div>';
+  }).join("");
+  const note = acc.status === "error" && acc.error
+    ? '<p class="ix-live-note is-err">' + esc(acc.error) + '</p>'
+    : acc.status === "info" && acc.info
+      ? '<p class="ix-live-note">' + esc(acc.info) + '</p>'
+      : !groups.length ? '<p class="ix-live-note">No active quota buckets returned for this account.</p>' : "";
+  const low = liveLowest(acc);
+  return '<article class="ix-card ix-live-card' + (low && low.row.remainingPercent <= limit ? " is-low" : "") + '">' +
+    '<header class="ix-card-head">' + avatar(acc.provider, "small") + '<h3 title="' + esc(acc.label) + '">' + esc(acc.label) + '</h3>' +
+    (acc.plan ? '<span class="ix-card-sub">' + esc(acc.plan) + '</span>' : '') +
+    '<button type="button" class="ix-icon-btn" data-act="insight-refresh-quota-account" data-id="' + esc(acc.id) + '" aria-label="' +
+    esc((refreshing ? "Refreshing " : "Refresh quota for ") + acc.label) + '" title="' + (refreshing ? "Refreshing…" : "Refresh quota") + '"' + (refreshing ? ' aria-busy="true"' : '') + '>' +
+    icon("refresh", 14) + '</button></header>' +
+    '<div class="ix-card-face">' + body + note + '</div>' +
+    '<footer class="ix-card-foot"><small>' + (acc.fetchedAt ? "Updated " + esc(clock.format(acc.fetchedAt)) : (refreshing ? "Refreshing…" : "")) + '</small></footer></article>';
+}
+
+function liveQuotasPanel(state, data, prefs, now, limit) {
   if (!data.local) return "";
   const live = state.liveQuotas;
   const loadingAll = state.liveQuotasLoading === "all";
   const allAccounts = Array.isArray(live?.accounts) ? live.accounts : [];
   const providerCounts = new Map();
-  for (const acc of allAccounts) {
-    providerCounts.set(acc.provider, (providerCounts.get(acc.provider) || 0) + 1);
-  }
+  for (const acc of allAccounts) providerCounts.set(acc.provider, (providerCounts.get(acc.provider) || 0) + 1);
   const activeProv = prefs.liveProvider && providerCounts.has(prefs.liveProvider) ? prefs.liveProvider : "";
   const query = String(prefs.liveSearch || "").trim().toLowerCase();
   const visible = allAccounts.filter(acc => {
     if (activeProv && acc.provider !== activeProv) return false;
-    if (query) {
-      const hay = `${acc.provider} ${acc.label} ${acc.plan || ""}`.toLowerCase();
-      if (!hay.includes(query)) return false;
-    }
+    if (query && !`${acc.provider} ${acc.label} ${acc.plan || ""}`.toLowerCase().includes(query)) return false;
     return true;
   });
-
-  const providerPills = [
-    '<button type="button" class="ix-pill-filter" data-act="insight-live-provider" data-id="" aria-pressed="' + (!activeProv) + '">All <b>' + allAccounts.length + '</b></button>',
-    ...[...providerCounts.entries()].map(([prov, n]) =>
-      '<button type="button" class="ix-pill-filter" data-act="insight-live-provider" data-id="' + esc(prov) + '" aria-pressed="' + (activeProv === prov) + '">' +
-      avatar(prov, "tiny") + '<span>' + esc(prov) + '</span><b>' + n + '</b></button>'
-    ),
-  ].join("");
-
-  const toolbar = '<div class="ix-live-head">' +
-    '<div class="ix-live-status">' + icon("activity", 15) + '<strong>' +
-    (loadingAll && !allAccounts.length ? 'Querying live account quotas…' : count(allAccounts.length, "queryable account")) +
-    '</strong>' + (live?.fetchedAt ? '<small>Updated ' + esc(clock.format(live.fetchedAt)) + '</small>' : '') + '</div>' +
-    '<div class="ix-live-actions">' +
-    '<button type="button" class="button compact" data-act="insight-pick-cred-dir" title="Import an optional external OAuth credentials folder">' + icon("folder-plus", 13) + 'Import OAuth folder</button>' +
-    '<button type="button" class="button primary compact" data-act="insight-refresh-live-quotas">' + icon("refresh", 13) + (loadingAll ? 'Refreshing…' : 'Refresh Quota') + '</button>' +
-    '</div></div>' +
-    '<div class="ix-live-bar"><div class="ix-live-pills" role="group" aria-label="Filter accounts by provider">' + providerPills + '</div>' +
-    '<input type="search" class="ix-live-search" data-change="insight-live-search" placeholder="Search accounts…" value="' + esc(prefs.liveSearch || "") + '" aria-label="Search accounts"></div>';
-
-  const cards = visible.map(acc => {
-    const refreshing = state.liveQuotasLoading === acc.id;
-    const groups = Array.isArray(acc.groups) ? acc.groups : [];
-    const groupsHtml = groups.map(group => {
-      const rows = (group.rows || []).map(row => {
-        const rem = row.remainingPercent;
-        const barTone = liveBarTone(rem);
-        const pctText = row.quotaAvailable ? "Quota available" : measured(rem) ? (Number.isInteger(rem) ? rem : rem.toFixed(1)) + "% remaining" : "Unavailable";
-        const cd = formatCountdown(row.resetAtMs, now);
-        const right = '<strong>' + esc(pctText) + '</strong>' + (cd ? ' <small>' + esc(cd) + '</small>' : row.detail ? ' <small>' + esc(row.detail) + '</small>' : '');
-        return '<div class="ix-live-row"><div class="ix-live-row-head"><span>' + esc(row.label) + '</span><span class="ix-live-row-val">' + right + '</span></div>' +
-          '<div class="ix-live-bar-track" aria-hidden="true"><i class="' + barTone + '" style="width:' + (measured(rem) ? Math.max(0, Math.min(100, rem)) : 0) + '%"></i></div></div>';
-      }).join("");
-      return '<div class="ix-live-group"><h3>' + esc(group.title) + '</h3>' +
-        (group.description ? '<p class="ix-live-group-desc">' + esc(group.description) + '</p>' : '') +
-        rows + '</div>';
-    }).join("");
-
-    const noteHtml = acc.status === "error" && acc.error
-      ? '<p class="ix-live-note is-err">' + esc(acc.error) + '</p>'
-      : acc.status === "info" && acc.info
-        ? '<p class="ix-live-note">' + esc(acc.info) + '</p>'
-        : !groups.length
-          ? '<p class="ix-live-note">No active quota buckets returned for this account.</p>'
-          : "";
-
-    return '<article class="ix-live-card">' +
-      '<header class="ix-live-card-head"><div class="ix-live-card-id">' + avatar(acc.provider, "small") +
-      '<strong title="' + esc(acc.label) + '">' + esc(acc.label) + '</strong></div>' +
-      (acc.plan ? '<div class="ix-live-plan"><span>Plan</span><b>' + esc(acc.plan) + '</b></div>' : '') +
-      '</header>' +
-      '<div class="ix-live-card-body">' + groupsHtml + noteHtml + '</div>' +
-      '<footer class="ix-live-card-foot"><small>' + (acc.fetchedAt ? esc(clock.format(acc.fetchedAt)) : '') + '</small>' +
-      '<button type="button" class="button compact" data-act="insight-refresh-quota-account" data-id="' + esc(acc.id) + '">' +
-      icon("refresh", 12) + (refreshing ? 'Refreshing…' : 'Refresh Quota') + '</button></footer></article>';
-  }).join("");
-
+  const pills = '<div class="ix-seg" role="group" aria-label="Filter accounts by provider">' +
+    '<button type="button" class="ix-segment" data-act="insight-live-provider" data-id="" aria-pressed="' + (!activeProv) + '">All <b>' + allAccounts.length + '</b></button>' +
+    [...providerCounts.entries()].map(([prov, n]) =>
+      '<button type="button" class="ix-segment" data-act="insight-live-provider" data-id="' + esc(prov) + '" aria-pressed="' + (activeProv === prov) + '" title="' + esc(count(n, "account")) + '">' +
+      esc(prov) + (n > 1 ? ' <b>' + n + '</b>' : '') + '</button>').join("") + '</div>';
+  const status = '<span class="ix-live-status" role="status">' +
+    esc(loadingAll && !allAccounts.length ? "Querying live account quotas…" : count(allAccounts.length, "queryable account")) +
+    (live?.fetchedAt ? ' · Updated ' + esc(clock.format(live.fetchedAt)) : '') + '</span>';
+  const toolbar = '<div class="ix-toolbar">' + pills + status + '<span class="ix-grow"></span>' +
+    '<input type="search" class="ix-search" data-change="insight-live-search" placeholder="Search accounts…" value="' + esc(prefs.liveSearch || "") + '" aria-label="Search accounts">' +
+    '<button type="button" class="ix-btn ix-quiet-btn" data-act="insight-pick-cred-dir" title="Import an optional external OAuth credentials folder">' + icon("folder", 14) + '<span>Import OAuth folder</span></button></div>';
+  const cards = visible.map(acc => liveCard(state, acc, now, limit)).join("");
   const empty = !allAccounts.length && !loadingAll
-    ? '<p class="ix-empty-small">No local CLI accounts found yet. Sign in via your own Claude Code, Codex CLI, or Pi CLI on this machine — Century reads only your own local logins automatically (check Antigravity quota via /usage inside agy).</p>'
-    : !visible.length && !loadingAll
-      ? '<p class="ix-empty-small">No accounts match this filter.</p>'
-      : "";
+    ? '<p class="ix-empty-small">No local CLI accounts found yet. Sign in via your own Claude Code, Codex CLI, or Pi CLI on this machine. Century reads only your own local logins (check Antigravity quota with /usage inside agy).</p>'
+    : !visible.length && !loadingAll ? '<p class="ix-empty-small">No accounts match this filter.</p>' : "";
+  return renderLowQuotaBanner(allAccounts, now, limit) + '<section class="ix-section ix-live-section" aria-label="Live account quotas">' + toolbar +
+    (cards ? '<div class="ix-card-grid">' + cards + '</div>' : empty) + '</section>';
+}
 
-  return '<section class="ix-live-section" aria-label="Live account quotas">' + toolbar +
-    renderLowQuotaBanner(allAccounts, now, Number(state?.quotaAlertThreshold) || 20) +
-    (cards ? '<div class="ix-live-grid">' + cards + '</div>' : empty) + '</section>';
+function sessionLowBanner(accounts, now, limit) {
+  const low = [];
+  for (const account of accounts) for (const w of account.windows) {
+    const left = remaining(w, now);
+    if (measured(left) && left <= limit) low.push({ account, w, left });
+  }
+  if (!low.length) return "";
+  const items = low.slice(0, 3).map(({ account, w, left }) =>
+    '<span class="ix-banner-item">' + esc(account.label + " · " + windowLabel(w)) + ' has <b>' + esc(pct(left)) + ' left</b>, ' + esc(resetText(w.resetsAt, now).replace(/^Resets/, "resets")) + '.</span>').join(" ");
+  return '<section class="ix-banner is-warn" role="region" aria-label="Low quota alerts">' + icon("alert", 16) +
+    '<p><strong>Low quota: ' + esc(count(low.length, "window")) + ' at or under ' + limit + '%.</strong> ' + items + '</p>' +
+    '<button type="button" class="ix-link ix-banner-limit" data-act="settings-page" data-id="agents" title="Change the low-quota warning in Settings">Threshold ' + limit + '%</button></section>';
 }
 
 function quotasContent(state,data,prefs,now) {
+  const limit=threshold(state);
   const allAccounts=accountRows(data);
   const accounts=data.local ? allAccounts.filter(a=>a.windows.length>0) : allAccounts;
   const events=resetEvents(accounts,now,periodStart(now,7)), selected=quotaSelection(accounts,events,prefs);
   let content=data.local
     ? ""
-    : '<div class="ix-panel ix-empty"><h2>No sessions in this project</h2><p>Start a session to see the quota windows its provider reports, or choose Example data to explore the controls.</p></div>';
+    : '<div class="ix-empty"><span class="ix-empty-icon">'+icon("chart",18)+'</span><h2>No sessions in this project</h2><p>Start a session to see the quota windows its provider reports, or choose Example data to explore the controls.</p></div>';
   if (accounts.length) {
-    const layout=prefs.quotaView==="map"?"map":"cards";
-    const switcher=accounts.length>1 ? '<div class="ix-quota-layout" role="group" aria-label="Quota view">'+control("quota-view","cards","Cards",layout)+
-      control("quota-view","map","Account map",layout)+'</div>' : "";
-    content=switcher+(layout==="map"&&accounts.length>1?accountMap(accounts,data,prefs,now,selected.account):
-      '<div class="ix-account-grid">'+accounts.map(account=>accountCard(account,data,prefs,now,Boolean(prefs.selectedAccount)&&account===selected.account)).join("")+'</div>');
+    content=(data.local ? '<h2 class="ix-h">Session windows <span>reported by sessions in this project</span></h2>' : sessionLowBanner(accounts,now,limit))+
+      '<div class="ix-card-grid ix-account-grid">'+accounts.map(account=>accountCard(account,data,prefs,now,Boolean(prefs.selectedAccount)&&account===selected.account,limit)).join("")+'</div>';
   }
-  return liveQuotasPanel(state,data,prefs,now)+localToolsPanel(data)+content+(accounts.length||!data.local?resetsPanel(accounts,events,selected,now):"");
+  return liveQuotasPanel(state,data,prefs,now,limit)+(content?'<section class="ix-section">'+content+'</section>':'')+
+    (accounts.length||!data.local?resetsPanel(accounts,events,selected,now):"")+localToolsPanel(data);
 }
-
 function costOf(row, rates) {
   if (measured(row.costUsd)) return {value:row.costUsd,estimated:Boolean(row.costEstimated)};
   const rate = rates[modelKey(row)];
@@ -628,9 +616,9 @@ function optionsFor(rows, sessions) {
     people:[...new Set(rows.map(row=>row.sessionId))].map(id=>({id,label:people.get(id)||id})).sort(sortByName)};
 }
 function picker(change, label, selected, options, emptyLabel) {
-  return '<label class="ix-picker"><span>'+esc(label)+'</span><select data-change="insight-'+change+'" aria-label="'+esc(label)+'">'+
+  return '<label class="ix-picker"><span class="ix-sr">'+esc(label)+'</span><select data-change="insight-'+change+'" aria-label="'+esc(label)+'">'+
     '<option value="">'+esc(emptyLabel)+'</option>'+options.map(option=>
-      '<option value="'+esc(option.id)+'"'+(option.id===selected?' selected':'')+'>'+esc(option.label)+'</option>').join("")+'</select></label>';
+      '<option value="'+esc(option.id)+'"'+(option.id===selected?' selected':'')+'>'+esc(option.label)+'</option>').join("")+'</select>'+icon("down",12)+'</label>';
 }
 
 function chartPoints(buckets, max) {
@@ -652,25 +640,29 @@ function chart(view, buckets, prefs, selected) {
   const max=Math.max(...buckets.map(b=>b.total.value || 0));
   const ceiling=max || 1;
   const area=prefs.chart==="area";
-  const barControls='<div class="ix-chart-controls" role="group" aria-label="Chart style">'+control("chart","bar","Bars",prefs.chart)+
-    control("chart","area","Area",prefs.chart)+'</div>';
+  // Values stay readable without colour: every bar has a label and a tooltip, and with 7 bars the
+  // value is printed above each one.
+  const showValues=buckets.length<=7 && !area;
+  const last=buckets.length-1;
   const columns=buckets.map((b,i)=>{
     const summary=b.total.known ? amountFor(view,b.total.value)+(view==="tokens"?" tokens":"") :
       b.rows.length ? (view==="costs"?"Cost unavailable":"Token count unavailable") : "No reports";
     const label=b.label+" · "+summary;
-    return '<button type="button" class="ix-bucket'+(b.total.known?' has-value':'')+'" data-act="insight-bucket" data-id="'+b.at+'" aria-pressed="'+(b===selected)+
-      '" aria-label="'+esc(label)+'" title="'+esc(label)+'" style="--ix-height:'+((b.total.value||0)/ceiling*94).toFixed(2)+'%">'+
+    return '<button type="button" class="ix-bucket'+(b.total.known?' has-value':'')+(i===last?' is-current':'')+'" data-act="insight-bucket" data-id="'+b.at+'" aria-pressed="'+(b===selected)+
+      '" aria-label="'+esc(label)+'" title="'+esc(label)+'" style="--ix-height:'+((b.total.value||0)/ceiling*88).toFixed(2)+'%">'+
+      (showValues&&b.total.known?'<span class="ix-bar-val" aria-hidden="true">'+esc(amountFor(view,b.total.value,true))+'</span>':'')+
       '<i aria-hidden="true"></i><span class="ix-tip" aria-hidden="true">'+esc(b.axis)+'<strong>'+esc(summary)+'</strong></span></button>';
   }).join("");
-  const labels=buckets.map((b,i)=>'<span>'+((i===0 || i===buckets.length-1 || (buckets.length===24?i%6===0:true))?esc(b.axis):'')+'</span>').join("");
+  const labels=buckets.map((b,i)=>'<span>'+((i===0 || i===buckets.length-1 || (buckets.length===24?i%6===0:buckets.length===30?i%5===0:true))?esc(b.axis):'')+'</span>').join("");
   const detail = selected ? '<p class="ix-reading" aria-live="polite">'+icon("clock",14)+'<strong>'+esc(selected.label)+'</strong><span>'+
     esc(count(selected.rows.length,"report"))+'</span>'+control("clear","","Show whole range","-","ix-link")+'</p>' : '';
-  return '<div class="ix-chart-head"><h2>'+ (prefs.range==="day"?"By hour":"By day") +'</h2>'+barControls+'</div>'+
-    '<div class="ix-chart" role="group" aria-label="'+(view==="costs"?"Cost":"Token")+' chart"><div class="ix-chart-ticks">'+
+  const range=buckets.length ? shortDate.format(buckets[0].at)+(prefs.range==="day"?"":" – "+shortDate.format(buckets[last].at)) : "";
+  return '<section class="ix-panel ix-usage"><div class="ix-panel-head"><h2>'+(prefs.range==="day"?"By hour":"By day")+'</h2><span>'+esc(range)+'</span></div>'+
+    '<div class="ix-chart" role="group" aria-label="'+(view==="costs"?"Cost":"Token")+' chart"><div class="ix-chart-ticks" aria-hidden="true">'+
     [ceiling,ceiling/2,0].map(v=>'<span>'+esc(max || v===0 ? amountFor(view,v,true):"")+'</span>').join("")+'</div>'+
     '<div class="ix-plot'+(area?' ix-plot-area':'')+'" style="--ix-bins:'+buckets.length+'">'+
     (area&&max>=0?'<svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">'+chartPoints(buckets,ceiling)+'</svg>':'')+columns+'</div>'+
-    '<div></div><div class="ix-chart-labels" style="--ix-bins:'+buckets.length+'">'+labels+'</div></div>'+detail;
+    '<div></div><div class="ix-chart-labels" aria-hidden="true" style="--ix-bins:'+buckets.length+'">'+labels+'</div></div>'+detail+'</section>';
 }
 
 function heatPanel(view,rows,now,rates,prefs) {
@@ -684,7 +676,7 @@ function heatPanel(view,rows,now,rates,prefs) {
   for(const hour of model.values()) hour.total=totalFor(hour.rows,row=>metric(view,row,rates));
   const high=Math.max(0,...[...model.values()].map(item=>item.total.value || 0));
   const choices=[...model].sort(([,a],[,b])=>a.at-b.at).map(([id,h])=>({id,label:stamp(Math.floor(h.at/HOUR)*HOUR)}));
-  let grid='<span></span>'+Array.from({length:24},(_,h)=>'<small>'+(h%6===0?String(h).padStart(2,"0"):'')+'</small>').join("");
+  let grid='<span></span>'+Array.from({length:24},(_,h)=>'<small>'+(h%6===0||h===23?String(h).padStart(2,"0"):'')+'</small>').join("");
   for(let day=-6;day<=0;day++){
     const dayStart=periodStart(now,day), d=new Date(dayStart);
     const dateLabel=shortDate.format(d);
@@ -700,10 +692,10 @@ function heatPanel(view,rows,now,rates,prefs) {
         '" aria-pressed="'+(prefs.heatKey===key)+'" aria-label="'+esc(label)+'" title="'+esc(label)+'"></button>';
     }
   }
-  return '<section class="ix-panel ix-heat"><div class="ix-panel-head"><h2>Activity by hour</h2><span>Last 7 days · local time</span></div>'+
+  return '<section class="ix-panel ix-heat"><div class="ix-panel-head"><h2>Activity by hour</h2><span>last 7 days · local time</span></div>'+
     '<div class="ix-heat-grid">'+grid+'</div><div class="ix-heat-foot">'+
-    (choices.length?picker("heat","Inspect hour",prefs.heatKey,choices,"Whole range"):'<span>No activity in this range</span>')+
-    '<span class="ix-scale" aria-label="Scale from lower to higher usage">Less <i></i><i></i><i></i><i></i> More</span></div></section>';
+    (choices.length?picker("heat","Inspect hour",prefs.heatKey,choices,"Inspect an hour…"):'<span>No activity in this range</span>')+
+    '<span class="ix-scale" aria-label="Scale from lower to higher usage">Less <i data-level="1"></i><i data-level="2"></i><i data-level="3"></i><i data-level="4"></i> More</span></div></section>';
 }
 function breakdown(view,rows,data,prefs) {
   const rowsByGroup=new Map();
@@ -719,43 +711,12 @@ function breakdown(view,rows,data,prefs) {
       total:totalFor(group,r=>metric(view,r,prefs.rates))};
   }).sort((a,b)=>(b.total.value??-1)-(a.total.value??-1));
   const text=view==="tokens"?"Tokens":"USD";
-  return '<section class="ix-panel ix-breakdown"><div class="ix-panel-head"><h2>Model breakdown</h2><span>'+ (prefs.bucket||prefs.heatKey?"Selected period":"Current range")+'</span></div>'+
-    (list.length?'<table><thead><tr><th scope="col">Model / session</th><th scope="col">Reports</th><th scope="col">'+text+'</th></tr></thead><tbody>'+
-    list.map(item=>'<tr><td><div class="ix-model-cell">'+avatar(item.provider,"tiny")+'<div><strong>'+esc(item.model||"Model unavailable")+'</strong><span>'+esc(item.session||item.provider)+'</span></div></div></td><td>'+number(item.n)+
-    '</td><td><strong>'+amountFor(view,item.total.value)+'</strong>'+
-    (item.total.known>0 && item.total.known<item.n?'<span>Partial</span>':item.total.estimated?'<span>Estimated</span>':'')+'</td></tr>').join("")+
-    '</tbody></table>':'<p class="ix-empty-small">No usage reports for this selection.</p>')+'</section>';
-}
-function rateEditor(models,prefs) {
-  if(!models.length) return "";
-  const model=models.find(m=>m.id===prefs.rateModel)||models.find(m=>m.id===prefs.model)||models[0];
-  const rate=prefs.rates[model.id];
-  const labels={input:"Uncached input",cachedInput:"Cache read",output:"Output",cacheWriteInput:"Cache write, if reported"};
-  // Native numeric inputs never change a price until the user applies the complete rate card.
-  return '<details class="ix-panel ix-rates" data-expand="insight-rates"><summary data-focus="insight-rates">'+icon("card",16)+
-    '<strong>Model rates</strong>'+icon("down",14)+'</summary><div class="ix-rate-editor"><p>Set USD per million tokens to estimate the cost of unpriced reports in this project.</p>'+
-    '<label class="ix-picker"><span>Model</span><select aria-label="Model to price" data-change="insight-rate-model">'+models.map(m=>
-      '<option value="'+esc(m.id)+'"'+(m.id===model.id?' selected':'')+'>'+esc(m.label)+'</option>').join("")+'</select></label>'+
-    '<div class="ix-rate-values">'+[...rateFields,"cacheWriteInput"].map(field=>'<label>'+labels[field]+'<input type="number" min="0" max="1000000" step="any" inputmode="decimal" name="'+
-      field+'" aria-label="'+labels[field]+' per million tokens" data-draft="insight-rate-'+esc(prefs.rateForm+'-'+model.id+'-'+field)+'" value="'+
-      (rate?.[field]??'')+'" placeholder="USD / 1M"'+(field==="cacheWriteInput"?'':' required')+'></label>').join("")+'</div>'+
-    '<div class="ix-rate-actions"><button type="button" class="ix-apply" data-act="insight-rate-save" data-id="'+esc(model.id)+'">Apply rates</button>'+
-    (rate?'<button type="button" class="ix-link" data-act="insight-rate-remove" data-id="'+esc(model.id)+'">Remove rates</button>':'')+
-    '<span role="status">'+esc(prefs.rateNotice)+'</span></div></div></details>';
-}
-function tokenDetails(rows) {
-  const sub = key => totalFor(rows,row=>({value:row[key]}));
-  const input=sub("input"),output=sub("output"),cached=sub("cachedInput"),reasoning=sub("reasoningOutput");
-  const cacheComparable=rows.filter(r=>measured(r.input)&&measured(r.cachedInput)&&r.cachedInput<=r.input);
-  const cacheBase=cacheComparable.reduce((v,r)=>v+r.input,0);
-  const cacheShare=cacheBase?cacheComparable.reduce((v,r)=>v+r.cachedInput,0)*100/cacheBase:null;
-  function stat(label,val,suffix="") {
-    return '<div><span>'+label+'</span><strong>'+small(val.value)+'</strong><small>'+
-      (val.known ? (suffix || (val.known<rows.length?count(val.known,"measured report"):"Recorded tokens")) : "Unreported")+'</small></div>';
-  }
-  return '<div class="ix-token-details">'+stat("Input",input)+stat("Output",output)+
-    stat("Cached input",cached,measured(cacheShare)?pct(cacheShare)+" of measured input":"Included in input")+
-    stat("Reasoning",reasoning,"Included in output")+'</div>';
+  return '<section class="ix-section ix-breakdown"><h2 class="ix-h">Model breakdown <span>'+(prefs.bucket||prefs.heatKey?"Selected period":"Current range")+'</span></h2>'+
+    (list.length?'<div class="ix-panel ix-table-wrap"><table class="ix-table"><thead><tr><th scope="col">Model / session</th><th scope="col" class="num">Reports</th><th scope="col" class="num">'+text+'</th><th scope="col"><span class="ix-sr">Measurement</span></th></tr></thead><tbody>'+
+    list.map(item=>'<tr><th scope="row"><span class="ix-tool-brand">'+avatar(item.provider,"tiny")+'<strong>'+esc(item.model||"Model unavailable")+'</strong><span class="ix-dim">· '+esc(item.session||item.provider)+'</span></span></th><td class="num">'+number(item.n)+
+    '</td><td class="num"><strong>'+amountFor(view,item.total.value)+'</strong></td><td class="ix-flag">'+
+    (item.total.known>0 && item.total.known<item.n?'<span class="ix-tag">Partial</span>':item.total.estimated?'<span class="ix-tag">Estimated</span>':'')+'</td></tr>').join("")+
+    '</tbody></table></div>':'<div class="ix-panel"><p class="ix-empty-small">No usage reports for this selection.</p></div>')+'</section>';
 }
 function transcriptImport(data) {
   if (data.example) return "";
@@ -763,17 +724,14 @@ function transcriptImport(data) {
     ["linked","native"].includes(session.mode));
   if (!available.length) return "";
   return '<section class="ix-panel ix-import"><div><h2>Session transcripts</h2><p>Choose a local transcript to import usage for one session in this project.</p></div>'+
-    '<div>'+available.map(session=>'<button type="button" class="ix-link" data-act="usage-import-session" data-id="'+esc(session.id)+'" title="'+esc(session.name)+'">'+
-    icon("folder",13)+'Import '+esc(session.provider)+' usage'+(available.length>1?' · '+esc(session.name||session.id):'')+'</button>').join('')+'</div></section>';
+    '<div class="ix-import-acts">'+available.map(session=>'<button type="button" class="ix-btn" data-act="usage-import-session" data-id="'+esc(session.id)+'" title="'+esc(session.name)+'">'+
+    icon("folder",14)+'<span>Import '+esc(session.provider)+' usage'+(available.length>1?' · '+esc(session.name||session.id):'')+'</span></button>').join('')+'</div></section>';
 }
 function agentSharePanel(view, rows, prefs) {
-  if (!rows.length) return "";
   const byProvider = new Map();
   for (const row of rows) {
     const provider = row.provider || "Other";
-    if (!byProvider.has(provider)) {
-      byProvider.set(provider, { provider, reports: 0, value: 0, known: 0, input: 0, cached: 0 });
-    }
+    if (!byProvider.has(provider)) byProvider.set(provider, { provider, reports: 0, value: 0, known: 0, input: 0, cached: 0 });
     const g = byProvider.get(provider);
     g.reports++;
     const m = metric(view, row, prefs.rates);
@@ -781,23 +739,30 @@ function agentSharePanel(view, rows, prefs) {
     if (measured(row.input)) g.input += row.input;
     if (measured(row.cachedInput)) g.cached += row.cachedInput;
   }
-  const items = [...byProvider.values()]
-    .filter(item => item.known > 0)
-    .sort((a, b) => b.value - a.value);
-  if (!items.length) return "";
+  const items = [...byProvider.values()].filter(item => item.known > 0).sort((a, b) => b.value - a.value);
+  const head = '<div class="ix-panel-head"><h2>By agent</h2><span>share of ' + (view === "costs" ? "cost" : "tokens") + '</span></div>';
+  if (!items.length) return '<section class="ix-panel ix-share-panel">' + head + '<p class="ix-empty-small">No ' + (view === "costs" ? "priced" : "measured") + ' reports in this range.</p></section>';
   const total = items.reduce((sum, item) => sum + item.value, 0);
   const rowsHtml = items.map(item => {
     const share = total > 0 ? Math.round((item.value / total) * 100) : 0;
     const cachePct = item.input > 0 && item.cached > 0 ? Math.round((item.cached / item.input) * 100) : null;
-    return '<div class="ix-share-row">' +
-      '<div class="ix-share-head"><span class="ix-tool-brand">' + avatar(item.provider, "tiny") +
-      '<strong>' + esc(item.provider) + '</strong><small>' + esc(count(item.reports, "turn")) +
-      (cachePct !== null ? ' · ' + cachePct + '% cache' : '') + '</small></span>' +
-      '<span class="ix-share-val"><strong>' + esc(amountFor(view, item.value, true)) + '</strong><small>' + share + '%</small></span></div>' +
-      '<div class="ix-share-track" aria-hidden="true"><i style="width:' + Math.max(2, share) + '%"></i></div></div>';
+    const meta = count(item.reports, "turn") + (cachePct !== null ? " · " + cachePct + "% cache" : "");
+    return '<div class="ix-share-row" title="' + esc(item.provider + " · " + meta) + '"><span class="ix-tool-brand">' + avatar(item.provider, "tiny") +
+      '<strong>' + esc(item.provider) + '</strong></span>' +
+      '<span class="ix-share-track" aria-hidden="true"><i style="width:' + Math.max(1, share) + '%"></i></span>' +
+      '<span class="ix-share-val"><strong>' + share + '%</strong><small>' + esc(amountFor(view, item.value, true)) + '</small></span>' +
+      '<small class="ix-share-meta">' + esc(meta) + '</small></div>';
   }).join("");
-  return '<section class="ix-panel ix-share-panel"><div class="ix-panel-head"><h2>Agent share</h2><span>' +
-    esc(count(items.length, "active tool")) + '</span></div><div class="ix-share-list">' + rowsHtml + '</div></section>';
+  return '<section class="ix-panel ix-share-panel">' + head + '<div class="ix-share-list">' + rowsHtml + '</div></section>';
+}
+function kpi(label, value, sub, cls = "") {
+  return '<div class="ix-kpi' + (cls ? " " + cls : "") + '"><span>' + esc(label) + '</span><strong>' + esc(value) + '</strong><small>' + esc(sub || "") + '</small></div>';
+}
+function usageEmpty(state, data, prefs) {
+  const wider = prefs.range !== "month" ? '<button type="button" class="ix-btn" data-act="insight-range" data-id="month" aria-pressed="false">Show 30 days</button>' : "";
+  return '<div class="ix-empty" id="insights-empty"><span class="ix-empty-icon">' + icon("chart", 18) + '</span><h2>No usage reports in this range</h2>' +
+    '<p>Century reads only your own local CLI sign-ins and the files you import.' + (wider ? " Try 30 days, or import a session transcript." : " Import a session transcript to add one.") + '</p>' +
+    '<div class="ix-empty-acts">' + wider + '</div></div>' + transcriptImport(data);
 }
 
 function usageContent(state,data,prefs,view,now) {
@@ -818,50 +783,79 @@ function usageContent(state,data,prefs,view,now) {
   const selected=buckets.find(b=>String(b.at)===prefs.bucket);
   const hot=prefs.heatKey ? filtered.filter(r=>hourKey(r.at)===prefs.heatKey) : [];
   const displayRows=hot.length?hot:selected?selected.rows:inRange;
-  const filters='<div class="ix-filters"><div class="ix-period-switch" role="group" aria-label="Time range">'+
-    control("range","day","24 hours",prefs.range)+control("range","week","7 days",prefs.range)+control("range","month","30 days",prefs.range)+'</div><div class="ix-filter-picks">'+
-    picker("model","Model",model,options.models,"All models")+picker("session","Session",session,options.people,"All sessions")+'</div></div>';
-  let coverage=count(inRange.length,"usage report");
-  if (whole.known<inRange.length) coverage+=" · "+whole.known+" with "+(view==="costs"?"a cost":"a token total");
-  if (whole.estimated) coverage+=" · "+count(whole.estimated,"local estimate");
-  const intro=view==="costs"?"Recorded cost":"Total tokens";
+  const filters='<div class="ix-toolbar ix-filters"><div class="ix-seg ix-period-switch" role="group" aria-label="Time range">'+
+    control("range","day","24 hours",prefs.range)+control("range","week","7 days",prefs.range)+control("range","month","30 days",prefs.range)+'</div>'+
+    picker("model","Model",model,options.models,"All models")+picker("session","Session",session,options.people,"All sessions")+'<span class="ix-grow"></span>'+
+    '<div class="ix-seg ix-chart-controls" role="group" aria-label="Chart style">'+control("chart","bar","Bars",prefs.chart)+control("chart","area","Area",prefs.chart)+'</div></div>';
+  if (!inRange.length) return filters+usageEmpty(state,data,prefs);
+
   const sessionCount=new Set(inRange.map(r=>r.sessionId)).size;
-  const priorStart=hourly?start-DAY:periodStart(now,-13);
+  const providers=[...new Set(inRange.map(r=>r.provider).filter(Boolean))];
+  const priorStart=hourly?start-DAY:periodStart(now,prefs.range==="month"?-59:-13);
   const priorEnd=Math.min(start,priorStart+(now-start));
   const priorRows=filtered.filter(r=>r.at>=priorStart && r.at<=priorEnd);
   const prior=totalFor(priorRows,get);
-  const summary=[];
-  if (inRange.length) summary.push(count(sessionCount,"session"));
+  const rangeName=hourly?"24 hours":prefs.range==="month"?"30 days":"7 days";
+  let delta="";
   const historyReachesPriorStart=rows.some(row=>row.at<=priorStart);
   if (historyReachesPriorStart && whole.known===inRange.length && prior.known===priorRows.length && measured(whole.value) && prior.value>0) {
-    const delta=(whole.value/prior.value-1)*100;
-    summary.push((delta>=0?"+":"−")+pct(Math.abs(delta))+" vs previous "+(hourly?"24 hours":"7 days"));
+    const d=(whole.value/prior.value-1)*100;
+    delta=(d>=0?"+":"−")+pct(Math.abs(d))+" vs previous "+rangeName;
   }
+  let coverage=count(inRange.length,"usage report");
+  if (whole.known<inRange.length) coverage+=" · "+whole.known+" with "+(view==="costs"?"a cost":"a token total");
+  if (whole.estimated) coverage+=" · "+count(whole.estimated,"local estimate");
+  let tiles;
   if (view==="costs") {
     const savings=totalFor(inRange,row=>{
       const rate=data.example?{input:3,cachedInput:.6}:prefs.rates[modelKey(row)];
       if(!rate || !measured(row.cachedInput) || rate.cachedInput>rate.input) return {};
       return {value:row.cachedInput*(rate.input-rate.cachedInput)/1e6};
     });
-    if(savings.known) summary.push(money(savings.value)+" estimated cache savings"+
-      (savings.known<inRange.length?" on priced models":""));
+    tiles=kpi(whole.estimated?"Cost including estimates":"Recorded cost",amountFor(view,whole.value,true),delta||"Last "+rangeName,"ix-total")+
+      kpi("Usage reports",number(inRange.length),coverage.replace(/^[^·]*·\s*/,"")||"All with a cost")+
+      kpi("Estimated cache savings",savings.known?money(savings.value):"—",savings.known?(savings.known<inRange.length?"on priced models":"cached input at model rates"):"Needs model rates")+
+      kpi("Sessions",number(sessionCount),providers.join(", "));
+  } else {
+    const sub=key=>totalFor(inRange,row=>({value:row[key]}));
+    const input=sub("input"),output=sub("output"),reasoning=sub("reasoningOutput");
+    const cacheComparable=inRange.filter(r=>measured(r.input)&&measured(r.cachedInput)&&r.cachedInput<=r.input);
+    const cacheBase=cacheComparable.reduce((v,r)=>v+r.input,0);
+    const cacheShare=cacheBase?cacheComparable.reduce((v,r)=>v+r.cachedInput,0)*100/cacheBase:null;
+    tiles=kpi("Total tokens",amountFor(view,whole.value,true),delta||"Last "+rangeName,"ix-total")+
+      kpi("Input",small(input.value),measured(cacheShare)?"Cached "+pct(cacheShare)+" of measured input":input.known?"Includes cached input":"Unreported")+
+      kpi("Output",small(output.value),reasoning.known?"Reasoning "+small(reasoning.value)+", included":output.known?"Reasoning included in output":"Unreported")+
+      kpi("Sessions",number(sessionCount),coverage);
   }
-  const empty=whole.known ? "" : '<p class="ix-unreported">'+(inRange.length?
-    (view==="costs"?"These reports have no price. Enter model rates below to calculate an estimate.":"These reports do not contain a complete token count.") :
-    "No usage reports in this range.")+'</p>';
-  return filters+'<section class="ix-panel ix-usage"><div class="ix-total"><span>'+(whole.estimated&&view==="costs"?"Cost including estimates":intro)+'</span>'+
-    '<strong>'+amountFor(view,whole.value,true)+'</strong><small>'+esc(coverage)+'</small>'+
-    (summary.length?'<div class="ix-summary-extra">'+summary.map(label=>'<span>'+esc(label)+'</span>').join("")+'</div>':'')+'</div>'+empty+
-    chart(view,buckets,prefs,selected)+'</section>'+
-    (view==="tokens"?tokenDetails(inRange):'')+
-    (data.local?agentSharePanel(view,displayRows,prefs):'')+
-    heatPanel(view,filtered,now,prefs.rates,prefs)+
-    (hot.length?'<p class="ix-reading" aria-live="polite"><strong>'+esc(stamp(Math.floor(hot[0].at/HOUR)*HOUR))+'</strong>'+
-      esc(count(hot.length,"report"))+control("clear","","Show whole range","-","ix-link")+'</p>':'')+
-    breakdown(view,displayRows,data,prefs)+(view==="costs" && !data.example?rateEditor(options.models,prefs):'')+
-    transcriptImport(data);
+  const unreported=whole.known ? "" : '<p class="ix-unreported">'+
+    (view==="costs"?"These reports have no price. Enter model rates below to calculate an estimate.":"These reports do not contain a complete token count.")+'</p>';
+  const side=view==="costs"?agentSharePanel(view,displayRows,prefs):heatPanel(view,filtered,now,prefs.rates,prefs);
+  const other=view==="costs"?heatPanel(view,filtered,now,prefs.rates,prefs):agentSharePanel(view,displayRows,prefs);
+  return filters+'<div class="ix-kpis">'+tiles+'</div>'+unreported+
+    '<div class="ix-split">'+chart(view,buckets,prefs,selected)+side+'</div>'+
+    (hot.length?'<p class="ix-reading" aria-live="polite">'+icon("clock",14)+'<strong>'+esc(stamp(Math.floor(hot[0].at/HOUR)*HOUR))+'</strong><span>'+
+      esc(count(hot.length,"report"))+'</span>'+control("clear","","Show whole range","-","ix-link")+'</p>':'')+
+    breakdown(view,displayRows,data,prefs)+
+    '<div class="ix-split ix-split-even">'+other+(view==="costs" && !data.example?rateEditor(options.models,prefs):transcriptImport(data))+'</div>'+
+    (view==="costs" && !data.example?transcriptImport(data):'');
 }
-
+function rateEditor(models,prefs) {
+  if(!models.length) return "";
+  const model=models.find(m=>m.id===prefs.rateModel)||models.find(m=>m.id===prefs.model)||models[0];
+  const rate=prefs.rates[model.id];
+  const labels={input:"Uncached input",cachedInput:"Cache read",output:"Output",cacheWriteInput:"Cache write, if reported"};
+  // Native numeric inputs never change a price until the user applies the complete rate card.
+  return '<details class="ix-panel ix-rates" data-expand="insight-rates"><summary data-focus="insight-rates">'+icon("card",16)+
+    '<strong>Model rates</strong>'+icon("down",14)+'</summary><div class="ix-rate-editor"><p>Set USD per million tokens to estimate the cost of unpriced reports in this project.</p>'+
+    '<label class="ix-picker"><span>Model</span><select aria-label="Model to price" data-change="insight-rate-model">'+models.map(m=>
+      '<option value="'+esc(m.id)+'"'+(m.id===model.id?' selected':'')+'>'+esc(m.label)+'</option>').join("")+'</select></label>'+
+    '<div class="ix-rate-values">'+[...rateFields,"cacheWriteInput"].map(field=>'<label>'+labels[field]+'<input type="number" min="0" max="1000000" step="any" inputmode="decimal" name="'+
+      field+'" aria-label="'+labels[field]+' per million tokens" data-draft="insight-rate-'+esc(prefs.rateForm+'-'+model.id+'-'+field)+'" value="'+
+      (rate?.[field]??'')+'" placeholder="USD / 1M"'+(field==="cacheWriteInput"?'':' required')+'></label>').join("")+'</div>'+
+    '<div class="ix-rate-actions"><button type="button" class="ix-apply" data-act="insight-rate-save" data-id="'+esc(model.id)+'">Apply rates</button>'+
+    (rate?'<button type="button" class="ix-link" data-act="insight-rate-remove" data-id="'+esc(model.id)+'">Remove rates</button>':'')+
+    '<span role="status">'+esc(prefs.rateNotice)+'</span></div></div></details>';
+}
 export function buildInsightsReport(state, format = "md") {
   const prefs = insightPreferences(state);
   const data = source(state, true);
@@ -967,16 +961,21 @@ export function buildInsightsReport(state, format = "md") {
 export function insightsPage(state) {
   const view=PAGES.includes(state.view)?state.view:"quotas", prefs=insightPreferences(state);
   const data=source(state,view!=="quotas"), now=nowFor(state);
+  const tools=Array.isArray(data.tools)?data.tools.filter(t=>t.installed).map(t=>t.provider):[];
   const subtitle = data.example
     ? projectLabel(state) + " · Illustrative data"
     : data.local
-      ? `${THIS_MACHINE} · Live local CLI usage (Agy, Claude, Codex, OpenCode, Pi, Grok)`
+      ? `${THIS_MACHINE} · ` + (tools.length ? tools.join(", ") : "Live local CLI usage")
       : projectLabel(state);
-  return '<section class="ix-page" data-insight-view="'+view+'" aria-label="'+pageNames[view]+'"><header class="ix-head">'+
-    '<div><p>'+esc(subtitle)+'</p><h1>'+pageNames[view]+'</h1></div>'+modeButtons(state,prefs)+'</header>'+
-    '<nav class="ix-page-tabs" aria-label="Usage views">'+PAGES.map(key=>'<button type="button" data-act="nav" data-view="'+key+
-      '"'+(view===key?' aria-current="page"':'')+'>'+pageNames[key]+'</button>').join("")+'</nav>'+
-    (view==="quotas"?quotasContent(state,data,prefs,now):usageContent(state,data,prefs,view,now))+'</section>';
+  const hasLocal = Boolean(state.localInsights && Array.isArray(state.localInsights.tools));
+  const banner = data.example
+    ? '<p class="ix-note" role="note">'+icon("guide",14)+'<span>Example data. Numbers are illustrative so you can explore the controls; switch to '+(hasLocal?THIS_MACHINE:"Project")+' to see your own usage.</span></p>'
+    : "";
+  return '<section class="ix-page" data-insight-view="'+view+'" aria-label="Insights: '+pageNames[view]+'"><header class="ix-head">'+
+    '<h1>'+icon("chart",16)+'<span>Insights</span></h1><span class="ix-topic" title="'+esc(subtitle)+'">'+esc(subtitle)+'</span>'+headActions(state,prefs,view)+'</header>'+
+    '<nav class="ix-page-tabs" aria-label="Insights views">'+PAGES.map(key=>'<button type="button" data-act="nav" data-view="'+key+
+      '"'+(view===key?' aria-current="page"':'')+'>'+pageNames[key]+'</button>').join("")+'</nav>'+banner+
+    '<div class="ix-body">'+(view==="quotas"?quotasContent(state,data,prefs,now):usageContent(state,data,prefs,view,now))+'</div></section>';
 }
 
 export function handleInsightAction(state, button) {
@@ -1000,9 +999,6 @@ export function handleInsightAction(state, button) {
     case "insight-live-search": prefs.liveSearch=value||""; return true;
     case "insight-model": prefs.model=value; break;
     case "insight-session": prefs.session=value; break;
-    case "insight-quota-view":
-      if(!["cards","map"].includes(value)) return false;
-      prefs.quotaView=value; return true;
     case "insight-flip":
     case "insight-account":
     case "insight-reset-row":
