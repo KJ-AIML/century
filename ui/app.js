@@ -33,7 +33,7 @@ import {
 } from "./views.js";
 import { dialogContent, searchRows } from "./dialogs.js";
 import { fillOriginal, isReader, readingSize, readingSizeOptions } from "./reader.js";
-import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage } from "./spaces.js";
+import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage, syncSummary } from "./spaces.js";
 
 const $ = (id) => document.getElementById(id);
 const emptyData = {
@@ -205,7 +205,7 @@ const detailError = (err) =>
   typeof err === "string"
     ? err
     : err?.message || "The operation could not be completed.";
-function announce(message, error = false) {
+function announce(message, error = false, holdMs) {
   const notice = $("notice");
   notice.textContent = message;
   notice.classList.toggle("is-error", error);
@@ -215,7 +215,7 @@ function announce(message, error = false) {
     () => {
       notice.hidden = true;
     },
-    error ? 7100 : 3300,
+    holdMs || (error ? 7100 : 3300),
   );
 }
 function showError(err) {
@@ -1608,7 +1608,8 @@ async function act(button) {
     }
     if (action === "space-sync-resources") {
       const res = await invoke("desktop.spaceSyncResources", { spaceId: id });
-      announce(`Synced ${res.syncedCount} shared file${res.syncedCount === 1 ? "" : "s"} to ${res.localWsPath}.`);
+      const summary = syncSummary(res);
+      announce(summary.text, false, summary.hold ? 12000 : undefined);
       return;
     }
     if (action === "so-step") {

@@ -2,6 +2,26 @@ import { esc, btn, noItems } from "./visuals.js";
 
 const PROVIDERS = ["Codex", "Claude", "Agy", "OpenCode", "Grok", "Pi"];
 
+// What one "Sync resources" did, as one sentence for the notice (plain text, shown with textContent).
+// A file changed on this computer is never overwritten by a sync (it comes back in `conflicts`):
+// say so, name the first few, and put rules/ first, because every agent in the workspace follows it.
+export function syncSummary(res) {
+  const count = Number(res?.syncedCount) || 0;
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  let text = `Synced ${plural(count, "shared file")} to ${res?.localWsPath || "the workspace"}.`;
+  const conflicts = Array.isArray(res?.conflicts) ? res.conflicts.filter((p) => typeof p === "string") : [];
+  if (conflicts.length) {
+    const ordered = [...conflicts.filter((p) => p.startsWith("rules/")), ...conflicts.filter((p) => !p.startsWith("rules/"))];
+    const shown = ordered.slice(0, 3).join(", ");
+    const more = ordered.length > 3 ? ` and ${ordered.length - 3} more` : "";
+    text += ` Kept ${plural(conflicts.length, "file")} changed on this computer: ${shown}${more}.`;
+    if (ordered[0].startsWith("rules/")) text += " Check rules/ first: every agent here follows it.";
+  }
+  const skipped = Array.isArray(res?.skipped) ? res.skipped.length : 0;
+  if (skipped) text += ` Skipped ${plural(skipped, "file")} outside docs/, rules/ and share-resources/.`;
+  return { text, hold: conflicts.length > 0 || skipped > 0 };
+}
+
 export function renderServerRail(s) {
   const th = s.settings?.language === "th";
   const spaces = s.spacesList || [];
