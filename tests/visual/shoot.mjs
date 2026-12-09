@@ -96,6 +96,28 @@ const views = [
     ["space-add-channel", '#space-rail .sb-head-actions [data-act="open-space-add-channel"]', "#modal[open]"],
   ].map(([name, click, wait]) => ({ name, kind: "space", widths: [1360, 840], view: space("c-board"), steps: [{ click }, { wait }] })),
   { name: "space-nav-general", kind: "space", widths: [1360, 840], view: space("c-board"), steps: [{ click: '.space-ch-btn[data-id="c-general"]' }, { wait: "#sheet[open]" }] },
+  // R4 conversation: one view for task cards and joined #channels, every state reached like a user.
+  ...(() => {
+    const card = (id) => [{ click: `.rail [data-act="task"][data-id="${id}"]` }, { wait: "#sheet[open] #thread .chat-message, #sheet[open] #thread .empty" }];
+    const local = { view: "desk", workspaceId: "ws1" };
+    return [
+      ["conv-card", local, card("t1")],
+      ["conv-empty", local, card("t3")],
+      ["conv-reply", local, [...card("t1"), { click: '#thread [data-act="reply-question"]' }, { wait: '[data-form=message][data-reply="m3"]' }]],
+      ["conv-composer-at", local, [...card("t1"), { focus: "#message" }, { type: "Can you check this on Windows, @" }, { wait: "#compose-shortcuts:popover-open" }], true],
+      ["conv-composer-slash", local, [...card("t1"), { focus: "#message" }, { type: "/" }, { wait: "#compose-shortcuts:popover-open" }], true],
+      ["conv-composer-skill", local, [...card("t1"), { focus: "#message" }, { type: "$" }, { wait: "#compose-shortcuts:popover-open" }], true],
+      ["conv-composer-focus", local, [...card("t2"), { focus: "#message" }], true],
+      ["conv-tab-steps", local, [...card("t1"), { click: '#sheet [data-act="desk-tab"][data-id="steps"]' }, { wait: "#sheet .task-steps:not([hidden])" }]],
+      ["conv-tab-people", local, [...card("t1"), { click: '#sheet [data-act="desk-tab"][data-id="people"]' }, { wait: "#sheet .task-members:not([hidden])" }]],
+      ["conv-tab-card", local, [...card("t1"), { click: '#sheet .conv-acts [data-act="desk-tab"][data-id="details"]' }, { wait: "#sheet .desk-details:not([hidden])" }]],
+      ["conv-file-chip", local, [...card("t1"), { click: '#thread [data-act="open-post-files"]' }, { wait: "#sheet .desk-evidence:not([hidden])" }]],
+      // The panel starts open at 1360 and closed at <= 1050 (overlay at <= 900), so the toggle hides or shows it.
+      ["conv-panel-hidden", local, [...card("t1"), { click: '#sheet .conv-acts [data-act="desk-inspector"]' }, { wait: "#sheet .live-desk.inspector-folded" }], false, [1360]],
+      ["conv-panel-open", local, [...card("t1"), { click: '#sheet .conv-acts [data-act="desk-inspector"]' }, { wait: "#sheet .desk-inspector:not([hidden])" }], false, [1040, 840]],
+      ["conv-channel-brief-hidden", space("c-general"), [{ wait: "#sheet[open] .conv-brief" }, { click: '#sheet .conv-brief [data-act="conv-brief"]' }, { wait: "#sheet[open] .conv-head [data-act=conv-brief]" }]],
+    ].map(([name, view, steps, keepFocus, widths]) => ({ name, kind: view.view === "space" ? "space" : "local", view, steps, keepFocus: Boolean(keepFocus), ...(widths ? { widths } : {}) }));
+  })(),
 ];
 
 const WIN_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 Edg/130.0";
@@ -146,6 +168,7 @@ async function shoot(browser, port, job) {
         const ok = await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(step.focus)}); if (!el) return false; el.focus({ focusVisible: true }); return document.activeElement === el; })()`);
         if (!ok) errors.push(`step: could not focus ${step.focus}`);
       }
+      if (step.type) await page.send("Input.insertText", { text: step.type });
       if (step.press) {
         for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key: step.press, code: step.press, windowsVirtualKeyCode: { ArrowDown: 40, ArrowUp: 38, Enter: 13, Home: 36, End: 35 }[step.press] || 0 });
       }

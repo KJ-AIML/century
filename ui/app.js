@@ -1057,6 +1057,20 @@ async function act(button) {
     paintThread();
     return;
   }
+  if (action === "open-post-files" && state.threadFor===state.taskId && state.thread.some(post=>post.id===id)) {
+    state.evidenceId = id;
+    state.inspectorTab = "evidence";
+    state.inspectorOpen = true;
+    paint();
+    return;
+  }
+  if (action === "conv-brief" && id) {
+    state.briefHidden ||= new Set();
+    if (state.briefHidden.has(id)) state.briefHidden.delete(id);
+    else state.briefHidden.add(id);
+    paint();
+    return;
+  }
   if (action === "desk-inspector") {
     state.inspectorOpen = !state.inspectorOpen;
     paint();
