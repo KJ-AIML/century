@@ -121,7 +121,9 @@ pub fn run() {
                 .decorations(true)
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
                 .hidden_title(true)
-                .traffic_light_position(tauri::LogicalPosition::new(16.0, 22.0));
+                // R1 shell: centre the 12 px lights in the 38 px title bar (circle at x 13, y 13).
+                // tao keeps the button's 16 px frame, so the circle centre is y + 2 = 19.
+                .traffic_light_position(tauri::LogicalPosition::new(12.0, 17.0));
             let _ = builder.build()?;
             Ok(())
         })
