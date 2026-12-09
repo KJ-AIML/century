@@ -80,7 +80,15 @@ const detail = {
   secretKeys: [],
 };
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '' }) {
+// R9 terminal: what the fake PTY prints per tab (ANSI colours, like the design render).
+const E = '\u001b[';
+const TERM_OUT = {
+  t2: `${E}2mcentury-jang-ws.century-worktrees/jackal $ ${E}0mcodex\r\n${E}1mCodex${E}0m ${E}2mgpt-5-codex · medium · century/jackal${E}0m\r\n\r\n${E}34m›${E}0m Reproduce at 1040 × 720 light, then fix it in the caption slot only.\r\n\r\n${E}32m•${E}0m Read ui/styles.css ${E}2m(1,794 lines)${E}0m\r\n${E}32m•${E}0m Read ui/index.html\r\n${E}32m•${E}0m Edited ui/styles.css ${E}32m+6${E}0m ${E}31m-2${E}0m\r\n\r\n${E}33mAllow command?${E}0m\r\n  cargo build --release --manifest-path src-tauri/Cargo.toml\r\n\r\n  ${E}1m1${E}0m Yes, once   ${E}1m2${E}0m Yes, always in this folder   ${E}1m3${E}0m No, tell Codex what to do\r\n\r\n${E}2mWaiting for your answer${E}0m `,
+  'ws:ws1': `${E}2m~/workspaces/century-jang-ws $${E}0m git status --short\r\n ${E}31mM${E}0m ui/styles.css\r\n ${E}31mM${E}0m ui/index.html\r\n${E}2m~/workspaces/century-jang-ws $${E}0m `,
+};
+const TERM_EXIT = `\r\n${E}32m•${E}0m Build finished in 1m 12s\r\n${E}2m[Process exited with code 0]${E}0m\r\n`;
+
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', termMode = '' }) {
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
     { const RealDate = Date, start = RealDate.now(), offset = ${NOW} - start;
@@ -93,7 +101,12 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       localStorage.setItem('century-appearance-v2', ${JSON.stringify(theme)});
       localStorage.setItem('century-desk-view', ${JSON.stringify(JSON.stringify(view))});
     } catch {}
-    const SNAP = ${JSON.stringify(snapshot(kind))};
+    const SNAP = ${JSON.stringify(termMode ? { ...snapshot(kind), terminalSignals: termMode === 'attention' ? { t2: { state: 'attention' }, 'ws:ws1': { state: 'working' } } : {} } : snapshot(kind))};
+    // R9: a fake PTY. open answers (or refuses with 'fail'), read prints TERM_OUT once (then
+    // exits with 'exited'), write / resize / close succeed.
+    const TERM_MODE = ${JSON.stringify(termMode)}, TERM_OUT = ${JSON.stringify(TERM_OUT)}, TERM_EXIT = ${JSON.stringify(TERM_EXIT)};
+    const b64 = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+    const termTask = {};
     const LIST = ${JSON.stringify(kind === 'welcome' ? { spaces: [] } : spaceList)};
     const DETAIL = ${JSON.stringify(detail)};
     const THREAD = ${JSON.stringify(thread)};
@@ -123,6 +136,14 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'task.thread': (p) => THREADS[p?.taskId] || [],
       'insights.local': () => ({}), 'quotas.live': () => ({}), 'insights.read': () => ({}),
       'model.options': () => ({}),
+      'terminal.open': (p) => (TERM_MODE === 'fail' ? Promise.reject('ConPTY could not start PowerShell: the folder is not available.') : (termTask['term-' + p.taskId] = p.taskId, { taskId: p.taskId, terminalId: 'term-' + p.taskId })),
+      'terminal.read': (p) => {
+        const task = termTask[p.terminalId] || '';
+        const out = TERM_OUT[task] || TERM_OUT['ws:ws1'];
+        if (p.after > 0) return { data: '', next: p.after, exited: TERM_MODE === 'exited', truncated: false };
+        return { data: b64(TERM_MODE === 'exited' ? out + TERM_EXIT : out), next: 1, exited: TERM_MODE === 'exited', truncated: false };
+      },
+      'terminal.write': () => ({ ok: true }), 'terminal.resize': () => ({ ok: true }), 'terminal.close': () => ({ ok: true }),
     };
     const win = { setTheme: async () => {}, isFullscreen: async () => ${fullscreen ? 'true' : 'false'}, isMaximized: async () => false, onResized: async () => () => {}, minimize: async () => {}, close: async () => {}, toggleMaximize: async () => {} };
     window.__TAURI__ = {
