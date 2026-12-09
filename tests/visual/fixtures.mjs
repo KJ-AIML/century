@@ -70,7 +70,7 @@ const detail = {
   secretKeys: [],
 };
 
-export function initScript({ kind, theme, platform, view, fullscreen = false }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '' }) {
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
     { const RealDate = Date, start = RealDate.now(), offset = ${NOW} - start;
@@ -88,10 +88,23 @@ export function initScript({ kind, theme, platform, view, fullscreen = false }) 
     const DETAIL = ${JSON.stringify(detail)};
     const THREAD = ${JSON.stringify(thread)};
     const log = (window.__mockLog = []);
+    // R5 board moves: the fake backend applies task.move / spaceBoardUpdate to its data (moveMode ''),
+    // refuses them ('fail'), or never answers ('hang', to show the updating state).
+    const MOVE_MODE = ${JSON.stringify(moveMode)}, DETAIL_MODE = ${JSON.stringify(detailMode)};
+    const move = (rows, id, stage) => {
+      if (MOVE_MODE === 'hang') return new Promise(() => {});
+      if (MOVE_MODE === 'fail') return Promise.reject('The board did not answer.');
+      const row = rows.find((r) => r.id === id);
+      if (!row) return Promise.reject('Card not found.');
+      row.stage = stage; row.updatedAt = Date.now();
+      return { ok: true, id, stage };
+    };
     const handlers = {
-      snapshot: () => SNAP,
+      snapshot: (p) => (p && p.boardWorkspace ? { ...SNAP, boardWorkspace: p.boardWorkspace, boardExchanges: [] } : SNAP),
       'desktop.spaceList': () => LIST,
-      'desktop.spaceDetail': () => DETAIL,
+      'desktop.spaceDetail': () => (DETAIL_MODE === 'hang' ? new Promise(() => {}) : DETAIL_MODE === 'fail' ? Promise.reject('Relay unreachable (timed out after 10 s).') : DETAIL),
+      'task.move': (p) => move(SNAP.tasks, p.taskId, p.stage),
+      'desktop.spaceBoardUpdate': (p) => move(DETAIL.boardCards, p.cardId, p.stage),
       'desktop.spaceHeartbeat': () => ({ ok: true }),
       'desktop.spaceDefaults': () => ({ defaultBase: '~/Library/Application Support/Century/workspaces', platform: ${JSON.stringify(platform === 'windows' ? 'windows' : 'macos')} }),
       'desktop.spaceCheckTools': () => ({ tools: [] }),
