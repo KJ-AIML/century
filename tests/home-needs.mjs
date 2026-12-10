@@ -121,7 +121,7 @@ assert.match(page, /data-act="quick-start"/);
 assert.doesNotMatch(page, /Same <card>|<main>/);
 // Desk without an open task is Home too (R8 merge); no workspace keeps the start card.
 assert.match(renderOnboardingDesk({ ...hs, view: "desk" }), /class="hm"/);
-assert.match(renderOnboardingDesk({ ...hs, view: "desk", workspaceId: "", data: { ...data, workspaces: [] } }), /Start a workspace/);
+assert.match(renderOnboardingDesk({ ...hs, view: "desk", workspaceId: "", data: { ...data, workspaces: [] } }), /class="fr-welcome"/);
 // Agents table actions (the old Desk hub's per-session runtime button).
 assert.match(agentAction(data.sessions[2], true, true), /data-act="open-session-terminal"[\s\S]*Open terminal/);
 assert.match(agentAction(data.sessions[2], true, false), /Start terminal/);

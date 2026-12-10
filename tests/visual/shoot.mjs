@@ -43,6 +43,16 @@ const onboarding = (n) => [
 ];
 const views = [
   { name: "welcome", kind: "welcome", view: { view: "desk" } },
+  // R11 first run: the three Table intro screens (true first run), the Welcome after each choice,
+  // and the Space setup wizard with long paths and a long Space name.
+  { name: "first-run-intro-1", kind: "welcome", intro: true, view: { view: "desk" }, steps: [{ wait: "#page .fr-intro .fr-hero" }] },
+  { name: "first-run-intro-2", kind: "welcome", intro: true, view: { view: "desk" }, steps: [{ click: "#page [data-act=intro-next]" }, { wait: "#page .fr-opts" }] },
+  { name: "first-run-intro-2-cloud", kind: "welcome", intro: true, view: { view: "desk" }, steps: [{ click: "#page [data-act=intro-next]" }, { wait: "#page .fr-opts" }, { click: '#page .fr-opt[data-id="cloud"]' }, { wait: "#page .fr-mock.is-cloud" }] },
+  { name: "first-run-intro-2-local", kind: "welcome", intro: true, view: { view: "desk" }, steps: [{ click: "#page [data-act=intro-next]" }, { wait: "#page .fr-opts" }, { click: '#page .fr-opt[data-id="local"]' }, { wait: "#page .fr-mock.is-local" }] },
+  { name: "first-run-intro-3", kind: "welcome", intro: true, view: { view: "desk" }, steps: [{ click: "#page [data-act=intro-next]" }, { wait: "#page .fr-opts" }, { click: '#page .fr-opt[data-id="local"]' }, { wait: "#page .fr-mock.is-local" }, { click: "#page [data-act=intro-next]" }, { wait: "#page .fr-facts" }] },
+  { name: "first-run-seated", kind: "welcome", intro: true, keepFocus: true, view: { view: "desk" }, steps: [{ click: "#page [data-act=intro-next]" }, { wait: "#page .fr-opts" }, { click: '#page .fr-opt[data-id="cloud"]' }, { wait: "#page .fr-mock.is-cloud" }, { click: "#page [data-act=intro-next]" }, { wait: "#page .fr-facts" }, { click: "#page [data-act=intro-done]" }, { wait: "#page .fr-welcome .fr-card.is-picked" }] },
+  { name: "first-run-skip-key", kind: "welcome", intro: true, keepFocus: true, view: { view: "desk" }, widths: [1360], steps: [{ focus: "#page [data-act=intro-next]" }, { press: "Escape" }, { wait: "#page .fr-welcome" }] },
+  ...[1, 2, 3, 4].map((n) => ({ name: `setup-long-${n}`, kind: "space", longPaths: true, view: space("c-general"), steps: onboarding(n) })),
   { name: "local-studio", kind: "local", view: { view: "desk", workspaceId: "ws1" } },
   { name: "space-chat", kind: "space", view: space("c-general") },
   { name: "space-board", kind: "space", view: space("c-board") },

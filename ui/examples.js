@@ -66,7 +66,7 @@ export function examples(s) {
   const jump = task ? btn(recorded ? "Open recorded card" : "Open sample card","task",{id:task.id,cls:"button",tail:"arrow"}) : "";
   const tabs = cases.map(item=>'<button type="button" data-act="example" data-id="'+item.id+'" aria-pressed="'+(item.id===c.id)+'">'+icon(item.glyph,16)+esc(item.label)+'</button>').join("");
   const steps = c.steps.map((item,n)=>'<button type="button" data-act="example-step" data-id="'+n+'" aria-pressed="'+(index===n)+'"><span>'+String(n+1).padStart(2,"0")+'</span>'+esc(item.label)+icon("right",13)+'</button>').join("");
-  return '<div class="examples-page"><div class="page-head"><div><h1>Examples</h1><div class="page-detail">Explore how a task moves between people and sessions.</div></div></div>' +
+  return '<div class="examples-page"><div class="page-head"><div><h1>Examples</h1><div class="page-detail">Explore how a task moves between people and sessions.</div></div>'+btn("Show the intro again","show-intro",{cls:"button",glyph:"guide"})+'</div>' +
     '<nav class="case-nav" aria-label="Choose a use case">'+tabs+'</nav><article class="case-layout">'+
     '<header class="case-head"><small>'+esc(c.source)+' <i> / </i> '+esc(c.project)+'</small><h2>'+esc(c.title)+'</h2><p>'+esc(c.intro)+'</p></header>' +
     '<aside class="case-outline"><h3>Steps</h3>'+steps+'</aside><section class="case-stage" aria-label="Selected step"><div class="case-visual">'+casePicture(c,step,index)+'</div>' +

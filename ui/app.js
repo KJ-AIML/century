@@ -39,6 +39,7 @@ import { needsChip } from "./shell.js";
 import { installBoard } from "./board.js";
 import { installNeeds } from "./needs.js";
 import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage, syncSummary } from "./spaces.js";
+import { introActive, introAction, introKey } from "./first-run.js";
 
 const $ = (id) => document.getElementById(id);
 const emptyData = {
@@ -390,6 +391,8 @@ function paint() {
   document.body.classList.toggle("rail-hidden",state.railHidden);
   document.body.classList.toggle("in-space", Boolean(state.activeSpaceId));
   document.body.classList.toggle("empty-welcome", emptyWelcome);
+  // R11: the three Table intro screens take the whole window under the title bar.
+  document.body.classList.toggle("first-run-intro", state.view === "desk" && introActive(state));
   document.querySelector(".topbar .rail-toggle")?.setAttribute("aria-expanded",String(matchMedia("(min-width:701px)").matches ? !state.railHidden : document.body.classList.contains("rail-open")));
   $("app-version").textContent = state.data.appVersion || "";
   if (!workspace(state) && !isGlobal(state) && !["desk","quotas","costs","tokens","settings","space"].includes(state.view)) state.view = "projects";
@@ -1020,6 +1023,8 @@ async function copiedContext(taskId) {
 async function act(button) {
   const { act: action, id, view } = button.dataset;
   if(workbench.handles(action) && await workbench.action(button))return;
+  if (action === "show-intro") { closeSheet(); state.view = "desk"; state.showOnboarding = true; }
+  if (introAction(state, action, id, paint)) return;
   if (action === "set-language" && ["en", "th"].includes(id)) {
     const next = saveSettings({ language: id });
     applySettingsToDom(state, next);
@@ -1745,6 +1750,7 @@ async function act(button) {
       if (state.dialog?.type !== "space-onboard") return;
       state.dialog.step = Math.max(1, Math.min(4, Number(id) || 1));
       paintDialog();
+      $("modal").querySelector("#sw-q")?.focus({ preventScroll: true });
       return;
     }
     if (action === "so-path-mode") {
@@ -2110,7 +2116,7 @@ document.addEventListener("submit", (e) => {
           state.activeSpaceId = res.space.id;
           await loadSpaceDetail(res.space.id);
           await openSpaceOnboardDialog(res.space.id);
-          announce(`Space "${res.space.name}" created. Complete onboarding to scaffold ./xxx-ws/.`);
+          announce("Space created. Finish setup to make its folder.");
         }
         return;
       }
@@ -2522,6 +2528,7 @@ installBoard({
   detailError,
 });
 document.addEventListener("keydown", (e) => {
+  if (state.loaded && introKey(state, e, paint)) return;
   if(e.target.matches?.(".reader-body,.artifact-body") && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key==="Home"||e.key==="End")) {
     e.preventDefault();
     e.target.scrollTo({top:e.key==="End"?e.target.scrollHeight:0,behavior:"instant"});

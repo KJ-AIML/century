@@ -1,8 +1,8 @@
 import { esc, btn, noItems, icon, avatar } from "./visuals.js";
 import { sideRow, sideLabel, sideIconButton, withPresence } from "./sidebar.js";
 import { spaceBoard, boardSkeleton, boardError } from "./board.js";
+import { introActive, introPage, welcomePage, spaceSetup } from "./first-run.js";
 
-const PROVIDERS = ["Codex", "Claude", "Agy", "OpenCode", "Grok", "Pi"];
 
 // What one "Sync resources" did, as one sentence for the notice (plain text, shown with textContent).
 // A file changed on this computer is never overwritten by a sync (it comes back in `conflicts`):
@@ -49,8 +49,8 @@ export function renderServerRail(s) {
     })
     .join("");
   const addTip = th ? "สร้างหรือเชื่อมต่อ Space ใหม่" : "Create or connect a Space";
-  const addOn = isEmptyWelcome && !activeId;
-  const addBtn = `<button type="button" class="server-pill is-add ${addOn ? "is-active" : ""}" data-act="open-space-create" title="${esc(addTip)}" aria-label="${esc(addTip)}"><span aria-hidden="true">+</span></button>`;
+  // R11: on the Welcome no tile is "current" (design empty-*); the + tile stays plain.
+  const addBtn = `<button type="button" class="server-pill is-add" data-act="open-space-create" title="${esc(addTip)}" aria-label="${esc(addTip)}"><span aria-hidden="true">+</span></button>`;
   const localOn = !activeId && !isEmptyWelcome;
   const version = s.data?.appVersion ? ` · Century ${s.data.appVersion}` : "";
   const localTip = (th ? "Local (เครื่องนี้)" : "Local · this computer") + version;
@@ -77,84 +77,9 @@ export function renderEmptySpaceSidebar(s) {
   </div>`;
 }
 
+// R11: the Welcome (and, on a true first run, the three Table intro screens) live in first-run.js.
 export function renderWelcomeEmptyPage(s) {
-  const th = s.settings?.language === "th";
-  const relay = s.data?.teamRelay || {};
-  const ready = Boolean(relay.url && relay.hasSecret);
-  const spaces = s.spacesList || [];
-
-  const spaceCardBody = !ready
-    ? `<p class="welcome-card-desc">${esc(th ? "เชื่อมต่อ Cloudflare Relay ส่วนตัวของคุณเพื่อเข้าถึง Spaces, ห้องแชทข้ามเครื่อง และระบบ Onboarding ./xxx-ws/" : "Connect your private Cloudflare Relay to access cross-device Spaces, channels, and ./xxx-ws/ workspace onboarding.")}</p>
-       <form class="form-grid welcome-relay-form" data-form="team-relay-config">
-         <label class="field"><span>Cloud Relay URL</span>
-           <input name="url" type="url" required autocomplete="off" placeholder="https://century-relay.your-name.workers.dev" value="${esc(relay.url || "")}" /></label>
-         <label class="field"><span>Relay Access Secret (RELAY_SECRET)</span>
-           <input name="secret" type="password" required autocomplete="off" placeholder="RELAY_SECRET" /></label>
-         <div class="welcome-actions">
-           <button type="submit" class="button primary">${esc(th ? "เชื่อมต่อและเปิด Spaces" : "Connect & open Spaces")}</button>
-         </div>
-       </form>`
-    : spaces.length
-      ? `<p class="welcome-card-desc">${esc(th ? "เลือก Space ที่ต้องการเปิด หรือสร้าง Space ใหม่พร้อมห้องและ Starter Kit" : "Pick a Space to enter, or create a new Space with starter channels and ./xxx-ws/ onboarding.")}</p>
-         <div class="welcome-space-list">
-           ${spaces
-             .map(
-               (sp) => `<button type="button" class="welcome-space-row" data-act="select-space" data-id="${esc(sp.id)}">
-                 <span class="welcome-space-ico">${esc(sp.icon || sp.name.slice(0, 2).toUpperCase())}</span>
-                 <span class="welcome-space-copy">
-                   <strong>${esc(sp.name)}</strong>
-                   <small>${sp.channelCount || 0} channels${sp.onlineDevices ? ` · ${sp.onlineDevices} online` : ""}</small>
-                 </span>
-                 <span class="welcome-space-go">${esc(th ? "เปิด →" : "Open →")}</span>
-               </button>`,
-             )
-             .join("")}
-         </div>
-         <div class="welcome-actions">
-           ${btn(th ? "+ สร้าง Space ใหม่" : "+ Create new Space", "open-space-create", { cls: "button" })}
-         </div>`
-      : `<p class="welcome-card-desc">${esc(th ? "เชื่อมต่อ Relay สำเร็จแล้ว — สร้าง Space แรกของคุณพร้อมห้อง #general, #dev-macos-win, #task-board, #issues และ #share-resources" : "Relay connected — create your first Space with #general, #dev-macos-win, #task-board, #issues, and #share-resources.")}</p>
-         <form class="form-grid" data-form="space-create">
-           <label class="field"><span>${esc(th ? "ชื่อ Space แรก" : "Space name")}</span>
-             <input name="name" required autocomplete="off" placeholder="e.g. Century Jang" /></label>
-           <label class="field"><span>${esc(th ? "ชื่อโฟลเดอร์ Starter Workspace (./xxx-ws/)" : "Starter workspace folder (./xxx-ws/)")}</span>
-             <input name="wsFolderName" autocomplete="off" placeholder="century-jang-ws" /></label>
-           <div class="welcome-actions">
-             <button type="submit" class="button primary">${esc(th ? "สร้าง Space & เริ่ม Onboarding" : "Create Space & Onboard")}</button>
-           </div>
-         </form>`;
-
-  return `<section class="welcome-empty" aria-label="Welcome to Century">
-    <div class="welcome-empty-inner">
-      <div class="welcome-head">
-        <span class="welcome-eyebrow">CENTURY · SPACES</span>
-        <h1>${esc(th ? "เริ่มต้นสร้างพื้นที่ทำงานของคุณ" : "Start fresh in Century")}</h1>
-        <p>${esc(th ? "เชื่อมต่อ Space สไตล์ Discord/Slack เพื่อทำงานร่วมกับทีม AI ข้ามเครื่อง หรือเปิดโฟลเดอร์ในเครื่องเพื่อเริ่มแบบ Local" : "Connect a Discord/Slack-style Space for your cross-device AI team, or open a local folder to work standalone.")}</p>
-      </div>
-
-      <div class="welcome-grid">
-        <div class="welcome-card welcome-card-primary">
-          <div class="welcome-card-head">
-            <span class="welcome-card-kicker">01 · CLOUD SPACE</span>
-            <h2>${esc(ready ? (spaces.length ? (th ? "Spaces ของคุณ" : "Your Spaces") : (th ? "สร้าง Space แรก" : "Create your first Space")) : (th ? "เชื่อมต่อ Cloud Space" : "Connect Cloud Space"))}</h2>
-          </div>
-          ${spaceCardBody}
-        </div>
-
-        <div class="welcome-card">
-          <div class="welcome-card-head">
-            <span class="welcome-card-kicker">02 · LOCAL WORKSPACE</span>
-            <h2>${esc(th ? "เปิดโฟลเดอร์ในเครื่อง" : "Open a local folder")}</h2>
-          </div>
-          <p class="welcome-card-desc">${esc(th ? "ใช้งานแบบเดี่ยวบนเครื่องนี้โดยไม่ต้องต่อ Cloud — เปิดโฟลเดอร์โค้ดหรือสร้างโปรเจกต์ใหม่เพื่อเริ่มคุยกับ Codex, Claude, Agy และอื่นๆ" : "Work locally on this machine without a relay — open a repository folder or create a new project.")}</p>
-          <div class="welcome-local-actions">
-            ${btn(th ? "เปิดโฟลเดอร์ในเครื่อง…" : "Open folder…", "new-workspace", { cls: "button", glyph: "folder-plus" })}
-            ${btn(th ? "+ สร้างโปรเจกต์ใหม่" : "+ New project", "new-project", { cls: "button" })}
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>`;
+  return introActive(s) ? introPage(s) : welcomePage(s);
 }
 
 // R3 Space sidebar (design: IA.md section 1, render space-chat-*). Same row component as Local.
@@ -531,211 +456,12 @@ export function renderSpaceDialog(s) {
   }
 
   if (d.type === "space-onboard") {
-    return renderOnboardingWizardDialog(s, d, th, head);
+    return renderOnboardingWizardDialog(s, d);
   }
   return "";
 }
 
-function renderOnboardingWizardDialog(s, d, th, head) {
-  const detail = d.detail || s.spaceDetail;
-  if (!detail?.space) {
-    return `<div class="modal-inner" data-dialog="space-onboard">${head("Space Onboarding")}<p class="muted">Loading Space blueprint…</p></div>`;
-  }
-  const sp = detail.space;
-  const step = d.step || 1;
-  const sep = d.platform === "windows" ? "\\" : "/";
-  const basePath = d.pathMode === "custom" ? (d.customBase || d.defaultBase || "") : (d.defaultBase || "./workspaces");
-  const wsFolder = d.wsFolderName || sp.wsFolderName || "space-ws";
-  const fullTarget = `${String(basePath).replace(/[\\/]+$/, "")}${sep}${wsFolder}`;
-  const files = detail.files || [];
-  const previewPath = d.previewFile || files[0]?.relPath || "";
-  const previewObj = files.find((f) => f.relPath === previewPath) || files[0];
-  const folders = d.folders || { repos: true, docs: true, rules: true, "share-resources": true };
-  const chatChannels = (detail.channels || []).filter((c) => c.kind === "chat");
-  const selectedChs = d.channelIds || Object.fromEntries(chatChannels.map((c) => [c.id, true]));
-  const tools = d.tools || [];
-  const locals = (s.data.sessions || []).filter((x) => x.mode !== "sample" && !x.roomPeer);
-  const pickedExisting = locals.find((x) => x.id === d.existingSessionId) || locals[0];
-  const existingWs = pickedExisting ? (s.data.workspaces || []).find((w) => w.id === pickedExisting.workspaceId) : null;
-  const isCrossWs = d.agentMode === "existing" && existingWs && existingWs.path && existingWs.path !== fullTarget;
-
-  const stepLabels = [
-    [1, th ? "1. โฟลเดอร์ ./xxx-ws/" : "1. Workspace ./xxx-ws/"],
-    [2, th ? "2. ห้อง & กฎ Space" : "2. Channels & Rules"],
-    [3, th ? "3. Tools & Secrets" : "3. Tools & Secrets"],
-    [4, th ? "4. Agent & Join" : "4. Agent & Launch"],
-  ];
-
-  let body = "";
-  if (step === 1) {
-    body = `<div class="so-two-col">
-      <div class="so-card">
-        <strong>${esc(th ? "ตำแหน่งโฟลเดอร์ Workspace (./xxx-ws/)" : "Local Workspace Location (./xxx-ws/)")}</strong>
-        <div class="so-choice-grid">
-          <button type="button" class="so-choice ${d.pathMode !== "custom" ? "is-active" : ""}" data-act="so-path-mode" data-id="default">
-            <strong>${esc(th ? "Default ของ Century" : "Century Default")}</strong>
-            <span class="muted">${esc(th ? "วางใต้โฟลเดอร์หลักอัตโนมัติ" : "Under Century's workspaces root")}</span>
-          </button>
-          <button type="button" class="so-choice ${d.pathMode === "custom" ? "is-active" : ""}" data-act="so-path-mode" data-id="custom">
-            <strong>${esc(th ? "เลือกไดรฟ์ / โฟลเดอร์เอง" : "Custom Drive / Folder")}</strong>
-            <span class="muted">${esc(th ? "ย้ายไป D:\\ หรือ ~/Developer" : "Pick any drive or folder")}</span>
-          </button>
-        </div>
-        <label class="field"><span>${esc(th ? "ชื่อโฟลเดอร์ Workspace" : "Workspace folder name")}</span>
-          <input data-so-input="wsFolderName" value="${esc(wsFolder)}" class="mono" autocomplete="off" /></label>
-        ${d.pathMode === "custom" ? `
-          <label class="field"><span>${esc(th ? "โฟลเดอร์ปลายทาง (Base Folder)" : "Base folder")}</span>
-            <span class="input-with-button">
-              <input data-so-input="customBase" value="${esc(d.customBase || "")}" class="mono" placeholder="${d.platform === "windows" ? "D:\\KJ\\workspaces" : "~/Developer/workspaces"}" autocomplete="off" />
-              ${btn(th ? "เลือก…" : "Browse…", "so-pick-base", { cls: "button compact", glyph: "folder" })}
-            </span>
-          </label>
-        ` : ""}
-        <div class="space-ws-pill" title="${esc(fullTarget)}">${esc(th ? "Path จริง:" : "Target:")} ${esc(fullTarget)}</div>
-
-        <strong style="margin-top:4px;">${esc(th ? "โครงสร้าง Starter Kit ที่จะสร้าง" : "Starter Kit Layout")}</strong>
-        <div class="so-tree">
-          <div>📁 ${esc(wsFolder)}/</div>
-          ${["repos", "docs", "rules", "share-resources"]
-            .map(
-              (f) => `<label style="padding-left:14px;">
-                <input type="checkbox" data-so-folder="${f}" ${folders[f] !== false ? "checked" : ""} />
-                <span>📁 ${f}/</span>
-              </label>`,
-            )
-            .join("")}
-        </div>
-      </div>
-
-      <div class="so-card">
-        <strong>${esc(th ? "ตัวอย่างไฟล์ Setup Docs & Rules" : "Starter Docs & Rules Preview")}</strong>
-        <div style="display:flex;flex-wrap:wrap;gap:5px;">
-          ${files
-            .map(
-              (f) => `<button type="button" class="so-provider-btn ${previewObj?.relPath === f.relPath ? "is-active" : ""}" data-act="so-preview-file" data-id="${esc(f.relPath)}">${esc(f.relPath.split("/").pop())}</button>`,
-            )
-            .join("")}
-        </div>
-        <pre class="so-preview-pre">${esc(previewObj?.content || "No starter files yet.")}</pre>
-      </div>
-    </div>`;
-  } else if (step === 2) {
-    body = `<div class="so-two-col">
-      <div class="so-card">
-        <strong>${esc(th ? "เลือกห้องแชทที่จะเข้าร่วมอัตโนมัติ" : "Select Chat Channels to Auto-Join")}</strong>
-        ${chatChannels
-          .map(
-            (ch) => `<label class="so-tool-row" style="cursor:pointer;">
-              <span style="display:flex;align-items:center;gap:8px;">
-                <input type="checkbox" style="width:auto;" data-so-channel="${esc(ch.id)}" ${selectedChs[ch.id] !== false ? "checked" : ""} />
-                <strong class="mono"># ${esc(ch.name)}</strong>
-              </span>
-              <span class="muted" style="font-size:11.5px;">${esc(ch.topic || "")}</span>
-            </label>`,
-          )
-          .join("")}
-        <p class="muted" style="font-size:12px;">${esc(th ? "ห้อง #task-board, #issues และ #share-resources จะซิงก์ให้ดูได้อัตโนมัติในแถบซ้าย" : "#task-board, #issues, and #share-resources are automatically synced in your Space sidebar.")}</p>
-      </div>
-      <div class="so-card">
-        <strong>📌 ${esc(th ? "Pinned Space Brief (Agent ทุกตัวจะได้รับ)" : "Pinned Space Brief")}</strong>
-        <pre class="so-preview-pre">${esc(sp.pinnedBrief || sp.description)}</pre>
-      </div>
-    </div>`;
-  } else if (step === 3) {
-    body = `<div class="so-two-col">
-      <div class="so-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <strong>${esc(th ? "ความพร้อม CLI บนเครื่องนี้" : "Local CLI Readiness")}</strong>
-          ${btn(th ? "เช็กใหม่" : "Re-check", "so-recheck-tools", { cls: "button compact" })}
-        </div>
-        ${tools.length
-          ? tools
-              .map(
-                (t) => `<div class="so-tool-row">
-                  <span class="mono"><strong>${t.ok ? "✅" : "⚠️"} ${esc(t.name)}</strong></span>
-                  <span class="muted mono" style="font-size:11px;">${esc(t.version)}</span>
-                </div>`,
-              )
-              .join("")
-          : `<p class="muted" style="font-size:12px;">Probing installed tools…</p>`}
-      </div>
-      <div class="so-card">
-        <strong>🔒 ${esc(th ? "Storage & Credentials Boundary" : "Storage & Credentials Boundary")}</strong>
-        <p class="muted" style="font-size:12px;">${esc(th ? "Docs/Rules/ไฟล์แชร์ซิงก์ผ่าน Cloudflare Space ส่วนค่า Secret เก็บเฉพาะในเครื่องนี้ (ไม่เคยลง Git)" : "Docs/Rules/Shared files sync via Cloudflare Space; actual secret values stay strictly local (never in Git).")}</p>
-        <div class="so-tool-row"><span class="mono">CENTURY_RELAY_SECRET</span><span class="space-ch-tag is-joined">Ready ✅</span></div>
-        <label class="field"><span>SPACE_TOOL_KEY (${esc(th ? "ไม่บังคับ — เก็บเฉพาะในเครื่อง" : "Optional — local only")})</span>
-          <input type="password" data-so-input="secretToolKey" value="${esc(d.secretToolKey || "")}" placeholder="sk-..." autocomplete="off" /></label>
-      </div>
-    </div>`;
-  } else {
-    body = `<div class="so-two-col">
-      <div class="so-card">
-        <strong>${esc(th ? "เลือกวิธีส่ง Agent เข้าร่วม Space" : "Choose Agent Session for this Space")}</strong>
-        <div class="so-choice-grid">
-          <button type="button" class="so-choice ${d.agentMode !== "existing" ? "is-active" : ""}" data-act="so-agent-mode" data-id="clean">
-            <strong>✨ ${esc(th ? "สร้าง Session ใหม่แบบคลีน" : "Fresh Clean Session")}</strong>
-            <span class="muted">${esc(th ? "ไม่ติดประวัติจากโปรเจกต์อื่น" : "Zero unrelated context")}</span>
-          </button>
-          <button type="button" class="so-choice ${d.agentMode === "existing" ? "is-active" : ""}" data-act="so-agent-mode" data-id="existing">
-            <strong>🔗 ${esc(th ? "ใช้ Session ที่มีอยู่แล้ว" : "Attach Existing")}</strong>
-            <span class="muted">${esc(th ? "มีตัวเช็กข้ามโปรเจกต์ให้" : "Checks workspace match")}</span>
-          </button>
-        </div>
-
-        ${d.agentMode !== "existing" ? `
-          <div class="so-provider-row">
-            ${PROVIDERS.map((p) => `<button type="button" class="so-provider-btn ${(d.provider || "Codex") === p ? "is-active" : ""}" data-act="so-provider" data-id="${p}">${p}</button>`).join("")}
-          </div>
-          <label class="field"><span>${esc(th ? "ชื่อ Agent ใน Space นี้" : "Agent Display Name")}</span>
-            <input data-so-input="agentName" value="${esc(d.agentName || `${(d.provider || "Codex")}-${sp.icon || "SP"}`)}" autocomplete="off" /></label>
-        ` : `
-          <label class="field"><span>${esc(th ? "เลือกเซสชันบนเครื่องนี้" : "Local session")}</span>
-            <select data-so-select="existingSessionId">
-              ${locals.map((p) => `<option value="${esc(p.id)}" ${pickedExisting?.id === p.id ? "selected" : ""}>${esc(p.name)} · ${esc(p.provider)}</option>`).join("")}
-            </select></label>
-          ${isCrossWs ? `
-            <div class="so-warn-box">
-              <strong>⚠️ ${esc(th ? `คำเตือน: Session นี้อยู่ในโฟลเดอร์อื่น (${existingWs.name})` : `Cross-workspace warning: session belongs to ${existingWs.name}`)}</strong>
-              <span class="muted">${esc(th ? "อาจมีประวัติแชทจากโปรเจกต์อื่นปน ถ้าอยากเริ่มคลีนแนะนำเลือก 'สร้าง Session ใหม่แบบคลีน'" : "Its prior history belongs to another project. Switch to Fresh Clean Session for isolated context.")}</span>
-            </div>
-          ` : `<div class="so-ok-box">✅ ${esc(th ? "พร้อมเชื่อมต่อเข้า Space นี้" : "Ready to connect to this Space.")}</div>`}
-        `}
-
-        <label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer;">
-          <input type="checkbox" style="width:auto;" data-so-autobrief ${d.autoBrief !== false ? "checked" : ""} />
-          <span>${esc(th ? "โพสต์ Pinned Space Brief + โครงสร้าง ./xxx-ws/ ใน #general อัตโนมัติ" : "Post Pinned Space Brief & ./xxx-ws/ path to #general on first join")}</span>
-        </label>
-      </div>
-
-      <div class="so-card so-summary">
-        <strong>${esc(th ? "สรุปก่อนสร้าง Workspace" : "Onboarding Summary")}</strong>
-        <div class="so-tool-row"><span class="muted">Space</span><strong>${esc(sp.name)}</strong></div>
-        <div class="so-tool-row"><span class="muted">Workspace</span><span class="mono ellip" title="${esc(fullTarget)}">${esc(fullTarget)}</span></div>
-        <div class="so-tool-row"><span class="muted">Folders</span><span class="mono">${Object.entries(folders).filter(([, v]) => v !== false).map(([k]) => k + "/").join(", ")}</span></div>
-        <div class="so-tool-row"><span class="muted">Chat Channels</span><span>${chatChannels.filter((c) => selectedChs[c.id] !== false).length} / ${chatChannels.length}</span></div>
-        <div class="so-tool-row"><span class="muted">Agent</span><strong>${esc(d.agentMode === "existing" ? (pickedExisting?.name || "—") : `${d.agentName || "Agent"} (${d.provider || "Codex"})`)}</strong></div>
-      </div>
-    </div>`;
-  }
-
-  return `<div class="modal-inner" data-dialog="space-onboard">
-    ${head(`${th ? "Space Onboarding" : "Space Onboarding"} · ${sp.name}`)}
-    <div class="so-stepper">
-      ${stepLabels
-        .map(
-          ([n, label]) => `<button type="button" class="so-step-pill ${step === n ? "is-active" : step > n ? "is-done" : ""}" data-act="so-step" data-id="${n}">${step > n ? "✓ " : ""}${esc(label)}</button>`,
-        )
-        .join("")}
-    </div>
-    ${body}
-    <div class="so-foot-between">
-      <div>${step > 1 ? btn(th ? "← ย้อนกลับ" : "← Back", "so-step", { id: String(step - 1), cls: "button" }) : btn("Cancel", "close-modal", { cls: "button" })}</div>
-      <div>
-        ${step < 4
-          ? btn(th ? "ถัดไป →" : "Continue →", "so-step", { id: String(step + 1), cls: "button primary" })
-          : btn(d.busy ? (th ? "กำลังตั้งค่า ./xxx-ws/…" : "Scaffolding & Joining…") : (th ? "🚀 สร้าง Workspace & เข้าร่วม Space" : "🚀 Initialize Workspace & Join Space"), "so-submit", { cls: "button primary", attrs: d.busy ? "disabled" : "" })}
-      </div>
-    </div>
-    <div id="modal-error" class="form-error" role="alert" hidden></div>
-  </div>`;
+// R11: the Space setup wizard (design onboard-1…4) is spaceSetup() in first-run.js.
+function renderOnboardingWizardDialog(s, d) {
+  return spaceSetup(s, d);
 }

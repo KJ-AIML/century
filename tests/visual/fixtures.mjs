@@ -32,7 +32,7 @@ const stages = ['todo', 'in_progress', 'review', 'done'].map((stage, position) =
 
 function snapshot(kind) {
   const relay = kind === 'welcome' ? { url: '', hasSecret: false } : { url: 'https://century-relay.example.workers.dev', hasSecret: true };
-  const hasWs = kind !== 'welcome';
+  const hasWs = kind !== 'welcome' && kind !== 'welcome-relay'; // 'welcome-relay': relay set, Spaces, no project
   return {
     appVersion: '0.9.0',
     workspaces: hasWs ? [ws] : [],
@@ -44,6 +44,8 @@ function snapshot(kind) {
     requests: hasWs ? [{ id: 'q1', workspaceId: 'ws1', taskId: 't2', sessionId: 's1', runId: 'r1', label: 'Run npm test in ui/', status: 'pending', createdAt: now - 300000 }] : [],
     participants: hasWs ? [{ taskId: 't1', sessionId: 's1' }, { taskId: 't1', sessionId: 's2' }] : [],
     teamLinks: [], teamRelay: relay, teamRelayRooms: [],
+    // R11 Welcome: the "On this Mac" tool row (one CLI not found).
+    ...(!hasWs ? { installedTools: ['Codex', 'Claude', 'Grok', 'Agy', 'OpenCode', 'Pi'].map((provider) => ({ provider, installed: provider !== 'Pi' })) } : {}),
     localSpaces: hasWs ? { spaces: [{ spaceId: 'sp1', slug: 'century-jang', name: 'Century Jang', workspaceId: 'ws1', localWsPath: ws.path, credMode: 'local', onboardedAt: now }], channels: [{ spaceId: 'sp1', channelId: 'c-general', localTaskId: 't1', roomId: 'r', kind: 'chat' }], secretKeys: [] } : { spaces: [], channels: [], secretKeys: [] },
     messages: hasWs ? thread : [],
   };
@@ -178,7 +180,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '' }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', intro = false, longPaths = false }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -191,15 +193,17 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       localStorage.clear();
       localStorage.setItem('century-appearance-v2', ${JSON.stringify(theme)});
       localStorage.setItem('century-desk-view', ${JSON.stringify(JSON.stringify(view))});
+      // R11: the Table intro shows on a true first run until dismissed; only the intro shots keep it.
+      ${intro ? '' : "localStorage.setItem('century-first-run-intro', 'done');"}
     } catch {}
-    const SNAP = ${JSON.stringify(((snap) => (termMode ? { ...snap, terminalSignals: termMode === 'attention' ? { t2: { state: 'attention' }, 'ws:ws1': { state: 'working' } } : {} } : snap))(rich && kind !== 'welcome' ? richSnapshot(snapshot(kind)) : snapshot(kind)))};
+    const SNAP = ${JSON.stringify(((snap) => (termMode ? { ...snap, terminalSignals: termMode === 'attention' ? { t2: { state: 'attention' }, 'ws:ws1': { state: 'working' } } : {} } : snap))(rich && kind !== 'welcome' && kind !== 'welcome-relay' ? richSnapshot(snapshot(kind)) : snapshot(kind)))};
     // R9: a fake PTY. open answers (or refuses with 'fail'), read prints TERM_OUT once (then
     // exits with 'exited'), write / resize / close succeed.
     const TERM_MODE = ${JSON.stringify(termMode)}, TERM_OUT = ${JSON.stringify(TERM_OUT)}, TERM_EXIT = ${JSON.stringify(TERM_EXIT)};
     const b64 = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
     const termTask = {};
     const LIST = ${JSON.stringify(kind === 'welcome' ? { spaces: [] } : spaceList)};
-    const DETAIL = ${JSON.stringify(detail)};
+    const DETAIL = ${JSON.stringify(longPaths ? { ...detail, space: { ...detail.space, name: 'Northwind Traders Cross-Platform Engineering', wsFolderName: 'northwind-traders-cross-platform-engineering-ws' } } : detail)};
     const THREAD = ${JSON.stringify(thread)};
     window.__boardMarkMs = 600000; // hold the board's moved / failed ring for the shot
     const THREADS = { t1: THREAD, t2: ${JSON.stringify(threadT2)}, t3: [] };
@@ -223,8 +227,9 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'task.move': (p) => move(SNAP.tasks, p.taskId, p.stage),
       'desktop.spaceBoardUpdate': (p) => move(DETAIL.boardCards, p.cardId, p.stage),
       'desktop.spaceHeartbeat': () => ({ ok: true }),
-      'desktop.spaceDefaults': () => ({ defaultBase: '~/Library/Application Support/Century/workspaces', platform: ${JSON.stringify(platform === 'windows' ? 'windows' : 'macos')} }),
-      'desktop.spaceCheckTools': () => ({ tools: [] }),
+      'desktop.spaceDefaults': () => ({ defaultBase: ${JSON.stringify(longPaths ? (platform === 'windows' ? 'D:\\KJ\\Projects\\clients\\northwind-traders\\engineering\\shared-workspaces\\century' : '~/Library/Application Support/Century/workspaces/clients/northwind-traders/engineering/shared') : '~/Library/Application Support/Century/workspaces')}, platform: ${JSON.stringify(platform === 'windows' ? 'windows' : 'macos')} }),
+      // R11 setup step 3: four tools ready, gh missing.
+      'desktop.spaceCheckTools': () => ({ tools: [{ name: 'git', ok: true, version: 'git version 2.47.1' }, { name: 'node', ok: true, version: 'v22.11.0' }, { name: 'cargo', ok: true, version: 'cargo 1.83.0' }, { name: 'wrangler', ok: true, version: 'wrangler 3.95.0' }, { name: 'gh', ok: false, version: 'Not found on PATH' }] }),
       'task.thread': (p) => THREADS[p?.taskId] || [],
       // R10: insights '' (empty, every other view), 'local' (This Mac + live quotas) or 'project' (session windows + usage).
       'insights.local': () => (IX ? IX.local : {}), 'quotas.live': () => (IX ? IX.live : {}),
