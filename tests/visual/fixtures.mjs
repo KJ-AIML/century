@@ -240,7 +240,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, workMode = '' }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '' }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -255,6 +255,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       localStorage.setItem('century-desk-view', ${JSON.stringify(JSON.stringify(view))});
       // R11: the Table intro shows on a true first run until dismissed; only the intro shots keep it.
       ${intro ? '' : "localStorage.setItem('century-first-run-intro', 'done');"}
+      ${chanMode ? "localStorage.setItem('century-muted-channels', JSON.stringify({ 'sp1:c-dev': true }));" : ''}
       ${lang ? `localStorage.setItem('century-settings-v1', ${JSON.stringify(JSON.stringify({ language: lang }))});` : ''}
     } catch {}
     const SNAP = ${JSON.stringify(((snap) => (termMode ? { ...snap, terminalSignals: termMode === 'attention' ? { t2: { state: 'attention' }, 'ws:ws1': { state: 'working' } } : {} } : snap))(rich && kind !== 'welcome' && kind !== 'welcome-relay' ? richSnapshot(snapshot(kind)) : snapshot(kind)))};
@@ -271,6 +272,8 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     const THREAD = ${JSON.stringify(thread)};
     window.__boardMarkMs = 600000; // hold the board's moved / failed ring for the shot
     const THREADS = { t1: THREAD, t2: ${JSON.stringify(threadT2)}, t3: [] };
+    // Search-only rows (never shown in a thread): a Thai message, for the palette's Thai query shot.
+    const SEARCH_EXTRA = [{ id: 'm-th', author: 'Molt', body: 'สรุปจากการประชุม: ปุ่มย่อหน้าต่างทับช่องค้นหาบน Windows 11 พรุ่งนี้จะแก้ใน ui/styles.css', createdAt: ${NOW} - 300000 }];
     const log = (window.__mockLog = []);
     // R5 board moves: the fake backend applies task.move / spaceBoardUpdate to its data (moveMode ''),
     // refuses them ('fail'), or never answers ('hang', to show the updating state).
@@ -294,6 +297,20 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       { id: 'b4', name: 'Loki', provider: 'Claude', device: 'KJ-WIN', isThisDevice: false, online: true, reachable: false },
     ] };
     const IX = ${JSON.stringify(ix)}, INSIGHTS = ${JSON.stringify(insights)};
+    // W2 channel management: chanMode '' (an older relay, nothing new shows), 'on' (edits, a
+    // deleted post, two pins, an archived channel, #dev muted here), 'archived' (#general archived).
+    const CHAN_MODE = ${JSON.stringify(chanMode)};
+    if (CHAN_MODE) {
+      DETAIL.channelManage = 1;
+      DETAIL.channels.splice(2, 0, { id: 'c-old', name: 'launch-retro', kind: 'chat', category: 'TEXT CHANNELS', topic: 'Old launch notes', archived: true });
+      if (CHAN_MODE === 'archived') DETAIL.channels[0].archived = true;
+    }
+    const CHAN_META = { channelId: 'c-general', rev: 4, supported: true, meta: CHAN_MODE ? [
+      { messageId: 'm1', body: '@Molt can you check the Windows build of the Spaces rail at 1040 x 720?', editedAt: ${NOW} - 500000, deletedAt: null, pinnedAt: ${NOW} - 450000, pinnedBy: 'KJ', pinAuthor: 'You', pinExcerpt: '@Molt can you check the Windows build of the Spaces rail at 1040 x 720?', rev: 1 },
+      { messageId: 'm5', body: null, editedAt: null, deletedAt: null, pinnedAt: ${NOW} - 150000, pinnedBy: 'Molt', pinAuthor: 'Molt', pinExcerpt: 'Board cards: one component for Local and Space. The stage picker moves into the card menu.', rev: 2 },
+      { messageId: 'm4', body: null, editedAt: null, deletedAt: ${NOW} - 250000, pinnedAt: null, pinnedBy: '', pinAuthor: '', pinExcerpt: '', rev: 3 },
+    ] : [] };
+    const chanRow = (id) => CHAN_META.meta.find((m) => m.messageId === id) || (CHAN_META.meta.push({ messageId: id, body: null, editedAt: null, deletedAt: null, pinnedAt: null, pinnedBy: '', pinAuthor: '', pinExcerpt: '', rev: 0 }), CHAN_META.meta.at(-1));
     const MEMBERS = ${JSON.stringify(membersFixture(membersMode))}, MEMBERS_MODE = ${JSON.stringify(membersMode)};
     let membersCalls = 0;
     // Ranked rows (Local) also take \`before\` like the real task.move: absent = top of a new
@@ -348,10 +365,18 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
         if (MEMBERS_MODE === 'fail' || (MEMBERS_MODE === 'fail-after' && membersCalls > 1)) return Promise.reject('Relay unreachable (timed out after 10 s).');
         return MEMBERS;
       },
+      'desktop.spaceChannelRemoveMember': (p) => (MEMBERS_MODE === 'remove-fail' ? Promise.reject('This agent is online on another device. Leave the channel from that device instead.') : { removed: true, sessionId: p.sessionId }),
       'desktop.spaceDefaults': () => ({ defaultBase: ${JSON.stringify(longPaths ? (platform === 'windows' ? 'D:\\KJ\\Projects\\clients\\northwind-traders\\engineering\\shared-workspaces\\century' : '~/Library/Application Support/Century/workspaces/clients/northwind-traders/engineering/shared') : '~/Library/Application Support/Century/workspaces')}, platform: ${JSON.stringify(platform === 'windows' ? 'windows' : 'macos')} }),
       // R11 setup step 3: four tools ready, gh missing.
       'desktop.spaceCheckTools': () => ({ tools: [{ name: 'git', ok: true, version: 'git version 2.47.1' }, { name: 'node', ok: true, version: 'v22.11.0' }, { name: 'cargo', ok: true, version: 'cargo 1.83.0' }, { name: 'wrangler', ok: true, version: 'wrangler 3.95.0' }, { name: 'gh', ok: false, version: 'Not found on PATH' }] }),
       'task.thread': (p) => THREADS[p?.taskId] || [],
+      'desktop.spaceMessageMeta': () => (CHAN_MODE ? CHAN_META : { channelId: 'c-general', rev: 0, meta: [], supported: false }),
+      'desktop.spaceMessageEdit': (p) => { const r = chanRow(p.messageId); Object.assign(r, { body: p.body, editedAt: Date.now(), rev: ++CHAN_META.rev }); return { meta: r }; },
+      'desktop.spaceMessageDelete': (p) => { const r = chanRow(p.messageId); Object.assign(r, { body: null, deletedAt: Date.now(), pinnedAt: null, rev: ++CHAN_META.rev }); return { meta: r }; },
+      'desktop.spaceMessagePin': (p) => { const r = chanRow(p.messageId); Object.assign(r, { pinnedAt: p.pinned ? Date.now() : null, pinnedBy: p.by || 'KJ', rev: ++CHAN_META.rev }); return { meta: r }; },
+      'desktop.spaceChannelUpdate': (p) => { const c = DETAIL.channels.find((x) => x.id === p.channelId); if (p.name !== undefined) c.name = p.name.toLowerCase().replace(/[^a-z0-9_\u0e01-\u0e59]+/g, '-'); if (p.topic !== undefined) c.topic = p.topic; if (p.archived !== undefined) c.archived = p.archived; return { channel: c }; },
+      'desktop.spaceChannelOrder': (p) => { DETAIL.channels.sort((a, b) => p.ids.indexOf(a.id) - p.ids.indexOf(b.id)); return { ok: true, ids: p.ids }; },
+      'desktop.spaceChannelDelete': (p) => { DETAIL.channels = DETAIL.channels.filter((x) => x.id !== p.channelId); return { ok: true }; },
       // R10: insights '' (empty, every other view), 'local' (This Mac + live quotas) or 'project' (session windows + usage).
       'insights.local': () => (IX ? IX.local : {}), 'quotas.live': () => (IX ? IX.live : {}),
       'insights.read': () => (IX && INSIGHTS === 'project' ? IX.project : {}),
@@ -370,7 +395,25 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'session.inbox': () => [],
       'worktree.status': () => (${JSON.stringify(worktree)}),
       'session.models': () => ({ models: [{ id: 'grok-4', label: 'grok-4' }], efforts: ['low', 'medium', 'high'] }),
+      // ⌘K palette: a small substring search over this fixture (the real op is FTS5 trigram).
+      'search.query': (p) => searchFixture(p || {}),
     };
+    function searchFixture({ q = '', scope = 'all' }) {
+      const words = String(q).toLowerCase().split(/\\s+/).filter(Boolean);
+      const hit = (...t) => { const text = t.join(' ').toLowerCase(); return words.length && words.every((w) => text.includes(w)); };
+      const snip = (body) => { const flat = String(body).replace(/\\s+/g, ' '); let at = Math.max(0, flat.toLowerCase().indexOf(words[0] || '') - 40); while (at > 0 && /[\\u0E31\\u0E34-\\u0E3A\\u0E47-\\u0E4E]/.test(flat[at])) at--; return (at ? '…' : '') + flat.slice(at, at + 140) + (flat.length > at + 140 ? '…' : ''); };
+      const ws = Object.fromEntries(SNAP.workspaces.map((w) => [w.id, w]));
+      const task = Object.fromEntries(SNAP.tasks.map((t) => [t.id, t]));
+      const out = [];
+      const want = (k) => scope === 'all' || (scope === 'messages' && k === 'message') || (scope === 'tasks' && ['task', 'issue', 'card'].includes(k)) || (scope === 'files' && k === 'file');
+      if (want('project')) for (const w of SNAP.workspaces) if (!w.sample && hit(w.name)) out.push({ kind: 'project', id: w.id, title: w.name, workspaceId: w.id });
+      if (want('task')) for (const t of SNAP.tasks) if (ws[t.workspaceId] && !ws[t.workspaceId].sample && hit(t.title, t.goal)) out.push({ kind: 'task', id: t.id, title: t.title, workspaceId: t.workspaceId, projectName: ws[t.workspaceId].name, stage: t.stage, snippet: snip(t.goal || '') });
+      if (want('session')) for (const x of SNAP.sessions) if (ws[x.workspaceId] && !ws[x.workspaceId].sample && hit(x.name)) out.push({ kind: 'session', id: x.id, title: x.name, workspaceId: x.workspaceId, projectName: ws[x.workspaceId].name, provider: x.provider });
+      if (want('message')) for (const [tid, rows] of Object.entries({ ...THREADS, t1: [...THREADS.t1, ...SEARCH_EXTRA] })) for (const m of rows) if (task[tid] && hit(m.body)) out.push({ kind: 'message', id: m.id, taskId: tid, title: task[tid].title, author: m.author, projectName: (ws[task[tid].workspaceId] || {}).name, createdAt: m.createdAt, snippet: snip(m.body) });
+      if (want('issue')) for (const i of DETAIL.issues || []) if (hit(i.title, i.body)) out.push({ kind: 'issue', id: i.id, title: i.title, spaceId: DETAIL.space.id, spaceName: DETAIL.space.name, channelId: 'c-issues', channelName: 'issues', meta: { number: i.number, status: i.status }, snippet: snip(i.body) });
+      if (want('file')) for (const f of DETAIL.files || []) if (hit(f.relPath, f.content)) out.push({ kind: 'file', id: f.relPath, title: f.relPath, spaceId: DETAIL.space.id, spaceName: DETAIL.space.name, channelId: '', snippet: snip(f.content) });
+      return { q, scope, results: out.slice(0, 40) };
+    }
     const win = { setTheme: async () => {}, isFullscreen: async () => ${fullscreen ? 'true' : 'false'}, isMaximized: async () => false, onResized: async () => () => {}, minimize: async () => {}, close: async () => {}, toggleMaximize: async () => {} };
     window.__TAURI__ = {
       core: { invoke: async (cmd, args) => { const op = args?.op; log.push(op); const h = handlers[op]; return h ? h(args.payload) : []; } },
