@@ -17,6 +17,11 @@ path = "src/main.rs"
 name = "century-board"
 path = "src/bin/century-board.rs"
 
+# Windowless backend for the real-use E2E harness (tests/e2e-real); needs an explicit CENTURY_DB.
+[[bin]]
+name = "century-e2e-host"
+path = "src/bin/century-e2e-host.rs"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

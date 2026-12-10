@@ -26,56 +26,117 @@ async fn dispatch(
     op: String,
     payload: Value,
 ) -> Result<Value, String> {
-    if matches!(
-        op.as_str(),
-        "desktop.teamInvite"
-            | "desktop.teamJoin"
-            | "desktop.teamJoinCode"
-            | "desktop.teamRelayConfig"
-            | "desktop.teamRelayInvite"
-    ) {
-        let team = state.team.clone();
-        return tauri::async_runtime::spawn_blocking(move || match op.as_str() {
-            "desktop.teamInvite" => team.invite(&payload),
-            "desktop.teamJoin" => team.join(&payload),
-            "desktop.teamJoinCode" => team.join_code(&payload),
-            "desktop.teamRelayConfig" => team.relay_config(&payload),
-            "desktop.teamRelayInvite" => team.relay_invite(&payload),
-            _ => unreachable!(),
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-    }
-    if op.starts_with("desktop.space") {
-        let team = state.team.clone();
-        return tauri::async_runtime::spawn_blocking(move || {
-            spaces::dispatch_space(&team, &op, &payload)
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-    }
-    if op == "task.participate" && payload["joined"] == false {
-        if let (Some(task_id), Some(session_id)) = (
-            payload["taskId"].as_str().map(str::to_owned),
-            payload["sessionId"].as_str().map(str::to_owned),
-        ) {
-            let team = state.team.clone();
-            tauri::async_runtime::spawn_blocking(move || {
-                team.relay_revoke_if_hosted(&task_id, &session_id)
-            })
-            .await
-            .map_err(|e| e.to_string())??;
-        }
-    }
     if op == "desktop.voiceTyping" {
         // Only the foreground native Century window can request this fixed OS shortcut.
         voice::start()?;
         return Ok(Value::Bool(true));
     }
+    let team = state.team.clone();
     let core = state.core.clone();
-    tauri::async_runtime::spawn_blocking(move || core.dispatch(&op, payload))
+    tauri::async_runtime::spawn_blocking(move || route(&team, &core, &op, payload))
         .await
         .map_err(|e| format!("The desktop request stopped: {e}"))?
+}
+
+/// Routes one UI request to the team, Space or board controller. The Tauri command and the
+/// headless E2E host (`headless::Headless`) share this, so tests exercise the real routing.
+fn route(team: &Arc<team::Team>, core: &Controller, op: &str, payload: Value) -> Result<Value, String> {
+    match op {
+        "desktop.teamInvite" => return team.invite(&payload),
+        "desktop.teamJoin" => return team.join(&payload),
+        "desktop.teamJoinCode" => return team.join_code(&payload),
+        "desktop.teamRelayConfig" => return team.relay_config(&payload),
+        "desktop.teamRelayInvite" => return team.relay_invite(&payload),
+        _ => {}
+    }
+    if op.starts_with("desktop.space") {
+        return spaces::dispatch_space(team, op, &payload);
+    }
+    if op == "task.participate" && payload["joined"] == false {
+        if let (Some(task_id), Some(session_id)) =
+            (payload["taskId"].as_str(), payload["sessionId"].as_str())
+        {
+            team.relay_revoke_if_hosted(task_id, session_id)?;
+        }
+    }
+    core.dispatch(op, payload)
+}
+
+/// A windowless Century desktop backend over one board database, used by the real-use E2E
+/// harness (`tests/e2e-real/`) to run two isolated "devices" side by side.
+pub mod headless {
+    use super::*;
+    use std::path::Path;
+
+    pub struct Headless {
+        team: Arc<team::Team>,
+        core: Arc<Controller>,
+        _owner_lock: File,
+    }
+
+    impl Headless {
+        /// Opens (or creates) the board at `db`, taking the same single-owner lock as the app.
+        pub fn open(db: &Path, changed: Arc<dyn Fn() + Send + Sync>) -> Result<Self, String> {
+            if !db.is_absolute() {
+                return Err("The Century database path must be absolute.".into());
+            }
+            let dir = db.parent().ok_or("Invalid board database path.")?;
+            fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            let lock = OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .read(true)
+                .write(true)
+                .open(db.with_extension("desktop.lock"))
+                .map_err(|e| e.to_string())?;
+            lock.try_lock()
+                .map_err(|_| "A Century window already has this board open.".to_owned())?;
+            let store = store::Store::open(db)?;
+            store.apply("startup.reconcile", serde_json::json!({}))?;
+            Ok(Self {
+                team: team::Team::start(store.clone(), db.to_path_buf()),
+                core: Arc::new(Controller::new(store, db.to_path_buf(), changed)?),
+                _owner_lock: lock,
+            })
+        }
+
+        pub fn dispatch(&self, op: &str, payload: Value) -> Result<Value, String> {
+            if op == "desktop.voiceTyping" {
+                return Err("Voice typing needs the Century window.".into());
+            }
+            route(&self.team, &self.core, op, payload)
+        }
+
+        pub fn shutdown(&self) {
+            self.team.stop();
+            self.core.shutdown();
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_headless_device_owns_its_own_board_only() {
+            let noop: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+            assert!(Headless::open(Path::new("relative.sqlite3"), noop.clone()).is_err());
+            let dir = tempfile::tempdir().unwrap();
+            let db = dir.path().join("device-a").join("century.sqlite3");
+            let device = Headless::open(&db, noop.clone()).unwrap();
+            // The same single-owner lock as the desktop window: a second owner is refused.
+            let second = Headless::open(&db, noop.clone());
+            assert_eq!(second.err().as_deref(), Some("A Century window already has this board open."));
+            let snapshot = device.dispatch("snapshot", serde_json::json!({})).unwrap();
+            assert!(snapshot["workspaces"].is_array());
+            assert_eq!(
+                device.dispatch("desktop.spaceNope", serde_json::json!({})).unwrap_err(),
+                "Unknown space operation: desktop.spaceNope"
+            );
+            assert!(device.dispatch("nope.op", serde_json::json!({})).is_err());
+            device.shutdown();
+        }
+    }
 }
 
 pub fn run() {
