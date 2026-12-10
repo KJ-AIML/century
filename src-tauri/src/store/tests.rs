@@ -2,6 +2,7 @@ use super::*;
 use std::sync::Barrier;
 use tempfile::TempDir;
 
+mod board_order;
 mod card_tools;
 mod projects_v4;
 mod reader;

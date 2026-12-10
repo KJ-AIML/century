@@ -9,9 +9,9 @@ const sessions = [
   { id: 's2', workspaceId: 'ws1', name: 'Molt', provider: 'Claude', mode: 'managed', status: 'working', runId: 'r1', taskId: 't1', locator: '', updatedAt: now - 30000, model: 'opus', effort: 'high' },
 ];
 const tasks = [
-  { id: 't1', workspaceId: 'ws1', title: '#general', goal: 'Team coordination for Century Jang', stage: 'in_progress', updatedAt: now - 20000 },
-  { id: 't2', workspaceId: 'ws1', title: 'Fix WebView2 caption overlap', goal: 'Windows title bar buttons overlap search', stage: 'todo', updatedAt: now - 900000 },
-  { id: 't3', workspaceId: 'ws1', title: 'Design tokens audit', goal: '', stage: 'review', updatedAt: now - 1900000 },
+  { id: 't1', workspaceId: 'ws1', title: '#general', goal: 'Team coordination for Century Jang', stage: 'in_progress', updatedAt: now - 20000, rank: now - 20000 },
+  { id: 't2', workspaceId: 'ws1', title: 'Fix WebView2 caption overlap', goal: 'Windows title bar buttons overlap search', stage: 'todo', updatedAt: now - 900000, rank: now - 900000 },
+  { id: 't3', workspaceId: 'ws1', title: 'Design tokens audit', goal: '', stage: 'review', updatedAt: now - 1900000, rank: now - 1900000 },
 ];
 const thread = [
   { id: 'm0', seq: 0, taskId: 't1', author: 'Molt', sessionId: 's2', recipientId: null, replyTo: null, kind: 'note', body: 'Pinned brief is up. Layout is `repos/`, `docs/`, `rules/`, `share-resources/`. Read `rules/AGENTS.md` before you edit anything under `rules/`.', createdAt: now - 16 * 3600000 },
@@ -64,8 +64,8 @@ function richSnapshot(base) {
     ...base,
     sessions,
     tasks: base.tasks.concat([
-      { id: 't4', workspaceId: 'ws1', title: 'Members drawer', goal: '', stage: 'todo', updatedAt: now - 2600000 },
-      { id: 't5', workspaceId: 'ws1', title: 'Release notes 0.9', goal: '', stage: 'done', updatedAt: now - 3600000 },
+      { id: 't4', workspaceId: 'ws1', title: 'Members drawer', goal: '', stage: 'todo', updatedAt: now - 2600000, rank: now - 2600000 },
+      { id: 't5', workspaceId: 'ws1', title: 'Release notes 0.9', goal: '', stage: 'done', updatedAt: now - 3600000, rank: now - 3600000 },
     ]),
     participants: base.participants.concat([{ taskId: 't2', sessionId: 's1' }, { taskId: 't3', sessionId: 's3' }, { taskId: 't3', sessionId: 's1' }, { taskId: 't5', sessionId: 's4' }]),
     requests: [{ ...base.requests[0], label: 'Jackal wants to run a command', detail: 'cargo build --release --manifest-path src-tauri/Cargo.toml', createdAt: now - 120000 }],
@@ -207,21 +207,38 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     // R5 board moves: the fake backend applies task.move / spaceBoardUpdate to its data (moveMode ''),
     // refuses them ('fail'), or never answers ('hang', to show the updating state).
     const MOVE_MODE = ${JSON.stringify(moveMode)}, DETAIL_MODE = ${JSON.stringify(detailMode)};
+    // detailMode 'ordered': a relay that stores the board order (boardOrder + a rank per card).
+    if (DETAIL_MODE === 'ordered') { DETAIL.boardOrder = 1; DETAIL.boardCards.forEach((c, i) => { c.rank = DETAIL.boardCards.length - i; }); }
     const IX = ${JSON.stringify(ix)}, INSIGHTS = ${JSON.stringify(insights)};
-    const move = (rows, id, stage) => {
+    // Ranked rows (Local) also take \`before\` like the real task.move: absent = top of a new
+    // column, a card id = above it, null = end. Rows without rank (this Space fixture, an older
+    // relay) only change stage.
+    const move = (rows, id, stage, before) => {
       if (MOVE_MODE === 'hang') return new Promise(() => {});
       if (MOVE_MODE === 'fail') return Promise.reject('The board did not answer.');
       const row = rows.find((r) => r.id === id);
       if (!row) return Promise.reject('Card not found.');
-      row.stage = stage; row.updatedAt = Date.now();
+      const changed = row.stage !== stage;
+      if (typeof row.rank === 'number') {
+        const col = rows.filter((r) => r.stage === stage && r.id !== id).sort((a, b) => b.rank - a.rank);
+        if (before === undefined) { if (changed) row.rank = (col[0] ? col[0].rank : 0) + 1; }
+        else if (before === null) row.rank = (col.length ? col[col.length - 1].rank : 2) - 1;
+        else {
+          const at = col.findIndex((r) => r.id === before);
+          if (at < 0) return Promise.reject('The board changed while you were moving this card. Refresh and try again.');
+          row.rank = ((at > 0 ? col[at - 1].rank : col[at].rank + 2) + col[at].rank) / 2;
+        }
+      }
+      row.stage = stage;
+      if (changed || typeof row.rank !== 'number') row.updatedAt = Date.now();
       return { ok: true, id, stage };
     };
     const handlers = {
       snapshot: (p) => (p && p.boardWorkspace ? { ...SNAP, boardWorkspace: p.boardWorkspace, boardExchanges: [] } : SNAP),
       'desktop.spaceList': () => LIST,
       'desktop.spaceDetail': () => (DETAIL_MODE === 'hang' ? new Promise(() => {}) : DETAIL_MODE === 'fail' ? Promise.reject('Relay unreachable (timed out after 10 s).') : DETAIL),
-      'task.move': (p) => move(SNAP.tasks, p.taskId, p.stage),
-      'desktop.spaceBoardUpdate': (p) => move(DETAIL.boardCards, p.cardId, p.stage),
+      'task.move': (p) => move(SNAP.tasks, p.taskId, p.stage, p.before),
+      'desktop.spaceBoardUpdate': (p) => move(DETAIL.boardCards, p.cardId, p.stage, p.before),
       'desktop.spaceHeartbeat': () => ({ ok: true }),
       'desktop.spaceDefaults': () => ({ defaultBase: '~/Library/Application Support/Century/workspaces', platform: ${JSON.stringify(platform === 'windows' ? 'windows' : 'macos')} }),
       'desktop.spaceCheckTools': () => ({ tools: [] }),
