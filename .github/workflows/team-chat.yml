@@ -112,3 +112,12 @@ jobs:
           $msi = Get-ChildItem target\release\bundle\msi\*.msi
           if (!$nsis -or !$msi) { throw 'An installer is missing.' }
           $nsis, $msi | ForEach-Object { Write-Host "$($_.Name) $($_.Length) bytes" }
+      - name: Upload the Windows installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: century-windows-installers
+          path: |
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+            src-tauri/target/release/bundle/msi/*.msi
+          if-no-files-found: error
+          retention-days: 14
