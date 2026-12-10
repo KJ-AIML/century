@@ -85,5 +85,7 @@ jobs:
         run: cargo build --locked --release --manifest-path src-tauri/Cargo.toml
       - name: Windows desktop group membership smoke
         run: node tests/windows/test-century-smoke.mjs
+      - name: Windows desktop wave 2 (Ctrl K, archive and delete, notifications, unread)
+        run: node tests/windows/test-century-wave2.mjs
       - name: Two Windows desktops with a managed agent
         run: node tests/windows/test-team-desktops.mjs --routing-only

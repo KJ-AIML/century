@@ -813,8 +813,31 @@ fn is_safe_rel_path(rel: &str) -> bool {
         return false;
     }
     // Dot segments (`.`, `..`, `.git`, `.envrc`, ...) are never created or synced.
-    !rel.split('/')
-        .any(|seg| seg.is_empty() || seg.starts_with('.'))
+    if rel.split('/').any(|seg| seg.is_empty() || seg.starts_with('.')) {
+        return false;
+    }
+    // Windows can't hold every name a Mac can: skip those there instead of failing the sync.
+    !(cfg!(windows) && !windows_portable(rel))
+}
+
+/// True when every segment of `rel` is a name Windows can create as a plain file: no
+/// `< > " | ? *`, no trailing dot or space (Windows drops them, so two names would land on
+/// one file), and no device name (`CON`, `NUL`, `COM1`, `LPT1`, ... with any extension), which
+/// would open the device instead of a file.
+fn windows_portable(rel: &str) -> bool {
+    const DEVICES: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
+    rel.split('/').all(|seg| {
+        if seg.ends_with('.') || seg.ends_with(' ') || seg.contains(['<', '>', '"', '|', '?', '*']) {
+            return false;
+        }
+        let stem = seg.split('.').next().unwrap_or("").trim_end().to_uppercase();
+        let numbered = |prefix: &str| {
+            stem.strip_prefix(prefix).is_some_and(|n| {
+                matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "\u{b9}" | "\u{b2}" | "\u{b3}")
+            })
+        };
+        !(DEVICES.contains(&stem.as_str()) || numbered("COM") || numbered("LPT"))
+    })
 }
 
 /// A file a Space may put on disk: a safe path inside one of [`SYNCED_ROOTS`], not at the root.
@@ -888,13 +911,20 @@ fn sync_file(
     let full = root.join(rel);
     let remote = sha256_hex(content.as_bytes());
     match std::fs::read(&full) {
-        Ok(local) => {
-            let local = sha256_hex(&local);
+        Ok(bytes) => {
+            let local = sha256_hex(&bytes);
             if local == remote {
                 manifest.insert(rel.to_owned(), remote.into());
                 return Ok(SyncOutcome::Unchanged);
             }
-            if manifest.get(rel).and_then(Value::as_str) != Some(local.as_str()) {
+            // The same text with other line endings (a Windows editor or git's autocrlf saved
+            // it with CRLF): nothing to write, and the file as it is on disk counts as synced.
+            if to_lf(&bytes) == to_lf(content.as_bytes()) {
+                manifest.insert(rel.to_owned(), local.into());
+                return Ok(SyncOutcome::Unchanged);
+            }
+            let synced = manifest.get(rel).and_then(Value::as_str);
+            if !synced.is_some_and(|hash| same_text_hash(&bytes, hash)) {
                 return Ok(SyncOutcome::Conflict);
             }
         }
@@ -904,6 +934,34 @@ fn sync_file(
     write_file(root, rel, content)?;
     manifest.insert(rel.to_owned(), remote.into());
     Ok(SyncOutcome::Written)
+}
+
+/// `bytes` with every CRLF turned into LF.
+fn to_lf(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    for (i, &b) in bytes.iter().enumerate() {
+        if b == b'\r' && bytes.get(i + 1) == Some(&b'\n') {
+            continue;
+        }
+        out.push(b);
+    }
+    out
+}
+
+/// True when the local file still holds the text a sync recorded as `hash`, whatever line
+/// endings it was saved with since (LF, or CRLF on Windows).
+fn same_text_hash(local: &[u8], hash: &str) -> bool {
+    let lf = to_lf(local);
+    let mut crlf = Vec::with_capacity(lf.len() + lf.len() / 16);
+    for &b in &lf {
+        if b == b'\n' {
+            crlf.push(b'\r');
+        }
+        crlf.push(b);
+    }
+    [local, lf.as_slice(), crlf.as_slice()]
+        .iter()
+        .any(|form| sha256_hex(form) == hash)
 }
 
 fn write_file(root: &Path, rel: &str, content: &str) -> Result<(), String> {
@@ -1151,6 +1209,103 @@ mod tests {
         // Same content again: nothing to do.
         let third = scaffold_workspace(&ws, &all_folders(), &v2[1..]).unwrap();
         assert_eq!(third.unchanged, ["docs/SETUP.md"]);
+    }
+
+    #[test]
+    fn windows_only_names_are_recognised_on_every_platform() {
+        for ok in [
+            "docs/SETUP.md",
+            "docs/console.md",
+            "rules/com10.txt",
+            "share-resources/a b/c.json",
+            "docs/conx.md",
+            "docs/ประชุม.md",
+        ] {
+            assert!(windows_portable(ok), "{ok}");
+        }
+        for bad in [
+            "docs/CON",
+            "docs/con.md",
+            "docs/Nul.txt",
+            "docs/aux",
+            "docs/prn.tar.gz",
+            "share-resources/COM1.log",
+            "docs/lpt9.md",
+            "docs/com\u{b9}.md",
+            "docs/notes.",
+            "docs/notes ",
+            "docs/trail /x.md",
+            "docs/what?.md",
+            "docs/a*b.md",
+            "docs/<x>.md",
+            "docs/a|b.md",
+            "docs/\"q\".md",
+            "con/x.md",
+        ] {
+            assert!(!windows_portable(bad), "{bad}");
+        }
+        // Drive letters, UNC and verbatim prefixes never pass, on any platform.
+        for bad in [
+            r"C:/x.md",
+            r"docs/C:x.md",
+            r"\\?\C:\x.md",
+            r"\\server\share\x.md",
+            r"//server/share/x.md",
+            r"docs\x.md",
+            r"docs/a.md:stream",
+        ] {
+            assert!(!is_safe_rel_path(bad), "{bad}");
+        }
+        assert_eq!(is_syncable_rel_path("docs/con.md"), !cfg!(windows));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_sync_skips_names_windows_cannot_hold() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path().join("ws");
+        let files = vec![
+            json!({"relPath": "docs/con.md", "content": "device"}),
+            json!({"relPath": "docs/what?.md", "content": "q"}),
+            json!({"relPath": "docs/SETUP.md", "content": "ok"}),
+        ];
+        let report = scaffold_workspace(&ws, &all_folders(), &files).unwrap();
+        assert_eq!(report.written, ["docs/SETUP.md"]);
+        assert_eq!(report.skipped, ["docs/con.md", "docs/what?.md"]);
+    }
+
+    #[test]
+    fn line_endings_alone_are_not_a_local_edit() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path().join("ws");
+        // A checkout made on Windows (CRLF) of the Space's LF file: not a conflict, left as is.
+        std::fs::create_dir_all(ws.join("docs")).unwrap();
+        std::fs::write(ws.join("docs/SETUP.md"), "one\r\ntwo\r\n").unwrap();
+        let v1 = vec![json!({"relPath": "docs/SETUP.md", "content": "one\ntwo\n"})];
+        let first = scaffold_workspace(&ws, &all_folders(), &v1).unwrap();
+        assert_eq!(first.unchanged, ["docs/SETUP.md"]);
+        assert!(first.conflicts.is_empty());
+        assert_eq!(std::fs::read(ws.join("docs/SETUP.md")).unwrap(), b"one\r\ntwo\r\n");
+        // ...so the Space's next version replaces it.
+        let v2 = vec![json!({"relPath": "docs/SETUP.md", "content": "one\ntwo\nthree\n"})];
+        assert_eq!(scaffold_workspace(&ws, &all_folders(), &v2).unwrap().written, ["docs/SETUP.md"]);
+
+        // Synced with LF, then re-saved with CRLF and no other change: still replaced.
+        std::fs::write(ws.join("docs/SETUP.md"), "one\r\ntwo\r\nthree\r\n").unwrap();
+        let v3 = vec![json!({"relPath": "docs/SETUP.md", "content": "v3\n"})];
+        assert_eq!(scaffold_workspace(&ws, &all_folders(), &v3).unwrap().written, ["docs/SETUP.md"]);
+        // A Space file uploaded from Windows (CRLF), re-saved here with LF: still replaced.
+        let v4 = vec![json!({"relPath": "docs/SETUP.md", "content": "a\r\nb\r\n"})];
+        scaffold_workspace(&ws, &all_folders(), &v4).unwrap();
+        std::fs::write(ws.join("docs/SETUP.md"), "a\nb\n").unwrap();
+        let v5 = vec![json!({"relPath": "docs/SETUP.md", "content": "c\r\n"})];
+        assert_eq!(scaffold_workspace(&ws, &all_folders(), &v5).unwrap().written, ["docs/SETUP.md"]);
+
+        // A real edit saved with CRLF is still a conflict.
+        std::fs::write(ws.join("docs/SETUP.md"), "mine\r\n").unwrap();
+        let v6 = vec![json!({"relPath": "docs/SETUP.md", "content": "theirs\n"})];
+        assert_eq!(scaffold_workspace(&ws, &all_folders(), &v6).unwrap().conflicts, ["docs/SETUP.md"]);
+        assert_eq!(std::fs::read(ws.join("docs/SETUP.md")).unwrap(), b"mine\r\n");
     }
 
     #[test]
