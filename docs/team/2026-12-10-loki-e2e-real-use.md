@@ -93,14 +93,12 @@ Static: `tests/ops-contract.mjs` checks that every `invoke("op")` in `ui/*.js` i
 
 | Step | Waits on | Today |
 |---|---|---|
-| B's agent joins `#dev` too | `loki/backend-fixes` | "Remote ID conflicts with a local session." |
-| Device C onboards with every chat channel | `loki/backend-fixes` | Same error |
 | Task board: an unknown stage is refused | `loki/board-order` | Silent 200 |
 | Local board: `task.move {before}` | `loki/board-order` (see below) | `before` is ignored |
 | Resources: resolve a conflict | `loki/r6-issues-resources` | `desktop.spaceSyncConflict` does not exist yet |
 | Members list | `loki/r7-members` | `desktop.spaceChannelMembers` does not exist yet |
 
-I checked this locally by merging `loki/backend-fixes` + `loki/board-order` into a scratch copy of this branch. Both backend-fixes steps turn **XPASS**, so KJ's Remote ID conflict is fixed end to end.
+#21 (Remote ID fix) is merged. B joining `#dev` and device C onboarding with every chat channel are now real tests and pass, so KJ's Remote ID conflict is fixed end to end.
 
 **`loki/board-order` has a bug.** `controller.rs` still dispatches `"task.move" => self.store.apply(op, pick(&p, &["taskId", "stage"]))`, which drops `before`, `fromStage` and `position` before they reach `board_order::move_task`. The store tests pass, but the UI's in-column reorder never reaches the store. The one-line fix is `pick(&p, &["taskId", "stage", "before", "fromStage", "position"])`. With that change the local-order step turns XPASS.
 

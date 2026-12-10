@@ -19,7 +19,6 @@ export function agentCli(device, sessionId, args) {
   return out.trim() ? JSON.parse(out) : null;
 }
 
-const PENDING_BACKEND = "loki/backend-fixes (Remote ID conflicts across a Space's channel rooms)";
 const PENDING_ORDER = "loki/board-order (task.move {before}, tasks.rank; its controller.rs task.move must also pick before/fromStage/position)";
 const PENDING_R6 = "loki/r6-issues-resources (desktop.spaceSyncConflict / spaceSyncResolve)";
 const PENDING_R7 = "loki/r7-members (desktop.spaceChannelMembers)";
@@ -213,7 +212,7 @@ export function flows({ relay, A, B, startExtra }) {
       const joined = await B.invoke("desktop.spaceJoinChannel", { spaceId: s.spaceId, channelId: dev.id, sessionId: s.onB.sessionId });
       await A.invoke("message.post", { taskId: s.devA, body: "dev room check", kind: "note" });
       await waitFor("#dev post on B", async () => (await thread(B, joined.localTaskId)).find((m) => m.body === "dev room check"));
-    }, { pending: PENDING_BACKEND }],
+    }],
 
     ["task board: A creates a card, B moves it, A sees the move", async () => {
       const board = ch("task-board");
@@ -307,7 +306,7 @@ export function flows({ relay, A, B, startExtra }) {
         agentMode: "clean", provider: "Claude", agentName: "Claude-C", autoBrief: true,
       });
       assert.equal(res.channels.length, 3);
-    }, { pending: PENDING_BACKEND }],
+    }],
 
     ["members: the channel member list shows both devices' agents", async () => {
       const res = await A.invoke("desktop.spaceChannelMembers", { spaceId: s.spaceId, channelId: ch("general").id });
