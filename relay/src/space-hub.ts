@@ -57,6 +57,10 @@ const ISSUE_PRIORITIES = new Set(["low", "medium", "high", "urgent"]);
 const BOARD_STAGES = new Set(["open", "in_progress", "review", "done"]);
 const ONLINE_WINDOW_MS = 90_000;
 const MAX_FILE_BYTES = 512 * 1024;
+/** All files of one Space ride in every Space detail response, which a device reads up to
+ *  8 MiB: keep the stored total (and the file count) well under that. */
+const MAX_SPACE_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_SPACE_FILES = 400;
 const CONTROL_RE = /[\u0000-\u001f\u007f]/;
 
 function clipped(value: string, maxLen: number): string {
@@ -902,6 +906,23 @@ export class SpaceHub extends DurableObject<Env> {
       return {
         status: 400,
         bodyJson: JSON.stringify({ error: "File content missing or exceeds 512 KiB limit." }),
+      };
+    }
+    const others = this.ctx.storage.sql
+      .exec(
+        `SELECT count(*) AS n, coalesce(sum(length(CAST(content AS BLOB))), 0) AS bytes
+         FROM space_files WHERE space_id = ? AND rel_path <> ?`,
+        spaceId,
+        relPath,
+      )
+      .toArray()[0];
+    if (
+      Number(others?.n || 0) >= MAX_SPACE_FILES ||
+      Number(others?.bytes || 0) + new TextEncoder().encode(content).byteLength > MAX_SPACE_FILE_BYTES
+    ) {
+      return {
+        status: 413,
+        bodyJson: JSON.stringify({ error: `A Space keeps at most ${MAX_SPACE_FILES} files and 5 MiB in total. Remove a file first.` }),
       };
     }
     const updatedBy =

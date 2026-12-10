@@ -259,8 +259,7 @@ export function connectWorkbench(s, api) {
         try { await navigator.clipboard?.writeText(content); } catch {}
         const dateTag=new Date().toISOString().slice(0,10);
         const fileName=`century-usage-${dateTag}.${ext}`;
-        const directPath=button.dataset.exportPath||"";
-        const res=await invoke("insights.exportFile",{content,ext,fileName,...(directPath?{path:directPath}:{})});
+        const res=await invoke("insights.exportFile",{content,ext,fileName});
         if(res?.saved) announce(`Saved ${ext.toUpperCase()} report to ${res.path} (and copied to clipboard).`);
         else announce(`Copied ${ext.toUpperCase()} report to clipboard.`);
       });return true;

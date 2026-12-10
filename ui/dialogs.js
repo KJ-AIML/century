@@ -641,8 +641,8 @@ export function dialogContent(s) {
     const risky = (d.dirtyCount || 0) > 0 || (d.ahead || 0) > 0;
     const riskNote = risky
       ? `<p class="form-hint"><strong>Warning:</strong> This worktree still has ${[
-          d.dirtyCount > 0 ? `${d.dirtyCount} uncommitted ${d.dirtyCount === 1 ? "file" : "files"}` : "",
-          d.ahead > 0 ? `${d.ahead} unmerged ${d.ahead === 1 ? "commit" : "commits"} ahead of ${d.baseBranch || "main"}` : "",
+          d.dirtyCount > 0 ? `${esc(d.dirtyCount)} uncommitted ${d.dirtyCount === 1 ? "file" : "files"}` : "",
+          d.ahead > 0 ? `${esc(d.ahead)} unmerged ${d.ahead === 1 ? "commit" : "commits"} ahead of ${esc(d.baseBranch || "main")}` : "",
         ].filter(Boolean).join(" and ")}. Tick Force remove below if you want to discard that work.</p>`
       : `<p class="form-hint">Removes the separate checkout folder for <code class="wt-branch-code">${esc(d.branch)}</code> and deletes its branch. Your session history and messages stay on the board.</p>`;
     return shell(
