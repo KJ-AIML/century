@@ -383,3 +383,24 @@ body.bd-dragging, body.bd-dragging * { cursor: grabbing !important; -webkit-user
   #page .bd .bd-lm, #page .bd .bd-lrow .bd-names { display: none; }
   #page .bd .bd-new kbd { display: none; }
 }
+
+/* ---------- task "…" menu and the Archived section (task-menu.js) ---------- */
+#page .bd .board-card-more { width: 20px; height: 20px; margin: -2px -4px 0 0; padding: 0; gap: 0; color: var(--fg-muted); }
+#page .bd .board-card-more .glyph { width: 13px; height: 13px; }
+#page .bd .bd-lrow .board-card-more { margin: 0; }
+#page .bd .bd-archived { padding: var(--space-16) var(--space-20); }
+#page .bd .bd-archived-note { margin: 0 0 var(--space-12); color: var(--fg-muted); font-size: var(--text-12); }
+#page .bd .bd-archived-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border-subtle); }
+#page .bd .bd-arow {
+  display: flex; align-items: center; gap: var(--space-8); min-height: 44px; padding: var(--space-6) 0 var(--space-6) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle); font-size: var(--text-13);
+}
+#page .bd .bd-arow .bd-lt { color: var(--fg-default); }
+#page .bd .bd-arow .bd-lm { margin-inline-end: var(--space-8); }
+#page .bd .bd-arow-btn { flex: none; height: 26px; min-height: 0; padding: 0 var(--space-8); gap: var(--space-6); font-size: var(--text-12); border-radius: var(--radius-6); }
+#page .bd .bd-arow-btn.is-danger { color: var(--danger-fg); }
+@media (hover: hover) {
+  #page .bd .bd-arow-btn.is-danger:hover { background: var(--danger-bg); color: var(--danger-fg); }
+}
+#modal [data-dialog="task-delete"] .modal-foot .button.danger { color: var(--danger-fg); border-color: var(--danger-line); background: var(--danger-bg); }
+#modal [data-dialog="task-delete"] .modal-foot .button.danger .glyph { color: var(--danger-fg); }

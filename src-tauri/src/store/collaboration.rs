@@ -30,6 +30,7 @@ pub(super) fn participate(db: &Connection, p: &Value) -> Result<Value> {
             "UPDATE sessions SET task_id=NULL,updated_at=?3 WHERE id=?1 AND task_id=?2",
             params![session, task, now()],
         )?;
+        team_mirror::retire_orphan_proxies(db)?;
     }
     Ok(json!({"taskId":task,"sessionId":session,"joined":joined}))
 }

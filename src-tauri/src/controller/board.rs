@@ -187,6 +187,15 @@ fn install_skill_with_exe(db: &Path, exe: &Path, workspace: &Value) -> Result<Va
              & $centuryBoard step-done 'TASK_ID' 'STEP_ID'\n\n\
              # Request a decision from the human project owner\n\
              & $centuryBoard ask 'TASK_ID' --for you --body 'Should we enable auto-sync for this release?'\n\
+             ```\n\n\
+             ### Archive or Delete a Card\n\
+             ```powershell\n\
+             # Hide a finished or stray card; its history stays. --undo restores it.\n\
+             & $centuryBoard task-archive 'TASK_ID'\n\
+             & $centuryBoard task-archive 'TASK_ID' --undo\n\n\
+             # Delete a card and its history for good. Refused while an agent on it runs, an approval is open,\n\
+             # or it is linked to a Space channel (leave the channel instead, or archive it).\n\
+             & $centuryBoard task-delete 'TASK_ID'\n\
              ```\n"
         )
     } else {
@@ -238,6 +247,15 @@ fn install_skill_with_exe(db: &Path, exe: &Path, workspace: &Value) -> Result<Va
              \"$CENTURY_BOARD\" step-done 'TASK_ID' 'STEP_ID'\n\n\
              # Request a decision from the human project owner\n\
              \"$CENTURY_BOARD\" ask 'TASK_ID' --for you --body 'Should we enable auto-sync for this release?'\n\
+             ```\n\n\
+             ### Archive or Delete a Card\n\
+             ```sh\n\
+             # Hide a finished or stray card; its history stays. --undo restores it.\n\
+             \"$CENTURY_BOARD\" task-archive 'TASK_ID'\n\
+             \"$CENTURY_BOARD\" task-archive 'TASK_ID' --undo\n\n\
+             # Delete a card and its history for good. Refused while an agent on it runs, an approval is open,\n\
+             # or it is linked to a Space channel (leave the channel instead, or archive it).\n\
+             \"$CENTURY_BOARD\" task-delete 'TASK_ID'\n\
              ```\n"
         )
     };

@@ -101,6 +101,22 @@ const views = [
     ["nav-agents-collapsed", ".rail-group summary", ".rail-group:not([open])"],
     ["nav-theme-toggle", '#rail-profile [data-act="toggle-theme"]', "#rail-profile .sb-foot"],
   ].map(([name, click, wait]) => ({ name, kind: "local", widths: [1360, 840], view: { view: "desk", workspaceId: "ws1" }, steps: [{ click }, { wait }] })),
+  // W2 task archive / delete (ui/task-menu.js): card "…" menu, sidebar right-click, Archived section, undo toast, dialogs.
+  ...(() => {
+    const two = { kind: "local", widths: [1360, 840], view: { view: "desk", workspaceId: "ws1" } };
+    const toBoard = [{ click: '#nav [data-view="board"]' }, { wait: 'body[data-screen="board"] #page .bd' }];
+    const more = [...toBoard, { wait: "#page .bd-card" }, { click: '#page .bd-card[data-id="t2"] [data-task-more]' }, { wait: ".ctx-menu.task-menu" }];
+    const archivedTab = [...toBoard, { click: '#page [data-act="board-filter"][data-filter="archived"]' }, { wait: "#page .bd-archived" }];
+    return [
+      { name: "task-menu-card", ...two, keepFocus: true, steps: more },
+      { name: "task-menu-sidebar", ...two, keepFocus: true, steps: [{ wait: '#rail-tasks .rail-task[data-id="t3"]' }, { contextmenu: '#rail-tasks .rail-task[data-id="t3"]' }, { wait: ".ctx-menu.task-menu" }] },
+      { name: "task-archived-toast", ...two, keepFocus: true, steps: [...more, { click: '.task-menu [data-task-archive]' }, { wait: ".bd-toast [data-task-undo]" }, { wait: '#page .bd:not(:has(.bd-card[data-id="t2"]))' }] },
+      { name: "task-board-archived", ...two, steps: archivedTab },
+      { name: "task-board-archived-th", ...two, widths: [1360], lang: "th", steps: archivedTab },
+      { name: "task-delete-dialog", ...two, steps: [...archivedTab, { click: '#page [data-task-delete][data-id="t9"]' }, { wait: '#modal[open] [data-dialog="task-delete"]' }] },
+      { name: "task-delete-refused", ...two, steps: [...toBoard, { wait: "#page .bd-card" }, { click: '#page .bd-card[data-id="t1"] [data-task-more]' }, { wait: ".task-menu" }, { click: ".task-menu [data-task-delete]" }, { wait: '#modal[open] [data-dialog="task-delete"]' }, { click: "#modal [data-task-confirm-delete]" }, { wait: "#modal #modal-error:not([hidden])" }] },
+    ];
+  })(),
   { name: "nav-home-from-board", kind: "local", widths: [1360, 840], view: { view: "board", workspaceId: "ws1" }, steps: [{ click: '#nav .sb-row[data-view="overview"]' }, { wait: 'body[data-screen="overview"]' }] },
   { name: "nav-keyboard", kind: "local", keepFocus: true, view: { view: "desk", workspaceId: "ws1" }, steps: [{ focus: '#nav .sb-row[data-view="overview"]' }, { press: "ArrowDown" }, { press: "ArrowDown" }, { wait: '#nav [data-view="board"]:focus' }] },
   ...[
@@ -440,6 +456,10 @@ async function shoot(browser, port, job) {
       if (step.focus) {
         const ok = await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(step.focus)}); if (!el) return false; el.focus({ focusVisible: true }); return document.activeElement === el; })()`);
         if (!ok) errors.push(`step: could not focus ${step.focus}`);
+      }
+      if (step.contextmenu) {
+        const ok = await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(step.contextmenu)}); if (!el) return false; const r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + r.height / 2 })); return true; })()`);
+        if (!ok) errors.push(`step: nothing matches ${step.contextmenu}`);
       }
       if (step.type) await page.send("Input.insertText", { text: step.type });
       if (step.press) {
