@@ -34,6 +34,20 @@ impl Team {
             node: OnceLock::new(),
         });
         let background = team.clone();
+        // Space presence: one heartbeat per set-up Space every 28 s from the app itself (not
+        // from whichever view is open), on its own thread so a slow relay never delays room sync.
+        let presence = team.clone();
+        std::thread::spawn(move || {
+            while !presence.stopping.load(Ordering::Acquire) {
+                crate::spaces::heartbeat_all(&presence);
+                for _ in 0..28 {
+                    if presence.stopping.load(Ordering::Acquire) {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_secs(1));
+                }
+            }
+        });
         std::thread::spawn(move || {
             while !background.stopping.load(Ordering::Acquire) {
                 if let Ok(Value::Array(links)) = background.store.team("team-bindings", &json!({}))

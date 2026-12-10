@@ -1012,6 +1012,10 @@ export default {
           const res = await hub.updateBoardCard(spaceId, boardMatch[1], raw);
           return rawJsonResponse(res.bodyJson, res.status);
         }
+        if (boardMatch && request.method === "DELETE") {
+          const res = await hub.deleteBoardCard(spaceId, boardMatch[1]);
+          return rawJsonResponse(res.bodyJson, res.status);
+        }
 
         if (rest === "presence" && request.method === "POST") {
           const raw = await readRawBody(request);

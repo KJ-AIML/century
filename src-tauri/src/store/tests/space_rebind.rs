@@ -270,3 +270,24 @@ fn space_channel_lookup_unlink_and_forget() {
         )
         .is_err());
 }
+
+/// QA play O2: the background presence heartbeat lists every Space this device is set up in.
+#[test]
+fn space_local_ids_lists_every_set_up_space() {
+    let (dir, store) = fresh();
+    assert_eq!(store.team("space-local-ids", &json!({})).unwrap(), json!([]));
+    std::fs::create_dir_all(dir.path().join("x")).unwrap();
+    let wx = workspace(&store, &dir.path().join("x"), "Space X");
+    for id in ["sp-b", "sp-a"] {
+        store
+            .team(
+                "space-bind-save",
+                &json!({"spaceId":id,"slug":id,"name":id,"workspaceId":wx["id"],"localWsPath":dir.path().join("x")}),
+            )
+            .unwrap();
+    }
+    assert_eq!(
+        store.team("space-local-ids", &json!({})).unwrap(),
+        json!(["sp-a", "sp-b"])
+    );
+}

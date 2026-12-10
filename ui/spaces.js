@@ -3,6 +3,7 @@ import { sideRow, sideLabel, sideIconButton, withPresence } from "./sidebar.js";
 import { spaceBoard, boardSkeleton, boardError } from "./board.js";
 import { introActive, introPage, welcomePage, spaceSetup } from "./first-run.js";
 import { spaceIssues, spaceResources, issueDialog, resolveDialog } from "./space-work.js";
+import { cardDialog } from "./space-cards.js";
 import { memberRemoveDialog } from "./members.js";
 
 
@@ -260,6 +261,7 @@ export function renderSpaceDialog(s) {
     `<div class="modal-head"><h2 id="modal-title">${esc(text)}</h2>${btn("", "close-modal", { cls: "icon-button", glyph: "x", title: "Close" })}</div>`;
 
   if (d.type === "space-issue-new") return issueDialog(s, head);
+  if (d.type === "space-card") return cardDialog(s, head);
   if (d.type === "space-resolve") return resolveDialog(s, head);
   if (d.type === "space-member-remove") return memberRemoveDialog(s, head);
   if (d.type === "space-create") {

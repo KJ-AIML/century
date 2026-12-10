@@ -1,4 +1,4 @@
-import { icon, esc, avatar, approvalOrigin, projectStages, roomDeviceLabel } from "./visuals.js";
+import { icon, esc, avatar, approvalOrigin, projectStages, roomDeviceLabel, setDevicePresence } from "./visuals.js";
 import { renderOnboardingDesk } from "./onboard-variants.js";
 import { settingsPage, readSettings, saveSettings, resetSettings, applySettingsToDom, renderRailProfile, ACCENT_COLORS, THEME_MODES, SETTINGS_PAGES } from "./settings.js";
 import { messageSubmission, newProjectSubmission, newTaskSubmission } from "./forms.js";
@@ -42,6 +42,8 @@ import { installMembers } from "./members.js";
 import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage, syncSummary } from "./spaces.js";
 import { introActive, introAction, introKey, uniqueAgentName } from "./first-run.js";
 import { installSpaceWork, isRulesFile, syncState } from "./space-work.js";
+import { installSpaceCards } from "./space-cards.js";
+import { setChatLang } from "./chat-th.js";
 import { paletteDialog, paletteItems, scopesHtml, resultsHtml, loadRecent, saveRecent, clearRecent, nextScope, includeSample } from "./search-palette.js";
 
 const $ = (id) => document.getElementById(id);
@@ -242,6 +244,11 @@ function announce(message, error = false, holdMs, action) {
     notice.append(" ", b);
   }
   notice.classList.toggle("is-error", error);
+  // QA play O7: never over the composer (its Post button sits bottom-right like the notice).
+  const composer = [...document.querySelectorAll(".card-composer")].find((el) => el.getClientRects().length && !el.closest("[hidden]"));
+  const top = composer?.getBoundingClientRect().top;
+  if (top > 0 && top < innerHeight) notice.style.bottom = `${Math.round(innerHeight - top + 8)}px`;
+  else notice.style.removeProperty("bottom");
   notice.hidden = false;
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(
@@ -400,6 +407,8 @@ function restoreAttentionMotion() {
 let membersUi = null;
 function paint() {
   if (!state.loaded) return;
+  setDevicePresence(state.activeSpaceId ? state.spaceDetail?.devices : []);
+  setChatLang(state);
   const hasRealProjects = (state.data.workspaces || []).some((w) => !w.sample);
   const emptyWelcome =
     !state.activeSpaceId &&
@@ -957,6 +966,9 @@ function openDialog(d) {
   workbench.dismiss();
   state.dialog = d;
   const modal = $("modal");
+  // Where focus goes back to when this dialog closes and nothing else took it (a card opened
+  // from ⌘K had the palette as its opener, which is gone by then).
+  modal.dataset.returnTo = d.type === "space-card" ? `#page [data-id="${CSS.escape(d.cardId || "")}"]` : "";
   modal.style.removeProperty("width");
   modal.style.removeProperty("height");
   modal._html = null;
@@ -1154,6 +1166,16 @@ async function spaceWorkAction(action, id, button) {
       await loadConflictList(target);
       return true;
     }
+    case "space-file-discard": {
+      drafts.delete(`space-file:${spaceId}:${id}`);
+      if (state.resStale) delete state.resStale[`${spaceId}:${id}`];
+      state.resPreviewText = null;
+      const area = document.querySelector('#page form.sx-editor textarea[name="content"]');
+      if (area) area.value = (state.spaceDetail?.files || []).find((f) => f.relPath === id)?.content || "";
+      paint();
+      document.querySelector('#page form.sx-editor textarea[name="content"]')?.focus({ preventScroll: true });
+      return true;
+    }
     case "space-conflicts-back": state.resView = ""; state.resDiff = null; paint(); return true;
     case "space-conflict-diff": openResources(); await openConflictDiff(spaceId, id); return true;
     case "space-resolve": {
@@ -1325,6 +1347,9 @@ async function act(button) {
   }
   if (action === "desk-inspector") {
     state.inspectorOpen = !state.inspectorOpen;
+    // One right-hand panel at a time (QA play): the details panel replaces Members, as Members
+    // replaces it (members.js); both open left the conversation ~470 px wide at 1360.
+    if (state.inspectorOpen) membersUi?.close?.();
     paint();
     return;
   }
@@ -1497,6 +1522,28 @@ async function act(button) {
     if (state.spaceBoardFilter !== "all") state.spaceBoardFilter = "all";
     paint();
     document.querySelector('#page form[data-form="space-board-create"] input[name="title"]')?.focus();
+    return;
+  }
+  if (action === "space-card-delete" || action === "space-card-delete-cancel") {
+    if (state.dialog?.type !== "space-card") return;
+    state.dialog.confirmDelete = action === "space-card-delete";
+    paintDialog();
+    $("modal").querySelector(action === "space-card-delete" ? '[data-act="space-card-delete-confirm"]' : 'input[name="title"]')?.focus();
+    return;
+  }
+  if (action === "space-card-delete-confirm") {
+    const d = state.dialog;
+    if (d?.type !== "space-card" || d.cardId !== id) return;
+    button.disabled = true;
+    try {
+      await invoke("desktop.spaceBoardDelete", { spaceId: d.spaceId, cardId: id });
+    } finally {
+      if (button.isConnected) button.disabled = false;
+    }
+    closeModal();
+    await loadSpaceDetail(d.spaceId, { keepChannel: true });
+    announce(tr("Card deleted.", "ลบการ์ดแล้ว"));
+    document.querySelector("#page .bd-card, #page .bd-lrow, #page [data-bd-new]")?.focus({ preventScroll: true });
     return;
   }
   if (action === "space-board-new-cancel") {
@@ -1879,6 +1926,8 @@ async function act(button) {
       state.activeSpaceId = "";
       state.activeSpaceChannelId = "";
       state.forceLocalStudio = true;
+      // A Space #channel conversation belongs to the Space: Local opens on its own home.
+      if (state.taskId && (state.data.localSpaces?.channels || []).some((c) => c.localTaskId === state.taskId)) { closeSheet(); state.view = "overview"; }
       // Settings is global: from there the Local pill goes to Local's home like from a Space.
       if (state.view === "space" || state.view === "settings") state.view = "desk";
       saveView();
@@ -1952,6 +2001,18 @@ async function act(button) {
         resolved: [], at: Date.now(),
       } };
       state.resConflicts = {};
+      // The open editor shows the Space's copy: reload it, and drop the draft of every file this
+      // sync wrote (a stale draft kept showing the old text after a sync, QA play O6). A file kept
+      // as a conflict keeps its draft and shows "Changed on both sides".
+      // An unsaved edit is never thrown away: the file is marked "changed in the Space" with
+      // Discard instead (state.resStale), and Save replaces the new version on purpose.
+      const before = new Map((state.spaceDetail?.space?.id === id ? state.spaceDetail.files || [] : []).map((f) => [f.relPath, f.content || ""]));
+      for (const rel of Array.isArray(res?.files) ? res.files : []) {
+        const key = `space-file:${id}:${rel}`;
+        if (drafts.has(key) && drafts.get(key) !== before.get(rel)) state.resStale = { ...state.resStale, [`${id}:${rel}`]: true };
+        else drafts.delete(key);
+      }
+      if (state.activeSpaceId === id) await loadSpaceDetail(id, { keepChannel: true }).catch(() => {});
       const summary = syncSummary(res);
       announce(summary.text, false, summary.hold ? 12000 : undefined,
         summary.review ? { act: "space-conflicts", id, label: state.settings?.language === "th" ? `ตรวจ ${summary.review} ไฟล์` : `Review ${summary.review === 1 ? "1 file" : summary.review + " files"}` } : undefined);
@@ -2395,6 +2456,21 @@ document.addEventListener("submit", (e) => {
         announce(tr("Task card added.", "เพิ่มการ์ดงานแล้ว"));
         return;
       }
+      if (mode === "space-card-edit") {
+        const spaceId = form.dataset.space, cardId = form.dataset.id;
+        await invoke("desktop.spaceBoardUpdate", {
+          spaceId,
+          cardId,
+          title: data.title,
+          body: String(fields.get("body") || ""),
+          assignee: data.assignee || "",
+        });
+        closeModal();
+        await loadSpaceDetail(spaceId, { keepChannel: true });
+        announce(tr("Card saved.", "บันทึกการ์ดแล้ว"));
+        document.querySelector(`#page [data-id="${CSS.escape(cardId)}"]`)?.focus({ preventScroll: true });
+        return;
+      }
       if (mode === "space-issue-create") {
         const spaceId = form.dataset.space;
         await invoke("desktop.spaceIssueCreate", {
@@ -2456,6 +2532,7 @@ document.addEventListener("submit", (e) => {
           throw err;
         }
         drafts.delete(`space-file:${spaceId}:${data.relPath}`);
+        if (state.resStale) delete state.resStale[`${spaceId}:${data.relPath}`];
         state.resPreviewText = null;
         // Saving from this device marks the file as synced (H1), so it is no longer a conflict.
         markResolved(spaceId, data.relPath);
@@ -2730,7 +2807,7 @@ document.addEventListener("submit", (e) => {
         await refresh();
         const scroll = state.taskId === taskId && $("sheet").querySelector(".sheet-scroll");
         if (scroll) scroll.scrollTop = scroll.scrollHeight;
-        announce(replyTo ? "Reply posted." : mentioned ? "Sent as a question so the people you mentioned answer." : "Message posted.");
+        announce(replyTo ? tr("Reply posted.", "โพสต์คำตอบแล้ว") : mentioned ? tr("Sent as a question so the people you mentioned answer.", "ส่งเป็นคำถามเพื่อให้คนที่ถูกพูดถึงตอบ") : tr("Message posted.", "โพสต์ข้อความแล้ว"));
         return;
       }
       if (mode === "prompt") {
@@ -2775,6 +2852,8 @@ document.addEventListener("submit", (e) => {
 installNeeds({ state, paint: () => paint() });
 // R7: Members drawer in the shell's right slot for joined Space #channels.
 membersUi = installMembers({ state, paint: () => paint(), invoke, patch, openDialog, closeModal, announce });
+// Members reopens from the last session: keep one right-hand panel then too.
+if (Object.keys(state.members?.open || {}).length) state.inspectorOpen = false;
 // R5: board drag and drop (pointer events), keyboard move, Move to… menu and undo live in board.js.
 installSpaceWork();
 installBoard({
@@ -2786,6 +2865,29 @@ installBoard({
   workflow: () => projectStages(state.data, state.workspaceId),
   detailError,
 });
+// QA play O5: Tab and Shift+Tab wrap inside an open modal dialog instead of leaving it for
+// <body> (the palette handles its own Tab first and marks the event handled).
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Tab" || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+  const dlg = [$("modal"), $("artifact-reader")].find((d) => d?.open);
+  if (!dlg) return;
+  const items = [...dlg.querySelectorAll(FOCUSABLE)].filter((el) => el.getClientRects().length && !el.closest("[hidden], [inert]"));
+  if (!items.length) return;
+  const first = items[0], last = items.at(-1), at = document.activeElement;
+  if (!dlg.contains(at)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); return; }
+  if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
+  else if (e.shiftKey && at === first) { e.preventDefault(); last.focus(); }
+});
+$("modal").addEventListener("close", () => {
+  const target = $("modal").dataset.returnTo;
+  if (!target) return;
+  setTimeout(() => {
+    if (!document.activeElement || document.activeElement === document.body) document.querySelector(target)?.focus({ preventScroll: true });
+  }, 0);
+});
+// QA play O1: a Space board card opens its detail (edit title, notes, assignee; delete).
+installSpaceCards({ state, open: (cardId) => openDialog({ type: "space-card", spaceId: state.activeSpaceId, cardId, confirmDelete: false }) });
 document.addEventListener("keydown", (e) => {
   if (state.loaded && introKey(state, e, paint)) return;
   if(e.target.matches?.(".reader-body,.artifact-body") && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key==="Home"||e.key==="End")) {
@@ -2932,7 +3034,7 @@ async function runPaletteRow(index) {
   await act(target);
 }
 // A Space channel, issue, board card or shared file found by search.
-async function openSpaceTarget({ spaceId, channelId = "", kind = "", file = "" }) {
+async function openSpaceTarget({ spaceId, channelId = "", kind = "", file = "", cardId = "", issueId = "" }) {
   if (!spaceId) return;
   state.spaceSection = "";
   state.resView = "";
@@ -2946,7 +3048,7 @@ async function openSpaceTarget({ spaceId, channelId = "", kind = "", file = "" }
     paint();
     await loadSpaceDetail(spaceId, { selectChannel: channelId });
   } else if (channelId) selectSpaceChannel(channelId);
-  const want = kind === "file" ? "resources" : kind === "card" && !channelId ? "board" : "";
+  const want = kind === "file" ? "resources" : kind === "card" && !channelId ? "board" : kind === "issue" && !channelId ? "issues" : "";
   const ch = want && (state.spaceDetail?.channels || []).find((c) => c.kind === want);
   if (ch && state.activeSpaceChannelId !== ch.id) selectSpaceChannel(ch.id);
   if (!channelId && !ch && state.view !== "space") { state.view = "space"; closeSheet(); paint(); }
@@ -2955,6 +3057,18 @@ async function openSpaceTarget({ spaceId, channelId = "", kind = "", file = "" }
     state.resPreview = false;
     state.resSaveError = "";
     paint();
+  }
+  // QA play: a card or issue picked in ⌘K opens it, not just its channel.
+  if (cardId && (state.spaceDetail?.boardCards || []).some((c) => c.id === cardId)) {
+    openDialog({ type: "space-card", spaceId, cardId, confirmDelete: false });
+  } else if (issueId && (state.spaceDetail?.issues || []).some((i) => i.id === issueId)) {
+    state.issueSel = issueId;
+    state.issueOpen = true;
+    state.issueFilter = "all";
+    paint();
+    requestAnimationFrame(() => document.querySelector(`#page .sx-irow[data-id="${CSS.escape(issueId)}"]`)?.focus({ preventScroll: true }));
+  } else if (!file) {
+    requestAnimationFrame(() => { if (document.activeElement === document.body) document.querySelector("#page h1, #page h2, #page [tabindex]")?.focus({ preventScroll: true }); });
   }
 }
 async function setup() {
@@ -3100,7 +3214,7 @@ const shortcuts=connectComposerShortcuts({
     if(select.value!==next){select.value=next;select.dispatchEvent(new Event("change",{bubbles:true}));}
     // Remember that a mention chose the recipient, so the next post starts from everyone again.
     (state.mentionAddressed ||= new Set()).add(el.form.dataset.task);
-    announce(next?"Addressed to "+picked.name+".":"Addressed to everyone on the card.");
+    announce(next?tr("Addressed to "+picked.name+".", "ส่งถึง "+picked.name):tr("Addressed to everyone on the card.", "ส่งถึงทุกคนบนการ์ด"));
   },
   isAvailable:action=>{
     const project=workspace(state);

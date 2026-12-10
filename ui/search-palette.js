@@ -222,8 +222,8 @@ export function backendRow(s, r) {
     case "session": return { group: "session", key: "session:" + r.id, title: r.title, sub: [r.provider, r.projectName].filter(Boolean).join(" · "), avatar: r.provider, data: { act: "search-session", id: r.id } };
     case "message": return { group: "message", key: "message:" + r.id, title: r.channelName ? "#" + r.channelName : r.title, sub: [r.author, r.spaceName || r.projectName, when(r.createdAt)].filter(Boolean).join(" · "), glyph: r.channelName ? "hash" : "chat", snippet: r.snippet, data: { act: "search-task", id: r.taskId, at: r.id } };
     case "channel": return { group: "channel", key: "channel:" + r.spaceId + ":" + r.id, title: "#" + r.title, sub: r.spaceName, glyph: "hash", ...space({ channelId: r.id }) };
-    case "issue": return { group: "issue", key: "issue:" + r.spaceId + ":" + r.id, title: (r.meta?.number ? "#" + r.meta.number + " " : "") + r.title, sub: [place, r.meta?.status].filter(Boolean).join(" · "), glyph: "alert", snippet: r.snippet, ...space() };
-    case "card": return { group: "card", key: "card:" + r.spaceId + ":" + r.id, title: r.title, sub: [r.spaceName, r.meta?.stage].filter(Boolean).join(" · "), glyph: "board", snippet: r.snippet, ...space() };
+    case "issue": return { group: "issue", key: "issue:" + r.spaceId + ":" + r.id, title: (r.meta?.number ? "#" + r.meta.number + " " : "") + r.title, sub: [place, r.meta?.status].filter(Boolean).join(" · "), glyph: "alert", snippet: r.snippet, ...space({ issueId: r.id }) };
+    case "card": return { group: "card", key: "card:" + r.spaceId + ":" + r.id, title: r.title, sub: [r.spaceName, r.meta?.stage].filter(Boolean).join(" · "), glyph: "board", snippet: r.snippet, ...space({ cardId: r.id }) };
     case "file": return { group: "file", key: "file:" + r.spaceId + ":" + r.id, title: r.title, sub: r.spaceName, glyph: "file", snippet: r.snippet, ...space({ file: r.id }) };
     default: return null;
   }

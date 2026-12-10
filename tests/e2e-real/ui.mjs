@@ -223,6 +223,14 @@ export async function uiFlows({ A, B, work }) {
     await waitFor("new order on B", async () => (await openOrder()).slice(0, 2).join() === "Order X,Order Y");
   });
 
+  step("task board: a card opens on click; its title is edited in the dialog and B sees it (QA play O1)", async () => {
+    const x = (await detailB()).boardCards.find((c) => c.title === "Order X").id;
+    await click(`#page .bd-card[data-id="${x}"] .board-card-core`);
+    await until("card dialog", `!!document.querySelector('#modal[open] form[data-form="space-card-edit"]')`);
+    await fill('#modal form[data-form="space-card-edit"]', { title: "Order X (edited)" });
+    await waitFor("edited title on B", async () => (await detailB()).boardCards.find((c) => c.id === x)?.title === "Order X (edited)");
+  });
+
   step("issues: report an issue and change its status from the UI; B sees both", async () => {
     await openChannel("issues");
     await click('#page [data-act="space-issue-new"]');

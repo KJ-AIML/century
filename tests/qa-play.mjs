@@ -82,4 +82,64 @@ assert.match(appJs, /el\.closest\("#page, #drawer-slot"\)\) return;/);
 assert.match(read("tools/team-bridge.cjs"), /joinUrlPath\(base, "\/v1\/spaces"\)/);
 assert.match(read("src-tauri/src/team.rs"), /"relay-check", &json!\(\{"url": raw_url, "secret": secret\}\)/);
 
+// ---------------- phase 2 (open items O1-O8) ----------------
+const { cardDialog, cardEditable } = await import("../ui/space-cards.js");
+const { L, LF, setChatLang } = await import("../ui/chat-th.js");
+const { setDevicePresence, peerOnline, sessionSignal } = await import("../ui/visuals.js");
+const head = (t) => `<h2>${t}</h2>`;
+
+// O1: the card dialog edits on a relay with boardEdit, is read-only without it, escapes values,
+// and asks before deleting.
+const cardDetail = (extra = {}) => ({ space: { id: "sp" }, devices: [{ agents: [{ name: "Molt" }] }],
+  boardCards: [{ id: "c1", title: "<b>Ship</b>", body: "notes & more", stage: "review", assignee: "Molt", author: "KJ" }], ...extra });
+const editable = cardDialog({ settings: {}, spaceDetail: cardDetail({ boardEdit: 1 }), dialog: { type: "space-card", cardId: "c1" } }, head);
+assert.equal(cardEditable({ boardEdit: 1 }), true);
+assert.equal(cardEditable({}), false);
+assert.match(editable, /data-form="space-card-edit" data-space="sp" data-id="c1"/);
+assert.match(editable, /value="&lt;b&gt;Ship&lt;\/b&gt;"/, "relay values are escaped");
+assert.match(editable, /data-act="space-card-delete"/);
+assert.match(editable, /<option value="Molt">/, "Space agents are suggested");
+const readOnly = cardDialog({ settings: {}, spaceDetail: cardDetail(), dialog: { type: "space-card", cardId: "c1" } }, head);
+assert.ok(!/data-act="space-card-delete"/.test(readOnly) && /readonly/.test(readOnly) && /Deploy the latest relay/.test(readOnly));
+const confirm = cardDialog({ settings: { language: "th" }, spaceDetail: cardDetail({ boardEdit: 1 }), dialog: { type: "space-card", cardId: "c1", confirmDelete: true } }, head);
+assert.match(confirm, /data-act="space-card-delete-confirm"/);
+assert.match(confirm, /ลบการ์ด/);
+assert.match(cardDialog({ settings: {}, spaceDetail: cardDetail({ boardEdit: 1 }), dialog: { type: "space-card", cardId: "gone" } }, head), /no longer on the board/);
+assert.match(read("src-tauri/src/spaces.rs"), /"desktop.spaceBoardDelete" => board_delete/);
+assert.match(read("relay/src/index.ts"), /boardMatch && request\.method === "DELETE"/);
+
+// O2: one source for online. A peer whose device is in the open Space follows the Space presence.
+const peer = { device: "Play Mac B", platform: "darwin", lastSeen: Date.now() };
+setDevicePresence([{ deviceName: "Play Mac B", online: false }]);
+assert.equal(peerOnline(peer), false, "the Space says offline: the chip agrees even with a fresh room lastSeen");
+assert.match(sessionSignal({ roomPeer: peer, status: "working" }).label, /Device offline$/);
+setDevicePresence([{ deviceName: "Play Mac B", online: true }]);
+assert.equal(peerOnline({ ...peer, lastSeen: 0 }), true);
+setDevicePresence([]);
+assert.equal(peerOnline(peer), true, "outside a Space the room lastSeen decides");
+assert.match(read("src-tauri/src/team.rs"), /crate::spaces::heartbeat_all\(&presence\)/);
+
+// O3: the conversation view in Thai.
+setChatLang({ settings: { language: "th" } });
+assert.equal(L("In this channel"), "ในห้องนี้");
+assert.equal(L("Status unavailable"), "ไม่ทราบสถานะ");
+assert.match(LF.messageTo("#general"), /^ข้อความถึง #general/);
+assert.equal(L("Not in the dictionary"), "Not in the dictionary");
+setChatLang({ settings: {} });
+assert.equal(L("In this channel"), "In this channel");
+
+// O4: a card or issue picked in ⌘K opens it.
+assert.match(read("ui/search-palette.js"), /space\(\{ cardId: r\.id \}\)/);
+assert.match(appJs, /openDialog\(\{ type: "space-card", spaceId, cardId, confirmDelete: false \}\)/);
+// O5: Tab wraps inside an open modal.
+assert.match(appJs, /if \(!e\.shiftKey && at === last\) \{ e\.preventDefault\(\); first\.focus\(\); \}/);
+// O6: an unsaved edit survives a sync that rewrote the file, with Discard.
+assert.match(appJs, /drafts\.get\(key\) !== before\.get\(rel\)\) state\.resStale/);
+assert.match(read("ui/space-work.js"), /data-act="space-file-discard"/);
+// O7: the notice sits above the composer.
+assert.match(appJs, /notice\.style\.bottom = `\$\{Math\.round\(innerHeight - top \+ 8\)\}px`/);
+// O8: the Home agent status ends in an ellipsis.
+assert.match(read("ui/home.js"), /<span class="hm-state-text">/);
+assert.match(read("ui/home.css"), /\.channel-state \.hm-state-text \{ min-width: 0; overflow: hidden; text-overflow: ellipsis; \}/);
+
 console.log("qa play fixes ok");

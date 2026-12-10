@@ -215,6 +215,8 @@
 }
 #page .hm .history-plot i[data-level="0"] { height: 2px; background: var(--fg-faint); opacity: .55; }
 #page .hm .channel-state { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--fg-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; padding: 0; background: none; }
+/* The label is its own flex item so a long one ("Status unavailable") ends in an ellipsis, not a cut. */
+#page .hm .channel-state .hm-state-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #page .hm .channel-state .session-mark { display: inline-grid; place-items: center; flex: none; width: 14px; height: 14px; color: var(--fg-muted); background: none; border: 0; box-shadow: none; margin: 0; }
 #page .hm .channel-state .session-mark .glyph { width: 13px; height: 13px; }
 #page :is(.hm, .ss) .session-mark[data-signal="working"] { color: var(--ok-fg); }

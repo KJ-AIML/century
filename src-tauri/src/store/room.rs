@@ -36,6 +36,7 @@ impl Store {
                 | "team-local-members"
                 | "team-is-proxy"
                 | "space-local-get"
+                | "space-local-ids"
                 | "space-device-info"
                 | "space-channel-roster"
         ) {
@@ -254,6 +255,14 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
                 )?;
                 Ok(json!({"spaceId": space_id, "keyName": key_name, "configured": true}))
             }
+        }
+        // Every Space this device is set up in (the background presence heartbeat).
+        "space-local-ids" => {
+            let mut stmt = db.prepare("SELECT space_id FROM local_spaces ORDER BY space_id")?;
+            let ids = stmt
+                .query_map([], |r| r.get::<_, String>(0))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(json!(ids))
         }
         "space-local-get" => {
             let space_id = required(p, "spaceId", 160)?;

@@ -145,7 +145,7 @@ function agentsTable(s, roster, messages, attention) {
       `<span class="hm-agent-name"><span>${esc(x.name)}</span>${unread}</span>` +
       `<span class="hm-agent-mode"><span>${esc([x.provider, sessionMode(x, live)].filter(Boolean).join(" · "))}</span>${branch}</span>` +
       `<span class="history-plot" aria-hidden="true">${bins.map((v) => `<i data-level="${Math.min(8, v)}" style="--dots:${Math.min(8, v)}"></i>`).join("")}</span>` +
-      `<span class="channel-state">${sessionMark(state)}${esc(label)}</span>` +
+      `<span class="channel-state" title="${esc(label)}">${sessionMark(state)}<span class="hm-state-text">${esc(label)}</span></span>` +
       `<span class="hm-agent-task">${esc(task?.title || "—")}</span></button>` +
       `<span class="hm-agent-act">${agentAction(x, canTerm, live)}</span></div>`;
   }).join("");

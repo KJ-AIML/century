@@ -66,22 +66,41 @@ Severity: **High** = wrong or misleading behaviour, or data at risk. **Med** = a
 | F16 | Med | The Local pill did nothing from Settings: it stayed on Settings. | Settings → Local pill | 079 | Yes. It goes to Local's home |
 | F17 | Low | The play driver itself left device C running after `seed()`. | | | Yes (driver) |
 
-### Open (not fixed here)
+### Phase 2: the open items, closed
+
+After merging `feat/spaces-channels` (#27 ⌘K search, #28 follow-ups), every open item below was built or fixed and then played again with `play.mjs`. Shots 087–104.
+
+| # | Sev | Was | Now |
+|---|---|---|---|
+| O1 | Med | Space board cards could not be opened, edited or deleted. | A click or Enter on a card opens a **card dialog** (`ui/space-cards.js`): title, notes, assignee (with the Space's agents suggested), and **Delete** behind a confirm step. Saving goes through `PATCH board/:id` (title and body are new) and deleting through the new `DELETE board/:id` plus `desktop.spaceBoardDelete`. Both are feature-detected with `boardEdit: 1` in the Space detail; an older relay gets a read-only dialog that says why. Relay tests in `relay/test-e2e.mjs`, an E2E backend step, and an E2E UI step (click → edit → B sees it). Shots 087–090. Built next to #30's inline assignee picker without duplicating it; see the coordination note below |
+| O2 | Med | Presence depended on the open view, and the drawer and chips disagreed. | **The backend heartbeats every Space it is set up in, every 28 s** (`spaces::heartbeat_all` on its own thread, `space-local-ids` store op with a Rust test), whatever the window shows. Chat chips now read the Space presence (`setDevicePresence` / `peerOnline` in `visuals.js`), so the members drawer and the chips show the same online state. The room `lastSeen` is only the fallback outside a Space. E2E step: B's `lastSeen` moves with no UI open. Shot 092 |
+| O3 | Low | Thai mode left the conversation in English. | `ui/chat-th.js` (`L` / `LF`, set on every paint) covers the header actions, roster chips, brief, day dividers, kinds and badges, statuses, delivery lines, composer (placeholder, kind, Everyone, Session & model, Post), footer, inspector tabs, members drawer and chat toasts. Shots 091–093 |
+| O4 | Low | ⌘K did not find Space items. | After #27 it finds files, cards and channels (shots 094–097). Gap fixed: picking a **card opens its dialog** and picking an issue selects it. Before, both only switched channel and left focus on `<body>` (shot 098) |
+| O5 | Low | Tab from a modal's last control went to `<body>`. | Tab and Shift+Tab wrap inside an open `#modal` or reader. A card dialog opened from ⌘K returns focus to its card when it closes |
+| O6 | Low | The editor kept a stale draft after a conflict sync. | A sync reloads the Space detail. A draft of a file the sync rewrote is dropped when it matches the old text. When it holds unsaved edits it is **kept**, under a banner: "Changed in the Space while you were editing (now v3 by B)… Save to replace, or Discard to load it." Shot 102 |
+| O7 | Low | The toast covered Post at 840 px. | The notice sits 8 px above any visible composer at every width (measured at 840: notice bottom 446, Post top 498) |
+| O8 | Low | "Status unavailable" was cut off in the Home agents table. | The label is its own flex item with an ellipsis and a title. Shot 104 |
+| P1 | Med | (found while replaying) With both the members drawer and the details panel restored open, the 1360 conversation was ~470 px wide ("ge…", "Session & moc"). | One right-hand panel at a time in both directions, and at boot (shot 101 → fixed) |
+| P2 | Low | (found while replaying) The Local pill from a Space `#channel` stayed in that conversation. | It goes to Local's Home (shot 104) |
+
+Coordination with #30 (`loki/w2-agent-issues`, not merged when this was built):
+
+- The card dialog does not touch `board.js` card markup. It listens for clicks and Enter on `.bd-card` / `.bd-lrow` and ignores clicks on controls inside the card, so #30's inline assignee picker keeps working.
+- The relay changes are in `updateBoardCard` (title/body), a new `deleteBoardCard`, and one `boardEdit: 1` line next to #30's `issueWork: 1`. Merging #30 may need that one-line conflict resolved by keeping both flags.
+- Deleting a card that an issue points to leaves the issue's `cardId` dangling. #30's `issueCard()` then finds no card and the issue reads as not started. If #30 wants that link cleared on delete, `deleteBoardCard` is the place.
+
+### Still open
 
 | # | Sev | Finding | Notes |
 |---|---|---|---|
-| O1 | Med | **Space board cards cannot be opened, edited or deleted.** A click only focuses the card. Title, body and assignee are fixed after creation. | Feature work, so not in this PR |
-| O2 | Med | **Presence depends on the open view.** The Space heartbeat is only sent while that Space is open in the UI. A device whose app is on Local, or a backend with no UI, shows Offline in the members drawer. The roster chip (room sync, `roomPeer.lastSeen`) says "Device online" at the same time. | Shot 059. Needs a backend heartbeat for onboarded Spaces |
-| O3 | Low | Thai mode leaves the conversation view in English: composer placeholder, Note/Everyone/Session & model, In this channel, Space brief, Today, roster labels, "Sent as a question…", Usage details. The board stage select options are English too. | A large copy pass, better done with the Thai owner |
-| O4 | Low | ⌘K search does not find Space files, channels or cards ("plan" → No matches). | Shot 061. w2-search's area |
-| O5 | Low | Tab from a modal's last control goes to `<body>` before wrapping (native `<dialog>`). | |
-| O6 | Low | After a conflict sync the open editor still shows the pre-sync draft and version until reselected. | Shot 058 |
-| O7 | Low | The bottom-right toast sits over the composer's Post button at 840 px for its 3 s. | Shot 032 |
-| O8 | Low | The local Agents table cuts "Status unavailable" with no ellipsis. Your own agent shows "Status unavailable / Unknown" for a linked session. | Shot 080 |
-| O9 | Info | One unreproducible renderer hang during a long session (share-resources sync with the editor focused). A fresh session with the same steps did not hang. | The driver now fails a step after 20 s instead of waiting forever |
-| O10 | Info | The terminal and PTY are not real in the harness. The host refuses `openTerminal` and managed runs, so the terminal view was not played. | `tests/terminal-view.mjs` and the visual matrix still cover the UI |
+| O9 | Info | One unreproducible renderer hang in a long session. | Not seen again in phase 2. The driver fails a step after 20 s |
+| O10 | Info | The PTY is not real in the harness, so the terminal view was not played. | `tests/terminal-view.mjs` covers it |
 
 ## Tests
+
+Phase 2 adds `tests/qa-play.mjs` phase-2 checks (card dialog, presence source, Thai dictionary, ⌘K targets, Tab wrap, stale draft, notice position, ellipsis). It also adds the Rust test `space_local_ids_lists_every_set_up_space`, relay `test-e2e.mjs` card edit/delete, E2E backend steps for card edit/delete and the background heartbeat, and the E2E UI card dialog step. `tests/search-palette.mjs` expects `issueId` on issue rows.
+
+Phase 1:
 
 - `tests/qa-play.mjs`:
   - F2–F6 and F9–F14 as unit and source checks: `uniqueAgentName`, chat initials, Change relay, no `xxx-ws` or emoji, the Thai spacing;

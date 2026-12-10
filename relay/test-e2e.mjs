@@ -527,6 +527,18 @@ async function main() {
     await assert.rejects(boardApi("PATCH", `/v1/spaces/${spaceId}/board/missing-card`, { stage: "done" }));
     assert.deepEqual(await reviewOrder(), ["Review C", "Review A", "Review B"]);
 
+    // Card edit and delete (boardEdit): title and notes change in place, an empty title is refused,
+    // DELETE removes the card, and a second DELETE is a 404.
+    assert.equal((await boardApi("GET", `/v1/spaces/${spaceId}`)).boardEdit, 1);
+    const edited = await boardApi("PATCH", `/v1/spaces/${spaceId}/board/${rb.id}`, { title: "Review B (renamed)", body: "Notes", assignee: "Molt" });
+    assert.equal(edited.title, "Review B (renamed)");
+    const afterEdit = (await boardApi("GET", `/v1/spaces/${spaceId}`)).boardCards.find((c) => c.id === rb.id);
+    assert.deepEqual([afterEdit.title, afterEdit.body, afterEdit.assignee, afterEdit.stage], ["Review B (renamed)", "Notes", "Molt", "review"]);
+    await assert.rejects(boardApi("PATCH", `/v1/spaces/${spaceId}/board/${rb.id}`, { title: "  " }), (err) => err.status === 400);
+    await boardApi("DELETE", `/v1/spaces/${spaceId}/board/${rb.id}`);
+    assert.deepEqual(await reviewOrder(), ["Review C", "Review A"]);
+    await assert.rejects(boardApi("DELETE", `/v1/spaces/${spaceId}/board/${rb.id}`), (err) => err.status === 404);
+
     // Unknown issue status / priority values are refused instead of silently keeping the old value.
     for (const [path, body] of [
       [`/v1/spaces/${spaceId}/issues/${issueRes.issue.id}`, { status: "resolved" }],

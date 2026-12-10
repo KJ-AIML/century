@@ -644,6 +644,8 @@ export class SpaceHub extends DurableObject<Env> {
         // Feature flag for clients: board cards carry `rank` and PATCH accepts `before`.
         boardOrder: 1,
         devices,
+        // Feature flag: PATCH board/:id accepts title and body, and DELETE board/:id exists.
+        boardEdit: 1,
       }),
     };
   }
@@ -1056,7 +1058,7 @@ export class SpaceHub extends DurableObject<Env> {
       return { status: 400, bodyJson: JSON.stringify({ error: "Invalid JSON." }) };
     }
     const existing = this.ctx.storage.sql
-      .exec("SELECT id, stage, assignee, rank FROM space_board_cards WHERE space_id = ? AND id = ?", spaceId, cardId)
+      .exec("SELECT id, title, body, stage, assignee, rank FROM space_board_cards WHERE space_id = ? AND id = ?", spaceId, cardId)
       .toArray()[0];
     if (!existing) {
       return { status: 404, bodyJson: JSON.stringify({ error: "Card not found." }) };
@@ -1086,6 +1088,15 @@ export class SpaceHub extends DurableObject<Env> {
       typeof payload.assignee === "string"
         ? clipped(payload.assignee.trim(), 80)
         : String(existing.assignee);
+    // Card edit (`boardEdit` in the Space detail): title and notes change in place.
+    if (payload.title !== undefined && (typeof payload.title !== "string" || !payload.title.trim() || payload.title.trim().length > 200)) {
+      return { status: 400, bodyJson: JSON.stringify({ error: "Card title is required." }) };
+    }
+    if (payload.body !== undefined && typeof payload.body !== "string") {
+      return { status: 400, bodyJson: JSON.stringify({ error: "Card notes must be text." }) };
+    }
+    const title = typeof payload.title === "string" ? payload.title.trim() : String(existing.title);
+    const body = typeof payload.body === "string" ? clipped(payload.body, 8_000) : String(existing.body);
     const changed = stage !== from;
     let rank = Number(existing.rank);
     const renumber: string[] = [];
@@ -1118,10 +1129,12 @@ export class SpaceHub extends DurableObject<Env> {
         if (id === cardId) rank = value;
         else this.ctx.storage.sql.exec("UPDATE space_board_cards SET rank = ? WHERE space_id = ? AND id = ?", value, spaceId, id);
       });
-      // A reorder alone is not card activity; a stage or assignee change is.
-      const touched = changed || assignee !== String(existing.assignee);
+      // A reorder alone is not card activity; a stage, assignee, title or notes change is.
+      const touched = changed || assignee !== String(existing.assignee) || title !== String(existing.title) || body !== String(existing.body);
       this.ctx.storage.sql.exec(
-        "UPDATE space_board_cards SET stage = ?, assignee = ?, rank = ?, updated_at = CASE WHEN ? THEN ? ELSE updated_at END WHERE space_id = ? AND id = ?",
+        "UPDATE space_board_cards SET title = ?, body = ?, stage = ?, assignee = ?, rank = ?, updated_at = CASE WHEN ? THEN ? ELSE updated_at END WHERE space_id = ? AND id = ?",
+        title,
+        body,
         stage,
         assignee,
         rank,
@@ -1131,7 +1144,19 @@ export class SpaceHub extends DurableObject<Env> {
         cardId,
       );
     });
-    return { status: 200, bodyJson: JSON.stringify({ ok: true, id: cardId, stage, assignee, rank }) };
+    return { status: 200, bodyJson: JSON.stringify({ ok: true, id: cardId, title, body, stage, assignee, rank }) };
+  }
+
+  /** Delete a board card (`boardEdit`). Deleting a card that is already gone is a 404. */
+  async deleteBoardCard(spaceId: string, cardId: string): Promise<SpaceRpcResult> {
+    const existing = this.ctx.storage.sql
+      .exec("SELECT id FROM space_board_cards WHERE space_id = ? AND id = ?", spaceId, cardId)
+      .toArray()[0];
+    if (!existing) {
+      return { status: 404, bodyJson: JSON.stringify({ error: "Card not found." }) };
+    }
+    this.ctx.storage.sql.exec("DELETE FROM space_board_cards WHERE space_id = ? AND id = ?", spaceId, cardId);
+    return { status: 200, bodyJson: JSON.stringify({ ok: true, id: cardId, deleted: true }) };
   }
 
   /**

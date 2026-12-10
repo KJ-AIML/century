@@ -1,3 +1,4 @@
+import { L, LF } from "./chat-th.js";
 // R7 Members drawer: devices and agents of a Space #channel in the shell's right drawer slot
 // (#drawer-slot, R1). Design: century-brand/app-redesign COMPONENTS.md "Right drawer",
 // "Members drawer row", "Status"; IA.md §1-§4; renders space-chat-members-*.
@@ -16,17 +17,17 @@ const OPEN_KEY = "century-members-open";
 
 const PLATFORMS = { darwin: "macOS", win32: "Windows", linux: "Linux" };
 export const platformLabel = (p) => PLATFORMS[p] || "Unknown OS";
-export const thisDeviceLabel = (p) => (p === "darwin" ? "This Mac" : p === "win32" ? "This PC" : "This device");
+export const thisDeviceLabel = (p) => L(p === "darwin" ? "This Mac" : p === "win32" ? "This PC" : "This device");
 const deviceGlyph = (p) => (p === "darwin" ? "laptop" : "monitor");
 
 /** running / idle / waiting / unknown (Thor's four) -> the design's status words. */
 export function agentState(agent, deviceOnline) {
-  if (!agent.inChannel) return { key: "out", label: "Not in channel" };
+  if (!agent.inChannel) return { key: "out", label: L("Not in channel") };
   switch (agent.status) {
-    case "running": return { key: "working", label: "Working" };
-    case "idle": return { key: "idle", label: "Idle" };
-    case "waiting": return { key: "needs", label: "Needs you" };
-    default: return deviceOnline ? { key: "unknown", label: "Unknown" } : { key: "offline", label: "Offline" };
+    case "running": return { key: "working", label: L("Working") };
+    case "idle": return { key: "idle", label: L("Idle") };
+    case "waiting": return { key: "needs", label: L("Needs you") };
+    default: return deviceOnline ? { key: "unknown", label: L("Unknown") } : { key: "offline", label: L("Offline") };
   }
 }
 
@@ -123,14 +124,14 @@ function mentionRow(a, st, label) {
 
 function deviceBlock(d, now, ctx, source, T) {
   const ws = d.workspace || {};
-  const seen = d.online ? "Online" : ws.onboarded === false && !d.lastSeen ? "Not seen yet" : seenAgo(d.lastSeen, now) || "Offline";
+  const seen = d.online ? L("Online") : ws.onboarded === false && !d.lastSeen ? L("Not seen yet") : seenAgo(d.lastSeen, now) || L("Offline");
   const full = String(ws.path || "");
   const pathLine = ws.onboarded && full
     ? `<span class="mb-path mono" title="${esc(full)}">${esc(shortPath(full))}</span>`
-    : `<span class="mb-path is-unset">${esc(d.isThisDevice ? "Not set up on this device" : "Not set up")}</span>`;
+    : `<span class="mb-path is-unset">${esc(L(d.isThisDevice ? "Not set up on this device" : "Not set up"))}</span>`;
   const setup = d.isThisDevice && !ws.onboarded
-    ? `<button type="button" class="mb-setup" data-act="open-space-onboard" data-id="${esc(ctx.spaceId)}">${icon("folder", 13)}Set up workspace</button>` : "";
-  const agents = d.agents.length ? d.agents.map((a) => agentRow(a, d, ctx, now, source, T)).join("") : `<p class="mb-none">No agents</p>`;
+    ? `<button type="button" class="mb-setup" data-act="open-space-onboard" data-id="${esc(ctx.spaceId)}">${icon("folder", 13)}${esc(L("Set up workspace"))}</button>` : "";
+  const agents = d.agents.length ? d.agents.map((a) => agentRow(a, d, ctx, now, source, T)).join("") : `<p class="mb-none">${esc(L("No agents"))}</p>`;
   return `<section class="mb-device${d.isThisDevice ? " is-me" : ""}" aria-label="${esc(d.deviceName + (d.isThisDevice ? " (" + thisDeviceLabel(d.platform) + ")" : "") + ", " + platformLabel(d.platform) + ", " + seen)}">
     <div class="mb-dev-head">${icon(deviceGlyph(d.platform), 14)}<b class="mb-dev-name" title="${esc(d.deviceName)}">${esc(d.deviceName)}</b>${d.isThisDevice ? `<span class="mb-tag">${esc(thisDeviceLabel(d.platform))}</span>` : `<span class="mb-os">${esc(platformLabel(d.platform))}</span>`}
       <span class="mb-seen" data-tone="${d.online ? "ok" : "off"}"><i aria-hidden="true"></i>${esc(seen)}</span></div>
@@ -147,14 +148,14 @@ function skeleton() {
 export function membersDrawer(m, ctx, now = Date.now(), { th = false } = {}) {
   const data = m.data;
   const T = (en, thai) => (th ? thai : en);
-  const head = `<header class="mb-head"><h2 id="members-title" tabindex="-1">Members<span class="mb-ch">#${esc(ctx.channelName)}</span></h2>
-    <button type="button" class="mb-icon" data-act="members-refresh" title="Refresh" aria-label="Refresh members"${m.loading ? " disabled" : ""}>${icon("refresh", 15)}</button>
-    <button type="button" class="mb-icon" data-act="members-close" title="Close (Esc)" aria-label="Close members" aria-keyshortcuts="Escape">${icon("x", 15)}</button></header>`;
+  const head = `<header class="mb-head"><h2 id="members-title" tabindex="-1">${esc(L("Members"))}<span class="mb-ch">#${esc(ctx.channelName)}</span></h2>
+    <button type="button" class="mb-icon" data-act="members-refresh" title="${esc(L("Refresh"))}" aria-label="${esc(L("Refresh members"))}"${m.loading ? " disabled" : ""}>${icon("refresh", 15)}</button>
+    <button type="button" class="mb-icon" data-act="members-close" title="${esc(L("Close (Esc)"))}" aria-label="${esc(L("Close members"))}" aria-keyshortcuts="Escape">${icon("x", 15)}</button></header>`;
   let banner = "";
   if (m.error && data) {
-    banner = `<div class="mb-banner" data-tone="danger" role="alert">${icon("alert", 14)}<p>Can't reach the relay. Showing what we had at ${esc(clock(m.okAt))}.</p><button type="button" class="mb-retry" data-act="members-refresh">Retry</button></div>`;
+    banner = `<div class="mb-banner" data-tone="danger" role="alert">${icon("alert", 14)}<p>${LF.cantReach(esc(clock(m.okAt)))}</p><button type="button" class="mb-retry" data-act="members-refresh">${esc(L("Retry"))}</button></div>`;
   } else if (data?.source === "fallback") {
-    banner = `<div class="mb-banner" data-tone="info" role="note">${icon("info", 14)}<p>Update the relay to see members from every device. Showing what this device knows.</p></div>`;
+    banner = `<div class="mb-banner" data-tone="info" role="note">${icon("info", 14)}<p>${esc(L("Update the relay to see members from every device. Showing what this device knows."))}</p></div>`;
   }
   let body;
   if (!data && m.error) {
@@ -164,13 +165,13 @@ export function membersDrawer(m, ctx, now = Date.now(), { th = false } = {}) {
   } else {
     const model = membersModel(data);
     const group = (title, list) => list.length
-      ? `<h3 class="mb-sec">${esc(title)} · ${list.length} ${list.length === 1 ? "device" : "devices"}</h3>${list.map((d) => deviceBlock(d, now, ctx, data.source, T)).join("")}` : "";
+      ? `<h3 class="mb-sec">${esc(LF.devices(title, list.length))}</h3>${list.map((d) => deviceBlock(d, now, ctx, data.source, T)).join("")}` : "";
     body = group("Online", model.online) + group("Offline", model.offline) +
-      (model.alone || !model.total ? `<p class="mb-alone">Only you are here. Devices appear when they open this Space.</p>` : "");
+      (model.alone || !model.total ? `<p class="mb-alone">${esc(L("Only you are here. Devices appear when they open this Space."))}</p>` : "");
   }
   const fetched = data?.fetchedAt || m.okAt;
   const foot = data
-    ? `<footer class="mb-foot">${icon("clock", 12)}<span>Updated ${esc(seenAgo(fetched, now, { seconds: true }))} · refreshes every 30 s</span></footer>` : "";
+    ? `<footer class="mb-foot">${icon("clock", 12)}<span>${esc(LF.updated(L(seenAgo(fetched, now, { seconds: true }))))}</span></footer>` : "";
   return `<div class="mb" data-state="${m.error ? (data ? "stale" : "error") : data ? "ready" : "loading"}" aria-busy="${m.loading ? "true" : "false"}">${head}${banner}<div class="mb-body${m.error && data ? " is-stale" : ""}" data-scroll="members" data-follow="off">${body}</div>${foot}</div>`;
 }
 
@@ -268,7 +269,7 @@ export function installMembers({ state, paint, invoke, patch, openDialog = () =>
   const tickFooter = () => {
     const span = slot?.querySelector(".mb-foot > span");
     const at = m.data?.fetchedAt || m.okAt;
-    if (span && at) span.textContent = "Updated " + seenAgo(at, Date.now(), { seconds: true }) + " · refreshes every 30 s";
+    if (span && at) span.textContent = LF.updated(L(seenAgo(at, Date.now(), { seconds: true })));
   };
   const poller = createPoller({ run: refresh, onTick: tickFooter });
 
@@ -399,5 +400,5 @@ export function installMembers({ state, paint, invoke, patch, openDialog = () =>
     }
   });
 
-  return { sync, refresh, isOpen: () => isOpen(ctxNow()), get polling() { return poller.running; } };
+  return { sync, refresh, isOpen: () => isOpen(ctxNow()), close: () => { if (isOpen(ctxNow())) setOpen(false, { focus: false }); }, get polling() { return poller.running; } };
 }

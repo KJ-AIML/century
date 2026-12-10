@@ -1,3 +1,4 @@
+import { L } from "./chat-th.js";
 const paths = {
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>',
   hash: '<path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/>',
@@ -165,6 +166,19 @@ export function roomDeviceLabel(peer) {
   return os ? peer.device + " · " + os : peer.device;
 }
 
+// One source of truth for "online" (QA play O2): when the open Space lists the peer's device,
+// its Space presence (the members drawer's Online/Offline) decides; the room's own lastSeen is
+// the fallback for a room outside any open Space. app.js sets this on every paint.
+let devicePresence = new Map();
+export function setDevicePresence(devices) {
+  devicePresence = new Map((devices || []).filter((d) => d?.deviceName).map((d) => [String(d.deviceName), Boolean(d.online || d.isThisDevice)]));
+}
+export function peerOnline(peer) {
+  if (!peer) return false;
+  if (devicePresence.has(String(peer.device))) return devicePresence.get(String(peer.device));
+  return Number(peer.lastSeen) > Date.now() - 45000;
+}
+
 export function sessionSignal(session, item) {
   if (item) {
     if (item.row.status === "sending") return {state:"confirming",label:"Awaiting confirmation"};
@@ -175,13 +189,12 @@ export function sessionSignal(session, item) {
     return {state:"needsYou",label:"Terminal needs input"};
   }
   if (session?.roomPeer) {
-    const {lastSeen} = session.roomPeer;
-    const online = lastSeen > Date.now() - 45000;
+    const online = peerOnline(session.roomPeer);
     const runtime = online && ["working","waiting","review","stopped","failed","ready"].includes(session.status) ?
       " · " + (statuses[session.status] || session.status) : "";
-    return {state:online ? "connected" : "offline",label:roomDeviceLabel(session.roomPeer) + (online ? " · Device online" : " · Device offline") + runtime};
+    return {state:online ? "connected" : "offline",label:roomDeviceLabel(session.roomPeer) + " · " + L(online ? "Device online" : "Device offline") + (runtime ? " · " + L(runtime.slice(3)) : "")};
   }
-  return {state:session.status,label:statuses[session.status] || statuses.unknown};
+  return {state:session.status,label:L(statuses[session.status] || statuses.unknown)};
 }
 export function statusPill(status, item) {
   const {state,label} = sessionSignal(typeof status === "object" && status ? status : {status},item);
