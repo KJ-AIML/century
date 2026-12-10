@@ -24,6 +24,13 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
         "desktop.spaceBoardUpdate" => board_update(team, p),
         "desktop.spaceSecretSet" => team.store().team("space-secret-set", p),
         "desktop.spaceHeartbeat" => heartbeat(team, p),
+        "desktop.spaceChannelUpdate"
+        | "desktop.spaceChannelDelete"
+        | "desktop.spaceChannelOrder"
+        | "desktop.spaceMessageMeta"
+        | "desktop.spaceMessageEdit"
+        | "desktop.spaceMessageDelete"
+        | "desktop.spaceMessagePin" => crate::space_channels::dispatch(team, op, p),
         "desktop.spaceChannelMembers" => crate::space_members::channel_members(
             team,
             req_id(p, "spaceId")?,
@@ -120,6 +127,7 @@ fn space_detail(team: &Team, p: &Value) -> Result<Value, String> {
     remote["local"] = local["local"].clone();
     remote["localChannels"] = local["channels"].clone();
     remote["secretKeys"] = local["secretKeys"].clone();
+    crate::space_channels::reconcile_titles(team, space_id, &remote);
     Ok(remote)
 }
 

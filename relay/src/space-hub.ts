@@ -1,5 +1,15 @@
 import { DurableObject } from "cloudflare:workers";
 import type { HubDeviceRow } from "./members";
+import {
+  PIN_LIMIT,
+  channelNameError,
+  channelSlug,
+  channelTopic,
+  editedBody,
+  excerptOf,
+  orderedIds,
+  type MessageInfo,
+} from "./channels";
 
 export interface SpaceRpcResult {
   status: number;
@@ -27,6 +37,11 @@ export interface ChannelAdminRpcResult extends SpaceRpcResult {
   roomId?: string;
   adminToken?: string;
   title?: string;
+}
+
+/** A channel rename also renames its chat room (the invite title). */
+export interface ChannelUpdateRpcResult extends SpaceRpcResult {
+  roomRetitle?: { roomId: string; adminToken: string; title: string };
 }
 
 const CHANNEL_KINDS = new Set(["chat", "board", "issues", "resources"]);
@@ -270,6 +285,32 @@ export class SpaceHub extends DurableObject<Env> {
         this.ctx.storage.sql.exec("ALTER TABLE space_board_cards ADD COLUMN rank REAL");
       }
       this.ctx.storage.sql.exec("UPDATE space_board_cards SET rank = updated_at WHERE rank IS NULL");
+      // W2 channel management: archived channels, and per-message edits / deletes / pins.
+      // The room keeps the original message (sync identity never changes); this overlay is
+      // what every device shows on top of it.
+      const channelColumns = this.ctx.storage.sql
+        .exec("PRAGMA table_info(channels)")
+        .toArray()
+        .map((row) => String(row.name));
+      if (!channelColumns.includes("archived_at")) {
+        this.ctx.storage.sql.exec("ALTER TABLE channels ADD COLUMN archived_at INTEGER");
+      }
+      this.ctx.storage.sql.exec(`
+        CREATE TABLE IF NOT EXISTS channel_message_meta (
+          space_id TEXT NOT NULL,
+          channel_id TEXT NOT NULL,
+          message_id TEXT NOT NULL,
+          body TEXT,
+          edited_at INTEGER,
+          deleted_at INTEGER,
+          pinned_at INTEGER,
+          pinned_by TEXT NOT NULL DEFAULT '',
+          pin_author TEXT NOT NULL DEFAULT '',
+          pin_excerpt TEXT NOT NULL DEFAULT '',
+          rev INTEGER NOT NULL,
+          PRIMARY KEY(space_id, channel_id, message_id)
+        );
+      `);
     });
   }
 
@@ -294,7 +335,7 @@ export class SpaceHub extends DurableObject<Env> {
     const rows = this.ctx.storage.sql
       .exec(
         `SELECT s.id, s.slug, s.name, s.description, s.icon, s.ws_folder_name, s.created_at, s.updated_at,
-          (SELECT count(*) FROM channels c WHERE c.space_id = s.id) AS channel_count,
+          (SELECT count(*) FROM channels c WHERE c.space_id = s.id AND c.archived_at IS NULL) AS channel_count,
           (SELECT count(*) FROM space_devices d WHERE d.space_id = s.id AND d.last_seen > ?) AS online_devices
          FROM spaces s
          ORDER BY s.created_at ASC`,
@@ -510,7 +551,7 @@ export class SpaceHub extends DurableObject<Env> {
 
     const channels = this.ctx.storage.sql
       .exec(
-        `SELECT id, space_id, slug, name, kind, category, topic, room_id, position, created_at
+        `SELECT id, space_id, slug, name, kind, category, topic, room_id, position, created_at, archived_at
          FROM channels WHERE space_id = ? ORDER BY position ASC, created_at ASC`,
         spaceId,
       )
@@ -526,6 +567,8 @@ export class SpaceHub extends DurableObject<Env> {
         roomId: c.room_id === null ? null : String(c.room_id),
         position: Number(c.position || 0),
         createdAt: Number(c.created_at),
+        archived: c.archived_at !== null && c.archived_at !== undefined,
+        archivedAt: c.archived_at === null || c.archived_at === undefined ? null : Number(c.archived_at),
       }));
 
     const files = this.ctx.storage.sql
@@ -640,6 +683,9 @@ export class SpaceHub extends DurableObject<Env> {
         boardCards,
         // Feature flag for clients: board cards carry `rank` and PATCH accepts `before`.
         boardOrder: 1,
+        // Feature flag for clients: channel rename / topic / archive / delete / order and
+        // message edit / delete / pin routes exist (W2 channels).
+        channelManage: 1,
         devices,
       }),
     };
@@ -661,15 +707,16 @@ export class SpaceHub extends DurableObject<Env> {
     if (!space) {
       return { status: 404, bodyJson: JSON.stringify({ error: "Space not found." }) };
     }
-    const rawName = typeof payload.name === "string" ? payload.name.trim() : "";
-    if (!rawName || rawName.length > 60 || CONTROL_RE.test(rawName)) {
-      return { status: 400, bodyJson: JSON.stringify({ error: "Channel name is required." }) };
+    const nameError = channelNameError(payload.name);
+    if (nameError) {
+      return { status: 400, bodyJson: JSON.stringify({ error: nameError }) };
     }
+    const rawName = String(payload.name).trim();
     const kind =
       typeof payload.kind === "string" && CHANNEL_KINDS.has(payload.kind)
         ? payload.kind
         : "chat";
-    const slug = slugify(rawName, "channel");
+    const slug = channelSlug(rawName);
     // One channel per name: a double submit or a second device must not create a twin #dev.
     const taken = this.ctx.storage.sql
       .exec("SELECT 1 FROM channels WHERE space_id = ? AND slug = ?", spaceId, slug)
@@ -1129,6 +1176,323 @@ export class SpaceHub extends DurableObject<Env> {
       );
     });
     return { status: 200, bodyJson: JSON.stringify({ ok: true, id: cardId, stage, assignee, rank }) };
+  }
+
+  // ---------- W2 channel management ----------
+
+  private channelJson(spaceId: string, channelId: string): Record<string, unknown> | null {
+    const c = this.ctx.storage.sql
+      .exec(
+        `SELECT id, space_id, slug, name, kind, category, topic, room_id, position, created_at, archived_at
+         FROM channels WHERE space_id = ? AND id = ?`,
+        spaceId,
+        channelId,
+      )
+      .toArray()[0];
+    if (!c) return null;
+    return {
+      id: String(c.id),
+      spaceId: String(c.space_id),
+      slug: String(c.slug),
+      name: String(c.name),
+      kind: String(c.kind),
+      category: String(c.category),
+      topic: String(c.topic),
+      roomId: c.room_id === null ? null : String(c.room_id),
+      position: Number(c.position || 0),
+      createdAt: Number(c.created_at),
+      archived: c.archived_at !== null && c.archived_at !== undefined,
+      archivedAt: c.archived_at === null || c.archived_at === undefined ? null : Number(c.archived_at),
+    };
+  }
+
+  /** True when `channelId` is the only chat channel of the Space that is not archived. */
+  private isLastActiveChat(spaceId: string, channelId: string): boolean {
+    const row = this.ctx.storage.sql
+      .exec(
+        "SELECT count(*) AS n FROM channels WHERE space_id = ? AND kind = 'chat' AND archived_at IS NULL AND id <> ?",
+        spaceId,
+        channelId,
+      )
+      .toArray()[0];
+    return Number(row?.n || 0) === 0;
+  }
+
+  /** PATCH /channels/:id — { name?, topic?, archived? }. Names follow channels.ts rules; twins are a 409. */
+  async updateChannel(spaceId: string, channelId: string, payloadJson: string): Promise<ChannelUpdateRpcResult> {
+    let payload: Record<string, unknown>;
+    try {
+      payload = JSON.parse(payloadJson) as Record<string, unknown>;
+    } catch {
+      return { status: 400, bodyJson: JSON.stringify({ error: "Invalid JSON." }) };
+    }
+    const row = this.ctx.storage.sql
+      .exec(
+        `SELECT c.slug, c.kind, c.topic, c.room_id, c.room_admin_token, c.archived_at, s.name AS space_name
+         FROM channels c JOIN spaces s ON s.id = c.space_id WHERE c.space_id = ? AND c.id = ?`,
+        spaceId,
+        channelId,
+      )
+      .toArray()[0];
+    if (!row) return { status: 404, bodyJson: JSON.stringify({ error: "Channel not found." }) };
+    const has = (key: string) => Object.prototype.hasOwnProperty.call(payload, key);
+    if (!has("name") && !has("topic") && !has("archived")) {
+      return { status: 400, bodyJson: JSON.stringify({ error: "Send a name, a topic or archived." }) };
+    }
+    let slug = String(row.slug);
+    if (has("name")) {
+      const nameError = channelNameError(payload.name);
+      if (nameError) return { status: 400, bodyJson: JSON.stringify({ error: nameError }) };
+      slug = channelSlug(String(payload.name));
+      const taken = this.ctx.storage.sql
+        .exec("SELECT 1 FROM channels WHERE space_id = ? AND slug = ? AND id <> ?", spaceId, slug, channelId)
+        .toArray()[0];
+      if (taken) {
+        return { status: 409, bodyJson: JSON.stringify({ error: `A channel named #${slug} already exists in this Space.` }) };
+      }
+    }
+    let topic = String(row.topic);
+    if (has("topic")) {
+      const next = channelTopic(payload.topic);
+      if (next === null) {
+        return { status: 400, bodyJson: JSON.stringify({ error: "The topic is one line of at most 240 characters." }) };
+      }
+      topic = next;
+    }
+    let archivedAt: number | null = row.archived_at === null || row.archived_at === undefined ? null : Number(row.archived_at);
+    if (has("archived")) {
+      if (typeof payload.archived !== "boolean") {
+        return { status: 400, bodyJson: JSON.stringify({ error: "archived is true or false." }) };
+      }
+      if (payload.archived && archivedAt === null) {
+        if (String(row.kind) === "chat" && this.isLastActiveChat(spaceId, channelId)) {
+          return { status: 409, bodyJson: JSON.stringify({ error: "Keep at least one chat channel open in this Space." }) };
+        }
+        archivedAt = Date.now();
+      } else if (!payload.archived) {
+        archivedAt = null;
+      }
+    }
+    this.ctx.storage.sql.exec(
+      "UPDATE channels SET slug = ?, name = ?, topic = ?, archived_at = ? WHERE space_id = ? AND id = ?",
+      slug,
+      slug,
+      topic,
+      archivedAt,
+      spaceId,
+      channelId,
+    );
+    const renamed = slug !== String(row.slug);
+    const roomRetitle =
+      renamed && row.room_id && row.room_admin_token
+        ? {
+            roomId: String(row.room_id),
+            adminToken: String(row.room_admin_token),
+            title: `${String(row.space_name)} · #${slug}`,
+          }
+        : undefined;
+    return { status: 200, roomRetitle, bodyJson: JSON.stringify({ channel: this.channelJson(spaceId, channelId) }) };
+  }
+
+  /** DELETE /channels/:id — { confirm: "<channel name>" }. The room is left behind, unreachable. */
+  async deleteChannel(spaceId: string, channelId: string, payloadJson: string): Promise<SpaceRpcResult> {
+    let payload: Record<string, unknown>;
+    try {
+      payload = JSON.parse(payloadJson) as Record<string, unknown>;
+    } catch {
+      return { status: 400, bodyJson: JSON.stringify({ error: "Invalid JSON." }) };
+    }
+    const row = this.ctx.storage.sql
+      .exec("SELECT name, kind FROM channels WHERE space_id = ? AND id = ?", spaceId, channelId)
+      .toArray()[0];
+    if (!row) return { status: 404, bodyJson: JSON.stringify({ error: "Channel not found." }) };
+    if (payload.confirm !== String(row.name)) {
+      return { status: 400, bodyJson: JSON.stringify({ error: `Type ${String(row.name)} to confirm.` }) };
+    }
+    if (String(row.kind) === "chat" && this.isLastActiveChat(spaceId, channelId)) {
+      return { status: 409, bodyJson: JSON.stringify({ error: "Keep at least one chat channel open in this Space." }) };
+    }
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec("DELETE FROM channels WHERE space_id = ? AND id = ?", spaceId, channelId);
+      this.ctx.storage.sql.exec("DELETE FROM channel_message_meta WHERE space_id = ? AND channel_id = ?", spaceId, channelId);
+    });
+    return { status: 200, bodyJson: JSON.stringify({ ok: true, id: channelId }) };
+  }
+
+  /** POST /channels/order — { ids: [...] }: those first, in that order, then the rest as they were. */
+  async reorderChannels(spaceId: string, payloadJson: string): Promise<SpaceRpcResult> {
+    let payload: Record<string, unknown>;
+    try {
+      payload = JSON.parse(payloadJson) as Record<string, unknown>;
+    } catch {
+      return { status: 400, bodyJson: JSON.stringify({ error: "Invalid JSON." }) };
+    }
+    const current = this.ctx.storage.sql
+      .exec("SELECT id FROM channels WHERE space_id = ? ORDER BY position ASC, created_at ASC", spaceId)
+      .toArray()
+      .map((r) => String(r.id));
+    if (!current.length) return { status: 404, bodyJson: JSON.stringify({ error: "Space not found." }) };
+    const order = orderedIds(current, payload.ids);
+    if (!order) {
+      return { status: 409, bodyJson: JSON.stringify({ error: "The channel list changed. Refresh and try again." }) };
+    }
+    this.ctx.storage.transactionSync(() => {
+      order.forEach((id, position) =>
+        this.ctx.storage.sql.exec("UPDATE channels SET position = ? WHERE space_id = ? AND id = ?", position, spaceId, id),
+      );
+    });
+    return { status: 200, bodyJson: JSON.stringify({ ok: true, ids: order }) };
+  }
+
+  private nextMetaRev(spaceId: string): number {
+    const row = this.ctx.storage.sql
+      .exec("SELECT coalesce(max(rev), 0) AS r FROM channel_message_meta WHERE space_id = ?", spaceId)
+      .toArray()[0];
+    return Number(row?.r || 0) + 1;
+  }
+
+  private metaRow(spaceId: string, channelId: string, messageId: string) {
+    return this.ctx.storage.sql
+      .exec(
+        "SELECT body, deleted_at, pinned_at FROM channel_message_meta WHERE space_id = ? AND channel_id = ? AND message_id = ?",
+        spaceId,
+        channelId,
+        messageId,
+      )
+      .toArray()[0];
+  }
+
+  /** GET /channels/:id/messages — the edit / delete / pin overlay, rows changed after `after`. */
+  async getMessageMeta(spaceId: string, channelId: string, after: number): Promise<SpaceRpcResult> {
+    if (!this.channelJson(spaceId, channelId)) {
+      return { status: 404, bodyJson: JSON.stringify({ error: "Channel not found." }) };
+    }
+    const rows = this.ctx.storage.sql
+      .exec(
+        `SELECT message_id, body, edited_at, deleted_at, pinned_at, pinned_by, pin_author, pin_excerpt, rev
+         FROM channel_message_meta WHERE space_id = ? AND channel_id = ? AND rev > ? ORDER BY rev ASC LIMIT 1000`,
+        spaceId,
+        channelId,
+        Math.max(0, Math.floor(after) || 0),
+      )
+      .toArray();
+    const meta = rows.map((r) => ({
+      messageId: String(r.message_id),
+      body: r.body === null ? null : String(r.body),
+      editedAt: r.edited_at === null ? null : Number(r.edited_at),
+      deletedAt: r.deleted_at === null ? null : Number(r.deleted_at),
+      pinnedAt: r.pinned_at === null ? null : Number(r.pinned_at),
+      pinnedBy: String(r.pinned_by),
+      pinAuthor: String(r.pin_author),
+      pinExcerpt: String(r.pin_excerpt),
+      rev: Number(r.rev),
+    }));
+    const rev = meta.length ? meta[meta.length - 1].rev : Math.max(0, Math.floor(after) || 0);
+    return { status: 200, bodyJson: JSON.stringify({ channelId, rev, meta }) };
+  }
+
+  /** Edit (`body`), delete (`deleted: true`) or pin / unpin (`pinned`) one message of a chat channel. */
+  async setMessageMeta(
+    spaceId: string,
+    channelId: string,
+    messageId: string,
+    change: { body?: unknown; deleted?: boolean; pinned?: boolean; by?: unknown },
+    info: MessageInfo,
+  ): Promise<SpaceRpcResult> {
+    if (!this.channelJson(spaceId, channelId)) {
+      return { status: 404, bodyJson: JSON.stringify({ error: "Channel not found." }) };
+    }
+    const existing = this.metaRow(spaceId, channelId, messageId);
+    if (existing && existing.deleted_at !== null) {
+      return { status: 409, bodyJson: JSON.stringify({ error: "This message was deleted." }) };
+    }
+    const now = Date.now();
+    const rev = this.nextMetaRev(spaceId);
+    const upsert = (sets: string, values: unknown[]) => {
+      this.ctx.storage.transactionSync(() => {
+        this.ctx.storage.sql.exec(
+          `INSERT INTO channel_message_meta(space_id, channel_id, message_id, rev) VALUES(?, ?, ?, ?)
+           ON CONFLICT(space_id, channel_id, message_id) DO UPDATE SET rev = excluded.rev`,
+          spaceId,
+          channelId,
+          messageId,
+          rev,
+        );
+        this.ctx.storage.sql.exec(
+          `UPDATE channel_message_meta SET ${sets} WHERE space_id = ? AND channel_id = ? AND message_id = ?`,
+          ...values,
+          spaceId,
+          channelId,
+          messageId,
+        );
+      });
+    };
+    if (change.deleted) {
+      // The tombstone drops the edited text and the pin; the room keeps the original post.
+      upsert("body = NULL, deleted_at = ?, pinned_at = NULL, pin_excerpt = ''", [now]);
+    } else if (change.body !== undefined) {
+      const body = editedBody(change.body);
+      if (body === null) {
+        return { status: 400, bodyJson: JSON.stringify({ error: "A message needs text (at most 40 000 characters)." }) };
+      }
+      const pinned = existing && existing.pinned_at !== null;
+      upsert(pinned ? "body = ?, edited_at = ?, pin_excerpt = ?" : "body = ?, edited_at = ?", pinned ? [body, now, excerptOf(body)] : [body, now]);
+    } else if (typeof change.pinned === "boolean") {
+      if (change.pinned) {
+        const count = this.ctx.storage.sql
+          .exec(
+            "SELECT count(*) AS n FROM channel_message_meta WHERE space_id = ? AND channel_id = ? AND pinned_at IS NOT NULL AND message_id <> ?",
+            spaceId,
+            channelId,
+            messageId,
+          )
+          .toArray()[0];
+        if (Number(count?.n || 0) >= PIN_LIMIT) {
+          return { status: 409, bodyJson: JSON.stringify({ error: `A channel keeps at most ${PIN_LIMIT} pins. Unpin one first.` }) };
+        }
+        const by = typeof change.by === "string" ? change.by.trim().slice(0, 80) : "";
+        const text = existing && existing.body !== null ? String(existing.body) : info.excerpt;
+        upsert("pinned_at = coalesce(pinned_at, ?), pinned_by = ?, pin_author = ?, pin_excerpt = ?", [
+          now,
+          by,
+          info.author.slice(0, 120),
+          excerptOf(text),
+        ]);
+      } else {
+        upsert("pinned_at = NULL, pinned_by = ''", []);
+      }
+    } else {
+      return { status: 400, bodyJson: JSON.stringify({ error: "Send body, deleted or pinned." }) };
+    }
+    return this.getMessageMetaRow(spaceId, channelId, messageId);
+  }
+
+  private getMessageMetaRow(spaceId: string, channelId: string, messageId: string): SpaceRpcResult {
+    const r = this.ctx.storage.sql
+      .exec(
+        `SELECT message_id, body, edited_at, deleted_at, pinned_at, pinned_by, pin_author, pin_excerpt, rev
+         FROM channel_message_meta WHERE space_id = ? AND channel_id = ? AND message_id = ?`,
+        spaceId,
+        channelId,
+        messageId,
+      )
+      .toArray()[0];
+    return {
+      status: 200,
+      bodyJson: JSON.stringify({
+        meta: {
+          messageId,
+          body: r?.body === null || r?.body === undefined ? null : String(r.body),
+          editedAt: r?.edited_at === null || r?.edited_at === undefined ? null : Number(r.edited_at),
+          deletedAt: r?.deleted_at === null || r?.deleted_at === undefined ? null : Number(r.deleted_at),
+          pinnedAt: r?.pinned_at === null || r?.pinned_at === undefined ? null : Number(r.pinned_at),
+          pinnedBy: String(r?.pinned_by ?? ""),
+          pinAuthor: String(r?.pin_author ?? ""),
+          pinExcerpt: String(r?.pin_excerpt ?? ""),
+          rev: Number(r?.rev ?? 0),
+        },
+      }),
+    };
   }
 
   async heartbeatDevice(spaceId: string, payloadJson: string): Promise<SpaceRpcResult> {

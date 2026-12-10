@@ -1,5 +1,6 @@
 mod controller;
 mod native_console;
+mod space_channels;
 mod space_members;
 mod spaces;
 mod team;

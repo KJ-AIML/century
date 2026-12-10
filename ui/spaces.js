@@ -3,6 +3,7 @@ import { sideRow, sideLabel, sideIconButton, withPresence } from "./sidebar.js";
 import { spaceBoard, boardSkeleton, boardError } from "./board.js";
 import { introActive, introPage, welcomePage, spaceSetup } from "./first-run.js";
 import { spaceIssues, spaceResources, issueDialog, resolveDialog } from "./space-work.js";
+import { archivedSection, muteMark, channelDialog, readMuted } from "./channels.js";
 
 
 // What one "Sync resources" did, as one sentence for the notice (plain text, shown with textContent).
@@ -105,6 +106,8 @@ export function renderSpaceSidebar(s) {
   const tools = s.spaceSection === "tools";
 
   const glyph = { board: "board", issues: "flag", resources: "box" };
+  const manage = Boolean(detail.channelManage);
+  const muted = s.chan?.muted || readMuted();
   const channelRow = (ch) => {
     const active = s.activeSpaceChannelId === ch.id && !(tools && ch.kind === "resources");
     const kind = glyph[ch.kind] ? ch.kind : "chat";
@@ -114,6 +117,10 @@ export function renderSpaceSidebar(s) {
       lead: icon(glyph[kind] || "hash", 16), label: ch.name, title: ch.topic ? `${ch.name} · ${ch.topic}` : ch.name,
     };
     if (kind === "chat" && !joined) { o.pill = th ? "เข้าร่วม" : "Join"; o.muted = true; }
+    // W2: this device muted it (local only); archived rows are dimmed under "Archived".
+    const mute = muteMark(s, sp.id, ch.id, muted);
+    if (mute) { o.meta = mute; o.muted = true; }
+    if (ch.archived) o.muted = true;
     if (kind === "issues" && openIssues) o.count = openIssues;
     if (kind === "board" && cardCount) o.count = cardCount;
     if (kind === "resources") {
@@ -122,13 +129,15 @@ export function renderSpaceSidebar(s) {
     }
     return sideRow(o);
   };
-  const byKind = (kinds) => channels.filter((c) => kinds.includes(glyph[c.kind] ? c.kind : "chat"));
+  const open = channels.filter((c) => !c.archived);
+  const byKind = (kinds) => open.filter((c) => kinds.includes(glyph[c.kind] ? c.kind : "chat"));
   const chats = byKind(["chat"]), work = byKind(["board", "issues"]), resources = byKind(["resources"]);
 
   const menu = `<details class="sb-menu">
       <summary class="sb-place" title="${esc(sp.name)}"><span class="sb-place-name">${esc(sp.name)}</span>${icon("down", 13)}</summary>
       <div class="sb-menu-list" role="menu">
         <button type="button" role="menuitem" data-act="open-space-add-channel">${icon("plus", 14)}<span>${esc(th ? "เพิ่มห้อง" : "Add channel")}</span></button>
+        ${manage ? `<button type="button" role="menuitem" data-act="chan-manage">${icon("list", 14)}<span>${esc(th ? "จัดการห้อง…" : "Manage channels…")}</span></button>` : ""}
         <button type="button" role="menuitem" data-act="space-sync-resources" data-id="${esc(sp.id)}">${icon("refresh", 14)}<span>${esc(th ? "ซิงก์ไฟล์ที่แชร์" : "Sync resources")}</span></button>
         <button type="button" role="menuitem" data-act="open-space-onboard" data-id="${esc(sp.id)}">${icon("settings", 14)}<span>${esc(th ? "ตั้งค่าอีกครั้ง" : "Run setup again")}</span></button>
         <button type="button" role="menuitem" data-act="refresh-space">${icon("refresh", 14)}<span>${esc(th ? "รีเฟรช" : "Refresh")}</span></button>
@@ -169,6 +178,7 @@ export function renderSpaceSidebar(s) {
         ${sideRow({ act: "needs-you", lead: icon("inbox", 16), label: th ? "ต้องการคุณ" : "Needs you", title: th ? "ต้องการคุณ (ทุกที่)" : "Needs you, every place" })}</div>
       <div class="sb-section">${sideLabel(th ? "ทรัพยากร" : "Resources")}${resources.map(channelRow).join("")}
         ${sideRow({ act: "space-tools", lead: icon("key", 16), label: th ? "เครื่องมือและความลับ" : "Tools & secrets", current: tools, title: th ? "คีย์และความลับบนเครื่องนี้" : "Local keys and CLI readiness on this device" })}</div>
+      ${archivedSection(s, channels.filter((c) => c.archived), channelRow)}
       <div class="sb-section">${sideLabel(th ? "ที่โต๊ะ" : "At the table", membersButton + sideIconButton("refresh", "refresh-space", th ? "รีเฟรช" : "Refresh"))}${agentRows}
       </div>
     </div>
@@ -257,6 +267,7 @@ export function renderSpaceDialog(s) {
     `<div class="modal-head"><h2 id="modal-title">${esc(text)}</h2>${btn("", "close-modal", { cls: "icon-button", glyph: "x", title: "Close" })}</div>`;
 
   if (d.type === "space-issue-new") return issueDialog(s, head);
+  if (d.type.startsWith("space-ch-") || d.type.startsWith("space-msg-")) return channelDialog(s, head);
   if (d.type === "space-resolve") return resolveDialog(s, head);
   if (d.type === "space-create") {
     const relay = s.data.teamRelay || {};

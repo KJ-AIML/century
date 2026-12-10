@@ -39,6 +39,7 @@ import { needsChip } from "./shell.js";
 import { installBoard } from "./board.js";
 import { installNeeds } from "./needs.js";
 import { installMembers } from "./members.js";
+import { installChannels } from "./channels.js";
 import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage, syncSummary } from "./spaces.js";
 import { introActive, introAction, introKey } from "./first-run.js";
 import { installSpaceWork, isRulesFile, syncState } from "./space-work.js";
@@ -395,6 +396,7 @@ function restoreAttentionMotion() {
     animation.currentTime = now - attentionSince;
 }
 let membersUi = null;
+let channelsUi = null;
 function paint() {
   if (!state.loaded) return;
   const hasRealProjects = (state.data.workspaces || []).some((w) => !w.sample);
@@ -473,6 +475,7 @@ function paint() {
   state.boardAfterPaint?.();
   placeTerminal({view:state.view, taskId:state.view === "desk" ? state.taskId : ""});
   membersUi?.sync();
+  channelsUi?.sync();
   if (["approval", "input", "workspaces", "choose-session", "project-target", "members"].includes(state.dialog?.type))
     paintDialog();
 }
@@ -784,7 +787,7 @@ async function loadSpaceDetail(spaceId, { selectChannel = "", keepChannel = fals
   const channels = detail?.channels || [];
   let targetCh = selectChannel || (keepChannel ? state.activeSpaceChannelId : "");
   if (!targetCh || !channels.some((c) => c.id === targetCh)) {
-    targetCh = channels[0]?.id || "";
+    targetCh = (channels.find((c) => !c.archived) || channels[0])?.id || "";
   }
   if (targetCh) selectSpaceChannel(targetCh);
   else paint();
@@ -2702,6 +2705,17 @@ document.addEventListener("submit", (e) => {
 installNeeds({ state, paint: () => paint() });
 // R7: Members drawer in the shell's right slot for joined Space #channels.
 membersUi = installMembers({ state, paint: () => paint(), invoke, patch });
+// W2: channel settings, message edit / delete / pin, links and jumps (channels.js).
+channelsUi = installChannels({
+  state, invoke, copy, announce,
+  paint: () => paint(),
+  paintThread: () => paintThread(false),
+  openDialog, closeModal,
+  repaintDialog: () => paintDialog(),
+  loadSpace: (spaceId) => loadSpaceDetail(spaceId, { keepChannel: true }),
+  openSpace: (spaceId) => openSpace(spaceId),
+  selectChannel: (channelId) => selectSpaceChannel(channelId),
+});
 // R5: board drag and drop (pointer events), keyboard move, Move to… menu and undo live in board.js.
 installSpaceWork();
 installBoard({
