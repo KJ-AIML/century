@@ -44,6 +44,7 @@ import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpac
 import { introActive, introAction, introKey } from "./first-run.js";
 import { installSpaceWork, isRulesFile, syncState } from "./space-work.js";
 import { installNotify } from "./notify.js";
+import { installAgentWork } from "./agent-work.js";
 import { paletteDialog, paletteItems, scopesHtml, resultsHtml, loadRecent, saveRecent, clearRecent, nextScope, includeSample } from "./search-palette.js";
 
 const $ = (id) => document.getElementById(id);
@@ -2741,6 +2742,21 @@ channelsUi = installChannels({
 });
 // R5: board drag and drop (pointer events), keyboard move, Move to… menu and undo live in board.js.
 installSpaceWork();
+// Issue -> work: Start work, Assign to agent, editable assignees, Mine, Ask an agent (agent-work.js).
+installAgentWork({
+  state,
+  paint: () => paint(),
+  paintDialog: () => paintDialog(),
+  invoke: (op, payload) => invoke(op, payload),
+  refresh: () => refresh(),
+  loadSpace: (spaceId) => loadSpaceDetail(spaceId, { keepChannel: true }),
+  openDialog: (d) => openDialog(d),
+  closeModal: () => closeModal(),
+  announce: (text, error) => announce(text, error),
+  detailError,
+  selectChannel: (channelId) => document.querySelector(`.space-ch-btn[data-id="${CSS.escape(channelId)}"]`)?.click(),
+  openTerminal: (row) => openTaskTerminal({ taskId: "session:" + row.id, title: row.name, workspaceName: state.data.workspaces.find((w) => w.id === row.workspaceId)?.name, invoke, onError: showError }),
+});
 installBoard({
   state,
   paint: () => paint(),

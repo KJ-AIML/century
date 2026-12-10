@@ -1,0 +1,111 @@
+/* Hand work to agents (agent-work.js): issue Work section, editable assignees, "From issue"
+   chips, Mine filter, Assign / Ask an agent dialogs. Tokens only (0 hex, 0 rgb). */
+
+/* in-progress ring (the half ring of investigating, in the accent) */
+#page .sx .sx-ring[data-status="in_progress"] { color: var(--accent); }
+
+/* Mine toggle beside Active / Fixed / All */
+#page .sx .aw-mine { margin-left: 6px; }
+#page .sx .aw-mine .n { color: var(--fg-faint); font-size: 11.5px; }
+#page .sx .aw-mine[aria-pressed="true"] { background: var(--bg-selected); color: var(--fg-default); }
+
+/* assignee button in the issue detail */
+#page .sx .aw-who {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 26px; min-height: 0; padding: 0 8px 0 4px;
+  margin-left: -4px; border: 0; border-radius: 6px; background: none; box-shadow: none; color: var(--fg-default); font: inherit; font-size: 13px; cursor: pointer;
+}
+#page .sx .aw-who > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#page .sx .aw-who > .glyph { color: var(--fg-faint); flex: none; }
+#page .sx .aw-who:hover { background: var(--bg-hover); }
+#page .sx .aw-who:hover > .glyph { color: var(--fg-icon); }
+#page .sx .aw-who .avatar.tiny { width: 18px; height: 18px; }
+:is(#page, #modal) .aw-initials {
+  width: 18px; height: 18px; border-radius: 5px; display: inline-grid; place-items: center; flex: none;
+  background: var(--bg-raised); color: var(--fg-soft); font-size: 9.5px; font-weight: 600;
+}
+:is(#page, #modal) .aw-initials.is-empty { background: none; box-shadow: inset 0 0 0 1px var(--border-strong); }
+
+/* Work section */
+#page .sx .aw-work { margin: 0 0 18px; display: flex; flex-direction: column; gap: 8px; }
+#page .sx .aw-work h3 { margin: 0; }
+#page .sx .aw-work .sx-note { margin: 0; }
+#page .sx .aw-cardlink {
+  display: flex; align-items: center; gap: 8px; min-width: 0; width: 100%; min-height: 34px; padding: 6px 10px; text-align: start;
+  border: 0; border-radius: 8px; background: var(--bg-inset); box-shadow: inset 0 0 0 1px var(--border-subtle);
+  color: var(--fg-default); font: inherit; font-size: 12.5px; cursor: pointer;
+}
+#page .sx .aw-cardlink:hover { box-shadow: inset 0 0 0 1px var(--border-strong); }
+#page .sx .aw-cardlink > .glyph { color: var(--fg-icon); flex: none; }
+#page .sx .aw-cardlink-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+#page .sx .aw-cardlink-who { display: inline-flex; align-items: center; gap: 5px; color: var(--fg-muted); white-space: nowrap; flex: none; }
+#page .sx .aw-cardlink-who .avatar.tiny { width: 16px; height: 16px; }
+:is(#page, #modal) .aw-stage {
+  flex: none; height: 20px; padding: 0 7px; display: inline-flex; align-items: center; border-radius: 5px;
+  background: var(--pill-neutral-bg); color: var(--pill-neutral-fg); font-size: 11.5px; font-weight: 500; white-space: nowrap;
+}
+:is(#page, #modal) .aw-stage[data-stage="in_progress"] { background: var(--info-bg); color: var(--info-fg); }
+:is(#page, #modal) .aw-stage[data-stage="review"] { background: var(--warn-bg); color: var(--warn-fg); }
+:is(#page, #modal) .aw-stage[data-stage="done"] { background: var(--ok-bg); color: var(--ok-fg); }
+#page .sx .aw-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+#page .sx .aw-acts .button.primary { background: var(--primary-bg); color: var(--fg-on-primary); border: 0; box-shadow: none; }
+#page .sx .aw-acts .button.primary:hover { background: var(--primary-bg-hover); }
+#page .sx .aw-offer {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px;
+  background: var(--ok-bg); box-shadow: inset 0 0 0 1px var(--ok-border); font-size: 12.5px;
+}
+#page .sx .aw-offer > .glyph { color: var(--ok-fg); flex: none; }
+#page .sx .aw-offer p { margin: 0; flex: 1 1 160px; min-width: 0; line-height: 1.4; }
+#page .sx .aw-offer .button { height: 26px; }
+#page .sx .aw-offer .button.primary { background: var(--primary-bg); color: var(--fg-on-primary); border: 0; box-shadow: none; }
+#page .sx .aw-offer .button:not(.primary) { background: var(--bg-surface); }
+
+/* Space board: From issue chip, Close offer, assignee button */
+#page .bd .aw-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+#page .bd .bd-lrow .aw-chips { margin-top: 0; flex: none; }
+#page .bd .aw-chip {
+  display: inline-flex; align-items: center; gap: 4px; height: 20px; min-height: 0; padding: 0 7px; margin: 0;
+  border: 0; border-radius: 5px; background: var(--bg-inset); box-shadow: inset 0 0 0 1px var(--border-subtle);
+  color: var(--fg-soft); font: inherit; font-size: 11.5px; font-weight: 500; cursor: pointer; white-space: nowrap;
+}
+#page .bd .aw-chip:hover { color: var(--fg-default); box-shadow: inset 0 0 0 1px var(--border-strong); }
+#page .bd .aw-chip.is-offer { background: var(--ok-bg); color: var(--ok-fg); box-shadow: inset 0 0 0 1px var(--ok-border); }
+#page .bd button.aw-card-who {
+  height: 22px; min-height: 0; padding: 0 6px 0 2px; margin: 0 0 0 -2px; border: 0; border-radius: 5px;
+  background: none; box-shadow: none; font: inherit; font-size: inherit; cursor: pointer; max-width: 100%;
+}
+#page .bd button.aw-card-who:hover { background: var(--bg-hover); color: var(--fg-default); }
+#page .bd .aw-card-who .avatar.tiny { width: 16px; height: 16px; }
+
+/* Assign / Ask an agent dialogs */
+.aw-dialog .aw-subject { margin-top: -4px; font-weight: 500; color: var(--fg-default); overflow-wrap: anywhere; }
+.aw-dialog .aw-pick { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.aw-dialog .aw-pick legend { padding: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--fg-soft); }
+.aw-dialog .aw-loading { font-weight: 400; color: var(--fg-muted); }
+.aw-dialog .aw-pick { max-height: 240px; overflow: auto; overflow-x: hidden; }
+.aw-dialog .aw-opt {
+  display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px; border-radius: 7px; cursor: pointer;
+  font-size: 13px; color: var(--fg-default);
+}
+.aw-dialog .aw-opt:hover { background: var(--bg-hover); }
+.aw-dialog .aw-opt:has(input:checked) { background: var(--bg-selected); }
+.aw-dialog .aw-opt:has(input:focus-visible) { box-shadow: 0 0 0 2px var(--focus-ring); }
+.aw-dialog .aw-opt input { width: 15px; height: 15px; padding: 0; margin: 0; flex: none; border: 0; box-shadow: none; accent-color: var(--accent); }
+.aw-dialog .aw-opt .avatar.tiny { width: 18px; height: 18px; flex: none; }
+.aw-dialog .aw-opt-t { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; line-height: 1.25; }
+.aw-dialog .aw-opt-t strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aw-dialog .aw-opt-t small { color: var(--fg-muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aw-dialog .aw-reach { flex: none; font-size: 11.5px; color: var(--fg-muted); white-space: nowrap; }
+.aw-dialog .aw-reach[data-reach="yes"] { color: var(--ok-fg); }
+.aw-dialog .field-note .glyph { vertical-align: -2px; color: var(--fg-icon); }
+.aw-dialog .aw-tabs { margin-bottom: 10px; }
+.aw-dialog .aw-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.aw-dialog .aw-run { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; }
+.aw-dialog .aw-run legend { padding: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--fg-soft); width: 100%; }
+.aw-dialog .aw-run-opt { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.aw-dialog .aw-run-opt input { width: 15px; height: 15px; padding: 0; margin: 0; flex: none; border: 0; box-shadow: none; accent-color: var(--accent); }
+@media (max-width: 560px) { .aw-dialog .aw-row { grid-template-columns: minmax(0, 1fr); } }
+
+/* Local board: Ask an agent beside Copy brief */
+#page .bd .board-card-ask { width: 20px; height: 20px; margin: -2px 0 0 0; padding: 0; gap: 0; }
+#page .bd .board-card-ask .glyph { width: 13px; height: 13px; }
+#page .bd .bd-lrow .board-card-ask { margin: 0; }

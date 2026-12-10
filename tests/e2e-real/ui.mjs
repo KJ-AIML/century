@@ -9,6 +9,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
 import { launch } from "../visual/cdp.mjs";
 import { repoRoot, waitFor } from "./lib.mjs";
+import { agentWorkUi } from "./agent-work-flows.mjs";
 
 const UI = join(repoRoot, "ui");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
@@ -80,7 +81,7 @@ const bridge = (pickDir) => `(() => {
   };
 })();`;
 
-export async function uiFlows({ A, B, work }) {
+export async function uiFlows({ relay, A, B, work }) {
   const s = {};
   const steps = [];
   const step = (name, run, opts = {}) => steps.push({ name: "ui: " + name, run, ...opts });
@@ -347,6 +348,9 @@ export async function uiFlows({ A, B, work }) {
     assert.equal(agent?.provider, "Claude");
     assert.equal(agent?.mode, "linked");
   });
+
+  // Hand work to agents (agent-work-flows.mjs): close offer and Assign to agent from the UI.
+  for (const row of agentWorkUi({ A, B, relay, ev, click, until, openChannel })) step(row.name, row.run);
 
   step("every op the UI sent exists in the backend, and the console stayed clean", async () => {
     const calls = await ev(`window.__e2e.calls.map(({ op, ok, error }) => ({ op, ok, error }))`);
