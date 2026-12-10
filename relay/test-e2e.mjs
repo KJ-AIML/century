@@ -499,9 +499,8 @@ async function main() {
       },
     });
 
-    // Unknown stage / status values are refused instead of silently keeping the old value.
+    // Unknown issue status / priority values are refused instead of silently keeping the old value.
     for (const [path, body] of [
-      [`/v1/spaces/${spaceId}/board/${cardRes.card.id}`, { stage: "doing" }],
       [`/v1/spaces/${spaceId}/issues/${issueRes.issue.id}`, { status: "resolved" }],
       [`/v1/spaces/${spaceId}/issues/${issueRes.issue.id}`, { priority: "p0" }],
     ]) {

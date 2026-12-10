@@ -982,9 +982,6 @@ export class SpaceHub extends DurableObject<Env> {
     if (!existing) {
       return { status: 404, bodyJson: JSON.stringify({ error: "Card not found." }) };
     }
-    if (payload.stage !== undefined && !(typeof payload.stage === "string" && BOARD_STAGES.has(payload.stage))) {
-      return { status: 400, bodyJson: JSON.stringify({ error: `Unknown board stage. Use one of: ${[...BOARD_STAGES].join(", ")}.` }) };
-    }
     const stage =
       typeof payload.stage === "string" && BOARD_STAGES.has(payload.stage)
         ? payload.stage

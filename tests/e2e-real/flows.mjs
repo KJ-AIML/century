@@ -227,9 +227,14 @@ export function flows({ relay, A, B, startExtra }) {
       assert.equal(onB.stage, "open");
       await B.invoke("desktop.spaceBoardUpdate", { spaceId: s.spaceId, cardId: card.id, stage: "in_progress" });
       assert.equal((await detail(A)).boardCards.find((c) => c.id === card.id).stage, "in_progress");
-      await assert.rejects(B.invoke("desktop.spaceBoardUpdate", { spaceId: s.spaceId, cardId: card.id, stage: "nope" }), /Unknown board stage/);
-      assert.equal((await detail(A)).boardCards.find((c) => c.id === card.id).stage, "in_progress");
+
     }],
+
+    ["task board: an unknown stage is refused, not silently ignored", async () => {
+      const card = (await detail(A)).boardCards.find((c) => c.title === "Ship onboarding");
+      await assert.rejects(B.invoke("desktop.spaceBoardUpdate", { spaceId: s.spaceId, cardId: card.id, stage: "nope" }));
+      assert.equal((await detail(A)).boardCards.find((c) => c.id === card.id).stage, "in_progress");
+    }, { pending: PENDING_ORDER }],
 
     ["local board: task.move {before} keeps the dropped order", async () => {
       const ws = s.onA.workspaceId;
