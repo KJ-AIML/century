@@ -10,6 +10,7 @@ mod session_admin;
 mod insights;
 mod usage_import;
 mod space_members;
+mod space_rebind;
 
 fn members_on(store: &Store, task: &Value) -> Vec<String> {
     store

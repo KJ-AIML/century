@@ -158,6 +158,11 @@ function membersViews() {
     m("members-esc", [...open, { wait: ready }, { focus: '#drawer-slot [data-act="members-mention"]' }, { press: "Escape" }, { wait: "#drawer-slot[hidden]" }, { wait: '#sheet [data-act="members-toggle"][aria-expanded="false"]:focus' }], { keepFocus: true, widths: [1360] }),
     // Agent row click: @Name goes into the composer.
     m("members-mention", [...open, { wait: ready }, { click: '#drawer-slot [data-act="members-mention"][data-name="Molt"]' }, { wait: "#message:focus" }], { keepFocus: true, widths: [1360] }),
+    // Follow-up 4: Remove from channel for a stale member of another device, with its confirm dialog.
+    m("space-members-remove", [...open, { wait: ready }, { focus: '#drawer-slot [data-act="member-remove"][data-name="Pi"]' }], { keepFocus: true, widths: [1360, 840] }),
+    m("space-members-remove-confirm", [...open, { wait: ready }, { click: '#drawer-slot [data-act="member-remove"][data-name="Pi"]' }, { wait: '#modal[open] [data-dialog="space-member-remove"]' }], { widths: [1360, 840] }),
+    m("space-members-remove-confirm-th", [...open, { wait: ready }, { click: '#drawer-slot [data-act="member-remove"][data-name="Pi"]' }, { wait: '#modal[open] [data-dialog="space-member-remove"]' }], { lang: "th", widths: [1360] }),
+    m("space-members-remove-error", [...open, { wait: ready }, { click: '#drawer-slot [data-act="member-remove"][data-name="Pi"]' }, { wait: '#modal[open] [data-dialog="space-member-remove"]' }, { click: '#modal [data-act="confirm-member-remove"]' }, { wait: "#modal-error:not([hidden])" }], { membersMode: "remove-fail", widths: [1360] }),
   ];
 }
 

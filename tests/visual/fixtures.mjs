@@ -322,6 +322,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
         if (MEMBERS_MODE === 'fail' || (MEMBERS_MODE === 'fail-after' && membersCalls > 1)) return Promise.reject('Relay unreachable (timed out after 10 s).');
         return MEMBERS;
       },
+      'desktop.spaceChannelRemoveMember': (p) => (MEMBERS_MODE === 'remove-fail' ? Promise.reject('This agent is online on another device. Leave the channel from that device instead.') : { removed: true, sessionId: p.sessionId }),
       'desktop.spaceDefaults': () => ({ defaultBase: ${JSON.stringify(longPaths ? (platform === 'windows' ? 'D:\\KJ\\Projects\\clients\\northwind-traders\\engineering\\shared-workspaces\\century' : '~/Library/Application Support/Century/workspaces/clients/northwind-traders/engineering/shared') : '~/Library/Application Support/Century/workspaces')}, platform: ${JSON.stringify(platform === 'windows' ? 'windows' : 'macos')} }),
       // R11 setup step 3: four tools ready, gh missing.
       'desktop.spaceCheckTools': () => ({ tools: [{ name: 'git', ok: true, version: 'git version 2.47.1' }, { name: 'node', ok: true, version: 'v22.11.0' }, { name: 'cargo', ok: true, version: 'cargo 1.83.0' }, { name: 'wrangler', ok: true, version: 'wrangler 3.95.0' }, { name: 'gh', ok: false, version: 'Not found on PATH' }] }),

@@ -19,6 +19,7 @@ mod room;
 mod team_mirror;
 mod sample;
 mod session_admin;
+mod space_channels;
 #[cfg(test)]
 mod tests;
 

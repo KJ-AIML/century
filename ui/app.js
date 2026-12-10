@@ -2701,7 +2701,7 @@ document.addEventListener("submit", (e) => {
 // R8: Needs you selection / tabs, A / D keys, session tabs and the Home / Sessions "…" menus.
 installNeeds({ state, paint: () => paint() });
 // R7: Members drawer in the shell's right slot for joined Space #channels.
-membersUi = installMembers({ state, paint: () => paint(), invoke, patch });
+membersUi = installMembers({ state, paint: () => paint(), invoke, patch, openDialog, closeModal, announce });
 // R5: board drag and drop (pointer events), keyboard move, Move to… menu and undo live in board.js.
 installSpaceWork();
 installBoard({

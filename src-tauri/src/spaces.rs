@@ -24,6 +24,9 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
         "desktop.spaceBoardUpdate" => board_update(team, p),
         "desktop.spaceSecretSet" => team.store().team("space-secret-set", p),
         "desktop.spaceHeartbeat" => heartbeat(team, p),
+        "desktop.spaceChannelRemoveMember" => {
+            crate::space_channel_admin::remove_channel_member(team, p)
+        }
         "desktop.spaceChannelMembers" => crate::space_members::channel_members(
             team,
             req_id(p, "spaceId")?,
@@ -108,7 +111,8 @@ fn list_spaces(team: &Team) -> Result<Value, String> {
 }
 
 fn create_space(team: &Team, p: &Value) -> Result<Value, String> {
-    team.relay_api("POST", "/v1/spaces", Some(p))
+    let body = crate::space_channel_admin::space_create_body(p);
+    team.relay_api("POST", "/v1/spaces", Some(&body))
 }
 
 fn space_detail(team: &Team, p: &Value) -> Result<Value, String> {
@@ -361,6 +365,24 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
             .map(str::to_owned)
             .collect()
     });
+    // A retry into another folder: cards bound in another workspace stop being channels.
+    let anchor_room = detail["channels"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|ch| ch["kind"].as_str() == Some("chat"))
+        .filter(|ch| {
+            selected_ids
+                .as_ref()
+                .is_none_or(|f| ch["id"].as_str().is_some_and(|id| f.contains(id)))
+        })
+        .find_map(|ch| ch["roomId"].as_str().filter(|r| !r.is_empty()));
+    crate::space_channel_admin::rebind_for_onboarding(
+        team,
+        space_id,
+        &task_workspace_id,
+        anchor_room,
+    )?;
     let existing_local = team
         .store()
         .team("space-local-get", &json!({"spaceId": space_id}))?;

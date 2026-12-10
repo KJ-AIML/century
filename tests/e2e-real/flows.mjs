@@ -5,8 +5,9 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { targetDir, waitFor } from "./lib.mjs";
+import { sleep, targetDir, waitFor } from "./lib.mjs";
 
+const DEFAULT_DESCRIPTION = "Cross-device AI agent Space with standardized workspace starter kit.";
 const boardBin = join(targetDir, "debug", process.platform === "win32" ? "century-board.exe" : "century-board");
 
 /** The scripted agent: what a Claude/Codex session does through the century-board skill. */
@@ -49,6 +50,8 @@ export function flows({ relay, A, B, startExtra }) {
       const res = await A.invoke("desktop.spaceCreate", { name: "Launch Crew", wsFolderName: "", description: "" });
       s.spaceId = res.space.id;
       assert.equal(res.space.wsFolderName, "launch-crew-ws");
+      // The create form sends description: "" -> the relay's default description (follow-up 3).
+      assert.equal(res.space.description, DEFAULT_DESCRIPTION);
       assert.deepEqual(res.channels.map((c) => `${c.kind}:${c.name}`),
         ["chat:general", "chat:dev-macos-win", "board:task-board", "issues:issues", "resources:share-resources"]);
       const list = await B.invoke("desktop.spaceList");
@@ -145,6 +148,24 @@ export function flows({ relay, A, B, startExtra }) {
       assert.equal(byName[B.name].wsPath, s.onB.localWsPath);
       const list = await A.invoke("desktop.spaceList");
       assert.equal(list.spaces[0].onlineDevices, 2);
+    }],
+
+    ["ghost: this Mac before a local reset (same name, old identity) joins #general, then goes away", async () => {
+      // KJ's real case: after a local reset the pre-reset session stays in the channel room.
+      const general = ch("general");
+      const G = await startExtra(A.name, { dir: "e2e-mac-a-before-reset" });
+      await G.invoke("desktop.teamRelayConfig", { url: relay.url, secret: relay.secret, verify: true });
+      const res = await G.invoke("desktop.spaceOnboard", {
+        spaceId: s.spaceId, pathMode: "default", wsFolderName: "launch-crew-ws", channelIds: [general.id],
+        credMode: "local", agentMode: "clean", provider: "Claude", agentName: "Claude-Old", autoBrief: false,
+      });
+      const second = await G.invoke("session.create", {
+        workspaceId: res.workspaceId, provider: "Claude", mode: "linked", name: "Claude-Old2", locator: "E2E terminal",
+      });
+      await G.invoke("desktop.spaceJoinChannel", { spaceId: s.spaceId, channelId: general.id, sessionId: second.id });
+      s.ghost = { ids: [res.sessionId, second.id] };
+      await G.stop();
+      s.ghost.stoppedAt = Date.now();
     }],
 
     ["chat: a post in #general on A reaches B, and B's reply reaches A", async () => {
@@ -309,6 +330,71 @@ export function flows({ relay, A, B, startExtra }) {
       await assert.rejects(B.invoke("desktop.spaceSyncResolve", { spaceId: s.spaceId, relPath: "docs/api.md", keep: "both" }), /mine or theirs/);
     }],
 
+    ["members: a live agent of another device is never removed; a stale one from before a reset is", async () => {
+      const general = ch("general");
+      const remove = (dev, sessionId) =>
+        dev.invoke("desktop.spaceChannelRemoveMember", { spaceId: s.spaceId, channelId: general.id, sessionId });
+      await assert.rejects(remove(A, s.onB.sessionId), /online on another device/);
+      await assert.rejects(remove(A, s.onA.sessionId), /runs on this device/);
+      await waitFor("Claude-Old on A", async () => (await A.invoke("task.members", { taskId: s.gA })).some((m) => m.id === s.ghost.ids[0]));
+      // The relay keeps a member live for 45 s after its last sync.
+      const wait = s.ghost.stoppedAt + 47_000 - Date.now();
+      if (wait > 0) await sleep(wait);
+      const res = await remove(A, s.ghost.ids[0]);
+      assert.equal(res.removed, true);
+      assert.ok(!(await A.invoke("task.members", { taskId: s.gA })).some((m) => m.id === s.ghost.ids[0]), "A drops it at once");
+      await waitFor("the ghost gone on B", async () =>
+        !(await B.invoke("task.members", { taskId: s.gB })).some((m) => m.id === s.ghost.ids[0]));
+      const list = await A.invoke("desktop.spaceChannelMembers", { spaceId: s.spaceId, channelId: general.id });
+      const agents = list.devices.flatMap((d) => d.agents);
+      assert.ok(!agents.some((a) => a.id === s.ghost.ids[0] && a.inChannel), JSON.stringify(list.devices));
+      assert.ok(agents.some((a) => a.id === s.ghost.ids[1] && a.inChannel), "Claude-Old2 stays for the UI step");
+      assert.equal((await remove(A, s.ghost.ids[0])).removed, false, "a repeat is a no-op");
+    }],
+
+    ["retry onboarding: a failed attempt, then a retry into another folder works", async () => {
+      // Follow-up 1: the first attempt binds #general to folder X's card, then the relay
+      // refuses the agent name; the retry picks folder Y.
+      const general = ch("general");
+      const R = await startExtra("E2E Mac R");
+      await R.invoke("desktop.teamRelayConfig", { url: relay.url, secret: relay.secret, verify: true });
+      const onboard = (folder, extra) => R.invoke("desktop.spaceOnboard", {
+        spaceId: s.spaceId, pathMode: "custom", customBase: join(R.root, folder), wsFolderName: "crew-r-ws",
+        channelIds: [general.id], credMode: "local", agentMode: "clean", provider: "Claude", autoBrief: true, ...extra,
+      });
+      await assert.rejects(onboard("folder-x", { agentName: "Claude\tR" }), /Invalid member name/);
+      assert.equal((await R.invoke("desktop.spaceDetail", { spaceId: s.spaceId })).localChannels.length, 1, "half state");
+      const res = await onboard("folder-y", { agentName: "Claude-R" });
+      assert.equal(res.localWsPath, join(R.root, "folder-y", "crew-r-ws"));
+      const card = res.channels[0].localTaskId;
+      assert.equal((await R.invoke("snapshot")).tasks.find((t) => t.id === card).workspaceId, res.workspaceId);
+      await A.invoke("message.post", { taskId: s.gA, body: "Welcome, R.", kind: "note" });
+      await waitFor("A's post on R", async () => (await thread(R, card)).find((m) => m.body === "Welcome, R."));
+      await R.invoke("message.post", { taskId: card, body: "R is in.", kind: "note" });
+      await waitFor("R's post on A", async () => (await thread(A, s.gA)).find((m) => m.body === "R is in."));
+      // A same-folder retry stays idempotent.
+      const again = await onboard("folder-y", { agentMode: "existing", existingSessionId: res.sessionId });
+      assert.equal(again.channels[0].localTaskId, card);
+      s.R = { dev: R, res, card, onboard };
+    }],
+
+    ["retry onboarding: moving R to a third folder rebinds; R's old agent leaves #general everywhere", async () => {
+      const { dev: R, res, card, onboard } = s.R;
+      await waitFor("Claude-R on A", async () => (await A.invoke("task.members", { taskId: s.gA })).some((m) => m.id === res.sessionId));
+      const moved = await onboard("folder-z", { agentName: "Claude-R2" });
+      const next = moved.channels[0].localTaskId;
+      assert.equal(next, card, "the #general card moves with its history");
+      assert.notEqual(moved.workspaceId, res.workspaceId);
+      assert.equal((await R.invoke("snapshot")).tasks.find((t) => t.id === next).workspaceId, moved.workspaceId);
+      assert.ok((await thread(R, next)).some((m) => m.body === "Welcome, R."), "history kept");
+      await waitFor("Claude-R gone from #general on A", async () =>
+        !(await A.invoke("task.members", { taskId: s.gA })).some((m) => m.id === res.sessionId));
+      await waitFor("Claude-R2 in #general on A", async () =>
+        (await A.invoke("task.members", { taskId: s.gA })).some((m) => m.id === moved.sessionId));
+      await A.invoke("message.post", { taskId: s.gA, body: "After the move.", kind: "note" });
+      await waitFor("A's post in R's new card", async () => (await thread(R, next)).find((m) => m.body === "After the move."));
+    }],
+
     ["onboarding C with every chat channel (a device joins a multi-channel Space with members)", async () => {
       const C = await startExtra("E2E Mac C");
       await C.invoke("desktop.teamRelayConfig", { url: relay.url, secret: relay.secret, verify: true });
@@ -321,7 +407,8 @@ export function flows({ relay, A, B, startExtra }) {
 
     ["members: the channel member list shows both devices' agents", async () => {
       const res = await A.invoke("desktop.spaceChannelMembers", { spaceId: s.spaceId, channelId: ch("general").id });
-      const byName = Object.fromEntries(res.devices.map((d) => [d.deviceName, d]));
+      // The ghost device from before the reset shares A's name; keep A's own entry.
+      const byName = Object.fromEntries(res.devices.filter((d) => d.isThisDevice || d.deviceName !== A.name).map((d) => [d.deviceName, d]));
       assert.equal(res.channel.name, "general");
       assert.equal(byName[A.name]?.isThisDevice, true);
       assert.equal(byName[B.name]?.isThisDevice, false);
@@ -336,6 +423,15 @@ export function flows({ relay, A, B, startExtra }) {
       await B.invoke("task.participate", { taskId: s.gB, sessionId: s.onB.sessionId, joined: false });
       const members = await B.invoke("task.members", { taskId: s.gB });
       assert.ok(!members.some((m) => m.id === s.onB.sessionId));
+      // Follow-up 2: the relay is told, so A drops Claude-B from #general and from Members.
+      await waitFor("Claude-B gone from #general on A", async () =>
+        !(await A.invoke("task.members", { taskId: s.gA })).some((m) => m.id === s.onB.sessionId));
+      const list = await A.invoke("desktop.spaceChannelMembers", { spaceId: s.spaceId, channelId: ch("general").id });
+      assert.ok(!list.devices.flatMap((d) => d.agents).some((a) => a.id === s.onB.sessionId && a.inChannel), JSON.stringify(list.devices));
+      // Its local link is gone too, so joining again enrolls again.
+      await B.invoke("desktop.spaceJoinChannel", { spaceId: s.spaceId, channelId: ch("general").id, sessionId: s.onB.sessionId });
+      await waitFor("Claude-B back in #general on A", async () =>
+        (await A.invoke("task.members", { taskId: s.gA })).some((m) => m.id === s.onB.sessionId));
     }, { last: true }],
   ].map(([name, run, opts = {}]) => ({ name, run, ...opts, state: s }));
 }
