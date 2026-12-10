@@ -78,16 +78,14 @@ impl Controller {
             }
             "insights.exportFile" => {
                 let content = field(&p, "content")?;
-                let ext = p["ext"].as_str().unwrap_or("md");
+                let ext = if p["ext"].as_str() == Some("csv") { "csv" } else { "md" };
                 let default_name = p["fileName"].as_str().unwrap_or(if ext == "csv" {
                     "century-usage-30d.csv"
                 } else {
                     "century-usage-30d.md"
                 });
-                if let Some(target) = p["path"].as_str().filter(|s| !s.trim().is_empty()) {
-                    std::fs::write(target, content).map_err(|e| e.to_string())?;
-                    return Ok(json!({ "saved": true, "path": target }));
-                }
+                // The report is only written where the user picks in the save dialog: the window
+                // can't name a path itself (no silent writes anywhere on disk).
                 let filter_name = if ext == "csv" {
                     "CSV Report"
                 } else {

@@ -25,7 +25,7 @@ export function cardDialog(s, head) {
       <div class="modal-foot"><button type="button" class="button" data-act="close-modal">${T("Close", "ปิด")}</button></div></div>`;
   }
   const editable = cardEditable(detail);
-  const stage = STAGES[card.stage] ? T(...STAGES[card.stage]) : card.stage;
+  const stage = Object.hasOwn(STAGES, card.stage) ? T(...STAGES[card.stage]) : card.stage;
   const names = [...new Set((detail.devices || []).flatMap((dv) => (dv.agents || []).map((a) => a.name)).filter(Boolean))];
   const ro = editable ? "" : " readonly";
   if (d.confirmDelete) {
