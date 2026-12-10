@@ -6,6 +6,7 @@ import {
   removalVerdict,
   type RoomMember,
 } from "./members";
+import { excerptOf, ownsMessage, type MessageInfo } from "./channels";
 
 interface RelayEnv extends Env {
   RELAY_SECRET?: string;
@@ -238,7 +239,56 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
           created_at INTEGER NOT NULL
         );
       `);
+      // W2: the posting device, so only it may edit or delete the message later.
+      const messageColumns = this.ctx.storage.sql
+        .exec("PRAGMA table_info(messages)")
+        .toArray()
+        .map((row) => String(row.name));
+      if (!messageColumns.includes("device_id")) {
+        this.ctx.storage.sql.exec("ALTER TABLE messages ADD COLUMN device_id TEXT");
+      }
     });
+  }
+
+  /** Who posted one message (for edit / delete ownership) and a short excerpt (for pins). */
+  async messageInfo(messageId: string): Promise<MessageInfo> {
+    const row = this.ctx.storage.sql
+      .exec("SELECT author, session_id, device_id, body, created_at FROM messages WHERE id = ?", messageId)
+      .toArray()[0];
+    if (!row) return { found: false, deviceIds: [], author: "", excerpt: "", createdAt: 0 };
+    const devices = new Set<string>();
+    if (row.device_id) devices.add(String(row.device_id));
+    if (!devices.size && row.session_id) {
+      // Posted before the device column existed: the session's device.
+      for (const m of this.ctx.storage.sql
+        .exec("SELECT device_id FROM members WHERE id = ?", String(row.session_id))
+        .toArray()) devices.add(String(m.device_id));
+    }
+    if (!devices.size && !row.session_id) {
+      // An older human post ("You · <device>"): every member device with that name.
+      for (const m of this.ctx.storage.sql
+        .exec("SELECT DISTINCT device_id FROM members WHERE ('You · ' || device) = ?", String(row.author))
+        .toArray()) devices.add(String(m.device_id));
+    }
+    return {
+      found: true,
+      deviceIds: [...devices],
+      author: String(row.author),
+      excerpt: excerptOf(String(row.body)),
+      createdAt: Number(row.created_at),
+    };
+  }
+
+  /** A renamed channel renames its room, so new invitations carry the new name. */
+  async setTitle(adminTokenHash: string, title: string): Promise<RpcResult> {
+    const meta = this.ctx.storage.sql
+      .exec("SELECT admin_token_hash FROM room_meta WHERE slot = 1")
+      .toArray()[0];
+    if (!meta || String(meta.admin_token_hash) !== adminTokenHash) {
+      return { status: 403, bodyJson: JSON.stringify({ error: "Room admin token invalid." }) };
+    }
+    this.ctx.storage.sql.exec("UPDATE room_meta SET title = ? WHERE slot = 1", clipped(title, 160));
+    return { status: 200, bodyJson: JSON.stringify({ ok: true }) };
   }
 
   async createRoom(
@@ -798,8 +848,8 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       : clipped(`You · ${callerDevice}`, 120);
 
     this.ctx.storage.sql.exec(
-      `INSERT INTO messages(id, author, session_id, recipient_id, reply_to, kind, body, created_at)
-       VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO messages(id, author, session_id, recipient_id, reply_to, kind, body, created_at, device_id)
+       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       postId,
       author,
       authorSession,
@@ -808,6 +858,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       kind,
       body,
       now,
+      callerDeviceId,
     );
   }
 }
@@ -891,6 +942,73 @@ export default {
               await stub.createRoom(room.roomId, room.title, adminHash, []);
             }
           }
+          return rawJsonResponse(res.bodyJson, res.status);
+        }
+
+        // W2 channel management: order, rename / topic / archive, delete, and the message
+        // edit / delete / pin overlay. Same RELAY_SECRET auth as every Space route above.
+        if (rest === "channels/order" && request.method === "POST") {
+          const raw = await readRawBody(request);
+          const res = await hub.reorderChannels(spaceId, raw);
+          return rawJsonResponse(res.bodyJson, res.status);
+        }
+        const channelMatch = /^channels\/([^/]+)$/.exec(rest);
+        if (channelMatch && (request.method === "PATCH" || request.method === "DELETE")) {
+          const channelId = channelMatch[1];
+          if (!UUID_RE.test(channelId)) {
+            return jsonResponse({ error: "Invalid channel ID." }, 400);
+          }
+          const raw = await readRawBody(request);
+          if (request.method === "DELETE") {
+            const res = await hub.deleteChannel(spaceId, channelId, raw);
+            return rawJsonResponse(res.bodyJson, res.status);
+          }
+          const res = await hub.updateChannel(spaceId, channelId, raw);
+          if (res.status === 200 && res.roomRetitle) {
+            const { roomId, adminToken, title } = res.roomRetitle;
+            await env.CENTURY_ROOM.getByName(roomId).setTitle(await sha256Hex(adminToken), title);
+          }
+          return rawJsonResponse(res.bodyJson, res.status);
+        }
+        const metaMatch = /^channels\/([^/]+)\/messages$/.exec(rest);
+        if (metaMatch && request.method === "GET") {
+          if (!UUID_RE.test(metaMatch[1])) {
+            return jsonResponse({ error: "Invalid channel ID." }, 400);
+          }
+          const after = Number(url.searchParams.get("after") || "0");
+          const res = await hub.getMessageMeta(spaceId, metaMatch[1], Number.isFinite(after) ? after : 0);
+          return rawJsonResponse(res.bodyJson, res.status);
+        }
+        const messageMatch = /^channels\/([^/]+)\/messages\/([^/]+)(\/pin)?$/.exec(rest);
+        if (messageMatch && ["PATCH", "DELETE", "POST"].includes(request.method)) {
+          const [, channelId, messageId, pinPath] = messageMatch;
+          if (!UUID_RE.test(channelId) || !UUID_RE.test(messageId)) {
+            return jsonResponse({ error: "Invalid channel or message ID." }, 400);
+          }
+          if (Boolean(pinPath) !== (request.method === "POST")) {
+            return jsonResponse({ error: "Not found." }, 404);
+          }
+          const body = await readJsonBody(request);
+          const room = await hub.getChannelRoomAdmin(spaceId, channelId);
+          if (room.status !== 200 || !room.roomId) {
+            return rawJsonResponse(room.bodyJson, room.status);
+          }
+          const info = await env.CENTURY_ROOM.getByName(room.roomId).messageInfo(messageId);
+          if (!info.found) {
+            return jsonResponse({ error: "Message not found in this channel." }, 404);
+          }
+          if (pinPath) {
+            if (typeof body.pinned !== "boolean") {
+              return jsonResponse({ error: "pinned is true or false." }, 400);
+            }
+            const res = await hub.setMessageMeta(spaceId, channelId, messageId, { pinned: body.pinned, by: body.by }, info);
+            return rawJsonResponse(res.bodyJson, res.status);
+          }
+          if (!ownsMessage(info, body.deviceId)) {
+            return jsonResponse({ error: "You can only change messages posted from this device." }, 403);
+          }
+          const change = request.method === "DELETE" ? { deleted: true } : { body: body.body };
+          const res = await hub.setMessageMeta(spaceId, channelId, messageId, change, info);
           return rawJsonResponse(res.bodyJson, res.status);
         }
 

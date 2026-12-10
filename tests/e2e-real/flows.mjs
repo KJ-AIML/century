@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { sleep, targetDir, waitFor } from "./lib.mjs";
+import { channelFlows } from "./channel-flows.mjs";
 
 const DEFAULT_DESCRIPTION = "Cross-device AI agent Space with standardized workspace starter kit.";
 const boardBin = join(targetDir, "debug", process.platform === "win32" ? "century-board.exe" : "century-board");
@@ -28,7 +29,7 @@ export function flows({ relay, A, B, startExtra }) {
   const ch = (name) => s.channels.find((c) => c.name === name);
   const bodies = (rows) => rows.map((m) => m.body);
 
-  return [
+  const steps = [
     ["relay: a wrong secret is refused, the right one connects both devices", async () => {
       await A.invoke("desktop.teamRelayConfig", { url: relay.url, secret: "not-the-secret", verify: true });
       await assert.rejects(A.invoke("desktop.spaceList"), /Invalid relay access secret/);
@@ -454,4 +455,8 @@ export function flows({ relay, A, B, startExtra }) {
         (await A.invoke("task.members", { taskId: s.gA })).some((m) => m.id === s.onB.sessionId));
     }, { last: true }],
   ].map(([name, run, opts = {}]) => ({ name, run, ...opts, state: s }));
+  // W2 channel management, once both devices share #general and A's agent is in #dev.
+  const at = steps.findIndex((step) => step.name.startsWith("agent session: B's agent joins #dev"));
+  steps.splice(at + 1, 0, ...channelFlows({ A, B, s }).map((step) => ({ ...step, state: s })));
+  return steps;
 }

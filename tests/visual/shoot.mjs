@@ -115,6 +115,8 @@ const views = [
   ].map(([name, click, wait]) => ({ name, kind: "space", widths: [1360, 840], view: space("c-board"), steps: [{ click }, { wait }] })),
   // R7 Members drawer: opened from the #general header (or the sidebar / ⌘⇧M), every state.
   ...membersViews(),
+  // W2 channel management: pins, edited / deleted posts, message tools, settings, archive, mute.
+  ...channelViews(),
   // R5 board: one component for Local and Space; drag between columns, keyboard move, undo, states.
   ...boardViews(),
   ...spaceWorkViews(),
@@ -172,6 +174,30 @@ function membersViews() {
     m("space-members-remove-confirm", [...open, { wait: ready }, { click: '#drawer-slot [data-act="member-remove"][data-name="Pi"]' }, { wait: '#modal[open] [data-dialog="space-member-remove"]' }], { widths: [1360, 840] }),
     m("space-members-remove-confirm-th", [...open, { wait: ready }, { click: '#drawer-slot [data-act="member-remove"][data-name="Pi"]' }, { wait: '#modal[open] [data-dialog="space-member-remove"]' }], { lang: "th", widths: [1360] }),
     m("space-members-remove-error", [...open, { wait: ready }, { click: '#drawer-slot [data-act="member-remove"][data-name="Pi"]' }, { wait: '#modal[open] [data-dialog="space-member-remove"]' }, { click: '#modal [data-act="confirm-member-remove"]' }, { wait: "#modal-error:not([hidden])" }], { membersMode: "remove-fail", widths: [1360] }),
+  ];
+}
+
+function channelViews() {
+  const conv = [{ wait: "#sheet[open] .chan-pins" }, { wait: "#thread .chan-tombstone" }];
+  const c = (name, steps, extra = {}) => ({ name, kind: "space", view: space("c-general"), chanMode: "on", steps: [...conv, ...steps], ...extra });
+  const two = { widths: [1360, 840] };
+  const settings = [{ click: '#sheet .conv-acts [data-act="chan-settings"]' }, { wait: '#modal[open] [data-dialog="space-ch-settings"]' }];
+  return [
+    c("chan-conv", []),
+    c("chan-pins-open", [{ click: "#sheet .chan-pins > summary" }, { wait: "#sheet .chan-pins[open] .chan-pin-item" }], two),
+    c("chan-msg-tools", [{ focus: '#thread [data-act="chan-msg-edit"][data-id="m1"]' }], { ...two, keepFocus: true }),
+    c("chan-jump", [{ click: "#sheet .chan-pins > summary" }, { click: '#sheet .chan-pin-item[data-id="m5"]' }, { wait: '#thread [data-message="m5"].is-jump-target' }], { widths: [1360] }),
+    c("chan-msg-edit", [{ click: '#thread [data-act="chan-msg-edit"][data-id="m1"]' }, { wait: '#modal[open] [data-dialog="space-msg-edit"] textarea' }], two),
+    c("chan-msg-delete", [{ click: '#thread [data-act="chan-msg-delete"][data-id="m1"]' }, { wait: '#modal[open] [data-dialog="space-msg-delete"]' }], { widths: [1360] }),
+    c("chan-msg-edited", [{ click: '#thread [data-act="chan-msg-edit"][data-id="m1"]' }, { wait: '#modal[open] textarea' }, { type: " Thanks!" }, { click: '#modal [data-form="space-msg-edit"] [type="submit"]' }, { wait: "#modal:not([open])" }, { wait: '#thread [data-message="m1"] .chan-edited' }], { widths: [1360] }),
+    c("chan-settings", settings, { widths: [1360, 1040, 840] }),
+    c("chan-settings-name-preview", [...settings, { focus: '#modal input[name="name"]' }, { type: " Ops QA" }, { wait: "#chan-name-hint:not(.is-error)" }], { widths: [1360], keepFocus: true }),
+    c("chan-delete-channel", [...settings, { click: '#modal [data-act="chan-delete"]' }, { wait: '#modal[open] [data-dialog="space-ch-delete"]' }], two),
+    c("chan-settings-th", settings, { widths: [1360, 840], lang: "th" }),
+    c("chan-conv-th", [], { widths: [1360], lang: "th" }),
+    { name: "chan-manage", kind: "space", widths: [1360, 840], view: space("c-board"), chanMode: "on", steps: [{ click: "#space-rail .sb-menu > summary" }, { click: '#space-rail [data-act="chan-manage"]' }, { wait: '#modal[open] [data-dialog="space-ch-manage"]' }] },
+    { name: "chan-sidebar-archived", kind: "space", widths: [1360, 840], view: space("c-board"), chanMode: "on", steps: [{ click: "#space-rail .sb-archived > summary" }, { wait: "#space-rail .sb-archived[open]" }] },
+    { name: "chan-archived-conv", kind: "space", widths: [1360, 840], view: space("c-general"), chanMode: "archived", steps: [{ wait: "#sheet[open] .chan-archived-bar" }] },
   ];
 }
 
