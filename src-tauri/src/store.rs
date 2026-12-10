@@ -11,22 +11,23 @@ mod handoff;
 mod insights;
 pub(crate) mod live_quotas;
 pub(crate) mod local_usage;
-mod usage_import;
 mod projects;
 mod reader;
 mod room;
-mod team_mirror;
 mod sample;
 mod session_admin;
+mod team_mirror;
 #[cfg(test)]
 mod tests;
+mod usage_import;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 const WORKSPACES: &str =
     "SELECT id,name,coalesce(path,'') AS path,sample,path IS NULL AS folderless FROM workspaces";
 // Deleted sessions keep their rows for history but disappear from every lookup.
-const SESSIONS: &str = "SELECT * FROM (SELECT id,workspace_id AS workspaceId,name,provider,mode,status,
+const SESSIONS: &str =
+    "SELECT * FROM (SELECT id,workspace_id AS workspaceId,name,provider,mode,status,
     run_id AS runId,task_id AS taskId,locator,updated_at AS updatedAt,
     (SELECT path FROM session_worktrees w WHERE w.session_id=sessions.id) AS worktree,
     (SELECT branch FROM session_worktrees w WHERE w.session_id=sessions.id) AS branch,
@@ -167,7 +168,16 @@ impl Store {
         if !p.is_object() {
             return Err("Expected an object for this operation.".into());
         }
-        if matches!(op, "task.files" | "task.skills" | "peer.files" | "file.preview" | "file.attach" | "file.pick" | "file.reveal") {
+        if matches!(
+            op,
+            "task.files"
+                | "task.skills"
+                | "peer.files"
+                | "file.preview"
+                | "file.attach"
+                | "file.pick"
+                | "file.reveal"
+        ) {
             return card_tools::files(self, op, p);
         }
         let behavior = match op {
@@ -187,9 +197,13 @@ impl Store {
             "insights.read" => insights::read(&tx, p)?,
             "provider.usage" | "provider.quota" | "provider.plan" => insights::write(&tx, op, p)?,
             "peer.steps" | "peer.step-add" | "peer.step-done" => {
-                card_tools::peer_access(&tx,p)?;
-                let action=match op {"peer.steps"=>"task.steps","peer.step-add"=>"step.add",_=>"step.toggle"};
-                card_tools::steps(&tx,action,p)?
+                card_tools::peer_access(&tx, p)?;
+                let action = match op {
+                    "peer.steps" => "task.steps",
+                    "peer.step-add" => "step.add",
+                    _ => "step.toggle",
+                };
+                card_tools::steps(&tx, action, p)?
             }
             "snapshot" => {
                 let mut data = snapshot(&tx, optional(p, "signalWorkspace", 160)?)?;

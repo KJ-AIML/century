@@ -17,7 +17,10 @@ fn is_in_app(session: &Value) -> bool {
     match session["runner"].as_str().unwrap_or("") {
         "in_app" => true,
         "native" | "external" => false,
-        _ => session["locator"].as_str().unwrap_or("").contains(IN_APP_DELIMITED),
+        _ => session["locator"]
+            .as_str()
+            .unwrap_or("")
+            .contains(IN_APP_DELIMITED),
     }
 }
 #[cfg(test)]
@@ -149,7 +152,10 @@ impl Controller {
             }
             "terminal.open" => {
                 let size = crate::terminal::Dimensions::parse(&p)?;
-                if let Some(session_id) = p["taskId"].as_str().and_then(|s| s.strip_prefix("session:")) {
+                if let Some(session_id) = p["taskId"]
+                    .as_str()
+                    .and_then(|s| s.strip_prefix("session:"))
+                {
                     return self.open_in_app(session_id, Some(size));
                 }
                 let (key, project) = if let Some(task_id) = p["taskId"]
@@ -203,7 +209,8 @@ impl Controller {
                                     "attention" => "waiting",
                                     _ => "connected",
                                 });
-                                session["terminalUnread"] = json!(sig["unread"].as_bool().unwrap_or(false));
+                                session["terminalUnread"] =
+                                    json!(sig["unread"].as_bool().unwrap_or(false));
                                 if let Some(hint) = sig["hint"].as_str() {
                                     session["terminalAttention"] = json!(hint);
                                 }
@@ -231,7 +238,7 @@ impl Controller {
             "task.members" => return self.store.apply(op, pick(&p, &["taskId"])),
             "session.inbox" => return self.store.apply(op, pick(&p, &["sessionId", "after"])),
             "session.connection" => {
-                self.store.require_local_agent(field(&p,"sessionId")?)?;
+                self.store.require_local_agent(field(&p, "sessionId")?)?;
                 let session = self.store.apply("session.get", pick(&p, &["sessionId"]))?;
                 return Ok(json!(board::connection(&self.db, &session)?));
             }
@@ -262,17 +269,14 @@ impl Controller {
                     .cloned()
                     .unwrap_or_default();
                 let session = match p["sessionId"].as_str().filter(|s| !s.trim().is_empty()) {
-                    Some(sid) => self.store.apply("session.get", json!({"sessionId": sid})).ok(),
+                    Some(sid) => self
+                        .store
+                        .apply("session.get", json!({"sessionId": sid}))
+                        .ok(),
                     None => None,
                 };
-                let brief = board::task_brief(
-                    &self.db,
-                    &task,
-                    &ws,
-                    &members,
-                    &steps,
-                    session.as_ref(),
-                )?;
+                let brief =
+                    board::task_brief(&self.db, &task, &ws, &members, &steps, session.as_ref())?;
                 return Ok(json!({ "taskId": task_id, "brief": brief }));
             }
             "workspace.pick" => {
@@ -349,7 +353,10 @@ impl Controller {
                 let model = p["model"].as_str().unwrap_or("").trim();
                 let effort = p["effort"].as_str().unwrap_or("").trim();
                 models::check(field(&session, "provider")?, model, effort)?;
-                let row = self.store.apply(op, json!({"sessionId": id, "model": model, "effort": effort}))?;
+                let row = self.store.apply(
+                    op,
+                    json!({"sessionId": id, "model": model, "effort": effort}),
+                )?;
                 // An agent in Century's terminal restarts on the new model when asked.
                 if p["restart"].as_bool().unwrap_or(false) && is_in_app(&session) {
                     self.terminals.close_key(&format!("session:{id}"));
@@ -499,7 +506,10 @@ impl Controller {
         // An optional first message is posted on the card as a direct question to the new
         // session before it starts. Managed runs pick it up from their board delivery;
         // native terminals get a fixed kickoff telling them to read their inbox.
-        let first = p["firstMessage"].as_str().map(str::trim).filter(|s| !s.is_empty());
+        let first = p["firstMessage"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
         if let Some(text) = first {
             if text.len() > 12_000 {
                 return Err("Keep the first message under 12,000 characters.".into());
@@ -521,7 +531,10 @@ impl Controller {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_micros() % 0x100_0000)
                 .unwrap_or(0);
-            let name = p["name"].as_str().filter(|s| !s.trim().is_empty()).unwrap_or(provider);
+            let name = p["name"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(provider);
             let label = format!("{}-{stamp:06x}", worktree::slug(name));
             let (tree, branch) = worktree::create(repo, &label)?;
             path = Some(tree.clone());
@@ -577,7 +590,9 @@ impl Controller {
         let (session, tune) = match setup_res {
             Ok(pair) => pair,
             Err(err) => {
-                if let (Some(repo), Some((tree, branch))) = (repo_root.as_ref(), own_worktree.as_ref()) {
+                if let (Some(repo), Some((tree, branch))) =
+                    (repo_root.as_ref(), own_worktree.as_ref())
+                {
                     worktree::remove(repo, tree, branch);
                 }
                 return Err(err);
@@ -589,9 +604,12 @@ impl Controller {
         // agents always do; a separate terminal does when asked or when it has a first message.
         let on_call = in_app || first.is_some() || p["onCall"].as_bool().unwrap_or(false);
         let kickoff = on_call
-            && native.as_ref().is_some_and(|exe| crate::native_console::supports_kickoff(exe));
+            && native
+                .as_ref()
+                .is_some_and(|exe| crate::native_console::supports_kickoff(exe));
         let sink = self.sink(id, run);
-        let started = if let (true, Some(exe), Some(cwd)) = (in_app, native.as_ref(), path.as_ref()) {
+        let started = if let (true, Some(exe), Some(cwd)) = (in_app, native.as_ref(), path.as_ref())
+        {
             self.start_in_app(id, run, exe, cwd, kickoff, None, &tune).map(|_| {
                 sink(RunEvent::Status("connected".into()));
                 sink(RunEvent::Text {
@@ -618,7 +636,7 @@ impl Controller {
     }
 
     fn reopen_session(&self, p: &Value) -> Reply {
-        self.store.require_local_agent(field(p,"sessionId")?)?;
+        self.store.require_local_agent(field(p, "sessionId")?)?;
         let id = field(p, "sessionId")?;
         let session = self.store.apply("session.get", json!({"sessionId": id}))?;
         if is_in_app(&session) {
@@ -637,7 +655,10 @@ impl Controller {
             .filter(|s| ws["folderless"] != true && !s.trim().is_empty())
             .ok_or("Attach a folder to this project before reopening its terminal.")?;
         // A session with its own worktree reopens there, as long as the folder still exists.
-        let cwd = match session["worktree"].as_str().filter(|t| Path::new(t).is_dir()) {
+        let cwd = match session["worktree"]
+            .as_str()
+            .filter(|t| Path::new(t).is_dir())
+        {
             Some(tree) => checked_directory(tree)?,
             None => checked_directory(path)?,
         };
@@ -646,18 +667,35 @@ impl Controller {
         let provider = field(&session, "provider")?;
         let (active_run, started) = if mode == "managed" {
             let _ = self.runtime.stop(id, old_run);
-            let restarted = self.store.apply("session.restart", json!({"sessionId": id}))?;
+            let restarted = self
+                .store
+                .apply("session.restart", json!({"sessionId": id}))?;
             let new_run = field(&restarted, "runId")?.to_owned();
             let sink = self.sink(id, &new_run);
-            let res = self.runtime.start(id, &new_run, &cwd, &self.db, sink.clone());
+            let res = self
+                .runtime
+                .start(id, &new_run, &cwd, &self.db, sink.clone());
             (new_run, res)
-        } else if matches!(provider, "Claude" | "Grok" | "Agy" | "OpenCode" | "Pi" | "Codex") {
+        } else if matches!(
+            provider,
+            "Claude" | "Grok" | "Agy" | "OpenCode" | "Pi" | "Codex"
+        ) {
             let exe = crate::store::local_usage::find_native_executable(provider)?;
             let sink = self.sink(id, old_run);
-            let res = self.launch_native(exe, &cwd, id, old_run, sink.clone(), false, &tuning(&session));
+            let res = self.launch_native(
+                exe,
+                &cwd,
+                id,
+                old_run,
+                sink.clone(),
+                false,
+                &tuning(&session),
+            );
             (old_run.to_owned(), res)
         } else {
-            return Err(format!("Cannot automatically launch a terminal for {provider}."));
+            return Err(format!(
+                "Cannot automatically launch a terminal for {provider}."
+            ));
         };
         if let Err(error) = started {
             let sink = self.sink(id, &active_run);
@@ -724,7 +762,12 @@ impl Controller {
                 cwd,
                 &self.db,
                 size.unwrap_or(crate::terminal::Dimensions::AGENT),
-                crate::terminal::Program::Agent { app, args, session: id.into(), run: run.into() },
+                crate::terminal::Program::Agent {
+                    app,
+                    args,
+                    session: id.into(),
+                    run: run.into(),
+                },
             )
         }
         #[cfg(unix)]
@@ -752,10 +795,16 @@ impl Controller {
 
     /// The working folder for a session: its own worktree when it still exists, else the project.
     fn session_cwd(&self, session: &Value) -> Result<PathBuf, String> {
-        if let Some(tree) = session["worktree"].as_str().filter(|t| Path::new(t).is_dir()) {
+        if let Some(tree) = session["worktree"]
+            .as_str()
+            .filter(|t| Path::new(t).is_dir())
+        {
             return checked_directory(tree);
         }
-        let ws = self.store.apply("workspace.get", json!({"workspaceId": field(session, "workspaceId")?}))?;
+        let ws = self.store.apply(
+            "workspace.get",
+            json!({"workspaceId": field(session, "workspaceId")?}),
+        )?;
         let path = ws["path"]
             .as_str()
             .filter(|s| ws["folderless"] != true && ws["sample"] != true && !s.trim().is_empty())
@@ -764,7 +813,9 @@ impl Controller {
     }
 
     fn open_in_app(&self, session_id: &str, size: Option<crate::terminal::Dimensions>) -> Reply {
-        let session = self.store.apply("session.get", json!({"sessionId": session_id}))?;
+        let session = self
+            .store
+            .apply("session.get", json!({"sessionId": session_id}))?;
         if !is_in_app(&session) {
             return Err("This session runs outside Century. Use Reopen terminal.".into());
         }
@@ -772,15 +823,31 @@ impl Controller {
         let cwd = self.session_cwd(&session)?;
         let run = field(&session, "runId")?;
         let kickoff = crate::native_console::supports_kickoff(&exe);
-        let terminal = self.start_in_app(session_id, run, &exe, &cwd, kickoff, size, &tuning(&session))?;
+        let terminal = self.start_in_app(
+            session_id,
+            run,
+            &exe,
+            &cwd,
+            kickoff,
+            size,
+            &tuning(&session),
+        )?;
         if session["status"] != "connected" {
-            let _ = self.store.apply("session.status", json!({"sessionId": session_id, "runId": run, "status": "connected"}));
+            let _ = self.store.apply(
+                "session.status",
+                json!({"sessionId": session_id, "runId": run, "status": "connected"}),
+            );
         }
         Ok(json!({"taskId": format!("session:{session_id}"), "terminalId": terminal}))
     }
 
-    fn worktree_context(&self, session_id: &str) -> Result<(Value, PathBuf, PathBuf, String), String> {
-        let session = self.store.apply("session.get", json!({"sessionId": session_id}))?;
+    fn worktree_context(
+        &self,
+        session_id: &str,
+    ) -> Result<(Value, PathBuf, PathBuf, String), String> {
+        let session = self
+            .store
+            .apply("session.get", json!({"sessionId": session_id}))?;
         let tree = PathBuf::from(
             session["worktree"]
                 .as_str()
@@ -857,7 +924,9 @@ impl Controller {
             self.terminals.close_key(&format!("session:{id}"));
             match worktree::clean_remove(&repo, &tree, &branch, false) {
                 Ok(_) => {
-                    let _ = self.store.apply("session.worktree.clear", json!({"sessionId": id}));
+                    let _ = self
+                        .store
+                        .apply("session.worktree.clear", json!({"sessionId": id}));
                     res["removed"] = json!(true);
                 }
                 Err(err) => {
@@ -880,7 +949,9 @@ impl Controller {
         }
         self.terminals.close_key(&format!("session:{id}"));
         let res = worktree::clean_remove(&repo, &tree, &branch, force)?;
-        let _ = self.store.apply("session.worktree.clear", json!({"sessionId": id}));
+        let _ = self
+            .store
+            .apply("session.worktree.clear", json!({"sessionId": id}));
         let _ = self.store.apply(
             "log.add",
             json!({

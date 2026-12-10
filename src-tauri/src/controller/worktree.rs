@@ -16,8 +16,16 @@ pub(super) fn slug(name: &str) -> String {
             out.push('-');
         }
     }
-    let out = out.trim_end_matches('-').chars().take(40).collect::<String>();
-    if out.is_empty() { "session".into() } else { out }
+    let out = out
+        .trim_end_matches('-')
+        .chars()
+        .take(40)
+        .collect::<String>();
+    if out.is_empty() {
+        "session".into()
+    } else {
+        out
+    }
 }
 
 /// Where the worktree for `label` lives: `<parent>/<repo>.century-worktrees/<label>`,
@@ -27,8 +35,12 @@ pub(super) fn plan(repo: &Path, label: &str) -> Result<(PathBuf, String), String
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or("The project folder has no name to place worktrees beside.")?;
-    let parent = repo.parent().ok_or("The project folder has no parent folder for worktrees.")?;
-    let path = parent.join(format!("{folder}.century-worktrees")).join(label);
+    let parent = repo
+        .parent()
+        .ok_or("The project folder has no parent folder for worktrees.")?;
+    let path = parent
+        .join(format!("{folder}.century-worktrees"))
+        .join(label);
     Ok((path, format!("century/{label}")))
 }
 
@@ -69,8 +81,10 @@ fn git_readonly(repo: &Path, args: &[&str]) -> Result<String, String> {
 
 /// Current checked-out branch in the main project repository.
 pub(super) fn base_branch(repo: &Path) -> Result<String, String> {
-    git_readonly(repo, &["symbolic-ref", "--short", "HEAD"])
-        .map_err(|_| "Check out a branch in the main repository before merging or inspecting worktrees.".to_string())
+    git_readonly(repo, &["symbolic-ref", "--short", "HEAD"]).map_err(|_| {
+        "Check out a branch in the main repository before merging or inspecting worktrees."
+            .to_string()
+    })
 }
 
 fn ahead_behind(tree: &Path, base: &str) -> (u32, u32) {
@@ -107,8 +121,9 @@ pub(super) fn create(repo: &Path, label: &str) -> Result<(PathBuf, String), Stri
     if git(repo, &["rev-parse", "--is-inside-work-tree"]).as_deref() != Ok("true") {
         return Err("A session worktree needs the project folder to be a git repository.".into());
     }
-    git(repo, &["rev-parse", "--verify", "HEAD"])
-        .map_err(|_| "Make a first commit before giving sessions their own worktrees.".to_string())?;
+    git(repo, &["rev-parse", "--verify", "HEAD"]).map_err(|_| {
+        "Make a first commit before giving sessions their own worktrees.".to_string()
+    })?;
     let (path, branch) = plan(repo, label)?;
     if path.exists() {
         return Err(format!("{} already exists.", path.display()));
@@ -160,7 +175,8 @@ pub(super) fn status(repo: &Path, tree: &Path, branch: &str) -> Result<Value, St
                 let mut parts = line.splitn(2, '\t');
                 let code = parts.next()?.trim();
                 let file = parts.next()?.trim();
-                (!code.is_empty() && !file.is_empty()).then(|| json!({"status": code, "path": file}))
+                (!code.is_empty() && !file.is_empty())
+                    .then(|| json!({"status": code, "path": file}))
             })
             .take(60)
             .collect()
@@ -181,7 +197,9 @@ pub(super) fn status(repo: &Path, tree: &Path, branch: &str) -> Result<Value, St
             if dirty_count == 1 { "file" } else { "files" }
         ))
     } else if repo_dirty {
-        Some(format!("Main repository ({base}) has uncommitted changes to tracked files."))
+        Some(format!(
+            "Main repository ({base}) has uncommitted changes to tracked files."
+        ))
     } else if ahead == 0 {
         Some(format!("No commits ahead of {base} yet."))
     } else {
@@ -232,14 +250,19 @@ pub(super) fn diff(repo: &Path, tree: &Path, branch: &str) -> Result<Value, Stri
         "Worktree: {}\nBranch:   {} -> {}\nSummary:  {} ahead · {} uncommitted",
         tree.display(),
         branch,
-        if base.is_empty() { "(detached HEAD)" } else { &base },
+        if base.is_empty() {
+            "(detached HEAD)"
+        } else {
+            &base
+        },
         ahead,
         dirty_count
     ));
 
     if !base.is_empty() && ahead > 0 {
         let log_range = format!("{base}..HEAD");
-        let log = git_readonly(tree, &["log", "--oneline", "-n", "40", &log_range]).unwrap_or_default();
+        let log =
+            git_readonly(tree, &["log", "--oneline", "-n", "40", &log_range]).unwrap_or_default();
         if !log.is_empty() {
             sections.push(format!("=== Commits ({ahead}) ===\n{log}"));
         }
@@ -247,7 +270,9 @@ pub(super) fn diff(repo: &Path, tree: &Path, branch: &str) -> Result<Value, Stri
         let stat = git_readonly(tree, &["diff", "--stat", &diff_range]).unwrap_or_default();
         let patch = git_readonly(tree, &["diff", &diff_range]).unwrap_or_default();
         if !stat.is_empty() || !patch.is_empty() {
-            sections.push(format!("=== Committed diff ({diff_range}) ===\n{stat}\n\n{patch}"));
+            sections.push(format!(
+                "=== Committed diff ({diff_range}) ===\n{stat}\n\n{patch}"
+            ));
         }
     }
 
@@ -273,7 +298,11 @@ pub(super) fn diff(repo: &Path, tree: &Path, branch: &str) -> Result<Value, Stri
                 if let Ok(bytes) = std::fs::read(&full) {
                     if !bytes.iter().take(1024).any(|&b| b == 0) {
                         let snippet = String::from_utf8_lossy(&bytes[..bytes.len().min(8 * 1024)]);
-                        let suffix = if bytes.len() > 8 * 1024 { "\n[file preview truncated at 8 KiB]" } else { "" };
+                        let suffix = if bytes.len() > 8 * 1024 {
+                            "\n[file preview truncated at 8 KiB]"
+                        } else {
+                            ""
+                        };
                         previews.push(format!("--- new file: {rel} ---\n{snippet}{suffix}"));
                     }
                 }
@@ -329,7 +358,9 @@ pub(super) fn merge(repo: &Path, tree: &Path, branch: &str) -> Result<Value, Str
         .parse()
         .unwrap_or(0);
     if ahead == 0 {
-        return Err(format!("Branch {branch} has no new commits ahead of {base}."));
+        return Err(format!(
+            "Branch {branch} has no new commits ahead of {base}."
+        ));
     }
 
     // Dry-run conflict check via `git merge-tree --write-tree` (Git 2.38+) before touching repo working tree.
@@ -399,7 +430,9 @@ pub(super) fn commit(tree: &Path, branch: &str, message: &str) -> Result<Value, 
     }
     git(tree, &["add", "-A"])?;
     if let Err(err) = git(tree, &["commit", "-m", msg]) {
-        if err.to_ascii_lowercase().contains("please tell me who you are")
+        if err
+            .to_ascii_lowercase()
+            .contains("please tell me who you are")
             || err.to_ascii_lowercase().contains("author identity unknown")
         {
             return Err(
@@ -420,7 +453,12 @@ pub(super) fn commit(tree: &Path, branch: &str, message: &str) -> Result<Value, 
 }
 
 /// Remove a session's worktree and branch safely; refuses uncommitted/unmerged work unless `force` is true.
-pub(super) fn clean_remove(repo: &Path, tree: &Path, branch: &str, force: bool) -> Result<Value, String> {
+pub(super) fn clean_remove(
+    repo: &Path,
+    tree: &Path,
+    branch: &str,
+    force: bool,
+) -> Result<Value, String> {
     if !force {
         if tree.is_dir() {
             let dirty = porcelain_lines(tree, true);
@@ -516,23 +554,50 @@ mod tests {
         if Command::new("git").arg("--version").output().is_err() {
             return; // git is not installed on this machine
         }
-        let run = |args: &[&str]| assert!(Command::new("git").arg("-C").arg(&repo).args(args)
-            .output().unwrap().status.success(), "{args:?}");
+        let run = |args: &[&str]| {
+            assert!(
+                Command::new("git")
+                    .arg("-C")
+                    .arg(&repo)
+                    .args(args)
+                    .output()
+                    .unwrap()
+                    .status
+                    .success(),
+                "{args:?}"
+            )
+        };
         // A plain folder is refused with a clear message.
         assert!(create(&repo, "a").unwrap_err().contains("git repository"));
         run(&["init", "-q"]);
         assert!(create(&repo, "a").unwrap_err().contains("first commit"));
         std::fs::write(repo.join("README.md"), "hi").unwrap();
         run(&["add", "."]);
-        run(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"]);
+        run(&[
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "user.name=t",
+            "commit",
+            "-qm",
+            "init",
+        ]);
         let (path, branch) = create(&repo, "claude-lead-1").unwrap();
         assert!(path.join("README.md").is_file());
-        assert_eq!(git(&path, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap(), branch);
-        assert!(create(&repo, "claude-lead-1").unwrap_err().contains("already exists"));
+        assert_eq!(
+            git(&path, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap(),
+            branch
+        );
+        assert!(create(&repo, "claude-lead-1")
+            .unwrap_err()
+            .contains("already exists"));
         // Rollback removes both the worktree directory and its branch cleanly.
         remove(&repo, &path, &branch);
         assert!(!path.exists(), "removed worktree directory should be gone");
-        assert!(git(&repo, &["rev-parse", "--verify", &branch]).is_err(), "removed branch should be gone");
+        assert!(
+            git(&repo, &["rev-parse", "--verify", &branch]).is_err(),
+            "removed branch should be gone"
+        );
     }
 
     #[test]
@@ -544,8 +609,17 @@ mod tests {
         let repo = dir.path().join("shop");
         std::fs::create_dir(&repo).unwrap();
         let run = |cwd: &Path, args: &[&str]| {
-            let out = Command::new("git").arg("-C").arg(cwd).args(args).output().unwrap();
-            assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(cwd)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
         };
         run(&repo, &["init", "-q", "-b", "main"]);
         run(&repo, &["config", "user.email", "t@t"]);
@@ -562,7 +636,9 @@ mod tests {
         assert_eq!(st0["ahead"], 0);
         assert_eq!(st0["dirtyCount"], 0);
         assert_eq!(st0["canMerge"], false);
-        assert!(commit(&tree, &branch, "nothing here").unwrap_err().contains("No uncommitted"));
+        assert!(commit(&tree, &branch, "nothing here")
+            .unwrap_err()
+            .contains("No uncommitted"));
 
         // 2. Uncommitted edit blocks merge & safe remove, and shows up in diff().
         std::fs::write(tree.join("feature.txt"), "hello world\n").unwrap();
@@ -573,10 +649,15 @@ mod tests {
         let d1 = diff(&repo, &tree, &branch).unwrap();
         let d1_body = d1["body"].as_str().unwrap();
         assert!(d1_body.contains("feature.txt"));
-        assert!(d1_body.contains("hello world"), "untracked new text file content should be previewed in diff");
+        assert!(
+            d1_body.contains("hello world"),
+            "untracked new text file content should be previewed in diff"
+        );
 
         // 3. Commit in worktree via worktree::commit -> ahead=1, canMerge=true, safe remove still refuses unmerged commit.
-        assert!(commit(&tree, &branch, "   ").unwrap_err().contains("commit message"));
+        assert!(commit(&tree, &branch, "   ")
+            .unwrap_err()
+            .contains("commit message"));
         let committed = commit(&tree, &branch, "add feature").unwrap();
         assert_eq!(committed["committed"], true);
         assert_eq!(committed["fileCount"], 1);
@@ -594,7 +675,12 @@ mod tests {
         let merged = merge(&repo, &tree, &branch).unwrap();
         assert_eq!(merged["merged"], true);
         assert_eq!(merged["baseBranch"], "main");
-        assert_eq!(std::fs::read_to_string(repo.join("feature.txt")).unwrap().trim(), "hello world");
+        assert_eq!(
+            std::fs::read_to_string(repo.join("feature.txt"))
+                .unwrap()
+                .trim(),
+            "hello world"
+        );
         let removed = clean_remove(&repo, &tree, &branch, false).unwrap();
         assert_eq!(removed["removed"], true);
         assert!(!tree.exists());
@@ -603,15 +689,48 @@ mod tests {
         let (ct, cb) = create(&repo, "conflict-test").unwrap();
         std::fs::write(ct.join("README.md"), "branch version\n").unwrap();
         run(&ct, &["add", "README.md"]);
-        run(&ct, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "branch edit"]);
+        run(
+            &ct,
+            &[
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "user.name=t",
+                "commit",
+                "-qm",
+                "branch edit",
+            ],
+        );
         std::fs::write(repo.join("README.md"), "main version\n").unwrap();
         run(&repo, &["add", "README.md"]);
-        run(&repo, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "main edit"]);
+        run(
+            &repo,
+            &[
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "user.name=t",
+                "commit",
+                "-qm",
+                "main edit",
+            ],
+        );
 
         let conflict_err = merge(&repo, &ct, &cb).unwrap_err();
-        assert!(conflict_err.to_ascii_lowercase().contains("conflict"), "{conflict_err}");
-        assert_eq!(std::fs::read_to_string(repo.join("README.md")).unwrap().trim(), "main version");
-        assert!(porcelain_lines(&repo, true).is_empty(), "main repo must remain completely clean after refused merge");
+        assert!(
+            conflict_err.to_ascii_lowercase().contains("conflict"),
+            "{conflict_err}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(repo.join("README.md"))
+                .unwrap()
+                .trim(),
+            "main version"
+        );
+        assert!(
+            porcelain_lines(&repo, true).is_empty(),
+            "main repo must remain completely clean after refused merge"
+        );
         assert!(clean_remove(&repo, &ct, &cb, true).is_ok());
     }
 }

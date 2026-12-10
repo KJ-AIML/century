@@ -310,20 +310,32 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
         } else {
             "linked"
         };
-        let created = team.store().apply(
-            "session.create",
-            json!({
-                "workspaceId": workspace_id,
-                "provider": provider,
-                "mode": mode,
-                "name": agent_name,
-                "locator": format!("Space: {space_name} · {ws_name}"),
-            }),
-        )?;
-        created["id"]
-            .as_str()
-            .ok_or("Failed to create clean Space agent session.")?
-            .to_owned()
+        // A retry after a failed onboarding reuses the clean session it already
+        // created (same name and provider, local, in this Space's workspace).
+        let info = team
+            .store()
+            .team("space-device-info", &json!({"spaceId": space_id}))?;
+        let reused = info["agents"].as_array().into_iter().flatten().find(|a| {
+            a["name"].as_str() == Some(agent_name) && a["provider"].as_str() == Some(provider)
+        });
+        if let Some(id) = reused.and_then(|a| a["id"].as_str()) {
+            id.to_owned()
+        } else {
+            let created = team.store().apply(
+                "session.create",
+                json!({
+                    "workspaceId": workspace_id,
+                    "provider": provider,
+                    "mode": mode,
+                    "name": agent_name,
+                    "locator": format!("Space: {space_name} · {ws_name}"),
+                }),
+            )?;
+            created["id"]
+                .as_str()
+                .ok_or("Failed to create clean Space agent session.")?
+                .to_owned()
+        }
     };
 
     // Determine which workspace holds the channel tasks (matches the chosen session's workspace!).
@@ -368,17 +380,22 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
             continue;
         }
 
-        let local_task_id = existing_local["channels"]
-            .as_array()
-            .and_then(|arr| {
-                arr.iter()
-                    .find(|row| row["channelId"].as_str() == Some(ch_id))
-                    .and_then(|row| row["localTaskId"].as_str())
-                    .map(str::to_owned)
-            });
+        let local_task_id = existing_local["channels"].as_array().and_then(|arr| {
+            arr.iter()
+                .find(|row| row["channelId"].as_str() == Some(ch_id))
+                .and_then(|row| row["localTaskId"].as_str())
+                .map(str::to_owned)
+        });
 
         let task_id = match local_task_id {
-            Some(id) if team.store().apply("task.thread", json!({"taskId": id})).is_ok() => id,
+            Some(id)
+                if team
+                    .store()
+                    .apply("task.thread", json!({"taskId": id}))
+                    .is_ok() =>
+            {
+                id
+            }
             _ => {
                 let task = team.store().apply(
                     "task.create",
@@ -395,43 +412,7 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
             }
         };
 
-        let _ = team.store().apply(
-            "task.participate",
-            json!({"taskId": task_id, "sessionId": session_id, "joined": true}),
-        );
-
-        let token_resp = team.relay_api(
-            "POST",
-            &format!("/v1/spaces/{space_id}/channels/{ch_id}/join-token"),
-            Some(&json!({"count": 1})),
-        )?;
-        let invite = json!({
-            "url": token_resp["url"],
-            "ca": token_resp["ca"].as_str().unwrap_or("system"),
-            "token": token_resp["token"],
-            "taskId": token_resp["roomId"],
-            "title": token_resp["title"],
-        });
-        let invite_path = team.persist_managed_invite(&invite)?;
-        if let Err(err) = team.enroll_and_bind(
-            &json!({"taskId": task_id, "sessionId": session_id}),
-            &invite_path,
-            invite,
-        ) {
-            let _ = std::fs::remove_file(&invite_path);
-            return Err(err);
-        }
-
-        team.store().team(
-            "space-channel-bind",
-            &json!({
-                "spaceId": space_id,
-                "channelId": ch_id,
-                "localTaskId": task_id,
-                "roomId": room_id,
-                "kind": "chat",
-            }),
-        )?;
+        enroll_channel(team, space_id, ch_id, room_id, &task_id, &session_id)?;
 
         if auto_brief && !pinned_brief.is_empty() && ch_name == "general" {
             let thread = team
@@ -509,7 +490,14 @@ fn join_space_channel(team: &Team, p: &Value) -> Result<Value, String> {
     });
 
     let task_id = match existing_task {
-        Some(id) if team.store().apply("task.thread", json!({"taskId": id})).is_ok() => id,
+        Some(id)
+            if team
+                .store()
+                .apply("task.thread", json!({"taskId": id}))
+                .is_ok() =>
+        {
+            id
+        }
         _ => {
             let task = team.store().apply(
                 "task.create",
@@ -526,16 +514,63 @@ fn join_space_channel(team: &Team, p: &Value) -> Result<Value, String> {
         }
     };
 
+    enroll_channel(team, space_id, channel_id, room_id, &task_id, session_id)?;
+    let _ = heartbeat(team, &json!({"spaceId": space_id}));
+
+    Ok(json!({
+        "channelId": channel_id,
+        "localTaskId": task_id,
+        "roomId": room_id,
+    }))
+}
+
+/// Join one local session to one Space chat channel. Safe to repeat: a retry
+/// after a failed onboarding reuses the bound card and skips a finished link.
+///
+/// The channel is bound to its local card *before* enrollment. The first room
+/// sync runs inside `enroll_and_bind`, and the mirror only accepts a remote
+/// member already mirrored from another channel when both rooms are bound to
+/// the same Space (`team_mirror::same_space`). A failed enrollment leaves the
+/// binding in place so the retry reuses the same card instead of a new one.
+fn enroll_channel(
+    team: &Team,
+    space_id: &str,
+    channel_id: &str,
+    room_id: &str,
+    task_id: &str,
+    session_id: &str,
+) -> Result<(), String> {
+    let linked = team.store().team("team-bindings", &json!({}))?;
+    let already = linked.as_array().into_iter().flatten().any(|row| {
+        row["taskId"].as_str() == Some(task_id)
+            && row["sessionId"].as_str() == Some(session_id)
+            && row["hostTask"].as_str() == Some(room_id)
+    });
+    team.store().team(
+        "space-channel-bind",
+        &json!({
+            "spaceId": space_id,
+            "channelId": channel_id,
+            "localTaskId": task_id,
+            "roomId": room_id,
+            "kind": "chat",
+        }),
+    )?;
+    if already {
+        return Ok(());
+    }
     let _ = team.store().apply(
         "task.participate",
         json!({"taskId": task_id, "sessionId": session_id, "joined": true}),
     );
-
     let token_resp = team.relay_api(
         "POST",
         &format!("/v1/spaces/{space_id}/channels/{channel_id}/join-token"),
         Some(&json!({"count": 1})),
     )?;
+    if token_resp["roomId"].as_str() != Some(room_id) {
+        return Err("The relay returned a token for another channel room.".into());
+    }
     let invite = json!({
         "url": token_resp["url"],
         "ca": token_resp["ca"].as_str().unwrap_or("system"),
@@ -552,24 +587,7 @@ fn join_space_channel(team: &Team, p: &Value) -> Result<Value, String> {
         let _ = std::fs::remove_file(&invite_path);
         return Err(err);
     }
-
-    team.store().team(
-        "space-channel-bind",
-        &json!({
-            "spaceId": space_id,
-            "channelId": channel_id,
-            "localTaskId": task_id,
-            "roomId": room_id,
-            "kind": "chat",
-        }),
-    )?;
-    let _ = heartbeat(team, &json!({"spaceId": space_id}));
-
-    Ok(json!({
-        "channelId": channel_id,
-        "localTaskId": task_id,
-        "roomId": room_id,
-    }))
+    Ok(())
 }
 
 fn sync_space_resources(team: &Team, p: &Value) -> Result<Value, String> {

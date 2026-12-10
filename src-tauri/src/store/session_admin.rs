@@ -68,7 +68,9 @@ pub(super) fn clear_worktree(db: &Connection, p: &Value) -> Result<Value> {
 /// letters, digits, `.`, `_`, `-`, `:` and `/`; empty means the provider default.
 pub(super) fn launch_token(value: &str) -> bool {
     value.len() <= 80
-        && value.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/'))
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/'))
 }
 
 /// `session.configure {sessionId, model?, effort?, runner?}` stores what a terminal agent

@@ -33,8 +33,15 @@ fn open_pty(size: Dimensions) -> io::Result<(OwnedFd, OwnedFd)> {
         ws_xpixel: 0,
         ws_ypixel: 0,
     };
-    if unsafe { libc::openpty(&mut master, &mut slave, ptr::null_mut(), ptr::null_mut(), &mut ws) }
-        != 0
+    if unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut ws,
+        )
+    } != 0
     {
         return Err(io::Error::last_os_error());
     }
@@ -120,7 +127,12 @@ fn collect_descendants(root_pid: libc::pid_t) -> (Vec<libc::pid_t>, Vec<libc::pi
     (pids, pgids.into_iter().collect())
 }
 
-fn signal_tree(root_pid: libc::pid_t, pids: &[libc::pid_t], pgids: &[libc::pid_t], sig: libc::c_int) {
+fn signal_tree(
+    root_pid: libc::pid_t,
+    pids: &[libc::pid_t],
+    pgids: &[libc::pid_t],
+    sig: libc::c_int,
+) {
     if root_pid > 0 {
         unsafe {
             libc::kill(-root_pid, sig);
@@ -283,9 +295,8 @@ impl Shell {
                         break;
                     }
                     if (fds[0].revents & libc::POLLIN) != 0 {
-                        let n = unsafe {
-                            libc::read(master_raw, buf.as_mut_ptr().cast(), buf.len())
-                        };
+                        let n =
+                            unsafe { libc::read(master_raw, buf.as_mut_ptr().cast(), buf.len()) };
                         if n > 0 {
                             out_for_reader.lock().unwrap().append(&buf[..n as usize]);
                         } else if n == 0 {
@@ -296,7 +307,9 @@ impl Shell {
                                 break;
                             }
                         }
-                    } else if (fds[0].revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL)) != 0 {
+                    } else if (fds[0].revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL))
+                        != 0
+                    {
                         break;
                     }
                 }

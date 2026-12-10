@@ -20,9 +20,16 @@ fn efforts(provider: &str) -> &'static [&'static str] {
 pub(super) fn parse_grok(text: &str) -> Vec<(String, String)> {
     text.lines()
         .filter_map(|line| {
-            let rest = line.trim_start().strip_prefix("* ").or_else(|| line.trim_start().strip_prefix("- "))?;
+            let rest = line
+                .trim_start()
+                .strip_prefix("* ")
+                .or_else(|| line.trim_start().strip_prefix("- "))?;
             let id = rest.split_whitespace().next()?;
-            let label = if rest.contains("(default)") { format!("{id} (default)") } else { id.to_owned() };
+            let label = if rest.contains("(default)") {
+                format!("{id} (default)")
+            } else {
+                id.to_owned()
+            };
             Some((id.to_owned(), label))
         })
         .collect()
@@ -55,7 +62,9 @@ fn run_models(exe: &Path) -> Result<String, String> {
     if let Ok(path) = crate::native_console::augmented_path() {
         command.env("PATH", path);
     }
-    let mut child = command.spawn().map_err(|e| format!("Could not list models: {e}"))?;
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("Could not list models: {e}"))?;
     let mut out_pipe = child.stdout.take();
     let mut err_pipe = child.stderr.take();
     let out_reader = std::thread::spawn(move || {
@@ -85,7 +94,9 @@ fn run_models(exe: &Path) -> Result<String, String> {
         std::thread::sleep(Duration::from_millis(80));
     };
     let stdout = String::from_utf8_lossy(&out_reader.join().unwrap_or_default()).into_owned();
-    let stderr = String::from_utf8_lossy(&err_reader.join().unwrap_or_default()).trim().to_owned();
+    let stderr = String::from_utf8_lossy(&err_reader.join().unwrap_or_default())
+        .trim()
+        .to_owned();
     if !status.success() {
         let detail = stderr
             .lines()
@@ -100,21 +111,38 @@ fn run_models(exe: &Path) -> Result<String, String> {
 
 /// `{provider, models:[{id,label}], efforts:[...]}` — cached once non-empty for the app's lifetime.
 pub(super) fn catalog(provider: &str) -> Result<Value, String> {
-    if let Some(hit) = CACHE.lock().unwrap().as_ref().and_then(|c| c.get(provider)).cloned() {
+    if let Some(hit) = CACHE
+        .lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|c| c.get(provider))
+        .cloned()
+    {
         return Ok(hit);
     }
     let models: Vec<(String, String)> = match provider {
         // Claude Code has no list command; these aliases always mean the latest of each family.
         "Claude" => ["fable", "opus", "sonnet", "haiku"]
             .iter()
-            .map(|m| (m.to_string(), format!("{}{}", m[..1].to_uppercase(), &m[1..])))
+            .map(|m| {
+                (
+                    m.to_string(),
+                    format!("{}{}", m[..1].to_uppercase(), &m[1..]),
+                )
+            })
             .collect(),
         "Grok" | "Agy" => {
             let exe = crate::store::local_usage::find_native_executable(provider)?;
             let text = run_models(&exe)?;
-            let parsed = if provider == "Grok" { parse_grok(&text) } else { parse_agy(&text) };
+            let parsed = if provider == "Grok" {
+                parse_grok(&text)
+            } else {
+                parse_agy(&text)
+            };
             if parsed.is_empty() {
-                return Err(format!("{provider} returned no models. Check that its CLI is signed in."));
+                return Err(format!(
+                    "{provider} returned no models. Check that its CLI is signed in."
+                ));
             }
             parsed
         }
@@ -125,7 +153,11 @@ pub(super) fn catalog(provider: &str) -> Result<Value, String> {
         "models": models.iter().map(|(id, label)| json!({"id": id, "label": label})).collect::<Vec<_>>(),
         "efforts": efforts(provider),
     });
-    CACHE.lock().unwrap().get_or_insert_with(HashMap::new).insert(provider.to_owned(), value.clone());
+    CACHE
+        .lock()
+        .unwrap()
+        .get_or_insert_with(HashMap::new)
+        .insert(provider.to_owned(), value.clone());
     Ok(value)
 }
 
@@ -137,7 +169,8 @@ pub(super) fn check(provider: &str, model: &str, effort: &str) -> Result<(), Str
     let list = catalog(provider)?;
     let offers = |key: &str, id: &str| {
         list[key].as_array().is_some_and(|rows| {
-            rows.iter().any(|row| row.as_str() == Some(id) || row["id"].as_str() == Some(id))
+            rows.iter()
+                .any(|row| row.as_str() == Some(id) || row["id"].as_str() == Some(id))
         })
     };
     if !model.is_empty() && !offers("models", model) {
@@ -156,9 +189,19 @@ mod tests {
     #[test]
     fn parses_grok_and_agy_model_lists() {
         let grok = parse_grok("You are logged in.\n\nDefault model: grok-4.7\n\nAvailable models:\n  * grok-4.7 (default)\n  - grok-4.6\n");
-        assert_eq!(grok, vec![("grok-4.7".into(), "grok-4.7 (default)".into()), ("grok-4.6".into(), "grok-4.6".into())]);
-        let agy = parse_agy("Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\n");
-        assert_eq!(agy, vec![("gemini-4-neon-high".into(), "Gemini 4 Neon (High)".into())]);
+        assert_eq!(
+            grok,
+            vec![
+                ("grok-4.7".into(), "grok-4.7 (default)".into()),
+                ("grok-4.6".into(), "grok-4.6".into())
+            ]
+        );
+        let agy =
+            parse_agy("Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\n");
+        assert_eq!(
+            agy,
+            vec![("gemini-4-neon-high".into(), "Gemini 4 Neon (High)".into())]
+        );
     }
 
     #[test]
@@ -175,7 +218,11 @@ mod tests {
         {
             let dir = tempfile::TempDir::new().unwrap();
             let script = dir.path().join("fail.cmd");
-            std::fs::write(&script, "@echo off\r\necho Not logged in 1>&2\r\nexit /b 1\r\n").unwrap();
+            std::fs::write(
+                &script,
+                "@echo off\r\necho Not logged in 1>&2\r\nexit /b 1\r\n",
+            )
+            .unwrap();
             let res = run_models(&script);
             assert!(res.is_err());
             assert!(res.unwrap_err().contains("Not logged in"));

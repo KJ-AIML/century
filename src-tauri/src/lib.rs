@@ -1,10 +1,10 @@
 mod controller;
 mod native_console;
-mod spaces;
-mod team;
 pub mod paths;
 pub mod runtime;
+mod spaces;
 pub mod store;
+mod team;
 mod terminal;
 mod voice;
 

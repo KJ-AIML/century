@@ -158,7 +158,12 @@ fn spawn_shell(
             (wide(powershell()?.as_os_str())?, command, environment)
         }
         // An agent CLI runs as the session it belongs to, so its board posts carry its identity.
-        Program::Agent { app, args, session, run } => {
+        Program::Agent {
+            app,
+            args,
+            session,
+            run,
+        } => {
             let environment = crate::native_console::board_environment(
                 db,
                 &[

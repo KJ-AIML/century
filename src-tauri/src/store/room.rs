@@ -67,7 +67,9 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
                 .query_row(
                     "SELECT url,secret FROM team_relay_config WHERE single=1",
                     [],
-                    |r| Ok(json!({"url": r.get::<_, String>(0)?, "secret": r.get::<_, String>(1)?})),
+                    |r| {
+                        Ok(json!({"url": r.get::<_, String>(0)?, "secret": r.get::<_, String>(1)?}))
+                    },
                 )
                 .optional()?;
             Ok(row.unwrap_or(Value::Null))

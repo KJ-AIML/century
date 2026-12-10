@@ -40,20 +40,31 @@ fn strips_ansi_and_detects_interactive_attention_without_false_positives() {
     assert!(!plain.contains("\x1b"));
 
     // Positive detections across Claude / Agy / Grok / PowerShell patterns.
-    assert!(detect_attention(&plain).unwrap().contains("Do you want to run npm test?"));
+    assert!(detect_attention(&plain)
+        .unwrap()
+        .contains("Do you want to run npm test?"));
     assert!(detect_attention("Tool request: bash\nAllow once  |  Allow always  |  Deny").is_some());
     assert!(detect_attention("Overwrite existing file? [y/N]").is_some());
     assert!(detect_attention("Proceed with deployment? (yes/no)").is_some());
     assert!(detect_attention("Press Enter to continue...").is_some());
 
     // Zero false positives on ordinary build, test, git output, or echoed commands that returned to an idle shell prompt.
-    assert!(detect_attention("   Compiling century v0.8.1\ntest result: ok. 72 passed; 0 failed").is_none());
-    assert!(detect_attention("PS C:\\work\\century> git status\nnothing to commit, working tree clean").is_none());
+    assert!(
+        detect_attention("   Compiling century v0.8.1\ntest result: ok. 72 passed; 0 failed")
+            .is_none()
+    );
+    assert!(detect_attention(
+        "PS C:\\work\\century> git status\nnothing to commit, working tree clean"
+    )
+    .is_none());
     assert!(detect_attention("1. Install dependencies\n2. Build release binary").is_none());
     assert!(detect_attention("Allow once | Allow always\nPS C:\\work\\century>").is_none());
     // ConPTY cursor-positioning CSI breaks repainted lines cleanly instead of mashing them together.
     let repainted = strip_ansi(b"\x1b[1;1HLine one\x1b[2;1HDo you want to proceed? (y/n)");
-    assert_eq!(detect_attention(&repainted).as_deref(), Some("Do you want to proceed? (y/n)"));
+    assert_eq!(
+        detect_attention(&repainted).as_deref(),
+        Some("Do you want to proceed? (y/n)")
+    );
 }
 
 #[test]
@@ -76,7 +87,10 @@ fn output_signal_tracks_working_unread_attention_and_input_reset() {
     let settled = now + WORKING_WINDOW + Duration::from_millis(200);
     let s2 = output.signal(settled);
     assert_eq!(s2["state"], "attention");
-    assert!(s2["hint"].as_str().unwrap().contains("Do you want to allow this command?"));
+    assert!(s2["hint"]
+        .as_str()
+        .unwrap()
+        .contains("Do you want to allow this command?"));
 
     // Reading catches up unread; sending keyboard input clears the attention state.
     let _ = output.read(0).unwrap();
@@ -364,10 +378,7 @@ mod pty {
     impl Client {
         fn open(core: &Controller, task: &str) -> Self {
             let opened = core
-                .dispatch(
-                    "terminal.open",
-                    json!({"taskId":task,"cols":140,"rows":34}),
-                )
+                .dispatch("terminal.open", json!({"taskId":task,"cols":140,"rows":34}))
                 .unwrap();
             assert_eq!(opened["taskId"], task);
             Self {
@@ -445,13 +456,22 @@ mod pty {
         std::fs::remove_dir(temp.path().join("folder removed during test")).unwrap();
         let before = changes.load(Ordering::Relaxed);
         assert!(core
-            .dispatch("terminal.open", json!({"taskId":missing_task,"cols":80,"rows":24}))
+            .dispatch(
+                "terminal.open",
+                json!({"taskId":missing_task,"cols":80,"rows":24})
+            )
             .is_err());
         assert!(core
-            .dispatch("terminal.open", json!({"taskId":"sample-retry","cols":80,"rows":24}))
+            .dispatch(
+                "terminal.open",
+                json!({"taskId":"sample-retry","cols":80,"rows":24})
+            )
             .is_err());
         assert!(core
-            .dispatch("terminal.open", json!({"taskId":"unknown-task","cols":80,"rows":24}))
+            .dispatch(
+                "terminal.open",
+                json!({"taskId":"unknown-task","cols":80,"rows":24})
+            )
             .is_err());
 
         let mut left = Client::open(&core, &left_task);
@@ -460,8 +480,15 @@ mod pty {
         assert_eq!(left.id, Client::open(&core, &left_task).id);
 
         left.send(&core, "printf 'PTY-CWD=%s TASK=%s SID=%s RID=%s\\n' \"$(basename \"$PWD\")\" \"$CENTURY_TASK_ID\" \"${CENTURY_SESSION_ID:-none}\" \"${CENTURY_RUN_ID:-none}\"\n");
-        right.send(&core, "printf 'PTY-CWD=%s UTF8=%s\\n' \"$(basename \"$PWD\")\" 'พร้อม🍊'\n");
-        left.wait(&core, &format!("PTY-CWD=folder one TASK={left_task} SID=none RID=none"), false);
+        right.send(
+            &core,
+            "printf 'PTY-CWD=%s UTF8=%s\\n' \"$(basename \"$PWD\")\" 'พร้อม🍊'\n",
+        );
+        left.wait(
+            &core,
+            &format!("PTY-CWD=folder one TASK={left_task} SID=none RID=none"),
+            false,
+        );
         right.wait(&core, "PTY-CWD=folder-สอง UTF8=พร้อม🍊", false);
 
         core.dispatch(
@@ -475,7 +502,10 @@ mod pty {
         // Spawn a background descendant in left's process group and ensure close tears it down.
         // A space after $! avoids history expansion in interactive macOS Bash.
         // Split the sentinel so the echoed command cannot satisfy the wait.
-        left.send(&core, "sleep 60 & printf 'CH%s=%s:%s%s\\n' 'ILD' $! 'END-' 'CHILD'\n");
+        left.send(
+            &core,
+            "sleep 60 & printf 'CH%s=%s:%s%s\\n' 'ILD' $! 'END-' 'CHILD'\n",
+        );
         let out = left.wait(&core, ":END-CHILD", false);
         let pid = out
             .rsplit("CHILD=")
@@ -495,10 +525,17 @@ mod pty {
         while Instant::now() < deadline && unsafe { libc::kill(pid, 0) } == 0 {
             std::thread::sleep(Duration::from_millis(25));
         }
-        assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "descendant process {pid} should be gone");
+        assert_ne!(
+            unsafe { libc::kill(pid, 0) },
+            0,
+            "descendant process {pid} should be gone"
+        );
 
         assert!(core
-            .dispatch("terminal.write", json!({"terminalId":left.id,"data":"stale"}))
+            .dispatch(
+                "terminal.write",
+                json!({"terminalId":left.id,"data":"stale"})
+            )
             .is_err());
 
         right.send(&core, "printf 'FINAL-RIGHT\\n'; exit 0\n");

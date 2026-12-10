@@ -103,7 +103,16 @@ fn normalize_model_key(raw: &str) -> String {
     if let Some((prefix, rest)) = name.split_once('/') {
         if matches!(
             prefix,
-            "anthropic" | "openai" | "google" | "xai" | "x-ai" | "deepseek" | "qwen" | "moonshot" | "minimax" | "zhipu"
+            "anthropic"
+                | "openai"
+                | "google"
+                | "xai"
+                | "x-ai"
+                | "deepseek"
+                | "qwen"
+                | "moonshot"
+                | "minimax"
+                | "zhipu"
         ) {
             name = rest.to_owned();
         }
@@ -137,7 +146,11 @@ fn lookup_price_schedule(model: &str) -> Option<&'static PriceSchedule> {
         return None;
     }
     let resolve = |candidate: &str| -> Option<&'static PriceSchedule> {
-        let key = cat.aliases.get(candidate).map(String::as_str).unwrap_or(candidate);
+        let key = cat
+            .aliases
+            .get(candidate)
+            .map(String::as_str)
+            .unwrap_or(candidate);
         cat.models.get(key)
     };
     if let Some(hit) = resolve(&base) {
@@ -172,7 +185,9 @@ fn estimate_row_cost_usd(
         .unwrap_or(0)
         .max(0)
         .min((input_total.max(0) as u64).saturating_sub(read) as i64) as u64;
-    let fresh_in = (input_total.max(0) as u64).saturating_sub(read).saturating_sub(write);
+    let fresh_in = (input_total.max(0) as u64)
+        .saturating_sub(read)
+        .saturating_sub(write);
     let out = output.max(0) as u64;
     let prompt = fresh_in.saturating_add(read).saturating_add(write);
     let rates = schedule
@@ -208,9 +223,9 @@ fn executable_file(path: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        return path
-            .metadata()
-            .is_ok_and(|meta| meta.is_file() && meta.len() > 0 && (meta.permissions().mode() & 0o111) != 0);
+        return path.metadata().is_ok_and(|meta| {
+            meta.is_file() && meta.len() > 0 && (meta.permissions().mode() & 0o111) != 0
+        });
     }
     #[cfg(not(unix))]
     real_file(path)
@@ -224,14 +239,14 @@ fn user_home() -> Option<PathBuf> {
 
 #[cfg(windows)]
 fn env_dir(key: &str) -> Option<PathBuf> {
-    env::var_os(key).filter(|v| !v.is_empty()).map(PathBuf::from)
+    env::var_os(key)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
 }
 
 fn path_dirs() -> Vec<PathBuf> {
     let raw = env::var_os("PATH").unwrap_or_default();
-    env::split_paths(&raw)
-        .filter(|p| p.is_absolute())
-        .collect()
+    env::split_paths(&raw).filter(|p| p.is_absolute()).collect()
 }
 
 #[cfg(unix)]
@@ -439,7 +454,12 @@ impl LocalRow {
     }
 }
 
-fn collect_recent_files(root: &Path, suffix: &str, since_ms: i64, max_depth: usize) -> Vec<PathBuf> {
+fn collect_recent_files(
+    root: &Path,
+    suffix: &str,
+    since_ms: i64,
+    max_depth: usize,
+) -> Vec<PathBuf> {
     let mut found: Vec<(i64, PathBuf)> = Vec::new();
     fn walk(
         dir: &Path,
@@ -501,7 +521,10 @@ fn each_json_line(path: &Path, mut handle: impl FnMut(&Value)) {
     let mut buf = Vec::new();
     loop {
         buf.clear();
-        let Ok(n) = (&mut reader).take(MAX_LINE_BYTES + 1).read_until(b'\n', &mut buf) else {
+        let Ok(n) = (&mut reader)
+            .take(MAX_LINE_BYTES + 1)
+            .read_until(b'\n', &mut buf)
+        else {
             break;
         };
         if n == 0 {
@@ -525,11 +548,25 @@ fn each_json_line(path: &Path, mut handle: impl FnMut(&Value)) {
 // Provider Scanners (inspired by Apache-2.0 agent-hud-open readers)
 // ---------------------------------------------------------------------------
 
-fn scan_agy(home: &Path, since_ms: i64, rows: &mut Vec<LocalRow>, surfaces: &mut BTreeSet<&'static str>) {
+fn scan_agy(
+    home: &Path,
+    since_ms: i64,
+    rows: &mut Vec<LocalRow>,
+    surfaces: &mut BTreeSet<&'static str>,
+) {
     let roots = [
-        ("Desktop", home.join(".gemini").join("antigravity").join("brain")),
-        ("IDE", home.join(".gemini").join("antigravity-ide").join("brain")),
-        ("CLI", home.join(".gemini").join("antigravity-cli").join("brain")),
+        (
+            "Desktop",
+            home.join(".gemini").join("antigravity").join("brain"),
+        ),
+        (
+            "IDE",
+            home.join(".gemini").join("antigravity-ide").join("brain"),
+        ),
+        (
+            "CLI",
+            home.join(".gemini").join("antigravity-cli").join("brain"),
+        ),
     ];
     let mut files: Vec<(i64, &'static str, PathBuf)> = Vec::new();
     for (surface, brain) in roots {
@@ -717,7 +754,8 @@ fn scan_pi(home: &Path, since_ms: i64, rows: &mut Vec<LocalRow>) {
             if !u.is_object() {
                 return;
             }
-            let Some(at) = parse_ts(&v["timestamp"]).or_else(|| parse_ts(&call["timestamp"])) else {
+            let Some(at) = parse_ts(&v["timestamp"]).or_else(|| parse_ts(&call["timestamp"]))
+            else {
                 return;
             };
             if at < since_ms || copied_before.is_some_and(|cut| at < cut) {
@@ -1062,9 +1100,7 @@ pub(crate) fn scan_local_usage() -> Value {
         let cache_hit_pct = summary
             .filter(|s| s.input > 0 && s.cached > 0)
             .map(|s| ((s.cached as f64 / s.input as f64) * 100.0).round() as i64);
-        let recent_cost = summary
-            .filter(|s| s.cost_reports > 0)
-            .map(|s| s.cost_usd);
+        let recent_cost = summary.filter(|s| s.cost_reports > 0).map(|s| s.cost_usd);
         if !installed && reports == 0 {
             continue;
         }
@@ -1074,7 +1110,11 @@ pub(crate) fn scan_local_usage() -> Value {
         } else {
             Vec::new()
         };
-        let host_label = if cfg!(target_os = "macos") { "this Mac" } else { "this PC" };
+        let host_label = if cfg!(target_os = "macos") {
+            "this Mac"
+        } else {
+            "this PC"
+        };
         sessions.push(json!({
             "id": sid,
             "name": format!("{provider} · {host_label}"),
@@ -1093,13 +1133,21 @@ pub(crate) fn scan_local_usage() -> Value {
             match &codex_quota {
                 Some((at, w)) => (json!(at), w.clone()),
                 None => (
-                    if last_at > 0 { json!(last_at) } else { Value::Null },
+                    if last_at > 0 {
+                        json!(last_at)
+                    } else {
+                        Value::Null
+                    },
                     Vec::new(),
                 ),
             }
         } else {
             (
-                if last_at > 0 { json!(last_at) } else { Value::Null },
+                if last_at > 0 {
+                    json!(last_at)
+                } else {
+                    Value::Null
+                },
                 Vec::new(),
             )
         };
@@ -1146,9 +1194,14 @@ mod tests {
 
     #[test]
     fn pricing_catalog_estimates_known_and_free_models() {
-        let (free_usd, free_est) =
-            estimate_row_cost_usd(Some("deepseek-v4.1-flash-free"), 1_000_000, Some(0), None, 100_000)
-                .unwrap();
+        let (free_usd, free_est) = estimate_row_cost_usd(
+            Some("deepseek-v4.1-flash-free"),
+            1_000_000,
+            Some(0),
+            None,
+            100_000,
+        )
+        .unwrap();
         assert_eq!(free_usd, 0.0);
         assert!(!free_est);
 
@@ -1163,9 +1216,14 @@ mod tests {
         assert!(claude_usd > 0.0);
         assert!(claude_est);
 
-        let (grok_usd, grok_est) =
-            estimate_row_cost_usd(Some("grok-4.5-latest"), 500_000, Some(100_000), None, 50_000)
-                .unwrap();
+        let (grok_usd, grok_est) = estimate_row_cost_usd(
+            Some("grok-4.5-latest"),
+            500_000,
+            Some(100_000),
+            None,
+            50_000,
+        )
+        .unwrap();
         assert!(grok_usd > 0.0);
         assert!(grok_est);
     }

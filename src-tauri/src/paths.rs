@@ -12,8 +12,9 @@ pub fn database_path() -> Result<PathBuf, String> {
     }
     #[cfg(windows)]
     {
-        let base = std::env::var_os("LOCALAPPDATA")
-            .ok_or_else(|| "The Windows local application data folder is unavailable.".to_owned())?;
+        let base = std::env::var_os("LOCALAPPDATA").ok_or_else(|| {
+            "The Windows local application data folder is unavailable.".to_owned()
+        })?;
         return Ok(PathBuf::from(base).join("Century").join("century.sqlite3"));
     }
     #[cfg(target_os = "macos")]

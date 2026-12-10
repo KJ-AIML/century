@@ -5,18 +5,18 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 
 fn real_file(path: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        return path
-            .metadata()
-            .is_ok_and(|entry| entry.is_file() && entry.len() > 0 && (entry.permissions().mode() & 0o111) != 0);
+        return path.metadata().is_ok_and(|entry| {
+            entry.is_file() && entry.len() > 0 && (entry.permissions().mode() & 0o111) != 0
+        });
     }
     #[cfg(not(unix))]
     path.metadata()
@@ -96,7 +96,9 @@ fn board_writable_root_override(db: &Path) -> Option<String> {
     #[cfg(not(unix))]
     let resolved = parent.to_path_buf();
     let encoded = serde_json::to_string(resolved.to_str()?).ok()?;
-    Some(format!("sandbox_workspace_write.writable_roots=[{encoded}]"))
+    Some(format!(
+        "sandbox_workspace_write.writable_roots=[{encoded}]"
+    ))
 }
 
 pub(super) fn command(
@@ -237,7 +239,11 @@ mod tests {
     #[test]
     fn writable_root_override_encodes_board_parent_as_valid_toml_array() {
         let dir = tempfile::tempdir().unwrap();
-        let db = dir.path().join("Application Support").join("Century").join("board.sqlite3");
+        let db = dir
+            .path()
+            .join("Application Support")
+            .join("Century")
+            .join("board.sqlite3");
         std::fs::create_dir_all(db.parent().unwrap()).unwrap();
         let flag = board_writable_root_override(&db).unwrap();
         assert!(flag.starts_with("sandbox_workspace_write.writable_roots=[\""));

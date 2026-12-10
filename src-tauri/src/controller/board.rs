@@ -300,7 +300,9 @@ fn task_brief_with_exe(
     } else {
         out.push_str(&format!("- **Project**: {ws_name}\n"));
     }
-    out.push_str(&format!("- **Task ID**: `{task_id}` · **Stage**: `{stage}`\n"));
+    out.push_str(&format!(
+        "- **Task ID**: `{task_id}` · **Stage**: `{stage}`\n"
+    ));
     if let Some(s) = active_session {
         let s_name = s["name"].as_str().unwrap_or("Agent");
         let s_provider = s["provider"].as_str().unwrap_or("AI");
@@ -667,7 +669,10 @@ mod tests {
             ]
         };
         for text in expected {
-            assert!(instructions.contains(text), "missing {text} in:\n{instructions}");
+            assert!(
+                instructions.contains(text),
+                "missing {text} in:\n{instructions}"
+            );
         }
         assert!(instructions
             .lines()
@@ -716,8 +721,10 @@ mod tests {
         let exe = Path::new("C:/Tools/century-board.exe");
         let res = install_skill_with_exe(db, exe, &ws).unwrap();
         assert_eq!(res["installed"], true);
-        let agents_md = std::fs::read_to_string(dir.join(".agents/skills/century-board/SKILL.md")).unwrap();
-        let claude_md = std::fs::read_to_string(dir.join(".claude/skills/century-board/SKILL.md")).unwrap();
+        let agents_md =
+            std::fs::read_to_string(dir.join(".agents/skills/century-board/SKILL.md")).unwrap();
+        let claude_md =
+            std::fs::read_to_string(dir.join(".claude/skills/century-board/SKILL.md")).unwrap();
         assert!(agents_md.contains("name: century-board"));
         assert!(agents_md.contains("C:/Tools/century-board.exe"));
         assert_eq!(agents_md, claude_md);
@@ -736,7 +743,8 @@ mod tests {
             json!({"id": "step-1", "title": "Inspect live_quotas.rs", "done": true}),
             json!({"id": "step-2", "title": "Verify board skill", "done": false}),
         ];
-        let brief = task_brief_with_exe(db, exe, &task, &ws, &members, &steps, Some(&members[1])).unwrap();
+        let brief =
+            task_brief_with_exe(db, exe, &task, &ws, &members, &steps, Some(&members[1])).unwrap();
         assert!(brief.contains("Unified Quota & Multi-Agent Sync"));
         assert!(brief.contains("Claude Reviewer"));
         let expected_session = if cfg!(windows) {

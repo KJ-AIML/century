@@ -131,7 +131,10 @@ fn snapshot_derives_in_app_status_and_respects_explicit_runner() {
     let db = folder.path().join("board.sqlite3");
     let store = Store::open(&db).unwrap();
     let ws = store
-        .apply("workspace.create", json!({"name":"Shop","path":folder.path()}))
+        .apply(
+            "workspace.create",
+            json!({"name":"Shop","path":folder.path()}),
+        )
         .unwrap();
     let controller = Controller::new(store.clone(), db, Arc::new(|| {})).unwrap();
 
@@ -190,7 +193,11 @@ fn snapshot_derives_in_app_status_and_respects_explicit_runner() {
 
 #[test]
 fn failed_session_create_rolls_back_git_worktree_and_branch() {
-    if std::process::Command::new("git").arg("--version").output().is_err() {
+    if std::process::Command::new("git")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -203,13 +210,25 @@ fn failed_session_create_rolls_back_git_worktree_and_branch() {
             .args(args)
             .output()
             .unwrap();
-        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         String::from_utf8_lossy(&out.stdout).trim().to_owned()
     };
     git(&["init", "-q"]);
     std::fs::write(repo.join("README.md"), "hi\n").unwrap();
     git(&["add", "."]);
-    git(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"]);
+    git(&[
+        "-c",
+        "user.email=t@t",
+        "-c",
+        "user.name=t",
+        "commit",
+        "-qm",
+        "init",
+    ]);
 
     let db = dir.path().join("board.sqlite3");
     let store = Store::open(&db).unwrap();
@@ -236,7 +255,13 @@ fn failed_session_create_rolls_back_git_worktree_and_branch() {
     let remaining: Vec<_> = std::fs::read_dir(&trees_dir)
         .map(|rd| rd.filter_map(Result::ok).collect())
         .unwrap_or_default();
-    assert!(remaining.is_empty(), "worktree folder should be rolled back on error: {remaining:?}");
+    assert!(
+        remaining.is_empty(),
+        "worktree folder should be rolled back on error: {remaining:?}"
+    );
     let branches = git(&["branch", "--list", "century/*"]);
-    assert!(branches.is_empty(), "worktree branch should be deleted on error: {branches}");
+    assert!(
+        branches.is_empty(),
+        "worktree branch should be deleted on error: {branches}"
+    );
 }

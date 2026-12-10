@@ -294,14 +294,15 @@ fn discover_credentials(extra_dirs: &[PathBuf]) -> (Vec<DiscoveredCredential>, V
             if let Ok(v) = serde_json::from_str::<Value>(&raw) {
                 let oauth = &v["claudeAiOauth"];
                 if let Some(token) = str_field(oauth, &["accessToken", "access_token"]) {
-                    let sub = str_field(oauth, &["subscriptionType", "rateLimitTier"])
-                        .map(|s| match s.to_lowercase().as_str() {
+                    let sub = str_field(oauth, &["subscriptionType", "rateLimitTier"]).map(|s| {
+                        match s.to_lowercase().as_str() {
                             t if t.contains("max") => "Max".to_owned(),
                             t if t.contains("pro") => "Pro".to_owned(),
                             t if t.contains("team") => "Team".to_owned(),
                             t if t.contains("free") => "Free".to_owned(),
                             other => other.to_owned(),
-                        });
+                        }
+                    });
                     creds.push(DiscoveredCredential {
                         id: "native:Claude".into(),
                         provider: "Claude".into(),
@@ -498,7 +499,9 @@ fn fetch_claude_quota(cred: &DiscoveredCredential) -> Value {
     }
 
     let extra = usage.get("extra_usage").or_else(|| usage.get("extraUsage"));
-    if let Some(ex) = extra.filter(|e| e["is_enabled"].as_bool() == Some(true) || e["isEnabled"].as_bool() == Some(true)) {
+    if let Some(ex) = extra.filter(|e| {
+        e["is_enabled"].as_bool() == Some(true) || e["isEnabled"].as_bool() == Some(true)
+    }) {
         let used = num_f64(&ex["used_credits"]).or_else(|| num_f64(&ex["usedCredits"]));
         let limit = num_f64(&ex["monthly_limit"]).or_else(|| num_f64(&ex["monthlyLimit"]));
         let rem = num_f64(&ex["utilization"])
@@ -637,7 +640,10 @@ fn fetch_codex_quota(cred: &DiscoveredCredential) -> Value {
     };
 
     let mut groups = Vec::new();
-    if let Some(rl) = payload.get("rate_limit").or_else(|| payload.get("rateLimit")) {
+    if let Some(rl) = payload
+        .get("rate_limit")
+        .or_else(|| payload.get("rateLimit"))
+    {
         let rows = extract_rl(rl);
         if !rows.is_empty() {
             groups.push(json!({
@@ -715,10 +721,11 @@ fn fetch_kimi_quota(cred: &DiscoveredCredential) -> Value {
             raw
         };
         let limit = num_f64(&detail["limit"]);
-        let used = num_f64(&detail["used"]).or_else(|| match (limit, num_f64(&detail["remaining"])) {
-            (Some(l), Some(r)) => Some((l - r).max(0.0)),
-            _ => None,
-        });
+        let used =
+            num_f64(&detail["used"]).or_else(|| match (limit, num_f64(&detail["remaining"])) {
+                (Some(l), Some(r)) => Some((l - r).max(0.0)),
+                _ => None,
+            });
         let Some(lim) = limit.filter(|l| *l > 0.0) else {
             continue;
         };
@@ -874,10 +881,7 @@ pub(crate) fn fetch_live_quotas(payload: &Value) -> Value {
             .iter()
             .map(|cred| scope.spawn(move || fetch_one(cred)))
             .collect();
-        handles
-            .into_iter()
-            .filter_map(|h| h.join().ok())
-            .collect()
+        handles.into_iter().filter_map(|h| h.join().ok()).collect()
     });
 
     if (only_id.is_none() || only_id == Some("native:Agy"))

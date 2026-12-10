@@ -3,10 +3,10 @@ use std::sync::Barrier;
 use tempfile::TempDir;
 
 mod card_tools;
+mod insights;
 mod projects_v4;
 mod reader;
 mod session_admin;
-mod insights;
 mod usage_import;
 
 fn members_on(store: &Store, task: &Value) -> Vec<String> {

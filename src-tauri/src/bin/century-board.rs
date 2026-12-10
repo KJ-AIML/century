@@ -59,15 +59,25 @@ fn execute(args: Vec<String>) -> Result<(), String> {
             .ok_or_else(|| format!("Expected one identifier after {op}."))
     };
     let result = match op {
-        "team-identity" | "team-outbox" if args.len()==3 => store.team(op,&json!({"taskId":args[1],"sessionId":args[2]}))?,
-        "team-invite" if args.len()==2 => store.team(op,&json!({"taskId":args[1]}))?,
-        "team-bindings" if args.len()==1 => store.team(op,&json!({}))?,
-        "team-config" | "team-call" | "team-import" | "team-bind" if args.len()==1 => {
+        "team-identity" | "team-outbox" if args.len() == 3 => {
+            store.team(op, &json!({"taskId":args[1],"sessionId":args[2]}))?
+        }
+        "team-invite" if args.len() == 2 => store.team(op, &json!({"taskId":args[1]}))?,
+        "team-bindings" if args.len() == 1 => store.team(op, &json!({}))?,
+        "team-config" | "team-call" | "team-import" | "team-bind" if args.len() == 1 => {
             let mut input = Vec::new();
-            const MAX:usize=8*1024*1024;
-            io::stdin().take(MAX as u64 + 1).read_to_end(&mut input).map_err(|e| e.to_string())?;
-            if input.len() > MAX { return Err("Team message too large.".into()); }
-            store.team(op,&serde_json::from_slice(&input).map_err(|_| "Invalid team request.")?)?
+            const MAX: usize = 8 * 1024 * 1024;
+            io::stdin()
+                .take(MAX as u64 + 1)
+                .read_to_end(&mut input)
+                .map_err(|e| e.to_string())?;
+            if input.len() > MAX {
+                return Err("Team message too large.".into());
+            }
+            store.team(
+                op,
+                &serde_json::from_slice(&input).map_err(|_| "Invalid team request.")?,
+            )?
         }
         "workspaces" | "sessions" | "tasks" => {
             if args.len() > 2 || (op == "workspaces" && args.len() > 1) {

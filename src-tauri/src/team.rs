@@ -137,9 +137,7 @@ impl Team {
 
     pub(crate) fn join_code(&self, p: &Value) -> Result<Value, String> {
         let _ = self.store.team("team-identity", p)?;
-        let raw = p["code"]
-            .as_str()
-            .ok_or("Paste an invite code first.")?;
+        let raw = p["code"].as_str().ok_or("Paste an invite code first.")?;
         let invite = decode_invite_code(raw)?;
         let path = self.persist_managed_invite(&invite)?;
         if let Err(err) = self.enroll_and_bind(p, &path, invite) {
@@ -169,7 +167,9 @@ impl Team {
             .as_str()
             .filter(|s| !s.is_empty())
             .ok_or("Missing taskId.")?;
-        let room_state = self.store.team("relay-room-get", &json!({"taskId": task_id}))?;
+        let room_state = self
+            .store
+            .team("relay-room-get", &json!({"taskId": task_id}))?;
         let title = room_state["title"]
             .as_str()
             .unwrap_or("Team Group Chat")
@@ -192,8 +192,10 @@ impl Team {
         if let Some(extra) = p["sessionId"].as_str().filter(|s| !s.is_empty()) {
             if !linked.iter().any(|id| id == extra) && !to_enroll.iter().any(|id| id == extra) {
                 // Validate that the requested session belongs to this project & is local.
-                self.store
-                    .team("team-identity", &json!({"taskId": task_id, "sessionId": extra}))?;
+                self.store.team(
+                    "team-identity",
+                    &json!({"taskId": task_id, "sessionId": extra}),
+                )?;
                 to_enroll.push(extra.to_owned());
             }
         }
@@ -245,9 +247,7 @@ impl Team {
                 let relay_url = cfg["url"].as_str().unwrap_or("").trim();
                 let relay_secret = cfg["secret"].as_str().unwrap_or("").trim();
                 if relay_url.is_empty() || relay_secret.is_empty() {
-                    return Err(
-                        "Configure your Cloud Relay URL and access secret first.".into(),
-                    );
+                    return Err("Configure your Cloud Relay URL and access secret first.".into());
                 }
                 let invite_count = (to_enroll.len() + 1).min(16);
                 let resp = self.bridge(
@@ -338,7 +338,10 @@ impl Team {
         if !is_proxy {
             return Ok(());
         }
-        let Ok(room_state) = self.store.team("relay-room-get", &json!({"taskId": task_id})) else {
+        let Ok(room_state) = self
+            .store
+            .team("relay-room-get", &json!({"taskId": task_id}))
+        else {
             return Ok(());
         };
         let Some(existing) = room_state["room"].as_object() else {

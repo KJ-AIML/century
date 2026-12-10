@@ -1,6 +1,7 @@
 //! Launches a user's installed console application in its own Windows console.
 #[cfg(windows)]
 mod platform {
+    use super::Tuning;
     use std::cmp::Ordering;
     use std::env;
     use std::ffi::{OsStr, OsString};
@@ -11,7 +12,6 @@ mod platform {
     use std::path::{Path, PathBuf};
     use std::process::ExitStatus;
     use std::ptr;
-    use super::Tuning;
     use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
     use windows_sys::Win32::System::Threading::{
         CreateProcessW, GetExitCodeProcess, WaitForSingleObject, CREATE_NEW_CONSOLE,
@@ -46,8 +46,11 @@ mod platform {
 
     /// Safe characters for a value placed on the command line without quotes.
     fn launch_token(value: &str) -> bool {
-        !value.is_empty() && value.len() <= 80
-            && value.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/'))
+        !value.is_empty()
+            && value.len() <= 80
+            && value
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/'))
     }
 
     pub(crate) fn supports_kickoff(executable: &Path) -> bool {
@@ -102,8 +105,11 @@ mod platform {
         if kickoff {
             if let Some(flag) = kickoff_flag(executable) {
                 // Claude already has the guide as a system prompt; the others get it here.
-                let claude = flag.is_empty() && executable.file_name().and_then(OsStr::to_str)
-                    .is_some_and(|n| n.eq_ignore_ascii_case("claude.exe"));
+                let claude = flag.is_empty()
+                    && executable
+                        .file_name()
+                        .and_then(OsStr::to_str)
+                        .is_some_and(|n| n.eq_ignore_ascii_case("claude.exe"));
                 line.push(b' ' as u16);
                 line.extend(flag.encode_utf16());
                 line.push(b'"' as u16);
@@ -222,7 +228,11 @@ mod platform {
 
     /// The program and fixed command line for a provider CLI, shared by the external
     /// console and Century's in-app terminal. Both are null-terminated.
-    pub(crate) fn launch(executable: &Path, kickoff: bool, tuning: &Tuning) -> Result<(Vec<u16>, Vec<u16>), String> {
+    pub(crate) fn launch(
+        executable: &Path,
+        kickoff: bool,
+        tuning: &Tuning,
+    ) -> Result<(Vec<u16>, Vec<u16>), String> {
         if !executable.is_absolute() {
             return Err("The provider requires an absolute executable path.".into());
         }
@@ -304,7 +314,12 @@ mod platform {
         fn only_native_claude_receives_fixed_additive_board_instructions() {
             let cmd = |name: &str| {
                 let path = Path::new("C:/tools with spaces").join(name);
-                let raw = command_line(&path, &wide(path.as_os_str()).unwrap(), false, &Tuning::default());
+                let raw = command_line(
+                    &path,
+                    &wide(path.as_os_str()).unwrap(),
+                    false,
+                    &Tuning::default(),
+                );
                 String::from_utf16(&raw[..raw.len() - 1]).unwrap()
             };
             let claude = cmd("Claude.exe");
@@ -321,15 +336,26 @@ mod platform {
         fn kickoff_is_fixed_text_in_each_providers_prompt_slot() {
             let cmd = |name: &str| {
                 let path = Path::new("C:/tools with spaces").join(name);
-                let raw = command_line(&path, &wide(path.as_os_str()).unwrap(), true, &Tuning::default());
+                let raw = command_line(
+                    &path,
+                    &wide(path.as_os_str()).unwrap(),
+                    true,
+                    &Tuning::default(),
+                );
                 String::from_utf16(&raw[..raw.len() - 1]).unwrap()
             };
             assert!(!KICKOFF.contains(['"', '\\']));
             let claude = cmd("claude.exe");
             assert!(claude.ends_with(&format!(" \"{KICKOFF}\"")), "{claude}");
-            assert_eq!(claude.matches("century-board joined").count(), 1, "guide only once");
+            assert_eq!(
+                claude.matches("century-board joined").count(),
+                1,
+                "guide only once"
+            );
             let grok = cmd("grok.exe");
-            assert!(grok.ends_with(&format!("{KICKOFF}\"")) && grok.contains("century-board joined"));
+            assert!(
+                grok.ends_with(&format!("{KICKOFF}\"")) && grok.contains("century-board joined")
+            );
             assert!(cmd("agy.exe").contains("\" -i \"Century gives this session"));
             // Tools without a known prompt slot and batch shims launch unchanged.
             assert_eq!(cmd("opencode.exe").matches('"').count(), 2);
@@ -341,16 +367,23 @@ mod platform {
         fn model_and_effort_use_each_providers_flags_and_only_safe_values() {
             let cmd = |name: &str, model: &str, effort: &str| {
                 let path = Path::new("C:/tools").join(name);
-                let tuning = Tuning { model: model.into(), effort: effort.into() };
+                let tuning = Tuning {
+                    model: model.into(),
+                    effort: effort.into(),
+                };
                 let raw = command_line(&path, &wide(path.as_os_str()).unwrap(), true, &tuning);
                 String::from_utf16(&raw[..raw.len() - 1]).unwrap()
             };
             let claude = cmd("claude.exe", "opus", "max");
             assert!(claude.contains(" --model opus --effort max \""), "{claude}");
-            assert!(cmd("grok.exe", "grok-4.7", "high").contains("\" --model grok-4.7 --reasoning-effort high \""));
-            assert!(cmd("agy.exe", "gemini-4-neon-high", "").contains(" --model gemini-4-neon-high -i \""));
+            assert!(cmd("grok.exe", "grok-4.7", "high")
+                .contains("\" --model grok-4.7 --reasoning-effort high \""));
+            assert!(cmd("agy.exe", "gemini-4-neon-high", "")
+                .contains(" --model gemini-4-neon-high -i \""));
             // Unsafe values never reach the command line; unknown tools get no flags.
-            assert!(!cmd("claude.exe", "opus --dangerously-skip-permissions", "").contains("--model"));
+            assert!(
+                !cmd("claude.exe", "opus --dangerously-skip-permissions", "").contains("--model")
+            );
             assert!(!cmd("claude.exe", "", "x\"y").contains("--effort"));
             assert!(!cmd("opencode.exe", "gpt", "high").contains("--model"));
         }
@@ -458,7 +491,10 @@ mod platform {
             PathBuf::from("/opt/homebrew/sbin"),
             PathBuf::from("/usr/local/bin"),
         ];
-        if let Some(home) = env::var_os("HOME").filter(|v| !v.is_empty()).map(PathBuf::from) {
+        if let Some(home) = env::var_os("HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+        {
             for rel in [
                 ".local/bin",
                 ".npm-global/bin",
@@ -514,8 +550,14 @@ mod platform {
     ) -> Result<Vec<(OsString, Option<OsString>)>, String> {
         let mut vars = vec![
             (OsString::from("PATH"), Some(augmented_path()?)),
-            (OsString::from("CENTURY_BOARD_DB"), Some(db.as_os_str().to_owned())),
-            (OsString::from("CENTURY_DB"), Some(db.as_os_str().to_owned())),
+            (
+                OsString::from("CENTURY_BOARD_DB"),
+                Some(db.as_os_str().to_owned()),
+            ),
+            (
+                OsString::from("CENTURY_DB"),
+                Some(db.as_os_str().to_owned()),
+            ),
         ];
         for &(name, value) in identity {
             vars.push((OsString::from(name), value.map(OsString::from)));
@@ -541,7 +583,8 @@ mod platform {
     impl NativeChild {
         pub fn wait(self) -> io::Result<ExitStatus> {
             let mut body = String::new();
-            let read_res = File::open(&self.fifo_path).and_then(|mut f| f.read_to_string(&mut body));
+            let read_res =
+                File::open(&self.fifo_path).and_then(|mut f| f.read_to_string(&mut body));
             let _ = fs::remove_file(&self.fifo_path);
             let _ = fs::remove_file(&self.script_path);
             read_res?;
@@ -659,9 +702,7 @@ mod platform {
                 Ok(s) => {
                     let _ = fs::remove_file(&fifo_path);
                     let _ = fs::remove_file(&script_path);
-                    Err(format!(
-                        "Could not open macOS Terminal (exit status: {s})."
-                    ))
+                    Err(format!("Could not open macOS Terminal (exit status: {s})."))
                 }
                 Err(err) => {
                     let _ = fs::remove_file(&fifo_path);
@@ -678,7 +719,12 @@ mod platform {
 
         #[test]
         fn unix_argv_applies_fixed_guide_kickoff_and_safe_tuning() {
-            let claude = launch_argv(Path::new("/usr/local/bin/claude"), false, &Tuning::default()).unwrap();
+            let claude = launch_argv(
+                Path::new("/usr/local/bin/claude"),
+                false,
+                &Tuning::default(),
+            )
+            .unwrap();
             assert_eq!(claude.len(), 2);
             assert_eq!(claude[0], "--append-system-prompt");
             assert!(claude[1].contains("century-board inbox"));
@@ -686,7 +732,10 @@ mod platform {
             let claude_ko = launch_argv(
                 Path::new("/usr/local/bin/claude"),
                 true,
-                &Tuning { model: "opus".into(), effort: "high".into() },
+                &Tuning {
+                    model: "opus".into(),
+                    effort: "high".into(),
+                },
             )
             .unwrap();
             assert_eq!(claude_ko[2], "--model");
@@ -698,7 +747,10 @@ mod platform {
             let agy = launch_argv(
                 Path::new("/opt/homebrew/bin/agy"),
                 true,
-                &Tuning { model: "gemini-4-neon-high".into(), effort: "xhigh".into() },
+                &Tuning {
+                    model: "gemini-4-neon-high".into(),
+                    effort: "xhigh".into(),
+                },
             )
             .unwrap();
             assert_eq!(agy[0], "--model");
@@ -711,7 +763,10 @@ mod platform {
             let grok = launch_argv(
                 Path::new("/usr/local/bin/grok"),
                 true,
-                &Tuning { model: "grok-4.7".into(), effort: "high".into() },
+                &Tuning {
+                    model: "grok-4.7".into(),
+                    effort: "high".into(),
+                },
             )
             .unwrap();
             assert_eq!(grok[2], "--reasoning-effort");
@@ -722,7 +777,10 @@ mod platform {
             let bad = launch_argv(
                 Path::new("/usr/local/bin/claude"),
                 false,
-                &Tuning { model: "opus --dangerously-skip-permissions".into(), effort: "x\"y".into() },
+                &Tuning {
+                    model: "opus --dangerously-skip-permissions".into(),
+                    effort: "x\"y".into(),
+                },
             )
             .unwrap();
             assert!(!bad.iter().any(|a| a == "--model" || a == "--effort"));
@@ -745,7 +803,15 @@ mod platform {
             ))
         }
     }
-    pub fn start(_: &Path, _: &Path, _: &Path, _: &str, _: &str, _: bool, _: &super::Tuning) -> Result<NativeChild, String> {
+    pub fn start(
+        _: &Path,
+        _: &Path,
+        _: &Path,
+        _: &str,
+        _: &str,
+        _: bool,
+        _: &super::Tuning,
+    ) -> Result<NativeChild, String> {
         Err("Native terminal launch is unsupported on this platform.".into())
     }
     pub(crate) fn supports_kickoff(_: &Path) -> bool {
@@ -755,9 +821,9 @@ mod platform {
 
 #[cfg(windows)]
 pub(crate) use platform::board_environment;
+pub use platform::NativeChild;
 #[cfg(unix)]
 pub(crate) use platform::{augmented_path, board_env, launch_argv, unix_extra_bin_dirs};
-pub use platform::NativeChild;
 
 /// The model and effort a terminal agent starts with; empty strings mean the provider default.
 #[derive(Default, Clone)]
@@ -765,9 +831,9 @@ pub struct Tuning {
     pub model: String,
     pub effort: String,
 }
-pub(crate) use platform::supports_kickoff;
 #[cfg(windows)]
 pub(crate) use platform::launch;
+pub(crate) use platform::supports_kickoff;
 
 pub fn start(
     executable: &std::path::Path,
