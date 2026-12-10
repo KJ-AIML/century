@@ -20,8 +20,12 @@ const iconButton = (glyph, act, label, extra = "") =>
   `<button type="button" class="bd-icon" data-act="${act}" title="${esc(label)}" aria-label="${esc(label)}"${extra ? " " + extra : ""}>${icon(glyph, 14)}</button>`;
 
 /** The board's columns, with the shared label set (Local custom stages keep their own label). */
+// Thai mode on the Space board (R6 restores what R5 dropped): the pre-R5 stage labels and copy.
+const isThai = (s) => s?.settings?.language === "th";
+const SPACE_STAGES_TH = { open: "Open · รอทำ", in_progress: "In Progress · กำลังทำ", review: "Review · รอตรวจ", done: "Done · เสร็จแล้ว" };
+
 export function boardStages(s, kind = "local") {
-  if (kind === "space") return SPACE_STAGES.map((stage, position) => ({ stage, label: STAGE_LABELS[stage], position, done: stage === "done" }));
+  if (kind === "space") return SPACE_STAGES.map((stage, position) => ({ stage, label: isThai(s) ? SPACE_STAGES_TH[stage] : STAGE_LABELS[stage], position, done: stage === "done" }));
   return (s.workflow || []).map((step) => ({ ...step, label: stageLabel(step.stage, step.label) }));
 }
 
@@ -34,7 +38,7 @@ function filters(model) {
 
 function layoutSwitch(model) {
   return `<div class="layout-switch bd-seg" role="group" aria-label="Layout">${["board", "list"].map((layout) =>
-    `<button type="button" data-act="board-layout" data-layout="${layout}" aria-pressed="${(layout === "list") === model.list}">${icon(layout === "list" ? "list" : "board", 13)}${layout === "list" ? "List" : "Board"}</button>`).join("")}</div>`;
+    `<button type="button" data-act="board-layout" data-layout="${layout}" aria-pressed="${(layout === "list") === model.list}">${icon(layout === "list" ? "list" : "board", 13)}${layout === "list" ? (model.th ? "รายการ" : "List") : (model.th ? "บอร์ด" : "Board")}</button>`).join("")}</div>`;
 }
 
 function emptyState(title, line, actions = "") {
@@ -58,12 +62,12 @@ function columnView(model, step, cards) {
   }
   const html = parts.join("");
   const add = model.kind === "space"
-    ? `<button type="button" class="lane-add bd-ghost-add" data-act="space-board-new" data-stage="${esc(step.stage)}">${icon("plus", 12)}Add card</button>`
+    ? `<button type="button" class="lane-add bd-ghost-add" data-act="space-board-new" data-stage="${esc(step.stage)}">${icon("plus", 12)}${model.th ? "เพิ่มการ์ด" : "Add card"}</button>`
     : `<button type="button" class="lane-add bd-ghost-add" data-act="new-task" data-stage="${esc(step.stage)}">${icon("plus", 12)}Add task</button>`;
   const newAct = model.kind === "space" ? "space-board-new" : "new-task";
   return `<section class="column bd-col${over ? " drop-target" : ""}" data-stage="${esc(step.stage)}" data-tone="${stageTone(step)}" aria-label="${esc(step.label)}">` +
     `<div class="column-head bd-col-h">${stageRing(stageTone(step))}<span class="bd-col-name">${esc(step.label)}</span><span class="count">${cards.length}</span>` +
-    `${iconButton("plus", newAct, (model.kind === "space" ? "New card in " : "New task in ") + step.label, `data-stage="${esc(step.stage)}"`)}</div>` +
+    `${iconButton("plus", newAct, model.th ? `เพิ่มการ์ดใน ${step.label}` : (model.kind === "space" ? "New card in " : "New task in ") + step.label, `data-stage="${esc(step.stage)}"`)}</div>` +
     `<div class="column-cards bd-cards">${html}${cards.length ? "" : add}</div></section>`;
 }
 
@@ -260,7 +264,9 @@ export function spaceBoard(s, detail, ch) {
   const moves = s.boardMoves;
   const totals = new Map();
   for (const c of cards) totals.set(c.stage, (totals.get(c.stage) || 0) + 1);
-  const label = (stage) => stageLabel(stage);
+  const th = isThai(s);
+  const T = (en, thai) => (th ? thai : en);
+  const label = (stage) => (th && SPACE_STAGES_TH[stage]) || stageLabel(stage);
   function card(c) {
     const mark = moves?.mark(c.id) || "";
     const placeholder = s.boardDrag?.id === c.id ? " placeholder" : "";
@@ -269,37 +275,37 @@ export function spaceBoard(s, detail, ch) {
     return `<article class="work-card space-card bd-card${mark ? " " + mark : ""}${placeholder}" ${cardAttrs(model, c, c.title + ", " + label(c.stage))}${mark === "updating" ? ' aria-busy="true"' : ""}>` +
       `<div class="board-card-core"><div class="board-card-head"><span class="board-card-title">${esc(c.title)}</span></div>` +
       `${c.body ? `<p class="board-goal">${esc(c.body)}</p>` : ""}</div>` +
-      `<div class="bd-foot"><span class="bd-assignee">${who ? assigneeMark(who, agents) + `<strong>${esc(who)}</strong>` : `${icon("plus", 12)}<span>Unassigned</span>`}</span>` +
+      `<div class="bd-foot"><span class="bd-assignee">${who ? assigneeMark(who, agents) + `<strong>${esc(who)}</strong>` : `${icon("plus", 12)}<span>${T("Unassigned", "ยังไม่มีผู้รับผิดชอบ")}</span>`}</span>` +
       `<span class="bd-foot-r">${when ? `<span>${esc(when)}</span>` : ""}</span></div></article>`;
   }
   function row(c) {
     const mark = moves?.mark(c.id) || "";
     return `<article class="work-card list-card bd-lrow${mark ? " " + mark : ""}" ${cardAttrs(model, c, c.title + ", " + label(c.stage))}>` +
       `<span class="board-list-row"><span class="bd-lglyph">${icon("board", 14)}</span><span class="bd-lt">${esc(c.title)}</span>${c.body ? `<span class="bd-lm">${esc(c.body)}</span>` : ""}</span>` +
-      `<span class="bd-assignee">${c.assignee ? assigneeMark(c.assignee, agents) + `<strong>${esc(c.assignee)}</strong>` : "<span>Unassigned</span>"}</span><span class="bd-tag">${esc(label(c.stage))}</span></article>`;
+      `<span class="bd-assignee">${c.assignee ? assigneeMark(c.assignee, agents) + `<strong>${esc(c.assignee)}</strong>` : `<span>${T("Unassigned", "ยังไม่มีผู้รับผิดชอบ")}</span>`}</span><span class="bd-tag">${esc(label(c.stage))}</span></article>`;
   }
   const composing = typeof s.spaceBoardNew === "string";
-  const composer = composing ? `<form class="space-inline-form bd-composer" data-form="space-board-create" data-space="${esc(sp.id)}" data-channel="${esc(ch.id)}" aria-label="New card">
-      <input name="title" required placeholder="Card title" autocomplete="off" aria-label="Card title" data-draft="space-board-title" />
-      <input name="body" placeholder="Notes or acceptance criteria (optional)" autocomplete="off" aria-label="Notes" />
-      <input name="assignee" placeholder="Assignee" autocomplete="off" aria-label="Assignee" />
-      <select name="stage" aria-label="Stage">${stages.map((step) => `<option value="${step.stage}"${(s.spaceBoardNew || "open") === step.stage ? " selected" : ""}>${esc(step.label)}</option>`).join("")}</select>
-      <button type="submit" class="button primary">Add card</button><button type="button" class="button bd-ghost" data-act="space-board-new-cancel">Cancel</button>
+  const composer = composing ? `<form class="space-inline-form bd-composer" data-form="space-board-create" data-space="${esc(sp.id)}" data-channel="${esc(ch.id)}" aria-label="${T("New card", "การ์ดใหม่")}">
+      <input name="title" required placeholder="${T("Card title", "เพิ่มงานใหม่บน Task Board…")}" autocomplete="off" aria-label="${T("Card title", "หัวข้อการ์ด")}" data-draft="space-board-title" />
+      <input name="body" placeholder="${T("Notes or acceptance criteria (optional)", "รายละเอียดสั้นๆ หรือเกณฑ์ผ่าน (ไม่บังคับ)")}" autocomplete="off" aria-label="${T("Notes", "รายละเอียด")}" />
+      <input name="assignee" placeholder="${T("Assignee", "ผู้รับผิดชอบ (เช่น Jackal-CJ, Molt)")}" autocomplete="off" aria-label="${T("Assignee", "ผู้รับผิดชอบ")}" />
+      <select name="stage" aria-label="${T("Stage", "สถานะ")}">${stages.map((step) => `<option value="${step.stage}"${(s.spaceBoardNew || "open") === step.stage ? " selected" : ""}>${esc(step.label)}</option>`).join("")}</select>
+      <button type="submit" class="button primary">${T("Add card", "+ เพิ่มการ์ด")}</button><button type="button" class="button bd-ghost" data-act="space-board-new-cancel">${T("Cancel", "ยกเลิก")}</button>
     </form>` : "";
   const model = {
-    kind: "space", scope: sp.id, list, filter, stages, cards, visible, pinned: () => false, drag: s.boardDrag, reorder: Boolean(detail.boardOrder),
+    kind: "space", th, scope: sp.id, list, filter, stages, cards, visible, pinned: () => false, drag: s.boardDrag, reorder: Boolean(detail.boardOrder),
     busy: Boolean(moves?.busy),
     title: ch.name || "task-board",
-    topic: ch.topic || `Shared board for ${sp.name} · synced across devices`,
-    actions: iconButton("refresh", "refresh-space", "Refresh") +
-      `<button type="button" class="button primary bd-new" data-act="space-board-new" data-bd-new>${icon("plus", 14)}New card<kbd>${modKey()}⇧N</kbd></button>`,
-    filters: [["all", "All", cards.length], ["needs", "Needs you", 0], ["questions", "Open questions", 0]],
-    meter: cards.length ? `<figure class="board-meter" title="Cards by stage"><figcaption class="sr-only">Cards by stage</figcaption>${stageDistribution(stages, totals)}<div class="portfolio-stages sr-only">${stageLegend(stages, totals)}</div></figure>` : "",
+    topic: ch.topic || T(`Shared board for ${sp.name} · synced across devices`, "Task Board กลางซิงก์ข้ามทุกเครื่องผ่าน Cloudflare SpaceHub"),
+    actions: iconButton("refresh", "refresh-space", T("Refresh", "รีเฟรช")) +
+      `<button type="button" class="button primary bd-new" data-act="space-board-new" data-bd-new>${icon("plus", 14)}${T("New card", "การ์ดใหม่")}<kbd>${modKey()}⇧N</kbd></button>`,
+    filters: [["all", T("All", "ทั้งหมด"), cards.length], ["needs", T("Needs you", "รอคุณ"), 0], ["questions", T("Open questions", "คำถามค้าง"), 0]],
+    meter: cards.length ? `<figure class="board-meter" title="${T("Cards by stage", "การ์ดตามสถานะ")}"><figcaption class="sr-only">${T("Cards by stage", "การ์ดตามสถานะ")}</figcaption>${stageDistribution(stages, totals)}<div class="portfolio-stages sr-only">${stageLegend(stages, totals)}</div></figure>` : "",
     card, row, composer,
-    filteredEmpty: emptyState(filter === "needs" ? "No cards need your response" : "No open questions",
-      "This Space board does not track approvals or questions yet.",
-      `<button type="button" class="button" data-act="board-filter" data-scope="space" data-filter="all">Show all cards</button>`),
-    noCards: emptyState("No cards yet", "Cards on this board sync to every device in the Space.", `<button type="button" class="button" data-act="space-board-new">${icon("plus", 14)}New card</button>`),
+    filteredEmpty: emptyState(filter === "needs" ? T("No cards need your response", "ไม่มีการ์ดที่รอคุณ") : T("No open questions", "ไม่มีคำถามค้าง"),
+      T("This Space board does not track approvals or questions yet.", "บอร์ดของ Space นี้ยังไม่ติดตามการอนุมัติหรือคำถาม"),
+      `<button type="button" class="button" data-act="board-filter" data-scope="space" data-filter="all">${T("Show all cards", "แสดงการ์ดทั้งหมด")}</button>`),
+    noCards: emptyState(T("No cards yet", "ยังไม่มีการ์ด"), T("Cards on this board sync to every device in the Space.", "การ์ดบนบอร์ดนี้ซิงก์ไปทุกเครื่องใน Space"), `<button type="button" class="button" data-act="space-board-new">${icon("plus", 14)}${T("New card", "การ์ดใหม่")}</button>`),
   };
   return boardView(model);
 }
