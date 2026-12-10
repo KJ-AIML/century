@@ -1,0 +1,157 @@
+//! Windowless Century backend for the real-use E2E harness (`tests/e2e-real/run.mjs`).
+//!
+//! Serves the exact `dispatch(op, payload)` routing the desktop window uses over a loopback
+//! HTTP endpoint, so a test (or a headless browser running `ui/`) can drive a real device.
+//! It refuses to start without an explicit absolute `CENTURY_DB`, so it never opens the
+//! owner's real board.
+use century_app::headless::Headless;
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+
+const BODY_LIMIT: usize = 8 * 1024 * 1024;
+
+fn main() {
+    if let Err(error) = serve() {
+        eprintln!("century-e2e-host: {error}");
+        std::process::exit(1);
+    }
+}
+
+fn serve() -> Result<(), String> {
+    let db = std::env::var_os("CENTURY_DB")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .ok_or("Set CENTURY_DB to an absolute path of a throwaway board.")?;
+    let changes = Arc::new(AtomicU64::new(0));
+    let counter = changes.clone();
+    let desktop = Arc::new(Headless::open(
+        &db,
+        Arc::new(move || {
+            counter.fetch_add(1, Ordering::Relaxed);
+        }),
+    )?);
+    let port: u16 = std::env::var("CENTURY_E2E_PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(0);
+    let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|e| e.to_string())?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    println!("LISTENING {port}");
+    let _ = std::io::stdout().flush();
+    for stream in listener.incoming().flatten() {
+        let desktop = desktop.clone();
+        let changes = changes.clone();
+        std::thread::spawn(move || {
+            if let Ok(true) = handle(stream, &desktop, &changes) {
+                desktop.shutdown();
+                std::process::exit(0);
+            }
+        });
+    }
+    Ok(())
+}
+
+/// Returns `Ok(true)` when the client asked the host to stop.
+fn handle(mut stream: TcpStream, desktop: &Headless, changes: &AtomicU64) -> Result<bool, String> {
+    let mut reader = BufReader::new(stream.try_clone().map_err(|e| e.to_string())?);
+    let mut request_line = String::new();
+    reader.read_line(&mut request_line).map_err(|e| e.to_string())?;
+    let mut length = 0usize;
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).map_err(|e| e.to_string())? == 0 || line == "\r\n" {
+            break;
+        }
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("content-length") {
+                length = value.trim().parse().map_err(|_| "Bad content-length.")?;
+            }
+        }
+    }
+    if length > BODY_LIMIT {
+        return reply(&mut stream, 413, &json!({"ok":false,"error":"Request too large."}))
+            .map(|_| false);
+    }
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).map_err(|e| e.to_string())?;
+    let mut parts = request_line.split_whitespace();
+    let (method, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+    match (method, path) {
+        ("GET", "/health") => reply(&mut stream, 200, &json!({"ok":true})).map(|_| false),
+        ("GET", "/changes") => reply(
+            &mut stream,
+            200,
+            &json!({"changes": changes.load(Ordering::Relaxed)}),
+        )
+        .map(|_| false),
+        ("POST", "/shutdown") => reply(&mut stream, 200, &json!({"ok":true})).map(|_| true),
+        ("POST", "/invoke") => {
+            let request: Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
+            let op = request["op"].as_str().unwrap_or_default().to_owned();
+            let payload = match request.get("payload") {
+                Some(Value::Null) | None => json!({}),
+                Some(value) => value.clone(),
+            };
+            let answer = match blocked(&op, &payload).map_or_else(|| desktop.dispatch(&op, payload), Err) {
+                Ok(value) => json!({"ok":true,"value":value}),
+                Err(error) => json!({"ok":false,"error":error}),
+            };
+            reply(&mut stream, 200, &answer).map(|_| false)
+        }
+        _ => reply(&mut stream, 404, &json!({"ok":false,"error":"Not found."})).map(|_| false),
+    }
+}
+
+/// Ops that open a native dialog, Finder or a terminal window would take over the owner's
+/// screen, so the headless host refuses them; the UI harness stubs their answers instead.
+fn blocked(op: &str, payload: &Value) -> Option<String> {
+    let dialog = matches!(
+        op,
+        "workspace.pick"
+            | "file.pick"
+            | "file.reveal"
+            | "quotas.pickDir"
+            | "insights.importUsage"
+            | "insights.importClaude"
+            | "desktop.teamInvite"
+            | "desktop.teamJoin"
+            | "desktop.voiceTyping"
+    ) || (op == "insights.exportFile" && payload["path"].as_str().is_none_or(str::is_empty))
+        || (matches!(op, "session.create" | "session.reopen")
+            && (payload["openTerminal"] == true || payload["mode"] == "managed"));
+    dialog.then(|| format!("{op} opens a window or starts an agent; the E2E host refuses it."))
+}
+
+fn reply(stream: &mut TcpStream, status: u16, body: &Value) -> Result<(), String> {
+    let bytes = body.to_string();
+    let head = format!(
+        "HTTP/1.1 {status} OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+        bytes.len()
+    );
+    stream
+        .write_all(head.as_bytes())
+        .and_then(|_| stream.write_all(bytes.as_bytes()))
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dialogs_and_agent_launches_never_reach_the_backend() {
+        for op in ["workspace.pick", "file.pick", "file.reveal", "quotas.pickDir", "desktop.teamInvite"] {
+            assert!(blocked(op, &json!({})).is_some(), "{op}");
+        }
+        assert!(blocked("insights.exportFile", &json!({})).is_some());
+        assert!(blocked("insights.exportFile", &json!({"path": "/tmp/x.md"})).is_none());
+        assert!(blocked("session.create", &json!({"mode": "managed"})).is_some());
+        assert!(blocked("session.create", &json!({"mode": "linked", "openTerminal": true})).is_some());
+        assert!(blocked("session.create", &json!({"mode": "linked"})).is_none());
+        assert!(blocked("desktop.spaceOnboard", &json!({})).is_none());
+    }
+}

@@ -1,0 +1,315 @@
+// The real ui/ in headless Chrome, wired to device A's real backend: window.__TAURI__.core.invoke
+// forwards `dispatch(op, payload)` to century-e2e-host over a same-origin /__invoke shim, and
+// `century-changed` events come from polling the host's change counter. Ops that would open a
+// native dialog are answered by the shim (e.g. workspace.pick -> a temp folder). Every op the UI
+// sends is recorded; an "Unknown ... operation/action" answer or a console error fails the run.
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { extname, join, resolve, sep } from "node:path";
+import { launch } from "../visual/cdp.mjs";
+import { repoRoot, waitFor } from "./lib.mjs";
+
+const UI = join(repoRoot, "ui");
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
+  ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".ico": "image/x-icon" };
+
+function serve(device) {
+  const server = createServer(async (req, res) => {
+    try {
+      if (req.method === "POST" && req.url === "/__invoke") {
+        let body = "";
+        for await (const chunk of req) body += chunk;
+        const up = await fetch(device.base + "/invoke", { method: "POST", headers: { "content-type": "application/json" }, body });
+        res.writeHead(200, { "content-type": "application/json" });
+        return res.end(await up.text());
+      }
+      if (req.url === "/__changes") {
+        const up = await fetch(device.base + "/changes");
+        res.writeHead(200, { "content-type": "application/json" });
+        return res.end(await up.text());
+      }
+      const path = resolve(UI, "." + decodeURIComponent(new URL(req.url, "http://x").pathname.replace(/\/$/, "/index.html")));
+      if (!path.startsWith(UI + sep)) throw new Error("outside ui/");
+      res.writeHead(200, { "content-type": TYPES[extname(path)] || "application/octet-stream" });
+      res.end(readFileSync(path));
+    } catch {
+      res.writeHead(404);
+      res.end();
+    }
+  });
+  return new Promise((r) => server.listen(0, "127.0.0.1", () => r(server)));
+}
+
+const bridge = (pickDir) => `(() => {
+  const calls = [];
+  window.__e2e = { calls };
+  // Native dialogs: answered here so the host never opens a window on the owner's screen.
+  const DIALOGS = {
+    "workspace.pick": () => ${JSON.stringify(pickDir)},
+    "file.pick": () => null, "quotas.pickDir": () => ({ path: null }),
+    "desktop.teamInvite": () => false, "desktop.teamJoin": () => false, "desktop.voiceTyping": () => true,
+  };
+  async function invoke(cmd, args) {
+    if (cmd !== "dispatch") throw "Unknown Tauri command " + cmd;
+    const { op, payload } = args || {};
+    const row = { op, payload, ok: true };
+    calls.push(row);
+    if (DIALOGS[op]) return DIALOGS[op](payload);
+    const res = await fetch("/__invoke", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op, payload: payload ?? {} }) });
+    const answer = await res.json();
+    if (!answer.ok) { row.ok = false; row.error = answer.error; throw answer.error; }
+    return answer.value;
+  }
+  const listeners = [];
+  let seen = -1;
+  setInterval(async () => {
+    try {
+      const { changes } = await (await fetch("/__changes")).json();
+      if (seen >= 0 && changes !== seen) listeners.forEach((cb) => cb({ payload: null }));
+      seen = changes;
+    } catch {}
+  }, 400);
+  const win = { setTheme: async () => {}, isFullscreen: async () => false, isMaximized: async () => false,
+    onResized: async () => () => {}, minimize: async () => {}, close: async () => {}, toggleMaximize: async () => {},
+    startDragging: async () => {} };
+  window.__TAURI__ = {
+    core: { invoke },
+    event: { listen: async (name, cb) => { if (name === "century-changed") listeners.push(cb); return () => {}; } },
+    window: { getCurrentWindow: () => win },
+  };
+})();`;
+
+export async function uiFlows({ A, B, work }) {
+  const s = {};
+  const steps = [];
+  const step = (name, run, opts = {}) => steps.push({ name: "ui: " + name, run, ...opts });
+  let browser, page, server;
+  const errors = [];
+  const ev = (expr) => page.evaluate(expr);
+  const q = JSON.stringify;
+  const until = (label, expr, timeout = 20_000) => waitFor(label, () => ev(expr), { timeout, every: 250 });
+  const click = async (sel) => {
+    await until(`${sel} to appear`, `!!document.querySelector(${q(sel)})`);
+    await ev(`document.querySelector(${q(sel)}).click()`);
+  };
+  const fill = (form, values) => ev(`(() => {
+    const f = document.querySelector(${q(form)});
+    if (!f) throw new Error("missing form " + ${q(form)});
+    for (const [k, v] of Object.entries(${q(values)})) {
+      const el = f.elements[k];
+      el.value = v;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    f.requestSubmit();
+  })()`);
+  const text = (sel) => ev(`document.querySelector(${q(sel)})?.innerText || ""`);
+  const spaceId = async () => (await A.invoke("desktop.spaceList")).spaces[0].id;
+  const detailB = async () => B.invoke("desktop.spaceDetail", { spaceId: await spaceId() });
+  const channelId = async (name) => (await A.invoke("desktop.spaceDetail", { spaceId: await spaceId() })).channels.find((c) => c.name === name).id;
+  const openChannel = async (name) => {
+    const id = await channelId(name);
+    await click(`.space-ch-btn[data-id="${id}"]`);
+    await until(`#${name} active`, `!!document.querySelector('.space-ch-btn.is-active[data-id="${id}"]')`);
+    return id;
+  };
+
+  step("loads against device A's real backend with no console errors", async () => {
+    server = await serve(A);
+    browser = await launch();
+    page = await browser.newPage();
+    await page.send("Runtime.enable");
+    await page.send("Log.enable");
+    await page.send("Page.enable");
+    page.on("Runtime.consoleAPICalled", (e) => {
+      if (["error", "warning"].includes(e.type)) errors.push(`console.${e.type}: ` + e.args.map((a) => a.value ?? a.description).join(" "));
+    });
+    page.on("Runtime.exceptionThrown", (e) => errors.push("exception: " + (e.exceptionDetails.exception?.description || e.exceptionDetails.text)));
+    page.on("Log.entryAdded", (e) => { if (e.entry.level === "error") errors.push("log: " + e.entry.text + " " + (e.entry.url || "")); });
+    const pickDir = join(work, "ui-picked-folder");
+    mkdirSync(pickDir, { recursive: true });
+    s.pickDir = pickDir;
+    await page.send("Page.addScriptToEvaluateOnNewDocument", { source: bridge(pickDir) });
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1360, height: 880, deviceScaleFactor: 1, mobile: false });
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${server.address().port}/index.html` });
+    await until("the Space pill", `!!document.querySelector('.server-pill[data-act="select-space"]')`, 30_000);
+  });
+
+  step("opens the Space and lists every channel from the relay", async () => {
+    await click('.server-pill[data-act="select-space"]');
+    await until("channel list", `document.querySelectorAll('.space-ch-btn').length >= 6`);
+    const names = await ev(`[...document.querySelectorAll('.space-ch-btn')].map((b) => b.innerText.trim())`);
+    for (const n of ["general", "dev", "task-board", "issues", "share-resources"]) {
+      assert.ok(names.some((x) => x.includes(n)), `#${n} in ${names.join(" | ")}`);
+    }
+  });
+
+  step("#general shows B's message; a post from the composer reaches device B", async () => {
+    await openChannel("general");
+    await until("B's message in the thread", `document.querySelector('#thread')?.innerText.includes("B here, pulling now.")`);
+    await fill('form[data-form="message"]', { body: "Posted from the real UI on A @Claude-B" });
+    await until("the post in A's thread", `document.querySelector('#thread')?.innerText.includes("Posted from the real UI on A")`);
+    const gB = (await B.invoke("snapshot")).tasks.find((t) => t.title === "#general · Launch Crew").id;
+    await waitFor("UI post on B", async () =>
+      (await B.invoke("task.thread", { taskId: gB })).find((m) => m.body === "Posted from the real UI on A @Claude-B"));
+  });
+
+  step("#general members drawer lists both devices and their agents (R7)", async () => {
+    await openChannel("general");
+    await click('#sheet [data-act="members-toggle"]');
+    await until("members drawer with B's agent", `(() => { const t = document.querySelector('#members-title')?.closest('aside, section, div')?.innerText || ""; return t.includes("Claude-B") && t.includes("E2E Mac B") && t.includes("Claude-A"); })()`);
+    await click('#sheet [data-act="members-toggle"]');
+  });
+
+  step("task board: a card created in the UI shows up on B", async () => {
+    await openChannel("task-board");
+    await until("existing card", `document.querySelector('#page')?.innerText.includes("Ship onboarding")`);
+    await click('#page [data-act="space-board-new"]');
+    await until("new card form", `!!document.querySelector('#page form[data-form="space-board-create"]')`);
+    await fill('#page form[data-form="space-board-create"]', { title: "Card from the UI" });
+    await until("card in the UI", `document.querySelector('#page')?.innerText.includes("Card from the UI")`);
+    const card = (await detailB()).boardCards.find((c) => c.title === "Card from the UI");
+    assert.ok(card, "B sees the card");
+  });
+
+  step("task board: Alt+Up reorders a card inside its column and B sees the order", async () => {
+    const sid = await spaceId();
+    const board = await channelId("task-board");
+    for (const title of ["Order X", "Order Y"]) {
+      await A.invoke("desktop.spaceBoardCreate", { spaceId: sid, channelId: board, title, body: "", stage: "open", assignee: "", author: "KJ" });
+    }
+    const openOrder = async () => (await detailB()).boardCards.filter((c) => c.stage === "open").map((c) => c.title);
+    assert.deepEqual((await openOrder()).slice(0, 2), ["Order Y", "Order X"]);
+    await click('#page [data-act="refresh-space"]');
+    const x = (await detailB()).boardCards.find((c) => c.title === "Order X").id;
+    await until("Order X on the board", `!!document.querySelector('#page .bd-card[data-id="${x}"]')`);
+    await ev(`document.querySelector('#page .bd-card[data-id="${x}"]').focus()`);
+    await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 38, modifiers: 1 });
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 38, modifiers: 1 });
+    await waitFor("new order on B", async () => (await openOrder()).slice(0, 2).join() === "Order X,Order Y");
+  });
+
+  step("issues: report an issue and change its status from the UI; B sees both", async () => {
+    await openChannel("issues");
+    await click('#page [data-act="space-issue-new"]');
+    await fill('#modal form[data-form="space-issue-create"]', { title: "Issue from the UI", priority: "urgent" });
+    await until("issue in the UI", `document.querySelector('#page')?.innerText.includes("Issue from the UI")`);
+    const issue = (await detailB()).issues.find((i) => i.title === "Issue from the UI");
+    assert.equal(issue?.priority, "urgent");
+    await click(`#page [data-act="space-issue-select"][data-id="${issue.id}"]`);
+    await until("issue detail", `!!document.querySelector('select[data-change="space-issue-status"][data-issue="${issue.id}"]')`);
+    await ev(`(() => { const el = document.querySelector('select[data-change="space-issue-status"][data-issue="${issue.id}"]');
+      el.value = "investigating"; el.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    await waitFor("status on B", async () => (await detailB()).issues.find((i) => i.id === issue.id).status === "investigating");
+  });
+
+  step("share-resources: a file saved in the UI lands on disk on A and syncs to B", async () => {
+    await openChannel("share-resources");
+    await fill('#page form[data-form="space-file-new"]', { folder: "docs", name: "from-ui.md" });
+    await until("editor for the new file", `document.querySelector('#page form[data-form="space-file-save"]')?.elements.relPath.value === "docs/from-ui.md"`);
+    await fill('#page form[data-form="space-file-save"]', { content: "# Written in the UI\n" });
+    await until("saved notice", `document.querySelector('#notice')?.innerText.includes("Saved & synced docs/from-ui.md")`);
+    const local = (await A.invoke("desktop.spaceDetail", { spaceId: await spaceId() })).local.localWsPath;
+    assert.equal(readFileSync(join(local, "docs/from-ui.md"), "utf8"), "# Written in the UI\n");
+    await click('#page [data-act="space-sync-resources"]');
+    await until("sync notice", `!!document.querySelector('#notice:not([hidden])')`);
+    const sync = await B.invoke("desktop.spaceSyncResources", { spaceId: await spaceId() });
+    assert.ok(sync.files.includes("docs/from-ui.md"), JSON.stringify(sync));
+  });
+
+  step("share-resources: a conflict on A is resolved from the diff with Use theirs", async () => {
+    const local = (await A.invoke("desktop.spaceDetail", { spaceId: await spaceId() })).local.localWsPath;
+    const path = join(local, "docs/from-ui.md");
+    writeFileSync(path, "# Edited on A only\n");
+    await B.invoke("desktop.spaceFileSave", { spaceId: await spaceId(), relPath: "docs/from-ui.md", content: "# B's newer version\n", updatedBy: "B" });
+    await click('#page [data-act="space-sync-resources"]');
+    await until("conflict marker", `!!document.querySelector('#page .sx-file .sx-cdot')`);
+    await click('#page [data-act="select-space-file"][data-id="docs/from-ui.md"]');
+    await click('#page [data-act="space-conflict-diff"][data-id="docs/from-ui.md"]');
+    await until("diff with both versions", `document.querySelector('#page')?.innerText.includes("Edited on A only") && document.querySelector('#page')?.innerText.includes("B's newer version")`);
+    await click('#page [data-act="space-resolve"][data-keep="theirs"]');
+    await click('#modal [data-act="confirm-space-resolve"]');
+    await waitFor("A's file replaced", async () => readFileSync(path, "utf8") === "# B's newer version\n");
+    const again = await A.invoke("desktop.spaceSyncResources", { spaceId: await spaceId() });
+    assert.deepEqual(again.conflicts, []);
+  });
+
+  step("add channel dialog creates #qa; a duplicate shows the relay's error", async () => {
+    await click('#space-rail [data-act="open-space-add-channel"]');
+    await fill('#modal form[data-form="space-add-channel"]', { name: "qa", topic: "QA runs" });
+    await until("#qa in the rail", `[...document.querySelectorAll('.space-ch-btn')].some((b) => b.innerText.includes("qa"))`);
+    assert.ok((await detailB()).channels.some((c) => c.name === "qa"));
+    await click('#space-rail [data-act="open-space-add-channel"]');
+    await fill('#modal form[data-form="space-add-channel"]', { name: "QA" });
+    await until("duplicate error", `/already exists/.test(document.querySelector('#modal-error:not([hidden])')?.innerText || document.querySelector('#notice')?.innerText || "")`);
+    await ev(`document.querySelector('#modal [data-act="close-modal"]')?.click()`);
+    assert.equal((await detailB()).channels.filter((c) => c.name === "qa").length, 1);
+  });
+
+  step("joins the new #qa from its join form with a local agent", async () => {
+    const qa = await openChannel("qa");
+    await until("join form", `!!document.querySelector('#page form[data-form="space-join-channel"] select[name="sessionId"]')`);
+    const value = await ev(`[...document.querySelector('#page form[data-form="space-join-channel"] select').options].find((o) => o.text.startsWith("Claude-A"))?.value`);
+    assert.ok(value, "Claude-A is offered");
+    await fill('#page form[data-form="space-join-channel"]', { sessionId: value });
+    await until("joined notice", `document.querySelector('#notice')?.innerText.includes("Joined channel")`);
+    const detail = await A.invoke("desktop.spaceDetail", { spaceId: await spaceId() });
+    const bound = detail.localChannels.find((c) => c.channelId === qa);
+    assert.ok(bound, "A has a local #qa card");
+    const members = await A.invoke("task.members", { taskId: bound.localTaskId });
+    assert.ok(members.some((m) => m.id === value));
+  });
+
+  step("onboarding dialog: all four steps render; Browse fills the picked folder", async () => {
+    await click('[data-act="open-space-onboard"]');
+    await until("onboarding stepper", `!!document.querySelector('#modal [data-dialog="space-onboard"] .so-stepper')`);
+    await click('#modal [data-act="so-path-mode"][data-id="custom"]');
+    await click('#modal [data-act="so-pick-base"]');
+    await until("picked folder in the dialog", `document.querySelector('#modal [data-so-input="customBase"]')?.value === ${q(s.pickDir)}`);
+    for (const n of [2, 3, 4]) {
+      await click(`#modal [data-act="so-step"][data-id="${n}"]`);
+      await until(`step ${n}`, `!!document.querySelector('#modal .so-step-pill.is-active[data-id="${n}"]')`);
+    }
+    await ev(`document.querySelector('#modal [data-act="close-modal"]')?.click()`);
+  });
+
+  step("creates a Space and onboards it entirely from the UI (board skill installed)", async () => {
+    await click('.server-pill[data-act="open-space-create"]');
+    await until("create form", `!!document.querySelector('#modal form[data-form="space-create"], #page form[data-form="space-create"]')`);
+    await fill('#modal form[data-form="space-create"]', { name: "UI Crew" });
+    await until("onboarding opens for the new Space", `!!document.querySelector('#modal [data-dialog="space-onboard"] .so-stepper')`);
+    for (const n of [2, 3, 4]) await click(`#modal [data-act="so-step"][data-id="${n}"]`);
+    // A linked Claude agent: a Codex default would be a managed run the harness must not start.
+    await click('#modal [data-act="so-provider"][data-id="Claude"]');
+    await until("Claude picked", `!!document.querySelector('#modal [data-act="so-provider"][data-id="Claude"][aria-checked="true"]')`);
+    await click('#modal [data-act="so-submit"]');
+    await until("onboarding done notice", `document.querySelector('#notice')?.innerText.includes("Workspace created at")`, 40_000);
+    const space = (await A.invoke("desktop.spaceList")).spaces.find((x) => x.name === "UI Crew");
+    const detail = await A.invoke("desktop.spaceDetail", { spaceId: space.id });
+    const ws = detail.local.localWsPath;
+    assert.ok(ws.endsWith("ui-crew-ws"), ws);
+    for (const f of ["docs/SETUP.md", "rules/AGENTS.md", ".claude/skills/century-board/SKILL.md", ".agents/skills/century-board/SKILL.md"]) {
+      assert.ok(readFileSync(join(ws, f), "utf8").length > 0, f);
+    }
+    assert.equal(detail.localChannels.length, 2, "both chat channels joined");
+    const agent = (await A.invoke("snapshot")).sessions.find((x) => x.workspaceId === detail.local.workspaceId && !x.roomPeer);
+    assert.equal(agent?.provider, "Claude");
+    assert.equal(agent?.mode, "linked");
+  });
+
+  step("every op the UI sent exists in the backend, and the console stayed clean", async () => {
+    const calls = await ev(`window.__e2e.calls.map(({ op, ok, error }) => ({ op, ok, error }))`);
+    const unknown = calls.filter((c) => /Unknown (desktop action|space operation)/.test(c.error || ""));
+    assert.deepEqual(unknown, [], "UI called ops the backend does not handle");
+    s.calls = calls;
+    assert.deepEqual(errors, [], "console errors");
+  });
+
+  step("teardown", async () => {
+    await page?.close().catch(() => {});
+    await browser?.close();
+    server?.close();
+  });
+  return steps;
+}

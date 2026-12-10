@@ -1,0 +1,341 @@
+// Real-use flows on two Century devices sharing one local relay. Each step drives the same
+// ops the UI calls (`invoke("desktop.*" | "task.*" | ...)`) and checks what the relay, the
+// device's own board and files on disk, and the *other* device see.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { targetDir, waitFor } from "./lib.mjs";
+
+const boardBin = join(targetDir, "debug", process.platform === "win32" ? "century-board.exe" : "century-board");
+
+/** The scripted agent: what a Claude/Codex session does through the century-board skill. */
+export function agentCli(device, sessionId, args) {
+  const out = execFileSync(boardBin, args, {
+    env: { ...process.env, HOME: device.home, CENTURY_BOARD_DB: device.db, CENTURY_SESSION_ID: sessionId },
+    encoding: "utf8",
+    timeout: 15_000,
+  });
+  return out.trim() ? JSON.parse(out) : null;
+}
+
+
+export function flows({ relay, A, B, startExtra }) {
+  const s = {}; // shared state between steps
+  const thread = (dev, taskId) => dev.invoke("task.thread", { taskId });
+  const detail = (dev) => dev.invoke("desktop.spaceDetail", { spaceId: s.spaceId });
+  const ch = (name) => s.channels.find((c) => c.name === name);
+  const bodies = (rows) => rows.map((m) => m.body);
+
+  return [
+    ["relay: a wrong secret is refused, the right one connects both devices", async () => {
+      await A.invoke("desktop.teamRelayConfig", { url: relay.url, secret: "not-the-secret", verify: true });
+      await assert.rejects(A.invoke("desktop.spaceList"), /Invalid relay access secret/);
+      await assert.rejects(
+        A.invoke("desktop.teamRelayConfig", { url: "http://127.0.0.1:1", secret: relay.secret, verify: true }),
+        /https/i,
+      );
+      for (const dev of [A, B]) {
+        const res = await dev.invoke("desktop.teamRelayConfig", { url: relay.url, secret: relay.secret, verify: true });
+        assert.equal(res.hasSecret, true);
+        assert.equal(res.health.service, "century-relay");
+        assert.deepEqual(await dev.invoke("desktop.spaceList"), { spaces: [] });
+      }
+      const snap = await A.invoke("snapshot");
+      assert.equal(snap.relayConfig?.url ?? snap.relay?.url ?? relay.url, relay.url);
+    }],
+
+    ["space: A creates a Space; B lists it with the default channels", async () => {
+      const res = await A.invoke("desktop.spaceCreate", { name: "Launch Crew", wsFolderName: "", description: "" });
+      s.spaceId = res.space.id;
+      assert.equal(res.space.wsFolderName, "launch-crew-ws");
+      assert.deepEqual(res.channels.map((c) => `${c.kind}:${c.name}`),
+        ["chat:general", "chat:dev-macos-win", "board:task-board", "issues:issues", "resources:share-resources"]);
+      const list = await B.invoke("desktop.spaceList");
+      assert.deepEqual(list.spaces.map((x) => x.name), ["Launch Crew"]);
+      assert.equal(list.spaces[0].channelCount, 5);
+    }],
+
+    ["channels: A adds #dev; B sees it; a second #dev is refused", async () => {
+      const res = await A.invoke("desktop.spaceCreateChannel", { spaceId: s.spaceId, name: "dev", kind: "chat", topic: "Dev talk" });
+      assert.equal(res.channel.name, "dev");
+      assert.ok(res.channel.roomId, "a chat channel gets a relay room");
+      await assert.rejects(
+        B.invoke("desktop.spaceCreateChannel", { spaceId: s.spaceId, name: "Dev", kind: "chat", topic: "" }),
+        /already exists/,
+      );
+      const d = await detail(B);
+      s.channels = d.channels;
+      assert.deepEqual(d.channels.filter((c) => c.name === "dev").map((c) => c.topic), ["Dev talk"]);
+      assert.equal(d.channels.length, 6);
+    }],
+
+    ["onboarding A: workspace folders, starter docs, secrets, clean agent, all chat channels joined", async () => {
+      const defaults = await A.invoke("desktop.spaceDefaults");
+      assert.equal(defaults.deviceName, A.name);
+      assert.ok(defaults.defaultBase.startsWith(A.root), "default workspaces live in the device's data dir");
+      const tools = await A.invoke("desktop.spaceCheckTools");
+      assert.ok(tools.tools.find((t) => t.name === "node")?.ok);
+      const res = await A.invoke("desktop.spaceOnboard", {
+        spaceId: s.spaceId, pathMode: "default", customBase: "", wsFolderName: "launch-crew-ws",
+        folders: ["repos", "docs", "rules", "share-resources"], channelIds: s.channels.filter((c) => c.kind === "chat").map((c) => c.id),
+        credMode: "local", secrets: { OPENAI_API_KEY: "sk-e2e-not-real" }, agentMode: "clean",
+        provider: "Claude", agentName: "Claude-A", existingSessionId: "", autoBrief: true,
+      });
+      s.onA = res;
+      assert.equal(res.localWsPath, join(defaults.defaultBase, "launch-crew-ws"));
+      for (const dir of ["repos", "docs", "rules", "share-resources"]) assert.ok(statSync(join(res.localWsPath, dir)).isDirectory(), dir);
+      for (const file of ["docs/SETUP.md", "rules/AGENTS.md", "rules/SKILLS.md"]) {
+        assert.ok(res.createdFiles.includes(file), file);
+        assert.match(readFileSync(join(res.localWsPath, file), "utf8"), /Launch Crew|century|agent/i);
+      }
+      assert.deepEqual(res.channels.map((c) => c.name).sort(), ["dev", "dev-macos-win", "general"]);
+      // What the UI does right after (ui/app.js): install the board skill into the new workspace.
+      await A.invoke("board.installSkill", { workspaceId: res.workspaceId });
+      assert.ok(existsSync(join(res.localWsPath, ".claude/skills/century-board/SKILL.md")));
+      const snap = await A.invoke("snapshot");
+      const ws = snap.workspaces.find((w) => w.id === res.workspaceId);
+      // The workspace row keeps the canonical folder (/private/var/... on macOS temp dirs).
+      assert.equal(ws?.path, realpathSync(res.localWsPath), JSON.stringify(snap.workspaces));
+      const agent = snap.sessions.find((x) => x.id === res.sessionId);
+      assert.equal(agent.name, "Claude-A");
+      const general = ch("general");
+      s.gA = res.channels.find((c) => c.channelId === general.id).localTaskId;
+      assert.match(bodies(await thread(A, s.gA)).join("\n"), /Pinned Space Brief/);
+      const d = await detail(A);
+      assert.equal(d.local.localWsPath, res.localWsPath);
+      assert.deepEqual(d.secretKeys, ["OPENAI_API_KEY"]);
+      assert.equal(d.localChannels.length, 3);
+    }],
+
+    ["onboarding A again is idempotent (same workspace and channel cards)", async () => {
+      const again = await A.invoke("desktop.spaceOnboard", {
+        spaceId: s.spaceId, pathMode: "default", wsFolderName: "launch-crew-ws", credMode: "local",
+        agentMode: "existing", existingSessionId: s.onA.sessionId, provider: "Claude", autoBrief: true,
+      });
+      assert.equal(again.workspaceId, s.onA.workspaceId);
+      assert.deepEqual(again.channels.map((c) => c.localTaskId).sort(), s.onA.channels.map((c) => c.localTaskId).sort());
+      const snap = await A.invoke("snapshot");
+      assert.equal(snap.workspaces.filter((w) => w.name === "Launch Crew").length, 1);
+      assert.equal(snap.tasks.filter((t) => t.title === "#general · Launch Crew").length, 1);
+      // Re-running must not post the pinned brief twice.
+      assert.equal(bodies(await thread(A, s.gA)).filter((b) => b.startsWith("Pinned Space Brief")).length, 1);
+    }],
+
+    ["onboarding B with #general (custom path, own agent session)", async () => {
+      const general = ch("general");
+      const custom = join(B.root, "custom-base");
+      s.onB = await B.invoke("desktop.spaceOnboard", {
+        spaceId: s.spaceId, pathMode: "custom", customBase: custom, wsFolderName: "crew-b-ws",
+        channelIds: [general.id], credMode: "local", agentMode: "clean", provider: "Claude", agentName: "Claude-B", autoBrief: true,
+      });
+      assert.equal(s.onB.localWsPath, join(custom, "crew-b-ws"));
+      s.gB = s.onB.channels.find((c) => c.channelId === general.id).localTaskId;
+      assert.ok(existsSync(join(s.onB.localWsPath, "docs/SETUP.md")));
+      assert.ok(existsSync(join(s.onB.localWsPath, "repos")));
+    }],
+
+    ["presence: both devices are online in the Space with their agents", async () => {
+      for (const dev of [A, B]) await dev.invoke("desktop.spaceHeartbeat", { spaceId: s.spaceId });
+      const d = await detail(B);
+      const byName = Object.fromEntries(d.devices.map((x) => [x.deviceName, x]));
+      assert.ok(byName[A.name]?.online && byName[B.name]?.online, JSON.stringify(d.devices));
+      assert.ok(byName[A.name].agents.some((a) => a.name === "Claude-A"));
+      assert.ok(byName[B.name].agents.some((a) => a.name === "Claude-B"));
+      assert.equal(byName[B.name].wsPath, s.onB.localWsPath);
+      const list = await A.invoke("desktop.spaceList");
+      assert.equal(list.spaces[0].onlineDevices, 2);
+    }],
+
+    ["chat: a post in #general on A reaches B, and B's reply reaches A", async () => {
+      await A.invoke("message.post", { taskId: s.gA, body: "Morning from A. Build is green.", kind: "note" });
+      const got = await waitFor("A's post on B", async () =>
+        (await thread(B, s.gB)).find((m) => m.body === "Morning from A. Build is green."));
+      assert.equal(got.author, `You · ${A.name}`);
+      await B.invoke("message.post", { taskId: s.gB, body: "B here, pulling now.", kind: "note" });
+      const back = await waitFor("B's reply on A", async () =>
+        (await thread(A, s.gA)).find((m) => m.body === "B here, pulling now."));
+      assert.equal(back.author, `You · ${B.name}`);
+    }],
+
+    ["members: each device mirrors the other's agent in #general", async () => {
+      const onA = await waitFor("Claude-B on A", async () =>
+        (await A.invoke("task.members", { taskId: s.gA })).find((m) => m.name === "Claude-B"));
+      assert.equal(onA.id, s.onB.sessionId, "the proxy keeps the remote session id");
+      const snapA = await A.invoke("snapshot");
+      assert.equal(snapA.sessions.find((x) => x.id === s.onB.sessionId)?.roomPeer?.device, B.name);
+      const onB = (await B.invoke("task.members", { taskId: s.gB })).find((m) => m.name === "Claude-A");
+      assert.equal(onB?.id, s.onA.sessionId);
+    }],
+
+    ["mentions: @Claude-B from A lands in B's agent inbox; the agent answers A's agent", async () => {
+      await A.invoke("message.post", { taskId: s.gA, body: "@Claude-B can you run the Windows build?", kind: "note" });
+      const inbox = await waitFor("mention in Claude-B's inbox", async () =>
+        (await B.invoke("session.inbox", { sessionId: s.onB.sessionId })).find((m) => m.body.startsWith("@Claude-B can you run")));
+      assert.equal(inbox.taskId, s.gB);
+      // B's agent (scripted century-board session) answers, then asks A's agent directly.
+      agentCli(B, s.onB.sessionId, ["post", s.gB, "--kind", "result", "--body", "Windows build passed on B."]);
+      agentCli(B, s.onB.sessionId, ["post", s.gB, "--kind", "question", "--to", s.onA.sessionId, "--body", "@Claude-A which commit did you test?"]);
+      const result = await waitFor("agent result on A", async () =>
+        (await thread(A, s.gA)).find((m) => m.body === "Windows build passed on B."));
+      assert.equal(result.sessionId, s.onB.sessionId);
+      assert.match(result.author, /Claude-B/);
+      const question = await waitFor("direct question in Claude-A's inbox", async () =>
+        (await A.invoke("session.inbox", { sessionId: s.onA.sessionId })).find((m) => m.body === "@Claude-A which commit did you test?"));
+      assert.equal(question.recipientId, s.onA.sessionId);
+      // A's agent replies through its own board; B's agent sees the reply.
+      agentCli(A, s.onA.sessionId, ["reply", question.id, "--body", "Commit abc123."]);
+      await waitFor("reply on B", async () => (await thread(B, s.gB)).find((m) => m.body === "Commit abc123."));
+    }],
+
+    ["agent session: a new linked session on A joins #dev", async () => {
+      const dev = ch("dev");
+      const session = await A.invoke("session.create", {
+        workspaceId: s.onA.workspaceId, provider: "Claude", mode: "linked", name: "Claude-Dev", locator: "E2E terminal",
+      });
+      const joined = await A.invoke("desktop.spaceJoinChannel", { spaceId: s.spaceId, channelId: dev.id, sessionId: session.id });
+      assert.equal(joined.channelId, dev.id);
+      const members = await A.invoke("task.members", { taskId: joined.localTaskId });
+      assert.ok(members.some((m) => m.id === session.id), "Claude-Dev is a member of #dev");
+      assert.equal(joined.localTaskId, s.onA.channels.find((c) => c.channelId === dev.id).localTaskId, "reuses the #dev card");
+      // The agent reads its joined channels through the board CLI.
+      const mine = agentCli(A, session.id, ["joined"]);
+      assert.ok(JSON.stringify(mine).includes(joined.localTaskId));
+      s.devA = joined.localTaskId;
+    }],
+
+    ["agent session: B's agent joins #dev too (same remote member in two rooms)", async () => {
+      const dev = ch("dev");
+      const joined = await B.invoke("desktop.spaceJoinChannel", { spaceId: s.spaceId, channelId: dev.id, sessionId: s.onB.sessionId });
+      await A.invoke("message.post", { taskId: s.devA, body: "dev room check", kind: "note" });
+      await waitFor("#dev post on B", async () => (await thread(B, joined.localTaskId)).find((m) => m.body === "dev room check"));
+    }],
+
+    ["task board: A creates a card, B moves it, A sees the move", async () => {
+      const board = ch("task-board");
+      const created = await A.invoke("desktop.spaceBoardCreate", {
+        spaceId: s.spaceId, channelId: board.id, title: "Ship onboarding", body: "Both OSes", stage: "open", assignee: "Claude-B", author: "KJ",
+      });
+      const card = created.card || created;
+      assert.ok(card.id);
+      const onB = (await detail(B)).boardCards.find((c) => c.id === card.id);
+      assert.equal(onB.title, "Ship onboarding");
+      assert.equal(onB.stage, "open");
+      await B.invoke("desktop.spaceBoardUpdate", { spaceId: s.spaceId, cardId: card.id, stage: "in_progress" });
+      assert.equal((await detail(A)).boardCards.find((c) => c.id === card.id).stage, "in_progress");
+
+    }],
+
+    ["task board: an unknown stage is refused, not silently ignored", async () => {
+      const card = (await detail(A)).boardCards.find((c) => c.title === "Ship onboarding");
+      await assert.rejects(B.invoke("desktop.spaceBoardUpdate", { spaceId: s.spaceId, cardId: card.id, stage: "nope" }));
+      assert.equal((await detail(A)).boardCards.find((c) => c.id === card.id).stage, "in_progress");
+    }],
+
+    ["local board: task.move {before} keeps the dropped order", async () => {
+      const ws = s.onA.workspaceId;
+      const stage = (await A.invoke("snapshot")).projectStages.find((x) => x.workspaceId === ws).stage;
+      const make = (title) => A.invoke("task.create", { workspaceId: ws, title, goal: "", stage });
+      const t1 = await make("order 1");
+      const t2 = await make("order 2");
+      const t3 = await make("order 3");
+      // New cards go on top: 3, 2, 1. Drop card 1 above card 2 -> 3, 1, 2.
+      await A.invoke("task.move", { taskId: t1.id, stage, before: t2.id });
+      const ids = [t1.id, t2.id, t3.id];
+      const rows = (await A.invoke("snapshot")).tasks.filter((t) => ids.includes(t.id));
+      assert.ok(rows.every((t) => typeof t.rank === "number"), "cards carry a rank");
+      const order = rows.sort((a, b) => b.rank - a.rank).map((t) => t.title);
+      assert.deepEqual(order, ["order 3", "order 1", "order 2"]);
+    }],
+
+    ["issues: B files an issue, A resolves it, B sees the status", async () => {
+      const issues = ch("issues");
+      const created = await B.invoke("desktop.spaceIssueCreate", {
+        spaceId: s.spaceId, channelId: issues.id, title: "Caption overlaps search", body: "Repro at 1040x720", priority: "high", assignee: "", author: "KJ",
+      });
+      const issue = created.issue || created;
+      const onA = (await detail(A)).issues.find((i) => i.id === issue.id);
+      assert.equal(onA.title, "Caption overlaps search");
+      assert.equal(onA.priority, "high");
+      assert.equal(onA.device, B.name, "the issue records the reporting device");
+      await A.invoke("desktop.spaceIssueUpdate", { spaceId: s.spaceId, issueId: issue.id, status: "fixed" });
+      assert.equal((await detail(B)).issues.find((i) => i.id === issue.id).status, "fixed");
+      await assert.rejects(A.invoke("desktop.spaceIssueUpdate", { spaceId: s.spaceId, issueId: issue.id, status: "resolved" }), /Unknown issue status/);
+    }],
+
+    ["resources: a doc saved on A syncs to B; a file saved on B syncs to A", async () => {
+      await A.invoke("desktop.spaceFileSave", { spaceId: s.spaceId, relPath: "docs/api.md", content: "# API v1\n", updatedBy: "KJ" });
+      assert.equal(readFileSync(join(s.onA.localWsPath, "docs/api.md"), "utf8"), "# API v1\n");
+      const syncB = await B.invoke("desktop.spaceSyncResources", { spaceId: s.spaceId });
+      assert.ok(syncB.files.includes("docs/api.md"), JSON.stringify(syncB));
+      assert.equal(readFileSync(join(s.onB.localWsPath, "docs/api.md"), "utf8"), "# API v1\n");
+      await B.invoke("desktop.spaceFileSave", { spaceId: s.spaceId, relPath: "share-resources/qa/win.md", content: "QA notes\n", updatedBy: "B" });
+      const syncA = await A.invoke("desktop.spaceSyncResources", { spaceId: s.spaceId });
+      assert.ok(syncA.files.includes("share-resources/qa/win.md"));
+      assert.equal(readFileSync(join(s.onA.localWsPath, "share-resources/qa/win.md"), "utf8"), "QA notes\n");
+      assert.equal((await B.invoke("desktop.spaceSyncResources", { spaceId: s.spaceId })).files.length, 0, "a second sync writes nothing");
+      await assert.rejects(A.invoke("desktop.spaceFileSave", { spaceId: s.spaceId, relPath: "repos/x.md", content: "x" }), /docs\/, rules\/ or share-resources/);
+      await assert.rejects(A.invoke("desktop.spaceFileSave", { spaceId: s.spaceId, relPath: "docs/../../x.md", content: "x" }));
+    }],
+
+    ["resources: a local edit on B survives a remote update and is reported as a conflict", async () => {
+      const path = join(s.onB.localWsPath, "docs/api.md");
+      writeFileSync(path, "# API v1\nB's local notes\n");
+      await A.invoke("desktop.spaceFileSave", { spaceId: s.spaceId, relPath: "docs/api.md", content: "# API v2\n", updatedBy: "KJ" });
+      const res = await B.invoke("desktop.spaceSyncResources", { spaceId: s.spaceId });
+      assert.ok(JSON.stringify(res.conflicts).includes("docs/api.md"), JSON.stringify(res));
+      assert.equal(readFileSync(path, "utf8"), "# API v1\nB's local notes\n", "the local edit is kept");
+      s.conflictPath = path;
+    }],
+
+    ["resources: B resolves one conflict with theirs and another with mine", async () => {
+      const conflict = await B.invoke("desktop.spaceSyncConflict", { spaceId: s.spaceId, relPath: "docs/api.md" });
+      const both = JSON.stringify(conflict);
+      assert.match(both, /API v2/);
+      assert.match(both, /B's local notes/);
+      await B.invoke("desktop.spaceSyncResolve", { spaceId: s.spaceId, relPath: "docs/api.md", keep: "theirs" });
+      assert.equal(readFileSync(s.conflictPath, "utf8"), "# API v2\n");
+      // Mine: B's edit becomes the new Space version and reaches A.
+      const notes = join(s.onB.localWsPath, "share-resources/qa/win.md");
+      writeFileSync(notes, "QA notes from B\n");
+      await A.invoke("desktop.spaceFileSave", { spaceId: s.spaceId, relPath: "share-resources/qa/win.md", content: "QA notes from A\n" });
+      const sync = await B.invoke("desktop.spaceSyncResources", { spaceId: s.spaceId });
+      assert.ok(JSON.stringify(sync.conflicts).includes("share-resources/qa/win.md"), JSON.stringify(sync));
+      await B.invoke("desktop.spaceSyncResolve", { spaceId: s.spaceId, relPath: "share-resources/qa/win.md", keep: "mine" });
+      await A.invoke("desktop.spaceSyncResources", { spaceId: s.spaceId });
+      assert.equal(readFileSync(join(s.onA.localWsPath, "share-resources/qa/win.md"), "utf8"), "QA notes from B\n");
+      const again = await B.invoke("desktop.spaceSyncResources", { spaceId: s.spaceId });
+      assert.deepEqual(again.conflicts, [], "nothing left to resolve");
+      await assert.rejects(B.invoke("desktop.spaceSyncResolve", { spaceId: s.spaceId, relPath: "docs/api.md", keep: "both" }), /mine or theirs/);
+    }],
+
+    ["onboarding C with every chat channel (a device joins a multi-channel Space with members)", async () => {
+      const C = await startExtra("E2E Mac C");
+      await C.invoke("desktop.teamRelayConfig", { url: relay.url, secret: relay.secret, verify: true });
+      const res = await C.invoke("desktop.spaceOnboard", {
+        spaceId: s.spaceId, pathMode: "default", wsFolderName: "launch-crew-ws", credMode: "local",
+        agentMode: "clean", provider: "Claude", agentName: "Claude-C", autoBrief: true,
+      });
+      assert.equal(res.channels.length, 3);
+    }],
+
+    ["members: the channel member list shows both devices' agents", async () => {
+      const res = await A.invoke("desktop.spaceChannelMembers", { spaceId: s.spaceId, channelId: ch("general").id });
+      const byName = Object.fromEntries(res.devices.map((d) => [d.deviceName, d]));
+      assert.equal(res.channel.name, "general");
+      assert.equal(byName[A.name]?.isThisDevice, true);
+      assert.equal(byName[B.name]?.isThisDevice, false);
+      const agent = (dev, name) => byName[dev.name]?.agents.find((x) => x.name === name);
+      assert.equal(agent(A, "Claude-A")?.inChannel, true, JSON.stringify(res.devices));
+      assert.equal(agent(B, "Claude-B")?.inChannel, true, JSON.stringify(res.devices));
+      assert.equal(agent(A, "Claude-A").id, s.onA.sessionId);
+      assert.equal(byName[B.name].workspace?.path, s.onB.localWsPath);
+    }],
+
+    ["leaving: Claude-B leaves #general on B (runs last)", async () => {
+      await B.invoke("task.participate", { taskId: s.gB, sessionId: s.onB.sessionId, joined: false });
+      const members = await B.invoke("task.members", { taskId: s.gB });
+      assert.ok(!members.some((m) => m.id === s.onB.sessionId));
+    }, { last: true }],
+  ].map(([name, run, opts = {}]) => ({ name, run, ...opts, state: s }));
+}
