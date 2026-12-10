@@ -7,6 +7,7 @@
 // grouping) are exported for tests/resources-conflicts.mjs.
 import { esc, icon, avatar, ago, time } from "./visuals.js";
 import { markdown } from "./reader.js";
+import { issueMineToggle, mineIssues, issueAssignee, issueWork } from "./agent-work.js";
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "");
 
@@ -46,11 +47,11 @@ function whenLabel(ts) {
 // ---------------------------------------------------------------- Issues
 
 export const ISSUE_STATUSES = [
-  ["open", "Open"], ["investigating", "Investigating"], ["fixed", "Fixed"], ["closed", "Closed"],
+  ["open", "Open"], ["investigating", "Investigating"], ["in_progress", "In progress"], ["fixed", "Fixed"], ["closed", "Closed"],
 ];
 export const ISSUE_PRIORITIES = [["urgent", "Urgent"], ["high", "High"], ["medium", "Medium"], ["low", "Low"]];
 const TH_LABELS = {
-  open: "เปิดอยู่", investigating: "กำลังตรวจสอบ", fixed: "แก้แล้ว", closed: "ปิดแล้ว",
+  open: "เปิดอยู่", investigating: "กำลังตรวจสอบ", in_progress: "กำลังทำ", fixed: "แก้แล้ว", closed: "ปิดแล้ว",
   urgent: "ด่วนมาก", high: "สูง", medium: "ปานกลาง", low: "ต่ำ",
 };
 const label = (id, en) => (TH && TH_LABELS[id] ? TH_LABELS[id] : en);
@@ -65,7 +66,7 @@ export function statusRing(status, size = 14) {
   const st = ISSUE_STATUSES.some(([id]) => id === status) ? status : "open";
   return `<svg class="sx-ring" data-status="${st}" width="${size}" height="${size}" viewBox="0 0 14 14" aria-hidden="true">` +
     `<circle cx="7" cy="7" r="5.75" fill="none" stroke="currentColor" stroke-width="1.5"/>` +
-    (st === "investigating" ? '<path d="M7 1.25a5.75 5.75 0 0 1 0 11.5z" fill="currentColor"/>' : "") +
+    (st === "investigating" || st === "in_progress" ? '<path d="M7 1.25a5.75 5.75 0 0 1 0 11.5z" fill="currentColor"/>' : "") +
     (st === "fixed" || st === "closed" ? '<circle cx="7" cy="7" r="5.75" fill="currentColor"/>' : "") + "</svg>";
 }
 
@@ -77,7 +78,7 @@ export function priorityMark(priority) {
   return `<svg class="sx-prio" data-priority="${esc(priority || "medium")}" width="14" height="13" viewBox="0 0 14 13" aria-hidden="true">${bar(0, 5)}${bar(1, 8)}${bar(2, 11)}</svg>`;
 }
 
-export const ISSUE_FILTERS = { active: ["open", "investigating"], fixed: ["fixed"], all: ["open", "investigating", "fixed", "closed"] };
+export const ISSUE_FILTERS = { active: ["open", "investigating", "in_progress"], fixed: ["fixed"], all: ["open", "investigating", "in_progress", "fixed", "closed"] };
 
 /** Issues grouped by status (in status order), filtered and sorted. */
 export function groupIssues(issues, filter = "active", sort = "priority") {
@@ -108,7 +109,9 @@ const deviceGlyph = () => icon("monitor", 13);
 export function spaceIssues(s, detail, ch) {
   setLang(s);
   const sp = detail.space;
-  const issues = detail.issues || [];
+  // "Mine" (agent-work.js): issues assigned to this device or its agents.
+  const issues = mineIssues(s, detail, detail.issues || []);
+  const mineCount = mineIssues({ ...s, awMine: true }, detail, detail.issues || []).length;
   const filter = ISSUE_FILTERS[s.issueFilter] ? s.issueFilter : "active";
   const sort = s.issueSort === "newest" ? "newest" : "priority";
   const groups = groupIssues(issues, filter, sort);
@@ -143,12 +146,12 @@ export function spaceIssues(s, detail, ch) {
 
   return `<div class="sx sx-issues" data-open="${s.issueOpen ? "true" : "false"}">` +
     head("flag", ch.name || "issues", ch.topic || T("Report bugs and track cross-device fixes", "รายงานบั๊กและติดตามการแก้ข้าม Mac ↔ Windows"), actions) +
-    `<div class="sx-split"><section class="sx-ilist" aria-label="${T("Issues", "รายการ Issue")}"><div class="sx-toolbar">${seg}<span class="sx-spacer"></span>${sortBtn}</div>` +
+    `<div class="sx-split"><section class="sx-ilist" aria-label="${T("Issues", "รายการ Issue")}"><div class="sx-toolbar">${seg}${issueMineToggle(s, mineCount)}<span class="sx-spacer"></span>${sortBtn}</div>` +
     `<div class="sx-scroll space-issue-list" data-scroll="space-issues">${list}</div></section>` +
-    (selected ? issueDetail(sp, selected, agents) : "") + `</div></div>`;
+    (selected ? issueDetail(sp, selected, agents, s, detail) : "") + `</div></div>`;
 }
 
-function issueDetail(sp, iss, agents) {
+function issueDetail(sp, iss, agents, s, detail) {
   const select = (change, options, value, label) =>
     `<select data-change="${change}" data-space="${esc(sp.id)}" data-issue="${esc(iss.id)}" aria-label="${esc(label)}">` +
     options.map(([id, text]) => `<option value="${id}"${value === id ? " selected" : ""}>${text}</option>`).join("") + "</select>";
@@ -161,10 +164,11 @@ function issueDetail(sp, iss, agents) {
     `<div class="sx-idetail-top"><button type="button" class="sx-ghost sx-back" data-act="space-issue-close">${icon("arrow", 13)}<span>${T("Issues", "รายการ Issue")}</span></button><span class="mono sx-inum">#${esc(iss.number)}</span></div>` +
     `<h2>${esc(iss.title)}</h2>` +
     `<dl class="sx-props">` +
-    `<dt>${T("Status", "สถานะ")}</dt><dd class="sx-status-pick">${statusRing(iss.status)}${select("space-issue-status", statusOptions(), iss.status, T("Status", "สถานะ"))}</dd>` +
+    `<dt>${T("Status", "สถานะ")}</dt><dd class="sx-status-pick">${statusRing(iss.status)}${select("space-issue-status", statusOptions().filter(([id]) => id !== "in_progress" || detail?.issueWork || iss.status === id), iss.status, T("Status", "สถานะ"))}</dd>` +
     `<dt>${T("Priority", "ความสำคัญ")}</dt><dd class="sx-status-pick">${priorityMark(iss.priority)}${select("space-issue-priority", priorityOptions(), iss.priority || "medium", T("Priority", "ความสำคัญ"))}</dd>` +
-    `<dt>${T("Assignee", "ผู้รับผิดชอบ")}</dt><dd>${iss.assignee ? `${whoMark(iss.assignee, agents)}<span>${esc(iss.assignee)}</span>` : `<span class="muted">${T("Unassigned", "ยังไม่มีผู้รับผิดชอบ")}</span>`}</dd>` +
+    `<dt>${T("Assignee", "ผู้รับผิดชอบ")}</dt><dd>${issueAssignee(s, detail, iss)}</dd>` +
     `<dt>${T("Reported", "แจ้งจาก")}</dt><dd>${reported ? esc(reported) : `<span class="muted">${T("Unknown", "ไม่ทราบ")}</span>`}</dd></dl>` +
+    issueWork(s, detail, iss) +
     `<h3>${T("Repro", "ขั้นตอนทำซ้ำ")}</h3>${iss.body ? `<div class="sx-repro space-card-body">${esc(iss.body)}</div>` : `<p class="sx-note">${T("No repro steps yet.", "ยังไม่มีขั้นตอนทำซ้ำ")}</p>`}` +
     `<h3>${T("Activity", "ความเคลื่อนไหว")}</h3><ul class="sx-activity">${activity}</ul></aside>`;
 }

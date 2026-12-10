@@ -1,0 +1,340 @@
+use super::*;
+use std::cell::RefCell;
+
+/// An in-memory SpaceHub for one Space: GET detail, POST board, PATCH issue / card. `work`
+/// selects a relay with issue work links (`issueWork`) or one deployed before them.
+struct FakeHub {
+    detail: RefCell<Value>,
+    calls: RefCell<Vec<String>>,
+    work: bool,
+}
+
+impl FakeHub {
+    fn new(work: bool) -> Self {
+        let mut detail = json!({
+            "space": {"id": "sp1", "name": "Launch Crew"},
+            "channels": [
+                {"id": "c-general", "name": "general", "kind": "chat"},
+                {"id": "c-dev", "name": "dev", "kind": "chat"},
+                {"id": "c-board", "name": "task-board", "kind": "board"},
+                {"id": "c-issues", "name": "issues", "kind": "issues"},
+            ],
+            "issues": [
+                {"id": "i1", "number": 1, "title": "Caption overlaps search", "body": "Repro at 1040x720", "status": "open",
+                 "priority": "high", "assignee": "", "device": "Mac B", "cardId": ""},
+                {"id": "i2", "number": 2, "title": "Old fixed bug", "body": "", "status": "fixed", "priority": "low",
+                 "assignee": "", "device": "", "cardId": ""},
+            ],
+            "boardCards": [{"id": "b0", "title": "Unrelated", "body": "", "stage": "open", "assignee": "", "issueId": ""}],
+            "devices": [],
+        });
+        if work {
+            detail["issueWork"] = json!(1);
+        } else {
+            for row in detail["issues"].as_array_mut().unwrap() {
+                row.as_object_mut().unwrap().remove("cardId");
+            }
+            for row in detail["boardCards"].as_array_mut().unwrap() {
+                row.as_object_mut().unwrap().remove("issueId");
+            }
+        }
+        Self { detail: RefCell::new(detail), calls: RefCell::default(), work }
+    }
+
+    fn call(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
+        self.calls.borrow_mut().push(format!("{method} {path}"));
+        let mut d = self.detail.borrow_mut();
+        let parts: Vec<&str> = path.trim_start_matches("/v1/spaces/sp1").split('/').filter(|s| !s.is_empty()).collect();
+        let body = body.cloned().unwrap_or(Value::Null);
+        match (method, parts.as_slice()) {
+            ("GET", []) => Ok(d.clone()),
+            ("POST", ["board"]) => {
+                let issue_id = body["issueId"].as_str().unwrap_or_default().to_owned();
+                if self.work && !issue_id.is_empty() {
+                    let linked = d["issues"].as_array().unwrap().iter().find(|i| i["id"] == issue_id.as_str()).map(|i| i["cardId"].clone());
+                    match linked {
+                        None => return Err("Issue not found.".into()),
+                        Some(Value::String(id)) if !id.is_empty() => {
+                            let card = d["boardCards"].as_array().unwrap().iter().find(|c| c["id"] == id.as_str()).cloned().unwrap();
+                            return Ok(json!({"card": card, "existing": true}));
+                        }
+                        _ => {}
+                    }
+                }
+                let id = format!("card-{}", d["boardCards"].as_array().unwrap().len());
+                let mut card = json!({"id": id, "title": body["title"], "body": body["body"], "stage": body["stage"],
+                    "assignee": body["assignee"], "channelId": body["channelId"]});
+                if self.work {
+                    card["issueId"] = json!(issue_id);
+                    for i in d["issues"].as_array_mut().unwrap() {
+                        if i["id"] == issue_id.as_str() {
+                            i["cardId"] = json!(id);
+                        }
+                    }
+                }
+                d["boardCards"].as_array_mut().unwrap().insert(0, card.clone());
+                Ok(json!({"card": card}))
+            }
+            ("PATCH", ["issues", id]) => {
+                if body["status"] == "in_progress" && !self.work {
+                    return Err("Unknown issue status. Use one of: open, investigating, fixed, closed.".into());
+                }
+                let row = d["issues"].as_array_mut().unwrap().iter_mut().find(|i| i["id"] == *id).ok_or("Issue not found.")?;
+                for (k, v) in body.as_object().unwrap() {
+                    row[k] = v.clone();
+                }
+                Ok(json!({"ok": true}))
+            }
+            ("PATCH", ["board", id]) => {
+                let row = d["boardCards"].as_array_mut().unwrap().iter_mut().find(|c| c["id"] == *id).ok_or("Card not found.")?;
+                for (k, v) in body.as_object().unwrap() {
+                    row[k] = v.clone();
+                }
+                Ok(json!({"ok": true}))
+            }
+            _ => Err("Not found.".into()),
+        }
+    }
+
+    fn issue(&self, id: &str) -> Value {
+        self.detail.borrow()["issues"].as_array().unwrap().iter().find(|i| i["id"] == id).cloned().unwrap()
+    }
+
+    fn cards(&self) -> Vec<Value> {
+        self.detail.borrow()["boardCards"].as_array().unwrap().clone()
+    }
+}
+
+/// A device board with a Space workspace, #general joined by `Claude-B` (the agent) and a
+/// second session `Claude-Dev` that is in no channel.
+struct Device {
+    _dir: tempfile::TempDir,
+    store: Store,
+    agent: String,
+    lonely: String,
+    general: String,
+}
+
+fn device() -> Device {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("board.db")).unwrap();
+    let folder = dir.path().join("launch-crew-ws");
+    std::fs::create_dir_all(&folder).unwrap();
+    let ws = store.apply("workspace.create", json!({"name": "Launch Crew", "path": folder})).unwrap();
+    let ws_id = ws["id"].as_str().unwrap().to_owned();
+    let session = |name: &str| {
+        store
+            .apply("session.create", json!({"workspaceId": ws_id, "provider": "Claude", "mode": "linked", "name": name, "locator": "test"}))
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let agent = session("Claude-B");
+    let lonely = session("Claude-Dev");
+    let general = store.apply("task.create", json!({"workspaceId": ws_id, "title": "#general · Launch Crew"})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    store.apply("task.participate", json!({"taskId": general, "sessionId": agent, "joined": true})).unwrap();
+    store
+        .team("space-bind-save", &json!({"spaceId": "sp1", "slug": "launch-crew", "name": "Launch Crew", "workspaceId": ws_id, "localWsPath": folder}))
+        .unwrap();
+    store
+        .team("space-channel-bind", &json!({"spaceId": "sp1", "channelId": "c-general", "localTaskId": general, "roomId": "room-1"}))
+        .unwrap();
+    Device { _dir: dir, store, agent, lonely, general }
+}
+
+fn with<T>(hub: &FakeHub, dev: &Device, f: impl FnOnce(&Ctx) -> T) -> T {
+    let relay = |m: &str, p: &str, b: Option<&Value>| hub.call(m, p, b);
+    let cx = Ctx { store: &dev.store, relay: &relay };
+    f(&cx)
+}
+
+fn args(list: &[&str]) -> Vec<String> {
+    list.iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn issues_resolve_by_id_number_and_hash_and_links_are_found_either_way() {
+    let hub = FakeHub::new(true);
+    let detail = hub.detail.borrow().clone();
+    assert_eq!(find_issue(&detail, "i1").unwrap()["number"], 1);
+    assert_eq!(find_issue(&detail, "2").unwrap()["id"], "i2");
+    assert_eq!(find_issue(&detail, "#2").unwrap()["id"], "i2");
+    assert!(find_issue(&detail, "#9").is_err());
+    let issue = json!({"id": "i1", "number": 1, "cardId": ""});
+    let by_issue = json!({"boardCards": [{"id": "x", "issueId": "i1", "body": ""}]});
+    assert_eq!(linked_card(&by_issue, &issue).unwrap()["id"], "x");
+    let by_card = json!({"boardCards": [{"id": "y", "body": ""}]});
+    assert_eq!(linked_card(&by_card, &json!({"id": "i1", "number": 1, "cardId": "y"})).unwrap()["id"], "y");
+    // An older relay keeps no link: the card body's first line names the issue.
+    let by_marker = json!({"boardCards": [{"id": "z", "body": "From issue #1\n\nRepro"}, {"id": "w", "body": "From issue #12"}]});
+    assert_eq!(linked_card(&by_marker, &issue).unwrap()["id"], "z");
+    assert!(linked_card(&json!({"boardCards": [{"id": "q", "body": "see From issue #1"}]}), &issue).is_none());
+    // A card linked to another issue is not taken over by a marker.
+    let other = json!({"boardCards": [{"id": "v", "issueId": "i7", "body": "From issue #1"}]});
+    assert!(linked_card(&other, &issue).is_none());
+    assert_eq!(working_status(&json!({"issueWork": 1})), "in_progress");
+    assert_eq!(working_status(&json!({})), "investigating");
+}
+
+#[test]
+fn start_work_links_a_card_once_and_moves_the_issue_to_in_progress() {
+    for work in [true, false] {
+        let hub = FakeHub::new(work);
+        let dev = device();
+        let res = with(&hub, &dev, |cx| start_work(cx, &json!({"spaceId": "sp1", "issueId": "i1", "author": "KJ"}))).unwrap();
+        assert_eq!(res["created"], true);
+        let card = &res["card"];
+        assert_eq!(card["stage"], "in_progress");
+        assert_eq!(card["channelId"], "c-board");
+        assert!(card["body"].as_str().unwrap().starts_with("From issue #1\n\nRepro at 1040x720"), "{card}");
+        assert_eq!(hub.issue("i1")["status"], if work { "in_progress" } else { "investigating" });
+        if work {
+            assert_eq!(hub.issue("i1")["cardId"], card["id"]);
+        }
+        // Again: the same card, no second one.
+        let again = with(&hub, &dev, |cx| start_work(cx, &json!({"spaceId": "sp1", "issueId": "1"}))).unwrap();
+        assert_eq!(again["created"], false);
+        assert_eq!(again["card"]["id"], card["id"]);
+        assert_eq!(hub.cards().len(), 2);
+        assert!(with(&hub, &dev, |cx| start_work(cx, &json!({"spaceId": "sp1", "issueId": "../x"}))).is_err());
+    }
+}
+
+#[test]
+fn assign_to_agent_delivers_the_brief_to_its_inbox_and_puts_the_issue_on_the_board() {
+    let hub = FakeHub::new(true);
+    let dev = device();
+    let before = dev.store.apply("session.inbox", json!({"sessionId": dev.agent})).unwrap();
+    assert_eq!(before.as_array().unwrap().len(), 0);
+    let res = with(&hub, &dev, |cx| {
+        assign(cx, &json!({"spaceId": "sp1", "issueId": "i1", "agentId": dev.agent, "assignee": "Claude-B"}))
+    })
+    .unwrap();
+    assert_eq!(res["delivered"]["taskId"], dev.general);
+    assert_eq!(res["delivered"]["channel"], "general");
+    assert_eq!(res["issue"]["assignee"], "Claude-B");
+    assert_eq!(res["issue"]["status"], "in_progress");
+    assert_eq!(res["issue"]["card"]["stage"], "in_progress");
+    assert_eq!(hub.issue("i1")["assignee"], "Claude-B");
+    let card = hub.cards().into_iter().find(|c| c["issueId"] == "i1").unwrap();
+    assert_eq!(card["assignee"], "Claude-B");
+    let inbox = dev.store.apply("session.inbox", json!({"sessionId": dev.agent})).unwrap();
+    let brief = &inbox.as_array().unwrap()[0];
+    assert_eq!(brief["kind"], "question");
+    assert_eq!(brief["recipientId"], dev.agent.as_str());
+    let body = brief["body"].as_str().unwrap();
+    assert!(body.starts_with("@Claude-B Issue #1 is yours: Caption overlaps search"), "{body}");
+    assert!(body.contains("Repro at 1040x720") && body.contains("century-board issue-claim 1"), "{body}");
+    assert!(body.contains("Card on #task-board: Caption overlaps search (in progress)"), "{body}");
+
+    // An agent in no shared channel cannot get the brief: nothing changes.
+    let err = with(&hub, &dev, |cx| {
+        assign(cx, &json!({"spaceId": "sp1", "issueId": "i2", "agentId": dev.lonely, "assignee": "Claude-Dev"}))
+    })
+    .unwrap_err();
+    assert!(err.contains("not in a channel"), "{err}");
+    assert_eq!(hub.issue("i2")["assignee"], "");
+
+    // A person (no agent id): the assignee text only, on the issue and its card.
+    let res = with(&hub, &dev, |cx| assign(cx, &json!({"spaceId": "sp1", "issueId": "i1", "assignee": "KJ"}))).unwrap();
+    assert!(res["delivered"].is_null());
+    assert_eq!(hub.issue("i1")["assignee"], "KJ");
+    assert_eq!(hub.cards().into_iter().find(|c| c["issueId"] == "i1").unwrap()["assignee"], "KJ");
+    assert_eq!(dev.store.apply("session.inbox", json!({"sessionId": dev.agent})).unwrap().as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn assign_on_an_older_relay_uses_investigating_and_the_body_marker() {
+    let hub = FakeHub::new(false);
+    let dev = device();
+    let res = with(&hub, &dev, |cx| {
+        assign(cx, &json!({"spaceId": "sp1", "issueId": "i1", "agentId": dev.agent, "assignee": "Claude-B"}))
+    })
+    .unwrap();
+    assert_eq!(hub.issue("i1")["status"], "investigating");
+    assert!(res["card"]["body"].as_str().unwrap().starts_with("From issue #1"));
+    assert!(!hub.calls.borrow().iter().any(|c| c.contains("in_progress")));
+}
+
+#[test]
+fn agent_claims_moves_and_closes_an_issue_through_the_board_cli() {
+    let hub = FakeHub::new(true);
+    let dev = device();
+    let me = Some(dev.agent.as_str());
+    let list = with(&hub, &dev, |cx| agent_op(cx, "issues", &[], me)).unwrap();
+    assert_eq!(list["space"]["id"], "sp1");
+    assert_eq!(list["you"], "Claude-B");
+    assert_eq!(list["issues"].as_array().unwrap().len(), 1, "fixed issues need --all");
+    assert_eq!(with(&hub, &dev, |cx| agent_op(cx, "issues", &args(&["--all"]), me)).unwrap()["issues"].as_array().unwrap().len(), 2);
+
+    let claimed = with(&hub, &dev, |cx| agent_op(cx, "issue-claim", &args(&["#1"]), me)).unwrap();
+    assert_eq!(claimed["claimedBy"], "Claude-B");
+    assert_eq!(claimed["issue"]["status"], "in_progress");
+    assert_eq!(claimed["issue"]["assignee"], "Claude-B");
+    assert_eq!(claimed["issue"]["card"]["stage"], "in_progress");
+    let mine = with(&hub, &dev, |cx| agent_op(cx, "issues", &[], me)).unwrap();
+    assert_eq!(mine["issues"][0]["yours"], true);
+
+    let bad = with(&hub, &dev, |cx| agent_op(cx, "issue-move", &args(&["1", "shipped"]), me)).unwrap_err();
+    assert!(bad.contains("open, in_progress, review or done"), "{bad}");
+    let none = with(&hub, &dev, |cx| agent_op(cx, "issue-move", &args(&["2", "done"]), me)).unwrap_err();
+    assert!(none.contains("issue-claim 2"), "{none}");
+
+    let moved = with(&hub, &dev, |cx| agent_op(cx, "issue-move", &args(&["1", "done"]), me)).unwrap();
+    assert_eq!(moved["issue"]["card"]["stage"], "done");
+    assert_eq!(moved["issue"]["closable"], true, "a done card leaves the issue to the owner");
+    assert_eq!(hub.issue("i1")["status"], "in_progress");
+    assert!(moved["next"].as_str().unwrap().contains("issue-close 1"));
+
+    let refused = with(&hub, &dev, |cx| agent_op(cx, "issue-close", &args(&["1", "--status", "open"]), me)).unwrap_err();
+    assert!(refused.contains("fixed"), "{refused}");
+    let closed = with(&hub, &dev, |cx| agent_op(cx, "issue-close", &args(&["1"]), me)).unwrap();
+    assert_eq!(closed["issue"]["status"], "fixed");
+    assert_eq!(closed["issue"]["closable"], false);
+    assert_eq!(hub.issue("i1")["status"], "fixed");
+
+    // Identity and arguments.
+    assert!(with(&hub, &dev, |cx| agent_op(cx, "issues", &[], None)).unwrap_err().contains("CENTURY_SESSION_ID"));
+    assert!(with(&hub, &dev, |cx| agent_op(cx, "issue-claim", &[], me)).unwrap_err().contains("Usage"));
+    assert!(with(&hub, &dev, |cx| agent_op(cx, "issue-claim", &args(&["1", "--space", "../x"]), me)).is_err());
+    assert!(with(&hub, &dev, |cx| agent_op(cx, "issues", &args(&["--bogus"]), me)).is_err());
+}
+
+#[test]
+fn claim_on_an_issue_someone_started_reuses_its_card() {
+    let hub = FakeHub::new(true);
+    let dev = device();
+    with(&hub, &dev, |cx| start_work(cx, &json!({"spaceId": "sp1", "issueId": "i1"}))).unwrap();
+    let card = hub.cards().into_iter().find(|c| c["issueId"] == "i1").unwrap();
+    hub.call("PATCH", &format!("/v1/spaces/sp1/board/{}", card["id"].as_str().unwrap()), Some(&json!({"stage": "open"}))).unwrap();
+    let claimed = with(&hub, &dev, |cx| agent_op(cx, "issue-claim", &args(&["1"]), Some(&dev.agent))).unwrap();
+    assert_eq!(claimed["issue"]["card"]["id"], card["id"]);
+    assert_eq!(claimed["issue"]["card"]["stage"], "in_progress", "an Open card moves when work starts");
+    assert_eq!(hub.cards().len(), 2);
+}
+
+#[test]
+fn pickers_merge_members_with_reachability_and_this_devices_sessions() {
+    let members = json!({"source": "relay", "devices": [
+        {"deviceName": "Mac A", "isThisDevice": true, "online": true, "agents": [{"id": "a1", "name": "Claude-A", "provider": "Claude"}]},
+        {"deviceName": "Mac B", "isThisDevice": false, "online": true, "agents": [
+            {"id": "b1", "name": "Claude-B", "provider": "Claude"}, {"id": "b2", "name": "Codex-B", "provider": "Codex"}, {"id": "b1", "name": "dupe"}]},
+    ]});
+    let rosters = [json!({"members": [{"id": "a1"}, {"id": "b1"}]})];
+    let device = json!({"deviceName": "Mac A", "agents": [{"id": "a1", "name": "Claude-A"}, {"id": "a9", "name": "Pi-A", "provider": "Pi"}]});
+    let out = merge_agents(&members, &rosters, &device);
+    let rows = out["agents"].as_array().unwrap();
+    let names: Vec<&str> = rows.iter().map(|a| a["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Claude-A", "Claude-B", "Codex-B", "Pi-A"]);
+    let get = |n: &str| rows.iter().find(|a| a["name"] == n).unwrap();
+    assert_eq!(get("Claude-B")["reachable"], true);
+    assert_eq!(get("Claude-B")["device"], "Mac B");
+    assert_eq!(get("Codex-B")["reachable"], false);
+    assert_eq!(get("Pi-A")["isThisDevice"], true);
+    assert_eq!(out["thisDevice"], "Mac A");
+    assert_eq!(out["devices"].as_array().unwrap().len(), 2);
+}

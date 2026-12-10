@@ -11,6 +11,7 @@
 import { attentionItems, sessionAttention } from "./portfolio.js";
 import { ago, avatar, esc, icon, sessionMark, sessionSignal, stageDistribution, stageLegend, stageTone } from "./visuals.js";
 import { stageRing } from "./sidebar.js";
+import { askButton, cardAssignee, cardIssueChips, cardNotes, mineCards } from "./agent-work.js";
 import { STAGE_LABELS, adjacentStage, beforeAt, boardOrder, createMoves, dropStage, hasOrder, landingIndex, passedThreshold, pointerIndex, reorderStep, restoreBefore, stageForKey, stageLabel, withPlacement } from "./board-dnd.js";
 
 const SPACE_STAGES = ["open", "in_progress", "review", "done"];
@@ -194,7 +195,7 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
     const count = posts.get(c.id) || 0;
     return `<article class="work-card task-card bd-card${needsOwner.has(c.id) ? " needs-owner" : ""}${mark ? " " + mark : ""}${placeholder}" ${cardAttrs(model, c, c.title + ", " + label(c.stage))}${mark === "updating" ? ' aria-busy="true"' : ""}>` +
       `<div class="board-card-core"><div class="board-card-head"><button type="button" class="board-card-title" data-act="task" data-id="${esc(c.id)}">${esc(c.title)}</button>` +
-      `<button type="button" class="board-card-brief bd-icon" data-act="copy-task-brief" data-id="${esc(c.id)}" title="${esc("Copy agent brief & board commands for " + c.title)}" aria-label="Copy brief">${icon("copy", 13)}</button></div>` +
+      `${askButton(c.id)}<button type="button" class="board-card-brief bd-icon" data-act="copy-task-brief" data-id="${esc(c.id)}" title="${esc("Copy agent brief & board commands for " + c.title)}" aria-label="Copy brief">${icon("copy", 13)}</button></div>` +
       `${c.goal ? `<p class="board-goal">${esc(c.goal)}</p>` : ""}` +
       `${ask.length ? '<div class="board-requests">' + ask.map(requestPreview).join("") + "</div>" : ""}` +
       `${exchangePreview(exchanges.get(c.id), names) || update}</div>` +
@@ -210,7 +211,7 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
       `<button type="button" class="board-list-row" data-act="task" data-id="${esc(c.id)}"><span class="bd-lglyph${needs ? " is-needs" : ""}">${icon(needs ? "shield" : "chat", 14)}</span><span class="bd-lt">${esc(c.title)}</span>${c.goal ? `<span class="bd-lm">${esc(c.goal)}</span>` : ""}</button>` +
       `${first ? `<button type="button" class="bd-lneeds${needs ? "" : " delegated"}" data-act="${first.kind === "approval" ? "request" : first.kind === "terminal" ? "open-session-terminal" : "input"}" data-id="${esc(first.row.id)}">${esc(requestLabel(first))}</button>` : ""}` +
       `${members.length ? memberStrip(members, c.id, attention) : ""}<span class="bd-tag">${esc(label(c.stage))}</span>` +
-      `<button type="button" class="board-card-brief bd-icon" data-act="copy-task-brief" data-id="${esc(c.id)}" title="${esc("Copy agent brief & board commands for " + c.title)}" aria-label="Copy brief">${icon("copy", 13)}</button></article>`;
+      `${askButton(c.id)}<button type="button" class="board-card-brief bd-icon" data-act="copy-task-brief" data-id="${esc(c.id)}" title="${esc("Copy agent brief & board commands for " + c.title)}" aria-label="Copy brief">${icon("copy", 13)}</button></article>`;
   }
   const menuItems = [
     canInstallSkill ? `<button type="button" role="menuitem" data-act="install-board-skill" data-id="${esc(project.id)}" title="Install century-board SKILL.md into .agents/skills and .claude/skills">${icon("terminal", 14)}<span>Install board skill</span></button>` : "",
@@ -259,8 +260,10 @@ export function spaceBoard(s, detail, ch) {
   const list = s.boardLayout === "list", filter = s.spaceBoardFilter || "all";
   const agents = new Map();
   for (const device of detail.devices || []) for (const agent of device.agents || []) if (agent?.name) agents.set(String(agent.name).toLowerCase(), agent.provider);
-  // The Space board has no Needs you or question data yet (R8); the filters are there and stay empty.
-  const visible = filter === "all" ? cards : [];
+  // The Space board has no Needs you or question data yet (R8); those filters stay empty.
+  // "Mine" (agent-work.js): cards assigned to this device or its agents.
+  const mine = mineCards(s, detail, cards);
+  const visible = filter === "all" ? cards : filter === "mine" ? mine : [];
   const moves = s.boardMoves;
   const totals = new Map();
   for (const c of cards) totals.set(c.stage, (totals.get(c.stage) || 0) + 1);
@@ -274,15 +277,15 @@ export function spaceBoard(s, detail, ch) {
     const when = c.updatedAt ? ago(c.updatedAt) : "";
     return `<article class="work-card space-card bd-card${mark ? " " + mark : ""}${placeholder}" ${cardAttrs(model, c, c.title + ", " + label(c.stage))}${mark === "updating" ? ' aria-busy="true"' : ""}>` +
       `<div class="board-card-core"><div class="board-card-head"><span class="board-card-title">${esc(c.title)}</span></div>` +
-      `${c.body ? `<p class="board-goal">${esc(c.body)}</p>` : ""}</div>` +
-      `<div class="bd-foot"><span class="bd-assignee">${who ? assigneeMark(who, agents) + `<strong>${esc(who)}</strong>` : `${icon("plus", 12)}<span>${T("Unassigned", "ยังไม่มีผู้รับผิดชอบ")}</span>`}</span>` +
+      `${cardIssueChips(s, detail, c)}${cardNotes(c) ? `<p class="board-goal">${esc(cardNotes(c))}</p>` : ""}</div>` +
+      `<div class="bd-foot">${cardAssignee(s, detail, c, who ? assigneeMark(who, agents) : "")}` +
       `<span class="bd-foot-r">${when ? `<span>${esc(when)}</span>` : ""}</span></div></article>`;
   }
   function row(c) {
     const mark = moves?.mark(c.id) || "";
     return `<article class="work-card list-card bd-lrow${mark ? " " + mark : ""}" ${cardAttrs(model, c, c.title + ", " + label(c.stage))}>` +
-      `<span class="board-list-row"><span class="bd-lglyph">${icon("board", 14)}</span><span class="bd-lt">${esc(c.title)}</span>${c.body ? `<span class="bd-lm">${esc(c.body)}</span>` : ""}</span>` +
-      `<span class="bd-assignee">${c.assignee ? assigneeMark(c.assignee, agents) + `<strong>${esc(c.assignee)}</strong>` : `<span>${T("Unassigned", "ยังไม่มีผู้รับผิดชอบ")}</span>`}</span><span class="bd-tag">${esc(label(c.stage))}</span></article>`;
+      `<span class="board-list-row"><span class="bd-lglyph">${icon("board", 14)}</span><span class="bd-lt">${esc(c.title)}</span>${cardNotes(c) ? `<span class="bd-lm">${esc(cardNotes(c))}</span>` : ""}</span>` +
+      `${cardIssueChips(s, detail, c)}${cardAssignee(s, detail, c, c.assignee ? assigneeMark(c.assignee, agents) : "")}<span class="bd-tag">${esc(label(c.stage))}</span></article>`;
   }
   const composing = typeof s.spaceBoardNew === "string";
   const composer = composing ? `<form class="space-inline-form bd-composer" data-form="space-board-create" data-space="${esc(sp.id)}" data-channel="${esc(ch.id)}" aria-label="${T("New card", "การ์ดใหม่")}">
@@ -299,11 +302,11 @@ export function spaceBoard(s, detail, ch) {
     topic: ch.topic || T(`Shared board for ${sp.name} · synced across devices`, "Task Board กลางซิงก์ข้ามทุกเครื่องผ่าน Cloudflare SpaceHub"),
     actions: iconButton("refresh", "refresh-space", T("Refresh", "รีเฟรช")) +
       `<button type="button" class="button primary bd-new" data-act="space-board-new" data-bd-new>${icon("plus", 14)}${T("New card", "การ์ดใหม่")}<kbd>${modKey()}⇧N</kbd></button>`,
-    filters: [["all", T("All", "ทั้งหมด"), cards.length], ["needs", T("Needs you", "รอคุณ"), 0], ["questions", T("Open questions", "คำถามค้าง"), 0]],
+    filters: [["all", T("All", "ทั้งหมด"), cards.length], ["mine", T("Mine", "ของฉัน"), mine.length], ["needs", T("Needs you", "รอคุณ"), 0], ["questions", T("Open questions", "คำถามค้าง"), 0]],
     meter: cards.length ? `<figure class="board-meter" title="${T("Cards by stage", "การ์ดตามสถานะ")}"><figcaption class="sr-only">${T("Cards by stage", "การ์ดตามสถานะ")}</figcaption>${stageDistribution(stages, totals)}<div class="portfolio-stages sr-only">${stageLegend(stages, totals)}</div></figure>` : "",
     card, row, composer,
-    filteredEmpty: emptyState(filter === "needs" ? T("No cards need your response", "ไม่มีการ์ดที่รอคุณ") : T("No open questions", "ไม่มีคำถามค้าง"),
-      T("This Space board does not track approvals or questions yet.", "บอร์ดของ Space นี้ยังไม่ติดตามการอนุมัติหรือคำถาม"),
+    filteredEmpty: emptyState(filter === "mine" ? T("Nothing assigned to you or your agents", "ยังไม่มีงานที่มอบให้คุณหรือ agent ของคุณ") : filter === "needs" ? T("No cards need your response", "ไม่มีการ์ดที่รอคุณ") : T("No open questions", "ไม่มีคำถามค้าง"),
+      filter === "mine" ? T("Assign a card or an issue to see it here.", "มอบหมายการ์ดหรือ Issue แล้วจะเห็นที่นี่") : T("This Space board does not track approvals or questions yet.", "บอร์ดของ Space นี้ยังไม่ติดตามการอนุมัติหรือคำถาม"),
       `<button type="button" class="button" data-act="board-filter" data-scope="space" data-filter="all">${T("Show all cards", "แสดงการ์ดทั้งหมด")}</button>`),
     noCards: emptyState(T("No cards yet", "ยังไม่มีการ์ด"), T("Cards on this board sync to every device in the Space.", "การ์ดบนบอร์ดนี้ซิงก์ไปทุกเครื่องใน Space"), `<button type="button" class="button" data-act="space-board-new">${icon("plus", 14)}${T("New card", "การ์ดใหม่")}</button>`),
   };

@@ -24,6 +24,10 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
         "desktop.spaceBoardUpdate" => board_update(team, p),
         "desktop.spaceSecretSet" => team.store().team("space-secret-set", p),
         "desktop.spaceHeartbeat" => heartbeat(team, p),
+        // Issue -> work (space_work.rs): Start work, Assign to agent, the agent picker.
+        "desktop.spaceIssueStart" | "desktop.spaceIssueAssign" | "desktop.spaceAgents" => {
+            crate::space_work::dispatch(team, op, p)
+        }
         "desktop.spaceChannelUpdate"
         | "desktop.spaceChannelDelete"
         | "desktop.spaceChannelOrder"

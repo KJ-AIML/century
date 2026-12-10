@@ -30,10 +30,20 @@ const HELP: &str = "Century local task board
   century-board team-invite TASK_ID
   century-board team-identity TASK_ID SESSION_ID
 
+Space issues (the Space this session's workspace is set up for, or --space SPACE_ID):
+  century-board issues [--all]
+  century-board issue-claim ISSUE
+  century-board issue-move ISSUE STAGE
+  century-board issue-close ISSUE [--status fixed|closed]
+
 New cards and moved cards go to the end of their column unless --top or --before is given.
 Omit --to to address the task participants. Replies return to the original asker.
 Use ask with --for you or the name of an external party to put a request on the project.
 Use the last inbox row's seq as --after, or 0 to start. Wait returns [] at timeout (default 30 seconds).
+ISSUE is the issue number (7 or #7) or its ID. issue-claim assigns the issue to you, moves it
+to in progress and puts it on #task-board (or moves its card out of Open). issue-move moves the
+issue's card: open, in_progress, review or done. A done card leaves the issue open for the owner
+to close; issue-close closes it yourself (fixed by default) and moves the card to done.
 The agent's identity comes from CENTURY_SESSION_ID or an explicit --session SESSION_ID.
 The board uses the desktop database. CENTURY_BOARD_DB can select an absolute database path.";
 
@@ -84,6 +94,9 @@ fn execute(args: Vec<String>) -> Result<(), String> {
             Value::Array(rows)
         }
         "card-add" | "move" => card_board(&store, op, &args[1..])?,
+        "issues" | "issue-claim" | "issue-move" | "issue-close" => {
+            century_app::space_work::agent_command(&db, op, &args[1..])?
+        }
         "thread" => store.apply("task.thread", json!({"taskId": one_id()?}))?,
         "context" => store.apply("task.context", json!({"taskId": one_id()?}))?,
         "members" => store.apply("task.members", json!({"taskId": one_id()?}))?,

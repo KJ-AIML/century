@@ -240,7 +240,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '' }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '' }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -280,6 +280,22 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     const MOVE_MODE = ${JSON.stringify(moveMode)}, DETAIL_MODE = ${JSON.stringify(detailMode)};
     // detailMode 'ordered': a relay that stores the board order (boardOrder + a rank per card).
     if (DETAIL_MODE === 'ordered') { DETAIL.boardOrder = 1; DETAIL.boardCards.forEach((c, i) => { c.rank = DETAIL.boardCards.length - i; }); }
+    // Hand work to agents (agent-work.js), workMode 'linked': a relay with issue work links; #12 is
+    // in progress with its card done (ready to close), the Relay card came from #12.
+    const WORK_MODE = ${JSON.stringify(workMode)};
+    if (WORK_MODE) {
+      DETAIL.issueWork = 1;
+      const i1 = DETAIL.issues.find((i) => i.id === 'i1'), b5 = DETAIL.boardCards.find((c) => c.id === 'b5');
+      Object.assign(i1, { status: 'in_progress', cardId: 'b5' });
+      Object.assign(b5, { title: i1.title, body: 'From issue #12\\n\\nKeep the Ctrl K hint clear of the caption buttons.', issueId: 'i1', assignee: 'Molt' });
+      DETAIL.issues.forEach((i) => { if (!i.cardId) i.cardId = ''; });
+      DETAIL.boardCards.forEach((c) => { if (!c.issueId) c.issueId = ''; });
+    }
+    const AGENTS = { thisDevice: 'KJ-MBP', source: 'relay', devices: [{ deviceName: 'KJ-MBP', isThisDevice: true, online: true }, { deviceName: 'KJ-WIN', isThisDevice: false, online: true }], agents: [
+      { id: 's1', name: 'Jackal', provider: 'Codex', device: 'KJ-MBP', isThisDevice: true, online: true, reachable: true },
+      { id: 'b3', name: 'Molt', provider: 'Claude', device: 'KJ-WIN', isThisDevice: false, online: true, reachable: true },
+      { id: 'b4', name: 'Loki', provider: 'Claude', device: 'KJ-WIN', isThisDevice: false, online: true, reachable: false },
+    ] };
     const IX = ${JSON.stringify(ix)}, INSIGHTS = ${JSON.stringify(insights)};
     // W2 channel management: chanMode '' (an older relay, nothing new shows), 'on' (edits, a
     // deleted post, two pins, an archived channel, #dev muted here), 'archived' (#general archived).
@@ -325,7 +341,17 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'desktop.spaceList': () => LIST,
       'desktop.spaceDetail': () => (DETAIL_MODE === 'hang' ? new Promise(() => {}) : DETAIL_MODE === 'fail' ? Promise.reject('Relay unreachable (timed out after 10 s).') : DETAIL),
       'task.move': (p) => move(SNAP.tasks, p.taskId, p.stage, p.before),
-      'desktop.spaceBoardUpdate': (p) => move(DETAIL.boardCards, p.cardId, p.stage, p.before),
+      'desktop.spaceBoardUpdate': (p) => (p.stage === undefined && p.assignee !== undefined
+        ? (Object.assign(DETAIL.boardCards.find((c) => c.id === p.cardId) || {}, { assignee: p.assignee }), { ok: true })
+        : move(DETAIL.boardCards, p.cardId, p.stage, p.before)),
+      'desktop.spaceAgents': () => AGENTS,
+      'desktop.spaceIssueStart': (p) => {
+        const i = DETAIL.issues.find((x) => x.id === p.issueId);
+        const card = { id: 'b-' + i.id, title: i.title, body: 'From issue #' + i.number, stage: 'in_progress', assignee: i.assignee, issueId: i.id, updatedAt: Date.now() };
+        DETAIL.boardCards.unshift(card); i.cardId = card.id; if (i.status === 'open') i.status = DETAIL.issueWork ? 'in_progress' : 'investigating';
+        return { card, created: true, issue: i };
+      },
+      'desktop.spaceIssueAssign': (p) => { const i = DETAIL.issues.find((x) => x.id === p.issueId); i.assignee = p.assignee; return { issue: i, delivered: p.agentId ? { channel: 'general' } : null }; },
       'desktop.spaceHeartbeat': () => ({ ok: true }),
       'desktop.spaceSyncResources': () => (RES_MODE ? SYNC : { localWsPath: '${ws.path}', syncedCount: 2, files: [], unchanged: [], conflicts: [], skipped: [] }),
       'desktop.spaceSyncConflict': (p) => (RES_MODE === 'conflict-fail' ? Promise.reject('Relay unreachable (timed out after 10 s).') : CONFLICTS[p.relPath] ? { relPath: p.relPath, ...CONFLICTS[p.relPath] } : Promise.reject('This file is not on this device or in the Space.')),
