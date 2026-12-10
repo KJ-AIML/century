@@ -635,6 +635,16 @@ export class SpaceHub extends DurableObject<Env> {
         ? payload.kind
         : "chat";
     const slug = slugify(rawName, "channel");
+    // One channel per name: a double submit or a second device must not create a twin #dev.
+    const taken = this.ctx.storage.sql
+      .exec("SELECT 1 FROM channels WHERE space_id = ? AND slug = ?", spaceId, slug)
+      .toArray()[0];
+    if (taken) {
+      return {
+        status: 409,
+        bodyJson: JSON.stringify({ error: `A channel named #${slug} already exists in this Space.` }),
+      };
+    }
     const category =
       typeof payload.category === "string" && payload.category.trim()
         ? clipped(payload.category.trim().toUpperCase(), 32)
@@ -875,6 +885,13 @@ export class SpaceHub extends DurableObject<Env> {
       .toArray()[0];
     if (!existing) {
       return { status: 404, bodyJson: JSON.stringify({ error: "Issue not found." }) };
+    }
+    // A value the relay does not know is refused, not silently ignored, so UI/relay drift shows.
+    if (payload.status !== undefined && !(typeof payload.status === "string" && ISSUE_STATUSES.has(payload.status))) {
+      return { status: 400, bodyJson: JSON.stringify({ error: `Unknown issue status. Use one of: ${[...ISSUE_STATUSES].join(", ")}.` }) };
+    }
+    if (payload.priority !== undefined && !(typeof payload.priority === "string" && ISSUE_PRIORITIES.has(payload.priority))) {
+      return { status: 400, bodyJson: JSON.stringify({ error: `Unknown issue priority. Use one of: ${[...ISSUE_PRIORITIES].join(", ")}.` }) };
     }
     const status =
       typeof payload.status === "string" && ISSUE_STATUSES.has(payload.status)
