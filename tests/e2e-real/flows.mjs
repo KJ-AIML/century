@@ -20,7 +20,7 @@ export function agentCli(device, sessionId, args) {
 }
 
 const PENDING_BACKEND = "loki/backend-fixes (Remote ID conflicts across a Space's channel rooms)";
-const PENDING_ORDER = "loki/board-order (task.move {before}, tasks.rank)";
+const PENDING_ORDER = "loki/board-order (task.move {before}, tasks.rank; its controller.rs task.move must also pick before/fromStage/position)";
 const PENDING_R6 = "loki/r6-issues-resources (desktop.spaceSyncConflict / spaceSyncResolve)";
 const PENDING_R7 = "loki/r7-members (desktop.spaceChannelMembers)";
 
@@ -238,12 +238,13 @@ export function flows({ relay, A, B, startExtra }) {
 
     ["local board: task.move {before} keeps the dropped order", async () => {
       const ws = s.onA.workspaceId;
-      const make = (title) => A.invoke("task.create", { workspaceId: ws, title, goal: "", stage: "todo" });
+      const stage = (await A.invoke("snapshot")).projectStages.find((x) => x.workspaceId === ws).stage;
+      const make = (title) => A.invoke("task.create", { workspaceId: ws, title, goal: "", stage });
       const t1 = await make("order 1");
       const t2 = await make("order 2");
       const t3 = await make("order 3");
       // New cards go on top: 3, 2, 1. Drop card 1 above card 2 -> 3, 1, 2.
-      await A.invoke("task.move", { taskId: t1.id, stage: "todo", before: t2.id });
+      await A.invoke("task.move", { taskId: t1.id, stage, before: t2.id });
       const ids = [t1.id, t2.id, t3.id];
       const rows = (await A.invoke("snapshot")).tasks.filter((t) => ids.includes(t.id));
       assert.ok(rows.every((t) => typeof t.rank === "number"), "cards carry a rank");
