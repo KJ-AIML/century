@@ -158,6 +158,26 @@ export function flows({ relay, A, B, startExtra }) {
       assert.equal(back.author, `You · ${B.name}`);
     }],
 
+    ["search: a message posted on B is found by ⌘K search on A (English and Thai)", async () => {
+      const body = "Release checklist ready. สรุปผลทดสอบพรุ่งนี้เช้า rollout-7731";
+      await B.invoke("message.post", { taskId: s.gB, body, kind: "note" });
+      await waitFor("B's post mirrored on A", async () => (await thread(A, s.gA)).find((m) => m.body === body));
+      for (const q of ["rollout-7731", "ทดสอบพรุ่งนี้", "checklist ready"]) {
+        const res = await A.invoke("search.query", { q, scope: "messages" });
+        const hit = res.results.find((r) => r.kind === "message" && r.taskId === s.gA);
+        assert.ok(hit, `${q}: ${JSON.stringify(res.results)}`);
+        assert.equal(hit.author, `You · ${B.name}`);
+        assert.equal(hit.channelName, "general", "the Space channel name comes from the cached detail");
+        assert.match(hit.snippet, /rollout-7731|พรุ่งนี้|checklist/);
+      }
+      // Space issues and files are searchable from what A last fetched from the relay.
+      await detail(A);
+      const files = await A.invoke("search.query", { q: "SETUP.md", scope: "files" });
+      assert.ok(Array.isArray(files.results));
+      const all = await A.invoke("search.query", { q: "general", scope: "all" });
+      assert.ok(all.results.some((r) => r.kind === "channel" && r.title === "general"), JSON.stringify(all.results));
+    }],
+
     ["members: each device mirrors the other's agent in #general", async () => {
       const onA = await waitFor("Claude-B on A", async () =>
         (await A.invoke("task.members", { taskId: s.gA })).find((m) => m.name === "Claude-B"));
