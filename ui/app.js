@@ -38,6 +38,7 @@ import { fillOriginal, isReader, readingSize, readingSizeOptions } from "./reade
 import { needsChip } from "./shell.js";
 import { installBoard } from "./board.js";
 import { installNeeds } from "./needs.js";
+import { installMembers } from "./members.js";
 import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage, syncSummary } from "./spaces.js";
 import { installSpaceWork, isRulesFile, syncState } from "./space-work.js";
 
@@ -392,6 +393,7 @@ function restoreAttentionMotion() {
   for (const animation of card.querySelector("[data-beam]").getAnimations())
     animation.currentTime = now - attentionSince;
 }
+let membersUi = null;
 function paint() {
   if (!state.loaded) return;
   const hasRealProjects = (state.data.workspaces || []).some((w) => !w.sample);
@@ -467,6 +469,7 @@ function paint() {
   workbench.render();
   state.boardAfterPaint?.();
   placeTerminal({view:state.view, taskId:state.view === "desk" ? state.taskId : ""});
+  membersUi?.sync();
   if (["approval", "input", "workspaces", "choose-session", "project-target", "members"].includes(state.dialog?.type))
     paintDialog();
 }
@@ -2691,6 +2694,8 @@ document.addEventListener("submit", (e) => {
 });
 // R8: Needs you selection / tabs, A / D keys, session tabs and the Home / Sessions "…" menus.
 installNeeds({ state, paint: () => paint() });
+// R7: Members drawer in the shell's right slot for joined Space #channels.
+membersUi = installMembers({ state, paint: () => paint(), invoke, patch });
 // R5: board drag and drop (pointer events), keyboard move, Move to… menu and undo live in board.js.
 installSpaceWork();
 installBoard({

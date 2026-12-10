@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import type { HubDeviceRow } from "./members";
 
 export interface SpaceRpcResult {
   status: number;
@@ -14,6 +15,12 @@ export interface SpaceCreateRoomInit {
 
 export interface SpaceCreateRpcResult extends SpaceRpcResult {
   roomsToInit?: SpaceCreateRoomInit[];
+}
+
+export interface ChannelMembersSourceRpcResult extends SpaceRpcResult {
+  channel?: { id: string; name: string };
+  roomId?: string | null;
+  devices?: HubDeviceRow[];
 }
 
 export interface ChannelAdminRpcResult extends SpaceRpcResult {
@@ -739,6 +746,45 @@ export class SpaceHub extends DurableObject<Env> {
       adminToken: String(row.room_admin_token),
       title: `${String(row.space_name)} · #${String(row.name)}`,
       bodyJson: JSON.stringify({ ok: true }),
+    };
+  }
+
+  /** Channel + device heartbeats for the Members drawer (no files, no messages). */
+  async getChannelMembersSource(
+    spaceId: string,
+    channelId: string,
+  ): Promise<ChannelMembersSourceRpcResult> {
+    const row = this.ctx.storage.sql
+      .exec(
+        `SELECT id, name, kind, room_id FROM channels WHERE space_id = ? AND id = ?`,
+        spaceId,
+        channelId,
+      )
+      .toArray()[0];
+    if (!row) {
+      return { status: 404, bodyJson: JSON.stringify({ error: "Channel not found." }) };
+    }
+    const devices: HubDeviceRow[] = this.ctx.storage.sql
+      .exec(
+        `SELECT device_id, device_name, platform, ws_path, agents_json, last_seen
+         FROM space_devices WHERE space_id = ?`,
+        spaceId,
+      )
+      .toArray()
+      .map((d) => ({
+        deviceId: String(d.device_id),
+        deviceName: String(d.device_name),
+        platform: String(d.platform),
+        wsPath: String(d.ws_path),
+        agentsJson: String(d.agents_json || "[]"),
+        lastSeen: Number(d.last_seen),
+      }));
+    return {
+      status: 200,
+      bodyJson: JSON.stringify({ ok: true }),
+      channel: { id: String(row.id), name: String(row.name) },
+      roomId: String(row.kind) === "chat" && row.room_id ? String(row.room_id) : null,
+      devices,
     };
   }
 
