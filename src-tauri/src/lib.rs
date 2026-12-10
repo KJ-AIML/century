@@ -1,7 +1,7 @@
 mod controller;
 mod native_console;
 mod notify;
-mod space_channels;
+pub mod space_channels;
 mod space_channel_admin;
 mod space_members;
 mod spaces;
@@ -175,6 +175,8 @@ pub mod headless {
 }
 
 pub fn run() {
+    #[cfg(windows)]
+    notify::claim_process_app_id();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {

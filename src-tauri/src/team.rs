@@ -433,7 +433,7 @@ impl Team {
 
     fn bridge(&self, op: &str, binding: &Value) -> Result<Value, String> {
         const SCRIPT:&str=concat!(include_str!("../../tools/team-bridge.cjs"),
-            "\nrunStdin().catch(e=>{console.error(e.message);process.exitCode=e.status===403?3:1});");
+            "\nrunStdin().catch(e=>{console.error(e.message);process.exitCode=e.status===403?3:e.status===410?4:1});");
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let board = exe.with_file_name(if cfg!(windows) {
             "century-board.exe"
@@ -479,6 +479,12 @@ impl Team {
         written.map_err(|e| e.to_string())?;
         if op == "sync" && output.status.code() == Some(3) {
             return self.store.team("team-revoked", binding);
+        }
+        if op == "sync" && output.status.code() == Some(4) {
+            // W3: the channel was deleted in its Space and the relay closed the room.
+            return self
+                .store
+                .team("space-channel-closed", &json!({"taskId": binding["taskId"]}));
         }
         if !output.status.success() {
             return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());

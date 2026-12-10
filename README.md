@@ -128,6 +128,23 @@ cargo build --release --manifest-path src-tauri/Cargo.toml
 ./src-tauri/target/release/Century
 ```
 
+#### Century.app (Dock icon, notifications, dock badge)
+Notifications and the dock badge belong to an app bundle: a raw `target/release/Century` binary has no bundle identity, so macOS may show its notifications under another app or drop them. For daily use, build the app:
+
+```zsh
+# Builds an unsigned (ad-hoc) Century.app and prints its path
+tools/build-mac-app.sh                       # → src-tauri/target/release/bundle/macos/Century.app
+tools/build-mac-app.sh --target-dir /tmp/ct  # → /tmp/ct/release/bundle/macos/Century.app
+```
+
+- The script installs the pinned Tauri CLI (`tauri-cli 2.13.0`) into `$TMPDIR/century-tauri-cli` on first use (`TAURI_CLI_ROOT` to change it). Nothing is installed globally.
+- It runs `cargo tauri build --bundles app --no-sign -- --locked`, checks that `century-board` sits next to `Century` in `Contents/MacOS`, and seals the bundle with an ad-hoc signature. No signing identity or notarization is used.
+- Copy `Century.app` to `/Applications` (or `~/Applications`). An ad-hoc app from another Mac is quarantined; this one, built locally, opens directly.
+- The app uses the same board as the raw binary (`~/Library/Application Support/Century/century.sqlite3`). For an isolated run, start it as `CENTURY_BOARD_DB=/tmp/c/century.sqlite3 Century.app/Contents/MacOS/Century`.
+- The first notification adds **Century** to System Settings › Notifications, where banners, sounds and the badge can be turned on or off.
+
+Windows installers use the same config (`cargo tauri build --bundles nsis,msi` on Windows). Their Start-menu shortcut carries the AppUserModelID `dev.century.desktop`, which an installed `Century.exe` claims at startup, so toasts and the taskbar badge appear under Century.
+
 On macOS, the board database defaults to `~/Library/Application Support/Century/century.sqlite3` (override with `CENTURY_BOARD_DB=/abs/path/century.sqlite3` for isolated runs). Century launches unmodified local CLIs (`agy`, `claude`, `codex`, `opencode`, `pi`, `grok`) in an embedded POSIX PTY or macOS Terminal, and never extracts Antigravity OAuth tokens (check live Antigravity quota directly via `/usage` or `/quota` inside `agy`).
 
 ---

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged into Century.app/Contents/Info.plist by `tauri build` (bundle.macOS.infoPlist).
+     Notifications need no usage string; these cover what the agents Century launches may touch,
+     because macOS attributes their privacy prompts to Century. -->
+<plist version="1.0">
+<dict>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Coding agents you run in Century may script other apps, such as Terminal, when you ask them to.</string>
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>Coding agents you run in Century read and write the projects you open, which may be on your Desktop.</string>
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>Coding agents you run in Century read and write the projects you open, which may be in Documents.</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>Coding agents you run in Century read and write the projects you open, which may be in Downloads.</string>
+  <key>NSNetworkVolumesUsageDescription</key>
+  <string>Coding agents you run in Century read and write the projects you open, which may be on a network volume.</string>
+  <key>NSRemovableVolumesUsageDescription</key>
+  <string>Coding agents you run in Century read and write the projects you open, which may be on an external drive.</string>
+</dict>
+</plist>

@@ -590,6 +590,40 @@ async function main() {
     assert.notEqual(restarted.existing, true);
     assert.notEqual(restarted.card.id, started.card.id);
 
+    // W3 assignee ids: who an assignee is beside the name (agent session or device id). A name
+    // change without an id drops the old id; a bad id is a 400; old rows read as "".
+    const agentId = randomUUID();
+    const owned = await boardApi("POST", `/v1/spaces/${spaceId}/issues`, { title: "Mine by id", assignee: "Claude-B", assigneeId: agentId });
+    assert.equal(owned.issue.assigneeId, agentId);
+    let detailNow = await boardApi("GET", `/v1/spaces/${spaceId}`);
+    assert.equal(detailNow.assigneeIds, 1);
+    assert.equal(detailNow.issues.find((i) => i.id === owned.issue.id).assigneeId, agentId);
+    assert.equal(detailNow.issues.find((i) => i.id === issueRes.issue.id).assigneeId, "", "older issues have no id");
+    await boardApi("PATCH", `/v1/spaces/${spaceId}/issues/${owned.issue.id}`, { status: "in_progress" });
+    detailNow = await boardApi("GET", `/v1/spaces/${spaceId}`);
+    assert.equal(detailNow.issues.find((i) => i.id === owned.issue.id).assigneeId, agentId, "kept on an unrelated change");
+    const reassigned = await boardApi("PATCH", `/v1/spaces/${spaceId}/issues/${owned.issue.id}`, { assignee: "KJ" });
+    assert.equal(reassigned.assigneeId, "", "a new name without an id");
+    await assert.rejects(boardApi("PATCH", `/v1/spaces/${spaceId}/issues/${owned.issue.id}`, { assignee: "KJ", assigneeId: "../x" }), (err) => err.status === 400);
+    const idCard = await boardApi("POST", `/v1/spaces/${spaceId}/board`, { title: "Card by id", assignee: "Claude-B", assigneeId: agentId });
+    assert.equal(idCard.card.assigneeId, agentId);
+    const movedCard = await boardApi("PATCH", `/v1/spaces/${spaceId}/board/${idCard.card.id}`, { stage: "review" });
+    assert.equal(movedCard.assigneeId, agentId);
+    detailNow = await boardApi("GET", `/v1/spaces/${spaceId}`);
+    assert.equal(detailNow.boardCards.find((c) => c.id === idCard.card.id).assigneeId, agentId);
+    await boardApi("DELETE", `/v1/spaces/${spaceId}/board/${idCard.card.id}`);
+
+    // W3 Space setting: an open issue whose linked card reaches Done (default: ask the owner).
+    assert.equal(detailNow.spaceSettings, 1);
+    assert.deepEqual(detailNow.space.settings, { doneIssue: "ask" });
+    const set = await boardApi("PATCH", `/v1/spaces/${spaceId}`, { settings: { doneIssue: "close" } });
+    assert.deepEqual(set.settings, { doneIssue: "close" });
+    assert.deepEqual((await boardApi("GET", `/v1/spaces/${spaceId}`)).space.settings, { doneIssue: "close" });
+    await assert.rejects(boardApi("PATCH", `/v1/spaces/${spaceId}`, { settings: { doneIssue: "delete" } }), (err) => err.status === 400);
+    await assert.rejects(boardApi("PATCH", `/v1/spaces/${spaceId}`, {}), (err) => err.status === 400);
+    await assert.rejects(boardApi("PATCH", `/v1/spaces/${randomUUID()}`, { settings: { doneIssue: "ask" } }), (err) => err.status === 404);
+    await boardApi("PATCH", `/v1/spaces/${spaceId}`, { settings: { doneIssue: "ask" } });
+
     await bridge.run({
       op: "relay-api",
       binding: {
@@ -899,7 +933,18 @@ async function main() {
 
     // Delete: typed confirmation; the last open chat channel stays.
     await assert.rejects(api("DELETE", chPath(backendId), { confirm: "backend" }), (err) => err.status === 400 && /Type backend-platform/.test(err.message));
-    await api("DELETE", chPath(backendId), { confirm: "backend-platform" });
+    const gone = await api("DELETE", chPath(backendId), { confirm: "backend-platform" });
+    assert.equal(gone.roomClosed, true, "delete closes the channel room");
+    // W3: devices already in the deleted channel's room are refused with a clear error, and
+    // no new invitation is handed out for it.
+    await assert.rejects(
+      bridge.exchange(channelInvite(joinTok.token), {
+        op: "sync", deviceId: macPeer.identity.deviceId, device: "MacBook-Pro", localSessionId: mac.sessionId,
+        name: "Jackal", provider: "Codex", after: 0, posts: [{ id: randomUUID(), kind: "note", body: "anyone?" }],
+      }),
+      (err) => err.status === 410 && /channel was deleted/i.test(err.message),
+    );
+    await assert.rejects(api("POST", `${chPath(backendId)}/join-token`, { count: 1 }), (err) => err.status === 404);
     space = await readSpace();
     assert.ok(!space.channels.some((c) => c.id === backendId));
     await assert.rejects(api("GET", `${chPath(backendId)}/messages`), (err) => err.status === 404);
@@ -908,6 +953,20 @@ async function main() {
     await assert.rejects(api("PATCH", chPath(chats[0].id), { archived: true }), (err) => err.status === 409 && /at least one chat channel/.test(err.message));
     await assert.rejects(api("DELETE", chPath(chats[0].id), { confirm: chats[0].name }), (err) => err.status === 409);
     await api("PATCH", chPath(chats[1].id), { archived: false });
+
+    // 14. W3 security: a Space's files are capped in total so its detail stays readable.
+    const quota = await api("POST", "/v1/spaces", { name: "Quota Space", description: "" });
+    const big = "a".repeat(512 * 1024);
+    // Nine 512 KiB files plus the starter files fit under 5 MiB; a tenth does not.
+    for (let i = 0; i < 9; i++) {
+      await api("PUT", `/v1/spaces/${quota.space.id}/files`, { relPath: `docs/big-${i}.md`, content: big, updatedBy: "Mac" });
+    }
+    // Rewriting an existing file at the cap is fine; one more file is a 413.
+    await api("PUT", `/v1/spaces/${quota.space.id}/files`, { relPath: "docs/big-0.md", content: big.slice(1), updatedBy: "Mac" });
+    await assert.rejects(
+      api("PUT", `/v1/spaces/${quota.space.id}/files`, { relPath: "docs/one-more.md", content: big, updatedBy: "Mac" }),
+      (err) => err.status === 413,
+    );
 
     console.log("PASS Cloudflare Workers + Durable Objects (CenturyRoom + SpaceHub) E2E sync, spaces, channels, files, issues, board, members, member removal, channel management & revocation");
   } catch (err) {

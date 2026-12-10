@@ -208,6 +208,39 @@ pub fn dot_icon(size: u32) -> Vec<u8> {
     rgba
 }
 
+/// The bundle identifier (`tauri.conf.json` → `identifier`). On Windows it is also the
+/// AppUserModelID: the NSIS and MSI installers stamp it on the Start-menu shortcut, and the
+/// notification plugin sends toasts under it outside `target\{debug,release}`.
+pub const APP_ID: &str = "dev.century.desktop";
+
+/// The AppUserModelID this process should claim, from the folder holding the executable.
+/// A cargo build (`…/target/debug` or `…/target/release`) claims none, the same rule the
+/// notification plugin uses, so dev runs keep the shell's default identity and toasts.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn process_app_id(exe_dir: &std::path::Path) -> Option<&'static str> {
+    let mut parts = exe_dir.components().rev().map(|c| c.as_os_str().to_string_lossy().to_ascii_lowercase());
+    let leaf = parts.next().unwrap_or_default();
+    let parent = parts.next().unwrap_or_default();
+    let dev_build = parent == "target" && (leaf == "debug" || leaf == "release");
+    (!dev_build).then_some(APP_ID)
+}
+
+/// Windows: claim the installed AppUserModelID before any window exists, so the taskbar
+/// button (and its overlay badge) groups with the installer's Start-menu shortcut and the
+/// toasts the plugin sends under the same id. Must run first thing in `run()`.
+#[cfg(windows)]
+pub fn claim_process_app_id() {
+    use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+    let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|d| d.to_owned())) else {
+        return;
+    };
+    if let Some(id) = process_app_id(&dir) {
+        let wide: Vec<u16> = id.encode_utf16().chain(std::iter::once(0)).collect();
+        // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives the call.
+        unsafe { SetCurrentProcessExplicitAppUserModelID(wide.as_ptr()) };
+    }
+}
+
 /// The real window: notification plugin, dock badge and taskbar overlay.
 pub mod desktop {
     use super::*;
@@ -303,6 +336,20 @@ mod tests {
         assert_eq!(long.title.chars().count(), TITLE_MAX + 1);
         assert!(long.title.ends_with('…') && long.body.ends_with('…'));
         assert_eq!(long.body.chars().count(), BODY_MAX + 1);
+    }
+
+    #[test]
+    fn the_app_id_matches_the_bundle_and_skips_cargo_builds() {
+        let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(conf["identifier"], APP_ID, "the AUMID is the bundle identifier");
+        let p = std::path::Path::new;
+        assert_eq!(process_app_id(p("/repo/src-tauri/target/release")), None);
+        assert_eq!(process_app_id(p("/repo/src-tauri/target/debug")), None);
+        assert_eq!(process_app_id(p("/Users/me/AppData/Local/Century")), Some(APP_ID));
+        assert_eq!(process_app_id(p("/Applications/Century.app/Contents/MacOS")), Some(APP_ID));
+        assert_eq!(process_app_id(p("/tmp/ct/release")), Some(APP_ID), "only target/release counts");
+        #[cfg(windows)]
+        assert_eq!(process_app_id(p(r"C:\src\century\src-tauri\Target\Release")), None);
     }
 
     #[test]

@@ -30,7 +30,8 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
         "desktop.spaceActivity" => Ok(team.sync_engine().set_activity(p)),
         "desktop.spaceSyncState" => Ok(team.sync_engine().state()),
         // Issue -> work (space_work.rs): Start work, Assign to agent, the agent picker.
-        "desktop.spaceIssueStart" | "desktop.spaceIssueAssign" | "desktop.spaceAgents" => {
+        "desktop.spaceIssueStart" | "desktop.spaceIssueAssign" | "desktop.spaceAgents"
+        | "desktop.spaceSettingsUpdate" => {
             crate::space_work::dispatch(team, op, p)
         }
         "desktop.spaceChannelUpdate"
@@ -134,6 +135,7 @@ fn create_space(team: &Team, p: &Value) -> Result<Value, String> {
 fn space_detail(team: &Team, p: &Value) -> Result<Value, String> {
     let space_id = req_id(p, "spaceId")?;
     let mut remote = team.relay_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
+    crate::space_channels::close_deleted(team, space_id, &remote);
     let local = team
         .store()
         .team("space-local-get", &json!({"spaceId": space_id}))?;
@@ -222,11 +224,20 @@ fn board_create(team: &Team, p: &Value) -> Result<Value, String> {
 fn board_update(team: &Team, p: &Value) -> Result<Value, String> {
     let space_id = req_id(p, "spaceId")?;
     let card_id = req_id(p, "cardId")?;
-    team.relay_api(
+    let mut res = team.relay_api(
         "PATCH",
         &format!("/v1/spaces/{space_id}/board/{card_id}"),
         Some(p),
-    )
+    )?;
+    // W3: a Space set to "close" closes the open issue of a card moved to done.
+    if p["stage"] == "done" {
+        let relay = |method: &str, path: &str, body: Option<&Value>| team.relay_api(method, path, body);
+        let cx = crate::space_work::Ctx { store: team.store(), relay: &relay };
+        if let Ok(Some(closed)) = crate::space_work::close_issue_on_done(&cx, space_id, card_id) {
+            res["closedIssue"] = closed;
+        }
+    }
+    Ok(res)
 }
 
 /// Delete a Space card. The answer lists the issues that were on it (`unlinkedIssues`): the
@@ -816,9 +827,24 @@ fn is_safe_rel_path(rel: &str) -> bool {
     if rel.contains('\\') || rel.contains(':') || rel.chars().any(char::is_control) {
         return false;
     }
-    // Dot segments (`.`, `..`, `.git`, `.envrc`, ...) are never created or synced.
+    // Dot segments (`.`, `..`, `.git`, `.envrc`, ...) are never created or synced, nor names
+    // Windows would rewrite or treat as a device, so every platform syncs the same files.
     !rel.split('/')
-        .any(|seg| seg.is_empty() || seg.starts_with('.'))
+        .any(|seg| seg.is_empty() || seg.starts_with('.') || is_windows_unsafe_segment(seg))
+}
+
+/// `docs/a.` / `docs/a ` (Windows drops the trailing dot or space) and reserved device names
+/// such as `CON`, `nul.md` or `COM1.txt` in any case.
+fn is_windows_unsafe_segment(seg: &str) -> bool {
+    if seg.ends_with('.') || seg.ends_with(' ') {
+        return true;
+    }
+    let stem = seg.split('.').next().unwrap_or(seg).trim_end().to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.as_bytes()[3].is_ascii_digit()
+            && stem.as_bytes()[3] != b'0')
 }
 
 /// A file a Space may put on disk: a safe path inside one of [`SYNCED_ROOTS`], not at the root.
@@ -1317,5 +1343,11 @@ mod tests {
         assert!(!is_safe_rel_path(".git/config"));
         assert!(!is_safe_rel_path("docs/.env"));
         assert!(is_safe_rel_path("share-resources/api/v1.json"));
+        for name in ["docs/CON", "docs/nul.md", "rules/Com1.txt", "docs/lpt9", "docs/aux/x.md", "docs/a.", "docs/a "] {
+            assert!(!is_safe_rel_path(name), "{name}");
+        }
+        for name in ["docs/console.md", "docs/COM0.md", "docs/comet.md", "docs/null.md", "docs/a.b"] {
+            assert!(is_safe_rel_path(name), "{name}");
+        }
     }
 }

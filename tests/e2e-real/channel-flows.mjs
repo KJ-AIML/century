@@ -1,9 +1,18 @@
 // W2 channel management on two real devices: what A changes, B sees (and the reverse).
 // Uses the shared state of flows.mjs (`s`: spaceId, channels, gA / gB = #general cards).
 import assert from "node:assert/strict";
-import { waitFor } from "./lib.mjs";
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
+import { targetDir, waitFor } from "./lib.mjs";
 
-export function channelFlows({ A, B, s }) {
+const boardBin = join(targetDir, "debug", process.platform === "win32" ? "century-board.exe" : "century-board");
+
+export function channelFlows({ relay, A, B, s }) {
+  // What an agent on a device reads through century-board (W3: with the edit / delete overlay).
+  const cli = (device, args) => JSON.parse(execFileSync(boardBin, args, {
+    env: { ...process.env, HOME: device.home, CENTURY_BOARD_DB: device.db, NODE_EXTRA_CA_CERTS: relay.certPath },
+    encoding: "utf8", timeout: 30_000, stdio: ["ignore", "pipe", "pipe"],
+  }));
   const detail = (dev) => dev.invoke("desktop.spaceDetail", { spaceId: s.spaceId });
   const byId = async (dev, id) => (await detail(dev)).channels.find((c) => c.id === id);
   const thread = (dev, taskId) => dev.invoke("task.thread", { taskId });
@@ -66,6 +75,16 @@ export function channelFlows({ A, B, s }) {
       assert.equal((await thread(B, s.gB)).find((m) => m.id === id).body, "Release at 5pm.");
     }],
 
+    ["messages: agents on B read A's edit through century-board thread and context (W3)", async () => {
+      const row = cli(B, ["thread", s.gB]).find((m) => m.id === s.editId);
+      assert.equal(row.body, "Release at 6pm.");
+      assert.equal(row.edited, true);
+      const context = execFileSync(boardBin, ["context", s.gB], {
+        env: { ...process.env, HOME: B.home, CENTURY_BOARD_DB: B.db, NODE_EXTRA_CA_CERTS: relay.certPath }, encoding: "utf8", timeout: 30_000,
+      });
+      assert.ok(!context.includes("Release at 5pm."), context);
+    }],
+
     ["messages: B pins A's post, A sees the pin; A deletes it, B sees the tombstone", async () => {
       const id = s.editId;
       await B.invoke("desktop.spaceMessagePin", { spaceId: s.spaceId, channelId: general().id, messageId: id, pinned: true, by: "KJ" });
@@ -79,14 +98,32 @@ export function channelFlows({ A, B, s }) {
       assert.equal(gone.body, null);
       assert.equal(gone.pinnedAt, null, "a deleted message is unpinned");
       assert.equal((await meta(B, general().id)).supported, true);
+      // W3: B's agents read "[deleted]" instead of the original text.
+      const row = cli(B, ["thread", s.gB]).find((m) => m.id === id);
+      assert.equal(row.body, "[deleted]");
+      assert.equal(row.deleted, true);
     }],
 
-    ["channel settings: A deletes a new #scratch channel (typed confirm); B no longer sees it", async () => {
+    ["channel settings: A deletes #scratch (typed confirm); the room closes and B's card is archived with its history (W3)", async () => {
       const created = await A.invoke("desktop.spaceCreateChannel", { spaceId: s.spaceId, name: "scratch", kind: "chat", topic: "" });
       const id = created.channel.id;
+      // B's agent is in #scratch and syncing.
+      const joined = await B.invoke("desktop.spaceJoinChannel", { spaceId: s.spaceId, channelId: id, sessionId: s.onB.sessionId });
+      const post = await B.invoke("message.post", { taskId: joined.localTaskId, body: "scratch note", kind: "note" });
       await assert.rejects(A.invoke("desktop.spaceChannelDelete", { spaceId: s.spaceId, channelId: id, confirm: "scrat" }), /Type scratch/);
-      await A.invoke("desktop.spaceChannelDelete", { spaceId: s.spaceId, channelId: id, confirm: "scratch" });
+      const res = await A.invoke("desktop.spaceChannelDelete", { spaceId: s.spaceId, channelId: id, confirm: "scratch" });
+      assert.equal(res.roomClosed, true);
+      // B's background room sync gets "channel deleted" (410) and archives the card; B never
+      // loads the Space detail before this, so the room is what tells it.
+      await waitFor("B's #scratch card archived", async () =>
+        (await B.invoke("snapshot")).archivedTasks?.some((t) => t.id === joined.localTaskId));
+      const snap = await B.invoke("snapshot");
+      assert.ok(!snap.tasks.some((t) => t.id === joined.localTaskId), "off the board");
+      assert.ok((await thread(B, joined.localTaskId)).some((m) => m.id === (post.id || post.message?.id)), "history kept");
       assert.equal(await byId(B, id), undefined);
+      // #general keeps syncing on B.
+      await A.invoke("message.post", { taskId: s.gA, body: "after scratch", kind: "note" });
+      await waitFor("#general still syncs on B", async () => (await thread(B, s.gB)).find((m) => m.body === "after scratch"));
     }],
   ].map(([name, run]) => ({ name, run }));
 }

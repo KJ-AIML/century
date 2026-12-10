@@ -77,6 +77,27 @@ const STATUSES: &[&str] = &[
 ];
 const LOG_LIMIT: i64 = 160;
 
+/// The board holds the relay secret, Space secrets and room admin tokens, so the database and
+/// its WAL / shared-memory files are readable by this user only (SQLite gives new -wal / -shm
+/// files the database file's mode). Windows keeps the per-user profile ACLs.
+fn restrict_to_owner(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut files = vec![path.to_path_buf()];
+        for suffix in ["-wal", "-shm", "-journal"] {
+            let mut name = path.as_os_str().to_owned();
+            name.push(suffix);
+            files.push(std::path::PathBuf::from(name));
+        }
+        for file in files.iter().filter(|f| f.is_file()) {
+            let _ = std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o600));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
 #[derive(Clone)]
 pub struct Store {
     db: Arc<Mutex<Connection>>,
@@ -94,6 +115,7 @@ impl Store {
         let mut db = Connection::open(path)?;
         db.busy_timeout(Duration::from_secs(5))?;
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")?;
+        restrict_to_owner(path);
         // SQLite requires foreign keys disabled *before* the transaction that rebuilds
         // a referenced parent. Other connections keep enforcing their own constraints.
         let before: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
@@ -164,6 +186,7 @@ impl Store {
         task_admin::initialize(&tx)?;
         read_marks::initialize(&tx)?;
         search::initialize(&tx)?;
+        space_channels::initialize(&tx)?;
         tx.commit()?;
         db.pragma_update(None, "foreign_keys", true)?;
         Ok(Self {
@@ -788,10 +811,12 @@ fn context(db: &Connection, id: &str) -> Result<String> {
         field(&task, "goal")
     );
     // Keep decisions and evidence available after newer conversation pushes them off the overview.
-    let rows = query(db,MESSAGES,"WHERE seq IN (
+    let mut rows = query(db,MESSAGES,"WHERE seq IN (
         SELECT seq FROM (SELECT seq,kind,ROW_NUMBER() OVER (PARTITION BY kind ORDER BY seq DESC) AS rank
         FROM messages WHERE task_id=?1) WHERE rank<=CASE WHEN kind IN ('note','handoff') THEN 2 ELSE 5 END)
         ORDER BY seq",[id])?;
+    // W3: Space channel edits and deletes (the relay overlay) as people see them.
+    space_channels::overlay(db, &mut rows)?;
     if !rows.is_empty() {
         out.push_str("\nConversation and evidence\n");
     }

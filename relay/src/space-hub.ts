@@ -17,6 +17,12 @@ import {
   type MessageInfo,
 } from "./channels";
 import { parseSyncRequest, presenceOf, type PresenceDevice } from "./changes";
+import { DONE_ISSUE, doneIssueOf, nextAssigneeId } from "./work";
+
+const BAD_ASSIGNEE_ID = {
+  status: 400,
+  bodyJson: JSON.stringify({ error: "assigneeId is a session or device ID." }),
+};
 
 export interface SpaceRpcResult {
   status: number;
@@ -44,6 +50,11 @@ export interface ChannelAdminRpcResult extends SpaceRpcResult {
   roomId?: string;
   adminToken?: string;
   title?: string;
+}
+
+/** W3: deleting a chat channel closes its room (the Worker calls CenturyRoom.closeRoom). */
+export interface ChannelDeleteRpcResult extends SpaceRpcResult {
+  roomClose?: { roomId: string; adminToken: string };
 }
 
 /** A channel rename also renames its chat room (the invite title). */
@@ -88,6 +99,10 @@ const ISSUE_PRIORITIES = new Set(["low", "medium", "high", "urgent"]);
 const BOARD_STAGES = new Set(["open", "in_progress", "review", "done"]);
 const ONLINE_WINDOW_MS = 90_000;
 const MAX_FILE_BYTES = 512 * 1024;
+/** All files of one Space ride in every Space detail response, which a device reads up to
+ *  8 MiB: keep the stored total (and the file count) well under that. */
+const MAX_SPACE_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_SPACE_FILES = 400;
 const CONTROL_RE = /[\u0000-\u001f\u007f]/;
 
 function clipped(value: string, maxLen: number): string {
@@ -334,6 +349,22 @@ export class SpaceHub extends DurableObject<Env> {
         .map((row) => String(row.name));
       if (!issueColumns.includes("card_id")) {
         this.ctx.storage.sql.exec("ALTER TABLE space_issues ADD COLUMN card_id TEXT NOT NULL DEFAULT ''");
+      }
+      // W3: who an assignee is (agent session id or person device id) beside the name, so
+      // "Mine" does not match a same-named agent on another device. "" = name only (old rows).
+      if (!issueColumns.includes("assignee_id")) {
+        this.ctx.storage.sql.exec("ALTER TABLE space_issues ADD COLUMN assignee_id TEXT NOT NULL DEFAULT ''");
+      }
+      if (!boardColumns.includes("assignee_id")) {
+        this.ctx.storage.sql.exec("ALTER TABLE space_board_cards ADD COLUMN assignee_id TEXT NOT NULL DEFAULT ''");
+      }
+      // W3 Space setting: an open issue whose linked card reaches Done ("ask" the owner, or "close").
+      const spaceColumns = this.ctx.storage.sql
+        .exec("PRAGMA table_info(spaces)")
+        .toArray()
+        .map((row) => String(row.name));
+      if (!spaceColumns.includes("done_issue")) {
+        this.ctx.storage.sql.exec("ALTER TABLE spaces ADD COLUMN done_issue TEXT NOT NULL DEFAULT 'ask'");
       }
       // W2 channel management: archived channels, and per-message edits / deletes / pins.
       // The room keeps the original message (sync identity never changes); this overlay is
@@ -618,7 +649,7 @@ export class SpaceHub extends DurableObject<Env> {
   async getSpace(spaceId: string): Promise<SpaceRpcResult> {
     const row = this.ctx.storage.sql
       .exec(
-        `SELECT id, slug, name, description, icon, ws_folder_name, blueprint_json, pinned_brief, created_at, updated_at
+        `SELECT id, slug, name, description, icon, ws_folder_name, blueprint_json, pinned_brief, created_at, updated_at, done_issue
          FROM spaces WHERE id = ?`,
         spaceId,
       )
@@ -667,7 +698,7 @@ export class SpaceHub extends DurableObject<Env> {
 
     const issues = this.ctx.storage.sql
       .exec(
-        `SELECT id, channel_id, number, title, body, status, priority, assignee, author, device, created_at, updated_at, card_id
+        `SELECT id, channel_id, number, title, body, status, priority, assignee, assignee_id, author, device, created_at, updated_at, card_id
          FROM space_issues WHERE space_id = ? ORDER BY number DESC LIMIT 100`,
         spaceId,
       )
@@ -681,6 +712,7 @@ export class SpaceHub extends DurableObject<Env> {
         status: String(i.status),
         priority: String(i.priority),
         assignee: String(i.assignee),
+        assigneeId: String(i.assignee_id ?? ""),
         author: String(i.author),
         device: String(i.device),
         createdAt: Number(i.created_at),
@@ -690,7 +722,7 @@ export class SpaceHub extends DurableObject<Env> {
 
     const boardCards = this.ctx.storage.sql
       .exec(
-        `SELECT id, channel_id, title, body, stage, assignee, author, created_at, updated_at, rank, issue_id
+        `SELECT id, channel_id, title, body, stage, assignee, assignee_id, author, created_at, updated_at, rank, issue_id
          FROM space_board_cards WHERE space_id = ? ORDER BY rank DESC, updated_at DESC, id LIMIT 200`,
         spaceId,
       )
@@ -702,6 +734,7 @@ export class SpaceHub extends DurableObject<Env> {
         body: String(b.body),
         stage: String(b.stage),
         assignee: String(b.assignee),
+        assigneeId: String(b.assignee_id ?? ""),
         author: String(b.author),
         createdAt: Number(b.created_at),
         updatedAt: Number(b.updated_at),
@@ -756,6 +789,7 @@ export class SpaceHub extends DurableObject<Env> {
           pinnedBrief: String(row.pinned_brief),
           createdAt: Number(row.created_at),
           updatedAt: Number(row.updated_at),
+          settings: { doneIssue: doneIssueOf(row.done_issue) },
         },
         channels,
         files,
@@ -772,6 +806,11 @@ export class SpaceHub extends DurableObject<Env> {
         devices,
         // Feature flag: PATCH board/:id accepts title and body, and DELETE board/:id exists.
         boardEdit: 1,
+        // W3 feature flags: issues and cards carry `assigneeId` (and accept it); PATCH
+        // /v1/spaces/:id accepts `settings.doneIssue`; deleting a chat channel closes its room.
+        assigneeIds: 1,
+        spaceSettings: 1,
+        channelClose: 1,
       }),
     };
   }
@@ -966,6 +1005,23 @@ export class SpaceHub extends DurableObject<Env> {
         bodyJson: JSON.stringify({ error: "File content missing or exceeds 512 KiB limit." }),
       };
     }
+    const others = this.ctx.storage.sql
+      .exec(
+        `SELECT count(*) AS n, coalesce(sum(length(CAST(content AS BLOB))), 0) AS bytes
+         FROM space_files WHERE space_id = ? AND rel_path <> ?`,
+        spaceId,
+        relPath,
+      )
+      .toArray()[0];
+    if (
+      Number(others?.n || 0) >= MAX_SPACE_FILES ||
+      Number(others?.bytes || 0) + new TextEncoder().encode(content).byteLength > MAX_SPACE_FILE_BYTES
+    ) {
+      return {
+        status: 413,
+        bodyJson: JSON.stringify({ error: `A Space keeps at most ${MAX_SPACE_FILES} files and 5 MiB in total. Remove a file first.` }),
+      };
+    }
     const updatedBy =
       typeof payload.updatedBy === "string" && payload.updatedBy.trim()
         ? clipped(payload.updatedBy.trim(), 80)
@@ -1030,6 +1086,8 @@ export class SpaceHub extends DurableObject<Env> {
         : "You";
     const device =
       typeof payload.device === "string" ? clipped(payload.device.trim(), 80) : "";
+    const assigneeId = nextAssigneeId(payload, assignee, null);
+    if (assigneeId === undefined) return BAD_ASSIGNEE_ID;
     const now = Date.now();
     const id = crypto.randomUUID();
 
@@ -1039,8 +1097,8 @@ export class SpaceHub extends DurableObject<Env> {
     const number = Number(maxNum?.n || 0) + 1;
 
     this.ctx.storage.sql.exec(
-      `INSERT INTO space_issues(id, space_id, channel_id, number, title, body, status, priority, assignee, author, device, created_at, updated_at)
-       VALUES(?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO space_issues(id, space_id, channel_id, number, title, body, status, priority, assignee, assignee_id, author, device, created_at, updated_at)
+       VALUES(?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?)`,
       id,
       spaceId,
       channelId,
@@ -1049,6 +1107,7 @@ export class SpaceHub extends DurableObject<Env> {
       body,
       priority,
       assignee,
+      assigneeId,
       author,
       device,
       now,
@@ -1066,6 +1125,7 @@ export class SpaceHub extends DurableObject<Env> {
           status: "open",
           priority,
           assignee,
+          assigneeId,
           author,
           device,
           createdAt: now,
@@ -1087,7 +1147,7 @@ export class SpaceHub extends DurableObject<Env> {
       return { status: 400, bodyJson: JSON.stringify({ error: "Invalid JSON." }) };
     }
     const existing = this.ctx.storage.sql
-      .exec("SELECT id, status, priority, assignee FROM space_issues WHERE space_id = ? AND id = ?", spaceId, issueId)
+      .exec("SELECT id, status, priority, assignee, assignee_id FROM space_issues WHERE space_id = ? AND id = ?", spaceId, issueId)
       .toArray()[0];
     if (!existing) {
       return { status: 404, bodyJson: JSON.stringify({ error: "Issue not found." }) };
@@ -1111,17 +1171,23 @@ export class SpaceHub extends DurableObject<Env> {
       typeof payload.assignee === "string"
         ? clipped(payload.assignee.trim(), 80)
         : String(existing.assignee);
+    const assigneeId = nextAssigneeId(payload, assignee, {
+      assignee: String(existing.assignee),
+      assigneeId: String(existing.assignee_id ?? ""),
+    });
+    if (assigneeId === undefined) return BAD_ASSIGNEE_ID;
     const now = Date.now();
     this.ctx.storage.sql.exec(
-      "UPDATE space_issues SET status = ?, priority = ?, assignee = ?, updated_at = ? WHERE space_id = ? AND id = ?",
+      "UPDATE space_issues SET status = ?, priority = ?, assignee = ?, assignee_id = ?, updated_at = ? WHERE space_id = ? AND id = ?",
       status,
       priority,
       assignee,
+      assigneeId,
       now,
       spaceId,
       issueId,
     );
-    return { status: 200, bodyJson: JSON.stringify({ ok: true, id: issueId, status, priority, assignee }) };
+    return { status: 200, bodyJson: JSON.stringify({ ok: true, id: issueId, status, priority, assignee, assigneeId }) };
   }
 
   async createBoardCard(spaceId: string, payloadJson: string): Promise<SpaceRpcResult> {
@@ -1147,6 +1213,8 @@ export class SpaceHub extends DurableObject<Env> {
       typeof payload.author === "string" && payload.author.trim()
         ? clipped(payload.author.trim(), 80)
         : "You";
+    const assigneeId = nextAssigneeId(payload, assignee, null);
+    if (assigneeId === undefined) return BAD_ASSIGNEE_ID;
     // Start work on an issue: the card links to the issue and the issue to the card. An issue
     // has one card; asking again returns the card it already has (two devices, or an agent
     // claiming an issue someone already started).
@@ -1164,7 +1232,7 @@ export class SpaceHub extends DurableObject<Env> {
       const existing = linked
         ? this.ctx.storage.sql
             .exec(
-              "SELECT id, channel_id, title, body, stage, assignee, author, created_at, updated_at, rank, issue_id FROM space_board_cards WHERE space_id = ? AND id = ?",
+              "SELECT id, channel_id, title, body, stage, assignee, assignee_id, author, created_at, updated_at, rank, issue_id FROM space_board_cards WHERE space_id = ? AND id = ?",
               spaceId,
               linked,
             )
@@ -1182,6 +1250,7 @@ export class SpaceHub extends DurableObject<Env> {
               body: String(existing.body),
               stage: String(existing.stage),
               assignee: String(existing.assignee),
+              assigneeId: String(existing.assignee_id ?? ""),
               author: String(existing.author),
               createdAt: Number(existing.created_at),
               updatedAt: Number(existing.updated_at),
@@ -1197,8 +1266,8 @@ export class SpaceHub extends DurableObject<Env> {
     const rank = this.boardEdgeRank(spaceId, stage, payload.position === "end", id);
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec(
-        `INSERT INTO space_board_cards(id, space_id, channel_id, title, body, stage, assignee, author, created_at, updated_at, rank, issue_id)
-         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO space_board_cards(id, space_id, channel_id, title, body, stage, assignee, assignee_id, author, created_at, updated_at, rank, issue_id)
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         spaceId,
         channelId,
@@ -1206,6 +1275,7 @@ export class SpaceHub extends DurableObject<Env> {
         body,
         stage,
         assignee,
+        assigneeId,
         author,
         now,
         now,
@@ -1219,7 +1289,7 @@ export class SpaceHub extends DurableObject<Env> {
     return {
       status: 200,
       bodyJson: JSON.stringify({
-        card: { id, channelId, title: clipped(title, 200), body, stage, assignee, author, createdAt: now, updatedAt: now, rank, issueId },
+        card: { id, channelId, title: clipped(title, 200), body, stage, assignee, assigneeId, author, createdAt: now, updatedAt: now, rank, issueId },
       }),
     };
   }
@@ -1236,7 +1306,7 @@ export class SpaceHub extends DurableObject<Env> {
       return { status: 400, bodyJson: JSON.stringify({ error: "Invalid JSON." }) };
     }
     const existing = this.ctx.storage.sql
-      .exec("SELECT id, title, body, stage, assignee, rank FROM space_board_cards WHERE space_id = ? AND id = ?", spaceId, cardId)
+      .exec("SELECT id, title, body, stage, assignee, assignee_id, rank FROM space_board_cards WHERE space_id = ? AND id = ?", spaceId, cardId)
       .toArray()[0];
     if (!existing) {
       return { status: 404, bodyJson: JSON.stringify({ error: "Card not found." }) };
@@ -1266,6 +1336,11 @@ export class SpaceHub extends DurableObject<Env> {
       typeof payload.assignee === "string"
         ? clipped(payload.assignee.trim(), 80)
         : String(existing.assignee);
+    const assigneeId = nextAssigneeId(payload, assignee, {
+      assignee: String(existing.assignee),
+      assigneeId: String(existing.assignee_id ?? ""),
+    });
+    if (assigneeId === undefined) return BAD_ASSIGNEE_ID;
     // Card edit (`boardEdit` in the Space detail): title and notes change in place.
     if (payload.title !== undefined && (typeof payload.title !== "string" || !payload.title.trim() || payload.title.trim().length > 200)) {
       return { status: 400, bodyJson: JSON.stringify({ error: "Card title is required." }) };
@@ -1310,11 +1385,12 @@ export class SpaceHub extends DurableObject<Env> {
       // A reorder alone is not card activity; a stage, assignee, title or notes change is.
       const touched = changed || assignee !== String(existing.assignee) || title !== String(existing.title) || body !== String(existing.body);
       this.ctx.storage.sql.exec(
-        "UPDATE space_board_cards SET title = ?, body = ?, stage = ?, assignee = ?, rank = ?, updated_at = CASE WHEN ? THEN ? ELSE updated_at END WHERE space_id = ? AND id = ?",
+        "UPDATE space_board_cards SET title = ?, body = ?, stage = ?, assignee = ?, assignee_id = ?, rank = ?, updated_at = CASE WHEN ? THEN ? ELSE updated_at END WHERE space_id = ? AND id = ?",
         title,
         body,
         stage,
         assignee,
+        assigneeId,
         rank,
         touched ? 1 : 0,
         now,
@@ -1322,7 +1398,7 @@ export class SpaceHub extends DurableObject<Env> {
         cardId,
       );
     });
-    return { status: 200, bodyJson: JSON.stringify({ ok: true, id: cardId, title, body, stage, assignee, rank }) };
+    return { status: 200, bodyJson: JSON.stringify({ ok: true, id: cardId, title, body, stage, assignee, assigneeId, rank }) };
   }
 
   /** Delete a board card (`boardEdit`). Deleting a card that is already gone is a 404. */
@@ -1480,7 +1556,7 @@ export class SpaceHub extends DurableObject<Env> {
   }
 
   /** DELETE /channels/:id — { confirm: "<channel name>" }. The room is left behind, unreachable. */
-  async deleteChannel(spaceId: string, channelId: string, payloadJson: string): Promise<SpaceRpcResult> {
+  async deleteChannel(spaceId: string, channelId: string, payloadJson: string): Promise<ChannelDeleteRpcResult> {
     let payload: Record<string, unknown>;
     try {
       payload = JSON.parse(payloadJson) as Record<string, unknown>;
@@ -1488,7 +1564,7 @@ export class SpaceHub extends DurableObject<Env> {
       return { status: 400, bodyJson: JSON.stringify({ error: "Invalid JSON." }) };
     }
     const row = this.ctx.storage.sql
-      .exec("SELECT name, kind FROM channels WHERE space_id = ? AND id = ?", spaceId, channelId)
+      .exec("SELECT name, kind, room_id, room_admin_token FROM channels WHERE space_id = ? AND id = ?", spaceId, channelId)
       .toArray()[0];
     if (!row) return { status: 404, bodyJson: JSON.stringify({ error: "Channel not found." }) };
     if (payload.confirm !== String(row.name)) {
@@ -1501,7 +1577,33 @@ export class SpaceHub extends DurableObject<Env> {
       this.ctx.storage.sql.exec("DELETE FROM channels WHERE space_id = ? AND id = ?", spaceId, channelId);
       this.ctx.storage.sql.exec("DELETE FROM channel_message_meta WHERE space_id = ? AND channel_id = ?", spaceId, channelId);
     });
-    return { status: 200, bodyJson: JSON.stringify({ ok: true, id: channelId }) };
+    const roomClose =
+      row.room_id && row.room_admin_token
+        ? { roomId: String(row.room_id), adminToken: String(row.room_admin_token) }
+        : undefined;
+    return { status: 200, bodyJson: JSON.stringify({ ok: true, id: channelId }), roomClose };
+  }
+
+  /** W3: PATCH /v1/spaces/:id — { settings: { doneIssue: "ask" | "close" } }. */
+  async updateSpaceSettings(spaceId: string, payloadJson: string): Promise<SpaceRpcResult> {
+    let payload: Record<string, unknown>;
+    try {
+      payload = JSON.parse(payloadJson) as Record<string, unknown>;
+    } catch {
+      return { status: 400, bodyJson: JSON.stringify({ error: "Invalid JSON." }) };
+    }
+    const settings = payload.settings;
+    if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
+      return { status: 400, bodyJson: JSON.stringify({ error: "Send the Space settings to change." }) };
+    }
+    const done = (settings as Record<string, unknown>).doneIssue;
+    if (typeof done !== "string" || !DONE_ISSUE.has(done)) {
+      return { status: 400, bodyJson: JSON.stringify({ error: "doneIssue is ask or close." }) };
+    }
+    const row = this.ctx.storage.sql.exec("SELECT id FROM spaces WHERE id = ?", spaceId).toArray()[0];
+    if (!row) return { status: 404, bodyJson: JSON.stringify({ error: "Space not found." }) };
+    this.ctx.storage.sql.exec("UPDATE spaces SET done_issue = ?, updated_at = ? WHERE id = ?", done, Date.now(), spaceId);
+    return { status: 200, bodyJson: JSON.stringify({ ok: true, settings: { doneIssue: done } }) };
   }
 
   /** POST /channels/order — { ids: [...] }: those first, in that order, then the rest as they were. */

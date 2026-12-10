@@ -41,6 +41,7 @@ jobs:
           node tests/projects.mjs
           node tests/spaces-sync.mjs
           node tests/ops-contract.mjs
+          node tests/bundle-config.mjs
       - name: Build the desktop and board binaries
         run: cargo build --locked --release --manifest-path src-tauri/Cargo.toml
 
@@ -87,3 +88,25 @@ jobs:
         run: node tests/windows/test-century-smoke.mjs
       - name: Two Windows desktops with a managed agent
         run: node tests/windows/test-team-desktops.mjs --routing-only
+
+  windows-installers:
+    name: Windows NSIS and MSI bundles (unsigned)
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Tauri CLI into a job-local root
+        shell: pwsh
+        run: |
+          $env:CARGO_TARGET_DIR = Join-Path $env:RUNNER_TEMP 'tauri-cli-build'
+          cargo install tauri-cli --version =2.13.0 --locked --root (Join-Path $env:RUNNER_TEMP 'tauri-cli')
+      - name: Build the installers from tauri.conf.json
+        shell: pwsh
+        working-directory: src-tauri
+        run: |
+          & (Join-Path $env:RUNNER_TEMP 'tauri-cli\bin\cargo-tauri.exe') tauri build --bundles nsis,msi --ci --no-sign -- --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $nsis = Get-ChildItem target\release\bundle\nsis\*-setup.exe
+          $msi = Get-ChildItem target\release\bundle\msi\*.msi
+          if (!$nsis -or !$msi) { throw 'An installer is missing.' }
+          $nsis, $msi | ForEach-Object { Write-Host "$($_.Name) $($_.Length) bytes" }

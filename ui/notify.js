@@ -291,10 +291,11 @@ export function installNotify(app) {
   // check, no relay request); with a relay without the sync route, every 5 minutes (was 90 s).
   // The open Space is read by the app's own Space poll while the window shows it.
   const spacesGate = createGate({ pick: (s) => s.rev, legacyMs: LEGACY_SPACES_MS });
-  let pollBusy = false;
+  // One sweep at a time (W3 cleanup): reads up to the bridge timeout must not pile up.
+  let pollSpacesBusy = false;
   async function pollSpaces() {
-    if (!state.loaded || typeof app.invoke !== "function" || pollBusy) return;
-    pollBusy = true;
+    if (pollSpacesBusy || !state.loaded || typeof app.invoke !== "function") return;
+    pollSpacesBusy = true;
     try {
       const sync = app.syncWatch ? await app.syncWatch.current() : undefined;
       for (const sp of (state.spacesList || []).slice(0, WATCH_LIMIT)) {
@@ -307,7 +308,7 @@ export function installNotify(app) {
         } catch { spacesGate.fail(sp.id); }
       }
     } finally {
-      pollBusy = false;
+      pollSpacesBusy = false;
     }
   }
 
