@@ -22,6 +22,11 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
         "desktop.spaceBoardUpdate" => board_update(team, p),
         "desktop.spaceSecretSet" => team.store().team("space-secret-set", p),
         "desktop.spaceHeartbeat" => heartbeat(team, p),
+        "desktop.spaceChannelMembers" => crate::space_members::channel_members(
+            team,
+            req_id(p, "spaceId")?,
+            req_id(p, "channelId")?,
+        ),
         _ => Err(format!("Unknown space operation: {op}")),
     }
 }

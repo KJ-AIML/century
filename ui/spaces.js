@@ -159,8 +159,8 @@ export function renderWelcomeEmptyPage(s) {
 
 // R3 Space sidebar (design: IA.md section 1, render space-chat-*). Same row component as Local.
 // Kept: .space-ch-btn / .is-active and data-act=select-space-channel on channel rows,
-// open-space-add-channel, open-space-onboard (with the Space id), refresh-space, and today's
-// online-devices list (temporary "Devices" group until the Members drawer, R7).
+// open-space-add-channel, open-space-onboard (with the Space id) and refresh-space. The online-devices
+// list moved into the Members drawer (R7, members.js).
 export function renderSpaceSidebar(s) {
   const th = s.settings?.language === "th";
   const detail = s.spaceDetail;
@@ -215,26 +215,23 @@ export function renderSpaceSidebar(s) {
     ? `<div class="sb-path" title="${esc(local.localWsPath)}">${icon("folder", 14)}<span class="mono">${esc(local.localWsPath)}</span></div>`
     : `<div class="sb-path is-unset">${icon("folder", 14)}<span>${esc(th ? "ยังไม่ได้ตั้งค่าบนเครื่องนี้" : "Not set up on this device")}</span>${btn(th ? "ตั้งค่า" : "Set up", "open-space-onboard", { id: sp.id, cls: "sb-path-action" })}</div>`;
 
-  // AT THE TABLE: agents grouped by device (presence from the device's online state); the device
-  // list with paths stays in a closed group until the Members drawer (R7) takes it over.
-  const devices = detail.devices || [];
+  // AT THE TABLE: agents grouped by device (online first). R7: the device list moved into the
+  // Members drawer; a row opens it on a joined #channel (members.js handles open-members).
+  const devices = (detail.devices || []).slice().sort((a, b) => Number(Boolean(b.online)) - Number(Boolean(a.online)));
+  const membersChannel = (detail.localChannels || []).find((c) => c.kind === "chat" && channels.some((ch) => ch.id === c.channelId));
+  const presenceFor = (status, online) => !online ? "offline" : status === "working" ? "working" : status === "waiting" ? "needs" : "idle";
   const agents = devices.flatMap((d) => (d.agents || []).map((a) => ({ ...a, device: d })));
   const agentRows = agents.length
     ? agents.map((a) => sideRow({
-        tag: "div", lead: withPresence(avatar(a.provider, "sb-provider"), a.device.online ? "working" : "offline"),
+        ...(membersChannel ? { act: "open-members", id: membersChannel.channelId } : { tag: "div" }),
+        lead: withPresence(avatar(a.provider, "sb-provider"), presenceFor(a.status, a.device.online)),
         label: a.name, title: `${a.name} · ${a.provider} · ${a.device.deviceName}${a.device.online ? "" : " (offline)"}`,
         meta: `<span class="sb-meta">${esc(a.device.deviceName)}</span>`, muted: !a.device.online,
       })).join("")
     : `<span class="sb-note">${esc(th ? "ยังไม่มีเอเจนต์ใน Space นี้" : "No agents in this Space yet")}</span>`;
-  const online = devices.filter((d) => d.online).length;
-  const platformName = (p) => (p === "darwin" ? "macOS" : p === "win32" ? "Windows" : p === "linux" ? "Linux" : "");
-  const deviceRows = devices.length
-    ? devices.map((d) => `<div class="space-device-row sb-device">
-        <div class="space-device-head"><i class="sb-dot" data-tone="${d.online ? "ok" : "off"}" title="${d.online ? "Online" : "Offline"}"></i>
-          <span class="ellip">${esc(d.deviceName)}</span>${platformName(d.platform) ? `<small>${esc(platformName(d.platform))}</small>` : ""}</div>
-        ${d.wsPath ? `<div class="sb-device-path mono ellip" title="${esc(d.wsPath)}">${esc(d.wsPath)}</div>` : ""}
-      </div>`).join("")
-    : `<span class="sb-note">${esc(th ? "ยังไม่มีเครื่องอื่นออนไลน์" : "No other devices online yet")}</span>`;
+  const membersButton = membersChannel
+    ? sideIconButton("people", "open-members", th ? "สมาชิก" : "Members", `data-id="${esc(membersChannel.channelId)}" aria-keyshortcuts="Meta+Shift+M Control+Shift+M"`)
+    : "";
 
   return `<div class="space-rail sb-space">
     ${header}
@@ -245,8 +242,7 @@ export function renderSpaceSidebar(s) {
         ${sideRow({ act: "needs-you", lead: icon("inbox", 16), label: th ? "ต้องการคุณ" : "Needs you", title: th ? "ต้องการคุณ (ทุกที่)" : "Needs you, every place" })}</div>
       <div class="sb-section">${sideLabel(th ? "ทรัพยากร" : "Resources")}${resources.map(channelRow).join("")}
         ${sideRow({ act: "space-tools", lead: icon("key", 16), label: th ? "เครื่องมือและความลับ" : "Tools & secrets", current: tools, title: th ? "คีย์และความลับบนเครื่องนี้" : "Local keys and CLI readiness on this device" })}</div>
-      <div class="sb-section">${sideLabel(th ? "ที่โต๊ะ" : "At the table", sideIconButton("refresh", "refresh-space", th ? "รีเฟรช" : "Refresh"))}${agentRows}
-        <details class="sb-devices space-devices-box"><summary>${icon("monitor", 14)}<span>${esc(th ? "อุปกรณ์" : "Devices")}</span><span class="sb-count">${online} ${esc(th ? "ออนไลน์" : "online")}</span></summary>${deviceRows}</details>
+      <div class="sb-section">${sideLabel(th ? "ที่โต๊ะ" : "At the table", membersButton + sideIconButton("refresh", "refresh-space", th ? "รีเฟรช" : "Refresh"))}${agentRows}
       </div>
     </div>
   </div>`;

@@ -1,0 +1,331 @@
+// R7 Members drawer: devices and agents of a Space #channel in the shell's right drawer slot
+// (#drawer-slot, R1). Design: century-brand/app-redesign COMPONENTS.md "Right drawer",
+// "Members drawer row", "Status"; IA.md §1-§4; renders space-chat-members-*.
+// Data: invoke("desktop.spaceChannelMembers", { spaceId, channelId }) (Thor's members API,
+// docs/team/2026-12-09-thor-members-api.md). Every value from the relay (device names, paths,
+// agent names, providers) is remote input and goes through esc().
+import { esc, icon, avatar } from "./visuals.js";
+
+export const POLL_MS = 30_000;
+const TICK_MS = 10_000;
+const OPEN_KEY = "century-members-open";
+
+// ---------- pure helpers (tested in tests/members-drawer.mjs) ----------
+
+const PLATFORMS = { darwin: "macOS", win32: "Windows", linux: "Linux" };
+export const platformLabel = (p) => PLATFORMS[p] || "Unknown OS";
+export const thisDeviceLabel = (p) => (p === "darwin" ? "This Mac" : p === "win32" ? "This PC" : "This device");
+const deviceGlyph = (p) => (p === "darwin" ? "laptop" : "monitor");
+
+/** running / idle / waiting / unknown (Thor's four) -> the design's status words. */
+export function agentState(agent, deviceOnline) {
+  if (!agent.inChannel) return { key: "out", label: "Not in channel" };
+  switch (agent.status) {
+    case "running": return { key: "working", label: "Working" };
+    case "idle": return { key: "idle", label: "Idle" };
+    case "waiting": return { key: "needs", label: "Needs you" };
+    default: return deviceOnline ? { key: "unknown", label: "Unknown" } : { key: "offline", label: "Offline" };
+  }
+}
+
+/** "just now", "12 s ago", "12 min ago", "3 h ago", "Yesterday", "4 days ago". */
+export function seenAgo(at, now = Date.now(), { seconds = false } = {}) {
+  const t = Number(at);
+  if (!Number.isFinite(t) || t <= 0) return "";
+  const ms = Math.max(0, now - t);
+  if (ms < 60_000) return seconds && ms >= 5_000 ? Math.floor(ms / 1000) + " s ago" : "just now";
+  if (ms < 3_600_000) return Math.floor(ms / 60_000) + " min ago";
+  if (ms < 86_400_000) return Math.floor(ms / 3_600_000) + " h ago";
+  if (ms < 2 * 86_400_000) return "Yesterday";
+  return Math.floor(ms / 86_400_000) + " days ago";
+}
+
+/** Clock time of the last good list ("14:02"), for the error line. */
+const clock = (at) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+
+/**
+ * Shortens a workspace path from the start, for macOS, Linux and Windows forms:
+ * /Users/kj/x -> ~/x, /home/kj/x -> ~/x, C:\Users\kj\x -> ~\x; then, past `max` characters,
+ * keeps the tail after the first separator that fits ("…/workspaces/century-jang-ws").
+ */
+export function shortPath(path, max = 34) {
+  let p = String(path || "").trim();
+  if (!p) return "";
+  const win = /^[A-Za-z]:[\\/]/.test(p) || (p.includes("\\") && !p.includes("/"));
+  const sep = win ? "\\" : "/";
+  p = p.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~").replace(/^[A-Za-z]:\\Users\\[^\\]+(?=\\|$)/i, "~");
+  if (p.length <= max) return p;
+  const parts = p.split(sep);
+  let tail = parts.pop() || "";
+  while (parts.length && (parts.at(-1) + sep + tail).length + 2 <= max) tail = parts.pop() + sep + tail;
+  return "…" + sep + tail;
+}
+
+/** Sorts and groups the API answer: Online (this device first, then by name) and Offline (newest first). */
+export function membersModel(res) {
+  const devices = (Array.isArray(res?.devices) ? res.devices : []).map((d) => ({
+    ...d,
+    agents: (Array.isArray(d.agents) ? d.agents : []).slice().sort((a, b) =>
+      Number(Boolean(b.inChannel)) - Number(Boolean(a.inChannel)) || String(a.name).localeCompare(String(b.name))),
+  }));
+  const byName = (a, b) => String(a.deviceName).localeCompare(String(b.deviceName));
+  const online = devices.filter((d) => d.online || d.isThisDevice)
+    .sort((a, b) => Number(Boolean(b.isThisDevice)) - Number(Boolean(a.isThisDevice)) || byName(a, b));
+  const offline = devices.filter((d) => !d.online && !d.isThisDevice)
+    .sort((a, b) => (Number(b.lastSeen) || 0) - (Number(a.lastSeen) || 0) || byName(a, b));
+  const inChannel = devices.reduce((n, d) => n + d.agents.filter((a) => a.inChannel).length, 0);
+  const alone = devices.length > 0 && devices.every((d) => d.isThisDevice);
+  return { online, offline, inChannel, alone, total: devices.length };
+}
+
+/** The Space channel a task is bound to (joined #chat), or null. */
+export function membersContext(s) {
+  if (s.view !== "desk" || !s.taskId) return null;
+  const bound = (s.data?.localSpaces?.channels || []).find((row) => row.localTaskId === s.taskId && row.kind === "chat");
+  if (!bound) return null;
+  const detail = s.spaceDetail?.space?.id === bound.spaceId ? s.spaceDetail : null;
+  const ch = (detail?.channels || []).find((c) => c.id === bound.channelId);
+  return { spaceId: bound.spaceId, channelId: bound.channelId, channelName: ch?.name || String(s.data.tasks?.find((t) => t.id === s.taskId)?.title || "").replace(/^#/, "") };
+}
+
+// ---------- markup ----------
+
+const STATE_TONE = { working: "working", idle: "idle", needs: "needs", unknown: "unknown", offline: "offline", out: "out" };
+
+function agentRow(a, device) {
+  const st = agentState(a, device.online);
+  const label = a.name + " · " + (a.provider || "CLI") + " · " + st.label;
+  return `<button type="button" class="mb-agent${a.inChannel ? "" : " is-out"}" data-act="members-mention" data-name="${esc(a.name)}" title="${esc("Mention @" + a.name + " in the composer")}" aria-label="${esc(label + ". Mention in the composer")}">` +
+    `<span class="mb-av">${avatar(a.provider, "mb-provider")}<i class="mb-dot" data-tone="${STATE_TONE[st.key]}" aria-hidden="true"></i></span>` +
+    `<span class="mb-name">${esc(a.name)}<small>${esc(a.provider || "CLI")}</small></span>` +
+    `<span class="mb-state" data-tone="${STATE_TONE[st.key]}">${st.key === "out" ? "" : '<i aria-hidden="true"></i>'}${esc(st.label)}</span></button>`;
+}
+
+function deviceBlock(d, now, ctx) {
+  const ws = d.workspace || {};
+  const seen = d.online ? "Online" : ws.onboarded === false && !d.lastSeen ? "Not seen yet" : seenAgo(d.lastSeen, now) || "Offline";
+  const full = String(ws.path || "");
+  const pathLine = ws.onboarded && full
+    ? `<span class="mb-path mono" title="${esc(full)}">${esc(shortPath(full))}</span>`
+    : `<span class="mb-path is-unset">${esc(d.isThisDevice ? "Not set up on this device" : "Not set up")}</span>`;
+  const setup = d.isThisDevice && !ws.onboarded
+    ? `<button type="button" class="mb-setup" data-act="open-space-onboard" data-id="${esc(ctx.spaceId)}">${icon("folder", 13)}Set up workspace</button>` : "";
+  const agents = d.agents.length ? d.agents.map((a) => agentRow(a, d)).join("") : `<p class="mb-none">No agents</p>`;
+  return `<section class="mb-device${d.isThisDevice ? " is-me" : ""}" aria-label="${esc(d.deviceName + (d.isThisDevice ? " (" + thisDeviceLabel(d.platform) + ")" : "") + ", " + platformLabel(d.platform) + ", " + seen)}">
+    <div class="mb-dev-head">${icon(deviceGlyph(d.platform), 14)}<b class="mb-dev-name" title="${esc(d.deviceName)}">${esc(d.deviceName)}</b>${d.isThisDevice ? `<span class="mb-tag">${esc(thisDeviceLabel(d.platform))}</span>` : `<span class="mb-os">${esc(platformLabel(d.platform))}</span>`}
+      <span class="mb-seen" data-tone="${d.online ? "ok" : "off"}"><i aria-hidden="true"></i>${esc(seen)}</span></div>
+    <div class="mb-dev-meta">${pathLine}</div>
+    ${setup}<div class="mb-agents">${agents}</div>
+  </section>`;
+}
+
+function skeleton() {
+  return `<div class="mb-skeleton" aria-hidden="true">${[0, 1, 2].map(() => '<div class="mb-sk-row"><i></i><span></span><em></em></div>').join("")}</div>`;
+}
+
+/** The drawer body for one state (s.members = { data, error, loading, okAt, open }). */
+export function membersDrawer(m, ctx, now = Date.now()) {
+  const data = m.data;
+  const head = `<header class="mb-head"><h2 id="members-title" tabindex="-1">Members<span class="mb-ch">#${esc(ctx.channelName)}</span></h2>
+    <button type="button" class="mb-icon" data-act="members-refresh" title="Refresh" aria-label="Refresh members"${m.loading ? " disabled" : ""}>${icon("refresh", 15)}</button>
+    <button type="button" class="mb-icon" data-act="members-close" title="Close (Esc)" aria-label="Close members" aria-keyshortcuts="Escape">${icon("x", 15)}</button></header>`;
+  let banner = "";
+  if (m.error && data) {
+    banner = `<div class="mb-banner" data-tone="danger" role="alert">${icon("alert", 14)}<p>Can't reach the relay. Showing what we had at ${esc(clock(m.okAt))}.</p><button type="button" class="mb-retry" data-act="members-refresh">Retry</button></div>`;
+  } else if (data?.source === "fallback") {
+    banner = `<div class="mb-banner" data-tone="info" role="note">${icon("info", 14)}<p>Update the relay to see members from every device. Showing what this device knows.</p></div>`;
+  }
+  let body;
+  if (!data && m.error) {
+    body = `<div class="mb-empty" role="alert">${icon("alert", 16)}<p><strong>Can't reach the relay.</strong> ${esc(m.error)}</p><button type="button" class="mb-retry" data-act="members-refresh">Retry</button></div>`;
+  } else if (!data) {
+    body = skeleton();
+  } else {
+    const model = membersModel(data);
+    const group = (title, list) => list.length
+      ? `<h3 class="mb-sec">${esc(title)} · ${list.length} ${list.length === 1 ? "device" : "devices"}</h3>${list.map((d) => deviceBlock(d, now, ctx)).join("")}` : "";
+    body = group("Online", model.online) + group("Offline", model.offline) +
+      (model.alone || !model.total ? `<p class="mb-alone">Only you are here. Devices appear when they open this Space.</p>` : "");
+  }
+  const fetched = data?.fetchedAt || m.okAt;
+  const foot = data
+    ? `<footer class="mb-foot">${icon("clock", 12)}<span>Updated ${esc(seenAgo(fetched, now, { seconds: true }))} · refreshes every 30 s</span></footer>` : "";
+  return `<div class="mb" data-state="${m.error ? (data ? "stale" : "error") : data ? "ready" : "loading"}" aria-busy="${m.loading ? "true" : "false"}">${head}${banner}<div class="mb-body${m.error && data ? " is-stale" : ""}" data-scroll="members" data-follow="off">${body}</div>${foot}</div>`;
+}
+
+// ---------- poller (only runs while the drawer is visible) ----------
+
+export function createPoller({ run, every = POLL_MS, tick = TICK_MS, onTick = () => {}, now = () => Date.now(), timers = globalThis }) {
+  let handle = null;
+  let last = 0;
+  const step = () => {
+    if (now() - last >= every) { last = now(); run(); }
+    else onTick();
+  };
+  return {
+    start({ immediate = true } = {}) {
+      if (handle) return;
+      if (immediate) { last = now(); run(); }
+      handle = timers.setInterval(step, tick);
+    },
+    stop() { if (handle) timers.clearInterval(handle); handle = null; },
+    get running() { return handle !== null; },
+  };
+}
+
+// ---------- wiring ----------
+
+function readOpen() {
+  try { return JSON.parse(localStorage.getItem(OPEN_KEY) || "{}") || {}; } catch { return {}; }
+}
+function writeOpen(map) {
+  try { localStorage.setItem(OPEN_KEY, JSON.stringify(map)); } catch {}
+}
+
+/** Inserts "@Name " into the composer at the caret (same text the @ menu inserts). */
+function mention(name) {
+  const el = document.getElementById("message");
+  if (!el || el.readOnly || el.disabled) return;
+  const before = el.value.slice(0, el.selectionStart);
+  const text = (before && !/\s$/.test(before) ? " " : "") + "@" + name + " ";
+  el.focus();
+  el.setRangeText(text, el.selectionStart, el.selectionEnd, "end");
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+export function installMembers({ state, paint, invoke, patch }) {
+  const slot = document.getElementById("drawer-slot");
+  const m = (state.members = { open: readOpen(), data: null, error: "", loading: false, okAt: 0, key: "", cache: new Map() });
+  let visible = false;
+
+  const ctxNow = () => membersContext(state);
+  const isOpen = (ctx) => Boolean(ctx && m.open[ctx.spaceId]);
+
+  async function refresh() {
+    const ctx = ctxNow();
+    if (!ctx || !isOpen(ctx)) return;
+    const key = ctx.spaceId + ":" + ctx.channelId;
+    m.loading = true;
+    render();
+    try {
+      const res = await invoke("desktop.spaceChannelMembers", { spaceId: ctx.spaceId, channelId: ctx.channelId });
+      if (m.key !== key) return;
+      m.data = res && typeof res === "object" ? res : { devices: [] };
+      m.error = "";
+      m.okAt = Number(m.data.fetchedAt) || Date.now();
+      m.cache.set(key, { data: m.data, okAt: m.okAt });
+    } catch (err) {
+      if (m.key !== key) return;
+      m.error = String(err?.message || err || "The relay did not answer.");
+    } finally {
+      if (m.key === key) { m.loading = false; render(); }
+    }
+  }
+  // Between polls only the freshness line changes, so the tick rewrites that text alone.
+  const tickFooter = () => {
+    const span = slot?.querySelector(".mb-foot > span");
+    const at = m.data?.fetchedAt || m.okAt;
+    if (span && at) span.textContent = "Updated " + seenAgo(at, Date.now(), { seconds: true }) + " · refreshes every 30 s";
+  };
+  const poller = createPoller({ run: refresh, onTick: tickFooter });
+
+  function render() {
+    const ctx = ctxNow();
+    if (!slot || !ctx || !visible) return;
+    patch(slot, membersDrawer(m, ctx));
+  }
+
+  /** Called at the end of every app paint: shows or hides the slot and starts or stops polling. */
+  function sync() {
+    const ctx = ctxNow();
+    const show = isOpen(ctx);
+    if (!slot) return;
+    if (show) {
+      const key = ctx.spaceId + ":" + ctx.channelId;
+      if (m.key !== key) {
+        m.key = key;
+        const cached = m.cache.get(key);
+        m.data = cached?.data || null;
+        m.okAt = cached?.okAt || 0;
+        m.error = "";
+        m.loading = false;
+        poller.stop();
+      }
+      if (!visible) {
+        visible = true;
+        slot.hidden = false;
+        slot.setAttribute("aria-labelledby", "members-title");
+      }
+      render();
+      if (!poller.running) poller.start({ immediate: !m.data || Date.now() - m.okAt >= POLL_MS });
+    } else if (visible) {
+      visible = false;
+      poller.stop();
+      slot.hidden = true;
+      slot.removeAttribute("aria-labelledby");
+      patch(slot, "");
+    }
+  }
+
+  function setOpen(open, { focus = true } = {}) {
+    const ctx = ctxNow();
+    if (!ctx) return;
+    if (open) m.open[ctx.spaceId] = true;
+    else delete m.open[ctx.spaceId];
+    writeOpen(m.open);
+    // One right-hand panel at a time: the conversation's details panel closes while Members is open.
+    if (open) state.inspectorOpen = false;
+    paint();
+    if (focus) {
+      if (open) document.getElementById("members-title")?.focus({ preventScroll: true });
+      else document.querySelector('#sheet [data-act="members-toggle"]')?.focus({ preventScroll: true });
+    }
+  }
+
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest?.("[data-act]");
+    if (!t) return;
+    const act = t.dataset.act;
+    if (act === "members-toggle") { e.stopPropagation(); setOpen(!isOpen(ctxNow())); }
+    else if (act === "members-close") { e.stopPropagation(); setOpen(false); }
+    else if (act === "members-refresh") { e.stopPropagation(); refresh(); }
+    else if (act === "members-mention") { e.stopPropagation(); mention(t.dataset.name || ""); }
+    else if (act === "open-members") {
+      // Sidebar "At the table": open Members on the current #channel, or on the first joined one
+      // (its channel row opens the conversation the usual way; sync() then shows the drawer).
+      e.stopPropagation();
+      const ctx = ctxNow();
+      if (ctx) { if (!isOpen(ctx)) setOpen(true); else document.getElementById("members-title")?.focus(); return; }
+      const spaceId = state.activeSpaceId;
+      if (!spaceId) return;
+      m.open[spaceId] = true;
+      writeOpen(m.open);
+      state.inspectorOpen = false;
+      document.querySelector(`#space-rail .space-ch-btn[data-id="${CSS.escape(t.dataset.id || "")}"]`)?.click();
+    }
+    else if ((act === "desk-inspector" || act === "desk-tab") && isOpen(ctxNow())) {
+      // Opening the details panel closes Members (the app then opens the panel).
+      const ctx = ctxNow();
+      delete m.open[ctx.spaceId];
+      writeOpen(m.open);
+    }
+  }, true);
+
+  document.addEventListener("keydown", (e) => {
+    // ⌘⇧M / Ctrl Shift M: toggle Members in a Space #channel.
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "m" && !e.repeat) {
+      if (!ctxNow() || document.querySelector("#modal[open]")) return;
+      e.preventDefault();
+      setOpen(!isOpen(ctxNow()));
+      return;
+    }
+    // Esc inside the drawer closes it and returns focus to the header button.
+    if (e.key === "Escape" && slot && !slot.hidden && slot.contains(e.target)) {
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+    }
+  });
+
+  return { sync, refresh, isOpen: () => isOpen(ctxNow()), get polling() { return poller.running; } };
+}

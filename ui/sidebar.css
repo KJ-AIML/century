@@ -398,37 +398,6 @@ body.empty-welcome #app-shell .rail #local-rail { display: none; }
 #app-shell .rail .sb-menu-list button:disabled { opacity: .4; cursor: default; }
 #app-shell .rail .sb-menu-sep { height: 1px; margin: 4px 0; background: var(--border-subtle); }
 
-/* ---------- temporary device list (until the Members drawer, R7) ---------- */
-#app-shell .rail .sb-devices { margin: 4px 0 0; padding: 0; border: 0; display: block; }
-#app-shell .rail .sb-devices > summary {
-  height: 28px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 8px;
-  border-radius: 6px;
-  color: var(--fg-muted);
-  font-size: 12px;
-  cursor: pointer;
-  list-style: none;
-}
-#app-shell .rail .sb-devices > summary::-webkit-details-marker { display: none; }
-#app-shell .rail .sb-devices > summary > span:first-of-type { flex: 1 1 auto; }
-#app-shell .rail .sb-devices > summary:hover { background: var(--bg-hover); color: var(--fg-soft); }
-#app-shell .rail .sb-device {
-  margin: 2px 0 0 24px;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  display: grid;
-  gap: 2px;
-  font-size: 12px;
-}
-#app-shell .rail .sb-device .space-device-head { justify-content: flex-start; gap: 8px; font-weight: 500; color: var(--fg-soft); }
-#app-shell .rail .sb-device .space-device-head small { margin-inline-start: auto; color: var(--fg-muted); font-size: 11px; font-weight: 400; }
-#app-shell .rail .sb-device .sb-dot[data-tone="off"] { background: var(--border-strong); }
-#app-shell .rail .sb-device-path { color: var(--fg-muted); font-size: 10.5px; padding-inline-start: 15px; }
 #app-shell .rail .sb-empty { padding: 8px; display: grid; gap: 10px; color: var(--fg-soft); font-size: 12.5px; line-height: 1.45; }
 #app-shell .rail .sb-empty p { margin: 0; }
 
@@ -463,7 +432,7 @@ body.empty-welcome #app-shell .rail #local-rail { display: none; }
 #app-shell .rail .sb-me-copy small[data-relay="unreachable"] { color: var(--warn-fg); }
 
 /* ---------- focus: 2 px canvas gap, then 2 px ring ---------- */
-#app-shell .rail :is(.sb-row, .sb-icon-btn, .sb-place, .sb-path-action, .sb-group > summary, .sb-devices > summary, .sb-menu-list button):focus-visible {
+#app-shell .rail :is(.sb-row, .sb-icon-btn, .sb-place, .sb-path-action, .sb-group > summary, .sb-menu-list button):focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--focus-ring);
 }
