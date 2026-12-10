@@ -29,8 +29,11 @@ export function flows({ relay, A, B, startExtra }) {
 
   return [
     ["relay: a wrong secret is refused, the right one connects both devices", async () => {
-      await A.invoke("desktop.teamRelayConfig", { url: relay.url, secret: "not-the-secret", verify: true });
-      await assert.rejects(A.invoke("desktop.spaceList"), /Invalid relay access secret/);
+      // QA play F1: Connect itself refuses a wrong secret (it used to save it and report "connected").
+      await assert.rejects(
+        A.invoke("desktop.teamRelayConfig", { url: relay.url, secret: "not-the-secret", verify: true }),
+        /Invalid relay access secret/,
+      );
       await assert.rejects(
         A.invoke("desktop.teamRelayConfig", { url: "http://127.0.0.1:1", secret: relay.secret, verify: true }),
         /https/i,

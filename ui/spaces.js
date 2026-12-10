@@ -11,7 +11,9 @@ import { spaceIssues, spaceResources, issueDialog, resolveDialog } from "./space
 export function syncSummary(res) {
   const count = Number(res?.syncedCount) || 0;
   const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-  let text = `Synced ${plural(count, "shared file")} to ${res?.localWsPath || "the workspace"}.`;
+  // The folder name, not the whole path: a long temp or Windows path made the notice cover the page.
+  const folder = String(res?.localWsPath || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+  let text = `Synced ${plural(count, "shared file")} to ${folder ? folder + "/" : "the workspace"}.`;
   const conflicts = Array.isArray(res?.conflicts) ? res.conflicts.filter((p) => typeof p === "string") : [];
   if (conflicts.length) {
     const ordered = [...conflicts.filter((p) => p.startsWith("rules/")), ...conflicts.filter((p) => !p.startsWith("rules/"))];
@@ -212,7 +214,7 @@ function renderUnjoinedChatChannel(s, detail, ch, th) {
         <p>${esc(ch.topic || sp.pinnedBrief)}</p>
       </div>
       <div class="space-head-actions">
-        ${btn(th ? "เปิด Onboarding Wizard (./xxx-ws/)" : "Open Onboarding Wizard (./xxx-ws/)", "open-space-onboard", { id: sp.id, cls: "button primary" })}
+        ${local ? btn(th ? "ตั้งค่าอีกครั้ง" : "Run setup again", "open-space-onboard", { id: sp.id, cls: "button" }) : ""}
       </div>
     </div>
     ${local ? `
@@ -221,16 +223,16 @@ function renderUnjoinedChatChannel(s, detail, ch, th) {
         <p class="muted" style="font-size:12.5px;">${esc(th ? "เลือก Agent บนเครื่องนี้ที่จะเข้าห้องนี้:" : "Choose a local agent session to connect to this channel:")}</p>
         ${choices.length ? `
           <select name="sessionId" required>
-            ${choices.map((p) => `<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.provider)}${local.workspaceId === p.workspaceId ? " (Same Workspace ✅)" : " (Other project ⚠️)"}</option>`).join("")}
+            ${choices.map((p) => `<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.provider)}${local.workspaceId === p.workspaceId ? (th ? " · workspace ของ Space นี้" : " · this Space's workspace") : (th ? " · โปรเจกต์อื่น" : " · other project")}</option>`).join("")}
           </select>
           <div><button type="submit" class="button primary">${esc(th ? `เข้าร่วม #${ch.name}` : `Join #${ch.name}`)}</button></div>
-        ` : `<p class="muted" style="font-size:12.5px;">${esc(th ? "ยังไม่มีเซสชันในเครื่อง กด Open Onboarding Wizard ด้านบนเพื่อสร้าง Session ใหม่แบบคลีนได้เลย" : "No local sessions yet — click Open Onboarding Wizard above to spawn a clean session.")}</p>`}
+        ` : `<p class="muted" style="font-size:12.5px;">${esc(th ? "ยังไม่มีเซสชันในเครื่อง กด ตั้งค่าอีกครั้ง ด้านบนเพื่อสร้าง Session ใหม่แบบคลีน" : "No local agent sessions yet. Use Run setup again above to start a clean one.")}</p>`}
       </form>
     ` : `
       <div class="space-panel">
         <strong>${esc(th ? "ยังไม่ได้ตั้งค่า Workspace บนเครื่องนี้" : "Workspace not set up on this device yet")}</strong>
-        <p class="muted" style="font-size:13px;">${esc(th ? `กดเปิด Onboarding Wizard เพื่อสร้างโฟลเดอร์ ./${sp.wsFolderName}/ (repos, docs, rules, share-resources) และเชื่อมต่อ Agent เข้าทุกห้องอัตโนมัติ` : `Run the Onboarding Wizard to scaffold ./${sp.wsFolderName}/ (repos, docs, rules, share-resources) and enroll your agent into this Space.`)}</p>
-        <div>${btn(th ? "เริ่ม Onboarding ตอนนี้" : "Start Onboarding", "open-space-onboard", { id: sp.id, cls: "button primary" })}</div>
+        <p class="muted" style="font-size:13px;">${esc(th ? `ตั้งค่าเพื่อสร้างโฟลเดอร์ ./${sp.wsFolderName}/ (repos, docs, rules, share-resources) และพา Agent เข้าห้องของ Space นี้` : `Setup makes ./${sp.wsFolderName}/ (repos, docs, rules, share-resources) on this device and seats your agent in this Space's channels.`)}</p>
+        <div>${btn(th ? "ตั้งค่าบนเครื่องนี้" : "Set up on this device", "open-space-onboard", { id: sp.id, cls: "button primary" })}</div>
       </div>
     `}
   </div>`;
@@ -290,11 +292,11 @@ export function renderSpaceDialog(s) {
               .join("")}
           </div>
         ` : ""}
-        <p class="form-hint">${esc(th ? "สร้าง Space ใหม่พร้อมห้อง #general, #dev-macos-win, #task-board, #issues, #share-resources และ Starter Kit ./xxx-ws/" : "Create a new Space with #general, #dev-macos-win, #task-board, #issues, #share-resources, and a ./xxx-ws/ Starter Kit.")}</p>
+        <p class="form-hint">${esc(th ? "สร้าง Space ใหม่พร้อมห้อง #general, #dev-macos-win, #task-board, #issues, #share-resources และโฟลเดอร์ workspace เริ่มต้น" : "Create a new Space with #general, #dev-macos-win, #task-board, #issues, #share-resources and a starter workspace folder.")}</p>
         <form class="form-grid" data-form="space-create">
           <label class="field"><span>${esc(th ? "ชื่อ Space" : "Space name")}</span>
             <input name="name" required autofocus autocomplete="off" placeholder="e.g. Century Jang" /></label>
-          <label class="field"><span>${esc(th ? "ชื่อโฟลเดอร์ Starter Workspace (./xxx-ws/)" : "Starter workspace folder name (./xxx-ws/)")}</span>
+          <label class="field"><span>${esc(th ? "ชื่อโฟลเดอร์ workspace" : "Workspace folder")}</span>
             <input name="wsFolderName" autocomplete="off" placeholder="century-jang-ws" /></label>
           <label class="field"><span>${esc(th ? "คำอธิบาย / เป้าหมายของ Space" : "Description / Space goal")}</span>
             <textarea name="description" rows="2" placeholder="${esc(th ? "Space สำหรับพัฒนาและเทสต์ข้าม Mac ↔ Windows" : "Cross-OS coding & testing Space for Mac & Windows")}"></textarea></label>

@@ -154,7 +154,19 @@ impl Team {
         let verify = p["verify"].as_bool().unwrap_or(true);
         let mut health = Value::Null;
         if !raw_url.is_empty() && verify {
-            health = self.bridge("relay-check", &json!({"url": raw_url}))?;
+            // Check the secret too: the one typed now, or the saved one when the field is left
+            // empty (the store keeps the saved secret in that case).
+            let typed = p["secret"].as_str().unwrap_or("").trim();
+            let secret = if !typed.is_empty() || p["clearSecret"] == true {
+                typed.to_owned()
+            } else {
+                self.store.team("relay-config-get", &json!({}))?["secret"]
+                    .as_str()
+                    .unwrap_or("")
+                    .trim()
+                    .to_owned()
+            };
+            health = self.bridge("relay-check", &json!({"url": raw_url, "secret": secret}))?;
         }
         let saved = self.store.team("relay-config-set", p)?;
         Ok(json!({

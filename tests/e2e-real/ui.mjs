@@ -14,7 +14,7 @@ const UI = join(repoRoot, "ui");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
   ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".ico": "image/x-icon" };
 
-function serve(device) {
+export function serve(device) {
   const server = createServer(async (req, res) => {
     try {
       if (req.method === "POST" && req.url === "/__invoke") {
@@ -41,7 +41,7 @@ function serve(device) {
   return new Promise((r) => server.listen(0, "127.0.0.1", () => r(server)));
 }
 
-const bridge = (pickDir) => `(() => {
+export const bridge = (pickDir) => `(() => {
   const calls = [];
   window.__e2e = { calls };
   // Native dialogs: answered here so the host never opens a window on the owner's screen.
@@ -171,6 +171,12 @@ export async function uiFlows({ A, B, work }) {
     await until("card in the UI", `document.querySelector('#page')?.innerText.includes("Card from the UI")`);
     const card = (await detailB()).boardCards.find((c) => c.title === "Card from the UI");
     assert.ok(card, "B sees the card");
+  });
+
+  step("task board: a card B adds shows up on A without a refresh (QA play F13)", async () => {
+    const sid = await spaceId();
+    await B.invoke("desktop.spaceBoardCreate", { spaceId: sid, channelId: await channelId("task-board"), title: "Live card from B", body: "", stage: "open", assignee: "", author: "KJ" });
+    await until("B's card on A's open board", `document.querySelector('#page')?.innerText.includes("Live card from B")`, 25_000);
   });
 
   step("task board: Alt+Up reorders a card inside its column and B sees the order", async () => {

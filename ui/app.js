@@ -40,7 +40,7 @@ import { installBoard } from "./board.js";
 import { installNeeds } from "./needs.js";
 import { installMembers } from "./members.js";
 import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage, syncSummary } from "./spaces.js";
-import { introActive, introAction, introKey } from "./first-run.js";
+import { introActive, introAction, introKey, uniqueAgentName } from "./first-run.js";
 import { installSpaceWork, isRulesFile, syncState } from "./space-work.js";
 
 const $ = (id) => document.getElementById(id);
@@ -225,6 +225,8 @@ const detailError = (err) =>
   typeof err === "string"
     ? err
     : err?.message || "The operation could not be completed.";
+// English / Thai copy for toasts, following Settings > Language.
+const tr = (en, th) => (state.settings?.language === "th" ? th : en);
 function announce(message, error = false, holdMs, action) {
   const notice = $("notice");
   notice.textContent = message;
@@ -835,7 +837,7 @@ async function openSpaceOnboardDialog(spaceId) {
     tools: toolsRes?.tools || [],
     agentMode: "clean",
     provider: state.settings?.defaultProvider || "Codex",
-    agentName: `${state.settings?.defaultProvider || "Codex"}-${sp.icon || "SP"}`,
+    agentName: uniqueAgentName(`${state.settings?.defaultProvider || "Codex"}-${sp.icon || "SP"}`, detail, state.data?.sessions),
     existingSessionId: locals[0]?.id || "",
     secretToolKey: "",
     autoBrief: true,
@@ -847,6 +849,37 @@ setInterval(() => {
     invoke("desktop.spaceHeartbeat", { spaceId: state.activeSpaceId }).catch(() => {});
   }
 }, 30_000);
+// Other devices change the Space too (cards, issues, channels, who is at the table). Pull the
+// Space detail every 10 s while the Space is open and repaint only when something changed. Skipped
+// while a dialog is open or a field in the page has focus, so nothing being typed is repainted.
+let spacePollBusy = false;
+const spaceSignature = (d) => JSON.stringify({ ...d, devices: (d?.devices || []).map(({ lastSeen, ...x }) => x) });
+setInterval(async () => {
+  const spaceId = state.activeSpaceId;
+  if (!spaceId || !state.spaceDetail || spacePollBusy || document.hidden || !canInvoke()) return;
+  if ($("modal")?.open || state.dialog) return;
+  const el = document.activeElement;
+  if (el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable) && el.closest("#page, #drawer-slot")) return;
+  spacePollBusy = true;
+  try {
+    const next = await invoke("desktop.spaceDetail", { spaceId });
+    if (state.relayUnreachable) { state.relayUnreachable = false; paint(); }
+    if (state.activeSpaceId !== spaceId || !state.spaceDetail) return;
+    if (spaceSignature(next) === spaceSignature(state.spaceDetail)) return;
+    state.spaceDetail = next;
+    state.spaceDetailError = "";
+    paint();
+  } catch (err) {
+    // No toast from a background poll; the sidebar footer says "Relay unreachable" instead of
+    // "Relay connected" until the relay answers again.
+    if (/Can't reach the Cloud Relay/.test(detailError(err)) && !state.relayUnreachable) {
+      state.relayUnreachable = true;
+      paint();
+    }
+  } finally {
+    spacePollBusy = false;
+  }
+}, 10_000);
 // Models and efforts each provider offers, fetched once from its CLI (retryable on error).
 const catalogLoads = new Map();
 function loadCatalog(provider, { retry = false } = {}) {
@@ -993,6 +1026,10 @@ async function locked(key, control, fn) {
   if (locks.has(key)) return;
   locks.add(key);
   const wasDisabled = Boolean(control?.disabled);
+  // Disabling a focused control drops focus to <body>; put it back afterwards (on the control or
+  // on its repainted twin) so keyboard users keep their place.
+  const hadFocus = Boolean(control) && document.activeElement === control;
+  const focusKey = hadFocus ? rememberFocus(control) : null;
   if (control) control.disabled = true;
   try {
     await fn();
@@ -1001,6 +1038,10 @@ async function locked(key, control, fn) {
   } finally {
     locks.delete(key);
     if (control?.isConnected) control.disabled = wasDisabled;
+    if (hadFocus && (!document.activeElement || document.activeElement === document.body)) {
+      const back = control.isConnected ? control : focusKey && document.querySelector(focusKey);
+      back?.focus?.({ preventScroll: true });
+    }
   }
 }
 async function copy(text) {
@@ -1061,6 +1102,8 @@ async function loadConflictList(spaceId) {
 async function openConflictDiff(spaceId, relPath) {
   state.resView = "diff";
   state.resDiff = { relPath, loading: true };
+  // The held sync notice (with Review) sat over the Use theirs / Keep mine bar: the diff replaces it.
+  $("notice").hidden = true;
   paint();
   try {
     const both = await loadConflict(spaceId, relPath);
@@ -1070,6 +1113,9 @@ async function openConflictDiff(spaceId, relPath) {
     if (state.resDiff?.relPath === relPath) state.resDiff = { relPath, error: detailError(err) };
   }
   paint();
+  // Keyboard users land in the diff (its Back button), not on <body>.
+  const active = document.activeElement;
+  if (!active || active === document.body) document.querySelector('#page [data-act="space-conflicts-back"]')?.focus({ preventScroll: true });
 }
 function openResources() {
   const res = (state.spaceDetail?.channels || []).find((c) => c.kind === "resources");
@@ -1806,15 +1852,16 @@ async function act(button) {
       state.spaceDetail = null;
       await refresh();
       if (state.dialog?.type === "members") paintDialog();
-      announce("Cloud Relay settings cleared.");
+      announce(tr("Cloud Relay settings cleared.", "ล้างการตั้งค่า Cloud Relay แล้ว"));
       return;
     }
     if (action === "select-local-studio") {
       state.activeSpaceId = "";
       state.activeSpaceChannelId = "";
       state.forceLocalStudio = true;
+      // Settings is global: from there the Local pill goes to Local's home like from a Space.
+      if (state.view === "space" || state.view === "settings") state.view = "desk";
       saveView();
-      if (state.view === "space") state.view = "desk";
       paint();
       return;
     }
@@ -1831,7 +1878,7 @@ async function act(button) {
     if (action === "refresh-space") {
       if (state.activeSpaceId) {
         await loadSpaceDetail(state.activeSpaceId, { keepChannel: true });
-        announce("Space refreshed.");
+        announce(tr("Space refreshed.", "รีเฟรช Space แล้ว"));
       }
       return;
     }
@@ -1937,7 +1984,7 @@ async function act(button) {
       if (state.dialog?.type !== "space-onboard") return;
       state.dialog.provider = id;
       const spIcon = state.dialog.detail?.space?.icon || "SP";
-      state.dialog.agentName = `${id}-${spIcon}`;
+      state.dialog.agentName = uniqueAgentName(`${id}-${spIcon}`, state.dialog.detail, state.data?.sessions);
       paintDialog();
       return;
     }
@@ -1978,7 +2025,7 @@ async function act(button) {
         await refresh();
         await loadSpacesList({ force: true });
         await loadSpaceDetail(d.spaceId, { selectChannel: res?.channels?.[0]?.channelId || "" });
-        announce(`Workspace created at ${res.localWsPath} and joined Space.`);
+        announce(tr(`Workspace created at ${res.localWsPath} and joined Space.`, `สร้าง Workspace ที่ ${res.localWsPath} และเข้าร่วม Space แล้ว`));
       } finally {
         if (state.dialog === d) {
           d.busy = false;
@@ -2124,6 +2171,11 @@ document.addEventListener("input", (e) => {
     return;
   }
   if (el.dataset.draft) drafts.set(el.dataset.draft, el.value);
+  // The folder field shows the name the relay will derive from the Space name (same slug rule).
+  if (el.name === "name" && el.form?.dataset.form === "space-create" && el.form.elements.wsFolderName) {
+    const slug = el.value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "space";
+    el.form.elements.wsFolderName.placeholder = `${slug}-ws`;
+  }
   if (el.id === "search-box") patch($("results"), searchRows(state, el.value));
 });
 async function moveTask(taskId, stage) {
@@ -2190,7 +2242,7 @@ document.addEventListener("change", (e) => {
     locked("space-issue-" + el.dataset.issue, el, async () => {
       await invoke("desktop.spaceIssueUpdate", { spaceId: el.dataset.space, issueId: el.dataset.issue, status: el.value });
       await loadSpaceDetail(el.dataset.space, { keepChannel: true });
-      announce("Issue status updated.");
+      announce(tr("Issue status updated.", "อัปเดตสถานะ Issue แล้ว"));
     });
     return;
   }
@@ -2247,7 +2299,7 @@ document.addEventListener("submit", (e) => {
         if (fromSpaceCreate || fromEmptyWelcome) {
           if ((state.spacesList || []).length > 0) {
             await openSpace(state.spacesList[0].id);
-            announce(`Connected to Cloud Relay — opened Space "${state.spacesList[0].name}".`);
+            announce(tr(`Connected to Cloud Relay. Opened Space "${state.spacesList[0].name}".`, `เชื่อมต่อ Cloud Relay แล้ว เปิด Space "${state.spacesList[0].name}"`));
             return;
           }
           if (fromSpaceCreate) paintDialog();
@@ -2256,9 +2308,9 @@ document.addEventListener("submit", (e) => {
           paintDialog();
         }
         if (res?.health && res.health.configured === false) {
-          announce("Relay reached, but RELAY_SECRET is not set on Cloudflare yet.");
+          announce(tr("Relay reached, but RELAY_SECRET is not set on Cloudflare yet.", "ติดต่อ Relay ได้ แต่ยังไม่ได้ตั้ง RELAY_SECRET บน Cloudflare"));
         } else {
-          announce(res?.url ? "Cloud Relay connected and saved." : "Cloud Relay settings cleared.");
+          announce(res?.url ? tr("Cloud Relay connected and saved.", "เชื่อมต่อและบันทึก Cloud Relay แล้ว") : tr("Cloud Relay settings cleared.", "ล้างการตั้งค่า Cloud Relay แล้ว"));
         }
         return;
       }
@@ -2266,7 +2318,8 @@ document.addEventListener("submit", (e) => {
         const res = await invoke("desktop.spaceCreate", {
           name: data.name,
           wsFolderName: data.wsFolderName || "",
-          description: data.description || "",
+          // An empty description is left out so the relay's default Space description is used.
+          ...(String(data.description || "").trim() ? { description: data.description } : {}),
         });
         closeModal();
         await loadSpacesList({ force: true });
@@ -2274,7 +2327,7 @@ document.addEventListener("submit", (e) => {
           state.activeSpaceId = res.space.id;
           await loadSpaceDetail(res.space.id);
           await openSpaceOnboardDialog(res.space.id);
-          announce("Space created. Finish setup to make its folder.");
+          announce(tr("Space created. Finish setup to make its folder.", "สร้าง Space แล้ว ตั้งค่าให้เสร็จเพื่อสร้างโฟลเดอร์"));
         }
         return;
       }
@@ -2288,7 +2341,7 @@ document.addEventListener("submit", (e) => {
         });
         closeModal();
         await loadSpaceDetail(spaceId, { selectChannel: res?.channel?.id || "" });
-        announce(`Created #${res?.channel?.name || data.name}.`);
+        announce(tr(`Created #${res?.channel?.name || data.name}.`, `สร้าง #${res?.channel?.name || data.name} แล้ว`));
         return;
       }
       if (mode === "space-join-channel") {
@@ -2301,7 +2354,7 @@ document.addEventListener("submit", (e) => {
         });
         await refresh();
         await loadSpaceDetail(spaceId, { selectChannel: channelId });
-        announce("Joined channel on this device.");
+        announce(tr("Joined channel on this device.", "เข้าร่วมห้องบนเครื่องนี้แล้ว"));
         return;
       }
       if (mode === "space-board-create") {
@@ -2319,7 +2372,7 @@ document.addEventListener("submit", (e) => {
         state.spaceBoardNew = null;
         drafts.delete("space-board-title");
         await loadSpaceDetail(spaceId, { keepChannel: true });
-        announce("Task card added.");
+        announce(tr("Task card added.", "เพิ่มการ์ดงานแล้ว"));
         return;
       }
       if (mode === "space-issue-create") {
@@ -2338,7 +2391,7 @@ document.addEventListener("submit", (e) => {
         drafts.delete("space-issue-body");
         if (sourceDialog?.type === "space-issue-new") closeModal();
         await loadSpaceDetail(spaceId, { keepChannel: true });
-        announce("Issue reported.");
+        announce(tr("Issue reported.", "แจ้ง Issue แล้ว"));
         return;
       }
       if (mode === "space-file-new") {
@@ -2387,7 +2440,7 @@ document.addEventListener("submit", (e) => {
         // Saving from this device marks the file as synced (H1), so it is no longer a conflict.
         markResolved(spaceId, data.relPath);
         await loadSpaceDetail(spaceId, { keepChannel: true });
-        announce(`Saved & synced ${data.relPath}.`);
+        announce(tr(`Saved & synced ${data.relPath}.`, `บันทึกและซิงก์ ${data.relPath} แล้ว`));
         return;
       }
       if (mode === "space-secret-set") {
@@ -2399,7 +2452,7 @@ document.addEventListener("submit", (e) => {
         });
         form.reset();
         await loadSpaceDetail(spaceId, { keepChannel: true });
-        announce(res.configured ? `Saved local secret ${res.keyName}.` : `Cleared local secret ${res.keyName}.`);
+        announce(res.configured ? tr(`Saved local secret ${res.keyName}.`, `บันทึกความลับในเครื่อง ${res.keyName} แล้ว`) : tr(`Cleared local secret ${res.keyName}.`, `ล้างความลับในเครื่อง ${res.keyName} แล้ว`));
         return;
       }
       if (mode === "team-join") {

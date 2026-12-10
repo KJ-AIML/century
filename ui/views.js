@@ -296,7 +296,7 @@ export function rail(s) {
     crumbs:
       (s.view === "desk" ? icon("folder",15)+'<span>'+esc(w?.name || "Workspace")+'</span>'+icon("right",12)+'<strong>'+esc(s.data.tasks.find(task=>task.id===s.taskId)?.title || "Home")+'</strong>' :
        s.view === "projects" ? icon("stack",16) + "<strong>All projects</strong>" :
-        btn("Projects","nav",{cls:"crumb-projects",glyph:"stack",attrs:'data-view="projects"'}) + icon("right",12) +
+        btn("Projects","nav",{cls:"crumb-projects",glyph:"stack",attrs:'data-view="projects" title="Projects"'}) + icon("right",12) +
         (global ? "" : "<span>" + esc(w?.name || (["quotas","costs","tokens","settings"].includes(s.view) ? (typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "") ? "This Mac" : "This PC") : "Workspace")) + "</span>" + icon("right",12)) +
         "<strong>" + esc(names[s.view]?.[0] || "Home") + "</strong>"),
   };
@@ -768,12 +768,15 @@ function dayLabel(ts) {
 }
 const dayKey = ts => new Date(Number(ts)).toDateString();
 const authorKey = m => m.sessionId || "human:" + (m.author || "");
-function chatAvatar(from, message, me = "") {
+export function chatAvatar(from, message, me = "") {
   if (from) return '<span class="chat-avatar is-provider" aria-hidden="true">' + avatar(from.provider, "chat-logo") + "</span>";
   const name = String(message.author || "?");
   // A post with a session that no longer exists came from a deleted session.
   const gone = message.sessionId ? " is-deleted" : "";
-  const parts = (!message.sessionId && name === "You" && me ? me : name).trim().split(/\s+/).filter(Boolean);
+  // A post relayed from another device reads "You · Play Mac B": the initials come from the person,
+  // not from the "·" separator or the device name.
+  const person = name.split(" · ")[0];
+  const parts = (!message.sessionId && name === "You" && me ? me : person).trim().split(/\s+/).filter((p) => /^[\p{L}\p{N}]/u.test(p));
   const mark = parts.length > 1 ? parts[0].charAt(0) + parts[1].charAt(0) : (parts[0] || "?").charAt(0);
   return '<span class="human-initial chat-avatar' + gone + '" aria-hidden="true">' + esc(mark.toUpperCase()) + "</span>";
 }

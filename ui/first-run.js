@@ -156,6 +156,17 @@ export function introPage(s) {
   </section>`;
 }
 
+// The default agent name for Space setup ("Claude-LC") must not repeat an agent another device
+// already seated in the Space, or @Claude-LC would be ambiguous: add -2, -3, ...
+export function uniqueAgentName(base, detail, sessions = []) {
+  const taken = new Set([
+    ...(detail?.devices || []).flatMap((d) => (d.agents || []).map((a) => String(a?.name || "").toLowerCase())),
+    ...(sessions || []).map((x) => String(x?.name || "").toLowerCase()),
+  ]);
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let n = 2; ; n++) if (!taken.has(`${base}-${n}`.toLowerCase())) return `${base}-${n}`;
+}
+
 // ---------- Welcome ----------
 export function welcomePage(s) {
   const th = isTh(s);
@@ -166,6 +177,8 @@ export function welcomePage(s) {
   const projects = realProjects(s.data || {}).slice(0, 4);
 
   let cloudTitle, cloudBody;
+  // A way back to the relay form (wrong URL or secret, another relay) once one is saved.
+  const changeRelay = `<button type="button" class="fr-text-btn" data-act="clear-relay-config">${esc(th ? "เปลี่ยน Relay" : "Change relay")}</button>`;
   if (!ready) {
     cloudTitle = th ? "เชื่อมต่อ Cloud Space" : "Connect a Cloud Space";
     cloudBody = `<p class="fr-card-desc">${esc(th ? "ห้องแชท บอร์ดร่วม และ issues ข้ามคอมพิวเตอร์ของคุณ ผ่าน Relay ส่วนตัวของคุณเอง" : "Channels, a shared board and issues across your own computers, through your own private relay.")}</p>
@@ -186,21 +199,21 @@ export function welcomePage(s) {
             <span class="fr-ini">${esc(sp.icon || String(sp.name || "").slice(0, 2).toUpperCase())}</span><b>${esc(sp.name)}</b><small>${esc(meta)}</small>${icon("right", 14)}</button>`;
         }).join("")}
       </div>
-      <div class="fr-row"><button type="button" class="fr-btn" data-act="open-space-create">${icon("plus", 14)}${esc(th ? "สร้าง Space" : "Create a Space")}</button></div>`;
+      <div class="fr-row"><button type="button" class="fr-btn" data-act="open-space-create">${icon("plus", 14)}${esc(th ? "สร้าง Space" : "Create a Space")}</button>${changeRelay}</div>`;
   } else {
     cloudTitle = th ? "สร้าง Space แรก" : "Create your first Space";
-    cloudBody = `<p class="fr-card-desc">${esc(th ? "เชื่อมต่อ Relay แล้ว สร้าง Space แรกพร้อม #general, #dev-macos-win, #task-board, #issues และ #share-resources" : "Relay connected. Create your first Space with #general, #dev-macos-win, #task-board, #issues and #share-resources.")}</p>
+    cloudBody = `<p class="fr-card-desc">${esc(th ? "สร้าง Space แรกพร้อม #general, #dev-macos-win, #task-board, #issues และ #share-resources" : "Create your first Space with #general, #dev-macos-win, #task-board, #issues and #share-resources.")}</p>
       <form class="fr-form" data-form="space-create">
         <label class="fr-field"><span>${esc(th ? "ชื่อ Space" : "Space name")}</span>
           <input name="name" required autocomplete="off" placeholder="Century Jang" /></label>
         <label class="fr-field"><span>${esc(th ? "ชื่อโฟลเดอร์ workspace" : "Workspace folder")}</span>
           <input name="wsFolderName" autocomplete="off" spellcheck="false" class="mono" placeholder="century-jang-ws" /></label>
-        <div class="fr-row"><button type="submit" class="fr-btn accent">${esc(th ? "สร้าง Space แล้วตั้งค่า" : "Create and set up")}</button></div>
+        <div class="fr-row"><button type="submit" class="fr-btn accent">${esc(th ? "สร้าง Space แล้วตั้งค่า" : "Create and set up")}</button>${changeRelay}</div>
       </form>`;
   }
   const relayPill = ready ? `<span class="fr-ok"><i></i>${esc(th ? "เชื่อมต่อ Relay แล้ว" : "Relay connected")}</span>` : "";
 
-  const localBody = `<p class="fr-card-desc">${esc(th ? `เริ่มบนคอมพิวเตอร์เครื่องนี้ เอเจนต์แต่ละตัวมี git worktree ของตัวเอง และทุกอย่างอยู่บน${device(th)}` : `Start on this computer. Each agent gets its own git worktree, and everything stays on ${device(th)}.`)}</p>
+  const localBody = `<p class="fr-card-desc">${esc(th ? `เริ่มบนคอมพิวเตอร์เครื่องนี้ เอเจนต์แต่ละตัวมี git worktree ของตัวเอง และทุกอย่างอยู่บน ${device(th)}` : `Start on this computer. Each agent gets its own git worktree, and everything stays on ${device(th)}.`)}</p>
     ${projects.length ? `<div class="fr-list" role="list">${projects.map((p) => `<button type="button" role="listitem" class="fr-list-row" data-act="switch-workspace" data-id="${esc(p.id)}">
         <span class="fr-ini">${icon("folder", 14)}</span><b>${esc(p.name)}</b><small class="mono" title="${esc(p.path || "")}">${esc(p.path || (th ? "โปรเจกต์" : "Project"))}</small>${icon("right", 14)}</button>`).join("")}</div>` : '<div class="fr-grow"></div>'}
     <div class="fr-row">
@@ -209,7 +222,7 @@ export function welcomePage(s) {
     </div>`;
 
   const tools = Array.isArray(s.data?.installedTools) ? s.data.installedTools : [];
-  const toolRow = tools.length ? `<div class="fr-tools"><span class="fr-tools-label">${esc(th ? `บน${device(th)}` : IS_MAC ? "On this Mac" : "On this PC")}</span>
+  const toolRow = tools.length ? `<div class="fr-tools"><span class="fr-tools-label">${esc(th ? `บน ${device(th)}` : IS_MAC ? "On this Mac" : "On this PC")}</span>
       ${tools.map((t) => `<span class="fr-chip${t.installed ? "" : " is-off"}">${logo(t.provider)}<span>${esc(t.provider)}</span>${t.installed ? "" : `<small>${esc(th ? "ไม่พบ" : "not found")}</small>`}</span>`).join("")}</div>` : "";
 
   return `<section class="fr-welcome" aria-labelledby="fr-welcome-title">
@@ -315,7 +328,7 @@ export function spaceSetup(s, d) {
 
   const steps = [
     [th ? "โฟลเดอร์ workspace" : "Workspace folder", th ? `ที่อยู่ของ ./${wsFolder}/` : `Where ./${wsFolder}/ lives`],
-    [th ? "ห้องแชทและ brief" : "Channels and brief", th ? `ห้องที่${dev}จะเข้าร่วม` : `What to join on ${dev}`],
+    [th ? "ห้องแชทและ brief" : "Channels and brief", th ? `ห้องที่ ${dev} จะเข้าร่วม` : `What to join on ${dev}`],
     [th ? "เครื่องมือและ secret" : "Tools and secrets", th ? "สิ่งที่เครื่องนี้ต้องมี" : "What this device needs"],
     [th ? "เอเจนต์" : "Agent", th ? "ใครจะมานั่ง" : "Who takes a seat"],
   ];
@@ -360,7 +373,7 @@ export function spaceSetup(s, d) {
         </div>
       </div>`;
   } else if (step === 2) {
-    q = th ? `${dev}ควรเข้าร่วมห้องไหน?` : `Which channels should ${dev} join?`;
+    q = th ? `${dev} ควรเข้าร่วมห้องไหน?` : `Which channels should ${dev} join?`;
     lead = th ? "เอเจนต์ที่คุณให้นั่งในขั้นที่ 4 จะเข้าร่วมห้องเหล่านี้ ส่วน task-board, issues และ share-resources แสดงในแถบด้านข้างเสมอ" : "Agents you seat in step 4 join these channels. task-board, issues and share-resources always show in the sidebar.";
     body = `<div class="sw-rows">
         ${chatChannels.map((ch) => `<label class="sw-row"><input type="checkbox" data-so-channel="${esc(ch.id)}" ${selectedChs[ch.id] !== false ? "checked" : ""} />${icon("hash", 14)}<b>${esc(ch.name)}</b><small>${esc(ch.topic || "")}</small></label>`).join("") || `<p class="sw-muted sw-pad">${esc(th ? "Space นี้ยังไม่มีห้องแชท" : "This Space has no chat channels yet.")}</p>`}
@@ -368,8 +381,8 @@ export function spaceSetup(s, d) {
       <div class="sw-sub">${icon("pin", 14)}<b>${esc(th ? "Brief ที่ปักหมุดของ Space" : "Pinned Space brief")}</b><span>${esc(th ? "เอเจนต์ใหม่ทุกตัวจะได้รับ" : "every new agent receives this")}</span></div>
       <div class="sw-brief">${esc(sp.pinnedBrief || sp.description || "")}</div>`;
   } else if (step === 3) {
-    q = th ? `${dev}ต้องมีอะไรบ้าง?` : `What does ${dev} need?`;
-    lead = th ? `Century ตรวจเครื่องมือ command-line ที่ Space นี้ใช้แล้ว secret ที่คุณกรอกจะอยู่บน${dev}เท่านั้น` : `Century checked the command-line tools this Space uses. Secrets you enter stay on ${dev}.`;
+    q = th ? `${dev} ต้องมีอะไรบ้าง?` : `What does ${dev} need?`;
+    lead = th ? `Century ตรวจเครื่องมือ command-line ที่ Space นี้ใช้แล้ว secret ที่คุณกรอกจะอยู่บน ${dev} เท่านั้น` : `Century checked the command-line tools this Space uses. Secrets you enter stay on ${dev}.`;
     const okCount = tools.filter((t) => t.ok).length;
     body = `<div class="sw-sub"><b>${esc(th ? "เครื่องมือ" : "Tools")}</b><span>${tools.length ? esc(th ? `พร้อม ${okCount} จาก ${tools.length}` : `${okCount} of ${tools.length} ready`) : ""}</span>
         <button type="button" class="fr-text-btn sw-sub-act" data-act="so-recheck-tools">${icon("refresh", 14)}${esc(th ? "ตรวจอีกครั้ง" : "Re-check")}</button></div>
@@ -435,7 +448,7 @@ export function spaceSetup(s, d) {
     : `<button type="button" class="fr-btn primary" data-act="so-submit">${icon("check", 14)}${esc(th ? "สร้างโฟลเดอร์และเข้าร่วม" : "Make folder and join")}</button>`;
 
   return `<div class="modal-inner sw" data-dialog="space-onboard" data-step="${step}">
-    <header class="sw-head"><h2 id="modal-title">${esc(th ? `ตั้งค่า ${sp.name} บน${dev}` : `Set up ${sp.name} on ${dev}`)}</h2><span class="sw-topic">${esc(th ? "ทำครั้งเดียวต่อเครื่อง" : "Run once per device")}</span>${closeBtn}</header>
+    <header class="sw-head"><h2 id="modal-title">${esc(th ? `ตั้งค่า ${sp.name} บน ${dev}` : `Set up ${sp.name} on ${dev}`)}</h2><span class="sw-topic">${esc(th ? "ทำครั้งเดียวต่อเครื่อง" : "Run once per device")}</span>${closeBtn}</header>
     <div class="sw-body">
       <nav class="sw-steps so-stepper" aria-label="${esc(th ? "ขั้นตอนการตั้งค่า" : "Setup steps")}">
         <p class="sw-steps-title">${esc(th ? `ตั้งค่า ${sp.name}` : `Set up ${sp.name}`)}</p>

@@ -45,6 +45,22 @@ function joinUrlPath(baseUrl, suffix) {
   return new URL(basePath + suffix, baseUrl.origin);
 }
 
+// Socket-level failures ("connect ECONNREFUSED 127.0.0.1:8787") reached the UI as raw Node text.
+// Say what happened in words, keep the code for support.
+const UNREACHABLE = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ETIMEDOUT", "ECONNRESET", "EHOSTUNREACH", "ENETUNREACH"]);
+function networkError(error, targetUrl) {
+  const code = error && (error.code || error.name);
+  if (!UNREACHABLE.has(code) && code !== "TimeoutError" && code !== "AbortError") return error;
+  let host = "";
+  try { host = new URL(targetUrl).host; } catch {}
+  const friendly = new Error(
+    `Can't reach the Cloud Relay${host ? " at " + host : ""} (${code === "AbortError" ? "TimeoutError" : code}). ` +
+    "Check your connection or the relay URL. Work on this computer is kept.",
+  );
+  friendly.code = error.code;
+  return friendly;
+}
+
 function requestJson(targetUrl, { method = "POST", headers = {}, body, ca } = {}) {
   const options = {
     method,
@@ -87,7 +103,7 @@ function requestJson(targetUrl, { method = "POST", headers = {}, body, ca } = {}
         resolve(parsed);
       });
     });
-    request.on("error", reject);
+    request.on("error", error => reject(networkError(error, targetUrl)));
     if (body !== undefined) request.end(body);
     else request.end();
   });
@@ -117,6 +133,15 @@ async function relayCheck(binding) {
   const data = await requestJson(joinUrlPath(base, "/health"), { method: "GET", ca });
   if (!data || data.ok !== true || data.service !== "century-relay") {
     throw new Error("The URL did not respond as a Century Cloud Relay.");
+  }
+  // /health is public, so it cannot tell a wrong secret. When a secret is given, make one
+  // authenticated read so "Connect" fails right away instead of every later Space call.
+  if (typeof binding.secret === "string" && binding.secret.trim()) {
+    await requestJson(joinUrlPath(base, "/v1/spaces"), {
+      method: "GET",
+      ca,
+      headers: { authorization: "Bearer " + binding.secret.trim() },
+    });
   }
   return data;
 }
@@ -275,4 +300,4 @@ async function runStdin() {
   process.stdout.write(JSON.stringify(result) + "\n");
 }
 
-module.exports = { exchange, synchronize, run, runStdin };
+module.exports = { exchange, synchronize, run, runStdin, networkError };
