@@ -99,7 +99,7 @@ export function pickerChoices(s, detail) {
   }
   agents.sort((a, b) => Number(b.isThisDevice) - Number(a.isThisDevice) || Number(b.reachable) - Number(a.reachable) || a.name.localeCompare(b.name));
   const people = [...new Set([info?.thisDevice, ...(info?.devices || []).map((d) => d.deviceName), ...(detail?.devices || []).map((d) => d.deviceName)].filter(Boolean))];
-  return { agents, people, loaded: Boolean(info) };
+  return { agents, people, thisDevice: info?.thisDevice || "", loaded: Boolean(info) };
 }
 
 /** The brief a local card gives a session: title, goal and the card id for century-board. */
@@ -239,7 +239,7 @@ function assignDialog(s, d) {
   const isIssue = d.kind === "issue";
   const row = isIssue ? (detail.issues || []).find((i) => i.id === d.id) : (detail.boardCards || []).find((c) => c.id === d.id);
   if (!row) return `<div class="modal-inner aw-dialog" data-dialog="aw-assign">${head(T("Assign", "มอบหมาย"))}<p class="form-hint">${T("This item is no longer in the Space.", "รายการนี้ไม่อยู่ใน Space แล้ว")}</p>${errorSlot}</div>`;
-  const { agents, people, loaded } = pickerChoices(s, detail);
+  const { agents, people, thisDevice, loaded } = pickerChoices(s, detail);
   const current = String(row.assignee || "").toLowerCase();
   const pick = d.pick ?? (agents.find((a) => a.name.toLowerCase() === current) ? `agent:${agents.find((a) => a.name.toLowerCase() === current).id || agents.find((a) => a.name.toLowerCase() === current).name}` : current ? `name:${row.assignee}` : "");
   const card = isIssue ? issueCard(detail, row) : null;
@@ -249,7 +249,7 @@ function assignDialog(s, d) {
     `${avatar(a.provider, "tiny")}<span class="aw-opt-t"><strong>${esc(a.name)}</strong><small>${esc(a.device || "")}${a.isThisDevice ? ` · ${T("this device", "เครื่องนี้")}` : ""}</small></span>` +
     (isIssue ? `<span class="aw-reach" data-reach="${a.reachable ? "yes" : "no"}">${a.reachable ? T("Gets the brief", "ส่ง brief ได้") : loaded ? T("No shared channel", "ไม่มีห้องร่วม") : ""}</span>` : ""),
     a.reachable ? "" : " is-far")).join("");
-  const peopleRows = people.map((p) => radio(`name:${p}`, `<span class="aw-initials" aria-hidden="true">${icon("monitor", 12)}</span><span class="aw-opt-t"><strong>${esc(p)}</strong><small>${T("Person at this device", "คนที่เครื่องนี้")}</small></span>`)).join("");
+  const peopleRows = people.map((p) => radio(`name:${p}`, `<span class="aw-initials" aria-hidden="true">${icon("monitor", 12)}</span><span class="aw-opt-t"><strong>${esc(p)}</strong><small>${p === thisDevice ? T("Person at this device", "คนที่เครื่องนี้") : T(`Person at ${esc(p)}`, `คนที่เครื่อง ${esc(p)}`)}</small></span>`)).join("");
   const title = isIssue ? T(`Assign issue #${row.number}`, `มอบหมาย Issue #${row.number}`) : T("Assign card", "มอบหมายการ์ด");
   const options = isIssue
     ? `<label class="check-row"><input type="checkbox" name="brief" value="1"${d.brief === false ? "" : " checked"}> <span><strong>${T("Send the issue as a brief", "ส่ง Issue เป็น brief")}</strong> ${T("to the agent's inbox, on its own device, through a channel you share.", "ไปที่ inbox ของ agent บนเครื่องของมัน ผ่านห้องที่อยู่ร่วมกัน")}</span></label>` +

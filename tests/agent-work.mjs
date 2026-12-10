@@ -123,6 +123,9 @@ assert.match(html, /form class="form-grid" data-form="aw-assign" data-kind="issu
 assert.match(html, /value="agent:sb"[\s\S]*Claude-B[\s\S]*Mac B[\s\S]*Gets the brief/);
 assert.match(html, /No shared channel/);
 assert.match(html, /value="name:KJ-MBP" checked/, "current assignee is picked");
+assert.match(html, /value="name:KJ-MBP"[^]*?Person at this device/);
+assert.match(html, /value="name:Mac B"[^]*?Person at Mac B/, "another device names itself");
+assert.equal((html.match(/Person at this device/g) || []).length, 1, "only this device says this device");
 assert.match(html, /name="brief" value="1" checked/);
 assert.match(html, /name="card" value="1" checked/);
 assert.ok(!html.includes(EVIL) && html.includes("&lt;img"), "agent names and devices are escaped");
@@ -169,6 +172,7 @@ assert.match(issueWork({ ...s, ...th }, detail, iss("i1")), /การ์ดเ�
 assert.match(issueWork({ ...s, ...th }, detail, iss("i3")), /เริ่มงาน/);
 assert.match(cardIssueChips({ ...s, ...th }, detail, card("b1")), /จาก Issue #1/);
 assert.match(agentWorkDialog({ ...s, ...th, spaceDetail: detail, dialog: { type: "aw-assign", kind: "issue", id: "i3" } }), /ส่ง Issue เป็น brief/);
+assert.match(agentWorkDialog({ ...s, ...th, spaceDetail: detail, dialog: { type: "aw-assign", kind: "issue", id: "i3" } }), /คนที่เครื่อง Mac B/);
 assert.match(agentWorkDialog({ ...local, ...th, dialog: { type: "aw-ask", id: "t1" } }), /ขอให้ agent ช่วย[\s\S]*Git worktree ของตัวเอง/);
 assert.match(spaceBoard({ ...s, ...th }, detail, ch), /ของฉัน/);
 assert.doesNotMatch(issueWork({ ...s }, detail, iss("i1")), /[฀-๿]/, "English mode has no Thai");
