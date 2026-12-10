@@ -47,6 +47,7 @@ const paths = {
   chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8m-8 3h5"/>',
   send: '<path d="m4 11 16-7-4 16-4.5-6zM11.5 14 20 4"/>',
   copy: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 8V3H3v13h5"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   alert: '<path d="M12 3 2.5 20h19z"/><path d="M12 9v5m0 3h.01"/>',
   branch:
     '<circle cx="7" cy="5" r="2"/><circle cx="7" cy="19" r="2"/><circle cx="17" cy="8" r="2"/><path d="M7 7v10m1-3c5 0 9-1 9-4"/>',

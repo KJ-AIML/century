@@ -240,7 +240,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '' }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -336,7 +336,14 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       if (changed || typeof row.rank !== 'number') row.updatedAt = Date.now();
       return { ok: true, id, stage };
     };
+    // W2 notifications: #general (t1) has 3 unread posts, one mentioning you, until it is marked read.
+    const NOTIFY = ${JSON.stringify(notify)};
+    if (NOTIFY) Document.prototype.hasFocus = () => true;
+    let unreadT1 = NOTIFY ? { unread: 3, mentions: 1, readSeq: 3, lastSeq: 6, firstUnreadSeq: 4 } : null;
     const handlers = {
+      'unread.counts': () => ({ tasks: unreadT1 ? { t1: unreadT1 } : {} }),
+      'unread.mark': (p) => { if (unreadT1) unreadT1 = { ...unreadT1, unread: 0, mentions: 0, readSeq: 6, firstUnreadSeq: null }; return { taskId: p.taskId, readSeq: 6 }; },
+      'desktop.notify': () => ({ id: 1, shown: true }), 'desktop.badge': (p) => ({ count: p.count }),
       snapshot: (p) => (p && p.boardWorkspace ? { ...SNAP, boardWorkspace: p.boardWorkspace, boardExchanges: [] } : SNAP),
       'desktop.spaceList': () => LIST,
       'desktop.spaceDetail': () => (DETAIL_MODE === 'hang' ? new Promise(() => {}) : DETAIL_MODE === 'fail' ? Promise.reject('Relay unreachable (timed out after 10 s).') : DETAIL),

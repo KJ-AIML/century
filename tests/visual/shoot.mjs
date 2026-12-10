@@ -127,6 +127,8 @@ const views = [
   ...insightsSettingsViews(),
   // R8 Home, Needs you, Sessions (rich fixture: fixtures.mjs richSnapshot).
   ...homeViews(),
+  // W2 notifications: Settings > Notifications, unread + mention marks, the New messages divider.
+  ...notifyViews(),
   { name: "space-nav-general", kind: "space", widths: [1360, 840], view: space("c-board"), steps: [{ click: '.space-ch-btn[data-id="c-general"]' }, { wait: "#sheet[open]" }] },
   // R4 conversation: one view for task cards and joined #channels, every state reached like a user.
   ...(() => {
@@ -228,6 +230,18 @@ function terminalViews() {
     t("task-term-hidden", [...panel, { press: "Ctrl+`" }, { wait: '#terminal-dock:not([open])' }, { wait: '#app-shell > .frame:not([data-term])' }], { widths: [1360, 840] }),
     t("task-term-reopen", [...panel, { press: "Ctrl+`" }, { wait: '#terminal-dock:not([open])' }, { focus: "#message" }, { press: "Ctrl+`" }, { wait: '#terminal-dock[open][data-mode="panel"]' }], { widths: [1360] }),
     t("task-term-back", [...panel, { click: '#terminal-dock [data-terminal-action="expand"]' }, { wait: '#terminal-dock[data-mode="view"]' }, { click: '#terminal-dock [data-terminal-action="minimize"]' }, { wait: '#sheet[open] .conv-head' }, { wait: '#terminal-dock[open][data-mode="panel"]' }], { widths: [1360] }),
+  ];
+}
+
+function notifyViews() {
+  const desk = { view: "desk", workspaceId: "ws1" };
+  const settings = [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"] #page .set' }, { click: '.set-nav-item[data-id="notifications"]' }, { wait: "#settings-notifications" }];
+  return [
+    { name: "notify-settings", kind: "local", view: desk, notify: true, steps: settings },
+    { name: "notify-settings-th", kind: "local", view: desk, notify: true, lang: "th", widths: [1360, 840], steps: settings },
+    { name: "notify-quiet-on", kind: "local", view: desk, notify: true, widths: [1360, 840], steps: [...settings, { click: '#page [data-act="notify-quiet"]' }, { wait: '#page [data-act="notify-quiet"][aria-checked="true"]' }] },
+    { name: "notify-unread-sidebar", kind: "space", view: { view: "space", activeSpaceId: "sp1", activeSpaceChannelId: "c-board" }, notify: true, steps: [{ wait: '.space-ch-btn.has-mention[data-id="c-general"]' }, { wait: ".server-pill .server-mention" }] },
+    { name: "notify-new-divider", kind: "space", view: { view: "space", activeSpaceId: "sp1", activeSpaceChannelId: "c-board" }, notify: true, steps: [{ wait: '.space-ch-btn.has-mention[data-id="c-general"]' }, { click: '.space-ch-btn[data-id="c-general"]' }, { wait: "#sheet[open] #thread .chat-new" }] },
   ];
 }
 

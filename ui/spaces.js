@@ -3,7 +3,8 @@ import { sideRow, sideLabel, sideIconButton, withPresence } from "./sidebar.js";
 import { spaceBoard, boardSkeleton, boardError } from "./board.js";
 import { introActive, introPage, welcomePage, spaceSetup } from "./first-run.js";
 import { spaceIssues, spaceResources, issueDialog, resolveDialog } from "./space-work.js";
-import { archivedSection, muteMark, channelDialog, readMuted } from "./channels.js";
+import { channelUnread, unreadRow, railMark } from "./unread.js";
+import { archivedSection, muteMark, channelDialog, readMuted, isChannelMuted } from "./channels.js";
 import { memberRemoveDialog } from "./members.js";
 
 
@@ -45,10 +46,11 @@ export function renderServerRail(s) {
   const items = spaces
     .map((sp) => {
       const active = activeId === sp.id;
-      const tip = `${sp.name} · ${sp.channelCount || 0} channels${sp.onlineDevices ? ` · ${sp.onlineDevices} online` : ""}`;
+      const mark = railMark(s, sp.id, th);
+      const tip = `${sp.name} · ${sp.channelCount || 0} channels${sp.onlineDevices ? ` · ${sp.onlineDevices} online` : ""}${mark.label ? ` · ${mark.label}` : ""}`;
       return `<button type="button" class="server-pill ${active ? "is-active" : ""}" data-act="select-space" data-id="${esc(sp.id)}" title="${esc(tip)}" aria-label="${esc(tip)}"${active ? ' aria-current="page"' : ""}>
         <span aria-hidden="true">${esc(sp.icon || sp.name.slice(0, 2).toUpperCase())}</span>
-        ${sp.onlineDevices > 0 ? '<span class="server-online-dot" aria-hidden="true"></span>' : ""}
+        ${sp.onlineDevices > 0 ? '<span class="server-online-dot" aria-hidden="true"></span>' : ""}${mark.html}
       </button>`;
     })
     .join("");
@@ -118,6 +120,11 @@ export function renderSpaceSidebar(s) {
       lead: icon(glyph[kind] || "hash", 16), label: ch.name, title: ch.topic ? `${ch.name} · ${ch.topic}` : ch.name,
     };
     if (kind === "chat" && !joined) { o.pill = th ? "เข้าร่วม" : "Join"; o.muted = true; }
+    // W2: unread posts and @mentions of you (ui/unread.js); the open channel reads as it goes.
+    if (kind === "chat" && joined && !active) {
+      const { unreadLabel, ...u } = unreadRow(s, channelUnread(s, detail, ch.id), th, isChannelMuted(sp.id, ch.id, muted));
+      if (unreadLabel) { Object.assign(o, u); o.title = `${o.title} · ${unreadLabel}`; if (u.badge) o.cls += " has-mention"; }
+    }
     // W2: this device muted it (local only); archived rows are dimmed under "Archived".
     const mute = muteMark(s, sp.id, ch.id, muted);
     if (mute) { o.meta = mute; o.muted = true; }
