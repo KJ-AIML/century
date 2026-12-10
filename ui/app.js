@@ -33,7 +33,7 @@ import {
   mentionedSessions,
   mentionRoster,
 } from "./views.js";
-import { dialogContent, searchRows } from "./dialogs.js";
+import { dialogContent } from "./dialogs.js";
 import { fillOriginal, isReader, readingSize, readingSizeOptions } from "./reader.js";
 import { needsChip } from "./shell.js";
 import { installBoard } from "./board.js";
@@ -43,6 +43,7 @@ import { installChannels } from "./channels.js";
 import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage, syncSummary } from "./spaces.js";
 import { introActive, introAction, introKey } from "./first-run.js";
 import { installSpaceWork, isRulesFile, syncState } from "./space-work.js";
+import { paletteDialog, paletteItems, scopesHtml, resultsHtml, loadRecent, saveRecent, clearRecent, nextScope, includeSample } from "./search-palette.js";
 
 const $ = (id) => document.getElementById(id);
 const emptyData = {
@@ -516,8 +517,7 @@ function paintDialog() {
   const content = dialogContent(state);
   if (patch(modal, content, isReader(state.dialog) ? node => fillOriginal(node,state.dialog.sourceText) : undefined) &&
     state.dialog.type === "new-session") fillSessionTuning();
-  if (state.dialog.type === "search")
-    patch($("results"), searchRows(state, $("search-box")?.value || ""));
+  if (state.dialog.type === "search") paintPalette();
 }
 async function loadDetails() {
   const gen = ++detailGeneration;
@@ -1486,7 +1486,27 @@ async function act(button) {
     return;
   }
   if (action === "search") {
-    openDialog({ type: "search" });
+    openPalette();
+    return;
+  }
+  if (action === "palette-go") {
+    await runPaletteRow(Number(button.dataset.idx));
+    return;
+  }
+  if (action === "palette-scope" && state.dialog?.type === "search") {
+    setPaletteScope(id);
+    $("search-box")?.focus();
+    return;
+  }
+  if (action === "palette-recent" && state.dialog?.type === "search") {
+    const box = $("search-box");
+    if (box) { box.value = button.dataset.q || ""; box.focus(); paletteQuery(box.value); }
+    return;
+  }
+  if (action === "palette-clear-recent" && state.dialog?.type === "search") {
+    clearRecent();
+    paintPalette();
+    $("search-box")?.focus();
     return;
   }
   if (action === "handoff") {
@@ -2127,7 +2147,7 @@ document.addEventListener("input", (e) => {
     return;
   }
   if (el.dataset.draft) drafts.set(el.dataset.draft, el.value);
-  if (el.id === "search-box") patch($("results"), searchRows(state, el.value));
+  if (el.id === "search-box") paletteQuery(el.value);
 });
 async function moveTask(taskId, stage) {
   const task = state.data.tasks.find(t=>t.id===taskId);
@@ -2704,7 +2724,7 @@ document.addEventListener("submit", (e) => {
 // R8: Needs you selection / tabs, A / D keys, session tabs and the Home / Sessions "…" menus.
 installNeeds({ state, paint: () => paint() });
 // R7: Members drawer in the shell's right slot for joined Space #channels.
-membersUi = installMembers({ state, paint: () => paint(), invoke, patch });
+membersUi = installMembers({ state, paint: () => paint(), invoke, patch, openDialog, closeModal, announce });
 // W2: channel settings, message edit / delete / pin, links and jumps (channels.js).
 channelsUi = installChannels({
   state, invoke, copy, announce,
@@ -2747,11 +2767,14 @@ document.addEventListener("keydown", (e) => {
     if (state.loaded) navigate("settings");
     return;
   }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && !e.shiftKey && !e.altKey) {
     e.preventDefault();
-    if (state.loaded) openDialog({ type: "search" });
+    // ⌘K toggles the palette.
+    if (state.dialog?.type === "search") closeModal();
+    else if (state.loaded) openPalette();
     return;
   }
+  if (state.dialog?.type === "search" && e.target === $("search-box") && paletteKey(e)) return;
   if (
     (e.ctrlKey || e.metaKey) &&
     e.key === "Enter" &&
@@ -2766,32 +2789,135 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
-  if (
-    state.dialog?.type === "search" &&
-    ["ArrowDown", "ArrowUp", "Enter"].includes(e.key)
-  ) {
-    const buttons = [...$("results").querySelectorAll("button")],
-      cur = buttons.indexOf(document.activeElement);
-    if (
-      e.key === "Enter" &&
-      document.activeElement === $("search-box") &&
-      buttons[0]
-    ) {
-      e.preventDefault();
-      buttons[0].click();
-    }
-    if (e.key !== "Enter" && buttons.length) {
-      e.preventDefault();
-      buttons[
-        Math.max(
-          0,
-          Math.min(buttons.length - 1, cur + (e.key === "ArrowDown" ? 1 : -1)),
-        )
-      ].focus();
-    }
-  }
   if (e.key === "Escape") closeRail();
 });
+// ---- ⌘K search and command palette (ui/search-palette.js, backend op search.query) ----
+let paletteRowsNow = [];
+let paletteTimer = 0;
+function openPalette(scope = "all") {
+  if (state.dialog?.type === "search") { $("search-box")?.focus(); return; }
+  openDialog(paletteDialog(scope));
+}
+function paintPalette() {
+  const d = state.dialog;
+  if (d?.type !== "search") return;
+  paletteRowsNow = paletteItems(state, d, (selector) => Boolean(document.querySelector(selector)));
+  d.sel = Math.max(0, Math.min(d.sel, paletteRowsNow.length - 1));
+  patch($("palette-scopes"), scopesHtml(state, d));
+  patch($("results"), resultsHtml(state, d, paletteRowsNow, loadRecent()));
+  const box = $("search-box");
+  if (!box) return;
+  if (paletteRowsNow.length) box.setAttribute("aria-activedescendant", "pal-opt-" + d.sel);
+  else box.removeAttribute("aria-activedescendant");
+}
+function paletteQuery(value) {
+  const d = state.dialog;
+  if (d?.type !== "search") return;
+  let text = String(value || "");
+  // ">" switches to commands, as in editors.
+  if (text.startsWith(">")) {
+    text = text.slice(1).trimStart();
+    if (d.scope !== "commands") { d.scope = "commands"; d.results = []; d.resultsFor = ""; }
+    const box = $("search-box");
+    if (box && box.value !== text) box.value = text;
+  }
+  d.q = text;
+  d.sel = 0;
+  d.error = "";
+  clearTimeout(paletteTimer);
+  const q = text.trim(), scope = d.scope, gen = ++d.gen;
+  if (!q || scope === "commands") { d.loading = false; paintPalette(); return; }
+  d.loading = true;
+  paintPalette();
+  paletteTimer = setTimeout(async () => {
+    try {
+      const res = await invoke("search.query", { q, scope, limit: scope === "all" ? 40 : 60, includeSample: includeSample(state) });
+      if (state.dialog !== d || d.gen !== gen) return;
+      d.results = Array.isArray(res?.results) ? res.results : [];
+      d.resultsFor = q + "\u0000" + scope;
+    } catch (err) {
+      if (state.dialog !== d || d.gen !== gen) return;
+      d.results = [];
+      d.resultsFor = "";
+      d.error = String(err?.message || err);
+    }
+    d.loading = false;
+    paintPalette();
+  }, 70);
+}
+function setPaletteScope(scope) {
+  const d = state.dialog;
+  if (d?.type !== "search" || !scope || scope === d.scope) return;
+  d.scope = scope;
+  d.results = [];
+  d.resultsFor = "";
+  paletteQuery($("search-box")?.value ?? d.q);
+}
+function paletteKey(e) {
+  const d = state.dialog, n = paletteRowsNow.length;
+  if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.altKey) {
+    e.preventDefault();
+    if (n) {
+      d.sel = (d.sel + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
+      paintPalette();
+      $("pal-opt-" + d.sel)?.scrollIntoView({ block: "nearest" });
+    }
+    return true;
+  }
+  if (e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    setPaletteScope(nextScope(d.scope, e.shiftKey));
+    return true;
+  }
+  if (e.key === "Enter" && !e.isComposing) {
+    e.preventDefault();
+    runPaletteRow(d.sel).catch(showError);
+    return true;
+  }
+  if (e.key === "Backspace" && !e.target.value && d.scope !== "all") {
+    e.preventDefault();
+    setPaletteScope("all");
+    return true;
+  }
+  return false;
+}
+async function runPaletteRow(index) {
+  const d = state.dialog, row = paletteRowsNow[index];
+  if (d?.type !== "search" || !row) return;
+  if (d.q.trim() && d.scope !== "commands" && row.group !== "commands") saveRecent(d.q);
+  closeModal();
+  if (row.click) { document.querySelector(row.click)?.click(); return; }
+  if (row.space) { await openSpaceTarget(row.space); return; }
+  const target = document.createElement("button");
+  for (const [key, value] of Object.entries(row.data || {})) if (value != null && value !== "") target.dataset[key] = value;
+  await act(target);
+}
+// A Space channel, issue, board card or shared file found by search.
+async function openSpaceTarget({ spaceId, channelId = "", kind = "", file = "" }) {
+  if (!spaceId) return;
+  state.spaceSection = "";
+  state.resView = "";
+  if (state.activeSpaceId !== spaceId || !state.spaceDetail) {
+    state.activeSpaceId = spaceId;
+    state.spaceDetail = null;
+    state.spaceDetailError = "";
+    state.view = "space";
+    saveView();
+    closeSheet();
+    paint();
+    await loadSpaceDetail(spaceId, { selectChannel: channelId });
+  } else if (channelId) selectSpaceChannel(channelId);
+  const want = kind === "file" ? "resources" : kind === "card" && !channelId ? "board" : "";
+  const ch = want && (state.spaceDetail?.channels || []).find((c) => c.kind === want);
+  if (ch && state.activeSpaceChannelId !== ch.id) selectSpaceChannel(ch.id);
+  if (!channelId && !ch && state.view !== "space") { state.view = "space"; closeSheet(); paint(); }
+  if (file) {
+    state.spaceSelectedFile = file;
+    state.resPreview = false;
+    state.resSaveError = "";
+    paint();
+  }
+}
 async function setup() {
   if (!canInvoke()) {
     patch($("page"), startupError("Open Century to use this workspace."));

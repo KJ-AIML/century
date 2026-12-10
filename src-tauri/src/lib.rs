@@ -1,6 +1,7 @@
 mod controller;
 mod native_console;
 mod space_channels;
+mod space_channel_admin;
 mod space_members;
 mod spaces;
 mod team;
@@ -59,6 +60,7 @@ fn route(team: &Arc<team::Team>, core: &Controller, op: &str, payload: Value) ->
             (payload["taskId"].as_str(), payload["sessionId"].as_str())
         {
             team.relay_revoke_if_hosted(task_id, session_id)?;
+            space_channel_admin::leave_space_channel(team, task_id, session_id)?;
         }
     }
     core.dispatch(op, payload)

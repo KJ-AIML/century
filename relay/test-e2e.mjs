@@ -666,7 +666,52 @@ async function main() {
       (err) => err.status === 404 && err.message === "Channel not found.",
     );
 
-    // 12. W2 channel management: rename / topic / archive / order / delete, and the message
+    // 12. Channel member removal: DELETE .../members/:sessionId (relay secret + caller deviceId).
+    const memberPath = (id) => `${membersPath}/${id}`;
+    const removeMember = (id, deviceId, extra = {}) =>
+      bridge.run({
+        op: "relay-api",
+        binding: { url: relayBaseUrl, ca: caPem, secret, method: "DELETE", path: memberPath(id), body: { deviceId }, ...extra },
+      });
+    // Another device's live agent is never removed remotely.
+    await assert.rejects(
+      removeMember(win.sessionId, macPeer.identity.deviceId),
+      (err) => err.status === 409 && /online on another device/.test(err.message),
+    );
+    await assert.rejects(removeMember(win.sessionId, macPeer.identity.deviceId, { secret: "wrong-secret" }), (err) => err.status === 403);
+    await assert.rejects(removeMember("not-a-uuid", macPeer.identity.deviceId), (err) => err.status === 400);
+    await assert.rejects(
+      bridge.run({
+        op: "relay-api",
+        binding: { url: relayBaseUrl, ca: caPem, secret, method: "DELETE", path: `/v1/spaces/${spaceId}/channels/${randomUUID()}/members/${win.sessionId}`, body: { deviceId: macPeer.identity.deviceId } },
+      }),
+      (err) => err.status === 404,
+    );
+    // The agent's own device takes it out (leaving the channel); a repeat is a no-op.
+    assert.deepEqual(await removeMember(win.sessionId, winPeer.identity.deviceId), { ok: true, removed: true });
+    assert.deepEqual(await removeMember(win.sessionId, winPeer.identity.deviceId), { ok: true, removed: false });
+    const afterLeave = await bridge.run({
+      op: "relay-api",
+      binding: { url: relayBaseUrl, ca: caPem, secret, method: "GET", path: membersPath },
+    });
+    assert.ok(
+      !afterLeave.devices.some((d) => d.agents.some((a) => a.id === win.sessionId && a.inChannel)),
+      "a removed agent is no longer listed in the channel",
+    );
+    // Its room card access is gone too: the old token no longer works.
+    await assert.rejects(
+      bridge.run({ op: "enroll", binding: { ...winPeer.identity, invite: channelInvite(winTok.token) } }),
+      (err) => err.status === 403,
+    );
+
+    // 13. A Space created with an empty description (the desktop form) gets the default.
+    const blank = await bridge.run({
+      op: "relay-api",
+      binding: { url: relayBaseUrl, ca: caPem, secret, method: "POST", path: "/v1/spaces", body: { name: "Blank Desc", description: "" } },
+    });
+    assert.equal(blank.space.description, "Cross-device AI agent Space with standardized workspace starter kit.");
+
+    // 14. W2 channel management: rename / topic / archive / order / delete, and the message
     // edit / delete / pin overlay with device ownership.
     const api = (method, path, body, key = secret) =>
       bridge.run({ op: "relay-api", binding: { url: relayBaseUrl, ca: caPem, secret: key, method, path, body } });
@@ -740,9 +785,9 @@ async function main() {
     assert.equal(meta.meta.length, 1);
     await assert.rejects(api("PATCH", msgPath, { deviceId: macPeer.identity.deviceId, body: "back" }), (err) => err.status === 409);
     // The room keeps the original post, so a later sync never sees a conflicting message.
-    const page = await bridge.exchange(channelInvite(winTok.token), {
-      op: "sync", deviceId: winPeer.identity.deviceId, device: "Windows-Desktop", localSessionId: win.sessionId,
-      name: "Loki", provider: "Claude", after: 0, posts: [],
+    const page = await bridge.exchange(channelInvite(joinTok.token), {
+      op: "sync", deviceId: macPeer.identity.deviceId, device: "MacBook-Pro", localSessionId: mac.sessionId,
+      name: "Jackal", provider: "Codex", after: 0, posts: [],
     });
     assert.equal(page.messages.find((m) => m.id === postId).body, "Deploy at 5pm");
 
@@ -758,7 +803,7 @@ async function main() {
     await assert.rejects(api("DELETE", chPath(chats[0].id), { confirm: chats[0].name }), (err) => err.status === 409);
     await api("PATCH", chPath(chats[1].id), { archived: false });
 
-    console.log("PASS Cloudflare Workers + Durable Objects (CenturyRoom + SpaceHub) E2E sync, spaces, channels, files, issues, board, members, channel management & revocation");
+    console.log("PASS Cloudflare Workers + Durable Objects (CenturyRoom + SpaceHub) E2E sync, spaces, channels, files, issues, board, members, member removal, channel management & revocation");
   } catch (err) {
     console.error("Wrangler logs:\n" + wranglerLogs);
     throw err;

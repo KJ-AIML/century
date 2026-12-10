@@ -1,0 +1,219 @@
+/* ⌘K search and command palette (ui/search-palette.js)
+   (design: century-brand/app-redesign COMPONENTS.md "Command palette" 600 w on the dialog
+   surface, grouped results, highlighted row, empty "No matches"; IA.md §1 Search, §3 keys).
+   Compact density: 40 px input, 28 px scope tabs, 32 px rows (44 with a snippet).
+   Scoped to #modal .pal. Existing tokens only, 0 hex. Loaded last. */
+
+#modal.modal:has(> .pal) {
+  width: min(600px, calc(100% - 32px));
+  inset-block: 64px auto;
+  max-height: calc(100vh - 96px);
+  padding: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-3);
+}
+
+#modal .pal {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 98px);
+  padding: 0;
+  color: var(--fg-default);
+  font: 430 13px/1.35 var(--display);
+}
+
+/* ---------- input ---------- */
+#modal .pal .pal-input {
+  flex: none;
+  height: 44px;
+  gap: 10px;
+  padding: 0 14px;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--fg-icon);
+}
+#modal .pal .pal-input:focus-within { border-color: var(--border-subtle); box-shadow: none; }
+#modal .pal .pal-input .glyph { width: 16px; height: 16px; flex: none; }
+#modal .pal .pal-input input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  color: var(--fg-default);
+  font: 430 14px/1 var(--display);
+}
+#modal .pal .pal-input input::placeholder { color: var(--fg-faint); }
+
+#modal .pal kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  background: var(--bg-inset);
+  color: var(--fg-muted);
+  font: 500 10.5px/1 var(--display);
+}
+#modal .pal .pal-esc { flex: none; }
+
+/* ---------- scope tabs ---------- */
+#modal .pal .pal-scopes {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#modal .pal .pal-scope {
+  flex: none;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--fg-muted);
+  font: 500 12px/1 var(--display);
+}
+#modal .pal .pal-scope:hover { background: var(--bg-hover); color: var(--fg-default); }
+#modal .pal .pal-scope.is-on { background: var(--bg-selected); color: var(--fg-default); box-shadow: inset 0 0 0 1px var(--border-subtle); }
+
+/* ---------- results ---------- */
+#modal .pal .pal-results {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: min(420px, calc(100vh - 220px));
+  padding: 4px 6px 8px;
+  overflow-y: auto;
+}
+#modal .pal .pal-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 26px;
+  margin-top: 4px;
+  padding: 0 8px;
+}
+#modal .pal .pal-group h3 {
+  margin: 0;
+  color: var(--fg-muted);
+  font: 600 11px/1 var(--display);
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+#modal .pal .pal-clear {
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  color: var(--fg-muted);
+  font: 500 11px/1 var(--display);
+}
+#modal .pal .pal-clear:hover { background: var(--bg-hover); color: var(--fg-default); }
+
+#modal .pal .pal-row,
+#modal .pal .pal-recent {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  text-align: start;
+  color: var(--fg-soft);
+  font-size: 13px;
+}
+#modal .pal .pal-row:hover,
+#modal .pal .pal-recent:hover,
+#modal .pal .pal-recent:focus-visible { background: var(--bg-hover); }
+#modal .pal .pal-row.is-sel { background: var(--bg-selected); color: var(--fg-default); box-shadow: inset 0 0 0 1px var(--border-subtle); }
+#modal .pal .pal-recent .glyph { width: 14px; height: 14px; color: var(--fg-icon); flex: none; }
+#modal .pal .pal-recent > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+#modal .pal .pal-lead {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: var(--bg-inset);
+  color: var(--fg-icon);
+}
+#modal .pal .pal-lead .glyph { width: 14px; height: 14px; }
+#modal .pal .pal-row.is-sel .pal-lead { color: var(--fg-default); }
+
+#modal .pal .pal-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+#modal .pal .pal-title,
+#modal .pal .pal-snippet {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#modal .pal .pal-title { color: var(--fg-default); font-weight: 500; }
+#modal .pal .pal-snippet { color: var(--fg-muted); font-size: 12px; }
+#modal .pal .pal-sub {
+  flex: 0 1 auto;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+#modal .pal .pal-keys { flex: none; display: inline-flex; gap: 3px; }
+
+#modal .pal mark {
+  border-radius: 2px;
+  background: var(--accent-soft);
+  color: var(--fg-default);
+  box-shadow: 0 0 0 1px var(--accent-soft);
+}
+
+/* ---------- empty, hint, error ---------- */
+#modal .pal .pal-hint { margin: 0; padding: 14px 10px; color: var(--fg-muted); font-size: 12.5px; }
+#modal .pal .pal-empty {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 18px 12px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+}
+#modal .pal .pal-empty .glyph { flex: none; width: 16px; height: 16px; margin-top: 1px; color: var(--fg-icon); }
+#modal .pal .pal-empty p { margin: 0; overflow-wrap: anywhere; }
+#modal .pal .pal-empty strong { display: block; margin-bottom: 2px; color: var(--fg-default); font-weight: 600; }
+#modal .pal .pal-empty[role="alert"] .glyph { color: var(--danger-fg); }
+
+/* ---------- footer ---------- */
+#modal .pal .pal-foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 7px 14px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-inset);
+  color: var(--fg-muted);
+  font-size: 11.5px;
+}
+#modal .pal .pal-foot span { display: inline-flex; align-items: center; gap: 3px; }
+#modal .pal #modal-error:not([hidden]) { margin: 0 14px 10px; }
+
+@media (max-width: 900px) {
+  #modal.modal:has(> .pal) { inset-block: 48px auto; }
+  #modal .pal .pal-sub { max-width: 34%; }
+}

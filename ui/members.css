@@ -232,3 +232,19 @@
 
 /* header toggle in the conversation (R4 icon button) */
 #sheet .live-desk.conv .members-toggle[aria-expanded="true"] { background: var(--bg-raised); color: var(--fg-default); }
+
+/* Follow-up 4: "Remove from channel" next to a stale member of another device */
+#drawer-slot .mb-agent-row { display: flex; align-items: center; gap: 2px; }
+#drawer-slot .mb-agent-row > .mb-agent { flex: 1; min-width: 0; }
+#drawer-slot .mb-remove {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  color: var(--fg-muted);
+}
+#drawer-slot .mb-remove:hover { background: var(--danger-bg); color: var(--danger-fg); }
+#drawer-slot .mb-remove:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--focus-ring); }
+.mb-remove-dialog .button.danger .glyph { margin-right: 6px; }

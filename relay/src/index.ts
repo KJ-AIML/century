@@ -1,6 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
 export { SpaceHub } from "./space-hub";
-import { buildChannelMembers, hubDeviceFromRow, type RoomMember } from "./members";
+import {
+  buildChannelMembers,
+  hubDeviceFromRow,
+  removalVerdict,
+  type RoomMember,
+} from "./members";
 import { excerptOf, ownsMessage, type MessageInfo } from "./channels";
 
 interface RelayEnv extends Env {
@@ -382,6 +387,58 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
         sessionId,
       );
       return { status: 200, bodyJson: JSON.stringify({ ok: true }) };
+    });
+  }
+
+  /**
+   * Takes one agent out of this channel room for the Space members API: the agent's own
+   * device leaving, or the owner forgetting a stale member (see members.ts removalVerdict).
+   * A live agent of another device is refused with 409.
+   */
+  async removeChannelMember(
+    adminTokenHash: string,
+    sessionId: string,
+    callerDeviceId: string,
+  ): Promise<RpcResult> {
+    return this.ctx.storage.transactionSync(() => {
+      const meta = this.ctx.storage.sql
+        .exec("SELECT admin_token_hash FROM room_meta WHERE slot = 1")
+        .toArray()[0];
+      if (!meta || String(meta.admin_token_hash) !== adminTokenHash) {
+        return {
+          status: 403,
+          bodyJson: JSON.stringify({ error: "Room admin token invalid." }),
+        };
+      }
+      const row = this.ctx.storage.sql
+        .exec("SELECT device_id, last_seen, removed FROM members WHERE id = ?", sessionId)
+        .toArray()[0];
+      const verdict = removalVerdict(
+        row
+          ? {
+              deviceId: String(row.device_id),
+              lastSeen: Number(row.last_seen),
+              removed: Number(row.removed) !== 0,
+            }
+          : null,
+        callerDeviceId,
+        Date.now(),
+      );
+      if (verdict === "live") {
+        return {
+          status: 409,
+          bodyJson: JSON.stringify({
+            error:
+              "This agent is online on another device. Leave the channel from that device instead.",
+          }),
+        };
+      }
+      if (verdict === "absent") {
+        return { status: 200, bodyJson: JSON.stringify({ ok: true, removed: false }) };
+      }
+      this.ctx.storage.sql.exec("UPDATE members SET removed = 1 WHERE id = ?", sessionId);
+      this.ctx.storage.sql.exec("DELETE FROM grants WHERE session_id = ?", sessionId);
+      return { status: 200, bodyJson: JSON.stringify({ ok: true, removed: true }) };
     });
   }
 
@@ -1012,6 +1069,36 @@ export default {
               Date.now(),
             ),
           );
+        }
+
+        // DELETE .../channels/:channelId/members/:sessionId {deviceId}: leave, or forget a
+        // stale member. Owner action (relay secret); a live agent of another device is a 409.
+        const memberMatch = /^channels\/([^/]+)\/members\/([^/]+)$/.exec(rest);
+        if (memberMatch && request.method === "DELETE") {
+          const [, channelId, sessionId] = memberMatch;
+          if (!UUID_RE.test(channelId)) {
+            return jsonResponse({ error: "Invalid channel ID." }, 400);
+          }
+          if (!UUID_RE.test(sessionId)) {
+            return jsonResponse({ error: "Invalid session ID." }, 400);
+          }
+          const body = await readJsonBody(request);
+          const callerDeviceId =
+            typeof body.deviceId === "string" ? body.deviceId.trim().slice(0, 64) : "";
+          const adminRes = await hub.getChannelRoomAdmin(spaceId, channelId);
+          if (adminRes.status !== 200 || !adminRes.roomId || !adminRes.adminToken) {
+            return rawJsonResponse(adminRes.bodyJson, adminRes.status);
+          }
+          const adminHash = await sha256Hex(adminRes.adminToken);
+          const result = await env.CENTURY_ROOM.getByName(adminRes.roomId).removeChannelMember(
+            adminHash,
+            sessionId,
+            callerDeviceId,
+          );
+          if (result.status === 200) {
+            await hub.forgetOfflineAgent(spaceId, sessionId);
+          }
+          return rawJsonResponse(result.bodyJson, result.status);
         }
 
         if (rest === "files" && (request.method === "PUT" || request.method === "POST")) {

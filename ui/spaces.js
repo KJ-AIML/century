@@ -4,6 +4,7 @@ import { spaceBoard, boardSkeleton, boardError } from "./board.js";
 import { introActive, introPage, welcomePage, spaceSetup } from "./first-run.js";
 import { spaceIssues, spaceResources, issueDialog, resolveDialog } from "./space-work.js";
 import { archivedSection, muteMark, channelDialog, readMuted } from "./channels.js";
+import { memberRemoveDialog } from "./members.js";
 
 
 // What one "Sync resources" did, as one sentence for the notice (plain text, shown with textContent).
@@ -269,6 +270,7 @@ export function renderSpaceDialog(s) {
   if (d.type === "space-issue-new") return issueDialog(s, head);
   if (d.type.startsWith("space-ch-") || d.type.startsWith("space-msg-")) return channelDialog(s, head);
   if (d.type === "space-resolve") return resolveDialog(s, head);
+  if (d.type === "space-member-remove") return memberRemoveDialog(s, head);
   if (d.type === "space-create") {
     const relay = s.data.teamRelay || {};
     const ready = Boolean(relay.url && relay.hasSecret);

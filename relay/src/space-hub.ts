@@ -1,5 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
-import type { HubDeviceRow } from "./members";
+import {
+  forgetHeartbeatAgent,
+  MEMBER_LIVE_WINDOW_MS,
+  MEMBERS_ONLINE_WINDOW_MS,
+  spaceDescription,
+  type HubDeviceRow,
+} from "./members";
 import {
   PIN_LIMIT,
   channelNameError,
@@ -371,10 +377,7 @@ export class SpaceHub extends DurableObject<Env> {
     }
     const name = clipped(rawName, 80);
     const slug = slugify(name, "space");
-    const description =
-      typeof payload.description === "string"
-        ? clipped(payload.description.trim(), 320)
-        : "Cross-device AI agent Space with standardized workspace starter kit.";
+    const description = spaceDescription(payload.description);
     const rawWsName =
       typeof payload.wsFolderName === "string" && payload.wsFolderName.trim()
         ? payload.wsFolderName.trim()
@@ -1493,6 +1496,43 @@ export class SpaceHub extends DurableObject<Env> {
         },
       }),
     };
+  }
+
+  /**
+   * After a member is removed from a channel room: drop it from every device heartbeat older
+   * than the member live window (a running device sends a fresh list on its next heartbeat),
+   * and forget an offline device that has no agents left, e.g. this Mac's identity before a
+   * local reset.
+   */
+  async forgetOfflineAgent(spaceId: string, agentId: string): Promise<void> {
+    const now = Date.now();
+    const cutoff = now - MEMBER_LIVE_WINDOW_MS;
+    const offline = now - MEMBERS_ONLINE_WINDOW_MS;
+    const rows = this.ctx.storage.sql
+      .exec(
+        "SELECT device_id, agents_json, last_seen FROM space_devices WHERE space_id = ? AND last_seen <= ?",
+        spaceId,
+        cutoff,
+      )
+      .toArray();
+    for (const row of rows) {
+      const { agents, changed } = forgetHeartbeatAgent(String(row.agents_json || "[]"), agentId);
+      if (!changed) continue;
+      if (agents.length === 0 && Number(row.last_seen) <= offline) {
+        this.ctx.storage.sql.exec(
+          "DELETE FROM space_devices WHERE space_id = ? AND device_id = ?",
+          spaceId,
+          String(row.device_id),
+        );
+      } else {
+        this.ctx.storage.sql.exec(
+          "UPDATE space_devices SET agents_json = ? WHERE space_id = ? AND device_id = ?",
+          JSON.stringify(agents),
+          spaceId,
+          String(row.device_id),
+        );
+      }
+    }
   }
 
   async heartbeatDevice(spaceId: string, payloadJson: string): Promise<SpaceRpcResult> {

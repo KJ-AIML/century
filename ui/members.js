@@ -7,6 +7,8 @@
 import { esc, icon, avatar } from "./visuals.js";
 
 export const POLL_MS = 30_000;
+/** The relay keeps a channel member live this long after its last sync (relay members.ts). */
+export const MEMBER_LIVE_MS = 45_000;
 const TICK_MS = 10_000;
 const OPEN_KEY = "century-members-open";
 
@@ -26,6 +28,17 @@ export function agentState(agent, deviceOnline) {
     case "waiting": return { key: "needs", label: "Needs you" };
     default: return deviceOnline ? { key: "unknown", label: "Unknown" } : { key: "offline", label: "Offline" };
   }
+}
+
+/**
+ * "Remove from channel" (follow-up 4): only an agent of another device that is in the
+ * channel and has not synced within the relay's live window, e.g. this Mac's own session
+ * from before a local reset. The relay enforces the same rule; an old relay (fallback list)
+ * has no removal route, so the button is hidden there.
+ */
+export function canRemove(agent, device, now, source) {
+  if (source === "fallback" || !agent?.inChannel || !agent.id || device?.isThisDevice) return false;
+  return now - (Number(agent.lastSeen) || 0) > MEMBER_LIVE_MS;
 }
 
 /** "just now", "12 s ago", "12 min ago", "3 h ago", "Yesterday", "4 days ago". */
@@ -92,16 +105,23 @@ export function membersContext(s) {
 
 const STATE_TONE = { working: "working", idle: "idle", needs: "needs", unknown: "unknown", offline: "offline", out: "out" };
 
-function agentRow(a, device) {
+function agentRow(a, device, ctx, now, source, T) {
   const st = agentState(a, device.online);
   const label = a.name + " · " + (a.provider || "CLI") + " · " + st.label;
+  const row = mentionRow(a, st, label);
+  if (!canRemove(a, device, now, source)) return row;
+  const remove = T(`Remove ${a.name} from #${ctx.channelName}`, `นำ ${a.name} ออกจาก #${ctx.channelName}`);
+  return `<div class="mb-agent-row">${row}<button type="button" class="mb-remove" data-act="member-remove" data-id="${esc(a.id)}" data-name="${esc(a.name)}" data-device="${esc(device.deviceName)}" data-seen="${esc(String(Number(a.lastSeen) || 0))}" title="${esc(remove)}" aria-label="${esc(remove)}">${icon("trash", 14)}</button></div>`;
+}
+
+function mentionRow(a, st, label) {
   return `<button type="button" class="mb-agent${a.inChannel ? "" : " is-out"}" data-act="members-mention" data-name="${esc(a.name)}" title="${esc("Mention @" + a.name + " in the composer")}" aria-label="${esc(label + ". Mention in the composer")}">` +
     `<span class="mb-av">${avatar(a.provider, "mb-provider")}<i class="mb-dot" data-tone="${STATE_TONE[st.key]}" aria-hidden="true"></i></span>` +
     `<span class="mb-name">${esc(a.name)}<small>${esc(a.provider || "CLI")}</small></span>` +
     `<span class="mb-state" data-tone="${STATE_TONE[st.key]}">${st.key === "out" ? "" : '<i aria-hidden="true"></i>'}${esc(st.label)}</span></button>`;
 }
 
-function deviceBlock(d, now, ctx) {
+function deviceBlock(d, now, ctx, source, T) {
   const ws = d.workspace || {};
   const seen = d.online ? "Online" : ws.onboarded === false && !d.lastSeen ? "Not seen yet" : seenAgo(d.lastSeen, now) || "Offline";
   const full = String(ws.path || "");
@@ -110,7 +130,7 @@ function deviceBlock(d, now, ctx) {
     : `<span class="mb-path is-unset">${esc(d.isThisDevice ? "Not set up on this device" : "Not set up")}</span>`;
   const setup = d.isThisDevice && !ws.onboarded
     ? `<button type="button" class="mb-setup" data-act="open-space-onboard" data-id="${esc(ctx.spaceId)}">${icon("folder", 13)}Set up workspace</button>` : "";
-  const agents = d.agents.length ? d.agents.map((a) => agentRow(a, d)).join("") : `<p class="mb-none">No agents</p>`;
+  const agents = d.agents.length ? d.agents.map((a) => agentRow(a, d, ctx, now, source, T)).join("") : `<p class="mb-none">No agents</p>`;
   return `<section class="mb-device${d.isThisDevice ? " is-me" : ""}" aria-label="${esc(d.deviceName + (d.isThisDevice ? " (" + thisDeviceLabel(d.platform) + ")" : "") + ", " + platformLabel(d.platform) + ", " + seen)}">
     <div class="mb-dev-head">${icon(deviceGlyph(d.platform), 14)}<b class="mb-dev-name" title="${esc(d.deviceName)}">${esc(d.deviceName)}</b>${d.isThisDevice ? `<span class="mb-tag">${esc(thisDeviceLabel(d.platform))}</span>` : `<span class="mb-os">${esc(platformLabel(d.platform))}</span>`}
       <span class="mb-seen" data-tone="${d.online ? "ok" : "off"}"><i aria-hidden="true"></i>${esc(seen)}</span></div>
@@ -124,8 +144,9 @@ function skeleton() {
 }
 
 /** The drawer body for one state (s.members = { data, error, loading, okAt, open }). */
-export function membersDrawer(m, ctx, now = Date.now()) {
+export function membersDrawer(m, ctx, now = Date.now(), { th = false } = {}) {
   const data = m.data;
+  const T = (en, thai) => (th ? thai : en);
   const head = `<header class="mb-head"><h2 id="members-title" tabindex="-1">Members<span class="mb-ch">#${esc(ctx.channelName)}</span></h2>
     <button type="button" class="mb-icon" data-act="members-refresh" title="Refresh" aria-label="Refresh members"${m.loading ? " disabled" : ""}>${icon("refresh", 15)}</button>
     <button type="button" class="mb-icon" data-act="members-close" title="Close (Esc)" aria-label="Close members" aria-keyshortcuts="Escape">${icon("x", 15)}</button></header>`;
@@ -143,7 +164,7 @@ export function membersDrawer(m, ctx, now = Date.now()) {
   } else {
     const model = membersModel(data);
     const group = (title, list) => list.length
-      ? `<h3 class="mb-sec">${esc(title)} · ${list.length} ${list.length === 1 ? "device" : "devices"}</h3>${list.map((d) => deviceBlock(d, now, ctx)).join("")}` : "";
+      ? `<h3 class="mb-sec">${esc(title)} · ${list.length} ${list.length === 1 ? "device" : "devices"}</h3>${list.map((d) => deviceBlock(d, now, ctx, data.source, T)).join("")}` : "";
     body = group("Online", model.online) + group("Offline", model.offline) +
       (model.alone || !model.total ? `<p class="mb-alone">Only you are here. Devices appear when they open this Space.</p>` : "");
   }
@@ -151,6 +172,28 @@ export function membersDrawer(m, ctx, now = Date.now()) {
   const foot = data
     ? `<footer class="mb-foot">${icon("clock", 12)}<span>Updated ${esc(seenAgo(fetched, now, { seconds: true }))} · refreshes every 30 s</span></footer>` : "";
   return `<div class="mb" data-state="${m.error ? (data ? "stale" : "error") : data ? "ready" : "loading"}" aria-busy="${m.loading ? "true" : "false"}">${head}${banner}<div class="mb-body${m.error && data ? " is-stale" : ""}" data-scroll="members" data-follow="off">${body}</div>${foot}</div>`;
+}
+
+// ---------- confirm dialog: Remove from channel ----------
+
+/** Rendered by spaces.js renderSpaceDialog for `{ type: "space-member-remove" }`. */
+export function memberRemoveDialog(s, head, now = Date.now()) {
+  const d = s.dialog;
+  const th = s.settings?.language === "th";
+  const T = (en, thai) => (th ? thai : en);
+  const seen = seenAgo(d.lastSeen, now);
+  const title = T(`Remove ${d.name} from #${d.channelName}?`, `นำ ${d.name} ออกจาก #${d.channelName}?`);
+  const line = T(
+    `<strong>${esc(d.name)}</strong> on ${esc(d.device || "another device")} last synced ${seen ? esc(seen.toLowerCase()) : "a while ago"}. It leaves #${esc(d.channelName)} on every device.`,
+    `<strong>${esc(d.name)}</strong> บน ${esc(d.device || "อีกเครื่อง")} ซิงก์ครั้งล่าสุด${seen ? " " + esc(seen) : "นานแล้ว"} จะถูกนำออกจาก #${esc(d.channelName)} บนทุกเครื่อง`);
+  const note = T(
+    "The agent, its folder and its messages stay on its device. If it comes back, it can join the channel again.",
+    "เอเจนต์ โฟลเดอร์ และข้อความยังอยู่บนเครื่องนั้น ถ้ากลับมาออนไลน์ก็เข้าร่วมช่องได้อีกครั้ง");
+  return `<div class="modal-inner mb-remove-dialog" data-dialog="space-member-remove">${head(title)}
+    <p class="form-hint">${line}</p><p class="form-hint">${esc(note)}</p>
+    <div class="modal-foot"><button type="button" class="button" data-act="close-modal">${esc(T("Cancel", "ยกเลิก"))}</button>
+    <button type="button" class="button danger" data-act="confirm-member-remove" data-id="${esc(d.sessionId)}">${icon("trash", 14)}${esc(T("Remove from channel", "นำออกจากช่อง"))}</button></div>
+    <div id="modal-error" class="form-error" role="alert" hidden></div></div>`;
 }
 
 // ---------- poller (only runs while the drawer is visible) ----------
@@ -193,7 +236,7 @@ function mention(name) {
   el.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-export function installMembers({ state, paint, invoke, patch }) {
+export function installMembers({ state, paint, invoke, patch, openDialog = () => {}, closeModal = () => {}, announce = () => {} }) {
   const slot = document.getElementById("drawer-slot");
   const m = (state.members = { open: readOpen(), data: null, error: "", loading: false, okAt: 0, key: "", cache: new Map() });
   let visible = false;
@@ -229,10 +272,28 @@ export function installMembers({ state, paint, invoke, patch }) {
   };
   const poller = createPoller({ run: refresh, onTick: tickFooter });
 
+  async function removeConfirmed(button) {
+    const d = state.dialog;
+    if (d?.type !== "space-member-remove" || d.sessionId !== button.dataset.id) return;
+    const th = state.settings?.language === "th";
+    button.disabled = true;
+    try {
+      await invoke("desktop.spaceChannelRemoveMember", { spaceId: d.spaceId, channelId: d.channelId, sessionId: d.sessionId });
+    } catch (err) {
+      const box = document.getElementById("modal-error");
+      if (box) { box.textContent = String(err?.message || err || ""); box.hidden = false; }
+      if (button.isConnected) button.disabled = false;
+      return;
+    }
+    closeModal();
+    announce(th ? `นำ ${d.name} ออกจาก #${d.channelName} แล้ว` : `Removed ${d.name} from #${d.channelName}.`);
+    await refresh();
+  }
+
   function render() {
     const ctx = ctxNow();
     if (!slot || !ctx || !visible) return;
-    patch(slot, membersDrawer(m, ctx));
+    patch(slot, membersDrawer(m, ctx, Date.now(), { th: state.settings?.language === "th" }));
   }
 
   /** Called at the end of every app paint: shows or hides the slot and starts or stops polling. */
@@ -290,6 +351,17 @@ export function installMembers({ state, paint, invoke, patch }) {
     else if (act === "members-close") { e.stopPropagation(); setOpen(false); }
     else if (act === "members-refresh") { e.stopPropagation(); refresh(); }
     else if (act === "members-mention") { e.stopPropagation(); mention(t.dataset.name || ""); }
+    else if (act === "member-remove") {
+      e.stopPropagation();
+      const ctx = ctxNow();
+      if (!ctx) return;
+      openDialog({ type: "space-member-remove", spaceId: ctx.spaceId, channelId: ctx.channelId, channelName: ctx.channelName,
+        sessionId: t.dataset.id || "", name: t.dataset.name || "", device: t.dataset.device || "", lastSeen: Number(t.dataset.seen) || 0 });
+    }
+    else if (act === "confirm-member-remove") {
+      e.stopPropagation();
+      removeConfirmed(t);
+    }
     else if (act === "open-members") {
       // Sidebar "At the table": open Members on the current #channel, or on the first joined one
       // (its channel row opens the conversation the usual way; sync() then shows the drawer).
