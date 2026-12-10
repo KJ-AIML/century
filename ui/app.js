@@ -1821,7 +1821,7 @@ async function act(button) {
           autoBrief: d.autoBrief !== false,
         });
         if (res?.workspaceId) {
-          await invoke("project.installSkill", { workspaceId: res.workspaceId }).catch(() => {});
+          await invoke("board.installSkill", { workspaceId: res.workspaceId }).catch(() => {});
         }
         closeModal();
         await refresh();
