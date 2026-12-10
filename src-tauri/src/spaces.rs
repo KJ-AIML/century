@@ -120,6 +120,10 @@ fn space_detail(team: &Team, p: &Value) -> Result<Value, String> {
     remote["local"] = local["local"].clone();
     remote["localChannels"] = local["channels"].clone();
     remote["secretKeys"] = local["secretKeys"].clone();
+    // ⌘K search: keep what this device last saw of the Space (issues, files, channels, cards).
+    if let Err(error) = team.store().cache_space_for_search(space_id, &remote) {
+        eprintln!("Search cache for Space {space_id}: {error}");
+    }
     Ok(remote)
 }
 

@@ -271,6 +271,8 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     const THREAD = ${JSON.stringify(thread)};
     window.__boardMarkMs = 600000; // hold the board's moved / failed ring for the shot
     const THREADS = { t1: THREAD, t2: ${JSON.stringify(threadT2)}, t3: [] };
+    // Search-only rows (never shown in a thread): a Thai message, for the palette's Thai query shot.
+    const SEARCH_EXTRA = [{ id: 'm-th', author: 'Molt', body: 'สรุปจากการประชุม: ปุ่มย่อหน้าต่างทับช่องค้นหาบน Windows 11 พรุ่งนี้จะแก้ใน ui/styles.css', createdAt: ${NOW} - 300000 }];
     const log = (window.__mockLog = []);
     // R5 board moves: the fake backend applies task.move / spaceBoardUpdate to its data (moveMode ''),
     // refuses them ('fail'), or never answers ('hang', to show the updating state).
@@ -344,7 +346,25 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'session.inbox': () => [],
       'worktree.status': () => (${JSON.stringify(worktree)}),
       'session.models': () => ({ models: [{ id: 'grok-4', label: 'grok-4' }], efforts: ['low', 'medium', 'high'] }),
+      // ⌘K palette: a small substring search over this fixture (the real op is FTS5 trigram).
+      'search.query': (p) => searchFixture(p || {}),
     };
+    function searchFixture({ q = '', scope = 'all' }) {
+      const words = String(q).toLowerCase().split(/\\s+/).filter(Boolean);
+      const hit = (...t) => { const text = t.join(' ').toLowerCase(); return words.length && words.every((w) => text.includes(w)); };
+      const snip = (body) => { const flat = String(body).replace(/\\s+/g, ' '); let at = Math.max(0, flat.toLowerCase().indexOf(words[0] || '') - 40); while (at > 0 && /[\\u0E31\\u0E34-\\u0E3A\\u0E47-\\u0E4E]/.test(flat[at])) at--; return (at ? '…' : '') + flat.slice(at, at + 140) + (flat.length > at + 140 ? '…' : ''); };
+      const ws = Object.fromEntries(SNAP.workspaces.map((w) => [w.id, w]));
+      const task = Object.fromEntries(SNAP.tasks.map((t) => [t.id, t]));
+      const out = [];
+      const want = (k) => scope === 'all' || (scope === 'messages' && k === 'message') || (scope === 'tasks' && ['task', 'issue', 'card'].includes(k)) || (scope === 'files' && k === 'file');
+      if (want('project')) for (const w of SNAP.workspaces) if (!w.sample && hit(w.name)) out.push({ kind: 'project', id: w.id, title: w.name, workspaceId: w.id });
+      if (want('task')) for (const t of SNAP.tasks) if (ws[t.workspaceId] && !ws[t.workspaceId].sample && hit(t.title, t.goal)) out.push({ kind: 'task', id: t.id, title: t.title, workspaceId: t.workspaceId, projectName: ws[t.workspaceId].name, stage: t.stage, snippet: snip(t.goal || '') });
+      if (want('session')) for (const x of SNAP.sessions) if (ws[x.workspaceId] && !ws[x.workspaceId].sample && hit(x.name)) out.push({ kind: 'session', id: x.id, title: x.name, workspaceId: x.workspaceId, projectName: ws[x.workspaceId].name, provider: x.provider });
+      if (want('message')) for (const [tid, rows] of Object.entries({ ...THREADS, t1: [...THREADS.t1, ...SEARCH_EXTRA] })) for (const m of rows) if (task[tid] && hit(m.body)) out.push({ kind: 'message', id: m.id, taskId: tid, title: task[tid].title, author: m.author, projectName: (ws[task[tid].workspaceId] || {}).name, createdAt: m.createdAt, snippet: snip(m.body) });
+      if (want('issue')) for (const i of DETAIL.issues || []) if (hit(i.title, i.body)) out.push({ kind: 'issue', id: i.id, title: i.title, spaceId: DETAIL.space.id, spaceName: DETAIL.space.name, channelId: 'c-issues', channelName: 'issues', meta: { number: i.number, status: i.status }, snippet: snip(i.body) });
+      if (want('file')) for (const f of DETAIL.files || []) if (hit(f.relPath, f.content)) out.push({ kind: 'file', id: f.relPath, title: f.relPath, spaceId: DETAIL.space.id, spaceName: DETAIL.space.name, channelId: '', snippet: snip(f.content) });
+      return { q, scope, results: out.slice(0, 40) };
+    }
     const win = { setTheme: async () => {}, isFullscreen: async () => ${fullscreen ? 'true' : 'false'}, isMaximized: async () => false, onResized: async () => () => {}, minimize: async () => {}, close: async () => {}, toggleMaximize: async () => {} };
     window.__TAURI__ = {
       core: { invoke: async (cmd, args) => { const op = args?.op; log.push(op); const h = handlers[op]; return h ? h(args.payload) : []; } },

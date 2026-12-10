@@ -16,6 +16,7 @@ import { workspace, sessions, tasks, alphabeticalSessions, taskGroups } from "./
 import {attentionItems, isGlobal, realProjects, sessionAttention} from "./portfolio.js";
 import { readingPanel } from "./reader.js";
 import { renderSpaceDialog } from "./spaces.js";
+import { paletteShell } from "./search-palette.js";
 
 function title(text) {
   return (
@@ -653,14 +654,8 @@ export function dialogContent(s) {
         "</form></div>",
     );
   }
-  if (d.type === "search")
-    return shell(
-      d,
-      title("Find in Century") +
-        '<div class="search-input">' +
-        icon("search") +
-        '<input id="search-box" aria-label="Search Century" placeholder="Search projects, tasks, sessions or requests…" autocomplete="off"></div><div id="results" class="search-results"></div>',
-    );
+  // ⌘K palette (ui/search-palette.js): a static shell; app.js patches scopes and results.
+  if (d.type === "search") return paletteShell(s);
   return "";
 }
 export function searchRows(s, q = "") {
