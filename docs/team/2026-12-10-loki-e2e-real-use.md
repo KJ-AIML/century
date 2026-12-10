@@ -73,7 +73,7 @@ UI (`tests/e2e-real/ui.mjs`), on device A against the state above:
 - Loads with no console errors and opens the Space with every channel.
 - The `#general` members drawer (R7, #22) lists both devices and their agents. The backend `desktop.spaceChannelMembers` step checks `isThisDevice`, `inChannel`, the session ids and the workspace paths.
 - `#general` shows B's message, and a composer post reaches B.
-- Board: a card created in the UI reaches B.
+- Board: a card created in the UI reaches B. Alt+↑ on a card reorders its column, and B reads the new order from the relay.
 - Issues: an issue reported in the UI, and a status change from its select, reach B.
 - Resources: new file → edit → "Save & sync" lands on A's disk, the Sync button works, and B syncs the file.
 - Resources conflict (R6, #24): a local edit on A plus a newer version from B gives a conflict dot. The diff shows both sides, and Use theirs → confirm replaces A's file. A second sync is clean. The backend resolves one conflict with `keep: "theirs"` and another with `keep: "mine"`, and the second one reaches A.
@@ -91,16 +91,15 @@ Static: `tests/ops-contract.mjs` checks that every `invoke("op")` in `ui/*.js` i
 2. **Relay: duplicate channel names created twin rooms.** `POST /channels` with an existing slug now returns 409 "A channel named #dev already exists in this Space." Branch `loki/relay-validation`. **Needs `wrangler deploy` by KJ.**
 3. **Relay: unknown issue status/priority was a silent 200 no-op.** It now returns 400 with the allowed values. Same branch. Board stages are validated by `loki/board-order`.
 
-## Pending on other PRs (marked in `flows.mjs`; they print XPASS once merged)
+## Pending on other PRs
 
-| Step | Waits on | Today |
-|---|---|---|
-| Task board: an unknown stage is refused | `loki/board-order` | Silent 200 |
-| Local board: `task.move {before}` | `loki/board-order` (see below) | `before` is ignored |
+None. #21 (Remote ID), #20 (board order, including the `task.move` pick fix), #24 (R6), #22 (R7) and #25 (relay validation) are merged. Their steps are now ordinary tests:
+- B's agent joins `#dev`; device C onboards with every chat channel;
+- an unknown board stage is refused; local `task.move {before}`; Alt+↑ reorder on the Space board in the UI;
+- conflict resolve, backend and UI;
+- the members API and drawer.
 
-#21 (Remote ID fix) is merged. B joining `#dev` and device C onboarding with every chat channel are now real tests and pass, so KJ's Remote ID conflict is fixed end to end.
-
-**`loki/board-order` has a bug.** `controller.rs` still dispatches `"task.move" => self.store.apply(op, pick(&p, &["taskId", "stage"]))`, which drops `before`, `fromStage` and `position` before they reach `board_order::move_task`. The store tests pass, but the UI's in-column reorder never reaches the store. The one-line fix is `pick(&p, &["taskId", "stage", "before", "fromStage", "position"])`. With that change the local-order step turns XPASS.
+The runner still supports `{ pending: "<PR>" }` on a step for future work. A pending step that passes prints XPASS so the marker gets removed.
 
 ## Findings not fixed (need a decision)
 

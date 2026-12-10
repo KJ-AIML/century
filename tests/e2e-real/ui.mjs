@@ -173,6 +173,23 @@ export async function uiFlows({ A, B, work }) {
     assert.ok(card, "B sees the card");
   });
 
+  step("task board: Alt+Up reorders a card inside its column and B sees the order", async () => {
+    const sid = await spaceId();
+    const board = await channelId("task-board");
+    for (const title of ["Order X", "Order Y"]) {
+      await A.invoke("desktop.spaceBoardCreate", { spaceId: sid, channelId: board, title, body: "", stage: "open", assignee: "", author: "KJ" });
+    }
+    const openOrder = async () => (await detailB()).boardCards.filter((c) => c.stage === "open").map((c) => c.title);
+    assert.deepEqual((await openOrder()).slice(0, 2), ["Order Y", "Order X"]);
+    await click('#page [data-act="refresh-space"]');
+    const x = (await detailB()).boardCards.find((c) => c.title === "Order X").id;
+    await until("Order X on the board", `!!document.querySelector('#page .bd-card[data-id="${x}"]')`);
+    await ev(`document.querySelector('#page .bd-card[data-id="${x}"]').focus()`);
+    await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 38, modifiers: 1 });
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 38, modifiers: 1 });
+    await waitFor("new order on B", async () => (await openOrder()).slice(0, 2).join() === "Order X,Order Y");
+  });
+
   step("issues: report an issue and change its status from the UI; B sees both", async () => {
     await openChannel("issues");
     await click('#page [data-act="space-issue-new"]');

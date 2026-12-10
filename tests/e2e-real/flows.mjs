@@ -19,7 +19,6 @@ export function agentCli(device, sessionId, args) {
   return out.trim() ? JSON.parse(out) : null;
 }
 
-const PENDING_ORDER = "loki/board-order (task.move {before}, tasks.rank; its controller.rs task.move must also pick before/fromStage/position)";
 
 export function flows({ relay, A, B, startExtra }) {
   const s = {}; // shared state between steps
@@ -231,7 +230,7 @@ export function flows({ relay, A, B, startExtra }) {
       const card = (await detail(A)).boardCards.find((c) => c.title === "Ship onboarding");
       await assert.rejects(B.invoke("desktop.spaceBoardUpdate", { spaceId: s.spaceId, cardId: card.id, stage: "nope" }));
       assert.equal((await detail(A)).boardCards.find((c) => c.id === card.id).stage, "in_progress");
-    }, { pending: PENDING_ORDER }],
+    }],
 
     ["local board: task.move {before} keeps the dropped order", async () => {
       const ws = s.onA.workspaceId;
@@ -247,7 +246,7 @@ export function flows({ relay, A, B, startExtra }) {
       assert.ok(rows.every((t) => typeof t.rank === "number"), "cards carry a rank");
       const order = rows.sort((a, b) => b.rank - a.rank).map((t) => t.title);
       assert.deepEqual(order, ["order 3", "order 1", "order 2"]);
-    }, { pending: PENDING_ORDER }],
+    }],
 
     ["issues: B files an issue, A resolves it, B sees the status", async () => {
       const issues = ch("issues");
