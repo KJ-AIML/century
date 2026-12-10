@@ -356,6 +356,9 @@ export function installNotify(app) {
     else if (act === "notify-badge") { saveNotifyPrefs({ badge: !p.badge }); syncBadge(); }
     else if (act === "notify-quiet") saveNotifyPrefs({ quiet: { on: !p.quiet.on } });
     else if (act === "notify-test") {
+      // macOS shows no banner for the app in front, so give the user time to switch away.
+      app.announce(T("Sending a test notification in 5 seconds…", "จะส่งการแจ้งเตือนทดสอบในอีก 5 วินาที…"));
+      await new Promise((resolve) => setTimeout(resolve, 5000));
       try {
         const res = await app.invoke("desktop.notify", {
           kind: "test", title: T("Notifications are on", "การแจ้งเตือนเปิดอยู่"),
