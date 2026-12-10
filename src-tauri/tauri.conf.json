@@ -24,5 +24,22 @@
       "capabilities": ["desktop"]
     }
   },
-  "bundle": { "active": false, "icon": ["icons/icon.ico", "icons/icon.icns", "icons/icon.png"] }
+  "bundle": {
+    "active": true,
+    "targets": ["app", "nsis", "msi"],
+    "icon": ["icons/icon.ico", "icons/icon.icns", "icons/icon.png"],
+    "category": "DeveloperTool",
+    "shortDescription": "A local desktop workspace for parallel coding sessions",
+    "publisher": "KJ-AIML",
+    "copyright": "Copyright © 2026 KJ-AIML",
+    "homepage": "https://github.com/KJ-AIML/century",
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "infoPlist": "Info.plist"
+    },
+    "windows": {
+      "nsis": { "installMode": "currentUser", "displayLanguageSelector": false },
+      "wix": { "language": "en-US" }
+    }
+  }
 }
