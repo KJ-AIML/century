@@ -20,7 +20,6 @@ export function agentCli(device, sessionId, args) {
 }
 
 const PENDING_ORDER = "loki/board-order (task.move {before}, tasks.rank; its controller.rs task.move must also pick before/fromStage/position)";
-const PENDING_R6 = "loki/r6-issues-resources (desktop.spaceSyncConflict / spaceSyncResolve)";
 const PENDING_R7 = "loki/r7-members (desktop.spaceChannelMembers)";
 
 export function flows({ relay, A, B, startExtra }) {
@@ -291,12 +290,26 @@ export function flows({ relay, A, B, startExtra }) {
       s.conflictPath = path;
     }],
 
-    ["resources: B resolves the conflict by taking the Space version", async () => {
+    ["resources: B resolves one conflict with theirs and another with mine", async () => {
       const conflict = await B.invoke("desktop.spaceSyncConflict", { spaceId: s.spaceId, relPath: "docs/api.md" });
-      assert.match(JSON.stringify(conflict), /API v2/);
-      await B.invoke("desktop.spaceSyncResolve", { spaceId: s.spaceId, relPath: "docs/api.md", choice: "remote" });
+      const both = JSON.stringify(conflict);
+      assert.match(both, /API v2/);
+      assert.match(both, /B's local notes/);
+      await B.invoke("desktop.spaceSyncResolve", { spaceId: s.spaceId, relPath: "docs/api.md", keep: "theirs" });
       assert.equal(readFileSync(s.conflictPath, "utf8"), "# API v2\n");
-    }, { pending: PENDING_R6 }],
+      // Mine: B's edit becomes the new Space version and reaches A.
+      const notes = join(s.onB.localWsPath, "share-resources/qa/win.md");
+      writeFileSync(notes, "QA notes from B\n");
+      await A.invoke("desktop.spaceFileSave", { spaceId: s.spaceId, relPath: "share-resources/qa/win.md", content: "QA notes from A\n" });
+      const sync = await B.invoke("desktop.spaceSyncResources", { spaceId: s.spaceId });
+      assert.ok(JSON.stringify(sync.conflicts).includes("share-resources/qa/win.md"), JSON.stringify(sync));
+      await B.invoke("desktop.spaceSyncResolve", { spaceId: s.spaceId, relPath: "share-resources/qa/win.md", keep: "mine" });
+      await A.invoke("desktop.spaceSyncResources", { spaceId: s.spaceId });
+      assert.equal(readFileSync(join(s.onA.localWsPath, "share-resources/qa/win.md"), "utf8"), "QA notes from B\n");
+      const again = await B.invoke("desktop.spaceSyncResources", { spaceId: s.spaceId });
+      assert.deepEqual(again.conflicts, [], "nothing left to resolve");
+      await assert.rejects(B.invoke("desktop.spaceSyncResolve", { spaceId: s.spaceId, relPath: "docs/api.md", keep: "both" }), /mine or theirs/);
+    }],
 
     ["onboarding C with every chat channel (a device joins a multi-channel Space with members)", async () => {
       const C = await startExtra("E2E Mac C");

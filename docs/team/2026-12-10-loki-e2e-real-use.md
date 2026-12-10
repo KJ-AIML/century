@@ -75,6 +75,7 @@ UI (`tests/e2e-real/ui.mjs`), on device A against the state above:
 - Board: a card created in the UI reaches B.
 - Issues: an issue reported in the UI, and a status change from its select, reach B.
 - Resources: new file → edit → "Save & sync" lands on A's disk, the Sync button works, and B syncs the file.
+- Resources conflict (R6, #24): a local edit on A plus a newer version from B gives a conflict dot. The diff shows both sides, and Use theirs → confirm replaces A's file. A second sync is clean. The backend resolves one conflict with `keep: "theirs"` and another with `keep: "mine"`, and the second one reaches A.
 - The Add channel dialog creates `#qa`, and a duplicate shows the relay error.
 - The `#qa` join form joins with a local agent.
 - The onboarding dialog renders steps 1–4, and Browse… (`workspace.pick`) fills the custom base.
@@ -95,7 +96,6 @@ Static: `tests/ops-contract.mjs` checks that every `invoke("op")` in `ui/*.js` i
 |---|---|---|
 | Task board: an unknown stage is refused | `loki/board-order` | Silent 200 |
 | Local board: `task.move {before}` | `loki/board-order` (see below) | `before` is ignored |
-| Resources: resolve a conflict | `loki/r6-issues-resources` | `desktop.spaceSyncConflict` does not exist yet |
 | Members list | `loki/r7-members` | `desktop.spaceChannelMembers` does not exist yet |
 
 #21 (Remote ID fix) is merged. B joining `#dev` and device C onboarding with every chat channel are now real tests and pass, so KJ's Remote ID conflict is fixed end to end.

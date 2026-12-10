@@ -5,7 +5,7 @@
 // sends is recorded; an "Unknown ... operation/action" answer or a console error fails the run.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
 import { launch } from "../visual/cdp.mjs";
 import { repoRoot, waitFor } from "./lib.mjs";
@@ -168,10 +168,13 @@ export async function uiFlows({ A, B, work }) {
 
   step("issues: report an issue and change its status from the UI; B sees both", async () => {
     await openChannel("issues");
-    await fill('#page form[data-form="space-issue-create"]', { title: "Issue from the UI", priority: "urgent" });
+    await click('#page [data-act="space-issue-new"]');
+    await fill('#modal form[data-form="space-issue-create"]', { title: "Issue from the UI", priority: "urgent" });
     await until("issue in the UI", `document.querySelector('#page')?.innerText.includes("Issue from the UI")`);
     const issue = (await detailB()).issues.find((i) => i.title === "Issue from the UI");
     assert.equal(issue?.priority, "urgent");
+    await click(`#page [data-act="space-issue-select"][data-id="${issue.id}"]`);
+    await until("issue detail", `!!document.querySelector('select[data-change="space-issue-status"][data-issue="${issue.id}"]')`);
     await ev(`(() => { const el = document.querySelector('select[data-change="space-issue-status"][data-issue="${issue.id}"]');
       el.value = "investigating"; el.dispatchEvent(new Event("change", { bubbles: true })); })()`);
     await waitFor("status on B", async () => (await detailB()).issues.find((i) => i.id === issue.id).status === "investigating");
@@ -179,7 +182,7 @@ export async function uiFlows({ A, B, work }) {
 
   step("share-resources: a file saved in the UI lands on disk on A and syncs to B", async () => {
     await openChannel("share-resources");
-    await fill('#page form[data-form="space-file-new"]', { relPath: "docs/from-ui.md" });
+    await fill('#page form[data-form="space-file-new"]', { folder: "docs", name: "from-ui.md" });
     await until("editor for the new file", `document.querySelector('#page form[data-form="space-file-save"]')?.elements.relPath.value === "docs/from-ui.md"`);
     await fill('#page form[data-form="space-file-save"]', { content: "# Written in the UI\n" });
     await until("saved notice", `document.querySelector('#notice')?.innerText.includes("Saved & synced docs/from-ui.md")`);
@@ -189,6 +192,23 @@ export async function uiFlows({ A, B, work }) {
     await until("sync notice", `!!document.querySelector('#notice:not([hidden])')`);
     const sync = await B.invoke("desktop.spaceSyncResources", { spaceId: await spaceId() });
     assert.ok(sync.files.includes("docs/from-ui.md"), JSON.stringify(sync));
+  });
+
+  step("share-resources: a conflict on A is resolved from the diff with Use theirs", async () => {
+    const local = (await A.invoke("desktop.spaceDetail", { spaceId: await spaceId() })).local.localWsPath;
+    const path = join(local, "docs/from-ui.md");
+    writeFileSync(path, "# Edited on A only\n");
+    await B.invoke("desktop.spaceFileSave", { spaceId: await spaceId(), relPath: "docs/from-ui.md", content: "# B's newer version\n", updatedBy: "B" });
+    await click('#page [data-act="space-sync-resources"]');
+    await until("conflict marker", `!!document.querySelector('#page .sx-file .sx-cdot')`);
+    await click('#page [data-act="select-space-file"][data-id="docs/from-ui.md"]');
+    await click('#page [data-act="space-conflict-diff"][data-id="docs/from-ui.md"]');
+    await until("diff with both versions", `document.querySelector('#page')?.innerText.includes("Edited on A only") && document.querySelector('#page')?.innerText.includes("B's newer version")`);
+    await click('#page [data-act="space-resolve"][data-keep="theirs"]');
+    await click('#modal [data-act="confirm-space-resolve"]');
+    await waitFor("A's file replaced", async () => readFileSync(path, "utf8") === "# B's newer version\n");
+    const again = await A.invoke("desktop.spaceSyncResources", { spaceId: await spaceId() });
+    assert.deepEqual(again.conflicts, []);
   });
 
   step("add channel dialog creates #qa; a duplicate shows the relay's error", async () => {
