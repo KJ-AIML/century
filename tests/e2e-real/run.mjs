@@ -13,6 +13,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { flows } from "./flows.mjs";
+import { agentWorkFlows } from "./agent-work-flows.mjs";
 import { repoRoot, startDevice, startRelay, targetDir, workDir } from "./lib.mjs";
 import { uiFlows } from "./ui.mjs";
 
@@ -70,6 +71,7 @@ async function runSteps(steps) {
 try {
   const backend = flows({ relay, A, B, startExtra });
   await runSteps(backend.filter((step) => !step.last));
+  await runSteps(agentWorkFlows({ relay, A, B }));
   if (process.env.CHROME_PATH) await runSteps(await uiFlows({ relay, A, B, work }));
   else console.log("SKIP    UI flows (set CHROME_PATH to drive ui/ in headless Chrome)");
   await runSteps(backend.filter((step) => step.last));

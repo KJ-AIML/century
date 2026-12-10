@@ -42,6 +42,7 @@ import { installMembers } from "./members.js";
 import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage, syncSummary } from "./spaces.js";
 import { introActive, introAction, introKey } from "./first-run.js";
 import { installSpaceWork, isRulesFile, syncState } from "./space-work.js";
+import { installAgentWork } from "./agent-work.js";
 
 const $ = (id) => document.getElementById(id);
 const emptyData = {
@@ -2704,6 +2705,21 @@ installNeeds({ state, paint: () => paint() });
 membersUi = installMembers({ state, paint: () => paint(), invoke, patch });
 // R5: board drag and drop (pointer events), keyboard move, Move to… menu and undo live in board.js.
 installSpaceWork();
+// Issue -> work: Start work, Assign to agent, editable assignees, Mine, Ask an agent (agent-work.js).
+installAgentWork({
+  state,
+  paint: () => paint(),
+  paintDialog: () => paintDialog(),
+  invoke: (op, payload) => invoke(op, payload),
+  refresh: () => refresh(),
+  loadSpace: (spaceId) => loadSpaceDetail(spaceId, { keepChannel: true }),
+  openDialog: (d) => openDialog(d),
+  closeModal: () => closeModal(),
+  announce: (text, error) => announce(text, error),
+  detailError,
+  selectChannel: (channelId) => document.querySelector(`.space-ch-btn[data-id="${CSS.escape(channelId)}"]`)?.click(),
+  openTerminal: (row) => openTaskTerminal({ taskId: "session:" + row.id, title: row.name, workspaceName: state.data.workspaces.find((w) => w.id === row.workspaceId)?.name, invoke, onError: showError }),
+});
 installBoard({
   state,
   paint: () => paint(),

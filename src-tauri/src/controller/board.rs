@@ -242,6 +242,7 @@ fn install_skill_with_exe(db: &Path, exe: &Path, workspace: &Value) -> Result<Va
         )
     };
 
+    let content = content + &space_issues_section(cfg!(windows));
     let targets = [
         ".agents/skills/century-board/SKILL.md",
         ".claude/skills/century-board/SKILL.md",
@@ -260,6 +261,42 @@ fn install_skill_with_exe(db: &Path, exe: &Path, workspace: &Value) -> Result<Va
         "workspaceId": workspace["id"],
         "paths": targets,
     }))
+}
+
+/// Space issues in the skill: how an agent takes an issue it was assigned, moves its card on
+/// the Space #task-board and leaves it for the owner to close (`century-board issue-*`).
+fn space_issues_section(windows: bool) -> String {
+    let cmd = |args: &str| {
+        if windows {
+            format!("& $centuryBoard {args}")
+        } else {
+            format!("\"$CENTURY_BOARD\" {args}")
+        }
+    };
+    let fence = if windows { "powershell" } else { "sh" };
+    format!(
+        "\n## 3. Space Issues and the Shared Board\n\n\
+         When this workspace belongs to a Century Space, issues from `#issues` reach you as a question in your inbox that starts with `@YOUR_NAME Issue #N is yours`. Work them like this:\n\n\
+         ```{fence}\n\
+         # Active issues in your Space (add --all for fixed and closed ones)\n\
+         {list}\n\n\
+         # Take issue 7: it is assigned to you, moves to in progress and gets a card on #task-board\n\
+         {claim}\n\n\
+         # Move its card while you work: open, in_progress, review or done\n\
+         {review}\n\
+         {done}\n\n\
+         # Close it yourself only when the owner asked you to (fixed by default, or --status closed)\n\
+         {close}\n\
+         ```\n\n\
+         - A card in done leaves the issue open: the owner sees it as ready to close.\n\
+         - Reply to the brief with `reply QUESTION_ID` so the person who assigned it sees your result.\n\
+         - Pass `--space SPACE_ID` when your workspace is not the Space's own folder.\n",
+        list = cmd("issues"),
+        claim = cmd("issue-claim 7"),
+        review = cmd("issue-move 7 review"),
+        done = cmd("issue-move 7 done"),
+        close = cmd("issue-close 7"),
+    )
 }
 
 pub(super) fn task_brief(
@@ -721,6 +758,11 @@ mod tests {
         assert!(agents_md.contains("name: century-board"));
         assert!(agents_md.contains("C:/Tools/century-board.exe"));
         assert_eq!(agents_md, claude_md);
+        // Space issues: agents learn the issue commands from the installed skill.
+        for cmd in ["issues", "issue-claim 7", "issue-move 7 done", "issue-close 7"] {
+            assert!(agents_md.contains(cmd), "skill lists {cmd}");
+        }
+        assert!(agents_md.contains("Issue #N is yours"));
 
         let task = json!({
             "id": "task-42",

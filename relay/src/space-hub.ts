@@ -30,7 +30,8 @@ export interface ChannelAdminRpcResult extends SpaceRpcResult {
 }
 
 const CHANNEL_KINDS = new Set(["chat", "board", "issues", "resources"]);
-const ISSUE_STATUSES = new Set(["open", "investigating", "fixed", "closed"]);
+// "in_progress" came with issue work links (`issueWork` in the Space detail); older relays refuse it.
+const ISSUE_STATUSES = new Set(["open", "investigating", "in_progress", "fixed", "closed"]);
 const ISSUE_PRIORITIES = new Set(["low", "medium", "high", "urgent"]);
 const BOARD_STAGES = new Set(["open", "in_progress", "review", "done"]);
 const ONLINE_WINDOW_MS = 90_000;
@@ -270,6 +271,18 @@ export class SpaceHub extends DurableObject<Env> {
         this.ctx.storage.sql.exec("ALTER TABLE space_board_cards ADD COLUMN rank REAL");
       }
       this.ctx.storage.sql.exec("UPDATE space_board_cards SET rank = updated_at WHERE rank IS NULL");
+      // Issue work links: a board card started from an issue points back at it and the issue
+      // records its card. Both default to "" so existing rows stay unlinked.
+      if (!boardColumns.includes("issue_id")) {
+        this.ctx.storage.sql.exec("ALTER TABLE space_board_cards ADD COLUMN issue_id TEXT NOT NULL DEFAULT ''");
+      }
+      const issueColumns = this.ctx.storage.sql
+        .exec("PRAGMA table_info(space_issues)")
+        .toArray()
+        .map((row) => String(row.name));
+      if (!issueColumns.includes("card_id")) {
+        this.ctx.storage.sql.exec("ALTER TABLE space_issues ADD COLUMN card_id TEXT NOT NULL DEFAULT ''");
+      }
     });
   }
 
@@ -546,7 +559,7 @@ export class SpaceHub extends DurableObject<Env> {
 
     const issues = this.ctx.storage.sql
       .exec(
-        `SELECT id, channel_id, number, title, body, status, priority, assignee, author, device, created_at, updated_at
+        `SELECT id, channel_id, number, title, body, status, priority, assignee, author, device, created_at, updated_at, card_id
          FROM space_issues WHERE space_id = ? ORDER BY number DESC LIMIT 100`,
         spaceId,
       )
@@ -564,11 +577,12 @@ export class SpaceHub extends DurableObject<Env> {
         device: String(i.device),
         createdAt: Number(i.created_at),
         updatedAt: Number(i.updated_at),
+        cardId: String(i.card_id ?? ""),
       }));
 
     const boardCards = this.ctx.storage.sql
       .exec(
-        `SELECT id, channel_id, title, body, stage, assignee, author, created_at, updated_at, rank
+        `SELECT id, channel_id, title, body, stage, assignee, author, created_at, updated_at, rank, issue_id
          FROM space_board_cards WHERE space_id = ? ORDER BY rank DESC, updated_at DESC, id LIMIT 200`,
         spaceId,
       )
@@ -584,6 +598,7 @@ export class SpaceHub extends DurableObject<Env> {
         createdAt: Number(b.created_at),
         updatedAt: Number(b.updated_at),
         rank: Number(b.rank),
+        issueId: String(b.issue_id ?? ""),
       }));
 
     const onlineCutoff = Date.now() - ONLINE_WINDOW_MS;
@@ -640,6 +655,9 @@ export class SpaceHub extends DurableObject<Env> {
         boardCards,
         // Feature flag for clients: board cards carry `rank` and PATCH accepts `before`.
         boardOrder: 1,
+        // Feature flag: issues carry `cardId`, cards carry `issueId`, POST board accepts
+        // `issueId`, and issues accept the "in_progress" status.
+        issueWork: 1,
         devices,
       }),
     };
@@ -1015,28 +1033,79 @@ export class SpaceHub extends DurableObject<Env> {
       typeof payload.author === "string" && payload.author.trim()
         ? clipped(payload.author.trim(), 80)
         : "You";
+    // Start work on an issue: the card links to the issue and the issue to the card. An issue
+    // has one card; asking again returns the card it already has (two devices, or an agent
+    // claiming an issue someone already started).
+    let issueId = "";
+    if (payload.issueId !== undefined) {
+      if (typeof payload.issueId !== "string" || !payload.issueId.trim()) {
+        return { status: 400, bodyJson: JSON.stringify({ error: "Use an issue ID for issueId." }) };
+      }
+      const issue = this.ctx.storage.sql
+        .exec("SELECT id, card_id FROM space_issues WHERE space_id = ? AND id = ?", spaceId, payload.issueId.trim())
+        .toArray()[0];
+      if (!issue) return { status: 404, bodyJson: JSON.stringify({ error: "Issue not found." }) };
+      issueId = String(issue.id);
+      const linked = String(issue.card_id ?? "");
+      const existing = linked
+        ? this.ctx.storage.sql
+            .exec(
+              "SELECT id, channel_id, title, body, stage, assignee, author, created_at, updated_at, rank, issue_id FROM space_board_cards WHERE space_id = ? AND id = ?",
+              spaceId,
+              linked,
+            )
+            .toArray()[0]
+        : undefined;
+      if (existing) {
+        return {
+          status: 200,
+          bodyJson: JSON.stringify({
+            existing: true,
+            card: {
+              id: String(existing.id),
+              channelId: String(existing.channel_id),
+              title: String(existing.title),
+              body: String(existing.body),
+              stage: String(existing.stage),
+              assignee: String(existing.assignee),
+              author: String(existing.author),
+              createdAt: Number(existing.created_at),
+              updatedAt: Number(existing.updated_at),
+              rank: Number(existing.rank),
+              issueId: String(existing.issue_id ?? ""),
+            },
+          }),
+        };
+      }
+    }
     const now = Date.now();
     const id = crypto.randomUUID();
     const rank = this.boardEdgeRank(spaceId, stage, payload.position === "end", id);
-    this.ctx.storage.sql.exec(
-      `INSERT INTO space_board_cards(id, space_id, channel_id, title, body, stage, assignee, author, created_at, updated_at, rank)
-       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      id,
-      spaceId,
-      channelId,
-      clipped(title, 200),
-      body,
-      stage,
-      assignee,
-      author,
-      now,
-      now,
-      rank,
-    );
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec(
+        `INSERT INTO space_board_cards(id, space_id, channel_id, title, body, stage, assignee, author, created_at, updated_at, rank, issue_id)
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id,
+        spaceId,
+        channelId,
+        clipped(title, 200),
+        body,
+        stage,
+        assignee,
+        author,
+        now,
+        now,
+        rank,
+        issueId,
+      );
+      if (issueId) {
+        this.ctx.storage.sql.exec("UPDATE space_issues SET card_id = ? WHERE space_id = ? AND id = ?", id, spaceId, issueId);
+      }
+    });
     return {
       status: 200,
       bodyJson: JSON.stringify({
-        card: { id, channelId, title: clipped(title, 200), body, stage, assignee, author, createdAt: now, updatedAt: now, rank },
+        card: { id, channelId, title: clipped(title, 200), body, stage, assignee, author, createdAt: now, updatedAt: now, rank, issueId },
       }),
     };
   }

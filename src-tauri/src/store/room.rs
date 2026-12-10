@@ -36,6 +36,7 @@ impl Store {
                 | "team-local-members"
                 | "team-is-proxy"
                 | "space-local-get"
+                | "space-local-list"
                 | "space-device-info"
                 | "space-channel-roster"
         ) {
@@ -294,6 +295,13 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
                 "secretKeys": secrets.into_iter().map(|r| r["keyName"].clone()).collect::<Vec<_>>(),
             }))
         }
+        // Every Space this device is set up for (century-board finds an agent's Space by its workspace).
+        "space-local-list" => Ok(json!(query(
+            db,
+            "SELECT space_id AS spaceId, name, workspace_id AS workspaceId, local_ws_path AS localWsPath FROM local_spaces",
+            "ORDER BY onboarded_at",
+            [],
+        )?)),
         // Who this device has in a Space channel: its own sessions plus the
         // remote members mirrored from the channel room on the last sync. The
         // members drawer uses it when the relay has no members endpoint yet.

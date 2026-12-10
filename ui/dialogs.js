@@ -16,6 +16,7 @@ import { workspace, sessions, tasks, alphabeticalSessions, taskGroups } from "./
 import {attentionItems, isGlobal, realProjects, sessionAttention} from "./portfolio.js";
 import { readingPanel } from "./reader.js";
 import { renderSpaceDialog } from "./spaces.js";
+import { agentWorkDialog } from "./agent-work.js";
 
 function title(text) {
   return (
@@ -81,6 +82,7 @@ function projectChoice(p, action) {
 export function dialogContent(s) {
   const d = s.dialog;
   if (!d) return "";
+  if (typeof d.type === "string" && d.type.startsWith("aw-")) return agentWorkDialog(s);
   if (typeof d.type === "string" && d.type.startsWith("space-")) {
     return renderSpaceDialog(s);
   }

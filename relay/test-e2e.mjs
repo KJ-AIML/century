@@ -538,6 +538,36 @@ async function main() {
       );
     }
 
+    // Issue work links (loki/w2-agent-issues): "Start work" puts an issue on the board as a
+    // linked card; the issue records its card, a second start returns the same card, and the
+    // issue takes the in_progress status. Same secret check as the neighbouring routes.
+    const workIssue = await boardApi("POST", `/v1/spaces/${spaceId}/issues`, { title: "Members drawer polls while hidden", priority: "medium" });
+    const started = await boardApi("POST", `/v1/spaces/${spaceId}/board`, {
+      title: workIssue.issue.title, body: `From issue #${workIssue.issue.number}`, stage: "in_progress", assignee: "Claude-B", issueId: workIssue.issue.id,
+    });
+    assert.equal(started.card.issueId, workIssue.issue.id);
+    assert.equal(started.existing, undefined);
+    const again = await boardApi("POST", `/v1/spaces/${spaceId}/board`, { title: "dupe", issueId: workIssue.issue.id });
+    assert.equal(again.existing, true);
+    assert.equal(again.card.id, started.card.id, "an issue keeps one card");
+    await assert.rejects(boardApi("POST", `/v1/spaces/${spaceId}/board`, { title: "x", issueId: "missing-issue" }), (err) => err.status === 404);
+    await assert.rejects(boardApi("POST", `/v1/spaces/${spaceId}/board`, { title: "x", issueId: 7 }), (err) => err.status === 400);
+    await boardApi("PATCH", `/v1/spaces/${spaceId}/issues/${workIssue.issue.id}`, { status: "in_progress", assignee: "Claude-B" });
+    await boardApi("PATCH", `/v1/spaces/${spaceId}/board/${started.card.id}`, { stage: "done" });
+    const linked = await boardApi("GET", `/v1/spaces/${spaceId}`);
+    assert.equal(linked.issueWork, 1);
+    const linkedIssue = linked.issues.find((i) => i.id === workIssue.issue.id);
+    assert.equal(linkedIssue.cardId, started.card.id);
+    assert.equal(linkedIssue.status, "in_progress");
+    assert.equal(linked.boardCards.find((c) => c.id === started.card.id).issueId, workIssue.issue.id);
+    assert.equal(linked.boardCards.find((c) => c.id === started.card.id).stage, "done");
+    assert.equal(linked.issues.find((i) => i.id === issueRes.issue.id).cardId, "", "older issues stay unlinked");
+    assert.ok(linked.boardCards.filter((c) => c.id !== started.card.id).every((c) => c.issueId === ""));
+    await assert.rejects(
+      bridge.run({ op: "relay-api", binding: { url: relayBaseUrl, ca: caPem, secret: "wrong-secret", method: "POST", path: `/v1/spaces/${spaceId}/board`, body: { title: "x", issueId: workIssue.issue.id } } }),
+      (err) => err.status === 403,
+    );
+
     await bridge.run({
       op: "relay-api",
       binding: {
@@ -562,7 +592,7 @@ async function main() {
     });
     assert.equal(detail.channels.length, 6);
     assert.ok(detail.files.some((f) => f.relPath === "share-resources/api.json"));
-    assert.equal(detail.issues[0].status, "fixed");
+    assert.equal(detail.issues.find((i) => i.id === issueRes.issue.id).status, "fixed");
     assert.ok(detail.boardCards.some((c) => c.id === cardRes.card.id && c.stage === "done"));
     assert.equal(detail.devices[0].online, true);
 
