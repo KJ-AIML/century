@@ -37,6 +37,7 @@ impl Store {
                 | "team-is-proxy"
                 | "space-local-get"
                 | "space-device-info"
+                | "space-channel-roster"
         ) {
             TransactionBehavior::Deferred
         } else {
@@ -292,6 +293,41 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
                 "channels": channels,
                 "secretKeys": secrets.into_iter().map(|r| r["keyName"].clone()).collect::<Vec<_>>(),
             }))
+        }
+        // Who this device has in a Space channel: its own sessions plus the
+        // remote members mirrored from the channel room on the last sync. The
+        // members drawer uses it when the relay has no members endpoint yet.
+        "space-channel-roster" => {
+            let space_id = required(p, "spaceId", 160)?;
+            let channel_id = required(p, "channelId", 160)?;
+            let joined = db
+                .prepare("SELECT 1 FROM local_space_channels WHERE space_id=?1 AND channel_id=?2")?
+                .exists([space_id, channel_id])?;
+            let members = query(
+                db,
+                "SELECT s.id, s.name, s.provider, s.status,
+                        COALESCE(tp.device, hp.device) AS device,
+                        COALESCE(tp.platform, hp.platform) AS platform,
+                        COALESCE(tp.last_seen, hp.last_seen, s.updated_at) AS lastSeen,
+                        (tp.id IS NOT NULL OR hp.id IS NOT NULL) AS remote
+                 FROM local_space_channels c
+                 JOIN task_participants p ON p.task_id=c.local_task_id
+                 JOIN sessions s ON s.id=p.session_id
+                 LEFT JOIN team_proxies tp ON tp.id=s.id
+                 LEFT JOIN team_host_proxies hp ON hp.id=s.id",
+                "WHERE c.space_id=?1 AND c.channel_id=?2 AND s.mode<>'sample'
+                 AND s.id NOT IN (SELECT session_id FROM deleted_sessions)
+                 ORDER BY s.name",
+                [space_id, channel_id],
+            )?;
+            let members: Vec<Value> = members
+                .into_iter()
+                .map(|mut m| {
+                    m["remote"] = json!(m["remote"].as_i64().unwrap_or(0) != 0);
+                    m
+                })
+                .collect();
+            Ok(json!({ "joined": joined, "members": members }))
         }
         "space-device-info" => {
             let device_id: String = db.query_row(

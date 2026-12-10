@@ -8,6 +8,7 @@ mod reader;
 mod session_admin;
 mod insights;
 mod usage_import;
+mod space_members;
 
 fn members_on(store: &Store, task: &Value) -> Vec<String> {
     store

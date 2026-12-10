@@ -139,6 +139,42 @@ const r6Conflicts = {
   },
 };
 const r6Sync = { localWsPath: ws.path, syncedCount: 14, files: [], unchanged: Array.from({ length: 9 }, (_, i) => `docs/n${i}.md`), conflicts: ['share-resources/prompts/review.md', 'rules/AGENTS.md'], skipped: [] };
+// R7 Members drawer: docs/team/2026-12-09-members-mock.json, moved to the pinned clock (fetched
+// 10 s before NOW). Modes: '' loaded, 'hang' (loading), 'fail' (never loads), 'fail-after' (the
+// first call answers, later ones fail: error with the last good list), 'fallback' (old relay),
+// 'win' (this device is the Windows PC).
+function membersFixture(mode) {
+  const mock = {
+    channel: { id: 'c-general', name: 'general' }, fetchedAt: 1765280000000,
+    devices: [
+      { deviceId: 'mac', deviceName: 'KJ MacBook Air', platform: 'darwin', isThisDevice: true, online: true, lastSeen: 1765279990000,
+        workspace: { onboarded: true, path: '/Users/kj/Developer/workspaces/century-jang-ws' },
+        agents: [
+          { id: 'a1', name: 'Thor', provider: 'Claude', status: 'running', inChannel: true, lastSeen: 1765279995000 },
+          { id: 'a2', name: 'Scout', provider: 'Codex', status: 'idle', inChannel: false, lastSeen: 1765279990000 },
+        ] },
+      { deviceId: 'win', deviceName: 'KJ-WIN', platform: 'win32', isThisDevice: false, online: true, lastSeen: 1765279975000,
+        workspace: { onboarded: true, path: 'D:\\KJ\\workspaces\\century-jang-ws' },
+        agents: [
+          { id: 'b3', name: 'Molt', provider: 'Codex', status: 'waiting', inChannel: true, lastSeen: 1765279970000 },
+          { id: 'b4', name: 'Loki', provider: 'Claude', status: 'unknown', inChannel: false, lastSeen: 1765279975000 },
+        ] },
+      { deviceId: 'mini', deviceName: 'Studio Mini', platform: 'darwin', isThisDevice: false, online: false, lastSeen: 1765279280000,
+        workspace: { onboarded: false, path: '' }, agents: [] },
+      { deviceId: 'old', deviceName: 'Old Laptop', platform: 'linux', isThisDevice: false, online: false, lastSeen: 1765193600000,
+        workspace: { onboarded: true, path: '/home/kj/workspaces/century-jang-ws' },
+        agents: [{ id: 'c5', name: 'Pi', provider: 'Pi', status: 'unknown', inChannel: true, lastSeen: 1765193590000 }] },
+    ],
+  };
+  const shift = NOW - 10_000 - mock.fetchedAt;
+  const res = { ...mock, fetchedAt: mock.fetchedAt + shift, devices: mock.devices.map((d) => ({ ...d, lastSeen: d.lastSeen + shift, agents: d.agents.map((a) => ({ ...a, lastSeen: a.lastSeen + shift })) })) };
+  if (mode === 'win') {
+    for (const d of res.devices) d.isThisDevice = d.deviceId === 'win';
+    res.devices[1].workspace = { onboarded: true, path: 'C:\\Users\\kj\\Developer\\workspaces\\century-jang-ws' };
+  }
+  if (mode === 'fallback') res.source = 'fallback';
+  return res;
+}
 
 // R9 terminal: what the fake PTY prints per tab (ANSI colours, like the design render).
 const E = '\u001b[';
@@ -202,7 +238,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '' }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '' }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -236,6 +272,8 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     // refuses them ('fail'), or never answers ('hang', to show the updating state).
     const MOVE_MODE = ${JSON.stringify(moveMode)}, DETAIL_MODE = ${JSON.stringify(detailMode)};
     const IX = ${JSON.stringify(ix)}, INSIGHTS = ${JSON.stringify(insights)};
+    const MEMBERS = ${JSON.stringify(membersFixture(membersMode))}, MEMBERS_MODE = ${JSON.stringify(membersMode)};
+    let membersCalls = 0;
     const move = (rows, id, stage) => {
       if (MOVE_MODE === 'hang') return new Promise(() => {});
       if (MOVE_MODE === 'fail') return Promise.reject('The board did not answer.');
@@ -257,6 +295,12 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'desktop.spaceFileSave': (p) => (RES_MODE === 'save-fail' ? Promise.reject('Files must be inside docs/, rules/ or share-resources/.') : { file: { relPath: p.relPath, version: 1 } }),
       'desktop.spaceIssueCreate': (p) => { const issue = { id: 'i-new', number: 13, title: p.title, body: p.body, status: 'open', priority: p.priority, assignee: p.assignee, device: 'KJ-MBP', author: p.author, createdAt: Date.now(), updatedAt: Date.now() }; DETAIL.issues.unshift(issue); return { issue }; },
       'desktop.spaceIssueUpdate': (p) => { const i = DETAIL.issues.find((x) => x.id === p.issueId); if (i) Object.assign(i, p.status ? { status: p.status } : {}, p.priority ? { priority: p.priority } : {}); return { ok: true }; },
+      'desktop.spaceChannelMembers': () => {
+        membersCalls += 1;
+        if (MEMBERS_MODE === 'hang') return new Promise(() => {});
+        if (MEMBERS_MODE === 'fail' || (MEMBERS_MODE === 'fail-after' && membersCalls > 1)) return Promise.reject('Relay unreachable (timed out after 10 s).');
+        return MEMBERS;
+      },
       'desktop.spaceDefaults': () => ({ defaultBase: '~/Library/Application Support/Century/workspaces', platform: ${JSON.stringify(platform === 'windows' ? 'windows' : 'macos')} }),
       'desktop.spaceCheckTools': () => ({ tools: [] }),
       'task.thread': (p) => THREADS[p?.taskId] || [],
