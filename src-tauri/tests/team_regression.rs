@@ -260,3 +260,168 @@ fn a_peer_on_two_cards_from_one_host_can_leave_one_and_stay_on_the_other() {
     assert!(contains_peer(&one));
     assert!(!contains_peer(&two));
 }
+
+fn bind_at(board: &Board, task: &Value, member: &Value, host: &str, url: &str) {
+    let path = board.dir.path().join(format!("{}.json", Uuid::new_v4()));
+    let invite = json!({"taskId":host,"title":"Space channel","url":url,"ca":"system",
+        "token":format!("{}{}",Uuid::new_v4().simple(),Uuid::new_v4().simple())});
+    fs::write(&path, serde_json::to_vec(&invite).unwrap()).unwrap();
+    board
+        .db
+        .team(
+            "team-bind",
+            &json!({"taskId":task,"sessionId":member,"hostTask":host,"liveAfter":0,"path":path}),
+        )
+        .unwrap();
+}
+
+fn space_channel(board: &Board, space: &str, channel: &str, task: &Value, room: &str) {
+    board
+        .db
+        .team(
+            "space-bind-save",
+            &json!({"spaceId":space,"slug":space,"name":space,"workspaceId":board.project,
+                "localWsPath":board.dir.path()}),
+        )
+        .unwrap();
+    board
+        .db
+        .team(
+            "space-channel-bind",
+            &json!({"spaceId":space,"channelId":channel,"localTaskId":task,"roomId":room,"kind":"chat"}),
+        )
+        .unwrap();
+}
+
+fn try_import(
+    board: &Board,
+    task: &Value,
+    member: &Value,
+    host: &str,
+    peers: Vec<Value>,
+) -> Result<Value, String> {
+    board.db.team(
+        "team-import",
+        &json!({"taskId":task,"sessionId":member,"page":{
+            "taskId":host,"members":peers,"messages":[],"acked":[],"more":false}}),
+    )
+}
+
+// Every relay room has its own URL, so two channels of one Space never share a
+// room authority. A remote member present in both must still mirror into both.
+#[test]
+fn a_remote_member_in_two_channels_of_one_space_mirrors_into_both() {
+    let board = Board::new();
+    let general = board.card("#general · MIB");
+    let dev = board.card("#dev · MIB");
+    let local = board.agent("Codex-MI");
+    let remote = json!(Uuid::new_v4().to_string());
+    let (h1, h2) = (Uuid::new_v4().to_string(), Uuid::new_v4().to_string());
+    space_channel(&board, "space-mib", "ch-general", &general, &h1);
+    space_channel(&board, "space-mib", "ch-dev", &dev, &h2);
+    bind_at(
+        &board,
+        &general,
+        &local,
+        &h1,
+        &format!("https://relay.example.test/v1/rooms/{h1}"),
+    );
+    bind_at(
+        &board,
+        &dev,
+        &local,
+        &h2,
+        &format!("https://relay.example.test/v1/rooms/{h2}"),
+    );
+    // The relay still lists this device's own session from before a local reset.
+    // It is unknown here, so it mirrors as an ordinary offline proxy in both rooms.
+    let ghost = json!(Uuid::new_v4().to_string());
+    let mut stale = roster_member(&ghost, "Codex-MI");
+    stale["online"] = json!(false);
+    let roster = vec![
+        roster_member(&local, "Codex-MI"),
+        roster_member(&remote, "Claude-Win"),
+        stale,
+    ];
+    try_import(&board, &general, &local, &h1, roster.clone()).unwrap();
+    try_import(&board, &dev, &local, &h2, roster.clone()).unwrap();
+    // Replaying the same page after a failed attempt is idempotent.
+    try_import(&board, &dev, &local, &h2, roster).unwrap();
+    for card in [&general, &dev] {
+        let members = board
+            .db
+            .apply("task.members", json!({"taskId":card}))
+            .unwrap();
+        for id in [&remote, &ghost] {
+            assert!(members.as_array().unwrap().iter().any(|m| &m["id"] == id));
+        }
+    }
+    let ghost_row = board
+        .db
+        .apply("session.get", json!({"sessionId":ghost}))
+        .unwrap();
+    assert_eq!(ghost_row["status"], "offline");
+    assert_ne!(ghost_row["name"], "Codex-MI");
+}
+
+#[test]
+fn a_remote_room_still_cannot_claim_a_local_session_or_a_proxy_from_an_unrelated_room() {
+    let board = Board::new();
+    let general = board.card("#general · MIB");
+    let dev = board.card("#dev · MIB");
+    let other = board.card("#general · Other space");
+    let loose = board.card("Plain team room");
+    let local = board.agent("Codex-MI");
+    let bystander = board.agent("Reviewer");
+    let remote = json!(Uuid::new_v4().to_string());
+    let hosts: Vec<String> = (0..4).map(|_| Uuid::new_v4().to_string()).collect();
+    space_channel(&board, "space-mib", "ch-general", &general, &hosts[0]);
+    space_channel(&board, "space-mib", "ch-dev", &dev, &hosts[1]);
+    space_channel(&board, "space-other", "ch-general", &other, &hosts[2]);
+    for (card, host) in [
+        (&general, &hosts[0]),
+        (&dev, &hosts[1]),
+        (&other, &hosts[2]),
+        (&loose, &hosts[3]),
+    ] {
+        bind_at(
+            &board,
+            card,
+            &local,
+            host,
+            &format!("https://relay.example.test/v1/rooms/{host}"),
+        );
+    }
+    let me = roster_member(&local, "Codex-MI");
+    // A real local session is never a remote member, even inside the Space.
+    let hijack = vec![me.clone(), roster_member(&bystander, "Reviewer")];
+    for (card, host) in [(&general, &hosts[0]), (&dev, &hosts[1])] {
+        let err = try_import(&board, card, &local, host, hijack.clone()).unwrap_err();
+        assert_eq!(err, "Remote ID conflicts with a local session.");
+    }
+    try_import(
+        &board,
+        &general,
+        &local,
+        &hosts[0],
+        vec![me.clone(), roster_member(&remote, "Claude-Win")],
+    )
+    .unwrap();
+    // A room of another Space, or a room outside any Space, cannot reuse the proxy.
+    for (card, host) in [(&other, &hosts[2]), (&loose, &hosts[3])] {
+        let err = try_import(
+            &board,
+            card,
+            &local,
+            host,
+            vec![me.clone(), roster_member(&remote, "Claude-Win")],
+        )
+        .unwrap_err();
+        assert_eq!(err, "Remote ID conflicts with a local session.");
+    }
+    let session = board
+        .db
+        .apply("session.get", json!({"sessionId":bystander}))
+        .unwrap();
+    assert_eq!(session["name"], "Reviewer");
+}
