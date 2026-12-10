@@ -317,6 +317,37 @@ export function flows({ relay, A, B, startExtra }) {
       assert.deepEqual(order, ["order 3", "order 1", "order 2"]);
     }],
 
+    ["local board: archive, unarchive and delete an unlinked task; a channel-linked task refuses delete", async () => {
+      const ws = s.onA.workspaceId;
+      const card = await A.invoke("task.create", { workspaceId: ws, title: "#dev-macos-win · stray duplicate", goal: "" });
+      await A.invoke("message.post", { taskId: card.id, body: "stray archive marker" });
+      const ids = (snap, key) => (snap[key] || []).map((t) => t.id);
+      // Archive (UI op): off the board and search, still readable, listed under archivedTasks.
+      await A.invoke("task.archive", { taskId: card.id, archived: true });
+      let snap = await A.invoke("snapshot");
+      assert.ok(!ids(snap, "tasks").includes(card.id));
+      assert.ok(ids(snap, "archivedTasks").includes(card.id));
+      const found = await A.invoke("search.query", { q: "stray archive marker" });
+      assert.ok(!found.results.some((r) => r.taskId === card.id || r.id === card.id), "archived cards leave search");
+      assert.deepEqual(bodies(await thread(A, card.id)), ["stray archive marker"]);
+      // Unarchive through the agent CLI (century-board task-archive --undo).
+      agentCli(A, s.onA.sessionId, ["task-archive", card.id, "--undo"]);
+      snap = await A.invoke("snapshot");
+      assert.ok(ids(snap, "tasks").includes(card.id));
+      // Delete (UI op) removes it and its history.
+      assert.deepEqual(await A.invoke("task.delete", { taskId: card.id }), { id: card.id, deleted: true });
+      snap = await A.invoke("snapshot");
+      assert.ok(![...ids(snap, "tasks"), ...ids(snap, "archivedTasks")].includes(card.id));
+      await assert.rejects(thread(A, card.id), /no longer exists/);
+      // The real #dev-macos-win channel card refuses delete (UI op and CLI); archive is allowed and undone.
+      const linked = s.onA.channels.find((c) => c.channelId === ch("dev-macos-win").id).localTaskId;
+      await assert.rejects(A.invoke("task.delete", { taskId: linked }), /Leave the channel instead/);
+      assert.throws(() => agentCli(A, s.onA.sessionId, ["task-delete", linked]), /Command failed/);
+      await A.invoke("task.archive", { taskId: linked, archived: true });
+      await A.invoke("task.archive", { taskId: linked, archived: false });
+      assert.ok(ids(await A.invoke("snapshot"), "tasks").includes(linked));
+    }],
+
     ["issues: B files an issue, A resolves it, B sees the status", async () => {
       const issues = ch("issues");
       const created = await B.invoke("desktop.spaceIssueCreate", {

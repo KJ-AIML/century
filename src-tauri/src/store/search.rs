@@ -436,7 +436,7 @@ fn resolve(db: &Connection, hit: &Hit, include_sample: bool) -> Result<Option<Va
                    c.space_id, c.channel_id, coalesce((SELECT name FROM local_spaces s WHERE s.space_id=c.space_id),
                      (SELECT space_name FROM search_space_items i WHERE i.space_id=c.space_id AND i.kind='channel' AND i.item_id=c.channel_id))
                  FROM tasks t JOIN workspaces w ON w.id=t.workspace_id
-                 LEFT JOIN local_space_channels c ON c.local_task_id=t.id WHERE t.id=?1",
+                 LEFT JOIN local_space_channels c ON c.local_task_id=t.id WHERE t.id=?1 AND t.archived_at IS NULL",
                 [&hit.key],
                 |r| {
                     Ok((json!({"kind": "task", "id": r.get::<_, String>(0)?, "title": r.get::<_, String>(1)?,
@@ -467,7 +467,7 @@ fn resolve(db: &Connection, hit: &Hit, include_sample: bool) -> Result<Option<Va
                      (SELECT space_name FROM search_space_items i WHERE i.space_id=c.space_id AND i.kind='channel' AND i.item_id=c.channel_id)),
                    (SELECT i.title FROM search_space_items i WHERE i.space_id=c.space_id AND i.kind='channel' AND i.item_id=c.channel_id)
                  FROM messages m JOIN tasks t ON t.id=m.task_id JOIN workspaces w ON w.id=t.workspace_id
-                 LEFT JOIN local_space_channels c ON c.local_task_id=t.id WHERE m.id=?1",
+                 LEFT JOIN local_space_channels c ON c.local_task_id=t.id WHERE m.id=?1 AND t.archived_at IS NULL",
                 [&hit.key],
                 |r| {
                     Ok((json!({"kind": "message", "id": r.get::<_, String>(0)?, "taskId": r.get::<_, String>(1)?,

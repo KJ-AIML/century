@@ -38,6 +38,8 @@ function snapshot(kind) {
     workspaces: hasWs ? [ws] : [],
     sessions: hasWs ? sessions : [],
     tasks: hasWs ? tasks : [],
+    // W2 task archive: one archived duplicate card (Board > Archived).
+    archivedTasks: hasWs ? [{ id: 't9', workspaceId: 'ws1', title: '#dev-macos-win · MIB', goal: '', stage: 'todo', updatedAt: now - 86400000, rank: 1, archivedAt: now - 7200000 }] : [],
     projectStages: hasWs ? stages : [],
     ideas: [], inputs: [],
     // One pending approval so the title-bar Needs you chip and the Needs you view have content (R1).
@@ -348,6 +350,18 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'desktop.spaceList': () => LIST,
       'desktop.spaceDetail': () => (DETAIL_MODE === 'hang' ? new Promise(() => {}) : DETAIL_MODE === 'fail' ? Promise.reject('Relay unreachable (timed out after 10 s).') : DETAIL),
       'task.move': (p) => move(SNAP.tasks, p.taskId, p.stage, p.before),
+      'task.archive': (p) => {
+        const from = p.archived ? SNAP.tasks : SNAP.archivedTasks, to = p.archived ? SNAP.archivedTasks : SNAP.tasks;
+        const at = from.findIndex((t) => t.id === p.taskId);
+        if (at < 0) return Promise.reject('The requested record no longer exists.');
+        const [row] = from.splice(at, 1);
+        row.archivedAt = p.archived ? Date.now() : null;
+        to.unshift(row);
+        return row;
+      },
+      'task.delete': (p) => (p.taskId === 't1'
+        ? Promise.reject('This card is linked to a Space channel or team room. Leave the channel instead, or archive the card.')
+        : (SNAP.archivedTasks = SNAP.archivedTasks.filter((t) => t.id !== p.taskId), SNAP.tasks = SNAP.tasks.filter((t) => t.id !== p.taskId), { id: p.taskId, deleted: true })),
       'desktop.spaceBoardUpdate': (p) => (p.stage === undefined && p.assignee !== undefined
         ? (Object.assign(DETAIL.boardCards.find((c) => c.id === p.cardId) || {}, { assignee: p.assignee }), { ok: true })
         : move(DETAIL.boardCards, p.cardId, p.stage, p.before)),

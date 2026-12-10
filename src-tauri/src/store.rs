@@ -22,6 +22,7 @@ mod team_mirror;
 mod sample;
 mod session_admin;
 mod space_channels;
+mod task_admin;
 #[cfg(test)]
 mod tests;
 
@@ -40,7 +41,8 @@ const SESSIONS: &str = "SELECT * FROM (SELECT id,workspace_id AS workspaceId,nam
     WHERE id NOT IN (SELECT session_id FROM deleted_sessions))";
 // `rank` orders cards inside a column, highest first (see store/board_order.rs).
 const TASKS: &str =
-    "SELECT id,workspace_id AS workspaceId,title,goal,stage,updated_at AS updatedAt,rank FROM tasks";
+    "SELECT id,workspace_id AS workspaceId,title,goal,stage,updated_at AS updatedAt,rank,
+    archived_at AS archivedAt FROM tasks";
 const MESSAGES: &str = "SELECT id,seq,task_id AS taskId,author,session_id AS sessionId,
     recipient_id AS recipientId,reply_to AS replyTo,kind,body,created_at AS createdAt FROM messages";
 macro_rules! request_columns {
@@ -158,6 +160,7 @@ impl Store {
         team_mirror::initialize(&tx)?;
         tx.execute_batch(include_str!("store/insights.sql"))?;
         board_order::initialize(&tx)?;
+        task_admin::initialize(&tx)?;
         read_marks::initialize(&tx)?;
         search::initialize(&tx)?;
         tx.commit()?;
@@ -227,6 +230,8 @@ impl Store {
             "task.create" => create_task(&tx, p)?,
             "task.move" => board_order::move_task(&tx, p)?,
             "task.participate" => collaboration::participate(&tx, p)?,
+            "task.archive" => task_admin::archive(&tx, p)?,
+            "task.delete" => task_admin::delete(&tx, p)?,
             "task.members" => collaboration::members(&tx, p)?,
             "session.tasks" => {
                 let id = required(p, "sessionId", 160)?;
@@ -448,7 +453,8 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
     let mut data = json!({
         "workspaces": query(db,WORKSPACES,"ORDER BY sample DESC, name COLLATE NOCASE, id",[])?,
         "sessions": query(db,SESSIONS,"ORDER BY updatedAt DESC, id",[])?,
-        "tasks": query(db,TASKS,"ORDER BY updated_at DESC, id",[])?,
+        "tasks": query(db,TASKS,"WHERE archived_at IS NULL ORDER BY updated_at DESC, id",[])?,
+        "archivedTasks": query(db,TASKS,"WHERE archived_at IS NOT NULL ORDER BY archived_at DESC, id",[])?,
         "projectStages": query(db,projects::STAGES,"ORDER BY workspace_id,position",[])?,
         "ideas": query(db,projects::IDEAS,"WHERE assigned_task_id IS NULL ORDER BY created_at DESC,id",[])?,
         "inputs": query(db,projects::INPUTS,"WHERE answer_id IS NULL
@@ -458,7 +464,8 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
         "teamRelay": room::relay_snapshot(db)?,
         "teamRelayRooms": query(db,"SELECT task_id AS taskId,room_id AS roomId,url FROM team_relay_rooms","",[])?,
         "localSpaces": room::spaces_snapshot(db)?,
-        "messages": query(db,messages,"WHERE seq IN (SELECT seq FROM messages ORDER BY seq DESC LIMIT 100) ORDER BY seq",[])?,
+        "messages": query(db,messages,"WHERE seq IN (SELECT seq FROM messages WHERE task_id NOT IN
+            (SELECT id FROM tasks WHERE archived_at IS NOT NULL) ORDER BY seq DESC LIMIT 100) ORDER BY seq",[])?,
         "requests": reader::requests(db)?,
     });
     room::add_presence(db, &mut data["sessions"])?;
@@ -468,7 +475,7 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
         let recent = "WHERE seq IN (
             WITH recent AS (
                 SELECT m.seq,m.task_id,m.reply_to FROM messages m
-                JOIN tasks t ON t.id=m.task_id WHERE t.workspace_id=?1
+                JOIN tasks t ON t.id=m.task_id WHERE t.workspace_id=?1 AND t.archived_at IS NULL
                 ORDER BY m.seq DESC LIMIT 100
             )
             SELECT seq FROM recent UNION SELECT q.seq FROM recent r

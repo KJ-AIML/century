@@ -47,6 +47,7 @@ import { installSpaceCards } from "./space-cards.js";
 import { setChatLang } from "./chat-th.js";
 import { installNotify } from "./notify.js";
 import { installAgentWork } from "./agent-work.js";
+import { installTaskMenu } from "./task-menu.js";
 import { paletteDialog, paletteItems, scopesHtml, resultsHtml, loadRecent, saveRecent, clearRecent, nextScope, includeSample } from "./search-palette.js";
 
 const $ = (id) => document.getElementById(id);
@@ -3263,6 +3264,16 @@ const shortcuts=connectComposerShortcuts({
   }
 });
 connectSessionMenu({ session: (id) => state.data.sessions.find((x) => x.id === id) });
+// Archive / Delete for local tasks: card "…", right-click, sidebar rows, Board > Archived (task-menu.js).
+installTaskMenu({
+  state,
+  invoke: (op, payload) => invoke(op, payload),
+  refresh: () => refresh(),
+  openDialog: (d) => openDialog(d),
+  closeModal: () => closeModal(),
+  announce: (text, error) => announce(text, error),
+  detailError,
+});
 connectSidebarKeys(document.querySelector("#app-shell > .rail"));
 startAsciiMotion();
 // W2 notifications: OS notifications, dock / taskbar badge, unread state (ui/notify.js).

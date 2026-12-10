@@ -148,7 +148,9 @@ function requestPreview({ kind, row, session }) {
 
 export function collaborationBoard(s, { project, cards, workflow, groups }) {
   const list = s.boardLayout === "list", filter = s.boardFilter || "all";
+  const th = isThai(s), T = (en, thai) => (th ? thai : en);
   const stages = boardStages({ workflow }, "local");
+  const archived = (s.data.archivedTasks || []).filter((row) => row.workspaceId === s.workspaceId);
   const scoped = s.data.boardWorkspace === s.workspaceId;
   const exchanges = new Map((scoped ? s.data.boardExchanges || [] : []).map((row) => [row.taskId, row]));
   const lastPost = new Map(), posts = new Map();
@@ -173,7 +175,7 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
   const distribution = stageDistribution(stages, totals);
   const pinned = (card) => needsOwner.has(card.id);
   const ordered = boardOrder(cards);
-  const visible = ordered.filter((card) => (filter === "needs" ? needsOwner.has(card.id) : filter === "questions" ? exchanges.get(card.id)?.unanswered > 0 : true))
+  const visible = filter === "archived" ? [] : ordered.filter((card) => (filter === "needs" ? needsOwner.has(card.id) : filter === "questions" ? exchanges.get(card.id)?.unanswered > 0 : true))
     .sort((a, b) => Number(pinned(b)) - Number(pinned(a)));
   const questionCards = [...exchanges.values()].filter((item) => item.unanswered > 0).length;
   const canInstallSkill = Boolean(project?.path && !project.sample && !project.folderless);
@@ -195,7 +197,7 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
     const count = posts.get(c.id) || 0;
     return `<article class="work-card task-card bd-card${needsOwner.has(c.id) ? " needs-owner" : ""}${mark ? " " + mark : ""}${placeholder}" ${cardAttrs(model, c, c.title + ", " + label(c.stage))}${mark === "updating" ? ' aria-busy="true"' : ""}>` +
       `<div class="board-card-core"><div class="board-card-head"><button type="button" class="board-card-title" data-act="task" data-id="${esc(c.id)}">${esc(c.title)}</button>` +
-      `${askButton(c.id)}<button type="button" class="board-card-brief bd-icon" data-act="copy-task-brief" data-id="${esc(c.id)}" title="${esc("Copy agent brief & board commands for " + c.title)}" aria-label="Copy brief">${icon("copy", 13)}</button></div>` +
+      `${askButton(c.id)}<button type="button" class="board-card-brief bd-icon" data-act="copy-task-brief" data-id="${esc(c.id)}" title="${esc("Copy agent brief & board commands for " + c.title)}" aria-label="Copy brief">${icon("copy", 13)}</button>${moreButton(c)}</div>` +
       `${c.goal ? `<p class="board-goal">${esc(c.goal)}</p>` : ""}` +
       `${ask.length ? '<div class="board-requests">' + ask.map(requestPreview).join("") + "</div>" : ""}` +
       `${exchangePreview(exchanges.get(c.id), names) || update}</div>` +
@@ -211,7 +213,24 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
       `<button type="button" class="board-list-row" data-act="task" data-id="${esc(c.id)}"><span class="bd-lglyph${needs ? " is-needs" : ""}">${icon(needs ? "shield" : "chat", 14)}</span><span class="bd-lt">${esc(c.title)}</span>${c.goal ? `<span class="bd-lm">${esc(c.goal)}</span>` : ""}</button>` +
       `${first ? `<button type="button" class="bd-lneeds${needs ? "" : " delegated"}" data-act="${first.kind === "approval" ? "request" : first.kind === "terminal" ? "open-session-terminal" : "input"}" data-id="${esc(first.row.id)}">${esc(requestLabel(first))}</button>` : ""}` +
       `${members.length ? memberStrip(members, c.id, attention) : ""}<span class="bd-tag">${esc(label(c.stage))}</span>` +
-      `${askButton(c.id)}<button type="button" class="board-card-brief bd-icon" data-act="copy-task-brief" data-id="${esc(c.id)}" title="${esc("Copy agent brief & board commands for " + c.title)}" aria-label="Copy brief">${icon("copy", 13)}</button></article>`;
+      `${askButton(c.id)}<button type="button" class="board-card-brief bd-icon" data-act="copy-task-brief" data-id="${esc(c.id)}" title="${esc("Copy agent brief & board commands for " + c.title)}" aria-label="Copy brief">${icon("copy", 13)}</button>${moreButton(c)}</article>`;
+  }
+  function moreButton(c) {
+    const tip = T("More actions for " + c.title, "การทำงานเพิ่มเติมของ " + c.title);
+    return `<button type="button" class="board-card-more bd-icon" data-task-more data-id="${esc(c.id)}" aria-haspopup="menu" title="${esc(tip)}" aria-label="${esc(tip)}">${icon("dots", 13)}</button>`;
+  }
+  function archivedView() {
+    if (!archived.length) return emptyState(T("No archived tasks", "ไม่มีงานที่เก็บถาวร"),
+      T("Archive a task from its … menu or by right-clicking it. It leaves the board and keeps its history.", "เก็บงานถาวรได้จากเมนู … หรือคลิกขวาที่การ์ด งานจะออกจากบอร์ดแต่ประวัติยังอยู่ครบ"),
+      `<button type="button" class="button" data-act="board-filter" data-filter="all">${esc(T("Show all tasks", "แสดงงานทั้งหมด"))}</button>`);
+    return `<section class="bd-archived" aria-label="${esc(T("Archived tasks", "งานที่เก็บถาวร"))}">` +
+      `<p class="bd-archived-note">${esc(T("Hidden from the board, sidebar, Home and search. Conversation, steps and files are kept.", "ซ่อนจากบอร์ด แถบข้าง หน้าแรก และการค้นหา บทสนทนา ขั้นตอน และไฟล์ยังเก็บไว้ครบ"))}</p>` +
+      `<ul class="bd-archived-list">` + archived.map((c) =>
+        `<li class="bd-arow" data-archived-id="${esc(c.id)}"><span class="bd-lglyph">${icon("archive", 14)}</span><span class="bd-lt">${esc(c.title)}</span>` +
+        `<span class="bd-lm">${esc(label(c.stage))} · ${esc(T("Archived", "เก็บถาวร"))} ${esc(ago(c.archivedAt))}</span>` +
+        `<button type="button" class="button bd-arow-btn" data-task-restore data-id="${esc(c.id)}" aria-label="${esc(T("Restore " + c.title, "กู้คืน " + c.title))}">${icon("refresh", 13)}${esc(T("Restore", "กู้คืน"))}</button>` +
+        `<button type="button" class="button bd-arow-btn is-danger" data-task-delete data-id="${esc(c.id)}" aria-label="${esc(T("Delete " + c.title, "ลบ " + c.title))}">${icon("trash", 13)}${esc(T("Delete…", "ลบ…"))}</button></li>`).join("") +
+      `</ul></section>`;
   }
   const menuItems = [
     canInstallSkill ? `<button type="button" role="menuitem" data-act="install-board-skill" data-id="${esc(project.id)}" title="Install century-board SKILL.md into .agents/skills and .claude/skills">${icon("terminal", 14)}<span>Install board skill</span></button>` : "",
@@ -225,10 +244,10 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
     title: "Board",
     topic: `${completed} of ${cards.length} task${cards.length === 1 ? "" : "s"} done · ${collaborators.size} session${collaborators.size === 1 ? "" : "s"}`,
     actions,
-    filters: [["all", "All", cards.length], ["needs", "Needs you", needsOwner.size], ["questions", "Open questions", scoped ? questionCards : "…"]],
+    filters: [["all", "All", cards.length], ["needs", "Needs you", needsOwner.size], ["questions", "Open questions", scoped ? questionCards : "…"], ["archived", T("Archived", "เก็บถาวร"), archived.length]],
     meter: distribution ? `<figure class="board-meter" title="Tasks by stage"><figcaption class="sr-only">Tasks by stage</figcaption>${distribution}<div class="portfolio-stages sr-only">${stageLegend(stages, totals)}</div></figure>` : "",
     card, row,
-    filteredEmpty: emptyState(
+    filteredEmpty: filter === "archived" ? archivedView() : emptyState(
       filter === "needs" ? "No tasks need your response" : scoped ? "No open peer questions" : "Loading conversations…",
       filter === "needs" ? "Cards that wait on an approval or an answer show up here." : scoped ? "Questions between sessions show up here until someone answers." : "",
       `<button type="button" class="button" data-act="board-filter" data-filter="all">Show all tasks</button>`),

@@ -95,11 +95,7 @@ fn forget(db: &Connection, task: &str, session: &str) -> Result<Value> {
         "DELETE FROM task_participants WHERE task_id=?1 AND session_id=?2",
         params![task, session],
     )?;
-    db.execute(
-        "UPDATE team_proxies SET last_seen=0 WHERE id=?1 AND NOT EXISTS
-         (SELECT 1 FROM task_participants WHERE session_id=?1)",
-        [session],
-    )?;
+    super::team_mirror::retire_orphan_proxies(db)?;
     Ok(json!({"forgotten": n > 0}))
 }
 

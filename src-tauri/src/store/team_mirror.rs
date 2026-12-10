@@ -15,7 +15,34 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
         "INSERT OR IGNORE INTO team_identity VALUES(1,?1)",
         [new_id()],
     )?;
+    // Earlier builds left proxies behind after their last channel. Clear them once per open.
+    retire_orphan_proxies(db)?;
     Ok(())
+}
+
+/// A mirrored remote agent (a `team_proxies` row) that is no longer a member of any local
+/// card leaves the agent lists: it is deleted the way `session.delete` deletes a session,
+/// so posts it wrote keep their author and references. Local sessions are never touched.
+/// The proxy row stays as the record of where the agent came from; when a room lists the
+/// agent again, `upsert_proxy` brings it back.
+pub(super) fn retire_orphan_proxies(db: &Connection) -> Result<usize> {
+    const ORPHANS: &str = "SELECT p.id FROM team_proxies p WHERE
+        NOT EXISTS(SELECT 1 FROM task_participants t WHERE t.session_id=p.id)
+        AND p.id NOT IN (SELECT session_id FROM deleted_sessions)
+        AND p.id NOT IN (SELECT id FROM team_host_proxies)";
+    db.execute(
+        &format!("UPDATE sessions SET status='offline',task_id=NULL WHERE id IN ({ORPHANS})"),
+        [],
+    )?;
+    db.execute(
+        &format!("UPDATE board_deliveries SET state='inbox' WHERE state='queued' AND session_id IN ({ORPHANS})"),
+        [],
+    )?;
+    db.execute(&format!("UPDATE team_proxies SET last_seen=0 WHERE id IN ({ORPHANS})"), [])?;
+    Ok(db.execute(
+        &format!("INSERT OR IGNORE INTO deleted_sessions(session_id,deleted_at) SELECT id,?1 FROM ({ORPHANS})"),
+        [now()],
+    )?)
 }
 
 pub(super) fn identity(db: &Connection, task: &str, session: &str) -> Result<Value> {
@@ -174,6 +201,8 @@ pub(super) fn import(db: &Connection, request: &Value) -> Result<Value> {
         remember(db, task, id)?;
         cursor = seq;
     }
+    // Authors seen only in history are mirrored for attribution, not as agents.
+    retire_orphan_proxies(db)?;
     db.execute(
         "UPDATE team_links SET after_seq=max(after_seq,?3) WHERE task_id=?1 AND session_id=?2",
         params![task, session, cursor],
@@ -189,7 +218,7 @@ fn remember(db: &Connection, task: &str, id: &str) -> Result<()> {
     Ok(())
 }
 
-fn sync_roster(
+pub(super) fn sync_roster(
     db: &Connection,
     task: &str,
     host: &str,
@@ -222,13 +251,9 @@ fn sync_roster(
                 "DELETE FROM task_participants WHERE task_id=?1 AND session_id=?2",
                 params![task, id],
             )?;
-            db.execute(
-                "UPDATE team_proxies SET last_seen=0 WHERE id=?1 AND NOT EXISTS
-                (SELECT 1 FROM task_participants WHERE session_id=?1)",
-                [id],
-            )?;
         }
     }
+    retire_orphan_proxies(db)?;
     Ok(())
 }
 
@@ -263,6 +288,8 @@ fn upsert_proxy(
         if !update {
             return Ok(());
         }
+        // A retired proxy that a room lists again comes back (see retire_orphan_proxies).
+        db.execute("DELETE FROM deleted_sessions WHERE session_id=?1", [id])?;
     }
     let base = required(member, "name", 160)?;
     let device = optional(member, "device", 160)?.unwrap_or("Remote device");

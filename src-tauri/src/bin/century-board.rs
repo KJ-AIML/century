@@ -27,6 +27,8 @@ const HELP: &str = "Century local task board
   century-board post TASK_ID --kind result --stdin
   century-board reply QUESTION_ID --body TEXT
   century-board ask TASK_ID --session SESSION_ID --for TARGET --body TEXT
+  century-board task-archive TASK_ID [--undo]
+  century-board task-delete TASK_ID
   century-board team-invite TASK_ID
   century-board team-identity TASK_ID SESSION_ID
 
@@ -36,6 +38,10 @@ Space issues (the Space this session's workspace is set up for, or --space SPACE
   century-board issue-move ISSUE STAGE
   century-board issue-close ISSUE [--status fixed|closed]
 
+task-archive hides a card from the board, sidebar, Home and search and keeps its history;
+--undo restores it. task-delete removes a card and its history for good. It is refused while an
+agent on the card runs, while an approval on it is open, or while it is linked to a Space channel
+(leave the channel instead, or archive the card).
 New cards and moved cards go to the end of their column unless --top or --before is given.
 Omit --to to address the task participants. Replies return to the original asker.
 Use ask with --for you or the name of an external party to put a request on the project.
@@ -97,6 +103,14 @@ fn execute(args: Vec<String>) -> Result<(), String> {
         "issues" | "issue-claim" | "issue-move" | "issue-close" => {
             century_app::space_work::agent_command(&db, op, &args[1..])?
         }
+        "task-archive" => match &args[1..] {
+            [task] => store.apply("task.archive", json!({"taskId": task, "archived": true}))?,
+            [task, flag] if flag == "--undo" => {
+                store.apply("task.archive", json!({"taskId": task, "archived": false}))?
+            }
+            _ => return Err(HELP.into()),
+        },
+        "task-delete" => store.apply("task.delete", json!({"taskId": one_id()?}))?,
         "thread" => store.apply("task.thread", json!({"taskId": one_id()?}))?,
         "context" => store.apply("task.context", json!({"taskId": one_id()?}))?,
         "members" => store.apply("task.members", json!({"taskId": one_id()?}))?,
