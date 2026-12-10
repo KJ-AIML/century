@@ -530,8 +530,8 @@ async function main() {
     // Card edit and delete (boardEdit): title and notes change in place, an empty title is refused,
     // DELETE removes the card, and a second DELETE is a 404.
     assert.equal((await boardApi("GET", `/v1/spaces/${spaceId}`)).boardEdit, 1);
-    const edited = await boardApi("PATCH", `/v1/spaces/${spaceId}/board/${rb.id}`, { title: "Review B (renamed)", body: "Notes", assignee: "Molt" });
-    assert.equal(edited.title, "Review B (renamed)");
+    const editedCard = await boardApi("PATCH", `/v1/spaces/${spaceId}/board/${rb.id}`, { title: "Review B (renamed)", body: "Notes", assignee: "Molt" });
+    assert.equal(editedCard.title, "Review B (renamed)");
     const afterEdit = (await boardApi("GET", `/v1/spaces/${spaceId}`)).boardCards.find((c) => c.id === rb.id);
     assert.deepEqual([afterEdit.title, afterEdit.body, afterEdit.assignee, afterEdit.stage], ["Review B (renamed)", "Notes", "Molt", "review"]);
     await assert.rejects(boardApi("PATCH", `/v1/spaces/${spaceId}/board/${rb.id}`, { title: "  " }), (err) => err.status === 400);
