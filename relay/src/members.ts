@@ -182,3 +182,56 @@ export function buildChannelMembers(
   }
   return { channel, fetchedAt: now, devices: [...devices.values()] };
 }
+
+// ---------- channel member removal (leave, and forgetting a stale member) ----------
+
+/** Same window as the room roster's `online` flag (index.ts ONLINE_WINDOW_MS). */
+export const MEMBER_LIVE_WINDOW_MS = 45_000;
+
+export type RemovalVerdict = "remove" | "absent" | "live";
+
+/**
+ * Who may take an agent out of a channel room. Every caller already holds the relay
+ * secret (an owner action), so this only guards against mistakes:
+ * - a device may always remove its own agents (leaving a channel);
+ * - another device's agent is removed only when it has not synced within the live window,
+ *   e.g. a session left behind by a local reset. A live agent is never removed remotely.
+ */
+export function removalVerdict(
+  member: { deviceId: string; lastSeen: number; removed: boolean } | null,
+  callerDeviceId: string,
+  now: number,
+): RemovalVerdict {
+  if (!member || member.removed) return "absent";
+  if (callerDeviceId && member.deviceId === callerDeviceId) return "remove";
+  return member.lastSeen > now - MEMBER_LIVE_WINDOW_MS ? "live" : "remove";
+}
+
+/** Drops one agent from a stored heartbeat agent list (bad JSON counts as empty). */
+export function forgetHeartbeatAgent(
+  agentsJson: string,
+  agentId: string,
+): { agents: unknown[]; changed: boolean } {
+  let agents: unknown[] = [];
+  try {
+    const parsed: unknown = JSON.parse(agentsJson || "[]");
+    agents = Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return { agents: [], changed: false };
+  }
+  const kept = agents.filter(
+    (a) => !(a && typeof a === "object" && (a as Record<string, unknown>).id === agentId),
+  );
+  return { agents: kept, changed: kept.length !== agents.length };
+}
+
+// ---------- Space description ----------
+
+export const DEFAULT_SPACE_DESCRIPTION =
+  "Cross-device AI agent Space with standardized workspace starter kit.";
+
+/** A missing or blank description (the desktop form sends "") gets the default. */
+export function spaceDescription(raw: unknown): string {
+  const text = typeof raw === "string" ? raw.trim() : "";
+  return text ? text.slice(0, 320) : DEFAULT_SPACE_DESCRIPTION;
+}

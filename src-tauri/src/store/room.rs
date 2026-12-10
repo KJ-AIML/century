@@ -234,6 +234,22 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             )?;
             Ok(json!(true))
         }
+        // W2: bound channel cards follow a rename ("#{name} · {Space}"). Only titles that
+        // still look like a channel card ("#...") and changed are rewritten.
+        "space-channel-titles" => {
+            let space_id = required(p, "spaceId", 160)?;
+            let mut changed = 0;
+            for row in p["titles"].as_array().into_iter().flatten().take(200) {
+                let channel_id = required(row, "channelId", 160)?;
+                let title = required(row, "title", 400)?;
+                changed += db.execute(
+                    "UPDATE tasks SET title=?1 WHERE id=(SELECT local_task_id FROM local_space_channels
+                     WHERE space_id=?2 AND channel_id=?3) AND title<>?1 AND substr(title,1,1)='#'",
+                    params![title, space_id, channel_id],
+                )?;
+            }
+            Ok(json!({"changed": changed}))
+        }
         "space-secret-set" => {
             let space_id = required(p, "spaceId", 160)?;
             let key_name = required(p, "keyName", 120)?;
@@ -474,6 +490,8 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             Ok(result)
         }
         "team-call" => call(db, p),
+        "space-channel-of-task" | "space-channel-task" | "space-channel-unlink"
+        | "space-channel-forget" | "space-rebind" => super::space_channels::op(db, op, p),
         _ => Err("Unknown team operation.".into()),
     }
 }

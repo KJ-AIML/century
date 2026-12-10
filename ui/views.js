@@ -2,6 +2,7 @@ import { collaborationBoard } from "./board.js";
 import { divider, modelLabel } from "./workbench.js";
 import { inlineMarkdown } from "./reader.js";
 import { newDivider } from "./unread.js";
+import { channelThread, messageTools, pinnedLine, editedMark, tombstone, pinnedBar, headButton, linkifyMessageLinks } from "./channels.js";
 import {
   icon,
   esc,
@@ -614,6 +615,7 @@ function spaceChannelOf(s, t) {
     brief: detail?.space?.pinnedBrief || "",
     space: detail?.space?.name || "",
     spaceId: bound.spaceId,
+    archived: Boolean(channel?.archived),
   };
 }
 function rosterChip(s, person, active, liveTerminals) {
@@ -688,7 +690,7 @@ export function drawer(s, t) {
     (canTerminal && !project.folderless ? btn("Terminal","task-terminal",{id:t.id,cls:"desk-back",glyph:"terminal",title:"Open this card's terminal"}) : "")+
     btn("Copy agent brief","copy-task-brief",{id:t.id,cls:"desk-back",glyph:"copy",title:"Copy ready-to-paste brief & board commands for any AI agent"})+
     btn(s.deskReturn?"Back":"Task board","close-sheet",{cls:"desk-back",glyph:"corner",title:s.deskReturn?"Return to the previous view":"Open this project's task board"})+
-    (channel ? membersToggle(Boolean(s.members?.open?.[channel.spaceId])) : "")+
+    (channel ? headButton(s, t)+membersToggle(Boolean(s.members?.open?.[channel.spaceId])) : "")+
     btn("","desk-inspector",{cls:"icon-button conv-icon desk-context-toggle"+(open?" is-on":""),glyph:"panel",title:open?"Hide details":"Show details",attrs:'aria-expanded="'+open+'" aria-label="'+(open?"Hide details":"Show details")+'"'})+
     btn("","desk-tab",{id:"details",cls:"icon-button conv-icon",glyph:"dots",title:"Card tools",attrs:'aria-label="Card tools"'})+
     '</div></header>';
@@ -696,8 +698,8 @@ export function drawer(s, t) {
     members.map(person => rosterChip(s, person, active, liveTerminals)).join("")+
     btn("Add","manage-members",{id:t.id,cls:"conv-roster-add",glyph:"plus",title:"Add or remove participants"})+'</div>';
   const requests = local.length ? '<section class="desk-requests"><h3>Waiting on a response <span class="count">'+local.length+'</span></h3>'+local.map(item=>btn(item.row.label,item.kind==="approval"?"request":item.kind==="terminal"?"open-session-terminal":"input",{id:item.row.id,cls:"desk-request",glyph:item.kind==="approval"?"prompt":item.kind==="terminal"?"terminal":"ask",tail:"right"})).join("")+'</section>' : "";
-  return '<div class="live-desk conv'+(open?'':' inspector-folded')+'" data-place="'+(channel?"space":"local")+'"><section class="desk-reading" aria-label="Task conversation">'+
-    header+rosterBar+brief+
+  return '<div class="live-desk conv'+(open?'':' inspector-folded')+'" data-place="'+(channel?"space":"local")+'"'+(channel?.archived?' data-archived="true"':'')+'><section class="desk-reading" aria-label="Task conversation">'+
+    header+rosterBar+brief+(channel ? pinnedBar(s, t) : "")+
     '<div class="sheet-scroll" data-scroll="task-'+esc(t.id)+'" data-follow="off" tabindex="-1" aria-label="Read task messages">'+
     '<div id="wb-current"'+(s.deskMode==="workbench"?'':' hidden')+'></div><div class="desk-document"'+(s.deskMode==="workbench"?' hidden':'')+'>'+
     '<h3 class="sr-only">Messages</h3><div id="thread"></div>'+typingLine(members)+'</div></div>'+
@@ -873,12 +875,13 @@ function deliveryLine(s, t, message) {
 export function threadRows(s, t) {
   if (s.threadFor !== t.id) return '<div class="empty compact-empty">Loading conversation…</div>';
   if (!s.thread.length) return noItems("Start the conversation", "Ask a question or share a file with the participants.");
+  const rows = channelThread(s, t);
   const questions = new Map(s.thread.filter(m => m.kind === "question").map(m => [m.id,m]));
   const mentions = mentionPattern(s, t);
   const lastOwnerPost = [...s.thread].reverse().find(m => !m.sessionId && !m.inputTarget)?.id;
   const unreadMark = newDivider(s, t);
   let previous = null;
-  return s.thread.map(message => {
+  return rows.map(message => {
     const from = namedSession(s, message.sessionId), to = namedSession(s, message.recipientId);
     const parent = questions.get(message.replyTo);
     const audience = message.inputTarget ? (message.inputTarget === "you" ? "You" : message.inputTarget) :
@@ -903,17 +906,17 @@ export function threadRows(s, t) {
     const directed = audience !== "Everyone on task";
     const stamp = new Date(Number(message.createdAt)).toLocaleString();
     const actions = reply + providerSubmission(message);
-    const rendered = body ? mentionize(inlineMarkdown(body), mentions) : {html: "", me: false};
+    const rendered = message.deleted ? {html: tombstone(s), me: false} : body ? mentionize(linkifyMessageLinks(inlineMarkdown(body)), mentions) : {html: "", me: false};
     const divider = newDay ? `<div class="chat-day" role="separator" aria-label="${esc(dayLabel(message.createdAt))}"><span>${esc(dayLabel(message.createdAt))}</span></div>` : "";
     return divider + fresh + `<article class="message chat-message${continued ? " is-continued" : ""}${from || message.sessionId ? "" : " is-human"}" data-kind="${esc(message.kind)}"${rendered.me && from ? ' data-mentions-me="true"' : ""}${waiting ? ' data-waiting="true"' : ""} data-message="${esc(message.id)}" tabindex="-1">
       <div class="chat-gutter">${continued ? `<time class="chat-hover-time" title="${esc(stamp)}">${esc(time(message.createdAt))}</time>` : chatAvatar(from, message, s.settings?.userName)}</div>
       <div class="chat-main">
         ${quote}<div class="message-meta chat-head"${continued ? " hidden" : ""}><strong>${esc(message.author)}</strong>${from ? `<span class="chat-app">${esc(from.provider)}</span>` : message.sessionId ? '<span class="chat-app is-deleted" title="This session was deleted">Deleted</span>' : ""}${from?.roomPeer ? `<span class="chat-device" title="${esc(roomDeviceLabel(from.roomPeer))}">${esc(from.roomPeer.device)}</span>` : ""}
           <time title="${esc(stamp)}">${esc(time(message.createdAt))}</time>${plain ? "" : outcomeBadge(message.kind)}${directed ? `<span class="to-name">${icon("arrow",12)}${esc(audience)}</span>` : ""}</div>
-        ${rendered.html}${fileChips(message, body)}${handoffRecord(message)}${message.id === lastOwnerPost ? deliveryLine(s, t, message) : ""}
+        ${pinnedLine(s, message)}${rendered.html}${editedMark(s, message)}${message.deleted ? "" : fileChips(message, body)}${handoffRecord(message)}${message.id === lastOwnerPost ? deliveryLine(s, t, message) : ""}
         ${actions ? `<div class="thread-actions">${actions}</div>` : ""}
       </div>
-      <div class="chat-tools" role="toolbar" aria-label="Message actions">${body ? btn("", "read-post", {id:message.id, cls:"icon-button read-message", glyph:"open", title:"Read message", attrs:'aria-label="Read message"'}) : ""}</div></article>`;
+      <div class="chat-tools" role="toolbar" aria-label="Message actions">${body && !message.deleted ? btn("", "read-post", {id:message.id, cls:"icon-button read-message", glyph:"open", title:"Read message", attrs:'aria-label="Read message"'}) : ""}${messageTools(s, message)}</div></article>`;
   }).join("");
 }
 export function startupError(error) {

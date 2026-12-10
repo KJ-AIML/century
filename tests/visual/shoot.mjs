@@ -79,6 +79,15 @@ const views = [
   { name: "settings-appearance", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }, { click: '.set-nav-item[data-id="appearance"]' }, { wait: "#settings-appearance" }, { focus: ".ap-theme.is-on" }] },
   { name: "settings-accent-contrast", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }, { click: '.set-nav-item[data-id="appearance"]' }, { wait: "#settings-appearance" }, { click: '.ap-swatch[data-id="blue"]' }, { wait: '.ap-swatch.is-on[data-id="blue"]' }, { click: '.ap-seg [data-act="set-contrast-mode"][data-id="standard"]' }, { wait: 'html[data-contrast-mode="standard"]' }, { focus: ".ap-theme.is-on" }] },
   { name: "search", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '.topbar .search-trigger' }, { wait: "#modal[open] #search-box" }] },
+  // ⌘K palette: empty (commands), results with snippets, no results, a Thai query in the Thai UI, commands scope.
+  ...[
+    ["palette-empty", []],
+    ["palette-results", [{ type: "caption" }, { wait: '#results .pal-row[data-kind="message"]' }, { press: "ArrowDown" }]],
+    ["palette-no-results", [{ type: "zqxv nothing" }, { wait: "#results .pal-empty" }]],
+    ["palette-thai", [{ type: "พรุ่งนี้" }, { wait: '#results .pal-row[data-kind="message"] mark' }], "th"],
+    ["palette-commands", [{ type: ">" }, { wait: '#palette-scopes .pal-scope.is-on[data-id="commands"]' }, { type: "go" }]],
+  ].map(([name, steps, lang]) => ({ name, kind: "space", keepFocus: true, widths: [1360, 840], view: space("c-general"), ...(lang ? { lang } : {}),
+    steps: [{ click: ".topbar .search-trigger" }, { wait: "#modal[open] #search-box:focus" }, ...steps] })),
   { name: "sidebar-hidden", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '.topbar .rail-toggle' }, { wait: "body.rail-hidden" }] },
   { name: "mac-fullscreen", kind: "local", view: { view: "desk", workspaceId: "ws1" }, fullscreen: true, onlyPlatform: "macos", steps: [{ wait: 'html[data-fullscreen="true"]' }] },
   // R3 navigation: every sidebar item clicked through like a user (1360 and 840 unless noted).
@@ -106,6 +115,8 @@ const views = [
   ].map(([name, click, wait]) => ({ name, kind: "space", widths: [1360, 840], view: space("c-board"), steps: [{ click }, { wait }] })),
   // R7 Members drawer: opened from the #general header (or the sidebar / ⌘⇧M), every state.
   ...membersViews(),
+  // W2 channel management: pins, edited / deleted posts, message tools, settings, archive, mute.
+  ...channelViews(),
   // R5 board: one component for Local and Space; drag between columns, keyboard move, undo, states.
   ...boardViews(),
   ...spaceWorkViews(),
@@ -160,6 +171,35 @@ function membersViews() {
     m("members-esc", [...open, { wait: ready }, { focus: '#drawer-slot [data-act="members-mention"]' }, { press: "Escape" }, { wait: "#drawer-slot[hidden]" }, { wait: '#sheet [data-act="members-toggle"][aria-expanded="false"]:focus' }], { keepFocus: true, widths: [1360] }),
     // Agent row click: @Name goes into the composer.
     m("members-mention", [...open, { wait: ready }, { click: '#drawer-slot [data-act="members-mention"][data-name="Molt"]' }, { wait: "#message:focus" }], { keepFocus: true, widths: [1360] }),
+    // Follow-up 4: Remove from channel for a stale member of another device, with its confirm dialog.
+    m("space-members-remove", [...open, { wait: ready }, { focus: '#drawer-slot [data-act="member-remove"][data-name="Pi"]' }], { keepFocus: true, widths: [1360, 840] }),
+    m("space-members-remove-confirm", [...open, { wait: ready }, { click: '#drawer-slot [data-act="member-remove"][data-name="Pi"]' }, { wait: '#modal[open] [data-dialog="space-member-remove"]' }], { widths: [1360, 840] }),
+    m("space-members-remove-confirm-th", [...open, { wait: ready }, { click: '#drawer-slot [data-act="member-remove"][data-name="Pi"]' }, { wait: '#modal[open] [data-dialog="space-member-remove"]' }], { lang: "th", widths: [1360] }),
+    m("space-members-remove-error", [...open, { wait: ready }, { click: '#drawer-slot [data-act="member-remove"][data-name="Pi"]' }, { wait: '#modal[open] [data-dialog="space-member-remove"]' }, { click: '#modal [data-act="confirm-member-remove"]' }, { wait: "#modal-error:not([hidden])" }], { membersMode: "remove-fail", widths: [1360] }),
+  ];
+}
+
+function channelViews() {
+  const conv = [{ wait: "#sheet[open] .chan-pins" }, { wait: "#thread .chan-tombstone" }];
+  const c = (name, steps, extra = {}) => ({ name, kind: "space", view: space("c-general"), chanMode: "on", steps: [...conv, ...steps], ...extra });
+  const two = { widths: [1360, 840] };
+  const settings = [{ click: '#sheet .conv-acts [data-act="chan-settings"]' }, { wait: '#modal[open] [data-dialog="space-ch-settings"]' }];
+  return [
+    c("chan-conv", []),
+    c("chan-pins-open", [{ click: "#sheet .chan-pins > summary" }, { wait: "#sheet .chan-pins[open] .chan-pin-item" }], two),
+    c("chan-msg-tools", [{ focus: '#thread [data-act="chan-msg-edit"][data-id="m1"]' }], { ...two, keepFocus: true }),
+    c("chan-jump", [{ click: "#sheet .chan-pins > summary" }, { click: '#sheet .chan-pin-item[data-id="m5"]' }, { wait: '#thread [data-message="m5"].is-jump-target' }], { widths: [1360] }),
+    c("chan-msg-edit", [{ click: '#thread [data-act="chan-msg-edit"][data-id="m1"]' }, { wait: '#modal[open] [data-dialog="space-msg-edit"] textarea' }], two),
+    c("chan-msg-delete", [{ click: '#thread [data-act="chan-msg-delete"][data-id="m1"]' }, { wait: '#modal[open] [data-dialog="space-msg-delete"]' }], { widths: [1360] }),
+    c("chan-msg-edited", [{ click: '#thread [data-act="chan-msg-edit"][data-id="m1"]' }, { wait: '#modal[open] textarea' }, { type: " Thanks!" }, { click: '#modal [data-form="space-msg-edit"] [type="submit"]' }, { wait: "#modal:not([open])" }, { wait: '#thread [data-message="m1"] .chan-edited' }], { widths: [1360] }),
+    c("chan-settings", settings, { widths: [1360, 1040, 840] }),
+    c("chan-settings-name-preview", [...settings, { focus: '#modal input[name="name"]' }, { type: " Ops QA" }, { wait: "#chan-name-hint:not(.is-error)" }], { widths: [1360], keepFocus: true }),
+    c("chan-delete-channel", [...settings, { click: '#modal [data-act="chan-delete"]' }, { wait: '#modal[open] [data-dialog="space-ch-delete"]' }], two),
+    c("chan-settings-th", settings, { widths: [1360, 840], lang: "th" }),
+    c("chan-conv-th", [], { widths: [1360], lang: "th" }),
+    { name: "chan-manage", kind: "space", widths: [1360, 840], view: space("c-board"), chanMode: "on", steps: [{ click: "#space-rail .sb-menu > summary" }, { click: '#space-rail [data-act="chan-manage"]' }, { wait: '#modal[open] [data-dialog="space-ch-manage"]' }] },
+    { name: "chan-sidebar-archived", kind: "space", widths: [1360, 840], view: space("c-board"), chanMode: "on", steps: [{ click: "#space-rail .sb-archived > summary" }, { wait: "#space-rail .sb-archived[open]" }] },
+    { name: "chan-archived-conv", kind: "space", widths: [1360, 840], view: space("c-general"), chanMode: "archived", steps: [{ wait: "#sheet[open] .chan-archived-bar" }] },
   ];
 }
 

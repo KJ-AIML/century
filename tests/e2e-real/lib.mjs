@@ -110,8 +110,9 @@ export async function startRelay(work) {
 }
 
 /** One isolated Century device: the real desktop backend over its own temp board. */
-export async function startDevice(work, name, relay) {
-  const root = join(work, name.replace(/\W+/g, "-").toLowerCase());
+export async function startDevice(work, name, relay, { dir = "" } = {}) {
+  // `dir` gives a second device with the same name (one Mac before and after a local reset).
+  const root = join(work, dir || name.replace(/\W+/g, "-").toLowerCase());
   const home = join(root, "home");
   mkdirSync(home, { recursive: true });
   const db = join(root, "data", "century.sqlite3");

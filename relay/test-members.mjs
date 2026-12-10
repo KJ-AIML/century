@@ -1,7 +1,10 @@
 // Unit tests for the channel members merge (no workerd needed).
 // Run: node test-members.mjs  (Node 22.6+ strips the TypeScript types.)
 import assert from "node:assert/strict";
-import { buildChannelMembers, hubDeviceFromRow, normalizeStatus } from "./src/members.ts";
+import {
+  buildChannelMembers, hubDeviceFromRow, normalizeStatus, removalVerdict, forgetHeartbeatAgent,
+  MEMBER_LIVE_WINDOW_MS, spaceDescription, DEFAULT_SPACE_DESCRIPTION,
+} from "./src/members.ts";
 
 const now = 1_765_280_000_000;
 const channel = { id: "c1", name: "general" };
@@ -98,3 +101,32 @@ assert.deepEqual(hubDeviceFromRow(row), { deviceId: "d", deviceName: "n", platfo
 assert.deepEqual(hubDeviceFromRow({ ...row, agentsJson: "{bad" }).agents, []);
 assert.deepEqual(hubDeviceFromRow({ ...row, agentsJson: '{"not":"array"}' }).agents, []);
 console.log("PASS relay members row parsing");
+
+// Channel member removal (leave + forget a stale member): who may remove whom.
+const member = (deviceId, ageMs, removed = false) => ({ deviceId, lastSeen: now - ageMs, removed });
+assert.equal(MEMBER_LIVE_WINDOW_MS, 45_000, "same window as the room roster's online flag");
+assert.equal(removalVerdict(null, "me", now), "absent");
+assert.equal(removalVerdict(member("other", 10 * 60_000, true), "me", now), "absent", "already removed: idempotent");
+assert.equal(removalVerdict(member("me", 1_000), "me", now), "remove", "a device may always take its own agent out (leave)");
+assert.equal(removalVerdict(member("other", 1_000), "me", now), "live", "a live agent of another device is never removed");
+assert.equal(removalVerdict(member("other", 44_000), "me", now), "live");
+assert.equal(removalVerdict(member("other", 46_000), "me", now), "remove", "a stale member can be forgotten");
+assert.equal(removalVerdict(member("other", 86_400_000), "", now), "remove");
+assert.equal(removalVerdict(member("other", 1_000), "", now), "live", "no device id never counts as the owner");
+
+// Forgetting a member also drops it from *offline* device heartbeats (a device sends a fresh
+// list when it comes back), and an offline device left with no agents is forgotten.
+assert.deepEqual(forgetHeartbeatAgent('[{"id":"a","name":"A"},{"id":"b","name":"B"}]', "a"), { agents: [{ id: "b", name: "B" }], changed: true });
+assert.deepEqual(forgetHeartbeatAgent('[{"id":"a","name":"A"}]', "a"), { agents: [], changed: true });
+assert.deepEqual(forgetHeartbeatAgent('[{"id":"b","name":"B"}]', "a"), { agents: [{ id: "b", name: "B" }], changed: false });
+assert.deepEqual(forgetHeartbeatAgent("{bad", "a"), { agents: [], changed: false });
+console.log("PASS relay member removal rules");
+
+// Space description: an empty one gets the default (the UI form sends "").
+assert.equal(spaceDescription(""), DEFAULT_SPACE_DESCRIPTION);
+assert.equal(spaceDescription("   "), DEFAULT_SPACE_DESCRIPTION);
+assert.equal(spaceDescription(undefined), DEFAULT_SPACE_DESCRIPTION);
+assert.equal(spaceDescription(42), DEFAULT_SPACE_DESCRIPTION);
+assert.equal(spaceDescription("  Cross-OS Space "), "Cross-OS Space");
+assert.equal(spaceDescription("x".repeat(400)).length, 320);
+console.log("PASS relay Space description default");

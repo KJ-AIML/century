@@ -38,8 +38,8 @@ const B = await startDevice(work, "E2E Mac B", relay);
 console.log(`Relay ${relay.url} · device A ${A.base} · device B ${B.base}\n`);
 
 const extra = [];
-const startExtra = async (name) => {
-  const dev = await startDevice(work, name, relay);
+const startExtra = async (name, opts) => {
+  const dev = await startDevice(work, name, relay, opts);
   extra.push(dev);
   return dev;
 };

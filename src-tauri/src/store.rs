@@ -17,9 +17,11 @@ mod projects;
 mod reader;
 mod read_marks;
 mod room;
+mod search;
 mod team_mirror;
 mod sample;
 mod session_admin;
+mod space_channels;
 #[cfg(test)]
 mod tests;
 
@@ -157,6 +159,7 @@ impl Store {
         tx.execute_batch(include_str!("store/insights.sql"))?;
         board_order::initialize(&tx)?;
         read_marks::initialize(&tx)?;
+        search::initialize(&tx)?;
         tx.commit()?;
         db.pragma_update(None, "foreign_keys", true)?;
         Ok(Self {
@@ -179,7 +182,7 @@ impl Store {
             "task.steps" | "peer.steps" => TransactionBehavior::Deferred,
             "snapshot" | "workspace.get" | "session.get" | "session.logs" | "session.log"
             | "session.inbox" | "task.get" | "task.thread" | "task.context" | "request.get"
-            | "task.members" | "session.tasks" | "insights.read" => TransactionBehavior::Deferred,
+            | "task.members" | "session.tasks" | "insights.read" | "search.query" => TransactionBehavior::Deferred,
             _ => TransactionBehavior::Immediate,
         };
         let mut db = self
@@ -192,6 +195,7 @@ impl Store {
             "unread.counts" => read_marks::counts(&tx, p)?,
             "unread.mark" => read_marks::mark(&tx, p)?,
             "insights.read" => insights::read(&tx, p)?,
+            "search.query" => search::query(&tx, p)?,
             "provider.usage" | "provider.quota" | "provider.plan" => insights::write(&tx, op, p)?,
             "peer.steps" | "peer.step-add" | "peer.step-done" => {
                 card_tools::peer_access(&tx,p)?;

@@ -3,18 +3,19 @@
 // Pure helpers over the app state; ui/notify.js loads the counts and marks conversations read.
 import { esc } from "./visuals.js";
 import { localStore } from "./notify-prefs.js";
+import { readMuted, isChannelMuted } from "./channels.js";
 
-// Channel mute (w2-channels, ui/channels.js isChannelMuted): read from the same per-device key
-// so this works whether or not that module is present. A muted channel shows no unread
-// highlight or count and sends no notifications, but an @mention of you still does (Slack-like).
+// Channel mute (w2-channels, ui/channels.js readMuted / isChannelMuted; MUTE_KEY is its key, for
+// tests). A muted channel shows no unread highlight or count and sends no notifications, but an @mention of you still does (Slack-like).
 export const MUTE_KEY = "century-muted-channels";
-export function mutedMap(storage) {
-  try { const map = JSON.parse((storage || localStore())?.getItem(MUTE_KEY) || "{}"); return map && typeof map === "object" ? map : {}; } catch { return {}; }
+export function mutedMap(storage = localStore()) {
+  const map = readMuted(storage);
+  return map && typeof map === "object" ? map : {};
 }
 /** True when this device muted the Space channel bound to local task `taskId`. */
 export function taskMuted(s, taskId, map = mutedMap()) {
   const c = (s.data?.localSpaces?.channels || []).find((x) => x.localTaskId === taskId);
-  return Boolean(c && map[c.spaceId + ":" + c.channelId]);
+  return Boolean(c && isChannelMuted(c.spaceId, c.channelId, map));
 }
 
 /** Unread entry for a local task: `{unread, mentions, readSeq, lastSeq, firstUnreadSeq}` or null. */
@@ -37,7 +38,7 @@ export function spaceUnread(s, spaceId) {
     if (c.spaceId !== spaceId) continue;
     const row = taskUnread(s, c.localTaskId);
     if (!row) continue;
-    if (!muted[c.spaceId + ":" + c.channelId]) unread += Number(row.unread) || 0;
+    if (!isChannelMuted(c.spaceId, c.channelId, muted)) unread += Number(row.unread) || 0;
     mentions += Number(row.mentions) || 0;
   }
   return { unread, mentions };
