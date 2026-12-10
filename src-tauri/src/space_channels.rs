@@ -43,7 +43,14 @@ pub(crate) fn dispatch(team: &Team, op: &str, p: &Value) -> Result<Value, String
             if confirm.is_empty() {
                 return Err("Type the channel name to confirm.".into());
             }
-            relay(team, "DELETE", &format!("/v1/spaces/{space}/channels/{channel}"), &json!({ "confirm": confirm }))
+            let mut res = relay(team, "DELETE", &format!("/v1/spaces/{space}/channels/{channel}"), &json!({ "confirm": confirm }))?;
+            // W3: this device's card for the channel stops syncing and is archived at once.
+            res["localClosed"] = team
+                .store()
+                .team("space-channel-closed", &json!({ "spaceId": space, "channelId": channel }))
+                .map(|r| r["closed"].clone())
+                .unwrap_or(Value::Null);
+            Ok(res)
         }
         "desktop.spaceMessageMeta" => {
             let channel = plain_id(p, "channelId")?;
@@ -51,6 +58,7 @@ pub(crate) fn dispatch(team: &Team, op: &str, p: &Value) -> Result<Value, String
             let path = format!("/v1/spaces/{space}/channels/{channel}/messages?after={after}");
             match team.relay_api("GET", &path, None) {
                 Ok(mut res) => {
+                    remember_meta(team, space, channel, &res["meta"]);
                     res["supported"] = json!(true);
                     Ok(res)
                 }
@@ -64,9 +72,42 @@ pub(crate) fn dispatch(team: &Team, op: &str, p: &Value) -> Result<Value, String
             let device = team.store().team("space-device-info", &json!({}))?;
             let path = format!("/v1/spaces/{space}/channels/{channel}/messages/{message}");
             let (method, path, body) = message_request(op, &path, p, &device)?;
-            relay(team, method, &path, &body)
+            let res = relay(team, method, &path, &body)?;
+            remember_meta(team, space, channel, &json!([res["meta"].clone()]));
+            Ok(res)
         }
         _ => Err(format!("Unknown space operation: {op}")),
+    }
+}
+
+/// W3: keep the overlay this device saw, so agents reading through `century-board` get it.
+fn remember_meta(team: &Team, space: &str, channel: &str, meta: &Value) {
+    if meta.as_array().is_some_and(|rows| rows.iter().any(Value::is_object)) {
+        let _ = team.store().team(
+            "space-message-meta-import",
+            &json!({ "spaceId": space, "channelId": channel, "meta": meta }),
+        );
+    }
+}
+
+/// W3, for `century-board thread | context`: fetch the overlay rows of this card's Space
+/// channel newer than the local cursor. Best effort: a card that is not a Space channel, no
+/// relay, or an older relay leaves the local overlay as it is.
+pub fn refresh_message_overlay(db: &std::path::Path, task: &str) {
+    let Ok(store) = crate::store::Store::open(db) else { return };
+    let Ok(cursor) = store.team("space-message-meta-cursor", &json!({ "taskId": task })) else { return };
+    let (Some(space), Some(channel)) = (cursor["spaceId"].as_str(), cursor["channelId"].as_str()) else {
+        return;
+    };
+    let (space, channel, rev) = (space.to_owned(), channel.to_owned(), cursor["rev"].as_u64().unwrap_or(0));
+    let ids = json!({ "spaceId": space, "channelId": channel });
+    if plain_id(&ids, "spaceId").is_err() || plain_id(&ids, "channelId").is_err() {
+        return;
+    }
+    let team = Team::detached(store, db.to_path_buf());
+    let path = format!("/v1/spaces/{space}/channels/{channel}/messages?after={rev}");
+    if let Ok(res) = team.relay_api("GET", &path, None) {
+        remember_meta(&team, &space, &channel, &res["meta"]);
     }
 }
 
@@ -207,6 +248,21 @@ fn message_request(op: &str, path: &str, p: &Value, device: &Value) -> Result<(&
     }
 }
 
+/// W3: bound channels the Space no longer lists were deleted on another device: their cards
+/// stop syncing and are archived (`space-channel-closed`). Works on an older relay too,
+/// which keeps the room open. A detail without a channel list closes nothing.
+pub(crate) fn close_deleted(team: &Team, space_id: &str, detail: &Value) {
+    let Some(live) = live_channel_ids(detail) else { return };
+    let _ = team
+        .store()
+        .team("space-channel-closed", &json!({ "spaceId": space_id, "liveChannelIds": live }));
+}
+
+fn live_channel_ids(detail: &Value) -> Option<Vec<&str>> {
+    let ids: Vec<&str> = detail["channels"].as_array()?.iter().filter_map(|c| c["id"].as_str()).collect();
+    (!ids.is_empty()).then_some(ids)
+}
+
 /// Bound channel cards follow a rename made on any device: "#{name} · {Space}".
 /// Called with every Space detail; the store only rewrites titles that changed.
 pub(crate) fn reconcile_titles(team: &Team, space_id: &str, detail: &Value) {
@@ -234,6 +290,13 @@ fn expected_titles(detail: &Value) -> Option<Vec<Value>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_listed_channel_set_counts_as_live() {
+        assert_eq!(live_channel_ids(&json!({"channels":[{"id":"a"},{"id":"b"}]})), Some(vec!["a", "b"]));
+        assert_eq!(live_channel_ids(&json!({"channels":[]})), None);
+        assert_eq!(live_channel_ids(&json!({"error":"x"})), None);
+    }
 
     /// The vectors of relay/test-channels.mjs and tests/channel-manage.mjs.
     #[test]
