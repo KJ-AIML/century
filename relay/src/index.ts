@@ -455,9 +455,12 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
           bodyJson: JSON.stringify({ error: err.message }),
         };
       }
-      const message =
-        err instanceof Error ? err.message : "Relay room operation failed.";
-      return { status: 400, bodyJson: JSON.stringify({ error: message }) };
+      // Storage / runtime errors stay in the Worker log: their text is not for clients.
+      console.error("century-room card error:", err);
+      return {
+        status: 400,
+        bodyJson: JSON.stringify({ error: "Relay room operation failed." }),
+      };
     }
   }
 

@@ -855,6 +855,20 @@ async function main() {
     await assert.rejects(api("DELETE", chPath(chats[0].id), { confirm: chats[0].name }), (err) => err.status === 409);
     await api("PATCH", chPath(chats[1].id), { archived: false });
 
+    // 14. W3 security: a Space's files are capped in total so its detail stays readable.
+    const quota = await api("POST", "/v1/spaces", { name: "Quota Space", description: "" });
+    const big = "a".repeat(512 * 1024);
+    // Nine 512 KiB files plus the starter files fit under 5 MiB; a tenth does not.
+    for (let i = 0; i < 9; i++) {
+      await api("PUT", `/v1/spaces/${quota.space.id}/files`, { relPath: `docs/big-${i}.md`, content: big, updatedBy: "Mac" });
+    }
+    // Rewriting an existing file at the cap is fine; one more file is a 413.
+    await api("PUT", `/v1/spaces/${quota.space.id}/files`, { relPath: "docs/big-0.md", content: big.slice(1), updatedBy: "Mac" });
+    await assert.rejects(
+      api("PUT", `/v1/spaces/${quota.space.id}/files`, { relPath: "docs/one-more.md", content: big, updatedBy: "Mac" }),
+      (err) => err.status === 413,
+    );
+
     console.log("PASS Cloudflare Workers + Durable Objects (CenturyRoom + SpaceHub) E2E sync, spaces, channels, files, issues, board, members, member removal, channel management & revocation");
   } catch (err) {
     console.error("Wrangler logs:\n" + wranglerLogs);

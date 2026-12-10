@@ -307,7 +307,7 @@ export function renderSpaceDialog(s) {
             ${existing
               .map(
                 (sp) => `<div class="so-tool-row">
-                  <span><strong>${esc(sp.name)}</strong> <span class="muted">· ${sp.channelCount || 0} channels</span></span>
+                  <span><strong>${esc(sp.name)}</strong> <span class="muted">· ${esc(sp.channelCount || 0)} channels</span></span>
                   ${btn(th ? "เปิด Space" : "Open", "select-space", { id: sp.id, cls: "button compact primary" })}
                 </div>`,
               )

@@ -812,9 +812,24 @@ fn is_safe_rel_path(rel: &str) -> bool {
     if rel.contains('\\') || rel.contains(':') || rel.chars().any(char::is_control) {
         return false;
     }
-    // Dot segments (`.`, `..`, `.git`, `.envrc`, ...) are never created or synced.
+    // Dot segments (`.`, `..`, `.git`, `.envrc`, ...) are never created or synced, nor names
+    // Windows would rewrite or treat as a device, so every platform syncs the same files.
     !rel.split('/')
-        .any(|seg| seg.is_empty() || seg.starts_with('.'))
+        .any(|seg| seg.is_empty() || seg.starts_with('.') || is_windows_unsafe_segment(seg))
+}
+
+/// `docs/a.` / `docs/a ` (Windows drops the trailing dot or space) and reserved device names
+/// such as `CON`, `nul.md` or `COM1.txt` in any case.
+fn is_windows_unsafe_segment(seg: &str) -> bool {
+    if seg.ends_with('.') || seg.ends_with(' ') {
+        return true;
+    }
+    let stem = seg.split('.').next().unwrap_or(seg).trim_end().to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.as_bytes()[3].is_ascii_digit()
+            && stem.as_bytes()[3] != b'0')
 }
 
 /// A file a Space may put on disk: a safe path inside one of [`SYNCED_ROOTS`], not at the root.
@@ -1313,5 +1328,11 @@ mod tests {
         assert!(!is_safe_rel_path(".git/config"));
         assert!(!is_safe_rel_path("docs/.env"));
         assert!(is_safe_rel_path("share-resources/api/v1.json"));
+        for name in ["docs/CON", "docs/nul.md", "rules/Com1.txt", "docs/lpt9", "docs/aux/x.md", "docs/a.", "docs/a "] {
+            assert!(!is_safe_rel_path(name), "{name}");
+        }
+        for name in ["docs/console.md", "docs/COM0.md", "docs/comet.md", "docs/null.md", "docs/a.b"] {
+            assert!(is_safe_rel_path(name), "{name}");
+        }
     }
 }
