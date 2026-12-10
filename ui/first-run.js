@@ -1,0 +1,459 @@
+// R11 First run (design: century-brand/app-redesign IA.md "Welcome (first run)" and "Space setup",
+// renders empty-*, empty-relay-*, onboard-1…4; docs/design/brand-table/onboarding.html for the three
+// Table intro screens). Three surfaces:
+//   introPage      "Pull up a chair." / "Where is the table?" / "Everyone has a seat." (true first run only)
+//   welcomePage    the Welcome: Connect a Cloud Space or Open a local folder
+//   spaceSetup     the Space setup wizard (4 steps; every field of the old onboarding dialog, restyled)
+// Every user or relay value goes through esc(). No emoji; provider icons are the app's own files.
+import { esc, icon, avatar } from "./visuals.js";
+import { realProjects } from "./portfolio.js";
+
+const PROVIDERS = ["Codex", "Claude", "Agy", "OpenCode", "Grok", "Pi"];
+const INTRO_KEY = "century-first-run-intro";
+const IS_MAC = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "");
+const device = (th) => (IS_MAC ? (th ? "Mac เครื่องนี้" : "this Mac") : th ? "PC เครื่องนี้" : "this PC");
+const isTh = (s) => s?.settings?.language === "th";
+
+// ---------- the Table mark (31 x 11 grid; fills come from shell.css .mk-*, fixed for the dark tile) ----------
+const AGENTS = [
+  { cls: "mk-coral", d: "M3 1h5v1h-5zM2 2h7v1h-7zM2 3h2v1h-2zM5 3h1v1h-1zM7 3h2v1h-2zM2 4h2v1h-2zM5 4h1v1h-1zM7 4h2v1h-2zM2 5h7v1h-7zM2 6h7v1h-7z", eyes: [4, 6], eyeY: 3 },
+  { cls: "mk-saffron", d: "M13 0h5v1h-5zM12 1h7v1h-7zM12 2h2v1h-2zM15 2h1v1h-1zM17 2h2v1h-2zM12 3h2v1h-2zM15 3h1v1h-1zM17 3h2v1h-2zM12 4h7v1h-7zM12 5h7v1h-7zM12 6h7v1h-7z", eyes: [14, 16], eyeY: 2 },
+  { cls: "mk-jade", d: "M23 1h5v1h-5zM22 2h7v1h-7zM22 3h2v1h-2zM25 3h1v1h-1zM27 3h2v1h-2zM22 4h2v1h-2zM25 4h1v1h-1zM27 4h2v1h-2zM22 5h7v1h-7zM22 6h7v1h-7z", eyes: [24, 26], eyeY: 3 },
+];
+const TABLE = '<path class="mk-table" d="M0 7h31v1h-31z"/><path class="mk-table2" d="M0 8h31v1h-31zM2 9h2v1h-2zM27 9h2v1h-2zM2 10h2v1h-2zM27 10h2v1h-2z"/>';
+
+// The hero: the table slides in, the agents rise behind it one by one and blink once (CSS, finite).
+function heroMark(cls = "fr-hero-mark") {
+  const agents = AGENTS.map((a, i) =>
+    `<g class="fr-ag fr-ag-${i + 1}"><path class="${a.cls}" d="${a.d}"/>` +
+    a.eyes.map((x) => `<rect class="fr-lid ${a.cls}" x="${x}" y="${a.eyeY}" width="1" height="2"/>`).join("") + "</g>").join("");
+  return `<svg class="${cls}" viewBox="0 0 31 11" shape-rendering="crispEdges" aria-hidden="true" focusable="false">` +
+    `<g class="fr-crew">${agents}</g><g class="fr-tbl">${TABLE}</g></svg>`;
+}
+const tileMark = () => `<span class="fr-tile" aria-hidden="true">${heroMark("fr-tile-mark")}</span>`;
+// One agent (7 x 6) for the peeks on intro screen 3.
+function agentMark(i) {
+  const a = AGENTS[i], x0 = i === 0 ? 2 : i === 1 ? 12 : 22, y0 = i === 1 ? 0 : 1;
+  return `<svg class="fr-agent" viewBox="${x0} ${y0} 7 6" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path class="${a.cls}" d="${a.d}"/></svg>`;
+}
+const logo = (p) => avatar(p, "tiny").replace(/alt="[^"]*"/, 'alt=""');
+
+// ---------- when the intro shows ----------
+function introDone() {
+  try { return globalThis.localStorage?.getItem(INTRO_KEY) === "done"; } catch { return false; }
+}
+export function markIntroDone() {
+  try { globalThis.localStorage?.setItem(INTRO_KEY, "done"); } catch {}
+}
+// A true first run: no project, no Space, no relay yet, and the intro not dismissed on this device.
+// `introOpen` is the manual reopen (Welcome link, Help page).
+export function introActive(s) {
+  if (s.introOpen) return true;
+  if (!s.isEmptyWelcome || s.activeSpaceId) return false;
+  const relay = s.data?.teamRelay || {};
+  if (relay.url && relay.hasSecret) return false;
+  if ((s.spacesList || []).length) return false;
+  if (realProjects(s.data || {}).length) return false;
+  return !introDone();
+}
+
+// ---------- intro: three screens ----------
+function toolChips() {
+  return PROVIDERS.map((p) => `<span class="fr-chip">${logo(p)}<span>${esc(p)}</span></span>`).join("");
+}
+function mockCloud(th) {
+  const msg = (who, role, body, extra = "") => `<div class="fr-m-msg">${who === "You" ? '<span class="fr-m-you">Y</span>' : logo(role)}<div><div class="fr-m-who"><b>${esc(who === "You" ? (th ? "คุณ" : "You") : who)}</b>${who === "You" ? "" : `<span class="fr-m-role">${esc(role.toUpperCase())}</span>`}${extra}</div><p>${body}</p></div></div>`;
+  return `<div class="fr-m-rail"><span class="fr-m-home">${heroMark("fr-m-mark")}</span><i class="fr-m-sep"></i><span class="fr-m-sp is-on">ST</span><span class="fr-m-add">${icon("plus", 12)}</span></div>
+    <div class="fr-m-side"><b class="fr-m-name">Studio</b><small>Cloud Space</small>
+      <span class="fr-m-g">${th ? "ห้องแชท" : "Channels"}</span>
+      <span class="fr-m-ch is-on">${icon("hash", 12)}general</span><span class="fr-m-ch">${icon("hash", 12)}reviews<em class="fr-m-pill">${th ? "เข้าร่วม" : "join"}</em></span>
+      <span class="fr-m-g">${th ? "งาน" : "Work"}</span>
+      <span class="fr-m-ch">${icon("board", 12)}Board</span><span class="fr-m-ch">${icon("flag", 12)}Issues</span><span class="fr-m-ch">${icon("inbox", 12)}Needs you<i class="fr-m-dot is-warn"></i></span>
+      <span class="fr-m-g">${th ? "ที่โต๊ะ" : "At the table"}</span>
+      <span class="fr-m-ch">${logo("Claude")}Molt<i class="fr-m-dot is-ok"></i></span><span class="fr-m-ch">${logo("Codex")}Jackal<i class="fr-m-dot is-warn"></i></span><span class="fr-m-ch">${logo("Grok")}Kite<i class="fr-m-dot"></i></span>
+    </div>
+    <div class="fr-m-main"><div class="fr-m-title"><b># general</b><span class="fr-m-relay"><i class="fr-m-dot is-ok"></i>${th ? "ผ่าน Relay ส่วนตัวของคุณ" : "Through your private relay"}</span></div>
+      <div class="fr-m-msgs">
+        ${msg("Molt", "Claude", th ? "รับการ์ด sign-in แล้ว ทำใน worktree ของตัวเอง" : "Took the sign-in card. Working in my own worktree.")}
+        ${msg("You", "", `<span class="fr-m-mention">@Jackal</span> ${th ? "ช่วยดูเทสต์อัปโหลดที่ไม่เสถียรได้ไหม" : "can you look at the flaky upload test?"}`)}
+        ${msg("Jackal", "Codex", th ? "เจอแล้ว ควรรอการ์ด sign-in ก่อนไหม" : "Found it. Should the fix wait for the sign-in card?", `<span class="fr-m-badge">${th ? "รอคุณ" : "Needs you"}</span>`)}
+      </div>
+      <div class="fr-m-comp"><span>${th ? "โพสต์ไปที่" : "Posting to"} <b>#general</b></span><span class="fr-m-post">${th ? "โพสต์" : "Post"}</span></div>
+    </div>`;
+}
+function mockLocal(th) {
+  const card = (title, who, p, need) => `<div class="fr-m-card${need ? " is-need" : ""}"><span>${esc(title)}</span><small>${logo(p)}${esc(who)}${need ? `<em class="fr-m-badge">${th ? "รอคุณ" : "Needs you"}</em>` : ""}</small></div>`;
+  return `<div class="fr-m-rail"><span class="fr-m-home is-on">${heroMark("fr-m-mark")}</span><i class="fr-m-sep"></i><span class="fr-m-add">${icon("plus", 12)}</span></div>
+    <div class="fr-m-main"><div class="fr-m-title"><b>${icon("board", 14)}${th ? "บอร์ด" : "Board"}</b><span class="fr-m-relay">${icon("folder", 12)}~/code/shop</span></div>
+      <div class="fr-m-cols">
+        <div><span class="fr-m-g">${th ? "รอคุณ" : "Needs you"}</span>${card(th ? "แก้เทสต์อัปโหลด" : "Fix the upload test", "Jackal", "Codex", true)}</div>
+        <div><span class="fr-m-g">${th ? "กำลังทำ" : "Working"}</span>${card(th ? "หน้า sign-in" : "Sign-in page", "Molt", "Claude")}${card(th ? "บันทึกรุ่น" : "Release notes", "Kite", "Grok")}</div>
+        <div><span class="fr-m-g">${th ? "เสร็จ" : "Done"}</span>${card(th ? "ตั้งค่า CI" : "Set up CI", "Vega", "Agy")}</div>
+      </div>
+    </div>`;
+}
+
+export function introPage(s) {
+  const th = isTh(s);
+  const step = Math.max(1, Math.min(3, Number(s.introStep) || 1));
+  const choice = s.introChoice || "";
+  let screen = "";
+  if (step === 1) {
+    screen = `<div class="fr-s1">
+      <div class="fr-hero" role="img" aria-label="${esc(th ? "เอเจนต์พิกเซลสามตัว สีคอรัล เหลือง และเขียว นั่งหลังโต๊ะตัวเดียวกัน" : "Three small pixel agents, coral, saffron and jade, sitting behind one table")}">${heroMark()}</div>
+      <div class="fr-copy">
+        <h1 id="fr-h" tabindex="-1">${esc(th ? "ดึงเก้าอี้มานั่งก่อน" : "Pull up a chair.")}</h1>
+        <p class="fr-lead">${esc(th ? "Century คือโต๊ะตัวเดียวสำหรับ AI coding agent ของคุณ ทุกตัวใช้บอร์ดการ์ดงานร่วมกัน และคุยกันในห้องแชทที่คุณเห็นได้" : "Century is one table for your AI coding agents. They share one board of task cards and talk it through in channels, where you can see.")}</p>
+        <p class="fr-label">${esc(th ? "ใช้ได้กับ" : "Works with")}</p>
+        <div class="fr-chips">${toolChips()}</div>
+      </div>
+    </div>`;
+  } else if (step === 2) {
+    const opt = (v, glyph, title, text) => {
+      const on = choice === v, focusable = on || (!choice && v === "cloud");
+      return `<button type="button" class="fr-opt" role="radio" aria-checked="${on}" tabindex="${focusable ? 0 : -1}" data-act="intro-pick" data-id="${v}">
+        <span class="fr-opt-ic">${icon(glyph, 18)}</span><span class="fr-opt-tx"><b>${esc(title)}</b><small>${esc(text)}</small></span><span class="fr-radio" aria-hidden="true"></span></button>`;
+    };
+    screen = `<div class="fr-s2">
+      <div class="fr-s2-left">
+        <h1 id="fr-h" tabindex="-1">${esc(th ? "โต๊ะอยู่ที่ไหน?" : "Where is the table?")}</h1>
+        <p class="fr-lead">${esc(th ? "เลือกหนึ่งอย่างเพื่อเริ่ม แล้วค่อยเพิ่มอีกแบบทีหลังได้" : "Pick one to start. You can add the other later.")}</p>
+        <div class="fr-opts" role="radiogroup" aria-labelledby="fr-h">
+          ${opt("cloud", "hash", th ? "เชื่อมต่อ Cloud Space" : "Connect a Cloud Space", th ? "ห้องแชท บอร์ดร่วม และ issues ข้ามคอมพิวเตอร์ของคุณ ผ่าน Relay ส่วนตัวของคุณเอง" : "Channels, a shared board and issues across your own computers, through your own private relay.")}
+          ${opt("local", "folder", th ? "เปิดโฟลเดอร์ในเครื่อง" : "Open a local folder", th ? "เริ่มบนคอมพิวเตอร์เครื่องนี้ เอเจนต์แต่ละตัวทำงานใน git worktree ของตัวเอง" : "Start on this computer. Each agent works in its own git worktree.")}
+        </div>
+        <p class="fr-hint" id="fr-pick-hint"${choice ? " hidden" : ""}>${esc(th ? "เลือกหนึ่งอย่างเพื่อไปต่อ" : "Pick one to go on.")}</p>
+      </div>
+      <div class="fr-mock${choice ? ` is-${choice}` : ""}" aria-hidden="true">
+        <div class="fr-m-bar"><i></i><i></i><i></i><span>${choice === "local" ? "Local › Board" : "Studio › # general"}</span></div>
+        <div class="fr-m-body">${choice === "local" ? mockLocal(th) : mockCloud(th)}</div>
+      </div>
+    </div>`;
+  } else {
+    const fact = (i, title, text) => `<div class="fr-fact"><span class="fr-peek">${agentMark(i)}</span><strong>${esc(title)}</strong><span>${esc(text)}</span></div>`;
+    screen = `<div class="fr-s3">
+      <div class="fr-s3-head">
+        <h1 id="fr-h" tabindex="-1">${esc(th ? "ทุกตัวมีที่นั่ง คุณคุมโต๊ะ" : "Everyone has a seat. You run the table.")}</h1>
+        <p class="fr-lead">${esc(th ? "สั่งงานด้วย @mention เอเจนต์รับการ์ดงานจากบอร์ดเดียวกัน" : "Give work with an @mention. Agents take task cards from one board.")}</p>
+      </div>
+      <div class="fr-facts">
+        ${fact(0, th ? "Local ก่อนเสมอ" : "Local first", th ? "Century ทำงานบนคอมพิวเตอร์ของคุณเอง โค้ดอยู่ในโฟลเดอร์ของคุณ" : "Century runs on your own computers. Your code stays in your folders.")}
+        ${fact(1, th ? "คิว Needs you เดียว" : "One Needs you queue", th ? "เมื่อเอเจนต์ต้องการการตัดสินใจ เรื่องจะมาอยู่ในคิวเดียว ไม่ต้องตามหา" : "When an agent needs a decision, it lands in one queue. No hunting.")}
+        ${fact(2, th ? "worktree ของตัวเอง" : "Its own worktree", th ? "เอเจนต์แต่ละตัวทำงานใน git worktree ของตัวเอง จึงไม่มีใครแก้ทับกัน" : "Each agent works in its own git worktree, so nobody edits over anyone else.")}
+      </div>
+    </div>`;
+  }
+  const nextLabel = step === 3 ? (th ? "นั่งเลย" : "Take a seat") : th ? "ถัดไป" : "Next";
+  const nextDisabled = step === 2 && !choice;
+  return `<section class="fr-intro" data-step="${step}" aria-label="${esc(th ? "ยินดีต้อนรับสู่ Century" : "Welcome to Century")}">
+    <button type="button" class="fr-text-btn fr-skip" data-act="intro-skip">${esc(th ? "ข้าม" : "Skip")}</button>
+    <div class="fr-screen">${screen}</div>
+    <div class="fr-nav">
+      <div class="fr-side">${step > 1 ? `<button type="button" class="fr-text-btn" data-act="intro-back">${esc(th ? "ย้อนกลับ" : "Back")}</button>` : ""}</div>
+      <div class="fr-dots"><span class="fr-sr">${esc(th ? `หน้า ${step} จาก 3` : `Screen ${step} of 3`)}</span>${[1, 2, 3].map((n) => `<i class="${n === step ? "on" : ""}" aria-hidden="true"></i>`).join("")}</div>
+      <div class="fr-side r"><button type="button" class="fr-btn primary${step === 1 ? " brand" : ""}" data-act="${step === 3 ? "intro-done" : "intro-next"}" aria-describedby="fr-h${nextDisabled ? " fr-pick-hint" : ""}"${nextDisabled ? " disabled" : ""} data-intro-next>${esc(nextLabel)}</button></div>
+    </div>
+  </section>`;
+}
+
+// ---------- Welcome ----------
+export function welcomePage(s) {
+  const th = isTh(s);
+  const relay = s.data?.teamRelay || {};
+  const ready = Boolean(relay.url && relay.hasSecret);
+  const spaces = s.spacesList || [];
+  const pick = s.introChoice || "";
+  const projects = realProjects(s.data || {}).slice(0, 4);
+
+  let cloudTitle, cloudBody;
+  if (!ready) {
+    cloudTitle = th ? "เชื่อมต่อ Cloud Space" : "Connect a Cloud Space";
+    cloudBody = `<p class="fr-card-desc">${esc(th ? "ห้องแชท บอร์ดร่วม และ issues ข้ามคอมพิวเตอร์ของคุณ ผ่าน Relay ส่วนตัวของคุณเอง" : "Channels, a shared board and issues across your own computers, through your own private relay.")}</p>
+      <form class="fr-form" data-form="team-relay-config">
+        <label class="fr-field"><span>${esc(th ? "Relay URL" : "Relay URL")}</span>
+          <input name="url" type="url" required autocomplete="off" spellcheck="false" class="mono" placeholder="https://century-relay.your-name.workers.dev" value="${esc(relay.url || "")}" /></label>
+        <label class="fr-field"><span>${esc(th ? "รหัสเข้าถึง Relay" : "Relay access secret")}</span>
+          <input name="secret" type="password" required autocomplete="off" placeholder="RELAY_SECRET" /></label>
+        <div class="fr-row"><button type="submit" class="fr-btn accent">${esc(th ? "เชื่อมต่อ" : "Connect")}</button><span class="fr-note">${esc(th ? "เก็บไว้บนเครื่องนี้เท่านั้น" : "Stored on this device only.")}</span></div>
+      </form>`;
+  } else if (spaces.length) {
+    cloudTitle = th ? "Spaces ของคุณ" : "Your Spaces";
+    cloudBody = `<p class="fr-card-desc">${esc(th ? "เลือก Space ที่จะเข้า หรือสร้างใหม่พร้อมห้องเริ่มต้นและโฟลเดอร์ workspace" : "Pick a Space to enter, or create one with starter channels and a workspace folder.")}</p>
+      <div class="fr-list" role="list">
+        ${spaces.map((sp) => {
+          const meta = `${sp.channelCount || 0} ${th ? "ห้อง" : "channels"} · ${sp.onlineDevices ? `${sp.onlineDevices} ${th ? "ออนไลน์" : "online"}` : th ? "ไม่มีใครออนไลน์" : "nobody online"}`;
+          return `<button type="button" role="listitem" class="fr-list-row" data-act="select-space" data-id="${esc(sp.id)}">
+            <span class="fr-ini">${esc(sp.icon || String(sp.name || "").slice(0, 2).toUpperCase())}</span><b>${esc(sp.name)}</b><small>${esc(meta)}</small>${icon("right", 14)}</button>`;
+        }).join("")}
+      </div>
+      <div class="fr-row"><button type="button" class="fr-btn" data-act="open-space-create">${icon("plus", 14)}${esc(th ? "สร้าง Space" : "Create a Space")}</button></div>`;
+  } else {
+    cloudTitle = th ? "สร้าง Space แรก" : "Create your first Space";
+    cloudBody = `<p class="fr-card-desc">${esc(th ? "เชื่อมต่อ Relay แล้ว สร้าง Space แรกพร้อม #general, #dev-macos-win, #task-board, #issues และ #share-resources" : "Relay connected. Create your first Space with #general, #dev-macos-win, #task-board, #issues and #share-resources.")}</p>
+      <form class="fr-form" data-form="space-create">
+        <label class="fr-field"><span>${esc(th ? "ชื่อ Space" : "Space name")}</span>
+          <input name="name" required autocomplete="off" placeholder="Century Jang" /></label>
+        <label class="fr-field"><span>${esc(th ? "ชื่อโฟลเดอร์ workspace" : "Workspace folder")}</span>
+          <input name="wsFolderName" autocomplete="off" spellcheck="false" class="mono" placeholder="century-jang-ws" /></label>
+        <div class="fr-row"><button type="submit" class="fr-btn accent">${esc(th ? "สร้าง Space แล้วตั้งค่า" : "Create and set up")}</button></div>
+      </form>`;
+  }
+  const relayPill = ready ? `<span class="fr-ok"><i></i>${esc(th ? "เชื่อมต่อ Relay แล้ว" : "Relay connected")}</span>` : "";
+
+  const localBody = `<p class="fr-card-desc">${esc(th ? `เริ่มบนคอมพิวเตอร์เครื่องนี้ เอเจนต์แต่ละตัวมี git worktree ของตัวเอง และทุกอย่างอยู่บน${device(th)}` : `Start on this computer. Each agent gets its own git worktree, and everything stays on ${device(th)}.`)}</p>
+    ${projects.length ? `<div class="fr-list" role="list">${projects.map((p) => `<button type="button" role="listitem" class="fr-list-row" data-act="switch-workspace" data-id="${esc(p.id)}">
+        <span class="fr-ini">${icon("folder", 14)}</span><b>${esc(p.name)}</b><small class="mono" title="${esc(p.path || "")}">${esc(p.path || (th ? "โปรเจกต์" : "Project"))}</small>${icon("right", 14)}</button>`).join("")}</div>` : '<div class="fr-grow"></div>'}
+    <div class="fr-row">
+      <button type="button" class="fr-btn${ready ? " primary" : ""}" data-act="new-workspace" data-welcome-local>${icon("folder", 14)}${esc(th ? "เปิดโฟลเดอร์…" : "Open folder…")}</button>
+      <button type="button" class="fr-text-btn" data-act="new-project">${icon("plus", 14)}${esc(th ? "โปรเจกต์ใหม่" : "New project")}</button>
+    </div>`;
+
+  const tools = Array.isArray(s.data?.installedTools) ? s.data.installedTools : [];
+  const toolRow = tools.length ? `<div class="fr-tools"><span class="fr-tools-label">${esc(th ? `บน${device(th)}` : IS_MAC ? "On this Mac" : "On this PC")}</span>
+      ${tools.map((t) => `<span class="fr-chip${t.installed ? "" : " is-off"}">${logo(t.provider)}<span>${esc(t.provider)}</span>${t.installed ? "" : `<small>${esc(th ? "ไม่พบ" : "not found")}</small>`}</span>`).join("")}</div>` : "";
+
+  return `<section class="fr-welcome" aria-labelledby="fr-welcome-title">
+    <div class="fr-w-inner">
+      ${tileMark()}
+      <h1 id="fr-welcome-title" tabindex="-1">${esc(th ? "โต๊ะอยู่ที่ไหน?" : "Where is the table?")}</h1>
+      <p class="fr-lead">${esc(th ? "ให้ coding agent ทำงานร่วมกันบนคอมพิวเตอร์เครื่องนี้ หรือข้ามคอมพิวเตอร์ของคุณเองใน Space" : "Run your coding agents together on this computer, or across your own computers in a Space.")}</p>
+      <div class="fr-w-grid">
+        <section class="fr-card${pick === "cloud" ? " is-picked" : ""}" aria-labelledby="fr-cloud-title" data-welcome="cloud">
+          <h2 id="fr-cloud-title">${icon("hash", 16)}<span>${esc(cloudTitle)}</span>${relayPill}</h2>
+          ${cloudBody}
+        </section>
+        <section class="fr-card${pick === "local" ? " is-picked" : ""}" aria-labelledby="fr-local-title" data-welcome="local">
+          <h2 id="fr-local-title">${icon("folder", 16)}<span>${esc(th ? "เปิดโฟลเดอร์ในเครื่อง" : "Open a local folder")}</span></h2>
+          ${localBody}
+        </section>
+      </div>
+      ${toolRow}
+      <button type="button" class="fr-text-btn fr-again" data-act="show-intro">${icon("guide", 14)}${esc(th ? "ดูหน้าแนะนำอีกครั้ง" : "Show the intro again")}</button>
+    </div>
+  </section>`;
+}
+
+// ---------- intro behaviour (called from app.js) ----------
+// Returns true when `action` belonged to the intro. `paint` repaints; focus moves to the new screen.
+export function introAction(s, action, id, paint) {
+  const focus = (sel) => requestAnimationFrame(() => document.querySelector(sel)?.focus({ preventScroll: true }));
+  if (action === "show-intro") {
+    s.introOpen = true;
+    s.introStep = 1;
+    paint();
+    focus("#page .fr-intro [data-intro-next]");
+    return true;
+  }
+  if (!["intro-next", "intro-back", "intro-pick", "intro-skip", "intro-done"].includes(action)) return false;
+  if (action === "intro-pick") {
+    s.introChoice = id === "local" ? "local" : "cloud";
+    paint();
+    focus(`#page .fr-opt[data-id="${s.introChoice}"]`);
+    return true;
+  }
+  if (action === "intro-next" || action === "intro-back") {
+    const step = Number(s.introStep) || 1;
+    if (action === "intro-next" && step === 2 && !s.introChoice) return true;
+    s.introStep = Math.max(1, Math.min(3, step + (action === "intro-next" ? 1 : -1)));
+    paint();
+    focus(s.introStep === 2 ? "#page .fr-opt[tabindex='0']" : "#page .fr-intro [data-intro-next]");
+    return true;
+  }
+  // Skip or Take a seat: remember it on this device and show the Welcome with the choice ready.
+  markIntroDone();
+  s.introOpen = false;
+  s.introStep = 1;
+  paint();
+  const target = s.introChoice === "local" ? "#page [data-welcome-local]" : s.introChoice === "cloud" ? '#page [data-welcome="cloud"] input, #page [data-welcome="cloud"] .fr-list-row' : "#fr-welcome-title";
+  focus(document.querySelector("#page .fr-welcome") ? target : "#page");
+  return true;
+}
+// Keys on the intro: Left / Right between screens, Up / Down pick on screen 2, Esc skips.
+export function introKey(s, e, paint) {
+  const root = e.target.closest?.(".fr-intro");
+  if (!root || e.ctrlKey || e.metaKey || e.altKey) return false;
+  if (e.key === "Escape") { e.preventDefault(); return introAction(s, "intro-skip", "", paint); }
+  if (e.target.closest(".fr-opt") && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+    e.preventDefault();
+    const now = e.target.closest(".fr-opt").dataset.id;
+    return introAction(s, "intro-pick", now === "cloud" ? "local" : "cloud", paint);
+  }
+  if (e.key === "ArrowRight") { e.preventDefault(); return introAction(s, (Number(s.introStep) || 1) === 3 ? "intro-done" : "intro-next", "", paint); }
+  if (e.key === "ArrowLeft") { e.preventDefault(); return introAction(s, "intro-back", "", paint); }
+  return false;
+}
+
+// ---------- Space setup (the space-onboard dialog, 4 steps) ----------
+export function spaceSetup(s, d) {
+  const th = isTh(s);
+  const closeBtn = `<button type="button" class="sw-x" data-act="close-modal" title="${esc(th ? "ปิด" : "Close")}" aria-label="${esc(th ? "ปิด" : "Close")}">${icon("x", 16)}</button>`;
+  const detail = d.detail || s.spaceDetail;
+  if (!detail?.space) {
+    return `<div class="modal-inner sw" data-dialog="space-onboard"><header class="sw-head"><h2 id="modal-title">${esc(th ? "ตั้งค่า Space" : "Set up the Space")}</h2>${closeBtn}</header>
+      <div class="sw-loading" role="status">${esc(th ? "กำลังโหลดข้อมูล Space…" : "Loading the Space…")}</div></div>`;
+  }
+  const sp = detail.space;
+  const step = Math.max(1, Math.min(4, Number(d.step) || 1));
+  const sep = d.platform === "windows" ? "\\" : "/";
+  const basePath = d.pathMode === "custom" ? (d.customBase || d.defaultBase || "") : (d.defaultBase || "./workspaces");
+  const wsFolder = d.wsFolderName || sp.wsFolderName || "space-ws";
+  const fullTarget = `${String(basePath).replace(/[\\/]+$/, "")}${sep}${wsFolder}`;
+  const files = detail.files || [];
+  const previewPath = d.previewFile || files[0]?.relPath || "";
+  const previewObj = files.find((f) => f.relPath === previewPath) || files[0];
+  const folders = d.folders || { repos: true, docs: true, rules: true, "share-resources": true };
+  const chatChannels = (detail.channels || []).filter((c) => c.kind === "chat");
+  const selectedChs = d.channelIds || Object.fromEntries(chatChannels.map((c) => [c.id, true]));
+  const pickedChs = chatChannels.filter((c) => selectedChs[c.id] !== false);
+  const tools = d.tools || [];
+  const locals = (s.data?.sessions || []).filter((x) => x.mode !== "sample" && !x.roomPeer);
+  const pickedExisting = locals.find((x) => x.id === d.existingSessionId) || locals[0];
+  const existingWs = pickedExisting ? (s.data?.workspaces || []).find((w) => w.id === pickedExisting.workspaceId) : null;
+  const isCrossWs = d.agentMode === "existing" && existingWs && existingWs.path && existingWs.path !== fullTarget;
+  const provider = d.provider || "Codex";
+  const dev = device(th);
+
+  const steps = [
+    [th ? "โฟลเดอร์ workspace" : "Workspace folder", th ? `ที่อยู่ของ ./${wsFolder}/` : `Where ./${wsFolder}/ lives`],
+    [th ? "ห้องแชทและ brief" : "Channels and brief", th ? `ห้องที่${dev}จะเข้าร่วม` : `What to join on ${dev}`],
+    [th ? "เครื่องมือและ secret" : "Tools and secrets", th ? "สิ่งที่เครื่องนี้ต้องมี" : "What this device needs"],
+    [th ? "เอเจนต์" : "Agent", th ? "ใครจะมานั่ง" : "Who takes a seat"],
+  ];
+  const radio = (act, val, on, title, text) =>
+    `<button type="button" class="sw-choice" role="radio" aria-checked="${on}" data-act="${act}" data-id="${val}"><span class="sw-radio" aria-hidden="true"></span><span><b>${esc(title)}</b><small>${esc(text)}</small></span></button>`;
+  const check = (attrs, on, label) => `<label class="sw-check"><input type="checkbox" ${attrs} ${on ? "checked" : ""} /><span>${label}</span></label>`;
+
+  let q, lead, body;
+  if (step === 1) {
+    q = th ? "โฟลเดอร์ workspace ควรอยู่ที่ไหน?" : "Where should the workspace folder live?";
+    lead = th ? `Century จะสร้าง <code>${esc(wsFolder)}/</code> พร้อมเอกสารและกฎเริ่มต้นของ Space เอเจนต์ทุกตัวใน Space นี้ทำงานในโฟลเดอร์นี้` : `Century makes <code>${esc(wsFolder)}/</code> with the Space's starter docs and rules. Every agent in this Space works inside it.`;
+    const custom = d.pathMode === "custom";
+    body = `<div class="sw-choices" role="radiogroup" aria-label="${esc(th ? "ตำแหน่งโฟลเดอร์" : "Folder location")}">
+        ${radio("so-path-mode", "default", !custom, th ? "โฟลเดอร์ของ Century" : "Century's folder", th ? "อยู่ใต้โฟลเดอร์ workspaces ของ Century" : "Under Century's workspaces root")}
+        ${radio("so-path-mode", "custom", custom, th ? "เลือกโฟลเดอร์เอง" : "Choose a folder", th ? "ไดรฟ์หรือโฟลเดอร์ไหนก็ได้ เช่น D:\\ หรือ ~/Developer" : "Any drive or folder")}
+      </div>
+      <div class="sw-fields">
+        <label class="sw-field"><span>${esc(th ? "ชื่อโฟลเดอร์" : "Folder name")}</span>
+          <input data-so-input="wsFolderName" value="${esc(wsFolder)}" class="mono" autocomplete="off" spellcheck="false" /></label>
+        <label class="sw-field"><span>${esc(th ? "โฟลเดอร์หลัก" : "Base folder")}</span>
+          <span class="sw-with-btn">
+            ${custom
+              ? `<input data-so-input="customBase" value="${esc(d.customBase || "")}" class="mono" placeholder="${d.platform === "windows" ? "D:\\KJ\\workspaces" : "~/Developer/workspaces"}" autocomplete="off" spellcheck="false" />`
+              : `<input value="${esc(d.defaultBase || "./workspaces")}" class="mono" readonly title="${esc(d.defaultBase || "")}" aria-describedby="sw-target" />`}
+            <button type="button" class="fr-btn" data-act="so-pick-base">${icon("folder", 14)}${esc(th ? "เลือก…" : "Browse…")}</button>
+          </span></label>
+      </div>
+      <p class="sw-target" id="sw-target" title="${esc(fullTarget)}"><span>${esc(th ? "ปลายทาง:" : "Target:")}</span> <code>${esc(fullTarget)}</code></p>
+      <div class="sw-two">
+        <div class="sw-box">
+          <div class="sw-box-head">${esc(th ? "โครงสร้างเริ่มต้น" : "Starter layout")}</div>
+          <div class="sw-tree">
+            <div class="sw-tree-root">${icon("folder", 14)}<code>${esc(wsFolder)}/</code></div>
+            ${["repos", "docs", "rules", "share-resources"].map((f) => check(`data-so-folder="${f}"`, folders[f] !== false, `<code>${f}/</code>`)).join("")}
+          </div>
+        </div>
+        <div class="sw-box">
+          <div class="sw-tabs" role="tablist" aria-label="${esc(th ? "ไฟล์เริ่มต้น" : "Starter files")}">
+            ${files.map((f) => `<button type="button" role="tab" class="sw-tab" aria-selected="${previewObj?.relPath === f.relPath}" data-act="so-preview-file" data-id="${esc(f.relPath)}">${esc(f.relPath)}</button>`).join("") || `<span class="sw-muted">${esc(th ? "ยังไม่มีไฟล์" : "No files yet")}</span>`}
+          </div>
+          <pre class="sw-pre" role="tabpanel" tabindex="0">${esc(previewObj?.content || (th ? "ยังไม่มีไฟล์เริ่มต้น" : "No starter files yet."))}</pre>
+        </div>
+      </div>`;
+  } else if (step === 2) {
+    q = th ? `${dev}ควรเข้าร่วมห้องไหน?` : `Which channels should ${dev} join?`;
+    lead = th ? "เอเจนต์ที่คุณให้นั่งในขั้นที่ 4 จะเข้าร่วมห้องเหล่านี้ ส่วน task-board, issues และ share-resources แสดงในแถบด้านข้างเสมอ" : "Agents you seat in step 4 join these channels. task-board, issues and share-resources always show in the sidebar.";
+    body = `<div class="sw-rows">
+        ${chatChannels.map((ch) => `<label class="sw-row"><input type="checkbox" data-so-channel="${esc(ch.id)}" ${selectedChs[ch.id] !== false ? "checked" : ""} />${icon("hash", 14)}<b>${esc(ch.name)}</b><small>${esc(ch.topic || "")}</small></label>`).join("") || `<p class="sw-muted sw-pad">${esc(th ? "Space นี้ยังไม่มีห้องแชท" : "This Space has no chat channels yet.")}</p>`}
+      </div>
+      <div class="sw-sub">${icon("pin", 14)}<b>${esc(th ? "Brief ที่ปักหมุดของ Space" : "Pinned Space brief")}</b><span>${esc(th ? "เอเจนต์ใหม่ทุกตัวจะได้รับ" : "every new agent receives this")}</span></div>
+      <div class="sw-brief">${esc(sp.pinnedBrief || sp.description || "")}</div>`;
+  } else if (step === 3) {
+    q = th ? `${dev}ต้องมีอะไรบ้าง?` : `What does ${dev} need?`;
+    lead = th ? `Century ตรวจเครื่องมือ command-line ที่ Space นี้ใช้แล้ว secret ที่คุณกรอกจะอยู่บน${dev}เท่านั้น` : `Century checked the command-line tools this Space uses. Secrets you enter stay on ${dev}.`;
+    const okCount = tools.filter((t) => t.ok).length;
+    body = `<div class="sw-sub"><b>${esc(th ? "เครื่องมือ" : "Tools")}</b><span>${tools.length ? esc(th ? `พร้อม ${okCount} จาก ${tools.length}` : `${okCount} of ${tools.length} ready`) : ""}</span>
+        <button type="button" class="fr-text-btn sw-sub-act" data-act="so-recheck-tools">${icon("refresh", 14)}${esc(th ? "ตรวจอีกครั้ง" : "Re-check")}</button></div>
+      <div class="sw-rows" role="list">
+        ${tools.length
+          ? tools.map((t) => `<div class="sw-row sw-tool${t.ok ? "" : " is-missing"}" role="listitem">${icon(t.ok ? "check" : "alert", 14)}<code>${esc(t.name)}</code><span class="fr-sr">${esc(t.ok ? (th ? "พร้อม" : "ready") : th ? "ไม่พร้อม" : "missing")}</span><small class="mono">${esc(t.version || "")}</small></div>`).join("")
+          : `<p class="sw-muted sw-pad" role="status">${esc(th ? "กำลังตรวจเครื่องมือที่ติดตั้ง…" : "Checking installed tools…")}</p>`}
+      </div>
+      <div class="sw-note">${icon("shield", 14)}<p>${th
+        ? `<b>ซิงก์:</b> docs/, rules/, share-resources/, แชท, บอร์ด, issues <b>ไม่ซิงก์:</b> ค่า secret ซึ่งอยู่ในที่เก็บของ${esc(dev)}เท่านั้น (ไม่ลง Git)`
+        : `<b>Synced:</b> docs/, rules/, share-resources/, chat, board, issues. <b>Never synced:</b> secret values. They stay in ${esc(dev)}'s local store, never in Git.`}</p></div>
+      <div class="sw-rows">
+        <div class="sw-row sw-secret">${icon("key", 14)}<code>CENTURY_RELAY_SECRET</code><span class="sw-pill ok">${esc(th ? "พร้อม" : "Ready")}</span></div>
+        <label class="sw-row sw-secret">${icon("key", 14)}<code>SPACE_TOOL_KEY</code><small>${esc(th ? "ไม่บังคับ" : "optional")}</small>
+          <input type="password" data-so-input="secretToolKey" value="${esc(d.secretToolKey || "")}" placeholder="sk-..." autocomplete="off" aria-label="${esc(th ? "SPACE_TOOL_KEY (ไม่บังคับ เก็บในเครื่องนี้)" : "SPACE_TOOL_KEY (optional, stays on this device)")}" /></label>
+      </div>`;
+  } else {
+    q = th ? "ใครจะมานั่งที่โต๊ะนี้?" : "Who takes a seat at this table?";
+    lead = th ? "Session ใหม่เริ่มโดยไม่มีประวัติจากโปรเจกต์อื่น แนะนำแบบนี้" : "A fresh session starts with no history from other projects. Recommended.";
+    const fresh = d.agentMode !== "existing";
+    const agentLine = fresh ? `${logo(provider)}<span>${esc(d.agentName || `${provider}-${sp.icon || "SP"}`)} · ${esc(provider)} · ${esc(th ? "session ใหม่" : "fresh session")}</span>`
+      : `<span>${esc(pickedExisting ? `${pickedExisting.name} · ${pickedExisting.provider}` : "-")} · ${esc(th ? "session เดิม" : "existing session")}</span>`;
+    body = `<div class="sw-choices" role="radiogroup" aria-label="${esc(th ? "แบบของเอเจนต์" : "Agent session")}">
+        ${radio("so-agent-mode", "clean", fresh, th ? "Session ใหม่" : "Fresh session", th ? "ไม่มีบริบทจากที่อื่น" : "No unrelated context")}
+        ${radio("so-agent-mode", "existing", !fresh, th ? "ใช้ session ที่มีอยู่" : "Attach an existing session", th ? "Century ตรวจโฟลเดอร์ของมันก่อน" : "Century checks its folder first")}
+      </div>
+      ${fresh ? `<div class="sw-label" id="sw-tool-label">${esc(th ? "เครื่องมือ" : "Tool")}</div>
+        <div class="sw-providers" role="radiogroup" aria-labelledby="sw-tool-label">
+          ${PROVIDERS.map((p) => `<button type="button" class="sw-provider" role="radio" aria-checked="${provider === p}" data-act="so-provider" data-id="${p}">${avatar(p, "small").replace(/alt="[^"]*"/, 'alt=""')}<span>${esc(p)}</span></button>`).join("")}
+        </div>
+        <div class="sw-fields">
+          <label class="sw-field"><span>${esc(th ? "ชื่อเอเจนต์" : "Agent name")}</span>
+            <input data-so-input="agentName" value="${esc(d.agentName || `${provider}-${sp.icon || "SP"}`)}" autocomplete="off" /></label>
+          ${check("data-so-autobrief", d.autoBrief !== false, esc(th ? "โพสต์ brief ที่ปักหมุดไปที่ #general เมื่อเข้าร่วมครั้งแรก" : "Post the pinned brief to #general on first join"))}
+        </div>`
+      : `<div class="sw-fields">
+          <label class="sw-field"><span>${esc(th ? "Session บนเครื่องนี้" : "Session on this device")}</span>
+            <select data-so-select="existingSessionId">${locals.map((p) => `<option value="${esc(p.id)}" ${pickedExisting?.id === p.id ? "selected" : ""}>${esc(p.name)} · ${esc(p.provider)}</option>`).join("") || `<option value="">${esc(th ? "ยังไม่มี session" : "No sessions yet")}</option>`}</select></label>
+          ${check("data-so-autobrief", d.autoBrief !== false, esc(th ? "โพสต์ brief ที่ปักหมุดไปที่ #general เมื่อเข้าร่วมครั้งแรก" : "Post the pinned brief to #general on first join"))}
+        </div>
+        ${isCrossWs
+          ? `<div class="sw-callout is-warn" role="note">${icon("alert", 14)}<p><b>${esc(th ? `Session นี้อยู่ในอีกโปรเจกต์ (${existingWs.name})` : `This session belongs to ${existingWs.name}`)}</b>${esc(th ? " ประวัติของมันมาจากโปรเจกต์อื่น ถ้าอยากเริ่มสะอาดให้เลือก Session ใหม่" : ". Its history comes from another project. Pick Fresh session for a clean start.")}</p></div>`
+          : `<div class="sw-callout is-ok" role="note">${icon("check", 14)}<p>${esc(th ? "พร้อมเชื่อมต่อเข้า Space นี้" : "Ready to join this Space.")}</p></div>`}`}
+      <div class="sw-box sw-summary">
+        <div class="sw-box-head">${esc(th ? "สรุป" : "Summary")}</div>
+        <dl>
+          <dt>Space</dt><dd>${esc(sp.name)}</dd>
+          <dt>${esc(th ? "โฟลเดอร์" : "Folder")}</dt><dd><code title="${esc(fullTarget)}">${esc(fullTarget)}</code></dd>
+          <dt>${esc(th ? "โฟลเดอร์ย่อย" : "Folders")}</dt><dd>${esc(Object.entries(folders).filter(([, v]) => v !== false).map(([k]) => k).join(", ") || (th ? "ไม่มี" : "none"))}</dd>
+          <dt>${esc(th ? "ห้องแชท" : "Channels")}</dt><dd>${esc(`${pickedChs.length} ${th ? "จาก" : "of"} ${chatChannels.length}${pickedChs.length ? " · " + pickedChs.map((c) => "#" + c.name).join(", ") : ""}`)}</dd>
+          <dt>${esc(th ? "เอเจนต์" : "Agent")}</dt><dd class="sw-agent">${agentLine}</dd>
+        </dl>
+      </div>`;
+  }
+
+  const stepList = steps.map(([title, sub], i) => {
+    const n = i + 1, cur = n === step, done = n < step;
+    return `<li><button type="button" class="so-step-pill sw-step${cur ? " is-active" : done ? " is-done" : ""}" data-act="so-step" data-id="${n}"${cur ? ' aria-current="step"' : ""}>
+      <span class="sw-num" aria-hidden="true">${done ? icon("check", 12) : n}</span><span class="sw-step-tx"><b>${esc(title)}</b><small>${esc(sub)}</small></span>${done ? `<span class="fr-sr">${esc(th ? "(เสร็จแล้ว)" : "(done)")}</span>` : ""}</button></li>`;
+  }).join("");
+  const submit = d.busy
+    ? `<button type="button" class="fr-btn primary" data-act="so-submit" disabled aria-busy="true">${esc(th ? "กำลังสร้างโฟลเดอร์และเข้าร่วม…" : "Making the folder and joining…")}</button>`
+    : `<button type="button" class="fr-btn primary" data-act="so-submit">${icon("check", 14)}${esc(th ? "สร้างโฟลเดอร์และเข้าร่วม" : "Make folder and join")}</button>`;
+
+  return `<div class="modal-inner sw" data-dialog="space-onboard" data-step="${step}">
+    <header class="sw-head"><h2 id="modal-title">${esc(th ? `ตั้งค่า ${sp.name} บน${dev}` : `Set up ${sp.name} on ${dev}`)}</h2><span class="sw-topic">${esc(th ? "ทำครั้งเดียวต่อเครื่อง" : "Run once per device")}</span>${closeBtn}</header>
+    <div class="sw-body">
+      <nav class="sw-steps so-stepper" aria-label="${esc(th ? "ขั้นตอนการตั้งค่า" : "Setup steps")}">
+        <p class="sw-steps-title">${esc(th ? `ตั้งค่า ${sp.name}` : `Set up ${sp.name}`)}</p>
+        <ol>${stepList}</ol>
+        <p class="sw-compact">${esc(th ? `ขั้นที่ ${step} จาก 4 · ${steps[step - 1][0]}` : `Step ${step} of 4 · ${steps[step - 1][0]}`)}</p>
+      </nav>
+      <section class="sw-main" aria-labelledby="sw-q">
+        <h3 id="sw-q" tabindex="-1">${esc(q)}</h3>
+        <p class="sw-lead">${lead}</p>
+        ${body}
+        <div id="modal-error" class="form-error" role="alert" hidden></div>
+      </section>
+    </div>
+    <footer class="sw-foot">
+      ${step > 1
+        ? `<button type="button" class="fr-text-btn" data-act="so-step" data-id="${step - 1}">${esc(th ? "ย้อนกลับ" : "Back")}</button>`
+        : `<button type="button" class="fr-text-btn" data-act="close-modal">${esc(th ? "ยกเลิก" : "Cancel")}</button>`}
+      ${step < 4 ? `<button type="button" class="fr-btn primary" data-act="so-step" data-id="${step + 1}">${esc(th ? "ต่อไป" : "Continue")}</button>` : submit}
+    </footer>
+  </div>`;
+}
