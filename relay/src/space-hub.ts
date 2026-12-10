@@ -16,6 +16,7 @@ import {
   orderedIds,
   type MessageInfo,
 } from "./channels";
+import { parseSyncRequest, presenceOf, type PresenceDevice } from "./changes";
 import { DONE_ISSUE, doneIssueOf, nextAssigneeId } from "./work";
 
 const BAD_ASSIGNEE_ID = {
@@ -62,6 +63,36 @@ export interface ChannelUpdateRpcResult extends SpaceRpcResult {
 }
 
 const CHANNEL_KINDS = new Set(["chat", "board", "issues", "resources"]);
+/** Tables whose rows a device repaints for, and the column naming their Space (W3 sync). */
+const SPACE_REV_TABLES: Array<[string, string]> = [
+  ["spaces", "id"],
+  ["channels", "space_id"],
+  ["space_files", "space_id"],
+  ["space_issues", "space_id"],
+  ["space_board_cards", "space_id"],
+];
+
+export interface SyncRpcResult {
+  status: number;
+  body: SyncAnswer | { error: string };
+  /** Channel rooms the hub has not heard from yet: the Worker links them once. */
+  toLink?: Array<{ spaceId: string; roomId: string }>;
+}
+
+export interface SyncSpaceAnswer {
+  rev: number;
+  metaRev: number;
+  presence: string;
+  rooms: Record<string, [number, number]>;
+  devices?: PresenceDevice[];
+  missing?: boolean;
+}
+
+export interface SyncAnswer {
+  v: 1;
+  now: number;
+  spaces: Record<string, SyncSpaceAnswer>;
+}
 // "in_progress" came with issue work links (`issueWork` in the Space detail); older relays refuse it.
 const ISSUE_STATUSES = new Set(["open", "investigating", "in_progress", "fixed", "closed"]);
 const ISSUE_PRIORITIES = new Set(["low", "medium", "high", "urgent"]);
@@ -361,6 +392,37 @@ export class SpaceHub extends DurableObject<Env> {
           PRIMARY KEY(space_id, channel_id, message_id)
         );
       `);
+      // W3 perf: a revision per Space that moves on every change a device would repaint for
+      // (the Space row, channels, files, issues, board cards), kept by triggers so no write
+      // path can forget it; and the last message seq / member rev of each channel room, which
+      // the room reports itself (CenturyRoom.notifyHub). POST /v1/spaces/sync reads both.
+      this.ctx.storage.sql.exec(`
+        CREATE TABLE IF NOT EXISTS space_revs (
+          space_id TEXT PRIMARY KEY,
+          rev INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS room_states (
+          room_id TEXT PRIMARY KEY,
+          seq INTEGER NOT NULL DEFAULT 0,
+          rev INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS channels_space ON channels(space_id);
+        CREATE INDEX IF NOT EXISTS channel_meta_rev ON channel_message_meta(space_id, rev);
+      `);
+      for (const [table, key] of SPACE_REV_TABLES) {
+        for (const op of ["INSERT", "UPDATE", "DELETE"]) {
+          const row = op === "DELETE" ? "OLD" : "NEW";
+          this.ctx.storage.sql.exec(
+            // No OR IGNORE / upsert inside: an outer UPSERT (saveFile) overrides a trigger's
+            // conflict policy, so the first-row insert is guarded with NOT EXISTS instead.
+            `CREATE TRIGGER IF NOT EXISTS space_rev_${table}_${op.toLowerCase()} AFTER ${op} ON ${table} BEGIN
+               INSERT INTO space_revs(space_id, rev) SELECT ${row}.${key}, 0
+                 WHERE NOT EXISTS (SELECT 1 FROM space_revs WHERE space_id = ${row}.${key});
+               UPDATE space_revs SET rev = rev + 1 WHERE space_id = ${row}.${key};
+             END`,
+          );
+        }
+      }
     });
   }
 
@@ -1777,7 +1839,19 @@ export class SpaceHub extends DurableObject<Env> {
     const wsPath =
       typeof payload.wsPath === "string" ? clipped(payload.wsPath.trim(), 240) : "";
     const agents = Array.isArray(payload.agents) ? payload.agents.slice(0, 20) : [];
-    const now = Date.now();
+    this.recordHeartbeat(spaceId, deviceId, deviceName, platform, wsPath, agents, Date.now());
+    return { status: 200, bodyJson: JSON.stringify({ ok: true }) };
+  }
+
+  private recordHeartbeat(
+    spaceId: string,
+    deviceId: string,
+    deviceName: string,
+    platform: string,
+    wsPath: string,
+    agents: unknown[],
+    now: number,
+  ): void {
     this.ctx.storage.sql.exec(
       `INSERT INTO space_devices(space_id, device_id, device_name, platform, ws_path, agents_json, last_seen)
        VALUES(?, ?, ?, ?, ?, ?, ?)
@@ -1795,6 +1869,94 @@ export class SpaceHub extends DurableObject<Env> {
       JSON.stringify(agents),
       now,
     );
-    return { status: 200, bodyJson: JSON.stringify({ ok: true }) };
+  }
+
+  /**
+   * W3 perf: one call per device tick. Records the device heartbeat for each Space it is set
+   * up in, and answers per Space: the Space revision, the message-meta revision, the presence
+   * fingerprint (devices only when it differs from the caller's) and each chat room's
+   * [last seq, member rev]. Nothing here is a full read; an idle Space answers ~200 bytes.
+   */
+  async syncChanges(payloadJson: string): Promise<SyncRpcResult> {
+    let req;
+    try {
+      req = parseSyncRequest(JSON.parse(payloadJson));
+    } catch (err) {
+      return { status: 400, body: { error: err instanceof Error ? err.message : "Invalid JSON." } };
+    }
+    const now = Date.now();
+    const answer: SyncAnswer = { v: 1, now, spaces: {} };
+    const toLink: Array<{ spaceId: string; roomId: string }> = [];
+    for (const sp of req.spaces) {
+      const exists = this.ctx.storage.sql.exec("SELECT 1 FROM spaces WHERE id = ?", sp.id).toArray().length > 0;
+      if (!exists) {
+        answer.spaces[sp.id] = { rev: 0, metaRev: 0, presence: "", rooms: {}, missing: true };
+        continue;
+      }
+      if (sp.heartbeat) {
+        this.recordHeartbeat(sp.id, req.deviceId, req.deviceName, req.platform, sp.heartbeat.wsPath, sp.heartbeat.agents, now);
+      }
+      const rev = Number(
+        this.ctx.storage.sql.exec("SELECT rev FROM space_revs WHERE space_id = ?", sp.id).toArray()[0]?.rev ?? 0,
+      );
+      const metaRev = Number(
+        this.ctx.storage.sql
+          .exec("SELECT coalesce(max(rev), 0) AS r FROM channel_message_meta WHERE space_id = ?", sp.id)
+          .toArray()[0]?.r ?? 0,
+      );
+      const rows = this.ctx.storage.sql
+        .exec(
+          `SELECT device_id, device_name, platform, ws_path, agents_json, last_seen
+           FROM space_devices WHERE space_id = ?`,
+          sp.id,
+        )
+        .toArray()
+        .map((d) => ({
+          deviceId: String(d.device_id),
+          deviceName: String(d.device_name),
+          platform: String(d.platform),
+          wsPath: String(d.ws_path),
+          agentsJson: String(d.agents_json || "[]"),
+          lastSeen: Number(d.last_seen),
+        }));
+      const presence = presenceOf(rows, now, ONLINE_WINDOW_MS);
+      const rooms: Record<string, [number, number]> = {};
+      for (const r of this.ctx.storage.sql
+        .exec(
+          `SELECT c.room_id, r.seq, r.rev, r.room_id AS known FROM channels c
+           LEFT JOIN room_states r ON r.room_id = c.room_id
+           WHERE c.space_id = ? AND c.kind = 'chat' AND c.room_id IS NOT NULL`,
+          sp.id,
+        )
+        .toArray()) {
+        const roomId = String(r.room_id);
+        if (r.known === null || r.known === undefined) toLink.push({ spaceId: sp.id, roomId });
+        else rooms[roomId] = [Number(r.seq || 0), Number(r.rev || 0)];
+      }
+      const entry: SyncSpaceAnswer = { rev, metaRev, presence: presence.fp, rooms };
+      if (presence.fp !== sp.presence) entry.devices = presence.devices;
+      answer.spaces[sp.id] = entry;
+    }
+    return { status: 200, body: answer, toLink };
+  }
+
+  /** The Worker linked these rooms (CenturyRoom.linkHub) and passes on their state. */
+  async noteRooms(rows: Array<{ roomId: string; seq: number; rev: number }>): Promise<void> {
+    for (const r of rows) this.roomChangedSync(r.roomId, r.seq, r.rev);
+  }
+
+  /** A linked channel room reports a new message or a member change. */
+  async roomChanged(roomId: string, seq: number, rev: number): Promise<void> {
+    this.roomChangedSync(roomId, seq, rev);
+  }
+
+  private roomChangedSync(roomId: string, seq: number, rev: number): void {
+    this.ctx.storage.sql.exec(
+      `INSERT INTO room_states(room_id, seq, rev) VALUES(?, ?, ?)
+       ON CONFLICT(room_id) DO UPDATE SET seq = max(seq, excluded.seq), rev = max(rev, excluded.rev)`,
+      roomId,
+      Math.max(0, Math.floor(Number(seq) || 0)),
+      Math.max(0, Math.floor(Number(rev) || 0)),
+    );
   }
 }

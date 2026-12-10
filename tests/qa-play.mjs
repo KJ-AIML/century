@@ -117,7 +117,11 @@ setDevicePresence([{ deviceName: "Play Mac B", online: true }]);
 assert.equal(peerOnline({ ...peer, lastSeen: 0 }), true);
 setDevicePresence([]);
 assert.equal(peerOnline(peer), true, "outside a Space the room lastSeen decides");
-assert.match(read("src-tauri/src/team.rs"), /crate::spaces::heartbeat_all\(&presence\)/);
+// W3: the app's own loop (space_sync.rs) heartbeats every set-up Space inside its sync call,
+// or through the old presence route against a relay without it.
+assert.match(read("src-tauri/src/team.rs"), /std::thread::spawn\(move \|\| crate::space_sync::run\(background\)\)/);
+assert.match(read("src-tauri/src/space_sync.rs"), /item\["heartbeat"\] = json!/);
+assert.match(read("src-tauri/src/space_sync.rs"), /crate::spaces::heartbeat_all\(team\)/);
 
 // O3: the conversation view in Thai.
 setChatLang({ settings: { language: "th" } });

@@ -46,9 +46,11 @@ import { installSpaceWork, isRulesFile, syncState } from "./space-work.js";
 import { installSpaceCards } from "./space-cards.js";
 import { setChatLang } from "./chat-th.js";
 import { installNotify } from "./notify.js";
+import { createSyncWatch, createGate, watchList, LOCAL_CHECK_MS, LEGACY_DETAIL_MS } from "./sync-watch.js";
 import { installAgentWork } from "./agent-work.js";
 import { installTaskMenu } from "./task-menu.js";
 import { paletteDialog, paletteItems, scopesHtml, resultsHtml, loadRecent, saveRecent, clearRecent, nextScope, includeSample } from "./search-palette.js";
+import { THREAD_PAGE, threadPage, windowFor } from "./thread-window.js";
 
 const $ = (id) => document.getElementById(id);
 const emptyData = {
@@ -502,6 +504,43 @@ function paintLogs() {
   if (patch(el, logRows(state)) && atEnd) el.scrollTop = el.scrollHeight;
 }
 let pendingThreadPost = "";
+// W3 perf: a conversation shows its newest THREAD_PAGE posts; "Load earlier messages" adds a page.
+// Long channels (10k posts) no longer fetch, build and diff the whole history on every refresh.
+const threadWindow = {taskId: "", limit: THREAD_PAGE};
+async function loadThread(id) {
+  if (threadWindow.taskId !== id) Object.assign(threadWindow, {taskId: id, limit: THREAD_PAGE});
+  const rows = await invoke("task.thread", {taskId: id, limit: threadWindow.limit + 1});
+  if (threadWindow.taskId !== id) return null;
+  const result = threadPage(rows, threadWindow.limit);
+  // A jump (search, notification) to a post older than the window widens it to reach that post.
+  const target = pendingThreadPost;
+  if (target && result.more && !result.thread.some((m) => m.id === target)) {
+    const all = await invoke("task.thread", {taskId: id});
+    if (threadWindow.taskId !== id) return null;
+    threadWindow.limit = windowFor(all, target, threadWindow.limit);
+    return threadPage(all, threadWindow.limit);
+  }
+  return result;
+}
+async function loadEarlierThread() {
+  const id = state.taskId;
+  if (!id || state.threadFor !== id || !state.threadMore) return;
+  // Keep the first visible post where it is while older posts are added above it.
+  const scroller = $("thread")?.closest(".sheet-scroll");
+  const top = scroller?.getBoundingClientRect().top ?? 0;
+  const anchor = [...($("thread")?.querySelectorAll("[data-message]") || [])].find((el) => el.getBoundingClientRect().bottom > top);
+  const offset = anchor ? anchor.getBoundingClientRect().top - top : 0;
+  threadWindow.limit += THREAD_PAGE;
+  const page = await loadThread(id);
+  if (!page || state.taskId !== id) return;
+  state.thread = page.thread;
+  state.threadMore = page.more;
+  paintThread(false);
+  const again = anchor && $("thread")?.querySelector('[data-message="' + CSS.escape(anchor.dataset.message) + '"]');
+  if (again && scroller) scroller.scrollTop += again.getBoundingClientRect().top - (scroller.getBoundingClientRect().top + offset);
+  // The button keeps focus (patch restores it) until the whole history is shown; then the oldest post takes it.
+  if (!page.more) $("thread")?.querySelector("[data-message]")?.focus({preventScroll: true});
+}
 function paintThread(focus = true) {
   const t = state.data.tasks.find((x) => x.id === state.taskId);
   if (!t) return;
@@ -542,9 +581,10 @@ async function loadDetails() {
   calls.push(workbench.load(id,state.workspaceId,()=>gen===detailGeneration));
   if (id)
     calls.push(
-      invoke("task.thread", { taskId: id }).then((thread) => {
-        if (gen === detailGeneration && state.taskId === id) {
-          state.thread = thread;
+      loadThread(id).then((page) => {
+        if (page && gen === detailGeneration && state.taskId === id) {
+          state.thread = page.thread;
+          state.threadMore = page.more;
           state.threadFor = id;
           paintThread();
         }
@@ -861,15 +901,19 @@ async function openSpaceOnboardDialog(spaceId) {
     busy: false,
   });
 }
-setInterval(() => {
-  if (state.activeSpaceId && state.spaceDetail?.local?.spaceId && canInvoke()) {
-    invoke("desktop.spaceHeartbeat", { spaceId: state.activeSpaceId }).catch(() => {});
-  }
-}, 30_000);
-// Other devices change the Space too (cards, issues, channels, who is at the table). Pull the
-// Space detail every 10 s while the Space is open and repaint only when something changed. Skipped
-// while a dialog is open or a field in the page has focus, so nothing being typed is repainted.
+// W3 perf: presence is the Rust sync engine's job (space_sync.rs heartbeats every set-up Space
+// in its one "what changed" call), so the window no longer posts its own heartbeat every 30 s;
+// loadSpaceDetail still sends one when a Space opens. The window reports how it is used (active,
+// visible, hidden) and which Spaces it shows, which sets the engine's cadence (sync-watch.js).
+const syncWatch = createSyncWatch({ invoke, canInvoke, watch: () => watchList(state.activeSpaceId, state.spacesList || []) });
+syncWatch.install();
+// Other devices change the Space too (cards, issues, channels, who is at the table). Every
+// 2.5 s the window compares the engine's local numbers for the open Space (no relay request)
+// and reads the detail only when they moved; a relay without the sync route is read every 20 s
+// (was 10 s). Repaints only when something changed. Skipped while a dialog is open or a field in
+// the page has focus, so nothing being typed is repainted.
 let spacePollBusy = false;
+const spaceGate = createGate({ pick: (s) => `${s.rev}:${s.presence}:${s.missing}`, legacyMs: LEGACY_DETAIL_MS });
 const spaceSignature = (d) => JSON.stringify({ ...d, devices: (d?.devices || []).map(({ lastSeen, ...x }) => x) });
 setInterval(async () => {
   const spaceId = state.activeSpaceId;
@@ -879,7 +923,14 @@ setInterval(async () => {
   if (el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable) && el.closest("#page, #drawer-slot")) return;
   spacePollBusy = true;
   try {
+    const sync = await syncWatch.current();
+    if (sync?.mode === "changes" && Boolean(sync.unreachable) !== Boolean(state.relayUnreachable)) {
+      state.relayUnreachable = Boolean(sync.unreachable);
+      paint();
+    }
+    if (!spaceGate.due(sync, spaceId, spaceId)) return;
     const next = await invoke("desktop.spaceDetail", { spaceId });
+    spaceGate.mark(sync, spaceId, spaceId);
     if (state.relayUnreachable) { state.relayUnreachable = false; paint(); }
     if (state.activeSpaceId !== spaceId || !state.spaceDetail) return;
     if (spaceSignature(next) === spaceSignature(state.spaceDetail)) return;
@@ -889,6 +940,7 @@ setInterval(async () => {
   } catch (err) {
     // No toast from a background poll; the sidebar footer says "Relay unreachable" instead of
     // "Relay connected" until the relay answers again.
+    spaceGate.fail(spaceId);
     if (/Can't reach the Cloud Relay/.test(detailError(err)) && !state.relayUnreachable) {
       state.relayUnreachable = true;
       paint();
@@ -896,7 +948,7 @@ setInterval(async () => {
   } finally {
     spacePollBusy = false;
   }
-}, 10_000);
+}, LOCAL_CHECK_MS);
 // Models and efforts each provider offers, fetched once from its CLI (retryable on error).
 const catalogLoads = new Map();
 function loadCatalog(provider, { retry = false } = {}) {
@@ -1666,6 +1718,10 @@ async function act(button) {
     state.replyTargets.delete(id);
     paint();
     $("message")?.focus();
+    return;
+  }
+  if (action === "thread-earlier") {
+    await loadEarlierThread();
     return;
   }
   if (action === "jump-question") {
@@ -2861,10 +2917,10 @@ document.addEventListener("submit", (e) => {
 // R8: Needs you selection / tabs, A / D keys, session tabs and the Home / Sessions "…" menus.
 installNeeds({ state, paint: () => paint() });
 // R7: Members drawer in the shell's right slot for joined Space #channels.
-membersUi = installMembers({ state, paint: () => paint(), invoke, patch, openDialog, closeModal, announce });
+membersUi = installMembers({ state, paint: () => paint(), invoke, patch, openDialog, closeModal, announce, syncWatch });
 // W2: channel settings, message edit / delete / pin, links and jumps (channels.js).
 channelsUi = installChannels({
-  state, invoke, copy, announce,
+  state, invoke, copy, announce, syncWatch,
   paint: () => paint(),
   paintThread: () => paintThread(false),
   openDialog, closeModal,
@@ -3278,7 +3334,7 @@ installTaskMenu({
 connectSidebarKeys(document.querySelector("#app-shell > .rail"));
 startAsciiMotion();
 // W2 notifications: OS notifications, dock / taskbar badge, unread state (ui/notify.js).
-notifier = installNotify({ state, invoke, paint, paintThread: () => paintThread(false), announce, refresh, openTask, openSession, navigate, openSpace, loadSpaceDetail, saveView });
+notifier = installNotify({ state, invoke, paint, paintThread: () => paintThread(false), announce, refresh, openTask, openSession, navigate, openSpace, loadSpaceDetail, saveView, syncWatch });
 const workbench=connectWorkbench(state,{invoke,patch,paint,refresh,navigate,openTask,openSession,saveView,announce,locked,showError,refreshShortcuts:shortcuts.refresh});
 document.addEventListener("visibilitychange", () => {
   document.documentElement.toggleAttribute("data-sleep", document.hidden);

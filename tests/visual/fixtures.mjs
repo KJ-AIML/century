@@ -374,6 +374,8 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       },
       'desktop.spaceIssueAssign': (p) => { const i = DETAIL.issues.find((x) => x.id === p.issueId); i.assignee = p.assignee; return { issue: i, delivered: p.agentId ? { channel: 'general' } : null }; },
       'desktop.spaceHeartbeat': () => ({ ok: true }),
+      'desktop.spaceActivity': () => ({ mode: 'legacy', spaces: {} }),
+      'desktop.spaceSyncState': () => ({ mode: 'legacy', activity: 'visible', unreachable: false, spaces: {} }),
       'desktop.spaceSyncResources': () => (RES_MODE ? SYNC : { localWsPath: '${ws.path}', syncedCount: 2, files: [], unchanged: [], conflicts: [], skipped: [] }),
       'desktop.spaceSyncConflict': (p) => (RES_MODE === 'conflict-fail' ? Promise.reject('Relay unreachable (timed out after 10 s).') : CONFLICTS[p.relPath] ? { relPath: p.relPath, ...CONFLICTS[p.relPath] } : Promise.reject('This file is not on this device or in the Space.')),
       'desktop.spaceSyncResolve': (p) => (RES_MODE === 'resolve-fail' ? Promise.reject('Files must be inside docs/, rules/ or share-resources/.') : { relPath: p.relPath, keep: p.keep, file: { relPath: p.relPath, version: 7 } }),

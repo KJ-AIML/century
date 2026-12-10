@@ -75,3 +75,26 @@ assert.match(html, /<span class="conv-waiting">Waiting on you · 2m ago<\/span>/
 html = threadRows(base({thread: [{...thread[2], inputAnswerId: "x"}]}), card);
 assert.doesNotMatch(html, /data-waiting|Waiting on you/, "An answered question no longer waits on you");
 console.log("conversation ok");
+
+// W3 perf: long conversations load their newest page; "Load earlier messages" sits above it.
+{
+  const { THREAD_PAGE, threadPage, windowFor } = await import("../ui/thread-window.js");
+  const rows = Array.from({length: 450}, (_, i) => ({id: "p" + i, seq: i + 1}));
+  assert.equal(THREAD_PAGE, 200);
+  let page = threadPage(rows.slice(-201), 200);
+  assert.equal(page.more, true);
+  assert.deepEqual([page.thread.length, page.thread[0].id, page.thread.at(-1).id], [200, "p250", "p449"]);
+  page = threadPage(rows.slice(0, 120), 200);
+  assert.deepEqual([page.more, page.thread.length], [false, 120], "a short thread is shown whole");
+  page = threadPage(rows, 200);
+  assert.equal(page.thread[0].id, "p250", "an older backend that ignores limit still shows one page");
+  assert.equal(windowFor(rows, "p449", 200), 200, "a recent post is already in the window");
+  assert.equal(windowFor(rows, "p100", 200), 400, "an old post widens the window by whole pages");
+  assert.ok(threadPage(rows, windowFor(rows, "p100", 200)).thread.some((m) => m.id === "p100"));
+  assert.equal(windowFor(rows, "nope", 200), 200);
+  const one = [{id: "m1", seq: 1, taskId: "t", author: "You", sessionId: null, kind: "note", body: "Hello", createdAt: now}];
+  const more = threadRows(base({thread: one, threadMore: true}), card);
+  assert.match(more, /^<div class="thread-earlier"><button type="button" class="button compact" data-act="thread-earlier"/);
+  assert.doesNotMatch(threadRows(base({thread: one}), card), /thread-earlier/);
+}
+console.log("thread window: ok");

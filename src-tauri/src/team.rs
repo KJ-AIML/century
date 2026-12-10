@@ -1,6 +1,5 @@
 use crate::store::Store;
 use serde_json::{json, Value};
-use std::collections::HashSet;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -9,7 +8,6 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex, OnceLock,
 };
-use std::time::Duration;
 use uuid::Uuid;
 
 const INVITE_CODE_PREFIX: &str = "century1:";
@@ -18,9 +16,9 @@ pub(crate) struct Team {
     store: Store,
     db: PathBuf,
     stopping: AtomicBool,
-    syncing: Mutex<HashSet<(String, String)>>,
     enrollment: Mutex<()>,
     node: OnceLock<PathBuf>,
+    sync: crate::space_sync::Engine,
 }
 
 impl Team {
@@ -29,37 +27,24 @@ impl Team {
             store,
             db,
             stopping: AtomicBool::new(false),
-            syncing: Mutex::default(),
             enrollment: Mutex::default(),
             node: OnceLock::new(),
+            sync: crate::space_sync::Engine::default(),
         });
+        // W3 perf: one loop for Space presence, "what changed" and room syncs (space_sync.rs).
+        // It runs from the app itself (not from whichever view is open), so a device on Local,
+        // or with its window hidden, still heartbeats its Spaces (QA play O2).
         let background = team.clone();
-        // Space presence: one heartbeat per set-up Space every 28 s from the app itself (not
-        // from whichever view is open), on its own thread so a slow relay never delays room sync.
-        let presence = team.clone();
-        std::thread::spawn(move || {
-            while !presence.stopping.load(Ordering::Acquire) {
-                crate::spaces::heartbeat_all(&presence);
-                for _ in 0..28 {
-                    if presence.stopping.load(Ordering::Acquire) {
-                        return;
-                    }
-                    std::thread::sleep(Duration::from_secs(1));
-                }
-            }
-        });
-        std::thread::spawn(move || {
-            while !background.stopping.load(Ordering::Acquire) {
-                if let Ok(Value::Array(links)) = background.store.team("team-bindings", &json!({}))
-                {
-                    for link in links {
-                        background.schedule(link);
-                    }
-                }
-                std::thread::sleep(Duration::from_secs(4));
-            }
-        });
+        std::thread::spawn(move || crate::space_sync::run(background));
         team
+    }
+
+    pub(crate) fn sync_engine(&self) -> &crate::space_sync::Engine {
+        &self.sync
+    }
+
+    pub(crate) fn is_stopping(&self) -> bool {
+        self.stopping.load(Ordering::Acquire)
     }
 
     /// A Team for one call from the `century-board` CLI: relay access, no background room sync.
@@ -68,14 +53,15 @@ impl Team {
             store,
             db,
             stopping: AtomicBool::new(true),
-            syncing: Mutex::default(),
             enrollment: Mutex::default(),
             node: OnceLock::new(),
+            sync: crate::space_sync::Engine::default(),
         }
     }
 
     pub(crate) fn stop(&self) {
         self.stopping.store(true, Ordering::Release);
+        self.sync.kick();
     }
 
     pub(crate) fn store(&self) -> &Store {
@@ -108,29 +94,6 @@ impl Team {
                 "body": body,
             }),
         )
-    }
-
-    fn schedule(self: &Arc<Self>, link: Value) {
-        let key = (
-            link["taskId"].as_str().unwrap_or_default().to_owned(),
-            link["sessionId"].as_str().unwrap_or_default().to_owned(),
-        );
-        if !self.syncing.lock().is_ok_and(|mut s| s.insert(key.clone())) {
-            return;
-        }
-        let team = self.clone();
-        std::thread::spawn(move || {
-            if let Err(error) = team.sync(&link) {
-                // Keep the failure attached to the local membership across reconnects.
-                let _ = team.store.team(
-                    "team-error",
-                    &json!({"taskId":key.0,"sessionId":key.1,"error":error}),
-                );
-            }
-            if let Ok(mut active) = team.syncing.lock() {
-                active.remove(&key);
-            }
-        });
     }
 
     pub(crate) fn invite(&self, p: &Value) -> Result<Value, String> {
@@ -195,6 +158,8 @@ impl Team {
             health = self.bridge("relay-check", &json!({"url": raw_url, "secret": secret}))?;
         }
         let saved = self.store.team("relay-config-set", p)?;
+        // A new or changed relay is probed (sync route or not) on the next loop turn.
+        self.sync.relay_changed();
         Ok(json!({
             "url": saved["url"],
             "hasSecret": saved["hasSecret"],
@@ -445,6 +410,12 @@ impl Team {
     }
 
     fn sync(&self, link: &Value) -> Result<(), String> {
+        self.sync_page(link).map(|_| ())
+    }
+
+    /// One room page for one binding: sends its outbox and imports what came back. The page
+    /// says `more` when the room has newer messages than one page holds.
+    pub(crate) fn sync_page(&self, link: &Value) -> Result<Value, String> {
         let path = link["path"]
             .as_str()
             .ok_or("Missing invitation location.")?;
@@ -454,8 +425,12 @@ impl Team {
         }
         binding["invite"] = read_invite(Path::new(path))?;
         self.store.team("team-check-invite", &binding)?;
-        self.bridge("sync", &binding)?;
-        Ok(())
+        self.bridge("sync", &binding)
+    }
+
+    /// A bridge call that needs no board executable (the public relay `/health`).
+    pub(crate) fn bridge_public(&self, op: &str, binding: &Value) -> Result<Value, String> {
+        self.bridge(op, binding)
     }
 
     fn bridge(&self, op: &str, binding: &Value) -> Result<Value, String> {

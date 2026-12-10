@@ -8,6 +8,10 @@ import { join } from "node:path";
 import { sleep, targetDir, waitFor } from "./lib.mjs";
 import { channelFlows } from "./channel-flows.mjs";
 
+// W3 perf: cross-device latency bounds for a chat post (sync engine cadence, space_sync.rs).
+const HOT_MS = 92_000;
+const MAX_VISIBLE_LATENCY_MS = 22_000;
+const MAX_ACTIVE_LATENCY_MS = 10_000;
 const DEFAULT_DESCRIPTION = "Cross-device AI agent Space with standardized workspace starter kit.";
 const boardBin = join(targetDir, "debug", process.platform === "win32" ? "century-board.exe" : "century-board");
 
@@ -181,6 +185,42 @@ export function flows({ relay, A, B, startExtra }) {
       const back = await waitFor("B's reply on A", async () =>
         (await thread(A, s.gA)).find((m) => m.body === "B here, pulling now."));
       assert.equal(back.author, `You · ${B.name}`);
+    }],
+
+    ["perf (W3): one sync call per tick, and a post reaches the other device within the cadence", async () => {
+      // Both devices talk to this relay through the sync route (POST /v1/spaces/sync).
+      for (const dev of [A, B]) {
+        const st = await waitFor(`${dev.name} on the sync route`, async () => {
+          const now = await dev.invoke("desktop.spaceSyncState");
+          return now.mode === "changes" && now.spaces[s.spaceId]?.rev > 0 && now;
+        }, { timeout: 20_000 });
+        assert.ok(st.requests.health >= 1, JSON.stringify(st));
+      }
+      const probe = async (label) => {
+        const body = `latency probe ${label} ${Date.now()}`;
+        const t0 = Date.now();
+        await A.invoke("message.post", { taskId: s.gA, body, kind: "note" });
+        await waitFor(`probe ${label} on B`, async () => (await thread(B, s.gB)).find((m) => m.body === body), { timeout: 40_000, every: 100 });
+        return Date.now() - t0;
+      };
+      // Visible window (or no window at all): 15 s cadence (+5 % jitter) + 2 s outbox check + reads.
+      await sleep(HOT_MS); // let the fast "conversation" cadence from the earlier chat steps lapse
+      const visible = [await probe("visible")];
+      // An active window ticks every 5 s.
+      await B.invoke("desktop.spaceActivity", { state: "active" });
+      const active = [await probe("active-1"), await probe("active-2")];
+      await B.invoke("desktop.spaceActivity", { state: "visible" });
+      console.log(`    cross-device latency: visible ${visible.join(", ")} ms; active ${active.join(", ")} ms`);
+      assert.ok(Math.max(...visible) <= MAX_VISIBLE_LATENCY_MS, `visible: ${visible}`);
+      assert.ok(Math.max(...active) <= MAX_ACTIVE_LATENCY_MS, `active: ${active}`);
+      // A hidden window slows the tick down (unless a conversation is moving).
+      const hidden = await B.invoke("desktop.spaceActivity", { state: "hidden" });
+      assert.equal(hidden.activity, "hidden");
+      assert.ok([5_000, 55_000].includes(hidden.everyMs), JSON.stringify(hidden));
+      await B.invoke("desktop.spaceActivity", { state: "visible" });
+      const counts = (await B.invoke("desktop.spaceSyncState")).requests;
+      console.log(`    B relay requests so far: ${JSON.stringify(counts)}`);
+      assert.ok(!counts.presence, "no per-Space heartbeat posts against a W3 relay");
     }],
 
     ["search: a message posted on B is found by ⌘K search on A (English and Thai)", async () => {

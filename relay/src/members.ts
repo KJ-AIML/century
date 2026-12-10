@@ -145,7 +145,9 @@ export function buildChannelMembers(
         // The heartbeat is the device's own view, so it wins over the room row.
         status: normalizeStatus(a.status || room?.status),
         inChannel: Boolean(room),
-        lastSeen: room ? Math.max(room.lastSeen, 0) : d.lastSeen,
+        // W3: rooms sync only when they change, so a channel agent the device still
+        // heartbeats is as fresh as that heartbeat.
+        lastSeen: room ? Math.max(room.lastSeen, d.lastSeen, 0) : d.lastSeen,
       });
     }
     devices.set(d.deviceId, device);
@@ -201,10 +203,14 @@ export function removalVerdict(
   member: { deviceId: string; lastSeen: number; removed: boolean } | null,
   callerDeviceId: string,
   now: number,
+  deviceSeen: Record<string, number> = {},
 ): RemovalVerdict {
   if (!member || member.removed) return "absent";
   if (callerDeviceId && member.deviceId === callerDeviceId) return "remove";
-  return member.lastSeen > now - MEMBER_LIVE_WINDOW_MS ? "live" : "remove";
+  // W3: a device that heartbeats the Space keeps its agents live even when their room has
+  // not synced lately (rooms sync only when something changes).
+  const seen = Math.max(member.lastSeen, Number(deviceSeen[member.deviceId]) || 0);
+  return seen > now - MEMBER_LIVE_WINDOW_MS ? "live" : "remove";
 }
 
 /** Drops one agent from a stored heartbeat agent list (bad JSON counts as empty). */

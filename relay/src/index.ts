@@ -250,15 +250,62 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       if (!messageColumns.includes("device_id")) {
         this.ctx.storage.sql.exec("ALTER TABLE messages ADD COLUMN device_id TEXT");
       }
+      // W3 perf: a Space channel room reports changes to its tenant's SpaceHub (hub_key), so
+      // devices learn about new messages from one sync call instead of polling every room.
+      // `rev` moves when the member list changes.
       // W3: a deleted channel closes its room; members already in it are refused from then on.
       const metaColumns = this.ctx.storage.sql
         .exec("PRAGMA table_info(room_meta)")
         .toArray()
         .map((row) => String(row.name));
+      if (!metaColumns.includes("hub_key")) {
+        this.ctx.storage.sql.exec("ALTER TABLE room_meta ADD COLUMN hub_key TEXT");
+      }
+      if (!metaColumns.includes("rev")) {
+        this.ctx.storage.sql.exec("ALTER TABLE room_meta ADD COLUMN rev INTEGER NOT NULL DEFAULT 0");
+      }
       if (!metaColumns.includes("closed_at")) {
         this.ctx.storage.sql.exec("ALTER TABLE room_meta ADD COLUMN closed_at INTEGER");
       }
     });
+  }
+
+  /** Last message seq and member rev of this room. */
+  private roomState(): { roomId: string; seq: number; rev: number; hubKey: string } {
+    const meta = this.ctx.storage.sql
+      .exec("SELECT room_id, hub_key, rev FROM room_meta WHERE slot = 1")
+      .toArray()[0];
+    const seq = this.ctx.storage.sql.exec("SELECT coalesce(max(seq), 0) AS seq FROM messages").toArray()[0];
+    return {
+      roomId: meta ? String(meta.room_id) : "",
+      seq: Number(seq?.seq || 0),
+      rev: Number(meta?.rev || 0),
+      hubKey: meta?.hub_key ? String(meta.hub_key) : "",
+    };
+  }
+
+  private bumpMembers(): void {
+    this.ctx.storage.sql.exec("UPDATE room_meta SET rev = rev + 1 WHERE slot = 1");
+  }
+
+  /** Tells the linked SpaceHub (if any) the room's state. Never fails the caller. */
+  private async notifyHub(): Promise<void> {
+    const state = this.roomState();
+    if (!state.hubKey || !state.roomId) return;
+    try {
+      await this.env.SPACE_HUB.getByName(state.hubKey).roomChanged(state.roomId, state.seq, state.rev);
+    } catch (err) {
+      console.error("century-relay room -> hub notify failed:", err);
+    }
+  }
+
+  /** The Worker links a Space channel room to its tenant hub once; answers the room state. */
+  async linkHub(hubKey: string): Promise<{ seq: number; rev: number; linked: boolean }> {
+    const meta = this.ctx.storage.sql.exec("SELECT 1 FROM room_meta WHERE slot = 1").toArray();
+    if (!meta.length) return { seq: 0, rev: 0, linked: false };
+    this.ctx.storage.sql.exec("UPDATE room_meta SET hub_key = ? WHERE slot = 1", clipped(hubKey, 64));
+    const state = this.roomState();
+    return { seq: state.seq, rev: state.rev, linked: true };
   }
 
   /** Who posted one message (for edit / delete ownership) and a short excerpt (for pins). */
@@ -403,7 +450,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
     adminTokenHash: string,
     sessionId: string,
   ): Promise<RpcResult> {
-    return this.ctx.storage.transactionSync(() => {
+    const result: RpcResult = this.ctx.storage.transactionSync(() => {
       const meta = this.ctx.storage.sql
         .exec("SELECT admin_token_hash FROM room_meta WHERE slot = 1")
         .toArray()[0];
@@ -421,8 +468,11 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
         "DELETE FROM grants WHERE session_id = ?",
         sessionId,
       );
+      this.bumpMembers();
       return { status: 200, bodyJson: JSON.stringify({ ok: true }) };
     });
+    if (result.status === 200) await this.notifyHub();
+    return result;
   }
 
   /**
@@ -434,8 +484,9 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
     adminTokenHash: string,
     sessionId: string,
     callerDeviceId: string,
+    deviceSeen: Record<string, number> = {},
   ): Promise<RpcResult> {
-    return this.ctx.storage.transactionSync(() => {
+    const result: RpcResult = this.ctx.storage.transactionSync(() => {
       const meta = this.ctx.storage.sql
         .exec("SELECT admin_token_hash FROM room_meta WHERE slot = 1")
         .toArray()[0];
@@ -458,6 +509,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
           : null,
         callerDeviceId,
         Date.now(),
+        deviceSeen,
       );
       if (verdict === "live") {
         return {
@@ -473,16 +525,22 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       }
       this.ctx.storage.sql.exec("UPDATE members SET removed = 1 WHERE id = ?", sessionId);
       this.ctx.storage.sql.exec("DELETE FROM grants WHERE session_id = ?", sessionId);
+      this.bumpMembers();
       return { status: 200, bodyJson: JSON.stringify({ ok: true, removed: true }) };
     });
+    if (result.status === 200) await this.notifyHub();
+    return result;
   }
 
   async handleCard(tokenHash: string, payloadJson: string): Promise<RpcResult> {
     try {
       const payload = parseJsonObject(payloadJson);
-      return this.ctx.storage.transactionSync(() =>
+      this.changed = false;
+      const result = this.ctx.storage.transactionSync(() =>
         this.handleCardTx(tokenHash, payload),
       );
+      if (this.changed) await this.notifyHub();
+      return result;
     } catch (err) {
       if (err instanceof HttpError) {
         return {
@@ -498,6 +556,9 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       };
     }
   }
+
+  /** Set inside a card transaction when a post landed or the member list changed. */
+  private changed = false;
 
   private handleCardTx(
     tokenHash: string,
@@ -612,6 +673,8 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
         liveAfter,
         tokenHash,
       );
+      this.bumpMembers();
+      this.changed = true;
     }
 
     // Refresh presence, status, and display metadata on every authenticated call.
@@ -713,6 +776,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       );
       acked.push(postId);
     }
+    if (acked.length) this.changed = true;
 
     const msgRows = this.ctx.storage.sql
       .exec(
@@ -914,6 +978,8 @@ export default {
           service: "century-relay",
           version: 2,
           spaces: true,
+          // W3 perf: POST /v1/spaces/sync (one cursor call per device tick) exists.
+          changes: 1,
           configured: Boolean(env.RELAY_SECRET && env.RELAY_SECRET.trim()),
         });
       }
@@ -958,6 +1024,24 @@ export default {
             }
           }
           return rawJsonResponse(res.bodyJson, res.status);
+        }
+
+        // W3 perf: what changed in each Space since the device's cursor, plus its heartbeat.
+        if (path === "/v1/spaces/sync" && request.method === "POST") {
+          const raw = await readRawBody(request);
+          const res = await hub.syncChanges(raw);
+          if (res.status === 200 && res.toLink?.length && "spaces" in res.body) {
+            const linked: Array<{ roomId: string; seq: number; rev: number }> = [];
+            for (const { spaceId: sid, roomId } of res.toLink.slice(0, 16)) {
+              const state = await env.CENTURY_ROOM.getByName(roomId).linkHub(tenantKey);
+              if (!state.linked) continue;
+              linked.push({ roomId, seq: state.seq, rev: state.rev });
+              const entry = res.body.spaces[sid];
+              if (entry) entry.rooms[roomId] = [state.seq, state.rev];
+            }
+            if (linked.length) await hub.noteRooms(linked);
+          }
+          return jsonResponse(res.body, res.status);
         }
 
         const spaceMatch = /^\/v1\/spaces\/([^/]+)(?:\/(.*))?$/.exec(path);
@@ -1140,10 +1224,19 @@ export default {
             return rawJsonResponse(adminRes.bodyJson, adminRes.status);
           }
           const adminHash = await sha256Hex(adminRes.adminToken);
+          // Devices that heartbeat the Space keep their agents live (W3: rooms sync on change).
+          const source = await hub.getChannelMembersSource(spaceId, channelId);
+          const deviceSeen: Record<string, number> = {};
+          for (const d of source.devices ?? []) {
+            if (hubDeviceFromRow(d).agents.some((a) => (a as { id?: unknown })?.id === sessionId)) {
+              deviceSeen[d.deviceId] = d.lastSeen;
+            }
+          }
           const result = await env.CENTURY_ROOM.getByName(adminRes.roomId).removeChannelMember(
             adminHash,
             sessionId,
             callerDeviceId,
+            deviceSeen,
           );
           if (result.status === 200) {
             await hub.forgetOfflineAgent(spaceId, sessionId);
