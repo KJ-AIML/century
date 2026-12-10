@@ -158,6 +158,8 @@ impl Team {
             health = self.bridge("relay-check", &json!({"url": raw_url, "secret": secret}))?;
         }
         let saved = self.store.team("relay-config-set", p)?;
+        // A new or changed relay is probed (sync route or not) on the next loop turn.
+        self.sync.relay_changed();
         Ok(json!({
             "url": saved["url"],
             "hasSecret": saved["hasSecret"],

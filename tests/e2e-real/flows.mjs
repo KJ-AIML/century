@@ -190,9 +190,11 @@ export function flows({ relay, A, B, startExtra }) {
     ["perf (W3): one sync call per tick, and a post reaches the other device within the cadence", async () => {
       // Both devices talk to this relay through the sync route (POST /v1/spaces/sync).
       for (const dev of [A, B]) {
-        const st = await dev.invoke("desktop.spaceSyncState");
-        assert.equal(st.mode, "changes", JSON.stringify(st));
-        assert.ok(st.spaces[s.spaceId]?.rev > 0, JSON.stringify(st));
+        const st = await waitFor(`${dev.name} on the sync route`, async () => {
+          const now = await dev.invoke("desktop.spaceSyncState");
+          return now.mode === "changes" && now.spaces[s.spaceId]?.rev > 0 && now;
+        }, { timeout: 20_000 });
+        assert.ok(st.requests.health >= 1, JSON.stringify(st));
       }
       const probe = async (label) => {
         const body = `latency probe ${label} ${Date.now()}`;

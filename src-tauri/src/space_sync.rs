@@ -218,6 +218,16 @@ impl Engine {
         self.state()
     }
 
+    /// The relay URL or secret changed: forget what the old one could do and probe again now.
+    pub(crate) fn relay_changed(&self) {
+        let mut inner = self.lock();
+        inner.mode = Mode::Unknown;
+        inner.probed_at = None;
+        inner.kick = true;
+        drop(inner);
+        self.wake.notify_all();
+    }
+
     /// Reads the relay on the next loop turn (a local post, a new channel, a Space opened).
     pub(crate) fn kick(&self) {
         self.lock().kick = true;
@@ -721,5 +731,9 @@ mod tests {
         assert_eq!(engine.state()["everyMs"], 15_000);
         engine.lock().hot_until = Some(Instant::now() + HOT_FOR);
         assert_eq!(engine.state()["everyMs"], 5_000);
+        engine.lock().kick = false;
+        engine.relay_changed();
+        assert_eq!(engine.state()["mode"], "unknown", "a new relay is probed again");
+        assert!(engine.lock().kick && engine.lock().probed_at.is_none());
     }
 }
