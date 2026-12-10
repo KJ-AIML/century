@@ -265,3 +265,31 @@ fn a_retired_proxy_comes_back_when_a_room_lists_it_again() {
     assert!(listed(&store, "remote"));
     assert_eq!(members_on(&store, &task), vec!["remote".to_owned()]);
 }
+
+#[test]
+fn thread_pages_return_the_newest_posts_oldest_first() {
+    let (dir, store) = fresh();
+    let ws = workspace(&store, dir.path(), "Paging Lab");
+    let task = store
+        .apply("task.create", json!({"workspaceId": ws["id"], "title": "Long channel"}))
+        .unwrap();
+    for n in 0..30 {
+        store
+            .apply("message.post", json!({"taskId": task["id"], "body": format!("Post {n}")}))
+            .unwrap();
+    }
+    let bodies = |v: Value| v.as_array().unwrap().iter().map(|m| field(m, "body").to_owned()).collect::<Vec<_>>();
+    let seqs = |v: &Value| v.as_array().unwrap().iter().map(|m| m["seq"].as_i64().unwrap()).collect::<Vec<_>>();
+    let full = store.apply("task.thread", json!({"taskId": task["id"]})).unwrap();
+    assert_eq!(full.as_array().unwrap().len(), 30, "no paging arguments: the whole thread");
+    let page = store.apply("task.thread", json!({"taskId": task["id"], "limit": 10})).unwrap();
+    assert_eq!(bodies(page.clone()), (20..30).map(|n| format!("Post {n}")).collect::<Vec<_>>());
+    let first = seqs(&page)[0];
+    let earlier = store
+        .apply("task.thread", json!({"taskId": task["id"], "limit": 10, "beforeSeq": first}))
+        .unwrap();
+    assert_eq!(bodies(earlier), (10..20).map(|n| format!("Post {n}")).collect::<Vec<_>>());
+    let rest = store.apply("task.thread", json!({"taskId": task["id"], "beforeSeq": first})).unwrap();
+    assert_eq!(rest.as_array().unwrap().len(), 20, "beforeSeq alone: everything older");
+    assert_eq!(seqs(&full)[20..], seqs(&page)[..]);
+}

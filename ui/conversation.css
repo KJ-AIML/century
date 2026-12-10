@@ -228,6 +228,9 @@
   padding: 4px 0 4px;
 }
 #thread > .empty { margin: 32px var(--conv-pad, 16px); }
+/* W3 perf: long conversations load their newest page; older posts load on request. */
+#thread .thread-earlier { display: flex; justify-content: center; margin: 8px 16px 4px; }
+#thread .thread-earlier .button { gap: 6px; color: var(--fg-muted); }
 #thread .chat-day {
   display: flex;
   align-items: center;

@@ -16,6 +16,7 @@ mod usage_import;
 mod projects;
 mod reader;
 mod read_marks;
+mod presence;
 mod room;
 mod search;
 mod team_mirror;
@@ -272,12 +273,26 @@ impl Store {
             "task.thread" => {
                 let id = required(p, "taskId", 160)?;
                 by_id(&tx, TASKS, id)?;
-                Value::Array(query(
-                    &tx,
-                    handoff::THREAD_MESSAGES,
-                    "WHERE m.task_id=?1 ORDER BY m.seq",
-                    [id],
-                )?)
+                // Optional paging (long channels): `limit` newest posts, older than `beforeSeq`.
+                // Without either the whole thread comes back, oldest first, as before.
+                let limit = p.get("limit").and_then(Value::as_i64);
+                let before = p.get("beforeSeq").and_then(Value::as_i64);
+                if limit.is_none() && before.is_none() {
+                    Value::Array(query(
+                        &tx,
+                        handoff::THREAD_MESSAGES,
+                        "WHERE m.task_id=?1 ORDER BY m.seq",
+                        [id],
+                    )?)
+                } else {
+                    Value::Array(query(
+                        &tx,
+                        handoff::THREAD_MESSAGES,
+                        "WHERE m.seq IN (SELECT seq FROM messages WHERE task_id=?1 AND seq<?2
+                            ORDER BY seq DESC LIMIT ?3) ORDER BY m.seq",
+                        params![id, before.unwrap_or(i64::MAX), limit.map_or(-1, |n| n.clamp(1, 10_000))],
+                    )?)
+                }
             }
             "task.context" => Value::String(context(&tx, required(p, "taskId", 160)?)?),
             "handoff.prepare" => handoff::prepare(&tx, p)?,

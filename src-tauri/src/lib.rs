@@ -5,6 +5,7 @@ pub mod space_channels;
 mod space_channel_admin;
 mod space_members;
 mod spaces;
+mod space_sync;
 pub mod space_work;
 mod team;
 pub mod paths;
