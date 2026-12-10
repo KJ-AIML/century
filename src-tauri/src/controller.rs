@@ -232,6 +232,9 @@ impl Controller {
                 return self.store.apply(op, p)
             }
             "task.members" => return self.store.apply(op, pick(&p, &["taskId"])),
+            // W2 notifications: per-device read marks; reading never wakes the board worker.
+            "unread.counts" => return self.store.apply(op, pick(&p, &["names", "taskIds"])),
+            "unread.mark" => return self.store.apply(op, pick(&p, &["taskId", "seq"])),
             "session.inbox" => return self.store.apply(op, pick(&p, &["sessionId", "after"])),
             "session.connection" => {
                 self.store.require_local_agent(field(&p,"sessionId")?)?;

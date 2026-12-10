@@ -10,6 +10,7 @@ mod session_admin;
 mod insights;
 mod usage_import;
 mod space_members;
+mod read_marks;
 mod space_channels;
 mod search;
 mod space_rebind;
