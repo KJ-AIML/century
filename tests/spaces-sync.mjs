@@ -10,6 +10,7 @@ assert.equal(r.hold, false);
 r = syncSummary({ syncedCount: 4, localWsPath: "D:\\KJ\\ws", conflicts: ["docs/a.md", "share-resources/x.json", "rules/AGENTS.md", "docs/b.md"] });
 assert.equal(r.text, "Synced 4 shared files to D:\\KJ\\ws. Kept 4 files changed on this computer: rules/AGENTS.md, docs/a.md, share-resources/x.json and 1 more. Check rules/ first: every agent here follows it.");
 assert.equal(r.hold, true);
+assert.equal(r.review, 4); // R6: the notice offers Review (opens the conflict list)
 
 // No rules/ conflict: no rules warning. Skipped paths are reported.
 r = syncSummary({ syncedCount: 0, localWsPath: "/w", conflicts: ["docs/a.md"], skipped: [".git/config"] });
