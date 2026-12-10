@@ -240,7 +240,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '' }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -255,6 +255,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       localStorage.setItem('century-desk-view', ${JSON.stringify(JSON.stringify(view))});
       // R11: the Table intro shows on a true first run until dismissed; only the intro shots keep it.
       ${intro ? '' : "localStorage.setItem('century-first-run-intro', 'done');"}
+      ${chanMode ? "localStorage.setItem('century-muted-channels', JSON.stringify({ 'sp1:c-dev': true }));" : ''}
       ${lang ? `localStorage.setItem('century-settings-v1', ${JSON.stringify(JSON.stringify({ language: lang }))});` : ''}
     } catch {}
     const SNAP = ${JSON.stringify(((snap) => (termMode ? { ...snap, terminalSignals: termMode === 'attention' ? { t2: { state: 'attention' }, 'ws:ws1': { state: 'working' } } : {} } : snap))(rich && kind !== 'welcome' && kind !== 'welcome-relay' ? richSnapshot(snapshot(kind)) : snapshot(kind)))};
@@ -279,7 +280,37 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     const MOVE_MODE = ${JSON.stringify(moveMode)}, DETAIL_MODE = ${JSON.stringify(detailMode)};
     // detailMode 'ordered': a relay that stores the board order (boardOrder + a rank per card).
     if (DETAIL_MODE === 'ordered') { DETAIL.boardOrder = 1; DETAIL.boardCards.forEach((c, i) => { c.rank = DETAIL.boardCards.length - i; }); }
+    // Hand work to agents (agent-work.js), workMode 'linked': a relay with issue work links; #12 is
+    // in progress with its card done (ready to close), the Relay card came from #12.
+    const WORK_MODE = ${JSON.stringify(workMode)};
+    if (WORK_MODE) {
+      DETAIL.issueWork = 1;
+      const i1 = DETAIL.issues.find((i) => i.id === 'i1'), b5 = DETAIL.boardCards.find((c) => c.id === 'b5');
+      Object.assign(i1, { status: 'in_progress', cardId: 'b5' });
+      Object.assign(b5, { title: i1.title, body: 'From issue #12\\n\\nKeep the Ctrl K hint clear of the caption buttons.', issueId: 'i1', assignee: 'Molt' });
+      DETAIL.issues.forEach((i) => { if (!i.cardId) i.cardId = ''; });
+      DETAIL.boardCards.forEach((c) => { if (!c.issueId) c.issueId = ''; });
+    }
+    const AGENTS = { thisDevice: 'KJ-MBP', source: 'relay', devices: [{ deviceName: 'KJ-MBP', isThisDevice: true, online: true }, { deviceName: 'KJ-WIN', isThisDevice: false, online: true }], agents: [
+      { id: 's1', name: 'Jackal', provider: 'Codex', device: 'KJ-MBP', isThisDevice: true, online: true, reachable: true },
+      { id: 'b3', name: 'Molt', provider: 'Claude', device: 'KJ-WIN', isThisDevice: false, online: true, reachable: true },
+      { id: 'b4', name: 'Loki', provider: 'Claude', device: 'KJ-WIN', isThisDevice: false, online: true, reachable: false },
+    ] };
     const IX = ${JSON.stringify(ix)}, INSIGHTS = ${JSON.stringify(insights)};
+    // W2 channel management: chanMode '' (an older relay, nothing new shows), 'on' (edits, a
+    // deleted post, two pins, an archived channel, #dev muted here), 'archived' (#general archived).
+    const CHAN_MODE = ${JSON.stringify(chanMode)};
+    if (CHAN_MODE) {
+      DETAIL.channelManage = 1;
+      DETAIL.channels.splice(2, 0, { id: 'c-old', name: 'launch-retro', kind: 'chat', category: 'TEXT CHANNELS', topic: 'Old launch notes', archived: true });
+      if (CHAN_MODE === 'archived') DETAIL.channels[0].archived = true;
+    }
+    const CHAN_META = { channelId: 'c-general', rev: 4, supported: true, meta: CHAN_MODE ? [
+      { messageId: 'm1', body: '@Molt can you check the Windows build of the Spaces rail at 1040 x 720?', editedAt: ${NOW} - 500000, deletedAt: null, pinnedAt: ${NOW} - 450000, pinnedBy: 'KJ', pinAuthor: 'You', pinExcerpt: '@Molt can you check the Windows build of the Spaces rail at 1040 x 720?', rev: 1 },
+      { messageId: 'm5', body: null, editedAt: null, deletedAt: null, pinnedAt: ${NOW} - 150000, pinnedBy: 'Molt', pinAuthor: 'Molt', pinExcerpt: 'Board cards: one component for Local and Space. The stage picker moves into the card menu.', rev: 2 },
+      { messageId: 'm4', body: null, editedAt: null, deletedAt: ${NOW} - 250000, pinnedAt: null, pinnedBy: '', pinAuthor: '', pinExcerpt: '', rev: 3 },
+    ] : [] };
+    const chanRow = (id) => CHAN_META.meta.find((m) => m.messageId === id) || (CHAN_META.meta.push({ messageId: id, body: null, editedAt: null, deletedAt: null, pinnedAt: null, pinnedBy: '', pinAuthor: '', pinExcerpt: '', rev: 0 }), CHAN_META.meta.at(-1));
     const MEMBERS = ${JSON.stringify(membersFixture(membersMode))}, MEMBERS_MODE = ${JSON.stringify(membersMode)};
     let membersCalls = 0;
     // Ranked rows (Local) also take \`before\` like the real task.move: absent = top of a new
@@ -310,7 +341,17 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'desktop.spaceList': () => LIST,
       'desktop.spaceDetail': () => (DETAIL_MODE === 'hang' ? new Promise(() => {}) : DETAIL_MODE === 'fail' ? Promise.reject('Relay unreachable (timed out after 10 s).') : DETAIL),
       'task.move': (p) => move(SNAP.tasks, p.taskId, p.stage, p.before),
-      'desktop.spaceBoardUpdate': (p) => move(DETAIL.boardCards, p.cardId, p.stage, p.before),
+      'desktop.spaceBoardUpdate': (p) => (p.stage === undefined && p.assignee !== undefined
+        ? (Object.assign(DETAIL.boardCards.find((c) => c.id === p.cardId) || {}, { assignee: p.assignee }), { ok: true })
+        : move(DETAIL.boardCards, p.cardId, p.stage, p.before)),
+      'desktop.spaceAgents': () => AGENTS,
+      'desktop.spaceIssueStart': (p) => {
+        const i = DETAIL.issues.find((x) => x.id === p.issueId);
+        const card = { id: 'b-' + i.id, title: i.title, body: 'From issue #' + i.number, stage: 'in_progress', assignee: i.assignee, issueId: i.id, updatedAt: Date.now() };
+        DETAIL.boardCards.unshift(card); i.cardId = card.id; if (i.status === 'open') i.status = DETAIL.issueWork ? 'in_progress' : 'investigating';
+        return { card, created: true, issue: i };
+      },
+      'desktop.spaceIssueAssign': (p) => { const i = DETAIL.issues.find((x) => x.id === p.issueId); i.assignee = p.assignee; return { issue: i, delivered: p.agentId ? { channel: 'general' } : null }; },
       'desktop.spaceHeartbeat': () => ({ ok: true }),
       'desktop.spaceSyncResources': () => (RES_MODE ? SYNC : { localWsPath: '${ws.path}', syncedCount: 2, files: [], unchanged: [], conflicts: [], skipped: [] }),
       'desktop.spaceSyncConflict': (p) => (RES_MODE === 'conflict-fail' ? Promise.reject('Relay unreachable (timed out after 10 s).') : CONFLICTS[p.relPath] ? { relPath: p.relPath, ...CONFLICTS[p.relPath] } : Promise.reject('This file is not on this device or in the Space.')),
@@ -329,6 +370,13 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       // R11 setup step 3: four tools ready, gh missing.
       'desktop.spaceCheckTools': () => ({ tools: [{ name: 'git', ok: true, version: 'git version 2.47.1' }, { name: 'node', ok: true, version: 'v22.11.0' }, { name: 'cargo', ok: true, version: 'cargo 1.83.0' }, { name: 'wrangler', ok: true, version: 'wrangler 3.95.0' }, { name: 'gh', ok: false, version: 'Not found on PATH' }] }),
       'task.thread': (p) => THREADS[p?.taskId] || [],
+      'desktop.spaceMessageMeta': () => (CHAN_MODE ? CHAN_META : { channelId: 'c-general', rev: 0, meta: [], supported: false }),
+      'desktop.spaceMessageEdit': (p) => { const r = chanRow(p.messageId); Object.assign(r, { body: p.body, editedAt: Date.now(), rev: ++CHAN_META.rev }); return { meta: r }; },
+      'desktop.spaceMessageDelete': (p) => { const r = chanRow(p.messageId); Object.assign(r, { body: null, deletedAt: Date.now(), pinnedAt: null, rev: ++CHAN_META.rev }); return { meta: r }; },
+      'desktop.spaceMessagePin': (p) => { const r = chanRow(p.messageId); Object.assign(r, { pinnedAt: p.pinned ? Date.now() : null, pinnedBy: p.by || 'KJ', rev: ++CHAN_META.rev }); return { meta: r }; },
+      'desktop.spaceChannelUpdate': (p) => { const c = DETAIL.channels.find((x) => x.id === p.channelId); if (p.name !== undefined) c.name = p.name.toLowerCase().replace(/[^a-z0-9_\u0e01-\u0e59]+/g, '-'); if (p.topic !== undefined) c.topic = p.topic; if (p.archived !== undefined) c.archived = p.archived; return { channel: c }; },
+      'desktop.spaceChannelOrder': (p) => { DETAIL.channels.sort((a, b) => p.ids.indexOf(a.id) - p.ids.indexOf(b.id)); return { ok: true, ids: p.ids }; },
+      'desktop.spaceChannelDelete': (p) => { DETAIL.channels = DETAIL.channels.filter((x) => x.id !== p.channelId); return { ok: true }; },
       // R10: insights '' (empty, every other view), 'local' (This Mac + live quotas) or 'project' (session windows + usage).
       'insights.local': () => (IX ? IX.local : {}), 'quotas.live': () => (IX ? IX.live : {}),
       'insights.read': () => (IX && INSIGHTS === 'project' ? IX.project : {}),

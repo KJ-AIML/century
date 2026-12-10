@@ -37,6 +37,7 @@ impl Store {
                 | "team-is-proxy"
                 | "space-local-get"
                 | "space-local-ids"
+                | "space-local-list"
                 | "space-device-info"
                 | "space-channel-roster"
         ) {
@@ -235,6 +236,22 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             )?;
             Ok(json!(true))
         }
+        // W2: bound channel cards follow a rename ("#{name} · {Space}"). Only titles that
+        // still look like a channel card ("#...") and changed are rewritten.
+        "space-channel-titles" => {
+            let space_id = required(p, "spaceId", 160)?;
+            let mut changed = 0;
+            for row in p["titles"].as_array().into_iter().flatten().take(200) {
+                let channel_id = required(row, "channelId", 160)?;
+                let title = required(row, "title", 400)?;
+                changed += db.execute(
+                    "UPDATE tasks SET title=?1 WHERE id=(SELECT local_task_id FROM local_space_channels
+                     WHERE space_id=?2 AND channel_id=?3) AND title<>?1 AND substr(title,1,1)='#'",
+                    params![title, space_id, channel_id],
+                )?;
+            }
+            Ok(json!({"changed": changed}))
+        }
         "space-secret-set" => {
             let space_id = required(p, "spaceId", 160)?;
             let key_name = required(p, "keyName", 120)?;
@@ -303,6 +320,13 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
                 "secretKeys": secrets.into_iter().map(|r| r["keyName"].clone()).collect::<Vec<_>>(),
             }))
         }
+        // Every Space this device is set up for (century-board finds an agent's Space by its workspace).
+        "space-local-list" => Ok(json!(query(
+            db,
+            "SELECT space_id AS spaceId, name, workspace_id AS workspaceId, local_ws_path AS localWsPath FROM local_spaces",
+            "ORDER BY onboarded_at",
+            [],
+        )?)),
         // Who this device has in a Space channel: its own sessions plus the
         // remote members mirrored from the channel room on the last sync. The
         // members drawer uses it when the relay has no members endpoint yet.

@@ -6,6 +6,7 @@
 //
 // Every relay or user value goes through esc(). Thai strings via T(en, th).
 import { esc, icon } from "./visuals.js";
+import { cardIssue } from "./agent-work.js";
 
 export const cardEditable = (detail) => Number(detail?.boardEdit) >= 1;
 
@@ -28,8 +29,10 @@ export function cardDialog(s, head) {
   const names = [...new Set((detail.devices || []).flatMap((dv) => (dv.agents || []).map((a) => a.name)).filter(Boolean))];
   const ro = editable ? "" : " readonly";
   if (d.confirmDelete) {
+    const issue = cardIssue(detail, card);
+    const issueLine = issue ? `<p class="form-hint">${T(`Issue #${esc(issue.number)} is worked on this card. It goes back to not started (no card).`, `Issue #${esc(issue.number)} ทำงานอยู่บนการ์ดนี้ จะกลับไปเป็นยังไม่เริ่ม (ไม่มีการ์ด)`)}</p>` : "";
     return `<div class="modal-inner sx-dialog" data-dialog="space-card">${head(T("Delete this card?", "ลบการ์ดนี้?"))}
-      <p class="form-hint">${T(`"${esc(card.title)}" is removed from #task-board on every device in the Space. This cannot be undone.`, `"${esc(card.title)}" จะถูกลบจาก #task-board ในทุกเครื่องของ Space และย้อนกลับไม่ได้`)}</p>
+      <p class="form-hint">${T(`"${esc(card.title)}" is removed from #task-board on every device in the Space. This cannot be undone.`, `"${esc(card.title)}" จะถูกลบจาก #task-board ในทุกเครื่องของ Space และย้อนกลับไม่ได้`)}</p>${issueLine}
       <div class="modal-foot"><button type="button" class="button" data-act="space-card-delete-cancel" data-id="${esc(card.id)}">${T("Keep card", "เก็บการ์ดไว้")}</button>
       <button type="button" class="button danger" data-act="space-card-delete-confirm" data-id="${esc(card.id)}" autofocus>${icon("trash", 14)}${T("Delete card", "ลบการ์ด")}</button></div>
       <div id="modal-error" class="form-error" role="alert" hidden></div></div>`;

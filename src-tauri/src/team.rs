@@ -62,6 +62,18 @@ impl Team {
         team
     }
 
+    /// A Team for one call from the `century-board` CLI: relay access, no background room sync.
+    pub(crate) fn detached(store: Store, db: PathBuf) -> Self {
+        Self {
+            store,
+            db,
+            stopping: AtomicBool::new(true),
+            syncing: Mutex::default(),
+            enrollment: Mutex::default(),
+            node: OnceLock::new(),
+        }
+    }
+
     pub(crate) fn stop(&self) {
         self.stopping.store(true, Ordering::Release);
     }

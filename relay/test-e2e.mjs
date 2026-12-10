@@ -550,6 +550,46 @@ async function main() {
       );
     }
 
+    // Issue work links (loki/w2-agent-issues): "Start work" puts an issue on the board as a
+    // linked card; the issue records its card, a second start returns the same card, and the
+    // issue takes the in_progress status. Same secret check as the neighbouring routes.
+    const workIssue = await boardApi("POST", `/v1/spaces/${spaceId}/issues`, { title: "Members drawer polls while hidden", priority: "medium" });
+    const started = await boardApi("POST", `/v1/spaces/${spaceId}/board`, {
+      title: workIssue.issue.title, body: `From issue #${workIssue.issue.number}`, stage: "in_progress", assignee: "Claude-B", issueId: workIssue.issue.id,
+    });
+    assert.equal(started.card.issueId, workIssue.issue.id);
+    assert.equal(started.existing, undefined);
+    const again = await boardApi("POST", `/v1/spaces/${spaceId}/board`, { title: "dupe", issueId: workIssue.issue.id });
+    assert.equal(again.existing, true);
+    assert.equal(again.card.id, started.card.id, "an issue keeps one card");
+    await assert.rejects(boardApi("POST", `/v1/spaces/${spaceId}/board`, { title: "x", issueId: "missing-issue" }), (err) => err.status === 404);
+    await assert.rejects(boardApi("POST", `/v1/spaces/${spaceId}/board`, { title: "x", issueId: 7 }), (err) => err.status === 400);
+    await boardApi("PATCH", `/v1/spaces/${spaceId}/issues/${workIssue.issue.id}`, { status: "in_progress", assignee: "Claude-B" });
+    await boardApi("PATCH", `/v1/spaces/${spaceId}/board/${started.card.id}`, { stage: "done" });
+    const linked = await boardApi("GET", `/v1/spaces/${spaceId}`);
+    assert.equal(linked.issueWork, 1);
+    const linkedIssue = linked.issues.find((i) => i.id === workIssue.issue.id);
+    assert.equal(linkedIssue.cardId, started.card.id);
+    assert.equal(linkedIssue.status, "in_progress");
+    assert.equal(linked.boardCards.find((c) => c.id === started.card.id).issueId, workIssue.issue.id);
+    assert.equal(linked.boardCards.find((c) => c.id === started.card.id).stage, "done");
+    assert.equal(linked.issues.find((i) => i.id === issueRes.issue.id).cardId, "", "older issues stay unlinked");
+    assert.ok(linked.boardCards.filter((c) => c.id !== started.card.id).every((c) => c.issueId === ""));
+    await assert.rejects(
+      bridge.run({ op: "relay-api", binding: { url: relayBaseUrl, ca: caPem, secret: "wrong-secret", method: "POST", path: `/v1/spaces/${spaceId}/board`, body: { title: "x", issueId: workIssue.issue.id } } }),
+      (err) => err.status === 403,
+    );
+
+    // Deleting an issue's work card puts the issue back to "not started": no card link, and
+    // in_progress returns to open. Starting work again makes a new card.
+    const removed = await boardApi("DELETE", `/v1/spaces/${spaceId}/board/${started.card.id}`);
+    assert.deepEqual(removed.unlinkedIssues, [{ id: workIssue.issue.id, number: workIssue.issue.number }]);
+    const unlinked = (await boardApi("GET", `/v1/spaces/${spaceId}`)).issues.find((i) => i.id === workIssue.issue.id);
+    assert.deepEqual([unlinked.cardId, unlinked.status], ["", "open"]);
+    const restarted = await boardApi("POST", `/v1/spaces/${spaceId}/board`, { title: "again", stage: "in_progress", issueId: workIssue.issue.id });
+    assert.notEqual(restarted.existing, true);
+    assert.notEqual(restarted.card.id, started.card.id);
+
     await bridge.run({
       op: "relay-api",
       binding: {
@@ -574,7 +614,7 @@ async function main() {
     });
     assert.equal(detail.channels.length, 6);
     assert.ok(detail.files.some((f) => f.relPath === "share-resources/api.json"));
-    assert.equal(detail.issues[0].status, "fixed");
+    assert.equal(detail.issues.find((i) => i.id === issueRes.issue.id).status, "fixed");
     assert.ok(detail.boardCards.some((c) => c.id === cardRes.card.id && c.stage === "done"));
     assert.equal(detail.devices[0].online, true);
 
@@ -723,7 +763,99 @@ async function main() {
     });
     assert.equal(blank.space.description, "Cross-device AI agent Space with standardized workspace starter kit.");
 
-    console.log("PASS Cloudflare Workers + Durable Objects (CenturyRoom + SpaceHub) E2E sync, spaces, channels, files, issues, board, members & revocation");
+    // 14. W2 channel management: rename / topic / archive / order / delete, and the message
+    // edit / delete / pin overlay with device ownership.
+    const api = (method, path, body, key = secret) =>
+      bridge.run({ op: "relay-api", binding: { url: relayBaseUrl, ca: caPem, secret: key, method, path, body } });
+    const chPath = (id) => `/v1/spaces/${spaceId}/channels/${id}`;
+    const readSpace = () => api("GET", `/v1/spaces/${spaceId}`);
+    const backendId = newCh.channel.id;
+    assert.equal((await readSpace()).channelManage, 1, "detail advertises channel management");
+
+    const renamed = await api("PATCH", chPath(backendId), { name: "Backend Platform", topic: "Contracts\nand SDKs" });
+    assert.equal(renamed.channel.name, "backend-platform");
+    assert.equal(renamed.channel.topic, "Contracts and SDKs");
+    const thai = await api("PATCH", chPath(backendId), { name: "ทีม แบ็กเอนด์" });
+    assert.equal(thai.channel.name, "ทีม-แบ็กเอนด์", "Thai channel names are kept");
+    await api("PATCH", chPath(backendId), { name: "backend-platform" });
+    await assert.rejects(api("PATCH", chPath(backendId), { name: "General" }), (err) => err.status === 409 && /already exists/.test(err.message));
+    await assert.rejects(api("PATCH", chPath(backendId), { name: "!!!" }), (err) => err.status === 400 && /letters or digits/.test(err.message));
+    await assert.rejects(api("PATCH", chPath(backendId), { topic: "x".repeat(241) }), (err) => err.status === 400);
+    await assert.rejects(api("PATCH", chPath(backendId), {}), (err) => err.status === 400);
+    await assert.rejects(api("PATCH", chPath(randomUUID()), { name: "ghost" }), (err) => err.status === 404 && err.message === "Channel not found.");
+    await assert.rejects(api("PATCH", chPath(backendId), { name: "nope" }, "wrong-secret"), (err) => err.status === 403);
+    // The room carries the new name for later invitations.
+    const retitled = await api("POST", `${chPath(backendId)}/join-token`, { count: 1 });
+    assert.match(retitled.title, /#backend-platform$/);
+
+    // Archive hides the channel from the active count; unarchive brings it back.
+    await api("PATCH", chPath(backendId), { archived: true });
+    let space = await readSpace();
+    assert.equal(space.channels.find((c) => c.id === backendId).archived, true);
+    assert.ok((await api("GET", "/v1/spaces")).spaces.some((x) => x.id === spaceId && x.channelCount === 5));
+    await api("PATCH", chPath(backendId), { archived: false });
+    space = await readSpace();
+    assert.equal(space.channels.find((c) => c.id === backendId).archived, false);
+
+    // Order: the named ids first, the rest as they were; a stale list is a 409.
+    await api("POST", `/v1/spaces/${spaceId}/channels/order`, { ids: [backendId] });
+    space = await readSpace();
+    assert.equal(space.channels[0].id, backendId);
+    await assert.rejects(api("POST", `/v1/spaces/${spaceId}/channels/order`, { ids: [randomUUID()] }), (err) => err.status === 409);
+
+    // Messages: Mac posts in the channel room; only Mac's device may edit or delete it.
+    const postId = randomUUID();
+    await bridge.exchange(channelInvite(joinTok.token), {
+      op: "sync", deviceId: macPeer.identity.deviceId, device: "MacBook-Pro", localSessionId: mac.sessionId,
+      name: "Jackal", provider: "Codex", after: 0, posts: [{ id: postId, kind: "note", body: "Deploy at 5pm" }],
+    });
+    const msgPath = `${chPath(backendId)}/messages/${postId}`;
+    await assert.rejects(
+      api("PATCH", msgPath, { deviceId: winPeer.identity.deviceId, body: "hijack" }),
+      (err) => err.status === 403 && /this device/.test(err.message),
+    );
+    await assert.rejects(api("PATCH", msgPath, { body: "no device" }), (err) => err.status === 403);
+    await assert.rejects(api("PATCH", `${chPath(backendId)}/messages/${randomUUID()}`, { deviceId: macPeer.identity.deviceId, body: "x" }), (err) => err.status === 404);
+    await assert.rejects(api("PATCH", msgPath, { deviceId: macPeer.identity.deviceId, body: "   " }), (err) => err.status === 400);
+    const edited = await api("PATCH", msgPath, { deviceId: macPeer.identity.deviceId, body: "Deploy at 6pm" });
+    assert.equal(edited.meta.body, "Deploy at 6pm");
+    assert.ok(edited.meta.editedAt > 0);
+    // Anyone in the Space may pin; the excerpt follows the edited text.
+    const pinned = await api("POST", `${msgPath}/pin`, { pinned: true, by: "Loki" });
+    assert.equal(pinned.meta.pinExcerpt, "Deploy at 6pm");
+    assert.equal(pinned.meta.pinAuthor, "You · MacBook-Pro");
+    let meta = await api("GET", `${chPath(backendId)}/messages`);
+    assert.deepEqual(meta.meta.map((m) => [m.messageId, m.body, Boolean(m.pinnedAt)]), [[postId, "Deploy at 6pm", true]]);
+    const since = meta.rev;
+    assert.deepEqual((await api("GET", `${chPath(backendId)}/messages?after=${since}`)).meta, [], "nothing new after the cursor");
+    // Delete: a tombstone without text or pin; a deleted message cannot be edited again.
+    const deleted = await api("DELETE", msgPath, { deviceId: macPeer.identity.deviceId });
+    assert.ok(deleted.meta.deletedAt > 0);
+    assert.equal(deleted.meta.body, null);
+    assert.equal(deleted.meta.pinnedAt, null);
+    meta = await api("GET", `${chPath(backendId)}/messages?after=${since}`);
+    assert.equal(meta.meta.length, 1);
+    await assert.rejects(api("PATCH", msgPath, { deviceId: macPeer.identity.deviceId, body: "back" }), (err) => err.status === 409);
+    // The room keeps the original post, so a later sync never sees a conflicting message.
+    const page = await bridge.exchange(channelInvite(joinTok.token), {
+      op: "sync", deviceId: macPeer.identity.deviceId, device: "MacBook-Pro", localSessionId: mac.sessionId,
+      name: "Jackal", provider: "Codex", after: 0, posts: [],
+    });
+    assert.equal(page.messages.find((m) => m.id === postId).body, "Deploy at 5pm");
+
+    // Delete: typed confirmation; the last open chat channel stays.
+    await assert.rejects(api("DELETE", chPath(backendId), { confirm: "backend" }), (err) => err.status === 400 && /Type backend-platform/.test(err.message));
+    await api("DELETE", chPath(backendId), { confirm: "backend-platform" });
+    space = await readSpace();
+    assert.ok(!space.channels.some((c) => c.id === backendId));
+    await assert.rejects(api("GET", `${chPath(backendId)}/messages`), (err) => err.status === 404);
+    const chats = space.channels.filter((c) => c.kind === "chat");
+    await api("PATCH", chPath(chats[1].id), { archived: true });
+    await assert.rejects(api("PATCH", chPath(chats[0].id), { archived: true }), (err) => err.status === 409 && /at least one chat channel/.test(err.message));
+    await assert.rejects(api("DELETE", chPath(chats[0].id), { confirm: chats[0].name }), (err) => err.status === 409);
+    await api("PATCH", chPath(chats[1].id), { archived: false });
+
+    console.log("PASS Cloudflare Workers + Durable Objects (CenturyRoom + SpaceHub) E2E sync, spaces, channels, files, issues, board, members, member removal, channel management & revocation");
   } catch (err) {
     console.error("Wrangler logs:\n" + wranglerLogs);
     throw err;

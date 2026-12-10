@@ -115,9 +115,12 @@ const views = [
   ].map(([name, click, wait]) => ({ name, kind: "space", widths: [1360, 840], view: space("c-board"), steps: [{ click }, { wait }] })),
   // R7 Members drawer: opened from the #general header (or the sidebar / ⌘⇧M), every state.
   ...membersViews(),
+  // W2 channel management: pins, edited / deleted posts, message tools, settings, archive, mute.
+  ...channelViews(),
   // R5 board: one component for Local and Space; drag between columns, keyboard move, undo, states.
   ...boardViews(),
   ...spaceWorkViews(),
+  ...agentWorkViews(),
   // R9 terminal: the Terminal view and the in-task panel, with a fake PTY (fixtures.mjs TERM_OUT).
   ...terminalViews(),
   // R10 Insights (Quotas / Costs / Tokens, quota chip + popover) and Settings pages.
@@ -172,6 +175,30 @@ function membersViews() {
     m("space-members-remove-confirm", [...open, { wait: ready }, { click: '#drawer-slot [data-act="member-remove"][data-name="Pi"]' }, { wait: '#modal[open] [data-dialog="space-member-remove"]' }], { widths: [1360, 840] }),
     m("space-members-remove-confirm-th", [...open, { wait: ready }, { click: '#drawer-slot [data-act="member-remove"][data-name="Pi"]' }, { wait: '#modal[open] [data-dialog="space-member-remove"]' }], { lang: "th", widths: [1360] }),
     m("space-members-remove-error", [...open, { wait: ready }, { click: '#drawer-slot [data-act="member-remove"][data-name="Pi"]' }, { wait: '#modal[open] [data-dialog="space-member-remove"]' }, { click: '#modal [data-act="confirm-member-remove"]' }, { wait: "#modal-error:not([hidden])" }], { membersMode: "remove-fail", widths: [1360] }),
+  ];
+}
+
+function channelViews() {
+  const conv = [{ wait: "#sheet[open] .chan-pins" }, { wait: "#thread .chan-tombstone" }];
+  const c = (name, steps, extra = {}) => ({ name, kind: "space", view: space("c-general"), chanMode: "on", steps: [...conv, ...steps], ...extra });
+  const two = { widths: [1360, 840] };
+  const settings = [{ click: '#sheet .conv-acts [data-act="chan-settings"]' }, { wait: '#modal[open] [data-dialog="space-ch-settings"]' }];
+  return [
+    c("chan-conv", []),
+    c("chan-pins-open", [{ click: "#sheet .chan-pins > summary" }, { wait: "#sheet .chan-pins[open] .chan-pin-item" }], two),
+    c("chan-msg-tools", [{ focus: '#thread [data-act="chan-msg-edit"][data-id="m1"]' }], { ...two, keepFocus: true }),
+    c("chan-jump", [{ click: "#sheet .chan-pins > summary" }, { click: '#sheet .chan-pin-item[data-id="m5"]' }, { wait: '#thread [data-message="m5"].is-jump-target' }], { widths: [1360] }),
+    c("chan-msg-edit", [{ click: '#thread [data-act="chan-msg-edit"][data-id="m1"]' }, { wait: '#modal[open] [data-dialog="space-msg-edit"] textarea' }], two),
+    c("chan-msg-delete", [{ click: '#thread [data-act="chan-msg-delete"][data-id="m1"]' }, { wait: '#modal[open] [data-dialog="space-msg-delete"]' }], { widths: [1360] }),
+    c("chan-msg-edited", [{ click: '#thread [data-act="chan-msg-edit"][data-id="m1"]' }, { wait: '#modal[open] textarea' }, { type: " Thanks!" }, { click: '#modal [data-form="space-msg-edit"] [type="submit"]' }, { wait: "#modal:not([open])" }, { wait: '#thread [data-message="m1"] .chan-edited' }], { widths: [1360] }),
+    c("chan-settings", settings, { widths: [1360, 1040, 840] }),
+    c("chan-settings-name-preview", [...settings, { focus: '#modal input[name="name"]' }, { type: " Ops QA" }, { wait: "#chan-name-hint:not(.is-error)" }], { widths: [1360], keepFocus: true }),
+    c("chan-delete-channel", [...settings, { click: '#modal [data-act="chan-delete"]' }, { wait: '#modal[open] [data-dialog="space-ch-delete"]' }], two),
+    c("chan-settings-th", settings, { widths: [1360, 840], lang: "th" }),
+    c("chan-conv-th", [], { widths: [1360], lang: "th" }),
+    { name: "chan-manage", kind: "space", widths: [1360, 840], view: space("c-board"), chanMode: "on", steps: [{ click: "#space-rail .sb-menu > summary" }, { click: '#space-rail [data-act="chan-manage"]' }, { wait: '#modal[open] [data-dialog="space-ch-manage"]' }] },
+    { name: "chan-sidebar-archived", kind: "space", widths: [1360, 840], view: space("c-board"), chanMode: "on", steps: [{ click: "#space-rail .sb-archived > summary" }, { wait: "#space-rail .sb-archived[open]" }] },
+    { name: "chan-archived-conv", kind: "space", widths: [1360, 840], view: space("c-general"), chanMode: "archived", steps: [{ wait: "#sheet[open] .chan-archived-bar" }] },
   ];
 }
 
@@ -289,6 +316,33 @@ function spaceWorkViews() {
     res("space-res-resolve-rules-th", [...diff("rules/AGENTS.md"), { click: '#page .sx-diff-foot [data-keep="mine"]' }, { wait: "#modal[open] .sx-ack" }], { widths: [1360], lang: "th" }),
     { name: "space-board-th", kind: "space", widths: [1360], view: space("c-board"), lang: "th", steps: [{ wait: "#page .bd" }] },
     res("space-res-new-error", [{ focus: '#page .sx-newfile input[name="name"]' }, { type: "notes.md" }, { click: '#page .sx-newfile [type="submit"]' }, { wait: "#page .sx-newfile .sx-error" }], { widths: [1360], resMode: "save-fail" }),
+  ];
+}
+
+// Hand work to agents (agent-work.js): issue Work section + close offer, Start work, Assign
+// dialog, Mine, Space board From issue chips + card assignee, Local board Ask an agent.
+function agentWorkViews() {
+  const iss = (name, steps, extra = {}) => ({ name, kind: "space", view: space("c-issues"), workMode: "linked", steps: [{ wait: "#page .sx-issues" }, ...steps], ...extra });
+  const sb = (name, steps, extra = {}) => ({ name, kind: "space", view: space("c-board"), workMode: "linked", steps: [{ wait: "#page .bd" }, ...steps], ...extra });
+  const lb = (name, steps, extra = {}) => ({ name, kind: "local", view: { view: "board", workspaceId: "ws1" }, steps: [{ click: '#nav [data-view="board"]' }, { wait: 'body[data-screen="board"] #page .bd' }, ...steps], ...extra });
+  const two = { widths: [1360, 840] };
+  const assign = [{ click: '#page .sx-irow[data-id="i2"]' }, { click: '#page .aw-work [data-act="aw-assign"]' }, { wait: '#modal[open] form[data-form="aw-assign"] .aw-reach[data-reach="yes"]' }];
+  return [
+    iss("work-issue-done", [{ click: '#page .sx-irow[data-id="i1"]' }, { wait: "#page .aw-offer" }], two),
+    iss("work-issue-start", [{ click: '#page .sx-irow[data-id="i2"]' }, { wait: '#page .aw-work [data-act="aw-start"]' }], { widths: [1360] }),
+    iss("work-issue-started", [{ click: '#page .sx-irow[data-id="i2"]' }, { click: '#page .aw-work [data-act="aw-start"]' }, { wait: '#page .aw-work [data-act="aw-open-card"]' }], { widths: [1360] }),
+    iss("work-issue-assign", assign, two),
+    iss("work-issue-assign-picked", [...assign, { click: '#modal .aw-opt input[value="agent:b3"]' }, { wait: '#modal .aw-opt input[value="agent:b3"]:checked' }], { widths: [1360] }),
+    iss("work-issue-mine", [{ click: '#page [data-act="aw-mine"]' }, { wait: '#page [data-act="aw-mine"][aria-pressed="true"]' }], { widths: [1360] }),
+    sb("work-board-links", [{ wait: "#page .aw-chip.is-offer" }], two),
+    sb("work-board-mine", [{ click: '#page [data-act="board-filter"][data-filter="mine"]' }, { wait: '#page [data-filter="mine"][aria-pressed="true"]' }], { widths: [1360] }),
+    sb("work-card-assign", [{ click: '#page .bd-card[data-id="b2"] [data-act="aw-assign"]' }, { wait: '#modal[open] form[data-form="aw-assign"][data-kind="card"]' }], { widths: [1360] }),
+    lb("work-ask-new", [{ click: '#page .bd-card[data-id="t2"] [data-act="aw-ask"]' }, { wait: '#modal[open] form[data-form="aw-ask"][data-mode="new"]' }], two),
+    lb("work-ask-existing", [{ click: '#page .bd-card[data-id="t2"] [data-act="aw-ask"]' }, { wait: '#modal[open] form[data-form="aw-ask"]' }, { click: '#modal [data-act="aw-ask-tab"][data-id="existing"]' }, { wait: '#modal[open] form[data-form="aw-ask"][data-mode="existing"]' }], { widths: [1360] }),
+    iss("work-issue-done-th", [{ click: '#page .sx-irow[data-id="i1"]' }, { wait: "#page .aw-offer" }], { widths: [1360], lang: "th" }),
+    iss("work-issue-assign-th", assign, { widths: [1360], lang: "th" }),
+    sb("work-board-links-th", [{ wait: "#page .aw-chip.is-offer" }], { widths: [1360], lang: "th" }),
+    lb("work-ask-new-th", [{ click: '#page .bd-card[data-id="t2"] [data-act="aw-ask"]' }, { wait: '#modal[open] form[data-form="aw-ask"]' }], { widths: [1360], lang: "th" }),
   ];
 }
 

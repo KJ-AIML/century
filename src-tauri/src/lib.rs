@@ -1,8 +1,10 @@
 mod controller;
 mod native_console;
+mod space_channels;
 mod space_channel_admin;
 mod space_members;
 mod spaces;
+pub mod space_work;
 mod team;
 pub mod paths;
 pub mod runtime;

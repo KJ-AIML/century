@@ -39,11 +39,13 @@ import { needsChip } from "./shell.js";
 import { installBoard } from "./board.js";
 import { installNeeds } from "./needs.js";
 import { installMembers } from "./members.js";
+import { installChannels } from "./channels.js";
 import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage, syncSummary } from "./spaces.js";
 import { introActive, introAction, introKey, uniqueAgentName } from "./first-run.js";
 import { installSpaceWork, isRulesFile, syncState } from "./space-work.js";
 import { installSpaceCards } from "./space-cards.js";
 import { setChatLang } from "./chat-th.js";
+import { installAgentWork } from "./agent-work.js";
 import { paletteDialog, paletteItems, scopesHtml, resultsHtml, loadRecent, saveRecent, clearRecent, nextScope, includeSample } from "./search-palette.js";
 
 const $ = (id) => document.getElementById(id);
@@ -405,6 +407,7 @@ function restoreAttentionMotion() {
     animation.currentTime = now - attentionSince;
 }
 let membersUi = null;
+let channelsUi = null;
 function paint() {
   if (!state.loaded) return;
   setDevicePresence(state.activeSpaceId ? state.spaceDetail?.devices : []);
@@ -485,6 +488,7 @@ function paint() {
   state.boardAfterPaint?.();
   placeTerminal({view:state.view, taskId:state.view === "desk" ? state.taskId : ""});
   membersUi?.sync();
+  channelsUi?.sync();
   if (["approval", "input", "workspaces", "choose-session", "project-target", "members"].includes(state.dialog?.type))
     paintDialog();
 }
@@ -795,7 +799,7 @@ async function loadSpaceDetail(spaceId, { selectChannel = "", keepChannel = fals
   const channels = detail?.channels || [];
   let targetCh = selectChannel || (keepChannel ? state.activeSpaceChannelId : "");
   if (!targetCh || !channels.some((c) => c.id === targetCh)) {
-    targetCh = channels[0]?.id || "";
+    targetCh = (channels.find((c) => !c.archived) || channels[0])?.id || "";
   }
   if (targetCh) selectSpaceChannel(targetCh);
   else paint();
@@ -1535,14 +1539,16 @@ async function act(button) {
     const d = state.dialog;
     if (d?.type !== "space-card" || d.cardId !== id) return;
     button.disabled = true;
+    let res;
     try {
-      await invoke("desktop.spaceBoardDelete", { spaceId: d.spaceId, cardId: id });
+      res = await invoke("desktop.spaceBoardDelete", { spaceId: d.spaceId, cardId: id });
     } finally {
       if (button.isConnected) button.disabled = false;
     }
     closeModal();
     await loadSpaceDetail(d.spaceId, { keepChannel: true });
-    announce(tr("Card deleted.", "ลบการ์ดแล้ว"));
+    const freed = (res?.unlinkedIssues || []).map((i) => "#" + i.number).join(", ");
+    announce(freed ? tr(`Card deleted. Issue ${freed} is not started anymore.`, `ลบการ์ดแล้ว Issue ${freed} กลับไปเป็นยังไม่เริ่ม`) : tr("Card deleted.", "ลบการ์ดแล้ว"));
     document.querySelector("#page .bd-card, #page .bd-lrow, #page [data-bd-new]")?.focus({ preventScroll: true });
     return;
   }
@@ -2852,10 +2858,36 @@ document.addEventListener("submit", (e) => {
 installNeeds({ state, paint: () => paint() });
 // R7: Members drawer in the shell's right slot for joined Space #channels.
 membersUi = installMembers({ state, paint: () => paint(), invoke, patch, openDialog, closeModal, announce });
+// W2: channel settings, message edit / delete / pin, links and jumps (channels.js).
+channelsUi = installChannels({
+  state, invoke, copy, announce,
+  paint: () => paint(),
+  paintThread: () => paintThread(false),
+  openDialog, closeModal,
+  repaintDialog: () => paintDialog(),
+  loadSpace: (spaceId) => loadSpaceDetail(spaceId, { keepChannel: true }),
+  openSpace: (spaceId) => openSpace(spaceId),
+  selectChannel: (channelId) => selectSpaceChannel(channelId),
+});
 // Members reopens from the last session: keep one right-hand panel then too.
 if (Object.keys(state.members?.open || {}).length) state.inspectorOpen = false;
 // R5: board drag and drop (pointer events), keyboard move, Move to… menu and undo live in board.js.
 installSpaceWork();
+// Issue -> work: Start work, Assign to agent, editable assignees, Mine, Ask an agent (agent-work.js).
+installAgentWork({
+  state,
+  paint: () => paint(),
+  paintDialog: () => paintDialog(),
+  invoke: (op, payload) => invoke(op, payload),
+  refresh: () => refresh(),
+  loadSpace: (spaceId) => loadSpaceDetail(spaceId, { keepChannel: true }),
+  openDialog: (d) => openDialog(d),
+  closeModal: () => closeModal(),
+  announce: (text, error) => announce(text, error),
+  detailError,
+  selectChannel: (channelId) => document.querySelector(`.space-ch-btn[data-id="${CSS.escape(channelId)}"]`)?.click(),
+  openTerminal: (row) => openTaskTerminal({ taskId: "session:" + row.id, title: row.name, workspaceName: state.data.workspaces.find((w) => w.id === row.workspaceId)?.name, invoke, onError: showError }),
+});
 installBoard({
   state,
   paint: () => paint(),

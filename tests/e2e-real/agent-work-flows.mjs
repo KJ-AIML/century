@@ -1,0 +1,176 @@
+// Hand work to agents across two devices (loki/w2-agent-issues): A assigns an issue to B's
+// agent, the brief reaches that agent's inbox on B through the relay, B's agent claims it and
+// moves the linked card to done with century-board, and A sees the issue ready to close.
+// Backend steps run with the other flows; UI steps run on device A's real UI.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
+import { targetDir, waitFor } from "./lib.mjs";
+
+const boardBin = join(targetDir, "debug", process.platform === "win32" ? "century-board.exe" : "century-board");
+
+/** The scripted agent on a device; the issue commands reach the local relay, so trust its cert. */
+function agent(device, relay, sessionId, args) {
+  const out = execFileSync(boardBin, args, {
+    env: { ...process.env, HOME: device.home, CENTURY_BOARD_DB: device.db, CENTURY_SESSION_ID: sessionId, NODE_EXTRA_CA_CERTS: relay.certPath },
+    encoding: "utf8",
+    timeout: 30_000,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  return out.trim() ? JSON.parse(out) : null;
+}
+
+const spaceOf = async (dev) => (await dev.invoke("desktop.spaceList")).spaces.find((x) => x.name === "Launch Crew").id;
+
+export function agentWorkFlows({ relay, A, B }) {
+  const s = {};
+  const detail = async (dev) => dev.invoke("desktop.spaceDetail", { spaceId: s.spaceId });
+  return [
+    ["agent work: A's picker lists B's agent as reachable through #general", async () => {
+      s.spaceId = await spaceOf(A);
+      const res = await A.invoke("desktop.spaceAgents", { spaceId: s.spaceId });
+      const b = res.agents.find((x) => x.name === "Claude-B");
+      assert.ok(b, JSON.stringify(res.agents));
+      assert.equal(b.device, B.name);
+      assert.equal(b.isThisDevice, false);
+      assert.equal(b.reachable, true);
+      assert.equal(res.agents.find((x) => x.name === "Claude-A")?.isThisDevice, true);
+      assert.equal(res.thisDevice, A.name);
+      s.agentB = b.id;
+    }],
+
+    ["agent work: A assigns an issue to B's agent; the brief reaches its inbox on B", async () => {
+      const issues = (await detail(A)).channels.find((c) => c.kind === "issues");
+      const created = await A.invoke("desktop.spaceIssueCreate", {
+        spaceId: s.spaceId, channelId: issues.id, title: "Members drawer polls while hidden", body: "Open Members, switch to #dev, watch the network.", priority: "medium", assignee: "", author: "KJ",
+      });
+      s.issue = created.issue || created;
+      const res = await A.invoke("desktop.spaceIssueAssign", { spaceId: s.spaceId, issueId: s.issue.id, agentId: s.agentB, assignee: "Claude-B", card: true });
+      assert.equal(res.delivered.channel, "general");
+      assert.equal(res.issue.assignee, "Claude-B");
+      assert.equal(res.issue.status, "in_progress");
+      assert.equal(res.card.issueId, s.issue.id);
+      s.card = res.card.id;
+      const onB = await detail(B);
+      assert.equal(onB.issues.find((i) => i.id === s.issue.id).cardId, s.card, "B sees the issue linked to its card");
+      assert.equal(onB.boardCards.find((c) => c.id === s.card).stage, "in_progress");
+      const brief = await waitFor("the brief in Claude-B's inbox", async () =>
+        agent(B, relay, s.agentB, ["inbox"]).find((m) => m.body.startsWith(`@Claude-B Issue #${s.issue.number} is yours`)));
+      assert.equal(brief.recipientId, s.agentB);
+      assert.equal(brief.kind, "question");
+      assert.match(brief.body, /century-board issue-claim/);
+      s.brief = brief;
+    }],
+
+    ["agent work: B's agent claims the issue and moves the linked card to done (century-board)", async () => {
+      const list = agent(B, relay, s.agentB, ["issues"]);
+      const row = list.issues.find((i) => i.id === s.issue.id);
+      assert.equal(row.yours, true);
+      assert.equal(row.card.id, s.card);
+      const claimed = agent(B, relay, s.agentB, ["issue-claim", String(s.issue.number)]);
+      assert.equal(claimed.claimedBy, "Claude-B");
+      assert.equal(claimed.issue.card.id, s.card, "claim reuses the card A started");
+      agent(B, relay, s.agentB, ["issue-move", `#${s.issue.number}`, "review"]);
+      const moved = agent(B, relay, s.agentB, ["issue-move", String(s.issue.number), "done"]);
+      assert.equal(moved.issue.card.stage, "done");
+      assert.equal(moved.issue.closable, true);
+      assert.throws(() => agent(B, relay, s.agentB, ["issue-move", String(s.issue.number), "shipped"]), /open, in_progress, review or done/);
+      // The agent answers the brief; A sees the reply in #general.
+      agent(B, relay, s.agentB, ["reply", s.brief.id, "--body", "Fixed: the drawer stops polling when hidden."]);
+      const gA = (await A.invoke("snapshot")).tasks.find((t) => t.title === "#general · Launch Crew").id;
+      await waitFor("the agent's reply on A", async () =>
+        (await A.invoke("task.thread", { taskId: gA })).find((m) => m.body === "Fixed: the drawer stops polling when hidden."));
+    }],
+
+    ["agent work: A sees the issue ready to close (card done, issue still open)", async () => {
+      const d = await detail(A);
+      const issue = d.issues.find((i) => i.id === s.issue.id);
+      const card = d.boardCards.find((c) => c.id === s.card);
+      assert.equal(card.stage, "done");
+      assert.equal(card.issueId, issue.id);
+      assert.equal(issue.cardId, card.id);
+      assert.equal(issue.status, "in_progress");
+      assert.ok(!["fixed", "closed"].includes(issue.status) && card.stage === "done", "closable");
+    }],
+
+    ["agent work: Start work on A links one card; a second start returns it", async () => {
+      const issues = (await detail(A)).channels.find((c) => c.kind === "issues");
+      const created = await B.invoke("desktop.spaceIssueCreate", { spaceId: s.spaceId, channelId: issues.id, title: "Start work twice", body: "", priority: "low", assignee: "", author: "KJ" });
+      const issue = created.issue || created;
+      const first = await A.invoke("desktop.spaceIssueStart", { spaceId: s.spaceId, issueId: issue.id });
+      const again = await B.invoke("desktop.spaceIssueStart", { spaceId: s.spaceId, issueId: issue.id });
+      assert.equal(first.created, true);
+      assert.equal(again.created, false);
+      assert.equal(again.card.id, first.card.id);
+      assert.match(first.card.body, new RegExp(`^From issue #${issue.number}`));
+      assert.equal((await detail(B)).boardCards.filter((c) => c.issueId === issue.id).length, 1);
+      // Assigning to an agent that shares no channel with this device is refused before anything changes.
+      const lonely = await A.invoke("session.create", { workspaceId: (await detail(A)).local.workspaceId, provider: "Claude", mode: "linked", name: "Claude-Solo", locator: "E2E" });
+      await assert.rejects(A.invoke("desktop.spaceIssueAssign", { spaceId: s.spaceId, issueId: issue.id, agentId: lonely.id, assignee: "Claude-Solo" }), /not in a channel/);
+      assert.equal((await detail(A)).issues.find((i) => i.id === issue.id).assignee, "");
+    }],
+
+    ["agent work: deleting an issue's card puts the issue back to not started on both devices (QA play)", async () => {
+      const issues = (await detail(A)).channels.find((c) => c.kind === "issues");
+      const created = await A.invoke("desktop.spaceIssueCreate", { spaceId: s.spaceId, channelId: issues.id, title: "Card gets deleted", body: "", priority: "low", assignee: "", author: "KJ" });
+      const issue = created.issue || created;
+      const started = await A.invoke("desktop.spaceIssueStart", { spaceId: s.spaceId, issueId: issue.id });
+      assert.equal((await detail(B)).issues.find((i) => i.id === issue.id).cardId, started.card.id);
+      const res = await A.invoke("desktop.spaceBoardDelete", { spaceId: s.spaceId, cardId: started.card.id });
+      assert.deepEqual(res.unlinkedIssues, [{ id: issue.id, number: issue.number }]);
+      const onB = await detail(B);
+      const after = onB.issues.find((i) => i.id === issue.id);
+      assert.equal(after.cardId, "", "no card link");
+      assert.notEqual(after.status, "in_progress", "not in progress any more");
+      assert.ok(!onB.boardCards.some((c) => c.issueId === issue.id), "no card on the board");
+      // Start work again makes a fresh card.
+      const again = await B.invoke("desktop.spaceIssueStart", { spaceId: s.spaceId, issueId: issue.id });
+      assert.equal(again.created, true);
+      assert.notEqual(again.card.id, started.card.id);
+    }],
+  ].map(([name, run]) => ({ name, run, state: s }));
+}
+
+/** UI steps on device A (ui.mjs passes its page helpers). */
+export function agentWorkUi({ A, B, relay, ev, click, until, openChannel }) {
+  const s = {};
+  const issueOn = async (dev, title) => {
+    const spaceId = await spaceOf(dev);
+    return (await dev.invoke("desktop.spaceDetail", { spaceId })).issues.find((i) => i.title === title);
+  };
+  return [
+    ["agent work: the issue whose card is done offers Close; closing it reaches B", async () => {
+      // The previous UI step ends in the Space it created; come back to Launch Crew.
+      await click(`.server-pill[data-act="select-space"][data-id="${await spaceOf(A)}"]`);
+      await until("Launch Crew channels", `document.querySelectorAll('.space-ch-btn').length >= 6`);
+      await openChannel("issues");
+      const issue = await issueOn(A, "Members drawer polls while hidden");
+      assert.ok(issue, "the issue from the backend steps");
+      await click(`#page [data-act="space-issue-select"][data-id="${issue.id}"]`);
+      await until("the close offer", `!!document.querySelector('#page .aw-offer [data-act="aw-close-issue"][data-id="${issue.id}"]')`);
+      const work = await ev(`document.querySelector('#page .aw-work')?.innerText || ""`);
+      assert.match(work, /The card is done/);
+      assert.match(work, /Done/);
+      await click(`#page .aw-offer [data-act="aw-close-issue"]`);
+      await waitFor("fixed on B", async () => (await issueOn(B, "Members drawer polls while hidden"))?.status === "fixed");
+    }],
+    ["agent work: Assign to agent from the UI sends B's agent the brief; the board shows From issue", async () => {
+      const spaceId = await spaceOf(A);
+      const channelId = (await A.invoke("desktop.spaceDetail", { spaceId })).channels.find((c) => c.kind === "issues").id;
+      await A.invoke("desktop.spaceIssueCreate", { spaceId, channelId, title: "Assigned from the UI", body: "Repro in the UI", priority: "high", assignee: "", author: "KJ" });
+      await click('#page [data-act="refresh-space"]');
+      const issue = await waitFor("issue on A", () => issueOn(A, "Assigned from the UI"));
+      await click(`#page [data-act="space-issue-select"][data-id="${issue.id}"]`);
+      await click(`#page .aw-work [data-act="aw-assign"]`);
+      await until("Claude-B in the picker, reachable", `!!document.querySelector('#modal form[data-form="aw-assign"] .aw-opt:not(.is-far) input[value^="agent:"]') && [...document.querySelectorAll('#modal .aw-opt')].some((o) => o.innerText.includes("Claude-B") && o.innerText.includes("Gets the brief"))`);
+      await ev(`[...document.querySelectorAll('#modal .aw-opt')].find((o) => o.innerText.includes("Claude-B")).querySelector('input').click()`);
+      await ev(`document.querySelector('#modal form[data-form="aw-assign"]').requestSubmit()`);
+      await until("the issue shows its card", `!!document.querySelector('#page .aw-work [data-act="aw-open-card"]')`);
+      const agentB = (await A.invoke("desktop.spaceAgents", { spaceId })).agents.find((x) => x.name === "Claude-B").id;
+      await waitFor("the UI brief in Claude-B's inbox", async () =>
+        agent(B, relay, agentB, ["inbox"]).find((m) => m.body.startsWith(`@Claude-B Issue #${issue.number} is yours`)));
+      await click(`#page .aw-work [data-act="aw-open-card"]`);
+      await until("board with the From issue chip", `[...document.querySelectorAll('#page .aw-chip')].some((c) => c.innerText.includes("From issue #${issue.number}"))`);
+    }],
+  ].map(([name, run]) => ({ name, run }));
+}

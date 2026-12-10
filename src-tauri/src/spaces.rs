@@ -25,6 +25,17 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
         "desktop.spaceBoardDelete" => board_delete(team, p),
         "desktop.spaceSecretSet" => team.store().team("space-secret-set", p),
         "desktop.spaceHeartbeat" => heartbeat(team, p),
+        // Issue -> work (space_work.rs): Start work, Assign to agent, the agent picker.
+        "desktop.spaceIssueStart" | "desktop.spaceIssueAssign" | "desktop.spaceAgents" => {
+            crate::space_work::dispatch(team, op, p)
+        }
+        "desktop.spaceChannelUpdate"
+        | "desktop.spaceChannelDelete"
+        | "desktop.spaceChannelOrder"
+        | "desktop.spaceMessageMeta"
+        | "desktop.spaceMessageEdit"
+        | "desktop.spaceMessageDelete"
+        | "desktop.spaceMessagePin" => crate::space_channels::dispatch(team, op, p),
         "desktop.spaceChannelRemoveMember" => {
             crate::space_channel_admin::remove_channel_member(team, p)
         }
@@ -125,6 +136,7 @@ fn space_detail(team: &Team, p: &Value) -> Result<Value, String> {
     remote["local"] = local["local"].clone();
     remote["localChannels"] = local["channels"].clone();
     remote["secretKeys"] = local["secretKeys"].clone();
+    crate::space_channels::reconcile_titles(team, space_id, &remote);
     // ⌘K search: keep what this device last saw of the Space (issues, files, channels, cards).
     if let Err(error) = team.store().cache_space_for_search(space_id, &remote) {
         eprintln!("Search cache for Space {space_id}: {error}");
@@ -213,14 +225,25 @@ fn board_update(team: &Team, p: &Value) -> Result<Value, String> {
     )
 }
 
+/// Delete a Space card. The answer lists the issues that were on it (`unlinkedIssues`): the
+/// relay clears their card link itself; a relay without that list gets the ones this device
+/// sees linked, from the detail read before the delete.
 fn board_delete(team: &Team, p: &Value) -> Result<Value, String> {
     let space_id = req_id(p, "spaceId")?;
     let card_id = req_id(p, "cardId")?;
-    team.relay_api(
+    let before = team
+        .relay_api("GET", &format!("/v1/spaces/{space_id}"), None)
+        .map(|detail| crate::space_work::issues_on_card(&detail, card_id))
+        .unwrap_or_default();
+    let mut res = team.relay_api(
         "DELETE",
         &format!("/v1/spaces/{space_id}/board/{card_id}"),
         None,
-    )
+    )?;
+    if !res["unlinkedIssues"].is_array() {
+        res["unlinkedIssues"] = json!(before);
+    }
+    Ok(res)
 }
 
 /// Presence for every Space this device is set up in, whatever the window shows (QA play O2):

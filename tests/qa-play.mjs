@@ -142,4 +142,11 @@ assert.match(appJs, /notice\.style\.bottom = `\$\{Math\.round\(innerHeight - top
 assert.match(read("ui/home.js"), /<span class="hm-state-text">/);
 assert.match(read("ui/home.css"), /\.channel-state \.hm-state-text \{ min-width: 0; overflow: hidden; text-overflow: ellipsis; \}/);
 
+// Deleting a card that an issue links to clears the link (relay) and reports the issue (desktop, UI).
+assert.match(read("relay/src/space-hub.ts"), /UPDATE space_issues SET card_id = '', status = \?/);
+assert.match(read("src-tauri/src/spaces.rs"), /crate::space_work::issues_on_card\(&detail, card_id\)/);
+const linkedConfirm = cardDialog({ settings: {}, spaceDetail: { ...cardDetail({ boardEdit: 1 }), issues: [{ id: "i9", number: 9, cardId: "c1" }] }, dialog: { type: "space-card", cardId: "c1", confirmDelete: true } }, head);
+assert.match(linkedConfirm, /Issue #9 is worked on this card\. It goes back to not started/);
+assert.match(appJs, /Issue \$\{freed\} is not started anymore/);
+
 console.log("qa play fixes ok");
