@@ -540,7 +540,107 @@ async function main() {
     assert.ok(detail.boardCards.some((c) => c.id === cardRes.card.id && c.stage === "done"));
     assert.equal(detail.devices[0].online, true);
 
-    console.log("PASS Cloudflare Workers + Durable Objects (CenturyRoom + SpaceHub) E2E sync, spaces, channels, files, issues, board & revocation");
+    // 11. Members drawer: GET /v1/spaces/:id/channels/:channelId/members merges the
+    // SpaceHub heartbeats with the channel room's member rows.
+    const channelRoomUrl = `${relayBaseUrl}/r/${joinTok.roomId}`;
+    const winTok = await bridge.run({
+      op: "relay-api",
+      binding: {
+        url: relayBaseUrl,
+        ca: caPem,
+        secret,
+        method: "POST",
+        path: `/v1/spaces/${spaceId}/channels/${newCh.channel.id}/join-token`,
+        body: { count: 1 },
+      },
+    });
+    const channelInvite = (token) => ({
+      url: channelRoomUrl,
+      ca: caPem,
+      token,
+      taskId: joinTok.roomId,
+      title: joinTok.title,
+    });
+    await bridge.run({
+      op: "enroll",
+      binding: { ...macPeer.identity, invite: channelInvite(joinTok.token) },
+    });
+    await bridge.run({
+      op: "enroll",
+      binding: { ...winPeer.identity, invite: channelInvite(winTok.token) },
+    });
+    const scoutId = randomUUID();
+    await bridge.run({
+      op: "relay-api",
+      binding: {
+        url: relayBaseUrl,
+        ca: caPem,
+        secret,
+        method: "POST",
+        path: `/v1/spaces/${spaceId}/presence`,
+        body: {
+          deviceId: macPeer.identity.deviceId,
+          deviceName: "MacBook-Pro",
+          platform: "darwin",
+          wsPath: "/Users/kj/Developer/workspaces/century-jang-ws",
+          agents: [
+            { id: mac.sessionId, name: "Jackal", provider: "Codex", status: "working" },
+            { id: scoutId, name: "Scout", provider: "Codex", status: "review" },
+          ],
+        },
+      },
+    });
+    const membersPath = `/v1/spaces/${spaceId}/channels/${newCh.channel.id}/members`;
+    const members = await bridge.run({
+      op: "relay-api",
+      binding: { url: relayBaseUrl, ca: caPem, secret, method: "GET", path: membersPath },
+    });
+    assert.deepEqual(members.channel, { id: newCh.channel.id, name: "backend-api" });
+    assert.ok(Number.isSafeInteger(members.fetchedAt));
+    const macDevice = members.devices.find((d) => d.deviceId === macPeer.identity.deviceId);
+    assert.ok(macDevice, "heartbeat device is listed");
+    assert.equal(macDevice.online, true);
+    assert.deepEqual(macDevice.workspace, {
+      onboarded: true,
+      path: "/Users/kj/Developer/workspaces/century-jang-ws",
+    });
+    const jackal = macDevice.agents.find((a) => a.id === mac.sessionId);
+    assert.equal(jackal.inChannel, true);
+    assert.equal(jackal.status, "running");
+    const scout = macDevice.agents.find((a) => a.id === scoutId);
+    assert.equal(scout.inChannel, false);
+    assert.equal(scout.status, "idle");
+    const winDevice = members.devices.find((d) => d.deviceId === winPeer.identity.deviceId);
+    assert.ok(winDevice, "a channel agent without a heartbeat still shows its device");
+    assert.equal(winDevice.online, false);
+    assert.equal(winDevice.workspace.onboarded, false);
+    assert.equal(winDevice.agents[0].id, win.sessionId);
+    assert.equal(winDevice.agents[0].inChannel, true);
+    assert.ok(!JSON.stringify(members).includes("messages"), "no message bodies in the members payload");
+
+    await assert.rejects(
+      bridge.run({
+        op: "relay-api",
+        binding: { url: relayBaseUrl, ca: caPem, secret: "wrong-secret", method: "GET", path: membersPath },
+      }),
+      (err) => err.status === 403,
+    );
+    await assert.rejects(
+      bridge.run({
+        op: "relay-api",
+        binding: { url: relayBaseUrl, ca: caPem, secret, method: "GET", path: `/v1/spaces/${spaceId}/channels/not-a-uuid/members` },
+      }),
+      (err) => err.status === 400,
+    );
+    await assert.rejects(
+      bridge.run({
+        op: "relay-api",
+        binding: { url: relayBaseUrl, ca: caPem, secret, method: "GET", path: `/v1/spaces/${spaceId}/channels/${randomUUID()}/members` },
+      }),
+      (err) => err.status === 404 && err.message === "Channel not found.",
+    );
+
+    console.log("PASS Cloudflare Workers + Durable Objects (CenturyRoom + SpaceHub) E2E sync, spaces, channels, files, issues, board, members & revocation");
   } catch (err) {
     console.error("Wrangler logs:\n" + wranglerLogs);
     throw err;

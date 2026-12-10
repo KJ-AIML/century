@@ -8,7 +8,8 @@
     "deploy": "wrangler deploy",
     "cf-typegen": "wrangler types",
     "typecheck": "wrangler types && tsc --noEmit",
-    "test": "node test-e2e.mjs"
+    "test": "node test-members.mjs && node test-e2e.mjs",
+    "test:unit": "node test-members.mjs"
   },
   "devDependencies": {
     "typescript": "^5.8.2",
