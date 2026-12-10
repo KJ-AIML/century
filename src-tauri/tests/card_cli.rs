@@ -65,3 +65,47 @@ fn two_board_terminals_share_steps_and_keep_their_card_identity() {
     assert!(run(peer, &["steps", task, "--session", author]).is_err());
     assert!(run(peer, &["files", outside["id"].as_str().unwrap()]).is_err());
 }
+
+#[test]
+fn agents_add_and_move_cards_at_the_end_of_a_column_by_default() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = temp.path().join("order-board.sqlite3");
+    let store = Store::open(&db).unwrap();
+    let ws = store
+        .apply("workspace.create", json!({"name":"Agents","path":temp.path()}))
+        .unwrap();
+    let ws = ws["id"].as_str().unwrap();
+    let run = |args: &[&str]| -> Result<Value, String> {
+        let output = Command::new(env!("CARGO_BIN_EXE_century-board"))
+            .args(args)
+            .env("CENTURY_BOARD_DB", &db)
+            .output()
+            .unwrap();
+        if !output.status.success() {
+            return Err(String::from_utf8_lossy(&output.stderr).into_owned());
+        }
+        serde_json::from_slice(&output.stdout).map_err(|err| err.to_string())
+    };
+    let column = |stage: &str| -> Vec<String> {
+        let mut rows: Vec<Value> = run(&["tasks", ws]).unwrap().as_array().unwrap().iter()
+            .filter(|t| t["stage"] == stage).cloned().collect();
+        rows.sort_by(|a, b| b["rank"].as_f64().unwrap().total_cmp(&a["rank"].as_f64().unwrap()));
+        rows.iter().map(|t| t["title"].as_str().unwrap().to_owned()).collect()
+    };
+    let first = run(&["card-add", ws, "--title", "First"]).unwrap();
+    run(&["card-add", ws, "--title", "Second", "--goal", "Write it"]).unwrap();
+    let third = run(&["card-add", ws, "--title", "Third"]).unwrap();
+    assert_eq!(column("open"), ["First", "Second", "Third"]);
+    run(&["card-add", ws, "--title", "Urgent", "--top"]).unwrap();
+    assert_eq!(column("open"), ["Urgent", "First", "Second", "Third"]);
+    let id = |card: &Value| card["id"].as_str().unwrap().to_owned();
+    run(&["move", &id(&third), "open", "--before", &id(&first)]).unwrap();
+    assert_eq!(column("open"), ["Urgent", "Third", "First", "Second"]);
+    run(&["move", &id(&first), "review"]).unwrap();
+    run(&["move", &id(&third), "review"]).unwrap();
+    assert_eq!(column("review"), ["First", "Third"]);
+    run(&["move", &id(&third), "review", "--top"]).unwrap();
+    assert_eq!(column("review"), ["Third", "First"]);
+    assert!(run(&["move", &id(&third), "shipped"]).is_err());
+    assert!(run(&["card-add", ws]).is_err());
+}

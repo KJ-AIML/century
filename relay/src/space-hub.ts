@@ -260,7 +260,32 @@ export class SpaceHub extends DurableObject<Env> {
           PRIMARY KEY(space_id, device_id)
         );
       `);
+      // Board card order (rank, highest first). Existing cards keep their
+      // newest-first order: rank starts as updated_at.
+      const boardColumns = this.ctx.storage.sql
+        .exec("PRAGMA table_info(space_board_cards)")
+        .toArray()
+        .map((row) => String(row.name));
+      if (!boardColumns.includes("rank")) {
+        this.ctx.storage.sql.exec("ALTER TABLE space_board_cards ADD COLUMN rank REAL");
+      }
+      this.ctx.storage.sql.exec("UPDATE space_board_cards SET rank = updated_at WHERE rank IS NULL");
     });
+  }
+
+  /** Rank for the top (`end` false) or the end of a board column, ignoring `exceptId`. */
+  private boardEdgeRank(spaceId: string, stage: string, end: boolean, exceptId: string): number {
+    const row = this.ctx.storage.sql
+      .exec(
+        end
+          ? "SELECT coalesce(min(rank), 2.0) - 1.0 AS r FROM space_board_cards WHERE space_id = ? AND stage = ? AND id <> ?"
+          : "SELECT coalesce(max(rank), 0.0) + 1.0 AS r FROM space_board_cards WHERE space_id = ? AND stage = ? AND id <> ?",
+        spaceId,
+        stage,
+        exceptId,
+      )
+      .toArray()[0];
+    return Number(row?.r ?? 1);
   }
 
   async listSpaces(): Promise<SpaceRpcResult> {
@@ -543,8 +568,8 @@ export class SpaceHub extends DurableObject<Env> {
 
     const boardCards = this.ctx.storage.sql
       .exec(
-        `SELECT id, channel_id, title, body, stage, assignee, author, created_at, updated_at
-         FROM space_board_cards WHERE space_id = ? ORDER BY updated_at DESC LIMIT 200`,
+        `SELECT id, channel_id, title, body, stage, assignee, author, created_at, updated_at, rank
+         FROM space_board_cards WHERE space_id = ? ORDER BY rank DESC, updated_at DESC, id LIMIT 200`,
         spaceId,
       )
       .toArray()
@@ -558,6 +583,7 @@ export class SpaceHub extends DurableObject<Env> {
         author: String(b.author),
         createdAt: Number(b.created_at),
         updatedAt: Number(b.updated_at),
+        rank: Number(b.rank),
       }));
 
     const onlineCutoff = Date.now() - ONLINE_WINDOW_MS;
@@ -612,6 +638,8 @@ export class SpaceHub extends DurableObject<Env> {
         files,
         issues,
         boardCards,
+        // Feature flag for clients: board cards carry `rank` and PATCH accepts `before`.
+        boardOrder: 1,
         devices,
       }),
     };
@@ -972,9 +1000,10 @@ export class SpaceHub extends DurableObject<Env> {
         : "You";
     const now = Date.now();
     const id = crypto.randomUUID();
+    const rank = this.boardEdgeRank(spaceId, stage, payload.position === "end", id);
     this.ctx.storage.sql.exec(
-      `INSERT INTO space_board_cards(id, space_id, channel_id, title, body, stage, assignee, author, created_at, updated_at)
-       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO space_board_cards(id, space_id, channel_id, title, body, stage, assignee, author, created_at, updated_at, rank)
+       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       spaceId,
       channelId,
@@ -985,11 +1014,12 @@ export class SpaceHub extends DurableObject<Env> {
       author,
       now,
       now,
+      rank,
     );
     return {
       status: 200,
       bodyJson: JSON.stringify({
-        card: { id, channelId, title: clipped(title, 200), body, stage, assignee, author, createdAt: now, updatedAt: now },
+        card: { id, channelId, title: clipped(title, 200), body, stage, assignee, author, createdAt: now, updatedAt: now, rank },
       }),
     };
   }
@@ -1006,29 +1036,82 @@ export class SpaceHub extends DurableObject<Env> {
       return { status: 400, bodyJson: JSON.stringify({ error: "Invalid JSON." }) };
     }
     const existing = this.ctx.storage.sql
-      .exec("SELECT id, stage, assignee FROM space_board_cards WHERE space_id = ? AND id = ?", spaceId, cardId)
+      .exec("SELECT id, stage, assignee, rank FROM space_board_cards WHERE space_id = ? AND id = ?", spaceId, cardId)
       .toArray()[0];
     if (!existing) {
       return { status: 404, bodyJson: JSON.stringify({ error: "Card not found." }) };
     }
-    const stage =
-      typeof payload.stage === "string" && BOARD_STAGES.has(payload.stage)
-        ? payload.stage
-        : String(existing.stage);
+    if (payload.stage !== undefined && (typeof payload.stage !== "string" || !BOARD_STAGES.has(payload.stage))) {
+      return { status: 400, bodyJson: JSON.stringify({ error: "Choose a stage on this board." }) };
+    }
+    const from = String(existing.stage);
+    const stage = typeof payload.stage === "string" ? payload.stage : from;
+    // Order semantics match the local board (src-tauri/src/store/board_order.rs):
+    // before absent = top on a stage change (no-op otherwise), before id = above
+    // that card, before null = end, position "top" = top. fromStage guards races.
+    const conflict = {
+      status: 409,
+      bodyJson: JSON.stringify({ error: "The board changed while you were moving this card. Refresh and try again." }),
+    };
+    if (payload.fromStage !== undefined && payload.fromStage !== from) return conflict;
+    const hasBefore = Object.prototype.hasOwnProperty.call(payload, "before");
+    const before = payload.before;
+    if (hasBefore && before !== null && typeof before !== "string") {
+      return { status: 400, bodyJson: JSON.stringify({ error: "Use a card ID or null for before." }) };
+    }
+    if (payload.position !== undefined && (payload.position !== "top" || hasBefore)) {
+      return { status: 400, bodyJson: JSON.stringify({ error: "Use position top, or before with a card ID or null." }) };
+    }
     const assignee =
       typeof payload.assignee === "string"
         ? clipped(payload.assignee.trim(), 80)
         : String(existing.assignee);
+    const changed = stage !== from;
+    let rank = Number(existing.rank);
+    const renumber: string[] = [];
+    if (typeof before === "string") {
+      if (before === cardId) return conflict;
+      const anchor = this.ctx.storage.sql
+        .exec("SELECT stage FROM space_board_cards WHERE space_id = ? AND id = ?", spaceId, before)
+        .toArray()[0];
+      if (!anchor || String(anchor.stage) !== stage) return conflict;
+      const order = this.ctx.storage.sql
+        .exec(
+          "SELECT id FROM space_board_cards WHERE space_id = ? AND stage = ? AND id <> ? ORDER BY rank DESC, updated_at DESC, id",
+          spaceId,
+          stage,
+          cardId,
+        )
+        .toArray()
+        .map((row) => String(row.id));
+      order.splice(order.indexOf(before), 0, cardId);
+      renumber.push(...order);
+    } else if (hasBefore) {
+      rank = this.boardEdgeRank(spaceId, stage, true, cardId);
+    } else if (changed || payload.position === "top") {
+      rank = this.boardEdgeRank(spaceId, stage, false, cardId);
+    }
     const now = Date.now();
-    this.ctx.storage.sql.exec(
-      "UPDATE space_board_cards SET stage = ?, assignee = ?, updated_at = ? WHERE space_id = ? AND id = ?",
-      stage,
-      assignee,
-      now,
-      spaceId,
-      cardId,
-    );
-    return { status: 200, bodyJson: JSON.stringify({ ok: true, id: cardId, stage, assignee }) };
+    this.ctx.storage.transactionSync(() => {
+      renumber.forEach((id, index) => {
+        const value = renumber.length - index;
+        if (id === cardId) rank = value;
+        else this.ctx.storage.sql.exec("UPDATE space_board_cards SET rank = ? WHERE space_id = ? AND id = ?", value, spaceId, id);
+      });
+      // A reorder alone is not card activity; a stage or assignee change is.
+      const touched = changed || assignee !== String(existing.assignee);
+      this.ctx.storage.sql.exec(
+        "UPDATE space_board_cards SET stage = ?, assignee = ?, rank = ?, updated_at = CASE WHEN ? THEN ? ELSE updated_at END WHERE space_id = ? AND id = ?",
+        stage,
+        assignee,
+        rank,
+        touched ? 1 : 0,
+        now,
+        spaceId,
+        cardId,
+      );
+    });
+    return { status: 200, bodyJson: JSON.stringify({ ok: true, id: cardId, stage, assignee, rank }) };
   }
 
   async heartbeatDevice(spaceId: string, payloadJson: string): Promise<SpaceRpcResult> {

@@ -3,14 +3,15 @@
 // "Move to… menu", "Stage ring", "Segmented", "Toast", "Empty state"; renders board-* and space-board-*.
 //
 // Rendering is a pure function of the app state (boardView); the controller at the bottom handles
-// pointer drag between columns, the keyboard (M / Shift F10 menu, Alt+Left/Right, Cmd/Ctrl Z) and the
-// move lifecycle (board-dnd.js). Moves use today's calls only: task.move (Local) and
-// desktop.spaceBoardUpdate (Space). In-column reordering stays off until the backend stores an order.
+// pointer drag, the keyboard (M / Shift F10 menu, Alt+Arrows, Cmd/Ctrl Z) and the move lifecycle
+// (board-dnd.js). Moves use task.move (Local) and desktop.spaceBoardUpdate (Space) with `before` for
+// the position inside a column. In-column reordering is on when the board stores an order: Local
+// cards carry `rank`; a Space needs a relay that answers `boardOrder` (older relays: columns only).
 // Every relay or user value goes through esc().
 import { attentionItems, sessionAttention } from "./portfolio.js";
 import { ago, avatar, esc, icon, sessionMark, sessionSignal, stageDistribution, stageLegend, stageTone } from "./visuals.js";
 import { stageRing } from "./sidebar.js";
-import { STAGE_LABELS, adjacentStage, createMoves, dropStage, landingIndex, passedThreshold, stageForKey, stageLabel, withStage } from "./board-dnd.js";
+import { STAGE_LABELS, adjacentStage, beforeAt, boardOrder, createMoves, dropStage, hasOrder, landingIndex, passedThreshold, pointerIndex, reorderStep, restoreBefore, stageForKey, stageLabel, withPlacement } from "./board-dnd.js";
 
 const SPACE_STAGES = ["open", "in_progress", "review", "done"];
 const isMac = () => /Mac/i.test(globalThis.navigator?.platform || "");
@@ -45,16 +46,19 @@ function emptyState(title, line, actions = "") {
 }
 
 const cardAttrs = (model, card, label) =>
-  `data-id="${esc(card.id)}" data-stage="${esc(card.stage)}" tabindex="0" aria-roledescription="${model.list ? "task row" : "draggable card"}" aria-label="${esc(label)}" aria-keyshortcuts="M Shift+F10 Alt+ArrowLeft Alt+ArrowRight"`;
+  `data-id="${esc(card.id)}" data-stage="${esc(card.stage)}" tabindex="0" aria-roledescription="${model.list ? "task row" : "draggable card"}" aria-label="${esc(label)}" aria-keyshortcuts="M Shift+F10 Alt+ArrowLeft Alt+ArrowRight${model.reorder ? " Alt+ArrowUp Alt+ArrowDown" : ""}"`;
 
 function columnView(model, step, cards) {
   const drag = model.drag;
   const over = Boolean(drag?.id) && drag.over === step.stage;
   const parts = cards.map((card) => model.card(card));
   if (over) {
-    // The card comes from another column; show where it will land (no in-column order yet).
+    // Show where the card will land: the pointer's spot when the order is stored, else the top.
     const source = model.cards.find((card) => card.id === drag.id);
-    parts.splice(source ? landingIndex(cards, source, model.pinned) : 0, 0, '<div class="bd-drop-line" aria-hidden="true"></div>');
+    const rest = cards.filter((card) => card.id !== drag.id);
+    const index = Number.isInteger(drag.index) ? drag.index : source ? landingIndex(rest, source, model.pinned) : 0;
+    const anchor = rest[index];
+    parts.splice(anchor ? cards.indexOf(anchor) : cards.length, 0, '<div class="bd-drop-line" aria-hidden="true"></div>');
   }
   const html = parts.join("");
   const add = model.kind === "space"
@@ -87,7 +91,7 @@ export function boardView(model) {
   } else {
     body = `<div class="kanban workflow-board bd-board" data-kind="${model.kind}">` + model.stages.map((step) => columnView(model, step, byStage.get(step.stage))).join("") + "</div>";
   }
-  return `<div class="bd" data-kind="${model.kind}" data-scope="${esc(model.scope)}" data-layout="${model.list ? "list" : "board"}"${model.busy ? ' aria-busy="true"' : ""}>` +
+  return `<div class="bd" data-kind="${model.kind}" data-scope="${esc(model.scope)}" data-layout="${model.list ? "list" : "board"}"${model.reorder ? ' data-order="1"' : ""}${model.busy ? ' aria-busy="true"' : ""}>` +
     head + toolbar + (model.composer || "") + `<div class="bd-body" data-scroll="board-${model.kind}">${body}</div></div>`;
 }
 
@@ -167,7 +171,8 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
   const completed = stages.reduce((n, step) => n + (step.done ? totals.get(step.stage) || 0 : 0), 0);
   const distribution = stageDistribution(stages, totals);
   const pinned = (card) => needsOwner.has(card.id);
-  const visible = cards.filter((card) => (filter === "needs" ? needsOwner.has(card.id) : filter === "questions" ? exchanges.get(card.id)?.unanswered > 0 : true))
+  const ordered = boardOrder(cards);
+  const visible = ordered.filter((card) => (filter === "needs" ? needsOwner.has(card.id) : filter === "questions" ? exchanges.get(card.id)?.unanswered > 0 : true))
     .sort((a, b) => Number(pinned(b)) - Number(pinned(a)));
   const questionCards = [...exchanges.values()].filter((item) => item.unanswered > 0).length;
   const canInstallSkill = Boolean(project?.path && !project.sample && !project.folderless);
@@ -214,7 +219,7 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
   const actions = (menuItems ? `<details class="bd-menu"><summary class="bd-icon" title="Board menu" aria-label="Board menu">${icon("dots", 14)}</summary><div class="bd-menu-pop" role="menu">${menuItems}</div></details>` : "") +
     `<button type="button" class="button primary bd-new" data-act="new-task" data-bd-new>${icon("plus", 14)}New task<kbd>${modKey()}⇧N</kbd></button>`;
   const model = {
-    kind: "local", scope: s.workspaceId || "", list, filter, stages, cards, visible, pinned, drag: s.boardDrag,
+    kind: "local", scope: s.workspaceId || "", list, filter, stages, cards, visible, pinned, drag: s.boardDrag, reorder: hasOrder(cards),
     busy: Boolean(moves?.busy),
     title: "Board",
     topic: `${completed} of ${cards.length} task${cards.length === 1 ? "" : "s"} done · ${collaborators.size} session${collaborators.size === 1 ? "" : "s"}`,
@@ -248,7 +253,8 @@ function assigneeMark(name, agents) {
 /** Space #task-board channel on the shared board (stages Open / In progress / In review / Done). */
 export function spaceBoard(s, detail, ch) {
   const sp = detail.space;
-  const cards = [...(detail.boardCards || [])].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  // Relays with `boardOrder` return a rank per card; older ones list newest first.
+  const cards = boardOrder(detail.boardCards || []);
   const stages = boardStages(s, "space");
   const list = s.boardLayout === "list", filter = s.spaceBoardFilter || "all";
   const agents = new Map();
@@ -287,7 +293,7 @@ export function spaceBoard(s, detail, ch) {
       <button type="submit" class="button primary">${T("Add card", "+ เพิ่มการ์ด")}</button><button type="button" class="button bd-ghost" data-act="space-board-new-cancel">${T("Cancel", "ยกเลิก")}</button>
     </form>` : "";
   const model = {
-    kind: "space", th, scope: sp.id, list, filter, stages, cards, visible, pinned: () => false, drag: s.boardDrag,
+    kind: "space", th, scope: sp.id, list, filter, stages, cards, visible, pinned: () => false, drag: s.boardDrag, reorder: Boolean(detail.boardOrder),
     busy: Boolean(moves?.busy),
     title: ch.name || "task-board",
     topic: ch.topic || T(`Shared board for ${sp.name} · synced across devices`, "Task Board กลางซิงก์ข้ามทุกเครื่องผ่าน Cloudflare SpaceHub"),
@@ -304,7 +310,7 @@ export function spaceBoard(s, detail, ch) {
   return boardView(model);
 }
 
-// ---------- controller: drag between columns, keyboard, move menu, undo ----------
+// ---------- controller: drag, keyboard, move menu, undo ----------
 
 /**
  * Wire the board once. `app` gives the controller what it needs from app.js:
@@ -318,6 +324,8 @@ export function installBoard(app) {
 
   const root = () => document.querySelector("#page .bd");
   const kindOf = (el) => el?.closest(".bd")?.dataset.kind || "local";
+  // In-column order is stored for this board (Local, or a Space whose relay supports it).
+  const orderable = () => root()?.dataset.order === "1";
   const scopeOf = (el) => el?.closest(".bd")?.dataset.scope || "";
   const cardEl = (id) => document.querySelector(`#page .bd-card[data-id="${CSS.escape(id)}"], #page .bd-lrow[data-id="${CSS.escape(id)}"]`);
   const stagesFor = (kind) => (kind === "space" ? boardStages(state, "space") : boardStages({ workflow: app.workflow() }, "local"));
@@ -356,35 +364,44 @@ export function installBoard(app) {
     if (!card) return;
     const stages = stagesFor(kind);
     const name = (stage) => stages.find((step) => step.stage === stage)?.label || stageLabel(stage);
-    const move = moves.begin({ ...request, from: card.stage, title: card.title, before: { stage: card.stage, updatedAt: card.updatedAt } });
+    const ordered = orderable();
+    if (!ordered) delete request.before;
+    if (request.before !== undefined && request.to === card.stage && request.before === restoreBefore(cardsFor(kind), card.id)) return; // dropped where it was
+    const move = moves.begin({
+      ...request, from: card.stage, title: card.title,
+      prior: { stage: card.stage, updatedAt: card.updatedAt, rank: card.rank },
+      ...(ordered ? { restore: restoreBefore(cardsFor(kind), card.id) } : {}),
+    });
     if (!move) return;
     closeToasts();
-    setCards(kind, withStage(cardsFor(kind), card.id, move.to));
+    setCards(kind, withPlacement(cardsFor(kind), card.id, move.to, move.before));
     app.paint();
     focusCard(card.id);
     try {
+      const place = move.before !== undefined ? { before: move.before, fromStage: move.from } : {};
       if (kind === "space") {
-        await app.invoke("desktop.spaceBoardUpdate", { spaceId: move.scope, cardId: card.id, stage: move.to });
+        await app.invoke("desktop.spaceBoardUpdate", { spaceId: move.scope, cardId: card.id, stage: move.to, ...place });
         await app.loadSpace(move.scope);
       } else {
-        await app.invoke("task.move", { taskId: card.id, stage: move.to });
+        await app.invoke("task.move", { taskId: card.id, stage: move.to, ...place });
         await app.refresh();
       }
       moves.succeed();
       app.paint();
       focusCard(card.id);
+      const where = move.from === move.to ? "within " : "to ";
       toast(move.undo
-        ? `${icon("check", 14)}<span>Move undone. “${esc(card.title)}” is back in ${esc(name(move.to))}.</span>`
-        : `${icon("check", 14)}<span>Moved “${esc(card.title)}” to ${esc(name(move.to))}.</span><button type="button" class="button bd-toast-btn" data-bd-undo>Undo <kbd>${modKey()}Z</kbd></button>`,
+        ? `${icon("check", 14)}<span>Move undone. “${esc(card.title)}” is back ${move.from === move.to ? "in its place in" : "in"} ${esc(name(move.to))}.</span>`
+        : `${icon("check", 14)}<span>Moved “${esc(card.title)}” ${where}${esc(name(move.to))}.</span><button type="button" class="button bd-toast-btn" data-bd-undo>Undo <kbd>${modKey()}Z</kbd></button>`,
       "ok", move.undo ? 3300 : 6000);
       setTimeout(() => { moves.clearMark(card.id, "just-moved"); app.paint(); }, markMs(1600));
     } catch (err) {
       moves.fail();
-      setCards(kind, cardsFor(kind).map((row) => (row.id === card.id ? { ...row, ...move.before } : row)));
+      setCards(kind, cardsFor(kind).map((row) => (row.id === card.id ? { ...row, ...move.prior } : row)));
       app.paint();
       focusCard(card.id);
       toast(`${icon("alert", 14)}<span>Could not move “${esc(card.title)}”: ${esc(app.detailError(err))} It is back in ${esc(name(move.from))}.</span>` +
-        `<button type="button" class="button bd-toast-btn" data-bd-retry="${esc(JSON.stringify({ kind, id: card.id, to: move.to, scope: move.scope }))}">Retry</button>`, "err", 7100);
+        `<button type="button" class="button bd-toast-btn" data-bd-retry="${esc(JSON.stringify({ kind, id: card.id, to: move.to, scope: move.scope, ...(move.before !== undefined ? { before: move.before } : {}) }))}">Retry</button>`, "err", 7100);
       setTimeout(() => { moves.clearMark(card.id, "move-failed"); app.paint(); }, markMs(2400));
       (kind === "space" ? app.loadSpace(move.scope) : app.refresh())?.catch?.(() => {});
     }
@@ -395,25 +412,29 @@ export function installBoard(app) {
     if (back) run(back);
   }
 
-  // ----- pointer drag between columns -----
+  // ----- pointer drag (between columns, and inside one when the order is stored) -----
   function columnAt(x, y) {
     const col = document.elementFromPoint(x, y)?.closest?.("#page .bd-board .bd-col");
     return col || null;
   }
-  function showTarget(stage) {
-    if (!drag || drag.over === stage) return;
-    drag.over = stage;
-    state.boardDrag = { id: drag.id, over: stage };
-    document.querySelectorAll("#page .bd-col.drop-target").forEach((col) => col.classList.remove("drop-target"));
-    document.querySelectorAll("#page .bd-drop-line").forEach((line) => line.remove());
-    if (!stage) return;
-    const col = document.querySelector(`#page .bd-col[data-stage="${CSS.escape(stage)}"]`);
-    if (!col) return;
-    col.classList.add("drop-target");
-    const list = col.querySelector(".bd-cards");
-    const rest = [...list.querySelectorAll(".bd-card")].filter((el) => el.dataset.id !== drag.id);
+  function showTarget(stage, y) {
+    if (!drag) return;
+    const col = stage ? document.querySelector(`#page .bd-col[data-stage="${CSS.escape(stage)}"]`) : null;
+    const list = col?.querySelector(".bd-cards");
+    const rest = list ? [...list.querySelectorAll(".bd-card")].filter((el) => el.dataset.id !== drag.id) : [];
     const pinned = (el) => el.classList.contains("needs-owner");
-    const at = landingIndex(rest, drag.source, pinned);
+    const at = !list ? -1 : drag.ordered
+      ? pointerIndex(rest, rest.map((el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; }), y, drag.source, pinned)
+      : landingIndex(rest, drag.source, pinned);
+    if (drag.over === stage && drag.index === at) return;
+    drag.over = stage;
+    drag.index = at;
+    drag.before = at < 0 ? undefined : beforeAt(rest.map((el) => ({ id: el.dataset.id })), at);
+    state.boardDrag = { id: drag.id, over: stage, ...(drag.ordered && at >= 0 ? { index: at } : {}) };
+    document.querySelectorAll("#page .bd-col.drop-target").forEach((el) => el.classList.remove("drop-target"));
+    document.querySelectorAll("#page .bd-drop-line").forEach((line) => line.remove());
+    if (!list) return;
+    col.classList.add("drop-target");
     const line = document.createElement("div");
     line.className = "bd-drop-line";
     line.setAttribute("aria-hidden", "true");
@@ -432,7 +453,7 @@ export function installBoard(app) {
     document.querySelectorAll("#page .bd-card.placeholder").forEach((el) => el.classList.remove("placeholder"));
     document.querySelectorAll("#page .bd-col.drop-target").forEach((col) => col.classList.remove("drop-target"));
     document.querySelectorAll("#page .bd-drop-line").forEach((line) => line.remove());
-    if (commit && was.over) run({ kind: was.kind, id: was.id, to: was.over, scope: was.scope });
+    if (commit && was.over) run({ kind: was.kind, id: was.id, to: was.over, scope: was.scope, ...(was.ordered ? { before: was.before } : {}) });
   }
   document.addEventListener("pointerdown", (e) => {
     const card = e.target.closest?.("#page .bd-board .bd-card");
@@ -455,7 +476,7 @@ export function installBoard(app) {
       ghost.setAttribute("aria-hidden", "true");
       ghost.style.width = rect.width + "px";
       document.body.append(ghost);
-      drag = { id: card.dataset.id, kind: kindOf(card), scope: scopeOf(card), from: card.dataset.stage, source: card, ghost, dx: press.x - rect.left, dy: press.y - rect.top, over: "" };
+      drag = { id: card.dataset.id, kind: kindOf(card), scope: scopeOf(card), from: card.dataset.stage, source: card, ghost, dx: press.x - rect.left, dy: press.y - rect.top, over: "", index: -1, ordered: orderable() };
       state.boardDrag = { id: drag.id, over: "" };
       card.classList.add("placeholder");
       document.body.classList.add("bd-dragging");
@@ -471,7 +492,7 @@ export function installBoard(app) {
       else if (e.clientX > r.right - 40) body.scrollLeft += 14;
     }
     const col = columnAt(e.clientX, e.clientY);
-    showTarget(dropStage(drag.from, col?.dataset.stage, stagesFor(drag.kind)));
+    showTarget(dropStage(drag.from, col?.dataset.stage, stagesFor(drag.kind), drag.ordered), e.clientY);
   });
   document.addEventListener("pointerup", () => { if (drag) endDrag(true); else press = null; });
   document.addEventListener("pointercancel", () => endDrag(false));
@@ -513,7 +534,7 @@ export function installBoard(app) {
     el.innerHTML = `<div class="bd-mh">Move “${esc(title)}” to…</div>` + stages.map((step, i) => {
       const on = step.stage === current;
       return `<button type="button" role="menuitem" data-move-to="${esc(step.stage)}"${on ? ' aria-disabled="true"' : ""} tabindex="-1">${stageRing(stageTone(step))}<span>${esc(step.label)}</span>${on ? '<span class="bd-k">Current</span>' : i < 9 ? `<kbd>${i + 1}</kbd>` : ""}</button>`;
-    }).join("") + `<div class="bd-mnote">Order inside a column is not saved yet.</div>`;
+    }).join("") + `<div class="bd-mnote">${orderable() ? "Alt+↑ / Alt+↓ reorders a card inside its column." : "This Space’s relay does not save the order inside a column yet."}</div>`;
     document.body.append(el);
     const r = card.getBoundingClientRect();
     const w = el.offsetWidth, h = el.offsetHeight;
@@ -590,7 +611,17 @@ export function installBoard(app) {
       if (to) moveTo(card, to);
       return;
     }
-    if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); e.stopPropagation(); return; } // in-column order: not stored yet
+    if (e.altKey && !mod && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      e.preventDefault(); e.stopPropagation();
+      if (!orderable()) return; // a Space on an older relay: in-column order is not stored
+      const stage = card.dataset.stage;
+      const column = [...document.querySelectorAll("#page .bd-card, #page .bd-lrow")]
+        .filter((el) => el.dataset.stage === stage && el.closest(".bd") === card.closest(".bd"))
+        .map((el) => ({ id: el.dataset.id, pin: el.classList.contains("needs-owner") }));
+      const step = reorderStep(column, card.dataset.id, e.key === "ArrowUp" ? -1 : 1, (row) => row.pin);
+      if (step) run({ kind: kindOf(card), id: card.dataset.id, to: stage, scope: scopeOf(card), before: step.before });
+      return;
+    }
     if (e.key === "Enter" && !mod && !e.altKey) {
       const open = card.querySelector(".board-card-title[data-act], .board-list-row[data-act]");
       if (open) { e.preventDefault(); open.click(); }

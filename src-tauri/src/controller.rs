@@ -330,7 +330,10 @@ impl Controller {
                     &["workspaceId", "title", "goal", "stage", "participantIds"],
                 ),
             )?,
-            "task.move" => self.store.apply(op, pick(&p, &["taskId", "stage"]))?,
+            "task.move" => self.store.apply(
+                op,
+                pick(&p, &["taskId", "stage", "before", "fromStage", "position"]),
+            )?,
             "task.participate" => self
                 .store
                 .apply(op, pick(&p, &["taskId", "sessionId", "joined"]))?,

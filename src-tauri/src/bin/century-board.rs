@@ -8,6 +8,8 @@ const HELP: &str = "Century local task board
   century-board workspaces
   century-board sessions [WORKSPACE_ID]
   century-board tasks [WORKSPACE_ID]
+  century-board card-add WORKSPACE_ID --title TEXT [--goal TEXT] [--stage STAGE] [--top]
+  century-board move TASK_ID STAGE [--before TASK_ID | --top]
   century-board thread TASK_ID
   century-board context TASK_ID
   century-board members TASK_ID
@@ -28,6 +30,7 @@ const HELP: &str = "Century local task board
   century-board team-invite TASK_ID
   century-board team-identity TASK_ID SESSION_ID
 
+New cards and moved cards go to the end of their column unless --top or --before is given.
 Omit --to to address the task participants. Replies return to the original asker.
 Use ask with --for you or the name of an external party to put a request on the project.
 Use the last inbox row's seq as --after, or 0 to start. Wait returns [] at timeout (default 30 seconds).
@@ -80,6 +83,7 @@ fn execute(args: Vec<String>) -> Result<(), String> {
             }
             Value::Array(rows)
         }
+        "card-add" | "move" => card_board(&store, op, &args[1..])?,
         "thread" => store.apply("task.thread", json!({"taskId": one_id()?}))?,
         "context" => store.apply("task.context", json!({"taskId": one_id()?}))?,
         "members" => store.apply("task.members", json!({"taskId": one_id()?}))?,
@@ -120,6 +124,52 @@ fn execute(args: Vec<String>) -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+/// Agents add and move cards at the end of a column by default, so a batch of
+/// cards keeps the order it was written in (store/board_order.rs).
+fn card_board(store: &Store, op: &str, args: &[String]) -> Result<Value, String> {
+    let (target, rest) = args.split_first().ok_or_else(|| HELP.to_owned())?;
+    let (stage, mut rest) = if op == "move" {
+        let (stage, rest) = rest.split_first().ok_or_else(|| HELP.to_owned())?;
+        (Some(stage.as_str()), rest)
+    } else {
+        (None, rest)
+    };
+    let (mut title, mut goal, mut chosen, mut before, mut top) = (None, None, stage, None, false);
+    while let Some((flag, tail)) = rest.split_first() {
+        if flag == "--top" {
+            top = true;
+            rest = tail;
+            continue;
+        }
+        let (value, tail) = tail.split_first().ok_or_else(|| HELP.to_owned())?;
+        match flag.as_str() {
+            "--title" if op == "card-add" => title = Some(value.as_str()),
+            "--goal" if op == "card-add" => goal = Some(value.as_str()),
+            "--stage" if op == "card-add" => chosen = Some(value.as_str()),
+            "--before" if op == "move" => before = Some(value.as_str()),
+            _ => return Err(HELP.to_owned()),
+        }
+        rest = tail;
+    }
+    if op == "card-add" {
+        return store.apply(
+            "task.create",
+            json!({"workspaceId":target,"title":title.ok_or("Supply --title for the new card.")?,
+                "goal":goal,"stage":chosen,"position":if top {"top"} else {"end"}}),
+        );
+    }
+    if top && before.is_some() {
+        return Err("Choose either --top or --before.".into());
+    }
+    let mut request = json!({"taskId":target,"stage":chosen});
+    if top {
+        request["position"] = json!("top");
+    } else {
+        request["before"] = json!(before);
+    }
+    store.apply("task.move", request)
 }
 
 fn identity(explicit: Option<&str>) -> Result<String, String> {
