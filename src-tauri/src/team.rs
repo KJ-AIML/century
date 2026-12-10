@@ -34,6 +34,20 @@ impl Team {
             node: OnceLock::new(),
         });
         let background = team.clone();
+        // Space presence: one heartbeat per set-up Space every 28 s from the app itself (not
+        // from whichever view is open), on its own thread so a slow relay never delays room sync.
+        let presence = team.clone();
+        std::thread::spawn(move || {
+            while !presence.stopping.load(Ordering::Acquire) {
+                crate::spaces::heartbeat_all(&presence);
+                for _ in 0..28 {
+                    if presence.stopping.load(Ordering::Acquire) {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_secs(1));
+                }
+            }
+        });
         std::thread::spawn(move || {
             while !background.stopping.load(Ordering::Acquire) {
                 if let Ok(Value::Array(links)) = background.store.team("team-bindings", &json!({}))
@@ -166,7 +180,19 @@ impl Team {
         let verify = p["verify"].as_bool().unwrap_or(true);
         let mut health = Value::Null;
         if !raw_url.is_empty() && verify {
-            health = self.bridge("relay-check", &json!({"url": raw_url}))?;
+            // Check the secret too: the one typed now, or the saved one when the field is left
+            // empty (the store keeps the saved secret in that case).
+            let typed = p["secret"].as_str().unwrap_or("").trim();
+            let secret = if !typed.is_empty() || p["clearSecret"] == true {
+                typed.to_owned()
+            } else {
+                self.store.team("relay-config-get", &json!({}))?["secret"]
+                    .as_str()
+                    .unwrap_or("")
+                    .trim()
+                    .to_owned()
+            };
+            health = self.bridge("relay-check", &json!({"url": raw_url, "secret": secret}))?;
         }
         let saved = self.store.team("relay-config-set", p)?;
         Ok(json!({

@@ -109,6 +109,25 @@ export function agentWorkFlows({ relay, A, B }) {
       await assert.rejects(A.invoke("desktop.spaceIssueAssign", { spaceId: s.spaceId, issueId: issue.id, agentId: lonely.id, assignee: "Claude-Solo" }), /not in a channel/);
       assert.equal((await detail(A)).issues.find((i) => i.id === issue.id).assignee, "");
     }],
+
+    ["agent work: deleting an issue's card puts the issue back to not started on both devices (QA play)", async () => {
+      const issues = (await detail(A)).channels.find((c) => c.kind === "issues");
+      const created = await A.invoke("desktop.spaceIssueCreate", { spaceId: s.spaceId, channelId: issues.id, title: "Card gets deleted", body: "", priority: "low", assignee: "", author: "KJ" });
+      const issue = created.issue || created;
+      const started = await A.invoke("desktop.spaceIssueStart", { spaceId: s.spaceId, issueId: issue.id });
+      assert.equal((await detail(B)).issues.find((i) => i.id === issue.id).cardId, started.card.id);
+      const res = await A.invoke("desktop.spaceBoardDelete", { spaceId: s.spaceId, cardId: started.card.id });
+      assert.deepEqual(res.unlinkedIssues, [{ id: issue.id, number: issue.number }]);
+      const onB = await detail(B);
+      const after = onB.issues.find((i) => i.id === issue.id);
+      assert.equal(after.cardId, "", "no card link");
+      assert.notEqual(after.status, "in_progress", "not in progress any more");
+      assert.ok(!onB.boardCards.some((c) => c.issueId === issue.id), "no card on the board");
+      // Start work again makes a fresh card.
+      const again = await B.invoke("desktop.spaceIssueStart", { spaceId: s.spaceId, issueId: issue.id });
+      assert.equal(again.created, true);
+      assert.notEqual(again.card.id, started.card.id);
+    }],
   ].map(([name, run]) => ({ name, run, state: s }));
 }
 

@@ -1,3 +1,4 @@
+import { L } from "./chat-th.js";
 import { avatar, btn, esc, icon } from "./visuals.js";
 import { inlineMarkdown } from "./reader.js";
 import { insightsPage } from "./insights.js";
@@ -47,7 +48,7 @@ export function stepsCapsule(s) {
   const done = rows.filter(step=>step.done).length + providerSteps.filter(step=>step.status==="completed").length;
   const active = providerSteps.find(step=>step.status==="inProgress")?.title || rows.find(step=>!step.done)?.title;
   return '<button class="steps-capsule" type="button" data-act="open-steps">'+icon("list",14)+
-    '<span>'+esc(active || (total ? "Steps complete" : "Task steps"))+'</span><strong>'+done+' / '+total+'</strong></button>';
+    '<span>'+esc(active || L(total ? "Steps complete" : "Task steps"))+'</span><strong>'+done+' / '+total+'</strong></button>';
 }
 function stepCheck(row) {
   return '<button type="button" class="step-check" role="checkbox" aria-checked="'+Boolean(row.done)+
@@ -83,7 +84,7 @@ export function stepsPanel(s) {
 }
 export function modelLabel(s,taskId) {
   const target=s.composeTargets?.get(taskId);
-  return target?.model || target?.name || "Session & model";
+  return target?.model || target?.name || L("Session & model");
 }
 export function composerMeter(s) {
   const target=s.composeTargets?.get(s.taskId);
@@ -92,7 +93,7 @@ export function composerMeter(s) {
     .reduce((a,b)=>!a||b.at>a.at?b:a,null);
   if(last) return btn("Context "+Math.round(100*last.contextUsed/last.contextWindow)+"%","nav",{cls:"composer-meter",glyph:"clock",attrs:'data-view="tokens"',title:last.contextUsed+" of "+last.contextWindow+" tokens from the provider"});
   const measured=readings.filter(row=>Number.isFinite(row.input)&&Number.isFinite(row.output));
-  const text=measured.length?Intl.NumberFormat(undefined,{notation:"compact",maximumFractionDigits:1}).format(measured.reduce((sum,row)=>sum+row.input+row.output,0))+" project tokens":"Usage details";
+  const text=measured.length?Intl.NumberFormat(undefined,{notation:"compact",maximumFractionDigits:1}).format(measured.reduce((sum,row)=>sum+row.input+row.output,0))+" project tokens":L("Usage details");
   return btn(text,"nav",{cls:"composer-meter",glyph:"waves",attrs:'data-view="tokens"',title:"View project tokens and cache information"});
 }
 export function modelPicker(s) {

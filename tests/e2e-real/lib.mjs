@@ -4,7 +4,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import https from "node:https";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -37,10 +37,10 @@ export function workDir() {
   return dir;
 }
 
-export async function startRelay(work) {
+export async function startRelay(work, { port, secret: fixedSecret } = {}) {
   const certPath = join(work, "relay-cert.pem");
   const keyPath = join(work, "relay-key.pem");
-  execFileSync(
+  if (!existsSync(certPath)) execFileSync(
     process.env.OPENSSL_BIN || "openssl",
     ["req", "-new", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost",
       "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", keyPath, "-out", certPath],
@@ -48,8 +48,8 @@ export async function startRelay(work) {
   );
   const cert = readFileSync(certPath, "utf8");
   const key = readFileSync(keyPath, "utf8");
-  const secret = "e2e-throwaway-" + randomUUID();
-  const devPort = 19000 + Math.floor(Math.random() * 2000);
+  const secret = fixedSecret || "e2e-throwaway-" + randomUUID();
+  const devPort = port || 19000 + Math.floor(Math.random() * 2000);
   const relayDir = join(repoRoot, "relay");
   const wranglerBin = join(relayDir, "node_modules", ".bin", process.platform === "win32" ? "wrangler.cmd" : "wrangler");
   // wrangler serves HTTPS itself with a throwaway self-signed cert, so request origins (and
@@ -94,6 +94,7 @@ export async function startRelay(work) {
   }
   return {
     url,
+    port: devPort,
     secret,
     certPath,
     logs: () => logs,

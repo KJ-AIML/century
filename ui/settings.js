@@ -229,7 +229,7 @@ export function settingsPage(state) {
       `<div class="ap-card set-follow">${row(t("Follow system appearance", "ตามรูปลักษณ์ของระบบ"), t("Uses Light when your system is light and Black when it is dark", "ใช้ Light ตอนระบบสว่าง และ Black ตอนระบบมืด"),
         sw(following, t("Follow system appearance", "ตามรูปลักษณ์ของระบบ"), "set-theme-mode", following ? shownTheme : "system"))}</div>` +
       group(t("Accent", "สีเน้นและการแสดงผล"),
-        row(t("Accent colour", "สีเน้น"), t("Selection, focus and the current place", "การเลือก โฟกัส และตำแหน่งปัจจุบัน"), `<span class="ap-swatches" role="group" aria-label="${t("Accent colour", "สีเน้น")}">${swatches}</span>`) +
+        row(t("Accent color", "สีเน้น"), t("Selection, focus and the current place", "การเลือก โฟกัส และตำแหน่งปัจจุบัน"), `<span class="ap-swatches" role="group" aria-label="${t("Accent color", "สีเน้น")}">${swatches}</span>`) +
         row(t("Contrast", "ความคมชัด"), t("High raises text and line contrast", "สูง เพิ่มความคมชัดของข้อความและเส้น"), seg("set-contrast-mode", cfg.contrastMode, [["high", t("High", "สูง")], ["standard", t("Standard", "มาตรฐาน")]], t("Contrast", "ความคมชัด"))) +
         row(t("Density", "ความหนาแน่น"), t("Row and control height", "ความสูงของแถวและปุ่ม"), seg("set-ui-density", cfg.uiDensity, [["compact", t("Compact", "กะทัดรัด")], ["default", t("Default", "ปกติ")], ["comfortable", t("Comfortable", "โปร่ง")]], t("Density", "ความหนาแน่น"))) +
         row(t("Message text size", "ขนาดตัวอักษรข้อความ"), t("Conversations and the reader", "บทสนทนาและหน้าอ่าน"),

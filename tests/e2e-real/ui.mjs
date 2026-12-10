@@ -15,7 +15,7 @@ const UI = join(repoRoot, "ui");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
   ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".ico": "image/x-icon" };
 
-function serve(device) {
+export function serve(device) {
   const server = createServer(async (req, res) => {
     try {
       if (req.method === "POST" && req.url === "/__invoke") {
@@ -42,7 +42,7 @@ function serve(device) {
   return new Promise((r) => server.listen(0, "127.0.0.1", () => r(server)));
 }
 
-const bridge = (pickDir) => `(() => {
+export const bridge = (pickDir) => `(() => {
   const calls = [];
   window.__e2e = { calls };
   // Native dialogs: answered here so the host never opens a window on the owner's screen.
@@ -222,6 +222,12 @@ export async function uiFlows({ relay, A, B, work }) {
     assert.ok(card, "B sees the card");
   });
 
+  step("task board: a card B adds shows up on A without a refresh (QA play F13)", async () => {
+    const sid = await spaceId();
+    await B.invoke("desktop.spaceBoardCreate", { spaceId: sid, channelId: await channelId("task-board"), title: "Live card from B", body: "", stage: "open", assignee: "", author: "KJ" });
+    await until("B's card on A's open board", `document.querySelector('#page')?.innerText.includes("Live card from B")`, 25_000);
+  });
+
   step("task board: Alt+Up reorders a card inside its column and B sees the order", async () => {
     const sid = await spaceId();
     const board = await channelId("task-board");
@@ -237,6 +243,14 @@ export async function uiFlows({ relay, A, B, work }) {
     await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 38, modifiers: 1 });
     await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 38, modifiers: 1 });
     await waitFor("new order on B", async () => (await openOrder()).slice(0, 2).join() === "Order X,Order Y");
+  });
+
+  step("task board: a card opens on click; its title is edited in the dialog and B sees it (QA play O1)", async () => {
+    const x = (await detailB()).boardCards.find((c) => c.title === "Order X").id;
+    await click(`#page .bd-card[data-id="${x}"] .board-card-core`);
+    await until("card dialog", `!!document.querySelector('#modal[open] form[data-form="space-card-edit"]')`);
+    await fill('#modal form[data-form="space-card-edit"]', { title: "Order X (edited)" });
+    await waitFor("edited title on B", async () => (await detailB()).boardCards.find((c) => c.id === x)?.title === "Order X (edited)");
   });
 
   step("issues: report an issue and change its status from the UI; B sees both", async () => {

@@ -22,6 +22,7 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
         "desktop.spaceIssueUpdate" => issue_update(team, p),
         "desktop.spaceBoardCreate" => board_create(team, p),
         "desktop.spaceBoardUpdate" => board_update(team, p),
+        "desktop.spaceBoardDelete" => board_delete(team, p),
         "desktop.spaceSecretSet" => team.store().team("space-secret-set", p),
         "desktop.spaceHeartbeat" => heartbeat(team, p),
         // Issue -> work (space_work.rs): Start work, Assign to agent, the agent picker.
@@ -222,6 +223,43 @@ fn board_update(team: &Team, p: &Value) -> Result<Value, String> {
         &format!("/v1/spaces/{space_id}/board/{card_id}"),
         Some(p),
     )
+}
+
+/// Delete a Space card. The answer lists the issues that were on it (`unlinkedIssues`): the
+/// relay clears their card link itself; a relay without that list gets the ones this device
+/// sees linked, from the detail read before the delete.
+fn board_delete(team: &Team, p: &Value) -> Result<Value, String> {
+    let space_id = req_id(p, "spaceId")?;
+    let card_id = req_id(p, "cardId")?;
+    let before = team
+        .relay_api("GET", &format!("/v1/spaces/{space_id}"), None)
+        .map(|detail| crate::space_work::issues_on_card(&detail, card_id))
+        .unwrap_or_default();
+    let mut res = team.relay_api(
+        "DELETE",
+        &format!("/v1/spaces/{space_id}/board/{card_id}"),
+        None,
+    )?;
+    if !res["unlinkedIssues"].is_array() {
+        res["unlinkedIssues"] = json!(before);
+    }
+    Ok(res)
+}
+
+/// Presence for every Space this device is set up in, whatever the window shows (QA play O2):
+/// the app's background loop calls this, so a device on Local, or with its window hidden, still
+/// shows online in the members drawer and the chat chips.
+pub(crate) fn heartbeat_all(team: &Team) -> usize {
+    let Ok(Value::Array(ids)) = team.store().team("space-local-ids", &json!({})) else {
+        return 0;
+    };
+    let mut sent = 0;
+    for id in ids.iter().filter_map(Value::as_str) {
+        if heartbeat(team, &json!({"spaceId": id})).is_ok() {
+            sent += 1;
+        }
+    }
+    sent
 }
 
 fn heartbeat(team: &Team, p: &Value) -> Result<Value, String> {

@@ -527,6 +527,18 @@ async function main() {
     await assert.rejects(boardApi("PATCH", `/v1/spaces/${spaceId}/board/missing-card`, { stage: "done" }));
     assert.deepEqual(await reviewOrder(), ["Review C", "Review A", "Review B"]);
 
+    // Card edit and delete (boardEdit): title and notes change in place, an empty title is refused,
+    // DELETE removes the card, and a second DELETE is a 404.
+    assert.equal((await boardApi("GET", `/v1/spaces/${spaceId}`)).boardEdit, 1);
+    const editedCard = await boardApi("PATCH", `/v1/spaces/${spaceId}/board/${rb.id}`, { title: "Review B (renamed)", body: "Notes", assignee: "Molt" });
+    assert.equal(editedCard.title, "Review B (renamed)");
+    const afterEdit = (await boardApi("GET", `/v1/spaces/${spaceId}`)).boardCards.find((c) => c.id === rb.id);
+    assert.deepEqual([afterEdit.title, afterEdit.body, afterEdit.assignee, afterEdit.stage], ["Review B (renamed)", "Notes", "Molt", "review"]);
+    await assert.rejects(boardApi("PATCH", `/v1/spaces/${spaceId}/board/${rb.id}`, { title: "  " }), (err) => err.status === 400);
+    await boardApi("DELETE", `/v1/spaces/${spaceId}/board/${rb.id}`);
+    assert.deepEqual(await reviewOrder(), ["Review C", "Review A"]);
+    await assert.rejects(boardApi("DELETE", `/v1/spaces/${spaceId}/board/${rb.id}`), (err) => err.status === 404);
+
     // Unknown issue status / priority values are refused instead of silently keeping the old value.
     for (const [path, body] of [
       [`/v1/spaces/${spaceId}/issues/${issueRes.issue.id}`, { status: "resolved" }],
@@ -567,6 +579,16 @@ async function main() {
       bridge.run({ op: "relay-api", binding: { url: relayBaseUrl, ca: caPem, secret: "wrong-secret", method: "POST", path: `/v1/spaces/${spaceId}/board`, body: { title: "x", issueId: workIssue.issue.id } } }),
       (err) => err.status === 403,
     );
+
+    // Deleting an issue's work card puts the issue back to "not started": no card link, and
+    // in_progress returns to open. Starting work again makes a new card.
+    const removed = await boardApi("DELETE", `/v1/spaces/${spaceId}/board/${started.card.id}`);
+    assert.deepEqual(removed.unlinkedIssues, [{ id: workIssue.issue.id, number: workIssue.issue.number }]);
+    const unlinked = (await boardApi("GET", `/v1/spaces/${spaceId}`)).issues.find((i) => i.id === workIssue.issue.id);
+    assert.deepEqual([unlinked.cardId, unlinked.status], ["", "open"]);
+    const restarted = await boardApi("POST", `/v1/spaces/${spaceId}/board`, { title: "again", stage: "in_progress", issueId: workIssue.issue.id });
+    assert.notEqual(restarted.existing, true);
+    assert.notEqual(restarted.card.id, started.card.id);
 
     await bridge.run({
       op: "relay-api",

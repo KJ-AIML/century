@@ -115,6 +115,18 @@ pub(crate) fn find_issue<'a>(detail: &'a Value, key: &str) -> Result<&'a Value, 
         .ok_or_else(|| format!("Issue {key} is not in this Space."))
 }
 
+/// The issues whose work card is `card_id` (any of the three link forms), as `{id, number}`:
+/// what deleting that card puts back to "not started".
+pub(crate) fn issues_on_card(detail: &Value, card_id: &str) -> Vec<Value> {
+    detail["issues"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|issue| linked_card(detail, issue).is_some_and(|c| c["id"] == card_id))
+        .map(|issue| json!({"id": issue["id"], "number": issue["number"]}))
+        .collect()
+}
+
 /// The card an issue is on: the relay link either way round, else the body marker.
 pub(crate) fn linked_card<'a>(detail: &'a Value, issue: &Value) -> Option<&'a Value> {
     let cards: Vec<&Value> = detail["boardCards"].as_array().into_iter().flatten().collect();

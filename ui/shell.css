@@ -82,13 +82,18 @@ body.rail-hidden #app-shell .title-lead .rail-toggle { margin-inline-start: 0; }
 #app-shell .crumbs {
   flex: 0 1 auto;
   min-width: 0;
-  max-width: calc(50% - var(--rail-w) - var(--side-w) - 152px);
+  max-width: calc(50% - var(--rail-w) - var(--side-w) - 168px); /* clear of the 280 px search + 16 px gap */
   padding-inline-start: 12px;
   overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
 }
-body.rail-hidden #app-shell .crumbs { max-width: calc(50% - 260px); padding-inline-start: 4px; }
+/* When the trail is too long the parents give way first, so the current place stays readable. */
+#app-shell .crumbs > :not(:last-child) { flex-shrink: 6; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#app-shell .crumbs > .glyph { flex-shrink: 0; }
+#app-shell .crumbs > :last-child { flex-shrink: 1; min-width: 4ch; }
+body.rail-hidden #app-shell .crumbs { max-width: calc(50% - 276px); padding-inline-start: 4px; }
 #app-shell .title-drag { flex: 1; align-self: stretch; min-width: 8px; }
 
 /* Search: 280 px centred over the window; 220 px in line at <= 1150; an icon at <= 900. */
@@ -253,3 +258,8 @@ body.empty-welcome #app-shell .title-right { display: none; }
   #app-shell > .divider-rail { display: none; }
   .rail-shade:not([hidden]) { inset: var(--title-h) 0 0 var(--rail-w); }
 }
+
+/* The Projects crumb is its stack icon (the name stays the accessible label): the trail has about
+   220 px left of the centred search at 1360 px, and the current place needs it more. */
+#app-shell .crumbs .crumb-projects { flex-shrink: 0; gap: 0; font-size: 0; }
+#app-shell .crumbs .crumb-projects .glyph { width: 14px; height: 14px; }

@@ -31,8 +31,11 @@ export function flows({ relay, A, B, startExtra }) {
 
   const steps = [
     ["relay: a wrong secret is refused, the right one connects both devices", async () => {
-      await A.invoke("desktop.teamRelayConfig", { url: relay.url, secret: "not-the-secret", verify: true });
-      await assert.rejects(A.invoke("desktop.spaceList"), /Invalid relay access secret/);
+      // QA play F1: Connect itself refuses a wrong secret (it used to save it and report "connected").
+      await assert.rejects(
+        A.invoke("desktop.teamRelayConfig", { url: relay.url, secret: "not-the-secret", verify: true }),
+        /Invalid relay access secret/,
+      );
       await assert.rejects(
         A.invoke("desktop.teamRelayConfig", { url: "http://127.0.0.1:1", secret: relay.secret, verify: true }),
         /https/i,
@@ -272,6 +275,30 @@ export function flows({ relay, A, B, startExtra }) {
       const card = (await detail(A)).boardCards.find((c) => c.title === "Ship onboarding");
       await assert.rejects(B.invoke("desktop.spaceBoardUpdate", { spaceId: s.spaceId, cardId: card.id, stage: "nope" }));
       assert.equal((await detail(A)).boardCards.find((c) => c.id === card.id).stage, "in_progress");
+    }],
+
+    ["task board: a card is edited and deleted on A; B sees both (QA play O1)", async () => {
+      const board = ch("task-board");
+      assert.equal((await detail(A)).boardEdit, 1, "the relay offers card edit");
+      const made = await A.invoke("desktop.spaceBoardCreate", {
+        spaceId: s.spaceId, channelId: board.id, title: "Draft card", body: "", stage: "open", assignee: "", author: "KJ",
+      });
+      const id = (made.card || made).id;
+      await A.invoke("desktop.spaceBoardUpdate", { spaceId: s.spaceId, cardId: id, title: "Edited card", body: "New notes", assignee: "Claude-B" });
+      const onB = (await detail(B)).boardCards.find((c) => c.id === id);
+      assert.deepEqual([onB.title, onB.body, onB.assignee, onB.stage], ["Edited card", "New notes", "Claude-B", "open"]);
+      await assert.rejects(A.invoke("desktop.spaceBoardUpdate", { spaceId: s.spaceId, cardId: id, title: "  " }), /title is required/);
+      await A.invoke("desktop.spaceBoardDelete", { spaceId: s.spaceId, cardId: id });
+      assert.ok(!(await detail(B)).boardCards.some((c) => c.id === id), "B no longer has it");
+      await assert.rejects(A.invoke("desktop.spaceBoardDelete", { spaceId: s.spaceId, cardId: id }), /Card not found/);
+    }],
+
+    ["presence: each app heartbeats its set-up Spaces by itself, whatever the window shows (QA play O2)", async () => {
+      // No UI is open for B in this run: only B's background loop can move its lastSeen.
+      const seen = async () => (await detail(A)).devices.find((d) => d.deviceName === B.name)?.lastSeen || 0;
+      const first = await seen();
+      await waitFor("a newer heartbeat from B's app", async () => (await seen()) > first, { timeout: 40_000, every: 1000 });
+      assert.ok((await detail(A)).devices.find((d) => d.deviceName === B.name).online);
     }],
 
     ["local board: task.move {before} keeps the dropped order", async () => {

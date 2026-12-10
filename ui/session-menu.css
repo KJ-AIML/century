@@ -435,6 +435,7 @@
   right: 22px;
   bottom: 20px;
   transform: none;
+  max-width: min(480px, calc(100vw - 44px)); /* long paths wrap instead of covering the composer */
   background: color-mix(in srgb, var(--positive) 14%, var(--desk-paper, var(--surface)));
   border-color: color-mix(in srgb, var(--positive) 45%, var(--desk-edge, var(--line)));
   box-shadow: var(--shadow-lg, 0 12px 32px rgba(0, 0, 0, 0.35));

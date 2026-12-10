@@ -708,6 +708,8 @@ export class SpaceHub extends DurableObject<Env> {
         // message edit / delete / pin routes exist (W2 channels).
         channelManage: 1,
         devices,
+        // Feature flag: PATCH board/:id accepts title and body, and DELETE board/:id exists.
+        boardEdit: 1,
       }),
     };
   }
@@ -1172,7 +1174,7 @@ export class SpaceHub extends DurableObject<Env> {
       return { status: 400, bodyJson: JSON.stringify({ error: "Invalid JSON." }) };
     }
     const existing = this.ctx.storage.sql
-      .exec("SELECT id, stage, assignee, rank FROM space_board_cards WHERE space_id = ? AND id = ?", spaceId, cardId)
+      .exec("SELECT id, title, body, stage, assignee, rank FROM space_board_cards WHERE space_id = ? AND id = ?", spaceId, cardId)
       .toArray()[0];
     if (!existing) {
       return { status: 404, bodyJson: JSON.stringify({ error: "Card not found." }) };
@@ -1202,6 +1204,15 @@ export class SpaceHub extends DurableObject<Env> {
       typeof payload.assignee === "string"
         ? clipped(payload.assignee.trim(), 80)
         : String(existing.assignee);
+    // Card edit (`boardEdit` in the Space detail): title and notes change in place.
+    if (payload.title !== undefined && (typeof payload.title !== "string" || !payload.title.trim() || payload.title.trim().length > 200)) {
+      return { status: 400, bodyJson: JSON.stringify({ error: "Card title is required." }) };
+    }
+    if (payload.body !== undefined && typeof payload.body !== "string") {
+      return { status: 400, bodyJson: JSON.stringify({ error: "Card notes must be text." }) };
+    }
+    const title = typeof payload.title === "string" ? payload.title.trim() : String(existing.title);
+    const body = typeof payload.body === "string" ? clipped(payload.body, 8_000) : String(existing.body);
     const changed = stage !== from;
     let rank = Number(existing.rank);
     const renumber: string[] = [];
@@ -1234,10 +1245,12 @@ export class SpaceHub extends DurableObject<Env> {
         if (id === cardId) rank = value;
         else this.ctx.storage.sql.exec("UPDATE space_board_cards SET rank = ? WHERE space_id = ? AND id = ?", value, spaceId, id);
       });
-      // A reorder alone is not card activity; a stage or assignee change is.
-      const touched = changed || assignee !== String(existing.assignee);
+      // A reorder alone is not card activity; a stage, assignee, title or notes change is.
+      const touched = changed || assignee !== String(existing.assignee) || title !== String(existing.title) || body !== String(existing.body);
       this.ctx.storage.sql.exec(
-        "UPDATE space_board_cards SET stage = ?, assignee = ?, rank = ?, updated_at = CASE WHEN ? THEN ? ELSE updated_at END WHERE space_id = ? AND id = ?",
+        "UPDATE space_board_cards SET title = ?, body = ?, stage = ?, assignee = ?, rank = ?, updated_at = CASE WHEN ? THEN ? ELSE updated_at END WHERE space_id = ? AND id = ?",
+        title,
+        body,
         stage,
         assignee,
         rank,
@@ -1247,7 +1260,45 @@ export class SpaceHub extends DurableObject<Env> {
         cardId,
       );
     });
-    return { status: 200, bodyJson: JSON.stringify({ ok: true, id: cardId, stage, assignee, rank }) };
+    return { status: 200, bodyJson: JSON.stringify({ ok: true, id: cardId, title, body, stage, assignee, rank }) };
+  }
+
+  /** Delete a board card (`boardEdit`). Deleting a card that is already gone is a 404. */
+  async deleteBoardCard(spaceId: string, cardId: string): Promise<SpaceRpcResult> {
+    const existing = this.ctx.storage.sql
+      .exec("SELECT id, issue_id FROM space_board_cards WHERE space_id = ? AND id = ?", spaceId, cardId)
+      .toArray()[0];
+    if (!existing) {
+      return { status: 404, bodyJson: JSON.stringify({ error: "Card not found." }) };
+    }
+    // An issue whose work card is deleted goes back to "not started": its card link is cleared
+    // (either direction of the issue work link) and "in progress" returns to "open".
+    const linkedIssue = String(existing.issue_id ?? "");
+    const issues = this.ctx.storage.sql
+      .exec(
+        "SELECT id, number, status FROM space_issues WHERE space_id = ? AND (card_id = ? OR (? <> '' AND id = ?))",
+        spaceId,
+        cardId,
+        linkedIssue,
+        linkedIssue,
+      )
+      .toArray();
+    const now = Date.now();
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec("DELETE FROM space_board_cards WHERE space_id = ? AND id = ?", spaceId, cardId);
+      for (const issue of issues) {
+        const status = String(issue.status) === "in_progress" ? "open" : String(issue.status);
+        this.ctx.storage.sql.exec(
+          "UPDATE space_issues SET card_id = '', status = ?, updated_at = ? WHERE space_id = ? AND id = ?",
+          status,
+          now,
+          spaceId,
+          String(issue.id),
+        );
+      }
+    });
+    const unlinkedIssues = issues.map((i) => ({ id: String(i.id), number: Number(i.number) }));
+    return { status: 200, bodyJson: JSON.stringify({ ok: true, id: cardId, deleted: true, unlinkedIssues }) };
   }
 
   // ---------- W2 channel management ----------

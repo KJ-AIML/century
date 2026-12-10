@@ -23,6 +23,7 @@ import {
   noItems,
   stageTone,
 } from "./visuals.js";
+import { L, LF, chatTh } from "./chat-th.js";
 import { home } from "./home.js";
 import { needsView } from "./needs.js";
 import { sideRow, sideLabel, sideIconButton, stageRing, presenceOf, withPresence } from "./sidebar.js";
@@ -298,7 +299,7 @@ export function rail(s) {
     crumbs:
       (s.view === "desk" ? icon("folder",15)+'<span>'+esc(w?.name || "Workspace")+'</span>'+icon("right",12)+'<strong>'+esc(s.data.tasks.find(task=>task.id===s.taskId)?.title || "Home")+'</strong>' :
        s.view === "projects" ? icon("stack",16) + "<strong>All projects</strong>" :
-        btn("Projects","nav",{cls:"crumb-projects",glyph:"stack",attrs:'data-view="projects"'}) + icon("right",12) +
+        btn("Projects","nav",{cls:"crumb-projects",glyph:"stack",attrs:'data-view="projects" title="Projects"'}) + icon("right",12) +
         (global ? "" : "<span>" + esc(w?.name || (["quotas","costs","tokens","settings"].includes(s.view) ? (typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "") ? "This Mac" : "This PC") : "Workspace")) + "</span>" + icon("right",12)) +
         "<strong>" + esc(names[s.view]?.[0] || "Home") + "</strong>"),
   };
@@ -541,26 +542,26 @@ function taskComposer(s, task, roster) {
     (s.data.participants||[]).some(link=>link.taskId===task.id&&link.sessionId===chosen.id);
   const key = draftKey(task.id, question?.id);
   const replyBar = question ? `<div class="reply-target">${icon("corner", 14)}
-    <div><strong>Replying to ${esc(question.author)}</strong><p>${esc(excerpt(question.body))}</p></div>
-    ${btn("", "cancel-reply", {id:task.id,cls:"icon-button",glyph:"x",title:"Cancel reply"})}</div>` : "";
+    <div><strong>${esc(LF.replyingTo(question.author))}</strong><p>${esc(excerpt(question.body))}</p></div>
+    ${btn("", "cancel-reply", {id:task.id,cls:"icon-button",glyph:"x",title:L("Cancel reply")})}</div>` : "";
   const chevron = '<span class="conv-chev" aria-hidden="true">'+icon("down",10)+'</span>';
-  const address = question ? "" : `<label class="conv-select" title="Message kind">${icon("chat",14)}<span class="sr-only">Message kind</span>
+  const address = question ? "" : `<label class="conv-select" title="${L("Message kind")}">${icon("chat",14)}<span class="sr-only">${L("Message kind")}</span>
     <select name="kind" data-draft="kind-${esc(task.id)}">
     ${Object.entries(kinds).filter(([kind]) => !["handoff","reply"].includes(kind))
-      .map(([kind,label])=>`<option value="${kind}">${label}</option>`).join("")}</select>${chevron}</label>
-    <label class="recipient conv-select" title="Addressed to">${icon("people",14)}<span class="sr-only">Addressed session</span>
-    <select name="recipientId" data-draft="to-${esc(task.id)}"><option value="">Everyone</option>
+      .map(([kind,label])=>`<option value="${kind}">${L(label)}</option>`).join("")}</select>${chevron}</label>
+    <label class="recipient conv-select" title="${L("Addressed to")}">${icon("people",14)}<span class="sr-only">Addressed session</span>
+    <select name="recipientId" data-draft="to-${esc(task.id)}"><option value="">${L("Everyone")}</option>
     ${roster.map(person=>`<option value="${esc(person.id)}">${esc(person.name + (person.roomPeer ? " · "+roomDeviceLabel(person.roomPeer) : ""))}</option>`).join("")}</select>${chevron}</label>`;
   const place = String(task.title || "");
   return `<form class="composer card-composer" data-form="message" data-task="${esc(task.id)}" data-reply="${esc(question?.id)}">
     ${replyBar}${question ? "" : `<div class="composer-target sr-only" aria-hidden="true"><span>Posting to</span><strong>${esc(task.title)}</strong></div>`}<label class="sr-only" for="message">${question ? "Reply to question" : "Post to task " + esc(task.title)}</label>
     <textarea id="message" name="body" rows="2" required maxlength="12000" data-draft="${esc(key)}"
-      placeholder="${question ? "Write a reply…" : "Message " + esc(place) + " · @ people or files, $ skills, / commands"}"></textarea>
-    <div class="compose-foot">${btn("","desk-files",{cls:"compose-attach",glyph:"link",title:"Attach a file or insert a reference"})}<span class="conv-vr" aria-hidden="true"></span>${address}
+      placeholder="${question ? L("Write a reply…") : esc(LF.messageTo(place))}"></textarea>
+    <div class="compose-foot">${btn("","desk-files",{cls:"compose-attach",glyph:"link",title:L("Attach a file or insert a reference")})}<span class="conv-vr" aria-hidden="true"></span>${address}
       ${btn(modelLabel(s,task.id),"model-picker",{cls:"compose-model",glyph:"terminal",title:"Choose a session, model and reasoning effort",tail:"down"})}
       ${btn("","composer-voice",{cls:"compose-attach",glyph:"mic",title:"Start voice dictation (Win+H on Windows, Fn×2 on macOS)"})}
-      ${direct&&!question?'<label class="composer-delivery conv-select"><span class="sr-only">Delivery</span><select name="delivery" data-draft="delivery-'+esc(task.id)+'"><option value="board">Board post</option><option value="direct">Agent turn</option></select>'+chevron+'</label>':""}
-      <button class="button primary compact">${icon("send",13)}${question ? "Post reply" : "Post"}</button></div></form>`;
+      ${direct&&!question?'<label class="composer-delivery conv-select"><span class="sr-only">Delivery</span><select name="delivery" data-draft="delivery-'+esc(task.id)+'"><option value="board">'+L("Board post")+'</option><option value="direct">'+L("Agent turn")+'</option></select>'+chevron+'</label>':""}
+      <button class="button primary compact">${icon("send",13)}${question ? L("Post reply") : L("Post")}</button></div></form>`;
 }
 
 // Card tab: goal, workflow track (or the latest exchange) and the Questions / Decisions / Results outline.
@@ -575,8 +576,8 @@ function cardContext(s, t, members, workflow) {
     '</small><button type="button" data-act="jump-question" data-id="'+esc(exchange.questionId)+'">'+esc(exchange.question)+icon("right",13)+'</button></div>' :
     track+'<div id="workflow-outline" class="workflow-outline"></div>';
   const people = members.map(person=>person.name).join(" · ");
-  return '<section class="desk-figure conv-card-context" aria-label="Task context"><h3>Task context</h3>'+
-    '<p class="conv-card-people">'+esc(people||"No participants yet")+'</p>'+
+  return '<section class="desk-figure conv-card-context" aria-label="Task context"><h3>'+L("Task context")+'</h3>'+
+    '<p class="conv-card-people">'+esc(people||L("No participants yet"))+'</p>'+
     (t.goal ? '<p class="task-goal">'+esc(t.goal)+'</p>' : '')+
     '<div class="figure-paper">'+controls+body+'</div></section>';
 }
@@ -621,8 +622,8 @@ function spaceChannelOf(s, t) {
 function rosterChip(s, person, active, liveTerminals) {
   const inApp = isInApp(person), native = isNative(person);
   const live = liveTerminals.has("session:" + person.id);
-  const modeTag = person.roomPeer ? "Remote" : person.mode === "managed" ? "Auto" : inApp ? (live ? "On call" : "In Century") : native ? "Native" : "Tracked";
-  const modeHint = person.roomPeer ? "Session on " + roomDeviceLabel(person.roomPeer) : person.mode === "managed"
+  const modeTag = L(person.roomPeer ? "Remote" : person.mode === "managed" ? "Auto" : inApp ? (live ? "On call" : "In Century") : native ? "Native" : "Tracked");
+  const modeHint = person.roomPeer ? LF.sessionOn(roomDeviceLabel(person.roomPeer)) : person.mode === "managed"
     ? "Auto-delivered in Century"
     : inApp
       ? (live ? "Running in Century's terminal, on call for this card" : "Runs in Century's terminal — start it from the session page")
@@ -640,12 +641,12 @@ function typingLine(members) {
   const busy = members.filter(person => person.status === "working");
   if (!busy.length) return "";
   const names = busy.slice(0, 2).map(person => person.name).join(" and ") + (busy.length > 2 ? " and " + (busy.length - 2) + " more" : "");
-  return '<div class="conv-typing" role="status">'+avatar(busy[0].provider,"tiny")+'<span>'+esc(names)+(busy.length > 1 ? " are" : " is")+' working…</span></div>';
+  return '<div class="conv-typing" role="status">'+avatar(busy[0].provider,"tiny")+'<span>'+esc(LF.working(names, busy.length > 1))+'</span></div>';
 }
 // R7: Members drawer toggle (Space #channels). The drawer itself lives in #drawer-slot (members.js).
 function membersToggle(on) {
-  return btn("","members-toggle",{cls:"icon-button conv-icon members-toggle"+(on?" is-on":""),glyph:"people",title:on?"Hide members":"Members",
-    attrs:'aria-expanded="'+on+'" aria-controls="drawer-slot" aria-label="Members" aria-keyshortcuts="Meta+Shift+M Control+Shift+M"'});
+  return btn("","members-toggle",{cls:"icon-button conv-icon members-toggle"+(on?" is-on":""),glyph:"people",title:on?L("Hide members"):L("Members"),
+    attrs:'aria-expanded="'+on+'" aria-controls="drawer-slot" aria-label="'+L("Members")+'" aria-keyshortcuts="Meta+Shift+M Control+Shift+M"'});
 }
 export function drawer(s, t) {
   const roster = alphabeticalSessions(s), members = taskGroups(s).get(t.id) || [];
@@ -666,7 +667,7 @@ export function drawer(s, t) {
     (canInstallSkill ? btn("Install board skill","install-board-skill",{id:project.id,cls:"button compact",glyph:"terminal",title:"Install century-board SKILL.md into .agents/skills and .claude/skills"}) : "")+
     '</div>';
   const tab=s.inspectorTab||"evidence", open=s.inspectorOpen!==false;
-  const tabs=[["evidence","Files"],["steps","Steps"],["people","People"],["details","Card"]].map(([id,label])=>btn(label,"desk-tab",{id,cls:"desk-tab",attrs:'aria-pressed="'+(tab===id)+'"'})).join("");
+  const tabs=[["evidence","Files"],["steps","Steps"],["people","People"],["details","Card"]].map(([id,label])=>btn(L(label),"desk-tab",{id,cls:"desk-tab",attrs:'aria-pressed="'+(tab===id)+'"'})).join("");
   const tools = (project?.folderless && !project.sample ? btn("Attach folder","attach-project",{id:project.id,glyph:"folder"}) :
     canTerminal ? btn("Open terminal","task-terminal",{cls:"button primary",id:t.id,glyph:"terminal"}) : "")+
     btn("Copy agent brief","copy-task-brief",{id:t.id,glyph:"copy"})+
@@ -679,24 +680,24 @@ export function drawer(s, t) {
   const lead = channel ? icon("hash",16) : stageRing(stageTone(stageRow, t.stage), stageLabel);
   const topic = channel ? (channel.topic || t.goal || "") : (t.goal || (project?.sample ? "Sample workspace" : project?.name || ""));
   const briefHidden = s.briefHidden?.has?.(t.id);
-  const brief = channel?.brief && !briefHidden ? '<div class="conv-brief" role="note">'+icon("pin",14)+'<p><strong>Space brief</strong> · '+esc(channel.brief)+'</p>'+
-    btn("","conv-brief",{id:t.id,cls:"icon-button",glyph:"x",title:"Hide the pinned brief",attrs:'aria-label="Hide the pinned brief"'})+'</div>' : "";
+  const brief = channel?.brief && !briefHidden ? '<div class="conv-brief" role="note">'+icon("pin",14)+'<p><strong>'+L("Space brief")+'</strong> · '+esc(channel.brief)+'</p>'+
+    btn("","conv-brief",{id:t.id,cls:"icon-button",glyph:"x",title:L("Hide the pinned brief"),attrs:'aria-label="'+L("Hide the pinned brief")+'"'})+'</div>' : "";
   const header = '<header class="live-toolbar conv-head">'+
     '<h2 id="desk-title" tabindex="-1" class="conv-title">'+lead+'<span>'+esc(channel ? channel.name : t.title)+'</span></h2>'+
     (channel ? "" : '<span class="conv-stage" data-tone="'+esc(stageTone(stageRow, t.stage))+'">'+esc(stageLabel)+'</span>')+
     (topic ? '<span class="conv-topic" title="'+esc(topic)+'">'+esc(topic)+'</span>' : '<span class="conv-topic"></span>')+
     '<div class="conv-acts">'+
-    (channel?.brief && briefHidden ? btn("","conv-brief",{id:t.id,cls:"icon-button conv-icon",glyph:"pin",title:"Show the pinned brief",attrs:'aria-label="Show the pinned brief"'}) : "")+
-    (canTerminal && !project.folderless ? btn("Terminal","task-terminal",{id:t.id,cls:"desk-back",glyph:"terminal",title:"Open this card's terminal"}) : "")+
-    btn("Copy agent brief","copy-task-brief",{id:t.id,cls:"desk-back",glyph:"copy",title:"Copy ready-to-paste brief & board commands for any AI agent"})+
-    btn(s.deskReturn?"Back":"Task board","close-sheet",{cls:"desk-back",glyph:"corner",title:s.deskReturn?"Return to the previous view":"Open this project's task board"})+
+    (channel?.brief && briefHidden ? btn("","conv-brief",{id:t.id,cls:"icon-button conv-icon",glyph:"pin",title:L("Show the pinned brief"),attrs:'aria-label="'+L("Show the pinned brief")+'"'}) : "")+
+    (canTerminal && !project.folderless ? btn(L("Terminal"),"task-terminal",{id:t.id,cls:"desk-back",glyph:"terminal",title:L("Open this card's terminal")}) : "")+
+    btn(L("Copy agent brief"),"copy-task-brief",{id:t.id,cls:"desk-back",glyph:"copy",title:"Copy ready-to-paste brief & board commands for any AI agent"})+
+    btn(s.deskReturn?L("Back"):L("Task board"),"close-sheet",{cls:"desk-back",glyph:"corner",title:s.deskReturn?"Return to the previous view":"Open this project's task board"})+
     (channel ? headButton(s, t)+membersToggle(Boolean(s.members?.open?.[channel.spaceId])) : "")+
-    btn("","desk-inspector",{cls:"icon-button conv-icon desk-context-toggle"+(open?" is-on":""),glyph:"panel",title:open?"Hide details":"Show details",attrs:'aria-expanded="'+open+'" aria-label="'+(open?"Hide details":"Show details")+'"'})+
-    btn("","desk-tab",{id:"details",cls:"icon-button conv-icon",glyph:"dots",title:"Card tools",attrs:'aria-label="Card tools"'})+
+    btn("","desk-inspector",{cls:"icon-button conv-icon desk-context-toggle"+(open?" is-on":""),glyph:"panel",title:open?L("Hide details"):L("Show details"),attrs:'aria-expanded="'+open+'" aria-label="'+(open?L("Hide details"):L("Show details"))+'"'})+
+    btn("","desk-tab",{id:"details",cls:"icon-button conv-icon",glyph:"dots",title:L("Card tools"),attrs:'aria-label="'+L("Card tools")+'"'})+
     '</div></header>';
-  const rosterBar = '<div class="desk-roster-bar conv-roster" aria-label="Session delivery status"><span class="conv-roster-label">'+(channel ? "In this channel" : "On this card")+'</span>'+
+  const rosterBar = '<div class="desk-roster-bar conv-roster" aria-label="Session delivery status"><span class="conv-roster-label">'+(channel ? L("In this channel") : L("On this card"))+'</span>'+
     members.map(person => rosterChip(s, person, active, liveTerminals)).join("")+
-    btn("Add","manage-members",{id:t.id,cls:"conv-roster-add",glyph:"plus",title:"Add or remove participants"})+'</div>';
+    btn(L("Add"),"manage-members",{id:t.id,cls:"conv-roster-add",glyph:"plus",title:L("Add or remove participants")})+'</div>';
   const requests = local.length ? '<section class="desk-requests"><h3>Waiting on a response <span class="count">'+local.length+'</span></h3>'+local.map(item=>btn(item.row.label,item.kind==="approval"?"request":item.kind==="terminal"?"open-session-terminal":"input",{id:item.row.id,cls:"desk-request",glyph:item.kind==="approval"?"prompt":item.kind==="terminal"?"terminal":"ask",tail:"right"})).join("")+'</section>' : "";
   return '<div class="live-desk conv'+(open?'':' inspector-folded')+'" data-place="'+(channel?"space":"local")+'"'+(channel?.archived?' data-archived="true"':'')+'><section class="desk-reading" aria-label="Task conversation">'+
     header+rosterBar+brief+(channel ? pinnedBar(s, t) : "")+
@@ -704,21 +705,21 @@ export function drawer(s, t) {
     '<div id="wb-current"'+(s.deskMode==="workbench"?'':' hidden')+'></div><div class="desk-document"'+(s.deskMode==="workbench"?' hidden':'')+'>'+
     '<h3 class="sr-only">Messages</h3><div id="thread"></div>'+typingLine(members)+'</div></div>'+
     taskComposer(s,t,roster)+
-    '<div class="conv-foot"><div id="steps-capsule"></div><span class="conv-kbd"><kbd class="k-mac">⌘↵</kbd><kbd class="k-win">Ctrl Enter</kbd> to post</span><div id="composer-meter"></div></div></section>'+
+    '<div class="conv-foot"><div id="steps-capsule"></div><span class="conv-kbd"><kbd class="k-mac">⌘↵</kbd><kbd class="k-win">Ctrl Enter</kbd> '+L("to post")+'</span><div id="composer-meter"></div></div></section>'+
     (open?divider("context"):"")+'<aside class="desk-inspector" aria-label="Task context"'+(open?'':' hidden')+'><nav class="desk-tabs" aria-label="Context panel">'+tabs+
-    btn("","desk-inspector",{cls:"icon-button conv-close",glyph:"x",title:"Close details",attrs:'aria-label="Close details"'})+'</nav>'+
+    btn("","desk-inspector",{cls:"icon-button conv-close",glyph:"x",title:L("Close details"),attrs:'aria-label="'+L("Close details")+'"'})+'</nav>'+
     '<div class="inspector-scroll" data-scroll="desk-context-'+esc(t.id)+'-'+tab+'" data-follow="off">'+
     '<section class="desk-evidence"'+(tab==="evidence"?'':' hidden')+'><div id="artifact-files"></div><div id="task-evidence"></div>'+requests+'</section>'+
-    '<section class="task-steps"'+(tab==="steps"?'':' hidden')+'><h3>Task steps</h3><div id="task-steps"></div></section>'+
-    '<section class="task-members" aria-label="Task participants"'+(tab==="people"?'':' hidden')+'><div class="members-heading"><h3>Participants</h3><span class="count">'+members.length+'</span>'+
-    btn("Manage","manage-members",{id:t.id,cls:"text-button"})+'</div><div class="participants">'+(names||'<p class="muted">No sessions have joined this task.</p>')+'</div>'+memberActions+'</section>'+
-    '<section class="desk-details"'+(tab==="details"?'':' hidden')+'><label class="stage-control"><span>Task stage</span><select data-change="move" data-task="'+esc(t.id)+'">'+stageOptions+'</select></label>'+
+    '<section class="task-steps"'+(tab==="steps"?'':' hidden')+'><h3>'+L("Task steps")+'</h3><div id="task-steps"></div></section>'+
+    '<section class="task-members" aria-label="Task participants"'+(tab==="people"?'':' hidden')+'><div class="members-heading"><h3>'+L("Participants")+'</h3><span class="count">'+members.length+'</span>'+
+    btn(L("Manage"),"manage-members",{id:t.id,cls:"text-button"})+'</div><div class="participants">'+(names||'<p class="muted">'+L("No sessions have joined this task.")+'</p>')+'</div>'+memberActions+'</section>'+
+    '<section class="desk-details"'+(tab==="details"?'':' hidden')+'><label class="stage-control"><span>'+L("Task stage")+'</span><select data-change="move" data-task="'+esc(t.id)+'">'+stageOptions+'</select></label>'+
     cardContext(s,t,members,workflow)+
     '<div class="drawer-actions">'+tools+'</div></section></div></aside></div>';
 }
 
 export function taskEvidence(s, task) {
-  if (s.threadFor !== task.id) return '<p>Loading evidence…</p>';
+  if (s.threadFor !== task.id) return '<p>'+L("Loading evidence…")+'</p>';
   const rows = s.thread.filter(post=>["reference","result","decision","handoff"].includes(post.kind)).slice().reverse();
   const mentioned=new Map();
   const filePattern=/[\w./-]+\.(?:html|css|json|md|rs|js|ts|py|tsx|jsx|png|webp|jpe?g|svg)\b/gi;
@@ -728,13 +729,13 @@ export function taskEvidence(s, task) {
   const active=s.thread.find(post=>post.id===s.evidenceId)||rows[0]||mentioned.values().next().value;
   if (!active) return '<h3>Evidence</h3><p>File mentions, references and results from this task appear here.</p>';
   const files=[...new Set(String(active.body||"").match(filePattern)||[])].slice(0,4);
-  const mentions = mentioned.size ? '<h3 class="evidence-list-title">Mentioned files <span>'+mentioned.size+'</span></h3>'+
+  const mentions = mentioned.size ? '<h3 class="evidence-list-title">'+L("Mentioned files")+' <span>'+mentioned.size+'</span></h3>'+
     [...mentioned].map(([file,post])=>'<button class="mentioned-file" data-act="inspect-post" data-id="'+esc(post.id)+'" title="Preview the post mentioning '+esc(file)+'">'+
     '<small>'+esc(file.split(".").at(-1).toUpperCase())+'</small><span>'+esc(file)+'</span>'+icon("right",12)+'</button>').join("") : "";
   return '<div class="evidence-object"><small>'+icon(eventIcons[active.kind],15)+esc(kinds[active.kind]||"Post")+'</small><blockquote>'+esc(String(active.body||"").slice(0,320))+'</blockquote>'+
     (files.length?'<div class="evidence-files">'+files.map(name=>'<code>'+esc(name)+'</code>').join("")+'</div>':"")+
-    '<footer>'+esc(active.author)+'</footer>'+btn("Go to message","jump-question",{id:active.id,cls:"text-button",tail:"arrow"})+'</div>'+
-    mentions+(rows.length ? '<h3 class="evidence-list-title">Decisions &amp; results <span>'+rows.length+'</span></h3>' : '')+
+    '<footer>'+esc(active.author)+'</footer>'+btn(L("Go to message"),"jump-question",{id:active.id,cls:"text-button",tail:"arrow"})+'</div>'+
+    mentions+(rows.length ? '<h3 class="evidence-list-title">'+esc(L("Decisions & results"))+' <span>'+rows.length+'</span></h3>' : '')+
     rows.map(post=>'<button type="button" class="evidence-entry" data-act="inspect-post" data-id="'+esc(post.id)+'" aria-pressed="'+(post.id===active.id)+'">'+
       icon(eventIcons[post.kind],15)+'<span><small>'+esc(kinds[post.kind])+' · '+esc(post.author)+'</small><strong>'+esc(excerpt(post.body)||kinds[post.kind])+'</strong></span></button>').join("");
 }
@@ -764,26 +765,29 @@ function dayLabel(ts) {
   const d = new Date(Number(ts)), today = new Date();
   const start = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const days = Math.round((start(today) - start(d)) / 86400000);
-  if (days === 0) return "Today";
-  if (days === 1) return "Yesterday";
-  return d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric",
+  if (days === 0) return L("Today");
+  if (days === 1) return L("Yesterday");
+  return d.toLocaleDateString(chatTh() ? "th-TH" : undefined, { weekday: "long", month: "long", day: "numeric",
     ...(d.getFullYear() !== today.getFullYear() ? { year: "numeric" } : {}) });
 }
 const dayKey = ts => new Date(Number(ts)).toDateString();
 const authorKey = m => m.sessionId || "human:" + (m.author || "");
-function chatAvatar(from, message, me = "") {
+export function chatAvatar(from, message, me = "") {
   if (from) return '<span class="chat-avatar is-provider" aria-hidden="true">' + avatar(from.provider, "chat-logo") + "</span>";
   const name = String(message.author || "?");
   // A post with a session that no longer exists came from a deleted session.
   const gone = message.sessionId ? " is-deleted" : "";
-  const parts = (!message.sessionId && name === "You" && me ? me : name).trim().split(/\s+/).filter(Boolean);
+  // A post relayed from another device reads "You · Play Mac B": the initials come from the person,
+  // not from the "·" separator or the device name.
+  const person = name.split(" · ")[0];
+  const parts = (!message.sessionId && name === "You" && me ? me : person).trim().split(/\s+/).filter((p) => /^[\p{L}\p{N}]/u.test(p));
   const mark = parts.length > 1 ? parts[0].charAt(0) + parts[1].charAt(0) : (parts[0] || "?").charAt(0);
   return '<span class="human-initial chat-avatar' + gone + '" aria-hidden="true">' + esc(mark.toUpperCase()) + "</span>";
 }
 // Outcome badge (Result / Question / Decision / Reference / Handoff) with its glyph.
 function outcomeBadge(kind) {
   const known = safe(kind, kinds, "note");
-  return '<span class="outcome" data-outcome="' + known + '">' + icon(eventIcons[known] || "chat", 12) + esc(kinds[kind] || kind) + "</span>";
+  return '<span class="outcome" data-outcome="' + known + '">' + icon(eventIcons[known] || "chat", 12) + esc(L(kinds[kind] || kind)) + "</span>";
 }
 // Files named in a result, decision, reference or handoff become chips that open the Files tab on that post.
 const FILE_PATTERN = /[\w./-]+\.(?:html|css|json|md|rs|js|ts|py|tsx|jsx|png|webp|jpe?g|svg|toml|yml|yaml)\b/gi;
@@ -861,11 +865,11 @@ function deliveryLine(s, t, message) {
   const live = new Set(s.data.terminalTasks || []);
   const wakes = ["question", "reply"].includes(message.kind) || Boolean(message.recipientId && message.kind !== "note");
   const state = person => {
-    if (person.roomPeer) return ["shared with " + roomDeviceLabel(person.roomPeer), "maybe"];
-    if (person.mode === "managed") return wakes ? ["gets a turn", "ok"] : ["inbox only (note)", "warn"];
-    if (isInApp(person)) return live.has("session:" + person.id) ? ["on call", "ok"] : ["terminal not running", "warn"];
-    if (isNative(person)) return ["own terminal · answers if on call", "maybe"];
-    return ["tracked · not run by Century", "warn"];
+    if (person.roomPeer) return [LF.sharedWith(roomDeviceLabel(person.roomPeer)), "maybe"];
+    if (person.mode === "managed") return wakes ? [L("gets a turn"), "ok"] : [L("inbox only (note)"), "warn"];
+    if (isInApp(person)) return live.has("session:" + person.id) ? [L("on call"), "ok"] : [L("terminal not running"), "warn"];
+    if (isNative(person)) return [L("own terminal · answers if on call"), "maybe"];
+    return [L("tracked · not run by Century"), "warn"];
   };
   return '<div class="delivery-line" aria-label="Delivery">' + targets.map(person => {
     const [label, tone] = state(person);
@@ -873,8 +877,8 @@ function deliveryLine(s, t, message) {
   }).join("") + "</div>";
 }
 export function threadRows(s, t) {
-  if (s.threadFor !== t.id) return '<div class="empty compact-empty">Loading conversation…</div>';
-  if (!s.thread.length) return noItems("Start the conversation", "Ask a question or share a file with the participants.");
+  if (s.threadFor !== t.id) return '<div class="empty compact-empty">'+L("Loading conversation…")+'</div>';
+  if (!s.thread.length) return noItems(L("Start the conversation"), L("Ask a question or share a file with the participants."));
   const rows = channelThread(s, t);
   const questions = new Map(s.thread.filter(m => m.kind === "question").map(m => [m.id,m]));
   const mentions = mentionPattern(s, t);
@@ -885,17 +889,17 @@ export function threadRows(s, t) {
     const from = namedSession(s, message.sessionId), to = namedSession(s, message.recipientId);
     const parent = questions.get(message.replyTo);
     const audience = message.inputTarget ? (message.inputTarget === "you" ? "You" : message.inputTarget) :
-      to?.name || (message.replyTo ? parent?.author || "Task thread" : "Everyone on task");
+      to?.name || (message.replyTo ? parent?.author || L("Task thread") : L("Everyone on task"));
     const quote = parent ? `<button class="reply-quote" data-act="jump-question" data-id="${esc(parent.id)}" title="${esc(excerpt(parent.body))}">
-      ${icon("corner",12)}<span><strong>Reply to ${esc(parent.author)}</strong><small>${esc(excerpt(parent.body))}</small></span></button>`
-      : message.replyTo ? '<small class="reply-origin">'+icon("corner",12)+'Reply to an earlier question</small>' : "";
+      ${icon("corner",12)}<span><strong>${esc(LF.replyTo(parent.author))}</strong><small>${esc(excerpt(parent.body))}</small></span></button>`
+      : message.replyTo ? '<small class="reply-origin">'+icon("corner",12)+L("Reply to an earlier question")+'</small>' : "";
     const raw = String(message.body || ""), duplicate = String(message.handoffContext || "").trimEnd();
     const body = duplicate && raw.trimEnd().endsWith(duplicate) ? raw.trimEnd().slice(0,-duplicate.length).trimEnd() : raw;
     const waiting = message.inputTarget === "you" && Boolean(message.inputId) && !message.inputAnswerId;
-    const reply = message.inputAnswerId ? '<span class="to-name">Response recorded</span>' : message.kind === "question" && message.id ? btn("Reply", "reply-question", {
+    const reply = message.inputAnswerId ? '<span class="to-name">'+L("Response recorded")+'</span>' : message.kind === "question" && message.id ? btn(L("Reply"), "reply-question", {
       id:message.id, cls:"text-button", glyph:"corner", title:"Reply to "+String(message.author || "the question"),
       attrs:'aria-label="Reply to '+esc(message.author)+' about '+esc(excerpt(message.body))+'"',
-    }) + (waiting ? '<span class="conv-waiting">Waiting on you' + (ago(message.createdAt) ? " · " + esc(ago(message.createdAt)) : "") + '</span>' : "") : "";
+    }) + (waiting ? '<span class="conv-waiting">' + L("Waiting on you") + (ago(message.createdAt) ? " · " + esc(ago(message.createdAt)) : "") + '</span>' : "") : "";
     const newDay = !previous || dayKey(previous.createdAt) !== dayKey(message.createdAt);
     const plain = message.kind === "note" || message.kind === "reply";
     const fresh = unreadMark(message);
@@ -903,7 +907,7 @@ export function threadRows(s, t) {
       Number(message.createdAt) - Number(previous.createdAt) < GROUP_MS && !message.replyTo && plain &&
       (previous.recipientId || "") === (message.recipientId || "");
     previous = message;
-    const directed = audience !== "Everyone on task";
+    const directed = audience !== L("Everyone on task");
     const stamp = new Date(Number(message.createdAt)).toLocaleString();
     const actions = reply + providerSubmission(message);
     const rendered = message.deleted ? {html: tombstone(s), me: false} : body ? mentionize(linkifyMessageLinks(inlineMarkdown(body)), mentions) : {html: "", me: false};
@@ -911,12 +915,12 @@ export function threadRows(s, t) {
     return divider + fresh + `<article class="message chat-message${continued ? " is-continued" : ""}${from || message.sessionId ? "" : " is-human"}" data-kind="${esc(message.kind)}"${rendered.me && from ? ' data-mentions-me="true"' : ""}${waiting ? ' data-waiting="true"' : ""} data-message="${esc(message.id)}" tabindex="-1">
       <div class="chat-gutter">${continued ? `<time class="chat-hover-time" title="${esc(stamp)}">${esc(time(message.createdAt))}</time>` : chatAvatar(from, message, s.settings?.userName)}</div>
       <div class="chat-main">
-        ${quote}<div class="message-meta chat-head"${continued ? " hidden" : ""}><strong>${esc(message.author)}</strong>${from ? `<span class="chat-app">${esc(from.provider)}</span>` : message.sessionId ? '<span class="chat-app is-deleted" title="This session was deleted">Deleted</span>' : ""}${from?.roomPeer ? `<span class="chat-device" title="${esc(roomDeviceLabel(from.roomPeer))}">${esc(from.roomPeer.device)}</span>` : ""}
+        ${quote}<div class="message-meta chat-head"${continued ? " hidden" : ""}><strong>${esc(message.author)}</strong>${from ? `<span class="chat-app">${esc(from.provider)}</span>` : message.sessionId ? '<span class="chat-app is-deleted" title="This session was deleted">${L("Deleted")}</span>' : ""}${from?.roomPeer ? `<span class="chat-device" title="${esc(roomDeviceLabel(from.roomPeer))}">${esc(from.roomPeer.device)}</span>` : ""}
           <time title="${esc(stamp)}">${esc(time(message.createdAt))}</time>${plain ? "" : outcomeBadge(message.kind)}${directed ? `<span class="to-name">${icon("arrow",12)}${esc(audience)}</span>` : ""}</div>
         ${pinnedLine(s, message)}${rendered.html}${editedMark(s, message)}${message.deleted ? "" : fileChips(message, body)}${handoffRecord(message)}${message.id === lastOwnerPost ? deliveryLine(s, t, message) : ""}
         ${actions ? `<div class="thread-actions">${actions}</div>` : ""}
       </div>
-      <div class="chat-tools" role="toolbar" aria-label="Message actions">${body && !message.deleted ? btn("", "read-post", {id:message.id, cls:"icon-button read-message", glyph:"open", title:"Read message", attrs:'aria-label="Read message"'}) : ""}${messageTools(s, message)}</div></article>`;
+      <div class="chat-tools" role="toolbar" aria-label="Message actions">${body && !message.deleted ? btn("", "read-post", {id:message.id, cls:"icon-button read-message", glyph:"open", title:L("Read message"), attrs:'aria-label="'+L("Read message")+'"'}) : ""}${messageTools(s, message)}</div></article>`;
   }).join("");
 }
 export function startupError(error) {

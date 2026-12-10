@@ -28,6 +28,7 @@
 /* ---------- view header, 44 px: title · stage · topic · actions ---------- */
 #sheet .live-desk.conv .conv-head {
   display: flex;
+  flex-wrap: nowrap; /* .live-toolbar (workspace.css) wraps; this header is one 44 px row */
   align-items: center;
   gap: 8px;
   height: 44px;
@@ -76,7 +77,7 @@
 #sheet .live-desk.conv .conv-stage[data-tone="review"] { background: var(--info-bg); color: var(--info-fg); }
 #sheet .live-desk.conv .conv-stage[data-tone="done"] { background: var(--ok-bg); color: var(--ok-fg); }
 #sheet .live-desk.conv .conv-topic {
-  flex: 1 1 auto;
+  flex: 1 1 0; /* the topic takes what is left; the title only ellipsizes when nothing is */
   min-width: 0;
   margin-left: 2px;
   padding-left: 10px;

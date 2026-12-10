@@ -80,7 +80,7 @@ const withResults = { ...d, q: "caption", resultsFor: "caption\u0000all", result
 items = paletteItems(base, withResults, none);
 assert.deepEqual([...new Set(items.map((r) => r.group))], ["task", "issue", "file", "message", "request"]);
 assert.deepEqual(items.find((r) => r.key === "message:m1").data, { act: "search-task", id: "t", at: "m1" });
-assert.deepEqual(items.find((r) => r.group === "issue").space, { spaceId: "sp1", channelId: "c-iss", kind: "issue" });
+assert.deepEqual(items.find((r) => r.group === "issue").space, { spaceId: "sp1", channelId: "c-iss", kind: "issue", issueId: "i1" });
 assert.deepEqual(items.find((r) => r.group === "file").space, { spaceId: "sp1", channelId: "", kind: "file", file: "share-resources/qa/win11.md" });
 assert.equal(items.find((r) => r.key === "message:m2").title, "#general");
 assert.deepEqual(items.find((r) => r.group === "request").data, { act: "request", id: "req" });

@@ -338,3 +338,25 @@ fn pickers_merge_members_with_reachability_and_this_devices_sessions() {
     assert_eq!(out["thisDevice"], "Mac A");
     assert_eq!(out["devices"].as_array().unwrap().len(), 2);
 }
+
+/// QA play: deleting a card reports the issues that were on it, for each link form.
+#[test]
+fn issues_on_card_finds_every_link_form() {
+    let detail = json!({
+        "issues": [
+            {"id": "i1", "number": 1, "cardId": ""},
+            {"id": "i2", "number": 2, "cardId": "y"},
+            {"id": "i3", "number": 3, "cardId": ""},
+            {"id": "i4", "number": 4, "cardId": ""},
+        ],
+        "boardCards": [
+            {"id": "x", "issueId": "i1", "body": ""},
+            {"id": "y", "issueId": "", "body": ""},
+            {"id": "z", "issueId": "", "body": "From issue #3\nnotes"},
+        ],
+    });
+    assert_eq!(issues_on_card(&detail, "x"), vec![json!({"id": "i1", "number": 1})]);
+    assert_eq!(issues_on_card(&detail, "y"), vec![json!({"id": "i2", "number": 2})]);
+    assert_eq!(issues_on_card(&detail, "z"), vec![json!({"id": "i3", "number": 3})]);
+    assert!(issues_on_card(&detail, "nope").is_empty());
+}
