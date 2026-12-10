@@ -71,6 +71,7 @@ Backend (`tests/e2e-real/flows.mjs`), driven with the same ops and payloads the 
 UI (`tests/e2e-real/ui.mjs`), on device A against the state above:
 
 - Loads with no console errors and opens the Space with every channel.
+- The `#general` members drawer (R7, #22) lists both devices and their agents. The backend `desktop.spaceChannelMembers` step checks `isThisDevice`, `inChannel`, the session ids and the workspace paths.
 - `#general` shows B's message, and a composer post reaches B.
 - Board: a card created in the UI reaches B.
 - Issues: an issue reported in the UI, and a status change from its select, reach B.
@@ -96,7 +97,6 @@ Static: `tests/ops-contract.mjs` checks that every `invoke("op")` in `ui/*.js` i
 |---|---|---|
 | Task board: an unknown stage is refused | `loki/board-order` | Silent 200 |
 | Local board: `task.move {before}` | `loki/board-order` (see below) | `before` is ignored |
-| Members list | `loki/r7-members` | `desktop.spaceChannelMembers` does not exist yet |
 
 #21 (Remote ID fix) is merged. B joining `#dev` and device C onboarding with every chat channel are now real tests and pass, so KJ's Remote ID conflict is fixed end to end.
 

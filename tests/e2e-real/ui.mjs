@@ -155,6 +155,13 @@ export async function uiFlows({ A, B, work }) {
       (await B.invoke("task.thread", { taskId: gB })).find((m) => m.body === "Posted from the real UI on A @Claude-B"));
   });
 
+  step("#general members drawer lists both devices and their agents (R7)", async () => {
+    await openChannel("general");
+    await click('#sheet [data-act="members-toggle"]');
+    await until("members drawer with B's agent", `(() => { const t = document.querySelector('#members-title')?.closest('aside, section, div')?.innerText || ""; return t.includes("Claude-B") && t.includes("E2E Mac B") && t.includes("Claude-A"); })()`);
+    await click('#sheet [data-act="members-toggle"]');
+  });
+
   step("task board: a card created in the UI shows up on B", async () => {
     await openChannel("task-board");
     await until("existing card", `document.querySelector('#page')?.innerText.includes("Ship onboarding")`);

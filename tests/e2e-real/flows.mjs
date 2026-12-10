@@ -20,7 +20,6 @@ export function agentCli(device, sessionId, args) {
 }
 
 const PENDING_ORDER = "loki/board-order (task.move {before}, tasks.rank; its controller.rs task.move must also pick before/fromStage/position)";
-const PENDING_R7 = "loki/r7-members (desktop.spaceChannelMembers)";
 
 export function flows({ relay, A, B, startExtra }) {
   const s = {}; // shared state between steps
@@ -323,10 +322,16 @@ export function flows({ relay, A, B, startExtra }) {
 
     ["members: the channel member list shows both devices' agents", async () => {
       const res = await A.invoke("desktop.spaceChannelMembers", { spaceId: s.spaceId, channelId: ch("general").id });
-      const names = JSON.stringify(res);
-      assert.match(names, /Claude-A/);
-      assert.match(names, /Claude-B/);
-    }, { pending: PENDING_R7 }],
+      const byName = Object.fromEntries(res.devices.map((d) => [d.deviceName, d]));
+      assert.equal(res.channel.name, "general");
+      assert.equal(byName[A.name]?.isThisDevice, true);
+      assert.equal(byName[B.name]?.isThisDevice, false);
+      const agent = (dev, name) => byName[dev.name]?.agents.find((x) => x.name === name);
+      assert.equal(agent(A, "Claude-A")?.inChannel, true, JSON.stringify(res.devices));
+      assert.equal(agent(B, "Claude-B")?.inChannel, true, JSON.stringify(res.devices));
+      assert.equal(agent(A, "Claude-A").id, s.onA.sessionId);
+      assert.equal(byName[B.name].workspace?.path, s.onB.localWsPath);
+    }],
 
     ["leaving: Claude-B leaves #general on B (runs last)", async () => {
       await B.invoke("task.participate", { taskId: s.gB, sessionId: s.onB.sessionId, joined: false });
