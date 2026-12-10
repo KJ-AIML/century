@@ -24,11 +24,11 @@ const base = {
   spacesList: [{ id: "a" }, { id: "b" }],
   spacesLoadedFor: 'https://relay.example/"><script>',
 };
-assert.deepEqual(SETTINGS_PAGES.map((p) => p.id), ["general", "appearance", "agents", "relay", "keyboard", "advanced", "about"]);
+assert.deepEqual(SETTINGS_PAGES.map((p) => p.id), ["general", "appearance", "notifications", "agents", "relay", "keyboard", "advanced", "about"]);
 const pages = Object.fromEntries(SETTINGS_PAGES.map((p) => [p.id, settingsPage({ ...base, settingsPage: p.id })]));
 for (const [id, html] of Object.entries(pages)) {
   assert.match(html, new RegExp(`id="settings-${id}"`), id + " panel id");
-  assert.equal((html.match(/data-act="settings-page"/g) || []).length, 7, id + ": the section nav lists every page");
+  assert.equal((html.match(/data-act="settings-page"/g) || []).length, SETTINGS_PAGES.length, id + ": the section nav lists every page");
   assert.match(html, new RegExp(`data-act="settings-page" data-id="${id}" aria-current="page"`), id + " is current");
   assert.match(html, /data-act="settings-done"/, id + ": Done");
   assert.doesNotMatch(html, /<script>|<img src=x/, id + ": relay and user values are escaped");

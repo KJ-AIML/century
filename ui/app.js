@@ -42,6 +42,7 @@ import { installMembers } from "./members.js";
 import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage, syncSummary } from "./spaces.js";
 import { introActive, introAction, introKey } from "./first-run.js";
 import { installSpaceWork, isRulesFile, syncState } from "./space-work.js";
+import { installNotify } from "./notify.js";
 
 const $ = (id) => document.getElementById(id);
 const emptyData = {
@@ -395,6 +396,7 @@ function restoreAttentionMotion() {
     animation.currentTime = now - attentionSince;
 }
 let membersUi = null;
+let notifier = null;
 function paint() {
   if (!state.loaded) return;
   const hasRealProjects = (state.data.workspaces || []).some((w) => !w.sample);
@@ -588,6 +590,7 @@ async function refresh() {
       if (state.loaded && !state.activeSpaceId) patch($("nav"), rail(state).nav);
       await loadDetails();
       loadSpacesList().catch(() => {});
+      notifier?.afterRefresh().catch(() => {});
     } while (refreshAgain);
   })();
   try {
@@ -2937,6 +2940,8 @@ const shortcuts=connectComposerShortcuts({
 connectSessionMenu({ session: (id) => state.data.sessions.find((x) => x.id === id) });
 connectSidebarKeys(document.querySelector("#app-shell > .rail"));
 startAsciiMotion();
+// W2 notifications: OS notifications, dock / taskbar badge, unread state (ui/notify.js).
+notifier = installNotify({ state, invoke, paint, paintThread: () => paintThread(false), announce, refresh, openTask, openSession, navigate, openSpace, loadSpaceDetail, saveView });
 const workbench=connectWorkbench(state,{invoke,patch,paint,refresh,navigate,openTask,openSession,saveView,announce,locked,showError,refreshShortcuts:shortcuts.refresh});
 document.addEventListener("visibilitychange", () => {
   document.documentElement.toggleAttribute("data-sleep", document.hidden);

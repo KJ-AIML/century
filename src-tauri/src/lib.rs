@@ -1,5 +1,6 @@
 mod controller;
 mod native_console;
+mod notify;
 mod space_members;
 mod spaces;
 mod team;
@@ -18,15 +19,24 @@ use tauri::{Emitter, Manager};
 struct Desktop {
     team: Arc<team::Team>,
     core: Arc<Controller>,
+    outbox: notify::Outbox,
     _owner_lock: File,
 }
 
 #[tauri::command]
 async fn dispatch(
+    app: tauri::AppHandle,
     state: tauri::State<'_, Desktop>,
     op: String,
     payload: Value,
 ) -> Result<Value, String> {
+    // W2 notifications: the OS notification and the dock / taskbar badge need the window.
+    if op == "desktop.notify" {
+        return notify::desktop::show(&app, &state.outbox, &payload);
+    }
+    if op == "desktop.badge" {
+        return notify::desktop::badge(&app, &state.outbox, &payload);
+    }
     if op == "desktop.voiceTyping" {
         // Only the foreground native Century window can request this fixed OS shortcut.
         voice::start()?;
@@ -72,6 +82,7 @@ pub mod headless {
     pub struct Headless {
         team: Arc<team::Team>,
         core: Arc<Controller>,
+        outbox: notify::Outbox,
         _owner_lock: File,
     }
 
@@ -97,6 +108,7 @@ pub mod headless {
             Ok(Self {
                 team: team::Team::start(store.clone(), db.to_path_buf()),
                 core: Arc::new(Controller::new(store, db.to_path_buf(), changed)?),
+                outbox: notify::Outbox::default(),
                 _owner_lock: lock,
             })
         }
@@ -104,6 +116,10 @@ pub mod headless {
         pub fn dispatch(&self, op: &str, payload: Value) -> Result<Value, String> {
             if op == "desktop.voiceTyping" {
                 return Err("Voice typing needs the Century window.".into());
+            }
+            // No OS here: notifications and the badge are recorded (`desktop.notifyLog`).
+            if let Some(reply) = notify::headless(&self.outbox, op, &payload) {
+                return reply;
             }
             route(&self.team, &self.core, op, payload)
         }
@@ -135,6 +151,19 @@ pub mod headless {
                 "Unknown space operation: desktop.spaceNope"
             );
             assert!(device.dispatch("nope.op", serde_json::json!({})).is_err());
+            // Notifications are recorded, not shown, on a windowless device.
+            let note = device
+                .dispatch("desktop.notify", serde_json::json!({"kind":"test","title":"Century"}))
+                .unwrap();
+            assert_eq!(note["recorded"], true);
+            device.dispatch("desktop.badge", serde_json::json!({"count":2})).unwrap();
+            let log = device.dispatch("desktop.notifyLog", serde_json::json!({})).unwrap();
+            assert_eq!(log["badge"], 2);
+            assert_eq!(log["notes"][0]["title"], "Century");
+            let unread = device
+                .dispatch("unread.counts", serde_json::json!({"names":["You"]}))
+                .unwrap();
+            assert!(unread["tasks"].is_object());
             device.shutdown();
         }
     }
@@ -142,6 +171,7 @@ pub mod headless {
 
 pub fn run() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let db = paths::database_path().map_err(std::io::Error::other)?;
             let dir = db
@@ -168,6 +198,7 @@ pub fn run() {
             app.manage(Desktop {
                 team: team::Team::start(store.clone(), db.clone()),
                 core: Arc::new(Controller::new(store, db, changed).map_err(std::io::Error::other)?),
+                outbox: notify::Outbox::default(),
                 _owner_lock: lock,
             });
             let win_cfg = app
@@ -187,6 +218,8 @@ pub fn run() {
                 // tao keeps the button's 16 px frame, so the circle centre is y + 2 = 19.
                 .traffic_light_position(tauri::LogicalPosition::new(12.0, 17.0));
             let _ = builder.build()?;
+            // A click on a Century notification focuses the window and opens its item.
+            notify::desktop::listen(app.handle()).map_err(std::io::Error::other)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![dispatch])

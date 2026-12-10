@@ -162,6 +162,27 @@ export async function uiFlows({ A, B, work }) {
     await click('#sheet [data-act="members-toggle"]');
   });
 
+  step("notifications: B mentions A -> unread + @mention badge on #general and a notification event (W2)", async () => {
+    await openChannel("task-board");
+    const general = await channelId("general");
+    const gA = (await A.invoke("snapshot")).tasks.find((t) => t.title === "#general · Launch Crew").id;
+    const gB = (await B.invoke("snapshot")).tasks.find((t) => t.title === "#general · Launch Crew").id;
+    await B.invoke("message.post", { taskId: gB, body: "@You can you review the release notes?", kind: "note" });
+    const row = `.space-ch-btn[data-id="${general}"]`;
+    await until("unread + mention badge on #general", `(() => { const r = document.querySelector(${q(row)}); return r?.classList.contains("is-unread") && r.querySelector(".sb-badge")?.innerText.trim() === "@1"; })()`, 40_000);
+    const note = await waitFor("a mention notification on A", async () =>
+      (await A.invoke("desktop.notifyLog")).notes.find((n) => n.kind === "mention" && n.target?.taskId === gA), { timeout: 30_000 });
+    assert.match(note.body, /@You can you review the release notes/);
+    assert.match(note.title, /mentioned you/);
+    const counts = (await A.invoke("unread.counts", { names: ["You"], taskIds: [gA] })).tasks[gA];
+    assert.ok(counts.unread >= 1 && counts.mentions >= 1, JSON.stringify(counts));
+    // Opening the channel shows the "New messages" divider and marks it read.
+    await click(row);
+    await until("new messages divider", `!!document.querySelector('#thread .chat-new')`);
+    await waitFor("#general read on A", async () => (await A.invoke("unread.counts", { names: ["You"], taskIds: [gA] })).tasks[gA].unread === 0);
+    await until("badge cleared", `!document.querySelector(${q(row)})?.classList.contains("is-unread")`);
+  });
+
   step("task board: a card created in the UI shows up on B", async () => {
     await openChannel("task-board");
     await until("existing card", `document.querySelector('#page')?.innerText.includes("Ship onboarding")`);

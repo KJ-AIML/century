@@ -1,0 +1,53 @@
+/* W2 notifications and unread state (ui/notify.js, ui/unread.js). Tokens only. */
+
+/* "New messages" divider in a conversation: the accent hairline where unread posts start. */
+#thread .chat-new {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 16px 4px;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}
+#thread .chat-new::before,
+#thread .chat-new::after { content: ""; flex: 1; height: 1px; background: var(--accent); opacity: .7; }
+#thread .chat-new::before { flex: 0 0 12px; }
+#thread .chat-new span { flex: none; }
+
+/* Space sidebar: an @mention count uses the accent instead of the warn badge. */
+#app-shell .rail .sb-row.has-mention .sb-badge { background: var(--accent); color: var(--on-accent); }
+
+/* Server rail: a dot for unread posts, a number for mentions (top-right of the Space pill). */
+.server-pill .server-unread,
+.server-pill .server-mention {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  pointer-events: none;
+  box-shadow: 0 0 0 2px var(--bg-rail);
+}
+.server-pill .server-unread { width: 9px; height: 9px; border-radius: 50%; background: var(--fg-default); }
+.server-pill .server-mention {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+/* Settings > Notifications: quiet hours range next to its switch. */
+#page .set .set-quiet-wrap { display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
+#page .set .set-quiet { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-muted); font-size: 12px; }
+#page .set .set-time { width: 104px; font-variant-numeric: tabular-nums; }
+#page .set .set-time:disabled { opacity: .55; cursor: default; }
+#page .set .set-btn .glyph { flex: none; }
+#page .set .set-btn:has(.glyph) { display: inline-flex; align-items: center; gap: 6px; }

@@ -1,5 +1,6 @@
 import { avatar, esc, icon } from "./visuals.js";
 import { readingSize, readingSizeOptions } from "./reader.js";
+import { notificationsPanel } from "./notify-prefs.js";
 
 export const SETTINGS_KEY = "century-settings-v1";
 const APPEARANCE_KEY = "century-appearance-v2";
@@ -154,6 +155,7 @@ export function renderRailProfile(state) {
 export const SETTINGS_PAGES = [
   { id: "general", name: "General", th: "ทั่วไป", glyph: "settings" },
   { id: "appearance", name: "Appearance", th: "รูปลักษณ์", glyph: "moon" },
+  { id: "notifications", name: "Notifications", th: "การแจ้งเตือน", glyph: "bell" },
   { id: "agents", name: "Agents and quotas", th: "เอเจนต์และโควต้า", glyph: "people" },
   { id: "relay", name: "Cloud relay", th: "Cloud relay", glyph: "link" },
   { id: "keyboard", name: "Keyboard", th: "แป้นพิมพ์", glyph: "prompt" },
@@ -234,6 +236,8 @@ export function settingsPage(state) {
           `<span class="ap-select-wrap"><select class="ap-select" data-change="reader-size" aria-label="${t("Message text size", "ขนาดตัวอักษรข้อความ")}">${readingSizeOptions(readingSize(state.readerSize))}</select>${icon("down", 12)}</span>`) +
         row(t("Reduce motion", "ลดการเคลื่อนไหว"), state.systemReduced ? t("On because your system asks for reduced motion", "เปิดอยู่เพราะระบบขอให้ลดการเคลื่อนไหว") : t("Stops moving backgrounds and slow transitions", "หยุดพื้นหลังที่เคลื่อนไหวและการเปลี่ยนภาพช้า ๆ"),
           sw(motionOff, t("Reduce motion", "ลดการเคลื่อนไหว"), "motion", null, state.systemReduced ? " disabled" : "")));
+  } else if (page === "notifications") {
+    ({ lead, body } = notificationsPanel(state, { row, group, sw, t }));
   } else if (page === "agents") {
     lead = t("Defaults for new sessions and when to warn about limits.", "ค่าเริ่มต้นของ session ใหม่ และเวลาที่จะเตือนเรื่องโควต้า");
     const providers = PROVIDERS.map((prov) => {

@@ -15,6 +15,7 @@ pub(crate) mod local_usage;
 mod usage_import;
 mod projects;
 mod reader;
+mod read_marks;
 mod room;
 mod team_mirror;
 mod sample;
@@ -155,6 +156,7 @@ impl Store {
         team_mirror::initialize(&tx)?;
         tx.execute_batch(include_str!("store/insights.sql"))?;
         board_order::initialize(&tx)?;
+        read_marks::initialize(&tx)?;
         tx.commit()?;
         db.pragma_update(None, "foreign_keys", true)?;
         Ok(Self {
@@ -187,6 +189,8 @@ impl Store {
         let tx = db.transaction_with_behavior(behavior)?;
         let result = match op {
             "task.steps" | "step.add" | "step.toggle" => card_tools::steps(&tx, op, p)?,
+            "unread.counts" => read_marks::counts(&tx, p)?,
+            "unread.mark" => read_marks::mark(&tx, p)?,
             "insights.read" => insights::read(&tx, p)?,
             "provider.usage" | "provider.quota" | "provider.plan" => insights::write(&tx, op, p)?,
             "peer.steps" | "peer.step-add" | "peer.step-done" => {

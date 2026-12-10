@@ -1,6 +1,7 @@
 import { collaborationBoard } from "./board.js";
 import { divider, modelLabel } from "./workbench.js";
 import { inlineMarkdown } from "./reader.js";
+import { newDivider } from "./unread.js";
 import {
   icon,
   esc,
@@ -875,6 +876,7 @@ export function threadRows(s, t) {
   const questions = new Map(s.thread.filter(m => m.kind === "question").map(m => [m.id,m]));
   const mentions = mentionPattern(s, t);
   const lastOwnerPost = [...s.thread].reverse().find(m => !m.sessionId && !m.inputTarget)?.id;
+  const unreadMark = newDivider(s, t);
   let previous = null;
   return s.thread.map(message => {
     const from = namedSession(s, message.sessionId), to = namedSession(s, message.recipientId);
@@ -893,7 +895,8 @@ export function threadRows(s, t) {
     }) + (waiting ? '<span class="conv-waiting">Waiting on you' + (ago(message.createdAt) ? " · " + esc(ago(message.createdAt)) : "") + '</span>' : "") : "";
     const newDay = !previous || dayKey(previous.createdAt) !== dayKey(message.createdAt);
     const plain = message.kind === "note" || message.kind === "reply";
-    const continued = !newDay && previous && authorKey(previous) === authorKey(message) &&
+    const fresh = unreadMark(message);
+    const continued = !fresh && !newDay && previous && authorKey(previous) === authorKey(message) &&
       Number(message.createdAt) - Number(previous.createdAt) < GROUP_MS && !message.replyTo && plain &&
       (previous.recipientId || "") === (message.recipientId || "");
     previous = message;
@@ -902,7 +905,7 @@ export function threadRows(s, t) {
     const actions = reply + providerSubmission(message);
     const rendered = body ? mentionize(inlineMarkdown(body), mentions) : {html: "", me: false};
     const divider = newDay ? `<div class="chat-day" role="separator" aria-label="${esc(dayLabel(message.createdAt))}"><span>${esc(dayLabel(message.createdAt))}</span></div>` : "";
-    return divider + `<article class="message chat-message${continued ? " is-continued" : ""}${from || message.sessionId ? "" : " is-human"}" data-kind="${esc(message.kind)}"${rendered.me && from ? ' data-mentions-me="true"' : ""}${waiting ? ' data-waiting="true"' : ""} data-message="${esc(message.id)}" tabindex="-1">
+    return divider + fresh + `<article class="message chat-message${continued ? " is-continued" : ""}${from || message.sessionId ? "" : " is-human"}" data-kind="${esc(message.kind)}"${rendered.me && from ? ' data-mentions-me="true"' : ""}${waiting ? ' data-waiting="true"' : ""} data-message="${esc(message.id)}" tabindex="-1">
       <div class="chat-gutter">${continued ? `<time class="chat-hover-time" title="${esc(stamp)}">${esc(time(message.createdAt))}</time>` : chatAvatar(from, message, s.settings?.userName)}</div>
       <div class="chat-main">
         ${quote}<div class="message-meta chat-head"${continued ? " hidden" : ""}><strong>${esc(message.author)}</strong>${from ? `<span class="chat-app">${esc(from.provider)}</span>` : message.sessionId ? '<span class="chat-app is-deleted" title="This session was deleted">Deleted</span>' : ""}${from?.roomPeer ? `<span class="chat-device" title="${esc(roomDeviceLabel(from.roomPeer))}">${esc(from.roomPeer.device)}</span>` : ""}
