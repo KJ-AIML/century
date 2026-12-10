@@ -5,7 +5,7 @@
 // issues, shared resources and sync conflicts; renders issues-*, issue-new-*, resources-*.
 // Every relay or user value goes through esc(). Pure helpers (lineDiff, splitRows, issue
 // grouping) are exported for tests/resources-conflicts.mjs.
-import { esc, icon, avatar, ago, time } from "./visuals.js";
+import { esc, icon, avatar, ago, time, shortcutKey } from "./visuals.js";
 import { markdown } from "./reader.js";
 import { issueMineToggle, mineIssues, issueAssignee, issueWork } from "./agent-work.js";
 
@@ -207,7 +207,8 @@ function emptyState(glyph, title, line, actions = "") {
  * "all removed, all added" so a huge file never freezes the window.
  */
 export function lineDiff(a, b, limit = 4_000_000) {
-  const A = String(a ?? "").split("\n"), B = String(b ?? "").split("\n");
+  // CRLF and LF are the same line: a file saved on Windows must not read as all-changed.
+  const A = String(a ?? "").split(/\r?\n/), B = String(b ?? "").split(/\r?\n/);
   let pre = 0;
   while (pre < A.length && pre < B.length && A[pre] === B[pre]) pre++;
   let suf = 0;
@@ -524,7 +525,7 @@ export function installSpaceWork() {
       if (next) { e.preventDefault(); next.focus(); }
       return;
     }
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") {
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && shortcutKey(e, "s")) {
       const form = document.querySelector('#page form.sx-editor[data-form="space-file-save"]');
       if (form) { e.preventDefault(); form.requestSubmit(); }
     }

@@ -95,7 +95,7 @@ assert.match(pages.about, /Version 0\.9\.0/);
 assert.match(appJs, /action === "settings-page" && SETTINGS_PAGES\.some/);
 assert.match(appJs, /action === "settings-done"/);
 assert.match(appJs, /state\.settingsReturn = state\.view/);
-assert.match(appJs, /e\.key === ","\)[\s\S]{0,80}navigate\("settings"\)/);
+assert.match(appJs, /shortcutKey\(e, ","\)\)[\s\S]{0,80}navigate\("settings"\)/);
 assert.doesNotMatch(wbJs, /settings-page|settings-done/);
 for (const act of ["set-language", "set-user-name-preset", "set-theme-mode", "set-accent-color", "set-contrast-mode", "set-ui-density", "set-auto-skill", "set-quota-threshold", "set-default-provider", "reset-all-settings", "clear-relay-config", "motion"])
   assert.match(appJs, new RegExp(`action === "${act}"`), act + " still handled in app.js");

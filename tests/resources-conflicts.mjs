@@ -24,6 +24,11 @@ assert.deepEqual(d.at(-1), { op: "+", a: null, b: 5, text: "e" });
 assert.deepEqual(diffCounts(lineDiff("", "x\ny")), { mine: 1, theirs: 2 });
 assert.deepEqual(lineDiff("", ""), [{ op: " ", a: 1, b: 1, text: "" }]);
 
+// W3 Windows: a copy saved with CRLF line endings differs only where the text differs.
+d = lineDiff("a\r\nb\r\nc\r\n", "a\nB\nc\n");
+assert.deepEqual(d.map((l) => l.op + l.text), [" a", "-b", "+B", " c", " "]);
+assert.deepEqual(diffCounts(lineDiff("x\r\ny", "x\ny")), { mine: 0, theirs: 0 });
+
 // Huge middles fall back to remove-all / add-all instead of building a giant table.
 const big = lineDiff("x\n" + "a\n".repeat(50), "x\n" + "b\n".repeat(50), 100);
 assert.equal(big[0].op, " ");

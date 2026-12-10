@@ -95,6 +95,21 @@ export function esc(value = "") {
       ],
   );
 }
+/**
+ * True when keydown `e` is the shortcut key `key` (a letter, or ","), on any keyboard layout.
+ * With Ctrl or ⌘ held, a Thai (or Russian, Greek, ...) layout reports the layout's own
+ * character in `e.key` ("า" for the K key on Kedmanee), so Ctrl K would never match. Then
+ * the physical key (`e.code`) decides. A Latin `e.key` always wins, so Dvorak / AZERTY users
+ * keep the letter printed on their key.
+ */
+const KEY_CODES = { ",": "Comma" };
+export function shortcutKey(e, key) {
+  const typed = String(e?.key || "");
+  if (typed.toLowerCase() === key) return true;
+  if (/^[\x20-\x7e]$/.test(typed)) return false;
+  const code = KEY_CODES[key] || "Key" + key.toUpperCase();
+  return e?.code === code;
+}
 export const stages = {
   open: "Open",
   in_progress: "In progress",
