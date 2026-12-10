@@ -89,6 +89,28 @@ Coordination with #30 (`loki/w2-agent-issues`, not merged when this was built):
 - The relay changes are in `updateBoardCard` (title/body), a new `deleteBoardCard`, and one `boardEdit: 1` line next to #30's `issueWork: 1`. Merging #30 may need that one-line conflict resolved by keeping both flags.
 - Deleting a card that an issue points to leaves the issue's `cardId` dangling. #30's `issueCard()` then finds no card and the issue reads as not started. If #30 wants that link cleared on delete, `deleteBoardCard` is the place.
 
+### Phase 3: after #29, #30 and #32
+
+I merged `feat/spaces-channels`, which now has #29 (channels), #30 (assign work) and #32 (notifications). All the relay flags are kept (`issueWork`, `channelManage`, `boardEdit`), along with both sides of every import and dialog.
+
+**Fixed: deleting an issue's card left a dangling link.**
+
+- **Relay.** `deleteBoardCard` clears `card_id` on the issues linked to the card, in either direction. An issue that was `in_progress` goes back to `open`. The answer lists `unlinkedIssues`.
+- **Desktop.** `desktop.spaceBoardDelete` reports those issues. On a relay that does not list them, it uses the ones this device saw linked before the delete (`space_work::issues_on_card`, which covers all three link forms and has a Rust test).
+- **UI.** The delete confirm names the issue, and the toast says "Card deleted. Issue #N is not started anymore."
+- **Tests.**
+  - `relay/test-e2e.mjs`: delete, then the issue has no card and is `open`, and Start work makes a new card.
+  - Real-use E2E: "deleting an issue's card puts the issue back to not started on both devices".
+
+**Replayed** with `play.mjs` (shots 105–111):
+
+- Settings > Notifications.
+- An unread badge on `#general` from B's post while A is on `#issues`.
+- The Assign dialog. Tab wraps inside it, and Esc returns focus to "Assignee: Unassigned. Change".
+- Deleting a linked card: the confirm names issue #2, then the issue panel reads "Not on the board yet. Start work…".
+
+No new problems.
+
 ### Still open
 
 | # | Sev | Finding | Notes |
