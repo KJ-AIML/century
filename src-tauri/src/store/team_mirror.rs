@@ -249,14 +249,15 @@ fn upsert_proxy(
         )
         .optional()?;
     if let Some((ws, origin)) = &existing {
-        let same_authority = origin.as_ref().is_some()
-            && db
-                .prepare(
-                    "SELECT 1 FROM team_rooms a
-            JOIN team_rooms b ON b.authority=a.authority WHERE a.host_task=?1 AND b.host_task=?2",
-                )?
-                .exists(params![origin, host])?;
-        if ws != workspace || (origin.as_deref() != Some(host) && !same_authority) {
+        // Only an existing *proxy* may be reused (a local session has no origin),
+        // and only by a room that shares its host: the same room, a room with the
+        // same pinned authority, or another channel room of the same joined Space.
+        let related = match origin.as_deref() {
+            None => false,
+            Some(origin) if origin == host => true,
+            Some(origin) => same_authority(db, origin, host)? || same_space(db, origin, host)?,
+        };
+        if ws != workspace || !related {
             return Err("Remote ID conflicts with a local session.".into());
         }
         if !update {
@@ -310,6 +311,30 @@ fn upsert_proxy(
         ON CONFLICT(id) DO UPDATE SET device=excluded.device,platform=excluded.platform,last_seen=excluded.last_seen",
         params![id,host,device,platform,if online{now()}else{0}])?;
     Ok(())
+}
+
+fn same_authority(db: &Connection, origin: &str, host: &str) -> Result<bool> {
+    Ok(db
+        .prepare(
+            "SELECT 1 FROM team_rooms a
+            JOIN team_rooms b ON b.authority=a.authority WHERE a.host_task=?1 AND b.host_task=?2",
+        )?
+        .exists(params![origin, host])?)
+}
+
+// Channel rooms of one Space each have their own relay URL, so their pinned
+// authorities differ. Both rooms must be bound to a channel of the same local
+// Space *and* linked to that channel's local card through an enrolled member.
+fn same_space(db: &Connection, origin: &str, host: &str) -> Result<bool> {
+    Ok(db
+        .prepare(
+            "SELECT 1 FROM local_space_channels a
+            JOIN local_space_channels b ON b.space_id=a.space_id
+            WHERE a.room_id=?1 AND b.room_id=?2
+            AND EXISTS(SELECT 1 FROM team_links WHERE task_id=a.local_task_id AND host_task=?1)
+            AND EXISTS(SELECT 1 FROM team_links WHERE task_id=b.local_task_id AND host_task=?2)",
+        )?
+        .exists(params![origin, host])?)
 }
 
 fn import_message(
