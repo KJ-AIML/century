@@ -25,6 +25,10 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
         "desktop.spaceBoardDelete" => board_delete(team, p),
         "desktop.spaceSecretSet" => team.store().team("space-secret-set", p),
         "desktop.spaceHeartbeat" => heartbeat(team, p),
+        // W3 perf: the window's state and Spaces shown (sets the sync cadence), and the
+        // local "what changed" numbers the UI compares before reading anything from the relay.
+        "desktop.spaceActivity" => Ok(team.sync_engine().set_activity(p)),
+        "desktop.spaceSyncState" => Ok(team.sync_engine().state()),
         // Issue -> work (space_work.rs): Start work, Assign to agent, the agent picker.
         "desktop.spaceIssueStart" | "desktop.spaceIssueAssign" | "desktop.spaceAgents" => {
             crate::space_work::dispatch(team, op, p)

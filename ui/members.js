@@ -6,6 +6,7 @@ import { L, LF } from "./chat-th.js";
 // docs/team/2026-12-09-thor-members-api.md). Every value from the relay (device names, paths,
 // agent names, providers) is remote input and goes through esc().
 import { esc, icon, avatar } from "./visuals.js";
+import { createGate, LOCAL_CHECK_MS, LEGACY_MEMBERS_MS } from "./sync-watch.js";
 
 export const POLL_MS = 30_000;
 /** The relay keeps a channel member live this long after its last sync (relay members.ts). */
@@ -39,6 +40,8 @@ export function agentState(agent, deviceOnline) {
  */
 export function canRemove(agent, device, now, source) {
   if (source === "fallback" || !agent?.inChannel || !agent.id || device?.isThisDevice) return false;
+  // W3: an agent the online device still heartbeats is live however old this list is.
+  if (device?.online && Number(agent.lastSeen) >= Number(device.lastSeen || Infinity)) return false;
   return now - (Number(agent.lastSeen) || 0) > MEMBER_LIVE_MS;
 }
 
@@ -237,7 +240,7 @@ function mention(name) {
   el.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-export function installMembers({ state, paint, invoke, patch, openDialog = () => {}, closeModal = () => {}, announce = () => {} }) {
+export function installMembers({ state, paint, invoke, patch, openDialog = () => {}, closeModal = () => {}, announce = () => {}, syncWatch = null }) {
   const slot = document.getElementById("drawer-slot");
   const m = (state.members = { open: readOpen(), data: null, error: "", loading: false, okAt: 0, key: "", cache: new Map() });
   let visible = false;
@@ -271,7 +274,26 @@ export function installMembers({ state, paint, invoke, patch, openDialog = () =>
     const at = m.data?.fetchedAt || m.okAt;
     if (span && at) span.textContent = LF.updated(L(seenAgo(at, Date.now(), { seconds: true })));
   };
-  const poller = createPoller({ run: refresh, onTick: tickFooter });
+  // W3 perf: with the sync engine the drawer reads the relay only when the Space's presence or
+  // a room's member list moved (checked locally every 5 s); an old relay every 60 s (was 30 s).
+  const membersGate = createGate({ pick: (s) => `${s.presence}:${s.roomRev}`, legacyMs: LEGACY_MEMBERS_MS });
+  async function gatedRun() {
+    const ctx = ctxNow();
+    if (!ctx || !isOpen(ctx)) return;
+    const key = ctx.spaceId + ":" + ctx.channelId;
+    const sync = await syncWatch.current();
+    if (!membersGate.due(sync, key, ctx.spaceId)) {
+      // Checked just now and nothing moved: the list on screen is current.
+      if (sync?.mode === "changes" && !sync.unreachable && m.data && m.key === key) m.data.fetchedAt = m.okAt = Date.now();
+      tickFooter();
+      return;
+    }
+    membersGate.mark(sync, key, ctx.spaceId);
+    await refresh();
+  }
+  const poller = syncWatch
+    ? createPoller({ run: gatedRun, every: LOCAL_CHECK_MS * 2, tick: LOCAL_CHECK_MS * 2 })
+    : createPoller({ run: refresh, onTick: tickFooter });
 
   async function removeConfirmed(button) {
     const d = state.dialog;

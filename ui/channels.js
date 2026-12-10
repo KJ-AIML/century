@@ -7,9 +7,12 @@
 // A relay without these routes has no `channelManage` flag in the Space detail: every action
 // here is then hidden, and the meta poll never starts.
 import { esc, btn, icon } from "./visuals.js";
+import { createGate, LOCAL_CHECK_MS, LEGACY_META_MS } from "./sync-watch.js";
 
 export const NAME_MAX = 48;
-export const META_POLL_MS = 12_000;
+// W3 perf: the open channel's meta is read when the Space's meta revision moves (checked
+// locally every 2.5 s, no relay request); a relay without the sync route every 30 s (was 12 s).
+export const META_POLL_MS = LOCAL_CHECK_MS;
 const MUTE_KEY = "century-muted-channels";
 const JUMP_MS = 2400;
 
@@ -332,14 +335,24 @@ export function installChannels(app) {
     return changed;
   }
 
-  async function loadMeta(ctx, { force = false } = {}) {
+  const metaGate = createGate({ pick: (s) => s.metaRev, legacyMs: LEGACY_META_MS });
+
+  async function loadMeta(ctx, { force = false, gated = false } = {}) {
     if (!ctx?.supported || (inflight === ctx.key && !force)) return;
+    let seenSync = null;
+    if (gated) {
+      // Edits and pins only matter on screen; a hidden window checks again when shown.
+      if (typeof document !== "undefined" && document.hidden) return;
+      seenSync = await app.syncWatch?.current?.();
+      if (app.syncWatch && !metaGate.due(seenSync, ctx.key, ctx.spaceId)) return;
+    }
     inflight = ctx.key;
     try {
       const entry = c.meta[ctx.key];
       const res = await app.invoke("desktop.spaceMessageMeta", { spaceId: ctx.spaceId, channelId: ctx.channelId, after: entry?.rev || 0 });
+      metaGate.mark(seenSync ?? app.syncWatch?.cached, ctx.key, ctx.spaceId);
       if (remember(ctx.key, res) && ctxNow()?.key === ctx.key) { app.paint(); app.paintThread(); }
-    } catch { /* the poll tries again; the thread still shows the room's text */ }
+    } catch { metaGate.fail(ctx.key); /* the poll tries again; the thread still shows the room's text */ }
     finally { if (inflight === ctx.key) inflight = ""; }
   }
 
@@ -352,7 +365,7 @@ export function installChannels(app) {
     polling = key;
     if (!key) return;
     loadMeta(ctx);
-    timer = setInterval(() => loadMeta(ctxNow()), META_POLL_MS);
+    timer = setInterval(() => loadMeta(ctxNow(), { gated: true }), META_POLL_MS);
   }
 
   function updateMeta(ctx, res) {

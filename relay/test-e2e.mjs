@@ -843,6 +843,60 @@ async function main() {
     });
     assert.equal(page.messages.find((m) => m.id === postId).body, "Deploy at 5pm");
 
+    // W3 perf: POST /v1/spaces/sync answers "what changed" for every Space in one call.
+    assert.equal(healthDirect.changes, 1, "health advertises the sync route");
+    const perfDevice = randomUUID();
+    const beat = (status) => ({ wsPath: "/tmp/perf-ws", agents: [{ id: "perf-agent", name: "Perf", provider: "Codex", status }] });
+    const syncCall = (spaces) => api("POST", "/v1/spaces/sync", { deviceId: perfDevice, deviceName: "Perf Mac", platform: "darwin", spaces });
+    const s1 = await syncCall([{ id: spaceId, presence: "", heartbeat: beat("working") }]);
+    const e1 = s1.spaces[spaceId];
+    assert.equal(s1.v, 1);
+    assert.ok(e1.rev > 0, "the Space has a revision");
+    assert.ok(e1.metaRev > 0, "edits and pins move the meta revision");
+    const me = e1.devices.find((d) => d.deviceId === perfDevice);
+    assert.ok(me?.online, "the sync call is the heartbeat");
+    assert.deepEqual(me.agents, [{ id: "perf-agent", status: "working" }]);
+    const backendRoom = (await readSpace()).channels.find((c) => c.id === backendId).roomId;
+    assert.ok(Array.isArray(e1.rooms[backendRoom]), "chat rooms are linked on first sync");
+    const [seq1, rev1] = e1.rooms[backendRoom];
+    assert.ok(seq1 >= 1 && rev1 >= 0);
+    // Nothing changed: same revision, no device list.
+    const s2 = await syncCall([{ id: spaceId, presence: e1.presence, heartbeat: beat("working") }]);
+    assert.equal(s2.spaces[spaceId].rev, e1.rev);
+    assert.equal(s2.spaces[spaceId].presence, e1.presence);
+    assert.equal(s2.spaces[spaceId].devices, undefined, "an unchanged presence is not resent");
+    assert.deepEqual(s2.spaces[spaceId].rooms[backendRoom], [seq1, rev1]);
+    // A board card moves the Space revision; an agent status moves the presence.
+    await api("POST", `/v1/spaces/${spaceId}/board`, { title: "Sync me", stage: "open" });
+    const s3 = await syncCall([{ id: spaceId, presence: e1.presence, heartbeat: beat("waiting") }]);
+    assert.ok(s3.spaces[spaceId].rev > e1.rev);
+    assert.notEqual(s3.spaces[spaceId].presence, e1.presence);
+    assert.equal(s3.spaces[spaceId].devices.find((d) => d.deviceId === perfDevice).agents[0].status, "waiting");
+    // Saving a file twice (an upsert) moves the revision both times.
+    await api("PUT", `/v1/spaces/${spaceId}/files`, { relPath: "docs/sync.md", content: "one" });
+    const r1 = (await syncCall([{ id: spaceId }])).spaces[spaceId].rev;
+    await api("PUT", `/v1/spaces/${spaceId}/files`, { relPath: "docs/sync.md", content: "two" });
+    const r2 = (await syncCall([{ id: spaceId }])).spaces[spaceId].rev;
+    assert.equal(r2, r1 + 1, "an updated file moves the revision");
+    // A post in the room reaches the hub (room -> hub notify) without anyone reading the room.
+    await bridge.exchange(channelInvite(joinTok.token), {
+      op: "sync", deviceId: macPeer.identity.deviceId, device: "MacBook-Pro", localSessionId: mac.sessionId,
+      name: "Jackal", provider: "Codex", after: 0, posts: [{ id: randomUUID(), kind: "note", body: "Seq bump" }],
+    });
+    const s4 = await syncCall([{ id: spaceId, presence: s3.spaces[spaceId].presence }]);
+    assert.ok(s4.spaces[spaceId].rooms[backendRoom][0] > seq1, "the new message seq is visible in the sync answer");
+    assert.equal(s4.spaces[spaceId].rev, r2, "a message does not move the Space revision");
+    // A new member moves the room's member rev.
+    const perfTok = await api("POST", `${chPath(backendId)}/join-token`, { count: 1 });
+    await bridge.run({ op: "enroll", binding: { ...winPeer.identity, invite: channelInvite(perfTok.token) } });
+    const s5 = await syncCall([{ id: spaceId, presence: "" }]);
+    assert.ok(s5.spaces[spaceId].rooms[backendRoom][1] > rev1, "enrolment moves the member rev");
+    // Unknown Spaces are marked, bad bodies refused, and the route needs the secret.
+    const ghost = randomUUID();
+    assert.equal((await syncCall([{ id: ghost }])).spaces[ghost].missing, true);
+    await assert.rejects(api("POST", "/v1/spaces/sync", { spaces: [] }), (err) => err.status === 400);
+    await assert.rejects(api("POST", "/v1/spaces/sync", { deviceId: perfDevice, spaces: [] }, "wrong-secret"), (err) => err.status === 403);
+
     // Delete: typed confirmation; the last open chat channel stays.
     await assert.rejects(api("DELETE", chPath(backendId), { confirm: "backend" }), (err) => err.status === 400 && /Type backend-platform/.test(err.message));
     await api("DELETE", chPath(backendId), { confirm: "backend-platform" });

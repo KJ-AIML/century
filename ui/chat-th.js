@@ -34,6 +34,7 @@ const DICT = {
   "Today": "วันนี้", "Yesterday": "เมื่อวาน", "Loading conversation…": "กำลังโหลดบทสนทนา…",
   "Start the conversation": "เริ่มบทสนทนา", "Ask a question or share a file with the participants.": "ถามคำถามหรือแชร์ไฟล์กับผู้ร่วมงาน",
   "Everyone on task": "ทุกคนในงาน", "Task thread": "บทสนทนาของงาน", "Response recorded": "บันทึกคำตอบแล้ว", "Waiting on you": "รอคุณอยู่",
+  "Load earlier messages": "โหลดข้อความก่อนหน้า",
   "Reply to an earlier question": "ตอบคำถามก่อนหน้า", "Read message": "อ่านข้อความ", "Deleted": "ลบแล้ว", "Message actions": "การทำงานกับข้อความ",
   "gets a turn": "ได้รับรอบทำงาน", "inbox only (note)": "เข้ากล่องข้อความเท่านั้น (โน้ต)", "on call": "พร้อมรับงาน",
   "terminal not running": "เทอร์มินัลไม่ได้เปิด", "own terminal · answers if on call": "เทอร์มินัลของตัวเอง · ตอบถ้าพร้อม",

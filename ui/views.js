@@ -885,7 +885,9 @@ export function threadRows(s, t) {
   const lastOwnerPost = [...s.thread].reverse().find(m => !m.sessionId && !m.inputTarget)?.id;
   const unreadMark = newDivider(s, t);
   let previous = null;
-  return rows.map(message => {
+  // W3 perf: only the newest page of a long conversation is loaded (app.js loadThread).
+  const earlier = s.threadMore ? '<div class="thread-earlier">'+btn(L("Load earlier messages"),"thread-earlier",{cls:"button compact",glyph:"clock"})+'</div>' : "";
+  return earlier + rows.map(message => {
     const from = namedSession(s, message.sessionId), to = namedSession(s, message.recipientId);
     const parent = questions.get(message.replyTo);
     const audience = message.inputTarget ? (message.inputTarget === "you" ? "You" : message.inputTarget) :

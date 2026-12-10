@@ -37,7 +37,7 @@ export function workDir() {
   return dir;
 }
 
-export async function startRelay(work, { port, secret: fixedSecret } = {}) {
+export async function startRelay(work, { port, secret: fixedSecret, relayDir: dir = "" } = {}) {
   const certPath = join(work, "relay-cert.pem");
   const keyPath = join(work, "relay-key.pem");
   if (!existsSync(certPath)) execFileSync(
@@ -50,7 +50,8 @@ export async function startRelay(work, { port, secret: fixedSecret } = {}) {
   const key = readFileSync(keyPath, "utf8");
   const secret = fixedSecret || "e2e-throwaway-" + randomUUID();
   const devPort = port || 19000 + Math.floor(Math.random() * 2000);
-  const relayDir = join(repoRoot, "relay");
+  // `relayDir` runs another relay build (e.g. the one deployed before W3) for fallback checks.
+  const relayDir = dir || join(repoRoot, "relay");
   const wranglerBin = join(relayDir, "node_modules", ".bin", process.platform === "win32" ? "wrangler.cmd" : "wrangler");
   // wrangler serves HTTPS itself with a throwaway self-signed cert, so request origins (and
   // the room URLs the relay hands out) are https:// exactly like on Cloudflare.

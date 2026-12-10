@@ -17,6 +17,7 @@ import { NOTIFY_TYPES, TIME, readNotifyPrefs, saveNotifyPrefs, inQuietHours } fr
 import { attentionItems } from "./portfolio.js";
 import { needsCount } from "./shell.js";
 import { taskMuted, mutedMap } from "./unread.js";
+import { createGate, LEGACY_SPACES_MS, WATCH_LIMIT } from "./sync-watch.js";
 
 export { NOTIFY_KEY, NOTIFY_TYPES, readNotifyPrefs, saveNotifyPrefs, inQuietHours, notificationsPanel } from "./notify-prefs.js";
 
@@ -286,13 +287,27 @@ export function installNotify(app) {
     return busy;
   }
 
+  // W3 perf: a sidebar Space is read only when its revision moved in the sync engine (local
+  // check, no relay request); with a relay without the sync route, every 5 minutes (was 90 s).
+  // The open Space is read by the app's own Space poll while the window shows it.
+  const spacesGate = createGate({ pick: (s) => s.rev, legacyMs: LEGACY_SPACES_MS });
+  let pollBusy = false;
   async function pollSpaces() {
-    if (!state.loaded || typeof app.invoke !== "function") return;
-    for (const sp of (state.spacesList || []).slice(0, 6)) {
-      try {
-        const detail = await app.invoke("desktop.spaceDetail", { spaceId: sp.id });
-        if (detail?.space) checkSpace(detail);
-      } catch {}
+    if (!state.loaded || typeof app.invoke !== "function" || pollBusy) return;
+    pollBusy = true;
+    try {
+      const sync = app.syncWatch ? await app.syncWatch.current() : undefined;
+      for (const sp of (state.spacesList || []).slice(0, WATCH_LIMIT)) {
+        if (sp.id === state.activeSpaceId && !document.hidden && state.spaceDetail) continue;
+        if (app.syncWatch && !spacesGate.due(sync, sp.id, sp.id)) continue;
+        try {
+          const detail = await app.invoke("desktop.spaceDetail", { spaceId: sp.id });
+          spacesGate.mark(sync, sp.id, sp.id);
+          if (detail?.space) checkSpace(detail);
+        } catch { spacesGate.fail(sp.id); }
+      }
+    } finally {
+      pollBusy = false;
     }
   }
 
@@ -369,7 +384,7 @@ export function installNotify(app) {
   document.addEventListener("visibilitychange", () => { if (document.hidden) away = true; });
   // The app pauses its refresh while hidden; keep checking so notifications still arrive.
   setInterval(() => { if (document.hidden && state.loaded) app.refresh().catch(() => {}); }, 15_000);
-  setInterval(() => { pollSpaces(); }, 90_000);
+  setInterval(() => { pollSpaces(); }, app.syncWatch ? 15_000 : 90_000);
   window.__TAURI__?.event?.listen?.("century-notification-open", (e) => openTarget(e?.payload || {}))?.catch?.(() => {});
 
   return { afterRefresh, openTarget, syncBadge };
