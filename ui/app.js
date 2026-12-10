@@ -1,4 +1,4 @@
-import { icon, esc, avatar, approvalOrigin, projectStages, roomDeviceLabel, setDevicePresence } from "./visuals.js";
+import { icon, esc, avatar, approvalOrigin, projectStages, roomDeviceLabel, setDevicePresence, shortcutKey } from "./visuals.js";
 import { renderOnboardingDesk } from "./onboard-variants.js";
 import { settingsPage, readSettings, saveSettings, resetSettings, applySettingsToDom, renderRailProfile, ACCENT_COLORS, THEME_MODES, SETTINGS_PAGES } from "./settings.js";
 import { messageSubmission, newProjectSubmission, newTaskSubmission } from "./forms.js";
@@ -2933,18 +2933,18 @@ document.addEventListener("keydown", (e) => {
   }
   const focusedDialog = e.target.closest?.("dialog");
   if (focusedDialog && !["sheet","modal"].includes(focusedDialog.id)) return;
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n" && !e.shiftKey && !e.altKey &&
+  if ((e.ctrlKey || e.metaKey) && shortcutKey(e, "n") && !e.shiftKey && !e.altKey &&
       state.loaded && !state.dialog && (!state.taskId || state.view==="desk") && !e.repeat) {
     e.preventDefault();
     document.querySelector(".rail-start").click();
     return;
   }
-  if ((e.ctrlKey || e.metaKey) && e.key === ",") {
+  if ((e.ctrlKey || e.metaKey) && shortcutKey(e, ",")) {
     e.preventDefault();
     if (state.loaded) navigate("settings");
     return;
   }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && !e.shiftKey && !e.altKey) {
+  if ((e.ctrlKey || e.metaKey) && shortcutKey(e, "k") && !e.shiftKey && !e.altKey) {
     e.preventDefault();
     // ⌘K toggles the palette.
     if (state.dialog?.type === "search") closeModal();
@@ -3193,8 +3193,9 @@ function connectTitlebar() {
   // operable above the top dialog, including when a live update repaints it.
   if (typeof controls.showPopover === "function") {
     // The terminal (R9) is no longer modal, so the caption buttons stay in the title bar for it.
+    // The expanded file preview is a modal dialog too (W3: it left the caption inert on Windows).
     const followDialog = () => {
-      const host = $("modal").open ? $("modal") : slot;
+      const host = $("artifact-reader")?.open ? $("artifact-reader") : $("modal").open ? $("modal") : slot;
       if (controls.parentElement !== host) {
         if (controls.matches(":popover-open")) controls.hidePopover();
         if (host === slot) controls.removeAttribute("popover");
@@ -3205,7 +3206,7 @@ function connectTitlebar() {
     };
     const changes = new MutationObserver(followDialog);
     changes.observe(document.body,{childList:true});
-    for (const dialog of [$("modal"), $("sheet")])
+    for (const dialog of [$("modal"), $("sheet"), $("artifact-reader")].filter(Boolean))
       changes.observe(dialog, {attributes:true, attributeFilter:["open"], childList:true});
     followDialog();
   }

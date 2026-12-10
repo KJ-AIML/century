@@ -9,7 +9,7 @@
 // cards carry `rank`; a Space needs a relay that answers `boardOrder` (older relays: columns only).
 // Every relay or user value goes through esc().
 import { attentionItems, sessionAttention } from "./portfolio.js";
-import { ago, avatar, esc, icon, sessionMark, sessionSignal, stageDistribution, stageLegend, stageTone } from "./visuals.js";
+import { ago, avatar, esc, icon, sessionMark, sessionSignal, stageDistribution, stageLegend, stageTone, shortcutKey } from "./visuals.js";
 import { stageRing } from "./sidebar.js";
 import { askButton, cardAssignee, cardIssueChips, cardNotes, mineCards } from "./agent-work.js";
 import { STAGE_LABELS, adjacentStage, beforeAt, boardOrder, createMoves, dropStage, hasOrder, landingIndex, passedThreshold, pointerIndex, reorderStep, restoreBefore, stageForKey, stageLabel, withPlacement } from "./board-dnd.js";
@@ -613,10 +613,10 @@ export function installBoard(app) {
     const field = e.target.closest?.("input, textarea, select, [contenteditable=''], [contenteditable='true']");
     if (field || document.querySelector("dialog[open]#modal")) return;
     const mod = e.metaKey || e.ctrlKey;
-    if (mod && !e.altKey && e.key.toLowerCase() === "z" && !e.shiftKey && root() && moves.last) {
+    if (mod && !e.altKey && shortcutKey(e, "z") && !e.shiftKey && root() && moves.last) {
       e.preventDefault(); e.stopPropagation(); undo(); return;
     }
-    if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === "n" && root()) {
+    if (mod && e.shiftKey && !e.altKey && shortcutKey(e, "n") && root()) {
       const add = document.querySelector("#page .bd [data-bd-new]");
       if (add) { e.preventDefault(); e.stopPropagation(); add.click(); }
       return;

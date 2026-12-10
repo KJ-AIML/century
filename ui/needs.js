@@ -5,7 +5,7 @@
 // "Waiting on others" questions); every action is the same data-act as before (request, input,
 // open-session-terminal, session, task, answer, the input form). Spaces have no Needs you data yet,
 // so only Local places (one group per project) are listed.
-import { ago, avatar, btn, esc, icon, modes, roomDeviceLabel } from "./visuals.js";
+import { ago, avatar, btn, esc, icon, modes, roomDeviceLabel, shortcutKey } from "./visuals.js";
 import { attentionItems, isGlobal } from "./portfolio.js";
 import { TABLE_MARK } from "./spaces.js";
 import { isInApp, isNative } from "./views.js";
@@ -188,7 +188,7 @@ export function installNeeds({ state, paint }) {
   }, true);
   document.addEventListener("keydown", (e) => {
     // ⌘⇧A / Ctrl Shift A: Needs you, all places (IA.md §3) — same as the title-bar chip.
-    if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "a" && !state.dialog) {
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && shortcutKey(e, "a") && !state.dialog) {
       const chip = document.querySelector('#needs-chip [data-act="needs-you"]');
       if (chip) { e.preventDefault(); chip.click(); }
       return;

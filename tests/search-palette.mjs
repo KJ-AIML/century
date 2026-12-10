@@ -6,6 +6,7 @@ import {
   SCOPES, backendRow, commandList, fuzzy, highlight, loadRecent, nextScope, paletteDialog,
   paletteItems, paletteShell, resultsHtml, saveRecent, clearRecent, scopesHtml,
 } from "../ui/search-palette.js";
+import { shortcutKey } from "../ui/visuals.js";
 
 // ---- highlight never injects HTML from data ----
 assert.equal(highlight("Fix caption overlap", "caption"), "Fix <mark>caption</mark> overlap");
@@ -132,7 +133,22 @@ assert.deepEqual(loadRecent(store), []);
 // ---- app wiring (source checks; the real flow runs in tests/e2e-real and tests/visual) ----
 const app = readFileSync(new URL("../ui/app.js", import.meta.url), "utf8");
 assert.match(app, /invoke\("search\.query", \{ q, scope, limit/);
-assert.match(app, /e\.key\.toLowerCase\(\) === "k"/);
+assert.match(app, /shortcutKey\(e, "k"\)/);
+// W3 Windows: Ctrl K / Ctrl N / Ctrl , and the other Ctrl or ⌘ letters work on a Thai (or any
+// non-Latin) keyboard layout, where e.key is the layout's character; Latin layouts keep e.key.
+const key = (k, code) => ({ key: k, code });
+assert.ok(shortcutKey(key("k", "KeyK"), "k"));
+assert.ok(shortcutKey(key("K", "KeyK"), "k"), "Shift or Caps Lock");
+assert.ok(shortcutKey(key("า", "KeyK"), "k"), "Thai Kedmanee K key");
+assert.ok(shortcutKey(key("л", "KeyK"), "k"), "Russian layout");
+assert.ok(shortcutKey(key("ม", "Comma"), ","), "Thai comma key");
+assert.ok(shortcutKey(key("Process", "KeyK"), "k"), "IME on");
+assert.ok(!shortcutKey(key("t", "KeyK"), "k"), "Dvorak: the printed letter wins");
+assert.ok(shortcutKey(key("k", "KeyV"), "k"), "Dvorak K");
+assert.ok(!shortcutKey(key("า", "KeyL"), "k"));
+assert.ok(!shortcutKey({}, "k"));
+for (const [file, letter] of [["app.js", "n"], ["app.js", ","], ["members.js", "m"], ["needs.js", "a"], ["board.js", "z"], ["space-work.js", "s"]])
+  assert.match(readFileSync(new URL("../ui/" + file, import.meta.url), "utf8"), new RegExp('shortcutKey\\(e, "' + letter + '"\\)'), file + " " + letter);
 assert.match(app, /e\.key === "Tab"[\s\S]*setPaletteScope\(nextScope\(d\.scope, e\.shiftKey\)\)/);
 assert.match(app, /e\.key === "Enter" && !e\.isComposing/);
 const index = readFileSync(new URL("../ui/index.html", import.meta.url), "utf8");

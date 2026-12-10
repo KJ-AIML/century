@@ -5,7 +5,7 @@ import { L, LF } from "./chat-th.js";
 // Data: invoke("desktop.spaceChannelMembers", { spaceId, channelId }) (Thor's members API,
 // docs/team/2026-12-09-thor-members-api.md). Every value from the relay (device names, paths,
 // agent names, providers) is remote input and goes through esc().
-import { esc, icon, avatar } from "./visuals.js";
+import { esc, icon, avatar, shortcutKey } from "./visuals.js";
 
 export const POLL_MS = 30_000;
 /** The relay keeps a channel member live this long after its last sync (relay members.ts). */
@@ -390,7 +390,7 @@ export function installMembers({ state, paint, invoke, patch, openDialog = () =>
 
   document.addEventListener("keydown", (e) => {
     // ⌘⇧M / Ctrl Shift M: toggle Members in a Space #channel.
-    if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "m" && !e.repeat) {
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && shortcutKey(e, "m") && !e.repeat) {
       if (!ctxNow() || document.querySelector("#modal[open]")) return;
       e.preventDefault();
       setOpen(!isOpen(ctxNow()));
