@@ -381,6 +381,21 @@ async function main() {
     });
     assert.equal(newCh.channel.name, "backend-api");
     assert.ok(newCh.channel.roomId);
+    // A second channel with the same name (any case) is refused instead of creating a twin.
+    await assert.rejects(
+      bridge.run({
+        op: "relay-api",
+        binding: {
+          url: relayBaseUrl,
+          ca: caPem,
+          secret,
+          method: "POST",
+          path: `/v1/spaces/${spaceId}/channels`,
+          body: { name: "Backend-API", kind: "chat" },
+        },
+      }),
+      (err) => err.status === 409 && /already exists/.test(err.message),
+    );
 
     const joinTok = await bridge.run({
       op: "relay-api",
@@ -483,6 +498,18 @@ async function main() {
         body: { stage: "done" },
       },
     });
+
+    // Unknown stage / status values are refused instead of silently keeping the old value.
+    for (const [path, body] of [
+      [`/v1/spaces/${spaceId}/board/${cardRes.card.id}`, { stage: "doing" }],
+      [`/v1/spaces/${spaceId}/issues/${issueRes.issue.id}`, { status: "resolved" }],
+      [`/v1/spaces/${spaceId}/issues/${issueRes.issue.id}`, { priority: "p0" }],
+    ]) {
+      await assert.rejects(
+        bridge.run({ op: "relay-api", binding: { url: relayBaseUrl, ca: caPem, secret, method: "PATCH", path, body } }),
+        (err) => err.status === 400 && /Use one of/.test(err.message),
+      );
+    }
 
     await bridge.run({
       op: "relay-api",
