@@ -274,7 +274,7 @@ function boardViews() {
   const lb = (name, steps, extra = {}) => ({ name, kind: "local", widths: [1360, 840], view: local, steps: [...open, ...steps], ...extra });
   const sb = (name, steps, extra = {}) => ({ name, kind: "space", widths: [1360, 840], view: space("c-board"), steps, ...extra });
   const t2 = '#page .bd-card[data-id="t2"]', prog = '#page .bd-col[data-stage="in_progress"] .bd-col-h';
-  const b2 = '#page .bd-card[data-id="b2"]', sprog = '#page .bd-col[data-stage="in_progress"] .bd-col-h';
+  const b1 = '#page .bd-card[data-id="b1"]', b2 = '#page .bd-card[data-id="b2"]', sprog = '#page .bd-col[data-stage="in_progress"] .bd-col-h';
   const card = (sel) => sel.replace("#page ", "#page .bd-board ");
   return [
     lb("board-drag", [{ wait: t2 }, { drag: { from: t2, to: prog, dy: 60, hold: true } }, { wait: '.bd-card.lifted' }]),
@@ -284,6 +284,11 @@ function boardViews() {
     lb("board-error", [{ wait: t2 }, { drag: { from: t2, to: prog, dy: 60 } }, { wait: '.bd-toast.err [data-bd-retry]' }, { wait: '#page .bd-col[data-stage="todo"] .bd-card.move-failed[data-id="t2"]' }], { moveMode: "fail" }),
     lb("board-move-menu", [{ focus: card(t2) }, { press: "m" }, { wait: ".bd-move-menu [data-move-to]:focus" }], { keepFocus: true }),
     lb("board-keyboard-move", [{ focus: card(t2) }, { press: "Alt+ArrowRight" }, { wait: '#page .bd-col[data-stage="in_progress"] .bd-card[data-id="t2"]:focus' }], { keepFocus: true }),
+    // In-column order on a relay that stores it: drag b2 above b1 in Open, undo, and Alt+Up.
+    sb("space-board-reorder-drag", [{ wait: b2 }, { drag: { from: b2, to: b1, dy: -10, hold: true } }, { wait: '#page .bd-col[data-stage="open"] .bd-drop-line + .bd-card[data-id="b1"]' }], { detailMode: "ordered" }),
+    sb("space-board-reorder-drop", [{ wait: b2 }, { drag: { from: b2, to: b1, dy: -10 } }, { wait: '.bd-toast.ok [data-bd-undo]' }, { wait: '#page .bd-col[data-stage="open"] .bd-cards > .bd-card:first-child[data-id="b2"].just-moved' }], { detailMode: "ordered" }),
+    sb("space-board-reorder-undo", [{ wait: b2 }, { drag: { from: b2, to: b1, dy: -10 } }, { wait: '.bd-toast.ok [data-bd-undo]' }, { click: '.bd-toast [data-bd-undo]' }, { wait: '#page .bd-col[data-stage="open"] .bd-cards > .bd-card:first-child[data-id="b1"]' }, { wait: '.bd-toast.ok:not(:has([data-bd-undo]))' }], { detailMode: "ordered" }),
+    sb("space-board-keyboard-reorder", [{ focus: card(b2) }, { press: "Alt+ArrowUp" }, { wait: '#page .bd-col[data-stage="open"] .bd-cards > .bd-card:first-child[data-id="b2"]:focus' }], { keepFocus: true, detailMode: "ordered" }),
     lb("board-list", [{ click: '#page [data-act="board-layout"][data-layout="list"]' }, { wait: "#page .bd-list .board-list-row" }]),
     lb("board-empty", [{ click: '#page [data-act="board-filter"][data-filter="questions"]' }, { wait: "#page .bd-empty" }]),
     sb("space-board-drag", [{ wait: b2 }, { drag: { from: b2, to: sprog, dy: 60, hold: true } }, { wait: '.bd-card.lifted' }]),

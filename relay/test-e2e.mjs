@@ -499,6 +499,34 @@ async function main() {
       },
     });
 
+    // Board card order: new cards land on top; `before` reorders inside a column,
+    // `before: null` sends a card to the end, and a stale `fromStage` is a 409.
+    const boardApi = (method, path, body) =>
+      bridge.run({ op: "relay-api", binding: { url: relayBaseUrl, ca: caPem, secret, method, path, body } });
+    const addCard = async (title) => (await boardApi("POST", `/v1/spaces/${spaceId}/board`, { title, stage: "review" })).card;
+    const reviewOrder = async () => {
+      const read = await boardApi("GET", `/v1/spaces/${spaceId}`);
+      assert.equal(read.boardOrder, 1);
+      return read.boardCards.filter((c) => c.stage === "review").map((c) => c.title);
+    };
+    const ra = await addCard("Review A");
+    const rb = await addCard("Review B");
+    const rc = await addCard("Review C");
+    assert.deepEqual(await reviewOrder(), ["Review C", "Review B", "Review A"]);
+    await boardApi("PATCH", `/v1/spaces/${spaceId}/board/${ra.id}`, { stage: "review", before: rc.id, fromStage: "review" });
+    assert.deepEqual(await reviewOrder(), ["Review A", "Review C", "Review B"]);
+    await boardApi("PATCH", `/v1/spaces/${spaceId}/board/${rc.id}`, { stage: "review", before: null });
+    assert.deepEqual(await reviewOrder(), ["Review A", "Review B", "Review C"]);
+    await boardApi("PATCH", `/v1/spaces/${spaceId}/board/${rc.id}`, { stage: "review", position: "top" });
+    assert.deepEqual(await reviewOrder(), ["Review C", "Review A", "Review B"]);
+    await assert.rejects(
+      boardApi("PATCH", `/v1/spaces/${spaceId}/board/${rb.id}`, { stage: "done", fromStage: "open" }),
+      (err) => err.status === 409 || /board changed/.test(err.message),
+    );
+    await assert.rejects(boardApi("PATCH", `/v1/spaces/${spaceId}/board/${rb.id}`, { stage: "shipped" }));
+    await assert.rejects(boardApi("PATCH", `/v1/spaces/${spaceId}/board/missing-card`, { stage: "done" }));
+    assert.deepEqual(await reviewOrder(), ["Review C", "Review A", "Review B"]);
+
     // Unknown issue status / priority values are refused instead of silently keeping the old value.
     for (const [path, body] of [
       [`/v1/spaces/${spaceId}/issues/${issueRes.issue.id}`, { status: "resolved" }],
@@ -535,7 +563,7 @@ async function main() {
     assert.equal(detail.channels.length, 6);
     assert.ok(detail.files.some((f) => f.relPath === "share-resources/api.json"));
     assert.equal(detail.issues[0].status, "fixed");
-    assert.equal(detail.boardCards[0].stage, "done");
+    assert.ok(detail.boardCards.some((c) => c.id === cardRes.card.id && c.stage === "done"));
     assert.equal(detail.devices[0].online, true);
 
     // 11. Members drawer: GET /v1/spaces/:id/channels/:channelId/members merges the

@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
+mod board_order;
 mod card_tools;
 mod collaboration;
 mod handoff;
@@ -34,8 +35,9 @@ const SESSIONS: &str = "SELECT * FROM (SELECT id,workspace_id AS workspaceId,nam
     (SELECT effort FROM session_settings c WHERE c.session_id=sessions.id) AS effort,
     (SELECT runner FROM session_settings c WHERE c.session_id=sessions.id) AS runner FROM sessions
     WHERE id NOT IN (SELECT session_id FROM deleted_sessions))";
+// `rank` orders cards inside a column, highest first (see store/board_order.rs).
 const TASKS: &str =
-    "SELECT id,workspace_id AS workspaceId,title,goal,stage,updated_at AS updatedAt FROM tasks";
+    "SELECT id,workspace_id AS workspaceId,title,goal,stage,updated_at AS updatedAt,rank FROM tasks";
 const MESSAGES: &str = "SELECT id,seq,task_id AS taskId,author,session_id AS sessionId,
     recipient_id AS recipientId,reply_to AS replyTo,kind,body,created_at AS createdAt FROM messages";
 macro_rules! request_columns {
@@ -152,6 +154,7 @@ impl Store {
         tx.execute_batch(include_str!("store/room.sql"))?;
         team_mirror::initialize(&tx)?;
         tx.execute_batch(include_str!("store/insights.sql"))?;
+        board_order::initialize(&tx)?;
         tx.commit()?;
         db.pragma_update(None, "foreign_keys", true)?;
         Ok(Self {
@@ -214,7 +217,7 @@ impl Store {
             "input.answer" => projects::answer_input(&tx, p)?,
             "task.get" => by_id(&tx, TASKS, required(p, "taskId", 160)?)?,
             "task.create" => create_task(&tx, p)?,
-            "task.move" => move_task(&tx, p)?,
+            "task.move" => board_order::move_task(&tx, p)?,
             "task.participate" => collaboration::participate(&tx, p)?,
             "task.members" => collaboration::members(&tx, p)?,
             "session.tasks" => {
@@ -504,10 +507,16 @@ fn create_task(db: &Connection, p: &Value) -> Result<Value> {
     let title = required(p, "title", 240)?;
     let goal = optional(p, "goal", 8192)?.unwrap_or("");
     let stage = projects::task_stage(db, workspace, optional(p, "stage", 160)?)?;
+    let end = match optional(p, "position", 8)? {
+        None | Some("top") => false,
+        Some("end") => true,
+        Some(_) => return Err("Choose top or end for the card position.".into()),
+    };
     let id = new_id();
+    let rank = board_order::edge_rank(db, workspace, &stage, end, &id)?;
     db.execute(
-        "INSERT INTO tasks(id,workspace_id,title,goal,stage,updated_at) VALUES(?1,?2,?3,?4,?5,?6)",
-        params![id, workspace, title, goal, stage, now()],
+        "INSERT INTO tasks(id,workspace_id,title,goal,stage,updated_at,rank) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+        params![id, workspace, title, goal, stage, now(), rank],
     )?;
     if let Some(value) = p.get("participantIds").filter(|v| !v.is_null()) {
         let participants = value
@@ -522,21 +531,6 @@ fn create_task(db: &Connection, p: &Value) -> Result<Value> {
         }
     }
     by_id(db, TASKS, &id)
-}
-
-fn move_task(db: &Connection, p: &Value) -> Result<Value> {
-    let id = required(p, "taskId", 160)?;
-    let task = by_id(db, TASKS, id)?;
-    let stage = projects::task_stage(
-        db,
-        field(&task, "workspaceId"),
-        Some(required(p, "stage", 160)?),
-    )?;
-    db.execute(
-        "UPDATE tasks SET stage=?2,updated_at=?3 WHERE id=?1 AND stage<>?2",
-        params![id, stage, now()],
-    )?;
-    by_id(db, TASKS, id)
 }
 
 fn same_workspace(record: &Value, workspace: &str) -> Result<()> {
