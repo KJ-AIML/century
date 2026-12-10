@@ -282,7 +282,7 @@ export async function uiFlows({ A, B, work }) {
     for (const n of [2, 3, 4]) await click(`#modal [data-act="so-step"][data-id="${n}"]`);
     // A linked Claude agent: a Codex default would be a managed run the harness must not start.
     await click('#modal [data-act="so-provider"][data-id="Claude"]');
-    await until("Claude picked", `!!document.querySelector('#modal [data-act="so-provider"][data-id="Claude"].is-active')`);
+    await until("Claude picked", `!!document.querySelector('#modal [data-act="so-provider"][data-id="Claude"][aria-checked="true"]')`);
     await click('#modal [data-act="so-submit"]');
     await until("onboarding done notice", `document.querySelector('#notice')?.innerText.includes("Workspace created at")`, 40_000);
     const space = (await A.invoke("desktop.spaceList")).spaces.find((x) => x.name === "UI Crew");
