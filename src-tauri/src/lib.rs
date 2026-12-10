@@ -174,6 +174,8 @@ pub mod headless {
 }
 
 pub fn run() {
+    #[cfg(windows)]
+    notify::claim_process_app_id();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
