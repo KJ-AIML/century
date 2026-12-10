@@ -214,7 +214,7 @@ function spaceWorkViews() {
   const iss = (name, steps, extra = {}) => ({ name, kind: "space", view: space("c-issues"), steps: [{ wait: "#page .sx-issues" }, ...steps], ...extra });
   const res = (name, steps, extra = {}) => ({ name, kind: "space", view: space("c-res"), resMode: "r6", steps: [{ wait: "#page .sx-resources" }, ...steps], ...extra });
   const sync = [{ click: '#page .sx-head [data-act="space-sync-resources"]' }, { wait: "#page .sx-banner" }];
-  const list = [...sync, { click: '#page .sx-banner [data-act="space-conflicts"]' }, { wait: "#page .sx-ccard.is-rules .sx-ccard-text .mono" }];
+  const list = [...sync, { click: '#page .sx-banner [data-act="space-conflicts"]' }, { wait: "#page .sx-ccard.is-rules .sx-ccard-text :is(.mono, .sx-counts)" }];
   const diff = (path) => [...list, { click: `#page .sx-ccard [data-act="space-conflict-diff"][data-id="${path}"]` }, { wait: "#page .sx-diff" }];
   const two = { widths: [1360, 840] };
   return [
@@ -236,6 +236,12 @@ function spaceWorkViews() {
     res("space-res-resolve-error", [...list, { click: '#page .sx-ccard [data-keep="mine"][data-id="share-resources/prompts/review.md"]' }, { wait: '#modal[open] [data-dialog="space-resolve"]' }, { click: '#modal [data-act="confirm-space-resolve"]' }, { wait: "#modal-error:not([hidden])" }], { widths: [1360], resMode: "resolve-fail" }),
     res("space-res-diff-error", [...sync, { click: '#page .sx-banner [data-act="space-conflicts"]' }, { wait: "#page .sx-ccard .sx-error-inline" }, { click: '#page .sx-ccard [data-act="space-conflict-diff"]' }, { wait: "#page .sx-diff-state.is-error" }], { widths: [1360], resMode: "conflict-fail" }),
     res("space-res-save-error", [{ click: '#page .sx-editor [type="submit"]' }, { wait: "#page .sx-editor-error" }], { widths: [1360], resMode: "save-fail" }),
+    // Thai mode (Settings > Language): issues, resources editor, conflict list, diff + rules confirm, Space board.
+    iss("space-issues-th", [], { widths: [1360, 840], lang: "th" }),
+    res("space-res-th", sync, { widths: [1360], lang: "th" }),
+    res("space-res-conflicts-th", list, { widths: [1360], lang: "th" }),
+    res("space-res-resolve-rules-th", [...diff("rules/AGENTS.md"), { click: '#page .sx-diff-foot [data-keep="mine"]' }, { wait: "#modal[open] .sx-ack" }], { widths: [1360], lang: "th" }),
+    { name: "space-board-th", kind: "space", widths: [1360], view: space("c-board"), lang: "th", steps: [{ wait: "#page .bd" }] },
     res("space-res-new-error", [{ focus: '#page .sx-newfile input[name="name"]' }, { type: "notes.md" }, { click: '#page .sx-newfile [type="submit"]' }, { wait: "#page .sx-newfile .sx-error" }], { widths: [1360], resMode: "save-fail" }),
   ];
 }

@@ -202,7 +202,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '' }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '' }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -215,6 +215,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       localStorage.clear();
       localStorage.setItem('century-appearance-v2', ${JSON.stringify(theme)});
       localStorage.setItem('century-desk-view', ${JSON.stringify(JSON.stringify(view))});
+      ${lang ? `localStorage.setItem('century-settings-v1', ${JSON.stringify(JSON.stringify({ language: lang }))});` : ''}
     } catch {}
     const SNAP = ${JSON.stringify(((snap) => (termMode ? { ...snap, terminalSignals: termMode === 'attention' ? { t2: { state: 'attention' }, 'ws:ws1': { state: 'working' } } : {} } : snap))(rich && kind !== 'welcome' ? richSnapshot(snapshot(kind)) : snapshot(kind)))};
     // R9: a fake PTY. open answers (or refuses with 'fail'), read prints TERM_OUT once (then

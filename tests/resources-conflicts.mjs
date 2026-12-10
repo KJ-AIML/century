@@ -157,3 +157,37 @@ assert.equal(syncSummary({ syncedCount: 1, conflicts: ["rules/AGENTS.md", "docs/
 assert.equal(syncSummary({ syncedCount: 1, conflicts: [] }).review, 0);
 
 console.log("resources + conflicts ok");
+
+// ---- Thai mode renders Thai on every R6 page and dialog (and the Space board, restored) ----
+{
+  const th = { settings: { language: "th" } };
+  const thai = /[฀-๿]/;
+  const issuesTh = spaceIssues({ ...th }, detail, ch);
+  assert.match(issuesTh, /แจ้ง Issue ใหม่/);
+  assert.match(issuesTh, /สถานะ/);
+  assert.match(issuesTh, />เปิดอยู่</, "status options in Thai");
+  assert.ok(issuesTh.includes('<option value="open" selected>เปิดอยู่</option>'), "option values unchanged");
+  assert.match(issueDialog({ ...th, dialog: { type: "space-issue-new" }, spaceDetail: detail }, (t) => t), /ขั้นตอนทำซ้ำ/);
+  const resTh = spaceResources({ ...th, ...s }, detail, rch);
+  assert.match(resTh, /บันทึกและซิงก์/);
+  assert.match(resTh, /ซิงก์ล่าสุด: เก็บ 2 ไฟล์/);
+  assert.match(resTh, /ไฟล์ต้องอยู่ใน docs\/, rules\/ หรือ share-resources\//);
+  assert.match(spaceResources({ ...th, spaceSection: "tools" }, detail, rch), /บันทึก Secret ในเครื่อง/);
+  const listTh = spaceResources({ ...th, ...s, resView: "conflicts", resConflicts: { "rules/AGENTS.md": { local, remote } } }, detail, rch);
+  assert.match(listTh, /2 ไฟล์ถูกแก้ทั้งสองฝั่ง/);
+  assert.match(listTh, /ใช้ของฉัน/);
+  assert.match(listTh, /ไฟล์ rules/);
+  const diffTh = spaceResources({ ...th, ...s, resView: "diff", resDiff: { relPath: "rules/AGENTS.md", local, remote } }, detail, rch);
+  assert.match(diffTh, /เอเจนต์ทุกตัวในเวิร์กสเปซนี้ทำตามไฟล์นี้/);
+  assert.match(diffTh, /อัปโหลดเป็น v7/);
+  const confTh = resolveDialog({ ...th, dialog: { type: "space-resolve", relPath: "rules/AGENTS.md", keep: "theirs" } }, (t) => t);
+  assert.match(confTh, /ฉันดู diff แล้ว/);
+  // English stays English, and the flag does not leak between renders.
+  const en = spaceIssues({}, detail, ch);
+  assert.ok(!thai.test(en.replace(/<img[^>]*>/g, "")), "English mode has no Thai");
+  const { spaceBoard } = await import("../ui/board.js");
+  const boardTh = spaceBoard({ ...th, boardLayout: "board" }, { space: { id: "sp1", name: "CJ" }, boardCards: [], devices: [] }, { id: "c-board", name: "task-board" });
+  assert.match(boardTh, /Open · รอทำ/);
+  assert.match(boardTh, /ยังไม่มีการ์ด|เพิ่มการ์ด/);
+  console.log("thai mode ok");
+}

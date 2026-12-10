@@ -41,6 +41,10 @@ New `ui/space-work.js` + `ui/space-work.css` (scoped `#page .sx`, tokens only: 0
 - **Confirm before resolving.** Every resolve opens a dialog that says what happens ("Your changes here are lost." for Use theirs). **`rules/` files get the strongest confirm:** a warn banner ("Every agent in this workspace follows it from its next turn") and a checkbox that must be ticked before the button enables (the action also re-checks it).
 - Saving a conflicting file from the editor also clears it (H1 marks a saved file as synced).
 
+### Thai mode
+- Every string on Issues, New issue, Resources, Tools & secrets, the conflict list, the diff, the confirm dialogs and the new toasts has a Thai version (Settings > Language > ไทย); technical words (Space, sync, diff, rules/, docs/, versions) stay as they are. Option values sent to the backend are unchanged.
+- **R5 dropped Thai on the Space #task-board; this PR restores it** (`ui/board.js` `spaceBoard` only): the pre-R5 stage labels (`Open · รอทำ`, `In Progress · กำลังทำ`, `Review · รอตรวจ`, `Done · เสร็จแล้ว`), topic, New card form placeholders and button (`+ เพิ่มการ์ด`), Refresh, filters, Board / List, empty states. The Local board had no Thai before and is unchanged.
+
 ### Other
 - Top-bar crumb: the `⚑` / `📦` / `▦` emoji become stroke icons (chat keeps `#`). This changes the crumb in Space board / issues / resources shots.
 
@@ -70,6 +74,7 @@ No existing `invoke(...)` was removed. New UI actions: `space-issue-new`, `space
 - Relay: not touched.
 - Visual matrix: **972 shots, 0 console/page errors** (was 876, also 0). Pixel diff against the base (`fb32cdf`, same Chrome): 749 identical, 96 new, 127 changed. Changed = `space-issues` / `space-resources` (redesigned, all sizes), the Space shots whose top-bar crumb lost its emoji (`space-board*`, `space-nav-*`, `space-menu`, `space-devices`, `space-add-channel`, `focus-channel`, `focus-server-pill`, all on board / issues), `focus-input` (now focuses the New file name field: on #issues at 840 px the only field is in the hidden detail panel), and one `task-term-hidden` graphite 840 shot (249 px, the terminal pip, timing, not touched here). No Local view moved.
 - New scenes (fixtures mock `desktop.spaceSyncResources`, `desktop.spaceSyncConflict`, `desktop.spaceSyncResolve`, `desktop.spaceFileSave`, `desktop.spaceIssueCreate`, `desktop.spaceIssueUpdate`, with refuse modes): `space-issues-all`, `space-issues-select` (840: detail with Back), `space-issues-fixed`, `space-issue-new`, `space-res-editor`, `space-res-preview`, `space-res-synced` (banner), `space-res-sync-notice` (Review in the toast), `space-res-conflicts`, `space-res-diff` (rules), `space-res-diff-plain`, `space-res-resolve-rules` (checkbox gate), `space-res-resolve-rules-ack`, `space-res-resolve-theirs`, `space-res-resolved`, `space-res-resolve-error`, `space-res-diff-error`, `space-res-save-error`, `space-res-new-error`.
+- Thai: `tests/resources-conflicts.mjs` asserts Thai text on every R6 page and dialog and the restored Space board, that option values stay English, and that English mode has no Thai. Visual Thai scenes (`lang: "th"` in the fixtures): `space-issues-th` (1360, 840), `space-res-th`, `space-res-conflicts-th`, `space-res-resolve-rules-th`, `space-board-th`, all three themes; the 252 Space shots rerun with 0 console errors and the English Space board shots are pixel-identical to the first run.
 - Token lint: `space-work.css` 0 hex, 0 rgb, 0 `!important`.
 
 ## Compared with the design renders
@@ -79,7 +84,6 @@ Read in Black, Graphite and Light at 1360 / 1040 / 840 against `issues-*`, `issu
 - No three-way diff: the desktop stores only a hash of the last synced version, so the diff is This Mac vs the Space (the render shows each side against a base). Counts read "lines only here / only there" rather than `+4 −1`.
 - Issue detail has no copy-link or "…" menu, no "Linked from #general" activity (no data), assignee is shown, not editable (the relay accepts it; next row).
 - The editor has no line-number gutter (plain textarea, mono 13/1.7).
-- Thai strings on these pages are now the English set (as R5 did for the board).
 - "mine" overwrites whatever version the Space has at upload time (as Save does); a version check would need a relay change.
 
 ## Risks (real-machine check)

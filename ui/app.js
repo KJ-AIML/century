@@ -1115,7 +1115,8 @@ async function spaceWorkAction(action, id, button) {
     case "confirm-space-resolve": {
       const d = state.dialog;
       if (d?.type !== "space-resolve" || d.relPath !== id) return true;
-      if (isRulesFile(id) && !d.ack) throw new Error("Confirm that you checked the diff first.");
+      const th = state.settings?.language === "th";
+      if (isRulesFile(id) && !d.ack) throw new Error(th ? "ยืนยันก่อนว่าคุณดู diff แล้ว" : "Confirm that you checked the diff first.");
       const keep = d.keep;
       button.disabled = true;
       try {
@@ -1131,7 +1132,9 @@ async function spaceWorkAction(action, id, button) {
         if (left.length) await openConflictDiff(d.spaceId, left[0]);
         else { state.resView = "conflicts"; state.resDiff = null; }
       }
-      announce(keep === "mine" ? `Uploaded ${id} to the Space.` : `Replaced ${id} with the Space's version.`);
+      announce(keep === "mine"
+        ? (th ? `อัปโหลด ${id} ขึ้น Space แล้ว` : `Uploaded ${id} to the Space.`)
+        : (th ? `แทนที่ ${id} ด้วยเวอร์ชันใน Space แล้ว` : `Replaced ${id} with the Space's version.`));
       await loadSpaceDetail(d.spaceId, { keepChannel: true }).catch(() => {});
       paint();
       return true;
@@ -1876,7 +1879,7 @@ async function act(button) {
       state.resConflicts = {};
       const summary = syncSummary(res);
       announce(summary.text, false, summary.hold ? 12000 : undefined,
-        summary.review ? { act: "space-conflicts", id, label: `Review ${summary.review === 1 ? "1 file" : summary.review + " files"}` } : undefined);
+        summary.review ? { act: "space-conflicts", id, label: state.settings?.language === "th" ? `ตรวจ ${summary.review} ไฟล์` : `Review ${summary.review === 1 ? "1 file" : summary.review + " files"}` } : undefined);
       if (state.activeSpaceId === id) paint();
       return;
     }
@@ -2165,7 +2168,7 @@ document.addEventListener("change", (e) => {
     locked("space-issue-" + el.dataset.issue, el, async () => {
       await invoke("desktop.spaceIssueUpdate", { spaceId: el.dataset.space, issueId: el.dataset.issue, priority: el.value });
       await loadSpaceDetail(el.dataset.space, { keepChannel: true });
-      announce("Issue priority updated.");
+      announce(state.settings?.language === "th" ? "อัปเดตความสำคัญของ Issue แล้ว" : "Issue priority updated.");
     });
     return;
   }
