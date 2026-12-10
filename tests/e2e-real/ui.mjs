@@ -162,6 +162,33 @@ export async function uiFlows({ A, B, work }) {
     await click('#sheet [data-act="members-toggle"]');
   });
 
+  step("members drawer: Remove from channel forgets the stale pre-reset agent on every device", async () => {
+    // Follow-up 4. Claude-Old2 belongs to this Mac's identity from before a local reset.
+    const general = await openChannel("general");
+    await click('#sheet [data-act="members-toggle"]');
+    const btn = '#drawer-slot [data-act="member-remove"][data-name="Claude-Old2"]';
+    await until("the Remove button on the stale agent", `!!document.querySelector(${q(btn)}) ||
+      (document.querySelector('#drawer-slot [data-act="members-refresh"]:not([disabled])')?.click(), false)`, 60_000);
+    // A live agent of another device never gets the button.
+    assert.equal(await ev(`!!document.querySelector('#drawer-slot [data-act="member-remove"][data-name="Claude-B"]')`), false);
+    const id = await ev(`document.querySelector(${q(btn)}).dataset.id`);
+    await click(btn);
+    await until("the confirm dialog", `!!document.querySelector('#modal[open] [data-dialog="space-member-remove"]')`);
+    assert.match(await text("#modal"), /Remove Claude-Old2 from #general/);
+    await click('#modal [data-act="confirm-member-remove"]');
+    try {
+      await until("the agent gone from the drawer", `!document.querySelector('#modal[open]') &&
+        !(document.querySelector('#drawer-slot .mb')?.innerText || "").includes("Claude-Old2")`);
+    } catch (e) {
+      throw new Error(e.message + "\n" + await text("#modal-error") + "\n" + await text("#drawer-slot .mb"));
+    }
+    const gB = (await B.invoke("snapshot")).tasks.find((t) => t.title === "#general · Launch Crew").id;
+    await waitFor("the ghost gone on B", async () => !(await B.invoke("task.members", { taskId: gB })).some((m) => m.id === id));
+    const list = await A.invoke("desktop.spaceChannelMembers", { spaceId: await spaceId(), channelId: general });
+    assert.ok(!list.devices.flatMap((d) => d.agents).some((a) => a.id === id && a.inChannel));
+    await click('#sheet [data-act="members-toggle"]');
+  });
+
   step("task board: a card created in the UI shows up on B", async () => {
     await openChannel("task-board");
     await until("existing card", `document.querySelector('#page')?.innerText.includes("Ship onboarding")`);
@@ -295,6 +322,8 @@ export async function uiFlows({ A, B, work }) {
     const detail = await A.invoke("desktop.spaceDetail", { spaceId: space.id });
     const ws = detail.local.localWsPath;
     assert.ok(ws.endsWith("ui-crew-ws"), ws);
+    // Follow-up 3: the form sends no description, so the Space gets the relay's default.
+    assert.equal(detail.space.description, "Cross-device AI agent Space with standardized workspace starter kit.");
     for (const f of ["docs/SETUP.md", "rules/AGENTS.md", ".claude/skills/century-board/SKILL.md", ".agents/skills/century-board/SKILL.md"]) {
       assert.ok(readFileSync(join(ws, f), "utf8").length > 0, f);
     }

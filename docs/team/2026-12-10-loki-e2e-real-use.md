@@ -103,6 +103,8 @@ The runner still supports `{ pending: "<PR>" }` on a step for future work. A pen
 
 ## Findings not fixed (need a decision)
 
+All three below, plus ghost members after a local reset, are fixed in `loki/w2-followups`. See `2026-12-10-loki-w2-followups.md`.
+
 - **Retrying onboarding into a different folder fails.**
   - After a failed onboarding (for example the Remote ID conflict), the `#general` card stays bound to the first workspace.
   - A retry with another folder then fails with "Choose a session and task in the same workspace." If the card is reset, it fails with "This group already has a different host or local room binding."

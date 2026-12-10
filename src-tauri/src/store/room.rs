@@ -474,6 +474,8 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             Ok(result)
         }
         "team-call" => call(db, p),
+        "space-channel-of-task" | "space-channel-task" | "space-channel-unlink"
+        | "space-channel-forget" | "space-rebind" => super::space_channels::op(db, op, p),
         _ => Err("Unknown team operation.".into()),
     }
 }
