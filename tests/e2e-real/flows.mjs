@@ -515,6 +515,6 @@ export function flows({ relay, A, B, startExtra }) {
   ].map(([name, run, opts = {}]) => ({ name, run, ...opts, state: s }));
   // W2 channel management, once both devices share #general and A's agent is in #dev.
   const at = steps.findIndex((step) => step.name.startsWith("agent session: B's agent joins #dev"));
-  steps.splice(at + 1, 0, ...channelFlows({ A, B, s }).map((step) => ({ ...step, state: s })));
+  steps.splice(at + 1, 0, ...channelFlows({ relay, A, B, s }).map((step) => ({ ...step, state: s })));
   return steps;
 }

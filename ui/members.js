@@ -249,6 +249,9 @@ export function installMembers({ state, paint, invoke, patch, openDialog = () =>
     const ctx = ctxNow();
     if (!ctx || !isOpen(ctx)) return;
     const key = ctx.spaceId + ":" + ctx.channelId;
+    // W3: one request per channel at a time; a slow relay must not stack polls.
+    if (m.inflight === key) return;
+    m.inflight = key;
     m.loading = true;
     render();
     try {
@@ -262,6 +265,7 @@ export function installMembers({ state, paint, invoke, patch, openDialog = () =>
       if (m.key !== key) return;
       m.error = String(err?.message || err || "The relay did not answer.");
     } finally {
+      if (m.inflight === key) m.inflight = "";
       if (m.key === key) { m.loading = false; render(); }
     }
   }

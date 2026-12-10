@@ -286,13 +286,21 @@ export function installNotify(app) {
     return busy;
   }
 
+  // W3: one sweep at a time. Six Space reads, each up to the bridge's 20 s timeout, can outlast
+  // the 90 s interval when the relay is slow or down; overlapping sweeps then piled up.
+  let pollSpacesBusy = false;
   async function pollSpaces() {
-    if (!state.loaded || typeof app.invoke !== "function") return;
-    for (const sp of (state.spacesList || []).slice(0, 6)) {
-      try {
-        const detail = await app.invoke("desktop.spaceDetail", { spaceId: sp.id });
-        if (detail?.space) checkSpace(detail);
-      } catch {}
+    if (pollSpacesBusy || !state.loaded || typeof app.invoke !== "function") return;
+    pollSpacesBusy = true;
+    try {
+      for (const sp of (state.spacesList || []).slice(0, 6)) {
+        try {
+          const detail = await app.invoke("desktop.spaceDetail", { spaceId: sp.id });
+          if (detail?.space) checkSpace(detail);
+        } catch {}
+      }
+    } finally {
+      pollSpacesBusy = false;
     }
   }
 

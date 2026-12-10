@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import {
   markerNumber, issueCard, cardIssue, closable, workingStatus, cardNotes, mineSet, isMine, pickerChoices,
   cardBrief, askPayload, issueWork, issueAssignee, cardIssueChips, agentWorkDialog, askButton, mineIssues,
+  isMineRow, mineCards, spaceSettingsDialog,
 } from "../ui/agent-work.js";
 import { spaceIssues } from "../ui/space-work.js";
 import { spaceBoard } from "../ui/board.js";
@@ -66,6 +67,46 @@ assert.ok(isMine("kj-mbp", mine) && isMine("Claude-A", mine));
 assert.ok(!isMine("Claude-B", mine), "a remote proxy is not mine");
 assert.deepEqual(mineIssues({ ...s, awMine: true }, detail, detail.issues).map((i) => i.id), ["i3"]);
 assert.equal(mineIssues(s, detail, detail.issues).length, 4, "off: every issue");
+
+// ---- W3: Mine by id (agent session id, device id), name fallback for rows without one ----
+{
+  const sId = { ...s, awAgents: { sp1: { data: { ...s.awAgents.sp1.data, thisDeviceId: "dev-a" } } } };
+  const ids = mineSet(sId, detail);
+  assert.ok(ids.ids.has("sa") && ids.ids.has("dev-a") && !ids.ids.has("sb"));
+  assert.ok(isMineRow({ assignee: "Claude-A", assigneeId: "sa" }, ids));
+  assert.ok(!isMineRow({ assignee: "Claude-A", assigneeId: "other-device-agent" }, ids), "same name, another agent");
+  assert.ok(isMineRow({ assignee: "Someone renamed", assigneeId: "sa" }, ids), "the id wins over the name");
+  assert.ok(isMineRow({ assignee: "KJ-MBP", assigneeId: "dev-a" }, ids), "this device's person");
+  assert.ok(isMineRow({ assignee: "claude-a" }, ids), "old rows: the name");
+  assert.ok(isMineRow({ assignee: "Claude-A", assigneeId: "" }, ids));
+  assert.ok(!isMineRow({ assignee: "" }, ids));
+  const twin = { ...detail, issues: [
+    { id: "t1", number: 9, title: "Twin", status: "open", assignee: "Claude-A", assigneeId: "remote-claude-a" },
+    { id: "t2", number: 10, title: "Mine", status: "open", assignee: "Claude-A", assigneeId: "sa" },
+  ] };
+  assert.deepEqual(mineIssues({ ...sId, awMine: true }, twin, twin.issues).map((i) => i.id), ["t2"]);
+  assert.deepEqual(mineCards(sId, detail, [
+    { id: "c1", assignee: "Claude-A", assigneeId: "remote" }, { id: "c2", assignee: "Claude-A" }, { id: "c3", assignee: "x", assigneeId: "sa" },
+  ]).map((c) => c.id), ["c2", "c3"]);
+}
+
+// ---- W3: Space settings dialog (done card -> issue) ----
+{
+  const base = { settings: { language: "en" }, spaceDetail: { space: { id: "sp1", name: EVIL, settings: { doneIssue: "close" } }, spaceSettings: 1 } };
+  let html = spaceSettingsDialog({ ...base, dialog: { type: "aw-space-settings", spaceId: "sp1" } });
+  assert.match(html, /data-form="aw-space-settings"/);
+  assert.match(html, /value="close" checked/);
+  assert.match(html, /Ask the owner/);
+  assert.ok(!html.includes(EVIL), "the Space name is escaped");
+  html = spaceSettingsDialog({ ...base, settings: { language: "th" }, dialog: { type: "aw-space-settings", spaceId: "sp1" } });
+  assert.match(html, /ปิด Issue อัตโนมัติ/);
+  const old = { settings: {}, spaceDetail: { space: { id: "sp1", name: "S" } }, dialog: { type: "aw-space-settings", spaceId: "sp1" } };
+  html = spaceSettingsDialog(old);
+  assert.match(html, /value="ask" checked/, "default: ask");
+  assert.match(html, /Update the relay/);
+  assert.match(html, /disabled/);
+  assert.equal(agentWorkDialog({ ...base, dialog: { type: "aw-space-settings", spaceId: "sp1" } }), spaceSettingsDialog({ ...base, dialog: { type: "aw-space-settings", spaceId: "sp1" } }));
+}
 
 // ---- picker ----
 const pick = pickerChoices(s, detail);
