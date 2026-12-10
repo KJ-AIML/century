@@ -16,12 +16,19 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
         "desktop.spaceJoinChannel" => join_space_channel(team, p),
         "desktop.spaceSyncResources" => sync_space_resources(team, p),
         "desktop.spaceFileSave" => save_space_file(team, p),
+        "desktop.spaceSyncConflict" => sync_conflict(team, p),
+        "desktop.spaceSyncResolve" => sync_resolve(team, p),
         "desktop.spaceIssueCreate" => issue_create(team, p),
         "desktop.spaceIssueUpdate" => issue_update(team, p),
         "desktop.spaceBoardCreate" => board_create(team, p),
         "desktop.spaceBoardUpdate" => board_update(team, p),
         "desktop.spaceSecretSet" => team.store().team("space-secret-set", p),
         "desktop.spaceHeartbeat" => heartbeat(team, p),
+        "desktop.spaceChannelMembers" => crate::space_members::channel_members(
+            team,
+            req_id(p, "spaceId")?,
+            req_id(p, "channelId")?,
+        ),
         _ => Err(format!("Unknown space operation: {op}")),
     }
 }
@@ -310,20 +317,32 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
         } else {
             "linked"
         };
-        let created = team.store().apply(
-            "session.create",
-            json!({
-                "workspaceId": workspace_id,
-                "provider": provider,
-                "mode": mode,
-                "name": agent_name,
-                "locator": format!("Space: {space_name} · {ws_name}"),
-            }),
-        )?;
-        created["id"]
-            .as_str()
-            .ok_or("Failed to create clean Space agent session.")?
-            .to_owned()
+        // A retry after a failed onboarding reuses the clean session it already
+        // created (same name and provider, local, in this Space's workspace).
+        let info = team
+            .store()
+            .team("space-device-info", &json!({"spaceId": space_id}))?;
+        let reused = info["agents"].as_array().into_iter().flatten().find(|a| {
+            a["name"].as_str() == Some(agent_name) && a["provider"].as_str() == Some(provider)
+        });
+        if let Some(id) = reused.and_then(|a| a["id"].as_str()) {
+            id.to_owned()
+        } else {
+            let created = team.store().apply(
+                "session.create",
+                json!({
+                    "workspaceId": workspace_id,
+                    "provider": provider,
+                    "mode": mode,
+                    "name": agent_name,
+                    "locator": format!("Space: {space_name} · {ws_name}"),
+                }),
+            )?;
+            created["id"]
+                .as_str()
+                .ok_or("Failed to create clean Space agent session.")?
+                .to_owned()
+        }
     };
 
     // Determine which workspace holds the channel tasks (matches the chosen session's workspace!).
@@ -395,43 +414,7 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
             }
         };
 
-        let _ = team.store().apply(
-            "task.participate",
-            json!({"taskId": task_id, "sessionId": session_id, "joined": true}),
-        );
-
-        let token_resp = team.relay_api(
-            "POST",
-            &format!("/v1/spaces/{space_id}/channels/{ch_id}/join-token"),
-            Some(&json!({"count": 1})),
-        )?;
-        let invite = json!({
-            "url": token_resp["url"],
-            "ca": token_resp["ca"].as_str().unwrap_or("system"),
-            "token": token_resp["token"],
-            "taskId": token_resp["roomId"],
-            "title": token_resp["title"],
-        });
-        let invite_path = team.persist_managed_invite(&invite)?;
-        if let Err(err) = team.enroll_and_bind(
-            &json!({"taskId": task_id, "sessionId": session_id}),
-            &invite_path,
-            invite,
-        ) {
-            let _ = std::fs::remove_file(&invite_path);
-            return Err(err);
-        }
-
-        team.store().team(
-            "space-channel-bind",
-            &json!({
-                "spaceId": space_id,
-                "channelId": ch_id,
-                "localTaskId": task_id,
-                "roomId": room_id,
-                "kind": "chat",
-            }),
-        )?;
+        enroll_channel(team, space_id, ch_id, room_id, &task_id, &session_id)?;
 
         if auto_brief && !pinned_brief.is_empty() && ch_name == "general" {
             let thread = team
@@ -526,16 +509,63 @@ fn join_space_channel(team: &Team, p: &Value) -> Result<Value, String> {
         }
     };
 
+    enroll_channel(team, space_id, channel_id, room_id, &task_id, session_id)?;
+    let _ = heartbeat(team, &json!({"spaceId": space_id}));
+
+    Ok(json!({
+        "channelId": channel_id,
+        "localTaskId": task_id,
+        "roomId": room_id,
+    }))
+}
+
+/// Join one local session to one Space chat channel. Safe to repeat: a retry
+/// after a failed onboarding reuses the bound card and skips a finished link.
+///
+/// The channel is bound to its local card *before* enrollment. The first room
+/// sync runs inside `enroll_and_bind`, and the mirror only accepts a remote
+/// member already mirrored from another channel when both rooms are bound to
+/// the same Space (`team_mirror::same_space`). A failed enrollment leaves the
+/// binding in place so the retry reuses the same card instead of a new one.
+fn enroll_channel(
+    team: &Team,
+    space_id: &str,
+    channel_id: &str,
+    room_id: &str,
+    task_id: &str,
+    session_id: &str,
+) -> Result<(), String> {
+    let linked = team.store().team("team-bindings", &json!({}))?;
+    let already = linked.as_array().into_iter().flatten().any(|row| {
+        row["taskId"].as_str() == Some(task_id)
+            && row["sessionId"].as_str() == Some(session_id)
+            && row["hostTask"].as_str() == Some(room_id)
+    });
+    team.store().team(
+        "space-channel-bind",
+        &json!({
+            "spaceId": space_id,
+            "channelId": channel_id,
+            "localTaskId": task_id,
+            "roomId": room_id,
+            "kind": "chat",
+        }),
+    )?;
+    if already {
+        return Ok(());
+    }
     let _ = team.store().apply(
         "task.participate",
         json!({"taskId": task_id, "sessionId": session_id, "joined": true}),
     );
-
     let token_resp = team.relay_api(
         "POST",
         &format!("/v1/spaces/{space_id}/channels/{channel_id}/join-token"),
         Some(&json!({"count": 1})),
     )?;
+    if token_resp["roomId"].as_str() != Some(room_id) {
+        return Err("The relay returned a token for another channel room.".into());
+    }
     let invite = json!({
         "url": token_resp["url"],
         "ca": token_resp["ca"].as_str().unwrap_or("system"),
@@ -552,24 +582,7 @@ fn join_space_channel(team: &Team, p: &Value) -> Result<Value, String> {
         let _ = std::fs::remove_file(&invite_path);
         return Err(err);
     }
-
-    team.store().team(
-        "space-channel-bind",
-        &json!({
-            "spaceId": space_id,
-            "channelId": channel_id,
-            "localTaskId": task_id,
-            "roomId": room_id,
-            "kind": "chat",
-        }),
-    )?;
-    let _ = heartbeat(team, &json!({"spaceId": space_id}));
-
-    Ok(json!({
-        "channelId": channel_id,
-        "localTaskId": task_id,
-        "roomId": room_id,
-    }))
+    Ok(())
 }
 
 fn sync_space_resources(team: &Team, p: &Value) -> Result<Value, String> {
@@ -594,6 +607,66 @@ fn sync_space_resources(team: &Team, p: &Value) -> Result<Value, String> {
         "conflicts": report.conflicts,
         "skipped": report.skipped,
     }))
+}
+
+/// The onboarded `./xxx-ws/` folder of a Space on this device.
+fn local_ws_path(team: &Team, space_id: &str) -> Result<PathBuf, String> {
+    let local = team
+        .store()
+        .team("space-local-get", &json!({"spaceId": space_id}))?;
+    local["local"]["localWsPath"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .ok_or_else(|| "Onboard this Space first to choose your ./xxx-ws/ folder.".to_owned())
+}
+
+fn conflict_rel_path(p: &Value) -> Result<&str, String> {
+    p["relPath"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| is_syncable_rel_path(s))
+        .ok_or_else(|| "Files must be inside docs/, rules/ or share-resources/.".to_owned())
+}
+
+fn space_files(team: &Team, space_id: &str) -> Result<Vec<Value>, String> {
+    let detail = team.relay_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
+    Ok(detail["files"].as_array().cloned().unwrap_or_default())
+}
+
+/// Both versions of a file that changed here and in the Space, for a diff.
+fn sync_conflict(team: &Team, p: &Value) -> Result<Value, String> {
+    let space_id = req_id(p, "spaceId")?;
+    let rel_path = conflict_rel_path(p)?;
+    let root = local_ws_path(team, space_id)?;
+    let files = space_files(team, space_id)?;
+    conflict_versions(&root, rel_path, &files)
+}
+
+/// Settles a conflict: "mine" uploads this device's file as a new Space version, "theirs"
+/// writes the Space's version here. Either way the file is recorded as synced.
+fn sync_resolve(team: &Team, p: &Value) -> Result<Value, String> {
+    let space_id = req_id(p, "spaceId")?;
+    let rel_path = conflict_rel_path(p)?;
+    let root = local_ws_path(team, space_id)?;
+    match p["keep"].as_str() {
+        Some("mine") => {
+            let content = local_text(&root, rel_path)?
+                .ok_or("This file is no longer on this device. Use theirs instead.")?
+                .0;
+            // Same path as the editor's Save: uploads, then records the file as synced here.
+            let saved = save_space_file(
+                team,
+                &json!({"spaceId": space_id, "relPath": rel_path, "content": content}),
+            )?;
+            Ok(json!({"relPath": rel_path, "keep": "mine", "file": saved["file"].clone()}))
+        }
+        Some("theirs") => {
+            let files = space_files(team, space_id)?;
+            keep_theirs(&root, rel_path, &files)
+        }
+        _ => Err("Choose which version to keep: mine or theirs.".into()),
+    }
 }
 
 fn ensure_workspace(team: &Team, name: &str, path: &str) -> Result<Value, String> {
@@ -778,6 +851,79 @@ fn write_saved_file(root: &Path, rel: &str, content: &str) -> Result<(), String>
     let mut manifest = read_manifest(root);
     manifest.insert(rel.to_owned(), sha256_hex(content.as_bytes()).into());
     write_manifest(root, manifest)
+}
+
+/// Same limit as the relay (`MAX_FILE_BYTES` in `relay/src/space-hub.ts`).
+const MAX_SYNC_FILE_BYTES: usize = 512 * 1024;
+
+/// This device's copy of `rel` as text with its modification time (ms), or `None` if absent.
+fn local_text(root: &Path, rel: &str) -> Result<Option<(String, u64)>, String> {
+    if !is_syncable_rel_path(rel) {
+        return Err(format!("Blocked unsafe relative path: {rel}"));
+    }
+    ensure_no_symlink(root, rel)?;
+    let full = root.join(rel);
+    let bytes = match std::fs::read(&full) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("Could not read {}: {e}", full.display())),
+    };
+    if bytes.len() > MAX_SYNC_FILE_BYTES {
+        return Err("This file is larger than the 512 KiB limit.".into());
+    }
+    let text = String::from_utf8(bytes).map_err(|_| "This file is not text.".to_owned())?;
+    let modified = std::fs::metadata(&full)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+    Ok(Some((text, modified)))
+}
+
+fn remote_file<'a>(files: &'a [Value], rel: &str) -> Option<&'a Value> {
+    files
+        .iter()
+        .find(|f| f["relPath"].as_str() == Some(rel) && f["content"].is_string())
+}
+
+/// `{ local: { content, updatedAt } | null, remote: { content, version, updatedBy, updatedAt } | null }`.
+fn conflict_versions(root: &Path, rel: &str, files: &[Value]) -> Result<Value, String> {
+    let local = local_text(root, rel)?;
+    let remote = remote_file(files, rel);
+    if local.is_none() && remote.is_none() {
+        return Err("This file is not on this device or in the Space.".into());
+    }
+    Ok(json!({
+        "relPath": rel,
+        "local": local.map(|(content, updated_at)| json!({
+            "content": content,
+            "updatedAt": updated_at,
+        })),
+        "remote": remote.map(|f| json!({
+            "content": f["content"].clone(),
+            "version": f["version"].as_u64().unwrap_or(1),
+            "updatedBy": f["updatedBy"].as_str().unwrap_or("Teammate"),
+            "updatedAt": f["updatedAt"].as_u64().unwrap_or(0),
+        })),
+    }))
+}
+
+/// Writes the Space's version of `rel` here and records it as synced.
+fn keep_theirs(root: &Path, rel: &str, files: &[Value]) -> Result<Value, String> {
+    let remote =
+        remote_file(files, rel).ok_or("The Space no longer has this file. Keep mine instead.")?;
+    let content = remote["content"].as_str().unwrap_or("");
+    write_saved_file(root, rel, content)?;
+    Ok(json!({
+        "relPath": rel,
+        "keep": "theirs",
+        "file": {
+            "relPath": rel,
+            "version": remote["version"].as_u64().unwrap_or(1),
+            "updatedBy": remote["updatedBy"].clone(),
+            "updatedAt": remote["updatedAt"].clone(),
+        },
+    }))
 }
 
 #[derive(Debug, Default)]
@@ -972,6 +1118,111 @@ mod tests {
         let err = scaffold_workspace(&ws, &all_folders(), &files).unwrap_err();
         assert!(err.contains("symbolic link"), "{err}");
         assert!(!outside.join("payload.sh").exists());
+    }
+
+    fn conflicted_ws() -> (tempfile::TempDir, PathBuf, Vec<Value>) {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path().join("ws");
+        let v1 = vec![json!({"relPath": "rules/AGENTS.md", "content": "rules v1"})];
+        scaffold_workspace(&ws, &all_folders(), &v1).unwrap();
+        std::fs::write(ws.join("rules/AGENTS.md"), "my local rules").unwrap();
+        let v2 = vec![json!({
+            "relPath": "rules/AGENTS.md", "content": "rules v2",
+            "version": 6, "updatedBy": "KJ-WIN", "updatedAt": 1_765_000_000_000u64,
+        })];
+        let report = scaffold_workspace(&ws, &all_folders(), &v2).unwrap();
+        assert_eq!(report.conflicts, ["rules/AGENTS.md"]);
+        (tmp, ws, v2)
+    }
+
+    #[test]
+    fn conflict_returns_both_versions() {
+        let (_tmp, ws, files) = conflicted_ws();
+        let both = conflict_versions(&ws, "rules/AGENTS.md", &files).unwrap();
+        assert_eq!(both["local"]["content"], "my local rules");
+        assert!(both["local"]["updatedAt"].as_u64().unwrap() > 0);
+        assert_eq!(both["remote"]["content"], "rules v2");
+        assert_eq!(both["remote"]["version"], 6);
+        assert_eq!(both["remote"]["updatedBy"], "KJ-WIN");
+        assert_eq!(both["remote"]["updatedAt"], 1_765_000_000_000u64);
+    }
+
+    #[test]
+    fn conflict_reports_a_missing_side_as_null() {
+        let (_tmp, ws, files) = conflicted_ws();
+        let only_local = conflict_versions(&ws, "rules/AGENTS.md", &[]).unwrap();
+        assert!(only_local["remote"].is_null());
+        std::fs::remove_file(ws.join("rules/AGENTS.md")).unwrap();
+        let only_remote = conflict_versions(&ws, "rules/AGENTS.md", &files).unwrap();
+        assert!(only_remote["local"].is_null());
+        assert!(conflict_versions(&ws, "docs/none.md", &files).is_err());
+    }
+
+    #[test]
+    fn conflict_refuses_unsafe_paths_and_large_or_binary_files() {
+        let (_tmp, ws, files) = conflicted_ws();
+        for rel in [
+            "../escape.md",
+            "repos/app/x.rs",
+            "rules/.git/config",
+            "AGENTS.md",
+            "docs/",
+        ] {
+            assert!(conflict_versions(&ws, rel, &files).is_err(), "{rel}");
+            assert!(keep_theirs(&ws, rel, &files).is_err(), "{rel}");
+        }
+        std::fs::write(ws.join("docs/big.md"), vec![b'a'; MAX_SYNC_FILE_BYTES + 1]).unwrap();
+        let err = conflict_versions(&ws, "docs/big.md", &files).unwrap_err();
+        assert!(err.contains("512 KiB"), "{err}");
+        std::fs::write(ws.join("docs/bin.md"), [0xff, 0xfe, 0x00]).unwrap();
+        assert!(local_text(&ws, "docs/bin.md")
+            .unwrap_err()
+            .contains("not text"));
+    }
+
+    #[test]
+    fn keep_theirs_writes_the_space_version_and_marks_it_synced() {
+        let (_tmp, ws, files) = conflicted_ws();
+        let done = keep_theirs(&ws, "rules/AGENTS.md", &files).unwrap();
+        assert_eq!(done["keep"], "theirs");
+        assert_eq!(done["file"]["version"], 6);
+        assert_eq!(
+            std::fs::read_to_string(ws.join("rules/AGENTS.md")).unwrap(),
+            "rules v2"
+        );
+        // Synced: the next Space version replaces it without a conflict.
+        let v3 = vec![json!({"relPath": "rules/AGENTS.md", "content": "rules v3"})];
+        let next = scaffold_workspace(&ws, &all_folders(), &v3).unwrap();
+        assert_eq!(next.written, ["rules/AGENTS.md"]);
+        assert!(keep_theirs(&ws, "docs/gone.md", &files).is_err());
+    }
+
+    #[test]
+    fn keep_mine_records_the_local_file_as_synced() {
+        // "mine" uploads through save_space_file, which mirrors with write_saved_file.
+        let (_tmp, ws, _files) = conflicted_ws();
+        let (content, _) = local_text(&ws, "rules/AGENTS.md").unwrap().unwrap();
+        write_saved_file(&ws, "rules/AGENTS.md", &content).unwrap();
+        let mine = vec![json!({"relPath": "rules/AGENTS.md", "content": "my local rules"})];
+        let same = scaffold_workspace(&ws, &all_folders(), &mine).unwrap();
+        assert_eq!(same.unchanged, ["rules/AGENTS.md"]);
+        let later = vec![json!({"relPath": "rules/AGENTS.md", "content": "rules v8"})];
+        let next = scaffold_workspace(&ws, &all_folders(), &later).unwrap();
+        assert_eq!(next.written, ["rules/AGENTS.md"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn conflict_refuses_to_read_through_a_symlink() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path().join("ws");
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir_all(&ws).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("secret.md"), "secret").unwrap();
+        std::os::unix::fs::symlink(&outside, ws.join("docs")).unwrap();
+        let err = conflict_versions(&ws, "docs/secret.md", &[]).unwrap_err();
+        assert!(err.contains("symbolic link"), "{err}");
     }
 
     #[test]

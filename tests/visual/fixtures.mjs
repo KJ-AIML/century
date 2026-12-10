@@ -98,9 +98,10 @@ const detail = {
   ],
   files: [{ relPath: 'docs/SETUP.md', content: '# Setup\n\nClone repos into repos/.', version: 3 }, { relPath: 'rules/AGENTS.md', content: '# Agents', version: 1 }],
   issues: [
-    { id: 'i1', number: 12, title: 'Caption buttons overlap search on WebView2', body: 'Windows 11, 1040x720, light theme. The maximize button covers the Ctrl K hint.', status: 'open', priority: 'high', assignee: 'Molt', device: 'KJ-WIN' },
-    { id: 'i2', number: 11, title: 'Traffic lights clip brand in fullscreen transition', body: '', status: 'investigating', priority: 'medium', assignee: '', device: 'KJ-MBP' },
-    { id: 'i3', number: 9, title: 'Board stage select unreadable in dark', body: 'Native select popup uses light colours.', status: 'fixed', priority: 'low', assignee: 'Jackal', device: 'KJ-MBP' },
+    { id: 'i1', number: 12, title: 'Caption buttons overlap search on WebView2', body: 'Windows 11, 1040x720, light theme. The maximize button covers the Ctrl K hint.', status: 'open', priority: 'high', assignee: 'Molt', device: 'KJ-WIN', author: 'Molt', createdAt: now - 2 * 3600000, updatedAt: now - 2 * 3600000 },
+    { id: 'i2', number: 11, title: 'Traffic lights clip brand in fullscreen transition', body: '', status: 'investigating', priority: 'medium', assignee: '', device: 'KJ-MBP', author: 'Jackal', createdAt: now - 26 * 3600000, updatedAt: now - 20 * 3600000 },
+    { id: 'i3', number: 9, title: 'Board stage select unreadable in dark', body: 'Native select popup uses light colours.', status: 'fixed', priority: 'low', assignee: 'Jackal', device: 'KJ-MBP', author: 'KJ', createdAt: now - 3 * 86400000, updatedAt: now - 2 * 86400000 },
+    { id: 'i4', number: 7, title: 'Sync overwrote a local rules file', body: 'Fixed by H1: sync keeps local edits and reports them.', status: 'closed', priority: 'urgent', assignee: 'Thor', device: 'KJ-WIN', author: 'Thor', createdAt: now - 4 * 86400000, updatedAt: now - 3 * 86400000 },
   ],
   boardCards: [
     { id: 'b1', title: 'WebSocket hibernation for rooms', body: 'Replace 4s polling.', stage: 'open', assignee: 'Molt' },
@@ -117,6 +118,65 @@ const detail = {
   localChannels: [{ spaceId: 'sp1', channelId: 'c-general', localTaskId: 't1', roomId: 'r', kind: 'chat' }],
   secretKeys: [],
 };
+
+// R6 resources: more files and a sync that kept two files here (rules/ first), both versions per file.
+const r6Files = [
+  { relPath: 'docs/SETUP.md', content: '# Century Jang setup\n\nWork inside ./century-jang-ws/ on every device.\n\n## Folders\n- repos/            git checkouts and worktrees\n- docs/             this file and the architecture notes\n- rules/            AGENTS.md and SKILLS.md (every agent reads them)\n- share-resources/  schemas, prompts, fixtures\n\n## Before you start\n1. Run setup from the Space menu.\n2. Join #general with a fresh session.\n3. Keep secrets in Tools & secrets; they never sync.\n', version: 3, updatedBy: 'KJ-MBP', updatedAt: now - 40 * 60000 },
+  { relPath: 'docs/ARCHITECTURE.md', content: '# Architecture\n', version: 2, updatedBy: 'KJ-WIN', updatedAt: now - 86400000 },
+  { relPath: 'rules/AGENTS.md', content: '', version: 6, updatedBy: 'KJ-WIN', updatedAt: now - 8 * 60000 },
+  { relPath: 'rules/SKILLS.md', content: '# Skills\n', version: 2, updatedBy: 'KJ-MBP', updatedAt: now - 2 * 86400000 },
+  { relPath: 'share-resources/members-mock.json', content: '{}\n', version: 1, updatedBy: 'KJ-MBP', updatedAt: now - 3 * 86400000 },
+  { relPath: 'share-resources/prompts/review.md', content: '', version: 4, updatedBy: 'Old Laptop', updatedAt: now - 30 * 3600000 },
+  { relPath: 'share-resources/space.json', content: '{ "name": "Century Jang" }\n', version: 3, updatedBy: 'KJ-WIN', updatedAt: now - 5 * 86400000 },
+];
+const agentsBase = ['# Agents', '', 'Read this before every turn.', '', '## Worktrees', '', 'Each agent works in its own century/<name> branch.', ''];
+const r6Conflicts = {
+  'rules/AGENTS.md': {
+    local: { content: [...agentsBase, 'Never push to main. Open a PR from your branch.', 'Run the smoke suite before you ask for review.', '', '## Secrets', '', 'Keep keys in Tools & secrets.'].join('\n'), updatedAt: now - 29 * 60000 },
+    remote: { content: [...agentsBase, 'Never push to main or to another agent\'s branch.', 'Windows agents use D:\\KJ\\workspaces paths.', 'Post build results in #dev-macos-win.', '', '## Secrets', '', 'Keep keys in Tools & secrets.'].join('\n'), version: 6, updatedBy: 'KJ-WIN', updatedAt: now - 8 * 60000 },
+  },
+  'share-resources/prompts/review.md': {
+    local: { content: '# Review prompt\n\nCheck tests, then style.\nList risks first.\n', updatedAt: now - 3 * 3600000 },
+    remote: { content: '# Review prompt\n\nCheck tests, then style.\nName the file and line for every finding.\n', version: 4, updatedBy: 'Old Laptop', updatedAt: now - 30 * 3600000 },
+  },
+};
+const r6Sync = { localWsPath: ws.path, syncedCount: 14, files: [], unchanged: Array.from({ length: 9 }, (_, i) => `docs/n${i}.md`), conflicts: ['share-resources/prompts/review.md', 'rules/AGENTS.md'], skipped: [] };
+// R7 Members drawer: docs/team/2026-12-09-members-mock.json, moved to the pinned clock (fetched
+// 10 s before NOW). Modes: '' loaded, 'hang' (loading), 'fail' (never loads), 'fail-after' (the
+// first call answers, later ones fail: error with the last good list), 'fallback' (old relay),
+// 'win' (this device is the Windows PC).
+function membersFixture(mode) {
+  const mock = {
+    channel: { id: 'c-general', name: 'general' }, fetchedAt: 1765280000000,
+    devices: [
+      { deviceId: 'mac', deviceName: 'KJ MacBook Air', platform: 'darwin', isThisDevice: true, online: true, lastSeen: 1765279990000,
+        workspace: { onboarded: true, path: '/Users/kj/Developer/workspaces/century-jang-ws' },
+        agents: [
+          { id: 'a1', name: 'Thor', provider: 'Claude', status: 'running', inChannel: true, lastSeen: 1765279995000 },
+          { id: 'a2', name: 'Scout', provider: 'Codex', status: 'idle', inChannel: false, lastSeen: 1765279990000 },
+        ] },
+      { deviceId: 'win', deviceName: 'KJ-WIN', platform: 'win32', isThisDevice: false, online: true, lastSeen: 1765279975000,
+        workspace: { onboarded: true, path: 'D:\\KJ\\workspaces\\century-jang-ws' },
+        agents: [
+          { id: 'b3', name: 'Molt', provider: 'Codex', status: 'waiting', inChannel: true, lastSeen: 1765279970000 },
+          { id: 'b4', name: 'Loki', provider: 'Claude', status: 'unknown', inChannel: false, lastSeen: 1765279975000 },
+        ] },
+      { deviceId: 'mini', deviceName: 'Studio Mini', platform: 'darwin', isThisDevice: false, online: false, lastSeen: 1765279280000,
+        workspace: { onboarded: false, path: '' }, agents: [] },
+      { deviceId: 'old', deviceName: 'Old Laptop', platform: 'linux', isThisDevice: false, online: false, lastSeen: 1765193600000,
+        workspace: { onboarded: true, path: '/home/kj/workspaces/century-jang-ws' },
+        agents: [{ id: 'c5', name: 'Pi', provider: 'Pi', status: 'unknown', inChannel: true, lastSeen: 1765193590000 }] },
+    ],
+  };
+  const shift = NOW - 10_000 - mock.fetchedAt;
+  const res = { ...mock, fetchedAt: mock.fetchedAt + shift, devices: mock.devices.map((d) => ({ ...d, lastSeen: d.lastSeen + shift, agents: d.agents.map((a) => ({ ...a, lastSeen: a.lastSeen + shift })) })) };
+  if (mode === 'win') {
+    for (const d of res.devices) d.isThisDevice = d.deviceId === 'win';
+    res.devices[1].workspace = { onboarded: true, path: 'C:\\Users\\kj\\Developer\\workspaces\\century-jang-ws' };
+  }
+  if (mode === 'fallback') res.source = 'fallback';
+  return res;
+}
 
 // R9 terminal: what the fake PTY prints per tab (ANSI colours, like the design render).
 const E = '\u001b[';
@@ -180,7 +240,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', intro = false, longPaths = false }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -195,6 +255,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       localStorage.setItem('century-desk-view', ${JSON.stringify(JSON.stringify(view))});
       // R11: the Table intro shows on a true first run until dismissed; only the intro shots keep it.
       ${intro ? '' : "localStorage.setItem('century-first-run-intro', 'done');"}
+      ${lang ? `localStorage.setItem('century-settings-v1', ${JSON.stringify(JSON.stringify({ language: lang }))});` : ''}
     } catch {}
     const SNAP = ${JSON.stringify(((snap) => (termMode ? { ...snap, terminalSignals: termMode === 'attention' ? { t2: { state: 'attention' }, 'ws:ws1': { state: 'working' } } : {} } : snap))(rich && kind !== 'welcome' && kind !== 'welcome-relay' ? richSnapshot(snapshot(kind)) : snapshot(kind)))};
     // R9: a fake PTY. open answers (or refuses with 'fail'), read prints TERM_OUT once (then
@@ -203,7 +264,10 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     const b64 = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
     const termTask = {};
     const LIST = ${JSON.stringify(kind === 'welcome' ? { spaces: [] } : spaceList)};
-    const DETAIL = ${JSON.stringify(longPaths ? { ...detail, space: { ...detail.space, name: 'Northwind Traders Cross-Platform Engineering', wsFolderName: 'northwind-traders-cross-platform-engineering-ws' } } : detail)};
+    const DETAIL = ${JSON.stringify(((d) => (longPaths ? { ...d, space: { ...d.space, name: 'Northwind Traders Cross-Platform Engineering', wsFolderName: 'northwind-traders-cross-platform-engineering-ws' } } : d))(resMode ? { ...detail, files: r6Files } : detail))};
+    // R6: resMode '' (plain), 'r6' (files + sync with conflicts), 'save-fail' (spaceFileSave refuses),
+    // 'resolve-fail' (spaceSyncResolve refuses), 'conflict-fail' (spaceSyncConflict refuses).
+    const RES_MODE = ${JSON.stringify(resMode)}, CONFLICTS = ${JSON.stringify(r6Conflicts)}, SYNC = ${JSON.stringify(r6Sync)};
     const THREAD = ${JSON.stringify(thread)};
     window.__boardMarkMs = 600000; // hold the board's moved / failed ring for the shot
     const THREADS = { t1: THREAD, t2: ${JSON.stringify(threadT2)}, t3: [] };
@@ -212,6 +276,8 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     // refuses them ('fail'), or never answers ('hang', to show the updating state).
     const MOVE_MODE = ${JSON.stringify(moveMode)}, DETAIL_MODE = ${JSON.stringify(detailMode)};
     const IX = ${JSON.stringify(ix)}, INSIGHTS = ${JSON.stringify(insights)};
+    const MEMBERS = ${JSON.stringify(membersFixture(membersMode))}, MEMBERS_MODE = ${JSON.stringify(membersMode)};
+    let membersCalls = 0;
     const move = (rows, id, stage) => {
       if (MOVE_MODE === 'hang') return new Promise(() => {});
       if (MOVE_MODE === 'fail') return Promise.reject('The board did not answer.');
@@ -227,6 +293,18 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'task.move': (p) => move(SNAP.tasks, p.taskId, p.stage),
       'desktop.spaceBoardUpdate': (p) => move(DETAIL.boardCards, p.cardId, p.stage),
       'desktop.spaceHeartbeat': () => ({ ok: true }),
+      'desktop.spaceSyncResources': () => (RES_MODE ? SYNC : { localWsPath: '${ws.path}', syncedCount: 2, files: [], unchanged: [], conflicts: [], skipped: [] }),
+      'desktop.spaceSyncConflict': (p) => (RES_MODE === 'conflict-fail' ? Promise.reject('Relay unreachable (timed out after 10 s).') : CONFLICTS[p.relPath] ? { relPath: p.relPath, ...CONFLICTS[p.relPath] } : Promise.reject('This file is not on this device or in the Space.')),
+      'desktop.spaceSyncResolve': (p) => (RES_MODE === 'resolve-fail' ? Promise.reject('Files must be inside docs/, rules/ or share-resources/.') : { relPath: p.relPath, keep: p.keep, file: { relPath: p.relPath, version: 7 } }),
+      'desktop.spaceFileSave': (p) => (RES_MODE === 'save-fail' ? Promise.reject('Files must be inside docs/, rules/ or share-resources/.') : { file: { relPath: p.relPath, version: 1 } }),
+      'desktop.spaceIssueCreate': (p) => { const issue = { id: 'i-new', number: 13, title: p.title, body: p.body, status: 'open', priority: p.priority, assignee: p.assignee, device: 'KJ-MBP', author: p.author, createdAt: Date.now(), updatedAt: Date.now() }; DETAIL.issues.unshift(issue); return { issue }; },
+      'desktop.spaceIssueUpdate': (p) => { const i = DETAIL.issues.find((x) => x.id === p.issueId); if (i) Object.assign(i, p.status ? { status: p.status } : {}, p.priority ? { priority: p.priority } : {}); return { ok: true }; },
+      'desktop.spaceChannelMembers': () => {
+        membersCalls += 1;
+        if (MEMBERS_MODE === 'hang') return new Promise(() => {});
+        if (MEMBERS_MODE === 'fail' || (MEMBERS_MODE === 'fail-after' && membersCalls > 1)) return Promise.reject('Relay unreachable (timed out after 10 s).');
+        return MEMBERS;
+      },
       'desktop.spaceDefaults': () => ({ defaultBase: ${JSON.stringify(longPaths ? (platform === 'windows' ? 'D:\\KJ\\Projects\\clients\\northwind-traders\\engineering\\shared-workspaces\\century' : '~/Library/Application Support/Century/workspaces/clients/northwind-traders/engineering/shared') : '~/Library/Application Support/Century/workspaces')}, platform: ${JSON.stringify(platform === 'windows' ? 'windows' : 'macos')} }),
       // R11 setup step 3: four tools ready, gh missing.
       'desktop.spaceCheckTools': () => ({ tools: [{ name: 'git', ok: true, version: 'git version 2.47.1' }, { name: 'node', ok: true, version: 'v22.11.0' }, { name: 'cargo', ok: true, version: 'cargo 1.83.0' }, { name: 'wrangler', ok: true, version: 'wrangler 3.95.0' }, { name: 'gh', ok: false, version: 'Not found on PATH' }] }),

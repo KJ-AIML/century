@@ -612,6 +612,7 @@ function spaceChannelOf(s, t) {
     topic: channel?.topic || "",
     brief: detail?.space?.pinnedBrief || "",
     space: detail?.space?.name || "",
+    spaceId: bound.spaceId,
   };
 }
 function rosterChip(s, person, active, liveTerminals) {
@@ -637,6 +638,11 @@ function typingLine(members) {
   if (!busy.length) return "";
   const names = busy.slice(0, 2).map(person => person.name).join(" and ") + (busy.length > 2 ? " and " + (busy.length - 2) + " more" : "");
   return '<div class="conv-typing" role="status">'+avatar(busy[0].provider,"tiny")+'<span>'+esc(names)+(busy.length > 1 ? " are" : " is")+' working…</span></div>';
+}
+// R7: Members drawer toggle (Space #channels). The drawer itself lives in #drawer-slot (members.js).
+function membersToggle(on) {
+  return btn("","members-toggle",{cls:"icon-button conv-icon members-toggle"+(on?" is-on":""),glyph:"people",title:on?"Hide members":"Members",
+    attrs:'aria-expanded="'+on+'" aria-controls="drawer-slot" aria-label="Members" aria-keyshortcuts="Meta+Shift+M Control+Shift+M"'});
 }
 export function drawer(s, t) {
   const roster = alphabeticalSessions(s), members = taskGroups(s).get(t.id) || [];
@@ -681,6 +687,7 @@ export function drawer(s, t) {
     (canTerminal && !project.folderless ? btn("Terminal","task-terminal",{id:t.id,cls:"desk-back",glyph:"terminal",title:"Open this card's terminal"}) : "")+
     btn("Copy agent brief","copy-task-brief",{id:t.id,cls:"desk-back",glyph:"copy",title:"Copy ready-to-paste brief & board commands for any AI agent"})+
     btn(s.deskReturn?"Back":"Task board","close-sheet",{cls:"desk-back",glyph:"corner",title:s.deskReturn?"Return to the previous view":"Open this project's task board"})+
+    (channel ? membersToggle(Boolean(s.members?.open?.[channel.spaceId])) : "")+
     btn("","desk-inspector",{cls:"icon-button conv-icon desk-context-toggle"+(open?" is-on":""),glyph:"panel",title:open?"Hide details":"Show details",attrs:'aria-expanded="'+open+'" aria-label="'+(open?"Hide details":"Show details")+'"'})+
     btn("","desk-tab",{id:"details",cls:"icon-button conv-icon",glyph:"dots",title:"Card tools",attrs:'aria-label="Card tools"'})+
     '</div></header>';

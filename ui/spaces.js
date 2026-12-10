@@ -2,6 +2,7 @@ import { esc, btn, noItems, icon, avatar } from "./visuals.js";
 import { sideRow, sideLabel, sideIconButton, withPresence } from "./sidebar.js";
 import { spaceBoard, boardSkeleton, boardError } from "./board.js";
 import { introActive, introPage, welcomePage, spaceSetup } from "./first-run.js";
+import { spaceIssues, spaceResources, issueDialog, resolveDialog } from "./space-work.js";
 
 
 // What one "Sync resources" did, as one sentence for the notice (plain text, shown with textContent).
@@ -21,7 +22,8 @@ export function syncSummary(res) {
   }
   const skipped = Array.isArray(res?.skipped) ? res.skipped.length : 0;
   if (skipped) text += ` Skipped ${plural(skipped, "file")} outside docs/, rules/ and share-resources/.`;
-  return { text, hold: conflicts.length > 0 || skipped > 0 };
+  // R6: with conflicts the notice gets a Review action that opens the conflict list.
+  return { text, hold: conflicts.length > 0 || skipped > 0, review: conflicts.length };
 }
 
 // The Table mark (31 x 11 pixel grid) for the Local tile; colours come from shell.css tokens.
@@ -84,8 +86,8 @@ export function renderWelcomeEmptyPage(s) {
 
 // R3 Space sidebar (design: IA.md section 1, render space-chat-*). Same row component as Local.
 // Kept: .space-ch-btn / .is-active and data-act=select-space-channel on channel rows,
-// open-space-add-channel, open-space-onboard (with the Space id), refresh-space, and today's
-// online-devices list (temporary "Devices" group until the Members drawer, R7).
+// open-space-add-channel, open-space-onboard (with the Space id) and refresh-space. The online-devices
+// list moved into the Members drawer (R7, members.js).
 export function renderSpaceSidebar(s) {
   const th = s.settings?.language === "th";
   const detail = s.spaceDetail;
@@ -140,26 +142,23 @@ export function renderSpaceSidebar(s) {
     ? `<div class="sb-path" title="${esc(local.localWsPath)}">${icon("folder", 14)}<span class="mono">${esc(local.localWsPath)}</span></div>`
     : `<div class="sb-path is-unset">${icon("folder", 14)}<span>${esc(th ? "ยังไม่ได้ตั้งค่าบนเครื่องนี้" : "Not set up on this device")}</span>${btn(th ? "ตั้งค่า" : "Set up", "open-space-onboard", { id: sp.id, cls: "sb-path-action" })}</div>`;
 
-  // AT THE TABLE: agents grouped by device (presence from the device's online state); the device
-  // list with paths stays in a closed group until the Members drawer (R7) takes it over.
-  const devices = detail.devices || [];
+  // AT THE TABLE: agents grouped by device (online first). R7: the device list moved into the
+  // Members drawer; a row opens it on a joined #channel (members.js handles open-members).
+  const devices = (detail.devices || []).slice().sort((a, b) => Number(Boolean(b.online)) - Number(Boolean(a.online)));
+  const membersChannel = (detail.localChannels || []).find((c) => c.kind === "chat" && channels.some((ch) => ch.id === c.channelId));
+  const presenceFor = (status, online) => !online ? "offline" : status === "working" ? "working" : status === "waiting" ? "needs" : "idle";
   const agents = devices.flatMap((d) => (d.agents || []).map((a) => ({ ...a, device: d })));
   const agentRows = agents.length
     ? agents.map((a) => sideRow({
-        tag: "div", lead: withPresence(avatar(a.provider, "sb-provider"), a.device.online ? "working" : "offline"),
+        ...(membersChannel ? { act: "open-members", id: membersChannel.channelId } : { tag: "div" }),
+        lead: withPresence(avatar(a.provider, "sb-provider"), presenceFor(a.status, a.device.online)),
         label: a.name, title: `${a.name} · ${a.provider} · ${a.device.deviceName}${a.device.online ? "" : " (offline)"}`,
         meta: `<span class="sb-meta">${esc(a.device.deviceName)}</span>`, muted: !a.device.online,
       })).join("")
     : `<span class="sb-note">${esc(th ? "ยังไม่มีเอเจนต์ใน Space นี้" : "No agents in this Space yet")}</span>`;
-  const online = devices.filter((d) => d.online).length;
-  const platformName = (p) => (p === "darwin" ? "macOS" : p === "win32" ? "Windows" : p === "linux" ? "Linux" : "");
-  const deviceRows = devices.length
-    ? devices.map((d) => `<div class="space-device-row sb-device">
-        <div class="space-device-head"><i class="sb-dot" data-tone="${d.online ? "ok" : "off"}" title="${d.online ? "Online" : "Offline"}"></i>
-          <span class="ellip">${esc(d.deviceName)}</span>${platformName(d.platform) ? `<small>${esc(platformName(d.platform))}</small>` : ""}</div>
-        ${d.wsPath ? `<div class="sb-device-path mono ellip" title="${esc(d.wsPath)}">${esc(d.wsPath)}</div>` : ""}
-      </div>`).join("")
-    : `<span class="sb-note">${esc(th ? "ยังไม่มีเครื่องอื่นออนไลน์" : "No other devices online yet")}</span>`;
+  const membersButton = membersChannel
+    ? sideIconButton("people", "open-members", th ? "สมาชิก" : "Members", `data-id="${esc(membersChannel.channelId)}" aria-keyshortcuts="Meta+Shift+M Control+Shift+M"`)
+    : "";
 
   return `<div class="space-rail sb-space">
     ${header}
@@ -170,8 +169,7 @@ export function renderSpaceSidebar(s) {
         ${sideRow({ act: "needs-you", lead: icon("inbox", 16), label: th ? "ต้องการคุณ" : "Needs you", title: th ? "ต้องการคุณ (ทุกที่)" : "Needs you, every place" })}</div>
       <div class="sb-section">${sideLabel(th ? "ทรัพยากร" : "Resources")}${resources.map(channelRow).join("")}
         ${sideRow({ act: "space-tools", lead: icon("key", 16), label: th ? "เครื่องมือและความลับ" : "Tools & secrets", current: tools, title: th ? "คีย์และความลับบนเครื่องนี้" : "Local keys and CLI readiness on this device" })}</div>
-      <div class="sb-section">${sideLabel(th ? "ที่โต๊ะ" : "At the table", sideIconButton("refresh", "refresh-space", th ? "รีเฟรช" : "Refresh"))}${agentRows}
-        <details class="sb-devices space-devices-box"><summary>${icon("monitor", 14)}<span>${esc(th ? "อุปกรณ์" : "Devices")}</span><span class="sb-count">${online} ${esc(th ? "ออนไลน์" : "online")}</span></summary>${deviceRows}</details>
+      <div class="sb-section">${sideLabel(th ? "ที่โต๊ะ" : "At the table", membersButton + sideIconButton("refresh", "refresh-space", th ? "รีเฟรช" : "Refresh"))}${agentRows}
       </div>
     </div>
   </div>`;
@@ -243,136 +241,13 @@ function renderSpaceBoard(s, detail, ch) {
   return spaceBoard(s, detail, ch);
 }
 
-function renderSpaceIssues(s, detail, ch, th) {
-  const sp = detail.space;
-  const issues = detail.issues || [];
-  const rows = issues.length
-    ? issues
-        .map(
-          (iss) => `<div class="space-issue-row">
-            <div class="space-issue-main">
-              <div class="space-issue-title"><span class="mono muted">#${iss.number}</span> ${esc(iss.title)}</div>
-              ${iss.body ? `<div class="space-card-body">${esc(iss.body)}</div>` : ""}
-              <div class="space-issue-meta">
-                <span>${esc(th ? "ระดับ:" : "Priority:")} <strong>${esc(iss.priority)}</strong></span>
-                ${iss.assignee ? `<span>${esc(th ? "ผู้รับผิดชอบ:" : "Assignee:")} ${esc(iss.assignee)}</span>` : ""}
-                ${iss.device ? `<span>${esc(iss.device)}</span>` : ""}
-              </div>
-            </div>
-            <div class="space-issue-controls">
-              <select data-change="space-issue-status" data-space="${esc(sp.id)}" data-issue="${esc(iss.id)}">
-                ${["open", "investigating", "fixed", "closed"]
-                  .map((st) => `<option value="${st}" ${iss.status === st ? "selected" : ""}>${st}</option>`)
-                  .join("")}
-              </select>
-            </div>
-          </div>`,
-        )
-        .join("")
-    : noItems(th ? "ยังไม่มี Issue ใน Space นี้" : "No issues reported yet");
-
-  return `<div class="space-stage">
-    <div class="space-stage-head">
-      <div>
-        <h1 class="mono">⚑ ${esc(ch.name)}</h1>
-        <p>${esc(ch.topic || (th ? "รายงานบั๊กและติดตามการแก้ข้าม Mac ↔ Windows" : "Report bugs and track cross-device fixes"))}</p>
-      </div>
-      <div class="space-head-actions">
-        ${btn(th ? "รีเฟรช" : "Refresh", "refresh-space", { cls: "button compact" })}
-      </div>
-    </div>
-
-    <form class="space-inline-form" data-form="space-issue-create" data-space="${esc(sp.id)}" data-channel="${esc(ch.id)}">
-      <div class="space-inline-row">
-        <input name="title" required placeholder="${esc(th ? "หัวข้อ Issue / บั๊กที่เจอ…" : "Issue title…")}" autocomplete="off" />
-        <input name="assignee" placeholder="${esc(th ? "มอบหมายให้ (เช่น Molt-CJ)" : "Assignee (optional)")}" autocomplete="off" />
-        <select name="priority">
-          <option value="medium">Priority: Medium</option>
-          <option value="high">Priority: High</option>
-          <option value="urgent">Priority: Urgent</option>
-          <option value="low">Priority: Low</option>
-        </select>
-      </div>
-      <textarea name="body" rows="2" placeholder="${esc(th ? "ขั้นตอนทำซ้ำ (Repro steps), OS, หรือ Log ที่เจอ…" : "Repro steps, OS, logs…")}"></textarea>
-      <div style="display:flex;justify-content:flex-end;">
-        <button type="submit" class="button primary">${esc(th ? "+ รายงาน Issue" : "+ Report issue")}</button>
-      </div>
-    </form>
-
-    <div class="space-issue-list">${rows}</div>
-  </div>`;
+// R6: issues list + detail and the resources tree / editor / conflict flow live in space-work.js.
+function renderSpaceIssues(s, detail, ch) {
+  return spaceIssues(s, detail, ch);
 }
 
-function renderSpaceResources(s, detail, ch, th) {
-  const sp = detail.space;
-  const files = detail.files || [];
-  const selectedPath = s.spaceSelectedFile || files[0]?.relPath || "";
-  const activeFile = files.find((f) => f.relPath === selectedPath) || files[0];
-  const secretKeys = detail.secretKeys || [];
-
-  const fileListHtml = files.length
-    ? files
-        .map(
-          (f) => `<button type="button" class="space-file-item ${activeFile?.relPath === f.relPath ? "is-active" : ""}" data-act="select-space-file" data-id="${esc(f.relPath)}">
-            <span class="ellip">${esc(f.relPath)}</span>
-            <span class="muted" style="font-size:10.5px;">v${f.version}</span>
-          </button>`,
-        )
-        .join("")
-    : `<p class="muted" style="font-size:12px;">No shared files yet.</p>`;
-
-  return `<div class="space-stage">
-    <div class="space-stage-head">
-      <div>
-        <h1 class="mono">📦 ${esc(ch.name)}</h1>
-        <p>${esc(ch.topic || (th ? "ไฟล์ Starter Kit, Rules, Specs และ Credentials ประจำ Space" : "Synced Starter Kit docs, rules, shared files & local credentials"))}</p>
-      </div>
-      <div class="space-head-actions">
-        ${btn(th ? "ซิงก์ลง ./xxx-ws/ เดี๋ยวนี้" : "Sync to local ./xxx-ws/", "space-sync-resources", { id: sp.id, cls: "button primary" })}
-        ${btn(th ? "รีเฟรช" : "Refresh", "refresh-space", { cls: "button compact" })}
-      </div>
-    </div>
-
-    <div class="space-resources-grid">
-      <div class="space-panel">
-        <strong>${esc(th ? "ไฟล์ที่ซิงก์ผ่าน Cloudflare Space" : "Cloudflare Synced Files")}</strong>
-        <div style="display:grid;gap:4px;">${fileListHtml}</div>
-        <form class="form-grid" data-form="space-file-new" data-space="${esc(sp.id)}" style="padding-top:8px;border-top:1px solid var(--line);">
-          <input name="relPath" required placeholder="share-resources/notes.md" autocomplete="off" style="font-family:var(--mono);font-size:12px;" />
-          <button type="submit" class="button compact">${esc(th ? "+ สร้างไฟล์แชร์ใหม่" : "+ New shared file")}</button>
-        </form>
-      </div>
-
-      <div class="space-panel">
-        ${activeFile ? `
-          <form class="form-grid" data-form="space-file-save" data-space="${esc(sp.id)}">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-              <strong class="mono">${esc(activeFile.relPath)}</strong>
-              <span class="muted" style="font-size:11.5px;">v${activeFile.version} · ${esc(activeFile.updatedBy || "")}</span>
-            </div>
-            <input type="hidden" name="relPath" value="${esc(activeFile.relPath)}" />
-            <textarea name="content" class="space-editor-area">${esc(activeFile.content || "")}</textarea>
-            <div style="display:flex;justify-content:flex-end;">
-              <button type="submit" class="button primary">${esc(th ? "บันทึกและซิงก์เข้า Space" : "Save & sync to Space")}</button>
-            </div>
-          </form>
-        ` : `<p class="muted">${esc(th ? "เลือกไฟล์ทางซ้ายเพื่อดูหรือแก้ไข" : "Select a file on the left to inspect or edit.")}</p>`}
-      </div>
-    </div>
-
-    <div class="space-panel">
-      <strong>🔒 ${esc(th ? "Channel Credentials (เก็บเฉพาะในเครื่องนี้ — ไม่เคยซิงก์ลง Git)" : "Local Channel Credentials (stored locally only — never synced to Git)")}</strong>
-      <div style="display:flex;flex-wrap:wrap;gap:6px;">
-        <span class="space-ch-tag is-joined">CENTURY_RELAY_SECRET · Configured ✅</span>
-        ${secretKeys.map((k) => `<span class="space-ch-tag is-joined">${esc(k)} · Saved locally ✅</span>`).join("")}
-      </div>
-      <form class="space-inline-row" data-form="space-secret-set" data-space="${esc(sp.id)}">
-        <input name="keyName" required placeholder="SPACE_TOOL_KEY" autocomplete="off" style="font-family:var(--mono);" />
-        <input name="value" type="password" placeholder="${esc(th ? "ค่า Secret (เว้นว่างเพื่อลบ)" : "Secret value (leave blank to clear)")}" autocomplete="off" />
-        <button type="submit" class="button">${esc(th ? "บันทึก Secret ในเครื่อง" : "Save local secret")}</button>
-      </form>
-    </div>
-  </div>`;
+function renderSpaceResources(s, detail, ch) {
+  return spaceResources(s, detail, ch);
 }
 
 export function renderSpaceDialog(s) {
@@ -381,6 +256,8 @@ export function renderSpaceDialog(s) {
   const head = (text) =>
     `<div class="modal-head"><h2 id="modal-title">${esc(text)}</h2>${btn("", "close-modal", { cls: "icon-button", glyph: "x", title: "Close" })}</div>`;
 
+  if (d.type === "space-issue-new") return issueDialog(s, head);
+  if (d.type === "space-resolve") return resolveDialog(s, head);
   if (d.type === "space-create") {
     const relay = s.data.teamRelay || {};
     const ready = Boolean(relay.url && relay.hasSecret);

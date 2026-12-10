@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 export { SpaceHub } from "./space-hub";
+import { buildChannelMembers, hubDeviceFromRow, type RoomMember } from "./members";
 
 interface RelayEnv extends Env {
   RELAY_SECRET?: string;
@@ -625,6 +626,26 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
     };
   }
 
+  /** Read-only member rows for the Space Members drawer. */
+  async listMembers(): Promise<RoomMember[]> {
+    return this.ctx.storage.sql
+      .exec(
+        `SELECT id, device_id, device, platform, name, provider, status, last_seen
+         FROM members WHERE removed = 0`,
+      )
+      .toArray()
+      .map((row) => ({
+        id: String(row.id),
+        deviceId: String(row.device_id),
+        device: String(row.device),
+        platform: String(row.platform),
+        name: String(row.name),
+        provider: String(row.provider),
+        status: String(row.status),
+        lastSeen: Number(row.last_seen),
+      }));
+  }
+
   private acceptPost(
     post: Record<string, unknown>,
     postId: string,
@@ -850,6 +871,29 @@ export default {
             token: tokens[0],
             tokens,
           });
+        }
+
+        const membersMatch = /^channels\/([^/]+)\/members$/.exec(rest);
+        if (membersMatch && request.method === "GET") {
+          const channelId = membersMatch[1];
+          if (!UUID_RE.test(channelId)) {
+            return jsonResponse({ error: "Invalid channel ID." }, 400);
+          }
+          const source = await hub.getChannelMembersSource(spaceId, channelId);
+          if (source.status !== 200 || !source.channel) {
+            return rawJsonResponse(source.bodyJson, source.status);
+          }
+          const roomMembers = source.roomId
+            ? await env.CENTURY_ROOM.getByName(source.roomId).listMembers()
+            : [];
+          return jsonResponse(
+            buildChannelMembers(
+              source.channel,
+              (source.devices ?? []).map(hubDeviceFromRow),
+              roomMembers,
+              Date.now(),
+            ),
+          );
         }
 
         if (rest === "files" && (request.method === "PUT" || request.method === "POST")) {

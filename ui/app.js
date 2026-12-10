@@ -38,8 +38,10 @@ import { fillOriginal, isReader, readingSize, readingSizeOptions } from "./reade
 import { needsChip } from "./shell.js";
 import { installBoard } from "./board.js";
 import { installNeeds } from "./needs.js";
+import { installMembers } from "./members.js";
 import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage, syncSummary } from "./spaces.js";
 import { introActive, introAction, introKey } from "./first-run.js";
+import { installSpaceWork, isRulesFile, syncState } from "./space-work.js";
 
 const $ = (id) => document.getElementById(id);
 const emptyData = {
@@ -131,6 +133,10 @@ const state = {
   spaceDetailError: "",
   spaceDetail: null,
   spaceSelectedFile: "",
+  // R6 issues + resources (space-work.js)
+  issueFilter: "active", issueSort: "priority", issueSel: "", issueOpen: false,
+  spaceSync: {}, resView: "", resDiff: null, resConflicts: {}, resPreview: false, resPreviewText: null,
+  resSaveError: "", resNewError: "", resNewFolder: "",
 };
 const contextByWidth = {wide:true,narrow:false};
 compactRail.addEventListener("change", ({ matches }) => {
@@ -219,9 +225,19 @@ const detailError = (err) =>
   typeof err === "string"
     ? err
     : err?.message || "The operation could not be completed.";
-function announce(message, error = false, holdMs) {
+function announce(message, error = false, holdMs, action) {
   const notice = $("notice");
   notice.textContent = message;
+  // R6: an optional action (e.g. Review after a sync with conflicts), values set as text/attributes.
+  if (action?.act) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "notice-act";
+    b.dataset.act = action.act;
+    if (action.id) b.dataset.id = action.id;
+    b.textContent = action.label;
+    notice.append(" ", b);
+  }
   notice.classList.toggle("is-error", error);
   notice.hidden = false;
   clearTimeout(noticeTimer);
@@ -378,6 +394,7 @@ function restoreAttentionMotion() {
   for (const animation of card.querySelector("[data-beam]").getAnimations())
     animation.currentTime = now - attentionSince;
 }
+let membersUi = null;
 function paint() {
   if (!state.loaded) return;
   const hasRealProjects = (state.data.workspaces || []).some((w) => !w.sample);
@@ -416,7 +433,8 @@ function paint() {
     ? (() => {
         const sp = state.spaceDetail.space;
         const ch = (state.spaceDetail.channels || []).find((c) => c.id === state.activeSpaceChannelId);
-        const glyph = ch ? (ch.kind === "board" ? "▦" : ch.kind === "issues" ? "⚑" : ch.kind === "resources" ? "📦" : "#") : "";
+        // R6: stroke icons instead of the emoji glyphs; chat channels keep "#".
+        const glyph = ch ? (["board", "issues", "resources"].includes(ch.kind) ? icon(ch.kind === "board" ? "board" : ch.kind === "issues" ? "flag" : "box", 12) : "#") : "";
         return `<span class="crumb-root">${esc(sp.name)}</span>${ch ? `<span class="crumb-sep" aria-hidden="true">›</span><span class="crumb-cur mono">${glyph} ${esc(ch.name)}</span>` : ""}`;
       })()
     : emptyWelcome
@@ -454,6 +472,7 @@ function paint() {
   workbench.render();
   state.boardAfterPaint?.();
   placeTerminal({view:state.view, taskId:state.view === "desk" ? state.taskId : ""});
+  membersUi?.sync();
   if (["approval", "input", "workspaces", "choose-session", "project-target", "members"].includes(state.dialog?.type))
     paintDialog();
 }
@@ -1020,6 +1039,116 @@ async function copiedContext(taskId) {
       hint: "Select and copy the task context below.",
     });
 }
+// ---------- R6: issues, resources, sync conflicts (render in space-work.js) ----------
+function markResolved(spaceId, relPath) {
+  const last = state.spaceSync?.[spaceId];
+  if (!last || !last.conflicts.includes(relPath)) return;
+  if (!last.resolved.includes(relPath)) last.resolved = [...last.resolved, relPath];
+  state.spaceConflicts = { ...(state.spaceConflicts || {}), [spaceId]: syncState(state, spaceId).open.length };
+}
+async function loadConflict(spaceId, relPath) {
+  const both = await invoke("desktop.spaceSyncConflict", { spaceId, relPath });
+  return { local: both?.local || null, remote: both?.remote || null };
+}
+async function loadConflictList(spaceId) {
+  const open = syncState(state, spaceId)?.open || [];
+  await Promise.all(open.slice(0, 20).filter((p) => !state.resConflicts[p]).map(async (relPath) => {
+    try { state.resConflicts[relPath] = await loadConflict(spaceId, relPath); }
+    catch (err) { state.resConflicts[relPath] = { error: detailError(err) }; }
+  }));
+  if (state.activeSpaceId === spaceId && state.resView === "conflicts") paint();
+}
+async function openConflictDiff(spaceId, relPath) {
+  state.resView = "diff";
+  state.resDiff = { relPath, loading: true };
+  paint();
+  try {
+    const both = await loadConflict(spaceId, relPath);
+    state.resConflicts[relPath] = both;
+    if (state.resDiff?.relPath === relPath) state.resDiff = { relPath, ...both };
+  } catch (err) {
+    if (state.resDiff?.relPath === relPath) state.resDiff = { relPath, error: detailError(err) };
+  }
+  paint();
+}
+function openResources() {
+  const res = (state.spaceDetail?.channels || []).find((c) => c.kind === "resources");
+  if (res && state.activeSpaceChannelId !== res.id) selectSpaceChannel(res.id);
+  state.spaceSection = "";
+  if (state.view !== "space") { state.view = "space"; closeSheet(); saveView(); }
+}
+async function spaceWorkAction(action, id, button) {
+  const spaceId = state.activeSpaceId;
+  switch (action) {
+    case "space-issue-new":
+      openDialog({ type: "space-issue-new", spaceId, channelId: id || state.activeSpaceChannelId });
+      return true;
+    case "space-issue-filter": state.issueFilter = id; state.issueSel = ""; paint(); return true;
+    case "space-issue-sort": state.issueSort = id; paint(); return true;
+    case "space-issue-select":
+      state.issueSel = id; state.issueOpen = true; paint();
+      requestAnimationFrame(() => document.querySelector(`#page .sx-irow[data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }));
+      return true;
+    case "space-issue-close": state.issueOpen = false; paint(); return true;
+    case "space-file-mode": {
+      const draft = document.querySelector('#page form.sx-editor textarea[name="content"]');
+      state.resPreview = id === "preview";
+      state.resPreviewText = state.resPreview && draft ? draft.value : null;
+      paint();
+      return true;
+    }
+    case "space-conflicts": {
+      const target = id || spaceId;
+      if (target !== state.activeSpaceId) await openSpace(target);
+      openResources();
+      state.resView = "conflicts";
+      state.resDiff = null;
+      $("notice").hidden = true;
+      paint();
+      await loadConflictList(target);
+      return true;
+    }
+    case "space-conflicts-back": state.resView = ""; state.resDiff = null; paint(); return true;
+    case "space-conflict-diff": openResources(); await openConflictDiff(spaceId, id); return true;
+    case "space-resolve": {
+      const keep = button.dataset.keep === "theirs" ? "theirs" : "mine";
+      const c = state.resConflicts[id] || {};
+      openDialog({ type: "space-resolve", spaceId, relPath: id, keep, ack: false,
+        version: c.remote?.version, updatedBy: c.remote?.updatedBy,
+        nextVersion: c.remote ? (Number(c.remote.version) || 0) + 1 : 0 });
+      return true;
+    }
+    case "confirm-space-resolve": {
+      const d = state.dialog;
+      if (d?.type !== "space-resolve" || d.relPath !== id) return true;
+      const th = state.settings?.language === "th";
+      if (isRulesFile(id) && !d.ack) throw new Error(th ? "ยืนยันก่อนว่าคุณดู diff แล้ว" : "Confirm that you checked the diff first.");
+      const keep = d.keep;
+      button.disabled = true;
+      try {
+        await invoke("desktop.spaceSyncResolve", { spaceId: d.spaceId, relPath: id, keep });
+      } finally {
+        if (button.isConnected) button.disabled = false;
+      }
+      closeModal();
+      markResolved(d.spaceId, id);
+      delete state.resConflicts[id];
+      const left = syncState(state, d.spaceId)?.open || [];
+      if (state.resView === "diff") {
+        if (left.length) await openConflictDiff(d.spaceId, left[0]);
+        else { state.resView = "conflicts"; state.resDiff = null; }
+      }
+      announce(keep === "mine"
+        ? (th ? `อัปโหลด ${id} ขึ้น Space แล้ว` : `Uploaded ${id} to the Space.`)
+        : (th ? `แทนที่ ${id} ด้วยเวอร์ชันใน Space แล้ว` : `Replaced ${id} with the Space's version.`));
+      await loadSpaceDetail(d.spaceId, { keepChannel: true }).catch(() => {});
+      paint();
+      return true;
+    }
+    default: return false;
+  }
+}
+
 async function act(button) {
   const { act: action, id, view } = button.dataset;
   if(workbench.handles(action) && await workbench.action(button))return;
@@ -1695,6 +1824,7 @@ async function act(button) {
     }
     if (action === "select-space-channel") {
       state.spaceSection = "";
+      state.resView = "";
       selectSpaceChannel(id);
       return;
     }
@@ -1720,9 +1850,13 @@ async function act(button) {
     }
     if (action === "select-space-file") {
       state.spaceSelectedFile = id;
+      state.resView = "";
+      state.resPreview = false;
+      state.resSaveError = "";
       paint();
       return;
     }
+    if (await spaceWorkAction(action, id, button)) return;
     if (action === "space-tools") {
       // Space sidebar "Tools & secrets" (R3): today's local credentials live on the resources
       // channel; open it and bring the credentials form into view. Its own page arrives later.
@@ -1742,8 +1876,19 @@ async function act(button) {
       const res = await invoke("desktop.spaceSyncResources", { spaceId: id });
       // Remember what the last sync kept locally, for the conflict dot on share-resources.
       state.spaceConflicts = { ...(state.spaceConflicts || {}), [id]: Array.isArray(res?.conflicts) ? res.conflicts.length : 0 };
+      // R6: keep the whole result for the resources banner and the conflict list.
+      state.spaceSync = { ...state.spaceSync, [id]: {
+        syncedCount: Number(res?.syncedCount) || 0,
+        unchanged: Array.isArray(res?.unchanged) ? res.unchanged : [],
+        conflicts: Array.isArray(res?.conflicts) ? res.conflicts.filter((p) => typeof p === "string") : [],
+        skipped: Array.isArray(res?.skipped) ? res.skipped : [],
+        resolved: [], at: Date.now(),
+      } };
+      state.resConflicts = {};
       const summary = syncSummary(res);
-      announce(summary.text, false, summary.hold ? 12000 : undefined);
+      announce(summary.text, false, summary.hold ? 12000 : undefined,
+        summary.review ? { act: "space-conflicts", id, label: state.settings?.language === "th" ? `ตรวจ ${summary.review} ไฟล์` : `Review ${summary.review === 1 ? "1 file" : summary.review + " files"}` } : undefined);
+      if (state.activeSpaceId === id) paint();
       return;
     }
     if (action === "so-step") {
@@ -1827,7 +1972,7 @@ async function act(button) {
           autoBrief: d.autoBrief !== false,
         });
         if (res?.workspaceId) {
-          await invoke("project.installSkill", { workspaceId: res.workspaceId }).catch(() => {});
+          await invoke("board.installSkill", { workspaceId: res.workspaceId }).catch(() => {});
         }
         closeModal();
         await refresh();
@@ -2028,6 +2173,19 @@ document.addEventListener("change", (e) => {
     state.dialog.autoBrief = el.checked;
     return;
   }
+  if (el.dataset.change === "space-issue-priority") {
+    locked("space-issue-" + el.dataset.issue, el, async () => {
+      await invoke("desktop.spaceIssueUpdate", { spaceId: el.dataset.space, issueId: el.dataset.issue, priority: el.value });
+      await loadSpaceDetail(el.dataset.space, { keepChannel: true });
+      announce(state.settings?.language === "th" ? "อัปเดตความสำคัญของ Issue แล้ว" : "Issue priority updated.");
+    });
+    return;
+  }
+  if (el.dataset.change === "space-resolve-ack" && state.dialog?.type === "space-resolve") {
+    state.dialog.ack = el.checked;
+    paintDialog();
+    return;
+  }
   if (el.dataset.change === "space-issue-status") {
     locked("space-issue-" + el.dataset.issue, el, async () => {
       await invoke("desktop.spaceIssueUpdate", { spaceId: el.dataset.space, issueId: el.dataset.issue, status: el.value });
@@ -2176,19 +2334,33 @@ document.addEventListener("submit", (e) => {
           author: state.settings?.userName || "You",
         });
         form.reset();
+        drafts.delete("space-issue-title");
+        drafts.delete("space-issue-body");
+        if (sourceDialog?.type === "space-issue-new") closeModal();
         await loadSpaceDetail(spaceId, { keepChannel: true });
         announce("Issue reported.");
         return;
       }
       if (mode === "space-file-new") {
         const spaceId = form.dataset.space;
-        const relPath = data.relPath;
-        await invoke("desktop.spaceFileSave", {
-          spaceId,
-          relPath,
-          content: `# ${relPath}\n\n`,
-          updatedBy: state.settings?.userName || "You",
-        });
+        // R6: the form offers only docs/, rules/ and share-resources/ plus a name.
+        const name = String(data.name || "").replace(/^\/+/, "");
+        const relPath = data.relPath || (data.folder && name ? `${data.folder}/${name}` : "");
+        state.resNewFolder = data.folder || "";
+        state.resNewError = "";
+        try {
+          await invoke("desktop.spaceFileSave", {
+            spaceId,
+            relPath,
+            content: `# ${relPath}\n\n`,
+            updatedBy: state.settings?.userName || "You",
+          });
+        } catch (err) {
+          state.resNewError = detailError(err);
+          paint();
+          throw err;
+        }
+        drafts.delete("space-file-new-name");
         form.reset();
         state.spaceSelectedFile = relPath;
         await loadSpaceDetail(spaceId, { keepChannel: true });
@@ -2197,12 +2369,23 @@ document.addEventListener("submit", (e) => {
       }
       if (mode === "space-file-save") {
         const spaceId = form.dataset.space;
-        await invoke("desktop.spaceFileSave", {
-          spaceId,
-          relPath: data.relPath,
-          content: fields.get("content") || "",
-          updatedBy: state.settings?.userName || "You",
-        });
+        state.resSaveError = "";
+        try {
+          await invoke("desktop.spaceFileSave", {
+            spaceId,
+            relPath: data.relPath,
+            content: fields.get("content") || "",
+            updatedBy: state.settings?.userName || "You",
+          });
+        } catch (err) {
+          state.resSaveError = detailError(err);
+          paint();
+          throw err;
+        }
+        drafts.delete(`space-file:${spaceId}:${data.relPath}`);
+        state.resPreviewText = null;
+        // Saving from this device marks the file as synced (H1), so it is no longer a conflict.
+        markResolved(spaceId, data.relPath);
         await loadSpaceDetail(spaceId, { keepChannel: true });
         announce(`Saved & synced ${data.relPath}.`);
         return;
@@ -2517,7 +2700,10 @@ document.addEventListener("submit", (e) => {
 });
 // R8: Needs you selection / tabs, A / D keys, session tabs and the Home / Sessions "…" menus.
 installNeeds({ state, paint: () => paint() });
+// R7: Members drawer in the shell's right slot for joined Space #channels.
+membersUi = installMembers({ state, paint: () => paint(), invoke, patch });
 // R5: board drag and drop (pointer events), keyboard move, Move to… menu and undo live in board.js.
+installSpaceWork();
 installBoard({
   state,
   paint: () => paint(),

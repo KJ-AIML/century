@@ -63,7 +63,7 @@ const views = [
   // Since the R1 shell the rails stay visible at 840 px, so these shots cover every size.
   { name: "focus-server-pill", kind: "space", view: space("c-issues"), keepFocus: true, steps: [{ focus: ".server-pill.is-active" }] },
   { name: "focus-channel", kind: "space", view: space("c-issues"), keepFocus: true, steps: [{ focus: ".space-ch-btn" }] },
-  { name: "focus-input", kind: "space", view: space("c-issues"), keepFocus: true, steps: [{ focus: "#page input, #page textarea" }] },
+  { name: "focus-input", kind: "space", view: space("c-res"), keepFocus: true, steps: [{ focus: "#page .sx-newfile input[name=\"name\"]" }] },
   // R1 shell: every Local view inside the new grid, reached the way a user would.
   { name: "local-task", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '.rail [data-act="task"][data-id="t2"]' }, { wait: "#sheet[open]" }] },
   { name: "local-overview", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#nav [data-view="overview"]' }, { wait: 'body[data-screen="overview"]' }] },
@@ -102,11 +102,13 @@ const views = [
     ["space-nav-tools", '#space-rail [data-act="space-tools"]', '#space-rail [data-act="space-tools"].current'],
     ["space-nav-needs-you", '#space-rail [data-act="needs-you"]', 'body[data-screen="inbox"]'],
     ["space-menu", "#space-rail .sb-menu > summary", "#space-rail .sb-menu[open]"],
-    ["space-devices", "#space-rail .sb-devices > summary", "#space-rail .sb-devices[open]"],
     ["space-add-channel", '#space-rail .sb-head-actions [data-act="open-space-add-channel"]', "#modal[open]"],
   ].map(([name, click, wait]) => ({ name, kind: "space", widths: [1360, 840], view: space("c-board"), steps: [{ click }, { wait }] })),
+  // R7 Members drawer: opened from the #general header (or the sidebar / ⌘⇧M), every state.
+  ...membersViews(),
   // R5 board: one component for Local and Space; drag between columns, keyboard move, undo, states.
   ...boardViews(),
+  ...spaceWorkViews(),
   // R9 terminal: the Terminal view and the in-task panel, with a fake PTY (fixtures.mjs TERM_OUT).
   ...terminalViews(),
   // R10 Insights (Quotas / Costs / Tokens, quota chip + popover) and Settings pages.
@@ -137,6 +139,27 @@ const views = [
     ].map(([name, view, steps, keepFocus, widths]) => ({ name, kind: view.view === "space" ? "space" : "local", view, steps, keepFocus: Boolean(keepFocus), ...(widths ? { widths } : {}) }));
   })(),
 ];
+
+function membersViews() {
+  const open = [{ wait: "#sheet[open] .conv-head [data-act=members-toggle]" }, { click: '#sheet .conv-acts [data-act="members-toggle"]' }];
+  const ready = '#drawer-slot:not([hidden]) .mb[data-state="ready"]';
+  const m = (name, steps, extra = {}) => ({ name, kind: "space", view: space("c-general"), steps, ...extra });
+  return [
+    m("members", [...open, { wait: ready }]),
+    m("members-loading", [...open, { wait: '#drawer-slot .mb[data-state="loading"]' }], { membersMode: "hang" }),
+    m("members-error", [...open, { wait: ready }, { click: '#drawer-slot [data-act="members-refresh"]' }, { wait: '#drawer-slot .mb[data-state="stale"] .mb-banner[data-tone="danger"]' }], { membersMode: "fail-after" }),
+    m("members-error-first", [...open, { wait: '#drawer-slot .mb[data-state="error"]' }], { membersMode: "fail", widths: [1360, 840] }),
+    m("members-old-relay", [...open, { wait: '#drawer-slot .mb-banner[data-tone="info"]' }], { membersMode: "fallback", widths: [1360, 840] }),
+    m("members-windows", [...open, { wait: ready }], { membersMode: "win" }),
+    // From the sidebar "At the table" (on the board channel: the row opens #general with the drawer).
+    { name: "members-from-sidebar", kind: "space", widths: [1360, 840], view: space("c-board"), steps: [{ click: '#space-rail .sb-row[data-act="open-members"]' }, { wait: ready }] },
+    // Keyboard: Ctrl Shift M opens with focus on the drawer title; Esc closes and returns focus to the header button.
+    m("members-keyboard", [{ wait: "#sheet[open] .conv-head" }, { focus: "#message" }, { press: "Ctrl+Shift+M" }, { wait: "#members-title:focus" }, { wait: ready }], { keepFocus: true, widths: [1360] }),
+    m("members-esc", [...open, { wait: ready }, { focus: '#drawer-slot [data-act="members-mention"]' }, { press: "Escape" }, { wait: "#drawer-slot[hidden]" }, { wait: '#sheet [data-act="members-toggle"][aria-expanded="false"]:focus' }], { keepFocus: true, widths: [1360] }),
+    // Agent row click: @Name goes into the composer.
+    m("members-mention", [...open, { wait: ready }, { click: '#drawer-slot [data-act="members-mention"][data-name="Molt"]' }, { wait: "#message:focus" }], { keepFocus: true, widths: [1360] }),
+  ];
+}
 
 function terminalViews() {
   const local = { view: "desk", workspaceId: "ws1" };
@@ -215,6 +238,43 @@ function homeViews() {
     r("sessions-worktree", [...sess, { click: '#page [data-act="session-tab"][data-id="worktree"]' }, { wait: '#page .ss-panel[data-tab="worktree"] .worktree-panel' }], two),
     r("sessions-menu", [...sess, { click: "#page .ss-menu > summary" }, { wait: "#page .ss-menu[open]" }], two),
     r("sessions-in-app", [...sess, { click: '#page .ss-row[data-id="s4"]' }, { wait: '#page .ss-row.is-on[data-id="s4"]' }, { wait: "#page .model-config select" }], two),
+  ];
+}
+
+// R6: issues list / detail / New issue, resources editor, sync conflicts (list, diff, confirm, errors).
+function spaceWorkViews() {
+  const iss = (name, steps, extra = {}) => ({ name, kind: "space", view: space("c-issues"), steps: [{ wait: "#page .sx-issues" }, ...steps], ...extra });
+  const res = (name, steps, extra = {}) => ({ name, kind: "space", view: space("c-res"), resMode: "r6", steps: [{ wait: "#page .sx-resources" }, ...steps], ...extra });
+  const sync = [{ click: '#page .sx-head [data-act="space-sync-resources"]' }, { wait: "#page .sx-banner" }];
+  const list = [...sync, { click: '#page .sx-banner [data-act="space-conflicts"]' }, { wait: "#page .sx-ccard.is-rules .sx-ccard-text :is(.mono, .sx-counts)" }];
+  const diff = (path) => [...list, { click: `#page .sx-ccard [data-act="space-conflict-diff"][data-id="${path}"]` }, { wait: "#page .sx-diff" }];
+  const two = { widths: [1360, 840] };
+  return [
+    iss("space-issues-all", [{ click: '#page [data-act="space-issue-filter"][data-id="all"]' }, { wait: '#page [data-act="space-issue-filter"][data-id="all"][aria-pressed="true"]' }], two),
+    iss("space-issues-select", [{ click: '#page .sx-irow[data-id="i2"]' }, { wait: '#page .sx-irow.is-selected[data-id="i2"]' }], { widths: [1360, 840], keepFocus: true }),
+    iss("space-issues-fixed", [{ click: '#page [data-act="space-issue-filter"][data-id="fixed"]' }, { click: '#page .sx-irow[data-id="i3"]' }, { wait: '#page .sx-irow.is-selected' }], { widths: [1360] }),
+    iss("space-issue-new", [{ click: '#page [data-act="space-issue-new"]' }, { wait: '#modal[open] form[data-form="space-issue-create"]' }, { type: "Members drawer keeps polling while hidden" }], two),
+    res("space-res-editor", [], { widths: [1360, 1040, 840] }),
+    res("space-res-preview", [{ click: '#page [data-act="space-file-mode"][data-id="preview"]' }, { wait: "#page .sx-preview" }], { widths: [1360] }),
+    res("space-res-synced", sync, { widths: [1360, 1040, 840] }),
+    res("space-res-sync-notice", [...sync, { wait: '#notice:not([hidden]) .notice-act' }], { widths: [1360] }),
+    res("space-res-conflicts", list, { widths: [1360, 1040, 840] }),
+    res("space-res-diff", diff("rules/AGENTS.md"), { widths: [1360, 1040, 840] }),
+    res("space-res-diff-plain", diff("share-resources/prompts/review.md"), two),
+    res("space-res-resolve-rules", [...diff("rules/AGENTS.md"), { click: '#page .sx-diff-foot [data-keep="mine"]' }, { wait: "#modal[open] .sx-ack" }], two),
+    res("space-res-resolve-rules-ack", [...diff("rules/AGENTS.md"), { click: '#page .sx-diff-foot [data-keep="theirs"]' }, { wait: "#modal[open] .sx-ack" }, { click: "#modal .sx-ack input" }, { wait: '#modal [data-act="confirm-space-resolve"]:not([disabled])' }], { widths: [1360] }),
+    res("space-res-resolve-theirs", [...list, { click: '#page .sx-ccard [data-keep="theirs"][data-id="share-resources/prompts/review.md"]' }, { wait: '#modal[open] [data-dialog="space-resolve"]' }], { widths: [1360] }),
+    res("space-res-resolved", [...list, { click: '#page .sx-ccard [data-keep="theirs"][data-id="share-resources/prompts/review.md"]' }, { wait: '#modal[open] [data-dialog="space-resolve"]' }, { click: '#modal [data-act="confirm-space-resolve"]' }, { wait: '#page .sx-ccards:not(:has(.sx-ccard:nth-child(2)))' }], { widths: [1360] }),
+    res("space-res-resolve-error", [...list, { click: '#page .sx-ccard [data-keep="mine"][data-id="share-resources/prompts/review.md"]' }, { wait: '#modal[open] [data-dialog="space-resolve"]' }, { click: '#modal [data-act="confirm-space-resolve"]' }, { wait: "#modal-error:not([hidden])" }], { widths: [1360], resMode: "resolve-fail" }),
+    res("space-res-diff-error", [...sync, { click: '#page .sx-banner [data-act="space-conflicts"]' }, { wait: "#page .sx-ccard .sx-error-inline" }, { click: '#page .sx-ccard [data-act="space-conflict-diff"]' }, { wait: "#page .sx-diff-state.is-error" }], { widths: [1360], resMode: "conflict-fail" }),
+    res("space-res-save-error", [{ click: '#page .sx-editor [type="submit"]' }, { wait: "#page .sx-editor-error" }], { widths: [1360], resMode: "save-fail" }),
+    // Thai mode (Settings > Language): issues, resources editor, conflict list, diff + rules confirm, Space board.
+    iss("space-issues-th", [], { widths: [1360, 840], lang: "th" }),
+    res("space-res-th", sync, { widths: [1360], lang: "th" }),
+    res("space-res-conflicts-th", list, { widths: [1360], lang: "th" }),
+    res("space-res-resolve-rules-th", [...diff("rules/AGENTS.md"), { click: '#page .sx-diff-foot [data-keep="mine"]' }, { wait: "#modal[open] .sx-ack" }], { widths: [1360], lang: "th" }),
+    { name: "space-board-th", kind: "space", widths: [1360], view: space("c-board"), lang: "th", steps: [{ wait: "#page .bd" }] },
+    res("space-res-new-error", [{ focus: '#page .sx-newfile input[name="name"]' }, { type: "notes.md" }, { click: '#page .sx-newfile [type="submit"]' }, { wait: "#page .sx-newfile .sx-error" }], { widths: [1360], resMode: "save-fail" }),
   ];
 }
 
