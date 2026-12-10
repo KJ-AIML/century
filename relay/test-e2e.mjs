@@ -666,6 +666,51 @@ async function main() {
       (err) => err.status === 404 && err.message === "Channel not found.",
     );
 
+    // 12. Channel member removal: DELETE .../members/:sessionId (relay secret + caller deviceId).
+    const memberPath = (id) => `${membersPath}/${id}`;
+    const removeMember = (id, deviceId, extra = {}) =>
+      bridge.run({
+        op: "relay-api",
+        binding: { url: relayBaseUrl, ca: caPem, secret, method: "DELETE", path: memberPath(id), body: { deviceId }, ...extra },
+      });
+    // Another device's live agent is never removed remotely.
+    await assert.rejects(
+      removeMember(win.sessionId, macPeer.identity.deviceId),
+      (err) => err.status === 409 && /online on another device/.test(err.message),
+    );
+    await assert.rejects(removeMember(win.sessionId, macPeer.identity.deviceId, { secret: "wrong-secret" }), (err) => err.status === 403);
+    await assert.rejects(removeMember("not-a-uuid", macPeer.identity.deviceId), (err) => err.status === 400);
+    await assert.rejects(
+      bridge.run({
+        op: "relay-api",
+        binding: { url: relayBaseUrl, ca: caPem, secret, method: "DELETE", path: `/v1/spaces/${spaceId}/channels/${randomUUID()}/members/${win.sessionId}`, body: { deviceId: macPeer.identity.deviceId } },
+      }),
+      (err) => err.status === 404,
+    );
+    // The agent's own device takes it out (leaving the channel); a repeat is a no-op.
+    assert.deepEqual(await removeMember(win.sessionId, winPeer.identity.deviceId), { ok: true, removed: true });
+    assert.deepEqual(await removeMember(win.sessionId, winPeer.identity.deviceId), { ok: true, removed: false });
+    const afterLeave = await bridge.run({
+      op: "relay-api",
+      binding: { url: relayBaseUrl, ca: caPem, secret, method: "GET", path: membersPath },
+    });
+    assert.ok(
+      !afterLeave.devices.some((d) => d.agents.some((a) => a.id === win.sessionId && a.inChannel)),
+      "a removed agent is no longer listed in the channel",
+    );
+    // Its room card access is gone too: the old token no longer works.
+    await assert.rejects(
+      bridge.run({ op: "enroll", binding: { ...winPeer.identity, invite: channelInvite(winTok.token) } }),
+      (err) => err.status === 403,
+    );
+
+    // 13. A Space created with an empty description (the desktop form) gets the default.
+    const blank = await bridge.run({
+      op: "relay-api",
+      binding: { url: relayBaseUrl, ca: caPem, secret, method: "POST", path: "/v1/spaces", body: { name: "Blank Desc", description: "" } },
+    });
+    assert.equal(blank.space.description, "Cross-device AI agent Space with standardized workspace starter kit.");
+
     console.log("PASS Cloudflare Workers + Durable Objects (CenturyRoom + SpaceHub) E2E sync, spaces, channels, files, issues, board, members & revocation");
   } catch (err) {
     console.error("Wrangler logs:\n" + wranglerLogs);

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   agentState, seenAgo, shortPath, membersModel, membersContext, membersDrawer, createPoller,
-  platformLabel, thisDeviceLabel, POLL_MS,
+  platformLabel, thisDeviceLabel, POLL_MS, canRemove, MEMBER_LIVE_MS, memberRemoveDialog,
 } from "../ui/members.js";
 import { drawer } from "../ui/views.js";
 import { renderSpaceSidebar } from "../ui/spaces.js";
@@ -214,3 +214,43 @@ html = renderSpaceSidebar({ spaceDetail: { ...detail, localChannels: [] }, setti
 assert.doesNotMatch(html, /open-members/);
 
 console.log("members-drawer: ok");
+
+// ---------- follow-up 4: "Remove from channel" for stale members of other devices ----------
+{
+  assert.equal(MEMBER_LIVE_MS, 45_000, "same window as the relay's removal guard");
+  const dev = (extra = {}) => ({ isThisDevice: false, online: false, ...extra });
+  const ag = (extra = {}) => ({ id: "g1", inChannel: true, lastSeen: now - 60_000, ...extra });
+  assert.equal(canRemove(ag(), dev(), now, "relay"), true);
+  assert.equal(canRemove(ag({ lastSeen: now - 10_000 }), dev({ online: true }), now, "relay"), false, "live agent");
+  assert.equal(canRemove(ag(), dev({ isThisDevice: true }), now, "relay"), false, "this device's own agents");
+  assert.equal(canRemove(ag({ inChannel: false }), dev(), now, "relay"), false, "not in the channel");
+  assert.equal(canRemove(ag({ id: "" }), dev(), now, "relay"), false, "no id");
+  assert.equal(canRemove(ag(), dev(), now, "fallback"), false, "an old relay cannot remove members");
+
+  // The mock's Old Laptop (Pi, last seen yesterday) gets the button; nothing live does.
+  const drawerHtml = membersDrawer({ data: mock, error: "", loading: false, okAt: now }, ctx, now + 10_000);
+  const removes = [...drawerHtml.matchAll(/data-act="member-remove"[^>]*data-name="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(removes, ["Pi"]);
+  assert.match(drawerHtml, /aria-label="Remove Pi from #general"/);
+  assert.match(drawerHtml, /data-act="members-mention" data-name="Pi"/, "the row still mentions on click");
+  const thai = membersDrawer({ data: mock, error: "", loading: false, okAt: now }, ctx, now + 10_000, { th: true });
+  assert.match(thai, /aria-label="นำ Pi ออกจาก #general"/);
+  const evilData = { ...mock, devices: [{ ...mock.devices[3], deviceName: "<b>x</b>", agents: [{ ...mock.devices[3].agents[0], name: "<img src=x>" }] }] };
+  const evilHtml = membersDrawer({ data: evilData, error: "", okAt: now }, ctx, now);
+  assert.ok(!evilHtml.includes("<img src=x>") && !evilHtml.includes("<b>x</b>"), "relay values are escaped");
+
+  // Confirm dialog: names the agent, device and channel; Cancel + a danger Remove.
+  const head = (t) => `<h2>${String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;")}</h2>`; // like spaces.js head(): esc()
+  const dialog = { type: "space-member-remove", spaceId: "sp", channelId: "ch", channelName: "general", sessionId: "g1", name: "Codex-MI", device: "KJCTs-MacBook-Air.local", lastSeen: now - 3 * 86_400_000 };
+  let d = memberRemoveDialog({ dialog, settings: {} }, head, now);
+  assert.match(d, /Remove Codex-MI from #general\?/);
+  assert.match(d, /KJCTs-MacBook-Air\.local/);
+  assert.match(d, /3 days ago/);
+  assert.match(d, /data-act="close-modal"/);
+  assert.match(d, /class="button danger" data-act="confirm-member-remove" data-id="g1"/);
+  assert.match(d, /id="modal-error"/);
+  d = memberRemoveDialog({ dialog: { ...dialog, name: "<script>", device: "<i>" }, settings: { language: "th" } }, head, now);
+  assert.ok(!d.includes("<script>") && !d.includes("<i>"));
+  assert.match(d, /นำออก/);
+}
+console.log("PASS members drawer: remove a stale member");
