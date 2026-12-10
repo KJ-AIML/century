@@ -197,6 +197,9 @@ function clipped(value: string, maxLen: number): string {
   return value.length <= maxLen ? value : value.slice(0, maxLen);
 }
 
+/** W3: what a closed (deleted-channel) room answers; the desktop matches the 410 status. */
+const CHANNEL_DELETED = "This channel was deleted. Its room is closed.";
+
 export class CenturyRoom extends DurableObject<RelayEnv> {
   constructor(ctx: DurableObjectState, env: RelayEnv) {
     super(ctx, env);
@@ -247,6 +250,14 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       if (!messageColumns.includes("device_id")) {
         this.ctx.storage.sql.exec("ALTER TABLE messages ADD COLUMN device_id TEXT");
       }
+      // W3: a deleted channel closes its room; members already in it are refused from then on.
+      const metaColumns = this.ctx.storage.sql
+        .exec("PRAGMA table_info(room_meta)")
+        .toArray()
+        .map((row) => String(row.name));
+      if (!metaColumns.includes("closed_at")) {
+        this.ctx.storage.sql.exec("ALTER TABLE room_meta ADD COLUMN closed_at INTEGER");
+      }
     });
   }
 
@@ -277,6 +288,27 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       excerpt: excerptOf(String(row.body)),
       createdAt: Number(row.created_at),
     };
+  }
+
+  /**
+   * W3: the channel was deleted in its Space. The room stops accepting sync from anyone
+   * (410 "This channel was deleted.") and every grant is dropped. Messages stay stored.
+   */
+  async closeRoom(adminTokenHash: string): Promise<RpcResult> {
+    return this.ctx.storage.transactionSync(() => {
+      const meta = this.ctx.storage.sql
+        .exec("SELECT admin_token_hash FROM room_meta WHERE slot = 1")
+        .toArray()[0];
+      if (!meta || String(meta.admin_token_hash) !== adminTokenHash) {
+        return { status: 403, bodyJson: JSON.stringify({ error: "Room admin token invalid." }) };
+      }
+      this.ctx.storage.sql.exec(
+        "UPDATE room_meta SET closed_at = coalesce(closed_at, ?) WHERE slot = 1",
+        Date.now(),
+      );
+      this.ctx.storage.sql.exec("DELETE FROM grants");
+      return { status: 200, bodyJson: JSON.stringify({ ok: true, closed: true }) };
+    });
   }
 
   /** A renamed channel renames its room, so new invitations carry the new name. */
@@ -343,6 +375,9 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
           status: 403,
           bodyJson: JSON.stringify({ error: "Room admin token invalid." }),
         };
+      }
+      if (meta.closed_at) {
+        return { status: 410, bodyJson: JSON.stringify({ error: CHANNEL_DELETED }) };
       }
       for (const tokenHash of tokenHashes) {
         this.ctx.storage.sql.exec(
@@ -468,9 +503,10 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
     const denied = "Group invitation unavailable.";
     const now = Date.now();
     const meta = this.ctx.storage.sql
-      .exec("SELECT room_id FROM room_meta WHERE slot = 1")
+      .exec("SELECT room_id, closed_at FROM room_meta WHERE slot = 1")
       .toArray()[0];
     if (!meta) throw new HttpError(403, denied);
+    if (meta.closed_at) throw new HttpError(410, CHANNEL_DELETED);
     const roomId = String(meta.room_id);
 
     const grant = this.ctx.storage.sql
@@ -932,6 +968,10 @@ export default {
           const res = await hub.getSpace(spaceId);
           return rawJsonResponse(res.bodyJson, res.status);
         }
+        if (!rest && request.method === "PATCH") {
+          const res = await hub.updateSpaceSettings(spaceId, await readRawBody(request));
+          return rawJsonResponse(res.bodyJson, res.status);
+        }
         if (rest === "channels" && request.method === "POST") {
           const raw = await readRawBody(request);
           const res = await hub.createChannel(spaceId, raw);
@@ -961,6 +1001,13 @@ export default {
           const raw = await readRawBody(request);
           if (request.method === "DELETE") {
             const res = await hub.deleteChannel(spaceId, channelId, raw);
+            if (res.status === 200 && res.roomClose) {
+              // W3: close the room so devices already in it stop syncing to a hidden channel.
+              const { roomId, adminToken } = res.roomClose;
+              const closed = await env.CENTURY_ROOM.getByName(roomId).closeRoom(await sha256Hex(adminToken));
+              const body = JSON.parse(res.bodyJson) as Record<string, unknown>;
+              return jsonResponse({ ...body, roomClosed: closed.status === 200 });
+            }
             return rawJsonResponse(res.bodyJson, res.status);
           }
           const res = await hub.updateChannel(spaceId, channelId, raw);

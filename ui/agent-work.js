@@ -64,19 +64,32 @@ export function cardNotes(card) {
   return body.split("\n").slice(1).join("\n").trim();
 }
 
-/** Names that count as "me": this device and its own agents (lowercased). */
+/**
+ * Who counts as "me": this device and its own agents. A Set of lowercased names (the fallback
+ * for rows without an id) with `.ids`: this device's id and its agents' session ids (W3).
+ */
 export function mineSet(s, detail) {
   const out = new Set();
+  out.ids = new Set();
   const info = s?.awAgents?.[detail?.space?.id]?.data;
   if (info?.thisDevice) out.add(String(info.thisDevice).toLowerCase());
-  for (const a of info?.agents || []) if (a.isThisDevice && a.name) out.add(String(a.name).toLowerCase());
+  if (info?.thisDeviceId) out.ids.add(String(info.thisDeviceId));
+  for (const a of info?.agents || []) {
+    if (!a.isThisDevice) continue;
+    if (a.name) out.add(String(a.name).toLowerCase());
+    if (a.id) out.ids.add(String(a.id));
+  }
   const ws = detail?.local?.workspaceId;
   for (const x of s?.data?.sessions || []) {
-    if (ws && x.workspaceId === ws && x.name && !x.roomPeer) out.add(String(x.name).toLowerCase());
+    if (!ws || x.workspaceId !== ws || x.roomPeer) continue;
+    if (x.name) out.add(String(x.name).toLowerCase());
+    if (x.id) out.ids.add(String(x.id));
   }
   return out;
 }
 export const isMine = (name, mine) => Boolean(name) && mine.has(String(name).trim().toLowerCase());
+/** An issue or card is mine by its `assigneeId` when it has one, else by the assignee name. */
+export const isMineRow = (row, mine) => (row?.assigneeId ? Boolean(mine.ids?.has(String(row.assigneeId))) : isMine(row?.assignee, mine));
 
 /**
  * Who a picker offers: agents (with provider, device, reachable) and people (device names).
@@ -155,7 +168,7 @@ export function issueMineToggle(s, count) {
 export function mineIssues(s, detail, issues) {
   if (!s.awMine) return issues;
   const mine = mineSet(s, detail);
-  return issues.filter((i) => isMine(i.assignee, mine));
+  return issues.filter((i) => isMineRow(i, mine));
 }
 
 /** The assignee row in the issue detail: current assignee as a button that opens the picker. */
@@ -209,7 +222,7 @@ export function cardAssignee(s, detail, card, mark) {
 /** Space board cards for the "Mine" filter. */
 export function mineCards(s, detail, cards) {
   const mine = mineSet(s, detail);
-  return cards.filter((c) => isMine(c.assignee, mine));
+  return cards.filter((c) => isMineRow(c, mine));
 }
 
 // ------------------------------------------------------------------ Local board
@@ -231,7 +244,33 @@ export function agentWorkDialog(s) {
   const d = s.dialog;
   if (d.type === "aw-assign") return assignDialog(s, d);
   if (d.type === "aw-ask") return askDialog(s, d);
+  if (d.type === "aw-space-settings") return spaceSettingsDialog(s);
   return "";
+}
+
+/**
+ * W3 Space settings: what an open issue does when its linked card reaches Done (any device,
+ * the app or an agent's century-board). Relays without `spaceSettings` show it read only.
+ */
+export function spaceSettingsDialog(s) {
+  setLang(s);
+  const d = s.dialog || {};
+  const detail = s.spaceDetail?.space?.id === d.spaceId ? s.spaceDetail : null;
+  const supported = Number(detail?.spaceSettings) >= 1;
+  const value = detail?.space?.settings?.doneIssue === "close" ? "close" : "ask";
+  const off = supported ? "" : " disabled";
+  const opt = (id, title, sub) =>
+    `<label class="aw-opt"><input type="radio" name="doneIssue" value="${id}"${value === id ? " checked" : ""}${off}><span class="aw-opt-t"><strong>${title}</strong><small>${sub}</small></span></label>`;
+  return `<div class="modal-inner aw-dialog" data-dialog="aw-space-settings">${head(T("Space settings", "ตั้งค่า Space"))}` +
+    `<p class="form-hint aw-subject">${esc(detail?.space?.name || "")}</p>` +
+    `<form class="form-grid" data-form="aw-space-settings" data-space="${esc(d.spaceId || "")}">` +
+    `<fieldset class="aw-pick"><legend>${T("When a linked card reaches Done", "เมื่อการ์ดที่ลิงก์กับ Issue ไปถึงเสร็จแล้ว")}</legend>` +
+    opt("ask", T("Ask the owner to close the issue", "ให้เจ้าของเป็นคนปิด Issue"), T("The issue stays open and offers Close. Agents are told the owner closes it.", "Issue ยังเปิดอยู่และมีปุ่มปิดให้ agent จะได้รู้ว่าเจ้าของเป็นคนปิด")) +
+    opt("close", T("Close the issue automatically", "ปิด Issue อัตโนมัติ"), T("Moving the card to Done closes the issue as fixed, from the app or an agent's century-board.", "ย้ายการ์ดไปเสร็จแล้วจะปิด Issue ว่าแก้แล้ว ทั้งจากแอปและจาก century-board ของ agent")) +
+    `</fieldset>` +
+    (supported ? "" : `<p class="field-note">${T("This Cloud Relay does not support Space settings yet. Update the relay to change this.", "Cloud Relay นี้ยังไม่รองรับการตั้งค่า Space อัปเดต relay ก่อนจึงจะเปลี่ยนได้")}</p>`) +
+    `<div class="modal-foot"><button type="button" class="button" data-act="close-modal">${T("Cancel", "ยกเลิก")}</button><button type="submit" class="button primary"${off}>${T("Save", "บันทึก")}</button></div>` +
+    `</form>${errorSlot}</div>`;
 }
 
 function assignDialog(s, d) {
@@ -241,7 +280,8 @@ function assignDialog(s, d) {
   if (!row) return `<div class="modal-inner aw-dialog" data-dialog="aw-assign">${head(T("Assign", "มอบหมาย"))}<p class="form-hint">${T("This item is no longer in the Space.", "รายการนี้ไม่อยู่ใน Space แล้ว")}</p>${errorSlot}</div>`;
   const { agents, people, thisDevice, loaded } = pickerChoices(s, detail);
   const current = String(row.assignee || "").toLowerCase();
-  const pick = d.pick ?? (agents.find((a) => a.name.toLowerCase() === current) ? `agent:${agents.find((a) => a.name.toLowerCase() === current).id || agents.find((a) => a.name.toLowerCase() === current).name}` : current ? `name:${row.assignee}` : "");
+  const held = (row.assigneeId && agents.find((a) => a.id === row.assigneeId)) || (current && agents.find((a) => a.name.toLowerCase() === current));
+  const pick = d.pick ?? (held ? `agent:${held.id || held.name}` : current ? `name:${row.assignee}` : "");
   const card = isIssue ? issueCard(detail, row) : null;
   const radio = (value, body, extra = "") =>
     `<label class="aw-opt${extra}"><input type="radio" name="who" value="${esc(value)}"${pick === value ? " checked" : ""}>${body}</label>`;
@@ -411,6 +451,10 @@ export function installAgentWork(app) {
       case "aw-ask":
         app.openDialog({ type: "aw-ask", id, tab: "new" });
         return;
+      case "aw-space-settings":
+        el.closest("details")?.removeAttribute("open");
+        app.openDialog({ type: "aw-space-settings", spaceId: id || spaceId });
+        return;
       case "aw-ask-tab": {
         const d = state.dialog;
         if (d?.type !== "aw-ask") return;
@@ -431,8 +475,11 @@ export function installAgentWork(app) {
     const { agents } = pickerChoices(state, detail);
     const agent = value.startsWith("agent:") ? agents.find((a) => (a.id || a.name) === value.slice(6)) : null;
     const name = agent ? agent.name : value.startsWith("name:") ? value.slice(5) : "";
+    // W3: who it is beside the name (agent session id, or this device's id for its person).
+    const info = state.awAgents[spaceId]?.data;
+    const assigneeId = agent?.id || (name && info?.thisDeviceId && name === info.thisDevice ? info.thisDeviceId : "");
     if (form.dataset.kind === "card") {
-      await app.invoke("desktop.spaceBoardUpdate", { spaceId, cardId: form.dataset.id, assignee: name });
+      await app.invoke("desktop.spaceBoardUpdate", { spaceId, cardId: form.dataset.id, assignee: name, assigneeId });
       app.closeModal();
       app.announce(name ? t(`Assigned the card to ${name}.`, `มอบการ์ดให้ ${name} แล้ว`) : t("The card is unassigned.", "การ์ดนี้ไม่มีผู้รับผิดชอบแล้ว"));
       await app.loadSpace(spaceId);
@@ -443,13 +490,24 @@ export function installAgentWork(app) {
       throw new Error(t(`${agent.name} is not in a channel this device has joined, so the brief cannot reach it. Untick "Send the issue as a brief" to only assign it.`,
         `${agent.name} ไม่ได้อยู่ในห้องที่เครื่องนี้เข้าร่วม จึงส่ง brief ไม่ถึง เอาเครื่องหมายออกจาก "ส่ง Issue เป็น brief" เพื่อมอบหมายอย่างเดียว`));
     }
-    const payload = { spaceId, issueId: form.dataset.id, assignee: name, card: Boolean(data.card) || Boolean(issueCard(detail, (detail.issues || []).find((i) => i.id === form.dataset.id))) };
+    const payload = { spaceId, issueId: form.dataset.id, assignee: name, assigneeId, card: Boolean(data.card) || Boolean(issueCard(detail, (detail.issues || []).find((i) => i.id === form.dataset.id))) };
     if (brief) payload.agentId = agent.id;
     const res = await app.invoke("desktop.spaceIssueAssign", payload);
     app.closeModal();
     app.announce(brief
       ? t(`Sent issue #${res?.issue?.number ?? ""} to ${name} in #${res?.delivered?.channel || "general"}.`, `ส่ง Issue #${res?.issue?.number ?? ""} ให้ ${name} ใน #${res?.delivered?.channel || "general"} แล้ว`)
       : name ? t(`Assigned to ${name}.`, `มอบหมายให้ ${name} แล้ว`) : t("The issue is unassigned.", "Issue นี้ไม่มีผู้รับผิดชอบแล้ว"));
+    await app.loadSpace(spaceId);
+  }
+
+  async function submitSettings(form) {
+    const spaceId = form.dataset.space || state.activeSpaceId;
+    const doneIssue = new FormData(form).get("doneIssue") === "close" ? "close" : "ask";
+    await app.invoke("desktop.spaceSettingsUpdate", { spaceId, doneIssue });
+    app.closeModal();
+    app.announce(doneIssue === "close"
+      ? t("Saved. A card moved to Done now closes its issue.", "บันทึกแล้ว ย้ายการ์ดไปเสร็จแล้วจะปิด Issue ให้")
+      : t("Saved. The owner closes issues when their card is done.", "บันทึกแล้ว เจ้าของเป็นคนปิด Issue เมื่อการ์ดเสร็จ"));
     await app.loadSpace(spaceId);
   }
 
@@ -490,13 +548,13 @@ export function installAgentWork(app) {
   document.addEventListener("submit", (e) => {
     const form = e.target;
     const mode = form?.dataset?.form;
-    if (mode !== "aw-assign" && mode !== "aw-ask") return;
+    if (mode !== "aw-assign" && mode !== "aw-ask" && mode !== "aw-space-settings") return;
     e.preventDefault();
     e.stopPropagation();
     const submit = form.querySelector("button[type=submit]");
     if (submit?.disabled) return;
     if (submit) submit.disabled = true;
-    (mode === "aw-assign" ? submitAssign(form) : submitAsk(form))
+    (mode === "aw-assign" ? submitAssign(form) : mode === "aw-space-settings" ? submitSettings(form) : submitAsk(form))
       .catch(modalError)
       .finally(() => { if (submit?.isConnected) submit.disabled = false; });
   }, true);

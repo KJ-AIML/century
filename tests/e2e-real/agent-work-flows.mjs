@@ -48,12 +48,15 @@ export function agentWorkFlows({ relay, A, B }) {
       const res = await A.invoke("desktop.spaceIssueAssign", { spaceId: s.spaceId, issueId: s.issue.id, agentId: s.agentB, assignee: "Claude-B", card: true });
       assert.equal(res.delivered.channel, "general");
       assert.equal(res.issue.assignee, "Claude-B");
+      assert.equal(res.issue.assigneeId, s.agentB, "W3: the agent's session id beside its name");
       assert.equal(res.issue.status, "in_progress");
       assert.equal(res.card.issueId, s.issue.id);
       s.card = res.card.id;
       const onB = await detail(B);
       assert.equal(onB.issues.find((i) => i.id === s.issue.id).cardId, s.card, "B sees the issue linked to its card");
       assert.equal(onB.boardCards.find((c) => c.id === s.card).stage, "in_progress");
+      assert.equal(onB.issues.find((i) => i.id === s.issue.id).assigneeId, s.agentB);
+      assert.equal(onB.boardCards.find((c) => c.id === s.card).assigneeId, s.agentB);
       const brief = await waitFor("the brief in Claude-B's inbox", async () =>
         agent(B, relay, s.agentB, ["inbox"]).find((m) => m.body.startsWith(`@Claude-B Issue #${s.issue.number} is yours`)));
       assert.equal(brief.recipientId, s.agentB);
@@ -91,6 +94,30 @@ export function agentWorkFlows({ relay, A, B }) {
       assert.equal(issue.cardId, card.id);
       assert.equal(issue.status, "in_progress");
       assert.ok(!["fixed", "closed"].includes(issue.status) && card.stage === "done", "closable");
+    }],
+
+    ["agent work: with the Space set to close automatically, B's agent moving the card to done closes the issue (W3)", async () => {
+      const issues = (await detail(A)).channels.find((c) => c.kind === "issues");
+      assert.deepEqual((await detail(B)).space.settings, { doneIssue: "ask" }, "default: ask the owner");
+      await A.invoke("desktop.spaceSettingsUpdate", { spaceId: s.spaceId, doneIssue: "close" });
+      assert.deepEqual((await detail(B)).space.settings, { doneIssue: "close" }, "a Space setting, seen on every device");
+      try {
+        const created = await A.invoke("desktop.spaceIssueCreate", { spaceId: s.spaceId, channelId: issues.id, title: "Closes itself", body: "", priority: "low", assignee: "", author: "KJ" });
+        const issue = created.issue || created;
+        const claimed = agent(B, relay, s.agentB, ["issue-claim", String(issue.number)]);
+        assert.equal(claimed.issue.assigneeId, s.agentB);
+        const moved = agent(B, relay, s.agentB, ["issue-move", String(issue.number), "done"]);
+        assert.equal(moved.closedAutomatically, true);
+        assert.equal(moved.issue.status, "fixed");
+        const onA = (await detail(A)).issues.find((i) => i.id === issue.id);
+        assert.equal(onA.status, "fixed");
+        // "yours" is by id: B's agent sees it; A's own Claude-A does not.
+        const mine = agent(B, relay, s.agentB, ["issues", "--all"]).issues.find((i) => i.id === issue.id);
+        assert.equal(mine.yours, true);
+      } finally {
+        await A.invoke("desktop.spaceSettingsUpdate", { spaceId: s.spaceId, doneIssue: "ask" });
+      }
+      await assert.rejects(A.invoke("desktop.spaceSettingsUpdate", { spaceId: s.spaceId, doneIssue: "delete" }), /ask or close/);
     }],
 
     ["agent work: Start work on A links one card; a second start returns it", async () => {
@@ -171,6 +198,19 @@ export function agentWorkUi({ A, B, relay, ev, click, until, openChannel }) {
         agent(B, relay, agentB, ["inbox"]).find((m) => m.body.startsWith(`@Claude-B Issue #${issue.number} is yours`)));
       await click(`#page .aw-work [data-act="aw-open-card"]`);
       await until("board with the From issue chip", `[...document.querySelectorAll('#page .aw-chip')].some((c) => c.innerText.includes("From issue #${issue.number}"))`);
+    }],
+    ["agent work: Space settings from the Space menu switch done cards to close issues; B sees it (W3)", async () => {
+      const spaceId = await spaceOf(A);
+      await click(`.server-pill[data-act="select-space"][data-id="${spaceId}"]`);
+      await until("the Space menu", `!!document.querySelector('#space-rail .sb-menu summary')`);
+      await click(`#space-rail .sb-menu summary`);
+      await click(`#space-rail [data-act="aw-space-settings"]`);
+      await until("the settings dialog", `!!document.querySelector('#modal form[data-form="aw-space-settings"] input[value="ask"]:checked')`);
+      await ev(`document.querySelector('#modal input[name="doneIssue"][value="close"]').click()`);
+      await ev(`document.querySelector('#modal form[data-form="aw-space-settings"]').requestSubmit()`);
+      await waitFor("close on B", async () => (await B.invoke("desktop.spaceDetail", { spaceId })).space.settings?.doneIssue === "close");
+      await until("the dialog closed", `!document.getElementById("modal").open`);
+      await A.invoke("desktop.spaceSettingsUpdate", { spaceId, doneIssue: "ask" });
     }],
   ].map(([name, run]) => ({ name, run }));
 }

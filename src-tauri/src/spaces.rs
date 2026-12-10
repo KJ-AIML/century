@@ -26,7 +26,8 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
         "desktop.spaceSecretSet" => team.store().team("space-secret-set", p),
         "desktop.spaceHeartbeat" => heartbeat(team, p),
         // Issue -> work (space_work.rs): Start work, Assign to agent, the agent picker.
-        "desktop.spaceIssueStart" | "desktop.spaceIssueAssign" | "desktop.spaceAgents" => {
+        "desktop.spaceIssueStart" | "desktop.spaceIssueAssign" | "desktop.spaceAgents"
+        | "desktop.spaceSettingsUpdate" => {
             crate::space_work::dispatch(team, op, p)
         }
         "desktop.spaceChannelUpdate"
@@ -130,6 +131,7 @@ fn create_space(team: &Team, p: &Value) -> Result<Value, String> {
 fn space_detail(team: &Team, p: &Value) -> Result<Value, String> {
     let space_id = req_id(p, "spaceId")?;
     let mut remote = team.relay_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
+    crate::space_channels::close_deleted(team, space_id, &remote);
     let local = team
         .store()
         .team("space-local-get", &json!({"spaceId": space_id}))?;
@@ -218,11 +220,20 @@ fn board_create(team: &Team, p: &Value) -> Result<Value, String> {
 fn board_update(team: &Team, p: &Value) -> Result<Value, String> {
     let space_id = req_id(p, "spaceId")?;
     let card_id = req_id(p, "cardId")?;
-    team.relay_api(
+    let mut res = team.relay_api(
         "PATCH",
         &format!("/v1/spaces/{space_id}/board/{card_id}"),
         Some(p),
-    )
+    )?;
+    // W3: a Space set to "close" closes the open issue of a card moved to done.
+    if p["stage"] == "done" {
+        let relay = |method: &str, path: &str, body: Option<&Value>| team.relay_api(method, path, body);
+        let cx = crate::space_work::Ctx { store: team.store(), relay: &relay };
+        if let Ok(Some(closed)) = crate::space_work::close_issue_on_done(&cx, space_id, card_id) {
+            res["closedIssue"] = closed;
+        }
+    }
+    Ok(res)
 }
 
 /// Delete a Space card. The answer lists the issues that were on it (`unlinkedIssues`): the

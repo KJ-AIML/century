@@ -111,8 +111,16 @@ fn execute(args: Vec<String>) -> Result<(), String> {
             _ => return Err(HELP.into()),
         },
         "task-delete" => store.apply("task.delete", json!({"taskId": one_id()?}))?,
-        "thread" => store.apply("task.thread", json!({"taskId": one_id()?}))?,
-        "context" => store.apply("task.context", json!({"taskId": one_id()?}))?,
+        // W3: Space channel edits and deletes (the relay overlay) as people see them.
+        "thread" => {
+            century_app::space_channels::refresh_message_overlay(&db, one_id()?);
+            let rows = store.apply("task.thread", json!({"taskId": one_id()?}))?;
+            store.team("space-message-overlay", &json!({"rows": rows}))?
+        }
+        "context" => {
+            century_app::space_channels::refresh_message_overlay(&db, one_id()?);
+            store.apply("task.context", json!({"taskId": one_id()?}))?
+        }
         "members" => store.apply("task.members", json!({"taskId": one_id()?}))?,
         "steps" | "step-add" | "step-done" | "files" => card_action(&store, op, &args[1..])?,
         "joined" => {
@@ -316,7 +324,8 @@ fn read_inbox(store: &Store, args: &[String], wait: bool) -> Result<Value, Strin
         let rows = store.apply("session.inbox", request.clone())?;
         let remaining = timeout.saturating_sub(started.elapsed());
         if !wait || remaining.is_zero() || rows.as_array().is_some_and(|r| !r.is_empty()) {
-            return Ok(rows);
+            // W3: Space channel edits and deletes this device has seen.
+            return store.team("space-message-overlay", &json!({"rows": rows}));
         }
         std::thread::sleep(remaining.min(Duration::from_millis(350)));
     }

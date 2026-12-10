@@ -29,7 +29,14 @@ impl FakeHub {
             "devices": [],
         });
         if work {
+            // A current relay: issue work links and (W3) assignee ids.
             detail["issueWork"] = json!(1);
+            detail["assigneeIds"] = json!(1);
+            for key in ["issues", "boardCards"] {
+                for row in detail[key].as_array_mut().unwrap() {
+                    row["assigneeId"] = json!("");
+                }
+            }
         } else {
             for row in detail["issues"].as_array_mut().unwrap() {
                 row.as_object_mut().unwrap().remove("cardId");
@@ -65,6 +72,7 @@ impl FakeHub {
                 let mut card = json!({"id": id, "title": body["title"], "body": body["body"], "stage": body["stage"],
                     "assignee": body["assignee"], "channelId": body["channelId"]});
                 if self.work {
+                    card["assigneeId"] = json!(body["assigneeId"].as_str().unwrap_or_default());
                     card["issueId"] = json!(issue_id);
                     for i in d["issues"].as_array_mut().unwrap() {
                         if i["id"] == issue_id.as_str() {
@@ -359,4 +367,117 @@ fn issues_on_card_finds_every_link_form() {
     assert_eq!(issues_on_card(&detail, "y"), vec![json!({"id": "i2", "number": 2})]);
     assert_eq!(issues_on_card(&detail, "z"), vec![json!({"id": "i3", "number": 3})]);
     assert!(issues_on_card(&detail, "nope").is_empty());
+}
+
+/// W3: assignees carry an id (agent session id, person device id) so "Mine" and `yours` do
+/// not match a same-named agent on another device. Rows without an id fall back to the name.
+#[test]
+fn assignees_are_stored_and_matched_by_id_with_a_name_fallback() {
+    let hub = FakeHub::new(true);
+    let dev = device();
+    with(&hub, &dev, |cx| {
+        assign(cx, &json!({"spaceId": "sp1", "issueId": "i1", "agentId": dev.agent, "assignee": "Claude-B"}))
+    })
+    .unwrap();
+    assert_eq!(hub.issue("i1")["assigneeId"], dev.agent.as_str());
+    let card = hub.cards().into_iter().find(|c| c["issueId"] == "i1").unwrap();
+    assert_eq!(card["assigneeId"], dev.agent.as_str());
+
+    // A person with a device id; then a plain name, which clears the id.
+    with(&hub, &dev, |cx| assign(cx, &json!({"spaceId": "sp1", "issueId": "i1", "assignee": "KJ-MBP", "assigneeId": "dev-1"}))).unwrap();
+    assert_eq!(hub.issue("i1")["assigneeId"], "dev-1");
+    assert_eq!(hub.cards().into_iter().find(|c| c["issueId"] == "i1").unwrap()["assigneeId"], "dev-1");
+    with(&hub, &dev, |cx| assign(cx, &json!({"spaceId": "sp1", "issueId": "i1", "assignee": "KJ"}))).unwrap();
+    assert_eq!(hub.issue("i1")["assigneeId"], "");
+
+    // The CLI: a same-named agent elsewhere is not "yours"; an id-less (old) row matches by name.
+    let me = Some(dev.agent.as_str());
+    hub.call("PATCH", "/v1/spaces/sp1/issues/i1", Some(&json!({"assignee": "Claude-B", "assigneeId": "someone-else"}))).unwrap();
+    let list = with(&hub, &dev, |cx| agent_op(cx, "issues", &[], me)).unwrap();
+    assert_eq!(list["issues"][0]["yours"], false, "same name, other agent");
+    hub.call("PATCH", "/v1/spaces/sp1/issues/i1", Some(&json!({"assigneeId": ""}))).unwrap();
+    let list = with(&hub, &dev, |cx| agent_op(cx, "issues", &[], me)).unwrap();
+    assert_eq!(list["issues"][0]["yours"], true, "old rows: the name");
+    let claimed = with(&hub, &dev, |cx| agent_op(cx, "issue-claim", &args(&["1"]), me)).unwrap();
+    assert_eq!(claimed["issue"]["assigneeId"], dev.agent.as_str());
+    assert_eq!(hub.issue("i1")["assigneeId"], dev.agent.as_str());
+    assert_eq!(hub.cards().into_iter().find(|c| c["issueId"] == "i1").unwrap()["assigneeId"], dev.agent.as_str());
+    let list = with(&hub, &dev, |cx| agent_op(cx, "issues", &[], me)).unwrap();
+    assert_eq!(list["issues"][0]["yours"], true);
+}
+
+/// W3 (Thor's question): a Space setting decides what a done card does to its open issue.
+/// Default "ask" leaves it to the owner; "close" closes it as fixed when an agent moves the
+/// card to done through the CLI.
+#[test]
+fn a_done_card_closes_its_issue_only_when_the_space_says_so() {
+    for (setting, closes) in [(None, false), (Some("ask"), false), (Some("close"), true)] {
+        let hub = FakeHub::new(true);
+        if let Some(value) = setting {
+            hub.detail.borrow_mut()["space"]["settings"] = json!({"doneIssue": value});
+        }
+        let dev = device();
+        let me = Some(dev.agent.as_str());
+        with(&hub, &dev, |cx| agent_op(cx, "issue-claim", &args(&["1"]), me)).unwrap();
+        let moved = with(&hub, &dev, |cx| agent_op(cx, "issue-move", &args(&["1", "done"]), me)).unwrap();
+        assert_eq!(moved["issue"]["card"]["stage"], "done");
+        if closes {
+            assert_eq!(hub.issue("i1")["status"], "fixed", "{setting:?}");
+            assert_eq!(moved["issue"]["status"], "fixed");
+            assert_eq!(moved["issue"]["closable"], false);
+            assert_eq!(moved["closedAutomatically"], true);
+            assert!(moved["next"].as_str().unwrap().contains("closed automatically"));
+        } else {
+            assert_eq!(hub.issue("i1")["status"], "in_progress", "{setting:?}");
+            assert_eq!(moved["issue"]["closable"], true);
+            assert!(moved.get("closedAutomatically").is_none());
+        }
+        // Moving to review never closes.
+        let hub2 = FakeHub::new(true);
+        hub2.detail.borrow_mut()["space"]["settings"] = json!({"doneIssue": "close"});
+        with(&hub2, &dev, |cx| agent_op(cx, "issue-claim", &args(&["1"]), me)).unwrap();
+        with(&hub2, &dev, |cx| agent_op(cx, "issue-move", &args(&["1", "review"]), me)).unwrap();
+        assert_eq!(hub2.issue("i1")["status"], "in_progress");
+    }
+    // The brief tells the agent what happens at done.
+    let issue = json!({"number": 3, "title": "T", "priority": "low", "body": ""});
+    assert!(brief("A", &issue, None, "S", "ask").contains("the owner closes the issue"));
+    assert!(brief("A", &issue, None, "S", "close").contains("closes automatically"));
+}
+
+#[test]
+fn space_settings_go_to_the_relay_and_an_old_relay_says_update() {
+    let hub = FakeHub::new(true);
+    let dev = device();
+    let sent = RefCell::new(Vec::new());
+    let relay = |m: &str, p: &str, b: Option<&Value>| {
+        sent.borrow_mut().push((m.to_owned(), p.to_owned(), b.cloned()));
+        Ok(json!({"ok": true, "settings": {"doneIssue": "close"}}))
+    };
+    let cx = Ctx { store: &dev.store, relay: &relay };
+    settings_update(&cx, &json!({"spaceId": "sp1", "doneIssue": "close"})).unwrap();
+    assert_eq!(sent.borrow()[0], ("PATCH".to_owned(), "/v1/spaces/sp1".to_owned(), Some(json!({"settings": {"doneIssue": "close"}}))));
+    assert!(settings_update(&cx, &json!({"spaceId": "sp1", "doneIssue": "delete"})).is_err());
+    // The FakeHub has no PATCH /v1/spaces/:id route: the catch-all 404 of an older relay.
+    let err = with(&hub, &dev, |cx| settings_update(cx, &json!({"spaceId": "sp1", "doneIssue": "ask"}))).unwrap_err();
+    assert!(err.contains("Update the relay"), "{err}");
+}
+
+#[test]
+fn a_card_moved_to_done_in_the_app_follows_the_space_setting_too() {
+    for (setting, closes) in [("ask", false), ("close", true)] {
+        let hub = FakeHub::new(true);
+        hub.detail.borrow_mut()["space"]["settings"] = json!({"doneIssue": setting});
+        let dev = device();
+        let started = with(&hub, &dev, |cx| start_work(cx, &json!({"spaceId": "sp1", "issueId": "i1"}))).unwrap();
+        let card_id = started["card"]["id"].as_str().unwrap().to_owned();
+        // Not done yet: nothing closes.
+        assert!(with(&hub, &dev, |cx| close_issue_on_done(cx, "sp1", &card_id)).unwrap().is_none());
+        hub.call("PATCH", &format!("/v1/spaces/sp1/board/{card_id}"), Some(&json!({"stage": "done"}))).unwrap();
+        let closed = with(&hub, &dev, |cx| close_issue_on_done(cx, "sp1", &card_id)).unwrap();
+        assert_eq!(closed.is_some(), closes, "{setting}");
+        assert_eq!(hub.issue("i1")["status"], if closes { "fixed" } else { "in_progress" });
+        // A card with no issue closes nothing.
+        assert!(with(&hub, &dev, |cx| close_issue_on_done(cx, "sp1", "b0")).unwrap().is_none());
+    }
 }

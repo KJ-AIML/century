@@ -163,6 +163,7 @@ impl Store {
         task_admin::initialize(&tx)?;
         read_marks::initialize(&tx)?;
         search::initialize(&tx)?;
+        space_channels::initialize(&tx)?;
         tx.commit()?;
         db.pragma_update(None, "foreign_keys", true)?;
         Ok(Self {
@@ -773,10 +774,12 @@ fn context(db: &Connection, id: &str) -> Result<String> {
         field(&task, "goal")
     );
     // Keep decisions and evidence available after newer conversation pushes them off the overview.
-    let rows = query(db,MESSAGES,"WHERE seq IN (
+    let mut rows = query(db,MESSAGES,"WHERE seq IN (
         SELECT seq FROM (SELECT seq,kind,ROW_NUMBER() OVER (PARTITION BY kind ORDER BY seq DESC) AS rank
         FROM messages WHERE task_id=?1) WHERE rank<=CASE WHEN kind IN ('note','handoff') THEN 2 ELSE 5 END)
         ORDER BY seq",[id])?;
+    // W3: Space channel edits and deletes (the relay overlay) as people see them.
+    space_channels::overlay(db, &mut rows)?;
     if !rows.is_empty() {
         out.push_str("\nConversation and evidence\n");
     }

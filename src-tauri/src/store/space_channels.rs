@@ -20,6 +20,16 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             required(p, "taskId", 160)?,
             required(p, "sessionId", 160)?,
         ),
+        "space-channel-closed" => closed(db, p),
+        "space-message-meta-import" => meta_import(db, p),
+        "space-message-meta-cursor" => meta_cursor(db, required(p, "taskId", 160)?),
+        "space-message-overlay" => {
+            let mut rows = p["rows"].clone();
+            if let Value::Array(list) = &mut rows {
+                overlay(db, list)?;
+            }
+            Ok(rows)
+        }
         "space-rebind" => rebind(
             db,
             required(p, "spaceId", 160)?,
@@ -78,6 +88,144 @@ fn unlink(db: &Connection, task: &str, session: &str) -> Result<Value> {
         params![task, session],
     )?;
     Ok(json!({"unlinked": n > 0}))
+}
+
+/// W3: the relay's message overlay (edit / delete, see relay `channel_message_meta`), kept per
+/// message so agents reading through `century-board` see what people see in the app.
+pub(super) fn initialize(db: &Connection) -> Result<()> {
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS local_message_meta (
+           message_id TEXT PRIMARY KEY,
+           space_id TEXT NOT NULL,
+           channel_id TEXT NOT NULL,
+           body TEXT,
+           edited_at INTEGER,
+           deleted_at INTEGER,
+           rev INTEGER NOT NULL DEFAULT 0
+         );
+         CREATE INDEX IF NOT EXISTS local_message_meta_channel ON local_message_meta(space_id, channel_id, rev);",
+    )?;
+    Ok(())
+}
+
+/// Rows of `GET .../channels/:c/messages` (or one edit / delete / pin answer). Pin-only rows
+/// carry no text and change nothing an agent reads, but they still move the cursor.
+fn meta_import(db: &Connection, p: &Value) -> Result<Value> {
+    let space = required(p, "spaceId", 160)?;
+    let channel = required(p, "channelId", 160)?;
+    let mut saved = 0;
+    for row in p["meta"].as_array().into_iter().flatten().take(2000) {
+        let Some(message) = row["messageId"].as_str().filter(|id| !id.is_empty() && id.len() <= 160) else {
+            continue;
+        };
+        saved += db.execute(
+            "INSERT INTO local_message_meta(message_id,space_id,channel_id,body,edited_at,deleted_at,rev)
+             VALUES(?1,?2,?3,?4,?5,?6,?7)
+             ON CONFLICT(message_id) DO UPDATE SET body=excluded.body, edited_at=excluded.edited_at,
+               deleted_at=excluded.deleted_at, rev=max(rev, excluded.rev)
+             WHERE excluded.rev >= local_message_meta.rev",
+            params![
+                message,
+                space,
+                channel,
+                row["body"].as_str(),
+                row["editedAt"].as_i64(),
+                row["deletedAt"].as_i64(),
+                row["rev"].as_i64().unwrap_or(0)
+            ],
+        )?;
+    }
+    Ok(json!({"saved": saved}))
+}
+
+/// The Space channel of a card and the last overlay revision seen for it, or null.
+fn meta_cursor(db: &Connection, task: &str) -> Result<Value> {
+    let bound = channel_of_task(db, task)?;
+    if bound.is_null() {
+        return Ok(Value::Null);
+    }
+    let rev: i64 = db.query_row(
+        "SELECT coalesce(max(rev),0) FROM local_message_meta WHERE space_id=?1 AND channel_id=?2",
+        params![field(&bound, "spaceId"), field(&bound, "channelId")],
+        |r| r.get(0),
+    )?;
+    Ok(json!({"spaceId": bound["spaceId"], "channelId": bound["channelId"], "rev": rev}))
+}
+
+/// Message rows (`id`, `body`) as people see them: edited text (`edited: true`), or
+/// "[deleted]" (`deleted: true`).
+pub(super) fn overlay(db: &Connection, rows: &mut [Value]) -> Result<()> {
+    let mut stmt = db.prepare_cached(
+        "SELECT body, deleted_at FROM local_message_meta WHERE message_id=?1
+         AND (deleted_at IS NOT NULL OR body IS NOT NULL)",
+    )?;
+    for row in rows.iter_mut() {
+        let Some(id) = row["id"].as_str().map(str::to_owned) else { continue };
+        let found = stmt
+            .query_row([&id], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<i64>>(1)?)))
+            .optional()?;
+        match found {
+            Some((_, Some(_))) => {
+                row["body"] = json!("[deleted]");
+                row["deleted"] = json!(true);
+            }
+            Some((Some(body), None)) => {
+                row["body"] = json!(body);
+                row["edited"] = json!(true);
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// W3: a Space channel was deleted. Its local card stops syncing (room links dropped), loses
+/// the channel binding and is archived (`task.archive`); its conversation stays.
+///
+/// - `{taskId}`: the room answered 410 "channel deleted" to a sync of this card;
+/// - `{spaceId, channelId}`: this device deleted the channel;
+/// - `{spaceId, liveChannelIds}`: a Space detail; bound channels it no longer lists are
+///   closed (another device deleted them, also on a relay that keeps the room open).
+///   An empty list closes nothing.
+fn closed(db: &Connection, p: &Value) -> Result<Value> {
+    let tasks: Vec<String> = if let Some(task) = optional(p, "taskId", 160)? {
+        vec![task.to_owned()]
+    } else {
+        let space = required(p, "spaceId", 160)?;
+        if let Some(channel) = optional(p, "channelId", 160)? {
+            db.prepare("SELECT local_task_id FROM local_space_channels WHERE space_id=?1 AND channel_id=?2")?
+                .query_map(params![space, channel], |r| r.get(0))?
+                .collect::<std::result::Result<_, _>>()?
+        } else {
+            let live: Vec<&str> = p["liveChannelIds"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            if live.is_empty() {
+                return Ok(json!({"closed": []}));
+            }
+            db.prepare("SELECT channel_id, local_task_id FROM local_space_channels WHERE space_id=?1 ORDER BY channel_id")?
+                .query_map([space], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+                .collect::<std::result::Result<Vec<_>, _>>()?
+                .into_iter()
+                .filter(|(channel, _)| !live.contains(&channel.as_str()))
+                .map(|(_, task)| task)
+                .collect()
+        }
+    };
+    let mut closed = Vec::new();
+    for task in tasks {
+        db.execute("DELETE FROM team_revocations WHERE task_id=?1", [&task])?;
+        db.execute("DELETE FROM team_links WHERE task_id=?1", [&task])?;
+        db.execute("DELETE FROM local_space_channels WHERE local_task_id=?1", [&task])?;
+        if db.prepare("SELECT 1 FROM tasks WHERE id=?1")?.exists([&task])? {
+            super::task_admin::archive(db, &json!({"taskId": task, "archived": true}))?;
+            closed.push(task);
+        }
+    }
+    Ok(json!({"closed": closed}))
 }
 
 /// A mirrored member removed from the channel room leaves the local card at once (the next

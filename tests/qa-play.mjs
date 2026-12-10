@@ -149,4 +149,15 @@ const linkedConfirm = cardDialog({ settings: {}, spaceDetail: { ...cardDetail({ 
 assert.match(linkedConfirm, /Issue #9 is worked on this card\. It goes back to not started/);
 assert.match(appJs, /Issue \$\{freed\} is not started anymore/);
 
+// W3 (O9 renderer hang): the 90 s notification sweep reads up to six Spaces one after another,
+// each bounded by the bridge's 20 s timeout. With a slow or unreachable relay one sweep outlasts
+// the interval, so sweeps stacked up. One sweep at a time now.
+const notifyJs = read("ui/notify.js");
+assert.match(notifyJs, /let pollSpacesBusy = false;/);
+assert.match(notifyJs, /async function pollSpaces\(\) \{\n    if \(pollSpacesBusy \|\|/);
+assert.match(notifyJs, /finally \{\n      pollSpacesBusy = false;/);
+// The members drawer poll (30 s) does the same: one request per channel at a time.
+const membersJs = read("ui/members.js");
+assert.match(membersJs, /if \(m\.inflight === key\) return;/);
+
 console.log("qa play fixes ok");

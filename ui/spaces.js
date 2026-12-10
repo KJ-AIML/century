@@ -154,7 +154,7 @@ export function renderSpaceSidebar(s) {
         <button type="button" role="menuitem" data-act="refresh-space">${icon("refresh", 14)}<span>${esc(th ? "รีเฟรช" : "Refresh")}</span></button>
         <div class="sb-menu-sep" role="separator"></div>
         <button type="button" role="menuitem" disabled>${icon("people", 14)}<span>${esc(th ? "เชิญอุปกรณ์" : "Invite a device")}</span><small>Later</small></button>
-        <button type="button" role="menuitem" disabled>${icon("settings", 14)}<span>${esc(th ? "ตั้งค่า Space" : "Space settings…")}</span><small>Later</small></button>
+        <button type="button" role="menuitem" data-act="aw-space-settings" data-id="${esc(sp.id)}">${icon("settings", 14)}<span>${esc(th ? "ตั้งค่า Space…" : "Space settings…")}</span></button>
       </div>
     </details>`;
   const header = `<div class="sb-head">${menu}<span class="sb-head-actions">${sideIconButton("plus", "open-space-add-channel", th ? "เพิ่มห้อง" : "Add channel")}</span></div>`;

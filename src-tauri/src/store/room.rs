@@ -40,6 +40,8 @@ impl Store {
                 | "space-local-list"
                 | "space-device-info"
                 | "space-channel-roster"
+                | "space-message-meta-cursor"
+                | "space-message-overlay"
         ) {
             TransactionBehavior::Deferred
         } else {
@@ -508,7 +510,10 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
         }
         "team-call" => call(db, p),
         "space-channel-of-task" | "space-channel-task" | "space-channel-unlink"
-        | "space-channel-forget" | "space-rebind" => super::space_channels::op(db, op, p),
+        | "space-channel-forget" | "space-channel-closed" | "space-rebind"
+        | "space-message-meta-import" | "space-message-meta-cursor" | "space-message-overlay" => {
+            super::space_channels::op(db, op, p)
+        }
         _ => Err("Unknown team operation.".into()),
     }
 }
