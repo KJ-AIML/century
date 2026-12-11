@@ -18,6 +18,7 @@ import { attentionItems } from "./portfolio.js";
 import { needsCount } from "./shell.js";
 import { taskMuted, mutedMap } from "./unread.js";
 import { createGate, LEGACY_SPACES_MS, WATCH_LIMIT } from "./sync-watch.js";
+import { mergeSpaceSummary } from "./space-admin.js";
 
 export { NOTIFY_KEY, NOTIFY_TYPES, readNotifyPrefs, saveNotifyPrefs, inQuietHours, notificationsPanel } from "./notify-prefs.js";
 
@@ -73,8 +74,22 @@ export function detectEvents(prev, next, { names = ["You"], th = false, muted = 
   for (const [key, ev] of needsEvents(next, th)) if (!before.has(key)) events.push(ev);
   const lastSeq = Math.max(0, ...(prev.messages || []).map((m) => Number(m.seq) || 0));
   const tasks = new Map((next.tasks || []).map((t) => [t.id, t]));
+  const byId = new Map((next.messages || []).map((m) => [m.id, m]));
   for (const m of next.messages || []) {
-    if (!(Number(m.seq) > lastSeq) || !byOther(m) || !mentionsMe(m.body, names)) continue;
+    if (!(Number(m.seq) > lastSeq) || !byOther(m)) continue;
+    // Blind user 2 #4: an answer to something you asked (an agent's "Done: ..." under the brief
+    // you sent it) tells you, like a mention does.
+    const parent = m.replyTo ? byId.get(m.replyTo) : null;
+    if (parent && !parent.sessionId && isMine(parent.author, names) && !mentionsMe(m.body, names)) {
+      events.push({
+        type: "mention", key: "reply:" + m.id,
+        title: T(`${m.author || "Someone"} replied to you`, `${m.author || "มีคน"} ตอบคุณ`),
+        body: `${tasks.get(m.taskId)?.title || T("a conversation", "บทสนทนา")}: ${clip(m.body)}`,
+        target: { type: "task", taskId: m.taskId, messageId: m.id },
+      });
+      continue;
+    }
+    if (!mentionsMe(m.body, names)) continue;
     const where = tasks.get(m.taskId)?.title || T("a conversation", "บทสนทนา");
     events.push({
       type: "mention", key: "mention:" + m.id,
@@ -149,7 +164,7 @@ export function coalesce(events, th = false) {
   const sorted = [...events].sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type));
   const count = (type) => events.filter((e) => e.type === type).length;
   const words = {
-    needs: (n) => T(`${n} need you`, `ต้องการคุณ ${n}`), mention: (n) => T(`${n} ${n === 1 ? "mention" : "mentions"}`, `กล่าวถึงคุณ ${n}`),
+    needs: (n) => T(`${n} need you`, `รอคุณอยู่ ${n}`), mention: (n) => T(`${n} ${n === 1 ? "mention" : "mentions"}`, `กล่าวถึงคุณ ${n}`),
     assigned: (n) => T(`${n} assigned`, `มอบหมาย ${n}`), conflict: (n) => T(`${n} sync ${n === 1 ? "conflict" : "conflicts"}`, `ซิงก์ขัดกัน ${n}`),
     turn: (n) => T(`${n} finished ${n === 1 ? "turn" : "turns"}`, `ทำงานเสร็จ ${n} รอบ`),
   };
@@ -305,6 +320,9 @@ export function installNotify(app) {
           const detail = await app.invoke("desktop.spaceDetail", { spaceId: sp.id });
           spacesGate.mark(sync, sp.id, sp.id);
           if (detail?.space) checkSpace(detail);
+          // Blind user 2 (#9): a sidebar Space's rail tile follows the same read (no extra request).
+          const merged = mergeSpaceSummary(state.spacesList || [], detail);
+          if (merged !== state.spacesList) { state.spacesList = merged; app.paint?.(); }
         } catch { spacesGate.fail(sp.id); }
       }
     } finally {
@@ -370,7 +388,7 @@ export function installNotify(app) {
       try {
         const res = await app.invoke("desktop.notify", {
           kind: "test", title: T("Notifications are on", "การแจ้งเตือนเปิดอยู่"),
-          body: T("This is how Century tells you when agents need you.", "Century จะแจ้งแบบนี้เมื่อเอเจนต์ต้องการคุณ"),
+          body: T("This is how Century tells you when agents need you.", "Century จะแจ้งแบบนี้เมื่อเอเจนต์รอให้คุณตอบหรืออนุมัติ"),
           sound: p.sound, target: { type: "needs" },
         });
         app.announce(res?.limited ? T("Too many notifications this minute. Try again shortly.", "แจ้งเตือนบ่อยเกินไปในนาทีนี้ ลองใหม่อีกครั้ง")

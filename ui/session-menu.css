@@ -469,9 +469,11 @@
   height: 7px;
   margin-inline-start: 6px;
   border-radius: 999px;
-  background: var(--accent);
+  /* Item 14 / blind user 2 #16: new terminal output is information, not an error. The brand
+     red-orange next to "Running" / "Ready" read as a failure. */
+  background: var(--info);
   vertical-align: middle;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 24%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--info) 24%, transparent);
 }
 .rail-peer.has-attention .rail-peer-caption { color: var(--amber); font-weight: 540; }
 

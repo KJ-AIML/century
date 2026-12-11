@@ -191,3 +191,25 @@
 #modal .chan-dialog .chan-manage-row .icon-button { width: 28px; height: 28px; min-height: 0; padding: 0; }
 #modal .chan-dialog .chan-manage-row .icon-button:disabled { opacity: .35; }
 #modal .chan-dialog .chan-up .glyph { transform: rotate(180deg); }
+/* Move to channel… (blind user 2): the target list. */
+#modal .chan-dialog .chan-move-more { margin: 0; color: var(--fg-muted); font-size: 12px; }
+#modal .chan-dialog .chan-move-list { display: grid; gap: 1px; margin: 0; padding: 0; border: 0; max-height: 280px; overflow-y: auto; }
+#modal .chan-dialog .chan-move-list legend { padding: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--fg-soft); }
+#modal .chan-dialog .chan-move-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  color: var(--fg-default);
+  cursor: pointer;
+}
+#modal .chan-dialog .chan-move-row:hover { background: var(--bg-hover); }
+#modal .chan-dialog .chan-move-row:has(input:checked) { background: var(--accent-soft); }
+#modal .chan-dialog .chan-move-row input { flex: none; width: auto; min-height: 0; margin: 0; accent-color: var(--accent); }
+#modal .chan-dialog .chan-move-row > svg { flex: none; color: var(--fg-icon); }
+#modal .chan-dialog .chan-move-row > .mono { flex: 1 1 auto; min-width: 6ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#modal .chan-dialog .chan-move-row > small { flex: 0 1 auto; max-width: 55%; color: var(--fg-muted); font-size: 12px; text-align: end; overflow-wrap: anywhere; }
+#modal .chan-dialog .chan-move-row.is-disabled { color: var(--fg-muted); cursor: default; }
+#modal .chan-dialog .chan-move-row.is-disabled:hover { background: none; }

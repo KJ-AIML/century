@@ -110,7 +110,7 @@ try {
   });
 
   await step("agent: the agent setup started (Century's terminal, scripted agent) answers an @mention", async () => {
-    must("mac", "click", "Post to task #general");
+    must("mac", "click", "Post to #general");
     must("mac", "type", `@${agent} please check the build`);
     must("mac", "click", "Post");
     await until("the agent's answer in #general", () => /On it: please check the build/.test(must("mac", "see")), 40_000);

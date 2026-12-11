@@ -572,3 +572,4 @@
 @media (prefers-reduced-motion: reduce) {
   #page :is(.hm, .ny, .ss) * { transition: none; }
 }
+#page :is(.hm, .ss) .sb-presence[data-presence="ready"] { box-shadow: 0 0 0 2px var(--bg-surface), inset 0 0 0 2px var(--ok-fg); }

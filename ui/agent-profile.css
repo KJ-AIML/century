@@ -1,0 +1,64 @@
+/* Agent profiles: the role badge, the session page card and the Agent profile dialog.
+   Tokens only (tokens/semantic.css). */
+.ap-role {
+  display: inline-flex; align-items: center; max-width: 14em; margin-left: 6px; padding: 0 6px;
+  height: 18px; border-radius: 999px; background: var(--pill-neutral-bg); color: var(--pill-neutral-fg);
+  font-size: 11px; font-weight: 500; line-height: 18px; vertical-align: middle;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none;
+}
+.ss-card-h .ap-role { margin-left: auto; }
+.sb-lbl .ap-role { max-width: 8em; }
+.mb-name .ap-role { margin-left: 4px; }
+.ap-card .ss-card-b { display: grid; gap: 8px; justify-items: start; }
+.ap-card-persona { margin: 0; color: var(--fg-default); font-size: 12.5px; }
+.ap-card-note { margin: 0; color: var(--fg-muted); font-size: 12px; }
+.ap-card .button .glyph { margin-right: 4px; }
+
+.modal:has(.ap-dialog) { width: min(620px, calc(100% - 32px)); }
+.ap-dialog .ap-form { gap: 14px; }
+.ap-dialog .ap-who { display: flex; align-items: center; gap: 10px; }
+.ap-dialog .ap-who small { display: block; color: var(--fg-muted); font-size: 12px; }
+.ap-dialog .ap-sec { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+.ap-dialog .ap-sec h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--fg-default); }
+.ap-dialog .ap-template { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.ap-dialog .ap-template .field { flex: 1 1 220px; margin: 0; }
+.ap-dialog input[type="checkbox"], .ap-dialog input[type="radio"] { width: 16px; height: 16px; min-height: 0; flex: none; margin: 0; padding: 0; }
+.ap-dialog .ap-check-row { display: flex; align-items: flex-start; justify-content: flex-start; gap: 8px; font-size: 12.5px; color: var(--fg-default); text-align: left; }
+.ap-dialog .ap-check-row input { margin-top: 2px; }
+.ap-dialog .ap-check-row span { flex: 1 1 auto; }
+.ap-dialog .ap-servers { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ap-dialog .ap-server {
+  display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--border-subtle); background: var(--bg-surface);
+}
+.ap-dialog .ap-server.is-empty { color: var(--fg-muted); font-size: 12.5px; border-style: dashed; background: transparent; }
+.ap-dialog .ap-server-main { display: grid; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.ap-dialog .ap-server-main small { display: flex; align-items: center; gap: 4px; color: var(--fg-muted); font-size: 11.5px; overflow-wrap: anywhere; }
+.ap-dialog .ap-server-acts { display: flex; gap: 6px; flex: none; }
+.ap-dialog .ap-server-acts .button .glyph, .ap-dialog .ap-add .button .glyph, .ap-dialog .ap-sec > .button .glyph { margin-right: 4px; }
+.ap-dialog .ap-warn { color: var(--warn-fg); }
+.ap-dialog .ap-check[data-ok="true"] { color: var(--ok-fg); }
+.ap-dialog .ap-check[data-ok="false"] { color: var(--danger-fg); }
+.ap-dialog .ap-add { display: grid; gap: 10px; margin: 0; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg-inset); }
+.ap-dialog .ap-add legend { padding: 0 4px; font-size: 12px; font-weight: 600; color: var(--fg-default); }
+.ap-dialog .ap-add-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.ap-dialog .ap-add-row .field, .ap-dialog .ap-add .field { margin: 0; }
+.ap-dialog .ap-envs { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
+.ap-dialog .ap-env { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: center; font-size: 12.5px; }
+.ap-dialog .ap-env label { display: flex; align-items: center; justify-content: flex-start; gap: 6px; min-width: 0; }
+.ap-dialog .ap-env input[type="text"], .ap-dialog .ap-env input:not([type]) { height: var(--h-ctl-sm); min-height: 0; margin: 0; }
+.ap-dialog .ap-add-foot { display: flex; justify-content: flex-end; gap: 8px; }
+.ap-dialog .ap-tools { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.ap-dialog .ap-tools .field-note { grid-column: 1 / -1; margin: 0; }
+.ap-dialog .ap-unsupported, .ap-dialog .ap-apply { display: flex; gap: 6px; align-items: flex-start; }
+.ap-dialog .ap-save-template { padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+.ap-dialog .ap-save-template .field { margin: 0; }
+.sa-facts .ap-fact-pre { white-space: pre-wrap; }
+.sa-facts dd > .ap-role { margin-left: 0; }
+@media (max-width: 560px) {
+  .ap-dialog .ap-add-row, .ap-dialog .ap-tools, .ap-dialog .ap-env { grid-template-columns: minmax(0, 1fr); }
+  .ap-dialog .ap-server { flex-wrap: wrap; }
+}
+.ap-dialog .ap-auth { display: grid; gap: 6px; }
+.ap-dialog .ap-warn-note { display: flex; gap: 6px; align-items: flex-start; color: var(--warn-fg); }
+.ap-billing { display: flex; align-items: center; gap: 4px; }

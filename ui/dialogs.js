@@ -20,6 +20,37 @@ import { renderSpaceDialog } from "./spaces.js";
 import { agentWorkDialog } from "./agent-work.js";
 import { paletteShell } from "./search-palette.js";
 import { taskDeleteDialog } from "./task-menu.js";
+import { agentProfileDialog } from "./agent-profile.js";
+
+/**
+ * Blind user 2 #10: agents of the open Space's other devices that are not in this channel yet
+ * ({name, provider, device}). They are added on their own device; see the members dialog.
+ */
+export function otherDeviceAgents(s, space, joinedIds) {
+  const detail = s.spaceDetail?.space?.id === space?.spaceId ? s.spaceDetail : null;
+  if (!detail) return [];
+  const all = s.data?.sessions || [];
+  const lower = (v) => String(v || "").toLowerCase();
+  const mine = new Set(all.filter((x) => !x.roomPeer).map((x) => lower(x.name)));
+  const inChannel = new Set(all.filter((x) => joinedIds?.has?.(x.id)).map((x) => lower(x.name)));
+  const out = [], seen = new Set();
+  for (const dev of detail.devices || []) {
+    if (dev.isThisDevice || !dev.deviceName) continue;
+    for (const a of dev.agents || []) {
+      const key = lower(a?.name);
+      if (!key || mine.has(key) || inChannel.has(key) || seen.has(key)) continue;
+      seen.add(key);
+      out.push({ name: String(a.name), provider: a.provider || "", device: String(dev.deviceName) });
+    }
+  }
+  return out;
+}
+/** The request "Ask <device> to add it" posts in the channel (plain text, no @, so no agent is woken). */
+export function askDeviceNote(th, { agent, device, channel }) {
+  return th
+    ? `ฝากถึง ${device}: ช่วยเพิ่ม ${agent} เข้าห้อง #${channel} หน่อย บน ${device} เปิด #${channel} กด เพิ่ม (ข้าง "ในห้องนี้") แล้วกด เพิ่ม ข้าง ${agent}`
+    : `Request for ${device}: please add ${agent} to #${channel}. On ${device}, open #${channel}, press Add (next to "In this channel"), then Add next to ${agent}.`;
+}
 
 function title(text) {
   return (
@@ -87,6 +118,7 @@ export function dialogContent(s) {
   if (!d) return "";
   if (typeof d.type === "string" && d.type.startsWith("aw-")) return agentWorkDialog(s);
   if (d.type === "task-delete") return taskDeleteDialog(s);
+  if (d.type === "ap-profile") return agentProfileDialog(s);
   if (typeof d.type === "string" && d.type.startsWith("pa-")) return projectAdminDialog(s);
   if (typeof d.type === "string" && d.type.startsWith("space-")) {
     return renderSpaceDialog(s);
@@ -228,7 +260,7 @@ export function dialogContent(s) {
             opts(locals.map(person => [person.id, person.name+" · "+person.provider]))+'</select>')+
           field(th ? "โค้ดเชิญ (วาง century1:... หรือเว้นว่างเพื่อเลือกไฟล์ .json)" : "Invite code (paste century1:... or leave blank for .json file)",
             '<input name="code" autocomplete="off" spellcheck="false" placeholder="century1:...">')+
-          '<button type="submit" class="button">'+(th ? "เข้าร่วมห้องทีม…" : "Join with invitation…")+'</button></form>' : "") +
+          '<button type="submit" class="button">'+(th ? "เข้าร่วมด้วยโค้ดเชิญ…" : "Join with invitation…")+'</button></form>' : "") +
         (taskLinks.length ? "" :
           '<div class="team-lan-row">' +
             '<span class="team-lan-label">' + esc(th ? "หรือแชร์ในวง LAN:" : "Or local LAN gateway:") + '</span>' +
@@ -251,18 +283,36 @@ export function dialogContent(s) {
         attrs:'data-task="'+esc(task.id)+'" data-joined="true" aria-label="Share '+esc(person.name)+' with every device"'}) : "";
       return `<div class="member-choice" role="listitem" aria-label="${esc(person.name + " · " + detail)}">${avatar(person.provider,"small")}
         <span class="row-text"><strong>${esc(person.name)}</strong><small>${esc(detail)}</small></span>
-        ${share}${btn(isMember ? "Remove" : "Add", "participate", {id:person.id,cls:"button compact",
+        ${share}${btn(isMember ? (th ? "นำออก" : "Remove") : (th ? "เพิ่ม" : "Add"), "participate", {id:person.id,cls:"button compact",
           title:(isMember ? "Remove " : "Add ")+person.name,
           attrs:'data-task="'+esc(task.id)+'" data-joined="'+(!isMember)+'" aria-label="'+
-            (isMember ? 'Remove ' : 'Add ')+esc(person.name)+(isMember ? ' from task' : ' to task')+'"'})}</div>`;
+            (isMember ? 'Remove ' : 'Add ')+esc(person.name)+(isMember ? (space ? ' from this channel' : ' from task') : (space ? ' to this channel' : ' to task'))+'"'})}</div>`;
     }).join("");
+    // Blind user 2 #10: an agent of another device can only be seated from that device (Add runs
+    // the agent's own enrollment there: its folder, its CLI, its relay link), so this dialog lists
+    // those agents with their device and an "Ask <device> to add it" button that posts a short
+    // request in the channel, which the other device's people read. Decided: a request note, not a
+    // remote enrollment, because no device may start or bind another device's agent.
+    const elsewhere = space ? otherDeviceAgents(s, space, joined) : [];
+    const remoteRows = elsewhere.map(a => {
+      const label = th ? `ขอให้ ${a.device} เพิ่ม` : `Ask ${a.device} to add it`;
+      return `<div class="member-choice is-elsewhere" role="listitem" aria-label="${esc(a.name + " · " + (a.provider ? a.provider + " · " : "") + (th ? "บน " : "on ") + a.device)}">${avatar(a.provider || "Codex","small")}
+        <span class="row-text"><strong>${esc(a.name)}</strong><small>${esc([a.provider, (th ? "เพิ่มได้จาก " : "Added from ") + a.device].filter(Boolean).join(" · "))}</small></span>
+        ${d.asked?.[a.name] ? `<span class="member-asked" role="status">${esc(th ? "ส่งคำขอแล้ว" : "Asked")}</span>`
+          : btn(label, "ask-device-add", {id:a.name, cls:"button compact", title:label,
+            attrs:'data-task="'+esc(task.id)+'" data-device="'+esc(a.device)+'" aria-label="'+esc((th ? `ขอให้ ${a.device} เพิ่ม ` : `Ask ${a.device} to add `) + a.name)+'"'})}</div>`;
+    }).join("");
+    const devices = [...new Set(elsewhere.map(a => a.device))];
     const spaceHint = space ? '<p class="form-hint">' + esc(th
-      ? "เพิ่ม = ให้เอเจนต์ของเครื่องนี้เข้าห้องนี้บนทุกเครื่อง เอเจนต์ของเครื่องอื่นเพิ่มจากเครื่องของมันเอง"
-      : "Add puts an agent of this device in this channel on every device. Agents of another device are added there.") + "</p>" : "";
-    return shell(d, title("Task participants") + '<p class="form-hint">'+ esc(task.title) + '</p>' + spaceHint +
-      '<div class="member-choices" role="list" aria-label="'+esc(th ? "ผู้ร่วมงาน" : "People")+'">'+(rows || noItems("No sessions in this workspace"))+'</div>' +
-      (space && remoteActions ? '<details class="team-advanced"><summary>' + esc(th ? "เครื่องมือห้องทีม (ขั้นสูง)" : "Team room tools (advanced)") + "</summary>" + remoteActions + "</details>" : remoteActions) +
-      '<div class="modal-foot">' + btn("Done","close-modal",{cls:"button primary"}) + '</div>');
+      ? "เพิ่ม = ให้เอเจนต์ของเครื่องนี้เข้าห้องนี้บนทุกเครื่อง" + (devices.length ? ` เอเจนต์ของ ${devices.join(", ")} เพิ่มได้จากเครื่องนั้นเท่านั้น: เปิดห้องนี้บนเครื่องนั้นแล้วกด เพิ่ม หรือกด ขอให้…เพิ่ม ด้านล่างเพื่อโพสต์คำขอในห้องนี้` : " เอเจนต์ของเครื่องอื่นเพิ่มจากเครื่องของมันเอง")
+      : "Add puts an agent of this device in this channel on every device." + (devices.length ? ` Agents of ${devices.join(", ")} can only be added on that device: open this channel there and press Add, or press Ask below to post a request here.` : " Agents of another device are added there.")) + "</p>" : "";
+    const elsewhereList = remoteRows ? '<h3 class="member-sub">' + esc(th ? "เอเจนต์บนเครื่องอื่น" : "Agents on other devices") + '</h3><div class="member-choices member-elsewhere" role="list" aria-label="' + esc(th ? "เอเจนต์บนเครื่องอื่น" : "Agents on other devices") + '">' + remoteRows + '</div>' : "";
+    // Blind test 2 #11: on a Space #channel this is the channel's members, not a task's participants.
+    const heading = space ? (th ? "สมาชิกในห้อง" : "Channel members") : (th ? "ผู้ร่วมงานในการ์ด" : "Task participants");
+    return shell(d, title(heading) + '<p class="form-hint">'+ esc(task.title) + '</p>' + spaceHint +
+      '<div class="member-choices" role="list" aria-label="'+esc(th ? "ผู้ร่วมงาน" : "People")+'">'+(rows || noItems(th ? "ยังไม่มี session ในเวิร์กสเปซนี้" : "No sessions in this workspace"))+'</div>' + elsewhereList +
+      (space && remoteActions ? '<details class="team-advanced"><summary>' + esc(th ? "วิธีเข้าร่วมอื่น: relay และโค้ดเชิญ (ขั้นสูง)" : "Other ways to join: relay and invite codes (advanced)") + "</summary>" + remoteActions + "</details>" : remoteActions) +
+      '<div class="modal-foot">' + btn(th ? "เสร็จ" : "Done","close-modal",{cls:"button primary"}) + '</div>');
   }
   if (d.type === "choose-session") {
     const allowed = new Set(realProjects(s.data).map(p=>p.id));
@@ -526,7 +576,9 @@ export function dialogContent(s) {
                 opts(
                   eligible.map((x) => [
                     x.id,
-                    x.name + " · " + (modes[x.mode] || x.mode),
+                    // Plain words for what happens next (blind test 2 #1: "Linked · read-only" meant nothing).
+                    x.name + " · " + (x.roomPeer ? roomDeviceLabel(x.roomPeer)
+                      : x.mode === "managed" ? "gets it as its next turn" : x.mode === "linked" ? "you copy the context" : modes[x.mode] || x.mode),
                   ]),
                 ) +
                 "</select>",

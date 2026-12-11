@@ -72,8 +72,26 @@
 [data-color="sky"] { --sa-tint: var(--brand-sky); }
 [data-color="rose"] { --sa-tint: var(--danger); }
 [data-color="ink"] { --sa-tint: var(--fg-muted); }
-#app-shell > .server-rail .server-pill[data-color] { box-shadow: inset 0 -3px 0 var(--sa-tint); }
-#page .sx .sa-tile[data-color]:not([data-color=""]) { box-shadow: inset 0 -4px 0 var(--sa-tint); }
+/* Blind user 2 (#5): the colour fills the tile (it was a 3 px line under it, and the open
+   Space's accent fill hid even that). The open Space keeps its colour and gets a ring instead. */
+#app-shell > .server-rail .server-pill[data-color],
+#app-shell > .server-rail .server-pill[data-color].is-active,
+#app-shell > .server-rail .server-pill[data-color]:hover {
+  background: var(--sa-tint); border-color: var(--sa-tint); color: var(--on-accent);
+}
+#app-shell > .server-rail .server-pill[data-color].is-active {
+  box-shadow: 0 0 0 2px var(--desk-rail, var(--rail)), 0 0 0 3.5px var(--fg-default);
+}
+#page .sx .sa-tile[data-color]:not([data-color=""]) { background: var(--sa-tint); border-color: var(--sa-tint); color: var(--on-accent); }
+/* Blind user 2 (#6): a Space this device left: dimmed tile, "You left" page, Rejoin. */
+#app-shell > .server-rail .server-pill.is-left { opacity: .5; border-style: dashed; }
+#app-shell > .server-rail .server-pill.is-left:hover,
+#app-shell > .server-rail .server-pill.is-left.is-active { opacity: .85; }
+#page .sa-left-page { display: grid; place-items: start center; padding: 48px 24px; }
+#page .sa-left { max-width: 520px; display: grid; gap: 10px; }
+#page .sa-left h1 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 16px; }
+#page .sa-left .sx-note { margin: 0; color: var(--fg-muted); font-size: 13px; }
+#page .sa-left .button .glyph { margin-right: 4px; }
 
 @media (max-width: 900px) {
   #page .sx-settings .sa-layout { grid-template-columns: minmax(0, 1fr); }

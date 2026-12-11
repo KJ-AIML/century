@@ -240,9 +240,11 @@ export function quotaStrip(state) {
   const sessionLow = accounts.reduce((n, a) => n + a.windows.filter(w => { const left = remaining(w, now); return measured(left) && left <= limit; }).length, 0);
   const liveLow = data.example ? 0 : collectLiveLowQuotas(live, now, limit).alerts.length;
   const lowCount = sessionLow + liveLow;
-  const prefix = data.example ? "Example quotas" : "Quotas";
-  const lowText = lowCount ? count(lowCount, "window") + " at or under " + limit + "%" : "";
-  const summary = [prefix + (lowest ? ": lowest " + lowest.name + " " + pctText(lowest.left) + " left" : ""), lowText].filter(Boolean).join(". ");
+  // The title-bar chip follows the language (blind test 2 #15); the Insights pages are English for now.
+  const th = state.settings?.language === "th";
+  const prefix = th ? (data.example ? "ตัวอย่างโควตา" : "โควตา") : data.example ? "Example quotas" : "Quotas";
+  const lowText = lowCount ? (th ? `${lowCount} ช่วงเวลาเหลือไม่เกิน ${limit}%` : count(lowCount, "window") + " at or under " + limit + "%") : "";
+  const summary = [prefix + (lowest ? (th ? ": ต่ำสุด " + lowest.name + " เหลือ " + pctText(lowest.left) : ": lowest " + lowest.name + " " + pctText(lowest.left) + " left") : ""), lowText].filter(Boolean).join(". ");
   const title = readings.map(r => r.title).join(" | ") + (lowText ? " | " + lowText : "");
   const isLow = lowest && lowest.left <= limit;
   return '<button type="button" id="quota-trigger" class="ix-quota-trigger title-chip'+(isLow ? " is-low" : "")+'" data-act="quota-menu" aria-controls="quota-popover" aria-expanded="'+
@@ -250,7 +252,7 @@ export function quotaStrip(state) {
     (lowest
       ? '<span class="ix-trigger-label">'+esc(lowest.name)+'</span><b class="ix-chip-pct">'+esc(pctText(lowest.left))+'</b>'
       : '<span class="ix-trigger-label">'+esc(prefix)+'</span>')+
-    (lowCount > 1 ? '<small class="ix-chip-more">'+esc(lowCount + " low")+'</small>' : "")+'</button>';
+    (lowCount > 1 ? '<small class="ix-chip-more">'+esc(lowCount + (th ? " ใกล้หมด" : " low"))+'</small>' : "")+'</button>';
 }
 
 function windowRow(name, left, resetLine, limit, opts = {}) {

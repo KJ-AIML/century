@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import {
+  clipHeartbeatAgents,
   forgetHeartbeatAgent,
   MEMBER_LIVE_WINDOW_MS,
   MEMBERS_ONLINE_WINDOW_MS,
@@ -18,7 +19,15 @@ import {
 } from "./channels";
 import { parseSyncRequest, presenceOf, type PresenceDevice } from "./changes";
 import { DONE_ISSUE, doneIssueOf, nextAssigneeId } from "./work";
-import { SPACE_TABLES, deleteConfirmed, parseSpacePatch, spaceColorOf, spaceInitials } from "./spaces";
+import {
+  SPACE_TABLES,
+  defaultBriefPrefix,
+  deleteConfirmed,
+  parseSpacePatch,
+  renameFollowups,
+  spaceColorOf,
+  spaceInitials,
+} from "./spaces";
 
 const BAD_ASSIGNEE_ID = {
   status: 400,
@@ -508,7 +517,7 @@ export class SpaceHub extends DurableObject<Env> {
     const pinnedBrief =
       typeof payload.pinnedBrief === "string" && payload.pinnedBrief.trim()
         ? clipped(payload.pinnedBrief.trim(), 1200)
-        : `Space "${name}" · Workspace layout: ./${wsFolderName}/{repos,docs,rules,share-resources}. Follow rules/AGENTS.md and docs/SETUP.md.`;
+        : `${defaultBriefPrefix(name)}Workspace layout: ./${wsFolderName}/{repos,docs,rules,share-resources}. Follow rules/AGENTS.md and docs/SETUP.md.`;
 
     const spaceId = crypto.randomUUID();
     const now = Date.now();
@@ -824,6 +833,9 @@ export class SpaceHub extends DurableObject<Env> {
         // (the Space carries `color`), and DELETE /v1/spaces/:id {confirm} deletes the Space.
         spaceEdit: 1,
         spaceDelete: 1,
+        // Feature flag: device agents carry the shared agent profile (role, persona summary,
+        // instructions unless private), clipped; the members route has it too.
+        agentProfiles: 1,
       }),
     };
   }
@@ -1615,10 +1627,16 @@ export class SpaceHub extends DurableObject<Env> {
     if ("error" in parsed) return { status: 400, bodyJson: JSON.stringify({ error: parsed.error }) };
     const { patch } = parsed;
     const row = this.ctx.storage.sql
-      .exec("SELECT name, icon FROM spaces WHERE id = ?", spaceId)
+      .exec("SELECT name, icon, pinned_brief FROM spaces WHERE id = ?", spaceId)
       .toArray()[0];
     if (!row) return { status: 404, bodyJson: JSON.stringify({ error: "Space not found." }) };
     const name = patch.name ?? String(row.name);
+    // A rename also moves an initials icon and the default brief (blind user 2, #9).
+    const follow = renameFollowups(
+      { name: String(row.name), icon: String(row.icon), brief: String(row.pinned_brief ?? "") },
+      name,
+      patch.icon !== undefined,
+    );
     const sets: string[] = [];
     const values: Array<string | number> = [];
     const set = (column: string, value: string | number) => {
@@ -1627,6 +1645,8 @@ export class SpaceHub extends DurableObject<Env> {
     };
     if (patch.name !== undefined) set("name", patch.name);
     if (patch.icon !== undefined) set("icon", patch.icon || spaceInitials(name));
+    else if (follow.icon !== undefined) set("icon", follow.icon);
+    if (follow.brief !== undefined) set("pinned_brief", follow.brief);
     if (patch.color !== undefined) set("color", patch.color);
     if (patch.description !== undefined) set("description", patch.description);
     if (patch.doneIssue !== undefined) set("done_issue", patch.doneIssue);
@@ -1962,7 +1982,7 @@ export class SpaceHub extends DurableObject<Env> {
       deviceName,
       platform,
       wsPath,
-      JSON.stringify(agents),
+      JSON.stringify(clipHeartbeatAgents(agents)),
       now,
     );
   }

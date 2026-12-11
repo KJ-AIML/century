@@ -167,7 +167,7 @@ const thread=threadRows(collaboration,shared);
 assert.match(thread,/data-act="reply-question" data-id="q"/);
 assert.match(thread,/data-act="jump-question" data-id="q"/);
 assert.match(thread,/Reply to Claude 1[\s\S]*Does &lt;retry&gt; reuse its ID\?/);
-assert.match(thread,/Provider turns · 1 queued · 2 submitted/);
+assert.match(thread,/Sent to agent · 1 waiting · 2 delivered/);
 assert.doesNotMatch(thread,/2 answers|2 replies/);
 const replyDraft=drawer({...collaboration,replyTargets:new Map([["share",question]])},shared);
 assert.match(replyDraft,/Replying to Claude 1/);assert.match(replyDraft,/data-reply="q"/);

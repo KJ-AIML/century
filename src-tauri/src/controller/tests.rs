@@ -1,5 +1,6 @@
 use super::*;
 use std::time::{Duration, Instant};
+mod profiles;
 mod workbench;
 
 fn wait_for<T>(mut check: impl FnMut() -> Option<T>) -> T {
@@ -315,4 +316,12 @@ fn project_rename_and_remove_answer_the_ui_shape_and_keep_the_folder() {
     assert!(snap["workspaces"].as_array().unwrap().iter().all(|w| w["id"] != ws["id"]));
     assert!(snap["sessions"].as_array().unwrap().iter().all(|s| s["workspaceId"] != ws["id"]));
     assert_eq!(std::fs::read_to_string(project.join("notes.md")).unwrap(), "stay");
+}
+
+#[test]
+fn a_terminal_agent_waiting_for_messages_is_not_working() {
+    assert_eq!(crate::controller::in_app_status("working", false), "working");
+    assert_eq!(crate::controller::in_app_status("working", true), "connected", "century-board wait spinner");
+    assert_eq!(crate::controller::in_app_status("attention", true), "waiting");
+    assert_eq!(crate::controller::in_app_status("connected", false), "connected");
 }

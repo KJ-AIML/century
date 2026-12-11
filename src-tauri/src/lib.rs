@@ -1,3 +1,4 @@
+mod agent_launch;
 mod controller;
 mod native_console;
 mod notify;

@@ -1,15 +1,17 @@
+// Labels stay neutral: the same / menu opens on a Local card and on a Space #channel (blind test 2 #11).
 const commands = [
-  { name:"steps", label:"Open task steps", act:"open-steps" },
-  { name:"files", label:"Browse files on this card", act:"desk-files" },
+  { name:"steps", label:"Open the steps", act:"open-steps" },
+  { name:"files", label:"Browse attached files", act:"desk-files" },
   { name:"model", label:"Choose a session and model", act:"model-picker" },
   { name:"new-task", label:"Create a task", act:"new-task" },
   { name:"new-session", label:"Start a session", act:"new-session" },
   { name:"board", label:"Open task board", act:"nav", view:"board" },
-  { name:"terminal", label:"Open this card's terminal", act:"task-terminal" }
+  { name:"terminal", label:"Open the terminal here", act:"task-terminal" }
 ];
+export const slashCommands = commands;
 const types = {
-  "@":{title:"People and files",empty:"No people or files are available on this card."},
-  "$":{title:"Workspace skills",empty:"No SKILL.md files are available on this card."},
+  "@":{title:"People and files",empty:"No people or files are available here."},
+  "$":{title:"Workspace skills",empty:"No SKILL.md files are available here."},
   "/":{title:"Century commands",empty:"No available commands match."}
 };
 const cap = 16;
@@ -185,7 +187,7 @@ export function connectComposerShortcuts({getTaskId,getFiles,getSkills,getPeople
   }
   function peopleFor(id) {
     return (getPeople?.(id)||[]).map(person=>({key:"person:"+person.id,id:person.id,name:person.name,label:person.name,
-      detail:[person.provider,person.deviceLabel || (person.mode==="managed"?"managed":"")].filter(Boolean).join(" · "),kind:"person"}));
+      detail:[person.role,person.provider,person.deviceLabel || (person.mode==="managed"?"managed":"")].filter(Boolean).join(" · "),kind:"person"}));
   }
   function place() {
     const input=current?.input;

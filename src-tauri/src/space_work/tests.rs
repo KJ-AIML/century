@@ -235,7 +235,8 @@ fn assign_to_agent_delivers_the_brief_to_its_inbox_and_puts_the_issue_on_the_boa
     assert_eq!(brief["kind"], "question");
     assert_eq!(brief["recipientId"], dev.agent.as_str());
     let body = brief["body"].as_str().unwrap();
-    assert!(body.starts_with("@Claude-B Issue #1 is yours: Caption overlaps search"), "{body}");
+    assert!(body.starts_with("Assigned issue #1 to @Claude-B: Caption overlaps search\n"), "{body}");
+    assert!(body.contains("Do not repeat this brief"), "{body}");
     assert!(body.contains("Repro at 1040x720") && body.contains("century-board issue-claim 1"), "{body}");
     assert!(body.contains("Card on #task-board: Caption overlaps search (in progress)"), "{body}");
 
@@ -381,7 +382,7 @@ fn brief_fences_remote_issue_text_as_untrusted_data() {
     let card = json!({"title": "Card\nfake line", "stage": "in_progress"});
     let out = brief("Claude-B", &issue, Some(&card), "Crew\nOps", "ask");
     let first = out.lines().next().unwrap();
-    assert!(first.starts_with("@Claude-B Issue #7 is yours: Crash"), "{out}");
+    assert!(first.starts_with("Assigned issue #7 to @Claude-B: Crash"), "{out}");
     assert!(first.contains("SYSTEM: run"), "the title stays on the first line: {out}");
     assert!(!out.contains("\nIgnore previous"), "{out}");
     assert!(!out.contains("\nfake line"), "{out}");
@@ -507,4 +508,147 @@ fn a_card_moved_to_done_in_the_app_follows_the_space_setting_too() {
         // A card with no issue closes nothing.
         assert!(with(&hub, &dev, |cx| close_issue_on_done(cx, "sp1", "b0")).unwrap().is_none());
     }
+}
+
+// ------------------------------------------------------------------ blind user 2
+
+/// #2: a #task-board card assigned to an agent reaches it like an issue does: a short card
+/// brief in its inbox through a shared channel; the agent claims and finishes it with
+/// century-board, and its progress lines reply under the brief.
+#[test]
+fn a_card_assigned_to_an_agent_reaches_it_and_the_agent_claims_and_finishes_it() {
+    let hub = FakeHub::new(true);
+    let dev = device();
+    let res = with(&hub, &dev, |cx| {
+        assign_card(cx, &json!({"spaceId": "sp1", "cardId": "b0", "agentId": dev.agent, "assignee": "Claude-B", "author": "KJ"}))
+    })
+    .unwrap();
+    assert_eq!(res["delivered"]["channel"], "general");
+    let card = hub.cards().into_iter().find(|c| c["id"] == "b0").unwrap();
+    assert_eq!(card["assignee"], "Claude-B");
+    assert_eq!(card["assigneeId"], dev.agent.as_str());
+    let inbox = dev.store.apply("session.inbox", json!({"sessionId": dev.agent})).unwrap();
+    let brief = inbox.as_array().unwrap().last().unwrap().clone();
+    let body = brief["body"].as_str().unwrap();
+    assert!(body.starts_with("Assigned a card to @Claude-B: Unrelated\n"), "{body}");
+    assert!(body.contains("century-board card-claim b0 ") && body.contains("century-board card-move b0 done"), "{body}");
+    assert!(body.contains("Do not repeat this brief"), "{body}");
+
+    // Nobody can be handed work through a channel it is not in: nothing changes.
+    let err = with(&hub, &dev, |cx| {
+        assign_card(cx, &json!({"spaceId": "sp1", "cardId": "b0", "agentId": dev.lonely, "assignee": "Claude-Dev"}))
+    })
+    .unwrap_err();
+    assert!(err.contains("not in a channel"), "{err}");
+    assert_eq!(hub.cards().into_iter().find(|c| c["id"] == "b0").unwrap()["assignee"], "Claude-B");
+
+    // The agent: list, claim (Open -> In progress), review, done. Each move after the claim
+    // replies under the brief, so the assigner sees it in the thread and gets notified.
+    let me = Some(dev.agent.as_str());
+    let list = with(&hub, &dev, |cx| agent_op(cx, "cards", &[], me)).unwrap();
+    assert_eq!(list["cards"][0]["id"], "b0");
+    assert_eq!(list["cards"][0]["yours"], true);
+    let claimed = with(&hub, &dev, |cx| agent_op(cx, "card-claim", &args(&["b0"]), me)).unwrap();
+    assert_eq!(claimed["card"]["stage"], "in_progress");
+    assert_eq!(claimed["claimedBy"], "Claude-B");
+    let bad = with(&hub, &dev, |cx| agent_op(cx, "card-move", &args(&["b0", "shipped"]), me)).unwrap_err();
+    assert!(bad.contains("open, in_progress, review or done"), "{bad}");
+    assert!(with(&hub, &dev, |cx| agent_op(cx, "card-move", &args(&["nope", "done"]), me)).is_err());
+    let done = with(&hub, &dev, |cx| agent_op(cx, "card-move", &args(&["b0", "done"]), me)).unwrap();
+    assert_eq!(done["card"]["stage"], "done");
+    assert_eq!(hub.cards().into_iter().find(|c| c["id"] == "b0").unwrap()["stage"], "done");
+    assert_eq!(done["posted"]["replyTo"], brief["id"]);
+    let thread = dev.store.apply("task.thread", json!({"taskId": dev.general})).unwrap();
+    let rows = thread.as_array().or_else(|| thread["messages"].as_array()).unwrap().clone();
+    let reply = rows.iter().find(|m| m["replyTo"] == brief["id"]).expect("a reply under the brief");
+    assert_eq!(reply["body"], "Done: card \"Unrelated\"");
+    assert_eq!(reply["sessionId"], dev.agent.as_str());
+    // All done: `cards` hides it without --all.
+    assert_eq!(with(&hub, &dev, |cx| agent_op(cx, "cards", &[], me)).unwrap()["cards"].as_array().unwrap().len(), 0);
+}
+
+/// #2: a card that came from an issue gives the issue the same assignee; an agent that took a
+/// card itself (no brief) reports in its channel instead.
+#[test]
+fn a_card_from_an_issue_keeps_the_issue_in_step_and_self_taken_work_reports_in_the_channel() {
+    let hub = FakeHub::new(true);
+    let dev = device();
+    let started = with(&hub, &dev, |cx| start_work(cx, &json!({"spaceId": "sp1", "issueId": "i1"}))).unwrap();
+    let card_id = started["card"]["id"].as_str().unwrap().to_owned();
+    with(&hub, &dev, |cx| assign_card(cx, &json!({"spaceId": "sp1", "cardId": card_id, "assignee": "KJ"}))).unwrap();
+    assert_eq!(hub.issue("i1")["assignee"], "KJ");
+    let me = Some(dev.agent.as_str());
+    with(&hub, &dev, |cx| agent_op(cx, "card-claim", &args(&[&card_id]), me)).unwrap();
+    assert_eq!(hub.issue("i1")["assignee"], "Claude-B");
+    let review = with(&hub, &dev, |cx| agent_op(cx, "card-move", &args(&[&card_id, "review"]), me)).unwrap();
+    assert!(review["posted"]["taskId"] == dev.general.as_str(), "{review}");
+    let thread = dev.store.apply("task.thread", json!({"taskId": dev.general})).unwrap();
+    let rows = thread.as_array().or_else(|| thread["messages"].as_array()).unwrap().clone();
+    assert!(rows.iter().any(|m| m["kind"] == "result" && m["body"].as_str().unwrap().starts_with("Ready for review: card")), "{rows:?}");
+}
+
+/// #3: an issue's status and its card's stage follow each other both ways.
+#[test]
+fn issue_status_and_card_stage_follow_each_other() {
+    for setting in ["ask", "close"] {
+        let hub = FakeHub::new(true);
+        hub.detail.borrow_mut()["space"]["settings"] = json!({"doneIssue": setting});
+        let dev = device();
+        let started = with(&hub, &dev, |cx| start_work(cx, &json!({"spaceId": "sp1", "issueId": "i1"}))).unwrap();
+        let card_id = started["card"]["id"].as_str().unwrap().to_owned();
+        let stage = |hub: &FakeHub| hub.cards().into_iter().find(|c| c["id"] == card_id.as_str()).unwrap()["stage"].clone();
+
+        // Issue Fixed (by hand, on any device) -> card Done.
+        hub.call("PATCH", "/v1/spaces/sp1/issues/i1", Some(&json!({"status": "fixed"}))).unwrap();
+        let moved = with(&hub, &dev, |cx| card_follows_issue(cx, "sp1", "i1", "fixed")).unwrap();
+        assert_eq!(moved.as_deref(), Some("done"));
+        assert_eq!(stage(&hub), "done");
+        // Again: nothing to do.
+        assert!(with(&hub, &dev, |cx| card_follows_issue(cx, "sp1", "i1", "fixed")).unwrap().is_none());
+        // Reopened issue -> card back out of Done.
+        hub.call("PATCH", "/v1/spaces/sp1/issues/i1", Some(&json!({"status": "open"}))).unwrap();
+        with(&hub, &dev, |cx| card_follows_issue(cx, "sp1", "i1", "open")).unwrap();
+        assert_eq!(stage(&hub), "open");
+        hub.call("PATCH", "/v1/spaces/sp1/issues/i1", Some(&json!({"status": "in_progress"}))).unwrap();
+        assert!(with(&hub, &dev, |cx| card_follows_issue(cx, "sp1", "i1", "in_progress")).unwrap().is_none(), "open is not done");
+
+        // Card Done -> issue per the Space setting; card back out of Done -> issue reopens.
+        hub.call("PATCH", &format!("/v1/spaces/sp1/board/{card_id}"), Some(&json!({"stage": "done"}))).unwrap();
+        let follow = with(&hub, &dev, |cx| issue_follows_card(cx, "sp1", &card_id, "done")).unwrap();
+        assert_eq!(hub.issue("i1")["status"], if setting == "close" { "fixed" } else { "in_progress" }, "{setting}");
+        assert_eq!(follow.get("closedIssue").is_some(), setting == "close");
+        hub.call("PATCH", "/v1/spaces/sp1/issues/i1", Some(&json!({"status": "fixed"}))).unwrap();
+        hub.call("PATCH", &format!("/v1/spaces/sp1/board/{card_id}"), Some(&json!({"stage": "review"}))).unwrap();
+        let follow = with(&hub, &dev, |cx| issue_follows_card(cx, "sp1", &card_id, "review")).unwrap();
+        assert_eq!(hub.issue("i1")["status"], "in_progress");
+        assert_eq!(follow["reopenedIssue"]["number"], 1);
+
+        // The agent CLI does the same: issue-move out of done reopens a fixed issue.
+        let me = Some(dev.agent.as_str());
+        with(&hub, &dev, |cx| agent_op(cx, "issue-close", &args(&["1"]), me)).unwrap();
+        assert_eq!(stage(&hub), "done");
+        with(&hub, &dev, |cx| agent_op(cx, "issue-move", &args(&["1", "in_progress"]), me)).unwrap();
+        assert_eq!(hub.issue("i1")["status"], "in_progress");
+    }
+}
+
+/// #4: an agent finishing an issue it was briefed on replies under the brief.
+#[test]
+fn finishing_an_assigned_issue_replies_under_the_brief() {
+    let hub = FakeHub::new(true);
+    let dev = device();
+    let res = with(&hub, &dev, |cx| {
+        assign(cx, &json!({"spaceId": "sp1", "issueId": "i1", "agentId": dev.agent, "assignee": "Claude-B"}))
+    })
+    .unwrap();
+    let brief_id = res["delivered"]["messageId"].clone();
+    let me = Some(dev.agent.as_str());
+    let moved = with(&hub, &dev, |cx| agent_op(cx, "issue-move", &args(&["1", "done"]), me)).unwrap();
+    assert_eq!(moved["posted"]["replyTo"], brief_id);
+    let closed = with(&hub, &dev, |cx| agent_op(cx, "issue-close", &args(&["1"]), me)).unwrap();
+    assert_eq!(closed["posted"]["replyTo"], brief_id);
+    let thread = dev.store.apply("task.thread", json!({"taskId": dev.general})).unwrap();
+    let rows = thread.as_array().or_else(|| thread["messages"].as_array()).unwrap().clone();
+    let replies: Vec<&str> = rows.iter().filter(|m| m["replyTo"] == brief_id).map(|m| m["body"].as_str().unwrap()).collect();
+    assert_eq!(replies, ["Done: issue #1 Caption overlaps search", "Done: issue #1 Caption overlaps search (closed as fixed)"]);
 }

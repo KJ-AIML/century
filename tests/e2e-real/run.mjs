@@ -16,9 +16,11 @@ import { flows } from "./flows.mjs";
 import { agentWorkFlows } from "./agent-work-flows.mjs";
 import { liveFixFlows } from "./live-fix-flows.mjs";
 import { uxUser1Flows } from "./ux-user1-flows.mjs";
+import { uxUser2Flows } from "./ux-user2-flows.mjs";
 import { repoRoot, startDevice, startRelay, targetDir, workDir } from "./lib.mjs";
 import { uiFlows } from "./ui.mjs";
 import { spaceAdminFlows } from "./space-admin-flows.mjs";
+import { agentProfileFlows } from "./agent-profile-flows.mjs";
 
 const args = process.argv.slice(2);
 const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : "";
@@ -75,9 +77,11 @@ try {
   const backend = flows({ relay, A, B, startExtra });
   await runSteps(backend.filter((step) => !step.last));
   await runSteps(agentWorkFlows({ relay, A, B }));
+  await runSteps(uxUser2Flows({ relay, A, B }));
   await runSteps(liveFixFlows({ relay, work, startExtra }));
   await runSteps(uxUser1Flows({ relay, work, startExtra }));
   await runSteps(spaceAdminFlows({ relay, A, B }));
+  await runSteps(agentProfileFlows({ relay, work, startExtra }));
   if (process.env.CHROME_PATH) await runSteps(await uiFlows({ relay, A, B, work }));
   else console.log("SKIP    UI flows (set CHROME_PATH to drive ui/ in headless Chrome)");
   await runSteps(backend.filter((step) => step.last));

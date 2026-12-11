@@ -3,6 +3,7 @@
 //    (mute is local to this device: localStorage, never sent to the relay).
 //  - Messages: edit / delete your own post (tombstone), pin / unpin (pinned bar), copy a link
 //    to a message, and jump to it (scroll + highlight), also across channels.
+//  - Move to channel… (your own post): a linked copy of the thread in another chat channel.
 // Every value from the relay (names, topics, pin excerpts, authors) goes through esc().
 // A relay without these routes has no `channelManage` flag in the Space detail: every action
 // here is then hidden, and the meta poll never starts.
@@ -158,7 +159,50 @@ export function messageTools(s, m) {
   const ib = (label, act, glyph, extra = "") => btn("", act, { id: m.id, cls: "icon-button chan-tool", glyph, title: label, attrs: `aria-label="${esc(label)}" ${extra}` });
   return ib(T(s, "Copy link to message", "คัดลอกลิงก์ข้อความ"), "chan-msg-link", "link") +
     (ctx.archived ? "" : ib(m.pinned ? T(s, "Unpin from channel", "เลิกปักหมุด") : T(s, "Pin to channel", "ปักหมุดในห้อง"), "chan-msg-pin", "pin", `data-pinned="${m.pinned ? "true" : "false"}" aria-pressed="${m.pinned ? "true" : "false"}"`)) +
+    (isOwnPost(m) && !ctx.archived && moveTargets(s, ctx.spaceId, ctx.channelId).length ? ib(T(s, "Move to channel…", "ย้ายไปห้องอื่น…"), "chan-msg-move", "arrow") : "") +
     (isOwnPost(m) && !ctx.archived ? ib(T(s, "Edit message", "แก้ไขข้อความ"), "chan-msg-edit", "pencil") + ib(T(s, "Delete message", "ลบข้อความ"), "chan-msg-delete", "trash") : "");
+}
+
+// ---------- move to channel (blind user 2) ----------
+// A copy, not a true move: each channel is its own relay room and every device holds its own
+// copy of each message. The backend (desktop.spaceMessageMove, src-tauri/src/store/space_move.rs)
+// posts the thread into the target channel as one note, "Moved from #general: <link>", and a
+// "Moved to #releases: <link>" note here. Both sync like any post; the originals stay.
+
+/** Other chat channels of the Space as move targets; not joined here or archived = disabled with why. */
+export function moveTargets(s, spaceId, fromChannelId) {
+  const detail = s.spaceDetail?.space?.id === spaceId ? s.spaceDetail : null;
+  const bound = [...(detail?.localChannels || []), ...(s.data?.localSpaces?.channels || [])];
+  const joined = (id) => bound.some((row) => row.spaceId === spaceId && row.channelId === id && (row.kind || "chat") === "chat" && row.localTaskId);
+  return (detail?.channels || []).filter((c) => (c.kind || "chat") === "chat" && c.id !== fromChannelId).map((c) => {
+    const why = c.archived ? T(s, "Archived, read only", "เก็บถาวรแล้ว อ่านได้อย่างเดียว")
+      : !joined(c.id) ? T(s, `Join #${c.name} on this device first`, `เข้าร่วม #${c.name} บนเครื่องนี้ก่อน`) : "";
+    return { id: c.id, name: c.name, disabled: Boolean(why), why };
+  });
+}
+
+/** The replies under a post as people see them (deleted ones left out), as the backend copies them. */
+export function threadReplies(s, messageId) {
+  return (channelThread(s, { id: s.taskId }) || []).filter((m) => m.replyTo === messageId && !m.deleted);
+}
+
+function moveDialog(s, head, d) {
+  const targets = moveTargets(s, d.spaceId, d.channelId);
+  const first = targets.find((x) => !x.disabled);
+  const from = (s.spaceDetail?.channels || []).find((c) => c.id === d.channelId)?.name || "";
+  const n = Number(d.replies) || 0;
+  const more = n ? T(s, n === 1 ? "and 1 reply" : `and ${n} replies`, `และคำตอบ ${n} ข้อความ`) : "";
+  const row = (x) => `<label class="chan-move-row${x.disabled ? " is-disabled" : ""}"><input type="radio" name="toChannelId" value="${esc(x.id)}"${x === first ? " checked" : ""}${x.disabled ? " disabled" : ""} />` +
+    `${icon("hash", 14)}<span class="mono">${esc(x.name)}</span>${x.why ? `<small>${esc(x.why)}</small>` : ""}</label>`;
+  return `<div class="modal-inner chan-dialog" data-dialog="space-msg-move">${head(T(s, "Move thread to another channel", "ย้ายเธรดไปห้องอื่น"))}
+    <form class="form-grid" data-form="space-msg-move">
+      <blockquote class="chan-quote">${esc(d.excerpt || "")}</blockquote>${more ? `<p class="chan-move-more">${esc(more)}</p>` : ""}
+      <fieldset class="chan-move-list"><legend>${esc(T(s, "Move to", "ย้ายไปที่"))}</legend>${targets.map(row).join("")}</fieldset>
+      ${first ? "" : `<p class="form-hint">${esc(T(s, "Join another channel on this device first (Space sidebar, the channel, Join).", "เข้าร่วมห้องอื่นบนเครื่องนี้ก่อน (แถบข้าง Space เลือกห้อง แล้วกดเข้าร่วม)"))}</p>`}
+      <p class="form-hint">${esc(T(s, `Every device gets a copy in the channel you pick, marked “Moved from #${from}” with a link back. The original stays here with a “Moved to” note. Agents are not asked again.`,
+        `ทุกเครื่องจะได้สำเนาในห้องที่เลือก พร้อมป้าย “ย้ายมาจาก #${from}” และลิงก์กลับ ข้อความเดิมยังอยู่ที่นี่พร้อมโน้ต “ย้ายไปที่” เอเจนต์จะไม่ถูกถามซ้ำ`))}</p>
+      <div class="modal-foot">${btn(T(s, "Cancel", "ยกเลิก"), "close-modal", { cls: "button" })}<button type="submit" class="button primary"${first ? "" : " disabled"}>${esc(T(s, "Move thread", "ย้ายเธรด"))}</button></div>
+    </form>${errorBox}</div>`;
 }
 
 /** Small lines inside a message: "Pinned by …" above, "edited" after the text. */
@@ -227,6 +271,7 @@ export function channelDialog(s, head) {
   const channels = detail?.channels || [];
   const ch = channels.find((c) => c.id === d.channelId);
   if (d.type === "space-ch-manage") return manageDialog(s, head, d, channels);
+  if (d.type === "space-msg-move") return moveDialog(s, head, d);
   if (d.type === "space-msg-edit") {
     return `<div class="modal-inner chan-dialog" data-dialog="space-msg-edit">${head(T(s, "Edit message", "แก้ไขข้อความ"))}
       <form class="form-grid" data-form="space-msg-edit">
@@ -250,8 +295,8 @@ export function channelDialog(s, head) {
   if (d.type === "space-ch-delete") {
     return `<div class="modal-inner chan-dialog" data-dialog="space-ch-delete">${head(T(s, "Delete #" + ch.name + "?", "ลบห้อง #" + ch.name + "?"))}
       <form class="form-grid" data-form="space-ch-delete">
-        <p class="form-hint">${esc(T(s, "The channel leaves the sidebar on every device, with its pins and edits. Messages already on a device stay in that device's card. You cannot undo this; archive keeps everything instead.",
-          "ห้องจะหายจากแถบข้างทุกเครื่อง พร้อมหมุดและการแก้ไข ข้อความที่อยู่ในเครื่องแล้วยังอยู่ในการ์ดของเครื่องนั้น ย้อนกลับไม่ได้ ถ้าอยากเก็บไว้ให้ใช้เก็บถาวรแทน"))}</p>
+        <p class="form-hint">${esc(T(s, "The channel leaves the sidebar on every device, with its pins and edits. Messages already on a device stay on that device. You cannot undo this; archive keeps everything instead.",
+          "ห้องนี้จะหายจากแถบข้างของทุกเครื่อง รวมถึงข้อความที่ปักหมุดและประวัติการแก้ไข ส่วนข้อความที่โหลดลงเครื่องไหนไปแล้ว จะยังอยู่ในเครื่องนั้น ลบแล้วกู้คืนไม่ได้ ถ้าอยากเก็บไว้ ให้เลือกเก็บถาวรแทน"))}</p>
         <label class="field"><span>${esc(T(s, "Type " + ch.name + " to confirm", "พิมพ์ " + ch.name + " เพื่อยืนยัน"))}</span>
           <input name="confirm" required autofocus autocomplete="off" spellcheck="false" data-expect="${esc(ch.name)}" /></label>
         <div class="modal-foot">${btn(T(s, "Cancel", "ยกเลิก"), "chan-settings", { id: ch.id, cls: "button" })}<button type="submit" class="button danger" disabled>${esc(T(s, "Delete channel", "ลบห้อง"))}</button></div>
@@ -305,7 +350,7 @@ function manageDialog(s, head, d, channels) {
 
 /**
  * Wires the actions, dialogs and the meta poll. `app` gives the app's own functions:
- * { state, paint, paintThread, invoke, openDialog, closeModal, announce, loadSpace, copy, openSpace, selectChannel }.
+ * { state, paint, paintThread, invoke, openDialog, closeModal, announce, loadSpace, copy, openSpace, selectChannel, refresh }.
  */
 export function installChannels(app) {
   const { state } = app;
@@ -459,6 +504,11 @@ export function installChannels(app) {
         if (ctx && m) app.openDialog({ type: "space-msg-delete", spaceId: ctx.spaceId, channelId: ctx.channelId, messageId: id, excerpt: String(m.body || "").slice(0, 280) });
         return;
       }
+      case "chan-msg-move": {
+        const m = msg();
+        if (ctx && m) app.openDialog({ type: "space-msg-move", spaceId: ctx.spaceId, channelId: ctx.channelId, messageId: id, excerpt: String(m.body || "").slice(0, 280), replies: threadReplies(state, id).length });
+        return;
+      }
       case "chan-jump": jump(parseMessageLink(t.dataset.link)); return;
       case "chan-jump-msg": {
         t.closest("details")?.removeAttribute("open");
@@ -553,6 +603,14 @@ export function installChannels(app) {
         app.closeModal();
         updateMeta({ key: d.spaceId + ":" + d.channelId }, res);
         app.announce(T(state, "Message deleted.", "ลบข้อความแล้ว"));
+      } else if (mode === "space-msg-move") {
+        const to = String(data.toChannelId || "");
+        if (!to) throw new Error(T(state, "Pick a channel to move the thread to.", "เลือกห้องที่จะย้ายเธรดไป"));
+        await app.invoke("desktop.spaceMessageMove", { spaceId: d.spaceId, messageId: d.messageId, toChannelId: to });
+        app.closeModal();
+        await app.refresh?.();
+        const name = channelById(to)?.name || "";
+        app.announce(T(state, `Moved to #${name}. Every device gets the copy; the original stays here with a link.`, `ย้ายไปที่ #${name} แล้ว ทุกเครื่องจะได้สำเนา ข้อความเดิมยังอยู่ที่นี่พร้อมลิงก์`));
       }
     }, submit);
   }, true);

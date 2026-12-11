@@ -60,7 +60,11 @@ export const STARTS = [
   { name: "members-drawer", opts: space("c-general"), steps: [wait("#sheet[open] .conv-head"), click('#sheet [data-act="members-toggle"]'), wait('#drawer-slot .mb[data-state="ready"]')], regions: ["#drawer-slot"] },
   // Blind user 1: Add / Share in a Space channel's participants dialog.
   { name: "space-participants", opts: space("c-general"), steps: [wait("#sheet[open] .conv-head"), click('#sheet [data-act="manage-members"]'), wait('#modal[open] [data-dialog="members"]')], regions: ['#modal [data-dialog="members"] .member-choices'] },
+  // Blind user 2: Move to channel… on the own post m1 in #general.
+  { name: "space-move-dialog", opts: space("c-general"), steps: [wait('#thread [data-act="chan-msg-move"][data-id="m1"]'), click('#thread [data-act="chan-msg-move"][data-id="m1"]'), wait('#modal[open] [data-dialog="space-msg-move"]')], regions: ['#modal [data-dialog="space-msg-move"]'] },
   { name: "palette-results", opts: space("c-board"), steps: [click(".topbar .search-trigger"), wait("#modal[open] #search-box"), { type: "caption" }, wait("#results .pal-row")], regions: ["#results"] },
+  // Agent profiles: the session card and the profile dialog (role, persona, Tools & MCP).
+  { name: "agent-profile", opts: { ...local("overview"), profiles: true }, steps: [click('#nav [data-view="sessions"]'), wait("#page .ap-card"), click('#page .ap-card [data-act="ap-open"]'), wait('#modal[open] [data-dialog="ap-profile"] form')], regions: ['#modal [data-dialog="ap-profile"]'] },
   { name: "palette-commands", opts: local("overview"), steps: [click(".topbar .search-trigger"), wait("#modal[open] #search-box"), wait("#results .pal-row")], regions: ["#results"] },
 ];
 
@@ -138,6 +142,13 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "space-settings", expect: () => ({ screen: "space", crumb: "Space settings", heading: "Space settings", notExists: "#space-rail .space-ch-btn.is-active" }) },
   { when: (d) => d.act === "space-needs", expect: () => ({ screen: "inbox", crumb: "Needs you", heading: "Needs you", exists: 'body.in-space #page .ny[data-space="sp1"]', current: '#space-rail [data-act="space-needs"].current' }) },
   { when: (d) => d.act === "space-agent", expect: () => modal('[data-dialog="space-admin-agent"]') },
+  // ---- Agent profiles (agent-profile.js)
+  { when: (d) => d.act === "ap-open", expect: () => modal('[data-dialog="ap-profile"]') },
+  { when: (d) => ["ap-template-apply", "ap-template-save", "ap-template-delete", "ap-mcp-remove", "ap-mcp-check", "ap-mcp-add-cancel"].includes(d.act), expect: () => modal('[data-dialog="ap-profile"]') },
+  { when: (d) => d.act === "ap-mcp-add", expect: () => modal('[data-dialog="ap-profile"] .ap-add') },
+  { when: (d) => d.act === "ap-mcp-add-confirm", expect: () => modal('[data-dialog="ap-profile"]') },
+  { when: (d) => d.act === "ap-save-restart", expect: () => ({ stays: true }) },
+  { when: (d) => d.act === "close-modal" && d.start === "agent-profile", expect: () => ({ notExists: "#modal[open]" }) },
   { when: (d) => d.act === "open-members", expect: () => ({ screen: "desk", exists: '#sheet[open] .conv-head, #drawer-slot:not([hidden]) .mb' , crumb: "general" }) },
   { when: (d) => d.act === "open-space-add-channel", expect: () => modal('[data-dialog="space-add-channel"]') },
   { when: (d) => d.act === "open-space-onboard", expect: () => modal('[data-dialog="space-onboard"]') },
@@ -159,6 +170,10 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "close-sheet", expect: () => ({ notExists: "#sheet[open]" }) },
   { when: (d) => d.act === "task-terminal", expect: () => ({ stays: true }) },
   { when: (d) => ["chan-msg-edit", "chan-msg-delete", "member-remove"].includes(d.act), expect: () => modal() },
+  // Blind user 2: a message's "Move to channel…" (hover bar and right-click) opens the move
+  // dialog; its Cancel closes it (Move thread is the form's submit).
+  { when: (d) => d.act === "chan-msg-move", expect: () => modal('[data-dialog="space-msg-move"]') },
+  { when: (d) => d.act === "close-modal" && d.region.includes("space-msg-move"), expect: () => ({ notExists: "#modal[open]", screen: "desk" }) },
   // ---- palette rows
   { when: (d) => d.act === "palette-go", expect: (d) => paletteDest(d) },
   { when: (d) => ["palette-scope", "palette-recent", "palette-clear-recent"].includes(d.act), expect: () => ({ stays: true }) },
@@ -171,6 +186,10 @@ export const DESTINATIONS = [
   // #general opens the channel's conversation).
   { when: (d) => d.act === "run-in-century", expect: () => ({ exists: "#terminal-dock[open], body[data-screen=terminal]" }) },
   { when: (d) => d.act === "participate", expect: () => ({ exists: '#modal[open] [data-dialog="members"]', stays: true }) },
+  // Blind user 2: "Ask <device> to add it" posts a request and stays in the members dialog (the
+  // row says Asked); the conversation's "New messages" button scrolls to the newest post in place.
+  { when: (d) => d.act === "ask-device-add", expect: () => ({ exists: '#modal[open] [data-dialog="members"] .member-asked', stays: true }) },
+  { when: (d) => d.act === "chat-jump", expect: () => ({ exists: "#sheet[open] .conv-head", stays: true }) },
   { when: (d) => d.act === "so-check-again", expect: () => ({ exists: '#modal[open] [data-dialog="space-onboard"][data-step="check"]', stays: true }) },
   { when: (d) => d.act === "so-check-done", expect: () => ({ screen: "desk", exists: "#sheet[open] .conv-head", notExists: "#modal[open]" }) },
   { when: (d) => !d.act && (d.taskMore || d.data?.taskOpen !== undefined), expect: () => ({ exists: ".ctx-menu, #sheet[open]" }) },

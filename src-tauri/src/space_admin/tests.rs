@@ -135,14 +135,22 @@ fn leave_tells_the_relay_then_forgets_the_space_here_and_keeps_the_project() {
     assert_eq!(res["left"], true);
     assert_eq!(res["workspaceId"], dev.ws.as_str());
     assert_eq!(res["localWsPath"], dev.folder.to_string_lossy().as_ref());
+    let calls = relay.calls();
     assert_eq!(
-        relay.calls(),
-        vec![(
+        calls[0],
+        (
             "DELETE".to_owned(),
             format!("/v1/spaces/{SP}/channels/c-general/members/{}", dev.agent),
             json!({"deviceId": device_id}),
-        )]
+        )
     );
+    // Blind user 2 (#6): a last heartbeat with no agents and no folder, so the other devices
+    // stop showing this device's agents at the table on their next sync tick.
+    assert_eq!(calls.len(), 2);
+    assert_eq!((calls[1].0.as_str(), calls[1].1.as_str()), ("POST", format!("/v1/spaces/{SP}/presence").as_str()));
+    assert_eq!(calls[1].2["deviceId"], device_id);
+    assert_eq!(calls[1].2["agents"], json!([]));
+    assert_eq!(calls[1].2["wsPath"], "");
     let local = local_space(&dev);
     assert!(local["local"].is_null());
     assert_eq!(local["channels"], json!([]));
@@ -155,7 +163,7 @@ fn leave_tells_the_relay_then_forgets_the_space_here_and_keeps_the_project() {
     let again = relay.run(&dev, |cx| leave(cx, &json!({"spaceId": SP}))).unwrap();
     assert_eq!(again["left"], true);
     assert!(again["workspaceId"].is_null());
-    assert_eq!(relay.calls().len(), 1);
+    assert_eq!(relay.calls().len(), 2, "not set up here any more: no member calls, no heartbeat");
 }
 
 #[test]
@@ -167,7 +175,20 @@ fn leave_works_when_the_relay_is_unreachable_or_the_space_is_gone() {
         assert_eq!(res["left"], true);
         assert_eq!(res["workspaceId"], dev.ws.as_str());
         assert!(local_space(&dev)["local"].is_null());
+        assert_eq!(relay.calls().len(), 1, "one failed try is enough: no heartbeat after it");
     }
+}
+
+#[test]
+fn leave_without_channels_still_clears_this_device_at_the_table() {
+    let dev = device();
+    // No agent linked to a channel: nothing to take out of the rooms.
+    dev.store.test_execute("DELETE FROM team_links", &[]);
+    let relay = Relay::new(|_, _, _: &Value| Ok(json!({"ok": true})));
+    relay.run(&dev, |cx| leave(cx, &json!({"spaceId": SP}))).unwrap();
+    let presence: Vec<_> = relay.calls().into_iter().filter(|c| c.0 == "POST").collect();
+    assert_eq!(presence.len(), 1);
+    assert_eq!(presence[0].2["agents"], json!([]));
 }
 
 #[test]

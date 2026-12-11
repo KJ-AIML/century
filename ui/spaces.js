@@ -1,5 +1,5 @@
 import { esc, btn, noItems, icon, avatar, sessionSignal, statusWords } from "./visuals.js";
-import { L } from "./chat-th.js";
+import { L, channelTopic } from "./chat-th.js";
 import { sideRow, sideLabel, sideIconButton, withPresence, presenceOf } from "./sidebar.js";
 import { spaceBoard, boardSkeleton, boardError } from "./board.js";
 import { introActive, introPage, welcomePage, spaceSetup } from "./first-run.js";
@@ -8,8 +8,31 @@ import { cardDialog } from "./space-cards.js";
 import { channelUnread, unreadRow, railMark } from "./unread.js";
 import { archivedSection, muteMark, channelDialog, readMuted, isChannelMuted } from "./channels.js";
 import { memberRemoveDialog } from "./members.js";
-import { spaceTools, spaceSettingsPage, spaceAdminDialog, spaceInitials, spaceColor, localAgentSession } from "./space-admin.js";
+import { spaceTools, spaceSettingsPage, spaceAdminDialog, spaceInitials, spaceColor, localAgentSession, isLeftHere, spaceLeftPage, spaceBrief } from "./space-admin.js";
+import { roleBadge } from "./agent-profile.js";
 
+// Blind user 2 #10: "Create channel" joins the creating device to its new chat channel right away
+// (desktop.spaceJoinChannel, the same 1-click join), so it lands in the conversation instead of a
+// "Join #x in 1 click" page. Which agents: this device's agents in #general (or its first joined
+// chat channel), else its setup agent (the newest agent in the Space's folder). Agents of other
+// devices are never joined from here: each device seats its own agents, so the other device
+// joins the channel on its side (its participants dialog says so, with "Ask <device> to add it").
+export function creatorAgents(s, detail) {
+  if (!detail?.local) return [];
+  const mine = (s.data?.sessions || []).filter((x) => x.mode !== "sample" && !x.roomPeer);
+  const chats = new Map((detail.channels || []).filter((c) => c.kind === "chat").map((c) => [c.id, c]));
+  const bound = (detail.localChannels || []).filter((r) => chats.has(r.channelId) && (r.kind || "chat") === "chat");
+  const home = bound.find((r) => chats.get(r.channelId).name === "general") || bound[0];
+  const links = s.data?.participants ?? mine.map((x) => ({ taskId: x.taskId, sessionId: x.id }));
+  if (home) {
+    const ids = new Set(links.filter((l) => l.taskId === home.localTaskId).map((l) => l.sessionId));
+    const picked = mine.filter((x) => ids.has(x.id));
+    if (picked.length) return picked.map((x) => x.id);
+  }
+  const inWs = mine.filter((x) => x.workspaceId === detail.local.workspaceId)
+    .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+  return inWs.length ? [inWs[0].id] : [];
+}
 
 // What one "Sync resources" did, as one sentence for the notice (plain text, shown with textContent).
 // A file changed on this computer is never overwritten by a sync (it comes back in `conflicts`):
@@ -57,9 +80,15 @@ export function renderServerRail(s) {
       const live = s.spaceDetail?.space?.id === sp.id && Array.isArray(s.spaceDetail.devices)
         ? s.spaceDetail.devices.filter((d) => d.online || d.isThisDevice).length : null;
       const online = live ?? sp.onlineDevices;
-      const tip = `${sp.name} · ${sp.channelCount || 0} channels${online ? ` · ${online} online` : ""}${mark.label ? ` · ${mark.label}` : ""}`;
+      // Blind user 2 (#9): name, count and letters come from the Space list, which every detail
+      // read updates (app.js applySpaceSummary), so they follow a rename on the same sync tick.
+      const left = isLeftHere(s, sp.id);
+      const count = th ? `${sp.channelCount || 0} ห้อง` : `${sp.channelCount || 0} channel${sp.channelCount === 1 ? "" : "s"}`;
+      const tip = left
+        ? `${sp.name} · ${th ? "ออกจากเครื่องนี้แล้ว · เข้าร่วมอีกครั้งได้" : "Left on this device · Rejoin"}`
+        : `${sp.name} · ${count}${online ? ` · ${online} ${th ? "ออนไลน์" : "online"}` : ""}${mark.label ? ` · ${mark.label}` : ""}`;
       const color = spaceColor(sp.color);
-      return `<button type="button" class="server-pill ${active ? "is-active" : ""}" data-act="select-space" data-id="${esc(sp.id)}"${color ? ` data-color="${color}"` : ""} title="${esc(tip)}" aria-label="${esc(tip)}"${active ? ' aria-current="page"' : ""}>
+      return `<button type="button" class="server-pill ${active ? "is-active" : ""}${left ? " is-left" : ""}" data-act="select-space" data-id="${esc(sp.id)}"${color ? ` data-color="${color}"` : ""} title="${esc(tip)}" aria-label="${esc(tip)}"${active ? ' aria-current="page"' : ""}>
         <span aria-hidden="true">${esc(spaceInitials(sp.name, sp.icon))}</span>
         ${online > 0 ? '<span class="server-online-dot" aria-hidden="true"></span>' : ""}${mark.html}
       </button>`;
@@ -131,7 +160,7 @@ export function renderSpaceSidebar(s) {
     const joined = localChMap.has(ch.id);
     const o = {
       act: "select-space-channel", id: ch.id, cls: "space-ch-btn" + (active ? " is-active" : ""), current: active,
-      lead: icon(glyph[kind] || "hash", 16), label: ch.name, title: ch.topic ? `${ch.name} · ${ch.topic}` : ch.name,
+      lead: icon(glyph[kind] || "hash", 16), label: ch.name, title: ch.topic ? `${ch.name} · ${channelTopic(ch.topic)}` : ch.name,
     };
     if (kind === "chat" && !joined) { o.pill = th ? "เข้าร่วม" : "Join"; o.muted = true; }
     // W2: unread posts and @mentions of you (ui/unread.js); the open channel reads as it goes.
@@ -182,8 +211,11 @@ export function renderSpaceSidebar(s) {
   const known = new Map((s.data?.sessions || []).map((x) => [x.id, x]));
   const signalOf = (a) => !a.device.online && !a.device.isThisDevice
     ? { state: "offline", reason: "device offline", label: L("Offline") + " · " + L("device offline") }
-    : sessionSignal(known.get(a.id) || { status: a.status }, null);
-  const agents = devices.flatMap((d) => (d.agents || []).map((a) => ({ ...a, device: d, signal: signalOf({ ...a, device: d }) })));
+    : sessionSignal(known.get(a.id) || { id: a.id, name: a.name, status: a.status }, null);
+  // Blind user 2 (#6): a Space this device left shows no agents of its own at the table.
+  const leftHere = isLeftHere(s, sp.id);
+  const agents = devices.flatMap((d) => (d.agents || []).map((a) => ({ ...a, device: d, signal: signalOf({ ...a, device: d }) })))
+    .filter((a) => !leftHere || !localAgentSession(s, a));
   const agentRows = agents.length
     ? agents.map((a) => {
         const mine = localAgentSession(s, a);
@@ -191,7 +223,7 @@ export function renderSpaceSidebar(s) {
         ...(mine ? { act: "session", id: mine.id } : { act: "space-agent", attrs: `data-agent="${esc(a.id || "")}" data-name="${esc(a.name)}" data-device="${esc(a.device.deviceName || "")}"` }),
         cls: "sb-agent-row",
         lead: withPresence(avatar(a.provider, "sb-provider"), presenceOf(a.signal.state)),
-        label: a.name, title: `${a.name} · ${a.provider} · ${a.device.deviceName} · ${statusWords(a.signal)}`,
+        label: a.name, after: roleBadge(a.role || mine?.role), title: `${a.name}${a.role || mine?.role ? " · " + (a.role || mine?.role) : ""} · ${a.provider} · ${a.device.deviceName} · ${statusWords(a.signal)}`,
         meta: `<span class="sb-meta">${esc(a.device.deviceName)}</span>`, muted: !a.device.online,
       }); }).join("")
     : `<span class="sb-note">${esc(th ? "ยังไม่มีเอเจนต์ใน Space นี้" : "No agents in this Space yet")}</span>`;
@@ -199,17 +231,28 @@ export function renderSpaceSidebar(s) {
     ? sideIconButton("people", "open-members", th ? "สมาชิก" : "Members", `data-id="${esc(membersChannel.channelId)}" aria-keyshortcuts="Meta+Shift+M Control+Shift+M"`)
     : "";
 
+  // Left on this device: no channel list (nothing to Join), no Work / Resources; one Rejoin.
+  if (leftHere) {
+    return `<div class="space-rail sb-space is-left">
+    ${header}
+    <div class="sb-scroll">
+      <div class="sb-path is-unset is-left">${icon("leave", 14)}<span>${esc(th ? "ออกจากเครื่องนี้แล้ว" : "Left on this device")}</span>${btn(th ? "เข้าร่วมอีกครั้ง" : "Rejoin", "open-space-onboard", { id: sp.id, cls: "sb-path-action" })}</div>
+      <div class="sb-section">${sideLabel(th ? "ที่โต๊ะ (เครื่องอื่น)" : "At the table (other devices)")}${agentRows}</div>
+    </div>
+  </div>`;
+  }
+
   return `<div class="space-rail sb-space">
     ${header}
     <div class="sb-scroll">
       ${pathRow}
       ${chats.length ? `<div class="sb-section">${sideLabel(th ? "ห้องแชท" : "Channels", sideIconButton("plus", "open-space-add-channel", th ? "เพิ่มห้อง" : "Add channel"))}${chats.map(channelRow).join("")}</div>` : ""}
       <div class="sb-section">${sideLabel(th ? "งาน" : "Work")}${work.map(channelRow).join("")}
-        ${sideRow({ act: "space-needs", id: sp.id, lead: icon("inbox", 16), label: th ? "ต้องการคุณ" : "Needs you", current: needsHere, title: th ? "ต้องการคุณใน Space นี้" : "Needs you in this Space" })}</div>
+        ${sideRow({ act: "space-needs", id: sp.id, lead: icon("inbox", 16), label: th ? "รอคุณอยู่" : "Needs you", current: needsHere, title: th ? "รอคุณอยู่ใน Space นี้" : "Needs you in this Space" })}</div>
       <div class="sb-section">${sideLabel(th ? "ทรัพยากร" : "Resources")}${resources.map(channelRow).join("")}
         ${sideRow({ act: "space-tools", lead: icon("key", 16), label: th ? "เครื่องมือและความลับ" : "Tools & secrets", current: tools, title: th ? "คีย์และความลับบนเครื่องนี้" : "Local keys and CLI readiness on this device" })}</div>
       ${archivedSection(s, channels.filter((c) => c.archived), channelRow)}
-      <div class="sb-section">${sideLabel(th ? "ที่โต๊ะ" : "At the table", membersButton + sideIconButton("refresh", "refresh-space", th ? "รีเฟรช" : "Refresh"))}${agentRows}
+      <div class="sb-section">${sideLabel(th ? "เอเจนต์ในทีม" : "At the table", membersButton + sideIconButton("refresh", "refresh-space", th ? "รีเฟรช" : "Refresh"))}${agentRows}
       </div>
     </div>
   </div>`;
@@ -228,6 +271,8 @@ export function renderSpaceStage(s) {
   const sp = detail.space;
   if (s.spaceSection === "tools") return spaceTools(s, detail);
   if (s.spaceSection === "settings") return spaceSettingsPage(s, detail);
+  // Blind user 2 (#6): a Space this device left opens on "You left … · Rejoin", not a channel.
+  if (isLeftHere(s, sp.id)) return spaceLeftPage(s, detail);
   const ch = (detail.channels || []).find((c) => c.id === s.activeSpaceChannelId) || detail.channels?.[0];
   if (!ch) {
     return `<div class="space-stage">${noItems("No channels yet")}</div>`;
@@ -251,7 +296,7 @@ function renderUnjoinedChatChannel(s, detail, ch, th) {
     <div class="space-stage-head">
       <div>
         <h1 class="mono"># ${esc(ch.name)}</h1>
-        <p>${esc(ch.topic || sp.pinnedBrief)}</p>
+        <p>${esc(channelTopic(ch.topic) || spaceBrief(sp))}</p>
       </div>
       <div class="space-head-actions">
         ${local ? btn(th ? "ตั้งค่าอีกครั้ง" : "Run setup again", "open-space-onboard", { id: sp.id, cls: "button" }) : ""}

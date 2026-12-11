@@ -260,7 +260,7 @@ fn install_skill_with_exe(db: &Path, exe: &Path, workspace: &Value) -> Result<Va
         )
     };
 
-    let content = content + &space_issues_section(cfg!(windows));
+    let content = content + &space_issues_section(cfg!(windows)) + ON_CALL_SECTION;
     let targets = [
         ".agents/skills/century-board/SKILL.md",
         ".claude/skills/century-board/SKILL.md",
@@ -281,6 +281,13 @@ fn install_skill_with_exe(db: &Path, exe: &Path, workspace: &Value) -> Result<Va
     }))
 }
 
+/// Item 14 (KJ's real use): how an agent on call behaves between messages. While it runs
+/// `wait`, Century shows it as "On call · waiting for messages", not working.
+const ON_CALL_SECTION: &str = "\n## 4. On Call\n\n\
+- Between messages, wait with `wait --after SEQ --timeout 600`. Century shows you as \"On call · waiting for messages\" while you wait, so waiting is never mistaken for work.\n\
+- When the owner pauses or closes the conversation (\"ok, wait for now\", \"นอนรอไปก่อนนะ\"), answer once with one short line, for example `Got it, on call.` or `รับทราบครับ รอสายอยู่`, then wait again.\n\
+- Keep acknowledgements to one line. Do not answer messages addressed to someone else, and do not repeat a brief back.\n";
+
 /// Space issues in the skill: how an agent takes an issue it was assigned, moves its card on
 /// the Space #task-board and leaves it for the owner to close (`century-board issue-*`).
 fn space_issues_section(windows: bool) -> String {
@@ -294,7 +301,7 @@ fn space_issues_section(windows: bool) -> String {
     let fence = if windows { "powershell" } else { "sh" };
     format!(
         "\n## 3. Space Issues and the Shared Board\n\n\
-         When this workspace belongs to a Century Space, issues from `#issues` reach you as a question in your inbox that starts with `@YOUR_NAME Issue #N is yours`. Work them like this:\n\n\
+         When this workspace belongs to a Century Space, work reaches you as a question in your inbox that starts with `Assigned issue #N to @YOUR_NAME:` (an issue from `#issues`) or `Assigned a card to @YOUR_NAME:` (a #task-board card). Answer it with one short line; do not repeat the brief. Work an issue like this:\n\n\
          ```{fence}\n\
          # Active issues in your Space (add --all for fixed and closed ones)\n\
          {list}\n\n\
@@ -304,8 +311,13 @@ fn space_issues_section(windows: bool) -> String {
          {review}\n\
          {done}\n\n\
          # Close it yourself only when the owner asked you to (fixed by default, or --status closed)\n\
-         {close}\n\
+         {close}\n\n\
+         # A card: take it, then move it (CARD is the ID in the brief)\n\
+         {cards}\n\
+         {card_claim}\n\
+         {card_done}\n\
          ```\n\n\
+         - Moving your work to review or done posts a short line under the brief, so whoever assigned it is told.\n\
          - A card in done leaves the issue open: the owner sees it as ready to close.\n\
          - Reply to the brief with `reply QUESTION_ID` so the person who assigned it sees your result.\n\
          - Pass `--space SPACE_ID` when your workspace is not the Space's own folder.\n",
@@ -314,6 +326,9 @@ fn space_issues_section(windows: bool) -> String {
         review = cmd("issue-move 7 review"),
         done = cmd("issue-move 7 done"),
         close = cmd("issue-close 7"),
+        cards = cmd("cards"),
+        card_claim = cmd("card-claim CARD"),
+        card_done = cmd("card-move CARD done"),
     )
 }
 
@@ -669,7 +684,8 @@ fn route(
     } else {
         None
     };
-    let prompt = board_prompt(claim, question.as_ref(), exe)?;
+    // The owner's profile for this session leads every delivered prompt (controller/profiles.rs).
+    let prompt = super::profiles::owner_prefix(store, session, board_prompt(claim, question.as_ref(), exe)?);
     if stopping.load(Ordering::Acquire) {
         return Ok("queued");
     }
@@ -786,7 +802,13 @@ mod tests {
         for cmd in ["issues", "issue-claim 7", "issue-move 7 done", "issue-close 7"] {
             assert!(agents_md.contains(cmd), "skill lists {cmd}");
         }
-        assert!(agents_md.contains("Issue #N is yours"));
+        assert!(agents_md.contains("Assigned issue #N to @YOUR_NAME:"));
+        assert!(agents_md.contains("do not repeat the brief"));
+        // Item 14: on call, waiting is not work; a paused conversation gets a one-line ack.
+        assert!(agents_md.contains("## 4. On Call") && agents_md.contains("Got it, on call.") && agents_md.contains("รับทราบครับ รอสายอยู่"));
+        for cmd in ["card-claim CARD", "card-move CARD done"] {
+            assert!(agents_md.contains(cmd), "skill lists {cmd}");
+        }
 
         let task = json!({
             "id": "task-42",

@@ -18,6 +18,30 @@ export function spaceInitials(name: string): string {
   return name.trim().slice(0, 2).toUpperCase() || "SP";
 }
 
+/** The brief a new Space gets when the desktop sends none (createSpace). */
+export function defaultBriefPrefix(name: string): string {
+  return `Space "${name}" · `;
+}
+
+/**
+ * Blind user 2 (#9): what else a rename changes. An icon that is still the initials of the old
+ * name (the relay stores initials when none was typed) follows the new name, and so does the
+ * default brief's `Space "<name>"` opening; a typed icon or a hand-written brief stays.
+ * `iconSent` is true when the same PATCH sets the icon itself.
+ */
+export function renameFollowups(
+  old: { name: string; icon: string; brief: string },
+  newName: string,
+  iconSent: boolean,
+): { icon?: string; brief?: string } {
+  const out: { icon?: string; brief?: string } = {};
+  if (newName === old.name) return out;
+  if (!iconSent && old.icon === spaceInitials(old.name)) out.icon = spaceInitials(newName);
+  const prefix = defaultBriefPrefix(old.name);
+  if (old.brief.startsWith(prefix)) out.brief = defaultBriefPrefix(newName) + old.brief.slice(prefix.length);
+  return out;
+}
+
 /** A stored color: one from the list, else none. */
 export function spaceColorOf(value: unknown): string {
   return typeof value === "string" && COLOR_SET.has(value) ? value : "";

@@ -440,3 +440,5 @@ body.empty-welcome #app-shell .rail #local-rail { display: none; }
 @media (prefers-reduced-motion: reduce) {
   #app-shell .rail .sb-group > summary .sb-caret { transition: none; }
 }
+/* Blind user 2 #16: Ready reads as ready (a green ring), not the grey idle ring. */
+#app-shell .rail .sb-presence[data-presence="ready"] { box-shadow: 0 0 0 2px var(--sb-bg), inset 0 0 0 2px var(--ok-fg); }

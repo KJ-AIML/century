@@ -248,3 +248,8 @@
 #drawer-slot .mb-remove:hover { background: var(--danger-bg); color: var(--danger-fg); }
 #drawer-slot .mb-remove:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--focus-ring); }
 .mb-remove-dialog .button.danger .glyph { margin-right: 6px; }
+
+/* Blind user 2 #10: the channel members dialog lists other devices' agents (added there). */
+#modal .member-sub { margin: var(--space-12) 0 var(--space-2); color: var(--fg-muted); font-size: var(--text-12); font-weight: 600; }
+#modal .member-elsewhere .member-choice .row-text small { color: var(--fg-muted); }
+#modal .member-asked { color: var(--fg-muted); font-size: var(--text-12); }

@@ -2,6 +2,7 @@ use super::*;
 use std::sync::Barrier;
 use tempfile::TempDir;
 
+mod agent_profiles;
 mod board_order;
 mod card_tools;
 mod projects_v4;
@@ -12,6 +13,7 @@ mod usage_import;
 mod space_members;
 mod read_marks;
 mod space_channels;
+mod space_move;
 mod search;
 mod space_rebind;
 mod secrets_at_rest;

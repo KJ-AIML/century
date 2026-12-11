@@ -1,5 +1,6 @@
 mod board;
 mod models;
+mod profiles;
 mod worktree;
 
 fn tuning(session: &Value) -> crate::native_console::Tuning {
@@ -59,6 +60,8 @@ impl Controller {
             return Err("Invalid desktop request.".into());
         }
         let result = match op {
+            // Agent profiles (controller/profiles.rs).
+            op if op.starts_with("agent.") => return self.profile_op(op, &p),
             "task.steps" | "task.files" | "task.skills" | "file.preview" | "file.reveal" => {
                 return self.store.apply(op, p);
             }
@@ -211,11 +214,9 @@ impl Controller {
                             let key = session["id"].as_str().map(|id| format!("session:{id}"));
                             if let Some(sig) = key.as_deref().and_then(|k| signals.get(k)) {
                                 let state = sig["state"].as_str().unwrap_or("connected");
-                                session["status"] = json!(match state {
-                                    "working" => "working",
-                                    "attention" => "waiting",
-                                    _ => "connected",
-                                });
+                                // Item 14: the spinner of a terminal agent inside `century-board
+                                // wait` is not work: it is on call, waiting for messages.
+                                session["status"] = json!(in_app_status(state, session["listening"] == true));
                                 session["terminalUnread"] = json!(sig["unread"].as_bool().unwrap_or(false));
                                 if let Some(hint) = sig["hint"].as_str() {
                                     session["terminalAttention"] = json!(hint);
@@ -281,7 +282,7 @@ impl Controller {
                     Some(sid) => self.store.apply("session.get", json!({"sessionId": sid})).ok(),
                     None => None,
                 };
-                let brief = board::task_brief(
+                let mut brief = board::task_brief(
                     &self.db,
                     &task,
                     &ws,
@@ -289,6 +290,9 @@ impl Controller {
                     &steps,
                     session.as_ref(),
                 )?;
+                if let Some(sid) = session.as_ref().and_then(|x| x["id"].as_str()) {
+                    brief = self.with_owner(sid, brief);
+                }
                 return Ok(json!({ "taskId": task_id, "brief": brief }));
             }
             "workspace.pick" => {
@@ -399,7 +403,9 @@ impl Controller {
                     let _ = self.runtime.stop(id, field(&session, "runId")?);
                 }
                 self.terminals.close_key(&format!("session:{id}"));
-                self.store.apply(op, json!({"sessionId": id}))?
+                let deleted = self.store.apply(op, json!({"sessionId": id}))?;
+                crate::agent_launch::clear_files(&self.db, id);
+                deleted
             }
             "session.send" | "session.stop" => {
                 let id = field(&p, "sessionId")?;
@@ -469,7 +475,15 @@ impl Controller {
         if let Some(task) = joining.filter(|id| !tasks.iter().any(|row| row["id"] == *id)) {
             tasks.push(json!({"id":task}));
         }
-        board::guide(&self.db, session, &tasks)
+        let guide = board::guide(&self.db, session, &tasks)?;
+        // The owner's profile leads the context; a changed profile reaches the next turn.
+        let id = field(session, "id")?;
+        Ok(match guide {
+            Some(text) => Some(self.with_owner(id, text)),
+            None => profiles::owner_prefix(&self.store, id, String::new())
+                .strip_suffix("\n\n")
+                .map(str::to_owned),
+        })
     }
 
     fn live_managed(&self, id: &str, run: &str) -> Reply {
@@ -647,7 +661,8 @@ impl Controller {
         } else if let (Some(exe), Some(cwd)) = (native, path.as_ref()) {
             self.launch_native(exe, cwd, id, run, sink.clone(), kickoff, &tune)
         } else if let Some(cwd) = path {
-            self.runtime.start(id, run, &cwd, &self.db, sink.clone())
+            let (args, env) = self.codex_profile(id, run)?;
+            self.runtime.start_with(id, run, &cwd, &self.db, sink.clone(), &args, &env)
         } else {
             Ok(())
         };
@@ -694,7 +709,9 @@ impl Controller {
             let restarted = self.store.apply("session.restart", json!({"sessionId": id}))?;
             let new_run = field(&restarted, "runId")?.to_owned();
             let sink = self.sink(id, &new_run);
-            let res = self.runtime.start(id, &new_run, &cwd, &self.db, sink.clone());
+            let res = self.codex_profile(id, &new_run).and_then(|(args, env)| {
+                self.runtime.start_with(id, &new_run, &cwd, &self.db, sink.clone(), &args, &env)
+            });
             (new_run, res)
         } else if matches!(provider, "Claude" | "Grok" | "Agy" | "OpenCode" | "Pi" | "Codex") {
             let exe = crate::store::local_usage::find_native_executable(provider)?;
@@ -763,18 +780,22 @@ impl Controller {
     ) -> Result<String, String> {
         #[cfg(windows)]
         {
-            let (app, args) = crate::native_console::launch(exe, kickoff, tune)?;
+            let profile = self.terminal_profile(id, run)?;
+            let (app, args) = crate::native_console::launch_with(exe, kickoff, tune, profile.as_ref())?;
+            let env = profile.map(|p| [p.env, p.secret_env].concat()).unwrap_or_default();
             self.terminals.open_agent(
                 id,
                 cwd,
                 &self.db,
                 size.unwrap_or(crate::terminal::Dimensions::AGENT),
-                crate::terminal::Program::Agent { app, args, session: id.into(), run: run.into() },
+                crate::terminal::Program::Agent { app, args, session: id.into(), run: run.into(), env },
             )
         }
         #[cfg(unix)]
         {
-            let args = crate::native_console::launch_argv(exe, kickoff, tune)?;
+            let profile = self.terminal_profile(id, run)?;
+            let args = crate::native_console::launch_argv_with(exe, kickoff, tune, profile.as_ref())?;
+            let env = profile.map(|p| [p.env, p.secret_env].concat()).unwrap_or_default();
             self.terminals.open_agent(
                 id,
                 cwd,
@@ -785,6 +806,7 @@ impl Controller {
                     args,
                     session: id.into(),
                     run: run.into(),
+                    env,
                 },
             )
         }
@@ -966,8 +988,17 @@ impl Controller {
         kickoff: bool,
         tune: &crate::native_console::Tuning,
     ) -> Result<(), String> {
+        #[cfg_attr(windows, allow(unused_mut))]
+        let mut profile = self.terminal_profile(id, run)?;
+        // The macOS Terminal window starts from a launcher script: an API key would have to be
+        // written into it, so that window keeps the CLI's own login.
+        #[cfg(not(windows))]
+        if let Some(p) = profile.as_mut().filter(|p| !p.secret_env.is_empty()) {
+            p.secret_env.clear();
+            sink(RunEvent::Text { role: "system".into(), body: "API key sign-in applies in Century's terminal. This separate Terminal window uses the CLI's own login.".into() });
+        }
         let child: crate::native_console::NativeChild =
-            crate::native_console::start(&exe, cwd, &self.db, id, run, kickoff, tune)?;
+            crate::native_console::start(&exe, cwd, &self.db, id, run, kickoff, tune, profile.as_ref())?;
         sink(RunEvent::Status("connected".into()));
         sink(RunEvent::Text {
             role: "system".into(),
@@ -1140,4 +1171,15 @@ fn checked_directory(input: &str) -> Result<PathBuf, String> {
         }
     }
     Ok(canonical)
+}
+
+/// The session status for an in-app terminal signal. Item 14: the spinner of a terminal agent
+/// inside `century-board wait` (`listening`) is not work: it is on call, waiting for messages.
+pub(crate) fn in_app_status(signal: &str, listening: bool) -> &'static str {
+    match signal {
+        "working" if listening => "connected",
+        "working" => "working",
+        "attention" => "waiting",
+        _ => "connected",
+    }
 }

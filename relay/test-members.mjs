@@ -130,3 +130,29 @@ assert.equal(spaceDescription(42), DEFAULT_SPACE_DESCRIPTION);
 assert.equal(spaceDescription("  Cross-OS Space "), "Cross-OS Space");
 assert.equal(spaceDescription("x".repeat(400)).length, 320);
 console.log("PASS relay Space description default");
+
+// Agent profiles (2026-12-11): a device shares role, a persona summary and instructions (unless
+// private) in its heartbeat; the members route passes them through, clipped, and says so.
+{
+  const { agentProfile, clipHeartbeatAgents, PROFILE_LIMITS } = await import("./src/members.ts");
+  const shared = buildChannelMembers(channel, [{
+    deviceId: "mac", deviceName: "Mac", platform: "darwin", wsPath: "/ws", lastSeen: now,
+    agents: [
+      { id: "cal", name: "Cal", provider: "Claude", status: "ready", role: "  Dev review  ", persona: "Terse. ".repeat(60), instructions: "Check tests." },
+      { id: "pia", name: "Pia", provider: "Pi", status: "ready", role: "", persona: 42 },
+    ],
+  }], [], now);
+  assert.equal(shared.features.agentProfiles, 1, "feature flag for clients");
+  const [cal, pia] = shared.devices[0].agents;
+  assert.equal(cal.role, "Dev review");
+  assert.equal(cal.persona.length, PROFILE_LIMITS.persona);
+  assert.equal(cal.instructions, "Check tests.");
+  assert.ok(!("role" in pia) && !("persona" in pia) && !("instructions" in pia), "no empty profile fields");
+  assert.deepEqual(agentProfile({ role: "x".repeat(100) }), { role: "x".repeat(60) });
+  const stored = clipHeartbeatAgents([{ id: "a", name: "A", extra: 1, instructions: "y".repeat(5000), role: 7 }, "junk"]);
+  assert.equal(stored[0].instructions.length, PROFILE_LIMITS.instructions);
+  assert.equal(stored[0].extra, 1, "other heartbeat fields are kept");
+  assert.ok(!("role" in stored[0]), "a non-text role is dropped");
+  assert.equal(stored[1], "junk");
+  console.log("PASS relay agent profile sharing (role, persona, instructions, clipped)");
+}

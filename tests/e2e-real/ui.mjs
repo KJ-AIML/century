@@ -310,18 +310,17 @@ export async function uiFlows({ relay, A, B, work }) {
     assert.equal((await detailB()).channels.filter((c) => c.name === "qa").length, 1);
   });
 
-  step("joins the new #qa from its join form with a local agent", async () => {
-    const qa = await openChannel("qa");
-    await until("join form", `!!document.querySelector('#page form[data-form="space-join-channel"] select[name="sessionId"]')`);
-    const value = await ev(`[...document.querySelector('#page form[data-form="space-join-channel"] select').options].find((o) => o.text.startsWith("Claude-A"))?.value`);
-    assert.ok(value, "Claude-A is offered");
-    await fill('#page form[data-form="space-join-channel"]', { sessionId: value });
-    await until("joined notice", `document.querySelector('#notice')?.innerText.includes("Joined channel")`);
-    const detail = await A.invoke("desktop.spaceDetail", { spaceId: await spaceId() });
-    const bound = detail.localChannels.find((c) => c.channelId === qa);
-    assert.ok(bound, "A has a local #qa card");
+  // Blind user 2 #10: the creator is joined to the channel it made, with its #general agents;
+  // there is no "Join #qa in 1 click" page for it any more.
+  step("the creator of #qa is joined to it at once, with its #general agent", async () => {
+    const id = await spaceId();
+    const qa = (await A.invoke("desktop.spaceDetail", { spaceId: id })).channels.find((c) => c.name === "qa").id;
+    const bound = await waitFor("A's local #qa", async () => (await A.invoke("desktop.spaceDetail", { spaceId: id })).localChannels.find((c) => c.channelId === qa));
     const members = await A.invoke("task.members", { taskId: bound.localTaskId });
-    assert.ok(members.some((m) => m.id === value));
+    const claude = (await A.invoke("snapshot")).sessions.find((x) => x.name === "Claude-A");
+    assert.ok(members.some((m) => m.id === claude.id), "Claude-A, A's #general agent, is in #qa");
+    await openChannel("qa");
+    await until("the #qa conversation, not a join form", `!!document.querySelector('#sheet[open] .conv-head') && !document.querySelector('#page form[data-form="space-join-channel"]')`);
   });
 
   step("onboarding dialog: all four steps render; Browse fills the picked folder", async () => {

@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const OP = String.raw`[a-z][A-Za-z]*(?:\.[A-Za-z]+)?`;
+const OP = String.raw`[a-z][A-Za-z]*(?:\.[A-Za-z]+)*`;
 
 export function uiOps(sources) {
   const found = new Map();
@@ -43,7 +43,7 @@ const ui = uiOps(
     .map((f) => [`ui/${f}`, readFileSync(join(uiDir, f), "utf8")]),
 );
 const rust = rustOps(
-  ["lib.rs", "controller.rs", "spaces.rs"].map((f) => readFileSync(join(root, "src-tauri", "src", f), "utf8")),
+  ["lib.rs", "controller.rs", "spaces.rs", "controller/profiles.rs"].map((f) => readFileSync(join(root, "src-tauri", "src", f), "utf8")),
 );
 
 // Self-test of the extractors on the shapes that matter.

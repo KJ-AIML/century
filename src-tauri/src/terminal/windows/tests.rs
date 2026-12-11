@@ -97,7 +97,7 @@ fn an_in_app_agent_runs_as_its_session_not_as_a_card_shell() {
     let shell = Shell::start(
         temp.path(),
         &temp.path().join("board.sqlite"),
-        &Program::Agent { app, args, session: "session-7".into(), run: "run-3".into() },
+        &Program::Agent { app, args, session: "session-7".into(), run: "run-3".into(), env: Vec::new() },
         Dimensions { cols: 120, rows: 24 },
         output.clone(),
     )

@@ -18,6 +18,23 @@ if (args.includes("--version") || args.includes("-v") || args[0] === "version") 
   process.exit(0);
 }
 if (args[0] === "models") process.exit(0);
+
+// Blind user 2 #2/#4/#14: a work brief ("Assigned issue #N to @X: ..." / "Assigned a card ...")
+// is answered with one short line, not echoed; the stand-in then takes the work with
+// century-board (issue-claim / card-claim) and, a few seconds later, moves it to done, the way
+// the brief asks. Returns the short answer, or null for any other post.
+const WORK_DONE_MS = Number(process.env.CENTURY_BLIND_WORK_MS || 6000);
+function takeWork(body, run) {
+  const text = String(body || "");
+  const card = /century-board card-claim (\S+)/.exec(text);
+  const issue = /century-board issue-claim (\d+)/.exec(text);
+  if (!card && !issue) return null;
+  const [claim, move] = card ? [["card-claim", card[1]], ["card-move", card[1], "done"]] : [["issue-claim", issue[1]], ["issue-move", issue[1], "done"]];
+  try { run(claim); } catch {}
+  setTimeout(() => { try { run(move); } catch {} }, WORK_DONE_MS);
+  return "On it: " + (card ? "taking the card." : `taking issue #${issue[1]}.`);
+}
+
 // `codex app-server`: a managed Codex run ("In Century"). Speak just enough of the app-server
 // protocol for Century to open a thread and give turns; each board question delivered as a turn
 // is answered on the board with "On it: <text>", the way the century-board prompt asks.
@@ -44,7 +61,8 @@ if (args[0] === "app-server") {
         if (!row.startsWith("{")) continue;
         let m; try { m = JSON.parse(row); } catch { continue; }
         if (m.kind !== "question" || !m.messageId) continue;
-        const answer = "On it: " + String(m.body || "").replace(/^(\s*@[\w.-]+[,:]?\s+)+/, "").trim().slice(0, 400);
+        const run = (a) => execFileSync(boardCli, a, { encoding: "utf8", timeout: 30_000, stdio: ["ignore", "pipe", "pipe"] });
+        const answer = takeWork(m.body, run) || "On it: " + String(m.body || "").replace(/^(\s*@[\w.-]+[,:]?\s+)+/, "").trim().slice(0, 400);
         try { execFileSync(boardCli, ["reply", m.messageId, "--body", answer], { encoding: "utf8", timeout: 30_000, stdio: ["ignore", "pipe", "pipe"] }); text = answer; }
         catch (e) { text = "board: " + String(e.stderr || e.message).trim().split("\n")[0]; }
       }
@@ -102,7 +120,8 @@ if (sid) {
       const forMe = row.recipientId === sid || (me && new RegExp(`@${me.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(body));
       // On start, only pick up what was addressed to this agent directly (a first message).
       if (fromAgent || (first && !forMe) || (!forMe && row.kind !== "question")) continue;
-      const text = strip(body).slice(0, 400);
+      const work = takeWork(body, (a) => cli(a));
+      const text = work ? work.replace(/^On it: /, "") : strip(body).slice(0, 400);
       log(`< ${row.author || "?"}: ${body.slice(0, 200)}`);
       await sleep(DELAY);
       try {

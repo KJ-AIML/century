@@ -76,6 +76,16 @@ pub(crate) fn dispatch(team: &Team, op: &str, p: &Value) -> Result<Value, String
             remember_meta(team, space, channel, &json!([res["meta"].clone()]));
             Ok(res)
         }
+        // "Move to channel…": a copy into the target channel plus a "Moved to" note, both
+        // ordinary posts that sync through the rooms (decision: store/space_move.rs).
+        "desktop.spaceMessageMove" => {
+            let message = plain_id(p, "messageId")?;
+            let to = plain_id(p, "toChannelId")?;
+            team.store().team(
+                "space-message-move",
+                &json!({ "spaceId": space, "messageId": message, "toChannelId": to }),
+            )
+        }
         _ => Err(format!("Unknown space operation: {op}")),
     }
 }
@@ -364,6 +374,19 @@ mod tests {
         assert_eq!(order_ids(&json!({"ids":["a","b"]})).unwrap(), vec!["a", "b"]);
         assert!(order_ids(&json!({"ids":["a","b?c"]})).is_err());
         assert!(order_ids(&json!({"ids":[]})).is_err());
+    }
+
+    /// The move op reaches the local store (no relay call) and checks ids first.
+    #[test]
+    fn message_move_is_routed_to_the_store_with_plain_ids() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let db = dir.path().join("century.sqlite3");
+        let team = Team::detached(crate::store::Store::open(&db).unwrap(), db);
+        let op = |p: Value| crate::spaces::dispatch_space(&team, "desktop.spaceMessageMove", &p);
+        let err = op(json!({"spaceId":"sp","messageId":"m1","toChannelId":"c2"})).unwrap_err();
+        assert_eq!(err, "That message is not on this device.");
+        assert!(op(json!({"spaceId":"sp","messageId":"../m","toChannelId":"c2"})).is_err());
+        assert!(op(json!({"spaceId":"sp","messageId":"m1"})).is_err());
     }
 
     #[test]
