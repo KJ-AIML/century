@@ -18,6 +18,7 @@ import {
 } from "./channels";
 import { parseSyncRequest, presenceOf, type PresenceDevice } from "./changes";
 import { DONE_ISSUE, doneIssueOf, nextAssigneeId } from "./work";
+import { SPACE_TABLES, deleteConfirmed, parseSpacePatch, spaceColorOf, spaceInitials } from "./spaces";
 
 const BAD_ASSIGNEE_ID = {
   status: 400,
@@ -55,6 +56,16 @@ export interface ChannelAdminRpcResult extends SpaceRpcResult {
 /** W3: deleting a chat channel closes its room (the Worker calls CenturyRoom.closeRoom). */
 export interface ChannelDeleteRpcResult extends SpaceRpcResult {
   roomClose?: { roomId: string; adminToken: string };
+}
+
+/** A Space rename also renames every chat room of the Space (the invite titles). */
+export interface SpaceUpdateRpcResult extends SpaceRpcResult {
+  roomRetitles?: Array<{ roomId: string; adminToken: string; title: string }>;
+}
+
+/** Deleting a Space closes every chat room it had (the Worker calls CenturyRoom.closeRoom). */
+export interface SpaceDeleteRpcResult extends SpaceRpcResult {
+  roomsClose?: Array<{ roomId: string; adminToken: string }>;
 }
 
 /** A channel rename also renames its chat room (the invite title). */
@@ -116,17 +127,6 @@ function slugify(value: string, fallback: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 48);
   return s || fallback;
-}
-
-function makeIcon(name: string): string {
-  const parts = name
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (parts.length >= 2) {
-    return (parts[0][0] + parts[1][0]).toUpperCase();
-  }
-  return name.trim().slice(0, 2).toUpperCase() || "SP";
 }
 
 function randomHex64(): string {
@@ -366,6 +366,10 @@ export class SpaceHub extends DurableObject<Env> {
       if (!spaceColumns.includes("done_issue")) {
         this.ctx.storage.sql.exec("ALTER TABLE spaces ADD COLUMN done_issue TEXT NOT NULL DEFAULT 'ask'");
       }
+      // Space edit: a color from SPACE_COLORS, "" = none.
+      if (!spaceColumns.includes("color")) {
+        this.ctx.storage.sql.exec("ALTER TABLE spaces ADD COLUMN color TEXT NOT NULL DEFAULT ''");
+      }
       // W2 channel management: archived channels, and per-message edits / deletes / pins.
       // The room keeps the original message (sync identity never changes); this overlay is
       // what every device shows on top of it.
@@ -446,7 +450,7 @@ export class SpaceHub extends DurableObject<Env> {
     const onlineCutoff = now - ONLINE_WINDOW_MS;
     const rows = this.ctx.storage.sql
       .exec(
-        `SELECT s.id, s.slug, s.name, s.description, s.icon, s.ws_folder_name, s.created_at, s.updated_at,
+        `SELECT s.id, s.slug, s.name, s.description, s.icon, s.color, s.ws_folder_name, s.created_at, s.updated_at,
           (SELECT count(*) FROM channels c WHERE c.space_id = s.id AND c.archived_at IS NULL) AS channel_count,
           (SELECT count(*) FROM space_devices d WHERE d.space_id = s.id AND d.last_seen > ?) AS online_devices
          FROM spaces s
@@ -461,6 +465,7 @@ export class SpaceHub extends DurableObject<Env> {
       name: String(r.name),
       description: String(r.description),
       icon: String(r.icon),
+      color: spaceColorOf(r.color),
       wsFolderName: String(r.ws_folder_name),
       channelCount: Number(r.channel_count || 0),
       onlineDevices: Number(r.online_devices || 0),
@@ -492,7 +497,8 @@ export class SpaceHub extends DurableObject<Env> {
     const icon =
       typeof payload.icon === "string" && payload.icon.trim()
         ? clipped(payload.icon.trim().toUpperCase(), 3)
-        : makeIcon(name);
+        : spaceInitials(name);
+    const color = spaceColorOf(payload.color);
     const repos = Array.isArray(payload.repos)
       ? payload.repos
           .filter((r): r is string => typeof r === "string" && r.trim().length > 0)
@@ -557,13 +563,14 @@ export class SpaceHub extends DurableObject<Env> {
 
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec(
-        `INSERT INTO spaces(id, slug, name, description, icon, ws_folder_name, blueprint_json, pinned_brief, created_at, updated_at)
-         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO spaces(id, slug, name, description, icon, color, ws_folder_name, blueprint_json, pinned_brief, created_at, updated_at)
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         spaceId,
         slug,
         name,
         description,
         icon,
+        color,
         wsFolderName,
         JSON.stringify(blueprint),
         pinnedBrief,
@@ -635,6 +642,7 @@ export class SpaceHub extends DurableObject<Env> {
           name,
           description,
           icon,
+          color,
           wsFolderName,
           blueprint,
           pinnedBrief,
@@ -649,7 +657,7 @@ export class SpaceHub extends DurableObject<Env> {
   async getSpace(spaceId: string): Promise<SpaceRpcResult> {
     const row = this.ctx.storage.sql
       .exec(
-        `SELECT id, slug, name, description, icon, ws_folder_name, blueprint_json, pinned_brief, created_at, updated_at, done_issue
+        `SELECT id, slug, name, description, icon, color, ws_folder_name, blueprint_json, pinned_brief, created_at, updated_at, done_issue
          FROM spaces WHERE id = ?`,
         spaceId,
       )
@@ -784,6 +792,7 @@ export class SpaceHub extends DurableObject<Env> {
           name: String(row.name),
           description: String(row.description),
           icon: String(row.icon),
+          color: spaceColorOf(row.color),
           wsFolderName: String(row.ws_folder_name),
           blueprint,
           pinnedBrief: String(row.pinned_brief),
@@ -811,6 +820,10 @@ export class SpaceHub extends DurableObject<Env> {
         assigneeIds: 1,
         spaceSettings: 1,
         channelClose: 1,
+        // Feature flags: PATCH /v1/spaces/:id also accepts name, icon, color and description
+        // (the Space carries `color`), and DELETE /v1/spaces/:id {confirm} deletes the Space.
+        spaceEdit: 1,
+        spaceDelete: 1,
       }),
     };
   }
@@ -1584,26 +1597,109 @@ export class SpaceHub extends DurableObject<Env> {
     return { status: 200, bodyJson: JSON.stringify({ ok: true, id: channelId }), roomClose };
   }
 
-  /** W3: PATCH /v1/spaces/:id — { settings: { doneIssue: "ask" | "close" } }. */
-  async updateSpaceSettings(spaceId: string, payloadJson: string): Promise<SpaceRpcResult> {
+  /**
+   * PATCH /v1/spaces/:id — any of { name, icon, color, description, settings: { doneIssue } }.
+   * The slug and the workspace folder name never change. A rename retitles the chat rooms.
+   */
+  async updateSpace(spaceId: string, payloadJson: string): Promise<SpaceUpdateRpcResult> {
     let payload: Record<string, unknown>;
     try {
       payload = JSON.parse(payloadJson) as Record<string, unknown>;
     } catch {
       return { status: 400, bodyJson: JSON.stringify({ error: "Invalid JSON." }) };
     }
-    const settings = payload.settings;
-    if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
-      return { status: 400, bodyJson: JSON.stringify({ error: "Send the Space settings to change." }) };
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      return { status: 400, bodyJson: JSON.stringify({ error: "Invalid JSON." }) };
     }
-    const done = (settings as Record<string, unknown>).doneIssue;
-    if (typeof done !== "string" || !DONE_ISSUE.has(done)) {
-      return { status: 400, bodyJson: JSON.stringify({ error: "doneIssue is ask or close." }) };
-    }
-    const row = this.ctx.storage.sql.exec("SELECT id FROM spaces WHERE id = ?", spaceId).toArray()[0];
+    const parsed = parseSpacePatch(payload, DONE_ISSUE);
+    if ("error" in parsed) return { status: 400, bodyJson: JSON.stringify({ error: parsed.error }) };
+    const { patch } = parsed;
+    const row = this.ctx.storage.sql
+      .exec("SELECT name, icon FROM spaces WHERE id = ?", spaceId)
+      .toArray()[0];
     if (!row) return { status: 404, bodyJson: JSON.stringify({ error: "Space not found." }) };
-    this.ctx.storage.sql.exec("UPDATE spaces SET done_issue = ?, updated_at = ? WHERE id = ?", done, Date.now(), spaceId);
-    return { status: 200, bodyJson: JSON.stringify({ ok: true, settings: { doneIssue: done } }) };
+    const name = patch.name ?? String(row.name);
+    const sets: string[] = [];
+    const values: Array<string | number> = [];
+    const set = (column: string, value: string | number) => {
+      sets.push(`${column} = ?`);
+      values.push(value);
+    };
+    if (patch.name !== undefined) set("name", patch.name);
+    if (patch.icon !== undefined) set("icon", patch.icon || spaceInitials(name));
+    if (patch.color !== undefined) set("color", patch.color);
+    if (patch.description !== undefined) set("description", patch.description);
+    if (patch.doneIssue !== undefined) set("done_issue", patch.doneIssue);
+    // updated_at moves the Space revision (space_revs trigger) so other devices repaint.
+    set("updated_at", Date.now());
+    this.ctx.storage.sql.exec(`UPDATE spaces SET ${sets.join(", ")} WHERE id = ?`, ...values, spaceId);
+    const renamed = patch.name !== undefined && patch.name !== String(row.name);
+    const roomRetitles = renamed
+      ? this.ctx.storage.sql
+          .exec(
+            "SELECT name, room_id, room_admin_token FROM channels WHERE space_id = ? AND room_id IS NOT NULL AND room_admin_token IS NOT NULL",
+            spaceId,
+          )
+          .toArray()
+          .map((c) => ({ roomId: String(c.room_id), adminToken: String(c.room_admin_token), title: `${name} · #${String(c.name)}` }))
+      : undefined;
+    const saved = this.ctx.storage.sql
+      .exec("SELECT id, slug, name, description, icon, color, ws_folder_name, updated_at, done_issue FROM spaces WHERE id = ?", spaceId)
+      .toArray()[0];
+    return {
+      status: 200,
+      roomRetitles,
+      bodyJson: JSON.stringify({
+        ok: true,
+        space: {
+          id: String(saved.id),
+          slug: String(saved.slug),
+          name: String(saved.name),
+          description: String(saved.description),
+          icon: String(saved.icon),
+          color: spaceColorOf(saved.color),
+          wsFolderName: String(saved.ws_folder_name),
+          updatedAt: Number(saved.updated_at),
+        },
+        settings: { doneIssue: doneIssueOf(saved.done_issue) },
+      }),
+    };
+  }
+
+  /**
+   * DELETE /v1/spaces/:id — { confirm: "<Space name>" }. Removes the Space and every row of
+   * it; the Worker closes each chat room (`roomsClose`) like a channel delete does.
+   */
+  async deleteSpace(spaceId: string, payloadJson: string): Promise<SpaceDeleteRpcResult> {
+    let payload: Record<string, unknown>;
+    try {
+      payload = JSON.parse(payloadJson || "{}") as Record<string, unknown>;
+    } catch {
+      return { status: 400, bodyJson: JSON.stringify({ error: "Invalid JSON." }) };
+    }
+    const row = this.ctx.storage.sql.exec("SELECT name FROM spaces WHERE id = ?", spaceId).toArray()[0];
+    if (!row) return { status: 404, bodyJson: JSON.stringify({ error: "Space not found." }) };
+    if (!payload || typeof payload !== "object" || !deleteConfirmed(payload, String(row.name))) {
+      return { status: 400, bodyJson: JSON.stringify({ error: "Type the Space name to confirm." }) };
+    }
+    const rooms = this.ctx.storage.sql
+      .exec("SELECT room_id, room_admin_token FROM channels WHERE space_id = ? AND room_id IS NOT NULL", spaceId)
+      .toArray();
+    const roomsClose = rooms
+      .filter((c) => c.room_admin_token !== null && c.room_admin_token !== undefined)
+      .map((c) => ({ roomId: String(c.room_id), adminToken: String(c.room_admin_token) }));
+    this.ctx.storage.transactionSync(() => {
+      for (const c of rooms) {
+        this.ctx.storage.sql.exec("DELETE FROM room_states WHERE room_id = ?", String(c.room_id));
+      }
+      for (const table of SPACE_TABLES) {
+        this.ctx.storage.sql.exec(`DELETE FROM ${table} WHERE space_id = ?`, spaceId);
+      }
+      this.ctx.storage.sql.exec("DELETE FROM spaces WHERE id = ?", spaceId);
+      // Last: the rev triggers of the deletes above wrote this row again.
+      this.ctx.storage.sql.exec("DELETE FROM space_revs WHERE space_id = ?", spaceId);
+    });
+    return { status: 200, roomsClose, bodyJson: JSON.stringify({ ok: true, id: spaceId }) };
   }
 
   /** POST /channels/order — { ids: [...] }: those first, in that order, then the rest as they were. */

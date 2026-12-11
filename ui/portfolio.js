@@ -165,7 +165,8 @@ function projectRow(project, workflow, tasks, sessions, liveTerminals, attention
     '<button type="button" class="project-open" data-act="switch-workspace" data-id="' + esc(project.id) + '">' +
     '<span class="project-icon">' + icon(project.folderless ? "stack":"folder",19) + '</span><span class="project-identity"><strong>' +
     esc(project.name) + '</strong><small title="' + esc(project.path || "No folder attached") + '">' + esc(project.path || "No folder attached") + '</small></span>' + icon("right",15) + '</button>' +
-    '<div class="project-progress">' + progress + '</div></div>' + stageDistribution(workflow,counts) + '<div class="portfolio-stages" aria-label="Tasks by stage">' + stages + '</div>' + dockLinks +
+    '<div class="project-progress">' + progress + '</div>' +
+    (project.sample ? '' : '<button type="button" class="icon-button project-more" data-act="project-menu" data-id="' + esc(project.id) + '" title="Project actions" aria-label="' + esc('Actions for ' + project.name) + '" aria-haspopup="menu">' + icon("dots", 15) + '</button>') + '</div>' + stageDistribution(workflow,counts) + '<div class="portfolio-stages" aria-label="Tasks by stage">' + stages + '</div>' + dockLinks +
     '<div class="portfolio-project-bottom"><div class="project-sessions">' +
     (people.length ? people.slice(0,3).map(sessionTag).join("") : '<span class="portfolio-no-sessions">No sessions</span>') +
     (people.length > 3 ? btn("+" + (people.length - 3) + " more","project-sessions",{id:project.id,cls:"text-button",title:"See all sessions in " + project.name}) : "") +

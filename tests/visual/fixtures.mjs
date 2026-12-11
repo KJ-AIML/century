@@ -113,12 +113,24 @@ const detail = {
     { id: 'b5', title: 'Relay v2 deploy', body: '', stage: 'done', assignee: 'KJ' },
   ],
   devices: [
-    { deviceName: 'KJ-MBP', platform: 'darwin', online: true, wsPath: '~/Developer/workspaces/century-jang-ws', agents: [{ name: 'Jackal', provider: 'Codex' }] },
-    { deviceName: 'KJ-WIN', platform: 'win32', online: true, wsPath: 'D:\\KJ\\workspaces\\century-jang-ws', agents: [{ name: 'Molt', provider: 'Claude' }] },
+    { deviceName: 'KJ-MBP', platform: 'darwin', online: true, wsPath: '~/Developer/workspaces/century-jang-ws', agents: [{ id: 's1', name: 'Jackal', provider: 'Codex' }] },
+    { deviceName: 'KJ-WIN', platform: 'win32', online: true, wsPath: 'D:\\KJ\\workspaces\\century-jang-ws', agents: [{ id: 'b3', name: 'Molt', provider: 'Claude' }] },
   ],
   local: { spaceId: 'sp1', workspaceId: 'ws1', localWsPath: ws.path },
   localChannels: [{ spaceId: 'sp1', channelId: 'c-general', localTaskId: 't1', roomId: 'r', kind: 'chat' }],
   secretKeys: [],
+};
+
+// A second Space, not set up on this device (no local folder, no joined channel).
+const detail2 = {
+  space: { id: 'sp2', name: 'H1', icon: 'H1', wsFolderName: 'h1-ws', pinnedBrief: 'Hackathon team.', description: '' },
+  channels: [
+    { id: 'h-general', name: 'general', kind: 'chat', category: 'TEXT CHANNELS', topic: 'Hackathon chat' },
+    { id: 'h-board', name: 'task-board', kind: 'board', category: 'WORKSPACE', topic: '' },
+    { id: 'h-issues', name: 'issues', kind: 'issues', category: 'WORKSPACE', topic: '' },
+    { id: 'h-res', name: 'share-resources', kind: 'resources', category: 'RESOURCES', topic: '' },
+  ],
+  files: [], issues: [], boardCards: [], devices: [], local: null, localChannels: [], secretKeys: [],
 };
 
 // R6 resources: more files and a sync that kept two files here (rules/ first), both versions per file.
@@ -242,7 +254,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '' }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -267,6 +279,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     const b64 = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
     const termTask = {};
     const LIST = ${JSON.stringify(kind === 'welcome' ? { spaces: [] } : spaceList)};
+    const DETAIL2 = ${JSON.stringify(detail2)};
     const DETAIL = ${JSON.stringify(((d) => (longPaths ? { ...d, space: { ...d.space, name: 'Northwind Traders Cross-Platform Engineering', wsFolderName: 'northwind-traders-cross-platform-engineering-ws' } } : d))(resMode ? { ...detail, files: r6Files } : detail))};
     // R6: resMode '' (plain), 'r6' (files + sync with conflicts), 'save-fail' (spaceFileSave refuses),
     // 'resolve-fail' (spaceSyncResolve refuses), 'conflict-fail' (spaceSyncConflict refuses).
@@ -293,6 +306,10 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       DETAIL.issues.forEach((i) => { if (!i.cardId) i.cardId = ''; });
       DETAIL.boardCards.forEach((c) => { if (!c.issueId) c.issueId = ''; });
     }
+    // spaceMode '' (a relay with Space edit and delete), 'old' (a relay deployed before them).
+    const SPACE_MODE = ${JSON.stringify(spaceMode)};
+    if (SPACE_MODE !== 'old') { DETAIL.spaceEdit = 1; DETAIL.spaceDelete = 1; }
+    let SECRETS = [{ keyName: 'GITHUB_TOKEN', value: 'ghp_fixture_value_123', updatedAt: ${NOW} - 2 * 3600000 }, { keyName: 'OPENAI_API_KEY', value: 'sk-fixture-456', updatedAt: ${NOW} - 3 * 86400000 }];
     const AGENTS = { thisDevice: 'KJ-MBP', source: 'relay', devices: [{ deviceName: 'KJ-MBP', isThisDevice: true, online: true }, { deviceName: 'KJ-WIN', isThisDevice: false, online: true }], agents: [
       { id: 's1', name: 'Jackal', provider: 'Codex', device: 'KJ-MBP', isThisDevice: true, online: true, reachable: true },
       { id: 'b3', name: 'Molt', provider: 'Claude', device: 'KJ-WIN', isThisDevice: false, online: true, reachable: true },
@@ -348,7 +365,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'desktop.notify': () => ({ id: 1, shown: true }), 'desktop.badge': (p) => ({ count: p.count }),
       snapshot: (p) => (p && p.boardWorkspace ? { ...SNAP, boardWorkspace: p.boardWorkspace, boardExchanges: [] } : SNAP),
       'desktop.spaceList': () => LIST,
-      'desktop.spaceDetail': () => (DETAIL_MODE === 'hang' ? new Promise(() => {}) : DETAIL_MODE === 'fail' ? Promise.reject('Relay unreachable (timed out after 10 s).') : DETAIL),
+      'desktop.spaceDetail': (p) => (DETAIL_MODE === 'hang' ? new Promise(() => {}) : DETAIL_MODE === 'fail' ? Promise.reject('Relay unreachable (timed out after 10 s).') : p && p.spaceId === 'sp2' ? DETAIL2 : DETAIL),
       'task.move': (p) => move(SNAP.tasks, p.taskId, p.stage, p.before),
       'task.archive': (p) => {
         const from = p.archived ? SNAP.tasks : SNAP.archivedTasks, to = p.archived ? SNAP.archivedTasks : SNAP.tasks;
@@ -366,6 +383,18 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
         ? (Object.assign(DETAIL.boardCards.find((c) => c.id === p.cardId) || {}, { assignee: p.assignee }), { ok: true })
         : move(DETAIL.boardCards, p.cardId, p.stage, p.before)),
       'desktop.spaceAgents': () => AGENTS,
+      // Space management (space-admin.js): this device's keys, edit / leave / delete, local projects.
+      'desktop.spaceSecretList': () => ({ keys: SECRETS.map((k) => ({ keyName: k.keyName, updatedAt: k.updatedAt })) }),
+      'desktop.spaceSecretGet': (p) => { const k = SECRETS.find((x) => x.keyName === p.keyName); return k ? { keyName: k.keyName, value: k.value } : Promise.reject('No secret named ' + p.keyName + ' is saved for this Space on this device.'); },
+      'desktop.spaceSecretSet': (p) => { const k = SECRETS.find((x) => x.keyName === p.keyName); if (!p.value) { SECRETS = SECRETS.filter((x) => x !== k); return { keyName: p.keyName, configured: false }; } if (k) Object.assign(k, { value: p.value, updatedAt: Date.now() }); else SECRETS.push({ keyName: p.keyName, value: p.value, updatedAt: Date.now() }); SECRETS.sort((a, b) => a.keyName.localeCompare(b.keyName)); return { keyName: p.keyName, configured: true }; },
+      'desktop.spaceSecretDelete': (p) => { const before = SECRETS.length; SECRETS = SECRETS.filter((x) => x.keyName !== p.keyName); return { deleted: SECRETS.length < before }; },
+      'desktop.spaceUpdate': (p) => { if (!DETAIL.spaceEdit) return Promise.reject('This Cloud Relay does not support editing Spaces yet. Update the relay, then try again.'); for (const k of ['name', 'icon', 'color', 'description']) if (p[k] !== undefined) { DETAIL.space[k] = p[k]; const row = LIST.spaces.find((x) => x.id === p.spaceId); if (row) row[k] = p[k]; } return { ok: true, space: DETAIL.space }; },
+      'desktop.spaceLeave': (p) => { DETAIL.local = null; DETAIL.localChannels = []; SNAP.localSpaces = { spaces: [], channels: [], secretKeys: [] }; return { left: true, spaceId: p.spaceId, workspaceId: 'ws1', localWsPath: '${ws.path}' }; },
+      'desktop.spaceDelete': (p) => (p.confirm !== DETAIL.space.name ? Promise.reject('Type the Space name to confirm.') : (LIST.spaces = LIST.spaces.filter((x) => x.id !== p.spaceId), { ok: true, id: p.spaceId, deleted: true })),
+      'project.rename': (p) => { const w = SNAP.workspaces.find((x) => x.id === p.workspaceId); w.name = p.name; return w; },
+      'project.reveal': () => true,
+      'project.remove': (p) => { const busy = SNAP.sessions.filter((x) => x.workspaceId === p.workspaceId && ['starting', 'working', 'waiting'].includes(x.status)); if (busy.length) return Promise.reject('Stop the running sessions first: ' + busy.map((x) => x.name).join(', ') + '.'); SNAP.workspaces = SNAP.workspaces.filter((x) => x.id !== p.workspaceId); return { removed: true, workspaceId: p.workspaceId, path: '' }; },
+      'session.stop': (p) => { const x = SNAP.sessions.find((y) => y.id === p.sessionId); if (x) Object.assign(x, { status: 'idle', runId: null }); return { ok: true }; },
       'desktop.spaceIssueStart': (p) => {
         const i = DETAIL.issues.find((x) => x.id === p.issueId);
         const card = { id: 'b-' + i.id, title: i.title, body: 'From issue #' + i.number, stage: 'in_progress', assignee: i.assignee, issueId: i.id, updatedAt: Date.now() };
@@ -440,7 +469,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     const win = { setTheme: async () => {}, isFullscreen: async () => ${fullscreen ? 'true' : 'false'}, isMaximized: async () => false, onResized: async () => () => {}, minimize: async () => {}, close: async () => {}, toggleMaximize: async () => {} };
     window.__TAURI__ = {
       core: { invoke: async (cmd, args) => { const op = args?.op; log.push(op); const h = handlers[op]; return h ? h(args.payload) : []; } },
-      event: { listen: async () => () => {} },
+      event: { listen: async (name, cb) => { (window.__listeners ||= {})[name] = cb; return () => {}; } },
       window: { getCurrentWindow: () => win },
     };
   })();`;

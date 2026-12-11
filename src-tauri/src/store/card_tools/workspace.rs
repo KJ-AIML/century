@@ -12,6 +12,11 @@ use std::sync::LazyLock;
 mod exclude;
 mod handle;
 
+/// Shows a project folder in Finder / Explorer (`project.reveal`), like `file.reveal` does a file.
+pub(in crate::store) fn reveal_folder(path: &Path) -> Result<()> {
+    handle::reveal(path)
+}
+
 const TEXT_LIMIT: usize = 128 * 1024;
 const IMAGE_LIMIT: usize = 4 * 1024 * 1024;
 const IGNORE_LIMIT: usize = 512 * 1024;

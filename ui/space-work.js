@@ -8,6 +8,7 @@
 import { esc, icon, avatar, ago, time, shortcutKey } from "./visuals.js";
 import { markdown } from "./reader.js";
 import { issueMineToggle, mineIssues, issueAssignee, issueWork } from "./agent-work.js";
+import { spaceTools as spaceToolsPage } from "./space-admin.js";
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "");
 
@@ -311,7 +312,7 @@ function resourcesHead(sp, ch, extra = "") {
 export function spaceResources(s, detail, ch) {
   setLang(s);
   const sp = detail.space;
-  if (s.spaceSection === "tools") return spaceTools(s, detail, ch);
+  if (s.spaceSection === "tools") return spaceToolsPage(s, detail);
   const sync = syncState(s, sp.id);
   if (s.resView === "diff" && s.resDiff) return conflictDiff(s, detail, ch, sync);
   if (s.resView === "conflicts") return conflictList(s, detail, ch, sync);
@@ -367,27 +368,8 @@ export function spaceResources(s, detail, ch) {
     `<div class="sx-res-grid"><nav class="sx-tree" aria-label="${T("Shared files", "ไฟล์ที่แชร์")}" data-scroll="space-files">${tree}${newForm}</nav>${editor}</div></div>`;
 }
 
-/** Tools & secrets: today's local credentials (same form), on its own page. */
-export function spaceTools(s, detail, ch) {
-  setLang(s);
-  const sp = detail.space;
-  const secretKeys = detail.secretKeys || [];
-  return `<div class="sx sx-tools">${head("key", T("Tools & secrets", "เครื่องมือและความลับ"), T("Stored on this device only · never synced", "เก็บเฉพาะในเครื่องนี้ · ไม่ซิงก์"), iconBtn("refresh", "refresh-space", T("Refresh", "รีเฟรช")))}
-    <div class="sx-scroll"><section class="space-panel sx-panel">
-      <h2>${T("Local channel credentials", "Credentials ของห้องในเครื่องนี้")}</h2>
-      <p class="sx-note">${T("Stored locally only — never synced to the Space or to Git.", "เก็บเฉพาะในเครื่องนี้ ไม่เคยซิงก์ขึ้น Space หรือลง Git")}</p>
-      <div class="sx-keys">
-        <span class="space-ch-tag is-joined sx-key">${icon("check", 12)}CENTURY_RELAY_SECRET · ${T("Configured", "ตั้งค่าแล้ว")}</span>
-        ${secretKeys.map((k) => `<span class="space-ch-tag is-joined sx-key">${icon("check", 12)}${esc(k)} · ${T("Saved locally", "บันทึกในเครื่องแล้ว")}</span>`).join("")}
-      </div>
-      <form class="space-inline-row sx-secret" data-form="space-secret-set" data-space="${esc(sp.id)}">
-        <input name="keyName" required placeholder="SPACE_TOOL_KEY" autocomplete="off" class="mono" aria-label="${T("Key name", "ชื่อคีย์")}" />
-        <input name="value" type="password" placeholder="${T("Secret value (leave blank to clear)", "ค่า Secret (เว้นว่างเพื่อลบ)")}" autocomplete="off" aria-label="${T("Secret value", "ค่า Secret")}" />
-        <button type="submit" class="button">${T("Save local secret", "บันทึก Secret ในเครื่อง")}</button>
-      </form>
-    </section></div></div>`;
-}
-
+/** Tools & secrets lives in space-admin.js (list, reveal, edit, delete); kept for callers. */
+export function spaceTools(s, detail) { return spaceToolsPage(s, detail); }
 // ---------------------------------------------------------------- Conflicts
 
 function conflictMeta(c) {

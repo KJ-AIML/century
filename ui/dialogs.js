@@ -1,3 +1,4 @@
+import { projectAdminDialog } from "./project-admin.js";
 import {
   icon,
   esc,
@@ -86,6 +87,7 @@ export function dialogContent(s) {
   if (!d) return "";
   if (typeof d.type === "string" && d.type.startsWith("aw-")) return agentWorkDialog(s);
   if (d.type === "task-delete") return taskDeleteDialog(s);
+  if (typeof d.type === "string" && d.type.startsWith("pa-")) return projectAdminDialog(s);
   if (typeof d.type === "string" && d.type.startsWith("space-")) {
     return renderSpaceDialog(s);
   }

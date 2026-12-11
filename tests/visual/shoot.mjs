@@ -125,12 +125,15 @@ const views = [
     ["space-nav-issues", '.space-ch-btn[data-id="c-issues"]', '.space-ch-btn.is-active[data-id="c-issues"]'],
     ["space-nav-resources", '.space-ch-btn[data-id="c-res"]', '.space-ch-btn.is-active[data-id="c-res"]'],
     ["space-nav-tools", '#space-rail [data-act="space-tools"]', '#space-rail [data-act="space-tools"].current'],
-    ["space-nav-needs-you", '#space-rail [data-act="needs-you"]', 'body[data-screen="inbox"]'],
+    ["space-nav-needs-you", '#space-rail [data-act="space-needs"]', 'body[data-screen="inbox"] #page .ny[data-space="sp1"]'],
+    ["space-nav-settings", '#space-rail .sb-head-actions [data-act="space-settings"]', "#page .sx-settings"],
     ["space-menu", "#space-rail .sb-menu > summary", "#space-rail .sb-menu[open]"],
     ["space-add-channel", '#space-rail .sb-head-actions [data-act="open-space-add-channel"]', "#modal[open]"],
   ].map(([name, click, wait]) => ({ name, kind: "space", widths: [1360, 840], view: space("c-board"), steps: [{ click }, { wait }] })),
   // R7 Members drawer: opened from the #general header (or the sidebar / ⌘⇧M), every state.
   ...membersViews(),
+  // Space and project management: Tools & secrets, Space settings, Leave / Delete, agent profile, right-click menus.
+  ...adminViews(),
   // W2 channel management: pins, edited / deleted posts, message tools, settings, archive, mute.
   ...channelViews(),
   // R5 board: one component for Local and Space; drag between columns, keyboard move, undo, states.
@@ -170,6 +173,37 @@ const views = [
   })(),
 ];
 
+function adminViews() {
+  const two = { widths: [1360, 840] };
+  const sv = (name, steps, extra = {}) => ({ name, kind: "space", view: space("c-board"), ...two, steps, ...extra });
+  const tools = [{ click: '#space-rail [data-act="space-tools"]' }, { wait: '#page .sa-key[data-key="GITHUB_TOKEN"]' }];
+  const settings = [{ click: '#space-rail .sb-head-actions [data-act="space-settings"]' }, { wait: "#page .sx-settings" }];
+  const menu = (target) => [{ contextmenu: target }, { wait: ".ctx-menu" }];
+  return [
+    sv("space-tools", tools),
+    sv("space-tools-th", tools, { lang: "th", widths: [1360] }),
+    sv("space-tools-edit", [...tools, { click: '#page [data-act="sa-secret-edit"][data-id="GITHUB_TOKEN"]' }, { wait: '#page form[data-form="sa-secret-save"] input' }], { keepFocus: true }),
+    sv("space-tools-reveal-ask", [...tools, { click: '#page [data-act="sa-secret-reveal"][data-id="GITHUB_TOKEN"]' }, { wait: '#modal [data-act="sa-secret-reveal-confirm"]' }]),
+    sv("space-tools-reveal-shown", [...tools, { click: '#page [data-act="sa-secret-reveal"][data-id="GITHUB_TOKEN"]' }, { click: '#modal [data-act="sa-secret-reveal-confirm"]' }, { wait: "#modal #sa-secret-value" }]),
+    sv("space-tools-delete", [...tools, { click: '#page [data-act="sa-secret-delete"][data-id="OPENAI_API_KEY"]' }, { wait: '#modal [data-dialog="space-admin-secret-delete"]' }]),
+    sv("space-settings", settings),
+    sv("space-settings-th", settings, { lang: "th", widths: [1360] }),
+    sv("space-settings-danger", [...settings, { focus: '#page [data-act="sa-delete"]' }], { keepFocus: true }),
+    sv("space-settings-old-relay", [...settings, { focus: '#page [data-act="sa-leave"]' }], { spaceMode: "old", keepFocus: true }),
+    sv("space-leave-dialog", [...settings, { click: '#page [data-act="sa-leave"]' }, { wait: '#modal [data-dialog="space-admin-leave"]' }]),
+    sv("space-delete-dialog", [...settings, { click: '#page [data-act="sa-delete"]' }, { wait: '#modal form[data-form="sa-delete"]' }]),
+    sv("space-delete-typed", [...settings, { click: '#page [data-act="sa-delete"]' }, { wait: '#modal form[data-form="sa-delete"] input:focus' }, { type: "Century Jang" }, { wait: '#modal form[data-form="sa-delete"] button[type=submit]:not([disabled])' }], { keepFocus: true }),
+    sv("space-agent-profile", [{ click: '#space-rail .sb-agent-row[data-act="space-agent"]' }, { wait: '#modal [data-dialog="space-admin-agent"]' }]),
+    sv("space-needs-scoped", [{ click: '#space-rail [data-act="space-needs"]' }, { wait: '#page .ny[data-space="sp1"]' }], { rich: true }),
+    sv("menu-space-tile", menu('#server-rail .server-pill[data-id="sp1"]'), { keepFocus: true }),
+    sv("menu-agent-row", menu('#space-rail .sb-agent-row[data-act="space-agent"]'), { keepFocus: true }),
+    { name: "menu-message", kind: "space", view: space("c-general"), ...two, keepFocus: true, chanMode: "on", steps: [{ wait: "#thread .chat-message" }, ...menu('#thread .chat-message[data-message="m1"]')] },
+    { name: "menu-project", kind: "local", view: { view: "desk", workspaceId: "ws1" }, ...two, keepFocus: true, steps: [{ click: '.rail [data-act="nav"][data-view="projects"]' }, { wait: "#page .portfolio-project" }, { click: '#page [data-act="project-menu"]' }, { wait: ".ctx-menu.place-menu" }] },
+    { name: "project-rename", kind: "local", view: { view: "desk", workspaceId: "ws1" }, ...two, steps: [{ click: '.rail [data-act="nav"][data-view="projects"]' }, { wait: "#page .portfolio-project" }, { click: '#page [data-act="project-menu"]' }, { click: '.ctx-menu [data-act="project-rename"]' }, { wait: '#modal form[data-form="pa-rename"]' }] },
+    { name: "project-remove-blocked", kind: "local", view: { view: "desk", workspaceId: "ws1" }, ...two, steps: [{ click: '.rail [data-act="nav"][data-view="projects"]' }, { wait: "#page .portfolio-project" }, { click: '#page [data-act="project-menu"]' }, { click: '.ctx-menu [data-act="project-remove"]' }, { wait: '#modal [data-dialog="pa-remove"]' }] },
+  ];
+}
+
 function membersViews() {
   const open = [{ wait: "#sheet[open] .conv-head [data-act=members-toggle]" }, { click: '#sheet .conv-acts [data-act="members-toggle"]' }];
   const ready = '#drawer-slot:not([hidden]) .mb[data-state="ready"]';
@@ -181,8 +215,8 @@ function membersViews() {
     m("members-error-first", [...open, { wait: '#drawer-slot .mb[data-state="error"]' }], { membersMode: "fail", widths: [1360, 840] }),
     m("members-old-relay", [...open, { wait: '#drawer-slot .mb-banner[data-tone="info"]' }], { membersMode: "fallback", widths: [1360, 840] }),
     m("members-windows", [...open, { wait: ready }], { membersMode: "win" }),
-    // From the sidebar "At the table" (on the board channel: the row opens #general with the drawer).
-    { name: "members-from-sidebar", kind: "space", widths: [1360, 840], view: space("c-board"), steps: [{ click: '#space-rail .sb-row[data-act="open-members"]' }, { wait: ready }] },
+    // From the sidebar "At the table" Members button (on the board channel: opens #general with the drawer).
+    { name: "members-from-sidebar", kind: "space", widths: [1360, 840], view: space("c-board"), steps: [{ click: '#space-rail .sb-label [data-act="open-members"]' }, { wait: ready }] },
     // Keyboard: Ctrl Shift M opens with focus on the drawer title; Esc closes and returns focus to the header button.
     m("members-keyboard", [{ wait: "#sheet[open] .conv-head" }, { focus: "#message" }, { press: "Ctrl+Shift+M" }, { wait: "#members-title:focus" }, { wait: ready }], { keepFocus: true, widths: [1360] }),
     m("members-esc", [...open, { wait: ready }, { focus: '#drawer-slot [data-act="members-mention"]' }, { press: "Escape" }, { wait: "#drawer-slot[hidden]" }, { wait: '#sheet [data-act="members-toggle"][aria-expanded="false"]:focus' }], { keepFocus: true, widths: [1360] }),

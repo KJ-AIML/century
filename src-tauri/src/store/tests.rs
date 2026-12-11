@@ -16,6 +16,8 @@ mod search;
 mod space_rebind;
 mod secrets_at_rest;
 mod task_admin;
+mod project_admin;
+mod space_local;
 
 fn members_on(store: &Store, task: &Value) -> Vec<String> {
     store

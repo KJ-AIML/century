@@ -13,6 +13,7 @@ mod insights;
 pub(crate) mod live_quotas;
 pub(crate) mod local_usage;
 mod usage_import;
+mod project_admin;
 mod projects;
 mod reader;
 mod read_marks;
@@ -23,9 +24,19 @@ mod team_mirror;
 mod sample;
 mod session_admin;
 mod space_channels;
+mod space_local;
 mod task_admin;
 #[cfg(test)]
 mod tests;
+
+/// Raw SQL for tests of modules outside the store (e.g. a team link a relay room would create).
+#[cfg(test)]
+impl Store {
+    pub(crate) fn test_execute(&self, sql: &str, args: &[&str]) -> usize {
+        let db = self.db.lock().unwrap();
+        db.execute(sql, rusqlite::params_from_iter(args.iter())).unwrap()
+    }
+}
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -205,6 +216,16 @@ impl Store {
         if matches!(op, "task.files" | "task.skills" | "peer.files" | "file.preview" | "file.attach" | "file.pick" | "file.reveal") {
             return card_tools::files(self, op, p);
         }
+        if op == "project.reveal" {
+            // Read the folder in a short transaction; Finder / Explorer opens outside the lock.
+            let dir = {
+                let mut db = self.db.lock().map_err(|_| "The local board connection is unavailable.")?;
+                let tx = db.transaction_with_behavior(TransactionBehavior::Deferred)?;
+                project_admin::folder(&tx, p)?
+            };
+            card_tools::reveal_folder(&dir)?;
+            return Ok(Value::Bool(true));
+        }
         let behavior = match op {
             "task.steps" | "peer.steps" => TransactionBehavior::Deferred,
             "snapshot" | "workspace.get" | "session.get" | "session.logs" | "session.log"
@@ -246,6 +267,8 @@ impl Store {
             "workspace.create" => projects::create(&tx, p, true)?,
             "project.create" => projects::create(&tx, p, false)?,
             "project.attach" => projects::attach(&tx, p)?,
+            "project.rename" => project_admin::rename(&tx, p)?,
+            "project.remove" => project_admin::remove(&tx, p)?,
             "idea.capture" => projects::capture(&tx, p)?,
             "idea.assign" => projects::assign(&tx, p)?,
             "input.create" => projects::create_input(&tx, p)?,

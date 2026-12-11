@@ -36,6 +36,8 @@ impl Store {
                 | "team-local-members"
                 | "team-is-proxy"
                 | "space-local-get"
+                | "space-secret-list"
+                | "space-secret-get"
                 | "space-local-ids"
                 | "space-local-list"
                 | "space-device-info"
@@ -514,6 +516,8 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
         | "space-message-meta-import" | "space-message-meta-cursor" | "space-message-overlay" => {
             super::space_channels::op(db, op, p)
         }
+        "space-secret-list" | "space-secret-get" | "space-secret-delete" | "space-local-rename"
+        | "space-forget" => super::space_local::op(db, op, p),
         _ => Err("Unknown team operation.".into()),
     }
 }

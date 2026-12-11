@@ -321,6 +321,18 @@ impl Controller {
                 }
                 ws
             }
+            "project.rename" => self.store.apply(op, pick(&p, &["workspaceId", "name"]))?,
+            // Removes the project from Century only; files on disk stay where they are.
+            "project.remove" => {
+                let mut removed = self.store.apply(op, pick(&p, &["workspaceId"]))?;
+                if let Some(ids) = removed.as_object_mut().and_then(|o| o.remove("sessionIds")) {
+                    for id in ids.as_array().into_iter().flatten().filter_map(Value::as_str) {
+                        self.terminals.close_key(&format!("session:{id}"));
+                    }
+                }
+                removed
+            }
+            "project.reveal" => return self.store.apply(op, pick(&p, &["workspaceId"])),
             "idea.capture" => self.store.apply(op, pick(&p, &["title"]))?,
             "idea.assign" => self.store.apply(op, pick(&p, &["id", "workspaceId"]))?,
             "input.create" => self
