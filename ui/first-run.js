@@ -206,8 +206,6 @@ export function welcomePage(s) {
       <form class="fr-form" data-form="space-create">
         <label class="fr-field"><span>${esc(th ? "ชื่อ Space" : "Space name")}</span>
           <input name="name" required autocomplete="off" placeholder="Century Jang" /></label>
-        <label class="fr-field"><span>${esc(th ? "ชื่อโฟลเดอร์ workspace" : "Workspace folder")}</span>
-          <input name="wsFolderName" autocomplete="off" spellcheck="false" class="mono" placeholder="century-jang-ws" /></label>
         <div class="fr-row"><button type="submit" class="fr-btn accent">${esc(th ? "สร้าง Space แล้วตั้งค่า" : "Create and set up")}</button>${changeRelay}</div>
       </form>`;
   }
@@ -306,6 +304,7 @@ export function spaceSetup(s, d) {
       <div class="sw-loading" role="status">${esc(th ? "กำลังโหลดข้อมูล Space…" : "Loading the Space…")}</div></div>`;
   }
   const sp = detail.space;
+  if (d.check) return setupCheck(s, d, sp, closeBtn);
   const step = Math.max(1, Math.min(4, Number(d.step) || 1));
   const sep = d.platform === "windows" ? "\\" : "/";
   const basePath = d.pathMode === "custom" ? (d.customBase || d.defaultBase || "") : (d.defaultBase || "./workspaces");
@@ -468,5 +467,54 @@ export function spaceSetup(s, d) {
         : `<button type="button" class="fr-text-btn" data-act="close-modal">${esc(th ? "ยกเลิก" : "Cancel")}</button>`}
       ${step < 4 ? `<button type="button" class="fr-btn primary" data-act="so-step" data-id="${step + 1}">${esc(th ? "ต่อไป" : "Continue")}</button>` : submit}
     </footer>
+  </div>`;
+}
+
+// ---------- Space setup, last screen: is the agent answering? (blind test #2) ----------
+// After "Make folder and join" the wizard starts the agent and sends it a test ping in #general,
+// so setup ends with an agent that answered, the same way on a Mac and a PC, or says what to do.
+// d.check = { phase: start | ping | wait | answered | silent | failed | manual, name, channel, answer, error }
+export function setupCheck(s, d, sp, closeBtn) {
+  const th = isTh(s);
+  const c = d.check;
+  const name = c.name || (th ? "เอเจนต์" : "the agent");
+  const ch = "#" + (c.channel || "general");
+  const order = ["start", "ping", "wait", "answered"];
+  const at = order.indexOf(c.phase);
+  const row = (n, text, state) => `<li class="sw-check-row" data-state="${state}">${icon(state === "done" ? "check" : state === "bad" ? "alert" : state === "now" ? "clock" : "dots", 14)}<span>${esc(text)}</span><span class="fr-sr">${esc(state === "done" ? (th ? "เสร็จ" : "done") : state === "now" ? (th ? "กำลังทำ" : "in progress") : state === "bad" ? (th ? "ไม่สำเร็จ" : "failed") : "")}</span></li>`;
+  const stateOf = (i) => c.phase === "failed" && i === Math.max(0, c.failedAt ?? 0) ? "bad"
+    : c.phase === "silent" && i === 2 ? "bad"
+    : at > i || c.phase === "answered" || (c.phase === "silent" && i < 2) ? "done" : at === i ? "now" : "todo";
+  const rows = c.phase === "manual" ? "" : `<ol class="sw-check-list" aria-live="polite">
+      ${row(1, th ? `เริ่ม ${name}` : `Start ${name}`, stateOf(0))}
+      ${row(2, th ? `ส่ง test ping ใน ${ch}` : `Send a test ping in ${ch}`, stateOf(1))}
+      ${row(3, th ? `รอ ${name} ตอบ (ไม่เกิน 90 วินาที)` : `Wait for ${name} to answer (up to 90 s)`, stateOf(2))}
+    </ol>`;
+  let result = "";
+  if (c.phase === "answered") {
+    result = `<div class="sw-callout is-ok" role="status">${icon("check", 14)}<p><b>${esc(th ? `${name} ตอบแล้ว และพร้อมรับ @mention` : `${name} answered. It is on call for @mentions.`)}</b> ${esc(c.answer ? "“" + String(c.answer).slice(0, 200) + "”" : "")}</p></div>`;
+  } else if (c.phase === "silent") {
+    result = `<div class="sw-callout is-warn" role="alert">${icon("alert", 14)}<p><b>${esc(th ? `${name} ยังไม่ตอบ` : `${name} has not answered yet.`)}</b> ${esc(th ? "เปิดหน้า session เพื่อดูสถานะและเหตุผล แล้วกด ลองอีกครั้ง" : "Open its session to see its status and why, then press Try again.")}</p></div>`;
+  } else if (c.phase === "failed") {
+    result = `<div class="sw-callout is-warn" role="alert">${icon("alert", 14)}<p><b>${esc(th ? `เริ่ม ${name} ไม่สำเร็จ` : `${name} could not start.`)}</b> ${esc(c.error || "")}</p></div>`;
+  } else if (c.phase === "manual") {
+    result = `<div class="sw-callout is-warn" role="note">${icon("alert", 14)}<p><b>${esc(th ? `Century ไม่ได้รัน ${name} เอง` : `Century does not run ${name}.`)}</b> ${esc(th ? "เปิดหน้า session แล้วกด รันใน Century ถึงจะตอบ @mention" : "Open its session and press Run in Century so it answers @mentions.")}</p></div>`;
+  }
+  const busy = ["start", "ping", "wait"].includes(c.phase);
+  const done = c.phase === "answered";
+  const foot = `${busy ? "" : `<button type="button" class="fr-text-btn" data-act="session" data-id="${esc(c.sessionId || "")}">${esc(th ? "เปิด session" : "Open session")}</button>`}
+      ${["silent", "failed"].includes(c.phase) ? `<button type="button" class="fr-btn" data-act="so-check-again">${icon("refresh", 14)}${esc(th ? "ลองอีกครั้ง" : "Try again")}</button>` : ""}
+      <button type="button" class="fr-btn${done || !busy ? " primary" : ""}" data-act="so-check-done"${busy ? ' aria-describedby="sw-check-note"' : ""}>${esc(done ? (th ? `เปิด ${ch}` : `Open ${ch}`) : busy ? (th ? "ข้าม" : "Skip") : (th ? "เสร็จ" : "Done"))}</button>`;
+  return `<div class="modal-inner sw" data-dialog="space-onboard" data-step="check">
+    <header class="sw-head"><h2 id="modal-title">${esc(th ? `ตั้งค่า ${sp.name} บน ${device(th)}` : `Set up ${sp.name} on ${device(th)}`)}</h2><span class="sw-topic">${esc(th ? "ขั้นสุดท้าย" : "Last step")}</span>${closeBtn}</header>
+    <div class="sw-body sw-body-check">
+      <section class="sw-main" aria-labelledby="sw-q">
+        <h3 id="sw-q" tabindex="-1">${esc(th ? `${name} ตอบหรือยัง?` : `Is ${name} answering?`)}</h3>
+        <p class="sw-lead" id="sw-check-note">${esc(th ? `โฟลเดอร์และห้องพร้อมแล้ว Century เริ่ม ${name} และส่ง test ping ให้มันตอบใน ${ch} ทุกเครื่องเห็นข้อความนี้` : `The folder and channels are ready. Century starts ${name} and sends it a test ping to answer in ${ch}, where every device sees it.`)}</p>
+        ${rows}${result}
+        <div id="modal-error" class="form-error" role="alert" hidden></div>
+      </section>
+    </div>
+    <footer class="sw-foot">${foot}</footer>
   </div>`;
 }

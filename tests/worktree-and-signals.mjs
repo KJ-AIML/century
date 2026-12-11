@@ -60,7 +60,7 @@ const makeState = (worktreeStatus = {}) => ({
 // 1. Sidebar surfaces attention state ("Terminal needs input") and unread dot for non-attention unread sessions.
 const nav = rail(makeState());
 assert.match(nav.peers, /has-attention/);
-assert.match(nav.peers, /Terminal needs input/);
+assert.match(nav.peers, /Needs you · terminal input/);
 assert.match(nav.peers, /rail-unread-dot/);
 
 // 2. Sessions page shows ConPTY attention callout, Review in terminal CTA, and full Worktree panel controls.
@@ -155,7 +155,7 @@ const cardHtml = drawer({
   },
 }, task);
 assert.match(cardHtml, /desk-roster-chip has-attention/);
-assert.match(cardHtml, /Terminal needs input/);
+assert.match(cardHtml, /Needs you · terminal input/);
 assert.match(cardHtml, /desk-roster-branch[^>]*>.*century\/claude-feat/);
 assert.match(cardHtml, /<small>On call<\/small>/);
 assert.match(cardHtml, /rail-unread-dot/);

@@ -30,6 +30,12 @@ const DICT = {
   "Starting": "กำลังเริ่ม", "Terminal open": "เปิดเทอร์มินัลอยู่", "Ready for input": "พร้อมรับคำสั่ง", "Working": "กำลังทำงาน",
   "Waiting for input": "รอคำสั่ง", "Turn finished": "จบรอบแล้ว", "Offline": "ออฟไลน์", "Status unavailable": "ไม่ทราบสถานะ",
   "Stopped": "หยุดแล้ว", "Failed": "ล้มเหลว", "Device online": "เครื่องออนไลน์", "Device offline": "เครื่องออฟไลน์",
+  // one agent status (blind test #5/#15) and its reasons
+  "Running": "กำลังทำงาน", "Ready": "พร้อม", "starting": "กำลังเริ่ม", "failed to start": "เริ่มไม่สำเร็จ", "stopped": "หยุดแล้ว",
+  "not started": "ยังไม่ได้เริ่ม", "not running": "ไม่ได้รันอยู่", "not run by Century": "Century ไม่ได้รันเอง",
+  "device offline": "เครื่องออฟไลน์", "awaiting confirmation": "รอยืนยัน", "terminal input": "เทอร์มินัลรอคำสั่ง",
+  "approval": "รออนุมัติ", "answer": "รอคำตอบ", "run not started": "ยังไม่ได้เริ่มรัน", "answers when it runs again": "จะตอบเมื่อกลับมารัน",
+  "Restart run": "เริ่มรันใหม่", "Start terminal": "เริ่มเทอร์มินัล",
   // thread
   "Today": "วันนี้", "Yesterday": "เมื่อวาน", "Loading conversation…": "กำลังโหลดบทสนทนา…",
   "Start the conversation": "เริ่มบทสนทนา", "Ask a question or share a file with the participants.": "ถามคำถามหรือแชร์ไฟล์กับผู้ร่วมงาน",
@@ -44,7 +50,7 @@ const DICT = {
   "Run in Century": "รันใน Century", "Folder shell": "เชลล์ในโฟลเดอร์",
   "Opens a plain shell in this folder. It does not start the agent.": "เปิดเชลล์ธรรมดาในโฟลเดอร์นี้ ไม่ได้เริ่มเอเจนต์",
   "Tracked: not run by Century. Open the session and press Run in Century so it answers.": "ติดตามอยู่: Century ไม่ได้รันเอง เปิด session แล้วกด รันใน Century เพื่อให้มันตอบ",
-  "Runs inside Century and answers @mentions and messages by itself. Ready for input means it is waiting for the next one.": "รันใน Century และตอบ @mention กับข้อความเองอัตโนมัติ พร้อมรับคำสั่ง แปลว่ากำลังรอข้อความถัดไป",
+  "Runs inside Century and answers @mentions and messages by itself. Ready means it is waiting for the next one.": "รันใน Century และตอบ @mention กับข้อความเองอัตโนมัติ พร้อม แปลว่ากำลังรอข้อความถัดไป",
   "Working on a turn. New @mentions wait until it finishes, then it answers them.": "กำลังทำงานรอบนี้อยู่ @mention ใหม่จะรอจนเสร็จ แล้วมันจะตอบต่อ",
   "Not running, so it cannot answer @mentions. Press Restart run to start it.": "ยังไม่ได้รัน จึงตอบ @mention ไม่ได้ กด Restart run เพื่อเริ่ม",
   "Runs inside Century and answers @mentions and messages by itself.": "รันใน Century และตอบ @mention กับข้อความเองอัตโนมัติ",

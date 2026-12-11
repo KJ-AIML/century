@@ -406,7 +406,18 @@ impl Controller {
                 let run = field(&p, "runId")?;
                 let session = self.live_managed(id, run)?;
                 if op == "session.stop" {
-                    self.runtime.stop(id, run)?;
+                    if self.runtime.is_live(id, run) {
+                        self.runtime.stop(id, run)?;
+                    } else {
+                        // Nothing is connected to stop (never started, or the process went
+                        // away): stop the card so it offers Restart run instead of "Starting".
+                        let sink = self.sink(id, run);
+                        sink(RunEvent::Text {
+                            role: "system".into(),
+                            body: "Stopped. The Codex run was not connected.".into(),
+                        });
+                        sink(RunEvent::Status("stopped".into()));
+                    }
                 } else {
                     let prompt = field(&p, "text")?;
                     if prompt.len() > 65_536 {

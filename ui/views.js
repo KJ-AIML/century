@@ -9,6 +9,7 @@ import {
   approvalOrigin,
   projectStages,
   statuses,
+  AGENT_STATES,
   kinds,
   modes,
   sessionMark,
@@ -361,11 +362,12 @@ export function sessionBoardRows(s, chosen) {
 // (with the status), .hero-terminal, .console-task, .switch-session, .session-runtime-card,
 // .linked-locator, .terminal-attention-note, .model-config, .worktree-panel, .session-request,
 // .transcript #logs, form[data-form=prompt], .console-board #session-board-messages .peer-post.
-const SESSION_STATES = {working:"Working", starting:"Starting", needsYou:"Needs you", confirming:"Needs you", failed:"Failed", offline:"Offline", stopped:"Stopped"};
-/** Short list label for a session signal (the design's six states; idle covers ready, turn finished, …). */
-export const sessionShortState = (state) => SESSION_STATES[state] || "Idle";
+/** Short list label for a session signal: Running, Ready, Needs you or Offline (AGENT_STATES). */
+export const sessionShortState = (state) => L(AGENT_STATES[state] || "Ready");
 function sessionListRow(s, x, on, attention) {
   const {state, label} = effectiveSessionSignal(x, attention.get(x.id));
+  // The short state shows; a screen reader also hears the reason (and where), once.
+  const short = sessionShortState(state), extra = label.startsWith(short) ? label.slice(short.length).replace(/^ · /, "") : label;
   const task = namedTask(s, x.taskId);
   const live = (s.data.terminalTasks || []).includes("session:" + x.id);
   const mode = x.roomPeer ? roomDeviceLabel(x.roomPeer) : isInApp(x) ? (live ? "In Century · On call" : "In Century")
@@ -375,7 +377,7 @@ function sessionListRow(s, x, on, attention) {
   return `<button type="button" class="ss-row${on ? " is-on" : ""}${x.terminalAttention ? " has-attention" : ""}" data-act="session" data-id="${esc(x.id)}"${on ? ' aria-current="true"' : ""} title="${esc(x.name + " · " + label)}">` +
     `<span class="ss-row-av">${withPresence(avatar(x.provider, "ss-provider"), presenceOf(state))}</span>` +
     `<span class="ss-row-main"><span class="ss-row-top"><strong>${esc(x.name)}</strong><span class="ss-row-prov">${esc(x.provider)}</span>${unread}` +
-    `<span class="ss-state" data-presence="${presenceOf(state)}"><i aria-hidden="true"></i>${esc(sessionShortState(state))}<span class="sr-only"> · ${esc(label)}</span></span></span>` +
+    `<span class="ss-state" data-presence="${presenceOf(state)}"><i aria-hidden="true"></i>${esc(short)}${extra ? `<span class="sr-only"> · ${esc(extra)}</span>` : ""}</span></span>` +
     `<span class="ss-row-sub">${esc(sub)}</span></span></button>`;
 }
 const TERMINAL_AGENTS = ["Claude", "Grok", "Agy", "OpenCode", "Pi"];
@@ -387,7 +389,7 @@ export function runHint(session, live) {
   const status = session.status;
   if (session.roomPeer) return LF.runsOn(roomDeviceLabel(session.roomPeer));
   if (session.mode === "managed") {
-    if (["ready", "review"].includes(status)) return L("Runs inside Century and answers @mentions and messages by itself. Ready for input means it is waiting for the next one.");
+    if (["ready", "review"].includes(status)) return L("Runs inside Century and answers @mentions and messages by itself. Ready means it is waiting for the next one.");
     if (status === "working") return L("Working on a turn. New @mentions wait until it finishes, then it answers them.");
     if (["stopped", "failed", "offline", "starting"].includes(status)) return L("Not running, so it cannot answer @mentions. Press Restart run to start it.");
     return L("Runs inside Century and answers @mentions and messages by itself.");
@@ -432,8 +434,9 @@ export function sessionsPage(s) {
   const canSend = managed && ["ready", "review"].includes(chosen.status);
   const canLaunchTerm = Boolean(w?.path && !w.sample && !w.folderless);
   const isStopped = ["stopped", "failed", "offline"].includes(chosen.status);
-  const canReopen = !chosen.roomPeer && canLaunchTerm && (chosen.mode === "linked" || isStopped);
-  const stateName = statuses[chosen.status] || chosen.status;
+  // Blind test #4: a managed run stuck on Starting (or any live one) can always be restarted.
+  const canReopen = !chosen.roomPeer && canLaunchTerm && (chosen.mode === "linked" || managed || isStopped);
+  const stateName = effectiveSessionSignal(chosen, attention.get(chosen.id)).label;
   const inApp = isInApp(chosen);
   const live = inApp && (s.data.terminalTasks || []).includes("session:" + chosen.id);
   const canRunHere = canLaunchTerm && isTracked(chosen) && TERMINAL_AGENTS.includes(chosen.provider);
@@ -456,7 +459,7 @@ export function sessionsPage(s) {
   : `<div class="linked-locator">${icon("guide")}<div><small>Recorded sample session</small><strong>${esc(chosen.provider)}</strong></div></div>`;
   const runtime = `<section class="session-runtime-card ss-card${chosen.terminalAttention ? " is-attention" : ""}" aria-label="${inApp ? "In-app terminal runtime" : "Runtime"}">` +
     `<header class="ss-card-h"><h2>Runtime</h2><span class="ss-chip" data-presence="${presenceOf(effectiveSessionSignal(chosen, attention.get(chosen.id)).state)}">${esc(stateName)}</span></header>` +
-    `<div class="ss-card-b">${hint ? `<p class="run-hint">${esc(hint)}</p>` : ""}${locator}${canStop ? btn("Stop run", "stop-session", {id:chosen.id, cls:"ss-ghost danger-text", glyph:"stop"}) : ""}</div></section>`;
+    `<div class="ss-card-b">${hint ? `<p class="run-hint">${esc(hint)}</p>` : ""}${chosen.statusReason ? `<p class="run-reason" role="status">${icon("alert", 13)}<span>${esc(chosen.statusReason)}</span></p>` : ""}${locator}${canStop ? btn("Stop run", "stop-session", {id:chosen.id, cls:"ss-ghost danger-text", glyph:"stop"}) : ""}</div></section>`;
   const approvals = pending.map(r => `<div class="session-request">${icon("inbox",16)}
     <div><small>${r.status === "sending" ? "Awaiting confirmation" : "Needs your review"}</small>
     <strong>${esc(r.label)}</strong></div>${btn(r.status === "sending" ? "View" : "Review", "request", {
@@ -630,8 +633,11 @@ export function workflowOutline(s,t) {
 // R4 conversation (design: COMPONENTS.md "View header", "Roster strip", "Pinned bar", "Message row",
 // "Composer"; IA.md "Task conversation"). One view for Local task cards and joined Space #channels:
 // a Space chat channel is bound to a local task (localSpaces.channels), so both open through openTask.
+/** The Space chat channel a local card is bound to ({spaceId, channelId, …}), or null. */
+export const spaceChannelBinding = (data, taskId) =>
+  (data?.localSpaces?.channels || []).find(row => row.localTaskId === taskId && row.kind === "chat") || null;
 function spaceChannelOf(s, t) {
-  const bound = (s.data.localSpaces?.channels || []).find(row => row.localTaskId === t.id && row.kind === "chat");
+  const bound = spaceChannelBinding(s.data, t.id);
   if (!bound) return null;
   const detail = s.spaceDetail?.space?.id === bound.spaceId ? s.spaceDetail : null;
   const channel = (detail?.channels || []).find(row => row.id === bound.channelId);
@@ -889,16 +895,21 @@ function deliveryLine(s, t, message) {
   if (!targets.length) return "";
   const live = new Set(s.data.terminalTasks || []);
   const wakes = ["question", "reply"].includes(message.kind) || Boolean(message.recipientId && message.kind !== "note");
+  // Blind test #10: when the agent is not running, say so and offer the one button that starts it.
+  const start = (person, label, act) => btn(L(label), act, {id: person.id, cls: "text-button delivery-start", glyph: "play", title: L(label) + " · " + person.name});
   const state = person => {
-    if (person.roomPeer) return [LF.sharedWith(roomDeviceLabel(person.roomPeer)), "maybe"];
-    if (person.mode === "managed") return wakes ? [L("gets a turn"), "ok"] : [L("inbox only (note)"), "warn"];
-    if (isInApp(person)) return live.has("session:" + person.id) ? [L("on call"), "ok"] : [L("terminal not running"), "warn"];
+    const down = sessionSignal(person, null).state === "offline";
+    if (person.roomPeer) return down ? [L("Offline") + " · " + roomDeviceLabel(person.roomPeer) + " · " + L("answers when it runs again"), "warn"]
+      : [LF.sharedWith(roomDeviceLabel(person.roomPeer)), "maybe"];
+    if (person.mode === "managed") return down ? [L("run not started"), "warn", start(person, "Restart run", "reopen-session")]
+      : wakes ? [L("gets a turn"), "ok"] : [L("inbox only (note)"), "warn"];
+    if (isInApp(person)) return live.has("session:" + person.id) ? [L("on call"), "ok"] : [L("terminal not running"), "warn", start(person, "Start terminal", "open-session-terminal")];
     if (isNative(person)) return [L("own terminal · answers if on call"), "maybe"];
-    return [L("tracked · not run by Century · press Run in Century on its session"), "warn"];
+    return [L("tracked · not run by Century"), "warn", TERMINAL_AGENTS.includes(person.provider) ? start(person, "Run in Century", "run-in-century") : ""];
   };
   return '<div class="delivery-line" aria-label="Delivery">' + targets.map(person => {
-    const [label, tone] = state(person);
-    return '<span data-tone="' + tone + '"><strong>' + esc(person.name) + "</strong> " + esc(label) + "</span>";
+    const [label, tone, action = ""] = state(person);
+    return '<span data-tone="' + tone + '"><strong>' + esc(person.name) + "</strong> " + esc(label) + action + "</span>";
   }).join("") + "</div>";
 }
 export function threadRows(s, t) {

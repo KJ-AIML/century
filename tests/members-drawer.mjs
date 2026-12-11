@@ -13,14 +13,23 @@ const mock = JSON.parse(readFileSync(new URL("../docs/team/2026-12-09-members-mo
 const now = mock.fetchedAt;
 
 // ---------- statuses: text for every state, never colour alone ----------
+// Blind test #5/#15: the drawer says the same Running / Ready / Needs you / Offline (why) as
+// every other place; a session this device knows uses its own status (visuals.js sessionSignal).
 const on = (status, inChannel = true) => ({ status, inChannel });
-assert.deepEqual(agentState(on("running"), true), { key: "working", label: "Working" });
-assert.deepEqual(agentState(on("idle"), true), { key: "idle", label: "Idle" });
+assert.deepEqual(agentState(on("running"), true), { key: "working", label: "Running" });
+assert.deepEqual(agentState(on("idle"), true), { key: "idle", label: "Ready" });
 assert.deepEqual(agentState(on("waiting"), true), { key: "needs", label: "Needs you" });
-assert.deepEqual(agentState(on("unknown"), true), { key: "unknown", label: "Unknown" });
-assert.deepEqual(agentState(on("unknown"), false), { key: "offline", label: "Offline" });
-assert.deepEqual(agentState(on("something-else"), true), { key: "unknown", label: "Unknown" });
+assert.deepEqual(agentState(on("unknown"), true), { key: "offline", label: "Offline · not running" });
+assert.deepEqual(agentState(on("unknown"), false), { key: "offline", label: "Offline · device offline" });
+assert.deepEqual(agentState(on("something-else"), true), { key: "offline", label: "Offline · not running" });
 assert.deepEqual(agentState(on("running", false), true), { key: "out", label: "Not in channel" });
+const codex = { id: "x", mode: "managed", status: "offline", provider: "Codex" };
+assert.deepEqual(agentState(on("unknown"), true, codex), { key: "offline", label: "Offline · not started" });
+assert.deepEqual(agentState(on("unknown"), true, { ...codex, status: "starting" }), { key: "working", label: "Running · starting" });
+assert.deepEqual(agentState(on("idle"), true, { ...codex, status: "ready" }), { key: "idle", label: "Ready" });
+assert.deepEqual(agentState(on("idle"), true, { ...codex, status: "connected", runner: "in_app", mode: "linked" }), { key: "idle", label: "Ready" });
+assert.deepEqual(agentState(on("idle"), false, { ...codex, status: "ready", roomPeer: { device: "PC", platform: "win32", lastSeen: Date.now() } }),
+  { key: "offline", label: "Offline · device offline" });
 
 // ---------- freshness ----------
 assert.equal(seenAgo(now - 2_000, now), "just now");
@@ -81,10 +90,10 @@ assert.match(html, /<span class="mb-tag">This Mac<\/span>/);
 assert.match(html, /title="\/Users\/kj\/Developer\/workspaces\/century-jang-ws">…\/workspaces\/century-jang-ws</);
 assert.match(html, /title="D:\\KJ\\workspaces\\century-jang-ws">D:\\KJ\\workspaces\\century-jang-ws</);
 assert.match(html, /<span class="mb-os">Windows<\/span>/);
-assert.match(html, /data-tone="working"><i aria-hidden="true"><\/i>Working</);
+assert.match(html, /data-tone="working"><i aria-hidden="true"><\/i>Running</);
 assert.match(html, /data-tone="needs"><i aria-hidden="true"><\/i>Needs you</);
 assert.match(html, />Not in channel</);
-assert.match(html, /data-tone="offline"><i aria-hidden="true"><\/i>Offline</, "Pi on the offline laptop");
+assert.match(html, /data-tone="offline"><i aria-hidden="true"><\/i>Offline · device offline</, "Pi on the offline laptop");
 assert.match(html, /12 min ago/);
 assert.match(html, /Yesterday/);
 assert.match(html, /<span class="mb-path is-unset">Not set up<\/span>/);
@@ -205,7 +214,7 @@ const detail = {
 };
 html = renderSpaceSidebar({ spaceDetail: detail, activeSpaceChannelId: "ch", settings: {}, data: {} });
 assert.match(html, /data-act="open-members" title="Members" aria-label="Members" data-id="ch"/);
-assert.match(html, /<button type="button" class="sb-row sb-agent-row" data-act="space-agent" title="Thor · Claude · KJ &lt;MBP&gt;" data-agent="" data-name="Thor" data-device="KJ &lt;MBP&gt;"/);
+assert.match(html, /<button type="button" class="sb-row sb-agent-row" data-act="space-agent" title="Thor · Claude · KJ &lt;MBP&gt; · Running" data-agent="" data-name="Thor" data-device="KJ &lt;MBP&gt;"/);
 assert.doesNotMatch(html, /class="sb-row[^"]*" data-act="open-members"/, "an agent row never opens #general (KJ)");
 // An agent of this device opens its session.
 {
@@ -216,6 +225,7 @@ assert.doesNotMatch(html, /class="sb-row[^"]*" data-act="open-members"/, "an age
   const mirrored = renderSpaceSidebar({ spaceDetail: mine, activeSpaceChannelId: "ch", settings: {}, data: { sessions: [{ id: "s9", name: "Thor", provider: "Claude", roomPeer: { device: "x" } }] } });
   assert.match(mirrored, /data-act="space-agent" title="Thor/);
 }
+assert.match(html, /title="Molt · Codex · KJ-WIN · Offline · device offline"/, "the same status words as every other place");
 assert.ok(html.indexOf("Thor") < html.indexOf("Molt"), "online devices first");
 assert.match(html, /data-presence="working"/);
 assert.match(html, /data-presence="offline"/);

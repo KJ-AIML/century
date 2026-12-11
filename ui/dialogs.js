@@ -13,7 +13,7 @@ import {
   btn,
   noItems,
 } from "./visuals.js";
-import { workspace, sessions, tasks, alphabeticalSessions, taskGroups } from "./views.js";
+import { workspace, sessions, tasks, alphabeticalSessions, taskGroups, spaceChannelBinding } from "./views.js";
 import {attentionItems, isGlobal, realProjects, sessionAttention} from "./portfolio.js";
 import { readingPanel } from "./reader.js";
 import { renderSpaceDialog } from "./spaces.js";
@@ -236,20 +236,32 @@ export function dialogContent(s) {
               "team-invite", { id: task.id, cls: "button compact" }) +
           '</div>') +
       '</div>' : "";
+    // Blind test #11/#16: on a Space #channel, Add joins the agent to the channel on every device
+    // (desktop.spaceJoinChannel); the team-room invite tools below are for plain cards only.
+    const space = spaceChannelBinding(s.data, task.id);
     const rows = roster.map(person => {
       const isMember = joined.has(person.id);
       const link = (s.data.teamLinks || []).find(v=>v.taskId===task.id && v.sessionId===person.id);
-      const connection = link ? (link.error || (th ? "แชร์กับกลุ่มแล้ว" : "Shared with team")) : "";
-      return `<div class="member-choice">${avatar(person.provider,"small")}
-        <span class="row-text"><strong>${esc(person.name)}</strong><small>${esc([person.provider,person.roomPeer && roomDeviceLabel(person.roomPeer),connection].filter(Boolean).join(" · "))}</small></span>
-        ${btn(isMember ? "Remove" : "Add", "participate", {id:person.id,cls:"button compact",
+      const localOnly = Boolean(space && isMember && !link && !person.roomPeer);
+      const connection = link ? (link.error || (th ? "แชร์กับกลุ่มแล้ว" : space ? "On every device" : "Shared with team"))
+        : localOnly ? (th ? "อยู่แค่เครื่องนี้" : "Only on this device") : "";
+      const detail = [person.provider,person.roomPeer && roomDeviceLabel(person.roomPeer),connection].filter(Boolean).join(" · ");
+      const share = localOnly ? btn(th ? "แชร์" : "Share", "participate", {id:person.id,cls:"button compact primary",
+        title:(th ? "แชร์ " : "Share ")+person.name+(th ? " กับทุกเครื่อง" : " with every device"),
+        attrs:'data-task="'+esc(task.id)+'" data-joined="true" aria-label="Share '+esc(person.name)+' with every device"'}) : "";
+      return `<div class="member-choice" role="listitem" aria-label="${esc(person.name + " · " + detail)}">${avatar(person.provider,"small")}
+        <span class="row-text"><strong>${esc(person.name)}</strong><small>${esc(detail)}</small></span>
+        ${share}${btn(isMember ? "Remove" : "Add", "participate", {id:person.id,cls:"button compact",
           title:(isMember ? "Remove " : "Add ")+person.name,
           attrs:'data-task="'+esc(task.id)+'" data-joined="'+(!isMember)+'" aria-label="'+
             (isMember ? 'Remove ' : 'Add ')+esc(person.name)+(isMember ? ' from task' : ' to task')+'"'})}</div>`;
     }).join("");
-    return shell(d, title("Task participants") + '<p class="form-hint">'+ esc(task.title) + '</p>' +
-      '<div class="member-choices">'+(rows || noItems("No sessions in this workspace"))+'</div>' +
-      remoteActions +
+    const spaceHint = space ? '<p class="form-hint">' + esc(th
+      ? "เพิ่ม = ให้เอเจนต์ของเครื่องนี้เข้าห้องนี้บนทุกเครื่อง เอเจนต์ของเครื่องอื่นเพิ่มจากเครื่องของมันเอง"
+      : "Add puts an agent of this device in this channel on every device. Agents of another device are added there.") + "</p>" : "";
+    return shell(d, title("Task participants") + '<p class="form-hint">'+ esc(task.title) + '</p>' + spaceHint +
+      '<div class="member-choices" role="list" aria-label="'+esc(th ? "ผู้ร่วมงาน" : "People")+'">'+(rows || noItems("No sessions in this workspace"))+'</div>' +
+      (space && remoteActions ? '<details class="team-advanced"><summary>' + esc(th ? "เครื่องมือห้องทีม (ขั้นสูง)" : "Team room tools (advanced)") + "</summary>" + remoteActions + "</details>" : remoteActions) +
       '<div class="modal-foot">' + btn("Done","close-modal",{cls:"button primary"}) + '</div>');
   }
   if (d.type === "choose-session") {

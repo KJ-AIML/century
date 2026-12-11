@@ -263,6 +263,29 @@ fn run_in_century_only_starts_a_local_terminal_agent() {
     assert_eq!(row["status"], "offline");
 }
 
+/// Blind test #4: Stop run on a Codex run that is not connected (never started, or its process
+/// went away) said only "This Codex run is no longer connected." inside the confirm dialog and
+/// left the card on "Starting". It now stops the card, which then offers Restart run.
+#[test]
+fn stop_on_a_run_that_is_not_connected_marks_the_session_stopped() {
+    let folder = tempfile::tempdir().unwrap();
+    let db = folder.path().join("board.sqlite3");
+    let store = Store::open(&db).unwrap();
+    let ws = store
+        .apply("workspace.create", json!({"name":"Home","path":folder.path()}))
+        .unwrap();
+    let codex = store
+        .apply("session.create", json!({"workspaceId":ws["id"],"name":"PcCodex","provider":"Codex","mode":"managed"}))
+        .unwrap();
+    let controller = Controller::new(store.clone(), db, Arc::new(|| {})).unwrap();
+    controller
+        .dispatch("session.stop", json!({"sessionId":codex["id"],"runId":codex["runId"]}))
+        .unwrap();
+    let row = store.apply("session.get", json!({"sessionId":codex["id"]})).unwrap();
+    assert_eq!(row["status"], "stopped");
+    controller.shutdown();
+}
+
 #[test]
 fn project_rename_and_remove_answer_the_ui_shape_and_keep_the_folder() {
     let folder = tempfile::tempdir().unwrap();

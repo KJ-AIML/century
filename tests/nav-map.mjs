@@ -58,6 +58,8 @@ export const STARTS = [
   { name: "space-general", opts: space("c-general"), steps: [wait("#sheet[open] .conv-head")], regions: ["#sheet .conv-head", "#sheet .conv-roster", "#thread"] },
   { name: "space-menu", opts: space("c-board"), steps: [click("#space-rail .sb-menu > summary"), wait("#space-rail .sb-menu[open]")], regions: ["#space-rail .sb-menu-list"] },
   { name: "members-drawer", opts: space("c-general"), steps: [wait("#sheet[open] .conv-head"), click('#sheet [data-act="members-toggle"]'), wait('#drawer-slot .mb[data-state="ready"]')], regions: ["#drawer-slot"] },
+  // Blind user 1: Add / Share in a Space channel's participants dialog.
+  { name: "space-participants", opts: space("c-general"), steps: [wait("#sheet[open] .conv-head"), click('#sheet [data-act="manage-members"]'), wait('#modal[open] [data-dialog="members"]')], regions: ['#modal [data-dialog="members"] .member-choices'] },
   { name: "palette-results", opts: space("c-board"), steps: [click(".topbar .search-trigger"), wait("#modal[open] #search-box"), { type: "caption" }, wait("#results .pal-row")], regions: ["#results"] },
   { name: "palette-commands", opts: local("overview"), steps: [click(".topbar .search-trigger"), wait("#modal[open] #search-box"), wait("#results .pal-row")], regions: ["#results"] },
 ];
@@ -163,6 +165,14 @@ export const DESTINATIONS = [
   // ---- Local pages
   { when: (d) => ["request", "input", "open-session-terminal", "answer", "attach-project", "assign-idea", "rename-session", "delete-session", "stop-session", "worktree-diff", "worktree-commit-dialog", "worktree-merge-dialog", "worktree-remove-dialog", "start-project-session"].includes(d.act), expect: () => ({ staysPlace: true }) },
   { when: (d) => ["retry-models", "worktree-refresh", "copy-session-id", "reopen-session", "open-group-chat", "intro-next", "motion"].includes(d.act), expect: () => ({ staysPlace: true }) },
+  // Blind user 1: the delivery line's start buttons (Start terminal = open-session-terminal and
+  // Restart run = reopen-session above; Run in Century opens the agent's terminal), Add / Share
+  // in the participants dialog (stays in it), and the setup's last screen (Try again stays; Open
+  // #general opens the channel's conversation).
+  { when: (d) => d.act === "run-in-century", expect: () => ({ exists: "#terminal-dock[open], body[data-screen=terminal]" }) },
+  { when: (d) => d.act === "participate", expect: () => ({ exists: '#modal[open] [data-dialog="members"]', stays: true }) },
+  { when: (d) => d.act === "so-check-again", expect: () => ({ exists: '#modal[open] [data-dialog="space-onboard"][data-step="check"]', stays: true }) },
+  { when: (d) => d.act === "so-check-done", expect: () => ({ screen: "desk", exists: "#sheet[open] .conv-head", notExists: "#modal[open]" }) },
   { when: (d) => !d.act && (d.taskMore || d.data?.taskOpen !== undefined), expect: () => ({ exists: ".ctx-menu, #sheet[open]" }) },
   { when: (d) => !d.act, expect: () => ({ staysPlace: true }) },
 ];

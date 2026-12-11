@@ -32,6 +32,7 @@ import {
   tuningOptions,
   mentionedSessions,
   mentionRoster,
+  spaceChannelBinding,
 } from "./views.js";
 import { dialogContent } from "./dialogs.js";
 import { fillOriginal, isReader, readingSize, readingSizeOptions } from "./reader.js";
@@ -916,6 +917,64 @@ function selectSpaceChannel(channelId) {
   closeSheet();
   state.view = "space";
   paint();
+}
+// Blind test #2: the last setup screen starts the new agent (its managed run or Century's own
+// terminal), posts a test ping addressed to it in #general and waits for its answer, so setup
+// ends with an agent that answered on both a Mac and a PC, or with what to do next.
+async function runSetupCheck(d) {
+  const c = d.check;
+  const show = () => { if (state.dialog === d) paintDialog(); };
+  Object.assign(c, { phase: "start", error: "", answer: "", failedAt: 0 });
+  show();
+  const agent = state.data.sessions.find((x) => x.id === c.sessionId);
+  const inApp = agent?.runner === "in_app" || String(agent?.locator || "").includes(" · in Century · ");
+  if (!agent || !(agent.mode === "managed" || inApp)) { c.phase = "manual"; show(); return; }
+  try {
+    const live = (state.data.terminalTasks || []).includes("session:" + agent.id);
+    if (!live && !(agent.mode === "managed" && ["ready", "review", "working", "starting"].includes(agent.status))) {
+      await invoke("session.reopen", { sessionId: agent.id });
+    }
+  } catch (err) {
+    Object.assign(c, { phase: "failed", failedAt: 0, error: detailError(err) });
+    show();
+    return;
+  }
+  await refresh().catch(() => {});
+  c.phase = "ping";
+  show();
+  let ping;
+  try {
+    ping = await invoke("message.post", { taskId: c.taskId, recipientId: agent.id, kind: "question",
+      body: tr(`@${agent.name} test ping from setup: reply with one short line so this device knows you are on call.`,
+        `@${agent.name} test ping จากการตั้งค่า: ตอบสั้น ๆ หนึ่งบรรทัด ให้เครื่องนี้รู้ว่าคุณพร้อมรับงาน`) });
+  } catch (err) {
+    Object.assign(c, { phase: "failed", failedAt: 1, error: detailError(err) });
+    show();
+    return;
+  }
+  c.phase = "wait";
+  show();
+  const until = Date.now() + 90_000;
+  while (Date.now() < until && state.dialog === d && d.check === c) {
+    await new Promise((r) => setTimeout(r, 1500));
+    const thread = await invoke("task.thread", { taskId: c.taskId }).catch(() => []);
+    const answer = (thread || []).find((m) => m.sessionId === agent.id && (m.replyTo === ping?.id || Number(m.seq) > Number(ping?.seq || 0)));
+    if (answer) {
+      Object.assign(c, { phase: "answered", answer: answer.body });
+      show();
+      refresh().catch(() => {});
+      return;
+    }
+    // A run that ends while we wait says so at once, with its reason.
+    await refresh().catch(() => {});
+    const now = state.data.sessions.find((x) => x.id === agent.id);
+    if (now && ["failed", "stopped"].includes(now.status)) {
+      Object.assign(c, { phase: "failed", failedAt: 0, error: now.statusReason || "" });
+      show();
+      return;
+    }
+  }
+  if (state.dialog === d && d.check === c) { c.phase = "silent"; show(); }
 }
 async function openSpaceOnboardDialog(spaceId) {
   if (!spaceId) return;
@@ -2032,6 +2091,18 @@ async function act(button) {
     }
     if (action === "participate") {
       const taskId = button.dataset.task, joined = button.dataset.joined === "true";
+      // Blind test #11: Add on a Space #channel joins the agent to the channel's room, so every
+      // device lists it (members, chips, @mentions). task.participate alone kept it on this one.
+      const bound = spaceChannelBinding(state.data, taskId);
+      const person = state.data.sessions.find(x => x.id === id);
+      if (joined && bound && person && !person.roomPeer && person.mode !== "sample") {
+        await invoke("desktop.spaceJoinChannel", {spaceId:bound.spaceId, channelId:bound.channelId, sessionId:id});
+        await refresh();
+        announce(tr(person.name + " joined #" + String(state.data.tasks.find(t => t.id === taskId)?.title || "").replace(/^#/, "").split(" · ")[0] + " on every device.",
+          person.name + " เข้าร่วมห้องแล้ว ทุกเครื่องเห็น"));
+        if (state.dialog?.type === "members") paintDialog();
+        return;
+      }
       await invoke("task.participate", {taskId, sessionId:id, joined});
       await refresh();
       return;
@@ -2256,17 +2327,41 @@ async function act(button) {
         if (res?.workspaceId) {
           await invoke("board.installSkill", { workspaceId: res.workspaceId }).catch(() => {});
         }
-        closeModal();
         await refresh();
         await loadSpacesList({ force: true });
         await loadSpaceDetail(d.spaceId, { selectChannel: res?.channels?.[0]?.channelId || "" });
         announce(tr(`Workspace created at ${res.localWsPath} and joined Space.`, `สร้าง Workspace ที่ ${res.localWsPath} และเข้าร่วม Space แล้ว`));
+        // Blind test #2: setup ends with the agent started and a test ping it answered.
+        const first = (res?.channels || []).find((c) => c.name === "general") || res?.channels?.[0];
+        const agent = state.data.sessions.find((x) => x.id === res?.sessionId);
+        // Opening the Space shows #general behind; the wizard comes back on its last screen.
+        if (agent && first?.localTaskId) {
+          d.check = { phase: "start", sessionId: agent.id, name: agent.name, taskId: first.localTaskId, channelId: first.channelId, channel: first.name || "general" };
+          d.busy = false;
+          if (state.dialog !== d) openDialog(d);
+          else paintDialog();
+          runSetupCheck(d).catch(showError);
+          return;
+        }
+        if (state.dialog === d) closeModal();
       } finally {
         if (state.dialog === d) {
           d.busy = false;
           paintDialog();
         }
       }
+      return;
+    }
+    if (action === "so-check-again") {
+      if (state.dialog?.type === "space-onboard" && state.dialog.check) runSetupCheck(state.dialog).catch(showError);
+      return;
+    }
+    if (action === "so-check-done") {
+      const d = state.dialog;
+      if (d?.type !== "space-onboard") return;
+      const c = d.check;
+      closeModal();
+      if (c?.taskId && state.data.tasks.some((t) => t.id === c.taskId)) openTask(c.taskId);
       return;
     }
     if (action === "session-connection") {
@@ -3006,7 +3101,7 @@ document.addEventListener("submit", (e) => {
 // R8: Needs you selection / tabs, A / D keys, session tabs and the Home / Sessions "…" menus.
 installNeeds({ state, paint: () => paint() });
 // R7: Members drawer in the shell's right slot for joined Space #channels.
-membersUi = installMembers({ state, paint: () => paint(), invoke, patch, openDialog, closeModal, announce, syncWatch });
+membersUi = installMembers({ state, paint: () => paint(), invoke, patch, openDialog, closeModal, announce, syncWatch, onMention: addressMention });
 // W2: channel settings, message edit / delete / pin, links and jumps (channels.js).
 channelsUi = installChannels({
   state, invoke, copy, announce, syncWatch,
@@ -3055,7 +3150,11 @@ const spaceAdmin = installSpaceAdmin({
   mentionIn: async (channelId, name) => {
     selectSpaceChannel(channelId);
     for (let i = 0; i < 20 && !document.getElementById("message"); i++) await new Promise((r) => setTimeout(r, 50));
-    insertMention(document.getElementById("message"), name);
+    const el = document.getElementById("message");
+    // Addressed like a pick from the @ list (blind test #12), when the agent is on this card.
+    const joined = new Set((state.data.participants || []).filter((p) => p.taskId === state.taskId).map((p) => p.sessionId));
+    const who = state.data.sessions.find((x) => x.name === name && joined.has(x.id));
+    if (insertMention(el, name) && who) addressMention(who.id, el);
   },
 });
 // Local projects (project-admin.js): Rename, Reveal in Finder / Show in Explorer, Remove from Century.
@@ -3209,6 +3308,12 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (state.dialog?.type === "search" && e.target === $("search-box") && paletteKey(e)) return;
+  // Blind test #9: Enter on a dropdown (to confirm a choice) submitted its form, e.g. New session
+  // started a session nobody asked for. Enter on a <select> never submits.
+  if (e.key === "Enter" && e.target.tagName === "SELECT" && e.target.form) {
+    e.preventDefault();
+    return;
+  }
   if (
     (e.ctrlKey || e.metaKey) &&
     e.key === "Enter" &&
@@ -3485,18 +3590,8 @@ function connectTitlebar() {
   });
 }
 connectTitlebar();
-const shortcuts=connectComposerShortcuts({
-  getTaskId:()=>state.view==="desk"?state.taskId:"",
-  getFiles:id=>state.toolsFor===id?state.cardTools.files:[],
-  getSkills:id=>state.toolsFor===id?state.cardTools.skills:[],
-  getPeople:id=>{
-    const joined=new Set((state.data.participants||[]).filter(p=>p.taskId===id).map(p=>p.sessionId));
-    const projectId=state.data.tasks.find(t=>t.id===id)?.workspaceId;
-    return mentionRoster(state.data.sessions.filter(x=>x.workspaceId===projectId)).filter(x=>joined.has(x.id)).sort((a,b)=>a.name.localeCompare(b.name))
-      .map(person => person.roomPeer ? {...person, deviceLabel:roomDeviceLabel(person.roomPeer)} : person);
-  },
-  // Address the post from its @mentions: one person gets it directly, several go to everyone on the card.
-  onMention:(pickedId,el)=>{
+// The @ menu and the Members drawer's "Mention in the composer" address a post the same way.
+function addressMention(pickedId,el){
     const select=el.form?.elements.recipientId;
     if(!select)return;
     const ids=new Set([...select.options].map(o=>o.value).filter(Boolean));
@@ -3509,7 +3604,19 @@ const shortcuts=connectComposerShortcuts({
     // Remember that a mention chose the recipient, so the next post starts from everyone again.
     (state.mentionAddressed ||= new Set()).add(el.form.dataset.task);
     announce(next?tr("Addressed to "+picked.name+".", "ส่งถึง "+picked.name):tr("Addressed to everyone on the card.", "ส่งถึงทุกคนบนการ์ด"));
+}
+const shortcuts=connectComposerShortcuts({
+  getTaskId:()=>state.view==="desk"?state.taskId:"",
+  getFiles:id=>state.toolsFor===id?state.cardTools.files:[],
+  getSkills:id=>state.toolsFor===id?state.cardTools.skills:[],
+  getPeople:id=>{
+    const joined=new Set((state.data.participants||[]).filter(p=>p.taskId===id).map(p=>p.sessionId));
+    const projectId=state.data.tasks.find(t=>t.id===id)?.workspaceId;
+    return mentionRoster(state.data.sessions.filter(x=>x.workspaceId===projectId)).filter(x=>joined.has(x.id)).sort((a,b)=>a.name.localeCompare(b.name))
+      .map(person => person.roomPeer ? {...person, deviceLabel:roomDeviceLabel(person.roomPeer)} : person);
   },
+  // Address the post from its @mentions: one person gets it directly, several go to everyone on the card.
+  onMention:addressMention,
   isAvailable:action=>{
     const project=workspace(state);
     return action!=="task-terminal" || Boolean(project?.path && !project.sample && !project.folderless);

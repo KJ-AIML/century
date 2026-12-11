@@ -96,7 +96,8 @@ assert.match(withSpaces, /Relay connected/);
 const firstSpace = welcomePage({ ...fresh, data: { workspaces: [], teamRelay: ready } });
 assert.match(firstSpace, /data-form="space-create"/);
 assert.match(firstSpace, /name="name" required/);
-assert.match(firstSpace, /name="wsFolderName"/);
+// Blind test #1: the folder name is asked once, in the setup wizard (prefilled), not here too.
+assert.doesNotMatch(firstSpace, /name="wsFolderName"/);
 assert.match(welcomePage({ ...fresh, settings: { language: "th" } }), /โต๊ะอยู่ที่ไหน\?/);
 // Local without a project: the Desk shows the Welcome (R8 Home needs a project).
 assert.match(renderOnboardingDesk({ ...fresh, isEmptyWelcome: false, workspaceId: "", data: { workspaces: [], teamRelay: {} } }), /class="fr-welcome"/);

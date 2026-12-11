@@ -5,7 +5,7 @@ import { L, LF } from "./chat-th.js";
 // Data: invoke("desktop.spaceChannelMembers", { spaceId, channelId }) (Thor's members API,
 // docs/team/2026-12-09-thor-members-api.md). Every value from the relay (device names, paths,
 // agent names, providers) is remote input and goes through esc().
-import { esc, icon, avatar, shortcutKey } from "./visuals.js";
+import { esc, icon, avatar, shortcutKey, sessionSignal, statusWords } from "./visuals.js";
 import { createGate, LOCAL_CHECK_MS, LEGACY_MEMBERS_MS } from "./sync-watch.js";
 
 export const POLL_MS = 30_000;
@@ -21,14 +21,24 @@ export const platformLabel = (p) => PLATFORMS[p] || "Unknown OS";
 export const thisDeviceLabel = (p) => L(p === "darwin" ? "This Mac" : p === "win32" ? "This PC" : "This device");
 const deviceGlyph = (p) => (p === "darwin" ? "laptop" : "monitor");
 
-/** running / idle / waiting / unknown (Thor's four) -> the design's status words. */
-export function agentState(agent, deviceOnline) {
+/**
+ * The agent's status in the drawer: the same Running / Ready / Needs you / Offline (why) as every
+ * other place (visuals.js sessionSignal) when this device knows the session; otherwise the relay's
+ * running / idle / waiting / unknown (Thor's four) in the same words.
+ */
+const TONE_OF = { working: "working", starting: "working", ready: "idle", needsYou: "needs", offline: "offline" };
+export function agentState(agent, deviceOnline, session = null) {
   if (!agent.inChannel) return { key: "out", label: L("Not in channel") };
+  if (session) {
+    if (session.roomPeer && !deviceOnline) return { key: "offline", label: L("Offline") + " · " + L("device offline") };
+    const signal = sessionSignal(session, null);
+    return { key: TONE_OF[signal.state] || "offline", label: statusWords(signal) };
+  }
   switch (agent.status) {
-    case "running": return { key: "working", label: L("Working") };
-    case "idle": return { key: "idle", label: L("Idle") };
+    case "running": return { key: "working", label: L("Running") };
+    case "idle": return { key: "idle", label: L("Ready") };
     case "waiting": return { key: "needs", label: L("Needs you") };
-    default: return deviceOnline ? { key: "unknown", label: L("Unknown") } : { key: "offline", label: L("Offline") };
+    default: return { key: "offline", label: deviceOnline ? L("Offline") + " · " + L("not running") : L("Offline") + " · " + L("device offline") };
   }
 }
 
@@ -109,8 +119,8 @@ export function membersContext(s) {
 
 const STATE_TONE = { working: "working", idle: "idle", needs: "needs", unknown: "unknown", offline: "offline", out: "out" };
 
-function agentRow(a, device, ctx, now, source, T) {
-  const st = agentState(a, device.online);
+function agentRow(a, device, ctx, now, source, T, sessions) {
+  const st = agentState(a, device.online || device.isThisDevice, sessions?.get(a.id) || null);
   const label = a.name + " · " + (a.provider || "CLI") + " · " + st.label;
   const row = mentionRow(a, st, label);
   if (!canRemove(a, device, now, source)) return row;
@@ -119,13 +129,13 @@ function agentRow(a, device, ctx, now, source, T) {
 }
 
 function mentionRow(a, st, label) {
-  return `<button type="button" class="mb-agent${a.inChannel ? "" : " is-out"}" data-act="members-mention" data-name="${esc(a.name)}" title="${esc("Mention @" + a.name + " in the composer")}" aria-label="${esc(label + ". Mention in the composer")}">` +
+  return `<button type="button" class="mb-agent${a.inChannel ? "" : " is-out"}" data-act="members-mention" data-name="${esc(a.name)}" data-id="${esc(a.id || "")}" data-in="${a.inChannel ? "true" : "false"}" title="${esc("Mention @" + a.name + " in the composer")}" aria-label="${esc(label + ". Mention in the composer")}">` +
     `<span class="mb-av">${avatar(a.provider, "mb-provider")}<i class="mb-dot" data-tone="${STATE_TONE[st.key]}" aria-hidden="true"></i></span>` +
     `<span class="mb-name">${esc(a.name)}<small>${esc(a.provider || "CLI")}</small></span>` +
     `<span class="mb-state" data-tone="${STATE_TONE[st.key]}">${st.key === "out" ? "" : '<i aria-hidden="true"></i>'}${esc(st.label)}</span></button>`;
 }
 
-function deviceBlock(d, now, ctx, source, T) {
+function deviceBlock(d, now, ctx, source, T, sessions) {
   const ws = d.workspace || {};
   const seen = d.online ? L("Online") : ws.onboarded === false && !d.lastSeen ? L("Not seen yet") : seenAgo(d.lastSeen, now) || L("Offline");
   const full = String(ws.path || "");
@@ -134,7 +144,7 @@ function deviceBlock(d, now, ctx, source, T) {
     : `<span class="mb-path is-unset">${esc(L(d.isThisDevice ? "Not set up on this device" : "Not set up"))}</span>`;
   const setup = d.isThisDevice && !ws.onboarded
     ? `<button type="button" class="mb-setup" data-act="open-space-onboard" data-id="${esc(ctx.spaceId)}">${icon("folder", 13)}${esc(L("Set up workspace"))}</button>` : "";
-  const agents = d.agents.length ? d.agents.map((a) => agentRow(a, d, ctx, now, source, T)).join("") : `<p class="mb-none">${esc(L("No agents"))}</p>`;
+  const agents = d.agents.length ? d.agents.map((a) => agentRow(a, d, ctx, now, source, T, sessions)).join("") : `<p class="mb-none">${esc(L("No agents"))}</p>`;
   return `<section class="mb-device${d.isThisDevice ? " is-me" : ""}" aria-label="${esc(d.deviceName + (d.isThisDevice ? " (" + thisDeviceLabel(d.platform) + ")" : "") + ", " + platformLabel(d.platform) + ", " + seen)}">
     <div class="mb-dev-head">${icon(deviceGlyph(d.platform), 14)}<b class="mb-dev-name" title="${esc(d.deviceName)}">${esc(d.deviceName)}</b>${d.isThisDevice ? `<span class="mb-tag">${esc(thisDeviceLabel(d.platform))}</span>` : `<span class="mb-os">${esc(platformLabel(d.platform))}</span>`}
       <span class="mb-seen" data-tone="${d.online ? "ok" : "off"}"><i aria-hidden="true"></i>${esc(seen)}</span></div>
@@ -148,8 +158,9 @@ function skeleton() {
 }
 
 /** The drawer body for one state (s.members = { data, error, loading, okAt, open }). */
-export function membersDrawer(m, ctx, now = Date.now(), { th = false } = {}) {
+export function membersDrawer(m, ctx, now = Date.now(), { th = false, sessions = [] } = {}) {
   const data = m.data;
+  const known = new Map((sessions || []).map((x) => [x.id, x]));
   const T = (en, thai) => (th ? thai : en);
   const head = `<header class="mb-head"><h2 id="members-title" tabindex="-1">${esc(L("Members"))}<span class="mb-ch">#${esc(ctx.channelName)}</span></h2>
     <button type="button" class="mb-icon" data-act="members-refresh" title="${esc(L("Refresh"))}" aria-label="${esc(L("Refresh members"))}"${m.loading ? " disabled" : ""}>${icon("refresh", 15)}</button>
@@ -168,7 +179,7 @@ export function membersDrawer(m, ctx, now = Date.now(), { th = false } = {}) {
   } else {
     const model = membersModel(data);
     const group = (title, list) => list.length
-      ? `<h3 class="mb-sec">${esc(LF.devices(title, list.length))}</h3>${list.map((d) => deviceBlock(d, now, ctx, data.source, T)).join("")}` : "";
+      ? `<h3 class="mb-sec">${esc(LF.devices(title, list.length))}</h3>${list.map((d) => deviceBlock(d, now, ctx, data.source, T, known)).join("")}` : "";
     body = group("Online", model.online) + group("Offline", model.offline) +
       (model.alone || !model.total ? `<p class="mb-alone">${esc(L("Only you are here. Devices appear when they open this Space."))}</p>` : "");
   }
@@ -276,14 +287,20 @@ export function insertMention(el, name) {
   return true;
 }
 
-function mention(name) {
-  insertMention(document.getElementById("message"), name);
+/**
+ * "Mention in the composer": inserts "@Name " and addresses the post the way picking the name
+ * in the @ menu does (blind test #12: it used to stay plain text, a Note to nobody).
+ */
+function mention(name, id, onMention) {
+  const el = document.getElementById("message");
+  if (insertMention(el, name) && id) onMention?.(id, el);
 }
 
-export function installMembers({ state, paint, invoke, patch, openDialog = () => {}, closeModal = () => {}, announce = () => {}, syncWatch = null }) {
+export function installMembers({ state, paint, invoke, patch, openDialog = () => {}, closeModal = () => {}, announce = () => {}, syncWatch = null, onMention = null }) {
   const slot = document.getElementById("drawer-slot");
   const m = (state.members = { open: readOpen(), data: null, error: "", loading: false, okAt: 0, key: "", cache: new Map() });
   let visible = false;
+  const T2 = (en, th) => (state.settings?.language === "th" ? th : en);
 
   const ctxNow = () => membersContext(state);
   const isOpen = (ctx) => Boolean(ctx && m.open[ctx.spaceId]);
@@ -360,7 +377,7 @@ export function installMembers({ state, paint, invoke, patch, openDialog = () =>
   function render() {
     const ctx = ctxNow();
     if (!slot || !ctx || !visible) return;
-    patch(slot, membersDrawer(m, ctx, Date.now(), { th: state.settings?.language === "th" }));
+    patch(slot, membersDrawer(m, ctx, Date.now(), { th: state.settings?.language === "th", sessions: state.data?.sessions || [] }));
   }
 
   /** Called at the end of every app paint: shows or hides the slot and starts or stops polling. */
@@ -417,7 +434,15 @@ export function installMembers({ state, paint, invoke, patch, openDialog = () =>
     if (act === "members-toggle") { e.stopPropagation(); setOpen(!isOpen(ctxNow())); }
     else if (act === "members-close") { e.stopPropagation(); setOpen(false); }
     else if (act === "members-refresh") { e.stopPropagation(); refresh(); }
-    else if (act === "members-mention") { e.stopPropagation(); mention(t.dataset.name || ""); }
+    else if (act === "members-mention") {
+      e.stopPropagation();
+      if (t.dataset.in === "false") {
+        announce(T2(`${t.dataset.name} is not in this channel. Add it with Add next to In this channel first.`,
+          `${t.dataset.name} ยังไม่ได้อยู่ในห้องนี้ กด เพิ่ม ข้าง ในห้องนี้ ก่อน`));
+        return;
+      }
+      mention(t.dataset.name || "", t.dataset.id || "", onMention);
+    }
     else if (act === "member-remove") {
       e.stopPropagation();
       const ctx = ctxNow();

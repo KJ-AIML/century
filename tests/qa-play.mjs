@@ -112,7 +112,7 @@ assert.match(read("relay/src/index.ts"), /boardMatch && request\.method === "DEL
 const peer = { device: "Play Mac B", platform: "darwin", lastSeen: Date.now() };
 setDevicePresence([{ deviceName: "Play Mac B", online: false }]);
 assert.equal(peerOnline(peer), false, "the Space says offline: the chip agrees even with a fresh room lastSeen");
-assert.match(sessionSignal({ roomPeer: peer, status: "working" }).label, /Device offline$/);
+assert.match(sessionSignal({ roomPeer: peer, status: "working" }).label, /^Offline · device offline · Play Mac B/);
 setDevicePresence([{ deviceName: "Play Mac B", online: true }]);
 assert.equal(peerOnline({ ...peer, lastSeen: 0 }), true);
 setDevicePresence([]);

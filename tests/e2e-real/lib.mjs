@@ -147,6 +147,7 @@ export async function startDevice(work, name, relay, { dir = "", env = {} } = {}
   const base = `http://127.0.0.1:${port}`;
   const device = {
     name,
+    child,
     root,
     home,
     db,
