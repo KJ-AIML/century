@@ -1,0 +1,3 @@
+#!/bin/sh
+# Blind-user driver client: u <mac|pc> <command> ...   (see tests/blind/README.md)
+exec node "$(dirname "$0")/driver.mjs" "$@"
