@@ -669,7 +669,8 @@ fn route(
     } else {
         None
     };
-    let prompt = board_prompt(claim, question.as_ref(), exe)?;
+    // The owner's profile for this session leads every delivered prompt (controller/profiles.rs).
+    let prompt = super::profiles::owner_prefix(store, session, board_prompt(claim, question.as_ref(), exe)?);
     if stopping.load(Ordering::Acquire) {
         return Ok("queued");
     }

@@ -7,6 +7,7 @@ import { L, LF } from "./chat-th.js";
 // agent names, providers) is remote input and goes through esc().
 import { esc, icon, avatar, shortcutKey, sessionSignal, statusWords } from "./visuals.js";
 import { createGate, LOCAL_CHECK_MS, LEGACY_MEMBERS_MS } from "./sync-watch.js";
+import { roleBadge } from "./agent-profile.js";
 
 export const POLL_MS = 30_000;
 /** The relay keeps a channel member live this long after its last sync (relay members.ts). */
@@ -122,7 +123,8 @@ const STATE_TONE = { working: "working", idle: "idle", needs: "needs", unknown: 
 function agentRow(a, device, ctx, now, source, T, sessions) {
   const st = agentState(a, device.online || device.isThisDevice, sessions?.get(a.id) || null);
   const label = a.name + " · " + (a.provider || "CLI") + " · " + st.label;
-  const row = mentionRow(a, st, label);
+  const role = a.role || sessions?.get(a.id)?.role || "";
+  const row = mentionRow({ ...a, role }, st, role ? label.replace(" · ", " · " + role + " · ") : label);
   if (!canRemove(a, device, now, source)) return row;
   const remove = T(`Remove ${a.name} from #${ctx.channelName}`, `นำ ${a.name} ออกจาก #${ctx.channelName}`);
   return `<div class="mb-agent-row">${row}<button type="button" class="mb-remove" data-act="member-remove" data-id="${esc(a.id)}" data-name="${esc(a.name)}" data-device="${esc(device.deviceName)}" data-seen="${esc(String(Number(a.lastSeen) || 0))}" title="${esc(remove)}" aria-label="${esc(remove)}">${icon("trash", 14)}</button></div>`;
@@ -131,7 +133,7 @@ function agentRow(a, device, ctx, now, source, T, sessions) {
 function mentionRow(a, st, label) {
   return `<button type="button" class="mb-agent${a.inChannel ? "" : " is-out"}" data-act="members-mention" data-name="${esc(a.name)}" data-id="${esc(a.id || "")}" data-in="${a.inChannel ? "true" : "false"}" title="${esc("Mention @" + a.name + " in the composer")}" aria-label="${esc(label + ". Mention in the composer")}">` +
     `<span class="mb-av">${avatar(a.provider, "mb-provider")}<i class="mb-dot" data-tone="${STATE_TONE[st.key]}" aria-hidden="true"></i></span>` +
-    `<span class="mb-name">${esc(a.name)}<small>${esc(a.provider || "CLI")}</small></span>` +
+    `<span class="mb-name">${esc(a.name)}${roleBadge(a.role)}<small>${esc(a.provider || "CLI")}</small></span>` +
     `<span class="mb-state" data-tone="${STATE_TONE[st.key]}">${st.key === "out" ? "" : '<i aria-hidden="true"></i>'}${esc(st.label)}</span></button>`;
 }
 

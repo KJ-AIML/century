@@ -187,16 +187,17 @@ impl Shell {
                     ("COLORTERM", Some("truecolor")),
                 ],
             )?,
-            Program::Agent { session, run, .. } => crate::native_console::board_env(
-                db,
-                &[
+            Program::Agent { session, run, env, .. } => {
+                let mut identity: Vec<(&str, Option<&str>)> = vec![
                     ("CENTURY_SESSION_ID", Some(session.as_str())),
                     ("CENTURY_RUN_ID", Some(run.as_str())),
                     ("CENTURY_TASK_ID", None),
                     ("TERM", Some("xterm-256color")),
                     ("COLORTERM", Some("truecolor")),
-                ],
-            )?,
+                ];
+                identity.extend(env.iter().map(|(k, v)| (k.as_str(), Some(v.as_str()))));
+                crate::native_console::board_env(db, &identity)?
+            }
         };
 
         cmd.current_dir(cwd)

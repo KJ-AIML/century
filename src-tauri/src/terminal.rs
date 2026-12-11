@@ -51,10 +51,11 @@ impl Dimensions {
 pub(super) enum Program {
     Shell { task: String },
     /// `app` and `args` are null-terminated wide strings from `native_console::launch`.
+    /// `env`: a session profile's extra variables (paths only, crate::agent_launch).
     #[cfg(windows)]
-    Agent { app: Vec<u16>, args: Vec<u16>, session: String, run: String },
+    Agent { app: Vec<u16>, args: Vec<u16>, session: String, run: String, env: Vec<(String, String)> },
     #[cfg(unix)]
-    Agent { exe: std::path::PathBuf, args: Vec<String>, session: String, run: String },
+    Agent { exe: std::path::PathBuf, args: Vec<String>, session: String, run: String, env: Vec<(String, String)> },
     #[cfg(not(any(windows, unix)))]
     #[allow(dead_code)]
     Agent { session: String, run: String },

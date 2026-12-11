@@ -20,6 +20,7 @@ import { renderSpaceDialog } from "./spaces.js";
 import { agentWorkDialog } from "./agent-work.js";
 import { paletteShell } from "./search-palette.js";
 import { taskDeleteDialog } from "./task-menu.js";
+import { agentProfileDialog } from "./agent-profile.js";
 
 function title(text) {
   return (
@@ -87,6 +88,7 @@ export function dialogContent(s) {
   if (!d) return "";
   if (typeof d.type === "string" && d.type.startsWith("aw-")) return agentWorkDialog(s);
   if (d.type === "task-delete") return taskDeleteDialog(s);
+  if (d.type === "ap-profile") return agentProfileDialog(s);
   if (typeof d.type === "string" && d.type.startsWith("pa-")) return projectAdminDialog(s);
   if (typeof d.type === "string" && d.type.startsWith("space-")) {
     return renderSpaceDialog(s);

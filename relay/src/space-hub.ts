@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import {
+  clipHeartbeatAgents,
   forgetHeartbeatAgent,
   MEMBER_LIVE_WINDOW_MS,
   MEMBERS_ONLINE_WINDOW_MS,
@@ -824,6 +825,9 @@ export class SpaceHub extends DurableObject<Env> {
         // (the Space carries `color`), and DELETE /v1/spaces/:id {confirm} deletes the Space.
         spaceEdit: 1,
         spaceDelete: 1,
+        // Feature flag: device agents carry the shared agent profile (role, persona summary,
+        // instructions unless private), clipped; the members route has it too.
+        agentProfiles: 1,
       }),
     };
   }
@@ -1962,7 +1966,7 @@ export class SpaceHub extends DurableObject<Env> {
       deviceName,
       platform,
       wsPath,
-      JSON.stringify(agents),
+      JSON.stringify(clipHeartbeatAgents(agents)),
       now,
     );
   }

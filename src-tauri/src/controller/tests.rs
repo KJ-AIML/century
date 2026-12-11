@@ -1,5 +1,6 @@
 use super::*;
 use std::time::{Duration, Instant};
+mod profiles;
 mod workbench;
 
 fn wait_for<T>(mut check: impl FnMut() -> Option<T>) -> T {

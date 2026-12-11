@@ -18,6 +18,7 @@ const HELP: &str = "Century local task board
   century-board step-done TASK_ID STEP_ID [--open] [--session SESSION_ID]
   century-board files TASK_ID [--session SESSION_ID]
   century-board joined [SESSION_ID]
+  century-board profile [SESSION_ID]
   century-board join TASK_ID [--session SESSION_ID]
   century-board leave TASK_ID [--session SESSION_ID]
   century-board inbox [SESSION_ID] [--after SEQ]
@@ -50,6 +51,8 @@ ISSUE is the issue number (7 or #7) or its ID. issue-claim assigns the issue to 
 to in progress and puts it on #task-board (or moves its card out of Open). issue-move moves the
 issue's card: open, in_progress, review or done. A done card leaves the issue open for the owner
 to close; issue-close closes it yourself (fixed by default) and moves the card to done.
+profile prints the owner's profile for this session (role, persona and instructions), fenced as
+the owner's standing instructions, or a line saying none is set.
 The agent's identity comes from CENTURY_SESSION_ID or an explicit --session SESSION_ID.
 The board uses the desktop database. CENTURY_BOARD_DB can select an absolute database path.";
 
@@ -147,6 +150,16 @@ fn execute(args: Vec<String>) -> Result<(), String> {
             )?
         }
         "inbox" | "wait" => read_inbox(&store, &args[1..], op == "wait")?,
+        "profile" => {
+            if args.len() > 2 {
+                return Err("Supply at most one session ID after profile.".into());
+            }
+            let id = identity(args.get(1).map(String::as_str))?;
+            match store.apply("agent.profile.brief", json!({"sessionId": id}))? {
+                Value::Null => json!("No owner profile is set for this session."),
+                brief => brief,
+            }
+        }
         "post" | "reply" | "ask" => post(&store, &args[1..], op)?,
         _ => return Err(HELP.into()),
     };

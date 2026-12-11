@@ -254,7 +254,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '' }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', profiles = false }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -331,6 +331,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     ] : [] };
     const chanRow = (id) => CHAN_META.meta.find((m) => m.messageId === id) || (CHAN_META.meta.push({ messageId: id, body: null, editedAt: null, deletedAt: null, pinnedAt: null, pinnedBy: '', pinAuthor: '', pinExcerpt: '', rev: 0 }), CHAN_META.meta.at(-1));
     const MEMBERS = ${JSON.stringify(membersFixture(membersMode))}, MEMBERS_MODE = ${JSON.stringify(membersMode)};
+    const PROFILE_MODE = ${JSON.stringify(Boolean(profiles))};
     let membersCalls = 0;
     // Ranked rows (Local) also take \`before\` like the real task.move: absent = top of a new
     // column, a card id = above it, null = end. Rows without rank (this Space fixture, an older
@@ -449,7 +450,42 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'session.models': () => ({ models: [{ id: 'grok-4', label: 'grok-4' }], efforts: ['low', 'medium', 'high'] }),
       // ⌘K palette: a small substring search over this fixture (the real op is FTS5 trigram).
       'search.query': (p) => searchFixture(p || {}),
+      // Agent profiles (agent-profile.js): one profile per session, five built-in templates, Check.
+      'agent.profile.get': (p) => agentProfile(p.sessionId),
+      'agent.profile.set': (p) => { const x = SNAP.sessions.find((y) => y.id === p.sessionId); PROFILES[p.sessionId] = { ...agentProfile(p.sessionId), ...p, mcpServers: p.mcpServers || [], tools: p.tools || { allow: [], deny: [] }, auth: p.auth && p.auth.mode === 'apiKey' ? { mode: 'apiKey', secret: p.auth.secret } : { mode: 'subscription', secret: null } }; if (x) { x.role = p.role || undefined; x.hasProfile = true; x.authKey = p.auth && p.auth.mode === 'apiKey' ? p.auth.secret : undefined; } return agentProfile(p.sessionId); },
+      'agent.templates.list': () => TEMPLATES,
+      'agent.templates.save': (p) => { const t = { id: 't-' + TEMPLATES.length, builtin: false, name: p.name, role: p.role, persona: p.persona, instructions: p.instructions }; TEMPLATES.push(t); return t; },
+      'agent.templates.delete': (p) => { const before = TEMPLATES.length; TEMPLATES = TEMPLATES.filter((t) => t.builtin || t.id !== p.id); return { id: p.id, deleted: TEMPLATES.length < before }; },
+      'agent.mcp.check': (p) => ({ ok: true, checked: 'initialize', ms: 120, message: 'Connected to ' + p.name + '-mcp 1.0 in 120 ms.' }),
     };
+    const SUPPORT = { Claude: { instructions: 'systemPrompt', mcp: true, tools: true, note: '', apiKey: ['ANTHROPIC_API_KEY'] }, Codex: { instructions: 'prompt', mcp: true, tools: false, note: 'Codex has no per-session tool allow list.', apiKey: ['CODEX_API_KEY', 'OPENAI_API_KEY'] }, Grok: { instructions: 'pointer', mcp: false, tools: true, note: 'Grok keeps MCP servers in its own global config (grok mcp).', apiKey: ['XAI_API_KEY'] }, Agy: { instructions: 'pointer', mcp: false, tools: false, note: 'Agy keeps MCP servers in its own global config (agy mcp) and has no tool allow list.', apiKey: ['GEMINI_API_KEY'] }, OpenCode: { instructions: 'configFile', mcp: true, tools: false, note: '' }, Pi: { instructions: 'systemPrompt', mcp: false, tools: true, note: 'Pi reads MCP servers from its own mcp.json files only.' } };
+    const PROFILES = PROFILE_MODE ? { s1: { role: 'Dev review', persona: 'Careful senior reviewer. Direct and concise: lead with the verdict, then the findings ranked by severity.', instructions: 'Review changes for correctness, security and missing tests before style. Run the tests you can.', instructionsPrivate: false, template: 'dev-reviewer', tools: { allow: [], deny: [] }, mcpExclusive: false,
+      mcpServers: [{ name: 'github', transport: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-github'], env: [{ var: 'GITHUB_TOKEN', secret: 'GITHUB_TOKEN' }] }, { name: 'docs', transport: 'http', url: 'https://docs.example.com/mcp', bearerSecret: 'DOCS_TOKEN' }] } } : {};
+    function agentProfile(id) {
+      const x = SNAP.sessions.find((y) => y.id === id) || {};
+      const base = { role: '', persona: '', instructions: '', instructionsPrivate: false, template: '', tools: { allow: [], deny: [] }, mcpServers: [], mcpExclusive: false, auth: { mode: 'subscription', secret: null } };
+      const prof = { ...base, ...(PROFILES[id] || {}) };
+      const keys = SECRETS.map((k) => k.keyName);
+      const missing = [...new Set(prof.mcpServers.flatMap((sv) => [...(sv.env || []).map((e) => e.secret), sv.bearerSecret].filter(Boolean)))].filter((k) => !keys.includes(k));
+      return { sessionId: id, provider: x.provider, mode: x.mode, workspaceId: x.workspaceId, ...prof, updatedAt: 0, spaceId: 'sp1', secretKeys: keys, missingSecrets: missing, support: SUPPORT[x.provider] || { instructions: 'none', mcp: false, tools: false, note: '' }, editable: !x.roomPeer && x.mode !== 'sample' };
+    }
+    let TEMPLATES = [
+      { id: 'dev-reviewer', builtin: true, name: 'Dev reviewer', role: 'Dev review', persona: 'Careful senior reviewer. Direct and concise.', instructions: 'Review changes for correctness, security and missing tests before style.', th: { name: 'ผู้รีวิวโค้ด', role: 'รีวิวโค้ด', persona: 'ผู้รีวิวโค้ดรุ่นพี่ที่ละเอียด พูดตรงและกระชับ', instructions: 'ดูความถูกต้อง ความปลอดภัย และเทสต์ที่ขาดก่อนเรื่องสไตล์' } },
+      { id: 'infrastructure', builtin: true, name: 'Infrastructure', role: 'Infrastructure', persona: 'Calm platform engineer.', instructions: 'Never change production without the owner.', th: { name: 'โครงสร้างระบบ', role: 'ดูแลระบบ', persona: 'วิศวกรระบบที่ใจเย็น', instructions: 'ห้ามแตะ production จนกว่าเจ้าของจะตอบตกลง' } },
+      { id: 'sales', builtin: true, name: 'Sales', role: 'Sales', persona: 'Warm, clear and focused on the customer.', instructions: 'Never promise prices or dates the owner has not confirmed.', th: { name: 'ฝ่ายขาย', role: 'ฝ่ายขาย', persona: 'อบอุ่น ชัดเจน และใส่ใจลูกค้า', instructions: 'อย่าสัญญาราคาหรือวันส่งที่เจ้าของยังไม่ยืนยัน' } },
+      { id: 'pm', builtin: true, name: 'PM', role: 'Product manager', persona: 'Organised and outcome-driven.', instructions: 'Keep the checklist current.', th: { name: 'PM', role: 'ผู้จัดการผลิตภัณฑ์', persona: 'เป็นระบบและมองที่ผลลัพธ์', instructions: 'อัปเดตเช็กลิสต์บนการ์ดอยู่เสมอ' } },
+      { id: 'researcher', builtin: true, name: 'Researcher', role: 'Researcher', persona: 'Curious and rigorous.', instructions: 'Cite a source for every claim.', th: { name: 'นักวิจัย', role: 'นักวิจัย', persona: 'ช่างสงสัยและรอบคอบ', instructions: 'อ้างแหล่งที่มาทุกครั้ง' } },
+    ];
+    if (PROFILE_MODE) {
+      const s1 = SNAP.sessions.find((x) => x.id === 's1');
+      if (s1) Object.assign(s1, { role: 'Dev review', hasProfile: true });
+      DETAIL.agentProfiles = 1;
+      for (const d of DETAIL.devices || []) for (const a of d.agents || []) {
+        if (a.id === 's1') Object.assign(a, { role: 'Dev review', persona: PROFILES.s1.persona });
+        if (a.id === 'b3') Object.assign(a, { role: 'Infrastructure', persona: 'Calm platform engineer. States the risk and the way back before any change.', instructions: 'Never change production without the owner on the card.' });
+      }
+      for (const d of (MEMBERS && MEMBERS.devices) || []) for (const a of d.agents || []) if (a.name === 'Molt') a.role = 'Infrastructure';
+    }
     function searchFixture({ q = '', scope = 'all' }) {
       const words = String(q).toLowerCase().split(/\\s+/).filter(Boolean);
       const hit = (...t) => { const text = t.join(' ').toLowerCase(); return words.length && words.every((w) => text.includes(w)); };

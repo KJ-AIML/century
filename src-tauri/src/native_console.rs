@@ -68,7 +68,24 @@ mod platform {
             .unwrap_or_else(|| PathBuf::from(r"C:\Windows\System32\cmd.exe"))
     }
 
+    pub(crate) fn board_guide() -> &'static str {
+        CLAUDE_BOARD_GUIDE
+    }
+
+    #[cfg(test)]
     fn command_line(executable: &Path, app: &[u16], kickoff: bool, tuning: &Tuning) -> Vec<u16> {
+        command_line_with(executable, app, kickoff, tuning, None)
+    }
+
+    /// Profile pieces (crate::agent_launch) were validated there: no quotation marks, no
+    /// trailing backslash, so each is safe inside "...".
+    fn command_line_with(
+        executable: &Path,
+        app: &[u16],
+        kickoff: bool,
+        tuning: &Tuning,
+        profile: Option<&crate::agent_launch::Prepared>,
+    ) -> Vec<u16> {
         if is_batch_script(executable) {
             let mut line: Vec<u16> = "cmd.exe /c \"\"".encode_utf16().collect();
             line.extend_from_slice(app);
@@ -86,9 +103,19 @@ mod platform {
             .is_some_and(|name| name.eq_ignore_ascii_case("claude.exe"))
         {
             // Every added character is fixed. Task titles, provider prompts and board messages never enter the command line.
-            line.extend(" --append-system-prompt \"".encode_utf16());
-            line.extend(CLAUDE_BOARD_GUIDE.encode_utf16());
-            line.push(b'"' as u16);
+            match profile.and_then(|p| p.system_file.as_ref()) {
+                Some(file) => line.extend(format!(" --append-system-prompt-file \"{}\"", file.display()).encode_utf16()),
+                None => {
+                    line.extend(" --append-system-prompt \"".encode_utf16());
+                    line.extend(CLAUDE_BOARD_GUIDE.encode_utf16());
+                    line.push(b'"' as u16);
+                }
+            }
+        }
+        if let Some(p) = profile {
+            for arg in &p.args {
+                line.extend(format!(" \"{arg}\"").encode_utf16());
+            }
         }
         // Model and effort come from the provider's own list and are re-checked here.
         if let Some(effort_flag) = effort_flag(executable) {
@@ -110,6 +137,10 @@ mod platform {
                 if !claude {
                     line.extend(CLAUDE_BOARD_GUIDE.encode_utf16());
                     line.push(b' ' as u16);
+                    if profile.is_some_and(|p| p.pointer) {
+                        line.extend(crate::agent_launch::POINTER.encode_utf16());
+                        line.push(b' ' as u16);
+                    }
                 }
                 line.extend(KICKOFF.encode_utf16());
                 line.push(b'"' as u16);
@@ -222,7 +253,12 @@ mod platform {
 
     /// The program and fixed command line for a provider CLI, shared by the external
     /// console and Century's in-app terminal. Both are null-terminated.
-    pub(crate) fn launch(executable: &Path, kickoff: bool, tuning: &Tuning) -> Result<(Vec<u16>, Vec<u16>), String> {
+    pub(crate) fn launch_with(
+        executable: &Path,
+        kickoff: bool,
+        tuning: &Tuning,
+        profile: Option<&crate::agent_launch::Prepared>,
+    ) -> Result<(Vec<u16>, Vec<u16>), String> {
         if !executable.is_absolute() {
             return Err("The provider requires an absolute executable path.".into());
         }
@@ -230,7 +266,7 @@ mod platform {
         if raw_app.contains(&(b'"' as u16)) {
             return Err("The executable path contains a quotation mark.".into());
         }
-        let args = command_line(executable, &raw_app, kickoff, tuning);
+        let args = command_line_with(executable, &raw_app, kickoff, tuning, profile);
         let mut app = if is_batch_script(executable) {
             wide(cmd_exe_path().as_os_str())?
         } else {
@@ -240,6 +276,7 @@ mod platform {
         Ok((app, args))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn start(
         executable: &Path,
         cwd: &Path,
@@ -248,22 +285,25 @@ mod platform {
         run: &str,
         kickoff: bool,
         tuning: &Tuning,
+        profile: Option<&crate::agent_launch::Prepared>,
     ) -> Result<NativeChild, String> {
         if !executable.is_absolute() || !cwd.is_absolute() {
             return Err(
                 "The native terminal requires an absolute executable and working folder.".into(),
             );
         }
-        let (app, mut args) = launch(executable, kickoff, tuning)?;
+        let (app, mut args) = launch_with(executable, kickoff, tuning, profile)?;
         let mut folder = wide(cwd.as_os_str())?;
         folder.push(0);
-        let environment = board_environment(
-            db,
-            &[
-                ("CENTURY_SESSION_ID", Some(session)),
-                ("CENTURY_RUN_ID", Some(run)),
-            ],
-        )?;
+        let mut identity: Vec<(&str, Option<&str>)> = vec![
+            ("CENTURY_SESSION_ID", Some(session)),
+            ("CENTURY_RUN_ID", Some(run)),
+        ];
+        let extra: Vec<(String, String)> = profile.map(|p| [p.env.as_slice(), p.secret_env.as_slice()].concat()).unwrap_or_default();
+        for (k, v) in &extra {
+            identity.push((k.as_str(), Some(v.as_str())));
+        }
+        let environment = board_environment(db, &identity)?;
         let startup = STARTUPINFOW {
             cb: std::mem::size_of::<STARTUPINFOW>() as u32,
             ..STARTUPINFOW::default()
@@ -410,11 +450,27 @@ mod platform {
         kickoff_flag(executable).is_some()
     }
 
+    pub(crate) fn board_guide() -> &'static str {
+        CLAUDE_BOARD_GUIDE
+    }
+
     /// Fixed argument vector for a provider CLI, shared by external terminals and Century's PTY.
+    #[cfg(test)]
     pub(crate) fn launch_argv(
         executable: &Path,
         kickoff: bool,
         tuning: &Tuning,
+    ) -> Result<Vec<String>, String> {
+        launch_argv_with(executable, kickoff, tuning, None)
+    }
+
+    /// `launch_argv` plus a session's agent profile (crate::agent_launch): its system prompt
+    /// file, MCP / tool flags and the fixed profile pointer before the kickoff.
+    pub(crate) fn launch_argv_with(
+        executable: &Path,
+        kickoff: bool,
+        tuning: &Tuning,
+        profile: Option<&crate::agent_launch::Prepared>,
     ) -> Result<Vec<String>, String> {
         if !executable.is_absolute() {
             return Err("The provider requires an absolute executable path.".into());
@@ -422,8 +478,19 @@ mod platform {
         let name = exe_name(executable).unwrap_or_default();
         let mut args = Vec::new();
         if name == "claude" {
-            args.push("--append-system-prompt".into());
-            args.push(CLAUDE_BOARD_GUIDE.into());
+            match profile.and_then(|p| p.system_file.as_ref()) {
+                Some(file) => {
+                    args.push("--append-system-prompt-file".into());
+                    args.push(file.to_string_lossy().into_owned());
+                }
+                None => {
+                    args.push("--append-system-prompt".into());
+                    args.push(CLAUDE_BOARD_GUIDE.into());
+                }
+            }
+        }
+        if let Some(p) = profile {
+            args.extend(p.args.iter().cloned());
         }
         if let Some(flag) = effort_flag(executable) {
             if launch_token(&tuning.model) {
@@ -442,6 +509,8 @@ mod platform {
                 }
                 if name == "claude" {
                     args.push(KICKOFF.into());
+                } else if profile.is_some_and(|p| p.pointer) {
+                    args.push(format!("{CLAUDE_BOARD_GUIDE} {} {KICKOFF}", crate::agent_launch::POINTER));
                 } else {
                     args.push(format!("{CLAUDE_BOARD_GUIDE} {KICKOFF}"));
                 }
@@ -557,6 +626,7 @@ mod platform {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn start(
         executable: &Path,
         cwd: &Path,
@@ -565,6 +635,7 @@ mod platform {
         run: &str,
         kickoff: bool,
         tuning: &Tuning,
+        profile: Option<&crate::agent_launch::Prepared>,
     ) -> Result<NativeChild, String> {
         if !executable.is_absolute() || !cwd.is_absolute() {
             return Err(
@@ -573,20 +644,21 @@ mod platform {
         }
         #[cfg(not(target_os = "macos"))]
         {
-            let _ = (db, session, run, kickoff, tuning);
+            let _ = (db, session, run, kickoff, tuning, profile);
             return Err("External native terminal launch is currently supported on Windows and macOS. Use Century's in-app terminal instead.".into());
         }
         #[cfg(target_os = "macos")]
         {
-            let argv = launch_argv(executable, kickoff, tuning)?;
-            let env_vars = board_env(
-                db,
-                &[
-                    ("CENTURY_SESSION_ID", Some(session)),
-                    ("CENTURY_RUN_ID", Some(run)),
-                    ("CENTURY_TASK_ID", None),
-                ],
-            )?;
+            let argv = launch_argv_with(executable, kickoff, tuning, profile)?;
+            let mut identity: Vec<(&str, Option<&str>)> = vec![
+                ("CENTURY_SESSION_ID", Some(session)),
+                ("CENTURY_RUN_ID", Some(run)),
+                ("CENTURY_TASK_ID", None),
+            ];
+            for (k, v) in profile.map(|p| p.env.as_slice()).unwrap_or_default() {
+                identity.push((k.as_str(), Some(v.as_str())));
+            }
+            let env_vars = board_env(db, &identity)?;
             let token = Uuid::new_v4().to_string();
             let tmp = env::temp_dir();
             let fifo_path = tmp.join(format!("century-term-{token}.fifo"));
@@ -745,8 +817,12 @@ mod platform {
             ))
         }
     }
-    pub fn start(_: &Path, _: &Path, _: &Path, _: &str, _: &str, _: bool, _: &super::Tuning) -> Result<NativeChild, String> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn start(_: &Path, _: &Path, _: &Path, _: &str, _: &str, _: bool, _: &super::Tuning, _: Option<&crate::agent_launch::Prepared>) -> Result<NativeChild, String> {
         Err("Native terminal launch is unsupported on this platform.".into())
+    }
+    pub(crate) fn board_guide() -> &'static str {
+        ""
     }
     pub(crate) fn supports_kickoff(_: &Path) -> bool {
         false
@@ -756,7 +832,8 @@ mod platform {
 #[cfg(windows)]
 pub(crate) use platform::board_environment;
 #[cfg(unix)]
-pub(crate) use platform::{augmented_path, board_env, launch_argv, unix_extra_bin_dirs};
+pub(crate) use platform::{augmented_path, board_env, launch_argv_with, unix_extra_bin_dirs};
+pub(crate) use platform::board_guide;
 pub use platform::NativeChild;
 
 /// The model and effort a terminal agent starts with; empty strings mean the provider default.
@@ -767,8 +844,9 @@ pub struct Tuning {
 }
 pub(crate) use platform::supports_kickoff;
 #[cfg(windows)]
-pub(crate) use platform::launch;
+pub(crate) use platform::launch_with;
 
+#[allow(clippy::too_many_arguments)]
 pub fn start(
     executable: &std::path::Path,
     cwd: &std::path::Path,
@@ -777,6 +855,7 @@ pub fn start(
     run: &str,
     kickoff: bool,
     tuning: &Tuning,
+    profile: Option<&crate::agent_launch::Prepared>,
 ) -> Result<NativeChild, String> {
-    platform::start(executable, cwd, db, session, run, kickoff, tuning)
+    platform::start(executable, cwd, db, session, run, kickoff, tuning, profile)
 }

@@ -392,6 +392,8 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
                          ORDER BY name",
                         [&ws_id],
                     )?;
+                    let mut list = list;
+                    super::agent_profiles::share(db, &mut list)?;
                     (path, list)
                 } else {
                     (String::new(), Vec::new())
