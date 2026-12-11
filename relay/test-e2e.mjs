@@ -509,6 +509,14 @@ async function main() {
       assert.equal(read.boardOrder, 1);
       return read.boardCards.filter((c) => c.stage === "review").map((c) => c.title);
     };
+    // Blind user 3 #3: the agent's completion summary rides on the card.
+    const finished = await boardApi("PATCH", `/v1/spaces/${spaceId}/board/${cardRes.card.id}`, { result: "  Wrote docs/hello.txt (3 lines).  " });
+    assert.equal(finished.result, "Wrote docs/hello.txt (3 lines).");
+    const withResult = await boardApi("GET", `/v1/spaces/${spaceId}`);
+    assert.equal(withResult.boardResult, 1);
+    assert.equal(withResult.boardCards.find((c) => c.id === cardRes.card.id).result, "Wrote docs/hello.txt (3 lines).");
+    assert.equal((await boardApi("PATCH", `/v1/spaces/${spaceId}/board/${cardRes.card.id}`, { stage: "done" })).result, "Wrote docs/hello.txt (3 lines).", "a later patch keeps it");
+    await assert.rejects(boardApi("PATCH", `/v1/spaces/${spaceId}/board/${cardRes.card.id}`, { result: 3 }), (err) => err.status === 400);
     const ra = await addCard("Review A");
     const rb = await addCard("Review B");
     const rc = await addCard("Review C");
@@ -651,6 +659,31 @@ async function main() {
     assert.equal(detail.issues.find((i) => i.id === issueRes.issue.id).status, "fixed");
     assert.ok(detail.boardCards.some((c) => c.id === cardRes.card.id && c.stage === "done"));
     assert.equal(detail.devices[0].online, true);
+
+    // Blind user 3 #1: a device that quits says so (offline at once, still listed), a device
+    // that leaves the Space is dropped (no "2 online" left behind).
+    const presence = (body) => bridge.run({
+      op: "relay-api",
+      binding: { url: relayBaseUrl, ca: caPem, secret, method: "POST", path: `/v1/spaces/${spaceId}/presence`, body },
+    });
+    const quitter = randomUUID();
+    const quitBeat = { deviceId: quitter, deviceName: "PC", platform: "win32", wsPath: "C:\\ws", agents: [{ name: "WinCodex", provider: "Codex" }] };
+    await presence(quitBeat);
+    const devicesNow = async () => (await bridge.run({
+      op: "relay-api", binding: { url: relayBaseUrl, ca: caPem, secret, method: "GET", path: `/v1/spaces/${spaceId}` },
+    })).devices;
+    assert.equal((await devicesNow()).find((d) => d.deviceId === quitter).online, true);
+    await presence({ ...quitBeat, offline: true });
+    const quit = (await devicesNow()).find((d) => d.deviceId === quitter);
+    assert.equal(quit.online, false, "a quitting device is offline at once");
+    assert.equal(quit.agents.length, 1, "and keeps its agents listed");
+    await presence(quitBeat);
+    await presence({ deviceId: quitter, deviceName: "PC", platform: "win32", wsPath: "", agents: [], left: true });
+    assert.ok(!(await devicesNow()).some((d) => d.deviceId === quitter), "a device that left is not listed");
+    const spaceRow = (await bridge.run({
+      op: "relay-api", binding: { url: relayBaseUrl, ca: caPem, secret, method: "GET", path: "/v1/spaces" },
+    })).spaces.find((s) => s.id === spaceId);
+    assert.equal(spaceRow.onlineDevices, 1, "only the device still here counts online");
 
     // 11. Members drawer: GET /v1/spaces/:id/channels/:channelId/members merges the
     // SpaceHub heartbeats with the channel room's member rows.

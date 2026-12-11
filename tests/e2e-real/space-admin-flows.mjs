@@ -50,8 +50,15 @@ export function spaceAdminFlows({ A, B }) {
       await assert.rejects(B.invoke("desktop.spaceSecretGet", { spaceId: s.spaceId, keyName: "E2E_TOKEN" }), /No secret/);
     }],
     ["manage: B leaves Temp Crew: its folder and Local project stay, A keeps the Space", async () => {
+      const before = await A.invoke("desktop.spaceDetail", { spaceId: s.spaceId });
+      const bDevice = before.devices.find((d) => d.wsPath === s.onB.localWsPath);
+      assert.ok(bDevice?.online, "B is online in the Space before it leaves");
       const res = await B.invoke("desktop.spaceLeave", { spaceId: s.spaceId });
       assert.equal(res.left, true);
+      // Blind user 3 #1: A stops listing B (and counting it online) at once.
+      const after = await A.invoke("desktop.spaceDetail", { spaceId: s.spaceId });
+      assert.ok(!after.devices.some((d) => d.deviceId === bDevice.deviceId), "B is gone from A's device list");
+      assert.ok(!((await listed(A, s.spaceId)).onlineDevices > before.devices.filter((d) => d.online).length - 1), "A's online count drops");
       assert.equal(res.workspaceId, s.onB.workspaceId);
       const d = await B.invoke("desktop.spaceDetail", { spaceId: s.spaceId });
       assert.ok(!d.local, "B is no longer set up");

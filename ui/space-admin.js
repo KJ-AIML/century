@@ -6,7 +6,7 @@
 // desktop.spaceLeave, desktop.spaceDelete. The relay's detail feature flags `spaceEdit` and
 // `spaceDelete` tell an old (not yet deployed) relay apart: the controls stay visible, disabled,
 // with a note.
-import { esc, icon, avatar, ago, sessionSignal, statusWords } from "./visuals.js";
+import { esc, icon, avatar, ago, sessionSignal, statusWords, withHeartbeat } from "./visuals.js";
 import { readMuted, isChannelMuted, toggleMuted } from "./channels.js";
 import { agentProfileFacts, agentProfileButton, roleBadge, roleOf } from "./agent-profile.js";
 
@@ -325,13 +325,24 @@ export function leaveProjectName(s, detail) {
   return String(local.localWsPath || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
 }
 
-function findAgent(detail, d) {
+function findAgent(detail, d, s) {
   for (const dev of detail?.devices || []) {
     if (d.device && dev.deviceName !== d.device) continue;
     const a = (dev.agents || []).find((x) => (d.agentId && x.id === d.agentId) || (!d.agentId && x.name === d.name));
     if (a) return { agent: a, device: dev };
   }
-  return null;
+  // Blind user 3 #2: an agent clicked in a channel before its device's heartbeat lists it (this
+  // device's new agent, or another device's agent known from the channel room).
+  const session = d.agentId && (s?.data?.sessions || []).find((x) => x.id === d.agentId);
+  if (!session) return null;
+  const agent = { id: session.id, name: session.name, provider: session.provider, status: session.status, role: session.role };
+  if (session.roomPeer) {
+    const dev = (detail?.devices || []).find((x) => x.deviceName === session.roomPeer.device);
+    return { agent, device: dev || { deviceName: session.roomPeer.device, platform: session.roomPeer.platform, online: false } };
+  }
+  if (session.workspaceId !== detail?.local?.workspaceId) return null;
+  const me = (detail?.devices || []).find((x) => x.isThisDevice) || { deviceName: T("This device", "เครื่องนี้"), online: true, isThisDevice: true };
+  return { agent, device: { ...me, online: true } };
 }
 
 export function spaceAdminDialog(s, head) {
@@ -381,13 +392,14 @@ export function spaceAdminDialog(s, head) {
       </form>${errorSlot}</div>`;
   }
   if (d.type === "space-admin-agent") {
-    const found = findAgent(detail, d);
+    const found = findAgent(detail, d, s);
     if (!found) return `<div class="modal-inner" data-dialog="space-admin-agent">${head(d.name || T("Agent", "เอเจนต์"))}<p class="form-hint">${T("This agent is no longer at the table.", "เอเจนต์นี้ไม่อยู่ที่โต๊ะแล้ว")}</p><div class="modal-foot"><button type="button" class="button" data-act="close-modal">${T("Close", "ปิด")}</button></div></div>`;
     const { agent: a, device: dev } = found;
     const local = localAgentSession(s, a);
     // Blind user 2 #7: the same words as everywhere (visuals.js sessionSignal), with the card the
     // agent works on; it was "Idle" while the agent owned an In progress card.
-    const signal = !dev.online ? null : sessionSignal(local || { id: a.id, name: a.name, status: a.status === "running" ? "working" : a.status }, null);
+    const proxy = !local && (s.data?.sessions || []).find((x) => x.id === a.id && x.roomPeer);
+    const signal = !dev.online ? null : sessionSignal(local || withHeartbeat(proxy || null, a), null);
     const status = signal ? statusWords(signal) : T("Offline", "ออฟไลน์");
     // Blind user 2 #18: Members opened the first joined channel (#dev-macos-win), not the one
     // you are in. Prefer the open channel, then #general, then any joined chat channel.
@@ -400,6 +412,7 @@ export function spaceAdminDialog(s, head) {
       <dl class="sa-facts">
         <dt>${T("Device", "เครื่อง")}</dt><dd>${esc(dev.deviceName || "")}${local ? ` · ${T("this device", "เครื่องนี้")}` : ""}</dd>
         <dt>${T("Status", "สถานะ")}</dt><dd>${esc(status)}${!dev.online && dev.lastSeen ? ` · ${T("last seen", "เห็นล่าสุด")} ${esc(ago(dev.lastSeen, TH))}` : ""}</dd>
+        ${Number(a.lastActiveAt) ? `<dt>${T("Last active", "ทำงานล่าสุด")}</dt><dd>${esc(ago(Number(a.lastActiveAt), TH))}</dd>` : ""}
         ${dev.wsPath ? `<dt>${T("Workspace", "Workspace")}</dt><dd class="mono">${esc(dev.wsPath)}</dd>` : ""}
         ${agentProfileFacts(s, a, local)}
       </dl>
@@ -407,7 +420,7 @@ export function spaceAdminDialog(s, head) {
         ${chat ? `<button type="button" class="button" data-act="sa-agent-mention" data-id="${esc(chat.channelId)}" data-name="${esc(a.name)}">${icon("chat", 14)}${T(`Mention in #${chatName}`, `กล่าวถึงใน #${chatName}`)}</button>` : ""}
         ${chat ? `<button type="button" class="button" data-act="open-members" data-id="${esc(chat.channelId)}">${icon("people", 14)}${T(`Members of #${chatName}`, `สมาชิกใน #${chatName}`)}</button>` : ""}
         ${agentProfileButton(s, local)}
-        ${local ? `<button type="button" class="button primary" data-act="session" data-id="${esc(local.id)}">${icon("terminal", 14)}${T("Open session", "เปิดเซสชัน")}</button>` : `<button type="button" class="button primary" data-act="close-modal">${T("Done", "เสร็จ")}</button>`}
+        ${local ? `<button type="button" class="button primary" data-act="session" data-leave="1" data-id="${esc(local.id)}" title="${T("Opens the session page in Local", "เปิดหน้าเซสชันใน Local")}">${icon("terminal", 14)}${T("Open session", "เปิดเซสชัน")}</button>` : `<button type="button" class="button primary" data-act="close-modal">${T("Done", "เสร็จ")}</button>`}
       </div></div>`;
   }
   return "";

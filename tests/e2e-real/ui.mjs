@@ -399,7 +399,7 @@ export async function uiFlows({ relay, A, B, work }) {
     await until("the key gone", `!document.querySelector('#page .sa-key[data-key="UI_TOKEN"]')`);
     assert.deepEqual((await A.invoke("desktop.spaceSecretList", { spaceId: sp.id })).keys.map((k) => k.keyName).filter((k) => k === "UI_TOKEN"), []);
   });
-  step("navigation: share-resources after Tools shows the files; Needs you stays in the Space; an agent row opens its session", async () => {
+  step("navigation: share-resources after Tools shows the files; Needs you stays in the Space; an agent row opens its profile, then its session", async () => {
     const sp = await uiCrew();
     await click(`.server-pill[data-act="select-space"][data-id="${sp.id}"]`);
     const res = (await A.invoke("desktop.spaceDetail", { spaceId: sp.id })).channels.find((c) => c.kind === "resources");
@@ -407,7 +407,10 @@ export async function uiFlows({ relay, A, B, work }) {
     await until("share-resources shows its files", `!!document.querySelector('#page .sx-resources') && !document.querySelector('#page .sx-tools')`);
     await click('#space-rail [data-act="space-needs"]');
     await until("Needs you for this Space", `document.body.dataset.screen === "inbox" && document.body.classList.contains("in-space") && !!document.querySelector('#page .ny[data-space="${sp.id}"]')`);
+    // Blind user 3 #2: the agent row opens its profile in the Space; Open session goes to Local.
     await click('#space-rail .sb-agent-row[data-act="session"]');
+    await until("the agent's profile in the Space", `!!document.querySelector('#modal[open] [data-dialog="space-admin-agent"]') && document.body.classList.contains("in-space")`);
+    await click('#modal [data-dialog="space-admin-agent"] [data-act="session"][data-leave="1"]');
     await until("the agent's session", `document.body.dataset.screen === "sessions" && !document.body.classList.contains("in-space")`);
   });
   step("leave UI Crew on this device from Space settings; the folder stays; B still lists the Space", async () => {

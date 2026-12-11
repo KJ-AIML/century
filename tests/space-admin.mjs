@@ -89,7 +89,7 @@ assert.match(html, /data-act="sa-agent-mention" data-id="c1" data-name="Cal"/);
 assert.match(html, /data-act="open-members" data-id="c1"/);
 assert.doesNotMatch(html, /data-act="session"/, "a remote agent has no local session");
 html = spaceAdminDialog(s({ data: { sessions: [{ id: "b3", name: "Cal" }] }, dialog: { type: "space-admin-agent", spaceId: "sp1", agentId: "b3", name: "Cal", device: detail.devices[0].deviceName } }), head);
-assert.match(html, /data-act="session" data-id="b3"/);
+assert.match(html, /data-act="session" data-leave="1" data-id="b3"/, "blind user 3 #2: Open session is the one control that leaves the Space");
 
 // ---- projects
 const data = {

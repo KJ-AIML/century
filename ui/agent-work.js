@@ -60,8 +60,34 @@ export const workingStatus = (detail) => (Number(detail?.issueWork) >= 1 ? "in_p
 /** Card text after the "From issue #N" marker line (the marker shows as a chip instead). */
 export function cardNotes(card) {
   const body = String(card?.body || "");
-  if (markerNumber(body) === null) return body;
-  return body.split("\n").slice(1).join("\n").trim();
+  const notes = markerNumber(body) === null ? body : body.split("\n").slice(1).join("\n").trim();
+  // Blind user 3 #3: an older relay keeps the agent's summary under the notes ("Result: ...").
+  if (card?.result) return notes;
+  return notes.startsWith("Result: ") ? "" : notes.split("\n\nResult: ")[0];
+}
+
+/**
+ * Blind user 3 #3: what the agent reported when it finished the card (`century-board card-move
+ * CARD done --summary TEXT`): `result` on a current relay, else the "Result: " part of the notes.
+ */
+export function cardResult(card) {
+  if (card?.result) return String(card.result).trim();
+  const body = String(card?.body || "");
+  const at = body.startsWith("Result: ") ? 0 : body.indexOf("\n\nResult: ");
+  return at < 0 ? "" : body.slice(at + (at ? 2 : 0) + "Result: ".length).trim();
+}
+
+/** File paths and links in a result, marked so they stand out; everything else plain. Escaped. */
+export function resultHtml(text) {
+  const parts = String(text || "").split(/(https?:\/\/[^\s<>"']+|(?:[\w.-]+\/)+[\w.-]+\.\w+|\b[\w-]+\.(?:md|txt|json|rs|js|mjs|ts|py|html|css|toml|yml|yaml|png|jpg|pdf|csv)\b)/);
+  return parts.map((part, i) => (i % 2 ? `<code class="aw-ref">${esc(part)}</code>` : esc(part))).join("");
+}
+
+/** The result under a done card on the board (one or two lines; the dialog has all of it). */
+export function cardResultLine(s, card) {
+  setLang(s);
+  const text = cardResult(card);
+  return text ? `<p class="aw-result" title="${esc(text)}"><span class="aw-result-k">${T("Result", "ผลลัพธ์")}</span> ${resultHtml(text)}</p>` : "";
 }
 
 /**

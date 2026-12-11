@@ -154,6 +154,7 @@ pub mod headless {
         }
 
         pub fn shutdown(&self) {
+            crate::spaces::offline_all(&self.team, std::time::Duration::from_secs(3));
             self.team.stop();
             self.core.shutdown();
         }
@@ -262,6 +263,7 @@ pub fn run() {
         Ok(app) => app.run(|handle, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 if let Some(desktop) = handle.try_state::<Desktop>() {
+                    crate::spaces::offline_all(&desktop.team, std::time::Duration::from_secs(3));
                     desktop.team.stop();
                     desktop.core.shutdown();
                 }

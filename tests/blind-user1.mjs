@@ -70,8 +70,8 @@ assert.match(conv([{ id: "a", workspaceId: "w", name: "A", provider: "Claude", m
   /terminal not running<button type="button" class="text-button delivery-start" data-act="open-session-terminal" data-id="a"/);
 assert.match(conv([{ id: "a", workspaceId: "w", name: "A", provider: "Codex", mode: "managed", status: "offline" }]),
   /run not started<button type="button" class="text-button delivery-start" data-act="reopen-session" data-id="a"/);
-assert.match(conv([{ id: "a", workspaceId: "w", name: "A", provider: "Codex", mode: "managed", status: "ready" }]), /gets a turn<\/span>/);
-assert.match(conv([{ id: "a", workspaceId: "w", name: "A", provider: "Claude", mode: "linked", runner: "in_app", status: "connected" }], ["session:a"]), /on call<\/span>/);
+assert.match(conv([{ id: "a", workspaceId: "w", name: "A", provider: "Codex", mode: "managed", status: "ready" }]), /Sent to <strong>A<\/strong> · Ready<\/span>/);
+assert.match(conv([{ id: "a", workspaceId: "w", name: "A", provider: "Claude", mode: "linked", runner: "in_app", status: "connected" }], ["session:a"]), /Sent to <strong>A<\/strong> · Ready<\/span>/);
 
 // ---------- #11/#16: Add on a Space #channel shares the agent with every device ----------
 const space = { ...data, localSpaces: { channels: [{ localTaskId: "t", kind: "chat", spaceId: "sp", channelId: "ch" }] },

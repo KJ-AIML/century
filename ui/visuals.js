@@ -293,6 +293,26 @@ export function sessionSignal(session, item) {
   if (session?.listening && state === "ready") return say("ready", "", "listening", activityWords("listening") + (work ? " · " + workWords(work) : ""));
   return say(state);
 }
+/**
+ * Blind user 3 #4: another device's agent, as its own device sees it. Only that device knows its
+ * agent sits in `century-board wait`, so its heartbeat row says `activity` ("listening" /
+ * "replying"); a mirrored session (or none yet) takes it. This device's agents keep their own
+ * live state.
+ */
+export function withHeartbeat(session, hb) {
+  if (!hb) return session;
+  const base = session || { id: hb.id, name: hb.name, provider: hb.provider, status: hb.status === "running" ? "working" : hb.status };
+  if (session && !session.roomPeer) return session;
+  const out = { ...base };
+  if (hb.activity === "listening") out.listening = true;
+  if (hb.activity === "replying" && !out.awaitingReply) out.awaitingReply = { since: Number(hb.lastActiveAt) || 0 };
+  return out;
+}
+/** "On call · waiting for messages · 2 min ago": what it does and when it last posted. */
+export function activityLine(signal, hb, th = chatTh()) {
+  const when = Number(hb?.lastActiveAt) ? ago(Number(hb.lastActiveAt), th) : "";
+  return [statusWords(signal), when && (th ? "ล่าสุด " + when : "active " + when)].filter(Boolean).join(" · ");
+}
 /** The words of an activity, English or Thai. */
 export function activityWords(activity, work) {
   const th = chatTh();

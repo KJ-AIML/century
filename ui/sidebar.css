@@ -442,3 +442,6 @@ body.empty-welcome #app-shell .rail #local-rail { display: none; }
 }
 /* Blind user 2 #16: Ready reads as ready (a green ring), not the grey idle ring. */
 #app-shell .rail .sb-presence[data-presence="ready"] { box-shadow: 0 0 0 2px var(--sb-bg), inset 0 0 0 2px var(--ok-fg); }
+/* Blind user 3 #4: At the table says what each agent does and when it was last active; the line wraps instead of being cut. */
+#app-shell .rail .sb-agent-row.is-tall { height: auto; min-height: 40px; padding-top: 4px; padding-bottom: 4px; }
+#app-shell .rail .sb-agent-row .sb-sub { white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
