@@ -1,0 +1,150 @@
+//! Managing a whole Space from the desktop (Space settings):
+//!
+//! - `desktop.spaceUpdate {spaceId, name?, icon?, color?, description?}`: `PATCH /v1/spaces/:id`
+//!   with only the fields given; a new name is also kept for this device's Space row.
+//! - `desktop.spaceLeave {spaceId}`: this device only. Its agents leave the Space's channel
+//!   rooms (best effort: the relay may be unreachable or the Space deleted), then the Space's
+//!   channel bindings, secrets and row are removed here. The Local project and every file stay.
+//! - `desktop.spaceDelete {spaceId, confirm}`: `DELETE /v1/spaces/:id {confirm}` on the relay
+//!   (every device loses the Space), then the same local cleanup as Leave.
+//!
+//! Relays deployed before these routes answer PATCH with "Send the Space settings to change."
+//! (it only knew `settings`) and DELETE with the catch-all "Not found.".
+
+use crate::space_work::Ctx;
+use crate::team::Team;
+use serde_json::{json, Map, Value};
+
+pub(crate) const UPDATE_RELAY_EDIT: &str =
+    "This Cloud Relay does not support editing Spaces yet. Update the relay, then try again.";
+pub(crate) const UPDATE_RELAY_DELETE: &str =
+    "This Cloud Relay can't delete Spaces yet. Update the relay, then try again.";
+/// What a settings-only relay (W3) answers a PATCH without `settings`.
+const SETTINGS_ONLY: &str = "Send the Space settings to change.";
+const SPACE_NOT_FOUND: &str = "Space not found.";
+const FIELDS: [&str; 4] = ["name", "icon", "color", "description"];
+
+pub(crate) fn dispatch(team: &Team, op: &str, p: &Value) -> Result<Value, String> {
+    let relay = |method: &str, path: &str, body: Option<&Value>| team.relay_api(method, path, body);
+    let cx = Ctx { store: team.store(), relay: &relay };
+    match op {
+        "desktop.spaceUpdate" => update(&cx, p),
+        "desktop.spaceLeave" => leave(&cx, p),
+        "desktop.spaceDelete" => delete(&cx, p),
+        _ => Err(format!("Unknown space operation: {op}")),
+    }
+}
+
+/// Ids go into relay URL paths: letters, digits and dashes only.
+fn space_id(p: &Value) -> Result<&str, String> {
+    p["spaceId"]
+        .as_str()
+        .map(str::trim)
+        .filter(|id| !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        .ok_or_else(|| "Missing or invalid spaceId.".to_owned())
+}
+
+fn update_body(p: &Value) -> Result<Value, String> {
+    let mut body = Map::new();
+    for key in FIELDS {
+        match p.get(key) {
+            None | Some(Value::Null) => {}
+            Some(Value::String(text)) => {
+                body.insert(key.to_owned(), json!(text.trim()));
+            }
+            Some(_) => return Err(format!("{key} must be text.")),
+        }
+    }
+    if body.is_empty() {
+        return Err("Choose what to change in this Space.".into());
+    }
+    if body.get("name").and_then(Value::as_str).is_some_and(str::is_empty) {
+        return Err("Enter a name for this Space.".into());
+    }
+    Ok(Value::Object(body))
+}
+
+pub(crate) fn update(cx: &Ctx, p: &Value) -> Result<Value, String> {
+    let space = space_id(p)?;
+    let body = update_body(p)?;
+    let res = (cx.relay)("PATCH", &format!("/v1/spaces/{space}"), Some(&body)).map_err(|err| {
+        if crate::space_channels::is_missing_route(&err) || err.trim() == SETTINGS_ONLY {
+            UPDATE_RELAY_EDIT.to_owned()
+        } else {
+            err
+        }
+    })?;
+    if let Some(sent) = body["name"].as_str() {
+        // The relay's answer is the stored name; this device's Space row follows it.
+        let name = res["space"]["name"].as_str().unwrap_or(sent);
+        let _ = cx.store.team("space-local-rename", &json!({"spaceId": space, "name": name}));
+    }
+    Ok(res)
+}
+
+/// Local cleanup shared by Leave and Delete; `tell_relay` also takes this device's agents
+/// out of the channel rooms first. Relay errors never stop the local cleanup.
+fn forget(cx: &Ctx, space: &str, tell_relay: bool) -> Result<Value, String> {
+    let out = cx.store.team("space-forget", &json!({"spaceId": space}))?;
+    let mut relay_left = 0;
+    if tell_relay {
+        let device = cx.store.team("space-device-info", &json!({}))?;
+        let device_id = device["deviceId"].as_str().unwrap_or_default();
+        for row in out["left"].as_array().into_iter().flatten() {
+            let (Some(channel), Some(session)) = (row["channelId"].as_str(), row["sessionId"].as_str()) else {
+                continue;
+            };
+            let path = format!("/v1/spaces/{space}/channels/{channel}/members/{session}");
+            match (cx.relay)("DELETE", &path, Some(&json!({"deviceId": device_id}))) {
+                Ok(_) => relay_left += 1,
+                // Unreachable, old or the Space is gone: one try is enough, the rest would fail too.
+                Err(_) => break,
+            }
+        }
+    }
+    Ok(json!({
+        "workspaceId": out["workspaceId"],
+        "localWsPath": out["localWsPath"],
+        "closedCards": out["closed"],
+        "relayLeft": relay_left,
+    }))
+}
+
+pub(crate) fn leave(cx: &Ctx, p: &Value) -> Result<Value, String> {
+    let space = space_id(p)?;
+    let local = forget(cx, space, true)?;
+    Ok(json!({
+        "left": true,
+        "spaceId": space,
+        "workspaceId": local["workspaceId"],
+        "localWsPath": local["localWsPath"],
+        "closedCards": local["closedCards"],
+    }))
+}
+
+pub(crate) fn delete(cx: &Ctx, p: &Value) -> Result<Value, String> {
+    let space = space_id(p)?;
+    let confirm = p["confirm"].as_str().map(str::trim).unwrap_or_default();
+    if confirm.is_empty() {
+        return Err("Type the Space name to confirm.".into());
+    }
+    let mut res = match (cx.relay)("DELETE", &format!("/v1/spaces/{space}"), Some(&json!({"confirm": confirm}))) {
+        Ok(res) => res,
+        Err(err) if crate::space_channels::is_missing_route(&err) => return Err(UPDATE_RELAY_DELETE.into()),
+        // Deleted from another device already: only this device's copy is left to remove.
+        Err(err) if err.trim() == SPACE_NOT_FOUND => json!({"ok": true, "id": space, "alreadyDeleted": true}),
+        Err(err) => return Err(err),
+    };
+    let local = forget(cx, space, false)?;
+    if let Some(map) = res.as_object_mut() {
+        map.insert("deleted".into(), json!(true));
+        map.insert("spaceId".into(), json!(space));
+        map.insert("workspaceId".into(), local["workspaceId"].clone());
+        map.insert("localWsPath".into(), local["localWsPath"].clone());
+        map.insert("closedCards".into(), local["closedCards"].clone());
+    }
+    Ok(res)
+}
+
+#[cfg(test)]
+mod tests;

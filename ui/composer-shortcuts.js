@@ -110,6 +110,12 @@ export function composerMatches(token, files, taskId, isAvailable, people=[]) {
 export function composerInsertion(value, token, option) {
   if (option.kind==="command") return {text:"",caret:token.from};
   if (option.kind==="person") {
+    // The whole name is already there (a name with spaces, caret inside it): keep it, move past it.
+    const tag="@"+option.name, end=token.from+tag.length;
+    if (value.startsWith(tag,token.from) && end>=token.to && /^(\s|$)/u.test(value.slice(end))) {
+      const kept=value.slice(token.from,token.to), pad=value[end]===" "?"":" ";
+      return {text:kept+(end===token.to?pad:""),caret:end+1};
+    }
     const following=value[token.to]||"";
     const text="@"+option.name+(following===" "?"":" ");
     return {text,caret:token.from+text.length+(following===" "?1:0)};
@@ -298,6 +304,8 @@ export function connectComposerShortcuts({getTaskId,getFiles,getSkills,getPeople
   observe(document,"submit",e=>{if(current && e.target===current.input.form)close();},true);
   observe(document,"pointerdown",e=>{if(current && !host.contains(e.target) && e.target!==current.input)close();},true);
   observe(host,"pointerdown",e=>{if(e.target.closest("[data-shortcut-key]"))e.preventDefault();});
+  // WebKit (the macOS app) can still move focus on mousedown: keep the caret in the composer.
+  observe(host,"mousedown",e=>{if(e.target.closest("[data-shortcut-key]"))e.preventDefault();});
   observe(host,"click",e=>{const row=e.target.closest("[data-shortcut-key]");if(row){e.preventDefault();choose(row.dataset.shortcutKey);}});
   observe(document,"keydown",e=>{
     if(!current || e.isComposing || composing===e.target || e.keyCode===229 || e.target!==current.input)return;

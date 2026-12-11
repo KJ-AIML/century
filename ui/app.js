@@ -38,7 +38,10 @@ import { fillOriginal, isReader, readingSize, readingSizeOptions } from "./reade
 import { needsChip } from "./shell.js";
 import { installBoard } from "./board.js";
 import { installNeeds } from "./needs.js";
-import { installMembers } from "./members.js";
+import { installMembers, insertMention } from "./members.js";
+import { installSpaceAdmin } from "./space-admin.js";
+import { installProjectAdmin } from "./project-admin.js";
+import { installPlaceMenu, closePlaceMenu, spaceMenuItems, projectMenuItems } from "./place-menu.js";
 import { installChannels } from "./channels.js";
 import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage, syncSummary } from "./spaces.js";
 import { introActive, introAction, introKey, uniqueAgentName } from "./first-run.js";
@@ -136,6 +139,10 @@ const state = {
   spacesLoadedFor: "",
   activeSpaceId: saved.activeSpaceId || "",
   activeSpaceChannelId: saved.activeSpaceChannelId || "",
+  // A Space page that is not a channel ("tools" = Tools & secrets, "settings" = Space settings),
+  // and the Space a Needs you view is scoped to (opened from that Space's sidebar).
+  spaceSection: saved.activeSpaceId && ["tools", "settings"].includes(saved.spaceSection) ? saved.spaceSection : "",
+  needsSpace: saved.activeSpaceId && saved.needsSpace === saved.activeSpaceId ? saved.needsSpace : "",
   activeSpaceChannelKind: saved.activeSpaceChannelKind || "",
   spaceBoardFilter: "all",
   spaceBoardNew: null,
@@ -208,6 +215,8 @@ function saveView() {
         activeSpaceId: state.activeSpaceId,
         activeSpaceChannelId: state.activeSpaceChannelId,
         activeSpaceChannelKind: state.activeSpaceChannelKind,
+        spaceSection: state.spaceSection || "",
+        needsSpace: state.needsSpace || "",
         view: state.view,
         deskTarget: state.deskTarget,
         deskMode: state.deskMode, chapter:state.chapter, layoutPreset:state.layoutPreset, paneSizes:state.paneSizes,
@@ -452,6 +461,12 @@ function paint() {
   const customCrumbs = state.activeSpaceId && state.spaceDetail?.space
     ? (() => {
         const sp = state.spaceDetail.space;
+        const th = state.settings?.language === "th";
+        // Pages that are not a channel say what they are (Tools & secrets used to read "share-resources").
+        const page = state.view === "inbox" && state.needsSpace === sp.id ? [icon("inbox", 12), th ? "ต้องการคุณ" : "Needs you"]
+          : state.view === "space" && state.spaceSection === "tools" ? [icon("key", 12), th ? "เครื่องมือและความลับ" : "Tools & secrets"]
+          : state.view === "space" && state.spaceSection === "settings" ? [icon("settings", 12), th ? "ตั้งค่า Space" : "Space settings"] : null;
+        if (page) return `<span class="crumb-root">${esc(sp.name)}</span><span class="crumb-sep" aria-hidden="true">›</span><span class="crumb-cur">${page[0]} ${esc(page[1])}</span>`;
         const ch = (state.spaceDetail.channels || []).find((c) => c.id === state.activeSpaceChannelId);
         // R6: stroke icons instead of the emoji glyphs; chat channels keep "#".
         const glyph = ch ? (["board", "issues", "resources"].includes(ch.kind) ? icon(ch.kind === "board" ? "board" : ch.kind === "issues" ? "flag" : "box", 12) : "#") : "";
@@ -704,11 +719,34 @@ function openSession(id) {
     state.inboxRows = [];
   }
   state.sessionId = id;
+  // Sessions is a Local page: leave the Space (its sidebar and crumbs said the Space while the
+  // page showed Local Sessions).
+  leaveSpaceContext();
   navigate("sessions");
+}
+function leaveSpaceContext() {
+  state.activeSpaceId = "";
+  state.activeSpaceChannelId = "";
+  state.spaceSection = "";
+  state.needsSpace = "";
 }
 function openTask(id, at = "") {
   const item = state.data.tasks.find((x) => x.id === id);
   if (!item) return;
+  // A card opens in its own place: a Space #channel under its Space, a Local card under Local.
+  const bound = (state.data.localSpaces?.channels || []).find((c) => c.localTaskId === id);
+  // A Space this relay no longer lists (deleted elsewhere): its old channel cards open as Local cards.
+  const bind = bound && (!state.spacesLoadedFor || (state.spacesList || []).some((sp) => sp.id === bound.spaceId)) ? bound : null;
+  if (!bind && state.activeSpaceId) leaveSpaceContext();
+  else if (bind && (state.activeSpaceId !== bind.spaceId || state.activeSpaceChannelId !== bind.channelId)) {
+    const other = state.activeSpaceId !== bind.spaceId;
+    state.activeSpaceId = bind.spaceId;
+    state.activeSpaceChannelId = bind.channelId;
+    state.activeSpaceChannelKind = "chat";
+    state.spaceSection = "";
+    state.needsSpace = "";
+    if (other) { state.spaceDetail = null; state.spaceDetailError = ""; loadSpaceDetail(bind.spaceId, { keepChannel: true }).catch(() => {}); }
+  } else if (bind) { state.spaceSection = ""; state.needsSpace = ""; }
   state.showOnboarding = false;
   workbench.dismiss();
   if(at)state.deskMode="conversation";
@@ -816,6 +854,9 @@ async function openSpace(spaceId) {
   state.activeSpaceId = spaceId;
   state.spaceDetail = null;
   state.spaceDetailError = "";
+  state.spaceSection = "";
+  state.needsSpace = "";
+  state.resView = "";
   state.view = "space";
   saveView();
   closeSheet();
@@ -845,7 +886,10 @@ async function loadSpaceDetail(spaceId, { selectChannel = "", keepChannel = fals
   if (!targetCh || !channels.some((c) => c.id === targetCh)) {
     targetCh = (channels.find((c) => !c.archived) || channels[0])?.id || "";
   }
-  if (targetCh) selectSpaceChannel(targetCh);
+  // A refresh while a Space page that is not a channel is open (Tools & secrets, Space settings,
+  // this Space's Needs you) keeps that page instead of jumping back into the channel.
+  const stay = keepChannel && targetCh === state.activeSpaceChannelId && (state.spaceSection || (state.view === "inbox" && state.needsSpace === spaceId));
+  if (targetCh && !stay) selectSpaceChannel(targetCh);
   else paint();
   return detail;
 }
@@ -853,6 +897,11 @@ function selectSpaceChannel(channelId) {
   const detail = state.spaceDetail;
   const ch = (detail?.channels || []).find((c) => c.id === channelId);
   if (!ch) return;
+  // Opening a channel leaves Tools & secrets / Space settings (the section stayed on and showed
+  // Tools on share-resources, KJ) and this Space's Needs you.
+  state.spaceSection = "";
+  state.needsSpace = "";
+  if (state.activeSpaceChannelId !== ch.id) state.resView = "";
   state.activeSpaceChannelId = ch.id;
   if (state.activeSpaceChannelKind !== ch.kind || ch.kind !== "board") state.spaceBoardNew = null;
   state.activeSpaceChannelKind = ch.kind;
@@ -1023,6 +1072,7 @@ document.addEventListener("change", (e) => {
 });
 function openDialog(d) {
   closeSessionMenu();
+  closePlaceMenu();
   workbench.dismiss();
   state.dialog = d;
   const modal = $("modal");
@@ -1494,6 +1544,8 @@ async function act(button) {
   if (action === "nav") {
     state.activeSpaceId = "";
     state.activeSpaceChannelId = "";
+    state.spaceSection = "";
+    state.needsSpace = "";
     if (view === "desk") {
       state.showOnboarding = true;
       closeSheet();
@@ -1541,7 +1593,45 @@ async function act(button) {
   if (action === "needs-you") {
     state.activeSpaceId = "";
     state.activeSpaceChannelId = "";
+    state.spaceSection = "";
+    state.needsSpace = "";
     navigate("inbox", {inboxGlobal:true});
+    return;
+  }
+  if (action === "space-needs") {
+    // Needs you, scoped to this Space (its folder and channel cards); "Show every place" is the
+    // global view (needs-you). The Space sidebar stays.
+    const spaceId = id || state.activeSpaceId;
+    if (!spaceId) return;
+    if (state.activeSpaceId !== spaceId) await openSpace(spaceId);
+    state.spaceSection = "";
+    state.needsSpace = spaceId;
+    state.needsSel = "";
+    navigate("inbox", {inboxGlobal:true});
+    return;
+  }
+  if (action === "space-settings" || action === "space-tools") {
+    const spaceId = id || state.activeSpaceId;
+    if (!spaceId) return;
+    if (state.activeSpaceId !== spaceId || !state.spaceDetail) await openSpace(spaceId);
+    if (state.activeSpaceId !== spaceId) return;
+    workbench.dismiss();
+    closeModal();
+    closeSheet();
+    state.needsSpace = "";
+    state.resView = "";
+    state.spaceSection = action === "space-tools" ? "tools" : "settings";
+    state.view = "space";
+    saveView();
+    paint();
+    $("page").scrollTop = 0;
+    if (action === "space-tools") spaceAdmin.loadSecrets(spaceId);
+    const then = button.dataset.then;
+    if (then === "leave" || then === "delete") {
+      document.querySelector(`#page [data-act="sa-${then}"]:not([disabled])`)?.click();
+      return;
+    }
+    requestAnimationFrame(() => document.querySelector("#page .sx-head h1")?.focus?.({ preventScroll: true }));
     return;
   }
   if (action === "toggle-rail") {
@@ -2002,6 +2092,8 @@ async function act(button) {
     if (action === "select-local-studio") {
       state.activeSpaceId = "";
       state.activeSpaceChannelId = "";
+      state.spaceSection = "";
+      state.needsSpace = "";
       state.forceLocalStudio = true;
       // A Space #channel conversation belongs to the Space: Local opens on its own home.
       if (state.taskId && (state.data.localSpaces?.channels || []).some((c) => c.localTaskId === state.taskId)) { closeSheet(); state.view = "overview"; }
@@ -2050,21 +2142,6 @@ async function act(button) {
       return;
     }
     if (await spaceWorkAction(action, id, button)) return;
-    if (action === "space-tools") {
-      // Space sidebar "Tools & secrets" (R3): today's local credentials live on the resources
-      // channel; open it and bring the credentials form into view. Its own page arrives later.
-      const res = (state.spaceDetail?.channels || []).find((c) => c.kind === "resources");
-      if (!res) return;
-      selectSpaceChannel(res.id);
-      state.spaceSection = "tools";
-      paint();
-      requestAnimationFrame(() => {
-        const form = document.querySelector('#page [data-form="space-secret-set"]');
-        form?.scrollIntoView({block:"center"});
-        form?.querySelector("input")?.focus({preventScroll:true});
-      });
-      return;
-    }
     if (action === "space-sync-resources") {
       const res = await invoke("desktop.spaceSyncResources", { spaceId: id });
       // Remember what the last sync kept locally, for the conflict dot on share-resources.
@@ -2626,6 +2703,7 @@ document.addEventListener("submit", (e) => {
         });
         form.reset();
         await loadSpaceDetail(spaceId, { keepChannel: true });
+        await spaceAdmin.loadSecrets(spaceId);
         announce(res.configured ? tr(`Saved local secret ${res.keyName}.`, `บันทึกความลับในเครื่อง ${res.keyName} แล้ว`) : tr(`Cleared local secret ${res.keyName}.`, `ล้างความลับในเครื่อง ${res.keyName} แล้ว`));
         return;
       }
@@ -2944,6 +3022,118 @@ channelsUi = installChannels({
 if (Object.keys(state.members?.open || {}).length) state.inspectorOpen = false;
 // R5: board drag and drop (pointer events), keyboard move, Move to… menu and undo live in board.js.
 installSpaceWork();
+// Space management (space-admin.js): Tools & secrets, Space settings, Leave / Delete, agent profiles.
+const spaceAdmin = installSpaceAdmin({
+  state, invoke, copy, detailError,
+  paint: () => paint(),
+  openDialog: (d) => openDialog(d),
+  closeModal: () => closeModal(),
+  repaintDialog: () => paintDialog(),
+  announce: (text, error) => announce(text, error),
+  refresh: () => refresh(),
+  loadSpace: (spaceId) => loadSpaceDetail(spaceId, { keepChannel: true }),
+  reloadSpaces: () => loadSpacesList({ force: true }).catch(() => {}),
+  // A deleted Space: forget it here and go to Local.
+  leaveToLocal: async (spaceId) => {
+    state.spacesList = (state.spacesList || []).filter((sp) => sp.id !== spaceId);
+    if (state.activeSpaceId === spaceId) {
+      state.activeSpaceId = "";
+      state.activeSpaceChannelId = "";
+      state.spaceDetail = null;
+      state.spaceSection = "";
+      state.needsSpace = "";
+      closeSheet();
+      state.view = "desk";
+      state.forceLocalStudio = true;
+      saveView();
+    }
+    await refresh();
+    await loadSpacesList({ force: true }).catch(() => {});
+    paint();
+  },
+  // "Mention in #channel" from an agent profile: open the channel, then put @Name in its composer.
+  mentionIn: async (channelId, name) => {
+    selectSpaceChannel(channelId);
+    for (let i = 0; i < 20 && !document.getElementById("message"); i++) await new Promise((r) => setTimeout(r, 50));
+    insertMention(document.getElementById("message"), name);
+  },
+});
+// Local projects (project-admin.js): Rename, Reveal in Finder / Show in Explorer, Remove from Century.
+installProjectAdmin({
+  state, invoke, detailError,
+  paint: () => paint(),
+  openDialog: (d) => openDialog(d),
+  closeModal: () => closeModal(),
+  repaintDialog: () => paintDialog(),
+  announce: (text, error) => announce(text, error),
+  refresh: () => refresh(),
+  afterRemove: () => { if (!state.workspaceId) { state.view = "projects"; state.inboxGlobal = false; saveView(); paint(); } },
+});
+// Right-click menus for places, agents, projects and messages (place-menu.js). Session rows,
+// task cards and channel rows keep their own menus (session-menu.js, task-menu.js, channels.js).
+{
+  const th = () => state.settings?.language === "th";
+  const T = (en, t) => (th() ? t : en);
+  const mac = /Mac/i.test(navigator.platform || "");
+  const project = (id) => (state.data.workspaces || []).find((w) => w.id === id);
+  const projectMenu = (p) => p && !p.sample ? { head: p.name, sub: p.path || T("No folder attached", "ยังไม่ได้แนบโฟลเดอร์"), items: projectMenuItems(p, { th: th(), mac }) } : null;
+  installPlaceMenu([
+    { match: '#server-rail .server-pill[data-act="select-space"][data-id]', build: (el) => {
+      const sp = (state.spacesList || []).find((x) => x.id === el.dataset.id);
+      return sp ? { head: sp.name, sub: `${sp.channelCount || 0} ${T("channels", "ห้อง")}`, items: spaceMenuItems(sp, { th: th(), active: state.activeSpaceId === sp.id }) } : null;
+    } },
+    { match: "#server-rail .server-pill-local", build: () => ({ head: T("Local", "Local"), sub: T("This computer", "เครื่องนี้"), items: [
+      { label: T("Open Local", "เปิด Local"), act: "select-local-studio", glyph: "home" },
+      { label: T("All projects", "โปรเจกต์ทั้งหมด"), act: "nav", data: { view: "projects" }, glyph: "stack" },
+      { label: T("Needs you, every place", "ต้องการคุณ ทุกที่"), act: "needs-you", glyph: "inbox" },
+      "sep",
+      { label: T("New project…", "โปรเจกต์ใหม่…"), act: "new-project", glyph: "plus" },
+    ] }) },
+    { match: "#space-rail .sb-menu > summary.sb-place", build: () => {
+      const sp = state.spaceDetail?.space;
+      return sp ? { head: sp.name, items: spaceMenuItems(sp, { th: th(), active: true }) } : null;
+    } },
+    { match: "#space-rail .sb-agent-row", build: (el) => {
+      const name = el.querySelector(".sb-lbl")?.textContent || el.dataset.name || "";
+      const chat = (state.spaceDetail?.localChannels || []).find((c) => c.kind === "chat" && (state.spaceDetail?.channels || []).some((ch) => ch.id === c.channelId));
+      const local = el.dataset.act === "session";
+      return { head: name, sub: local ? T("On this device", "บนเครื่องนี้") : el.dataset.device || "", items: [
+        local ? { label: T("Open session", "เปิดเซสชัน"), act: "session", id: el.dataset.id, glyph: "terminal" }
+          : { label: T("View profile", "ดูโปรไฟล์"), act: "space-agent", data: { agent: el.dataset.agent, name: el.dataset.name, device: el.dataset.device }, glyph: "user" },
+        chat && { label: T("Mention in a channel", "กล่าวถึงในห้อง"), act: "sa-agent-mention", id: chat.channelId, data: { name }, glyph: "chat" },
+        chat && { label: T("Members", "สมาชิก"), act: "open-members", id: chat.channelId, glyph: "people" },
+      ].filter(Boolean) };
+    } },
+    { match: '[data-act="switch-workspace"][data-id]', build: (el) => projectMenu(project(el.dataset.id)) },
+    { match: ".portfolio-project[data-project]", build: (el) => projectMenu(project(el.dataset.project)) },
+    { match: '#nav .sb-place[data-act="workspace-menu"], #rail-tasks ~ .sb-head, .rail .sb-head .sb-place[data-act="workspace-menu"]', build: () => projectMenu(project(state.workspaceId)) },
+    { match: "#thread .chat-message[data-message]", build: (el) => {
+      const own = [...el.querySelectorAll(".chat-tools [data-act], .thread-actions [data-act]")].filter((b) => !b.disabled && !b.closest(".mention") && b.dataset.act !== "session" && (b.getAttribute("aria-label") || b.title || b.textContent.trim()));
+      const seen = new Set();
+      const items = own.filter((b) => { const k = b.dataset.act + ":" + (b.dataset.id || ""); if (seen.has(k)) return false; seen.add(k); return true; })
+        .map((b) => ({ label: (b.getAttribute("aria-label") || b.title || b.textContent).trim().replace(/\s+/g, " ").slice(0, 48), proxy: b, glyph: b.dataset.act === "reply-question" ? "corner" : b.dataset.act?.startsWith("chan-msg-") ? ({ "chan-msg-link": "link", "chan-msg-pin": "pin", "chan-msg-edit": "pencil", "chan-msg-delete": "trash" })[b.dataset.act] : "open" }));
+      const body = (state.thread || []).find((m) => m.id === el.dataset.message)?.body || "";
+      if (body) items.push({ label: T("Copy text", "คัดลอกข้อความ"), act: "pm-copy-text", id: el.dataset.message, glyph: "copy" });
+      return items.length ? { head: el.querySelector(".chat-head strong")?.textContent?.trim() || T("Message", "ข้อความ"), items } : null;
+    } },
+  ], { exclude: '[data-act="session"][data-id], .rail-task[data-act="task"], #page .bd-card, #page .bd-lrow, #space-rail .space-ch-btn' });
+  // The "…" button on a project card opens the same menu as a right-click.
+  document.addEventListener("click", (e) => {
+    const more = e.target.closest?.('[data-act="project-menu"]');
+    if (!more) return;
+    e.preventDefault(); e.stopPropagation();
+    const card = more.closest(".portfolio-project[data-project]");
+    const r = more.getBoundingClientRect();
+    card?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left, clientY: r.bottom + 4 }));
+  }, true);
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest?.('[data-act="pm-copy-text"]');
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    const text = (state.thread || []).find((m) => m.id === b.dataset.id)?.body || "";
+    copy(text).then((ok) => announce(ok ? tr("Message copied.", "คัดลอกข้อความแล้ว") : tr("Select the text to copy it.", "เลือกข้อความเพื่อคัดลอก")));
+  }, true);
+}
 // Issue -> work: Start work, Assign to agent, editable assignees, Mine, Ask an agent (agent-work.js).
 installAgentWork({
   state,

@@ -24,6 +24,14 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
         "desktop.spaceBoardUpdate" => board_update(team, p),
         "desktop.spaceBoardDelete" => board_delete(team, p),
         "desktop.spaceSecretSet" => team.store().team("space-secret-set", p),
+        // This device only: the values never leave it except through Get.
+        "desktop.spaceSecretList" => team.store().team("space-secret-list", p),
+        "desktop.spaceSecretGet" => team.store().team("space-secret-get", p),
+        "desktop.spaceSecretDelete" => team.store().team("space-secret-delete", p),
+        // Space settings: edit, leave on this device, delete everywhere (space_admin.rs).
+        "desktop.spaceUpdate" | "desktop.spaceLeave" | "desktop.spaceDelete" => {
+            crate::space_admin::dispatch(team, op, p)
+        }
         "desktop.spaceHeartbeat" => heartbeat(team, p),
         // W3 perf: the window's state and Spaces shown (sets the sync cadence), and the
         // local "what changed" numbers the UI compares before reading anything from the relay.
