@@ -401,6 +401,14 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
         if let Some(id) = reused.and_then(|a| a["id"].as_str()) {
             id.to_owned()
         } else {
+            // Codex runs managed. Every other provider runs in Century's own terminal (not
+            // "Tracked"): its session page offers Start terminal, which launches the CLI on
+            // call for the board, so it answers @mentions.
+            let locator = if mode == "linked" {
+                format!("{provider} · in Century · {ws_path_str}")
+            } else {
+                format!("Space: {space_name} · {ws_name}")
+            };
             let created = team.store().apply(
                 "session.create",
                 json!({
@@ -408,13 +416,17 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
                     "provider": provider,
                     "mode": mode,
                     "name": agent_name,
-                    "locator": format!("Space: {space_name} · {ws_name}"),
+                    "locator": locator,
                 }),
             )?;
-            created["id"]
+            let id = created["id"]
                 .as_str()
                 .ok_or("Failed to create clean Space agent session.")?
-                .to_owned()
+                .to_owned();
+            if mode == "linked" {
+                team.store().apply("session.configure", json!({"sessionId": id, "runner": "in_app"}))?;
+            }
+            id
         }
     };
 
@@ -452,6 +464,8 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
         &task_workspace_id,
         anchor_room,
     )?;
+    // A half-finished earlier onboarding or join must not block this one.
+    team.store().team("space-links-repair", &json!({}))?;
     let existing_local = team
         .store()
         .team("space-local-get", &json!({"spaceId": space_id}))?;
@@ -550,6 +564,8 @@ fn join_space_channel(team: &Team, p: &Value) -> Result<Value, String> {
     let space_id = req_id(p, "spaceId")?;
     let channel_id = req_id(p, "channelId")?;
     let session_id = req_id(p, "sessionId")?;
+    // A half-finished earlier join or onboarding must not block this one.
+    team.store().team("space-links-repair", &json!({}))?;
     let detail = team.relay_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
     let space_name = detail["space"]["name"].as_str().unwrap_or("Space");
     let ch = detail["channels"]
@@ -627,10 +643,14 @@ fn enroll_channel(
     session_id: &str,
 ) -> Result<(), String> {
     let linked = team.store().team("team-bindings", &json!({}))?;
+    // A link whose invitation file is gone can never sync: enroll again (team-bind updates it).
     let already = linked.as_array().into_iter().flatten().any(|row| {
         row["taskId"].as_str() == Some(task_id)
             && row["sessionId"].as_str() == Some(session_id)
             && row["hostTask"].as_str() == Some(room_id)
+            && row["path"]
+                .as_str()
+                .is_some_and(|p| crate::team::read_invite(std::path::Path::new(p)).is_ok())
     });
     team.store().team(
         "space-channel-bind",
@@ -670,7 +690,7 @@ fn enroll_channel(
         &invite_path,
         invite,
     ) {
-        let _ = std::fs::remove_file(&invite_path);
+        team.discard_invite(&invite_path);
         return Err(err);
     }
     Ok(())

@@ -68,6 +68,14 @@ Backend (`tests/e2e-real/flows.mjs`), driven with the same ops and payloads the 
     - A local edit on B survives a remote update and is reported in `conflicts`.
 14. **Leaving.** B's agent leaves `#general` locally. This runs last.
 
+Live fix (`tests/e2e-real/live-fix-flows.mjs`, KJ's Mac + PC session of 2026-12-11), on two more devices of their own ("KJ Mac", "SAM") in a Space "Century":
+
+- Setup: the Mac onboards Cal (Claude, now runs in Century's terminal, not "Tracked") and Codex-MI (managed, shown offline until started); the PC joins later with Mave.
+- Bug 1: the PC @mentions Codex-MI and it lands in its queue on the Mac; Mac to PC too. A PC whose agent was deleted by an earlier build refuses a post (it used to stay on the PC silently), and re-joining #general syncs although the room still lists the deleted agent. Deleting an agent in the app takes it out of its channels on the relay.
+- Bug 5: `session.runInCentury` starts Cal's CLI (a Node fixture named `claude` on the device's PATH, never a real CLI) on call; an @Cal from the PC gets its answer.
+- Bug 2: the Mac cannot delete the PC's live agent; one hidden by an earlier build is back on #general as soon as the Mac starts.
+- Bug 3: a pre-fix half onboarding of #dev-macos-win (a card with a link whose invitation file is gone, the channel bound to a card that no longer exists) is repaired at start, and the join works.
+
 UI (`tests/e2e-real/ui.mjs`), on device A against the state above:
 
 - Loads with no console errors and opens the Space with every channel.

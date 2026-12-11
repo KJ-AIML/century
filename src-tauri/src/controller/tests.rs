@@ -240,3 +240,25 @@ fn failed_session_create_rolls_back_git_worktree_and_branch() {
     let branches = git(&["branch", "--list", "century/*"]);
     assert!(branches.is_empty(), "worktree branch should be deleted on error: {branches}");
 }
+
+#[test]
+fn run_in_century_only_starts_a_local_terminal_agent() {
+    let folder = tempfile::tempdir().unwrap();
+    let db = folder.path().join("board.sqlite3");
+    let store = Store::open(&db).unwrap();
+    let ws = store
+        .apply("workspace.create", json!({"name":"Century","path":folder.path()}))
+        .unwrap();
+    let controller = Controller::new(store.clone(), db, Arc::new(|| {})).unwrap();
+    let codex = store
+        .apply("session.create", json!({"workspaceId": ws["id"], "provider": "Codex", "mode": "managed", "name": "Codex-CE"}))
+        .unwrap();
+    let err = controller
+        .dispatch("session.runInCentury", json!({"sessionId": codex["id"]}))
+        .unwrap_err();
+    assert!(err.contains("Restart run"), "{err}");
+    // A managed session nobody started is shown offline (Restart run), not "Starting" for ever.
+    let snap = controller.dispatch("snapshot", json!({})).unwrap();
+    let row = snap["sessions"].as_array().unwrap().iter().find(|s| s["id"] == codex["id"]).unwrap().clone();
+    assert_eq!(row["status"], "offline");
+}

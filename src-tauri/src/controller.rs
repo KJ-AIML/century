@@ -195,6 +195,18 @@ impl Controller {
                 // sessions directly from the live terminal registry.
                 if let Some(sessions) = data["sessions"].as_array_mut() {
                     for session in sessions.iter_mut() {
+                        // A managed session created without starting its run (a Space
+                        // onboarding) is not starting anything: show it as offline, with
+                        // Restart run, instead of "Starting" for ever.
+                        if session["mode"] == "managed"
+                            && session["status"] == "starting"
+                            && !self.runtime.is_live(
+                                session["id"].as_str().unwrap_or_default(),
+                                session["runId"].as_str().unwrap_or_default(),
+                            )
+                        {
+                            session["status"] = json!("offline");
+                        }
                         if is_in_app(session) {
                             let key = session["id"].as_str().map(|id| format!("session:{id}"));
                             if let Some(sig) = key.as_deref().and_then(|k| signals.get(k)) {
@@ -350,6 +362,7 @@ impl Controller {
             }
             "session.create" => self.new_session(&p)?,
             "session.reopen" => self.reopen_session(&p)?,
+            "session.runInCentury" => return self.run_in_century(field(&p, "sessionId")?),
             "session.rename" => self.store.apply(op, pick(&p, &["sessionId", "name"]))?,
             "session.models" => models::catalog(field(&p, "provider")?)?,
             "session.configure" => {
@@ -770,6 +783,24 @@ impl Controller {
             .filter(|s| ws["folderless"] != true && ws["sample"] != true && !s.trim().is_empty())
             .ok_or("Attach a folder to this project before starting the session.")?;
         checked_directory(path)
+    }
+
+    /// `session.runInCentury {sessionId}`: a tracked terminal agent (Claude, Grok, Agy, OpenCode
+    /// or Pi that Century only records) starts in Century's own terminal, bound to its session
+    /// and told to stay on call for the board, so it answers @mentions from then on.
+    fn run_in_century(&self, id: &str) -> Reply {
+        self.store.require_local_agent(id)?;
+        let session = self.store.apply("session.get", json!({"sessionId": id}))?;
+        let provider = field(&session, "provider")?;
+        if session["mode"] != "linked" || !matches!(provider, "Claude" | "Grok" | "Agy" | "OpenCode" | "Pi") {
+            return Err("Only a Claude, Agy, Grok, OpenCode or Pi session runs in Century's terminal. A Codex session runs managed: use Restart run.".into());
+        }
+        crate::store::local_usage::find_native_executable(provider)?;
+        self.session_cwd(&session)?;
+        if !is_in_app(&session) {
+            self.store.apply("session.configure", json!({"sessionId": id, "runner": "in_app"}))?;
+        }
+        self.open_in_app(id, None)
     }
 
     fn open_in_app(&self, session_id: &str, size: Option<crate::terminal::Dimensions>) -> Reply {

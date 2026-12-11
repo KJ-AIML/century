@@ -187,6 +187,7 @@ impl Store {
         read_marks::initialize(&tx)?;
         search::initialize(&tx)?;
         space_channels::initialize(&tx)?;
+        session_admin::run_space_agents_in_century(&tx)?;
         tx.commit()?;
         db.pragma_update(None, "foreign_keys", true)?;
         Ok(Self {
@@ -720,6 +721,19 @@ fn post_message(db: &Connection, p: &Value) -> Result<Value> {
         if let Some(input) = projects::input_for_question(db, question)? {
             return projects::reply(db, &input, p);
         }
+    }
+    if optional(p, "sessionId", 160)?.is_none() {
+        let (task, to) = match optional(p, "replyTo", 160)? {
+            Some(parent) => {
+                let parent = by_id(db, MESSAGES, parent)?;
+                (field(&parent, "taskId").to_owned(), parent["sessionId"].as_str().map(str::to_owned))
+            }
+            None => (
+                optional(p, "taskId", 160)?.unwrap_or_default().to_owned(),
+                optional(p, "recipientId", 160)?.map(str::to_owned),
+            ),
+        };
+        space_channels::ensure_post_reaches_room(db, &task, to.as_deref())?;
     }
     let message = save_message(db, p)?;
     collaboration::route(db, &message, None)?;

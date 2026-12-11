@@ -112,8 +112,9 @@ export async function startRelay(work, { port, secret: fixedSecret, relayDir: di
 }
 
 /** One isolated Century device: the real desktop backend over its own temp board. */
-export async function startDevice(work, name, relay, { dir = "" } = {}) {
+export async function startDevice(work, name, relay, { dir = "", env = {} } = {}) {
   // `dir` gives a second device with the same name (one Mac before and after a local reset).
+  // `env` adds variables (e.g. a PATH with provider CLI fixtures in front).
   const root = join(work, dir || name.replace(/\W+/g, "-").toLowerCase());
   const home = join(root, "home");
   mkdirSync(home, { recursive: true });
@@ -128,6 +129,7 @@ export async function startDevice(work, name, relay, { dir = "" } = {}) {
       HOSTNAME: name,
       COMPUTERNAME: name,
       NODE_EXTRA_CA_CERTS: relay.certPath,
+      ...env,
     },
     stdio: ["ignore", "pipe", "pipe"],
   });

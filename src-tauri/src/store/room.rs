@@ -511,7 +511,8 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
         "team-call" => call(db, p),
         "space-channel-of-task" | "space-channel-task" | "space-channel-unlink"
         | "space-channel-forget" | "space-channel-closed" | "space-rebind"
-        | "space-message-meta-import" | "space-message-meta-cursor" | "space-message-overlay" => {
+        | "space-message-meta-import" | "space-message-meta-cursor" | "space-message-overlay"
+        | "space-links-repair" => {
             super::space_channels::op(db, op, p)
         }
         _ => Err("Unknown team operation.".into()),

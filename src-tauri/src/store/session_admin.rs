@@ -20,6 +20,23 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Runs once the team tables exist (after `team_mirror::initialize`).
+pub(super) fn run_space_agents_in_century(db: &Connection) -> Result<()> {
+    // Space onboarding of earlier builds created its clean Claude / Agy / Grok / OpenCode / Pi
+    // agent as a session Century only tracks ("Tracked", nothing answers @mentions). It is
+    // Century's own agent, so it runs in Century's terminal like a new one does.
+    db.execute(
+        "INSERT INTO session_settings(session_id,runner)
+         SELECT s.id,'in_app' FROM sessions s WHERE s.mode='linked' AND s.locator LIKE 'Space: %'
+           AND s.provider IN ('Claude','Grok','Agy','OpenCode','Pi')
+           AND s.id NOT IN (SELECT id FROM team_proxies) AND s.id NOT IN (SELECT id FROM team_host_proxies)
+           AND s.id NOT IN (SELECT session_id FROM deleted_sessions)
+         ON CONFLICT(session_id) DO UPDATE SET runner='in_app' WHERE runner=''",
+        [],
+    )?;
+    Ok(())
+}
+
 /// `session.rename {sessionId,name}` changes the display name only. Earlier posts
 /// keep the author name they were written with.
 pub(super) fn rename(db: &Connection, p: &Value) -> Result<Value> {
@@ -110,6 +127,19 @@ pub(super) fn delete(db: &Connection, p: &Value) -> Result<Value> {
     let session = by_id(db, SESSIONS, id)?;
     if session["mode"] == "sample" {
         return Err("Sample sessions belong to the recorded example and stay available.".into());
+    }
+    // A mirrored agent of another device that a channel room still lists cannot be deleted
+    // here: it would vanish from the lists (and from @mentions) while it is still in the room.
+    if super::team_mirror::listed_by_a_room(db, id)? {
+        let device: String = db
+            .query_row("SELECT device FROM team_proxies WHERE id=?1", [id], |r| r.get(0))
+            .unwrap_or_else(|_| "another device".into());
+        return Err(format!(
+            "{} runs on {device} and is still in one of your channels, so it stays here. \
+             It leaves when {device} removes it from the channel.",
+            field(&session, "name")
+        )
+        .into());
     }
     let run = field(&session, "runId");
     expire_requests(db, id, run)?;

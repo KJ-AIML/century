@@ -9,19 +9,59 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
            device TEXT NOT NULL,platform TEXT NOT NULL,last_seen INTEGER NOT NULL DEFAULT 0);
          CREATE TABLE IF NOT EXISTS team_seen(
            task_id TEXT NOT NULL REFERENCES tasks(id),message_id TEXT NOT NULL REFERENCES messages(id),
-           PRIMARY KEY(task_id,message_id));",
+           PRIMARY KEY(task_id,message_id));
+         CREATE TABLE IF NOT EXISTS team_room_members(
+           host_task TEXT NOT NULL,session_id TEXT NOT NULL,
+           PRIMARY KEY(host_task,session_id));",
     )?;
     db.execute(
         "INSERT OR IGNORE INTO team_identity VALUES(1,?1)",
         [new_id()],
     )?;
+    // Remote agents a linked room still lists come back on their cards (an earlier build hid
+    // them, or they were deleted here while still in the room).
+    restore_room_members(db)?;
     // Earlier builds left proxies behind after their last channel. Clear them once per open.
     retire_orphan_proxies(db)?;
     Ok(())
 }
 
+/// Mirrored agents that a room this device is linked to listed on its last read
+/// (`team_room_members`, written by `sync_roster`).
+const LISTED: &str = "SELECT m.session_id FROM team_room_members m
+    JOIN team_links l ON l.host_task=m.host_task
+    WHERE NOT EXISTS(SELECT 1 FROM team_revocations r WHERE r.task_id=l.task_id AND r.session_id=l.session_id)";
+
+/// Whether `id` is a mirrored agent that one of this device's linked rooms still lists.
+pub(super) fn listed_by_a_room(db: &Connection, id: &str) -> Result<bool> {
+    Ok(db
+        .prepare(&format!("SELECT 1 FROM ({LISTED}) WHERE session_id=?1"))?
+        .exists([id])?)
+}
+
+/// Puts every mirrored agent a linked room lists back on that room's card and in the agent
+/// lists. Returns how many hidden agents came back.
+pub(super) fn restore_room_members(db: &Connection) -> Result<usize> {
+    db.execute(
+        "INSERT OR IGNORE INTO task_participants(task_id,session_id)
+         SELECT DISTINCT l.task_id, m.session_id FROM team_room_members m
+         JOIN team_links l ON l.host_task=m.host_task
+         JOIN team_proxies p ON p.id=m.session_id
+         JOIN tasks t ON t.id=l.task_id
+         WHERE NOT EXISTS(SELECT 1 FROM team_revocations r WHERE r.task_id=l.task_id AND r.session_id=l.session_id)",
+        [],
+    )?;
+    Ok(db.execute(
+        &format!(
+            "DELETE FROM deleted_sessions WHERE session_id IN (SELECT id FROM team_proxies)
+             AND session_id IN ({LISTED})"
+        ),
+        [],
+    )?)
+}
+
 /// A mirrored remote agent (a `team_proxies` row) that is no longer a member of any local
-/// card leaves the agent lists: it is deleted the way `session.delete` deletes a session,
+/// card, and that no linked room lists any more (`team_room_members`), leaves the agent lists: it is deleted the way `session.delete` deletes a session,
 /// so posts it wrote keep their author and references. Local sessions are never touched.
 /// The proxy row stays as the record of where the agent came from; when a room lists the
 /// agent again, `upsert_proxy` brings it back.
@@ -29,7 +69,9 @@ pub(super) fn retire_orphan_proxies(db: &Connection) -> Result<usize> {
     const ORPHANS: &str = "SELECT p.id FROM team_proxies p WHERE
         NOT EXISTS(SELECT 1 FROM task_participants t WHERE t.session_id=p.id)
         AND p.id NOT IN (SELECT session_id FROM deleted_sessions)
-        AND p.id NOT IN (SELECT id FROM team_host_proxies)";
+        AND p.id NOT IN (SELECT id FROM team_host_proxies)
+        AND p.id NOT IN (SELECT m.session_id FROM team_room_members m
+            JOIN team_links l ON l.host_task=m.host_task)";
     db.execute(
         &format!("UPDATE sessions SET status='offline',task_id=NULL WHERE id IN ({ORPHANS})"),
         [],
@@ -239,8 +281,31 @@ pub(super) fn sync_roster(
         {
             continue;
         }
+        // One of this device's own sessions, deleted here while the room still lists it, is
+        // not a remote agent. Mirroring it failed the whole page ("Remote ID conflicts with a
+        // local session"), so nothing synced. A live local session still fails the page.
+        if db
+            .prepare(
+                "SELECT 1 FROM deleted_sessions WHERE session_id=?1
+                 AND session_id NOT IN (SELECT id FROM team_proxies)
+                 AND session_id NOT IN (SELECT id FROM team_host_proxies)",
+            )?
+            .exists([id])?
+        {
+            continue;
+        }
         upsert_proxy(db, host, workspace, member, true)?;
         collaboration::join(db, task, id)?;
+    }
+    // What this room lists, so a mirrored agent stays known while the room lists it even
+    // when its card membership is lost (see restore_room_members).
+    db.execute("DELETE FROM team_room_members WHERE host_task=?1", [host])?;
+    for id in &active {
+        db.execute(
+            "INSERT OR IGNORE INTO team_room_members(host_task,session_id)
+             SELECT ?1,?2 WHERE EXISTS(SELECT 1 FROM team_proxies WHERE id=?2)",
+            params![host, id],
+        )?;
     }
     let previous=query(db,"SELECT p.session_id AS id FROM task_participants p JOIN team_proxies t ON t.id=p.session_id",
         "WHERE p.task_id=?1",[task])?;
