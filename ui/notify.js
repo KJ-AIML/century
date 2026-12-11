@@ -314,8 +314,14 @@ export function installNotify(app) {
 
   async function openTarget(target = {}) {
     try {
+      // A notification always lands on its own place: no Space page (Tools & secrets, Space
+      // settings, a Space's Needs you) stays on from before.
+      state.spaceSection = "";
+      state.needsSpace = "";
       if (target.type === "task" && target.taskId) {
         const bind = (state.data.localSpaces?.channels || []).find((c) => c.localTaskId === target.taskId);
+        // A Local card opens in Local, not under the Space that happened to be open.
+        if (!bind && state.activeSpaceId) { state.activeSpaceId = ""; state.activeSpaceChannelId = ""; app.saveView?.(); }
         if (bind && state.activeSpaceId !== bind.spaceId) {
           state.activeSpaceId = bind.spaceId;
           state.spaceDetail = null;
@@ -330,6 +336,8 @@ export function installNotify(app) {
         if (target.id) state.needsSel = target.kind + ":" + target.id;
         app.navigate("inbox", { inboxGlobal: true });
       } else if (target.type === "session" && target.id) {
+        state.activeSpaceId = "";
+        state.activeSpaceChannelId = "";
         app.openSession(target.id);
       } else if (target.type === "space" && target.spaceId) {
         if (target.issueId) { state.issueSel = target.issueId; state.issueOpen = true; }

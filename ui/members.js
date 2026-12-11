@@ -229,15 +229,55 @@ function writeOpen(map) {
   try { localStorage.setItem(OPEN_KEY, JSON.stringify(map)); } catch {}
 }
 
-/** Inserts "@Name " into the composer at the caret (same text the @ menu inserts). */
-function mention(name) {
-  const el = document.getElementById("message");
-  if (!el || el.readOnly || el.disabled) return;
-  const before = el.value.slice(0, el.selectionStart);
-  const text = (before && !/\s$/.test(before) ? " " : "") + "@" + name + " ";
+/**
+ * Where "@Name " goes in the composer text (same text the @ menu inserts). An @word being typed
+ * at the caret ("@Ca", "@Cal") is replaced instead of appended to, and a name already mentioned
+ * right before the caret is not added a second time (KJ: "@Cal @Cal").
+ */
+export function mentionEdit(value, start, end, name) {
+  const text = String(value ?? "");
+  const tag = "@" + name;
+  const from = Number.isInteger(start) ? start : text.length;
+  const to = Number.isInteger(end) ? end : from;
+  const before = text.slice(0, from);
+  const typing = from === to ? /(^|\s)@([^\s@]*)$/u.exec(before) : null;
+  if (typing) {
+    const at = from - typing[2].length - 1;
+    if (text.slice(at).startsWith(tag) && /^(\s|$)/u.test(text.slice(at + tag.length))) {
+      const end2 = at + tag.length;
+      const pad = text[end2] === " " ? "" : " ";
+      return { value: text.slice(0, end2) + pad + text.slice(end2), caret: end2 + 1 };
+    }
+    const tail = text.slice(to);
+    const rest = /^[^\s]*/u.exec(tail)[0];
+    const after = tail.slice(rest.length);
+    const glue = after.startsWith(" ") ? "" : " ";
+    const next = text.slice(0, at) + tag + glue + after;
+    return { value: next, caret: at + tag.length + 1 };
+  }
+  if (from === to && new RegExp("(^|\\s)" + tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*$", "u").test(before)) {
+    const pad = /\s$/.test(before) ? "" : " ";
+    return { value: before + pad + text.slice(to), caret: from + pad.length };
+  }
+  const insert = (before && !/\s$/.test(before) ? " " : "") + tag + " ";
+  return { value: before + insert + text.slice(to), caret: from + insert.length };
+}
+
+/** Puts "@Name " into a composer at its caret (members drawer, agent profile). */
+export function insertMention(el, name) {
+  if (!el || el.readOnly || el.disabled || !name) return false;
   el.focus();
-  el.setRangeText(text, el.selectionStart, el.selectionEnd, "end");
+  const { value, caret } = mentionEdit(el.value, el.selectionStart, el.selectionEnd, name);
+  if (value === el.value) { el.setSelectionRange(caret, caret); return true; }
+  if (el.maxLength >= 0 && value.length > el.maxLength) return false;
+  el.value = value;
+  el.setSelectionRange(caret, caret);
   el.dispatchEvent(new Event("input", { bubbles: true }));
+  return true;
+}
+
+function mention(name) {
+  insertMention(document.getElementById("message"), name);
 }
 
 export function installMembers({ state, paint, invoke, patch, openDialog = () => {}, closeModal = () => {}, announce = () => {}, syncWatch = null }) {

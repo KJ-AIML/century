@@ -2,6 +2,7 @@ mod controller;
 mod native_console;
 mod notify;
 pub mod space_channels;
+mod space_admin;
 mod space_channel_admin;
 mod space_members;
 mod spaces;

@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 mod workspace;
+pub(super) use workspace::reveal_folder;
 use workspace::{mentions, relative_path, ProjectFiles};
 
 const STEP_ROWS: &str = "SELECT id,parent_id AS parentId,title,done FROM card_steps";

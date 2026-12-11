@@ -199,12 +199,14 @@ export function agentWorkUi({ A, B, relay, ev, click, until, openChannel }) {
       await click(`#page .aw-work [data-act="aw-open-card"]`);
       await until("board with the From issue chip", `[...document.querySelectorAll('#page .aw-chip')].some((c) => c.innerText.includes("From issue #${issue.number}"))`);
     }],
-    ["agent work: Space settings from the Space menu switch done cards to close issues; B sees it (W3)", async () => {
+    ["agent work: Space settings (Space menu > Space settings > When an issue is done) switch done cards to close issues; B sees it (W3)", async () => {
       const spaceId = await spaceOf(A);
       await click(`.server-pill[data-act="select-space"][data-id="${spaceId}"]`);
       await until("the Space menu", `!!document.querySelector('#space-rail .sb-menu summary')`);
       await click(`#space-rail .sb-menu summary`);
-      await click(`#space-rail [data-act="aw-space-settings"]`);
+      await click(`#space-rail .sb-menu-list [data-act="space-settings"]`);
+      await until("the Space settings page", `!!document.querySelector('#page .sx-settings [data-act="aw-space-settings"]')`);
+      await click(`#page [data-act="aw-space-settings"]`);
       await until("the settings dialog", `!!document.querySelector('#modal form[data-form="aw-space-settings"] input[value="ask"]:checked')`);
       await ev(`document.querySelector('#modal input[name="doneIssue"][value="close"]').click()`);
       await ev(`document.querySelector('#modal form[data-form="aw-space-settings"]').requestSubmit()`);
