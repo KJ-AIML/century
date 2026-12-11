@@ -411,6 +411,27 @@ impl Terminals {
         self.launch(&format!("session:{session}"), cwd, db, size, &program)
     }
 
+    /// The key (`session:<id>`, a task id, `ws:<id>`) of an open terminal.
+    pub(super) fn key_of(&self, id: &str) -> Option<String> {
+        self.0.lock().unwrap().by_id.get(id).map(|card| card.task.clone())
+    }
+
+    /// Whether the terminal for a key is open and its program still running.
+    pub(super) fn is_live(&self, key: &str) -> bool {
+        self.0.lock().unwrap().by_id.values().any(|card| card.task == key && !card.output.lock().unwrap().eof)
+    }
+
+    /// The last plain-text lines of a terminal whose program ended (why it stopped), if any.
+    pub(super) fn exit_tail(&self, key: &str) -> Option<String> {
+        let registry = self.0.lock().unwrap();
+        let card = registry.by_id.values().find(|card| card.task == key)?;
+        let out = card.output.lock().unwrap();
+        let lines: Vec<&str> = out.tail_plain.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        let tail = lines[lines.len().saturating_sub(2)..].join(" ");
+        let tail: String = tail.chars().take(200).collect();
+        (!tail.is_empty()).then_some(tail)
+    }
+
     /// Close a terminal by its key (for example `session:<id>`) if it is open.
     pub(super) fn close_key(&self, key: &str) {
         let mut registry = self.0.lock().unwrap();

@@ -325,3 +325,82 @@ fn a_terminal_agent_waiting_for_messages_is_not_working() {
     assert_eq!(crate::controller::in_app_status("attention", true), "waiting");
     assert_eq!(crate::controller::in_app_status("connected", false), "connected");
 }
+
+/// Auto-resume (controller/autostart.rs): Stop run and End agent are remembered as stopped; a
+/// clean quit forgets an agent whose process had already ended but keeps one from an earlier
+/// launch that is still waiting to be resumed; the Agent profile setting round-trips; a CLI
+/// that cannot be found is left Offline with the reason, without a retry loop.
+#[test]
+fn explicit_stops_are_not_resumed_and_a_missing_cli_gives_up_with_a_reason() {
+    let folder = tempfile::tempdir().unwrap();
+    let db = folder.path().join("board.sqlite3");
+    let store = Store::open(&db).unwrap();
+    let ws = store.apply("workspace.create", json!({"name":"Century","path":folder.path()})).unwrap();
+    let make = |name: &str, provider: &str, mode: &str| {
+        let s = store
+            .apply("session.create", json!({"workspaceId":ws["id"],"name":name,"provider":provider,"mode":mode,"locator":"t"}))
+            .unwrap();
+        if mode == "linked" {
+            store.apply("session.configure", json!({"sessionId":s["id"],"runner":"in_app"})).unwrap();
+        }
+        s
+    };
+    let pending = |store: &Store| -> Vec<String> {
+        let mut ids: Vec<String> = store.apply("agent.autostart.pending", json!({})).unwrap().as_array().unwrap()
+            .iter().map(|r| r["id"].as_str().unwrap().to_owned()).collect();
+        ids.sort();
+        ids
+    };
+    let codex = make("Codex-MI", "Codex", "managed");
+    let cal = make("Cal", "Claude", "linked");
+    let earlier = make("Earlier", "Grok", "linked");
+    let ids = |v: &Value| v["id"].as_str().unwrap().to_owned();
+    {
+        let controller = Controller::new(store.clone(), db.clone(), Arc::new(|| {})).unwrap();
+        controller.mark_running(&ids(&codex), true);
+        controller.mark_running(&ids(&cal), true);
+        // Running when an earlier launch crashed; this launch has not resumed it (yet).
+        store.apply("agent.autostart.mark", json!({"sessionId": earlier["id"], "running": true})).unwrap();
+        // Stop run.
+        controller.dispatch("session.stop", json!({"sessionId": codex["id"], "runId": codex["runId"]})).unwrap();
+        let mut want = vec![ids(&cal), ids(&earlier)];
+        want.sort();
+        assert_eq!(pending(&store), want);
+        // Agent profile: the setting reads back, default on.
+        let got = controller.dispatch("agent.profile.get", json!({"sessionId": cal["id"]})).unwrap();
+        assert_eq!(got["autostart"]["enabled"], true);
+        assert_eq!(got["autostart"]["eligible"], true);
+        let saved = controller.dispatch("agent.profile.set", json!({"sessionId": earlier["id"], "role": "Ops", "autostart": false})).unwrap();
+        assert_eq!(saved["autostart"]["enabled"], false);
+        assert_eq!(pending(&store), vec![ids(&cal)]);
+        controller.dispatch("agent.profile.set", json!({"sessionId": earlier["id"], "role": "Ops", "autostart": true})).unwrap();
+        // A clean quit: Cal's CLI is not running (it never started here), so it is forgotten.
+        controller.shutdown();
+        assert_eq!(pending(&store), vec![ids(&earlier)], "the earlier crash survivor stays");
+    }
+    // Next launch: the CLI is not in the (empty) fixture folder, so it stops at once with why.
+    let controller = Arc::new(Controller::new(store.clone(), db.clone(), Arc::new(|| {})).unwrap());
+    let bin = tempfile::tempdir().unwrap();
+    controller.resume_agents(Timing {
+        delay: Duration::ZERO,
+        gap: Duration::ZERO,
+        settle: Duration::from_millis(10),
+        backoff: Duration::from_millis(10),
+        tries: 3,
+        exe_root: Some(bin.path().to_path_buf()),
+    });
+    let report = wait_for(|| {
+        let snap = controller.dispatch("snapshot", json!({})).unwrap();
+        (snap["autostart"]["state"] == "done").then_some(snap)
+    });
+    let failed = &report["autostart"]["failed"][0];
+    assert_eq!(failed["name"], "Earlier");
+    let reason = failed["reason"].as_str().unwrap();
+    assert!(reason.contains("Grok was not found") && reason.contains("Run in Century"), "{reason}");
+    assert!(!reason.contains("Gave up after"), "a missing CLI is not retried: {reason}");
+    let row = report["sessions"].as_array().unwrap().iter().find(|s| s["id"] == earlier["id"]).unwrap();
+    assert_eq!(row["status"], "stopped");
+    assert_eq!(row["statusReason"], reason, "Offline says why");
+    assert!(pending(&store).is_empty(), "no retry at the next launch either");
+    controller.shutdown();
+}

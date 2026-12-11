@@ -248,7 +248,8 @@ function statusReason(session) {
     const why = String(session.statusReason || "").replace(/\s+/g, " ").trim();
     return why ? "failed: " + (why.length > 90 ? why.slice(0, 89) + "…" : why) : "failed to start";
   }
-  if (status === "stopped") return "stopped";
+  // Auto-resume on launch could not start it again (the session says why).
+  if (status === "stopped") return session.autostartReason ? "not restarted" : "stopped";
   if (status === "offline") return session.mode === "managed" ? "not started" : "not running";
   if (status === "unknown" || !status) {
     const tracked = session?.mode === "linked" && session?.runner !== "in_app" && session?.runner !== "native" &&

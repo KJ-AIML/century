@@ -42,6 +42,7 @@ import { installNeeds } from "./needs.js";
 import { installMembers, insertMention } from "./members.js";
 import { installSpaceAdmin, mergeSpaceSummary, isLeftHere, readLeft, markLeft } from "./space-admin.js";
 import { installAgentProfile } from "./agent-profile.js";
+import { autostartNotice } from "./agent-autostart.js";
 import { installProjectAdmin } from "./project-admin.js";
 import { installPlaceMenu, closePlaceMenu, spaceMenuItems, projectMenuItems } from "./place-menu.js";
 import { installChannels } from "./channels.js";
@@ -652,6 +653,7 @@ async function loadDetails() {
   }
   await Promise.all(calls);
 }
+let shownAutostart = "";
 async function refresh() {
   if (!canInvoke()) return;
   if (activeRefresh) {
@@ -679,6 +681,12 @@ async function refresh() {
         paint();
       }
       syncTerminalSignals(state.data.terminalSignals || {});
+      // Auto-resume on launch: one notice for the agents Century started again (or could not).
+      const resumed = autostartNotice(state.data.autostart, state.settings?.language === "th", shownAutostart);
+      if (resumed) {
+        shownAutostart = resumed.key;
+        announce(resumed.text, resumed.error, resumed.error ? 12000 : 8000);
+      }
       // The sidebar Terminal row shows the dock's signals, which only change after the sync above.
       if (state.loaded && !state.activeSpaceId) patch($("nav"), rail(state).nav);
       await loadDetails();

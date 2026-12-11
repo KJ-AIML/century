@@ -44,7 +44,7 @@ const DICT = {
   "Stopped": "หยุดแล้ว", "Failed": "ล้มเหลว", "Device online": "เครื่องออนไลน์", "Device offline": "เครื่องออฟไลน์",
   // one agent status (blind test #5/#15) and its reasons
   "Running": "กำลังทำงาน", "Ready": "พร้อม", "starting": "กำลังเริ่ม", "failed to start": "เริ่มไม่สำเร็จ", "stopped": "หยุดแล้ว",
-  "not started": "ยังไม่ได้เริ่ม", "not running": "ไม่ได้รันอยู่", "not run by Century": "Century ไม่ได้รันเอง",
+  "not started": "ยังไม่ได้เริ่ม", "not running": "ไม่ได้รันอยู่", "not run by Century": "Century ไม่ได้รันเอง", "not restarted": "เริ่มใหม่ไม่ได้",
   "device offline": "เครื่องออฟไลน์", "awaiting confirmation": "รอยืนยัน", "terminal input": "เทอร์มินัลรอคำสั่ง",
   "approval": "รออนุมัติ", "answer": "รอคำตอบ", "run not started": "ยังไม่ได้เริ่มรัน", "answers when it runs again": "จะตอบเมื่อกลับมารัน",
   "Restart run": "เริ่มรันใหม่", "Start terminal": "เริ่มเทอร์มินัล",

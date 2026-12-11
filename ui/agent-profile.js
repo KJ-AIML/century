@@ -221,6 +221,7 @@ export function agentProfileDialog(s) {
     </section>
     <section class="ap-sec" aria-labelledby="ap-sec-auth"><h3 id="ap-sec-auth">${T("Sign-in", "การล็อกอิน")}</h3>${signInSection(ap, provider)}</section>
     <section class="ap-sec" aria-labelledby="ap-sec-mcp"><h3 id="ap-sec-mcp">${T("Tools & MCP", "เครื่องมือและ MCP")}</h3>${mcp}${tools}</section>
+    ${autostartSection(data, d, session)}
     <div class="ap-save-template"><label class="field"><span>${T("Save role, persona and instructions as a template", "บันทึกบทบาท บุคลิก และคำสั่งเป็นเทมเพลต")}</span>
       <span class="input-with-button"><input name="templateName" maxlength="60" autocomplete="off" placeholder="${esc(T("Template name", "ชื่อเทมเพลต"))}" value="${esc(d.templateName || "")}" />
       <button type="button" class="button compact" data-act="ap-template-save">${T("Save template", "บันทึกเทมเพลต")}</button></span></label></div>
@@ -233,6 +234,19 @@ export function agentProfileDialog(s) {
   return shell(body);
 }
 
+/** "Start automatically when Century opens": agents Century runs itself (its terminal, managed Codex). */
+function autostartSection(data, d, session) {
+  if (!data.autostart?.eligible) return "";
+  const button = session.mode === "managed" ? T("Restart run", "เริ่มรันใหม่") : T("Run in Century", "รันใน Century");
+  const reason = String(data.autostart.reason || "");
+  return `<section class="ap-sec" aria-labelledby="ap-sec-start"><h3 id="ap-sec-start">${T("Start", "การเริ่ม")}</h3>
+      <label class="ap-check-row"><input type="checkbox" name="autostart"${d.autostart === false ? "" : " checked"} /><span>${T("Start automatically when Century opens", "เริ่มอัตโนมัติเมื่อเปิด Century")}</span></label>
+      <p class="field-note">${esc(T(`If it was running when Century quit, Century starts it again the same way once the window is up. Ending it with End agent or Stop run keeps it stopped.`, `ถ้ามันรันอยู่ตอนปิด Century จะเริ่มมันใหม่แบบเดิมเมื่อหน้าต่างเปิดขึ้น ถ้าหยุดด้วย จบเอเจนต์ หรือ หยุดรัน มันจะหยุดอยู่อย่างนั้น`))}</p>
+      ${reason ? `<p class="field-note ap-warn-note" role="status">${icon("alert", 13)}<span>${esc(reason)}</span></p>` : ""}
+      ${reason ? `<p class="field-note">${esc(T(`Press ${button} on its session to start it now.`, `กด ${button} ที่หน้า session เพื่อเริ่มตอนนี้`))}</p>` : ""}
+    </section>`;
+}
+
 /** The draft from a loaded profile. */
 export function draftFrom(data) {
   return {
@@ -241,6 +255,7 @@ export function draftFrom(data) {
     allow: [...(data.tools?.allow || [])], deny: [...(data.tools?.deny || [])],
     servers: (data.mcpServers || []).map((x) => ({ ...x })), mcpExclusive: Boolean(data.mcpExclusive), templateName: "",
     authMode: data.auth?.mode === "apiKey" ? "apiKey" : "subscription", authSecret: data.auth?.secret || "",
+    ...(data.autostart?.eligible ? { autostart: data.autostart.enabled !== false } : {}),
   };
 }
 
@@ -250,7 +265,7 @@ export function readDraft(form, draft) {
   const val = (n) => form.elements[n]?.value ?? undefined;
   const out = { ...draft };
   for (const k of ["role", "persona", "instructions", "template", "templateName"]) if (val(k) !== undefined) out[k] = val(k);
-  for (const k of ["instructionsPrivate", "mcpExclusive"]) if (form.elements[k]) out[k] = form.elements[k].checked;
+  for (const k of ["instructionsPrivate", "mcpExclusive", "autostart"]) if (form.elements[k]) out[k] = form.elements[k].checked;
   const mode = form.querySelector('input[name="authMode"]:checked');
   if (mode) out.authMode = mode.value;
   if (form.elements.authSecret) out.authSecret = form.elements.authSecret.value;
@@ -302,6 +317,7 @@ export function profilePayload(sessionId, d) {
       : { name: x.name, transport: "stdio", command: x.command, args: x.args || [], env: (x.env || []).map((e) => ({ var: e.var, secret: e.secret })) }),
     mcpExclusive: Boolean(d.mcpExclusive),
     auth: d.authMode === "apiKey" ? { mode: "apiKey", secret: d.authSecret || "" } : { mode: "subscription" },
+    ...(typeof d.autostart === "boolean" ? { autostart: d.autostart } : {}),
   };
 }
 
