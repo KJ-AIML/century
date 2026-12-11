@@ -599,7 +599,7 @@ mod tests {
         let system = out.system_file.clone().unwrap();
         let text = std::fs::read_to_string(&system).unwrap();
         assert!(text.starts_with("GUIDE\n\n") && text.contains(FENCE_OPEN));
-        let mcp = tmp.path().join("agent-profiles/s-1/mcp.json");
+        let mcp = tmp.path().join("agent-profiles").join("s-1").join("mcp.json");
         assert_eq!(out.args[0], format!("--mcp-config={}", mcp.display()));
         assert_eq!(out.args[1], "--strict-mcp-config");
         assert_eq!(out.args[2], "--allowedTools=Read,Bash(git *)");
