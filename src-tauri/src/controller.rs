@@ -1,3 +1,4 @@
+mod autostart;
 mod board;
 mod models;
 mod profiles;
@@ -27,7 +28,10 @@ use crate::runtime::{RunEvent, Runtime, Sink, SubmitError};
 use crate::store::Store;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+pub use autostart::Timing;
 
 type Reply = Result<Value, String>;
 type Changed = Arc<dyn Fn() + Send + Sync>;
@@ -39,6 +43,12 @@ pub struct Controller {
     changed: Changed,
     board: board::BoardWorker,
     terminals: crate::terminal::Terminals,
+    /// Auto-resume (controller/autostart.rs): agents this process started, the ones being
+    /// resumed now, the report for the window, and whether Century is closing.
+    started: Mutex<HashSet<String>>,
+    resuming: Mutex<HashSet<String>>,
+    resume: Mutex<Value>,
+    closing: AtomicBool,
 }
 
 impl Controller {
@@ -52,6 +62,10 @@ impl Controller {
             runtime,
             board,
             terminals: crate::terminal::Terminals::default(),
+            started: Mutex::default(),
+            resuming: Mutex::default(),
+            resume: Mutex::new(Value::Null),
+            closing: AtomicBool::new(false),
         })
     }
 
@@ -188,7 +202,17 @@ impl Controller {
                 return Ok(json!({"taskId":key,"terminalId":id}));
             }
             "terminal.read" | "terminal.write" | "terminal.resize" | "terminal.close" => {
-                return self.terminals.interact(op, field(&p, "terminalId")?, &p);
+                let terminal = field(&p, "terminalId")?;
+                // End agent: the owner stopped it, so it does not come back at the next launch.
+                let ended = (op == "terminal.close")
+                    .then(|| self.terminals.key_of(terminal))
+                    .flatten()
+                    .and_then(|key| key.strip_prefix("session:").map(str::to_owned));
+                let out = self.terminals.interact(op, terminal, &p)?;
+                if let Some(id) = ended {
+                    self.mark_running(&id, false);
+                }
+                return Ok(out);
             }
             "snapshot" => {
                 let mut data = self.store.apply(op, p)?;
@@ -224,6 +248,10 @@ impl Controller {
                             } else {
                                 session["status"] = json!("stopped");
                                 session["terminalUnread"] = json!(false);
+                                // Why the automatic start at launch did not work.
+                                if let Some(why) = session["autostartReason"].as_str().map(str::to_owned) {
+                                    session["statusReason"] = json!(why);
+                                }
                             }
                         }
                     }
@@ -231,6 +259,10 @@ impl Controller {
                 data["terminalTasks"] = json!(active_terms);
                 data["terminalSignals"] = json!(signals);
                 data["appVersion"] = json!(env!("CARGO_PKG_VERSION"));
+                let resume = self.resume_report();
+                if !resume.is_null() {
+                    data["autostart"] = resume;
+                }
                 data["installedTools"] = json!(crate::store::local_usage::detect_tools());
                 return Ok(data);
             }
@@ -344,6 +376,7 @@ impl Controller {
                 if let Some(ids) = removed.as_object_mut().and_then(|o| o.remove("sessionIds")) {
                     for id in ids.as_array().into_iter().flatten().filter_map(Value::as_str) {
                         self.terminals.close_key(&format!("session:{id}"));
+                        self.mark_running(id, false);
                     }
                 }
                 removed
@@ -403,6 +436,7 @@ impl Controller {
                     let _ = self.runtime.stop(id, field(&session, "runId")?);
                 }
                 self.terminals.close_key(&format!("session:{id}"));
+                self.mark_running(id, false);
                 let deleted = self.store.apply(op, json!({"sessionId": id}))?;
                 crate::agent_launch::clear_files(&self.db, id);
                 deleted
@@ -412,6 +446,8 @@ impl Controller {
                 let run = field(&p, "runId")?;
                 let session = self.live_managed(id, run)?;
                 if op == "session.stop" {
+                    // Stop run: the owner stopped it, so it does not come back at the next launch.
+                    self.mark_running(id, false);
                     if self.runtime.is_live(id, run) {
                         self.runtime.stop(id, run)?;
                     } else {
@@ -674,6 +710,9 @@ impl Controller {
             sink(RunEvent::Status("failed".into()));
             return Err(error);
         }
+        if in_app || mode == "managed" {
+            self.mark_running(id, true);
+        }
         self.store.apply("session.get", json!({"sessionId":id}))
     }
 
@@ -729,6 +768,9 @@ impl Controller {
             });
             sink(RunEvent::Status("failed".into()));
             return Err(error);
+        }
+        if mode == "managed" {
+            self.mark_running(id, true);
         }
         self.store.apply("session.get", json!({"sessionId": id}))
     }
@@ -861,6 +903,7 @@ impl Controller {
         if session["status"] != "connected" {
             let _ = self.store.apply("session.status", json!({"sessionId": session_id, "runId": run, "status": "connected"}));
         }
+        self.mark_running(session_id, true);
         Ok(json!({"taskId": format!("session:{session_id}"), "terminalId": terminal}))
     }
 
@@ -940,6 +983,7 @@ impl Controller {
                 let _ = self.runtime.stop(id, run);
             }
             self.terminals.close_key(&format!("session:{id}"));
+            self.mark_running(id, false);
             match worktree::clean_remove(&repo, &tree, &branch, false) {
                 Ok(_) => {
                     let _ = self.store.apply("session.worktree.clear", json!({"sessionId": id}));
@@ -964,6 +1008,7 @@ impl Controller {
             let _ = self.runtime.stop(id, run);
         }
         self.terminals.close_key(&format!("session:{id}"));
+        self.mark_running(id, false);
         let res = worktree::clean_remove(&repo, &tree, &branch, force)?;
         let _ = self.store.apply("session.worktree.clear", json!({"sessionId": id}));
         let _ = self.store.apply(
@@ -1124,6 +1169,10 @@ impl Controller {
     }
 
     pub fn shutdown(&self) {
+        // Once, before the terminals and runs close: what was running at quit comes back.
+        if !self.closing.swap(true, Ordering::AcqRel) {
+            self.remember_at_quit();
+        }
         self.board.request_stop();
         self.terminals.shutdown();
         self.runtime.shutdown();

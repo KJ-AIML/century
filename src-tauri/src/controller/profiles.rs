@@ -12,10 +12,14 @@ use std::time::Duration;
 pub(super) type CodexLaunch = (Vec<String>, Vec<(String, String)>);
 
 impl Controller {
-    /// `agent.profile.get/set`, `agent.templates.list/save/delete`, `agent.mcp.check`.
+    /// `agent.profile.get/set` (with `autostart`), `agent.templates.list/save/delete`, `agent.mcp.check`.
     pub(super) fn profile_op(&self, op: &str, p: &Value) -> Reply {
         match op {
-            "agent.profile.get" => self.store.apply(op, pick(p, &["sessionId"])),
+            "agent.profile.get" => {
+                let mut out = self.store.apply(op, pick(p, &["sessionId"]))?;
+                out["autostart"] = self.store.apply("agent.autostart.get", pick(p, &["sessionId"]))?;
+                Ok(out)
+            }
             "agent.templates.list" => self.store.apply(op, json!({})),
             "agent.templates.save" | "agent.templates.delete" => {
                 let out = self.store.apply(op, pick(p, &["id", "name", "role", "persona", "instructions"]))?;
@@ -25,11 +29,16 @@ impl Controller {
             "agent.profile.set" => {
                 let id = field(p, "sessionId")?;
                 self.store.require_local_agent(id)?;
-                let out = self.store.apply(
+                let mut out = self.store.apply(
                     op,
                     pick(p, &["sessionId", "role", "persona", "instructions", "instructionsPrivate", "template",
                         "tools", "mcpServers", "mcpExclusive", "auth"]),
                 )?;
+                // "Start automatically when Century opens" (controller/autostart.rs).
+                out["autostart"] = match p["autostart"].as_bool() {
+                    Some(enabled) => self.store.apply("agent.autostart.set", json!({"sessionId": id, "enabled": enabled}))?,
+                    None => self.store.apply("agent.autostart.get", json!({"sessionId": id}))?,
+                };
                 let session = self.store.apply("session.get", json!({"sessionId": id}))?;
                 let _ = self.store.apply("log.add", json!({"sessionId": id, "runId": session["runId"], "role": "system",
                     "body": "Agent profile saved. It applies from the next turn; MCP servers and tool rules apply when the agent restarts."}));

@@ -4,13 +4,14 @@
 //! HTTP endpoint, so a test (or a headless browser running `ui/`) can drive a real device.
 //! It refuses to start without an explicit absolute `CENTURY_DB`, so it never opens the
 //! owner's real board.
-use century_app::headless::Headless;
+use century_app::headless::{AutostartTiming, Headless};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 const BODY_LIMIT: usize = 8 * 1024 * 1024;
 
@@ -38,6 +39,18 @@ fn serve() -> Result<(), String> {
         .ok()
         .and_then(|p| p.parse().ok())
         .unwrap_or(0);
+    // Auto-resume (controller/autostart.rs) only from the harness's fixture folder, so a
+    // restarted device never starts a real provider CLI.
+    if let Some(root) = autostart_root() {
+        desktop.resume_agents(AutostartTiming {
+            delay: Duration::from_millis(300),
+            gap: Duration::from_millis(300),
+            settle: Duration::from_secs(4),
+            backoff: Duration::from_millis(500),
+            tries: 3,
+            exe_root: Some(root),
+        });
+    }
     let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     println!("LISTENING {port}");
@@ -138,6 +151,13 @@ fn codex_stand_in() -> bool {
     let first = std::env::var_os("PATH")
         .and_then(|path| std::env::split_paths(&path).next());
     dir.is_absolute() && first.as_deref() == Some(dir.as_path()) && dir.join("codex").is_file()
+}
+
+/// CENTURY_E2E_AUTOSTART_BIN: an absolute fixture folder that is first on PATH.
+fn autostart_root() -> Option<PathBuf> {
+    let dir = std::env::var_os("CENTURY_E2E_AUTOSTART_BIN").map(PathBuf::from)?;
+    let first = std::env::var_os("PATH").and_then(|path| std::env::split_paths(&path).next());
+    (dir.is_absolute() && first.as_deref() == Some(dir.as_path())).then_some(dir)
 }
 
 fn reply(stream: &mut TcpStream, status: u16, body: &Value) -> Result<(), String> {

@@ -259,6 +259,13 @@ impl Runtime {
         })
     }
 
+    /// Whether a session has a live Codex run (any run id): auto-resume at quit and launch.
+    pub(crate) fn has_live(&self, session: &str) -> bool {
+        self.runs
+            .lock()
+            .is_ok_and(|runs| runs.get(session).is_some_and(|run| run.alive.load(Ordering::Acquire)))
+    }
+
     pub(crate) fn model_options(
         &self,
         session: &str,

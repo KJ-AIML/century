@@ -254,7 +254,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -349,6 +349,10 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     const chanRow = (id) => CHAN_META.meta.find((m) => m.messageId === id) || (CHAN_META.meta.push({ messageId: id, body: null, editedAt: null, deletedAt: null, pinnedAt: null, pinnedBy: '', pinAuthor: '', pinExcerpt: '', rev: 0 }), CHAN_META.meta.at(-1));
     const MEMBERS = ${JSON.stringify(membersFixture(membersMode))}, MEMBERS_MODE = ${JSON.stringify(membersMode)};
     const PROFILE_MODE = ${JSON.stringify(Boolean(profiles))};
+    // Auto-resume on launch (agent-autostart.js): the report the window turns into one notice.
+    const AUTOSTART_MODE = ${JSON.stringify(Boolean(autostart))};
+    const AUTOSTART_REASON = 'Not restarted when Century opened: Codex stopped right after it started. Gave up after 3 tries. Check that Codex is installed and signed in, then press Restart run.';
+    if (AUTOSTART_MODE) SNAP.autostart = { id: 'resume-1', state: 'done', restarted: [{ id: 's1', name: 'Jackal' }, { id: 's2', name: 'Molt' }], failed: [{ id: 's9', name: 'Flaky', reason: AUTOSTART_REASON }] };
     let membersCalls = 0;
     // Ranked rows (Local) also take \`before\` like the real task.move: absent = top of a new
     // column, a card id = above it, null = end. Rows without rank (this Space fixture, an older
@@ -484,7 +488,8 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       const prof = { ...base, ...(PROFILES[id] || {}) };
       const keys = SECRETS.map((k) => k.keyName);
       const missing = [...new Set(prof.mcpServers.flatMap((sv) => [...(sv.env || []).map((e) => e.secret), sv.bearerSecret].filter(Boolean)))].filter((k) => !keys.includes(k));
-      return { sessionId: id, provider: x.provider, mode: x.mode, workspaceId: x.workspaceId, ...prof, updatedAt: 0, spaceId: 'sp1', secretKeys: keys, missingSecrets: missing, support: SUPPORT[x.provider] || { instructions: 'none', mcp: false, tools: false, note: '' }, editable: !x.roomPeer && x.mode !== 'sample' };
+      return { sessionId: id, provider: x.provider, mode: x.mode, workspaceId: x.workspaceId, ...prof, updatedAt: 0, spaceId: 'sp1', secretKeys: keys, missingSecrets: missing, support: SUPPORT[x.provider] || { instructions: 'none', mcp: false, tools: false, note: '' }, editable: !x.roomPeer && x.mode !== 'sample',
+        autostart: { enabled: true, eligible: !x.roomPeer && (x.mode === 'managed' || x.runner === 'in_app'), running: true, reason: AUTOSTART_MODE ? AUTOSTART_REASON : '' } };
     }
     let TEMPLATES = [
       { id: 'dev-reviewer', builtin: true, name: 'Dev reviewer', role: 'Dev review', persona: 'Careful senior reviewer. Direct and concise.', instructions: 'Review changes for correctness, security and missing tests before style.', th: { name: 'ผู้รีวิวโค้ด', role: 'รีวิวโค้ด', persona: 'ผู้รีวิวโค้ดรุ่นพี่ที่ละเอียด พูดตรงและกระชับ', instructions: 'ดูความถูกต้อง ความปลอดภัย และเทสต์ที่ขาดก่อนเรื่องสไตล์' } },

@@ -100,6 +100,7 @@ fn route(team: &Arc<team::Team>, core: &Controller, op: &str, payload: Value) ->
 pub mod headless {
     use super::*;
     use std::path::Path;
+    pub use crate::controller::Timing as AutostartTiming;
 
     pub struct Headless {
         team: Arc<team::Team>,
@@ -144,6 +145,12 @@ pub mod headless {
                 return reply;
             }
             route(&self.team, &self.core, op, payload)
+        }
+
+        /// Starts the agents that were running when this board last closed (see
+        /// controller/autostart.rs). The E2E host calls it only with its fixture folder.
+        pub fn resume_agents(&self, timing: AutostartTiming) {
+            self.core.resume_agents(timing);
         }
 
         pub fn shutdown(&self) {
@@ -219,9 +226,10 @@ pub fn run() {
             let changed = Arc::new(move || {
                 let _ = handle.emit("century-changed", ());
             });
+            let core = Arc::new(Controller::new(store.clone(), db.clone(), changed).map_err(std::io::Error::other)?);
             app.manage(Desktop {
-                team: team::Team::start(store.clone(), db.clone()),
-                core: Arc::new(Controller::new(store, db, changed).map_err(std::io::Error::other)?),
+                team: team::Team::start(store, db),
+                core: core.clone(),
                 outbox: notify::Outbox::default(),
                 _owner_lock: lock,
             });
@@ -244,6 +252,8 @@ pub fn run() {
             let _ = builder.build()?;
             // A click on a Century notification focuses the window and opens its item.
             notify::desktop::listen(app.handle()).map_err(std::io::Error::other)?;
+            // The window is up: agents that were running when Century last quit come back.
+            core.resume_agents(controller::Timing::desktop());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![dispatch])
