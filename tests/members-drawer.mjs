@@ -200,7 +200,8 @@ assert.match(html, /members-toggle is-on"[^>]*aria-expanded="true"/);
 html = drawer(conv(), conv().data.tasks[1]);
 assert.doesNotMatch(html, /members-toggle/, "Local cards have no Members drawer");
 
-// ---------- sidebar "At the table": rows open the drawer; the Devices box moved into it ----------
+// ---------- sidebar "At the table": a row opens that agent (its session here, else its profile);
+// the Members drawer has its own button in the section label; the Devices box moved into it ----------
 const detail = {
   space: { id: "sp", name: "Century Jang" },
   channels: [{ id: "ch", name: "general", kind: "chat" }, { id: "b", name: "task-board", kind: "board" }],
@@ -213,15 +214,26 @@ const detail = {
 };
 html = renderSpaceSidebar({ spaceDetail: detail, activeSpaceChannelId: "ch", settings: {}, data: {} });
 assert.match(html, /data-act="open-members" title="Members" aria-label="Members" data-id="ch"/);
-assert.match(html, /<button type="button" class="sb-row[^"]*" data-act="open-members" data-id="ch" title="Thor · Claude · KJ &lt;MBP&gt; · Running"/);
+assert.match(html, /<button type="button" class="sb-row sb-agent-row" data-act="space-agent" title="Thor · Claude · KJ &lt;MBP&gt; · Running" data-agent="" data-name="Thor" data-device="KJ &lt;MBP&gt;"/);
+assert.doesNotMatch(html, /class="sb-row[^"]*" data-act="open-members"/, "an agent row never opens #general (KJ)");
+// An agent of this device opens its session.
+{
+  const mine = { ...detail, devices: [{ ...detail.devices[1], agents: [{ id: "s9", name: "Thor", provider: "Claude", status: "working" }] }] };
+  const own = renderSpaceSidebar({ spaceDetail: mine, activeSpaceChannelId: "ch", settings: {}, data: { sessions: [{ id: "s9", name: "Thor", provider: "Claude", workspaceId: "w" }] } });
+  assert.match(own, /class="sb-row sb-agent-row" data-act="session" data-id="s9"/);
+  // A mirrored remote session with the same id is not "this device".
+  const mirrored = renderSpaceSidebar({ spaceDetail: mine, activeSpaceChannelId: "ch", settings: {}, data: { sessions: [{ id: "s9", name: "Thor", provider: "Claude", roomPeer: { device: "x" } }] } });
+  assert.match(mirrored, /data-act="space-agent" title="Thor/);
+}
 assert.match(html, /title="Molt · Codex · KJ-WIN · Offline · device offline"/, "the same status words as every other place");
 assert.ok(html.indexOf("Thor") < html.indexOf("Molt"), "online devices first");
 assert.match(html, /data-presence="working"/);
 assert.match(html, /data-presence="offline"/);
 assert.doesNotMatch(html, /sb-devices/);
-// not joined anywhere: rows stay static
+// not joined anywhere: no Members button; agent rows still open the agent's profile
 html = renderSpaceSidebar({ spaceDetail: { ...detail, localChannels: [] }, settings: {}, data: {} });
 assert.doesNotMatch(html, /open-members/);
+assert.match(html, /data-act="space-agent"/);
 
 console.log("members-drawer: ok");
 

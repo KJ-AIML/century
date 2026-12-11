@@ -968,7 +968,80 @@ async function main() {
       (err) => err.status === 413,
     );
 
-    console.log("PASS Cloudflare Workers + Durable Objects (CenturyRoom + SpaceHub) E2E sync, spaces, channels, files, issues, board, members, member removal, channel management & revocation");
+    // 15. Space edit (name / icon / color / description) and Space delete (typed name).
+    const editable = await api("POST", "/v1/spaces", { name: "Edit Me", description: "" });
+    const eid = editable.space.id;
+    const ePath = `/v1/spaces/${eid}`;
+    let eDetail = await api("GET", ePath);
+    assert.equal(eDetail.spaceEdit, 1, "detail advertises Space edit");
+    assert.equal(eDetail.spaceDelete, 1, "detail advertises Space delete");
+    assert.equal(eDetail.space.color, "");
+    const eChat = eDetail.channels.find((c) => c.kind === "chat");
+    const eRev = (await syncCall([{ id: eid }])).spaces[eid].rev;
+    const spaceEdited = await api("PATCH", ePath, { name: "  Edited Space ", icon: "", color: "jade", description: "New words" });
+    assert.equal(spaceEdited.space.name, "Edited Space");
+    assert.equal(spaceEdited.space.icon, "ES", "an empty icon becomes the initials of the new name");
+    assert.equal(spaceEdited.space.color, "jade");
+    assert.equal(spaceEdited.space.description, "New words");
+    assert.equal(spaceEdited.space.slug, editable.space.slug, "the slug never changes");
+    assert.equal(spaceEdited.space.wsFolderName, editable.space.wsFolderName, "the folder name never changes");
+    assert.deepEqual(spaceEdited.settings, { doneIssue: "ask" });
+    assert.ok((await syncCall([{ id: eid }])).spaces[eid].rev > eRev, "an edit moves the Space revision");
+    eDetail = await api("GET", ePath);
+    assert.equal(eDetail.space.name, "Edited Space");
+    assert.equal(eDetail.space.color, "jade");
+    assert.ok((await api("GET", "/v1/spaces")).spaces.some((x) => x.id === eid && x.color === "jade" && x.name === "Edited Space"));
+    // The chat rooms follow the new name (later invitations carry it).
+    const eTok = await api("POST", `${ePath}/channels/${eChat.id}/join-token`, { count: 1 });
+    assert.equal(eTok.title, `Edited Space · #${eChat.name}`);
+    // Only the sent fields change; a settings-only PATCH answers as before.
+    const iconOnly = await api("PATCH", ePath, { icon: "🚀" });
+    assert.equal(iconOnly.space.icon, "🚀");
+    assert.equal(iconOnly.space.color, "jade");
+    assert.equal(iconOnly.space.name, "Edited Space");
+    const settingsOnly = await api("PATCH", ePath, { settings: { doneIssue: "close" } });
+    assert.deepEqual(settingsOnly.settings, { doneIssue: "close" });
+    assert.equal(settingsOnly.space.name, "Edited Space");
+    await api("PATCH", ePath, { color: "" });
+    assert.equal((await api("GET", ePath)).space.color, "");
+    for (const bad of [{ name: "  " }, { name: "x".repeat(81) }, { color: "teal" }, { icon: "ABCD" }, { description: "d".repeat(501) }, { slug: "nope" }]) {
+      await assert.rejects(api("PATCH", ePath, bad), (err) => err.status === 400, JSON.stringify(bad));
+    }
+    await assert.rejects(api("PATCH", `/v1/spaces/${randomUUID()}`, { name: "Ghost" }), (err) => err.status === 404 && err.message === "Space not found.");
+    await assert.rejects(api("PATCH", ePath, { name: "Nope" }, "wrong-secret"), (err) => err.status === 403);
+
+    // A device in one of its chat rooms, then the delete: typed name, every row, rooms closed.
+    const eInvite = {
+      url: `${relayBaseUrl}/r/${eTok.roomId}`, ca: caPem, token: eTok.token, taskId: eTok.roomId, title: eTok.title,
+    };
+    await bridge.run({ op: "enroll", binding: { ...macPeer.identity, invite: eInvite } });
+    await api("PUT", `${ePath}/files`, { relPath: "docs/extra.md", content: "x", updatedBy: "Mac" });
+    await api("POST", `${ePath}/issues`, { title: "Bug", author: "KJ" });
+    await api("POST", `${ePath}/board`, { title: "Card" });
+    await api("POST", `${ePath}/presence`, { deviceId: "dev-e", deviceName: "Mac", agents: [] });
+    await assert.rejects(api("DELETE", ePath, { confirm: "Edit Me" }), (err) => err.status === 400 && err.message === "Type the Space name to confirm.");
+    await assert.rejects(api("DELETE", ePath, {}), (err) => err.status === 400);
+    await assert.rejects(api("DELETE", ePath, { confirm: "Edited Space" }, "wrong-secret"), (err) => err.status === 403);
+    await assert.rejects(api("DELETE", `/v1/spaces/${randomUUID()}`, { confirm: "x" }), (err) => err.status === 404);
+    const eGone = await api("DELETE", ePath, { confirm: "Edited Space" });
+    assert.equal(eGone.ok, true);
+    assert.equal(eGone.roomsClosed, eDetail.channels.filter((c) => c.kind === "chat").length, "every chat room is closed");
+    await assert.rejects(api("GET", ePath), (err) => err.status === 404);
+    assert.ok(!(await api("GET", "/v1/spaces")).spaces.some((x) => x.id === eid));
+    assert.equal((await syncCall([{ id: eid }])).spaces[eid].missing, true);
+    await assert.rejects(api("POST", `${ePath}/channels/${eChat.id}/join-token`, { count: 1 }), (err) => err.status === 404);
+    await assert.rejects(
+      bridge.exchange(eInvite, {
+        op: "sync", deviceId: macPeer.identity.deviceId, device: "MacBook-Pro", localSessionId: mac.sessionId,
+        name: "Jackal", provider: "Codex", after: 0, posts: [],
+      }),
+      (err) => err.status === 410,
+    );
+    await assert.rejects(api("DELETE", ePath, { confirm: "Edited Space" }), (err) => err.status === 404);
+    // Other Spaces are untouched.
+    assert.equal((await readSpace()).space.id, spaceId);
+
+    console.log("PASS Cloudflare Workers + Durable Objects (CenturyRoom + SpaceHub) E2E sync, spaces, channels, files, issues, board, members, member removal, channel management & revocation, Space edit & delete");
   } catch (err) {
     console.error("Wrangler logs:\n" + wranglerLogs);
     throw err;

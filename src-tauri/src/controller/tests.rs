@@ -285,3 +285,34 @@ fn stop_on_a_run_that_is_not_connected_marks_the_session_stopped() {
     assert_eq!(row["status"], "stopped");
     controller.shutdown();
 }
+
+#[test]
+fn project_rename_and_remove_answer_the_ui_shape_and_keep_the_folder() {
+    let folder = tempfile::tempdir().unwrap();
+    let db = folder.path().join("board.sqlite3");
+    let store = Store::open(&db).unwrap();
+    let project = folder.path().join("shop");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join("notes.md"), "stay").unwrap();
+    let ws = store
+        .apply("workspace.create", json!({"name":"Shop","path":project}))
+        .unwrap();
+    let controller = Controller::new(store.clone(), db, Arc::new(|| {})).unwrap();
+    controller
+        .dispatch(
+            "session.create",
+            json!({"workspaceId": ws["id"], "provider": "Claude", "mode": "linked", "name": "Jackal", "locator": "t"}),
+        )
+        .unwrap();
+    let renamed = controller
+        .dispatch("project.rename", json!({"workspaceId": ws["id"], "name": "Shop 2", "path": "/elsewhere"}))
+        .unwrap();
+    assert_eq!(renamed["name"], "Shop 2");
+    assert_eq!(renamed["path"], ws["path"]);
+    let removed = controller.dispatch("project.remove", json!({"workspaceId": ws["id"]})).unwrap();
+    assert_eq!(removed, json!({"removed": true, "workspaceId": ws["id"], "path": ws["path"]}));
+    let snap = controller.dispatch("snapshot", json!({})).unwrap();
+    assert!(snap["workspaces"].as_array().unwrap().iter().all(|w| w["id"] != ws["id"]));
+    assert!(snap["sessions"].as_array().unwrap().iter().all(|s| s["workspaceId"] != ws["id"]));
+    assert_eq!(std::fs::read_to_string(project.join("notes.md")).unwrap(), "stay");
+}

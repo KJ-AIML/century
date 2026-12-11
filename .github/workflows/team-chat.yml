@@ -42,6 +42,7 @@ jobs:
           node tests/spaces-sync.mjs
           node tests/ops-contract.mjs
           node tests/bundle-config.mjs
+          node tests/space-admin.mjs
       - name: Build the desktop and board binaries
         run: cargo build --locked --release --manifest-path src-tauri/Cargo.toml
 

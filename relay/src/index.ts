@@ -1056,7 +1056,28 @@ export default {
           return rawJsonResponse(res.bodyJson, res.status);
         }
         if (!rest && request.method === "PATCH") {
-          const res = await hub.updateSpaceSettings(spaceId, await readRawBody(request));
+          const res = await hub.updateSpace(spaceId, await readRawBody(request));
+          if (res.status === 200 && res.roomRetitles) {
+            // A renamed Space renames its chat rooms (the invite titles), like a channel rename.
+            for (const { roomId, adminToken, title } of res.roomRetitles) {
+              await env.CENTURY_ROOM.getByName(roomId).setTitle(await sha256Hex(adminToken), title);
+            }
+          }
+          return rawJsonResponse(res.bodyJson, res.status);
+        }
+        // DELETE /v1/spaces/:id {confirm}: the Space and all its rows; each chat room is closed
+        // the way a channel delete closes it. Owner action (relay secret, checked above).
+        if (!rest && request.method === "DELETE") {
+          const res = await hub.deleteSpace(spaceId, await readRawBody(request));
+          if (res.status === 200 && res.roomsClose) {
+            let roomsClosed = 0;
+            for (const { roomId, adminToken } of res.roomsClose) {
+              const closed = await env.CENTURY_ROOM.getByName(roomId).closeRoom(await sha256Hex(adminToken));
+              if (closed.status === 200) roomsClosed += 1;
+            }
+            const body = JSON.parse(res.bodyJson) as Record<string, unknown>;
+            return jsonResponse({ ...body, roomsClosed });
+          }
           return rawJsonResponse(res.bodyJson, res.status);
         }
         if (rest === "channels" && request.method === "POST") {

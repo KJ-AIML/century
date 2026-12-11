@@ -366,6 +366,100 @@ export async function uiFlows({ relay, A, B, work }) {
   // Hand work to agents (agent-work-flows.mjs): close offer and Assign to agent from the UI.
   for (const row of agentWorkUi({ A, B, relay, ev, click, until, openChannel })) step(row.name, row.run);
 
+  // Space and project management from the UI (space-admin.js, project-admin.js, place-menu.js).
+  const uiCrew = async () => (await A.invoke("desktop.spaceList")).spaces.find((x) => x.name.startsWith("UI Crew"));
+  const rightClick = (sel) => ev(`(() => { const el = document.querySelector(${q(sel)}); if (!el) throw new Error("missing " + ${q(sel)}); const r = el.getBoundingClientRect();
+    el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.top + r.height / 2 })); })()`);
+  const typeInto = (sel, value) => ev(`(() => { const el = document.querySelector(${q(sel)}); el.value = ${q(value)}; el.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  step("space settings: rename UI Crew (name, icon, colour) from its page; B lists the new name", async () => {
+    const sp = await uiCrew();
+    await click(`.server-pill[data-act="select-space"][data-id="${sp.id}"]`);
+    await click('#space-rail .sb-head-actions [data-act="space-settings"]');
+    await until("the settings page", `!!document.querySelector('#page form[data-form="sa-space-save"]') && document.getElementById("crumbs").innerText.includes("Space settings")`);
+    await ev(`(() => { const f = document.querySelector('#page form[data-form="sa-space-save"]'); f.elements.name.value = "UI Crew Renamed"; f.elements.icon.value = "UR"; f.querySelector('input[name="color"][value="sky"]').click(); f.requestSubmit(); })()`);
+    await waitFor("B lists the new name", async () => (await B.invoke("desktop.spaceList")).spaces.some((x) => x.id === sp.id && x.name === "UI Crew Renamed"));
+    await until("the rail tile shows the icon and colour", `document.querySelector('.server-pill[data-id="${sp.id}"]')?.dataset.color === "sky" && document.querySelector('.server-pill[data-id="${sp.id}"]').innerText.includes("UR")`);
+  });
+  step("tools & secrets: add a key, edit it, reveal it after a confirm, delete it", async () => {
+    const sp = await uiCrew();
+    await click('#space-rail [data-act="space-tools"]');
+    await until("Tools & secrets page with its own breadcrumb", `document.getElementById("crumbs").innerText.includes("Tools & secrets") && !!document.querySelector('#page .sx-tools')`);
+    await fill('#page form[data-form="space-secret-set"]', { keyName: "UI_TOKEN", value: "e2e-secret-v1x" });
+    await until("the key in the list", `!!document.querySelector('#page .sa-key[data-key="UI_TOKEN"]')`);
+    assert.ok(!(await ev(`document.getElementById("page").innerHTML.includes("e2e-secret-v1x")`)), "the value is never in the page");
+    await click('#page [data-act="sa-secret-edit"][data-id="UI_TOKEN"]');
+    await fill('#page form[data-form="sa-secret-save"]', { value: "second" });
+    await waitFor("the new value saved", async () => (await A.invoke("desktop.spaceSecretGet", { spaceId: sp.id, keyName: "UI_TOKEN" })).value === "second");
+    await click('#page [data-act="sa-secret-reveal"][data-id="UI_TOKEN"]');
+    await until("reveal asks first", `!!document.querySelector('#modal [data-act="sa-secret-reveal-confirm"]') && !document.querySelector('#modal #sa-secret-value')`);
+    await click('#modal [data-act="sa-secret-reveal-confirm"]');
+    await until("the value after confirm", `document.querySelector('#modal #sa-secret-value')?.value === "second"`);
+    await click('#modal [data-act="close-modal"]');
+    await click('#page [data-act="sa-secret-delete"][data-id="UI_TOKEN"]');
+    await click('#modal [data-act="sa-secret-delete-confirm"]');
+    await until("the key gone", `!document.querySelector('#page .sa-key[data-key="UI_TOKEN"]')`);
+    assert.deepEqual((await A.invoke("desktop.spaceSecretList", { spaceId: sp.id })).keys.map((k) => k.keyName).filter((k) => k === "UI_TOKEN"), []);
+  });
+  step("navigation: share-resources after Tools shows the files; Needs you stays in the Space; an agent row opens its session", async () => {
+    const sp = await uiCrew();
+    await click(`.server-pill[data-act="select-space"][data-id="${sp.id}"]`);
+    const res = (await A.invoke("desktop.spaceDetail", { spaceId: sp.id })).channels.find((c) => c.kind === "resources");
+    await click(`.space-ch-btn[data-id="${res.id}"]`);
+    await until("share-resources shows its files", `!!document.querySelector('#page .sx-resources') && !document.querySelector('#page .sx-tools')`);
+    await click('#space-rail [data-act="space-needs"]');
+    await until("Needs you for this Space", `document.body.dataset.screen === "inbox" && document.body.classList.contains("in-space") && !!document.querySelector('#page .ny[data-space="${sp.id}"]')`);
+    await click('#space-rail .sb-agent-row[data-act="session"]');
+    await until("the agent's session", `document.body.dataset.screen === "sessions" && !document.body.classList.contains("in-space")`);
+  });
+  step("leave UI Crew on this device from Space settings; the folder stays; B still lists the Space", async () => {
+    const sp = await uiCrew();
+    const local = (await A.invoke("desktop.spaceDetail", { spaceId: sp.id })).local;
+    const folder = local.localWsPath;
+    s.uiCrewWorkspace = local.workspaceId;
+    await rightClick(`.server-pill[data-act="select-space"][data-id="${sp.id}"]`);
+    await click('.ctx-menu [data-act="space-settings"][data-then="leave"]');
+    await until("the leave dialog", `!!document.querySelector('#modal [data-dialog="space-admin-leave"]')`);
+    await click('#modal [data-act="sa-leave-confirm"]');
+    await waitFor("not set up on A", async () => !(await A.invoke("desktop.spaceDetail", { spaceId: sp.id })).local);
+    assert.ok(readFileSync(join(folder, "docs/SETUP.md"), "utf8").length > 0, "files stay");
+    assert.ok((await B.invoke("desktop.spaceList")).spaces.some((x) => x.id === sp.id));
+    s.uiCrewFolder = folder;
+  });
+  step("delete UI Crew for everyone from the rail menu with the typed name; B no longer lists it", async () => {
+    const sp = await uiCrew();
+    await rightClick(`.server-pill[data-act="select-space"][data-id="${sp.id}"]`);
+    await click('.ctx-menu [data-act="space-settings"][data-then="delete"]');
+    await until("the delete dialog, Delete off", `!!document.querySelector('#modal form[data-form="sa-delete"] button[type=submit][disabled]')`);
+    await typeInto('#modal form[data-form="sa-delete"] input[name="confirm"]', "UI Crew Renamed");
+    await until("Delete on", `!document.querySelector('#modal form[data-form="sa-delete"] button[type=submit]').disabled`);
+    await ev(`document.querySelector('#modal form[data-form="sa-delete"]').requestSubmit()`);
+    await waitFor("gone on B", async () => !(await B.invoke("desktop.spaceList")).spaces.some((x) => x.id === sp.id));
+    await until("A back in Local, tile gone", `!document.body.classList.contains("in-space") && !document.querySelector('.server-pill[data-id="${sp.id}"]')`);
+  });
+  step("local project: rename and remove from Century from the project right-click menu; files stay", async () => {
+    const ws = (await A.invoke("snapshot")).workspaces.find((w) => w.id === s.uiCrewWorkspace);
+    assert.ok(ws, "UI Crew's folder is a Local project");
+    await click('.server-pill-local');
+    await click('.rail [data-act="nav"][data-view="projects"]');
+    await until("the project card", `!!document.querySelector('.portfolio-project[data-project="${ws.id}"]')`);
+    await rightClick(`.portfolio-project[data-project="${ws.id}"] .project-open`);
+    await click(`.ctx-menu [data-act="project-rename"][data-id="${ws.id}"]`);
+    await fill('#modal form[data-form="pa-rename"]', { name: "UI folder" });
+    await waitFor("renamed", async () => (await A.invoke("snapshot")).workspaces.find((w) => w.id === ws.id)?.name === "UI folder");
+    await click(`.portfolio-project[data-project="${ws.id}"] [data-act="project-menu"]`);
+    await click(`.ctx-menu [data-act="project-remove"][data-id="${ws.id}"]`);
+    await until("the remove dialog", `!!document.querySelector('#modal [data-dialog="pa-remove"]')`);
+    const blocked = await ev(`document.querySelector('#modal [data-act="pa-remove-confirm"]').disabled`);
+    if (blocked) {
+      // Its agent is still marked running: stop it the way the dialog offers, or fail with the reason.
+      const why = await text("#modal .sa-block");
+      throw new Error("remove refused: " + why);
+    }
+    await click('#modal [data-act="pa-remove-confirm"]');
+    await waitFor("removed", async () => !(await A.invoke("snapshot")).workspaces.some((w) => w.id === ws.id));
+    assert.ok(readFileSync(join(s.uiCrewFolder, "docs/SETUP.md"), "utf8").length > 0, "files stay");
+  });
+
   step("every op the UI sent exists in the backend, and the console stayed clean", async () => {
     const calls = await ev(`window.__e2e.calls.map(({ op, ok, error }) => ({ op, ok, error }))`);
     const unknown = calls.filter((c) => /Unknown (desktop action|space operation)/.test(c.error || ""));

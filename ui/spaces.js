@@ -8,6 +8,7 @@ import { cardDialog } from "./space-cards.js";
 import { channelUnread, unreadRow, railMark } from "./unread.js";
 import { archivedSection, muteMark, channelDialog, readMuted, isChannelMuted } from "./channels.js";
 import { memberRemoveDialog } from "./members.js";
+import { spaceTools, spaceSettingsPage, spaceAdminDialog, spaceInitials, spaceColor, localAgentSession } from "./space-admin.js";
 
 
 // What one "Sync resources" did, as one sentence for the notice (plain text, shown with textContent).
@@ -57,8 +58,9 @@ export function renderServerRail(s) {
         ? s.spaceDetail.devices.filter((d) => d.online || d.isThisDevice).length : null;
       const online = live ?? sp.onlineDevices;
       const tip = `${sp.name} · ${sp.channelCount || 0} channels${online ? ` · ${online} online` : ""}${mark.label ? ` · ${mark.label}` : ""}`;
-      return `<button type="button" class="server-pill ${active ? "is-active" : ""}" data-act="select-space" data-id="${esc(sp.id)}" title="${esc(tip)}" aria-label="${esc(tip)}"${active ? ' aria-current="page"' : ""}>
-        <span aria-hidden="true">${esc(sp.icon || sp.name.slice(0, 2).toUpperCase())}</span>
+      const color = spaceColor(sp.color);
+      return `<button type="button" class="server-pill ${active ? "is-active" : ""}" data-act="select-space" data-id="${esc(sp.id)}"${color ? ` data-color="${color}"` : ""} title="${esc(tip)}" aria-label="${esc(tip)}"${active ? ' aria-current="page"' : ""}>
+        <span aria-hidden="true">${esc(spaceInitials(sp.name, sp.icon))}</span>
         ${online > 0 ? '<span class="server-online-dot" aria-hidden="true"></span>' : ""}${mark.html}
       </button>`;
     })
@@ -116,12 +118,15 @@ export function renderSpaceSidebar(s) {
   const cardCount = (detail.boardCards || []).length;
   const conflicts = Number(s.spaceConflicts?.[sp.id]) || 0;
   const tools = s.spaceSection === "tools";
+  // A section page (Tools & secrets, Space settings) or this Space's Needs you is open: no channel row is current.
+  const elsewhere = Boolean(s.spaceSection) || s.view === "inbox";
+  const needsHere = s.view === "inbox" && s.needsSpace === sp.id;
 
   const glyph = { board: "board", issues: "flag", resources: "box" };
   const manage = Boolean(detail.channelManage);
   const muted = s.chan?.muted || readMuted();
   const channelRow = (ch) => {
-    const active = s.activeSpaceChannelId === ch.id && !(tools && ch.kind === "resources");
+    const active = s.activeSpaceChannelId === ch.id && !elsewhere;
     const kind = glyph[ch.kind] ? ch.kind : "chat";
     const joined = localChMap.has(ch.id);
     const o = {
@@ -160,16 +165,17 @@ export function renderSpaceSidebar(s) {
         <button type="button" role="menuitem" data-act="refresh-space">${icon("refresh", 14)}<span>${esc(th ? "รีเฟรช" : "Refresh")}</span></button>
         <div class="sb-menu-sep" role="separator"></div>
         <button type="button" role="menuitem" disabled>${icon("people", 14)}<span>${esc(th ? "เชิญอุปกรณ์" : "Invite a device")}</span><small>Later</small></button>
-        <button type="button" role="menuitem" data-act="aw-space-settings" data-id="${esc(sp.id)}">${icon("settings", 14)}<span>${esc(th ? "ตั้งค่า Space…" : "Space settings…")}</span></button>
+        <button type="button" role="menuitem" data-act="space-settings" data-id="${esc(sp.id)}">${icon("settings", 14)}<span>${esc(th ? "ตั้งค่า Space…" : "Space settings…")}</span></button>
       </div>
     </details>`;
-  const header = `<div class="sb-head">${menu}<span class="sb-head-actions">${sideIconButton("plus", "open-space-add-channel", th ? "เพิ่มห้อง" : "Add channel")}</span></div>`;
+  const header = `<div class="sb-head">${menu}<span class="sb-head-actions">${sideIconButton("plus", "open-space-add-channel", th ? "เพิ่มห้อง" : "Add channel")}${sideIconButton("settings", "space-settings", th ? "ตั้งค่า Space" : "Space settings", `data-id="${esc(sp.id)}"${s.spaceSection === "settings" ? ' aria-current="page"' : ""}`)}</span></div>`;
   const pathRow = local?.localWsPath
     ? `<div class="sb-path" title="${esc(local.localWsPath)}">${icon("folder", 14)}<span class="mono">${esc(local.localWsPath)}</span></div>`
     : `<div class="sb-path is-unset">${icon("folder", 14)}<span>${esc(th ? "ยังไม่ได้ตั้งค่าบนเครื่องนี้" : "Not set up on this device")}</span>${btn(th ? "ตั้งค่า" : "Set up", "open-space-onboard", { id: sp.id, cls: "sb-path-action" })}</div>`;
 
-  // AT THE TABLE: agents grouped by device (online first). R7: the device list moved into the
-  // Members drawer; a row opens it on a joined #channel (members.js handles open-members).
+  // AT THE TABLE: agents grouped by device (online first). An agent row opens that agent: its
+  // session when it runs on this device, otherwise its profile (device, status, Mention, Members).
+  // The Members drawer has its own button in the section label.
   const devices = (detail.devices || []).slice().sort((a, b) => Number(Boolean(b.online)) - Number(Boolean(a.online)));
   const membersChannel = (detail.localChannels || []).find((c) => c.kind === "chat" && channels.some((ch) => ch.id === c.channelId));
   // The same Running / Ready / Needs you / Offline (why) as everywhere (visuals.js sessionSignal).
@@ -179,12 +185,15 @@ export function renderSpaceSidebar(s) {
     : sessionSignal(known.get(a.id) || { status: a.status }, null);
   const agents = devices.flatMap((d) => (d.agents || []).map((a) => ({ ...a, device: d, signal: signalOf({ ...a, device: d }) })));
   const agentRows = agents.length
-    ? agents.map((a) => sideRow({
-        ...(membersChannel ? { act: "open-members", id: membersChannel.channelId } : { tag: "div" }),
+    ? agents.map((a) => {
+        const mine = localAgentSession(s, a);
+        return sideRow({
+        ...(mine ? { act: "session", id: mine.id } : { act: "space-agent", attrs: `data-agent="${esc(a.id || "")}" data-name="${esc(a.name)}" data-device="${esc(a.device.deviceName || "")}"` }),
+        cls: "sb-agent-row",
         lead: withPresence(avatar(a.provider, "sb-provider"), presenceOf(a.signal.state)),
-        label: a.name, title: `${a.name} · ${a.provider} · ${a.device.deviceName} · ${a.signal.words || statusWords(a.signal)}`,
+        label: a.name, title: `${a.name} · ${a.provider} · ${a.device.deviceName} · ${statusWords(a.signal)}`,
         meta: `<span class="sb-meta">${esc(a.device.deviceName)}</span>`, muted: !a.device.online,
-      })).join("")
+      }); }).join("")
     : `<span class="sb-note">${esc(th ? "ยังไม่มีเอเจนต์ใน Space นี้" : "No agents in this Space yet")}</span>`;
   const membersButton = membersChannel
     ? sideIconButton("people", "open-members", th ? "สมาชิก" : "Members", `data-id="${esc(membersChannel.channelId)}" aria-keyshortcuts="Meta+Shift+M Control+Shift+M"`)
@@ -196,7 +205,7 @@ export function renderSpaceSidebar(s) {
       ${pathRow}
       ${chats.length ? `<div class="sb-section">${sideLabel(th ? "ห้องแชท" : "Channels", sideIconButton("plus", "open-space-add-channel", th ? "เพิ่มห้อง" : "Add channel"))}${chats.map(channelRow).join("")}</div>` : ""}
       <div class="sb-section">${sideLabel(th ? "งาน" : "Work")}${work.map(channelRow).join("")}
-        ${sideRow({ act: "needs-you", lead: icon("inbox", 16), label: th ? "ต้องการคุณ" : "Needs you", title: th ? "ต้องการคุณ (ทุกที่)" : "Needs you, every place" })}</div>
+        ${sideRow({ act: "space-needs", id: sp.id, lead: icon("inbox", 16), label: th ? "ต้องการคุณ" : "Needs you", current: needsHere, title: th ? "ต้องการคุณใน Space นี้" : "Needs you in this Space" })}</div>
       <div class="sb-section">${sideLabel(th ? "ทรัพยากร" : "Resources")}${resources.map(channelRow).join("")}
         ${sideRow({ act: "space-tools", lead: icon("key", 16), label: th ? "เครื่องมือและความลับ" : "Tools & secrets", current: tools, title: th ? "คีย์และความลับบนเครื่องนี้" : "Local keys and CLI readiness on this device" })}</div>
       ${archivedSection(s, channels.filter((c) => c.archived), channelRow)}
@@ -217,6 +226,8 @@ export function renderSpaceStage(s) {
     return `<div class="space-stage"><p class="muted">${esc(th ? "กำลังโหลดข้อมูล Space…" : "Loading Space…")}</p></div>`;
   }
   const sp = detail.space;
+  if (s.spaceSection === "tools") return spaceTools(s, detail);
+  if (s.spaceSection === "settings") return spaceSettingsPage(s, detail);
   const ch = (detail.channels || []).find((c) => c.id === s.activeSpaceChannelId) || detail.channels?.[0];
   if (!ch) {
     return `<div class="space-stage">${noItems("No channels yet")}</div>`;
@@ -292,6 +303,7 @@ export function renderSpaceDialog(s) {
   if (d.type.startsWith("space-ch-") || d.type.startsWith("space-msg-")) return channelDialog(s, head);
   if (d.type === "space-resolve") return resolveDialog(s, head);
   if (d.type === "space-member-remove") return memberRemoveDialog(s, head);
+  if (d.type.startsWith("space-admin-")) return spaceAdminDialog(s, head);
   if (d.type === "space-create") {
     const relay = s.data.teamRelay || {};
     const ready = Boolean(relay.url && relay.hasSecret);

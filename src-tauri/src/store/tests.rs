@@ -18,6 +18,8 @@ mod secrets_at_rest;
 mod task_admin;
 mod live_fix;
 mod ux_user1;
+mod project_admin;
+mod space_local;
 
 fn members_on(store: &Store, task: &Value) -> Vec<String> {
     store
