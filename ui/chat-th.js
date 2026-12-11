@@ -39,6 +39,17 @@ const DICT = {
   "gets a turn": "ได้รับรอบทำงาน", "inbox only (note)": "เข้ากล่องข้อความเท่านั้น (โน้ต)", "on call": "พร้อมรับงาน",
   "terminal not running": "เทอร์มินัลไม่ได้เปิด", "own terminal · answers if on call": "เทอร์มินัลของตัวเอง · ตอบถ้าพร้อม",
   "tracked · not run by Century": "ติดตามอยู่ · Century ไม่ได้รันเอง",
+  "tracked · not run by Century · press Run in Century on its session": "ติดตามอยู่ · Century ไม่ได้รันเอง · กด รันใน Century ที่หน้า session",
+  // session runtime: what the session does with @mentions, and what to press
+  "Run in Century": "รันใน Century", "Folder shell": "เชลล์ในโฟลเดอร์",
+  "Opens a plain shell in this folder. It does not start the agent.": "เปิดเชลล์ธรรมดาในโฟลเดอร์นี้ ไม่ได้เริ่มเอเจนต์",
+  "Tracked: not run by Century. Open the session and press Run in Century so it answers.": "ติดตามอยู่: Century ไม่ได้รันเอง เปิด session แล้วกด รันใน Century เพื่อให้มันตอบ",
+  "Runs inside Century and answers @mentions and messages by itself. Ready for input means it is waiting for the next one.": "รันใน Century และตอบ @mention กับข้อความเองอัตโนมัติ พร้อมรับคำสั่ง แปลว่ากำลังรอข้อความถัดไป",
+  "Working on a turn. New @mentions wait until it finishes, then it answers them.": "กำลังทำงานรอบนี้อยู่ @mention ใหม่จะรอจนเสร็จ แล้วมันจะตอบต่อ",
+  "Not running, so it cannot answer @mentions. Press Restart run to start it.": "ยังไม่ได้รัน จึงตอบ @mention ไม่ได้ กด Restart run เพื่อเริ่ม",
+  "Runs inside Century and answers @mentions and messages by itself.": "รันใน Century และตอบ @mention กับข้อความเองอัตโนมัติ",
+  "Running in Century's terminal and on call: it reads its inbox and answers @mentions.": "รันในเทอร์มินัลของ Century และพร้อมรับงาน: อ่านกล่องข้อความและตอบ @mention",
+  "Century only tracks this session: nothing answers its @mentions here. For a Codex agent that answers by itself, add a managed Codex session.": "Century แค่ติดตาม session นี้ จึงไม่มีใครตอบ @mention ที่นี่ ถ้าต้องการ Codex ที่ตอบเอง ให้เพิ่ม Codex session แบบ managed",
   // members drawer
   "Members": "สมาชิก", "Refresh": "รีเฟรช", "Refresh members": "รีเฟรชสมาชิก", "Close (Esc)": "ปิด (Esc)", "Close members": "ปิดสมาชิก",
   "Online": "ออนไลน์", "Not seen yet": "ยังไม่เคยเห็น", "This Mac": "Mac เครื่องนี้", "This PC": "PC เครื่องนี้", "This device": "เครื่องนี้",
@@ -57,6 +68,13 @@ export const LF = {
   replyTo: (who) => (TH ? `ตอบ ${who}` : `Reply to ${who}`),
   sharedWith: (device) => (TH ? `แชร์กับ ${device}` : `shared with ${device}`),
   sessionOn: (device) => (TH ? `Session บน ${device}` : `Session on ${device}`),
+  runsOn: (device) => (TH ? `เอเจนต์นี้รันบน ${device} และตอบจากเครื่องนั้น` : `This agent runs on ${device} and answers from there.`),
+  startTerminal: (provider) => (TH
+    ? `ยังไม่ได้รัน กด Start terminal แล้ว Century จะเปิด ${provider} ที่นี่และให้มันตอบ @mention`
+    : `Not running. Press Start terminal: Century opens ${provider} here and it answers @mentions.`),
+  runInCentury: (provider) => (TH
+    ? `Century แค่ติดตาม session นี้ จึงไม่มีใครตอบ @mention กด รันใน Century เพื่อเปิด ${provider} ในเทอร์มินัลของ Century แล้วมันจะตอบเอง`
+    : `Century only tracks this session, so nothing answers its @mentions. Press Run in Century to start ${provider} in Century's terminal; it answers from then on.`),
   devices: (title, n) => (TH ? `${L(title)} · ${n} เครื่อง` : `${title} · ${n} ${n === 1 ? "device" : "devices"}`),
   updated: (ago) => (TH ? `อัปเดต${ago ? " " + ago : ""} · รีเฟรชทุก 30 วินาที` : `Updated ${ago} · refreshes every 30 s`),
   cantReach: (at) => (TH ? `ติดต่อ Relay ไม่ได้ แสดงข้อมูลล่าสุดเมื่อ ${at}` : `Can't reach the relay. Showing what we had at ${at}.`),

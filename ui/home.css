@@ -478,6 +478,7 @@
 #page .ss .ss-chip[data-presence="failed"] { background: var(--danger-bg); color: var(--danger-fg); }
 #page .ss .ss-card-b { display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 12px 14px; }
 #page .ss .ss-card-b > .ss-ghost { align-self: flex-start; margin-left: -8px; }
+#page .ss .run-hint { margin: 0; font-size: 13px; line-height: 1.45; color: var(--fg-default); max-width: 64ch; }
 #page .ss .linked-locator {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; min-width: 0;
 }

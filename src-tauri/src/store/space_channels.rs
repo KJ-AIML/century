@@ -30,6 +30,7 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             }
             Ok(rows)
         }
+        "space-links-repair" => repair_links(db),
         "space-rebind" => rebind(
             db,
             required(p, "spaceId", 160)?,
@@ -38,6 +39,52 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
         ),
         _ => Err("Unknown team operation.".into()),
     }
+}
+
+/// A person's post in a Space chat channel goes out through one of this device's agents
+/// linked to the channel room (`team_mirror::outbox`). Without one, a post for everyone or
+/// for an agent of another device would stay on this device without a word, so it is
+/// refused with what to do instead. A post to an agent of this device is still delivered.
+pub(super) fn ensure_post_reaches_room(db: &Connection, task: &str, recipient: Option<&str>) -> Result<()> {
+    // A post to an agent of this device is delivered here; no room needed.
+    if let Some(to) = recipient {
+        let remote = db
+            .prepare("SELECT 1 FROM team_proxies WHERE id=?1 UNION ALL SELECT 1 FROM team_host_proxies WHERE id=?1")?
+            .exists([to])?;
+        if !remote {
+            return Ok(());
+        }
+    }
+    let bound = db
+        .prepare("SELECT 1 FROM local_space_channels WHERE local_task_id=?1 AND kind='chat'")?
+        .exists([task])?;
+    if !bound {
+        return Ok(());
+    }
+    let live = db
+        .prepare(
+            "SELECT 1 FROM team_links l JOIN task_participants p USING(task_id,session_id)
+             WHERE l.task_id=?1 AND l.session_id NOT IN (SELECT session_id FROM deleted_sessions)
+             AND NOT EXISTS(SELECT 1 FROM team_revocations r WHERE r.task_id=l.task_id AND r.session_id=l.session_id)",
+        )?
+        .exists([task])?;
+    if live {
+        return Ok(());
+    }
+    let title: String = db
+        .query_row("SELECT title FROM tasks WHERE id=?1", [task], |r| r.get(0))
+        .unwrap_or_default();
+    let channel = title
+        .split(" · ")
+        .next()
+        .filter(|t| t.starts_with('#'))
+        .unwrap_or("this channel")
+        .to_owned();
+    Err(format!(
+        "No agent on this device is in {channel}, so this message would not reach your other devices. \
+         Join {channel} with an agent first (Space, then {channel}, then Join), then send it again."
+    )
+    .into())
 }
 
 /// The Space channel a local card is bound to, or null.
@@ -105,7 +152,112 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
          );
          CREATE INDEX IF NOT EXISTS local_message_meta_channel ON local_message_meta(space_id, channel_id, rev);",
     )?;
+    // A failed onboarding of an earlier build can leave a channel half bound; fix it at start.
+    repair_links(db)?;
     Ok(())
+}
+
+/// Repairs Space channel bindings that a failed (pre-fix) onboarding or join left behind, so
+/// joining the channel works again. Run at start and before every join or onboarding.
+///
+/// 1. A channel bound to a card that no longer exists moves to the card that holds the
+///    channel room's link, or is unbound (the next join creates a card).
+/// 2. Only the channel's own card may link its room (`checked_authority` refuses a second
+///    card, which blocked every join and every sync of that room). When the bound card is an
+///    empty retry card without a link and one other card holds the room link, the channel
+///    moves to that card and the empty card is archived; otherwise the other cards' links
+///    to the room are dropped.
+/// 3. A link of a channel card whose invitation file is gone (deleted after its first sync
+///    failed) can never sync again; it is dropped so the next join enrolls afresh.
+///
+/// Cards, messages and sessions are never deleted.
+pub(super) fn repair_links(db: &Connection) -> Result<Value> {
+    let mut repaired = Vec::new();
+    let bindings = |db: &Connection| -> Result<Vec<(String, String, String, String)>> {
+        Ok(db
+            .prepare("SELECT space_id, channel_id, local_task_id, room_id FROM local_space_channels ORDER BY space_id, channel_id")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+            .collect::<std::result::Result<Vec<_>, _>>()?)
+    };
+    let linked_cards = |db: &Connection, room: &str, except: &str| -> Result<Vec<String>> {
+        Ok(db
+            .prepare(
+                "SELECT l.task_id FROM team_links l JOIN tasks t ON t.id=l.task_id
+                 WHERE l.host_task=?1 AND l.task_id<>?2
+                 GROUP BY l.task_id
+                 ORDER BY (SELECT count(*) FROM messages m WHERE m.task_id=l.task_id) DESC, l.task_id",
+            )?
+            .query_map(params![room, except], |r| r.get(0))?
+            .collect::<std::result::Result<Vec<String>, _>>()?)
+    };
+    let drop_links = |db: &Connection, sql: &str, args: &[&str]| -> Result<usize> {
+        let mut n = 0;
+        let rows: Vec<(String, String)> = db
+            .prepare(&format!("SELECT task_id, session_id FROM team_links WHERE {sql}"))?
+            .query_map(rusqlite::params_from_iter(args.iter()), |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<std::result::Result<_, _>>()?;
+        for (task, session) in rows {
+            db.execute("DELETE FROM team_revocations WHERE task_id=?1 AND session_id=?2", params![task, session])?;
+            n += db.execute("DELETE FROM team_links WHERE task_id=?1 AND session_id=?2", params![task, session])?;
+        }
+        Ok(n)
+    };
+    for (space, channel, task, room) in bindings(db)? {
+        let exists = db.prepare("SELECT 1 FROM tasks WHERE id=?1")?.exists([&task])?;
+        if exists {
+            continue;
+        }
+        if let Some(card) = linked_cards(db, &room, &task)?.into_iter().next() {
+            db.execute(
+                "UPDATE local_space_channels SET local_task_id=?3 WHERE space_id=?1 AND channel_id=?2",
+                params![space, channel, card],
+            )?;
+            repaired.push(json!({"channelId": channel, "fix": "rebound", "taskId": card}));
+        } else {
+            db.execute(
+                "DELETE FROM local_space_channels WHERE space_id=?1 AND channel_id=?2",
+                params![space, channel],
+            )?;
+            repaired.push(json!({"channelId": channel, "fix": "unbound"}));
+        }
+    }
+    for (space, channel, task, room) in bindings(db)? {
+        let others = linked_cards(db, &room, &task)?;
+        if others.is_empty() {
+            continue;
+        }
+        let own_link = db
+            .prepare("SELECT 1 FROM team_links WHERE task_id=?1 AND host_task=?2")?
+            .exists(params![task, room])?;
+        let own_posts = db.prepare("SELECT 1 FROM messages WHERE task_id=?1")?.exists([&task])?;
+        if !own_link && !own_posts && others.len() == 1 {
+            let card = &others[0];
+            db.execute(
+                "UPDATE local_space_channels SET local_task_id=?3 WHERE space_id=?1 AND channel_id=?2",
+                params![space, channel, card],
+            )?;
+            db.execute("UPDATE tasks SET archived_at=?2 WHERE id=?1 AND archived_at IS NULL", params![task, now()])?;
+            db.execute("UPDATE tasks SET archived_at=NULL WHERE id=?1", [card])?;
+            repaired.push(json!({"channelId": channel, "fix": "rebound", "taskId": card, "archived": task}));
+        } else {
+            let n = drop_links(db, "host_task=?1 AND task_id<>?2", &[&room, &task])?;
+            repaired.push(json!({"channelId": channel, "fix": "droppedOtherLinks", "links": n}));
+        }
+    }
+    for (_, channel, task, room) in bindings(db)? {
+        let links: Vec<(String, String)> = db
+            .prepare("SELECT session_id, invite_path FROM team_links WHERE task_id=?1 AND host_task=?2")?
+            .query_map(params![task, room], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<std::result::Result<_, _>>()?;
+        for (session, path) in links {
+            if crate::team::read_invite(std::path::Path::new(&path)).is_ok() {
+                continue;
+            }
+            drop_links(db, "task_id=?1 AND session_id=?2", &[&task, &session])?;
+            repaired.push(json!({"channelId": channel, "fix": "droppedBrokenLink", "sessionId": session}));
+        }
+    }
+    Ok(json!({"repaired": repaired}))
 }
 
 /// Rows of `GET .../channels/:c/messages` (or one edit / delete / pin answer). Pin-only rows
@@ -241,6 +393,12 @@ fn forget(db: &Connection, task: &str, session: &str) -> Result<Value> {
     }
     let n = db.execute(
         "DELETE FROM task_participants WHERE task_id=?1 AND session_id=?2",
+        params![task, session],
+    )?;
+    // The relay already removed it from this card's room.
+    db.execute(
+        "DELETE FROM team_room_members WHERE session_id=?2
+         AND host_task IN (SELECT host_task FROM team_links WHERE task_id=?1)",
         params![task, session],
     )?;
     super::team_mirror::retire_orphan_proxies(db)?;

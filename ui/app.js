@@ -1850,6 +1850,17 @@ async function act(button) {
     await refresh();
     return;
   }
+  if (action === "run-in-century") {
+    // A tracked Claude / Agy / Grok / OpenCode / Pi session starts in Century's terminal,
+    // bound to its session and on call for the board, so it answers @mentions.
+    const x = state.data.sessions.find((y) => y.id === id);
+    if (!x) return;
+    await invoke("session.runInCentury", { sessionId: id });
+    await openTaskTerminal({taskId:"session:"+x.id,title:x.name,workspaceName:state.data.workspaces.find(w=>w.id===x.workspaceId)?.name,invoke,onError:showError});
+    await refresh();
+    announce(tr(x.name + " is running in Century's terminal and answers @mentions.", x.name + " รันในเทอร์มินัลของ Century แล้ว และจะตอบ @mention"));
+    return;
+  }
   if (action === "rename-session" || action === "delete-session") {
     const x = state.data.sessions.find((y) => y.id === id);
     if (x) openDialog({ type: action, id, name: x.name, provider: x.provider, mode: x.mode, status: x.status, branch: x.branch });

@@ -171,6 +171,8 @@ fn space_detail_is_cached_for_search_and_channel_messages_name_their_channel() {
     let general = store
         .apply("task.create", json!({"workspaceId": ws["id"], "title": "#general · Launch Crew"}))
         .unwrap();
+    // Posted while the card was still linked to its room (a post for everyone needs a link).
+    let message = post(&store, &general, "Morning from B. Build is green.");
     store
         .team("space-channel-bind", &json!({"spaceId": "sp1", "channelId": "c-gen", "localTaskId": general["id"], "roomId": "room"}))
         .unwrap();
@@ -196,7 +198,6 @@ fn space_detail_is_cached_for_search_and_channel_messages_name_their_channel() {
     assert_eq!(find(&store, "win11", "files").len(), 1, "file names are searchable");
     assert_eq!(field(&find(&store, "general", "all")[0], "kind"), "channel");
 
-    let message = post(&store, &general, "Morning from B. Build is green.");
     let rows = find(&store, "build is green", "messages");
     assert_eq!(field(&rows[0], "id"), field(&message, "id"));
     assert_eq!(rows[0]["spaceName"], "Launch Crew");

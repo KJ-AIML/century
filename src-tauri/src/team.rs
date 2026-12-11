@@ -132,7 +132,7 @@ impl Team {
         let invite = decode_invite_code(raw)?;
         let path = self.persist_managed_invite(&invite)?;
         if let Err(err) = self.enroll_and_bind(p, &path, invite) {
-            let _ = std::fs::remove_file(&path);
+            self.discard_invite(&path);
             return Err(err);
         }
         Ok(json!(true))
@@ -306,7 +306,7 @@ impl Team {
             let path = self.persist_managed_invite(&local_invite)?;
             let bind_req = json!({"taskId": task_id, "sessionId": session_id});
             if let Err(err) = self.enroll_and_bind(&bind_req, &path, local_invite) {
-                let _ = std::fs::remove_file(&path);
+                self.discard_invite(&path);
                 return Err(err);
             }
             enrolled_count += 1;
@@ -388,6 +388,15 @@ impl Team {
         link["after"] = json!(0);
         self.sync(&link)?;
         Ok(())
+    }
+
+    /// Removes a managed invitation file after a failed join, unless a room link already
+    /// uses it: the link was saved before the first sync failed, and the background sync
+    /// retries it with this file. (Removing it left a link that could never sync again.)
+    pub(crate) fn discard_invite(&self, path: &Path) {
+        if !invite_in_use(&self.store.team("team-bindings", &json!({})).unwrap_or(Value::Null), path) {
+            let _ = std::fs::remove_file(path);
+        }
     }
 
     pub(crate) fn persist_managed_invite(&self, invite: &Value) -> Result<PathBuf, String> {
@@ -493,6 +502,15 @@ impl Team {
         }
         serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())
     }
+}
+
+/// Whether one of the `team-bindings` rows reads its invitation from `path`.
+pub(crate) fn invite_in_use(bindings: &Value, path: &Path) -> bool {
+    bindings
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|row| row["path"].as_str().is_some_and(|p| Path::new(p) == path))
 }
 
 fn write_private_json(path: &Path, value: &Value) -> Result<(), String> {
@@ -672,6 +690,14 @@ mod tests {
         assert!(!code.contains('='));
         let decoded = decode_invite_code(&format!("  {code}\n")).unwrap();
         assert_eq!(decoded, invite);
+    }
+
+    #[test]
+    fn a_failed_join_keeps_the_invitation_a_saved_link_still_uses() {
+        let bindings = json!([{"taskId": "t", "sessionId": "s", "path": "/data/team-invites/a.json"}]);
+        assert!(invite_in_use(&bindings, Path::new("/data/team-invites/a.json")));
+        assert!(!invite_in_use(&bindings, Path::new("/data/team-invites/b.json")));
+        assert!(!invite_in_use(&Value::Null, Path::new("/data/team-invites/a.json")));
     }
 
     #[test]

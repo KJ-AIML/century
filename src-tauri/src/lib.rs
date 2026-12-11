@@ -75,6 +75,21 @@ fn route(team: &Arc<team::Team>, core: &Controller, op: &str, payload: Value) ->
             space_channel_admin::leave_space_channel(team, task_id, session_id)?;
         }
     }
+    if op == "session.delete" {
+        if let Some(session_id) = payload["sessionId"].as_str() {
+            // A deleted local agent leaves its Space channels on the relay too, so other
+            // devices stop listing it (best effort: an unreachable relay keeps the old member
+            // until the owner removes it from the Members list).
+            let links = team.store().team("team-bindings", &serde_json::json!({}))?;
+            for link in links.as_array().into_iter().flatten() {
+                if link["sessionId"].as_str() == Some(session_id) {
+                    if let Some(task_id) = link["taskId"].as_str() {
+                        let _ = space_channel_admin::leave_space_channel(team, task_id, session_id);
+                    }
+                }
+            }
+        }
+    }
     core.dispatch(op, payload)
 }
 

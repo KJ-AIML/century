@@ -378,6 +378,28 @@ function sessionListRow(s, x, on, attention) {
     `<span class="ss-state" data-presence="${presenceOf(state)}"><i aria-hidden="true"></i>${esc(sessionShortState(state))}<span class="sr-only"> · ${esc(label)}</span></span></span>` +
     `<span class="ss-row-sub">${esc(sub)}</span></span></button>`;
 }
+const TERMINAL_AGENTS = ["Claude", "Grok", "Agy", "OpenCode", "Pi"];
+/** A local terminal agent Century only records: nothing starts it, so nothing answers its @mentions. */
+export const isTracked = (session) =>
+  session?.mode === "linked" && !session.roomPeer && !isInApp(session) && !isNative(session);
+/** One plain sentence on the Runtime card: what this session does with @mentions, and what to press. */
+export function runHint(session, live) {
+  const status = session.status;
+  if (session.roomPeer) return LF.runsOn(roomDeviceLabel(session.roomPeer));
+  if (session.mode === "managed") {
+    if (["ready", "review"].includes(status)) return L("Runs inside Century and answers @mentions and messages by itself. Ready for input means it is waiting for the next one.");
+    if (status === "working") return L("Working on a turn. New @mentions wait until it finishes, then it answers them.");
+    if (["stopped", "failed", "offline", "starting"].includes(status)) return L("Not running, so it cannot answer @mentions. Press Restart run to start it.");
+    return L("Runs inside Century and answers @mentions and messages by itself.");
+  }
+  if (isInApp(session)) return live
+    ? L("Running in Century's terminal and on call: it reads its inbox and answers @mentions.")
+    : LF.startTerminal(session.provider);
+  if (isTracked(session)) return TERMINAL_AGENTS.includes(session.provider)
+    ? LF.runInCentury(session.provider)
+    : L("Century only tracks this session: nothing answers its @mentions here. For a Codex agent that answers by itself, add a managed Codex session.");
+  return "";
+}
 function sessionsHead(s, roster, attention) {
   const w = workspace(s);
   const working = roster.filter(x => effectiveSessionSignal(x, attention.get(x.id)).state === "working").length;
@@ -414,6 +436,8 @@ export function sessionsPage(s) {
   const stateName = statuses[chosen.status] || chosen.status;
   const inApp = isInApp(chosen);
   const live = inApp && (s.data.terminalTasks || []).includes("session:" + chosen.id);
+  const canRunHere = canLaunchTerm && isTracked(chosen) && TERMINAL_AGENTS.includes(chosen.provider);
+  const hint = runHint(chosen, live);
   const unreadTag = live && chosen.terminalUnread ? ' <span class="wt-chip is-accent">New output</span>' : "";
   const attnCallout = live && chosen.terminalAttention
     ? `<div class="terminal-attention-note" role="status">${icon("alert", 14)}<span>Terminal may be waiting for input: <strong>${esc(chosen.terminalAttention)}</strong></span></div>`
@@ -424,14 +448,15 @@ export function sessionsPage(s) {
   : chosen.roomPeer ? `<div class="linked-locator">${icon("link")}<div><small>Shared team session</small><strong>${esc(roomDeviceLabel(chosen.roomPeer))}</strong></div></div>`
   : chosen.mode === "linked" ? `<div class="linked-locator">${icon(isStopped ? "alert" : "link")}
     <div><small>${isStopped ? "External terminal closed — click Reopen terminal or use In-App Terminal" : "Connected external terminal / IDE"}</small><strong>${esc(chosen.locator || "Location unavailable")}</strong></div>
+    ${canRunHere ? btn(L("Run in Century"), "run-in-century", {cls:"button primary compact",id:chosen.id,glyph:"terminal",title:LF.runInCentury(chosen.provider)}) : ""}
     ${canReopen ? btn("Reopen terminal", "reopen-session", {cls:"button compact",id:chosen.id,glyph:"refresh"}) : ""}
-    ${canLaunchTerm ? btn("In-App Terminal", "workspace-terminal", {cls:"button compact",id:w.id,glyph:"terminal"}) : ""}
+    ${canLaunchTerm ? btn(L("Folder shell"), "workspace-terminal", {cls:"button compact",id:w.id,glyph:"terminal",title:L("Opens a plain shell in this folder. It does not start the agent.")}) : ""}
     ${btn("Copy", "copy-locator", {cls:"button compact",id:chosen.id,glyph:"copy"})}</div>${modelConfig(s, chosen, false, false)}`
   : managed ? `<div class="linked-locator">${icon("prompt")}<div><small>Managed run in Century · ${esc(stateName.toLowerCase())}</small><strong>${esc(chosen.provider)} · ${esc(chosen.worktree || w?.path || "")}</strong></div></div>${modelConfig(s, chosen, false, false)}`
   : `<div class="linked-locator">${icon("guide")}<div><small>Recorded sample session</small><strong>${esc(chosen.provider)}</strong></div></div>`;
   const runtime = `<section class="session-runtime-card ss-card${chosen.terminalAttention ? " is-attention" : ""}" aria-label="${inApp ? "In-app terminal runtime" : "Runtime"}">` +
     `<header class="ss-card-h"><h2>Runtime</h2><span class="ss-chip" data-presence="${presenceOf(effectiveSessionSignal(chosen, attention.get(chosen.id)).state)}">${esc(stateName)}</span></header>` +
-    `<div class="ss-card-b">${locator}${canStop ? btn("Stop run", "stop-session", {id:chosen.id, cls:"ss-ghost danger-text", glyph:"stop"}) : ""}</div></section>`;
+    `<div class="ss-card-b">${hint ? `<p class="run-hint">${esc(hint)}</p>` : ""}${locator}${canStop ? btn("Stop run", "stop-session", {id:chosen.id, cls:"ss-ghost danger-text", glyph:"stop"}) : ""}</div></section>`;
   const approvals = pending.map(r => `<div class="session-request">${icon("inbox",16)}
     <div><small>${r.status === "sending" ? "Awaiting confirmation" : "Needs your review"}</small>
     <strong>${esc(r.label)}</strong></div>${btn(r.status === "sending" ? "View" : "Review", "request", {
@@ -482,8 +507,8 @@ export function sessionsPage(s) {
         <div class="ss-meta">${meta}${taskLine ? '<i aria-hidden="true">·</i>' + taskLine : ""}${where ? '<i aria-hidden="true">·</i>' + where : ""}</div></div>
       <div class="console-actions">
         ${canLaunchTerm ? btn("Group chat", "open-group-chat", {id: w.id, cls: "ss-btn", glyph: "chat", title: "Open shared team chat with all sessions in this workspace"}) : ""}
-        ${canLaunchTerm && managed ? btn("In-App Terminal", "workspace-terminal", {id: w.id, cls: "ss-btn", glyph: "terminal"}) : ""}
-        ${canReopen && managed ? btn("Restart run", "reopen-session", {id: chosen.id, cls: "ss-btn", glyph: "refresh"}) : ""}
+        ${canLaunchTerm && managed ? btn(L("Folder shell"), "workspace-terminal", {id: w.id, cls: "ss-btn", glyph: "terminal", title: L("Opens a plain shell in this folder. It does not start the agent.")}) : ""}
+        ${canReopen && managed ? btn("Restart run", "reopen-session", {id: chosen.id, cls: "ss-btn" + (["offline", "stopped", "failed"].includes(chosen.status) ? " primary" : ""), glyph: "refresh"}) : ""}
         ${menu ? `<details class="hm-menu ss-menu"><summary class="ss-icon" title="More" aria-label="More actions for ${esc(chosen.name)}">${icon("dots", 14)}</summary><div class="hm-menu-pop" role="menu">${menu}</div></details>` : ""}
       </div>
     </header>${tabBar}<div class="ss-panel" id="ss-panel" role="tabpanel" aria-labelledby="ss-tab-${tab}" data-tab="${tab}" data-scroll="session-${esc(chosen.id)}-${tab}">${panel}</div></div>`;
@@ -629,7 +654,7 @@ function rosterChip(s, person, active, liveTerminals) {
       ? (live ? "Running in Century's terminal, on call for this card" : "Runs in Century's terminal — start it from the session page")
       : native
         ? "Native terminal connected to the board"
-        : "External terminal — sync via century-board";
+        : L("Tracked: not run by Century. Open the session and press Run in Century so it answers.");
   const branchPill = person.branch ? '<span class="desk-roster-branch" title="Git worktree: '+esc(person.branch)+'">'+icon("branch",11)+esc(person.branch)+'</span>' : "";
   const unreadDot = person.terminalUnread && !person.terminalAttention ? '<span class="rail-unread-dot" title="Unread terminal output"></span>' : "";
   const tip = person.name + " · " + modeHint + (person.branch ? " · " + person.branch : "") + (person.terminalAttention ? " · " + person.terminalAttention : "");
@@ -869,7 +894,7 @@ function deliveryLine(s, t, message) {
     if (person.mode === "managed") return wakes ? [L("gets a turn"), "ok"] : [L("inbox only (note)"), "warn"];
     if (isInApp(person)) return live.has("session:" + person.id) ? [L("on call"), "ok"] : [L("terminal not running"), "warn"];
     if (isNative(person)) return [L("own terminal · answers if on call"), "maybe"];
-    return [L("tracked · not run by Century"), "warn"];
+    return [L("tracked · not run by Century · press Run in Century on its session"), "warn"];
   };
   return '<div class="delivery-line" aria-label="Delivery">' + targets.map(person => {
     const [label, tone] = state(person);
