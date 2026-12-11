@@ -254,7 +254,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '' }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '' }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -287,6 +287,8 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     const THREAD = ${JSON.stringify(thread)};
     window.__boardMarkMs = 600000; // hold the board's moved / failed ring for the shot
     const THREADS = { t1: THREAD, t2: ${JSON.stringify(threadT2)}, t3: [] };
+    // Tests add posts (a reply arriving) with this, then fire 'century-changed' (ux-user2-chat.mjs).
+    window.__threadPush = (taskId, msg) => { (THREADS[taskId] ||= []).push(msg); };
     // Search-only rows (never shown in a thread): a Thai message, for the palette's Thai query shot.
     const SEARCH_EXTRA = [{ id: 'm-th', author: 'Molt', body: 'สรุปจากการประชุม: ปุ่มย่อหน้าต่างทับช่องค้นหาบน Windows 11 พรุ่งนี้จะแก้ใน ui/styles.css', createdAt: ${NOW} - 300000 }];
     const log = (window.__mockLog = []);
@@ -305,6 +307,21 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       Object.assign(b5, { title: i1.title, body: 'From issue #12\\n\\nKeep the Ctrl K hint clear of the caption buttons.', issueId: 'i1', assignee: 'Molt' });
       DETAIL.issues.forEach((i) => { if (!i.cardId) i.cardId = ''; });
       DETAIL.boardCards.forEach((c) => { if (!c.issueId) c.issueId = ''; });
+    }
+    // Item 14 (KJ's real use), agentMode 'states': one agent per between-turns state in #general:
+    // Jackal on call (inside century-board wait), Molt thinking / replying (a question to it is
+    // unanswered), Cal working on a card, Vega offline.
+    const AGENT_MODE = ${JSON.stringify(agentMode)};
+    if (AGENT_MODE) {
+      const s1 = SNAP.sessions.find((x) => x.id === 's1'), s2 = SNAP.sessions.find((x) => x.id === 's2');
+      Object.assign(s1, { mode: 'linked', runner: 'in_app', status: 'connected', listening: true, locator: 'Codex · in Century · ws' });
+      Object.assign(s2, { status: 'ready', awaitingReply: { messageId: 'm1', since: ${NOW} - 20000 } });
+      SNAP.sessions.push({ id: 's4', workspaceId: 'ws1', name: 'Cal', provider: 'Claude', mode: 'managed', status: 'ready', runId: 'r4', taskId: 't1', locator: '', updatedAt: ${NOW} - 50000 },
+        { id: 's5', workspaceId: 'ws1', name: 'Vega', provider: 'Agy', mode: 'managed', status: 'stopped', runId: null, taskId: 't1', locator: '', updatedAt: ${NOW} - 900000 });
+      SNAP.participants.push({ taskId: 't1', sessionId: 's4' }, { taskId: 't1', sessionId: 's5' });
+      SNAP.terminalTasks = [...(SNAP.terminalTasks || []), 'session:s1'];
+      DETAIL.boardCards.forEach((c) => { if (c.assignee === 'Jackal') c.stage = c.stage === 'in_progress' ? 'review' : c.stage; });
+      DETAIL.boardCards.unshift({ id: 'b-cal', title: 'Release notes', body: '', stage: 'in_progress', assignee: 'Cal', assigneeId: 's4', author: 'KJ', updatedAt: ${NOW} - 60000 });
     }
     // spaceMode '' (a relay with Space edit and delete), 'old' (a relay deployed before them).
     const SPACE_MODE = ${JSON.stringify(spaceMode)};

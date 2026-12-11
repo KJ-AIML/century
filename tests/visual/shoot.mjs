@@ -140,6 +140,12 @@ const views = [
   ...boardViews(),
   ...spaceWorkViews(),
   ...agentWorkViews(),
+  // Item 14 (KJ's real use): On call · waiting for messages, Thinking / replying…, Working on a
+  // card, Offline, in the channel chips, the line under the posts and At the table; EN and TH.
+  ...["", "th"].map((lang) => ({ name: "agent-states" + (lang ? "-th" : ""), kind: "space", view: space("c-general"), agentMode: "states", lang, widths: [1360],
+    steps: [{ wait: "#sheet[open] .conv-head" }, { wait: "#space-rail .sb-agent-row" }] })),
+  ...["", "th"].map((lang) => ({ name: "agent-states-local" + (lang ? "-th" : ""), kind: "local", agentMode: "states", lang, widths: [1360], view: { view: "desk", workspaceId: "ws1" },
+    steps: [{ click: '#nav [data-view="overview"]' }, { wait: 'body[data-screen="overview"] .hm-agent' }] })),
   // R9 terminal: the Terminal view and the in-task panel, with a fake PTY (fixtures.mjs TERM_OUT).
   ...terminalViews(),
   // R10 Insights (Quotas / Costs / Tokens, quota chip + popover) and Settings pages.

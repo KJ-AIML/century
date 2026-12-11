@@ -1,12 +1,13 @@
 // Space #task-board card detail (QA play O1): open a card (click or Enter), edit its title, notes
 // and assignee, or delete it after a confirm step. Relays with `boardEdit` accept title/body on
 // PATCH board/:id and DELETE board/:id; on an older relay the dialog is read-only and says why.
-// The assignee field is a plain text input with the Space's agents as suggestions; the inline
-// assignee picker on the card itself (agent-work, #30) stays the quick path.
+// The assignee is a picker of the Space's agents and people (blind user 2 #2: an agent picked
+// here gets the card in its inbox); the inline assignee picker on the card (agent-work, #30)
+// stays the quick path.
 //
 // Every relay or user value goes through esc(). Thai strings via T(en, th).
 import { esc, icon } from "./visuals.js";
-import { cardIssue } from "./agent-work.js";
+import { cardIssue, assigneeSelect, cardProgress } from "./agent-work.js";
 
 export const cardEditable = (detail) => Number(detail?.boardEdit) >= 1;
 
@@ -26,7 +27,6 @@ export function cardDialog(s, head) {
   }
   const editable = cardEditable(detail);
   const stage = Object.hasOwn(STAGES, card.stage) ? T(...STAGES[card.stage]) : card.stage;
-  const names = [...new Set((detail.devices || []).flatMap((dv) => (dv.agents || []).map((a) => a.name)).filter(Boolean))];
   const ro = editable ? "" : " readonly";
   if (d.confirmDelete) {
     const issue = cardIssue(detail, card);
@@ -39,11 +39,12 @@ export function cardDialog(s, head) {
   }
   return `<div class="modal-inner sx-dialog" data-dialog="space-card">${head(T("Card", "การ์ด"))}
     <p class="form-hint sx-card-meta">${esc(stage)}${card.author ? ` · ${T("added by", "เพิ่มโดย")} ${esc(card.author)}` : ""}</p>
+    ${cardProgress(card, th) ? `<p class="aw-progress" data-stage="${esc(card.stage)}" role="status">${esc(cardProgress(card, th))}</p>` : ""}
     <form class="form-grid space-inline-form sx-form" data-form="space-card-edit" data-space="${esc(detail.space?.id || d.spaceId || "")}" data-id="${esc(card.id)}">
       <label class="field"><span>${T("Title", "หัวข้อ")}</span><input name="title" required maxlength="200" autocomplete="off" value="${esc(card.title)}"${ro} autofocus /></label>
       <label class="field"><span>${T("Notes", "รายละเอียด")}</span><textarea name="body" rows="5"${ro}>${esc(card.body || "")}</textarea></label>
-      <label class="field"><span>${T("Assignee", "ผู้รับผิดชอบ")}</span><input name="assignee" list="sx-card-agents" maxlength="80" autocomplete="off" placeholder="${T("Unassigned", "ยังไม่มีผู้รับผิดชอบ")}" value="${esc(card.assignee || "")}"${ro} /></label>
-      <datalist id="sx-card-agents">${names.map((n) => `<option value="${esc(n)}"></option>`).join("")}</datalist>
+      <label class="field"><span>${T("Assignee", "ผู้รับผิดชอบ")}</span>${assigneeSelect(s, detail, card, editable ? "" : " disabled")}</label>
+      <p class="field-note sx-card-agent-note">${T("An agent you pick gets the card in its inbox and can take and finish it.", "agent ที่เลือกจะได้รับการ์ดใน inbox และรับงานจนเสร็จได้เอง")}</p>
       ${editable ? "" : `<p class="form-hint">${T("This relay cannot edit cards yet. Deploy the latest relay to edit or delete cards.", "Relay นี้ยังแก้ไขการ์ดไม่ได้ อัปเดต Relay เป็นเวอร์ชันล่าสุดเพื่อแก้ไขหรือลบการ์ด")}</p>`}
       <div class="modal-foot">
         ${editable ? `<button type="button" class="button danger sx-card-delete" data-act="space-card-delete" data-id="${esc(card.id)}">${icon("trash", 14)}${T("Delete", "ลบ")}</button>` : ""}

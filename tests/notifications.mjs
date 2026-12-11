@@ -214,7 +214,7 @@ const base = {
   assert.match(en.body, /type="time" value="22:00" data-change="notify-quiet-from"[^>]* disabled/);
   assert.match(en.body, /data-act="notify-test"/);
   const th = notificationsPanel({ settings: { language: "th" } }, helpers(true));
-  for (const word of ["แจ้งเตือนเมื่อ", "ต้องการคุณ", "มีคนกล่าวถึงคุณ", "ช่วงเวลาเงียบ", "ส่งทดสอบ", "เสียง"]) assert.ok(th.body.includes(word), word);
+  for (const word of ["แจ้งเตือนเมื่อ", "รอคุณอยู่", "มีคนกล่าวถึงคุณ", "ช่วงเวลาเงียบ", "ส่งทดสอบ", "เสียง"]) assert.ok(th.body.includes(word), word);
   assert.ok(th.lead.includes("Century จะแจ้งเตือน"));
   // Every interpolated value is escaped.
   assert.doesNotMatch(en.body, /<script/);

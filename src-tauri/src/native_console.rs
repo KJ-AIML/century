@@ -22,7 +22,7 @@ mod platform {
 
     /// Sent only when the owner gave the session a first message. Like the guide, every
     /// character is fixed: the owner's words travel on the board, never on the command line.
-    const KICKOFF: &str = "Century: you are on call for your task board. Run century-board inbox. If there is a message addressed to you or to everyone on your card, do what it asks and post results and file paths on the card with century-board. Then stay on call: run century-board wait --after SEQ --timeout 600 with the last sequence you read, handle new messages addressed to you or to everyone on the card, and stop only when the owner says you are done.";
+    const KICKOFF: &str = "Century: you are on call for your task board. Run century-board inbox. If there is a message addressed to you or to everyone on your card, do what it asks and post results and file paths on the card with century-board. Then stay on call: run century-board wait --after SEQ --timeout 600 with the last sequence you read, handle new messages addressed to you or to everyone on the card, and stop only when the owner says you are done. When the owner pauses or closes the conversation (for example: ok, wait for now / นอนรอไปก่อนนะ), answer once with one short line such as: Got it, on call. / รับทราบครับ รอสายอยู่ - then keep waiting. Keep acknowledgements to one line, and do not answer messages that are addressed to someone else.";
 
     /// Providers whose CLI accepts an initial interactive prompt, and the flag (if any) before it.
     fn kickoff_flag(executable: &Path) -> Option<&'static str> {
@@ -325,6 +325,8 @@ mod platform {
                 String::from_utf16(&raw[..raw.len() - 1]).unwrap()
             };
             assert!(!KICKOFF.contains(['"', '\\']));
+            // Item 14: a paused conversation gets a one-line acknowledgement, nothing else.
+            assert!(KICKOFF.contains("Got it, on call.") && KICKOFF.contains("รับทราบครับ รอสายอยู่") && KICKOFF.contains("addressed to someone else"));
             let claude = cmd("claude.exe");
             assert!(claude.ends_with(&format!(" \"{KICKOFF}\"")), "{claude}");
             assert_eq!(claude.matches("century-board joined").count(), 1, "guide only once");
@@ -375,7 +377,7 @@ mod platform {
 
     /// Sent only when the owner gave the session a first message. Like the guide, every
     /// character is fixed: the owner's words travel on the board, never on the command line.
-    const KICKOFF: &str = "Century: you are on call for your task board. Run century-board inbox. If there is a message addressed to you or to everyone on your card, do what it asks and post results and file paths on the card with century-board. Then stay on call: run century-board wait --after SEQ --timeout 600 with the last sequence you read, handle new messages addressed to you or to everyone on the card, and stop only when the owner says you are done.";
+    const KICKOFF: &str = "Century: you are on call for your task board. Run century-board inbox. If there is a message addressed to you or to everyone on your card, do what it asks and post results and file paths on the card with century-board. Then stay on call: run century-board wait --after SEQ --timeout 600 with the last sequence you read, handle new messages addressed to you or to everyone on the card, and stop only when the owner says you are done. When the owner pauses or closes the conversation (for example: ok, wait for now / นอนรอไปก่อนนะ), answer once with one short line such as: Got it, on call. / รับทราบครับ รอสายอยู่ - then keep waiting. Keep acknowledgements to one line, and do not answer messages that are addressed to someone else.";
 
     fn exe_name(executable: &Path) -> Option<String> {
         let name = executable.file_name()?.to_str()?.to_ascii_lowercase();

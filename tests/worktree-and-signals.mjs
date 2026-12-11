@@ -157,7 +157,7 @@ const cardHtml = drawer({
 assert.match(cardHtml, /desk-roster-chip has-attention/);
 assert.match(cardHtml, /Needs you · terminal input/);
 assert.match(cardHtml, /desk-roster-branch[^>]*>.*century\/claude-feat/);
-assert.match(cardHtml, /<small>On call<\/small>/);
+assert.match(cardHtml, /<small>Answers @mentions<\/small>/);
 assert.match(cardHtml, /rail-unread-dot/);
 
 // 6. Unified ConPTY Attention Hub: Needs you inbox, Sidebar badge/queue, Task Board card, and Ctrl+K Search all surface live terminalAttention.

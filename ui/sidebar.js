@@ -56,7 +56,8 @@ export function stageRing(tone, label = "") {
 
 // Session signal states (visuals.js sessionSignal) normalised to the six design statuses.
 const PRESENCE = {
-  working: "working", starting: "starting",
+  // Blind user 2 #16: Ready had the hollow grey "idle" ring while its tooltip said Ready.
+  working: "working", starting: "starting", ready: "ready",
   needsYou: "needs", confirming: "needs",
   failed: "failed", offline: "offline", stopped: "offline",
 };
@@ -76,10 +77,11 @@ function initials(name = "") {
 /** Relay state for the footer: none (not set), unreachable, connected, or set (not checked yet). */
 export function relayState(s) {
   const relay = s.data?.teamRelay || {};
-  if (!relay.url || !relay.hasSecret) return { key: "none", label: "No relay" };
-  if (s.relayUnreachable) return { key: "unreachable", label: "Relay unreachable" };
-  if (s.spacesLoadedFor === relay.url) return { key: "ok", label: "Relay connected" };
-  return { key: "set", label: "Relay set up" };
+  const th = s.settings?.language === "th", T = (en, thai) => (th ? thai : en);
+  if (!relay.url || !relay.hasSecret) return { key: "none", label: T("No relay", "ยังไม่มี Relay") };
+  if (s.relayUnreachable) return { key: "unreachable", label: T("Relay unreachable", "ติดต่อ Relay ไม่ได้") };
+  if (s.spacesLoadedFor === relay.url) return { key: "ok", label: T("Relay connected", "เชื่อมต่อ Relay แล้ว") };
+  return { key: "set", label: T("Relay set up", "ตั้งค่า Relay แล้ว") };
 }
 
 /**
@@ -91,7 +93,9 @@ export function sidebarFooter(s) {
   const name = cfg.userName || "You";
   const relay = relayState(s);
   const dark = typeof document !== "undefined" ? document.documentElement.dataset.theme !== "light" : cfg.themeMode !== "light";
-  const themeTip = dark ? "Switch to light theme" : "Switch to dark theme";
+  const th = cfg.language === "th";
+  const themeTip = th ? (dark ? "เปลี่ยนเป็นธีมสว่าง" : "เปลี่ยนเป็นธีมมืด") : dark ? "Switch to light theme" : "Switch to dark theme";
+  const settingsWord = th ? "การตั้งค่า" : "Settings";
   const onSettings = s.view === "settings";
   return `<div class="sb-foot">
     <span class="sb-me" title="${esc(name)} · ${esc(relay.label)}">
@@ -99,7 +103,7 @@ export function sidebarFooter(s) {
       <span class="sb-me-copy"><strong>${esc(name)}</strong><small data-relay="${relay.key}">${esc(relay.label)}</small></span>
     </span>
     <button type="button" class="sb-icon-btn" data-act="toggle-theme" title="${esc(themeTip)}" aria-label="${esc(themeTip)}">${icon(dark ? "moon" : "sun", 15)}</button>
-    <button type="button" class="sb-icon-btn rail-profile-btn${onSettings ? " current" : ""}" data-act="nav" data-view="settings" title="Settings" aria-label="Settings"${onSettings ? ' aria-current="page"' : ""}>${icon("settings", 15)}</button>
+    <button type="button" class="sb-icon-btn rail-profile-btn${onSettings ? " current" : ""}" data-act="nav" data-view="settings" title="${settingsWord}" aria-label="${settingsWord}"${onSettings ? ' aria-current="page"' : ""}>${icon("settings", 15)}</button>
   </div>`;
 }
 

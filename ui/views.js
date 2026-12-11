@@ -24,7 +24,8 @@ import {
   noItems,
   stageTone,
 } from "./visuals.js";
-import { L, LF, chatTh } from "./chat-th.js";
+import { L, LF, chatTh, channelTopic } from "./chat-th.js";
+import { spaceBrief } from "./space-admin.js";
 import { home } from "./home.js";
 import { needsView } from "./needs.js";
 import { sideRow, sideLabel, sideIconButton, stageRing, presenceOf, withPresence } from "./sidebar.js";
@@ -297,14 +298,21 @@ export function rail(s) {
     nav: header + pathRow + '<div class="sb-rows">' + navRows + '</div>',
     cards,
     peers,
+    // Breadcrumb words follow the language (blind test 2 #15: "Settings" stayed English in Thai).
     crumbs:
-      (s.view === "desk" ? icon("folder",15)+'<span>'+esc(w?.name || "Workspace")+'</span>'+icon("right",12)+'<strong>'+esc(s.data.tasks.find(task=>task.id===s.taskId)?.title || "Home")+'</strong>' :
-       s.view === "projects" ? icon("stack",16) + "<strong>All projects</strong>" :
-        btn("Projects","nav",{cls:"crumb-projects",glyph:"stack",attrs:'data-view="projects" title="Projects"'}) + icon("right",12) +
-        (global ? "" : "<span>" + esc(w?.name || (["quotas","costs","tokens","settings"].includes(s.view) ? (typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "") ? "This Mac" : "This PC") : "Workspace")) + "</span>" + icon("right",12)) +
-        "<strong>" + esc(names[s.view]?.[0] || "Home") + "</strong>"),
+      (s.view === "desk" ? icon("folder",15)+'<span>'+esc(w?.name || crumbWord("Workspace"))+'</span>'+icon("right",12)+'<strong>'+esc(s.data.tasks.find(task=>task.id===s.taskId)?.title || crumbWord("Home"))+'</strong>' :
+       s.view === "projects" ? icon("stack",16) + "<strong>" + esc(crumbWord("All projects")) + "</strong>" :
+        btn(crumbWord("Projects"),"nav",{cls:"crumb-projects",glyph:"stack",attrs:'data-view="projects" title="'+esc(crumbWord("Projects"))+'"'}) + icon("right",12) +
+        (global ? "" : "<span>" + esc(w?.name || crumbWord(["quotas","costs","tokens","settings"].includes(s.view) ? (typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "") ? "This Mac" : "This PC") : "Workspace")) + "</span>" + icon("right",12)) +
+        "<strong>" + esc(crumbWord(names[s.view]?.[0] || "Home")) + "</strong>"),
   };
 }
+const CRUMBS_TH = {
+  Home: "หน้าแรก", Projects: "โปรเจกต์", "All projects": "ทุกโปรเจกต์", "Needs you": "รอคุณอยู่", Board: "บอร์ด",
+  Sessions: "Session", Terminal: "เทอร์มินัล", Settings: "การตั้งค่า", Examples: "ตัวอย่าง", Quotas: "โควตา",
+  Costs: "ค่าใช้จ่าย", Tokens: "Token", Workspace: "เวิร์กสเปซ", "This Mac": "Mac เครื่องนี้", "This PC": "PC เครื่องนี้",
+};
+const crumbWord = (en) => (chatTh() && CRUMBS_TH[en]) || en;
 const eventIcons = {question:"ask", reply:"corner", decision:"branch", result:"check", handoff:"corner", note:"chat", reference:"link"};
 // R8: Home (ui/home.js) replaces the Overview and the Desk workspace hub; Needs you is ui/needs.js.
 export function overview(s) {
@@ -580,9 +588,12 @@ function taskComposer(s, task, roster) {
     <label class="recipient conv-select" title="${L("Addressed to")}">${icon("people",14)}<span class="sr-only">Addressed session</span>
     <select name="recipientId" data-draft="to-${esc(task.id)}"><option value="">${L("Everyone")}</option>
     ${roster.map(person=>`<option value="${esc(person.id)}">${esc(person.name + (person.roomPeer ? " · "+roomDeviceLabel(person.roomPeer) : ""))}</option>`).join("")}</select>${chevron}</label>`;
-  const place = String(task.title || "");
+  // Re-run finding (#9): the local card title keeps the Space name it had when the channel was
+  // joined ("#releases · Siam Dev"); a Space channel says its live name instead.
+  const live = spaceChannelOf(s, task);
+  const place = live?.space ? "#" + live.name + " · " + live.space : String(task.title || "");
   return `<form class="composer card-composer" data-form="message" data-task="${esc(task.id)}" data-reply="${esc(question?.id)}">
-    ${replyBar}${question ? "" : `<div class="composer-target sr-only" aria-hidden="true"><span>Posting to</span><strong>${esc(task.title)}</strong></div>`}<label class="sr-only" for="message">${question ? "Reply to question" : "Post to task " + esc(task.title)}</label>
+    ${replyBar}${question ? "" : `<div class="composer-target sr-only" aria-hidden="true"><span>Posting to</span><strong>${esc(task.title)}</strong></div>`}<label class="sr-only" for="message">${question ? "Reply to question" : esc(LF.postTo(place, Boolean(live)))}</label>
     <textarea id="message" name="body" rows="2" required maxlength="12000" data-draft="${esc(key)}"
       placeholder="${question ? L("Write a reply…") : esc(LF.messageTo(place))}"></textarea>
     <div class="compose-foot">${btn("","desk-files",{cls:"compose-attach",glyph:"link",title:L("Attach a file or insert a reference")})}<span class="conv-vr" aria-hidden="true"></span>${address}
@@ -593,20 +604,24 @@ function taskComposer(s, task, roster) {
 }
 
 // Card tab: goal, workflow track (or the latest exchange) and the Questions / Decisions / Results outline.
-function cardContext(s, t, members, workflow) {
+// A Space #channel has no stage: it shows who is in it, its topic and the Questions / Decisions /
+// Results outline, without the Open → Done track (blind test 2 #11).
+function cardContext(s, t, members, workflow, channel) {
   const exchange = s.data.boardWorkspace===t.workspaceId && s.data.boardExchanges?.find(row=>row.taskId===t.id);
   const showingExchange = Boolean(exchange && s.deskFigure==="exchange");
-  const controls = '<div class="figure-options">'+btn("Workflow","desk-figure",{id:"workflow",cls:"figure-option",attrs:'aria-pressed="'+!showingExchange+'"'})+
-    (exchange ? btn("Exchange","desk-figure",{id:"exchange",cls:"figure-option",attrs:'aria-pressed="'+showingExchange+'"'}) : "")+'</div>';
-  const track = '<ol class="desk-workflow">'+workflow.map(step=>'<li data-current="'+(step.stage===t.stage)+'"><i aria-hidden="true"></i><span>'+esc(step.label)+'</span></li>').join("")+'</ol>';
+  const controls = '<div class="figure-options">'+btn(L("Workflow"),"desk-figure",{id:"workflow",cls:"figure-option",attrs:'aria-pressed="'+!showingExchange+'"'})+
+    (exchange ? btn(L("Exchange"),"desk-figure",{id:"exchange",cls:"figure-option",attrs:'aria-pressed="'+showingExchange+'"'}) : "")+'</div>';
+  const track = channel ? "" : '<ol class="desk-workflow">'+workflow.map(step=>'<li data-current="'+(step.stage===t.stage)+'"><i aria-hidden="true"></i><span>'+esc(step.label)+'</span></li>').join("")+'</ol>';
   const author = id=>namedSession(s,id)?.name;
-  const body = showingExchange ? '<div class="figure-exchange"><small>'+esc(author(exchange.sessionId)||exchange.author)+' → '+esc(author(exchange.recipientId)||"Task group")+
+  const body = showingExchange ? '<div class="figure-exchange"><small>'+esc(author(exchange.sessionId)||exchange.author)+' → '+esc(author(exchange.recipientId)||(channel ? L("Everyone in this channel") : "Task group"))+
     '</small><button type="button" data-act="jump-question" data-id="'+esc(exchange.questionId)+'">'+esc(exchange.question)+icon("right",13)+'</button></div>' :
     track+'<div id="workflow-outline" class="workflow-outline"></div>';
   const people = members.map(person=>person.name).join(" · ");
-  return '<section class="desk-figure conv-card-context" aria-label="Task context"><h3>'+L("Task context")+'</h3>'+
+  const heading = channel ? L("About this channel") : L("Task context");
+  const goal = channel ? channelTopic(channel.topic || t.goal) : t.goal;
+  return '<section class="desk-figure conv-card-context" aria-label="'+esc(heading)+'"><h3>'+esc(heading)+'</h3>'+
     '<p class="conv-card-people">'+esc(people||L("No participants yet"))+'</p>'+
-    (t.goal ? '<p class="task-goal">'+esc(t.goal)+'</p>' : '')+
+    (goal ? '<p class="task-goal">'+esc(goal)+'</p>' : '')+
     '<div class="figure-paper">'+controls+body+'</div></section>';
 }
 
@@ -644,7 +659,8 @@ function spaceChannelOf(s, t) {
   return {
     name: channel?.name || String(t.title || "").replace(/^#/, ""),
     topic: channel?.topic || "",
-    brief: detail?.space?.pinnedBrief || "",
+    // Blind user 2 (#9): a default brief written for the old name reads with the current one.
+    brief: spaceBrief(detail?.space) || "",
     space: detail?.space?.name || "",
     spaceId: bound.spaceId,
     archived: Boolean(channel?.archived),
@@ -653,11 +669,12 @@ function spaceChannelOf(s, t) {
 function rosterChip(s, person, active, liveTerminals) {
   const inApp = isInApp(person), native = isNative(person);
   const live = liveTerminals.has("session:" + person.id);
-  const modeTag = L(person.roomPeer ? "Remote" : person.mode === "managed" ? "Auto" : inApp ? (live ? "On call" : "In Century") : native ? "Native" : "Tracked");
+  // Plain words instead of Remote / Auto / On call (blind test 2 #17).
+  const modeTag = L(person.roomPeer ? "Other device" : person.mode === "managed" ? "Answers @mentions" : inApp ? (live ? "Answers @mentions" : "In Century") : native ? "Native" : "Tracked");
   const modeHint = person.roomPeer ? LF.sessionOn(roomDeviceLabel(person.roomPeer)) : person.mode === "managed"
-    ? "Auto-delivered in Century"
+    ? "Runs in Century and answers @mentions by itself"
     : inApp
-      ? (live ? "Running in Century's terminal, on call for this card" : "Runs in Century's terminal — start it from the session page")
+      ? (live ? "Running in Century's terminal and answers @mentions here" : "Runs in Century's terminal — start it from the session page")
       : native
         ? "Native terminal connected to the board"
         : L("Tracked: not run by Century. Open the session and press Run in Century so it answers.");
@@ -668,11 +685,14 @@ function rosterChip(s, person, active, liveTerminals) {
     avatar(person.provider,"tiny")+'<strong>'+esc(person.name)+unreadDot+'</strong>'+statusPill(person,active.get(person.id))+
     branchPill+'<small>'+esc(modeTag)+'</small></button>';
 }
-function typingLine(members) {
-  const busy = members.filter(person => person.status === "working");
+// Item 14: only an agent replying to a question or running a turn is "working…" under the posts.
+// One sitting in `century-board wait` (on call) or only owning a card is not.
+export function typingLine(members) {
+  const busy = members.map(person => [person, sessionSignal(person, null)]).filter(([, sig]) => sig.activity === "replying" || sig.activity === "turn");
   if (!busy.length) return "";
-  const names = busy.slice(0, 2).map(person => person.name).join(" and ") + (busy.length > 2 ? " and " + (busy.length - 2) + " more" : "");
-  return '<div class="conv-typing" role="status">'+avatar(busy[0].provider,"tiny")+'<span>'+esc(LF.working(names, busy.length > 1))+'</span></div>';
+  const names = busy.slice(0, 2).map(([person]) => person.name).join(" and ") + (busy.length > 2 ? " and " + (busy.length - 2) + " more" : "");
+  const text = busy.every(([, sig]) => sig.activity === "replying") ? LF.replying(names, busy.length > 1) : LF.working(names, busy.length > 1);
+  return '<div class="conv-typing" role="status">'+avatar(busy[0][0].provider,"tiny")+'<span>'+esc(text)+'</span></div>';
 }
 // R7: Members drawer toggle (Space #channels). The drawer itself lives in #drawer-slot (members.js).
 function membersToggle(on) {
@@ -694,22 +714,23 @@ export function drawer(s, t) {
     avatar(person.provider,"tiny")+'<span><strong>'+esc(person.name)+'</strong>'+statusPill(person,active.get(person.id))+'</span></button>'+
     btn("Brief","copy-task-brief",{id:t.id,cls:"button compact person-brief",glyph:"copy",title:"Copy kickoff brief for "+person.name,attrs:'data-session="'+esc(person.id)+'"'})+'</div>').join("");
   const memberActions = '<div class="member-collab-actions">'+
-    btn("Copy agent brief","copy-task-brief",{id:t.id,cls:"button compact",glyph:"copy",title:"Copy ready-to-paste brief & board commands for any AI agent"})+
-    (canInstallSkill ? btn("Install board skill","install-board-skill",{id:project.id,cls:"button compact",glyph:"terminal",title:"Install century-board SKILL.md into .agents/skills and .claude/skills"}) : "")+
+    btn(L("Copy agent brief"),"copy-task-brief",{id:t.id,cls:"button compact",glyph:"copy",title:"Copy ready-to-paste brief & board commands for any AI agent"})+
+    (canInstallSkill ? btn(L("Install board skill"),"install-board-skill",{id:project.id,cls:"button compact",glyph:"terminal",title:"Install century-board SKILL.md into .agents/skills and .claude/skills"}) : "")+
     '</div>';
   const tab=s.inspectorTab||"evidence", open=s.inspectorOpen!==false;
-  const tabs=[["evidence","Files"],["steps","Steps"],["people","People"],["details","Card"]].map(([id,label])=>btn(L(label),"desk-tab",{id,cls:"desk-tab",attrs:'aria-pressed="'+(tab===id)+'"'})).join("");
-  const tools = (project?.folderless && !project.sample ? btn("Attach folder","attach-project",{id:project.id,glyph:"folder"}) :
-    canTerminal ? btn("Open terminal","task-terminal",{cls:"button primary",id:t.id,glyph:"terminal"}) : "")+
-    btn("Copy agent brief","copy-task-brief",{id:t.id,glyph:"copy"})+
-    (canInstallSkill ? btn("Install board skill","install-board-skill",{id:project.id,glyph:"guide"}) : "")+
-    (members.length ? btn("Ask a participant","investigate",{id:t.id,glyph:"ask"}) : "")+
-    btn("Continue with…","handoff",{id:t.id,glyph:"arrow"})+btn("Copy context","copy-context",{id:t.id,glyph:"copy"})+btn("Copy task ID","copy-task-id",{cls:"text-button",id:t.id});
+  // Blind test 2 #11: on a Space #channel the fourth tab and its words say "channel", not "card" / "task".
+  const tabs=[["evidence","Files"],["steps","Steps"],["people","People"],["details",channel ? "Channel" : "Card"]].map(([id,label])=>btn(L(label),"desk-tab",{id,cls:"desk-tab",attrs:'aria-pressed="'+(tab===id)+'"'})).join("");
+  const tools = (project?.folderless && !project.sample ? btn(L("Attach folder"),"attach-project",{id:project.id,glyph:"folder"}) :
+    canTerminal ? btn(L("Open terminal"),"task-terminal",{cls:"button primary",id:t.id,glyph:"terminal"}) : "")+
+    btn(L("Copy agent brief"),"copy-task-brief",{id:t.id,glyph:"copy"})+
+    (canInstallSkill ? btn(L("Install board skill"),"install-board-skill",{id:project.id,glyph:"guide"}) : "")+
+    (members.length ? btn(L("Ask a participant"),"investigate",{id:t.id,glyph:"ask"}) : "")+
+    btn(L("Continue with…"),"handoff",{id:t.id,glyph:"arrow"})+btn(L("Copy context"),"copy-context",{id:t.id,glyph:"copy"})+btn(L(channel ? "Copy channel ID" : "Copy task ID"),"copy-task-id",{cls:"text-button",id:t.id});
   // View header: title, stage, topic, actions.
   const stageRow = workflow.find(row => row.stage === t.stage);
   const stageLabel = stageRow?.label || t.stage || "";
   const lead = channel ? icon("hash",16) : stageRing(stageTone(stageRow, t.stage), stageLabel);
-  const topic = channel ? (channel.topic || t.goal || "") : (t.goal || (project?.sample ? "Sample workspace" : project?.name || ""));
+  const topic = channel ? channelTopic(channel.topic || t.goal || "") : (t.goal || (project?.sample ? "Sample workspace" : project?.name || ""));
   const briefHidden = s.briefHidden?.has?.(t.id);
   const brief = channel?.brief && !briefHidden ? '<div class="conv-brief" role="note">'+icon("pin",14)+'<p><strong>'+L("Space brief")+'</strong> · '+esc(channel.brief)+'</p>'+
     btn("","conv-brief",{id:t.id,cls:"icon-button",glyph:"x",title:L("Hide the pinned brief"),attrs:'aria-label="'+L("Hide the pinned brief")+'"'})+'</div>' : "";
@@ -719,33 +740,35 @@ export function drawer(s, t) {
     (topic ? '<span class="conv-topic" title="'+esc(topic)+'">'+esc(topic)+'</span>' : '<span class="conv-topic"></span>')+
     '<div class="conv-acts">'+
     (channel?.brief && briefHidden ? btn("","conv-brief",{id:t.id,cls:"icon-button conv-icon",glyph:"pin",title:L("Show the pinned brief"),attrs:'aria-label="'+L("Show the pinned brief")+'"'}) : "")+
-    (canTerminal && !project.folderless ? btn(L("Terminal"),"task-terminal",{id:t.id,cls:"desk-back",glyph:"terminal",title:L("Open this card's terminal")}) : "")+
+    (canTerminal && !project.folderless ? btn(L("Terminal"),"task-terminal",{id:t.id,cls:"desk-back",glyph:"terminal",title:L(channel ? "Open this channel's terminal" : "Open this card's terminal")}) : "")+
     btn(L("Copy agent brief"),"copy-task-brief",{id:t.id,cls:"desk-back",glyph:"copy",title:"Copy ready-to-paste brief & board commands for any AI agent"})+
     btn(s.deskReturn?L("Back"):L("Task board"),"close-sheet",{cls:"desk-back",glyph:"corner",title:s.deskReturn?"Return to the previous view":"Open this project's task board"})+
     (channel ? headButton(s, t)+membersToggle(Boolean(s.members?.open?.[channel.spaceId])) : "")+
     btn("","desk-inspector",{cls:"icon-button conv-icon desk-context-toggle"+(open?" is-on":""),glyph:"panel",title:open?L("Hide details"):L("Show details"),attrs:'aria-expanded="'+open+'" aria-label="'+(open?L("Hide details"):L("Show details"))+'"'})+
-    btn("","desk-tab",{id:"details",cls:"icon-button conv-icon",glyph:"dots",title:L("Card tools"),attrs:'aria-label="'+L("Card tools")+'"'})+
+    btn("","desk-tab",{id:"details",cls:"icon-button conv-icon",glyph:"dots",title:L(channel ? "Channel tools" : "Card tools"),attrs:'aria-label="'+L(channel ? "Channel tools" : "Card tools")+'"'})+
     '</div></header>';
   const rosterBar = '<div class="desk-roster-bar conv-roster" aria-label="Session delivery status"><span class="conv-roster-label">'+(channel ? L("In this channel") : L("On this card"))+'</span>'+
     members.map(person => rosterChip(s, person, active, liveTerminals)).join("")+
-    btn(L("Add"),"manage-members",{id:t.id,cls:"conv-roster-add",glyph:"plus",title:L("Add or remove participants")})+'</div>';
-  const requests = local.length ? '<section class="desk-requests"><h3>Waiting on a response <span class="count">'+local.length+'</span></h3>'+local.map(item=>btn(item.row.label,item.kind==="approval"?"request":item.kind==="terminal"?"open-session-terminal":"input",{id:item.row.id,cls:"desk-request",glyph:item.kind==="approval"?"prompt":item.kind==="terminal"?"terminal":"ask",tail:"right"})).join("")+'</section>' : "";
-  return '<div class="live-desk conv'+(open?'':' inspector-folded')+'" data-place="'+(channel?"space":"local")+'"'+(channel?.archived?' data-archived="true"':'')+'><section class="desk-reading" aria-label="Task conversation">'+
+    btn(L("Add"),"manage-members",{id:t.id,cls:"conv-roster-add",glyph:"plus",title:L(channel ? "Add or remove agents" : "Add or remove participants")})+'</div>';
+  const requests = local.length ? '<section class="desk-requests"><h3>'+L("Waiting on a response")+' <span class="count">'+local.length+'</span></h3>'+local.map(item=>btn(item.row.label,item.kind==="approval"?"request":item.kind==="terminal"?"open-session-terminal":"input",{id:item.row.id,cls:"desk-request",glyph:item.kind==="approval"?"prompt":item.kind==="terminal"?"terminal":"ask",tail:"right"})).join("")+'</section>' : "";
+  return '<div class="live-desk conv'+(open?'':' inspector-folded')+'" data-place="'+(channel?"space":"local")+'"'+(channel?.archived?' data-archived="true"':'')+'><section class="desk-reading" aria-label="'+L(channel ? "Channel conversation" : "Task conversation")+'">'+
     header+rosterBar+brief+(channel ? pinnedBar(s, t) : "")+
-    '<div class="sheet-scroll" data-scroll="task-'+esc(t.id)+'" data-follow="off" tabindex="-1" aria-label="Read task messages">'+
+    '<div class="sheet-scroll" data-scroll="task-'+esc(t.id)+'" data-follow="off" tabindex="-1" aria-label="'+L(channel ? "Read channel messages" : "Read task messages")+'">'+
     '<div id="wb-current"'+(s.deskMode==="workbench"?'':' hidden')+'></div><div class="desk-document"'+(s.deskMode==="workbench"?' hidden':'')+'>'+
-    '<h3 class="sr-only">Messages</h3><div id="thread"></div>'+typingLine(members)+'</div></div>'+
+    '<h3 class="sr-only">Messages</h3><div id="thread"></div>'+typingLine(members)+'</div>'+
+    // Blind user 2 #13: shown by chat-follow.js when a post arrives while you read further up.
+    '<div class="chat-jump-dock"><button type="button" class="chat-jump" data-act="chat-jump" hidden aria-label="'+L("Jump to the newest messages")+'" title="'+L("Jump to the newest messages")+'">'+icon("down",14)+'<span>'+L("New messages")+'</span></button></div></div>'+
     taskComposer(s,t,roster)+
     '<div class="conv-foot"><div id="steps-capsule"></div><span class="conv-kbd"><kbd class="k-mac">⌘↵</kbd><kbd class="k-win">Ctrl Enter</kbd> '+L("to post")+'</span><div id="composer-meter"></div></div></section>'+
-    (open?divider("context"):"")+'<aside class="desk-inspector" aria-label="Task context"'+(open?'':' hidden')+'><nav class="desk-tabs" aria-label="Context panel">'+tabs+
+    (open?divider("context"):"")+'<aside class="desk-inspector" aria-label="'+L(channel ? "About this channel" : "Task context")+'"'+(open?'':' hidden')+'><nav class="desk-tabs" aria-label="Context panel">'+tabs+
     btn("","desk-inspector",{cls:"icon-button conv-close",glyph:"x",title:L("Close details"),attrs:'aria-label="'+L("Close details")+'"'})+'</nav>'+
     '<div class="inspector-scroll" data-scroll="desk-context-'+esc(t.id)+'-'+tab+'" data-follow="off">'+
     '<section class="desk-evidence"'+(tab==="evidence"?'':' hidden')+'><div id="artifact-files"></div><div id="task-evidence"></div>'+requests+'</section>'+
-    '<section class="task-steps"'+(tab==="steps"?'':' hidden')+'><h3>'+L("Task steps")+'</h3><div id="task-steps"></div></section>'+
-    '<section class="task-members" aria-label="Task participants"'+(tab==="people"?'':' hidden')+'><div class="members-heading"><h3>'+L("Participants")+'</h3><span class="count">'+members.length+'</span>'+
-    btn(L("Manage"),"manage-members",{id:t.id,cls:"text-button"})+'</div><div class="participants">'+(names||'<p class="muted">'+L("No sessions have joined this task.")+'</p>')+'</div>'+memberActions+'</section>'+
-    '<section class="desk-details"'+(tab==="details"?'':' hidden')+'><label class="stage-control"><span>'+L("Task stage")+'</span><select data-change="move" data-task="'+esc(t.id)+'">'+stageOptions+'</select></label>'+
-    cardContext(s,t,members,workflow)+
+    '<section class="task-steps"'+(tab==="steps"?'':' hidden')+'><h3>'+L(channel ? "Steps" : "Task steps")+'</h3><div id="task-steps"></div></section>'+
+    '<section class="task-members" aria-label="'+L(channel ? "Agents in this channel" : "Task participants")+'"'+(tab==="people"?'':' hidden')+'><div class="members-heading"><h3>'+L(channel ? "Agents in this channel" : "Participants")+'</h3><span class="count">'+members.length+'</span>'+
+    btn(L("Manage"),"manage-members",{id:t.id,cls:"text-button"})+'</div><div class="participants">'+(names||'<p class="muted">'+L(channel ? "No agents have joined this channel." : "No sessions have joined this task.")+'</p>')+'</div>'+memberActions+'</section>'+
+    '<section class="desk-details"'+(tab==="details"?'':' hidden')+'>'+(channel ? "" : '<label class="stage-control"><span>'+L("Task stage")+'</span><select data-change="move" data-task="'+esc(t.id)+'">'+stageOptions+'</select></label>')+
+    cardContext(s,t,members,workflow,channel)+
     '<div class="drawer-actions">'+tools+'</div></section></div></aside></div>';
 }
 
@@ -758,17 +781,17 @@ export function taskEvidence(s, task) {
     for (const file of String(post.body||"").match(filePattern)||[]) if (!mentioned.has(file)) mentioned.set(file,post);
   }
   const active=s.thread.find(post=>post.id===s.evidenceId)||rows[0]||mentioned.values().next().value;
-  if (!active) return '<h3>Evidence</h3><p>File mentions, references and results from this task appear here.</p>';
+  if (!active) return '<h3>'+L("Evidence")+'</h3><p>'+L("File mentions, references and results from this conversation appear here.")+'</p>';
   const files=[...new Set(String(active.body||"").match(filePattern)||[])].slice(0,4);
   const mentions = mentioned.size ? '<h3 class="evidence-list-title">'+L("Mentioned files")+' <span>'+mentioned.size+'</span></h3>'+
     [...mentioned].map(([file,post])=>'<button class="mentioned-file" data-act="inspect-post" data-id="'+esc(post.id)+'" title="Preview the post mentioning '+esc(file)+'">'+
     '<small>'+esc(file.split(".").at(-1).toUpperCase())+'</small><span>'+esc(file)+'</span>'+icon("right",12)+'</button>').join("") : "";
-  return '<div class="evidence-object"><small>'+icon(eventIcons[active.kind],15)+esc(kinds[active.kind]||"Post")+'</small><blockquote>'+esc(String(active.body||"").slice(0,320))+'</blockquote>'+
+  return '<div class="evidence-object"><small>'+icon(eventIcons[active.kind],15)+esc(L(kinds[active.kind]||"Post"))+'</small><blockquote>'+esc(String(active.body||"").slice(0,320))+'</blockquote>'+
     (files.length?'<div class="evidence-files">'+files.map(name=>'<code>'+esc(name)+'</code>').join("")+'</div>':"")+
     '<footer>'+esc(active.author)+'</footer>'+btn(L("Go to message"),"jump-question",{id:active.id,cls:"text-button",tail:"arrow"})+'</div>'+
     mentions+(rows.length ? '<h3 class="evidence-list-title">'+esc(L("Decisions & results"))+' <span>'+rows.length+'</span></h3>' : '')+
     rows.map(post=>'<button type="button" class="evidence-entry" data-act="inspect-post" data-id="'+esc(post.id)+'" aria-pressed="'+(post.id===active.id)+'">'+
-      icon(eventIcons[post.kind],15)+'<span><small>'+esc(kinds[post.kind])+' · '+esc(post.author)+'</small><strong>'+esc(excerpt(post.body)||kinds[post.kind])+'</strong></span></button>').join("");
+      icon(eventIcons[post.kind],15)+'<span><small>'+esc(L(kinds[post.kind]))+' · '+esc(post.author)+'</small><strong>'+esc(excerpt(post.body)||L(kinds[post.kind]))+'</strong></span></button>').join("");
 }
 
 function handoffRecord(message) {
@@ -786,7 +809,7 @@ function providerSubmission(message) {
     [message.deliveredCount, "submitted"],
     [message.uncertainCount, "unconfirmed"],
   ].filter(([count]) => Number.isInteger(count) && count > 0);
-  return values.length ? `<small class="delivery-summary">Provider turns · ${values.map(([n,label])=>n+" "+label).join(" · ")}</small>` : "";
+  return values.length ? `<small class="delivery-summary">${esc(LF.delivered(values))}</small>` : "";
 }
 
 // Slack-style grouping: a post continues the previous one when the same author
@@ -912,6 +935,30 @@ function deliveryLine(s, t, message) {
     return '<span data-tone="' + tone + '"><strong>' + esc(person.name) + "</strong> " + esc(label) + action + "</span>";
   }).join("") + "</div>";
 }
+/**
+ * Blind user 2 #14: an issue or card handed to an agent is a brief addressed to it ("Assigned
+ * issue #3 to @X: title", then the details and century-board lines). People see the first line;
+ * the rest folds under "Brief for X". The agent's inbox still gets the whole message (the
+ * channel is how it reaches an agent on another device). Older briefs ("@X Issue #3 is yours:")
+ * fold the same way. Returns null for any other post.
+ */
+export function briefFold(message, body = message?.body) {
+  if (message?.kind !== "question") return null;
+  const text = String(body || "");
+  const nl = text.indexOf("\n");
+  const first = nl < 0 ? text : text.slice(0, nl);
+  const m = /^Assigned (?:issue #\d+|a card) to @([^:\s]+):/.exec(first) || /^@([^\s:]+) Issue #\d+ is yours:/.exec(first);
+  if (!m || nl < 0) return null;
+  const rest = text.slice(nl + 1).trim();
+  if (!rest) return null;
+  return {
+    first, agent: m[1], rest,
+    render(fmt) {
+      const head = fmt(first), more = fmt(rest);
+      return {me: head.me || more.me, html: head.html + `<details class="brief-fold"><summary>${esc(LF.briefFor(m[1]))}</summary><div class="brief-fold-body">${more.html}</div></details>`};
+    },
+  };
+}
 export function threadRows(s, t) {
   if (s.threadFor !== t.id) return '<div class="empty compact-empty">'+L("Loading conversation…")+'</div>';
   if (!s.thread.length) return noItems(L("Start the conversation"), L("Ask a question or share a file with the participants."));
@@ -920,6 +967,8 @@ export function threadRows(s, t) {
   const mentions = mentionPattern(s, t);
   const lastOwnerPost = [...s.thread].reverse().find(m => !m.sessionId && !m.inputTarget)?.id;
   const unreadMark = newDivider(s, t);
+  const inChannel = Boolean(spaceChannelBinding(s.data, t.id));
+  const everyone = L(inChannel ? "Everyone in this channel" : "Everyone on task");
   let previous = null;
   // W3 perf: only the newest page of a long conversation is loaded (app.js loadThread).
   const earlier = s.threadMore ? '<div class="thread-earlier">'+btn(L("Load earlier messages"),"thread-earlier",{cls:"button compact",glyph:"clock"})+'</div>' : "";
@@ -927,9 +976,11 @@ export function threadRows(s, t) {
     const from = namedSession(s, message.sessionId), to = namedSession(s, message.recipientId);
     const parent = questions.get(message.replyTo);
     const audience = message.inputTarget ? (message.inputTarget === "you" ? "You" : message.inputTarget) :
-      to?.name || (message.replyTo ? parent?.author || L("Task thread") : L("Everyone on task"));
-    const quote = parent ? `<button class="reply-quote" data-act="jump-question" data-id="${esc(parent.id)}" title="${esc(excerpt(parent.body))}">
-      ${icon("corner",12)}<span><strong>${esc(LF.replyTo(parent.author))}</strong><small>${esc(excerpt(parent.body))}</small></span></button>`
+      to?.name || (message.replyTo ? parent?.author || L(inChannel ? "Thread" : "Task thread") : everyone);
+    // A reply to a work brief quotes its short first line, not the agent's part (#14).
+    const parentText = parent ? briefFold(parent)?.first || parent.body : "";
+    const quote = parent ? `<button class="reply-quote" data-act="jump-question" data-id="${esc(parent.id)}" title="${esc(excerpt(parentText))}">
+      ${icon("corner",12)}<span><strong>${esc(LF.replyTo(parent.author))}</strong><small>${esc(excerpt(parentText))}</small></span></button>`
       : message.replyTo ? '<small class="reply-origin">'+icon("corner",12)+L("Reply to an earlier question")+'</small>' : "";
     const raw = String(message.body || ""), duplicate = String(message.handoffContext || "").trimEnd();
     const body = duplicate && raw.trimEnd().endsWith(duplicate) ? raw.trimEnd().slice(0,-duplicate.length).trimEnd() : raw;
@@ -945,10 +996,12 @@ export function threadRows(s, t) {
       Number(message.createdAt) - Number(previous.createdAt) < GROUP_MS && !message.replyTo && plain &&
       (previous.recipientId || "") === (message.recipientId || "");
     previous = message;
-    const directed = audience !== L("Everyone on task");
+    const directed = audience !== everyone;
     const stamp = new Date(Number(message.createdAt)).toLocaleString();
     const actions = reply + providerSubmission(message);
-    const rendered = message.deleted ? {html: tombstone(s), me: false} : body ? mentionize(linkifyMessageLinks(inlineMarkdown(body)), mentions) : {html: "", me: false};
+    const fold = !message.deleted && briefFold(message, body);
+    const rendered = message.deleted ? {html: tombstone(s), me: false} : fold ? fold.render((text) => mentionize(linkifyMessageLinks(inlineMarkdown(text)), mentions))
+      : body ? mentionize(linkifyMessageLinks(inlineMarkdown(body)), mentions) : {html: "", me: false};
     const divider = newDay ? `<div class="chat-day" role="separator" aria-label="${esc(dayLabel(message.createdAt))}"><span>${esc(dayLabel(message.createdAt))}</span></div>` : "";
     return divider + fresh + `<article class="message chat-message${continued ? " is-continued" : ""}${from || message.sessionId ? "" : " is-human"}" data-kind="${esc(message.kind)}"${rendered.me && from ? ' data-mentions-me="true"' : ""}${waiting ? ' data-waiting="true"' : ""} data-message="${esc(message.id)}" tabindex="-1">
       <div class="chat-gutter">${continued ? `<time class="chat-hover-time" title="${esc(stamp)}">${esc(time(message.createdAt))}</time>` : chatAvatar(from, message, s.settings?.userName)}</div>

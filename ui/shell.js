@@ -11,9 +11,17 @@ export function needsCount(s) {
 }
 
 // Title-bar chip: opens today's Needs you view scoped to all places.
+// Thai: "รอคุณอยู่" (waiting for you) reads naturally; "ต้องการคุณ" was a literal "needs you" (blind test 2 #15).
 export function needsChip(s) {
   const n = needsCount(s);
-  const label = n === 1 ? "1 item needs you" : n + " items need you";
-  return '<button type="button" class="title-chip needs-chip' + (n ? " has-items" : "") + '" data-act="needs-you" title="Needs you · all places" aria-label="' +
-    esc(label + ", all places") + '">' + icon("inbox", 14) + (n ? '<span class="num">' + n + "</span>" : "") + '<span class="chip-label">Needs you</span></button>';
+  const th = s?.settings?.language === "th";
+  const label = th ? (n ? `มี ${n} รายการรอคุณอยู่ ทุกที่` : "ไม่มีอะไรรอคุณอยู่ ทุกที่")
+    : (n === 1 ? "1 item needs you" : n + " items need you") + ", all places";
+  return '<button type="button" class="title-chip needs-chip' + (n ? " has-items" : "") + '" data-act="needs-you" title="' + esc(th ? "รอคุณอยู่ · ทุกที่" : "Needs you · all places") + '" aria-label="' +
+    esc(label) + '">' + icon("inbox", 14) + (n ? '<span class="num">' + n + "</span>" : "") + '<span class="chip-label">' + esc(th ? "รอคุณอยู่" : "Needs you") + '</span></button>';
+}
+
+/** The title-bar search button's words (its markup is static in index.html; app.js sets the text). */
+export function searchLabel(s) {
+  return s?.settings?.language === "th" ? "ค้นหาใน Century" : "Search Century";
 }

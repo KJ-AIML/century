@@ -12,6 +12,7 @@ mod usage_import;
 mod space_members;
 mod read_marks;
 mod space_channels;
+mod space_move;
 mod search;
 mod space_rebind;
 mod secrets_at_rest;

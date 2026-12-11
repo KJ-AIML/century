@@ -211,11 +211,9 @@ impl Controller {
                             let key = session["id"].as_str().map(|id| format!("session:{id}"));
                             if let Some(sig) = key.as_deref().and_then(|k| signals.get(k)) {
                                 let state = sig["state"].as_str().unwrap_or("connected");
-                                session["status"] = json!(match state {
-                                    "working" => "working",
-                                    "attention" => "waiting",
-                                    _ => "connected",
-                                });
+                                // Item 14: the spinner of a terminal agent inside `century-board
+                                // wait` is not work: it is on call, waiting for messages.
+                                session["status"] = json!(in_app_status(state, session["listening"] == true));
                                 session["terminalUnread"] = json!(sig["unread"].as_bool().unwrap_or(false));
                                 if let Some(hint) = sig["hint"].as_str() {
                                     session["terminalAttention"] = json!(hint);
@@ -1140,4 +1138,15 @@ fn checked_directory(input: &str) -> Result<PathBuf, String> {
         }
     }
     Ok(canonical)
+}
+
+/// The session status for an in-app terminal signal. Item 14: the spinner of a terminal agent
+/// inside `century-board wait` (`listening`) is not work: it is on call, waiting for messages.
+pub(crate) fn in_app_status(signal: &str, listening: bool) -> &'static str {
+    match signal {
+        "working" if listening => "connected",
+        "working" => "working",
+        "attention" => "waiting",
+        _ => "connected",
+    }
 }

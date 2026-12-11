@@ -1,4 +1,4 @@
-import { icon, esc, avatar, approvalOrigin, projectStages, roomDeviceLabel, setDevicePresence, shortcutKey } from "./visuals.js";
+import { icon, esc, avatar, approvalOrigin, projectStages, roomDeviceLabel, setDevicePresence, setAgentWork, shortcutKey } from "./visuals.js";
 import { renderOnboardingDesk } from "./onboard-variants.js";
 import { settingsPage, readSettings, saveSettings, resetSettings, applySettingsToDom, renderRailProfile, ACCENT_COLORS, THEME_MODES, SETTINGS_PAGES } from "./settings.js";
 import { messageSubmission, newProjectSubmission, newTaskSubmission } from "./forms.js";
@@ -34,27 +34,28 @@ import {
   mentionRoster,
   spaceChannelBinding,
 } from "./views.js";
-import { dialogContent } from "./dialogs.js";
+import { dialogContent, askDeviceNote } from "./dialogs.js";
 import { fillOriginal, isReader, readingSize, readingSizeOptions } from "./reader.js";
-import { needsChip } from "./shell.js";
+import { needsChip, searchLabel } from "./shell.js";
 import { installBoard } from "./board.js";
 import { installNeeds } from "./needs.js";
 import { installMembers, insertMention } from "./members.js";
-import { installSpaceAdmin } from "./space-admin.js";
+import { installSpaceAdmin, mergeSpaceSummary, isLeftHere, readLeft, markLeft } from "./space-admin.js";
 import { installProjectAdmin } from "./project-admin.js";
 import { installPlaceMenu, closePlaceMenu, spaceMenuItems, projectMenuItems } from "./place-menu.js";
 import { installChannels } from "./channels.js";
-import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage, syncSummary } from "./spaces.js";
-import { introActive, introAction, introKey, uniqueAgentName } from "./first-run.js";
+import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage, syncSummary, creatorAgents } from "./spaces.js";
+import { introActive, introAction, introKey, uniqueAgentName, namesAfterToolPick, summaryAgentName } from "./first-run.js";
 import { installSpaceWork, isRulesFile, syncState } from "./space-work.js";
 import { installSpaceCards } from "./space-cards.js";
 import { setChatLang } from "./chat-th.js";
 import { installNotify } from "./notify.js";
-import { createSyncWatch, createGate, watchList, LOCAL_CHECK_MS, LEGACY_DETAIL_MS } from "./sync-watch.js";
-import { installAgentWork } from "./agent-work.js";
+import { createSyncWatch, createGate, watchList, LOCAL_CHECK_MS, LEGACY_DETAIL_MS, LEGACY_SPACES_MS, SAFETY_MS } from "./sync-watch.js";
+import { installAgentWork, readAssignee } from "./agent-work.js";
 import { installTaskMenu } from "./task-menu.js";
 import { paletteDialog, paletteItems, scopesHtml, resultsHtml, loadRecent, saveRecent, clearRecent, nextScope, includeSample } from "./search-palette.js";
 import { THREAD_PAGE, threadPage, windowFor } from "./thread-window.js";
+import { createChatFollow } from "./chat-follow.js";
 
 const $ = (id) => document.getElementById(id);
 const emptyData = {
@@ -426,6 +427,8 @@ let channelsUi = null;
 function paint() {
   if (!state.loaded) return;
   setDevicePresence(state.activeSpaceId ? state.spaceDetail?.devices : []);
+  // The last Space read (ids are session ids, so Home's agents table can say what they work on).
+  setAgentWork(state.spaceDetail);
   setChatLang(state);
   const hasRealProjects = (state.data.workspaces || []).some((w) => !w.sample);
   const emptyWelcome =
@@ -442,6 +445,17 @@ function paint() {
   document.body.classList.toggle("first-run-intro", state.view === "desk" && introActive(state));
   document.querySelector(".topbar .rail-toggle")?.setAttribute("aria-expanded",String(matchMedia("(min-width:701px)").matches ? !state.railHidden : document.body.classList.contains("rail-open")));
   $("app-version").textContent = state.data.appVersion || "";
+  // The title-bar search button is static markup: follow the language (blind test 2 #15).
+  const searchBtn = document.querySelector(".search-trigger");
+  if (searchBtn) {
+    const words = searchLabel(state);
+    if (searchBtn.getAttribute("aria-label") !== words) {
+      searchBtn.setAttribute("aria-label", words);
+      searchBtn.title = state.settings?.language === "th" ? "หาโปรเจกต์ งาน session หรือคำขอ" : "Find a project, task, session or request";
+      const text = searchBtn.querySelector("span:not([data-icon])");
+      if (text) text.textContent = words;
+    }
+  }
   if (!workspace(state) && !isGlobal(state) && !["desk","quotas","costs","tokens","settings","space"].includes(state.view)) state.view = "projects";
   if ($("server-rail")) patch($("server-rail"), renderServerRail(state));
   if ($("needs-chip")) patch($("needs-chip"), emptyWelcome ? "" : needsChip(state));
@@ -464,7 +478,7 @@ function paint() {
         const sp = state.spaceDetail.space;
         const th = state.settings?.language === "th";
         // Pages that are not a channel say what they are (Tools & secrets used to read "share-resources").
-        const page = state.view === "inbox" && state.needsSpace === sp.id ? [icon("inbox", 12), th ? "ต้องการคุณ" : "Needs you"]
+        const page = state.view === "inbox" && state.needsSpace === sp.id ? [icon("inbox", 12), th ? "รอคุณอยู่" : "Needs you"]
           : state.view === "space" && state.spaceSection === "tools" ? [icon("key", 12), th ? "เครื่องมือและความลับ" : "Tools & secrets"]
           : state.view === "space" && state.spaceSection === "settings" ? [icon("settings", 12), th ? "ตั้งค่า Space" : "Space settings"] : null;
         if (page) return `<span class="crumb-root">${esc(sp.name)}</span><span class="crumb-sep" aria-hidden="true">›</span><span class="crumb-cur">${page[0]} ${esc(page[1])}</span>`;
@@ -502,9 +516,11 @@ function paint() {
     if (t) {
       patch($("sheet"), drawer(state, t), () => paintThread(false));
       if (!$("sheet").open && state.view==="desk") $("sheet").show();
+      // After the sheet's own scroll restore, which would undo a follow made while it painted.
+      chatFollow.after();
       focusThreadPost(t.id);
     }
-  }
+  } else chatFollow.after();
   workbench.render();
   state.boardAfterPaint?.();
   placeTerminal({view:state.view, taskId:state.view === "desk" ? state.taskId : ""});
@@ -520,6 +536,9 @@ function paintLogs() {
   if (patch(el, logRows(state)) && atEnd) el.scrollTop = el.scrollHeight;
 }
 let pendingThreadPost = "";
+// Blind user 2 #13: the conversation lands at its newest posts and follows new ones (chat-follow.js).
+const chatFollow = createChatFollow({ state, pending: () => pendingThreadPost });
+document.addEventListener("scroll", (e) => chatFollow.onScroll(e), true);
 // W3 perf: a conversation shows its newest THREAD_PAGE posts; "Load earlier messages" adds a page.
 // Long channels (10k posts) no longer fetch, build and diff the whole history on every refresh.
 const threadWindow = {taskId: "", limit: THREAD_PAGE};
@@ -563,6 +582,7 @@ function paintThread(focus = true) {
   patch($("thread"), threadRows(state, t));
   patch($("task-evidence"), taskEvidence(state, t));
   if ($("workflow-outline")) patch($("workflow-outline"), workflowOutline(state, t));
+  chatFollow.after();
   if (focus) focusThreadPost(t.id);
 }
 function focusThreadPost(id) {
@@ -849,6 +869,40 @@ async function loadSpacesList({ force = false } = {}) {
     });
   return spacesListInFlight;
 }
+// Blind user 2 (#5, #9): the Space list (rail tile letters and colour, its tooltip "name · N
+// channels", the rail menu title) was read once per relay and never again, so a rename, a new
+// colour or a deleted channel never reached it. Every Space detail read (which the /changes sync
+// already triggers when the Space's revision moves: a Space edit, a channel added or deleted)
+// now updates its list entry, with no extra relay request. Returns whether the list changed.
+function applySpaceSummary(detail) {
+  const next = mergeSpaceSummary(state.spacesList || [], detail);
+  if (next === state.spacesList) return false;
+  state.spacesList = next;
+  return true;
+}
+// The list itself (a Space deleted from another device, Spaces past the watched ones) is read
+// again only when the sync engine says a listed Space is gone, or as a safety net: every 10 min
+// with the /changes sync, every 5 min on a relay without it. No navigation side effects here.
+let spacesListCheckedAt = Date.now(), spacesListTickBusy = false;
+setInterval(async () => {
+  if (spacesListTickBusy || document.hidden || !canInvoke() || !state.spacesLoadedFor) return;
+  const sync = syncWatch.cached;
+  const listed = new Set((state.spacesList || []).map((sp) => sp.id));
+  const changes = sync?.mode === "changes";
+  const gone = changes && Object.entries(sync.spaces || {}).some(([id, e]) => e?.missing && listed.has(id));
+  if (!gone && Date.now() - spacesListCheckedAt < (changes ? SAFETY_MS : LEGACY_SPACES_MS)) return;
+  spacesListTickBusy = true;
+  spacesListCheckedAt = Date.now();
+  try {
+    const res = await invoke("desktop.spaceList");
+    if (!Array.isArray(res?.spaces)) return;
+    state.spacesList = res.spaces;
+    if (state.spaceDetail?.space) applySpaceSummary(state.spaceDetail);
+    paint();
+  } catch { /* the footer already says when the relay is unreachable */ } finally {
+    spacesListTickBusy = false;
+  }
+}, LOCAL_CHECK_MS * 2);
 async function openSpace(spaceId) {
   if (!spaceId) return;
   closeModal();
@@ -876,6 +930,9 @@ async function loadSpaceDetail(spaceId, { selectChannel = "", keepChannel = fals
     }
     throw err;
   }
+  applySpaceSummary(detail);
+  // Set up here again (Rejoin): the "left on this device" mark goes.
+  if (detail?.local && readLeft().includes(spaceId)) { markLeft(spaceId, false); state.spacesLeft = readLeft(); }
   if (state.activeSpaceId !== spaceId) return detail;
   state.spaceDetailError = "";
   state.spaceDetail = detail;
@@ -986,6 +1043,7 @@ async function openSpaceOnboardDialog(spaceId) {
   const sp = detail?.space || {};
   const chatChannels = (detail?.channels || []).filter((c) => c.kind === "chat");
   const locals = (state.data.sessions || []).filter((x) => x.mode !== "sample" && !x.roomPeer);
+  const autoName = uniqueAgentName(`${state.settings?.defaultProvider || "Codex"}-${sp.icon || "SP"}`, detail, state.data?.sessions);
   openDialog({
     type: "space-onboard",
     spaceId,
@@ -1002,7 +1060,8 @@ async function openSpaceOnboardDialog(spaceId) {
     tools: toolsRes?.tools || [],
     agentMode: "clean",
     provider: state.settings?.defaultProvider || "Codex",
-    agentName: uniqueAgentName(`${state.settings?.defaultProvider || "Codex"}-${sp.icon || "SP"}`, detail, state.data?.sessions),
+    agentName: autoName,
+    agentNameAuto: autoName,
     existingSessionId: locals[0]?.id || "",
     secretToolKey: "",
     autoBrief: true,
@@ -1021,6 +1080,16 @@ syncWatch.install();
 // (was 10 s). Repaints only when something changed. Skipped while a dialog is open or a field in
 // the page has focus, so nothing being typed is repainted.
 let spacePollBusy = false;
+// Blind user 2 re-run: a dropdown left focused after a pick (the issue Status) held every Space
+// update back until the user clicked elsewhere (a new channel, an assignment from the other
+// device never showed). Only a field being typed in holds the poll; dropdowns, checkboxes and
+// radios keep their focus through the repaint (paint restores it).
+const TEXT_INPUTS = new Set(["", "text", "search", "email", "url", "tel", "password", "number"]);
+function typingField(el) {
+  if (!el) return false;
+  if (el.isContentEditable || el.tagName === "TEXTAREA") return true;
+  return el.tagName === "INPUT" && TEXT_INPUTS.has(String(el.getAttribute("type") || "").toLowerCase());
+}
 const spaceGate = createGate({ pick: (s) => `${s.rev}:${s.presence}:${s.missing}`, legacyMs: LEGACY_DETAIL_MS });
 const spaceSignature = (d) => JSON.stringify({ ...d, devices: (d?.devices || []).map(({ lastSeen, ...x }) => x) });
 setInterval(async () => {
@@ -1028,7 +1097,7 @@ setInterval(async () => {
   if (!spaceId || !state.spaceDetail || spacePollBusy || document.hidden || !canInvoke()) return;
   if ($("modal")?.open || state.dialog) return;
   const el = document.activeElement;
-  if (el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable) && el.closest("#page, #drawer-slot")) return;
+  if (typingField(el) && el.closest("#page, #drawer-slot")) return;
   spacePollBusy = true;
   try {
     const sync = await syncWatch.current();
@@ -1040,8 +1109,10 @@ setInterval(async () => {
     const next = await invoke("desktop.spaceDetail", { spaceId });
     spaceGate.mark(sync, spaceId, spaceId);
     if (state.relayUnreachable) { state.relayUnreachable = false; paint(); }
-    if (state.activeSpaceId !== spaceId || !state.spaceDetail) return;
-    if (spaceSignature(next) === spaceSignature(state.spaceDetail)) return;
+    // Blind user 2 (#9): the rail tile, its tooltip and menu follow this read on the same tick.
+    const listMoved = applySpaceSummary(next);
+    if (state.activeSpaceId !== spaceId || !state.spaceDetail) { if (listMoved) paint(); return; }
+    if (spaceSignature(next) === spaceSignature(state.spaceDetail)) { if (listMoved) paint(); return; }
     state.spaceDetail = next;
     state.spaceDetailError = "";
     paint();
@@ -1727,6 +1798,7 @@ async function act(button) {
     return;
   }
   if (action === "space-board-new") {
+    agentWork.loadAgents(state.activeSpaceId);
     state.spaceBoardNew = button.dataset.stage || "open";
     if (state.spaceBoardFilter !== "all") state.spaceBoardFilter = "all";
     paint();
@@ -1867,6 +1939,10 @@ async function act(button) {
     state.replyTargets.delete(id);
     paint();
     $("message")?.focus();
+    return;
+  }
+  if (action === "chat-jump") {
+    chatFollow.jump();
     return;
   }
   if (action === "thread-earlier") {
@@ -2107,6 +2183,23 @@ async function act(button) {
       await refresh();
       return;
     }
+    if (action === "ask-device-add") {
+      // Blind user 2 #10: an agent of another device is added there; this posts the request in
+      // the channel (a plain note, every device reads it) and marks the row "Asked".
+      const taskId = button.dataset.task, device = button.dataset.device || "";
+      const bound = spaceChannelBinding(state.data, taskId);
+      if (!bound || !id || !device) return;
+      const channel = (state.spaceDetail?.channels || []).find(c => c.id === bound.channelId)?.name
+        || String(state.data.tasks.find(t => t.id === taskId)?.title || "").replace(/^#/, "").split(" · ")[0];
+      await invoke("message.post", {taskId, kind:"note", body:askDeviceNote(state.settings?.language === "th", {agent:id, device, channel})});
+      if (state.dialog?.type === "members") {
+        state.dialog.asked = {...(state.dialog.asked || {}), [id]: true};
+        paintDialog();
+      }
+      await refresh();
+      announce(tr(`Asked ${device} to add ${id} in #${channel}.`, `ส่งคำขอให้ ${device} เพิ่ม ${id} ใน #${channel} แล้ว`));
+      return;
+    }
     if (action === "team-invite") {
       if (state.dialog?.type !== "members" || state.dialog.id !== id) return;
       if (await invoke("desktop.teamInvite", {taskId:id})) {
@@ -2289,8 +2382,8 @@ async function act(button) {
     if (action === "so-provider") {
       if (state.dialog?.type !== "space-onboard") return;
       state.dialog.provider = id;
-      const spIcon = state.dialog.detail?.space?.icon || "SP";
-      state.dialog.agentName = uniqueAgentName(`${id}-${spIcon}`, state.dialog.detail, state.data?.sessions);
+      // Blind user 2 #12: a name you typed stays; only the automatic name follows the tool.
+      Object.assign(state.dialog, namesAfterToolPick(state.dialog, id, state.data?.sessions));
       paintDialog();
       return;
     }
@@ -2498,6 +2591,12 @@ document.addEventListener("input", (e) => {
   if(workbench.onInput(el))return;
   if (el.dataset.soInput && state.dialog?.type === "space-onboard") {
     state.dialog[el.dataset.soInput] = el.value;
+    // Blind user 2 #12: the Summary shows the name as you type it.
+    if (el.dataset.soInput === "agentName") {
+      const d = state.dialog;
+      const name = summaryAgentName(d, d.provider || "Codex", d.detail?.space);
+      for (const live of $("modal").querySelectorAll('[data-so-live="agentName"]')) live.textContent = name;
+    }
     return;
   }
   if (el.dataset.draft) drafts.set(el.dataset.draft, el.value);
@@ -2670,8 +2769,29 @@ document.addEventListener("submit", (e) => {
           topic: data.topic || "",
         });
         closeModal();
-        await loadSpaceDetail(spaceId, { selectChannel: res?.channel?.id || "" });
-        announce(tr(`Created #${res?.channel?.name || data.name}.`, `สร้าง #${res?.channel?.name || data.name} แล้ว`));
+        // Blind user 2 #10: the device that creates a chat channel joins it with its own agents
+        // (creatorAgents in spaces.js) and lands in the conversation, not on a Join page.
+        const ch = res?.channel;
+        const name = ch?.name || data.name;
+        const detailNow = state.spaceDetail?.space?.id === spaceId ? state.spaceDetail : null;
+        const agents = ch?.id && (ch.kind || data.kind || "chat") === "chat" ? creatorAgents(state, detailNow) : [];
+        const joined = [];
+        let joinError = null;
+        for (const sessionId of agents) {
+          try {
+            await invoke("desktop.spaceJoinChannel", { spaceId, channelId: ch.id, sessionId });
+            joined.push(state.data.sessions.find((x) => x.id === sessionId)?.name || sessionId);
+          } catch (err) {
+            joinError = err;
+          }
+        }
+        if (joined.length) await refresh();
+        await loadSpaceDetail(spaceId, { selectChannel: ch?.id || "" });
+        announce(joined.length
+          ? tr(`Created #${name}. ${joined.join(", ")} joined it on this device.`, `สร้าง #${name} แล้ว ${joined.join(", ")} เข้าห้องบนเครื่องนี้แล้ว`)
+          : tr(`Created #${name}.`, `สร้าง #${name} แล้ว`));
+        if (joinError) showError(tr(`#${name} was created, but joining it on this device failed: ${detailError(joinError)} Use Join #${name} to try again.`,
+          `สร้าง #${name} แล้ว แต่เข้าห้องบนเครื่องนี้ไม่สำเร็จ: ${detailError(joinError)} กด เข้าร่วม #${name} เพื่อลองอีกครั้ง`));
         return;
       }
       if (mode === "space-join-channel") {
@@ -2689,34 +2809,43 @@ document.addEventListener("submit", (e) => {
       }
       if (mode === "space-board-create") {
         const spaceId = form.dataset.space;
-        await invoke("desktop.spaceBoardCreate", {
+        // Blind user 2 #2: the assignee is a picker; an agent picked gets the card in its inbox.
+        const who = readAssignee(state, state.spaceDetail, data.assignee);
+        const author = state.settings?.userName || "You";
+        const made = await invoke("desktop.spaceBoardCreate", {
           spaceId,
           channelId: form.dataset.channel,
           title: data.title,
           body: data.body || "",
           stage: data.stage || "open",
-          assignee: data.assignee || "",
-          author: state.settings?.userName || "You",
+          assignee: who.name,
+          assigneeId: who.assigneeId,
+          author,
         });
         form.reset();
         state.spaceBoardNew = null;
         drafts.delete("space-board-title");
+        const sent = await sendCard(spaceId, (made?.card || made)?.id, who, author);
         await loadSpaceDetail(spaceId, { keepChannel: true });
-        announce(tr("Task card added.", "เพิ่มการ์ดงานแล้ว"));
+        announce(sent || tr("Task card added.", "เพิ่มการ์ดงานแล้ว"));
         return;
       }
       if (mode === "space-card-edit") {
         const spaceId = form.dataset.space, cardId = form.dataset.id;
+        const card = (state.spaceDetail?.boardCards || []).find((c) => c.id === cardId);
+        const who = readAssignee(state, state.spaceDetail, data.assignee);
+        const changed = !card || String(card.assignee || "") !== who.name || (who.assigneeId && card.assigneeId !== who.assigneeId);
         await invoke("desktop.spaceBoardUpdate", {
           spaceId,
           cardId,
           title: data.title,
           body: String(fields.get("body") || ""),
-          assignee: data.assignee || "",
+          ...(changed && !who.agentId ? { assignee: who.name, assigneeId: who.assigneeId } : {}),
         });
+        const sent = changed ? await sendCard(spaceId, cardId, who, state.settings?.userName || "You") : "";
         closeModal();
         await loadSpaceDetail(spaceId, { keepChannel: true });
-        announce(tr("Card saved.", "บันทึกการ์ดแล้ว"));
+        announce(sent || tr("Card saved.", "บันทึกการ์ดแล้ว"));
         document.querySelector(`#page [data-id="${CSS.escape(cardId)}"]`)?.focus({ preventScroll: true });
         return;
       }
@@ -3112,6 +3241,7 @@ channelsUi = installChannels({
   loadSpace: (spaceId) => loadSpaceDetail(spaceId, { keepChannel: true }),
   openSpace: (spaceId) => openSpace(spaceId),
   selectChannel: (channelId) => selectSpaceChannel(channelId),
+  refresh: () => refresh(),
 });
 // Members reopens from the last session: keep one right-hand panel then too.
 if (Object.keys(state.members?.open || {}).length) state.inspectorOpen = false;
@@ -3128,6 +3258,7 @@ const spaceAdmin = installSpaceAdmin({
   refresh: () => refresh(),
   loadSpace: (spaceId) => loadSpaceDetail(spaceId, { keepChannel: true }),
   reloadSpaces: () => loadSpacesList({ force: true }).catch(() => {}),
+  applySpaceSummary: (detail) => { if (applySpaceSummary(detail)) paint(); },
   // A deleted Space: forget it here and go to Local.
   leaveToLocal: async (spaceId) => {
     state.spacesList = (state.spacesList || []).filter((sp) => sp.id !== spaceId);
@@ -3179,18 +3310,21 @@ installProjectAdmin({
   installPlaceMenu([
     { match: '#server-rail .server-pill[data-act="select-space"][data-id]', build: (el) => {
       const sp = (state.spacesList || []).find((x) => x.id === el.dataset.id);
-      return sp ? { head: sp.name, sub: `${sp.channelCount || 0} ${T("channels", "ห้อง")}`, items: spaceMenuItems(sp, { th: th(), active: state.activeSpaceId === sp.id }) } : null;
+      // Blind user 2 (#6, #9): the list entry follows every detail read; a Space left here says so.
+      const left = isLeftHere(state, sp?.id);
+      const n = Number(sp?.channelCount) || 0;
+      return sp ? { head: sp.name, sub: left ? T("Left on this device", "ออกจากเครื่องนี้แล้ว") : `${n} ${T(n === 1 ? "channel" : "channels", "ห้อง")}`, items: spaceMenuItems(sp, { th: th(), active: state.activeSpaceId === sp.id, left }) } : null;
     } },
     { match: "#server-rail .server-pill-local", build: () => ({ head: T("Local", "Local"), sub: T("This computer", "เครื่องนี้"), items: [
       { label: T("Open Local", "เปิด Local"), act: "select-local-studio", glyph: "home" },
       { label: T("All projects", "โปรเจกต์ทั้งหมด"), act: "nav", data: { view: "projects" }, glyph: "stack" },
-      { label: T("Needs you, every place", "ต้องการคุณ ทุกที่"), act: "needs-you", glyph: "inbox" },
+      { label: T("Needs you, every place", "รอคุณอยู่ ทุกที่"), act: "needs-you", glyph: "inbox" },
       "sep",
       { label: T("New project…", "โปรเจกต์ใหม่…"), act: "new-project", glyph: "plus" },
     ] }) },
     { match: "#space-rail .sb-menu > summary.sb-place", build: () => {
       const sp = state.spaceDetail?.space;
-      return sp ? { head: sp.name, items: spaceMenuItems(sp, { th: th(), active: true }) } : null;
+      return sp ? { head: sp.name, items: spaceMenuItems(sp, { th: th(), active: true, left: isLeftHere(state, sp.id) }) } : null;
     } },
     { match: "#space-rail .sb-agent-row", build: (el) => {
       const name = el.querySelector(".sb-lbl")?.textContent || el.dataset.name || "";
@@ -3210,7 +3344,7 @@ installProjectAdmin({
       const own = [...el.querySelectorAll(".chat-tools [data-act], .thread-actions [data-act]")].filter((b) => !b.disabled && !b.closest(".mention") && b.dataset.act !== "session" && (b.getAttribute("aria-label") || b.title || b.textContent.trim()));
       const seen = new Set();
       const items = own.filter((b) => { const k = b.dataset.act + ":" + (b.dataset.id || ""); if (seen.has(k)) return false; seen.add(k); return true; })
-        .map((b) => ({ label: (b.getAttribute("aria-label") || b.title || b.textContent).trim().replace(/\s+/g, " ").slice(0, 48), proxy: b, glyph: b.dataset.act === "reply-question" ? "corner" : b.dataset.act?.startsWith("chan-msg-") ? ({ "chan-msg-link": "link", "chan-msg-pin": "pin", "chan-msg-edit": "pencil", "chan-msg-delete": "trash" })[b.dataset.act] : "open" }));
+        .map((b) => ({ label: (b.getAttribute("aria-label") || b.title || b.textContent).trim().replace(/\s+/g, " ").slice(0, 48), proxy: b, glyph: b.dataset.act === "reply-question" ? "corner" : b.dataset.act?.startsWith("chan-msg-") ? ({ "chan-msg-link": "link", "chan-msg-pin": "pin", "chan-msg-move": "arrow", "chan-msg-edit": "pencil", "chan-msg-delete": "trash" })[b.dataset.act] : "open" }));
       const body = (state.thread || []).find((m) => m.id === el.dataset.message)?.body || "";
       if (body) items.push({ label: T("Copy text", "คัดลอกข้อความ"), act: "pm-copy-text", id: el.dataset.message, glyph: "copy" });
       return items.length ? { head: el.querySelector(".chat-head strong")?.textContent?.trim() || T("Message", "ข้อความ"), items } : null;
@@ -3233,8 +3367,23 @@ installProjectAdmin({
     copy(text).then((ok) => announce(ok ? tr("Message copied.", "คัดลอกข้อความแล้ว") : tr("Select the text to copy it.", "เลือกข้อความเพื่อคัดลอก")));
   }, true);
 }
+/**
+ * Blind user 2 #2: hand a card to the agent picked for it (desktop.spaceCardAssign delivers it
+ * to the agent's inbox through a shared channel). Returns the notice, or "" when no agent was
+ * picked. An agent with no shared channel is assigned by name and the notice says why it was
+ * not told.
+ */
+async function sendCard(spaceId, cardId, who, author) {
+  if (!cardId || !who?.agent) return "";
+  if (!who.agentId) {
+    return tr(`Assigned to ${who.name}. It shares no channel with this device, so it was not sent the card. Add ${who.name} to #general, then assign again.`,
+      `มอบให้ ${who.name} แล้ว แต่ยังส่งการ์ดไม่ถึงเพราะไม่มีห้องร่วมกับเครื่องนี้ เพิ่ม ${who.name} ใน #general แล้วมอบหมายอีกครั้ง`);
+  }
+  const res = await invoke("desktop.spaceCardAssign", { spaceId, cardId, assignee: who.name, assigneeId: who.assigneeId, agentId: who.agentId, author });
+  return tr(`Sent the card to ${who.name} in #${res?.delivered?.channel || "general"}.`, `ส่งการ์ดให้ ${who.name} ใน #${res?.delivered?.channel || "general"} แล้ว`);
+}
 // Issue -> work: Start work, Assign to agent, editable assignees, Mine, Ask an agent (agent-work.js).
-installAgentWork({
+const agentWork = installAgentWork({
   state,
   paint: () => paint(),
   paintDialog: () => paintDialog(),
@@ -3279,7 +3428,7 @@ $("modal").addEventListener("close", () => {
   }, 0);
 });
 // QA play O1: a Space board card opens its detail (edit title, notes, assignee; delete).
-installSpaceCards({ state, open: (cardId) => openDialog({ type: "space-card", spaceId: state.activeSpaceId, cardId, confirmDelete: false }) });
+installSpaceCards({ state, open: (cardId) => { agentWork.loadAgents(state.activeSpaceId); openDialog({ type: "space-card", spaceId: state.activeSpaceId, cardId, confirmDelete: false }); } });
 document.addEventListener("keydown", (e) => {
   if (state.loaded && introKey(state, e, paint)) return;
   if(e.target.matches?.(".reader-body,.artifact-body") && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key==="Home"||e.key==="End")) {

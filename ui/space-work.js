@@ -7,6 +7,7 @@
 // grouping) are exported for tests/resources-conflicts.mjs.
 import { esc, icon, avatar, ago, time, shortcutKey } from "./visuals.js";
 import { markdown } from "./reader.js";
+import { channelTopic } from "./chat-th.js";
 import { issueMineToggle, mineIssues, issueAssignee, issueWork } from "./agent-work.js";
 import { spaceTools as spaceToolsPage } from "./space-admin.js";
 
@@ -42,7 +43,7 @@ function whenLabel(ts) {
   if (d.toDateString() === now.toDateString()) return time(ts);
   const y = new Date(now); y.setDate(now.getDate() - 1);
   if (d.toDateString() === y.toDateString()) return T("Yesterday", "เมื่อวาน");
-  return ago(ts);
+  return ago(ts, TH);
 }
 
 // ---------------------------------------------------------------- Issues
@@ -146,7 +147,7 @@ export function spaceIssues(s, detail, ch) {
         : `<button type="button" class="button" data-act="space-issue-new" data-id="${esc(ch.id)}">${icon("plus", 14)}${T("New issue", "แจ้ง Issue ใหม่")}</button>`);
 
   return `<div class="sx sx-issues" data-open="${s.issueOpen ? "true" : "false"}">` +
-    head("flag", ch.name || "issues", ch.topic || T("Report bugs and track cross-device fixes", "รายงานบั๊กและติดตามการแก้ข้าม Mac ↔ Windows"), actions) +
+    head("flag", ch.name || "issues", channelTopic(ch.topic) || T("Report bugs and track cross-device fixes", "รายงานบั๊กและติดตามการแก้ข้าม Mac ↔ Windows"), actions) +
     `<div class="sx-split"><section class="sx-ilist" aria-label="${T("Issues", "รายการ Issue")}"><div class="sx-toolbar">${seg}${issueMineToggle(s, mineCount)}<span class="sx-spacer"></span>${sortBtn}</div>` +
     `<div class="sx-scroll space-issue-list" data-scroll="space-issues">${list}</div></section>` +
     (selected ? issueDetail(sp, selected, agents, s, detail) : "") + `</div></div>`;
@@ -305,7 +306,7 @@ function syncButton(sp) {
 }
 
 function resourcesHead(sp, ch, extra = "") {
-  return head("box", ch.name || "share-resources", ch.topic || T("Starter docs, rules and shared files · synced through the relay", "เอกสารเริ่มต้น rules และไฟล์ที่แชร์ · ซิงก์ผ่าน Relay"),
+  return head("box", ch.name || "share-resources", channelTopic(ch.topic) || T("Starter docs, rules and shared files · synced through the relay", "เอกสารเริ่มต้น rules และไฟล์ที่แชร์ · ซิงก์ผ่าน Relay"),
     iconBtn("refresh", "refresh-space", T("Refresh", "รีเฟรช")) + extra + syncButton(sp));
 }
 

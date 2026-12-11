@@ -1004,6 +1004,23 @@ async function main() {
     assert.equal(settingsOnly.space.name, "Edited Space");
     await api("PATCH", ePath, { color: "" });
     assert.equal((await api("GET", ePath)).space.color, "");
+    // Blind user 2 (#9): a name-only rename moves an initials icon and the default brief, and
+    // the change feed moves with it; a typed icon stays.
+    const rRev = (await syncCall([{ id: eid }])).spaces[eid].rev;
+    await api("PATCH", ePath, { icon: "" });
+    const before = (await api("GET", ePath)).space;
+    assert.equal(before.icon, "ES");
+    assert.match(before.pinnedBrief, /^Space "Edited Space" · /, "the first rename (above) already moved the default brief");
+    await api("PATCH", ePath, { name: "Siam Team" });
+    let after = (await api("GET", ePath)).space;
+    assert.equal(after.icon, "ST", "initials follow the new name");
+    assert.match(after.pinnedBrief, /^Space "Siam Team" · Workspace layout/, "the default brief names the new name");
+    assert.ok((await syncCall([{ id: eid }])).spaces[eid].rev > rRev, "a rename moves the Space revision");
+    await api("PATCH", ePath, { icon: "🚀" });
+    await api("PATCH", ePath, { name: "Edited Space" });
+    after = (await api("GET", ePath)).space;
+    assert.equal(after.icon, "🚀", "a typed icon stays after a rename");
+    assert.match(after.pinnedBrief, /^Space "Edited Space" · /);
     for (const bad of [{ name: "  " }, { name: "x".repeat(81) }, { color: "teal" }, { icon: "ABCD" }, { description: "d".repeat(501) }, { slug: "nope" }]) {
       await assert.rejects(api("PATCH", ePath, bad), (err) => err.status === 400, JSON.stringify(bad));
     }

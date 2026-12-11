@@ -219,6 +219,69 @@ export function cardAssignee(s, detail, card, mark) {
     (name ? `${mark}<strong>${esc(name)}</strong>` : `${icon("plus", 12)}<span>${T("Unassigned", "ยังไม่มีผู้รับผิดชอบ")}</span>`) + `</button>`;
 }
 
+/**
+ * Blind user 2 #2: what an agent's card is doing, shown on the card: waiting for the agent to
+ * take it, the agent working on it, ready for review, or done. Plain text (escaped by callers'
+ * esc); "" for a card nobody has.
+ */
+export function cardProgress(card, th = TH) {
+  const t = (en, thai) => (th ? thai : en);
+  const name = String(card?.assignee || "").trim();
+  if (!name) return "";
+  switch (card.stage) {
+    case "open": return t(`Waiting for ${name} to start`, `รอ ${name} เริ่มงาน`);
+    case "in_progress": return t(`${name} is working on it`, `${name} กำลังทำ`);
+    case "review": return t(`${name}: ready for review`, `${name}: รอตรวจ`);
+    case "done": return t(`Done by ${name}`, `${name} ทำเสร็จแล้ว`);
+    default: return "";
+  }
+}
+
+/** The progress line under a Space card (blind user 2 #2). */
+export function cardProgressLine(s, card) {
+  setLang(s);
+  const text = cardProgress(card);
+  return text ? `<p class="aw-progress" data-stage="${esc(card.stage)}">${esc(text)}</p>` : "";
+}
+
+/**
+ * Blind user 2 #2: the assignee picker on cards (card dialog and New card): a select of the
+ * Space's agents (name, device, whether it can get the card), people and Unassigned, never
+ * plain text. Values: "agent:<id or name>", "name:<person>", "".
+ */
+export function assigneeSelect(s, detail, row, attrs = "") {
+  setLang(s);
+  const { agents, people, loaded } = pickerChoices(s, detail);
+  const current = String(row?.assignee || "");
+  const held = (row?.assigneeId && agents.find((a) => a.id === row.assigneeId)) || (current && agents.find((a) => a.name.toLowerCase() === current.toLowerCase()));
+  const pick = held ? `agent:${held.id || held.name}` : current ? `name:${current}` : "";
+  const opt = (value, label) => `<option value="${esc(value)}"${pick === value ? " selected" : ""}>${esc(label)}</option>`;
+  const agentOpts = agents.map((a) => opt(`agent:${a.id || a.name}`,
+    `${a.name} · ${a.device || T("agent", "agent")}${loaded && !a.reachable ? T(" (no shared channel)", " (ไม่มีห้องร่วม)") : ""}`)).join("");
+  const others = people.filter((p) => p !== current).map((p) => opt(`name:${p}`, p)).join("");
+  const keep = current && !held ? opt(`name:${current}`, current) : "";
+  return `<select name="assignee"${attrs}>${opt("", T("Unassigned", "ยังไม่มีผู้รับผิดชอบ"))}` +
+    (agentOpts ? `<optgroup label="${T("Agents (get the card)", "Agent (ได้รับการ์ด)")}">${agentOpts}</optgroup>` : "") +
+    (others || keep ? `<optgroup label="${T("People", "คน")}">${keep}${others}</optgroup>` : "") + `</select>`;
+}
+
+/** The picked assignee: name, id to store, and the agent to deliver to (reachable agents only). */
+export function readAssignee(s, detail, value) {
+  const v = String(value || "");
+  const info = s?.awAgents?.[detail?.space?.id]?.data;
+  if (v.startsWith("agent:")) {
+    const key = v.slice(6);
+    const list = pickerChoices(s, detail).agents;
+    // Before desktop.spaceAgents loads, options carry the name only: match it either way.
+    const a = list.find((x) => (x.id || x.name) === key) || list.find((x) => x.name === key);
+    if (!a) return { name: "", assigneeId: "", agentId: "", reachable: false };
+    return { name: a.name, assigneeId: a.id || "", agentId: a.id && a.reachable ? a.id : "", reachable: Boolean(a.reachable), agent: a };
+  }
+  const name = v.startsWith("name:") ? v.slice(5) : v;
+  const assigneeId = name && info?.thisDeviceId && name === info.thisDevice ? info.thisDeviceId : "";
+  return { name, assigneeId, agentId: "", reachable: false };
+}
+
 /** Space board cards for the "Mine" filter. */
 export function mineCards(s, detail, cards) {
   const mine = mineSet(s, detail);
@@ -287,7 +350,7 @@ function assignDialog(s, d) {
     `<label class="aw-opt${extra}"><input type="radio" name="who" value="${esc(value)}"${pick === value ? " checked" : ""}>${body}</label>`;
   const agentRows = agents.map((a) => radio(`agent:${a.id || a.name}`,
     `${avatar(a.provider, "tiny")}<span class="aw-opt-t"><strong>${esc(a.name)}</strong><small>${esc(a.device || "")}${a.isThisDevice ? ` · ${T("this device", "เครื่องนี้")}` : ""}</small></span>` +
-    (isIssue ? `<span class="aw-reach" data-reach="${a.reachable ? "yes" : "no"}">${a.reachable ? T("Gets the brief", "ส่ง brief ได้") : loaded ? T("No shared channel", "ไม่มีห้องร่วม") : ""}</span>` : ""),
+    `<span class="aw-reach" data-reach="${a.reachable ? "yes" : "no"}">${a.reachable ? (isIssue ? T("Gets the brief", "ส่ง brief ได้") : T("Gets the card", "ส่งการ์ดให้ได้")) : loaded ? T("No shared channel", "ไม่มีห้องร่วม") : ""}</span>`,
     a.reachable ? "" : " is-far")).join("");
   const peopleRows = people.map((p) => radio(`name:${p}`, `<span class="aw-initials" aria-hidden="true">${icon("monitor", 12)}</span><span class="aw-opt-t"><strong>${esc(p)}</strong><small>${p === thisDevice ? T("Person at this device", "คนที่เครื่องนี้") : T(`Person at ${esc(p)}`, `คนที่เครื่อง ${esc(p)}`)}</small></span>`)).join("");
   const title = isIssue ? T(`Assign issue #${row.number}`, `มอบหมาย Issue #${row.number}`) : T("Assign card", "มอบหมายการ์ด");
@@ -295,7 +358,7 @@ function assignDialog(s, d) {
     ? `<label class="check-row"><input type="checkbox" name="brief" value="1"${d.brief === false ? "" : " checked"}> <span><strong>${T("Send the issue as a brief", "ส่ง Issue เป็น brief")}</strong> ${T("to the agent's inbox, on its own device, through a channel you share.", "ไปที่ inbox ของ agent บนเครื่องของมัน ผ่านห้องที่อยู่ร่วมกัน")}</span></label>` +
       (card ? `<p class="field-note">${icon("board", 12)} ${T("On #task-board", "อยู่ใน #task-board")}: ${esc(card.title)} · ${esc(stageText(card.stage))}</p>`
         : `<label class="check-row"><input type="checkbox" name="card" value="1" checked> <span><strong>${T("Put it on #task-board", "ใส่ใน #task-board")}</strong> ${T("as a linked card in progress.", "เป็นการ์ดที่ลิงก์กับ Issue สถานะกำลังทำ")}</span></label>`)
-    : "";
+    : `<label class="check-row"><input type="checkbox" name="brief" value="1"${d.brief === false ? "" : " checked"}> <span><strong>${T("Send the card to the agent", "ส่งการ์ดให้ agent")}</strong> ${T("in its inbox, on its own device, through a channel you share. It can take and finish the card with century-board.", "ไปที่ inbox ของ agent บนเครื่องของมัน ผ่านห้องที่อยู่ร่วมกัน agent รับและปิดงานได้ด้วย century-board")}</span></label>`;
   return `<div class="modal-inner aw-dialog" data-dialog="aw-assign">${head(title)}` +
     `<p class="form-hint aw-subject">${esc(row.title)}</p>` +
     `<form class="form-grid" data-form="aw-assign" data-kind="${isIssue ? "issue" : "card"}" data-id="${esc(row.id)}" data-space="${esc(detail.space?.id || "")}">` +
@@ -479,9 +542,16 @@ export function installAgentWork(app) {
     const info = state.awAgents[spaceId]?.data;
     const assigneeId = agent?.id || (name && info?.thisDeviceId && name === info.thisDevice ? info.thisDeviceId : "");
     if (form.dataset.kind === "card") {
-      await app.invoke("desktop.spaceBoardUpdate", { spaceId, cardId: form.dataset.id, assignee: name, assigneeId });
+      // Blind user 2 #2: an agent gets the card in its inbox (desktop.spaceCardAssign).
+      const send = Boolean(data.brief) && Boolean(agent?.id);
+      if (send && !agent.reachable && state.awAgents[spaceId]?.data) {
+        throw new Error(t(`${agent.name} is not in a channel this device has joined, so the card cannot reach it. Untick "Send the card to the agent" to only assign it.`,
+          `${agent.name} ไม่ได้อยู่ในห้องที่เครื่องนี้เข้าร่วม จึงส่งการ์ดไม่ถึง เอาเครื่องหมายออกจาก "ส่งการ์ดให้ agent" เพื่อมอบหมายอย่างเดียว`));
+      }
+      const res = await app.invoke("desktop.spaceCardAssign", { spaceId, cardId: form.dataset.id, assignee: name, assigneeId, author: state.settings?.userName || "You", ...(send ? { agentId: agent.id } : {}) });
       app.closeModal();
-      app.announce(name ? t(`Assigned the card to ${name}.`, `มอบการ์ดให้ ${name} แล้ว`) : t("The card is unassigned.", "การ์ดนี้ไม่มีผู้รับผิดชอบแล้ว"));
+      app.announce(res?.delivered ? t(`Sent the card to ${name} in #${res.delivered.channel || "general"}.`, `ส่งการ์ดให้ ${name} ใน #${res.delivered.channel || "general"} แล้ว`)
+        : name ? t(`Assigned the card to ${name}.`, `มอบการ์ดให้ ${name} แล้ว`) : t("The card is unassigned.", "การ์ดนี้ไม่มีผู้รับผิดชอบแล้ว"));
       await app.loadSpace(spaceId);
       return;
     }

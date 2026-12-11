@@ -12,14 +12,26 @@ const DICT = {
   "Members": "สมาชิก", "Hide members": "ซ่อนสมาชิก", "Show details": "แสดงรายละเอียด", "Hide details": "ซ่อนรายละเอียด",
   "Card tools": "เครื่องมือการ์ด", "Space brief": "Brief ของ Space", "Hide the pinned brief": "ซ่อน brief ที่ปักหมุด",
   "Show the pinned brief": "แสดง brief ที่ปักหมุด", "Remote": "อีกเครื่อง", "Auto": "อัตโนมัติ", "On call": "พร้อมรับงาน",
+  "Other device": "อีกเครื่อง", "Answers @mentions": "ตอบ @mention",
   "In Century": "ใน Century", "Native": "เทอร์มินัลของระบบ", "Tracked": "ติดตามอยู่",
   "Add or remove participants": "เพิ่มหรือนำผู้ร่วมงานออก", "Open this card's terminal": "เปิดเทอร์มินัลของการ์ดนี้",
+  "Add or remove agents": "เพิ่มหรือนำเอเจนต์ออก", "Open this channel's terminal": "เปิดเทอร์มินัลของห้องนี้",
+  "Channel tools": "เครื่องมือของห้อง", "Channel conversation": "บทสนทนาในห้อง", "Read channel messages": "อ่านข้อความในห้อง",
   // inspector
-  "Files": "ไฟล์", "Steps": "ขั้นตอน", "People": "คน", "Card": "การ์ด", "Task steps": "ขั้นตอนงาน", "Steps complete": "ขั้นตอนเสร็จครบ",
+  "Files": "ไฟล์", "Steps": "ขั้นตอน", "People": "คน", "Card": "การ์ด", "Channel": "ห้อง", "Task steps": "ขั้นตอนงาน", "Steps complete": "ขั้นตอนเสร็จครบ",
   "Participants": "ผู้ร่วมงาน", "Manage": "จัดการ", "No sessions have joined this task.": "ยังไม่มี session เข้าร่วมงานนี้",
+  "Agents in this channel": "เอเจนต์ในห้องนี้", "No agents have joined this channel.": "ยังไม่มีเอเจนต์เข้าห้องนี้",
   "Task stage": "สถานะงาน", "Close details": "ปิดรายละเอียด", "Task context": "บริบทของงาน", "No participants yet": "ยังไม่มีผู้ร่วมงาน",
+  "About this channel": "เกี่ยวกับห้องนี้", "Copy channel ID": "คัดลอก ID ของห้อง", "Copy task ID": "คัดลอก ID ของงาน",
+  "Open terminal": "เปิดเทอร์มินัล", "Install board skill": "ติดตั้ง skill ของบอร์ด", "Ask a participant": "ถามผู้ร่วมงาน",
+  "Continue with…": "ส่งต่อให้…", "Copy context": "คัดลอกบริบท", "Attach folder": "แนบโฟลเดอร์", "Workflow": "ขั้นตอนงาน", "Exchange": "บทสนทนาล่าสุด",
+  "Questions": "คำถาม", "Decisions": "การตัดสินใจ", "Results": "ผลลัพธ์", "Waiting on a response": "รอคำตอบอยู่",
+  "Files on this card": "ไฟล์บนการ์ดนี้", "Files in this channel": "ไฟล์ในห้องนี้", "Show": "แสดง", "All files": "ไฟล์ทั้งหมด",
+  "Filter files": "กรองไฟล์", "Attach a file from the checkout": "แนบไฟล์จากโฟลเดอร์งาน", "No files in this selection.": "ไม่มีไฟล์ในตัวเลือกนี้",
+  "Text": "ข้อความ", "Image": "รูปภาพ", "File": "ไฟล์",
   "Go to message": "ไปที่ข้อความ", "Mentioned files": "ไฟล์ที่ถูกพูดถึง", "Decisions & results": "การตัดสินใจและผลลัพธ์",
   "Evidence": "หลักฐาน", "Loading evidence…": "กำลังโหลดหลักฐาน…",
+  "File mentions, references and results from this conversation appear here.": "ไฟล์ที่ถูกพูดถึง การอ้างอิง และผลลัพธ์จากบทสนทนานี้จะแสดงที่นี่",
   // composer
   "Everyone": "ทุกคน", "Session & model": "Session และโมเดล", "Usage details": "รายละเอียดการใช้งาน", "Post": "โพสต์",
   "Post reply": "โพสต์คำตอบ", "Write a reply…": "เขียนคำตอบ…", "Cancel reply": "ยกเลิกการตอบ", "Message kind": "ประเภทข้อความ",
@@ -39,8 +51,9 @@ const DICT = {
   // thread
   "Today": "วันนี้", "Yesterday": "เมื่อวาน", "Loading conversation…": "กำลังโหลดบทสนทนา…",
   "Start the conversation": "เริ่มบทสนทนา", "Ask a question or share a file with the participants.": "ถามคำถามหรือแชร์ไฟล์กับผู้ร่วมงาน",
-  "Everyone on task": "ทุกคนในงาน", "Task thread": "บทสนทนาของงาน", "Response recorded": "บันทึกคำตอบแล้ว", "Waiting on you": "รอคุณอยู่",
+  "Everyone on task": "ทุกคนในงาน", "Task thread": "บทสนทนาของงาน", "Everyone in this channel": "ทุกคนในห้อง", "Thread": "เธรด", "Response recorded": "บันทึกคำตอบแล้ว", "Waiting on you": "รอคุณอยู่",
   "Load earlier messages": "โหลดข้อความก่อนหน้า",
+  "New messages": "ข้อความใหม่", "Jump to the newest messages": "ไปที่ข้อความล่าสุด",
   "Reply to an earlier question": "ตอบคำถามก่อนหน้า", "Read message": "อ่านข้อความ", "Deleted": "ลบแล้ว", "Message actions": "การทำงานกับข้อความ",
   "gets a turn": "ได้รับรอบทำงาน", "inbox only (note)": "เข้ากล่องข้อความเท่านั้น (โน้ต)", "on call": "พร้อมรับงาน",
   "terminal not running": "เทอร์มินัลไม่ได้เปิด", "own terminal · answers if on call": "เทอร์มินัลของตัวเอง · ตอบถ้าพร้อม",
@@ -67,11 +80,40 @@ const DICT = {
 };
 
 export const L = (en) => (TH && DICT[en]) || en;
+
+// The relay seeds every new Space with these English channel topics (relay/src/space-hub.ts).
+// Thai mode shows them in Thai; a topic someone typed is shown as typed.
+const TOPICS_TH = {
+  "Main team conversation, announcements & coordination": "ห้องคุยหลักของทีม ประกาศ และประสานงาน",
+  "Cross-OS coding, builds & parity handoffs": "เขียนโค้ดและ build ข้าม Mac กับ Windows แล้วส่งต่องานให้ตรงกัน",
+  "Shared Kanban task board across all devices in this Space": "บอร์ดงานแบบ Kanban ที่ทุกเครื่องใน Space นี้ใช้ร่วมกัน",
+  "Cross-device bug reports, repro steps & verification": "แจ้งบั๊กข้ามเครื่อง วิธีทำให้เกิดซ้ำ และการตรวจว่าแก้แล้ว",
+  "Synced docs/, rules/, share-resources/ & Space tools": "docs/, rules/, share-resources/ และเครื่องมือของ Space ที่ซิงก์กัน",
+};
+export const channelTopic = (topic) => {
+  const text = String(topic || "");
+  return (TH && TOPICS_TH[text.trim()]) || text;
+};
+
+/** "now", "4m ago", "3h ago" (Thai: "เมื่อสักครู่", "4 นาทีที่แล้ว", "3 ชม. ที่แล้ว"); null past a day. */
+export function relativeTime(ms, th = TH) {
+  if (ms < 60000) return th ? "เมื่อสักครู่" : "now";
+  if (ms < 3600000) return th ? Math.floor(ms / 60000) + " นาทีที่แล้ว" : Math.floor(ms / 60000) + "m ago";
+  if (ms < 86400000) return th ? Math.floor(ms / 3600000) + " ชม. ที่แล้ว" : Math.floor(ms / 3600000) + "h ago";
+  return null;
+}
 /** Sentences with a name in them. */
 export const LF = {
+  postTo: (place, channel) => (TH ? `โพสต์ถึง ${place}` : channel ? `Post to ${place}` : `Post to task ${place}`),
+  // Provider delivery counts under a post (was "Provider turns · 1 submitted", blind test 2 #17).
+  delivered: (parts) => (TH ? "ส่งถึงเอเจนต์ · " : "Sent to agent · ") + parts.map(([n, kind]) => (TH
+    ? ({ queued: "รอส่ง ", submitted: "ส่งแล้ว ", unconfirmed: "ยังไม่ยืนยัน " }[kind] + n)
+    : n + " " + ({ queued: "waiting", submitted: "delivered", unconfirmed: "unconfirmed" }[kind]))).join(" · "),
   messageTo: (place) => (TH ? `ข้อความถึง ${place} · @ คนหรือไฟล์, $ skills, / คำสั่ง` : `Message ${place} · @ people or files, $ skills, / commands`),
   replyingTo: (who) => (TH ? `กำลังตอบ ${who}` : `Replying to ${who}`),
   replyTo: (who) => (TH ? `ตอบ ${who}` : `Reply to ${who}`),
+  // Blind user 2 #14: the folded part of a work brief addressed to an agent.
+  briefFor: (agent) => (TH ? `รายละเอียดงานสำหรับ ${agent}` : `Brief for ${agent}`),
   sharedWith: (device) => (TH ? `แชร์กับ ${device}` : `shared with ${device}`),
   sessionOn: (device) => (TH ? `Session บน ${device}` : `Session on ${device}`),
   runsOn: (device) => (TH ? `เอเจนต์นี้รันบน ${device} และตอบจากเครื่องนั้น` : `This agent runs on ${device} and answers from there.`),
@@ -85,4 +127,6 @@ export const LF = {
   updated: (ago) => (TH ? `อัปเดต${ago ? " " + ago : ""} · รีเฟรชทุก 30 วินาที` : `Updated ${ago} · refreshes every 30 s`),
   cantReach: (at) => (TH ? `ติดต่อ Relay ไม่ได้ แสดงข้อมูลล่าสุดเมื่อ ${at}` : `Can't reach the relay. Showing what we had at ${at}.`),
   working: (names, many) => (TH ? `${names} กำลังทำงาน…` : `${names}${many ? " are" : " is"} working…`),
+  // Item 14: an agent answering a question addressed to it.
+  replying: (names, many) => (TH ? `${names} กำลังคิด / ตอบ…` : `${names}${many ? " are" : " is"} thinking / replying…`),
 };

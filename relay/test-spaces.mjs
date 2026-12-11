@@ -4,7 +4,9 @@ import {
   SPACE_COLORS,
   SPACE_TABLES,
   deleteConfirmed,
+  defaultBriefPrefix,
   parseSpacePatch,
+  renameFollowups,
   spaceColorOf,
   spaceInitials,
 } from "./src/spaces.ts";
@@ -71,6 +73,17 @@ assert.equal(deleteConfirmed({ confirm: "launch crew" }, "Launch Crew"), false, 
 assert.equal(deleteConfirmed({ confirm: "Launch" }, "Launch Crew"), false);
 assert.equal(deleteConfirmed({}, "Launch Crew"), false);
 assert.equal(deleteConfirmed({ confirm: 1 }, "1"), false);
+
+// ---------- a rename moves an initials icon and the default brief (blind user 2, #9) ----------
+const brief = `${defaultBriefPrefix("Siam Dev")}Workspace layout: ./siam-dev-ws/{repos}.`;
+assert.deepEqual(renameFollowups({ name: "Siam Dev", icon: "SD", brief }, "Siam Team", false), {
+  icon: "ST",
+  brief: 'Space "Siam Team" · Workspace layout: ./siam-dev-ws/{repos}.',
+});
+assert.deepEqual(renameFollowups({ name: "Siam Dev", icon: "🚀", brief: "Our own words" }, "Siam Team", false), {}, "a typed icon and a written brief stay");
+assert.deepEqual(renameFollowups({ name: "Siam Dev", icon: "SD", brief }, "Siam Team", true).icon, undefined, "the PATCH sets the icon itself");
+assert.deepEqual(renameFollowups({ name: "Siam Dev", icon: "SD", brief }, "Siam Dev", false), {}, "no rename, nothing follows");
+assert.equal(renameFollowups({ name: "mib", icon: "MI", brief: "" }, "Crew", false).icon, "CR");
 
 // ---------- delete reaches every table keyed by space_id ----------
 const hub = await import("node:fs").then((fs) => fs.readFileSync(new URL("./src/space-hub.ts", import.meta.url), "utf8"));

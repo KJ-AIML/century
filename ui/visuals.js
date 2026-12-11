@@ -1,4 +1,4 @@
-import { L } from "./chat-th.js";
+import { L, chatTh, relativeTime } from "./chat-th.js";
 const paths = {
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>',
   hash: '<path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/>',
@@ -169,7 +169,7 @@ export const kinds = {
 };
 export const modes = {
   managed: "Managed",
-  linked: "Linked · read-only",
+  linked: "Linked",
   sample: "Sample",
 };
 const signalIcons = {
@@ -199,6 +199,40 @@ export function peerOnline(peer) {
   return Number(peer.lastSeen) > Date.now() - 45000;
 }
 
+// What each agent is doing (blind user 2 #7): its card on the open Space's #task-board, by the
+// card's assigneeId (the agent's session id) or, for rows without an id, its name. In progress
+// beats review beats open (assigned, not started). app.js sets this on every paint, like presence.
+const WORK_RANK = {in_progress: 3, review: 2, open: 1};
+let agentWork = {ids: new Map(), names: new Map()};
+export function setAgentWork(detail) {
+  const ids = new Map(), names = new Map();
+  const issues = detail?.issues || [];
+  for (const card of detail?.boardCards || []) {
+    const rank = WORK_RANK[card?.stage];
+    if (!rank || !card.assignee) continue;
+    const issue = issues.find((i) => (card.issueId && i.id === card.issueId) || (i.cardId && i.cardId === card.id));
+    const row = {stage: card.stage, title: String(card.title || ""), number: issue?.number ?? null, cardId: card.id, rank};
+    const put = (map, key) => { if (key && (!map.has(key) || map.get(key).rank < rank)) map.set(key, row); };
+    if (card.assigneeId) put(ids, String(card.assigneeId));
+    else put(names, String(card.assignee).toLowerCase());
+  }
+  agentWork = {ids, names};
+}
+/** The card an agent works on in the open Space, or null. */
+export function workOf(session) {
+  if (!session) return null;
+  return agentWork.ids.get(String(session.id || "")) || agentWork.names.get(String(session.name || "").toLowerCase()) || null;
+}
+/** "working on #3 Fix login" / "#3 in review" / "assigned #3 Fix login" (Thai when the UI is Thai). */
+export function workWords(work) {
+  if (!work) return "";
+  const what = work.number != null ? "#" + work.number + " " + work.title : "\u201c" + work.title + "\u201d";
+  const th = chatTh();
+  if (work.stage === "in_progress") return (th ? "กำลังทำ " : "working on ") + what;
+  if (work.stage === "review") return what + (th ? " รอตรวจ" : " in review");
+  return (th ? "ได้รับมอบ " : "assigned ") + what;
+}
+
 // One agent status everywhere (blind test #5/#15): the session list, the channel chips, the
 // members drawer, Home and both devices say the same Running, Ready, Needs you or Offline, with
 // the reason after it. It reads only what both devices know: the session's own status (a
@@ -224,13 +258,25 @@ function statusReason(session) {
   return "";
 }
 /** "Ready", "Offline · not started": a signal's words without where it runs. */
-export const statusWords = (signal) => [L(AGENT_STATES[signal.state] || "Offline"), signal.reason && L(signal.reason)].filter(Boolean).join(" · ");
+/** "Ready", "Offline · not started", "On call · waiting for messages": a signal's words without where it runs. */
+export const statusWords = (signal) => signal.words || [L(AGENT_STATES[signal.state] || "Offline"), signal.reason && L(signal.reason)].filter(Boolean).join(" · ");
+/**
+ * Item 14 (KJ's real use) and blind user 2 #7: between turns an agent is one of
+ * - "Thinking / replying…" (`activity: "replying"`): a question addressed to it was delivered and
+ *   it has not answered yet (`awaitingReply`, from the board);
+ * - "Working on #3 Fix login" (`activity: "card"`): it owns an In progress card;
+ * - "On call · waiting for messages" (`activity: "listening"`): it sits in `century-board wait`
+ *   (its terminal spinner is not work);
+ * - Ready, Running (a turn is running), Needs you, Offline (why) as before.
+ * Only "replying" and a running turn count as busy for the "is working…" line under posts.
+ */
 export function sessionSignal(session, item) {
   const where = session?.roomPeer ? roomDeviceLabel(session.roomPeer) : "";
-  const say = (state, reason = "") => ({
-    state, reason,
-    label: [L(AGENT_STATES[state]), reason && L(reason), where].filter(Boolean).join(" · "),
-  });
+  const work = workOf(session);
+  const say = (state, reason = "", activity = "", words = "") => {
+    words = words || [L(AGENT_STATES[state]), reason && L(reason), work && state !== "offline" ? workWords(work) : ""].filter(Boolean).join(" · ");
+    return { state, reason, work, activity, words, label: [words, where].filter(Boolean).join(" · ") };
+  };
   if (item) {
     if (item.row.status === "sending") return say("needsYou", "awaiting confirmation");
     if (item.kind === "terminal") return say("needsYou", "terminal input");
@@ -239,7 +285,23 @@ export function sessionSignal(session, item) {
   if (session?.terminalAttention) return say("needsYou", "terminal input");
   if (session?.roomPeer && !peerOnline(session.roomPeer)) return say("offline", "device offline");
   const state = STATE_OF[session?.status] || "offline";
-  return say(state, state === "offline" || state === "starting" ? statusReason(session) : "");
+  if (state === "offline" || state === "starting") return say(state, statusReason(session));
+  if (session?.awaitingReply) return say("working", "", "replying", activityWords("replying"));
+  if (work?.stage === "in_progress" && state !== "needsYou") return say("working", "", "card", activityWords("card", work));
+  if (state === "working") return say("working", "", "turn");
+  if (session?.listening && state === "ready") return say("ready", "", "listening", activityWords("listening") + (work ? " · " + workWords(work) : ""));
+  return say(state);
+}
+/** The words of an activity, English or Thai. */
+export function activityWords(activity, work) {
+  const th = chatTh();
+  if (activity === "replying") return th ? "กำลังคิด / ตอบ…" : "Thinking / replying…";
+  if (activity === "listening") return th ? "รอสายอยู่ · รอข้อความ" : "On call · waiting for messages";
+  if (activity === "card" && work) {
+    const what = work.number != null ? "#" + work.number + " " + work.title : "\u201c" + work.title + "\u201d";
+    return (th ? "กำลังทำ " : "Working on ") + what;
+  }
+  return "";
 }
 export function statusPill(status, item) {
   const {state,label} = sessionSignal(typeof status === "object" && status ? status : {status},item);
@@ -285,13 +347,13 @@ export function avatar(provider, size = "") {
   return '<img class="avatar provider-logo ' + size + '" data-device="' + file + '" src="assets/providers/' + file +
     '.svg" width="40" height="40" alt="' + esc(provider || "CLI") + '" draggable="false">';
 }
-export function ago(ts) {
+/** Relative time in the app language (blind test 2 #15); pass `th` when the caller knows it. */
+export function ago(ts, th = chatTh()) {
   const ms = Date.now() - Number(ts);
   if (!Number.isFinite(ms) || !ts) return "";
-  if (ms < 60000) return "now";
-  if (ms < 3600000) return Math.floor(ms / 60000) + "m ago";
-  if (ms < 86400000) return Math.floor(ms / 3600000) + "h ago";
-  return new Date(ts).toLocaleDateString(undefined, {
+  const near = relativeTime(ms, th);
+  if (near) return near;
+  return new Date(ts).toLocaleDateString(th ? "th-TH" : undefined, {
     month: "short",
     day: "numeric",
   });

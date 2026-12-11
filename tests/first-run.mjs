@@ -72,7 +72,8 @@ assert.equal(store.get("century-first-run-intro"), "done");
 
 // ---------- Welcome ----------
 const w = welcomePage({ ...fresh, introChoice: "cloud", data: { workspaces: [], teamRelay: { url: 'https://x"<y>' }, installedTools: [{ provider: "Codex", installed: true }, { provider: "Pi", installed: false }] } });
-assert.match(w, /Where is the table\?/);
+assert.match(w, /<h1 id="fr-welcome-title" tabindex="-1">Connect your Cloud Space<\/h1>/, "blind user 2 #20: not asked twice");
+assert.match(welcomePage({ ...fresh, data: { workspaces: [] } }), /Where is the table\?/, "without an intro choice it still asks");
 assert.ok(!/CENTURY · SPACES|01 · CLOUD SPACE|02 · LOCAL/.test(w), "old kicker copy is gone");
 assert.match(w, /<form class="fr-form" data-form="team-relay-config">/);
 assert.match(w, /name="url"[^>]*value="https:\/\/x&quot;&lt;y&gt;"/, "relay URL escaped");

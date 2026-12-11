@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
+mod agent_activity;
 mod board_order;
 mod card_tools;
 mod collaboration;
@@ -24,6 +25,7 @@ mod team_mirror;
 mod sample;
 mod session_admin;
 mod space_channels;
+mod space_move;
 mod space_local;
 mod task_admin;
 #[cfg(test)]
@@ -197,6 +199,7 @@ impl Store {
         tx.execute_batch(include_str!("store/insights.sql"))?;
         board_order::initialize(&tx)?;
         task_admin::initialize(&tx)?;
+        agent_activity::initialize(&tx)?;
         read_marks::initialize(&tx)?;
         search::initialize(&tx)?;
         space_channels::initialize(&tx)?;
@@ -243,6 +246,7 @@ impl Store {
         let tx = db.transaction_with_behavior(behavior)?;
         let result = match op {
             "task.steps" | "step.add" | "step.toggle" => card_tools::steps(&tx, op, p)?,
+            "session.listen" | "session.listen-end" => agent_activity::listen(&tx, op, p)?,
             "unread.counts" => read_marks::counts(&tx, p)?,
             "unread.mark" => read_marks::mark(&tx, p)?,
             "insights.read" => insights::read(&tx, p)?,
@@ -533,6 +537,7 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
         "requests": reader::requests(db)?,
     });
     room::add_presence(db, &mut data["sessions"])?;
+    agent_activity::annotate(db, &mut data["sessions"])?;
     if let Some(workspace) = signal_workspace {
         // Other busy workspaces must not push a visible conversation out of the overview.
         // Include each reply's question even when it predates the hundred recent posts.

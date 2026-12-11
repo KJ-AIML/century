@@ -909,3 +909,7 @@ html:not([data-platform="macos"]) #sheet .live-desk.conv .conv-kbd .k-mac { disp
 #thread .chat-message .reader-markdown code { border: 0; font-weight: 400; }
 #thread .chat-message .reader-markdown :not(pre) > code { background: var(--bg-raised); color: var(--fg-default); }
 #thread .chat-message .reader-markdown pre code { background: none; color: inherit; white-space: pre; }
+
+/* Blind user 2 #16: the unread-terminal dot on a chip was the brand red next to "Ready" and read
+   as an error. It is the neutral info colour, like unread marks elsewhere. */
+#sheet .live-desk.conv .desk-roster-chip .rail-unread-dot { background: var(--info); box-shadow: none; }

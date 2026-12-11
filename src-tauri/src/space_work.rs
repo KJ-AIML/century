@@ -40,6 +40,7 @@ pub(crate) fn dispatch(team: &Team, op: &str, p: &Value) -> Result<Value, String
         "desktop.spaceIssueAssign" => assign(&cx, p),
         "desktop.spaceAgents" => agents(team, &cx, p),
         "desktop.spaceSettingsUpdate" => settings_update(&cx, p),
+        "desktop.spaceCardAssign" => assign_card(&cx, p),
         _ => Err(format!("Unknown space operation: {op}")),
     }
 }
@@ -372,7 +373,9 @@ fn one_line(value: &str) -> String {
 /// The brief an agent gets for an issue (also what `century-board issues` points at).
 pub(crate) fn brief(agent: &str, issue: &Value, card: Option<&Value>, space_name: &str, done: &str) -> String {
     let n = issue["number"].as_i64().unwrap_or(0);
-    let mut out = format!("@{agent} Issue #{n} is yours: {}\n", one_line(text(&issue["title"])));
+    // Blind user 2 #14: the first line is the short line people read in the channel; the UI
+    // folds the rest (the agent's part) under "Brief for <agent>".
+    let mut out = format!("{} {}\n", assigned_line(&format!("issue #{n}"), agent), one_line(text(&issue["title"])));
     let mut facts = vec![format!("Priority: {}", text(&issue["priority"]).to_owned().replace('_', " "))];
     if !space_name.is_empty() {
         facts.push(format!("Space: {}", one_line(space_name)));
@@ -398,7 +401,51 @@ pub(crate) fn brief(agent: &str, issue: &Value, card: Option<&Value>, space_name
     }
     let at_done = if done == "close" { "the issue closes automatically" } else { "the owner closes the issue" };
     out.push_str(&format!(
-        "\n\nWith century-board:\n  century-board issue-claim {n}        take it (moves the card to in progress)\n  century-board issue-move {n} review   move the card ({CLI_STAGES})\n  century-board issue-move {n} done     when it is done; {at_done}\n"
+        "\n\nWith century-board:\n  century-board issue-claim {n}        take it (moves the card to in progress)\n  century-board issue-move {n} review   move the card ({CLI_STAGES})\n  century-board issue-move {n} done     when it is done; {at_done}\n{NO_ECHO}"
+    ));
+    out
+}
+
+/// What every brief asks of the agent about its answer (#14: agents echoed the whole brief).
+pub(crate) const NO_ECHO: &str = "Answer with one short line (for example \"Taking it\"). Do not repeat this brief.\n";
+
+/// "Assigned issue #3 to @Claude-B:" - the brief's first line, also how the UI and the
+/// completion reply recognise a brief.
+pub(crate) fn assigned_line(what: &str, agent: &str) -> String {
+    format!("Assigned {what} to @{}:", one_line(agent))
+}
+
+/// The brief an agent gets for a #task-board card (blind user 2 #2: a card assigned to an agent
+/// now reaches it like an issue does).
+pub(crate) fn card_brief(agent: &str, card: &Value, issue: Option<&Value>, space_name: &str, done: &str) -> String {
+    let id = text(&card["id"]);
+    let mut out = format!("{} {}\n", assigned_line("a card", agent), one_line(text(&card["title"])));
+    let mut facts = vec![format!("Card on #task-board ({})", text(&card["stage"]).replace('_', " "))];
+    if !space_name.is_empty() {
+        facts.push(format!("Space: {}", one_line(space_name)));
+    }
+    if let Some(i) = issue {
+        facts.push(format!("From issue #{}", i["number"].as_i64().unwrap_or(0)));
+    }
+    out.push_str(&facts.join(" · "));
+    out.push('\n');
+    let notes = text(&card["body"]).trim();
+    let notes = if marker_number(notes).is_some() { notes.split_once('\n').map(|(_, rest)| rest.trim()).unwrap_or("") } else { notes };
+    out.push_str("\nNotes:\n");
+    if notes.is_empty() {
+        out.push_str("No notes yet.");
+    } else {
+        out.push_str(UNTRUSTED_OPEN);
+        out.push_str(&notes.replace(UNTRUSTED_CLOSE, "[end of reported text]"));
+        out.push_str(UNTRUSTED_CLOSE);
+    }
+    let at_done = match (issue.is_some(), done == "close") {
+        (true, true) => "; its issue closes automatically",
+        (true, false) => "; the owner closes its issue",
+        _ => "",
+    };
+    out.push_str(&format!(
+        "\n\nWith century-board:\n  century-board card-claim {id}        take it (moves the card to in progress)\n  century-board card-move {id} review   move the card ({CLI_STAGES})\n  century-board card-move {id} done     when it is done{at_done}\n{NO_ECHO}"
     ));
     out
 }
@@ -446,18 +493,171 @@ fn assign(cx: &Ctx, p: &Value) -> Result<Value, String> {
     }
     let issue = patch_issue(cx, space_id, issue, patch)?;
     let delivered = match (channel, agent_id) {
-        (Some((task_id, channel_name)), Some(agent)) => {
+        (Some(channel), Some(agent)) => {
             let body = brief(&name, &issue, card.as_ref(), text(&detail["space"]["name"]), done_issue(&detail));
-            let mut post = json!({"taskId": task_id, "kind": "question", "recipientId": agent, "body": body});
-            if let Some(author) = p["author"].as_str().filter(|s| !s.trim().is_empty()) {
-                post["author"] = json!(clip(author.trim(), 80));
-            }
-            let message = cx.store.apply("message.post", post)?;
-            json!({"taskId": task_id, "channel": channel_name, "messageId": message["id"]})
+            deliver(cx, channel, agent, body, p)?
         }
         _ => Value::Null,
     };
     Ok(json!({"issue": issue_summary(&issue, card.as_ref()), "card": card, "delivered": delivered}))
+}
+
+/// Post a brief to an agent's inbox: a question addressed to it in a shared chat channel, the
+/// path @mentions take, so an agent on another device gets it through the channel's room.
+fn deliver(cx: &Ctx, (task_id, channel_name): (String, String), agent: &str, body: String, p: &Value) -> Result<Value, String> {
+    let mut post = json!({"taskId": task_id, "kind": "question", "recipientId": agent, "body": body});
+    if let Some(author) = p["author"].as_str().filter(|s| !s.trim().is_empty()) {
+        post["author"] = json!(clip(author.trim(), 80));
+    }
+    let message = cx.store.apply("message.post", post)?;
+    Ok(json!({"taskId": task_id, "channel": channel_name, "messageId": message["id"]}))
+}
+
+fn find_card<'a>(detail: &'a Value, key: &str) -> Result<&'a Value, String> {
+    let key = key.trim();
+    let cards: Vec<&Value> = detail["boardCards"].as_array().into_iter().flatten().collect();
+    if let Some(card) = cards.iter().find(|c| c["id"] == key) {
+        return Ok(card);
+    }
+    // A unique id prefix (at least 4 characters) also works for agents typing it.
+    let hits: Vec<&&Value> = cards.iter().filter(|c| key.len() >= 4 && text(&c["id"]).starts_with(key)).collect();
+    match hits.as_slice() {
+        [one] => Ok(one),
+        _ => Err(format!("Card {key} is not on this Space's board.")),
+    }
+}
+
+/// The issue a card came from (any link form).
+fn card_issue<'a>(detail: &'a Value, card: &Value) -> Option<&'a Value> {
+    detail["issues"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|i| linked_card(detail, i).is_some_and(|c| c["id"] == card["id"]))
+}
+
+/// Blind user 2 #2: assign a #task-board card. With `agentId` the agent gets a card brief in
+/// its inbox (refused before any write when it shares no channel with this device); without
+/// it only the assignee changes. A card that came from an issue gives the issue the same
+/// assignee.
+fn assign_card(cx: &Ctx, p: &Value) -> Result<Value, String> {
+    let space_id = id_arg(p, "spaceId")?;
+    let card_id = id_arg(p, "cardId")?;
+    let name = clip(p["assignee"].as_str().unwrap_or_default().trim(), 80);
+    let agent_id = p["agentId"].as_str().map(str::trim).filter(|s| !s.is_empty());
+    let who_id = if name.is_empty() { "" } else { agent_id.unwrap_or(text(&p["assigneeId"]).trim()) };
+    let detail = space_detail(cx, space_id)?;
+    let mut card = find_card(&detail, card_id)?.clone();
+    let channel = match agent_id {
+        Some(agent) => {
+            if name.is_empty() {
+                return Err("Choose an agent.".into());
+            }
+            Some(delivery_channel(cx.store, space_id, agent, &detail)?.ok_or_else(|| {
+                format!("{name} is not in a channel this device has joined, so the card cannot reach it. Add {name} to #general first.")
+            })?)
+        }
+        None => None,
+    };
+    if let Some(who) = assignee_patch(&card, &name, who_id) {
+        (cx.relay)("PATCH", &format!("/v1/spaces/{space_id}/board/{card_id}"), Some(&who))?;
+        for (k, v) in who.as_object().into_iter().flatten() {
+            card[k] = v.clone();
+        }
+    }
+    let issue = card_issue(&detail, &card).cloned();
+    if let Some(who) = issue.as_ref().and_then(|i| assignee_patch(i, &name, who_id)) {
+        patch_issue(cx, space_id, issue.as_ref().unwrap(), who)?;
+    }
+    let delivered = match (channel, agent_id) {
+        (Some(channel), Some(agent)) => {
+            let body = card_brief(&name, &card, issue.as_ref(), text(&detail["space"]["name"]), done_issue(&detail));
+            deliver(cx, channel, agent, body, p)?
+        }
+        _ => Value::Null,
+    };
+    Ok(json!({"card": card, "delivered": delivered}))
+}
+
+// ------------------------------------------------------------------ issue <-> card status
+
+/// Blind user 2 #3: an issue's status and its card's stage follow each other on every path
+/// (desktop and century-board). The card stage an issue status asks for, when it differs:
+/// fixed/closed -> done; reopened (open) -> open; working -> in progress when the card was done.
+fn stage_for_status(status: &str, stage: &str) -> Option<&'static str> {
+    match status {
+        "fixed" | "closed" if stage != "done" => Some("done"),
+        "open" if stage == "done" => Some("open"),
+        "investigating" | "in_progress" if stage == "done" => Some("in_progress"),
+        _ => None,
+    }
+}
+
+/// After an issue's status changed: move its linked card to match. Returns the card's new stage.
+pub(crate) fn card_follows_issue(cx: &Ctx, space_id: &str, issue_id: &str, status: &str) -> Result<Option<String>, String> {
+    let detail = space_detail(cx, space_id)?;
+    let issue = find_issue(&detail, issue_id)?;
+    let Some(card) = linked_card(&detail, issue) else { return Ok(None) };
+    let Some(stage) = stage_for_status(status, text(&card["stage"])) else { return Ok(None) };
+    let card_id = text(&card["id"]);
+    if !plain_id(card_id) {
+        return Err("The linked card has an invalid ID.".into());
+    }
+    (cx.relay)("PATCH", &format!("/v1/spaces/{space_id}/board/{card_id}"), Some(&json!({"stage": stage})))?;
+    Ok(Some(stage.to_owned()))
+}
+
+/// After a card moved: done closes its open issue when the Space says so (W3); a card taken
+/// back out of done reopens its finished issue (to in progress, or open for the Open column).
+/// Returns `{closedIssue}` / `{reopenedIssue}` with the issue's `{id, number}`.
+pub(crate) fn issue_follows_card(cx: &Ctx, space_id: &str, card_id: &str, stage: &str) -> Result<Value, String> {
+    if stage == "done" {
+        return Ok(match close_issue_on_done(cx, space_id, card_id)? {
+            Some(closed) => json!({"closedIssue": closed}),
+            None => json!({}),
+        });
+    }
+    let detail = space_detail(cx, space_id)?;
+    let finished = detail["issues"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|i| is_finished(text(&i["status"])) && linked_card(&detail, i).is_some_and(|c| c["id"] == card_id));
+    let Some(issue) = finished else { return Ok(json!({})) };
+    let status = if stage == "open" { "open" } else { working_status(&detail) };
+    patch_issue(cx, space_id, issue, json!({"status": status}))?;
+    Ok(json!({"reopenedIssue": {"id": issue["id"], "number": issue["number"], "status": status}}))
+}
+
+// ------------------------------------------------------------------ progress lines
+
+/// Blind user 2 #4: when an agent moves its work to review or done, a short line goes to the
+/// channel: a reply to the brief it got (so the assigner, who asked, sees it under the brief and
+/// is notified), or a result post in the agent's channel when it took the work itself.
+/// `claim` is the brief's claim command ("century-board card-claim ID" / "... issue-claim N").
+fn report_progress(cx: &Ctx, space_id: &str, detail: &Value, session_id: &str, claim: &str, line: &str) -> Value {
+    let posted = (|| -> Result<Value, String> {
+        let inbox = cx.store.apply("session.inbox", json!({"sessionId": session_id}))?;
+        let brief = inbox.as_array().into_iter().flatten().rev().find(|m| {
+            m["kind"] == "question" && m["recipientId"] == session_id && text(&m["body"]).contains(&format!("{claim} "))
+        });
+        if let Some(q) = brief {
+            let row = cx.store.apply("message.post", json!({"sessionId": session_id, "replyTo": q["id"], "body": line}))?;
+            return Ok(json!({"messageId": row["id"], "taskId": q["taskId"], "replyTo": q["id"]}));
+        }
+        let Some((task_id, _)) = delivery_channel(cx.store, space_id, session_id, detail)? else { return Ok(Value::Null) };
+        let row = cx.store.apply("message.post", json!({"sessionId": session_id, "taskId": task_id, "kind": "result", "body": line}))?;
+        Ok(json!({"messageId": row["id"], "taskId": task_id}))
+    })();
+    posted.unwrap_or(Value::Null)
+}
+
+fn progress_line(stage: &str, what: &str) -> Option<String> {
+    match stage {
+        "review" => Some(format!("Ready for review: {what}")),
+        "done" => Some(format!("Done: {what}")),
+        _ => None,
+    }
 }
 
 /// Pickers: every agent the Space knows (members API, with its old-relay fallback), marked
@@ -533,6 +733,62 @@ pub(crate) fn merge_agents(members: &Value, rosters: &[Value], device: &Value) -
 
 // ------------------------------------------------------------------ century-board
 
+/// `card-claim CARD` / `card-move CARD STAGE` (blind user 2 #2/#4): the card twin of the issue
+/// commands. Claim assigns the card to the agent and moves it out of Open; a move to review or
+/// done posts a short progress line; done/back-from-done keep a linked issue in step.
+fn card_op(cx: &Ctx, op: &str, space_id: &str, detail: &Value, session_id: &str, my_name: &str, positional: &[&str]) -> Result<Value, String> {
+    let mut card = find_card(detail, positional[0])?.clone();
+    let card_id = text(&card["id"]).to_owned();
+    if !plain_id(&card_id) {
+        return Err("The card has an invalid ID.".into());
+    }
+    let stage = if op == "card-claim" {
+        if card["stage"] == "open" { "in_progress" } else { text(&card["stage"]) }.to_owned()
+    } else {
+        let stage = positional[1];
+        if !STAGES.contains(&stage) {
+            return Err(format!("Unknown stage {stage}. Use {CLI_STAGES}."));
+        }
+        stage.to_owned()
+    };
+    let mut patch = if op == "card-claim" { assignee_patch(&card, my_name, session_id).unwrap_or_else(|| json!({})) } else { json!({}) };
+    let moved = card["stage"] != stage.as_str();
+    if moved {
+        patch["stage"] = json!(stage);
+    }
+    if patch.as_object().is_some_and(|m| !m.is_empty()) {
+        (cx.relay)("PATCH", &format!("/v1/spaces/{space_id}/board/{card_id}"), Some(&patch))?;
+        for (k, v) in patch.as_object().into_iter().flatten() {
+            card[k] = v.clone();
+        }
+    }
+    let mut out = json!({"card": card_summary(Some(&card))});
+    if let Some(issue) = card_issue(detail, &card) {
+        out["issue"] = json!(issue["number"]);
+        if op == "card-claim" {
+            let mut ip = assignee_patch(issue, my_name, session_id).unwrap_or_else(|| json!({}));
+            if matches!(text(&issue["status"]), "open" | "investigating") && text(&issue["status"]) != working_status(detail) {
+                ip["status"] = json!(working_status(detail));
+            }
+            patch_issue(cx, space_id, issue, ip)?;
+        }
+    }
+    if op == "card-claim" {
+        out["claimedBy"] = json!(my_name);
+        return Ok(out);
+    }
+    if moved {
+        let follow = issue_follows_card(cx, space_id, &card_id, &stage)?;
+        for (k, v) in follow.as_object().into_iter().flatten() {
+            out[k] = v.clone();
+        }
+        if let Some(line) = progress_line(&stage, &format!("card \"{}\"", one_line(text(&card["title"])))) {
+            out["posted"] = report_progress(cx, space_id, detail, session_id, &format!("century-board card-claim {card_id}"), &line);
+        }
+    }
+    Ok(out)
+}
+
 fn local_space_for(cx: &Ctx, workspace_id: &str, explicit: Option<&str>) -> Result<String, String> {
     if let Some(id) = explicit {
         return if plain_id(id) { Ok(id.to_owned()) } else { Err("Invalid --space ID.".into()) };
@@ -555,21 +811,23 @@ pub(crate) fn agent_op(cx: &Ctx, op: &str, args: &[String], env_session: Option<
         match arg.as_str() {
             "--space" => space = Some(it.next().ok_or("Missing value for --space.")?.as_str()),
             "--session" => session = Some(it.next().ok_or("Missing value for --session.")?.as_str()),
-            "--all" if op == "issues" => all = true,
+            "--all" if op == "issues" || op == "cards" => all = true,
             "--status" if op == "issue-close" => status = Some(it.next().ok_or("Missing value for --status.")?.as_str()),
             flag if flag.starts_with("--") => return Err(format!("Unexpected {op} option: {flag}.")),
             value => positional.push(value),
         }
     }
     let want = match op {
-        "issues" => 0,
-        "issue-move" => 2,
+        "issues" | "cards" => 0,
+        "issue-move" | "card-move" => 2,
         _ => 1,
     };
     if positional.len() != want {
         return Err(match op {
             "issues" => "Usage: century-board issues [--all] [--space SPACE_ID]".to_owned(),
+            "cards" => "Usage: century-board cards [--all] [--space SPACE_ID]".to_owned(),
             "issue-move" => format!("Usage: century-board issue-move ISSUE STAGE (stage: {CLI_STAGES})"),
+            "card-move" => format!("Usage: century-board card-move CARD STAGE (stage: {CLI_STAGES})"),
             _ => format!("Usage: century-board {op} ISSUE"),
         });
     }
@@ -597,6 +855,25 @@ pub(crate) fn agent_op(cx: &Ctx, op: &str, args: &[String], env_session: Option<
         return Ok(json!({"space": {"id": space_id, "name": detail["space"]["name"]}, "you": my_name, "issues": rows}));
     }
 
+    if op == "cards" {
+        let rows: Vec<Value> = detail["boardCards"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|c| all || c["stage"] != "done")
+            .map(|c| {
+                let mut row = card_summary(Some(c));
+                row["issue"] = card_issue(&detail, c).map(|i| json!(i["number"])).unwrap_or(Value::Null);
+                row["yours"] = json!(assigned_to(c, session_id, &my_name));
+                row
+            })
+            .collect();
+        return Ok(json!({"space": {"id": space_id, "name": detail["space"]["name"]}, "you": my_name, "cards": rows}));
+    }
+    if op == "card-claim" || op == "card-move" {
+        return card_op(cx, op, &space_id, &detail, session_id, &my_name, &positional);
+    }
+
     let issue = find_issue(&detail, positional[0])?;
     match op {
         "issue-claim" => {
@@ -621,10 +898,17 @@ pub(crate) fn agent_op(cx: &Ctx, op: &str, args: &[String], env_session: Option<
             if !plain_id(&card_id) {
                 return Err("The linked card has an invalid ID.".into());
             }
-            if card["stage"] != stage {
+            let moved = card["stage"] != stage;
+            if moved {
                 (cx.relay)("PATCH", &format!("/v1/spaces/{space_id}/board/{card_id}"), Some(&json!({"stage": stage})))?;
                 card["stage"] = json!(stage);
             }
+            let title = one_line(text(&issue["title"]));
+            let what = format!("issue #{n} {title}");
+            let progress = |cx: &Ctx| match progress_line(stage, &what) {
+                Some(line) if moved => report_progress(cx, &space_id, &detail, session_id, &format!("century-board issue-claim {n}"), &line),
+                _ => Value::Null,
+            };
             // W3: the Space decides whether a done card closes its open issue (default: ask).
             if stage == "done" && !is_finished(text(&issue["status"])) && done_issue(&detail) == "close" {
                 let issue = patch_issue(cx, &space_id, issue, json!({"status": "fixed"}))?;
@@ -632,9 +916,16 @@ pub(crate) fn agent_op(cx: &Ctx, op: &str, args: &[String], env_session: Option<
                     "issue": issue_summary(&issue, Some(&card)),
                     "closedAutomatically": true,
                     "next": format!("The card is done and issue #{n} was closed automatically as fixed (Space setting)."),
+                    "posted": progress(cx),
                 }));
             }
-            let mut out = json!({"issue": issue_summary(issue, Some(&card))});
+            // Blind user 2 #3: a card taken back out of done reopens its finished issue.
+            let mut issue = issue.clone();
+            if stage != "done" && is_finished(text(&issue["status"])) {
+                let status = if stage == "open" { "open" } else { working_status(&detail) };
+                issue = patch_issue(cx, &space_id, &issue, json!({"status": status}))?;
+            }
+            let mut out = json!({"issue": issue_summary(&issue, Some(&card)), "posted": progress(cx)});
             if out["issue"]["closable"] == true {
                 out["next"] = json!(format!("The card is done. The issue stays open until someone closes it (century-board issue-close {n})."));
             }
@@ -653,8 +944,16 @@ pub(crate) fn agent_op(cx: &Ctx, op: &str, args: &[String], env_session: Option<
                     c["stage"] = json!("done");
                 }
             }
+            let was_finished = is_finished(text(&issue["status"]));
             let issue = patch_issue(cx, &space_id, issue, json!({"status": status}))?;
-            Ok(json!({"closedBy": my_name, "issue": issue_summary(&issue, card.as_ref())}))
+            let n = issue["number"].as_i64().unwrap_or(0);
+            let posted = if was_finished {
+                Value::Null
+            } else {
+                let line = format!("Done: issue #{n} {} (closed as {status})", one_line(text(&issue["title"])));
+                report_progress(cx, &space_id, &detail, session_id, &format!("century-board issue-claim {n}"), &line)
+            };
+            Ok(json!({"closedBy": my_name, "issue": issue_summary(&issue, card.as_ref()), "posted": posted}))
         }
         _ => Err(format!("Unknown command {op}.")),
     }

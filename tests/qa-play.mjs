@@ -98,7 +98,9 @@ assert.equal(cardEditable({}), false);
 assert.match(editable, /data-form="space-card-edit" data-space="sp" data-id="c1"/);
 assert.match(editable, /value="&lt;b&gt;Ship&lt;\/b&gt;"/, "relay values are escaped");
 assert.match(editable, /data-act="space-card-delete"/);
-assert.match(editable, /<option value="Molt">/, "Space agents are suggested");
+// Blind user 2 #2: the assignee is a picker of the Space's agents (was a text field).
+assert.match(editable, /<select name="assignee"[^]*<option value="agent:Molt" selected>Molt/, "Space agents are offered, the current one picked");
+assert.match(editable, /Waiting for Molt|Molt: ready for review/, "the card says what its agent is doing");
 const readOnly = cardDialog({ settings: {}, spaceDetail: cardDetail(), dialog: { type: "space-card", cardId: "c1" } }, head);
 assert.ok(!/data-act="space-card-delete"/.test(readOnly) && /readonly/.test(readOnly) && /Deploy the latest relay/.test(readOnly));
 const confirm = cardDialog({ settings: { language: "th" }, spaceDetail: cardDetail({ boardEdit: 1 }), dialog: { type: "space-card", cardId: "c1", confirmDelete: true } }, head);

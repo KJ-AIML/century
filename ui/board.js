@@ -11,7 +11,8 @@
 import { attentionItems, sessionAttention } from "./portfolio.js";
 import { ago, avatar, esc, icon, sessionMark, sessionSignal, stageDistribution, stageLegend, stageTone, shortcutKey } from "./visuals.js";
 import { stageRing } from "./sidebar.js";
-import { askButton, cardAssignee, cardIssueChips, cardNotes, mineCards } from "./agent-work.js";
+import { channelTopic } from "./chat-th.js";
+import { askButton, cardAssignee, cardIssueChips, cardNotes, mineCards, cardProgressLine, assigneeSelect } from "./agent-work.js";
 import { STAGE_LABELS, adjacentStage, beforeAt, boardOrder, createMoves, dropStage, hasOrder, landingIndex, passedThreshold, pointerIndex, reorderStep, restoreBefore, stageForKey, stageLabel, withPlacement } from "./board-dnd.js";
 
 const SPACE_STAGES = ["open", "in_progress", "review", "done"];
@@ -23,7 +24,8 @@ const iconButton = (glyph, act, label, extra = "") =>
 /** The board's columns, with the shared label set (Local custom stages keep their own label). */
 // Thai mode on the Space board (R6 restores what R5 dropped): the pre-R5 stage labels and copy.
 const isThai = (s) => s?.settings?.language === "th";
-const SPACE_STAGES_TH = { open: "Open · รอทำ", in_progress: "In Progress · กำลังทำ", review: "Review · รอตรวจ", done: "Done · เสร็จแล้ว" };
+// One language per column label (blind test 2 #15: "Open · รอทำ" doubled both).
+const SPACE_STAGES_TH = { open: "รอทำ", in_progress: "กำลังทำ", review: "รอตรวจ", done: "เสร็จแล้ว" };
 
 export function boardStages(s, kind = "local") {
   if (kind === "space") return SPACE_STAGES.map((stage, position) => ({ stage, label: isThai(s) ? SPACE_STAGES_TH[stage] : STAGE_LABELS[stage], position, done: stage === "done" }));
@@ -227,7 +229,7 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
       `<p class="bd-archived-note">${esc(T("Hidden from the board, sidebar, Home and search. Conversation, steps and files are kept.", "ซ่อนจากบอร์ด แถบข้าง หน้าแรก และการค้นหา บทสนทนา ขั้นตอน และไฟล์ยังเก็บไว้ครบ"))}</p>` +
       `<ul class="bd-archived-list">` + archived.map((c) =>
         `<li class="bd-arow" data-archived-id="${esc(c.id)}"><span class="bd-lglyph">${icon("archive", 14)}</span><span class="bd-lt">${esc(c.title)}</span>` +
-        `<span class="bd-lm">${esc(label(c.stage))} · ${esc(T("Archived", "เก็บถาวร"))} ${esc(ago(c.archivedAt))}</span>` +
+        `<span class="bd-lm">${esc(label(c.stage))} · ${esc(T("Archived", "เก็บถาวร"))} ${esc(ago(c.archivedAt, isThai(s)))}</span>` +
         `<button type="button" class="button bd-arow-btn" data-task-restore data-id="${esc(c.id)}" aria-label="${esc(T("Restore " + c.title, "กู้คืน " + c.title))}">${icon("refresh", 13)}${esc(T("Restore", "กู้คืน"))}</button>` +
         `<button type="button" class="button bd-arow-btn is-danger" data-task-delete data-id="${esc(c.id)}" aria-label="${esc(T("Delete " + c.title, "ลบ " + c.title))}">${icon("trash", 13)}${esc(T("Delete…", "ลบ…"))}</button></li>`).join("") +
       `</ul></section>`;
@@ -293,10 +295,10 @@ export function spaceBoard(s, detail, ch) {
     const mark = moves?.mark(c.id) || "";
     const placeholder = s.boardDrag?.id === c.id ? " placeholder" : "";
     const who = c.assignee || "";
-    const when = c.updatedAt ? ago(c.updatedAt) : "";
+    const when = c.updatedAt ? ago(c.updatedAt, th) : "";
     return `<article class="work-card space-card bd-card${mark ? " " + mark : ""}${placeholder}" ${cardAttrs(model, c, c.title + ", " + label(c.stage))}${mark === "updating" ? ' aria-busy="true"' : ""}>` +
       `<div class="board-card-core"><div class="board-card-head"><span class="board-card-title">${esc(c.title)}</span></div>` +
-      `${cardIssueChips(s, detail, c)}${cardNotes(c) ? `<p class="board-goal">${esc(cardNotes(c))}</p>` : ""}</div>` +
+      `${cardIssueChips(s, detail, c)}${cardNotes(c) ? `<p class="board-goal">${esc(cardNotes(c))}</p>` : ""}${cardProgressLine(s, c)}</div>` +
       `<div class="bd-foot">${cardAssignee(s, detail, c, who ? assigneeMark(who, agents) : "")}` +
       `<span class="bd-foot-r">${when ? `<span>${esc(when)}</span>` : ""}</span></div></article>`;
   }
@@ -310,7 +312,7 @@ export function spaceBoard(s, detail, ch) {
   const composer = composing ? `<form class="space-inline-form bd-composer" data-form="space-board-create" data-space="${esc(sp.id)}" data-channel="${esc(ch.id)}" aria-label="${T("New card", "การ์ดใหม่")}">
       <input name="title" required placeholder="${T("Card title", "เพิ่มงานใหม่บน Task Board…")}" autocomplete="off" aria-label="${T("Card title", "หัวข้อการ์ด")}" data-draft="space-board-title" />
       <input name="body" placeholder="${T("Notes or acceptance criteria (optional)", "รายละเอียดสั้นๆ หรือเกณฑ์ผ่าน (ไม่บังคับ)")}" autocomplete="off" aria-label="${T("Notes", "รายละเอียด")}" />
-      <input name="assignee" placeholder="${T("Assignee", "ผู้รับผิดชอบ (เช่น Jackal-CJ, Molt)")}" autocomplete="off" aria-label="${T("Assignee", "ผู้รับผิดชอบ")}" />
+      ${assigneeSelect(s, detail, null, ` aria-label="${T("Assignee", "ผู้รับผิดชอบ")}"`)}
       <select name="stage" aria-label="${T("Stage", "สถานะ")}">${stages.map((step) => `<option value="${step.stage}"${(s.spaceBoardNew || "open") === step.stage ? " selected" : ""}>${esc(step.label)}</option>`).join("")}</select>
       <button type="submit" class="button primary">${T("Add card", "+ เพิ่มการ์ด")}</button><button type="button" class="button bd-ghost" data-act="space-board-new-cancel">${T("Cancel", "ยกเลิก")}</button>
     </form>` : "";
@@ -318,7 +320,7 @@ export function spaceBoard(s, detail, ch) {
     kind: "space", th, scope: sp.id, list, filter, stages, cards, visible, pinned: () => false, drag: s.boardDrag, reorder: Boolean(detail.boardOrder),
     busy: Boolean(moves?.busy),
     title: ch.name || "task-board",
-    topic: ch.topic || T(`Shared board for ${sp.name} · synced across devices`, "Task Board กลางซิงก์ข้ามทุกเครื่องผ่าน Cloudflare SpaceHub"),
+    topic: channelTopic(ch.topic) || T(`Shared board for ${sp.name} · synced across devices`, `บอร์ดงานกลางของ ${sp.name} · ซิงก์ทุกเครื่อง`),
     actions: iconButton("refresh", "refresh-space", T("Refresh", "รีเฟรช")) +
       `<button type="button" class="button primary bd-new" data-act="space-board-new" data-bd-new>${icon("plus", 14)}${T("New card", "การ์ดใหม่")}<kbd>${modKey()}⇧N</kbd></button>`,
     filters: [["all", T("All", "ทั้งหมด"), cards.length], ["mine", T("Mine", "ของฉัน"), mine.length], ["needs", T("Needs you", "รอคุณ"), 0], ["questions", T("Open questions", "คำถามค้าง"), 0]],
@@ -402,7 +404,8 @@ export function installBoard(app) {
     try {
       const place = move.before !== undefined ? { before: move.before, fromStage: move.from } : {};
       if (kind === "space") {
-        await app.invoke("desktop.spaceBoardUpdate", { spaceId: move.scope, cardId: card.id, stage: move.to, ...place });
+        // `wasStage`: the backend only looks for a linked issue to follow when Done is involved.
+        await app.invoke("desktop.spaceBoardUpdate", { spaceId: move.scope, cardId: card.id, stage: move.to, wasStage: move.from, ...place });
         await app.loadSpace(move.scope);
       } else {
         await app.invoke("task.move", { taskId: card.id, stage: move.to, ...place });

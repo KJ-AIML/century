@@ -6,7 +6,7 @@
 // desktop.spaceLeave, desktop.spaceDelete. The relay's detail feature flags `spaceEdit` and
 // `spaceDelete` tell an old (not yet deployed) relay apart: the controls stay visible, disabled,
 // with a note.
-import { esc, icon, avatar, ago } from "./visuals.js";
+import { esc, icon, avatar, ago, sessionSignal, statusWords } from "./visuals.js";
 import { readMuted, isChannelMuted, toggleMuted } from "./channels.js";
 
 let TH = false;
@@ -27,6 +27,108 @@ export function spaceInitials(name, icon = "") {
   const words = String(name || "").trim().split(/\s+/).filter(Boolean);
   if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
   return [...(words[0] || "SP")].slice(0, 2).join("").toUpperCase();
+}
+
+/**
+ * Whether a Space's stored icon is the automatic one. The relay stores the initials of the name
+ * when no icon was typed, so it cannot tell "SD" typed from "SD" made for "Siam Dev": an icon
+ * equal to the initials of the current name counts as automatic (blind user 2, #9), shows as an
+ * empty Icon field, and follows a rename.
+ */
+export const iconIsAuto = (sp) => !String(sp?.icon || "").trim() || String(sp.icon).trim().toUpperCase() === spaceInitials(sp?.name || "");
+
+/**
+ * The icon to send with a save, or undefined to leave it. Empty field = automatic: sent as ""
+ * (the relay makes the initials of the new name) when the name changes or a typed icon is
+ * cleared, so every device shows the new letters (old relays included).
+ */
+export function iconChange(sp, typed, newName) {
+  const text = String(typed || "").trim().toUpperCase();
+  const stored = String(sp?.icon || "").trim().toUpperCase();
+  const auto = iconIsAuto(sp);
+  const renamed = newName !== sp?.name;
+  // Typed the letters it already has: nothing to send, unless they must now stay put over a rename.
+  if (text) return text !== stored || (auto && renamed) ? text : undefined;
+  if (!auto) return "";
+  return renamed && spaceInitials(newName) !== stored ? "" : undefined;
+}
+
+/**
+ * The Space brief as shown: a default brief written for an older name (`Space "Siam Dev" · …`,
+ * relay before blind user 2) reads with the current name.
+ */
+export function spaceBrief(sp) {
+  const brief = String(sp?.pinnedBrief || "");
+  return sp?.name ? brief.replace(/^Space "[^"\n]*" · /, `Space "${sp.name}" · `) : brief;
+}
+
+/**
+ * The rail / menu / tooltip summary of a Space taken from its detail, so the Space list follows
+ * every detail read (the /changes tick) without its own relay request (blind user 2, #9).
+ */
+export function spaceSummary(detail) {
+  const sp = detail?.space;
+  if (!sp?.id) return null;
+  const out = { id: sp.id, name: sp.name, icon: sp.icon, color: sp.color, description: sp.description };
+  if (Array.isArray(detail.channels)) out.channelCount = detail.channels.filter((c) => !c.archived).length;
+  return out;
+}
+
+/** The Space list with one entry updated from a detail; the same array when nothing changed. */
+export function mergeSpaceSummary(list, detail) {
+  const sum = spaceSummary(detail);
+  if (!sum || !Array.isArray(list)) return list;
+  const i = list.findIndex((x) => x.id === sum.id);
+  if (i < 0) return list;
+  const cur = list[i];
+  const changed = Object.keys(sum).some((k) => sum[k] !== undefined && cur[k] !== sum[k]);
+  if (!changed) return list;
+  const next = list.slice();
+  next[i] = { ...cur, ...Object.fromEntries(Object.entries(sum).filter(([, v]) => v !== undefined)) };
+  return next;
+}
+
+// ---------------------------------------------------------------- Left on this device
+//
+// Blind user 2 (#6). Decision: a Space left on this device KEEPS its rail tile, dimmed and marked
+// "Left · Rejoin", instead of disappearing. Leave is per device: the Space still lives on the
+// relay for the others, and the relay's Space list (which this device reads to find Spaces by
+// itself) would bring a removed tile back. So the tile stays, its page says "You left" with one
+// Rejoin button (the setup wizard), the channel list and this device's agents are hidden, and
+// the rail menu offers Rejoin instead of "Leave Space…". The mark is kept on this device only
+// (localStorage) and clears itself once the Space is set up here again.
+const LEFT_KEY = "century.spacesLeft";
+// Through `window` so plain Node (the tests) never touches its experimental localStorage.
+const store = () => { try { return globalThis.window?.localStorage || null; } catch { return null; } };
+export function readLeft() {
+  try { const v = JSON.parse(store()?.getItem(LEFT_KEY) || "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; }
+}
+export function markLeft(spaceId, on = true) {
+  if (!spaceId) return;
+  const set = new Set(readLeft());
+  if (on) set.add(spaceId); else set.delete(spaceId);
+  try { store()?.setItem(LEFT_KEY, JSON.stringify([...set])); } catch { /* private mode: state only */ }
+}
+/** Whether this device left the Space (and has not set it up again). */
+export function isLeftHere(s, spaceId) {
+  if (!spaceId) return false;
+  const left = Array.isArray(s?.spacesLeft) ? s.spacesLeft : readLeft();
+  if (!left.includes(spaceId)) return false;
+  if (s?.spaceDetail?.space?.id === spaceId && s.spaceDetail.local) return false;
+  return !(s?.data?.localSpaces?.spaces || []).some((x) => x.spaceId === spaceId);
+}
+
+/** The page of a Space this device left: what happened, and Rejoin. */
+export function spaceLeftPage(s, detail) {
+  setLang(s);
+  const sp = detail.space;
+  return `<div class="space-stage sa-left-page" data-section="left">
+    <section class="space-panel sa-left" role="status" aria-labelledby="sa-left-h">
+      <h1 id="sa-left-h">${icon("leave", 16)}<span>${esc(T(`You left ${sp.name} on this device`, `คุณออกจาก ${sp.name} บนเครื่องนี้แล้ว`))}</span></h1>
+      <p class="sx-note">${T("Its channels no longer sync here and this device's agents are out of them. Your files and the Local project stay. Other devices keep the Space.", "ห้องของ Space นี้ไม่ซิงก์มาที่เครื่องนี้แล้ว และเอเจนต์ของเครื่องนี้ออกจากห้องแล้ว ไฟล์และโปรเจกต์ Local ยังอยู่ เครื่องอื่นยังใช้ Space ได้")}</p>
+      <div class="sa-foot"><button type="button" class="button primary" data-act="open-space-onboard" data-id="${esc(sp.id)}">${icon("folder", 14)}${T("Rejoin on this device", "เข้าร่วมอีกครั้งบนเครื่องนี้")}</button></div>
+    </section>
+  </div>`;
 }
 
 /** The local session behind an "At the table" agent row, or null (remote, or not mirrored). */
@@ -65,10 +167,10 @@ export function spaceTools(s, detail) {
   const relayRow = `<li class="sa-key is-system">
       <span class="sa-key-main"><span class="mono sa-key-name">CENTURY_RELAY_SECRET</span>
       <small>${relay.hasSecret ? T("Cloud Relay secret · configured", "Secret ของ Cloud Relay · ตั้งค่าแล้ว") : T("Cloud Relay secret · not set", "Secret ของ Cloud Relay · ยังไม่ได้ตั้ง")}</small></span>
-      <span class="sa-key-acts"><button type="button" class="button compact" data-act="settings-page" data-id="relay">${icon("settings", 13)}${T("Change in Settings", "เปลี่ยนใน Settings")}</button></span></li>`;
+      <span class="sa-key-acts"><button type="button" class="button compact" data-act="settings-page" data-id="relay">${icon("settings", 13)}${T("Change in Settings", "เปลี่ยนในการตั้งค่า")}</button></span></li>`;
   const keyRow = (k) => {
     const name = String(k.keyName);
-    const when = k.updatedAt ? T("Updated ", "อัปเดต ") + ago(k.updatedAt) : T("Saved on this device", "บันทึกในเครื่องนี้");
+    const when = k.updatedAt ? T("Updated " + ago(k.updatedAt, false), "อัปเดต" + (Date.now() - k.updatedAt < 60000 ? "" : " ") + ago(k.updatedAt, true)) : T("Saved on this device", "บันทึกในเครื่องนี้");
     if (editing === name) {
       return `<li class="sa-key is-editing" data-key="${esc(name)}">
         <form class="sa-key-edit" data-form="sa-secret-save" data-space="${esc(sp.id)}" data-key="${esc(name)}">
@@ -90,7 +192,7 @@ export function spaceTools(s, detail) {
   return `<div class="sx sx-tools" data-section="tools">${head("key", T("Tools & secrets", "เครื่องมือและความลับ"), T("Stored on this device only · never synced", "เก็บเฉพาะในเครื่องนี้ · ไม่ซิงก์"), iconBtn("refresh", "sa-secrets-refresh", T("Refresh", "รีเฟรช")))}
     <div class="sx-scroll">
       <section class="space-panel sx-panel" aria-labelledby="sa-keys-title">
-        <h2 id="sa-keys-title">${T("Keys on this device", "คีย์ในเครื่องนี้")} <span class="sa-count">${rows.length}</span></h2>
+        <h2 id="sa-keys-title">${T("Keys on this device", "คีย์ในเครื่องนี้")} <span class="sa-count" title="${esc(T("Your keys, plus the relay secret", "คีย์ของคุณ รวม Secret ของ relay"))}">${rows.length + (relay.hasSecret ? 1 : 0)}</span></h2>
         <p class="sx-note">${T("Values never leave this device and never go to the Space or to Git. Reveal asks first.", "ค่าไม่ออกจากเครื่องนี้ ไม่ขึ้น Space และไม่ลง Git จะถามก่อนแสดงค่า")}</p>
         ${loaded.error ? `<p class="sx-error" role="alert">${icon("alert", 13)}<span>${esc(loaded.error)}</span></p>` : ""}
         <ul class="sa-keys" role="list">${relayRow}${list}</ul>
@@ -126,7 +228,7 @@ export function spaceSettingsPage(s, detail) {
         <div class="sa-identity">
           <span class="sa-tile" data-color="${esc(color)}" aria-hidden="true">${esc(spaceInitials(sp.name, sp.icon))}</span>
           <label class="field"><span>${T("Space name", "ชื่อ Space")}</span><input name="name" required maxlength="80" autocomplete="off" value="${esc(sp.name)}"${off} /></label>
-          <label class="field sa-initials"><span>${T("Icon", "ไอคอน")}</span><input name="icon" maxlength="3" autocomplete="off" value="${esc(sp.icon || "")}" placeholder="${esc(spaceInitials(sp.name))}" aria-describedby="sa-icon-hint"${off} /></label>
+          <label class="field sa-initials"><span>${T("Icon", "ไอคอน")}</span><input name="icon" maxlength="3" autocomplete="off" value="${esc(iconIsAuto(sp) ? "" : sp.icon || "")}" placeholder="${esc(spaceInitials(sp.name))}" aria-describedby="sa-icon-hint"${off} /></label>
         </div>
         <p class="field-note" id="sa-icon-hint">${T("Up to 3 letters on the rail tile. Leave empty to use the name's initials.", "ตัวอักษรไม่เกิน 3 ตัวบนไอคอนแถบซ้าย เว้นว่างเพื่อใช้อักษรย่อของชื่อ")}</p>
         <fieldset class="sa-colors"><legend>${T("Colour", "สี")}</legend><div class="sa-swatches">${swatches}</div></fieldset>
@@ -213,6 +315,15 @@ export function spaceSettingsPage(s, detail) {
 
 // ---------------------------------------------------------------- dialogs
 
+/** The Local project a Space is set up in on this device (by name), or its folder's name. */
+export function leaveProjectName(s, detail) {
+  const local = detail?.local;
+  if (!local) return "";
+  const ws = (s?.data?.workspaces || []).find((w) => w.id === local.workspaceId);
+  if (ws?.name) return String(ws.name);
+  return String(local.localWsPath || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
+}
+
 function findAgent(detail, d) {
   for (const dev of detail?.devices || []) {
     if (d.device && dev.deviceName !== d.device) continue;
@@ -246,10 +357,15 @@ export function spaceAdminDialog(s, head) {
   }
   if (d.type === "space-admin-leave") {
     const path = detail?.local?.localWsPath || "";
+    // Blind user 2 (#21): say WHICH project stays (its name in Local), not "the Local project".
+    const project = leaveProjectName(s, detail);
+    const stays = project
+      ? `${T(", and the project", " และโปรเจกต์")} <strong>${esc(project)}</strong> ${T("stays in Local on this computer.", "ยังอยู่ใน Local บนเครื่องนี้")}`
+      : T(", and its project stays in Local on this computer.", " และโปรเจกต์ของโฟลเดอร์นี้ยังอยู่ใน Local บนเครื่องนี้");
     return `<div class="modal-inner" data-dialog="space-admin-leave">${head(T(`Leave ${sp.name} on this device?`, `ออกจาก ${sp.name} บนเครื่องนี้?`))}
       <ul class="sa-list">
         <li>${T("Channels stop syncing to this device, and its agents leave them.", "ห้องจะหยุดซิงก์มาที่เครื่องนี้ และเอเจนต์ของเครื่องนี้จะออกจากห้อง")}</li>
-        <li>${T("Your files stay in", "ไฟล์ของคุณยังอยู่ใน")} ${path ? `<span class="mono">${esc(path)}</span>` : T("the folder", "โฟลเดอร์เดิม")}${T(", and the Local project stays.", " และโปรเจกต์ Local ยังอยู่")}</li>
+        <li>${T("Your files stay in", "ไฟล์ของคุณยังอยู่ใน")} ${path ? `<span class="mono">${esc(path)}</span>` : T("the folder", "โฟลเดอร์เดิม")}${stays}</li>
         <li>${T("Other devices keep the Space. You can set it up here again later.", "เครื่องอื่นยังใช้ Space ได้ และตั้งค่าที่เครื่องนี้ใหม่ได้ภายหลัง")}</li>
       </ul>
       <div class="modal-foot">${cancel}<button type="button" class="button danger" data-act="sa-leave-confirm" data-id="${esc(sp.id)}">${icon("leave", 14)}${T("Leave Space", "ออกจาก Space")}</button></div>${errorSlot}</div>`;
@@ -268,19 +384,26 @@ export function spaceAdminDialog(s, head) {
     if (!found) return `<div class="modal-inner" data-dialog="space-admin-agent">${head(d.name || T("Agent", "เอเจนต์"))}<p class="form-hint">${T("This agent is no longer at the table.", "เอเจนต์นี้ไม่อยู่ที่โต๊ะแล้ว")}</p><div class="modal-foot"><button type="button" class="button" data-act="close-modal">${T("Close", "ปิด")}</button></div></div>`;
     const { agent: a, device: dev } = found;
     const local = localAgentSession(s, a);
-    const status = !dev.online ? T("Offline", "ออฟไลน์") : a.status === "working" || a.status === "running" ? T("Working", "กำลังทำงาน") : a.status === "waiting" ? T("Needs you", "ต้องการคุณ") : T("Idle", "ว่าง");
-    const chat = (detail.localChannels || []).find((c) => c.kind === "chat" && (detail.channels || []).some((ch) => ch.id === c.channelId));
+    // Blind user 2 #7: the same words as everywhere (visuals.js sessionSignal), with the card the
+    // agent works on; it was "Idle" while the agent owned an In progress card.
+    const signal = !dev.online ? null : sessionSignal(local || { id: a.id, name: a.name, status: a.status === "running" ? "working" : a.status }, null);
+    const status = signal ? statusWords(signal) : T("Offline", "ออฟไลน์");
+    // Blind user 2 #18: Members opened the first joined channel (#dev-macos-win), not the one
+    // you are in. Prefer the open channel, then #general, then any joined chat channel.
+    const chats = (detail.localChannels || []).filter((c) => c.kind === "chat" && (detail.channels || []).some((ch) => ch.id === c.channelId));
+    const nameOf = (c) => (detail.channels || []).find((ch) => ch.id === c.channelId)?.name;
+    const chat = chats.find((c) => c.channelId === s.activeSpaceChannelId) || chats.find((c) => nameOf(c) === "general") || chats[0];
     const chatName = chat ? (detail.channels || []).find((ch) => ch.id === chat.channelId)?.name : "";
     return `<div class="modal-inner sa-agent" data-dialog="space-admin-agent">${head(a.name)}
       <div class="sa-agent-card">${avatar(a.provider, "sa-agent-av")}<div><strong>${esc(a.name)}</strong><small>${esc(a.provider || "CLI")} · ${esc(status)}</small></div></div>
       <dl class="sa-facts">
         <dt>${T("Device", "เครื่อง")}</dt><dd>${esc(dev.deviceName || "")}${local ? ` · ${T("this device", "เครื่องนี้")}` : ""}</dd>
-        <dt>${T("Status", "สถานะ")}</dt><dd>${esc(status)}${!dev.online && dev.lastSeen ? ` · ${T("last seen", "เห็นล่าสุด")} ${esc(ago(dev.lastSeen))}` : ""}</dd>
+        <dt>${T("Status", "สถานะ")}</dt><dd>${esc(status)}${!dev.online && dev.lastSeen ? ` · ${T("last seen", "เห็นล่าสุด")} ${esc(ago(dev.lastSeen, TH))}` : ""}</dd>
         ${dev.wsPath ? `<dt>${T("Workspace", "Workspace")}</dt><dd class="mono">${esc(dev.wsPath)}</dd>` : ""}
       </dl>
       <div class="modal-foot">
         ${chat ? `<button type="button" class="button" data-act="sa-agent-mention" data-id="${esc(chat.channelId)}" data-name="${esc(a.name)}">${icon("chat", 14)}${T(`Mention in #${chatName}`, `กล่าวถึงใน #${chatName}`)}</button>` : ""}
-        ${chat ? `<button type="button" class="button" data-act="open-members" data-id="${esc(chat.channelId)}">${icon("people", 14)}${T("Members", "สมาชิก")}</button>` : ""}
+        ${chat ? `<button type="button" class="button" data-act="open-members" data-id="${esc(chat.channelId)}">${icon("people", 14)}${T(`Members of #${chatName}`, `สมาชิกใน #${chatName}`)}</button>` : ""}
         ${local ? `<button type="button" class="button primary" data-act="session" data-id="${esc(local.id)}">${icon("terminal", 14)}${T("Open session", "เปิดเซสชัน")}</button>` : `<button type="button" class="button primary" data-act="close-modal">${T("Done", "เสร็จ")}</button>`}
       </div></div>`;
   }
@@ -394,10 +517,16 @@ export function installSpaceAdmin(app) {
         if (d?.type !== "space-admin-leave") return;
         const name = state.spaceDetail?.space?.id === d.spaceId ? state.spaceDetail.space.name : "";
         await app.invoke("desktop.spaceLeave", { spaceId: d.spaceId });
+        // Blind user 2 (#6): the Space reads as left at once (rail tile, page, menu), and the
+        // notice says so before the slower refreshes below.
+        markLeft(d.spaceId, true);
+        state.spacesLeft = readLeft();
+        state.spaceSection = "";
         app.closeModal();
-        await app.refresh();
+        app.paint();
+        app.announce(t(`Left ${name || "the Space"} on this device. Your files are still on disk. Rejoin from its page.`, `ออกจาก ${name || "Space"} บนเครื่องนี้แล้ว ไฟล์ยังอยู่ในเครื่อง เข้าร่วมอีกครั้งได้จากหน้าของ Space`));
+        await app.refresh().catch(() => {});
         await app.loadSpace(d.spaceId).catch(() => {});
-        app.announce(t(`Left ${name || "the Space"} on this device. Your files are still on disk.`, `ออกจาก ${name || "Space"} บนเครื่องนี้แล้ว ไฟล์ยังอยู่ในเครื่อง`));
       }); return;
     }
   }, true);
@@ -432,14 +561,17 @@ export function installSpaceAdmin(app) {
         const name = String(data.name || "").trim();
         if (!name) throw new Error(t("Give the Space a name.", "ตั้งชื่อ Space"));
         if (name !== sp?.name) change.name = name;
-        const iconText = String(data.icon || "").trim();
-        if (iconText !== String(sp?.icon || "")) change.icon = iconText;
+        // An automatic icon follows a rename on every device (blind user 2, #9).
+        const iconNext = iconChange(sp, data.icon, name);
+        if (iconNext !== undefined) change.icon = iconNext;
         const color = spaceColor(data.color);
         if (color !== spaceColor(sp?.color)) change.color = color;
         const description = String(data.description || "").trim();
         if (description !== String(sp?.description || "")) change.description = description;
         if (!Object.keys(change).length) { app.announce(t("Nothing to save.", "ไม่มีอะไรเปลี่ยน")); return; }
-        await app.invoke("desktop.spaceUpdate", { spaceId, ...change });
+        const saved = await app.invoke("desktop.spaceUpdate", { spaceId, ...change });
+        // This device's rail tile, menu and tooltip follow at once (the relay's stored values).
+        if (saved?.space?.id === spaceId) app.applySpaceSummary?.({ space: saved.space });
         await app.loadSpace(spaceId).catch(() => {});
         await app.reloadSpaces();
         app.announce(t("Saved the Space for every device.", "บันทึก Space สำหรับทุกเครื่องแล้ว"));

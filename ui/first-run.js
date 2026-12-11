@@ -7,6 +7,7 @@
 // Every user or relay value goes through esc(). No emoji; provider icons are the app's own files.
 import { esc, icon, avatar } from "./visuals.js";
 import { realProjects } from "./portfolio.js";
+import { channelTopic } from "./chat-th.js";
 
 const PROVIDERS = ["Codex", "Claude", "Agy", "OpenCode", "Grok", "Pi"];
 const INTRO_KEY = "century-first-run-intro";
@@ -69,7 +70,7 @@ function mockCloud(th) {
       <span class="fr-m-ch is-on">${icon("hash", 12)}general</span><span class="fr-m-ch">${icon("hash", 12)}reviews<em class="fr-m-pill">${th ? "เข้าร่วม" : "join"}</em></span>
       <span class="fr-m-g">${th ? "งาน" : "Work"}</span>
       <span class="fr-m-ch">${icon("board", 12)}Board</span><span class="fr-m-ch">${icon("flag", 12)}Issues</span><span class="fr-m-ch">${icon("inbox", 12)}Needs you<i class="fr-m-dot is-warn"></i></span>
-      <span class="fr-m-g">${th ? "ที่โต๊ะ" : "At the table"}</span>
+      <span class="fr-m-g">${th ? "เอเจนต์ในทีม" : "At the table"}</span>
       <span class="fr-m-ch">${logo("Claude")}Molt<i class="fr-m-dot is-ok"></i></span><span class="fr-m-ch">${logo("Codex")}Jackal<i class="fr-m-dot is-warn"></i></span><span class="fr-m-ch">${logo("Grok")}Kite<i class="fr-m-dot"></i></span>
     </div>
     <div class="fr-m-main"><div class="fr-m-title"><b># general</b><span class="fr-m-relay"><i class="fr-m-dot is-ok"></i>${th ? "ผ่าน Relay ส่วนตัวของคุณ" : "Through your private relay"}</span></div>
@@ -167,7 +168,33 @@ export function uniqueAgentName(base, detail, sessions = []) {
   for (let n = 2; ; n++) if (!taken.has(`${base}-${n}`.toLowerCase())) return `${base}-${n}`;
 }
 
+// Blind user 2 #12: picking a tool in setup step 4 renames the agent only while its name is
+// still the automatic one ("Codex-SD", "Claude-SD-2", or empty); a name you typed stays.
+export function isAutoAgentName(name, d) {
+  const n = String(name ?? "").trim();
+  if (!n || (d?.agentNameAuto && n === d.agentNameAuto)) return true;
+  const icon = String(d?.detail?.space?.icon || "SP").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^(${PROVIDERS.join("|")})-${icon}(-\\d+)?$`, "i").test(n);
+}
+/** The setup dialog's name fields after picking `provider` (the summary shows the same name). */
+export function namesAfterToolPick(d, provider, sessions = []) {
+  if (!isAutoAgentName(d.agentName, d)) return { agentName: d.agentName, agentNameAuto: d.agentNameAuto || "" };
+  const auto = uniqueAgentName(`${provider}-${d?.detail?.space?.icon || "SP"}`, d.detail, sessions);
+  return { agentName: auto, agentNameAuto: auto };
+}
+/** The agent name the summary shows: what is typed, else the automatic default. */
+export function summaryAgentName(d, provider, sp) {
+  return String(d.agentName ?? "").trim() || `${provider}-${sp?.icon || "SP"}`;
+}
+
 // ---------- Welcome ----------
+/** Blind user 2 #20: after the intro asked "Where is the table?", the next page names the choice. */
+export function welcomeTitle(pick, th) {
+  if (pick === "cloud") return th ? "เชื่อมต่อ Cloud Space" : "Connect your Cloud Space";
+  if (pick === "local") return th ? "เปิดโฟลเดอร์ในเครื่อง" : "Open a local folder";
+  return th ? "โต๊ะอยู่ที่ไหน?" : "Where is the table?";
+}
+
 export function welcomePage(s) {
   const th = isTh(s);
   const relay = s.data?.teamRelay || {};
@@ -226,7 +253,7 @@ export function welcomePage(s) {
   return `<section class="fr-welcome" aria-labelledby="fr-welcome-title">
     <div class="fr-w-inner">
       ${tileMark()}
-      <h1 id="fr-welcome-title" tabindex="-1">${esc(th ? "โต๊ะอยู่ที่ไหน?" : "Where is the table?")}</h1>
+      <h1 id="fr-welcome-title" tabindex="-1">${esc(welcomeTitle(pick, th))}</h1>
       <p class="fr-lead">${esc(th ? "ให้ coding agent ทำงานร่วมกันบนคอมพิวเตอร์เครื่องนี้ หรือข้ามคอมพิวเตอร์ของคุณเองใน Space" : "Run your coding agents together on this computer, or across your own computers in a Space.")}</p>
       <div class="fr-w-grid">
         <section class="fr-card${pick === "cloud" ? " is-picked" : ""}" aria-labelledby="fr-cloud-title" data-welcome="cloud">
@@ -375,10 +402,10 @@ export function spaceSetup(s, d) {
     q = th ? `${dev} ควรเข้าร่วมห้องไหน?` : `Which channels should ${dev} join?`;
     lead = th ? "เอเจนต์ที่คุณให้นั่งในขั้นที่ 4 จะเข้าร่วมห้องเหล่านี้ ส่วน task-board, issues และ share-resources แสดงในแถบด้านข้างเสมอ" : "Agents you seat in step 4 join these channels. task-board, issues and share-resources always show in the sidebar.";
     body = `<div class="sw-rows">
-        ${chatChannels.map((ch) => `<label class="sw-row"><input type="checkbox" data-so-channel="${esc(ch.id)}" ${selectedChs[ch.id] !== false ? "checked" : ""} />${icon("hash", 14)}<b>${esc(ch.name)}</b><small>${esc(ch.topic || "")}</small></label>`).join("") || `<p class="sw-muted sw-pad">${esc(th ? "Space นี้ยังไม่มีห้องแชท" : "This Space has no chat channels yet.")}</p>`}
+        ${chatChannels.map((ch) => `<label class="sw-row"><input type="checkbox" data-so-channel="${esc(ch.id)}" ${selectedChs[ch.id] !== false ? "checked" : ""} />${icon("hash", 14)}<b>${esc(ch.name)}</b><small>${esc(th ? channelTopic(ch.topic) : ch.topic || "")}</small></label>`).join("") || `<p class="sw-muted sw-pad">${esc(th ? "Space นี้ยังไม่มีห้องแชท" : "This Space has no chat channels yet.")}</p>`}
       </div>
       <div class="sw-sub">${icon("pin", 14)}<b>${esc(th ? "Brief ที่ปักหมุดของ Space" : "Pinned Space brief")}</b><span>${esc(th ? "เอเจนต์ใหม่ทุกตัวจะได้รับ" : "every new agent receives this")}</span></div>
-      <div class="sw-brief">${esc(sp.pinnedBrief || sp.description || "")}</div>`;
+      <div class="sw-brief">${esc((sp.pinnedBrief && sp.name ? sp.pinnedBrief.replace(/^Space "[^"\n]*" · /, `Space "${sp.name}" · `) : sp.pinnedBrief) || sp.description || "")}</div>`;
   } else if (step === 3) {
     q = th ? `${dev} ต้องมีอะไรบ้าง?` : `What does ${dev} need?`;
     lead = th ? `Century ตรวจเครื่องมือ command-line ที่ Space นี้ใช้แล้ว secret ที่คุณกรอกจะอยู่บน ${dev} เท่านั้น` : `Century checked the command-line tools this Space uses. Secrets you enter stay on ${dev}.`;
@@ -402,7 +429,8 @@ export function spaceSetup(s, d) {
     q = th ? "ใครจะมานั่งที่โต๊ะนี้?" : "Who takes a seat at this table?";
     lead = th ? "Session ใหม่เริ่มโดยไม่มีประวัติจากโปรเจกต์อื่น แนะนำแบบนี้" : "A fresh session starts with no history from other projects. Recommended.";
     const fresh = d.agentMode !== "existing";
-    const agentLine = fresh ? `${logo(provider)}<span>${esc(d.agentName || `${provider}-${sp.icon || "SP"}`)} · ${esc(provider)} · ${esc(th ? "session ใหม่" : "fresh session")}</span>`
+    // data-so-live: app.js writes the typed name here on every keystroke (no repaint of the form).
+    const agentLine = fresh ? `${logo(provider)}<span><span data-so-live="agentName">${esc(summaryAgentName(d, provider, sp))}</span> · ${esc(provider)} · ${esc(th ? "session ใหม่" : "fresh session")}</span>`
       : `<span>${esc(pickedExisting ? `${pickedExisting.name} · ${pickedExisting.provider}` : "-")} · ${esc(th ? "session เดิม" : "existing session")}</span>`;
     body = `<div class="sw-choices" role="radiogroup" aria-label="${esc(th ? "แบบของเอเจนต์" : "Agent session")}">
         ${radio("so-agent-mode", "clean", fresh, th ? "Session ใหม่" : "Fresh session", th ? "ไม่มีบริบทจากที่อื่น" : "No unrelated context")}
@@ -414,7 +442,7 @@ export function spaceSetup(s, d) {
         </div>
         <div class="sw-fields">
           <label class="sw-field"><span>${esc(th ? "ชื่อเอเจนต์" : "Agent name")}</span>
-            <input data-so-input="agentName" value="${esc(d.agentName || `${provider}-${sp.icon || "SP"}`)}" autocomplete="off" /></label>
+            <input data-so-input="agentName" value="${esc(d.agentName ?? `${provider}-${sp.icon || "SP"}`)}" autocomplete="off" /></label>
           ${check("data-so-autobrief", d.autoBrief !== false, esc(th ? "โพสต์ brief ที่ปักหมุดไปที่ #general เมื่อเข้าร่วมครั้งแรก" : "Post the pinned brief to #general on first join"))}
         </div>`
       : `<div class="sw-fields">

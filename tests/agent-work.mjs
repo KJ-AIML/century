@@ -175,7 +175,9 @@ assert.match(html, /On #task-board/);
 assert.doesNotMatch(html, /name="card"/);
 html = agentWorkDialog({ ...s, spaceDetail: detail, dialog: { type: "aw-assign", kind: "card", id: "b3" } });
 assert.match(html, /Assign card/);
-assert.doesNotMatch(html, /name="brief"/);
+// Blind user 2 #2: a card can be sent to its agent too (it was assignee text only).
+assert.match(html, /name="brief" value="1" checked[^]*Send the card to the agent/);
+assert.match(html, /Gets the card/);
 assert.match(agentWorkDialog({ ...s, spaceDetail: detail, dialog: { type: "aw-assign", kind: "issue", id: "gone" } }), /no longer in the Space/);
 
 // ---- Ask an agent (Local board) ----

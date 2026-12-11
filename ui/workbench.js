@@ -34,6 +34,8 @@ export function demoOptions(id) {
 }
 const groupButton = (name,act,id,selected) => btn(name,act,{id,cls:"wb-choice",attrs:'aria-pressed="'+Boolean(selected)+'"'});
 
+// The open conversation is a Space #channel (views.js spaceChannelBinding): say "channel", not "card".
+const inChannel = (s) => (s.data?.localSpaces?.channels || []).some(row => row.localTaskId === s.taskId && row.kind === "chat");
 export function cardTools(s) {
   return s.toolsFor === s.taskId ? s.cardTools || {steps:[],files:[]} : {steps:[],files:[]};
 }
@@ -48,7 +50,7 @@ export function stepsCapsule(s) {
   const done = rows.filter(step=>step.done).length + providerSteps.filter(step=>step.status==="completed").length;
   const active = providerSteps.find(step=>step.status==="inProgress")?.title || rows.find(step=>!step.done)?.title;
   return '<button class="steps-capsule" type="button" data-act="open-steps">'+icon("list",14)+
-    '<span>'+esc(active || L(total ? "Steps complete" : "Task steps"))+'</span><strong>'+done+' / '+total+'</strong></button>';
+    '<span>'+esc(active || L(total ? "Steps complete" : inChannel(s) ? "Steps" : "Task steps"))+'</span><strong>'+done+' / '+total+'</strong></button>';
 }
 function stepCheck(row) {
   return '<button type="button" class="step-check" role="checkbox" aria-checked="'+Boolean(row.done)+
@@ -170,13 +172,13 @@ export function artifactsPanel(s,expanded=false) {
       (d?btn(typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "") ? "Reveal in Finder" : "Show in Explorer","reveal-file",{id:file.path,cls:"text-button",glyph:"folder"}):"")+'</footer></article>';
   }
   if(expanded)return preview;
-  return '<section class="artifact-section"><header><h3>Files on this card <small>'+files.length+'</small></h3>'+
-    btn("","pick-file",{cls:"icon-button",glyph:"plus",title:"Attach a file from the checkout"})+'</header>'+
-    '<label class="artifact-filter"><span>Show</span><select aria-label="Filter files" data-change="artifact-kind"><option value="all">All files</option>'+
-    Object.entries(fileLabels).filter(([v])=>files.some(f=>f.kind===v)).map(([v,label])=>'<option value="'+v+'" '+(filter===v?"selected":"")+'>'+label+'</option>').join("")+'</select></label>'+
+  return '<section class="artifact-section"><header><h3>'+L(inChannel(s) ? "Files in this channel" : "Files on this card")+' <small>'+files.length+'</small></h3>'+
+    btn("","pick-file",{cls:"icon-button",glyph:"plus",title:L("Attach a file from the checkout")})+'</header>'+
+    '<label class="artifact-filter"><span>'+L("Show")+'</span><select aria-label="'+L("Filter files")+'" data-change="artifact-kind"><option value="all">'+L("All files")+'</option>'+
+    Object.entries(fileLabels).filter(([v])=>files.some(f=>f.kind===v)).map(([v,label])=>'<option value="'+v+'" '+(filter===v?"selected":"")+'>'+L(label)+'</option>').join("")+'</select></label>'+
     preview+list.map(f=>'<button type="button" class="artifact-row" data-act="preview-file" data-id="'+esc(f.path)+'" aria-pressed="'+(file?.path===f.path)+'" title="'+esc(f.path)+'">'+
-    '<small>'+esc((f.path.split(".").at(-1)||f.kind).slice(0,6).toUpperCase())+'</small><span>'+esc(f.path)+'</span>'+(!f.exists?'<em>Reference</em>':icon("right",12))+'</button>').join("")+
-    (list.length?"":'<p class="wb-empty">No files in this selection.</p>')+'</section>';
+    '<small>'+esc((f.path.split(".").at(-1)||f.kind).slice(0,6).toUpperCase())+'</small><span>'+esc(f.path)+'</span>'+(!f.exists?'<em>'+L("Reference")+'</em>':icon("right",12))+'</button>').join("")+
+    (list.length?"":'<p class="wb-empty">'+L("No files in this selection.")+'</p>')+'</section>';
 }
 export function workbenchDocument(s) {
   const id=s.chapter||"compose", task=s.data.tasks.find(t=>t.id===s.taskId);

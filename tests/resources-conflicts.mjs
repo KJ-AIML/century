@@ -192,7 +192,8 @@ console.log("resources + conflicts ok");
   assert.ok(!thai.test(en.replace(/<img[^>]*>/g, "")), "English mode has no Thai");
   const { spaceBoard } = await import("../ui/board.js");
   const boardTh = spaceBoard({ ...th, boardLayout: "board" }, { space: { id: "sp1", name: "CJ" }, boardCards: [], devices: [] }, { id: "c-board", name: "task-board" });
-  assert.match(boardTh, /Open · รอทำ/);
+  assert.match(boardTh, />รอทำ</);
+  assert.doesNotMatch(boardTh, /Open · รอทำ/, "one language per column label");
   assert.match(boardTh, /ยังไม่มีการ์ด|เพิ่มการ์ด/);
   console.log("thai mode ok");
 }

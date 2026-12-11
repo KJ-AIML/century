@@ -16,6 +16,7 @@ import { flows } from "./flows.mjs";
 import { agentWorkFlows } from "./agent-work-flows.mjs";
 import { liveFixFlows } from "./live-fix-flows.mjs";
 import { uxUser1Flows } from "./ux-user1-flows.mjs";
+import { uxUser2Flows } from "./ux-user2-flows.mjs";
 import { repoRoot, startDevice, startRelay, targetDir, workDir } from "./lib.mjs";
 import { uiFlows } from "./ui.mjs";
 import { spaceAdminFlows } from "./space-admin-flows.mjs";
@@ -75,6 +76,7 @@ try {
   const backend = flows({ relay, A, B, startExtra });
   await runSteps(backend.filter((step) => !step.last));
   await runSteps(agentWorkFlows({ relay, A, B }));
+  await runSteps(uxUser2Flows({ relay, A, B }));
   await runSteps(liveFixFlows({ relay, work, startExtra }));
   await runSteps(uxUser1Flows({ relay, work, startExtra }));
   await runSteps(spaceAdminFlows({ relay, A, B }));

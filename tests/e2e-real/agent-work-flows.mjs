@@ -58,7 +58,7 @@ export function agentWorkFlows({ relay, A, B }) {
       assert.equal(onB.issues.find((i) => i.id === s.issue.id).assigneeId, s.agentB);
       assert.equal(onB.boardCards.find((c) => c.id === s.card).assigneeId, s.agentB);
       const brief = await waitFor("the brief in Claude-B's inbox", async () =>
-        agent(B, relay, s.agentB, ["inbox"]).find((m) => m.body.startsWith(`@Claude-B Issue #${s.issue.number} is yours`)));
+        agent(B, relay, s.agentB, ["inbox"]).find((m) => m.body.startsWith(`Assigned issue #${s.issue.number} to @Claude-B:`)));
       assert.equal(brief.recipientId, s.agentB);
       assert.equal(brief.kind, "question");
       assert.match(brief.body, /century-board issue-claim/);
@@ -195,7 +195,7 @@ export function agentWorkUi({ A, B, relay, ev, click, until, openChannel }) {
       await until("the issue shows its card", `!!document.querySelector('#page .aw-work [data-act="aw-open-card"]')`);
       const agentB = (await A.invoke("desktop.spaceAgents", { spaceId })).agents.find((x) => x.name === "Claude-B").id;
       await waitFor("the UI brief in Claude-B's inbox", async () =>
-        agent(B, relay, agentB, ["inbox"]).find((m) => m.body.startsWith(`@Claude-B Issue #${issue.number} is yours`)));
+        agent(B, relay, agentB, ["inbox"]).find((m) => m.body.startsWith(`Assigned issue #${issue.number} to @Claude-B:`)));
       await click(`#page .aw-work [data-act="aw-open-card"]`);
       await until("board with the From issue chip", `[...document.querySelectorAll('#page .aw-chip')].some((c) => c.innerText.includes("From issue #${issue.number}"))`);
     }],

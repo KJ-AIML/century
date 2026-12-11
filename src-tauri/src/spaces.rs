@@ -39,7 +39,7 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
         "desktop.spaceSyncState" => Ok(team.sync_engine().state()),
         // Issue -> work (space_work.rs): Start work, Assign to agent, the agent picker.
         "desktop.spaceIssueStart" | "desktop.spaceIssueAssign" | "desktop.spaceAgents"
-        | "desktop.spaceSettingsUpdate" => {
+        | "desktop.spaceSettingsUpdate" | "desktop.spaceCardAssign" => {
             crate::space_work::dispatch(team, op, p)
         }
         "desktop.spaceChannelUpdate"
@@ -48,7 +48,8 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
         | "desktop.spaceMessageMeta"
         | "desktop.spaceMessageEdit"
         | "desktop.spaceMessageDelete"
-        | "desktop.spaceMessagePin" => crate::space_channels::dispatch(team, op, p),
+        | "desktop.spaceMessagePin"
+        | "desktop.spaceMessageMove" => crate::space_channels::dispatch(team, op, p),
         "desktop.spaceChannelRemoveMember" => {
             crate::space_channel_admin::remove_channel_member(team, p)
         }
@@ -217,11 +218,22 @@ fn issue_create(team: &Team, p: &Value) -> Result<Value, String> {
 fn issue_update(team: &Team, p: &Value) -> Result<Value, String> {
     let space_id = req_id(p, "spaceId")?;
     let issue_id = req_id(p, "issueId")?;
-    team.relay_api(
+    let mut res = team.relay_api(
         "PATCH",
         &format!("/v1/spaces/{space_id}/issues/{issue_id}"),
         Some(p),
-    )
+    )?;
+    // Blind user 2 #3: the linked card follows (Fixed/Closed -> Done, reopened -> back out).
+    if let Some(status) = p["status"].as_str() {
+        let relay = |method: &str, path: &str, body: Option<&Value>| team.relay_api(method, path, body);
+        let cx = crate::space_work::Ctx { store: team.store(), relay: &relay };
+        if let Ok(Some(stage)) = crate::space_work::card_follows_issue(&cx, space_id, issue_id, status) {
+            if res.is_object() {
+                res["cardStage"] = json!(stage);
+            }
+        }
+    }
+    Ok(res)
 }
 
 fn board_create(team: &Team, p: &Value) -> Result<Value, String> {
@@ -237,12 +249,17 @@ fn board_update(team: &Team, p: &Value) -> Result<Value, String> {
         &format!("/v1/spaces/{space_id}/board/{card_id}"),
         Some(p),
     )?;
-    // W3: a Space set to "close" closes the open issue of a card moved to done.
-    if p["stage"] == "done" {
+    // W3: a Space set to "close" closes the open issue of a card moved to done; blind user 2
+    // #3: a card taken back out of done reopens its finished issue.
+    // `wasStage` (the board's drag sends it): a move between non-done columns needs no look.
+    let was = p["wasStage"].as_str().unwrap_or("done");
+    if let Some(stage) = p["stage"].as_str().filter(|stage| *stage == "done" || was == "done") {
         let relay = |method: &str, path: &str, body: Option<&Value>| team.relay_api(method, path, body);
         let cx = crate::space_work::Ctx { store: team.store(), relay: &relay };
-        if let Ok(Some(closed)) = crate::space_work::close_issue_on_done(&cx, space_id, card_id) {
-            res["closedIssue"] = closed;
+        if let Ok(follow) = crate::space_work::issue_follows_card(&cx, space_id, card_id, stage) {
+            for (k, v) in follow.as_object().into_iter().flatten() {
+                res[k] = v.clone();
+            }
         }
     }
     Ok(res)

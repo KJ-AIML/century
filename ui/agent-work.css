@@ -109,3 +109,15 @@
 #page .bd .board-card-ask { width: 20px; height: 20px; margin: -2px 0 0 0; padding: 0; gap: 0; }
 #page .bd .board-card-ask .glyph { width: 13px; height: 13px; }
 #page .bd .bd-lrow .board-card-ask { margin: 0; }
+
+/* Blind user 2 #2: what the card's agent is doing (waiting / working / review / done). */
+.aw-progress { margin: 4px 0 0; font-size: 11.5px; color: var(--fg-muted); }
+.aw-progress[data-stage="in_progress"] { color: var(--fg); }
+.aw-progress[data-stage="done"] { color: var(--ok-fg); }
+.sx-dialog .aw-progress { margin: -4px 0 10px; }
+
+/* Blind user 2 #14: a work brief shows its first line; the agent's details fold away. */
+#thread .brief-fold { margin-top: 4px; font-size: 12.5px; color: var(--fg-muted); }
+#thread .brief-fold > summary { cursor: pointer; width: fit-content; }
+#thread .brief-fold[open] > summary { margin-bottom: 4px; }
+#thread .brief-fold-body { white-space: pre-wrap; }

@@ -90,6 +90,7 @@ fn forget(cx: &Ctx, space: &str, tell_relay: bool) -> Result<Value, String> {
     if tell_relay {
         let device = cx.store.team("space-device-info", &json!({}))?;
         let device_id = device["deviceId"].as_str().unwrap_or_default();
+        let mut reachable = true;
         for row in out["left"].as_array().into_iter().flatten() {
             let (Some(channel), Some(session)) = (row["channelId"].as_str(), row["sessionId"].as_str()) else {
                 continue;
@@ -98,8 +99,20 @@ fn forget(cx: &Ctx, space: &str, tell_relay: bool) -> Result<Value, String> {
             match (cx.relay)("DELETE", &path, Some(&json!({"deviceId": device_id}))) {
                 Ok(_) => relay_left += 1,
                 // Unreachable, old or the Space is gone: one try is enough, the rest would fail too.
-                Err(_) => break,
+                Err(_) => {
+                    reachable = false;
+                    break;
+                }
             }
+        }
+        // Blind user 2 (#6): the Space row is gone here, so this device's info for it has no
+        // folder and no agents. One last heartbeat with that replaces its old one on the relay:
+        // the other devices stop showing its agents "at the table" on their next sync tick,
+        // without waiting for the 90 s online window. The sync engine heartbeats only Spaces set
+        // up here, so nothing brings the agents back. Works on relays before and after W3.
+        if reachable && !out["workspaceId"].is_null() {
+            let info = cx.store.team("space-device-info", &json!({"spaceId": space}))?;
+            let _ = (cx.relay)("POST", &format!("/v1/spaces/{space}/presence"), Some(&info));
         }
     }
     Ok(json!({

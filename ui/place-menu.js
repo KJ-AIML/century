@@ -3,7 +3,7 @@
 // dialog, sidebar shortcuts, the project name in the sidebar) and messages in a conversation.
 // Same look and keys as session-menu.js / task-menu.js (.ctx-menu). Menu items are ordinary
 // [data-act] buttons, so the app's delegated click handlers run them; a message menu mirrors the
-// message's own buttons (Read, Reply, Copy link, Pin, Edit, Delete) and clicks them.
+// message's own buttons (Read, Reply, Copy link, Pin, Move to channel…, Edit, Delete) and clicks them.
 import { esc, icon } from "./visuals.js";
 
 let menu = null;
@@ -99,13 +99,23 @@ export function installPlaceMenu(resolvers, { exclude = "" } = {}) {
 }
 
 /** Menu items for a Space (rail tile, sidebar name). */
-export function spaceMenuItems(sp, { th = false, active = false } = {}) {
+export function spaceMenuItems(sp, { th = false, active = false, left = false } = {}) {
   const T = (en, t) => (th ? t : en);
+  // Blind user 2 (#6): a Space this device left offers Rejoin, never "Leave Space…" again.
+  if (left) {
+    return [
+      !active && { label: T("Open", "เปิด"), act: "select-space", id: sp.id, glyph: "right" },
+      { label: T("Rejoin on this device…", "เข้าร่วมอีกครั้งบนเครื่องนี้…"), act: "open-space-onboard", id: sp.id, glyph: "folder" },
+      { label: T("Space settings…", "ตั้งค่า Space…"), act: "space-settings", id: sp.id, glyph: "settings" },
+      "sep",
+      { label: T("Delete Space…", "ลบ Space…"), act: "space-settings", id: sp.id, data: { then: "delete" }, glyph: "trash", danger: true },
+    ].filter(Boolean);
+  }
   return [
     !active && { label: T("Open", "เปิด"), act: "select-space", id: sp.id, glyph: "right" },
     { label: T("Space settings…", "ตั้งค่า Space…"), act: "space-settings", id: sp.id, glyph: "settings" },
     { label: T("Tools & secrets", "เครื่องมือและความลับ"), act: "space-tools", id: sp.id, glyph: "key" },
-    { label: T("Needs you in this Space", "ต้องการคุณใน Space นี้"), act: "space-needs", id: sp.id, glyph: "inbox" },
+    { label: T("Needs you in this Space", "รอคุณอยู่ใน Space นี้"), act: "space-needs", id: sp.id, glyph: "inbox" },
     { label: T("Run setup again", "ตั้งค่าอีกครั้ง"), act: "open-space-onboard", id: sp.id, glyph: "folder" },
     "sep",
     { label: T("Leave Space…", "ออกจาก Space…"), act: "space-settings", id: sp.id, data: { then: "leave" }, glyph: "leave", danger: true },

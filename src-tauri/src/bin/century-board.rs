@@ -37,6 +37,9 @@ Space issues (the Space this session's workspace is set up for, or --space SPACE
   century-board issue-claim ISSUE
   century-board issue-move ISSUE STAGE
   century-board issue-close ISSUE [--status fixed|closed]
+  century-board cards [--all]
+  century-board card-claim CARD
+  century-board card-move CARD STAGE
 
 task-archive hides a card from the board, sidebar, Home and search and keeps its history;
 --undo restores it. task-delete removes a card and its history for good. It is refused while an
@@ -50,6 +53,9 @@ ISSUE is the issue number (7 or #7) or its ID. issue-claim assigns the issue to 
 to in progress and puts it on #task-board (or moves its card out of Open). issue-move moves the
 issue's card: open, in_progress, review or done. A done card leaves the issue open for the owner
 to close; issue-close closes it yourself (fixed by default) and moves the card to done.
+CARD is a #task-board card ID (or a unique start of it, 4 characters or more). card-claim takes
+a card assigned to you and moves it out of Open; card-move moves it. Moving your work to review
+or done posts a short line under the brief you got, so whoever assigned it sees it.
 The agent's identity comes from CENTURY_SESSION_ID or an explicit --session SESSION_ID.
 The board uses the desktop database. CENTURY_BOARD_DB can select an absolute database path.";
 
@@ -100,7 +106,7 @@ fn execute(args: Vec<String>) -> Result<(), String> {
             Value::Array(rows)
         }
         "card-add" | "move" => card_board(&store, op, &args[1..])?,
-        "issues" | "issue-claim" | "issue-move" | "issue-close" => {
+        "issues" | "issue-claim" | "issue-move" | "issue-close" | "cards" | "card-claim" | "card-move" => {
             century_app::space_work::agent_command(&db, op, &args[1..])?
         }
         "task-archive" => match &args[1..] {
@@ -319,16 +325,28 @@ fn read_inbox(store: &Store, args: &[String], wait: bool) -> Result<Value, Strin
     if let Some(seq) = after {
         request["after"] = json!(seq);
     }
+    // Item 14: while the agent sits in `wait` it is on call, waiting for messages, not working
+    // (its terminal spinner made it look busy). Best effort: a board without the op still waits.
+    if wait {
+        let _ = store.apply("session.listen", json!({"sessionId": request["sessionId"], "seconds": timeout.as_secs()}));
+    }
     let started = Instant::now();
-    loop {
-        let rows = store.apply("session.inbox", request.clone())?;
+    let out = loop {
+        let rows = match store.apply("session.inbox", request.clone()) {
+            Ok(rows) => rows,
+            Err(err) => break Err(err),
+        };
         let remaining = timeout.saturating_sub(started.elapsed());
         if !wait || remaining.is_zero() || rows.as_array().is_some_and(|r| !r.is_empty()) {
             // W3: Space channel edits and deletes this device has seen.
-            return store.team("space-message-overlay", &json!({"rows": rows}));
+            break store.team("space-message-overlay", &json!({"rows": rows}));
         }
         std::thread::sleep(remaining.min(Duration::from_millis(350)));
+    };
+    if wait {
+        let _ = store.apply("session.listen-end", json!({"sessionId": request["sessionId"]}));
     }
+    out
 }
 
 fn post(store: &Store, args: &[String], command: &str) -> Result<Value, String> {
