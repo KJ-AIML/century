@@ -100,6 +100,30 @@ fn agent(
     })
 }
 
+/// Blind user 3 #1: a device that left the Space on itself. A current relay drops its row
+/// (`left: true` in the last presence); an older relay keeps the last heartbeat, which a
+/// leaving device sends with no folder and no agents, so it would still count as online for
+/// 90 s. A device set up in a Space always heartbeats its folder, so "online, no folder, no
+/// agents" can only be that last heartbeat.
+pub(crate) fn departed(device: &Value) -> bool {
+    if device["left"].as_bool() == Some(true) {
+        return true;
+    }
+    let path = device["wsPath"]
+        .as_str()
+        .or_else(|| device["workspace"]["path"].as_str())
+        .unwrap_or_default();
+    let no_agents = device["agents"].as_array().is_none_or(|a| a.is_empty());
+    device["online"].as_bool() == Some(true) && path.trim().is_empty() && no_agents
+}
+
+/// Removes departed devices from a `devices` array (Space detail, members answer).
+pub(crate) fn drop_departed(devices: &mut Value) {
+    if let Some(list) = devices.as_array_mut() {
+        list.retain(|d| !departed(d));
+    }
+}
+
 /// The agent profile summary a device shares in its heartbeat (role, persona, instructions).
 fn with_profile(mut row: Value, heartbeat: &Value) -> Value {
     for (key, limit) in [("role", 60), ("persona", 160), ("instructions", 1500)] {
@@ -114,6 +138,7 @@ fn with_profile(mut row: Value, heartbeat: &Value) -> Value {
 /// Marks exactly one device as this one and re-normalises statuses, so the UI
 /// can trust the four values even from a relay that sends something new.
 pub(crate) fn finish_relay(mut remote: Value, this_device: &str) -> Value {
+    drop_departed(&mut remote["devices"]);
     let mut marked = false;
     for device in remote["devices"].as_array_mut().into_iter().flatten() {
         let mine = !marked && !this_device.is_empty() && device["deviceId"] == this_device;
@@ -155,6 +180,9 @@ pub(crate) fn fallback_members(
     for d in detail["devices"].as_array().into_iter().flatten() {
         let device_id = text(&d["deviceId"], 64);
         if device_id.is_empty() {
+            continue;
+        }
+        if departed(d) {
             continue;
         }
         let last_seen = d["lastSeen"].as_i64().unwrap_or(0);
@@ -444,5 +472,39 @@ mod tests {
             fallback_members(&detail(now), &roster, &this, "missing", now).unwrap_err(),
             "Channel not found."
         );
+    }
+
+    #[test]
+    fn a_device_that_left_is_gone_from_the_lists() {
+        // Current relay: the row is gone or marked left. Older relay: the leaving device's last
+        // heartbeat (online, no folder, no agents) is still there.
+        let mut devices = json!([
+            {"deviceId": "mac", "online": true, "wsPath": "/ws", "agents": [{"id": "a"}]},
+            {"deviceId": "pc", "online": true, "wsPath": "", "agents": []},
+            {"deviceId": "old", "online": false, "wsPath": "", "agents": []},
+            {"deviceId": "gone", "online": true, "wsPath": "/ws", "agents": [], "left": true},
+            {"deviceId": "set-up", "online": true, "wsPath": "/ws", "agents": []}
+        ]);
+        drop_departed(&mut devices);
+        let ids: Vec<_> = devices.as_array().unwrap().iter().map(|d| d["deviceId"].clone()).collect();
+        assert_eq!(ids, [json!("mac"), json!("old"), json!("set-up")]);
+        // The members answer uses `workspace.path`.
+        let out = finish_relay(
+            json!({"devices": [
+                {"deviceId": "pc", "online": true, "workspace": {"onboarded": false, "path": ""}, "agents": []},
+                {"deviceId": "me", "online": true, "workspace": {"onboarded": true, "path": "/ws"}, "agents": []}
+            ]}),
+            "me",
+        );
+        assert_eq!(out["devices"].as_array().unwrap().len(), 1);
+        // The fallback rebuilds from the Space detail and skips it too.
+        let now = 1_000_000;
+        let detail = json!({"channels": [{"id": "ch", "name": "general"}], "devices": [
+            {"deviceId": "pc", "deviceName": "PC", "online": true, "wsPath": "", "lastSeen": now - 1000, "agents": []}
+        ]});
+        let roster = json!({"joined": true, "members": []});
+        let this = json!({"deviceId": "me", "deviceName": "Mac", "platform": "darwin", "wsPath": "/ws"});
+        let out = fallback_members(&detail, &roster, &this, "ch", now).unwrap();
+        assert!(out["devices"].as_array().unwrap().iter().all(|d| d["deviceName"] != "PC"));
     }
 }

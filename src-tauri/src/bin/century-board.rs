@@ -36,11 +36,12 @@ const HELP: &str = "Century local task board
 Space issues (the Space this session's workspace is set up for, or --space SPACE_ID):
   century-board issues [--all]
   century-board issue-claim ISSUE
-  century-board issue-move ISSUE STAGE
-  century-board issue-close ISSUE [--status fixed|closed]
+  century-board issue-move ISSUE STAGE [--summary TEXT]
+  century-board issue-close ISSUE [--status fixed|closed] [--summary TEXT]
   century-board cards [--all]
   century-board card-claim CARD
-  century-board card-move CARD STAGE
+  century-board card-move CARD STAGE [--summary TEXT]
+  century-board share FILE [--as NAME]
 
 task-archive hides a card from the board, sidebar, Home and search and keeps its history;
 --undo restores it. task-delete removes a card and its history for good. It is refused while an
@@ -49,14 +50,17 @@ agent on the card runs, while an approval on it is open, or while it is linked t
 New cards and moved cards go to the end of their column unless --top or --before is given.
 Omit --to to address the task participants. Replies return to the original asker.
 Use ask with --for you or the name of an external party to put a request on the project.
-Use the last inbox row's seq as --after, or 0 to start. Wait returns [] at timeout (default 30 seconds).
+Use the last inbox row's seq as --after, or 0 to start. Rows with \"handled\": true were already read or answered (before a restart): skip them. Wait returns [] at timeout (default 30 seconds).
 ISSUE is the issue number (7 or #7) or its ID. issue-claim assigns the issue to you, moves it
 to in progress and puts it on #task-board (or moves its card out of Open). issue-move moves the
 issue's card: open, in_progress, review or done. A done card leaves the issue open for the owner
 to close; issue-close closes it yourself (fixed by default) and moves the card to done.
 CARD is a #task-board card ID (or a unique start of it, 4 characters or more). card-claim takes
 a card assigned to you and moves it out of Open; card-move moves it. Moving your work to review
-or done posts a short line under the brief you got, so whoever assigned it sees it.
+or done posts a short line under the brief you got, so whoever assigned it sees it. --summary
+(when done) says what you did and the files or links it produced; it shows on the card too.
+share puts a text file (512 KiB at most) into the Space's share-resources/ so every device can
+open it; reply with the share-resources/NAME path it prints.
 profile prints the owner's profile for this session (role, persona and instructions), fenced as
 the owner's standing instructions, or a line saying none is set.
 The agent's identity comes from CENTURY_SESSION_ID or an explicit --session SESSION_ID.
@@ -109,7 +113,7 @@ fn execute(args: Vec<String>) -> Result<(), String> {
             Value::Array(rows)
         }
         "card-add" | "move" => card_board(&store, op, &args[1..])?,
-        "issues" | "issue-claim" | "issue-move" | "issue-close" | "cards" | "card-claim" | "card-move" => {
+        "issues" | "issue-claim" | "issue-move" | "issue-close" | "cards" | "card-claim" | "card-move" | "share" => {
             century_app::space_work::agent_command(&db, op, &args[1..])?
         }
         "task-archive" => match &args[1..] {
@@ -341,7 +345,7 @@ fn read_inbox(store: &Store, args: &[String], wait: bool) -> Result<Value, Strin
     // Item 14: while the agent sits in `wait` it is on call, waiting for messages, not working
     // (its terminal spinner made it look busy). Best effort: a board without the op still waits.
     if wait {
-        let _ = store.apply("session.listen", json!({"sessionId": request["sessionId"], "seconds": timeout.as_secs()}));
+        let _ = store.apply("session.listen", json!({"sessionId": request["sessionId"], "seconds": timeout.as_secs(), "after": request["after"]}));
     }
     let started = Instant::now();
     let out = loop {

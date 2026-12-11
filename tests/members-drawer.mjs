@@ -214,18 +214,20 @@ const detail = {
 };
 html = renderSpaceSidebar({ spaceDetail: detail, activeSpaceChannelId: "ch", settings: {}, data: {} });
 assert.match(html, /data-act="open-members" title="Members" aria-label="Members" data-id="ch"/);
-assert.match(html, /<button type="button" class="sb-row sb-agent-row" data-act="space-agent" title="Thor · Claude · KJ &lt;MBP&gt; · Running" data-agent="" data-name="Thor" data-device="KJ &lt;MBP&gt;"/);
+assert.match(html, /<button type="button" class="sb-row sb-agent-row is-tall" data-act="space-agent" title="Thor · Claude · KJ &lt;MBP&gt; \(online\) · Running" data-agent="" data-name="Thor" data-device="KJ &lt;MBP&gt;"/);
+// Blind user 3 #4: what it does, on the row itself (no hover).
+assert.match(html, /<span class="sb-lbl">Thor<\/span><span class="sb-sub">Running<\/span>/);
 assert.doesNotMatch(html, /class="sb-row[^"]*" data-act="open-members"/, "an agent row never opens #general (KJ)");
 // An agent of this device opens its session.
 {
   const mine = { ...detail, devices: [{ ...detail.devices[1], agents: [{ id: "s9", name: "Thor", provider: "Claude", status: "working" }] }] };
   const own = renderSpaceSidebar({ spaceDetail: mine, activeSpaceChannelId: "ch", settings: {}, data: { sessions: [{ id: "s9", name: "Thor", provider: "Claude", workspaceId: "w" }] } });
-  assert.match(own, /class="sb-row sb-agent-row" data-act="session" data-id="s9"/);
+  assert.match(own, /class="sb-row sb-agent-row is-tall" data-act="session" data-id="s9"/);
   // A mirrored remote session with the same id is not "this device".
   const mirrored = renderSpaceSidebar({ spaceDetail: mine, activeSpaceChannelId: "ch", settings: {}, data: { sessions: [{ id: "s9", name: "Thor", provider: "Claude", roomPeer: { device: "x" } }] } });
   assert.match(mirrored, /data-act="space-agent" title="Thor/);
 }
-assert.match(html, /title="Molt · Codex · KJ-WIN · Offline · device offline"/, "the same status words as every other place");
+assert.match(html, /title="Molt · Codex · KJ-WIN \(offline\) · Offline · device offline"/, "the same status words as every other place");
 assert.ok(html.indexOf("Thor") < html.indexOf("Molt"), "online devices first");
 assert.match(html, /data-presence="working"/);
 assert.match(html, /data-presence="offline"/);

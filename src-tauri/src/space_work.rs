@@ -401,7 +401,7 @@ pub(crate) fn brief(agent: &str, issue: &Value, card: Option<&Value>, space_name
     }
     let at_done = if done == "close" { "the issue closes automatically" } else { "the owner closes the issue" };
     out.push_str(&format!(
-        "\n\nWith century-board:\n  century-board issue-claim {n}        take it (moves the card to in progress)\n  century-board issue-move {n} review   move the card ({CLI_STAGES})\n  century-board issue-move {n} done     when it is done; {at_done}\n{NO_ECHO}"
+        "\n\nWith century-board:\n  century-board issue-claim {n}        take it (moves the card to in progress)\n  century-board issue-move {n} review   move the card ({CLI_STAGES})\n  century-board issue-move {n} done --summary \"what you did, files and links\"   when it is done; {at_done}\n{NO_ECHO}"
     ));
     out
 }
@@ -445,7 +445,7 @@ pub(crate) fn card_brief(agent: &str, card: &Value, issue: Option<&Value>, space
         _ => "",
     };
     out.push_str(&format!(
-        "\n\nWith century-board:\n  century-board card-claim {id}        take it (moves the card to in progress)\n  century-board card-move {id} review   move the card ({CLI_STAGES})\n  century-board card-move {id} done     when it is done{at_done}\n{NO_ECHO}"
+        "\n\nWith century-board:\n  century-board card-claim {id}        take it (moves the card to in progress)\n  century-board card-move {id} review   move the card ({CLI_STAGES})\n  century-board card-move {id} done --summary \"what you did, files and links\"   when it is done{at_done}\n{NO_ECHO}"
     ));
     out
 }
@@ -652,11 +652,32 @@ fn report_progress(cx: &Ctx, space_id: &str, detail: &Value, session_id: &str, c
     posted.unwrap_or(Value::Null)
 }
 
-fn progress_line(stage: &str, what: &str) -> Option<String> {
-    match stage {
-        "review" => Some(format!("Ready for review: {what}")),
-        "done" => Some(format!("Done: {what}")),
-        _ => None,
+fn progress_line(stage: &str, what: &str, summary: Option<&str>) -> Option<String> {
+    let line = match stage {
+        "review" => format!("Ready for review: {what}"),
+        "done" => format!("Done: {what}"),
+        _ => return None,
+    };
+    // Blind user 3 #3: the outcome under the line, so the thread says what was done.
+    Some(match summary {
+        Some(summary) => format!("{line}\n{}", clip(summary, RESULT_MAX)),
+        None => line,
+    })
+}
+
+/// The longest completion summary a card keeps (the relay clips at the same length).
+const RESULT_MAX: usize = 2000;
+
+/// Blind user 3 #3: the agent's summary goes on the card: as `result` on a relay that has it
+/// (`boardResult`), else under the card notes ("Result: ..."), so an old relay still shows it.
+fn result_patch(detail: &Value, card: &Value, summary: &str, patch: &mut Value) {
+    let summary = clip(summary, RESULT_MAX);
+    if detail["boardResult"] == 1 {
+        patch["result"] = json!(summary);
+    } else {
+        let notes = text(&card["body"]).trim_end();
+        let notes = if notes.starts_with("Result: ") { "" } else { notes.split("\n\nResult: ").next().unwrap_or(notes) };
+        patch["body"] = json!(if notes.is_empty() { format!("Result: {summary}") } else { format!("{notes}\n\nResult: {summary}") });
     }
 }
 
@@ -736,7 +757,8 @@ pub(crate) fn merge_agents(members: &Value, rosters: &[Value], device: &Value) -
 /// `card-claim CARD` / `card-move CARD STAGE` (blind user 2 #2/#4): the card twin of the issue
 /// commands. Claim assigns the card to the agent and moves it out of Open; a move to review or
 /// done posts a short progress line; done/back-from-done keep a linked issue in step.
-fn card_op(cx: &Ctx, op: &str, space_id: &str, detail: &Value, session_id: &str, my_name: &str, positional: &[&str]) -> Result<Value, String> {
+#[allow(clippy::too_many_arguments)]
+fn card_op(cx: &Ctx, op: &str, space_id: &str, detail: &Value, session_id: &str, my_name: &str, positional: &[&str], summary: Option<&str>) -> Result<Value, String> {
     let mut card = find_card(detail, positional[0])?.clone();
     let card_id = text(&card["id"]).to_owned();
     if !plain_id(&card_id) {
@@ -755,6 +777,9 @@ fn card_op(cx: &Ctx, op: &str, space_id: &str, detail: &Value, session_id: &str,
     let moved = card["stage"] != stage.as_str();
     if moved {
         patch["stage"] = json!(stage);
+    }
+    if let Some(summary) = summary {
+        result_patch(detail, &card, summary, &mut patch);
     }
     if patch.as_object().is_some_and(|m| !m.is_empty()) {
         (cx.relay)("PATCH", &format!("/v1/spaces/{space_id}/board/{card_id}"), Some(&patch))?;
@@ -782,11 +807,50 @@ fn card_op(cx: &Ctx, op: &str, space_id: &str, detail: &Value, session_id: &str,
         for (k, v) in follow.as_object().into_iter().flatten() {
             out[k] = v.clone();
         }
-        if let Some(line) = progress_line(&stage, &format!("card \"{}\"", one_line(text(&card["title"])))) {
+        if let Some(line) = progress_line(&stage, &format!("card \"{}\"", one_line(text(&card["title"]))), summary) {
             out["posted"] = report_progress(cx, space_id, detail, session_id, &format!("century-board card-claim {card_id}"), &line);
         }
     }
     Ok(out)
+}
+
+/// The relay's per-file limit (space-hub MAX_FILE_BYTES).
+const SHARE_MAX_BYTES: u64 = 512 * 1024;
+
+/// Blind user 3 #3: `century-board share FILE [--as NAME]` puts a text file this agent made
+/// into the Space's share-resources/ (every device sees it in #share-resources and gets it on its
+/// next resource sync), so a file named on one device can be opened on another.
+fn share_file(cx: &Ctx, space_id: &str, my_name: &str, file: &str, name: Option<&str>) -> Result<Value, String> {
+    let path = std::path::Path::new(file);
+    let path = if path.is_absolute() { path.to_path_buf() } else { std::env::current_dir().map_err(|e| e.to_string())?.join(path) };
+    let meta = std::fs::metadata(&path).map_err(|_| format!("No file at {}.", path.display()))?;
+    if !meta.is_file() {
+        return Err(format!("{} is not a file.", path.display()));
+    }
+    if meta.len() > SHARE_MAX_BYTES {
+        return Err("Files in share-resources are at most 512 KiB.".into());
+    }
+    let content = std::fs::read_to_string(&path).map_err(|_| "Only text files can be shared (this one is not UTF-8 text).".to_owned())?;
+    let name = name
+        .map(str::to_owned)
+        .or_else(|| path.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_default();
+    let name = name.trim().trim_start_matches("share-resources/");
+    let safe = !name.is_empty()
+        && name.len() <= 120
+        && !name.starts_with('.')
+        && name.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
+        && !name.contains('\\');
+    if !safe {
+        return Err("Choose a plain file name with --as NAME (letters, digits, dots, dashes; folders with /).".into());
+    }
+    let rel = format!("share-resources/{name}");
+    (cx.relay)("PUT", &format!("/v1/spaces/{space_id}/files"), Some(&json!({"relPath": rel, "content": content, "updatedBy": my_name})))?;
+    Ok(json!({
+        "shared": rel,
+        "bytes": content.len(),
+        "next": format!("Every device can open {rel} now (#share-resources). Reply with that path."),
+    }))
 }
 
 fn local_space_for(cx: &Ctx, workspace_id: &str, explicit: Option<&str>) -> Result<String, String> {
@@ -805,7 +869,7 @@ fn local_space_for(cx: &Ctx, workspace_id: &str, explicit: Option<&str>) -> Resu
 
 pub(crate) fn agent_op(cx: &Ctx, op: &str, args: &[String], env_session: Option<&str>) -> Result<Value, String> {
     let mut positional = Vec::new();
-    let (mut space, mut session, mut all, mut status) = (None, None, false, None);
+    let (mut space, mut session, mut all, mut status, mut summary, mut share_as) = (None, None, false, None, None, None);
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -813,12 +877,18 @@ pub(crate) fn agent_op(cx: &Ctx, op: &str, args: &[String], env_session: Option<
             "--session" => session = Some(it.next().ok_or("Missing value for --session.")?.as_str()),
             "--all" if op == "issues" || op == "cards" => all = true,
             "--status" if op == "issue-close" => status = Some(it.next().ok_or("Missing value for --status.")?.as_str()),
+            "--as" if op == "share" => share_as = Some(it.next().ok_or("Missing value for --as.")?.as_str()),
+            // Blind user 3 #3: what was done, files and links, shown on the card and in the thread.
+            "--summary" if matches!(op, "card-move" | "issue-move" | "issue-close") => {
+                summary = Some(it.next().ok_or("Missing value for --summary.")?.trim().to_owned()).filter(|s| !s.is_empty());
+            }
             flag if flag.starts_with("--") => return Err(format!("Unexpected {op} option: {flag}.")),
             value => positional.push(value),
         }
     }
     let want = match op {
         "issues" | "cards" => 0,
+        "share" => 1,
         "issue-move" | "card-move" => 2,
         _ => 1,
     };
@@ -826,8 +896,9 @@ pub(crate) fn agent_op(cx: &Ctx, op: &str, args: &[String], env_session: Option<
         return Err(match op {
             "issues" => "Usage: century-board issues [--all] [--space SPACE_ID]".to_owned(),
             "cards" => "Usage: century-board cards [--all] [--space SPACE_ID]".to_owned(),
-            "issue-move" => format!("Usage: century-board issue-move ISSUE STAGE (stage: {CLI_STAGES})"),
-            "card-move" => format!("Usage: century-board card-move CARD STAGE (stage: {CLI_STAGES})"),
+            "issue-move" => format!("Usage: century-board issue-move ISSUE STAGE [--summary TEXT] (stage: {CLI_STAGES})"),
+            "card-move" => format!("Usage: century-board card-move CARD STAGE [--summary TEXT] (stage: {CLI_STAGES})"),
+            "share" => "Usage: century-board share FILE [--as NAME]".to_owned(),
             _ => format!("Usage: century-board {op} ISSUE"),
         });
     }
@@ -870,8 +941,11 @@ pub(crate) fn agent_op(cx: &Ctx, op: &str, args: &[String], env_session: Option<
             .collect();
         return Ok(json!({"space": {"id": space_id, "name": detail["space"]["name"]}, "you": my_name, "cards": rows}));
     }
+    if op == "share" {
+        return share_file(cx, &space_id, &my_name, positional[0], share_as);
+    }
     if op == "card-claim" || op == "card-move" {
-        return card_op(cx, op, &space_id, &detail, session_id, &my_name, &positional);
+        return card_op(cx, op, &space_id, &detail, session_id, &my_name, &positional, summary.as_deref());
     }
 
     let issue = find_issue(&detail, positional[0])?;
@@ -899,13 +973,22 @@ pub(crate) fn agent_op(cx: &Ctx, op: &str, args: &[String], env_session: Option<
                 return Err("The linked card has an invalid ID.".into());
             }
             let moved = card["stage"] != stage;
+            let mut patch = json!({});
             if moved {
-                (cx.relay)("PATCH", &format!("/v1/spaces/{space_id}/board/{card_id}"), Some(&json!({"stage": stage})))?;
-                card["stage"] = json!(stage);
+                patch["stage"] = json!(stage);
+            }
+            if let Some(summary) = summary.as_deref() {
+                result_patch(&detail, &card, summary, &mut patch);
+            }
+            if patch.as_object().is_some_and(|m| !m.is_empty()) {
+                (cx.relay)("PATCH", &format!("/v1/spaces/{space_id}/board/{card_id}"), Some(&patch))?;
+                for (k, v) in patch.as_object().into_iter().flatten() {
+                    card[k] = v.clone();
+                }
             }
             let title = one_line(text(&issue["title"]));
             let what = format!("issue #{n} {title}");
-            let progress = |cx: &Ctx| match progress_line(stage, &what) {
+            let progress = |cx: &Ctx| match progress_line(stage, &what, summary.as_deref()) {
                 Some(line) if moved => report_progress(cx, &space_id, &detail, session_id, &format!("century-board issue-claim {n}"), &line),
                 _ => Value::Null,
             };
@@ -937,11 +1020,17 @@ pub(crate) fn agent_op(cx: &Ctx, op: &str, args: &[String], env_session: Option<
                 return Err("Use --status fixed or --status closed.".into());
             }
             let mut card = linked_card(&detail, issue).cloned();
-            if let Some(c) = card.as_mut().filter(|c| c["stage"] != "done") {
+            if let Some(c) = card.as_mut().filter(|c| c["stage"] != "done" || summary.is_some()) {
                 let card_id = text(&c["id"]).to_owned();
                 if plain_id(&card_id) {
-                    (cx.relay)("PATCH", &format!("/v1/spaces/{space_id}/board/{card_id}"), Some(&json!({"stage": "done"})))?;
-                    c["stage"] = json!("done");
+                    let mut patch = json!({"stage": "done"});
+                    if let Some(summary) = summary.as_deref() {
+                        result_patch(&detail, c, summary, &mut patch);
+                    }
+                    (cx.relay)("PATCH", &format!("/v1/spaces/{space_id}/board/{card_id}"), Some(&patch))?;
+                    for (k, v) in patch.as_object().into_iter().flatten() {
+                        c[k] = v.clone();
+                    }
                 }
             }
             let was_finished = is_finished(text(&issue["status"]));
@@ -950,7 +1039,10 @@ pub(crate) fn agent_op(cx: &Ctx, op: &str, args: &[String], env_session: Option<
             let posted = if was_finished {
                 Value::Null
             } else {
-                let line = format!("Done: issue #{n} {} (closed as {status})", one_line(text(&issue["title"])));
+                let mut line = format!("Done: issue #{n} {} (closed as {status})", one_line(text(&issue["title"])));
+                if let Some(summary) = summary.as_deref() {
+                    line = format!("{line}\n{}", clip(summary, RESULT_MAX));
+                }
                 report_progress(cx, &space_id, &detail, session_id, &format!("century-board issue-claim {n}"), &line)
             };
             Ok(json!({"closedBy": my_name, "issue": issue_summary(&issue, card.as_ref()), "posted": posted}))

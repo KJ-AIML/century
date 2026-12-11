@@ -145,6 +145,8 @@ fn space_detail(team: &Team, p: &Value) -> Result<Value, String> {
     let space_id = req_id(p, "spaceId")?;
     let mut remote = team.relay_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
     crate::space_channels::close_deleted(team, space_id, &remote);
+    // Blind user 3 #1: a device that left is not listed, not counted online.
+    crate::space_members::drop_departed(&mut remote["devices"]);
     let local = team
         .store()
         .team("space-local-get", &json!({"spaceId": space_id}))?;
@@ -300,6 +302,27 @@ pub(crate) fn heartbeat_all(team: &Team) -> usize {
         }
     }
     sent
+}
+
+/// Blind user 3 #1: Century is quitting. Each Space this device is set up in hears "offline"
+/// now (a current relay marks the device offline at once and keeps its agents listed; an older
+/// relay takes it as a heartbeat and the device goes offline after its 90 s window). Waits at
+/// most `wait` so a slow relay never holds the quit.
+pub(crate) fn offline_all(team: &std::sync::Arc<Team>, wait: std::time::Duration) {
+    let (done, finished) = std::sync::mpsc::channel();
+    let team = team.clone();
+    std::thread::spawn(move || {
+        if let Ok(Value::Array(ids)) = team.store().team("space-local-ids", &json!({})) {
+            for id in ids.iter().filter_map(Value::as_str) {
+                if let Ok(mut info) = team.store().team("space-device-info", &json!({"spaceId": id})) {
+                    info["offline"] = json!(true);
+                    let _ = team.relay_api("POST", &format!("/v1/spaces/{id}/presence"), Some(&info));
+                }
+            }
+        }
+        let _ = done.send(());
+    });
+    let _ = finished.recv_timeout(wait);
 }
 
 fn heartbeat(team: &Team, p: &Value) -> Result<Value, String> {

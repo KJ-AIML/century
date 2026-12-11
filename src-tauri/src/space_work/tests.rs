@@ -652,3 +652,78 @@ fn finishing_an_assigned_issue_replies_under_the_brief() {
     let replies: Vec<&str> = rows.iter().filter(|m| m["replyTo"] == brief_id).map(|m| m["body"].as_str().unwrap()).collect();
     assert_eq!(replies, ["Done: issue #1 Caption overlaps search", "Done: issue #1 Caption overlaps search (closed as fixed)"]);
 }
+
+/// Blind user 3 #3: `--summary` puts the outcome on the card (`result` on a current relay, under
+/// the notes on an older one) and under the "Done:" line in the thread.
+#[test]
+fn a_done_summary_shows_on_the_card_and_in_the_thread() {
+    for current in [true, false] {
+        let hub = FakeHub::new(true);
+        if current {
+            hub.detail.borrow_mut()["boardResult"] = json!(1);
+        }
+        let dev = device();
+        with(&hub, &dev, |cx| {
+            assign_card(cx, &json!({"spaceId": "sp1", "cardId": "b0", "agentId": dev.agent, "assignee": "Claude-B", "author": "KJ"}))
+        })
+        .unwrap();
+        let me = Some(dev.agent.as_str());
+        with(&hub, &dev, |cx| agent_op(cx, "card-claim", &args(&["b0"]), me)).unwrap();
+        let summary = "Wrote docs/hello.txt (3 lines). Preview: https://example.com/hello";
+        let done = with(&hub, &dev, |cx| agent_op(cx, "card-move", &args(&["b0", "done", "--summary", summary]), me)).unwrap();
+        let card = hub.cards().into_iter().find(|c| c["id"] == "b0").unwrap();
+        assert_eq!(card["stage"], "done");
+        if current {
+            assert_eq!(card["result"], summary);
+            assert_eq!(card["body"], "");
+        } else {
+            assert!(card.get("result").is_none());
+            assert_eq!(card["body"], format!("Result: {summary}"));
+        }
+        let thread = dev.store.apply("task.thread", json!({"taskId": dev.general})).unwrap();
+        let rows = thread.as_array().or_else(|| thread["messages"].as_array()).unwrap().clone();
+        let reply = rows.iter().find(|m| m["id"] == done["posted"]["messageId"]).unwrap();
+        assert_eq!(reply["body"], format!("Done: card \"Unrelated\"\n{summary}"));
+        // A second summary replaces the first (no growing notes).
+        with(&hub, &dev, |cx| agent_op(cx, "card-move", &args(&["b0", "done", "--summary", "v2"]), me)).unwrap();
+        let card = hub.cards().into_iter().find(|c| c["id"] == "b0").unwrap();
+        assert_eq!(if current { card["result"].clone() } else { card["body"].clone() }, if current { json!("v2") } else { json!("Result: v2") });
+    }
+    let hub = FakeHub::new(true);
+    let dev = device();
+    let err = with(&hub, &dev, |cx| agent_op(cx, "card-claim", &args(&["b0", "--summary", "x"]), Some(dev.agent.as_str()))).unwrap_err();
+    assert!(err.contains("--summary"), "{err}");
+}
+
+/// Blind user 3 #3: `century-board share FILE` puts a text file into share-resources/ on the relay.
+#[test]
+fn share_puts_a_text_file_in_share_resources() {
+    let hub = FakeHub::new(true);
+    let dev = device();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("hello.txt");
+    std::fs::write(&file, "hi from the PC\n").unwrap();
+    let puts = RefCell::new(Vec::<Value>::new());
+    let relay = |m: &str, p: &str, b: Option<&Value>| {
+        if m == "PUT" && p == "/v1/spaces/sp1/files" {
+            puts.borrow_mut().push(b.cloned().unwrap());
+            return Ok(json!({"ok": true}));
+        }
+        hub.call(m, p, b)
+    };
+    let cx = Ctx { store: &dev.store, relay: &relay };
+    let me = Some(dev.agent.as_str());
+    let out = agent_op(&cx, "share", &args(&[file.to_str().unwrap()]), me).unwrap();
+    assert_eq!(out["shared"], "share-resources/hello.txt");
+    assert_eq!(puts.borrow()[0], json!({"relPath": "share-resources/hello.txt", "content": "hi from the PC\n", "updatedBy": "Claude-B"}));
+    let named = agent_op(&cx, "share", &args(&[file.to_str().unwrap(), "--as", "notes/hello.md"]), me).unwrap();
+    assert_eq!(named["shared"], "share-resources/notes/hello.md");
+    for bad in ["../x", ".env", "a/../b"] {
+        let err = agent_op(&cx, "share", &args(&[file.to_str().unwrap(), "--as", bad]), me).unwrap_err();
+        assert!(err.contains("plain file name"), "{bad}: {err}");
+    }
+    std::fs::write(dir.path().join("bin"), [0xff_u8, 0xfe, 0x00]).unwrap();
+    assert!(agent_op(&cx, "share", &args(&[dir.path().join("bin").to_str().unwrap()]), me).unwrap_err().contains("text"));
+    assert!(agent_op(&cx, "share", &args(&["/no/such/file"]), me).unwrap_err().contains("No file"));
+    assert_eq!(puts.borrow().len(), 2);
+}

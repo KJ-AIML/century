@@ -24,13 +24,22 @@ assert.equal(isInApp({locator: "Claude · in Century · D:/legacy"}), true, "Leg
 // a tracked session is not run by Century.
 let html = threadRows(state([post("1", "note")]), task);
 assert.match(html, /<strong>Cody<\/strong> inbox only \(note\)/);
-assert.match(html, /<strong>Cave<\/strong> on call/);
+assert.match(html, /Sent to <strong>Cave<\/strong> · Ready/, "blind user 3 #6: the same words on every device");
 assert.match(html, /<strong>Gro<\/strong> own terminal/);
 assert.match(html, /<strong>Mate<\/strong> tracked · not run by Century/);
 
 // A question wakes the managed session; an in-app terminal that is not running says so.
 html = threadRows(state([post("1", "question")], []), task);
-assert.match(html, /<strong>Cody<\/strong> gets a turn/);
+assert.match(html, /Sent to <strong>Cody<\/strong> · Ready/);
+// A remote agent reads the same as on its own device (no "shared with PC · macOS").
+{
+  const remote = {id: "win", workspaceId: "w", provider: "Codex", name: "WinCodex", mode: "linked", status: "ready", roomPeer: {device: "PC", platform: "win32", lastSeen: Date.now()}};
+  const st = state([post("1", "question", {recipientId: "win"})]);
+  st.data.sessions = [...sessions, remote];
+  const out = threadRows(st, task);
+  assert.match(out, /Sent to <strong>WinCodex<\/strong> · Ready/);
+  assert.doesNotMatch(out, /shared with/);
+}
 assert.match(html, /<strong>Cave<\/strong> terminal not running/);
 
 // Only the latest owner post carries the line, and agent posts never do.

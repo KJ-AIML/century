@@ -284,6 +284,7 @@ fn install_skill_with_exe(db: &Path, exe: &Path, workspace: &Value) -> Result<Va
 /// Item 14 (KJ's real use): how an agent on call behaves between messages. While it runs
 /// `wait`, Century shows it as "On call · waiting for messages", not working.
 const ON_CALL_SECTION: &str = "\n## 4. On Call\n\n\
+- After a restart, read `inbox` and skip rows with `\"handled\": true`: you already read or answered them.\n\
 - Between messages, wait with `wait --after SEQ --timeout 600`. Century shows you as \"On call · waiting for messages\" while you wait, so waiting is never mistaken for work.\n\
 - When the owner pauses or closes the conversation (\"ok, wait for now\", \"นอนรอไปก่อนนะ\"), answer once with one short line, for example `Got it, on call.` or `รับทราบครับ รอสายอยู่`, then wait again.\n\
 - Keep acknowledgements to one line. Do not answer messages addressed to someone else, and do not repeat a brief back.\n";
@@ -318,17 +319,19 @@ fn space_issues_section(windows: bool) -> String {
          {card_done}\n\
          ```\n\n\
          - Moving your work to review or done posts a short line under the brief, so whoever assigned it is told.\n\
+         - When you finish, pass `--summary` with what you did and the files or links it produced: it shows on the card and under the brief.\n\
+         - A file another device needs: `share FILE` puts it in share-resources/ for every device; reply with the path it prints.\n\
          - A card in done leaves the issue open: the owner sees it as ready to close.\n\
          - Reply to the brief with `reply QUESTION_ID` so the person who assigned it sees your result.\n\
          - Pass `--space SPACE_ID` when your workspace is not the Space's own folder.\n",
         list = cmd("issues"),
         claim = cmd("issue-claim 7"),
         review = cmd("issue-move 7 review"),
-        done = cmd("issue-move 7 done"),
+        done = cmd("issue-move 7 done --summary \"Fixed the login check; see src/auth.rs\""),
         close = cmd("issue-close 7"),
         cards = cmd("cards"),
         card_claim = cmd("card-claim CARD"),
-        card_done = cmd("card-move CARD done"),
+        card_done = cmd("card-move CARD done --summary \"Wrote docs/notes.md (what changed, links)\""),
     )
 }
 
@@ -805,6 +808,7 @@ mod tests {
         assert!(agents_md.contains("Assigned issue #N to @YOUR_NAME:"));
         assert!(agents_md.contains("do not repeat the brief"));
         // Item 14: on call, waiting is not work; a paused conversation gets a one-line ack.
+        assert!(agents_md.contains("\"handled\": true"), "blind user 3 #5");
         assert!(agents_md.contains("## 4. On Call") && agents_md.contains("Got it, on call.") && agents_md.contains("รับทราบครับ รอสายอยู่"));
         for cmd in ["card-claim CARD", "card-move CARD done"] {
             assert!(agents_md.contains(cmd), "skill lists {cmd}");

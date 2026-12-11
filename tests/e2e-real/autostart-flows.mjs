@@ -19,29 +19,33 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { join } from "node:path";
 import { repoRoot, waitFor } from "./lib.mjs";
 
-/** `claude`: on call through century-board; answers each question addressed to it once (across restarts). */
+/**
+ * `claude`: on call through century-board, the way the kickoff asks: read the inbox (no cursor),
+ * skip rows marked handled (blind user 3 #5: answered or read before a restart), answer each
+ * question addressed to it, then wait after the last seq. It remembers nothing across restarts:
+ * the board does.
+ */
 const CLAUDE = `#!/usr/bin/env node
 const { execFileSync } = require("node:child_process");
-const { appendFileSync, existsSync, readFileSync } = require("node:fs");
+const { appendFileSync } = require("node:fs");
 const me = process.env.CENTURY_SESSION_ID || "";
 const log = (line) => appendFileSync(process.env.CENTURY_E2E_FIXTURE_LOG, line + "\\n");
-const done = process.env.CENTURY_E2E_FIXTURE_LOG + "." + me + ".answered";
 log("start claude " + me);
-const answered = new Set(existsSync(done) ? readFileSync(done, "utf8").split("\\n").filter(Boolean) : []);
-const tick = () => {
-  try {
-    const rows = JSON.parse(execFileSync("century-board", ["inbox"], { encoding: "utf8" }));
-    for (const m of rows) {
-      if (m.kind !== "question" || m.recipientId !== me || answered.has(m.id)) continue;
-      answered.add(m.id);
-      appendFileSync(done, m.id + "\\n");
-      execFileSync("century-board", ["reply", m.id, "--body", "Back on call: " + m.body.slice(0, 60)]);
-      log("replied " + me + " " + m.id);
-    }
-  } catch (error) { log("error " + error.message); }
+const answered = new Set();
+let after = 0;
+const handle = (rows) => {
+  for (const m of rows) {
+    after = Math.max(after, Number(m.seq) || 0);
+    if (m.kind !== "question" || m.recipientId !== me || answered.has(m.id) || m.handled) continue;
+    answered.add(m.id);
+    execFileSync("century-board", ["reply", m.id, "--body", "Back on call: " + m.body.slice(0, 60)]);
+    log("replied " + me + " " + m.id);
+  }
 };
-setInterval(tick, 500);
-tick();
+const read = (args) => { try { return JSON.parse(execFileSync("century-board", args, { encoding: "utf8" })); } catch (error) { log("error " + error.message); return []; } };
+handle(read(["inbox"]));
+const loop = () => { handle(read(["wait", "--after", String(after), "--timeout", "2"])); setTimeout(loop, 50); };
+loop();
 `;
 
 /** `grok` / `pi`: stay up, or exit at once when the "not signed in" flag file exists. */
@@ -128,6 +132,10 @@ export function autostartFlows({ relay, work, startExtra }) {
       assert.deepEqual([profile.autostart.enabled, profile.autostart.eligible, profile.autostart.running], [true, true, true]);
       assert.equal((await s.mac.invoke("agent.profile.get", { sessionId: s.idle })).autostart.running, false, "End agent is remembered");
       await waitFor("Cal on the PC", async () => (await members(s.pc, s.gPc)).includes(s.cal), { timeout: 40_000 });
+      // Blind user 3 #5: Cal answers message N before the quit (its wait goes past it).
+      s.before = await s.pc.invoke("message.post", { taskId: s.gPc, kind: "question", recipientId: s.cal, body: "@Cal before the update?" });
+      await waitFor("Cal's answer before the quit", async () =>
+        (await thread(s.pc, s.gPc)).some((m) => m.replyTo === s.before.id && m.sessionId === s.cal), { timeout: 60_000 });
     }],
 
     ["autostart: the Mac quits and opens again; Cal and Codex-MI come back on call with one notice; Idle stays stopped", async () => {
@@ -178,7 +186,13 @@ export function autostartFlows({ relay, work, startExtra }) {
       const toCodex = await s.pc.invoke("message.post", { taskId: s.gPc, kind: "question", recipientId: s.codex, body: "@Codex-MI back too?" });
       const reply = await waitFor("Codex-MI's answer on the PC", async () =>
         (await thread(s.pc, s.gPc)).find((m) => m.replyTo === toCodex.id && m.sessionId === s.codex), { timeout: 60_000 });
-      assert.equal(reply.body, "On it: back too?");
+      assert.match(reply.body, /back too\?/);
+      assert.doesNotMatch(reply.body, /^On it:/, "a short answer, not an echo");
+      // Blind user 3 #5: after the restart nobody answered message N again (the board marks it
+      // handled; the stand-ins remember nothing).
+      const before = (await thread(s.mac, s.gMac)).filter((m) => m.replyTo === s.before.id);
+      assert.equal(before.length, 1, JSON.stringify(before.map((m) => m.body)));
+      assert.equal(readFileSync(fixtureLog, "utf8").split("\n").filter((l) => l === "replied " + s.cal + " " + s.before.id).length, 1);
     }],
 
     ["autostart: the next launch does not try the agent it gave up on; turning the setting off keeps Cal stopped", async () => {

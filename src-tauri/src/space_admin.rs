@@ -29,7 +29,16 @@ pub(crate) fn dispatch(team: &Team, op: &str, p: &Value) -> Result<Value, String
     let cx = Ctx { store: team.store(), relay: &relay };
     match op {
         "desktop.spaceUpdate" => update(&cx, p),
-        "desktop.spaceLeave" => leave(&cx, p),
+        "desktop.spaceLeave" => {
+            // Blind user 3 #1: the "left the Space" note goes out now, before the bindings go.
+            let flush = |task: &str| {
+                let Ok(Value::Array(links)) = team.store().team("team-bindings", &json!({})) else { return };
+                for link in links.iter().filter(|l| l["taskId"] == task) {
+                    let _ = team.sync_page(link);
+                }
+            };
+            leave_with(&cx, p, &flush)
+        }
         "desktop.spaceDelete" => delete(&cx, p),
         _ => Err(format!("Unknown space operation: {op}")),
     }
@@ -111,7 +120,11 @@ fn forget(cx: &Ctx, space: &str, tell_relay: bool) -> Result<Value, String> {
         // without waiting for the 90 s online window. The sync engine heartbeats only Spaces set
         // up here, so nothing brings the agents back. Works on relays before and after W3.
         if reachable && !out["workspaceId"].is_null() {
-            let info = cx.store.team("space-device-info", &json!({"spaceId": space}))?;
+            let mut info = cx.store.team("space-device-info", &json!({"spaceId": space}))?;
+            // Blind user 3 #1: a current relay drops this device's row at once (no "2 online"
+            // left behind); an older relay ignores the flag and keeps the empty heartbeat,
+            // which the other devices read as "left" (space_members::departed).
+            info["left"] = json!(true);
             let _ = (cx.relay)("POST", &format!("/v1/spaces/{space}/presence"), Some(&info));
         }
     }
@@ -123,8 +136,35 @@ fn forget(cx: &Ctx, space: &str, tell_relay: bool) -> Result<Value, String> {
     }))
 }
 
+#[cfg(test)]
 pub(crate) fn leave(cx: &Ctx, p: &Value) -> Result<Value, String> {
+    leave_with(cx, p, &|_| {})
+}
+
+/// Blind user 3 #1: one plain note in this device's #general, "PC left the Space.", so the
+/// others see why its agents went (notes wake no agent). Returns the #general card.
+fn leave_note(cx: &Ctx, space: &str) -> Option<String> {
+    let local = cx.store.team("space-local-get", &json!({"spaceId": space})).ok()?;
+    local["local"].as_object()?;
+    let general = local["channels"].as_array()?.iter().find_map(|ch| {
+        let task = ch["localTaskId"].as_str()?;
+        let card = cx.store.apply("task.get", json!({"taskId": task})).ok()?;
+        card["title"].as_str()?.starts_with("#general ").then(|| task.to_owned())
+    })?;
+    let device = cx.store.team("space-device-info", &json!({})).ok()?;
+    let name = device["deviceName"].as_str().filter(|n| !n.trim().is_empty()).unwrap_or("A device");
+    cx.store
+        .apply("message.post", json!({"taskId": general, "kind": "note", "body": format!("{name} left the Space.")}))
+        .ok()?;
+    Some(general)
+}
+
+/// Leave; `flush(task)` sends that card's waiting posts to its room right away.
+pub(crate) fn leave_with(cx: &Ctx, p: &Value, flush: &dyn Fn(&str)) -> Result<Value, String> {
     let space = space_id(p)?;
+    if let Some(general) = leave_note(cx, space) {
+        flush(&general);
+    }
     let local = forget(cx, space, true)?;
     Ok(json!({
         "left": true,

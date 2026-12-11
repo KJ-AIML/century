@@ -738,6 +738,21 @@ function switchWorkspace(id, view = "desk") {
   state.logs = [];
   navigate(view, {origin});
 }
+/** Blind user 3 #2: the agent's dialog in the open Space, when the session is one of its agents. */
+function openSpaceAgent(id) {
+  if (state.view !== "space" && !(state.activeSpaceId && document.body.classList.contains("in-space"))) return false;
+  const detail = state.spaceDetail;
+  if (!state.activeSpaceId || detail?.space?.id !== state.activeSpaceId || !id) return false;
+  const session = state.data.sessions.find((x) => x.id === id);
+  const listed = (detail.devices || []).find((dev) => (dev.agents || []).some((a) => a.id === id));
+  const mine = session && session.workspaceId === detail.local?.workspaceId;
+  if (!listed && !mine && !session?.roomPeer) return false;
+  closeRail();
+  openDialog({ type: "space-admin-agent", spaceId: state.activeSpaceId, agentId: id, name: session?.name || "",
+    device: listed?.deviceName || session?.roomPeer?.device || "" });
+  return true;
+}
+
 function openSession(id) {
   const item = state.data.sessions.find((x) => x.id === id);
   if (!item) return;
@@ -1693,6 +1708,9 @@ async function act(button) {
     return;
   }
   if (action === "session" || action === "search-session") {
+    // Blind user 3 #2: inside a Space, an agent (chip, @mention, author, At the table) opens its
+    // profile in the Space; only "Open session" (data-leave) goes to the Local Sessions page.
+    if (action === "session" && !button.dataset.leave && openSpaceAgent(id)) return;
     openSession(id);
     return;
   }
@@ -2304,6 +2322,15 @@ async function act(button) {
     }
     if (action === "open-space-onboard") {
       await openSpaceOnboardDialog(id || state.activeSpaceId);
+      return;
+    }
+    // Blind user 3 #3: a file named in a channel that the Space shares opens in #share-resources.
+    if (action === "open-shared-file") {
+      openResources();
+      state.spaceSelectedFile = id;
+      state.resView = "";
+      state.resPreview = false;
+      paint();
       return;
     }
     if (action === "select-space-file") {
@@ -3349,7 +3376,7 @@ installProjectAdmin({
       const chat = (state.spaceDetail?.localChannels || []).find((c) => c.kind === "chat" && (state.spaceDetail?.channels || []).some((ch) => ch.id === c.channelId));
       const local = el.dataset.act === "session";
       return { head: name, sub: local ? T("On this device", "บนเครื่องนี้") : el.dataset.device || "", items: [
-        local ? { label: T("Open session", "เปิดเซสชัน"), act: "session", id: el.dataset.id, glyph: "terminal" }
+        local ? { label: T("Open session", "เปิดเซสชัน"), act: "session", id: el.dataset.id, data: { leave: "1" }, glyph: "terminal" }
           : { label: T("View profile", "ดูโปรไฟล์"), act: "space-agent", data: { agent: el.dataset.agent, name: el.dataset.name, device: el.dataset.device }, glyph: "user" },
         chat && { label: T("Mention in a channel", "กล่าวถึงในห้อง"), act: "sa-agent-mention", id: chat.channelId, data: { name }, glyph: "chat" },
         chat && { label: T("Members", "สมาชิก"), act: "open-members", id: chat.channelId, glyph: "people" },
