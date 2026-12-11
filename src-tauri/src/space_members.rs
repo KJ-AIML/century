@@ -100,6 +100,17 @@ fn agent(
     })
 }
 
+/// The agent profile summary a device shares in its heartbeat (role, persona, instructions).
+fn with_profile(mut row: Value, heartbeat: &Value) -> Value {
+    for (key, limit) in [("role", 60), ("persona", 160), ("instructions", 1500)] {
+        let value = text(&heartbeat[key], limit + 1);
+        if !value.is_empty() {
+            row[key] = json!(value);
+        }
+    }
+    row
+}
+
 /// Marks exactly one device as this one and re-normalises statuses, so the UI
 /// can trust the four values even from a relay that sends something new.
 pub(crate) fn finish_relay(mut remote: Value, this_device: &str) -> Value {
@@ -159,13 +170,16 @@ pub(crate) fn fallback_members(
                 continue;
             }
             let joined = !id.is_empty() && in_channel.contains(id.as_str());
-            agents.push(agent(
-                &id,
-                &name,
-                &text(&a["provider"], 40),
-                a["status"].as_str().unwrap_or_default(),
-                joined,
-                last_seen,
+            agents.push(with_profile(
+                agent(
+                    &id,
+                    &name,
+                    &text(&a["provider"], 40),
+                    a["status"].as_str().unwrap_or_default(),
+                    joined,
+                    last_seen,
+                ),
+                a,
             ));
         }
         devices.push(json!({

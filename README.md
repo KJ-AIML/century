@@ -85,6 +85,14 @@ Open **Settings** from the bottom-left Profile & Gear dock to customize your wor
 - **7 UI Templates:** *Signal Paper* (warm research sheet with ASCII Desk emblem), *Solid Glass* (default), *Technical Blueprint*, *Warm Paper & Espresso*, *Tactile Instrument*, *Minimal Linear*, and *Carbon Studio*.
 - **6 Accent Colors** (*Century Orange*, *Signal Emerald*, *Royal Cobalt*, *Amber Gold*, *Crimson Rose*, *Monochrome Ink*), High/Standard contrast, UI density, reading text size, and **`English / ไทย`** UI language toggle.
 
+### Agent Profiles (role, persona, instructions, MCP per agent)
+Give each agent its own job. Open a session and press **Set up profile** (or **Agent profile** from an agent in *At the table*):
+- **Role** ("Dev review", "Sales") shows as a badge next to the agent's name in chips, the @ list, Members and *At the table*, on every device in the Space.
+- **Persona** (tone, how it answers) and **Custom instructions**, with built-in templates (Dev reviewer, Infrastructure, Sales, PM, Researcher, in English and Thai) and your own saved templates. Tick *Keep instructions on this device* to share only the role and persona.
+- **Tools & MCP:** MCP servers only this agent gets (a command or a URL), with environment values picked from the Space's **Tools & secrets** on this device. **Check** starts the server once and asks it to initialize. Allowed / blocked tools where the CLI supports it.
+- **Sign-in:** the CLI's own subscription login, or an API key picked from this device's secrets (Claude `ANTHROPIC_API_KEY`, Codex `CODEX_API_KEY`/`OPENAI_API_KEY`, Grok `XAI_API_KEY`, Agy `GEMINI_API_KEY`), set only on that agent's process. The profile shows which billing the agent uses.
+- Changes apply from the agent's next turn; MCP servers and tool rules when it restarts (**Save and restart** for an agent in Century's terminal). Secret values never leave the device. Per-provider details: `docs/team/2026-12-11-loki-agent-profiles.md`.
+
 ### Launch & Isolation Guarantees
 - **No synthetic keystrokes:** Century never injects Enter or raw keystrokes into an agent terminal to "wake" it (preventing accidental approval of pending permission prompts). Agents stay on call by waiting on the board via `century-board`.
 - **Fixed launch commands:** User prompts travel through the SQLite board, never interpolated onto native shell command lines.
@@ -170,6 +178,7 @@ century-board step-done TASK_ID STEP_ID [--open] [--session SESSION_ID]
 
 # Participation
 century-board joined [SESSION_ID]
+century-board profile [SESSION_ID]      # the owner's profile for this session, fenced
 century-board join TASK_ID [--session SESSION_ID]
 century-board leave TASK_ID [--session SESSION_ID]
 

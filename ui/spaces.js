@@ -9,6 +9,7 @@ import { channelUnread, unreadRow, railMark } from "./unread.js";
 import { archivedSection, muteMark, channelDialog, readMuted, isChannelMuted } from "./channels.js";
 import { memberRemoveDialog } from "./members.js";
 import { spaceTools, spaceSettingsPage, spaceAdminDialog, spaceInitials, spaceColor, localAgentSession, isLeftHere, spaceLeftPage, spaceBrief } from "./space-admin.js";
+import { roleBadge } from "./agent-profile.js";
 
 // Blind user 2 #10: "Create channel" joins the creating device to its new chat channel right away
 // (desktop.spaceJoinChannel, the same 1-click join), so it lands in the conversation instead of a
@@ -222,7 +223,7 @@ export function renderSpaceSidebar(s) {
         ...(mine ? { act: "session", id: mine.id } : { act: "space-agent", attrs: `data-agent="${esc(a.id || "")}" data-name="${esc(a.name)}" data-device="${esc(a.device.deviceName || "")}"` }),
         cls: "sb-agent-row",
         lead: withPresence(avatar(a.provider, "sb-provider"), presenceOf(a.signal.state)),
-        label: a.name, title: `${a.name} · ${a.provider} · ${a.device.deviceName} · ${statusWords(a.signal)}`,
+        label: a.name, after: roleBadge(a.role || mine?.role), title: `${a.name}${a.role || mine?.role ? " · " + (a.role || mine?.role) : ""} · ${a.provider} · ${a.device.deviceName} · ${statusWords(a.signal)}`,
         meta: `<span class="sb-meta">${esc(a.device.deviceName)}</span>`, muted: !a.device.online,
       }); }).join("")
     : `<span class="sb-note">${esc(th ? "ยังไม่มีเอเจนต์ใน Space นี้" : "No agents in this Space yet")}</span>`;

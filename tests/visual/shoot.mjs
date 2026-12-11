@@ -134,6 +134,7 @@ const views = [
   ...membersViews(),
   // Space and project management: Tools & secrets, Space settings, Leave / Delete, agent profile, right-click menus.
   ...adminViews(),
+  ...agentProfileViews(),
   // W2 channel management: pins, edited / deleted posts, message tools, settings, archive, mute.
   ...channelViews(),
   // R5 board: one component for Local and Space; drag between columns, keyboard move, undo, states.
@@ -207,6 +208,32 @@ function adminViews() {
     { name: "menu-project", kind: "local", view: { view: "desk", workspaceId: "ws1" }, ...two, keepFocus: true, steps: [{ click: '.rail [data-act="nav"][data-view="projects"]' }, { wait: "#page .portfolio-project" }, { click: '#page [data-act="project-menu"]' }, { wait: ".ctx-menu.place-menu" }] },
     { name: "project-rename", kind: "local", view: { view: "desk", workspaceId: "ws1" }, ...two, steps: [{ click: '.rail [data-act="nav"][data-view="projects"]' }, { wait: "#page .portfolio-project" }, { click: '#page [data-act="project-menu"]' }, { click: '.ctx-menu [data-act="project-rename"]' }, { wait: '#modal form[data-form="pa-rename"]' }] },
     { name: "project-remove-blocked", kind: "local", view: { view: "desk", workspaceId: "ws1" }, ...two, steps: [{ click: '.rail [data-act="nav"][data-view="projects"]' }, { wait: "#page .portfolio-project" }, { click: '#page [data-act="project-menu"]' }, { click: '.ctx-menu [data-act="project-remove"]' }, { wait: '#modal [data-dialog="pa-remove"]' }] },
+  ];
+}
+
+// Agent profiles (ui/agent-profile.js): the session card, the dialog (EN / TH), Add server, Check,
+// the role badge on chips, @mentions, Members and At the table.
+function agentProfileViews() {
+  const local = { view: "desk", workspaceId: "ws1", sessionId: "s1" };
+  const two = { widths: [1360, 840] };
+  const r = (name, steps, extra = {}) => ({ name, kind: "local", rich: true, profiles: true, view: local, steps, ...extra });
+  const sess = [{ click: '#nav [data-view="sessions"]' }, { wait: 'body[data-screen="sessions"] #page .ap-card' }];
+  const dialog = [...sess, { click: '#page .ap-card [data-act="ap-open"]' }, { wait: '#modal[open] [data-dialog="ap-profile"] form[data-form="ap-save"]' }];
+  const add = [...dialog, { click: '#modal [data-act="ap-mcp-add"]' }, { wait: '#modal .ap-add input[name="addName"]' }];
+  const sp = (name, steps, extra = {}) => ({ name, kind: "space", profiles: true, view: space("c-general"), steps, ...extra });
+  return [
+    r("agent-profile-card", sess, two),
+    r("agent-profile-dialog", dialog, { widths: [1360, 1040, 840] }),
+    r("agent-profile-dialog-th", dialog, { lang: "th", widths: [1360, 840] }),
+    r("agent-profile-add-server", add, two),
+    r("agent-profile-add-server-th", add, { lang: "th", widths: [1360] }),
+    r("agent-profile-api-key", [...dialog, { click: '#modal input[name="authMode"][value="apiKey"]' }, { wait: '#modal select[name="authSecret"]' }], two),
+    r("agent-profile-api-key-th", [...dialog, { click: '#modal input[name="authMode"][value="apiKey"]' }, { wait: '#modal select[name="authSecret"]' }], { lang: "th", widths: [1360] }),
+    r("agent-profile-check", [...dialog, { click: '#modal [data-act="ap-mcp-check"][data-id="github"]' }, { wait: '#modal .ap-check[data-ok="true"]' }], { widths: [1360] }),
+    r("agent-profile-grok", [{ click: '#nav [data-view="sessions"]' }, { wait: 'body[data-screen="sessions"] #page .ss-detail' }, { click: '#page .ss-row[data-id="s4"]' }, { wait: '#page .ss-row.is-on[data-id="s4"]' }, { click: '#page .ap-card [data-act="ap-open"]' }, { wait: '#modal[open] [data-dialog="ap-profile"] .ap-unsupported' }], two),
+    sp("agent-profile-at-the-table", [{ click: '#space-rail .sb-agent-row[data-act="space-agent"]' }, { wait: '#modal [data-dialog="space-admin-agent"] .ap-role' }], two),
+    sp("agent-profile-at-the-table-th", [{ click: '#space-rail .sb-agent-row[data-act="space-agent"]' }, { wait: '#modal [data-dialog="space-admin-agent"] .ap-role' }], { lang: "th", widths: [1360] }),
+    sp("agent-profile-members", [{ wait: "#sheet[open] .conv-head [data-act=members-toggle]" }, { click: '#sheet .conv-acts [data-act="members-toggle"]' }, { wait: '#drawer-slot .mb[data-state="ready"] .ap-role' }], two),
   ];
 }
 

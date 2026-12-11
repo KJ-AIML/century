@@ -8,6 +8,7 @@
 // with a note.
 import { esc, icon, avatar, ago, sessionSignal, statusWords } from "./visuals.js";
 import { readMuted, isChannelMuted, toggleMuted } from "./channels.js";
+import { agentProfileFacts, agentProfileButton, roleBadge, roleOf } from "./agent-profile.js";
 
 let TH = false;
 const T = (en, th) => (TH ? th : en);
@@ -395,15 +396,17 @@ export function spaceAdminDialog(s, head) {
     const chat = chats.find((c) => c.channelId === s.activeSpaceChannelId) || chats.find((c) => nameOf(c) === "general") || chats[0];
     const chatName = chat ? (detail.channels || []).find((ch) => ch.id === chat.channelId)?.name : "";
     return `<div class="modal-inner sa-agent" data-dialog="space-admin-agent">${head(a.name)}
-      <div class="sa-agent-card">${avatar(a.provider, "sa-agent-av")}<div><strong>${esc(a.name)}</strong><small>${esc(a.provider || "CLI")} · ${esc(status)}</small></div></div>
+      <div class="sa-agent-card">${avatar(a.provider, "sa-agent-av")}<div><strong>${esc(a.name)}${roleBadge(roleOf(s, local || a))}</strong><small>${esc(a.provider || "CLI")} · ${esc(status)}</small></div></div>
       <dl class="sa-facts">
         <dt>${T("Device", "เครื่อง")}</dt><dd>${esc(dev.deviceName || "")}${local ? ` · ${T("this device", "เครื่องนี้")}` : ""}</dd>
         <dt>${T("Status", "สถานะ")}</dt><dd>${esc(status)}${!dev.online && dev.lastSeen ? ` · ${T("last seen", "เห็นล่าสุด")} ${esc(ago(dev.lastSeen, TH))}` : ""}</dd>
         ${dev.wsPath ? `<dt>${T("Workspace", "Workspace")}</dt><dd class="mono">${esc(dev.wsPath)}</dd>` : ""}
+        ${agentProfileFacts(s, a, local)}
       </dl>
       <div class="modal-foot">
         ${chat ? `<button type="button" class="button" data-act="sa-agent-mention" data-id="${esc(chat.channelId)}" data-name="${esc(a.name)}">${icon("chat", 14)}${T(`Mention in #${chatName}`, `กล่าวถึงใน #${chatName}`)}</button>` : ""}
         ${chat ? `<button type="button" class="button" data-act="open-members" data-id="${esc(chat.channelId)}">${icon("people", 14)}${T(`Members of #${chatName}`, `สมาชิกใน #${chatName}`)}</button>` : ""}
+        ${agentProfileButton(s, local)}
         ${local ? `<button type="button" class="button primary" data-act="session" data-id="${esc(local.id)}">${icon("terminal", 14)}${T("Open session", "เปิดเซสชัน")}</button>` : `<button type="button" class="button primary" data-act="close-modal">${T("Done", "เสร็จ")}</button>`}
       </div></div>`;
   }

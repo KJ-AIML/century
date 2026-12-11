@@ -30,6 +30,7 @@ import { home } from "./home.js";
 import { needsView } from "./needs.js";
 import { sideRow, sideLabel, sideIconButton, stageRing, presenceOf, withPresence } from "./sidebar.js";
 import { terminalOverview } from "./task-terminal.js";
+import { agentProfileCard, roleBadge, roleOf } from "./agent-profile.js";
 import { attentionItems, isGlobal, realProjects, sessionAttention } from "./portfolio.js";
 
 export const workspace = (s) =>
@@ -496,12 +497,13 @@ export function sessionsPage(s) {
   const panel = tab === "transcript" ? transcript
     : tab === "board" ? boardCard
     : tab === "worktree" ? worktreePanel(s, chosen)
-    : `<div class="ss-grid${chosen.worktree ? "" : " is-single"}">${runtime}${worktreePanel(s, chosen)}</div>${approvals}${transcript}${boardCard}`;
+    : `<div class="ss-grid${chosen.worktree ? "" : " is-single"}">${runtime}${worktreePanel(s, chosen)}</div>${agentProfileCard(s, chosen)}${approvals}${transcript}${boardCard}`;
   const menu = [
     roster.length > 1 ? btn("Switch session…", "choose-session", {cls:"ss-mi switch-session", glyph:"chevrons"}) : "",
     task ? btn("Copy agent brief", "copy-task-brief", {id: task.id, cls: "ss-mi", glyph: "copy", title: "Copy kickoff brief for " + chosen.name, attrs: 'data-session="'+esc(chosen.id)+'"'}) : "",
     canLaunchTerm ? btn("Install board skill", "install-board-skill", {id: w.id, cls: "ss-mi", glyph: "guide", title: "Install or update century-board SKILL.md in .agents/skills and .claude/skills"}) : "",
     chosen.roomPeer ? "" : btn("Board connection", "session-connection", {id: chosen.id, cls: "ss-mi", glyph: "link"}),
+    chosen.roomPeer || chosen.mode === "sample" ? "" : btn(s.settings?.language === "th" ? "โปรไฟล์เอเจนต์…" : "Agent profile…", "ap-open", {id: chosen.id, cls: "ss-mi", glyph: "user"}),
     chosen.mode !== "sample" ? btn("Rename…", "rename-session", {id: chosen.id, cls: "ss-mi", glyph: "pencil", title: "Rename " + chosen.name}) : "",
     chosen.mode !== "sample" ? '<hr>' + btn("Delete…", "delete-session", {id: chosen.id, cls: "ss-mi danger-text", glyph: "trash", title: "Delete " + chosen.name}) : "",
   ].join("");
@@ -527,8 +529,11 @@ export function sessionsPage(s) {
 }
 function formatLogBody(role, body) {
   const text = String(body || "");
-  if (role === "user" && text.startsWith("Century task board delivered a")) {
-    const match = text.match(/\{[^\n]*\}/);
+  // A delivered board message may lead with the owner's profile block (agent-profile.js).
+  const owner = role === "user" && text.startsWith("Owner profile for this session.") ? text.indexOf("</century-owner-profile>\n\n") : -1;
+  const delivered = owner >= 0 ? text.slice(owner + "</century-owner-profile>\n\n".length) : text;
+  if (role === "user" && delivered.startsWith("Century task board delivered a")) {
+    const match = delivered.match(/\{[^\n]*\}/);
     if (match) {
       try {
         const parsed = JSON.parse(match[0]);
@@ -682,7 +687,7 @@ function rosterChip(s, person, active, liveTerminals) {
   const unreadDot = person.terminalUnread && !person.terminalAttention ? '<span class="rail-unread-dot" title="Unread terminal output"></span>' : "";
   const tip = person.name + " · " + modeHint + (person.branch ? " · " + person.branch : "") + (person.terminalAttention ? " · " + person.terminalAttention : "");
   return '<button type="button" class="desk-roster-chip'+(person.terminalAttention ? ' has-attention' : '')+'" data-act="session" data-id="'+esc(person.id)+'" title="'+esc(tip)+'">'+
-    avatar(person.provider,"tiny")+'<strong>'+esc(person.name)+unreadDot+'</strong>'+statusPill(person,active.get(person.id))+
+    avatar(person.provider,"tiny")+'<strong>'+esc(person.name)+unreadDot+'</strong>'+roleBadge(roleOf(s, person))+statusPill(person,active.get(person.id))+
     branchPill+'<small>'+esc(modeTag)+'</small></button>';
 }
 // Item 14: only an agent replying to a question or running a turn is "working…" under the posts.

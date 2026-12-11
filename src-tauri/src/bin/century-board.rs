@@ -18,6 +18,7 @@ const HELP: &str = "Century local task board
   century-board step-done TASK_ID STEP_ID [--open] [--session SESSION_ID]
   century-board files TASK_ID [--session SESSION_ID]
   century-board joined [SESSION_ID]
+  century-board profile [SESSION_ID]
   century-board join TASK_ID [--session SESSION_ID]
   century-board leave TASK_ID [--session SESSION_ID]
   century-board inbox [SESSION_ID] [--after SEQ]
@@ -56,6 +57,8 @@ to close; issue-close closes it yourself (fixed by default) and moves the card t
 CARD is a #task-board card ID (or a unique start of it, 4 characters or more). card-claim takes
 a card assigned to you and moves it out of Open; card-move moves it. Moving your work to review
 or done posts a short line under the brief you got, so whoever assigned it sees it.
+profile prints the owner's profile for this session (role, persona and instructions), fenced as
+the owner's standing instructions, or a line saying none is set.
 The agent's identity comes from CENTURY_SESSION_ID or an explicit --session SESSION_ID.
 The board uses the desktop database. CENTURY_BOARD_DB can select an absolute database path.";
 
@@ -153,6 +156,16 @@ fn execute(args: Vec<String>) -> Result<(), String> {
             )?
         }
         "inbox" | "wait" => read_inbox(&store, &args[1..], op == "wait")?,
+        "profile" => {
+            if args.len() > 2 {
+                return Err("Supply at most one session ID after profile.".into());
+            }
+            let id = identity(args.get(1).map(String::as_str))?;
+            match store.apply("agent.profile.brief", json!({"sessionId": id}))? {
+                Value::Null => json!("No owner profile is set for this session."),
+                brief => brief,
+            }
+        }
         "post" | "reply" | "ask" => post(&store, &args[1..], op)?,
         _ => return Err(HELP.into()),
     };

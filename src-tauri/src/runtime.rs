@@ -105,10 +105,30 @@ impl Runtime {
         db: &Path,
         sink: Sink,
     ) -> Result<(), String> {
+        self.start_with(session_id, run_id, cwd, db, sink, &[], &[])
+    }
+
+    /// `start` with a session profile's `-c` overrides (MCP servers) and the environment that
+    /// carries their secrets (crate::agent_launch::codex_overrides). Neither holds owner prose.
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_with(
+        &self,
+        session_id: &str,
+        run_id: &str,
+        cwd: &Path,
+        db: &Path,
+        sink: Sink,
+        args: &[String],
+        env: &[(String, String)],
+    ) -> Result<(), String> {
         if !cwd.is_absolute() || !cwd.is_dir() {
             return Err("Select an existing checkout folder for the Codex session.".into());
         }
-        let command = process::command(cwd, db, session_id, run_id)?;
+        let mut command = process::command(cwd, db, session_id, run_id)?;
+        command.args(args);
+        for (key, value) in env {
+            command.env(key, value);
+        }
         self.launch(session_id, run_id, cwd, command, sink)
     }
 

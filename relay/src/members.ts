@@ -58,6 +58,37 @@ export interface MemberAgent {
   status: MemberStatus;
   inChannel: boolean;
   lastSeen: number;
+  /** Agent profile summary the owning device shares (2026-12-11 agent profiles). */
+  role?: string;
+  persona?: string;
+  instructions?: string;
+}
+
+type SharedProfile = Pick<MemberAgent, "role" | "persona" | "instructions">;
+
+/** What a device may share of an agent's profile, and how long each part may be. */
+export const PROFILE_LIMITS = { role: 60, persona: 160, instructions: 1500 } as const;
+
+/** The shared profile fields of a heartbeat agent, clipped; absent when empty. */
+export function agentProfile(raw: Record<string, unknown>): SharedProfile {
+  const out: SharedProfile = {};
+  for (const key of ["role", "persona", "instructions"] as const) {
+    const value = typeof raw[key] === "string" ? String(raw[key]).trim().slice(0, PROFILE_LIMITS[key]) : "";
+    if (value) out[key] = value;
+  }
+  return out;
+}
+
+/** Heartbeat agents as stored: profile fields clipped, anything else kept as the device sent it. */
+export function clipHeartbeatAgents(agents: unknown[]): unknown[] {
+  return agents.map((a) => {
+    if (!a || typeof a !== "object" || Array.isArray(a)) return a;
+    const rest: Record<string, unknown> = { ...(a as Record<string, unknown>) };
+    delete rest.role;
+    delete rest.persona;
+    delete rest.instructions;
+    return { ...rest, ...agentProfile(a as Record<string, unknown>) };
+  });
 }
 
 export interface MemberDevice {
@@ -74,6 +105,8 @@ export interface ChannelMembers {
   channel: { id: string; name: string };
   fetchedAt: number;
   devices: MemberDevice[];
+  /** Feature flags: `agentProfiles` = agents carry role / persona / instructions when shared. */
+  features: { agentProfiles: number };
 }
 
 /** Century has ten session states; the drawer shows four. */
@@ -98,7 +131,9 @@ function str(value: unknown, max: number): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 
-function heartbeatAgent(raw: unknown): { id: string; name: string; provider: string; status: string } | null {
+function heartbeatAgent(
+  raw: unknown,
+): ({ id: string; name: string; provider: string; status: string } & SharedProfile) | null {
   if (!raw || typeof raw !== "object") return null;
   const a = raw as Record<string, unknown>;
   const name = str(a.name, 80);
@@ -108,6 +143,7 @@ function heartbeatAgent(raw: unknown): { id: string; name: string; provider: str
     name,
     provider: str(a.provider, 40),
     status: str(a.status, 24),
+    ...agentProfile(a),
   };
 }
 
@@ -148,6 +184,9 @@ export function buildChannelMembers(
         // W3: rooms sync only when they change, so a channel agent the device still
         // heartbeats is as fresh as that heartbeat.
         lastSeen: room ? Math.max(room.lastSeen, d.lastSeen, 0) : d.lastSeen,
+        ...(a.role ? { role: a.role } : {}),
+        ...(a.persona ? { persona: a.persona } : {}),
+        ...(a.instructions ? { instructions: a.instructions } : {}),
       });
     }
     devices.set(d.deviceId, device);
@@ -182,7 +221,7 @@ export function buildChannelMembers(
       devices.set(m.deviceId, device);
     }
   }
-  return { channel, fetchedAt: now, devices: [...devices.values()] };
+  return { channel, fetchedAt: now, devices: [...devices.values()], features: { agentProfiles: 1 } };
 }
 
 // ---------- channel member removal (leave, and forgetting a stale member) ----------

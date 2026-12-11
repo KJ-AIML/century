@@ -158,16 +158,15 @@ fn spawn_shell(
             (wide(powershell()?.as_os_str())?, command, environment)
         }
         // An agent CLI runs as the session it belongs to, so its board posts carry its identity.
-        Program::Agent { app, args, session, run } => {
-            let environment = crate::native_console::board_environment(
-                db,
-                &[
-                    ("CENTURY_TASK_ID", None),
-                    ("CENTURY_SESSION_ID", Some(session.as_str())),
-                    ("CENTURY_RUN_ID", Some(run.as_str())),
-                ],
-            )
-            .map_err(io::Error::other)?;
+        Program::Agent { app, args, session, run, env } => {
+            let mut identity: Vec<(&str, Option<&str>)> = vec![
+                ("CENTURY_TASK_ID", None),
+                ("CENTURY_SESSION_ID", Some(session.as_str())),
+                ("CENTURY_RUN_ID", Some(run.as_str())),
+            ];
+            identity.extend(env.iter().map(|(k, v)| (k.as_str(), Some(v.as_str()))));
+            let environment = crate::native_console::board_environment(db, &identity)
+                .map_err(io::Error::other)?;
             (app.clone(), args.clone(), environment)
         }
     };

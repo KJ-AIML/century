@@ -187,7 +187,7 @@ export function connectComposerShortcuts({getTaskId,getFiles,getSkills,getPeople
   }
   function peopleFor(id) {
     return (getPeople?.(id)||[]).map(person=>({key:"person:"+person.id,id:person.id,name:person.name,label:person.name,
-      detail:[person.provider,person.deviceLabel || (person.mode==="managed"?"managed":"")].filter(Boolean).join(" · "),kind:"person"}));
+      detail:[person.role,person.provider,person.deviceLabel || (person.mode==="managed"?"managed":"")].filter(Boolean).join(" · "),kind:"person"}));
   }
   function place() {
     const input=current?.input;

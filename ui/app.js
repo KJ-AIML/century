@@ -41,6 +41,7 @@ import { installBoard } from "./board.js";
 import { installNeeds } from "./needs.js";
 import { installMembers, insertMention } from "./members.js";
 import { installSpaceAdmin, mergeSpaceSummary, isLeftHere, readLeft, markLeft } from "./space-admin.js";
+import { installAgentProfile } from "./agent-profile.js";
 import { installProjectAdmin } from "./project-admin.js";
 import { installPlaceMenu, closePlaceMenu, spaceMenuItems, projectMenuItems } from "./place-menu.js";
 import { installChannels } from "./channels.js";
@@ -3247,6 +3248,15 @@ channelsUi = installChannels({
 if (Object.keys(state.members?.open || {}).length) state.inspectorOpen = false;
 // R5: board drag and drop (pointer events), keyboard move, Move to… menu and undo live in board.js.
 installSpaceWork();
+// Agent profiles (agent-profile.js): role, persona, instructions, Tools & MCP per session.
+installAgentProfile({
+  state, invoke, detailError,
+  openDialog: (d) => openDialog(d),
+  closeModal: () => closeModal(),
+  repaintDialog: () => paintDialog(),
+  announce: (text, error) => announce(text, error),
+  refresh: () => refresh(),
+});
 // Space management (space-admin.js): Tools & secrets, Space settings, Leave / Delete, agent profiles.
 const spaceAdmin = installSpaceAdmin({
   state, invoke, copy, detailError,
