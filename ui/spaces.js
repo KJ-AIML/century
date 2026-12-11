@@ -1,5 +1,6 @@
-import { esc, btn, noItems, icon, avatar } from "./visuals.js";
-import { sideRow, sideLabel, sideIconButton, withPresence } from "./sidebar.js";
+import { esc, btn, noItems, icon, avatar, sessionSignal, statusWords } from "./visuals.js";
+import { L } from "./chat-th.js";
+import { sideRow, sideLabel, sideIconButton, withPresence, presenceOf } from "./sidebar.js";
 import { spaceBoard, boardSkeleton, boardError } from "./board.js";
 import { introActive, introPage, welcomePage, spaceSetup } from "./first-run.js";
 import { spaceIssues, spaceResources, issueDialog, resolveDialog } from "./space-work.js";
@@ -50,10 +51,15 @@ export function renderServerRail(s) {
     .map((sp) => {
       const active = activeId === sp.id;
       const mark = railMark(s, sp.id, th);
-      const tip = `${sp.name} · ${sp.channelCount || 0} channels${sp.onlineDevices ? ` · ${sp.onlineDevices} online` : ""}${mark.label ? ` · ${mark.label}` : ""}`;
+      // Blind test #5: the open Space counts from its live device list (the Members drawer's
+      // Online), not the Space list read once at start, so the count no longer flips.
+      const live = s.spaceDetail?.space?.id === sp.id && Array.isArray(s.spaceDetail.devices)
+        ? s.spaceDetail.devices.filter((d) => d.online || d.isThisDevice).length : null;
+      const online = live ?? sp.onlineDevices;
+      const tip = `${sp.name} · ${sp.channelCount || 0} channels${online ? ` · ${online} online` : ""}${mark.label ? ` · ${mark.label}` : ""}`;
       return `<button type="button" class="server-pill ${active ? "is-active" : ""}" data-act="select-space" data-id="${esc(sp.id)}" title="${esc(tip)}" aria-label="${esc(tip)}"${active ? ' aria-current="page"' : ""}>
         <span aria-hidden="true">${esc(sp.icon || sp.name.slice(0, 2).toUpperCase())}</span>
-        ${sp.onlineDevices > 0 ? '<span class="server-online-dot" aria-hidden="true"></span>' : ""}${mark.html}
+        ${online > 0 ? '<span class="server-online-dot" aria-hidden="true"></span>' : ""}${mark.html}
       </button>`;
     })
     .join("");
@@ -166,13 +172,17 @@ export function renderSpaceSidebar(s) {
   // Members drawer; a row opens it on a joined #channel (members.js handles open-members).
   const devices = (detail.devices || []).slice().sort((a, b) => Number(Boolean(b.online)) - Number(Boolean(a.online)));
   const membersChannel = (detail.localChannels || []).find((c) => c.kind === "chat" && channels.some((ch) => ch.id === c.channelId));
-  const presenceFor = (status, online) => !online ? "offline" : status === "working" ? "working" : status === "waiting" ? "needs" : "idle";
-  const agents = devices.flatMap((d) => (d.agents || []).map((a) => ({ ...a, device: d })));
+  // The same Running / Ready / Needs you / Offline (why) as everywhere (visuals.js sessionSignal).
+  const known = new Map((s.data?.sessions || []).map((x) => [x.id, x]));
+  const signalOf = (a) => !a.device.online && !a.device.isThisDevice
+    ? { state: "offline", reason: "device offline", label: L("Offline") + " · " + L("device offline") }
+    : sessionSignal(known.get(a.id) || { status: a.status }, null);
+  const agents = devices.flatMap((d) => (d.agents || []).map((a) => ({ ...a, device: d, signal: signalOf({ ...a, device: d }) })));
   const agentRows = agents.length
     ? agents.map((a) => sideRow({
         ...(membersChannel ? { act: "open-members", id: membersChannel.channelId } : { tag: "div" }),
-        lead: withPresence(avatar(a.provider, "sb-provider"), presenceFor(a.status, a.device.online)),
-        label: a.name, title: `${a.name} · ${a.provider} · ${a.device.deviceName}${a.device.online ? "" : " (offline)"}`,
+        lead: withPresence(avatar(a.provider, "sb-provider"), presenceOf(a.signal.state)),
+        label: a.name, title: `${a.name} · ${a.provider} · ${a.device.deviceName} · ${a.signal.words || statusWords(a.signal)}`,
         meta: `<span class="sb-meta">${esc(a.device.deviceName)}</span>`, muted: !a.device.online,
       })).join("")
     : `<span class="sb-note">${esc(th ? "ยังไม่มีเอเจนต์ใน Space นี้" : "No agents in this Space yet")}</span>`;

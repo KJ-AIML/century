@@ -102,16 +102,14 @@ try {
     for (let i = 0; i < 3; i++) must("mac", "click", "Continue");
     must("mac", "click", "Claude");
     const out = must("mac", "click", "Make folder and join");
-    assert.match(out + must("mac", "see"), /Workspace created at/);
-    agent = /Claude-[A-Z]+/.exec(must("mac", "see"))?.[0];
-    assert.ok(agent, "an agent name at the table");
+    // Setup's last screen starts the agent and sends it a test ping (blind test #2).
+    agent = /Is (Claude-[A-Z]+) answering\?/.exec(out + must("mac", "see"))?.[1];
+    assert.ok(agent, "the setup check names the agent");
+    await until("the agent's answer to the setup ping", () => /answered\. It is on call for @mentions/.test(must("mac", "see")), 60_000);
+    must("mac", "click", "Open #general");
   });
 
-  await step("agent: reopening its terminal runs the scripted agent, which answers an @mention", async () => {
-    must("mac", "click", `${agent} · External terminal`);
-    const opened = must("mac", "click", "Reopen terminal");
-    assert.match(opened, /terminal window opened/);
-    must("mac", "click", "general");
+  await step("agent: the agent setup started (Century's terminal, scripted agent) answers an @mention", async () => {
     must("mac", "click", "Post to task #general");
     must("mac", "type", `@${agent} please check the build`);
     must("mac", "click", "Post");

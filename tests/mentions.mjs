@@ -3,11 +3,14 @@ import { threadRows, mentionedSessions } from "../ui/views.js";
 import { composerMatches, composerInsertion, composerToken } from "../ui/composer-shortcuts.js";
 import { sessionSignal } from "../ui/visuals.js";
 
+// Blind test #3/#5: a Windows device says Windows, and a remote agent's status is the same words
+// as on its own device (Running / Ready / Needs you / Offline why), then where it runs.
 for (const [platform, device, os] of [["darwin", "Studio Mac", "macOS"], ["win32", "Build PC", "Windows"]]) {
-  const member = {status:"unknown", roomPeer:{device, platform, lastSeen:Date.now()}};
-  assert.equal(sessionSignal(member).label, device + " · " + os + " · Device online");
+  const member = {status:"ready", roomPeer:{device, platform, lastSeen:Date.now()}};
+  assert.equal(sessionSignal(member).label, "Ready · " + device + " · " + os);
+  assert.equal(sessionSignal({...member, status:"unknown"}).label, "Offline · not running · " + device + " · " + os);
   member.roomPeer.lastSeen = 0;
-  assert.equal(sessionSignal(member).label, device + " · " + os + " · Device offline");
+  assert.equal(sessionSignal(member).label, "Offline · device offline · " + device + " · " + os);
 }
 
 const sessions = [

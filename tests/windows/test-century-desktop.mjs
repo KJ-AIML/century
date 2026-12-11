@@ -378,8 +378,8 @@ async function runChecks() {
   await until(() => value(`(() => {
     const rows = [...document.querySelectorAll('.channel')];
     return rows.length === 3 && rows.every(row => row.querySelectorAll('.history-plot i').length === 12) &&
-      rows.some(row => row.querySelector('.channel-state').textContent === 'Needs your approval') &&
-      rows.some(row => row.querySelector('.channel-state').textContent === 'Turn finished');
+      rows.some(row => row.querySelector('.channel-state').textContent === 'Needs you · approval') &&
+      rows.some(row => row.querySelector('.channel-state').textContent === 'Ready');
   })()`), "Show recorded activity beside plain session states");
   assert.equal(await value("document.querySelectorAll('.channel canvas').length"), 0);
   await clickWhen('#nav [data-view="board"]');
@@ -490,7 +490,7 @@ async function runChecks() {
   );
   await until(() => value("!!document.querySelector('.queue-clear') && !document.querySelector('[data-beam]')"),
     "Clear the attention treatment once the response is delivered");
-  await until(() => value("document.querySelector('.channel[data-id=sample-tests] .channel-state')?.textContent === 'Turn finished'"),
+  await until(() => value("document.querySelector('.channel[data-id=sample-tests] .channel-state')?.textContent === 'Ready'"),
     "Show that the demo turn ended after its approval");
   if (recording) await recording;
   await capture("overview-clear");

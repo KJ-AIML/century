@@ -39,7 +39,7 @@ assert.doesNotMatch(kit, /run-in-century/);
 assert.match(page("kit", { data: { ...data, terminalTasks: ["session:kit"] } }), /on call: it reads its inbox and answers @mentions/);
 
 // Managed: what "Ready for input" means; an offline one gets a primary Restart run.
-assert.match(page("cx"), /answers @mentions and messages by itself\. Ready for input means it is waiting for the next one\./);
+assert.match(page("cx"), /answers @mentions and messages by itself\. Ready means it is waiting for the next one\./);
 assert.match(page("new"), /Press Restart run to start it\./);
 assert.match(page("new"), /class="ss-btn primary" data-act="reopen-session" data-id="new"/);
 

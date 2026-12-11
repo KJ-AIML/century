@@ -465,8 +465,8 @@
   color: var(--fg-muted);
   font-size: 11.5px;
 }
-#thread .delivery-line span { display: inline-flex; align-items: center; gap: 5px; }
-#thread .delivery-line span::before {
+#thread .delivery-line > span { display: inline-flex; align-items: center; gap: 5px; }
+#thread .delivery-line > span::before {
   content: "";
   flex: none;
   width: 6px;
@@ -478,6 +478,8 @@
 #thread .delivery-line [data-tone="maybe"]::before { background: var(--info); }
 #thread .delivery-line [data-tone="warn"]::before { background: var(--warn-fg); }
 #thread .delivery-line strong { color: var(--fg-soft); font-weight: 500; }
+#thread .delivery-line .delivery-start { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; font-size: 11.5px; color: var(--accent); }
+#thread .delivery-line .delivery-start .glyph { width: 11px; height: 11px; }
 
 /* Actions under a post: Reply, Waiting on you, provider turns. */
 #thread .thread-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 6px; }

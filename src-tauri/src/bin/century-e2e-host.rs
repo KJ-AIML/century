@@ -122,8 +122,21 @@ fn blocked(op: &str, payload: &Value) -> Option<String> {
             | "desktop.voiceTyping"
     ) || (op == "insights.exportFile" && payload["path"].as_str().is_none_or(str::is_empty))
         || (matches!(op, "session.create" | "session.reopen")
-            && (payload["openTerminal"] == true || payload["mode"] == "managed"));
+            && (payload["openTerminal"] == true
+                || (payload["mode"] == "managed" && !codex_stand_in())));
     dialog.then(|| format!("{op} opens a window or starts an agent; the E2E host refuses it."))
+}
+
+/// A managed Codex run may start only when the harness put a stand-in `codex` first on PATH
+/// and names that folder in CENTURY_E2E_CODEX_STAND_IN (tests/blind, tests/e2e-real ux1), so
+/// the real Codex CLI never runs here.
+fn codex_stand_in() -> bool {
+    let Some(dir) = std::env::var_os("CENTURY_E2E_CODEX_STAND_IN").map(PathBuf::from) else {
+        return false;
+    };
+    let first = std::env::var_os("PATH")
+        .and_then(|path| std::env::split_paths(&path).next());
+    dir.is_absolute() && first.as_deref() == Some(dir.as_path()) && dir.join("codex").is_file()
 }
 
 fn reply(stream: &mut TcpStream, status: u16, body: &Value) -> Result<(), String> {

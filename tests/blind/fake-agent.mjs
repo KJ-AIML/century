@@ -18,6 +18,45 @@ if (args.includes("--version") || args.includes("-v") || args[0] === "version") 
   process.exit(0);
 }
 if (args[0] === "models") process.exit(0);
+// `codex app-server`: a managed Codex run ("In Century"). Speak just enough of the app-server
+// protocol for Century to open a thread and give turns; each board question delivered as a turn
+// is answered on the board with "On it: <text>", the way the century-board prompt asks.
+if (args[0] === "app-server") {
+  const thread = "blind-" + (process.env.CENTURY_SESSION_ID || "thread");
+  const send = (frame) => process.stdout.write(JSON.stringify(frame) + "\n");
+  let turns = 0;
+  const boardCli = process.env.CENTURY_BLIND_BOARD || "century-board";
+  createInterface({ input: process.stdin }).on("line", (line) => {
+    let r;
+    try { r = JSON.parse(line); } catch { return; }
+    if (r.method === "initialize") return send({ id: r.id, result: { userAgent: "codex-blind-stand-in" } });
+    if (r.method === "thread/start") return send({ id: r.id, result: { thread: { id: thread }, model: "stand-in", reasoningEffort: "low", approvalPolicy: "on-request" } });
+    if (r.method === "configRequirements/read") return send({ id: r.id, result: { requirements: null } });
+    if (r.method === "model/list") return send({ id: r.id, result: { data: [{ id: "stand-in", model: "stand-in", displayName: "stand-in", defaultReasoningEffort: "low", supportedReasoningEfforts: [{ reasoningEffort: "low" }], hidden: false }], nextCursor: null } });
+    if (r.method === "account/rateLimits/read") return send({ id: r.id, result: { accountId: "blind", rateLimits: null } });
+    if (r.method !== "turn/start") { if (r.id !== undefined && r.method) send({ id: r.id, result: {} }); return; }
+    const turn = "turn-" + ++turns;
+    send({ id: r.id, result: { turn: { id: turn, status: "inProgress" } } });
+    send({ method: "turn/started", params: { threadId: thread, turn: { id: turn, status: "inProgress" } } });
+    let text = "Done.";
+    for (const input of r.params?.input || []) {
+      for (const row of String(input.text || "").split("\n")) {
+        if (!row.startsWith("{")) continue;
+        let m; try { m = JSON.parse(row); } catch { continue; }
+        if (m.kind !== "question" || !m.messageId) continue;
+        const answer = "On it: " + String(m.body || "").replace(/^(\s*@[\w.-]+[,:]?\s+)+/, "").trim().slice(0, 400);
+        try { execFileSync(boardCli, ["reply", m.messageId, "--body", answer], { encoding: "utf8", timeout: 30_000, stdio: ["ignore", "pipe", "pipe"] }); text = answer; }
+        catch (e) { text = "board: " + String(e.stderr || e.message).trim().split("\n")[0]; }
+      }
+    }
+    setTimeout(() => {
+      const item = { id: "msg-" + turns, type: "agentMessage", text };
+      send({ method: "item/completed", params: { threadId: thread, turnId: turn, item } });
+      send({ method: "turn/completed", params: { threadId: thread, turn: { id: turn, status: "completed", items: [item] } } });
+    }, 300);
+  }).on("close", () => process.exit(0));
+  await new Promise(() => {});
+}
 
 const sid = process.env.CENTURY_SESSION_ID || "";
 const board = process.env.CENTURY_BLIND_BOARD || "century-board";

@@ -425,6 +425,15 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
                 .to_owned();
             if mode == "linked" {
                 team.store().apply("session.configure", json!({"sessionId": id, "runner": "in_app"}))?;
+            } else {
+                // Nothing starts this run here (the setup's last screen or Restart run does).
+                // Left "starting", a question to it was queued for a run that never existed:
+                // "1 queued" for ever (blind test #4). Offline sends it to the inbox, and
+                // Restart run gives it to the new run.
+                team.store().apply(
+                    "session.status",
+                    json!({"sessionId": id, "runId": created["runId"], "status": "offline"}),
+                )?;
             }
             id
         }

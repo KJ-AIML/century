@@ -134,8 +134,9 @@ assert.match(home({ ...hs, settings: { language: "th" } }), /ห้องแช�
 console.log("PASS Home: stats, attention card hooks, agents table + actions, group chat, tasks, recent, desk merge");
 
 // ---------- Sessions ----------
-assert.deepEqual(["working", "needsYou", "confirming", "offline", "stopped", "failed", "review", "ready"].map(sessionShortState),
-  ["Working", "Needs you", "Needs you", "Offline", "Stopped", "Failed", "Idle", "Idle"]);
+// One agent status everywhere (blind test #5/#15): Running, Ready, Needs you or Offline.
+assert.deepEqual(["working", "starting", "ready", "needsYou", "offline"].map(sessionShortState),
+  ["Running", "Running", "Ready", "Needs you", "Offline"]);
 const ss = { ...base, view: "sessions", sessionId: "j", logs: [], logFor: "", worktreeStatus: {}, modelCatalog: {} };
 const sp = sessionsPage(ss);
 assert.match(sp, /class="ss-row is-on" data-act="session" data-id="j" aria-current="true"/);

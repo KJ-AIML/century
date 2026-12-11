@@ -20,6 +20,7 @@ Run these from the repository root. `u` is `tests/blind/u`.
 | `u mac click e12` | Clicks the thing with that id. |
 | `u mac click "Save"` | Clicks the thing whose visible label or tooltip is "Save". If several things match, you get their ids. |
 | `u mac click 640,400` | Clicks a point in the window. |
+| `u mac choose e12 "Claude"` | Picks a choice in a dropdown. Clicking a dropdown opens its list and prints the choices. |
 | `u mac doubleclick …` / `u mac rightclick …` | Double-click or right-click, using the same targets as `click`. |
 | `u mac hover …` | Moves the pointer over something and shows its tooltip. |
 | `u mac type "some text"` | Types into whatever has keyboard focus. Click a field first. |

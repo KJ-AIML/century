@@ -38,7 +38,9 @@ const SESSIONS: &str = "SELECT * FROM (SELECT id,workspace_id AS workspaceId,nam
     (SELECT branch FROM session_worktrees w WHERE w.session_id=sessions.id) AS branch,
     (SELECT model FROM session_settings c WHERE c.session_id=sessions.id) AS model,
     (SELECT effort FROM session_settings c WHERE c.session_id=sessions.id) AS effort,
-    (SELECT runner FROM session_settings c WHERE c.session_id=sessions.id) AS runner FROM sessions
+    (SELECT runner FROM session_settings c WHERE c.session_id=sessions.id) AS runner,
+    CASE WHEN status='failed' OR (mode='managed' AND status='offline') THEN (SELECT body FROM logs l
+      WHERE l.session_id=sessions.id AND l.role='system' ORDER BY l.seq DESC LIMIT 1) END AS statusReason FROM sessions
     WHERE id NOT IN (SELECT session_id FROM deleted_sessions))";
 // `rank` orders cards inside a column, highest first (see store/board_order.rs).
 const TASKS: &str =
@@ -665,6 +667,17 @@ fn restart_session(db: &Connection, p: &Value) -> Result<Value> {
         "UPDATE sessions SET run_id=?2, status=?3, updated_at=?4 WHERE id=?1",
         params![id, next_run, status, now()],
     )?;
+    if current["mode"] == "managed" {
+        // Questions put to this agent while its run was down (blind test #4: "@PcCodex hi"
+        // before anyone started it) become turns of the new run, unless it already answered.
+        db.execute(
+            "UPDATE board_deliveries SET state='queued',run_id=?2,next_attempt=0
+             WHERE session_id=?1 AND state IN ('inbox','queued') AND run_id<>?2 AND message_id IN (
+               SELECT m.id FROM messages m WHERE m.recipient_id=?1 AND m.kind='question' AND m.created_at>?3
+               AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.reply_to=m.id AND r.session_id=?1))",
+            params![id, next_run, now() - 86_400_000],
+        )?;
+    }
     by_id(db, SESSIONS, id)
 }
 

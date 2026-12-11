@@ -17,6 +17,7 @@ mod space_rebind;
 mod secrets_at_rest;
 mod task_admin;
 mod live_fix;
+mod ux_user1;
 
 fn members_on(store: &Store, task: &Value) -> Vec<String> {
     store

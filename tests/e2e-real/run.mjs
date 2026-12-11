@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { flows } from "./flows.mjs";
 import { agentWorkFlows } from "./agent-work-flows.mjs";
 import { liveFixFlows } from "./live-fix-flows.mjs";
+import { uxUser1Flows } from "./ux-user1-flows.mjs";
 import { repoRoot, startDevice, startRelay, targetDir, workDir } from "./lib.mjs";
 import { uiFlows } from "./ui.mjs";
 
@@ -74,6 +75,7 @@ try {
   await runSteps(backend.filter((step) => !step.last));
   await runSteps(agentWorkFlows({ relay, A, B }));
   await runSteps(liveFixFlows({ relay, work, startExtra }));
+  await runSteps(uxUser1Flows({ relay, work, startExtra }));
   if (process.env.CHROME_PATH) await runSteps(await uiFlows({ relay, A, B, work }));
   else console.log("SKIP    UI flows (set CHROME_PATH to drive ui/ in headless Chrome)");
   await runSteps(backend.filter((step) => step.last));

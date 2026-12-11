@@ -377,6 +377,15 @@ dialog.modal.space-wizard-modal::backdrop { background: transparent; backdrop-fi
 #modal .sw-callout .glyph { flex: none; margin-top: 2px; }
 #modal .sw-callout.is-warn { background: var(--warn-bg); color: var(--warn-fg); }
 #modal .sw-callout.is-ok { background: var(--ok-bg); color: var(--ok-fg); }
+/* Last setup screen: start the agent, test ping, its answer (blind test #2). */
+#modal .sw-body.sw-body-check { grid-template-columns: minmax(0, 1fr); }
+#modal .sw-check-list { display: flex; flex-direction: column; gap: 8px; margin: 16px 0 0; padding: 0; list-style: none; }
+#modal .sw-check-row { display: flex; gap: 8px; align-items: center; font-size: 13px; line-height: 18px; color: var(--fg-muted); }
+#modal .sw-check-row .glyph { flex: none; }
+#modal .sw-check-row[data-state="done"] { color: var(--fg-default); }
+#modal .sw-check-row[data-state="done"] .glyph { color: var(--ok-fg); }
+#modal .sw-check-row[data-state="now"] { color: var(--fg-default); font-weight: 500; }
+#modal .sw-check-row[data-state="bad"] { color: var(--warn-fg); }
 #modal .sw-summary { margin-top: 18px; }
 #modal .sw-summary dl { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 8px 16px; margin: 0; padding: 12px 14px 14px; }
 #modal .sw-summary dt { color: var(--fg-muted); }

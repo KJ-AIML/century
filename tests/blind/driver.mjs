@@ -240,29 +240,29 @@ async function serve(session) {
     }
   }
 
-  // Separate terminal windows and Codex runs can't open here; a scripted agent process stands
-  // in for them, with the same environment the real launch gives the agent.
+  // Separate terminal windows can't open here; a scripted agent process stands in for them,
+  // with the same environment the real launch gives the agent. A managed Codex run ("In
+  // Century") runs in the host itself: `codex` on its PATH is the scripted app-server.
   async function sessionCreate(d, p) {
     const terminal = p.openTerminal === true;
-    const managed = p.mode === "managed";
-    if (!terminal && !managed) return host(d, "session.create", p);
+    if (!terminal) return host(d, "session.create", p);
     const ws = (await hostValue(d, "snapshot")).workspaces.find((w) => w.id === p.workspaceId);
     const fwd = { ...p };
     delete fwd.openTerminal;
-    if (managed) fwd.mode = "linked";
     fwd.locator = `${p.provider} terminal · ${ws?.path || ""}`;
     const a = await host(d, "session.create", fwd);
     if (a.ok) launchAgent(d, a.value, ws?.path);
     return a;
   }
-  // Fail closed: only an in-app (pseudo-terminal inside the host) or sample session reaches the
-  // host's session.reopen; everything else would open a real Terminal window or a Codex run.
+  // Fail closed: only an in-app (pseudo-terminal inside the host), managed (the scripted Codex
+  // app-server) or sample session reaches the host's session.reopen; everything else would open
+  // a real Terminal window.
   async function sessionReopen(d, p) {
     const snap = await hostValue(d, "snapshot");
     const s = snap.sessions.find((x) => x.id === p.sessionId);
     if (!s) return { ok: false, error: "This session no longer exists." };
     const inApp = s.runner === "in_app" || (!["native", "external"].includes(s.runner || "") && String(s.locator || "").includes(" · in Century · "));
-    if (inApp || s.mode === "sample") return host(d, "session.reopen", p);
+    if (inApp || s.mode === "sample" || s.mode === "managed") return host(d, "session.reopen", p);
     const ws = snap.workspaces.find((w) => w.id === s.workspaceId);
     if (!ws?.path || ws.folderless) return { ok: false, error: "Attach a folder to this project before reopening its terminal." };
     launchAgent(d, s, s.worktree || ws.path);
@@ -486,7 +486,28 @@ async function serve(session) {
           await mouse(d, "mousePressed", p, { button, buttons: button === "right" ? 2 : 1, clickCount: i });
           await mouse(d, "mouseReleased", p, { button, buttons: 0, clickCount: i });
         }
-        return afterAction(d, verb + "-" + arg, `${verb === "rightclick" ? "Right-clicked" : verb === "doubleclick" ? "Double-clicked" : "Clicked"} ${p.desc}` + (p.covered ? ` (something else was on top there: "${p.covered}")` : "") + ".");
+        // A native dropdown opens the system's option list, which a screenshot can't show.
+        const list = verb === "click" ? await ev(d, `(() => { const el = document.activeElement; if (!el || el.tagName !== "SELECT" || el.disabled) return null;
+          return [...el.options].filter((o) => !o.disabled).map((o) => o.textContent.replace(/\\s+/g, " ").trim()); })()`).catch(() => null) : null;
+        const opened = list ? `\nA list of choices opened: ${list.map((o) => `"${o}"`).join(", ")}. Pick one with: u ${d.key} choose ${/^e\d+$/.test(arg) ? arg : JSON.stringify(arg)} "<choice>"` : "";
+        return afterAction(d, verb + "-" + arg, `${verb === "rightclick" ? "Right-clicked" : verb === "doubleclick" ? "Double-clicked" : "Clicked"} ${p.desc}` + (p.covered ? ` (something else was on top there: "${p.covered}")` : "") + "." + opened);
+      }
+      case "choose": case "select": {
+        // Picking from a dropdown's list of choices, the way a person clicks an entry in the open list.
+        if (args.length < 2) throw new Error(`Usage: u ${d.key} choose <dropdown id | "label"> "<choice>"`);
+        const want = args.slice(1).join(" ");
+        const f = await find(d, args[0]);
+        const res = await ev(d, `(() => { const el = ${f.expr}; if (!el || el.tagName !== "SELECT") return { error: "That is not a dropdown." };
+          if (el.disabled) return { error: "That dropdown is disabled." };
+          const norm = (t) => t.toLowerCase().replace(/\\s+/g, " ").trim(); const want = norm(${JSON.stringify(want)});
+          const opts = [...el.options].filter((o) => !o.disabled);
+          const hit = opts.find((o) => norm(o.textContent) === want) || opts.filter((o) => norm(o.textContent).includes(want))[0];
+          if (!hit) return { error: "No choice like that. The choices are: " + opts.map((o) => '"' + o.textContent.replace(/\\s+/g, " ").trim() + '"').join(", ") };
+          el.focus(); el.value = hit.value;
+          el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true }));
+          return { picked: hit.textContent.replace(/\\s+/g, " ").trim() }; })()`);
+        if (res.error) throw new Error(res.error);
+        return afterAction(d, "choose", `Chose "${res.picked}" in ${f.desc}.`);
       }
       case "hover": {
         if (!arg) throw new Error(`Usage: u ${d.key} hover <id | "visible text" | x,y>`);
@@ -562,7 +583,7 @@ async function serve(session) {
         return afterAction(d, "filepick", answer ? `Picked ${answer}.` : "Cancelled the picker.");
       }
       default:
-        throw new Error(`Unknown command "${verb || ""}". Commands: shot, see, click, rightclick, doubleclick, hover, type, key, scroll, wait, back, size, filepick. Or: u stop`);
+        throw new Error(`Unknown command "${verb || ""}". Commands: shot, see, click, choose, rightclick, doubleclick, hover, type, key, scroll, wait, back, size, filepick. Or: u stop`);
     }
   }
 
@@ -581,7 +602,8 @@ async function serve(session) {
 
     relay = await startRelay(work);
     for (const [key, d] of Object.entries(DEVICES)) {
-      const dev = await startDevice(work, d.name, relay, { env: { PATH, CENTURY_BLIND_BOARD: exe("century-board") } });
+      // CENTURY_E2E_CODEX_STAND_IN: the host may start managed Codex runs, since `codex` first on PATH is the stand-in.
+      const dev = await startDevice(work, d.name, relay, { env: { PATH, CENTURY_BLIND_BOARD: exe("century-board"), CENTURY_E2E_CODEX_STAND_IN: fakeBin } });
       devices[key] = { key, ...d, dev, picks: [], notes: [], shotNo: 0 };
     }
     browser = await launch();

@@ -196,22 +196,47 @@ export function peerOnline(peer) {
   return Number(peer.lastSeen) > Date.now() - 45000;
 }
 
+// One agent status everywhere (blind test #5/#15): the session list, the channel chips, the
+// members drawer, Home and both devices say the same Running, Ready, Needs you or Offline, with
+// the reason after it. It reads only what both devices know: the session's own status (a
+// mirrored agent carries its device's status), the device's presence and what waits on you.
+export const AGENT_STATES = {working: "Running", starting: "Running", ready: "Ready", needsYou: "Needs you", offline: "Offline"};
+const STATE_OF = {working: "working", starting: "starting", connected: "ready", ready: "ready", review: "ready", waiting: "needsYou",
+  offline: "offline", stopped: "offline", failed: "offline", unknown: "offline"};
+/** Short reason for an Offline (or starting) agent, from its status and how it runs. */
+function statusReason(session) {
+  const status = session?.status;
+  if (status === "starting") return "starting";
+  if (status === "failed") {
+    const why = String(session.statusReason || "").replace(/\s+/g, " ").trim();
+    return why ? "failed: " + (why.length > 90 ? why.slice(0, 89) + "…" : why) : "failed to start";
+  }
+  if (status === "stopped") return "stopped";
+  if (status === "offline") return session.mode === "managed" ? "not started" : "not running";
+  if (status === "unknown" || !status) {
+    const tracked = session?.mode === "linked" && session?.runner !== "in_app" && session?.runner !== "native" &&
+      !String(session?.locator || "").includes(" · in Century · ");
+    return tracked ? "not run by Century" : "not running";
+  }
+  return "";
+}
+/** "Ready", "Offline · not started": a signal's words without where it runs. */
+export const statusWords = (signal) => [L(AGENT_STATES[signal.state] || "Offline"), signal.reason && L(signal.reason)].filter(Boolean).join(" · ");
 export function sessionSignal(session, item) {
+  const where = session?.roomPeer ? roomDeviceLabel(session.roomPeer) : "";
+  const say = (state, reason = "") => ({
+    state, reason,
+    label: [L(AGENT_STATES[state]), reason && L(reason), where].filter(Boolean).join(" · "),
+  });
   if (item) {
-    if (item.row.status === "sending") return {state:"confirming",label:"Awaiting confirmation"};
-    if (item.kind === "terminal") return {state:"needsYou",label:"Terminal needs input"};
-    return {state:"needsYou",label:item.kind === "approval" ? "Needs your approval" : "Needs your answer"};
+    if (item.row.status === "sending") return say("needsYou", "awaiting confirmation");
+    if (item.kind === "terminal") return say("needsYou", "terminal input");
+    return say("needsYou", item.kind === "approval" ? "approval" : "answer");
   }
-  if (session?.terminalAttention) {
-    return {state:"needsYou",label:"Terminal needs input"};
-  }
-  if (session?.roomPeer) {
-    const online = peerOnline(session.roomPeer);
-    const runtime = online && ["working","waiting","review","stopped","failed","ready"].includes(session.status) ?
-      " · " + (statuses[session.status] || session.status) : "";
-    return {state:online ? "connected" : "offline",label:roomDeviceLabel(session.roomPeer) + " · " + L(online ? "Device online" : "Device offline") + (runtime ? " · " + L(runtime.slice(3)) : "")};
-  }
-  return {state:session.status,label:L(statuses[session.status] || statuses.unknown)};
+  if (session?.terminalAttention) return say("needsYou", "terminal input");
+  if (session?.roomPeer && !peerOnline(session.roomPeer)) return say("offline", "device offline");
+  const state = STATE_OF[session?.status] || "offline";
+  return say(state, state === "offline" || state === "starting" ? statusReason(session) : "");
 }
 export function statusPill(status, item) {
   const {state,label} = sessionSignal(typeof status === "object" && status ? status : {status},item);
