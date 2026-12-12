@@ -411,7 +411,7 @@ impl Controller {
             "task.archive" => self.store.apply(op, pick(&p, &["taskId", "archived"]))?,
             "task.delete" => self.store.apply(op, pick(&p, &["taskId"]))?,
             "message.post" => {
-                let mut post = pick(&p, &["taskId", "body", "kind", "recipientId", "replyTo", "attachments"]);
+                let mut post = pick(&p, &["taskId", "body", "kind", "recipientId", "replyTo", "attachments", "agentCards", "routeHint"]);
                 post["author"] = json!("You");
                 self.store.apply(op, post)?
             }
@@ -499,6 +499,12 @@ impl Controller {
             "prompt.answer" => return self.answer_prompt(&p),
             "prompt.relay" => self.store.apply(op, pick(&p, &["taskId", "messageId", "choice", "text", "answers", "selected", "other"]))?,
             "task.handoff" => self.handoff(&p)?,
+            // Turn-taking in channels (store/turns.rs).
+            "turn.settings.get" | "turn.thread" | "turn.router.get" | "turn.plan" => return self.store.apply(op, p),
+            "turn.settings.set" => self.store.apply(op, pick(&p, &["taskId", "mode", "pipeline", "hops", "shared"]))?,
+            "turn.router.set" => self.store.apply(op, pick(&p, &["spaceId", "enabled", "secretKey", "model", "threshold"]))?,
+            "turn.assign" => self.store.apply(op, pick(&p, &["taskId", "messageId", "to", "everyone"]))?,
+            "turn.owner" => self.store.apply(op, pick(&p, &["taskId", "messageId", "sessionId"]))?,
             _ => return Err("Unknown desktop action.".into()),
         };
         let _ = self.board.wake.try_send(());

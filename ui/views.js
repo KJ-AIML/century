@@ -32,6 +32,7 @@ import { home } from "./home.js";
 import { needsView } from "./needs.js";
 import { foldedPost, requestCard, requestFromPost, threadOutcomes, waitingAgents, waitingLine } from "./requests.js";
 import { chipsFor, chipsHtml } from "./option-chips.js";
+import { heldWrap, hopNotice, isTurnMarker, ownerLine, pickChip, routedTargets } from "./turns.js";
 import { locatedFilesHtml } from "./located-files.js";
 import { sideRow, sideLabel, sideIconButton, stageRing, presenceOf, withPresence } from "./sidebar.js";
 import { terminalOverview } from "./task-terminal.js";
@@ -938,6 +939,9 @@ function mentionize(html, pattern) {
 // Who will actually receive an owner's post, from each recipient's kind of session.
 export function deliveryTargets(s, t, message) {
   if (message.recipientId) return [namedSession(s, message.recipientId)].filter(Boolean);
+  // Turn-taking: the posting device decided who this is a turn for (ui/turns.js).
+  const routed = routedTargets(s, message);
+  if (routed) return routed;
   if (message.kind === "reply") return [];
   // Same rule as the board (store/collaboration.rs audience): @mentions address only those agents.
   const roster = s.data.sessions.filter(x => x.workspaceId === t.workspaceId && x.name);
@@ -1003,17 +1007,28 @@ export function threadRows(s, t) {
   if (!s.thread.length) return noItems(L("Start the conversation"), L("Ask a question or share a file with the participants."));
   // Agent requests: answer and outcome posts fold into their request card (requests.js).
   const outcomes = threadOutcomes(s.thread);
-  const rows = channelThread(s, t).filter(m => !foldedPost(m));
+  const rows = channelThread(s, t).filter(m => !foldedPost(m) && !isTurnMarker(m));
+  // One open question per thread: a second agent's ask card shows inside the open one.
+  const joined = new Map(), merged = new Set();
+  for (const m of rows) {
+    const r = !m.deleted && requestFromPost(s, m, outcomes);
+    const host = r?.status === "pending" && r.spec.joins && rows.find(x => x.id === r.spec.joins);
+    const hostReq = host && requestFromPost(s, host, outcomes);
+    if (hostReq?.status === "pending") {
+      joined.set(host.id, [...(joined.get(host.id) || []), {r, provider: namedSession(s, m.sessionId)?.provider}]);
+      merged.add(m.id);
+    }
+  }
   const questions = new Map(s.thread.filter(m => m.kind === "question").map(m => [m.id,m]));
   const mentions = mentionPattern(s, t);
-  const lastOwnerPost = [...s.thread].reverse().find(m => !m.sessionId && !m.inputTarget && !foldedPost(m))?.id;
+  const lastOwnerPost = [...s.thread].reverse().find(m => !m.sessionId && !m.inputTarget && !foldedPost(m) && !isTurnMarker(m))?.id;
   const unreadMark = newDivider(s, t);
   const inChannel = Boolean(spaceChannelBinding(s.data, t.id));
   const everyone = L(inChannel ? "Everyone in this channel" : "Everyone on task");
   let previous = null;
   // W3 perf: only the newest page of a long conversation is loaded (app.js loadThread).
   const earlier = s.threadMore ? '<div class="thread-earlier">'+btn(L("Load earlier messages"),"thread-earlier",{cls:"button compact",glyph:"clock"})+'</div>' : "";
-  return earlier + rows.map(message => {
+  return earlier + rows.filter(m => !merged.has(m.id)).map(message => {
     const from = namedSession(s, message.sessionId), to = namedSession(s, message.recipientId);
     const request = !message.deleted && requestFromPost(s, message, outcomes);
     // An agent's ask card quotes the owner's message that asked for it (`re` in its tagged line).
@@ -1045,19 +1060,21 @@ export function threadRows(s, t) {
     const fold = !message.deleted && briefFold(message, body);
     // A plain-text option list ("A. … (1) … (2) …, reply with A3 B3"): quick-reply chips.
     const chips = !request && !fold && from ? chipsFor(s.thread, message) : null;
-    const rendered = message.deleted ? {html: tombstone(s), me: false} : request ? {html: requestCard(request, {provider: from?.provider}), me: false}
+    const extra = (joined.get(message.id) || []).map(({r, provider}) => '<div class="rq-merged">'+requestCard(r, {provider})+'</div>').join("");
+    const rendered = message.deleted ? {html: tombstone(s), me: false} : request ? {html: requestCard(request, {provider: from?.provider, extra}), me: false}
       : fold ? fold.render((text) => mentionize(linkifyMessageLinks(inlineMarkdown(text)), mentions))
       : body ? mentionize(linkifyMessageLinks(inlineMarkdown(body)), mentions) : {html: "", me: false};
     const divider = newDay ? `<div class="chat-day" role="separator" aria-label="${esc(dayLabel(message.createdAt))}"><span>${esc(dayLabel(message.createdAt))}</span></div>` : "";
-    return divider + fresh + `<article class="message chat-message${continued ? " is-continued" : ""}${from || message.sessionId ? "" : " is-human"}" data-kind="${esc(message.kind)}"${rendered.me && from ? ' data-mentions-me="true"' : ""}${waiting ? ' data-waiting="true"' : ""} data-message="${esc(message.id)}" tabindex="-1">
+    const turnHtml = pickChip(s, t, message) + ownerLine(s, t, message) + hopNotice(message);
+    return divider + fresh + heldWrap(`<article class="message chat-message${continued ? " is-continued" : ""}${from || message.sessionId ? "" : " is-human"}" data-kind="${esc(message.kind)}"${rendered.me && from ? ' data-mentions-me="true"' : ""}${waiting ? ' data-waiting="true"' : ""} data-message="${esc(message.id)}" tabindex="-1">
       <div class="chat-gutter">${continued ? `<time class="chat-hover-time" title="${esc(stamp)}">${esc(time(message.createdAt))}</time>` : chatAvatar(from, message, s.settings?.userName)}</div>
       <div class="chat-main">
         ${quote}<div class="message-meta chat-head"${continued ? " hidden" : ""}><strong>${esc(message.author)}</strong>${from ? `<span class="chat-app">${esc(from.provider)}</span>` : message.sessionId ? '<span class="chat-app is-deleted" title="This session was deleted">' + esc(L("Deleted")) + '</span>' : ""}${from?.roomPeer ? `<span class="chat-device" title="${esc(roomDeviceLabel(from.roomPeer))}">${esc(from.roomPeer.device)}</span>` : ""}
           <time title="${esc(stamp)}">${esc(time(message.createdAt))}</time>${plain || (message.kind === "question" && !asksQuestion(message)) ? "" : outcomeBadge(message.kind)}${directed ? `<span class="to-name">${icon("arrow",12)}${esc(audience)}</span>` : ""}</div>
-        ${pinnedLine(s, message)}${rendered.html}${chips ? chipsHtml(message, chips, from?.name || message.author) : ""}${attachmentsHtml(message, t.id)}${request ? "" : locatedFilesHtml(message, t.id)}${editedMark(s, message)}${message.deleted || request ? "" : fileChips(message, body)}${handoffRecord(message)}${message.id === lastOwnerPost ? deliveryLine(s, t, message) : ""}
+        ${pinnedLine(s, message)}${rendered.html}${chips ? chipsHtml(message, chips, from?.name || message.author) : ""}${attachmentsHtml(message, t.id)}${request ? "" : locatedFilesHtml(message, t.id)}${editedMark(s, message)}${message.deleted || request ? "" : fileChips(message, body)}${handoffRecord(message)}${message.id === lastOwnerPost ? deliveryLine(s, t, message) : ""}${turnHtml}
         ${actions ? `<div class="thread-actions">${actions}</div>` : ""}
       </div>
-      <div class="chat-tools" role="toolbar" aria-label="Message actions">${body && !message.deleted ? btn("", "read-post", {id:message.id, cls:"icon-button read-message", glyph:"open", title:L("Read message"), attrs:'aria-label="'+L("Read message")+'"'}) : ""}${messageTools(s, message)}</div></article>`;
+      <div class="chat-tools" role="toolbar" aria-label="Message actions">${body && !message.deleted ? btn("", "read-post", {id:message.id, cls:"icon-button read-message", glyph:"open", title:L("Read message"), attrs:'aria-label="'+L("Read message")+'"'}) : ""}${messageTools(s, message)}</div></article>`, message, from?.name || message.author);
   }).join("");
 }
 export function startupError(error) {

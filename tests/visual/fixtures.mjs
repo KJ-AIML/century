@@ -284,7 +284,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, ask = false, imgMode = '', setup = false }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, ask = false, turns = false, imgMode = '', setup = false }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -441,6 +441,34 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       SNAP.prompts = [...(SNAP.prompts || []),
         { id: 'p5', sessionId: 's2', runId: 'r1', taskId: 't1', messageId: 'ak1', source: 'ask', spec: ASK, status: 'pending', agent: 'Molt', provider: 'Claude', workspaceId: 'ws1', createdAt: ${NOW} - 60000 }];
     }
+    // Turn-taking (ui/turns.js): a post nobody took (the chip), a post routed to Molt that it
+    // is handling with Jackal's reply held, an agent chain stopped by the hop limit, and Jackal's
+    // question inside Molt's open card (one question per thread).
+    const TURNS_MODE = ${JSON.stringify(Boolean(turns))};
+    const TURN_Q = (re, joins) => ({ kind: 'question', ask: true, title: 'Target', detail: '', options: [], text: true, re, ...(joins ? { joins } : {}), questions: [
+      { question: 'Which platform first?', header: 'Platform', multiSelect: false, options: [{ label: 'macOS', description: '' }, { label: 'Windows', description: '' }], recommended: 'macOS' }] });
+    if (TURNS_MODE) {
+      DETAIL.channelManage = 1;
+      DETAIL.channelTurns = 1;
+      DETAIL.channels[0].turns = { mode: 'routed', pipeline: [], hops: 6 };
+      const turn = (root, extra) => ({ rootId: root, owner: null, leaseUntil: 0, handling: false, held: [], picked: null, pickedEveryone: false, ...extra });
+      THREADS.t1.push(
+        { id: 'tk1', seq: 30, taskId: 't1', author: 'You', sessionId: null, recipientId: null, replyTo: null, kind: 'question', body: 'Can someone look at the sidebar spacing on Windows?', createdAt: ${NOW} - 90000,
+          route: { v: 1, to: [], by: 'ask' }, turn: turn('tk1') },
+        { id: 'tk2', seq: 31, taskId: 't1', author: 'You', sessionId: null, recipientId: null, replyTo: null, kind: 'question', body: 'Write the release notes for 0.9 in docs/releases.md', createdAt: ${NOW} - 80000,
+          route: { v: 1, to: ['s2'], by: 'rule' }, turn: turn('tk2', { owner: 's2', handling: true, leaseUntil: ${NOW} + 480000, held: ['tk4'] }) },
+        { id: 'tk3', seq: 32, taskId: 't1', author: 'Molt', sessionId: 's2', recipientId: null, replyTo: 'tk2', kind: 'reply', body: 'On it: drafting from the merged PRs.', createdAt: ${NOW} - 75000 },
+        { id: 'tk4', seq: 33, taskId: 't1', author: 'Jackal', sessionId: 's1', recipientId: null, replyTo: 'tk2', kind: 'reply', body: 'I can write them too if you want.', createdAt: ${NOW} - 70000, held: true },
+        { id: 'tk5', seq: 34, taskId: 't1', author: 'Molt', sessionId: 's2', recipientId: null, replyTo: null, kind: 'note', body: 'Molt needs your answer: Target\\n' + tagged('century-request:', { id: 'p7', agent: 'Molt', ...TURN_Q('tk2') }), createdAt: ${NOW} - 65000 },
+        { id: 'tk6', seq: 35, taskId: 't1', author: 'Jackal', sessionId: 's1', recipientId: null, replyTo: null, kind: 'note', body: 'Jackal needs your answer: Target\\n' + tagged('century-request:', { id: 'p8', agent: 'Jackal', ...TURN_Q('tk2', 'tk5') }), createdAt: ${NOW} - 64000 },
+        { id: 'tk7', seq: 36, taskId: 't1', author: 'Jackal', sessionId: 's1', recipientId: null, replyTo: null, kind: 'question', body: '@Molt over to you for the Windows half.', createdAt: ${NOW} - 30000,
+          route: { v: 1, to: [], by: 'hops', hop: 7, limit: 6, wanted: ['s2'] } });
+      SNAP.prompts = [...(SNAP.prompts || []),
+        { id: 'p7', sessionId: 's2', runId: 'r1', taskId: 't1', messageId: 'tk5', source: 'ask', spec: TURN_Q('tk2'), status: 'pending', agent: 'Molt', provider: 'Claude', workspaceId: 'ws1', createdAt: ${NOW} - 65000 },
+        { id: 'p8', sessionId: 's1', runId: 'r2', taskId: 't1', messageId: 'tk6', source: 'ask', spec: TURN_Q('tk2', 'tk5'), status: 'pending', agent: 'Jackal', provider: 'Codex', workspaceId: 'ws1', createdAt: ${NOW} - 64000 }];
+    }
+    const turnRow = (id) => THREADS.t1.find((m) => m.id === id);
+    let TURN_ROUTER = { enabled: false, secretKey: '', model: '', threshold: 0.7 };
     const answerPrompt = (p) => {
       const row = (SNAP.prompts || []).find((x) => x.id === p.id);
       if (!row || row.status !== 'pending') return Promise.reject('This request is closed: it was answered in the terminal or the agent moved on.');
@@ -547,6 +575,12 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       // R11 setup step 3: four tools ready, gh missing.
       'desktop.spaceCheckTools': () => ({ tools: [{ name: 'git', ok: true, version: 'git version 2.47.1' }, { name: 'node', ok: true, version: 'v22.11.0' }, { name: 'cargo', ok: true, version: 'cargo 1.83.0' }, { name: 'wrangler', ok: true, version: 'wrangler 3.95.0' }, { name: 'gh', ok: false, version: 'Not found on PATH' }] }),
       'task.thread': (p) => THREADS[p?.taskId] || [],
+      'turn.assign': (p) => { const r = turnRow(p.messageId); r.turn = { ...r.turn, picked: p.everyone ? [] : p.to, pickedEveryone: Boolean(p.everyone), owner: p.everyone ? null : p.to[0], handling: !p.everyone, leaseUntil: Date.now() + 600000 }; return { id: 'tm' + Date.now(), turnMarker: { v: 1, id: p.messageId } }; },
+      'turn.owner': (p) => { const r = turnRow(p.messageId); r.turn = { ...r.turn, owner: p.sessionId, handling: true, leaseUntil: Date.now() + 600000 }; return { id: 'to' + Date.now(), turnMarker: { v: 1, id: p.messageId, owner: p.sessionId } }; },
+      'turn.settings.get': () => ({ ...(DETAIL.channels[0].turns || { mode: 'routed', pipeline: [], hops: 6 }), shared: Boolean(DETAIL.channelTurns), default: !DETAIL.channels[0].turns }),
+      'desktop.spaceChannelTurns': (p) => { const ch = DETAIL.channels.find((c) => c.id === p.channelId); if (ch) ch.turns = p.turns; return { turns: p.turns, shared: Boolean(DETAIL.channelTurns) }; },
+      'turn.router.get': (p) => ({ ...TURN_ROUTER, spaceId: p.spaceId }),
+      'turn.router.set': (p) => { TURN_ROUTER = { enabled: Boolean(p.enabled), secretKey: p.secretKey || '', model: p.model || '', threshold: p.threshold ?? 0.7 }; return { ...TURN_ROUTER, spaceId: p.spaceId }; },
       // Chat attachments (ui/chat-images.js). Names with "slow" never finish uploading (spinner shot).
       'attachment.add': (p) => {
         const name = p.name || String(p.path || '').split(/[\\\\/]/).pop() || 'file';

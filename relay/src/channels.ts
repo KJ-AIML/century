@@ -85,3 +85,35 @@ export function excerptOf(body: string, max = 200): string {
   const chars = Array.from(line);
   return chars.length <= max ? line : chars.slice(0, max - 1).join("") + "…";
 }
+
+// ---------- turn-taking (docs/team/2026-12-12-loki-turn-taking.md) ----------
+// Who answers an unaddressed post in a chat channel. Stored per channel so every device uses
+// the same mode; the same checks run in src-tauri/src/store/turns.rs (`checked`).
+export const TURN_MODES = ["routed", "mentions", "open", "pipeline"] as const;
+export interface ChannelTurns {
+  mode: (typeof TURN_MODES)[number];
+  pipeline: string[];
+  hops: number;
+}
+const AGENT_ID_RE = /^[A-Za-z0-9-]{1,64}$/;
+
+/** A checked `{mode, pipeline, hops}`, or null when it is not a usable setting. */
+export function channelTurns(raw: unknown): ChannelTurns | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const v = raw as Record<string, unknown>;
+  const mode = TURN_MODES.find((m) => m === v.mode);
+  if (!mode) return null;
+  const list = v.pipeline === undefined ? [] : v.pipeline;
+  if (!Array.isArray(list) || list.length > 8 || !list.every((id) => typeof id === "string" && AGENT_ID_RE.test(id))) return null;
+  const pipeline = [...new Set(list as string[])];
+  if (mode === "pipeline" && !pipeline.length) return null;
+  const hops = v.hops === undefined ? 6 : v.hops;
+  if (typeof hops !== "number" || !Number.isInteger(hops) || hops < 1 || hops > 20) return null;
+  return { mode, pipeline, hops };
+}
+
+/** The stored column back to JSON (null for a channel that never had one). */
+export function storedTurns(raw: unknown): ChannelTurns | null {
+  if (typeof raw !== "string" || !raw) return null;
+  try { return channelTurns(JSON.parse(raw)); } catch { return null; }
+}

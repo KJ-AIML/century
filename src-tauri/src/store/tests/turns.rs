@@ -1,0 +1,372 @@
+//! Turn-taking in group channels (store/turns.rs). KJ's real use: an unaddressed post woke
+//! every agent in #general; two agents both worked and both sent him a choice card.
+use super::*;
+use crate::store::turns::{pick, score, thread_states, Card, Pick, Post, LEASE_MS};
+
+fn inbox_ids(store: &Store, session: &str) -> Vec<String> {
+    store
+        .apply("session.inbox", json!({"sessionId": session, "after": 0}))
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| field(m, "id").to_owned())
+        .collect()
+}
+
+struct Room {
+    _dir: TempDir,
+    store: Store,
+    task: String,
+    loki: String,
+    wings: String,
+}
+
+/// #general of Space MIB on this device with Loki and Wings, both on call.
+fn room() -> Room {
+    let (dir, store) = fresh();
+    let ws = workspace(&store, dir.path(), "MIB");
+    let loki = managed(&store, &ws, "Loki")["id"].as_str().unwrap().to_owned();
+    let wings = managed(&store, &ws, "Wings")["id"].as_str().unwrap().to_owned();
+    let task = store
+        .apply("task.create", json!({"workspaceId": ws["id"], "title": "#general · MIB", "participantIds": [loki, wings]}))
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    store.test_execute("INSERT INTO local_space_channels VALUES('mib','general',?1,'room-g','chat')", &[&task]);
+    store.test_execute("UPDATE sessions SET status='ready'", &[]);
+    for agent in [&loki, &wings] {
+        store.test_execute("INSERT INTO team_links(task_id,session_id,host_task,invite_path,start_seq,live_after)
+            VALUES(?1,?2,'room-g','/tmp/invite.json',0,0)", &[&task, agent]);
+    }
+    Room { _dir: dir, store, task, loki, wings }
+}
+
+impl Room {
+    fn say(&self, body: &str) -> Value {
+        self.store.apply("message.post", json!({"taskId": self.task, "kind": "note", "body": body})).unwrap()
+    }
+    fn follow_up(&self, root: &Value, body: &str) -> Value {
+        self.store.apply("message.post", json!({"replyTo": root["id"], "body": body})).unwrap()
+    }
+    fn agent(&self, who: &str, p: Value) -> Value {
+        let mut p = p;
+        p["sessionId"] = json!(who);
+        if p["replyTo"].is_null() {
+            p["taskId"] = json!(self.task);
+        }
+        self.store.apply("message.post", p).unwrap()
+    }
+    fn mode(&self, mode: &str, extra: Value) {
+        let mut p = json!({"taskId": self.task, "mode": mode});
+        for (k, v) in extra.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        self.store.apply("turn.settings.set", p).unwrap();
+    }
+    fn gets(&self, who: &str, post: &Value) -> bool {
+        inbox_ids(&self.store, who).contains(&field(post, "id").to_owned())
+    }
+    fn thread(&self) -> Vec<Value> {
+        self.store.apply("task.thread", json!({"taskId": self.task})).unwrap().as_array().unwrap().clone()
+    }
+    fn row(&self, post: &Value) -> Value {
+        self.thread().into_iter().find(|m| m["id"] == post["id"]).unwrap()
+    }
+    fn profile(&self, who: &str, role: &str) {
+        self.store.apply("agent.profile.set", json!({"sessionId": who, "role": role})).unwrap();
+    }
+}
+
+#[test]
+fn a_space_channel_is_routed_by_default_and_a_plain_card_keeps_the_old_rules() {
+    let r = room();
+    assert_eq!(r.store.apply("turn.settings.get", json!({"taskId": r.task})).unwrap()["mode"], "routed");
+    let (dir, store) = fresh();
+    let ws = workspace(&store, dir.path(), "Plain");
+    let a = managed(&store, &ws, "A");
+    let b = managed(&store, &ws, "B");
+    let card = store.apply("task.create", json!({"workspaceId": ws["id"], "title": "Card", "participantIds": [a["id"], b["id"]]})).unwrap();
+    assert_eq!(store.apply("turn.settings.get", json!({"taskId": card["id"]})).unwrap()["mode"], "legacy");
+    let post = store.apply("message.post", json!({"taskId": card["id"], "kind": "question", "body": "Status?"})).unwrap();
+    assert!(post["route"].is_null(), "no routing line on a plain card");
+    assert!(inbox_ids(&store, field(&a, "id")).contains(&field(&post, "id").to_owned()));
+    assert!(inbox_ids(&store, field(&b, "id")).contains(&field(&post, "id").to_owned()));
+}
+
+#[test]
+fn an_unaddressed_post_with_two_agents_and_no_fit_wakes_nobody_and_asks_who() {
+    let r = room();
+    let post = r.say("Can someone take a look at this?");
+    assert_eq!(post["route"]["by"], "ask");
+    assert_eq!(post["kind"], "question", "a turn an agent can answer in the thread");
+    assert!(!post["body"].as_str().unwrap().contains("century-route"), "people never see the line");
+    assert!(!r.gets(&r.loki, &post) && !r.gets(&r.wings, &post), "never two, not even one");
+    // The chip: Wings takes it.
+    let choice = r.store.apply("turn.assign", json!({"taskId": r.task, "messageId": post["id"], "to": [r.wings]})).unwrap();
+    assert_eq!(choice["turnMarker"]["id"], post["id"]);
+    assert!(r.gets(&r.wings, &post));
+    assert!(!r.gets(&r.loki, &post));
+    assert!(!r.gets(&r.loki, &choice) && !r.gets(&r.wings, &choice), "the choice itself wakes no one");
+    let turn = &r.row(&post)["turn"];
+    assert_eq!(turn["owner"], r.wings.as_str());
+    assert_eq!(turn["picked"], json!([r.wings]));
+    assert_eq!(turn["handling"], true, "Wings is handling this");
+    // "Everyone" on another post: both.
+    let other = r.say("Anyone around?");
+    r.store.apply("turn.assign", json!({"taskId": r.task, "messageId": other["id"], "everyone": true})).unwrap();
+    assert!(r.gets(&r.loki, &other) && r.gets(&r.wings, &other));
+    assert!(r.store.apply("turn.assign", json!({"taskId": r.task, "messageId": other["id"], "to": ["stranger"]})).is_err());
+}
+
+#[test]
+fn the_only_agent_on_call_takes_it() {
+    let r = room();
+    r.store.test_execute("UPDATE sessions SET status='offline' WHERE id=?1", &[&r.loki]);
+    let post = r.say("Can someone take a look at this?");
+    assert_eq!(post["route"], json!({"v": 1, "to": [r.wings], "by": "single"}));
+    assert!(r.gets(&r.wings, &post) && !r.gets(&r.loki, &post));
+}
+
+#[test]
+fn a_post_that_clearly_fits_a_role_goes_to_that_agent_only() {
+    let r = room();
+    r.profile(&r.loki, "Docs writer");
+    r.profile(&r.wings, "Backend tests");
+    let docs = r.say("Please write the README docs for the release");
+    assert_eq!(docs["route"]["to"], json!([r.loki]));
+    assert_eq!(docs["route"]["by"], "rule");
+    assert!(r.gets(&r.loki, &docs) && !r.gets(&r.wings, &docs));
+    let tests = r.say("the backend tests fail on main");
+    assert_eq!(tests["route"]["to"], json!([r.wings]));
+    // A remote agent's card comes from the Space detail the UI passes along.
+    let cards = json!([{"id": r.wings, "role": "Designer", "persona": "Figma, icons and layout"}]);
+    r.profile(&r.wings, "");
+    let icons = r.store.apply("message.post", json!({"taskId": r.task, "body": "new icons for the layout, a designer job", "agentCards": cards})).unwrap();
+    assert_eq!(icons["route"]["to"], json!([r.wings]));
+}
+
+#[test]
+fn a_mention_still_wins() {
+    let r = room();
+    let post = r.say("@Loki please check");
+    assert!(post["route"].is_null());
+    assert!(r.gets(&r.loki, &post) && !r.gets(&r.wings, &post));
+    let all = r.say("@everyone standup");
+    assert!(r.gets(&r.loki, &all) && r.gets(&r.wings, &all));
+}
+
+#[test]
+fn the_thread_owner_gets_the_follow_ups_and_can_be_changed() {
+    let r = room();
+    r.profile(&r.loki, "Docs writer");
+    let root = r.say("write the docs please");
+    r.agent(&r.loki, json!({"replyTo": root["id"], "body": "On it."}));
+    let more = r.follow_up(&root, "Also add a Thai section.");
+    assert_eq!(more["route"], json!({"v": 1, "to": [r.loki], "by": "owner"}));
+    assert!(r.gets(&r.loki, &more) && !r.gets(&r.wings, &more));
+    // An @mention in the thread still wins.
+    let ask = r.follow_up(&root, "@Wings can you review it?");
+    assert!(r.gets(&r.wings, &ask) && !r.gets(&r.loki, &ask));
+    // Owner: Loki ▾ → Wings.
+    r.store.apply("turn.owner", json!({"taskId": r.task, "messageId": root["id"], "sessionId": r.wings})).unwrap();
+    assert!(r.gets(&r.wings, &root), "the new owner gets the thread's question");
+    assert_eq!(r.row(&root)["turn"]["owner"], r.wings.as_str());
+    let next = r.follow_up(&root, "Ship it.");
+    assert!(r.gets(&r.wings, &next) && !r.gets(&r.loki, &next));
+}
+
+#[test]
+fn open_floor_reaches_everyone_the_first_reply_owns_and_others_are_held() {
+    let r = room();
+    r.mode("open", json!({}));
+    let root = r.say("Who can fix the build?");
+    assert!(r.gets(&r.loki, &root) && r.gets(&r.wings, &root));
+    let first = r.agent(&r.wings, json!({"replyTo": root["id"], "body": "Taking it."}));
+    let late = r.agent(&r.loki, json!({"replyTo": root["id"], "body": "I can too."}));
+    let rows = r.thread();
+    let turn = &rows.iter().find(|m| m["id"] == root["id"]).unwrap()["turn"];
+    assert_eq!(turn["owner"], r.wings.as_str());
+    assert_eq!(turn["held"], json!([late["id"]]));
+    assert!(rows.iter().find(|m| m["id"] == late["id"]).unwrap()["held"] == true);
+    assert!(rows.iter().find(|m| m["id"] == first["id"]).unwrap()["held"].is_null());
+    // During the lease the follow-up goes to the holder; after it, to everyone again.
+    let during = r.follow_up(&root, "Use the release branch.");
+    assert!(r.gets(&r.wings, &during) && !r.gets(&r.loki, &during));
+    r.store.test_execute("UPDATE messages SET created_at=created_at-?1 WHERE task_id=?2", &[&(LEASE_MS + 1000).to_string(), &r.task]);
+    let after = r.follow_up(&root, "Anyone still on this?");
+    assert!(r.gets(&r.wings, &after) && r.gets(&r.loki, &after));
+}
+
+#[test]
+fn mentions_only_wakes_nobody_for_an_unaddressed_post() {
+    let r = room();
+    r.mode("mentions", json!({}));
+    let post = r.say("Thoughts on the plan?");
+    assert_eq!(post["route"]["by"], "mentions");
+    assert!(!r.gets(&r.loki, &post) && !r.gets(&r.wings, &post));
+    let named = r.say("@Wings thoughts?");
+    assert!(r.gets(&r.wings, &named) && !r.gets(&r.loki, &named));
+}
+
+#[test]
+fn a_pipeline_hands_each_result_to_the_next_agent() {
+    let r = room();
+    assert!(r.store.apply("turn.settings.set", json!({"taskId": r.task, "mode": "pipeline"})).is_err(), "needs a first step");
+    r.mode("pipeline", json!({"pipeline": [r.loki, r.wings]}));
+    let post = r.say("Plan and build the export button");
+    assert_eq!(post["route"], json!({"v": 1, "to": [r.loki], "by": "pipeline", "hop": 0}));
+    assert!(r.gets(&r.loki, &post) && !r.gets(&r.wings, &post));
+    let plan = r.agent(&r.loki, json!({"kind": "result", "body": "Plan: one button, one test."}));
+    assert_eq!(plan["route"]["to"], json!([r.wings]));
+    assert!(r.gets(&r.wings, &plan));
+    let built = r.agent(&r.wings, json!({"kind": "result", "body": "Built."}));
+    assert!(built["route"].is_null(), "the last step hands to no one");
+    assert!(!r.gets(&r.loki, &built));
+    let note = r.agent(&r.loki, json!({"kind": "note", "body": "fyi"}));
+    assert!(!r.gets(&r.wings, &note), "only a result moves the pipeline");
+}
+
+#[test]
+fn agent_handoffs_stop_after_the_hop_limit() {
+    let r = room();
+    r.mode("routed", json!({"hops": 2}));
+    let start = r.say("@Loki ask Wings, then go back and forth");
+    assert!(r.gets(&r.loki, &start));
+    let one = r.agent(&r.loki, json!({"kind": "question", "body": "@Wings over to you"}));
+    assert_eq!(one["route"]["hop"], 1);
+    assert!(r.gets(&r.wings, &one));
+    let two = r.agent(&r.wings, json!({"kind": "question", "body": "@Loki back to you"}));
+    assert_eq!(two["route"]["hop"], 2);
+    assert!(r.gets(&r.loki, &two));
+    let three = r.agent(&r.loki, json!({"kind": "question", "body": "@Wings again"}));
+    assert_eq!(three["route"]["by"], "hops");
+    assert_eq!(three["route"]["wanted"], json!([r.wings]));
+    assert!(!r.gets(&r.wings, &three), "stopped with a notice");
+    // A person's post starts a fresh chain.
+    let again = r.say("@Loki one more round");
+    assert!(r.gets(&r.loki, &again));
+    let four = r.agent(&r.loki, json!({"kind": "question", "body": "@Wings last one"}));
+    assert_eq!(four["route"]["hop"], 1);
+}
+
+/// The PC side: Wings runs here, Loki on the Mac. The Mac decided each post's route; the PC
+/// obeys it, and applies the Mac's chip pick.
+#[test]
+fn a_synced_post_follows_the_route_its_device_wrote() {
+    const LOKI: &str = "22222222-2222-4222-8222-222222222222";
+    let (dir, store) = fresh();
+    let ws = workspace(&store, dir.path(), "MIB");
+    let wings = managed(&store, &ws, "Wings");
+    let card = store.apply("task.create", json!({"workspaceId": ws["id"], "title": "#general · MIB", "participantIds": [wings["id"]]})).unwrap();
+    store.test_execute("INSERT INTO local_space_channels VALUES('mib','general',?1,'room-1','chat')", &[field(&card, "id")]);
+    store.db.lock().unwrap().execute(
+        "INSERT INTO team_links(task_id,session_id,host_task,invite_path,start_seq,live_after) VALUES(?1,?2,'room-1','/tmp/invite.json',0,0)",
+        params![field(&card, "id"), field(&wings, "id")],
+    ).unwrap();
+    let ids = ["31111111-1111-4111-8111-111111111111", "32222222-2222-4222-8222-222222222222",
+        "33333333-3333-4333-8333-333333333333", "34444444-4444-4444-8444-444444444444"];
+    let post = |seq: i64, id: &str, body: String| json!({"id": id, "seq": seq, "taskId": "room-1", "author": "You · Mac",
+        "sessionId": null, "recipientId": null, "replyTo": null, "kind": "question", "body": body, "createdAt": seq});
+    let route = |to: Value, by: &str| format!("\ncentury-route: {}", json!({"v": 1, "to": to, "by": by}));
+    let page = json!({"taskId": "room-1", "more": false, "acked": [],
+        "members": [
+            {"id": wings["id"], "name": "Wings", "provider": "Codex", "status": "ready", "device": "PC", "platform": "win32", "online": 1},
+            {"id": LOKI, "name": "Loki", "provider": "Claude", "status": "ready", "device": "Mac", "platform": "darwin", "online": 1}],
+        "messages": [
+            post(1, ids[0], format!("write the docs{}", route(json!([LOKI]), "rule"))),
+            post(2, ids[1], format!("Anyone?{}", route(json!([]), "ask"))),
+            post(3, ids[2], format!("Asked Wings to take this.\ncentury-turn: {}", json!({"v": 1, "id": ids[1], "to": [wings["id"]], "everyone": false}))),
+            post(4, ids[3], format!("tests fail{}", route(json!([wings["id"]]), "rule"))),
+        ]});
+    store.team("team-import", &json!({"taskId": card["id"], "sessionId": wings["id"], "page": page})).unwrap();
+    assert_eq!(inbox_ids(&store, field(&wings, "id")), vec![ids[1].to_owned(), ids[3].to_owned()]);
+    let thread = store.apply("task.thread", json!({"taskId": card["id"]})).unwrap();
+    let rows = thread.as_array().unwrap();
+    assert_eq!(rows[0]["body"], "write the docs");
+    assert_eq!(rows[0]["turn"]["owner"], LOKI);
+    assert_eq!(rows[1]["turn"]["picked"], json!([wings["id"]]));
+    assert_eq!(rows[2]["turnMarker"]["id"], ids[1]);
+}
+
+#[test]
+fn a_second_agents_question_joins_the_open_card_and_the_same_agent_cannot_ask_twice() {
+    let r = room();
+    r.mode("open", json!({}));
+    let root = r.say("Make the guide; ask me what you need");
+    let spec = json!({"questions": [{"question": "Which language?", "header": "Language", "options": ["English", "Thai"]}]});
+    let ask = |who: &str| r.store.apply("prompt.open", json!({"sessionId": who, "source": "ask", "spec": spec, "taskId": r.task, "replyTo": root["id"]}));
+    let first = ask(&r.loki).unwrap();
+    assert!(first["spec"]["joins"].is_null());
+    let second = ask(&r.wings).unwrap();
+    assert_eq!(second["spec"]["joins"], first["messageId"], "one card: Wings's question is a section of Loki's");
+    let again = ask(&r.loki).unwrap_err();
+    assert!(again.starts_with("Already asked: card"), "{again}");
+    // Both answers still route to each asker.
+    r.store.apply("prompt.answer", json!({"id": first["id"], "selected": {"Which language?": ["Thai"]}})).unwrap();
+    r.store.apply("prompt.answer", json!({"id": second["id"], "selected": {"Which language?": ["English"]}})).unwrap();
+    for (row, who) in [(&first, &r.loki), (&second, &r.wings)] {
+        let answered = r.store.apply("prompt.poll", json!({"id": row["id"]})).unwrap();
+        assert_eq!(answered["status"], "answered", "{who}");
+    }
+    // Answered: a new question may open a card again.
+    assert!(ask(&r.loki).unwrap()["spec"]["joins"].is_null());
+}
+
+#[test]
+fn channel_settings_check_their_values_and_take_the_relays_copy() {
+    let r = room();
+    for bad in [json!({"mode": "chaos"}), json!({"mode": "routed", "hops": 0}), json!({"mode": "pipeline", "pipeline": ["a/b"]})] {
+        let mut p = bad.clone();
+        p["taskId"] = json!(r.task);
+        assert!(r.store.apply("turn.settings.set", p).is_err(), "{bad}");
+    }
+    let n = r.store.apply("turn.import", json!({"spaceId": "mib", "channels": [
+        {"id": "general", "turns": {"mode": "mentions", "pipeline": [], "hops": 4}},
+        {"id": "unknown", "turns": {"mode": "open"}},
+        {"id": "general-old-relay"}]})).unwrap();
+    assert_eq!(n["updated"], 1);
+    let s = r.store.apply("turn.settings.get", json!({"taskId": r.task})).unwrap();
+    assert_eq!((s["mode"].as_str(), s["hops"].as_i64(), s["shared"].as_bool()), (Some("mentions"), Some(4), Some(true)));
+    assert_eq!(r.store.apply("turn.import", json!({"spaceId": "mib", "channels": [{"id": "general", "turns": {"mode": "mentions", "hops": 4}}]})).unwrap()["updated"], 0);
+}
+
+#[test]
+fn the_router_scores_names_roles_and_words_and_never_guesses_a_tie() {
+    let card = |id: &str, name: &str, role: &str, persona: &str| Card {
+        id: id.into(), name: name.into(), role: role.into(), persona: persona.into(), on_call: true, ..Default::default()
+    };
+    let docs = card("d", "Loki", "Docs writer", "Writes guides and READMEs");
+    let infra = card("i", "Wings", "Infrastructure", "Deploys, CI pipelines and servers");
+    assert!(score("write the README docs", &docs) >= 3);
+    assert_eq!(score("hello there", &docs), 0);
+    assert!(score("Loki, can you look?", &docs) >= 4, "a plain name counts");
+    assert_eq!(pick("write the README docs", &[docs.clone(), infra.clone()]), Pick::One("d".into(), "rule"));
+    assert_eq!(pick("the CI deploy pipeline is red on the servers", &[docs.clone(), infra.clone()]), Pick::One("i".into(), "rule"));
+    assert_eq!(pick("docs about the deploy pipelines on servers", &[docs.clone(), infra.clone()]), Pick::Ask, "a tie asks");
+    assert_eq!(pick("anything", &[docs.clone()]), Pick::One("d".into(), "single"));
+    let mut away = infra.clone();
+    away.on_call = false;
+    assert_eq!(pick("anything", &[docs, away]), Pick::One("d".into(), "single"));
+}
+
+#[test]
+fn the_lease_holds_other_agents_replies_for_ten_minutes_after_the_owners_last_activity() {
+    let p = |id: &str, session: Option<&str>, reply: Option<&str>, at: i64| Post {
+        id: id.into(), session: session.map(Into::into), reply_to: reply.map(Into::into), at, route: None, turn: None,
+    };
+    let posts = vec![
+        p("root", None, None, 0),
+        p("a1", Some("loki"), Some("root"), 1_000),
+        p("w1", Some("wings"), Some("root"), 2_000),
+        p("w2", Some("wings"), Some("root"), 1_000 + LEASE_MS + 1),
+        p("q", None, Some("root"), 1_000 + LEASE_MS + 2),
+    ];
+    let t = &thread_states(&posts)["root"];
+    assert_eq!(t.owner.as_deref(), Some("loki"));
+    assert_eq!(t.held, vec!["w1".to_owned()], "w2 came after the lease ran out");
+    assert_eq!(t.lease_until, 1_000 + LEASE_MS);
+    assert!(t.waiting_on_owner);
+    assert!(!t.handling(1_000 + LEASE_MS + 3), "an expired lease is not handling");
+}

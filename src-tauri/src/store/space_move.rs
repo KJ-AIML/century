@@ -80,11 +80,11 @@ pub(super) fn move_thread(db: &Connection, p: &Value) -> Result<Value> {
     let to_name = channel_name(db, &to_task)?;
     let original = message_link(space, &from_channel, message);
     let body = copy_body(db, &from_name, &original, &shown)?;
-    let copy = super::post_message(db, &json!({"taskId": to_task, "kind": "note", "author": "You", "body": body}))?;
+    let copy = super::post_message(db, &json!({"taskId": to_task, "kind": "note", "author": "You", "body": body, "route": false}))?;
     let copy_link = message_link(space, to_channel, field(&copy, "id"));
     let note = super::post_message(
         db,
-        &json!({"taskId": from_task, "kind": "note", "author": "You",
+        &json!({"taskId": from_task, "kind": "note", "author": "You", "route": false,
             "body": format!("Moved to {to_name}: {copy_link}\nOriginal thread: {original}")}),
     )?;
     Ok(json!({

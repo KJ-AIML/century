@@ -17,6 +17,7 @@ pub mod prompts;
 pub mod runtime;
 pub mod store;
 mod terminal;
+mod turn_router;
 mod voice;
 
 use controller::Controller;
@@ -81,6 +82,13 @@ fn route(team: &Arc<team::Team>, core: &Controller, op: &str, payload: Value) ->
     if op.starts_with("desktop.space") {
         return spaces::dispatch_space(team, op, &payload);
     }
+    // The optional AI router (turn_router.rs): asked only when a Space turned it on and the
+    // rules could not place a person's unaddressed post.
+    let payload = if op == "message.post" {
+        turn_router::with_hint(team.store(), &turn_router::BridgeModel(team), payload)
+    } else {
+        payload
+    };
     if op == "task.participate" && payload["joined"] == false {
         if let (Some(task_id), Some(session_id)) =
             (payload["taskId"].as_str(), payload["sessionId"].as_str())

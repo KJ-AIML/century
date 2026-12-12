@@ -44,6 +44,7 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
             crate::space_work::dispatch(team, op, p)
         }
         "desktop.spaceChannelUpdate"
+        | "desktop.spaceChannelTurns"
         | "desktop.spaceChannelDelete"
         | "desktop.spaceChannelOrder"
         | "desktop.spaceMessageMeta"
@@ -155,6 +156,10 @@ fn space_detail(team: &Team, p: &Value) -> Result<Value, String> {
     remote["localChannels"] = local["channels"].clone();
     remote["secretKeys"] = local["secretKeys"].clone();
     crate::space_channels::reconcile_titles(team, space_id, &remote);
+    // Turn-taking: each joined chat channel takes the mode the relay stores for it.
+    if remote["channelTurns"] == 1 {
+        let _ = team.store().apply("turn.import", json!({"spaceId": space_id, "channels": remote["channels"]}));
+    }
     // ⌘K search: keep what this device last saw of the Space (issues, files, channels, cards).
     if let Err(error) = team.store().cache_space_for_search(space_id, &remote) {
         eprintln!("Search cache for Space {space_id}: {error}");

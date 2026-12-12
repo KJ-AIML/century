@@ -77,6 +77,12 @@ export const STARTS = [
   // quick-reply chips under a plain-text option list; files an agent's post names by path.
   { name: "ask-card", opts: { ...space("c-general"), prompts: true, ask: true }, steps: [wait('#thread .rq[data-request="p5"] form.rq-ask'), click('#thread .rq[data-request="p5"] input[name="q0"][value="Thai"]')], regions: ['#thread .rq[data-request="p5"]'] },
   { name: "ask-chips", opts: { ...space("c-general"), prompts: true, ask: true }, steps: [wait('#thread [data-option-chips][data-message="ak2"]')], regions: ['#thread [data-option-chips]'] },
+  // Turn-taking: the "Who should take this?" chip, Owner: Molt ▾ and its menu, a held reply,
+  // the channel's Who answers form and the Space's routing assistant.
+  { name: "turns-thread", opts: { ...space("c-general"), prompts: true, turns: true }, steps: [wait('#thread .turn-chip [data-act="turn-pick"]')], regions: ['#thread .turn-chip', '#thread .turn-line', '#thread .turn-held'] },
+  { name: "turns-owner-menu", opts: { ...space("c-general"), prompts: true, turns: true }, steps: [wait('#thread .turn-owner-menu'), click('#thread [data-message="tk2"] .turn-owner-menu > summary'), wait('#thread .turn-owner-menu[open]')], regions: ['#thread .turn-owner-list'] },
+  { name: "turns-settings", opts: { ...space("c-general"), prompts: true, turns: true }, steps: [wait("#sheet[open] .conv-head"), click('#sheet [data-act="chan-settings"]'), wait('#modal[open] form[data-form="space-ch-turns"]')], regions: ['#modal form[data-form="space-ch-turns"]'] },
+  { name: "turns-router", opts: { ...space("c-board"), turns: true }, steps: [click('#space-rail .sb-head-actions [data-act="space-settings"]'), wait('#page form[data-form="sa-turn-router"]')], regions: ['#page form[data-form="sa-turn-router"]'] },
   { name: "located-files", opts: { ...space("c-general"), prompts: true, ask: true }, steps: [wait('#thread [data-message="ak3"] .lf .lf-file')], regions: ['#thread .lf'] },
   // Blind user 3 #2: an agent's chip in #general opens its profile in the Space; its buttons.
   { name: "space-agent-dialog", opts: space("c-general"), steps: [wait('#sheet[open] .conv-roster [data-act="session"]'), click('#sheet .conv-roster [data-act="session"]'), wait('#modal[open] [data-dialog="space-admin-agent"]')], regions: ['#modal [data-dialog="space-admin-agent"]'] },
@@ -212,6 +218,8 @@ export const DESTINATIONS = [
   // Quick replies pick in place and post the code in the same conversation; a named file opens in
   // its app or Finder (the window stays).
   { when: (d) => ["oc-pick", "oc-send", "oc-suggested", "lf-open", "lf-reveal"].includes(d.act), expect: () => ({ staysPlace: true, exists: "#sheet[open] .conv-head" }) },
+  // Turn-taking: picking who takes a post or a new owner stays in the conversation.
+  { when: (d) => ["turn-pick", "turn-owner"].includes(d.act), expect: () => ({ staysPlace: true, exists: "#sheet[open] .conv-head" }) },
   // ---- palette rows
   { when: (d) => d.act === "palette-go", expect: (d) => paletteDest(d) },
   { when: (d) => ["palette-scope", "palette-recent", "palette-clear-recent"].includes(d.act), expect: () => ({ stays: true }) },

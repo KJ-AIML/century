@@ -78,18 +78,22 @@ pub(super) fn audience(db: &Connection, message: &Value) -> Result<Audience> {
     if let Some(to) = message["recipientId"].as_str() {
         return Ok(Audience::Only(vec![to.to_owned()]));
     }
+    // Turn-taking (store/turns.rs): the posting device decided once and wrote it in the post;
+    // a later choice about another post wakes no one itself.
+    let body = message["body"].as_str().unwrap_or("");
+    if super::turns::turn_of(body).is_some() {
+        return Ok(Audience::Nobody);
+    }
+    if let Some(route) = super::turns::route_of(body) {
+        let to: Vec<String> = route["to"].as_array().into_iter().flatten()
+            .filter_map(|v| v.as_str().map(str::to_owned)).collect();
+        return Ok(if to.is_empty() { Audience::Nobody } else { Audience::Only(to) });
+    }
     if field(message, "kind") == "reply" {
         return Ok(Audience::Nobody);
     }
-    let task = by_id(db, TASKS, field(message, "taskId"))?;
-    let mut stmt = db.prepare_cached(
-        "SELECT id,name FROM sessions WHERE workspace_id=?1 AND name<>''
-         AND id NOT IN (SELECT session_id FROM deleted_sessions)",
-    )?;
-    let roster = stmt
-        .query_map([field(&task, "workspaceId")], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let named = mentioned(message["body"].as_str().unwrap_or(""), &roster);
+    let roster = roster(db, field(message, "taskId"))?;
+    let named = mentioned(body, &roster);
     if named.everyone {
         return Ok(Audience::Everyone);
     }
@@ -97,6 +101,19 @@ pub(super) fn audience(db: &Connection, message: &Value) -> Result<Audience> {
         return Ok(Audience::Only(named.ids));
     }
     Ok(if message["sessionId"].is_string() { Audience::Nobody } else { Audience::Everyone })
+}
+
+/// Everyone who can be @mentioned on a card: the named sessions of its workspace.
+pub(super) fn roster(db: &Connection, task: &str) -> Result<Vec<(String, String)>> {
+    let task = by_id(db, TASKS, task)?;
+    let mut stmt = db.prepare_cached(
+        "SELECT id,name FROM sessions WHERE workspace_id=?1 AND name<>''
+         AND id NOT IN (SELECT session_id FROM deleted_sessions)",
+    )?;
+    let roster = stmt
+        .query_map([field(&task, "workspaceId")], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(roster)
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -197,6 +214,7 @@ pub(super) fn inbox(db: &Connection, p: &Value) -> Result<Value> {
     );
     let mut rows = query(db, MESSAGES, &clause, params![session, after.unwrap_or(0)])?;
     super::agent_activity::mark_handled(db, session, &mut rows)?;
+    super::turns::annotate(&mut rows);
     Ok(Value::Array(rows))
 }
 
@@ -214,6 +232,9 @@ pub(super) fn claim(db: &Connection) -> Result<Value> {
     let Some(mut record) = rows.pop() else {
         return Ok(Value::Null);
     };
+    if let Some(body) = record["body"].as_str().map(str::to_owned) {
+        record["body"] = Value::String(super::turns::strip(&body).to_owned());
+    }
     let claim_id = new_id();
     db.execute(
         "UPDATE board_deliveries SET state='claimed',claim_id=?3
