@@ -1,7 +1,8 @@
 use super::*;
 
 pub(super) const THREAD_MESSAGES: &str = "SELECT m.id,m.seq,m.reply_to AS replyTo,m.task_id AS taskId,m.author,m.session_id AS sessionId,
-    m.recipient_id AS recipientId,m.kind,m.body,m.created_at AS createdAt,h.id AS handoffId,
+    m.recipient_id AS recipientId,m.kind,m.body,m.created_at AS createdAt,
+    coalesce(m.attachments,'[]') AS attachments,h.id AS handoffId,
     h.delivery AS handoffDelivery,h.context AS handoffContext,
     i.id AS inputId,i.target AS inputTarget,i.answer_id AS inputAnswerId,
     (SELECT count(*) FROM board_deliveries d WHERE d.message_id=m.id AND d.state IN ('queued','claimed')) AS queuedCount,

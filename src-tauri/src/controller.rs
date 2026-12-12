@@ -405,7 +405,7 @@ impl Controller {
             "task.archive" => self.store.apply(op, pick(&p, &["taskId", "archived"]))?,
             "task.delete" => self.store.apply(op, pick(&p, &["taskId"]))?,
             "message.post" => {
-                let mut post = pick(&p, &["taskId", "body", "kind", "recipientId", "replyTo"]);
+                let mut post = pick(&p, &["taskId", "body", "kind", "recipientId", "replyTo", "attachments"]);
                 post["author"] = json!("You");
                 self.store.apply(op, post)?
             }

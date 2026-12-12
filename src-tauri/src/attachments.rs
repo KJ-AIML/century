@@ -1,0 +1,486 @@
+//! Chat attachments on the desktop: `attachment.add` / `attachment.get` / `attachment.open` /
+//! `attachment.reveal`, and what `century-board` prints for them.
+//!
+//! A card linked to a relay room (a Space channel, or a Cloud Relay group) uploads each file to
+//! the room (`POST /r/<room>/v1/files`, team-bridge `file-upload`) and other devices download
+//! it on demand (`file-get`). A Local card keeps its files on this device only. Either way the
+//! bytes are cached under `<app data>/attachments/<room or card>/<id>.<ext>` (0600), named from
+//! the ID and a safe extension only (store/attachments.rs).
+
+use crate::store::attachments::{
+    cache_ext, clean_name, detect, is_image, magic_matches, public, valid_id, MAX_FILE_BYTES,
+};
+use crate::team::Team;
+use base64::{engine::general_purpose::STANDARD, Engine};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use uuid::Uuid;
+
+/// `dataUrl` (inline preview) only for images up to this size.
+const DATA_URL_LIMIT: u64 = 8 * 1024 * 1024;
+
+fn cache_root(team: &Team) -> PathBuf {
+    team.db_path()
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+        .join("attachments")
+}
+
+/// `<root>/<key>/`, created private. `key` is a room or card ID (never a file name).
+fn cache_dir(team: &Team, key: &str) -> Result<PathBuf, String> {
+    if key.is_empty() || key.len() > 160 || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err("Invalid attachment folder.".into());
+    }
+    let root = cache_root(team);
+    let dir = root.join(key);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not prepare the attachment cache: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700));
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    }
+    Ok(dir)
+}
+
+fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path).map_err(|e| format!("Could not cache the file: {e}"))?;
+    file.write_all(bytes).map_err(|e| format!("Could not cache the file: {e}"))
+}
+
+/// The relay link (team binding) of a card: its room ID and invitation, if it has one.
+fn room_link(team: &Team, task: &str) -> Result<Option<(String, Value)>, String> {
+    let links = team.store().team("team-bindings", &json!({}))?;
+    for link in links.as_array().into_iter().flatten() {
+        if link["taskId"] == task {
+            if let (Some(room), Some(path)) = (link["hostTask"].as_str(), link["path"].as_str()) {
+                if let Ok(invite) = crate::team::read_invite(Path::new(path)) {
+                    return Ok(Some((room.to_owned(), invite)));
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
+fn read_source(p: &Value) -> Result<(Vec<u8>, String), String> {
+    let given_name = p["name"].as_str().filter(|s| !s.trim().is_empty());
+    if let Some(path) = p["path"].as_str().filter(|s| !s.trim().is_empty()) {
+        let path = Path::new(path);
+        if !path.is_absolute() {
+            return Err("Choose a file by its full path.".into());
+        }
+        let meta = std::fs::metadata(path).map_err(|e| format!("Could not read the file: {e}"))?;
+        if !meta.is_file() {
+            return Err("Choose a file, not a folder.".into());
+        }
+        if meta.len() > MAX_FILE_BYTES {
+            return Err("Files are 25 MB at most.".into());
+        }
+        let mut bytes = Vec::with_capacity(meta.len() as usize);
+        std::fs::File::open(path)
+            .and_then(|f| f.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes))
+            .map_err(|e| format!("Could not read the file: {e}"))?;
+        let name = given_name
+            .map(str::to_owned)
+            .or_else(|| path.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| "file".into());
+        return Ok((bytes, name));
+    }
+    let data = p["dataBase64"].as_str().ok_or("Choose a file to attach.")?;
+    // `data:image/png;base64,....` or the bare base64 text.
+    let data = data.split_once("base64,").map(|(_, b)| b).unwrap_or(data);
+    if data.len() as u64 > MAX_FILE_BYTES / 3 * 4 + 8 {
+        return Err("Files are 25 MB at most.".into());
+    }
+    let bytes = STANDARD
+        .decode(data.trim())
+        .map_err(|_| "The file data is not valid base64.".to_owned())?;
+    Ok((bytes, given_name.unwrap_or("file").to_owned()))
+}
+
+/// `attachment.add { taskId, path? | dataBase64?, name?, mime? }` -> the attachment object.
+pub(crate) fn add(team: &Team, p: &Value) -> Result<Value, String> {
+    let task = p["taskId"].as_str().filter(|s| !s.is_empty()).ok_or("Missing taskId.")?;
+    team.store().apply("task.get", json!({"taskId": task}))?;
+    let (bytes, raw_name) = read_source(p)?;
+    if bytes.is_empty() {
+        return Err("The file is empty.".into());
+    }
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err("Files are 25 MB at most.".into());
+    }
+    let name = clean_name(&raw_name);
+    let mime = detect(&bytes, &name, p["mime"].as_str());
+    let (w, h) = if is_image(&mime) {
+        let size = imagesize::blob_size(&bytes).map_err(|_| "This image could not be read.".to_owned())?;
+        (Some(size.width as i64), Some(size.height as i64))
+    } else {
+        (None, None)
+    };
+    let sha = format!("{:x}", Sha256::digest(&bytes));
+    let link = room_link(team, task)?;
+    let room = link.as_ref().map(|(room, _)| room.clone());
+    // The same bytes on this card again: one file.
+    let found = team.store().team("attachment-find", &json!({"taskId": task, "sha256": sha, "roomId": room}))?;
+    if !found.is_null() {
+        let mut out = public(&found);
+        out["name"] = json!(name);
+        return Ok(out);
+    }
+    let key = room.clone().unwrap_or_else(|| task.to_owned());
+    let dir = cache_dir(team, &key)?;
+    let ext = cache_ext(&mime, &name);
+    let id = if let Some((_, invite)) = &link {
+        let staging = dir.join(format!(".upload-{}", Uuid::new_v4()));
+        write_private(&staging, &bytes)?;
+        let sent = team.file_bridge(
+            "file-upload",
+            &json!({"invite": invite, "file": staging, "mime": mime, "name": name}),
+        );
+        let uploaded = match sent {
+            Ok(v) => v,
+            Err(err) => {
+                let _ = std::fs::remove_file(&staging);
+                return Err(err);
+            }
+        };
+        let id = uploaded["id"].as_str().filter(|id| valid_id(id)).map(str::to_owned);
+        let Some(id) = id else {
+            let _ = std::fs::remove_file(&staging);
+            return Err("The Cloud Relay did not return a file ID.".into());
+        };
+        let target = dir.join(format!("{id}.{ext}"));
+        if target.exists() {
+            let _ = std::fs::remove_file(&staging);
+        } else if std::fs::rename(&staging, &target).is_err() {
+            let _ = std::fs::remove_file(&staging);
+        }
+        id
+    } else {
+        let id = Uuid::new_v4().to_string();
+        write_private(&dir.join(format!("{id}.{ext}")), &bytes)?;
+        id
+    };
+    team.store().team(
+        "attachment-save",
+        &json!({"taskId": task, "id": id, "name": name, "mime": mime, "size": bytes.len(),
+            "w": w, "h": h, "sha256": sha, "roomId": room}),
+    )
+}
+
+/// The cached file of one attachment (downloaded from the room when missing).
+fn ensure_cached(team: &Team, task: &str, id: &str) -> Result<(Value, PathBuf), String> {
+    if !valid_id(id) {
+        return Err("Invalid attachment ID.".into());
+    }
+    let row = team.store().team("attachment-row", &json!({"taskId": task, "id": id}))?;
+    let mime = row["mime"].as_str().unwrap_or("application/octet-stream").to_owned();
+    let name = row["name"].as_str().unwrap_or("file").to_owned();
+    let room = row["roomId"].as_str().map(str::to_owned);
+    let dir = cache_dir(team, room.as_deref().unwrap_or(task))?;
+    let path = dir.join(format!("{id}.{}", cache_ext(&mime, &name)));
+    if path.is_file() {
+        return Ok((row, path));
+    }
+    let Some(room) = room else {
+        return Err("This file is no longer on this device.".into());
+    };
+    let (linked_room, invite) = room_link(team, task)?
+        .ok_or("This card is no longer linked to its channel, so the file cannot be downloaded.")?;
+    if linked_room != room {
+        return Err("This file belongs to another room.".into());
+    }
+    let staging = dir.join(format!(".download-{}", Uuid::new_v4()));
+    let fetched = team.file_bridge("file-get", &json!({"invite": invite, "id": id, "dest": staging}));
+    let checked = fetched.and_then(|_| {
+        let bytes = std::fs::read(&staging).map_err(|e| e.to_string())?;
+        if bytes.len() as u64 > MAX_FILE_BYTES || Some(bytes.len() as i64) != row["size"].as_i64() {
+            return Err("The downloaded file does not match its message.".to_owned());
+        }
+        if !magic_matches(&mime, &bytes) {
+            return Err("The downloaded file does not match its type.".to_owned());
+        }
+        Ok(())
+    });
+    if let Err(err) = checked {
+        let _ = std::fs::remove_file(&staging);
+        return Err(err);
+    }
+    if std::fs::rename(&staging, &path).is_err() {
+        let _ = std::fs::remove_file(&staging);
+        if !path.is_file() {
+            return Err("Could not cache the file.".into());
+        }
+    }
+    Ok((row, path))
+}
+
+fn described(row: &Value, path: &Path) -> Value {
+    let mut out = public(row);
+    out["path"] = json!(path);
+    if is_image(row["mime"].as_str().unwrap_or("")) && out.get("w").is_none() {
+        if let Ok(size) = imagesize::size(path) {
+            out["w"] = json!(size.width);
+            out["h"] = json!(size.height);
+        }
+    }
+    out
+}
+
+/// `attachment.get { taskId, id, dataUrl? }` -> `{ id, kind, name, mime, size, w?, h?, path, dataUrl? }`.
+pub(crate) fn get(team: &Team, p: &Value) -> Result<Value, String> {
+    let task = p["taskId"].as_str().filter(|s| !s.is_empty()).ok_or("Missing taskId.")?;
+    let id = p["id"].as_str().ok_or("Missing id.")?;
+    let (row, path) = ensure_cached(team, task, id)?;
+    let mut out = described(&row, &path);
+    let mime = row["mime"].as_str().unwrap_or("");
+    if p["dataUrl"] == true && is_image(mime) && row["size"].as_u64().is_some_and(|n| n <= DATA_URL_LIMIT) {
+        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+        out["dataUrl"] = json!(format!("data:{mime};base64,{}", STANDARD.encode(bytes)));
+    }
+    Ok(out)
+}
+
+/// `attachment.open` (default app) and `attachment.reveal` (Finder / Explorer).
+pub(crate) fn open_or_reveal(team: &Team, p: &Value, reveal: bool, launch: bool) -> Result<Value, String> {
+    let task = p["taskId"].as_str().filter(|s| !s.is_empty()).ok_or("Missing taskId.")?;
+    let id = p["id"].as_str().ok_or("Missing id.")?;
+    let (row, path) = ensure_cached(team, task, id)?;
+    if launch {
+        if reveal {
+            crate::store::attachments::reveal(&path)?;
+        } else {
+            open_default(&path)?;
+        }
+    }
+    let mut out = described(&row, &path);
+    out[if reveal { "revealed" } else { "opened" }] = json!(launch);
+    Ok(out)
+}
+
+fn open_default(path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let mut command = std::process::Command::new("/usr/bin/open");
+    #[cfg(windows)]
+    let mut command = std::process::Command::new("explorer.exe");
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    let mut command = std::process::Command::new("xdg-open");
+    command
+        .arg(path)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Could not open the file: {e}"))
+}
+
+/// One line an agent reads for an attachment: `[image: PATH (name, WxH)]` or
+/// `[file: PATH (name, size)]`, downloading on demand.
+fn line(team: &Team, task: &str, attachment: &Value) -> (String, Option<PathBuf>) {
+    let id = attachment["id"].as_str().unwrap_or("");
+    let kind = attachment["kind"].as_str().unwrap_or("file");
+    let name = attachment["name"].as_str().unwrap_or("file");
+    match ensure_cached(team, task, id) {
+        Ok((row, path)) => {
+            let info = described(&row, &path);
+            let detail = if kind == "image" {
+                match (info["w"].as_i64(), info["h"].as_i64()) {
+                    (Some(w), Some(h)) => format!("{name}, {w}x{h}"),
+                    _ => name.to_owned(),
+                }
+            } else {
+                format!("{name}, {}", human_size(info["size"].as_u64().unwrap_or(0)))
+            };
+            (format!("[{kind}: {} ({detail})]", path.display()), Some(path))
+        }
+        Err(err) => (format!("[{kind} unavailable: {name} ({err})]"), None),
+    }
+}
+
+fn human_size(n: u64) -> String {
+    if n >= 1024 * 1024 {
+        format!("{:.1} MB", n as f64 / (1024.0 * 1024.0))
+    } else if n >= 1024 {
+        format!("{:.1} KB", n as f64 / 1024.0)
+    } else {
+        format!("{n} B")
+    }
+}
+
+/// Adds `path` to each attachment and a `files` list of `[image: ...]` / `[file: ...]` lines
+/// to each message row that has attachments (century-board thread / inbox / wait).
+pub(crate) fn annotate(team: &Team, rows: &mut Value) {
+    for row in rows.as_array_mut().into_iter().flatten() {
+        let Some(task) = row["taskId"].as_str().map(str::to_owned) else { continue };
+        let Some(list) = row["attachments"].as_array_mut().filter(|l| !l.is_empty()) else { continue };
+        let mut lines = Vec::new();
+        for attachment in list.iter_mut() {
+            let (text, path) = line(team, &task, attachment);
+            if let Some(path) = path {
+                attachment["path"] = json!(path);
+            }
+            lines.push(json!(text));
+        }
+        row["files"] = json!(lines);
+    }
+}
+
+fn cli_team(db: &Path) -> Result<Team, String> {
+    let store = crate::store::Store::open(db)?;
+    Ok(Team::detached(store, db.to_path_buf()))
+}
+
+/// century-board `--image` / `--file`: adds each file to the card, returns the attachment IDs.
+pub fn cli_attach(db: &Path, task: &str, paths: &[String]) -> Result<Vec<Value>, String> {
+    let team = cli_team(db)?;
+    paths
+        .iter()
+        .map(|path| {
+            let absolute = std::path::absolute(path).map_err(|e| format!("{path}: {e}"))?;
+            add(&team, &json!({"taskId": task, "path": absolute}))
+                .map(|a| json!({"id": a["id"], "name": a["name"]}))
+                .map_err(|e| format!("{path}: {e}"))
+        })
+        .collect()
+}
+
+/// century-board thread / inbox / wait: see `annotate`.
+pub fn cli_annotate(db: &Path, rows: &mut Value) {
+    if let Ok(team) = cli_team(db) {
+        annotate(&team, rows);
+    }
+}
+
+/// century-board context: the files of the card's latest posts, one line each.
+pub fn cli_context_lines(db: &Path, task: &str) -> Result<Vec<String>, String> {
+    let team = cli_team(db)?;
+    let rows = team.store().apply("task.thread", json!({"taskId": task, "limit": 200}))?;
+    let mut out = Vec::new();
+    for row in rows.as_array().into_iter().flatten().rev() {
+        for attachment in row["attachments"].as_array().into_iter().flatten() {
+            if out.len() >= 16 {
+                break;
+            }
+            let (text, _) = line(&team, task, attachment);
+            out.push(format!("- {}: {text}", row["author"].as_str().unwrap_or("Someone")));
+        }
+    }
+    out.reverse();
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A 2x3 PNG header (enough for the dimension reader and the magic check).
+    fn png() -> Vec<u8> {
+        let mut b = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13];
+        b.extend_from_slice(b"IHDR");
+        b.extend_from_slice(&2u32.to_be_bytes());
+        b.extend_from_slice(&3u32.to_be_bytes());
+        b.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
+        b
+    }
+
+    fn local_card(dir: &Path) -> (Team, String) {
+        let db = dir.join("data").join("century.sqlite3");
+        let store = crate::store::Store::open(&db).unwrap();
+        std::fs::create_dir_all(dir.join("ws")).unwrap();
+        let ws = store.apply("workspace.create", json!({"name":"Local","path":dir.join("ws")})).unwrap();
+        let card = store.apply("task.create", json!({"workspaceId":ws["id"],"title":"Local card"})).unwrap();
+        (Team::detached(store, db), card["id"].as_str().unwrap().to_owned())
+    }
+
+    #[test]
+    fn a_local_card_keeps_its_files_on_this_device_in_a_private_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let (team, task) = local_card(dir.path());
+        let src = dir.path().join("shot.png");
+        std::fs::write(&src, png()).unwrap();
+        let added = add(&team, &json!({"taskId": task, "path": src})).unwrap();
+        assert_eq!(added["kind"], "image");
+        assert_eq!(added["name"], "shot.png");
+        assert_eq!(added["mime"], "image/png");
+        assert_eq!((added["w"].as_i64(), added["h"].as_i64()), (Some(2), Some(3)));
+        let id = added["id"].as_str().unwrap();
+        // The same bytes again (from base64, another name): the same file.
+        let again = add(&team, &json!({"taskId": task, "dataBase64": format!("data:image/png;base64,{}", STANDARD.encode(png())), "name": "copy.png"})).unwrap();
+        assert_eq!(again["id"], id);
+        assert_eq!(again["name"], "copy.png");
+
+        let got = get(&team, &json!({"taskId": task, "id": id, "dataUrl": true})).unwrap();
+        let path = PathBuf::from(got["path"].as_str().unwrap());
+        assert_eq!(path, dir.path().join("data").join("attachments").join(&task).join(format!("{id}.png")));
+        assert_eq!(std::fs::read(&path).unwrap(), png());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        assert!(got["dataUrl"].as_str().unwrap().starts_with("data:image/png;base64,iVBORw0KGgo"));
+        // Headless open / reveal return the cached path without launching anything.
+        let opened = open_or_reveal(&team, &json!({"taskId": task, "id": id}), false, false).unwrap();
+        assert_eq!(opened["path"], got["path"]);
+        assert_eq!(opened["opened"], false);
+
+        // A post with the image; century-board shows a readable path.
+        let post = team.store().apply("message.post", json!({"taskId": task, "body": "look", "attachments": [id]})).unwrap();
+        let mut rows = json!([post]);
+        annotate(&team, &mut rows);
+        assert_eq!(rows[0]["files"][0], json!(format!("[image: {} (shot.png, 2x3)]", path.display())));
+        assert_eq!(rows[0]["attachments"][0]["path"], json!(path));
+    }
+
+    #[test]
+    fn any_file_type_is_attached_safely_and_caps_hold() {
+        let dir = tempfile::tempdir().unwrap();
+        let (team, task) = local_card(dir.path());
+        let md = dir.path().join("notes.md");
+        std::fs::write(&md, "# Notes\n").unwrap();
+        let note = add(&team, &json!({"taskId": task, "path": md})).unwrap();
+        assert_eq!((note["kind"].as_str(), note["mime"].as_str()), (Some("file"), Some("text/markdown")));
+        assert!(note.get("w").is_none());
+        // SVG and HTML are never images or pages: bytes, cached as .bin.
+        let svg = dir.path().join("logo.svg");
+        std::fs::write(&svg, "<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>").unwrap();
+        let logo = add(&team, &json!({"taskId": task, "path": svg, "mime": "image/svg+xml"})).unwrap();
+        assert_eq!((logo["kind"].as_str(), logo["mime"].as_str()), (Some("file"), Some("application/octet-stream")));
+        let cached = get(&team, &json!({"taskId": task, "id": logo["id"]})).unwrap();
+        assert!(cached["path"].as_str().unwrap().ends_with(".bin"));
+        assert!(cached.get("dataUrl").is_none());
+        // A name with a path loses it; the cache path comes from the ID only.
+        let evil = add(&team, &json!({"taskId": task, "dataBase64": STANDARD.encode(b"hello"), "name": "../../../etc/passwd.txt"})).unwrap();
+        assert_eq!(evil["name"], "passwd.txt");
+        let cached = get(&team, &json!({"taskId": task, "id": evil["id"]})).unwrap();
+        assert!(cached["path"].as_str().unwrap().starts_with(dir.path().join("data").join("attachments").to_str().unwrap()));
+        let mut rows = json!([team.store().apply("message.post", json!({"taskId": task, "body": "", "attachments": [note["id"]]})).unwrap()]);
+        annotate(&team, &mut rows);
+        assert!(rows[0]["files"][0].as_str().unwrap().starts_with("[file: "), "{rows}");
+        assert!(rows[0]["files"][0].as_str().unwrap().ends_with("(notes.md, 8 B)]"), "{rows}");
+
+        // Caps and bad input.
+        let big = dir.path().join("big.bin");
+        std::fs::File::create(&big).unwrap().set_len(MAX_FILE_BYTES + 1).unwrap();
+        assert!(add(&team, &json!({"taskId": task, "path": big})).unwrap_err().contains("25 MB"));
+        let empty = dir.path().join("empty.txt");
+        std::fs::write(&empty, "").unwrap();
+        assert!(add(&team, &json!({"taskId": task, "path": empty})).is_err());
+        assert!(add(&team, &json!({"taskId": task, "path": "relative.png"})).is_err());
+        let broken = dir.path().join("broken.png");
+        std::fs::write(&broken, &png()[..10]).unwrap();
+        assert!(add(&team, &json!({"taskId": task, "path": broken})).unwrap_err().contains("could not be read"));
+        assert!(get(&team, &json!({"taskId": task, "id": "../x"})).is_err());
+        assert!(get(&team, &json!({"taskId": task, "id": "11111111-1111-4111-8111-111111111111"})).is_err());
+    }
+}

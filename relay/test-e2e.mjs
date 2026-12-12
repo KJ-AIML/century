@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -313,6 +314,96 @@ async function main() {
     assert.equal(arrivedReply.sessionId, win.sessionId);
     assert.equal(arrivedReply.recipientId, mac.sessionId);
     assert.equal(arrivedReply.body, answerText);
+
+    // 7b. Chat attachments: room files (upload, get, caps, wrong type / magic, dedupe, auth),
+    // then a post with an image synced from Mac to Windows, readable on Windows' disk.
+    function fileReq(method, path, { token, body, headers = {} } = {}) {
+      return new Promise((resolveReq, reject) => {
+        const req = https.request(`${roomUrl}${path}`, {
+          method, ca: caPem,
+          headers: { ...headers, ...(token ? { authorization: "Bearer " + token } : {}),
+            ...(body ? { "content-length": body.length } : {}) },
+        }, (res) => {
+          const chunks = [];
+          res.on("data", (d) => chunks.push(d));
+          res.on("end", () => {
+            const raw = Buffer.concat(chunks);
+            let json = null;
+            try { json = JSON.parse(raw.toString("utf8")); } catch {}
+            resolveReq({ status: res.statusCode, headers: res.headers, raw, json });
+          });
+        });
+        req.on("error", reject);
+        req.end(body);
+      });
+    }
+    const pngBytes = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]), Buffer.from("IHDR"),
+      Buffer.from([0, 0, 0, 4, 0, 0, 0, 5, 8, 6, 0, 0, 0, 0, 0, 0, 0]), Buffer.from(randomUUID()),
+    ]);
+    const macToken = macPeer.invite.token;
+    const winToken = winPeer.invite.token;
+    const up = (token, body, type, name) =>
+      fileReq("POST", "/v1/files", { token, body, headers: { "content-type": type, "x-file-name": encodeURIComponent(name) } });
+    const health = await (await fetch(`http://127.0.0.1:${devPort}/health`)).json();
+    assert.equal(health.files, 1, "/health advertises files");
+    const shot = await up(macToken, pngBytes, "image/png", "../../ภาพ shot.png");
+    assert.equal(shot.status, 200, shot.raw.toString());
+    assert.match(shot.json.id, /^[0-9a-f-]{36}$/);
+    assert.equal(shot.json.kind, "image");
+    assert.equal(shot.json.name, "ภาพ shot.png", "no path in the name");
+    assert.equal(shot.json.mime, "image/png");
+    assert.equal(shot.json.size, pngBytes.length);
+    assert.match(shot.json.sha256, /^[0-9a-f]{64}$/);
+    const dedupe = await up(winToken, pngBytes, "image/png", "copy.png");
+    assert.equal(dedupe.json.id, shot.json.id, "the same bytes in a room are one file");
+    const got = await fileReq("GET", `/v1/files/${shot.json.id}`, { token: winToken });
+    assert.equal(got.status, 200);
+    assert.ok(got.raw.equals(pngBytes));
+    assert.equal(got.headers["content-type"], "image/png");
+    assert.equal(got.headers["cache-control"], "private, max-age=31536000, immutable");
+    assert.equal(got.headers["x-content-type-options"], "nosniff");
+    const pdf = await up(macToken, Buffer.from("%PDF-1.4\n" + randomUUID()), "application/pdf", "spec.pdf");
+    assert.equal(pdf.json.kind, "file");
+    const pdfGot = await fileReq("GET", `/v1/files/${pdf.json.id}`, { token: macToken });
+    assert.match(pdfGot.headers["content-disposition"], /^attachment;/);
+    assert.equal((await up(macToken, Buffer.from("<svg/>"), "image/svg+xml", "x.svg")).status, 415);
+    assert.equal((await up(macToken, Buffer.from("<html>"), "text/html", "x.html")).status, 415);
+    assert.equal((await up(macToken, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]), "image/png", "x.png")).status, 415, "magic bytes must match");
+    assert.equal((await up(macToken, Buffer.from("not a pdf"), "application/pdf", "x.pdf")).status, 415);
+    assert.equal((await up(macToken, Buffer.alloc(25 * 1024 * 1024 + 1, 1), "application/octet-stream", "big.bin")).status, 413);
+    assert.equal((await up(undefined, pngBytes, "image/png", "x.png")).status, 403);
+    assert.equal((await up("a".repeat(64), pngBytes, "image/png", "x.png")).status, 403);
+    assert.equal((await fileReq("GET", `/v1/files/${shot.json.id}`, { token: "b".repeat(64) })).status, 403);
+    assert.equal((await fileReq("GET", `/v1/files/${randomUUID()}`, { token: macToken })).status, 404);
+    assert.equal((await fileReq("GET", `/v1/files/..%2F..%2Fx`, { token: macToken })).status, 400);
+
+    // An agent on the Mac posts with --file; the Windows board gets the post and reads the file.
+    const shotPath = join(work, "shot.png");
+    writeFileSync(shotPath, pngBytes);
+    const viaBridge = await bridge.run({ op: "file-upload", binding: { invite: macPeer.invite, file: shotPath, mime: "image/png", name: "shot.png" } });
+    assert.equal(viaBridge.id, shot.json.id);
+    // The CLI reaches the relay through this process's TLS proxy: run it without blocking.
+    const boardAsync = async (db, args, session) => {
+      const env = { ...process.env, CENTURY_BOARD_DB: db };
+      if (session) env.CENTURY_SESSION_ID = session;
+      const { stdout } = await promisify(execFile)(bin, args, { env, timeout: 30_000, encoding: "utf8" });
+      return JSON.parse(stdout);
+    };
+    const withImage = await boardAsync(macDb, ["post", mac.taskId, "--body", "Screenshot of the build", "--file", shotPath], mac.sessionId);
+    assert.equal(withImage.attachments.length, 1);
+    assert.equal(withImage.attachments[0].id, shot.json.id, "the room deduplicated it");
+    assert.equal(withImage.attachments[0].w, 4);
+    await syncPeer(macDb, macPeer, mac.taskId, mac.sessionId);
+    await syncPeer(winDb, winPeer, win.taskId, win.sessionId);
+    const winRow = (await boardAsync(winDb, ["thread", win.taskId])).find((m) => m.id === withImage.id);
+    assert.ok(winRow, "Windows received the post with the image");
+    assert.deepEqual(winRow.attachments.map(({ path, ...a }) => a), withImage.attachments.map(({ path, ...a }) => a));
+    const line = winRow.files[0];
+    assert.match(line, /^\[image: .+ \(shot\.png, 4x5\)\]$/);
+    const localPath = line.slice("[image: ".length, line.lastIndexOf(" ("));
+    assert.ok(readFileSync(localPath).equals(pngBytes), "the Windows copy has the same bytes");
+    assert.ok(localPath.startsWith(join(work)), "cached next to the Windows board");
 
     // 8. Mint an extra invite using adminToken.
     const extra = await bridge.run({
@@ -1091,7 +1182,7 @@ async function main() {
     // Other Spaces are untouched.
     assert.equal((await readSpace()).space.id, spaceId);
 
-    console.log("PASS Cloudflare Workers + Durable Objects (CenturyRoom + SpaceHub) E2E sync, spaces, channels, files, issues, board, members, member removal, channel management & revocation, Space edit & delete");
+    console.log("PASS Cloudflare Workers + Durable Objects (CenturyRoom + SpaceHub) E2E sync, chat files, spaces, channels, files, issues, board, members, member removal, channel management & revocation, Space edit & delete");
   } catch (err) {
     console.error("Wrangler logs:\n" + wranglerLogs);
     throw err;

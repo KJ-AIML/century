@@ -7,6 +7,7 @@ import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 
 import { join } from "node:path";
 import { sleep, targetDir, waitFor } from "./lib.mjs";
 import { channelFlows } from "./channel-flows.mjs";
+import { attachmentFlows } from "./attachment-flows.mjs";
 
 // W3 perf: cross-device latency bounds for a chat post (sync engine cadence, space_sync.rs).
 const HOT_MS = 92_000;
@@ -555,6 +556,7 @@ export function flows({ relay, A, B, startExtra }) {
   ].map(([name, run, opts = {}]) => ({ name, run, ...opts, state: s }));
   // W2 channel management, once both devices share #general and A's agent is in #dev.
   const at = steps.findIndex((step) => step.name.startsWith("agent session: B's agent joins #dev"));
-  steps.splice(at + 1, 0, ...channelFlows({ relay, A, B, s }).map((step) => ({ ...step, state: s })));
+  steps.splice(at + 1, 0, ...[...channelFlows({ relay, A, B, s }), ...attachmentFlows({ relay, A, B, s })]
+    .map((step) => ({ ...step, state: s })));
   return steps;
 }
