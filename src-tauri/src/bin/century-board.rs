@@ -594,7 +594,7 @@ fn ask_request(args: &[String], stdin: impl FnOnce() -> Result<String, String>) 
     let session = identity(session.as_deref())?;
     let mut open = json!({"sessionId": session, "source": "ask", "spec": spec, "wait": wait});
     if bound.as_deref() == Some(session.as_str()) {
-        if let Ok(run) = std::env::var("CENTURY_RUN_ID") {
+        if let Some(run) = std::env::var("CENTURY_RUN_ID").ok().filter(|r| !r.trim().is_empty()) {
             open["runId"] = json!(run);
         }
     }
