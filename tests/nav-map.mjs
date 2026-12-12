@@ -65,6 +65,8 @@ export const STARTS = [
   { name: "palette-results", opts: space("c-board"), steps: [click(".topbar .search-trigger"), wait("#modal[open] #search-box"), { type: "caption" }, wait("#results .pal-row")], regions: ["#results"] },
   // Agent profiles: the session card and the profile dialog (role, persona, Tools & MCP).
   { name: "agent-profile", opts: { ...local("overview"), profiles: true }, steps: [click('#nav [data-view="sessions"]'), wait("#page .ap-card"), click('#page .ap-card [data-act="ap-open"]'), wait('#modal[open] [data-dialog="ap-profile"] form')], regions: ['#modal [data-dialog="ap-profile"]'] },
+  // Agent requests: the request card's option buttons in #general (requests.js).
+  { name: "request-card", opts: { ...space("c-general"), prompts: true }, steps: [wait('#thread .rq[data-request="p1"] [data-act="prompt-answer"]')], regions: ['#thread .rq'] },
   { name: "palette-commands", opts: local("overview"), steps: [click(".topbar .search-trigger"), wait("#modal[open] #search-box"), wait("#results .pal-row")], regions: ["#results"] },
 ];
 
@@ -174,6 +176,8 @@ export const DESTINATIONS = [
   // dialog; its Cancel closes it (Move thread is the form's submit).
   { when: (d) => d.act === "chan-msg-move", expect: () => modal('[data-dialog="space-msg-move"]') },
   { when: (d) => d.act === "close-modal" && d.region.includes("space-msg-move"), expect: () => ({ notExists: "#modal[open]", screen: "desk" }) },
+  // Agent requests: answering a request card stays in the conversation (the card shows the outcome).
+  { when: (d) => ["prompt-answer", "prompt-send"].includes(d.act), expect: () => ({ staysPlace: true, exists: "#sheet[open] .conv-head" }) },
   // ---- palette rows
   { when: (d) => d.act === "palette-go", expect: (d) => paletteDest(d) },
   { when: (d) => ["palette-scope", "palette-recent", "palette-clear-recent"].includes(d.act), expect: () => ({ stays: true }) },

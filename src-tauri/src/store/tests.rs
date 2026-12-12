@@ -293,7 +293,9 @@ fn provider_deliveries_wait_for_approvals_and_never_replay_uncertain_claims() {
         .unwrap();
     assert!(!poll(&store).is_null());
     store.apply("startup.reconcile", json!({})).unwrap();
-    assert_eq!(thread()[1]["uncertainCount"], 1);
+    // The approval's request card and its outcome are posts too (agent_prompts).
+    let another = thread().as_array().unwrap().iter().find(|m| m["body"] == "Another question").cloned().unwrap();
+    assert_eq!(another["uncertainCount"], 1);
     assert!(poll(&store).is_null());
 }
 

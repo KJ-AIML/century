@@ -1,0 +1,9 @@
+ Grok wants to run a shell command:
+   rm -rf build/
+
+ Allow this command?
+ > Allow once
+   Allow for this session
+   Deny
+
+ ↑/↓ to select · enter to confirm · esc to cancel

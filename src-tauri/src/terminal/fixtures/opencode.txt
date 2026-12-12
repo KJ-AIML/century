@@ -1,0 +1,4 @@
+┃  △ Permission required
+┃  → Bash: git push origin main
+┃
+┃  Allow once   Allow always   Reject              ← → select  enter confirm

@@ -32,6 +32,7 @@ const HELP: &str = "Century local task board
   century-board task-delete TASK_ID
   century-board team-invite TASK_ID
   century-board team-identity TASK_ID SESSION_ID
+  century-board prompt-hook   (Claude Code PermissionRequest hook; reads the hook JSON on stdin)
 
 Space issues (the Space this session's workspace is set up for, or --space SPACE_ID):
   century-board issues [--all]
@@ -73,6 +74,14 @@ fn execute(args: Vec<String>) -> Result<(), String> {
     let op = args.first().map(String::as_str).unwrap_or("--help");
     if matches!(op, "--help" | "-h" | "help") {
         println!("{HELP}");
+        return Ok(());
+    }
+    if op == "prompt-hook" {
+        // Claude Code's PermissionRequest hook: never fail the agent; with no output the
+        // question simply stays in its terminal.
+        if let Err(message) = prompt_hook() {
+            eprintln!("Century: {message} The question stays in the terminal.");
+        }
         return Ok(());
     }
     let db = database_path()?;
@@ -489,5 +498,51 @@ mod tests {
             store.apply("snapshot", json!({})).unwrap()["inputs"],
             json!([input])
         );
+    }
+}
+
+/// `century-board prompt-hook`: Century sets this as Claude Code's `PermissionRequest` hook
+/// (agent_launch `--settings`). It posts the permission prompt or AskUserQuestion question as
+/// a request in the agent's conversation, waits for an answer from any device, and prints
+/// Claude's decision. Claude keeps its own dialog open meanwhile: an answer in the terminal
+/// stops this hook (the request then reads "Answered in the terminal"). No answer within
+/// `CENTURY_PROMPT_TIMEOUT_SECS` (default 15 minutes) leaves the question to the terminal.
+fn prompt_hook() -> Result<(), String> {
+    let mut input = Vec::new();
+    const MAX: u64 = 4 * 1024 * 1024;
+    io::stdin().take(MAX).read_to_end(&mut input).map_err(|e| e.to_string())?;
+    let hook: Value = serde_json::from_slice(&input).map_err(|_| "The hook input is not JSON.".to_owned())?;
+    let Some(spec) = century_app::prompts::from_claude_hook(&hook) else { return Ok(()) };
+    let env = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
+    let (Some(session), Some(run)) = (env("CENTURY_SESSION_ID"), env("CENTURY_RUN_ID")) else {
+        return Ok(());
+    };
+    let db = database_path()?;
+    if !db.is_file() {
+        return Ok(());
+    }
+    let store = Store::open(&db)?;
+    let opened = store.apply("prompt.open", json!({"sessionId": session, "runId": run, "source": "claude", "spec": spec}))?;
+    let id = opened["id"].as_str().ok_or("No request id.")?.to_owned();
+    let wait = env("CENTURY_PROMPT_TIMEOUT_SECS")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(century_app::prompts::HOOK_WAIT_SECS);
+    let deadline = Instant::now() + Duration::from_secs(wait);
+    loop {
+        std::thread::sleep(Duration::from_millis(300));
+        let polled = store.apply("prompt.poll", json!({"id": id}))?;
+        match polled["status"].as_str() {
+            Some("answered") => {
+                let decision = century_app::prompts::claude_decision(&hook, &polled["answer"]);
+                println!("{decision}");
+                return Ok(());
+            }
+            Some("pending") if Instant::now() < deadline => {}
+            Some("pending") => {
+                store.apply("prompt.close", json!({"id": id, "status": "timeout"}))?;
+                return Ok(());
+            }
+            _ => return Ok(()),
+        }
     }
 }

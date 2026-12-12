@@ -98,6 +98,7 @@ pub(super) fn remove(db: &Connection, p: &Value) -> Result<Value> {
         format!("DELETE FROM board_deliveries WHERE message_id IN {M} OR session_id IN {S}"),
         format!("DELETE FROM team_seen WHERE task_id IN {T} OR message_id IN {M}"),
         format!("UPDATE messages SET reply_to=NULL WHERE reply_to IN {M}"),
+        format!("DELETE FROM agent_prompts WHERE task_id IN {T} OR session_id IN {S}"),
         format!("DELETE FROM messages WHERE task_id IN {T}"),
         format!("DELETE FROM requests WHERE task_id IN {T} OR session_id IN {S}"),
         format!("DELETE FROM logs WHERE session_id IN {S}"),

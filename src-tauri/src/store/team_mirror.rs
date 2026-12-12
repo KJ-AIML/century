@@ -235,7 +235,10 @@ pub(super) fn import(db: &Connection, request: &Value) -> Result<Value> {
             }
             existing
         } else {
-            import_message(db, task, &host_task, &workspace, remote, id)?
+            let saved = import_message(db, task, &host_task, &workspace, remote, id)?;
+            // A person's answer from another device to one of this device's agent requests.
+            super::agent_prompts::on_imported(db, &saved)?;
+            saved
         };
         if seq > live_after {
             deliver_to_local_member(db, &stored, session)?;
@@ -475,6 +478,10 @@ fn import_message(
 }
 
 fn deliver_to_local_member(db: &Connection, message: &Value, session: &str) -> Result<()> {
+    // Request cards, answers and outcomes are for people: they never wake an agent.
+    if super::agent_prompts::is_marker(message["body"].as_str().unwrap_or("")) {
+        return Ok(());
+    }
     if message["sessionId"] == session
         || message["recipientId"]
             .as_str()

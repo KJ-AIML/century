@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 mod agent_activity;
+mod agent_prompts;
 mod agent_autostart;
 mod agent_profiles;
 mod board_order;
@@ -207,6 +208,7 @@ impl Store {
         space_channels::initialize(&tx)?;
         agent_profiles::initialize(&tx)?;
         agent_autostart::initialize(&tx)?;
+        agent_prompts::initialize(&tx)?;
         session_admin::run_space_agents_in_century(&tx)?;
         tx.commit()?;
         db.pragma_update(None, "foreign_keys", true)?;
@@ -241,7 +243,7 @@ impl Store {
             "snapshot" | "workspace.get" | "session.get" | "session.logs" | "session.log"
             | "session.inbox" | "task.get" | "task.thread" | "task.context" | "request.get"
             | "task.members" | "session.tasks" | "insights.read" | "search.query" => TransactionBehavior::Deferred,
-            op if agent_profiles::read_only(op) || agent_autostart::read_only(op) => TransactionBehavior::Deferred,
+            op if agent_profiles::read_only(op) || agent_autostart::read_only(op) || agent_prompts::read_only(op) => TransactionBehavior::Deferred,
             _ => TransactionBehavior::Immediate,
         };
         let mut db = self
@@ -254,6 +256,7 @@ impl Store {
             "session.listen" | "session.listen-end" => agent_activity::listen(&tx, op, p)?,
             op if agent_profiles::is_op(op) => agent_profiles::op(&tx, op, p)?,
             op if agent_autostart::is_op(op) => agent_autostart::op(&tx, op, p)?,
+            op if agent_prompts::is_op(op) => agent_prompts::op(&tx, op, p)?,
             "unread.counts" => read_marks::counts(&tx, p)?,
             "unread.mark" => read_marks::mark(&tx, p)?,
             "insights.read" => insights::read(&tx, p)?,
@@ -522,9 +525,14 @@ fn by_id(db: &Connection, base: &str, id: &str) -> Result<Value> {
 }
 
 fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
+    // Previews never show a request card's tagged line (crate::prompts): only its words.
     let messages =
         "SELECT id,seq,task_id AS taskId,author,session_id AS sessionId,recipient_id AS recipientId,reply_to AS replyTo,
-        kind,substr(body,1,360) AS body,created_at AS createdAt FROM messages";
+        kind,substr(CASE
+            WHEN instr(body,char(10)||'century-request: {')>0 THEN substr(body,1,instr(body,char(10)||'century-request: {')-1)
+            WHEN instr(body,char(10)||'century-answer: {')>0 THEN substr(body,1,instr(body,char(10)||'century-answer: {')-1)
+            WHEN instr(body,char(10)||'century-request-status: {')>0 THEN substr(body,1,instr(body,char(10)||'century-request-status: {')-1)
+            ELSE body END,1,360) AS body,created_at AS createdAt FROM messages";
     let mut data = json!({
         "workspaces": query(db,WORKSPACES,"ORDER BY sample DESC, name COLLATE NOCASE, id",[])?,
         "sessions": query(db,SESSIONS,"ORDER BY updatedAt DESC, id",[])?,
@@ -542,6 +550,7 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
         "messages": query(db,messages,"WHERE seq IN (SELECT seq FROM messages WHERE task_id NOT IN
             (SELECT id FROM tasks WHERE archived_at IS NOT NULL) ORDER BY seq DESC LIMIT 100) ORDER BY seq",[])?,
         "requests": reader::requests(db)?,
+        "prompts": agent_prompts::snapshot(db)?,
     });
     room::add_presence(db, &mut data["sessions"])?;
     agent_activity::annotate(db, &mut data["sessions"])?;
@@ -929,6 +938,7 @@ fn has_open_requests(db: &Connection, id: &str, run: &str) -> Result<bool> {
 
 fn expire_requests(db: &Connection, id: &str, run: &str) -> Result<()> {
     db.execute("UPDATE requests SET status='expired' WHERE session_id=?1 AND run_id=?2 AND status IN ('pending','sending')",params![id,run])?;
+    agent_prompts::expire_run(db, id, run)?;
     Ok(())
 }
 
@@ -987,6 +997,13 @@ fn open_request(db: &Connection, p: &Value) -> Result<Value> {
         "UPDATE sessions SET status='waiting',updated_at=?2 WHERE id=?1",
         params![id, t],
     )?;
+    if session["mode"] == "managed" {
+        // The same request card as every other agent's, in its conversation (agent_prompts).
+        let spec = json!({"kind": "permission", "title": clipped(label, 280), "detail": crate::prompts::redact(detail),
+            "options": [{"id": "allow", "label": "Approve"}, {"id": "deny", "label": "Decline"}], "text": false});
+        agent_prompts::op(db, "prompt.open", &json!({"sessionId": id, "runId": run, "source": "codex",
+            "ref": request_id, "spec": spec, "taskId": task}))?;
+    }
     by_id(db, REQUESTS, &request_id)
 }
 
@@ -1023,6 +1040,7 @@ fn resolve_request(db: &Connection, session: &Value, key: &str) -> Result<()> {
         AND provider_key=?3 AND status IN ('pending','sending')",
         params![id, run, key],
     )?;
+    agent_prompts::settle_codex(db, id, run, key)?;
     if changed > 0 && !has_open_requests(db, id, run)? {
         db.execute(
             "UPDATE sessions SET status='working',updated_at=?2 WHERE id=?1 AND status='waiting'",

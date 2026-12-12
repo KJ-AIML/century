@@ -254,7 +254,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -353,6 +353,31 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     const AUTOSTART_MODE = ${JSON.stringify(Boolean(autostart))};
     const AUTOSTART_REASON = 'Not restarted when Century opened: Codex stopped right after it started. Gave up after 3 tries. Check that Codex is installed and signed in, then press Restart run.';
     if (AUTOSTART_MODE) SNAP.autostart = { id: 'resume-1', state: 'done', restarted: [{ id: 's1', name: 'Jackal' }, { id: 's2', name: 'Molt' }], failed: [{ id: 's9', name: 'Flaky', reason: AUTOSTART_REASON }] };
+    // Agent requests (requests.js): Molt (Claude) asks to push, Jackal's menu was answered from
+    // another device; prompt.answer records the answer and posts the outcome like the backend.
+    const PROMPT_MODE = ${JSON.stringify(Boolean(prompts))};
+    const tagged = (prefix, value) => prefix + ' ' + JSON.stringify({ v: 1, ...value });
+    const PERMISSION = { kind: 'permission', title: 'Allow Bash command?', detail: 'git push origin main\\nPush the release branch', options: [{ id: 'allow', label: 'Allow once' }, { id: 'always', label: 'Always allow', scope: 'Bash(git push:*)' }, { id: 'deny', label: 'Deny', reason: true }], questions: [], text: false };
+    const MENU = { kind: 'choice', title: 'Where should this build go?', detail: '$ ./deploy.sh', options: [{ id: '0', label: 'staging' }, { id: '1', label: 'production' }, { id: '2', label: 'cancel' }], questions: [], text: false };
+    if (PROMPT_MODE) {
+      THREADS.t1.push(
+        { id: 'rq0', seq: 7, taskId: 't1', author: 'Jackal', sessionId: 's1', recipientId: null, replyTo: null, kind: 'note', body: 'Jackal needs your answer: ' + MENU.title + '\\n' + tagged('century-request:', { id: 'p0', agent: 'Jackal', ...MENU }), createdAt: ${NOW} - 90000 },
+        { id: 'rq0s', seq: 8, taskId: 't1', author: 'Jackal', sessionId: 's1', recipientId: null, replyTo: null, kind: 'note', body: 'Answered: staging · by You on KJ-WIN\\n' + tagged('century-request-status:', { id: 'p0', status: 'answered', label: 'staging', by: 'You', device: 'KJ-WIN', at: ${NOW} - 80000 }), createdAt: ${NOW} - 80000 },
+        { id: 'rq1', seq: 9, taskId: 't1', author: 'Molt', sessionId: 's2', recipientId: null, replyTo: null, kind: 'note', body: 'Molt needs your answer: ' + PERMISSION.title + '\\n' + tagged('century-request:', { id: 'p1', agent: 'Molt', ...PERMISSION }), createdAt: ${NOW} - 30000 });
+      SNAP.prompts = [
+        { id: 'p0', sessionId: 's1', runId: 'r1', taskId: 't1', messageId: 'rq0', source: 'pty', spec: MENU, status: 'answered', answerLabel: 'staging', answeredBy: 'You', answeredDevice: 'KJ-WIN', answeredAt: ${NOW} - 80000, agent: 'Jackal', provider: 'Codex', workspaceId: 'ws1', createdAt: ${NOW} - 90000 },
+        { id: 'p1', sessionId: 's2', runId: 'r1', taskId: 't1', messageId: 'rq1', source: 'claude', spec: PERMISSION, status: 'pending', agent: 'Molt', provider: 'Claude', workspaceId: 'ws1', createdAt: ${NOW} - 30000 },
+      ];
+    }
+    const answerPrompt = (p) => {
+      const row = (SNAP.prompts || []).find((x) => x.id === p.id);
+      if (!row || row.status !== 'pending') return Promise.reject('This request is closed: it was answered in the terminal or the agent moved on.');
+      const option = row.spec.options.find((o) => o.id === p.choice);
+      const label = option ? option.label + (p.text ? ': ' + p.text : '') : (p.text || Object.values(p.answers || {}).join(' · '));
+      Object.assign(row, { status: 'answered', answerLabel: label, answeredBy: 'You', answeredDevice: 'KJ-MBP', answeredAt: Date.now() });
+      THREADS[row.taskId].push({ id: 'st-' + row.id, seq: 99, taskId: row.taskId, author: row.agent, sessionId: row.sessionId, recipientId: null, replyTo: null, kind: 'note', body: 'Answered: ' + label + '\\n' + tagged('century-request-status:', { id: row.id, status: 'answered', label, by: 'You', device: 'KJ-MBP', at: Date.now() }), createdAt: Date.now() });
+      return row;
+    };
     let membersCalls = 0;
     // Ranked rows (Local) also take \`before\` like the real task.move: absent = top of a new
     // column, a card id = above it, null = end. Rows without rank (this Space fixture, an older
@@ -478,6 +503,8 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'agent.templates.save': (p) => { const t = { id: 't-' + TEMPLATES.length, builtin: false, name: p.name, role: p.role, persona: p.persona, instructions: p.instructions }; TEMPLATES.push(t); return t; },
       'agent.templates.delete': (p) => { const before = TEMPLATES.length; TEMPLATES = TEMPLATES.filter((t) => t.builtin || t.id !== p.id); return { id: p.id, deleted: TEMPLATES.length < before }; },
       'agent.mcp.check': (p) => ({ ok: true, checked: 'initialize', ms: 120, message: 'Connected to ' + p.name + '-mcp 1.0 in 120 ms.' }),
+      'prompt.answer': (p) => answerPrompt(p),
+      'prompt.relay': (p) => ({ id: p.messageId, status: 'sent' }),
     };
     const SUPPORT = { Claude: { instructions: 'systemPrompt', mcp: true, tools: true, note: '', apiKey: ['ANTHROPIC_API_KEY'] }, Codex: { instructions: 'prompt', mcp: true, tools: false, note: 'Codex has no per-session tool allow list.', apiKey: ['CODEX_API_KEY', 'OPENAI_API_KEY'] }, Grok: { instructions: 'pointer', mcp: false, tools: true, note: 'Grok keeps MCP servers in its own global config (grok mcp).', apiKey: ['XAI_API_KEY'] }, Agy: { instructions: 'pointer', mcp: false, tools: false, note: 'Agy keeps MCP servers in its own global config (agy mcp) and has no tool allow list.', apiKey: ['GEMINI_API_KEY'] }, OpenCode: { instructions: 'configFile', mcp: true, tools: false, note: '' }, Pi: { instructions: 'systemPrompt', mcp: false, tools: true, note: 'Pi reads MCP servers from its own mcp.json files only.' } };
     const PROFILES = PROFILE_MODE ? { s1: { role: 'Dev review', persona: 'Careful senior reviewer. Direct and concise: lead with the verdict, then the findings ranked by severity.', instructions: 'Review changes for correctness, security and missing tests before style. Run the tests you can.', instructionsPrivate: false, template: 'dev-reviewer', tools: { allow: [], deny: [] }, mcpExclusive: false,

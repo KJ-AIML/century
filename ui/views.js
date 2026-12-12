@@ -28,6 +28,7 @@ import { L, LF, chatTh, channelTopic } from "./chat-th.js";
 import { spaceBrief } from "./space-admin.js";
 import { home } from "./home.js";
 import { needsView } from "./needs.js";
+import { foldedPost, requestCard, requestFromPost, threadOutcomes, waitingAgents, waitingLine } from "./requests.js";
 import { sideRow, sideLabel, sideIconButton, stageRing, presenceOf, withPresence } from "./sidebar.js";
 import { terminalOverview } from "./task-terminal.js";
 import { agentProfileCard, roleBadge, roleOf } from "./agent-profile.js";
@@ -693,7 +694,10 @@ function rosterChip(s, person, active, liveTerminals) {
 }
 // Item 14: only an agent replying to a question or running a turn is "working…" under the posts.
 // One sitting in `century-board wait` (on call) or only owning a card is not.
-export function typingLine(members) {
+export function typingLine(members, waiting = new Map()) {
+  // An agent waiting on your answer says so instead of "thinking" (requests.js).
+  const asking = waitingLine(members, waiting);
+  if (asking) return asking;
   const busy = members.map(person => [person, sessionSignal(person, null)]).filter(([, sig]) => sig.activity === "replying" || sig.activity === "turn");
   if (!busy.length) return "";
   const names = busy.slice(0, 2).map(([person]) => person.name).join(" and ") + (busy.length > 2 ? " and " + (busy.length - 2) + " more" : "");
@@ -756,12 +760,12 @@ export function drawer(s, t) {
   const rosterBar = '<div class="desk-roster-bar conv-roster" aria-label="Session delivery status"><span class="conv-roster-label">'+(channel ? L("In this channel") : L("On this card"))+'</span>'+
     members.map(person => rosterChip(s, person, active, liveTerminals)).join("")+
     btn(L("Add"),"manage-members",{id:t.id,cls:"conv-roster-add",glyph:"plus",title:L(channel ? "Add or remove agents" : "Add or remove participants")})+'</div>';
-  const requests = local.length ? '<section class="desk-requests"><h3>'+L("Waiting on a response")+' <span class="count">'+local.length+'</span></h3>'+local.map(item=>btn(item.row.label,item.kind==="approval"?"request":item.kind==="terminal"?"open-session-terminal":"input",{id:item.row.id,cls:"desk-request",glyph:item.kind==="approval"?"prompt":item.kind==="terminal"?"terminal":"ask",tail:"right"})).join("")+'</section>' : "";
+  const requests = local.length ? '<section class="desk-requests"><h3>'+L("Waiting on a response")+' <span class="count">'+local.length+'</span></h3>'+local.map(item=>item.kind==="prompt"?btn(item.row.label,"jump-question",{id:item.row.questionId||"",cls:"desk-request",glyph:"ask",tail:"right"}):btn(item.row.label,item.kind==="approval"?"request":item.kind==="terminal"?"open-session-terminal":"input",{id:item.row.id,cls:"desk-request",glyph:item.kind==="approval"?"prompt":item.kind==="terminal"?"terminal":"ask",tail:"right"})).join("")+'</section>' : "";
   return '<div class="live-desk conv'+(open?'':' inspector-folded')+'" data-place="'+(channel?"space":"local")+'"'+(channel?.archived?' data-archived="true"':'')+'><section class="desk-reading" aria-label="'+L(channel ? "Channel conversation" : "Task conversation")+'">'+
     header+rosterBar+brief+(channel ? pinnedBar(s, t) : "")+
     '<div class="sheet-scroll" data-scroll="task-'+esc(t.id)+'" data-follow="off" tabindex="-1" aria-label="'+L(channel ? "Read channel messages" : "Read task messages")+'">'+
     '<div id="wb-current"'+(s.deskMode==="workbench"?'':' hidden')+'></div><div class="desk-document"'+(s.deskMode==="workbench"?' hidden':'')+'>'+
-    '<h3 class="sr-only">Messages</h3><div id="thread"></div>'+typingLine(members)+'</div>'+
+    '<h3 class="sr-only">Messages</h3><div id="thread"></div>'+typingLine(members, waitingAgents(s.data))+'</div>'+
     // Blind user 2 #13: shown by chat-follow.js when a post arrives while you read further up.
     '<div class="chat-jump-dock"><button type="button" class="chat-jump" data-act="chat-jump" hidden aria-label="'+L("Jump to the newest messages")+'" title="'+L("Jump to the newest messages")+'">'+icon("down",14)+'<span>'+L("New messages")+'</span></button></div></div>'+
     taskComposer(s,t,roster)+
@@ -968,7 +972,9 @@ export function briefFold(message, body = message?.body) {
 export function threadRows(s, t) {
   if (s.threadFor !== t.id) return '<div class="empty compact-empty">'+L("Loading conversation…")+'</div>';
   if (!s.thread.length) return noItems(L("Start the conversation"), L("Ask a question or share a file with the participants."));
-  const rows = channelThread(s, t);
+  // Agent requests: answer and outcome posts fold into their request card (requests.js).
+  const outcomes = threadOutcomes(s.thread);
+  const rows = channelThread(s, t).filter(m => !foldedPost(m));
   const questions = new Map(s.thread.filter(m => m.kind === "question").map(m => [m.id,m]));
   const mentions = mentionPattern(s, t);
   const lastOwnerPost = [...s.thread].reverse().find(m => !m.sessionId && !m.inputTarget)?.id;
@@ -1006,7 +1012,9 @@ export function threadRows(s, t) {
     const stamp = new Date(Number(message.createdAt)).toLocaleString();
     const actions = reply + providerSubmission(message);
     const fold = !message.deleted && briefFold(message, body);
-    const rendered = message.deleted ? {html: tombstone(s), me: false} : fold ? fold.render((text) => mentionize(linkifyMessageLinks(inlineMarkdown(text)), mentions))
+    const request = !message.deleted && requestFromPost(s, message, outcomes);
+    const rendered = message.deleted ? {html: tombstone(s), me: false} : request ? {html: requestCard(request, {provider: from?.provider}), me: false}
+      : fold ? fold.render((text) => mentionize(linkifyMessageLinks(inlineMarkdown(text)), mentions))
       : body ? mentionize(linkifyMessageLinks(inlineMarkdown(body)), mentions) : {html: "", me: false};
     const divider = newDay ? `<div class="chat-day" role="separator" aria-label="${esc(dayLabel(message.createdAt))}"><span>${esc(dayLabel(message.createdAt))}</span></div>` : "";
     return divider + fresh + `<article class="message chat-message${continued ? " is-continued" : ""}${from || message.sessionId ? "" : " is-human"}" data-kind="${esc(message.kind)}"${rendered.me && from ? ' data-mentions-me="true"' : ""}${waiting ? ' data-waiting="true"' : ""} data-message="${esc(message.id)}" tabindex="-1">
@@ -1014,7 +1022,7 @@ export function threadRows(s, t) {
       <div class="chat-main">
         ${quote}<div class="message-meta chat-head"${continued ? " hidden" : ""}><strong>${esc(message.author)}</strong>${from ? `<span class="chat-app">${esc(from.provider)}</span>` : message.sessionId ? '<span class="chat-app is-deleted" title="This session was deleted">' + esc(L("Deleted")) + '</span>' : ""}${from?.roomPeer ? `<span class="chat-device" title="${esc(roomDeviceLabel(from.roomPeer))}">${esc(from.roomPeer.device)}</span>` : ""}
           <time title="${esc(stamp)}">${esc(time(message.createdAt))}</time>${plain ? "" : outcomeBadge(message.kind)}${directed ? `<span class="to-name">${icon("arrow",12)}${esc(audience)}</span>` : ""}</div>
-        ${pinnedLine(s, message)}${rendered.html}${editedMark(s, message)}${message.deleted ? "" : fileChips(message, body)}${handoffRecord(message)}${message.id === lastOwnerPost ? deliveryLine(s, t, message) : ""}
+        ${pinnedLine(s, message)}${rendered.html}${editedMark(s, message)}${message.deleted || request ? "" : fileChips(message, body)}${handoffRecord(message)}${message.id === lastOwnerPost ? deliveryLine(s, t, message) : ""}
         ${actions ? `<div class="thread-actions">${actions}</div>` : ""}
       </div>
       <div class="chat-tools" role="toolbar" aria-label="Message actions">${body && !message.deleted ? btn("", "read-post", {id:message.id, cls:"icon-button read-message", glyph:"open", title:L("Read message"), attrs:'aria-label="'+L("Read message")+'"'}) : ""}${messageTools(s, message)}</div></article>`;

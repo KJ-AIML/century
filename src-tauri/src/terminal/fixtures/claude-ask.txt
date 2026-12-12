@@ -1,0 +1,13 @@
+● I need one decision before I start.
+
+ ←  ☐ Database  ✔ Submit  →
+
+Which database should the service use?
+
+❯ 1. Postgres
+     Relational, strong consistency, needs a server
+  2. SQLite
+     One file, embedded, no server
+  3. Type something.
+
+Enter to select · Tab/Arrow keys to navigate · Esc to cancel

@@ -58,6 +58,7 @@ import { installTaskMenu } from "./task-menu.js";
 import { paletteDialog, paletteItems, scopesHtml, resultsHtml, loadRecent, saveRecent, clearRecent, nextScope, includeSample } from "./search-palette.js";
 import { THREAD_PAGE, threadPage, windowFor } from "./thread-window.js";
 import { createChatFollow } from "./chat-follow.js";
+import { installRequests } from "./requests.js";
 
 const $ = (id) => document.getElementById(id);
 const emptyData = {
@@ -3238,6 +3239,8 @@ document.addEventListener("submit", (e) => {
 });
 // R8: Needs you selection / tabs, A / D keys, session tabs and the Home / Sessions "…" menus.
 installNeeds({ state, paint: () => paint() });
+// Agent requests: answer buttons on request cards (thread and Needs you).
+installRequests({ state, invoke, refresh: () => refresh(), announce });
 // R7: Members drawer in the shell's right slot for joined Space #channels.
 membersUi = installMembers({ state, paint: () => paint(), invoke, patch, openDialog, closeModal, announce, syncWatch, onMention: addressMention });
 // W2: channel settings, message edit / delete / pin, links and jumps (channels.js).
