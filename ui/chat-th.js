@@ -37,7 +37,7 @@ const DICT = {
   "Evidence": "หลักฐาน", "Loading evidence…": "กำลังโหลดหลักฐาน…",
   "File mentions, references and results from this conversation appear here.": "ไฟล์ที่ถูกพูดถึง การอ้างอิง และผลลัพธ์จากบทสนทนานี้จะแสดงที่นี่",
   // composer
-  "Everyone": "ทุกคน", "Session & model": "Session และโมเดล", "Usage details": "รายละเอียดการใช้งาน", "Post": "โพสต์",
+  "Attach images or files": "แนบรูปหรือไฟล์", "Attachments": "ไฟล์แนบ", "Attachments in this conversation": "ไฟล์แนบในบทสนทนานี้", "Everyone": "ทุกคน", "Session & model": "Session และโมเดล", "Usage details": "รายละเอียดการใช้งาน", "Post": "โพสต์",
   "Post reply": "โพสต์คำตอบ", "Write a reply…": "เขียนคำตอบ…", "Cancel reply": "ยกเลิกการตอบ", "Message kind": "ประเภทข้อความ",
   "Addressed to": "ส่งถึง", "Board post": "โพสต์บนบอร์ด", "Agent turn": "ให้เอเจนต์ทำงาน", "to post": "เพื่อโพสต์",
   "Attach a file or insert a reference": "แนบไฟล์หรือใส่การอ้างอิง",

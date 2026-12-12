@@ -1,0 +1,116 @@
+/* Editable Space setup (setup-edit.js): sections with a scope label (everyone in the Space or
+   only this device), editable lists, the inline file editor, the confirm bar, and the template
+   picker of the create forms. Tokens only; sizes follow first-run.css (.sw-*). */
+
+/* ---------- sections ---------- */
+#modal .se-sec { margin-top: 22px; }
+#modal .sw-main .se-sec:first-of-type { margin-top: 0; }
+#modal .se-sec-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 10px; }
+#modal .se-sec-head h4 { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--fg-default); }
+#modal .se-sec-head .sw-sub-act { margin-left: auto; }
+#modal .se-head-icon { display: inline-flex; color: var(--fg-icon); }
+#modal .se-scope { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; font-weight: 500; white-space: nowrap; }
+#modal .se-scope.is-space { background: var(--accent-soft); color: var(--fg-default); box-shadow: inset 0 0 0 1px var(--border-subtle); }
+#modal .se-scope.is-space .glyph { color: var(--accent); }
+#modal .se-scope.is-device { background: var(--bg-inset); color: var(--fg-soft); box-shadow: inset 0 0 0 1px var(--border-subtle); }
+#modal .se-count { font-size: 12px; color: var(--fg-muted); }
+#modal .se-count.is-warn { color: var(--warn-fg); font-weight: 600; }
+#modal .se-hint { margin: 8px 0 0; font-size: 12px; line-height: 17px; color: var(--fg-muted); text-wrap: pretty; }
+#modal .se-muted { color: var(--fg-muted); font-size: 12.5px; }
+#modal .se-pad { margin: 0; padding: 12px 14px; }
+#modal .se-old { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--info-bg); color: var(--info-fg); font-size: 12px; line-height: 17px; }
+#modal .se-old .glyph { flex: none; margin-top: 2px; }
+
+/* ---------- lists ---------- */
+#modal .se-tree-root { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 8px; color: var(--fg-soft); }
+#modal .se-tree-root code { overflow-wrap: anywhere; color: var(--fg-default); }
+#modal .se-list { margin: 0; padding: 0; list-style: none; border-radius: 10px; background: var(--bg-surface); box-shadow: inset 0 1px 0 var(--glint), 0 0 0 1px var(--border-subtle); overflow: hidden; }
+#modal .se-row { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 44px; padding: 6px 10px 6px 14px; box-sizing: border-box; color: var(--fg-default); }
+#modal .se-row + .se-row { box-shadow: inset 0 1px 0 var(--border-subtle); }
+#modal .se-row > .glyph { flex: none; color: var(--fg-icon); }
+#modal .se-row b { flex: none; font-weight: 600; }
+#modal .se-row code { flex: none; }
+#modal .se-row small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--fg-muted); }
+#modal .se-row.is-editing { flex-wrap: wrap; background: var(--bg-inset); }
+#modal .se-row.is-editing input:not([type="checkbox"]) { flex: 1 1 160px; min-width: 0; height: 30px; }
+#modal .se-row.is-missing code { color: var(--warn-fg); }
+#modal .se-acts { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; flex: none; }
+#modal .se-icon-btn { display: grid; place-items: center; width: 28px; height: 28px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--fg-icon); cursor: pointer; }
+#modal .se-icon-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--fg-default); }
+#modal .se-icon-btn:disabled { opacity: .4; cursor: default; }
+#modal .se-icon-btn.se-up .glyph { transform: rotate(180deg); }
+#modal .se-tag { flex: none; display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 999px; background: var(--pill-accent-bg); color: var(--pill-accent-fg); font-size: 11px; font-weight: 500; }
+#modal .se-tag.is-soft { background: var(--pill-neutral-bg); color: var(--pill-neutral-fg); }
+#modal .se-pill-warn { flex: none; display: inline-flex; align-items: center; height: 20px; margin-left: auto; padding: 0 8px; border-radius: 999px; background: var(--warn-bg); color: var(--warn-fg); font-size: 12px; font-weight: 500; }
+#modal .se-val .sw-pill, #modal .se-val .se-tag { margin-left: auto; }
+#modal .se-val input[type="password"] { flex: 0 1 200px; min-width: 110px; height: 30px; }
+#modal .se-inline { display: inline-flex; align-items: center; gap: 6px; flex: none; margin: 0; font-size: 12.5px; color: var(--fg-soft); cursor: pointer; }
+
+/* ---------- add rows ---------- */
+#modal .se-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+#modal .se-add input:not([type="checkbox"]), #modal .se-add select { flex: 1 1 160px; min-width: 0; height: 32px; }
+#modal .se-add .fr-btn, #modal .se-row .fr-btn { height: 30px; }
+#modal .se-hash { display: inline-flex; color: var(--fg-icon); }
+#modal .se-under { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+#modal .se-under:empty { display: none; }
+
+/* ---------- starter files ---------- */
+#modal .se-files { display: flex; flex-direction: column; }
+#modal .se-file { display: flex; flex-direction: column; min-width: 0; }
+#modal .se-file-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; box-shadow: inset 0 -1px 0 var(--border-subtle); }
+#modal .se-file-bar .fr-btn, #modal .se-file-bar .fr-text-btn { height: 28px; }
+#modal .se-seg { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--bg-inset); box-shadow: inset 0 0 0 1px var(--border-subtle); }
+#modal .se-seg-btn { height: 24px; min-height: 0; margin: 0; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--fg-soft); font: inherit; font-size: 12px; cursor: pointer; }
+#modal .se-seg-btn[aria-pressed="true"] { background: var(--bg-raised); color: var(--fg-default); box-shadow: inset 0 0 0 1px var(--border-subtle); }
+#modal .se-danger { color: var(--danger-fg); }
+#modal .se-editor { display: block; width: 100%; min-height: 220px; max-height: 360px; margin: 0; padding: 12px 14px; box-sizing: border-box; border: 0; border-radius: 0; background: var(--bg-input); color: var(--fg-default); font: 12px/1.6 var(--mono); resize: vertical; }
+#modal .se-editor:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+#modal .se-preview { min-height: 220px; max-height: 360px; padding: 12px 16px; overflow: auto; font-size: 13px; line-height: 1.6; color: var(--fg-default); }
+#modal .se-check { min-height: 17px; margin: 0; padding: 6px 14px 8px; font-size: 12px; line-height: 17px; color: var(--fg-muted); }
+#modal .se-check:empty { display: none; }
+#modal .se-check.is-bad { color: var(--danger-fg); }
+
+/* ---------- brief, profile ---------- */
+#modal .se-brief { display: block; width: 100%; min-height: 88px; box-sizing: border-box; font-size: 13px; line-height: 1.6; resize: vertical; }
+#modal .se-profile { margin-top: 0; }
+#modal .se-profile .se-wide { grid-column: 1 / -1; }
+#modal .se-profile textarea { resize: vertical; }
+
+/* ---------- confirm ---------- */
+#modal .se-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 16px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-fg); box-shadow: inset 0 0 0 1px var(--warn-border); }
+#modal .se-confirm .glyph { flex: none; }
+#modal .se-confirm p { flex: 1 1 260px; margin: 0; font-size: 13px; line-height: 19px; color: var(--fg-default); }
+#modal .se-confirm-acts { display: inline-flex; gap: 8px; margin-left: auto; }
+#modal .se-confirm .fr-btn { height: 30px; }
+
+/* ---------- template picker (Welcome card and the Create a Space dialog) ---------- */
+:is(#page, #modal) .se-tplbox { min-width: 0; margin: 4px 0 0; padding: 0; border: 0; }
+:is(#page, #modal) .se-tplbox legend { margin: 0 0 6px; padding: 0; font-size: 12.5px; font-weight: 500; color: var(--fg-soft); }
+:is(#page, #modal) .se-tpls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+:is(#page, #modal) .se-tpl { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; min-height: 52px; margin: 0; padding: 8px 10px; border: 0; border-radius: 8px; background: var(--bg-surface); box-shadow: inset 0 0 0 1px var(--border-subtle); color: var(--fg-default); font: inherit; text-align: left; cursor: pointer; }
+:is(#page, #modal) .se-tpl:hover { box-shadow: inset 0 0 0 1px var(--border-input); }
+:is(#page, #modal) .se-tpl[aria-checked="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+:is(#page, #modal) .se-tpl b { font-size: 13px; font-weight: 600; }
+:is(#page, #modal) .se-tpl small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--fg-muted); }
+:is(#page, #modal) .se-tpl-label { margin: 10px 0 6px; font-size: 12px; color: var(--fg-muted); }
+:is(#page, #modal) .se-tpl-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+:is(#page, #modal) .se-tpl-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+:is(#page, #modal) .se-tpl-row > .glyph { flex: none; color: var(--fg-icon); }
+:is(#page, #modal) .se-tpl-row input { flex: 0 1 180px; min-width: 0; height: 30px; }
+:is(#page, #modal) .se-tpl-row small { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--fg-muted); }
+:is(#page, #modal) .se-tpl-row .se-icon-btn { display: grid; place-items: center; flex: none; width: 26px; height: 26px; min-height: 0; margin: 0 0 0 auto; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--fg-icon); cursor: pointer; }
+:is(#page, #modal) .se-tpl-row .se-icon-btn:hover { background: var(--bg-hover); color: var(--fg-default); }
+:is(#page, #modal) .se-tpl-add { margin-top: 6px; height: 28px; }
+:is(#page, #modal) .se-tpl-note { margin: 6px 0 0; font-size: 11.5px; line-height: 16px; color: var(--fg-muted); }
+
+@media (max-width: 900px) {
+  :is(#page, #modal) .se-tpls { grid-template-columns: minmax(0, 1fr); }
+  #modal .se-val input[type="password"] { flex-basis: 100%; }
+}
+
+/* UX user 3: long starter file names wrap instead of being cut; plain words next to tools. */
+#modal .se-files .sw-tabs { flex-wrap: wrap; overflow: visible; }
+#modal .se-files .sw-tab { height: auto; min-height: 26px; padding: 4px 8px; white-space: normal; overflow-wrap: anywhere; text-align: left; line-height: 1.35; }
+#modal .se-tool-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--fg-soft); }
+#modal .se-lead-hint { margin: 0 0 8px; }
+#modal .sw-fields .se-wide { grid-column: 1 / -1; margin: 0; }

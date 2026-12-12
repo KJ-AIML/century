@@ -1,0 +1,115 @@
+use super::*;
+
+const REMOTE: &str = "22222222-2222-4222-8222-222222222222";
+const FILE_A: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const FILE_B: &str = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+/// A card linked to relay room `room-1` through the local agent `local`.
+fn linked_card(store: &Store, root: &Path) -> (Value, Value) {
+    let ws = workspace(store, root, "Images");
+    let local = managed(store, &ws, "Claude-A");
+    let card = store
+        .apply("task.create", json!({"workspaceId":ws["id"],"title":"#general","participantIds":[local["id"]]}))
+        .unwrap();
+    let db = store.db.lock().unwrap();
+    db.execute(
+        "INSERT INTO team_links(task_id,session_id,host_task,invite_path,start_seq,live_after)
+         VALUES(?1,?2,'room-1','/tmp/invite.json',0,0)",
+        params![field(&card, "id"), field(&local, "id")],
+    )
+    .unwrap();
+    drop(db);
+    (card, local)
+}
+
+fn save(store: &Store, task: &Value, id: &str, mime: &str, name: &str) -> Value {
+    store
+        .team(
+            "attachment-save",
+            &json!({"taskId":task["id"],"id":id,"name":name,"mime":mime,"size":10,"w":640,"h":480,
+                "sha256":"ab","roomId":"room-1"}),
+        )
+        .unwrap()
+}
+
+#[test]
+fn a_post_carries_the_files_added_to_its_card_and_syncs_them() {
+    let (dir, store) = fresh();
+    let (card, local) = linked_card(&store, dir.path());
+    let image = save(&store, &card, FILE_A, "image/png", "../shot.png");
+    assert_eq!(image, json!({"id":FILE_A,"kind":"image","name":"shot.png","mime":"image/png","size":10,"w":640,"h":480}));
+    let pdf = save(&store, &card, FILE_B, "application/pdf", "spec.pdf");
+    assert_eq!(pdf["kind"], "file");
+    assert!(pdf.get("w").is_none(), "only images have a size in pixels");
+
+    // A post may be files only; the IDs come from attachment.add.
+    let post = store
+        .apply("message.post", json!({"taskId":card["id"],"kind":"note","body":"","attachments":[FILE_A, {"id":FILE_B}]}))
+        .unwrap();
+    assert_eq!(post["body"], "");
+    assert_eq!(post["attachments"], json!([image, pdf]));
+    let thread = store.apply("task.thread", json!({"taskId":card["id"]})).unwrap();
+    assert_eq!(thread[0]["attachments"], post["attachments"]);
+    let snap = store.apply("snapshot", json!({})).unwrap();
+    let row = snap["messages"].as_array().unwrap().iter().find(|m| m["id"] == post["id"]).unwrap();
+    assert_eq!(row["attachments"], post["attachments"]);
+    // A post without files has an empty list.
+    let plain = store.apply("message.post", json!({"taskId":card["id"],"body":"hi"})).unwrap();
+    assert_eq!(plain["attachments"], json!([]));
+
+    // The room outbox sends the attachments with the post.
+    let outbox = store.team("team-outbox", &json!({"taskId":card["id"],"sessionId":local["id"]})).unwrap();
+    let sent = outbox.as_array().unwrap().iter().find(|m| m["id"] == post["id"]).unwrap();
+    assert_eq!(sent["attachments"], post["attachments"]);
+
+    // Unknown files, too many files, and an empty post without files are refused.
+    let unknown = store.apply("message.post", json!({"taskId":card["id"],"body":"x","attachments":[REMOTE]}));
+    assert!(unknown.unwrap_err().contains("Add the file to this card"));
+    let nine: Vec<_> = (0..9).map(|_| json!(FILE_A)).collect();
+    assert!(store.apply("message.post", json!({"taskId":card["id"],"body":"x","attachments":nine})).is_err());
+    assert!(store.apply("message.post", json!({"taskId":card["id"],"body":"  "})).is_err());
+    // A file of another card is not this card's.
+    let other = store.apply("task.create", json!({"workspaceId":card["workspaceId"],"title":"other"})).unwrap();
+    assert!(store.apply("message.post", json!({"taskId":other["id"],"body":"x","attachments":[FILE_A]})).is_err());
+}
+
+#[test]
+fn files_on_a_synced_post_are_remembered_for_download_and_bad_ones_dropped() {
+    let (dir, store) = fresh();
+    let (card, local) = linked_card(&store, dir.path());
+    let message = "33333333-3333-4333-8333-333333333333";
+    let page = json!({
+        "taskId": "room-1", "files": 1, "more": false, "acked": [],
+        "members": [
+            {"id": local["id"], "name": "Claude-A", "provider": "Codex", "status": "ready", "device": "A", "platform": "darwin", "online": 1},
+            {"id": REMOTE, "name": "Claude-B", "provider": "Claude", "status": "ready", "device": "B", "platform": "win32", "online": 1},
+        ],
+        "messages": [{
+            "id": message, "seq": 1, "taskId": "room-1", "author": "Claude-B", "sessionId": REMOTE,
+            "recipientId": null, "replyTo": null, "kind": "note", "body": "", "createdAt": 5,
+            "attachments": [
+                {"id": FILE_A, "kind": "image", "name": "..\\..\\evil.png", "mime": "image/png", "size": 1234, "w": 2, "h": 3},
+                {"id": "../../etc/passwd", "kind": "file", "name": "x", "mime": "text/plain", "size": 1},
+                {"id": FILE_B, "kind": "image", "name": "logo.svg", "mime": "image/svg+xml", "size": 1},
+                {"id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc", "kind": "file", "name": "big.zip", "mime": "application/zip", "size": 999_999_999},
+            ],
+        }],
+    });
+    store
+        .team("team-import", &json!({"taskId":card["id"],"sessionId":local["id"],"page":page}))
+        .unwrap();
+    let thread = store.apply("task.thread", json!({"taskId":card["id"]})).unwrap();
+    let row = thread.as_array().unwrap().iter().find(|m| m["id"] == message).unwrap();
+    assert_eq!(
+        row["attachments"],
+        json!([{"id":FILE_A,"kind":"image","name":"evil.png","mime":"image/png","size":1234,"w":2,"h":3}])
+    );
+    let saved = store.team("attachment-row", &json!({"taskId":card["id"],"id":FILE_A})).unwrap();
+    assert_eq!(saved["roomId"], "room-1");
+    assert_eq!(saved["remote"], 1);
+    assert!(store.team("attachment-row", &json!({"taskId":card["id"],"id":FILE_B})).is_err());
+    // Importing the same page again changes nothing.
+    store
+        .team("team-import", &json!({"taskId":card["id"],"sessionId":local["id"],"page":page}))
+        .unwrap();
+}

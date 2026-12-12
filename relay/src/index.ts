@@ -7,6 +7,20 @@ import {
   type RoomMember,
 } from "./members";
 import { excerptOf, ownsMessage, type MessageInfo } from "./channels";
+import {
+  FILE_CHUNK_BYTES,
+  FILE_MIMES,
+  MAX_FILE_BYTES,
+  MAX_ROOM_FILE_BYTES,
+  baseMime,
+  cleanFileName,
+  kindOf,
+  magicMatches,
+  normalizeAttachments,
+  serveHeaders,
+  sha256HexBytes,
+  type StoredFile,
+} from "./files";
 
 interface RelayEnv extends Env {
   RELAY_SECRET?: string;
@@ -57,6 +71,12 @@ const STATUSES = new Set([
 interface RpcResult {
   status: number;
   bodyJson: string;
+}
+
+interface FileRpcResult extends RpcResult {
+  bytes?: Uint8Array;
+  mime?: string;
+  name?: string;
 }
 
 interface InviteRpcResult extends RpcResult {
@@ -250,6 +270,29 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       if (!messageColumns.includes("device_id")) {
         this.ctx.storage.sql.exec("ALTER TABLE messages ADD COLUMN device_id TEXT");
       }
+      // Chat attachments: a JSON array of { id, kind, name, mime, size, w?, h? } (files.ts).
+      if (!messageColumns.includes("attachments")) {
+        this.ctx.storage.sql.exec("ALTER TABLE messages ADD COLUMN attachments TEXT");
+      }
+      // The attachment bytes, in chunks (one file is up to 25 MiB; a DO SQLite row stays small).
+      this.ctx.storage.sql.exec(`
+        CREATE TABLE IF NOT EXISTS files (
+          id TEXT PRIMARY KEY,
+          sha256 TEXT NOT NULL UNIQUE,
+          name TEXT NOT NULL,
+          mime TEXT NOT NULL,
+          size INTEGER NOT NULL,
+          chunks INTEGER NOT NULL,
+          session_id TEXT,
+          created_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS file_chunks (
+          file_id TEXT NOT NULL,
+          idx INTEGER NOT NULL,
+          data BLOB NOT NULL,
+          PRIMARY KEY (file_id, idx)
+        );
+      `);
       // W3 perf: a Space channel room reports changes to its tenant's SpaceHub (hub_key), so
       // devices learn about new messages from one sync call instead of polling every room.
       // `rev` moves when the member list changes.
@@ -532,6 +575,132 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
     return result;
   }
 
+  /** The session a bearer room token belongs to, for the file routes (same grant as a card). */
+  private fileGrant(tokenHash: string): string {
+    const denied = "Group invitation unavailable.";
+    const meta = this.ctx.storage.sql
+      .exec("SELECT closed_at FROM room_meta WHERE slot = 1")
+      .toArray()[0];
+    if (!meta) throw new HttpError(403, denied);
+    if (meta.closed_at) throw new HttpError(410, CHANNEL_DELETED);
+    const grant = this.ctx.storage.sql
+      .exec("SELECT session_id FROM grants WHERE token_hash = ?", tokenHash)
+      .toArray()[0];
+    if (!grant || !grant.session_id) throw new HttpError(403, denied);
+    const sessionId = String(grant.session_id);
+    const active = this.ctx.storage.sql
+      .exec("SELECT 1 FROM members WHERE id = ? AND removed = 0", sessionId)
+      .toArray();
+    if (!active.length) throw new HttpError(403, denied);
+    return sessionId;
+  }
+
+  private fileRow(id: string): StoredFile | null {
+    const row = this.ctx.storage.sql
+      .exec("SELECT id, name, mime, size FROM files WHERE id = ?", id)
+      .toArray()[0];
+    return row
+      ? { id: String(row.id), name: String(row.name), mime: String(row.mime), size: Number(row.size) }
+      : null;
+  }
+
+  private static fileError(err: unknown): FileRpcResult {
+    if (err instanceof HttpError) {
+      return { status: err.status, bodyJson: JSON.stringify({ error: err.message }) };
+    }
+    console.error("century-room file error:", err);
+    return { status: 400, bodyJson: JSON.stringify({ error: "Relay file operation failed." }) };
+  }
+
+  /** POST /r/<room>/v1/files: stores one attachment (deduplicated by sha256 in this room). */
+  async uploadFile(tokenHash: string, rawMime: string, rawName: string, bytes: Uint8Array): Promise<FileRpcResult> {
+    try {
+      const sessionId = this.fileGrant(tokenHash);
+      const mime = baseMime(rawMime);
+      if (!FILE_MIMES.has(mime)) throw new HttpError(415, "This file type is not supported.");
+      if (bytes.byteLength > MAX_FILE_BYTES) throw new HttpError(413, "Files are 25 MB at most.");
+      if (bytes.byteLength === 0) throw new HttpError(400, "The file is empty.");
+      if (!magicMatches(mime, bytes)) throw new HttpError(415, "The file's contents do not match its type.");
+      const name = cleanFileName(rawName);
+      const sha256 = await sha256HexBytes(bytes);
+      return this.ctx.storage.transactionSync(() => {
+        const existing = this.ctx.storage.sql
+          .exec("SELECT id, name, mime, size FROM files WHERE sha256 = ?", sha256)
+          .toArray()[0];
+        if (existing) {
+          return {
+            status: 200,
+            bodyJson: JSON.stringify({
+              id: String(existing.id),
+              kind: kindOf(String(existing.mime)),
+              name,
+              mime: String(existing.mime),
+              size: Number(existing.size),
+              sha256,
+            }),
+          };
+        }
+        const used = this.ctx.storage.sql
+          .exec("SELECT coalesce(sum(size), 0) AS total FROM files")
+          .toArray()[0];
+        if (Number(used?.total || 0) + bytes.byteLength > MAX_ROOM_FILE_BYTES) {
+          throw new HttpError(507, "This channel is out of file space (200 MB).");
+        }
+        const id = crypto.randomUUID();
+        const chunks = Math.ceil(bytes.byteLength / FILE_CHUNK_BYTES);
+        for (let i = 0; i < chunks; i++) {
+          this.ctx.storage.sql.exec(
+            "INSERT INTO file_chunks(file_id, idx, data) VALUES(?, ?, ?)",
+            id,
+            i,
+            bytes.slice(i * FILE_CHUNK_BYTES, (i + 1) * FILE_CHUNK_BYTES).buffer,
+          );
+        }
+        this.ctx.storage.sql.exec(
+          "INSERT INTO files(id, sha256, name, mime, size, chunks, session_id, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+          id,
+          sha256,
+          name,
+          mime,
+          bytes.byteLength,
+          chunks,
+          sessionId,
+          Date.now(),
+        );
+        return {
+          status: 200,
+          bodyJson: JSON.stringify({ id, kind: kindOf(mime), name, mime, size: bytes.byteLength, sha256 }),
+        };
+      });
+    } catch (err) {
+      return CenturyRoom.fileError(err);
+    }
+  }
+
+  /** GET /r/<room>/v1/files/<id>: the stored bytes. */
+  async readFile(tokenHash: string, id: string): Promise<FileRpcResult> {
+    try {
+      this.fileGrant(tokenHash);
+      const row = this.ctx.storage.sql
+        .exec("SELECT name, mime, size, chunks FROM files WHERE id = ?", id)
+        .toArray()[0];
+      if (!row) throw new HttpError(404, "File not found in this room.");
+      const out = new Uint8Array(Number(row.size));
+      let offset = 0;
+      for (const chunk of this.ctx.storage.sql
+        .exec("SELECT data FROM file_chunks WHERE file_id = ? ORDER BY idx ASC", id)
+        .toArray()) {
+        const part = new Uint8Array(chunk.data as ArrayBuffer);
+        out.set(part, offset);
+        offset += part.byteLength;
+      }
+      if (offset !== out.byteLength) throw new HttpError(500, "Stored file is incomplete.");
+      return { status: 200, bodyJson: "", bytes: out, mime: String(row.mime), name: String(row.name) };
+    } catch (err) {
+      return CenturyRoom.fileError(err);
+    }
+  }
+
   async handleCard(tokenHash: string, payloadJson: string): Promise<RpcResult> {
     try {
       const payload = parseJsonObject(payloadJson);
@@ -714,7 +883,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
     if (op === "enroll") {
       return {
         status: 200,
-        bodyJson: JSON.stringify({ taskId: roomId, liveAfter }),
+        bodyJson: JSON.stringify({ taskId: roomId, liveAfter, files: 1 }),
       };
     }
     if (op !== "sync") {
@@ -780,7 +949,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
 
     const msgRows = this.ctx.storage.sql
       .exec(
-        `SELECT id, seq, author, session_id, recipient_id, reply_to, kind, body, created_at
+        `SELECT id, seq, author, session_id, recipient_id, reply_to, kind, body, created_at, attachments
          FROM messages
          WHERE seq > ?
          ORDER BY seq ASC
@@ -801,6 +970,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       kind: String(row.kind),
       body: String(row.body),
       createdAt: Number(row.created_at),
+      attachments: parseAttachments(row.attachments),
     }));
 
     const onlineThreshold = now - ONLINE_WINDOW_MS;
@@ -828,6 +998,8 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       bodyJson: JSON.stringify({
         taskId: roomId,
         liveAfter,
+        // Chat attachments: POST/GET /r/<room>/v1/files exist (desktops detect support).
+        files: 1,
         more: messages.length === PAGE_LIMIT,
         members,
         messages,
@@ -869,8 +1041,15 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
     if (authorSession !== null && authorSession !== callerSessionId) {
       throw new HttpError(400, "Message belongs to another member.");
     }
+    const attachments = normalizeAttachments(post.attachments, (id) => this.fileRow(id));
+    if (typeof attachments === "string") throw new HttpError(400, attachments);
+    const attachmentsJson = attachments.length ? JSON.stringify(attachments) : null;
     const rawBody = post.body;
-    if (typeof rawBody !== "string" || !rawBody.trim() || rawBody.length > 256_000) {
+    if (
+      typeof rawBody !== "string" ||
+      (!rawBody.trim() && !attachments.length) ||
+      rawBody.length > 256_000
+    ) {
       throw new HttpError(400, "Invalid message body.");
     }
     const body = rawBody;
@@ -887,7 +1066,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
 
     const stored = this.ctx.storage.sql
       .exec(
-        "SELECT session_id, recipient_id, reply_to, kind, body FROM messages WHERE id = ?",
+        "SELECT session_id, recipient_id, reply_to, kind, body, attachments FROM messages WHERE id = ?",
         postId,
       )
       .toArray()[0];
@@ -905,7 +1084,8 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
         !sameRecipient ||
         !sameReply ||
         String(stored.kind) !== kind ||
-        String(stored.body) !== body
+        String(stored.body) !== body ||
+        (stored.attachments === null ? null : String(stored.attachments)) !== attachmentsJson
       ) {
         throw new HttpError(400, "Conflicting group message ID.");
       }
@@ -951,8 +1131,8 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       : clipped(`You · ${callerDevice}`, 120);
 
     this.ctx.storage.sql.exec(
-      `INSERT INTO messages(id, author, session_id, recipient_id, reply_to, kind, body, created_at, device_id)
-       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO messages(id, author, session_id, recipient_id, reply_to, kind, body, created_at, device_id, attachments)
+       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       postId,
       author,
       authorSession,
@@ -962,8 +1142,56 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       body,
       now,
       callerDeviceId,
+      attachmentsJson,
     );
   }
+}
+
+function parseAttachments(raw: unknown): unknown[] {
+  if (typeof raw !== "string" || !raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Reads a raw upload body up to `limit` bytes (413 beyond). */
+async function readBytes(request: Request, limit: number): Promise<Uint8Array> {
+  const declared = Number(request.headers.get("content-length") || "0");
+  if (Number.isFinite(declared) && declared > limit) {
+    throw new HttpError(413, "Files are 25 MB at most.");
+  }
+  const reader = request.body?.getReader();
+  if (!reader) return new Uint8Array(0);
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel();
+      throw new HttpError(413, "Files are 25 MB at most.");
+    }
+    chunks.push(value);
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+}
+
+/** The room token of a `/r/<room>/...` request, hashed; null when it is not a room token. */
+async function roomTokenHash(request: Request): Promise<string | null> {
+  const auth = request.headers.get("authorization") || "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  return HEX64_RE.test(token) ? sha256Hex(token) : null;
 }
 
 export default {
@@ -980,6 +1208,8 @@ export default {
           spaces: true,
           // W3 perf: POST /v1/spaces/sync (one cursor call per device tick) exists.
           changes: 1,
+          // Chat attachments: /r/<room>/v1/files.
+          files: 1,
           configured: Boolean(env.RELAY_SECRET && env.RELAY_SECRET.trim()),
         });
       }
@@ -1270,6 +1500,10 @@ export default {
           const res = await hub.saveFile(spaceId, raw);
           return rawJsonResponse(res.bodyJson, res.status);
         }
+        if (rest === "files" && request.method === "DELETE") {
+          const res = await hub.deleteFile(spaceId, await readRawBody(request));
+          return rawJsonResponse(res.bodyJson, res.status);
+        }
 
         if (rest === "issues" && request.method === "POST") {
           const raw = await readRawBody(request);
@@ -1306,6 +1540,44 @@ export default {
         }
 
         return jsonResponse({ error: "Not found." }, 404);
+      }
+
+      // Chat attachments: POST /r/<room>/v1/files (raw bytes) and GET /r/<room>/v1/files/<id>,
+      // with the same bearer room token as /v1/card.
+      const fileMatch = /^\/r\/([^/]+)\/v1\/files(?:\/([^/]+))?$/.exec(path);
+      if (fileMatch) {
+        const [, roomId, fileId] = fileMatch;
+        if (!UUID_RE.test(roomId)) {
+          return jsonResponse({ error: "Invalid room ID." }, 400);
+        }
+        const tokenHash = await roomTokenHash(request);
+        if (!tokenHash) {
+          return jsonResponse({ error: "Group invitation unavailable." }, 403);
+        }
+        const stub = env.CENTURY_ROOM.getByName(roomId);
+        if (!fileId && request.method === "POST") {
+          const mime = baseMime(request.headers.get("content-type"));
+          if (!FILE_MIMES.has(mime)) {
+            return jsonResponse({ error: "This file type is not supported." }, 415);
+          }
+          const bytes = await readBytes(request, MAX_FILE_BYTES);
+          const res = await stub.uploadFile(tokenHash, mime, request.headers.get("x-file-name") || "", bytes);
+          return rawJsonResponse(res.bodyJson, res.status);
+        }
+        if (fileId && request.method === "GET") {
+          if (!UUID_RE.test(fileId)) {
+            return jsonResponse({ error: "Invalid file ID." }, 400);
+          }
+          const res = await stub.readFile(tokenHash, fileId.toLowerCase());
+          if (res.status !== 200 || !res.bytes) {
+            return rawJsonResponse(res.bodyJson, res.status);
+          }
+          return new Response(res.bytes, {
+            status: 200,
+            headers: serveHeaders(res.mime || "application/octet-stream", res.name || "file"),
+          });
+        }
+        return jsonResponse({ error: "Method not allowed." }, 405);
       }
 
       if (request.method !== "POST") {

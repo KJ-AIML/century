@@ -2,9 +2,13 @@ const https = require("node:https");
 const { execFile } = require("node:child_process");
 const { hostname } = require("node:os");
 const { isAbsolute, basename } = require("node:path");
+const fs = require("node:fs");
 
 const REQUEST_LIMIT = 1024 * 1024;
 const PAGE_LIMIT = 8 * 1024 * 1024;
+// Chat attachments: one file is 25 MiB at most (relay/src/files.ts).
+const FILE_LIMIT = 25 * 1024 * 1024;
+const FILE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function encode(value, limit) {
   const bytes = Buffer.from(JSON.stringify(value), "utf8");
@@ -124,6 +128,100 @@ async function exchange(invite, action) {
     ca,
     body,
     headers: { authorization: "Bearer " + invite.token },
+  });
+}
+
+function roomInvite(invite) {
+  const url = assertHttpsUrl(invite && invite.url, "Century team invitation");
+  if (typeof invite.ca !== "string" ||
+      (invite.ca !== "system" && !invite.ca.includes("-----BEGIN CERTIFICATE-----")) ||
+      typeof invite.token !== "string" || !/^[a-f0-9]{64}$/.test(invite.token)) {
+    throw new Error("Invalid Century team invitation.");
+  }
+  return { url, ca: resolveCa(invite.ca), token: invite.token };
+}
+
+// Raw request for the room file routes: the body is bytes, the answer is JSON (upload) or
+// the file written to `dest` (download, created new with mode 0600).
+function requestFile(targetUrl, { method, headers, body, ca, dest }) {
+  const options = {
+    method,
+    rejectUnauthorized: true,
+    minVersion: "TLSv1.2",
+    signal: AbortSignal.timeout(120_000),
+    headers: { ...headers },
+  };
+  if (ca) options.ca = ca;
+  if (body !== undefined) options.headers["content-length"] = body.length;
+  return new Promise((resolve, reject) => {
+    const request = https.request(targetUrl, options, response => {
+      const chunks = [];
+      let length = 0;
+      response.on("error", reject);
+      response.on("data", chunk => {
+        length += chunk.length;
+        if (length > FILE_LIMIT + 1024) response.destroy(new Error("The file from the Cloud Relay is too large."));
+        else chunks.push(chunk);
+      });
+      response.on("end", () => {
+        const raw = Buffer.concat(chunks, length);
+        if (response.statusCode !== 200) {
+          let detail = "";
+          try { detail = JSON.parse(raw).error || ""; } catch {}
+          const error = new Error(detail || (response.statusCode === 404 && !dest
+            ? "This Cloud Relay does not take files yet. Ask the owner to update the relay."
+            : "Century team host returned HTTP " + response.statusCode + "."));
+          error.status = response.statusCode;
+          return reject(error);
+        }
+        if (dest) {
+          try {
+            fs.writeFileSync(dest, raw, { flag: "wx", mode: 0o600 });
+          } catch (error) { return reject(error); }
+          return resolve({
+            path: dest,
+            size: raw.length,
+            mime: String(response.headers["content-type"] || "").split(";")[0].trim(),
+          });
+        }
+        try { resolve(JSON.parse(raw)); }
+        catch { reject(new Error("Invalid JSON from the Century team host.")); }
+      });
+    });
+    request.on("error", error => reject(networkError(error, targetUrl)));
+    if (body !== undefined) request.end(body);
+    else request.end();
+  });
+}
+
+async function fileUpload(binding) {
+  const { url, ca, token } = roomInvite(binding.invite);
+  if (typeof binding.file !== "string" || !isAbsolute(binding.file)) throw new Error("Invalid attachment file.");
+  if (typeof binding.mime !== "string" || !/^[a-z]+\/[a-z0-9.+-]+$/.test(binding.mime)) throw new Error("Invalid attachment type.");
+  const stat = fs.statSync(binding.file);
+  if (!stat.isFile() || stat.size > FILE_LIMIT) throw new Error("Files are 25 MB at most.");
+  const body = fs.readFileSync(binding.file);
+  return requestFile(joinUrlPath(url, "/v1/files"), {
+    method: "POST",
+    ca,
+    body,
+    headers: {
+      authorization: "Bearer " + token,
+      "content-type": binding.mime,
+      "x-file-name": encodeURIComponent(typeof binding.name === "string" ? binding.name : "file"),
+    },
+  });
+}
+
+async function fileGet(binding) {
+  const { url, ca, token } = roomInvite(binding.invite);
+  if (typeof binding.id !== "string" || !FILE_ID_RE.test(binding.id)) throw new Error("Invalid attachment ID.");
+  if (typeof binding.dest !== "string" || !isAbsolute(binding.dest)) throw new Error("Invalid attachment destination.");
+  return requestFile(joinUrlPath(url, "/v1/files/" + binding.id.toLowerCase()), {
+    method: "GET",
+    ca,
+    dest: binding.dest,
+    headers: { authorization: "Bearer " + token },
   });
 }
 
@@ -285,6 +383,8 @@ async function run(input) {
   if (op === "relay-invite") return relayInvite(binding);
   if (op === "relay-revoke") return relayRevoke(binding);
   if (op === "relay-api") return relayApi(binding);
+  if (op === "file-upload") return fileUpload(binding);
+  if (op === "file-get") return fileGet(binding);
   throw new Error("Unknown Century team bridge operation.");
 }
 

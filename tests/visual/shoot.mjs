@@ -59,6 +59,9 @@ const views = [
   { name: "space-issues", kind: "space", view: space("c-issues") },
   { name: "space-resources", kind: "space", view: space("c-res") },
   ...[1, 2, 3, 4].map((n) => ({ name: `onboarding-${n}`, kind: "space", view: space("c-general"), steps: onboarding(n) })),
+  // Editable setup (setup-edit.js): every step EN / TH on a relay with the setup fields, and the
+  // states a user reaches (Markdown preview, new file, confirm, edit rows, the template picker).
+  ...setupViews(),
   // Keyboard focus states (focus is kept for these shots): a server pill, a channel item, a text input.
   // Since the R1 shell the rails stay visible at 840 px, so these shots cover every size.
   { name: "focus-server-pill", kind: "space", view: space("c-issues"), keepFocus: true, steps: [{ focus: ".server-pill.is-active" }] },
@@ -156,6 +159,39 @@ const views = [
   ...homeViews(),
   // W2 notifications: Settings > Notifications, unread + mention marks, the New messages divider.
   ...notifyViews(),
+  // Chat attachments (ui/chat-images.js): composer tray, image grids (1 / 3 / 6), file cards,
+  // broken image, lightbox, errors; Black and Light, EN and TH.
+  ...(() => {
+    const local = { view: "desk", workspaceId: "ws1" };
+    const open = [{ click: '.rail [data-act="task"][data-id="t1"]' }, { wait: "#sheet[open] #thread .chat-message" }];
+    const at = (id) => ({ eval: `(() => { const el = document.querySelector('#thread [data-message="${id}"]'); if (!el) return false; el.scrollIntoView({ block: "start" }); return true; })()` });
+    const paste = (specs) => ({ eval: `window.__ciPaste(${JSON.stringify(specs)})` });
+    const mixed = [{ name: "screenshot.png", type: "image/png", w: 640, h: 400, color: "#24476b" }, { name: "rail-light.png", type: "image/png", w: 400, h: 640, color: "#5a3d6b" },
+      { name: "qa-checklist.pdf", type: "application/pdf", repeat: 4000 }, { name: "slow-upload.png", type: "image/png", color: "#2f5d50" }, { name: "setup.exe", type: "application/x-msdownload" }];
+    const tags = ["mac-dark", "win-light"];
+    const v = (name, steps, extra = {}) => ({ name, kind: "local", imgMode: "on", tags, widths: [1360], view: local, steps: [...open, ...steps], ...extra });
+    return [
+      v("chat-img-composer", [{ focus: "#message" }, paste(mixed), { wait: '.ci-pend[data-state="error"]' }, { wait: ".ci-pend.is-thumb:not([data-state=uploading]) img" }], { widths: [1360, 840] }),
+      v("chat-img-composer-th", [{ focus: "#message" }, paste(mixed), { wait: '.ci-pend[data-state="error"]' }], { lang: "th" }),
+      v("chat-img-one", [at("i1"), { wait: '[data-message="i1"] .ci-grid img[src]' }]),
+      v("chat-img-three", [at("i2"), { wait: '[data-message="i2"] .ci-grid img[src]' }]),
+      v("chat-img-six", [at("i3"), { wait: '[data-message="i3"] .ci-grid img[src]' }], { widths: [1360, 840] }),
+      v("chat-img-files", [at("i4"), { click: '[data-message="i4"] .ci-preview summary' }, { wait: '[data-message="i4"] .ci-preview[data-ready] .ci-preview-body' }, at("i4")]),
+      v("chat-img-files-panel", [{ wait: "#sheet .ci-side-row" }], { widths: [1360] }),
+      v("chat-img-files-panel-filter", [{ wait: "#sheet .ci-side-row" }, { eval: `(() => { const el = document.querySelector('#sheet select[data-change="artifact-kind"]'); if (!el) return false; el.value = "attachments"; el.dispatchEvent(new Event("change", { bubbles: true })); return true; })()` }, { wait: '#sheet select[data-change="artifact-kind"] option[value="attachments"][selected]' }, { click: '#sheet .ci-side-row [data-act="jump-question"][data-id="i3"]' }]),
+      v("chat-img-files-panel-th", [{ wait: "#sheet .ci-side-row" }], { lang: "th" }),
+      v("chat-img-broken", [at("i4"), { wait: '[data-message="i5"] .ci-broken [data-act="ci-retry"]' }]),
+      v("chat-img-th", [at("i3"), { wait: '[data-message="i3"] .ci-grid img[src]' }], { lang: "th" }),
+      v("chat-img-lightbox", [{ click: '#thread [data-act="ci-view"][data-message="i3"][data-index="1"]' }, { wait: "#ci-lightbox[open] .ci-lb-img[src]" }]),
+      v("chat-img-lightbox-next", [{ click: '#thread [data-act="ci-view"][data-message="i2"]' }, { wait: "#ci-lightbox[open] .ci-lb-img[src]" }, { press: "ArrowRight" }, { press: "ArrowRight" }, { wait: '#ci-lightbox .ci-lb-img[data-ci-img="a4"][src]' }], { keepFocus: true }),
+      v("chat-img-lightbox-th", [{ click: '#thread [data-act="ci-view"][data-message="i1"]' }, { wait: "#ci-lightbox[open] .ci-lb-img[src]" }], { lang: "th" }),
+      v("chat-img-reply", [{ click: '#thread [data-act="reply-question"]' }, { wait: '[data-form=message][data-reply="m3"]' }, paste([mixed[0]]), { wait: ".ci-pend.is-thumb img" }]),
+      v("chat-img-old-relay", [paste([mixed[0], mixed[2]]), { wait: '.ci-pend[data-state="error"] + .ci-pend[data-state="error"]' }], { imgMode: "old-relay" }),
+      v("chat-img-drop", [{ eval: `(() => { const dt = new DataTransfer(); dt.items.add(window.__ciFiles([{ name: "a.png", type: "image/png" }])[0]); document.querySelector("#thread").dispatchEvent(new DragEvent("dragover", { dataTransfer: dt, bubbles: true, cancelable: true })); return true; })()` }, { wait: "#sheet .live-desk.conv.ci-dropping" }]),
+      v("chat-img-posted", [{ eval: `window.__ciDrop([{ name: "fixed-rail.png", type: "image/png", w: 640, h: 400 }])` }, { wait: ".ci-pend.is-thumb:not([data-state=uploading])" }, { click: '#sheet [data-form="message"] .compose-foot .primary' }, { wait: '#thread [data-message="mp1"] .ci-grid img[src]' }]),
+      { name: "chat-img-space", kind: "space", imgMode: "on", tags, widths: [1360], view: { view: "space", activeSpaceId: "sp1", activeSpaceChannelId: "c-general" }, steps: [{ wait: "#sheet[open] #thread .chat-message" }, at("i3"), { wait: '[data-message="i3"] .ci-grid img[src]' }, { focus: "#message" }, paste([mixed[0], mixed[2]]), { wait: ".ci-pend.is-thumb img" }] },
+    ];
+  })(),
   { name: "space-nav-general", kind: "space", widths: [1360, 840], view: space("c-board"), steps: [{ click: '.space-ch-btn[data-id="c-general"]' }, { wait: "#sheet[open]" }] },
   // R4 conversation: one view for task cards and joined #channels, every state reached like a user.
   ...(() => {
@@ -180,6 +216,30 @@ const views = [
     ].map(([name, view, steps, keepFocus, widths]) => ({ name, kind: view.view === "space" ? "space" : "local", view, steps, keepFocus: Boolean(keepFocus), ...(widths ? { widths } : {}) }));
   })(),
 ];
+
+function setupViews() {
+  const two = { kind: "space", setup: true, widths: [1360, 840], view: space("c-general") };
+  const at = (n, extra = []) => [...onboarding(n), ...extra];
+  const create = [{ click: '#server-rail [data-act="open-space-create"]' }, { wait: '#modal [data-act="se-tpl-pick"]' }];
+  return [
+    ...[1, 2, 3, 4].flatMap((n) => [
+      { name: `setup-edit-${n}`, ...two, steps: at(n) },
+      { name: `setup-edit-${n}-th`, ...two, lang: "th", steps: at(n) },
+    ]),
+    { name: "setup-edit-file-preview", ...two, steps: at(1, [{ click: '#modal [data-act="se-file-mode"][data-id="preview"]' }, { wait: "#modal .se-preview" }]) },
+    { name: "setup-edit-file-new", ...two, steps: at(1, [{ click: '#modal [data-act="se-file-new"]' }, { wait: '#modal [data-so-input="newFileName"]' }]) },
+    { name: "setup-edit-json", ...two, steps: at(1, [{ click: '#modal [data-act="so-preview-file"][data-id="share-resources/space-manifest.json"]' }, { wait: '#modal [data-se-file="share-resources/space-manifest.json"]' }]) },
+    { name: "setup-edit-folder-confirm", ...two, steps: at(1, [{ click: '#modal [data-act="se-folder-remove"][data-id="docs"]' }, { wait: "#modal .se-confirm" }]) },
+    { name: "setup-edit-folder-rename", ...two, steps: at(1, [{ click: '#modal [data-act="se-folder-rename"][data-id="design"]' }, { wait: '#modal [data-so-input="renameFolderTo"]' }]) },
+    { name: "setup-edit-channel-edit", ...two, steps: at(2, [{ click: '#modal [data-act="se-ch-edit"][data-id="c-dev"]' }, { wait: '#modal [data-so-input="editChannelName"]' }]) },
+    { name: "setup-edit-channel-confirm", ...two, steps: at(2, [{ click: '#modal [data-act="se-ch-delete"][data-id="c-dev"]' }, { wait: "#modal .se-confirm" }]) },
+    { name: "setup-edit-channel-confirm-th", ...two, lang: "th", steps: at(2, [{ click: '#modal [data-act="se-ch-delete"][data-id="c-dev"]' }, { wait: "#modal .se-confirm" }]) },
+    { name: "setup-edit-key-edit", ...two, steps: at(3, [{ click: '#modal [data-act="se-key-edit"][data-id="SENTRY_DSN"]' }, { wait: '#modal [data-so-input="editKeyName"]' }]) },
+    { name: "setup-create-template", ...two, steps: create },
+    { name: "setup-create-blank", ...two, steps: [...create, { click: '#modal [data-act="se-tpl-pick"][data-id="blank"]' }, { wait: '#modal [data-act="se-tpl-pick"][data-id="blank"][aria-checked="true"]' }] },
+    { name: "setup-create-template-th", ...two, lang: "th", steps: create },
+  ];
+}
 
 function adminViews() {
   const two = { widths: [1360, 840] };
@@ -550,6 +610,7 @@ async function shoot(browser, port, job) {
         if (!ok) errors.push(`step: nothing matches ${step.contextmenu}`);
       }
       if (step.type) await page.send("Input.insertText", { text: step.type });
+      if (step.eval) { const ok = await page.evaluate(step.eval); if (ok === false) errors.push(`step: eval returned false: ${step.eval.slice(0, 80)}`); }
       if (step.press) {
         // "Alt+ArrowRight", "m", "Escape": modifiers before the last "+".
         const parts = step.press.split("+"), key = parts.pop();
@@ -622,6 +683,7 @@ async function main() {
     const file = `${v.name}--${c.tag}-${size.width}x${size.height}.png`;
     if (v.minWidth && size.width < v.minWidth) continue;
     if (v.onlyPlatform && v.onlyPlatform !== c.platform) continue;
+    if (v.tags && !v.tags.includes(c.tag)) continue;
     if (v.widths && !v.widths.includes(size.width)) continue;
     if (!ONLY || file.includes(ONLY)) jobs.push({ ...v, ...c, size, file });
   }

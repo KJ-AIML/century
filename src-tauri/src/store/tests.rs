@@ -19,6 +19,7 @@ mod space_rebind;
 mod secrets_at_rest;
 mod task_admin;
 mod live_fix;
+mod attachments;
 mod ux_user1;
 mod project_admin;
 mod space_local;

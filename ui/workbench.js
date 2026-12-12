@@ -1,6 +1,7 @@
 import { L } from "./chat-th.js";
 import { avatar, btn, esc, icon } from "./visuals.js";
 import { inlineMarkdown } from "./reader.js";
+import { threadAttachments, attachmentRowsHtml } from "./chat-images.js";
 import { insightsPage } from "./insights.js";
 
 export const chapters = [
@@ -178,7 +179,10 @@ export function shareRequestBody(owner,path) {
 }
 export function artifactsPanel(s,expanded=false) {
   const files=cardTools(s).files, filter=s.artifactFilter||"all";
-  const list=files.filter(file=>filter==="all"||file.kind===filter);
+  const list=filter==="attachments"?[]:files.filter(file=>filter==="all"||file.kind===filter);
+  // Chat attachments (images and files posted in this conversation), newest first.
+  const posted=s.threadFor===s.taskId?threadAttachments(s.thread):[];
+  const shown=filter==="all"||filter==="attachments"?posted:[];
   const file=s.fileSelection?.taskId===s.taskId?s.fileSelection:null;
   let preview="";
   if(file) {
@@ -203,13 +207,14 @@ export function artifactsPanel(s,expanded=false) {
       (d?btn(typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "") ? "Reveal in Finder" : "Show in Explorer","reveal-file",{id:file.path,cls:"text-button",glyph:"folder"}):"")+'</footer></article>';
   }
   if(expanded)return preview;
-  return '<section class="artifact-section"><header><h3>'+L(inChannel(s) ? "Files in this channel" : "Files on this card")+' <small>'+files.length+'</small></h3>'+
+  return '<section class="artifact-section"><header><h3>'+L(inChannel(s) ? "Files in this channel" : "Files on this card")+' <small>'+(files.length+posted.length)+'</small></h3>'+
     btn("","pick-file",{cls:"icon-button",glyph:"plus",title:L("Attach a file from the checkout")})+'</header>'+
-    '<label class="artifact-filter"><span>'+L("Show")+'</span><select aria-label="'+L("Filter files")+'" data-change="artifact-kind"><option value="all">'+L("All files")+'</option>'+
+    '<label class="artifact-filter"><span>'+L("Show")+'</span><select aria-label="'+L("Filter files")+'" data-change="artifact-kind"><option value="all">'+L("All files")+'</option>'+(posted.length?'<option value="attachments" '+(filter==="attachments"?"selected":"")+'>'+L("Attachments")+'</option>':"")+
     Object.entries(fileLabels).filter(([v])=>files.some(f=>f.kind===v)).map(([v,label])=>'<option value="'+v+'" '+(filter===v?"selected":"")+'>'+L(label)+'</option>').join("")+'</select></label>'+
     preview+list.map(f=>'<button type="button" class="artifact-row" data-act="preview-file" data-id="'+esc(f.path)+'" aria-pressed="'+(file?.path===f.path)+'" title="'+esc(f.path)+'">'+
     '<small>'+esc((f.path.split(".").at(-1)||f.kind).slice(0,6).toUpperCase())+'</small><span>'+esc(f.path)+'</span>'+(!f.exists?'<em>'+L("Reference")+'</em>':icon("right",12))+'</button>').join("")+
-    (list.length?"":'<p class="wb-empty">'+L("No files in this selection.")+'</p>')+'</section>';
+    (shown.length?'<div class="ci-side" role="group" aria-label="'+L("Attachments in this conversation")+'">'+(list.length?'<h4 class="ci-side-head">'+L("Attachments")+' <small>'+shown.length+'</small></h4>':"")+attachmentRowsHtml(shown,s.taskId)+'</div>':"")+
+    (list.length||shown.length?"":'<p class="wb-empty">'+L("No files in this selection.")+'</p>')+'</section>';
 }
 export function workbenchDocument(s) {
   const id=s.chapter||"compose", task=s.data.tasks.find(t=>t.id===s.taskId);

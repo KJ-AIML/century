@@ -1,4 +1,5 @@
 mod agent_launch;
+pub mod attachments;
 mod controller;
 mod native_console;
 mod notify;
@@ -6,6 +7,7 @@ pub mod space_channels;
 mod space_admin;
 mod space_channel_admin;
 mod space_members;
+mod space_setup;
 mod spaces;
 mod space_sync;
 pub mod space_work;
@@ -65,6 +67,11 @@ fn route(team: &Arc<team::Team>, core: &Controller, op: &str, payload: Value) ->
         "desktop.teamJoinCode" => return team.join_code(&payload),
         "desktop.teamRelayConfig" => return team.relay_config(&payload),
         "desktop.teamRelayInvite" => return team.relay_invite(&payload),
+        // Chat attachments (attachments.rs).
+        "attachment.add" => return attachments::add(team, &payload),
+        "attachment.get" => return attachments::get(team, &payload),
+        "attachment.open" => return attachments::open_or_reveal(team, &payload, false, true),
+        "attachment.reveal" => return attachments::open_or_reveal(team, &payload, true, true),
         _ => {}
     }
     if op.starts_with("desktop.space") {
@@ -144,6 +151,10 @@ pub mod headless {
             // No OS here: notifications and the badge are recorded (`desktop.notifyLog`).
             if let Some(reply) = notify::headless(&self.outbox, op, &payload) {
                 return reply;
+            }
+            // No Finder / default app here: the file is cached and its path returned.
+            if op == "attachment.open" || op == "attachment.reveal" {
+                return attachments::open_or_reveal(&self.team, &payload, op == "attachment.reveal", false);
             }
             route(&self.team, &self.core, op, payload)
         }

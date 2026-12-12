@@ -7,7 +7,8 @@
 // Every user or relay value goes through esc(). No emoji; provider icons are the app's own files.
 import { esc, icon, avatar } from "./visuals.js";
 import { realProjects } from "./portfolio.js";
-import { channelTopic } from "./chat-th.js";
+import { toolHelp, templatePicker, layoutOf, requiredKeysOf, missingKeys, chatChannels, confirmBar, scope,
+  layoutSection, filesSection, channelsSection, joinSection, briefSection, keysSection, valuesSection, profileSection } from "./setup-edit.js";
 
 const PROVIDERS = ["Codex", "Claude", "Agy", "OpenCode", "Grok", "Pi"];
 const INTRO_KEY = "century-first-run-intro";
@@ -157,7 +158,12 @@ export function introPage(s) {
   </section>`;
 }
 
-// The default agent name for Space setup ("Claude-LC") must not repeat an agent another device
+/** The device part of a default agent name: "Codex-Mac", "Claude-PC" (was the Space icon, "Codex-TL"). */
+export const deviceTag = () => (IS_MAC ? "Mac" : "PC");
+/** The automatic agent name for `provider` on this device, before it is made unique. */
+export const autoAgentBase = (provider) => `${provider}-${deviceTag()}`;
+
+// The default agent name for Space setup ("Claude-Mac") must not repeat an agent another device
 // already seated in the Space, or @Claude-LC would be ambiguous: add -2, -3, ...
 export function uniqueAgentName(base, detail, sessions = []) {
   const taken = new Set([
@@ -174,22 +180,25 @@ export function isAutoAgentName(name, d) {
   const n = String(name ?? "").trim();
   if (!n || (d?.agentNameAuto && n === d.agentNameAuto)) return true;
   const icon = String(d?.detail?.space?.icon || "SP").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`^(${PROVIDERS.join("|")})-${icon}(-\\d+)?$`, "i").test(n);
+  // "Codex-Mac" / "Claude-PC-2", or the older Space-icon names ("Codex-SD").
+  return new RegExp(`^(${PROVIDERS.join("|")})-(${icon}|Mac|PC)(-\\d+)?$`, "i").test(n);
 }
 /** The setup dialog's name fields after picking `provider` (the summary shows the same name). */
 export function namesAfterToolPick(d, provider, sessions = []) {
   if (!isAutoAgentName(d.agentName, d)) return { agentName: d.agentName, agentNameAuto: d.agentNameAuto || "" };
-  const auto = uniqueAgentName(`${provider}-${d?.detail?.space?.icon || "SP"}`, d.detail, sessions);
+  const auto = uniqueAgentName(autoAgentBase(provider), d.detail, sessions);
   return { agentName: auto, agentNameAuto: auto };
 }
 /** The agent name the summary shows: what is typed, else the automatic default. */
 export function summaryAgentName(d, provider, sp) {
-  return String(d.agentName ?? "").trim() || `${provider}-${sp?.icon || "SP"}`;
+  return String(d.agentName ?? "").trim() || autoAgentBase(provider);
 }
 
 // ---------- Welcome ----------
 /** Blind user 2 #20: after the intro asked "Where is the table?", the next page names the choice. */
-export function welcomeTitle(pick, th) {
+export function welcomeTitle(pick, th, ready = false, hasSpaces = false) {
+  // UX user 3: once the relay is connected the page no longer asks to connect it.
+  if (pick === "cloud" && ready) return hasSpaces ? (th ? "เลือก Space" : "Pick a Space") : (th ? "สร้าง Space แรก" : "Create your first Space");
   if (pick === "cloud") return th ? "เชื่อมต่อ Cloud Space" : "Connect your Cloud Space";
   if (pick === "local") return th ? "เปิดโฟลเดอร์ในเครื่อง" : "Open a local folder";
   return th ? "โต๊ะอยู่ที่ไหน?" : "Where is the table?";
@@ -229,10 +238,11 @@ export function welcomePage(s) {
       <div class="fr-row"><button type="button" class="fr-btn" data-act="open-space-create">${icon("plus", 14)}${esc(th ? "สร้าง Space" : "Create a Space")}</button>${changeRelay}</div>`;
   } else {
     cloudTitle = th ? "สร้าง Space แรก" : "Create your first Space";
-    cloudBody = `<p class="fr-card-desc">${esc(th ? "สร้าง Space แรกพร้อม #general, #dev-macos-win, #task-board, #issues และ #share-resources" : "Create your first Space with #general, #dev-macos-win, #task-board, #issues and #share-resources.")}</p>
+    cloudBody = `<p class="fr-card-desc">${esc(th ? "สร้าง Space แรก เลือกแม่แบบ แล้วแก้ห้องแชทได้ก่อนสร้าง" : "Create your first Space. Pick a template and edit its chat channels before you create it.")}</p>
       <form class="fr-form" data-form="space-create">
         <label class="fr-field"><span>${esc(th ? "ชื่อ Space" : "Space name")}</span>
           <input name="name" required autocomplete="off" placeholder="Century Jang" /></label>
+        ${templatePicker(s)}
         <div class="fr-row"><button type="submit" class="fr-btn accent">${esc(th ? "สร้าง Space แล้วตั้งค่า" : "Create and set up")}</button>${changeRelay}</div>
       </form>`;
   }
@@ -253,7 +263,7 @@ export function welcomePage(s) {
   return `<section class="fr-welcome" aria-labelledby="fr-welcome-title">
     <div class="fr-w-inner">
       ${tileMark()}
-      <h1 id="fr-welcome-title" tabindex="-1">${esc(welcomeTitle(pick, th))}</h1>
+      <h1 id="fr-welcome-title" tabindex="-1">${esc(welcomeTitle(pick, th, ready, spaces.length > 0))}</h1>
       <p class="fr-lead">${esc(th ? "ให้ coding agent ทำงานร่วมกันบนคอมพิวเตอร์เครื่องนี้ หรือข้ามคอมพิวเตอร์ของคุณเองใน Space" : "Run your coding agents together on this computer, or across your own computers in a Space.")}</p>
       <div class="fr-w-grid">
         <section class="fr-card${pick === "cloud" ? " is-picked" : ""}" aria-labelledby="fr-cloud-title" data-welcome="cloud">
@@ -337,13 +347,14 @@ export function spaceSetup(s, d) {
   const basePath = d.pathMode === "custom" ? (d.customBase || d.defaultBase || "") : (d.defaultBase || "./workspaces");
   const wsFolder = d.wsFolderName || sp.wsFolderName || "space-ws";
   const fullTarget = `${String(basePath).replace(/[\\/]+$/, "")}${sep}${wsFolder}`;
-  const files = detail.files || [];
-  const previewPath = d.previewFile || files[0]?.relPath || "";
-  const previewObj = files.find((f) => f.relPath === previewPath) || files[0];
-  const folders = d.folders || { repos: true, docs: true, rules: true, "share-resources": true };
-  const chatChannels = (detail.channels || []).filter((c) => c.kind === "chat");
-  const selectedChs = d.channelIds || Object.fromEntries(chatChannels.map((c) => [c.id, true]));
-  const pickedChs = chatChannels.filter((c) => selectedChs[c.id] !== false);
+  // Editable setup (setup-edit.js): Space-wide sections save to the relay at once; this
+  // device's choices apply with "Make folder and join".
+  const sd = { ...d, detail };
+  const folderList = d.folderList || layoutOf(detail);
+  const chats = chatChannels(detail);
+  const selectedChs = d.channelIds || Object.fromEntries(chats.map((c) => [c.id, true]));
+  const pickedChs = chats.filter((c) => selectedChs[c.id] !== false);
+  const keysMissing = missingKeys(requiredKeysOf(detail), d.localKeys || detail.secretKeys || []);
   const tools = d.tools || [];
   const locals = (s.data?.sessions || []).filter((x) => x.mode !== "sample" && !x.roomPeer);
   const pickedExisting = locals.find((x) => x.id === d.existingSessionId) || locals[0];
@@ -367,7 +378,9 @@ export function spaceSetup(s, d) {
     q = th ? "โฟลเดอร์ workspace ควรอยู่ที่ไหน?" : "Where should the workspace folder live?";
     lead = th ? `Century จะสร้าง <code>${esc(wsFolder)}/</code> พร้อมเอกสารและกฎเริ่มต้นของ Space เอเจนต์ทุกตัวใน Space นี้ทำงานในโฟลเดอร์นี้` : `Century makes <code>${esc(wsFolder)}/</code> with the Space's starter docs and rules. Every agent in this Space works inside it.`;
     const custom = d.pathMode === "custom";
-    body = `<div class="sw-choices" role="radiogroup" aria-label="${esc(th ? "ตำแหน่งโฟลเดอร์" : "Folder location")}">
+    body = `<section class="se-sec" data-scope="device" aria-labelledby="se-h-where">
+      <header class="se-sec-head"><h4 id="se-h-where">${esc(th ? "ที่อยู่ของโฟลเดอร์" : "Folder location")}</h4>${scope("device", th)}</header>
+      <div class="sw-choices" role="radiogroup" aria-label="${esc(th ? "ตำแหน่งโฟลเดอร์" : "Folder location")}">
         ${radio("so-path-mode", "default", !custom, th ? "โฟลเดอร์ของ Century" : "Century's folder", th ? "อยู่ใต้โฟลเดอร์ workspaces ของ Century" : "Under Century's workspaces root")}
         ${radio("so-path-mode", "custom", custom, th ? "เลือกโฟลเดอร์เอง" : "Choose a folder", th ? "ไดรฟ์หรือโฟลเดอร์ไหนก็ได้ เช่น D:\\ หรือ ~/Developer" : "Any drive or folder")}
       </div>
@@ -383,52 +396,40 @@ export function spaceSetup(s, d) {
           </span></label>
       </div>
       <p class="sw-target" id="sw-target" title="${esc(fullTarget)}"><span>${esc(th ? "ปลายทาง:" : "Target:")}</span> <code>${esc(fullTarget)}</code></p>
-      <div class="sw-two">
-        <div class="sw-box">
-          <div class="sw-box-head">${esc(th ? "โครงสร้างเริ่มต้น" : "Starter layout")}</div>
-          <div class="sw-tree">
-            <div class="sw-tree-root">${icon("folder", 14)}<code>${esc(wsFolder)}/</code></div>
-            ${["repos", "docs", "rules", "share-resources"].map((f) => check(`data-so-folder="${f}"`, folders[f] !== false, `<code>${f}/</code>`)).join("")}
-          </div>
-        </div>
-        <div class="sw-box">
-          <div class="sw-tabs" role="tablist" aria-label="${esc(th ? "ไฟล์เริ่มต้น" : "Starter files")}">
-            ${files.map((f) => `<button type="button" role="tab" class="sw-tab" aria-selected="${previewObj?.relPath === f.relPath}" data-act="so-preview-file" data-id="${esc(f.relPath)}">${esc(f.relPath)}</button>`).join("") || `<span class="sw-muted">${esc(th ? "ยังไม่มีไฟล์" : "No files yet")}</span>`}
-          </div>
-          <pre class="sw-pre" role="tabpanel" tabindex="0">${esc(previewObj?.content || (th ? "ยังไม่มีไฟล์เริ่มต้น" : "No starter files yet."))}</pre>
-        </div>
-      </div>`;
+      </section>
+      ${layoutSection(sd, th, wsFolder)}
+      ${filesSection(sd, th)}`;
   } else if (step === 2) {
     q = th ? `${dev} ควรเข้าร่วมห้องไหน?` : `Which channels should ${dev} join?`;
-    lead = th ? "เอเจนต์ที่คุณให้นั่งในขั้นที่ 4 จะเข้าร่วมห้องเหล่านี้ ส่วน task-board, issues และ share-resources แสดงในแถบด้านข้างเสมอ" : "Agents you seat in step 4 join these channels. task-board, issues and share-resources always show in the sidebar.";
-    body = `<div class="sw-rows">
-        ${chatChannels.map((ch) => `<label class="sw-row"><input type="checkbox" data-so-channel="${esc(ch.id)}" ${selectedChs[ch.id] !== false ? "checked" : ""} />${icon("hash", 14)}<b>${esc(ch.name)}</b><small>${esc(th ? channelTopic(ch.topic) : ch.topic || "")}</small></label>`).join("") || `<p class="sw-muted sw-pad">${esc(th ? "Space นี้ยังไม่มีห้องแชท" : "This Space has no chat channels yet.")}</p>`}
-      </div>
-      <div class="sw-sub">${icon("pin", 14)}<b>${esc(th ? "Brief ที่ปักหมุดของ Space" : "Pinned Space brief")}</b><span>${esc(th ? "เอเจนต์ใหม่ทุกตัวจะได้รับ" : "every new agent receives this")}</span></div>
-      <div class="sw-brief">${esc((sp.pinnedBrief && sp.name ? sp.pinnedBrief.replace(/^Space "[^"\n]*" · /, `Space "${sp.name}" · `) : sp.pinnedBrief) || sp.description || "")}</div>`;
+    lead = th ? "แก้ห้องของ Space ได้ที่นี่ แล้วเลือกว่าเอเจนต์ที่คุณให้นั่งในขั้นที่ 4 จะเข้าห้องไหน ส่วน task-board, issues และ share-resources แสดงในแถบด้านข้างเสมอ" : "Edit the Space's channels here, then pick the ones the agent you seat in step 4 joins. task-board, issues and share-resources always show in the sidebar.";
+    body = `${channelsSection(sd, th)}
+      ${joinSection(sd, th)}
+      ${briefSection(sd, th, (sp.pinnedBrief && sp.name ? sp.pinnedBrief.replace(/^Space "[^"\n]*" · /, `Space "${sp.name}" · `) : sp.pinnedBrief) || sp.description || "")}`;
   } else if (step === 3) {
     q = th ? `${dev} ต้องมีอะไรบ้าง?` : `What does ${dev} need?`;
-    lead = th ? `Century ตรวจเครื่องมือ command-line ที่ Space นี้ใช้แล้ว secret ที่คุณกรอกจะอยู่บน ${dev} เท่านั้น` : `Century checked the command-line tools this Space uses. Secrets you enter stay on ${dev}.`;
+    lead = th ? `Century ตรวจเครื่องมือ command-line ที่ Space นี้ใช้แล้ว Space บอกชื่อคีย์ที่ต้องใช้ ส่วนค่าที่คุณกรอกจะอยู่บน ${dev} เท่านั้น` : `Century checked the command-line tools this Space uses. The Space lists the keys it needs; the values you enter stay on ${dev}.`;
     const okCount = tools.filter((t) => t.ok).length;
-    body = `<div class="sw-sub"><b>${esc(th ? "เครื่องมือ" : "Tools")}</b><span>${tools.length ? esc(th ? `พร้อม ${okCount} จาก ${tools.length}` : `${okCount} of ${tools.length} ready`) : ""}</span>
-        <button type="button" class="fr-text-btn sw-sub-act" data-act="so-recheck-tools">${icon("refresh", 14)}${esc(th ? "ตรวจอีกครั้ง" : "Re-check")}</button></div>
+    body = `<section class="se-sec" data-scope="device" aria-labelledby="se-h-tools">
+      <header class="se-sec-head"><h4 id="se-h-tools">${esc(th ? "เครื่องมือ" : "Tools")}</h4>${scope("device", th)}<span class="se-count">${tools.length ? esc(th ? `พร้อม ${okCount} จาก ${tools.length}` : `${okCount} of ${tools.length} ready`) : ""}</span>
+        <button type="button" class="fr-text-btn sw-sub-act" data-act="so-recheck-tools">${icon("refresh", 14)}${esc(th ? "ตรวจอีกครั้ง" : "Re-check")}</button></header>
       <div class="sw-rows" role="list">
         ${tools.length
-          ? tools.map((t) => `<div class="sw-row sw-tool${t.ok ? "" : " is-missing"}" role="listitem">${icon(t.ok ? "check" : "alert", 14)}<code>${esc(t.name)}</code><span class="fr-sr">${esc(t.ok ? (th ? "พร้อม" : "ready") : th ? "ไม่พร้อม" : "missing")}</span><small class="mono">${esc(t.version || "")}</small></div>`).join("")
+          ? tools.map((t) => `<div class="sw-row sw-tool${t.ok ? "" : " is-missing"}" role="listitem">${icon(t.ok ? "check" : "alert", 14)}<code>${esc(t.name)}</code><span class="se-tool-what">${esc(toolHelp(t.name, th))}</span><span class="fr-sr">${esc(t.ok ? (th ? "พร้อม" : "ready") : th ? "ไม่พร้อม" : "missing")}</span><small class="mono">${esc(t.ok ? t.version || "" : th ? "ไม่พบในเครื่องนี้" : "not found here")}</small></div>`).join("")
           : `<p class="sw-muted sw-pad" role="status">${esc(th ? "กำลังตรวจเครื่องมือที่ติดตั้ง…" : "Checking installed tools…")}</p>`}
       </div>
+      ${tools.some((t) => !t.ok) ? `<p class="se-hint">${esc(th
+        ? "เครื่องมือที่ยังไม่พบจำเป็นเฉพาะเมื่องานใน Space นี้ต้องใช้ เช่น cargo ใช้ build โค้ด Rust ตั้งค่าต่อได้เลย แล้วค่อยติดตั้งและกด ตรวจอีกครั้ง"
+        : "A missing tool only matters if this Space's work needs it; for example cargo builds Rust code. Setup works without it: install it later and press Re-check.")}</p>` : ""}</section>
+      ${keysSection(sd, th)}
+      ${valuesSection(sd, th)}
       <div class="sw-note">${icon("shield", 14)}<p>${th
-        ? `<b>ซิงก์:</b> docs/, rules/, share-resources/, แชท, บอร์ด, issues <b>ไม่ซิงก์:</b> ค่า secret ซึ่งอยู่ในที่เก็บของ${esc(dev)}เท่านั้น (ไม่ลง Git)`
-        : `<b>Synced:</b> docs/, rules/, share-resources/, chat, board, issues. <b>Never synced:</b> secret values. They stay in ${esc(dev)}'s local store, never in Git.`}</p></div>
-      <div class="sw-rows">
-        <div class="sw-row sw-secret">${icon("key", 14)}<code>CENTURY_RELAY_SECRET</code><span class="sw-pill ok">${esc(th ? "พร้อม" : "Ready")}</span></div>
-        <label class="sw-row sw-secret">${icon("key", 14)}<code>SPACE_TOOL_KEY</code><small>${esc(th ? "ไม่บังคับ" : "optional")}</small>
-          <input type="password" data-so-input="secretToolKey" value="${esc(d.secretToolKey || "")}" placeholder="sk-..." autocomplete="off" aria-label="${esc(th ? "SPACE_TOOL_KEY (ไม่บังคับ เก็บในเครื่องนี้)" : "SPACE_TOOL_KEY (optional, stays on this device)")}" /></label>
-      </div>`;
+        ? `<b>ซิงก์:</b> docs/, rules/, share-resources/, ชื่อคีย์, แชท, บอร์ด, issues <b>ไม่ซิงก์:</b> ค่า secret ซึ่งอยู่ในที่เก็บของ${esc(dev)}เท่านั้น (ไม่ลง Git)`
+        : `<b>Synced:</b> docs/, rules/, share-resources/, key names, chat, board, issues. <b>Never synced:</b> secret values. They stay in ${esc(dev)}'s local store, never in Git.`}</p></div>`;
   } else {
     q = th ? "ใครจะมานั่งที่โต๊ะนี้?" : "Who takes a seat at this table?";
     lead = th ? "Session ใหม่เริ่มโดยไม่มีประวัติจากโปรเจกต์อื่น แนะนำแบบนี้" : "A fresh session starts with no history from other projects. Recommended.";
     const fresh = d.agentMode !== "existing";
+    const briefTo = (pickedChs.find((c) => c.name === "general") || pickedChs[0])?.name || "general";
     // data-so-live: app.js writes the typed name here on every keystroke (no repaint of the form).
     const agentLine = fresh ? `${logo(provider)}<span><span data-so-live="agentName">${esc(summaryAgentName(d, provider, sp))}</span> · ${esc(provider)} · ${esc(th ? "session ใหม่" : "fresh session")}</span>`
       : `<span>${esc(pickedExisting ? `${pickedExisting.name} · ${pickedExisting.provider}` : "-")} · ${esc(th ? "session เดิม" : "existing session")}</span>`;
@@ -442,13 +443,17 @@ export function spaceSetup(s, d) {
         </div>
         <div class="sw-fields">
           <label class="sw-field"><span>${esc(th ? "ชื่อเอเจนต์" : "Agent name")}</span>
-            <input data-so-input="agentName" value="${esc(d.agentName ?? `${provider}-${sp.icon || "SP"}`)}" autocomplete="off" /></label>
-          ${check("data-so-autobrief", d.autoBrief !== false, esc(th ? "โพสต์ brief ที่ปักหมุดไปที่ #general เมื่อเข้าร่วมครั้งแรก" : "Post the pinned brief to #general on first join"))}
-        </div>`
+            <input data-so-input="agentName" value="${esc(d.agentName ?? autoAgentBase(provider))}" autocomplete="off" aria-describedby="sw-name-help" /></label>
+          <p class="se-hint se-wide" id="sw-name-help">${esc(th
+            ? "คนอื่น @mention เอเจนต์ด้วยชื่อนี้ เอเจนต์แต่ละตัวทำงานใน git worktree ของตัวเอง คือสำเนาโค้ดแยกบน branch ของมันเอง จึงไม่มีใครแก้ทับกัน"
+            : "Others @mention the agent by this name. Each agent works in its own git worktree: its own copy of the code on its own branch, so nobody edits over anyone else.")}</p>
+          ${check("data-so-autobrief", d.autoBrief !== false, esc(th ? `โพสต์ brief ที่ปักหมุดไปที่ #${briefTo} เมื่อเข้าร่วมครั้งแรก` : `Post the pinned brief to #${briefTo} on first join`))}
+        </div>
+        ${profileSection(sd, th)}`
       : `<div class="sw-fields">
           <label class="sw-field"><span>${esc(th ? "Session บนเครื่องนี้" : "Session on this device")}</span>
             <select data-so-select="existingSessionId">${locals.map((p) => `<option value="${esc(p.id)}" ${pickedExisting?.id === p.id ? "selected" : ""}>${esc(p.name)} · ${esc(p.provider)}</option>`).join("") || `<option value="">${esc(th ? "ยังไม่มี session" : "No sessions yet")}</option>`}</select></label>
-          ${check("data-so-autobrief", d.autoBrief !== false, esc(th ? "โพสต์ brief ที่ปักหมุดไปที่ #general เมื่อเข้าร่วมครั้งแรก" : "Post the pinned brief to #general on first join"))}
+          ${check("data-so-autobrief", d.autoBrief !== false, esc(th ? `โพสต์ brief ที่ปักหมุดไปที่ #${briefTo} เมื่อเข้าร่วมครั้งแรก` : `Post the pinned brief to #${briefTo} on first join`))}
         </div>
         ${isCrossWs
           ? `<div class="sw-callout is-warn" role="note">${icon("alert", 14)}<p><b>${esc(th ? `Session นี้อยู่ในอีกโปรเจกต์ (${existingWs.name})` : `This session belongs to ${existingWs.name}`)}</b>${esc(th ? " ประวัติของมันมาจากโปรเจกต์อื่น ถ้าอยากเริ่มสะอาดให้เลือก Session ใหม่" : ". Its history comes from another project. Pick Fresh session for a clean start.")}</p></div>`
@@ -458,9 +463,11 @@ export function spaceSetup(s, d) {
         <dl>
           <dt>Space</dt><dd>${esc(sp.name)}</dd>
           <dt>${esc(th ? "โฟลเดอร์" : "Folder")}</dt><dd><code title="${esc(fullTarget)}">${esc(fullTarget)}</code></dd>
-          <dt>${esc(th ? "โฟลเดอร์ย่อย" : "Folders")}</dt><dd>${esc(Object.entries(folders).filter(([, v]) => v !== false).map(([k]) => k).join(", ") || (th ? "ไม่มี" : "none"))}</dd>
-          <dt>${esc(th ? "ห้องแชท" : "Channels")}</dt><dd>${esc(`${pickedChs.length} ${th ? "จาก" : "of"} ${chatChannels.length}${pickedChs.length ? " · " + pickedChs.map((c) => "#" + c.name).join(", ") : ""}`)}</dd>
+          <dt>${esc(th ? "โฟลเดอร์ย่อย" : "Folders")}</dt><dd>${esc(folderList.join(", ") || (th ? "ไม่มี" : "none"))}</dd>
+          <dt>${esc(th ? "ห้องแชท" : "Channels")}</dt><dd>${esc(`${pickedChs.length} ${th ? "จาก" : "of"} ${chats.length}${pickedChs.length ? " · " + pickedChs.map((c) => "#" + c.name).join(", ") : ""}`)}</dd>
+          <dt>${esc(th ? "คีย์" : "Keys")}</dt><dd>${esc(keysMissing.length ? (th ? `ยังขาด ${keysMissing.length} คีย์บนเครื่องนี้: ${keysMissing.map((k) => k.key).join(", ")}` : `${keysMissing.length === 1 ? "1 key" : keysMissing.length + " keys"} missing on this device: ${keysMissing.map((k) => k.key).join(", ")}`) : (th ? "ครบ" : "All set"))}</dd>
           <dt>${esc(th ? "เอเจนต์" : "Agent")}</dt><dd class="sw-agent">${agentLine}</dd>
+          ${fresh && (d.apRole || "").trim() ? `<dt>${esc(th ? "บทบาท" : "Role")}</dt><dd>${esc(d.apRole.trim())}</dd>` : ""}
         </dl>
       </div>`;
   }
@@ -485,6 +492,7 @@ export function spaceSetup(s, d) {
       <section class="sw-main" aria-labelledby="sw-q">
         <h3 id="sw-q" tabindex="-1">${esc(q)}</h3>
         <p class="sw-lead">${lead}</p>
+        ${confirmBar(d, th)}
         ${body}
         <div id="modal-error" class="form-error" role="alert" hidden></div>
       </section>

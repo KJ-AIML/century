@@ -9,6 +9,7 @@ mod agent_activity;
 mod agent_prompts;
 mod agent_autostart;
 mod agent_profiles;
+pub mod attachments;
 mod board_order;
 mod card_tools;
 mod collaboration;
@@ -63,7 +64,8 @@ const TASKS: &str =
     "SELECT id,workspace_id AS workspaceId,title,goal,stage,updated_at AS updatedAt,rank,
     archived_at AS archivedAt FROM tasks";
 const MESSAGES: &str = "SELECT id,seq,task_id AS taskId,author,session_id AS sessionId,
-    recipient_id AS recipientId,reply_to AS replyTo,kind,body,created_at AS createdAt FROM messages";
+    recipient_id AS recipientId,reply_to AS replyTo,kind,body,created_at AS createdAt,
+    coalesce(attachments,'[]') AS attachments FROM messages";
 macro_rules! request_columns {
     ($detail:literal) => {
         concat!("SELECT id,session_id AS sessionId,run_id AS runId,provider_key AS providerKey,label,",
@@ -206,6 +208,7 @@ impl Store {
         read_marks::initialize(&tx)?;
         search::initialize(&tx)?;
         space_channels::initialize(&tx)?;
+        attachments::initialize(&tx)?;
         agent_profiles::initialize(&tx)?;
         agent_autostart::initialize(&tx)?;
         agent_prompts::initialize(&tx)?;
@@ -502,6 +505,10 @@ fn query(db: &Connection, base: &str, clause: &str, params: impl Params) -> Resu
                 }
                 ValueRef::Integer(n) => Value::from(n),
                 ValueRef::Real(n) => Value::from(n),
+                // Chat attachments are stored as a JSON array (store/attachments.rs).
+                ValueRef::Text(_) if key == "attachments" => {
+                    serde_json::from_str(&r.get::<_, String>(index)?).unwrap_or_else(|_| json!([]))
+                }
                 ValueRef::Text(_) => Value::String(r.get::<_, String>(index)?),
                 ValueRef::Blob(_) => {
                     return Err(rusqlite::Error::InvalidColumnType(
@@ -532,7 +539,8 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
             WHEN instr(body,char(10)||'century-request: {')>0 THEN substr(body,1,instr(body,char(10)||'century-request: {')-1)
             WHEN instr(body,char(10)||'century-answer: {')>0 THEN substr(body,1,instr(body,char(10)||'century-answer: {')-1)
             WHEN instr(body,char(10)||'century-request-status: {')>0 THEN substr(body,1,instr(body,char(10)||'century-request-status: {')-1)
-            ELSE body END,1,360) AS body,created_at AS createdAt FROM messages";
+            ELSE body END,1,360) AS body,created_at AS createdAt,
+            coalesce(attachments,'[]') AS attachments FROM messages";
     let mut data = json!({
         "workspaces": query(db,WORKSPACES,"ORDER BY sample DESC, name COLLATE NOCASE, id",[])?,
         "sessions": query(db,SESSIONS,"ORDER BY updatedAt DESC, id",[])?,
@@ -834,7 +842,13 @@ fn save_message_with_id(db: &Connection, p: &Value, id: &str) -> Result<Value> {
     };
     let task = by_id(db, TASKS, task_id)?;
     let workspace_id = field(&task, "workspaceId");
-    let body = message_body(p)?;
+    let attachments = attachments::for_post(db, task_id, p)?;
+    // A post with files may have no text.
+    let body = match (&attachments, p["body"].as_str()) {
+        (Some(_), None) => "",
+        (Some(_), Some(text)) if text.trim().is_empty() => "",
+        _ => message_body(p)?,
+    };
     let session_id = optional(p, "sessionId", 160)?;
     let sender = session_id.map(|id| by_id(db, SESSIONS, id)).transpose()?;
     if let Some(s) = &sender {
@@ -849,9 +863,9 @@ fn save_message_with_id(db: &Connection, p: &Value, id: &str) -> Result<Value> {
     };
     let t = now();
     db.execute(
-        "INSERT INTO messages(id,task_id,author,session_id,recipient_id,kind,body,created_at,reply_to)
-        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-        params![id, task_id, author, session_id, recipient_id, kind, body, t,reply_to],
+        "INSERT INTO messages(id,task_id,author,session_id,recipient_id,kind,body,created_at,reply_to,attachments)
+        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+        params![id, task_id, author, session_id, recipient_id, kind, body, t,reply_to,attachments],
     )?;
     db.execute(
         "UPDATE tasks SET updated_at=?2 WHERE id=?1",

@@ -49,3 +49,10 @@ npm run dev
 - Each room generates a random 256-bit `adminToken` (stored hashed inside the room's Durable Object) used only by the room creator to mint additional invites or revoke members.
 - Each invited device session receives a one-use 256-bit bearer token (24h TTL before enrollment), bound to `(localSessionId, deviceId)` upon first enrollment.
 - Revoking a member immediately deletes their grant so their next sync fails with HTTP `403`.
+
+## Chat Files (images and attachments)
+
+- `POST /r/<room>/v1/files` with the room's bearer token, the raw bytes as the body, `content-type` and an URL-encoded `x-file-name` answers `{ id, kind, name, mime, size, sha256 }`. The same bytes in one room are one file (sha256).
+- `GET /r/<room>/v1/files/<id>` answers the bytes: images (`image/png|jpeg|webp|gif`) inline with their type; every other type as a download (`content-disposition: attachment`, never HTML, SVG or script), always `x-content-type-options: nosniff` and `cache-control: private, max-age=31536000, immutable`.
+- Allowed types: the four image types, PDF, plain text, Markdown, CSV, JSON, zip, docx / xlsx / pptx and `application/octet-stream`. The first bytes must match the declared type (415 otherwise). 25 MB per file (413), 200 MB per room (507). Bytes live in the room's Durable Object SQLite in 512 KiB chunks.
+- A message's `attachments` (at most 8) must name files of its room; their type and size come from the room. Sync pages and `/health` carry `files: 1` so desktops can tell the relay supports files.

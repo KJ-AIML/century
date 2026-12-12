@@ -465,8 +465,13 @@ fn import_message(
             }
         }
     }
-    let payload = json!({"taskId":task,"sessionId":sender,"recipientId":to,"kind":row["kind"],
+    // Files on the post (relay room files, downloaded on demand).
+    let files = super::attachments::import_remote(db, task, host, &row["attachments"])?;
+    let mut payload = json!({"taskId":task,"sessionId":sender,"recipientId":to,"kind":row["kind"],
         "body":row["body"],"replyTo":row["replyTo"],"author":clipped(author,130)});
+    if !files.is_empty() {
+        payload["attachments"] = json!(files);
+    }
     let saved = save_message_with_id(db, &payload, id)?;
     if let Some(time) = row["createdAt"].as_i64() {
         db.execute(

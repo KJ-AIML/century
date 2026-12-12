@@ -1,4 +1,4 @@
-use century_app::{paths::database_path, store::Store};
+use century_app::{attachments, paths::database_path, store::Store};
 use serde_json::{json, Value};
 use std::io::{self, Read};
 use std::time::{Duration, Instant};
@@ -26,7 +26,8 @@ const HELP: &str = "Century local task board
   century-board post TASK_ID --kind question --to SESSION_ID --body TEXT
   century-board post TASK_ID --kind question --body TEXT
   century-board post TASK_ID --kind result --stdin
-  century-board reply QUESTION_ID --body TEXT
+  century-board post TASK_ID --body TEXT --file PATH [--file PATH ...]
+  century-board reply QUESTION_ID --body TEXT [--file PATH ...]
   century-board ask TASK_ID --session SESSION_ID --for TARGET --body TEXT
   century-board task-archive TASK_ID [--undo]
   century-board task-delete TASK_ID
@@ -50,6 +51,10 @@ agent on the card runs, while an approval on it is open, or while it is linked t
 (leave the channel instead, or archive the card).
 New cards and moved cards go to the end of their column unless --top or --before is given.
 Omit --to to address the task participants. Replies return to the original asker.
+--file PATH (repeatable, 8 at most; --image is the same) attaches a file of 25 MB at most to a
+post or reply; on a Space channel every device can open it. thread, inbox and wait list a
+message's files under \"files\" as [image: PATH (name, WxH)] or [file: PATH (name, size)]
+lines, and context ends with them: PATH is a local copy (downloaded on demand) you can open.
 Use ask with --for you or the name of an external party to put a request on the project.
 Use the last inbox row's seq as --after, or 0 to start. Rows with \"handled\": true were already read or answered (before a restart): skip them. Wait returns [] at timeout (default 30 seconds).
 ISSUE is the issue number (7 or #7) or its ID. issue-claim assigns the issue to you, moves it
@@ -137,11 +142,18 @@ fn execute(args: Vec<String>) -> Result<(), String> {
         "thread" => {
             century_app::space_channels::refresh_message_overlay(&db, one_id()?);
             let rows = store.apply("task.thread", json!({"taskId": one_id()?}))?;
-            store.team("space-message-overlay", &json!({"rows": rows}))?
+            let mut rows = store.team("space-message-overlay", &json!({"rows": rows}))?;
+            attachments::cli_annotate(&db, &mut rows);
+            rows
         }
         "context" => {
             century_app::space_channels::refresh_message_overlay(&db, one_id()?);
-            store.apply("task.context", json!({"taskId": one_id()?}))?
+            let text = store.apply("task.context", json!({"taskId": one_id()?}))?;
+            let files = attachments::cli_context_lines(&db, one_id()?).unwrap_or_default();
+            match (text.as_str(), files.is_empty()) {
+                (Some(text), false) => json!(format!("{text}\nFiles (local copies you can open)\n{}\n", files.join("\n"))),
+                _ => text,
+            }
         }
         "members" => store.apply("task.members", json!({"taskId": one_id()?}))?,
         "steps" | "step-add" | "step-done" | "files" => card_action(&store, op, &args[1..])?,
@@ -168,7 +180,11 @@ fn execute(args: Vec<String>) -> Result<(), String> {
                 }),
             )?
         }
-        "inbox" | "wait" => read_inbox(&store, &args[1..], op == "wait")?,
+        "inbox" | "wait" => {
+            let mut rows = read_inbox(&store, &args[1..], op == "wait")?;
+            attachments::cli_annotate(&db, &mut rows);
+            rows
+        }
         "profile" => {
             if args.len() > 2 {
                 return Err("Supply at most one session ID after profile.".into());
@@ -179,7 +195,7 @@ fn execute(args: Vec<String>) -> Result<(), String> {
                 brief => brief,
             }
         }
-        "post" | "reply" | "ask" => post(&store, &args[1..], op)?,
+        "post" | "reply" | "ask" => post(&store, &db, &args[1..], op)?,
         _ => return Err(HELP.into()),
     };
     if let Some(text) = result.as_str() {
@@ -375,7 +391,7 @@ fn read_inbox(store: &Store, args: &[String], wait: bool) -> Result<Value, Strin
     out
 }
 
-fn post(store: &Store, args: &[String], command: &str) -> Result<Value, String> {
+fn post(store: &Store, db: &std::path::Path, args: &[String], command: &str) -> Result<Value, String> {
     let target = args.first().ok_or_else(|| HELP.to_owned())?;
     let mut author = None;
     let mut to = None;
@@ -383,6 +399,7 @@ fn post(store: &Store, args: &[String], command: &str) -> Result<Value, String> 
     let mut kind = String::from("note");
     let mut body = None;
     let mut from_stdin = false;
+    let mut files: Vec<String> = Vec::new();
     let mut it = args[1..].iter();
     while let Some(flag) = it.next() {
         if flag == "--stdin" {
@@ -399,6 +416,7 @@ fn post(store: &Store, args: &[String], command: &str) -> Result<Value, String> 
             "--kind" if command == "post" => kind = value,
             "--for" if command == "ask" => requested_from = Some(value),
             "--body" => body = Some(value),
+            "--file" | "--image" if command != "ask" => files.push(value),
             _ => return Err(format!("Unknown option {flag}.")),
         }
     }
@@ -417,7 +435,14 @@ fn post(store: &Store, args: &[String], command: &str) -> Result<Value, String> 
         body = Some(input);
     }
     let session = identity(author.as_deref())?;
-    let body = body.ok_or("Supply --body or --stdin.")?;
+    if files.len() > 8 {
+        return Err("Attach at most 8 files to one message.".into());
+    }
+    let body = match body {
+        Some(body) => body,
+        None if !files.is_empty() => String::new(),
+        None => return Err("Supply --body or --stdin.".into()),
+    };
     if command == "ask" {
         let mut request = json!({"taskId":target,"sessionId":session,"label":body,
             "target":requested_from.ok_or("Use --for you or the external party's name.")?});
@@ -436,7 +461,25 @@ fn post(store: &Store, args: &[String], command: &str) -> Result<Value, String> 
         request["kind"] = json!(kind);
         request["recipientId"] = json!(to);
     }
-    store.apply("message.post", request)
+    if !files.is_empty() {
+        let task = if command == "reply" {
+            store
+                .team("attachment-message-task", &json!({"messageId": target}))?
+                .as_str()
+                .map(str::to_owned)
+                .ok_or("That question is not on this board.")?
+        } else {
+            target.clone()
+        };
+        request["attachments"] = json!(attachments::cli_attach(db, &task, &files)?);
+    }
+    let mut posted = store.apply("message.post", request)?;
+    if !files.is_empty() {
+        let mut rows = json!([posted]);
+        attachments::cli_annotate(db, &mut rows);
+        posted = rows[0].take();
+    }
+    Ok(posted)
 }
 
 #[cfg(test)]
@@ -484,7 +527,7 @@ mod tests {
             "Which file can we print?",
         ]
         .map(str::to_owned);
-        let input = post(&store, &args, "ask").unwrap();
+        let input = post(&store, &dir.path().join("board.db"), &args, "ask").unwrap();
         assert_eq!(input["sessionId"], "sample-tests");
         assert_eq!(input["workspaceId"], "sample");
         assert_eq!(input["target"], "Print studio");
@@ -497,7 +540,7 @@ mod tests {
             "File?",
         ]
         .map(str::to_owned);
-        assert!(post(&store, &missing, "ask").is_err());
+        assert!(post(&store, &dir.path().join("board.db"), &missing, "ask").is_err());
         assert_eq!(
             store.apply("snapshot", json!({})).unwrap()["inputs"],
             json!([input])

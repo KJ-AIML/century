@@ -437,6 +437,14 @@ impl Team {
         self.bridge("sync", &binding)
     }
 
+    /// Chat attachments: `file-upload` / `file-get` against a room (attachments.rs).
+    pub(crate) fn file_bridge(&self, op: &str, binding: &Value) -> Result<Value, String> {
+        if !matches!(op, "file-upload" | "file-get") {
+            return Err("Unknown file operation.".into());
+        }
+        self.bridge(op, binding)
+    }
+
     /// A bridge call that needs no board executable (the public relay `/health`).
     pub(crate) fn bridge_public(&self, op: &str, binding: &Value) -> Result<Value, String> {
         self.bridge(op, binding)

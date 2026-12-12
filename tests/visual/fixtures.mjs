@@ -28,6 +28,36 @@ const threadT2 = [
   { id: 'n2', seq: 2, taskId: 't2', author: 'Jackal', sessionId: 's1', recipientId: null, replyTo: 'n1', kind: 'reply', body: 'Reproduced. The caption slot is 32 px tall; the title bar is 38 px, so the buttons drop 4 px and cover the search hint. Patch goes in `ui/styles.css`.', createdAt: now - 500000 },
   { id: 'n3', seq: 3, taskId: 't2', author: 'Jackal', sessionId: 's1', recipientId: null, replyTo: null, kind: 'reference', body: '`ui/index.html` · `#window-actions` sits inside the header grid; keep the order or the drag region breaks.', createdAt: now - 420000 },
 ];
+// Chat attachments (ui/chat-images.js), imgMode 'on': #general gets posts with 1, 3 and 6 images,
+// a mixed image + files post and a broken image. 'old-relay': attachment.add refuses like a relay
+// without attachment support. The images are small SVG "screenshots" (data: URLs, CSP-safe).
+const svgShot = (w, h, a, b, label) => 'data:image/svg+xml;base64,' + Buffer.from(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>` +
+  `<rect width="${w}" height="${h}" fill="url(#g)"/><rect x="${w * 0.06}" y="${h * 0.08}" width="${w * 0.88}" height="${h * 0.12}" rx="${h * 0.02}" fill="#ffffff" fill-opacity=".22"/>` +
+  `<rect x="${w * 0.06}" y="${h * 0.26}" width="${w * 0.24}" height="${h * 0.66}" rx="${h * 0.02}" fill="#ffffff" fill-opacity=".14"/><rect x="${w * 0.34}" y="${h * 0.26}" width="${w * 0.6}" height="${h * 0.3}" rx="${h * 0.02}" fill="#ffffff" fill-opacity=".18"/>` +
+  `<circle cx="${w * 0.8}" cy="${h * 0.74}" r="${Math.min(w, h) * 0.12}" fill="#ffffff" fill-opacity=".3"/><text x="${w * 0.36}" y="${h * 0.72}" font-family="Helvetica, Arial, sans-serif" font-size="${Math.round(h * 0.07)}" fill="#ffffff" fill-opacity=".85">${label}</text></svg>`).toString('base64');
+const IMG = (id, name, w, h, a, b) => ({ att: { id, kind: 'image', name, mime: 'image/png', size: 180000 + w * 40, w, h }, url: svgShot(w, h, a, b, name.replace(/\.\w+$/, '')) });
+const IMGS = [
+  IMG('a1', 'caption-overlap-1040.png', 1600, 1000, '#24476b', '#0f2236'),
+  IMG('a2', 'build-macos.png', 1440, 900, '#2f5d50', '#132a24'), IMG('a3', 'build-windows.png', 1200, 900, '#5a3d6b', '#26172f'), IMG('a4', 'build-linux.png', 900, 1200, '#6b4a24', '#2f1f0f'),
+  ...['1360', '1040', '840', '1360-light', '1040-light', '840-light'].map((n, i) => IMG('q' + i, `qa-${n}.png`, 1360, 880, ['#24476b', '#2f5d50', '#5a3d6b', '#c9d6e8', '#cfe3da', '#e2d6ea'][i], ['#0f2236', '#132a24', '#26172f', '#8ea6c4', '#8fb8a6', '#b49ac4'][i])),
+  IMG('a5', 'rail-after-fix.png', 1280, 800, '#1f4f63', '#0c222b'),
+];
+const NOTES_MD = '# Release notes 0.9\n\n- Spaces: channels, members drawer, board\n- Windows: caption buttons no longer overlap search\n- Chat: images and files in messages\n\nKnown issues: #13 members drawer polls while hidden.\n';
+const FILES = [
+  { id: 'f1', kind: 'file', name: 'win11-qa-report.pdf', mime: 'application/pdf', size: 1258291 },
+  { id: 'f2', kind: 'file', name: 'century-0.9.0-logs.zip', mime: 'application/zip', size: 18874368 },
+  { id: 'f3', kind: 'file', name: 'release-notes.md', mime: 'text/markdown', size: NOTES_MD.length },
+];
+const ATT_DATA = Object.fromEntries([...IMGS.map((x) => [x.att.id, x.url]), ['f3', 'data:text/markdown;base64,' + Buffer.from(NOTES_MD).toString('base64')]]);
+const att = (id) => IMGS.find((x) => x.att.id === id)?.att || FILES.find((f) => f.id === id);
+const imageThread = [
+  { id: 'i1', seq: 7, taskId: 't1', author: 'You', sessionId: null, recipientId: null, replyTo: null, kind: 'note', body: 'Caption overlap at 1040 x 720 before the fix:', createdAt: now - 90000, attachments: [att('a1')] },
+  { id: 'i2', seq: 8, taskId: 't1', author: 'Molt', sessionId: 's2', recipientId: null, replyTo: null, kind: 'note', body: 'Three builds side by side.', createdAt: now - 80000, attachments: ['a2', 'a3', 'a4'].map(att) },
+  { id: 'i3', seq: 9, taskId: 't1', author: 'Jackal', sessionId: 's1', recipientId: null, replyTo: null, kind: 'note', body: 'Full QA pass, all six sizes:', createdAt: now - 70000, attachments: ['q0', 'q1', 'q2', 'q3', 'q4', 'q5'].map(att) },
+  { id: 'i4', seq: 10, taskId: 't1', author: 'Jackal', sessionId: 's1', recipientId: null, replyTo: null, kind: 'note', body: 'Report, logs and the notes for 0.9.', createdAt: now - 60000, attachments: [att('a5'), ...FILES] },
+  { id: 'i5', seq: 11, taskId: 't1', author: 'Molt', sessionId: 's2', recipientId: null, replyTo: null, kind: 'note', body: '', createdAt: now - 50000, attachments: [{ id: 'gone', kind: 'image', name: 'crash-dialog.png', mime: 'image/png', size: 92000, w: 1200, h: 800 }] },
+];
 const stages = ['todo', 'in_progress', 'review', 'done'].map((stage, position) => ({ workspaceId: 'ws1', stage, label: stage, position }));
 
 function snapshot(kind) {
@@ -254,7 +284,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, imgMode = '', setup = false }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -287,6 +317,17 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     const THREAD = ${JSON.stringify(thread)};
     window.__boardMarkMs = 600000; // hold the board's moved / failed ring for the shot
     const THREADS = { t1: THREAD, t2: ${JSON.stringify(threadT2)}, t3: [] };
+    const IMG_MODE = ${JSON.stringify(imgMode)};
+    const ATT_DATA = IMG_MODE ? ${JSON.stringify(ATT_DATA)} : {};
+    if (IMG_MODE) THREADS.t1.push(...${JSON.stringify(imageThread)});
+    let attSeq = 0, postSeq = 0;
+    // Visual steps: window.__ciFiles([{ name, type, w, h, color }]) makes File objects (SVG images or
+    // text); __ciPaste / __ciDrop hand them to the composer like a paste / a drop.
+    window.__ciFiles = (specs) => specs.map((f) => new File([f.type && f.type.startsWith('image/')
+      ? '<svg xmlns="http://www.w3.org/2000/svg" width="' + (f.w || 320) + '" height="' + (f.h || 200) + '"><rect width="100%" height="100%" fill="' + (f.color || '#24476b') + '"/><circle cx="70%" cy="40%" r="18%" fill="#fff" fill-opacity=".35"/></svg>'
+      : (f.text || 'notes'.repeat(f.repeat || 1))], f.name, { type: f.type && f.type.startsWith('image/') ? 'image/svg+xml' : f.type || '' }));
+    window.__ciPaste = (specs) => { const dt = new DataTransfer(); for (const f of window.__ciFiles(specs)) dt.items.add(f); document.querySelector('#message').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); return true; };
+    window.__ciDrop = (specs) => { const dt = new DataTransfer(); for (const f of window.__ciFiles(specs)) dt.items.add(f); const el = document.querySelector('#sheet .live-desk.conv #thread'); el.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true })); el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); return true; };
     // Tests add posts (a reply arriving) with this, then fire 'century-changed' (ux-user2-chat.mjs).
     window.__threadPush = (taskId, msg) => { (THREADS[taskId] ||= []).push(msg); };
     // Search-only rows (never shown in a thread): a Thai message, for the palette's Thai query shot.
@@ -327,6 +368,19 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     const SPACE_MODE = ${JSON.stringify(spaceMode)};
     if (SPACE_MODE !== 'old') { DETAIL.spaceEdit = 1; DETAIL.spaceDelete = 1; }
     let SECRETS = [{ keyName: 'GITHUB_TOKEN', value: 'ghp_fixture_value_123', updatedAt: ${NOW} - 2 * 3600000 }, { keyName: 'OPENAI_API_KEY', value: 'sk-fixture-456', updatedAt: ${NOW} - 3 * 86400000 }];
+    // Editable setup (setup-edit.js), setup: true: a relay with the setup fields and channel
+    // management; the Space needs GITHUB_TOKEN (set here) and SENTRY_DSN (missing here).
+    const SETUP_MODE = ${JSON.stringify(Boolean(setup))};
+    if (SETUP_MODE) {
+      Object.assign(DETAIL, { setupEdit: 1, channelManage: 1, secretKeys: SECRETS.map((k) => k.keyName) });
+      DETAIL.space.blueprint = { version: 1, folders: ['repos', 'docs', 'rules', 'share-resources', 'design'], credentials: [
+        { key: 'CENTURY_RELAY_SECRET', scope: 'Cloudflare Space Relay access', required: true },
+        { key: 'GITHUB_TOKEN', scope: 'Pull requests from agents', required: true },
+        { key: 'SENTRY_DSN', scope: 'Error reports from the Windows build', required: true },
+        { key: 'SPACE_TOOL_KEY', scope: 'Optional channel tool token', required: false },
+      ] };
+      DETAIL.files.push({ relPath: 'share-resources/space-manifest.json', content: '{\\n  "space": "Century Jang",\\n  "layout": ["repos", "docs", "rules", "share-resources"]\\n}\\n', version: 1 });
+    }
     const AGENTS = { thisDevice: 'KJ-MBP', source: 'relay', devices: [{ deviceName: 'KJ-MBP', isThisDevice: true, online: true }, { deviceName: 'KJ-WIN', isThisDevice: false, online: true }], agents: [
       { id: 's1', name: 'Jackal', provider: 'Codex', device: 'KJ-MBP', isThisDevice: true, online: true, reachable: true },
       { id: 'b3', name: 'Molt', provider: 'Claude', device: 'KJ-WIN', isThisDevice: false, online: true, reachable: true },
@@ -433,9 +487,13 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       // Space management (space-admin.js): this device's keys, edit / leave / delete, local projects.
       'desktop.spaceSecretList': () => ({ keys: SECRETS.map((k) => ({ keyName: k.keyName, updatedAt: k.updatedAt })) }),
       'desktop.spaceSecretGet': (p) => { const k = SECRETS.find((x) => x.keyName === p.keyName); return k ? { keyName: k.keyName, value: k.value } : Promise.reject('No secret named ' + p.keyName + ' is saved for this Space on this device.'); },
-      'desktop.spaceSecretSet': (p) => { const k = SECRETS.find((x) => x.keyName === p.keyName); if (!p.value) { SECRETS = SECRETS.filter((x) => x !== k); return { keyName: p.keyName, configured: false }; } if (k) Object.assign(k, { value: p.value, updatedAt: Date.now() }); else SECRETS.push({ keyName: p.keyName, value: p.value, updatedAt: Date.now() }); SECRETS.sort((a, b) => a.keyName.localeCompare(b.keyName)); return { keyName: p.keyName, configured: true }; },
+      'desktop.spaceSecretSet': (p) => { const k = SECRETS.find((x) => x.keyName === p.keyName); if (!p.value) { SECRETS = SECRETS.filter((x) => x !== k); return { keyName: p.keyName, configured: false }; } if (k) Object.assign(k, { value: p.value, updatedAt: Date.now() }); else SECRETS.push({ keyName: p.keyName, value: p.value, updatedAt: Date.now() }); SECRETS.sort((a, b) => a.keyName.localeCompare(b.keyName)); if (SETUP_MODE) DETAIL.secretKeys = SECRETS.map((k) => k.keyName); return { keyName: p.keyName, configured: true }; },
       'desktop.spaceSecretDelete': (p) => { const before = SECRETS.length; SECRETS = SECRETS.filter((x) => x.keyName !== p.keyName); return { deleted: SECRETS.length < before }; },
-      'desktop.spaceUpdate': (p) => { if (!DETAIL.spaceEdit) return Promise.reject('This Cloud Relay does not support editing Spaces yet. Update the relay, then try again.'); for (const k of ['name', 'icon', 'color', 'description']) if (p[k] !== undefined) { DETAIL.space[k] = p[k]; const row = LIST.spaces.find((x) => x.id === p.spaceId); if (row) row[k] = p[k]; } return { ok: true, space: DETAIL.space }; },
+      'desktop.spaceUpdate': (p) => { if (!DETAIL.spaceEdit) return Promise.reject('This Cloud Relay does not support editing Spaces yet. Update the relay, then try again.'); for (const k of ['name', 'icon', 'color', 'description']) if (p[k] !== undefined) { DETAIL.space[k] = p[k]; const row = LIST.spaces.find((x) => x.id === p.spaceId); if (row) row[k] = p[k]; }
+        if (DETAIL.setupEdit) { if (p.pinnedBrief !== undefined) DETAIL.space.pinnedBrief = p.pinnedBrief; if (p.folders) DETAIL.space.blueprint.folders = p.folders; if (p.requiredKeys) DETAIL.space.blueprint.credentials = [DETAIL.space.blueprint.credentials[0], ...p.requiredKeys.map((k) => ({ key: k.key, scope: k.description, required: k.required }))]; }
+        return { ok: true, space: DETAIL.space }; },
+      'desktop.spaceCreateChannel': (p) => { const ch = { id: 'c-' + p.name, name: String(p.name).toLowerCase().replace(/[^a-z0-9_\u0e01-\u0e59]+/g, '-'), kind: p.kind || 'chat', category: 'TEXT CHANNELS', topic: p.topic || '', roomId: 'r-' + p.name }; DETAIL.channels.splice(DETAIL.channels.filter((c) => c.kind === 'chat').length, 0, ch); return { channel: ch }; },
+      'desktop.spaceFileDelete': (p) => { DETAIL.files = DETAIL.files.filter((f) => f.relPath !== p.relPath); return { ok: true, relPath: p.relPath, localCopy: 'removed' }; },
       'desktop.spaceLeave': (p) => { DETAIL.local = null; DETAIL.localChannels = []; SNAP.localSpaces = { spaces: [], channels: [], secretKeys: [] }; return { left: true, spaceId: p.spaceId, workspaceId: 'ws1', localWsPath: '${ws.path}' }; },
       'desktop.spaceDelete': (p) => (p.confirm !== DETAIL.space.name ? Promise.reject('Type the Space name to confirm.') : (LIST.spaces = LIST.spaces.filter((x) => x.id !== p.spaceId), { ok: true, id: p.spaceId, deleted: true })),
       'project.rename': (p) => { const w = SNAP.workspaces.find((x) => x.id === p.workspaceId); w.name = p.name; return w; },
@@ -455,7 +513,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'desktop.spaceSyncResources': () => (RES_MODE ? SYNC : { localWsPath: '${ws.path}', syncedCount: 2, files: [], unchanged: [], conflicts: [], skipped: [] }),
       'desktop.spaceSyncConflict': (p) => (RES_MODE === 'conflict-fail' ? Promise.reject('Relay unreachable (timed out after 10 s).') : CONFLICTS[p.relPath] ? { relPath: p.relPath, ...CONFLICTS[p.relPath] } : Promise.reject('This file is not on this device or in the Space.')),
       'desktop.spaceSyncResolve': (p) => (RES_MODE === 'resolve-fail' ? Promise.reject('Files must be inside docs/, rules/ or share-resources/.') : { relPath: p.relPath, keep: p.keep, file: { relPath: p.relPath, version: 7 } }),
-      'desktop.spaceFileSave': (p) => (RES_MODE === 'save-fail' ? Promise.reject('Files must be inside docs/, rules/ or share-resources/.') : { file: { relPath: p.relPath, version: 1 } }),
+      'desktop.spaceFileSave': (p) => { if (RES_MODE === 'save-fail') return Promise.reject('Files must be inside docs/, rules/ or share-resources/.'); if (SETUP_MODE) { const f = DETAIL.files.find((x) => x.relPath === p.relPath); if (f) f.content = p.content; else DETAIL.files.push({ relPath: p.relPath, content: p.content, version: 1 }); DETAIL.files.sort((a, b) => a.relPath.localeCompare(b.relPath)); } return { file: { relPath: p.relPath, version: 1 } }; },
       'desktop.spaceIssueCreate': (p) => { const issue = { id: 'i-new', number: 13, title: p.title, body: p.body, status: 'open', priority: p.priority, assignee: p.assignee, device: 'KJ-MBP', author: p.author, createdAt: Date.now(), updatedAt: Date.now() }; DETAIL.issues.unshift(issue); return { issue }; },
       'desktop.spaceIssueUpdate': (p) => { const i = DETAIL.issues.find((x) => x.id === p.issueId); if (i) Object.assign(i, p.status ? { status: p.status } : {}, p.priority ? { priority: p.priority } : {}); return { ok: true }; },
       'desktop.spaceChannelMembers': () => {
@@ -465,10 +523,26 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
         return MEMBERS;
       },
       'desktop.spaceChannelRemoveMember': (p) => (MEMBERS_MODE === 'remove-fail' ? Promise.reject('This agent is online on another device. Leave the channel from that device instead.') : { removed: true, sessionId: p.sessionId }),
-      'desktop.spaceDefaults': () => ({ defaultBase: ${JSON.stringify(longPaths ? (platform === 'windows' ? 'D:\\KJ\\Projects\\clients\\northwind-traders\\engineering\\shared-workspaces\\century' : '~/Library/Application Support/Century/workspaces/clients/northwind-traders/engineering/shared') : '~/Library/Application Support/Century/workspaces')}, platform: ${JSON.stringify(platform === 'windows' ? 'windows' : 'macos')} }),
+      'desktop.spaceDefaults': () => ({ deviceName: 'KJ-MBP', defaultBase: ${JSON.stringify(longPaths ? (platform === 'windows' ? 'D:\\KJ\\Projects\\clients\\northwind-traders\\engineering\\shared-workspaces\\century' : '~/Library/Application Support/Century/workspaces/clients/northwind-traders/engineering/shared') : '~/Library/Application Support/Century/workspaces')}, platform: ${JSON.stringify(platform === 'windows' ? 'windows' : 'macos')} }),
       // R11 setup step 3: four tools ready, gh missing.
       'desktop.spaceCheckTools': () => ({ tools: [{ name: 'git', ok: true, version: 'git version 2.47.1' }, { name: 'node', ok: true, version: 'v22.11.0' }, { name: 'cargo', ok: true, version: 'cargo 1.83.0' }, { name: 'wrangler', ok: true, version: 'wrangler 3.95.0' }, { name: 'gh', ok: false, version: 'Not found on PATH' }] }),
       'task.thread': (p) => THREADS[p?.taskId] || [],
+      // Chat attachments (ui/chat-images.js). Names with "slow" never finish uploading (spinner shot).
+      'attachment.add': (p) => {
+        const name = p.name || String(p.path || '').split(/[\\\\/]/).pop() || 'file';
+        const size = p.dataBase64 ? Math.floor(p.dataBase64.length * 3 / 4) : 2048;
+        if (IMG_MODE === 'old-relay') return Promise.reject('Update the relay to send images and files.');
+        if (/\\.exe$/i.test(name)) return Promise.reject('This file type is not supported.');
+        if (size > 25 * 1024 * 1024) return Promise.reject('This file is larger than 25 MB.');
+        if (/slow/i.test(name)) return new Promise(() => {});
+        const image = /^image\\//.test(p.mime || ''), id = 'up' + ++attSeq;
+        if (p.dataBase64) ATT_DATA[id] = 'data:' + (p.mime || 'application/octet-stream') + ';base64,' + p.dataBase64;
+        return { id, kind: image ? 'image' : 'file', name, mime: p.mime || '', size, ...(image ? { w: 320, h: 200 } : {}) };
+      },
+      'attachment.get': (p) => (ATT_DATA[p.id] ? { path: '/cache/attachments/' + p.id, mime: '', w: 0, h: 0, dataUrl: ATT_DATA[p.id] } : Promise.reject('This image is no longer on this device.')),
+      'attachment.open': () => true,
+      'attachment.reveal': () => true,
+      ...(IMG_MODE ? { 'message.post': (p) => { const m = { id: 'mp' + ++postSeq, seq: 100 + postSeq, taskId: p.taskId, author: 'You', sessionId: null, recipientId: p.recipientId || null, replyTo: p.replyTo || null, kind: p.kind || 'reply', body: p.body, createdAt: Date.now(), attachments: p.attachments || [] }; (THREADS[p.taskId] ||= []).push(m); window.__lastPost = p; return m; } } : {}),
       'desktop.spaceMessageMeta': () => (CHAN_MODE ? CHAN_META : { channelId: 'c-general', rev: 0, meta: [], supported: false }),
       'desktop.spaceMessageEdit': (p) => { const r = chanRow(p.messageId); Object.assign(r, { body: p.body, editedAt: Date.now(), rev: ++CHAN_META.rev }); return { meta: r }; },
       'desktop.spaceMessageDelete': (p) => { const r = chanRow(p.messageId); Object.assign(r, { body: null, deletedAt: Date.now(), pinnedAt: null, rev: ++CHAN_META.rev }); return { meta: r }; },

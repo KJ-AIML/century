@@ -65,10 +65,20 @@ export const STARTS = [
   { name: "palette-results", opts: space("c-board"), steps: [click(".topbar .search-trigger"), wait("#modal[open] #search-box"), { type: "caption" }, wait("#results .pal-row")], regions: ["#results"] },
   // Agent profiles: the session card and the profile dialog (role, persona, Tools & MCP).
   { name: "agent-profile", opts: { ...local("overview"), profiles: true }, steps: [click('#nav [data-view="sessions"]'), wait("#page .ap-card"), click('#page .ap-card [data-act="ap-open"]'), wait('#modal[open] [data-dialog="ap-profile"] form')], regions: ['#modal [data-dialog="ap-profile"]'] },
+  // Editable Space setup (setup-edit.js): every control of the four wizard steps, and the
+  // template picker of Create a Space.
+  ...[1, 2, 3, 4].map((n) => ({ name: `setup-step-${n}`, opts: { ...space("c-general"), setup: true },
+    steps: [click('[data-act="open-space-onboard"]'), wait('#modal[open] [data-dialog="space-onboard"] .so-stepper'), ...(n > 1 ? [click(`#modal [data-act="so-step"][data-id="${n}"]`), wait(`#modal .so-step-pill.is-active[data-id="${n}"]`)] : [])],
+    regions: ['#modal [data-dialog="space-onboard"] .sw-main'] })),
+  { name: "space-create-template", opts: { ...space("c-general"), setup: true }, steps: [click('#server-rail [data-act="open-space-create"]'), wait('#modal[open] [data-act="se-tpl-pick"]')], regions: ["#modal .se-tplbox"] },
   // Agent requests: the request card's option buttons in #general (requests.js).
   { name: "request-card", opts: { ...space("c-general"), prompts: true }, steps: [wait('#thread .rq[data-request="p1"] [data-act="prompt-answer"]')], regions: ['#thread .rq'] },
   // Blind user 3 #2: an agent's chip in #general opens its profile in the Space; its buttons.
   { name: "space-agent-dialog", opts: space("c-general"), steps: [wait('#sheet[open] .conv-roster [data-act="session"]'), click('#sheet .conv-roster [data-act="session"]'), wait('#modal[open] [data-dialog="space-admin-agent"]')], regions: ['#modal [data-dialog="space-admin-agent"]'] },
+  // Chat attachments (ui/chat-images.js): image grids, file cards, broken image, the composer's
+  // tray (a pasted image and a refused file) and the lightbox.
+  { name: "chat-images", opts: { ...local("overview"), imgMode: "on" }, steps: [click('.rail [data-act="task"][data-id="t1"]'), wait('#thread [data-message="i5"] .ci-broken'), { eval: 'window.__ciPaste([{ name: "shot.png", type: "image/png" }, { name: "setup.exe", type: "application/x-msdownload" }])' }, wait('.ci-pend[data-state="error"]')], regions: ["#thread .ci-atts", "#sheet .card-composer", "#sheet .ci-side"] },
+  { name: "chat-lightbox", opts: { ...local("overview"), imgMode: "on" }, steps: [click('.rail [data-act="task"][data-id="t1"]'), wait('#thread [data-act="ci-view"][data-message="i2"]'), click('#thread [data-act="ci-view"][data-message="i2"]'), wait("#ci-lightbox[open] .ci-lb-img")], regions: ["#ci-lightbox"] },
   { name: "palette-commands", opts: local("overview"), steps: [click(".topbar .search-trigger"), wait("#modal[open] #search-box"), wait("#results .pal-row")], regions: ["#results"] },
 ];
 
@@ -185,6 +195,13 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "close-modal" && d.region.includes("space-admin-agent"), expect: () => ({ notExists: "#modal[open]", exists: "body.in-space" }) },
   { when: (d) => d.act === "sa-agent-mention", expect: () => ({ exists: "body.in-space #sheet[open] .conv-head", notExists: "#modal[open]" }) },
   { when: (d) => d.act === "close-modal" && d.region.includes("space-msg-move"), expect: () => ({ notExists: "#modal[open]", screen: "desk" }) },
+  // ---- chat attachments: a thumbnail opens the lightbox; its arrows and Open / Show in Finder keep
+  // it open; Close shuts it. Attach (system file dialog), remove, Retry, Open and Show in Finder
+  // on a file card stay in the conversation.
+  { when: (d) => d.act === "ci-view", expect: () => ({ exists: "#ci-lightbox[open] .ci-lb-img", staysPlace: true }) },
+  { when: (d) => ["ci-lb-prev", "ci-lb-next", "ci-lb-open", "ci-lb-reveal"].includes(d.act), expect: () => ({ exists: "#ci-lightbox[open]", staysPlace: true }) },
+  { when: (d) => d.act === "ci-lb-close", expect: () => ({ notExists: "#ci-lightbox[open]", exists: "#sheet[open] .conv-head" }) },
+  { when: (d) => ["ci-attach", "ci-remove", "ci-retry", "ci-file-open", "ci-file-reveal"].includes(d.act), expect: () => ({ exists: "#sheet[open] .conv-head", stays: true }) },
   // Agent requests: answering a request card stays in the conversation (the card shows the outcome).
   { when: (d) => ["prompt-answer", "prompt-send"].includes(d.act), expect: () => ({ staysPlace: true, exists: "#sheet[open] .conv-head" }) },
   // ---- palette rows
@@ -203,6 +220,10 @@ export const DESTINATIONS = [
   // row says Asked); the conversation's "New messages" button scrolls to the newest post in place.
   { when: (d) => d.act === "ask-device-add", expect: () => ({ exists: '#modal[open] [data-dialog="members"] .member-asked', stays: true }) },
   { when: (d) => d.act === "chat-jump", expect: () => ({ exists: "#sheet[open] .conv-head", stays: true }) },
+  // Editable setup: every wizard control edits in place (a confirm bar, an edit row, an error),
+  // so the wizard stays open; the template picker stays in Create a Space.
+  { when: (d) => d.act?.startsWith("se-tpl-"), expect: () => modal('[data-dialog="space-create"]') },
+  { when: (d) => d.act?.startsWith("se-") || ["so-step", "so-path-mode", "so-pick-base", "so-preview-file", "so-recheck-tools", "so-agent-mode", "so-provider"].includes(d.act), expect: () => modal('[data-dialog="space-onboard"]') },
   { when: (d) => d.act === "so-check-again", expect: () => ({ exists: '#modal[open] [data-dialog="space-onboard"][data-step="check"]', stays: true }) },
   { when: (d) => d.act === "so-check-done", expect: () => ({ screen: "desk", exists: "#sheet[open] .conv-head", notExists: "#modal[open]" }) },
   { when: (d) => !d.act && (d.taskMore || d.data?.taskOpen !== undefined), expect: () => ({ exists: ".ctx-menu, #sheet[open]" }) },
@@ -302,6 +323,7 @@ async function openStart(browser, port, start, errors) {
       if (!ok) throw new Error(`${start.name}: nothing matches ${step.click}`);
     }
     if (step.type) await page.send("Input.insertText", { text: step.type });
+    if (step.eval) await page.evaluate(step.eval);
     if (step.wait && !(await waitFor(page, step.wait, 3000))) throw new Error(`${start.name}: timed out waiting for ${step.wait}`);
     await sleep(150);
   }
