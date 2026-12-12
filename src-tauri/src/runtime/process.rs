@@ -112,6 +112,8 @@ pub(super) fn command(
     if let Some(writable_root) = board_writable_root_override(db) {
         cmd.args(["-c", &writable_root]);
     }
+    // Inherited host-agent session markers first (crate::agent_env), then Century's own.
+    crate::agent_env::clean(&mut cmd);
     cmd.current_dir(cwd)
         .env("CENTURY_BOARD_DB", db)
         .env("CENTURY_DB", db)

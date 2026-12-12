@@ -211,7 +211,9 @@ mod platform {
         for &(name, value) in identity {
             additions.push((name, value.map(OsString::from)));
         }
-        let mut entries: Vec<(Vec<u16>, Vec<u16>)> = env::vars_os()
+        // Inherited host-agent session markers never reach the child (crate::agent_env).
+        let mut entries: Vec<(Vec<u16>, Vec<u16>)> = crate::agent_env::clean_vars()
+            .into_iter()
             .map(|(key, value)| (key.encode_wide().collect(), value.encode_wide().collect()))
             .collect();
         for (name, value) in additions {
@@ -587,11 +589,14 @@ mod platform {
         db: &Path,
         identity: &[(&str, Option<&str>)],
     ) -> Result<Vec<(OsString, Option<OsString>)>, String> {
-        let mut vars = vec![
+        // Inherited host-agent session markers first (crate::agent_env), then Century's own.
+        let mut vars: Vec<(OsString, Option<OsString>)> =
+            crate::agent_env::inherited().into_iter().map(|name| (name, None)).collect();
+        vars.extend([
             (OsString::from("PATH"), Some(augmented_path()?)),
             (OsString::from("CENTURY_BOARD_DB"), Some(db.as_os_str().to_owned())),
             (OsString::from("CENTURY_DB"), Some(db.as_os_str().to_owned())),
-        ];
+        ]);
         for &(name, value) in identity {
             vars.push((OsString::from(name), value.map(OsString::from)));
         }
@@ -698,6 +703,8 @@ mod platform {
                  trap '_century_code=130; _century_done; exit 130' INT\n\
                  trap '_century_code=143; _century_done; exit 143' TERM\n"
             ));
+            // Terminal.app's shell is not Century's child: unset what it carries, not only ours.
+            script.push_str(&crate::agent_env::shell_unset());
             for (k, v) in env_vars {
                 let key = k.to_string_lossy();
                 match v {

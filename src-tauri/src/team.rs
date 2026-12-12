@@ -469,6 +469,7 @@ impl Team {
             let _ = self.node.set(find_node()?);
         }
         let mut command = Command::new(self.node.get().ok_or("Node.js unavailable.")?);
+        crate::agent_env::clean(&mut command);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;

@@ -106,7 +106,7 @@ fn check_tools() -> Vec<Value> {
 
 fn probe_tool(name: &str, args: &[&str]) -> Option<String> {
     let mut cmd = Command::new(name);
-    cmd.args(args);
+    crate::agent_env::clean(&mut cmd).args(args);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

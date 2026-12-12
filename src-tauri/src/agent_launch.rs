@@ -512,6 +512,7 @@ pub fn check_server(s: &Server, cwd: &Path, timeout: Duration) -> Value {
         return json!({"ok": false, "message": format!("{} was not found on this device's PATH.", s.command)});
     };
     let mut cmd = Command::new(&exe);
+    crate::agent_env::clean(&mut cmd);
     cmd.args(&s.args).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     #[cfg(unix)]
     if let Ok(path) = crate::native_console::augmented_path() {

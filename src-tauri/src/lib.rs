@@ -1,3 +1,4 @@
+mod agent_env;
 mod agent_launch;
 pub mod attachments;
 mod controller;
