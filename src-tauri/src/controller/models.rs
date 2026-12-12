@@ -41,6 +41,7 @@ pub(super) fn parse_agy(text: &str) -> Vec<(String, String)> {
 fn run_models(exe: &Path) -> Result<String, String> {
     use std::io::Read;
     let mut command = Command::new(exe);
+    crate::agent_env::clean(&mut command);
     command
         .arg("models")
         .stdin(Stdio::null())
