@@ -10,10 +10,10 @@
   max-height: calc(100vh - 96px);
   padding: 0;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: var(--dialog-radius);
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
-  box-shadow: var(--shadow-3);
+  box-shadow: var(--surface-elev-3);
 }
 
 #modal .pal {

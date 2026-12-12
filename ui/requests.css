@@ -2,9 +2,9 @@
    answer" status line (requests.js). Tokens only (tokens/semantic.css). */
 .rq {
   display: grid; gap: 8px; max-width: 640px; margin: 4px 0 2px; padding: 10px 12px;
-  border: 1px solid var(--border-strong); border-radius: var(--radius-8); background: var(--bg-raised);
+  border: 1px solid var(--border-strong); border-radius: var(--card-radius); background: var(--bg-raised);
 }
-.rq[data-state="pending"] { border-color: var(--info); box-shadow: var(--shadow-1); }
+.rq[data-state="pending"] { border-color: var(--info); box-shadow: var(--surface-elev-1); }
 .rq-head { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--fg-default); font-size: var(--text-13); }
 .rq-head strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rq-head .avatar { width: 16px; height: 16px; flex: none; }

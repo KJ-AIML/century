@@ -514,7 +514,7 @@
   padding: 2px;
   border-radius: 6px;
   background: var(--bg-surface);
-  box-shadow: var(--shadow-3);
+  box-shadow: var(--surface-elev-3);
   opacity: 0;
   pointer-events: none;
 }
@@ -557,13 +557,13 @@
   padding: 0;
   border: 0;
   border-radius: 8px;
-  background: linear-gradient(var(--bg-inset), var(--bg-surface));
-  box-shadow: inset 0 1px 0 var(--glint), 0 0 0 1px var(--border-strong), var(--shadow-2);
+  background: var(--surface-fill-tall) var(--surface-fill-base);
+  box-shadow: var(--surface-sheen), 0 0 0 1px var(--border-strong), var(--surface-elev-2);
   transition: box-shadow 120ms linear;
 }
 #sheet .live-desk.conv .card-composer:focus-within {
   border: 0;
-  box-shadow: inset 0 1px 0 var(--glint), 0 0 0 1px var(--focus-ring), 0 0 0 4px color-mix(in srgb, var(--focus-ring) 18%, transparent);
+  box-shadow: var(--surface-sheen), 0 0 0 1px var(--focus-ring), 0 0 0 4px color-mix(in srgb, var(--focus-ring) 18%, transparent);
 }
 #sheet .live-desk.conv .card-composer textarea {
   display: block;
@@ -848,7 +848,7 @@ html:not([data-platform="macos"]) #sheet .live-desk.conv .conv-kbd .k-mac { disp
     right: 0;
     bottom: 0;
     width: min(264px, 86%);
-    box-shadow: inset 1px 0 0 var(--border-subtle), var(--shadow-3);
+    box-shadow: inset 1px 0 0 var(--border-subtle), var(--surface-elev-3);
   }
   #sheet .live-desk.conv .conv-topic { display: none; }
   #sheet .live-desk.conv .conv-title { max-width: none; flex: 0 1 auto; }
@@ -864,7 +864,7 @@ html:not([data-platform="macos"]) #sheet .live-desk.conv .conv-kbd .k-mac { disp
   border: 0;
   border-radius: 8px;
   background: var(--bg-surface);
-  box-shadow: 0 0 0 1px var(--border-subtle), var(--shadow-3);
+  box-shadow: 0 0 0 1px var(--border-subtle), var(--surface-elev-3);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }

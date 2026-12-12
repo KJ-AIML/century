@@ -4,7 +4,7 @@
 //
 //   node tests/visual/shoot.mjs                         # shoot the matrix into tests/visual/out/current
 //   node tests/visual/shoot.mjs --out DIR               # ... into DIR
-//   node tests/visual/shoot.mjs --only space            # only shots whose file name contains "space"
+//   node tests/visual/shoot.mjs --only space            # only shots whose file name contains "space" (a,b = either)
 //   node tests/visual/shoot.mjs --baseline DIR          # shoot, then pixel-diff against DIR
 //   node tests/visual/shoot.mjs --compare BASE CURRENT  # pixel-diff two folders, no browser
 //
@@ -24,6 +24,8 @@ const args = process.argv.slice(2);
 const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 const OUT = resolve(opt("--out") || join(HERE, "out/current"));
 const ONLY = opt("--only");
+// --only a,b,c keeps shots whose file name contains any of the parts.
+const only = (f) => !ONLY || ONLY.split(",").some((part) => part && f.includes(part));
 const BASELINE = opt("--baseline") && resolve(opt("--baseline"));
 const CONCURRENCY = Number(opt("--jobs") || 4);
 
@@ -219,6 +221,19 @@ const views = [
     ].map(([name, view, steps, keepFocus, widths]) => ({ name, kind: view.view === "space" ? "space" : "local", view, steps, keepFocus: Boolean(keepFocus), ...(widths ? { widths } : {}) }));
   })(),
 ];
+// Surface: Flat (Settings > Appearance > Surface, html[data-surface="flat"]): the same scenes as
+// their Liquid originals in all three themes, plus the live switch from Liquid in Settings (EN / TH).
+const flatScenes = ["space-board", "ask-card", "turns-merged-ask", "task-delete-dialog", "settings-appearance", "conv-composer-at", "local-overview"];
+for (const name of flatScenes) {
+  const v = views.find((x) => x.name === name);
+  if (!v) throw new Error(`flat scene: no view named ${name}`);
+  const { tags, ...rest } = v;
+  views.push({ ...rest, name: `flat-${name}`, surface: "flat", widths: name === "space-board" || name === "task-delete-dialog" ? [1360, 840] : [1360] });
+}
+const surfaceSwitch = [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }, { click: '.set-nav-item[data-id="appearance"]' }, { wait: "#settings-appearance" },
+  { click: '.ap-seg [data-act="set-ui-surface"][data-id="flat"]' }, { wait: 'html[data-surface="flat"] .ap-seg [data-act="set-ui-surface"][data-id="flat"].is-on' }, { focus: '.ap-seg [data-act="set-ui-surface"][data-id="flat"]' }];
+views.push({ name: "flat-surface-switch", kind: "local", keepFocus: true, widths: [1360, 840], view: { view: "desk", workspaceId: "ws1" }, steps: surfaceSwitch },
+  { name: "flat-surface-switch-th", kind: "local", keepFocus: true, lang: "th", widths: [1360], view: { view: "desk", workspaceId: "ws1" }, steps: surfaceSwitch });
 
 function setupViews() {
   const two = { kind: "space", setup: true, widths: [1360, 840], view: space("c-general") };
@@ -719,7 +734,7 @@ function compare(baseDir, curDir) {
     else if (r.diff === 0) rows.push({ file: f, status: "same", diff: 0 });
     else { writeFileSync(join(diffDir, f), encodePng(r.image)); rows.push({ file: f, status: "changed", diff: r.diff, pct: +(100 * r.diff / r.total).toFixed(3) }); }
   }
-  for (const f of readdirSync(baseDir).filter((f) => f.endsWith(".png"))) if (!files.includes(f) && (!ONLY || f.includes(ONLY))) rows.push({ file: f, status: "missing" });
+  for (const f of readdirSync(baseDir).filter((f) => f.endsWith(".png"))) if (!files.includes(f) && only(f)) rows.push({ file: f, status: "missing" });
   writeFileSync(join(curDir, "diff-report.json"), JSON.stringify(rows, null, 1));
   const bad = rows.filter((r) => r.status !== "same");
   for (const r of bad) console.log(`  ${r.status.padEnd(12)} ${r.file}${r.diff ? `  ${r.diff} px (${r.pct}%)` : ""}`);
@@ -737,7 +752,7 @@ async function main() {
     if (v.onlyPlatform && v.onlyPlatform !== c.platform) continue;
     if (v.tags && !v.tags.includes(c.tag)) continue;
     if (v.widths && !v.widths.includes(size.width)) continue;
-    if (!ONLY || file.includes(ONLY)) jobs.push({ ...v, ...c, size, file });
+    if (only(file)) jobs.push({ ...v, ...c, size, file });
   }
   const server = await serve();
   const browser = await launch();

@@ -42,7 +42,7 @@
   --ease-drawer: var(--ease-standard);
   --shadow-sm: var(--shadow-1);
   --shadow-md: var(--shadow-2);
-  --shadow-lg: var(--shadow-3);
+  --shadow-lg: var(--surface-elev-3);
   --shadow-border: var(--shadow-ring);
   --shadow-border-hover: var(--shadow-ring-hover);
   --image-outline: var(--border-image);

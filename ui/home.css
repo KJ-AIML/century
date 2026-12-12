@@ -7,7 +7,7 @@
 
 #page:has(> .hm), #page:has(> .ny), #page:has(> .ss) { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
 #page > :is(.hm, .ny, .ss) {
-  --r8-card: linear-gradient(var(--bg-inset), var(--bg-surface) 40px);
+  --r8-card: var(--surface-fill) var(--surface-fill-base);
   --r8-ring: 0 0 0 1px var(--border-subtle);
   flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 0;
   margin: 0; padding: 0; border: 0; background: none; font-size: 13px; color: var(--fg-default);
@@ -86,7 +86,7 @@
 #page .hm-menu[open] > summary { background: var(--bg-raised); color: var(--fg-default); }
 #page .hm-menu-pop {
   position: absolute; right: 0; top: 30px; z-index: 40; min-width: 220px; padding: 4px; display: grid;
-  border-radius: 8px; background: var(--bg-menu); box-shadow: var(--shadow-3), 0 0 0 1px var(--border-subtle); font-size: 13px;
+  border-radius: 8px; background: var(--bg-menu); box-shadow: var(--surface-elev-3), 0 0 0 1px var(--border-subtle); font-size: 13px;
 }
 #page .hm-menu-pop :is(.hm-mi, .ss-mi) {
   display: flex; align-items: center; gap: 8px; height: 28px; min-height: 0; padding: 0 8px; width: 100%;
@@ -123,8 +123,8 @@
 }
 #page .hm-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; border: 0; background: none; }
 #page .hm-kpi {
-  display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px 14px; border-radius: 8px;
-  background: var(--r8-card); box-shadow: inset 0 1px 0 var(--glint), var(--r8-ring);
+  display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px 14px; border-radius: var(--card-radius);
+  background: var(--r8-card); box-shadow: var(--surface-sheen), var(--r8-ring);
 }
 #page .hm-kpi-label { font-size: 12px; color: var(--fg-muted); }
 #page .hm-kpi-value { font-size: 22px; font-weight: 600; line-height: 1.1; color: var(--fg-default); font-variant-numeric: tabular-nums; }
@@ -149,8 +149,8 @@
 #page .hm-sec-h > .hm-link:last-child { margin-left: auto; }
 #page .hm-range { font-size: 12px; color: var(--fg-muted); white-space: nowrap; }
 #page :is(.hm-list, .hm-table, .hm-card, .hm-empty, .hm .queue-clear) {
-  margin: 0; padding: 0; border: 0; border-radius: 8px; overflow: hidden; min-width: 0;
-  background: var(--r8-card); box-shadow: inset 0 1px 0 var(--glint), var(--r8-ring);
+  margin: 0; padding: 0; border: 0; border-radius: var(--card-radius); overflow: hidden; min-width: 0;
+  background: var(--r8-card); box-shadow: var(--surface-sheen), var(--r8-ring);
 }
 #page .hm-list > *, #page .hm-table > * { border-top: 1px solid var(--border-subtle); }
 #page .hm-list > :first-child, #page .hm-table > :first-child { border-top: 0; }
@@ -352,7 +352,7 @@
 #page .ny-meta .glyph { color: var(--fg-icon); flex: none; }
 #page .ny-detail h2 { font-size: 18px; font-weight: 600; line-height: 1.3; color: var(--fg-default); margin-top: -6px; overflow-wrap: anywhere; }
 #page .ny-origin { font-size: 13px; color: var(--fg-muted); margin-top: -8px; }
-#page .ny-box { border-radius: 8px; overflow: hidden; background: var(--r8-card); box-shadow: inset 0 1px 0 var(--glint), var(--r8-ring); }
+#page .ny-box { border-radius: var(--card-radius); overflow: hidden; background: var(--r8-card); box-shadow: var(--surface-sheen), var(--r8-ring); }
 #page .ny-box > header { display: flex; align-items: center; height: 36px; padding: 0 14px; font-size: 12px; color: var(--fg-muted); border-bottom: 1px solid var(--border-subtle); }
 #page .ny-code { margin: 0; padding: 12px 14px; max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.6 var(--mono); color: var(--fg-default); background: none; border: 0; }
 #page .ny-box > footer { display: flex; align-items: center; gap: 6px; padding: 8px 14px; font-size: 12px; color: var(--warn-fg); border-top: 1px solid var(--border-subtle); }
@@ -466,7 +466,7 @@
 #page .ss-grid.is-single { grid-template-columns: minmax(0, 1fr); }
 #page .ss :is(.ss-card, .worktree-panel, .session-request) {
   margin: 0; padding: 0; border: 0; border-radius: 8px; min-width: 0; overflow: hidden;
-  background: var(--r8-card); box-shadow: inset 0 1px 0 var(--glint), var(--r8-ring);
+  background: var(--r8-card); box-shadow: var(--surface-sheen), var(--r8-ring);
 }
 #page .ss .ss-card-h { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; margin: 0; border: 0; border-bottom: 1px solid var(--border-subtle); background: none; font-size: 13px; }
 #page .ss .ss-card-h h2 { font-size: 13.5px; font-weight: 600; color: var(--fg-default); display: flex; align-items: center; gap: 6px; }
