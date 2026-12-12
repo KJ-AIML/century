@@ -210,7 +210,7 @@ pub fn state_dir(db: &Path, session: &str) -> Result<PathBuf, String> {
     Ok(base.join("agent-profiles").join(session))
 }
 
-const FILES: [&str; 4] = ["system-prompt.md", "instructions.md", "mcp.json", "opencode.json"];
+const FILES: [&str; 5] = ["system-prompt.md", "instructions.md", "mcp.json", "opencode.json", "claude-settings.json"];
 
 fn private_dir(dir: &Path) -> Result<(), String> {
     #[cfg(unix)]
@@ -419,6 +419,27 @@ pub fn prepare(db: &Path, session: &str, provider: &str, p: &Profile, guide: &st
     Ok(out)
 }
 
+/// Claude Code only: the per-session settings file (folder 0700, file 0600) whose
+/// `PermissionRequest` hook sends permission prompts and AskUserQuestion questions to Century
+/// (`century-board prompt-hook`, crate::prompts). Returns the `--settings=FILE` argument. The
+/// owner's own settings and hooks still apply: `--settings` adds to them.
+pub fn claude_prompt_settings(db: &Path, session: &str, board: &Path) -> Result<String, String> {
+    let board = path_text(board)?;
+    if board.contains(['$', '`']) {
+        return Err("The board tool path contains characters a hook command cannot quote.".into());
+    }
+    let dir = state_dir(db, session)?;
+    private_dir(&dir)?;
+    let settings = json!({"hooks": {"PermissionRequest": [{"matcher": "*", "hooks": [{
+        "type": "command",
+        "command": format!("\"{board}\" prompt-hook"),
+        "timeout": crate::prompts::HOOK_TIMEOUT_SECS,
+    }]}]}});
+    let file = dir.join("claude-settings.json");
+    write_private(&file, &serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?)?;
+    Ok(format!("--settings={}", path_text(&file)?))
+}
+
 /// Environment names an MCP server may not set on the Codex process (they steer the CLI itself).
 pub fn reserved_env(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
@@ -618,6 +639,26 @@ mod tests {
         // An emptied profile removes the files.
         let none = prepare(&db, "s-1", "Claude", &Profile::default(), "GUIDE").unwrap();
         assert!(none.system_file.is_none() && none.args.is_empty() && !mcp.exists());
+    }
+
+    #[test]
+    fn claude_gets_a_private_prompt_hook_settings_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = tmp.path().join("century.sqlite3");
+        let board = tmp.path().join("bin").join("century-board");
+        let arg = claude_prompt_settings(&db, "s-9", &board).unwrap();
+        let file = tmp.path().join("agent-profiles").join("s-9").join("claude-settings.json");
+        assert_eq!(arg, format!("--settings={}", file.display()));
+        let cfg: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let hook = &cfg["hooks"]["PermissionRequest"][0]["hooks"][0];
+        assert_eq!(hook["command"], format!("\"{}\" prompt-hook", board.display()));
+        assert_eq!(hook["timeout"], crate::prompts::HOOK_TIMEOUT_SECS);
+        #[cfg(unix)]
+        assert_eq!(mode(&file), 0o600);
+        // A profile rewrite leaves no stale copy behind; deleting the session removes it.
+        clear_files(&db, "s-9");
+        assert!(!file.exists());
+        assert!(claude_prompt_settings(&db, "s-9", Path::new("/tmp/$(x)/century-board")).is_err());
     }
 
     #[test]

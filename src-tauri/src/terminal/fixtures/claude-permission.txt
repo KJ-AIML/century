@@ -1,0 +1,21 @@
+ ✻ Welcome to Claude Code!
+
+> run the tests, then push the release branch
+
+● Bash(npm test)
+  ⎿  42 passing (3s)
+
+● Bash(git push origin main)
+  ⎿  Running…
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Bash command                                                                 │
+│                                                                              │
+│   git push origin main                                                       │
+│   Push the release branch to origin                                          │
+│                                                                              │
+│ Do you want to proceed?                                                      │
+│ ❯ 1. Yes                                                                     │
+│   2. Yes, and don't ask again for git push commands in /Users/kj/century     │
+│   3. No, and tell Claude what to do differently (esc)                        │
+╰──────────────────────────────────────────────────────────────────────────────╯

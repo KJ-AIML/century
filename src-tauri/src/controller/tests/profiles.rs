@@ -86,8 +86,20 @@ fn terminal_launches_get_each_providers_profile_mechanism() {
     let r = rig();
     let cal = r.agent("Claude", "Cal");
     let (id, run) = (cal["id"].as_str().unwrap(), cal["runId"].as_str().unwrap());
-    // Without a profile nothing changes.
-    assert!(r.controller.terminal_profile(id, run).unwrap().is_none());
+    // Without a profile only the request bridge is added: Claude's permission prompts and
+    // questions also go to Century (a private settings file with the PermissionRequest hook).
+    let bare = r.controller.terminal_profile(id, run).unwrap().unwrap();
+    assert!(bare.system_file.is_none());
+    assert_eq!(bare.args.len(), 1);
+    assert!(bare.args[0].starts_with("--settings=") && bare.args[0].ends_with("claude-settings.json"));
+    let argv = launch_argv_with(Path::new("/usr/local/bin/claude"), false, &Tuning::default(), Some(&bare)).unwrap();
+    assert_eq!(argv[0], "--append-system-prompt");
+    assert_eq!(argv[2], bare.args[0]);
+    let hook: Value = serde_json::from_str(&std::fs::read_to_string(bare.args[0].trim_start_matches("--settings=")).unwrap()).unwrap();
+    assert!(hook["hooks"]["PermissionRequest"][0]["hooks"][0]["command"].as_str().unwrap().ends_with("century-board\" prompt-hook"));
+    // Other providers still get nothing without a profile.
+    let pi = r.agent("Pi", "Pia");
+    assert!(r.controller.terminal_profile(pi["id"].as_str().unwrap(), pi["runId"].as_str().unwrap()).unwrap().is_none());
     r.store.team("space-bind-save", &json!({"spaceId": "sp", "slug": "crew", "name": "Crew",
         "workspaceId": r.ws["id"], "localWsPath": "/tmp"})).unwrap();
     r.store.team("space-secret-set", &json!({"spaceId": "sp", "keyName": "GH_PAT", "value": "ghp_launch_secret"})).unwrap();

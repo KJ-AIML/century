@@ -1,0 +1,10 @@
+● Here are two ways to fix it:
+  1. Use Postgres for the queue
+  2. Keep SQLite and add a WAL checkpoint
+
+  Tell me which one you prefer.
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ >                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts

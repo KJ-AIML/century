@@ -1,0 +1,6 @@
+$ ./deploy.sh
+Where should this build go?
+1) staging
+2) production
+3) cancel
+#?
