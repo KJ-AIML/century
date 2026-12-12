@@ -202,3 +202,33 @@ const fakeRead = async (f) => `data:${f.type || "application/octet-stream"};base
 }
 
 console.log("chat-images: ok");
+
+// ---- Files panel: every attachment in the conversation, newest first
+{
+  const { threadAttachments, attachmentRowsHtml } = await import("../ui/chat-images.js");
+  const { artifactsPanel } = await import("../ui/workbench.js");
+  const thread = [
+    { id: "m1", author: "You", createdAt: 1000, attachments: [{ id: "a", kind: "image", name: "old.png", size: 10 }] },
+    { id: "m2", author: "Molt", createdAt: 3000, attachments: [{ id: "f", kind: "file", name: "new.pdf", mime: "application/pdf", size: 2048 }] },
+    { id: "m3", author: "Jackal", createdAt: 2000, deleted: true, attachments: [{ id: "x", kind: "file", name: "gone.zip", size: 1 }] },
+  ];
+  const all = threadAttachments(thread);
+  assert.deepEqual(all.map((x) => x.att.id), ["f", "a"], "newest first, deleted posts skipped");
+  const rows = attachmentRowsHtml(all, "t1");
+  assert.match(rows, /data-act="jump-question" data-id="m2"/, "a row jumps to its post");
+  assert.match(rows, /2.0 KB · Molt/);
+  assert.match(rows, /data-act="ci-file-open" data-task="t1" data-id="f"/);
+  assert.match(rows, /data-act="ci-file-reveal" data-task="t1" data-id="a"/);
+  const s = { taskId: "t1", threadFor: "t1", thread, data: { tasks: [{ id: "t1" }], localSpaces: { channels: [] } }, cardTools: { taskId: "t1", files: [] } };
+  let html = artifactsPanel(s);
+  assert.match(html, /<small>2<\/small><\/h3>/, "the count includes attachments");
+  assert.match(html, /<option value="attachments" >Attachments<\/option>/);
+  assert.ok(!html.includes("No files in this selection."));
+  html = artifactsPanel({ ...s, artifactFilter: "attachments" });
+  assert.match(html, /value="attachments" selected/);
+  assert.match(html, /new\.pdf/);
+  setChatLang({ settings: { language: "th" } });
+  assert.match(artifactsPanel(s), />ไฟล์แนบ<\/option>/);
+  setChatLang({ settings: { language: "en" } });
+}
+console.log("chat-images files panel: ok");

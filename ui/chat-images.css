@@ -311,3 +311,33 @@ dialog.ci-lightbox::backdrop { background: var(--bg-scrim); }
   .ci-spin { animation: none; }
   .ci-preview summary .glyph { transition: none; }
 }
+
+/* ---------- Files panel: attachments posted in this conversation ---------- */
+.ci-side { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.ci-side-head { display: flex; align-items: baseline; gap: 6px; margin: 8px 0 2px; color: var(--fg-muted); font-size: 11.5px; font-weight: 500; }
+.ci-side-head small { color: var(--fg-faint); }
+.ci-side-row { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 2px 4px 2px 0; border-radius: 6px; }
+.ci-side-row:hover { background: var(--bg-hover); }
+.ci-side-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  box-shadow: none;
+  color: var(--fg-default);
+  text-align: left;
+  cursor: pointer;
+}
+.ci-side-main:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ci-side-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ci-side-text strong { overflow: hidden; font-size: 12.5px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.ci-side-text small { overflow: hidden; color: var(--fg-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.ci-side-row .ci-file-btn { background: none; border-color: transparent; }
+.ci-side-row .ci-file-btn:hover { background: var(--bg-surface); border-color: var(--border-subtle); }
+.ci-badge[data-type="image"] { color: var(--info-fg); }
