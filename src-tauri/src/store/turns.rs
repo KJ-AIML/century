@@ -291,23 +291,38 @@ pub(super) struct Post {
     pub at: i64,
     pub route: Option<Value>,
     pub turn: Option<Value>,
+    /// A top-level post's addressees: its recipient, else the agents it @mentions.
+    pub addressed: Vec<String>,
+    /// An agent's request card (`century-request:`): never folded as a held reply.
+    pub request: bool,
 }
 
 fn posts(db: &Connection, task: &str) -> Result<Vec<Post>> {
+    let roster = collaboration::roster(db, task)?;
     let mut stmt = db.prepare_cached(
-        "SELECT id,session_id,reply_to,created_at,CASE WHEN instr(body,'century-route:')>0
-            OR instr(body,'century-turn:')>0 THEN body END FROM messages WHERE task_id=?1 ORDER BY seq",
+        "SELECT id,session_id,reply_to,created_at,recipient_id,body FROM messages WHERE task_id=?1 ORDER BY seq",
     )?;
     let rows = stmt
         .query_map([task], |r| {
-            let body: Option<String> = r.get(4)?;
+            let body: String = r.get(5)?;
+            let reply_to: Option<String> = r.get(2)?;
+            let recipient: Option<String> = r.get(4)?;
+            let turn = turn_of(&body);
+            // Derived from the post itself, so threads from before turn-taking get it too.
+            let addressed = match (&reply_to, &turn, recipient) {
+                (None, None, Some(to)) => vec![to],
+                (None, None, None) => collaboration::mentioned(&body, &roster).ids,
+                _ => vec![],
+            };
             Ok(Post {
                 id: r.get(0)?,
                 session: r.get(1)?,
-                reply_to: r.get(2)?,
                 at: r.get(3)?,
-                route: body.as_deref().and_then(route_of),
-                turn: body.as_deref().and_then(turn_of),
+                route: route_of(&body),
+                request: matches!(crate::prompts::marker(&body), Some((crate::prompts::Tag::Request, _))),
+                turn,
+                addressed,
+                reply_to,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -324,6 +339,9 @@ pub(super) struct Thread {
     pub waiting_on_owner: bool,
     /// Agents' replies posted while another agent held the thread.
     pub held: Vec<String>,
+    /// The agents the first post went to (routed, addressed or picked): their replies are
+    /// never held, and another agent's reply in such a thread always is.
+    pub addressees: Vec<String>,
     /// The chip's pick (`everyone` → all), if someone picked.
     pub picked: Option<Vec<String>>,
     pub picked_everyone: bool,
@@ -347,11 +365,15 @@ pub(super) fn thread_states(posts: &[Post]) -> HashMap<String, Thread> {
         // A root: a top-level post that is not a later choice.
         if p.reply_to.is_none() && p.turn.is_none() {
             let mut t = Thread { root: p.id.clone(), ..Default::default() };
-            if let Some(to) = p.route.as_ref().map(|r| ids(r, "to")).filter(|to| to.len() == 1) {
-                t.owner = Some(to[0].clone());
+            // Owner: the agent(s) the post went to: its routing line, else its recipient or
+            // @mentions. Only an unaddressed post is owned by the first agent that replies.
+            let to = p.route.as_ref().map(|r| ids(r, "to")).filter(|to| !to.is_empty()).unwrap_or_else(|| p.addressed.clone());
+            if let Some(first) = to.first() {
+                t.owner = Some(first.clone());
                 t.waiting_on_owner = true;
                 last.insert(p.id.clone(), p.at);
             }
+            t.addressees = to;
             out.insert(p.id.clone(), t);
             continue;
         }
@@ -369,6 +391,11 @@ pub(super) fn thread_states(posts: &[Post]) -> HashMap<String, Thread> {
                     t.waiting_on_owner = true;
                     last.insert(t.root.clone(), p.at);
                 }
+                for id in &to {
+                    if !t.addressees.contains(id) {
+                        t.addressees.push(id.clone());
+                    }
+                }
                 t.picked = Some(to);
             }
             continue;
@@ -381,12 +408,16 @@ pub(super) fn thread_states(posts: &[Post]) -> HashMap<String, Thread> {
                 t.waiting_on_owner = false;
                 last.insert(root.to_owned(), p.at);
             }
-            (Some(agent), Some(owner)) if agent == owner => {
+            (Some(agent), Some(owner)) if agent == owner || t.addressees.contains(agent) => {
                 t.waiting_on_owner = false;
                 last.insert(root.to_owned(), p.at);
             }
             (Some(_), Some(_)) => {
-                if p.at < last.get(root).copied().unwrap_or(0) + LEASE_MS {
+                // Another agent's reply: held while the owner's lease runs, and always in a
+                // thread that named its agents. A request card is the agent's question to
+                // the owner: never folded.
+                let leased = p.at < last.get(root).copied().unwrap_or(0) + LEASE_MS;
+                if !p.request && (leased || !t.addressees.is_empty()) {
                     t.held.push(p.id.clone());
                 }
             }

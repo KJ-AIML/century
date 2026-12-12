@@ -1074,7 +1074,7 @@ export function threadRows(s, t) {
         ${pinnedLine(s, message)}${rendered.html}${chips ? chipsHtml(message, chips, from?.name || message.author) : ""}${attachmentsHtml(message, t.id)}${request ? "" : locatedFilesHtml(message, t.id)}${editedMark(s, message)}${message.deleted || request ? "" : fileChips(message, body)}${handoffRecord(message)}${message.id === lastOwnerPost ? deliveryLine(s, t, message) : ""}${turnHtml}
         ${actions ? `<div class="thread-actions">${actions}</div>` : ""}
       </div>
-      <div class="chat-tools" role="toolbar" aria-label="Message actions">${body && !message.deleted ? btn("", "read-post", {id:message.id, cls:"icon-button read-message", glyph:"open", title:L("Read message"), attrs:'aria-label="'+L("Read message")+'"'}) : ""}${messageTools(s, message)}</div></article>`, message, from?.name || message.author);
+      <div class="chat-tools" role="toolbar" aria-label="Message actions">${body && !message.deleted ? btn("", "read-post", {id:message.id, cls:"icon-button read-message", glyph:"open", title:L("Read message"), attrs:'aria-label="'+L("Read message")+'"'}) : ""}${messageTools(s, message)}</div></article>`, request ? {...message, held: false} : message, from?.name || message.author);
   }).join("");
 }
 export function startupError(error) {

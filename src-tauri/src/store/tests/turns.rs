@@ -355,6 +355,7 @@ fn the_router_scores_names_roles_and_words_and_never_guesses_a_tie() {
 fn the_lease_holds_other_agents_replies_for_ten_minutes_after_the_owners_last_activity() {
     let p = |id: &str, session: Option<&str>, reply: Option<&str>, at: i64| Post {
         id: id.into(), session: session.map(Into::into), reply_to: reply.map(Into::into), at, route: None, turn: None,
+        addressed: vec![], request: false,
     };
     let posts = vec![
         p("root", None, None, 0),
@@ -369,4 +370,52 @@ fn the_lease_holds_other_agents_replies_for_ten_minutes_after_the_owners_last_ac
     assert_eq!(t.lease_until, 1_000 + LEASE_MS);
     assert!(t.waiting_on_owner);
     assert!(!t.handling(1_000 + LEASE_MS + 3), "an expired lease is not handling");
+}
+
+/// KJ's real thread after #54 (Space Emblem, #general): "@Loki ช่วยเขียน README…" was
+/// addressed to Loki, but Wings (woken by the pre-#53 bug) replied first. The owner is Loki;
+/// Wings's reply is the one folded, never Loki's answer or Loki's ask card. Derived from the
+/// post itself, so the old thread (no routing line) shows it too.
+#[test]
+fn an_addressed_thread_is_owned_by_its_addressee_even_when_another_agent_replied_first() {
+    let r = room();
+    let root = r.store.apply("message.post", json!({"taskId": r.task, "kind": "question",
+        "body": "@Loki ช่วยเขียน README ก่อนเริ่มขอตัวเลือก"})).unwrap();
+    assert!(root["route"].is_null(), "a mentioned post carries no routing line, like the old ones");
+    let noise = r.agent(&r.wings, json!({"replyTo": root["id"], "body": "I'll write the README now."}));
+    let answer = r.agent(&r.loki, json!({"replyTo": root["id"], "body": "ก่อนเริ่ม ขอเลือกตัวเลือกก่อนครับ"}));
+    let spec = json!({"questions": [{"question": "Which language?", "header": "Language", "options": ["English", "Thai", "Both"]}]});
+    let card = r.store.apply("prompt.open", json!({"sessionId": r.loki, "source": "ask", "spec": spec, "taskId": r.task, "replyTo": root["id"]})).unwrap();
+    // Much later, Wings again: still folded in a thread that named Loki.
+    r.store.test_execute("UPDATE messages SET created_at=created_at-?1 WHERE id<>?2", &[&(LEASE_MS * 3).to_string(), field(&noise, "id")]);
+    let rows = r.thread();
+    let row = |id: &Value| rows.iter().find(|m| m["id"] == *id).unwrap().clone();
+    let turn = &row(&root["id"])["turn"];
+    assert_eq!(turn["owner"], r.loki.as_str(), "Owner: Loki, not the first replier");
+    assert_eq!(turn["held"], json!([noise["id"]]));
+    assert_eq!(row(&noise["id"])["held"], true, "Wings also replied");
+    assert!(row(&answer["id"])["held"].is_null(), "Loki's answer shows in full");
+    assert!(row(&card["messageId"])["held"].is_null(), "the ask card is never folded");
+    // An unaddressed thread still belongs to the first agent that replies.
+    r.mode("open", json!({}));
+    let open = r.say("Who can fix the build?");
+    r.agent(&r.wings, json!({"replyTo": open["id"], "body": "Me."}));
+    assert_eq!(r.row(&open)["turn"]["owner"], r.wings.as_str());
+}
+
+#[test]
+fn a_request_card_replying_in_a_held_thread_is_not_folded() {
+    let p = |id: &str, session: Option<&str>, reply: Option<&str>, request: bool, addressed: &[&str]| Post {
+        id: id.into(), session: session.map(Into::into), reply_to: reply.map(Into::into), at: 0, route: None, turn: None,
+        addressed: addressed.iter().map(|x| x.to_string()).collect(), request,
+    };
+    let posts = vec![
+        p("root", None, None, false, &["loki"]),
+        p("w", Some("wings"), Some("root"), false, &[]),
+        p("wq", Some("wings"), Some("root"), true, &[]),
+        p("l", Some("loki"), Some("root"), false, &[]),
+    ];
+    let t = &thread_states(&posts)["root"];
+    assert_eq!(t.owner.as_deref(), Some("loki"));
+    assert_eq!(t.held, vec!["w".to_owned()]);
 }

@@ -24,8 +24,10 @@ A person's `@mention` always wins. A plain task card (not a Space channel) keeps
 - **Later choices** (the chip, "Owner: Loki ▾") are small person posts ending in
   `century-turn: {"v":1,"id":post,"to":[ids]|"owner":id}`. They wake no one; each device delivers
   the original post to its own named agent (`turns::on_imported`).
-- **Owner and lease** come from the room's posts, identical on every device: the routed / picked
-  agent, else the first agent that replied; the lease runs 10 minutes from its latest activity.
+- **Owner and lease** come from the room's posts, identical on every device: the agent(s) the
+  first post went to (its routing line, else its recipient or @mentions, else the chip's pick),
+  and only for an unaddressed post the first agent that replied. In an addressed thread another
+  agent's reply is always folded, the addressee's never; a request card is never folded; the lease runs 10 minutes from its latest activity.
   "Loki is handling this" shows while the lease runs and the latest post is not the owner's.
   Other agents' replies during the lease are folded ("Wings also replied"). No relay storage is
   needed, so this works on the deployed relay too.

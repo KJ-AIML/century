@@ -293,6 +293,7 @@ function turnViews() {
     t("turns-owner-menu", [...owned, { click: '#thread [data-message="tk2"] .turn-owner-menu > summary' }, { wait: '#thread .turn-owner-menu[open]' }], { widths: [1360] }),
     t("turns-held-open", [...owned, { click: '#thread .turn-held[data-held="tk4"] > summary' }, { wait: '#thread .turn-held[open]' }, at("tk3")], { widths: [1360] }),
     t("turns-merged-ask", [{ wait: '#thread .rq[data-request="p7"] .rq-merged .rq[data-request="p8"]' }, at("tk5")], two),
+    t("turns-addressed-owner", [{ wait: '#thread .turn-held[data-held="kj2"]' }, at("kj1")], two),
     t("turns-hop-notice", [{ wait: '#thread .turn-notice' }, at("tk7")], { widths: [1360] }),
     t("turns-settings", settings, two),
     t("turns-settings-th", settings, { lang: "th", widths: [1360] }),
