@@ -69,6 +69,10 @@ export const STARTS = [
   { name: "request-card", opts: { ...space("c-general"), prompts: true }, steps: [wait('#thread .rq[data-request="p1"] [data-act="prompt-answer"]')], regions: ['#thread .rq'] },
   // Blind user 3 #2: an agent's chip in #general opens its profile in the Space; its buttons.
   { name: "space-agent-dialog", opts: space("c-general"), steps: [wait('#sheet[open] .conv-roster [data-act="session"]'), click('#sheet .conv-roster [data-act="session"]'), wait('#modal[open] [data-dialog="space-admin-agent"]')], regions: ['#modal [data-dialog="space-admin-agent"]'] },
+  // Chat attachments (ui/chat-images.js): image grids, file cards, broken image, the composer's
+  // tray (a pasted image and a refused file) and the lightbox.
+  { name: "chat-images", opts: { ...local("overview"), imgMode: "on" }, steps: [click('.rail [data-act="task"][data-id="t1"]'), wait('#thread [data-message="i5"] .ci-broken'), { eval: 'window.__ciPaste([{ name: "shot.png", type: "image/png" }, { name: "setup.exe", type: "application/x-msdownload" }])' }, wait('.ci-pend[data-state="error"]')], regions: ["#thread .ci-atts", "#sheet .card-composer"] },
+  { name: "chat-lightbox", opts: { ...local("overview"), imgMode: "on" }, steps: [click('.rail [data-act="task"][data-id="t1"]'), wait('#thread [data-act="ci-view"][data-message="i2"]'), click('#thread [data-act="ci-view"][data-message="i2"]'), wait("#ci-lightbox[open] .ci-lb-img")], regions: ["#ci-lightbox"] },
   { name: "palette-commands", opts: local("overview"), steps: [click(".topbar .search-trigger"), wait("#modal[open] #search-box"), wait("#results .pal-row")], regions: ["#results"] },
 ];
 
@@ -185,6 +189,13 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "close-modal" && d.region.includes("space-admin-agent"), expect: () => ({ notExists: "#modal[open]", exists: "body.in-space" }) },
   { when: (d) => d.act === "sa-agent-mention", expect: () => ({ exists: "body.in-space #sheet[open] .conv-head", notExists: "#modal[open]" }) },
   { when: (d) => d.act === "close-modal" && d.region.includes("space-msg-move"), expect: () => ({ notExists: "#modal[open]", screen: "desk" }) },
+  // ---- chat attachments: a thumbnail opens the lightbox; its arrows and Open / Show in Finder keep
+  // it open; Close shuts it. Attach (system file dialog), remove, Retry, Open and Show in Finder
+  // on a file card stay in the conversation.
+  { when: (d) => d.act === "ci-view", expect: () => ({ exists: "#ci-lightbox[open] .ci-lb-img", staysPlace: true }) },
+  { when: (d) => ["ci-lb-prev", "ci-lb-next", "ci-lb-open", "ci-lb-reveal"].includes(d.act), expect: () => ({ exists: "#ci-lightbox[open]", staysPlace: true }) },
+  { when: (d) => d.act === "ci-lb-close", expect: () => ({ notExists: "#ci-lightbox[open]", exists: "#sheet[open] .conv-head" }) },
+  { when: (d) => ["ci-attach", "ci-remove", "ci-retry", "ci-file-open", "ci-file-reveal"].includes(d.act), expect: () => ({ exists: "#sheet[open] .conv-head", stays: true }) },
   // Agent requests: answering a request card stays in the conversation (the card shows the outcome).
   { when: (d) => ["prompt-answer", "prompt-send"].includes(d.act), expect: () => ({ staysPlace: true, exists: "#sheet[open] .conv-head" }) },
   // ---- palette rows
@@ -302,6 +313,7 @@ async function openStart(browser, port, start, errors) {
       if (!ok) throw new Error(`${start.name}: nothing matches ${step.click}`);
     }
     if (step.type) await page.send("Input.insertText", { text: step.type });
+    if (step.eval) await page.evaluate(step.eval);
     if (step.wait && !(await waitFor(page, step.wait, 3000))) throw new Error(`${start.name}: timed out waiting for ${step.wait}`);
     await sleep(150);
   }
