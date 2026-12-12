@@ -82,9 +82,22 @@ impl Controller {
     pub(super) fn terminal_profile(&self, id: &str, run: &str) -> Result<Option<Prepared>, String> {
         let session = self.store.apply("session.get", json!({"sessionId": id}))?;
         let profile = self.launch_profile(id)?;
-        let prepared = agent_launch::prepare(&self.db, id, field(&session, "provider")?, &profile, crate::native_console::board_guide())?;
+        let provider = field(&session, "provider")?;
+        let mut prepared = agent_launch::prepare(&self.db, id, provider, &profile, crate::native_console::board_guide())?;
+        // Claude Code asks Century too: permission prompts and questions also appear in the
+        // agent's conversation (crate::prompts). The terminal dialog stays as it was.
+        let mut bridged = false;
+        if provider == "Claude" {
+            match super::board::cli_path().and_then(|board| agent_launch::claude_prompt_settings(&self.db, id, &board)) {
+                Ok(arg) => {
+                    prepared.args.push(arg);
+                    bridged = true;
+                }
+                Err(e) => prepared.notes.push(format!("Permission prompts stay in the terminal only: {e}")),
+            }
+        }
         self.note(id, run, &prepared.notes);
-        Ok((!profile.is_empty()).then_some(prepared))
+        Ok((!profile.is_empty() || bridged).then_some(prepared))
     }
 
     /// Managed Codex: `-c mcp_servers.*` overrides and the environment that carries their secrets.

@@ -9,10 +9,16 @@ import { ago, avatar, btn, esc, icon, modes, roomDeviceLabel, shortcutKey } from
 import { attentionItems, isGlobal } from "./portfolio.js";
 import { TABLE_MARK } from "./spaces.js";
 import { isInApp, isNative } from "./views.js";
+import { requestCard, requestWords } from "./requests.js";
 
 /** Kind label, verb, action and glyph for one queue item (same words as today's queue rows). */
 export function needsMeta(item) {
   const { kind, row } = item;
+  if (kind === "prompt") {
+    const asking = requestWords.needs(item.session?.name || item.request?.agent || "Agent");
+    return { approval: false, terminal: false, external: false, sending: false, prompt: true, label: asking,
+      verb: "Answer", short: "Answer", action: item.task ? "task" : "session", glyph: "ask" };
+  }
   const approval = kind === "approval", terminal = kind === "terminal";
   const external = !approval && !terminal && row.target !== "you", sending = row.status === "sending";
   return {
@@ -107,7 +113,10 @@ export function needsDetail(s, item) {
   const openCard = task ? btn("Open card", "task", { id: task.id, cls: "ny-ghost", attrs: row.questionId ? 'data-at="' + esc(row.questionId) + '"' : "" }) : "";
   const openSession = session ? btn("Open session", "session", { id: session.id, cls: "ny-ghost" }) : "";
   let body = "", acts = "";
-  if (m.approval) {
+  if (m.prompt) {
+    // The same request card as in the conversation, answered here.
+    body = requestCard(item.request, { compact: true, provider: session?.provider || "" });
+  } else if (m.approval) {
     const request = (s.data.requests || []).find((r) => r.id === row.id) || row;
     const detail = String(request.detail || "").trim();
     body = (detail

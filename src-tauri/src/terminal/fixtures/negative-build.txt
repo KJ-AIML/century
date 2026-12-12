@@ -1,0 +1,6 @@
+Steps:
+1. Install dependencies
+2. Build release binary
+   Compiling century v0.8.1
+    Finished `release` profile [optimized] target(s) in 41.2s
+kj@mac century %

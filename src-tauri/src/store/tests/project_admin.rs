@@ -148,8 +148,8 @@ fn remove_forgets_the_project_and_everything_in_it_but_never_its_files() {
         store.apply("project.remove", json!({"workspaceId": id})).unwrap_err(),
         "This project is the folder of the Space \"Launch Crew\" on this device. Leave the Space first (Space settings > Leave Space)."
     );
-    // A refused remove changed nothing.
-    assert_eq!(count(&store, "SELECT count(*) FROM messages WHERE task_id=?1", &task_id), 4);
+    // A refused remove changed nothing (the approval's request card is a post too).
+    assert_eq!(count(&store, "SELECT count(*) FROM messages WHERE task_id=?1", &task_id), 5);
     store.team("space-forget", &json!({"spaceId": "sp1"})).unwrap();
 
     let removed = store.apply("project.remove", json!({"workspaceId": id})).unwrap();

@@ -36,7 +36,7 @@ fn shell_literal(text: &str) -> String {
     }
 }
 
-fn cli_path() -> Result<PathBuf, String> {
+pub(super) fn cli_path() -> Result<PathBuf, String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
     Ok(executable.with_file_name(if cfg!(windows) {
         "century-board.exe"

@@ -12,6 +12,7 @@ mod space_sync;
 pub mod space_work;
 mod team;
 pub mod paths;
+pub mod prompts;
 pub mod runtime;
 pub mod store;
 mod terminal;

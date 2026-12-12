@@ -2,6 +2,7 @@ mod autostart;
 mod board;
 mod models;
 mod profiles;
+mod prompt_watch;
 mod worktree;
 
 fn tuning(session: &Value) -> crate::native_console::Tuning {
@@ -42,7 +43,9 @@ pub struct Controller {
     db: PathBuf,
     changed: Changed,
     board: board::BoardWorker,
-    terminals: crate::terminal::Terminals,
+    terminals: Arc<crate::terminal::Terminals>,
+    /// Agent requests: screen menus, answer delivery, Claude hook outcomes (prompt_watch.rs).
+    prompts: Arc<prompt_watch::PromptDesk>,
     /// Auto-resume (controller/autostart.rs): agents this process started, the ones being
     /// resumed now, the report for the window, and whether Century is closing.
     started: Mutex<HashSet<String>>,
@@ -55,13 +58,16 @@ impl Controller {
     pub fn new(store: Store, db: PathBuf, changed: Changed) -> Result<Self, String> {
         let runtime = Arc::new(Runtime::new());
         let board = board::BoardWorker::start(store.clone(), runtime.clone(), changed.clone())?;
+        let terminals = Arc::new(crate::terminal::Terminals::default());
+        let prompts = prompt_watch::PromptDesk::start(store.clone(), terminals.clone(), runtime.clone(), changed.clone());
         Ok(Self {
             store,
             db,
             changed,
             runtime,
             board,
-            terminals: crate::terminal::Terminals::default(),
+            terminals,
+            prompts,
             started: Mutex::default(),
             resuming: Mutex::default(),
             resume: Mutex::new(Value::Null),
@@ -488,6 +494,10 @@ impl Controller {
                 json!(true)
             }
             "approval.answer" => self.answer(&p)?,
+            // Agent requests (crate::prompts): answer one of this device's, or another device's
+            // through its channel (`prompt.relay`).
+            "prompt.answer" => return self.answer_prompt(&p),
+            "prompt.relay" => self.store.apply(op, pick(&p, &["taskId", "messageId", "choice", "text", "answers"]))?,
             "task.handoff" => self.handoff(&p)?,
             _ => return Err("Unknown desktop action.".into()),
         };
@@ -1078,33 +1088,33 @@ impl Controller {
     }
 
     fn answer(&self, p: &Value) -> Reply {
-        let id = field(p, "id")?;
-        let run = field(p, "runId")?;
-        let allow = p["allow"]
-            .as_bool()
-            .ok_or_else(|| "Choose approve or decline.".to_owned())?;
-        let request = self.store.apply("request.get", json!({"id":id}))?;
-        let session_id = field(&request, "sessionId")?;
-        let session = self
-            .store
-            .apply("session.get", json!({"sessionId":session_id}))?;
-        if request["runId"] != run || session["runId"] != run {
-            return Err("This approval belongs to an earlier run.".into());
+        answer_codex(&self.store, &self.runtime, &self.changed, p)
+    }
+
+    /// `prompt.answer {id, choice?, text?, answers?}`: this device's answer to one of its own
+    /// agents' requests. A screen request is typed into the terminal and a Codex approval sent
+    /// at once; a Claude hook picks its answer up within a second.
+    fn answer_prompt(&self, p: &Value) -> Reply {
+        let row = self.store.apply("prompt.answer", pick(p, &["id", "choice", "text", "answers"]))?;
+        if row["source"] == "codex" {
+            let allow = row["answer"]["choice"] == "allow";
+            let request = self.store.apply("request.get", json!({"id": row["ref"]}))?;
+            match answer_codex(&self.store, &self.runtime, &self.changed, &json!({"id": request["id"], "runId": request["runId"], "allow": allow})) {
+                Ok(_) => {
+                    let _ = self.store.apply("prompt.delivered", json!({"id": row["id"]}));
+                }
+                Err(e) => {
+                    let _ = self.store.apply("prompt.undelivered", json!({"id": row["id"]}));
+                    (self.changed)();
+                    return Err(e);
+                }
+            }
+        } else {
+            self.prompts.deliver_all();
         }
-        if session["mode"] == "sample" {
-            return self
-                .store
-                .apply("sample.answer", json!({"id":id,"runId":run,"allow":allow}));
-        }
-        self.live_managed(session_id, run)?;
-        let key = field(&request, "providerKey")?;
-        self.store
-            .apply("request.begin", json!({"id":id,"runId":run}))?;
+        let _ = self.board.wake.try_send(());
         (self.changed)();
-        // The provider may have received the reply even if its pipe subsequently closes.
-        // Only a resolution or a verified disconnect can settle that ambiguous delivery.
-        self.runtime.answer(session_id, run, key, allow)?;
-        Ok(json!(true))
+        self.store.apply("prompt.pending", json!({})).map(|_| row)
     }
 
     fn handoff(&self, p: &Value) -> Reply {
@@ -1174,6 +1184,7 @@ impl Controller {
             self.remember_at_quit();
         }
         self.board.request_stop();
+        self.prompts.stop();
         self.terminals.shutdown();
         self.runtime.shutdown();
         self.board.join();
@@ -1184,6 +1195,41 @@ impl Drop for Controller {
     fn drop(&mut self) {
         self.shutdown();
     }
+}
+
+/// `approval.answer {id, runId, allow}`: a managed Codex approval (also its request card).
+fn answer_codex(store: &Store, runtime: &Runtime, changed: &Changed, p: &Value) -> Reply {
+    let id = field(p, "id")?;
+    let run = field(p, "runId")?;
+    let allow = p["allow"]
+        .as_bool()
+        .ok_or_else(|| "Choose approve or decline.".to_owned())?;
+    let request = store.apply("request.get", json!({"id":id}))?;
+    let session_id = field(&request, "sessionId")?;
+    let session = store.apply("session.get", json!({"sessionId":session_id}))?;
+    if request["runId"] != run || session["runId"] != run {
+        return Err("This approval belongs to an earlier run.".into());
+    }
+    if session["mode"] == "sample" {
+        return store.apply("sample.answer", json!({"id":id,"runId":run,"allow":allow}));
+    }
+    if session["mode"] != "managed" {
+        return Err("This session uses its original host for input.".into());
+    }
+    let key = field(&request, "providerKey")?;
+    store.apply("request.begin", json!({"id":id,"runId":run}))?;
+    // The same approval's request card reads "Answered" everywhere (when not answered there).
+    for card in store.apply("prompt.pending", json!({"sessionId": session_id}))?.as_array().into_iter().flatten() {
+        if card["source"] == "codex" && card["ref"] == id {
+            let _ = store.apply("prompt.answer", json!({"id": card["id"], "choice": if allow {"allow"} else {"deny"}}))
+                .and_then(|_| store.apply("prompt.delivered", json!({"id": card["id"]})));
+        }
+    }
+    changed();
+    // The provider may have received the reply even if its pipe subsequently closes.
+    // Only a resolution or a verified disconnect can settle that ambiguous delivery.
+    runtime.answer(session_id, run, key, allow)?;
+    Ok(json!(true))
 }
 
 fn field<'a>(p: &'a Value, name: &str) -> Result<&'a str, String> {

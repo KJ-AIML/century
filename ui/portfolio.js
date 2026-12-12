@@ -1,6 +1,7 @@
 import { ago, avatar, btn, esc, icon, modes, projectStages, sessionMark, sessionSignal, stageDistribution, stageLegend, stageTone } from "./visuals.js";
 import { exampleMenu } from "./examples.js";
 import { needsView } from "./needs.js";
+import { openRequests, requestWords } from "./requests.js";
 
 const amount = (n, singular, plural = singular + "s") => n + " " + (n === 1 ? singular : plural);
 const orderedNames = new Intl.Collator(undefined, {numeric:true, sensitivity:"base"});
@@ -28,8 +29,26 @@ export function attentionItems(data, sample = false) {
     if (!project || task?.workspaceId !== project.id || session?.workspaceId !== project.id) continue;
     (row.target === "you" ? owner : external).push({kind:"input",row,project,session,task});
   }
+  // Agent requests (requests.js): permission prompts, questions and terminal menus with their
+  // options. A Codex approval is already listed above; a terminal with a request is not listed
+  // again as "Terminal needs input".
+  const prompted = new Set();
+  for (const request of openRequests(data)) {
+    if (request.source === "codex") continue;
+    const session = sessionMap.get(request.sessionId);
+    const project = projectMap.get(request.workspaceId ?? session?.workspaceId);
+    if (!project || !session) continue;
+    prompted.add(session.id);
+    const candidate = request.taskId ? taskMap.get(request.taskId) : null;
+    owner.push({
+      kind: "prompt",
+      row: {id: request.id, label: request.spec.title, createdAt: request.createdAt, status: "pending", target: "you",
+        ...(request.remote ? {} : {runId: request.runId}), questionId: request.messageId || undefined},
+      request, project, session, task: candidate?.workspaceId === project.id ? candidate : null,
+    });
+  }
   for (const session of data.sessions || []) {
-    if (!session.terminalAttention) continue;
+    if (!session.terminalAttention || prompted.has(session.id)) continue;
     const project = projectMap.get(session.workspaceId);
     if (!project) continue;
     const candidate = session.taskId ? taskMap.get(session.taskId) : null;
@@ -65,6 +84,16 @@ export function sessionAttention(items) {
 
 export function attentionRow(item) {
   const {kind, row, project, session, task} = item;
+  if (kind === "prompt") {
+    return '<article class="portfolio-request" data-request-kind="prompt" data-project="' + esc(project.id) + '">' +
+      '<div class="portfolio-request-top"><span class="portfolio-request-kind approval">' + icon("ask",14) + esc(requestWords.needs(session.name)) +
+      '</span><time>' + esc(ago(row.createdAt)) + '</time></div><h3>' + esc(row.label) + '</h3><div class="portfolio-origin">' +
+      [project.name, task?.title || "No recorded task", session.name].map(name => '<span>' + esc(name) + '</span>').join('<i aria-hidden="true">/</i>') +
+      '</div><div class="portfolio-request-actions">' +
+      (task ? btn("Answer","task",{id:task.id,cls:"button compact",tail:"right",attrs:row.questionId ? 'data-at="'+esc(row.questionId)+'"' : ""})
+        : btn("Answer","needs-you",{cls:"button compact",tail:"right"})) +
+      btn("Open session","session",{id:session.id,cls:"text-button"}) + '</div></article>';
+  }
   const approval = kind === "approval", terminal = kind === "terminal", external = !approval && !terminal && row.target !== "you", sending = row.status === "sending";
   const label = approval ? (sending ? "Awaiting confirmation" : "Approval requested") : terminal ? "Terminal needs input" : external ? "Waiting on " + (row.target || "response") : "Question for you";
   const action = approval ? "request" : terminal ? "open-session-terminal" : "input";

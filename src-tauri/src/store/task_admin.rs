@@ -85,6 +85,7 @@ pub(super) fn delete(db: &Connection, p: &Value) -> Result<Value> {
         format!("DELETE FROM board_deliveries WHERE message_id IN {OWN}"),
         format!("DELETE FROM team_seen WHERE task_id=?1 OR message_id IN {OWN}"),
         format!("UPDATE messages SET reply_to=NULL WHERE reply_to IN {OWN}"),
+        "DELETE FROM agent_prompts WHERE task_id=?1".to_owned(),
         "DELETE FROM messages WHERE task_id=?1".to_owned(),
         "DELETE FROM requests WHERE task_id=?1".to_owned(),
         "DELETE FROM provider_task_plans WHERE task_id=?1".to_owned(),

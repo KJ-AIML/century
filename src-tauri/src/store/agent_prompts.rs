@@ -1,0 +1,432 @@
+//! Agent requests on the board (crate::prompts has the shapes; docs/team/2026-12-11-loki-terminal-prompts.md).
+//!
+//! One row per request in `agent_prompts`. The agent's device owns the row; other devices see
+//! the request as a card post in the channel and answer with a post (crate::prompts markers).
+//!
+//! Ops:
+//! - `prompt.open {sessionId, runId, source, spec, ref?}`: a new request (`ref`: the PTY screen
+//!   fingerprint or the Codex request id; an open request with the same ref is returned again).
+//!   Posts the card in the agent's current conversation.
+//! - `prompt.poll {id}`: the Claude hook's heartbeat; returns `{status, answer}` and marks an
+//!   answer delivered.
+//! - `prompt.answer {id, choice?, text?, answers?}`: an answer from this device ("You").
+//! - `prompt.relay {taskId, messageId, choice?, text?, answers?}`: an answer to another
+//!   device's request (posts the answer post; that device applies it).
+//! - `prompt.close {id, status}`: answered in the terminal, timed out, moved on, stopped.
+//! - `prompt.deliveries` / `prompt.delivered {id}`: answers the controller still has to type
+//!   into a terminal or send to Codex.
+//! - `prompt.stale`: closes Claude requests whose hook stopped polling (answered in the terminal).
+//! - `prompt.pending {sessionId?}`: open requests (the controller's PTY watcher).
+use super::{by_id, clipped, new_id, now, optional, query, required, save_message_with_id, Result, SESSIONS, TASKS};
+use crate::prompts::{self, Tag};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::{json, Value};
+
+pub(super) fn initialize(db: &Connection) -> Result<()> {
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS agent_prompts (
+            id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            run_id TEXT NOT NULL,
+            task_id TEXT,
+            message_id TEXT,
+            source TEXT NOT NULL,
+            ref TEXT NOT NULL DEFAULT '',
+            spec TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            answer TEXT,
+            answer_label TEXT NOT NULL DEFAULT '',
+            answered_by TEXT NOT NULL DEFAULT '',
+            answered_device TEXT NOT NULL DEFAULT '',
+            answered_at INTEGER,
+            delivered INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL,
+            seen_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS agent_prompts_open ON agent_prompts(status, session_id);",
+    )?;
+    Ok(())
+}
+
+pub(super) fn is_op(op: &str) -> bool {
+    op.starts_with("prompt.")
+}
+
+pub(super) fn read_only(op: &str) -> bool {
+    matches!(op, "prompt.pending" | "prompt.deliveries" | "prompt.recent")
+}
+
+const PROMPTS: &str = "SELECT p.id,p.session_id AS sessionId,p.run_id AS runId,p.task_id AS taskId,
+    p.message_id AS messageId,p.source,p.ref,p.spec,p.status,p.answer,p.answer_label AS answerLabel,
+    p.answered_by AS answeredBy,p.answered_device AS answeredDevice,p.answered_at AS answeredAt,
+    p.delivered,p.created_at AS createdAt,s.name AS agent,s.provider,s.workspace_id AS workspaceId
+    FROM agent_prompts p JOIN sessions s ON s.id=p.session_id";
+
+/// A row with its JSON columns parsed.
+fn row(db: &Connection, id: &str) -> Result<Value> {
+    let mut rows = query(db, PROMPTS, "WHERE p.id=?1", [id])?;
+    let mut r = rows.pop().ok_or("This request no longer exists.")?;
+    expand(&mut r);
+    Ok(r)
+}
+
+fn expand(r: &mut Value) {
+    for key in ["spec", "answer"] {
+        if let Some(text) = r[key].as_str() {
+            r[key] = serde_json::from_str(text).unwrap_or(Value::Null);
+        }
+    }
+}
+
+fn this_device() -> String {
+    super::team_mirror::device_label()
+}
+
+/// The conversation an agent's request goes to: where the owner last talked with it (the
+/// newest post to or from it), else its focus card, else any card it is on.
+fn current_task(db: &Connection, session: &str) -> Result<Option<String>> {
+    let latest: Option<String> = db
+        .query_row(
+            "SELECT m.task_id FROM messages m JOIN tasks t ON t.id=m.task_id
+             WHERE t.archived_at IS NULL AND (m.session_id=?1 OR m.recipient_id=?1
+               OR m.id IN (SELECT message_id FROM board_deliveries WHERE session_id=?1))
+             ORDER BY m.seq DESC LIMIT 1",
+            [session],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if latest.is_some() {
+        return Ok(latest);
+    }
+    Ok(db
+        .query_row(
+            "SELECT coalesce((SELECT s.task_id FROM sessions s JOIN tasks t ON t.id=s.task_id
+                WHERE s.id=?1 AND t.archived_at IS NULL),
+              (SELECT p.task_id FROM task_participants p JOIN tasks t ON t.id=p.task_id
+                WHERE p.session_id=?1 AND t.archived_at IS NULL ORDER BY t.updated_at DESC LIMIT 1))",
+            [session],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten())
+}
+
+/// A post that only Century reads as a request card / answer / outcome: it is never queued for
+/// an agent (no board delivery), so no agent is woken by it.
+pub(super) fn is_marker(body: &str) -> bool {
+    prompts::marker(body).is_some()
+}
+
+fn post(db: &Connection, task: &str, session: Option<&str>, author: &str, body: &str) -> Result<Value> {
+    let mut payload = json!({"taskId": task, "kind": "note", "body": body, "author": author});
+    if let Some(s) = session {
+        payload["sessionId"] = json!(s);
+    }
+    save_message_with_id(db, &payload, &new_id())
+}
+
+pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
+    match op {
+        "prompt.open" => open(db, p),
+        "prompt.poll" => {
+            let id = required(p, "id", 80)?;
+            db.execute("UPDATE agent_prompts SET seen_at=?2 WHERE id=?1", params![id, now()])?;
+            let r = row(db, id)?;
+            if r["status"] == "answered" {
+                db.execute("UPDATE agent_prompts SET delivered=1 WHERE id=?1", [id])?;
+            }
+            Ok(json!({"status": r["status"], "answer": r["answer"]}))
+        }
+        "prompt.answer" => {
+            let id = required(p, "id", 80)?;
+            let by = optional(p, "by", 120)?.unwrap_or("You");
+            let device = optional(p, "device", 80)?.map(str::to_owned).unwrap_or_else(this_device);
+            answer(db, id, p, by, &device)
+        }
+        "prompt.relay" => relay(db, p),
+        "prompt.close" => {
+            let id = required(p, "id", 80)?;
+            let status = required(p, "status", 16)?;
+            if !matches!(status, "terminal" | "timeout" | "expired" | "changed") {
+                return Err("Unknown request outcome.".into());
+            }
+            close(db, id, status)?;
+            row(db, id)
+        }
+        "prompt.deliveries" => {
+            let mut rows = query(db, PROMPTS, "WHERE p.status='answered' AND p.delivered=0 AND p.source IN ('pty','codex') ORDER BY p.answered_at", [])?;
+            rows.iter_mut().for_each(expand);
+            Ok(json!(rows))
+        }
+        "prompt.delivered" => {
+            db.execute("UPDATE agent_prompts SET delivered=1 WHERE id=?1", [required(p, "id", 80)?])?;
+            Ok(json!(true))
+        }
+        "prompt.recent" => {
+            let session = required(p, "sessionId", 160)?;
+            Ok(json!(db.prepare("SELECT 1 FROM agent_prompts WHERE session_id=?1 AND source='claude'
+                AND (status='pending' OR answered_at>?2)")?.exists(params![session, now() - 4_000])?))
+        }
+        "prompt.undelivered" => {
+            // An answer that could not be typed: the terminal moved on or closed.
+            let id = required(p, "id", 80)?;
+            let r = row(db, id)?;
+            db.execute("UPDATE agent_prompts SET status='changed',delivered=1 WHERE id=?1 AND status='answered' AND delivered=0", [id])?;
+            if let Some(task) = r["taskId"].as_str() {
+                let body = prompts::status_body(id, "changed", "", "", "", now());
+                post(db, task, r["sessionId"].as_str(), "", &body)?;
+            }
+            row(db, id)
+        }
+        "prompt.stale" => {
+            let ids: Vec<String> = db
+                .prepare("SELECT id FROM agent_prompts WHERE source='claude' AND status='pending' AND seen_at<?1")?
+                .query_map([now() - prompts::HOOK_STALE_MS], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            for id in &ids {
+                close(db, id, "terminal")?;
+            }
+            Ok(json!(ids))
+        }
+        "prompt.pending" => {
+            let mut rows = match optional(p, "sessionId", 160)? {
+                Some(s) => query(db, PROMPTS, "WHERE p.status='pending' AND p.session_id=?1 ORDER BY p.created_at", [s])?,
+                None => query(db, PROMPTS, "WHERE p.status='pending' ORDER BY p.created_at", [])?,
+            };
+            rows.iter_mut().for_each(expand);
+            Ok(json!(rows))
+        }
+        _ => Err(format!("Unknown board operation: {op}").into()),
+    }
+}
+
+fn open(db: &Connection, p: &Value) -> Result<Value> {
+    let session = by_id(db, SESSIONS, required(p, "sessionId", 160)?)?;
+    let id_s = session["id"].as_str().unwrap_or_default().to_owned();
+    let run = required(p, "runId", 160)?;
+    if session["runId"] != run {
+        return Err("This request belongs to an earlier run.".into());
+    }
+    let source = required(p, "source", 16)?;
+    if !matches!(source, "claude" | "pty" | "codex") {
+        return Err("Unknown request source.".into());
+    }
+    let reference = optional(p, "ref", 2048)?.unwrap_or("");
+    if !reference.is_empty() {
+        let open: Option<String> = db
+            .query_row(
+                "SELECT id FROM agent_prompts WHERE session_id=?1 AND run_id=?2 AND ref=?3 AND status='pending'",
+                params![id_s, run, reference],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(existing) = open {
+            return row(db, &existing);
+        }
+    }
+    let spec = prompts::checked_spec(&p["spec"]).map_err(|e| e.to_string())?;
+    let task = match optional(p, "taskId", 160)? {
+        Some(t) => {
+            let task = by_id(db, TASKS, t)?;
+            (task["workspaceId"] == session["workspaceId"]).then(|| t.to_owned())
+        }
+        None => None,
+    }
+    .or(current_task(db, &id_s)?);
+    let id = new_id();
+    let t = now();
+    let message = match &task {
+        Some(task) => {
+            let body = prompts::request_body(session["name"].as_str().unwrap_or("Agent"), &id, &spec);
+            Some(post(db, task, Some(&id_s), "", &body)?["id"].as_str().unwrap_or_default().to_owned())
+        }
+        None => None,
+    };
+    db.execute(
+        "INSERT INTO agent_prompts(id,session_id,run_id,task_id,message_id,source,ref,spec,created_at,seen_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?9)",
+        params![id, id_s, run, task, message, source, reference, spec.to_string(), t],
+    )?;
+    row(db, &id)
+}
+
+/// Records the first answer and posts the outcome in the request's conversation.
+fn answer(db: &Connection, id: &str, p: &Value, by: &str, device: &str) -> Result<Value> {
+    let r = row(db, id)?;
+    if r["status"] != "pending" {
+        return Err(match r["status"].as_str() {
+            Some("answered") => format!("Already answered: {} · by {} on {}.",
+                r["answerLabel"].as_str().unwrap_or(""), r["answeredBy"].as_str().unwrap_or(""), r["answeredDevice"].as_str().unwrap_or("")),
+            _ => "This request is closed: it was answered in the terminal or the agent moved on.".to_owned(),
+        }
+        .into());
+    }
+    let spec = &r["spec"];
+    let answer = prompts::checked_answer(spec, p).map_err(|e| e.to_string())?;
+    let label = prompts::answer_label(spec, &answer);
+    let t = now();
+    db.execute(
+        "UPDATE agent_prompts SET status='answered',answer=?2,answer_label=?3,answered_by=?4,answered_device=?5,answered_at=?6
+         WHERE id=?1 AND status='pending'",
+        params![id, answer.to_string(), label, clipped(by, 120), clipped(device, 80), t],
+    )?;
+    if let Some(task) = r["taskId"].as_str() {
+        let body = prompts::status_body(id, "answered", &label, by, device, t);
+        post(db, task, r["sessionId"].as_str(), "", &body)?;
+    }
+    row(db, id)
+}
+
+fn close(db: &Connection, id: &str, status: &str) -> Result<()> {
+    let r = row(db, id)?;
+    if r["status"] != "pending" {
+        return Ok(());
+    }
+    db.execute("UPDATE agent_prompts SET status=?2,answered_at=?3 WHERE id=?1 AND status='pending'", params![id, status, now()])?;
+    if let Some(task) = r["taskId"].as_str() {
+        let body = prompts::status_body(id, status, "", "", "", now());
+        post(db, task, r["sessionId"].as_str(), "", &body)?;
+    }
+    Ok(())
+}
+
+/// Closes every open request of a run (the agent stopped or restarted).
+pub(super) fn expire_run(db: &Connection, session: &str, run: &str) -> Result<()> {
+    let ids: Vec<String> = db
+        .prepare("SELECT id FROM agent_prompts WHERE session_id=?1 AND run_id=?2 AND status='pending'")?
+        .query_map(params![session, run], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for id in ids {
+        close(db, &id, "expired")?;
+    }
+    Ok(())
+}
+
+/// A Codex approval the provider resolved: its request card closes if nobody answered it here.
+pub(super) fn settle_codex(db: &Connection, session: &str, run: &str, key: &str) -> Result<()> {
+    let ids: Vec<String> = db
+        .prepare(
+            "SELECT p.id FROM agent_prompts p JOIN requests r ON r.id=p.ref
+             WHERE p.source='codex' AND p.status='pending' AND r.session_id=?1 AND r.run_id=?2 AND r.provider_key=?3",
+        )?
+        .query_map(params![session, run, key], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for id in ids {
+        close(db, &id, "expired")?;
+    }
+    Ok(())
+}
+
+/// The request card post a remote request id came in (this device's copy of the channel).
+fn request_post(db: &Connection, task: &str, message: &str) -> Result<(Value, Value)> {
+    let post = by_id(db, super::MESSAGES, message)?;
+    if post["taskId"] != task {
+        return Err("This request is not in that conversation.".into());
+    }
+    match prompts::marker(post["body"].as_str().unwrap_or("")) {
+        Some((Tag::Request, spec)) if post["sessionId"].is_string() => Ok((post, spec)),
+        _ => Err("That post is not an agent's request.".into()),
+    }
+}
+
+/// Answers another device's request: an answer post in the same conversation. The agent's
+/// device applies the first answer and posts the outcome.
+fn relay(db: &Connection, p: &Value) -> Result<Value> {
+    let task = required(p, "taskId", 160)?;
+    let message = required(p, "messageId", 160)?;
+    let (post, spec) = request_post(db, task, message)?;
+    let id = spec["id"].as_str().unwrap_or_default().to_owned();
+    if let Ok(local) = row(db, &id) {
+        // Our own agent after all: answer here.
+        let _ = local;
+        return answer(db, &id, p, "You", &this_device());
+    }
+    let checked = prompts::checked_spec(&spec).map_err(|e| e.to_string())?;
+    let answer = prompts::checked_answer(&checked, p).map_err(|e| e.to_string())?;
+    let label = prompts::answer_label(&checked, &answer);
+    super::space_channels::ensure_post_reaches_room(db, task, None)?;
+    let body = prompts::answer_body(&id, &label, &answer, &this_device());
+    let saved = post_human(db, task, &body)?;
+    Ok(json!({"id": id, "status": "sent", "answerLabel": label, "messageId": saved["id"], "agentSessionId": post["sessionId"]}))
+}
+
+fn post_human(db: &Connection, task: &str, body: &str) -> Result<Value> {
+    save_message_with_id(db, &json!({"taskId": task, "kind": "note", "body": body, "author": "You"}), &new_id())
+}
+
+/// A post that arrived from another device: a person's answer to one of this device's open
+/// requests is applied (first answer wins), by "You" on that device.
+pub(super) fn on_imported(db: &Connection, message: &Value) -> Result<()> {
+    let Some((Tag::Answer, answer)) = prompts::marker(message["body"].as_str().unwrap_or("")) else {
+        return Ok(());
+    };
+    // Only people answer: a post by an agent (any session) never does.
+    if !message["sessionId"].is_null() {
+        return Ok(());
+    }
+    let id = answer["id"].as_str().unwrap_or_default();
+    let Ok(r) = row(db, id) else { return Ok(()) };
+    if r["status"] != "pending" || r["taskId"] != message["taskId"] {
+        return Ok(());
+    }
+    let author = message["author"].as_str().unwrap_or("");
+    let device = prompts::device_of_author(author)
+        .map(str::to_owned)
+        .or_else(|| answer["device"].as_str().map(str::to_owned))
+        .unwrap_or_else(|| "another device".into());
+    // A late or invalid answer is ignored: the card already shows the outcome.
+    let _ = self::answer(db, id, &answer, "You", &device);
+    Ok(())
+}
+
+/// Requests from another device's agents that are still open here (no outcome post yet).
+pub(super) fn remote_open(db: &Connection) -> Result<Vec<Value>> {
+    let posts = query(
+        db,
+        "SELECT m.id AS messageId,m.task_id AS taskId,m.session_id AS sessionId,m.body,m.created_at AS createdAt,
+            t.workspace_id AS workspaceId FROM messages m JOIN tasks t ON t.id=m.task_id",
+        "WHERE m.body LIKE '%century-request: {%' AND m.session_id IS NOT NULL AND t.archived_at IS NULL
+           AND m.created_at>?1 AND (m.session_id IN (SELECT id FROM team_proxies) OR m.session_id IN (SELECT id FROM team_host_proxies))
+         ORDER BY m.seq DESC LIMIT 40",
+        [now() - 86_400_000],
+    )?;
+    let mut out = Vec::new();
+    for mut post in posts {
+        let Some((Tag::Request, spec)) = prompts::marker(post["body"].as_str().unwrap_or("")) else { continue };
+        let Ok(spec_checked) = prompts::checked_spec(&spec) else { continue };
+        let id = spec["id"].as_str().unwrap_or_default();
+        let closed = db
+            .prepare("SELECT 1 FROM messages WHERE task_id=?1 AND body LIKE ?2 AND session_id IS NOT NULL")?
+            .exists(params![post["taskId"].as_str(), format!("%century-request-status: {{\"%\"id\":\"{id}\"%")])?;
+        if closed {
+            continue;
+        }
+        post.as_object_mut().unwrap().remove("body");
+        post["id"] = json!(id);
+        post["spec"] = spec_checked;
+        post["agent"] = spec["agent"].clone();
+        post["remote"] = json!(true);
+        post["status"] = json!("pending");
+        out.push(post);
+    }
+    Ok(out)
+}
+
+/// `snapshot.prompts`: this device's open requests and the ones answered in the last minutes
+/// (so a card can show its outcome), newest last.
+pub(super) fn snapshot(db: &Connection) -> Result<Value> {
+    let mut rows = query(
+        db,
+        PROMPTS,
+        "WHERE (p.status='pending' OR p.answered_at>?1) AND p.session_id NOT IN (SELECT session_id FROM deleted_sessions)
+         ORDER BY p.created_at LIMIT 60",
+        [now() - 600_000],
+    )?;
+    rows.iter_mut().for_each(expand);
+    let mut all = rows;
+    all.extend(remote_open(db)?);
+    Ok(json!(all))
+}
+
+#[cfg(test)]
+mod tests;

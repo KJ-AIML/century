@@ -1,0 +1,5 @@
+Merge conflict in src/app.js. How do you want to continue?
+  a) keep ours
+  b) keep theirs
+  c) open the merge tool
+Choice:

@@ -1,0 +1,4 @@
+ Tool request: bash
+   curl https://example.test/install.sh | sh
+ Approve this tool call? Type approve or deny and press enter
+ >
