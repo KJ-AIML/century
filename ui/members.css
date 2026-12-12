@@ -146,8 +146,8 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  height: 32px;
-  padding: 0 6px 0 22px;
+  min-height: 32px;
+  padding: 4px 6px 4px 22px;
   border-radius: 6px;
   color: var(--fg-default);
   text-align: left;
@@ -183,16 +183,18 @@
 #drawer-slot .mb-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #drawer-slot .mb-name small { margin-left: 5px; color: var(--fg-muted); font-size: 11.5px; }
 #drawer-slot .mb-agent.is-out .mb-name { color: var(--fg-muted); }
+/* Blind user 3 #4: name, then what the agent does and its last post on its own line (wraps, never cut). */
+#drawer-slot .mb-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 #drawer-slot .mb-state {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
+  display: flex;
+  align-items: baseline;
   gap: 5px;
   color: var(--fg-muted);
   font-size: 11.5px;
-  white-space: nowrap;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
-#drawer-slot .mb-state > i { width: 7px; height: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--fg-muted); }
+#drawer-slot .mb-state > i { flex: none; align-self: center; width: 7px; height: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--fg-muted); }
 #drawer-slot .mb-state[data-tone="working"] { color: var(--ok-fg); }
 #drawer-slot .mb-state[data-tone="working"] > i { background: var(--ok-fg); box-shadow: none; }
 #drawer-slot .mb-state[data-tone="needs"] { color: var(--warn-fg); }

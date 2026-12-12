@@ -14,6 +14,7 @@ import {
   modes,
   sessionMark,
   sessionSignal,
+  statusWords,
   statusPill,
   roomDeviceLabel,
   stageName,
@@ -848,6 +849,17 @@ export function chatAvatar(from, message, me = "") {
   const mark = parts.length > 1 ? parts[0].charAt(0) + parts[1].charAt(0) : (parts[0] || "?").charAt(0);
   return '<span class="human-initial chat-avatar' + gone + '" aria-hidden="true">' + esc(mark.toUpperCase()) + "</span>";
 }
+// Blind user 3 #6: an @mention goes out as a question (so the agent gets a turn), but only a
+// post that asks something wears the Question badge: a "?" (or a Thai question word), or a
+// question picked without any @mention. "Assigned a card to @X" and "@X please review" do not.
+const ASKS = /[?？]|(?:ไหม|มั้ย|หรือเปล่า|รึเปล่า|อะไร|ยังไง|อย่างไร|ทำไม|เมื่อไร|เมื่อไหร่|ที่ไหน|ใคร|กี่)/;
+export function asksQuestion(message) {
+  if (message?.kind !== "question") return false;
+  const body = String(message.body || "");
+  const first = body.split("\n")[0];
+  if (/^Assigned (?:a card|issue #\d+) to @/.test(first)) return false;
+  return ASKS.test(body) || !/(^|\s)@[\p{L}\p{N}_.-]+/u.test(body);
+}
 // Outcome badge (Result / Question / Decision / Reference / Handoff) with its glyph.
 function outcomeBadge(kind) {
   const known = safe(kind, kinds, "note");
@@ -930,18 +942,23 @@ function deliveryLine(s, t, message) {
   const wakes = ["question", "reply"].includes(message.kind) || Boolean(message.recipientId && message.kind !== "note");
   // Blind test #10: when the agent is not running, say so and offer the one button that starts it.
   const start = (person, label, act) => btn(L(label), act, {id: person.id, cls: "text-button delivery-start", glyph: "play", title: L(label) + " · " + person.name});
+  // Blind user 3 #6: an agent that gets the post reads the same on every device, "Sent to X ·
+  // <its status>" (the one status words both devices share), not "shared with PC" here and
+  // "gets a turn" there. Only the warnings (not running, note only) differ by how it runs.
+  const sent = person => [statusWords(sessionSignal(person, null)), "ok", "", true];
   const state = person => {
     const down = sessionSignal(person, null).state === "offline";
     if (person.roomPeer) return down ? [L("Offline") + " · " + roomDeviceLabel(person.roomPeer) + " · " + L("answers when it runs again"), "warn"]
-      : [LF.sharedWith(roomDeviceLabel(person.roomPeer)), "maybe"];
+      : sent(person);
     if (person.mode === "managed") return down ? [L("run not started"), "warn", start(person, "Restart run", "reopen-session")]
-      : wakes ? [L("gets a turn"), "ok"] : [L("inbox only (note)"), "warn"];
-    if (isInApp(person)) return live.has("session:" + person.id) ? [L("on call"), "ok"] : [L("terminal not running"), "warn", start(person, "Start terminal", "open-session-terminal")];
+      : wakes ? sent(person) : [L("inbox only (note)"), "warn"];
+    if (isInApp(person)) return live.has("session:" + person.id) ? sent(person) : [L("terminal not running"), "warn", start(person, "Start terminal", "open-session-terminal")];
     if (isNative(person)) return [L("own terminal · answers if on call"), "maybe"];
     return [L("tracked · not run by Century"), "warn", TERMINAL_AGENTS.includes(person.provider) ? start(person, "Run in Century", "run-in-century") : ""];
   };
   return '<div class="delivery-line" aria-label="Delivery">' + targets.map(person => {
-    const [label, tone, action = ""] = state(person);
+    const [label, tone, action = "", delivered = false] = state(person);
+    if (delivered) return '<span data-tone="' + tone + '">' + esc(LF.sentTo()) + ' <strong>' + esc(person.name) + "</strong> · " + esc(label) + "</span>";
     return '<span data-tone="' + tone + '"><strong>' + esc(person.name) + "</strong> " + esc(label) + action + "</span>";
   }).join("") + "</div>";
 }
@@ -1021,7 +1038,7 @@ export function threadRows(s, t) {
       <div class="chat-gutter">${continued ? `<time class="chat-hover-time" title="${esc(stamp)}">${esc(time(message.createdAt))}</time>` : chatAvatar(from, message, s.settings?.userName)}</div>
       <div class="chat-main">
         ${quote}<div class="message-meta chat-head"${continued ? " hidden" : ""}><strong>${esc(message.author)}</strong>${from ? `<span class="chat-app">${esc(from.provider)}</span>` : message.sessionId ? '<span class="chat-app is-deleted" title="This session was deleted">' + esc(L("Deleted")) + '</span>' : ""}${from?.roomPeer ? `<span class="chat-device" title="${esc(roomDeviceLabel(from.roomPeer))}">${esc(from.roomPeer.device)}</span>` : ""}
-          <time title="${esc(stamp)}">${esc(time(message.createdAt))}</time>${plain ? "" : outcomeBadge(message.kind)}${directed ? `<span class="to-name">${icon("arrow",12)}${esc(audience)}</span>` : ""}</div>
+          <time title="${esc(stamp)}">${esc(time(message.createdAt))}</time>${plain || (message.kind === "question" && !asksQuestion(message)) ? "" : outcomeBadge(message.kind)}${directed ? `<span class="to-name">${icon("arrow",12)}${esc(audience)}</span>` : ""}</div>
         ${pinnedLine(s, message)}${rendered.html}${editedMark(s, message)}${message.deleted || request ? "" : fileChips(message, body)}${handoffRecord(message)}${message.id === lastOwnerPost ? deliveryLine(s, t, message) : ""}
         ${actions ? `<div class="thread-actions">${actions}</div>` : ""}
       </div>

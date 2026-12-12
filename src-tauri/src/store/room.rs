@@ -394,6 +394,7 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
                     )?;
                     let mut list = list;
                     super::agent_profiles::share(db, &mut list)?;
+                    super::agent_activity::share(db, &mut list)?;
                     (path, list)
                 } else {
                     (String::new(), Vec::new())

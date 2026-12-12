@@ -279,7 +279,7 @@ async function serve(session) {
       cwd: cwd && existsSync(cwd) ? cwd : d.dev.home,
       env: { ...process.env, PATH: [join(session, "fake-bin"), dirname(process.execPath), process.env.PATH].join(":"), HOME: d.dev.home,
         CENTURY_BOARD_DB: d.dev.db, CENTURY_DB: d.dev.db, CENTURY_SESSION_ID: s.id, CENTURY_RUN_ID: s.runId || "",
-        CENTURY_BLIND_BOARD: exe("century-board"), NODE_EXTRA_CA_CERTS: relay.certPath },
+        CENTURY_BLIND_BOARD: exe("century-board"), CENTURY_BLIND_OS: d.name === "PC" ? "Windows" : "macOS", NODE_EXTRA_CA_CERTS: relay.certPath },
       stdio: ["ignore", out, out],
     });
     agents.push({ id: s.id, proc });
@@ -603,7 +603,7 @@ async function serve(session) {
     relay = await startRelay(work);
     for (const [key, d] of Object.entries(DEVICES)) {
       // CENTURY_E2E_CODEX_STAND_IN: the host may start managed Codex runs, since `codex` first on PATH is the stand-in.
-      const dev = await startDevice(work, d.name, relay, { env: { PATH, CENTURY_BLIND_BOARD: exe("century-board"), CENTURY_E2E_CODEX_STAND_IN: fakeBin } });
+      const dev = await startDevice(work, d.name, relay, { env: { PATH, CENTURY_BLIND_BOARD: exe("century-board"), CENTURY_BLIND_OS: d.name === "PC" ? "Windows" : "macOS", CENTURY_E2E_CODEX_STAND_IN: fakeBin } });
       devices[key] = { key, ...d, dev, picks: [], notes: [], shotNo: 0 };
     }
     browser = await launch();

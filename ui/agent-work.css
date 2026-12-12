@@ -121,3 +121,11 @@
 #thread .brief-fold > summary { cursor: pointer; width: fit-content; }
 #thread .brief-fold[open] > summary { margin-bottom: 4px; }
 #thread .brief-fold-body { white-space: pre-wrap; }
+/* Blind user 3 #3: what the agent reported when it finished the card. */
+.aw-result { margin: 4px 0 0; font-size: 11.5px; color: var(--fg-default); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.aw-result-k { color: var(--ok-fg); font-weight: 600; }
+.aw-ref { font-family: var(--mono); font-size: 0.95em; padding: 0 3px; border-radius: 4px; background: var(--bg-hover); user-select: all; }
+.sx-card-result { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--ok-border); border-radius: 8px; background: var(--ok-bg); }
+.sx-card-result h3 { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--ok-fg); }
+.sx-card-result h3 small { font-weight: 400; color: var(--fg-muted); }
+.sx-card-result p { margin: 0; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }

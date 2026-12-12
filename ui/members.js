@@ -5,7 +5,7 @@ import { L, LF } from "./chat-th.js";
 // Data: invoke("desktop.spaceChannelMembers", { spaceId, channelId }) (Thor's members API,
 // docs/team/2026-12-09-thor-members-api.md). Every value from the relay (device names, paths,
 // agent names, providers) is remote input and goes through esc().
-import { esc, icon, avatar, shortcutKey, sessionSignal, statusWords } from "./visuals.js";
+import { esc, icon, avatar, shortcutKey, sessionSignal, statusWords, withHeartbeat, ago } from "./visuals.js";
 import { createGate, LOCAL_CHECK_MS, LEGACY_MEMBERS_MS } from "./sync-watch.js";
 import { roleBadge } from "./agent-profile.js";
 
@@ -30,6 +30,8 @@ const deviceGlyph = (p) => (p === "darwin" ? "laptop" : "monitor");
 const TONE_OF = { working: "working", starting: "working", ready: "idle", needsYou: "needs", offline: "offline" };
 export function agentState(agent, deviceOnline, session = null) {
   if (!agent.inChannel) return { key: "out", label: L("Not in channel") };
+  // Blind user 3 #4: another device's agent, with what its heartbeat says it does.
+  if (deviceOnline && (agent.activity === "listening" || agent.activity === "replying")) session = withHeartbeat(session, agent);
   if (session) {
     if (session.roomPeer && !deviceOnline) return { key: "offline", label: L("Offline") + " · " + L("device offline") };
     const signal = sessionSignal(session, null);
@@ -121,7 +123,12 @@ export function membersContext(s) {
 const STATE_TONE = { working: "working", idle: "idle", needs: "needs", unknown: "unknown", offline: "offline", out: "out" };
 
 function agentRow(a, device, ctx, now, source, T, sessions) {
-  const st = agentState(a, device.online || device.isThisDevice, sessions?.get(a.id) || null);
+  // Blind user 3 #4: the Space detail's heartbeat row has what the agent does and its last post.
+  const hb = sessions?.heartbeats?.get(a.id);
+  if (hb) a = { ...a, activity: hb.activity, lastActiveAt: hb.lastActiveAt };
+  const st0 = agentState(a, device.online || device.isThisDevice, sessions?.get(a.id) || null);
+  const when = st0.key !== "out" && Number(a.lastActiveAt) ? ago(Number(a.lastActiveAt), T("en", "th") === "th") : "";
+  const st = when ? { ...st0, label: st0.label + " · " + T("active " + when, "ล่าสุด " + when) } : st0;
   const label = a.name + " · " + (a.provider || "CLI") + " · " + st.label;
   const role = a.role || sessions?.get(a.id)?.role || "";
   const row = mentionRow({ ...a, role }, st, role ? label.replace(" · ", " · " + role + " · ") : label);
@@ -133,8 +140,8 @@ function agentRow(a, device, ctx, now, source, T, sessions) {
 function mentionRow(a, st, label) {
   return `<button type="button" class="mb-agent${a.inChannel ? "" : " is-out"}" data-act="members-mention" data-name="${esc(a.name)}" data-id="${esc(a.id || "")}" data-in="${a.inChannel ? "true" : "false"}" title="${esc("Mention @" + a.name + " in the composer")}" aria-label="${esc(label + ". Mention in the composer")}">` +
     `<span class="mb-av">${avatar(a.provider, "mb-provider")}<i class="mb-dot" data-tone="${STATE_TONE[st.key]}" aria-hidden="true"></i></span>` +
-    `<span class="mb-name">${esc(a.name)}${roleBadge(a.role)}<small>${esc(a.provider || "CLI")}</small></span>` +
-    `<span class="mb-state" data-tone="${STATE_TONE[st.key]}">${st.key === "out" ? "" : '<i aria-hidden="true"></i>'}${esc(st.label)}</span></button>`;
+    `<span class="mb-col"><span class="mb-name">${esc(a.name)}${roleBadge(a.role)}<small>${esc(a.provider || "CLI")}</small></span>` +
+    `<span class="mb-state" data-tone="${STATE_TONE[st.key]}">${st.key === "out" ? "" : '<i aria-hidden="true"></i>'}${esc(st.label)}</span></span></button>`;
 }
 
 function deviceBlock(d, now, ctx, source, T, sessions) {
@@ -160,9 +167,10 @@ function skeleton() {
 }
 
 /** The drawer body for one state (s.members = { data, error, loading, okAt, open }). */
-export function membersDrawer(m, ctx, now = Date.now(), { th = false, sessions = [] } = {}) {
+export function membersDrawer(m, ctx, now = Date.now(), { th = false, sessions = [], devices = [] } = {}) {
   const data = m.data;
   const known = new Map((sessions || []).map((x) => [x.id, x]));
+  known.heartbeats = new Map((devices || []).flatMap((d) => (d.agents || []).filter((a) => a?.id).map((a) => [a.id, a])));
   const T = (en, thai) => (th ? thai : en);
   const head = `<header class="mb-head"><h2 id="members-title" tabindex="-1">${esc(L("Members"))}<span class="mb-ch">#${esc(ctx.channelName)}</span></h2>
     <button type="button" class="mb-icon" data-act="members-refresh" title="${esc(L("Refresh"))}" aria-label="${esc(L("Refresh members"))}"${m.loading ? " disabled" : ""}>${icon("refresh", 15)}</button>
@@ -379,7 +387,7 @@ export function installMembers({ state, paint, invoke, patch, openDialog = () =>
   function render() {
     const ctx = ctxNow();
     if (!slot || !ctx || !visible) return;
-    patch(slot, membersDrawer(m, ctx, Date.now(), { th: state.settings?.language === "th", sessions: state.data?.sessions || [] }));
+    patch(slot, membersDrawer(m, ctx, Date.now(), { th: state.settings?.language === "th", sessions: state.data?.sessions || [], devices: state.spaceDetail?.space?.id === ctx.spaceId ? state.spaceDetail.devices : [] }));
   }
 
   /** Called at the end of every app paint: shows or hides the slot and starts or stops polling. */

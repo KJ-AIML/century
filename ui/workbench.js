@@ -147,6 +147,35 @@ function htmlTextPreview(source) {
   }
   return [...template.content.childNodes].map(v=>walk(v,0)).join("");
 }
+// Blind user 3 #3: a file named in a Space channel that is not in this device's folder. The
+// agent on another device that wrote the post (or was asked in it) has it: say which device,
+// and offer to ask that agent to copy it into share-resources/ (which every device syncs).
+export function fileElsewhere(s,path) {
+  if(!path||s.threadFor!==s.taskId)return null;
+  const sessions=s.data?.sessions||[];
+  const remote=id=>{const who=id&&sessions.find(v=>v.id===id);return who?.roomPeer?.device?who:null;};
+  const posts=(s.thread||[]).filter(p=>String(p.body||"").includes(path)).reverse();
+  for(const post of posts){
+    const who=remote(post.sessionId)||remote(post.recipientId);
+    if(who)return {agentId:who.id,agentName:who.name,device:who.roomPeer.device};
+  }
+  return null;
+}
+/** A path the Space shares (#share-resources, docs/, rules/), when the Space has that file. */
+export function sharedInSpace(s,path) {
+  const rel=String(path||"").replace(/^\.\//,"");
+  if(!/^(share-resources|docs|rules)\//.test(rel))return "";
+  return (s.spaceDetail?.files||[]).some(f=>f.relPath===rel)?rel:"";
+}
+export function missingFileText(s,path,owner) {
+  if(inChannel(s)&&sharedInSpace(s,path))return L("This file is shared in the Space. Open it in #share-resources.");
+  if(owner)return L("This file is on")+" "+owner.device+". "+L("Ask")+" "+owner.agentName+" ("+owner.device+") "+L("to share it to share-resources/ so this device can open it.");
+  if(inChannel(s))return L("This file is not in this device's folder. If another device made it, ask its agent to share it to share-resources/.");
+  return "This file is a reference in the conversation. Attach its checkout to read it.";
+}
+export function shareRequestBody(owner,path) {
+  return "@"+owner.agentName+" please copy "+path+" into share-resources/ so every device in the Space can open it, then reply with its new path.";
+}
 export function artifactsPanel(s,expanded=false) {
   const files=cardTools(s).files, filter=s.artifactFilter||"all";
   const list=files.filter(file=>filter==="all"||file.kind===filter);
@@ -154,7 +183,9 @@ export function artifactsPanel(s,expanded=false) {
   let preview="";
   if(file) {
     const d=file.payload;
-    let content='<p class="wb-empty">'+esc(file.error||"Loading preview…")+'</p>';
+    let content='<p class="wb-empty">'+esc(file.error||"Loading preview…")+'</p>'+
+      (file.shared?'<p class="wb-ask-share">'+btn(L("Open in #share-resources"),"open-shared-file",{id:file.shared,cls:"text-button",glyph:"open"})+'</p>':
+      file.ask?'<p class="wb-ask-share">'+btn(L("Ask")+" "+file.ask.agentName+" "+L("to share it"),"ask-share-file",{id:file.path,cls:"text-button",glyph:"send",title:L("Posts a request to the agent in this channel")})+'</p>':"");
     if(d) {
       if(d.kind==="image" && /^data:image\/(png|jpeg|gif|webp);base64,/i.test(d.dataUrl||"")) content='<img class="artifact-image" src="'+esc(d.dataUrl)+'" alt="'+esc(file.path)+'">';
       else if(d.text!=null) {

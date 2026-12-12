@@ -7,7 +7,7 @@
 //
 // Every relay or user value goes through esc(). Thai strings via T(en, th).
 import { esc, icon } from "./visuals.js";
-import { cardIssue, assigneeSelect, cardProgress } from "./agent-work.js";
+import { cardIssue, assigneeSelect, cardProgress, cardNotes, cardResult, resultHtml } from "./agent-work.js";
 
 export const cardEditable = (detail) => Number(detail?.boardEdit) >= 1;
 
@@ -40,6 +40,7 @@ export function cardDialog(s, head) {
   return `<div class="modal-inner sx-dialog" data-dialog="space-card">${head(T("Card", "การ์ด"))}
     <p class="form-hint sx-card-meta">${esc(stage)}${card.author ? ` · ${T("added by", "เพิ่มโดย")} ${esc(card.author)}` : ""}</p>
     ${cardProgress(card, th) ? `<p class="aw-progress" data-stage="${esc(card.stage)}" role="status">${esc(cardProgress(card, th))}</p>` : ""}
+    ${cardResult(card) ? `<section class="sx-card-result" aria-label="${T("Result", "ผลลัพธ์")}"><h3>${T("Result", "ผลลัพธ์")}${card.assignee ? ` <small>${T(`from ${esc(card.assignee)}`, `จาก ${esc(card.assignee)}`)}</small>` : ""}</h3><p>${resultHtml(cardResult(card))}</p></section>` : ""}
     <form class="form-grid space-inline-form sx-form" data-form="space-card-edit" data-space="${esc(detail.space?.id || d.spaceId || "")}" data-id="${esc(card.id)}">
       <label class="field"><span>${T("Title", "หัวข้อ")}</span><input name="title" required maxlength="200" autocomplete="off" value="${esc(card.title)}"${ro} autofocus /></label>
       <label class="field"><span>${T("Notes", "รายละเอียด")}</span><textarea name="body" rows="5"${ro}>${esc(card.body || "")}</textarea></label>

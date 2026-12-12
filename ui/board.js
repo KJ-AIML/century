@@ -12,7 +12,7 @@ import { attentionItems, sessionAttention } from "./portfolio.js";
 import { ago, avatar, esc, icon, sessionMark, sessionSignal, stageDistribution, stageLegend, stageTone, shortcutKey } from "./visuals.js";
 import { stageRing } from "./sidebar.js";
 import { channelTopic } from "./chat-th.js";
-import { askButton, cardAssignee, cardIssueChips, cardNotes, mineCards, cardProgressLine, assigneeSelect } from "./agent-work.js";
+import { askButton, cardAssignee, cardIssueChips, cardNotes, mineCards, cardProgressLine, cardResultLine, assigneeSelect } from "./agent-work.js";
 import { STAGE_LABELS, adjacentStage, beforeAt, boardOrder, createMoves, dropStage, hasOrder, landingIndex, passedThreshold, pointerIndex, reorderStep, restoreBefore, stageForKey, stageLabel, withPlacement } from "./board-dnd.js";
 
 const SPACE_STAGES = ["open", "in_progress", "review", "done"];
@@ -298,7 +298,7 @@ export function spaceBoard(s, detail, ch) {
     const when = c.updatedAt ? ago(c.updatedAt, th) : "";
     return `<article class="work-card space-card bd-card${mark ? " " + mark : ""}${placeholder}" ${cardAttrs(model, c, c.title + ", " + label(c.stage))}${mark === "updating" ? ' aria-busy="true"' : ""}>` +
       `<div class="board-card-core"><div class="board-card-head"><span class="board-card-title">${esc(c.title)}</span></div>` +
-      `${cardIssueChips(s, detail, c)}${cardNotes(c) ? `<p class="board-goal">${esc(cardNotes(c))}</p>` : ""}${cardProgressLine(s, c)}</div>` +
+      `${cardIssueChips(s, detail, c)}${cardNotes(c) ? `<p class="board-goal">${esc(cardNotes(c))}</p>` : ""}${cardProgressLine(s, c)}${cardResultLine(s, c)}</div>` +
       `<div class="bd-foot">${cardAssignee(s, detail, c, who ? assigneeMark(who, agents) : "")}` +
       `<span class="bd-foot-r">${when ? `<span>${esc(when)}</span>` : ""}</span></div></article>`;
   }

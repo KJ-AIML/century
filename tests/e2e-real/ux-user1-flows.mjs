@@ -61,7 +61,8 @@ export function uxUser1Flows({ relay, work, startExtra }) {
       await waitFor("PcCodex ready", async () => ["ready", "review"].includes((await session(s.pc, s.codex))?.status), { timeout: 30_000 });
       const answer = await waitFor("PcCodex's answer on the Mac", async () =>
         (await thread(s.mac, s.gMac)).find((m) => m.replyTo === asked.id && m.sessionId === s.codex), { timeout: 60_000 });
-      assert.equal(answer.body, "On it: hi, which OS?");
+      // Blind user 3: the stand-in answers (its OS), not "On it: <echo>".
+      assert.match(answer.body, /^I'm on (macOS|Windows|Linux)\.$/);
     }],
 
     ["ux1 (#11): an agent the PC adds to #general is on the Mac within one sync and answers the Mac", async () => {
