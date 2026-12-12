@@ -1,0 +1,61 @@
+/* Agent requests: the request card in a conversation and in Needs you, and the "needs your
+   answer" status line (requests.js). Tokens only (tokens/semantic.css). */
+.rq {
+  display: grid; gap: 8px; max-width: 640px; margin: 4px 0 2px; padding: 10px 12px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-8); background: var(--bg-raised);
+}
+.rq[data-state="pending"] { border-color: var(--info); box-shadow: var(--shadow-1); }
+.rq-head { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--fg-default); font-size: var(--text-13); }
+.rq-head strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rq-head .avatar { width: 16px; height: 16px; flex: none; }
+.rq-kind {
+  margin-left: auto; flex: none; padding: 0 6px; border-radius: var(--radius-full);
+  background: var(--pill-neutral-bg); color: var(--fg-muted); font-size: var(--text-11); line-height: 18px;
+}
+.rq-title { margin: 0; color: var(--fg-default); font-size: var(--text-14); font-weight: 600; overflow-wrap: anywhere; }
+.rq-detail {
+  margin: 0; max-height: 180px; overflow: auto; padding: 6px 8px; border-radius: var(--radius-6);
+  background: var(--bg-inset); color: var(--fg-default); font: var(--text-12)/1.45 var(--mono);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.rq-form { display: grid; gap: 8px; margin: 0; }
+.rq-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.rq-opt, .rq-send {
+  display: inline-flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px;
+  min-height: 30px; max-width: 100%; padding: 4px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-6);
+  background: var(--bg-surface); color: var(--fg-default); font-size: var(--text-13); text-align: left; cursor: pointer;
+}
+.rq-send { flex-direction: row; align-items: center; gap: 6px; }
+.rq-opt span { overflow-wrap: anywhere; }
+.rq-opt small { color: var(--fg-muted); font-size: var(--text-11); overflow-wrap: anywhere; }
+.rq-opt:hover, .rq-send:hover { background: var(--bg-hover); }
+.rq-opt:focus-visible, .rq-send:focus-visible, .rq-field input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.rq-opt.is-primary, .rq-send.is-primary { border-color: var(--primary-bg); background: var(--primary-bg); color: var(--fg-on-primary); }
+.rq-opt.is-primary small { color: inherit; opacity: .8; }
+.rq-opt.is-primary:hover, .rq-send.is-primary:hover { background: var(--primary-bg-hover); }
+.rq-opt.is-danger { border-color: var(--danger-border); color: var(--danger-fg); }
+.rq-opt.is-danger:hover { background: var(--danger-bg); }
+.rq-opt:disabled, .rq-send:disabled { opacity: .55; cursor: default; }
+.rq-row { display: flex; align-items: flex-end; gap: 8px; }
+.rq-row .rq-field { flex: 1 1 auto; }
+.rq-field { display: grid; gap: 3px; color: var(--fg-muted); font-size: var(--text-11); }
+.rq-field input {
+  min-height: 30px; padding: 4px 8px; border: 1px solid var(--border-subtle); border-radius: var(--radius-6);
+  background: var(--bg-input); color: var(--fg-default); font-size: var(--text-13);
+}
+.rq-q { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; }
+.rq-q legend { margin-bottom: 4px; color: var(--fg-default); font-size: var(--text-13); }
+.rq-check { display: grid; grid-template-columns: 16px 1fr; column-gap: 8px; align-items: start; color: var(--fg-default); font-size: var(--text-13); }
+.rq-check input { margin: 2px 0 0; }
+.rq-check small { grid-column: 2; color: var(--fg-muted); font-size: var(--text-11); }
+.rq-note { margin: 0; color: var(--fg-muted); font-size: var(--text-11); }
+.rq-outcome { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--fg-muted); font-size: var(--text-12); }
+.rq-outcome[data-outcome="answered"] { color: var(--ok-fg); }
+.rq-outcome .glyph { flex: none; }
+.ny-detail .rq { max-width: none; margin: 4px 0 12px; }
+.conv-typing.is-waiting { color: var(--info-fg); }
+.conv-typing.is-waiting .text-button { margin-left: 4px; font-size: inherit; }
+/* Inside a post: the card keeps its own sizes (the post text size setting does not apply). */
+#thread .chat-message .rq p.rq-title { font-size: var(--text-14); line-height: 1.4; white-space: normal; }
+#thread .chat-message .rq p.rq-note { font-size: var(--text-11); line-height: 1.4; white-space: normal; }
+#thread .chat-message .rq p.rq-outcome { font-size: var(--text-12); line-height: 1.4; white-space: normal; }

@@ -1,0 +1,216 @@
+//! Request lifecycle: open (card in the agent's conversation), answer once from any surface,
+//! outcomes, Claude hook heartbeat, remote answers, Codex approvals and what other devices see.
+use super::*;
+use crate::store::Store;
+use tempfile::TempDir;
+
+fn setup() -> (TempDir, Store, Value, Value) {
+    let dir = TempDir::new().unwrap();
+    let store = Store::open(&dir.path().join("century.sqlite3")).unwrap();
+    let ws = store.apply("workspace.create", json!({"name": "Prompts", "path": dir.path()})).unwrap();
+    let task = store.apply("task.create", json!({"workspaceId": ws["id"], "title": "Release"})).unwrap();
+    let loki = store
+        .apply("session.create", json!({"workspaceId": ws["id"], "name": "Loki", "provider": "Claude",
+            "mode": "linked", "locator": "Claude · in Century · /x", "taskId": task["id"]}))
+        .unwrap();
+    (dir, store, task, loki)
+}
+
+fn bash_spec() -> Value {
+    crate::prompts::from_claude_hook(&json!({"hook_event_name": "PermissionRequest", "tool_name": "Bash",
+        "tool_input": {"command": "git push origin main"},
+        "permission_suggestions": [{"type": "addRules", "rules": [{"toolName": "Bash", "ruleContent": "git push:*"}], "behavior": "allow", "destination": "localSettings"}]}))
+    .unwrap()
+}
+
+fn open(store: &Store, loki: &Value, source: &str, reference: &str) -> Value {
+    store
+        .apply("prompt.open", json!({"sessionId": loki["id"], "runId": loki["runId"], "source": source, "ref": reference, "spec": bash_spec()}))
+        .unwrap()
+}
+
+fn thread(store: &Store, task: &Value) -> Vec<Value> {
+    store.apply("task.thread", json!({"taskId": task["id"]})).unwrap().as_array().unwrap().clone()
+}
+
+#[test]
+fn a_request_posts_its_card_where_the_owner_talked_to_the_agent() {
+    let (_dir, store, task, loki) = setup();
+    // The owner talked to Loki on another card: the request goes there.
+    let other = store.apply("task.create", json!({"workspaceId": task["workspaceId"], "title": "Chat"})).unwrap();
+    store.apply("task.participate", json!({"taskId": other["id"], "sessionId": loki["id"], "joined": true})).unwrap();
+    store.apply("message.post", json!({"taskId": other["id"], "author": "You", "recipientId": loki["id"], "kind": "question", "body": "deploy it"})).unwrap();
+    let p = open(&store, &loki, "claude", "");
+    assert_eq!(p["taskId"], other["id"]);
+    assert_eq!(p["status"], "pending");
+    assert_eq!(p["spec"]["options"][1]["scope"], "Bash(git push:*)");
+    let posts = thread(&store, &other);
+    let card = posts.last().unwrap();
+    assert_eq!(card["id"], p["messageId"]);
+    assert_eq!(card["sessionId"], loki["id"]);
+    assert!(card["body"].as_str().unwrap().starts_with("Loki needs your answer: Allow Bash command?"));
+    // The card wakes no agent: no board delivery for it.
+    let deliveries: i64 = store.db.lock().unwrap()
+        .query_row("SELECT count(*) FROM board_deliveries WHERE message_id=?1", [card["id"].as_str().unwrap()], |r| r.get(0)).unwrap();
+    assert_eq!(deliveries, 0);
+    let snap = store.apply("snapshot", json!({})).unwrap();
+    assert_eq!(snap["prompts"][0]["id"], p["id"]);
+    assert_eq!(snap["prompts"][0]["agent"], "Loki");
+}
+
+#[test]
+fn the_first_answer_wins_and_the_outcome_is_posted() {
+    let (_dir, store, task, loki) = setup();
+    let p = open(&store, &loki, "claude", "");
+    let id = p["id"].as_str().unwrap();
+    assert!(store.apply("prompt.answer", json!({"id": id, "choice": "maybe"})).is_err());
+    let done = store.apply("prompt.answer", json!({"id": id, "choice": "deny", "text": "not on main", "device": "Mac"})).unwrap();
+    assert_eq!(done["status"], "answered");
+    assert_eq!(done["answerLabel"], "Deny: not on main");
+    assert_eq!(done["answeredBy"], "You");
+    assert_eq!(done["answeredDevice"], "Mac");
+    let again = store.apply("prompt.answer", json!({"id": id, "choice": "allow"})).unwrap_err();
+    assert!(again.starts_with("Already answered: Deny: not on main · by You on Mac"), "{again}");
+    let status = thread(&store, &task).last().unwrap().clone();
+    assert!(status["body"].as_str().unwrap().starts_with("Answered: Deny: not on main · by You on Mac"));
+    // The hook reads the answer once and it counts as delivered.
+    let polled = store.apply("prompt.poll", json!({"id": id})).unwrap();
+    assert_eq!(polled["status"], "answered");
+    assert_eq!(polled["answer"]["choice"], "deny");
+    assert_eq!(store.apply("prompt.deliveries", json!({})).unwrap(), json!([]));
+}
+
+#[test]
+fn a_hook_that_stops_polling_was_answered_in_the_terminal() {
+    let (_dir, store, task, loki) = setup();
+    let p = open(&store, &loki, "claude", "");
+    let id = p["id"].as_str().unwrap();
+    assert_eq!(store.apply("prompt.stale", json!({})).unwrap(), json!([]));
+    store.db.lock().unwrap().execute("UPDATE agent_prompts SET seen_at=0 WHERE id=?1", [id]).unwrap();
+    assert_eq!(store.apply("prompt.stale", json!({})).unwrap(), json!([id]));
+    let closed = store.apply("prompt.answer", json!({"id": id, "choice": "allow"})).unwrap_err();
+    assert!(closed.contains("answered in the terminal"), "{closed}");
+    assert!(thread(&store, &task).last().unwrap()["body"].as_str().unwrap().starts_with("Answered in the terminal"));
+    // Timeouts and stops close the same way, once.
+    let q = open(&store, &loki, "claude", "");
+    store.apply("prompt.close", json!({"id": q["id"], "status": "timeout"})).unwrap();
+    store.apply("prompt.close", json!({"id": q["id"], "status": "terminal"})).unwrap();
+    assert_eq!(store.apply("prompt.poll", json!({"id": q["id"]})).unwrap()["status"], "timeout");
+    assert!(store.apply("prompt.close", json!({"id": q["id"], "status": "bogus"})).is_err());
+}
+
+#[test]
+fn a_pty_menu_opens_once_per_screen_and_answers_wait_for_delivery() {
+    let (_dir, store, _task, loki) = setup();
+    let spec = json!({"kind": "choice", "title": "Where should this build go?", "detail": "",
+        "options": [{"id": "0", "label": "staging"}, {"id": "1", "label": "production"}], "text": false});
+    let open = |reference: &str| store.apply("prompt.open", json!({"sessionId": loki["id"], "runId": loki["runId"], "source": "pty", "ref": reference, "spec": spec})).unwrap();
+    let a = open("fp-1");
+    assert_eq!(open("fp-1")["id"], a["id"]);
+    store.apply("prompt.answer", json!({"id": a["id"], "choice": "1"})).unwrap();
+    let pending = store.apply("prompt.deliveries", json!({})).unwrap();
+    assert_eq!(pending[0]["id"], a["id"]);
+    assert_eq!(pending[0]["answer"]["choice"], "1");
+    store.apply("prompt.delivered", json!({"id": a["id"]})).unwrap();
+    assert_eq!(store.apply("prompt.deliveries", json!({})).unwrap(), json!([]));
+    // The same screen again later is a new request.
+    assert_ne!(open("fp-1")["id"], a["id"]);
+    // A stopped run closes its open requests.
+    store.apply("session.status", json!({"sessionId": loki["id"], "runId": loki["runId"], "status": "stopped"})).unwrap();
+    assert_eq!(store.apply("prompt.pending", json!({})).unwrap(), json!([]));
+    // A request from an earlier run is refused.
+    assert!(store.apply("prompt.open", json!({"sessionId": loki["id"], "runId": "old", "source": "pty", "spec": spec})).is_err());
+}
+
+#[test]
+fn a_person_on_another_device_answers_and_agents_cannot() {
+    let (_dir, store, task, loki) = setup();
+    let p = open(&store, &loki, "pty", "fp");
+    let id = p["id"].as_str().unwrap();
+    let db = store.db.lock().unwrap();
+    let body = crate::prompts::answer_body(id, "Allow once", &json!({"choice": "allow"}), "SAM");
+    // An agent's post with an answer line is ignored.
+    let by_agent = save_message_with_id(&db, &json!({"taskId": task["id"], "sessionId": loki["id"], "kind": "note", "body": body}), "forged").unwrap();
+    on_imported(&db, &by_agent).unwrap();
+    assert_eq!(row(&db, id).unwrap()["status"], "pending");
+    // A person's answer from SAM (the relay names human authors "You · DEVICE").
+    let human = save_message_with_id(&db, &json!({"taskId": task["id"], "kind": "note", "body": body, "author": "You"}), "remote-answer").unwrap();
+    db.execute("UPDATE messages SET author='You · SAM' WHERE id='remote-answer'", []).unwrap();
+    let human = by_id(&db, super::super::MESSAGES, human["id"].as_str().unwrap()).unwrap();
+    on_imported(&db, &human).unwrap();
+    let r = row(&db, id).unwrap();
+    assert_eq!((r["status"].as_str(), r["answeredBy"].as_str(), r["answeredDevice"].as_str()), (Some("answered"), Some("You"), Some("SAM")));
+    assert_eq!(r["delivered"], 0);
+    // A second answer from anywhere changes nothing.
+    let late = crate::prompts::answer_body(id, "Deny", &json!({"choice": "deny"}), "Mac");
+    let late = save_message_with_id(&db, &json!({"taskId": task["id"], "kind": "note", "body": late, "author": "You"}), "late").unwrap();
+    on_imported(&db, &late).unwrap();
+    assert_eq!(row(&db, id).unwrap()["answerLabel"], "Allow once");
+}
+
+#[test]
+fn another_devices_request_is_listed_until_its_outcome_and_answers_by_post() {
+    let (_dir, store, task, _loki) = setup();
+    // A mirrored agent from SAM posts a request card in this channel.
+    store.test_execute(
+        "INSERT INTO sessions(id,workspace_id,name,provider,mode,status,run_id,locator,updated_at) VALUES('sam-agent',?1,'Pi','Pi','linked','connected','r','SAM',0)",
+        &[task["workspaceId"].as_str().unwrap()],
+    );
+    store.test_execute("INSERT INTO team_proxies(id,host_task,device,platform) VALUES('sam-agent','host','SAM','win32')", &[]);
+    store.test_execute("INSERT INTO task_participants(task_id,session_id) VALUES(?1,'sam-agent')", &[task["id"].as_str().unwrap()]);
+    let spec = json!({"kind": "choice", "title": "Deploy where?", "options": [{"id": "0", "label": "staging"}, {"id": "1", "label": "prod"}], "text": false});
+    let body = crate::prompts::request_body("Pi", "remote-p", &crate::prompts::checked_spec(&spec).unwrap());
+    let card = {
+        let db = store.db.lock().unwrap();
+        save_message_with_id(&db, &json!({"taskId": task["id"], "sessionId": "sam-agent", "kind": "note", "body": body}), "card-1").unwrap()
+    };
+    let snap = store.apply("snapshot", json!({})).unwrap();
+    let remote: Vec<&Value> = snap["prompts"].as_array().unwrap().iter().filter(|p| p["remote"] == true).collect();
+    assert_eq!(remote.len(), 1);
+    assert_eq!(remote[0]["id"], "remote-p");
+    assert_eq!(remote[0]["messageId"], card["id"]);
+    assert_eq!(remote[0]["spec"]["options"][1]["label"], "prod");
+    // Answering here posts an answer line (no agent is woken by it).
+    let sent = store.apply("prompt.relay", json!({"taskId": task["id"], "messageId": card["id"], "choice": "1"})).unwrap();
+    assert_eq!(sent["status"], "sent");
+    assert_eq!(sent["answerLabel"], "prod");
+    let posted = thread(&store, &task).last().unwrap().clone();
+    assert!(posted["sessionId"].is_null());
+    let (tag, value) = crate::prompts::marker(posted["body"].as_str().unwrap()).unwrap();
+    assert_eq!((tag, value["id"].as_str(), value["choice"].as_str()), (Tag::Answer, Some("remote-p"), Some("1")));
+    assert!(store.apply("prompt.relay", json!({"taskId": task["id"], "messageId": card["id"], "choice": "9"})).is_err());
+    assert!(store.apply("prompt.relay", json!({"taskId": task["id"], "messageId": posted["id"], "choice": "1"})).is_err());
+    // SAM's outcome post closes it here.
+    let status = crate::prompts::status_body("remote-p", "answered", "prod", "You", "Mac", 1);
+    {
+        let db = store.db.lock().unwrap();
+        save_message_with_id(&db, &json!({"taskId": task["id"], "sessionId": "sam-agent", "kind": "note", "body": status}), "status-1").unwrap();
+    }
+    let snap = store.apply("snapshot", json!({})).unwrap();
+    assert!(!snap["prompts"].as_array().unwrap().iter().any(|p| p["remote"] == true));
+}
+
+#[test]
+fn a_codex_approval_gets_the_same_card_and_closes_with_its_request() {
+    let (_dir, store, task, _loki) = setup();
+    let codex = store
+        .apply("session.create", json!({"workspaceId": task["workspaceId"], "name": "Dev", "provider": "Codex", "mode": "managed", "taskId": task["id"]}))
+        .unwrap();
+    store.apply("session.status", json!({"sessionId": codex["id"], "runId": codex["runId"], "status": "working"})).unwrap();
+    let request = store
+        .apply("request.open", json!({"sessionId": codex["id"], "runId": codex["runId"], "providerKey": "k1",
+            "label": "Run command?", "detail": "npm publish --token=abcdef123456", "taskId": task["id"]}))
+        .unwrap();
+    let pending = store.apply("prompt.pending", json!({"sessionId": codex["id"]})).unwrap();
+    let card = &pending[0];
+    assert_eq!(card["source"], "codex");
+    assert_eq!(card["ref"], request["id"]);
+    assert_eq!(card["spec"]["options"][0]["label"], "Approve");
+    assert!(!card["spec"]["detail"].as_str().unwrap().contains("abcdef123456"));
+    // The provider resolved it (answered through Century's approval path): the card closes.
+    store.apply("request.resolve", json!({"sessionId": codex["id"], "runId": codex["runId"], "providerKey": "k1"})).unwrap();
+    assert_eq!(store.apply("prompt.pending", json!({})).unwrap(), json!([]));
+    let snap = store.apply("snapshot", json!({})).unwrap();
+    let card = snap["prompts"].as_array().unwrap().iter().find(|p| p["ref"] == request["id"]).unwrap().clone();
+    assert_eq!(card["status"], "expired");
+}

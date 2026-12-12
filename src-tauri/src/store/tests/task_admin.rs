@@ -115,8 +115,8 @@ fn delete_removes_every_dependent_row_in_one_transaction() {
     store.db.lock().unwrap()
         .execute("UPDATE requests SET status='resolved' WHERE id=?1", [field(&approval, "id")])
         .unwrap();
-    // A refused delete changed nothing.
-    assert_eq!(count(&store, "SELECT count(*) FROM messages WHERE task_id=?1", &id), 3);
+    // A refused delete changed nothing (the approval's request card is a post too).
+    assert_eq!(count(&store, "SELECT count(*) FROM messages WHERE task_id=?1", &id), 4);
 
     assert_eq!(store.apply("task.delete", json!({"taskId": id})).unwrap(), json!({"id": id, "deleted": true}));
     for sql in [

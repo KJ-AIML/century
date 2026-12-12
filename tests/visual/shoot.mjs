@@ -138,6 +138,7 @@ const views = [
   // Space and project management: Tools & secrets, Space settings, Leave / Delete, agent profile, right-click menus.
   ...adminViews(),
   ...agentProfileViews(),
+  ...requestViews(),
   // W2 channel management: pins, edited / deleted posts, message tools, settings, archive, mute.
   ...channelViews(),
   // R5 board: one component for Local and Space; drag between columns, keyboard move, undo, states.
@@ -235,6 +236,22 @@ function adminViews() {
     { name: "menu-project", kind: "local", view: { view: "desk", workspaceId: "ws1" }, ...two, keepFocus: true, steps: [{ click: '.rail [data-act="nav"][data-view="projects"]' }, { wait: "#page .portfolio-project" }, { click: '#page [data-act="project-menu"]' }, { wait: ".ctx-menu.place-menu" }] },
     { name: "project-rename", kind: "local", view: { view: "desk", workspaceId: "ws1" }, ...two, steps: [{ click: '.rail [data-act="nav"][data-view="projects"]' }, { wait: "#page .portfolio-project" }, { click: '#page [data-act="project-menu"]' }, { click: '.ctx-menu [data-act="project-rename"]' }, { wait: '#modal form[data-form="pa-rename"]' }] },
     { name: "project-remove-blocked", kind: "local", view: { view: "desk", workspaceId: "ws1" }, ...two, steps: [{ click: '.rail [data-act="nav"][data-view="projects"]' }, { wait: "#page .portfolio-project" }, { click: '#page [data-act="project-menu"]' }, { click: '.ctx-menu [data-act="project-remove"]' }, { wait: '#modal [data-dialog="pa-remove"]' }] },
+  ];
+}
+
+// Agent requests (ui/requests.js): the request card in #general (pending permission with scope
+// and reason, an answered menu), answering it, and the Needs you item (EN / TH).
+function requestViews() {
+  const two = { widths: [1360, 840] };
+  const chat = [{ wait: '#thread .rq[data-request="p1"] [data-act="prompt-answer"]' }];
+  const r = (name, steps, extra = {}) => ({ name, kind: "space", prompts: true, view: space("c-general"), steps, ...extra });
+  const needs = [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: 'body[data-screen="inbox"] #page .ny-item[data-kind="prompt"]' }, { click: '#page .ny-item[data-kind="prompt"]' }, { wait: '#page .ny-detail .rq' }];
+  return [
+    r("request-card", chat, two),
+    r("request-card-th", chat, { lang: "th", widths: [1360, 840] }),
+    r("request-card-answered", [...chat, { click: '#thread .rq[data-request="p1"] [data-choice="always"]' }, { wait: '#thread .rq[data-request="p1"][data-state="answered"]' }], { widths: [1360] }),
+    { name: "request-needs-you", kind: "local", rich: true, prompts: true, view: { view: "desk", workspaceId: "ws1" }, steps: needs, ...two },
+    { name: "request-needs-you-th", kind: "local", rich: true, prompts: true, lang: "th", view: { view: "desk", workspaceId: "ws1" }, steps: needs, widths: [1360] },
   ];
 }
 

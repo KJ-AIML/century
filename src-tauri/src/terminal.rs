@@ -12,6 +12,8 @@ mod windows;
 use windows::Shell;
 #[cfg(unix)]
 mod unix;
+pub(crate) mod menu;
+mod screen;
 #[cfg(unix)]
 use unix::Shell;
 
@@ -261,8 +263,19 @@ pub(super) fn detect_attention(tail: &str) -> Option<String> {
     None
 }
 
+/// One running agent terminal as the request watcher sees it.
+pub(crate) struct ScreenView {
+    pub key: String,
+    pub lines: Vec<String>,
+    /// Time since the last visible output (None: nothing shown yet).
+    pub idle: Option<Duration>,
+    pub hint: Option<String>,
+}
+
 #[derive(Default)]
 struct Output {
+    /// What the terminal shows now, for prompt detection (screen.rs, menu.rs).
+    screen: screen::Screen,
     bytes: VecDeque<u8>,
     end: u64,
     eof: bool,
@@ -274,6 +287,7 @@ struct Output {
 
 impl Output {
     fn append(&mut self, data: &[u8]) {
+        self.screen.feed(data);
         self.end += data.len() as u64;
         if data.len() >= OUTPUT_HISTORY {
             self.bytes.clear();
@@ -432,6 +446,47 @@ impl Terminals {
         (!tail.is_empty()).then_some(tail)
     }
 
+    /// What each running agent terminal shows now (`session:<id>` keys), for the request
+    /// watcher: the visible rows, how long its output has been still, and the attention hint.
+    pub(super) fn screens(&self) -> Vec<ScreenView> {
+        let registry = self.0.lock().unwrap();
+        let now = Instant::now();
+        registry
+            .by_id
+            .values()
+            .filter(|card| card.task.starts_with("session:"))
+            .filter_map(|card| {
+                let out = card.output.lock().unwrap();
+                if out.eof {
+                    return None;
+                }
+                let idle = out.last_visible_at.map(|t| now.saturating_duration_since(t));
+                Some(ScreenView {
+                    key: card.task.clone(),
+                    lines: out.screen.lines(),
+                    idle,
+                    hint: detect_attention(&out.tail_plain),
+                })
+            })
+            .collect()
+    }
+
+    /// Types `data` into the running terminal for `key` (an answer chosen in Century).
+    pub(super) fn send_keys(&self, key: &str, data: &str) -> Result<(), String> {
+        let card = {
+            let registry = self.0.lock().unwrap();
+            registry
+                .by_id
+                .values()
+                .find(|card| card.task == key && !card.output.lock().unwrap().eof)
+                .cloned()
+                .ok_or("The agent's terminal is closed.")?
+        };
+        card.shell.write(data.as_bytes())?;
+        card.output.lock().unwrap().mark_input();
+        Ok(())
+    }
+
     /// Close a terminal by its key (for example `session:<id>`) if it is open.
     pub(super) fn close_key(&self, key: &str) {
         let mut registry = self.0.lock().unwrap();
@@ -461,7 +516,9 @@ impl Terminals {
             Some((id, _)) => Some(id.clone()),
             None => None,
         };
-        let output = Arc::new(Mutex::new(Output::default()));
+        let mut fresh = Output::default();
+        fresh.screen = screen::Screen::new(size.cols.max(1) as usize, size.rows.max(1) as usize);
+        let output = Arc::new(Mutex::new(fresh));
         let shell = Shell::start(cwd, db, program, size, output.clone())?;
         let id = Uuid::new_v4().to_string();
         let card = Arc::new(CardTerminal {
@@ -501,7 +558,11 @@ impl Terminals {
                 card.shell.write(input.as_bytes())?;
                 card.output.lock().unwrap().mark_input();
             }
-            "terminal.resize" => card.shell.resize(Dimensions::parse(p)?)?,
+            "terminal.resize" => {
+                let size = Dimensions::parse(p)?;
+                card.shell.resize(size)?;
+                card.output.lock().unwrap().screen.resize(size.cols as usize, size.rows as usize);
+            }
             "terminal.close" => card.shell.close(),
             _ => return Err("Unknown terminal action.".into()),
         }

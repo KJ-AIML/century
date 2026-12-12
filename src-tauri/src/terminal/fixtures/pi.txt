@@ -1,0 +1,4 @@
+ pi  ~/projects/century
+
+ Run command: npm run build
+ Continue? [y/N]

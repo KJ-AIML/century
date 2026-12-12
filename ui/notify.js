@@ -51,6 +51,16 @@ export function needsEvents(data, th = false) {
   for (const item of attentionItems(data, false).owner) {
     if (item.row.status === "sending") continue;
     const who = item.session?.name || item.project?.name || "Century";
+    if (item.kind === "prompt") {
+      // A request card: the notification opens it in its conversation (or Needs you).
+      out.set(`needs:prompt:${item.row.id}`, {
+        type: "needs", key: `needs:prompt:${item.row.id}`,
+        title: T(`${who} needs your answer`, `${who} รอคำตอบจากคุณ`),
+        body: clip(item.row.label || "", 160),
+        target: item.task ? { type: "task", taskId: item.task.id, messageId: item.row.questionId || "" } : { type: "needs", kind: "prompt", id: item.row.id },
+      });
+      continue;
+    }
     const title = item.kind === "approval" ? T("Approval requested", "มีคำขออนุมัติ")
       : item.kind === "terminal" ? T("Terminal needs input", "เทอร์มินัลรอคำตอบ") : T("Question for you", "มีคำถามถึงคุณ");
     out.set(`needs:${item.kind}:${item.row.id}`, {

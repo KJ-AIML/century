@@ -71,6 +71,8 @@ export const STARTS = [
     steps: [click('[data-act="open-space-onboard"]'), wait('#modal[open] [data-dialog="space-onboard"] .so-stepper'), ...(n > 1 ? [click(`#modal [data-act="so-step"][data-id="${n}"]`), wait(`#modal .so-step-pill.is-active[data-id="${n}"]`)] : [])],
     regions: ['#modal [data-dialog="space-onboard"] .sw-main'] })),
   { name: "space-create-template", opts: { ...space("c-general"), setup: true }, steps: [click('#server-rail [data-act="open-space-create"]'), wait('#modal[open] [data-act="se-tpl-pick"]')], regions: ["#modal .se-tplbox"] },
+  // Agent requests: the request card's option buttons in #general (requests.js).
+  { name: "request-card", opts: { ...space("c-general"), prompts: true }, steps: [wait('#thread .rq[data-request="p1"] [data-act="prompt-answer"]')], regions: ['#thread .rq'] },
   // Blind user 3 #2: an agent's chip in #general opens its profile in the Space; its buttons.
   { name: "space-agent-dialog", opts: space("c-general"), steps: [wait('#sheet[open] .conv-roster [data-act="session"]'), click('#sheet .conv-roster [data-act="session"]'), wait('#modal[open] [data-dialog="space-admin-agent"]')], regions: ['#modal [data-dialog="space-admin-agent"]'] },
   { name: "palette-commands", opts: local("overview"), steps: [click(".topbar .search-trigger"), wait("#modal[open] #search-box"), wait("#results .pal-row")], regions: ["#results"] },
@@ -189,6 +191,8 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "close-modal" && d.region.includes("space-admin-agent"), expect: () => ({ notExists: "#modal[open]", exists: "body.in-space" }) },
   { when: (d) => d.act === "sa-agent-mention", expect: () => ({ exists: "body.in-space #sheet[open] .conv-head", notExists: "#modal[open]" }) },
   { when: (d) => d.act === "close-modal" && d.region.includes("space-msg-move"), expect: () => ({ notExists: "#modal[open]", screen: "desk" }) },
+  // Agent requests: answering a request card stays in the conversation (the card shows the outcome).
+  { when: (d) => ["prompt-answer", "prompt-send"].includes(d.act), expect: () => ({ staysPlace: true, exists: "#sheet[open] .conv-head" }) },
   // ---- palette rows
   { when: (d) => d.act === "palette-go", expect: (d) => paletteDest(d) },
   { when: (d) => ["palette-scope", "palette-recent", "palette-clear-recent"].includes(d.act), expect: () => ({ stays: true }) },
