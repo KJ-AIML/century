@@ -104,8 +104,10 @@ export function liveFixFlows({ relay, work, startExtra }) {
         (await thread(s.mac, s.gMac)).find((m) => m.body === "@Codex-MI hello from SAM"), { timeout: 40_000 });
       assert.equal(got.recipientId, s.codex);
       assert.equal(got.author, "You · SAM");
-      const inbox = await s.mac.invoke("session.inbox", { sessionId: s.codex });
-      assert.ok(inbox.some((m) => m.id === got.id), "delivered to Codex-MI on the Mac");
+      // The Mac reads the room once per local agent link, in parallel: Cal's link can show the
+      // post on the card a moment before Codex-MI's link delivers it to Codex-MI.
+      await waitFor("delivered to Codex-MI on the Mac", async () =>
+        (await s.mac.invoke("session.inbox", { sessionId: s.codex })).some((m) => m.id === got.id), { timeout: 15_000 });
       await s.mac.invoke("message.post", { taskId: s.gMac, kind: "question", recipientId: s.mave, body: "@Mave hello from the Mac" });
       await waitFor("the Mac's @mention in Mave's inbox on the PC", async () =>
         (await s.pc.invoke("session.inbox", { sessionId: s.mave })).find((m) => m.body === "@Mave hello from the Mac"), { timeout: 40_000 });
