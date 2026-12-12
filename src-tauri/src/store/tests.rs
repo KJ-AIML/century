@@ -23,6 +23,7 @@ mod attachments;
 mod ux_user1;
 mod project_admin;
 mod space_local;
+mod addressed;
 
 fn members_on(store: &Store, task: &Value) -> Vec<String> {
     store
@@ -132,7 +133,7 @@ fn same_provider_memberships_snapshot_fanout_and_inverse_replies() {
             json!({"sessionId":later["id"],"taskId":focus["id"]}),
         )
         .unwrap();
-    let q=store.apply("message.post",json!({"taskId":task["id"],"sessionId":alice["id"],"kind":"question","body":"Is this the same ID?"})).unwrap();
+    let q=store.apply("message.post",json!({"taskId":task["id"],"sessionId":alice["id"],"kind":"question","body":"@Codex 2 is this the same ID?"})).unwrap();
     let inbox = |recipient: &Value| {
         store
             .apply(

@@ -63,21 +63,116 @@ pub(super) fn default_name(db: &Connection, workspace: &str, provider: &str) -> 
     unreachable!("N names cannot occupy N + 1 distinct labels")
 }
 
+/// Who a post is a turn for (KJ's real use: "@Loki …" reached Wings too).
+#[derive(Debug, PartialEq)]
+pub(super) enum Audience {
+    /// Every participant of the card except the author: a person's post that names no agent.
+    Everyone,
+    /// Only these sessions: the recipient, the asker a reply answers, or the @mentioned agents.
+    Only(Vec<String>),
+    /// No agent: an agent's post that names no one, or a reply to a person.
+    Nobody,
+}
+
+pub(super) fn audience(db: &Connection, message: &Value) -> Result<Audience> {
+    if let Some(to) = message["recipientId"].as_str() {
+        return Ok(Audience::Only(vec![to.to_owned()]));
+    }
+    if field(message, "kind") == "reply" {
+        return Ok(Audience::Nobody);
+    }
+    let task = by_id(db, TASKS, field(message, "taskId"))?;
+    let mut stmt = db.prepare_cached(
+        "SELECT id,name FROM sessions WHERE workspace_id=?1 AND name<>''
+         AND id NOT IN (SELECT session_id FROM deleted_sessions)",
+    )?;
+    let roster = stmt
+        .query_map([field(&task, "workspaceId")], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let named = mentioned(message["body"].as_str().unwrap_or(""), &roster);
+    if named.everyone {
+        return Ok(Audience::Everyone);
+    }
+    if !named.ids.is_empty() {
+        return Ok(Audience::Only(named.ids));
+    }
+    Ok(if message["sessionId"].is_string() { Audience::Nobody } else { Audience::Everyone })
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct Mentions {
+    pub ids: Vec<String>,
+    pub everyone: bool,
+}
+
+/// `@Name` outside code, matched like the composer's mention chips (ui/views.js
+/// mentionedSessions): not after an ASCII word character or `@`, not before an ASCII word
+/// character, longest name first, case-sensitive. `@Everyone` / `@everyone` address everyone.
+/// Two sessions with one name are both addressed.
+pub(super) fn mentioned(body: &str, roster: &[(String, String)]) -> Mentions {
+    let mut text = String::with_capacity(body.len());
+    for (i, block) in body.split("```").enumerate() {
+        if i % 2 == 0 {
+            for (j, span) in block.split('`').enumerate() {
+                text.push_str(if j % 2 == 0 { span } else { " " });
+            }
+        }
+        text.push(' ');
+    }
+    let mut names: Vec<&str> = roster.iter().map(|(_, n)| n.as_str()).collect();
+    names.extend(["Everyone", "everyone"]);
+    names.sort_by_key(|n| std::cmp::Reverse(n.len()));
+    names.dedup();
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut out = Mentions::default();
+    for (at, _) in text.match_indices('@') {
+        if text[..at].chars().next_back().is_some_and(|c| word(c) || c == '@') {
+            continue;
+        }
+        let rest = &text[at + 1..];
+        let Some(name) = names.iter().find(|n| {
+            rest.starts_with(**n) && !rest[n.len()..].chars().next().is_some_and(word)
+        }) else {
+            continue;
+        };
+        let people: Vec<&String> = roster.iter().filter(|(_, n)| n == name).map(|(id, _)| id).collect();
+        if people.is_empty() {
+            out.everyone = true;
+        }
+        for id in people {
+            if !out.ids.contains(id) {
+                out.ids.push(id.clone());
+            }
+        }
+    }
+    out
+}
+
 pub(super) fn route(db: &Connection, message: &Value, original_run: Option<&str>) -> Result<()> {
     let sender = message["sessionId"].as_str();
-    let to = message["recipientId"].as_str();
     let kind = field(message, "kind");
-    if kind == "reply" && to.is_none() {
-        return Ok(());
+    let audience = audience(db, message)?;
+    // An agent's @mention asks that agent to act, whatever the post's kind.
+    let wake = matches!(kind, "question" | "reply")
+        || (message["recipientId"].is_null() && matches!(audience, Audience::Only(_)));
+    let targets = match audience {
+        Audience::Nobody => return Ok(()),
+        Audience::Only(ids) => ids,
+        Audience::Everyone => {
+            let mut stmt = db.prepare_cached("SELECT session_id FROM task_participants WHERE task_id=?1")?;
+            let ids = stmt
+                .query_map([field(message, "taskId")], |r| r.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            ids
+        }
+    };
+    for to in targets.iter().filter(|id| Some(id.as_str()) != sender) {
+        db.execute("INSERT OR IGNORE INTO board_deliveries(message_id,session_id,run_id,state)
+            SELECT ?1,s.id,coalesce(?4,s.run_id),CASE WHEN ?2 AND s.mode='managed'
+                AND (?4 IS NULL OR ?4=s.run_id) AND s.status NOT IN ('offline','stopped','failed')
+                THEN 'queued' ELSE 'inbox' END FROM sessions s WHERE s.id=?3",
+            params![field(message,"id"),wake,to,original_run])?;
     }
-    let wake = matches!(kind, "question" | "reply");
-    db.execute("INSERT INTO board_deliveries(message_id,session_id,run_id,state)
-        SELECT ?1,s.id,coalesce(?6,s.run_id),CASE WHEN ?2 AND s.mode='managed'
-            AND (?6 IS NULL OR ?6=s.run_id) AND s.status NOT IN ('offline','stopped','failed')
-            THEN 'queued' ELSE 'inbox' END FROM sessions s
-        WHERE (?3 IS NULL OR s.id<>?3) AND
-            (s.id=?4 OR (?4 IS NULL AND s.id IN (SELECT session_id FROM task_participants WHERE task_id=?5)))",
-        params![field(message,"id"),wake,sender,to,field(message,"taskId"),original_run])?;
     Ok(())
 }
 

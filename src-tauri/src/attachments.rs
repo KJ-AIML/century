@@ -407,6 +407,23 @@ pub(crate) fn open_located(team: &Team, p: &Value, launch: bool) -> Result<Value
     Ok(json!(true))
 }
 
+/// `file.previewLocated {taskId, messageId, path}` -> `{text}`: the start of a small text file
+/// (Markdown, text, CSV, TSV, JSON, log; 200 KB at most) one of those posts names, for the card's
+/// Preview. `text` is null for other files.
+pub(crate) fn preview_located(team: &Team, p: &Value) -> Result<Value, String> {
+    let path = PathBuf::from(open_located(team, p, false)?["path"].as_str().unwrap_or_default());
+    let textual = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "md" | "markdown" | "txt" | "csv" | "tsv" | "json" | "log"));
+    let small = std::fs::metadata(&path).is_ok_and(|m| m.len() <= TEXT_PREVIEW_LIMIT);
+    if !textual || !small {
+        return Ok(json!({"text": null}));
+    }
+    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    Ok(json!({"text": String::from_utf8_lossy(&bytes)}))
+}
+
 /// One line an agent reads for an attachment: `[image: PATH (name, WxH)]` or
 /// `[file: PATH (name, size)]`, downloading on demand.
 fn line(team: &Team, task: &str, attachment: &Value) -> (String, Option<PathBuf>) {
@@ -562,6 +579,12 @@ mod tests {
         for path in [shared.join("run.command"), dir.path().join("outside.pdf")] {
             assert!(open_located(&team, &json!({"taskId": task, "messageId": post["id"], "path": path.canonicalize().unwrap()}), false).is_err());
         }
+        // Item 4 (KJ's real use): a small Markdown file it names has a preview; a PDF has none.
+        let notes = rows[1]["path"].as_str().unwrap().to_owned();
+        let preview = |path: &str| preview_located(&team, &json!({"taskId": task, "messageId": post["id"], "path": path})).unwrap();
+        assert_eq!(preview(&notes)["text"], "x");
+        assert!(preview(&story)["text"].is_null());
+        assert!(preview_located(&team, &json!({"taskId": task, "messageId": post["id"], "path": dir.path().join("outside.pdf")})).is_err());
         // A person's post gets no file links (only agents' posts are read).
         let mine = store.apply("message.post", json!({"taskId": task, "kind": "note", "body": body})).unwrap();
         assert_eq!(located(&team, &json!({"taskId": task, "messageId": mine["id"]})).unwrap(), json!([]));

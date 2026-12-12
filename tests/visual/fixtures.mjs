@@ -564,6 +564,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'attachment.reveal': () => true,
       'file.located': (p) => (ASK_MODE && p.messageId === 'ak3' ? ['tennis-brothers.pdf', 'story-notes.md', 'cover.png'].map((name, i) => ({ path: '/Users/kj/workspaces/century-jang-ws/share-resources/tennis-brothers/' + name, name, size: [482133, 6120, 210400][i] })) : []),
       'file.openLocated': () => true,
+      'file.previewLocated': () => ({ text: '# Story notes. Two brothers, one racket.' }),
       ...(IMG_MODE || ASK_MODE ? { 'message.post': (p) => { const m = { id: 'mp' + ++postSeq, seq: 100 + postSeq, taskId: p.taskId, author: 'You', sessionId: null, recipientId: p.recipientId || null, replyTo: p.replyTo || null, kind: p.kind || 'reply', body: p.body, createdAt: Date.now(), attachments: p.attachments || [] }; (THREADS[p.taskId] ||= []).push(m); window.__lastPost = p; return m; } } : {}),
       'desktop.spaceMessageMeta': () => (CHAN_MODE ? CHAN_META : { channelId: 'c-general', rev: 0, meta: [], supported: false }),
       'desktop.spaceMessageEdit': (p) => { const r = chanRow(p.messageId); Object.assign(r, { body: p.body, editedAt: Date.now(), rev: ++CHAN_META.rev }); return { meta: r }; },

@@ -331,7 +331,9 @@ const ON_CALL_SECTION: &str = "\n## 4. On Call\n\n\
 - After a restart, read `inbox` and skip rows with `\"handled\": true`: you already read or answered them.\n\
 - Between messages, wait with `wait --after SEQ --timeout 600`. Century shows you as \"On call · waiting for messages\" while you wait, so waiting is never mistaken for work.\n\
 - When the owner pauses or closes the conversation (\"ok, wait for now\", \"นอนรอไปก่อนนะ\"), answer once with one short line, for example `Got it, on call.` or `รับทราบครับ รอสายอยู่`, then wait again.\n\
-- Keep acknowledgements to one line. Do not answer messages addressed to someone else, and do not repeat a brief back.\n\
+- `inbox` and `wait` list only messages addressed to you: `--to` you, `@YourName`, a reply to your question, or a person's post that names no agent. Do not answer messages addressed to someone else.\n\
+- To bring in another agent, name it (`@Name`) or use `--to`; a post of yours that names no one wakes no one.\n\
+- Keep acknowledgements to one line, and do not repeat a brief back.\n\
 - When you need the owner to choose between options, use `century-board ask` (never a plain-text list). Keep it to 4 questions at most.\n\
 - When you produce files for the owner, attach them with `--file` (and also mention the path): `post TASK_ID --kind result --body 'Guide ready: share-resources/guide.pdf' --file share-resources/guide.pdf`. The owner opens them in the chat.\n";
 

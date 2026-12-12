@@ -559,6 +559,9 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
             (SELECT id FROM tasks WHERE archived_at IS NOT NULL) ORDER BY seq DESC LIMIT 100) ORDER BY seq",[])?,
         "requests": reader::requests(db)?,
         "prompts": agent_prompts::snapshot(db)?,
+        // The name this device signs answers with, so the UI can say "This Mac" for it.
+        "thisDevice": team_mirror::device_label(),
+        "thisPlatform": match std::env::consts::OS { "macos" => "darwin", "windows" => "win32", os => os },
     });
     room::add_presence(db, &mut data["sessions"])?;
     agent_activity::annotate(db, &mut data["sessions"])?;

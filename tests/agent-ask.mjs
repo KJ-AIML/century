@@ -5,7 +5,8 @@
 import assert from "node:assert/strict";
 import { threadRows } from "../ui/views.js";
 import { setChatLang } from "../ui/chat-th.js";
-import { OTHER, askDrafts, cleanSpec, foldedPost, isAskReply, readAnswer, recommendedAnswer, requestCard } from "../ui/requests.js";
+import { OTHER, answeredHere, askDrafts, cleanSpec, deviceWords, foldedPost, isAskReply, openRequests, readAnswer, recommendedAnswer, requestCard, waitingAgents } from "../ui/requests.js";
+import { attentionItems, sessionAttention } from "../ui/portfolio.js";
 import { located, locatedFilesHtml, namesFiles } from "../ui/located-files.js";
 import { chipDrafts, chipReply, chipsFor, chipsHtml, parseOptionList, replyCode } from "../ui/option-chips.js";
 
@@ -185,6 +186,33 @@ assert.match(html, /data-outcome="answered">[\s\S]*Answered: Language: Both · C
 assert.doesNotMatch(html, /rq-choice/);
 assert.doesNotMatch(html, /data-message="m8"/, "the inbox reply is folded into the card");
 assert.doesNotMatch(html, /century-answers/);
+
+// KJ's real use: "by You on KJCTs-MacBook-Air.local". This device reads "This Mac"; another
+// device its name without ".local".
+s.data.thisDevice = "KJCTs-MacBook-Air.local";
+s.data.thisPlatform = "darwin";
+s.data.prompts = [{...s.data.prompts[0], answeredDevice: "KJCTs-MacBook-Air.local"}];
+html = threadRows(s, card);
+assert.match(html, /· by You on This Mac/);
+assert.doesNotMatch(html, /KJCTs-MacBook-Air/);
+assert.equal(deviceWords({data: {thisDevice: "EH"}, spaceDetail: {devices: [{deviceName: "EH", isThisDevice: true, platform: "win32"}]}}, "EH"), "This PC");
+assert.equal(deviceWords({data: {thisDevice: "EH"}}, "KJCTs-MacBook-Air.local"), "KJCTs-MacBook-Air");
+assert.equal(deviceWords({data: {thisDevice: "KJCTs-MacBook-Air.local"}, spaceDetail: {devices: [{deviceName: "KJCTs-MacBook-Air", isThisDevice: true, platform: "darwin"}]}}, "kjcts-macbook-air.local"), "This Mac");
+assert.equal(deviceWords({data: {}}, "SAM"), "SAM");
+
+// After answering, the agent's "Needs you · answer" clears at once (before the next sync).
+{
+  const data = {prompts: [{...local, remote: true}], sessions: [{id: "loki", workspaceId: "w", name: "Loki", runId: "r1"}],
+    workspaces: [{id: "w", name: "W"}], tasks: [card], requests: [], inputs: []};
+  assert.equal(openRequests(data).length, 1);
+  assert.ok(waitingAgents(data).has("loki"));
+  assert.ok(sessionAttention(attentionItems(data).owner).has("loki"), "the chip says Needs you · answer");
+  answeredHere.add("a1");
+  assert.equal(openRequests(data).length, 0);
+  assert.ok(!waitingAgents(data).has("loki"));
+  assert.ok(!sessionAttention(attentionItems(data).owner).has("loki"), "cleared on submit");
+  answeredHere.delete("a1");
+}
 
 // Escaping: everything an agent wrote.
 const nasty = cleanSpec({...spec, questions: [{question: "<b>Q</b>?", header: "<i>H</i>", options: [{label: '"><script>x</script>', description: "<u>d</u>"}, {label: "ok"}], recommended: '"><script>x</script>'}]});

@@ -53,7 +53,10 @@ task-archive hides a card from the board, sidebar, Home and search and keeps its
 agent on the card runs, while an approval on it is open, or while it is linked to a Space channel
 (leave the channel instead, or archive the card).
 New cards and moved cards go to the end of their column unless --top or --before is given.
-Omit --to to address the task participants. Replies return to the original asker.
+Without --to, @Name in the body addresses that agent (several names: each of them). An agent's
+post that names no one wakes no one; people read it on the card. Replies return to the asker.
+inbox and wait list only messages addressed to you: --to you, @YourName, a reply to your
+question, or a person's post that names no agent (everyone on the card).
 --file PATH (repeatable, 8 at most; --image is the same) attaches a file of 25 MB at most to a
 post or reply; on a Space channel every device can open it. thread, inbox and wait list a
 message's files under \"files\" as [image: PATH (name, WxH)] or [file: PATH (name, size)]
