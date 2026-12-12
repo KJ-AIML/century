@@ -463,6 +463,13 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
         { id: 'tk6', seq: 35, taskId: 't1', author: 'Jackal', sessionId: 's1', recipientId: null, replyTo: null, kind: 'note', body: 'Jackal needs your answer: Target\\n' + tagged('century-request:', { id: 'p8', agent: 'Jackal', ...TURN_Q('tk2', 'tk5') }), createdAt: ${NOW} - 64000 },
         { id: 'tk7', seq: 36, taskId: 't1', author: 'Jackal', sessionId: 's1', recipientId: null, replyTo: null, kind: 'question', body: '@Molt over to you for the Windows half.', createdAt: ${NOW} - 30000,
           route: { v: 1, to: [], by: 'hops', hop: 7, limit: 6, wanted: ['s2'] } });
+      // KJ's real thread (#54 follow-up): "@Molt …" that Jackal answered first. Molt owns it;
+      // Jackal's reply folds; Molt's answer and ask card show in full.
+      THREADS.t1.push(
+        { id: 'kj1', seq: 40, taskId: 't1', author: 'You', sessionId: null, recipientId: null, replyTo: null, kind: 'question', body: '@Molt ช่วยเขียน README ก่อนเริ่มขอตัวเลือก', createdAt: ${NOW} - 20000,
+          turn: turn('kj1', { owner: 's2', handling: false, leaseUntil: ${NOW} + 580000, held: ['kj2'] }) },
+        { id: 'kj2', seq: 41, taskId: 't1', author: 'Jackal', sessionId: 's1', recipientId: null, replyTo: 'kj1', kind: 'reply', body: 'I will write the README now.', createdAt: ${NOW} - 18000, held: true },
+        { id: 'kj3', seq: 42, taskId: 't1', author: 'Molt', sessionId: 's2', recipientId: null, replyTo: 'kj1', kind: 'reply', body: 'ก่อนเริ่ม ขอให้เลือกตัวเลือกในการ์ดด้านล่างครับ', createdAt: ${NOW} - 15000 });
       SNAP.prompts = [...(SNAP.prompts || []),
         { id: 'p7', sessionId: 's2', runId: 'r1', taskId: 't1', messageId: 'tk5', source: 'ask', spec: TURN_Q('tk2'), status: 'pending', agent: 'Molt', provider: 'Claude', workspaceId: 'ws1', createdAt: ${NOW} - 65000 },
         { id: 'p8', sessionId: 's1', runId: 'r2', taskId: 't1', messageId: 'tk6', source: 'ask', spec: TURN_Q('tk2', 'tk5'), status: 'pending', agent: 'Jackal', provider: 'Codex', workspaceId: 'ws1', createdAt: ${NOW} - 64000 }];

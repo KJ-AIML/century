@@ -67,6 +67,18 @@ assert.match(html, /<details class="turn-held" data-held="m5"><summary>[\s\S]*?<
 assert.doesNotMatch(html, /data-held="m4"/, "the owner's reply shows as usual");
 assert.match(heldWrap("<p>x</p>", {id: "z", held: true}, "Lo<ki>"), /Lo&lt;ki&gt; also replied/, "names are escaped");
 
+// ---- KJ's real thread: "@Loki …" answered first by Wings (noise). The backend says Loki owns it
+// and Wings's reply is held; a request card marked held (as an older build did) is never folded.
+const kjRoot = post("k1", {body: "@Loki ช่วยเขียน README ก่อนเริ่มขอตัวเลือก", turn: {rootId: "k1", owner: "loki", handling: false, leaseUntil: 0, held: ["k2"]}});
+const kjNoise = {id: "k2", seq: 2, taskId: "t", author: "Wings", sessionId: "wings", replyTo: "k1", kind: "reply", body: "I'll write the README now.", createdAt: now - 50000, held: true};
+const kjCard = {id: "k3", seq: 3, taskId: "t", author: "Loki", sessionId: "loki", replyTo: null, kind: "note", createdAt: now - 40000, held: true,
+  body: "Loki needs your answer\ncentury-request: " + JSON.stringify({v: 1, id: "a9", agent: "Loki", kind: "question", ask: true, title: "Language", re: "k1", options: [], questions: [{question: "Which language?", header: "Language", options: [{label: "Thai"}, {label: "English"}]}]})};
+html = threadRows(base([kjRoot, kjNoise, kjCard]), card);
+assert.match(html, /Owner: Loki/);
+assert.match(html, /<details class="turn-held" data-held="k2"><summary>[\s\S]*?Wings also replied/);
+assert.doesNotMatch(html, /data-held="k3"/, "the ask card is the owner's question: never folded");
+assert.match(html, /data-request="a9"/);
+
 // ---- The hop limit.
 const stopped = {id: "m6", seq: 6, taskId: "t", author: "Loki", sessionId: "loki", kind: "question", body: "@Wings again", createdAt: now, route: {v: 1, to: [], by: "hops", hop: 7, limit: 6, wanted: ["wings"]}};
 assert.match(hopNotice(stopped), /Stopped after 6 agent handoffs in a row\. Reply or @mention an agent to continue\./);
