@@ -285,6 +285,29 @@ function requestViews() {
     r("request-card-answered", [...chat, { click: '#thread .rq[data-request="p1"] [data-choice="always"]' }, { wait: '#thread .rq[data-request="p1"][data-state="answered"]' }], { widths: [1360] }),
     { name: "request-needs-you", kind: "local", rich: true, prompts: true, view: { view: "desk", workspaceId: "ws1" }, steps: needs, ...two },
     { name: "request-needs-you-th", kind: "local", rich: true, prompts: true, lang: "th", view: { view: "desk", workspaceId: "ws1" }, steps: needs, widths: [1360] },
+    // Agents ask (century-board ask): Molt's card with three questions (rows, Recommended, Other,
+    // Use recommended, Submit), picking answers, the answered summary; Jackal's plain-text
+    // list with quick-reply chips (KJ's real example). EN and TH.
+    ...(() => {
+      const at = (id) => ({ eval: `(() => { const el = document.querySelector('#thread [data-message="${id}"]'); if (!el) return false; el.scrollIntoView({ block: "start" }); return true; })()` });
+      const card = [{ wait: '#thread .rq[data-request="p5"] form.rq-ask' }, at("ak1")];
+      const a = (name, steps, extra = {}) => ({ name, kind: "space", prompts: true, ask: true, view: space("c-general"), steps, ...extra });
+      const pick = (q, value) => ({ click: `#thread .rq[data-request="p5"] input[name="${q}"][value="${value}"]` });
+      const picked = [...card, pick("q0", "Thai"), pick("q1", "Quick start"), pick("q1", "__other__"), { focus: '#thread .rq[data-request="p5"] input[name="q1-other"]' }, { type: "FAQ" },
+        pick("q2", "Desktop"), { wait: '#thread .rq[data-request="p5"] [data-act="prompt-send"]:not([disabled])' }, at("ak1")];
+      const chips = [{ wait: '#thread [data-option-chips][data-message="ak2"]' }, at("ak2")];
+      return [
+        a("ask-card", card, two),
+        a("ask-card-th", card, { lang: "th", widths: [1360, 840] }),
+        a("ask-card-picked", picked, { widths: [1360], keepFocus: true }),
+        a("ask-card-answered", [...card, { click: '#thread .rq[data-request="p5"] [data-act="prompt-recommended"]' }, { wait: '#thread .rq[data-request="p5"][data-state="answered"]' }, at("ak1")], { widths: [1360] }),
+        a("ask-chips", chips, two),
+        a("ask-chips-th", chips, { lang: "th", widths: [1360] }),
+        a("ask-located-files", [{ wait: '#thread [data-message="ak3"] .lf .lf-file' }, at("ak3")], two),
+        a("ask-chips-picked", [...chips, { click: '#thread [data-option-chips] [data-group="A"][data-n="2"]' }, { click: '#thread [data-option-chips] [data-group="B"][data-n="1"]' },
+          { click: '#thread [data-option-chips] [data-group="C"][data-n="2"]' }, { wait: '#thread [data-option-chips] [data-act="oc-send"]:not([disabled])' }], { widths: [1360] }),
+      ];
+    })(),
   ];
 }
 

@@ -137,18 +137,131 @@ pub fn checked_spec(spec: &Value) -> Result<Value, String> {
         if text.is_empty() || choices.is_empty() {
             return Err("Each question needs its text and options.".into());
         }
-        questions.push(json!({"question": text, "header": one_line(q["header"].as_str().unwrap_or(""), 40),
-            "multiSelect": q["multiSelect"] == true, "options": choices}));
+        let mut out = json!({"question": text, "header": one_line(q["header"].as_str().unwrap_or(""), 40),
+            "multiSelect": q["multiSelect"] == true, "options": choices});
+        // `century-board ask`: a recommended option (one of the labels) and whether a free-text
+        // "Other" answer is allowed (yes unless the agent said no).
+        if let Some(rec) = q["recommended"].as_str().map(|r| one_line(r, LABEL_MAX)) {
+            if out["options"].as_array().is_some_and(|o| o.iter().any(|o| o["label"] == rec.as_str())) {
+                out["recommended"] = json!(rec);
+            }
+        }
+        if q["other"] == false {
+            out["other"] = json!(false);
+        }
+        questions.push(out);
     }
     let text = spec["text"] == true;
     if options.is_empty() && questions.is_empty() && !text {
         return Err("A request needs options or a text answer.".into());
     }
-    Ok(json!({
+    let mut out = json!({
         "kind": kind, "title": title,
         "detail": clip(spec["detail"].as_str().unwrap_or(""), DETAIL_MAX),
         "options": options, "questions": questions, "text": text,
-    }))
+    });
+    if spec["ask"] == true && kind == "question" {
+        out["ask"] = json!(true);
+    }
+    Ok(out)
+}
+
+/// Bounds for `century-board ask` (like Claude Code's AskUserQuestion).
+pub const ASK_QUESTIONS_MAX: usize = 4;
+pub const ASK_OPTIONS_MIN: usize = 2;
+pub const ASK_OPTIONS_MAX: usize = 6;
+pub const ASK_HEADER_MAX: usize = 30;
+/// The fenced block an answer to `century-board ask` carries in the agent's inbox.
+pub const ASK_ANSWER_FENCE: &str = "century-answers";
+
+/// A `century-board ask` input checked strictly (errors name what to fix) into a request spec.
+///
+/// Input: `{title?, detail?, questions: [{question, header, options: [label | {label,
+/// description?}], multiSelect? | multi?, recommended?: label | 1-based number, other?: bool}]}`,
+/// or one question object, or an array of questions.
+pub fn ask_spec(input: &Value) -> Result<Value, String> {
+    let questions: Vec<Value> = match input {
+        Value::Array(list) => list.clone(),
+        Value::Object(o) if o.contains_key("questions") => {
+            input["questions"].as_array().cloned().ok_or("\"questions\" must be a list.")?
+        }
+        Value::Object(o) if o.contains_key("question") => vec![input.clone()],
+        _ => return Err("Give the questions as JSON: {\"questions\": [{\"question\", \"header\", \"options\"}]}.".into()),
+    };
+    if questions.is_empty() || questions.len() > ASK_QUESTIONS_MAX {
+        return Err(format!("Ask 1 to {ASK_QUESTIONS_MAX} questions (got {}).", questions.len()));
+    }
+    let mut out = Vec::new();
+    for (i, q) in questions.iter().enumerate() {
+        let n = i + 1;
+        let text = one_line(q["question"].as_str().unwrap_or(""), TITLE_MAX);
+        if text.is_empty() {
+            return Err(format!("Question {n} needs its \"question\" text."));
+        }
+        if out.iter().any(|o: &Value| o["question"] == text.as_str()) {
+            return Err(format!("Question {n} repeats an earlier question."));
+        }
+        let header = one_line(q["header"].as_str().unwrap_or(""), 200);
+        if header.is_empty() {
+            return Err(format!("Question {n} needs a short \"header\" (for example \"Language\")."));
+        }
+        if header.chars().count() > ASK_HEADER_MAX {
+            return Err(format!("Question {n}: keep the header to {ASK_HEADER_MAX} characters."));
+        }
+        let raw = q["options"].as_array().ok_or(format!("Question {n} needs \"options\"."))?;
+        if raw.len() < ASK_OPTIONS_MIN || raw.len() > ASK_OPTIONS_MAX {
+            return Err(format!("Question {n} needs {ASK_OPTIONS_MIN} to {ASK_OPTIONS_MAX} options (got {}).", raw.len()));
+        }
+        let mut options: Vec<Value> = Vec::new();
+        for o in raw {
+            let (label, description) = match o {
+                Value::String(s) => (s.as_str(), ""),
+                _ => (o["label"].as_str().unwrap_or(""), o["description"].as_str().unwrap_or("")),
+            };
+            let label = one_line(label, LABEL_MAX);
+            if label.is_empty() {
+                return Err(format!("Question {n}: every option needs a label."));
+            }
+            if options.iter().any(|o| o["label"] == label.as_str()) {
+                return Err(format!("Question {n}: option \"{label}\" is listed twice."));
+            }
+            options.push(json!({"label": label, "description": one_line(description, LABEL_MAX)}));
+        }
+        let multi = q["multiSelect"] == true || q["multi"] == true;
+        let mut row = json!({"question": text, "header": header, "multiSelect": multi, "options": options});
+        match &q["recommended"] {
+            Value::Null => {}
+            Value::Number(k) => {
+                let k = k.as_u64().filter(|k| *k >= 1 && (*k as usize) <= raw.len())
+                    .ok_or(format!("Question {n}: \"recommended\" is an option number from 1 to {}.", raw.len()))?;
+                row["recommended"] = row["options"][k as usize - 1]["label"].clone();
+            }
+            Value::String(s) => {
+                let s = one_line(s, LABEL_MAX);
+                let found = row["options"].as_array().unwrap().iter().find(|o| o["label"] == s.as_str()
+                    || o["label"].as_str().is_some_and(|l| l.eq_ignore_ascii_case(&s)))
+                    .map(|o| o["label"].clone());
+                match (found, s.parse::<usize>()) {
+                    (Some(label), _) => row["recommended"] = label,
+                    (None, Ok(k)) if k >= 1 && k <= raw.len() => row["recommended"] = row["options"][k - 1]["label"].clone(),
+                    _ => return Err(format!("Question {n}: \"recommended\" must be one of its options.")),
+                }
+            }
+            _ => return Err(format!("Question {n}: \"recommended\" must be one of its options.")),
+        }
+        if q["other"] == false {
+            row["other"] = json!(false);
+        }
+        out.push(row);
+    }
+    let title = match input["title"].as_str().map(|t| one_line(t, TITLE_MAX)).filter(|t| !t.is_empty()) {
+        Some(t) => t,
+        None if out.len() == 1 => out[0]["question"].as_str().unwrap_or("").to_owned(),
+        None => out.iter().filter_map(|q| q["header"].as_str()).collect::<Vec<_>>().join(" · "),
+    };
+    let any_other = out.iter().any(|q| q["other"] != false);
+    checked_spec(&json!({"kind": "question", "ask": true, "title": title,
+        "detail": input["detail"].as_str().unwrap_or(""), "questions": out, "options": [], "text": any_other}))
 }
 
 /// Checks an answer against its request: `{choice?, text?, answers?}`.
@@ -160,15 +273,53 @@ pub fn checked_answer(spec: &Value, answer: &Value) -> Result<Value, String> {
     }
     if spec["kind"] == "question" {
         let mut answers = Map::new();
+        let (mut selected, mut others) = (Map::new(), Map::new());
         for q in spec["questions"].as_array().into_iter().flatten() {
             let key = q["question"].as_str().unwrap_or("");
-            let given = answer["answers"][key].as_str().map(|s| clip(s.trim(), TEXT_MAX)).unwrap_or_default();
+            let labels: Vec<&str> = q["options"].as_array().into_iter().flatten().filter_map(|o| o["label"].as_str()).collect();
+            // Picked options and a free-text "Other", when the form sent them apart.
+            let picks: Vec<String> = answer["selected"][key].as_array().into_iter().flatten()
+                .filter_map(|v| v.as_str().map(str::to_owned)).collect();
+            if picks.iter().any(|p| !labels.contains(&p.as_str())) {
+                return Err(format!("Choose from the options: {key}"));
+            }
+            if picks.len() > 1 && q["multiSelect"] != true {
+                return Err(format!("Choose one answer: {key}"));
+            }
+            let other = clip(answer["other"][key].as_str().unwrap_or("").trim(), TEXT_MAX);
+            let mut given = answer["answers"][key].as_str().map(|s| clip(s.trim(), TEXT_MAX)).unwrap_or_default();
+            if given.is_empty() {
+                let mut parts = picks.clone();
+                if !other.is_empty() {
+                    parts.push(other.clone());
+                }
+                given = parts.join(", ");
+            }
             if given.is_empty() {
                 return Err(format!("Answer: {key}"));
+            }
+            // An answer that is not one of the options (or a list of them) is an "Other" answer.
+            let is_options = picks.is_empty() && other.is_empty()
+                && (labels.contains(&given.as_str()) || (q["multiSelect"] == true && given.split(", ").all(|p| labels.contains(&p))));
+            let free = if !other.is_empty() { other.clone() } else if picks.is_empty() && !is_options { given.clone() } else { String::new() };
+            if q["other"] == false && !free.is_empty() {
+                return Err(format!("Choose from the options: {key}"));
+            }
+            if !picks.is_empty() {
+                selected.insert(key.to_owned(), json!(picks));
+            }
+            if !other.is_empty() {
+                others.insert(key.to_owned(), json!(other));
             }
             answers.insert(key.to_owned(), json!(given));
         }
         out["answers"] = Value::Object(answers);
+        if !selected.is_empty() {
+            out["selected"] = Value::Object(selected);
+        }
+        if !others.is_empty() {
+            out["other"] = Value::Object(others);
+        }
         return Ok(out);
     }
     match answer["choice"].as_str() {
@@ -192,6 +343,13 @@ pub fn checked_answer(spec: &Value, answer: &Value) -> Result<Value, String> {
 
 /// The words for an answer, as the request card shows it ("Deny: not on main").
 pub fn answer_label(spec: &Value, answer: &Value) -> String {
+    if spec["ask"] == true && answer["answers"].is_object() {
+        // "Language: Both · Content: Full guide": each header with its answer.
+        let parts: Vec<String> = ask_result(spec, answer).iter()
+            .map(|r| format!("{}: {}", r["header"].as_str().unwrap_or(""), r["answer"].as_str().unwrap_or("")))
+            .collect();
+        return one_line(&parts.join(" · "), LABEL_MAX);
+    }
     if let Some(answers) = answer["answers"].as_object() {
         return one_line(&answers.values().filter_map(Value::as_str).collect::<Vec<_>>().join(" · "), LABEL_MAX);
     }
@@ -205,6 +363,42 @@ pub fn answer_label(spec: &Value, answer: &Value) -> String {
         (None, false) => one_line(text, LABEL_MAX),
         (None, true) => "Enter".into(),
     }
+}
+
+/// A checked answer to a question request, per question in order, for the agent that asked:
+/// `[{header, question, answer, selected: [labels], other}]` (`other` is the free text, or "").
+pub fn ask_result(spec: &Value, answer: &Value) -> Vec<Value> {
+    spec["questions"].as_array().into_iter().flatten().map(|q| {
+        let key = q["question"].as_str().unwrap_or("");
+        let given = answer["answers"][key].as_str().unwrap_or("").to_owned();
+        let labels: Vec<&str> = q["options"].as_array().into_iter().flatten().filter_map(|o| o["label"].as_str()).collect();
+        let (selected, other): (Vec<String>, String) = match answer["selected"][key].as_array() {
+            Some(picks) => (picks.iter().filter_map(|p| p.as_str().map(str::to_owned)).collect(),
+                answer["other"][key].as_str().unwrap_or("").to_owned()),
+            None if answer["other"][key].is_string() => (vec![], answer["other"][key].as_str().unwrap_or("").to_owned()),
+            None if labels.contains(&given.as_str()) => (vec![given.clone()], String::new()),
+            None if q["multiSelect"] == true && !given.is_empty() && given.split(", ").all(|p| labels.contains(&p)) => {
+                (given.split(", ").map(str::to_owned).collect(), String::new())
+            }
+            None => (vec![], given.clone()),
+        };
+        json!({"header": q["header"], "question": key, "answer": given, "selected": selected, "other": other})
+    }).collect()
+}
+
+/// What `century-board ask` prints and what the agent's inbox reply carries once answered.
+pub fn ask_answer(id: &str, spec: &Value, answer: &Value, by: &str, device: &str) -> Value {
+    json!({"id": id, "status": "answered", "answers": ask_result(spec, answer), "by": by, "device": device})
+}
+
+/// The reply in the agent's inbox when it did not wait for the answer: the answers in words,
+/// then the same JSON `century-board ask --wait` prints, in a fenced block.
+pub fn ask_reply_body(id: &str, spec: &Value, answer: &Value, by: &str, device: &str) -> String {
+    let mut text = String::from("Answer to your question:");
+    for r in ask_result(spec, answer) {
+        text.push_str(&format!("\n- {}: {}", r["header"].as_str().unwrap_or(""), r["answer"].as_str().unwrap_or("")));
+    }
+    format!("{text}\n```{ASK_ANSWER_FENCE}\n{}\n```", ask_answer(id, spec, answer, by, device))
 }
 
 /// `Bash(git push:*)` for a Claude permission suggestion.
@@ -344,6 +538,13 @@ pub fn request_body(agent: &str, id: &str, spec: &Value) -> String {
     if !labels.is_empty() {
         text.push_str(&format!("\nOptions: {}", labels.join(" / ")));
     }
+    if spec["ask"] == true {
+        // Readable without the card (an older device, the CLI's thread).
+        for q in spec["questions"].as_array().into_iter().flatten() {
+            let options: Vec<&str> = q["options"].as_array().into_iter().flatten().filter_map(|o| o["label"].as_str()).collect();
+            text.push_str(&format!("\n{}: {}", q["header"].as_str().unwrap_or(""), options.join(" / ")));
+        }
+    }
     let mut tagged = spec.clone();
     tagged["v"] = json!(1);
     tagged["id"] = json!(id);
@@ -368,6 +569,7 @@ pub fn status_body(id: &str, status: &str, label: &str, by: &str, device: &str, 
         "terminal" => "Answered in the terminal".to_owned(),
         "timeout" => "No answer in time: answer it in the agent's terminal".to_owned(),
         "changed" => "The terminal moved on: this question is no longer on screen".to_owned(),
+        "replied" => "Answered in the conversation".to_owned(),
         _ => "The agent stopped before an answer".to_owned(),
     };
     let tagged = json!({"v": 1, "id": id, "status": status, "label": one_line(label, LABEL_MAX),
@@ -476,6 +678,101 @@ mod tests {
         assert!(marker("plain post").is_none());
         assert_eq!(device_of_author("You · SAM"), Some("SAM"));
         assert_eq!(device_of_author("Loki"), None);
+    }
+
+    /// KJ's real ask (Loki, on call): three choices, each with a pick.
+    fn kj_ask() -> Value {
+        json!({"questions": [
+            {"question": "Which language should the guide be in?", "header": "Language", "options": ["English", "Thai", "Both"], "recommended": 3},
+            {"question": "What should it cover?", "header": "Content", "multiSelect": true,
+             "options": [{"label": "Setup", "description": "install and sign in"}, {"label": "Daily use"}, {"label": "Troubleshooting"}], "recommended": "Troubleshooting"},
+            {"question": "Where should I save it?", "header": "Where to save", "options": ["docs/guide.md", "Desktop"], "recommended": "docs/guide.md", "other": false}
+        ]})
+    }
+
+    #[test]
+    fn ask_input_is_checked_strictly_into_a_question_spec() {
+        let spec = ask_spec(&kj_ask()).unwrap();
+        assert_eq!(spec["kind"], "question");
+        assert_eq!(spec["ask"], true);
+        assert_eq!(spec["title"], "Language · Content · Where to save");
+        assert_eq!(spec["questions"][0]["recommended"], "Both");
+        assert_eq!(spec["questions"][1]["recommended"], "Troubleshooting");
+        assert_eq!(spec["questions"][1]["multiSelect"], true);
+        assert_eq!(spec["questions"][1]["options"][0]["description"], "install and sign in");
+        assert_eq!(spec["questions"][2]["other"], false);
+        assert!(spec["questions"][0].get("other").is_none(), "Other is allowed by default");
+        // One question: its text is the title; the bare object form works too.
+        let one = ask_spec(&json!({"question": "Ship today?", "header": "Ship", "options": ["Yes", "No"]})).unwrap();
+        assert_eq!(one["title"], "Ship today?");
+        // What is refused, with a reason the agent can act on.
+        let q = |opts: Value| json!({"questions": [{"question": "Q?", "header": "H", "options": opts}]});
+        assert!(ask_spec(&q(json!(["Only one"]))).unwrap_err().contains("2 to 6 options"));
+        assert!(ask_spec(&q(json!(["1", "2", "3", "4", "5", "6", "7"]))).unwrap_err().contains("2 to 6 options"));
+        assert!(ask_spec(&q(json!(["Same", "Same"]))).unwrap_err().contains("listed twice"));
+        assert!(ask_spec(&q(json!(["A", ""]))).unwrap_err().contains("needs a label"));
+        let five = json!({"questions": (0..5).map(|i| json!({"question": format!("Q{i}?"), "header": "H", "options": ["a", "b"]})).collect::<Vec<_>>()});
+        assert!(ask_spec(&five).unwrap_err().contains("1 to 4 questions"));
+        assert!(ask_spec(&json!({"questions": []})).unwrap_err().contains("1 to 4 questions"));
+        assert!(ask_spec(&json!({"questions": [{"question": "Q?", "options": ["a", "b"]}]})).unwrap_err().contains("header"));
+        assert!(ask_spec(&json!({"questions": [{"question": "Q?", "header": "A header that is far too long to fit", "options": ["a", "b"]}]})).unwrap_err().contains("30 characters"));
+        assert!(ask_spec(&json!({"questions": [{"question": "Q?", "header": "H", "options": ["a", "b"], "recommended": 3}]})).is_err());
+        assert!(ask_spec(&json!({"questions": [{"question": "Q?", "header": "H", "options": ["a", "b"], "recommended": "c"}]})).is_err());
+        assert!(ask_spec(&json!({"questions": [{"question": "Q?", "header": "H", "options": ["a", "b"]}, {"question": "Q?", "header": "H", "options": ["a", "b"]}]})).unwrap_err().contains("repeats"));
+        assert!(ask_spec(&json!("just text")).is_err());
+        // A spec from another device keeps recommended / other only when they make sense.
+        let forged = checked_spec(&json!({"kind": "question", "title": "x", "ask": true, "questions": [
+            {"question": "Q?", "options": [{"label": "a"}, {"label": "b"}], "recommended": "zzz", "other": "no"}]})).unwrap();
+        assert!(forged["questions"][0].get("recommended").is_none());
+        assert!(forged["questions"][0].get("other").is_none());
+    }
+
+    #[test]
+    fn ask_answers_are_checked_and_read_back_per_question() {
+        let spec = ask_spec(&kj_ask()).unwrap();
+        let [a, b, c] = ["Which language should the guide be in?", "What should it cover?", "Where should I save it?"];
+        // From the card: picks and Other apart.
+        let answer = checked_answer(&spec, &json!({
+            "selected": {a: ["Thai"], b: ["Setup", "Troubleshooting"], c: ["Desktop"]},
+            "other": {b: "FAQ"}})).unwrap();
+        assert_eq!(answer["answers"][a], "Thai");
+        assert_eq!(answer["answers"][b], "Setup, Troubleshooting, FAQ");
+        assert_eq!(answer_label(&spec, &answer), "Language: Thai · Content: Setup, Troubleshooting, FAQ · Where to save: Desktop");
+        let out = ask_answer("p-1", &spec, &answer, "You", "Mac");
+        assert_eq!(out["status"], "answered");
+        assert_eq!(out["answers"][1], json!({"header": "Content", "question": b, "answer": "Setup, Troubleshooting, FAQ",
+            "selected": ["Setup", "Troubleshooting"], "other": "FAQ"}));
+        assert_eq!(out["answers"][2]["selected"], json!(["Desktop"]));
+        // Only strings (an older card or another device): read back the same way.
+        let plain = checked_answer(&spec, &json!({"answers": {a: "Both", b: "Setup, Daily use", c: "Desktop"}})).unwrap();
+        let rows = ask_result(&spec, &plain);
+        assert_eq!(rows[0]["selected"], json!(["Both"]));
+        assert_eq!(rows[1]["selected"], json!(["Setup", "Daily use"]));
+        let free = checked_answer(&spec, &json!({"answers": {a: "French", b: "Setup", c: "Desktop"}})).unwrap();
+        assert_eq!(ask_result(&spec, &free)[0], json!({"header": "Language", "question": a, "answer": "French", "selected": [], "other": "French"}));
+        // Refused: a missing answer, two picks on a single choice, a pick that is not an option,
+        // free text where Other is off.
+        assert!(checked_answer(&spec, &json!({"selected": {a: ["Thai"], b: ["Setup"]}})).is_err());
+        assert!(checked_answer(&spec, &json!({"selected": {a: ["Thai", "Both"], b: ["Setup"], c: ["Desktop"]}})).is_err());
+        assert!(checked_answer(&spec, &json!({"selected": {a: ["Klingon"], b: ["Setup"], c: ["Desktop"]}})).is_err());
+        assert!(checked_answer(&spec, &json!({"selected": {a: ["Thai"], b: ["Setup"]}, "other": {c: "Dropbox"}})).is_err());
+        assert!(checked_answer(&spec, &json!({"answers": {a: "Thai", b: "Setup", c: "Dropbox"}})).is_err());
+        // The inbox reply: words, then the JSON in a fenced block.
+        let body = ask_reply_body("p-1", &spec, &answer, "You", "Mac");
+        assert!(body.starts_with("Answer to your question:\n- Language: Thai\n- Content: Setup, Troubleshooting, FAQ\n- Where to save: Desktop\n```century-answers\n"), "{body}");
+        let block = body.split("```century-answers\n").nth(1).unwrap().trim_end_matches("\n```");
+        assert_eq!(serde_json::from_str::<Value>(block).unwrap(), out);
+        assert!(marker(&body).is_none(), "the reply is a normal post, not a request marker");
+    }
+
+    #[test]
+    fn an_ask_card_post_lists_its_questions_in_words() {
+        let spec = ask_spec(&kj_ask()).unwrap();
+        let body = request_body("Loki", "p-1", &spec);
+        assert!(body.starts_with("Loki needs your answer: Language · Content · Where to save\nLanguage: English / Thai / Both\nContent: Setup / Daily use / Troubleshooting\n"), "{body}");
+        let (_, tagged) = marker(&body).unwrap();
+        assert_eq!(tagged["ask"], true);
+        assert_eq!(checked_spec(&tagged).unwrap()["questions"][0]["recommended"], "Both");
     }
 
     #[test]

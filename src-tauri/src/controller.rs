@@ -497,7 +497,7 @@ impl Controller {
             // Agent requests (crate::prompts): answer one of this device's, or another device's
             // through its channel (`prompt.relay`).
             "prompt.answer" => return self.answer_prompt(&p),
-            "prompt.relay" => self.store.apply(op, pick(&p, &["taskId", "messageId", "choice", "text", "answers"]))?,
+            "prompt.relay" => self.store.apply(op, pick(&p, &["taskId", "messageId", "choice", "text", "answers", "selected", "other"]))?,
             "task.handoff" => self.handoff(&p)?,
             _ => return Err("Unknown desktop action.".into()),
         };
@@ -1095,7 +1095,7 @@ impl Controller {
     /// agents' requests. A screen request is typed into the terminal and a Codex approval sent
     /// at once; a Claude hook picks its answer up within a second.
     fn answer_prompt(&self, p: &Value) -> Reply {
-        let row = self.store.apply("prompt.answer", pick(p, &["id", "choice", "text", "answers"]))?;
+        let row = self.store.apply("prompt.answer", pick(p, &["id", "choice", "text", "answers", "selected", "other"]))?;
         if row["source"] == "codex" {
             let allow = row["answer"]["choice"] == "allow";
             let request = self.store.apply("request.get", json!({"id": row["ref"]}))?;

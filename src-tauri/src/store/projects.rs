@@ -200,6 +200,58 @@ pub(super) fn create_input(db: &Connection, p: &Value) -> Result<Value> {
     by_id(db, INPUTS, &id)
 }
 
+/// KJ's real use: the owner answered an agent's question for him by writing to the agent (not
+/// with Reply on the question), or the agent went on after the owner spoke. Either way the
+/// question is no longer waiting on the owner: its newest open owner question on that card takes
+/// the owner's post as its answer (chip, Needs you, status line and counts follow).
+///
+/// - A post by a person addressed to the agent, or replying to one of its posts, answers it.
+/// - A post by the agent after a person posted on the card (after the question) answers it with
+///   that person's first such post.
+pub(super) fn settle_inputs(db: &Connection, message: &Value) -> Result<()> {
+    let task = field(message, "taskId");
+    let seq = message["seq"].as_i64().unwrap_or(0);
+    let (agent, answer) = match message["sessionId"].as_str() {
+        None => {
+            let replied: Option<String> = match message["replyTo"].as_str() {
+                Some(parent) => db.query_row("SELECT session_id FROM messages WHERE id=?1", [parent], |r| r.get(0)).optional()?.flatten(),
+                None => None,
+            };
+            match message["recipientId"].as_str().map(str::to_owned).or(replied) {
+                Some(agent) => (agent, field(message, "id").to_owned()),
+                None => return Ok(()),
+            }
+        }
+        Some(agent) => {
+            let first: Option<String> = db.query_row(
+                "SELECT m.id FROM messages m WHERE m.task_id=?1 AND m.session_id IS NULL AND m.seq<?3 AND m.seq>(
+                   SELECT max(q.seq) FROM project_inputs i JOIN messages q ON q.id=i.question_id
+                   WHERE i.task_id=?1 AND i.session_id=?2 AND i.target='you' AND i.answer_id IS NULL)
+                 AND NOT EXISTS (SELECT 1 FROM project_inputs x WHERE x.answer_id=m.id)
+                 ORDER BY m.seq LIMIT 1",
+                params![task, agent, seq],
+                |r| r.get(0),
+            ).optional()?;
+            match first {
+                Some(id) => (agent.to_owned(), id),
+                None => return Ok(()),
+            }
+        }
+    };
+    if db.prepare("SELECT 1 FROM project_inputs WHERE answer_id=?1")?.exists([&answer])? {
+        return Ok(());
+    }
+    db.execute(
+        "UPDATE project_inputs SET answer_id=?3 WHERE id=(
+           SELECT i.id FROM project_inputs i JOIN messages q ON q.id=i.question_id
+           WHERE i.task_id=?1 AND i.session_id=?2 AND i.target='you' AND i.answer_id IS NULL
+             AND q.seq<(SELECT seq FROM messages WHERE id=?3)
+           ORDER BY q.seq DESC LIMIT 1)",
+        params![task, agent, answer],
+    )?;
+    Ok(())
+}
+
 pub(super) fn input_for_question(db: &Connection, question: &str) -> Result<Option<Value>> {
     Ok(query(db, INPUTS, "WHERE question_id=?1", [question])?.pop())
 }

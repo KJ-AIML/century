@@ -61,6 +61,8 @@ import { THREAD_PAGE, threadPage, windowFor } from "./thread-window.js";
 import { createChatFollow } from "./chat-follow.js";
 import { installChatImages } from "./chat-images.js";
 import { installRequests } from "./requests.js";
+import { installOptionChips } from "./option-chips.js";
+import { installLocatedFiles } from "./located-files.js";
 
 const $ = (id) => document.getElementById(id);
 const emptyData = {
@@ -3304,6 +3306,8 @@ document.addEventListener("submit", (e) => {
 installNeeds({ state, paint: () => paint() });
 // Agent requests: answer buttons on request cards (thread and Needs you).
 installRequests({ state, invoke, refresh: () => refresh(), announce });
+installOptionChips({ state, invoke, refresh: () => refresh(), announce });
+installLocatedFiles({ invoke, announce, repaint: () => { if (state.taskId && $("thread")) paintThread(false); } });
 // R7: Members drawer in the shell's right slot for joined Space #channels.
 chatImages = installChatImages({ state, invoke, announce, showError });
 membersUi = installMembers({ state, paint: () => paint(), invoke, patch, openDialog, closeModal, announce, syncWatch, onMention: addressMention });

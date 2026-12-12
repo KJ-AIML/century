@@ -73,6 +73,11 @@ export const STARTS = [
   { name: "space-create-template", opts: { ...space("c-general"), setup: true }, steps: [click('#server-rail [data-act="open-space-create"]'), wait('#modal[open] [data-act="se-tpl-pick"]')], regions: ["#modal .se-tplbox"] },
   // Agent requests: the request card's option buttons in #general (requests.js).
   { name: "request-card", opts: { ...space("c-general"), prompts: true }, steps: [wait('#thread .rq[data-request="p1"] [data-act="prompt-answer"]')], regions: ['#thread .rq'] },
+  // Agents ask (century-board ask): the question card's rows, Use recommended and Submit; the
+  // quick-reply chips under a plain-text option list; files an agent's post names by path.
+  { name: "ask-card", opts: { ...space("c-general"), prompts: true, ask: true }, steps: [wait('#thread .rq[data-request="p5"] form.rq-ask'), click('#thread .rq[data-request="p5"] input[name="q0"][value="Thai"]')], regions: ['#thread .rq[data-request="p5"]'] },
+  { name: "ask-chips", opts: { ...space("c-general"), prompts: true, ask: true }, steps: [wait('#thread [data-option-chips][data-message="ak2"]')], regions: ['#thread [data-option-chips]'] },
+  { name: "located-files", opts: { ...space("c-general"), prompts: true, ask: true }, steps: [wait('#thread [data-message="ak3"] .lf .lf-file')], regions: ['#thread .lf'] },
   // Blind user 3 #2: an agent's chip in #general opens its profile in the Space; its buttons.
   { name: "space-agent-dialog", opts: space("c-general"), steps: [wait('#sheet[open] .conv-roster [data-act="session"]'), click('#sheet .conv-roster [data-act="session"]'), wait('#modal[open] [data-dialog="space-admin-agent"]')], regions: ['#modal [data-dialog="space-admin-agent"]'] },
   // Chat attachments (ui/chat-images.js): image grids, file cards, broken image, the composer's
@@ -203,7 +208,10 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "ci-lb-close", expect: () => ({ notExists: "#ci-lightbox[open]", exists: "#sheet[open] .conv-head" }) },
   { when: (d) => ["ci-attach", "ci-remove", "ci-retry", "ci-file-open", "ci-file-reveal"].includes(d.act), expect: () => ({ exists: "#sheet[open] .conv-head", stays: true }) },
   // Agent requests: answering a request card stays in the conversation (the card shows the outcome).
-  { when: (d) => ["prompt-answer", "prompt-send"].includes(d.act), expect: () => ({ staysPlace: true, exists: "#sheet[open] .conv-head" }) },
+  { when: (d) => ["prompt-answer", "prompt-send", "prompt-recommended"].includes(d.act), expect: () => ({ staysPlace: true, exists: "#sheet[open] .conv-head" }) },
+  // Quick replies pick in place and post the code in the same conversation; a named file opens in
+  // its app or Finder (the window stays).
+  { when: (d) => ["oc-pick", "oc-send", "oc-suggested", "lf-open", "lf-reveal"].includes(d.act), expect: () => ({ staysPlace: true, exists: "#sheet[open] .conv-head" }) },
   // ---- palette rows
   { when: (d) => d.act === "palette-go", expect: (d) => paletteDest(d) },
   { when: (d) => ["palette-scope", "palette-recent", "palette-clear-recent"].includes(d.act), expect: () => ({ stays: true }) },

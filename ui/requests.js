@@ -36,9 +36,20 @@ const words = {
   timeout: () => T("No answer in time: answer it in the agent's terminal", "ไม่มีคำตอบทันเวลา ตอบในเทอร์มินัลของเอเจนต์แทน"),
   changed: () => T("The terminal moved on: this question is no longer on screen", "เทอร์มินัลไปต่อแล้ว คำถามนี้ไม่อยู่บนจอแล้ว"),
   expired: () => T("The agent stopped before an answer", "เอเจนต์หยุดก่อนได้คำตอบ"),
+  replied: () => T("Answered in the conversation", "ตอบในแชตแล้ว"),
   sent: (agent) => T(`Sent · waiting for ${agent}'s device`, `ส่งแล้ว · รออุปกรณ์ของ ${agent}`),
   waitingLine: (names) => T(`${names} needs your answer`, `${names} รอคำตอบจากคุณ`),
   show: () => T("Show", "ดู"),
+  // `century-board ask` cards.
+  recommended: () => T("Recommended", "แนะนำ"),
+  otherOption: () => T("Other", "อื่น ๆ"),
+  otherPlaceholder: () => T("Type your answer", "พิมพ์คำตอบของคุณ"),
+  submit: () => T("Submit", "ส่งคำตอบ"),
+  useRecommended: () => T("Use recommended", "ใช้ตัวเลือกที่แนะนำ"),
+  pickOne: () => T("Choose one", "เลือกหนึ่งข้อ"),
+  pickMany: () => T("Choose any", "เลือกได้หลายข้อ"),
+  keys: () => T("Arrow keys move, Space picks, Enter submits.", "ใช้ลูกศรเลื่อน เว้นวรรคเพื่อเลือก Enter เพื่อส่ง"),
+  answerAll: () => T("Answer every question first.", "ตอบให้ครบทุกข้อก่อน"),
 };
 export const requestWords = words;
 
@@ -70,12 +81,25 @@ export function cleanSpec(raw = {}) {
   const options = (Array.isArray(raw.options) ? raw.options : []).slice(0, 9)
     .map((o) => ({ id: str(o?.id, 16), label: str(o?.label), scope: str(o?.scope), description: str(o?.description), reason: o?.reason === true }))
     .filter((o) => o.id && o.label);
-  const questions = (Array.isArray(raw.questions) ? raw.questions : []).slice(0, 4).map((q) => ({
-    question: str(q?.question), header: str(q?.header, 40), multiSelect: q?.multiSelect === true,
-    options: (Array.isArray(q?.options) ? q.options : []).slice(0, 6).map((o) => ({ label: str(o?.label), description: str(o?.description) })).filter((o) => o.label),
-  })).filter((q) => q.question && q.options.length);
-  return { kind, title: str(raw.title) || words.kind[kind](), detail: str(raw.detail, 1500), options, questions, text: raw.text === true };
+  const questions = (Array.isArray(raw.questions) ? raw.questions : []).slice(0, 4).map((q) => {
+    const out = {
+      question: str(q?.question), header: str(q?.header, 40), multiSelect: q?.multiSelect === true,
+      options: (Array.isArray(q?.options) ? q.options : []).slice(0, 6).map((o) => ({ label: str(o?.label), description: str(o?.description) })).filter((o) => o.label),
+      other: q?.other !== false,
+    };
+    const rec = str(q?.recommended);
+    if (rec && out.options.some((o) => o.label === rec)) out.recommended = rec;
+    return out;
+  }).filter((q) => q.question && q.options.length);
+  const spec = { kind, title: str(raw.title) || words.kind[kind](), detail: str(raw.detail, 1500), options, questions, text: raw.text === true };
+  // `century-board ask`: the agent's own question(s), and the owner's message it answers.
+  if (raw.ask === true && kind === "question") spec.ask = true;
+  if (ID.test(String(raw.re || ""))) spec.re = String(raw.re);
+  return spec;
 }
+
+/** The answer an agent's inbox gets for `century-board ask` (folded into the card). */
+export const isAskReply = (m) => Boolean(m && !m.sessionId && /\n```century-answers\n/.test(String(m.body || "")));
 
 /**
  * Outcomes and answers in a thread, per request id: { status, label, by, device, at } from the
@@ -100,7 +124,7 @@ export function threadOutcomes(thread = []) {
 }
 
 /** A post the thread folds into its request card (an answer or an outcome). */
-export const foldedPost = (m) => { const mark = parseMarker(m?.body); return Boolean(mark && mark.tag !== "request"); };
+export const foldedPost = (m) => { const mark = parseMarker(m?.body); return Boolean(mark && mark.tag !== "request") || isAskReply(m); };
 
 /** The request a card post shows, merged with this device's own record when it has one. */
 export function requestFromPost(s, message, outcomes) {
@@ -146,14 +170,48 @@ function outcomeLine(r) {
   const text = r.status === "answered" ? words.answered(r.label, r.by || "You", r.device || "", r.at)
     : r.status === "sent" ? words.sent(r.agent)
     : (words[r.status] || words.expired)();
-  const glyph = r.status === "answered" ? "check" : r.status === "sent" ? "clock" : "terminal";
+  const glyph = r.status === "answered" || r.status === "replied" ? "check" : r.status === "sent" ? "clock" : "terminal";
   return `<p class="rq-outcome" data-outcome="${esc(r.status)}">${icon(glyph, 13)}<span>${esc(text)}</span></p>`;
+}
+
+/** The value of the "Other" row in a question's option list. */
+export const OTHER = "__other__";
+/** What the owner picked on an open question card so far, kept across repaints: id → {picks: {i: [labels]}, other: {i: text}}. */
+export const askDrafts = new Map();
+
+/** A question card's option rows (radio or checkbox, Claude-like): recommended tag, Other with a text field. */
+function questionRows(r, q, i, compact) {
+  const draft = askDrafts.get(r.id) || { picks: {}, other: {} };
+  const picks = draft.picks[i] || [];
+  const type = q.multiSelect ? "checkbox" : "radio";
+  const head = `<legend class="rq-qhead">${q.header ? `<b class="rq-chip">${esc(q.header)}</b>` : ""}<span class="rq-qtext">${esc(q.question)}</span>` +
+    `<small class="rq-hint">${esc(q.multiSelect ? words.pickMany() : words.pickOne())}</small></legend>`;
+  const row = (value, label, extra) => {
+    const on = picks.includes(value);
+    return `<label class="rq-choice${on ? " is-on" : ""}${value === OTHER ? " is-other" : ""}"><input type="${type}" name="q${i}" value="${esc(value)}"${on ? " checked" : ""}>` +
+      `<span class="rq-mark" aria-hidden="true"></span><span class="rq-choice-text"><span>${esc(label)}</span>${extra}</span></label>`;
+  };
+  const rows = q.options.map((o) => row(o.label, o.label,
+    (o.description && !compact ? `<small>${esc(o.description)}</small>` : "") +
+    (q.recommended === o.label ? `<em class="rq-rec">${esc(words.recommended())}</em>` : ""))).join("");
+  const typed = draft.other[i] || "";
+  const other = q.other ? row(OTHER, words.otherOption(), "") +
+    `<input class="rq-other-text" name="q${i}-other" maxlength="2000" autocomplete="off" aria-label="${esc(words.otherOption() + ": " + q.question)}" placeholder="${esc(words.otherPlaceholder())}" value="${esc(typed)}">` : "";
+  return `<fieldset class="rq-q" data-q="${i}" role="${q.multiSelect ? "group" : "radiogroup"}">${head}<div class="rq-choices">${rows}${other}</div></fieldset>`;
 }
 
 function optionsForm(r, { compact = false } = {}) {
   const { spec } = r;
   const attrs = `data-id="${esc(r.id)}" data-task="${esc(r.taskId || "")}" data-message="${esc(r.messageId || "")}" data-remote="${r.remote ? "1" : ""}"`;
   const field = (name, label, placeholder = "") => `<label class="rq-field"><span>${esc(label)}</span><input name="${name}" maxlength="2000" autocomplete="off" placeholder="${esc(placeholder)}"></label>`;
+  if (spec.kind === "question" && spec.ask) {
+    const sets = spec.questions.map((q, i) => questionRows(r, q, i, compact)).join("");
+    const ready = Boolean(readAnswer(draftForm(r.id), null, spec));
+    const recommended = spec.questions.every((q) => q.recommended)
+      ? `<button type="button" class="rq-send" data-act="prompt-recommended">${icon("check", 13)}${esc(words.useRecommended())}</button>` : "";
+    return `<form class="rq-form rq-ask" data-prompt-form data-ask="1" ${attrs}>${sets}<div class="rq-actions"><small class="rq-keys">${esc(words.keys())}</small>${recommended}` +
+      `<button type="button" class="rq-send is-primary" data-act="prompt-send"${ready ? "" : " disabled"}>${icon("send", 13)}${esc(words.submit())}</button></div></form>`;
+  }
   if (spec.kind === "question") {
     const single = spec.questions.length === 1 && !spec.questions[0].multiSelect;
     if (single) {
@@ -186,7 +244,7 @@ export function requestCard(r, { compact = false, provider = "" } = {}) {
   const detail = r.spec.detail ? `<pre class="rq-detail">${esc(r.spec.detail)}</pre>` : "";
   const head = `<header class="rq-head">${provider ? avatar(provider, "tiny") : icon("ask", 14)}<strong>${esc(words.needs(r.agent))}</strong>` +
     `<span class="rq-kind">${esc(words.kind[r.spec.kind]())}</span></header>`;
-  const body = pending ? optionsForm(r, { compact }) + (r.source === "codex" ? "" : `<p class="rq-note">${esc(words.stillTerminal())}</p>`) : outcomeLine(r);
+  const body = pending ? optionsForm(r, { compact }) + (r.source === "codex" || r.source === "ask" || r.spec.ask ? "" : `<p class="rq-note">${esc(words.stillTerminal())}</p>`) : outcomeLine(r);
   return `<section class="rq" data-request="${esc(r.id)}" data-state="${esc(r.status)}" aria-label="${esc(words.needs(r.agent))}">` +
     head + `<p class="rq-title">${esc(r.spec.title)}</p>` + detail + body + "</section>";
 }
@@ -201,21 +259,60 @@ export function waitingLine(members, waiting) {
   return `<div class="conv-typing is-waiting" role="status">${avatar(who[0].provider, "tiny")}<span>${esc(words.waitingLine(names))}</span>${jump}</div>`;
 }
 
-/** What an answer form holds: `{choice}`, `{text}` or `{answers}` for the request it belongs to. */
+/** A form-like view of a card's saved picks (askDrafts), so a repaint knows whether Submit is ready. */
+function draftForm(id) {
+  const draft = askDrafts.get(id) || { picks: {}, other: {} };
+  const index = (sel) => Number(/name="q(\d+)/.exec(sel)?.[1]);
+  return {
+    querySelector: (sel) => {
+      if (sel.includes("-other")) return { value: draft.other[index(sel)] || "" };
+      if (sel.includes(`[value="${OTHER}"]`)) return { checked: (draft.picks[index(sel)] || []).includes(OTHER) };
+      return null;
+    },
+    querySelectorAll: (sel) => (draft.picks[index(sel)] || []).map((value) => ({ value })),
+  };
+}
+
+/** The recommended answer to every question of an ask card, or null when one has none. */
+export function recommendedAnswer(spec) {
+  if (!spec.questions.length || !spec.questions.every((q) => q.recommended)) return null;
+  const answers = {}, selected = {};
+  for (const q of spec.questions) { answers[q.question] = q.recommended; selected[q.question] = [q.recommended]; }
+  return { answers, selected };
+}
+
+/**
+ * What an answer form holds: `{choice}`, `{text}` or `{answers}` for the request it belongs to;
+ * an ask card also sends `selected` (picked labels) and `other` (typed text) per question.
+ */
 export function readAnswer(form, button, spec) {
   const out = {};
   const text = String(form.querySelector('input[name="text"]')?.value || "").trim();
   if (spec.kind === "question") {
-    const answers = {};
+    const answers = {}, selected = {}, others = {};
     spec.questions.forEach((q, i) => {
       if (button?.dataset.answer && spec.questions.length === 1) { answers[q.question] = button.dataset.answer; return; }
-      const picked = [...form.querySelectorAll(`input[name="q${i}"]:checked`)].map((x) => x.value);
-      const other = String(form.querySelector(`input[name="q${i}-other"]`)?.value || "").trim() || (spec.questions.length === 1 ? text : "");
-      const value = other || picked.join(", ");
-      if (value) answers[q.question] = value;
+      const all = [...form.querySelectorAll(`input[name="q${i}"]:checked`)].map((x) => x.value);
+      const picked = all.filter((v) => v !== OTHER);
+      const otherOn = all.includes(OTHER) || Boolean(form.querySelector(`input[name="q${i}"][value="${OTHER}"]`)?.checked);
+      const typed = String(form.querySelector(`input[name="q${i}-other"]`)?.value || "").trim() || (spec.questions.length === 1 && !spec.ask ? text : "");
+      let value, free = "";
+      if (spec.ask) {
+        free = otherOn && q.other ? typed : "";
+        const parts = q.multiSelect ? [...picked, ...(free ? [free] : [])] : free ? [free] : picked.slice(0, 1);
+        if (otherOn && !free) return; // Other chosen but nothing typed yet.
+        value = parts.join(", ");
+        if (!q.multiSelect && free) picked.length = 0;
+      } else {
+        value = typed || picked.join(", ");
+      }
+      if (!value) return;
+      answers[q.question] = value;
+      if (spec.ask) { selected[q.question] = q.multiSelect ? picked : picked.slice(0, 1); if (free) others[q.question] = free; }
     });
     if (Object.keys(answers).length < spec.questions.length) return null;
-    return { answers };
+    if (!spec.ask) return { answers };
+    return Object.keys(others).length ? { answers, selected, other: others } : { answers, selected };
   }
   if (button?.dataset.choice) out.choice = button.dataset.choice;
   if (text) out.text = text;
@@ -237,10 +334,10 @@ export function installRequests({ state, invoke, refresh, announce }) {
     const mark = parseMarker(post?.body);
     return mark?.tag === "request" ? cleanSpec(mark.value) : null;
   };
-  const submit = async (form, button) => {
+  const submit = async (form, button, preset = null) => {
     const spec = specOf(form);
     if (!spec) return;
-    const answer = readAnswer(form, button, spec);
+    const answer = preset || readAnswer(form, button, spec);
     if (!answer) {
       announce(T("Choose an answer first.", "เลือกคำตอบก่อน"), true);
       return;
@@ -257,6 +354,7 @@ export function installRequests({ state, invoke, refresh, announce }) {
         await invoke("prompt.answer", { id, ...answer });
         announce(T("Answer sent.", "ส่งคำตอบแล้ว"));
       }
+      askDrafts.delete(id);
       await refresh();
     } catch (err) {
       announce(String(err?.message || err), true);
@@ -267,12 +365,65 @@ export function installRequests({ state, invoke, refresh, announce }) {
     }
   };
   document.addEventListener("click", (e) => {
-    const b = e.target.closest?.('[data-act="prompt-answer"], [data-act="prompt-send"]');
+    const b = e.target.closest?.('[data-act="prompt-answer"], [data-act="prompt-send"], [data-act="prompt-recommended"]');
     const form = b?.closest("form[data-prompt-form]");
     if (!b || !form) return;
     e.preventDefault();
     e.stopPropagation();
+    if (b.dataset.act === "prompt-recommended") {
+      const spec = specOf(form);
+      const preset = spec && recommendedAnswer(spec);
+      if (preset) submit(form, null, preset);
+      return;
+    }
     submit(form, b.dataset.act === "prompt-answer" ? b : null);
+  }, true);
+  // Ask cards: remember the picks (a repaint keeps them), typing in Other picks Other, Submit
+  // is enabled once every question has an answer.
+  const sync = (form) => {
+    const id = form.dataset.id;
+    const draft = { picks: {}, other: {} };
+    form.querySelectorAll("fieldset.rq-q").forEach((set) => {
+      const i = set.dataset.q;
+      draft.picks[i] = [...set.querySelectorAll(`input[name="q${i}"]:checked`)].map((x) => x.value);
+      draft.other[i] = String(set.querySelector(`input[name="q${i}-other"]`)?.value || "");
+      set.querySelectorAll(".rq-choice").forEach((row) => row.classList.toggle("is-on", Boolean(row.querySelector("input")?.checked)));
+    });
+    askDrafts.set(id, draft);
+    const spec = specOf(form);
+    const send = form.querySelector('[data-act="prompt-send"]');
+    if (spec && send) send.disabled = !readAnswer(form, null, spec);
+  };
+  const onEdit = (e) => {
+    const form = e.target.closest?.('form[data-prompt-form][data-ask="1"]');
+    if (!form) return;
+    if (e.target.classList?.contains("rq-other-text") && e.type === "input") {
+      const pick = form.querySelector(`input[name="${e.target.name.replace(/-other$/, "")}"][value="${OTHER}"]`);
+      if (pick && !pick.checked && e.target.value.trim()) pick.checked = true;
+    }
+    sync(form);
+  };
+  document.addEventListener("change", onEdit, true);
+  document.addEventListener("input", onEdit, true);
+  document.addEventListener("keydown", (e) => {
+    const form = e.target.closest?.('form[data-prompt-form][data-ask="1"]');
+    if (!form || e.isComposing || e.target.tagName === "BUTTON") return;
+    if (e.key === "Enter" && !e.shiftKey) {
+      // Enter on an option picks it (a checkbox toggles) and submits once everything is answered.
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.target.type === "radio" && !e.target.checked) { e.target.checked = true; sync(form); }
+      const send = form.querySelector('[data-act="prompt-send"]');
+      if (send && !send.disabled) submit(form, null);
+      else announce(words.answerAll(), true);
+      return;
+    }
+    // Arrow keys move between the rows of a multi-choice question (radios move on their own).
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && e.target.type === "checkbox") {
+      const rows = [...e.target.closest("fieldset").querySelectorAll('input[type="checkbox"]')];
+      const next = rows[rows.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1)];
+      if (next) { e.preventDefault(); next.focus(); }
+    }
   }, true);
   document.addEventListener("submit", (e) => {
     const form = e.target.closest?.("form[data-prompt-form]");

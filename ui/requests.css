@@ -50,7 +50,7 @@
 .rq-check small { grid-column: 2; color: var(--fg-muted); font-size: var(--text-11); }
 .rq-note { margin: 0; color: var(--fg-muted); font-size: var(--text-11); }
 .rq-outcome { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--fg-muted); font-size: var(--text-12); }
-.rq-outcome[data-outcome="answered"] { color: var(--ok-fg); }
+.rq-outcome[data-outcome="answered"], .rq-outcome[data-outcome="replied"] { color: var(--ok-fg); }
 .rq-outcome .glyph { flex: none; }
 .ny-detail .rq { max-width: none; margin: 4px 0 12px; }
 .conv-typing.is-waiting { color: var(--info-fg); }
@@ -59,3 +59,82 @@
 #thread .chat-message .rq p.rq-title { font-size: var(--text-14); line-height: 1.4; white-space: normal; }
 #thread .chat-message .rq p.rq-note { font-size: var(--text-11); line-height: 1.4; white-space: normal; }
 #thread .chat-message .rq p.rq-outcome { font-size: var(--text-12); line-height: 1.4; white-space: normal; }
+
+/* `century-board ask`: one row per option (radio or checkbox, Claude-like), a Recommended tag,
+   Other with a text field, Use recommended and Submit. */
+.rq-ask { gap: 12px; }
+.rq-ask .rq-q { gap: 6px; }
+.rq-qhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin-bottom: 2px; padding: 0; color: var(--fg-default); font-size: var(--text-13); }
+.rq-qhead .rq-qtext { font-weight: 600; overflow-wrap: anywhere; }
+.rq-chip {
+  padding: 0 6px; border-radius: var(--radius-4); background: var(--pill-neutral-bg); color: var(--pill-neutral-fg);
+  font-size: var(--text-11); font-weight: 600; line-height: 18px;
+}
+.rq-hint { color: var(--fg-muted); font-size: var(--text-11); }
+.rq-choices { display: grid; gap: 4px; }
+.rq-choice {
+  position: relative; display: grid; grid-template-columns: 16px 1fr; align-items: start; column-gap: 8px;
+  min-height: 32px; padding: 6px 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-6);
+  background: var(--bg-surface); color: var(--fg-default); font-size: var(--text-13); cursor: pointer;
+}
+.rq-choice:hover { background: var(--bg-hover); }
+.rq-choice.is-on { border-color: var(--info); background: var(--info-bg); }
+.rq-choice input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.rq-choice:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.rq-mark {
+  width: 14px; height: 14px; margin-top: 2px; border: 1.5px solid var(--border-strong); border-radius: var(--radius-full);
+  background: var(--bg-input);
+}
+.rq-choice input[type="checkbox"] + .rq-mark { border-radius: var(--radius-4); }
+.rq-choice.is-on .rq-mark { border-color: var(--info); background: var(--info); box-shadow: inset 0 0 0 2px var(--bg-input); }
+.rq-choice-text { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 1px; min-width: 0; }
+.rq-choice-text > span { overflow-wrap: anywhere; }
+.rq-choice-text small { flex-basis: 100%; color: var(--fg-muted); font-size: var(--text-11); overflow-wrap: anywhere; }
+.rq-rec {
+  padding: 0 6px; border-radius: var(--radius-full); background: var(--pill-ok-bg); color: var(--pill-ok-fg);
+  font-size: var(--text-11); font-style: normal; font-weight: 600; line-height: 18px; white-space: nowrap;
+}
+.rq-other-text {
+  box-sizing: border-box; width: calc(100% - 26px); min-height: 30px; margin-left: 26px; padding: 4px 8px; border: 1px solid var(--border-input); border-radius: var(--radius-6);
+  background: var(--bg-input); color: var(--fg-default); font-size: var(--text-13);
+}
+.rq-other-text:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.rq-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.rq-keys { margin-right: auto; color: var(--fg-muted); font-size: var(--text-11); }
+#thread .chat-message .rq .rq-qhead { line-height: 1.4; white-space: normal; }
+
+/* Quick replies under a plain-text option list (option-chips.js). */
+.oc {
+  display: grid; gap: 6px; max-width: 640px; margin: 6px 0 2px; padding: 8px 10px;
+  border: 1px dashed var(--border-strong); border-radius: var(--radius-8); background: var(--bg-raised);
+}
+.oc-label { color: var(--fg-muted); font-size: var(--text-11); font-weight: 600; }
+.oc-group { display: grid; gap: 4px; }
+.oc-head { color: var(--fg-default); font-size: var(--text-12); overflow-wrap: anywhere; }
+.oc-head b { margin-right: 2px; }
+.oc-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.oc-chip {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 28px; padding: 2px 10px;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-full); background: var(--bg-surface);
+  color: var(--fg-default); font-size: var(--text-12); text-align: left; cursor: pointer;
+}
+.oc-chip b { color: var(--fg-muted); font-weight: 600; }
+.oc-chip span { overflow-wrap: anywhere; }
+.oc-chip:hover { background: var(--bg-hover); }
+.oc-chip.is-on { border-color: var(--info); background: var(--info-bg); }
+.oc-chip.is-on b { color: var(--info-fg); }
+.oc-rec { color: var(--ok-fg); font-size: var(--text-11); font-style: normal; font-weight: 600; }
+.oc-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.oc-send {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 2px 10px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-6); background: var(--bg-surface);
+  color: var(--fg-default); font-size: var(--text-12); cursor: pointer;
+}
+.oc-send:hover { background: var(--bg-hover); }
+.oc-send.is-primary { border-color: var(--primary-bg); background: var(--primary-bg); color: var(--fg-on-primary); }
+.oc-send.is-primary:hover { background: var(--primary-bg-hover); }
+.oc-send:disabled { opacity: .55; cursor: default; }
+.oc-chip:focus-visible, .oc-send:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+/* Files an agent's post names by path (located-files.js): attachment file cards. */
+#thread .lf .lf-label { color: var(--fg-muted); font-size: var(--text-11); }
