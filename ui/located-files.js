@@ -6,11 +6,12 @@
 //
 // Backend: `file.located {taskId, messageId}` → [{path, name, size}] (checked there: agents'
 // posts only, inside the project, document / image / media types only) and
-// `file.openLocated {taskId, messageId, path, reveal?}`. Results are cached per post; the
+// `file.openLocated {taskId, messageId, path, reveal?}`; small text files have a Preview
+// (`file.previewLocated`, chat-images.js). Results are cached per post; the
 // thread repaints when they arrive. Everything is escaped.
 import { esc, icon } from "./visuals.js";
 import { chatTh } from "./chat-th.js";
-import { fileType, formatSize, revealLabel } from "./chat-images.js";
+import { fileType, formatSize, previewable, previewHtml, revealLabel } from "./chat-images.js";
 
 const T = (en, th) => (chatTh() ? th : en);
 const FILE_HINT = /[\w-]\.(?:pdf|md|markdown|txt|csv|tsv|json|log|rtf|png|jpe?g|gif|webp|heic|bmp|tiff?|docx?|xlsx?|pptx?|od[tsp]|pages|numbers|key|epub|mp3|wav|m4a|mp4|mov|webm|zip)\b/i;
@@ -37,7 +38,8 @@ export function locatedFilesHtml(message, taskId = message?.taskId) {
     return `<div class="ci-file lf-file" data-type="${kind.type}"><span class="ci-badge" data-type="${kind.type}" aria-hidden="true">${icon("file", 18)}<b>${esc(kind.badge)}</b></span>` +
       `<span class="ci-file-text"><strong title="${esc(r.path)}">${esc(name)}</strong><small>${esc([kind.label, formatSize(r.size)].filter(Boolean).join(" · "))}</small></span>` +
       `<span class="ci-file-acts"><button type="button" class="ci-file-btn" data-act="lf-open" ${data} aria-label="${esc(T(`Open ${name}`, `เปิด ${name}`))}">${icon("open", 12)}<span>${esc(T("Open", "เปิด"))}</span></button>` +
-      `<button type="button" class="ci-file-btn is-icon" data-act="lf-reveal" ${data} title="${esc(reveal)}" aria-label="${esc(reveal + ": " + name)}">${icon("folder", 13)}</button></span></div>`;
+      `<button type="button" class="ci-file-btn is-icon" data-act="lf-reveal" ${data} title="${esc(reveal)}" aria-label="${esc(reveal + ": " + name)}">${icon("folder", 13)}</button></span>` +
+      (previewable({name, size: r.size}) ? previewHtml(name, `data-ci-preview="" data-lf-path="${esc(r.path)}" data-task="${esc(taskId)}" data-message="${esc(message.id)}"`) : "") + `</div>`;
   }).join("");
   return `<div class="ci-atts lf" role="group" aria-label="${esc(T("Files this post names, on this device", "ไฟล์ที่โพสต์นี้พูดถึง บนเครื่องนี้"))}"><small class="lf-label">${esc(T("On this device", "บนเครื่องนี้"))}</small>${cards}</div>`;
 }

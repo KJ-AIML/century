@@ -232,3 +232,39 @@ console.log("chat-images: ok");
   setChatLang({ settings: { language: "en" } });
 }
 console.log("chat-images files panel: ok");
+
+// Item 4 (KJ's real use): Loki attached README.md (2.9 KB); its Preview said "No preview on this
+// device". attachment.get returns text files as `text` (never a dataUrl); the Preview shows it.
+// A small text file a post only names (located-file card) previews through file.previewLocated.
+{
+  const { installChatImages } = await import("../ui/chat-images.js");
+  const { located, locatedFilesHtml } = await import("../ui/located-files.js");
+  const handlers = {};
+  const stub = () => ({ setAttribute() {}, addEventListener() {}, append() {}, dataset: {} });
+  const doc = { createElement: stub, body: stub(), querySelector: () => null, querySelectorAll: () => [], addEventListener: (type, f) => (handlers[type] ||= []).push(f) };
+  const calls = [];
+  const invoke = async (op, p) => {
+    calls.push([op, p]);
+    return op === "attachment.get" ? { id: p.id, kind: "file", name: "README.md", mime: "text/markdown", size: 2900, text: "# Emblem\nA browser." }
+      : op === "file.previewLocated" ? { text: "# README (ไทย)" } : null;
+  };
+  installChatImages({ state: {}, invoke, doc, win: { MutationObserver: class { observe() {} } } });
+  const open = async (dataset) => {
+    const body = { textContent: "" };
+    const d = { open: true, dataset, matches: (sel) => sel === "details.ci-preview", querySelector: () => body };
+    await Promise.all(handlers.toggle.map((f) => f({ target: d })));
+    return body.textContent;
+  };
+  assert.equal(await open({ ciPreview: "att1", task: "t" }), "# Emblem\nA browser.");
+  assert.deepEqual(calls[0], ["attachment.get", { taskId: "t", id: "att1", dataUrl: true }]);
+  // A located file: the card has a Preview, and opening it reads the file the post names.
+  const post = { id: "m1", taskId: "t", sessionId: "loki", body: "Done: README.th.md and cover.pdf" };
+  located.set("m1", [{ path: "/ws/README.th.md", name: "README.th.md", size: 5000 }, { path: "/ws/cover.pdf", name: "cover.pdf", size: 5000 }]);
+  const cards = locatedFilesHtml(post, "t");
+  assert.equal((cards.match(/class="ci-preview"/g) || []).length, 1, "only the text file previews");
+  assert.match(cards, /data-lf-path="\/ws\/README.th.md" data-task="t" data-message="m1"/);
+  assert.equal(await open({ ciPreview: "", lfPath: "/ws/README.th.md", task: "t", message: "m1" }), "# README (ไทย)");
+  assert.deepEqual(calls[1], ["file.previewLocated", { taskId: "t", messageId: "m1", path: "/ws/README.th.md" }]);
+  located.clear();
+}
+console.log("chat-images previews: ok");

@@ -46,4 +46,22 @@ assert.match(html, /<strong>Cave<\/strong> terminal not running/);
 html = threadRows(state([post("1", "question"), post("2", "note"), {...post("3", "note"), sessionId: "codex", author: "Cody"}]), task);
 assert.equal((html.match(/class="delivery-line"/g) || []).length, 1);
 assert.ok(html.indexOf('data-message="2"') < html.indexOf('class="delivery-line"'));
+// KJ's real use: "@Loki …" said "Sent to Wings · Running · Sent to Loki …". A post that
+// @mentions agents lists only them; @Everyone or no mention lists everyone on the card.
+{
+  const line = (body) => {
+    const out = threadRows(state([post("1", "question", {body})]), task);
+    return out.slice(out.indexOf('class="delivery-line"'));
+  };
+  let only = line("@Cody ช่วยเขียน README ก่อนเริ่มขอตัวเลือก");
+  assert.match(only, /Sent to <strong>Cody<\/strong>/);
+  assert.doesNotMatch(only, /Cave|Gro|Mate/);
+  only = line("@Cody and @Gro, compare notes");
+  assert.match(only, /Cody/);
+  assert.match(only, /Gro/);
+  assert.doesNotMatch(only, /Cave|Mate/);
+  const all = line("@Everyone status? @Cody too");
+  for (const name of ["Cody", "Cave", "Gro", "Mate"]) assert.match(all, new RegExp(name));
+  assert.match(line("`@Cody` is a name"), /Cave/, "a mention in code addresses everyone");
+}
 console.log("delivery ok");

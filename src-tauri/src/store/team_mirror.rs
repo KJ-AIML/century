@@ -107,6 +107,11 @@ pub(super) fn identity(db: &Connection, task: &str, session: &str) -> Result<Val
 }
 
 pub(super) fn device_label() -> String {
+    static LABEL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    LABEL.get_or_init(read_device_label).clone()
+}
+
+fn read_device_label() -> String {
     let device = ["COMPUTERNAME", "HOSTNAME"]
         .iter()
         .find_map(|key| std::env::var(key).ok())
@@ -488,13 +493,14 @@ fn deliver_to_local_member(db: &Connection, message: &Value, session: &str) -> R
     if super::agent_prompts::is_marker(message["body"].as_str().unwrap_or("")) {
         return Ok(());
     }
-    if message["sessionId"] == session
-        || message["recipientId"]
-            .as_str()
-            .is_some_and(|id| id != session)
-        || (message["kind"] == "reply" && message["recipientId"].is_null())
-    {
+    if message["sessionId"] == session {
         return Ok(());
+    }
+    // Only a post addressed to this agent (or a person's post to everyone) is its turn.
+    match collaboration::audience(db, message)? {
+        collaboration::Audience::Everyone => {}
+        collaboration::Audience::Only(ids) if ids.iter().any(|id| id == session) => {}
+        _ => return Ok(()),
     }
     if db
         .prepare("SELECT 1 FROM board_deliveries WHERE message_id=?1 AND session_id=?2")?

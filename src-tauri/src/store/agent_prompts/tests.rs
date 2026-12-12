@@ -180,6 +180,9 @@ fn another_devices_request_is_listed_until_its_outcome_and_answers_by_post() {
     assert_eq!((tag, value["id"].as_str(), value["choice"].as_str()), (Tag::Answer, Some("remote-p"), Some("1")));
     assert!(store.apply("prompt.relay", json!({"taskId": task["id"], "messageId": card["id"], "choice": "9"})).is_err());
     assert!(store.apply("prompt.relay", json!({"taskId": task["id"], "messageId": posted["id"], "choice": "1"})).is_err());
+    // KJ's real use: the answer post itself clears "Needs you · answer", before SAM's outcome syncs.
+    let snap = store.apply("snapshot", json!({})).unwrap();
+    assert!(!snap["prompts"].as_array().unwrap().iter().any(|p| p["remote"] == true));
     // SAM's outcome post closes it here.
     let status = crate::prompts::status_body("remote-p", "answered", "prod", "You", "Mac", 1);
     {

@@ -126,6 +126,25 @@ export function threadOutcomes(thread = []) {
 /** A post the thread folds into its request card (an answer or an outcome). */
 export const foldedPost = (m) => { const mark = parseMarker(m?.body); return Boolean(mark && mark.tag !== "request") || isAskReply(m); };
 
+const IS_MAC = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "");
+/**
+ * The device an answer came from, as people see it elsewhere: "This Mac" / "This PC" for this
+ * device (the board signs answers with the host name, e.g. KJCTs-MacBook-Air.local), else the
+ * device's name without the ".local" suffix.
+ */
+export function deviceWords(s, device) {
+  const raw = String(device || "").trim();
+  if (!raw) return "";
+  const bare = (name) => String(name || "").trim().replace(/\.local\.?$/i, "").toLowerCase();
+  const space = (s?.spaceDetail?.devices || []).find((d) => d?.isThisDevice);
+  const mine = [s?.data?.thisDevice, space?.deviceName].filter(Boolean).map(bare);
+  if (mine.includes(bare(raw))) {
+    const platform = space?.platform || s?.data?.thisPlatform || (IS_MAC ? "darwin" : "win32");
+    return platform === "darwin" ? T("This Mac", "Mac เครื่องนี้") : platform === "win32" ? T("This PC", "PC เครื่องนี้") : T("This device", "เครื่องนี้");
+  }
+  return raw.replace(/\.local\.?$/i, "");
+}
+
 /** The request a card post shows, merged with this device's own record when it has one. */
 export function requestFromPost(s, message, outcomes) {
   const mark = parseMarker(message?.body);
@@ -138,14 +157,20 @@ export function requestFromPost(s, message, outcomes) {
     createdAt: message.createdAt, spec: cleanSpec(local?.spec || v), source: local?.source || "", remote: !local,
   };
   if (local) {
-    return { ...base, status: local.status, label: local.answerLabel || "", by: local.answeredBy || "", device: local.answeredDevice || "", at: local.answeredAt || 0 };
+    return { ...base, status: local.status, label: local.answerLabel || "", by: local.answeredBy || "", device: deviceWords(s, local.answeredDevice), at: local.answeredAt || 0 };
   }
-  return { ...base, status: seen.status || (seen.sent ? "sent" : "pending"), label: seen.label || "", by: seen.by || "", device: seen.device || "", at: seen.at || 0 };
+  return { ...base, status: seen.status || (seen.sent ? "sent" : "pending"), label: seen.label || "", by: seen.by || "", device: deviceWords(s, seen.device), at: seen.at || 0 };
 }
 
 /** Requests still waiting for an answer (this device's and other devices'), for Needs you. */
+/**
+ * Requests answered from this device whose answer the next snapshot has not settled yet: the
+ * agent's "Needs you · answer" chip and the waiting line clear as soon as you submit.
+ */
+export const answeredHere = new Set();
+
 export function openRequests(data) {
-  return (data?.prompts || []).filter((p) => p.status === "pending").map((p) => ({
+  return (data?.prompts || []).filter((p) => p.status === "pending" && !answeredHere.has(p.id)).map((p) => ({
     id: p.id, agent: p.agent || "Agent", sessionId: p.sessionId, taskId: p.taskId || null, messageId: p.messageId || null,
     workspaceId: p.workspaceId, createdAt: Number(p.createdAt) || 0, spec: cleanSpec(p.spec), source: p.source || "", remote: Boolean(p.remote),
     status: "pending", runId: p.runId || "",
@@ -324,7 +349,7 @@ export function readAnswer(form, button, spec) {
  * Clicks on request cards anywhere (thread, Needs you): answer this device's request
  * (`prompt.answer`) or another device's through its channel (`prompt.relay`).
  */
-export function installRequests({ state, invoke, refresh, announce }) {
+export function installRequests({ state, invoke, refresh, announce, paint = () => {} }) {
   const busy = new Set();
   const specOf = (form) => {
     const id = form.dataset.id;
@@ -346,6 +371,9 @@ export function installRequests({ state, invoke, refresh, announce }) {
     if (busy.has(id)) return;
     busy.add(id);
     form.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+    // Optimistic: the agent stops showing "Needs you · answer" now, not at the next sync.
+    answeredHere.add(id);
+    paint();
     try {
       if (form.dataset.remote) {
         await invoke("prompt.relay", { taskId: form.dataset.task, messageId: form.dataset.message, ...answer });
@@ -357,6 +385,7 @@ export function installRequests({ state, invoke, refresh, announce }) {
       askDrafts.delete(id);
       await refresh();
     } catch (err) {
+      answeredHere.delete(id);
       announce(String(err?.message || err), true);
       form.querySelectorAll("button").forEach((b) => { b.disabled = false; });
       await refresh().catch(() => {});

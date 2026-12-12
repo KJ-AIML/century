@@ -274,6 +274,27 @@ export function flows({ relay, A, B, startExtra }) {
       await waitFor("reply on B", async () => (await thread(B, s.gB)).find((m) => m.body === "Commit abc123."));
     }],
 
+    ["addressed only: A's @Claude-A reaches only Claude-A; Claude-B's wait does not return it", async () => {
+      // KJ's real use: "@Loki …" also reached Wings (another device), which then answered Loki's
+      // options on its own. A post that names an agent, or an agent's post that names no one,
+      // is not another agent's turn on any device.
+      const seq = (rows) => Math.max(0, ...rows.map((m) => Number(m.seq) || 0));
+      const after = seq(await B.invoke("session.inbox", { sessionId: s.onB.sessionId }));
+      const ask = "@Claude-A please write the README, give me options first";
+      await A.invoke("message.post", { taskId: s.gA, body: ask, kind: "question" });
+      const mine = await waitFor("@Claude-A in Claude-A's inbox", async () =>
+        (await A.invoke("session.inbox", { sessionId: s.onA.sessionId })).find((m) => m.body === ask));
+      assert.equal(mine.taskId, s.gA);
+      agentCli(A, s.onA.sessionId, ["post", s.gA, "--kind", "question", "--body", "Options: A1 English, A2 Thai, A3 both"]);
+      const ping = "@Claude-B one for you";
+      await A.invoke("message.post", { taskId: s.gA, body: ping, kind: "question" });
+      await waitFor("the ping on B", async () => (await thread(B, s.gB)).find((m) => m.body === ping));
+      const seen = bodies(await thread(B, s.gB));
+      assert.ok(seen.includes(ask) && seen.includes("Options: A1 English, A2 Thai, A3 both"), "B's channel still shows both posts");
+      const woke = agentCli(B, s.onB.sessionId, ["wait", "--after", String(after), "--timeout", "5"]);
+      assert.deepEqual(bodies(woke), [ping], "Claude-B's wait returns only the post addressed to it");
+    }],
+
     ["agent session: a new linked session on A joins #dev", async () => {
       const dev = ch("dev");
       const session = await A.invoke("session.create", {

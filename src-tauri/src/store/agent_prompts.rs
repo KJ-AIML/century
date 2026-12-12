@@ -532,9 +532,13 @@ pub(super) fn remote_open(db: &Connection) -> Result<Vec<Value>> {
         let Some((Tag::Request, spec)) = prompts::marker(post["body"].as_str().unwrap_or("")) else { continue };
         let Ok(spec_checked) = prompts::checked_spec(&spec) else { continue };
         let id = spec["id"].as_str().unwrap_or_default();
+        // Closed by the agent device's outcome, or already answered by a person (on this
+        // device or one that synced): "Needs you · answer" clears with the answer post.
         let closed = db
-            .prepare("SELECT 1 FROM messages WHERE task_id=?1 AND body LIKE ?2 AND session_id IS NOT NULL")?
-            .exists(params![post["taskId"].as_str(), format!("%century-request-status: {{\"%\"id\":\"{id}\"%")])?;
+            .prepare("SELECT 1 FROM messages WHERE task_id=?1 AND ((body LIKE ?2 AND session_id IS NOT NULL)
+                OR (body LIKE ?3 AND session_id IS NULL))")?
+            .exists(params![post["taskId"].as_str(), format!("%century-request-status: {{\"%\"id\":\"{id}\"%"),
+                format!("%century-answer: {{%\"id\":\"{id}\"%")])?;
         if closed {
             continue;
         }

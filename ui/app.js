@@ -3305,7 +3305,7 @@ document.addEventListener("submit", (e) => {
 // R8: Needs you selection / tabs, A / D keys, session tabs and the Home / Sessions "…" menus.
 installNeeds({ state, paint: () => paint() });
 // Agent requests: answer buttons on request cards (thread and Needs you).
-installRequests({ state, invoke, refresh: () => refresh(), announce });
+installRequests({ state, invoke, refresh: () => refresh(), announce, paint: () => paint() });
 installOptionChips({ state, invoke, refresh: () => refresh(), announce });
 installLocatedFiles({ invoke, announce, repaint: () => { if (state.taskId && $("thread")) paintThread(false); } });
 // R7: Members drawer in the shell's right slot for joined Space #channels.

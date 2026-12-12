@@ -197,8 +197,13 @@ function fileCardHtml(taskId, att) {
       <button type="button" class="ci-file-btn" data-act="ci-file-open" data-task="${esc(taskId)}" data-id="${esc(att.id)}" aria-label="${esc(T(`Open ${name}`, `เปิด ${name}`))}">${icon("open", 12)}<span>${esc(T("Open", "เปิด"))}</span></button>
       <button type="button" class="ci-file-btn is-icon" data-act="ci-file-reveal" data-task="${esc(taskId)}" data-id="${esc(att.id)}" title="${esc(reveal)}" aria-label="${esc(reveal + ": " + name)}">${icon("folder", 13)}</button>
     </span>
-    ${previewable(att) ? `<details class="ci-preview" data-ci-preview="${esc(att.id)}" data-task="${esc(taskId)}"><summary>${icon("right", 11)}<span>${esc(T("Preview", "ดูตัวอย่าง"))}</span></summary><pre class="ci-preview-body" tabindex="0" aria-label="${esc(T(`Preview of ${name}`, `ตัวอย่างของ ${name}`))}">${esc(T("Loading…", "กำลังโหลด…"))}</pre></details>` : ""}
+    ${previewable(att) ? previewHtml(name, `data-ci-preview="${esc(att.id)}" data-task="${esc(taskId)}"`) : ""}
   </div>`;
+}
+
+/** The folded text Preview under a file card (an attachment, or a file a post names). */
+export function previewHtml(name, data) {
+  return `<details class="ci-preview" ${data}><summary>${icon("right", 11)}<span>${esc(T("Preview", "ดูตัวอย่าง"))}</span></summary><pre class="ci-preview-body" tabindex="0" aria-label="${esc(T(`Preview of ${name}`, `ตัวอย่างของ ${name}`))}">${esc(T("Loading…", "กำลังโหลด…"))}</pre></details>`;
 }
 
 /** Attachments under a message's text: the image grid first, then file cards. */
@@ -452,8 +457,12 @@ export function installChatImages({ state, invoke, announce = () => {}, showErro
     const body = d.querySelector(".ci-preview-body");
     d.dataset.ready = "1";
     try {
-      const r = await invoke("attachment.get", { taskId: d.dataset.task, id: d.dataset.ciPreview, dataUrl: true });
-      const text = decodeDataUrl(r?.dataUrl);
+      // Item 4 (KJ's real use): attachment.get returns a text file's content as `text` (it
+      // never sends a dataUrl for text), so small Markdown, CSV and JSON files preview here.
+      const r = d.dataset.lfPath
+        ? await invoke("file.previewLocated", { taskId: d.dataset.task, messageId: d.dataset.message, path: d.dataset.lfPath })
+        : await invoke("attachment.get", { taskId: d.dataset.task, id: d.dataset.ciPreview, dataUrl: true });
+      const text = typeof r?.text === "string" ? r.text : decodeDataUrl(r?.dataUrl);
       body.textContent = text == null ? T("No preview on this device. Open the file to read it.", "ดูตัวอย่างในเครื่องนี้ไม่ได้ เปิดไฟล์เพื่ออ่าน") : clip(text);
     } catch (err) {
       delete d.dataset.ready;

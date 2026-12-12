@@ -936,10 +936,19 @@ function mentionize(html, pattern) {
   return {html: out, me};
 }
 // Who will actually receive an owner's post, from each recipient's kind of session.
+export function deliveryTargets(s, t, message) {
+  if (message.recipientId) return [namedSession(s, message.recipientId)].filter(Boolean);
+  if (message.kind === "reply") return [];
+  // Same rule as the board (store/collaboration.rs audience): @mentions address only those agents.
+  const roster = s.data.sessions.filter(x => x.workspaceId === t.workspaceId && x.name);
+  const named = mentionedSessions(message.body, roster);
+  const everyone = /(^|[^\w@])@[Ee]veryone(?![\w])/.test(String(message.body || "").replace(/```[\s\S]*?```/g, " ").replace(/`[^`\n]*`/g, " "));
+  if (named.length && !everyone) return named.map(person => namedSession(s, person.id)).filter(Boolean);
+  if (message.sessionId) return [];
+  return (s.data.participants || []).filter(p => p.taskId === t.id).map(p => namedSession(s, p.sessionId)).filter(Boolean);
+}
 function deliveryLine(s, t, message) {
-  const targets = message.recipientId
-    ? [namedSession(s, message.recipientId)].filter(Boolean)
-    : (s.data.participants || []).filter(p => p.taskId === t.id).map(p => namedSession(s, p.sessionId)).filter(Boolean);
+  const targets = deliveryTargets(s, t, message);
   if (!targets.length) return "";
   const live = new Set(s.data.terminalTasks || []);
   const wakes = ["question", "reply"].includes(message.kind) || Boolean(message.recipientId && message.kind !== "note");
