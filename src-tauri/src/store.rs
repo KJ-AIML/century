@@ -804,7 +804,18 @@ fn post_message(db: &Connection, p: &Value) -> Result<Value> {
     }
     let message = save_message(db, p)?;
     collaboration::route(db, &message, None)?;
+    settle_questions(db, &message)?;
     Ok(message)
+}
+
+/// A post that answers an agent's open question by other means than its card or Reply button
+/// (projects::settle_inputs, agent_prompts::settle_asks).
+fn settle_questions(db: &Connection, message: &Value) -> Result<()> {
+    if agent_prompts::is_marker(message["body"].as_str().unwrap_or("")) {
+        return Ok(());
+    }
+    projects::settle_inputs(db, message)?;
+    agent_prompts::settle_asks(db, message)
 }
 
 fn save_message(db: &Connection, p: &Value) -> Result<Value> {

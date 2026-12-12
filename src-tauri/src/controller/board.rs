@@ -332,7 +332,8 @@ const ON_CALL_SECTION: &str = "\n## 4. On Call\n\n\
 - Between messages, wait with `wait --after SEQ --timeout 600`. Century shows you as \"On call · waiting for messages\" while you wait, so waiting is never mistaken for work.\n\
 - When the owner pauses or closes the conversation (\"ok, wait for now\", \"นอนรอไปก่อนนะ\"), answer once with one short line, for example `Got it, on call.` or `รับทราบครับ รอสายอยู่`, then wait again.\n\
 - Keep acknowledgements to one line. Do not answer messages addressed to someone else, and do not repeat a brief back.\n\
-- When you need the owner to choose between options, use `century-board ask` (never a plain-text list). Keep it to 4 questions at most.\n";
+- When you need the owner to choose between options, use `century-board ask` (never a plain-text list). Keep it to 4 questions at most.\n\
+- When you produce files for the owner, attach them with `--file` (and also mention the path): `post TASK_ID --kind result --body 'Guide ready: share-resources/guide.pdf' --file share-resources/guide.pdf`. The owner opens them in the chat.\n";
 
 /// Space issues in the skill: how an agent takes an issue it was assigned, moves its card on
 /// the Space #task-board and leaves it for the owner to close (`century-board issue-*`).
@@ -864,6 +865,8 @@ mod tests {
         assert!(agents_md.contains("use `century-board ask` (never a plain-text list). Keep it to 4 questions at most.\n"), "and in On Call");
         assert!(agents_md.contains("ask --header 'Language' --question 'Which language?' --option 'English'") && agents_md.contains("--wait"));
         assert!(agents_md.contains("```century-answers") && agents_md.contains("\"recommended\":\"Both\""));
+        // KJ's real use: deliverables are attached, not only named by path.
+        assert!(agents_md.contains("When you produce files for the owner, attach them with `--file` (and also mention the path)"));
         // The JSON example in the skill is a valid ask.
         let json_arg = agents_md.split("ask --json '").nth(1).unwrap().split("' --wait").next().unwrap();
         crate::prompts::ask_spec(&serde_json::from_str(json_arg).unwrap()).unwrap();

@@ -284,7 +284,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, imgMode = '', setup = false }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, ask = false, imgMode = '', setup = false }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -423,11 +423,31 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
         { id: 'p1', sessionId: 's2', runId: 'r1', taskId: 't1', messageId: 'rq1', source: 'claude', spec: PERMISSION, status: 'pending', agent: 'Molt', provider: 'Claude', workspaceId: 'ws1', createdAt: ${NOW} - 30000 },
       ];
     }
+    // Agents ask (century-board ask): KJ asks Molt for options; Molt asks with a card (p5) and
+    // Jackal answers with a plain-text option list (KJ's real example) that gets quick replies.
+    const ASK_MODE = ${JSON.stringify(Boolean(ask))};
+    const ASK = { kind: 'question', ask: true, title: 'Language · Content · Where to save', detail: '', options: [], text: true, re: 'ak0', questions: [
+      { question: 'Which language should the guide be in?', header: 'Language', multiSelect: false, options: [{ label: 'English', description: '' }, { label: 'Thai', description: '' }, { label: 'Both', description: 'Two files, same content' }], recommended: 'Both' },
+      { question: 'What should it cover?', header: 'Content', multiSelect: true, options: [{ label: 'Quick start', description: 'Install and sign in' }, { label: 'Full guide', description: '' }, { label: 'Troubleshooting', description: 'Common errors and fixes' }], recommended: 'Troubleshooting' },
+      { question: 'Where should I save it?', header: 'Where to save', multiSelect: false, other: false, options: [{ label: 'docs/guide.md', description: 'In the repo' }, { label: 'Desktop', description: '' }], recommended: 'docs/guide.md' },
+    ] };
+    const ASK_LIST = 'Before I write the guide, pick what you want:\\n\\nA. Language: (1) English (2) Thai (3) both\\nB. Content: (1) quick start only (2) full guide (3) full guide + troubleshooting\\nC. Where to save: (1) docs/guide.md in the repo (2) Desktop\\n\\nMy picks are A3, B3, C1. Reply with e.g. "A3 B3 C1".';
+    if (ASK_MODE) {
+      THREADS.t1.push(
+        { id: 'ak0', seq: 20, taskId: 't1', author: 'You', sessionId: null, recipientId: 's2', replyTo: null, kind: 'question', body: '@Molt write the user guide. Before you reply, give me options to choose.', createdAt: ${NOW} - 70000 },
+        { id: 'ak1', seq: 21, taskId: 't1', author: 'Molt', sessionId: 's2', recipientId: null, replyTo: null, kind: 'note', body: 'Molt needs your answer: ' + ASK.title + '\\n' + tagged('century-request:', { id: 'p5', agent: 'Molt', ...ASK }), createdAt: ${NOW} - 60000 },
+        { id: 'ak2', seq: 22, taskId: 't1', author: 'Jackal', sessionId: 's1', recipientId: null, replyTo: null, kind: 'note', body: ASK_LIST, createdAt: ${NOW} - 50000 },
+        { id: 'ak3', seq: 23, taskId: 't1', author: 'Molt', sessionId: 's2', recipientId: null, replyTo: null, kind: 'result', body: 'Done. Files in century-jang-ws/share-resources/tennis-brothers/: tennis-brothers.pdf, story-notes.md, cover.png. Full path: /Users/kj/workspaces/century-jang-ws/share-resources/tennis-brothers/tennis-brothers.pdf', createdAt: ${NOW} - 40000 });
+      SNAP.prompts = [...(SNAP.prompts || []),
+        { id: 'p5', sessionId: 's2', runId: 'r1', taskId: 't1', messageId: 'ak1', source: 'ask', spec: ASK, status: 'pending', agent: 'Molt', provider: 'Claude', workspaceId: 'ws1', createdAt: ${NOW} - 60000 }];
+    }
     const answerPrompt = (p) => {
       const row = (SNAP.prompts || []).find((x) => x.id === p.id);
       if (!row || row.status !== 'pending') return Promise.reject('This request is closed: it was answered in the terminal or the agent moved on.');
       const option = row.spec.options.find((o) => o.id === p.choice);
-      const label = option ? option.label + (p.text ? ': ' + p.text : '') : (p.text || Object.values(p.answers || {}).join(' · '));
+      const label = option ? option.label + (p.text ? ': ' + p.text : '')
+        : row.spec.ask ? row.spec.questions.map((q) => q.header + ': ' + (p.answers || {})[q.question]).join(' · ')
+        : (p.text || Object.values(p.answers || {}).join(' · '));
       Object.assign(row, { status: 'answered', answerLabel: label, answeredBy: 'You', answeredDevice: 'KJ-MBP', answeredAt: Date.now() });
       THREADS[row.taskId].push({ id: 'st-' + row.id, seq: 99, taskId: row.taskId, author: row.agent, sessionId: row.sessionId, recipientId: null, replyTo: null, kind: 'note', body: 'Answered: ' + label + '\\n' + tagged('century-request-status:', { id: row.id, status: 'answered', label, by: 'You', device: 'KJ-MBP', at: Date.now() }), createdAt: Date.now() });
       return row;
@@ -542,7 +562,9 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'attachment.get': (p) => (ATT_DATA[p.id] ? { path: '/cache/attachments/' + p.id, mime: '', w: 0, h: 0, dataUrl: ATT_DATA[p.id] } : Promise.reject('This image is no longer on this device.')),
       'attachment.open': () => true,
       'attachment.reveal': () => true,
-      ...(IMG_MODE ? { 'message.post': (p) => { const m = { id: 'mp' + ++postSeq, seq: 100 + postSeq, taskId: p.taskId, author: 'You', sessionId: null, recipientId: p.recipientId || null, replyTo: p.replyTo || null, kind: p.kind || 'reply', body: p.body, createdAt: Date.now(), attachments: p.attachments || [] }; (THREADS[p.taskId] ||= []).push(m); window.__lastPost = p; return m; } } : {}),
+      'file.located': (p) => (ASK_MODE && p.messageId === 'ak3' ? ['tennis-brothers.pdf', 'story-notes.md', 'cover.png'].map((name, i) => ({ path: '/Users/kj/workspaces/century-jang-ws/share-resources/tennis-brothers/' + name, name, size: [482133, 6120, 210400][i] })) : []),
+      'file.openLocated': () => true,
+      ...(IMG_MODE || ASK_MODE ? { 'message.post': (p) => { const m = { id: 'mp' + ++postSeq, seq: 100 + postSeq, taskId: p.taskId, author: 'You', sessionId: null, recipientId: p.recipientId || null, replyTo: p.replyTo || null, kind: p.kind || 'reply', body: p.body, createdAt: Date.now(), attachments: p.attachments || [] }; (THREADS[p.taskId] ||= []).push(m); window.__lastPost = p; return m; } } : {}),
       'desktop.spaceMessageMeta': () => (CHAN_MODE ? CHAN_META : { channelId: 'c-general', rev: 0, meta: [], supported: false }),
       'desktop.spaceMessageEdit': (p) => { const r = chanRow(p.messageId); Object.assign(r, { body: p.body, editedAt: Date.now(), rev: ++CHAN_META.rev }); return { meta: r }; },
       'desktop.spaceMessageDelete': (p) => { const r = chanRow(p.messageId); Object.assign(r, { body: null, deletedAt: Date.now(), pinnedAt: null, rev: ++CHAN_META.rev }); return { meta: r }; },

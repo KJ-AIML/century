@@ -72,6 +72,9 @@ fn route(team: &Arc<team::Team>, core: &Controller, op: &str, payload: Value) ->
         "attachment.get" => return attachments::get(team, &payload),
         "attachment.open" => return attachments::open_or_reveal(team, &payload, false, true),
         "attachment.reveal" => return attachments::open_or_reveal(team, &payload, true, true),
+        // Files an agent's post names by path (KJ's real use: a path instead of an attachment).
+        "file.located" => return attachments::located(team, &payload),
+        "file.openLocated" => return attachments::open_located(team, &payload, true),
         _ => {}
     }
     if op.starts_with("desktop.space") {
@@ -155,6 +158,9 @@ pub mod headless {
             // No Finder / default app here: the file is cached and its path returned.
             if op == "attachment.open" || op == "attachment.reveal" {
                 return attachments::open_or_reveal(&self.team, &payload, op == "attachment.reveal", false);
+            }
+            if op == "file.openLocated" {
+                return attachments::open_located(&self.team, &payload, false);
             }
             route(&self.team, &self.core, op, payload)
         }

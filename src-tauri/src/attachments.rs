@@ -293,6 +293,120 @@ fn open_default(path: &Path) -> Result<(), String> {
         .map_err(|e| format!("Could not open the file: {e}"))
 }
 
+/// File types a post's path may open with the default app: documents, images, media and
+/// archives, never programs, scripts, app bundles, shortcuts or web pages.
+const OPENABLE: &[&str] = &[
+    "pdf", "md", "markdown", "txt", "csv", "tsv", "json", "log", "rtf", "png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "tif", "tiff",
+    "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "pages", "numbers", "key", "epub",
+    "mp3", "wav", "m4a", "mp4", "mov", "webm", "zip",
+];
+
+/// File paths an agent's post names: absolute ones, project-relative ones and bare file names
+/// after a folder it named ("Files in share-resources/x/: a.pdf, b.md"). Pure text handling.
+pub(crate) fn mentioned_paths(body: &str) -> Vec<String> {
+    static PATH: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = PATH.get_or_init(|| {
+        regex::Regex::new(r#"(?:[A-Za-z]:[\\/]|~/|/)?(?:[\w.@+-]+[\\/])*[\w@+-][\w.@ +-]*?\.[A-Za-z0-9]{1,8}\b|(?:[A-Za-z]:[\\/]|~/|/)?(?:[\w.@+-]+[\\/])+"#)
+            .expect("valid path pattern")
+    });
+    static URL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let url = URL.get_or_init(|| regex::Regex::new(r"(?i)\b[a-z][a-z0-9+.-]*://\S+").expect("valid url pattern"));
+    let body = url.replace_all(body, " ");
+    let mut out: Vec<String> = Vec::new();
+    let mut folders: Vec<String> = Vec::new();
+    for m in re.find_iter(&body).take(64) {
+        let text = m.as_str().trim();
+        if text.contains("://") || text.len() < 3 {
+            continue;
+        }
+        if text.ends_with('/') || text.ends_with('\\') {
+            folders.push(text.to_owned());
+            continue;
+        }
+        if !text.contains('/') && !text.contains('\\') {
+            for folder in &folders {
+                out.push(format!("{folder}{text}"));
+            }
+        }
+        out.push(text.to_owned());
+    }
+    out.dedup();
+    out
+}
+
+/// The files a post names that exist on this device, inside the card's project folder (where
+/// share-resources/ lives), of a type that is safe to open. Canonical paths, at most 12.
+pub(crate) fn locate(root: &Path, body: &str) -> Vec<PathBuf> {
+    let Ok(root) = root.canonicalize() else { return Vec::new() };
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
+    let base = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut found: Vec<PathBuf> = Vec::new();
+    for text in mentioned_paths(body) {
+        let candidates: Vec<PathBuf> = if let Some(rest) = text.strip_prefix("~/") {
+            home.iter().map(|h| h.join(rest)).collect()
+        } else if Path::new(&text).is_absolute() {
+            vec![PathBuf::from(&text)]
+        } else {
+            // "emblem-ws/share-resources/x.pdf" when the project folder is emblem-ws.
+            let mut c = vec![root.join(&text)];
+            if let Some(rest) = text.strip_prefix(&format!("{base}/")) {
+                c.push(root.join(rest));
+            }
+            c
+        };
+        for path in candidates {
+            let Ok(real) = path.canonicalize() else { continue };
+            let ext = real.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+            if real.starts_with(&root) && real.is_file() && OPENABLE.contains(&ext.as_str()) && !found.contains(&real) {
+                found.push(real);
+            }
+        }
+        if found.len() >= 12 {
+            break;
+        }
+    }
+    found
+}
+
+fn located_in(team: &Team, p: &Value) -> Result<Vec<PathBuf>, String> {
+    let task = p["taskId"].as_str().filter(|s| !s.is_empty()).ok_or("Missing taskId.")?;
+    let message = p["messageId"].as_str().filter(|s| !s.is_empty()).ok_or("Missing messageId.")?;
+    let row = team.store().team("attachment-message-paths", &json!({"taskId": task, "messageId": message}))?;
+    Ok(match row["root"].as_str() {
+        Some(root) => locate(Path::new(root), row["body"].as_str().unwrap_or("")),
+        None => Vec::new(),
+    })
+}
+
+/// `file.located {taskId, messageId}`: the files an agent's post names that exist here
+/// (`[{path, name, size}]`), so the chat can offer Open / Show in Finder for them.
+pub(crate) fn located(team: &Team, p: &Value) -> Result<Value, String> {
+    Ok(json!(located_in(team, p)?.iter().map(|path| json!({
+        "path": path.to_string_lossy(),
+        "name": path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        "size": std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
+    })).collect::<Vec<_>>()))
+}
+
+/// `file.openLocated {taskId, messageId, path, reveal?}`: opens (or shows) one of those files;
+/// the path must be one the post names (checked again here).
+pub(crate) fn open_located(team: &Team, p: &Value, launch: bool) -> Result<Value, String> {
+    let wanted = p["path"].as_str().ok_or("Missing path.")?;
+    let path = located_in(team, p)?
+        .into_iter()
+        .find(|f| f.to_string_lossy() == wanted)
+        .ok_or("This file is no longer on this device.")?;
+    if !launch {
+        return Ok(json!({"path": path.to_string_lossy(), "opened": false}));
+    }
+    if p["reveal"] == true {
+        crate::store::attachments::reveal(&path)?;
+    } else {
+        open_default(&path)?;
+    }
+    Ok(json!(true))
+}
+
 /// One line an agent reads for an attachment: `[image: PATH (name, WxH)]` or
 /// `[file: PATH (name, size)]`, downloading on demand.
 fn line(team: &Team, task: &str, attachment: &Value) -> (String, Option<PathBuf>) {
@@ -409,6 +523,48 @@ mod tests {
         let ws = store.apply("workspace.create", json!({"name":"Local","path":dir.join("ws")})).unwrap();
         let card = store.apply("task.create", json!({"workspaceId":ws["id"],"title":"Local card"})).unwrap();
         (Team::detached(store, db), card["id"].as_str().unwrap().to_owned())
+    }
+
+    #[test]
+    fn paths_in_a_post_are_read_like_kj_s_tennis_brothers_message() {
+        let body = "Files in emblem-ws/share-resources/tennis-brothers/: story.pdf, notes.md, cover.png. Full path: /Users/kj/emblem-ws/share-resources/tennis-brothers/story.pdf. See https://example.com/a.pdf";
+        let found = mentioned_paths(body);
+        assert!(found.contains(&"emblem-ws/share-resources/tennis-brothers/story.pdf".to_owned()), "{found:?}");
+        assert!(found.contains(&"emblem-ws/share-resources/tennis-brothers/cover.png".to_owned()), "{found:?}");
+        assert!(found.contains(&"/Users/kj/emblem-ws/share-resources/tennis-brothers/story.pdf".to_owned()), "{found:?}");
+        assert!(!found.iter().any(|f| f.contains("example.com")), "{found:?}");
+        assert!(mentioned_paths("All tests pass, nothing to share.").is_empty());
+    }
+
+    #[test]
+    fn an_agents_post_offers_the_files_it_names_that_exist_in_the_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let (team, task) = local_card(dir.path());
+        let shared = dir.path().join("ws/share-resources/tennis-brothers");
+        std::fs::create_dir_all(&shared).unwrap();
+        for name in ["story.pdf", "notes.md", "cover.png", "run.command"] {
+            std::fs::write(shared.join(name), b"x").unwrap();
+        }
+        std::fs::write(dir.path().join("outside.pdf"), b"x").unwrap();
+        let ws = dir.path().join("ws").canonicalize().unwrap();
+        let store = team.store();
+        let session = store.apply("session.create", json!({"workspaceId": store.apply("task.get", json!({"taskId": task})).unwrap()["workspaceId"],
+            "name": "Loki", "provider": "Claude", "mode": "linked", "locator": "Claude", "taskId": task})).unwrap();
+        let body = format!("Files in ws/share-resources/tennis-brothers/: story.pdf, notes.md, cover.png, run.command, missing.pdf. Full path: {}/share-resources/tennis-brothers/story.pdf. Also {}",
+            ws.display(), dir.path().join("outside.pdf").display());
+        let post = store.apply("message.post", json!({"taskId": task, "sessionId": session["id"], "kind": "result", "body": body})).unwrap();
+        let rows = located(&team, &json!({"taskId": task, "messageId": post["id"]})).unwrap();
+        let names: Vec<&str> = rows.as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["story.pdf", "notes.md", "cover.png"], "inside the project, existing, safe to open; once each");
+        let story = rows[0]["path"].as_str().unwrap().to_owned();
+        assert_eq!(open_located(&team, &json!({"taskId": task, "messageId": post["id"], "path": story}), false).unwrap()["opened"], false);
+        // Only a path the post names; never a program, never outside the project.
+        for path in [shared.join("run.command"), dir.path().join("outside.pdf")] {
+            assert!(open_located(&team, &json!({"taskId": task, "messageId": post["id"], "path": path.canonicalize().unwrap()}), false).is_err());
+        }
+        // A person's post gets no file links (only agents' posts are read).
+        let mine = store.apply("message.post", json!({"taskId": task, "kind": "note", "body": body})).unwrap();
+        assert_eq!(located(&team, &json!({"taskId": task, "messageId": mine["id"]})).unwrap(), json!([]));
     }
 
     #[test]

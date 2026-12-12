@@ -238,6 +238,7 @@ pub(super) fn import(db: &Connection, request: &Value) -> Result<Value> {
             let saved = import_message(db, task, &host_task, &workspace, remote, id)?;
             // A person's answer from another device to one of this device's agent requests.
             super::agent_prompts::on_imported(db, &saved)?;
+            super::settle_questions(db, &saved)?;
             saved
         };
         if seq > live_after {

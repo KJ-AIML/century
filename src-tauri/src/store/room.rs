@@ -47,6 +47,7 @@ impl Store {
                 | "attachment-row"
                 | "attachment-find"
                 | "attachment-message-task"
+                | "attachment-message-paths"
         ) {
             TransactionBehavior::Deferred
         } else {
@@ -524,7 +525,7 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             super::space_channels::op(db, op, p)
         }
         "space-message-move" => super::space_move::move_thread(db, p),
-        "attachment-save" | "attachment-row" | "attachment-find" | "attachment-message-task" => {
+        "attachment-save" | "attachment-row" | "attachment-find" | "attachment-message-task" | "attachment-message-paths" => {
             super::attachments::op(db, op, p)
         }
         "space-secret-list" | "space-secret-get" | "space-secret-delete" | "space-local-rename"

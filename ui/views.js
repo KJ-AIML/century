@@ -31,6 +31,8 @@ import { spaceBrief } from "./space-admin.js";
 import { home } from "./home.js";
 import { needsView } from "./needs.js";
 import { foldedPost, requestCard, requestFromPost, threadOutcomes, waitingAgents, waitingLine } from "./requests.js";
+import { chipsFor, chipsHtml } from "./option-chips.js";
+import { locatedFilesHtml } from "./located-files.js";
 import { sideRow, sideLabel, sideIconButton, stageRing, presenceOf, withPresence } from "./sidebar.js";
 import { terminalOverview } from "./task-terminal.js";
 import { agentProfileCard, roleBadge, roleOf } from "./agent-profile.js";
@@ -995,7 +997,7 @@ export function threadRows(s, t) {
   const rows = channelThread(s, t).filter(m => !foldedPost(m));
   const questions = new Map(s.thread.filter(m => m.kind === "question").map(m => [m.id,m]));
   const mentions = mentionPattern(s, t);
-  const lastOwnerPost = [...s.thread].reverse().find(m => !m.sessionId && !m.inputTarget)?.id;
+  const lastOwnerPost = [...s.thread].reverse().find(m => !m.sessionId && !m.inputTarget && !foldedPost(m))?.id;
   const unreadMark = newDivider(s, t);
   const inChannel = Boolean(spaceChannelBinding(s.data, t.id));
   const everyone = L(inChannel ? "Everyone in this channel" : "Everyone on task");
@@ -1004,7 +1006,9 @@ export function threadRows(s, t) {
   const earlier = s.threadMore ? '<div class="thread-earlier">'+btn(L("Load earlier messages"),"thread-earlier",{cls:"button compact",glyph:"clock"})+'</div>' : "";
   return earlier + rows.map(message => {
     const from = namedSession(s, message.sessionId), to = namedSession(s, message.recipientId);
-    const parent = questions.get(message.replyTo);
+    const request = !message.deleted && requestFromPost(s, message, outcomes);
+    // An agent's ask card quotes the owner's message that asked for it (`re` in its tagged line).
+    const parent = questions.get(message.replyTo) || (request?.spec?.re ? s.thread.find(m => m.id === request.spec.re) : undefined);
     const audience = message.inputTarget ? (message.inputTarget === "you" ? "You" : message.inputTarget) :
       to?.name || (message.replyTo ? parent?.author || L(inChannel ? "Thread" : "Task thread") : everyone);
     // A reply to a work brief quotes its short first line, not the agent's part (#14).
@@ -1030,7 +1034,8 @@ export function threadRows(s, t) {
     const stamp = new Date(Number(message.createdAt)).toLocaleString();
     const actions = reply + providerSubmission(message);
     const fold = !message.deleted && briefFold(message, body);
-    const request = !message.deleted && requestFromPost(s, message, outcomes);
+    // A plain-text option list ("A. … (1) … (2) …, reply with A3 B3"): quick-reply chips.
+    const chips = !request && !fold && from ? chipsFor(s.thread, message) : null;
     const rendered = message.deleted ? {html: tombstone(s), me: false} : request ? {html: requestCard(request, {provider: from?.provider}), me: false}
       : fold ? fold.render((text) => mentionize(linkifyMessageLinks(inlineMarkdown(text)), mentions))
       : body ? mentionize(linkifyMessageLinks(inlineMarkdown(body)), mentions) : {html: "", me: false};
@@ -1040,7 +1045,7 @@ export function threadRows(s, t) {
       <div class="chat-main">
         ${quote}<div class="message-meta chat-head"${continued ? " hidden" : ""}><strong>${esc(message.author)}</strong>${from ? `<span class="chat-app">${esc(from.provider)}</span>` : message.sessionId ? '<span class="chat-app is-deleted" title="This session was deleted">' + esc(L("Deleted")) + '</span>' : ""}${from?.roomPeer ? `<span class="chat-device" title="${esc(roomDeviceLabel(from.roomPeer))}">${esc(from.roomPeer.device)}</span>` : ""}
           <time title="${esc(stamp)}">${esc(time(message.createdAt))}</time>${plain || (message.kind === "question" && !asksQuestion(message)) ? "" : outcomeBadge(message.kind)}${directed ? `<span class="to-name">${icon("arrow",12)}${esc(audience)}</span>` : ""}</div>
-        ${pinnedLine(s, message)}${rendered.html}${attachmentsHtml(message, t.id)}${editedMark(s, message)}${message.deleted || request ? "" : fileChips(message, body)}${handoffRecord(message)}${message.id === lastOwnerPost ? deliveryLine(s, t, message) : ""}
+        ${pinnedLine(s, message)}${rendered.html}${chips ? chipsHtml(message, chips, from?.name || message.author) : ""}${attachmentsHtml(message, t.id)}${request ? "" : locatedFilesHtml(message, t.id)}${editedMark(s, message)}${message.deleted || request ? "" : fileChips(message, body)}${handoffRecord(message)}${message.id === lastOwnerPost ? deliveryLine(s, t, message) : ""}
         ${actions ? `<div class="thread-actions">${actions}</div>` : ""}
       </div>
       <div class="chat-tools" role="toolbar" aria-label="Message actions">${body && !message.deleted ? btn("", "read-post", {id:message.id, cls:"icon-button read-message", glyph:"open", title:L("Read message"), attrs:'aria-label="'+L("Read message")+'"'}) : ""}${messageTools(s, message)}</div></article>`;

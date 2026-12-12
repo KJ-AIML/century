@@ -170,7 +170,7 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
         "prompt.close" => {
             let id = required(p, "id", 80)?;
             let status = required(p, "status", 16)?;
-            if !matches!(status, "terminal" | "timeout" | "expired" | "changed") {
+            if !matches!(status, "terminal" | "timeout" | "expired" | "changed" | "replied") {
                 return Err("Unknown request outcome.".into());
             }
             close(db, id, status)?;
@@ -472,6 +472,47 @@ pub(super) fn on_imported(db: &Connection, message: &Value) -> Result<()> {
         .unwrap_or_else(|| "another device".into());
     // A late or invalid answer is ignored: the card already shows the outcome.
     let _ = self::answer(db, id, &answer, "You", &device);
+    Ok(())
+}
+
+/// An agent's own question (`century-board ask`) answered by writing instead of clicking: a
+/// person's post addressed to the agent (or replying to its post) after the card, or the agent
+/// posting again after a person did, closes the card as "Answered in the conversation".
+/// The posts are already in the agent's inbox, so nothing else is delivered.
+pub(super) fn settle_asks(db: &Connection, message: &Value) -> Result<()> {
+    let body = message["body"].as_str().unwrap_or("");
+    if is_marker(body) || body.contains(&format!("\n```{}\n", prompts::ASK_ANSWER_FENCE)) {
+        return Ok(());
+    }
+    let task = message["taskId"].as_str().unwrap_or_default();
+    let seq = message["seq"].as_i64().unwrap_or(0);
+    let agent = match message["sessionId"].as_str() {
+        Some(agent) => agent.to_owned(),
+        None => {
+            let replied: Option<String> = match message["replyTo"].as_str() {
+                Some(parent) => db.query_row("SELECT session_id FROM messages WHERE id=?1", [parent], |r| r.get(0)).optional()?.flatten(),
+                None => None,
+            };
+            match message["recipientId"].as_str().map(str::to_owned).or(replied) {
+                Some(agent) => agent,
+                None => return Ok(()),
+            }
+        }
+    };
+    let by_agent = message["sessionId"].is_string();
+    let ids: Vec<String> = db
+        .prepare(
+            "SELECT p.id FROM agent_prompts p JOIN messages c ON c.id=p.message_id
+             WHERE p.source='ask' AND p.status='pending' AND p.session_id=?1 AND p.task_id=?2 AND c.seq<?3
+               AND (?4=0 OR EXISTS (SELECT 1 FROM messages h WHERE h.task_id=?2 AND h.session_id IS NULL
+                 AND h.seq>c.seq AND h.seq<?3 AND h.body NOT LIKE '%century-answer: {%'
+                 AND h.body NOT LIKE '%```century-answers%'))",
+        )?
+        .query_map(params![agent, task, seq, by_agent as i64], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for id in ids {
+        close(db, &id, "replied")?;
+    }
     Ok(())
 }
 

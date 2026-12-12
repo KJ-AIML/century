@@ -569,6 +569,7 @@ pub fn status_body(id: &str, status: &str, label: &str, by: &str, device: &str, 
         "terminal" => "Answered in the terminal".to_owned(),
         "timeout" => "No answer in time: answer it in the agent's terminal".to_owned(),
         "changed" => "The terminal moved on: this question is no longer on screen".to_owned(),
+        "replied" => "Answered in the conversation".to_owned(),
         _ => "The agent stopped before an answer".to_owned(),
     };
     let tagged = json!({"v": 1, "id": id, "status": status, "label": one_line(label, LABEL_MAX),

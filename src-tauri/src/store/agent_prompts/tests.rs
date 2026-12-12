@@ -335,3 +335,57 @@ fn another_device_answers_an_ask_through_the_channel() {
     assert_eq!(r["answerLabel"], "Language: Both · Where to save: docs/guide.md");
     assert_eq!(r["answer"]["selected"]["Which language?"], json!(["Both"]));
 }
+
+/// KJ's real use: Loki asked with `ask --for you` and a plain-text list; KJ answered "A3 B3 C1"
+/// by writing to Loki (not with Reply) and Loki did the work. The question stopped waiting.
+#[test]
+fn an_owner_question_is_answered_when_the_owner_writes_to_the_agent_or_the_agent_goes_on() {
+    let (_dir, store, task, loki) = setup();
+    let open_inputs = || store.apply("snapshot", json!({})).unwrap()["inputs"].as_array().unwrap().len();
+    let input = store.apply("input.create", json!({"taskId": task["id"], "sessionId": loki["id"], "target": "you",
+        "label": "A. Language: (1) English (2) Thai (3) both. Reply with e.g. A3"})).unwrap();
+    assert_eq!(open_inputs(), 1);
+    // A broadcast note to everyone is not an answer to Loki.
+    store.apply("message.post", json!({"taskId": task["id"], "author": "You", "kind": "note", "body": "lunch break"})).unwrap();
+    let reply = store.apply("message.post", json!({"taskId": task["id"], "author": "You", "recipientId": loki["id"], "kind": "question", "body": "A3 B3 C1"})).unwrap();
+    assert_eq!(open_inputs(), 0, "addressed to Loki: answered");
+    let row: Option<String> = store.db.lock().unwrap().query_row("SELECT answer_id FROM project_inputs WHERE id=?1", [input["id"].as_str().unwrap()], |r| r.get(0)).unwrap();
+    assert_eq!(row.as_deref(), reply["id"].as_str());
+
+    // The agent going on after the owner spoke (owner's post not addressed to it) settles it too.
+    store.apply("input.create", json!({"taskId": task["id"], "sessionId": loki["id"], "target": "you", "label": "Ship it?"})).unwrap();
+    assert_eq!(open_inputs(), 1);
+    store.apply("message.post", json!({"taskId": task["id"], "sessionId": loki["id"], "kind": "note", "body": "Still checking."})).unwrap();
+    assert_eq!(open_inputs(), 1, "the agent posting with no word from the owner leaves it open");
+    store.apply("message.post", json!({"taskId": task["id"], "author": "You", "kind": "note", "body": "yes ship"})).unwrap();
+    assert_eq!(open_inputs(), 1);
+    store.apply("message.post", json!({"taskId": task["id"], "sessionId": loki["id"], "kind": "result", "body": "Shipped."})).unwrap();
+    assert_eq!(open_inputs(), 0);
+    // An external party's request is not the owner's to settle.
+    store.apply("input.create", json!({"taskId": task["id"], "sessionId": loki["id"], "target": "Print studio", "label": "Which file?"})).unwrap();
+    store.apply("message.post", json!({"taskId": task["id"], "author": "You", "recipientId": loki["id"], "kind": "question", "body": "the pdf"})).unwrap();
+    assert_eq!(open_inputs(), 1);
+}
+
+#[test]
+fn an_ask_card_answered_by_typing_closes_as_answered_in_the_conversation() {
+    let (_dir, store, task, loki) = setup();
+    let p = ask(&store, &loki, json!({})).unwrap();
+    store.apply("message.post", json!({"taskId": task["id"], "author": "You", "recipientId": loki["id"], "kind": "question", "body": "Both, save to docs"})).unwrap();
+    let r = store.apply("snapshot", json!({})).unwrap()["prompts"].as_array().unwrap().iter().find(|x| x["id"] == p["id"]).unwrap().clone();
+    assert_eq!(r["status"], "replied");
+    assert!(thread(&store, &task).iter().any(|m| m["body"].as_str().unwrap().starts_with("Answered in the conversation\ncentury-request-status: ")));
+    assert!(store.apply("prompt.answer", json!({"id": p["id"], "answers": {"Which language?": "Thai", "Where should I save it?": "Desktop"}})).is_err());
+    // The agent going on after a person posted closes it too; its own posts alone do not.
+    let q = ask(&store, &loki, json!({})).unwrap();
+    store.apply("message.post", json!({"taskId": task["id"], "sessionId": loki["id"], "kind": "note", "body": "Waiting for your pick."})).unwrap();
+    assert_eq!(store.apply("prompt.poll", json!({"id": q["id"]})).unwrap()["status"], "pending");
+    store.apply("message.post", json!({"taskId": task["id"], "author": "You", "kind": "note", "body": "thai please"})).unwrap();
+    store.apply("message.post", json!({"taskId": task["id"], "sessionId": loki["id"], "kind": "note", "body": "Writing it in Thai."})).unwrap();
+    assert_eq!(store.apply("prompt.poll", json!({"id": q["id"]})).unwrap()["status"], "replied");
+    // A card answered with a click is not reopened or closed again by later posts.
+    let c = ask(&store, &loki, json!({})).unwrap();
+    store.apply("prompt.answer", json!({"id": c["id"], "answers": {"Which language?": "Thai", "Where should I save it?": "Desktop"}})).unwrap();
+    store.apply("message.post", json!({"taskId": task["id"], "author": "You", "recipientId": loki["id"], "kind": "question", "body": "thanks"})).unwrap();
+    assert_eq!(store.apply("prompt.poll", json!({"id": c["id"]})).unwrap()["status"], "answered");
+}

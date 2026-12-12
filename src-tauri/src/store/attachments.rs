@@ -206,6 +206,19 @@ pub fn public(row: &Value) -> Value {
 
 /// Store ops for `attachments.rs`: `attachment-save`, `attachment-row`, `attachment-find`.
 pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
+    if op == "attachment-message-paths" {
+        // An agent's post and its project folder, for the file paths it names
+        // (crate::attachments::located): only agents' posts on a real project folder.
+        let task = required(p, "taskId", 160)?;
+        let message = by_id(db, MESSAGES, required(p, "messageId", 160)?)?;
+        if message["taskId"] != task || message["sessionId"].is_null() {
+            return Ok(json!({"body": "", "root": null}));
+        }
+        let root: Option<String> = db.query_row(
+            "SELECT CASE WHEN w.sample=0 THEN w.path END FROM tasks t JOIN workspaces w ON w.id=t.workspace_id WHERE t.id=?1",
+            [task], |r| r.get(0)).optional()?.flatten();
+        return Ok(json!({"body": message["body"], "root": root}));
+    }
     if op == "attachment-message-task" {
         // The card of a message (century-board reply --file attaches to the question's card).
         let message = by_id(db, MESSAGES, required(p, "messageId", 160)?)?;

@@ -634,6 +634,8 @@ fn ask_with(store: &Store, request: AskRequest, every: Duration) -> Result<Value
                 }
                 return Ok(pending(&format!("No answer yet. {inbox}")));
             }
+            Some("replied") => return Ok(json!({"id": id, "status": "replied",
+                "next": "The owner answered in the conversation instead: read their message in your inbox or the thread."})),
             other => return Ok(json!({"id": id, "status": other.unwrap_or("closed"),
                 "next": "The question was closed before an answer (the agent's run ended)."})),
         }
