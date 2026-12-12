@@ -12,7 +12,7 @@ import { createServer } from "node:http";
 import { resolve, extname, sep, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { followDecision, nearBottom } from "../ui/chat-follow.js";
-import { spaceSetup, isAutoAgentName, namesAfterToolPick, summaryAgentName } from "../ui/first-run.js";
+import { spaceSetup, isAutoAgentName, namesAfterToolPick, summaryAgentName, deviceTag } from "../ui/first-run.js";
 import { creatorAgents } from "../ui/spaces.js";
 import { dialogContent, otherDeviceAgents, askDeviceNote } from "../ui/dialogs.js";
 import { drawer } from "../ui/views.js";
@@ -81,15 +81,20 @@ let html = spaceSetup({ settings: {}, data: { sessions: [] } }, d4({ agentName: 
 assert.match(html, /<dd class="sw-agent">.*<span data-so-live="agentName">WinBot<\/span> · Codex/s, "the Summary shows the typed name");
 assert.match(html, /data-so-input="agentName" value="WinBot"/);
 html = spaceSetup({ settings: { language: "th" }, data: { sessions: [] } }, d4({ agentName: "" }));
-assert.match(html, /<span data-so-live="agentName">Codex-SD<\/span>/, "an empty field shows the name setup will use");
+// UX user 3: the default name is the tool and the device ("Codex-Mac"), not the Space icon.
+const tag = deviceTag();
+assert.match(html, new RegExp(`<span data-so-live="agentName">Codex-${tag}</span>`), "an empty field shows the name setup will use");
 assert.match(html, /data-so-input="agentName" value=""/, "a cleared field stays empty instead of refilling");
 assert.equal(summaryAgentName({ agentName: "  WinBot " }, "Codex", sp), "WinBot");
 assert.equal(isAutoAgentName("Codex-SD", d4()), true);
 assert.equal(isAutoAgentName("Claude-SD-2", d4()), true);
 assert.equal(isAutoAgentName("WinBot", d4()), false);
 assert.deepEqual(namesAfterToolPick(d4({ agentName: "WinBot" }), "Claude", []), { agentName: "WinBot", agentNameAuto: "Codex-SD" }, "a typed name stays");
-assert.deepEqual(namesAfterToolPick(d4(), "Claude", []), { agentName: "Claude-SD", agentNameAuto: "Claude-SD" }, "the default follows the tool");
-assert.deepEqual(namesAfterToolPick(d4({ agentName: "" }), "Claude", [{ name: "Claude-SD" }]).agentName, "Claude-SD-2", "still unique");
+assert.deepEqual(namesAfterToolPick(d4(), "Claude", []), { agentName: `Claude-${tag}`, agentNameAuto: `Claude-${tag}` }, "the default follows the tool");
+assert.deepEqual(namesAfterToolPick(d4({ agentName: "" }), "Claude", [{ name: `Claude-${tag}` }]).agentName, `Claude-${tag}-2`, "still unique");
+assert.equal(isAutoAgentName("Codex-Mac", d4()), true);
+assert.equal(isAutoAgentName("Grok-PC-3", d4()), true);
+assert.deepEqual(namesAfterToolPick(d4({ agentName: `Codex-${tag}` }), "Pi", []).agentName, `Pi-${tag}`, "a device default follows the tool too");
 assert.match(appJs, /Object\.assign\(state\.dialog, namesAfterToolPick\(state\.dialog, id, state\.data\?\.sessions\)\);/);
 assert.match(appJs, /querySelectorAll\('\[data-so-live="agentName"\]'\)\) live\.textContent = name;/, "typing updates the Summary (textContent, no HTML)");
 

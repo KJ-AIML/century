@@ -25,9 +25,11 @@ import {
   deleteConfirmed,
   parseSpacePatch,
   renameFollowups,
+  type SpacePatch,
   spaceColorOf,
   spaceInitials,
 } from "./spaces";
+import { hasSpaceFields, parseSetupPatch, parseTemplateChannels, patchedBlueprint } from "./setup";
 
 const BAD_ASSIGNEE_ID = {
   status: 400,
@@ -189,7 +191,7 @@ function defaultBlueprint(name: string, wsFolderName: string, repos: string[]) {
       },
       {
         key: "SPACE_TOOL_KEY",
-        scope: "Optional channel query/storage tool token (kept local)",
+        scope: "Optional: a token for an add-on channel tool (search or storage). Leave it empty if you don't use one.",
         required: false,
       },
     ],
@@ -201,6 +203,7 @@ function defaultStarterFiles(
   name: string,
   wsFolderName: string,
   description: string,
+  chat = "general",
 ): Array<{ relPath: string; content: string }> {
   return [
     {
@@ -221,7 +224,7 @@ ${description || "Shared cross-device AI agent Space powered by Century."}
 ## Quick Onboarding Checklist
 1. Verify local tools (\`git\`, \`node >= 22\`) in Century Space Onboarding.
 2. Read \`rules/AGENTS.md\` before starting work.
-3. Coordinate across devices in \`#general\` and track bugs in \`#issues\`.
+3. Coordinate across devices in \`#${chat}\` and track bugs in \`#issues\`.
 `,
     },
     {
@@ -523,6 +526,15 @@ export class SpaceHub extends DurableObject<Env> {
     const now = Date.now();
     const blueprint = defaultBlueprint(name, wsFolderName, repos);
 
+    // Editable setup: `channels` (1 to 10 chat channels, none forced) replaces the default
+    // #general and #dev-macos-win; the work rooms are always made. No `channels`: the defaults.
+    let templateChats: Array<{ slug: string; topic: string }> | null = null;
+    if (payload.channels !== undefined && payload.channels !== null) {
+      const parsed = parseTemplateChannels(payload.channels, channelSlug, channelNameError);
+      if ("error" in parsed) return { status: 400, bodyJson: JSON.stringify({ error: parsed.error }) };
+      templateChats = parsed.channels;
+    }
+
     const defaultChannels: Array<{
       slug: string;
       name: string;
@@ -566,6 +578,11 @@ export class SpaceHub extends DurableObject<Env> {
         topic: "Synced docs/, rules/, share-resources/ & Space tools",
       },
     ];
+    if (templateChats) {
+      const chats = templateChats.map((c) => ({ slug: c.slug, name: c.slug, kind: "chat", category: "TEXT CHANNELS", topic: c.topic }));
+      defaultChannels.splice(0, defaultChannels.findIndex((c) => c.kind !== "chat"), ...chats);
+    }
+    const firstChat = defaultChannels.find((c) => c.kind === "chat")?.slug || "general";
 
     const roomsToInit: SpaceCreateRoomInit[] = [];
     const createdChannels: Array<Record<string, unknown>> = [];
@@ -628,7 +645,7 @@ export class SpaceHub extends DurableObject<Env> {
         });
       });
 
-      const starterFiles = defaultStarterFiles(name, wsFolderName, description);
+      const starterFiles = defaultStarterFiles(name, wsFolderName, description, firstChat);
       for (const file of starterFiles) {
         this.ctx.storage.sql.exec(
           `INSERT INTO space_files(space_id, rel_path, content, version, updated_by, updated_at)
@@ -659,6 +676,8 @@ export class SpaceHub extends DurableObject<Env> {
           updatedAt: now,
         },
         channels: createdChannels,
+        // Feature flag: this relay made the `channels` the desktop asked for (editable setup).
+        templateChannels: 1,
       }),
     };
   }
@@ -836,6 +855,10 @@ export class SpaceHub extends DurableObject<Env> {
         // Feature flag: device agents carry the shared agent profile (role, persona summary,
         // instructions unless private), clipped; the members route has it too.
         agentProfiles: 1,
+        // Feature flag (editable setup): PATCH /v1/spaces/:id also takes pinnedBrief,
+        // requiredKeys and folders, DELETE /v1/spaces/:id/files {relPath} exists, and POST
+        // /v1/spaces takes the chat `channels` of a template.
+        setupEdit: 1,
       }),
     };
   }
@@ -1084,6 +1107,26 @@ export class SpaceHub extends DurableObject<Env> {
         },
       }),
     };
+  }
+
+  /** DELETE /v1/spaces/:id/files — { relPath }. Devices keep their copy; new devices never get it. */
+  async deleteFile(spaceId: string, payloadJson: string): Promise<SpaceRpcResult> {
+    let payload: Record<string, unknown>;
+    try {
+      payload = JSON.parse(payloadJson || "{}") as Record<string, unknown>;
+    } catch {
+      return { status: 400, bodyJson: JSON.stringify({ error: "Invalid JSON." }) };
+    }
+    const relPath = typeof payload.relPath === "string" ? payload.relPath.trim() : "";
+    if (!isSafeRelPath(relPath)) {
+      return { status: 400, bodyJson: JSON.stringify({ error: "Files must be inside docs/, rules/ or share-resources/, without dot-segments." }) };
+    }
+    const row = this.ctx.storage.sql
+      .exec("SELECT 1 FROM space_files WHERE space_id = ? AND rel_path = ?", spaceId, relPath)
+      .toArray()[0];
+    if (!row) return { status: 404, bodyJson: JSON.stringify({ error: "File not found in this Space." }) };
+    this.ctx.storage.sql.exec("DELETE FROM space_files WHERE space_id = ? AND rel_path = ?", spaceId, relPath);
+    return { status: 200, bodyJson: JSON.stringify({ ok: true, relPath }) };
   }
 
   async createIssue(spaceId: string, payloadJson: string): Promise<SpaceRpcResult> {
@@ -1623,11 +1666,14 @@ export class SpaceHub extends DurableObject<Env> {
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
       return { status: 400, bodyJson: JSON.stringify({ error: "Invalid JSON." }) };
     }
-    const parsed = parseSpacePatch(payload, DONE_ISSUE);
+    const setup = parseSetupPatch(payload);
+    if ("error" in setup) return { status: 400, bodyJson: JSON.stringify({ error: setup.error }) };
+    const setupOnly = Object.keys(setup.patch).length > 0 && !hasSpaceFields(payload);
+    const parsed = setupOnly ? { patch: {} } : parseSpacePatch(payload, DONE_ISSUE);
     if ("error" in parsed) return { status: 400, bodyJson: JSON.stringify({ error: parsed.error }) };
-    const { patch } = parsed;
+    const patch: SpacePatch = parsed.patch;
     const row = this.ctx.storage.sql
-      .exec("SELECT name, icon, pinned_brief FROM spaces WHERE id = ?", spaceId)
+      .exec("SELECT name, icon, pinned_brief, blueprint_json FROM spaces WHERE id = ?", spaceId)
       .toArray()[0];
     if (!row) return { status: 404, bodyJson: JSON.stringify({ error: "Space not found." }) };
     const name = patch.name ?? String(row.name);
@@ -1646,7 +1692,18 @@ export class SpaceHub extends DurableObject<Env> {
     if (patch.name !== undefined) set("name", patch.name);
     if (patch.icon !== undefined) set("icon", patch.icon || spaceInitials(name));
     else if (follow.icon !== undefined) set("icon", follow.icon);
-    if (follow.brief !== undefined) set("pinned_brief", follow.brief);
+    if (setup.patch.pinnedBrief !== undefined) set("pinned_brief", setup.patch.pinnedBrief);
+    else if (follow.brief !== undefined) set("pinned_brief", follow.brief);
+    if (setup.patch.credentials || setup.patch.folders) {
+      let blueprint: Record<string, unknown> = {};
+      try {
+        const stored = JSON.parse(String(row.blueprint_json || "{}")) as unknown;
+        if (stored && typeof stored === "object" && !Array.isArray(stored)) blueprint = stored as Record<string, unknown>;
+      } catch {
+        blueprint = {};
+      }
+      set("blueprint_json", JSON.stringify(patchedBlueprint(blueprint, setup.patch)));
+    }
     if (patch.color !== undefined) set("color", patch.color);
     if (patch.description !== undefined) set("description", patch.description);
     if (patch.doneIssue !== undefined) set("done_issue", patch.doneIssue);
@@ -1664,8 +1721,14 @@ export class SpaceHub extends DurableObject<Env> {
           .map((c) => ({ roomId: String(c.room_id), adminToken: String(c.room_admin_token), title: `${name} · #${String(c.name)}` }))
       : undefined;
     const saved = this.ctx.storage.sql
-      .exec("SELECT id, slug, name, description, icon, color, ws_folder_name, updated_at, done_issue FROM spaces WHERE id = ?", spaceId)
+      .exec("SELECT id, slug, name, description, icon, color, ws_folder_name, updated_at, done_issue, pinned_brief, blueprint_json FROM spaces WHERE id = ?", spaceId)
       .toArray()[0];
+    let savedBlueprint: unknown = {};
+    try {
+      savedBlueprint = JSON.parse(String(saved.blueprint_json || "{}"));
+    } catch {
+      savedBlueprint = {};
+    }
     return {
       status: 200,
       roomRetitles,
@@ -1679,6 +1742,8 @@ export class SpaceHub extends DurableObject<Env> {
           icon: String(saved.icon),
           color: spaceColorOf(saved.color),
           wsFolderName: String(saved.ws_folder_name),
+          pinnedBrief: String(saved.pinned_brief ?? ""),
+          blueprint: savedBlueprint,
           updatedAt: Number(saved.updated_at),
         },
         settings: { doneIssue: doneIssueOf(saved.done_issue) },

@@ -1270,6 +1270,10 @@ export default {
           const res = await hub.saveFile(spaceId, raw);
           return rawJsonResponse(res.bodyJson, res.status);
         }
+        if (rest === "files" && request.method === "DELETE") {
+          const res = await hub.deleteFile(spaceId, await readRawBody(request));
+          return rawJsonResponse(res.bodyJson, res.status);
+        }
 
         if (rest === "issues" && request.method === "POST") {
           const raw = await readRawBody(request);

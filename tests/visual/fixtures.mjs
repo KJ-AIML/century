@@ -254,7 +254,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, setup = false }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -327,6 +327,19 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     const SPACE_MODE = ${JSON.stringify(spaceMode)};
     if (SPACE_MODE !== 'old') { DETAIL.spaceEdit = 1; DETAIL.spaceDelete = 1; }
     let SECRETS = [{ keyName: 'GITHUB_TOKEN', value: 'ghp_fixture_value_123', updatedAt: ${NOW} - 2 * 3600000 }, { keyName: 'OPENAI_API_KEY', value: 'sk-fixture-456', updatedAt: ${NOW} - 3 * 86400000 }];
+    // Editable setup (setup-edit.js), setup: true: a relay with the setup fields and channel
+    // management; the Space needs GITHUB_TOKEN (set here) and SENTRY_DSN (missing here).
+    const SETUP_MODE = ${JSON.stringify(Boolean(setup))};
+    if (SETUP_MODE) {
+      Object.assign(DETAIL, { setupEdit: 1, channelManage: 1, secretKeys: SECRETS.map((k) => k.keyName) });
+      DETAIL.space.blueprint = { version: 1, folders: ['repos', 'docs', 'rules', 'share-resources', 'design'], credentials: [
+        { key: 'CENTURY_RELAY_SECRET', scope: 'Cloudflare Space Relay access', required: true },
+        { key: 'GITHUB_TOKEN', scope: 'Pull requests from agents', required: true },
+        { key: 'SENTRY_DSN', scope: 'Error reports from the Windows build', required: true },
+        { key: 'SPACE_TOOL_KEY', scope: 'Optional channel tool token', required: false },
+      ] };
+      DETAIL.files.push({ relPath: 'share-resources/space-manifest.json', content: '{\\n  "space": "Century Jang",\\n  "layout": ["repos", "docs", "rules", "share-resources"]\\n}\\n', version: 1 });
+    }
     const AGENTS = { thisDevice: 'KJ-MBP', source: 'relay', devices: [{ deviceName: 'KJ-MBP', isThisDevice: true, online: true }, { deviceName: 'KJ-WIN', isThisDevice: false, online: true }], agents: [
       { id: 's1', name: 'Jackal', provider: 'Codex', device: 'KJ-MBP', isThisDevice: true, online: true, reachable: true },
       { id: 'b3', name: 'Molt', provider: 'Claude', device: 'KJ-WIN', isThisDevice: false, online: true, reachable: true },
@@ -408,9 +421,13 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       // Space management (space-admin.js): this device's keys, edit / leave / delete, local projects.
       'desktop.spaceSecretList': () => ({ keys: SECRETS.map((k) => ({ keyName: k.keyName, updatedAt: k.updatedAt })) }),
       'desktop.spaceSecretGet': (p) => { const k = SECRETS.find((x) => x.keyName === p.keyName); return k ? { keyName: k.keyName, value: k.value } : Promise.reject('No secret named ' + p.keyName + ' is saved for this Space on this device.'); },
-      'desktop.spaceSecretSet': (p) => { const k = SECRETS.find((x) => x.keyName === p.keyName); if (!p.value) { SECRETS = SECRETS.filter((x) => x !== k); return { keyName: p.keyName, configured: false }; } if (k) Object.assign(k, { value: p.value, updatedAt: Date.now() }); else SECRETS.push({ keyName: p.keyName, value: p.value, updatedAt: Date.now() }); SECRETS.sort((a, b) => a.keyName.localeCompare(b.keyName)); return { keyName: p.keyName, configured: true }; },
+      'desktop.spaceSecretSet': (p) => { const k = SECRETS.find((x) => x.keyName === p.keyName); if (!p.value) { SECRETS = SECRETS.filter((x) => x !== k); return { keyName: p.keyName, configured: false }; } if (k) Object.assign(k, { value: p.value, updatedAt: Date.now() }); else SECRETS.push({ keyName: p.keyName, value: p.value, updatedAt: Date.now() }); SECRETS.sort((a, b) => a.keyName.localeCompare(b.keyName)); if (SETUP_MODE) DETAIL.secretKeys = SECRETS.map((k) => k.keyName); return { keyName: p.keyName, configured: true }; },
       'desktop.spaceSecretDelete': (p) => { const before = SECRETS.length; SECRETS = SECRETS.filter((x) => x.keyName !== p.keyName); return { deleted: SECRETS.length < before }; },
-      'desktop.spaceUpdate': (p) => { if (!DETAIL.spaceEdit) return Promise.reject('This Cloud Relay does not support editing Spaces yet. Update the relay, then try again.'); for (const k of ['name', 'icon', 'color', 'description']) if (p[k] !== undefined) { DETAIL.space[k] = p[k]; const row = LIST.spaces.find((x) => x.id === p.spaceId); if (row) row[k] = p[k]; } return { ok: true, space: DETAIL.space }; },
+      'desktop.spaceUpdate': (p) => { if (!DETAIL.spaceEdit) return Promise.reject('This Cloud Relay does not support editing Spaces yet. Update the relay, then try again.'); for (const k of ['name', 'icon', 'color', 'description']) if (p[k] !== undefined) { DETAIL.space[k] = p[k]; const row = LIST.spaces.find((x) => x.id === p.spaceId); if (row) row[k] = p[k]; }
+        if (DETAIL.setupEdit) { if (p.pinnedBrief !== undefined) DETAIL.space.pinnedBrief = p.pinnedBrief; if (p.folders) DETAIL.space.blueprint.folders = p.folders; if (p.requiredKeys) DETAIL.space.blueprint.credentials = [DETAIL.space.blueprint.credentials[0], ...p.requiredKeys.map((k) => ({ key: k.key, scope: k.description, required: k.required }))]; }
+        return { ok: true, space: DETAIL.space }; },
+      'desktop.spaceCreateChannel': (p) => { const ch = { id: 'c-' + p.name, name: String(p.name).toLowerCase().replace(/[^a-z0-9_\u0e01-\u0e59]+/g, '-'), kind: p.kind || 'chat', category: 'TEXT CHANNELS', topic: p.topic || '', roomId: 'r-' + p.name }; DETAIL.channels.splice(DETAIL.channels.filter((c) => c.kind === 'chat').length, 0, ch); return { channel: ch }; },
+      'desktop.spaceFileDelete': (p) => { DETAIL.files = DETAIL.files.filter((f) => f.relPath !== p.relPath); return { ok: true, relPath: p.relPath, localCopy: 'removed' }; },
       'desktop.spaceLeave': (p) => { DETAIL.local = null; DETAIL.localChannels = []; SNAP.localSpaces = { spaces: [], channels: [], secretKeys: [] }; return { left: true, spaceId: p.spaceId, workspaceId: 'ws1', localWsPath: '${ws.path}' }; },
       'desktop.spaceDelete': (p) => (p.confirm !== DETAIL.space.name ? Promise.reject('Type the Space name to confirm.') : (LIST.spaces = LIST.spaces.filter((x) => x.id !== p.spaceId), { ok: true, id: p.spaceId, deleted: true })),
       'project.rename': (p) => { const w = SNAP.workspaces.find((x) => x.id === p.workspaceId); w.name = p.name; return w; },
@@ -430,7 +447,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'desktop.spaceSyncResources': () => (RES_MODE ? SYNC : { localWsPath: '${ws.path}', syncedCount: 2, files: [], unchanged: [], conflicts: [], skipped: [] }),
       'desktop.spaceSyncConflict': (p) => (RES_MODE === 'conflict-fail' ? Promise.reject('Relay unreachable (timed out after 10 s).') : CONFLICTS[p.relPath] ? { relPath: p.relPath, ...CONFLICTS[p.relPath] } : Promise.reject('This file is not on this device or in the Space.')),
       'desktop.spaceSyncResolve': (p) => (RES_MODE === 'resolve-fail' ? Promise.reject('Files must be inside docs/, rules/ or share-resources/.') : { relPath: p.relPath, keep: p.keep, file: { relPath: p.relPath, version: 7 } }),
-      'desktop.spaceFileSave': (p) => (RES_MODE === 'save-fail' ? Promise.reject('Files must be inside docs/, rules/ or share-resources/.') : { file: { relPath: p.relPath, version: 1 } }),
+      'desktop.spaceFileSave': (p) => { if (RES_MODE === 'save-fail') return Promise.reject('Files must be inside docs/, rules/ or share-resources/.'); if (SETUP_MODE) { const f = DETAIL.files.find((x) => x.relPath === p.relPath); if (f) f.content = p.content; else DETAIL.files.push({ relPath: p.relPath, content: p.content, version: 1 }); DETAIL.files.sort((a, b) => a.relPath.localeCompare(b.relPath)); } return { file: { relPath: p.relPath, version: 1 } }; },
       'desktop.spaceIssueCreate': (p) => { const issue = { id: 'i-new', number: 13, title: p.title, body: p.body, status: 'open', priority: p.priority, assignee: p.assignee, device: 'KJ-MBP', author: p.author, createdAt: Date.now(), updatedAt: Date.now() }; DETAIL.issues.unshift(issue); return { issue }; },
       'desktop.spaceIssueUpdate': (p) => { const i = DETAIL.issues.find((x) => x.id === p.issueId); if (i) Object.assign(i, p.status ? { status: p.status } : {}, p.priority ? { priority: p.priority } : {}); return { ok: true }; },
       'desktop.spaceChannelMembers': () => {
@@ -440,7 +457,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
         return MEMBERS;
       },
       'desktop.spaceChannelRemoveMember': (p) => (MEMBERS_MODE === 'remove-fail' ? Promise.reject('This agent is online on another device. Leave the channel from that device instead.') : { removed: true, sessionId: p.sessionId }),
-      'desktop.spaceDefaults': () => ({ defaultBase: ${JSON.stringify(longPaths ? (platform === 'windows' ? 'D:\\KJ\\Projects\\clients\\northwind-traders\\engineering\\shared-workspaces\\century' : '~/Library/Application Support/Century/workspaces/clients/northwind-traders/engineering/shared') : '~/Library/Application Support/Century/workspaces')}, platform: ${JSON.stringify(platform === 'windows' ? 'windows' : 'macos')} }),
+      'desktop.spaceDefaults': () => ({ deviceName: 'KJ-MBP', defaultBase: ${JSON.stringify(longPaths ? (platform === 'windows' ? 'D:\\KJ\\Projects\\clients\\northwind-traders\\engineering\\shared-workspaces\\century' : '~/Library/Application Support/Century/workspaces/clients/northwind-traders/engineering/shared') : '~/Library/Application Support/Century/workspaces')}, platform: ${JSON.stringify(platform === 'windows' ? 'windows' : 'macos')} }),
       // R11 setup step 3: four tools ready, gh missing.
       'desktop.spaceCheckTools': () => ({ tools: [{ name: 'git', ok: true, version: 'git version 2.47.1' }, { name: 'node', ok: true, version: 'v22.11.0' }, { name: 'cargo', ok: true, version: 'cargo 1.83.0' }, { name: 'wrangler', ok: true, version: 'wrangler 3.95.0' }, { name: 'gh', ok: false, version: 'Not found on PATH' }] }),
       'task.thread': (p) => THREADS[p?.taskId] || [],

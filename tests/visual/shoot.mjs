@@ -59,6 +59,9 @@ const views = [
   { name: "space-issues", kind: "space", view: space("c-issues") },
   { name: "space-resources", kind: "space", view: space("c-res") },
   ...[1, 2, 3, 4].map((n) => ({ name: `onboarding-${n}`, kind: "space", view: space("c-general"), steps: onboarding(n) })),
+  // Editable setup (setup-edit.js): every step EN / TH on a relay with the setup fields, and the
+  // states a user reaches (Markdown preview, new file, confirm, edit rows, the template picker).
+  ...setupViews(),
   // Keyboard focus states (focus is kept for these shots): a server pill, a channel item, a text input.
   // Since the R1 shell the rails stay visible at 840 px, so these shots cover every size.
   { name: "focus-server-pill", kind: "space", view: space("c-issues"), keepFocus: true, steps: [{ focus: ".server-pill.is-active" }] },
@@ -179,6 +182,30 @@ const views = [
     ].map(([name, view, steps, keepFocus, widths]) => ({ name, kind: view.view === "space" ? "space" : "local", view, steps, keepFocus: Boolean(keepFocus), ...(widths ? { widths } : {}) }));
   })(),
 ];
+
+function setupViews() {
+  const two = { kind: "space", setup: true, widths: [1360, 840], view: space("c-general") };
+  const at = (n, extra = []) => [...onboarding(n), ...extra];
+  const create = [{ click: '#server-rail [data-act="open-space-create"]' }, { wait: '#modal [data-act="se-tpl-pick"]' }];
+  return [
+    ...[1, 2, 3, 4].flatMap((n) => [
+      { name: `setup-edit-${n}`, ...two, steps: at(n) },
+      { name: `setup-edit-${n}-th`, ...two, lang: "th", steps: at(n) },
+    ]),
+    { name: "setup-edit-file-preview", ...two, steps: at(1, [{ click: '#modal [data-act="se-file-mode"][data-id="preview"]' }, { wait: "#modal .se-preview" }]) },
+    { name: "setup-edit-file-new", ...two, steps: at(1, [{ click: '#modal [data-act="se-file-new"]' }, { wait: '#modal [data-so-input="newFileName"]' }]) },
+    { name: "setup-edit-json", ...two, steps: at(1, [{ click: '#modal [data-act="so-preview-file"][data-id="share-resources/space-manifest.json"]' }, { wait: '#modal [data-se-file="share-resources/space-manifest.json"]' }]) },
+    { name: "setup-edit-folder-confirm", ...two, steps: at(1, [{ click: '#modal [data-act="se-folder-remove"][data-id="docs"]' }, { wait: "#modal .se-confirm" }]) },
+    { name: "setup-edit-folder-rename", ...two, steps: at(1, [{ click: '#modal [data-act="se-folder-rename"][data-id="design"]' }, { wait: '#modal [data-so-input="renameFolderTo"]' }]) },
+    { name: "setup-edit-channel-edit", ...two, steps: at(2, [{ click: '#modal [data-act="se-ch-edit"][data-id="c-dev"]' }, { wait: '#modal [data-so-input="editChannelName"]' }]) },
+    { name: "setup-edit-channel-confirm", ...two, steps: at(2, [{ click: '#modal [data-act="se-ch-delete"][data-id="c-dev"]' }, { wait: "#modal .se-confirm" }]) },
+    { name: "setup-edit-channel-confirm-th", ...two, lang: "th", steps: at(2, [{ click: '#modal [data-act="se-ch-delete"][data-id="c-dev"]' }, { wait: "#modal .se-confirm" }]) },
+    { name: "setup-edit-key-edit", ...two, steps: at(3, [{ click: '#modal [data-act="se-key-edit"][data-id="SENTRY_DSN"]' }, { wait: '#modal [data-so-input="editKeyName"]' }]) },
+    { name: "setup-create-template", ...two, steps: create },
+    { name: "setup-create-blank", ...two, steps: [...create, { click: '#modal [data-act="se-tpl-pick"][data-id="blank"]' }, { wait: '#modal [data-act="se-tpl-pick"][data-id="blank"][aria-checked="true"]' }] },
+    { name: "setup-create-template-th", ...two, lang: "th", steps: create },
+  ];
+}
 
 function adminViews() {
   const two = { widths: [1360, 840] };

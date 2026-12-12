@@ -16,6 +16,7 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
         "desktop.spaceJoinChannel" => join_space_channel(team, p),
         "desktop.spaceSyncResources" => sync_space_resources(team, p),
         "desktop.spaceFileSave" => save_space_file(team, p),
+        "desktop.spaceFileDelete" => delete_space_file(team, p),
         "desktop.spaceSyncConflict" => sync_conflict(team, p),
         "desktop.spaceSyncResolve" => sync_resolve(team, p),
         "desktop.spaceIssueCreate" => issue_create(team, p),
@@ -199,6 +200,56 @@ fn save_space_file(team: &Team, p: &Value) -> Result<Value, String> {
         }
     }
     Ok(saved)
+}
+
+pub(crate) const UPDATE_RELAY_FILE_DELETE: &str =
+    "This Cloud Relay can't delete Space files yet. Update the relay, then try again.";
+
+/// `desktop.spaceFileDelete {spaceId, relPath}`: the file leaves the Space (devices set up later
+/// never get it). This device's copy goes too unless it was changed here since the last sync;
+/// other devices keep theirs (a sync never deletes a file on a device).
+fn delete_space_file(team: &Team, p: &Value) -> Result<Value, String> {
+    let space_id = req_id(p, "spaceId")?;
+    let rel_path = p["relPath"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| is_syncable_rel_path(s))
+        .ok_or("Files must be inside docs/, rules/ or share-resources/.")?;
+    let mut res = team
+        .relay_api("DELETE", &format!("/v1/spaces/{space_id}/files"), Some(&json!({ "relPath": rel_path })))
+        .map_err(|err| {
+            if crate::space_channels::is_missing_route(&err) {
+                UPDATE_RELAY_FILE_DELETE.to_owned()
+            } else {
+                err
+            }
+        })?;
+    let local = team.store().team("space-local-get", &json!({"spaceId": space_id}))?;
+    res["localCopy"] = json!(match local["local"]["localWsPath"].as_str() {
+        Some(ws) => remove_synced_copy(Path::new(ws), rel_path)?,
+        None => "none",
+    });
+    Ok(res)
+}
+
+/// Removes this device's copy of a file deleted from the Space when it still holds what the
+/// last sync wrote: "removed", "kept" (changed here since; never thrown away) or "none".
+fn remove_synced_copy(root: &Path, rel: &str) -> Result<&'static str, String> {
+    if !is_syncable_rel_path(rel) {
+        return Err(format!("Blocked unsafe relative path: {rel}"));
+    }
+    ensure_no_symlink(root, rel)?;
+    let full = root.join(rel);
+    let Ok(bytes) = std::fs::read(&full) else { return Ok("none") };
+    let mut manifest = read_manifest(root);
+    let synced = manifest.get(rel).and_then(Value::as_str).is_some_and(|hash| same_text_hash(&bytes, hash));
+    if !synced {
+        return Ok("kept");
+    }
+    std::fs::remove_file(&full).map_err(|e| format!("Could not remove {}: {e}", full.display()))?;
+    manifest.remove(rel);
+    write_manifest(root, manifest)?;
+    Ok("removed")
 }
 
 fn issue_create(team: &Team, p: &Value) -> Result<Value, String> {
@@ -506,6 +557,16 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
     let mut joined_channels = Vec::new();
     let auto_brief = p["autoBrief"].as_bool().unwrap_or(true);
     let pinned_brief = space["pinnedBrief"].as_str().unwrap_or("");
+    // Editable setup: a Space may have no #general; the brief goes to the first channel joined.
+    let joining: Vec<&str> = detail["channels"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|ch| ch["kind"].as_str() == Some("chat") && ch["roomId"].as_str().is_some_and(|r| !r.is_empty()))
+        .filter(|ch| selected_ids.as_ref().is_none_or(|f| ch["id"].as_str().is_some_and(|id| f.contains(id))))
+        .filter_map(|ch| ch["name"].as_str())
+        .collect();
+    let brief_to = crate::space_setup::brief_channel(&joining).map(str::to_owned);
 
     for ch in detail["channels"].as_array().into_iter().flatten() {
         if ch["kind"].as_str() != Some("chat") {
@@ -555,7 +616,7 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
 
         enroll_channel(team, space_id, ch_id, room_id, &task_id, &session_id)?;
 
-        if auto_brief && !pinned_brief.is_empty() && ch_name == "general" {
+        if auto_brief && !pinned_brief.is_empty() && brief_to.as_deref() == Some(ch_name) {
             let thread = team
                 .store()
                 .apply("task.thread", json!({"taskId": task_id}))
@@ -1208,6 +1269,31 @@ mod tests {
         assert!(!tmp.path().join("escape.txt").exists());
         assert_eq!(report.written.len(), 3);
         assert_eq!(report.skipped, ["../escape.txt"]);
+    }
+
+    #[test]
+    fn a_file_deleted_from_the_space_leaves_this_device_unless_changed_here() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path().join("ws");
+        let files = vec![
+            json!({"relPath": "docs/OLD.md", "content": "# Old\n"}),
+            json!({"relPath": "rules/AGENTS.md", "content": "# Rules\n"}),
+        ];
+        scaffold_workspace(&ws, &all_folders(), &files).unwrap();
+        assert_eq!(remove_synced_copy(&ws, "docs/OLD.md").unwrap(), "removed");
+        assert!(!ws.join("docs/OLD.md").exists());
+        assert!(!read_manifest(&ws).contains_key("docs/OLD.md"));
+        // Changed here since the sync: kept, never thrown away.
+        std::fs::write(ws.join("rules/AGENTS.md"), "# Rules\nmine\n").unwrap();
+        assert_eq!(remove_synced_copy(&ws, "rules/AGENTS.md").unwrap(), "kept");
+        assert!(ws.join("rules/AGENTS.md").exists());
+        // The same text saved with CRLF still counts as the synced copy.
+        scaffold_workspace(&ws, &all_folders(), &[json!({"relPath": "docs/CRLF.md", "content": "a\nb\n"})]).unwrap();
+        std::fs::write(ws.join("docs/CRLF.md"), "a\r\nb\r\n").unwrap();
+        assert_eq!(remove_synced_copy(&ws, "docs/CRLF.md").unwrap(), "removed");
+        assert_eq!(remove_synced_copy(&ws, "docs/never.md").unwrap(), "none");
+        assert!(remove_synced_copy(&ws, "../escape.md").is_err());
+        assert!(remove_synced_copy(&ws, "repos/app/x.rs").is_err(), "repos/ is never touched");
     }
 
     fn all_folders() -> Vec<String> {

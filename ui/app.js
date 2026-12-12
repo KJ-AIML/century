@@ -47,7 +47,8 @@ import { installProjectAdmin } from "./project-admin.js";
 import { installPlaceMenu, closePlaceMenu, spaceMenuItems, projectMenuItems } from "./place-menu.js";
 import { installChannels } from "./channels.js";
 import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage, syncSummary, creatorAgents } from "./spaces.js";
-import { introActive, introAction, introKey, uniqueAgentName, namesAfterToolPick, summaryAgentName } from "./first-run.js";
+import { introActive, introAction, introKey, uniqueAgentName, namesAfterToolPick, summaryAgentName, autoAgentBase } from "./first-run.js";
+import { installSetupEdit, layoutOf, othersSetUp, templateChannels, templateDraft, reconcileTemplate } from "./setup-edit.js";
 import { installSpaceWork, isRulesFile, syncState } from "./space-work.js";
 import { installSpaceCards } from "./space-cards.js";
 import { setChatLang } from "./chat-th.js";
@@ -1044,15 +1045,18 @@ async function runSetupCheck(d) {
 }
 async function openSpaceOnboardDialog(spaceId) {
   if (!spaceId) return;
-  const [detail, defaults, toolsRes] = await Promise.all([
+  const [detail, defaults, toolsRes, templates] = await Promise.all([
     invoke("desktop.spaceDetail", { spaceId }),
     invoke("desktop.spaceDefaults"),
     invoke("desktop.spaceCheckTools"),
+    // Editable setup step 4: role and persona templates (Agent profiles).
+    invoke("agent.templates.list", {}).catch(() => []),
   ]);
   const sp = detail?.space || {};
   const chatChannels = (detail?.channels || []).filter((c) => c.kind === "chat");
   const locals = (state.data.sessions || []).filter((x) => x.mode !== "sample" && !x.roomPeer);
-  const autoName = uniqueAgentName(`${state.settings?.defaultProvider || "Codex"}-${sp.icon || "SP"}`, detail, state.data?.sessions);
+  // UX user 3: the default name says the tool and the device ("Codex-Mac"), not the Space icon.
+  const autoName = uniqueAgentName(autoAgentBase(state.settings?.defaultProvider || "Codex"), detail, state.data?.sessions);
   openDialog({
     type: "space-onboard",
     spaceId,
@@ -1075,6 +1079,16 @@ async function openSpaceOnboardDialog(spaceId) {
     secretToolKey: "",
     autoBrief: true,
     busy: false,
+    // Editable setup (setup-edit.js): the Space's layout, this device's keys and drafts.
+    deviceName: defaults?.deviceName || "",
+    othersSetUp: othersSetUp(detail, defaults?.deviceName || ""),
+    folderList: layoutOf(detail),
+    localKeys: Array.isArray(detail?.secretKeys) ? detail.secretKeys : [],
+    values: {},
+    fileDrafts: {},
+    fileMode: "edit",
+    templates: Array.isArray(templates) ? templates : [],
+    apTemplate: "", apRole: "", apPersona: "",
   });
 }
 // W3 perf: presence is the Rust sync engine's job (space_sync.rs heartbeats every set-up Space
@@ -2402,7 +2416,8 @@ async function act(button) {
       d.busy = true;
       paintDialog();
       try {
-        const folders = Object.entries(d.folders || { repos: true, docs: true, rules: true, "share-resources": true })
+        // Editable setup: the Space's starter layout (or this device's, on an older relay).
+        const folders = Array.isArray(d.folderList) ? d.folderList : Object.entries(d.folders || { repos: true, docs: true, rules: true, "share-resources": true })
           .filter(([, on]) => on !== false)
           .map(([k]) => k);
         const chatChannels = (d.detail?.channels || []).filter((c) => c.kind === "chat");
@@ -2411,6 +2426,8 @@ async function act(button) {
           .map((c) => c.id);
         const secrets = {};
         if ((d.secretToolKey || "").trim()) secrets.SPACE_TOOL_KEY = d.secretToolKey.trim();
+        // Key values typed in step 3 and not saved yet stay on this device, saved with the join.
+        for (const [k, v] of Object.entries(d.values || {})) if (String(v || "").trim()) secrets[k] = String(v).trim();
         const res = await invoke("desktop.spaceOnboard", {
           spaceId: d.spaceId,
           pathMode: d.pathMode || "default",
@@ -2422,12 +2439,19 @@ async function act(button) {
           secrets,
           agentMode: d.agentMode || "clean",
           provider: d.provider || "Codex",
-          agentName: (d.agentName || "").trim() || `${d.provider || "Codex"}-${d.detail?.space?.icon || "SP"}`,
+          agentName: (d.agentName || "").trim() || autoAgentBase(d.provider || "Codex"),
           existingSessionId: d.existingSessionId || "",
           autoBrief: d.autoBrief !== false,
         });
         if (res?.workspaceId) {
           await invoke("board.installSkill", { workspaceId: res.workspaceId }).catch(() => {});
+        }
+        // Step 4 role and persona (Agent profiles): saved on the new agent; a failure never
+        // undoes the join, it is shown and the profile can be set from the session page.
+        const role = String(d.apRole || "").trim(), persona = String(d.apPersona || "").trim();
+        if (res?.sessionId && (d.agentMode || "clean") !== "existing" && (role || persona || d.apTemplate)) {
+          await invoke("agent.profile.set", { sessionId: res.sessionId, role, persona, template: d.apTemplate || "",
+            ...(d.apInstructions ? { instructions: d.apInstructions } : {}) }).catch((err) => showError(err));
         }
         await refresh();
         await loadSpacesList({ force: true });
@@ -2753,12 +2777,19 @@ document.addEventListener("submit", (e) => {
         return;
       }
       if (mode === "space-create") {
+        // Editable setup: the template's chat channels (Dev team, Product, Blank), as edited.
+        const picked = templateChannels(state.spaceTemplate || templateDraft("dev"), state.settings?.language === "th");
+        if (picked.error) throw new Error(picked.error);
         const res = await invoke("desktop.spaceCreate", {
           name: data.name,
           wsFolderName: data.wsFolderName || "",
           // An empty description is left out so the relay's default Space description is used.
           ...(String(data.description || "").trim() ? { description: data.description } : {}),
+          ...(picked.channels ? { channels: picked.channels } : {}),
         });
+        // A relay from before templates made its default channels: bring them to the template.
+        if (picked.channels) await reconcileTemplate(invoke, res, picked.channels).catch((err) => showError(err));
+        state.spaceTemplate = null;
         closeModal();
         await loadSpacesList({ force: true });
         if (res?.space?.id) {
@@ -3256,6 +3287,14 @@ channelsUi = installChannels({
 if (Object.keys(state.members?.open || {}).length) state.inspectorOpen = false;
 // R5: board drag and drop (pointer events), keyboard move, Move to… menu and undo live in board.js.
 installSpaceWork();
+// Editable Space setup (setup-edit.js): add / edit / delete in the setup wizard and the
+// template picker of the create forms.
+installSetupEdit({
+  state, invoke, detailError, announce,
+  paint: () => paint(),
+  paintDialog: () => paintDialog(),
+  setDetail: (next) => { if (state.spaceDetail?.space?.id && state.spaceDetail.space.id === next?.space?.id) state.spaceDetail = next; },
+});
 // Agent profiles (agent-profile.js): role, persona, instructions, Tools & MCP per session.
 installAgentProfile({
   state, invoke, detailError,
