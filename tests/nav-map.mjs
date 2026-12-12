@@ -65,6 +65,12 @@ export const STARTS = [
   { name: "palette-results", opts: space("c-board"), steps: [click(".topbar .search-trigger"), wait("#modal[open] #search-box"), { type: "caption" }, wait("#results .pal-row")], regions: ["#results"] },
   // Agent profiles: the session card and the profile dialog (role, persona, Tools & MCP).
   { name: "agent-profile", opts: { ...local("overview"), profiles: true }, steps: [click('#nav [data-view="sessions"]'), wait("#page .ap-card"), click('#page .ap-card [data-act="ap-open"]'), wait('#modal[open] [data-dialog="ap-profile"] form')], regions: ['#modal [data-dialog="ap-profile"]'] },
+  // Editable Space setup (setup-edit.js): every control of the four wizard steps, and the
+  // template picker of Create a Space.
+  ...[1, 2, 3, 4].map((n) => ({ name: `setup-step-${n}`, opts: { ...space("c-general"), setup: true },
+    steps: [click('[data-act="open-space-onboard"]'), wait('#modal[open] [data-dialog="space-onboard"] .so-stepper'), ...(n > 1 ? [click(`#modal [data-act="so-step"][data-id="${n}"]`), wait(`#modal .so-step-pill.is-active[data-id="${n}"]`)] : [])],
+    regions: ['#modal [data-dialog="space-onboard"] .sw-main'] })),
+  { name: "space-create-template", opts: { ...space("c-general"), setup: true }, steps: [click('#server-rail [data-act="open-space-create"]'), wait('#modal[open] [data-act="se-tpl-pick"]')], regions: ["#modal .se-tplbox"] },
   // Agent requests: the request card's option buttons in #general (requests.js).
   { name: "request-card", opts: { ...space("c-general"), prompts: true }, steps: [wait('#thread .rq[data-request="p1"] [data-act="prompt-answer"]')], regions: ['#thread .rq'] },
   // Blind user 3 #2: an agent's chip in #general opens its profile in the Space; its buttons.
@@ -214,6 +220,10 @@ export const DESTINATIONS = [
   // row says Asked); the conversation's "New messages" button scrolls to the newest post in place.
   { when: (d) => d.act === "ask-device-add", expect: () => ({ exists: '#modal[open] [data-dialog="members"] .member-asked', stays: true }) },
   { when: (d) => d.act === "chat-jump", expect: () => ({ exists: "#sheet[open] .conv-head", stays: true }) },
+  // Editable setup: every wizard control edits in place (a confirm bar, an edit row, an error),
+  // so the wizard stays open; the template picker stays in Create a Space.
+  { when: (d) => d.act?.startsWith("se-tpl-"), expect: () => modal('[data-dialog="space-create"]') },
+  { when: (d) => d.act?.startsWith("se-") || ["so-step", "so-path-mode", "so-pick-base", "so-preview-file", "so-recheck-tools", "so-agent-mode", "so-provider"].includes(d.act), expect: () => modal('[data-dialog="space-onboard"]') },
   { when: (d) => d.act === "so-check-again", expect: () => ({ exists: '#modal[open] [data-dialog="space-onboard"][data-step="check"]', stays: true }) },
   { when: (d) => d.act === "so-check-done", expect: () => ({ screen: "desk", exists: "#sheet[open] .conv-head", notExists: "#modal[open]" }) },
   { when: (d) => !d.act && (d.taskMore || d.data?.taskOpen !== undefined), expect: () => ({ exists: ".ctx-menu, #sheet[open]" }) },

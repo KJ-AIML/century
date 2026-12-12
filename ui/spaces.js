@@ -3,6 +3,7 @@ import { L, channelTopic } from "./chat-th.js";
 import { sideRow, sideLabel, sideIconButton, withPresence, presenceOf } from "./sidebar.js";
 import { spaceBoard, boardSkeleton, boardError } from "./board.js";
 import { introActive, introPage, welcomePage, spaceSetup } from "./first-run.js";
+import { templatePicker } from "./setup-edit.js";
 import { spaceIssues, spaceResources, issueDialog, resolveDialog } from "./space-work.js";
 import { cardDialog } from "./space-cards.js";
 import { channelUnread, unreadRow, railMark } from "./unread.js";
@@ -383,7 +384,7 @@ export function renderSpaceDialog(s) {
               .join("")}
           </div>
         ` : ""}
-        <p class="form-hint">${esc(th ? "สร้าง Space ใหม่พร้อมห้อง #general, #dev-macos-win, #task-board, #issues, #share-resources และโฟลเดอร์ workspace เริ่มต้น" : "Create a new Space with #general, #dev-macos-win, #task-board, #issues, #share-resources and a starter workspace folder.")}</p>
+        <p class="form-hint">${esc(th ? "สร้าง Space ใหม่จากแม่แบบ แก้ห้องแชทได้ก่อนสร้าง แล้วตั้งค่าโฟลเดอร์ workspace ต่อ" : "Create a new Space from a template, edit its chat channels first, then set up its workspace folder.")}</p>
         <form class="form-grid" data-form="space-create">
           <label class="field"><span>${esc(th ? "ชื่อ Space" : "Space name")}</span>
             <input name="name" required autofocus autocomplete="off" placeholder="e.g. Century Jang" /></label>
@@ -391,6 +392,7 @@ export function renderSpaceDialog(s) {
             <input name="wsFolderName" autocomplete="off" placeholder="century-jang-ws" /></label>
           <label class="field"><span>${esc(th ? "คำอธิบาย / เป้าหมายของ Space" : "Description / Space goal")}</span>
             <textarea name="description" rows="2" placeholder="${esc(th ? "Space สำหรับพัฒนาและเทสต์ข้าม Mac ↔ Windows" : "Cross-OS coding & testing Space for Mac & Windows")}"></textarea></label>
+          ${templatePicker(s)}
           <div class="modal-foot">
             ${btn("Cancel", "close-modal", { cls: "button" })}
             <button type="submit" class="button primary">${esc(th ? "สร้าง Space & เริ่ม Onboarding" : "Create Space & Onboard")}</button>

@@ -8,8 +8,8 @@
     "deploy": "wrangler deploy",
     "cf-typegen": "wrangler types",
     "typecheck": "wrangler types && tsc --noEmit",
-    "test": "node test-members.mjs && node test-channels.mjs && node test-work.mjs && node test-changes.mjs && node test-spaces.mjs && node test-files.mjs && node test-e2e.mjs",
-    "test:unit": "node test-members.mjs && node test-channels.mjs && node test-work.mjs && node test-changes.mjs && node test-spaces.mjs && node test-files.mjs"
+    "test": "node test-members.mjs && node test-channels.mjs && node test-work.mjs && node test-changes.mjs && node test-spaces.mjs && node test-files.mjs && node test-setup.mjs && node test-e2e.mjs",
+    "test:unit": "node test-members.mjs && node test-channels.mjs && node test-work.mjs && node test-changes.mjs && node test-spaces.mjs && node test-files.mjs && node test-setup.mjs"
   },
   "devDependencies": {
     "typescript": "^5.8.2",

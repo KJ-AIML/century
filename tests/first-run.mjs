@@ -110,7 +110,7 @@ const detail = {
   files: [{ relPath: "docs/SETUP.md", content: "# Setup <x>" }, { relPath: "rules/AGENTS.md", content: "# Agents" }],
 };
 const data = { sessions: [{ id: "s1", name: "Old <one>", provider: "Claude", workspaceId: "w1", mode: "managed" }], workspaces: [{ id: "w1", name: "Other", path: "/elsewhere" }] };
-const dlg = (extra) => ({ type: "space-onboard", spaceId: "sp1", step: 1, detail, platform: "macos", defaultBase: "~/Library/Application Support/Century/workspaces", pathMode: "default", customBase: "", wsFolderName: "jang-ws", folders: { repos: true, docs: true, rules: false, "share-resources": true }, channelIds: { c1: true, c2: false }, previewFile: "docs/SETUP.md", tools: [{ name: "git", ok: true, version: "2.47" }, { name: "gh", ok: false, version: "Not found" }], agentMode: "clean", provider: "Claude", agentName: "Thor", existingSessionId: "s1", secretToolKey: "", autoBrief: true, busy: false, ...extra });
+const dlg = (extra) => ({ type: "space-onboard", spaceId: "sp1", step: 1, detail, platform: "macos", defaultBase: "~/Library/Application Support/Century/workspaces", pathMode: "default", customBase: "", wsFolderName: "jang-ws", folderList: ["repos", "docs", "share-resources"], channelIds: { c1: true, c2: false }, previewFile: "docs/SETUP.md", tools: [{ name: "git", ok: true, version: "2.47" }, { name: "gh", ok: false, version: "Not found" }], agentMode: "clean", provider: "Claude", agentName: "Thor", existingSessionId: "s1", secretToolKey: "", autoBrief: true, busy: false, ...extra });
 const render = (extra, lang) => renderSpaceDialog({ dialog: dlg(extra), data, settings: { language: lang || "en" } });
 const all = [];
 const w1 = render({ step: 1 }); all.push(w1);
@@ -123,8 +123,10 @@ assert.match(w1, /data-act="so-path-mode" data-id="custom"/);
 assert.match(w1, /data-so-input="wsFolderName" value="jang-ws"/);
 assert.match(w1, /data-act="so-pick-base"/, "Browse is always there");
 assert.match(w1, /Target:<\/span> <code>~\/Library\/Application Support\/Century\/workspaces\/jang-ws<\/code>/);
-for (const f of ["repos", "docs", "rules", "share-resources"]) assert.match(w1, new RegExp(`data-so-folder="${f}"`));
-assert.match(w1, /data-so-folder="rules"\s*\/>/, "unchecked folder stays unchecked");
+// Editable setup: the layout is a list to add to, rename and remove from (setup-edit.js).
+for (const f of ["repos", "docs", "share-resources"]) assert.match(w1, new RegExp(`data-act="se-folder-remove" data-id="${f}"`));
+assert.ok(!/data-id="rules"/.test(w1), "a folder taken out of the layout is not listed");
+assert.match(w1, /data-act="se-folder-add"/);
 assert.match(w1, /data-act="so-preview-file" data-id="docs\/SETUP.md"/);
 assert.match(w1, /# Setup &lt;x&gt;/);
 assert.match(w1, /data-act="close-modal">Cancel/);
@@ -142,7 +144,7 @@ assert.match(w3, /data-act="so-recheck-tools"/);
 assert.match(w3, /1 of 2 ready/);
 assert.match(w3, /sw-tool is-missing/);
 assert.match(w3, /CENTURY_RELAY_SECRET/);
-assert.match(w3, /type="password" data-so-input="secretToolKey"/);
+assert.match(w3, /Keys this Space needs/, "editable setup: the Space's keys");
 const w4 = render({ step: 4 }); all.push(w4);
 for (const p of ["Codex", "Claude", "Agy", "OpenCode", "Grok", "Pi"]) assert.match(w4, new RegExp(`data-act="so-provider" data-id="${p}"`));
 assert.match(w4, /role="radio" aria-checked="true" data-act="so-provider" data-id="Claude"/);

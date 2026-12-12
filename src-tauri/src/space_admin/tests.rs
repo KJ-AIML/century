@@ -127,6 +127,33 @@ fn update_on_an_old_relay_says_to_update_it() {
 }
 
 #[test]
+fn update_sends_the_space_wide_setup_and_names_an_old_relay() {
+    let dev = device();
+    let relay = Relay::new(|_, _, _: &Value| Ok(json!({"ok": true, "space": {"id": SP}})));
+    relay
+        .run(&dev, |cx| {
+            update(cx, &json!({"spaceId": SP, "pinnedBrief": " Post in #onboarding. ",
+                "requiredKeys": [{"key": "GH_TOKEN", "description": "PR bot", "value": "never-sent"}], "folders": ["docs", "rules", "share-resources"]}))
+        })
+        .unwrap();
+    let sent = &relay.calls()[0].2;
+    assert_eq!(sent["pinnedBrief"], "Post in #onboarding.");
+    assert_eq!(sent["requiredKeys"], json!([{"key": "GH_TOKEN", "description": "PR bot", "required": true}]));
+    assert_eq!(sent["folders"], json!(["docs", "rules", "share-resources"]));
+    assert!(!sent.to_string().contains("never-sent"), "a key value never reaches the relay");
+    assert!(relay.run(&dev, |cx| update(cx, &json!({"spaceId": SP, "requiredKeys": [{"key": "bad key"}]}))).is_err());
+    assert_eq!(relay.calls().len(), 1, "a bad key name never reaches the relay");
+    // A relay from before editable setup: "Send a Space field ..." (it saw no field it knows).
+    for old in ["Send a Space field to change: name, icon, color, description or settings.", "Not found.", "Send the Space settings to change."] {
+        let relay = Relay::new(move |_, _, _: &Value| Err(old.to_owned()));
+        assert_eq!(
+            relay.run(&dev, |cx| update(cx, &json!({"spaceId": SP, "pinnedBrief": "x"}))).unwrap_err(),
+            crate::space_setup::UPDATE_RELAY_SETUP
+        );
+    }
+}
+
+#[test]
 fn leave_tells_the_relay_then_forgets_the_space_here_and_keeps_the_project() {
     let dev = device();
     let device_id = dev.store.team("space-device-info", &json!({})).unwrap()["deviceId"].clone();

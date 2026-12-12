@@ -1,7 +1,8 @@
 //! Managing a whole Space from the desktop (Space settings):
 //!
-//! - `desktop.spaceUpdate {spaceId, name?, icon?, color?, description?}`: `PATCH /v1/spaces/:id`
-//!   with only the fields given; a new name is also kept for this device's Space row.
+//! - `desktop.spaceUpdate {spaceId, name?, icon?, color?, description?, pinnedBrief?,
+//!   requiredKeys?, folders?}`: `PATCH /v1/spaces/:id` with only the fields given; a new name is
+//!   also kept for this device's Space row. The last three are the Space-wide setup (space_setup.rs).
 //! - `desktop.spaceLeave {spaceId}`: this device only. Its agents leave the Space's channel
 //!   rooms (best effort: the relay may be unreachable or the Space deleted), then the Space's
 //!   channel bindings, secrets and row are removed here. The Local project and every file stay.
@@ -64,6 +65,8 @@ fn update_body(p: &Value) -> Result<Value, String> {
             Some(_) => return Err(format!("{key} must be text.")),
         }
     }
+    // Editable setup: the brief, the required keys and the starter folders (space_setup.rs).
+    crate::space_setup::add_fields(p, &mut body)?;
     if body.is_empty() {
         return Err("Choose what to change in this Space.".into());
     }
@@ -76,8 +79,12 @@ fn update_body(p: &Value) -> Result<Value, String> {
 pub(crate) fn update(cx: &Ctx, p: &Value) -> Result<Value, String> {
     let space = space_id(p)?;
     let body = update_body(p)?;
+    let setup = crate::space_setup::has_setup(&body);
     let res = (cx.relay)("PATCH", &format!("/v1/spaces/{space}"), Some(&body)).map_err(|err| {
-        if crate::space_channels::is_missing_route(&err) || err.trim() == SETTINGS_ONLY {
+        let old_relay = crate::space_channels::is_missing_route(&err) || err.trim() == SETTINGS_ONLY;
+        if setup && (old_relay || err.starts_with(crate::space_setup::NO_SPACE_FIELD)) {
+            crate::space_setup::UPDATE_RELAY_SETUP.to_owned()
+        } else if old_relay {
             UPDATE_RELAY_EDIT.to_owned()
         } else {
             err
