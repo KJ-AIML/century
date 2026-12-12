@@ -18,8 +18,12 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
-/// `dataUrl` (inline preview) only for images up to this size.
-const DATA_URL_LIMIT: u64 = 8 * 1024 * 1024;
+/// `dataUrl` (inline preview) for images up to the full file cap: the window has no asset
+/// protocol, so a large image can only show this way.
+const DATA_URL_LIMIT: u64 = MAX_FILE_BYTES;
+/// `text` (a preview) for text-like files up to this size.
+const TEXT_PREVIEW_LIMIT: u64 = 200 * 1024;
+const TEXT_MIMES: &[&str] = &["text/plain", "text/markdown", "text/csv", "application/json"];
 
 fn cache_root(team: &Team) -> PathBuf {
     team.db_path()
@@ -239,7 +243,8 @@ fn described(row: &Value, path: &Path) -> Value {
     out
 }
 
-/// `attachment.get { taskId, id, dataUrl? }` -> `{ id, kind, name, mime, size, w?, h?, path, dataUrl? }`.
+/// `attachment.get { taskId, id, dataUrl? }` -> `{ id, kind, name, mime, size, w?, h?, path,
+/// dataUrl? (images, when asked), text? (text, Markdown, CSV and JSON up to 200 KB, UTF-8 lossy) }`.
 pub(crate) fn get(team: &Team, p: &Value) -> Result<Value, String> {
     let task = p["taskId"].as_str().filter(|s| !s.is_empty()).ok_or("Missing taskId.")?;
     let id = p["id"].as_str().ok_or("Missing id.")?;
@@ -249,6 +254,10 @@ pub(crate) fn get(team: &Team, p: &Value) -> Result<Value, String> {
     if p["dataUrl"] == true && is_image(mime) && row["size"].as_u64().is_some_and(|n| n <= DATA_URL_LIMIT) {
         let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
         out["dataUrl"] = json!(format!("data:{mime};base64,{}", STANDARD.encode(bytes)));
+    }
+    if TEXT_MIMES.contains(&mime) && row["size"].as_u64().is_some_and(|n| n <= TEXT_PREVIEW_LIMIT) {
+        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+        out["text"] = json!(String::from_utf8_lossy(&bytes));
     }
     Ok(out)
 }
@@ -429,6 +438,16 @@ mod tests {
             assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         }
         assert!(got["dataUrl"].as_str().unwrap().starts_with("data:image/png;base64,iVBORw0KGgo"));
+        assert!(got.get("text").is_none());
+        // A large image (20 MB) still comes as a dataUrl, only when asked.
+        let mut big = png();
+        big.resize(20 * 1024 * 1024, 0);
+        let big_src = dir.path().join("big.png");
+        std::fs::write(&big_src, &big).unwrap();
+        let big = add(&team, &json!({"taskId": task, "path": big_src})).unwrap();
+        let shown = get(&team, &json!({"taskId": task, "id": big["id"], "dataUrl": true})).unwrap();
+        assert!(shown["dataUrl"].as_str().unwrap().len() > 20 * 1024 * 1024);
+        assert!(get(&team, &json!({"taskId": task, "id": big["id"]})).unwrap().get("dataUrl").is_none());
         // Headless open / reveal return the cached path without launching anything.
         let opened = open_or_reveal(&team, &json!({"taskId": task, "id": id}), false, false).unwrap();
         assert_eq!(opened["path"], got["path"]);
@@ -451,6 +470,18 @@ mod tests {
         let note = add(&team, &json!({"taskId": task, "path": md})).unwrap();
         assert_eq!((note["kind"].as_str(), note["mime"].as_str()), (Some("file"), Some("text/markdown")));
         assert!(note.get("w").is_none());
+        // Text-like files come with a preview (UTF-8, lossy); never a dataUrl.
+        let preview = get(&team, &json!({"taskId": task, "id": note["id"], "dataUrl": true})).unwrap();
+        assert_eq!(preview["text"], "# Notes\n");
+        assert!(preview.get("dataUrl").is_none());
+        let csv = dir.path().join("t.csv");
+        std::fs::write(&csv, b"a,\xff\n").unwrap();
+        let csv = add(&team, &json!({"taskId": task, "path": csv})).unwrap();
+        assert_eq!(get(&team, &json!({"taskId": task, "id": csv["id"]})).unwrap()["text"], "a,\u{fffd}\n");
+        let long = dir.path().join("long.txt");
+        std::fs::write(&long, "x".repeat(200 * 1024 + 1)).unwrap();
+        let long = add(&team, &json!({"taskId": task, "path": long})).unwrap();
+        assert!(get(&team, &json!({"taskId": task, "id": long["id"]})).unwrap().get("text").is_none(), "over 200 KB: no preview");
         // SVG and HTML are never images or pages: bytes, cached as .bin.
         let svg = dir.path().join("logo.svg");
         std::fs::write(&svg, "<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>").unwrap();
@@ -459,6 +490,7 @@ mod tests {
         let cached = get(&team, &json!({"taskId": task, "id": logo["id"]})).unwrap();
         assert!(cached["path"].as_str().unwrap().ends_with(".bin"));
         assert!(cached.get("dataUrl").is_none());
+        assert!(cached.get("text").is_none(), "octet-stream never previews as text");
         // A name with a path loses it; the cache path comes from the ID only.
         let evil = add(&team, &json!({"taskId": task, "dataBase64": STANDARD.encode(b"hello"), "name": "../../../etc/passwd.txt"})).unwrap();
         assert_eq!(evil["name"], "passwd.txt");
