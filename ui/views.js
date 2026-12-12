@@ -26,6 +26,7 @@ import {
   stageTone,
 } from "./visuals.js";
 import { L, LF, chatTh, channelTopic } from "./chat-th.js";
+import { attachmentsHtml } from "./chat-images.js";
 import { spaceBrief } from "./space-admin.js";
 import { home } from "./home.js";
 import { needsView } from "./needs.js";
@@ -601,10 +602,10 @@ function taskComposer(s, task, roster) {
   const live = spaceChannelOf(s, task);
   const place = live?.space ? "#" + live.name + " · " + live.space : String(task.title || "");
   return `<form class="composer card-composer" data-form="message" data-task="${esc(task.id)}" data-reply="${esc(question?.id)}">
-    ${replyBar}${question ? "" : `<div class="composer-target sr-only" aria-hidden="true"><span>Posting to</span><strong>${esc(task.title)}</strong></div>`}<label class="sr-only" for="message">${question ? "Reply to question" : esc(LF.postTo(place, Boolean(live)))}</label>
+    ${replyBar}<div class="ci-tray" data-ci-tray="${esc(task.id)}" hidden></div>${question ? "" : `<div class="composer-target sr-only" aria-hidden="true"><span>Posting to</span><strong>${esc(task.title)}</strong></div>`}<label class="sr-only" for="message">${question ? "Reply to question" : esc(LF.postTo(place, Boolean(live)))}</label>
     <textarea id="message" name="body" rows="2" required maxlength="12000" data-draft="${esc(key)}"
       placeholder="${question ? L("Write a reply…") : esc(LF.messageTo(place))}"></textarea>
-    <div class="compose-foot">${btn("","desk-files",{cls:"compose-attach",glyph:"link",title:L("Attach a file or insert a reference")})}<span class="conv-vr" aria-hidden="true"></span>${address}
+    <div class="compose-foot"><button type="button" class="compose-attach" data-act="ci-attach" data-task="${esc(task.id)}" title="${esc(L("Attach images or files"))}" aria-label="${esc(L("Attach images or files"))}">${icon("clip")}</button>${btn("","desk-files",{cls:"compose-attach",glyph:"link",title:L("Attach a file or insert a reference")})}<span class="conv-vr" aria-hidden="true"></span>${address}
       ${btn(modelLabel(s,task.id),"model-picker",{cls:"compose-model",glyph:"terminal",title:"Choose a session, model and reasoning effort",tail:"down"})}
       ${btn("","composer-voice",{cls:"compose-attach",glyph:"mic",title:"Start voice dictation (Win+H on Windows, Fn×2 on macOS)"})}
       ${direct&&!question?'<label class="composer-delivery conv-select"><span class="sr-only">Delivery</span><select name="delivery" data-draft="delivery-'+esc(task.id)+'"><option value="board">'+L("Board post")+'</option><option value="direct">'+L("Agent turn")+'</option></select>'+chevron+'</label>':""}
@@ -1039,7 +1040,7 @@ export function threadRows(s, t) {
       <div class="chat-main">
         ${quote}<div class="message-meta chat-head"${continued ? " hidden" : ""}><strong>${esc(message.author)}</strong>${from ? `<span class="chat-app">${esc(from.provider)}</span>` : message.sessionId ? '<span class="chat-app is-deleted" title="This session was deleted">' + esc(L("Deleted")) + '</span>' : ""}${from?.roomPeer ? `<span class="chat-device" title="${esc(roomDeviceLabel(from.roomPeer))}">${esc(from.roomPeer.device)}</span>` : ""}
           <time title="${esc(stamp)}">${esc(time(message.createdAt))}</time>${plain || (message.kind === "question" && !asksQuestion(message)) ? "" : outcomeBadge(message.kind)}${directed ? `<span class="to-name">${icon("arrow",12)}${esc(audience)}</span>` : ""}</div>
-        ${pinnedLine(s, message)}${rendered.html}${editedMark(s, message)}${message.deleted || request ? "" : fileChips(message, body)}${handoffRecord(message)}${message.id === lastOwnerPost ? deliveryLine(s, t, message) : ""}
+        ${pinnedLine(s, message)}${rendered.html}${attachmentsHtml(message, t.id)}${editedMark(s, message)}${message.deleted || request ? "" : fileChips(message, body)}${handoffRecord(message)}${message.id === lastOwnerPost ? deliveryLine(s, t, message) : ""}
         ${actions ? `<div class="thread-actions">${actions}</div>` : ""}
       </div>
       <div class="chat-tools" role="toolbar" aria-label="Message actions">${body && !message.deleted ? btn("", "read-post", {id:message.id, cls:"icon-button read-message", glyph:"open", title:L("Read message"), attrs:'aria-label="'+L("Read message")+'"'}) : ""}${messageTools(s, message)}</div></article>`;

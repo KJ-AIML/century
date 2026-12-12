@@ -98,3 +98,21 @@ console.log("conversation ok");
   assert.doesNotMatch(threadRows(base({thread: one}), card), /thread-earlier/);
 }
 console.log("thread window: ok");
+
+// Chat attachments (ui/chat-images.js) render under the text, and under an agent's request card.
+{
+  const shot = {id: "img1", kind: "image", name: "rail <1040>.png", mime: "image/png", size: 2048, w: 800, h: 500};
+  const pdf = {id: "f1", kind: "file", name: "report.pdf", mime: "application/pdf", size: 4096};
+  const ask = 'Allow running tests?\ncentury-request:' + JSON.stringify({v: 1, id: "rq-1", agent: "Molt", kind: "choice", title: "Allow running tests?", detail: "", options: [{id: "0", label: "Yes"}, {id: "1", label: "No"}], questions: [], text: false});
+  const rows = threadRows(base({thread: [
+    {id: "p1", taskId: "t", author: "You", sessionId: null, kind: "note", body: "", createdAt: at, attachments: [shot, pdf]},
+    {id: "p2", taskId: "t", author: "Molt", sessionId: "m", kind: "question", body: ask, createdAt: at + 1000, attachments: [shot]},
+  ]}), card);
+  const p1 = rows.slice(rows.indexOf('data-message="p1"'), rows.indexOf('data-message="p2"'));
+  assert.match(p1, /class="ci-grid" data-layout="one"/, "an image-only post shows its image");
+  assert.match(p1, /alt="rail &lt;1040&gt;.png"/);
+  assert.match(p1, /data-act="ci-file-open" data-task="t" data-id="f1"/);
+  const p2 = rows.slice(rows.indexOf('data-message="p2"'));
+  assert.match(p2, /class="rq-head"/, "p2 renders as a request card");
+  assert.match(p2, /data-act="ci-view" data-task="t" data-message="p2"/, "a request card keeps its attachments");
+}

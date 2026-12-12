@@ -58,6 +58,7 @@ import { installTaskMenu } from "./task-menu.js";
 import { paletteDialog, paletteItems, scopesHtml, resultsHtml, loadRecent, saveRecent, clearRecent, nextScope, includeSample } from "./search-palette.js";
 import { THREAD_PAGE, threadPage, windowFor } from "./thread-window.js";
 import { createChatFollow } from "./chat-follow.js";
+import { installChatImages } from "./chat-images.js";
 import { installRequests } from "./requests.js";
 
 const $ = (id) => document.getElementById(id);
@@ -425,6 +426,7 @@ function restoreAttentionMotion() {
     animation.currentTime = now - attentionSince;
 }
 let membersUi = null;
+let chatImages = null;
 let notifier = null;
 let channelsUi = null;
 function paint() {
@@ -3196,8 +3198,10 @@ document.addEventListener("submit", (e) => {
       }
       if (mode === "message") {
         const taskId = form.dataset.task, replyTo = form.dataset.reply;
-        const p = messageSubmission(fields, taskId, replyTo);
+        const files = chatImages.forPost(taskId);
+        const p = messageSubmission(fields, taskId, replyTo, files);
         if(!replyTo && data.delivery==="direct"){
+          if(files.length)throw new Error(tr("Files go out as a board post. Set Delivery to Board post.", "ไฟล์ส่งเป็นโพสต์บนบอร์ด เปลี่ยนการส่งเป็น โพสต์บนบอร์ด"));
           const chosen=state.composeTargets.get(taskId),person=state.data.sessions.find(v=>v.id===chosen?.id);
           if(!person||person.id!==data.recipientId||person.mode!=="managed")throw new Error("Select the managed recipient for this turn.");
           await invoke("session.send",{sessionId:person.id,runId:person.runId,taskId,text:p.body});
@@ -3210,6 +3214,7 @@ document.addEventListener("submit", (e) => {
         const mentioned = !replyTo && p.kind === "note" && mentionedSessions(p.body, wsSessions).length > 0;
         if (mentioned) p.kind = "question";
         await invoke("message.post", p);
+        if (files.length) chatImages.posted(taskId);
         const key = draftKey(taskId, replyTo);
         clearSubmitted(key, p.body);
         if (state.mentionAddressed?.delete(taskId)) {
@@ -3269,6 +3274,7 @@ installNeeds({ state, paint: () => paint() });
 // Agent requests: answer buttons on request cards (thread and Needs you).
 installRequests({ state, invoke, refresh: () => refresh(), announce });
 // R7: Members drawer in the shell's right slot for joined Space #channels.
+chatImages = installChatImages({ state, invoke, announce, showError });
 membersUi = installMembers({ state, paint: () => paint(), invoke, patch, openDialog, closeModal, announce, syncWatch, onMention: addressMention });
 // W2: channel settings, message edit / delete / pin, links and jumps (channels.js).
 channelsUi = installChannels({

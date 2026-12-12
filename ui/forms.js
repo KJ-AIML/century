@@ -22,11 +22,14 @@ export function newProjectSubmission(fields) {
   return {name, ...(path ? {path} : {}), ...(stages.length ? {stages} : {})};
 }
 
-export function messageSubmission(fields, taskId, replyTo) {
+// `attachments` (chat-images.js): a post may be files only, so the text is optional with files.
+export function messageSubmission(fields, taskId, replyTo, attachments = []) {
   const body = String(fields.get("body") || "");
-  if (!body.trim()) throw new Error("Write a message before posting.");
-  if (replyTo) return { taskId, body, replyTo };
+  const files = Array.isArray(attachments) ? attachments.filter((a) => a && a.id) : [];
+  if (!body.trim() && !files.length) throw new Error("Write a message before posting.");
+  const extra = files.length ? { attachments: files } : {};
+  if (replyTo) return { taskId, body, replyTo, ...extra };
   const kind = String(fields.get("kind") || "note");
   const recipientId = fields.get("recipientId");
-  return { taskId, kind, body, ...(recipientId ? { recipientId: String(recipientId) } : {}) };
+  return { taskId, kind, body, ...(recipientId ? { recipientId: String(recipientId) } : {}), ...extra };
 }
