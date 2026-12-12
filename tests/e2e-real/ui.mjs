@@ -356,7 +356,9 @@ export async function uiFlows({ relay, A, B, work }) {
     for (const f of ["docs/SETUP.md", "rules/AGENTS.md", ".claude/skills/century-board/SKILL.md", ".agents/skills/century-board/SKILL.md"]) {
       assert.ok(readFileSync(join(ws, f), "utf8").length > 0, f);
     }
-    assert.equal(detail.localChannels.length, 2, "both chat channels joined");
+    // Editable setup: the create form starts from the Dev team template (#general #dev #reviews).
+    assert.deepEqual(detail.channels.filter((c) => c.kind === "chat").map((c) => c.name), ["general", "dev", "reviews"]);
+    assert.equal(detail.localChannels.length, 3, "every chat channel joined");
     const agent = (await A.invoke("snapshot")).sessions.find((x) => x.workspaceId === detail.local.workspaceId && !x.roomPeer);
     assert.equal(agent?.provider, "Claude");
     assert.equal(agent?.mode, "linked");
