@@ -8,6 +8,7 @@
 // with a note.
 import { esc, icon, avatar, ago, sessionSignal, statusWords, withHeartbeat } from "./visuals.js";
 import { readMuted, isChannelMuted, toggleMuted } from "./channels.js";
+import { routerSection } from "./turns.js";
 import { agentProfileFacts, agentProfileButton, roleBadge, roleOf } from "./agent-profile.js";
 
 let TH = false;
@@ -282,6 +283,12 @@ export function spaceSettingsPage(s, detail) {
       <div class="sa-foot"><button type="button" class="button" data-act="aw-space-settings" data-id="${esc(sp.id)}">${icon("flag", 14)}${T("When an issue is done…", "เมื่อ Issue เสร็จ…")}</button></div>
     </section>`;
 
+  // Turn-taking: the optional AI routing assistant (ui/turns.js, src-tauri/src/turn_router.rs).
+  const routing = `<section class="space-panel sx-panel sa-section" id="sa-routing" aria-labelledby="sa-routing-h">
+      <h2 id="sa-routing-h">${T("Who answers in channels", "ใครตอบในห้อง")}</h2>
+      <p class="sx-note">${T("Each chat channel picks who answers a post that names no one (Channel settings, Who answers). Routed channels use the agents' roles; this optional assistant helps when the roles do not decide.", "แต่ละห้องแชทเลือกได้ว่าใครตอบโพสต์ที่ไม่ได้ระบุชื่อ (ตั้งค่าห้อง ใครตอบ) ห้องแบบส่งให้คนที่เหมาะใช้บทบาทของเอเจนต์ ผู้ช่วยนี้ช่วยเมื่อบทบาทตัดสินไม่ได้")}</p>
+      ${routerSection(s, s.turnRouter?.[sp.id], secretRows(s, detail).map((k) => k.keyName))}
+    </section>`;
   const device = `<section class="space-panel sx-panel sa-section" id="sa-device" aria-labelledby="sa-device-h">
       <h2 id="sa-device-h">${T("This device", "เครื่องนี้")}</h2>
       ${local?.localWsPath ? `<p class="sa-path">${icon("folder", 14)}<span class="mono" title="${esc(local.localWsPath)}">${esc(local.localWsPath)}</span></p>` : `<p class="sx-note">${T("Not set up on this device.", "ยังไม่ได้ตั้งค่าบนเครื่องนี้")}</p>`}
@@ -307,11 +314,11 @@ export function spaceSettingsPage(s, detail) {
     </section>`;
 
   const nav = [["sa-overview", T("Overview", "ภาพรวม")], ["sa-members", T("Members", "สมาชิก")], ["sa-channels", T("Channels", "ห้อง")],
-    ["sa-notify", T("Notifications", "การแจ้งเตือน")], ["sa-work", T("Issues", "Issue")], ["sa-device", T("This device", "เครื่องนี้")], ["sa-danger", T("Leave or delete", "ออกหรือลบ")]]
+    ["sa-notify", T("Notifications", "การแจ้งเตือน")], ["sa-work", T("Issues", "Issue")], ["sa-routing", T("Who answers", "ใครตอบ")], ["sa-device", T("This device", "เครื่องนี้")], ["sa-danger", T("Leave or delete", "ออกหรือลบ")]]
     .map(([id, label]) => `<a class="sa-nav-item" href="#${id}" data-act="sa-jump" data-id="${id}">${esc(label)}</a>`).join("");
   return `<div class="sx sx-settings" data-section="settings">${head("settings", T("Space settings", "ตั้งค่า Space"), sp.name)}
     <div class="sx-scroll sa-layout"><nav class="sa-nav" aria-label="${esc(T("Space settings sections", "หมวดการตั้งค่า Space"))}">${nav}</nav>
-      <div class="sa-sections">${overview}${members}${channels}${notifications}${work}${device}${danger}</div></div></div>`;
+      <div class="sa-sections">${overview}${members}${channels}${notifications}${work}${routing}${device}${danger}</div></div></div>`;
 }
 
 // ---------------------------------------------------------------- dialogs
@@ -448,6 +455,9 @@ export function installSpaceAdmin(app) {
     } catch (err) {
       state.secrets[spaceId] = { error: app.detailError(err) };
     }
+    try {
+      state.turnRouter = { ...(state.turnRouter || {}), [spaceId]: await app.invoke("turn.router.get", { spaceId }) };
+    } catch { /* an older backend: the section shows its defaults */ }
     if (state.activeSpaceId === spaceId) app.paint();
   }
 
@@ -570,6 +580,14 @@ export function installSpaceAdmin(app) {
         state.secretEdit = null;
         await loadSecrets(spaceId);
         app.announce(t(`Saved ${keyName} on this device.`, `บันทึก ${keyName} ในเครื่องนี้แล้ว`));
+      } else if (mode === "sa-turn-router") {
+        const spaceId = spaceNow()?.id || state.activeSpaceId;
+        const threshold = Number(data.threshold);
+        const res = await app.invoke("turn.router.set", { spaceId, enabled: data.enabled === "on", secretKey: String(data.secretKey || ""),
+          model: String(data.model || "").trim(), threshold: Number.isFinite(threshold) ? threshold : 0.7 });
+        state.turnRouter = { ...(state.turnRouter || {}), [spaceId]: res };
+        app.paint();
+        app.announce(res?.enabled ? t("Routing assistant on for this device.", "เปิดผู้ช่วยจัดเส้นทางบนเครื่องนี้แล้ว") : t("Routing assistant off.", "ปิดผู้ช่วยจัดเส้นทางแล้ว"));
       } else if (mode === "sa-space-save") {
         const spaceId = form.dataset.space;
         const sp = spaceNow();

@@ -320,6 +320,9 @@ fn open_ask(db: &Connection, p: &Value, session: &Value, run: &str) -> Result<Va
     if let Some(m) = &trigger {
         tagged["re"] = json!(m);
     }
+    // One open question per thread (store/turns.rs): another agent's open card takes this one
+    // as an extra section; the same agent asking again is refused.
+    super::turns::one_question(db, &task, trigger.as_deref(), id_s, &mut tagged)?;
     let id = new_id();
     let t = now();
     let body = prompts::request_body(session["name"].as_str().unwrap_or("Agent"), &id, &tagged);

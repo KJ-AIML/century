@@ -1,0 +1,64 @@
+/* Turn-taking in channels (turns.js): the "Who should take this?" chip, the thread owner and
+   "handling" line, the hop-limit notice, folded replies, Who answers settings. Tokens only. */
+.turn-chip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 2px; }
+.turn-chip-q { color: var(--fg-muted); font-size: var(--text-12); margin-right: 2px; }
+.turn-chip-btn {
+  min-height: 26px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-full);
+  background: var(--bg-surface); color: var(--fg-default); font-size: var(--text-12); cursor: pointer;
+}
+.turn-chip-btn:hover { background: var(--bg-hover); }
+.turn-chip-btn:focus-visible, .turn-owner-menu summary:focus-visible, .turn-owner-list button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.turn-chip-btn:disabled { opacity: .55; cursor: default; }
+
+.turn-line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 4px 0 0; font-size: var(--text-12); color: var(--fg-muted); }
+.turn-owner, .turn-owner-menu summary { display: inline-flex; align-items: center; gap: 4px; }
+.turn-owner-menu { position: relative; }
+.turn-owner-menu summary { list-style: none; cursor: pointer; padding: 1px 6px; margin-left: -6px; border-radius: var(--radius-6); }
+.turn-owner-menu summary::-webkit-details-marker { display: none; }
+.turn-owner-menu summary:hover { background: var(--bg-hover); color: var(--fg-default); }
+.turn-owner-list {
+  position: absolute; z-index: 5; top: calc(100% + 4px); left: -6px; display: grid; min-width: 160px; padding: 4px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-8); background: var(--bg-raised); box-shadow: var(--shadow-1);
+}
+.turn-owner-list button {
+  padding: 5px 8px; border: 0; border-radius: var(--radius-6); background: none; color: var(--fg-default);
+  font-size: var(--text-13); text-align: left; cursor: pointer;
+}
+.turn-owner-list button:hover { background: var(--bg-hover); }
+.turn-handling { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-default); }
+.turn-handling i { width: 6px; height: 6px; border-radius: 50%; background: var(--info); flex: none; }
+.turn-notice { display: flex; align-items: flex-start; gap: 6px; margin: 4px 0 0; color: var(--fg-muted); font-size: var(--text-12); }
+.turn-notice svg { flex: none; margin-top: 2px; }
+
+.turn-held { margin: 2px 0; }
+.turn-held > summary {
+  display: flex; align-items: center; gap: 6px; padding: 2px 0 2px 52px; cursor: pointer; list-style: none;
+  color: var(--fg-muted); font-size: var(--text-12);
+}
+.turn-held > summary::-webkit-details-marker { display: none; }
+.turn-held > summary:hover { color: var(--fg-default); }
+.turn-held[open] > summary { color: var(--fg-default); }
+
+.rq-merged { padding-top: 8px; border-top: 1px solid var(--border-subtle); }
+.rq-merged > .rq { margin: 0; border-style: dashed; box-shadow: none; }
+
+.chan-turns { display: grid; gap: 8px; margin: 14px 0 4px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+.chan-turns h3 { margin: 0; font-size: var(--text-13); font-weight: 600; color: var(--fg-default); }
+.turn-modes { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; }
+.turn-modes legend { margin-bottom: 6px; color: var(--fg-muted); font-size: var(--text-12); }
+.turn-mode {
+  display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-8); cursor: pointer;
+}
+.turn-mode.is-on { border-color: var(--info); background: var(--bg-raised); }
+.turn-mode input, .turn-router-toggle input { flex: none; width: auto; min-width: 0; height: auto; margin: 3px 0 0; padding: 0; box-shadow: none; }
+.turn-mode span { display: grid; gap: 2px; min-width: 0; }
+.turn-mode strong { font-size: var(--text-13); font-weight: 600; }
+.turn-mode small { color: var(--fg-muted); font-size: var(--text-12); overflow-wrap: anywhere; }
+.turn-pipeline { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.turn-step { display: grid; gap: 4px; font-size: var(--text-12); color: var(--fg-muted); }
+.turn-step select { min-width: 0; }
+.turn-hops input { max-width: 96px; }
+.turn-router-toggle { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+.turn-router-toggle span { display: grid; gap: 2px; }
+.turn-router-toggle small { color: var(--fg-muted); font-size: var(--text-12); }

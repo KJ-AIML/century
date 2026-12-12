@@ -24,6 +24,7 @@ import { agentProfileFlows } from "./agent-profile-flows.mjs";
 import { autostartFlows } from "./autostart-flows.mjs";
 import { editableSetupFlows } from "./editable-setup-flows.mjs";
 import { promptFlows } from "./prompt-flows.mjs";
+import { turnFlows } from "./turn-flows.mjs";
 
 const args = process.argv.slice(2);
 const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : "";
@@ -88,6 +89,7 @@ try {
   await runSteps(agentProfileFlows({ relay, work, startExtra }));
   await runSteps(autostartFlows({ relay, work, startExtra }));
   await runSteps(promptFlows({ relay, work, startExtra }));
+  await runSteps(turnFlows({ relay, startExtra }));
   if (process.env.CHROME_PATH) await runSteps(await uiFlows({ relay, A, B, work }));
   else console.log("SKIP    UI flows (set CHROME_PATH to drive ui/ in headless Chrome)");
   await runSteps(backend.filter((step) => step.last));

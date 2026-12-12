@@ -61,6 +61,7 @@ import { THREAD_PAGE, threadPage, windowFor } from "./thread-window.js";
 import { createChatFollow } from "./chat-follow.js";
 import { installChatImages } from "./chat-images.js";
 import { installRequests } from "./requests.js";
+import { agentCards, installTurns } from "./turns.js";
 import { installOptionChips } from "./option-chips.js";
 import { installLocatedFiles } from "./located-files.js";
 
@@ -1801,7 +1802,8 @@ async function act(button) {
     saveView();
     paint();
     $("page").scrollTop = 0;
-    if (action === "space-tools") spaceAdmin.loadSecrets(spaceId);
+    // Settings lists the saved keys too (the routing assistant picks one).
+    spaceAdmin.loadSecrets(spaceId);
     const then = button.dataset.then;
     if (then === "leave" || then === "delete") {
       document.querySelector(`#page [data-act="sa-${then}"]:not([disabled])`)?.click();
@@ -3246,6 +3248,11 @@ document.addEventListener("submit", (e) => {
         const wsSessions = state.data.sessions.filter(x => x.workspaceId === workspaceId && x.name);
         const mentioned = !replyTo && p.kind === "note" && mentionedSessions(p.body, wsSessions).length > 0;
         if (mentioned) p.kind = "question";
+        // Turn-taking: other devices' agent cards (role, persona) for the router on this device.
+        if (!replyTo && !p.recipientId && spaceChannelBinding(state.data, taskId)) {
+          const cards = agentCards(state);
+          if (cards.length) p.agentCards = cards;
+        }
         await invoke("message.post", p);
         if (files.length) chatImages.posted(taskId);
         const key = draftKey(taskId, replyTo);
@@ -3306,6 +3313,7 @@ document.addEventListener("submit", (e) => {
 installNeeds({ state, paint: () => paint() });
 // Agent requests: answer buttons on request cards (thread and Needs you).
 installRequests({ state, invoke, refresh: () => refresh(), announce, paint: () => paint() });
+installTurns({ state, invoke, refresh: () => refresh(), announce });
 installOptionChips({ state, invoke, refresh: () => refresh(), announce });
 installLocatedFiles({ invoke, announce, repaint: () => { if (state.taskId && $("thread")) paintThread(false); } });
 // R7: Members drawer in the shell's right slot for joined Space #channels.

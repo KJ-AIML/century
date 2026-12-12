@@ -49,6 +49,10 @@ All responses and payloads use camelCase. Timestamps are Unix milliseconds. Opti
 
 Internal store ops share the public names for simple record reads/writes. Additional internal ops are `session.get {sessionId}`, `workspace.get {workspaceId}`, `request.get {id}`, `session.status {sessionId,runId,status}`, `log.add {sessionId,runId,role,body}`, `request.open {sessionId,runId,providerKey,label,detail}`, `request.begin {id,runId}` (only pending → sending, return row), `request.resolve {sessionId,runId,providerKey}`, `request.reopen {id,runId}` (only when local validation proves nothing was sent), `request.expire {sessionId,runId}`, `session.attach {taskId,sessionId}` and `startup.reconcile {}` (mark stale managed runs disconnected and expire only their old requests). Store's raw `session.create` performs persistence only. `message.post` internally also accepts author and sessionId for authenticated-to-the-desktop user/agent context. Local board access uses the current Windows user's file permissions. The board CLI exposes workspace, session and task lists, participation, threads, context, cursor-based inbox reads, posts and replies. The desktop and each provider own approval decisions.
 
+## Turn-taking in Space channels
+
+A Space chat channel has a mode (Routed by default, Mentions only, Open floor, Pipeline): a person's post that names no agent goes to one agent (or to nobody with a "Who should take this?" chip), follow-ups in a thread go to its owner, a second agent's question joins the open card, and agent handoffs stop after a hop limit. The posting device decides once and records it in the post (`century-route:` line); later choices are `century-turn:` posts. See [Turn-taking](docs/team/2026-12-12-loki-turn-taking.md).
+
 ## Working together on a task
 
 A task is a shared conversation in one workspace. A session may participate in several tasks. Several sessions using the same provider can participate in the same task. A session's existing `taskId` identifies its current focus. Adding it to another conversation keeps its current focus. A handoff still changes focus explicitly.

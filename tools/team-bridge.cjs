@@ -367,6 +367,26 @@ async function synchronize(boardPath, binding) {
   return page;
 }
 
+// Optional AI router for channel posts (src-tauri/src/turn_router.rs): one small Messages API
+// call with the Space's saved key. Off unless the owner turns it on in Space settings.
+async function aiRoute(binding) {
+  const key = typeof binding.key === "string" ? binding.key.trim() : "";
+  if (!key) throw new Error("No API key for the routing assistant.");
+  const model = typeof binding.model === "string" && /^[a-z0-9.-]{3,80}$/.test(binding.model) ? binding.model : "claude-haiku-5-5";
+  const body = encode({
+    model, max_tokens: 200,
+    system: String(binding.system || "").slice(0, 4000),
+    messages: [{ role: "user", content: String(binding.user || "").slice(0, 20000) }],
+  }, REQUEST_LIMIT);
+  const answer = await requestJson("https://api.anthropic.com/v1/messages", {
+    method: "POST", body,
+    headers: { "x-api-key": key, "anthropic-version": "2023-06-01" },
+  });
+  if (answer?.stop_reason === "refusal") return { text: "" };
+  const text = (Array.isArray(answer?.content) ? answer.content : []).filter((b) => b?.type === "text").map((b) => b.text).join("");
+  return { text };
+}
+
 async function run(input) {
   const { op, boardPath, binding } = input;
   if (op === "sync") return synchronize(boardPath, binding);
@@ -383,6 +403,7 @@ async function run(input) {
   if (op === "relay-invite") return relayInvite(binding);
   if (op === "relay-revoke") return relayRevoke(binding);
   if (op === "relay-api") return relayApi(binding);
+  if (op === "ai-route") return aiRoute(binding);
   if (op === "file-upload") return fileUpload(binding);
   if (op === "file-get") return fileGet(binding);
   throw new Error("Unknown Century team bridge operation.");

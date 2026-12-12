@@ -946,6 +946,17 @@ async function main() {
     const retitled = await api("POST", `${chPath(backendId)}/join-token`, { count: 1 });
     assert.match(retitled.title, /#backend-platform$/);
 
+    // Turn-taking: who answers an unaddressed post, the same on every device.
+    assert.equal((await readSpace()).channelTurns, 1, "detail advertises channel turns");
+    assert.equal((await readSpace()).channels.find((c) => c.id === backendId).turns, null, "no setting yet: each device's default");
+    const turned = await api("PATCH", chPath(backendId), { turns: { mode: "pipeline", pipeline: ["a1", "b2", "a1"], hops: 4 } });
+    assert.deepEqual(turned.channel.turns, { mode: "pipeline", pipeline: ["a1", "b2"], hops: 4 });
+    assert.deepEqual((await readSpace()).channels.find((c) => c.id === backendId).turns, { mode: "pipeline", pipeline: ["a1", "b2"], hops: 4 });
+    await assert.rejects(api("PATCH", chPath(backendId), { turns: { mode: "chaos" } }), (err) => err.status === 400);
+    await assert.rejects(api("PATCH", chPath(backendId), { turns: { mode: "pipeline", pipeline: [] } }), (err) => err.status === 400);
+    await api("PATCH", chPath(backendId), { turns: null });
+    assert.equal((await readSpace()).channels.find((c) => c.id === backendId).turns, null);
+
     // Archive hides the channel from the active count; unarchive brings it back.
     await api("PATCH", chPath(backendId), { archived: true });
     let space = await readSpace();

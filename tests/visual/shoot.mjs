@@ -139,6 +139,9 @@ const views = [
   ...adminViews(),
   ...agentProfileViews(),
   ...requestViews(),
+  // Turn-taking in channels: the chip, owner and handling line, held reply, hop notice, merged
+  // ask card, Who answers settings, the Space's routing assistant.
+  ...turnViews(),
   // W2 channel management: pins, edited / deleted posts, message tools, settings, archive, mute.
   ...channelViews(),
   // R5 board: one component for Local and Space; drag between columns, keyboard move, undo, states.
@@ -274,6 +277,31 @@ function adminViews() {
 
 // Agent requests (ui/requests.js): the request card in #general (pending permission with scope
 // and reason, an answered menu), answering it, and the Needs you item (EN / TH).
+function turnViews() {
+  const two = { widths: [1360, 840] };
+  const at = (id) => ({ eval: `(() => { const el = document.querySelector('#thread [data-message="${id}"]'); if (!el) return false; el.scrollIntoView({ block: "start" }); return true; })()` });
+  const t = (name, steps, extra = {}) => ({ name, kind: "space", prompts: true, turns: true, view: space("c-general"), steps, ...extra });
+  const chip = [{ wait: '#thread .turn-chip [data-act="turn-pick"]' }, at("tk1")];
+  const owned = [{ wait: '#thread .turn-handling' }, at("tk2")];
+  const settings = [{ wait: "#sheet[open] .conv-head" }, { click: '#sheet [data-act="chan-settings"]' }, { wait: '#modal[open] form[data-form="space-ch-turns"]' }];
+  return [
+    t("turns-chip", chip, two),
+    t("turns-chip-th", chip, { lang: "th", widths: [1360] }),
+    t("turns-picked", [...chip, { click: '#thread .turn-chip [data-agent="s1"]' }, { wait: '#thread [data-message="tk1"] .turn-handling' }, at("tk1")], { widths: [1360] }),
+    t("turns-owner-handling", owned, two),
+    t("turns-owner-handling-th", owned, { lang: "th", widths: [1360] }),
+    t("turns-owner-menu", [...owned, { click: '#thread [data-message="tk2"] .turn-owner-menu > summary' }, { wait: '#thread .turn-owner-menu[open]' }], { widths: [1360] }),
+    t("turns-held-open", [...owned, { click: '#thread .turn-held[data-held="tk4"] > summary' }, { wait: '#thread .turn-held[open]' }, at("tk3")], { widths: [1360] }),
+    t("turns-merged-ask", [{ wait: '#thread .rq[data-request="p7"] .rq-merged .rq[data-request="p8"]' }, at("tk5")], two),
+    t("turns-hop-notice", [{ wait: '#thread .turn-notice' }, at("tk7")], { widths: [1360] }),
+    t("turns-settings", settings, two),
+    t("turns-settings-th", settings, { lang: "th", widths: [1360] }),
+    t("turns-settings-pipeline", [...settings, { click: '#modal form[data-form="space-ch-turns"] input[value="pipeline"]' }, { wait: '#modal .turn-pipeline:not([hidden])' }], { widths: [1360] }),
+    t("turns-router", [{ click: '#space-rail .sb-head-actions [data-act="space-settings"]' }, { wait: '#page form[data-form="sa-turn-router"]' },
+      { eval: `(() => { const el = document.getElementById("sa-routing"); if (!el) return false; el.scrollIntoView({ block: "start" }); return true; })()` }], { widths: [1360] }),
+  ];
+}
+
 function requestViews() {
   const two = { widths: [1360, 840] };
   const chat = [{ wait: '#thread .rq[data-request="p1"] [data-act="prompt-answer"]' }];

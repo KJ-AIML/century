@@ -9,6 +9,7 @@
 // here is then hidden, and the meta poll never starts.
 import { esc, btn, icon } from "./visuals.js";
 import { createGate, LOCAL_CHECK_MS, LEGACY_META_MS } from "./sync-watch.js";
+import { channelAgents, readTurns, turnsSection } from "./turns.js";
 
 export const NAME_MAX = 48;
 // W3 perf: the open channel's meta is read when the Space's meta revision moves (checked
@@ -315,6 +316,7 @@ export function channelDialog(s, head) {
         <input name="topic" autocomplete="off" maxlength="240" value="${esc(ch.topic || "")}" placeholder="${esc(T(s, "What this channel is for", "ห้องนี้ใช้ทำอะไร"))}" /></label>
       <div class="modal-foot"><button type="submit" class="button primary">${esc(T(s, "Save", "บันทึก"))}</button></div>
     </form>
+    ${(ch.kind || "chat") === "chat" ? turnsPart(s, d, detail, ch) : ""}
     <div class="chan-rows">
       <div class="chan-row"><span><strong>${esc(T(s, "Mute on this device", "ปิดเสียงบนเครื่องนี้"))}</strong><small>${esc(T(s, "Only this computer. Other devices keep their own setting.", "เฉพาะเครื่องนี้ เครื่องอื่นตั้งค่าของตัวเอง"))}</small></span>
         ${btn(muted ? T(s, "Unmute", "เปิดเสียง") : T(s, "Mute", "ปิดเสียง"), "chan-mute", { id: ch.id, cls: "button compact", glyph: "moon", attrs: `aria-pressed="${muted}"` })}</div>
@@ -325,6 +327,26 @@ export function channelDialog(s, head) {
       <div class="chan-row is-danger"><span><strong>${esc(T(s, "Delete channel", "ลบห้อง"))}</strong><small>${esc(T(s, "Removes it for every device. Asks you to type the name.", "ลบออกจากทุกเครื่อง ต้องพิมพ์ชื่อห้องเพื่อยืนยัน"))}</small></span>
         ${btn(T(s, "Delete…", "ลบ…"), "chan-delete", { id: ch.id, cls: "button compact danger", glyph: "trash" })}</div>
     </div>${errorBox}</div>`;
+}
+
+/** This device's card for a Space channel (null when it has not joined it). */
+export function localTaskOf(s, spaceId, channelId) {
+  const detail = s.spaceDetail?.space?.id === spaceId ? s.spaceDetail : null;
+  const rows = [...(detail?.localChannels || []), ...(s.data?.localSpaces?.channels || [])];
+  return rows.find((row) => row.spaceId === spaceId && row.channelId === channelId && row.localTaskId)?.localTaskId || null;
+}
+
+/** Turn-taking: the channel's "Who answers" setting (relay copy, else this device's). */
+export function channelTurnsOf(s, detail, ch) {
+  if (detail?.channelTurns === 1 && ch.turns) return ch.turns;
+  return s.chanTurns?.[ch.id] || ch.turns || { mode: "routed", pipeline: [], hops: 6 };
+}
+
+function turnsPart(s, d, detail, ch) {
+  const task = localTaskOf(s, d.spaceId, ch.id);
+  const agents = task ? channelAgents(s, task) : [];
+  return `<section class="chan-turns" aria-label="${esc(T(s, "Who answers", "ใครตอบ"))}"><h3>${esc(T(s, "Who answers", "ใครตอบ"))}</h3>` +
+    turnsSection(s, ch, channelTurnsOf(s, detail, ch), agents, { shared: detail?.channelTurns === 1 }) + "</section>";
 }
 
 function manageDialog(s, head, d, channels) {
@@ -515,7 +537,16 @@ export function installChannels(app) {
         if (!highlight(id)) app.announce(T(state, "That message is not on this device yet.", "ยังไม่มีข้อความนั้นบนเครื่องนี้"), true);
         return;
       }
-      case "chan-settings": app.openDialog({ type: "space-ch-settings", spaceId: state.activeSpaceId, channelId: id }); return;
+      case "chan-settings": {
+        app.openDialog({ type: "space-ch-settings", spaceId: state.activeSpaceId, channelId: id });
+        // This device's "Who answers" setting (an older relay does not store it).
+        const task = localTaskOf(state, state.activeSpaceId, id);
+        if (task) app.invoke("turn.settings.get", { taskId: task }).then((turns) => {
+          state.chanTurns = { ...(state.chanTurns || {}), [id]: turns };
+          if (state.dialog?.type === "space-ch-settings" && state.dialog.channelId === id) app.repaintDialog();
+        }).catch(() => {});
+        return;
+      }
       case "chan-manage": app.openDialog({ type: "space-ch-manage", spaceId: state.activeSpaceId }); return;
       case "chan-delete": app.openDialog({ type: "space-ch-delete", spaceId: state.activeSpaceId, channelId: id }); return;
       case "chan-mute": {
@@ -587,6 +618,14 @@ export function installChannels(app) {
         if (!Object.keys(change).length) { app.closeModal(); return; }
         await changeChannel(d.channelId, change, (next) => T(state, `Saved #${next.name}.`, `บันทึก #${next.name} แล้ว`));
         app.closeModal();
+      } else if (mode === "space-ch-turns") {
+        const turns = readTurns(state, data);
+        const shared = detailNow()?.channelTurns === 1;
+        const res = await app.invoke("desktop.spaceChannelTurns", { spaceId: d.spaceId, channelId: d.channelId, turns, shared });
+        state.chanTurns = { ...(state.chanTurns || {}), [d.channelId]: res?.turns || turns };
+        await app.loadSpace(d.spaceId);
+        if (state.dialog?.type === "space-ch-settings") app.repaintDialog();
+        app.announce(res?.shared ? T(state, "Saved for every device.", "บันทึกแล้วสำหรับทุกเครื่อง") : T(state, "Saved on this device.", "บันทึกแล้วบนเครื่องนี้"));
       } else if (mode === "space-ch-delete") {
         const ch = channelById(d.channelId);
         await app.invoke("desktop.spaceChannelDelete", { spaceId: d.spaceId, channelId: d.channelId, confirm: String(data.confirm || "").trim() });

@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import {
   channelSlug, channelNameError, channelTopic, orderedIds, ownsMessage, editedBody, excerptOf, CHANNEL_NAME_MAX,
+  channelTurns, storedTurns,
 } from "./src/channels.ts";
 
 // ---------- names: lowercase, dashes, length; Thai allowed ----------
@@ -69,3 +70,15 @@ assert.equal(excerptOf("x".repeat(300)).length, 200);
 assert.ok(excerptOf("x".repeat(300)).endsWith("…"));
 
 console.log("PASS channel rules: names (Thai allowed), topics, order, ownership, edits");
+
+// ---------- turn-taking: who answers an unaddressed post (src-tauri/src/store/turns.rs checked) ----------
+assert.deepEqual(channelTurns({ mode: "routed" }), { mode: "routed", pipeline: [], hops: 6 });
+assert.deepEqual(channelTurns({ mode: "pipeline", pipeline: ["a", "b", "a"], hops: 3 }), { mode: "pipeline", pipeline: ["a", "b"], hops: 3 });
+for (const bad of [null, [], "routed", { mode: "chaos" }, { mode: "pipeline" }, { mode: "open", hops: 0 }, { mode: "open", hops: 21 },
+  { mode: "open", hops: 2.5 }, { mode: "routed", pipeline: ["a/b"] }, { mode: "routed", pipeline: Array.from({ length: 9 }, (_, i) => "a" + i) }]) {
+  assert.equal(channelTurns(bad), null, JSON.stringify(bad));
+}
+assert.deepEqual(storedTurns('{"mode":"mentions","pipeline":[],"hops":6}'), { mode: "mentions", pipeline: [], hops: 6 });
+assert.equal(storedTurns(null), null);
+assert.equal(storedTurns("{nope"), null);
+console.log("channel turns ok");

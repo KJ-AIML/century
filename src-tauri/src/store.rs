@@ -26,6 +26,7 @@ mod presence;
 mod room;
 mod search;
 mod team_mirror;
+mod turns;
 mod sample;
 mod session_admin;
 mod space_channels;
@@ -212,6 +213,7 @@ impl Store {
         agent_profiles::initialize(&tx)?;
         agent_autostart::initialize(&tx)?;
         agent_prompts::initialize(&tx)?;
+        turns::initialize(&tx)?;
         session_admin::run_space_agents_in_century(&tx)?;
         tx.commit()?;
         db.pragma_update(None, "foreign_keys", true)?;
@@ -246,7 +248,8 @@ impl Store {
             "snapshot" | "workspace.get" | "session.get" | "session.logs" | "session.log"
             | "session.inbox" | "task.get" | "task.thread" | "task.context" | "request.get"
             | "task.members" | "session.tasks" | "insights.read" | "search.query" => TransactionBehavior::Deferred,
-            op if agent_profiles::read_only(op) || agent_autostart::read_only(op) || agent_prompts::read_only(op) => TransactionBehavior::Deferred,
+            op if agent_profiles::read_only(op) || agent_autostart::read_only(op) || agent_prompts::read_only(op)
+                || turns::read_only(op) => TransactionBehavior::Deferred,
             _ => TransactionBehavior::Immediate,
         };
         let mut db = self
@@ -260,6 +263,7 @@ impl Store {
             op if agent_profiles::is_op(op) => agent_profiles::op(&tx, op, p)?,
             op if agent_autostart::is_op(op) => agent_autostart::op(&tx, op, p)?,
             op if agent_prompts::is_op(op) => agent_prompts::op(&tx, op, p)?,
+            op if turns::is_op(op) => turns::op(&tx, op, p)?,
             "unread.counts" => read_marks::counts(&tx, p)?,
             "unread.mark" => read_marks::mark(&tx, p)?,
             "insights.read" => insights::read(&tx, p)?,
@@ -320,22 +324,25 @@ impl Store {
                 // Without either the whole thread comes back, oldest first, as before.
                 let limit = p.get("limit").and_then(Value::as_i64);
                 let before = p.get("beforeSeq").and_then(Value::as_i64);
-                if limit.is_none() && before.is_none() {
-                    Value::Array(query(
+                let mut rows = if limit.is_none() && before.is_none() {
+                    query(
                         &tx,
                         handoff::THREAD_MESSAGES,
                         "WHERE m.task_id=?1 ORDER BY m.seq",
                         [id],
-                    )?)
+                    )?
                 } else {
-                    Value::Array(query(
+                    query(
                         &tx,
                         handoff::THREAD_MESSAGES,
                         "WHERE m.seq IN (SELECT seq FROM messages WHERE task_id=?1 AND seq<?2
                             ORDER BY seq DESC LIMIT ?3) ORDER BY m.seq",
                         params![id, before.unwrap_or(i64::MAX), limit.map_or(-1, |n| n.clamp(1, 10_000))],
-                    )?)
-                }
+                    )?
+                };
+                // Turn-taking: the routing line becomes `route`, roots carry owner / lease.
+                turns::annotate_thread(&tx, id, &mut rows)?;
+                Value::Array(rows)
             }
             "task.context" => Value::String(context(&tx, required(p, "taskId", 160)?)?),
             "handoff.prepare" => handoff::prepare(&tx, p)?,
@@ -539,6 +546,8 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
             WHEN instr(body,char(10)||'century-request: {')>0 THEN substr(body,1,instr(body,char(10)||'century-request: {')-1)
             WHEN instr(body,char(10)||'century-answer: {')>0 THEN substr(body,1,instr(body,char(10)||'century-answer: {')-1)
             WHEN instr(body,char(10)||'century-request-status: {')>0 THEN substr(body,1,instr(body,char(10)||'century-request-status: {')-1)
+            WHEN instr(body,char(10)||'century-route: {')>0 THEN substr(body,1,instr(body,char(10)||'century-route: {')-1)
+            WHEN instr(body,char(10)||'century-turn: {')>0 THEN substr(body,1,instr(body,char(10)||'century-turn: {')-1)
             ELSE body END,1,360) AS body,created_at AS createdAt,
             coalesce(attachments,'[]') AS attachments FROM messages";
     let mut data = json!({
@@ -805,9 +814,15 @@ fn post_message(db: &Connection, p: &Value) -> Result<Value> {
         };
         space_channels::ensure_post_reaches_room(db, &task, to.as_deref())?;
     }
-    let message = save_message(db, p)?;
+    // Turn-taking: who this post is a turn for, decided once here and written into it.
+    let mut p = p.clone();
+    turns::decide(db, &mut p)?;
+    let message = save_message(db, &p)?;
     collaboration::route(db, &message, None)?;
     settle_questions(db, &message)?;
+    let mut shown = [message];
+    turns::annotate(&mut shown);
+    let [message] = shown;
     Ok(message)
 }
 

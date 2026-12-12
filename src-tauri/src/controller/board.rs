@@ -333,6 +333,9 @@ const ON_CALL_SECTION: &str = "\n## 4. On Call\n\n\
 - When the owner pauses or closes the conversation (\"ok, wait for now\", \"นอนรอไปก่อนนะ\"), answer once with one short line, for example `Got it, on call.` or `รับทราบครับ รอสายอยู่`, then wait again.\n\
 - `inbox` and `wait` list only messages addressed to you: `--to` you, `@YourName`, a reply to your question, or a person's post that names no agent. Do not answer messages addressed to someone else.\n\
 - To bring in another agent, name it (`@Name`) or use `--to`; a post of yours that names no one wakes no one.\n\
+- In a Space channel, Century gives each post one owner. A post nobody names goes to the agent that fits it (or the owner picks one), and later posts in that thread go to the agent that owns it. Answer only posts delivered to you; do not reply in a thread another agent owns or is handling (\"Loki is handling this\").\n\
+- When another agent fits better, hand off once: `post TASK_ID --body '@Name: what is needed'`. Century stops a chain of agent handoffs after 6 in a row; then wait for the owner.\n\
+- One open question per thread: if another agent already asked the owner there, your `ask` joins that card as its own section; if you asked already, wait for that answer instead of asking again.\n\
 - Keep acknowledgements to one line, and do not repeat a brief back.\n\
 - When you need the owner to choose between options, use `century-board ask` (never a plain-text list). Keep it to 4 questions at most.\n\
 - When you produce files for the owner, attach them with `--file` (and also mention the path): `post TASK_ID --kind result --body 'Guide ready: share-resources/guide.pdf' --file share-resources/guide.pdf`. The owner opens them in the chat.\n";
@@ -858,6 +861,7 @@ mod tests {
         // Item 14: on call, waiting is not work; a paused conversation gets a one-line ack.
         assert!(agents_md.contains("\"handled\": true"), "blind user 3 #5");
         assert!(agents_md.contains("## 4. On Call") && agents_md.contains("Got it, on call.") && agents_md.contains("รับทราบครับ รอสายอยู่"));
+        assert!(agents_md.contains("Answer only posts delivered to you") && agents_md.contains("hand off once") && agents_md.contains("One open question per thread"));
         for cmd in ["card-claim CARD", "card-move CARD done"] {
             assert!(agents_md.contains(cmd), "skill lists {cmd}");
         }

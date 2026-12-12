@@ -37,6 +37,35 @@ pub(crate) fn dispatch(team: &Team, op: &str, p: &Value) -> Result<Value, String
             let channel = plain_id(p, "channelId")?;
             relay(team, "PATCH", &format!("/v1/spaces/{space}/channels/{channel}"), &update_body(p)?)
         }
+        // Turn-taking (store/turns.rs): who answers an unaddressed post. Saved on the relay
+        // for every device when it stores channel turns (`channelTurns`), else on this device.
+        "desktop.spaceChannelTurns" => {
+            let channel = plain_id(p, "channelId")?;
+            let turns = &p["turns"];
+            let local = team
+                .store()
+                .team("space-channel-task", &json!({ "spaceId": space, "channelId": channel }))?;
+            let task = local["localTaskId"].as_str().map(str::to_owned);
+            let mut shared = false;
+            if p["shared"] != false {
+                match team.relay_api("PATCH", &format!("/v1/spaces/{space}/channels/{channel}"), Some(&json!({ "turns": turns }))) {
+                    Ok(_) => shared = true,
+                    Err(err) if is_missing_route(&err) || err.contains("Send a name, a topic or archived") => {}
+                    Err(err) => return Err(err),
+                }
+            }
+            let saved = match &task {
+                Some(task) => {
+                    let mut set = turns.clone();
+                    set["taskId"] = json!(task);
+                    set["shared"] = json!(shared);
+                    team.store().apply("turn.settings.set", set)?
+                }
+                None if !shared => return Err("Join this channel on this device first, or update the relay to save it for every device.".into()),
+                None => turns.clone(),
+            };
+            Ok(json!({ "turns": saved, "shared": shared }))
+        }
         "desktop.spaceChannelDelete" => {
             let channel = plain_id(p, "channelId")?;
             let confirm = p["confirm"].as_str().unwrap_or("").trim();

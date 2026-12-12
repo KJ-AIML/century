@@ -161,7 +161,7 @@ fn leave_note(cx: &Ctx, space: &str) -> Option<String> {
     let device = cx.store.team("space-device-info", &json!({})).ok()?;
     let name = device["deviceName"].as_str().filter(|n| !n.trim().is_empty()).unwrap_or("A device");
     cx.store
-        .apply("message.post", json!({"taskId": general, "kind": "note", "body": format!("{name} left the Space.")}))
+        .apply("message.post", json!({"taskId": general, "kind": "note", "body": format!("{name} left the Space."), "route": false}))
         .ok()?;
     Some(general)
 }

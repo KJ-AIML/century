@@ -12,6 +12,8 @@ import {
   channelNameError,
   channelSlug,
   channelTopic,
+  channelTurns,
+  storedTurns,
   editedBody,
   excerptOf,
   orderedIds,
@@ -397,6 +399,10 @@ export class SpaceHub extends DurableObject<Env> {
       if (!channelColumns.includes("archived_at")) {
         this.ctx.storage.sql.exec("ALTER TABLE channels ADD COLUMN archived_at INTEGER");
       }
+      // Turn-taking: who answers an unaddressed post in this channel (channels.ts channelTurns).
+      if (!channelColumns.includes("turns")) {
+        this.ctx.storage.sql.exec("ALTER TABLE channels ADD COLUMN turns TEXT");
+      }
       this.ctx.storage.sql.exec(`
         CREATE TABLE IF NOT EXISTS channel_message_meta (
           space_id TEXT NOT NULL,
@@ -701,7 +707,7 @@ export class SpaceHub extends DurableObject<Env> {
 
     const channels = this.ctx.storage.sql
       .exec(
-        `SELECT id, space_id, slug, name, kind, category, topic, room_id, position, created_at, archived_at
+        `SELECT id, space_id, slug, name, kind, category, topic, room_id, position, created_at, archived_at, turns
          FROM channels WHERE space_id = ? ORDER BY position ASC, created_at ASC`,
         spaceId,
       )
@@ -719,6 +725,7 @@ export class SpaceHub extends DurableObject<Env> {
         createdAt: Number(c.created_at),
         archived: c.archived_at !== null && c.archived_at !== undefined,
         archivedAt: c.archived_at === null || c.archived_at === undefined ? null : Number(c.archived_at),
+        turns: storedTurns(c.turns),
       }));
 
     const files = this.ctx.storage.sql
@@ -867,6 +874,9 @@ export class SpaceHub extends DurableObject<Env> {
         setupEdit: 1,
         // Feature flag: board cards carry `result` (PATCH board/:id accepts it).
         boardResult: 1,
+        // Feature flag (turn-taking): channels carry `turns` {mode, pipeline, hops} and
+        // PATCH /channels/:id accepts it.
+        channelTurns: 1,
       }),
     };
   }
@@ -1525,7 +1535,7 @@ export class SpaceHub extends DurableObject<Env> {
   private channelJson(spaceId: string, channelId: string): Record<string, unknown> | null {
     const c = this.ctx.storage.sql
       .exec(
-        `SELECT id, space_id, slug, name, kind, category, topic, room_id, position, created_at, archived_at
+        `SELECT id, space_id, slug, name, kind, category, topic, room_id, position, created_at, archived_at, turns
          FROM channels WHERE space_id = ? AND id = ?`,
         spaceId,
         channelId,
@@ -1545,6 +1555,7 @@ export class SpaceHub extends DurableObject<Env> {
       createdAt: Number(c.created_at),
       archived: c.archived_at !== null && c.archived_at !== undefined,
       archivedAt: c.archived_at === null || c.archived_at === undefined ? null : Number(c.archived_at),
+      turns: storedTurns(c.turns),
     };
   }
 
@@ -1578,8 +1589,19 @@ export class SpaceHub extends DurableObject<Env> {
       .toArray()[0];
     if (!row) return { status: 404, bodyJson: JSON.stringify({ error: "Channel not found." }) };
     const has = (key: string) => Object.prototype.hasOwnProperty.call(payload, key);
-    if (!has("name") && !has("topic") && !has("archived")) {
-      return { status: 400, bodyJson: JSON.stringify({ error: "Send a name, a topic or archived." }) };
+    if (!has("name") && !has("topic") && !has("archived") && !has("turns")) {
+      return { status: 400, bodyJson: JSON.stringify({ error: "Send a name, a topic, archived or turns." }) };
+    }
+    let turns: string | null | undefined;
+    if (has("turns")) {
+      if (payload.turns === null) turns = null;
+      else {
+        const checked = channelTurns(payload.turns);
+        if (!checked) {
+          return { status: 400, bodyJson: JSON.stringify({ error: "turns is {mode: routed | mentions | open | pipeline, pipeline: [agent ids], hops: 1-20}." }) };
+        }
+        turns = JSON.stringify(checked);
+      }
     }
     let slug = String(row.slug);
     if (has("name")) {
@@ -1624,6 +1646,9 @@ export class SpaceHub extends DurableObject<Env> {
       spaceId,
       channelId,
     );
+    if (turns !== undefined) {
+      this.ctx.storage.sql.exec("UPDATE channels SET turns = ? WHERE space_id = ? AND id = ?", turns, spaceId, channelId);
+    }
     const renamed = slug !== String(row.slug);
     const roomRetitle =
       renamed && row.room_id && row.room_admin_token

@@ -248,6 +248,8 @@ pub(super) fn import(db: &Connection, request: &Value) -> Result<Value> {
         };
         if seq > live_after {
             deliver_to_local_member(db, &stored, session)?;
+            // A "Who should take this?" pick or a new thread owner naming this agent.
+            super::turns::on_imported(db, &stored, session)?;
         }
         remember(db, task, id)?;
         cursor = seq;

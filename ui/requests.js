@@ -95,6 +95,8 @@ export function cleanSpec(raw = {}) {
   // `century-board ask`: the agent's own question(s), and the owner's message it answers.
   if (raw.ask === true && kind === "question") spec.ask = true;
   if (ID.test(String(raw.re || ""))) spec.re = String(raw.re);
+  // One open question per thread: this card is a section of the open card `joins` (a post id).
+  if (ID.test(String(raw.joins || ""))) spec.joins = String(raw.joins);
   return spec;
 }
 
@@ -264,14 +266,14 @@ function optionsForm(r, { compact = false } = {}) {
 }
 
 /** The request card (in the thread, and in Needs you with `compact`). */
-export function requestCard(r, { compact = false, provider = "" } = {}) {
+export function requestCard(r, { compact = false, provider = "", extra = "" } = {}) {
   const pending = r.status === "pending";
   const detail = r.spec.detail ? `<pre class="rq-detail">${esc(r.spec.detail)}</pre>` : "";
   const head = `<header class="rq-head">${provider ? avatar(provider, "tiny") : icon("ask", 14)}<strong>${esc(words.needs(r.agent))}</strong>` +
     `<span class="rq-kind">${esc(words.kind[r.spec.kind]())}</span></header>`;
   const body = pending ? optionsForm(r, { compact }) + (r.source === "codex" || r.source === "ask" || r.spec.ask ? "" : `<p class="rq-note">${esc(words.stillTerminal())}</p>`) : outcomeLine(r);
   return `<section class="rq" data-request="${esc(r.id)}" data-state="${esc(r.status)}" aria-label="${esc(words.needs(r.agent))}">` +
-    head + `<p class="rq-title">${esc(r.spec.title)}</p>` + detail + body + "</section>";
+    head + `<p class="rq-title">${esc(r.spec.title)}</p>` + detail + body + extra + "</section>";
 }
 
 /** "Loki needs your answer" under the posts, instead of "thinking", with a jump to the card. */

@@ -56,7 +56,10 @@ New cards and moved cards go to the end of their column unless --top or --before
 Without --to, @Name in the body addresses that agent (several names: each of them). An agent's
 post that names no one wakes no one; people read it on the card. Replies return to the asker.
 inbox and wait list only messages addressed to you: --to you, @YourName, a reply to your
-question, or a person's post that names no agent (everyone on the card).
+question, or a person's post that names no agent (everyone on the card). In a Space channel a
+post nobody names goes to one agent (routed by Century or picked by the owner) and follow-ups go
+to the thread's owner; answer only what reaches you, hand off with @Name, and keep one open
+question per thread (a second agent's ask joins the open card; asking twice is refused).
 --file PATH (repeatable, 8 at most; --image is the same) attaches a file of 25 MB at most to a
 post or reply; on a Space channel every device can open it. thread, inbox and wait list a
 message's files under \"files\" as [image: PATH (name, WxH)] or [file: PATH (name, size)]
@@ -618,7 +621,15 @@ fn ask_structured(store: &Store, request: AskRequest) -> Result<Value, String> {
 fn ask_with(store: &Store, request: AskRequest, every: Duration) -> Result<Value, String> {
     let opened = store.apply("prompt.open", request.open)?;
     let id = opened["id"].as_str().ok_or("No request id.")?.to_owned();
-    let pending = |next: &str| json!({"id": id, "status": "pending", "taskId": opened["taskId"], "messageId": opened["messageId"], "next": next});
+    let pending = |next: &str| {
+        let mut out = json!({"id": id, "status": "pending", "taskId": opened["taskId"], "messageId": opened["messageId"], "next": next});
+        // One open question per thread: this question is a section of another agent's open card.
+        if let Some(card) = opened["spec"]["joins"].as_str() {
+            out["joins"] = json!(card);
+            out["note"] = json!("Another agent already asked the owner in this thread: your question was added to that card as your own section. Its answer still comes to you.");
+        }
+        out
+    };
     let inbox = "The owner's answer arrives in your inbox as a message addressed to you, with the answers in a ```century-answers block (century-board wait).";
     if !request.wait {
         return Ok(pending(inbox));
