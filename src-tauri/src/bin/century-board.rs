@@ -29,6 +29,9 @@ const HELP: &str = "Century local task board
   century-board post TASK_ID --body TEXT --file PATH [--file PATH ...]
   century-board reply QUESTION_ID --body TEXT [--file PATH ...]
   century-board ask TASK_ID --session SESSION_ID --for TARGET --body TEXT
+  century-board ask [TASK_ID] --json JSON | --stdin [--wait [--timeout SECONDS]] [--reply-to MESSAGE_ID]
+  century-board ask [TASK_ID] --header TEXT --question TEXT --option LABEL[::DESCRIPTION] ...
+                    [--multi] [--recommended LABEL|N] [--no-other] [--wait [--timeout SECONDS]]
   century-board task-archive TASK_ID [--undo]
   century-board task-delete TASK_ID
   century-board team-invite TASK_ID
@@ -56,6 +59,17 @@ post or reply; on a Space channel every device can open it. thread, inbox and wa
 message's files under \"files\" as [image: PATH (name, WxH)] or [file: PATH (name, size)]
 lines, and context ends with them: PATH is a local copy (downloaded on demand) you can open.
 Use ask with --for you or the name of an external party to put a request on the project.
+When you need the owner to choose between options, use ask without --for (never a plain-text
+list of options): the owner gets a card with one row per option and answers with a click, on any
+device. 1 to 4 questions, each with a short header (30 characters at most) and 2 to 6 options;
+--json takes {\"questions\": [{\"question\", \"header\", \"options\": [\"label\" or {\"label\",
+\"description\"}], \"multiSelect\", \"recommended\": label or option number, \"other\": false}]}.
+The owner may also type an Other answer unless \"other\" is false (--no-other). The card goes to
+TASK_ID, else to the card where the owner last talked to you, under the owner's message.
+--wait blocks until the owner answers (or --timeout, 110 seconds by default) and prints
+{\"status\": \"answered\", \"answers\": [{\"header\", \"question\", \"answer\", \"selected\", \"other\"}]}.
+Without --wait, or when the wait times out, the answer arrives in your inbox as a message
+addressed to you with the same JSON in a ```century-answers block.
 Use the last inbox row's seq as --after, or 0 to start. Rows with \"handled\": true were already read or answered (before a restart): skip them. Wait returns [] at timeout (default 30 seconds).
 ISSUE is the issue number (7 or #7) or its ID. issue-claim assigns the issue to you, moves it
 to in progress and puts it on #task-board (or moves its card out of Open). issue-move moves the
@@ -194,6 +208,19 @@ fn execute(args: Vec<String>) -> Result<(), String> {
                 Value::Null => json!("No owner profile is set for this session."),
                 brief => brief,
             }
+        }
+        // `ask --for` is the older owner / outside-party request; without --for it is a
+        // structured question with clickable options.
+        "ask" if !args.iter().any(|a| a == "--for") => {
+            let request = ask_request(&args[1..], || {
+                let mut input = String::new();
+                io::stdin().take(65537).read_to_string(&mut input).map_err(|e| e.to_string())?;
+                if input.len() > 65536 {
+                    return Err("The question JSON is too long.".to_owned());
+                }
+                Ok(input)
+            })?;
+            ask_structured(&store, request)?
         }
         "post" | "reply" | "ask" => post(&store, &db, &args[1..], op)?,
         _ => return Err(HELP.into()),
@@ -482,6 +509,137 @@ fn post(store: &Store, db: &std::path::Path, args: &[String], command: &str) -> 
     Ok(posted)
 }
 
+/// `century-board ask` (structured): what the command line asked for.
+#[derive(Debug, PartialEq)]
+struct AskRequest {
+    open: Value,
+    wait: bool,
+    timeout: Duration,
+}
+
+const ASK_WAIT_SECS: u64 = 110;
+
+fn ask_request(args: &[String], stdin: impl FnOnce() -> Result<String, String>) -> Result<AskRequest, String> {
+    let mut it = args.iter().peekable();
+    let task = match it.peek() {
+        Some(a) if !a.starts_with("--") => it.next().cloned(),
+        _ => None,
+    };
+    let (mut json_text, mut from_stdin, mut session, mut reply_to, mut title) = (None, false, None, None, None);
+    let (mut wait, mut timeout) = (false, None);
+    let mut question = json!({});
+    let mut options: Vec<Value> = Vec::new();
+    let mut flags = false;
+    while let Some(flag) = it.next() {
+        let mut value = || it.next().cloned().ok_or_else(|| format!("Missing value for {flag}."));
+        match flag.as_str() {
+            "--json" => json_text = Some(value()?),
+            "--stdin" => from_stdin = true,
+            "--session" => session = Some(value()?),
+            "--reply-to" => reply_to = Some(value()?),
+            "--title" => title = Some(value()?),
+            "--wait" => wait = true,
+            "--timeout" => {
+                let raw = value()?;
+                timeout = Some(raw.parse::<u64>().map_err(|_| "--timeout needs a whole number of seconds.")?);
+            }
+            "--question" => { question["question"] = json!(value()?); flags = true; }
+            "--header" => { question["header"] = json!(value()?); flags = true; }
+            "--option" => {
+                let raw = value()?;
+                options.push(match raw.split_once("::") {
+                    Some((label, description)) => json!({"label": label.trim(), "description": description.trim()}),
+                    None => json!({"label": raw}),
+                });
+                flags = true;
+            }
+            "--multi" => { question["multiSelect"] = json!(true); flags = true; }
+            "--recommended" => {
+                let raw = value()?;
+                question["recommended"] = raw.parse::<u64>().map(|n| json!(n)).unwrap_or(json!(raw));
+                flags = true;
+            }
+            "--no-other" => { question["other"] = json!(false); flags = true; }
+            "--body" => return Err("Use --for you or the external party's name.".into()),
+            _ => return Err(format!("Unknown option {flag}.")),
+        }
+    }
+    if timeout.is_some() && !wait {
+        return Err("--timeout goes with --wait.".into());
+    }
+    let piped = from_stdin || json_text.as_deref() == Some("-");
+    let sources = [json_text.as_deref().is_some_and(|t| t != "-"), piped, flags];
+    if sources.iter().filter(|s| **s).count() != 1 || (json_text.as_deref() == Some("-") && from_stdin) {
+        return Err("Give the questions one way: --json JSON, --stdin, or --question/--header/--option for one question.".into());
+    }
+    let mut spec = if flags {
+        question["options"] = json!(options);
+        json!({"questions": [question]})
+    } else {
+        let text = match json_text.as_deref() {
+            Some("-") | None => stdin()?,
+            Some(text) => text.to_owned(),
+        };
+        serde_json::from_str::<Value>(&text).map_err(|e| format!("The question JSON is not valid: {e}."))?
+    };
+    if let Some(t) = title {
+        if spec.is_array() {
+            spec = json!({"questions": spec});
+        }
+        spec["title"] = json!(t);
+    }
+    // Checked here too, so a mistake is reported before anything is posted.
+    century_app::prompts::ask_spec(&spec)?;
+    let bound = std::env::var("CENTURY_SESSION_ID").ok();
+    let session = identity(session.as_deref())?;
+    let mut open = json!({"sessionId": session, "source": "ask", "spec": spec, "wait": wait});
+    if bound.as_deref() == Some(session.as_str()) {
+        if let Ok(run) = std::env::var("CENTURY_RUN_ID") {
+            open["runId"] = json!(run);
+        }
+    }
+    if let Some(t) = task {
+        open["taskId"] = json!(t);
+    }
+    if let Some(m) = reply_to {
+        open["replyTo"] = json!(m);
+    }
+    Ok(AskRequest { open, wait, timeout: Duration::from_secs(timeout.unwrap_or(ASK_WAIT_SECS)) })
+}
+
+/// Posts the question card; with --wait, polls until the owner answers or the time is up.
+fn ask_structured(store: &Store, request: AskRequest) -> Result<Value, String> {
+    ask_with(store, request, Duration::from_millis(400))
+}
+
+fn ask_with(store: &Store, request: AskRequest, every: Duration) -> Result<Value, String> {
+    let opened = store.apply("prompt.open", request.open)?;
+    let id = opened["id"].as_str().ok_or("No request id.")?.to_owned();
+    let pending = |next: &str| json!({"id": id, "status": "pending", "taskId": opened["taskId"], "messageId": opened["messageId"], "next": next});
+    let inbox = "The owner's answer arrives in your inbox as a message addressed to you, with the answers in a ```century-answers block (century-board wait).";
+    if !request.wait {
+        return Ok(pending(inbox));
+    }
+    let deadline = Instant::now() + request.timeout;
+    loop {
+        let polled = store.apply("prompt.poll", json!({"id": id}))?;
+        match polled["status"].as_str() {
+            Some("answered") => return Ok(polled["result"].clone()),
+            Some("pending") if Instant::now() < deadline => std::thread::sleep(every),
+            Some("pending") => {
+                let row = store.apply("prompt.unwait", json!({"id": id}))?;
+                if row["status"] == "answered" {
+                    let polled = store.apply("prompt.poll", json!({"id": id}))?;
+                    return Ok(polled["result"].clone());
+                }
+                return Ok(pending(&format!("No answer yet. {inbox}")));
+            }
+            other => return Ok(json!({"id": id, "status": other.unwrap_or("closed"),
+                "next": "The question was closed before an answer (the agent's run ended)."})),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -511,6 +669,99 @@ mod tests {
         assert!(card_request("steps", &["task".to_owned()], None, None).is_err());
         let invalid = ["task", "--session", "alice", "--open"].map(str::to_owned);
         assert!(card_request("files", &invalid, None, None).is_err());
+    }
+
+    fn strings(args: &[&str]) -> Vec<String> {
+        args.iter().map(|a| a.to_string()).collect()
+    }
+
+    #[test]
+    fn ask_reads_one_question_from_flags_or_many_from_json() {
+        let no_stdin = || -> Result<String, String> { panic!("stdin not expected") };
+        let flags = strings(&["card-1", "--session", "loki", "--header", "Language", "--question", "Which language?",
+            "--option", "English", "--option", "Thai::ภาษาไทย", "--option", "Both", "--recommended", "3", "--wait", "--timeout", "30"]);
+        let r = ask_request(&flags, no_stdin).unwrap();
+        assert!(r.wait);
+        assert_eq!(r.timeout, Duration::from_secs(30));
+        assert_eq!(r.open["taskId"], "card-1");
+        assert_eq!(r.open["sessionId"], "loki");
+        assert_eq!(r.open["source"], "ask");
+        let q = &r.open["spec"]["questions"][0];
+        assert_eq!(q["options"][1], json!({"label": "Thai", "description": "ภาษาไทย"}));
+        assert_eq!(q["recommended"], 3);
+        let multi = ask_request(&strings(&["--session", "loki", "--header", "Ship", "--question", "Where?", "--option", "Mac", "--option", "Windows", "--multi", "--no-other"]), no_stdin).unwrap();
+        assert!(!multi.wait);
+        assert_eq!(multi.timeout, Duration::from_secs(ASK_WAIT_SECS));
+        assert!(multi.open.get("taskId").is_none(), "no card: the store picks the conversation");
+        assert_eq!(multi.open["spec"]["questions"][0]["multiSelect"], true);
+        assert_eq!(multi.open["spec"]["questions"][0]["other"], false);
+        // JSON inline, from stdin, or `--json -`.
+        let body = r#"{"questions":[{"question":"A?","header":"A","options":["x","y"]},{"question":"B?","header":"B","options":["x","y"],"multiSelect":true}]}"#;
+        let inline = ask_request(&strings(&["--session", "loki", "--json", body, "--reply-to", "m-7"]), no_stdin).unwrap();
+        assert_eq!(inline.open["spec"]["questions"].as_array().unwrap().len(), 2);
+        assert_eq!(inline.open["replyTo"], "m-7");
+        let piped = ask_request(&strings(&["--session", "loki", "--stdin"]), || Ok(body.to_owned())).unwrap();
+        assert_eq!(piped.open["spec"], inline.open["spec"]);
+        let dash = ask_request(&strings(&["--session", "loki", "--json", "-", "--title", "Two things"]), || Ok(body.to_owned())).unwrap();
+        assert_eq!(dash.open["spec"]["title"], "Two things");
+        // Mistakes are reported before anything is posted.
+        let err = |args: &[&str]| ask_request(&strings(args), || Ok("{}".into())).unwrap_err();
+        assert!(err(&["--session", "loki", "--header", "H", "--question", "Q?", "--option", "only"]).contains("2 to 6 options"));
+        assert!(err(&["--session", "loki", "--json", "{nope"]).contains("not valid"));
+        assert!(err(&["--session", "loki"]).contains("one way"));
+        assert!(err(&["--session", "loki", "--json", body, "--question", "Q?"]).contains("one way"));
+        assert!(err(&["--session", "loki", "--json", body, "--timeout", "5"]).contains("--wait"));
+        assert!(err(&["--session", "loki", "--json", body, "--wait", "--timeout", "soon"]).contains("whole number"));
+        assert!(err(&["--session", "loki", "--json", body, "--colour", "red"]).contains("Unknown option"));
+        assert!(err(&["--session", "loki", "--body", "Which?"]).contains("--for"), "the older form still asks for --for");
+    }
+
+    #[test]
+    fn ask_waits_for_the_answer_or_hands_it_to_the_inbox() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("board.db")).unwrap();
+        let ws = store.apply("workspace.create", json!({"name": "Ask", "path": dir.path()})).unwrap();
+        let task = store.apply("task.create", json!({"workspaceId": ws["id"], "title": "Guide"})).unwrap();
+        let loki = store.apply("session.create", json!({"workspaceId": ws["id"], "name": "Loki", "provider": "Claude",
+            "mode": "linked", "locator": "Claude", "taskId": task["id"]})).unwrap();
+        let session = loki["id"].as_str().unwrap();
+        let body = r#"{"question":"Which language?","header":"Language","options":["English","Thai","Both"],"recommended":"Both"}"#;
+        // No --wait: posted, and the answer goes to the inbox.
+        let quick = ask_request(&strings(&["--session", session, "--json", body]), || unreachable!()).unwrap();
+        let out = ask_with(&store, quick, Duration::from_millis(5)).unwrap();
+        assert_eq!(out["status"], "pending");
+        assert_eq!(out["taskId"], task["id"]);
+        assert!(out["next"].as_str().unwrap().contains("inbox"));
+        // --wait: the owner answers while the command polls; it prints the answer.
+        let path = dir.path().join("board.db");
+        let answerer = std::thread::spawn(move || {
+            let store = Store::open(&path).unwrap();
+            for _ in 0..400 {
+                let open = store.apply("prompt.pending", json!({})).unwrap();
+                if let Some(p) = open.as_array().unwrap().iter().find(|p| p["ref"] == "wait") {
+                    store.apply("prompt.answer", json!({"id": p["id"], "device": "Mac", "selected": {"Which language?": ["Thai"]}})).unwrap();
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("no waiting question");
+        });
+        let waiting = ask_request(&strings(&["--session", session, "--json", body, "--wait", "--timeout", "20"]), || unreachable!()).unwrap();
+        let answered = ask_with(&store, waiting, Duration::from_millis(20)).unwrap();
+        answerer.join().unwrap();
+        assert_eq!(answered["status"], "answered");
+        assert_eq!(answered["answers"][0], json!({"header": "Language", "question": "Which language?", "answer": "Thai", "selected": ["Thai"], "other": ""}));
+        assert_eq!(answered["device"], "Mac");
+        // Only the first question (not waited for) is in the inbox once answered.
+        assert_eq!(store.apply("session.inbox", json!({"sessionId": session})).unwrap(), json!([]));
+        // --wait with no answer in time: pending, and the answer will go to the inbox.
+        let slow = ask_request(&strings(&["--session", session, "--json", body, "--wait", "--timeout", "0"]), || unreachable!()).unwrap();
+        let timed_out = ask_with(&store, slow, Duration::from_millis(5)).unwrap();
+        assert_eq!(timed_out["status"], "pending");
+        assert!(timed_out["next"].as_str().unwrap().starts_with("No answer yet."));
+        store.apply("prompt.answer", json!({"id": timed_out["id"], "answers": {"Which language?": "Both"}})).unwrap();
+        let inbox = store.apply("session.inbox", json!({"sessionId": session})).unwrap();
+        assert!(inbox[0]["body"].as_str().unwrap().contains("```century-answers\n"), "{inbox}");
     }
 
     #[test]

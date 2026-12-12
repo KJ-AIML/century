@@ -214,3 +214,124 @@ fn a_codex_approval_gets_the_same_card_and_closes_with_its_request() {
     let card = snap["prompts"].as_array().unwrap().iter().find(|p| p["ref"] == request["id"]).unwrap().clone();
     assert_eq!(card["status"], "expired");
 }
+
+fn kj_ask() -> Value {
+    json!({"questions": [
+        {"question": "Which language?", "header": "Language", "options": ["English", "Thai", "Both"], "recommended": 3},
+        {"question": "Where should I save it?", "header": "Where to save", "options": ["docs/guide.md", "Desktop"], "recommended": 1}
+    ]})
+}
+
+fn ask(store: &Store, loki: &Value, extra: Value) -> std::result::Result<Value, String> {
+    let mut p = json!({"sessionId": loki["id"], "source": "ask", "spec": kj_ask()});
+    for (k, v) in extra.as_object().unwrap() {
+        p[k] = v.clone();
+    }
+    store.apply("prompt.open", p)
+}
+
+#[test]
+fn an_agents_ask_posts_its_card_under_the_owners_message() {
+    let (_dir, store, task, loki) = setup();
+    let trigger = store.apply("message.post", json!({"taskId": task["id"], "author": "You", "recipientId": loki["id"], "kind": "question",
+        "body": "before reply give me an option to choose"})).unwrap();
+    // No run id from a plain shell: the session's current run is used.
+    let p = ask(&store, &loki, json!({})).unwrap();
+    assert_eq!((p["source"].as_str(), p["status"].as_str(), p["taskId"].as_str()), (Some("ask"), Some("pending"), task["id"].as_str()));
+    assert_eq!(p["runId"], loki["runId"]);
+    assert_eq!(p["spec"]["ask"], true);
+    assert_eq!(p["spec"]["re"], trigger["id"]);
+    let card = thread(&store, &task).last().unwrap().clone();
+    assert_eq!(card["id"], p["messageId"]);
+    let (tag, tagged) = crate::prompts::marker(card["body"].as_str().unwrap()).unwrap();
+    assert_eq!((tag, tagged["re"].clone()), (Tag::Request, trigger["id"].clone()));
+    assert_eq!(tagged["questions"][0]["recommended"], "Both");
+    // Bad input, a stale run, a card from elsewhere and a message from another card are refused.
+    let bad = store.apply("prompt.open", json!({"sessionId": loki["id"], "source": "ask", "spec": {"questions": [{"question": "Q?", "header": "H", "options": ["a"]}]}})).unwrap_err();
+    assert!(bad.contains("2 to 6 options"), "{bad}");
+    assert!(ask(&store, &loki, json!({"runId": "old"})).unwrap_err().contains("earlier run"));
+    assert!(ask(&store, &loki, json!({"taskId": "nope"})).is_err());
+    let other = store.apply("task.create", json!({"workspaceId": task["workspaceId"], "title": "Other"})).unwrap();
+    let elsewhere = store.apply("message.post", json!({"taskId": other["id"], "author": "You", "kind": "note", "body": "x"})).unwrap();
+    assert!(ask(&store, &loki, json!({"replyTo": elsewhere["id"]})).unwrap_err().contains("another conversation"));
+    // The card wakes no agent.
+    let deliveries: i64 = store.db.lock().unwrap()
+        .query_row("SELECT count(*) FROM board_deliveries WHERE message_id=?1", [card["id"].as_str().unwrap()], |r| r.get(0)).unwrap();
+    assert_eq!(deliveries, 0);
+}
+
+#[test]
+fn an_ask_nobody_waits_for_is_answered_in_the_agents_inbox() {
+    let (_dir, store, task, loki) = setup();
+    let p = ask(&store, &loki, json!({})).unwrap();
+    let id = p["id"].as_str().unwrap();
+    assert!(store.apply("prompt.answer", json!({"id": id, "selected": {"Which language?": ["Thai", "Both"], "Where should I save it?": ["Desktop"]}})).is_err(),
+        "one answer on a single choice");
+    let done = store.apply("prompt.answer", json!({"id": id, "device": "Mac",
+        "selected": {"Which language?": ["Both"], "Where should I save it?": []}, "other": {"Where should I save it?": "~/Notes"}})).unwrap();
+    assert_eq!(done["answerLabel"], "Language: Both · Where to save: ~/Notes");
+    assert_eq!(done["delivered"], 1);
+    let posts = thread(&store, &task);
+    assert!(posts.iter().any(|m| m["body"].as_str().unwrap().starts_with("Answered: Language: Both · Where to save: ~/Notes · by You on Mac")));
+    let inbox = store.apply("session.inbox", json!({"sessionId": loki["id"]})).unwrap();
+    let rows = inbox.as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{inbox}");
+    let reply = &rows[0];
+    assert_eq!((reply["author"].as_str(), reply["recipientId"].as_str()), (Some("You"), loki["id"].as_str()));
+    let body = reply["body"].as_str().unwrap();
+    assert!(body.starts_with("Answer to your question:\n- Language: Both\n- Where to save: ~/Notes\n```century-answers\n"), "{body}");
+    let block: Value = serde_json::from_str(body.split("```century-answers\n").nth(1).unwrap().trim_end_matches("\n```")).unwrap();
+    assert_eq!(block["id"], id);
+    assert_eq!(block["answers"][1], json!({"header": "Where to save", "question": "Where should I save it?", "answer": "~/Notes", "selected": [], "other": "~/Notes"}));
+    // The first answer won.
+    assert!(store.apply("prompt.answer", json!({"id": id, "answers": {"Which language?": "Thai", "Where should I save it?": "Desktop"}})).unwrap_err().starts_with("Already answered"));
+}
+
+#[test]
+fn a_waiting_ask_gets_its_answer_from_poll_and_unwait_hands_it_to_the_inbox() {
+    let (_dir, store, _task, loki) = setup();
+    let p = ask(&store, &loki, json!({"wait": true})).unwrap();
+    let id = p["id"].as_str().unwrap();
+    assert_eq!(store.apply("prompt.poll", json!({"id": id})).unwrap()["status"], "pending");
+    store.apply("prompt.answer", json!({"id": id, "device": "Mac", "answers": {"Which language?": "Both", "Where should I save it?": "docs/guide.md"}})).unwrap();
+    // The command is waiting: nothing in the inbox, the poll carries the answer.
+    assert_eq!(store.apply("session.inbox", json!({"sessionId": loki["id"]})).unwrap(), json!([]));
+    let polled = store.apply("prompt.poll", json!({"id": id})).unwrap();
+    assert_eq!(polled["status"], "answered");
+    assert_eq!(polled["result"]["answers"][0]["selected"], json!(["Both"]));
+    assert_eq!((polled["result"]["by"].as_str(), polled["result"]["device"].as_str()), (Some("You"), Some("Mac")));
+    // A wait that timed out: the answer goes to the inbox instead.
+    let q = ask(&store, &loki, json!({"wait": true})).unwrap();
+    let q_id = q["id"].as_str().unwrap();
+    assert_eq!(store.apply("prompt.unwait", json!({"id": q_id})).unwrap()["status"], "pending");
+    store.apply("prompt.answer", json!({"id": q_id, "answers": {"Which language?": "Thai", "Where should I save it?": "Desktop"}})).unwrap();
+    assert_eq!(store.apply("session.inbox", json!({"sessionId": loki["id"]})).unwrap().as_array().unwrap().len(), 1);
+    // A wait that died (no poll for a while) does not swallow the answer either.
+    let r = ask(&store, &loki, json!({"wait": true})).unwrap();
+    store.db.lock().unwrap().execute("UPDATE agent_prompts SET seen_at=0 WHERE id=?1", [r["id"].as_str().unwrap()]).unwrap();
+    store.apply("prompt.answer", json!({"id": r["id"], "answers": {"Which language?": "Thai", "Where should I save it?": "Desktop"}})).unwrap();
+    assert_eq!(store.apply("session.inbox", json!({"sessionId": loki["id"]})).unwrap().as_array().unwrap().len(), 2);
+    // Asks are never closed as "answered in the terminal".
+    let s = ask(&store, &loki, json!({"wait": true})).unwrap();
+    store.db.lock().unwrap().execute("UPDATE agent_prompts SET seen_at=0 WHERE id=?1", [s["id"].as_str().unwrap()]).unwrap();
+    assert_eq!(store.apply("prompt.stale", json!({})).unwrap(), json!([]));
+}
+
+#[test]
+fn another_device_answers_an_ask_through_the_channel() {
+    let (_dir, store, task, loki) = setup();
+    let p = ask(&store, &loki, json!({"wait": true})).unwrap();
+    let id = p["id"].as_str().unwrap();
+    let answer = json!({"selected": {"Which language?": ["Both"], "Where should I save it?": ["docs/guide.md"]}});
+    let checked = crate::prompts::checked_answer(&p["spec"], &answer).unwrap();
+    let body = crate::prompts::answer_body(id, &crate::prompts::answer_label(&p["spec"], &checked), &checked, "Mac");
+    let db = store.db.lock().unwrap();
+    let human = save_message_with_id(&db, &json!({"taskId": task["id"], "kind": "note", "body": body, "author": "You"}), "from-mac").unwrap();
+    db.execute("UPDATE messages SET author='You · Mac' WHERE id='from-mac'", []).unwrap();
+    let human = by_id(&db, super::super::MESSAGES, human["id"].as_str().unwrap()).unwrap();
+    on_imported(&db, &human).unwrap();
+    let r = row(&db, id).unwrap();
+    assert_eq!((r["status"].as_str(), r["answeredDevice"].as_str()), (Some("answered"), Some("Mac")));
+    assert_eq!(r["answerLabel"], "Language: Both · Where to save: docs/guide.md");
+    assert_eq!(r["answer"]["selected"]["Which language?"], json!(["Both"]));
+}
