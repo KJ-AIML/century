@@ -77,7 +77,7 @@
   font-size: var(--text-12);
   font-weight: 600;
   line-height: var(--space-20);
-  box-shadow: var(--shadow-2);
+  box-shadow: var(--surface-elev-2);
   cursor: pointer;
   pointer-events: auto;
 }

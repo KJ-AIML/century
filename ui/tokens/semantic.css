@@ -301,3 +301,43 @@
 /* ---------- Density ---------- */
 :root[data-ui-density="default"] { --h-ctl: 32px; --h-ctl-sm: 28px; --h-ctl-lg: 36px; --h-row: 32px; }
 :root[data-ui-density="comfortable"] { --h-ctl: 36px; --h-ctl-sm: 32px; --h-ctl-lg: 40px; --h-row: 36px; }
+
+/* ---------- Surface (Settings > Appearance > Surface) ----------
+   Liquid (the default): cards, dialogs, popovers, drawers, tiles and the composer sit on soft
+   shadows, with a glossy top highlight (sheen) and a top-lit gradient fill.
+   Flat (html[data-surface="flat"], set by ui/appearance.js before the first paint): solid fills,
+   no elevation, sheen or backdrop blur; outer card, dialog and tile frames keep a 1px
+   --border-subtle hairline and a 6px radius. Layout, colors, type and density do not change.
+   The shadow tokens are layers inside box-shadow lists, where `none` is not allowed, so Flat
+   sets them to --surface-none, a layer that draws nothing. Floating surfaces (--surface-elev-3)
+   keep the hairline so a menu or dialog still has an edge. */
+:root {
+  --surface-none: 0 0 transparent;
+  --surface-sheen: inset 0 1px 0 var(--glint);
+  --surface-elev-1: var(--shadow-1); /* resting card, ask card */
+  --surface-elev-2: var(--shadow-2); /* hovered card, composer, toast, first-run tiles */
+  --surface-elev-3: var(--shadow-3); /* dialog, popover, menu, drawer */
+  --surface-fill: linear-gradient(var(--bg-inset), var(--bg-surface) 40px);
+  --surface-fill-tall: linear-gradient(var(--bg-inset), var(--bg-surface));
+  --surface-fill-base: transparent; /* color under a fill; Flat makes it the solid surface */
+  --surface-blur: blur(16px);
+  --surface-scrim-blur: blur(4px);
+  --card-frame-border: 0 0 0 1px var(--border-subtle);
+  --card-radius: 8px;
+  --card-radius-lg: 10px;
+  --dialog-radius: 12px;
+}
+:root[data-surface="flat"] {
+  --surface-sheen: var(--surface-none);
+  --surface-elev-1: var(--surface-none);
+  --surface-elev-2: var(--surface-none);
+  --surface-elev-3: var(--card-frame-border);
+  --surface-fill: none;
+  --surface-fill-tall: none;
+  --surface-fill-base: var(--bg-surface);
+  --surface-blur: none;
+  --surface-scrim-blur: none;
+  --card-radius: 6px;
+  --card-radius-lg: 6px;
+  --dialog-radius: 6px;
+}

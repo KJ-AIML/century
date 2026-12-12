@@ -8,6 +8,8 @@ const APPEARANCE_KEY = "century-appearance-v2";
 // Theme choices. "dark" is Black, the default; "system" follows the OS (dark -> Black).
 // The seven app templates were retired in rework R2 (ui/appearance.js migrates a saved one).
 export const THEME_MODES = ["dark", "graphite", "light", "system"];
+// Card surface (Settings > Appearance > Surface): "liquid" (default, depth and gloss) or "flat".
+export const SURFACES = ["liquid", "flat"];
 export const THEMES = [
   { id: "dark", name: "Black" },
   { id: "graphite", name: "Graphite" },
@@ -32,6 +34,7 @@ const DEFAULTS = {
   accentColor: "orange",
   contrastMode: "high",
   uiDensity: "compact",
+  uiSurface: "liquid",
   appearanceVersion: 3,
   autoInstallSkill: true,
   quotaAlertThreshold: 20,
@@ -56,6 +59,7 @@ export function readSettings() {
     accentColor: ACCENT_COLORS.some((c) => c.id === parsed.accentColor) ? parsed.accentColor : DEFAULTS.accentColor,
     contrastMode: ["high", "standard"].includes(parsed.contrastMode) ? parsed.contrastMode : DEFAULTS.contrastMode,
     uiDensity: ["compact", "default", "comfortable"].includes(parsed.uiDensity) ? parsed.uiDensity : DEFAULTS.uiDensity,
+    uiSurface: SURFACES.includes(parsed.uiSurface) ? parsed.uiSurface : DEFAULTS.uiSurface,
     appearanceVersion: DEFAULTS.appearanceVersion,
     autoInstallSkill: typeof parsed.autoInstallSkill === "boolean" ? parsed.autoInstallSkill : DEFAULTS.autoInstallSkill,
     quotaAlertThreshold: [10, 15, 20, 25, 30].includes(Number(parsed.quotaAlertThreshold))
@@ -114,6 +118,7 @@ export function applySettingsToDom(state, customSettings = null) {
   root.dataset.accentColor = cfg.accentColor;
   root.dataset.contrastMode = cfg.contrastMode;
   root.dataset.uiDensity = cfg.uiDensity;
+  root.dataset.surface = cfg.uiSurface;
 
   if (state) {
     state.settings = cfg;
@@ -231,6 +236,7 @@ export function settingsPage(state) {
       group(t("Accent", "สีเน้นและการแสดงผล"),
         row(t("Accent color", "สีเน้น"), t("Selection, focus and the current place", "การเลือก โฟกัส และตำแหน่งปัจจุบัน"), `<span class="ap-swatches" role="group" aria-label="${t("Accent color", "สีเน้น")}">${swatches}</span>`) +
         row(t("Contrast", "ความคมชัด"), t("High raises text and line contrast", "สูง เพิ่มความคมชัดของข้อความและเส้น"), seg("set-contrast-mode", cfg.contrastMode, [["high", t("High", "สูง")], ["standard", t("Standard", "มาตรฐาน")]], t("Contrast", "ความคมชัด"))) +
+        row(t("Surface", "พื้นผิว"), t("Liquid adds depth and gloss; Flat uses solid fills and hairlines", "ลิควิด มีมิติและความเงา ส่วน เรียบ ใช้สีทึบและเส้นขอบบาง"), seg("set-ui-surface", cfg.uiSurface, [["liquid", t("Liquid", "ลิควิด")], ["flat", t("Flat", "เรียบ")]], t("Surface", "พื้นผิว"))) +
         row(t("Density", "ความหนาแน่น"), t("Row and control height", "ความสูงของแถวและปุ่ม"), seg("set-ui-density", cfg.uiDensity, [["compact", t("Compact", "กะทัดรัด")], ["default", t("Default", "ปกติ")], ["comfortable", t("Comfortable", "โปร่ง")]], t("Density", "ความหนาแน่น"))) +
         row(t("Message text size", "ขนาดตัวอักษรข้อความ"), t("Conversations and the reader", "บทสนทนาและหน้าอ่าน"),
           `<span class="ap-select-wrap"><select class="ap-select" data-change="reader-size" aria-label="${t("Message text size", "ขนาดตัวอักษรข้อความ")}">${readingSizeOptions(readingSize(state.readerSize))}</select>${icon("down", 12)}</span>`) +

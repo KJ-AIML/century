@@ -212,7 +212,7 @@
   .case-layout .case-outline { grid-column:auto;grid-row:auto; }.case-layout .case-stage { grid-column:auto;grid-row:auto; }
   .topbar .search-trigger { display:inline-flex; }
 }
-.desk-popover, .compose-shortcuts:popover-open { background:color-mix(in srgb,var(--desk-paper) 92%,transparent); box-shadow:var(--shadow-lg); backdrop-filter:blur(14px) saturate(160%); -webkit-backdrop-filter:blur(14px) saturate(160%); overscroll-behavior:contain; }
+.desk-popover, .compose-shortcuts:popover-open { background:color-mix(in srgb,var(--desk-paper) 92%,transparent); box-shadow:var(--shadow-lg); backdrop-filter:var(--surface-blur); -webkit-backdrop-filter:var(--surface-blur); overscroll-behavior:contain; }
 .modal { box-shadow:var(--shadow-lg); overscroll-behavior:contain; }
 .rail, .sheet-scroll, .inspector-scroll, .search-results, .reader-body { overscroll-behavior:contain; }
 .rail-card { border-radius:13px; }
@@ -220,7 +220,7 @@
 .artifact-image, .case-output img { outline:1px solid var(--image-outline); outline-offset:-1px; }
 .task-goal, .board-goal, .empty-desk p, .reader-markdown p { text-wrap:pretty; }
 .kpi-value, .count, .nav-count, .request-age, .message-meta time, .steps-capsule strong { font-variant-numeric:tabular-nums; }
-dialog::backdrop { backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); }
+dialog::backdrop { backdrop-filter:var(--surface-scrim-blur, blur(4px)); -webkit-backdrop-filter:var(--surface-scrim-blur, blur(4px)); }
 :root[data-theme-switching], :root[data-theme-switching] *, :root[data-theme-switching] *::before, :root[data-theme-switching] *::after { transition:none !important; animation:none !important; }
 
 /* Tactile press feedback (0.96 over 150ms ease-out; kept under reduced-motion as brief feedback) */

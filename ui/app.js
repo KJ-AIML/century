@@ -1,6 +1,6 @@
 import { icon, esc, avatar, approvalOrigin, projectStages, roomDeviceLabel, setDevicePresence, setAgentWork, shortcutKey } from "./visuals.js";
 import { renderOnboardingDesk } from "./onboard-variants.js";
-import { settingsPage, readSettings, saveSettings, resetSettings, applySettingsToDom, renderRailProfile, ACCENT_COLORS, THEME_MODES, SETTINGS_PAGES } from "./settings.js";
+import { settingsPage, readSettings, saveSettings, resetSettings, applySettingsToDom, renderRailProfile, ACCENT_COLORS, THEME_MODES, SETTINGS_PAGES, SURFACES } from "./settings.js";
 import { messageSubmission, newProjectSubmission, newTaskSubmission } from "./forms.js";
 import { projects, isGlobal, realProjects } from "./portfolio.js";
 import { examples, exampleIds } from "./examples.js";
@@ -1545,6 +1545,14 @@ async function act(button) {
     applySettingsToDom(state, next);
     paint();
     announce(id === "high" ? "High Contrast mode enabled." : "Standard contrast enabled.");
+    return;
+  }
+  if (action === "set-ui-surface" && SURFACES.includes(id)) {
+    const next = saveSettings({ uiSurface: id });
+    applySettingsToDom(state, next);
+    paint();
+    const th = next.language === "th";
+    announce(id === "flat" ? (th ? "ใช้พื้นผิวเรียบแล้ว" : "Flat surface on.") : (th ? "ใช้พื้นผิวลิควิดแล้ว" : "Liquid surface on."));
     return;
   }
   if (action === "set-ui-density" && ["compact", "default", "comfortable"].includes(id)) {

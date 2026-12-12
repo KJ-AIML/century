@@ -18,7 +18,7 @@
 .turn-owner-menu summary:hover { background: var(--bg-hover); color: var(--fg-default); }
 .turn-owner-list {
   position: absolute; z-index: 5; top: calc(100% + 4px); left: -6px; display: grid; min-width: 160px; padding: 4px;
-  border: 1px solid var(--border-strong); border-radius: var(--radius-8); background: var(--bg-raised); box-shadow: var(--shadow-1);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-8); background: var(--bg-raised); box-shadow: var(--surface-elev-1);
 }
 .turn-owner-list button {
   padding: 5px 8px; border: 0; border-radius: var(--radius-6); background: none; color: var(--fg-default);

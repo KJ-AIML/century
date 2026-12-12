@@ -284,7 +284,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, ask = false, turns = false, imgMode = '', setup = false }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, ask = false, turns = false, imgMode = '', setup = false, surface = '' }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -300,7 +300,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       // R11: the Table intro shows on a true first run until dismissed; only the intro shots keep it.
       ${intro ? '' : "localStorage.setItem('century-first-run-intro', 'done');"}
       ${chanMode ? "localStorage.setItem('century-muted-channels', JSON.stringify({ 'sp1:c-dev': true }));" : ''}
-      ${lang ? `localStorage.setItem('century-settings-v1', ${JSON.stringify(JSON.stringify({ language: lang }))});` : ''}
+      ${lang || surface ? `localStorage.setItem('century-settings-v1', ${JSON.stringify(JSON.stringify({ ...(lang ? { language: lang } : {}), ...(surface ? { uiSurface: surface } : {}) }))});` : ''}
     } catch {}
     const SNAP = ${JSON.stringify(((snap) => (termMode ? { ...snap, terminalSignals: termMode === 'attention' ? { t2: { state: 'attention' }, 'ws:ws1': { state: 'working' } } : {} } : snap))(rich && kind !== 'welcome' && kind !== 'welcome-relay' ? richSnapshot(snapshot(kind)) : snapshot(kind)))};
     // R9: a fake PTY. open answers (or refuses with 'fail'), read prints TERM_OUT once (then

@@ -374,7 +374,7 @@ body.empty-welcome #app-shell .rail #local-rail { display: none; }
   gap: 1px;
   border-radius: 8px;
   background: var(--bg-surface);
-  box-shadow: var(--shadow-3), 0 0 0 1px var(--border-subtle);
+  box-shadow: var(--surface-elev-3), 0 0 0 1px var(--border-subtle);
 }
 #app-shell .rail .sb-menu-list button {
   height: 28px;

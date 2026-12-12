@@ -1532,15 +1532,15 @@ body .empty-desk {
 .modal.reader-modal,
 .desk-popover,
 .compose-shortcuts:popover-open {
-  border-radius: 12px;
+  border-radius: var(--dialog-radius);
   border: 1px solid var(--desk-edge);
   background: var(--desk-paper);
   box-shadow: var(--shadow-lg);
 }
 .desk-popover,
 .compose-shortcuts:popover-open {
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: var(--surface-blur);
+  -webkit-backdrop-filter: var(--surface-blur);
 }
 .notice {
   border-radius: 8px;
