@@ -71,6 +71,8 @@ export const STARTS = [
     steps: [click('[data-act="open-space-onboard"]'), wait('#modal[open] [data-dialog="space-onboard"] .so-stepper'), ...(n > 1 ? [click(`#modal [data-act="so-step"][data-id="${n}"]`), wait(`#modal .so-step-pill.is-active[data-id="${n}"]`)] : [])],
     regions: ['#modal [data-dialog="space-onboard"] .sw-main'] })),
   { name: "space-create-template", opts: { ...space("c-general"), setup: true }, steps: [click('#server-rail [data-act="open-space-create"]'), wait('#modal[open] [data-act="se-tpl-pick"]')], regions: ["#modal .se-tplbox"] },
+  // Blind user 3 #2: an agent's chip in #general opens its profile in the Space; its buttons.
+  { name: "space-agent-dialog", opts: space("c-general"), steps: [wait('#sheet[open] .conv-roster [data-act="session"]'), click('#sheet .conv-roster [data-act="session"]'), wait('#modal[open] [data-dialog="space-admin-agent"]')], regions: ['#modal [data-dialog="space-admin-agent"]'] },
   { name: "palette-commands", opts: local("overview"), steps: [click(".topbar .search-trigger"), wait("#modal[open] #search-box"), wait("#results .pal-row")], regions: ["#results"] },
 ];
 
@@ -138,6 +140,11 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "search", expect: () => modal("#search-box") },
   { when: (d) => d.act === "toggle-rail", expect: () => ({ exists: "body.rail-hidden" }) },
   { when: (d) => d.act === "toggle-theme", expect: () => ({ stays: true }) },
+  // Blind user 3 #2: inside a Space, an agent (roster chip, @mention, message author, At the
+  // table, members) opens its profile dialog and stays in the Space; only "Open session"
+  // (data-leave) goes to Local Sessions.
+  { when: (d) => d.act === "session" && !d.data.leave && STARTS.find((st) => st.name === d.start)?.opts.kind === "space",
+    expect: () => ({ exists: 'body.in-space #modal[open] [data-dialog="space-admin-agent"]', notExists: 'body[data-screen="sessions"]' }) },
   { when: (d) => d.act === "session" || d.act === "search-session", expect: (d) => ({ screen: "sessions", crumb: "Sessions", notExists: "body.in-space", exists: `#page [aria-current="true"][data-id="${d.id}"], #page .is-current[data-id="${d.id}"], #page [data-act="session"][data-id="${d.id}"].current, #page .ss-head, #page h1` }) },
   { when: (d) => (d.act === "task" || d.act === "search-task") && d.id === "t1", expect: () => ({ screen: "desk", exists: "#sheet[open] .conv-head", heading: "general", crumb: "general" }) },
   { when: (d) => d.act === "task" || d.act === "search-task", expect: (d) => ({ screen: "desk", exists: "#sheet[open] .conv-head", heading: taskTitle[d.id] || "", notExists: "body.in-space" }) },
@@ -179,6 +186,8 @@ export const DESTINATIONS = [
   // Blind user 2: a message's "Move to channel…" (hover bar and right-click) opens the move
   // dialog; its Cancel closes it (Move thread is the form's submit).
   { when: (d) => d.act === "chan-msg-move", expect: () => modal('[data-dialog="space-msg-move"]') },
+  { when: (d) => d.act === "close-modal" && d.region.includes("space-admin-agent"), expect: () => ({ notExists: "#modal[open]", exists: "body.in-space" }) },
+  { when: (d) => d.act === "sa-agent-mention", expect: () => ({ exists: "body.in-space #sheet[open] .conv-head", notExists: "#modal[open]" }) },
   { when: (d) => d.act === "close-modal" && d.region.includes("space-msg-move"), expect: () => ({ notExists: "#modal[open]", screen: "desk" }) },
   // ---- palette rows
   { when: (d) => d.act === "palette-go", expect: (d) => paletteDest(d) },

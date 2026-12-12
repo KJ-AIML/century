@@ -100,12 +100,9 @@ pub(super) fn inbox(db: &Connection, p: &Value) -> Result<Value> {
             SELECT 1 FROM handoffs h WHERE h.message_id=m.id AND h.delivery IN ('pending','failed'))
         ORDER BY m.seq {page_order} LIMIT 200) ORDER BY seq"
     );
-    Ok(Value::Array(query(
-        db,
-        MESSAGES,
-        &clause,
-        params![session, after.unwrap_or(0)],
-    )?))
+    let mut rows = query(db, MESSAGES, &clause, params![session, after.unwrap_or(0)])?;
+    super::agent_activity::mark_handled(db, session, &mut rows)?;
+    Ok(Value::Array(rows))
 }
 
 pub(super) fn claim(db: &Connection) -> Result<Value> {

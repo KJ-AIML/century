@@ -370,6 +370,11 @@ export class SpaceHub extends DurableObject<Env> {
       if (!boardColumns.includes("assignee_id")) {
         this.ctx.storage.sql.exec("ALTER TABLE space_board_cards ADD COLUMN assignee_id TEXT NOT NULL DEFAULT ''");
       }
+      // Blind user 3 #3: what the agent reports when it finishes a card (`century-board
+      // card-move CARD done --summary TEXT`), shown on the card.
+      if (!boardColumns.includes("result")) {
+        this.ctx.storage.sql.exec("ALTER TABLE space_board_cards ADD COLUMN result TEXT NOT NULL DEFAULT ''");
+      }
       // W3 Space setting: an open issue whose linked card reaches Done ("ask" the owner, or "close").
       const spaceColumns = this.ctx.storage.sql
         .exec("PRAGMA table_info(spaces)")
@@ -758,7 +763,7 @@ export class SpaceHub extends DurableObject<Env> {
 
     const boardCards = this.ctx.storage.sql
       .exec(
-        `SELECT id, channel_id, title, body, stage, assignee, assignee_id, author, created_at, updated_at, rank, issue_id
+        `SELECT id, channel_id, title, body, stage, assignee, assignee_id, author, created_at, updated_at, rank, issue_id, result
          FROM space_board_cards WHERE space_id = ? ORDER BY rank DESC, updated_at DESC, id LIMIT 200`,
         spaceId,
       )
@@ -776,6 +781,7 @@ export class SpaceHub extends DurableObject<Env> {
         updatedAt: Number(b.updated_at),
         rank: Number(b.rank),
         issueId: String(b.issue_id ?? ""),
+        result: String(b.result ?? ""),
       }));
 
     const onlineCutoff = Date.now() - ONLINE_WINDOW_MS;
@@ -859,6 +865,8 @@ export class SpaceHub extends DurableObject<Env> {
         // requiredKeys and folders, DELETE /v1/spaces/:id/files {relPath} exists, and POST
         // /v1/spaces takes the chat `channels` of a template.
         setupEdit: 1,
+        // Feature flag: board cards carry `result` (PATCH board/:id accepts it).
+        boardResult: 1,
       }),
     };
   }
@@ -1374,7 +1382,7 @@ export class SpaceHub extends DurableObject<Env> {
       return { status: 400, bodyJson: JSON.stringify({ error: "Invalid JSON." }) };
     }
     const existing = this.ctx.storage.sql
-      .exec("SELECT id, title, body, stage, assignee, assignee_id, rank FROM space_board_cards WHERE space_id = ? AND id = ?", spaceId, cardId)
+      .exec("SELECT id, title, body, stage, assignee, assignee_id, rank, result FROM space_board_cards WHERE space_id = ? AND id = ?", spaceId, cardId)
       .toArray()[0];
     if (!existing) {
       return { status: 404, bodyJson: JSON.stringify({ error: "Card not found." }) };
@@ -1416,8 +1424,12 @@ export class SpaceHub extends DurableObject<Env> {
     if (payload.body !== undefined && typeof payload.body !== "string") {
       return { status: 400, bodyJson: JSON.stringify({ error: "Card notes must be text." }) };
     }
+    if (payload.result !== undefined && typeof payload.result !== "string") {
+      return { status: 400, bodyJson: JSON.stringify({ error: "Card result must be text." }) };
+    }
     const title = typeof payload.title === "string" ? payload.title.trim() : String(existing.title);
     const body = typeof payload.body === "string" ? clipped(payload.body, 8_000) : String(existing.body);
+    const result = typeof payload.result === "string" ? clipped(payload.result.trim(), 2_000) : String(existing.result ?? "");
     const changed = stage !== from;
     let rank = Number(existing.rank);
     const renumber: string[] = [];
@@ -1451,11 +1463,12 @@ export class SpaceHub extends DurableObject<Env> {
         else this.ctx.storage.sql.exec("UPDATE space_board_cards SET rank = ? WHERE space_id = ? AND id = ?", value, spaceId, id);
       });
       // A reorder alone is not card activity; a stage, assignee, title or notes change is.
-      const touched = changed || assignee !== String(existing.assignee) || title !== String(existing.title) || body !== String(existing.body);
+      const touched = changed || assignee !== String(existing.assignee) || title !== String(existing.title) || body !== String(existing.body) || result !== String(existing.result ?? "");
       this.ctx.storage.sql.exec(
-        "UPDATE space_board_cards SET title = ?, body = ?, stage = ?, assignee = ?, assignee_id = ?, rank = ?, updated_at = CASE WHEN ? THEN ? ELSE updated_at END WHERE space_id = ? AND id = ?",
+        "UPDATE space_board_cards SET title = ?, body = ?, result = ?, stage = ?, assignee = ?, assignee_id = ?, rank = ?, updated_at = CASE WHEN ? THEN ? ELSE updated_at END WHERE space_id = ? AND id = ?",
         title,
         body,
+        result,
         stage,
         assignee,
         assigneeId,
@@ -1466,7 +1479,7 @@ export class SpaceHub extends DurableObject<Env> {
         cardId,
       );
     });
-    return { status: 200, bodyJson: JSON.stringify({ ok: true, id: cardId, title, body, stage, assignee, assigneeId, rank }) };
+    return { status: 200, bodyJson: JSON.stringify({ ok: true, id: cardId, title, body, result, stage, assignee, assigneeId, rank }) };
   }
 
   /** Delete a board card (`boardEdit`). Deleting a card that is already gone is a 404. */
@@ -2019,9 +2032,21 @@ export class SpaceHub extends DurableObject<Env> {
       typeof payload.platform === "string" ? clipped(payload.platform.trim(), 24) : "unknown";
     const wsPath =
       typeof payload.wsPath === "string" ? clipped(payload.wsPath.trim(), 240) : "";
+    // Blind user 3 #1: a device that left the Space is dropped at once (not "online" for
+    // another 90 s); a device that quits keeps its row but reads offline right away.
+    if (payload.left === true) {
+      this.ctx.storage.sql.exec(
+        "DELETE FROM space_devices WHERE space_id = ? AND device_id = ?",
+        spaceId,
+        deviceId,
+      );
+      return { status: 200, bodyJson: JSON.stringify({ ok: true, left: true }) };
+    }
     const agents = Array.isArray(payload.agents) ? payload.agents.slice(0, 20) : [];
-    this.recordHeartbeat(spaceId, deviceId, deviceName, platform, wsPath, agents, Date.now());
-    return { status: 200, bodyJson: JSON.stringify({ ok: true }) };
+    const now = Date.now();
+    const seen = payload.offline === true ? now - ONLINE_WINDOW_MS - 1 : now;
+    this.recordHeartbeat(spaceId, deviceId, deviceName, platform, wsPath, agents, seen);
+    return { status: 200, bodyJson: JSON.stringify({ ok: true, ...(payload.offline === true ? { offline: true } : {}) }) };
   }
 
   private recordHeartbeat(

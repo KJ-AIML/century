@@ -26,6 +26,10 @@ const DICT = {
   "Open terminal": "เปิดเทอร์มินัล", "Install board skill": "ติดตั้ง skill ของบอร์ด", "Ask a participant": "ถามผู้ร่วมงาน",
   "Continue with…": "ส่งต่อให้…", "Copy context": "คัดลอกบริบท", "Attach folder": "แนบโฟลเดอร์", "Workflow": "ขั้นตอนงาน", "Exchange": "บทสนทนาล่าสุด",
   "Questions": "คำถาม", "Decisions": "การตัดสินใจ", "Results": "ผลลัพธ์", "Waiting on a response": "รอคำตอบอยู่",
+  "This file is on": "ไฟล์นี้อยู่บน", "Ask": "ขอให้", "to share it to share-resources/ so this device can open it.": "แชร์ไฟล์ไว้ใน share-resources/ เพื่อให้เครื่องนี้เปิดได้",
+  "This file is not in this device's folder. If another device made it, ask its agent to share it to share-resources/.": "ไฟล์นี้ไม่อยู่ในโฟลเดอร์ของเครื่องนี้ ถ้าอีกเครื่องสร้างไว้ ให้ขอเอเจนต์ของเครื่องนั้นแชร์ไว้ใน share-resources/",
+  "to share it": "แชร์ไฟล์นี้", "This file is shared in the Space. Open it in #share-resources.": "ไฟล์นี้แชร์ไว้ใน Space แล้ว เปิดได้ที่ #share-resources", "Open in #share-resources": "เปิดใน #share-resources", "Posts a request to the agent in this channel": "ส่งคำขอถึงเอเจนต์ในห้องนี้",
+  "Asked": "ขอให้", "to share it. Its reply shows in this channel.": "แชร์ไฟล์แล้ว คำตอบจะแสดงในห้องนี้",
   "Files on this card": "ไฟล์บนการ์ดนี้", "Files in this channel": "ไฟล์ในห้องนี้", "Show": "แสดง", "All files": "ไฟล์ทั้งหมด",
   "Filter files": "กรองไฟล์", "Attach a file from the checkout": "แนบไฟล์จากโฟลเดอร์งาน", "No files in this selection.": "ไม่มีไฟล์ในตัวเลือกนี้",
   "Text": "ข้อความ", "Image": "รูปภาพ", "File": "ไฟล์",
@@ -114,6 +118,7 @@ export const LF = {
   replyTo: (who) => (TH ? `ตอบ ${who}` : `Reply to ${who}`),
   // Blind user 2 #14: the folded part of a work brief addressed to an agent.
   briefFor: (agent) => (TH ? `รายละเอียดงานสำหรับ ${agent}` : `Brief for ${agent}`),
+  sentTo: () => (TH ? "ส่งถึง" : "Sent to"),
   sharedWith: (device) => (TH ? `แชร์กับ ${device}` : `shared with ${device}`),
   sessionOn: (device) => (TH ? `Session บน ${device}` : `Session on ${device}`),
   runsOn: (device) => (TH ? `เอเจนต์นี้รันบน ${device} และตอบจากเครื่องนั้น` : `This agent runs on ${device} and answers from there.`),

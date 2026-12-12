@@ -178,6 +178,7 @@ fn leave_tells_the_relay_then_forgets_the_space_here_and_keeps_the_project() {
     assert_eq!(calls[1].2["deviceId"], device_id);
     assert_eq!(calls[1].2["agents"], json!([]));
     assert_eq!(calls[1].2["wsPath"], "");
+    assert_eq!(calls[1].2["left"], true, "a current relay drops this device's row");
     let local = local_space(&dev);
     assert!(local["local"].is_null());
     assert_eq!(local["channels"], json!([]));
@@ -255,4 +256,23 @@ fn delete_on_an_old_relay_or_an_already_deleted_space() {
     assert_eq!(res["deleted"], true);
     assert_eq!(res["alreadyDeleted"], true);
     assert!(local_space(&dev)["local"].is_null());
+}
+
+#[test]
+fn leave_posts_a_left_note_in_general_and_sends_it_before_the_bindings_go() {
+    let dev = device();
+    let flushed = RefCell::new(Vec::<(String, usize)>::new());
+    let relay = Relay::new(|_, _, _: &Value| Ok(json!({"removed": true})));
+    relay
+        .run(&dev, |cx| {
+            leave_with(cx, &json!({"spaceId": SP}), &|task| {
+                // Still bound when the note is sent: the relay has not been told yet.
+                flushed.borrow_mut().push((task.to_owned(), relay.calls().len()));
+            })
+        })
+        .unwrap();
+    assert_eq!(flushed.borrow().as_slice(), [(dev.general.clone(), 0)]);
+    let thread = dev.store.apply("task.thread", json!({"taskId": dev.general})).unwrap();
+    let note = thread.as_array().unwrap().iter().find(|m| m["kind"] == "note").expect("a left note");
+    assert!(note["body"].as_str().unwrap().ends_with(" left the Space."), "{note}");
 }

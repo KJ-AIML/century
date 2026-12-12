@@ -1,4 +1,4 @@
-import { artifactsPanel, bindDividers, cardTools, chapters, clampPane, composerMeter, demoOptions, demoParticipants, modelPicker, stepsCapsule, stepsPanel, workbenchDocument } from "./workbench.js";
+import { artifactsPanel, bindDividers, cardTools, fileElsewhere, missingFileText, shareRequestBody, sharedInSpace, chapters, clampPane, composerMeter, demoOptions, demoParticipants, modelPicker, stepsCapsule, stepsPanel, workbenchDocument } from "./workbench.js";
 import { buildInsightsReport, handleInsightAction, insightPreferences, insightsPage, quotaStrip, quotasPopover } from "./insights.js";
 import { renderOnboardingDesk } from "./onboard-variants.js";
 
@@ -211,7 +211,9 @@ export function connectWorkbench(s, api) {
     if(!taskId||!f)return;
     const cookie=++fileRequest;
     s.lastArtifact={workspaceId:s.workspaceId,taskId,path};saveView();
-    s.fileSelection={taskId,path,format:"preview",payload:null,error:f.exists?"":"This file is a reference in the conversation. Attach its checkout to read it."};
+    const shared=f.exists?"":sharedInSpace(s,path);
+    const owner=f.exists||shared?null:fileElsewhere(s,path);
+    s.fileSelection={taskId,path,format:"preview",payload:null,error:f.exists?"":missingFileText(s,path,owner),ask:owner,shared};
     render();if(!f.exists)return;
     try{const contents=await invoke("file.preview",{taskId,path});if(s.taskId===taskId&&cookie===fileRequest)s.fileSelection.payload=contents;}
     catch(err){if(s.taskId===taskId&&cookie===fileRequest)s.fileSelection.error=String(err);}
@@ -326,6 +328,16 @@ export function connectWorkbench(s, api) {
       const reader=$("artifact-reader");patch(reader,artifactsPanel(s,true));reader.showModal();reader.querySelector(".artifact-body")?.focus();return true;
     }
     if(act==="collapse-file"){$("artifact-reader").close();return true;}
+    if(act==="ask-share-file"){
+      const sel=s.fileSelection,owner=sel?.ask;
+      if(!sel||!owner||sel.taskId!==s.taskId)return true;
+      await locked("ask-share-file",button,async()=>{
+        await invoke("message.post",{taskId:sel.taskId,kind:"question",recipientId:owner.agentId,body:shareRequestBody(owner,sel.path)});
+        sel.error=L("Asked")+" "+owner.agentName+" "+L("to share it. Its reply shows in this channel.");sel.ask=null;
+        announce(sel.error);await refresh?.();render();
+      });
+      return true;
+    }
     if(act==="close-file"){fileRequest++;s.fileSelection=null;s.lastArtifact=null;saveView();render();return true;}
     if(act==="file-format"){if(s.fileSelection)s.fileSelection.format=id==="source"?"source":"preview";render();return true;}
     if(act==="reveal-file"){await invoke("file.reveal",{taskId:s.taskId,path:id});return true;}
@@ -369,7 +381,7 @@ export function connectWorkbench(s, api) {
       el.setAttribute("aria-valuetext",s.picker.effort);const output=$("model-popover").querySelector(".effort-head span");if(output)output.textContent=s.picker.effort;return true;}
     return false;
   }
-  const verbs=new Set(["quota-menu","model-picker","example-model","close-flyout","apply-model","desk-mode","chapter","open-steps","desk-files","step-toggle","pick-file","preview-file","close-file","file-format","reveal-file","insert-file","desk-preset","desk-theme","slow-motion","sound-cues","study-provider","study-effort"]);
+  const verbs=new Set(["quota-menu","model-picker","example-model","close-flyout","apply-model","desk-mode","chapter","open-steps","desk-files","step-toggle","pick-file","preview-file","close-file","ask-share-file","file-format","reveal-file","insert-file","desk-preset","desk-theme","slow-motion","sound-cues","study-provider","study-effort"]);
   const handles=name=>verbs.has(name)||name==="expand-file"||name==="collapse-file"||name==="focus-style"||name==="desk-accent"||name==="composer-voice"||name==="usage-import-session"||name==="usage-import-claude"||name?.startsWith("insight-")||name?.startsWith("pick-");
   return {load,render,handles,action,onChange,onInput,dismiss,updateCard,previewFile};
 }

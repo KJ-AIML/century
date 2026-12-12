@@ -91,9 +91,11 @@ assert.equal(waiting.label, "Ready · assigned “Write notes”");
 assert.equal(sessionSignal({ id: "win", name: "WinBot", status: "offline", mode: "managed" }, null).label, "Offline · not started", "an offline agent is not said to work");
 // The profile card (At the table > agent) uses the same words; it said "Idle".
 assert.doesNotMatch(read("ui/space-admin.js"), /T\("Idle", "ว่าง"\)/);
-assert.match(read("ui/space-admin.js"), /sessionSignal\(local \|\| \{ id: a\.id, name: a\.name/);
+// Blind user 3 #4: another device's agent takes what its heartbeat says (withHeartbeat builds
+// { id, name, provider, status } from the heartbeat row when this device has no session).
+assert.match(read("ui/space-admin.js"), /sessionSignal\(local \|\| withHeartbeat\(proxy \|\| null, a\), null\)/);
 // At the table passes the agent's id and name, so its card is found.
-assert.match(read("ui/spaces.js"), /sessionSignal\(known\.get\(a\.id\) \|\| \{ id: a\.id, name: a\.name, status: a\.status \}/);
+assert.match(read("ui/spaces.js"), /sessionSignal\(withHeartbeat\(known\.get\(a\.id\), a\) \|\| \{ id: a\.id, name: a\.name, status: a\.status \}/);
 assert.match(read("ui/app.js"), /setAgentWork\(state\.spaceDetail\)/);
 setAgentWork(null);
 assert.equal(sessionSignal({ id: "win", name: "WinBot", status: "ready" }, null).label, "Ready");

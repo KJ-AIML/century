@@ -1,4 +1,4 @@
-import { esc, btn, noItems, icon, avatar, sessionSignal, statusWords } from "./visuals.js";
+import { esc, btn, noItems, icon, avatar, sessionSignal, statusWords, withHeartbeat, activityLine } from "./visuals.js";
 import { L, channelTopic } from "./chat-th.js";
 import { sideRow, sideLabel, sideIconButton, withPresence, presenceOf } from "./sidebar.js";
 import { spaceBoard, boardSkeleton, boardError } from "./board.js";
@@ -201,7 +201,7 @@ export function renderSpaceSidebar(s) {
   const header = `<div class="sb-head">${menu}<span class="sb-head-actions">${sideIconButton("plus", "open-space-add-channel", th ? "เพิ่มห้อง" : "Add channel")}${sideIconButton("settings", "space-settings", th ? "ตั้งค่า Space" : "Space settings", `data-id="${esc(sp.id)}"${s.spaceSection === "settings" ? ' aria-current="page"' : ""}`)}</span></div>`;
   const pathRow = local?.localWsPath
     ? `<div class="sb-path" title="${esc(local.localWsPath)}">${icon("folder", 14)}<span class="mono">${esc(local.localWsPath)}</span></div>`
-    : `<div class="sb-path is-unset">${icon("folder", 14)}<span>${esc(th ? "ยังไม่ได้ตั้งค่าบนเครื่องนี้" : "Not set up on this device")}</span>${btn(th ? "ตั้งค่า" : "Set up", "open-space-onboard", { id: sp.id, cls: "sb-path-action" })}</div>`;
+    : `<div class="sb-path is-unset">${icon("folder", 14)}<span title="${esc(th ? "ยังไม่ได้ตั้งค่าบนเครื่องนี้" : "Not set up on this device")}">${esc(th ? "ยังไม่ตั้งค่า" : "Not set up here")}</span>${btn(th ? "ตั้งค่า" : "Set up", "open-space-onboard", { id: sp.id, cls: "sb-path-action" })}</div>`;
 
   // AT THE TABLE: agents grouped by device (online first). An agent row opens that agent: its
   // session when it runs on this device, otherwise its profile (device, status, Mention, Members).
@@ -212,7 +212,7 @@ export function renderSpaceSidebar(s) {
   const known = new Map((s.data?.sessions || []).map((x) => [x.id, x]));
   const signalOf = (a) => !a.device.online && !a.device.isThisDevice
     ? { state: "offline", reason: "device offline", label: L("Offline") + " · " + L("device offline") }
-    : sessionSignal(known.get(a.id) || { id: a.id, name: a.name, status: a.status }, null);
+    : sessionSignal(withHeartbeat(known.get(a.id), a) || { id: a.id, name: a.name, status: a.status }, null);
   // Blind user 2 (#6): a Space this device left shows no agents of its own at the table.
   const leftHere = isLeftHere(s, sp.id);
   const agents = devices.flatMap((d) => (d.agents || []).map((a) => ({ ...a, device: d, signal: signalOf({ ...a, device: d }) })))
@@ -224,7 +224,9 @@ export function renderSpaceSidebar(s) {
         ...(mine ? { act: "session", id: mine.id } : { act: "space-agent", attrs: `data-agent="${esc(a.id || "")}" data-name="${esc(a.name)}" data-device="${esc(a.device.deviceName || "")}"` }),
         cls: "sb-agent-row",
         lead: withPresence(avatar(a.provider, "sb-provider"), presenceOf(a.signal.state)),
-        label: a.name, after: roleBadge(a.role || mine?.role), title: `${a.name}${a.role || mine?.role ? " · " + (a.role || mine?.role) : ""} · ${a.provider} · ${a.device.deviceName} · ${statusWords(a.signal)}`,
+        // Blind user 3 #4: what it is doing and when it last posted, at a glance (no hover).
+        label: a.name, after: roleBadge(a.role || mine?.role), sub: activityLine(a.signal, a, th),
+        title: `${a.name}${a.role || mine?.role ? " · " + (a.role || mine?.role) : ""} · ${a.provider} · ${a.device.deviceName} (${a.device.online || a.device.isThisDevice ? (th ? "ออนไลน์" : "online") : (th ? "ออฟไลน์" : "offline")}) · ${activityLine(a.signal, a, th)}`,
         meta: `<span class="sb-meta">${esc(a.device.deviceName)}</span>`, muted: !a.device.online,
       }); }).join("")
     : `<span class="sb-note">${esc(th ? "ยังไม่มีเอเจนต์ใน Space นี้" : "No agents in this Space yet")}</span>`;
