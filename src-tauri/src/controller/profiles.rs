@@ -96,8 +96,13 @@ impl Controller {
                 Err(e) => prepared.notes.push(format!("Permission prompts stay in the terminal only: {e}")),
             }
         }
+        // Context care: restarted with a summary (the owner's click), the kickoff says to read it first.
+        prepared.handoff = self
+            .store
+            .apply("context.handoff.get", json!({"sessionId": id}))
+            .is_ok_and(|h| h["pending"] == true);
         self.note(id, run, &prepared.notes);
-        Ok((!profile.is_empty() || bridged).then_some(prepared))
+        Ok((!profile.is_empty() || bridged || prepared.handoff).then_some(prepared))
     }
 
     /// Managed Codex: `-c mcp_servers.*` overrides and the environment that carries their secrets.

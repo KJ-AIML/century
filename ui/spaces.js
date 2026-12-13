@@ -1,5 +1,6 @@
 import { esc, btn, noItems, icon, avatar, sessionSignal, statusWords, withHeartbeat, activityLine } from "./visuals.js";
 import { L, channelTopic } from "./chat-th.js";
+import { contextMeter } from "./context-care.js";
 import { sideRow, sideLabel, sideIconButton, withPresence, presenceOf } from "./sidebar.js";
 import { spaceBoard, boardSkeleton, boardError } from "./board.js";
 import { introActive, introPage, welcomePage, spaceSetup } from "./first-run.js";
@@ -225,7 +226,7 @@ export function renderSpaceSidebar(s) {
         cls: "sb-agent-row",
         lead: withPresence(avatar(a.provider, "sb-provider"), presenceOf(a.signal.state)),
         // Blind user 3 #4: what it is doing and when it last posted, at a glance (no hover).
-        label: a.name, after: roleBadge(a.role || mine?.role), sub: activityLine(a.signal, a, th),
+        label: a.name, after: roleBadge(a.role || mine?.role) + contextMeter(mine, th), sub: activityLine(a.signal, a, th),
         title: `${a.name}${a.role || mine?.role ? " · " + (a.role || mine?.role) : ""} · ${a.provider} · ${a.device.deviceName} (${a.device.online || a.device.isThisDevice ? (th ? "ออนไลน์" : "online") : (th ? "ออฟไลน์" : "offline")}) · ${activityLine(a.signal, a, th)}`,
         meta: `<span class="sb-meta">${esc(a.device.deviceName)}</span>`, muted: !a.device.online,
       }); }).join("")

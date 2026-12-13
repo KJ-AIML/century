@@ -64,6 +64,7 @@ export const STARTS = [
   { name: "space-move-dialog", opts: space("c-general"), steps: [wait('#thread [data-act="chan-msg-move"][data-id="m1"]'), click('#thread [data-act="chan-msg-move"][data-id="m1"]'), wait('#modal[open] [data-dialog="space-msg-move"]')], regions: ['#modal [data-dialog="space-msg-move"]'] },
   { name: "palette-results", opts: space("c-board"), steps: [click(".topbar .search-trigger"), wait("#modal[open] #search-box"), { type: "caption" }, wait("#results .pal-row")], regions: ["#results"] },
   // Agent profiles: the session card and the profile dialog (role, persona, Tools & MCP).
+  { name: "context-needs", opts: { ...local("overview"), context: true }, steps: [click('#needs-chip [data-act="needs-you"]'), wait('#page .ny-item[data-kind="context"]'), click('#page .ny-item[data-kind="context"]'), wait('#page .ny-detail[data-request-kind="context"]')], regions: ["#page .ny-detail"] },
   { name: "agent-profile", opts: { ...local("overview"), profiles: true }, steps: [click('#nav [data-view="sessions"]'), wait("#page .ap-card"), click('#page .ap-card [data-act="ap-open"]'), wait('#modal[open] [data-dialog="ap-profile"] form')], regions: ['#modal [data-dialog="ap-profile"]'] },
   // Editable Space setup (setup-edit.js): every control of the four wizard steps, and the
   // template picker of Create a Space.
@@ -230,6 +231,8 @@ export const DESTINATIONS = [
   // Restart run = reopen-session above; Run in Century opens the agent's terminal), Add / Share
   // in the participants dialog (stays in it), and the setup's last screen (Try again stays; Open
   // #general opens the channel's conversation).
+  // Context care: Restart with summary restarts the agent in place.
+  { when: (d) => d.act === "context-restart", expect: () => ({ staysPlace: true }) },
   { when: (d) => d.act === "run-in-century", expect: () => ({ exists: "#terminal-dock[open], body[data-screen=terminal]" }) },
   { when: (d) => d.act === "participate", expect: () => ({ exists: '#modal[open] [data-dialog="members"]', stays: true }) },
   // Blind user 2: "Ask <device> to add it" posts a request and stays in the members dialog (the

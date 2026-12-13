@@ -198,6 +198,9 @@ pub struct Prepared {
     pub secret_env: Vec<(String, String)>,
     /// Prefix the on-call kickoff with `POINTER`.
     pub pointer: bool,
+    /// Context care: the owner restarted this session with a summary; the kickoff says to read
+    /// it first (`crate::context_care::HANDOFF_POINTER`).
+    pub handoff: bool,
     pub notes: Vec<String>,
 }
 
@@ -419,8 +422,8 @@ pub fn prepare(db: &Path, session: &str, provider: &str, p: &Profile, guide: &st
     Ok(out)
 }
 
-/// Claude Code only: the per-session settings file (folder 0700, file 0600) whose
-/// `PermissionRequest` hook sends permission prompts and AskUserQuestion questions to Century
+/// Claude Code only: the per-session settings file (folder 0700, file 0600) with its statusLine
+/// (context meter) and the `PermissionRequest` hook sends permission prompts and AskUserQuestion questions to Century
 /// (`century-board prompt-hook`, crate::prompts). Returns the `--settings=FILE` argument. The
 /// owner's own settings and hooks still apply: `--settings` adds to them.
 pub fn claude_prompt_settings(db: &Path, session: &str, board: &Path) -> Result<String, String> {
@@ -430,11 +433,15 @@ pub fn claude_prompt_settings(db: &Path, session: &str, board: &Path) -> Result<
     }
     let dir = state_dir(db, session)?;
     private_dir(&dir)?;
+    // Context care (crate::context_care): Claude Code's statusLine hands its context reading
+    // (`context_window.used_percentage`) to `century-board status-line` on every update, for
+    // Century's read-only meter. It replaces the owner's own status line in this session only;
+    // the footer shows "Century · context N%".
     let settings = json!({"hooks": {"PermissionRequest": [{"matcher": "*", "hooks": [{
         "type": "command",
         "command": format!("\"{board}\" prompt-hook"),
         "timeout": crate::prompts::HOOK_TIMEOUT_SECS,
-    }]}]}});
+    }]}]}, "statusLine": {"type": "command", "command": format!("\"{board}\" status-line"), "padding": 0}});
     let file = dir.join("claude-settings.json");
     write_private(&file, &serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?)?;
     Ok(format!("--settings={}", path_text(&file)?))
@@ -654,6 +661,8 @@ mod tests {
         let hook = &cfg["hooks"]["PermissionRequest"][0]["hooks"][0];
         assert_eq!(hook["command"], format!("\"{}\" prompt-hook", board.display()));
         assert_eq!(hook["timeout"], crate::prompts::HOOK_TIMEOUT_SECS);
+        assert_eq!(cfg["statusLine"]["type"], "command");
+        assert_eq!(cfg["statusLine"]["command"], format!("\"{}\" status-line", board.display()));
         #[cfg(unix)]
         assert_eq!(mode(&file), 0o600);
         // A profile rewrite leaves no stale copy behind; deleting the session removes it.

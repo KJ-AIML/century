@@ -140,6 +140,7 @@ const views = [
   // Space and project management: Tools & secrets, Space settings, Leave / Delete, agent profile, right-click menus.
   ...adminViews(),
   ...agentProfileViews(),
+  ...contextCareViews(),
   ...requestViews(),
   // Turn-taking in channels: the chip, owner and handling line, held reply, hop notice, merged
   // ask card, Who answers settings, the Space's routing assistant.
@@ -352,6 +353,21 @@ function requestViews() {
           { click: '#thread [data-option-chips] [data-group="C"][data-n="2"]' }, { wait: '#thread [data-option-chips] [data-act="oc-send"]:not([disabled])' }], { widths: [1360] }),
       ];
     })(),
+  ];
+}
+
+// Context care (ui/context-care.js): the read-only meter on Sessions and the session page, and
+// the Needs you item for a full context with Restart with summary (EN / TH).
+function contextCareViews() {
+  const local = { view: "desk", workspaceId: "ws1", sessionId: "s1" };
+  const r = (name, steps, extra = {}) => ({ name, kind: "local", rich: true, context: true, view: local, steps, ...extra });
+  const sess = [{ click: '#nav [data-view="sessions"]' }, { wait: 'body[data-screen="sessions"] #page .ctx-row' }];
+  const needs = [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: '#page .ny-item[data-kind="context"]' }, { click: '#page .ny-item[data-kind="context"]' }, { wait: '#page .ny-detail[data-request-kind="context"]' }];
+  return [
+    r("context-sessions", sess, { widths: [1360, 840] }),
+    r("context-sessions-th", sess, { lang: "th", widths: [1360] }),
+    r("context-needs", needs, { widths: [1360, 840] }),
+    r("context-needs-th", needs, { lang: "th", widths: [1360] }),
   ];
 }
 

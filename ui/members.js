@@ -8,6 +8,7 @@ import { L, LF } from "./chat-th.js";
 import { esc, icon, avatar, shortcutKey, sessionSignal, statusWords, withHeartbeat, ago } from "./visuals.js";
 import { createGate, LOCAL_CHECK_MS, LEGACY_MEMBERS_MS } from "./sync-watch.js";
 import { roleBadge } from "./agent-profile.js";
+import { contextWords } from "./context-care.js";
 
 export const POLL_MS = 30_000;
 /** The relay keeps a channel member live this long after its last sync (relay members.ts). */
@@ -35,7 +36,8 @@ export function agentState(agent, deviceOnline, session = null) {
   if (session) {
     if (session.roomPeer && !deviceOnline) return { key: "offline", label: L("Offline") + " · " + L("device offline") };
     const signal = sessionSignal(session, null);
-    return { key: TONE_OF[signal.state] || "offline", label: statusWords(signal) };
+    const ctx = contextWords(session);
+    return { key: TONE_OF[signal.state] || "offline", label: statusWords(signal) + (ctx && session.context?.state !== "full" ? " · " + ctx : "") };
   }
   switch (agent.status) {
     case "running": return { key: "working", label: L("Running") };

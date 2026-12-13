@@ -1,6 +1,7 @@
 mod agent_env;
 mod agent_launch;
 pub mod attachments;
+pub mod context_care;
 mod controller;
 mod native_console;
 mod notify;
@@ -122,6 +123,7 @@ pub mod headless {
     use super::*;
     use std::path::Path;
     pub use crate::controller::Timing as AutostartTiming;
+    pub use crate::controller::CareTiming;
 
     pub struct Headless {
         team: Arc<team::Team>,
@@ -173,6 +175,11 @@ pub mod headless {
                 return attachments::open_located(&self.team, &payload, false);
             }
             route(&self.team, &self.core, op, payload)
+        }
+
+        /// Starts the context care loop (controller/context_care.rs).
+        pub fn start_context_care(&self, timing: CareTiming) {
+            self.core.start_context_care(timing);
         }
 
         /// Starts the agents that were running when this board last closed (see
@@ -283,6 +290,8 @@ pub fn run() {
             notify::desktop::listen(app.handle()).map_err(std::io::Error::other)?;
             // The window is up: agents that were running when Century last quit come back.
             core.resume_agents(controller::Timing::desktop());
+            // Context care: read-only meters and "stopped · context full".
+            core.start_context_care(controller::CareTiming::desktop());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![dispatch])

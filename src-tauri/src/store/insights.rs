@@ -38,6 +38,11 @@ pub(super) fn write(db: &Connection, op: &str, p: &Value) -> Result<Value> {
                 excluded.output>=provider_turn_usage.output AND excluded.cached>=provider_turn_usage.cached AND
                 excluded.reasoning>=provider_turn_usage.reasoning",
                 params![id,run,turn,number,optional(data,"model",240)?,at,n[0],n[1],n[2],n[3],data["contextUsed"].as_i64(),data["contextWindow"].as_i64()])?;
+            // Context care: the run's context meter (crate::context_care).
+            if data["contextUsed"].is_i64() && data["contextWindow"].is_i64() {
+                super::context_care::op(db, "context.report", &json!({"sessionId": id, "used": data["contextUsed"],
+                    "window": data["contextWindow"], "source": "codex"}))?;
+            }
         }
         "provider.quota" => {
             let rows = data["windows"].as_array().ok_or("Invalid quota windows.")?;

@@ -10,6 +10,8 @@ import { attentionItems, isGlobal } from "./portfolio.js";
 import { TABLE_MARK } from "./spaces.js";
 import { isInApp, isNative } from "./views.js";
 import { requestCard, requestWords } from "./requests.js";
+import { contextDetail } from "./context-care.js";
+import { chatTh } from "./chat-th.js";
 
 /** Kind label, verb, action and glyph for one queue item (same words as today's queue rows). */
 export function needsMeta(item) {
@@ -18,6 +20,12 @@ export function needsMeta(item) {
     const asking = requestWords.needs(item.session?.name || item.request?.agent || "Agent");
     return { approval: false, terminal: false, external: false, sending: false, prompt: true, label: asking,
       verb: "Answer", short: "Answer", action: item.task ? "task" : "session", glyph: "ask" };
+  }
+  if (kind === "context") {
+    const th = chatTh();
+    return { approval: false, terminal: false, external: false, sending: false, context: true,
+      label: th ? "บริบทเต็ม" : "Context full", verb: th ? "เริ่มใหม่พร้อมสรุป" : "Restart with summary", short: th ? "เริ่มใหม่" : "Restart",
+      action: "context-restart", glyph: "alert" };
   }
   const approval = kind === "approval", terminal = kind === "terminal";
   const external = !approval && !terminal && row.target !== "you", sending = row.status === "sending";
@@ -113,7 +121,9 @@ export function needsDetail(s, item) {
   const openCard = task ? btn("Open card", "task", { id: task.id, cls: "ny-ghost", attrs: row.questionId ? 'data-at="' + esc(row.questionId) + '"' : "" }) : "";
   const openSession = session ? btn("Open session", "session", { id: session.id, cls: "ny-ghost" }) : "";
   let body = "", acts = "";
-  if (m.prompt) {
+  if (m.context) {
+    ({ body, acts } = contextDetail(session));
+  } else if (m.prompt) {
     // The same request card as in the conversation, answered here.
     body = requestCard(item.request, { compact: true, provider: session?.provider || "" });
   } else if (m.approval) {
