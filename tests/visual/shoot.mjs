@@ -224,7 +224,7 @@ const views = [
 ];
 // Surface: Flat (Settings > Appearance > Surface, html[data-surface="flat"]): the same scenes as
 // their Liquid originals in all three themes, plus the live switch from Liquid in Settings (EN / TH).
-const flatScenes = ["space-board", "ask-card", "turns-merged-ask", "task-delete-dialog", "settings-appearance", "conv-composer-at", "local-overview"];
+const flatScenes = ["space-board", "ask-card", "turns-merged-ask", "task-delete-dialog", "settings-appearance", "conv-composer-at", "local-overview", "space-setup", "setup-proposal-card"];
 for (const name of flatScenes) {
   const v = views.find((x) => x.name === name);
   if (!v) throw new Error(`flat scene: no view named ${name}`);
@@ -275,6 +275,8 @@ function adminViews() {
     sv("space-tools-delete", [...tools, { click: '#page [data-act="sa-secret-delete"][data-id="OPENAI_API_KEY"]' }, { wait: '#modal [data-dialog="space-admin-secret-delete"]' }]),
     sv("space-settings", settings),
     sv("space-settings-th", settings, { lang: "th", widths: [1360] }),
+    sv("space-setup", [...settings, { wait: "#page #sa-setup" }], { setup: true }),
+    sv("space-setup-th", [...settings, { wait: "#page #sa-setup" }], { setup: true, lang: "th", widths: [1360] }),
     sv("space-settings-danger", [...settings, { focus: '#page [data-act="sa-delete"]' }], { keepFocus: true }),
     sv("space-settings-old-relay", [...settings, { focus: '#page [data-act="sa-leave"]' }], { spaceMode: "old", keepFocus: true }),
     sv("space-leave-dialog", [...settings, { click: '#page [data-act="sa-leave"]' }, { wait: '#modal [data-dialog="space-admin-leave"]' }]),
@@ -326,6 +328,8 @@ function requestViews() {
   const needs = [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: 'body[data-screen="inbox"] #page .ny-item[data-kind="prompt"]' }, { click: '#page .ny-item[data-kind="prompt"]' }, { wait: '#page .ny-detail .rq' }];
   return [
     r("request-card", chat, two),
+    { name: "setup-proposal-card", kind: "space", prompts: true, setupProposal: true, view: space("c-general"), steps: [{ wait: '#thread .rq[data-request="p6"] [data-act="setup-apply"]' }], ...two },
+    { name: "setup-proposal-card-th", kind: "space", prompts: true, setupProposal: true, lang: "th", view: space("c-general"), steps: [{ wait: '#thread .rq[data-request="p6"] [data-act="setup-apply"]' }], widths: [1360] },
     r("request-card-th", chat, { lang: "th", widths: [1360, 840] }),
     r("request-card-answered", [...chat, { click: '#thread .rq[data-request="p1"] [data-choice="always"]' }, { wait: '#thread .rq[data-request="p1"][data-state="answered"]' }], { widths: [1360] }),
     { name: "request-needs-you", kind: "local", rich: true, prompts: true, view: { view: "desk", workspaceId: "ws1" }, steps: needs, ...two },

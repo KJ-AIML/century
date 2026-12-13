@@ -321,7 +321,8 @@ fn choose_section(windows: bool) -> String {
          ```\n\n\
          The answer is JSON: `{{\"status\": \"answered\", \"answers\": [{{\"header\", \"question\", \"answer\", \"selected\", \"other\"}}]}}`. \
          Without `--wait` it arrives in your inbox as a message addressed to you, with the same JSON in a ```century-answers block. \
-         If the owner chose with Claude Code's own question dialog instead, that works too.\n"
+         If the owner chose with Claude Code's own question dialog instead, that works too.\n\n\
+         When you need to change this Space's setup for everyone (SETUP.md, AGENTS.md, channels, the pinned brief, required key names, starter folders), do not edit those files only on this device. Use `century-board setup show` to read the current setup, then `century-board setup propose --json JSON` (or `--stdin`). The owner gets a diff card and a Needs you item; nothing is written until they press Apply for everyone. An invalid proposal is an error, never a card. `--wait` prints the result (or it arrives in your inbox as a ```century-setup block).\n"
     )
 }
 
@@ -871,6 +872,7 @@ mod tests {
         assert!(agents_md.contains("use `century-board ask` (never a plain-text list). Keep it to 4 questions at most.\n"), "and in On Call");
         assert!(agents_md.contains("ask --header 'Language' --question 'Which language?' --option 'English'") && agents_md.contains("--wait"));
         assert!(agents_md.contains("```century-answers") && agents_md.contains("\"recommended\":\"Both\""));
+        assert!(agents_md.contains("`century-board setup show`") && agents_md.contains("`century-board setup propose --json JSON`"), "agents learn setup propose");
         // KJ's real use: deliverables are attached, not only named by path.
         assert!(agents_md.contains("When you produce files for the owner, attach them with `--file` (and also mention the path)"));
         // The JSON example in the skill is a valid ask.

@@ -43,7 +43,7 @@ fn folder_ok(name: &str) -> bool {
         && !numbered("lpt")
 }
 
-fn brief(v: &Value) -> Result<Value, String> {
+pub(crate) fn brief(v: &Value) -> Result<Value, String> {
     let text = v.as_str().ok_or("The Space brief is text.")?.replace("\r\n", "\n").replace('\r', "\n");
     let text = text.trim();
     if text.chars().count() > BRIEF_MAX || text.contains('\0') {
@@ -52,7 +52,7 @@ fn brief(v: &Value) -> Result<Value, String> {
     Ok(json!(text))
 }
 
-fn required_keys(v: &Value) -> Result<Value, String> {
+pub(crate) fn required_keys(v: &Value) -> Result<Value, String> {
     let rows = v.as_array().filter(|a| a.len() <= KEYS_MAX).ok_or(format!("Keep at most {KEYS_MAX} required keys."))?;
     let mut out: Vec<Value> = Vec::new();
     for row in rows {
@@ -76,7 +76,7 @@ fn required_keys(v: &Value) -> Result<Value, String> {
     Ok(Value::Array(out))
 }
 
-fn folders(v: &Value) -> Result<Value, String> {
+pub(crate) fn folders(v: &Value) -> Result<Value, String> {
     let rows = v.as_array().filter(|a| a.len() <= FOLDERS_MAX).ok_or(format!("Keep at most {FOLDERS_MAX} starter folders."))?;
     let mut out: Vec<&str> = Vec::new();
     for row in rows {

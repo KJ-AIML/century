@@ -41,6 +41,9 @@ const HELP: &str = "Century local task board
   century-board prompt-hook   (Claude Code PermissionRequest hook; reads the hook JSON on stdin)
   century-board status-line   (Claude Code statusLine command; reads its JSON on stdin)
 
+Space setup (the Space this session's workspace is set up for, or --space SPACE_ID):
+  century-board setup show [--space SPACE_ID]
+  century-board setup propose --json JSON | --stdin [--wait [--timeout SECONDS]] [--space SPACE_ID]
 Space issues (the Space this session's workspace is set up for, or --space SPACE_ID):
   century-board issues [--all]
   century-board issue-claim ISSUE
@@ -94,6 +97,12 @@ CARD is a #task-board card ID (or a unique start of it, 4 characters or more). c
 a card assigned to you and moves it out of Open; card-move moves it. Moving your work to review
 or done posts a short line under the brief you got, so whoever assigned it sees it. --summary
 (when done) says what you did and the files or links it produced; it shows on the card too.
+setup show prints this Space's brief, required key names, starter folders, chat channels and
+file list. setup propose stores a pending change for the owner (brief, keys, folders, channels
+add/rename/topic/remove, files). Nothing is written until the owner presses Apply for everyone
+on the diff card (and the Needs you item). An invalid proposal is an error, never a card.
+--wait prints the result (or times out; then it arrives in your inbox as a ```century-setup
+block). Never apply a setup change yourself.
 share puts a text file (512 KiB at most) into the Space's share-resources/ so every device can
 open it; reply with the share-resources/NAME path it prints.
 profile prints the owner's profile for this session (role, persona and instructions), fenced as
@@ -161,6 +170,7 @@ fn execute(args: Vec<String>) -> Result<(), String> {
             Value::Array(rows)
         }
         "card-add" | "move" => card_board(&store, op, &args[1..])?,
+        "setup" => century_app::setup_propose::agent_command(&db, &args[1..])?,
         "issues" | "issue-claim" | "issue-move" | "issue-close" | "cards" | "card-claim" | "card-move" | "share" => {
             century_app::space_work::agent_command(&db, op, &args[1..])?
         }

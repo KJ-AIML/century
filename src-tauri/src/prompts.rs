@@ -96,7 +96,7 @@ pub fn valid_id(id: &str) -> bool {
 /// Checks and bounds a request spec (from a hook, the screen parser or another device).
 pub fn checked_spec(spec: &Value) -> Result<Value, String> {
     let kind = spec["kind"].as_str().unwrap_or("");
-    if !matches!(kind, "permission" | "question" | "choice" | "text") {
+    if !matches!(kind, "permission" | "question" | "choice" | "text" | "setup") {
         return Err("Unknown request kind.".into());
     }
     let title = one_line(spec["title"].as_str().unwrap_or(""), TITLE_MAX);
@@ -152,7 +152,7 @@ pub fn checked_spec(spec: &Value) -> Result<Value, String> {
         questions.push(out);
     }
     let text = spec["text"] == true;
-    if options.is_empty() && questions.is_empty() && !text {
+    if options.is_empty() && questions.is_empty() && !text && kind != "setup" {
         return Err("A request needs options or a text answer.".into());
     }
     let mut out = json!({
@@ -162,6 +162,26 @@ pub fn checked_spec(spec: &Value) -> Result<Value, String> {
     });
     if spec["ask"] == true && kind == "question" {
         out["ask"] = json!(true);
+    }
+    if kind == "setup" {
+        if spec.get("proposal").is_some() {
+            out["proposal"] = spec["proposal"].clone();
+        }
+        if spec.get("before").is_some() {
+            out["before"] = spec["before"].clone();
+        }
+        if spec.get("steps").is_some() {
+            out["steps"] = spec["steps"].clone();
+        }
+        if let Some(id) = spec["spaceId"].as_str().filter(|s| !s.is_empty()) {
+            out["spaceId"] = json!(id);
+        }
+        if options.is_empty() {
+            out["options"] = json!([
+                {"id": "apply", "label": "Apply for everyone"},
+                {"id": "reject", "label": "Reject"}
+            ]);
+        }
     }
     Ok(out)
 }
@@ -322,6 +342,20 @@ pub fn checked_answer(spec: &Value, answer: &Value) -> Result<Value, String> {
         }
         return Ok(out);
     }
+    if spec["kind"] == "setup" {
+        let choice = answer["choice"].as_str().unwrap_or("");
+        if !matches!(choice, "apply" | "reject") {
+            return Err("Choose Apply for everyone or Reject.".into());
+        }
+        let mut out = json!({"choice": choice});
+        if let Some(status) = answer["setupStatus"].as_str() {
+            out["setupStatus"] = json!(status);
+        }
+        if answer.get("report").is_some() {
+            out["report"] = answer["report"].clone();
+        }
+        return Ok(out);
+    }
     match answer["choice"].as_str() {
         Some(choice) => {
             let option = spec["options"]
@@ -343,6 +377,17 @@ pub fn checked_answer(spec: &Value, answer: &Value) -> Result<Value, String> {
 
 /// The words for an answer, as the request card shows it ("Deny: not on main").
 pub fn answer_label(spec: &Value, answer: &Value) -> String {
+    if spec["kind"] == "setup" {
+        let status = answer["setupStatus"].as_str().unwrap_or_else(|| match answer["choice"].as_str() {
+            Some("reject") => "rejected",
+            _ => "applied",
+        });
+        return match status {
+            "rejected" => "Rejected".into(),
+            "failed" => "Apply failed".into(),
+            _ => "Applied for everyone".into(),
+        };
+    }
     if spec["ask"] == true && answer["answers"].is_object() {
         // "Language: Both · Content: Full guide": each header with its answer.
         let parts: Vec<String> = ask_result(spec, answer).iter()
@@ -537,6 +582,9 @@ pub fn request_body(agent: &str, id: &str, spec: &Value) -> String {
         .collect();
     if !labels.is_empty() {
         text.push_str(&format!("\nOptions: {}", labels.join(" / ")));
+    }
+    if spec["kind"] == "setup" {
+        text.push_str("\nApply for everyone / Reject");
     }
     if spec["ask"] == true {
         // Readable without the card (an older device, the CLI's thread).

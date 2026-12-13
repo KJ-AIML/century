@@ -12,6 +12,7 @@
 // through esc().
 import { avatar, esc, icon, time } from "./visuals.js";
 import { chatTh } from "./chat-th.js";
+import { lineDiff } from "./space-work.js";
 
 const TAGS = [["request", "century-request:"], ["answer", "century-answer:"], ["status", "century-request-status:"]];
 const ID = /^[A-Za-z0-9-]{1,64}$/;
@@ -19,7 +20,7 @@ const ID = /^[A-Za-z0-9-]{1,64}$/;
 const T = (en, th) => (chatTh() ? th : en);
 const words = {
   needs: (agent) => T(`${agent} needs your answer`, `${agent} รอคำตอบจากคุณ`),
-  kind: { permission: () => T("Permission", "ขออนุญาต"), question: () => T("Question", "คำถาม"), choice: () => T("Terminal menu", "เมนูในเทอร์มินัล"), text: () => T("Terminal is waiting", "เทอร์มินัลรอคำตอบ") },
+  kind: { permission: () => T("Permission", "ขออนุญาต"), question: () => T("Question", "คำถาม"), choice: () => T("Terminal menu", "เมนูในเทอร์มินัล"), text: () => T("Terminal is waiting", "เทอร์มินัลรอคำตอบ"), setup: () => T("Space setup", "การตั้งค่า Space") },
   option: {
     allow: () => T("Allow once", "อนุญาตครั้งนี้"), always: () => T("Always allow", "อนุญาตเสมอ"), deny: () => T("Deny", "ปฏิเสธ"),
     approve: () => T("Approve", "อนุมัติ"), decline: () => T("Decline", "ไม่อนุมัติ"),
@@ -77,7 +78,7 @@ export function stripMarker(body) {
 const str = (v, n = 300) => String(v ?? "").slice(0, n);
 /** A request spec from a post or a snapshot row, bounded (it comes from an agent). */
 export function cleanSpec(raw = {}) {
-  const kind = ["permission", "question", "choice", "text"].includes(raw.kind) ? raw.kind : "text";
+  const kind = ["permission", "question", "choice", "text", "setup"].includes(raw.kind) ? raw.kind : "text";
   const options = (Array.isArray(raw.options) ? raw.options : []).slice(0, 9)
     .map((o) => ({ id: str(o?.id, 16), label: str(o?.label), scope: str(o?.scope), description: str(o?.description), reason: o?.reason === true }))
     .filter((o) => o.id && o.label);
@@ -97,6 +98,12 @@ export function cleanSpec(raw = {}) {
   if (ID.test(String(raw.re || ""))) spec.re = String(raw.re);
   // One open question per thread: this card is a section of the open card `joins` (a post id).
   if (ID.test(String(raw.joins || ""))) spec.joins = String(raw.joins);
+  if (kind === "setup") {
+    spec.proposal = raw.proposal && typeof raw.proposal === "object" ? raw.proposal : {};
+    spec.before = raw.before && typeof raw.before === "object" ? raw.before : {};
+    spec.spaceId = ID.test(String(raw.spaceId || "")) ? String(raw.spaceId) : "";
+    spec.steps = Array.isArray(raw.steps) ? raw.steps.slice(0, 40) : [];
+  }
   return spec;
 }
 
@@ -265,13 +272,58 @@ function optionsForm(r, { compact = false } = {}) {
   return `<form class="rq-form" data-prompt-form ${attrs}><div class="rq-options">${buttons}</div>${reason}</form>`;
 }
 
+function listDelta(before = [], after = []) {
+  const b = new Set(before), a = new Set(after);
+  return { added: after.filter((x) => !b.has(x)), removed: before.filter((x) => !a.has(x)) };
+}
+
+function setupDiffHtml(spec, compact) {
+  const p = spec.proposal || {}, before = spec.before || {};
+  const blocks = [];
+  if (p.brief !== undefined) {
+    blocks.push(`<div class="se-prop"><h5>${esc(T("Pinned brief", "Brief ที่ปักหมุด"))}</h5><p class="se-prop-from">${esc(before.brief || T("(empty)", "(ว่าง)"))}</p><p class="se-prop-to">${esc(p.brief || T("(empty)", "(ว่าง)"))}</p></div>`);
+  }
+  if (p.requiredKeys) {
+    const oldK = (before.requiredKeys || []).map((k) => k.key);
+    const newK = p.requiredKeys.map((k) => k.key);
+    const d = listDelta(oldK, newK);
+    blocks.push(`<div class="se-prop"><h5>${esc(T("Required keys", "คีย์ที่ต้องใช้"))}</h5><p>${esc(T(`Add ${d.added.join(", ") || "—"} · remove ${d.removed.join(", ") || "—"}`, `เพิ่ม ${d.added.join(", ") || "—"} · เอาออก ${d.removed.join(", ") || "—"}`))}</p></div>`);
+  }
+  if (p.folders) {
+    const d = listDelta(before.folders || [], p.folders);
+    blocks.push(`<div class="se-prop"><h5>${esc(T("Starter folders", "โฟลเดอร์เริ่มต้น"))}</h5><p>${esc(T(`Add ${d.added.join(", ") || "—"} · remove ${d.removed.join(", ") || "—"}`, `เพิ่ม ${d.added.join(", ") || "—"} · เอาออก ${d.removed.join(", ") || "—"}`))}</p></div>`);
+  }
+  if (p.channels) {
+    const add = (p.channels.add || []).map((c) => "#" + (c.name || c)).join(", ");
+    const rename = (p.channels.rename || []).map((c) => `#${c.from} → #${c.to}`).join(", ");
+    const remove = (p.channels.remove || []).map((n) => "#" + n).join(", ");
+    blocks.push(`<div class="se-prop"><h5>${esc(T("Channels", "ห้อง"))}</h5><p>${esc([add && T(`Add ${add}`, `เพิ่ม ${add}`), rename && T(`Rename ${rename}`, `เปลี่ยนชื่อ ${rename}`), remove && T(`Remove ${remove}`, `ลบ ${remove}`)].filter(Boolean).join(" · "))}</p></div>`);
+  }
+  for (const f of p.files || []) {
+    const old = (before.files || []).find((x) => x.relPath === f.relPath)?.content || "";
+    const lines = lineDiff(old, f.content || "").filter((l) => l.op !== " " || !compact).slice(0, compact ? 12 : 80);
+    const rows = lines.map((l) => `<div class="se-dl" data-op="${esc(l.op)}"><b>${esc(l.op)}</b><span>${esc(l.text)}</span></div>`).join("");
+    blocks.push(`<div class="se-prop"><h5 class="mono">${esc(f.relPath)}</h5><div class="se-diff" aria-label="${esc(f.relPath)}">${rows || `<p class="se-muted">${esc(T("No line changes.", "ไม่มีบรรทัดที่เปลี่ยน"))}</p>`}</div></div>`);
+  }
+  return blocks.join("") || `<p class="se-muted">${esc(spec.detail || "")}</p>`;
+}
+
+function setupForm(r, { compact = false } = {}) {
+  const attrs = `data-id="${esc(r.id)}" data-task="${esc(r.taskId || "")}" data-message="${esc(r.messageId || "")}" data-remote="${r.remote ? "1" : ""}" data-space="${esc(r.spec.spaceId || "")}"`;
+  return `<div class="rq-form rq-setup" data-setup-form ${attrs}>${setupDiffHtml(r.spec, compact)}
+    <div class="rq-actions"><button type="button" class="rq-send" data-act="setup-reject">${esc(T("Reject", "ไม่ใช้"))}</button>
+    <button type="button" class="rq-send is-primary" data-act="setup-apply">${esc(T("Apply for everyone", "ใช้กับทุกคน"))}</button></div></div>`;
+}
+
 /** The request card (in the thread, and in Needs you with `compact`). */
 export function requestCard(r, { compact = false, provider = "", extra = "" } = {}) {
   const pending = r.status === "pending";
   const detail = r.spec.detail ? `<pre class="rq-detail">${esc(r.spec.detail)}</pre>` : "";
   const head = `<header class="rq-head">${provider ? avatar(provider, "tiny") : icon("ask", 14)}<strong>${esc(words.needs(r.agent))}</strong>` +
     `<span class="rq-kind">${esc(words.kind[r.spec.kind]())}</span></header>`;
-  const body = pending ? optionsForm(r, { compact }) + (r.source === "codex" || r.source === "ask" || r.spec.ask ? "" : `<p class="rq-note">${esc(words.stillTerminal())}</p>`) : outcomeLine(r);
+  const body = r.spec.kind === "setup"
+    ? (pending ? setupForm(r, { compact }) : outcomeLine(r))
+    : pending ? optionsForm(r, { compact }) + (r.source === "codex" || r.source === "ask" || r.spec.ask ? "" : `<p class="rq-note">${esc(words.stillTerminal())}</p>`) : outcomeLine(r);
   return `<section class="rq" data-request="${esc(r.id)}" data-state="${esc(r.status)}" aria-label="${esc(words.needs(r.agent))}">` +
     head + `<p class="rq-title">${esc(r.spec.title)}</p>` + detail + body + extra + "</section>";
 }
@@ -396,6 +448,34 @@ export function installRequests({ state, invoke, refresh, announce, paint = () =
     }
   };
   document.addEventListener("click", (e) => {
+    const setupBtn = e.target.closest?.('[data-act="setup-apply"], [data-act="setup-reject"]');
+    const setupForm = setupBtn?.closest("[data-setup-form]");
+    if (setupBtn && setupForm) {
+      e.preventDefault();
+      e.stopPropagation();
+      const id = setupForm.dataset.id;
+      if (busy.has(id)) return;
+      busy.add(id);
+      setupForm.querySelectorAll("button").forEach((x) => { x.disabled = true; });
+      answeredHere.add(id);
+      paint();
+      const payload = setupForm.dataset.remote === "1"
+        ? { taskId: setupForm.dataset.task, messageId: setupForm.dataset.message }
+        : { id };
+      const op = setupBtn.dataset.act === "setup-apply" ? "desktop.spaceSetupApply" : "desktop.spaceSetupReject";
+      invoke(op, payload).then(async (res) => {
+        if (res?.status === "failed") announce(T(`Stopped at ${res.report?.failed?.label || "a step"}: ${res.report?.failed?.error || ""}. Already applied: ${(res.report?.done || []).map((s) => s.label).join(", ") || T("nothing", "ไม่มี")}.`,
+          `หยุดที่ ${res.report?.failed?.label || "ขั้นตอนหนึ่ง"}: ${res.report?.failed?.error || ""} สิ่งที่ทำไปแล้ว: ${(res.report?.done || []).map((s) => s.label).join(", ") || "ไม่มี"}`), true);
+        else announce(setupBtn.dataset.act === "setup-apply" ? T("Applied for everyone.", "ใช้กับทุกคนแล้ว") : T("Rejected. Nothing changed.", "ไม่ใช้ ไม่มีการเปลี่ยน"));
+        await refresh();
+      }).catch((err) => {
+        answeredHere.delete(id);
+        announce(String(err?.message || err), true);
+        setupForm.querySelectorAll("button").forEach((x) => { x.disabled = false; });
+        refresh().catch(() => {});
+      }).finally(() => busy.delete(id));
+      return;
+    }
     const b = e.target.closest?.('[data-act="prompt-answer"], [data-act="prompt-send"], [data-act="prompt-recommended"]');
     const form = b?.closest("form[data-prompt-form]");
     if (!b || !form) return;

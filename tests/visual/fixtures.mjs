@@ -284,7 +284,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, ask = false, turns = false, imgMode = '', setup = false, surface = '', context = false }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, ask = false, turns = false, imgMode = '', setup = false, setupProposal = false, surface = '', context = false }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -447,6 +447,18 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
         { id: 'ak3', seq: 23, taskId: 't1', author: 'Molt', sessionId: 's2', recipientId: null, replyTo: null, kind: 'result', body: 'Done. Files in century-jang-ws/share-resources/tennis-brothers/: tennis-brothers.pdf, story-notes.md, cover.png. Full path: /Users/kj/workspaces/century-jang-ws/share-resources/tennis-brothers/tennis-brothers.pdf', createdAt: ${NOW} - 40000 });
       SNAP.prompts = [...(SNAP.prompts || []),
         { id: 'p5', sessionId: 's2', runId: 'r1', taskId: 't1', messageId: 'ak1', source: 'ask', spec: ASK, status: 'pending', agent: 'Molt', provider: 'Claude', workspaceId: 'ws1', createdAt: ${NOW} - 60000 }];
+    }
+    const SETUP_PROPOSAL = ${JSON.stringify(Boolean(setupProposal))};
+    const SETUP_SPEC = { kind: 'setup', title: 'Add #design and clone note', detail: 'Pinned brief · Add 1 channel · docs/SETUP.md', spaceId: 'sp1',
+      proposal: { summary: 'Add #design and clone note', brief: 'Start in #design.', channels: { add: [{ name: 'design', topic: 'UI' }] },
+        files: [{ relPath: 'docs/SETUP.md', content: '# Setup\\nclone github.com/x/y\\n' }] },
+      before: { brief: 'Read rules.', channels: [{ id: 'c-general', name: 'general', topic: '' }], files: [{ relPath: 'docs/SETUP.md', content: '# Setup\\nclone nothing\\n' }] },
+      options: [{ id: 'apply', label: 'Apply for everyone' }, { id: 'reject', label: 'Reject' }], questions: [], text: false };
+    if (SETUP_PROPOSAL) {
+      THREADS.t1.push({ id: 'sp0', seq: 30, taskId: 't1', author: 'Molt', sessionId: 's2', recipientId: null, replyTo: null, kind: 'note',
+        body: 'Molt needs your answer: ' + SETUP_SPEC.title + '\\n' + tagged('century-request:', { id: 'p6', agent: 'Molt', ...SETUP_SPEC }), createdAt: ${NOW} - 20000 });
+      SNAP.prompts = [...(SNAP.prompts || []),
+        { id: 'p6', sessionId: 's2', runId: 'r1', taskId: 't1', messageId: 'sp0', source: 'setup', spec: SETUP_SPEC, status: 'pending', agent: 'Molt', provider: 'Claude', workspaceId: 'ws1', createdAt: ${NOW} - 20000 }];
     }
     // Turn-taking (ui/turns.js): a post nobody took (the chip), a post routed to Molt that it
     // is handling with Jackal's reply held, an agent chain stopped by the hop limit, and Jackal's
@@ -649,6 +661,8 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'agent.templates.delete': (p) => { const before = TEMPLATES.length; TEMPLATES = TEMPLATES.filter((t) => t.builtin || t.id !== p.id); return { id: p.id, deleted: TEMPLATES.length < before }; },
       'agent.mcp.check': (p) => ({ ok: true, checked: 'initialize', ms: 120, message: 'Connected to ' + p.name + '-mcp 1.0 in 120 ms.' }),
       'prompt.answer': (p) => answerPrompt(p),
+      'desktop.spaceSetupApply': (p) => answerPrompt({ ...p, choice: 'apply' }),
+      'desktop.spaceSetupReject': (p) => answerPrompt({ ...p, choice: 'reject' }),
       // Context care: Restart with summary.
       'session.context.restart': (p) => { const x = SNAP.sessions.find((y) => y.id === p.sessionId); if (x) x.context = { ...(x.context || {}), state: '', reason: '', pct: null, restarts: ((x.context || {}).restarts || 0) + 1 }; return { sessionId: p.sessionId, restarted: true }; },
       'prompt.relay': (p) => ({ id: p.messageId, status: 'sent' }),

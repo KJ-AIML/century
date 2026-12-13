@@ -392,3 +392,29 @@ fn an_ask_card_answered_by_typing_closes_as_answered_in_the_conversation() {
     store.apply("message.post", json!({"taskId": task["id"], "author": "You", "recipientId": loki["id"], "kind": "question", "body": "thanks"})).unwrap();
     assert_eq!(store.apply("prompt.poll", json!({"id": c["id"]})).unwrap()["status"], "answered");
 }
+
+#[test]
+fn a_setup_proposal_posts_a_card_and_does_not_apply_until_answered() {
+    let (_dir, store, task, loki) = setup();
+    let detail = json!({
+        "space": {"id": "sp1", "pinnedBrief": "Old.", "blueprint": {"folders": ["docs"], "credentials": []}},
+        "channels": [{"id": "c1", "name": "general", "kind": "chat", "topic": ""}],
+        "files": []
+    });
+    let spec = crate::setup_propose::check_proposal(&json!({"brief": "New brief.", "channels": {"add": [{"name": "design"}]}}), &detail).unwrap();
+    let opened = store.apply("setup.propose", json!({"sessionId": loki["id"], "spec": spec, "taskId": task["id"]})).unwrap();
+    assert_eq!(opened["source"], "setup");
+    assert_eq!(opened["status"], "pending");
+    assert_eq!(opened["spec"]["kind"], "setup");
+    let card = thread(&store, &task).last().unwrap().clone();
+    assert!(card["body"].as_str().unwrap().contains("Apply for everyone / Reject"));
+    let deliveries: i64 = store.db.lock().unwrap()
+        .query_row("SELECT count(*) FROM board_deliveries WHERE message_id=?1", [card["id"].as_str().unwrap()], |r| r.get(0)).unwrap();
+    assert_eq!(deliveries, 0, "the card wakes no agent");
+    store.apply("prompt.answer", json!({"id": opened["id"], "choice": "reject", "setupStatus": "rejected"})).unwrap();
+    let polled = store.apply("setup.poll", json!({"id": opened["id"]})).unwrap();
+    assert_eq!(polled["status"], "answered");
+    assert_eq!(polled["result"]["status"], "rejected");
+    let inbox = store.apply("session.inbox", json!({"sessionId": loki["id"]})).unwrap();
+    assert!(inbox.to_string().contains("century-setup"), "{inbox}");
+}
