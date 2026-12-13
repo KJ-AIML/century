@@ -13,6 +13,7 @@ pub mod attachments;
 mod board_order;
 mod card_tools;
 mod collaboration;
+mod context_care;
 mod handoff;
 mod insights;
 pub(crate) mod live_quotas;
@@ -213,6 +214,7 @@ impl Store {
         agent_profiles::initialize(&tx)?;
         agent_autostart::initialize(&tx)?;
         agent_prompts::initialize(&tx)?;
+        context_care::initialize(&tx)?;
         turns::initialize(&tx)?;
         session_admin::run_space_agents_in_century(&tx)?;
         tx.commit()?;
@@ -245,11 +247,11 @@ impl Store {
         }
         let behavior = match op {
             "task.steps" | "peer.steps" => TransactionBehavior::Deferred,
-            "snapshot" | "workspace.get" | "session.get" | "session.logs" | "session.log"
+            "snapshot" | "workspace.get" | "session.get" | "session.logs" | "session.log" | "message.read"
             | "session.inbox" | "task.get" | "task.thread" | "task.context" | "request.get"
             | "task.members" | "session.tasks" | "insights.read" | "search.query" => TransactionBehavior::Deferred,
             op if agent_profiles::read_only(op) || agent_autostart::read_only(op) || agent_prompts::read_only(op)
-                || turns::read_only(op) => TransactionBehavior::Deferred,
+                || turns::read_only(op) || context_care::read_only(op) => TransactionBehavior::Deferred,
             _ => TransactionBehavior::Immediate,
         };
         let mut db = self
@@ -264,6 +266,7 @@ impl Store {
             op if agent_autostart::is_op(op) => agent_autostart::op(&tx, op, p)?,
             op if agent_prompts::is_op(op) => agent_prompts::op(&tx, op, p)?,
             op if turns::is_op(op) => turns::op(&tx, op, p)?,
+            op if context_care::is_op(op) => context_care::op(&tx, op, p)?,
             "unread.counts" => read_marks::counts(&tx, p)?,
             "unread.mark" => read_marks::mark(&tx, p)?,
             "insights.read" => insights::read(&tx, p)?,
@@ -348,6 +351,13 @@ impl Store {
             "handoff.prepare" => handoff::prepare(&tx, p)?,
             "handoff.finish" => handoff::finish(&tx, p)?,
             "message.post" => post_message(&tx, p)?,
+            // `century-board read ID`: one message in full (wait and inbox shorten long ones).
+            "message.read" => {
+                let id = required(p, "messageId", 160)?;
+                query(&tx, MESSAGES, "WHERE id=?1 OR (length(?1)>=8 AND id LIKE ?1||'%')", [id])?
+                    .pop()
+                    .ok_or("No message with that ID on this board.")?
+            }
             "session.create" => create_session(&tx, p)?,
             "session.restart" => restart_session(&tx, p)?,
             "session.get" => by_id(&tx, SESSIONS, required(p, "sessionId", 160)?)?,
@@ -576,6 +586,7 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
     agent_activity::annotate(db, &mut data["sessions"])?;
     agent_profiles::annotate(db, &mut data["sessions"])?;
     agent_autostart::annotate(db, &mut data["sessions"])?;
+    context_care::annotate(db, &mut data["sessions"])?;
     if let Some(workspace) = signal_workspace {
         // Other busy workspaces must not push a visible conversation out of the overview.
         // Include each reply's question even when it predates the hundred recent posts.

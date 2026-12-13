@@ -21,8 +21,10 @@ const HELP: &str = "Century local task board
   century-board profile [SESSION_ID]
   century-board join TASK_ID [--session SESSION_ID]
   century-board leave TASK_ID [--session SESSION_ID]
-  century-board inbox [SESSION_ID] [--after SEQ]
-  century-board wait [SESSION_ID] --after SEQ [--timeout SECONDS]
+  century-board inbox [SESSION_ID] [--after SEQ] [--full]
+  century-board wait [SESSION_ID] --after SEQ [--timeout SECONDS] [--full]
+  century-board read MESSAGE_ID
+  century-board handoff
   century-board post TASK_ID --kind question --to SESSION_ID --body TEXT
   century-board post TASK_ID --kind question --body TEXT
   century-board post TASK_ID --kind result --stdin
@@ -37,6 +39,7 @@ const HELP: &str = "Century local task board
   century-board team-invite TASK_ID
   century-board team-identity TASK_ID SESSION_ID
   century-board prompt-hook   (Claude Code PermissionRequest hook; reads the hook JSON on stdin)
+  century-board status-line   (Claude Code statusLine command; reads its JSON on stdin)
 
 Space issues (the Space this session's workspace is set up for, or --space SPACE_ID):
   century-board issues [--all]
@@ -76,6 +79,12 @@ TASK_ID, else to the card where the owner last talked to you, under the owner's 
 {\"status\": \"answered\", \"answers\": [{\"header\", \"question\", \"answer\", \"selected\", \"other\"}]}.
 Without --wait, or when the wait times out, the answer arrives in your inbox as a message
 addressed to you with the same JSON in a ```century-answers block.
+inbox and wait keep your context lean: a body longer than 1200 characters arrives shortened,
+ending with \"… (N more chars, run `century-board read ID`)\" (its century-board commands are
+kept), and repeated Century notes arrive once with \"repeated\": N. Run read ID only when you
+need the full text; --full turns this off.
+handoff prints the summary of your previous session after the owner restarted you in a fresh
+session because your context was full.
 Use the last inbox row's seq as --after, or 0 to start. Rows with \"handled\": true were already read or answered (before a restart): skip them. Wait returns [] at timeout (default 30 seconds).
 ISSUE is the issue number (7 or #7) or its ID. issue-claim assigns the issue to you, moves it
 to in progress and puts it on #task-board (or moves its card out of Open). issue-move moves the
@@ -111,6 +120,11 @@ fn execute(args: Vec<String>) -> Result<(), String> {
         if let Err(message) = prompt_hook() {
             eprintln!("Century: {message} The question stays in the terminal.");
         }
+        return Ok(());
+    }
+    if op == "status-line" {
+        // Claude Code's statusLine command: never fail the agent's footer.
+        println!("{}", status_line());
         return Ok(());
     }
     let db = database_path()?;
@@ -201,10 +215,25 @@ fn execute(args: Vec<String>) -> Result<(), String> {
             )?
         }
         "inbox" | "wait" => {
-            let mut rows = read_inbox(&store, &args[1..], op == "wait")?;
+            let full = args.iter().any(|a| a == "--full");
+            let rest: Vec<String> = args[1..].iter().filter(|a| *a != "--full").cloned().collect();
+            let mut rows = read_inbox(&store, &rest, op == "wait")?;
             attachments::cli_annotate(&db, &mut rows);
-            rows
+            // Context care: long bodies shortened, repeated Century notes folded.
+            if full {
+                rows
+            } else {
+                let list = rows.as_array().cloned().unwrap_or_default();
+                Value::Array(century_app::context_care::lean(list, century_app::context_care::BODY_LIMIT))
+            }
         }
+        "read" => {
+            let mut rows = json!([store.apply("message.read", json!({"messageId": one_id()?}))?]);
+            let mut rows = store.team("space-message-overlay", &json!({"rows": rows.take()}))?;
+            attachments::cli_annotate(&db, &mut rows);
+            rows.as_array_mut().and_then(|r| r.pop()).unwrap_or(Value::Null)
+        }
+        "handoff" => handoff(&store, &args[1..])?,
         "profile" => {
             if args.len() > 2 {
                 return Err("Supply at most one session ID after profile.".into());
@@ -286,6 +315,40 @@ fn card_board(store: &Store, op: &str, args: &[String]) -> Result<Value, String>
         request["before"] = json!(before);
     }
     store.apply("task.move", request)
+}
+
+/// Claude Code's statusLine command (crate::agent_launch::claude_prompt_settings): records the
+/// session's context reading for Century's meter and prints a short footer.
+fn status_line() -> String {
+    let mut input = Vec::new();
+    if io::stdin().take(1024 * 1024).read_to_end(&mut input).is_err() {
+        return "Century".into();
+    }
+    let Ok(payload) = serde_json::from_slice::<Value>(&input) else { return "Century".into() };
+    let meter = century_app::context_care::from_statusline(&payload);
+    if let (Ok(session), Ok(db)) = (std::env::var("CENTURY_SESSION_ID"), database_path()) {
+        if !session.trim().is_empty() && db.is_file() {
+            if let Ok(store) = Store::open(&db) {
+                let _ = store.apply("context.report", json!({"sessionId": session, "payload": payload}));
+            }
+        }
+    }
+    match meter {
+        Some(m) => format!("Century · context {}%", m.pct.round() as i64),
+        None => "Century".into(),
+    }
+}
+
+/// `handoff` prints the summary of the previous session (and marks it read).
+fn handoff(store: &Store, args: &[String]) -> Result<Value, String> {
+    if !args.is_empty() {
+        return Err("Use century-board handoff (no arguments).".into());
+    }
+    let found = store.apply("context.handoff.read", json!({"sessionId": identity(None)?}))?;
+    Ok(match found["body"].as_str().filter(|b| !b.trim().is_empty()) {
+        Some(body) => json!(body),
+        None => json!("No handoff summary for this session."),
+    })
 }
 
 fn identity(explicit: Option<&str>) -> Result<String, String> {

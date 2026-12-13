@@ -4,7 +4,7 @@
 //! HTTP endpoint, so a test (or a headless browser running `ui/`) can drive a real device.
 //! It refuses to start without an explicit absolute `CENTURY_DB`, so it never opens the
 //! owner's real board.
-use century_app::headless::{AutostartTiming, Headless};
+use century_app::headless::{AutostartTiming, CareTiming, Headless};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -51,6 +51,8 @@ fn serve() -> Result<(), String> {
             exe_root: Some(root),
         });
     }
+    // Context care on a fast clock, so a test sees "context full" within a second.
+    desktop.start_context_care(CareTiming { tick: Duration::from_millis(400), settled: Duration::from_millis(800) });
     let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     println!("LISTENING {port}");

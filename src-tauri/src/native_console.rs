@@ -22,7 +22,7 @@ mod platform {
 
     /// Sent only when the owner gave the session a first message. Like the guide, every
     /// character is fixed: the owner's words travel on the board, never on the command line.
-    const KICKOFF: &str = "Century: you are on call for your task board. Run century-board inbox. Skip rows marked handled true: you already read or answered them before a restart. Your inbox only holds messages addressed to you (--to you, @YourName, a reply to your question) or a person's post to everyone on your card: do what it asks and post results and file paths on the card with century-board. Then stay on call: run century-board wait --after SEQ --timeout 600 with the last sequence you read, handle each new message the same way, and stop only when the owner says you are done. When the owner pauses or closes the conversation (for example: ok, wait for now / นอนรอไปก่อนนะ), answer once with one short line such as: Got it, on call. / รับทราบครับ รอสายอยู่ - then keep waiting. Keep acknowledgements to one line, and do not answer messages that are addressed to someone else. In a channel a post reaches you only when it is your turn (it names you, Century routed it to you, or you own its thread): never answer a post that was not delivered to you, and do not reply in a thread another agent owns or is handling. When another agent fits better, hand off once with @Name and what is needed; Century stops a chain of agent handoffs after 6 in a row. When you need the owner to choose between options, use century-board ask (never a plain-text list); keep it to 4 questions at most. When you produce files for the owner, attach them with century-board post TASK_ID --body TEXT --file PATH (and also mention the path).";
+    const KICKOFF: &str = "Century: you are on call for your task board. Run century-board inbox. Skip rows marked handled true: you already read or answered them before a restart. Your inbox only holds messages addressed to you (--to you, @YourName, a reply to your question) or a person's post to everyone on your card: do what it asks and post results and file paths on the card with century-board. Then stay on call: run century-board wait --after SEQ --timeout 600 with the last sequence you read, handle each new message the same way, and stop only when the owner says you are done. Long messages arrive shortened to keep your context lean: run century-board read ID only when you need the full text. When the owner pauses or closes the conversation (for example: ok, wait for now / นอนรอไปก่อนนะ), answer once with one short line such as: Got it, on call. / รับทราบครับ รอสายอยู่ - then keep waiting. Keep acknowledgements to one line, and do not answer messages that are addressed to someone else. In a channel a post reaches you only when it is your turn (it names you, Century routed it to you, or you own its thread): never answer a post that was not delivered to you, and do not reply in a thread another agent owns or is handling. When another agent fits better, hand off once with @Name and what is needed; Century stops a chain of agent handoffs after 6 in a row. When you need the owner to choose between options, use century-board ask (never a plain-text list); keep it to 4 questions at most. When you produce files for the owner, attach them with century-board post TASK_ID --body TEXT --file PATH (and also mention the path).";
 
     /// Providers whose CLI accepts an initial interactive prompt, and the flag (if any) before it.
     fn kickoff_flag(executable: &Path) -> Option<&'static str> {
@@ -141,6 +141,10 @@ mod platform {
                         line.extend(crate::agent_launch::POINTER.encode_utf16());
                         line.push(b' ' as u16);
                     }
+                }
+                if profile.is_some_and(|p| p.handoff) {
+                    line.extend(crate::context_care::HANDOFF_POINTER.encode_utf16());
+                    line.push(b' ' as u16);
                 }
                 line.extend(KICKOFF.encode_utf16());
                 line.push(b'"' as u16);
@@ -423,7 +427,7 @@ mod platform {
 
     /// Sent only when the owner gave the session a first message. Like the guide, every
     /// character is fixed: the owner's words travel on the board, never on the command line.
-    const KICKOFF: &str = "Century: you are on call for your task board. Run century-board inbox. Skip rows marked handled true: you already read or answered them before a restart. Your inbox only holds messages addressed to you (--to you, @YourName, a reply to your question) or a person's post to everyone on your card: do what it asks and post results and file paths on the card with century-board. Then stay on call: run century-board wait --after SEQ --timeout 600 with the last sequence you read, handle each new message the same way, and stop only when the owner says you are done. When the owner pauses or closes the conversation (for example: ok, wait for now / นอนรอไปก่อนนะ), answer once with one short line such as: Got it, on call. / รับทราบครับ รอสายอยู่ - then keep waiting. Keep acknowledgements to one line, and do not answer messages that are addressed to someone else. In a channel a post reaches you only when it is your turn (it names you, Century routed it to you, or you own its thread): never answer a post that was not delivered to you, and do not reply in a thread another agent owns or is handling. When another agent fits better, hand off once with @Name and what is needed; Century stops a chain of agent handoffs after 6 in a row. When you need the owner to choose between options, use century-board ask (never a plain-text list); keep it to 4 questions at most. When you produce files for the owner, attach them with century-board post TASK_ID --body TEXT --file PATH (and also mention the path).";
+    const KICKOFF: &str = "Century: you are on call for your task board. Run century-board inbox. Skip rows marked handled true: you already read or answered them before a restart. Your inbox only holds messages addressed to you (--to you, @YourName, a reply to your question) or a person's post to everyone on your card: do what it asks and post results and file paths on the card with century-board. Then stay on call: run century-board wait --after SEQ --timeout 600 with the last sequence you read, handle each new message the same way, and stop only when the owner says you are done. Long messages arrive shortened to keep your context lean: run century-board read ID only when you need the full text. When the owner pauses or closes the conversation (for example: ok, wait for now / นอนรอไปก่อนนะ), answer once with one short line such as: Got it, on call. / รับทราบครับ รอสายอยู่ - then keep waiting. Keep acknowledgements to one line, and do not answer messages that are addressed to someone else. In a channel a post reaches you only when it is your turn (it names you, Century routed it to you, or you own its thread): never answer a post that was not delivered to you, and do not reply in a thread another agent owns or is handling. When another agent fits better, hand off once with @Name and what is needed; Century stops a chain of agent handoffs after 6 in a row. When you need the owner to choose between options, use century-board ask (never a plain-text list); keep it to 4 questions at most. When you produce files for the owner, attach them with century-board post TASK_ID --body TEXT --file PATH (and also mention the path).";
 
     fn exe_name(executable: &Path) -> Option<String> {
         let name = executable.file_name()?.to_str()?.to_ascii_lowercase();
@@ -515,12 +519,18 @@ mod platform {
                 if !flag.is_empty() {
                     args.push(flag.into());
                 }
-                if name == "claude" {
-                    args.push(KICKOFF.into());
-                } else if profile.is_some_and(|p| p.pointer) {
-                    args.push(format!("{CLAUDE_BOARD_GUIDE} {} {KICKOFF}", crate::agent_launch::POINTER));
+                // Context care: a session Century restarted with a summary reads it first.
+                let kickoff = if profile.is_some_and(|p| p.handoff) {
+                    format!("{} {KICKOFF}", crate::context_care::HANDOFF_POINTER)
                 } else {
-                    args.push(format!("{CLAUDE_BOARD_GUIDE} {KICKOFF}"));
+                    KICKOFF.to_owned()
+                };
+                if name == "claude" {
+                    args.push(kickoff);
+                } else if profile.is_some_and(|p| p.pointer) {
+                    args.push(format!("{CLAUDE_BOARD_GUIDE} {} {kickoff}", crate::agent_launch::POINTER));
+                } else {
+                    args.push(format!("{CLAUDE_BOARD_GUIDE} {kickoff}"));
                 }
             }
         }
@@ -760,6 +770,21 @@ mod platform {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn a_restart_with_summary_reads_its_handoff_first_and_the_kickoff_stays_lean() {
+            let handoff = crate::agent_launch::Prepared { handoff: true, ..Default::default() };
+            let claude = launch_argv_with(Path::new("/usr/local/bin/claude"), true, &Tuning::default(), Some(&handoff)).unwrap();
+            let kickoff = claude.last().unwrap();
+            assert!(kickoff.starts_with(crate::context_care::HANDOFF_POINTER) && kickoff.ends_with(KICKOFF), "{kickoff}");
+            assert!(crate::context_care::HANDOFF_POINTER.contains("century-board handoff"));
+            let grok = launch_argv_with(Path::new("/usr/local/bin/grok"), true, &Tuning::default(), Some(&handoff)).unwrap();
+            assert!(grok.last().unwrap().contains(&format!("{} {KICKOFF}", crate::context_care::HANDOFF_POINTER)));
+            // Without a pending handoff the kickoff is unchanged; it always says how to read a long message.
+            let plain = launch_argv_with(Path::new("/usr/local/bin/claude"), true, &Tuning::default(), Some(&Default::default())).unwrap();
+            assert_eq!(plain.last().unwrap(), KICKOFF);
+            assert!(KICKOFF.contains("run century-board read ID only when you need the full text"));
+        }
 
         #[test]
         fn unix_argv_applies_fixed_guide_kickoff_and_safe_tuning() {

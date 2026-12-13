@@ -446,6 +446,29 @@ impl Terminals {
         (!tail.is_empty()).then_some(tail)
     }
 
+    /// Agent terminals whose program ended (`session:<id>` key, output size, last text), for
+    /// context care: did it stop because its context was full?
+    pub(super) fn ended(&self) -> Vec<(String, u64, String)> {
+        let registry = self.0.lock().unwrap();
+        registry
+            .by_id
+            .values()
+            .filter(|card| card.task.starts_with("session:"))
+            .filter_map(|card| {
+                let out = card.output.lock().unwrap();
+                if !out.eof {
+                    return None;
+                }
+                let tail = out.tail_plain.as_str();
+                let mut cut = tail.len().saturating_sub(2000);
+                while !tail.is_char_boundary(cut) {
+                    cut += 1;
+                }
+                Some((card.task.clone(), out.end, tail[cut..].to_owned()))
+            })
+            .collect()
+    }
+
     /// What each running agent terminal shows now (`session:<id>` keys), for the request
     /// watcher: the visible rows, how long its output has been still, and the attention hint.
     pub(super) fn screens(&self) -> Vec<ScreenView> {

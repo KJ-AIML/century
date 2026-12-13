@@ -1,5 +1,6 @@
 mod autostart;
 mod board;
+mod context_care;
 mod models;
 mod profiles;
 mod prompt_watch;
@@ -33,6 +34,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 pub use autostart::Timing;
+pub use context_care::CareTiming;
 
 type Reply = Result<Value, String>;
 type Changed = Arc<dyn Fn() + Send + Sync>;
@@ -52,6 +54,8 @@ pub struct Controller {
     resuming: Mutex<HashSet<String>>,
     resume: Mutex<Value>,
     closing: AtomicBool,
+    /// Context care: what the watcher already saw (controller/context_care.rs).
+    care: context_care::Desk,
 }
 
 impl Controller {
@@ -72,6 +76,7 @@ impl Controller {
             resuming: Mutex::default(),
             resume: Mutex::new(Value::Null),
             closing: AtomicBool::new(false),
+            care: context_care::Desk::default(),
         })
     }
 
@@ -418,6 +423,8 @@ impl Controller {
             "session.create" => self.new_session(&p)?,
             "session.reopen" => self.reopen_session(&p)?,
             "session.runInCentury" => return self.run_in_century(field(&p, "sessionId")?),
+            // Context care (controller/context_care.rs).
+            "session.context.restart" => return self.context_restart(field(&p, "sessionId")?),
             "session.rename" => self.store.apply(op, pick(&p, &["sessionId", "name"]))?,
             "session.models" => models::catalog(field(&p, "provider")?)?,
             "session.configure" => {
@@ -809,7 +816,15 @@ impl Controller {
                     }
                     store.apply("session.status",json!({"sessionId":id,"runId":run,"status":status}))
                 }
-                RunEvent::Text{role,body} => store.apply("log.add",json!({"sessionId":id,"runId":run,"role":role,"body":body})),
+                RunEvent::Text{role,body} => {
+                    // Context care: a run that stopped because its context is full.
+                    let full = if role == "system" { crate::context_care::context_full(&body) } else { None };
+                    let logged = store.apply("log.add",json!({"sessionId":id,"runId":run,"role":role,"body":body}));
+                    if let Some(why) = full {
+                        let _ = store.apply("context.state", json!({"sessionId": id, "state": "full", "reason": why}));
+                    }
+                    logged
+                }
                 RunEvent::Approval{key,label,detail,task_id} => store.apply("request.open",json!({"sessionId":id,"runId":run,"providerKey":key,"label":label,"detail":detail,"taskId":task_id})),
                 RunEvent::Resolved{key} => store.apply("request.resolve",json!({"sessionId":id,"runId":run,"providerKey":key})),
             };

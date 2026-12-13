@@ -1,4 +1,5 @@
 import { L, chatTh, relativeTime } from "./chat-th.js";
+import { contextMeter } from "./context-care.js";
 const paths = {
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>',
   hash: '<path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/>',
@@ -286,10 +287,14 @@ export function sessionSignal(session, item) {
     if (item.kind === "terminal") return say("needsYou", "terminal input");
     return say("needsYou", item.kind === "approval" ? "approval" : "answer");
   }
+  // Context care: stopped because its context is full (Needs you), or restarting with a summary.
+  const care = !session?.roomPeer && session?.context?.state;
+  if (care === "full") return say("needsYou", "context full", "context", L("Stopped") + " · " + L("context full"));
   if (session?.terminalAttention) return say("needsYou", "terminal input");
   if (session?.roomPeer && !peerOnline(session.roomPeer)) return say("offline", "device offline");
   const state = STATE_OF[session?.status] || "offline";
   if (state === "offline" || state === "starting") return say(state, statusReason(session));
+  if (care === "restarting") return say("working", "", "care", activityWords(care));
   if (session?.awaitingReply) return say("working", "", "replying", activityWords("replying"));
   if (work?.stage === "in_progress" && state !== "needsYou") return say("working", "", "card", activityWords("card", work));
   if (state === "working") return say("working", "", "turn");
@@ -321,6 +326,7 @@ export function activityWords(activity, work) {
   const th = chatTh();
   if (activity === "replying") return th ? "กำลังคิด / ตอบ…" : "Thinking / replying…";
   if (activity === "listening") return th ? "รอสายอยู่ · รอข้อความ" : "On call · waiting for messages";
+  if (activity === "restarting") return th ? "กำลังเริ่มใหม่พร้อมสรุป…" : "Restarting with a summary…";
   if (activity === "card" && work) {
     const what = work.number != null ? "#" + work.number + " " + work.title : "\u201c" + work.title + "\u201d";
     return (th ? "กำลังทำ " : "Working on ") + what;
@@ -329,7 +335,9 @@ export function activityWords(activity, work) {
 }
 export function statusPill(status, item) {
   const {state,label} = sessionSignal(typeof status === "object" && status ? status : {status},item);
-  return '<span class="status">'+sessionMark(state)+esc(label)+'</span>';
+  // Context care: "context 78%" next to the status (amber from 80%).
+  const meter = typeof status === "object" && status ? contextMeter(status) : "";
+  return '<span class="status">'+sessionMark(state)+esc(label)+'</span>'+meter;
 }
 export function stageTone(row, stage = row?.stage) {
   return row?.done ? "done" : Object.hasOwn(stages, stage) ? stage :

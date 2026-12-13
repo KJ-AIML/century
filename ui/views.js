@@ -37,6 +37,7 @@ import { locatedFilesHtml } from "./located-files.js";
 import { sideRow, sideLabel, sideIconButton, stageRing, presenceOf, withPresence } from "./sidebar.js";
 import { terminalOverview } from "./task-terminal.js";
 import { agentProfileCard, roleBadge, roleOf } from "./agent-profile.js";
+import { contextCard, contextMeter } from "./context-care.js";
 import { attentionItems, isGlobal, realProjects, sessionAttention } from "./portfolio.js";
 
 export const workspace = (s) =>
@@ -294,7 +295,7 @@ export function rail(s) {
         const on = s.view === "sessions" && s.sessionId === x.id;
         return sideRow({act:"session", id:x.id, cls:"rail-peer" + (on ? " selected" : "") + (x.terminalAttention ? " has-attention" : ""),
           lead:withPresence(avatar(x.provider, "sb-provider"), presenceOf(state)), label:x.name,
-          after:unread + '<span class="sr-only"> · ' + esc(label) + '</span>', title:tip, current:on, badge:needs || "", meta});
+          after:unread + contextMeter(x) + '<span class="sr-only"> · ' + esc(label) + '</span>', title:tip, current:on, badge:needs || "", meta});
       }).join("") + (roster.length > 12 ? sideRow({act:"choose-session", cls:"is-muted", lead:icon("dots", 15), label:"All " + roster.length + " sessions"}) : "")
     : '<span class="sb-note">No sessions yet</span>';
 
@@ -393,7 +394,7 @@ function sessionListRow(s, x, on, attention) {
     `<span class="ss-row-av">${withPresence(avatar(x.provider, "ss-provider"), presenceOf(state))}</span>` +
     `<span class="ss-row-main"><span class="ss-row-top"><strong>${esc(x.name)}</strong><span class="ss-row-prov">${esc(x.provider)}</span>${unread}` +
     `<span class="ss-state" data-presence="${presenceOf(state)}"><i aria-hidden="true"></i>${esc(short)}${extra ? `<span class="sr-only"> · ${esc(extra)}</span>` : ""}</span></span>` +
-    `<span class="ss-row-sub">${esc(sub)}</span></span></button>`;
+    `<span class="ss-row-sub">${contextMeter(x)}${esc(sub)}</span></span></button>`;
 }
 const TERMINAL_AGENTS = ["Claude", "Grok", "Agy", "OpenCode", "Pi"];
 /** A local terminal agent Century only records: nothing starts it, so nothing answers its @mentions. */
@@ -475,7 +476,7 @@ export function sessionsPage(s) {
   : `<div class="linked-locator">${icon("guide")}<div><small>Recorded sample session</small><strong>${esc(chosen.provider)}</strong></div></div>`;
   const runtime = `<section class="session-runtime-card ss-card${chosen.terminalAttention ? " is-attention" : ""}" aria-label="${inApp ? "In-app terminal runtime" : "Runtime"}">` +
     `<header class="ss-card-h"><h2>Runtime</h2><span class="ss-chip" data-presence="${presenceOf(effectiveSessionSignal(chosen, attention.get(chosen.id)).state)}">${esc(stateName)}</span></header>` +
-    `<div class="ss-card-b">${hint ? `<p class="run-hint">${esc(hint)}</p>` : ""}${chosen.statusReason ? `<p class="run-reason" role="status">${icon("alert", 13)}<span>${esc(chosen.statusReason)}</span></p>` : ""}${locator}${canStop ? btn("Stop run", "stop-session", {id:chosen.id, cls:"ss-ghost danger-text", glyph:"stop"}) : ""}</div></section>`;
+    `<div class="ss-card-b">${hint ? `<p class="run-hint">${esc(hint)}</p>` : ""}${chosen.statusReason ? `<p class="run-reason" role="status">${icon("alert", 13)}<span>${esc(chosen.statusReason)}</span></p>` : ""}${locator}${contextCard(chosen)}${canStop ? btn("Stop run", "stop-session", {id:chosen.id, cls:"ss-ghost danger-text", glyph:"stop"}) : ""}</div></section>`;
   const approvals = pending.map(r => `<div class="session-request">${icon("inbox",16)}
     <div><small>${r.status === "sending" ? "Awaiting confirmation" : "Needs your review"}</small>
     <strong>${esc(r.label)}</strong></div>${btn(r.status === "sending" ? "View" : "Review", "request", {

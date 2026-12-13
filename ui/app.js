@@ -42,6 +42,7 @@ import { installNeeds } from "./needs.js";
 import { installMembers, insertMention } from "./members.js";
 import { installSpaceAdmin, mergeSpaceSummary, isLeftHere, readLeft, markLeft } from "./space-admin.js";
 import { installAgentProfile } from "./agent-profile.js";
+import { installContextCare } from "./context-care.js";
 import { autostartNotice } from "./agent-autostart.js";
 import { installProjectAdmin } from "./project-admin.js";
 import { installPlaceMenu, closePlaceMenu, spaceMenuItems, projectMenuItems } from "./place-menu.js";
@@ -3360,6 +3361,8 @@ installAgentProfile({
   announce: (text, error) => announce(text, error),
   refresh: () => refresh(),
 });
+// Context care (context-care.js): Restart with summary, Compact, the Settings default.
+installContextCare({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh() });
 // Space management (space-admin.js): Tools & secrets, Space settings, Leave / Delete, agent profiles.
 const spaceAdmin = installSpaceAdmin({
   state, invoke, copy, detailError,

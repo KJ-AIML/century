@@ -2,6 +2,7 @@ import { ago, avatar, btn, esc, icon, modes, projectStages, sessionMark, session
 import { exampleMenu } from "./examples.js";
 import { needsView } from "./needs.js";
 import { openRequests, requestWords } from "./requests.js";
+import { contextItems } from "./context-care.js";
 
 const amount = (n, singular, plural = singular + "s") => n + " " + (n === 1 ? singular : plural);
 const orderedNames = new Intl.Collator(undefined, {numeric:true, sensitivity:"base"});
@@ -47,6 +48,9 @@ export function attentionItems(data, sample = false) {
       request, project, session, task: candidate?.workspaceId === project.id ? candidate : null,
     });
   }
+  // Context care: an agent that stopped because its context is full (Restart with summary).
+  const full = contextItems(data, projectMap, taskMap);
+  for (const item of full) { owner.push(item); prompted.add(item.session.id); }
   for (const session of data.sessions || []) {
     if (!session.terminalAttention || prompted.has(session.id)) continue;
     const project = projectMap.get(session.workspaceId);

@@ -284,7 +284,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, ask = false, turns = false, imgMode = '', setup = false, surface = '' }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, ask = false, turns = false, imgMode = '', setup = false, surface = '', context = false }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -403,6 +403,13 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     const chanRow = (id) => CHAN_META.meta.find((m) => m.messageId === id) || (CHAN_META.meta.push({ messageId: id, body: null, editedAt: null, deletedAt: null, pinnedAt: null, pinnedBy: '', pinAuthor: '', pinExcerpt: '', rev: 0 }), CHAN_META.meta.at(-1));
     const MEMBERS = ${JSON.stringify(membersFixture(membersMode))}, MEMBERS_MODE = ${JSON.stringify(membersMode)};
     const PROFILE_MODE = ${JSON.stringify(Boolean(profiles))};
+    // Context care (context-care.js): Jackal (managed Codex) at 84%, Molt (Claude) stopped with a full context.
+    const CONTEXT_MODE = ${JSON.stringify(Boolean(context))};
+    if (CONTEXT_MODE) {
+      const put = (id, c) => { const x = SNAP.sessions.find((y) => y.id === id); if (x) x.context = { restarts: 0, source: 'statusline', state: '', reason: '', ...c }; };
+      put('s1', { pct: 84, source: 'codex', restarts: 1 });
+      put('s2', { pct: 97, state: 'full', reason: 'Prompt is too long', stateAt: ${NOW} - 60000 });
+    }
     // Auto-resume on launch (agent-autostart.js): the report the window turns into one notice.
     const AUTOSTART_MODE = ${JSON.stringify(Boolean(autostart))};
     const AUTOSTART_REASON = 'Not restarted when Century opened: Codex stopped right after it started. Gave up after 3 tries. Check that Codex is installed and signed in, then press Restart run.';
@@ -642,6 +649,8 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'agent.templates.delete': (p) => { const before = TEMPLATES.length; TEMPLATES = TEMPLATES.filter((t) => t.builtin || t.id !== p.id); return { id: p.id, deleted: TEMPLATES.length < before }; },
       'agent.mcp.check': (p) => ({ ok: true, checked: 'initialize', ms: 120, message: 'Connected to ' + p.name + '-mcp 1.0 in 120 ms.' }),
       'prompt.answer': (p) => answerPrompt(p),
+      // Context care: Restart with summary.
+      'session.context.restart': (p) => { const x = SNAP.sessions.find((y) => y.id === p.sessionId); if (x) x.context = { ...(x.context || {}), state: '', reason: '', pct: null, restarts: ((x.context || {}).restarts || 0) + 1 }; return { sessionId: p.sessionId, restarted: true }; },
       'prompt.relay': (p) => ({ id: p.messageId, status: 'sent' }),
     };
     const SUPPORT = { Claude: { instructions: 'systemPrompt', mcp: true, tools: true, note: '', apiKey: ['ANTHROPIC_API_KEY'] }, Codex: { instructions: 'prompt', mcp: true, tools: false, note: 'Codex has no per-session tool allow list.', apiKey: ['CODEX_API_KEY', 'OPENAI_API_KEY'] }, Grok: { instructions: 'pointer', mcp: false, tools: true, note: 'Grok keeps MCP servers in its own global config (grok mcp).', apiKey: ['XAI_API_KEY'] }, Agy: { instructions: 'pointer', mcp: false, tools: false, note: 'Agy keeps MCP servers in its own global config (agy mcp) and has no tool allow list.', apiKey: ['GEMINI_API_KEY'] }, OpenCode: { instructions: 'configFile', mcp: true, tools: false, note: '' }, Pi: { instructions: 'systemPrompt', mcp: false, tools: true, note: 'Pi reads MCP servers from its own mcp.json files only.' } };
