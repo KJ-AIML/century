@@ -200,8 +200,14 @@ const optionLabel = (spec, o, source) => {
   return o.label;
 };
 
+/** The backend's setup outcome label ("Applied for everyone"…), in the app's language. */
+const setupOutcome = (label) => label === "Rejected" ? T("Rejected", "ไม่ใช้")
+  : label === "Apply failed" ? T("Apply failed", "ใช้ไม่สำเร็จ")
+  : T("Applied for everyone", "ใช้กับทุกคนแล้ว");
+
 function outcomeLine(r) {
-  const text = r.status === "answered" ? words.answered(r.label, r.by || "You", r.device || "", r.at)
+  const label = r.spec?.kind === "setup" ? setupOutcome(r.label) : r.label;
+  const text = r.status === "answered" ? words.answered(label, r.by || "You", r.device || "", r.at)
     : r.status === "sent" ? words.sent(r.agent)
     : (words[r.status] || words.expired)();
   const glyph = r.status === "answered" || r.status === "replied" ? "check" : r.status === "sent" ? "clock" : "terminal";

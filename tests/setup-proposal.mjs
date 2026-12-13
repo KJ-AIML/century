@@ -72,6 +72,8 @@ setChatLang({ settings: { language: "th" } });
 html = requestCard({ ...local, spec: cleanSpec(spec), remote: false, status: "pending" });
 assert.match(html, /ใช้กับทุกคน/);
 assert.match(html, /ไม่ใช้/);
+html = requestCard({ ...local, spec: cleanSpec(spec), remote: false, status: "answered", label: "Applied for everyone", by: "You", at: now });
+assert.match(html, /ใช้กับทุกคนแล้ว/);
 setChatLang({ settings: { language: "en" } });
 
 const open = openRequests(s.data);
@@ -81,6 +83,9 @@ assert.equal(items.owner[0].kind, "prompt");
 assert.equal(items.owner[0].row.label, spec.title);
 const meta = needsMeta(items.owner[0]);
 assert.equal(meta.verb, "Review");
+setChatLang({ settings: { language: "th" } });
+assert.equal(needsMeta(items.owner[0]).verb, "ตรวจสอบ");
+setChatLang({ settings: { language: "en" } });
 
 // Space settings reuses the same editors (no copy).
 const detail = {

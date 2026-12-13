@@ -3,7 +3,7 @@
 //! `century-board setup show` prints the current Space setup. `setup propose` checks a JSON
 //! proposal with the same rules as `space_setup.rs` and `relay/src/setup.ts`, then stores a
 //! pending request (`setup.propose`, like `prompt.open`). Nothing is written until the owner
-//! presses Apply for everyone (`desktop.setupApply`), which runs the existing Space ops in
+//! presses Apply for everyone (`desktop.spaceSetupApply`), which runs the existing Space ops in
 //! order and reports which step failed if one does.
 
 use crate::space_channels::{channel_name_error, channel_slug};
