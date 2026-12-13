@@ -446,18 +446,56 @@ export function profileSection(d, th) {
  * Clicks on `se-*` controls; inputs `data-se-file`, `data-se-val`, `data-tpl-ch`; changes
  * `data-se-select`, `data-se-check`.
  */
+/** Draft the Space settings page shares with the wizard editors. */
+export function spaceSetupState(s, detail) {
+  const id = detail?.space?.id;
+  if (!id) return null;
+  const deviceName = (detail.devices || []).find((d) => d.isThisDevice)?.deviceName || "";
+  if (s.spaceSetup?.spaceId !== id) {
+    s.spaceSetup = {
+      spaceId: id,
+      folderList: layoutOf(detail),
+      fileDrafts: {},
+      fileMode: "edit",
+      localKeys: Array.isArray(detail.secretKeys) ? [...detail.secretKeys] : [],
+      values: {},
+      othersSetUp: othersSetUp(detail, deviceName),
+      deviceName,
+    };
+  }
+  s.spaceSetup.detail = detail;
+  s.spaceSetup.othersSetUp = othersSetUp(detail, deviceName);
+  s.spaceSetup.deviceName = deviceName;
+  if (canEditSetup(detail)) s.spaceSetup.folderList = s.spaceSetup.folderList || layoutOf(detail);
+  return s.spaceSetup;
+}
+
+/** Space-wide editors used on Space settings (not the per-device wizard steps). */
+export function spaceSetupSections(d, th, wsFolder, brief) {
+  return `${confirmBar(d, th)}${filesSection(d, th)}${channelsSection(d, th)}${briefSection(d, th, brief)}${keysSection(d, th)}${layoutSection(d, th, wsFolder)}`;
+}
+
 export function installSetupEdit(app) {
   const { state } = app;
-  const wiz = () => (state.dialog?.type === "space-onboard" ? state.dialog : null);
+  const host = () => {
+    if (state.dialog?.type === "space-onboard") return { d: state.dialog, kind: "dialog", root: "#modal" };
+    if (state.spaceSection === "settings" && state.spaceSetup?.spaceId) return { d: state.spaceSetup, kind: "page", root: "#page .sa-setup" };
+    return null;
+  };
   const th = () => state.settings?.language === "th";
   const T = (en, thai) => (th() ? thai : en);
   const err = (text) => { throw new Error(text); };
-  const repaint = () => { if (state.dialog?.type === "space-create") app.paintDialog(); else if (state.dialog) app.paintDialog(); else app.paint(); };
+  const paint = () => {
+    const h = host();
+    if (h?.kind === "dialog" || state.dialog?.type === "space-create") app.paintDialog();
+    else app.paint();
+  };
+  const repaint = () => paint();
   const tpl = () => (state.spaceTemplate ||= templateDraft("dev"));
 
   async function reload(d) {
     const next = await app.invoke("desktop.spaceDetail", { spaceId: d.spaceId });
-    if (state.dialog !== d) return;
+    if (state.dialog?.type === "space-onboard" && state.dialog !== d) return;
     d.detail = next;
     d.localKeys = Array.isArray(next?.secretKeys) ? next.secretKeys : d.localKeys;
     if (canEditSetup(next)) d.folderList = layoutOf(next);
@@ -470,8 +508,11 @@ export function installSetupEdit(app) {
     if (!always && !d.othersSetUp) return fn();
     const who = d.othersSetUp ? T(" This changes it for everyone in the Space.", " การเปลี่ยนนี้มีผลกับทุกคนใน Space") : "";
     d.confirm = { text: (text || T("Change this for everyone?", "เปลี่ยนให้ทุกคนไหม?")) + who, yes: yes || (d.othersSetUp ? "" : T("Yes", "ตกลง")), run: fn };
-    app.paintDialog();
-    requestAnimationFrame(() => document.querySelector("#modal [data-se-yes]")?.focus({ preventScroll: true }));
+    paint();
+    requestAnimationFrame(() => {
+      const h = host();
+      document.querySelector(`${h?.root || "#modal"} [data-se-yes]`)?.focus({ preventScroll: true });
+    });
     return null;
   }
 
@@ -483,13 +524,13 @@ export function installSetupEdit(app) {
     } else {
       d.folderList = next;
     }
-    app.paintDialog();
+    paint();
     app.announce(said);
   }
   async function saveKeys(d, next, said) {
     await app.invoke("desktop.spaceUpdate", { spaceId: d.spaceId, requiredKeys: next.map((k) => ({ key: k.key, description: k.description, required: k.required })) });
     await reload(d);
-    app.paintDialog();
+    paint();
     app.announce(said);
   }
 
@@ -503,22 +544,22 @@ export function installSetupEdit(app) {
       return ask(d, { text: T(`Add ${name}/ to the starter layout?`, `เพิ่ม ${name}/ ในโครงสร้างเริ่มต้นไหม?`) }, async () => {
         await saveFolders(d, [...list, name], T(`Added ${name}/.`, `เพิ่ม ${name}/ แล้ว`));
         d.newFolder = "";
-        app.paintDialog();
+        paint();
       });
     },
-    "se-folder-rename": (d, id) => { d.renameFolder = id; d.renameFolderTo = id; app.paintDialog(); },
-    "se-folder-rename-cancel": (d) => { d.renameFolder = ""; app.paintDialog(); },
+    "se-folder-rename": (d, id) => { d.renameFolder = id; d.renameFolderTo = id; paint(); },
+    "se-folder-rename-cancel": (d) => { d.renameFolder = ""; paint(); },
     "se-folder-rename-save": (d, id) => {
       const list = d.folderList || layoutOf(d.detail);
       if (SYNCED.includes(id)) err(T("Synced folders keep their names.", "โฟลเดอร์ที่ซิงก์เปลี่ยนชื่อไม่ได้"));
       const name = String(d.renameFolderTo || "").trim();
-      if (name === id) { d.renameFolder = ""; app.paintDialog(); return null; }
+      if (name === id) { d.renameFolder = ""; paint(); return null; }
       const bad = folderError(name, list, th(), id);
       if (bad) err(bad);
       return ask(d, { text: T(`Rename ${id}/ to ${name}/?`, `เปลี่ยน ${id}/ เป็น ${name}/ ไหม?`) }, async () => {
         await saveFolders(d, list.map((f) => (f === id ? name : f)), T(`Renamed ${id}/ to ${name}/.`, `เปลี่ยน ${id}/ เป็น ${name}/ แล้ว`));
         d.renameFolder = "";
-        app.paintDialog();
+        paint();
       });
     },
     "se-folder-remove": (d, id) => {
@@ -532,9 +573,9 @@ export function installSetupEdit(app) {
         saveFolders(d, list.filter((f) => f !== id), T(`Removed ${id}/ from the layout.`, `เอา ${id}/ ออกจากโครงสร้างแล้ว`)));
     },
     // ---- files
-    "se-file-mode": (d, id) => { d.fileMode = id === "preview" ? "preview" : "edit"; app.paintDialog(); },
-    "se-file-new": (d) => { d.newFileOpen = true; app.paintDialog(); requestAnimationFrame(() => document.querySelector('#modal [data-so-input="newFileName"]')?.focus()); },
-    "se-file-new-cancel": (d) => { d.newFileOpen = false; app.paintDialog(); },
+    "se-file-mode": (d, id) => { d.fileMode = id === "preview" ? "preview" : "edit"; paint(); },
+    "se-file-new": (d) => { d.newFileOpen = true; paint(); requestAnimationFrame(() => document.querySelector(`${host()?.root || "#modal"} [data-so-input="newFileName"]`)?.focus()); },
+    "se-file-new-cancel": (d) => { d.newFileOpen = false; paint(); },
     "se-file-save": (d, id) => {
       const cur = (d.detail?.files || []).find((f) => f.relPath === id);
       const text = d.fileDrafts?.[id] ?? cur?.content ?? "";
@@ -545,7 +586,7 @@ export function installSetupEdit(app) {
         await app.invoke("desktop.spaceFileSave", { spaceId: d.spaceId, relPath: id, content: text, updatedBy: state.settings?.userName || "You" });
         if (d.fileDrafts) delete d.fileDrafts[id];
         await reload(d);
-        app.paintDialog();
+        paint();
         app.announce(T(`Saved ${id} to the Space.`, `บันทึก ${id} ลง Space แล้ว`));
       });
     },
@@ -561,7 +602,7 @@ export function installSetupEdit(app) {
         d.previewFile = res.relPath;
         d.fileMode = "edit";
         await reload(d);
-        app.paintDialog();
+        paint();
         app.announce(T(`Created ${res.relPath}.`, `สร้าง ${res.relPath} แล้ว`));
       });
     },
@@ -574,7 +615,7 @@ export function installSetupEdit(app) {
       if (d.fileDrafts) delete d.fileDrafts[id];
       d.previewFile = "";
       await reload(d);
-      app.paintDialog();
+      paint();
       app.announce(T(`Deleted ${id} from the Space.`, `ลบ ${id} จาก Space แล้ว`));
     }),
     // ---- channels
@@ -590,16 +631,16 @@ export function installSetupEdit(app) {
         d.newChannel = "";
         d.newChannelTopic = "";
         await reload(d);
-        app.paintDialog();
+        paint();
         app.announce(T(`Added #${slug}.`, `เพิ่ม #${slug} แล้ว`));
       });
     },
     "se-ch-edit": (d, id) => {
       const ch = chatChannels(d.detail).find((c) => c.id === id);
       Object.assign(d, { editChannel: id, editChannelName: ch?.name || "", editChannelTopic: ch?.topic || "" });
-      app.paintDialog();
+      paint();
     },
-    "se-ch-cancel": (d) => { d.editChannel = ""; app.paintDialog(); },
+    "se-ch-cancel": (d) => { d.editChannel = ""; paint(); },
     "se-ch-save": (d, id) => {
       const ch = chatChannels(d.detail).find((c) => c.id === id);
       if (!ch) return null;
@@ -611,12 +652,12 @@ export function installSetupEdit(app) {
         patch.name = name;
       }
       if (topic !== String(ch.topic || "")) patch.topic = topic;
-      if (!Object.keys(patch).length) { d.editChannel = ""; app.paintDialog(); return null; }
+      if (!Object.keys(patch).length) { d.editChannel = ""; paint(); return null; }
       return ask(d, { text: T(`Change #${ch.name} for everyone?`, `เปลี่ยน #${ch.name} ให้ทุกคนไหม?`) }, async () => {
         await app.invoke("desktop.spaceChannelUpdate", { spaceId: d.spaceId, channelId: id, ...patch });
         d.editChannel = "";
         await reload(d);
-        app.paintDialog();
+        paint();
         app.announce(T(`Saved #${channelSlug(name) || ch.name}.`, `บันทึก #${channelSlug(name) || ch.name} แล้ว`));
       });
     },
@@ -632,7 +673,7 @@ export function installSetupEdit(app) {
         await app.invoke("desktop.spaceChannelDelete", { spaceId: d.spaceId, channelId: id, confirm: ch.name });
         if (d.channelIds) delete d.channelIds[id];
         await reload(d);
-        app.paintDialog();
+        paint();
         app.announce(T(`Deleted #${ch.name}.`, `ลบ #${ch.name} แล้ว`));
       });
     },
@@ -646,7 +687,7 @@ export function installSetupEdit(app) {
         await app.invoke("desktop.spaceUpdate", { spaceId: d.spaceId, pinnedBrief: text });
         d.briefDraft = undefined;
         await reload(d);
-        app.paintDialog();
+        paint();
         app.announce(T("Saved the pinned brief.", "บันทึก brief แล้ว"));
       });
     },
@@ -660,15 +701,15 @@ export function installSetupEdit(app) {
       return ask(d, { text: T(`Add ${key} to the keys every device needs?`, `เพิ่ม ${key} ในคีย์ที่ทุกเครื่องต้องมีไหม?`) }, async () => {
         await saveKeys(d, [...keys, row], T(`Added ${key}.`, `เพิ่ม ${key} แล้ว`));
         Object.assign(d, { newKey: "", newKeyDesc: "", newKeyRequired: true });
-        app.paintDialog();
+        paint();
       });
     },
     "se-key-edit": (d, id) => {
       const k = requiredKeysOf(d.detail).find((x) => x.key === id);
       Object.assign(d, { editKey: id, editKeyName: k?.key || id, editKeyDesc: k?.description || "", editKeyRequired: k?.required !== false });
-      app.paintDialog();
+      paint();
     },
-    "se-key-cancel": (d) => { d.editKey = ""; app.paintDialog(); },
+    "se-key-cancel": (d) => { d.editKey = ""; paint(); },
     "se-key-save": (d, id) => {
       const keys = requiredKeysOf(d.detail);
       const key = String(d.editKeyName ?? id).trim();
@@ -678,7 +719,7 @@ export function installSetupEdit(app) {
       return ask(d, { text: T(`Change ${id} for everyone?`, `เปลี่ยน ${id} ให้ทุกคนไหม?`) }, async () => {
         await saveKeys(d, next, T(`Saved ${key}.`, `บันทึก ${key} แล้ว`));
         d.editKey = "";
-        app.paintDialog();
+        paint();
       });
     },
     "se-key-delete": (d, id) => ask(d, { text: T(`Remove ${id} from the keys this Space needs? Values saved on devices stay there.`, `เอา ${id} ออกจากคีย์ที่ Space ต้องใช้ไหม? ค่าที่บันทึกไว้ในแต่ละเครื่องยังอยู่`) }, () =>
@@ -690,21 +731,21 @@ export function installSetupEdit(app) {
       await app.invoke("desktop.spaceSecretSet", { spaceId: d.spaceId, keyName: id, value });
       if (d.values) delete d.values[id];
       await localKeys(d);
-      app.paintDialog();
+      paint();
       app.announce(T(`Saved ${id} on this device.`, `บันทึก ${id} ในเครื่องนี้แล้ว`));
     },
     "se-val-delete": async (d, id) => {
       await app.invoke("desktop.spaceSecretDelete", { spaceId: d.spaceId, keyName: id });
       await localKeys(d);
-      app.paintDialog();
+      paint();
       app.announce(T(`Deleted the ${id} value from this device.`, `ลบค่า ${id} จากเครื่องนี้แล้ว`));
     },
     // ---- confirm
-    "se-confirm-no": (d) => { d.confirm = null; app.paintDialog(); },
+    "se-confirm-no": (d) => { d.confirm = null; paint(); },
     "se-confirm-yes": async (d) => {
       const c = d.confirm;
       d.confirm = null;
-      app.paintDialog();
+      paint();
       if (c?.run) await c.run();
     },
   };
@@ -716,7 +757,7 @@ export function installSetupEdit(app) {
     return ask(d, { text: T("Change the channel order for everyone?", "เปลี่ยนลำดับห้องให้ทุกคนไหม?") }, async () => {
       await app.invoke("desktop.spaceChannelOrder", { spaceId: d.spaceId, ids });
       await reload(d);
-      app.paintDialog();
+      paint();
     });
   }
   async function localKeys(d) {
@@ -752,7 +793,7 @@ export function installSetupEdit(app) {
       if (act === "se-tpl-add") requestAnimationFrame(() => [...document.querySelectorAll("[data-tpl-ch]")].pop()?.focus());
       return;
     }
-    const d = wiz();
+    const d = host()?.d;
     const fn = actions[act];
     if (!d || !fn) return;
     clearError();
@@ -768,15 +809,17 @@ export function installSetupEdit(app) {
       if (row) row.name = el.value;
       return;
     }
-    const d = wiz();
+    const h = host();
+    const d = h?.d;
     if (!d) return;
+    if (el.dataset?.soInput) d[el.dataset.soInput] = el.value;
     if (el.dataset?.seFile) {
       const rel = el.dataset.seFile;
       d.fileDrafts = { ...(d.fileDrafts || {}), [rel]: el.value };
-      const live = document.querySelector('#modal [data-so-live="fileCheck"]');
+      const live = document.querySelector(`${h.root} [data-so-live="fileCheck"]`);
       const bad = fileError(rel, el.value, th());
       if (live) { live.textContent = bad || T("Not saved yet.", "ยังไม่ได้บันทึก"); live.classList.toggle("is-bad", Boolean(bad)); }
-      const save = document.querySelector(`#modal [data-act="se-file-save"]`);
+      const save = document.querySelector(`${h.root} [data-act="se-file-save"]`);
       if (save && !bad) save.lastChild.textContent = T("Save to Space", "บันทึกลง Space");
     } else if (el.dataset?.seVal) {
       d.values = { ...(d.values || {}), [el.dataset.seVal]: el.value };
@@ -785,7 +828,7 @@ export function installSetupEdit(app) {
 
   document.addEventListener("change", (e) => {
     const el = e.target;
-    const d = wiz();
+    const d = host()?.d;
     if (!d) return;
     if (el.dataset?.seSelect) {
       d[el.dataset.seSelect] = el.value;
@@ -793,7 +836,7 @@ export function installSetupEdit(app) {
         const t = (d.templates || []).find((x) => x.id === el.value);
         const src = t ? (th() && t.th ? t.th : t) : null;
         if (src) Object.assign(d, { apRole: src.role || "", apPersona: src.persona || "", apInstructions: src.instructions || "" });
-        app.paintDialog();
+        paint();
       }
     } else if (el.dataset?.seCheck) {
       d[el.dataset.seCheck] = el.checked;

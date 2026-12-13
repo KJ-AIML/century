@@ -33,6 +33,7 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
         "desktop.spaceUpdate" | "desktop.spaceLeave" | "desktop.spaceDelete" => {
             crate::space_admin::dispatch(team, op, p)
         }
+        "desktop.spaceSetupApply" | "desktop.spaceSetupReject" => crate::setup_propose::dispatch(team, op, p),
         "desktop.spaceHeartbeat" => heartbeat(team, p),
         // W3 perf: the window's state and Spaces shown (sets the sync cadence), and the
         // local "what changed" numbers the UI compares before reading anything from the relay.
@@ -1000,7 +1001,7 @@ fn windows_portable(rel: &str) -> bool {
 }
 
 /// A file a Space may put on disk: a safe path inside one of [`SYNCED_ROOTS`], not at the root.
-fn is_syncable_rel_path(rel: &str) -> bool {
+pub(crate) fn is_syncable_rel_path(rel: &str) -> bool {
     is_safe_rel_path(rel)
         && rel
             .split_once('/')

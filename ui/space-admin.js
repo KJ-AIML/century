@@ -10,6 +10,7 @@ import { esc, icon, avatar, ago, sessionSignal, statusWords, withHeartbeat } fro
 import { readMuted, isChannelMuted, toggleMuted } from "./channels.js";
 import { routerSection } from "./turns.js";
 import { agentProfileFacts, agentProfileButton, roleBadge, roleOf } from "./agent-profile.js";
+import { spaceSetupState, spaceSetupSections } from "./setup-edit.js";
 
 let TH = false;
 const T = (en, th) => (TH ? th : en);
@@ -289,6 +290,12 @@ export function spaceSettingsPage(s, detail) {
       <p class="sx-note">${T("Each chat channel picks who answers a post that names no one (Channel settings, Who answers). Routed channels use the agents' roles; this optional assistant helps when the roles do not decide.", "แต่ละห้องแชทเลือกได้ว่าใครตอบโพสต์ที่ไม่ได้ระบุชื่อ (ตั้งค่าห้อง ใครตอบ) ห้องแบบส่งให้คนที่เหมาะใช้บทบาทของเอเจนต์ ผู้ช่วยนี้ช่วยเมื่อบทบาทตัดสินไม่ได้")}</p>
       ${routerSection(s, s.turnRouter?.[sp.id], secretRows(s, detail).map((k) => k.keyName))}
     </section>`;
+  const draft = spaceSetupState(s, detail);
+  const setup = `<section class="space-panel sx-panel sa-section sa-setup" id="sa-setup" aria-labelledby="sa-setup-h">
+      <h2 id="sa-setup-h">${T("Space setup", "การตั้งค่า Space")}</h2>
+      <p class="sx-note">${T("Edit the files, channels, brief, keys and folders for everyone. Folder location, tools, key values and the agent stay under This device.", "แก้ไฟล์ ห้อง brief คีย์ และโฟลเดอร์ให้ทุกคน ที่อยู่โฟลเดอร์ เครื่องมือ ค่าคีย์ และเอเจนต์อยู่ใน เครื่องนี้")}</p>
+      ${draft ? spaceSetupSections(draft, TH, sp.wsFolderName || "space-ws", spaceBrief(sp)) : ""}
+    </section>`;
   const device = `<section class="space-panel sx-panel sa-section" id="sa-device" aria-labelledby="sa-device-h">
       <h2 id="sa-device-h">${T("This device", "เครื่องนี้")}</h2>
       ${local?.localWsPath ? `<p class="sa-path">${icon("folder", 14)}<span class="mono" title="${esc(local.localWsPath)}">${esc(local.localWsPath)}</span></p>` : `<p class="sx-note">${T("Not set up on this device.", "ยังไม่ได้ตั้งค่าบนเครื่องนี้")}</p>`}
@@ -314,11 +321,11 @@ export function spaceSettingsPage(s, detail) {
     </section>`;
 
   const nav = [["sa-overview", T("Overview", "ภาพรวม")], ["sa-members", T("Members", "สมาชิก")], ["sa-channels", T("Channels", "ห้อง")],
-    ["sa-notify", T("Notifications", "การแจ้งเตือน")], ["sa-work", T("Issues", "Issue")], ["sa-routing", T("Who answers", "ใครตอบ")], ["sa-device", T("This device", "เครื่องนี้")], ["sa-danger", T("Leave or delete", "ออกหรือลบ")]]
+    ["sa-notify", T("Notifications", "การแจ้งเตือน")], ["sa-work", T("Issues", "Issue")], ["sa-routing", T("Who answers", "ใครตอบ")], ["sa-setup", T("Space setup", "การตั้งค่า Space")], ["sa-device", T("This device", "เครื่องนี้")], ["sa-danger", T("Leave or delete", "ออกหรือลบ")]]
     .map(([id, label]) => `<a class="sa-nav-item" href="#${id}" data-act="sa-jump" data-id="${id}">${esc(label)}</a>`).join("");
   return `<div class="sx sx-settings" data-section="settings">${head("settings", T("Space settings", "ตั้งค่า Space"), sp.name)}
     <div class="sx-scroll sa-layout"><nav class="sa-nav" aria-label="${esc(T("Space settings sections", "หมวดการตั้งค่า Space"))}">${nav}</nav>
-      <div class="sa-sections">${overview}${members}${channels}${notifications}${work}${routing}${device}${danger}</div></div></div>`;
+      <div class="sa-sections">${overview}${members}${channels}${notifications}${work}${routing}${setup}${device}${danger}</div></div></div>`;
 }
 
 // ---------------------------------------------------------------- dialogs

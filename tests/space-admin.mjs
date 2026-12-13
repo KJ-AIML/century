@@ -16,7 +16,8 @@ const detail = {
   localChannels: [{ channelId: "c1", kind: "chat", localTaskId: "t1" }],
   devices: [{ deviceName: "KJ-WIN " + evil, platform: "win32", online: true, agents: [{ id: "b3", name: "Cal", provider: "Claude", status: "working" }] }],
   secretKeys: ["OLD_KEY"],
-  spaceEdit: 1, spaceDelete: 1, channelManage: 1,
+  spaceEdit: 1, spaceDelete: 1, channelManage: 1, setupEdit: 1,
+  files: [{ relPath: "docs/SETUP.md", content: "# Setup" }],
 };
 const s = (extra = {}) => ({ settings: {}, data: { teamRelay: { url: "https://r", hasSecret: true }, sessions: [] }, spaceDetail: detail, ...extra });
 
@@ -56,6 +57,14 @@ html = spaceSettingsPage(s(), detail);
 assert.match(html, /data-form="sa-space-save" data-space="sp1"/);
 assert.match(html, /name="color" value="jade" checked/);
 for (const act of ["open-members", "chan-manage", "open-space-add-channel", "sa-mute-all", "aw-space-settings", "open-space-onboard", "project-reveal", "sa-leave", "sa-delete"]) assert.match(html, new RegExp(`data-act="${act}"`), act);
+assert.match(html, /id="sa-setup"/);
+assert.match(html, /Space setup/);
+assert.match(html, /data-act="se-file-save"/);
+assert.match(html, /data-act="se-ch-add"/);
+assert.match(html, /data-act="se-brief-save"/);
+assert.match(html, /data-act="se-key-add"/);
+assert.match(html, /data-act="se-folder-add"/);
+assert.ok(html.indexOf('id="sa-setup"') < html.indexOf('id="sa-device"'), "Space setup sits above This device");
 assert.ok(!html.includes(evil), "relay values are escaped");
 assert.doesNotMatch(html, /data-act="sa-delete" data-id="sp1" disabled/);
 html = spaceSettingsPage(s(), { ...detail, spaceEdit: 0, spaceDelete: 0 });
@@ -67,6 +76,7 @@ assert.match(html, /data-act="sa-leave" data-id="sp1" disabled/, "Leave needs a 
 html = spaceSettingsPage(s({ settings: { language: "th" } }), detail);
 assert.match(html, /ออกจาก Space/);
 assert.match(html, /ลบ Space/);
+assert.match(html, /การตั้งค่า Space/);
 
 // ---- dialogs
 const head = (t) => `<h2>${String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;")}</h2>`;

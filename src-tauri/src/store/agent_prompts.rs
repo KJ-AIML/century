@@ -57,7 +57,7 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
 }
 
 pub(super) fn is_op(op: &str) -> bool {
-    op.starts_with("prompt.")
+    op.starts_with("prompt.") || op.starts_with("setup.")
 }
 
 pub(super) fn read_only(op: &str) -> bool {
@@ -135,8 +135,13 @@ fn post(db: &Connection, task: &str, session: Option<&str>, author: &str, body: 
 
 pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
     match op {
+        "setup.propose" => {
+            let mut p = p.clone();
+            p["source"] = json!("setup");
+            open(db, &p)
+        }
         "prompt.open" => open(db, p),
-        "prompt.poll" => {
+        "setup.poll" | "prompt.poll" => {
             let id = required(p, "id", 80)?;
             db.execute("UPDATE agent_prompts SET seen_at=?2 WHERE id=?1", params![id, now()])?;
             let r = row(db, id)?;
@@ -146,6 +151,13 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             let mut out = json!({"status": r["status"], "answer": r["answer"]});
             if r["source"] == "ask" && r["status"] == "answered" {
                 out["result"] = prompts::ask_answer(id, &r["spec"], &r["answer"],
+                    r["answeredBy"].as_str().unwrap_or(""), r["answeredDevice"].as_str().unwrap_or(""));
+            }
+            if r["source"] == "setup" && r["status"] == "answered" {
+                let status = r["answer"]["setupStatus"].as_str().unwrap_or_else(|| {
+                    if r["answer"]["choice"] == "reject" { "rejected" } else { "applied" }
+                });
+                out["result"] = crate::setup_propose::setup_result(id, status, &r["answer"]["report"],
                     r["answeredBy"].as_str().unwrap_or(""), r["answeredDevice"].as_str().unwrap_or(""));
             }
             Ok(out)
@@ -159,7 +171,7 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
         "prompt.relay" => relay(db, p),
         "prompt.unwait" => {
             let id = required(p, "id", 80)?;
-            db.execute("UPDATE agent_prompts SET ref='' WHERE id=?1 AND source='ask'", [id])?;
+            db.execute("UPDATE agent_prompts SET ref='' WHERE id=?1 AND source IN ('ask','setup')", [id])?;
             let r = row(db, id)?;
             if r["status"] == "answered" && r["delivered"] == 0 {
                 // Answered just before the wait ended: the command prints it now.
@@ -227,12 +239,12 @@ fn open(db: &Connection, p: &Value) -> Result<Value> {
     let session = by_id(db, SESSIONS, required(p, "sessionId", 160)?)?;
     let id_s = session["id"].as_str().unwrap_or_default().to_owned();
     let source = required(p, "source", 16)?;
-    if !matches!(source, "claude" | "pty" | "codex" | "ask") {
+    if !matches!(source, "claude" | "pty" | "codex" | "ask" | "setup") {
         return Err("Unknown request source.".into());
     }
     // An agent's own question may come from a shell that does not know its run.
     let run = match (source, optional(p, "runId", 160)?) {
-        ("ask", None) => session["runId"].as_str().unwrap_or_default().to_owned(),
+        ("ask" | "setup", None) => session["runId"].as_str().unwrap_or_default().to_owned(),
         (_, Some(run)) => run.to_owned(),
         (_, None) => return Err("runId is required.".into()),
     };
@@ -242,6 +254,9 @@ fn open(db: &Connection, p: &Value) -> Result<Value> {
     }
     if source == "ask" {
         return open_ask(db, p, &session, run);
+    }
+    if source == "setup" {
+        return open_setup(db, p, &session, run);
     }
     let reference = optional(p, "ref", 2048)?.unwrap_or("");
     if !reference.is_empty() {
@@ -336,6 +351,37 @@ fn open_ask(db: &Connection, p: &Value, session: &Value, run: &str) -> Result<Va
     row(db, &id)
 }
 
+/// `century-board setup propose`: a pending Space setup change. The agent never applies it.
+fn open_setup(db: &Connection, p: &Value, session: &Value, run: &str) -> Result<Value> {
+    let id_s = session["id"].as_str().unwrap_or_default();
+    let spec = prompts::checked_spec(&p["spec"]).map_err(|e| e.to_string())?;
+    if spec["kind"] != "setup" {
+        return Err("A setup proposal needs kind \"setup\".".into());
+    }
+    let task = match optional(p, "taskId", 160)? {
+        Some(t) => {
+            let task = by_id(db, TASKS, t).map_err(|_| "That card is not on this board.")?;
+            if task["workspaceId"] != session["workspaceId"] {
+                return Err("That card belongs to another project.".into());
+            }
+            Some(t.to_owned())
+        }
+        None => current_task(db, id_s)?,
+    }
+    .ok_or("Join a card first, or pass the card ID: century-board setup propose TASK_ID ...")?;
+    let id = new_id();
+    let t = now();
+    let body = prompts::request_body(session["name"].as_str().unwrap_or("Agent"), &id, &spec);
+    let message = post(db, &task, Some(id_s), "", &body)?["id"].as_str().unwrap_or_default().to_owned();
+    let waiting = if p["wait"] == true { "wait" } else { "" };
+    db.execute(
+        "INSERT INTO agent_prompts(id,session_id,run_id,task_id,message_id,source,ref,spec,created_at,seen_at)
+         VALUES(?1,?2,?3,?4,?5,'setup',?6,?7,?8,?8)",
+        params![id, id_s, run, task, message, waiting, spec.to_string(), t],
+    )?;
+    row(db, &id)
+}
+
 /// Records the first answer and posts the outcome in the request's conversation.
 fn answer(db: &Connection, id: &str, p: &Value, by: &str, device: &str) -> Result<Value> {
     let r = row(db, id)?;
@@ -366,6 +412,19 @@ fn answer(db: &Connection, id: &str, p: &Value, by: &str, device: &str) -> Resul
         if r["source"] == "ask" && !waiting {
             if let Some(agent) = r["sessionId"].as_str() {
                 let body = prompts::ask_reply_body(id, spec, &answer, by, device);
+                let saved = save_message_with_id(db, &json!({"taskId": task, "kind": "note", "body": body,
+                    "author": "You", "recipientId": agent}), &new_id())?;
+                super::collaboration::route(db, &saved, None)?;
+                db.execute("UPDATE agent_prompts SET delivered=1 WHERE id=?1", [id])?;
+            }
+        }
+        if r["source"] == "setup" && !waiting {
+            if let Some(agent) = r["sessionId"].as_str() {
+                let status = answer["setupStatus"].as_str().unwrap_or_else(|| {
+                    if answer["choice"] == "reject" { "rejected" } else { "applied" }
+                });
+                let report = if answer.get("report").is_some() { answer["report"].clone() } else { json!({}) };
+                let body = crate::setup_propose::setup_reply_body(id, status, &report, by, device);
                 let saved = save_message_with_id(db, &json!({"taskId": task, "kind": "note", "body": body,
                     "author": "You", "recipientId": agent}), &new_id())?;
                 super::collaboration::route(db, &saved, None)?;

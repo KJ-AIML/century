@@ -54,6 +54,7 @@ export const STARTS = [
   { name: "space-tools", opts: space("c-board"), steps: [click('#space-rail [data-act="space-tools"]'), wait("#page .sa-key[data-key]")], regions: ["#space-rail", "#page"] },
   { name: "space-tools-then-place", opts: space("c-res"), steps: [click('#space-rail [data-act="space-tools"]'), wait("#page .sx-tools"), click('.server-pill[data-id="sp1"]'), wait("#space-rail .sb-row")], regions: ["#space-rail"] },
   { name: "space-settings", opts: space("c-board"), steps: [click('#space-rail .sb-head-actions [data-act="space-settings"]'), wait("#page .sx-settings")], regions: ["#page"] },
+  { name: "space-setup", opts: { ...space("c-board"), setup: true }, steps: [click('#space-rail .sb-head-actions [data-act="space-settings"]'), wait("#page #sa-setup")], regions: ["#page .sa-setup"] },
   { name: "space-needs", opts: space("c-board"), steps: [click('#space-rail [data-act="space-needs"]'), wait('body[data-screen="inbox"]')], regions: ["#space-rail", "#page"] },
   { name: "space-general", opts: space("c-general"), steps: [wait("#sheet[open] .conv-head")], regions: ["#sheet .conv-head", "#sheet .conv-roster", "#thread"] },
   { name: "space-menu", opts: space("c-board"), steps: [click("#space-rail .sb-menu > summary"), wait("#space-rail .sb-menu[open]")], regions: ["#space-rail .sb-menu-list"] },
@@ -189,6 +190,7 @@ export const DESTINATIONS = [
   { when: (d) => d.tag === "summary" && d.region.includes("space-rail") && d.text.startsWith(space1), expect: () => ({ exists: "#space-rail .sb-menu[open]" }) },
   { when: (d) => d.tag === "summary", expect: () => ({ stays: true }) },
   // ---- Space pages
+  { when: (d) => d.act && (d.act.startsWith("se-") || d.act === "so-preview-file"), expect: () => ({ stays: true }) },
   { when: (d) => ["space-issue-filter", "space-issue-sort", "space-issue-select", "space-issue-close", "issue-mine", "aw-mine", "space-file-mode", "select-space-file", "board-filter", "board-layout", "needs-select", "needs-tab", "session-tab", "project-filter", "feed-filter", "space-board-new", "sa-secret-edit", "sa-jump", "sa-mute-all", "sa-unmute-all", "hm-menu", "desk-figure", "set-language", "set-theme-mode", "set-accent-color", "set-contrast-mode", "set-ui-density", "set-ui-surface"].includes(d.act), expect: () => ({ stays: true }) },
   { when: (d) => d.act === "space-issue-new", expect: () => modal() },
   { when: (d) => ["sa-secret-reveal", "sa-secret-delete", "sa-leave", "sa-delete"].includes(d.act), expect: (d) => modal(`[data-dialog="space-admin-${({ "sa-secret-reveal": "reveal", "sa-secret-delete": "secret-delete", "sa-leave": "leave", "sa-delete": "delete" })[d.act]}"]`) },

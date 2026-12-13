@@ -27,6 +27,7 @@ import { promptFlows } from "./prompt-flows.mjs";
 import { turnFlows } from "./turn-flows.mjs";
 import { envScrubFlows } from "./env-scrub-flows.mjs";
 import { contextFlows } from "./context-flows.mjs";
+import { setupProposalFlows } from "./setup-proposal-flows.mjs";
 
 const args = process.argv.slice(2);
 const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : "";
@@ -88,6 +89,7 @@ try {
   await runSteps(uxUser1Flows({ relay, work, startExtra }));
   await runSteps(spaceAdminFlows({ relay, A, B }));
   await runSteps(editableSetupFlows({ relay, A, B }));
+  await runSteps(setupProposalFlows({ A, B, relay }));
   await runSteps(agentProfileFlows({ relay, work, startExtra }));
   await runSteps(autostartFlows({ relay, work, startExtra }));
   await runSteps(promptFlows({ relay, work, startExtra }));

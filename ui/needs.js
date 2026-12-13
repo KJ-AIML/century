@@ -18,8 +18,10 @@ export function needsMeta(item) {
   const { kind, row } = item;
   if (kind === "prompt") {
     const asking = requestWords.needs(item.session?.name || item.request?.agent || "Agent");
+    const setup = item.request?.spec?.kind === "setup";
+    const review = chatTh() ? "ตรวจสอบ" : "Review";
     return { approval: false, terminal: false, external: false, sending: false, prompt: true, label: asking,
-      verb: "Answer", short: "Answer", action: item.task ? "task" : "session", glyph: "ask" };
+      verb: setup ? review : "Answer", short: setup ? review : "Answer", action: item.task ? "task" : "session", glyph: "ask" };
   }
   if (kind === "context") {
     const th = chatTh();

@@ -853,7 +853,7 @@ fn share_file(cx: &Ctx, space_id: &str, my_name: &str, file: &str, name: Option<
     }))
 }
 
-fn local_space_for(cx: &Ctx, workspace_id: &str, explicit: Option<&str>) -> Result<String, String> {
+pub(crate) fn local_space_for_cli(cx: &Ctx, workspace_id: &str, explicit: Option<&str>) -> Result<String, String> {
     if let Some(id) = explicit {
         return if plain_id(id) { Ok(id.to_owned()) } else { Err("Invalid --space ID.".into()) };
     }
@@ -908,7 +908,7 @@ pub(crate) fn agent_op(cx: &Ctx, op: &str, args: &[String], env_session: Option<
         .ok_or("Supply --session or set CENTURY_SESSION_ID.")?;
     let me = cx.store.apply("session.get", json!({"sessionId": session_id}))?;
     let my_name = text(&me["name"]).to_owned();
-    let space_id = local_space_for(cx, text(&me["workspaceId"]), space)?;
+    let space_id = local_space_for_cli(cx, text(&me["workspaceId"]), space)?;
     let detail = space_detail(cx, &space_id)?;
 
     if op == "issues" {
