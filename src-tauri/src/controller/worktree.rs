@@ -8,7 +8,7 @@ const DIFF_BYTE_LIMIT: usize = 256 * 1024;
 pub(crate) const CHECKPOINT_MAX_FILE_BYTES: u64 = 20 * 1024 * 1024; // 20 MB
 
 /// Lowercase letters, digits and single dashes; never empty.
-pub(super) fn slug(name: &str) -> String {
+pub(crate) fn slug(name: &str) -> String {
     let mut out = String::new();
     for ch in name.chars().flat_map(char::to_lowercase) {
         if ch.is_ascii_alphanumeric() {
@@ -129,6 +129,7 @@ fn porcelain_lines(dir: &Path, include_untracked: bool) -> Vec<String> {
 }
 
 /// Create a new branch from the project's current HEAD in its own worktree.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn create(repo: &Path, label: &str) -> Result<(PathBuf, String), String> {
     create_from(repo, label, "HEAD")
 }

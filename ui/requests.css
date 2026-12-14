@@ -138,3 +138,12 @@
 
 /* Files an agent's post names by path (located-files.js): attachment file cards. */
 #thread .lf .lf-label { color: var(--fg-muted); font-size: var(--text-11); }
+
+/* Auto-checkpoint card in thread ("Saved to git", Round 2 Part C). */
+.cp-card .cp-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: var(--text-12); color: var(--fg-muted); }
+.cp-card .cp-meta code { font-family: var(--mono); font-size: var(--text-12); color: var(--fg-default); background: var(--bg-inset); padding: 1px 6px; border-radius: var(--radius-4, 4px); }
+.cp-card .cp-dot { opacity: 0.5; }
+.cp-card .cp-warn, .cp-card .cp-error { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; padding: 6px 8px; border-radius: var(--radius-6, 6px); font-size: var(--text-12); }
+.cp-card .cp-warn { background: var(--warn-bg, rgba(245, 158, 11, 0.12)); color: var(--warn-fg, var(--fg-default)); }
+.cp-card .cp-error { background: var(--danger-bg, rgba(239, 68, 68, 0.12)); color: var(--danger-fg, var(--fg-default)); }
+.cp-card .rq-actions { margin-top: 10px; }

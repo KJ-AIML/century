@@ -49,17 +49,21 @@ export function connectSessionMenu({ session }) {
     closeSessionMenu();
     returnFocus = row;
     const sample = person.mode === "sample";
+    const peer = Boolean(person.roomPeer);
+    const th = typeof document !== "undefined" && document.documentElement.lang === "th";
+    const cpOn = person.autoCheckpoint !== false;
     menu = document.createElement("div");
     menu.className = "ctx-menu";
     menu.setAttribute("role", "menu");
     menu.setAttribute("aria-label", person.name + " actions");
     menu.innerHTML =
       `<div class="ctx-head"><strong>${esc(person.name)}</strong><small>${esc(person.provider)} · ${esc(person.mode)}</small></div>` +
-      item("Open session", "session", person.id, "terminal") +
-      item("Rename…", "rename-session", person.id, "pencil", sample ? "disabled title=\"Recorded example sessions keep their names\"" : "") +
-      item("Copy session ID", "copy-session-id", person.id, "copy") +
+      item(th ? "เปิดเซสชัน" : "Open session", "session", person.id, "terminal") +
+      item(th ? "เปลี่ยนชื่อ…" : "Rename…", "rename-session", person.id, "pencil", sample ? "disabled title=\"Recorded example sessions keep their names\"" : "") +
+      (!sample && !peer ? item(cpOn ? (th ? "ปิดบันทึกขึ้น git อัตโนมัติ" : "Turn off auto checkpoint") : (th ? "เปิดบันทึกขึ้น git อัตโนมัติ" : "Turn on auto checkpoint"), "toggle-session-checkpoint", person.id, "branch") : "") +
+      item(th ? "คัดลอกรหัสเซสชัน" : "Copy session ID", "copy-session-id", person.id, "copy") +
       '<div class="ctx-sep" role="separator"></div>' +
-      item("Delete session…", "delete-session", person.id, "trash",
+      item(th ? "ลบเซสชัน…" : "Delete session…", "delete-session", person.id, "trash",
         "danger" + (sample ? ' disabled title="Recorded example sessions cannot be deleted"' : ""));
     document.body.append(menu);
     // A keyboard-invoked menu (Shift+F10 / Menu key) reports 0,0: anchor it to the row instead.
