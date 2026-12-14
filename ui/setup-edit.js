@@ -609,7 +609,7 @@ export function deviceReposSection(d, th) {
     ? `<p class="se-check is-bad" role="alert">${icon("alert", 13)} ${esc(tt(th, "Git is not installed on this device.", "เครื่องนี้ยังไม่ได้ติดตั้ง Git"))} <button type="button" class="fr-text-btn" data-act="so-recheck-tools">${esc(tt(th, "Check tools", "ตรวจเครื่องมือ"))}</button></p>`
     : "";
   const acts = `<div class="se-under">
-      ${missingCount > 0 && !gitMissing ? `<button type="button" class="fr-btn primary" data-act="se-repos-clone"${cloning ? " disabled" : ""}>${icon("download", 13)}${esc(cloning ? tt(th, `Cloning ${cloning}…`, `กำลังโคลน ${cloning}…`) : tt(th, "Clone missing", "โคลนที่ยังไม่มี"))}</button>` : "<span></span>"}
+      ${missingCount > 0 && !gitMissing ? `<button type="button" class="fr-btn primary" data-act="se-repos-clone"${cloning ? " disabled" : ""}>${icon("branch", 13)}${esc(cloning ? tt(th, `Cloning ${cloning}…`, `กำลังโคลน ${cloning}…`) : tt(th, "Clone missing", "โคลนที่ยังไม่มี"))}</button>` : "<span></span>"}
       <button type="button" class="fr-text-btn" data-act="se-repos-refresh"${cloning ? " disabled" : ""}>${icon("refresh", 13)}${esc(tt(th, "Check status", "ตรวจสถานะ"))}</button>
     </div>`;
   const body = `${gitNote}<ul class="se-list" role="list">${rows}</ul>${acts}`;

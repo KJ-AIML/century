@@ -224,7 +224,7 @@ const views = [
 ];
 // Surface: Flat (Settings > Appearance > Surface, html[data-surface="flat"]): the same scenes as
 // their Liquid originals in all three themes, plus the live switch from Liquid in Settings (EN / TH).
-const flatScenes = ["space-board", "ask-card", "turns-merged-ask", "task-delete-dialog", "settings-appearance", "conv-composer-at", "local-overview", "space-setup", "space-setup-th", "setup-proposal-card", "setup-proposal-card-th", "space-repos", "space-repos-th", "checkpoint-card", "checkpoint-card-th"];
+const flatScenes = ["space-board", "ask-card", "turns-merged-ask", "task-delete-dialog", "settings-appearance", "conv-composer-at", "local-overview", "space-setup", "space-setup-th", "setup-proposal-card", "setup-proposal-card-th", "space-repos", "space-repos-th", "space-setup-long-key", "space-device-repos", "checkpoint-card", "checkpoint-card-th"];
 for (const name of flatScenes) {
   const v = views.find((x) => x.name === name);
   if (!v) throw new Error(`flat scene: no view named ${name}`);
@@ -279,6 +279,9 @@ function adminViews() {
     sv("space-setup-th", [...settings, { click: '#page .sa-nav [data-act="sa-jump"][data-id="sa-setup"]' }, { wait: "#page #sa-setup" }], { setup: true, lang: "th", widths: [1360] }),
     sv("space-repos", [...settings, { click: '#page .sa-nav [data-act="sa-jump"][data-id="sa-setup"]' }, { wait: "#page #se-h-repos" }], { setup: true, repos: true }),
     sv("space-repos-th", [...settings, { click: '#page .sa-nav [data-act="sa-jump"][data-id="sa-setup"]' }, { wait: "#page #se-h-repos" }], { setup: true, repos: true, lang: "th", widths: [1360] }),
+    // A long key description must not push the Space setup lists past the card (KJ, 2026-12-14).
+    sv("space-setup-long-key", [...settings, { click: '#page .sa-nav [data-act="sa-jump"][data-id="sa-setup"]' }, { wait: "#page #sa-setup" }, { eval: `(() => { document.querySelectorAll('#page #sa-setup .se-row small').forEach((x) => { if (/channel tool/.test(x.textContent)) x.textContent = 'Optional: a token for an add-on channel tool (search or storage). Leave it empty if you don\\'t use one. Optional: a token for an add-on channel tool.'; }); const card = document.querySelector('#page #sa-setup'); const r = card.getBoundingClientRect(); const bad = [...card.querySelectorAll('*')].filter((e) => { const b = e.getBoundingClientRect(); return b.width && (b.right > r.right + 1 || b.left < r.left - 1); }).slice(0, 12).map((e) => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().right) + '>' + Math.round(r.right)); if (bad.length) console.error('OVERFLOW ' + JSON.stringify(bad)); card.querySelector('.se-key-add, form[data-form*=key], .se-list:last-of-type')?.scrollIntoView({ block: 'center' }); [...card.querySelectorAll('h4')].find((h) => /Starter layout|Keys/.test(h.textContent))?.scrollIntoView({ block: 'start' }); return true; })()` }], { setup: true, repos: true }),
+    sv("space-device-repos", [...settings, { click: '#page .sa-nav [data-act="sa-jump"][data-id="sa-device"]' }, { wait: "#page #sa-device" }, { eval: "(() => { document.querySelector('#page #sa-device').scrollIntoView({ block: 'start' }); return true; })()" }], { setup: true, repos: true }),
     sv("space-settings-danger", [...settings, { focus: '#page [data-act="sa-delete"]' }], { keepFocus: true }),
     sv("space-settings-old-relay", [...settings, { focus: '#page [data-act="sa-leave"]' }], { spaceMode: "old", keepFocus: true }),
     sv("space-leave-dialog", [...settings, { click: '#page [data-act="sa-leave"]' }, { wait: '#modal [data-dialog="space-admin-leave"]' }]),

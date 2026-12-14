@@ -19,6 +19,12 @@ export function parseCheckpoint(body) {
   return null;
 }
 
+/** A post's text without its trailing checkpoint line (for previews such as the evidence panel). */
+export function stripCheckpoint(body) {
+  const text = String(body || "").trimEnd();
+  return parseCheckpoint(text) ? text.slice(0, Math.max(0, text.lastIndexOf("\n"))) : text;
+}
+
 function isSameDevice(s, card) {
   const bare = (name) => String(name || "").trim().replace(/\.local\.?$/i, "").toLowerCase();
   const spaceDev = (s?.spaceDetail?.devices || []).find((d) => d?.isThisDevice);

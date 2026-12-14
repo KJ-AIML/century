@@ -20,7 +20,7 @@
 #page .sx-settings .sa-nav-item { display: block; padding: 6px 10px; border-radius: 6px; color: var(--fg-muted); text-decoration: none; font-size: 12.5px; }
 #page .sx-settings .sa-nav-item:hover, #page .sx-settings .sa-nav-item:focus-visible { background: var(--bg-hover); color: var(--fg-default); }
 #page .sx-settings .sa-sections { min-width: 0; padding-bottom: 32px; }
-#page .sx-settings .sa-section { scroll-margin-top: 12px; }
+#page .sx-settings .sa-section { scroll-margin-top: 12px; grid-template-columns: minmax(0, 1fr); }
 #page .sx-settings .sa-section h2[tabindex] { outline: none; }
 #page .sx .sa-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 #page .sx .sa-foot .button .glyph { margin-right: 4px; }
@@ -61,6 +61,7 @@
 .sa-agent .sa-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0 0 16px; font-size: 12.5px; }
 .sa-agent .sa-facts dt { color: var(--fg-muted); }
 .sa-agent .sa-facts dd { margin: 0; overflow-wrap: anywhere; }
+.sa-agent .modal-foot { flex-wrap: wrap; }
 .sa-agent .modal-foot .button .glyph { margin-right: 4px; }
 #page .ny-head .ny-all { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--border-subtle); background: none; color: var(--fg-default); font: inherit; font-size: 12px; cursor: pointer; margin-right: 8px; }
 #page .ny-head .ny-all:hover, #page .ny-head .ny-all:focus-visible { background: var(--bg-hover); }
