@@ -166,11 +166,18 @@ assert.match(html, /<p class="rq-title">Codex asks to trust this folder<\/p>/);
 assert.match(html, /class="rq-opt is-primary" data-act="prompt-answer" data-choice="0" title="Yes, continue"><span>Trust this folder<\/span>/);
 assert.match(html, /data-choice="1"><span>No, quit<\/span>/);
 assert.match(html, /First start/);
-// Hooks: the trusting option is the second one in the CLI's menu, shown first here.
+// Hooks run outside the sandbox once trusted (Thor, PR #63): Codex's own labels and order,
+// nothing primary, and a pointer to the terminal to review them first.
 const hooks = cleanSpec({...trustSpec, trust: "hooks", title: "Codex asks to trust its hooks",
   options: [{id: "0", label: "Review hooks"}, {id: "1", label: "Trust all and continue", trust: true}, {id: "2", label: "Continue without trusting (hooks won't run)"}]});
 html = requestCard({...trustReq, spec: hooks});
-assert.match(html, /<div class="rq-options"><button type="button" class="rq-opt is-primary" data-act="prompt-answer" data-choice="1"[^>]*><span>Trust the hooks<\/span>/);
+assert.doesNotMatch(html, /is-primary/);
+assert.doesNotMatch(html, /Trust the hooks/);
+assert.match(html, /Open the terminal to review them/);
+assert.match(html, /outside the sandbox/);
+const order = [...html.matchAll(/data-choice="(\d)"/g)].map((m) => m[1]);
+assert.deepEqual(order, ["0", "1", "2"]);
+assert.match(html, /<span>Trust all and continue<\/span>/);
 // Without a trusting option it is an ordinary menu; an unknown CLI keeps the backend's title.
 assert.equal(cleanSpec({...trustSpec, options: [{id: "0", label: "Yes"}, {id: "1", label: "No"}]}).trust, undefined);
 assert.equal(cleanSpec({...trustSpec, cli: "<b>x</b>"}).title, "Codex asks to trust this folder");

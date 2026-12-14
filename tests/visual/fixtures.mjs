@@ -446,8 +446,11 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     // trust its new Space folder; Needs you shows it with a Trust this folder button.
     const TRUST_MODE = ${JSON.stringify(Boolean(trust))};
     const TRUST = { kind: 'choice', title: 'Codex asks to trust this folder', detail: 'Do you trust the contents of this directory?\\n/Users/kj/workspaces/century-jang-ws', options: [{ id: '0', label: 'Yes, continue', trust: true }, { id: '1', label: 'No, quit' }], questions: [], text: false, trust: 'folder', cli: 'Codex' };
+    // Codex's hooks prompt too: its own labels and order, nothing primary (Thor, PR #63).
+    const HOOKS = { kind: 'choice', title: 'Codex asks to trust its hooks', detail: '3 hooks are new or changed.\\nHooks can run outside the sandbox after you trust them.', options: [{ id: '0', label: 'Review hooks' }, { id: '1', label: 'Trust all and continue', trust: true }, { id: '2', label: "Continue without trusting (hooks won't run)" }], questions: [], text: false, trust: 'hooks', cli: 'Codex' };
     if (TRUST_MODE) SNAP.prompts = [...(SNAP.prompts || []),
-      { id: 'p8', sessionId: 's1', runId: 'r1', taskId: 't1', messageId: null, source: 'pty', spec: TRUST, status: 'pending', agent: 'Jackal', provider: 'Codex', workspaceId: 'ws1', createdAt: ${NOW} - 10000 }];
+      { id: 'p8', sessionId: 's1', runId: 'r1', taskId: 't1', messageId: null, source: 'pty', spec: TRUST, status: 'pending', agent: 'Jackal', provider: 'Codex', workspaceId: 'ws1', createdAt: ${NOW} - 10000 },
+      { id: 'p9', sessionId: 's1', runId: 'r1', taskId: 't1', messageId: null, source: 'pty', spec: HOOKS, status: 'pending', agent: 'Jackal', provider: 'Codex', workspaceId: 'ws1', createdAt: ${NOW} - 9000 }];
     // Agents ask (century-board ask): KJ asks Molt for options; Molt asks with a card (p5) and
     // Jackal answers with a plain-text option list (KJ's real example) that gets quick replies.
     const ASK_MODE = ${JSON.stringify(Boolean(ask))};

@@ -344,6 +344,9 @@ function requestViews() {
     // A first-run trust prompt in Needs you (Codex asks to trust this folder), EN and TH.
     { name: "request-trust-needs-you", kind: "local", rich: true, trust: true, view: { view: "desk", workspaceId: "ws1" }, steps: needs, ...two },
     { name: "request-trust-needs-you-th", kind: "local", rich: true, trust: true, lang: "th", view: { view: "desk", workspaceId: "ws1" }, steps: needs, widths: [1360] },
+    // Codex's hooks prompt: its own labels and order, nothing primary, review in the terminal.
+    ...["", "-th"].map((th) => ({ name: "request-trust-hooks" + th, kind: "local", rich: true, trust: true, ...(th ? { lang: "th" } : {}), view: { view: "desk", workspaceId: "ws1" }, widths: [1360],
+      steps: [...needs.slice(0, 2), { eval: "(() => { const it = [...document.querySelectorAll('#page .ny-item[data-kind=\"prompt\"]')].find((x) => /hooks/.test(x.textContent)); if (!it) return false; it.click(); return true; })()" }, { wait: '#page .ny-detail .rq .rq-hint' }] })),
     // Agents ask (century-board ask): Molt's card with three questions (rows, Recommended, Other,
     // Use recommended, Submit), picking answers, the answered summary; Jackal's plain-text
     // list with quick-reply chips (KJ's real example). EN and TH.

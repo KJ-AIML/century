@@ -55,6 +55,8 @@ const words = {
     : T(`${cli} asks to trust this folder`, `${cli} ขอให้เชื่อถือโฟลเดอร์นี้`),
   trustButton: (what) => what === "hooks" ? T("Trust the hooks", "เชื่อถือ hooks") : T("Trust this folder", "เชื่อถือโฟลเดอร์นี้"),
   trustKind: () => T("First start", "เริ่มครั้งแรก"),
+  reviewHooks: () => T("Hooks can run outside the sandbox after you trust them. Open the terminal to review them before you choose.",
+    "hooks รันนอก sandbox ได้หลังจากเชื่อถือ เปิดเทอร์มินัลเพื่อดูรายการก่อนเลือก"),
   answerAll: () => T("Answer every question first.", "ตอบให้ครบทุกข้อก่อน"),
 };
 export const requestWords = words;
@@ -280,16 +282,20 @@ function optionsForm(r, { compact = false } = {}) {
     return `<form class="rq-form" data-prompt-form ${attrs}><div class="rq-row">${field("text", words.typeHere())}` +
       `<button type="button" class="rq-send is-primary" data-act="prompt-send">${icon("send", 13)}${esc(words.send())}</button></div></form>`;
   }
-  // A trust prompt: "Trust this folder" first and primary, the CLI's other choices after it.
-  const shown = spec.trust ? [...spec.options.filter((o) => o.trust), ...spec.options.filter((o) => !o.trust)] : spec.options;
+  // A folder trust prompt: "Trust this folder" first and primary, the CLI's other choices after
+  // it. Hooks are shell commands that run outside the sandbox once trusted (Thor, PR #63): keep
+  // the CLI's own labels and order, mark nothing primary, and point to the terminal to review.
+  const hooks = spec.trust === "hooks";
+  const shown = spec.trust && !hooks ? [...spec.options.filter((o) => o.trust), ...spec.options.filter((o) => !o.trust)] : spec.options;
   const buttons = shown.map((o, i) => {
-    const tone = o.id === "deny" ? " is-danger" : i === 0 ? " is-primary" : "";
-    if (o.trust) return `<button type="button" class="rq-opt${tone}" data-act="prompt-answer" data-choice="${esc(o.id)}" title="${esc(o.label)}"><span>${esc(words.trustButton(spec.trust))}</span></button>`;
+    const tone = o.id === "deny" ? " is-danger" : i === 0 && !hooks ? " is-primary" : "";
+    if (o.trust && !hooks) return `<button type="button" class="rq-opt${tone}" data-act="prompt-answer" data-choice="${esc(o.id)}" title="${esc(o.label)}"><span>${esc(words.trustButton(spec.trust))}</span></button>`;
     const sub = o.scope ? `<small>${esc(words.scope())}: ${esc(o.scope)}</small>` : o.description && !compact ? `<small>${esc(o.description)}</small>` : "";
     return `<button type="button" class="rq-opt${tone}" data-act="prompt-answer" data-choice="${esc(o.id)}"><span>${esc(optionLabel(spec, o, r.source))}</span>${sub}</button>`;
   }).join("");
   const reason = spec.options.some((o) => o.reason) ? field("text", words.reason()) : "";
-  return `<form class="rq-form" data-prompt-form ${attrs}><div class="rq-options">${buttons}</div>${reason}</form>`;
+  const review = hooks ? `<p class="rq-hint">${esc(words.reviewHooks())}</p>` : "";
+  return `<form class="rq-form" data-prompt-form ${attrs}>${review}<div class="rq-options">${buttons}</div>${reason}</form>`;
 }
 
 function listDelta(before = [], after = []) {
