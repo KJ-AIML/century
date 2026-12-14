@@ -284,7 +284,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, ask = false, turns = false, imgMode = '', setup = false, setupProposal = false, surface = '', context = false }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, ask = false, turns = false, imgMode = '', setup = false, setupProposal = false, repos = false, checkpoint = false, surface = '', context = false }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -381,6 +381,18 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       ] };
       DETAIL.files.push({ relPath: 'share-resources/space-manifest.json', content: '{\\n  "space": "Century Jang",\\n  "layout": ["repos", "docs", "rules", "share-resources"]\\n}\\n', version: 1 });
     }
+    const REPOS_MODE = ${JSON.stringify(Boolean(repos))};
+    if (REPOS_MODE) {
+      DETAIL.setupRepos = 1;
+      DETAIL.space.blueprint = {
+        ...(DETAIL.space.blueprint || { version: 1, folders: ['repos', 'docs', 'rules', 'share-resources'], credentials: [] }),
+        repos: [
+          { name: 'loom-pitch', url: 'https://github.com/org/loom-pitch.git', branch: 'main' },
+          { name: 'loom-api', url: 'git@github.com:org/loom-api.git' },
+        ],
+        autoCheckpoint: true,
+      };
+    }
     const AGENTS = { thisDevice: 'KJ-MBP', source: 'relay', devices: [{ deviceName: 'KJ-MBP', isThisDevice: true, online: true }, { deviceName: 'KJ-WIN', isThisDevice: false, online: true }], agents: [
       { id: 's1', name: 'Jackal', provider: 'Codex', device: 'KJ-MBP', isThisDevice: true, online: true, reachable: true },
       { id: 'b3', name: 'Molt', provider: 'Claude', device: 'KJ-WIN', isThisDevice: false, online: true, reachable: true },
@@ -459,6 +471,12 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
         body: 'Molt needs your answer: ' + SETUP_SPEC.title + '\\n' + tagged('century-request:', { id: 'p6', agent: 'Molt', ...SETUP_SPEC }), createdAt: ${NOW} - 20000 });
       SNAP.prompts = [...(SNAP.prompts || []),
         { id: 'p6', sessionId: 's2', runId: 'r1', taskId: 't1', messageId: 'sp0', source: 'setup', spec: SETUP_SPEC, status: 'pending', agent: 'Molt', provider: 'Claude', workspaceId: 'ws1', createdAt: ${NOW} - 20000 }];
+    }
+    const CHECKPOINT_MODE = ${JSON.stringify(Boolean(checkpoint))};
+    if (CHECKPOINT_MODE) {
+      const cp = { v: 1, repo: 'loom-pitch', remote: 'https://github.com/org/loom-pitch.git', branch: 'century/cutter-pc', commit: 'a1b2c3d', files: 2, changed: ['slides.md', 'theme.css'], skippedLarge: [], pushed: true, pushError: '', device: 'KJ-WIN', deviceId: 'dev-win', agent: 'Cutter', provider: 'Claude', role: 'Deck builder', sessionId: 's2', at: ${NOW} - 15000 };
+      THREADS.t1.push({ id: 'cp1', seq: 35, taskId: 't1', author: 'Cutter', sessionId: 's2', recipientId: null, replyTo: null, kind: 'result',
+        body: 'Saved to git · loom-pitch (century/cutter-pc · a1b2c3d) · 2 files\\ncentury-checkpoint: ' + JSON.stringify(cp), createdAt: ${NOW} - 15000 });
     }
     // Turn-taking (ui/turns.js): a post nobody took (the chip), a post routed to Molt that it
     // is handling with Jackal's reply held, an agent chain stopped by the hop limit, and Jackal's
@@ -541,6 +559,11 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       snapshot: (p) => (p && p.boardWorkspace ? { ...SNAP, boardWorkspace: p.boardWorkspace, boardExchanges: [] } : SNAP),
       'desktop.spaceList': () => LIST,
       'desktop.spaceDetail': (p) => (DETAIL_MODE === 'hang' ? new Promise(() => {}) : DETAIL_MODE === 'fail' ? Promise.reject('Relay unreachable (timed out after 10 s).') : p && p.spaceId === 'sp2' ? DETAIL2 : DETAIL),
+      'desktop.spaceReposStatus': () => {
+        const list = DETAIL.space?.blueprint?.repos || [];
+        return { spaceId: DETAIL.space.id, gitAvailable: true, repos: list.map((r, i) => ({ name: r.name, url: r.url, branch: r.branch || '', state: i === 0 ? 'missing' : 'cloned' })) };
+      },
+      'desktop.spaceRepoClone': (p) => ({ ok: true, gitMissing: false, results: [{ name: p?.name || 'loom-pitch', ok: true, state: 'cloned' }] }),
       'task.move': (p) => move(SNAP.tasks, p.taskId, p.stage, p.before),
       'task.archive': (p) => {
         const from = p.archived ? SNAP.tasks : SNAP.archivedTasks, to = p.archived ? SNAP.archivedTasks : SNAP.tasks;
@@ -565,6 +588,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'desktop.spaceSecretDelete': (p) => { const before = SECRETS.length; SECRETS = SECRETS.filter((x) => x.keyName !== p.keyName); return { deleted: SECRETS.length < before }; },
       'desktop.spaceUpdate': (p) => { if (!DETAIL.spaceEdit) return Promise.reject('This Cloud Relay does not support editing Spaces yet. Update the relay, then try again.'); for (const k of ['name', 'icon', 'color', 'description']) if (p[k] !== undefined) { DETAIL.space[k] = p[k]; const row = LIST.spaces.find((x) => x.id === p.spaceId); if (row) row[k] = p[k]; }
         if (DETAIL.setupEdit) { if (p.pinnedBrief !== undefined) DETAIL.space.pinnedBrief = p.pinnedBrief; if (p.folders) DETAIL.space.blueprint.folders = p.folders; if (p.requiredKeys) DETAIL.space.blueprint.credentials = [DETAIL.space.blueprint.credentials[0], ...p.requiredKeys.map((k) => ({ key: k.key, scope: k.description, required: k.required }))]; }
+        if (DETAIL.setupRepos) { if (p.repos) DETAIL.space.blueprint.repos = p.repos; if (p.autoCheckpoint !== undefined) DETAIL.space.blueprint.autoCheckpoint = p.autoCheckpoint; }
         return { ok: true, space: DETAIL.space }; },
       'desktop.spaceCreateChannel': (p) => { const ch = { id: 'c-' + p.name, name: String(p.name).toLowerCase().replace(/[^a-z0-9_\u0e01-\u0e59]+/g, '-'), kind: p.kind || 'chat', category: 'TEXT CHANNELS', topic: p.topic || '', roomId: 'r-' + p.name }; DETAIL.channels.splice(DETAIL.channels.filter((c) => c.kind === 'chat').length, 0, ch); return { channel: ch }; },
       'desktop.spaceFileDelete': (p) => { DETAIL.files = DETAIL.files.filter((f) => f.relPath !== p.relPath); return { ok: true, relPath: p.relPath, localCopy: 'removed' }; },
