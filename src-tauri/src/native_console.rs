@@ -867,23 +867,69 @@ mod platform {
             let exe = Path::new("/opt/homebrew/bin/codex");
             let tune = Tuning { model: "gpt-5.5-codex".into(), effort: "high".into() };
             let argv = launch_argv_with(exe, true, &tune, None, Some(&db)).unwrap();
-            assert_eq!(&argv[..6], &["--add-dir", root.as_str(), "--model", "gpt-5.5-codex", "-c", "model_reasoning_effort=high"]);
-            assert_eq!(argv.len(), 7, "{argv:?}");
+            assert_eq!(&argv[..8], &["--sandbox", "workspace-write", "--add-dir", root.as_str(), "--model", "gpt-5.5-codex", "-c", "model_reasoning_effort=high"]);
+            assert_eq!(argv.len(), 9, "{argv:?}");
             // The kickoff is Codex's positional PROMPT: guide + kickoff, no flag before it.
-            assert_eq!(argv[6], format!("{CLAUDE_BOARD_GUIDE} {KICKOFF}"));
+            assert_eq!(argv[8], format!("{CLAUDE_BOARD_GUIDE} {KICKOFF}"));
             assert!(!argv.iter().any(|a| a.starts_with("--append-system-prompt") || a == "--effort" || a == "-i"));
             assert!(supports_kickoff(exe));
             // A reopen without a kickoff still gets the board folder; unsafe tuning never passes.
             let bad = Tuning { model: "gpt --dangerously-bypass-approvals-and-sandbox".into(), effort: "x\"y".into() };
             let reopen = launch_argv_with(exe, false, &bad, None, Some(&db)).unwrap();
-            assert_eq!(reopen, vec!["--add-dir".to_owned(), root.clone()]);
+            assert_eq!(reopen, vec!["--sandbox".to_owned(), "workspace-write".into(), "--add-dir".into(), root.clone()]);
             // A profile's pointer and MCP overrides come before Codex's own flags.
             let prof = crate::agent_launch::Prepared { pointer: true, args: vec!["-c".into(), "mcp_servers.gh.command='npx'".into()], ..Default::default() };
             let with = launch_argv_with(exe, true, &Tuning::default(), Some(&prof), Some(&db)).unwrap();
-            assert_eq!(&with[..4], &["-c", "mcp_servers.gh.command='npx'", "--add-dir", root.as_str()]);
-            assert!(with[4].contains(crate::agent_launch::POINTER) && with[4].ends_with(KICKOFF));
+            assert_eq!(&with[..6], &["-c", "mcp_servers.gh.command='npx'", "--sandbox", "workspace-write", "--add-dir", root.as_str()]);
+            assert!(with[6].contains(crate::agent_launch::POINTER) && with[6].ends_with(KICKOFF));
             // Other providers never get --add-dir.
             assert!(!launch_argv_with(Path::new("/usr/local/bin/grok"), true, &Tuning::default(), None, Some(&db)).unwrap().iter().any(|a| a == "--add-dir"));
+        }
+
+        /// Real-CLI start smoke (KJ, 2026-12-14: Codex died on `--add-dir` while every test
+        /// passed). Opt in on a developer machine: `cargo test -- --ignored real_cli_start_smoke`.
+        /// Each installed provider starts with the exact argv Century uses, without a kickoff (no
+        /// prompt, so no model call), in a fresh folder under a pseudo-terminal; it must still be
+        /// running after a few seconds and print no startup error.
+        #[test]
+        #[ignore = "starts the real provider CLIs installed on this machine"]
+        fn real_cli_start_smoke() {
+            use std::io::Read;
+            let board = tempfile::tempdir().unwrap();
+            let db = board.path().join("century.sqlite3");
+            let error = regex::Regex::new(r"(?i)error|ignoring|unknown (option|argument|flag)|unexpected argument|usage:").unwrap();
+            let mut tried = 0;
+            let mut failures = Vec::new();
+            for provider in ["Codex", "Claude", "Grok", "Agy", "OpenCode", "Pi"] {
+                let Ok(exe) = crate::store::local_usage::find_native_executable(provider) else { continue };
+                tried += 1;
+                let argv = launch_argv_with(&exe, false, &Tuning::default(), None, Some(&db)).unwrap();
+                let work = tempfile::tempdir().unwrap();
+                // script(1) gives the CLI a terminal; its output arrives on our pipe.
+                let mut child = std::process::Command::new("script")
+                    .args(["-q", "/dev/null"])
+                    .arg(&exe)
+                    .args(&argv)
+                    .current_dir(work.path())
+                    .stdin(std::process::Stdio::piped())
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::piped())
+                    .spawn()
+                    .unwrap();
+                std::thread::sleep(std::time::Duration::from_secs(6));
+                let exited = child.try_wait().unwrap();
+                let _ = child.kill();
+                let _ = child.wait();
+                let mut out = String::new();
+                let _ = child.stdout.take().unwrap().read_to_string(&mut out);
+                let plain = regex::Regex::new(r"\x1b\[[0-9;?<>=]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)").unwrap().replace_all(&out, "");
+                let bad: Vec<&str> = plain.lines().filter(|l| error.is_match(l)).collect();
+                if exited.is_some() || !bad.is_empty() {
+                    failures.push(format!("{provider} {argv:?}: exited={exited:?} {bad:?}"));
+                }
+            }
+            eprintln!("real_cli_start_smoke: {tried} provider(s) tried");
+            assert!(failures.is_empty(), "{failures:#?}");
         }
     }
 }
@@ -939,7 +985,8 @@ pub(crate) fn board_root(db: &std::path::Path) -> Option<String> {
     resolved.to_str().map(str::to_owned)
 }
 
-/// Codex's interactive CLI flags, before its prompt: `--add-dir <board folder>` so commands in
+/// Codex's interactive CLI flags, before its prompt: `--sandbox workspace-write --add-dir
+/// <board folder>` so commands in
 /// Codex's workspace-write sandbox can run century-board (Codex 0.17x ignores the legacy
 /// `sandbox_workspace_write.writable_roots` key), `--model M` and the reasoning effort as
 /// `-c model_reasoning_effort=E`. Model and effort pass only as plain tokens; the folder only
@@ -949,6 +996,11 @@ pub(crate) fn codex_args(tuning: &Tuning, board_db: Option<&std::path::Path>) ->
     if let Some(root) = board_db.and_then(board_root).filter(|r| {
         !r.contains(['"', '\0', '\n', '\r']) && !r.ends_with('\\')
     }) {
+        // A new Space folder is untrusted to Codex, so it starts read-only and refuses
+        // --add-dir ("effective permissions do not allow additional writable roots") and exits
+        // (KJ, 2026-12-14). Start in workspace-write; the owner can change it with /permissions.
+        args.push("--sandbox".into());
+        args.push("workspace-write".into());
         args.push("--add-dir".into());
         args.push(root);
     }
@@ -997,7 +1049,7 @@ mod shared_tests {
         let db = tmp.path().join("century.sqlite3");
         let root = board_root(&db).unwrap();
         let tune = Tuning { model: "gpt-5.5".into(), effort: "xhigh".into() };
-        assert_eq!(codex_args(&tune, Some(&db)), vec!["--add-dir".to_owned(), root, "--model".into(), "gpt-5.5".into(), "-c".into(), "model_reasoning_effort=xhigh".into()]);
+        assert_eq!(codex_args(&tune, Some(&db)), vec!["--sandbox".to_owned(), "workspace-write".into(), "--add-dir".into(), root, "--model".into(), "gpt-5.5".into(), "-c".into(), "model_reasoning_effort=xhigh".into()]);
         assert!(codex_args(&Tuning::default(), None).is_empty());
         let quoted = std::path::Path::new("/tmp/a\"b/century.sqlite3");
         assert!(codex_args(&Tuning::default(), Some(quoted)).is_empty());

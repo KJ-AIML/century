@@ -45,7 +45,7 @@ export function uxUser1Flows({ relay, work, startExtra }) {
       s.general = made.channels.find((c) => c.name === "general");
       const mac = await onboard(s.mac, { provider: "Claude", agentName: "MacClaude" });
       s.gMac = mac.channels[0].localTaskId;
-      const pc = await onboard(s.pc, { provider: "Codex", agentName: "PcCodex" });
+      const pc = await onboard(s.pc, { provider: "Codex", agentName: "PcCodex", codexRun: "cards" });
       s.codex = pc.sessionId;
       s.gPc = pc.channels[0].localTaskId;
       assert.equal((await session(s.pc, s.codex)).status, "offline", "nobody started it yet");

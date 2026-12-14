@@ -104,7 +104,7 @@ export function autostartFlows({ relay, work, startExtra }) {
       const cal = await onboard(s.mac, { provider: "Claude", agentName: "Cal" });
       s.cal = cal.sessionId;
       s.gMac = cal.channels[0].localTaskId;
-      s.codex = (await onboard(s.mac, { provider: "Codex", agentName: "Codex-MI" })).sessionId;
+      s.codex = (await onboard(s.mac, { provider: "Codex", agentName: "Codex-MI", codexRun: "cards" })).sessionId;
       const mave = await onboard(s.pc, { provider: "Claude", agentName: "Mave" });
       s.gPc = mave.channels[0].localTaskId;
       const ws = (await session(s.mac, s.cal)).workspaceId;

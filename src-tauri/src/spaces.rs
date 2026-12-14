@@ -504,23 +504,38 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
         } else {
             // Every provider, Codex included, runs in Century's own terminal (not "Tracked"):
             // its session page offers Start terminal, which launches the CLI on call for the
-            // board, so it answers @mentions. Codex's managed, no-terminal runner stays a
-            // New session choice.
+            // board, so it answers @mentions. `codexRun: "cards"` keeps Codex on its managed,
+            // no-terminal runner (approvals as cards).
+            let managed = provider == "Codex" && p["codexRun"].as_str() == Some("cards");
             let created = team.store().apply(
                 "session.create",
                 json!({
                     "workspaceId": workspace_id,
                     "provider": provider,
-                    "mode": "linked",
+                    "mode": if managed { "managed" } else { "linked" },
                     "name": agent_name,
-                    "locator": format!("{provider} · in Century · {ws_path_str}"),
+                    "locator": if managed {
+                        format!("Space: {space_name} · {ws_name}")
+                    } else {
+                        format!("{provider} · in Century · {ws_path_str}")
+                    },
                 }),
             )?;
             let id = created["id"]
                 .as_str()
                 .ok_or("Failed to create clean Space agent session.")?
                 .to_owned();
-            team.store().apply("session.configure", json!({"sessionId": id, "runner": "in_app"}))?;
+            if managed {
+                // Nothing starts this run here (the setup's last screen or Restart run does).
+                // Left "starting", a question to it was queued for a run that never existed
+                // (blind test #4). Offline sends it to the inbox; Restart run gives it to the run.
+                team.store().apply(
+                    "session.status",
+                    json!({"sessionId": id, "runId": created["runId"], "status": "offline"}),
+                )?;
+            } else {
+                team.store().apply("session.configure", json!({"sessionId": id, "runner": "in_app"}))?;
+            }
             id
         }
     };
