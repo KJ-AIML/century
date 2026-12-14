@@ -89,13 +89,18 @@ fn provider(cwd: &Path) -> Result<Command, String> {
     Err("Install the Codex CLI and make it available on PATH, then start a new session.".into())
 }
 
-fn board_writable_root_override(db: &Path) -> Option<String> {
+/// The folder of Century's board database, resolved, as sandboxed Codex commands must see it.
+pub(super) fn board_root(db: &Path) -> Option<String> {
     let parent = db.parent().filter(|p| !p.as_os_str().is_empty())?;
     #[cfg(unix)]
     let resolved = std::fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
     #[cfg(not(unix))]
     let resolved = parent.to_path_buf();
-    let encoded = serde_json::to_string(resolved.to_str()?).ok()?;
+    resolved.to_str().map(str::to_owned)
+}
+
+fn board_writable_root_override(db: &Path) -> Option<String> {
+    let encoded = serde_json::to_string(&board_root(db)?).ok()?;
     Some(format!("sandbox_workspace_write.writable_roots=[{encoded}]"))
 }
 
@@ -108,7 +113,9 @@ pub(super) fn command(
     let mut cmd = provider(cwd)?;
     cmd.args(["app-server", "--listen", "stdio://"]);
     // Allow sandboxed Codex shell commands (workspace-write) to run `century-board`
-    // against Century's WAL database directory without loosening any other paths.
+    // against Century's WAL database directory without loosening any other paths. Codex 0.17x
+    // with permission profiles ignores this legacy key, so the driver also sends the root in
+    // each turn's sandboxPolicy (protocol.rs `with_board_root`).
     if let Some(writable_root) = board_writable_root_override(db) {
         cmd.args(["-c", &writable_root]);
     }

@@ -48,6 +48,9 @@ pub(super) struct Driver<W> {
     catalog_page: u32,
     quota_request: u64,
     measurements: Measurements,
+    board_root: Option<String>,
+    /// The turn sandbox Century sends: the thread's workspace-write policy plus the board folder.
+    sandbox: Option<Value>,
 }
 
 struct Turn {
@@ -67,6 +70,8 @@ struct Turn {
 struct Approval {
     id: Value,
     sent: bool,
+    /// The decision that says no: `decline`, or `cancel` when Codex offers no `decline`.
+    deny: &'static str,
 }
 
 impl<W: Write> Driver<W> {
@@ -87,7 +92,34 @@ impl<W: Write> Driver<W> {
             catalog_page: 0,
             quota_request: 0,
             measurements: Measurements::default(),
+            board_root: None,
+            sandbox: None,
         }
+    }
+
+    /// Century's board folder: added to a workspace-write sandbox so `century-board` can write
+    /// its database from a sandboxed command.
+    pub(super) fn with_board_root(mut self, root: Option<String>) -> Self {
+        self.board_root = root.filter(|r| !r.is_empty());
+        self
+    }
+
+    /// The thread's workspace-write sandbox with the board folder added, or `None` (read-only,
+    /// full access, an external sandbox, or nothing to add) so Codex keeps its own policy.
+    fn board_sandbox(&self, sandbox: &Value) -> Option<Value> {
+        let root = self.board_root.as_deref()?;
+        if sandbox["type"] != "workspaceWrite" {
+            return None;
+        }
+        let mut policy = sandbox.clone();
+        let roots = policy["writableRoots"].as_array().cloned().unwrap_or_default();
+        if roots.iter().any(|r| r.as_str() == Some(root)) {
+            return None;
+        }
+        let mut roots = roots;
+        roots.push(json!(root));
+        policy["writableRoots"] = json!(roots);
+        Some(policy)
     }
 
     fn write(&mut self, value: Value) -> Result<(), Failure> {
@@ -168,6 +200,9 @@ impl<W: Write> Driver<W> {
         let mut params = json!({"threadId":thread,"input":input});
         self.models
             .apply_to_turn(params.as_object_mut().expect("turn parameters"));
+        if let Some(policy) = &self.sandbox {
+            params["sandboxPolicy"] = policy.clone();
+        }
         self.write(json!({"id":id, "method":"turn/start", "params":params}))?;
         if let Some(guide) = context {
             self.last_context = Some(guide.to_owned());
@@ -200,7 +235,7 @@ impl<W: Write> Driver<W> {
             ));
         }
         self.write(
-            json!({"id":request.id, "result":{"decision": if allow {"accept"} else {"decline"}}}),
+            json!({"id":request.id, "result":{"decision": if allow {"accept"} else {request.deny}}}),
         )?;
         self.approvals
             .get_mut(key)
@@ -360,6 +395,7 @@ impl<W: Write> Driver<W> {
                         Failure::Connection("Codex returned a thread without an identifier.".into())
                     })?;
                 self.thread = Some(id.to_owned());
+                self.sandbox = self.board_sandbox(&frame["result"]["sandbox"]);
                 self.models.baseline(&frame["result"]);
                 self.write(
                     json!({"id":"century/requirements","method":"configRequirements/read"}),
@@ -455,12 +491,16 @@ impl<W: Write> Driver<W> {
         {
             return self.write(json!({"id":id,"error":{"code":-32602,"message":"This request belongs to another thread or turn."}}));
         }
-        if let Some(decisions) = params["availableDecisions"].as_array() {
-            if !decisions.is_empty()
-                && !["accept", "decline"]
-                    .iter()
-                    .all(|s| decisions.iter().any(|d| d.as_str() == Some(*s)))
-            {
+        // Codex lists what it accepts. Century shows a one-time yes and a no; the no is
+        // `decline`, or `cancel` when that is all Codex offers (an escalation request).
+        let offered = |s: &str| {
+            params["availableDecisions"]
+                .as_array()
+                .is_none_or(|d| d.is_empty() || d.iter().any(|d| d.as_str() == Some(s)))
+        };
+        let deny = if offered("decline") { "decline" } else { "cancel" };
+        if params["availableDecisions"].as_array().is_some_and(|d| !d.is_empty()) {
+            if !offered("accept") || !offered(deny) {
                 self.text(
                     "system",
                     "Codex requested a permission scope that this prototype cannot present.",
@@ -487,6 +527,7 @@ impl<W: Write> Driver<W> {
             Approval {
                 id: id.clone(),
                 sent: false,
+                deny,
             },
         );
         (self.sink)(RunEvent::Approval {
