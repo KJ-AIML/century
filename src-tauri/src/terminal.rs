@@ -190,7 +190,7 @@ pub(super) fn detect_attention(tail: &str) -> Option<String> {
     let window = &lines[lines.len().saturating_sub(6)..];
     let joined = window.join("\n").to_ascii_lowercase();
 
-    // 1. High-confidence CLI permission / trust prompts across Claude, Agy, Grok, Pi, OpenCode.
+    // 1. High-confidence CLI permission / trust prompts across Claude, Codex, Agy, Grok, Pi, OpenCode.
     let permission_phrases = [
         "allow once",
         "allow always",
@@ -204,6 +204,7 @@ pub(super) fn detect_attention(tail: &str) -> Option<String> {
         "do you want to create",
         "do you want to make this edit",
         "do you trust the files",
+        "do you trust the contents of this directory",
         "approve this",
         "permission required",
         "waiting for approval",

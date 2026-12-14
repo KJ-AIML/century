@@ -615,7 +615,17 @@ function agentWorkViews() {
     iss("work-issue-assign-th", assign, { widths: [1360], lang: "th" }),
     sb("work-board-links-th", [{ wait: "#page .aw-chip.is-offer" }], { widths: [1360], lang: "th" }),
     lb("work-ask-new-th", [{ click: '#page .bd-card[data-id="t2"] [data-act="aw-ask"]' }, { wait: '#modal[open] form[data-form="aw-ask"]' }], { widths: [1360], lang: "th" }),
+    // Codex runs in Century's terminal by default; "no terminal (approvals as cards)" shows for Codex only.
+    lb("work-ask-codex", [{ click: '#page .bd-card[data-id="t2"] [data-act="aw-ask"]' }, { wait: '#modal[open] form[data-form="aw-ask"]' }, { eval: pickCodex("aw-ask") }, { wait: '#modal [data-codex-only]:not([hidden])' }], two),
+    lb("work-ask-codex-th", [{ click: '#page .bd-card[data-id="t2"] [data-act="aw-ask"]' }, { wait: '#modal[open] form[data-form="aw-ask"]' }, { eval: pickCodex("aw-ask") }, { wait: '#modal [data-codex-only]:not([hidden])' }], { widths: [1360], lang: "th" }),
+    ...["", "-th"].map((th) => ({ name: "new-session-codex" + th, kind: "local", widths: th ? [1360] : [1360, 840], ...(th ? { lang: "th" } : {}), view: { view: "desk", workspaceId: "ws1" },
+      steps: [{ click: ".rail-tools .rail-start" }, { wait: '#modal[open] form[data-form="session"]' }, { eval: pickCodex("session") }, { wait: "#modal .codex-run:not([hidden])" }] })),
   ];
+}
+
+/** Step script: choose Codex in a dialog form's Tool select, as a user would (a change event). */
+function pickCodex(form) {
+  return `(() => { const el = document.querySelector('#modal form[data-form="${form}"] select[name="provider"]'); if (!el) return false; el.value = "Codex"; el.dispatchEvent(new Event("change", { bubbles: true })); return el.value === "Codex"; })()`;
 }
 
 function boardViews() {

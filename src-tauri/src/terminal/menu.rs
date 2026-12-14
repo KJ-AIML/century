@@ -208,10 +208,16 @@ fn heading(lines: &[Line], first: usize) -> (String, Vec<String>) {
         above.push(line.text.clone());
     }
     above.reverse();
-    let pick = above.iter().rposition(|l| l.ends_with('?')).or_else(|| above.iter().rposition(|l| l.ends_with(':'))).or(above.len().checked_sub(1));
+    // A question followed by more text on its line (Codex: "Do you trust the contents of this
+    // directory? Working with untrusted contents …") keeps only the question.
+    let mid = |l: &String| l.find("? ").map(|at| l[..=at].to_owned());
+    let pick = above.iter().rposition(|l| l.ends_with('?'))
+        .or_else(|| above.iter().rposition(|l| mid(l).is_some()))
+        .or_else(|| above.iter().rposition(|l| l.ends_with(':')))
+        .or(above.len().checked_sub(1));
     match pick {
         Some(at) => {
-            let question = above[at].clone();
+            let question = if above[at].ends_with('?') { above[at].clone() } else { mid(&above[at]).unwrap_or_else(|| above[at].clone()) };
             let mut detail: Vec<String> = above[..at].to_vec();
             detail.extend(above[at + 1..].iter().cloned());
             if detail.len() > 6 {
@@ -495,6 +501,7 @@ mod tests {
             "claude-trust" => include_str!("fixtures/claude-trust.txt"),
             "claude-ask" => include_str!("fixtures/claude-ask.txt"),
             "codex-cli" => include_str!("fixtures/codex-cli.txt"),
+            "codex-trust" => include_str!("fixtures/codex-trust.txt"),
             "agy" => include_str!("fixtures/agy.txt"),
             "grok" => include_str!("fixtures/grok.txt"),
             "opencode" => include_str!("fixtures/opencode.txt"),
@@ -548,6 +555,11 @@ mod tests {
         assert_eq!(m.question, "Would you like to run the following command?");
         assert!(m.detail.contains(&"$ git push origin main".to_owned()), "{:?}", m.detail);
         assert_eq!(labels(&m), vec!["Yes, proceed", "Yes, and don't ask again for this command", "No, and tell Codex what to do differently"]);
+        assert_eq!(m.style, Style::Numbered(Some(0)));
+
+        let m = fixture("codex-trust").unwrap();
+        assert_eq!(m.question, "Do you trust the contents of this directory?");
+        assert_eq!(labels(&m), vec!["Yes, continue", "No, quit"]);
         assert_eq!(m.style, Style::Numbered(Some(0)));
 
         let m = fixture("agy").unwrap();

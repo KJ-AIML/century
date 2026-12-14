@@ -152,6 +152,17 @@ for(const id of ["c1","c2","cx"])fields.append("participantIds",id);
 assert.deepEqual(newTaskSubmission(fields,"one"),{workspaceId:"one",title:"New shared task",goal:"",stage:"open",participantIds:["c1","c2","cx"]});
 const nickname=dialogContent({...collaboration,dialog:{type:"new-session",mode:"managed"}});
 assert.match(nickname,/Nickname \(optional\)/);assert.doesNotMatch(nickname,/name="name" required|Queue tests/);
+// Codex in New session: In Century offers its terminal (default) or no terminal with approval
+// cards, shown while Codex is the tool; Native terminal lists Codex too.
+const codexNew=dialogContent({...collaboration,defaultProvider:"Codex",dialog:{type:"new-session",mode:"managed"}});
+assert.match(codexNew,/<fieldset class="codex-run"><legend>How Codex runs<\/legend>/);
+assert.match(codexNew,/name="codexRun" value="terminal" checked> <span><strong>In Century terminal<\/strong>/);
+assert.match(codexNew,/name="codexRun" value="cards"> <span><strong>No terminal, approvals as cards<\/strong>/);
+assert.match(dialogContent({...collaboration,defaultProvider:"Claude",dialog:{type:"new-session",mode:"managed"}}),/<fieldset class="codex-run" hidden>/);
+assert.match(dialogContent({...collaboration,dialog:{type:"new-session",mode:"native"}}),/<option value="Codex"/);
+assert.doesNotMatch(dialogContent({...collaboration,dialog:{type:"new-session",mode:"native"}}),/codex-run/);
+const codexTh=dialogContent({...collaboration,settings:{...collaboration.settings,language:"th"},defaultProvider:"Codex",dialog:{type:"new-session",mode:"managed"}});
+assert.match(codexTh,/Codex รันแบบไหน[\s\S]*เทอร์มินัลใน Century[\s\S]*ไม่มีเทอร์มินัล อนุมัติผ่านการ์ด/);
 const sessionPage=sessionsPage(collaboration);
 assert.match(sessionPage, /class="session-team-task" data-act="task" data-id="share"/);
 assert.match(sessionPage, /The shared test now passes/);assert.match(sessionPage,/Everyone on task/);

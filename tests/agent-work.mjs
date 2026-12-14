@@ -196,17 +196,31 @@ html = agentWorkDialog({ ...local, dialog: { type: "aw-ask", id: "t1", tab: "exi
 assert.match(html, /value="s2" checked/);
 assert.doesNotMatch(html, /value="s1"/, "sessions already on the card are not offered");
 assert.match(agentWorkDialog({ ...local, dialog: { type: "aw-ask", id: "t1", tab: "new" } }).replace(/\s+/g, " "), /In Century/);
+// The no-terminal run is offered only while Codex is the tool; a stale "cards" falls back to the terminal.
+const askNew = (provider, run) => agentWorkDialog({ ...local, dialog: { type: "aw-ask", id: "t1", tab: "new", provider, run } });
+assert.match(askNew("Codex"), /<label class="aw-run-opt" data-codex-only><input type="radio" name="run" value="cards">/);
+assert.match(askNew("Codex"), /value="managed" checked> In Century terminal/);
+assert.match(askNew("Claude", "cards"), /data-codex-only hidden><input type="radio" name="run" value="cards">/);
+assert.match(askNew("Claude", "cards"), /value="managed" checked/);
 
 // Payloads match the New session form (ui/app.js mode "session").
 assert.deepEqual(askPayload({ provider: "Claude", name: "Fixer", run: "managed", worktree: "1", taskId: "t1", brief: "Do it" }, ws),
   { workspaceId: "ws1", name: "Fixer", provider: "Claude", mode: "linked", inApp: true, taskId: "t1", firstMessage: "Do it", worktree: true });
+// Codex: In Century terminal (the default) like the other tools; "cards" keeps the managed,
+// no-terminal runner; a native terminal opens on call.
 assert.deepEqual(askPayload({ provider: "Codex", run: "managed", taskId: "t1", brief: "" }, ws),
-  { workspaceId: "ws1", name: "", provider: "Codex", mode: "managed", taskId: "t1" });
+  { workspaceId: "ws1", name: "", provider: "Codex", mode: "linked", inApp: true, taskId: "t1" });
+assert.deepEqual(askPayload({ provider: "Codex", taskId: "t1" }, ws).inApp, true, "terminal is the default run");
+assert.deepEqual(askPayload({ provider: "Codex", run: "cards", taskId: "t1", brief: "", worktree: "1" }, ws),
+  { workspaceId: "ws1", name: "", provider: "Codex", mode: "managed", taskId: "t1", worktree: true });
+assert.deepEqual(askPayload({ provider: "Codex", run: "native", taskId: "t1", brief: "b" }, ws),
+  { workspaceId: "ws1", name: "", provider: "Codex", mode: "linked", openTerminal: true, onCall: true, taskId: "t1", firstMessage: "b" });
+assert.throws(() => askPayload({ provider: "Claude", run: "cards" }, ws), /Only Codex runs without a terminal/);
 assert.deepEqual(askPayload({ provider: "Grok", run: "native", worktree: "1", taskId: "t1", brief: "b" }, ws),
   { workspaceId: "ws1", name: "", provider: "Grok", mode: "linked", openTerminal: true, onCall: true, taskId: "t1", firstMessage: "b", worktree: true });
 assert.deepEqual(askPayload({ provider: "Pi", run: "linked", worktree: "1", taskId: "t1" }, ws),
   { workspaceId: "ws1", name: "", provider: "Pi", mode: "linked", taskId: "t1", locator: "Pi · /tmp/shop" }, "no worktree when only tracking");
-assert.throws(() => askPayload({ provider: "Codex", run: "native" }, ws), /native terminal/);
+assert.throws(() => askPayload({ provider: "Other", run: "native" }, ws), /native terminal/);
 assert.equal(askPayload({ provider: "Claude", run: "managed", worktree: "1" }, { ...ws, folderless: true }).worktree, undefined);
 
 // ---- Thai ----

@@ -24,6 +24,25 @@ fn is_in_app(session: &Value) -> bool {
         _ => session["locator"].as_str().unwrap_or("").contains(IN_APP_DELIMITED),
     }
 }
+/// Which providers may run how. Codex runs managed (app-server, no terminal, approvals as
+/// cards) or, like the others, in Century's terminal or a native one. Ok(true): a terminal.
+fn check_runner(mode: &str, provider: &str, in_app: bool, start_terminal: bool) -> Result<bool, String> {
+    if mode == "managed" && provider != "Codex" {
+        return Err(
+            "Only Codex runs without a terminal. Agy, Claude, OpenCode, Pi, and Grok run in a terminal.".into(),
+        );
+    }
+    if in_app && start_terminal {
+        return Err("Choose either Century's terminal or a separate native terminal.".into());
+    }
+    if !(in_app || start_terminal) {
+        return Ok(false);
+    }
+    if mode != "linked" || !matches!(provider, "Claude" | "Codex" | "Grok" | "Agy" | "OpenCode" | "Pi") {
+        return Err("Choose Agy, Claude, Codex, OpenCode, Pi, or Grok for a terminal.".into());
+    }
+    Ok(true)
+}
 #[cfg(test)]
 mod tests;
 use crate::runtime::{RunEvent, Runtime, Sink, SubmitError};
@@ -565,29 +584,14 @@ impl Controller {
         let mode = field(p, "mode")?;
         let provider = field(p, "provider")?;
         let start_terminal = p["openTerminal"].as_bool().unwrap_or(false);
-        // Claude, Grok, Agy, OpenCode or Pi inside Century's own terminal instead of a separate window.
+        // Claude, Codex, Grok, Agy, OpenCode or Pi inside Century's own terminal instead of a
+        // separate window. Codex can also run managed (app-server, no terminal; mode "managed").
         let in_app = p["inApp"].as_bool().unwrap_or(false);
         let sample = ws["sample"].as_bool().unwrap_or(false);
         if sample != (mode == "sample") {
             return Err("Choose a real workspace to start or link a live session. Sample sessions belong in Retry Lab.".into());
         }
-        if mode == "managed" && provider != "Codex" {
-            return Err(
-                "The in-app console supports Codex. Agy, Claude, OpenCode, Pi, and Grok use their native terminal."
-                    .into(),
-            );
-        }
-        if in_app && start_terminal {
-            return Err("Choose either Century's terminal or a separate native terminal.".into());
-        }
-        let native = if start_terminal || in_app {
-            if mode != "linked"
-                || !matches!(provider, "Claude" | "Grok" | "Agy" | "OpenCode" | "Pi")
-            {
-                return Err(
-                    "Choose Agy, Claude, OpenCode, Pi, or Grok for a native terminal.".into(),
-                );
-            }
+        let native = if check_runner(mode, provider, in_app, start_terminal)? {
             Some(crate::store::local_usage::find_native_executable(provider)?)
         } else {
             None
@@ -894,7 +898,7 @@ impl Controller {
         #[cfg(windows)]
         {
             let profile = self.terminal_profile(id, run)?;
-            let (app, args) = crate::native_console::launch_with(exe, kickoff, tune, profile.as_ref())?;
+            let (app, args) = crate::native_console::launch_with(exe, kickoff, tune, profile.as_ref(), Some(&self.db))?;
             let env = profile.map(|p| [p.env, p.secret_env].concat()).unwrap_or_default();
             self.terminals.open_agent(
                 id,
@@ -907,7 +911,7 @@ impl Controller {
         #[cfg(unix)]
         {
             let profile = self.terminal_profile(id, run)?;
-            let args = crate::native_console::launch_argv_with(exe, kickoff, tune, profile.as_ref())?;
+            let args = crate::native_console::launch_argv_with(exe, kickoff, tune, profile.as_ref(), Some(&self.db))?;
             let env = profile.map(|p| [p.env, p.secret_env].concat()).unwrap_or_default();
             self.terminals.open_agent(
                 id,
@@ -943,15 +947,15 @@ impl Controller {
         checked_directory(path)
     }
 
-    /// `session.runInCentury {sessionId}`: a tracked terminal agent (Claude, Grok, Agy, OpenCode
-    /// or Pi that Century only records) starts in Century's own terminal, bound to its session
+    /// `session.runInCentury {sessionId}`: a tracked terminal agent (Claude, Codex, Grok, Agy,
+    /// OpenCode or Pi that Century only records) starts in Century's own terminal, bound to its session
     /// and told to stay on call for the board, so it answers @mentions from then on.
     fn run_in_century(&self, id: &str) -> Reply {
         self.store.require_local_agent(id)?;
         let session = self.store.apply("session.get", json!({"sessionId": id}))?;
         let provider = field(&session, "provider")?;
-        if session["mode"] != "linked" || !matches!(provider, "Claude" | "Grok" | "Agy" | "OpenCode" | "Pi") {
-            return Err("Only a Claude, Agy, Grok, OpenCode or Pi session runs in Century's terminal. A Codex session runs managed: use Restart run.".into());
+        if session["mode"] != "linked" || !matches!(provider, "Claude" | "Codex" | "Grok" | "Agy" | "OpenCode" | "Pi") {
+            return Err("Only a Claude, Codex, Agy, Grok, OpenCode or Pi terminal session runs in Century's terminal. A Codex session without a terminal runs managed: use Restart run.".into());
         }
         crate::store::local_usage::find_native_executable(provider)?;
         self.session_cwd(&session)?;

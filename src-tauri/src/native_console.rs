@@ -11,7 +11,7 @@ mod platform {
     use std::path::{Path, PathBuf};
     use std::process::ExitStatus;
     use std::ptr;
-    use super::Tuning;
+    use super::{codex_args, launch_token, Tuning};
     use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
     use windows_sys::Win32::System::Threading::{
         CreateProcessW, GetExitCodeProcess, WaitForSingleObject, CREATE_NEW_CONSOLE,
@@ -28,7 +28,7 @@ mod platform {
     fn kickoff_flag(executable: &Path) -> Option<&'static str> {
         let name = executable.file_name()?.to_str()?.to_ascii_lowercase();
         match name.as_str() {
-            "claude.exe" | "grok.exe" => Some(""),
+            "claude.exe" | "grok.exe" | "codex.exe" => Some(""),
             "agy.exe" => Some("-i "),
             _ => None,
         }
@@ -42,12 +42,6 @@ mod platform {
             "grok.exe" => Some("--reasoning-effort"),
             _ => None,
         }
-    }
-
-    /// Safe characters for a value placed on the command line without quotes.
-    fn launch_token(value: &str) -> bool {
-        !value.is_empty() && value.len() <= 80
-            && value.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/'))
     }
 
     pub(crate) fn supports_kickoff(executable: &Path) -> bool {
@@ -74,7 +68,7 @@ mod platform {
 
     #[cfg(test)]
     fn command_line(executable: &Path, app: &[u16], kickoff: bool, tuning: &Tuning) -> Vec<u16> {
-        command_line_with(executable, app, kickoff, tuning, None)
+        command_line_with(executable, app, kickoff, tuning, None, None)
     }
 
     /// Profile pieces (crate::agent_launch) were validated there: no quotation marks, no
@@ -85,6 +79,7 @@ mod platform {
         kickoff: bool,
         tuning: &Tuning,
         profile: Option<&crate::agent_launch::Prepared>,
+        board_db: Option<&Path>,
     ) -> Vec<u16> {
         if is_batch_script(executable) {
             let mut line: Vec<u16> = "cmd.exe /c \"\"".encode_utf16().collect();
@@ -114,6 +109,13 @@ mod platform {
         }
         if let Some(p) = profile {
             for arg in &p.args {
+                line.extend(format!(" \"{arg}\"").encode_utf16());
+            }
+        }
+        // Codex: the board folder as a writable root, model and reasoning effort. Each value
+        // was checked by codex_args (no quotation mark, no trailing backslash).
+        if executable.file_name().and_then(OsStr::to_str).is_some_and(|n| n.eq_ignore_ascii_case("codex.exe")) {
+            for arg in codex_args(tuning, board_db) {
                 line.extend(format!(" \"{arg}\"").encode_utf16());
             }
         }
@@ -264,6 +266,7 @@ mod platform {
         kickoff: bool,
         tuning: &Tuning,
         profile: Option<&crate::agent_launch::Prepared>,
+        board_db: Option<&Path>,
     ) -> Result<(Vec<u16>, Vec<u16>), String> {
         if !executable.is_absolute() {
             return Err("The provider requires an absolute executable path.".into());
@@ -272,7 +275,7 @@ mod platform {
         if raw_app.contains(&(b'"' as u16)) {
             return Err("The executable path contains a quotation mark.".into());
         }
-        let args = command_line_with(executable, &raw_app, kickoff, tuning, profile);
+        let args = command_line_with(executable, &raw_app, kickoff, tuning, profile, board_db);
         let mut app = if is_batch_script(executable) {
             wide(cmd_exe_path().as_os_str())?
         } else {
@@ -298,7 +301,7 @@ mod platform {
                 "The native terminal requires an absolute executable and working folder.".into(),
             );
         }
-        let (app, mut args) = launch_with(executable, kickoff, tuning, profile)?;
+        let (app, mut args) = launch_with(executable, kickoff, tuning, profile, Some(db))?;
         let mut folder = wide(cwd.as_os_str())?;
         folder.push(0);
         let mut identity: Vec<(&str, Option<&str>)> = vec![
@@ -406,12 +409,27 @@ mod platform {
             assert!(!cmd("claude.exe", "", "x\"y").contains("--effort"));
             assert!(!cmd("opencode.exe", "gpt", "high").contains("--model"));
         }
+
+        #[test]
+        fn codex_gets_the_board_folder_tuning_and_its_prompt() {
+            let tmp = tempfile::tempdir().unwrap();
+            let db = tmp.path().join("century.sqlite3");
+            let path = Path::new("C:/tools/codex.exe");
+            let tuning = Tuning { model: "gpt-5.5-codex".into(), effort: "high".into() };
+            let raw = command_line_with(path, &wide(path.as_os_str()).unwrap(), true, &tuning, None, Some(&db));
+            let line = String::from_utf16(&raw[..raw.len() - 1]).unwrap();
+            let root = tmp.path().to_str().unwrap();
+            assert!(line.contains(&format!(" \"--add-dir\" \"{root}\" \"--model\" \"gpt-5.5-codex\" \"-c\" \"model_reasoning_effort=high\" \"Century gives this session")), "{line}");
+            assert!(line.ends_with(&format!("{KICKOFF}\"")));
+            assert!(!line.contains("--append-system-prompt"));
+            assert!(supports_kickoff(path) && !supports_kickoff(Path::new("C:/x/codex.cmd")));
+        }
     }
 }
 
 #[cfg(unix)]
 mod platform {
-    use super::Tuning;
+    use super::{codex_args, launch_token, Tuning};
     use std::env;
     use std::ffi::{CString, OsStr, OsString};
     use std::fs::{self, File, OpenOptions};
@@ -436,7 +454,7 @@ mod platform {
 
     fn kickoff_flag(executable: &Path) -> Option<&'static str> {
         match exe_name(executable)?.as_str() {
-            "claude" | "grok" => Some(""),
+            "claude" | "grok" | "codex" => Some(""),
             "agy" => Some("-i"),
             _ => None,
         }
@@ -448,14 +466,6 @@ mod platform {
             "grok" => Some("--reasoning-effort"),
             _ => None,
         }
-    }
-
-    fn launch_token(value: &str) -> bool {
-        !value.is_empty()
-            && value.len() <= 80
-            && value
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/'))
     }
 
     pub(crate) fn supports_kickoff(executable: &Path) -> bool {
@@ -473,7 +483,7 @@ mod platform {
         kickoff: bool,
         tuning: &Tuning,
     ) -> Result<Vec<String>, String> {
-        launch_argv_with(executable, kickoff, tuning, None)
+        launch_argv_with(executable, kickoff, tuning, None, None)
     }
 
     /// `launch_argv` plus a session's agent profile (crate::agent_launch): its system prompt
@@ -483,6 +493,7 @@ mod platform {
         kickoff: bool,
         tuning: &Tuning,
         profile: Option<&crate::agent_launch::Prepared>,
+        board_db: Option<&Path>,
     ) -> Result<Vec<String>, String> {
         if !executable.is_absolute() {
             return Err("The provider requires an absolute executable path.".into());
@@ -503,6 +514,9 @@ mod platform {
         }
         if let Some(p) = profile {
             args.extend(p.args.iter().cloned());
+        }
+        if name == "codex" {
+            args.extend(codex_args(tuning, board_db));
         }
         if let Some(flag) = effort_flag(executable) {
             if launch_token(&tuning.model) {
@@ -670,7 +684,7 @@ mod platform {
         }
         #[cfg(target_os = "macos")]
         {
-            let argv = launch_argv_with(executable, kickoff, tuning, profile)?;
+            let argv = launch_argv_with(executable, kickoff, tuning, profile, Some(db))?;
             let mut identity: Vec<(&str, Option<&str>)> = vec![
                 ("CENTURY_SESSION_ID", Some(session)),
                 ("CENTURY_RUN_ID", Some(run)),
@@ -774,14 +788,14 @@ mod platform {
         #[test]
         fn a_restart_with_summary_reads_its_handoff_first_and_the_kickoff_stays_lean() {
             let handoff = crate::agent_launch::Prepared { handoff: true, ..Default::default() };
-            let claude = launch_argv_with(Path::new("/usr/local/bin/claude"), true, &Tuning::default(), Some(&handoff)).unwrap();
+            let claude = launch_argv_with(Path::new("/usr/local/bin/claude"), true, &Tuning::default(), Some(&handoff), None).unwrap();
             let kickoff = claude.last().unwrap();
             assert!(kickoff.starts_with(crate::context_care::HANDOFF_POINTER) && kickoff.ends_with(KICKOFF), "{kickoff}");
             assert!(crate::context_care::HANDOFF_POINTER.contains("century-board handoff"));
-            let grok = launch_argv_with(Path::new("/usr/local/bin/grok"), true, &Tuning::default(), Some(&handoff)).unwrap();
+            let grok = launch_argv_with(Path::new("/usr/local/bin/grok"), true, &Tuning::default(), Some(&handoff), None).unwrap();
             assert!(grok.last().unwrap().contains(&format!("{} {KICKOFF}", crate::context_care::HANDOFF_POINTER)));
             // Without a pending handoff the kickoff is unchanged; it always says how to read a long message.
-            let plain = launch_argv_with(Path::new("/usr/local/bin/claude"), true, &Tuning::default(), Some(&Default::default())).unwrap();
+            let plain = launch_argv_with(Path::new("/usr/local/bin/claude"), true, &Tuning::default(), Some(&Default::default()), None).unwrap();
             assert_eq!(plain.last().unwrap(), KICKOFF);
             assert!(KICKOFF.contains("run century-board read ID only when you need the full text"));
         }
@@ -842,6 +856,35 @@ mod platform {
             assert!(supports_kickoff(Path::new("/opt/homebrew/bin/agy")));
             assert!(!supports_kickoff(Path::new("/opt/homebrew/bin/opencode")));
         }
+
+        #[test]
+        fn codex_argv_adds_the_board_folder_tuning_and_the_kickoff_as_its_prompt() {
+            let tmp = tempfile::tempdir().unwrap();
+            let board = tmp.path().join("Century Data");
+            fs::create_dir_all(&board).unwrap();
+            let db = board.join("century.sqlite3");
+            let root = fs::canonicalize(&board).unwrap().to_string_lossy().into_owned();
+            let exe = Path::new("/opt/homebrew/bin/codex");
+            let tune = Tuning { model: "gpt-5.5-codex".into(), effort: "high".into() };
+            let argv = launch_argv_with(exe, true, &tune, None, Some(&db)).unwrap();
+            assert_eq!(&argv[..6], &["--add-dir", root.as_str(), "--model", "gpt-5.5-codex", "-c", "model_reasoning_effort=high"]);
+            assert_eq!(argv.len(), 7, "{argv:?}");
+            // The kickoff is Codex's positional PROMPT: guide + kickoff, no flag before it.
+            assert_eq!(argv[6], format!("{CLAUDE_BOARD_GUIDE} {KICKOFF}"));
+            assert!(!argv.iter().any(|a| a.starts_with("--append-system-prompt") || a == "--effort" || a == "-i"));
+            assert!(supports_kickoff(exe));
+            // A reopen without a kickoff still gets the board folder; unsafe tuning never passes.
+            let bad = Tuning { model: "gpt --dangerously-bypass-approvals-and-sandbox".into(), effort: "x\"y".into() };
+            let reopen = launch_argv_with(exe, false, &bad, None, Some(&db)).unwrap();
+            assert_eq!(reopen, vec!["--add-dir".to_owned(), root.clone()]);
+            // A profile's pointer and MCP overrides come before Codex's own flags.
+            let prof = crate::agent_launch::Prepared { pointer: true, args: vec!["-c".into(), "mcp_servers.gh.command='npx'".into()], ..Default::default() };
+            let with = launch_argv_with(exe, true, &Tuning::default(), Some(&prof), Some(&db)).unwrap();
+            assert_eq!(&with[..4], &["-c", "mcp_servers.gh.command='npx'", "--add-dir", root.as_str()]);
+            assert!(with[4].contains(crate::agent_launch::POINTER) && with[4].ends_with(KICKOFF));
+            // Other providers never get --add-dir.
+            assert!(!launch_argv_with(Path::new("/usr/local/bin/grok"), true, &Tuning::default(), None, Some(&db)).unwrap().iter().any(|a| a == "--add-dir"));
+        }
     }
 }
 
@@ -877,6 +920,49 @@ pub(crate) use platform::{augmented_path, board_env, launch_argv_with, unix_extr
 pub(crate) use platform::board_guide;
 pub use platform::NativeChild;
 
+/// Safe characters for a value placed on the command line without quotes.
+fn launch_token(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 80
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/'))
+}
+
+/// The folder of Century's board database, resolved, as sandboxed Codex commands must see it.
+pub(crate) fn board_root(db: &std::path::Path) -> Option<String> {
+    let parent = db.parent().filter(|p| !p.as_os_str().is_empty())?;
+    #[cfg(unix)]
+    let resolved = std::fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+    #[cfg(not(unix))]
+    let resolved = parent.to_path_buf();
+    resolved.to_str().map(str::to_owned)
+}
+
+/// Codex's interactive CLI flags, before its prompt: `--add-dir <board folder>` so commands in
+/// Codex's workspace-write sandbox can run century-board (Codex 0.17x ignores the legacy
+/// `sandbox_workspace_write.writable_roots` key), `--model M` and the reasoning effort as
+/// `-c model_reasoning_effort=E`. Model and effort pass only as plain tokens; the folder only
+/// when it can be quoted on a Windows command line (no quotation mark, no trailing backslash).
+pub(crate) fn codex_args(tuning: &Tuning, board_db: Option<&std::path::Path>) -> Vec<String> {
+    let mut args = Vec::new();
+    if let Some(root) = board_db.and_then(board_root).filter(|r| {
+        !r.contains(['"', '\0', '\n', '\r']) && !r.ends_with('\\')
+    }) {
+        args.push("--add-dir".into());
+        args.push(root);
+    }
+    if launch_token(&tuning.model) {
+        args.push("--model".into());
+        args.push(tuning.model.clone());
+    }
+    if launch_token(&tuning.effort) {
+        args.push("-c".into());
+        args.push(format!("model_reasoning_effort={}", tuning.effort));
+    }
+    args
+}
+
 /// The model and effort a terminal agent starts with; empty strings mean the provider default.
 #[derive(Default, Clone)]
 pub struct Tuning {
@@ -899,4 +985,23 @@ pub fn start(
     profile: Option<&crate::agent_launch::Prepared>,
 ) -> Result<NativeChild, String> {
     platform::start(executable, cwd, db, session, run, kickoff, tuning, profile)
+}
+
+#[cfg(test)]
+mod shared_tests {
+    use super::*;
+
+    #[test]
+    fn codex_args_need_a_quotable_board_folder_and_plain_tuning() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = tmp.path().join("century.sqlite3");
+        let root = board_root(&db).unwrap();
+        let tune = Tuning { model: "gpt-5.5".into(), effort: "xhigh".into() };
+        assert_eq!(codex_args(&tune, Some(&db)), vec!["--add-dir".to_owned(), root, "--model".into(), "gpt-5.5".into(), "-c".into(), "model_reasoning_effort=xhigh".into()]);
+        assert!(codex_args(&Tuning::default(), None).is_empty());
+        let quoted = std::path::Path::new("/tmp/a\"b/century.sqlite3");
+        assert!(codex_args(&Tuning::default(), Some(quoted)).is_empty());
+        let bad = Tuning { model: "a b".into(), effort: "high; rm".into() };
+        assert!(codex_args(&bad, None).is_empty());
+    }
 }

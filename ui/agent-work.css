@@ -99,10 +99,12 @@
 .aw-dialog .field-note .glyph { vertical-align: -2px; color: var(--fg-icon); }
 .aw-dialog .aw-tabs { margin-bottom: 10px; }
 .aw-dialog .aw-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
-.aw-dialog .aw-run { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; }
+.aw-dialog .aw-run { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; font-size: 13px; min-width: 0; }
+@media (max-width: 560px) { .aw-dialog .aw-run { grid-template-columns: minmax(0, 1fr); } }
+.aw-dialog .aw-run-opt[hidden] { display: none; }
 .aw-dialog .aw-run legend { padding: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--fg-soft); width: 100%; }
-.aw-dialog .aw-run-opt { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-.aw-dialog .aw-run-opt input { width: 15px; height: 15px; padding: 0; margin: 0; flex: none; border: 0; box-shadow: none; accent-color: var(--accent); }
+.aw-dialog .aw-run-opt { display: inline-flex; align-items: flex-start; gap: 6px; cursor: pointer; min-width: 0; line-height: 1.35; }
+.aw-dialog .aw-run-opt input { width: 15px; height: 15px; padding: 0; margin: 1px 0 0; flex: none; border: 0; box-shadow: none; accent-color: var(--accent); }
 @media (max-width: 560px) { .aw-dialog .aw-row { grid-template-columns: minmax(0, 1fr); } }
 
 /* Local board: Ask an agent beside Copy brief */

@@ -45,6 +45,11 @@ fn strips_ansi_and_detects_interactive_attention_without_false_positives() {
     assert!(detect_attention("Overwrite existing file? [y/N]").is_some());
     assert!(detect_attention("Proceed with deployment? (yes/no)").is_some());
     assert!(detect_attention("Press Enter to continue...").is_some());
+    // Codex in a terminal: its first-run folder trust prompt and its command approval menu.
+    let trust = detect_attention(include_str!("fixtures/codex-trust.txt")).unwrap();
+    assert!(trust.starts_with("Do you trust the contents of this directory?"), "{trust}");
+    let approval = detect_attention(include_str!("fixtures/codex-cli.txt")).unwrap();
+    assert!(!approval.is_empty(), "{approval}");
 
     // Zero false positives on ordinary build, test, git output, or echoed commands that returned to an idle shell prompt.
     assert!(detect_attention("   Compiling century v0.8.1\ntest result: ok. 72 passed; 0 failed").is_none());

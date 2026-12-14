@@ -148,18 +148,21 @@ export function cardBrief(task) {
 }
 
 export const ASK_PROVIDERS = ["Claude", "Codex", "Grok", "Agy", "OpenCode", "Pi"];
-const NATIVE = ["Agy", "Claude", "OpenCode", "Pi", "Grok"];
+const NATIVE = ["Agy", "Claude", "Codex", "OpenCode", "Pi", "Grok"];
 
 /**
  * session.create payload for "Ask an agent" > New session: the same fields the New session
  * form sends (ui/app.js mode "session"), with the card as taskId and the brief as firstMessage.
  */
 export function askPayload(data, workspace) {
-  const run = ["managed", "native", "linked"].includes(data.run) ? data.run : "managed";
+  // "managed" = In Century terminal (every tool, Codex included); "cards" = Codex without a
+  // terminal (app-server, approvals as cards: session mode "managed").
+  const run = ["managed", "cards", "native", "linked"].includes(data.run) ? data.run : "managed";
   const provider = String(data.provider || "Claude");
   if (run === "native" && !NATIVE.includes(provider)) throw new Error(T(`${provider} cannot open in a native terminal. Choose In Century.`, `${provider} เปิดในเทอร์มินัลแยกไม่ได้ เลือก In Century`));
-  const inApp = run === "managed" && provider !== "Codex";
-  const p = { workspaceId: workspace.id, name: String(data.name || "").trim(), provider, mode: run === "native" || inApp ? "linked" : run };
+  if (run === "cards" && provider !== "Codex") throw new Error(T("Only Codex runs without a terminal. Choose In Century terminal.", "รันแบบไม่มีเทอร์มินัลได้เฉพาะ Codex เลือก เทอร์มินัลใน Century"));
+  const inApp = run === "managed";
+  const p = { workspaceId: workspace.id, name: String(data.name || "").trim(), provider, mode: run === "cards" ? "managed" : run === "native" || inApp ? "linked" : run };
   if (inApp) p.inApp = true;
   if (run === "native") { p.openTerminal = true; p.onCall = true; }
   if (data.taskId) p.taskId = data.taskId;
@@ -411,13 +414,17 @@ function askDialog(s, d) {
       `<button type="button" class="tab${tab === id ? " selected" : ""}" data-act="aw-ask-tab" data-id="${id}" aria-pressed="${tab === id}">${label}</button>`).join("") + `</div>`;
   let body;
   if (tab === "new") {
-    const run = d.run || "managed";
-    const runs = [["managed", T("In Century", "ใน Century")], ["native", T("Native terminal", "เทอร์มินัลแยก")], ["linked", T("Track external", "ติดตามจากภายนอก")]];
+    const provider = d.provider || s.settings?.defaultProvider || "Claude";
+    const codex = provider === "Codex";
+    const run = d.run === "cards" && !codex ? "managed" : d.run || "managed";
+    // "No terminal" is Codex only: shown when Codex is the tool (toggled on change).
+    const runs = [["managed", T("In Century terminal", "เทอร์มินัลใน Century")], ["cards", T("In Century, no terminal (approvals as cards)", "ใน Century ไม่มีเทอร์มินัล (อนุมัติผ่านการ์ด)")],
+      ["native", T("Native terminal", "เทอร์มินัลแยก")], ["linked", T("Track external", "ติดตามจากภายนอก")]];
     body = `<form class="form-grid" data-form="aw-ask" data-mode="new" data-task="${esc(task.id)}">` +
       `<div class="sx-field-row aw-row"><label class="field"><span>${T("Tool", "เครื่องมือ")}</span><select name="provider">${ASK_PROVIDERS.map((p) =>
-        `<option value="${p}"${(d.provider || s.settings?.defaultProvider || "Claude") === p ? " selected" : ""}>${p}${installed.has(p) ? (installed.get(p) ? T(" · installed", " · ติดตั้งแล้ว") : T(" · not found", " · ไม่พบ")) : ""}</option>`).join("")}</select></label>` +
+        `<option value="${p}"${provider === p ? " selected" : ""}>${p}${installed.has(p) ? (installed.get(p) ? T(" · installed", " · ติดตั้งแล้ว") : T(" · not found", " · ไม่พบ")) : ""}</option>`).join("")}</select></label>` +
       `<label class="field"><span>${T("Name", "ชื่อ")} <em>${T("optional", "ไม่บังคับ")}</em></span><input name="name" maxlength="100" autocomplete="off" placeholder="${T("e.g. Fixer", "เช่น Fixer")}" data-draft="aw-ask-name"></label></div>` +
-      `<fieldset class="aw-run"><legend>${T("Run", "รันที่")}</legend>${runs.map(([id, label]) => `<label class="aw-run-opt"><input type="radio" name="run" value="${id}"${run === id ? " checked" : ""}> ${label}</label>`).join("")}</fieldset>` +
+      `<fieldset class="aw-run"><legend>${T("Run", "รันที่")}</legend>${runs.map(([id, label]) => `<label class="aw-run-opt"${id === "cards" ? ` data-codex-only${codex ? "" : " hidden"}` : ""}><input type="radio" name="run" value="${id}"${run === id ? " checked" : ""}> ${label}</label>`).join("")}</fieldset>` +
       `<label class="check-row"><input type="checkbox" name="worktree" value="1"${ws.folderless ? ' disabled data-lock="1"' : run === "linked" ? " checked disabled" : " checked"}> <span><strong>${T("Own git worktree", "Git worktree ของตัวเอง")}</strong> ${ws.folderless ? T("needs a project folder.", "ต้องมีโฟลเดอร์โปรเจกต์") : T("a new branch in its own checkout, so it never edits the same files as other sessions. Not for Track external.", "branch ใหม่ใน checkout แยก จะได้ไม่แก้ไฟล์ชนกับ session อื่น (ไม่ใช้กับติดตามจากภายนอก)")}</span></label>` +
       brief + `<p class="field-note">${T("Posted on the card as a question to the new session.", "โพสต์บนการ์ดเป็นคำถามถึง session ใหม่")}</p>` +
       foot(T("Start session", "เริ่ม session")) + `</form>`;
@@ -668,7 +675,18 @@ export function installAgentWork(app) {
       const wt = el.form.elements.worktree;
       if (wt && !wt.dataset.lock) wt.disabled = el.value === "linked";
     }
-    if (el.name === "provider") d.provider = el.value;
+    if (el.name === "provider") {
+      d.provider = el.value;
+      const only = el.form.querySelector("[data-codex-only]");
+      if (only) {
+        only.hidden = el.value !== "Codex";
+        const radio = only.querySelector("input");
+        if (only.hidden && radio?.checked) {
+          el.form.querySelector('input[name="run"][value="managed"]').checked = true;
+          d.run = "managed";
+        }
+      }
+    }
   }, true);
 
   return { loadAgents };

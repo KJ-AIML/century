@@ -406,3 +406,36 @@ fn explicit_stops_are_not_resumed_and_a_missing_cli_gives_up_with_a_reason() {
     assert!(pending(&store).is_empty(), "no retry at the next launch either");
     controller.shutdown();
 }
+
+#[test]
+fn codex_runs_in_a_terminal_or_managed() {
+    // Century's terminal and a native terminal accept Codex like the other CLIs.
+    assert_eq!(check_runner("linked", "Codex", true, false), Ok(true));
+    assert_eq!(check_runner("linked", "Codex", false, true), Ok(true));
+    assert_eq!(check_runner("linked", "Claude", true, false), Ok(true));
+    // Managed (no terminal, approvals as cards) stays Codex only.
+    assert_eq!(check_runner("managed", "Codex", false, false), Ok(false));
+    assert!(check_runner("managed", "Claude", false, false).is_err());
+    assert!(check_runner("managed", "Codex", true, false).is_err());
+    assert!(check_runner("linked", "Other", true, false).is_err());
+    assert!(check_runner("linked", "Codex", true, true).is_err());
+    assert_eq!(check_runner("linked", "Codex", false, false), Ok(false));
+
+    // Through session.create: the in-app Codex request passes the provider check and stops at
+    // the first-message rule (before anything launches), or earlier when codex is not installed.
+    let folder = tempfile::tempdir().unwrap();
+    let db = folder.path().join("board.sqlite3");
+    let store = Store::open(&db).unwrap();
+    let ws = store
+        .apply("workspace.create", json!({"name":"Shop","path":folder.path()}))
+        .unwrap();
+    let controller = Controller::new(store, db, Arc::new(|| {})).unwrap();
+    for extra in [json!({"inApp": true}), json!({"openTerminal": true})] {
+        let mut p = json!({"workspaceId": ws["id"], "provider": "Codex", "mode": "linked",
+            "name": "CodexTerm", "firstMessage": "hello"});
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let err = controller.dispatch("session.create", p).unwrap_err();
+        assert!(err.contains("Choose a task") || err.contains("Install Codex"), "{err}");
+    }
+    controller.shutdown();
+}

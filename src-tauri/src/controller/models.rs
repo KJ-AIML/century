@@ -12,6 +12,8 @@ fn efforts(provider: &str) -> &'static [&'static str] {
     match provider {
         "Claude" | "Agy" => &["low", "medium", "high", "xhigh", "max"],
         "Grok" => &["low", "medium", "high"],
+        // Codex in a terminal: `-c model_reasoning_effort=…` (managed Codex lists its own).
+        "Codex" => &["minimal", "low", "medium", "high", "xhigh"],
         _ => &[],
     }
 }
@@ -141,7 +143,11 @@ pub(super) fn check(provider: &str, model: &str, effort: &str) -> Result<(), Str
             rows.iter().any(|row| row.as_str() == Some(id) || row["id"].as_str() == Some(id))
         })
     };
-    if !model.is_empty() && !offers("models", model) {
+    // Codex has no model list command: any plain model name (it also offers /model in its TUI).
+    let codex_model = provider == "Codex"
+        && model.len() <= 80
+        && model.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/'));
+    if !model.is_empty() && !codex_model && !offers("models", model) {
         return Err(format!("{provider} does not offer the model {model}."));
     }
     if !effort.is_empty() && !offers("efforts", effort) {
@@ -168,6 +174,9 @@ mod tests {
         assert!(check("Claude", "", "").is_ok());
         assert!(check("Claude", "gpt-9", "").is_err());
         assert!(check("Claude", "opus", "turbo").is_err());
+        assert!(check("Codex", "gpt-5.5-codex", "high").is_ok());
+        assert!(check("Codex", "gpt --yolo", "").is_err());
+        assert!(check("Codex", "", "turbo").is_err());
     }
 
     #[test]

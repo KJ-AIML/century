@@ -96,6 +96,49 @@
 .check-row strong { color: var(--text); font-weight: 600; }
 .console-branch { color: var(--text); }
 
+/* New session > In Century: how Codex runs (its terminal, or no terminal with approval cards) */
+.codex-run {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.codex-run[hidden] { display: none; }
+.codex-run legend { padding: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--soft); }
+.codex-run-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--soft);
+  cursor: pointer;
+  min-width: 0;
+}
+.codex-run-opt:has(input:checked) { border-color: var(--accent); }
+.codex-run-opt input {
+  width: 15px;
+  min-width: 15px;
+  height: 15px;
+  flex: none;
+  padding: 0;
+  margin: 2px 0 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  accent-color: var(--accent);
+}
+.codex-run-opt span { display: grid; gap: 2px; min-width: 0; }
+.codex-run-opt strong { color: var(--text); font-weight: 600; }
+.codex-run-opt small { font-size: 12px; overflow-wrap: anywhere; }
+@media (max-width: 560px) { .codex-run { grid-template-columns: 1fr; } }
+
 /* Model and effort: New session and the session page */
 .session-tuning {
   display: grid;
