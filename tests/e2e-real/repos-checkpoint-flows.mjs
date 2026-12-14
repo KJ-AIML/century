@@ -56,6 +56,8 @@ export function reposCheckpointFlows({ relay, work, startExtra }) {
       s.bare = bare;
       s.devA = await startExtra("R2 PC A", { dir: "r2-dev-a", env: devEnv });
       s.devB = await startExtra("R2 Mac B", { dir: "r2-dev-b", env: devEnv });
+      await s.devA.invoke("desktop.teamRelayConfig", { url: relay.url, secret: relay.secret });
+      await s.devB.invoke("desktop.teamRelayConfig", { url: relay.url, secret: relay.secret });
 
       const created = await s.devA.invoke("desktop.spaceCreate", { name: "Loom R2", wsFolderName: "loom-r2-ws", description: "" });
       s.spaceId = created.space.id;
@@ -114,6 +116,7 @@ export function reposCheckpointFlows({ relay, work, startExtra }) {
         provider: "Claude",
         mode: "linked",
         name: "Cutter-Deck",
+        locator: "Claude · loom-pitch",
         taskId: s.taskA,
         worktree: true,
         worktreeRepo: s.repoA,
@@ -122,6 +125,13 @@ export function reposCheckpointFlows({ relay, work, startExtra }) {
       });
       assert.ok(sessA.worktree && sessA.branch, JSON.stringify(sessA));
       s.branchA = sessA.branch;
+
+      // Join Cutter-Deck to #general on the Space relay so its thread posts sync to B
+      await s.devA.invoke("desktop.spaceJoinChannel", {
+        spaceId: s.spaceId,
+        channelId: s.general.id,
+        sessionId: sessA.id,
+      });
 
       // Agent edits a slide file inside its worktree
       writeFileSync(join(sessA.worktree, "slide-1.md"), "# Century Pitch\nBuilt on PC A.\n");

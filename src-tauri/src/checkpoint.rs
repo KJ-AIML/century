@@ -327,6 +327,7 @@ pub(crate) fn continue_here(team: &Team, core: &Controller, p: &Value) -> Result
         "mode": mode,
         "name": agent_name,
         "role": role,
+        "locator": format!("{provider} · {repo_name}"),
         "taskId": task_id,
         "worktree": true,
         "worktreeRepo": repo_path.to_string_lossy(),

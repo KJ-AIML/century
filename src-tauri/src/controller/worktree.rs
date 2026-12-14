@@ -157,9 +157,14 @@ pub(crate) fn create_from(repo: &Path, label: &str, start_point: &str) -> Result
 
 /// Returns the `origin` remote URL of a repository, if configured.
 pub(crate) fn remote_url(repo: &Path) -> Option<String> {
-    git_readonly(repo, &["remote", "get-url", "origin"])
+    git_readonly(repo, &["config", "--get", "remote.origin.url"])
         .ok()
         .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            git_readonly(repo, &["remote", "get-url", "origin"])
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+        })
 }
 
 /// Normalizes a git remote URL so `https://`, `ssh://`, `git@host:path`, and trailing `.git`/`/` match.
