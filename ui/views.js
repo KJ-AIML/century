@@ -30,8 +30,8 @@ import { attachmentsHtml } from "./chat-images.js";
 import { spaceBrief } from "./space-admin.js";
 import { home } from "./home.js";
 import { needsView } from "./needs.js";
-import { foldedPost, requestCard, requestFromPost, threadOutcomes, waitingAgents, waitingLine } from "./requests.js";
-import { checkpointCard, checkpointFromPost } from "./checkpoints.js";
+import { foldedPost, stripMarker, requestCard, requestFromPost, threadOutcomes, waitingAgents, waitingLine } from "./requests.js";
+import { checkpointCard, checkpointFromPost, stripCheckpoint } from "./checkpoints.js";
 import { chipsFor, chipsHtml } from "./option-chips.js";
 import { heldWrap, hopNotice, isTurnMarker, ownerLine, pickChip, routedTargets } from "./turns.js";
 import { locatedFilesHtml } from "./located-files.js";
@@ -799,11 +799,13 @@ export function taskEvidence(s, task) {
   }
   const active=s.thread.find(post=>post.id===s.evidenceId)||rows[0]||mentioned.values().next().value;
   if (!active) return '<h3>'+L("Evidence")+'</h3><p>'+L("File mentions, references and results from this conversation appear here.")+'</p>';
-  const files=[...new Set(String(active.body||"").match(filePattern)||[])].slice(0,4);
+  // Machine lines (request and checkpoint markers) stay out of the preview (KJ, 2026-12-14).
+  const shown=stripCheckpoint(stripMarker(active.body));
+  const files=[...new Set(shown.match(filePattern)||[])].slice(0,4);
   const mentions = mentioned.size ? '<h3 class="evidence-list-title">'+L("Mentioned files")+' <span>'+mentioned.size+'</span></h3>'+
     [...mentioned].map(([file,post])=>'<button class="mentioned-file" data-act="inspect-post" data-id="'+esc(post.id)+'" title="Preview the post mentioning '+esc(file)+'">'+
     '<small>'+esc(file.split(".").at(-1).toUpperCase())+'</small><span>'+esc(file)+'</span>'+icon("right",12)+'</button>').join("") : "";
-  return '<div class="evidence-object"><small>'+icon(eventIcons[active.kind],15)+esc(L(kinds[active.kind]||"Post"))+'</small><blockquote>'+esc(String(active.body||"").slice(0,320))+'</blockquote>'+
+  return '<div class="evidence-object"><small>'+icon(eventIcons[active.kind],15)+esc(L(kinds[active.kind]||"Post"))+'</small><blockquote>'+esc(shown.slice(0,320))+'</blockquote>'+
     (files.length?'<div class="evidence-files">'+files.map(name=>'<code>'+esc(name)+'</code>').join("")+'</div>':"")+
     '<footer>'+esc(active.author)+'</footer>'+btn(L("Go to message"),"jump-question",{id:active.id,cls:"text-button",tail:"arrow"})+'</div>'+
     mentions+(rows.length ? '<h3 class="evidence-list-title">'+esc(L("Decisions & results"))+' <span>'+rows.length+'</span></h3>' : '')+
