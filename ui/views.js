@@ -31,6 +31,7 @@ import { spaceBrief } from "./space-admin.js";
 import { home } from "./home.js";
 import { needsView } from "./needs.js";
 import { foldedPost, requestCard, requestFromPost, threadOutcomes, waitingAgents, waitingLine } from "./requests.js";
+import { checkpointCard, checkpointFromPost } from "./checkpoints.js";
 import { chipsFor, chipsHtml } from "./option-chips.js";
 import { heldWrap, hopNotice, isTurnMarker, ownerLine, pickChip, routedTargets } from "./turns.js";
 import { locatedFilesHtml } from "./located-files.js";
@@ -1032,6 +1033,7 @@ export function threadRows(s, t) {
   return earlier + rows.filter(m => !merged.has(m.id)).map(message => {
     const from = namedSession(s, message.sessionId), to = namedSession(s, message.recipientId);
     const request = !message.deleted && requestFromPost(s, message, outcomes);
+    const checkpoint = !message.deleted && !request && checkpointFromPost(s, message);
     // An agent's ask card quotes the owner's message that asked for it (`re` in its tagged line).
     const parent = questions.get(message.replyTo) || (request?.spec?.re ? s.thread.find(m => m.id === request.spec.re) : undefined);
     const audience = message.inputTarget ? (message.inputTarget === "you" ? "You" : message.inputTarget) :
@@ -1062,7 +1064,9 @@ export function threadRows(s, t) {
     // A plain-text option list ("A. … (1) … (2) …, reply with A3 B3"): quick-reply chips.
     const chips = !request && !fold && from ? chipsFor(s.thread, message) : null;
     const extra = (joined.get(message.id) || []).map(({r, provider}) => '<div class="rq-merged">'+requestCard(r, {provider})+'</div>').join("");
-    const rendered = message.deleted ? {html: tombstone(s), me: false} : request ? {html: requestCard(request, {provider: from?.provider, extra}), me: false}
+    const rendered = message.deleted ? {html: tombstone(s), me: false}
+      : request ? {html: requestCard(request, {provider: from?.provider, extra}), me: false}
+      : checkpoint ? {html: checkpointCard(s, checkpoint), me: false}
       : fold ? fold.render((text) => mentionize(linkifyMessageLinks(inlineMarkdown(text)), mentions))
       : body ? mentionize(linkifyMessageLinks(inlineMarkdown(body)), mentions) : {html: "", me: false};
     const divider = newDay ? `<div class="chat-day" role="separator" aria-label="${esc(dayLabel(message.createdAt))}"><span>${esc(dayLabel(message.createdAt))}</span></div>` : "";

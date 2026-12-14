@@ -299,6 +299,26 @@ function setupDiffHtml(spec, compact) {
     const d = listDelta(before.folders || [], p.folders);
     blocks.push(`<div class="se-prop"><h5>${esc(T("Starter folders", "โฟลเดอร์เริ่มต้น"))}</h5><p>${esc(T(`Add ${d.added.join(", ") || "—"} · remove ${d.removed.join(", ") || "—"}`, `เพิ่ม ${d.added.join(", ") || "—"} · เอาออก ${d.removed.join(", ") || "—"}`))}</p></div>`);
   }
+  if (p.repos) {
+    let added = [], removed = [];
+    if (Array.isArray(p.repos)) {
+      const oldNames = (before.repos || []).map((r) => r.name);
+      const newNames = p.repos.map((r) => r.name);
+      const d = listDelta(oldNames, newNames);
+      added = d.added.map((n) => {
+        const r = p.repos.find((x) => x.name === n);
+        return r ? `${r.name} (${r.url})` : n;
+      });
+      removed = d.removed;
+    } else {
+      added = (p.repos.add || []).map((r) => `${r.name} (${r.url})`);
+      removed = (p.repos.remove || []).map((r) => (typeof r === "string" ? r : r.name));
+    }
+    blocks.push(`<div class="se-prop"><h5>${esc(T("Repos", "Repos"))}</h5><p>${esc(T(`Add ${added.join(", ") || "—"} · remove ${removed.join(", ") || "—"}`, `เพิ่ม ${added.join(", ") || "—"} · เอาออก ${removed.join(", ") || "—"}`))}</p></div>`);
+  }
+  if (p.autoCheckpoint !== undefined) {
+    blocks.push(`<div class="se-prop"><h5>${esc(T("Auto checkpoint", "บันทึกงานขึ้น git อัตโนมัติ"))}</h5><p>${esc(p.autoCheckpoint ? T("Turn on", "เปิด") : T("Turn off", "ปิด"))}</p></div>`);
+  }
   if (p.channels) {
     const add = (p.channels.add || []).map((c) => "#" + (c.name || c)).join(", ");
     const rename = (p.channels.rename || []).map((c) => `#${c.from} → #${c.to}`).join(", ");

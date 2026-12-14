@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 mod agent_activity;
+mod checkpoints;
 mod agent_prompts;
 mod agent_autostart;
 mod agent_profiles;
@@ -207,6 +208,7 @@ impl Store {
         board_order::initialize(&tx)?;
         task_admin::initialize(&tx)?;
         agent_activity::initialize(&tx)?;
+        checkpoints::initialize(&tx)?;
         read_marks::initialize(&tx)?;
         search::initialize(&tx)?;
         space_channels::initialize(&tx)?;
@@ -262,6 +264,10 @@ impl Store {
         let result = match op {
             "task.steps" | "step.add" | "step.toggle" => card_tools::steps(&tx, op, p)?,
             "session.listen" | "session.listen-end" => agent_activity::listen(&tx, op, p)?,
+            "session.checkpoint.get" => checkpoints::get(&tx, p)?,
+            "session.checkpoint.set" => checkpoints::set_enabled(&tx, p)?,
+            "session.checkpoint.mark" => checkpoints::mark(&tx, p)?,
+            "session.checkpoint.hint" => checkpoints::mark_hint(&tx, p)?,
             op if agent_profiles::is_op(op) => agent_profiles::op(&tx, op, p)?,
             op if agent_autostart::is_op(op) => agent_autostart::op(&tx, op, p)?,
             op if agent_prompts::is_op(op) => agent_prompts::op(&tx, op, p)?,
@@ -584,6 +590,7 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
     });
     room::add_presence(db, &mut data["sessions"])?;
     agent_activity::annotate(db, &mut data["sessions"])?;
+    checkpoints::annotate(db, &mut data["sessions"])?;
     agent_profiles::annotate(db, &mut data["sessions"])?;
     agent_autostart::annotate(db, &mut data["sessions"])?;
     context_care::annotate(db, &mut data["sessions"])?;

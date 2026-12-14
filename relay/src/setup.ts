@@ -8,6 +8,9 @@ export const TEMPLATE_CHANNELS_MAX = 10;
 export const REQUIRED_KEYS_MAX = 24;
 export const KEY_DESCRIPTION_MAX = 200;
 export const FOLDERS_MAX = 12;
+export const REPOS_MAX = 30;
+export const REPO_URL_MAX = 500;
+export const REPO_BRANCH_MAX = 128;
 export const BRIEF_MAX = 1200;
 /** The relay connection's own secret: always listed, set by Connect, never edited as a key. */
 export const RELAY_KEY = "CENTURY_RELAY_SECRET";
@@ -19,6 +22,8 @@ export const WORK_ROOMS = ["task-board", "issues", "share-resources"] as const;
 const CONTROL_RE = /[\u0000-\u001f\u007f]/;
 const KEY_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
 const FOLDER_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+const REPO_NAME_RE = /^[a-z0-9._-]{1,64}$/;
+const HOST_RE = /^[A-Za-z0-9.-]+$/;
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
 
 export interface TemplateChannel {
@@ -30,10 +35,17 @@ export interface Credential {
   scope: string;
   required: boolean;
 }
+export interface SpaceRepo {
+  name: string;
+  url: string;
+  branch?: string;
+}
 export interface SetupPatch {
   pinnedBrief?: string;
   credentials?: Credential[];
   folders?: string[];
+  repos?: SpaceRepo[];
+  autoCheckpoint?: boolean;
 }
 
 const present = (payload: Record<string, unknown>, key: string) =>
@@ -114,7 +126,100 @@ export function parseFolders(raw: unknown): { folders: string[] } | { error: str
   return { folders: out };
 }
 
-/** The setup fields of a PATCH /v1/spaces/:id body (any of pinnedBrief, requiredKeys, folders). */
+export function repoNameOk(name: string): boolean {
+  if (!REPO_NAME_RE.test(name) || name === "." || name === ".." || name.endsWith(".")) return false;
+  const stem = name.split(".")[0];
+  return !WINDOWS_RESERVED.test(stem);
+}
+
+export function repoUrlError(url: string): string | null {
+  if (!url || url.length > REPO_URL_MAX || CONTROL_RE.test(url) || /\s/.test(url)) {
+    return "Repo URL must be https://, git@host:path, or ssh:// with no spaces.";
+  }
+  if (url.startsWith("https://")) {
+    const rest = url.slice("https://".length);
+    const slash = rest.indexOf("/");
+    if (slash <= 0 || slash === rest.length - 1) return "Repo URL needs a host and path, like https://github.com/org/repo.git.";
+    const authority = rest.slice(0, slash);
+    if (authority.includes("@")) return "Repo URL must not contain a username or password.";
+    const host = authority.split(":")[0];
+    if (!host || !HOST_RE.test(host)) return "Repo URL has an invalid host.";
+    return null;
+  }
+  if (url.startsWith("ssh://")) {
+    const rest = url.slice("ssh://".length);
+    const slash = rest.indexOf("/");
+    if (slash <= 0 || slash === rest.length - 1) return "Repo URL needs a host and path, like ssh://git@github.com/org/repo.git.";
+    let authority = rest.slice(0, slash);
+    const at = authority.indexOf("@");
+    if (at >= 0) {
+      const user = authority.slice(0, at);
+      if (user !== "git") return "Repo URL must not contain a username or password.";
+      authority = authority.slice(at + 1);
+    }
+    const host = authority.split(":")[0];
+    if (!host || !HOST_RE.test(host)) return "Repo URL has an invalid host.";
+    return null;
+  }
+  if (url.startsWith("git@")) {
+    const rest = url.slice("git@".length);
+    const colon = rest.indexOf(":");
+    if (colon <= 0 || colon === rest.length - 1) return "SSH repo URL looks like git@github.com:org/repo.git.";
+    const host = rest.slice(0, colon);
+    const path = rest.slice(colon + 1);
+    if (!HOST_RE.test(host) || host.includes("/") || host.includes("@") || !path || path.startsWith("/")) {
+      return "SSH repo URL looks like git@github.com:org/repo.git.";
+    }
+    return null;
+  }
+  return "Repo URL must start with https://, git@, or ssh://.";
+}
+
+export function gitBranchOk(branch: string): boolean {
+  if (!branch || branch.length > REPO_BRANCH_MAX || CONTROL_RE.test(branch) || /\s/.test(branch)) return false;
+  if (branch.startsWith("/") || branch.endsWith("/") || branch.startsWith(".") || branch.endsWith(".") || branch.startsWith("-")) return false;
+  if (branch.includes("..") || branch.includes("@{") || branch.includes("//") || branch.endsWith(".lock")) return false;
+  if (/[~^:?*[\\]/.test(branch)) return false;
+  const parts = branch.split("/");
+  return parts.every((p) => p.length > 0 && !p.startsWith(".") && !p.endsWith(".lock"));
+}
+
+/** Space repos: `[{name, url, branch?}]`, at most 30, no credentials in URLs, portable names. */
+export function parseRepos(raw: unknown): { repos: SpaceRepo[] } | { error: string } {
+  if (!Array.isArray(raw) || raw.length > REPOS_MAX) {
+    return { error: `repos is a list of at most ${REPOS_MAX} repositories.` };
+  }
+  const out: SpaceRepo[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      return { error: "Each repo has a name and a url." };
+    }
+    const row = item as Record<string, unknown>;
+    const name = typeof row.name === "string" ? row.name.trim() : "";
+    if (!repoNameOk(name)) {
+      return { error: "Repo names use lowercase letters, digits, -, _ and . (1–64 chars, no Windows reserved names)." };
+    }
+    if (out.some((r) => r.name === name)) {
+      return { error: `${name} is in the repo list twice.` };
+    }
+    const url = typeof row.url === "string" ? row.url.trim() : "";
+    const urlErr = repoUrlError(url);
+    if (urlErr) return { error: urlErr };
+    const entry: SpaceRepo = { name, url };
+    if (row.branch !== undefined && row.branch !== null) {
+      if (typeof row.branch !== "string") return { error: "Repo branch must be text." };
+      const branch = row.branch.trim();
+      if (branch) {
+        if (!gitBranchOk(branch)) return { error: `Invalid git branch name: ${branch}.` };
+        entry.branch = branch;
+      }
+    }
+    out.push(entry);
+  }
+  return { repos: out };
+}
+
+/** The setup fields of a PATCH /v1/spaces/:id body (any of pinnedBrief, requiredKeys, folders, repos, autoCheckpoint). */
 export function parseSetupPatch(payload: Record<string, unknown>): { patch: SetupPatch } | { error: string } {
   const patch: SetupPatch = {};
   if (present(payload, "pinnedBrief")) {
@@ -133,6 +238,15 @@ export function parseSetupPatch(payload: Record<string, unknown>): { patch: Setu
     if ("error" in folders) return folders;
     patch.folders = folders.folders;
   }
+  if (present(payload, "repos")) {
+    const repos = parseRepos(payload.repos);
+    if ("error" in repos) return repos;
+    patch.repos = repos.repos;
+  }
+  if (present(payload, "autoCheckpoint")) {
+    if (typeof payload.autoCheckpoint !== "boolean") return { error: "autoCheckpoint must be true or false." };
+    patch.autoCheckpoint = payload.autoCheckpoint;
+  }
   return { patch };
 }
 
@@ -146,5 +260,7 @@ export function patchedBlueprint(blueprint: Record<string, unknown>, patch: Setu
   const next = { ...blueprint };
   if (patch.credentials) next.credentials = credentialsWithRelay(patch.credentials);
   if (patch.folders) next.folders = patch.folders;
+  if (patch.repos) next.repos = patch.repos;
+  if (patch.autoCheckpoint !== undefined) next.autoCheckpoint = patch.autoCheckpoint;
   return next;
 }

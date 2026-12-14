@@ -233,7 +233,10 @@ ${description || "Shared cross-device AI agent Space powered by Century."}
       relPath: "rules/AGENTS.md",
       content: `# Agent Operating Rules — ${name}
 
-- **Workspace Scope:** Operate inside \`./${wsFolderName}/\` and keep unrelated project context out of this Space.
+- **Workspace Scope:** Work only inside \`./${wsFolderName}/repos/<name>\` (or your session worktree). Never create project files outside the Space workspace.
+- **New Projects:** Starting a new project? Ask the owner with \`century-board setup propose\` to add a repo, or ask for a git remote.
+- **Gitignore:** Keep large build output and dependencies (\`node_modules\`, \`dist\`, \`target\`, renders) in \`.gitignore\`.
+- **Auto Checkpoint:** Century saves your worktree branch to git when your turn ends. Say in chat what you changed and on which branch.
 - **Cross-Platform Parity:** Verify changes work cleanly on both macOS and Windows when applicable.
 - **Security:** Never commit secrets, tokens, or \`.dev.vars\` into \`repos/\` or \`share-resources/\`.
 - **Evidence:** Post commit hashes, build output, and test results before closing cards in \`#task-board\` or \`#issues\`.
@@ -872,6 +875,9 @@ export class SpaceHub extends DurableObject<Env> {
         // requiredKeys and folders, DELETE /v1/spaces/:id/files {relPath} exists, and POST
         // /v1/spaces takes the chat `channels` of a template.
         setupEdit: 1,
+        // Feature flag (Space repos & auto checkpoint): PATCH /v1/spaces/:id also takes
+        // `repos` [{name, url, branch?}] and `autoCheckpoint` boolean.
+        setupRepos: 1,
         // Feature flag: board cards carry `result` (PATCH board/:id accepts it).
         boardResult: 1,
         // Feature flag (turn-taking): channels carry `turns` {mode, pipeline, hops} and
@@ -1732,7 +1738,7 @@ export class SpaceHub extends DurableObject<Env> {
     else if (follow.icon !== undefined) set("icon", follow.icon);
     if (setup.patch.pinnedBrief !== undefined) set("pinned_brief", setup.patch.pinnedBrief);
     else if (follow.brief !== undefined) set("pinned_brief", follow.brief);
-    if (setup.patch.credentials || setup.patch.folders) {
+    if (setup.patch.credentials || setup.patch.folders || setup.patch.repos || setup.patch.autoCheckpoint !== undefined) {
       let blueprint: Record<string, unknown> = {};
       try {
         const stored = JSON.parse(String(row.blueprint_json || "{}")) as unknown;

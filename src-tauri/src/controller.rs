@@ -4,7 +4,7 @@ mod context_care;
 mod models;
 mod profiles;
 mod prompt_watch;
-mod worktree;
+pub(crate) mod worktree;
 
 fn tuning(session: &Value) -> crate::native_console::Tuning {
     crate::native_console::Tuning {
@@ -282,6 +282,7 @@ impl Controller {
             "worktree.commit" => self.worktree_commit(&p)?,
             "worktree.merge" => self.worktree_merge(&p)?,
             "worktree.remove" => self.worktree_remove(&p)?,
+            "session.checkpoint.set" => self.store.apply("session.checkpoint.set", p)?,
             "task.thread" | "task.context" | "session.logs" | "session.log" | "request.get" => {
                 return self.store.apply(op, p)
             }
@@ -630,18 +631,33 @@ impl Controller {
         let effort = p["effort"].as_str().unwrap_or("").trim();
         models::check(provider, model, effort)?;
         // Optional: run this session on its own branch in its own git worktree.
-        let repo_root = path.clone();
+        let custom_repo = p["worktreeRepo"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from);
+        let repo_root = custom_repo.or_else(|| path.clone());
         let own_worktree = if p["worktree"].as_bool().unwrap_or(false) {
             let repo = repo_root
                 .as_ref()
                 .ok_or("Only a Codex or native terminal session can have its own worktree.")?;
-            let stamp = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_micros() % 0x100_0000)
-                .unwrap_or(0);
-            let name = p["name"].as_str().filter(|s| !s.trim().is_empty()).unwrap_or(provider);
-            let label = format!("{}-{stamp:06x}", worktree::slug(name));
-            let (tree, branch) = worktree::create(repo, &label)?;
+            let label = match p["worktreeLabel"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(l) => l.to_owned(),
+                None => {
+                    let stamp = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_micros() % 0x100_0000)
+                        .unwrap_or(0);
+                    let name = p["name"].as_str().filter(|s| !s.trim().is_empty()).unwrap_or(provider);
+                    format!("{}-{stamp:06x}", worktree::slug(name))
+                }
+            };
+            let start_point = p["worktreeStartPoint"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("HEAD");
+            let (tree, branch) = worktree::create_from(repo, &label, start_point)?;
             path = Some(tree.clone());
             Some((tree, branch))
         } else {
@@ -814,7 +830,31 @@ impl Controller {
                     if matches!(status.as_str(),"stopped"|"offline"|"failed") {
                         if let Err(error) = store.apply("request.expire",json!({"sessionId":id,"runId":run})) {eprintln!("Expire requests: {error}");}
                     }
-                    store.apply("session.status",json!({"sessionId":id,"runId":run,"status":status}))
+                    let was_working = if matches!(status.as_str(), "ready" | "review") {
+                        store
+                            .apply("session.get", json!({"sessionId": id}))
+                            .ok()
+                            .and_then(|s| s["status"].as_str().map(str::to_owned))
+                            .is_some_and(|prev| matches!(prev.as_str(), "running" | "working"))
+                    } else {
+                        false
+                    };
+                    let applied = store.apply("session.status",json!({"sessionId":id,"runId":run,"status":status}));
+                    if was_working && applied.is_ok() {
+                        let cp_store = store.clone();
+                        let cp_id = id.clone();
+                        let cp_changed = changed.clone();
+                        let _ = std::thread::Builder::new()
+                            .name("century-checkpoint".into())
+                            .spawn(move || {
+                                if let Ok(res) = crate::checkpoint::run_for_session(&cp_store, None, &cp_id, false, None) {
+                                    if res["ok"] == true || res["hintShown"] == true {
+                                        cp_changed();
+                                    }
+                                }
+                            });
+                    }
+                    applied
                 }
                 RunEvent::Text{role,body} => {
                     // Context care: a run that stopped because its context is full.
@@ -955,7 +995,8 @@ impl Controller {
             "workspace.get",
             json!({"workspaceId": field(&session, "workspaceId")?}),
         )?;
-        let repo = checked_directory(field(&ws, "path")?)?;
+        let repo = crate::checkpoint::repo_root_for_worktree(&tree)
+            .unwrap_or(checked_directory(field(&ws, "path")?)?);
         Ok((session, repo, tree, branch))
     }
 
@@ -1195,6 +1236,22 @@ impl Controller {
         {
             (self.changed)();
             return Err(format!("The handoff is recorded as pending. Check the destination before sending it again. {error}"));
+        }
+        // Always checkpoint worktree sessions participating in this task on handoff.finish.
+        if let Ok(snap) = self.store.apply("snapshot", json!({})) {
+            let participants: Vec<String> = snap["tasks"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|t| t["id"].as_str() == Some(task_id))
+                .and_then(|t| t["participants"].as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|p| p.as_str().map(str::to_owned))
+                .collect();
+            for pid in participants {
+                let _ = crate::checkpoint::run_for_session(&self.store, None, &pid, true, Some(task_id));
+            }
         }
         Ok(json!({"context":context,"delivery":delivery}))
     }

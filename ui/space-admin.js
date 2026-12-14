@@ -10,7 +10,7 @@ import { esc, icon, avatar, ago, sessionSignal, statusWords, withHeartbeat } fro
 import { readMuted, isChannelMuted, toggleMuted } from "./channels.js";
 import { routerSection } from "./turns.js";
 import { agentProfileFacts, agentProfileButton, roleBadge, roleOf } from "./agent-profile.js";
-import { spaceSetupState, spaceSetupSections } from "./setup-edit.js";
+import { spaceSetupState, spaceSetupSections, deviceReposSection } from "./setup-edit.js";
 
 let TH = false;
 const T = (en, th) => (TH ? th : en);
@@ -299,6 +299,7 @@ export function spaceSettingsPage(s, detail) {
   const device = `<section class="space-panel sx-panel sa-section" id="sa-device" aria-labelledby="sa-device-h">
       <h2 id="sa-device-h">${T("This device", "เครื่องนี้")}</h2>
       ${local?.localWsPath ? `<p class="sa-path">${icon("folder", 14)}<span class="mono" title="${esc(local.localWsPath)}">${esc(local.localWsPath)}</span></p>` : `<p class="sx-note">${T("Not set up on this device.", "ยังไม่ได้ตั้งค่าบนเครื่องนี้")}</p>`}
+      ${draft ? deviceReposSection(draft, TH) : ""}
       <div class="sa-foot">
         <button type="button" class="button" data-act="open-space-onboard" data-id="${esc(sp.id)}">${icon("settings", 14)}${local ? T("Run setup again", "ตั้งค่าอีกครั้ง") : T("Set up on this device", "ตั้งค่าบนเครื่องนี้")}</button>
         ${local?.workspaceId ? `<button type="button" class="button" data-act="project-reveal" data-id="${esc(local.workspaceId)}">${icon("open", 14)}${T("Show folder", "เปิดโฟลเดอร์")}</button>` : ""}

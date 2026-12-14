@@ -22,7 +22,12 @@ const BRIEF_MAX: usize = 1200;
 const KEYS_MAX: usize = 24;
 const KEY_DESCRIPTION_MAX: usize = 200;
 const FOLDERS_MAX: usize = 12;
-pub(crate) const SETUP_FIELDS: [&str; 3] = ["pinnedBrief", "requiredKeys", "folders"];
+const REPOS_MAX: usize = 30;
+const REPO_URL_MAX: usize = 500;
+const REPO_BRANCH_MAX: usize = 128;
+pub(crate) const SETUP_FIELDS: [&str; 5] = ["pinnedBrief", "requiredKeys", "folders", "repos", "autoCheckpoint"];
+pub(crate) const REPOS_START_MARKER: &str = "<!-- century:repos -->";
+pub(crate) const REPOS_END_MARKER: &str = "<!-- /century:repos -->";
 
 fn key_ok(key: &str) -> bool {
     let mut chars = key.chars();
@@ -31,16 +36,191 @@ fn key_ok(key: &str) -> bool {
         && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
 }
 
-fn folder_ok(name: &str) -> bool {
+fn is_windows_reserved(stem: &str) -> bool {
     const RESERVED: [&str; 4] = ["con", "prn", "aux", "nul"];
-    let numbered = |p: &str| name.strip_prefix(p).is_some_and(|n| n.len() == 1 && matches!(n.as_bytes()[0], b'1'..=b'9'));
+    let lower = stem.to_ascii_lowercase();
+    let numbered = |p: &str| lower.strip_prefix(p).is_some_and(|n| n.len() == 1 && matches!(n.as_bytes()[0], b'1'..=b'9'));
+    RESERVED.contains(&lower.as_str()) || numbered("com") || numbered("lpt")
+}
+
+fn folder_ok(name: &str) -> bool {
     let mut chars = name.chars();
     name.len() <= 40
         && chars.next().is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
-        && !RESERVED.contains(&name)
-        && !numbered("com")
-        && !numbered("lpt")
+        && !is_windows_reserved(name)
+}
+
+pub(crate) fn repo_name_ok(name: &str) -> bool {
+    if name.is_empty() || name.len() > 64 || name == "." || name == ".." || name.ends_with('.') {
+        return false;
+    }
+    if !name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_' | '.')) {
+        return false;
+    }
+    let stem = name.split('.').next().unwrap_or(name);
+    !is_windows_reserved(stem)
+}
+
+fn host_ok(host: &str) -> bool {
+    !host.is_empty() && host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+}
+
+pub(crate) fn repo_url_error(url: &str) -> Option<&'static str> {
+    if url.is_empty() || url.len() > REPO_URL_MAX || url.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Some("Repo URL must be https://, git@host:path, or ssh:// with no spaces.");
+    }
+    if let Some(rest) = url.strip_prefix("https://") {
+        let Some(slash) = rest.find('/') else {
+            return Some("Repo URL needs a host and path, like https://github.com/org/repo.git.");
+        };
+        if slash == 0 || slash == rest.len() - 1 {
+            return Some("Repo URL needs a host and path, like https://github.com/org/repo.git.");
+        }
+        let authority = &rest[..slash];
+        if authority.contains('@') {
+            return Some("Repo URL must not contain a username or password.");
+        }
+        let host = authority.split(':').next().unwrap_or("");
+        if !host_ok(host) {
+            return Some("Repo URL has an invalid host.");
+        }
+        return None;
+    }
+    if let Some(rest) = url.strip_prefix("ssh://") {
+        let Some(slash) = rest.find('/') else {
+            return Some("Repo URL needs a host and path, like ssh://git@github.com/org/repo.git.");
+        };
+        if slash == 0 || slash == rest.len() - 1 {
+            return Some("Repo URL needs a host and path, like ssh://git@github.com/org/repo.git.");
+        }
+        let mut authority = &rest[..slash];
+        if let Some(at) = authority.find('@') {
+            let user = &authority[..at];
+            if user != "git" {
+                return Some("Repo URL must not contain a username or password.");
+            }
+            authority = &authority[at + 1..];
+        }
+        let host = authority.split(':').next().unwrap_or("");
+        if !host_ok(host) {
+            return Some("Repo URL has an invalid host.");
+        }
+        return None;
+    }
+    if let Some(rest) = url.strip_prefix("git@") {
+        let Some(colon) = rest.find(':') else {
+            return Some("SSH repo URL looks like git@github.com:org/repo.git.");
+        };
+        if colon == 0 || colon == rest.len() - 1 {
+            return Some("SSH repo URL looks like git@github.com:org/repo.git.");
+        }
+        let host = &rest[..colon];
+        let path = &rest[colon + 1..];
+        if !host_ok(host) || host.contains('/') || host.contains('@') || path.is_empty() || path.starts_with('/') {
+            return Some("SSH repo URL looks like git@github.com:org/repo.git.");
+        }
+        return None;
+    }
+    Some("Repo URL must start with https://, git@, or ssh://.")
+}
+
+pub(crate) fn git_branch_ok(branch: &str) -> bool {
+    if branch.is_empty() || branch.len() > REPO_BRANCH_MAX || branch.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return false;
+    }
+    if branch.starts_with(['/', '.', '-']) || branch.ends_with(['/', '.']) || branch.ends_with(".lock") {
+        return false;
+    }
+    if branch.contains("..") || branch.contains("@{") || branch.contains("//") {
+        return false;
+    }
+    if branch.chars().any(|c| matches!(c, '~' | '^' | ':' | '?' | '*' | '[' | '\\')) {
+        return false;
+    }
+    branch.split('/').all(|p| !p.is_empty() && !p.starts_with('.') && !p.ends_with(".lock"))
+}
+
+pub(crate) fn repos(v: &Value) -> Result<Value, String> {
+    let rows = v
+        .as_array()
+        .filter(|a| a.len() <= REPOS_MAX)
+        .ok_or_else(|| format!("Keep at most {REPOS_MAX} repositories."))?;
+    let mut out: Vec<Value> = Vec::new();
+    for row in rows {
+        if !row.is_object() {
+            return Err("Each repo has a name and a url.".into());
+        }
+        let name = row["name"].as_str().map(str::trim).unwrap_or_default();
+        if !repo_name_ok(name) {
+            return Err("Repo names use lowercase letters, digits, -, _ and . (1–64 chars, no Windows reserved names).".into());
+        }
+        if out.iter().any(|r| r["name"] == name) {
+            return Err(format!("{name} is in the repo list twice."));
+        }
+        let url = row["url"].as_str().map(str::trim).unwrap_or_default();
+        if let Some(err) = repo_url_error(url) {
+            return Err(err.into());
+        }
+        let mut entry = Map::new();
+        entry.insert("name".into(), json!(name));
+        entry.insert("url".into(), json!(url));
+        if let Some(raw_branch) = row.get("branch").filter(|b| !b.is_null()) {
+            let b = raw_branch.as_str().ok_or("Repo branch must be text.")?.trim();
+            if !b.is_empty() {
+                if !git_branch_ok(b) {
+                    return Err(format!("Invalid git branch name: {b}."));
+                }
+                entry.insert("branch".into(), json!(b));
+            }
+        }
+        out.push(Value::Object(entry));
+    }
+    Ok(Value::Array(out))
+}
+
+pub(crate) fn auto_checkpoint(v: &Value) -> Result<Value, String> {
+    v.as_bool()
+        .map(|b| json!(b))
+        .ok_or_else(|| "autoCheckpoint must be true or false.".to_owned())
+}
+
+/// Renders the `<!-- century:repos --> ... <!-- /century:repos -->` block in `docs/SETUP.md`,
+/// leaving every other line of the file untouched.
+pub(crate) fn update_setup_md_repos(existing: &str, repos_list: &[Value]) -> String {
+    let mut lines = Vec::new();
+    lines.push(REPOS_START_MARKER.to_owned());
+    lines.push("## Repositories".to_owned());
+    if repos_list.is_empty() {
+        lines.push("_No repositories configured yet._".to_owned());
+    } else {
+        for r in repos_list {
+            let name = r["name"].as_str().unwrap_or("");
+            let url = r["url"].as_str().unwrap_or("");
+            let branch = r["branch"].as_str().unwrap_or("");
+            if branch.is_empty() {
+                lines.push(format!("- `{name}` — {url}"));
+            } else {
+                lines.push(format!("- `{name}` — {url} (branch `{branch}`)"));
+            }
+        }
+    }
+    lines.push(REPOS_END_MARKER.to_owned());
+    let block = lines.join("\n");
+
+    let norm = existing.replace("\r\n", "\n").replace('\r', "\n");
+    if let (Some(start), Some(end_rel)) = (norm.find(REPOS_START_MARKER), norm.find(REPOS_END_MARKER)) {
+        if end_rel >= start {
+            let end = end_rel + REPOS_END_MARKER.len();
+            return format!("{}{}{}", &norm[..start], block, &norm[end..]);
+        }
+    }
+    let trimmed = norm.trim_end_matches('\n');
+    if trimmed.is_empty() {
+        format!("{block}\n")
+    } else {
+        format!("{trimmed}\n\n{block}\n")
+    }
 }
 
 pub(crate) fn brief(v: &Value) -> Result<Value, String> {
@@ -99,7 +279,10 @@ pub(crate) fn add_fields(p: &Value, body: &mut Map<String, Value>) -> Result<(),
         let checked = match key {
             "pinnedBrief" => brief(v)?,
             "requiredKeys" => required_keys(v)?,
-            _ => folders(v)?,
+            "folders" => folders(v)?,
+            "repos" => repos(v)?,
+            "autoCheckpoint" => auto_checkpoint(v)?,
+            _ => continue,
         };
         body.insert(key.to_owned(), checked);
     }
@@ -179,5 +362,90 @@ mod tests {
         assert_eq!(brief_channel(&["dev", "general"]), Some("general"));
         assert_eq!(brief_channel(&["onboarding", "news"]), Some("onboarding"));
         assert_eq!(brief_channel(&[]), None);
+    }
+
+    #[test]
+    fn repos_validation_rejects_credentials_and_reserved_names() {
+        let ok = body(json!({"repos": [
+            {"name": "loom-pitch", "url": "https://github.com/org/loom-pitch.git", "branch": "main"},
+            {"name": "api_v2.0", "url": "git@github.com:org/api.git"},
+            {"name": "web", "url": "ssh://git@github.com/org/web.git", "branch": "release/v1"},
+            {"name": "plain-ssh", "url": "ssh://github.com/org/plain.git", "branch": ""}
+        ]}))
+        .unwrap();
+        assert_eq!(
+            ok["repos"],
+            json!([
+                {"name": "loom-pitch", "url": "https://github.com/org/loom-pitch.git", "branch": "main"},
+                {"name": "api_v2.0", "url": "git@github.com:org/api.git"},
+                {"name": "web", "url": "ssh://git@github.com/org/web.git", "branch": "release/v1"},
+                {"name": "plain-ssh", "url": "ssh://github.com/org/plain.git"}
+            ])
+        );
+        assert_eq!(body(json!({"repos": []})).unwrap(), json!({"repos": []}));
+        for bad_name in ["", ".", "..", "Upper", "a/b", "a b", "con", "nul", "prn.txt", "com1", "lpt9", "trail.", &"x".repeat(65)] {
+            assert!(
+                body(json!({"repos": [{"name": bad_name, "url": "https://github.com/org/r.git"}]})).is_err(),
+                "bad name: {bad_name}"
+            );
+        }
+        assert!(body(json!({"repos": [{"name": "com10", "url": "https://github.com/org/r.git"}]})).is_ok());
+        assert!(body(json!({"repos": [
+            {"name": "a", "url": "https://github.com/o/a.git"},
+            {"name": "a", "url": "https://github.com/o/b.git"}
+        ]}))
+        .unwrap_err()
+        .contains("twice"));
+
+        for bad_url in [
+            "",
+            "https://github.com",
+            "https://github.com/",
+            "http://github.com/org/r.git",
+            "file:///tmp/repo.git",
+            "/local/path",
+            "https://user:ghp_secret@github.com/org/r.git",
+            "https://token@github.com/org/r.git",
+            "ssh://user:pass@github.com/org/r.git",
+            "ssh://alice@github.com/org/r.git",
+            "git@github.com:",
+            "https://github.com/org/r.git extra",
+        ] {
+            assert!(
+                body(json!({"repos": [{"name": "r", "url": bad_url}]})).is_err(),
+                "bad url: {bad_url}"
+            );
+        }
+
+        for bad_branch in ["-flag", "a..b", "a@{b}", "a//b", "a~1", "a^b", "a:b", "/lead", "trail/", "a.lock", "a b"] {
+            assert!(
+                body(json!({"repos": [{"name": "r", "url": "https://github.com/o/r.git", "branch": bad_branch}]})).is_err(),
+                "bad branch: {bad_branch}"
+            );
+        }
+
+        let many: Vec<Value> = (0..31)
+            .map(|i| json!({"name": format!("r{i}"), "url": format!("https://github.com/o/r{i}.git")}))
+            .collect();
+        assert!(body(json!({"repos": many})).unwrap_err().contains("30"));
+        assert_eq!(body(json!({"autoCheckpoint": false})).unwrap(), json!({"autoCheckpoint": false}));
+        assert!(body(json!({"autoCheckpoint": "yes"})).is_err());
+    }
+
+    #[test]
+    fn setup_md_repos_block_replaces_only_between_markers() {
+        let orig = "# Setup\n\nKeep me.\n\n<!-- century:repos -->\nold\n<!-- /century:repos -->\n\nFooter stays.\n";
+        let updated = update_setup_md_repos(
+            orig,
+            &[json!({"name": "loom-pitch", "url": "https://github.com/org/loom-pitch.git", "branch": "main"})],
+        );
+        assert!(updated.contains("Keep me."));
+        assert!(updated.contains("Footer stays."));
+        assert!(!updated.contains("\nold\n"));
+        assert!(updated.contains("`loom-pitch` — https://github.com/org/loom-pitch.git (branch `main`)"));
+
+        let appended = update_setup_md_repos("# Setup\n\nIntro.\n", &[]);
+        assert!(appended.starts_with("# Setup\n\nIntro.\n\n<!-- century:repos -->"));
+        assert!(appended.contains("No repositories configured yet."));
     }
 }

@@ -1067,12 +1067,13 @@ async function runSetupCheck(d) {
 }
 async function openSpaceOnboardDialog(spaceId) {
   if (!spaceId) return;
-  const [detail, defaults, toolsRes, templates] = await Promise.all([
+  const [detail, defaults, toolsRes, templates, repoStatus] = await Promise.all([
     invoke("desktop.spaceDetail", { spaceId }),
     invoke("desktop.spaceDefaults"),
     invoke("desktop.spaceCheckTools"),
     // Editable setup step 4: role and persona templates (Agent profiles).
     invoke("agent.templates.list", {}).catch(() => []),
+    invoke("desktop.spaceReposStatus", { spaceId }).catch(() => null),
   ]);
   const sp = detail?.space || {};
   const chatChannels = (detail?.channels || []).filter((c) => c.kind === "chat");
@@ -1084,6 +1085,7 @@ async function openSpaceOnboardDialog(spaceId) {
     spaceId,
     step: 1,
     detail,
+    repoStatus,
     platform: defaults?.platform || "macos",
     defaultBase: defaults?.defaultBase || "./workspaces",
     pathMode: "default",
@@ -1813,6 +1815,14 @@ async function act(button) {
     $("page").scrollTop = 0;
     // Settings lists the saved keys too (the routing assistant picks one).
     spaceAdmin.loadSecrets(spaceId);
+    if (state.spaceSection === "settings") {
+      invoke("desktop.spaceReposStatus", { spaceId }).then((res) => {
+        if (state.spaceSetup?.spaceId === spaceId) {
+          state.spaceSetup.repoStatus = res;
+          paint();
+        }
+      }).catch(() => {});
+    }
     const then = button.dataset.then;
     if (then === "leave" || then === "delete") {
       document.querySelector(`#page [data-act="sa-${then}"]:not([disabled])`)?.click();
@@ -2043,6 +2053,83 @@ async function act(button) {
     if (id) {
       loadWorktreeStatus(id, { force: true });
       paint();
+    }
+    return;
+  }
+  if (action === "toggle-session-checkpoint") {
+    const x = state.data.sessions.find((y) => y.id === id);
+    if (!x) return;
+    const next = x.autoCheckpoint === false;
+    await invoke("session.checkpoint.set", { sessionId: id, enabled: next });
+    await refresh();
+    const th = state.settings?.language === "th";
+    announce(next ? (th ? "เปิดบันทึกขึ้น git อัตโนมัติแล้ว" : "Auto checkpoint turned on for this session.") : (th ? "ปิดบันทึกขึ้น git อัตโนมัติแล้ว" : "Auto checkpoint turned off for this session."));
+    return;
+  }
+  if (action === "checkpoint-continue") {
+    const th = state.settings?.language === "th";
+    let card;
+    try { card = JSON.parse(button.dataset.card || "{}"); } catch { return; }
+    const taskId = button.dataset.task || state.taskId;
+    const spaceId = state.activeSpaceId;
+    if (!spaceId || !taskId) return;
+    let res = await invoke("desktop.checkpointContinue", { spaceId, taskId, card });
+    if (res?.needsClone) {
+      const repoLabel = res.repo || card.repo || "repo";
+      const ok = window.confirm(th
+        ? `ยังไม่ได้โคลน ${repoLabel} บนเครื่องนี้ โคลนตอนนี้เลยไหม?`
+        : `${repoLabel} is not cloned on this device yet. Clone it now?`);
+      if (!ok) return;
+      const cloned = await invoke("desktop.spaceRepoClone", { spaceId, name: repoLabel });
+      if (!cloned?.ok) {
+        const msg = cloned?.error || cloned?.results?.[0]?.error || (th ? "โคลนไม่สำเร็จ" : "Clone failed.");
+        announce(msg, true);
+        return;
+      }
+      res = await invoke("desktop.checkpointContinue", { spaceId, taskId, card });
+    }
+    if (res?.ok) {
+      await refresh();
+      await loadThread(taskId);
+      paint();
+      announce(th
+        ? `เริ่มทำต่อบน branch ${res.branch || ""}`
+        : `Continuing on new branch ${res.branch || ""}`);
+    }
+    return;
+  }
+  if (action === "checkpoint-diff") {
+    let card;
+    try { card = JSON.parse(button.dataset.card || "{}"); } catch { return; }
+    const d = {
+      type: "read-message",
+      id: "cp-diff-" + (card.commit || card.branch || Date.now()),
+      format: "source",
+      kind: "Checkpoint diff",
+      title: `Diff · ${card.branch || card.commit || ""}`,
+      context: [card.repo, card.device],
+      createdAt: Date.now(),
+      fullBody: null,
+    };
+    openDialog(d);
+    try {
+      const res = await invoke("desktop.checkpointDiff", {
+        spaceId: state.activeSpaceId,
+        repo: card.repo,
+        remote: card.remote,
+        branch: card.branch,
+        commit: card.commit,
+      });
+      if (state.dialog === d) {
+        d.title = res?.title || d.title;
+        d.fullBody = res?.body || "No diff output.";
+        paintDialog();
+      }
+    } catch (err) {
+      if (state.dialog === d) {
+        d.fullBody = "Could not load diff: " + String(err?.message || err);
+        paintDialog();
+      }
     }
     return;
   }

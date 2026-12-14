@@ -34,6 +34,7 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
             crate::space_admin::dispatch(team, op, p)
         }
         "desktop.spaceSetupApply" | "desktop.spaceSetupReject" => crate::setup_propose::dispatch(team, op, p),
+        "desktop.spaceReposStatus" | "desktop.spaceRepoClone" => crate::space_repos::dispatch(team, op, p),
         "desktop.spaceHeartbeat" => heartbeat(team, p),
         // W3 perf: the window's state and Spaces shown (sets the sync cadence), and the
         // local "what changed" numbers the UI compares before reading anything from the relay.

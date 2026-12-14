@@ -322,7 +322,12 @@ fn choose_section(windows: bool) -> String {
          The answer is JSON: `{{\"status\": \"answered\", \"answers\": [{{\"header\", \"question\", \"answer\", \"selected\", \"other\"}}]}}`. \
          Without `--wait` it arrives in your inbox as a message addressed to you, with the same JSON in a ```century-answers block. \
          If the owner chose with Claude Code's own question dialog instead, that works too.\n\n\
-         When you need to change this Space's setup for everyone (SETUP.md, AGENTS.md, channels, the pinned brief, required key names, starter folders), do not edit those files only on this device. Use `century-board setup show` to read the current setup, then `century-board setup propose --json JSON` (or `--stdin`). The owner gets a diff card and a Needs you item; nothing is written until they press Apply for everyone. An invalid proposal is an error, never a card. `--wait` prints the result (or it arrives in your inbox as a ```century-setup block).\n"
+         When you need to change this Space's setup for everyone (SETUP.md, AGENTS.md, channels, the pinned brief, required key names, starter folders, repos), do not edit those files only on this device. Use `century-board setup show` to read the current setup, then `century-board setup propose --json JSON` (or `--stdin`). The owner gets a diff card and a Needs you item; nothing is written until they press Apply for everyone. An invalid proposal is an error, never a card. `--wait` prints the result (or it arrives in your inbox as a ```century-setup block).\n\n\
+         ### Work Inside `repos/` and Git Checkpoints\n\
+         - Work only inside `./<space>-ws/repos/<name>` (or your session worktree). Never create project files outside the Space workspace.\n\
+         - Starting a new project? Ask the owner with `century-board setup propose` to add a repo, or ask for a git remote.\n\
+         - Keep large build output and dependencies (`node_modules`, `dist`, `target`, renders) in `.gitignore`.\n\
+         - Century saves your worktree branch to git when your turn ends. Say in chat what you changed and on which branch.\n"
     )
 }
 

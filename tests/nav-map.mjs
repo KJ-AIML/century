@@ -55,6 +55,7 @@ export const STARTS = [
   { name: "space-tools-then-place", opts: space("c-res"), steps: [click('#space-rail [data-act="space-tools"]'), wait("#page .sx-tools"), click('.server-pill[data-id="sp1"]'), wait("#space-rail .sb-row")], regions: ["#space-rail"] },
   { name: "space-settings", opts: space("c-board"), steps: [click('#space-rail .sb-head-actions [data-act="space-settings"]'), wait("#page .sx-settings")], regions: ["#page"] },
   { name: "space-setup", opts: { ...space("c-board"), setup: true }, steps: [click('#space-rail .sb-head-actions [data-act="space-settings"]'), wait("#page #sa-setup")], regions: ["#page .sa-setup"] },
+  { name: "space-repos", opts: { ...space("c-board"), setup: true, repos: true }, steps: [click('#space-rail .sb-head-actions [data-act="space-settings"]'), wait("#page #se-h-repos")], regions: ["#page .sa-setup", "#page #sa-device"] },
   { name: "space-needs", opts: space("c-board"), steps: [click('#space-rail [data-act="space-needs"]'), wait('body[data-screen="inbox"]')], regions: ["#space-rail", "#page"] },
   { name: "space-general", opts: space("c-general"), steps: [wait("#sheet[open] .conv-head")], regions: ["#sheet .conv-head", "#sheet .conv-roster", "#thread"] },
   { name: "space-menu", opts: space("c-board"), steps: [click("#space-rail .sb-menu > summary"), wait("#space-rail .sb-menu[open]")], regions: ["#space-rail .sb-menu-list"] },

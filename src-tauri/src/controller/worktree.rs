@@ -5,9 +5,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 const DIFF_BYTE_LIMIT: usize = 256 * 1024;
+pub(crate) const CHECKPOINT_MAX_FILE_BYTES: u64 = 20 * 1024 * 1024; // 20 MB
 
 /// Lowercase letters, digits and single dashes; never empty.
-pub(super) fn slug(name: &str) -> String {
+pub(crate) fn slug(name: &str) -> String {
     let mut out = String::new();
     for ch in name.chars().flat_map(char::to_lowercase) {
         if ch.is_ascii_alphanumeric() {
@@ -32,22 +33,35 @@ pub(super) fn plan(repo: &Path, label: &str) -> Result<(PathBuf, String), String
     Ok((path, format!("century/{label}")))
 }
 
-fn git_raw(repo: &Path, args: &[&str]) -> Result<Output, String> {
+/// Single hidden-window git runner shared across worktrees, repo cloning, and auto checkpoints.
+pub(crate) fn git_command(cwd: Option<&Path>, args: &[&str], non_interactive: bool) -> Result<Output, String> {
     let mut command = Command::new("git");
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console flash from the GUI app
     }
+    if non_interactive {
+        command.env("GIT_TERMINAL_PROMPT", "0");
+    }
+    if let Some(dir) = cwd {
+        command.arg("-C").arg(dir);
+    }
     command
-        .arg("-C")
-        .arg(repo)
         .args(args)
         .output()
-        .map_err(|e| format!("Git is needed for a session worktree: {e}"))
+        .map_err(|e| format!("Git is needed for this operation: {e}"))
 }
 
-fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
+pub(crate) fn git_available() -> bool {
+    git_command(None, &["--version"], true).is_ok_and(|o| o.status.success())
+}
+
+pub(crate) fn git_raw(repo: &Path, args: &[&str]) -> Result<Output, String> {
+    git_command(Some(repo), args, false)
+}
+
+pub(crate) fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
     let output = git_raw(repo, args)?;
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
@@ -57,6 +71,18 @@ fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
             args.first().copied().unwrap_or(""),
             String::from_utf8_lossy(&output.stderr).trim()
         ))
+    }
+}
+
+pub(crate) fn git_non_interactive(repo: &Path, args: &[&str]) -> Result<String, String> {
+    let output = git_command(Some(repo), args, true)?;
+    if output.status.success() {
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        let msg = if !stderr.is_empty() { stderr } else { stdout };
+        Err(format!("git {} failed: {msg}", args.first().copied().unwrap_or("")))
     }
 }
 
@@ -103,19 +129,241 @@ fn porcelain_lines(dir: &Path, include_untracked: bool) -> Vec<String> {
 }
 
 /// Create a new branch from the project's current HEAD in its own worktree.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn create(repo: &Path, label: &str) -> Result<(PathBuf, String), String> {
+    create_from(repo, label, "HEAD")
+}
+
+/// Create a new branch from `start_point` (e.g. `HEAD` or `origin/century/foo`) in its own worktree.
+pub(crate) fn create_from(repo: &Path, label: &str, start_point: &str) -> Result<(PathBuf, String), String> {
     if git(repo, &["rev-parse", "--is-inside-work-tree"]).as_deref() != Ok("true") {
         return Err("A session worktree needs the project folder to be a git repository.".into());
     }
-    git(repo, &["rev-parse", "--verify", "HEAD"])
-        .map_err(|_| "Make a first commit before giving sessions their own worktrees.".to_string())?;
+    git(repo, &["rev-parse", "--verify", start_point]).map_err(|_| {
+        if start_point == "HEAD" {
+            "Make a first commit before giving sessions their own worktrees.".to_string()
+        } else {
+            format!("Git ref {start_point} was not found in this repository.")
+        }
+    })?;
     let (path, branch) = plan(repo, label)?;
     if path.exists() {
         return Err(format!("{} already exists.", path.display()));
     }
     let target = path.to_string_lossy().into_owned();
-    git(repo, &["worktree", "add", "-b", &branch, &target, "HEAD"])?;
+    git(repo, &["worktree", "add", "-b", &branch, &target, start_point])?;
     Ok((path, branch))
+}
+
+/// Returns the `origin` remote URL of a repository, if configured.
+pub(crate) fn remote_url(repo: &Path) -> Option<String> {
+    git_readonly(repo, &["config", "--get", "remote.origin.url"])
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            git_readonly(repo, &["remote", "get-url", "origin"])
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+        })
+}
+
+/// Normalizes a git remote URL so `https://`, `ssh://`, `git@host:path`, and trailing `.git`/`/` match.
+pub(crate) fn normalize_git_url(raw: &str) -> String {
+    let s = raw.trim().trim_end_matches('/');
+    let stripped = s.strip_suffix(".git").unwrap_or(s);
+    if let Some(rest) = stripped
+        .strip_prefix("https://")
+        .or_else(|| stripped.strip_prefix("http://"))
+        .or_else(|| stripped.strip_prefix("ssh://"))
+    {
+        let without_user = match rest.find('/') {
+            Some(slash) => {
+                let auth = &rest[..slash];
+                let path = &rest[slash + 1..];
+                let host = auth.rsplit('@').next().unwrap_or(auth);
+                format!("{}/{}", host.to_ascii_lowercase(), path.trim_end_matches('/'))
+            }
+            None => rest.rsplit('@').next().unwrap_or(rest).to_ascii_lowercase(),
+        };
+        return without_user;
+    }
+    if let Some(rest) = stripped.strip_prefix("git@") {
+        if let Some(colon) = rest.find(':') {
+            let host = rest[..colon].to_ascii_lowercase();
+            let path = rest[colon + 1..].trim_start_matches('/').trim_end_matches('/');
+            return format!("{host}/{path}");
+        }
+    }
+    stripped.replace('\\', "/").to_ascii_lowercase()
+}
+
+/// Clones `url` into `target` (which must not already exist), non-interactively.
+pub(crate) fn clone_repo(url: &str, branch: Option<&str>, target: &Path) -> Result<(), String> {
+    if target.exists() {
+        return Err(format!("Folder {} already exists.", target.display()));
+    }
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("Could not create repos folder: {e}"))?;
+    }
+    let target_str = target.to_string_lossy().into_owned();
+    let mut args: Vec<&str> = vec!["clone"];
+    if let Some(b) = branch.filter(|s| !s.trim().is_empty()) {
+        args.push("--branch");
+        args.push(b);
+    }
+    args.push("--");
+    args.push(url);
+    args.push(&target_str);
+    let output = git_command(None, &args, true)?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        Err(if stderr.is_empty() { "git clone failed.".into() } else { stderr })
+    }
+}
+
+/// Fetches a single branch from `origin` non-interactively.
+pub(crate) fn fetch_branch(repo: &Path, branch: &str) -> Result<(), String> {
+    if branch.is_empty() || branch.starts_with('-') {
+        return Err("Invalid branch name.".into());
+    }
+    git_non_interactive(repo, &["fetch", "origin", branch]).map(|_| ())
+}
+
+fn is_protected_branch(branch: &str, base: &str) -> bool {
+    let b = branch.trim();
+    b.is_empty() || b == "main" || b == "master" || (!base.is_empty() && b == base)
+}
+
+/// Auto-checkpoint a session's isolated worktree:
+/// 1. Never runs on the base/default branch, `main`, or `master`.
+/// 2. Stops immediately if `git status --porcelain` is empty.
+/// 3. `git add -A`, then unstages any single file larger than 20 MB (`skippedLarge`).
+/// 4. Commits `Checkpoint: <agent> on <device>` + short changed file list.
+/// 5. `git push -u origin <branch>` (never force, `GIT_TERMINAL_PROMPT=0`). Keeps local commit on push error.
+pub(crate) fn checkpoint(
+    repo: &Path,
+    tree: &Path,
+    branch: &str,
+    agent_name: &str,
+    device_name: &str,
+) -> Result<Value, String> {
+    if !tree.is_dir() {
+        return Err("This session's worktree folder no longer exists on disk.".into());
+    }
+    let base = base_branch(repo).unwrap_or_default();
+    let current_branch = git_readonly(tree, &["symbolic-ref", "--short", "HEAD"]).unwrap_or_default();
+    if current_branch.is_empty() || current_branch != branch || is_protected_branch(&current_branch, &base) {
+        return Err("Auto checkpoint only runs on a session's own worktree branch, never on the base branch.".into());
+    }
+    let dirty = porcelain_lines(tree, true);
+    if dirty.is_empty() {
+        return Ok(json!({ "changed": false }));
+    }
+
+    git(tree, &["add", "-A"])?;
+
+    // Unstage any single file larger than 20 MB.
+    let staged_out = git_raw(tree, &["diff", "--cached", "--name-only", "-z"])?;
+    let mut staged_files: Vec<String> = Vec::new();
+    let mut skipped_large: Vec<String> = Vec::new();
+    if staged_out.status.success() {
+        for raw_path in staged_out.stdout.split(|&b| b == 0) {
+            if raw_path.is_empty() {
+                continue;
+            }
+            let rel = String::from_utf8_lossy(raw_path).into_owned();
+            let full = tree.join(&rel);
+            let too_big = std::fs::metadata(&full)
+                .map(|m| m.is_file() && m.len() > CHECKPOINT_MAX_FILE_BYTES)
+                .unwrap_or(false);
+            if too_big {
+                let _ = git(tree, &["reset", "-q", "HEAD", "--", &rel]);
+                skipped_large.push(rel);
+            } else {
+                staged_files.push(rel);
+            }
+        }
+    }
+
+    if staged_files.is_empty() {
+        return Ok(json!({
+            "changed": false,
+            "skippedLarge": skipped_large,
+        }));
+    }
+
+    let summary_files: Vec<String> = staged_files.iter().take(20).cloned().collect();
+    let mut body_lines = summary_files.iter().map(|f| format!("- {f}")).collect::<Vec<_>>();
+    if staged_files.len() > 20 {
+        body_lines.push(format!("- ...and {} more", staged_files.len() - 20));
+    }
+    let subject = format!("Checkpoint: {} on {}", agent_name.trim(), device_name.trim());
+    let full_msg = format!("{subject}\n\n{}", body_lines.join("\n"));
+
+    if let Err(err) = git(tree, &["commit", "-m", &full_msg]) {
+        if err.to_ascii_lowercase().contains("please tell me who you are")
+            || err.to_ascii_lowercase().contains("author identity unknown")
+        {
+            return Err(
+                "Git author identity is not configured. Run `git config user.name` and `git config user.email`, then retry."
+                    .into(),
+            );
+        }
+        return Err(err);
+    }
+
+    let sha = git_readonly(tree, &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
+    let repo_name = repo
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("repo")
+        .to_owned();
+    let origin = remote_url(tree).or_else(|| remote_url(repo));
+
+    let (pushed, push_error) = match origin.as_deref() {
+        None => (false, "No origin remote configured.".to_owned()),
+        Some(_) => {
+            // Double-check branch guard before pushing (never force, never protected branch).
+            if is_protected_branch(branch, &base) {
+                (false, "Refused to push to the base branch.".to_owned())
+            } else {
+                match git_non_interactive(tree, &["push", "-u", "origin", branch]) {
+                    Ok(_) => (true, String::new()),
+                    Err(e) => (false, e),
+                }
+            }
+        }
+    };
+
+    Ok(json!({
+        "changed": true,
+        "repo": repo_name,
+        "remote": origin.unwrap_or_default(),
+        "branch": branch,
+        "commit": sha,
+        "fileCount": staged_files.len(),
+        "files": summary_files,
+        "skippedLarge": skipped_large,
+        "pushed": pushed,
+        "pushError": push_error,
+    }))
+}
+
+/// Bounded diff for a checkpoint commit or remote branch (for "View diff" on a checkpoint card).
+pub(crate) fn commit_diff(repo: &Path, commit_or_ref: &str) -> Result<Value, String> {
+    if commit_or_ref.is_empty() || commit_or_ref.starts_with('-') {
+        return Err("Invalid git ref.".into());
+    }
+    let show = git_readonly(repo, &["show", "--stat", "--patch", commit_or_ref])?;
+    let (body, truncated) = clamp_utf8(show, DIFF_BYTE_LIMIT);
+    Ok(json!({
+        "title": format!("Checkpoint · {commit_or_ref}"),
+        "ref": commit_or_ref,
+        "body": body,
+        "truncated": truncated,
+    }))
 }
 
 /// Best-effort rollback when session creation fails after creating a worktree.

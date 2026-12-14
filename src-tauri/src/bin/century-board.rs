@@ -477,6 +477,10 @@ fn read_inbox(store: &Store, args: &[String], wait: bool) -> Result<Value, Strin
     // (its terminal spinner made it look busy). Best effort: a board without the op still waits.
     if wait {
         let _ = store.apply("session.listen", json!({"sessionId": request["sessionId"], "seconds": timeout.as_secs(), "after": request["after"]}));
+        // Auto checkpoint when an agent finishes its turn and returns to waiting (debounced 2 min).
+        if let Some(sid) = request["sessionId"].as_str() {
+            let _ = century_app::checkpoint::run_from_cli(&store, sid);
+        }
     }
     let started = Instant::now();
     let out = loop {

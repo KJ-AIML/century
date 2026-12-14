@@ -1,6 +1,7 @@
 mod agent_env;
 mod agent_launch;
 pub mod attachments;
+pub mod checkpoint;
 pub mod context_care;
 mod controller;
 mod native_console;
@@ -10,6 +11,7 @@ mod space_admin;
 mod space_channel_admin;
 mod space_members;
 pub mod setup_propose;
+mod space_repos;
 mod space_setup;
 mod spaces;
 mod space_sync;
@@ -80,6 +82,15 @@ fn route(team: &Arc<team::Team>, core: &Controller, op: &str, payload: Value) ->
         "file.located" => return attachments::located(team, &payload),
         "file.openLocated" => return attachments::open_located(team, &payload, true),
         "file.previewLocated" => return attachments::preview_located(team, &payload),
+        // Auto checkpoint & Continue here (checkpoint.rs).
+        "desktop.checkpointContinue" => return checkpoint::continue_here(team, core, &payload),
+        "desktop.checkpointDiff" => return checkpoint::diff_card(team, &payload),
+        "worktree.checkpoint" => {
+            let sid = payload["sessionId"].as_str().ok_or("Missing sessionId.")?;
+            let force = payload["force"].as_bool().unwrap_or(false);
+            let task_id = payload["taskId"].as_str();
+            return checkpoint::run_for_session(team.store(), Some(team), sid, force, task_id);
+        }
         _ => {}
     }
     if op.starts_with("desktop.space") {

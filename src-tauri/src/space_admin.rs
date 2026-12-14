@@ -95,6 +95,29 @@ pub(crate) fn update(cx: &Ctx, p: &Value) -> Result<Value, String> {
         let name = res["space"]["name"].as_str().unwrap_or(sent);
         let _ = cx.store.team("space-local-rename", &json!({"spaceId": space, "name": name}));
     }
+    if let Some(repos_list) = body.get("repos").and_then(Value::as_array) {
+        // Also write the repo list into the generated block of docs/SETUP.md (leave the rest untouched).
+        if let Ok(detail) = (cx.relay)("GET", &format!("/v1/spaces/{space}"), None) {
+            if let Some(setup_file) = detail["files"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|f| f["relPath"].as_str() == Some("docs/SETUP.md"))
+            {
+                let existing = setup_file["content"].as_str().unwrap_or("");
+                let next = crate::space_setup::update_setup_md_repos(existing, repos_list);
+                if next != existing {
+                    let device = cx.store.team("space-device-info", &json!({})).unwrap_or_default();
+                    let by = device["deviceName"].as_str().unwrap_or("Century");
+                    let _ = (cx.relay)(
+                        "PUT",
+                        &format!("/v1/spaces/{space}/files"),
+                        Some(&json!({"relPath": "docs/SETUP.md", "content": next, "updatedBy": by})),
+                    );
+                }
+            }
+        }
+    }
     Ok(res)
 }
 
