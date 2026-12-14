@@ -13,6 +13,7 @@ use windows::Shell;
 #[cfg(unix)]
 mod unix;
 pub(crate) mod menu;
+mod reply;
 mod screen;
 #[cfg(unix)]
 use unix::Shell;
@@ -284,10 +285,35 @@ struct Output {
     last_visible_end: u64,
     last_read_end: u64,
     tail_plain: String,
+    /// Answer terminal queries when no viewer is attached (reply.rs; not on Windows, where
+    /// ConPTY answers them).
+    respond: bool,
+    scanner: reply::Scanner,
+    /// The last `terminal.read`: the window shows this terminal (reply.rs `VIEWER_WINDOW`).
+    last_read_at: Option<Instant>,
 }
 
 impl Output {
-    fn append(&mut self, data: &[u8]) {
+    /// New output from the program. Returns the answers to type back into it: the terminal
+    /// queries in `data` when no viewer is attached (reply.rs). Answered queries are not stored.
+    fn append(&mut self, data: &[u8]) -> Vec<u8> {
+        if !self.respond {
+            self.store(data);
+            return Vec::new();
+        }
+        let viewer = self.last_read_at.is_some_and(|t| t.elapsed() < reply::VIEWER_WINDOW);
+        let mut answers = Vec::new();
+        for piece in self.scanner.split(data) {
+            match piece {
+                reply::Piece::Output(bytes) => self.store(&bytes),
+                reply::Piece::Query(_, raw) if viewer => self.store(&raw),
+                reply::Piece::Query(query, _) => answers.extend(query.answer(self.screen.cursor())),
+            }
+        }
+        answers
+    }
+
+    fn store(&mut self, data: &[u8]) {
         self.screen.feed(data);
         self.end += data.len() as u64;
         if data.len() >= OUTPUT_HISTORY {
@@ -323,6 +349,7 @@ impl Output {
         let chunk: Vec<_> = self.bytes.range(offset..offset + count).copied().collect();
         let next = start + (offset + count) as u64;
         self.last_read_end = self.last_read_end.max(next);
+        self.last_read_at = Some(Instant::now());
         Ok(json!({
             "data":STANDARD.encode(chunk), "next":next, "truncated":after < start,
             "exited":self.eof && next == self.end
@@ -542,6 +569,7 @@ impl Terminals {
         };
         let mut fresh = Output::default();
         fresh.screen = screen::Screen::new(size.cols.max(1) as usize, size.rows.max(1) as usize);
+        fresh.respond = cfg!(unix);
         let output = Arc::new(Mutex::new(fresh));
         let shell = Shell::start(cwd, db, program, size, output.clone())?;
         let id = Uuid::new_v4().to_string();

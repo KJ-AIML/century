@@ -341,6 +341,9 @@ function requestViews() {
     r("request-card-answered", [...chat, { click: '#thread .rq[data-request="p1"] [data-choice="always"]' }, { wait: '#thread .rq[data-request="p1"][data-state="answered"]' }], { widths: [1360] }),
     { name: "request-needs-you", kind: "local", rich: true, prompts: true, view: { view: "desk", workspaceId: "ws1" }, steps: needs, ...two },
     { name: "request-needs-you-th", kind: "local", rich: true, prompts: true, lang: "th", view: { view: "desk", workspaceId: "ws1" }, steps: needs, widths: [1360] },
+    // A first-run trust prompt in Needs you (Codex asks to trust this folder), EN and TH.
+    { name: "request-trust-needs-you", kind: "local", rich: true, trust: true, view: { view: "desk", workspaceId: "ws1" }, steps: needs, ...two },
+    { name: "request-trust-needs-you-th", kind: "local", rich: true, trust: true, lang: "th", view: { view: "desk", workspaceId: "ws1" }, steps: needs, widths: [1360] },
     // Agents ask (century-board ask): Molt's card with three questions (rows, Recommended, Other,
     // Use recommended, Submit), picking answers, the answered summary; Jackal's plain-text
     // list with quick-reply chips (KJ's real example). EN and TH.

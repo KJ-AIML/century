@@ -522,3 +522,23 @@ mod pty {
         assert_eq!(changes.load(Ordering::Relaxed), before);
     }
 }
+
+#[test]
+fn answers_terminal_queries_only_while_no_viewer_reads_the_terminal() {
+    let mut output = Output { respond: true, ..Output::default() };
+    // Nobody watching: the queries are answered (CPR at the cursor) and not stored.
+    let answers = output.append(b"ab\x1b[6n\x1b[c\x1b]11;?\x07cd");
+    assert_eq!(answers, b"\x1b[1;3R\x1b[?1;2c\x1b]11;rgb:0f0f/0f0f/1010\x07");
+    assert_eq!(STANDARD.decode(output.read(0).unwrap()["data"].as_str().unwrap()).unwrap(), b"abcd");
+    // The window just read it: xterm.js answers, so the query stays in the output for it.
+    let end = output.end;
+    assert!(output.append(b"\x1b[6n").is_empty());
+    assert_eq!(STANDARD.decode(output.read(end).unwrap()["data"].as_str().unwrap()).unwrap(), b"\x1b[6n");
+    // The window stopped reading a while ago: answered here again.
+    output.last_read_at = Some(Instant::now() - reply::VIEWER_WINDOW - Duration::from_millis(10));
+    assert_eq!(output.append(b"\x1b[>0q"), b"\x1bP>|xterm.js(6.0.0)\x1b\\");
+    // Windows (ConPTY answers): stored as is, never answered here.
+    let mut conpty = Output::default();
+    assert!(conpty.append(b"\x1b[6n").is_empty());
+    assert_eq!(conpty.end, 4);
+}

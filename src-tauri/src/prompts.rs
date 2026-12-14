@@ -119,6 +119,9 @@ pub fn checked_spec(spec: &Value) -> Result<Value, String> {
         if o["reason"] == true {
             out["reason"] = json!(true);
         }
+        if o["trust"] == true && kind == "choice" {
+            out["trust"] = json!(true);
+        }
         options.push(out);
     }
     let mut questions = Vec::new();
@@ -162,6 +165,13 @@ pub fn checked_spec(spec: &Value) -> Result<Value, String> {
     });
     if spec["ask"] == true && kind == "question" {
         out["ask"] = json!(true);
+    }
+    // A first-run trust prompt (terminal/menu.rs Trust): which kind, and the CLI that asks.
+    if let Some(trust) = spec["trust"].as_str().filter(|t| kind == "choice" && matches!(*t, "folder" | "hooks")) {
+        out["trust"] = json!(trust);
+        if let Some(cli) = spec["cli"].as_str().filter(|c| matches!(*c, "Claude" | "Codex" | "Grok" | "Agy" | "OpenCode" | "Pi")) {
+            out["cli"] = json!(cli);
+        }
     }
     if kind == "setup" {
         if spec.get("proposal").is_some() {
@@ -703,6 +713,18 @@ mod tests {
         assert_eq!(answer_label(&text, &checked_answer(&text, &json!({"text": "approve"})).unwrap()), "approve");
         assert!(checked_spec(&json!({"kind": "shell", "title": "x"})).is_err());
         assert!(checked_spec(&json!({"kind": "choice", "title": "x"})).is_err());
+    }
+
+    #[test]
+    fn a_trust_prompt_keeps_its_kind_cli_and_trusting_option_only_when_valid() {
+        let spec = checked_spec(&json!({"kind": "choice", "title": "Codex asks to trust this folder", "trust": "folder", "cli": "Codex",
+            "options": [{"id": "0", "label": "Yes, continue", "trust": true}, {"id": "1", "label": "No, quit"}]})).unwrap();
+        assert_eq!((spec["trust"].as_str(), spec["cli"].as_str()), (Some("folder"), Some("Codex")));
+        assert_eq!(spec["options"][0]["trust"], true);
+        assert!(spec["options"][1].get("trust").is_none());
+        let odd = checked_spec(&json!({"kind": "permission", "title": "x", "trust": "everything", "cli": "<b>",
+            "options": [{"id": "allow", "label": "Allow", "trust": true}]})).unwrap();
+        assert!(odd.get("trust").is_none() && odd.get("cli").is_none() && odd["options"][0].get("trust").is_none());
     }
 
     #[test]

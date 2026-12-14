@@ -28,8 +28,9 @@ mod platform {
     fn kickoff_flag(executable: &Path) -> Option<&'static str> {
         let name = executable.file_name()?.to_str()?.to_ascii_lowercase();
         match name.as_str() {
-            "claude.exe" | "grok.exe" | "codex.exe" => Some(""),
+            "claude.exe" | "grok.exe" | "codex.exe" | "pi.exe" => Some(""),
             "agy.exe" => Some("-i "),
+            "opencode.exe" => Some("--prompt "),
             _ => None,
         }
     }
@@ -115,6 +116,9 @@ mod platform {
         // Codex: the board folder as a writable root, model and reasoning effort. Each value
         // was checked by codex_args (no quotation mark, no trailing backslash).
         if executable.file_name().and_then(OsStr::to_str).is_some_and(|n| n.eq_ignore_ascii_case("codex.exe")) {
+            if crate::native_console::codex_no_daemon(executable) {
+                line.extend(" \"--no-daemon\"".encode_utf16());
+            }
             for arg in codex_args(tuning, board_db) {
                 line.extend(format!(" \"{arg}\"").encode_utf16());
             }
@@ -386,8 +390,10 @@ mod platform {
             let grok = cmd("grok.exe");
             assert!(grok.ends_with(&format!("{KICKOFF}\"")) && grok.contains("century-board joined"));
             assert!(cmd("agy.exe").contains("\" -i \"Century gives this session"));
-            // Tools without a known prompt slot and batch shims launch unchanged.
-            assert_eq!(cmd("opencode.exe").matches('"').count(), 2);
+            // OpenCode sends its --prompt, Pi takes the kickoff as its first message; batch shims
+            // launch unchanged.
+            assert!(cmd("opencode.exe").contains("\" --prompt \"Century gives this session"));
+            assert!(cmd("pi.exe").ends_with(&format!("{KICKOFF}\"")));
             assert!(!supports_kickoff(Path::new("C:/x/pi.cmd")));
             assert!(supports_kickoff(Path::new("C:/x/agy.exe")));
         }
@@ -454,8 +460,10 @@ mod platform {
 
     fn kickoff_flag(executable: &Path) -> Option<&'static str> {
         match exe_name(executable)?.as_str() {
-            "claude" | "grok" | "codex" => Some(""),
+            // Pi takes its first message as a plain argument; OpenCode's TUI sends --prompt.
+            "claude" | "grok" | "codex" | "pi" => Some(""),
             "agy" => Some("-i"),
+            "opencode" => Some("--prompt"),
             _ => None,
         }
     }
@@ -516,6 +524,9 @@ mod platform {
             args.extend(p.args.iter().cloned());
         }
         if name == "codex" {
+            if crate::native_console::codex_no_daemon(executable) {
+                args.push("--no-daemon".into());
+            }
             args.extend(codex_args(tuning, board_db));
         }
         if let Some(flag) = effort_flag(executable) {
@@ -854,7 +865,14 @@ mod platform {
             .unwrap();
             assert!(!bad.iter().any(|a| a == "--model" || a == "--effort"));
             assert!(supports_kickoff(Path::new("/opt/homebrew/bin/agy")));
-            assert!(!supports_kickoff(Path::new("/opt/homebrew/bin/opencode")));
+            // OpenCode and Pi go on call too (their first message is the kickoff).
+            let opencode = launch_argv(Path::new("/opt/homebrew/bin/opencode"), true, &Tuning::default()).unwrap();
+            assert_eq!(opencode[0], "--prompt");
+            assert!(opencode[1].starts_with("Century gives this session") && opencode[1].ends_with(KICKOFF));
+            let pi = launch_argv(Path::new("/opt/homebrew/bin/pi"), true, &Tuning::default()).unwrap();
+            assert_eq!(pi.len(), 1);
+            assert!(pi[0].ends_with(KICKOFF));
+            assert!(!supports_kickoff(Path::new("/opt/homebrew/bin/aider")));
         }
 
         #[test]
@@ -867,6 +885,7 @@ mod platform {
             let exe = Path::new("/opt/homebrew/bin/codex");
             let tune = Tuning { model: "gpt-5.5-codex".into(), effort: "high".into() };
             let argv = launch_argv_with(exe, true, &tune, None, Some(&db)).unwrap();
+            assert!(!argv.iter().any(|a| a == "--no-daemon"), "no Codex at this path: no --no-daemon");
             assert_eq!(&argv[..8], &["--sandbox", "workspace-write", "--add-dir", root.as_str(), "--model", "gpt-5.5-codex", "-c", "model_reasoning_effort=high"]);
             assert_eq!(argv.len(), 9, "{argv:?}");
             // The kickoff is Codex's positional PROMPT: guide + kickoff, no flag before it.
@@ -1015,6 +1034,49 @@ pub(crate) fn codex_args(tuning: &Tuning, board_db: Option<&std::path::Path>) ->
     args
 }
 
+/// Codex 0.177 runs a terminal session's shell commands in a shared background server (its
+/// app-server daemon), with that server's environment: `century-board` was not on PATH and the
+/// session's CENTURY_* variables were missing, so a Codex started on call could not read its
+/// inbox (KJ, 2026-12-15, tests/live-cli). `--no-daemon` keeps the session in the process Century
+/// started, with Century's environment. Older builds reject unknown flags, so it is passed only
+/// when the executable's `--help` lists it (asked once per executable and Century run).
+pub(crate) fn codex_no_daemon(executable: &std::path::Path) -> bool {
+    use std::collections::HashMap;
+    use std::io::Read;
+    use std::sync::{Mutex, OnceLock};
+    static SEEN: OnceLock<Mutex<HashMap<std::path::PathBuf, bool>>> = OnceLock::new();
+    let seen = SEEN.get_or_init(Mutex::default);
+    if let Some(&known) = seen.lock().unwrap().get(executable) {
+        return known;
+    }
+    let mut command = std::process::Command::new(executable);
+    command.arg("--help").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let listed = command.spawn().ok().is_some_and(|mut child| {
+        let mut out = child.stdout.take();
+        let reader = std::thread::spawn(move || {
+            let mut text = String::new();
+            if let Some(out) = out.as_mut() {
+                let _ = out.take(1 << 20).read_to_string(&mut text);
+            }
+            text
+        });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while matches!(child.try_wait(), Ok(None)) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        reader.join().unwrap_or_default().contains("--no-daemon")
+    });
+    seen.lock().unwrap().insert(executable.to_path_buf(), listed);
+    listed
+}
+
 /// The model and effort a terminal agent starts with; empty strings mean the provider default.
 #[derive(Default, Clone)]
 pub struct Tuning {
@@ -1042,6 +1104,26 @@ pub fn start(
 #[cfg(test)]
 mod shared_tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn codex_no_daemon_only_when_the_installed_codex_lists_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let script = |name: &str, help: &str| {
+            let path = tmp.path().join(name);
+            std::fs::write(&path, format!("#!/bin/sh\nprintf '%s\\n' '{help}'\n")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+        let new = script("codex", "      --no-daemon   Run without the shared background server");
+        let old = script("codex-old", "  -s, --sandbox <SANDBOX_MODE>");
+        assert!(codex_no_daemon(&new));
+        assert!(!codex_no_daemon(&old));
+        assert!(!codex_no_daemon(&tmp.path().join("missing")));
+        let argv = platform::launch_argv_with(&new, false, &Tuning::default(), None, None).unwrap();
+        assert_eq!(argv, vec!["--no-daemon".to_owned()]);
+    }
 
     #[test]
     fn codex_args_need_a_quotable_board_folder_and_plain_tuning() {

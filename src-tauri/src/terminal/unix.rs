@@ -142,6 +142,21 @@ fn signal_tree(root_pid: libc::pid_t, pids: &[libc::pid_t], pgids: &[libc::pid_t
     }
 }
 
+/// Best effort: a short answer typed back into the program (reply.rs).
+fn write_all(fd: libc::c_int, data: &[u8]) {
+    let mut written = 0;
+    while written < data.len() {
+        let res = unsafe { libc::write(fd, data[written..].as_ptr().cast(), data.len() - written) };
+        if res > 0 {
+            written += res as usize;
+        } else if res < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+            continue;
+        } else {
+            break;
+        }
+    }
+}
+
 pub(super) struct Shell {
     pid: libc::pid_t,
     master: Arc<Mutex<Option<OwnedFd>>>,
@@ -288,7 +303,11 @@ impl Shell {
                             libc::read(master_raw, buf.as_mut_ptr().cast(), buf.len())
                         };
                         if n > 0 {
-                            out_for_reader.lock().unwrap().append(&buf[..n as usize]);
+                            let answers = out_for_reader.lock().unwrap().append(&buf[..n as usize]);
+                            // Terminal reports for a program nobody is watching (reply.rs).
+                            if !answers.is_empty() {
+                                write_all(master_raw, &answers);
+                            }
                         } else if n == 0 {
                             break;
                         } else {
