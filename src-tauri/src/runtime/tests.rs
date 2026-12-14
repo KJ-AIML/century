@@ -341,7 +341,7 @@ impl Runtime {
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x0800_0000);
         }
-        self.launch(session, run, checkout, cmd, sink)
+        self.launch(session, run, checkout, cmd, sink, None)
     }
 }
 
@@ -454,4 +454,77 @@ fn installed_cli_negotiates_private_stdio() {
     drop(input);
     owned.terminate();
     assert!(response.unwrap()["result"]["userAgent"].is_string());
+}
+
+/// Codex 0.17x ignores the legacy writable_roots flag, so the board folder rides on each turn's
+/// sandboxPolicy (KJ, 2026-12-14: `century-board` failed with "attempt to write a readonly
+/// database" inside a managed Codex session).
+fn board_fixture(sandbox: Value) -> Fixture {
+    let wire = Wire::default();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let event_log = events.clone();
+    let mut driver = Driver::new(
+        wire.clone(),
+        Path::new("sample"),
+        Arc::new(move |event| event_log.lock().unwrap().push(event)),
+    )
+    .with_board_root(Some("/Users/kj/Library/Application Support/Century".into()));
+    driver.initialize().unwrap();
+    driver
+        .receive(json!({"id":"century/initialize","result":{"userAgent":"mock"}}))
+        .unwrap();
+    driver
+        .receive(json!({"id":"century/thread","result":{"thread":{"id":"thread-a"},"sandbox":sandbox}}))
+        .unwrap();
+    Fixture { driver, wire, events }
+}
+
+#[test]
+fn a_workspace_write_turn_adds_the_board_folder_to_the_sandbox() {
+    let mut fixture = board_fixture(json!({"type":"workspaceWrite","writableRoots":["/extra"],"networkAccess":false}));
+    fixture.driver.send("Post on the board.").unwrap();
+    let turn = fixture.frames().pop().unwrap();
+    assert_eq!(turn["method"], "turn/start");
+    assert_eq!(turn["params"]["sandboxPolicy"]["type"], "workspaceWrite");
+    assert_eq!(
+        turn["params"]["sandboxPolicy"]["writableRoots"],
+        json!(["/extra", "/Users/kj/Library/Application Support/Century"])
+    );
+    assert_eq!(turn["params"]["sandboxPolicy"]["networkAccess"], false);
+}
+
+#[test]
+fn other_sandboxes_are_left_to_codex() {
+    for sandbox in [json!({"type":"readOnly"}), json!({"type":"dangerFullAccess"}), Value::Null,
+        json!({"type":"workspaceWrite","writableRoots":["/Users/kj/Library/Application Support/Century"]})] {
+        let mut fixture = board_fixture(sandbox);
+        fixture.driver.send("Post on the board.").unwrap();
+        assert!(fixture.frames().pop().unwrap()["params"].get("sandboxPolicy").is_none());
+    }
+}
+
+#[test]
+fn an_escalation_offering_cancel_instead_of_decline_is_shown_and_answered_with_cancel() {
+    let mut fixture = Fixture::new("thread-a");
+    fixture.start_turn("turn-a");
+    fixture
+        .driver
+        .receive(json!({"id":7,"method":"item/commandExecution/requestApproval","params":{
+            "threadId":"thread-a","turnId":"turn-a","itemId":"cmd","command":"century-board thread T",
+            "availableDecisions":["accept",{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["century-board"]}},"cancel"]}}))
+        .unwrap();
+    let key = fixture
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .find_map(|e| match e {
+            RunEvent::Approval { key, .. } => Some(key.clone()),
+            _ => None,
+        })
+        .expect("the request becomes a card");
+    fixture.driver.answer(&key, false).unwrap();
+    let answer = fixture.frames().pop().unwrap();
+    assert_eq!(answer["id"], 7);
+    assert_eq!(answer["result"]["decision"], "cancel");
 }

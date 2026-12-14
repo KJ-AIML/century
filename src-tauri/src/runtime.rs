@@ -129,7 +129,7 @@ impl Runtime {
         for (key, value) in env {
             command.env(key, value);
         }
-        self.launch(session_id, run_id, cwd, command, sink)
+        self.launch(session_id, run_id, cwd, command, sink, process::board_root(db))
     }
 
     fn launch(
@@ -139,6 +139,7 @@ impl Runtime {
         cwd: &Path,
         mut command: std::process::Command,
         sink: Sink,
+        board_root: Option<String>,
     ) -> Result<(), String> {
         let mut runs = self
             .runs
@@ -164,7 +165,7 @@ impl Runtime {
             alive: AtomicBool::new(true),
             process: Process::new(child),
         });
-        let mut driver = Driver::new(input, cwd, sink.clone());
+        let mut driver = Driver::new(input, cwd, sink.clone()).with_board_root(board_root);
         if let Err(failure) = driver.initialize() {
             return Err(match failure {
                 Failure::Connection(s) | Failure::Invalid(s) => s,
