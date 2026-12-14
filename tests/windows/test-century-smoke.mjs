@@ -162,7 +162,7 @@ try {
   const contextOn = (id) => value(`(()=>{const row=document.querySelector('.rail [data-act=session][data-id=${JSON.stringify(id)}]');
     const r=row.getBoundingClientRect();row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:r.left+20,clientY:r.top+10}));
     return [...document.querySelectorAll('.ctx-item')].map(b=>b.dataset.act)})()`);
-  assert.deepEqual(await contextOn(reviewer.id), ["session", "rename-session", "copy-session-id", "delete-session"]);
+  assert.deepEqual(await contextOn(reviewer.id), ["session", "rename-session", "toggle-session-checkpoint", "copy-session-id", "delete-session"]);
   await value("document.querySelector('.ctx-item[data-act=rename-session]').click()");
   await until(() => value("!!document.querySelector('#modal form[data-form=rename-session]')"), "Open Rename");
   await fill("#modal form[data-form=rename-session]", { name: "QA Reviewer" });
