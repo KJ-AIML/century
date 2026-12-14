@@ -8,7 +8,7 @@
 import { esc, icon, avatar } from "./visuals.js";
 import { realProjects } from "./portfolio.js";
 import { toolHelp, templatePicker, layoutOf, requiredKeysOf, missingKeys, chatChannels, confirmBar, scope,
-  layoutSection, filesSection, channelsSection, joinSection, briefSection, keysSection, valuesSection, profileSection } from "./setup-edit.js";
+  layoutSection, filesSection, channelsSection, joinSection, briefSection, keysSection, valuesSection, profileSection, deviceReposSection } from "./setup-edit.js";
 
 const PROVIDERS = ["Codex", "Claude", "Agy", "OpenCode", "Grok", "Pi"];
 const INTRO_KEY = "century-first-run-intro";
@@ -420,6 +420,7 @@ export function spaceSetup(s, d) {
       ${tools.some((t) => !t.ok) ? `<p class="se-hint">${esc(th
         ? "เครื่องมือที่ยังไม่พบจำเป็นเฉพาะเมื่องานใน Space นี้ต้องใช้ เช่น cargo ใช้ build โค้ด Rust ตั้งค่าต่อได้เลย แล้วค่อยติดตั้งและกด ตรวจอีกครั้ง"
         : "A missing tool only matters if this Space's work needs it; for example cargo builds Rust code. Setup works without it: install it later and press Re-check.")}</p>` : ""}</section>
+      ${deviceReposSection({ ...sd, wsPath: fullTarget }, th)}
       ${keysSection(sd, th)}
       ${valuesSection(sd, th)}
       <div class="sw-note">${icon("shield", 14)}<p>${th

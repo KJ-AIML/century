@@ -6,6 +6,7 @@ import {
   credentialsWithRelay,
   hasSpaceFields,
   parseFolders,
+  parseRepos,
   parseRequiredKeys,
   parseSetupPatch,
   parseTemplateChannels,
@@ -82,5 +83,59 @@ assert.deepEqual(next.folders, ["docs", "repos"]);
 assert.deepEqual(next.credentials.map((c) => c.key), [RELAY_KEY, "GH_TOKEN"]);
 assert.deepEqual(patchedBlueprint(bp, {}), bp);
 assert.deepEqual(bp.folders, ["repos", "docs"], "the input is not changed");
+
+// ---------- repos ----------
+assert.deepEqual(
+  parseRepos([
+    { name: "loom-pitch", url: "https://github.com/org/loom-pitch.git", branch: "main" },
+    { name: "api_v2.0", url: "git@github.com:org/api.git" },
+    { name: "web", url: "ssh://git@github.com/org/web.git", branch: "release/v1" },
+    { name: "plain-ssh", url: "ssh://github.com/org/plain.git", branch: "" },
+  ]),
+  {
+    repos: [
+      { name: "loom-pitch", url: "https://github.com/org/loom-pitch.git", branch: "main" },
+      { name: "api_v2.0", url: "git@github.com:org/api.git" },
+      { name: "web", url: "ssh://git@github.com/org/web.git", branch: "release/v1" },
+      { name: "plain-ssh", url: "ssh://github.com/org/plain.git" },
+    ],
+  },
+);
+assert.deepEqual(parseRepos([]), { repos: [] });
+for (const badName of ["", ".", "..", "Upper", "a/b", "a b", "con", "nul", "prn.txt", "com1", "lpt9", "trail.", "x".repeat(65)]) {
+  assert.ok("error" in parseRepos([{ name: badName, url: "https://github.com/org/r.git" }]), `repo name ${JSON.stringify(badName)} is refused`);
+}
+assert.ok("repos" in parseRepos([{ name: "com10", url: "https://github.com/org/r.git" }]));
+assert.match(parseRepos([{ name: "a", url: "https://github.com/o/a.git" }, { name: "a", url: "https://github.com/o/b.git" }]).error, /twice/);
+for (const badUrl of [
+  "",
+  "http://github.com/org/r.git",
+  "file:///tmp/repo.git",
+  "/local/path",
+  "https://user:ghp_secret@github.com/org/r.git",
+  "https://token@github.com/org/r.git",
+  "ssh://user:pass@github.com/org/r.git",
+  "ssh://alice@github.com/org/r.git",
+  "https://github.com/",
+  "git@github.com:",
+  "https://github.com/org/r.git extra",
+]) {
+  assert.ok("error" in parseRepos([{ name: "r", url: badUrl }]), `repo url ${JSON.stringify(badUrl)} is refused`);
+}
+for (const badBranch of ["-flag", "a..b", "a@{b}", "a//b", "a~1", "a^b", "a:b", "/lead", "trail/", "a.lock", "a b"]) {
+  assert.ok("error" in parseRepos([{ name: "r", url: "https://github.com/o/r.git", branch: badBranch }]), `branch ${JSON.stringify(badBranch)} is refused`);
+}
+assert.match(parseRepos(Array.from({ length: 31 }, (_, i) => ({ name: `r${i}`, url: `https://github.com/o/r${i}.git` }))).error, /at most 30/);
+
+const repoPatch = parseSetupPatch({
+  repos: [{ name: "loom-pitch", url: "https://github.com/org/loom-pitch.git", branch: "main" }],
+  autoCheckpoint: false,
+});
+assert.ok("patch" in repoPatch);
+assert.equal(repoPatch.patch.autoCheckpoint, false);
+assert.match(parseSetupPatch({ autoCheckpoint: "yes" }).error, /true or false/);
+const nextBp = patchedBlueprint(bp, repoPatch.patch);
+assert.equal(nextBp.repos.length, 1);
+assert.equal(nextBp.autoCheckpoint, false);
 
 console.log("relay setup rules: ok");

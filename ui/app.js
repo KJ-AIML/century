@@ -1067,12 +1067,13 @@ async function runSetupCheck(d) {
 }
 async function openSpaceOnboardDialog(spaceId) {
   if (!spaceId) return;
-  const [detail, defaults, toolsRes, templates] = await Promise.all([
+  const [detail, defaults, toolsRes, templates, repoStatus] = await Promise.all([
     invoke("desktop.spaceDetail", { spaceId }),
     invoke("desktop.spaceDefaults"),
     invoke("desktop.spaceCheckTools"),
     // Editable setup step 4: role and persona templates (Agent profiles).
     invoke("agent.templates.list", {}).catch(() => []),
+    invoke("desktop.spaceReposStatus", { spaceId }).catch(() => null),
   ]);
   const sp = detail?.space || {};
   const chatChannels = (detail?.channels || []).filter((c) => c.kind === "chat");
@@ -1084,6 +1085,7 @@ async function openSpaceOnboardDialog(spaceId) {
     spaceId,
     step: 1,
     detail,
+    repoStatus,
     platform: defaults?.platform || "macos",
     defaultBase: defaults?.defaultBase || "./workspaces",
     pathMode: "default",
@@ -1813,6 +1815,14 @@ async function act(button) {
     $("page").scrollTop = 0;
     // Settings lists the saved keys too (the routing assistant picks one).
     spaceAdmin.loadSecrets(spaceId);
+    if (state.spaceSection === "settings") {
+      invoke("desktop.spaceReposStatus", { spaceId }).then((res) => {
+        if (state.spaceSetup?.spaceId === spaceId) {
+          state.spaceSetup.repoStatus = res;
+          paint();
+        }
+      }).catch(() => {});
+    }
     const then = button.dataset.then;
     if (then === "leave" || then === "delete") {
       document.querySelector(`#page [data-act="sa-${then}"]:not([disabled])`)?.click();

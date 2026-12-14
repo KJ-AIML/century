@@ -39,6 +39,23 @@ pub fn show(detail: &Value) -> Value {
         Some(f) if !f.is_empty() => json!(f),
         _ => json!(["repos", "docs", "rules", "share-resources"]),
     };
+    let repos: Vec<Value> = space["blueprint"]["repos"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| {
+            let name = r["name"].as_str()?;
+            let url = r["url"].as_str()?;
+            let mut obj = Map::new();
+            obj.insert("name".into(), json!(name));
+            obj.insert("url".into(), json!(url));
+            if let Some(b) = r["branch"].as_str().filter(|s| !s.is_empty()) {
+                obj.insert("branch".into(), json!(b));
+            }
+            Some(Value::Object(obj))
+        })
+        .collect();
+    let auto_checkpoint = space["blueprint"]["autoCheckpoint"].as_bool().unwrap_or(true);
     let channels: Vec<Value> = detail["channels"]
         .as_array()
         .into_iter()
@@ -58,6 +75,8 @@ pub fn show(detail: &Value) -> Value {
         "brief": space["pinnedBrief"].as_str().unwrap_or(""),
         "requiredKeys": keys,
         "folders": folders,
+        "repos": repos,
+        "autoCheckpoint": auto_checkpoint,
         "channels": channels,
         "files": files,
     })
@@ -81,6 +100,12 @@ pub fn check_proposal(input: &Value, detail: &Value) -> Result<Value, String> {
     }
     if let Some(v) = input.get("folders").filter(|v| !v.is_null()) {
         proposal.insert("folders".into(), space_setup::folders(v)?);
+    }
+    if let Some(v) = input.get("repos").filter(|v| !v.is_null()) {
+        proposal.insert("repos".into(), check_repos_proposal(v, detail)?);
+    }
+    if let Some(v) = input.get("autoCheckpoint").filter(|v| !v.is_null()) {
+        proposal.insert("autoCheckpoint".into(), space_setup::auto_checkpoint(v)?);
     }
     if let Some(v) = input.get("channels").filter(|v| !v.is_null()) {
         proposal.insert("channels".into(), check_channels(v, detail)?);
@@ -259,6 +284,80 @@ fn row_field(row: &Value, key: &str) -> Result<String, String> {
         .ok_or_else(|| format!("Each rename needs \"{key}\"."))
 }
 
+fn check_repos_proposal(v: &Value, detail: &Value) -> Result<Value, String> {
+    if v.is_array() {
+        return space_setup::repos(v);
+    }
+    let obj = v.as_object().ok_or("\"repos\" must be a list or {add, remove}.")?;
+    for key in obj.keys() {
+        if !matches!(key.as_str(), "add" | "remove") {
+            return Err(format!("Unknown repos field \"{key}\"."));
+        }
+    }
+    let mut out = Map::new();
+    let add_raw = match obj.get("add") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(a)) => space_setup::repos(&Value::Array(a.clone()))?
+            .as_array()
+            .cloned()
+            .unwrap_or_default(),
+        Some(_) => return Err("\"repos.add\" must be a list.".into()),
+    };
+    let mut remove_raw = Vec::new();
+    match obj.get("remove") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(a)) => {
+            for item in a {
+                let name = match item {
+                    Value::String(s) => s.trim(),
+                    _ => item["name"].as_str().map(str::trim).unwrap_or(""),
+                };
+                if name.is_empty() {
+                    return Err("Each repos.remove item needs a repo name.".into());
+                }
+                remove_raw.push(json!(name));
+            }
+        }
+        Some(_) => return Err("\"repos.remove\" must be a list.".into()),
+    }
+    if !add_raw.is_empty() {
+        out.insert("add".into(), Value::Array(add_raw));
+    }
+    if !remove_raw.is_empty() {
+        out.insert("remove".into(), Value::Array(remove_raw));
+    }
+    let proposal_val = Value::Object(out);
+    // Validate the resulting merged repo list now (uniqueness, max 30, etc.).
+    let _ = merged_repos(&proposal_val, detail)?;
+    Ok(proposal_val)
+}
+
+fn merged_repos(repos_prop: &Value, detail: &Value) -> Result<Value, String> {
+    if repos_prop.is_array() {
+        return space_setup::repos(repos_prop);
+    }
+    let mut current: Vec<Value> = show(detail)["repos"].as_array().cloned().unwrap_or_default();
+    if let Some(removes) = repos_prop.get("remove").and_then(Value::as_array) {
+        for r in removes {
+            let name = r.as_str().unwrap_or("");
+            if !current.iter().any(|c| c["name"] == name) {
+                return Err(format!("Repo \"{name}\" is not in this Space."));
+            }
+            current.retain(|c| c["name"] != name);
+        }
+    }
+    if let Some(adds) = repos_prop.get("add").and_then(Value::as_array) {
+        for a in adds {
+            let name = a["name"].as_str().unwrap_or("");
+            if current.iter().any(|c| c["name"] == name) {
+                return Err(format!("Repo \"{name}\" is already in this Space."));
+            }
+            current.push(a.clone());
+        }
+    }
+    space_setup::repos(&Value::Array(current))
+}
+
 fn check_files(v: &Value) -> Result<Value, String> {
     let rows = v.as_array().ok_or("\"files\" must be a list of {relPath, content}.")?;
     if rows.len() > 24 {
@@ -296,6 +395,13 @@ fn steps_of(proposal: &Map<String, Value>, _detail: &Value) -> Result<Vec<Value>
     }
     if let Some(v) = proposal.get("folders") {
         update.insert("folders".into(), v.clone());
+    }
+    if let Some(v) = proposal.get("repos") {
+        let merged = merged_repos(v, _detail)?;
+        update.insert("repos".into(), merged);
+    }
+    if let Some(v) = proposal.get("autoCheckpoint") {
+        update.insert("autoCheckpoint".into(), v.clone());
     }
     if !update.is_empty() {
         let label = update_label(&update);
@@ -358,6 +464,12 @@ fn update_label(update: &Map<String, Value>) -> String {
     if update.contains_key("folders") {
         parts.push("Save starter folders");
     }
+    if update.contains_key("repos") {
+        parts.push("Save repositories");
+    }
+    if update.contains_key("autoCheckpoint") {
+        parts.push("Save auto checkpoint");
+    }
     parts.join(", ")
 }
 
@@ -371,6 +483,12 @@ fn change_title(proposal: &Map<String, Value>) -> String {
     }
     if proposal.contains_key("folders") {
         parts.push("folders");
+    }
+    if proposal.contains_key("repos") {
+        parts.push("repos");
+    }
+    if proposal.contains_key("autoCheckpoint") {
+        parts.push("auto checkpoint");
     }
     if proposal.get("channels").is_some() {
         parts.push("channels");
@@ -395,6 +513,21 @@ fn change_detail(proposal: &Map<String, Value>) -> String {
     }
     if let Some(folders) = proposal.get("folders").and_then(Value::as_array) {
         lines.push(format!("{} starter folder(s)", folders.len()));
+    }
+    if let Some(repos) = proposal.get("repos") {
+        if let Some(arr) = repos.as_array() {
+            lines.push(format!("{} repo(s)", arr.len()));
+        } else if let Some(obj) = repos.as_object() {
+            if let Some(n) = obj.get("add").and_then(Value::as_array).map(|a| a.len()).filter(|n| *n > 0) {
+                lines.push(format!("Add {n} repo(s)"));
+            }
+            if let Some(n) = obj.get("remove").and_then(Value::as_array).map(|a| a.len()).filter(|n| *n > 0) {
+                lines.push(format!("Remove {n} repo(s)"));
+            }
+        }
+    }
+    if let Some(ac) = proposal.get("autoCheckpoint").and_then(Value::as_bool) {
+        lines.push(if ac { "Turn on auto checkpoint".into() } else { "Turn off auto checkpoint".into() });
     }
     if let Some(ch) = proposal.get("channels") {
         if let Some(n) = ch["add"].as_array().map(|a| a.len()).filter(|n| *n > 0) {
@@ -430,6 +563,12 @@ fn before_of(detail: &Value, proposal: &Map<String, Value>) -> Value {
     }
     if proposal.contains_key("folders") {
         before.insert("folders".into(), show(detail)["folders"].clone());
+    }
+    if proposal.contains_key("repos") {
+        before.insert("repos".into(), show(detail)["repos"].clone());
+    }
+    if proposal.contains_key("autoCheckpoint") {
+        before.insert("autoCheckpoint".into(), show(detail)["autoCheckpoint"].clone());
     }
     if proposal.contains_key("channels") {
         before.insert("channels".into(), show(detail)["channels"].clone());
@@ -730,7 +869,7 @@ fn reject_now(team: &Team, p: &Value) -> Result<Value, String> {
 
 fn prompt_to_input(proposal: &Value) -> Value {
     let mut input = Map::new();
-    for key in ["summary", "brief", "requiredKeys", "folders", "channels", "files"] {
+    for key in ["summary", "brief", "requiredKeys", "folders", "repos", "autoCheckpoint", "channels", "files"] {
         if let Some(v) = proposal.get(key).filter(|v| !v.is_null()) {
             input.insert(key.into(), v.clone());
         }

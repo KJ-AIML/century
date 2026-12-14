@@ -4,7 +4,7 @@ mod context_care;
 mod models;
 mod profiles;
 mod prompt_watch;
-mod worktree;
+pub(crate) mod worktree;
 
 fn tuning(session: &Value) -> crate::native_console::Tuning {
     crate::native_console::Tuning {

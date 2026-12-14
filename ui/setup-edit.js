@@ -30,6 +30,8 @@ export const DEFAULT_LAYOUT = ["repos", "docs", "rules", "share-resources"];
 export const FILE_MAX = 512 * 1024;
 const FOLDER_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 const KEY_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
+const REPO_NAME_RE = /^[a-z0-9._-]{1,64}$/;
+const HOST_RE = /^[A-Za-z0-9.-]+$/;
 const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 const SEGMENT_RE = /^[A-Za-z0-9_][A-Za-z0-9 ._-]{0,79}$/;
 const IS_MAC = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "");
@@ -40,7 +42,21 @@ const deviceWord = (th) => (IS_MAC ? tt(th, "this Mac", "Mac เครื่อ�
 // ------------------------------------------------------------------ what the Space has
 
 export function canEditSetup(detail) { return Number(detail?.setupEdit) === 1; }
+export function canEditRepos(detail) { return Number(detail?.setupRepos) === 1; }
 export function canManageChannels(detail) { return Number(detail?.channelManage) === 1; }
+
+/** The Space's repositories (blueprint.repos). */
+export function reposOf(detail) {
+  const rows = detail?.space?.blueprint?.repos;
+  return (Array.isArray(rows) ? rows : [])
+    .filter((r) => r && typeof r.name === "string" && typeof r.url === "string")
+    .map((r) => ({ name: r.name, url: r.url, branch: String(r.branch || "") }));
+}
+
+/** Whether auto checkpoint on turn end is enabled for this Space (default on). */
+export function autoCheckpointOf(detail) {
+  return detail?.space?.blueprint?.autoCheckpoint !== false;
+}
 
 /** The Space's starter folders (its blueprint), else the four defaults. */
 export function layoutOf(detail) {
@@ -86,6 +102,61 @@ export function keyError(key, list, th = false, except = "") {
   if (k === RELAY_KEY) return tt(th, `${RELAY_KEY} comes from the relay connection.`, `${RELAY_KEY} มาจากการเชื่อมต่อ Relay อยู่แล้ว`);
   if (!KEY_RE.test(k)) return tt(th, "Key names use capital letters, digits and _ and start with a letter, like OPENAI_API_KEY.", "ชื่อคีย์ใช้ตัวพิมพ์ใหญ่ ตัวเลข และ _ ขึ้นต้นด้วยตัวอักษร เช่น OPENAI_API_KEY");
   if (k !== except && (list || []).some((x) => x.key === k)) return tt(th, `${k} is already in the list.`, `มี ${k} อยู่แล้ว`);
+  return "";
+}
+
+export function repoNameError(name, list, th = false, except = "") {
+  const n = String(name ?? "").trim();
+  const stem = n.split(".")[0];
+  if (!REPO_NAME_RE.test(n) || n === "." || n === ".." || n.endsWith(".") || RESERVED.test(stem)) {
+    return tt(th, "Repo names use lowercase letters, digits, -, _ and . (1–64 chars).", "ชื่อ repo ใช้ตัวพิมพ์เล็ก ตัวเลข - _ และ . ได้ 1–64 ตัว");
+  }
+  if (n !== except && (list || []).some((r) => r.name === n)) {
+    return tt(th, `${n} is already in the repo list.`, `มี ${n} อยู่ในรายการแล้ว`);
+  }
+  return "";
+}
+
+export function repoUrlError(url, th = false) {
+  const u = String(url ?? "").trim();
+  if (!u || u.length > 500 || /[\u0000-\u001f\u007f\s]/.test(u)) {
+    return tt(th, "Repo URL must be https://, git@host:path, or ssh:// with no spaces.", "URL ของ repo ต้องขึ้นต้นด้วย https://, git@ หรือ ssh:// และไม่มีช่องว่าง");
+  }
+  if (u.startsWith("https://")) {
+    const rest = u.slice(8), slash = rest.indexOf("/");
+    if (slash <= 0 || slash === rest.length - 1) return tt(th, "Repo URL needs a host and path.", "URL ของ repo ต้องมี host และ path");
+    const auth = rest.slice(0, slash);
+    if (auth.includes("@")) return tt(th, "Repo URL must not contain a username or password.", "ห้ามใส่ชื่อผู้ใช้หรือรหัสผ่านใน URL ของ repo");
+    const host = auth.split(":")[0];
+    return host && HOST_RE.test(host) ? "" : tt(th, "Repo URL has an invalid host.", "ชื่อ host ใน URL ไม่ถูกต้อง");
+  }
+  if (u.startsWith("ssh://")) {
+    const rest = u.slice(6), slash = rest.indexOf("/");
+    if (slash <= 0 || slash === rest.length - 1) return tt(th, "Repo URL needs a host and path.", "URL ของ repo ต้องมี host และ path");
+    let auth = rest.slice(0, slash);
+    const at = auth.indexOf("@");
+    if (at >= 0) {
+      if (auth.slice(0, at) !== "git") return tt(th, "Repo URL must not contain a username or password.", "ห้ามใส่ชื่อผู้ใช้หรือรหัสผ่านใน URL ของ repo");
+      auth = auth.slice(at + 1);
+    }
+    const host = auth.split(":")[0];
+    return host && HOST_RE.test(host) ? "" : tt(th, "Repo URL has an invalid host.", "ชื่อ host ใน URL ไม่ถูกต้อง");
+  }
+  if (u.startsWith("git@")) {
+    const rest = u.slice(4), colon = rest.indexOf(":");
+    if (colon <= 0 || colon === rest.length - 1) return tt(th, "SSH repo URL looks like git@github.com:org/repo.git.", "URL แบบ SSH เช่น git@github.com:org/repo.git");
+    const host = rest.slice(0, colon), path = rest.slice(colon + 1);
+    return HOST_RE.test(host) && !host.includes("/") && !host.includes("@") && path && !path.startsWith("/") ? "" : tt(th, "SSH repo URL looks like git@github.com:org/repo.git.", "URL แบบ SSH เช่น git@github.com:org/repo.git");
+  }
+  return tt(th, "Repo URL must start with https://, git@, or ssh://.", "URL ของ repo ต้องขึ้นต้นด้วย https://, git@ หรือ ssh://");
+}
+
+export function repoBranchError(branch, th = false) {
+  const b = String(branch ?? "").trim();
+  if (!b) return "";
+  if (b.length > 128 || /[\u0000-\u001f\u007f\s~^:?*[\\]/.test(b) || /^[/.-]|[/ .]$|\.\.|@\{|\/\/|\.lock$/.test(b) || b.split("/").some((p) => !p || p.startsWith(".") || p.endsWith(".lock"))) {
+    return tt(th, `Invalid git branch name: ${b}.`, `ชื่อ branch ไม่ถูกต้อง: ${b}`);
+  }
   return "";
 }
 
@@ -470,9 +541,84 @@ export function spaceSetupState(s, detail) {
   return s.spaceSetup;
 }
 
+/** Space-wide: the repositories every device can clone into repos/<name>. */
+export function reposSection(d, th) {
+  const list = reposOf(d.detail);
+  const shared = canEditRepos(d.detail);
+  const rows = list.map((r) => {
+    if (d.editRepo === r.name) {
+      return `<li class="se-row is-editing se-repo-edit">${icon("folder", 14)}
+        <input data-so-input="editRepoName" value="${esc(d.editRepoName ?? r.name)}" class="mono" maxlength="64" autocomplete="off" spellcheck="false" aria-label="${esc(tt(th, "Repo name", "ชื่อ repo"))}" />
+        <input data-so-input="editRepoUrl" value="${esc(d.editRepoUrl ?? r.url)}" class="mono" maxlength="500" autocomplete="off" spellcheck="false" placeholder="https://github.com/org/repo.git" aria-label="${esc(tt(th, "Repo URL", "URL ของ repo"))}" />
+        <input data-so-input="editRepoBranch" value="${esc(d.editRepoBranch ?? r.branch ?? "")}" class="mono" maxlength="128" autocomplete="off" spellcheck="false" placeholder="${esc(tt(th, "branch (optional)", "branch (ไม่บังคับ)"))}" aria-label="${esc(tt(th, "Branch", "Branch"))}" />
+        <button type="button" class="fr-btn" data-act="se-repo-save" data-id="${esc(r.name)}">${esc(tt(th, "Save", "บันทึก"))}</button>
+        <button type="button" class="fr-text-btn" data-act="se-repo-cancel">${esc(tt(th, "Cancel", "ยกเลิก"))}</button></li>`;
+    }
+    return `<li class="se-row">${icon("folder", 14)}<code>${esc(r.name)}</code><small class="mono" title="${esc(r.url)}">${esc(r.url)}</small>
+      ${r.branch ? `<span class="se-tag is-soft">${esc(r.branch)}</span>` : ""}
+      ${shared ? `<span class="se-acts">${iconBtn("se-repo-edit", r.name, "pencil", tt(th, `Edit ${r.name}`, `แก้ ${r.name}`))}${iconBtn("se-repo-delete", r.name, "trash", tt(th, `Remove ${r.name}`, `เอา ${r.name} ออก`))}</span>` : ""}</li>`;
+  }).join("");
+  const add = shared ? `<div class="se-add se-repo-add">
+      <input data-so-input="newRepoName" value="${esc(d.newRepoName || "")}" class="mono" maxlength="64" autocomplete="off" spellcheck="false" placeholder="loom-pitch" aria-label="${esc(tt(th, "New repo name", "ชื่อ repo ใหม่"))}" />
+      <input data-so-input="newRepoUrl" value="${esc(d.newRepoUrl || "")}" class="mono" maxlength="500" autocomplete="off" spellcheck="false" placeholder="https://github.com/org/repo.git" aria-label="${esc(tt(th, "New repo URL", "URL ของ repo ใหม่"))}" />
+      <input data-so-input="newRepoBranch" value="${esc(d.newRepoBranch || "")}" class="mono" maxlength="128" autocomplete="off" spellcheck="false" placeholder="${esc(tt(th, "branch (optional)", "branch (ไม่บังคับ)"))}" aria-label="${esc(tt(th, "New repo branch", "branch ของ repo ใหม่"))}" />
+      <button type="button" class="fr-btn" data-act="se-repo-add">${icon("plus", 13)}${esc(tt(th, "Add repo", "เพิ่ม repo"))}</button></div>` : oldRelay(th);
+  const body = `<ul class="se-list" role="list">${rows || `<li class="se-row se-muted">${esc(tt(th, "No repositories listed yet.", "ยังไม่มี repo ใน Space นี้"))}</li>`}</ul>
+    ${add}
+    <p class="se-hint">${esc(tt(th, "Each device clones these into repos/<name> using its own Git credentials. Never put tokens in URLs.", "แต่ละเครื่องจะโคลนไว้ใน repos/<name> โดยใช้สิทธิ์ Git ของเครื่องนั้น ห้ามใส่ token ใน URL"))}</p>`;
+  return section("repos", tt(th, "Repos", "Repos"), "space", th, body);
+}
+
+/** Space-wide: toggle auto checkpoint on turn end (default on). */
+export function autoCheckpointSection(d, th) {
+  const shared = canEditRepos(d.detail);
+  const on = autoCheckpointOf(d.detail);
+  const body = `<label class="se-row se-toggle">
+      <input type="checkbox" data-se-check="autoCheckpoint" data-act-change="se-auto-checkpoint" ${on ? "checked" : ""}${shared ? "" : " disabled"} />
+      <span><strong>${esc(tt(th, "Save agent work to git when a turn ends", "บันทึกงานเอเจนต์ขึ้น git เมื่อจบรอบ"))}</strong>
+      <small>${esc(tt(th, "Worktree sessions commit and push to their own branch automatically so another device can continue.", "เซสชันที่ใช้ worktree จะ commit และ push ขึ้น branch ของตัวเองอัตโนมัติ เพื่อให้เครื่องอื่นทำต่อได้"))}</small></span>
+    </label>
+    ${shared ? "" : oldRelay(th)}`;
+  return section("checkpoint", tt(th, "Auto checkpoint", "บันทึกงานขึ้น git อัตโนมัติ"), "space", th, body);
+}
+
+/** Per-device: show each Space repo's clone state on this device + "Clone missing" button. */
+export function deviceReposSection(d, th) {
+  const list = reposOf(d.detail);
+  if (!list.length) return "";
+  const statusMap = new Map((d.repoStatus?.repos || []).map((r) => [r.name, r]));
+  const gitMissing = d.repoStatus?.gitAvailable === false;
+  const cloning = d.repoCloning || "";
+  const errs = d.repoErrors || {};
+  let missingCount = 0;
+  const rows = list.map((r) => {
+    const st = statusMap.get(r.name)?.state || "missing";
+    if (st === "missing") missingCount++;
+    const busy = cloning === r.name;
+    const pill = busy
+      ? `<span class="se-tag">${esc(tt(th, "Cloning…", "กำลังโคลน…"))}</span>`
+      : st === "cloned"
+        ? `<span class="sw-pill ok">${esc(tt(th, "Cloned", "โคลนแล้ว"))}</span>`
+        : st === "conflict"
+          ? `<span class="se-pill-warn">${esc(tt(th, "Folder exists but different remote", "มีโฟลเดอร์อยู่แล้วแต่ remote ต่างกัน"))}</span>`
+          : `<span class="se-pill-warn">${esc(tt(th, "Missing", "ยังไม่ได้โคลน"))}</span>`;
+    const errMsg = errs[r.name] ? `<p class="se-check is-bad" role="alert">${esc(errs[r.name])}</p>` : "";
+    return `<li class="se-row se-dev-repo" data-repo="${esc(r.name)}" data-state="${esc(st)}">${icon("folder", 14)}<code>${esc(r.name)}</code><small class="mono" title="${esc(r.url)}">${esc(r.url)}</small>${pill}${errMsg}</li>`;
+  }).join("");
+  const gitNote = gitMissing
+    ? `<p class="se-check is-bad" role="alert">${icon("alert", 13)} ${esc(tt(th, "Git is not installed on this device.", "เครื่องนี้ยังไม่ได้ติดตั้ง Git"))} <button type="button" class="fr-text-btn" data-act="so-recheck-tools">${esc(tt(th, "Check tools", "ตรวจเครื่องมือ"))}</button></p>`
+    : "";
+  const acts = `<div class="se-under">
+      ${missingCount > 0 && !gitMissing ? `<button type="button" class="fr-btn primary" data-act="se-repos-clone"${cloning ? " disabled" : ""}>${icon("download", 13)}${esc(cloning ? tt(th, `Cloning ${cloning}…`, `กำลังโคลน ${cloning}…`) : tt(th, "Clone missing", "โคลนที่ยังไม่มี"))}</button>` : "<span></span>"}
+      <button type="button" class="fr-text-btn" data-act="se-repos-refresh"${cloning ? " disabled" : ""}>${icon("refresh", 13)}${esc(tt(th, "Check status", "ตรวจสถานะ"))}</button>
+    </div>`;
+  const body = `${gitNote}<ul class="se-list" role="list">${rows}</ul>${acts}`;
+  return section("dev-repos", tt(th, `Repos on ${deviceWord(false)}`, `Repos บน ${deviceWord(true)}`), "device", th, body);
+}
+
 /** Space-wide editors used on Space settings (not the per-device wizard steps). */
 export function spaceSetupSections(d, th, wsFolder, brief) {
-  return `${confirmBar(d, th)}${filesSection(d, th)}${channelsSection(d, th)}${briefSection(d, th, brief)}${keysSection(d, th)}${layoutSection(d, th, wsFolder)}`;
+  return `${confirmBar(d, th)}${reposSection(d, th)}${autoCheckpointSection(d, th)}${filesSection(d, th)}${channelsSection(d, th)}${briefSection(d, th, brief)}${keysSection(d, th)}${layoutSection(d, th, wsFolder)}`;
 }
 
 export function installSetupEdit(app) {
@@ -532,6 +678,23 @@ export function installSetupEdit(app) {
     await reload(d);
     paint();
     app.announce(said);
+  }
+  async function saveRepos(d, next, said) {
+    await app.invoke("desktop.spaceUpdate", {
+      spaceId: d.spaceId,
+      repos: next.map((r) => (r.branch ? { name: r.name, url: r.url, branch: r.branch } : { name: r.name, url: r.url })),
+    });
+    await reload(d);
+    await refreshRepoStatus(d);
+    paint();
+    app.announce(said);
+  }
+  async function refreshRepoStatus(d) {
+    if (!d?.spaceId) return;
+    try {
+      const wsPath = d.wsPath || d.detail?.local?.localWsPath || undefined;
+      d.repoStatus = await app.invoke("desktop.spaceReposStatus", { spaceId: d.spaceId, ...(wsPath ? { wsPath } : {}) });
+    } catch { /* ignore if not supported or offline */ }
   }
 
   const actions = {
@@ -724,6 +887,81 @@ export function installSetupEdit(app) {
     },
     "se-key-delete": (d, id) => ask(d, { text: T(`Remove ${id} from the keys this Space needs? Values saved on devices stay there.`, `เอา ${id} ออกจากคีย์ที่ Space ต้องใช้ไหม? ค่าที่บันทึกไว้ในแต่ละเครื่องยังอยู่`) }, () =>
       saveKeys(d, requiredKeysOf(d.detail).filter((k) => k.key !== id), T(`Removed ${id}.`, `เอา ${id} ออกแล้ว`))),
+    // ---- repos
+    "se-repo-add": (d) => {
+      const list = reposOf(d.detail);
+      const name = String(d.newRepoName || "").trim();
+      const url = String(d.newRepoUrl || "").trim();
+      const branch = String(d.newRepoBranch || "").trim();
+      const bad = repoNameError(name, list, th()) || repoUrlError(url, th()) || repoBranchError(branch, th());
+      if (bad) err(bad);
+      const row = branch ? { name, url, branch } : { name, url };
+      return ask(d, { text: T(`Add repo ${name} to this Space?`, `เพิ่ม repo ${name} ใน Space นี้ไหม?`) }, async () => {
+        await saveRepos(d, [...list, row], T(`Added ${name}.`, `เพิ่ม ${name} แล้ว`));
+        Object.assign(d, { newRepoName: "", newRepoUrl: "", newRepoBranch: "" });
+        paint();
+      });
+    },
+    "se-repo-edit": (d, id) => {
+      const r = reposOf(d.detail).find((x) => x.name === id);
+      Object.assign(d, { editRepo: id, editRepoName: r?.name || id, editRepoUrl: r?.url || "", editRepoBranch: r?.branch || "" });
+      paint();
+    },
+    "se-repo-cancel": (d) => { d.editRepo = ""; paint(); },
+    "se-repo-save": (d, id) => {
+      const list = reposOf(d.detail);
+      const name = String(d.editRepoName ?? id).trim();
+      const url = String(d.editRepoUrl ?? "").trim();
+      const branch = String(d.editRepoBranch ?? "").trim();
+      const bad = repoNameError(name, list, th(), id) || repoUrlError(url, th()) || repoBranchError(branch, th());
+      if (bad) err(bad);
+      const next = list.map((r) => (r.name === id ? (branch ? { name, url, branch } : { name, url }) : r));
+      return ask(d, { text: T(`Update repo ${id} for everyone?`, `อัปเดต repo ${id} ให้ทุกคนไหม?`) }, async () => {
+        await saveRepos(d, next, T(`Saved ${name}.`, `บันทึก ${name} แล้ว`));
+        d.editRepo = "";
+        paint();
+      });
+    },
+    "se-repo-delete": (d, id) => ask(d, {
+      always: true,
+      yes: T(`Remove ${id}`, `เอา ${id} ออก`),
+      text: T(`Remove ${id} from this Space? Cloned folders on each device stay untouched.`, `เอา ${id} ออกจาก Space นี้ไหม? โฟลเดอร์ที่โคลนไว้แล้วบนแต่ละเครื่องจะไม่ถูกลบ`),
+    }, () => saveRepos(d, reposOf(d.detail).filter((r) => r.name !== id), T(`Removed ${id}.`, `เอา ${id} ออกแล้ว`))),
+    "se-repos-refresh": async (d) => {
+      await refreshRepoStatus(d);
+      paint();
+    },
+    "se-repos-clone": async (d) => {
+      const list = reposOf(d.detail);
+      const statusMap = new Map((d.repoStatus?.repos || []).map((r) => [r.name, r]));
+      const missing = list.filter((r) => (statusMap.get(r.name)?.state || "missing") === "missing");
+      if (!missing.length) return;
+      d.repoErrors = {};
+      const wsPath = d.wsPath || d.detail?.local?.localWsPath || undefined;
+      let cloned = 0;
+      for (const r of missing) {
+        d.repoCloning = r.name;
+        paint();
+        try {
+          const res = await app.invoke("desktop.spaceRepoClone", { spaceId: d.spaceId, name: r.name, ...(wsPath ? { wsPath } : {}) });
+          if (res?.gitMissing) {
+            d.repoStatus = { ...(d.repoStatus || {}), gitAvailable: false };
+            d.repoErrors[r.name] = res.error || T("Git is not installed.", "ยังไม่ได้ติดตั้ง Git");
+            break;
+          }
+          const item = (res?.results || [])[0];
+          if (item?.ok) cloned++;
+          else if (item?.error) d.repoErrors[r.name] = item.error;
+        } catch (e) {
+          d.repoErrors[r.name] = String(e?.message || e);
+        }
+        await refreshRepoStatus(d);
+        paint();
+      }
+      d.repoCloning = "";
+      paint();
+      if (cloned > 0) app.announce(T(`Cloned ${cloned} repo(s).`, `โคลนแล้ว ${cloned} repo`));
+    },
     // ---- this device's values
     "se-val-save": async (d, id) => {
       const value = String(d.values?.[id] || "").trim();
@@ -840,6 +1078,20 @@ export function installSetupEdit(app) {
       }
     } else if (el.dataset?.seCheck) {
       d[el.dataset.seCheck] = el.checked;
+      if (el.dataset.actChange === "se-auto-checkpoint") {
+        const nextVal = el.checked;
+        ask(d, { text: nextVal ? T("Turn on auto checkpoint for everyone?", "เปิดบันทึกงานขึ้น git อัตโนมัติให้ทุกคนไหม?") : T("Turn off auto checkpoint for everyone?", "ปิดบันทึกงานขึ้น git อัตโนมัติให้ทุกคนไหม?") }, async () => {
+          try {
+            await app.invoke("desktop.spaceUpdate", { spaceId: d.spaceId, autoCheckpoint: nextVal });
+            await reload(d);
+            paint();
+            app.announce(nextVal ? T("Auto checkpoint turned on.", "เปิดบันทึกงานขึ้น git อัตโนมัติแล้ว") : T("Auto checkpoint turned off.", "ปิดบันทึกงานขึ้น git อัตโนมัติแล้ว"));
+          } catch (e) {
+            showError(e);
+            paint();
+          }
+        });
+      }
     }
   });
 
