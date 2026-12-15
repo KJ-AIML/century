@@ -234,8 +234,9 @@ export function openSelectMenu(select, { query = "" } = {}) {
   select.setAttribute("aria-haspopup", "listbox");
   select.setAttribute("aria-expanded", "true");
   select.setAttribute("aria-controls", id + "-list");
-  render();
+  // Shown first: in the top layer, the current item's scrollIntoView cannot scroll the dialog.
   if (menu.showPopover) menu.showPopover();
+  render();
   place();
   // The caller may refill the list or change its state while it is open (models arriving).
   open.observer = new MutationObserver(() => { if (open?.select === select) { render({ keepInput: true }); place(); } });

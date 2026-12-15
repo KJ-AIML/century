@@ -38,6 +38,7 @@ import { locatedFilesHtml } from "./located-files.js";
 import { sideRow, sideLabel, sideIconButton, stageRing, presenceOf, withPresence } from "./sidebar.js";
 import { terminalOverview } from "./task-terminal.js";
 import { agentProfileCard, roleBadge, roleOf } from "./agent-profile.js";
+import { saveTemplateButton } from "./agent-library.js";
 import { contextCard, contextMeter } from "./context-care.js";
 import { attentionItems, isGlobal, realProjects, sessionAttention } from "./portfolio.js";
 
@@ -529,6 +530,7 @@ export function sessionsPage(s) {
       <div class="console-actions">
         ${canLaunchTerm ? btn("Group chat", "open-group-chat", {id: w.id, cls: "ss-btn", glyph: "chat", title: "Open shared team chat with all sessions in this workspace"}) : ""}
         ${canLaunchTerm && managed ? btn(L("Folder shell"), "workspace-terminal", {id: w.id, cls: "ss-btn", glyph: "terminal", title: L("Opens a plain shell in this folder. It does not start the agent.")}) : ""}
+        ${saveTemplateButton(s, chosen)}
         ${canReopen && managed ? btn("Restart run", "reopen-session", {id: chosen.id, cls: "ss-btn" + (["offline", "stopped", "failed"].includes(chosen.status) ? " primary" : ""), glyph: "refresh"}) : ""}
         ${menu ? `<details class="hm-menu ss-menu"><summary class="ss-icon" title="More" aria-label="More actions for ${esc(chosen.name)}">${icon("dots", 14)}</summary><div class="hm-menu-pop" role="menu">${menu}</div></details>` : ""}
       </div>

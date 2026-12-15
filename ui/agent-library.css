@@ -1,0 +1,96 @@
+/* Agent library (Batch 1 S4, designs/batch-1/agent-library frames 01-06): the Settings page,
+   Save as template, Apply to a session, New session › Start from, and the drift notice.
+   Tokens only (tokens/semantic.css), 0 hex. */
+
+/* ---------- Settings › Agent library (frames 01, 05) ---------- */
+#page .set .set-panel[data-settings-page="library"] { position: relative; }
+#page .set .set-panel[data-settings-page="library"] > * { max-width: 1060px; }
+#page .set .set-panel[data-settings-page="library"] > .set-lead { padding-right: 140px; }
+#page .set .al-top { position: absolute; top: 24px; right: 32px; }
+#page .set .al-top .glyph, #page .set .al-empty .glyph { width: 13px; height: 13px; }
+#page .set .al-group { margin-top: 20px; font-size: var(--text-11); letter-spacing: .06em; text-transform: uppercase; }
+#page .set .al-list { list-style: none; overflow: visible; }
+#page .set .al-row { display: flex; align-items: center; gap: 14px; min-height: 80px; padding: 12px 14px; margin: 0; }
+#page .set .al-row + .al-row { border-top: 1px solid var(--border-subtle); }
+#page .set .al-row:first-child { border-radius: var(--card-radius) var(--card-radius) 0 0; }
+#page .set .al-row:last-child { border-radius: 0 0 var(--card-radius) var(--card-radius); }
+#page .set .al-row:hover, #page .set .al-row:focus-within { background: var(--bg-hover); }
+#page .set .al-mark {
+  display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--radius-6);
+  background: var(--accent-soft); color: var(--accent-fg); font-size: var(--text-11); font-weight: 600; letter-spacing: .02em;
+}
+#page .set .al-text { flex: 1 1 auto; min-width: 0; display: grid; gap: 3px; }
+#page .set .al-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+#page .set .al-name b { font-size: var(--text-14); font-weight: 500; color: var(--fg-default); }
+#page .set .al-badge {
+  display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: var(--radius-4);
+  background: var(--pill-neutral-bg); color: var(--fg-soft); font-size: var(--text-11); white-space: nowrap;
+}
+#page .set :is(.al-desc, .al-meta) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#page .set .al-desc { font-size: var(--text-12); color: var(--fg-soft); }
+#page .set .al-meta { font-size: var(--text-11); color: var(--fg-muted); }
+#page .set .al-used { flex: none; font-size: var(--text-11); color: var(--fg-muted); white-space: nowrap; }
+#page .set .al-acts { display: flex; align-items: center; gap: 6px; flex: none; }
+#page .set .al-acts .set-btn { font-size: var(--text-12); }
+/* Only the hovered row's New session is coral (frame 05). */
+#page .set .al-row:is(:hover, :focus-within) .al-new { background: var(--accent); border-color: transparent; color: var(--on-accent); }
+#page .set .al-dots { width: 28px; padding: 0; border-color: transparent; background: none; list-style: none; }
+#page .set .al-dots::-webkit-details-marker { display: none; }
+#page .set .al-menu .hm-menu-pop { min-width: 180px; }
+#page .set .al-mi-note { margin: 0; padding: 6px 8px; font-size: var(--text-11); color: var(--fg-muted); white-space: normal; }
+#page .set .al-empty {
+  display: grid; justify-items: center; gap: 8px; padding: 28px 16px; text-align: center;
+  border: 1px dashed var(--border-strong); border-radius: var(--card-radius);
+}
+#page .set .al-empty b { font-size: var(--text-14); font-weight: 600; color: var(--fg-default); }
+#page .set .al-empty p { margin: 0; font-size: var(--text-13); color: var(--fg-soft); }
+
+/* ---------- dialogs (frames 02, 03, 06) ---------- */
+.modal:has(.al-dialog) { width: min(620px, calc(100% - 32px)); }
+.al-dialog .al-form { gap: 14px; }
+.al-dialog .field.is-invalid input { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
+.al-dialog .al-field-error { margin: -8px 0 0; color: var(--danger-fg); font-size: var(--text-12); }
+.al-dialog .al-incs, .al-dialog .al-diff { display: grid; border: 1px solid var(--border-subtle); border-radius: var(--radius-8); overflow: hidden; }
+.al-dialog .al-inc { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 12px; margin: 0; color: var(--fg-default); font-size: var(--text-13); font-weight: 400; cursor: pointer; }
+.al-dialog .al-inc + .al-inc { border-top: 1px solid var(--border-subtle); }
+.al-dialog .al-inc input { width: 16px; height: 16px; min-height: 0; flex: none; margin: 0; }
+.al-dialog .al-inc span { flex: 1 1 auto; }
+.al-dialog .al-inc small { flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); font-size: var(--text-12); }
+.al-dialog .al-inc.is-never { color: var(--fg-muted); cursor: default; }
+.al-dialog :is(.al-info, .al-alert, .al-warn) { margin: 0; padding: 9px 12px; border-radius: var(--radius-6); font-size: var(--text-12); line-height: 1.5; }
+.al-dialog .al-info { background: var(--info-bg); color: var(--info-fg); }
+.al-dialog .al-alert { border: 1px solid var(--danger-border); background: var(--danger-bg); color: var(--danger-fg); }
+.al-dialog .al-warn { background: var(--warn-bg); color: var(--warn-fg); }
+.al-dialog .al-diff-row {
+  display: grid; grid-template-columns: 110px minmax(0, .8fr) minmax(0, 1.2fr) auto; align-items: center; gap: 10px;
+  min-height: 36px; padding: 4px 12px; font-size: var(--text-13); font-weight: 400; color: var(--fg-default);
+}
+.al-dialog .al-diff-row + .al-diff-row { border-top: 1px solid var(--border-subtle); }
+.al-dialog .al-diff-row > span:first-child { color: var(--fg-soft); font-size: var(--text-12); }
+.al-dialog .al-diff-row > span { min-width: 0; overflow-wrap: anywhere; }
+.al-dialog .al-diff-row.is-changed .al-after { color: var(--ok-fg); }
+.al-dialog .al-diff-row:not(.is-changed) .al-after { color: var(--fg-muted); }
+.al-dialog .al-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--radius-6); background: var(--bg-inset); box-shadow: inset 0 0 0 1px var(--border-subtle); }
+.al-dialog .al-seg button {
+  height: 24px; min-height: 0; padding: 0 8px; border: 0; border-radius: var(--radius-4); background: none; box-shadow: none;
+  color: var(--fg-muted); font: inherit; font-size: var(--text-11); font-weight: 500; cursor: pointer; white-space: nowrap;
+}
+.al-dialog .al-seg button.is-on { background: var(--bg-raised); color: var(--fg-default); box-shadow: 0 0 0 1px var(--border-subtle); }
+.al-dialog .al-when { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin: 0; color: var(--fg-default); font-size: var(--text-13); font-weight: 400; cursor: pointer; }
+.al-dialog .al-when input { width: 14px; height: 14px; min-height: 0; margin: 0; flex: none; }
+.al-dialog .al-when small { flex-basis: 100%; padding-left: 22px; color: var(--fg-muted); font-size: var(--text-12); }
+.al-dialog .al-when.is-off { color: var(--fg-muted); cursor: default; }
+.al-dialog .field-note:has(> .glyph) { display: flex; gap: 6px; align-items: flex-start; margin: 0; }
+.al-dialog .al-tune { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+
+/* ---------- New session › Start from (frame 04) ---------- */
+.al-tag { margin-left: 8px; color: var(--accent-fg); font-size: var(--text-11); font-weight: 500; }
+[data-dialog="new-session"] .al-start { margin-bottom: 12px; }
+[data-dialog="new-session"] .al-start-note { margin: -6px 0 12px; }
+
+/* ---------- drift notice on the Agent profile card (frame 06) ---------- */
+.al-drift { display: grid; gap: 6px; width: 100%; padding: 10px 12px; border: 1px solid var(--warn-border); border-radius: var(--radius-8); background: var(--warn-tint); }
+.al-drift b { color: var(--warn-fg); font-size: var(--text-13); font-weight: 600; }
+.al-drift p { margin: 0; color: var(--fg-soft); font-size: var(--text-12); line-height: 1.5; }
+.al-drift-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.console-actions [data-act="al-save-open"] .glyph { width: 14px; height: 14px; }

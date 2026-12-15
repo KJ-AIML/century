@@ -42,6 +42,7 @@ import { installNeeds } from "./needs.js";
 import { installMembers, insertMention } from "./members.js";
 import { installSpaceAdmin, mergeSpaceSummary, isLeftHere, readLeft, markLeft } from "./space-admin.js";
 import { installAgentProfile } from "./agent-profile.js";
+import { installAgentLibrary } from "./agent-library.js";
 import { installContextCare } from "./context-care.js";
 import { autostartNotice } from "./agent-autostart.js";
 import { installProjectAdmin } from "./project-admin.js";
@@ -3354,6 +3355,9 @@ document.addEventListener("submit", (e) => {
         }
         if (type === "native") p.openTerminal = true;
         const row = await invoke("session.create", p);
+        // Agent library: the template's role, persona, instructions and MCP servers for this session.
+        const startFrom = state.dialog?.type === "new-session" ? state.dialog.template : "";
+        if (startFrom) await invoke("agent.templates.apply", {sessionId:row.id, templateId:startFrom, instructions:"replace", lang:state.settings?.language === "th" ? "th" : "en"}).catch(e => announce(detailError(e), true));
         clearDrafts(
           "new-session-name",
           "new-session-task",
@@ -3496,6 +3500,17 @@ installAgentProfile({
   repaintDialog: () => paintDialog(),
   announce: (text, error) => announce(text, error),
   refresh: () => refresh(),
+});
+// Agent library (agent-library.js): Settings › Agent library, Save as template, Apply, Start from.
+installAgentLibrary({
+  state, invoke, detailError,
+  openDialog: (d) => openDialog(d),
+  closeModal: () => closeModal(),
+  repaintDialog: () => paintDialog(),
+  paint: () => paint(),
+  announce: (text, error) => announce(text, error),
+  refresh: () => refresh(),
+  newSession: () => { const real = realProjects(state.data); if (isGlobal(state) && real.length !== 1) openDialog({type:"project-target"}); else startSession(isGlobal(state) ? real[0].id : state.workspaceId); },
 });
 // Context care (context-care.js): Restart with summary, Compact, the Settings default.
 installContextCare({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh() });
