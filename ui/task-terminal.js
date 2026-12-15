@@ -4,8 +4,10 @@
 // show(), so it never makes the app inert) lives in the main column (.frame, outside #page so a
 // repaint never touches it) and is placed by the app after every paint:
 //   view  : the Terminal view, filling the main column (sidebar row "Terminal");
-//   panel : the bottom panel under a task conversation (⌃` / Ctrl `), the composer stays above it.
-// Every terminal.* call, the read loop, input, resize and fit are unchanged.
+//   panel : the bottom panel under a task conversation (⌃` / Ctrl `), the composer stays above it;
+//   right : Batch 2 P2, docked over the Terminal tab's slot in the right work panel.
+// Every terminal.* call, the read loop, input, resize and fit are unchanged: moving between places
+// moves this one dialog, so a terminal keeps its xterm, input queue, read cursor and native ID.
 import { icon } from "./visuals.js";
 import {
   QUICK_LAUNCHERS, boardCommands, isAgentTab, terminalMode, panelHeight, terminalStatus,
@@ -19,6 +21,11 @@ let latestSignals = {};
 let panelOpen = false;
 let place$ = { view: "", taskId: "" };
 let readingObserved = null, readingObserver = null;
+// Batch 2 P2: the terminal key the right panel's Terminal tab asks for ("" when that tab is not
+// showing), the key that gave the dock to another terminal until the tab asks again, and the slot.
+let rightKey = "", yielded = "";
+let slotObserved = null, slotObserver = null, frameTick = 0;
+const SLOT = "#sheet[open] .work-panel:not([hidden]) [data-term-slot]";
 
 const IS_WIN = typeof navigator !== "undefined" && /Win/i.test(navigator.platform || navigator.userAgent || "");
 const QUICK_BOARD_CMDS = boardCommands(IS_WIN);
@@ -163,6 +170,7 @@ function createDock() {
   const frame = frameEl();
   if (frame) new ResizeObserver(() => measure()).observe(frame);
   readingObserver = new ResizeObserver(() => measure());
+  slotObserver = new ResizeObserver(() => tick());
   new MutationObserver(() => {
     for (const row of terminals.values()) row.xterm.options.theme = colors();
   }).observe(document.documentElement, {attributes:true, attributeFilter:["data-theme", "data-accent-color", "data-contrast-mode"]});
@@ -193,6 +201,8 @@ export function toggleTerminalPanel() {
 
 function minimize() {
   if (!dock) return;
+  // Docked in the right panel: Esc leaves the terminal for the panel's tab bar; nothing closes.
+  if (dock.dataset.mode === "right") { focusAway(); return; }
   if (dock.dataset.mode === "panel") {
     panelOpen = false;
     place();
@@ -246,25 +256,39 @@ export function configureTerminal(hooks) {
   host = {...host, ...hooks};
 }
 
-/** Called by the app after every paint with the current view and task. */
+/**
+ * Called by the app after every paint with the current view and task, and `right`: the terminal key
+ * of the right panel's Terminal tab when that tab is showing (its [data-term-slot]), else "".
+ */
 export function placeTerminal(next) {
   place$ = {view: next?.view || "", taskId: next?.taskId || ""};
+  const key = next?.right || "";
+  if (key !== rightKey) { rightKey = key; yielded = ""; }
   place();
 }
 
 function place() {
   if (!dock) return;
-  const mode = terminalMode({...place$, panelOpen, count: terminals.size});
+  const docked = rightKey && rightKey !== yielded ? terminals.get(rightKey) : null;
+  const mode = terminalMode({...place$, panelOpen, count: terminals.size, right: Boolean(docked)});
   const frame = dock.parentElement;
   if (frame?.classList.contains("frame")) {
     if (mode) frame.dataset.term = mode;
     else delete frame.dataset.term;
   }
   if (!mode) {
-    if (dock.open) dock.close();
+    hideDock();
     return;
   }
+  // Docking in the right tab takes the terminal out of the bottom panel (one placement at a time).
+  let switched = false;
+  if (mode === "right") {
+    panelOpen = false;
+    if (selected !== docked) { select(docked); switched = true; }
+  }
   if (dock.dataset.mode !== mode) {
+    // Moving the dialog never keeps keyboard focus in a placement the user did not pick.
+    if (dock.open && dock.contains(document.activeElement)) focusAway();
     dock.dataset.mode = mode;
     const label = mode === "panel" ? "Close panel (Esc)" : "Hide terminal (Esc)";
     hide.innerHTML = mode === "panel" ? icon("x", 15) : PANEL;
@@ -273,17 +297,66 @@ function place() {
   }
   measure();
   const opening = !dock.open;
-  if (opening) dock.show();
+  if (opening) {
+    // show() focuses the dialog's first control; a repaint that docks the terminal keeps focus where it was.
+    const before = document.activeElement;
+    dock.show();
+    if (mode === "right" && before && before !== document.body && !dock.contains(before) && before.isConnected) before.focus({preventScroll:true});
+  }
   const row = selected;
   if (!row) return;
   if (!row.xterm.element) row.xterm.open(row.host);
   fitScreen(row);
-  if (opening) { controls(); scheduleRead(row, 0); }
+  if (opening || switched) { controls(); scheduleRead(row, 0); }
+}
+
+// Hide the dialog (the job keeps running; reading stops until it shows again, from the saved cursor).
+function hideDock() {
+  const had = dock.open && dock.contains(document.activeElement);
+  if (dock.open) dock.close();
+  if (had) focusAway();
+}
+
+// Focus leaves the terminal: the right panel's active tab, else the composer, else the task title.
+function focusAway() {
+  const to = document.querySelector('#sheet[open] .work-panel:not([hidden]) .panel-bar [data-act="panel-tab"][aria-pressed="true"]') ||
+    document.getElementById("message") || document.getElementById("desk-title");
+  to?.focus({preventScroll:true});
+}
+
+// Right tab geometry: the dialog covers the tab's empty content slot (tab bar, splitter and the
+// tab's own chips and keys stay exposed). The slot is observed; work is coalesced per frame.
+function measureRight() {
+  const frame = dock?.parentElement;
+  const slot = document.querySelector(SLOT);
+  if (slot !== slotObserved) {
+    if (slotObserved) slotObserver.unobserve(slotObserved);
+    if (slot) slotObserver.observe(slot);
+    slotObserved = slot;
+  }
+  if (!slot || !frame) return false;
+  const f = frame.getBoundingClientRect(), r = slot.getBoundingClientRect();
+  const set = (name, value) => { const v = Math.round(value) + "px"; if (frame.style.getPropertyValue(name) !== v) frame.style.setProperty(name, v); };
+  set("--term-x", r.left - f.left - frame.clientLeft);
+  set("--term-y", r.top - f.top - frame.clientTop);
+  set("--term-w", r.width);
+  set("--term-h", r.height);
+  return r.width > 0 && r.height > 0;
+}
+
+function tick() {
+  if (frameTick || typeof requestAnimationFrame !== "function") return;
+  frameTick = requestAnimationFrame(() => {
+    frameTick = 0;
+    if (!dock?.open || dock.dataset.mode !== "right") return;
+    if (measureRight()) fitScreen(selected);
+  });
 }
 
 // Panel geometry: as wide as the conversation column (the right drawer keeps its full height) and
 // 42 % of the main column; the column pads its bottom by the same height so the composer stays visible.
 function measure() {
+  if (dock?.dataset.mode === "right") { tick(); measureRight(); return; }
   const frame = dock?.parentElement;
   if (!frame?.classList.contains("frame") || dock.dataset.mode !== "panel" || !dock.open && frame.dataset.term !== "panel") return;
   const box = frame.getBoundingClientRect();
@@ -373,7 +446,8 @@ function renderTabs() {
   tabStrip.replaceChildren(...buttons);
 }
 
-function show(row, focus = true) {
+// Make `row` the one screen that shows and reads (the others keep their cursors).
+function select(row) {
   clearTimeout(selected?.timer);
   selected = row;
   confirming = false;
@@ -381,13 +455,23 @@ function show(row, focus = true) {
   dock.dataset.terminalTask = row.options.taskId;
   caption.textContent = row.options.workspaceName + " / " + row.options.title;
   renderTabs();
-  if (!dock.open) {
+}
+
+function show(row, focus = true) {
+  const key = row.options.taskId;
+  // Another terminal shown on purpose (header, Sessions, Ctrl+`) takes the bottom panel; the right
+  // tab keeps its own session and shows "Show here" until it is picked again. Never a redirect.
+  const right = Boolean(rightKey) && key === rightKey;
+  if (rightKey) yielded = right ? "" : rightKey;
+  const wasRight = dock.open && dock.dataset.mode === "right";
+  select(row);
+  if (!right && (!dock.open || wasRight)) {
     // In a task the terminal opens as its bottom panel; anywhere else it opens the Terminal view.
     // place() again in case the app was already on the Terminal view (no navigation, no paint).
     if (host.inTask()) panelOpen = true;
     else host.openView();
-    place();
   }
+  place();
   if (!dock.open) return;
   if (!row.xterm.element) row.xterm.open(row.host);
   fitScreen(row);
@@ -397,7 +481,7 @@ function show(row, focus = true) {
 }
 
 function fitScreen(row) {
-  if (!row || !dock?.open || !row.xterm.element || !row.host.clientWidth || row.host.hidden) return;
+  if (!row || !dock?.open || !row.xterm.element || !row.host.clientWidth || !row.host.clientHeight || row.host.hidden) return;
   const size = row.fit.proposeDimensions();
   if (!size || !Number.isFinite(size.cols) || !Number.isFinite(size.rows)) return;
   const cols = Math.max(20, Math.min(300, size.cols));
@@ -487,9 +571,19 @@ function discard(row) {
   if (selected === row) selected = [...terminals.values()].at(-1);
 }
 
-/** Reattach an open tab to a terminal the backend just restarted (for example a new model). */
-export async function reattachTaskTerminal(options) {
+/**
+ * Reattach an open tab to a terminal the backend just restarted (for example a new model).
+ * With `{live: true}` (Batch 2 P2, the right panel's Terminal tab) the backend lists this key as
+ * running: a tab that already shows it is kept as is (same xterm, input queue and native ID), and
+ * a missing one attaches to it. terminal.open returns the running PTY's ID; it never starts a
+ * second one for a live key.
+ */
+export async function reattachTaskTerminal(options, { live = false } = {}) {
   const existing = terminals.get(options.taskId);
+  if (live) {
+    if (!existing) await openTaskTerminal(options);
+    return;
+  }
   if (!existing) return;
   discard(existing);
   await openTaskTerminal(options);
@@ -512,7 +606,9 @@ async function closeTab(row) {
   row.xterm.dispose();
   row.host.remove();
   if (selected === row) selected = [...terminals.values()].at(-1);
-  if (selected) show(selected);
+  // Ended from the right tab: the tab shows its own empty state; no other terminal pops up.
+  if (selected && row.options.taskId === rightKey) { select(selected); place(); host.changed(); }
+  else if (selected) show(selected);
   else { renderTabs(); place(); host.changed(); }
   return true;
 }
@@ -556,4 +652,42 @@ export async function openTaskTerminal(options) {
     updateError(row, err);
   }
   if (row === selected) controls();
+}
+
+// ---------------------------------------------------------------- Batch 2 P2: the right tab
+
+/** "" (no tab here), "starting", "running", "exited" or "failed" for a terminal key. */
+export function terminalState(key) {
+  const row = terminals.get(key);
+  return row ? (row.closing ? "exited" : terminalPhase(row)) : "";
+}
+
+/** The right tab asks for its terminal again ("Show here", a chip): dock it, optionally focus it. */
+export function dockTerminal(key, { focus = false } = {}) {
+  if (!dock || !key || key !== rightKey) return false;
+  yielded = "";
+  place();
+  const row = terminals.get(key);
+  if (!row || !dock.open || dock.dataset.mode !== "right" || selected !== row) return false;
+  if (focus) row.xterm.focus();
+  return true;
+}
+
+/** The tab's key row (Esc, Ctrl C, ↑, ↓, Enter): only ever to this key's own docked terminal. */
+export function sendTerminalKeys(key, data) {
+  const row = terminals.get(key);
+  if (!row || row !== selected || !dock?.open || dock.dataset.mode !== "right") return false;
+  sendKeys(row, data);
+  row.xterm.focus();
+  return true;
+}
+
+/** Open in Terminal: the same terminal in the full-page Terminal view. */
+export function expandTerminal(key) {
+  const row = terminals.get(key);
+  if (!row) return false;
+  select(row);
+  host.openView();
+  place();
+  return true;
 }
