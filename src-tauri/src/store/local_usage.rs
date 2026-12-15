@@ -243,6 +243,31 @@ fn append_unix_search_dirs(dirs: &mut Vec<PathBuf>) {
     }
 }
 
+/// The native codex.exe that npm's `codex.cmd` shim wraps, in the same layout the managed
+/// runner looks in (runtime/process.rs): `node_modules/@openai/codex/node_modules/@openai/
+/// codex-win32-<arch>/vendor/<triple>/bin/codex.exe` beside the shim.
+#[cfg(windows)]
+fn native_codex_beside_shim(shim: &Path) -> Option<PathBuf> {
+    let (arch, triple) = if cfg!(target_arch = "aarch64") {
+        ("arm64", "aarch64-pc-windows-msvc")
+    } else {
+        ("x64", "x86_64-pc-windows-msvc")
+    };
+    let exe = shim
+        .parent()?
+        .join("node_modules")
+        .join("@openai")
+        .join("codex")
+        .join("node_modules")
+        .join("@openai")
+        .join(format!("codex-win32-{arch}"))
+        .join("vendor")
+        .join(triple)
+        .join("bin")
+        .join("codex.exe");
+    real_file(&exe).then_some(exe)
+}
+
 pub(crate) fn find_native_executable(provider: &str) -> Result<PathBuf, String> {
     let mut dirs = path_dirs();
     let home = user_home();
@@ -325,6 +350,14 @@ pub(crate) fn find_native_executable(provider: &str) -> Result<PathBuf, String> 
         for name in names {
             let candidate = dir.join(name);
             if executable_file(&candidate) {
+                // npm's codex.cmd is a batch shim: launched through cmd.exe it gets no kickoff,
+                // board folder or model, so it never goes on call. Use the binary it wraps.
+                #[cfg(windows)]
+                if *name == "codex.cmd" {
+                    if let Some(exe) = native_codex_beside_shim(&candidate) {
+                        return Ok(exe);
+                    }
+                }
                 return Ok(candidate);
             }
         }
@@ -1133,6 +1166,29 @@ pub(crate) fn scan_local_usage() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// npm on Windows installs Codex as a `codex.cmd` shim. A batch shim gets no kickoff,
+    /// so a terminal Codex started from it never went on call and board posts never reached it.
+    #[cfg(windows)]
+    #[test]
+    fn codex_npm_shim_resolves_to_the_packaged_codex_exe() {
+        let npm = tempfile::tempdir().unwrap();
+        let shim = npm.path().join("codex.cmd");
+        std::fs::write(&shim, "@echo off\r\n").unwrap();
+        // Without the packaged binary the shim stays the answer.
+        assert_eq!(native_codex_beside_shim(&shim), None);
+        let exe = npm.path().join("node_modules/@openai/codex/node_modules/@openai")
+            .join(format!("codex-win32-{}", if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" }))
+            .join("vendor")
+            .join(if cfg!(target_arch = "aarch64") { "aarch64-pc-windows-msvc" } else { "x86_64-pc-windows-msvc" })
+            .join("bin/codex.exe");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, b"MZ").unwrap();
+        let found = native_codex_beside_shim(&shim).expect("packaged codex.exe");
+        assert_eq!(found, exe);
+        assert!(crate::native_console::supports_kickoff(&found), "the packaged exe gets the on-call kickoff");
+        assert!(!crate::native_console::supports_kickoff(&shim));
+    }
 
     #[test]
     fn detect_tools_lists_all_six_providers() {
