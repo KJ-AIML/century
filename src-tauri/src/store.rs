@@ -554,6 +554,16 @@ fn by_id(db: &Connection, base: &str, id: &str) -> Result<Value> {
         .ok_or_else(|| "The requested record no longer exists.".into())
 }
 
+/// Batch 1 S3: a project whose folder is gone from disk says so (`missing`), so the Ctrl+P
+/// switcher can offer Locate… instead of opening a broken project. Local check only.
+fn mark_missing_folders(workspaces: &mut Value) {
+    for ws in workspaces.as_array_mut().into_iter().flatten() {
+        let path = ws["path"].as_str().unwrap_or("").to_owned();
+        let skip = ws["sample"] == true || ws["folderless"] == true || path.is_empty();
+        ws["missing"] = Value::Bool(!skip && !Path::new(&path).is_dir());
+    }
+}
+
 fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
     // Previews never show a request card's tagged line (crate::prompts): only its words.
     let messages =
@@ -588,6 +598,7 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
         "thisDevice": team_mirror::device_label(),
         "thisPlatform": match std::env::consts::OS { "macos" => "darwin", "windows" => "win32", os => os },
     });
+    mark_missing_folders(&mut data["workspaces"]);
     room::add_presence(db, &mut data["sessions"])?;
     agent_activity::annotate(db, &mut data["sessions"])?;
     checkpoints::annotate(db, &mut data["sessions"])?;

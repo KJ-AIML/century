@@ -133,7 +133,9 @@ export function dialogContent(s) {
   }
   if (d.type === "attach-project") {
     const project = s.data.workspaces.find(p => p.id === d.id);
-    return shell(d,title("Attach a folder")+'<p class="form-hint">'+esc(project?.name)+'</p><form class="form-grid" data-form="attach-project" data-id="'+esc(d.id)+'">'+
+    // Batch 1 S3: Locate… for a project whose folder is gone from disk uses the same form.
+    return shell(d,title(project?.missing ? "Locate the folder" : "Attach a folder")+'<p class="form-hint">'+esc(project?.name)+
+      (project?.missing ? ' · '+esc("Was at "+project.path) : '')+'</p><form class="form-grid" data-form="attach-project" data-id="'+esc(d.id)+'">'+
       field("Checkout folder",'<span class="input-with-button"><input autofocus name="path" required autocomplete="off" placeholder="Select the project checkout">'+
         btn("Browse…","pick-folder",{glyph:"folder"})+'</span>')+footer("Attach folder")+'</form>');
   }

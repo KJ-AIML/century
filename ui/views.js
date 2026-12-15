@@ -242,9 +242,8 @@ export function rail(s) {
       '<button type="button" class="sb-icon-btn' + (s.view === "projects" ? " is-on" : "") + '" data-act="nav" data-view="projects" title="All projects" aria-label="All projects"' + (s.view === "projects" ? ' aria-current="page"' : "") + '>' + icon("stack", 15) + '</button>' +
       '<button type="button" class="sb-icon-btn rail-start" data-act="new-session" title="New session · Ctrl N" aria-label="New session">' + icon("plus", 16) + '</button>' +
     '</span></div>';
-  const pathRow = global
-    ? (real.length ? '<div class="sb-projects" aria-label="Project shortcuts">' + real.slice(0,4).map(project =>
-        sideRow({act:"switch-workspace", id:project.id, cls:"rail-project", lead:icon(project.folderless ? "stack" : "folder", 15), label:project.name, title:project.name})).join("") + '</div>' : "")
+  // Batch 1 S3: every project is listed under PROJECTS (#rail-projects, project-folders.js).
+  const pathRow = global ? ""
     : !w ? '<div class="sb-path is-empty"><span>' + esc(placeSub) + '</span></div>'
     : w.sample ? '<div class="sb-path" title="Sample workspace">' + icon("folder", 14) + '<span>Sample workspace</span></div>'
     : w.folderless ? '<div class="sb-path">' + icon("folder", 14) + '<span>No folder attached</span>' +

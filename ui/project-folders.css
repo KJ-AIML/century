@@ -1,0 +1,354 @@
+/* Batch 1 S3 · project folders (sidebar PROJECTS) and the Ctrl+P switcher
+   (ui/project-folders.js, ui/project-switcher.js; design: designs/batch-1/folders-switcher 01-08).
+   Sidebar rows reuse sidebar.css (.sb-row 28 px, .sb-label, .sb-icon-btn, .sb-count); the switcher
+   reuses the Ctrl+K palette's sizes (search-palette.css). Existing tokens only, no hard-coded colours.
+   Coral (--accent / --focus-ring) marks focus and drop targets; saffron = needs you, jade = working,
+   red = an error. */
+
+/* ---------- status dot (sidebar and switcher) ---------- */
+.pf-dot {
+  flex: none;
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--fg-faint, var(--border-strong));
+}
+.pf-dot[data-tone="needs"] { background: var(--warn-fg); }
+.pf-dot[data-tone="working"] { background: var(--ok-fg); }
+.pf-dot[data-tone="missing"] { background: var(--danger-fg); }
+
+/* ---------- PROJECTS section ---------- */
+#app-shell .rail .sb-folders:empty { display: none; }
+#app-shell .rail .sb-folders .pf-label .sb-icon-btn { opacity: 0; }
+#app-shell .rail .sb-folders:hover .pf-label .sb-icon-btn,
+#app-shell .rail .sb-folders:focus-within .pf-label .sb-icon-btn { opacity: 1; }
+@media (hover: none) { #app-shell .rail .sb-folders .pf-label .sb-icon-btn { opacity: 1; } }
+
+#app-shell .rail .pf-group { display: grid; gap: 1px; border-radius: 6px; }
+#app-shell .rail .pf-item { position: relative; display: flex; min-width: 0; }
+#app-shell .rail .pf-item > .sb-row { flex: 1 1 auto; }
+#app-shell .rail .pf-in > .sb-row { padding-inline-start: 26px; }
+#app-shell .rail .pf-folder { color: var(--fg-soft); gap: 6px; }
+#app-shell .rail .pf-folder .sb-lead { width: 16px; }
+#app-shell .rail .pf-caret {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  display: grid;
+  place-items: center;
+  color: var(--fg-muted);
+}
+#app-shell .rail .pf-caret .glyph { width: 12px; height: 12px; }
+#app-shell .rail .pf-project .sb-lead { width: 12px; }
+#app-shell .rail .pf-project.is-missing .sb-lbl { color: var(--danger-fg); }
+
+/* ⋯ shows on hover or keyboard focus and sits over the count. */
+#app-shell .rail .pf-more {
+  position: absolute;
+  right: 4px;
+  top: 2px;
+  opacity: 0;
+}
+#app-shell .rail .pf-item:hover .pf-more,
+#app-shell .rail .pf-more:focus-visible,
+#app-shell .rail .pf-item:focus-within .pf-more { opacity: 1; }
+#app-shell .rail .pf-item:hover > .sb-row .sb-trail,
+#app-shell .rail .pf-item:focus-within > .sb-row .sb-trail { visibility: hidden; }
+@media (hover: none) { #app-shell .rail .pf-more { opacity: 1; } }
+
+/* inline create / rename (frame 02, error frame 05): bg-input with a 1 px coral or red ring */
+#app-shell .rail .pf-edit {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px 0 8px;
+  border-radius: 6px;
+  background: var(--bg-input);
+  box-shadow: inset 0 0 0 1px var(--focus-ring);
+  color: var(--fg-muted);
+}
+#app-shell .rail .pf-edit.is-error { box-shadow: inset 0 0 0 1px var(--danger-fg); }
+#app-shell .rail .pf-edit .sb-lead { width: 16px; height: 16px; display: grid; place-items: center; }
+#app-shell .rail .pf-edit .sb-lead .glyph { width: 16px; height: 16px; }
+#app-shell .rail .pf-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--fg-default);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+#app-shell .rail .pf-edit kbd {
+  flex: none;
+  color: var(--fg-muted);
+  font: 500 10.5px/1 var(--display);
+}
+#app-shell .rail .pf-error {
+  margin: 2px 0 4px;
+  padding: 0 8px;
+  color: var(--danger-fg);
+  font-size: 11px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+/* drag (frame 03): the target folder gets the coral soft fill + ring and a tip; the source dims */
+#app-shell .rail .pf-group.is-drop { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--focus-ring); }
+#app-shell .rail .pf-folder.is-drop { color: var(--fg-default); }
+#app-shell .rail .pf-project.is-dragging { opacity: .45; }
+#app-shell .rail .pf-drop-tip {
+  justify-self: start;
+  margin: 0 0 2px 26px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: var(--fg-default);
+  color: var(--bg-canvas);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+body.pf-dragging, body.pf-dragging #app-shell .rail .sb-row { cursor: grabbing; user-select: none; }
+.pf-ghost {
+  position: fixed;
+  z-index: 2147483000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  box-shadow: var(--surface-elev-3), inset 0 0 0 1px var(--focus-ring);
+  color: var(--fg-default);
+  font: 500 13px/1 var(--display);
+  pointer-events: none;
+}
+
+/* empty state (frame 04): one dashed hint with a New folder button */
+#app-shell .rail .pf-hint {
+  position: relative;
+  margin: 2px 0 6px;
+  padding: 10px 12px;
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+#app-shell .rail .pf-hint strong { color: var(--fg-default); font-size: 12.5px; font-weight: 600; }
+#app-shell .rail .pf-hint p { margin: 0; }
+#app-shell .rail .pf-hint-x { position: absolute; top: 6px; right: 6px; width: 20px; height: 20px; }
+#app-shell .rail .pf-hint-btn {
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-default);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+#app-shell .rail .pf-hint-btn:hover { background: var(--bg-hover); }
+#app-shell .rail :is(.pf-hint-btn, .pf-more):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--focus-ring);
+}
+
+/* delete confirm (frame 05): a small dialog-styled popover anchored to the folder */
+.pf-pop {
+  position: fixed;
+  z-index: 60;
+  width: 300px;
+  padding: 14px 16px 12px;
+  border-radius: var(--dialog-radius);
+  background: var(--bg-surface);
+  box-shadow: var(--surface-elev-3), 0 0 0 1px var(--border-subtle);
+  color: var(--fg-default);
+  font: 400 12.5px/1.45 var(--display);
+}
+.pf-pop h3 { margin: 0 0 8px; font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; }
+.pf-pop p { margin: 0 0 12px; color: var(--fg-muted); }
+.pf-pop-foot { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ---------- Ctrl+P switcher (frames 06-08): the Ctrl+K palette chrome ---------- */
+#switcher.psw-dialog {
+  width: min(600px, calc(100% - 32px));
+  inset-block: 64px auto;
+  max-height: calc(100vh - 96px);
+  margin-inline: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--dialog-radius);
+  background: var(--bg-surface);
+  box-shadow: var(--surface-elev-3);
+  color: var(--fg-default);
+}
+/* the backdrop is the shared dialog::backdrop (styles.css) */
+#switcher .psw { display: flex; flex-direction: column; max-height: calc(100vh - 98px); font: 430 13px/1.35 var(--display); }
+#switcher .psw-input {
+  flex: none;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--fg-icon);
+}
+#switcher .psw-input > .glyph { width: 16px; height: 16px; flex: none; }
+#switcher .psw-input input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  color: var(--fg-default);
+  font: 430 14px/1 var(--display);
+}
+#switcher .psw-input input::placeholder { color: var(--fg-faint); }
+#switcher .psw-count { flex: none; color: var(--fg-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+#switcher kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  background: var(--bg-inset);
+  color: var(--fg-muted);
+  font: 500 10.5px/1 var(--display);
+}
+
+#switcher .psw-filters {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#switcher .psw-chip {
+  flex: none;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-muted);
+  font: 500 12px/1 var(--display);
+  cursor: pointer;
+}
+#switcher .psw-chip:hover { background: var(--bg-hover); color: var(--fg-default); }
+#switcher .psw-chip.is-on { background: var(--bg-selected); color: var(--fg-default); box-shadow: inset 0 0 0 1px var(--border-subtle); }
+#switcher .psw-folder {
+  flex: none;
+  width: auto;
+  field-sizing: content;
+  height: 24px;
+  margin-inline-start: 6px;
+  padding: 0 24px 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background-color: transparent;
+  color: var(--fg-muted);
+  font: 500 12px/1 var(--display);
+}
+#switcher .psw-folder:hover { background-color: var(--bg-hover); color: var(--fg-default); }
+#switcher :is(.psw-chip, .psw-folder, .psw-row, .psw-action):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--focus-ring);
+}
+
+#switcher .pal-results {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: min(420px, calc(100vh - 220px));
+  padding: 4px 6px 8px;
+  overflow-y: auto;
+}
+#switcher .pal-group { display: flex; align-items: center; height: 26px; margin-top: 4px; padding: 0 8px; }
+#switcher .pal-group h3 { margin: 0; color: var(--fg-muted); font: 600 11px/1 var(--display); letter-spacing: .02em; }
+#switcher .pal-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-soft);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+#switcher .pal-row:hover { background: var(--bg-hover); }
+#switcher .pal-row.is-sel { background: var(--bg-selected); color: var(--fg-default); box-shadow: inset 0 0 0 1px var(--border-subtle); }
+#switcher .psw-row.is-missing { background: var(--danger-bg); }
+#switcher .psw-row.is-missing.is-sel { box-shadow: inset 0 0 0 1px var(--danger-border, var(--danger-line)); }
+#switcher .psw-name { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-default); font-weight: 500; }
+#switcher .psw-sub { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); font-size: 12px; }
+#switcher .psw-meta { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+#switcher .psw-meta.is-error { color: var(--danger-fg); }
+#switcher .psw-meta u { text-decoration: none; }
+#switcher .psw-row.is-sel .psw-meta u { text-decoration: underline; }
+#switcher mark { border-radius: 2px; background: var(--accent-soft); color: var(--fg-default); }
+#switcher .pal-lead {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: var(--bg-inset);
+  color: var(--fg-icon);
+}
+#switcher .psw-action .psw-name { flex: 1 1 auto; max-width: none; }
+#switcher .psw-empty { display: flex; align-items: flex-start; gap: 10px; padding: 14px 10px 10px; color: var(--fg-muted); font-size: 12px; }
+#switcher .psw-empty .glyph { flex: none; margin-top: 1px; color: var(--fg-icon); }
+#switcher .psw-empty p { margin: 0; overflow-wrap: anywhere; }
+#switcher .psw-empty strong { display: block; margin-bottom: 3px; color: var(--fg-default); font-size: 13px; font-weight: 600; }
+
+#switcher .pal-foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 7px 14px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-inset);
+  color: var(--fg-muted);
+  font-size: 11.5px;
+}
+#switcher .pal-foot span { display: inline-flex; align-items: center; gap: 3px; }
+#switcher .psw-of { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 900px) {
+  #switcher.psw-dialog { inset-block: 48px auto; }
+  #switcher .psw-sub { display: none; }
+}
