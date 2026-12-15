@@ -4,6 +4,7 @@ mod context_care;
 mod models;
 mod profiles;
 mod prompt_watch;
+mod review;
 pub(crate) mod worktree;
 
 fn tuning(session: &Value) -> crate::native_console::Tuning {
@@ -296,6 +297,8 @@ impl Controller {
                 data["installedTools"] = json!(crate::store::local_usage::detect_tools());
                 return Ok(data);
             }
+            // Batch 2 P4: read-only review of a session branch vs local main (controller/review.rs).
+            "review.summary" | "review.file" => return self.review_op(op, &p),
             "worktree.status" => return self.worktree_info(field(&p, "sessionId")?, false),
             "worktree.diff" => return self.worktree_info(field(&p, "sessionId")?, true),
             "worktree.commit" => self.worktree_commit(&p)?,

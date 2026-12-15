@@ -1,0 +1,220 @@
+/* Batch 2 · P4 Review tab (designs/batch-2/right-panel frames 04 and 08c). Read-only diff of one
+   session's worktree branch vs local main: header, changed files by section, one file's patch. */
+#sheet .live-desk.conv .panel-tool.review-tool {
+  display: flex;
+  flex-direction: column;
+  place-items: stretch;
+  gap: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+#sheet .live-desk.conv .review-tool code { padding: 0; border: 0; border-radius: 0; background: none; font: 12px var(--mono); }
+#sheet .live-desk.conv .rv-muted { color: var(--fg-muted); font-weight: 400; }
+#sheet .live-desk.conv .rv-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-height: 44px;
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+#sheet .live-desk.conv .rv-head > .glyph { flex: none; color: var(--fg-icon); }
+#sheet .live-desk.conv .rv-branch { overflow: hidden; min-width: 0; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+#sheet .live-desk.conv .rv-head code.rv-muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sheet .live-desk.conv .rv-vs { color: var(--fg-muted); font-size: 12px; }
+#sheet .live-desk.conv .rv-base {
+  width: auto;
+  min-width: 72px;
+  max-width: 180px;
+  height: 28px;
+  padding: 0 26px 0 10px;
+  font-size: 12.5px;
+}
+#sheet .live-desk.conv .rv-head .rv-stat { margin-left: auto; }
+#sheet .live-desk.conv .rv-stat { flex: none; font: 12px var(--mono); white-space: nowrap; }
+#sheet .live-desk.conv .rv-add { color: var(--ok-fg); }
+#sheet .live-desk.conv .rv-del { color: var(--danger-fg); }
+#sheet .live-desk.conv .rv-refs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  flex: none;
+  margin: 0;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--fg-muted);
+  font-size: 11.5px;
+}
+#sheet .live-desk.conv .rv-refs code { color: var(--fg-soft); font-size: 11px; }
+#sheet .live-desk.conv .rv-warn { display: flex; gap: 6px; align-items: center; flex: none; margin: 0; padding: 6px 16px; color: var(--warn-fg); background: var(--warn-tint); font-size: 12px; }
+
+/* Changed files: grouped Committed / Staged / Unstaged / Untracked. */
+#sheet .live-desk.conv .rv-files {
+  flex: 0 1 auto;
+  max-height: 40%;
+  min-height: 72px;
+  overflow: auto;
+  padding: 8px 8px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+#sheet .live-desk.conv .rv-files h3 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 8px 6px;
+  color: var(--fg-default);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+#sheet .live-desk.conv .rv-files h3 small { font-size: 11.5px; }
+#sheet .live-desk.conv .rv-group h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 2px;
+  padding: 0 8px;
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+#sheet .live-desk.conv .rv-group h4 small { margin-left: auto; font: 10.5px var(--mono); letter-spacing: 0; text-transform: none; }
+#sheet .live-desk.conv .rv-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 28px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--fg-soft);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+#sheet .live-desk.conv .rv-row:hover { background: var(--bg-hover); }
+#sheet .live-desk.conv .rv-row[aria-pressed="true"] { background: var(--bg-selected); color: var(--fg-default); }
+#sheet .live-desk.conv .rv-st { flex: none; width: 12px; font: 600 11.5px var(--mono); text-align: center; color: var(--info-fg); }
+#sheet .live-desk.conv .rv-st[data-st="A"], #sheet .live-desk.conv .rv-st[data-st="?"] { color: var(--ok-fg); }
+#sheet .live-desk.conv .rv-st[data-st="D"] { color: var(--danger-fg); }
+#sheet .live-desk.conv .rv-st:is([data-st="R"], [data-st="C"], [data-st="T"], [data-st="U"]) { color: var(--warn-fg); }
+#sheet .live-desk.conv .rv-path { overflow: hidden; flex: 1 1 auto; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+#sheet .live-desk.conv .rv-old { color: var(--fg-muted); }
+#sheet .live-desk.conv .rv-tag { flex: none; padding: 0 6px; border: 1px solid var(--border-strong); border-radius: 999px; color: var(--fg-muted); font-size: 10.5px; line-height: 16px; }
+#sheet .live-desk.conv .rv-more, #sheet .live-desk.conv .rv-empty { margin: 4px 8px; color: var(--fg-muted); font-size: 12px; }
+
+/* One file: header with Unified / Split, then the patch. */
+#sheet .live-desk.conv .rv-file { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+#sheet .live-desk.conv .rv-file-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-height: 44px;
+  padding: 0 12px 0 16px;
+}
+#sheet .live-desk.conv .rv-file-head > .glyph { flex: none; color: var(--fg-icon); }
+#sheet .live-desk.conv .rv-file-name { overflow: hidden; min-width: 0; font: 600 12.5px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+#sheet .live-desk.conv .rv-file-head small { flex: none; font-size: 11.5px; }
+#sheet .live-desk.conv .rv-segs {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  margin-left: auto;
+  padding: 2px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+}
+#sheet .live-desk.conv .rv-seg {
+  height: 24px;
+  min-height: 0;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--fg-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+#sheet .live-desk.conv .rv-seg[aria-pressed="true"] { background: var(--bg-selected); color: var(--fg-default); }
+#sheet .live-desk.conv .rv-comment:disabled { opacity: .45; cursor: not-allowed; }
+#sheet .live-desk.conv .rv-diff {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  margin: 0 8px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  font: 12px/20px var(--mono);
+}
+#sheet .live-desk.conv .rv-hunk { position: sticky; left: 0; padding: 2px 12px; color: var(--info-fg); background: var(--info-bg); white-space: pre; }
+#sheet .live-desk.conv .rv-line { display: flex; min-width: max-content; }
+#sheet .live-desk.conv .rv-line[data-t="+"], #sheet .live-desk.conv .rv-half[data-t="+"] { background: var(--ok-bg); }
+#sheet .live-desk.conv .rv-line[data-t="-"], #sheet .live-desk.conv .rv-half[data-t="-"] { background: var(--danger-bg); }
+#sheet .live-desk.conv .rv-no { flex: none; width: 44px; padding-right: 8px; color: var(--fg-muted); text-align: right; user-select: none; }
+#sheet .live-desk.conv .rv-mark { flex: none; width: 16px; color: var(--fg-muted); user-select: none; }
+#sheet .live-desk.conv .rv-line[data-t="+"] .rv-mark, #sheet .live-desk.conv .rv-half[data-t="+"] .rv-mark { color: var(--ok-fg); }
+#sheet .live-desk.conv .rv-line[data-t="-"] .rv-mark, #sheet .live-desk.conv .rv-half[data-t="-"] .rv-mark { color: var(--danger-fg); }
+#sheet .live-desk.conv .rv-diff .rv-code { padding-right: 12px; color: var(--fg-default); font: inherit; white-space: pre; }
+#sheet .live-desk.conv .rv-split { min-width: 0; }
+#sheet .live-desk.conv .rv-half { display: flex; flex: 1 1 50%; min-width: 0; overflow: hidden; }
+#sheet .live-desk.conv .rv-half + .rv-half { border-left: 1px solid var(--border-subtle); }
+#sheet .live-desk.conv .rv-half .rv-code { overflow: hidden; text-overflow: ellipsis; }
+#sheet .live-desk.conv .rv-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 8px 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+}
+#sheet .live-desk.conv .rv-loading { margin: 0; padding: 16px; color: var(--fg-muted); font-size: 12.5px; }
+
+/* Problems (frame 08c): reason, then Retry / Review uncommitted changes / Pick a session. */
+#sheet .live-desk.conv .rv-problem {
+  display: grid;
+  flex: 1 1 auto;
+  align-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px 32px 96px;
+  text-align: center;
+}
+#sheet .live-desk.conv .rv-problem-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; color: var(--danger-fg); background: var(--danger-bg); }
+#sheet .live-desk.conv .rv-problem h3 { margin: 6px 0 0; color: var(--fg-default); font-size: 15px; font-weight: 600; }
+#sheet .live-desk.conv .rv-problem p { max-width: 420px; margin: 0; color: var(--fg-muted); font-size: 13px; line-height: 1.55; }
+#sheet .live-desk.conv .rv-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 16px; margin-top: 6px; }
+#sheet .live-desk.conv .rv-compare { display: inline-flex; align-items: center; gap: 8px; color: var(--fg-muted); font-size: 12.5px; }
+#sheet .live-desk.conv .rv-picker { padding: 16px; }
+#sheet .live-desk.conv .rv-picker h3 { margin: 0 0 8px; font-size: 13px; }
+#sheet .live-desk.conv .rv-pick-list { display: grid; gap: 2px; }
+#sheet .live-desk.conv .rv-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--fg-default);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+#sheet .live-desk.conv .rv-pick:hover, #sheet .live-desk.conv .rv-pick[aria-pressed="true"] { background: var(--bg-hover); }
+#sheet .live-desk.conv .rv-pick small { margin-left: auto; color: var(--fg-muted); font: 11.5px var(--mono); }
+#sheet .live-desk.conv .rv-empty p { margin: 0; padding: 24px; color: var(--fg-muted); text-align: center; }
+#sheet .live-desk.conv .rv-refs .rv-other { margin-left: auto; font-size: 11.5px; }

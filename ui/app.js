@@ -72,6 +72,7 @@ import { installProjectFolders, folderMenuResolvers } from "./project-folders.js
 import { installSwitcher } from "./project-switcher.js";
 import { installRightPanel, panelOf, activeSurface } from "./right-panel.js";
 import { installTerminalTab } from "./terminal-tab.js";
+import { installReviewDiff } from "./review-diff.js";
 
 const $ = (id) => document.getElementById(id);
 // Batch 1 S3 (set up below, painted by paint()).
@@ -3476,6 +3477,8 @@ membersUi = installMembers({ state, paint: () => paint(), invoke, patch, openDia
 installRightPanel({ state, paint: () => paint(), saveView, closeMembers: () => membersUi?.close?.() });
 terminalTab = installTerminalTab({ state, invoke, onError: showError, paint: () => paint(),
   panelTab: () => { const key = activeSurface(state); return panelOf(state).tabs.find((x) => x.key === key && x.tool === "terminal") || null; } });
+// Batch 2 P4: the Review tab (read-only diff of a session branch vs local main).
+installReviewDiff({ state, paint: () => paint(), invoke });
 // W2: channel settings, message edit / delete / pin, links and jumps (channels.js).
 channelsUi = installChannels({
   state, invoke, copy, announce, syncWatch,

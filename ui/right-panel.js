@@ -5,15 +5,16 @@
 // keyed by tool + resource, so reopening a resource selects its tab. Layout never stops a job:
 // closing a tab, collapsing the panel or resizing it only changes what is shown.
 //
-// P1 ships the shell. Review changes, Open file, Terminal and Browser arrive in P2–P6; until then
-// their launcher rows are disabled and say "Coming soon" (SHIPPED lists the ones that are live:
-// P2 Terminal, ui/terminal-tab.js). Setting localStorage
+// P1 ships the shell. SHIPPED lists the tools that are live: P2 Terminal (ui/terminal-tab.js) and
+// P4 Review changes (ui/review-diff.js). Open file and Browser arrive in P3 and P6; until then their
+// launcher rows are disabled and say "Coming soon". Setting localStorage
 // "century-flag-panel-tools" to "on" opens them as placeholder tabs instead (development only).
 // Side question reuses the existing Ask a participant flow (data-act="investigate").
 import { L } from "./chat-th.js";
 import { ago, avatar, esc, icon, sessionSignal, statusWords } from "./visuals.js";
 import { clampPane } from "./workbench.js";
 import { terminalSurface } from "./terminal-tab.js";
+import { reviewSurface } from "./review-diff.js";
 
 export const PANEL_STORE = "century-right-panel-v1";
 export const PANEL_FLAG = "century-flag-panel-tools";
@@ -26,8 +27,8 @@ export const PANEL_TOOLS = [
 ];
 const TOOL = Object.fromEntries(PANEL_TOOLS.map((t) => [t.id, t]));
 /** Tools whose slice has shipped: enabled without the development flag. */
-export const SHIPPED = new Set(["terminal"]);
-const ready = (s, tool) => toolsEnabled(s) || SHIPPED.has(tool);
+export const SHIPPED = new Set(["terminal", "review"]);
+export const toolReady = (s, tool) => toolsEnabled(s) || SHIPPED.has(tool);
 const MAX_CTX = 40, MAX_TABS = 20;
 /** Panel width at or under which every tab is an icon, launcher hints hide and Maximize goes (07a). */
 export const NARROW_PANEL = 340;
@@ -235,8 +236,8 @@ export function launcher(s, t, { channel = null, members = [], local = [], activ
   };
   const match = (label) => !q || label.toLowerCase().includes(q);
   const rows = PANEL_TOOLS.filter((tool) => match(L(tool.label))).map((tool) =>
-    '<button type="button" class="launch-row" data-act="panel-open" data-id="' + tool.id + '"' + (ready(s, tool.id) ? "" : ' disabled aria-disabled="true"') + ">" +
-    icon(tool.glyph, 15) + '<span class="launch-label">' + esc(L(tool.label)) + '</span><small class="launch-hint">' + esc(ready(s, tool.id) ? hints[tool.id] : L("Coming soon")) + "</small></button>").join("");
+    '<button type="button" class="launch-row" data-act="panel-open" data-id="' + tool.id + '"' + (toolReady(s, tool.id) ? "" : ' disabled aria-disabled="true"') + ">" +
+    icon(tool.glyph, 15) + '<span class="launch-label">' + esc(L(tool.label)) + '</span><small class="launch-hint">' + esc(toolReady(s, tool.id) ? hints[tool.id] : L("Coming soon")) + "</small></button>").join("");
   const askLabel = L("Side question");
   const side = match(askLabel) ? '<button type="button" class="launch-row" data-act="investigate" data-id="' + esc(t.id) + '"' + (members.length ? "" : ' disabled aria-disabled="true"') + ' title="' + esc(L("Ask a participant")) + '">' +
     icon("ask", 15) + '<span class="launch-label">' + esc(askLabel) + '</span><small class="launch-hint">' +
@@ -261,6 +262,13 @@ export function toolSurface(tab) {
     "<h3>" + esc(title) + "</h3><p>" + esc(L("Coming soon. Closing this tab or the panel never stops a job.")) + "</p></div></div>";
 }
 
+/** A tab's body: each shipped tool renders from its own module, the rest are placeholders. */
+function toolBody(s, t, tab, { members = [] } = {}) {
+  if (tab.tool === "terminal") return terminalSurface(s, t, tab, { members });
+  if (tab.tool === "review") return reviewSurface(s, tab, { members });
+  return toolSurface(tab);
+}
+
 /**
  * The whole panel. `details` is the Details tab body (views.js: Files, Steps, People, Card).
  * Closed: a hidden panel (so Details stays in the DOM) plus the 44 px strip (frame 07b).
@@ -273,7 +281,7 @@ export function rightPanel(s, t, { open = true, strip = true, label = "", detail
     panelBar(s) +
     '<div class="panel-details"' + (kind === "details" ? "" : " hidden") + ">" + details + "</div>" +
     (open && kind === "launcher" ? launcher(s, t, { channel, members, local, active }) : "") +
-    (open && tab ? (tab.tool === "terminal" ? terminalSurface(s, t, tab, { members }) : toolSurface(tab)) : "") + "</aside>";
+    (open && tab ? toolBody(s, t, tab, { members }) : "") + "</aside>";
   if (open || !strip) return panel;
   const icons = p.tabs.map((x) => iconButton("panel-tab", x.key, tabGlyph(x), tabTitle(x), "", "icon-button panel-icon strip-tab")).join("");
   return panel + '<aside class="panel-strip" aria-label="' + esc(L("Work panel, closed")) + '">' +
@@ -324,7 +332,7 @@ export function installRightPanel({ state, paint, saveView = () => {}, closeMemb
       open(el); selectSurface(state, id);
       commit(id === "launcher" ? "[data-panel-search]" : activeTabSel());
     } else if (act === "panel-open") {
-      if (!id || !ready(state, id)) return;
+      if (!id || !toolReady(state, id)) return;
       open(el); openTool(state, id); state.rightPanel.query = "";
       commit(activeTabSel());
     } else if (act === "panel-close") {
