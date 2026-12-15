@@ -12,8 +12,6 @@ fn efforts(provider: &str) -> &'static [&'static str] {
     match provider {
         "Claude" | "Agy" => &["low", "medium", "high", "xhigh", "max"],
         "Grok" => &["low", "medium", "high"],
-        // Codex in a terminal: `-c model_reasoning_effort=…` (managed Codex lists its own).
-        "Codex" => &["minimal", "low", "medium", "high", "xhigh"],
         _ => &[],
     }
 }
@@ -40,12 +38,44 @@ pub(super) fn parse_agy(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// `codex debug models`: `{"models":[{"slug","display_name","visibility","supported_reasoning_levels":[{"effort"}]}]}`.
+/// Keeps the models Codex lists in its own picker (`visibility: "list"`), in its order, and the
+/// efforts any of them offers, in first-seen order.
+pub(super) fn parse_codex(text: &str) -> Result<(Vec<(String, String)>, Vec<String>), String> {
+    let value: Value = serde_json::from_str(text.trim())
+        .map_err(|e| format!("Could not read the Codex model list ({e})."))?;
+    let mut models = Vec::new();
+    let mut efforts: Vec<String> = Vec::new();
+    for row in value["models"].as_array().into_iter().flatten() {
+        let Some(id) = row["slug"].as_str().map(str::trim).filter(|id| !id.is_empty()) else {
+            continue;
+        };
+        if row["visibility"].as_str().is_some_and(|v| v != "list") {
+            continue;
+        }
+        let label = row["display_name"].as_str().map(str::trim).filter(|l| !l.is_empty()).unwrap_or(id);
+        models.push((id.to_owned(), label.to_owned()));
+        for level in row["supported_reasoning_levels"].as_array().into_iter().flatten() {
+            if let Some(effort) = level["effort"].as_str().map(str::trim).filter(|e| !e.is_empty()) {
+                if !efforts.iter().any(|e| e == effort) {
+                    efforts.push(effort.to_owned());
+                }
+            }
+        }
+    }
+    Ok((models, efforts))
+}
+
 fn run_models(exe: &Path) -> Result<String, String> {
+    run_cli(exe, &["models"])
+}
+
+fn run_cli(exe: &Path, args: &[&str]) -> Result<String, String> {
     use std::io::Read;
     let mut command = Command::new(exe);
     crate::agent_env::clean(&mut command);
     command
-        .arg("models")
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -106,6 +136,7 @@ pub(super) fn catalog(provider: &str) -> Result<Value, String> {
     if let Some(hit) = CACHE.lock().unwrap().as_ref().and_then(|c| c.get(provider)).cloned() {
         return Ok(hit);
     }
+    let mut listed_efforts: Option<Vec<String>> = None;
     let models: Vec<(String, String)> = match provider {
         // Claude Code has no list command; these aliases always mean the latest of each family.
         "Claude" => ["fable", "opus", "sonnet", "haiku"]
@@ -121,12 +152,24 @@ pub(super) fn catalog(provider: &str) -> Result<Value, String> {
             }
             parsed
         }
+        // Codex has no `models` command; `codex debug models` prints its catalog as JSON.
+        "Codex" => {
+            let exe = crate::store::local_usage::find_native_executable(provider)?;
+            let (parsed, efforts) = parse_codex(&run_cli(&exe, &["debug", "models"])?)?;
+            if parsed.is_empty() {
+                return Err("Codex returned no models. Check that its CLI is signed in.".into());
+            }
+            listed_efforts = Some(efforts);
+            parsed
+        }
         _ => Vec::new(),
     };
+    let efforts = listed_efforts
+        .unwrap_or_else(|| efforts(provider).iter().map(|e| (*e).to_owned()).collect());
     let value = json!({
         "provider": provider,
         "models": models.iter().map(|(id, label)| json!({"id": id, "label": label})).collect::<Vec<_>>(),
-        "efforts": efforts(provider),
+        "efforts": efforts,
     });
     CACHE.lock().unwrap().get_or_insert_with(HashMap::new).insert(provider.to_owned(), value.clone());
     Ok(value)
@@ -143,7 +186,7 @@ pub(super) fn check(provider: &str, model: &str, effort: &str) -> Result<(), Str
             rows.iter().any(|row| row.as_str() == Some(id) || row["id"].as_str() == Some(id))
         })
     };
-    // Codex has no model list command: any plain model name (it also offers /model in its TUI).
+    // Codex also takes a model its list hides (say one set in config.toml): any plain model name.
     let codex_model = provider == "Codex"
         && model.len() <= 80
         && model.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/'));
@@ -169,7 +212,29 @@ mod tests {
     }
 
     #[test]
+    fn parses_codex_debug_models_listed_only_with_their_efforts() {
+        let text = r#"{"models":[
+            {"slug":"gpt-6.3-astra","display_name":"GPT-6.3-Astra","visibility":"list","supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"},{"effort":"ultra"}]},
+            {"slug":"gpt-reserve","display_name":"GPT-Reserve","visibility":"hide","supported_reasoning_levels":[{"effort":"secret"}]},
+            {"slug":"gpt-6-luna","display_name":"","visibility":"list","supported_reasoning_levels":[{"effort":"medium"},{"effort":"max"}]}
+        ]}"#;
+        let (models, efforts) = parse_codex(text).unwrap();
+        assert_eq!(
+            models,
+            vec![("gpt-6.3-astra".into(), "GPT-6.3-Astra".into()), ("gpt-6-luna".into(), "gpt-6-luna".into())]
+        );
+        assert_eq!(efforts, vec!["low", "medium", "ultra", "max"]);
+        assert!(parse_codex("not json").is_err());
+        assert_eq!(parse_codex("{}").unwrap(), (vec![], vec![]));
+    }
+
+    #[test]
     fn claude_offers_family_aliases_and_rejects_others() {
+        // Codex's list comes from its CLI; stand one in so the test does not run it.
+        CACHE.lock().unwrap().get_or_insert_with(HashMap::new).insert(
+            "Codex".into(),
+            json!({"provider":"Codex","models":[{"id":"gpt-6.3-astra","label":"GPT-6.3-Astra"}],"efforts":["low","high","ultra"]}),
+        );
         assert!(check("Claude", "opus", "max").is_ok());
         assert!(check("Claude", "", "").is_ok());
         assert!(check("Claude", "gpt-9", "").is_err());
@@ -177,6 +242,7 @@ mod tests {
         assert!(check("Codex", "gpt-5.5-codex", "high").is_ok());
         assert!(check("Codex", "gpt --yolo", "").is_err());
         assert!(check("Codex", "", "turbo").is_err());
+        assert!(check("Codex", "gpt-6.3-astra", "ultra").is_ok());
     }
 
     #[test]

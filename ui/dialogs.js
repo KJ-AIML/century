@@ -505,7 +505,7 @@ export function dialogContent(s) {
           ? '<div class="session-tuning" hidden>' +
             field("Model", '<select name="model"><option value="">Provider default</option></select>') +
             field("Effort", '<select name="effort"><option value="">Provider default</option></select>') +
-            '<p class="field-note session-tuning-note">Claude, Grok and Agy start on this model and effort. Change it later on the session page.</p>' +
+            '<p class="field-note session-tuning-note">Claude, Grok, Agy and Codex in a terminal start on this model and effort. Change it later on the session page.</p>' +
             '<div class="field-note session-tuning-error" hidden></div></div>' +
             field(
               "First message (optional)",
