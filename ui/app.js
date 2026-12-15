@@ -1207,7 +1207,7 @@ function loadWorktreeStatus(sessionId, { force = false } = {}) {
   worktreeLoads.set(sessionId, load);
   return load;
 }
-// New session: show Model and Effort for Claude, Grok and Agy, filled from their own lists,
+// New session: show Model and Effort for Claude, Grok, Agy and terminal Codex, filled from their own lists,
 // and keep the "In Century" submit label aligned with the selected provider.
 function fillSessionTuning({ retryError = false } = {}) {
   const form = document.querySelector('#modal form[data-form="session"]');
@@ -1222,7 +1222,9 @@ function fillSessionTuning({ retryError = false } = {}) {
   }
   const row = form.querySelector(".session-tuning");
   if (!row) return;
-  const show = TUNABLE.includes(provider) && form.dataset.mode !== "linked";
+  // Codex without a terminal picks its model per message in the composer instead.
+  const codexCards = provider === "Codex" && form.dataset.mode === "managed" && form.elements.codexRun?.value === "cards";
+  const show = TUNABLE.includes(provider) && form.dataset.mode !== "linked" && !codexCards;
   row.hidden = !show;
   if (!show) return;
   const errBox = row.querySelector(".session-tuning-error");
@@ -1249,6 +1251,7 @@ function fillSessionTuning({ retryError = false } = {}) {
 }
 document.addEventListener("change", (e) => {
   if (e.target.matches?.('#modal form[data-form="session"] select[name="provider"]')) fillSessionTuning({ retryError: true });
+  if (e.target.matches?.('#modal form[data-form="session"] input[name="codexRun"]')) fillSessionTuning();
 });
 function openDialog(d) {
   closeSessionMenu();
@@ -3307,7 +3310,7 @@ document.addEventListener("submit", (e) => {
         };
         if (inApp) p.inApp = true;
         if (type === "native" && fields.get("onCall")) p.onCall = true;
-        if (TUNABLE.includes(data.provider) && type !== "linked") {
+        if (TUNABLE.includes(data.provider) && (type === "native" || inApp)) {
           if (data.model) p.model = data.model;
           if (data.effort) p.effort = data.effort;
         }

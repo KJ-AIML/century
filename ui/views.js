@@ -70,8 +70,8 @@ export function taskGroups(s) {
 }
 
 const namedSession = (s, id) => s.data.sessions.find((x) => x.id === id);
-/** Providers whose CLI takes a model and effort at launch. */
-export const TUNABLE = ["Claude", "Grok", "Agy"];
+/** Providers whose CLI takes a model and effort at launch (Codex only in a terminal). */
+export const TUNABLE = ["Claude", "Grok", "Agy", "Codex"];
 /** <option>s for a model or effort select: "Provider default" first, then the provider's list. */
 export function tuningOptions(rows, selected) {
   return '<option value="">Provider default</option>' + (rows || []).map(row => {
