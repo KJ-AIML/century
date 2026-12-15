@@ -159,6 +159,31 @@ fn verified_path(file: &File, hint: &Path, directory: bool) -> Result<PathBuf> {
     Ok(actual)
 }
 
+/// A stable identity for an opened file (volume + file index, or device + inode), so a
+/// selection made in the picker can tell when the path now names a different file.
+#[cfg(windows)]
+pub(super) fn identity(file: &File) -> Result<String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+    };
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return Err(io::Error::last_os_error().into());
+    }
+    Ok(format!(
+        "{:x}:{:x}{:08x}",
+        info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow
+    ))
+}
+
+#[cfg(unix)]
+pub(super) fn identity(file: &File) -> Result<String> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = file.metadata()?;
+    Ok(format!("{:x}:{:x}", meta.dev(), meta.ino()))
+}
+
 // Git may record a local Windows 8.3 spelling. Expand it using the actual
 // handles, holding each parent and refusing to follow any reparse point.
 #[cfg(windows)]

@@ -172,7 +172,7 @@ const key = (sid, base = "", scope = "branch") => [sid, base, scope].join("\u000
   RP.selectSurface(s, "launcher");
   let html = drawer(s, s.data.tasks[0]);
   assert.match(html, /data-act="panel-open" data-id="review"><svg/, "Review changes is enabled without the dev flag");
-  assert.match(html, /data-act="panel-open" data-id="file" disabled/);
+  assert.match(html, /data-act="panel-open" data-id="browser" disabled/, "Browser still waits for P6");
   RV.openReview(s, "s2");
   assert.equal(RP.activeSurface(s), "review:");
   assert.equal(RV.reviewOf(s).sessionId, "s2");

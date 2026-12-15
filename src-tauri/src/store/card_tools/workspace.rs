@@ -21,6 +21,10 @@ const TEXT_LIMIT: usize = 128 * 1024;
 const IMAGE_LIMIT: usize = 4 * 1024 * 1024;
 const IGNORE_LIMIT: usize = 512 * 1024;
 const RESTRICTED: &str = "This file is outside the project's preview rules.";
+/// The path no longer names a file in the project (moved or deleted).
+pub(super) const MISSING: &str = "This file is no longer available in the project.";
+/// The path names a different file than the one picked (replaced since it was opened).
+pub(super) const REPLACED: &str = "This file was replaced since you opened it.";
 
 fn protected_name(name: &str) -> bool {
     let name = name.to_lowercase();
@@ -402,8 +406,8 @@ impl ProjectFiles {
         if self.ignored(path)? {
             return Err(RESTRICTED.into());
         }
-        let (file, absolute) = handle::open_regular(self.root()?, Path::new(path))?
-            .ok_or("This file is no longer available in the project.")?;
+        let (file, absolute) =
+            handle::open_regular(self.root()?, Path::new(path))?.ok_or(MISSING)?;
         let canonical = self.canonical_relative(&absolute).ok_or(RESTRICTED)?;
         if canonical != path && self.ignored(&canonical)? {
             return Err(RESTRICTED.into());
@@ -411,8 +415,23 @@ impl ProjectFiles {
         Ok((file, absolute))
     }
 
-    pub(super) fn preview(&mut self, path: &str) -> Result<Value> {
+    /// The identity of the file this path opens now (see `handle::identity`).
+    pub(super) fn identity(&mut self, path: &str) -> Result<String> {
         let (file, _) = self.opened(path)?;
+        handle::identity(&file)
+    }
+
+    pub(super) fn preview(&mut self, path: &str) -> Result<Value> {
+        self.preview_as(path, None)
+    }
+
+    /// Like `preview`, and when `expect` is set the opened handle must still be that file.
+    /// Every byte is read from the verified handle, never by reopening the path.
+    pub(super) fn preview_as(&mut self, path: &str, expect: Option<&str>) -> Result<Value> {
+        let (file, _) = self.opened(path)?;
+        if expect.is_some_and(|id| handle::identity(&file).ok().as_deref() != Some(id)) {
+            return Err(REPLACED.into());
+        }
         let file_kind = kind(path);
         let size = file.metadata()?.len();
         let mut out = json!({"path":path,"kind":file_kind,"size":size,"truncated":false});
@@ -447,6 +466,8 @@ impl ProjectFiles {
             {
                 return Err("Image previews support up to 24 megapixels.".into());
             }
+            out["width"] = json!(dimensions.width);
+            out["height"] = json!(dimensions.height);
             out["dataUrl"] = json!(format!("data:{mime};base64,{}", STANDARD.encode(bytes)));
         } else {
             let truncated = bytes.len() > limit;

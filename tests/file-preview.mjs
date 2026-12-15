@@ -1,0 +1,324 @@
+#!/usr/bin/env node
+// Batch 2 · P3 Files + preview in the right work panel (ui/file-preview.js, right-panel.js).
+// Plain Node: hostile Markdown renders inert (no raw HTML, remote embeds or navigation; escaped
+// fallback), code is escaped text with line numbers and a truncation note, image type / 4 MiB /
+// 24 MP caps, the missing (08a), expired, error and not-supported states, Open file enabled in
+// the launcher without the dev flag, browsing never attaches or posts, and the comment control
+// (P5) is disabled. With CHROME_PATH: the real app with the visual fixtures, Open file through the
+// picker stub, a file from Details > Files opening as a tab, Preview/Source, code, image, the
+// missing state and Close tab, with screenshots in tests/visual/out/file-preview/ for frames
+// 03a, 03b, 03c and 08a.
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { readFileSync, existsSync, statSync, mkdirSync, writeFileSync } from "node:fs";
+import { resolve, extname, sep, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const memory = new Map();
+globalThis.localStorage = { getItem: (k) => (memory.has(k) ? memory.get(k) : null), setItem: (k, v) => memory.set(k, String(v)), removeItem: (k) => memory.delete(k) };
+const listeners = [];
+globalThis.document = { addEventListener: (type, fn) => listeners.push([type, fn]) };
+
+const FP = await import("../ui/file-preview.js");
+const RP = await import("../ui/right-panel.js");
+const HERE = dirname(fileURLToPath(import.meta.url));
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+// Markup checks shared by the hostile cases.
+const inert = (html, what) => {
+  assert.doesNotMatch(html, /<(script|iframe|img|svg|object|embed|a|form|input|video|audio|link|meta|style|base)\b/i, what + ": no active elements");
+  // Attributes are checked inside tags only: escaped text may say "onerror=" harmlessly.
+  const tags = (html.match(/<[^>]*>/g) || []).map((t) => t.replace(/title="[^"]*"/g, "")).join(" ");
+  assert.doesNotMatch(tags, /\s(on\w+|href|src|srcset|action|formaction)\s*=/i, what + ": no handlers or URLs");
+  assert.doesNotMatch(tags, /url\(|javascript:|data:/i, what + ": no URLs inside tags");
+};
+
+// ---------- hostile Markdown ----------
+{
+  const hostile = [
+    "# Title\n<script>alert(1)</script>",
+    "<img src=x onerror=alert(1)>",
+    "<iframe src=\"https://evil.example\"></iframe>",
+    "[click](javascript:alert(1)) and [site](https://evil.example)",
+    "![remote](https://evil.example/pixel.png) ![data](data:image/svg+xml;base64,PHN2Zz4=)",
+    "<a href=\"https://evil.example\">raw</a> <svg onload=alert(1)></svg>",
+    "<https://evil.example> autolink and https://evil.example linkified",
+    "<style>body{background:url(https://evil.example)}</style>",
+    "<details open ontoggle=alert(1)>x</details>",
+    "```html\n<script>alert(1)</script>\n```",
+    "| a | b |\n|:-|-:|\n| <b onclick=x>1</b> | 2 |",
+    "<!-- comment --><meta http-equiv=refresh content=0;url=https://evil.example>",
+    "\u0000‮<form action=https://evil.example><input></form>",
+  ];
+  for (const md of hostile) {
+    const html = FP.safeMarkdown(md);
+    inert(html, JSON.stringify(md));
+    assert.ok(FP.allowedMarkup(html) || html.startsWith('<pre class="fp-plain">'), "allowlisted or escaped: " + md);
+  }
+  // Remote references stay visible as text, never as a link or image.
+  const refs = FP.safeMarkdown("[site](https://evil.example) ![pic](https://evil.example/p.png)");
+  assert.match(refs, /<span class="reader-ref" title="https:\/\/evil.example">site<\/span>/);
+  assert.match(refs, /<span class="reader-ref" title="https:\/\/evil.example\/p.png">pic<\/span>/);
+  // The allowlist itself refuses what reader.js must never emit.
+  for (const bad of ['<img src="x">', '<a href="https://x">x</a>', '<p onclick="x">x</p>', '<div style="background:url(x)">x</div>',
+    '<span class="a" data-x="1">x</span>', "<p>x</p onclick=1>", '<code class="a&quot;">x</code>', "<svg></svg>", "<p>a < b</p>"]) {
+    assert.equal(FP.allowedMarkup(bad), false, bad);
+  }
+  assert.equal(FP.allowedMarkup('<div class="reader-markdown"><h1>T</h1><ol start="3"><li><code class="language-c++">x</code></li></ol><table><tr><th style="text-align:right">a</th></tr></table></div>'), true);
+}
+
+// ---------- code: escaped text, line numbers, truncation ----------
+{
+  const code = FP.codeLines("const a = 1;\n</pre><script>alert(1)</script>\n\n");
+  inert(code, "code");
+  assert.equal((code.match(/class="fp-line"/g) || []).length, 3, "three lines (trailing newline dropped)");
+  assert.match(code, /data-n="2">&lt;\/pre&gt;&lt;script&gt;alert\(1\)&lt;\/script&gt;<\/span>/);
+  assert.equal(FP.CODE_CAP, 128 * 1024);
+}
+
+// ---------- image caps ----------
+{
+  const png = (w, h, b64 = "iVBORw0KGgo=") => ({ dataUrl: "data:image/png;base64," + b64, width: w, height: h });
+  assert.equal(FP.imageCheck(png(1440, 900)), "");
+  assert.match(FP.imageCheck({ ...png(10, 10), dataUrl: "data:image/svg+xml;base64,PHN2Zz4=" }), /PNG, JPEG, WebP and GIF/);
+  assert.match(FP.imageCheck({ ...png(10, 10), dataUrl: "data:image/png;base64,AAAA\" onerror=\"x" }), /PNG, JPEG/);
+  assert.match(FP.imageCheck({ ...png(10, 10), dataUrl: "https://evil.example/a.png" }), /PNG, JPEG/);
+  assert.match(FP.imageCheck(png(6000, 5000)), /24 megapixels/);
+  assert.match(FP.imageCheck(png(0, 900)), /24 megapixels/);
+  assert.match(FP.imageCheck(png(10, 10, "A".repeat(Math.ceil((4 * 1024 * 1024 + 3) / 3) * 4))), /4 MiB/);
+  for (const mime of ["jpeg", "webp", "gif"]) assert.equal(FP.imageCheck({ ...png(2, 2), dataUrl: `data:image/${mime};base64,AAAA` }), "");
+}
+
+// ---------- file tab states through file.view (and nothing else) ----------
+{
+  const ops = [];
+  const replies = {
+    "docs/plan.md": { state: "ok", kind: "markdown", path: "docs/plan.md", size: 40, truncated: false, text: "# Plan\n\n<script>alert(1)</script>\n[x](https://evil.example)" },
+    "big.rs": { state: "ok", kind: "text", path: "big.rs", size: 200_000, truncated: true, text: "// a\n".repeat(26_000) },
+    "shot.png": { state: "ok", kind: "image", path: "shot.png", size: 12, truncated: false, dataUrl: "data:image/png;base64,iVBORw0KGgo=", width: 1440, height: 900 },
+    "huge.png": { state: "ok", kind: "image", path: "huge.png", size: 12, truncated: false, dataUrl: "data:image/png;base64,iVBORw0KGgo=", width: 9000, height: 9000 },
+    "old-notes.md": { state: "unavailable", path: "old-notes.md", reason: "This file is no longer available in the project." },
+    "report.pdf": { state: "ok", kind: "file", path: "report.pdf", size: 2048, truncated: false },
+    "broken.txt": { state: "error", path: "broken.txt", kind: "text", reason: "This file does not contain UTF-8 text." },
+  };
+  const invoke = async (op, p) => {
+    ops.push([op, p]);
+    if (op === "file.browse") return { selectionId: "sel-1", path: "src/picked.rs", kind: "text" };
+    if (op === "file.view" && p.selectionId === "sel-1") return { state: "ok", kind: "text", path: "src/picked.rs", size: 9, truncated: false, text: "fn x() {}" };
+    if (op === "file.view" && p.path === "unlinked.md") throw "Attach this file or reference it on the selected card first.";
+    if (op === "file.view") return replies[p.path] || [];
+    throw Error("unexpected " + op);
+  };
+  const s = { workspaceId: "w", taskId: "t1", rightPanel: { byCtx: {}, flag: false } };
+  let paints = 0;
+  FP.installFilePreview({ state: s, invoke, paint: () => paints++ });
+  const surface = async (path) => {
+    const tab = { key: "file:" + path, tool: "file", resource: path, title: path };
+    const first = FP.fileSurface(s, tab);
+    assert.match(first, /Loading preview…/);
+    await tick(); await tick();
+    return FP.fileSurface(s, tab);
+  };
+  const md = await surface("docs/plan.md");
+  inert(md.slice(md.indexOf("class=\"fp-body\"")), "markdown tab body");
+  assert.match(md, /data-act="fp-format" data-id="preview" aria-pressed="true"/);
+  assert.match(md, /&lt;script&gt;/, "raw HTML shows as text");
+  const big = await surface("big.rs");
+  assert.match(big, /class="fp-truncated"/);
+  assert.match(big, /Showing the first 128 KiB of 195 KiB/);
+  assert.match(big, /26000 lines/);
+  const img = await surface("shot.png");
+  assert.match(img, /<div class="fp-image"><img src="data:image\/png;base64,iVBORw0KGgo=" alt="shot.png" width="1440" height="900"/);
+  assert.match(img, /1440 × 900/);
+  assert.doesNotMatch(await surface("huge.png"), /<img/, "over 24 MP: no image");
+  const gone = await surface("old-notes.md");
+  assert.match(gone, /This file isn&#39;t in the worktree any more/);
+  assert.match(gone, /old-notes.md was moved or deleted\./);
+  assert.match(gone, /data-act="panel-open" data-id="file">.*Search files/);
+  assert.match(gone, /data-act="panel-close" data-id="file:old-notes.md">Close tab/);
+  assert.equal(FP.fileAlert(s, { resource: "old-notes.md" }), true, "the tab shows a warning glyph");
+  assert.match(await surface("report.pdf"), /Preview isn&#39;t supported for this file type yet/, "PDF: not supported yet");
+  assert.match(await surface("broken.txt"), /Can&#39;t preview this file.*UTF-8/s);
+  assert.match(await surface("unlinked.md"), /Open this file again/, "no selection after a restart");
+  assert.match(await surface("odd.md"), /Preview unavailable for this file\./, "a malformed reply is an error state");
+  // The comment control (P5) is shown disabled; nothing here posts.
+  assert.match(md, /data-act="fp-comment"[^>]*disabled aria-disabled="true"/);
+  // Open file: the picker returns a selection ID, read by ID. Browsing never attaches or posts.
+  const picked = await FP.browseFile(s);
+  assert.deepEqual(picked, { path: "src/picked.rs", title: "picked.rs" });
+  const pickedHtml = await surface("src/picked.rs");
+  assert.match(pickedHtml, /fn x\(\) \{\}/);
+  assert.deepEqual(ops.at(-1), ["file.view", { taskId: "t1", selectionId: "sel-1" }]);
+  assert.deepEqual([...new Set(ops.map(([op]) => op))].sort(), ["file.browse", "file.view"], "only file.browse and file.view");
+  const source = readFileSync(join(HERE, "../ui/file-preview.js"), "utf8");
+  assert.doesNotMatch(source, /message\.post|file\.attach|innerHTML\s*=|location\.|window\.open|\.href\s*=/, "no posting, attaching or navigation");
+  assert.ok(paints > 0);
+}
+
+// ---------- launcher: Open file has shipped (with Terminal and Review changes), Browser waits for P6 ----------
+{
+  const s = { workspaceId: "w", taskId: "t", rightPanel: { byCtx: {}, flag: false } };
+  const html = RP.launcher(s, { id: "t" }, {});
+  assert.match(html, /data-act="panel-open" data-id="file">.*?Files in this folder/);
+  for (const id of ["review", "terminal"]) assert.match(html, new RegExp('data-id="' + id + '">'), id + " shipped (P2, P4)");
+  assert.match(html, /data-id="browser" disabled/, "browser still disabled");
+  assert.equal(RP.toolReady(s, "file"), true);
+}
+console.log("PASS file preview: hostile Markdown inert, code escaped with line numbers and truncation note, image type / 4 MiB / 24 MP caps, missing / expired / error / not-supported states, Open file through a selection ID only, comment control disabled.");
+
+// ---------- Chrome ----------
+if (!process.env.CHROME_PATH) {
+  console.log("SKIP file preview in Chrome (set CHROME_PATH to run it).");
+  process.exit(0);
+}
+const { launch } = await import("./visual/cdp.mjs");
+const { initScript } = await import("./visual/fixtures.mjs");
+const { encodePng } = await import("./visual/png.mjs");
+const UI = resolve(HERE, "../ui");
+const OUT = join(HERE, "visual/out/file-preview");
+mkdirSync(OUT, { recursive: true });
+const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".png": "image/png" };
+const server = createServer((req, res) => {
+  const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  const file = resolve(UI, "." + (path === "/" ? "/index.html" : path));
+  if (!(file === UI || file.startsWith(UI + sep)) || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404); res.end(); return; }
+  res.writeHead(200, { "content-type": MIME[extname(file)] || "application/octet-stream" });
+  res.end(readFileSync(file));
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const browser = await launch();
+
+// A 960 × 600 screenshot-like image for the image tab.
+const W = 960, H = 600, px = Buffer.alloc(W * H * 4);
+for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+  const i = (y * W + x) * 4, side = x < 150, bar = y < 28, card = x > 190 && x < 900 && y > 70 && y < 400 && (y - 70) % 110 < 90;
+  const v = bar ? 22 : side ? 16 : card ? 30 : 11;
+  px[i] = v; px[i + 1] = v; px[i + 2] = v + 2; px[i + 3] = 255;
+  if (card && x > 210 && x < 214 + ((y * 7) % 300) && (y - 70) % 110 > 20 && (y - 70) % 110 < 26) { px[i] = 200; px[i + 1] = 200; px[i + 2] = 205; }
+}
+const PNG = "data:image/png;base64," + encodePng({ width: W, height: H, data: px }).toString("base64");
+const viewsJs = readFileSync(join(UI, "views.js"), "utf8").split("\n").slice(732, 760).join("\n");
+const NOTES = "# Right panel: tech plan\n\nThe panel grows today's desk inspector. Each tool is a tab; the Details tab keeps Files, Steps, People and Channel.\n\n### Terminal\n\n- Reuse the card's PTY from task-terminal.js. Docking moves the view, not the process.\n- Pop out returns it to the Terminal page with its scrollback.\n\n### Browser\n\n- Tauri v2 child webview, loopback only: 127.0.0.1, ::1, localhost.\n\n```\nallowed = [\"127.0.0.1\", \"::1\", \"localhost\"]\n```\n\nAny other host opens in the system browser. <script>window.__pwned = 1</script> [link](https://evil.example) ![x](https://evil.example/x.png)";
+const FILES = [
+  { path: "designs/batch-2/notes/tech-right-panel.md", kind: "markdown", exists: true },
+  { path: "relays/png/R-a-settings-relays.png", kind: "image", exists: true },
+  { path: "designs/batch-2/notes/old-notes.md", kind: "markdown", exists: true },
+];
+const backend = `(() => { queueMicrotask(() => {
+  const core = window.__TAURI__.core, real = core.invoke;
+  window.__ops = [];
+  const FILES = ${JSON.stringify(FILES)}, NOTES = ${JSON.stringify(NOTES)}, PNG = ${JSON.stringify(PNG)}, CODE = ${JSON.stringify(viewsJs)};
+  const view = (p) => {
+    if (p.selectionId === "sel-views") return { state: "ok", kind: "text", path: "repos/century/ui/views.js", size: CODE.length, truncated: false, text: CODE };
+    if (p.path === FILES[0].path) return { state: "ok", kind: "markdown", path: p.path, size: NOTES.length, truncated: false, text: NOTES };
+    if (p.path === FILES[1].path) return { state: "ok", kind: "image", path: p.path, size: PNG.length, truncated: false, dataUrl: PNG, width: ${W}, height: ${H} };
+    if (p.path === FILES[2].path) return { state: "unavailable", path: p.path, reason: "This file is no longer available in the project." };
+    return Promise.reject("Attach this file or reference it on the selected card first.");
+  };
+  core.invoke = (cmd, args) => {
+    const op = String(args?.op || cmd), p = args?.payload || {};
+    window.__ops.push(op);
+    if (op === "task.files") return Promise.resolve(FILES);
+    if (op === "file.view") { try { return Promise.resolve(view(p)); } catch (e) { return Promise.reject(e); } }
+    if (op === "file.browse") return Promise.resolve({ selectionId: "sel-views", path: "repos/century/ui/views.js", kind: "text" });
+    return real(cmd, args);
+  };
+}); })();`;
+
+async function app({ size = { width: 1440, height: 900 } } = {}) {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("Runtime.exceptionThrown", (p) => errors.push(p.exceptionDetails.exception?.description || p.exceptionDetails.text));
+  page.on("Runtime.consoleAPICalled", (p) => { if (p.type === "error") errors.push(p.args.map((a) => a.value ?? a.description).join(" ")); });
+  await page.send("Page.enable"); await page.send("Runtime.enable");
+  await page.send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 1, mobile: false });
+  await page.send("Page.addScriptToEvaluateOnNewDocument", { source: initScript({ kind: "space", rich: true, chanMode: "on", theme: "dark", platform: "windows", view: { view: "space", activeSpaceId: "sp1", activeSpaceChannelId: "c-general" } }) });
+  await page.send("Page.addScriptToEvaluateOnNewDocument", { source: backend });
+  const loaded = page.once("Page.loadEventFired");
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${server.address().port}/index.html` });
+  await loaded;
+  await sleep(900);
+  const ev = (fn) => page.evaluate(`(${fn})()`);
+  const until = async (fn, what, ms = 4000) => { for (let t = 0; t < ms; t += 50) { if (await ev(fn)) return; await sleep(50); } throw Error("Timed out: " + what); };
+  const click = async (sel) => { await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) throw Error("no " + ${JSON.stringify(sel)}); el.click(); return true; })()`); await sleep(150); };
+  const shot = async (name) => {
+    await page.evaluate(`document.documentElement.style.caretColor = "transparent"; document.activeElement?.blur()`);
+    await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
+    const { data } = await page.send("Page.captureScreenshot", { format: "png" });
+    writeFileSync(join(OUT, name), Buffer.from(data, "base64"));
+  };
+  return { page, ev, until, click, shot, errors };
+}
+
+try {
+  const a = await app();
+  await a.until(() => document.querySelector("#sheet[open] .work-panel"), "work panel");
+  const surface = () => a.ev(() => document.querySelector("#sheet .work-panel").dataset.surface);
+  const kind = () => a.ev(() => document.querySelector("#sheet .file-view")?.dataset.kind || "");
+
+  // Open file from the launcher: enabled without the dev flag, picker stub, a selection-ID read.
+  await a.click("#sheet .panel-add");
+  assert.equal(await a.ev(() => document.querySelector('#sheet .launch-row[data-id="file"]').disabled), false, "Open file is enabled");
+  await a.click('#sheet .launch-row[data-id="file"]');
+  await a.until(() => document.querySelector('#sheet .file-view[data-kind="text"] .fp-line'), "code tab");
+  assert.equal(await surface(), "tool");
+  assert.equal(await a.ev(() => document.querySelector('#sheet .panel-bar [aria-pressed="true"][data-act="panel-tab"]').dataset.id), "file:repos/century/ui/views.js");
+  const lines = await a.ev(() => [...document.querySelectorAll("#sheet .fp-line")].length);
+  assert.ok(lines >= 20, "code lines: " + lines);
+  assert.equal(await a.ev(() => getComputedStyle(document.querySelector("#sheet .fp-line"), "::before").content), '"1"', "line numbers");
+  assert.equal(await a.ev(() => document.querySelector('#sheet [data-act="fp-comment"]').disabled), true, "commenting is off until P5");
+  await a.shot("03c-code.png");
+
+  // Details > Files: a linked file opens as a tab (Markdown, inert), Preview / Source.
+  await a.click('#sheet .panel-bar [data-id="details"]');
+  await a.click('#sheet .work-panel .desk-tabs [data-id="evidence"]');
+  await a.until(() => document.querySelector('#sheet #artifact-files [data-act="preview-file"]'), "Details Files list");
+  await a.click('#sheet #artifact-files [data-act="preview-file"][data-id="designs/batch-2/notes/tech-right-panel.md"]');
+  await a.until(() => document.querySelector('#sheet .file-view[data-kind="markdown"] .fp-markdown h1'), "markdown tab");
+  assert.equal(await a.ev(() => document.querySelector("#sheet .artifact-preview") === null), true, "no inline preview in Details");
+  assert.equal(await a.ev(() => document.querySelector("#sheet .fp-markdown").textContent.includes("<script>window.__pwned = 1</script>")), true, "raw HTML shows as text");
+  assert.equal(await a.ev(() => window.__pwned === undefined && !document.querySelector("#sheet .fp-markdown :is(script, a, img, iframe)")), true, "nothing active");
+  assert.equal(await a.ev(() => Math.round(document.querySelector("#sheet .work-panel").getBoundingClientRect().width)), 520);
+  await a.shot("03a-markdown.png");
+  await a.click('#sheet [data-act="fp-format"][data-id="source"]');
+  assert.equal(await kind(), "markdown");
+  assert.ok(await a.ev(() => document.querySelectorAll("#sheet .fp-code .fp-line").length > 5), "Source shows the text with line numbers");
+  await a.click('#sheet [data-act="fp-format"][data-id="preview"]');
+
+  // Image: contain sizing inside the panel.
+  await a.click('#sheet .panel-bar [data-id="details"]');
+  await a.click('#sheet #artifact-files [data-act="preview-file"][data-id="relays/png/R-a-settings-relays.png"]');
+  await a.until(() => document.querySelector("#sheet .fp-image img")?.complete, "image tab");
+  const box = await a.ev(() => { const img = document.querySelector("#sheet .fp-image img"), body = document.querySelector("#sheet .fp-body").getBoundingClientRect(), r = img.getBoundingClientRect(); return { w: r.width, h: r.height, bw: body.width, bh: body.height, fit: getComputedStyle(img).objectFit }; });
+  assert.ok(box.w <= box.bw && box.h <= box.bh && Math.abs(box.w / box.h - W / H) < 0.02, "contain: " + JSON.stringify(box));
+  assert.equal(box.fit, "contain");
+  assert.match(await a.ev(() => document.querySelector("#sheet .fp-meta").textContent), /960 × 600/);
+  await a.shot("03b-image.png");
+
+  // Missing (08a): warning on the tab, why, Search files / Close tab.
+  await a.click('#sheet .panel-bar [data-id="details"]');
+  await a.click('#sheet #artifact-files [data-act="preview-file"][data-id="designs/batch-2/notes/old-notes.md"]');
+  await a.until(() => document.querySelector('#sheet .file-view[data-kind="unavailable"]'), "missing state");
+  assert.match(await a.ev(() => document.querySelector("#sheet .fp-state").textContent), /This file isn't in the worktree any more.*old-notes\.md was moved or deleted\./s);
+  assert.equal(await a.ev(() => Boolean(document.querySelector('#sheet .panel-bar [aria-pressed="true"] .glyph path[d^="M12 3 2.5"]'))), true, "warning glyph on the tab");
+  await a.shot("08a-missing.png");
+  const before = await a.ev(() => JSON.parse(localStorage.getItem("century-right-panel-v1"))["ws1/t1"].tabs.length);
+  await a.click("#sheet .fp-state .fp-close");
+  assert.equal(await a.ev(() => JSON.parse(localStorage.getItem("century-right-panel-v1"))["ws1/t1"].tabs.length), before - 1, "Close tab");
+  // Reopening a file selects its tab.
+  await a.click('#sheet .panel-bar [data-id="details"]');
+  await a.click('#sheet #artifact-files [data-act="preview-file"][data-id="designs/batch-2/notes/tech-right-panel.md"]');
+  assert.equal(await a.ev(() => JSON.parse(localStorage.getItem("century-right-panel-v1"))["ws1/t1"].tabs.length), before - 1, "reopen selects the existing tab");
+
+  // Nothing posted, attached or shared.
+  const ops = await a.ev(() => window.__ops);
+  assert.deepEqual(ops.filter((op) => /message\.post|file\.attach|file\.pick|attachment\.add|share/i.test(op)), [], "browsing never attaches or posts");
+  assert.ok(ops.includes("file.browse") && ops.includes("file.view"));
+  assert.deepEqual(a.errors, []);
+  await a.page.close();
+  console.log("PASS file preview in Chrome: Open file via picker (selection ID), Details > Files opens a tab, Markdown inert with Preview/Source, code with line numbers, image contain sizing, missing state with tab warning, Close tab, reopen selects, nothing posted. Screenshots: tests/visual/out/file-preview/");
+} finally {
+  await browser.close();
+  server.close();
+}

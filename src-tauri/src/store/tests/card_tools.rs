@@ -525,3 +525,282 @@ fn card_tools_junction_cannot_attach_preview_or_hide_other_entries() {
         json!([{"path":"legit.md","kind":"markdown","exists":true}])
     );
 }
+
+// ---------------------------------------------------------------- Batch 2 P3: work panel files
+
+fn png_header(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+    bytes.extend(width.to_be_bytes());
+    bytes.extend(height.to_be_bytes());
+    bytes.extend([8, 2, 0, 0, 0, 0, 0, 0, 0]);
+    bytes
+}
+
+#[test]
+fn card_tools_panel_view_validates_paths_and_reports_states() {
+    let (dir, store) = fresh();
+    let root = dir.path().join("checkout");
+    fs::create_dir_all(root.join("docs")).unwrap();
+    fs::write(dir.path().join("outside.md"), "outside").unwrap();
+    let project = workspace(&store, &root, "Panel files");
+    let task = create_card(&store, &project, "Read in the panel");
+    let other = create_card(&store, &project, "Another card");
+    let view =
+        |task: &str, path: &str| store.apply("file.view", json!({"taskId":task,"path":path}));
+    fs::write(
+        root.join("docs/plan.md"),
+        "# Plan\n<script>alert(1)</script>",
+    )
+    .unwrap();
+    fs::write(root.join("long.rs"), "// line\n".repeat(20_000)).unwrap();
+    fs::write(root.join("broken.txt"), b"valid then \xff\xfe broken").unwrap();
+    fs::write(root.join("huge.png"), png_header(6000, 5000)).unwrap();
+    let mut big = png_header(100, 100);
+    big.resize(4 * 1024 * 1024 + 1, 0);
+    fs::write(root.join("big.png"), big).unwrap();
+    fs::write(root.join("small.png"), png_header(1440, 900)).unwrap();
+    fs::write(root.join("report.pdf"), b"%PDF-1.7\n").unwrap();
+    fs::write(root.join("gone.md"), "soon gone").unwrap();
+    store.apply("message.post", json!({"taskId":task,"author":"You","kind":"reference",
+        "body":"See docs/plan.md long.rs broken.txt huge.png big.png small.png report.pdf gone.md"})).unwrap();
+
+    // Markdown and code arrive as text (the panel renders them inertly); code is capped at 128 KiB.
+    let plan = view(&task, "docs/plan.md").unwrap();
+    assert_eq!(
+        (plan["state"].as_str(), plan["kind"].as_str()),
+        (Some("ok"), Some("markdown"))
+    );
+    assert_eq!(plan["text"], "# Plan\n<script>alert(1)</script>");
+    let code = view(&task, "long.rs").unwrap();
+    assert_eq!(code["truncated"], true);
+    assert_eq!(code["text"].as_str().unwrap().len(), 128 * 1024);
+    assert_eq!(view(&task, "small.png").unwrap()["width"], 1440);
+    // Malformed UTF-8, oversize and huge images are errors, never partial bytes.
+    for (path, words) in [
+        ("broken.txt", "UTF-8"),
+        ("huge.png", "24 megapixels"),
+        ("big.png", "4 MiB"),
+    ] {
+        let out = view(&task, path).unwrap();
+        assert_eq!(out["state"], "error", "{path}: {out}");
+        assert!(out["reason"].as_str().unwrap().contains(words), "{out}");
+        assert!(out.get("text").is_none() && out.get("dataUrl").is_none());
+    }
+    // PDF has no preview yet: metadata only.
+    let pdf = view(&task, "report.pdf").unwrap();
+    assert_eq!(
+        (pdf["state"].as_str(), pdf["kind"].as_str()),
+        (Some("ok"), Some("file"))
+    );
+    assert!(pdf.get("text").is_none() && pdf.get("dataUrl").is_none());
+    // Moved or deleted: the unavailable state (frame 08a), not an error.
+    fs::remove_file(root.join("gone.md")).unwrap();
+    let gone = view(&task, "gone.md").unwrap();
+    assert_eq!(gone["state"], "unavailable", "{gone}");
+    // Only files linked on this card are readable by path.
+    assert!(view(&other, "docs/plan.md").is_err());
+    fs::write(root.join("unlinked.md"), "not on the card").unwrap();
+    assert!(view(&task, "unlinked.md").is_err());
+    for bad in [
+        "../outside.md",
+        "docs/../../outside.md",
+        "/etc/passwd",
+        r"C:\Windows\win.ini",
+        "C:outside.md",
+        r"\\server\share\x.md",
+        "//server/share/x.md",
+        r"\\?\C:\x.md",
+        "docs/plan.md:secret",
+        "docs/plan.md::$DATA",
+        ".env",
+        ".git/config",
+        "id_rsa",
+        "docs/plan.md.",
+        "NUL",
+    ] {
+        assert!(view(&task, bad).is_err(), "{bad}");
+        assert!(
+            crate::store::card_tools::select_for_test(&store, &task, bad).is_err(),
+            "{bad}"
+        );
+    }
+    assert!(
+        store.apply("file.view", json!({"taskId":task})).is_err(),
+        "a path or selection is required"
+    );
+}
+
+#[test]
+fn card_tools_panel_selection_is_bound_and_never_attaches() {
+    let (dir, store) = fresh();
+    let root = dir.path().join("checkout");
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join(".gitignore"), "private.md\n").unwrap();
+    fs::write(root.join("src/lib.rs"), "fn main() {}\n").unwrap();
+    fs::write(root.join("private.md"), "ignored").unwrap();
+    fs::write(dir.path().join("outside.md"), "outside").unwrap();
+    let project = workspace(&store, &root, "Browse");
+    let task = create_card(&store, &project, "Browse files");
+    let other = create_card(&store, &project, "Other card");
+    let select = |path: &str| crate::store::card_tools::select_for_test(&store, &task, path);
+    let open =
+        |task: &str, id: &Value| store.apply("file.view", json!({"taskId":task,"selectionId":id}));
+
+    let picked = select("src/lib.rs").unwrap();
+    let id = picked["selectionId"].clone();
+    assert_eq!(
+        (picked["path"].as_str(), picked["kind"].as_str()),
+        (Some("src/lib.rs"), Some("text"))
+    );
+    let out = open(&task, &id).unwrap();
+    assert_eq!(
+        (out["state"].as_str(), out["text"].as_str()),
+        (Some("ok"), Some("fn main() {}\n"))
+    );
+    // Browsing never attaches or shares: the card's files and its thread are unchanged.
+    assert_eq!(
+        store.apply("task.files", json!({"taskId":task})).unwrap(),
+        json!([])
+    );
+    assert_eq!(
+        store
+            .apply("task.thread", json!({"taskId":task}))
+            .unwrap()
+            .as_array()
+            .map(Vec::len),
+        Some(0)
+    );
+    assert!(store
+        .apply("file.preview", json!({"taskId":task,"path":"src/lib.rs"}))
+        .is_err());
+    // Bound to the card.
+    assert!(open(&other, &id).is_err());
+    assert_eq!(open(&task, &json!("made-up")).unwrap()["state"], "expired");
+    // Ignored or private entries and hard links cannot be selected.
+    assert!(select("private.md").is_err());
+    assert!(select("missing.md").is_err());
+    fs::hard_link(dir.path().join("outside.md"), root.join("alias.md")).unwrap();
+    assert!(select("alias.md").is_err());
+    // Replaced since it was picked: a different file at the same path is not read.
+    fs::remove_file(root.join("src/lib.rs")).unwrap();
+    fs::write(root.join("src/lib.rs"), "replaced").unwrap();
+    let swapped = open(&task, &id).unwrap();
+    assert_eq!(swapped["state"], "unavailable", "{swapped}");
+    assert!(swapped.get("text").is_none());
+    // Moved: unavailable.
+    let id = select("src/lib.rs").unwrap()["selectionId"].clone();
+    fs::rename(root.join("src/lib.rs"), root.join("src/moved.rs")).unwrap();
+    assert_eq!(open(&task, &id).unwrap()["state"], "unavailable");
+    // Becomes ignored after it was picked: refused at the next read.
+    fs::write(root.join("note.md"), "note").unwrap();
+    let id = select("note.md").unwrap()["selectionId"].clone();
+    fs::write(root.join(".gitignore"), "private.md\nnote.md\n").unwrap();
+    assert_eq!(open(&task, &id).unwrap()["state"], "error");
+    // Short-lived.
+    fs::write(root.join("later.md"), "later").unwrap();
+    let id = select("later.md").unwrap()["selectionId"].clone();
+    assert_eq!(open(&task, &id).unwrap()["state"], "ok");
+    crate::store::card_tools::expire_selections_for_test();
+    assert_eq!(open(&task, &id).unwrap()["state"], "expired");
+}
+
+#[cfg(windows)]
+fn junction(link: &Path, target: &Path) -> bool {
+    use std::os::windows::process::CommandExt;
+    let out = std::process::Command::new("cmd")
+        .arg("/C")
+        .arg("mklink")
+        .arg("/J")
+        .arg(link)
+        .arg(target)
+        .creation_flags(0x08000000)
+        .output();
+    matches!(out, Ok(o) if o.status.success())
+}
+
+#[cfg(windows)]
+#[test]
+fn card_tools_panel_junction_and_symlink_escapes_are_refused() {
+    let (dir, store) = fresh();
+    let root = dir.path().join("checkout");
+    let outside = dir.path().join("elsewhere");
+    fs::create_dir_all(root.join("docs")).unwrap();
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("notes.md"), "outside secret").unwrap();
+    fs::write(root.join("docs/notes.md"), "inside").unwrap();
+    let project = workspace(&store, &root, "Junctions");
+    let task = create_card(&store, &project, "Escape attempts");
+    if !junction(&root.join("link"), &outside) {
+        eprintln!("SKIP: could not create a directory junction here");
+        return;
+    }
+    store
+        .apply(
+            "message.post",
+            json!({"taskId":task,"author":"You","kind":"reference",
+        "body":"Read link/notes.md and docs/notes.md"}),
+        )
+        .unwrap();
+    assert!(store
+        .apply("file.view", json!({"taskId":task,"path":"link/notes.md"}))
+        .map(|v| v["state"] != "ok")
+        .unwrap_or(true));
+    assert!(crate::store::card_tools::select_for_test(&store, &task, "link/notes.md").is_err());
+    // Replacement during open: the picked folder is swapped for a junction to the outside.
+    let id = crate::store::card_tools::select_for_test(&store, &task, "docs/notes.md").unwrap()
+        ["selectionId"]
+        .clone();
+    fs::rename(root.join("docs"), root.join("docs-old")).unwrap();
+    assert!(junction(&root.join("docs"), &outside));
+    let out = store.apply("file.view", json!({"taskId":task,"selectionId":id}));
+    assert!(
+        out.as_ref()
+            .map(|v| v["state"] != "ok" && v.get("text").is_none())
+            .unwrap_or(true),
+        "{out:?}"
+    );
+    let linked = store.apply("file.view", json!({"taskId":task,"path":"docs/notes.md"}));
+    assert!(
+        linked
+            .as_ref()
+            .map(|v| v["state"] != "ok" && v.get("text").is_none())
+            .unwrap_or(true),
+        "{linked:?}"
+    );
+    // A file symlink (needs Developer Mode or admin; skipped otherwise).
+    if std::os::windows::fs::symlink_file(outside.join("notes.md"), root.join("sym.md")).is_ok() {
+        assert!(crate::store::card_tools::select_for_test(&store, &task, "sym.md").is_err());
+    } else {
+        eprintln!("SKIP symlink part: creating symlinks needs Developer Mode here");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn card_tools_panel_symlink_escapes_are_refused() {
+    let (dir, store) = fresh();
+    let root = dir.path().join("checkout");
+    let outside = dir.path().join("elsewhere");
+    fs::create_dir_all(root.join("docs")).unwrap();
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("notes.md"), "outside secret").unwrap();
+    fs::write(root.join("docs/notes.md"), "inside").unwrap();
+    std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
+    std::os::unix::fs::symlink(outside.join("notes.md"), root.join("sym.md")).unwrap();
+    let project = workspace(&store, &root, "Symlinks");
+    let task = create_card(&store, &project, "Escape attempts");
+    assert!(crate::store::card_tools::select_for_test(&store, &task, "link/notes.md").is_err());
+    assert!(crate::store::card_tools::select_for_test(&store, &task, "sym.md").is_err());
+    let id = crate::store::card_tools::select_for_test(&store, &task, "docs/notes.md").unwrap()
+        ["selectionId"]
+        .clone();
+    fs::rename(root.join("docs"), root.join("docs-old")).unwrap();
+    std::os::unix::fs::symlink(&outside, root.join("docs")).unwrap();
+    let out = store.apply("file.view", json!({"taskId":task,"selectionId":id}));
+    assert!(
+        out.as_ref()
+            .map(|v| v["state"] != "ok" && v.get("text").is_none())
+            .unwrap_or(true),
+        "{out:?}"
+    );
+}

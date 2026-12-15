@@ -1,0 +1,202 @@
+// Batch 2 · P3 Files + preview in the right work panel (designs/batch-2/right-panel, frames 03a,
+// 03c and 08a). A file tab shows one project file, read only:
+//   - Markdown through reader.js (raw HTML off, links and images become inert text), checked
+//     against a tag + attribute allowlist; anything else falls back to escaped text.
+//   - Code and other text as escaped text with line numbers, up to 128 KiB (truncation shown).
+//   - Images: PNG, JPEG, WebP and GIF only, up to 4 MiB and 24 megapixels, contain sizing.
+//   - PDF and other files: "Preview isn't supported for this file type yet" (no PDF reader).
+// Every read goes through `file.view` (src-tauri/src/store/card_tools.rs), which checks the path
+// against the project root on the opened handle. Files linked on the card are read by path. Other
+// project files come from the local picker (`file.browse`), which returns a short-lived selection
+// ID bound to this card, the verified root, the relative path and the file's identity. Browsing
+// never attaches, shares or posts anything. Commenting on lines or regions arrives in P5; here the
+// affordance is shown disabled and nothing posts a message.
+import { L } from "./chat-th.js";
+import { markdown } from "./reader.js";
+import { esc, icon } from "./visuals.js";
+
+export const CODE_CAP = 128 * 1024;
+export const IMAGE_BYTES = 4 * 1024 * 1024;
+export const IMAGE_PIXELS = 24_000_000;
+const IMAGE_URL = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/;
+const MAX_CACHE = 24;
+
+// ---------------------------------------------------------------- safe rendering
+
+const TAGS = new Set(["div", "p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote", "pre", "code",
+  "em", "strong", "s", "del", "hr", "br", "table", "thead", "tbody", "tr", "th", "td", "span"]);
+const ATTR_OK = { class: /^[\w .+#-]*$/, title: /^[^<>]*$/, start: /^\d{1,9}$/, style: /^text-align:(left|right|center)$/ };
+/** True when every tag and attribute in `html` is on the allowlist (reader.js output only). */
+export function allowedMarkup(html) {
+  const tags = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)([^>]*)>/g;
+  let m;
+  while ((m = tags.exec(html))) {
+    if (!TAGS.has(m[2].toLowerCase())) return false;
+    let attrs = m[3];
+    if (m[1] && attrs.trim()) return false;
+    attrs = attrs.replace(/\s([a-z]+)="([^"]*)"/g, (all, name, value) => (ATTR_OK[name]?.test(value) ? "" : "\u0000"));
+    if (!/^\s*\/?$/.test(attrs)) return false;
+  }
+  // No stray markup left once the tags are taken out (escaped text only).
+  return !/[<>]/.test(html.replace(tags, ""));
+}
+/** Markdown with raw HTML, remote embeds and navigation off; escaped text if anything slips. */
+export function safeMarkdown(text) {
+  const src = String(text ?? "");
+  let html = "";
+  try { html = markdown(src); } catch { html = ""; }
+  if (html && allowedMarkup(html)) return html;
+  return '<pre class="fp-plain">' + esc(src) + "</pre>";
+}
+/** Code and other text: escaped lines with line numbers (numbers are CSS, never copied). */
+export function codeLines(text) {
+  const lines = String(text ?? "").replace(/\r\n?/g, "\n").split("\n");
+  if (lines.length > 1 && lines.at(-1) === "") lines.pop();
+  const width = String(lines.length).length;
+  return '<pre class="fp-code" style="--fp-gutter:' + (width + 2) + 'ch">' +
+    lines.map((line, i) => '<span class="fp-line" data-n="' + (i + 1) + '">' + esc(line) + "</span>").join("") + "</pre>";
+}
+/** An image preview only when its type, encoded size and pixel count are within the caps. */
+export function imageCheck(d) {
+  const url = typeof d?.dataUrl === "string" ? d.dataUrl : "";
+  if (!IMAGE_URL.test(url)) return L("Only PNG, JPEG, WebP and GIF images can be previewed.");
+  const b64 = url.length - url.indexOf(",") - 1;
+  if (Math.floor(b64 * 3 / 4) > IMAGE_BYTES) return L("Image previews support files up to 4 MiB.");
+  const w = Number(d.width) || 0, h = Number(d.height) || 0;
+  if (w <= 0 || h <= 0 || w * h > IMAGE_PIXELS) return L("Image previews support up to 24 megapixels.");
+  return "";
+}
+const bytes = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MiB" : n >= 1024 ? Math.round(n / 1024) + " KiB" : (n || 0) + " B");
+const baseName = (path) => String(path || "").split("/").pop() || String(path || "");
+
+// ---------------------------------------------------------------- state
+
+let api = { invoke: null, paint: () => {}, state: null };
+const views = new Map();   // taskId + "\n" + path -> { status, data, format }
+const picks = new Map();   // taskId + "\n" + path -> selection ID from the picker
+const key = (taskId, path) => (taskId || "") + "\n" + path;
+const remember = (map, k, v) => { map.delete(k); map.set(k, v); while (map.size > MAX_CACHE) map.delete(map.keys().next().value); };
+
+/** What the panel shows for a file tab (also used for the tab's warning glyph, frame 08a). */
+export function fileView(s, tab) { return views.get(key(s.taskId, tab.resource)) || null; }
+export function fileAlert(s, tab) { const v = fileView(s, tab); return v?.data?.state === "unavailable"; }
+
+function normalize(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data) || typeof data.state !== "string") {
+    return { state: "error", reason: L("Preview unavailable for this file.") };
+  }
+  return data;
+}
+async function load(taskId, path) {
+  const k = key(taskId, path), v = views.get(k);
+  if (!api.invoke || !v) return;
+  const selectionId = picks.get(k);
+  let data;
+  try { data = normalize(await api.invoke("file.view", selectionId ? { taskId, selectionId } : { taskId, path })); }
+  catch (err) {
+    const reason = String(err?.message || err || "");
+    // Not linked on this card, and no picker selection for it (e.g. after a restart).
+    data = /Attach this file or reference it/.test(reason) ? { state: "expired", reason: L("Open this file again to keep reading.") } : { state: "error", reason };
+  }
+  if (views.get(k) !== v) return;
+  v.status = "done"; v.data = data;
+  api.paint();
+}
+function ensure(s, tab) {
+  const k = key(s.taskId, tab.resource);
+  if (views.has(k)) return views.get(k);
+  const v = { status: "loading", data: null, format: "preview" };
+  remember(views, k, v);
+  queueMicrotask(() => load(s.taskId, tab.resource));
+  return v;
+}
+/** Forget a file's preview so the next paint reads it again. */
+export function reloadFile(s, path) { views.delete(key(s.taskId, path)); }
+
+/**
+ * Open file: the local picker. Returns `{ path, title }` for the tab, or null when cancelled.
+ * The selection ID stays in memory only; a restart asks for the file again.
+ */
+export async function browseFile(s) {
+  const taskId = s.taskId;
+  if (!api.invoke || !taskId) return null;
+  const picked = await api.invoke("file.browse", { taskId });
+  if (!picked || typeof picked.path !== "string" || typeof picked.selectionId !== "string") return null;
+  remember(picks, key(taskId, picked.path), picked.selectionId);
+  views.delete(key(taskId, picked.path));
+  return { path: picked.path, title: baseName(picked.path) };
+}
+
+// ---------------------------------------------------------------- render
+
+function crumbs(path) {
+  const parts = String(path).split("/");
+  return '<nav class="fp-crumbs" aria-label="' + esc(L("File path")) + '" title="' + esc(path) + '">' +
+    parts.map((p, i) => (i ? icon("right", 11) : "") + '<span' + (i === parts.length - 1 ? ' class="fp-crumb-last"' : "") + ">" + esc(p) + "</span>").join("") + "</nav>";
+}
+const tool = (act, glyph, label, extra = "") =>
+  '<button type="button" class="icon-button panel-icon fp-tool" data-act="' + act + '" title="' + esc(label) + '" aria-label="' + esc(label) + '"' + extra + ">" + icon(glyph, 14) + "</button>";
+
+function stateCard(glyph, title, text, buttons) {
+  return '<div class="fp-state" role="status"><span class="fp-state-mark">' + icon(glyph, 18) + "</span><h3>" + esc(title) + "</h3>" +
+    (text ? "<p>" + esc(text) + "</p>" : "") + '<div class="fp-state-acts">' + buttons + "</div></div>";
+}
+
+/** The body of a file tab: path bar with tools, then the preview or its state (03a, 03c, 08a). */
+export function fileSurface(s, tab, { linked = false } = {}) {
+  const v = ensure(s, tab), d = v.data, path = tab.resource;
+  const close = '<button type="button" class="text-button fp-close" data-act="panel-close" data-id="' + esc(tab.key) + '">' + esc(L("Close tab")) + "</button>";
+  const search = '<button type="button" class="button compact fp-search" data-act="panel-open" data-id="file">' + icon("search", 14) + esc(L("Search files")) + "</button>";
+  let meta = "", formats = "", body, foot = "";
+  if (v.status === "loading") body = '<p class="fp-loading" role="status">' + esc(L("Loading preview…")) + "</p>";
+  else if (d.state === "unavailable") {
+    body = stateCard("alert", L("This file isn't in the worktree any more"), path + " " + L("was moved or deleted.") + (d.reason && !/no longer available/.test(d.reason) ? " " + L(d.reason) : ""), search + close);
+  } else if (d.state === "expired") {
+    body = stateCard("file", L("Open this file again"), d.reason || L("Open this file again to keep reading."), search + close);
+  } else if (d.state !== "ok") {
+    body = stateCard("alert", L("Can't preview this file"), d.reason || L("Preview unavailable for this file."),
+      '<button type="button" class="button compact" data-act="fp-retry" data-id="' + esc(path) + '">' + icon("refresh", 14) + esc(L("Try again")) + "</button>" + close);
+  } else if (d.kind === "image") {
+    const problem = imageCheck(d);
+    meta = problem ? "" : '<span class="fp-meta">' + esc(d.width + " × " + d.height) + "</span>";
+    body = problem ? stateCard("image", L("Can't preview this image"), problem, close)
+      : '<div class="fp-image"><img src="' + esc(d.dataUrl) + '" alt="' + esc(baseName(path)) + '" width="' + Number(d.width) + '" height="' + Number(d.height) + '" draggable="false" decoding="async"></div>';
+  } else if (typeof d.text === "string") {
+    const md = d.kind === "markdown", source = !md || v.format === "source";
+    if (md) formats = '<div class="fp-formats" role="group" aria-label="' + esc(L("Reading format")) + '">' +
+      ["preview", "source"].map((f) => '<button type="button" class="fp-format" data-act="fp-format" data-id="' + f + '" aria-pressed="' + ((f === "source") === source) + '">' + esc(L(f === "source" ? "Source" : "Preview")) + "</button>").join("") + "</div>";
+    const lines = d.text ? d.text.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n").length : 0;
+    if (source) meta = '<span class="fp-meta">' + esc(lines + " " + L(lines === 1 ? "line" : "lines")) + "</span>";
+    body = source ? codeLines(d.text) : '<div class="fp-markdown">' + safeMarkdown(d.text) + "</div>";
+    if (d.truncated) foot = '<p class="fp-truncated" role="note">' + icon("alert", 13) + esc(L("Showing the first 128 KiB of") + " " + bytes(Number(d.size))) + "</p>";
+  } else {
+    body = stateCard("file", L("Preview isn't supported for this file type yet"), baseName(path) + (d.size ? " · " + bytes(Number(d.size)) : ""), close);
+  }
+  // P5 adds comments on lines and image regions; until then the control is visibly off.
+  const canComment = d?.state === "ok" && (d.kind === "image" || typeof d.text === "string");
+  const tools = (canComment ? tool("fp-comment", "chat", L("Comment on lines or a region: coming soon"), ' disabled aria-disabled="true"') : "") +
+    tool("fp-copy", "copy", L("Copy path"), ' data-id="' + esc(path) + '"') +
+    (linked && d?.state === "ok" ? tool("fp-reveal", "open", L("Show in folder"), ' data-id="' + esc(path) + '"') : "");
+  return '<div class="file-view" data-kind="' + esc(d?.state === "ok" ? d.kind : d?.state || "loading") + '">' +
+    '<div class="fp-bar">' + crumbs(path) + meta + formats + '<span class="fp-tools">' + tools + "</span></div>" +
+    '<div class="fp-body" tabindex="0" role="region" aria-label="' + esc(L("File content")) + '">' + body + "</div>" + foot + "</div>";
+}
+
+// ---------------------------------------------------------------- behaviour
+
+/** Format toggle, copy path, show in folder and retry. Opening and closing tabs is right-panel.js. */
+export function installFilePreview({ state, invoke, paint }) {
+  api = { state, invoke, paint };
+  document.addEventListener("click", (e) => {
+    const el = e.target.closest?.("#sheet .work-panel [data-act^='fp-']");
+    if (!el || el.disabled) return;
+    e.preventDefault(); e.stopPropagation();
+    const act = el.dataset.act, id = el.dataset.id || "";
+    const p = state.rightPanel?.byCtx?.[(state.workspaceId || "") + "/" + (state.taskId || "")];
+    const tab = p?.tabs.find((t) => t.key === p.active);
+    if (act === "fp-format" && tab) { const v = views.get(key(state.taskId, tab.resource)); if (v) v.format = id === "source" ? "source" : "preview"; paint(); }
+    else if (act === "fp-copy") { navigator.clipboard?.writeText(id).catch(() => {}); el.setAttribute("data-copied", "true"); setTimeout(() => el.removeAttribute("data-copied"), 1200); }
+    else if (act === "fp-reveal") { invoke("file.reveal", { taskId: state.taskId, path: id }).catch(() => {}); }
+    else if (act === "fp-retry") { reloadFile(state, id); paint(); }
+  }, true); // capture: app.js may repaint (and detach the button) in the bubbling phase
+}
