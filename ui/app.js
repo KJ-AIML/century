@@ -65,6 +65,7 @@ import { installRequests } from "./requests.js";
 import { agentCards, installTurns } from "./turns.js";
 import { installOptionChips } from "./option-chips.js";
 import { installLocatedFiles } from "./located-files.js";
+import { installSelectMenu } from "./select-menu.js";
 
 const $ = (id) => document.getElementById(id);
 const emptyData = {
@@ -1229,13 +1230,26 @@ function fillSessionTuning({ retryError = false } = {}) {
   if (!show) return;
   const errBox = row.querySelector(".session-tuning-error");
   const catalog = state.modelCatalog[provider];
+  // The Select menus show the same state: asking the CLI, its error with Retry, or the list.
+  // Codex takes a model id its list hides, so its Model menu offers what you typed.
+  const menus = (st, error = "") => {
+    for (const name of ["model", "effort"]) {
+      const d = form.elements[name].dataset;
+      Object.assign(d, { menuState: st, menuError: error, menuLoading: "Asking " + provider + " for its " + (name === "model" ? "models" : "effort levels") + "…",
+        menuRetry: "retry-models", menuRetryId: provider });
+      if (name === "model" && provider === "Codex") d.freeText = "model id";
+      else delete d.freeText;
+    }
+  };
   if (!catalog || (retryError && catalog.error)) {
     row.dataset.state = "loading";
+    menus("loading");
     if (errBox) { errBox.hidden = true; errBox.innerHTML = ""; }
     loadCatalog(provider, { retry: retryError });
     return;
   }
   row.dataset.state = catalog.error ? "error" : "ready";
+  menus(catalog.error ? "error" : "", catalog.error || "");
   if (errBox) {
     errBox.hidden = !catalog.error;
     errBox.innerHTML = catalog.error
@@ -1246,6 +1260,8 @@ function fillSessionTuning({ retryError = false } = {}) {
   for (const [name, rows] of [["model", catalog.models], ["effort", catalog.efforts]]) {
     const select = form.elements[name], value = keep(name);
     select.innerHTML = tuningOptions(rows, value);
+    // A model id typed into the menu (Codex) is not in the list: keep it chosen.
+    if (value && select.value !== value && select.dataset.freeText) select.append(new Option(value, value, true, true));
     select.dataset.provider = provider;
   }
 }
@@ -3419,6 +3435,7 @@ installRequests({ state, invoke, refresh: () => refresh(), announce, paint: () =
 installTurns({ state, invoke, refresh: () => refresh(), announce });
 installOptionChips({ state, invoke, refresh: () => refresh(), announce });
 installLocatedFiles({ invoke, announce, repaint: () => { if (state.taskId && $("thread")) paintThread(false); } });
+installSelectMenu();
 // R7: Members drawer in the shell's right slot for joined Space #channels.
 chatImages = installChatImages({ state, invoke, announce, showError });
 membersUi = installMembers({ state, paint: () => paint(), invoke, patch, openDialog, closeModal, announce, syncWatch, onMention: addressMention });

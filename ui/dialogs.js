@@ -503,8 +503,8 @@ export function dialogContent(s) {
           : "") +
         (type === "managed" || type === "native"
           ? '<div class="session-tuning" hidden>' +
-            field("Model", '<select name="model"><option value="">Provider default</option></select>') +
-            field("Effort", '<select name="effort"><option value="">Provider default</option></select>') +
+            field("Model", '<select name="model" data-menu-search="Search models" data-menu-error-title="Couldn\'t list models"><option value="">Provider default</option></select>') +
+            field("Effort", '<select name="effort" data-menu-error-title="Couldn\'t list efforts"><option value="">Provider default</option></select>') +
             '<p class="field-note session-tuning-note">Claude, Grok, Agy and Codex in a terminal start on this model and effort. Change it later on the session page.</p>' +
             '<div class="field-note session-tuning-error" hidden></div></div>' +
             field(

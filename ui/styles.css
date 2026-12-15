@@ -1044,7 +1044,7 @@ h1 {
 .log-event .log-mark { background: var(--surface2); color: var(--muted); }
 .log-meta { display: flex; align-items: baseline; gap: 12px; min-width: 0; margin: 1px 0 5px; }
 .log-meta strong { font: 550 12px/1.5 var(--display); text-transform: capitalize; color: var(--soft); }
-.log-meta time { color: var(--muted); font: 10px/1.5 var(--mono); }
+.log-meta time { color: var(--muted); font: 400 12px/1.5 var(--display); font-variant-numeric: tabular-nums; }
 .log-row pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.65 var(--mono); }
 .log-message pre { font: 14px/1.6 var(--display); }
 .log-event pre { color: var(--soft); }

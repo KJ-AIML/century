@@ -94,18 +94,7 @@ body[data-screen="settings"] #app-shell .title-lead { width: auto; }
 #page .set .ap-seg .avatar { width: 14px; height: 14px; border-radius: 3px; }
 #page .set .set-providers { height: auto; flex-wrap: wrap; }
 
-/* switch (32 x 18) */
-#page .set .ap-switch {
-  position: relative; width: 32px; height: 18px; min-height: 0; padding: 0; margin: 0; flex: none;
-  border: 0; border-radius: 9px; background: var(--bg-inset); box-shadow: inset 0 0 0 1px var(--border-input); cursor: pointer;
-}
-#page .set .ap-switch::after {
-  content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--fg-soft);
-  transition: left var(--dur-160) var(--ease-standard);
-}
-#page .set .ap-switch.is-on { background: var(--accent); box-shadow: none; }
-#page .set .ap-switch.is-on::after { left: 17px; background: var(--on-accent); }
-#page .set .ap-switch:disabled { opacity: .55; cursor: default; }
+/* switch: shared, in controls.css */
 
 /* inputs */
 #page .set .ap-input, #page .set .set-field input {
@@ -199,5 +188,3 @@ body[data-screen="settings"] #app-shell .title-lead { width: auto; }
   #page .set .set-nav { display: none; }
   #page .set .ap-themes { grid-template-columns: minmax(0, 1fr); }
 }
-@media (prefers-reduced-motion: reduce) { #page .set .ap-switch::after { transition: none; } }
-:root[data-motion="off"] #page .set .ap-switch::after { transition: none; }
