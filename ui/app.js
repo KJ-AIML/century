@@ -69,6 +69,7 @@ import { installLocatedFiles } from "./located-files.js";
 import { installSelectMenu } from "./select-menu.js";
 import { installProjectFolders, folderMenuResolvers } from "./project-folders.js";
 import { installSwitcher } from "./project-switcher.js";
+import { installRightPanel } from "./right-panel.js";
 
 const $ = (id) => document.getElementById(id);
 // Batch 1 S3 (set up below, painted by paint()).
@@ -3464,6 +3465,8 @@ folders = installProjectFolders({ state, paint: () => paint(), run: runAct, anno
 // R7: Members drawer in the shell's right slot for joined Space #channels.
 chatImages = installChatImages({ state, invoke, announce, showError });
 membersUi = installMembers({ state, paint: () => paint(), invoke, patch, openDialog, closeModal, announce, syncWatch, onMention: addressMention });
+// Batch 2 P1: the right work panel (tabs, launcher, 44 px strip, Esc back to the opener).
+installRightPanel({ state, paint: () => paint(), saveView, closeMembers: () => membersUi?.close?.() });
 // W2: channel settings, message edit / delete / pin, links and jumps (channels.js).
 channelsUi = installChannels({
   state, invoke, copy, announce, syncWatch,

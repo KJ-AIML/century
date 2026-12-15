@@ -74,7 +74,8 @@ export function connectWorkbench(s, api) {
     root.dataset.deskAccent=s.deskAccent;
     root.style.setProperty("--wb-reading",s.readingWidth+"px");
   }
-  bindDividers((side,width)=>{s.paneSizes[side]=width;s.layoutPreset="custom";saveView();});
+  // The work panel lays its tabs out for its width (right-panel.js tabLayout): repaint after a resize.
+  bindDividers((side,width)=>{s.paneSizes[side]=width;s.layoutPreset="custom";saveView();if(side==="context")paint();});
   setCss();
   $("artifact-reader").addEventListener("click",event=>{
     if(event.target!==event.currentTarget)return;

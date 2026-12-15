@@ -258,7 +258,8 @@ export function workbenchDocument(s) {
 }
 
 export function clampPane(side,value,viewport=innerWidth) {
-  const max=side==="rail"?Math.min(360,viewport*.29):Math.min(530,viewport*.39);
+  // Batch 2: the context pane is the work panel and can take up to 60% of the window (a diff needs room).
+  const max=side==="rail"?Math.min(360,viewport*.29):viewport*.6;
   return Math.round(Math.max(side==="rail"?164:182,Math.min(max,value)));
 }
 export function bindDividers(save) {
@@ -297,11 +298,11 @@ export function bindDividers(save) {
   document.addEventListener("keydown",e=>{
     const el=e.target.closest(".pane-divider");if(!el||!["ArrowLeft","ArrowRight","Home","End"].includes(e.key))return;
     e.preventDefault();const side=el.dataset.pane;
-    const next=e.key==="Home"?0:e.key==="End"?1000:width(el)+(e.key==="ArrowRight"?1:-1)*(side==="rail"?1:-1)*16;
+    const next=e.key==="Home"?0:e.key==="End"?1e6:width(el)+(e.key==="ArrowRight"?1:-1)*(side==="rail"?1:-1)*16;
     save(side,apply(side,next));
   });
 }
 export function divider(side) {
   return '<div class="pane-divider divider-'+side+'" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize '+(side==="rail"?"sidebar":"context panel")+
-    '" aria-valuemin="'+(side==="rail"?164:182)+'" aria-valuemax="'+(side==="rail"?360:530)+'" data-pane="'+side+'"></div>';
+    '" aria-valuemin="'+(side==="rail"?164:182)+'" aria-valuemax="'+(side==="rail"?360:clampPane("context",1e6,typeof innerWidth==="number"?innerWidth:1440))+'" data-pane="'+side+'" data-focus="pane-'+side+'"></div>';
 }

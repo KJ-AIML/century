@@ -1,5 +1,6 @@
 import { collaborationBoard } from "./board.js";
 import { divider, modelLabel } from "./workbench.js";
+import { rightPanel } from "./right-panel.js";
 import { inlineMarkdown } from "./reader.js";
 import { newDivider } from "./unread.js";
 import { channelThread, messageTools, pinnedLine, editedMark, tombstone, pinnedBar, headButton, linkifyMessageLinks } from "./channels.js";
@@ -767,7 +768,9 @@ export function drawer(s, t) {
     members.map(person => rosterChip(s, person, active, liveTerminals)).join("")+
     btn(L("Add"),"manage-members",{id:t.id,cls:"conv-roster-add",glyph:"plus",title:L(channel ? "Add or remove agents" : "Add or remove participants")})+'</div>';
   const requests = local.length ? '<section class="desk-requests"><h3>'+L("Waiting on a response")+' <span class="count">'+local.length+'</span></h3>'+local.map(item=>item.kind==="prompt"?btn(item.row.label,"jump-question",{id:item.row.questionId||"",cls:"desk-request",glyph:"ask",tail:"right"}):btn(item.row.label,item.kind==="approval"?"request":item.kind==="terminal"?"open-session-terminal":"input",{id:item.row.id,cls:"desk-request",glyph:item.kind==="approval"?"prompt":item.kind==="terminal"?"terminal":"ask",tail:"right"})).join("")+'</section>' : "";
-  return '<div class="live-desk conv'+(open?'':' inspector-folded')+'" data-place="'+(channel?"space":"local")+'"'+(channel?.archived?' data-archived="true"':'')+'><section class="desk-reading" aria-label="'+L(channel ? "Channel conversation" : "Task conversation")+'">'+
+  // Batch 2 P1: the strip stays while closed, except when the Members drawer has the right side.
+  const strip = !open && !(channel && s.members?.open?.[channel.spaceId]);
+  return '<div class="live-desk conv'+(open?'':' inspector-folded')+(strip?' has-panel-strip':'')+'" data-place="'+(channel?"space":"local")+'"'+(channel?.archived?' data-archived="true"':'')+'><section class="desk-reading" aria-label="'+L(channel ? "Channel conversation" : "Task conversation")+'">'+
     header+rosterBar+brief+(channel ? pinnedBar(s, t) : "")+
     '<div class="sheet-scroll" data-scroll="task-'+esc(t.id)+'" data-follow="off" tabindex="-1" aria-label="'+L(channel ? "Read channel messages" : "Read task messages")+'">'+
     '<div id="wb-current"'+(s.deskMode==="workbench"?'':' hidden')+'></div><div class="desk-document"'+(s.deskMode==="workbench"?' hidden':'')+'>'+
@@ -776,8 +779,8 @@ export function drawer(s, t) {
     '<div class="chat-jump-dock"><button type="button" class="chat-jump" data-act="chat-jump" hidden aria-label="'+L("Jump to the newest messages")+'" title="'+L("Jump to the newest messages")+'">'+icon("down",14)+'<span>'+L("New messages")+'</span></button></div></div>'+
     taskComposer(s,t,roster)+
     '<div class="conv-foot"><div id="steps-capsule"></div><span class="conv-kbd"><kbd class="k-mac">⌘↵</kbd><kbd class="k-win">Ctrl Enter</kbd> '+L("to post")+'</span><div id="composer-meter"></div></div></section>'+
-    (open?divider("context"):"")+'<aside class="desk-inspector" aria-label="'+L(channel ? "About this channel" : "Task context")+'"'+(open?'':' hidden')+'><nav class="desk-tabs" aria-label="Context panel">'+tabs+
-    btn("","desk-inspector",{cls:"icon-button conv-close",glyph:"x",title:L("Close details"),attrs:'aria-label="'+L("Close details")+'"'})+'</nav>'+
+    (open?divider("context"):"")+rightPanel(s, t, {open, strip, channel, members, local, active, label: L(channel ? "About this channel" : "Task context"),
+      details: '<nav class="desk-tabs" aria-label="'+L("Details sections")+'">'+tabs+'</nav>'+
     '<div class="inspector-scroll" data-scroll="desk-context-'+esc(t.id)+'-'+tab+'" data-follow="off">'+
     '<section class="desk-evidence"'+(tab==="evidence"?'':' hidden')+'><div id="artifact-files"></div><div id="task-evidence"></div>'+requests+'</section>'+
     '<section class="task-steps"'+(tab==="steps"?'':' hidden')+'><h3>'+L(channel ? "Steps" : "Task steps")+'</h3><div id="task-steps"></div></section>'+
@@ -785,7 +788,7 @@ export function drawer(s, t) {
     btn(L("Manage"),"manage-members",{id:t.id,cls:"text-button"})+'</div><div class="participants">'+(names||'<p class="muted">'+L(channel ? "No agents have joined this channel." : "No sessions have joined this task.")+'</p>')+'</div>'+memberActions+'</section>'+
     '<section class="desk-details"'+(tab==="details"?'':' hidden')+'>'+(channel ? "" : '<label class="stage-control"><span>'+L("Task stage")+'</span><select data-change="move" data-task="'+esc(t.id)+'">'+stageOptions+'</select></label>')+
     cardContext(s,t,members,workflow,channel)+
-    '<div class="drawer-actions">'+tools+'</div></section></div></aside></div>';
+    '<div class="drawer-actions">'+tools+'</div></section></div>'})+'</div>';
 }
 
 export function taskEvidence(s, task) {
