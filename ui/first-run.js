@@ -529,7 +529,7 @@ export function setupCheck(s, d, sp, closeBtn) {
     </ol>`;
   let result = "";
   if (c.phase === "answered") {
-    result = `<div class="sw-callout is-ok" role="status">${icon("check", 14)}<p><b>${esc(th ? `${name} ตอบแล้ว และพร้อมรับ @mention` : `${name} answered. It is on call for @mentions.`)}</b> ${esc(c.answer ? "“" + String(c.answer).slice(0, 200) + "”" : "")}</p></div>`;
+    result = `<div class="sw-callout is-ok" role="status">${icon("check", 14)}<p><b>${esc(th ? `${name} ตอบแล้ว และพร้อมรับ @mention` : `${name} answered. It is on call for @mentions.`)}</b><span translate="no"> ${esc(c.answer ? "“" + String(c.answer).slice(0, 200) + "”" : "")}</span></p></div>`;
   } else if (c.phase === "silent") {
     result = `<div class="sw-callout is-warn" role="alert">${icon("alert", 14)}<p><b>${esc(th ? `${name} ยังไม่ตอบ` : `${name} has not answered yet.`)}</b> ${esc(th ? "เปิดหน้า session เพื่อดูสถานะและเหตุผล แล้วกด ลองอีกครั้ง" : "Open its session to see its status and why, then press Try again.")}</p></div>`;
   } else if (c.phase === "failed") {

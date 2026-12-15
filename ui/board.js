@@ -132,7 +132,7 @@ function exchangePreview(exchange, names) {
   const label = exchange.unanswered ? exchange.unanswered + (exchange.unanswered === 1 ? " open question" : " open questions") : "Latest exchange";
   return `<button type="button" class="board-exchange" data-act="task" data-id="${esc(exchange.taskId)}" data-at="${esc(exchange.questionId)}">` +
     `<span class="exchange-label">${icon("chat", 12)}${label}<span class="exchange-route"><b>${esc(sender)}</b> <span aria-label="asked">→</span> ${esc(target)}</span></span>` +
-    `<span class="exchange-thread"><span class="exchange-body">${esc(exchange.question)}</span>` +
+    `<span class="exchange-thread"><span class="exchange-body" translate="no">${esc(exchange.question)}</span>` +
     `${exchange.replyId ? `<span class="board-answer">${icon("corner", 12)}<span><b>${esc(names.get(exchange.replySessionId) || exchange.replyAuthor)}</b> · ${esc(exchange.reply)}</span></span>` : ""}</span></button>`;
 }
 
@@ -193,7 +193,7 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
     const { ask, attention } = attentionOf(c);
     const post = lastPost.get(c.id);
     const update = post && post.kind !== "question" && post.kind !== "reply"
-      ? `<button type="button" class="board-exchange board-update" data-act="task" data-id="${esc(c.id)}" data-at="${esc(post.id)}"><span class="exchange-label">${icon("chat", 12)}Latest post<span class="exchange-route">${esc(names.get(post.sessionId) || post.author)}</span></span><span class="exchange-body">${esc(post.body)}</span></button>` : "";
+      ? `<button type="button" class="board-exchange board-update" data-act="task" data-id="${esc(c.id)}" data-at="${esc(post.id)}"><span class="exchange-label">${icon("chat", 12)}Latest post<span class="exchange-route">${esc(names.get(post.sessionId) || post.author)}</span></span><span class="exchange-body" translate="no">${esc(post.body)}</span></button>` : "";
     const mark = moves?.mark(c.id) || "";
     const placeholder = s.boardDrag?.id === c.id ? " placeholder" : "";
     const count = posts.get(c.id) || 0;

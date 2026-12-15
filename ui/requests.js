@@ -237,7 +237,7 @@ function questionRows(r, q, i, compact) {
   const draft = askDrafts.get(r.id) || { picks: {}, other: {} };
   const picks = draft.picks[i] || [];
   const type = q.multiSelect ? "checkbox" : "radio";
-  const head = `<legend class="rq-qhead">${q.header ? `<b class="rq-chip">${esc(q.header)}</b>` : ""}<span class="rq-qtext">${esc(q.question)}</span>` +
+  const head = `<legend class="rq-qhead">${q.header ? `<b class="rq-chip" translate="no">${esc(q.header)}</b>` : ""}<span class="rq-qtext" translate="no">${esc(q.question)}</span>` +
     `<small class="rq-hint">${esc(q.multiSelect ? words.pickMany() : words.pickOne())}</small></legend>`;
   const row = (value, label, extra) => {
     const on = picks.includes(value);
@@ -273,7 +273,7 @@ function optionsForm(r, { compact = false } = {}) {
       return `<form class="rq-form" data-prompt-form ${attrs}><div class="rq-options">${buttons}</div>` +
         `<div class="rq-row">${field("text", words.other())}<button type="button" class="rq-send" data-act="prompt-send">${icon("send", 13)}${esc(words.send())}</button></div></form>`;
     }
-    const sets = spec.questions.map((q, i) => `<fieldset class="rq-q"><legend>${q.header ? `<b>${esc(q.header)}</b> ` : ""}${esc(q.question)}</legend>` +
+    const sets = spec.questions.map((q, i) => `<fieldset class="rq-q"><legend translate="no">${q.header ? `<b>${esc(q.header)}</b> ` : ""}${esc(q.question)}</legend>` +
       q.options.map((o) => `<label class="rq-check"><input type="${q.multiSelect ? "checkbox" : "radio"}" name="q${i}" value="${esc(o.label)}"><span>${esc(o.label)}</span>${o.description ? `<small>${esc(o.description)}</small>` : ""}</label>`).join("") +
       `<label class="rq-field"><span>${esc(words.other())}</span><input name="q${i}-other" maxlength="2000" autocomplete="off"></label></fieldset>`).join("");
     return `<form class="rq-form" data-prompt-form ${attrs}>${sets}<div class="rq-row"><span></span><button type="button" class="rq-send is-primary" data-act="prompt-send">${icon("send", 13)}${esc(words.sendAnswer())}</button></div></form>`;
@@ -351,7 +351,7 @@ function setupDiffHtml(spec, compact) {
     const rows = lines.map((l) => `<div class="se-dl" data-op="${esc(l.op)}"><b>${esc(l.op)}</b><span>${esc(l.text)}</span></div>`).join("");
     blocks.push(`<div class="se-prop"><h5 class="mono">${esc(f.relPath)}</h5><div class="se-diff" aria-label="${esc(f.relPath)}">${rows || `<p class="se-muted">${esc(T("No line changes.", "ไม่มีบรรทัดที่เปลี่ยน"))}</p>`}</div></div>`);
   }
-  return blocks.join("") || `<p class="se-muted">${esc(spec.detail || "")}</p>`;
+  return blocks.join("") || `<p class="se-muted" translate="no">${esc(spec.detail || "")}</p>`;
 }
 
 function setupForm(r, { compact = false } = {}) {

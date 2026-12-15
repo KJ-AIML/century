@@ -192,7 +192,7 @@ function sharedWork(s, cards, roster, messages) {
     const badge = Object.hasOwn(kinds, m.kind) && m.kind !== "note" && m.kind !== "reply" ? `<span class="hm-kind" data-kind="${esc(m.kind)}">${esc(kinds[m.kind])}</span>` : "";
     return `<div class="exchange-turn">${author ? avatar(author.provider, "hm-msg-av") : '<span class="hm-msg-av is-you" aria-hidden="true">' + icon("user", 14) + "</span>"}` +
       `<div><span class="exchange-byline"><strong>${esc(author?.name || m.author)}</strong> ${esc(verb)}${m.createdAt ? ` <time>${esc(time(m.createdAt))}</time>` : ""}${badge}</span>` +
-      `<p>${esc(m.body)}</p></div></div>`;
+      `<p translate="no">${esc(m.body)}</p></div></div>`;
   }).join("");
   const target = exchange[0]?.id;
   return `<div class="shared-work" aria-labelledby="shared-title"><div class="shared-intro">` +
@@ -261,7 +261,7 @@ function activityRow(s, m) {
   return `<button type="button" class="activity-row" data-act="task" data-id="${esc(m.taskId)}" data-at="${esc(m.id)}">` +
     `<span class="event-icon ${kind}" aria-hidden="true">${icon(eventIcons[kind], 15)}</span>` +
     `<span class="activity-text"><span class="activity-route"><span class="sr-only">${esc(kinds[kind])} from </span>${esc(author)}${recipient
-      ? ' <span class="address-arrow" aria-label="to">→</span> ' + esc(recipient.name) : ""}</span> <span class="activity-summary">${esc(m.body)}</span></span>` +
+      ? ' <span class="address-arrow" aria-label="to">→</span> ' + esc(recipient.name) : ""}</span> <span class="activity-summary" translate="no">${esc(m.body)}</span></span>` +
     `<span class="activity-title">${esc(task?.title)}</span><time>${esc(ago(m.createdAt))}</time></button>`;
 }
 function recent(s, all) {

@@ -30,6 +30,7 @@ const DEFAULTS = {
   userName: "You",
   userRole: typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "") ? "Local Studio · This Mac" : "Local Studio · This PC",
   language: "en",
+  thaiWrap: true,
   themeMode: "dark",
   accentColor: "orange",
   contrastMode: "high",
@@ -55,6 +56,7 @@ export function readSettings() {
     userName: typeof parsed.userName === "string" && parsed.userName.trim() ? parsed.userName.trim().slice(0, 40) : DEFAULTS.userName,
     userRole: typeof parsed.userRole === "string" && parsed.userRole.trim() ? parsed.userRole.trim().slice(0, 50) : DEFAULTS.userRole,
     language: ["en", "th"].includes(parsed.language) ? parsed.language : DEFAULTS.language,
+    thaiWrap: typeof parsed.thaiWrap === "boolean" ? parsed.thaiWrap : DEFAULTS.thaiWrap,
     themeMode: THEME_MODES.includes(appearance) ? appearance : DEFAULTS.themeMode,
     accentColor: ACCENT_COLORS.some((c) => c.id === parsed.accentColor) ? parsed.accentColor : DEFAULTS.accentColor,
     contrastMode: ["high", "standard"].includes(parsed.contrastMode) ? parsed.contrastMode : DEFAULTS.contrastMode,
@@ -119,6 +121,7 @@ export function applySettingsToDom(state, customSettings = null) {
   root.dataset.contrastMode = cfg.contrastMode;
   root.dataset.uiDensity = cfg.uiDensity;
   root.dataset.surface = cfg.uiSurface;
+  root.lang = cfg.language === "th" ? "th" : "en";
 
   if (state) {
     state.settings = cfg;
@@ -210,7 +213,13 @@ export function settingsPage(state) {
       row(t("Display name", "ชื่อที่แสดง"), t("Shown on your posts in every place", "แสดงบนข้อความของคุณในทุกที่"),
         `<input class="ap-input" type="text" value="${esc(cfg.userName)}" maxlength="36" data-change="set-user-name" placeholder="${t("Enter your name", "ใส่ชื่อของคุณ")}" aria-label="${t("Display name", "ชื่อที่แสดง")}">`) +
       row(t("Quick names", "ชื่อสำเร็จรูป"), t("One click to use a common name", "คลิกเดียวเพื่อใช้ชื่อที่ใช้บ่อย"), `<span class="ap-seg" role="group" aria-label="${t("Quick names", "ชื่อสำเร็จรูป")}">${presets}</span>`) +
-      row(t("Language", "ภาษา"), t("Interface language", "ภาษาของหน้าจอ"), seg("set-language", cfg.language, [["en", "English"], ["th", "ไทย"]], t("Language", "ภาษา"))));
+      row("Language · ภาษา", t("Interface language · changes at once, no restart", "ภาษาของหน้าจอ · เปลี่ยนทันที ไม่ต้องรีสตาร์ต"), `<span class="set-lang">${seg("set-language", cfg.language, [["en", "English"], ["th", "ไทย"]], "Language · ภาษา")}</span>`) +
+      row(t("Keep Thai loanwords whole", "ไม่ตัดคำทับศัพท์กลางคำ"), t("Lines never break inside โปรเจกต์, เอเจนต์, เทอร์มินัล … (11 words)", "ไม่ขึ้นบรรทัดใหม่กลางคำ โปรเจกต์ เอเจนต์ เทอร์มินัล … (11 คำ)"),
+        sw(cfg.thaiWrap, t("Keep Thai loanwords whole", "ไม่ตัดคำทับศัพท์กลางคำ"), "set-thai-wrap", cfg.thaiWrap ? "false" : "true"))) +
+      // Hovering English or ไทย lights up its preview card (settings.css, :has); a click applies at once.
+      `<h3 class="set-group-title">${t("Preview", "ตัวอย่าง")}</h3><div class="set-lang-preview">` +
+      [["en", "English", "Needs you · 3", "Codex asks to run cargo test in the project terminal."], ["th", "ไทย", "รอคุณ · 3", "Codex ขอรัน cargo test ในเทอร์มินัลของโปรเจกต์"]].map(([id, name, head, line]) =>
+        `<div class="set-lang-card${cfg.language === id ? " is-on" : ""}" data-lang="${id}" lang="${id}"><small>${name}</small><b>${head}</b><p>${line}</p></div>`).join("") + "</div>";
   } else if (page === "appearance") {
     lead = t("Black is the default. Graphite is a softer dark; Light keeps warm paper.", "Black เป็นค่าเริ่มต้น Graphite เป็นธีมมืดที่นุ่มกว่า ส่วน Light ใช้โทนกระดาษอุ่น");
     const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)")?.matches ?? true;

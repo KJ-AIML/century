@@ -53,6 +53,7 @@ import { installSetupEdit, layoutOf, othersSetUp, templateChannels, templateDraf
 import { installSpaceWork, isRulesFile, syncState } from "./space-work.js";
 import { installSpaceCards } from "./space-cards.js";
 import { setChatLang } from "./chat-th.js";
+import { syncThaiWrap } from "./thai-wrap.js";
 import { installNotify } from "./notify.js";
 import { createSyncWatch, createGate, watchList, LOCAL_CHECK_MS, LEGACY_DETAIL_MS, LEGACY_SPACES_MS, SAFETY_MS } from "./sync-watch.js";
 import { installAgentWork, readAssignee } from "./agent-work.js";
@@ -440,6 +441,7 @@ function paint() {
   // The last Space read (ids are session ids, so Home's agents table can say what they work on).
   setAgentWork(state.spaceDetail);
   setChatLang(state);
+  syncThaiWrap(state.settings);
   const hasRealProjects = (state.data.workspaces || []).some((w) => !w.sample);
   const emptyWelcome =
     !state.activeSpaceId &&
@@ -1569,6 +1571,13 @@ async function act(button) {
     applySettingsToDom(state, next);
     paint();
     announce(`Density set to ${id}.`);
+    return;
+  }
+  if (action === "set-thai-wrap" && ["true", "false"].includes(id)) {
+    const next = saveSettings({ thaiWrap: id === "true" });
+    applySettingsToDom(state, next);
+    paint();
+    announce(tr(id === "true" ? "Thai loanwords are kept whole." : "Thai loanwords may break across lines.", id === "true" ? "ไม่ตัดคำทับศัพท์กลางคำแล้ว" : "คำทับศัพท์อาจขึ้นบรรทัดใหม่กลางคำ"));
     return;
   }
   if (action === "set-auto-skill" && ["true", "false"].includes(id)) {

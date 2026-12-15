@@ -197,7 +197,7 @@ function moveDialog(s, head, d) {
     `${icon("hash", 14)}<span class="mono">${esc(x.name)}</span>${x.why ? `<small>${esc(x.why)}</small>` : ""}</label>`;
   return `<div class="modal-inner chan-dialog" data-dialog="space-msg-move">${head(T(s, "Move thread to another channel", "ย้ายเธรดไปห้องอื่น"))}
     <form class="form-grid" data-form="space-msg-move">
-      <blockquote class="chan-quote">${esc(d.excerpt || "")}</blockquote>${more ? `<p class="chan-move-more">${esc(more)}</p>` : ""}
+      <blockquote class="chan-quote" translate="no">${esc(d.excerpt || "")}</blockquote>${more ? `<p class="chan-move-more">${esc(more)}</p>` : ""}
       <fieldset class="chan-move-list"><legend>${esc(T(s, "Move to", "ย้ายไปที่"))}</legend>${targets.map(row).join("")}</fieldset>
       ${first ? "" : `<p class="form-hint">${esc(T(s, "Join another channel on this device first (Space sidebar, the channel, Join).", "เข้าร่วมห้องอื่นบนเครื่องนี้ก่อน (แถบข้าง Space เลือกห้อง แล้วกดเข้าร่วม)"))}</p>`}
       <p class="form-hint">${esc(T(s, `Every device gets a copy in the channel you pick, marked “Moved from #${from}” with a link back. The original stays here with a “Moved to” note. Agents are not asked again.`,
@@ -285,7 +285,7 @@ export function channelDialog(s, head) {
   if (d.type === "space-msg-delete") {
     return `<div class="modal-inner chan-dialog" data-dialog="space-msg-delete">${head(T(s, "Delete message?", "ลบข้อความ?"))}
       <form class="form-grid" data-form="space-msg-delete">
-        <blockquote class="chan-quote">${esc(d.excerpt || "")}</blockquote>
+        <blockquote class="chan-quote" translate="no">${esc(d.excerpt || "")}</blockquote>
         <p class="form-hint">${esc(T(s, "Every device shows “This message was deleted.” instead. You cannot undo this.", "ทุกเครื่องจะแสดง “ข้อความนี้ถูกลบแล้ว” แทน ย้อนกลับไม่ได้"))}</p>
         <div class="modal-foot">${btn(T(s, "Cancel", "ยกเลิก"), "close-modal", { cls: "button" })}<button type="submit" class="button danger">${esc(T(s, "Delete message", "ลบข้อความ"))}</button></div>
       </form>${errorBox}</div>`;

@@ -366,7 +366,7 @@ export function sessionBoardRows(s, chosen) {
     const audience = recipient?.name || (message.replyTo ? "Task thread" : "Everyone on task");
     return `<button class="peer-post" data-act="task" data-id="${esc(message.taskId)}">
       <span class="peer-post-meta">${badge(message.kind)}<time>${esc(ago(message.createdAt))}</time></span>
-      <strong>${esc(localTasks.get(message.taskId).title)}</strong><span class="peer-excerpt">${esc(message.body)}</span>
+      <strong>${esc(localTasks.get(message.taskId).title)}</strong><span class="peer-excerpt" translate="no">${esc(message.body)}</span>
       <small>${esc(message.author)} ${icon("arrow",11)} ${esc(audience)}</small></button>`;
   }).join("");
   return (memberships ? `<div class="console-groups"><h2>${icon("board",16)}Task conversations</h2>${memberships}</div>` : "") +
@@ -592,7 +592,7 @@ function taskComposer(s, task, roster) {
     (s.data.participants||[]).some(link=>link.taskId===task.id&&link.sessionId===chosen.id);
   const key = draftKey(task.id, question?.id);
   const replyBar = question ? `<div class="reply-target">${icon("corner", 14)}
-    <div><strong>${esc(LF.replyingTo(question.author))}</strong><p>${esc(excerpt(question.body))}</p></div>
+    <div><strong>${esc(LF.replyingTo(question.author))}</strong><p translate="no">${esc(excerpt(question.body))}</p></div>
     ${btn("", "cancel-reply", {id:task.id,cls:"icon-button",glyph:"x",title:L("Cancel reply")})}</div>` : "";
   const chevron = '<span class="conv-chev" aria-hidden="true">'+icon("down",10)+'</span>';
   const address = question ? "" : `<label class="conv-select" title="${L("Message kind")}">${icon("chat",14)}<span class="sr-only">${L("Message kind")}</span>
@@ -628,7 +628,7 @@ function cardContext(s, t, members, workflow, channel) {
   const track = channel ? "" : '<ol class="desk-workflow">'+workflow.map(step=>'<li data-current="'+(step.stage===t.stage)+'"><i aria-hidden="true"></i><span>'+esc(step.label)+'</span></li>').join("")+'</ol>';
   const author = id=>namedSession(s,id)?.name;
   const body = showingExchange ? '<div class="figure-exchange"><small>'+esc(author(exchange.sessionId)||exchange.author)+' → '+esc(author(exchange.recipientId)||(channel ? L("Everyone in this channel") : "Task group"))+
-    '</small><button type="button" data-act="jump-question" data-id="'+esc(exchange.questionId)+'">'+esc(exchange.question)+icon("right",13)+'</button></div>' :
+    '</small><button type="button" translate="no" data-act="jump-question" data-id="'+esc(exchange.questionId)+'">'+esc(exchange.question)+icon("right",13)+'</button></div>' :
     track+'<div id="workflow-outline" class="workflow-outline"></div>';
   const people = members.map(person=>person.name).join(" · ");
   const heading = channel ? L("About this channel") : L("Task context");
@@ -651,10 +651,10 @@ export function workflowOutline(s,t) {
     const newest = group.posts.at(-1);
     const key = esc(t.id+"-"+kind);
     const list = group.posts.slice().reverse().map(post=>
-      '<button type="button" data-act="jump-question" data-id="'+esc(post.id)+'"><span>'+esc(post.author)+'</span><strong>'+
+      '<button type="button" data-act="jump-question" data-id="'+esc(post.id)+'"><span>'+esc(post.author)+'</span><strong translate="no">'+
       esc(excerpt(post.body))+'</strong>'+icon("arrow",13)+'</button>').join("");
     return '<details data-expand="workflow-'+key+'"><summary data-focus="workflow-'+key+'">'+icon(eventIcons[kind],14)+
-      '<strong>'+group.label+'</strong><span class="outline-excerpt">'+esc(excerpt(newest.body))+'</span><small>'+group.posts.length+'</small>'+
+      '<strong>'+group.label+'</strong><span class="outline-excerpt" translate="no">'+esc(excerpt(newest.body))+'</span><small>'+group.posts.length+'</small>'+
       icon("right",12)+'</summary><div class="outline-posts">'+list+'</div></details>';
   }).join("");
 }
@@ -810,7 +810,7 @@ export function taskEvidence(s, task) {
     '<footer>'+esc(active.author)+'</footer>'+btn(L("Go to message"),"jump-question",{id:active.id,cls:"text-button",tail:"arrow"})+'</div>'+
     mentions+(rows.length ? '<h3 class="evidence-list-title">'+esc(L("Decisions & results"))+' <span>'+rows.length+'</span></h3>' : '')+
     rows.map(post=>'<button type="button" class="evidence-entry" data-act="inspect-post" data-id="'+esc(post.id)+'" aria-pressed="'+(post.id===active.id)+'">'+
-      icon(eventIcons[post.kind],15)+'<span><small>'+esc(L(kinds[post.kind]))+' · '+esc(post.author)+'</small><strong>'+esc(excerpt(post.body)||L(kinds[post.kind]))+'</strong></span></button>').join("");
+      icon(eventIcons[post.kind],15)+'<span><small>'+esc(L(kinds[post.kind]))+' · '+esc(post.author)+'</small><strong translate="no">'+esc(excerpt(post.body)||L(kinds[post.kind]))+'</strong></span></button>').join("");
 }
 
 function handoffRecord(message) {
