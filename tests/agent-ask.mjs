@@ -82,6 +82,7 @@ assert.deepEqual(chipReply({dataset: {...box.dataset, kind: "question"}}, "2"), 
 // Once the owner posted after it, or for a person's post, no chips.
 const answered = {id: "m3", seq: 3, taskId: "t", author: "You", sessionId: null, recipientId: "loki", kind: "question", body: "A3 B3 C1", createdAt: now};
 assert.equal(chipsFor([ask, list, answered], list), null);
+assert.ok(chipsFor([ask, list, {...answered,quoteOf:"list"}], list));
 assert.doesNotMatch(threadRows(base([ask, list, answered]), card), /data-option-chips/);
 assert.equal(chipsFor([{...list, sessionId: null}], {...list, sessionId: null}), null);
 // Agent text is escaped in chips.

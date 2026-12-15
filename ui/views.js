@@ -349,7 +349,7 @@ export function sessionBoardRows(s, chosen) {
     if (message.sessionId === chosen.id) return Boolean(message.recipientId);
     if (hasInbox) return false;
     return message.recipientId === chosen.id ||
-      (!message.recipientId && joinedIds.has(message.taskId) && !message.replyTo);
+      (!message.recipientId && joinedIds.has(message.taskId) && !message.quoteOf && !message.replyTo);
   });
   const rows = new Map();
   for (const message of [...matches, ...(hasInbox ? s.inboxRows : [])]) {
@@ -364,7 +364,7 @@ export function sessionBoardRows(s, chosen) {
   }).join("");
   const messages = sortNew([...rows.values()]).slice(0, 8).map(message => {
     const recipient = namedSession(s, message.recipientId);
-    const audience = recipient?.name || (message.replyTo ? "Task thread" : "Everyone on task");
+    const audience = recipient?.name || (message.quoteOf || message.replyTo ? "Task thread" : "Everyone on task");
     return `<button class="peer-post" data-act="task" data-id="${esc(message.taskId)}">
       <span class="peer-post-meta">${badge(message.kind)}<time>${esc(ago(message.createdAt))}</time></span>
       <strong>${esc(localTasks.get(message.taskId).title)}</strong><span class="peer-excerpt" translate="no">${esc(message.body)}</span>
@@ -582,19 +582,35 @@ function excerpt(body) {
   return text.length > 120 ? text.slice(0, 117) + "…" : text;
 }
 
-export function draftKey(taskId, questionId) {
+const quoteSegments = new Intl.Segmenter(undefined, {granularity:"grapheme"});
+function quoteText(post) {
+  const body = String(post.body || "").split(/(?:^|\n)century-[\w-]+:/)[0].trim();
+  const text = body || L("Attachment");
+  const parts = [];
+  for (const part of quoteSegments.segment(text.replace(/\s+/g," "))) {
+    parts.push(part.segment);
+    if (parts.length > 120) break;
+  }
+  return parts.length > 120 ? parts.slice(0, 117).join("") + "…" : parts.join("");
+}
+
+export function draftKey(taskId, questionId, quote = false) {
+  if (quote) return "quote-" + JSON.stringify([taskId, questionId]);
   return questionId ? "reply-" + JSON.stringify([taskId, questionId]) : "message-" + taskId;
 }
 
 function taskComposer(s, task, roster) {
-  const question = s.replyTargets?.get(task.id);
+  const selected = s.replyTargets?.get(task.id);
+  const quoting = selected?.quoting;
+  const question = selected && (channelThread(s, task)?.find(m => m.id === selected.id) || {id:selected.id, deleted:true});
   const chosen=s.composeTargets?.get(task.id);
   const direct=chosen&&roster.find(person=>person.id===chosen.id&&person.mode==="managed"&&person.runId&&
     !["offline","failed","stopped"].includes(person.status))&&
     (s.data.participants||[]).some(link=>link.taskId===task.id&&link.sessionId===chosen.id);
-  const key = draftKey(task.id, question?.id);
+  const key = draftKey(task.id, question?.id, quoting);
   const replyBar = question ? `<div class="reply-target">${icon("corner", 14)}
-    <div><strong>${esc(LF.replyingTo(question.author))}</strong><p translate="no">${esc(excerpt(question.body))}</p></div>
+    <div><strong>${esc(question.deleted ? L("Message unavailable") : LF.replyingTo(question.author))}</strong><p translate="no">${question.deleted ? "" : esc(quoteText(question))}</p>
+      <small>${quoting && selected.request ? L("Comment only. This does not approve or deny.") : L("Esc cancels the reply and keeps your draft")}</small></div>
     ${btn("", "cancel-reply", {id:task.id,cls:"icon-button",glyph:"x",title:L("Cancel reply")})}</div>` : "";
   const chevron = '<span class="conv-chev" aria-hidden="true">'+icon("down",10)+'</span>';
   const address = question ? "" : `<label class="conv-select" title="${L("Message kind")}">${icon("chat",14)}<span class="sr-only">${L("Message kind")}</span>
@@ -608,15 +624,15 @@ function taskComposer(s, task, roster) {
   // joined ("#releases · Siam Dev"); a Space channel says its live name instead.
   const live = spaceChannelOf(s, task);
   const place = live?.space ? "#" + live.name + " · " + live.space : String(task.title || "");
-  return `<form class="composer card-composer" data-form="message" data-task="${esc(task.id)}" data-reply="${esc(question?.id)}">
-    ${replyBar}<div class="ci-tray" data-ci-tray="${esc(task.id)}" hidden></div>${question ? "" : `<div class="composer-target sr-only" aria-hidden="true"><span>Posting to</span><strong>${esc(task.title)}</strong></div>`}<label class="sr-only" for="message">${question ? "Reply to question" : esc(LF.postTo(place, Boolean(live)))}</label>
+  return `<form class="composer card-composer" data-form="message" data-task="${esc(task.id)}" data-reply="${esc(question?.id)}" data-quote="${quoting ? "yes" : ""}">
+    ${replyBar}<div class="ci-tray" data-ci-tray="${esc(task.id)}" hidden></div>${question ? "" : `<div class="composer-target sr-only" aria-hidden="true"><span>Posting to</span><strong>${esc(task.title)}</strong></div>`}<label class="sr-only" for="message">${question ? L("Reply") : esc(LF.postTo(place, Boolean(live)))}</label>
     <textarea id="message" name="body" rows="2" required maxlength="12000" data-draft="${esc(key)}"
       placeholder="${question ? L("Write a reply…") : esc(LF.messageTo(place))}"></textarea>
     <div class="compose-foot"><button type="button" class="compose-attach" data-act="ci-attach" data-task="${esc(task.id)}" title="${esc(L("Attach images or files"))}" aria-label="${esc(L("Attach images or files"))}">${icon("clip")}</button>${btn("","desk-files",{cls:"compose-attach",glyph:"link",title:L("Attach a file or insert a reference")})}<span class="conv-vr" aria-hidden="true"></span>${address}
       ${btn(modelLabel(s,task.id),"model-picker",{cls:"compose-model",glyph:"terminal",title:"Choose a session, model and reasoning effort",tail:"down"})}
       ${btn("","composer-voice",{cls:"compose-attach",glyph:"mic",title:"Start voice dictation (Win+H on Windows, Fn×2 on macOS)"})}
       ${direct&&!question?'<label class="composer-delivery conv-select"><span class="sr-only">Delivery</span><select name="delivery" data-draft="delivery-'+esc(task.id)+'"><option value="board">'+L("Board post")+'</option><option value="direct">'+L("Agent turn")+'</option></select>'+chevron+'</label>':""}
-      <button class="button primary compact">${icon("send",13)}${question ? L("Post reply") : L("Post")}</button></div></form>`;
+      <button class="button primary compact" ${question?.deleted ? "disabled" : ""}>${icon("send",13)}${question ? L("Post reply") : L("Post")}</button></div></form>`;
 }
 
 // Card tab: goal, workflow track (or the latest exchange) and the Questions / Decisions / Results outline.
@@ -950,7 +966,7 @@ export function deliveryTargets(s, t, message) {
   // Turn-taking: the posting device decided who this is a turn for (ui/turns.js).
   const routed = routedTargets(s, message);
   if (routed) return routed;
-  if (message.kind === "reply") return [];
+  if (message.quoteOf || message.kind === "reply") return [];
   // Same rule as the board (store/collaboration.rs audience): @mentions address only those agents.
   const roster = s.data.sessions.filter(x => x.workspaceId === t.workspaceId && x.name);
   const named = mentionedSessions(message.body, roster);
@@ -1027,7 +1043,7 @@ export function threadRows(s, t) {
       merged.add(m.id);
     }
   }
-  const questions = new Map(s.thread.filter(m => m.kind === "question").map(m => [m.id,m]));
+  const originals = new Map(rows.filter(m => m.taskId === t.id).map(m => [m.id,m]));
   const mentions = mentionPattern(s, t);
   const lastOwnerPost = [...s.thread].reverse().find(m => !m.sessionId && !m.inputTarget && !foldedPost(m) && !isTurnMarker(m))?.id;
   const unreadMark = newDivider(s, t);
@@ -1041,14 +1057,16 @@ export function threadRows(s, t) {
     const request = !message.deleted && requestFromPost(s, message, outcomes);
     const checkpoint = !message.deleted && !request && checkpointFromPost(s, message);
     // An agent's ask card quotes the owner's message that asked for it (`re` in its tagged line).
-    const parent = questions.get(message.replyTo) || (request?.spec?.re ? s.thread.find(m => m.id === request.spec.re) : undefined);
+    const parentId = message.quoteOf || message.replyTo || request?.spec?.re;
+    const original = originals.get(parentId) || (message.quotePreview?.id === parentId && message.quotePreview?.taskId === t.id ? message.quotePreview : null);
+    const parent = !original?.deleted && !message.deleted ? original : null;
     const audience = message.inputTarget ? (message.inputTarget === "you" ? "You" : message.inputTarget) :
-      to?.name || (message.replyTo ? parent?.author || L(inChannel ? "Thread" : "Task thread") : everyone);
+      to?.name || (message.quoteOf || message.replyTo ? parent?.author || L(inChannel ? "Thread" : "Task thread") : everyone);
     // A reply to a work brief quotes its short first line, not the agent's part (#14).
-    const parentText = parent ? briefFold(parent)?.first || parent.body : "";
-    const quote = parent ? `<button class="reply-quote" data-act="jump-question" data-id="${esc(parent.id)}" title="${esc(excerpt(parentText))}">
-      ${icon("corner",12)}<span><strong>${esc(LF.replyTo(parent.author))}</strong><small>${esc(excerpt(parentText))}</small></span></button>`
-      : message.replyTo ? '<small class="reply-origin">'+icon("corner",12)+L("Reply to an earlier question")+'</small>' : "";
+    const parentText = parent ? quoteText({body:briefFold(parent)?.first || parent.body}) : "";
+    const quote = parent ? `<button class="reply-quote" data-act="jump-question" data-id="${esc(parent.id)}" title="${esc(parentText)}">
+      ${icon("corner",12)}<span><strong>${esc(LF.replyTo(parent.author))}</strong><small>${esc(parentText)}</small></span></button>`
+      : !message.deleted && (message.quoteOf || message.replyTo) ? `<small class="reply-origin"><i>${L("Message unavailable")}</i>${original ? "" : btn(L("Try again"),"jump-question",{id:parentId,cls:"text-button"})}</small>` : "";
     const raw = String(message.body || ""), duplicate = String(message.handoffContext || "").trimEnd();
     const body = duplicate && raw.trimEnd().endsWith(duplicate) ? raw.trimEnd().slice(0,-duplicate.length).trimEnd() : raw;
     const waiting = message.inputTarget === "you" && Boolean(message.inputId) && !message.inputAnswerId;
@@ -1060,7 +1078,7 @@ export function threadRows(s, t) {
     const plain = message.kind === "note" || message.kind === "reply";
     const fresh = unreadMark(message);
     const continued = !fresh && !newDay && previous && authorKey(previous) === authorKey(message) &&
-      Number(message.createdAt) - Number(previous.createdAt) < GROUP_MS && !message.replyTo && plain &&
+      Number(message.createdAt) - Number(previous.createdAt) < GROUP_MS && !message.replyTo && !message.quoteOf && plain &&
       (previous.recipientId || "") === (message.recipientId || "");
     previous = message;
     const directed = audience !== everyone;
@@ -1085,7 +1103,10 @@ export function threadRows(s, t) {
         ${pinnedLine(s, message)}${rendered.html}${chips ? chipsHtml(message, chips, from?.name || message.author) : ""}${attachmentsHtml(message, t.id)}${request ? "" : locatedFilesHtml(message, t.id)}${editedMark(s, message)}${message.deleted || request ? "" : fileChips(message, body)}${handoffRecord(message)}${message.id === lastOwnerPost ? deliveryLine(s, t, message) : ""}${turnHtml}
         ${actions ? `<div class="thread-actions">${actions}</div>` : ""}
       </div>
-      <div class="chat-tools" role="toolbar" aria-label="Message actions">${body && !message.deleted ? btn("", "read-post", {id:message.id, cls:"icon-button read-message", glyph:"open", title:L("Read message"), attrs:'aria-label="'+L("Read message")+'"'}) : ""}${messageTools(s, message)}</div></article>`, request ? {...message, held: false} : message, from?.name || message.author);
+      <div class="chat-tools" role="toolbar" aria-label="Message actions">${message.id && !message.deleted ? btn("", "quote-message", {
+        id:message.id, cls:"icon-button chan-tool", glyph:"corner", title:LF.replyTo(message.author),
+        attrs:'aria-label="'+esc(LF.replyTo(message.author))+'" data-request="'+(request || message.inputId ? "yes" : "")+'"',
+      }) : ""}${body && !message.deleted ? btn("", "read-post", {id:message.id, cls:"icon-button read-message", glyph:"open", title:L("Read message"), attrs:'aria-label="'+L("Read message")+'"'}) : ""}${messageTools(s, message)}</div></article>`, request ? {...message, held: false} : message, from?.name || message.author);
   }).join("");
 }
 export function startupError(error) {

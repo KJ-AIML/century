@@ -108,8 +108,28 @@ fn files_on_a_synced_post_are_remembered_for_download_and_bad_ones_dropped() {
     assert_eq!(saved["roomId"], "room-1");
     assert_eq!(saved["remote"], 1);
     assert!(store.team("attachment-row", &json!({"taskId":card["id"],"id":FILE_B})).is_err());
-    // Importing the same page again changes nothing.
-    store
-        .team("team-import", &json!({"taskId":card["id"],"sessionId":local["id"],"page":page}))
-        .unwrap();
+    // Replaying an older relay page does not enable quote writes.
+    let sync = |page: &Value| store.team("team-import", &json!({"taskId":card["id"],"sessionId":local["id"],"page":page}));
+    sync(&page).unwrap();
+    let comment = json!({"taskId":card["id"],"quoteOf":message,"body":"About this image"});
+    assert!(store.apply("message.post",comment.clone()).is_err());
+    let mut current = page.clone();
+    current["quoteOf"] = json!(1);
+    sync(&current).unwrap();
+    let sent = store.apply("message.post",comment).unwrap();
+    let outbox = || store.team("team-outbox", &json!({"taskId":card["id"],"sessionId":local["id"]})).unwrap();
+    assert_eq!(outbox()[0]["quoteOf"], message);
+    sync(&page).unwrap();
+    assert_eq!(outbox(), json!([]), "downgraded transport must hold unsent quotes");
+    current["acked"] = json!([sent["id"]]);
+    current["messages"] = json!([{"id":new_id(),"seq":2,"author":"Claude-B","sessionId":REMOTE,
+        "kind":"note","body":"Understood","quoteOf":sent["id"],"recipientId":REMOTE}]);
+    sync(&current).unwrap();
+    sync(&current).unwrap();
+    let rows = store.apply("task.thread",json!({"taskId":card["id"]})).unwrap();
+    assert_eq!(rows.as_array().unwrap().len(),3);
+    assert_eq!(rows[2]["quoteOf"], sent["id"]);
+    current["messages"][0]["seq"] = json!(3);
+    current["messages"][0]["quoteOf"] = json!(message);
+    assert!(sync(&current).is_err(), "a replay cannot change the parent");
 }

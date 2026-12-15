@@ -110,6 +110,20 @@ async function test(config) {
     assert.equal(saved.length, 1);
     assert.deepEqual([saved[0].replyTo,saved[0].sessionId,saved[0].recipientId,saved[0].body],
       [question.id,c.designer,c.hostAgent,marker]);
+    assert.equal(lost.quoteOf, 1);
+    const quoted = { id:randomUUID(), kind:"note", body:"Comment only", quoteOf:question.id, recipientId:c.designer };
+    const sendQuote = post => bridge.exchange(state.invite, {op:"sync",localSessionId:c.designer,
+      deviceId:state.deviceId,device:state.device,name:state.name,provider:state.provider,
+      after:state.after,posts:[post]});
+    assert.ok((await sendQuote(quoted)).acked.includes(quoted.id));
+    await sendQuote(quoted);
+    await assert.rejects(sendQuote({...quoted, quoteOf:reply.id}));
+    await assert.rejects(sendQuote({...quoted, id:randomUUID(), recipientId:null}));
+    await sync(c.designer);
+    const comments = guest(["thread",c.guestTask]).filter(m => m.id === quoted.id);
+    assert.equal(comments.length, 1);
+    assert.equal(comments[0].quoteOf, question.id);
+    assert.equal(comments[0].replyTo, null);
     const follow = guest(["post",c.guestTask,"--kind","question","--to",c.hostAgent,
       "--body","Did the marker arrive?"],undefined,c.designer);
     await sync(c.designer);

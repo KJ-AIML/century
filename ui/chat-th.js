@@ -17,6 +17,10 @@ const DICT = {
   "Image previews support files up to 4 MiB.": "ตัวอย่างรูปรองรับไฟล์ไม่เกิน 4 MiB", "Image previews support up to 24 megapixels.": "ตัวอย่างรูปรองรับไม่เกิน 24 ล้านพิกเซล",
   "Showing the first 128 KiB of": "แสดง 128 KiB แรกจากทั้งหมด", "Preview isn't supported for this file type yet": "ยังแสดงตัวอย่างไฟล์ประเภทนี้ไม่ได้",
   "Comment on lines or a region: coming soon": "การคอมเมนต์บรรทัดหรือบริเวณในรูป: เร็ว ๆ นี้",
+  "Message unavailable": "ไม่พบข้อความ",
+  "Attachment": "ไฟล์แนบ",
+  "Esc cancels the reply and keeps your draft": "กด Esc เพื่อยกเลิกการตอบและเก็บร่างไว้",
+  "Comment only. This does not approve or deny.": "แสดงความคิดเห็นเท่านั้น ไม่มีผลอนุมัติหรือปฏิเสธ",
   // header and roster
   "In this channel": "ในห้องนี้", "On this card": "บนการ์ดนี้", "Add": "เพิ่ม", "Terminal": "เทอร์มินัล",
   "Copy agent brief": "คัดลอก brief ให้เอเจนต์", "Back": "ย้อนกลับ", "Task board": "บอร์ดงาน",

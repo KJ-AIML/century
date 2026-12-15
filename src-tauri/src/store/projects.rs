@@ -226,7 +226,7 @@ pub(super) fn settle_inputs(db: &Connection, message: &Value) -> Result<()> {
         }
         Some(agent) => {
             let first: Option<String> = db.query_row(
-                "SELECT m.id FROM messages m WHERE m.task_id=?1 AND m.session_id IS NULL AND m.seq<?3 AND m.seq>(
+                "SELECT m.id FROM messages m WHERE m.task_id=?1 AND m.session_id IS NULL AND m.quote_of IS NULL AND m.seq<?3 AND m.seq>(
                    SELECT max(q.seq) FROM project_inputs i JOIN messages q ON q.id=i.question_id
                    WHERE i.task_id=?1 AND i.session_id=?2 AND i.target='you' AND i.answer_id IS NULL)
                  AND NOT EXISTS (SELECT 1 FROM project_inputs x WHERE x.answer_id=m.id)

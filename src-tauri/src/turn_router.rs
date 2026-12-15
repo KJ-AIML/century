@@ -31,7 +31,7 @@ pub(crate) fn with_hint(store: &Store, model: &dyn RouteModel, mut payload: Valu
 }
 
 fn hint(store: &Store, model: &dyn RouteModel, p: &Value) -> Option<Value> {
-    if !p["recipientId"].is_null() || !p["replyTo"].is_null() || !p["routeHint"].is_null() {
+    if !p["recipientId"].is_null() || !p["replyTo"].is_null() || !p["quoteOf"].is_null() || !p["routeHint"].is_null() {
         return None;
     }
     let body = p["body"].as_str().filter(|b| !b.trim().is_empty())?;

@@ -23,11 +23,13 @@ export function newProjectSubmission(fields) {
 }
 
 // `attachments` (chat-images.js): a post may be files only, so the text is optional with files.
-export function messageSubmission(fields, taskId, replyTo, attachments = []) {
+export function messageSubmission(fields, taskId, replyTo, attachments = [], quoteOf = "") {
   const body = String(fields.get("body") || "");
   const files = Array.isArray(attachments) ? attachments.filter((a) => a && a.id) : [];
   if (!body.trim() && !files.length) throw new Error("Write a message before posting.");
   const extra = files.length ? { attachments: files } : {};
+  if (quoteOf && replyTo) throw new Error("Choose a comment or an answer.");
+  if (quoteOf) return { taskId, body, kind: "note", quoteOf, ...extra };
   if (replyTo) return { taskId, body, replyTo, ...extra };
   const kind = String(fields.get("kind") || "note");
   const recipientId = fields.get("recipientId");

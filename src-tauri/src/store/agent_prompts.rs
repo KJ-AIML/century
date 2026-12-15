@@ -323,7 +323,7 @@ fn open_ask(db: &Connection, p: &Value, session: &Value, run: &str) -> Result<Va
         }
         None => db
             .query_row(
-                "SELECT m.id FROM messages m WHERE m.task_id=?1 AND m.session_id IS NULL AND (m.recipient_id=?2
+                "SELECT m.id FROM messages m WHERE m.task_id=?1 AND m.session_id IS NULL AND m.quote_of IS NULL AND (m.recipient_id=?2
                    OR m.id IN (SELECT message_id FROM board_deliveries WHERE session_id=?2))
                  ORDER BY m.seq DESC LIMIT 1",
                 params![task, id_s],
@@ -566,7 +566,7 @@ pub(super) fn settle_asks(db: &Connection, message: &Value) -> Result<()> {
         .prepare(
             "SELECT p.id FROM agent_prompts p JOIN messages c ON c.id=p.message_id
              WHERE p.source='ask' AND p.status='pending' AND p.session_id=?1 AND p.task_id=?2 AND c.seq<?3
-               AND (?4=0 OR EXISTS (SELECT 1 FROM messages h WHERE h.task_id=?2 AND h.session_id IS NULL
+               AND (?4=0 OR EXISTS (SELECT 1 FROM messages h WHERE h.task_id=?2 AND h.session_id IS NULL AND h.quote_of IS NULL
                  AND h.seq>c.seq AND h.seq<?3 AND h.body NOT LIKE '%century-answer: {%'
                  AND h.body NOT LIKE '%```century-answers%'))",
         )?

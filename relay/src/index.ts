@@ -271,6 +271,9 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
         this.ctx.storage.sql.exec("ALTER TABLE messages ADD COLUMN device_id TEXT");
       }
       // Chat attachments: a JSON array of { id, kind, name, mime, size, w?, h? } (files.ts).
+      if (!messageColumns.includes("quote_of")) {
+        this.ctx.storage.sql.exec("ALTER TABLE messages ADD COLUMN quote_of TEXT");
+      }
       if (!messageColumns.includes("attachments")) {
         this.ctx.storage.sql.exec("ALTER TABLE messages ADD COLUMN attachments TEXT");
       }
@@ -949,7 +952,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
 
     const msgRows = this.ctx.storage.sql
       .exec(
-        `SELECT id, seq, author, session_id, recipient_id, reply_to, kind, body, created_at, attachments
+        `SELECT id, seq, author, session_id, recipient_id, reply_to, quote_of, kind, body, created_at, attachments
          FROM messages
          WHERE seq > ?
          ORDER BY seq ASC
@@ -966,6 +969,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       author: String(row.author),
       sessionId: row.session_id === null ? null : String(row.session_id),
       recipientId: row.recipient_id === null ? null : String(row.recipient_id),
+      quoteOf: row.quote_of === null ? null : String(row.quote_of),
       replyTo: row.reply_to === null ? null : String(row.reply_to),
       kind: String(row.kind),
       body: String(row.body),
@@ -1000,6 +1004,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
         liveAfter,
         // Chat attachments: POST/GET /r/<room>/v1/files exist (desktops detect support).
         files: 1,
+        quoteOf: 1,
         more: messages.length === PAGE_LIMIT,
         members,
         messages,
@@ -1056,6 +1061,10 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
     const kind = reqStr(post, "kind", 24);
     const recipientId = optStr(post, "recipientId", 64);
     const replyTo = optStr(post, "replyTo", 64);
+    const quoteOf = optStr(post, "quoteOf", 64);
+    if (quoteOf && (replyTo || kind !== "note" || !UUID_RE.test(quoteOf) || quoteOf === postId)) {
+      throw new HttpError(400, "Invalid quoted comment.");
+    }
 
     if (recipientId && !UUID_RE.test(recipientId)) {
       throw new HttpError(400, "Invalid recipient ID.");
@@ -1066,7 +1075,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
 
     const stored = this.ctx.storage.sql
       .exec(
-        "SELECT session_id, recipient_id, reply_to, kind, body, attachments FROM messages WHERE id = ?",
+        "SELECT session_id, recipient_id, reply_to, quote_of, kind, body, attachments FROM messages WHERE id = ?",
         postId,
       )
       .toArray()[0];
@@ -1083,6 +1092,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
         !sameSession ||
         !sameRecipient ||
         !sameReply ||
+        stored.quote_of !== quoteOf ||
         String(stored.kind) !== kind ||
         String(stored.body) !== body ||
         (stored.attachments === null ? null : String(stored.attachments)) !== attachmentsJson
@@ -1092,6 +1102,21 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       return;
     }
 
+    if (quoteOf) {
+      const parent = this.ctx.storage.sql
+        .exec("SELECT session_id, recipient_id, device_id FROM messages WHERE id = ?", quoteOf)
+        .toArray()[0];
+      if (!parent) throw new HttpError(400, "Message unavailable.");
+      if (parent.recipient_id !== null) {
+        const forwarded = authorSession === null && (parent.device_id === callerDeviceId ||
+          this.ctx.storage.sql.exec("SELECT 1 FROM members WHERE id = ? AND device_id = ? AND removed = 0",
+            parent.recipient_id, callerDeviceId).toArray().length > 0);
+        if (recipientId !== parent.recipient_id ||
+            (authorSession !== parent.recipient_id && !(authorSession && authorSession === parent.session_id) && !forwarded)) {
+          throw new HttpError(400, "Cannot change the audience of a quoted comment.");
+        }
+      }
+    }
     if (replyTo) {
       if (kind !== "reply") {
         throw new HttpError(400, "Replies must use kind=reply.");
@@ -1131,8 +1156,8 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       : clipped(`You · ${callerDevice}`, 120);
 
     this.ctx.storage.sql.exec(
-      `INSERT INTO messages(id, author, session_id, recipient_id, reply_to, kind, body, created_at, device_id, attachments)
-       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO messages(id, author, session_id, recipient_id, reply_to, kind, body, created_at, device_id, attachments, quote_of)
+       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       postId,
       author,
       authorSession,
@@ -1143,6 +1168,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       now,
       callerDeviceId,
       attachmentsJson,
+      quoteOf,
     );
   }
 }

@@ -593,7 +593,8 @@
   color: var(--fg-muted);
   font-size: 12px;
 }
-#sheet .live-desk.conv .card-composer .reply-target > div { display: flex; gap: 6px; flex: 1; min-width: 0; }
+#sheet .live-desk.conv .card-composer .reply-target > div { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 2px 6px; flex: 1; min-width: 0; }
+#sheet .live-desk.conv .card-composer .reply-target small { grid-column: 1 / -1; font-size: 11px; color: var(--fg-muted); }
 #sheet .live-desk.conv .card-composer .reply-target strong { flex: none; color: var(--fg-default); font-size: 12px; font-weight: 500; }
 #sheet .live-desk.conv .card-composer .reply-target p { min-width: 0; margin: 0; overflow: hidden; color: var(--fg-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 #sheet .live-desk.conv .card-composer .reply-target .icon-button { display: inline-grid; place-items: center; width: 20px; height: 20px; min-height: 0; padding: 0; border: 0; background: none; color: var(--fg-icon); }

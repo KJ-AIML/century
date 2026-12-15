@@ -131,7 +131,7 @@ export function chipsFor(thread, message) {
   const parsed = parseOptionList(message.body);
   if (!parsed) return null;
   const after = (thread || []).filter((m) => Number(m.seq) > Number(message.seq));
-  if (after.some((m) => !m.sessionId)) return null;
+  if (after.some((m) => !m.sessionId && !m.quoteOf)) return null;
   return parsed;
 }
 

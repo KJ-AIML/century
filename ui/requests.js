@@ -121,7 +121,7 @@ export function cleanSpec(raw = {}) {
 }
 
 /** The answer an agent's inbox gets for `century-board ask` (folded into the card). */
-export const isAskReply = (m) => Boolean(m && !m.sessionId && /\n```century-answers\n/.test(String(m.body || "")));
+export const isAskReply = (m) => Boolean(m && !m.quoteOf && !m.sessionId && /\n```century-answers\n/.test(String(m.body || "")));
 
 /**
  * Outcomes and answers in a thread, per request id: { status, label, by, device, at } from the
@@ -130,6 +130,7 @@ export const isAskReply = (m) => Boolean(m && !m.sessionId && /\n```century-answ
 export function threadOutcomes(thread = []) {
   const out = new Map();
   for (const m of thread) {
+    if (m.quoteOf) continue;
     const mark = parseMarker(m.body);
     if (!mark) continue;
     const id = mark.value.id;
