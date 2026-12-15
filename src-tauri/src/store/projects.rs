@@ -124,7 +124,9 @@ pub(super) fn attach(db: &Connection, p: &Value) -> Result<Value> {
         }
         return Err("This folder already belongs to another project.".into());
     }
-    if workspace["folderless"] != true {
+    // Batch 1 S3: Locate… re-points a project whose folder is gone from disk.
+    let gone = !Path::new(workspace["path"].as_str().unwrap_or("")).is_dir();
+    if workspace["folderless"] != true && !gone {
         return Err("This project already has an attached folder.".into());
     }
     db.execute(

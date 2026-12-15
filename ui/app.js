@@ -67,8 +67,12 @@ import { agentCards, installTurns } from "./turns.js";
 import { installOptionChips } from "./option-chips.js";
 import { installLocatedFiles } from "./located-files.js";
 import { installSelectMenu } from "./select-menu.js";
+import { installProjectFolders, folderMenuResolvers } from "./project-folders.js";
+import { installSwitcher } from "./project-switcher.js";
 
 const $ = (id) => document.getElementById(id);
+// Batch 1 S3 (set up below, painted by paint()).
+let folders = null, switcher = null;
 const emptyData = {
   workspaces: [],
   sessions: [],
@@ -486,6 +490,8 @@ function paint() {
     sessGroup.open = true;
   }
   patch($("rail-tasks"), nav.cards);
+  // Batch 1 S3: PROJECTS with folders (this device only) and the Ctrl+P switcher.
+  if (folders) { patch($("rail-projects"), folders.html(state)); switcher.refresh(); }
   const customCrumbs = state.activeSpaceId && state.spaceDetail?.space
     ? (() => {
         const sp = state.spaceDetail.space;
@@ -3445,6 +3451,16 @@ installTurns({ state, invoke, refresh: () => refresh(), announce });
 installOptionChips({ state, invoke, refresh: () => refresh(), announce });
 installLocatedFiles({ invoke, announce, repaint: () => { if (state.taskId && $("thread")) paintThread(false); } });
 installSelectMenu();
+// Batch 1 S3: project folders in the sidebar and the Ctrl+P project switcher (project-folders.js,
+// project-switcher.js). Folders are saved on this device only; nothing is sent to the relay.
+const runAct = (data) => {
+  const b = document.createElement("button");
+  for (const [k, v] of Object.entries(data)) if (v != null && v !== "") b.dataset[k] = v;
+  return act(b).catch(showError);
+};
+switcher = installSwitcher({ state, run: runAct });
+folders = installProjectFolders({ state, paint: () => paint(), run: runAct, announce: (text, error, ms, action) => announce(text, error, ms, action),
+  openSwitcher: (from) => { if (state.loaded) switcher.open(from); } });
 // R7: Members drawer in the shell's right slot for joined Space #channels.
 chatImages = installChatImages({ state, invoke, announce, showError });
 membersUi = installMembers({ state, paint: () => paint(), invoke, patch, openDialog, closeModal, announce, syncWatch, onMention: addressMention });
@@ -3544,6 +3560,7 @@ installProjectAdmin({
   const project = (id) => (state.data.workspaces || []).find((w) => w.id === id);
   const projectMenu = (p) => p && !p.sample ? { head: p.name, sub: p.path || T("No folder attached", "ยังไม่ได้แนบโฟลเดอร์"), items: projectMenuItems(p, { th: th(), mac }) } : null;
   installPlaceMenu([
+    ...folderMenuResolvers(state, { mac }),
     { match: '#server-rail .server-pill[data-act="select-space"][data-id]', build: (el) => {
       const sp = (state.spacesList || []).find((x) => x.id === el.dataset.id);
       // Blind user 2 (#6, #9): the list entry follows every detail read; a Space left here says so.
@@ -3683,6 +3700,12 @@ document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && shortcutKey(e, ",")) {
     e.preventDefault();
     if (state.loaded) navigate("settings");
+    return;
+  }
+  // Batch 1 S3: Ctrl+P switches projects (Ctrl+K stays the global search).
+  if ((e.ctrlKey || e.metaKey) && shortcutKey(e, "p") && !e.shiftKey && !e.altKey) {
+    e.preventDefault();
+    if (state.loaded && !state.activeSpaceId && (!state.dialog || state.dialog.type === "search")) { if (state.dialog) closeModal(); switcher.open(document.activeElement); }
     return;
   }
   if ((e.ctrlKey || e.metaKey) && shortcutKey(e, "k") && !e.shiftKey && !e.altKey) {

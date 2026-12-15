@@ -23,6 +23,44 @@ fn linked(store: &Store, ws: &Value, name: &str) -> Value {
 }
 
 #[test]
+fn snapshot_marks_a_project_whose_folder_is_gone() {
+    let (dir, store) = fresh();
+    let folder = dir.path().join("film-archive");
+    std::fs::create_dir(&folder).unwrap();
+    let ws = workspace(&store, &folder, "film-archive");
+    let missing = |store: &Store| {
+        store.apply("snapshot", json!({})).unwrap()["workspaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["id"] == ws["id"])
+            .unwrap()["missing"]
+            .clone()
+    };
+    assert_eq!(missing(&store), false);
+    std::fs::remove_dir(&folder).unwrap();
+    assert_eq!(missing(&store), true);
+    // Locate…: a project whose folder is gone can be pointed at its new place.
+    let moved = dir.path().join("film-archive-moved");
+    std::fs::create_dir(&moved).unwrap();
+    let located = store.apply("project.attach", json!({"workspaceId": ws["id"], "path": moved})).unwrap();
+    assert_eq!(located["id"], ws["id"]);
+    assert_eq!(missing(&store), false);
+    // A project whose folder is still there keeps refusing a second folder.
+    let other = dir.path().join("other");
+    std::fs::create_dir(&other).unwrap();
+    assert_eq!(
+        store.apply("project.attach", json!({"workspaceId": ws["id"], "path": other})).unwrap_err(),
+        "This project already has an attached folder."
+    );
+    // The sample project has no folder on disk and is never "missing".
+    let snap = store.apply("snapshot", json!({})).unwrap();
+    for w in snap["workspaces"].as_array().unwrap().iter().filter(|w| w["sample"] == true) {
+        assert_eq!(w["missing"], false);
+    }
+}
+
+#[test]
 fn rename_trims_checks_the_name_and_keeps_the_folder() {
     let (dir, store) = fresh();
     let ws = workspace(&store, dir.path(), "Old name");
