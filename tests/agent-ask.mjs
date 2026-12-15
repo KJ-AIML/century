@@ -114,7 +114,7 @@ s.data.prompts = [local];
 html = threadRows(s, card);
 assert.match(html, /<button class="reply-quote" data-act="jump-question" data-id="m1"[\s\S]*Reply to You[\s\S]*before reply give me an option to choose/, "the card quotes KJ's message");
 assert.match(html, /<form class="rq-form rq-ask" data-prompt-form data-ask="1" data-id="a1" data-task="t" data-message="m4" data-remote="">/);
-assert.match(html, /<fieldset class="rq-q" data-q="0" role="radiogroup"><legend class="rq-qhead"><b class="rq-chip">Language<\/b><span class="rq-qtext">Which language\?<\/span><small class="rq-hint">Choose one<\/small>/);
+assert.match(html, /<fieldset class="rq-q" data-q="0" role="radiogroup"><legend class="rq-qhead"><b class="rq-chip" translate="no">Language<\/b><span class="rq-qtext" translate="no">Which language\?<\/span><small class="rq-hint">Choose one<\/small>/);
 assert.match(html, /<fieldset class="rq-q" data-q="1" role="group">[\s\S]*?Choose any/);
 assert.match(html, /<input type="radio" name="q0" value="Both"><span class="rq-mark" aria-hidden="true"><\/span><span class="rq-choice-text"><span>Both<\/span><small>two files<\/small><em class="rq-rec">Recommended<\/em>/);
 assert.match(html, /<input type="checkbox" name="q1" value="Troubleshooting">/);

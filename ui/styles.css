@@ -9,8 +9,8 @@
   font-weight: 100 800; font-style: normal; font-display: swap;
 }
 :root {
-  --display: "Century Geist", "Segoe UI Variable Text", "Segoe UI", "Leelawadee UI", system-ui, sans-serif;
-  --mono: "Century Mono", "Geist Mono", "Cascadia Mono", Consolas, "Leelawadee UI", monospace;
+  --display: "Century Geist", "Noto Sans Thai", "Segoe UI Variable Text", "Segoe UI", "Leelawadee UI", system-ui, sans-serif;
+  --mono: "Century Mono", "Geist Mono", "Cascadia Mono", Consolas, "Noto Sans Thai", "Leelawadee UI", monospace;
   --type-reading: 15px;
   --type-lift: 0px;
   --type-meta: calc(12px + var(--type-lift));
@@ -27,6 +27,8 @@
   -webkit-font-smoothing: auto;
   text-rendering: optimizeLegibility;
 }
+/* Thai (S2 language): marks above and below the letters need more room than Latin. */
+:root:lang(th) { line-height: 1.6; }
 :root[data-reading-size="15"] { --type-reading: 15px; --type-lift: 0px; }
 :root[data-reading-size="17"] { --type-reading: 17px; --type-lift: 0px; }
 :root[data-reading-size="20"] { --type-reading: 20px; --type-lift: 0px; }

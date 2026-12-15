@@ -171,7 +171,7 @@ function issueDetail(sp, iss, agents, s, detail) {
     `<dt>${T("Assignee", "ผู้รับผิดชอบ")}</dt><dd>${issueAssignee(s, detail, iss)}</dd>` +
     `<dt>${T("Reported", "แจ้งจาก")}</dt><dd>${reported ? esc(reported) : `<span class="muted">${T("Unknown", "ไม่ทราบ")}</span>`}</dd></dl>` +
     issueWork(s, detail, iss) +
-    `<h3>${T("Repro", "ขั้นตอนทำซ้ำ")}</h3>${iss.body ? `<div class="sx-repro space-card-body">${esc(iss.body)}</div>` : `<p class="sx-note">${T("No repro steps yet.", "ยังไม่มีขั้นตอนทำซ้ำ")}</p>`}` +
+    `<h3>${T("Repro", "ขั้นตอนทำซ้ำ")}</h3>${iss.body ? `<div class="sx-repro space-card-body" translate="no">${esc(iss.body)}</div>` : `<p class="sx-note">${T("No repro steps yet.", "ยังไม่มีขั้นตอนทำซ้ำ")}</p>`}` +
     `<h3>${T("Activity", "ความเคลื่อนไหว")}</h3><ul class="sx-activity">${activity}</ul></aside>`;
 }
 
