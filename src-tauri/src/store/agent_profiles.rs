@@ -1,21 +1,37 @@
 //! Agent profiles: per session, the owner's role, persona, custom instructions, tool policy and
-//! MCP servers (`agent.profile.get/set`, `agent.templates.list/save/delete`), the fenced owner
+//! MCP servers (`agent.profile.get/set`), the agent library on this device
+//! (`agent.templates.list/save/delete/apply/keep`, Batch 1 S4), the fenced owner
 //! block agents read (`agent.profile.brief`), and the launch data with this device's secrets
 //! resolved (`agent.profile.launch`, Rust callers only: the desktop dispatch never routes it).
 //! Launch mechanisms per provider: crate::agent_launch.
-use super::{by_id, now, optional, query, required, Result, SESSIONS};
+use super::{by_id, choice, now, optional, query, required, Result, SESSIONS};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 pub(super) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch(include_str!("agent_profiles.sql"))?;
-    let has_auth = db
-        .prepare("PRAGMA table_info(agent_profiles)")?
-        .query_map([], |row| row.get::<_, String>(1))?
-        .filter_map(std::result::Result::ok)
-        .any(|name| name == "auth_secret");
-    if !has_auth {
-        db.execute("ALTER TABLE agent_profiles ADD COLUMN auth_secret TEXT NOT NULL DEFAULT ''", [])?;
+    // Columns added after the first release: (table, column, declaration).
+    const ADDED: &[(&str, &str, &str)] = &[
+        ("agent_profiles", "auth_secret", "TEXT NOT NULL DEFAULT ''"),
+        // When the session last took its template: a later template update is drift.
+        ("agent_profiles", "template_at", "INTEGER NOT NULL DEFAULT 0"),
+        ("agent_profile_templates", "provider", "TEXT NOT NULL DEFAULT ''"),
+        ("agent_profile_templates", "model", "TEXT NOT NULL DEFAULT ''"),
+        ("agent_profile_templates", "effort", "TEXT NOT NULL DEFAULT ''"),
+        ("agent_profile_templates", "mcp_servers", "TEXT NOT NULL DEFAULT '[]'"),
+        ("agent_profile_templates", "tools_allow", "TEXT NOT NULL DEFAULT '[]'"),
+        ("agent_profile_templates", "tools_deny", "TEXT NOT NULL DEFAULT '[]'"),
+        ("agent_profile_templates", "source", "TEXT NOT NULL DEFAULT ''"),
+    ];
+    for (table, column, decl) in ADDED {
+        let has = db
+            .prepare(&format!("PRAGMA table_info({table})"))?
+            .query_map([], |row| row.get::<_, String>(1))?
+            .filter_map(std::result::Result::ok)
+            .any(|name| name == *column);
+        if !has {
+            db.execute(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl}"), [])?;
+        }
     }
     Ok(())
 }
@@ -32,6 +48,7 @@ pub(super) fn is_op(op: &str) -> bool {
         op,
         "agent.profile.get" | "agent.profile.set" | "agent.profile.brief" | "agent.profile.launch"
             | "agent.templates.list" | "agent.templates.save" | "agent.templates.delete"
+            | "agent.templates.apply" | "agent.templates.keep"
     )
 }
 
@@ -53,6 +70,8 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
         "agent.templates.list" => templates(db),
         "agent.templates.save" => save_template(db, p),
         "agent.templates.delete" => delete_template(db, required(p, "id", 80)?),
+        "agent.templates.apply" => apply_template(db, p),
+        "agent.templates.keep" => keep_mine(db, required(p, "sessionId", 160)?),
         _ => Err("Unknown agent profile operation.".into()),
     }
 }
@@ -75,7 +94,8 @@ fn stored(db: &Connection, id: &str) -> Result<Value> {
         db,
         "SELECT role, persona, instructions, instructions_private AS instructionsPrivate, template,
             tools_allow AS toolsAllow, tools_deny AS toolsDeny, mcp_servers AS mcpServers,
-            mcp_exclusive AS mcpExclusive, auth_secret AS authSecret, updated_at AS updatedAt FROM agent_profiles",
+            mcp_exclusive AS mcpExclusive, auth_secret AS authSecret, template_at AS templateAt,
+            updated_at AS updatedAt FROM agent_profiles",
         "WHERE session_id=?1",
         [id],
     )?
@@ -87,7 +107,7 @@ fn stored(db: &Connection, id: &str) -> Result<Value> {
             "workspaceId": session["workspaceId"],
             "role": r["role"], "persona": r["persona"], "instructions": r["instructions"],
             "instructionsPrivate": r["instructionsPrivate"].as_i64().unwrap_or(0) != 0,
-            "template": r["template"],
+            "template": r["template"], "templateAt": r["templateAt"],
             "tools": {"allow": parse(&r["toolsAllow"]), "deny": parse(&r["toolsDeny"])},
             "mcpServers": parse(&r["mcpServers"]),
             "mcpExclusive": r["mcpExclusive"].as_i64().unwrap_or(0) != 0,
@@ -97,7 +117,7 @@ fn stored(db: &Connection, id: &str) -> Result<Value> {
         None => json!({
             "sessionId": id, "provider": session["provider"], "mode": session["mode"],
             "workspaceId": session["workspaceId"],
-            "role": "", "persona": "", "instructions": "", "instructionsPrivate": false, "template": "",
+            "role": "", "persona": "", "instructions": "", "instructionsPrivate": false, "template": "", "templateAt": 0,
             "tools": {"allow": [], "deny": []}, "mcpServers": [], "mcpExclusive": false,
             "auth": auth("", session["provider"].as_str().unwrap_or("")), "updatedAt": 0,
         }),
@@ -174,7 +194,24 @@ fn get(db: &Connection, id: &str) -> Result<Value> {
     out["missingSecrets"] = json!(missing);
     out["support"] = crate::agent_launch::support(text(&out, "provider"));
     out["editable"] = json!(!remote && out["mode"] != "sample");
+    out["drift"] = drift(db, &out)?;
     Ok(out)
+}
+
+/// The saved template this session came from, when it changed after the session took it
+/// (built-in templates never change). The session keeps its own copy until the owner applies.
+fn drift(db: &Connection, profile: &Value) -> Result<Value> {
+    let id = text(profile, "template");
+    if id.is_empty() || is_builtin(id) {
+        return Ok(Value::Null);
+    }
+    let row: Option<(String, i64)> = db
+        .query_row("SELECT name, updated_at FROM agent_profile_templates WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?;
+    Ok(match row {
+        Some((name, at)) if at > profile["templateAt"].as_i64().unwrap_or(0) => json!({"templateId": id, "name": name, "updatedAt": at}),
+        _ => Value::Null,
+    })
 }
 
 fn one_line(value: &str, key: &str, limit: usize) -> Result<String> {
@@ -345,6 +382,8 @@ fn set(db: &Connection, p: &Value) -> Result<Value> {
         None if p.get("template").is_some() => String::new(),
         None => text(&current, "template").to_owned(),
     };
+    // Taking another template starts a new copy; the same one keeps its date (drift stays).
+    let template_at = if template == text(&current, "template") { current["templateAt"].as_i64().unwrap_or(0) } else { version(db, &template)? };
     let (allow, deny) = match p.get("tools").filter(|v| !v.is_null()) {
         Some(tools) => (tool_list(tools, "allow")?, tool_list(tools, "deny")?),
         None => (
@@ -375,13 +414,15 @@ fn set(db: &Connection, p: &Value) -> Result<Value> {
     };
     db.execute(
         "INSERT INTO agent_profiles(session_id,role,persona,instructions,instructions_private,template,
-            tools_allow,tools_deny,mcp_servers,mcp_exclusive,updated_at,auth_secret)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)
+            tools_allow,tools_deny,mcp_servers,mcp_exclusive,updated_at,auth_secret,template_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)
          ON CONFLICT(session_id) DO UPDATE SET role=?2,persona=?3,instructions=?4,instructions_private=?5,
-            template=?6,tools_allow=?7,tools_deny=?8,mcp_servers=?9,mcp_exclusive=?10,updated_at=?11,auth_secret=?12",
+            template=?6,tools_allow=?7,tools_deny=?8,mcp_servers=?9,mcp_exclusive=?10,updated_at=?11,auth_secret=?12,
+            template_at=?13",
         params![
             id, role, persona, instructions, private, template,
-            json!(allow).to_string(), json!(deny).to_string(), json!(mcp).to_string(), exclusive, now(), auth_secret
+            json!(allow).to_string(), json!(deny).to_string(), json!(mcp).to_string(), exclusive, now(), auth_secret,
+            template_at
         ],
     )?;
     get(db, id)
@@ -450,20 +491,30 @@ fn launch(db: &Connection, id: &str) -> Result<Value> {
     }))
 }
 
-/// Snapshot sessions carry their role (badges in chips, @mentions, members) and whether a
-/// profile is set.
+/// Snapshot sessions carry their role (badges in chips, @mentions, members), whether a profile is
+/// set, and the template it came from (library usage counts, the drift notice).
 pub(super) fn annotate(db: &Connection, sessions: &mut Value) -> Result<()> {
     let Some(list) = sessions.as_array_mut() else { return Ok(()) };
     let mut stmt = db.prepare_cached(
-        "SELECT session_id, role, persona<>'' OR instructions<>'' OR mcp_servers<>'[]'
-            OR tools_allow<>'[]' OR tools_deny<>'[]' OR auth_secret<>'', auth_secret FROM agent_profiles",
+        "SELECT p.session_id, p.role, p.persona<>'' OR p.instructions<>'' OR p.mcp_servers<>'[]'
+            OR p.tools_allow<>'[]' OR p.tools_deny<>'[]' OR p.auth_secret<>'', p.auth_secret, p.template,
+            coalesce(t.updated_at > p.template_at, 0)
+         FROM agent_profiles p LEFT JOIN agent_profile_templates t ON t.id = p.template",
     )?;
-    type Row = (String, bool, String);
+    type Row = (String, bool, String, String, bool);
     let rows: std::collections::HashMap<String, Row> = stmt
-        .query_map([], |r| Ok((r.get::<_, String>(0)?, (r.get::<_, String>(1)?, r.get::<_, bool>(2)?, r.get::<_, String>(3)?))))?
+        .query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
+        })?
         .collect::<rusqlite::Result<_>>()?;
     for s in list {
-        if let Some((role, more, key)) = s["id"].as_str().and_then(|id| rows.get(id)) {
+        if let Some((role, more, key, template, drift)) = s["id"].as_str().and_then(|id| rows.get(id)) {
+            if !template.is_empty() {
+                s["template"] = json!(template);
+                if *drift {
+                    s["templateDrift"] = json!(true);
+                }
+            }
             if !role.is_empty() {
                 s["role"] = json!(role);
             }
@@ -544,6 +595,12 @@ const BUILTIN: &[(&str, [&str; 4], [&str; 4])] = &[
       "อ้างแหล่งที่มาหรือไฟล์ทุกครั้งที่ยืนยันอะไร เทียบอย่างน้อยสองทางเลือกก่อนแนะนำ แล้วปิดท้ายด้วยสรุปสั้น ๆ กับคำถามที่ยังค้างอยู่"]),
 ];
 
+fn is_builtin(id: &str) -> bool {
+    BUILTIN.iter().any(|(b, _, _)| *b == id)
+}
+
+const PROVIDERS: &[&str] = &["Agy", "Claude", "Codex", "OpenCode", "Pi", "Grok"];
+
 fn templates(db: &Connection) -> Result<Value> {
     let mut out: Vec<Value> = BUILTIN
         .iter()
@@ -551,23 +608,49 @@ fn templates(db: &Connection) -> Result<Value> {
             "id": id, "builtin": true,
             "name": en[0], "role": en[1], "persona": en[2], "instructions": en[3],
             "th": {"name": th[0], "role": th[1], "persona": th[2], "instructions": th[3]},
+            "provider": "", "model": "", "effort": "", "mcpServers": [], "tools": {"allow": [], "deny": []},
+            "source": "", "updatedAt": 0,
         }))
         .collect();
     let saved = query(
         db,
-        "SELECT id, name, role, persona, instructions, updated_at AS updatedAt FROM agent_profile_templates",
+        "SELECT id, name, role, persona, instructions, provider, model, effort, mcp_servers AS mcpServers,
+            tools_allow AS toolsAllow, tools_deny AS toolsDeny, source, updated_at AS updatedAt FROM agent_profile_templates",
         "ORDER BY name COLLATE NOCASE, id",
         [],
     )?;
+    let parse = |v: &Value| serde_json::from_str::<Value>(v.as_str().unwrap_or("[]")).unwrap_or_else(|_| json!([]));
     for mut t in saved {
         t["builtin"] = json!(false);
+        t["mcpServers"] = parse(&t["mcpServers"]);
+        t["tools"] = json!({"allow": parse(&t["toolsAllow"]), "deny": parse(&t["toolsDeny"])});
+        if let Some(o) = t.as_object_mut() {
+            o.remove("toolsAllow");
+            o.remove("toolsDeny");
+        }
         out.push(t);
     }
     Ok(json!(out))
 }
 
-/// `agent.templates.save {id?, name, role, persona, instructions}`: a new template, or an update
-/// of a saved one. Built-in templates stay as they are.
+/// A saved template's version (its updated_at; 0 for built-in or unknown ones).
+fn version(db: &Connection, id: &str) -> Result<i64> {
+    Ok(db
+        .query_row("SELECT updated_at FROM agent_profile_templates WHERE id=?1", [id], |r| r.get(0))
+        .optional()?
+        .unwrap_or(0))
+}
+
+fn template(db: &Connection, id: &str) -> Result<Value> {
+    templates(db)?
+        .as_array()
+        .and_then(|list| list.iter().find(|t| t["id"] == id).cloned())
+        .ok_or_else(|| "That template is no longer in the library.".into())
+}
+
+/// `agent.templates.save {id?, name, role, persona, instructions, provider?, model?, effort?,
+/// mcpServers?, tools?, source?}`: a new template, or an update of a saved one. Saved on this
+/// device only. Built-in templates stay as they are, and so do their names.
 fn save_template(db: &Connection, p: &Value) -> Result<Value> {
     let name = one_line(required(p, "name", 60).map_err(|_| "Name the template (up to 60 characters).")?, "template name", 60)?;
     let role = one_line(optional(p, "role", ROLE_LIMIT)?.unwrap_or(""), "role", ROLE_LIMIT)?;
@@ -576,10 +659,30 @@ fn save_template(db: &Connection, p: &Value) -> Result<Value> {
     if role.is_empty() && persona.is_empty() && instructions.is_empty() {
         return Err("A template needs a role, a persona or instructions.".into());
     }
+    let lower = name.to_lowercase();
+    if BUILTIN.iter().any(|(_, en, th)| en[0].to_lowercase() == lower || th[0].to_lowercase() == lower) {
+        return Err(format!("\"{name}\" is built in. Built-in templates stay as they are. Save it under a new name.").into());
+    }
+    let provider = optional(p, "provider", 20)?.unwrap_or("");
+    if !provider.is_empty() && !PROVIDERS.contains(&provider) {
+        return Err("Choose the provider from the list, or leave it to the session.".into());
+    }
+    let model = optional(p, "model", 80)?.unwrap_or("").trim();
+    let effort = optional(p, "effort", 80)?.unwrap_or("").trim();
+    if !super::session_admin::launch_token(model) || !super::session_admin::launch_token(effort) {
+        return Err("Choose a model and effort from the provider's list.".into());
+    }
+    let mcp = match p.get("mcpServers").filter(|v| !v.is_null()) {
+        Some(list) => servers(list)?,
+        None => Vec::new(),
+    };
+    let (allow, deny) = match p.get("tools").filter(|v| !v.is_null()) {
+        Some(tools) => (tool_list(tools, "allow")?, tool_list(tools, "deny")?),
+        None => (Vec::new(), Vec::new()),
+    };
+    let source = one_line(optional(p, "source", 100)?.unwrap_or(""), "source", 100)?;
     let id = match optional(p, "id", 80)? {
-        Some(id) if BUILTIN.iter().any(|(b, _, _)| *b == id) => {
-            return Err("Built-in templates stay as they are. Save it under a new name.".into())
-        }
+        Some(id) if is_builtin(id) => return Err("Built-in templates stay as they are. Save it under a new name.".into()),
         Some(id) => id.to_owned(),
         None => {
             let taken: Option<String> = db
@@ -588,21 +691,94 @@ fn save_template(db: &Connection, p: &Value) -> Result<Value> {
             taken.unwrap_or_else(|| format!("t-{}", uuid::Uuid::new_v4().simple()))
         }
     };
-    let at = now();
+    // Updates within the same second still count as newer than a session's copy.
+    let at = now().max(version(db, &id)? + 1);
     db.execute(
-        "INSERT INTO agent_profile_templates(id,name,role,persona,instructions,created_at,updated_at)
-         VALUES(?1,?2,?3,?4,?5,?6,?6)
-         ON CONFLICT(id) DO UPDATE SET name=?2,role=?3,persona=?4,instructions=?5,updated_at=?6",
-        params![id, name, role, persona, instructions, at],
+        "INSERT INTO agent_profile_templates(id,name,role,persona,instructions,provider,model,effort,mcp_servers,
+            tools_allow,tools_deny,source,created_at,updated_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?13)
+         ON CONFLICT(id) DO UPDATE SET name=?2,role=?3,persona=?4,instructions=?5,provider=?6,model=?7,effort=?8,
+            mcp_servers=?9,tools_allow=?10,tools_deny=?11,source=CASE WHEN ?12='' THEN source ELSE ?12 END,updated_at=?13",
+        params![id, name, role, persona, instructions, provider, model, effort, json!(mcp).to_string(),
+            json!(allow).to_string(), json!(deny).to_string(), source, at],
     )?;
-    Ok(json!({"id": id, "builtin": false, "name": name, "role": role, "persona": persona,
-        "instructions": instructions, "updatedAt": at}))
+    template(db, &id)
 }
 
 fn delete_template(db: &Connection, id: &str) -> Result<Value> {
-    if BUILTIN.iter().any(|(b, _, _)| *b == id) {
+    if is_builtin(id) {
         return Err("Built-in templates cannot be deleted.".into());
     }
     let n = db.execute("DELETE FROM agent_profile_templates WHERE id=?1", [id])?;
     Ok(json!({"id": id, "deleted": n > 0}))
+}
+
+/// The session's instructions after a template: "add" puts the template's after its own (once),
+/// "replace" takes the template's.
+pub(super) fn merged_instructions(own: &str, template: &str, how: &str) -> String {
+    let (own, template) = (own.trim(), template.trim());
+    match how {
+        "replace" => template.to_owned(),
+        _ if template.is_empty() || own.contains(template) => own.to_owned(),
+        _ if own.is_empty() => template.to_owned(),
+        _ => format!("{own}\n\n{template}"),
+    }
+}
+
+/// `agent.templates.apply {sessionId, templateId, instructions: "add"|"replace", lang?}`: the
+/// template's role and persona (when it has them), its instructions added to or replacing the
+/// session's, its MCP servers (by name) and tool rules added. Role, persona and instructions
+/// apply from the next turn; the controller restarts for model or MCP changes. `tune` is the
+/// model and effort to set when the template names them and fits the session's provider.
+fn apply_template(db: &Connection, p: &Value) -> Result<Value> {
+    let id = required(p, "sessionId", 160)?;
+    let t = template(db, required(p, "templateId", 80)?)?;
+    let how = choice(optional(p, "instructions", 10)?.unwrap_or("add"), &["add", "replace"], "instructions")?;
+    let current = stored(db, id)?;
+    let words = if p["lang"] == "th" && t["th"].is_object() { &t["th"] } else { &t };
+    let or_own = |key: &str| match text(words, key) {
+        "" => text(&current, key).to_owned(),
+        v => v.to_owned(),
+    };
+    let mut mcp = current["mcpServers"].as_array().cloned().unwrap_or_default();
+    for sv in t["mcpServers"].as_array().into_iter().flatten() {
+        if !mcp.iter().any(|x| x["name"] == sv["name"]) {
+            mcp.push(sv.clone());
+        }
+    }
+    let union = |key: &str| -> Vec<Value> {
+        let mut list = current["tools"][key].as_array().cloned().unwrap_or_default();
+        for x in t["tools"][key].as_array().into_iter().flatten() {
+            if !list.contains(x) {
+                list.push(x.clone());
+            }
+        }
+        list
+    };
+    let mut out = set(db, &json!({
+        "sessionId": id, "role": or_own("role"), "persona": or_own("persona"),
+        "instructions": merged_instructions(text(&current, "instructions"), text(words, "instructions"), how),
+        "template": t["id"], "mcpServers": mcp, "tools": {"allow": union("allow"), "deny": union("deny")},
+    }))?;
+    // A fresh copy of the template, even when the session already came from it.
+    db.execute("UPDATE agent_profiles SET template_at=?2 WHERE session_id=?1", params![id, t["updatedAt"].as_i64().unwrap_or(0)])?;
+    out["drift"] = Value::Null;
+    let fits = matches!(text(&t, "provider"), "") || t["provider"] == current["provider"];
+    out["tune"] = if fits && (!text(&t, "model").is_empty() || !text(&t, "effort").is_empty()) {
+        json!({"model": t["model"], "effort": t["effort"]})
+    } else {
+        Value::Null
+    };
+    Ok(out)
+}
+
+/// `agent.templates.keep {sessionId}`: "Keep mine" on the drift notice. The session keeps its
+/// copy and the notice goes away until the template changes again.
+fn keep_mine(db: &Connection, id: &str) -> Result<Value> {
+    db.execute(
+        "UPDATE agent_profiles SET template_at=coalesce((SELECT updated_at FROM agent_profile_templates t
+            WHERE t.id=agent_profiles.template), template_at) WHERE session_id=?1",
+        [id],
+    )?;
+    get(db, id)
 }

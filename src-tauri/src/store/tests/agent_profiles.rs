@@ -230,3 +230,69 @@ fn api_key_sign_in_names_a_secret_and_resolves_it_for_the_launch_only() {
     let err = store.apply("agent.profile.set", json!({"sessionId": oc["id"], "auth": {"mode": "apiKey", "secret": "ANTHROPIC_KEY"}})).unwrap_err();
     assert!(err.contains("not supported by OpenCode"), "{err}");
 }
+
+#[test]
+fn the_agent_library_saves_the_full_setup_applies_it_and_reports_drift() {
+    let (dir, store) = fresh();
+    let ws = workspace(&store, dir.path(), "Library");
+    let cal = claude(&store, &ws, "Cal");
+    let id = cal["id"].as_str().unwrap();
+    store.apply("agent.profile.set", json!({"sessionId": id, "instructions": "Own rule one."})).unwrap();
+
+    // Save: the full setup, on this device; a built-in name is refused with the backend's words.
+    let saved = store
+        .apply("agent.templates.save", json!({"name": "Rust reviewer", "role": "Dev review", "persona": "Terse.",
+            "instructions": "Run cargo xtask verify.", "provider": "Claude", "model": "opus", "effort": "high",
+            "mcpServers": [{"name": "github", "command": "npx", "env": [{"secret": "GH_PAT"}]}],
+            "tools": {"allow": ["Read"], "deny": ["WebFetch"]}, "source": "Codex-EH"}))
+        .unwrap();
+    let tid = field(&saved, "id").to_owned();
+    assert_eq!((saved["provider"].as_str(), saved["model"].as_str(), saved["effort"].as_str()), (Some("Claude"), Some("opus"), Some("high")));
+    assert_eq!(saved["mcpServers"][0]["name"], "github");
+    assert_eq!(saved["source"], "Codex-EH");
+    let clash = store.apply("agent.templates.save", json!({"name": "dev reviewer", "role": "x"})).unwrap_err();
+    assert!(clash.contains("Built-in templates stay as they are. Save it under a new name."), "{clash}");
+    assert!(store.apply("agent.templates.save", json!({"name": "Bad", "role": "x", "provider": "Nope"})).is_err());
+
+    // Apply, add: the template's instructions after the session's own, once.
+    let added = store.apply("agent.templates.apply", json!({"sessionId": id, "templateId": tid, "instructions": "add"})).unwrap();
+    assert_eq!(added["role"], "Dev review");
+    assert_eq!(added["instructions"], "Own rule one.\n\nRun cargo xtask verify.");
+    assert_eq!(added["template"], tid.as_str());
+    assert_eq!(added["mcpServers"][0]["name"], "github");
+    assert_eq!(added["tools"]["deny"], json!(["WebFetch"]));
+    assert_eq!(added["tune"], json!({"model": "opus", "effort": "high"}), "the provider fits, so model and effort apply");
+    let again = store.apply("agent.templates.apply", json!({"sessionId": id, "templateId": tid})).unwrap();
+    assert_eq!(again["instructions"], "Own rule one.\n\nRun cargo xtask verify.", "adding twice adds once");
+    assert!(again["drift"].is_null());
+
+    // Apply, replace: a built-in template in Thai, and a provider-free template tunes nothing.
+    let replaced = store
+        .apply("agent.templates.apply", json!({"sessionId": id, "templateId": "pm", "instructions": "replace", "lang": "th"}))
+        .unwrap();
+    assert_eq!(replaced["role"], "ผู้จัดการผลิตภัณฑ์");
+    assert!(field(&replaced, "instructions").starts_with("อัปเดตเช็กลิสต์"));
+    assert!(!field(&replaced, "instructions").contains("Own rule one."));
+    assert!(replaced["tune"].is_null());
+    assert_eq!(replaced["mcpServers"][0]["name"], "github", "servers are added by name, never dropped");
+
+    // Drift: back on the saved template, then the template changes. The session keeps its copy.
+    store.apply("agent.templates.apply", json!({"sessionId": id, "templateId": tid, "instructions": "replace"})).unwrap();
+    assert!(store.apply("agent.profile.get", json!({"sessionId": id})).unwrap()["drift"].is_null());
+    store.apply("agent.templates.save", json!({"id": tid, "name": "Rust reviewer", "role": "Dev review",
+        "instructions": "Run cargo xtask verify.\nCite file:line."})).unwrap();
+    let drifted = store.apply("agent.profile.get", json!({"sessionId": id})).unwrap();
+    assert_eq!(drifted["drift"]["templateId"], tid.as_str());
+    assert_eq!(drifted["drift"]["name"], "Rust reviewer");
+    assert_eq!(drifted["instructions"], "Run cargo xtask verify.", "never updates on its own");
+    let snap = store.apply("snapshot", json!({})).unwrap();
+    let row = snap["sessions"].as_array().unwrap().iter().find(|s| s["id"] == id).unwrap();
+    assert_eq!((row["template"].as_str(), row["templateDrift"].as_bool()), (Some(tid.as_str()), Some(true)));
+    // Keep mine clears the notice; Apply update takes the new copy.
+    assert!(store.apply("agent.templates.keep", json!({"sessionId": id})).unwrap()["drift"].is_null());
+    store.apply("agent.templates.save", json!({"id": tid, "name": "Rust reviewer", "instructions": "v3"})).unwrap();
+    assert!(!store.apply("agent.profile.get", json!({"sessionId": id})).unwrap()["drift"].is_null());
+    let updated = store.apply("agent.templates.apply", json!({"sessionId": id, "templateId": tid, "instructions": "replace"})).unwrap();
+    assert_eq!(updated["instructions"], "v3");
+    assert!(store.apply("agent.profile.get", json!({"sessionId": id})).unwrap()["drift"].is_null());
+}

@@ -21,6 +21,7 @@ import { agentWorkDialog } from "./agent-work.js";
 import { paletteShell } from "./search-palette.js";
 import { taskDeleteDialog } from "./task-menu.js";
 import { agentProfileDialog } from "./agent-profile.js";
+import { agentLibraryDialog, startFromField, startTemplate, fromTemplateTag, uniqueName, words as templateWords } from "./agent-library.js";
 
 /**
  * Blind user 2 #10: agents of the open Space's other devices that are not in this channel yet
@@ -119,6 +120,7 @@ export function dialogContent(s) {
   if (typeof d.type === "string" && d.type.startsWith("aw-")) return agentWorkDialog(s);
   if (d.type === "task-delete") return taskDeleteDialog(s);
   if (d.type === "ap-profile") return agentProfileDialog(s);
+  if (typeof d.type === "string" && d.type.startsWith("al-")) return agentLibraryDialog(s);
   if (typeof d.type === "string" && d.type.startsWith("pa-")) return projectAdminDialog(s);
   if (typeof d.type === "string" && d.type.startsWith("space-")) {
     return renderSpaceDialog(s);
@@ -441,10 +443,17 @@ export function dialogContent(s) {
       return [p, label];
     });
     const cards = tasks(s);
-    const codexFirst = (list.includes(s.defaultProvider) ? s.defaultProvider : list[0]) === "Codex";
+    // Agent library (Batch 1 S4): Start from a template; the fields it fills are tagged.
+    if (d.template === undefined && s.library?.pending) { d.template = s.library.pending; s.library.pending = ""; }
+    const tpl = type === "sample" ? null : startTemplate(s, d);
+    const tplProvider = tpl && list.includes(tpl.provider) ? tpl.provider : "";
+    const tag = (on) => (on ? fromTemplateTag() : "");
+    const tuneOpt = (name) => tpl?.[name] && tplProvider ? ' data-provider="' + esc(tplProvider) + '"><option value="">Provider default</option><option value="' + esc(tpl[name]) + '" selected>' + esc(tpl[name]) + "</option>" : "><option value=\"\">Provider default</option>";
+    const codexFirst = (tplProvider || (list.includes(s.defaultProvider) ? s.defaultProvider : list[0])) === "Codex";
     return shell(
       d,
       title("New session") +
+        (type !== "sample" ? startFromField(s, d) : "") +
         (type !== "sample"
           ? '<div class="mode-tabs" aria-label="Session connection">' +
             choices.filter(([mode]) => !w.folderless || mode === "linked")
@@ -467,18 +476,10 @@ export function dialogContent(s) {
         '</p><form class="form-grid" data-form="session" data-project="'+esc(w?.id)+'" data-mode="' +
         type +
         '">' +
-        field(
-          "Tool",
-          '<select name="provider" data-draft="provider-' +
-            type +
-            '">' +
-            opts(toolOptions, s.defaultProvider || "") +
-            "</select>",
-        ) +
-        field(
-          "Nickname (optional)",
-          '<input name="name" maxlength="100" data-draft="new-session-name" placeholder="Leave blank for a numbered name" autocomplete="off">',
-        ) +
+        '<label class="field"><span>Tool' + tag(tplProvider) + '</span><select name="provider"' + (tplProvider ? "" : ' data-draft="provider-' + type + '"') + ">" +
+          opts(toolOptions, tplProvider || s.defaultProvider || "") + "</select></label>" +
+        '<label class="field"><span>Nickname (optional)' + tag(tpl) + '</span><input name="name" maxlength="100" data-draft="new-session-name" placeholder="Leave blank for a numbered name" autocomplete="off"' +
+          (tpl ? ' value="' + esc(uniqueName(templateWords(tpl, s.settings?.language === "th").name, s.data?.sessions)) + '"' : "") + "></label>" +
         (type === "linked"
           ? field(
               "Terminal or IDE location (optional)",
@@ -503,8 +504,8 @@ export function dialogContent(s) {
           : "") +
         (type === "managed" || type === "native"
           ? '<div class="session-tuning" hidden>' +
-            field("Model", '<select name="model" data-menu-search="Search models" data-menu-error-title="Couldn\'t list models"><option value="">Provider default</option></select>') +
-            field("Effort", '<select name="effort" data-menu-error-title="Couldn\'t list efforts"><option value="">Provider default</option></select>') +
+            '<label class="field"><span>Model' + tag(tpl?.model && tplProvider) + '</span><select name="model" data-menu-search="Search models" data-menu-error-title="Couldn\'t list models"' + tuneOpt("model") + "</select></label>" +
+            '<label class="field"><span>Effort' + tag(tpl?.effort && tplProvider) + '</span><select name="effort" data-menu-error-title="Couldn\'t list efforts"' + tuneOpt("effort") + "</select></label>" +
             '<p class="field-note session-tuning-note">Claude, Grok, Agy and Codex in a terminal start on this model and effort. Change it later on the session page.</p>' +
             '<div class="field-note session-tuning-error" hidden></div></div>' +
             field(
@@ -533,7 +534,7 @@ export function dialogContent(s) {
               ? "Open terminal"
               : type === "sample"
                 ? "Create sample session"
-                : "Start " + (list.includes(s.defaultProvider) ? s.defaultProvider : list[0] || "session"),
+                : "Start " + (tplProvider || (list.includes(s.defaultProvider) ? s.defaultProvider : list[0] || "session")),
         ) +
         "</form>",
     );

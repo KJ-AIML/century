@@ -24,7 +24,7 @@ const base = {
   spacesList: [{ id: "a" }, { id: "b" }],
   spacesLoadedFor: 'https://relay.example/"><script>',
 };
-assert.deepEqual(SETTINGS_PAGES.map((p) => p.id), ["general", "appearance", "notifications", "agents", "relay", "keyboard", "advanced", "about"]);
+assert.deepEqual(SETTINGS_PAGES.map((p) => p.id), ["general", "appearance", "notifications", "agents", "library", "relay", "keyboard", "advanced", "about"]);
 const pages = Object.fromEntries(SETTINGS_PAGES.map((p) => [p.id, settingsPage({ ...base, settingsPage: p.id })]));
 for (const [id, html] of Object.entries(pages)) {
   assert.match(html, new RegExp(`id="settings-${id}"`), id + " panel id");

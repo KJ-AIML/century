@@ -1,6 +1,7 @@
 import { avatar, esc, icon } from "./visuals.js";
 import { readingSize, readingSizeOptions } from "./reader.js";
 import { notificationsPanel } from "./notify-prefs.js";
+import { libraryPanel } from "./agent-library.js";
 
 export const SETTINGS_KEY = "century-settings-v1";
 const APPEARANCE_KEY = "century-appearance-v2";
@@ -165,6 +166,7 @@ export const SETTINGS_PAGES = [
   { id: "appearance", name: "Appearance", th: "รูปลักษณ์", glyph: "moon" },
   { id: "notifications", name: "Notifications", th: "การแจ้งเตือน", glyph: "bell" },
   { id: "agents", name: "Agents and quotas", th: "เอเจนต์และโควต้า", glyph: "people" },
+  { id: "library", name: "Agent library", th: "คลังเอเจนต์", glyph: "user" },
   { id: "relay", name: "Cloud relay", th: "Cloud relay", glyph: "link" },
   { id: "keyboard", name: "Keyboard", th: "แป้นพิมพ์", glyph: "prompt" },
   { id: "advanced", name: "Advanced", th: "ขั้นสูง", glyph: "stack" },
@@ -270,6 +272,8 @@ export function settingsPage(state) {
         ? `${t("Extra OAuth folders read for live quotas", "โฟลเดอร์ OAuth เพิ่มเติมที่ใช้อ่านโควต้า")}<span class="set-dirs">${dirs.map((d) => `<code>${esc(d)}</code>`).join("")}</span>`
         : t("Extra OAuth folders read for live quotas", "โฟลเดอร์ OAuth เพิ่มเติมที่ใช้อ่านโควต้า"),
         `<button type="button" class="set-btn" data-act="insight-pick-cred-dir">${t("Add folder…", "เพิ่มโฟลเดอร์…")}</button>`));
+  } else if (page === "library") {
+    ({ lead, body } = libraryPanel(state));
   } else if (page === "relay") {
     lead = t("Your private relay on Cloudflare Workers. Spaces, channels, the shared board and issues travel through it.", "relay ส่วนตัวบน Cloudflare Workers ที่ Space ช่อง บอร์ด และ issue ใช้ส่งข้อมูล");
     const relay = state.data?.teamRelay || {};

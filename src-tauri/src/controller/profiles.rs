@@ -12,7 +12,8 @@ use std::time::Duration;
 pub(super) type CodexLaunch = (Vec<String>, Vec<(String, String)>);
 
 impl Controller {
-    /// `agent.profile.get/set` (with `autostart`), `agent.templates.list/save/delete`, `agent.mcp.check`.
+    /// `agent.profile.get/set` (with `autostart`), `agent.templates.list/save/delete/apply/keep`,
+    /// `agent.mcp.check`.
     pub(super) fn profile_op(&self, op: &str, p: &Value) -> Reply {
         match op {
             "agent.profile.get" => {
@@ -22,7 +23,46 @@ impl Controller {
             }
             "agent.templates.list" => self.store.apply(op, json!({})),
             "agent.templates.save" | "agent.templates.delete" => {
-                let out = self.store.apply(op, pick(p, &["id", "name", "role", "persona", "instructions"]))?;
+                let out = self.store.apply(op, pick(p, &["id", "name", "role", "persona", "instructions", "provider",
+                    "model", "effort", "mcpServers", "tools", "source"]))?;
+                (self.changed)();
+                Ok(out)
+            }
+            "agent.templates.keep" => {
+                let id = field(p, "sessionId")?;
+                self.store.require_local_agent(id)?;
+                let out = self.store.apply(op, pick(p, &["sessionId"]))?;
+                (self.changed)();
+                Ok(out)
+            }
+            // Apply a library template to a session (Batch 1 S4): same timing as a profile save.
+            "agent.templates.apply" => {
+                let id = field(p, "sessionId")?;
+                self.store.require_local_agent(id)?;
+                let session = self.store.apply("session.get", json!({"sessionId": id}))?;
+                let mut out = self.store.apply(op, pick(p, &["sessionId", "templateId", "instructions", "lang"]))?;
+                if let Some(tune) = out["tune"].as_object().cloned() {
+                    let model = tune.get("model").and_then(Value::as_str).unwrap_or("");
+                    let effort = tune.get("effort").and_then(Value::as_str).unwrap_or("");
+                    // An empty part keeps the session's own (the template leaves it to the session).
+                    let model = if model.is_empty() { session["model"].as_str().unwrap_or("") } else { model };
+                    let effort = if effort.is_empty() { session["effort"].as_str().unwrap_or("") } else { effort };
+                    if model != session["model"].as_str().unwrap_or("") || effort != session["effort"].as_str().unwrap_or("") {
+                        // The profile part is saved either way; a model the CLI does not offer is reported.
+                        match super::models::check(field(&session, "provider")?, model, effort) {
+                            Ok(()) => {
+                                self.store.apply("session.configure", json!({"sessionId": id, "model": model, "effort": effort}))?;
+                            }
+                            Err(e) => out["tuneError"] = json!(e),
+                        }
+                    }
+                }
+                let _ = self.store.apply("log.add", json!({"sessionId": id, "runId": session["runId"], "role": "system",
+                    "body": "Agent profile saved. It applies from the next turn; MCP servers and tool rules apply when the agent restarts."}));
+                if p["restart"].as_bool().unwrap_or(false) && is_in_app(&session) {
+                    self.terminals.close_key(&format!("session:{id}"));
+                    self.open_in_app(id, None)?;
+                }
                 (self.changed)();
                 Ok(out)
             }

@@ -17,7 +17,10 @@ CREATE TABLE IF NOT EXISTS agent_profiles (
     updated_at INTEGER NOT NULL DEFAULT 0
 );
 
--- Profile templates the owner saved on this device (the built-in ones live in code).
+-- Profile templates the owner saved on this device only, never synced (the built-in ones live in
+-- code). The full setup (Batch 1 S4): provider, model and effort are optional ('' = session
+-- default); MCP servers and tool rules name secrets, never hold them. agent_profiles.rs adds the
+-- newer columns to older databases.
 CREATE TABLE IF NOT EXISTS agent_profile_templates (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,

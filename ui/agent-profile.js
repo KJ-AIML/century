@@ -6,6 +6,7 @@
 // Every value goes through esc(); Thai through T(en, th). Secret values never reach this file:
 // the profile names the secrets, Rust resolves them at launch.
 import { esc, icon, avatar } from "./visuals.js";
+import { driftNotice } from "./agent-library.js";
 
 let TH = false;
 const T = (en, th) => (TH ? th : en);
@@ -61,7 +62,7 @@ export function agentProfileCard(s, session) {
     <div class="ss-card-b"><p class="ap-card-note">${esc(set
       ? T("Its role, persona and instructions lead every turn Century gives it.", "บทบาท บุคลิก และคำสั่งของมันจะนำหน้าทุกรอบที่ Century ส่งงานให้")
       : T("Give this agent a role, a persona, its own instructions and MCP servers.", "กำหนดบทบาท บุคลิก คำสั่งเฉพาะ และ MCP server ให้เอเจนต์นี้"))}</p>${billing}
-    <button type="button" class="button compact" data-act="ap-open" data-id="${esc(session.id)}">${icon("pencil", 13)}${esc(set ? T("Edit profile", "แก้โปรไฟล์") : T("Set up profile", "ตั้งโปรไฟล์"))}</button></div></section>`;
+    ${driftNotice(s, session)}<button type="button" class="button compact" data-act="ap-open" data-id="${esc(session.id)}">${icon("pencil", 13)}${esc(set ? T("Edit profile", "แก้โปรไฟล์") : T("Set up profile", "ตั้งโปรไฟล์"))}</button></div></section>`;
 }
 
 /** Which billing an agent uses: its CLI's own login, or an API key (named, never shown). */
