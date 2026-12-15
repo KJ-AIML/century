@@ -9,6 +9,7 @@ import { esc, icon, avatar, shortcutKey, sessionSignal, statusWords, withHeartbe
 import { createGate, LOCAL_CHECK_MS, LEGACY_MEMBERS_MS } from "./sync-watch.js";
 import { roleBadge } from "./agent-profile.js";
 import { contextWords } from "./context-care.js";
+import { clockTime } from "./dates.js";
 
 export const POLL_MS = 30_000;
 /** The relay keeps a channel member live this long after its last sync (relay members.ts). */
@@ -72,8 +73,8 @@ export function seenAgo(at, now = Date.now(), { seconds = false } = {}) {
   return Math.floor(ms / 86_400_000) + " days ago";
 }
 
-/** Clock time of the last good list ("14:02"), for the error line. */
-const clock = (at) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+/** Clock time of the last good list ("14:02", or "2:02 PM" where the OS uses 12-hour), for the error line. */
+const clock = (at) => clockTime(at);
 
 /**
  * Shortens a workspace path from the start, for macOS, Linux and Windows forms:

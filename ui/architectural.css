@@ -2491,16 +2491,6 @@ code,
 .ap-row-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .ap-row-text b { font-weight: 500; color: var(--fg-default); }
 .ap-row-text small { font-size: 12px; color: var(--fg-muted); }
-.ap-switch {
-  position: relative; width: 28px; height: 16px; flex: none; padding: 0; border: 0; border-radius: 99px;
-  background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--border-input); cursor: pointer;
-}
-.ap-switch::after {
-  content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%;
-  background: var(--knob); box-shadow: var(--shadow-1); transition: left var(--dur-160) var(--ease-standard);
-}
-.ap-switch.is-on { background: var(--accent); box-shadow: none; }
-.ap-switch.is-on::after { left: 14px; background: var(--on-accent); }
 .ap-swatches { display: flex; gap: 10px; flex-wrap: wrap; }
 .ap-swatch {
   width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;

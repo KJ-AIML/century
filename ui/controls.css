@@ -1,0 +1,105 @@
+/* One control set (Batch 1 · controls, frame 01): the Select field and its menu (select-menu.js),
+   the switch and the checkbox, and dates in the UI font with tabular figures. Century's compact
+   sizing stays: 28 px (--h-ctl, so the density setting still works) with a 6 px radius.
+   Loaded after the page stylesheets; page rules that size a field for their own layout still win. */
+
+/* ---------- fields ---------- */
+select,
+.field input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
+  height: var(--h-ctl); min-height: 0; padding-block: 0; border-radius: var(--radius-6);
+}
+select { padding-inline: 10px 26px; }
+.field input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) { padding-inline: 10px; }
+select[aria-expanded="true"] { border-color: var(--focus-ring); box-shadow: 0 0 0 1px var(--focus-ring); }
+:is(select, input, textarea)[aria-invalid="true"] { border-color: var(--danger); }
+:is(select, input, textarea, .ap-switch):disabled { opacity: .45; cursor: default; }
+.field-error { color: var(--danger-fg); font-size: 11px; font-weight: 400; }
+
+/* ---------- select menu ---------- */
+.sm-menu {
+  position: fixed; inset: auto; z-index: 2147483000; display: flex; flex-direction: column;
+  min-width: 180px; max-width: min(420px, calc(100vw - 16px)); max-height: 360px; margin: 0; padding: 4px; overflow: hidden;
+  border: 0; border-radius: var(--radius-8); background: var(--bg-menu); color: var(--fg-default);
+  box-shadow: var(--surface-elev-3), 0 0 0 1px var(--border-subtle);
+  font: 400 13px/1.4 var(--display); text-align: start;
+}
+.sm-search {
+  position: relative; display: flex; align-items: center; gap: 6px; flex: none; height: var(--h-ctl); margin: 0 0 4px; padding: 0 8px;
+  border: 1px solid var(--border-input); border-radius: var(--radius-6); background: var(--bg-input);
+}
+.sm-search:focus-within { border-color: var(--focus-ring); box-shadow: 0 0 0 1px var(--focus-ring); }
+.sm-search > .glyph { flex: none; color: var(--fg-icon); }
+.sm-menu .sm-q {
+  flex: 1; min-width: 0; width: auto; height: 100%; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none;
+  color: var(--fg-default); font: inherit;
+}
+.sm-menu .sm-q:focus { border: 0; box-shadow: none; outline: none; }
+.sm-count { flex: none; color: var(--fg-muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sm-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.sm-group { padding: 6px 8px 2px; color: var(--fg-muted); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.sm-item {
+  display: flex; align-items: center; gap: 8px; min-height: var(--h-ctl); padding: 0 8px; border-radius: var(--radius-6);
+  color: var(--fg-default); cursor: default; user-select: none;
+}
+.sm-item > .glyph { flex: none; color: var(--accent-fg); visibility: hidden; }
+.sm-item.is-current > .glyph { visibility: visible; }
+.sm-item.is-active { background: var(--bg-hover); }
+.sm-item[aria-disabled="true"] { opacity: .45; }
+.sm-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-item small { flex: none; color: var(--fg-muted); font-size: 11.5px; }
+.sm-item kbd { flex: none; color: var(--fg-muted); font: 11px var(--display); }
+.sm-use { margin-top: 2px; }
+.sm-empty { display: grid; gap: 2px; padding: 8px 8px 6px; }
+.sm-empty strong { font-weight: 600; overflow-wrap: anywhere; }
+.sm-state { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 8px; padding: 8px; color: var(--fg-muted); }
+.sm-state > .glyph { color: var(--fg-icon); }
+.sm-state .sm-skel { grid-column: 1 / -1; height: 8px; border-radius: var(--radius-4); background: var(--bg-hover); }
+.sm-state .sm-skel.is-short { width: 60%; }
+.sm-state.is-error { grid-template-columns: 1fr; gap: 4px; margin-bottom: 4px; border: 1px solid var(--danger-border); border-radius: var(--radius-6); }
+.sm-state.is-error strong { color: var(--danger-fg); font-weight: 600; }
+.sm-actions { color: var(--fg-default); }
+.sm-menu .sm-retry {
+  width: auto; min-height: 0; height: auto; padding: 0; border: 0; background: none; box-shadow: none;
+  color: var(--fg-default); font: inherit; font-weight: 600; cursor: pointer;
+}
+.sm-menu .sm-retry:hover { text-decoration: underline; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="off"]) .sm-state > .glyph { animation: sm-spin 1s linear infinite; }
+}
+@keyframes sm-spin { to { transform: rotate(360deg); } }
+
+/* ---------- switch (32 x 18), from settings.css ---------- */
+.ap-switch {
+  position: relative; width: 32px; height: 18px; min-height: 0; padding: 0; margin: 0; flex: none;
+  border: 0; border-radius: 9px; background: var(--bg-inset); box-shadow: inset 0 0 0 1px var(--border-input); cursor: pointer;
+}
+.ap-switch::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--fg-soft);
+  transition: left var(--dur-160) var(--ease-standard);
+}
+.ap-switch.is-on { background: var(--accent); box-shadow: none; }
+.ap-switch.is-on::after { left: 17px; background: var(--on-accent); }
+.ap-switch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .ap-switch::after { transition: none; } }
+:root[data-motion="off"] .ap-switch::after { transition: none; }
+
+/* ---------- checkbox (16 x 16, radius 4) ----------
+   :not(#_) lifts these over page rules that reset a native checkbox (border: 0, background: transparent). */
+input[type="checkbox"]:not(#_) {
+  appearance: none; -webkit-appearance: none; position: relative; display: inline-grid; place-items: center;
+  width: 16px; height: 16px; min-height: 0; padding: 0; flex: none;
+  border: 1px solid var(--border-input); border-radius: var(--radius-4); background: var(--bg-input); box-shadow: none; cursor: pointer;
+}
+input[type="checkbox"]:not(#_):hover:not(:disabled) { border-color: var(--border-input-hover); }
+input[type="checkbox"]:not(#_):focus { border-color: var(--border-input); box-shadow: none; }
+input[type="checkbox"]:not(#_):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+input[type="checkbox"]:not(#_):checked { border-color: var(--accent); background: var(--accent); }
+input[type="checkbox"]:not(#_)::after {
+  content: ""; width: 4px; height: 8px; margin-top: -2px; border: solid var(--on-accent); border-width: 0 1.75px 1.75px 0;
+  transform: rotate(45deg); visibility: hidden;
+}
+input[type="checkbox"]:not(#_):checked::after { visibility: visible; }
+input[type="checkbox"]:not(#_)[aria-invalid="true"] { border-color: var(--danger); }
+
+/* ---------- dates and numbers (frame 04) ---------- */
+.stamp { font: 400 12px/1.5 var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }

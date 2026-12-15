@@ -1,4 +1,5 @@
 import { L, chatTh, relativeTime } from "./chat-th.js";
+import { clockTime } from "./dates.js";
 import { contextMeter } from "./context-care.js";
 const paths = {
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>',
@@ -390,14 +391,8 @@ export function ago(ts, th = chatTh()) {
     day: "numeric",
   });
 }
-export function time(ts) {
-  return ts
-    ? new Date(ts).toLocaleTimeString(undefined, {
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : "";
-}
+/** Clock time in the OS format (dates.js). */
+export const time = (ts) => clockTime(ts);
 export function btn(label, action, options = {}) {
   const {
     id = "",

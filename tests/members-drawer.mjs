@@ -124,7 +124,7 @@ assert.match(html, /data-act="members-refresh"[^>]*disabled/);
 // error with a last good list: banner + Retry, list kept and dimmed
 html = membersDrawer({ data: mock, error: "Relay unreachable.", okAt: Date.UTC(2026, 11, 9, 14, 2) }, ctx, now);
 assert.match(html, /data-state="stale"/);
-assert.match(html, /role="alert">.*Can't reach the relay\. Showing what we had at \d\d:\d\d\./s);
+assert.match(html, /role="alert">.*Can't reach the relay\. Showing what we had at \d\d:\d\d(?:\s?[AP]M)?\./s); // the OS clock: 24-hour, or 12-hour where the OS uses it
 assert.match(html, /class="mb-retry" data-act="members-refresh">Retry/);
 assert.match(html, /class="mb-body is-stale"/);
 assert.match(html, /KJ MacBook Air/);
