@@ -114,12 +114,29 @@ impl Screen {
         self.saved_main = None;
     }
 
-    /// The visible rows as text, right-trimmed.
+    /// The visible rows as text, right-trimmed. A cell nothing was drawn in is a space (TUIs
+    /// such as Claude Code move the cursor over the gaps between words), except the right half
+    /// of a wide character.
     pub(super) fn lines(&self) -> Vec<String> {
         self.grid
             .iter()
-            .map(|row| row.concat().trim_end().to_owned())
+            .map(|row| {
+                let mut text = String::with_capacity(row.len());
+                for (i, cell) in row.iter().enumerate() {
+                    if !cell.is_empty() {
+                        text.push_str(cell);
+                    } else if !(i > 0 && row[i - 1].chars().next().is_some_and(wide)) {
+                        text.push(' ');
+                    }
+                }
+                text.trim_end().to_owned()
+            })
             .collect()
+    }
+
+    /// The cursor as a terminal reports it (1-based row, column).
+    pub(super) fn cursor(&self) -> (usize, usize) {
+        (self.y + 1, self.x + 1)
     }
 
     pub(super) fn feed(&mut self, data: &[u8]) {
@@ -455,6 +472,23 @@ mod tests {
         let mut s = Screen::new(20, 2);
         s.feed("╭──╮\r\n│❯ │".as_bytes());
         assert_eq!(s.lines(), vec!["╭──╮", "│❯ │"]);
+    }
+
+    #[test]
+    fn gaps_the_cursor_jumps_over_are_spaces() {
+        // Claude Code's first-run trust prompt (real bytes): words placed with CSI n G.
+        let mut s = Screen::new(120, 32);
+        s.feed(include_bytes!("fixtures/claude-trust-folder.ansi"));
+        let lines = s.lines();
+        assert!(lines.iter().any(|l| l.starts_with(" Quick safety check: Is this a project you created")), "{lines:?}");
+        assert!(lines.iter().any(|l| l == "   Yes, I trust this folder"), "{lines:?}");
+        let menu = super::super::menu::parse(&lines).unwrap();
+        assert_eq!(menu.trust(), Some((super::super::menu::Trust::Folder, 1)));
+        // The right half of a wide character is not a space.
+        let mut s = Screen::new(10, 1);
+        s.feed("界a\x1b[5Gb".as_bytes());
+        assert_eq!(s.lines(), vec!["界a b"]);
+        assert_eq!(s.cursor(), (1, 6));
     }
 
     #[test]

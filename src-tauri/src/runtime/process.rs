@@ -91,12 +91,7 @@ fn provider(cwd: &Path) -> Result<Command, String> {
 
 /// The folder of Century's board database, resolved, as sandboxed Codex commands must see it.
 pub(super) fn board_root(db: &Path) -> Option<String> {
-    let parent = db.parent().filter(|p| !p.as_os_str().is_empty())?;
-    #[cfg(unix)]
-    let resolved = std::fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
-    #[cfg(not(unix))]
-    let resolved = parent.to_path_buf();
-    resolved.to_str().map(str::to_owned)
+    crate::native_console::board_root(db)
 }
 
 fn board_writable_root_override(db: &Path) -> Option<String> {

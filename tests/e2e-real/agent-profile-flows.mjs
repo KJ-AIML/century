@@ -82,7 +82,7 @@ export function agentProfileFlows({ relay, work, startExtra }) {
       const made = await s.mac.invoke("desktop.spaceCreate", { name: "Profiles", wsFolderName: "", description: "" });
       s.spaceId = made.space.id;
       s.general = made.channels.find((c) => c.name === "general");
-      const cal = await onboard(s.mac, { provider: "Codex", agentName: "Cal" });
+      const cal = await onboard(s.mac, { provider: "Codex", agentName: "Cal", codexRun: "cards" });
       s.cal = cal.sessionId;
       s.gMac = cal.channels[0].localTaskId;
       s.rex = (await onboard(s.mac, { provider: "Claude", agentName: "Rex" })).sessionId;

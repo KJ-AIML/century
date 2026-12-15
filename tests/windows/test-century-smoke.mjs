@@ -174,6 +174,8 @@ try {
   await until(() => value("!!document.querySelector('#modal form[data-form=session]')"), "Open New session");
   await value("document.querySelector('#modal [data-act=set-mode][data-mode=managed]')?.click()");
   await until(() => value("document.querySelector('#modal form[data-form=session]')?.dataset.mode === 'managed'"), "Choose In Century");
+  // Codex defaults to Century's terminal; this smoke drives the no-terminal (app-server) runner.
+  await value("(()=>{const r=document.querySelector('#modal input[name=codexRun][value=cards]'); if(r) r.checked=true; return !!r})()");
   await fill("#modal form[data-form=session]", { provider: "Codex", name: "Builder", taskId: task.id, firstMessage: "Start on the checkout totals.", worktree: true });
   const builder = await until(async () => (await snapshot()).sessions.find((s) => s.name === "Builder"), "Start the managed session");
   assert.match(builder.branch, /^century\/builder-[0-9a-f]{6}$/);

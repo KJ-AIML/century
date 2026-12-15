@@ -1216,6 +1216,9 @@ function fillSessionTuning({ retryError = false } = {}) {
   if (form.dataset.mode === "managed") {
     const submit = form.querySelector('.modal-foot button[type="submit"], button.primary[type="submit"]');
     if (submit && provider) submit.textContent = "Start " + provider;
+    // Codex picks its runner here: Century's terminal (default) or no terminal with approval cards.
+    const codexRun = form.querySelector(".codex-run");
+    if (codexRun) codexRun.hidden = provider !== "Codex";
   }
   const row = form.querySelector(".session-tuning");
   if (!row) return;
@@ -3293,8 +3296,9 @@ document.addEventListener("submit", (e) => {
       }
       if (mode === "session") {
         const type = form.dataset.mode;
-        // "In Century" runs Codex directly and any other CLI in Century's own terminal.
-        const inApp = type === "managed" && data.provider !== "Codex";
+        // "In Century" runs every CLI in Century's own terminal; Codex can instead run
+        // without a terminal (managed app-server, approvals as cards).
+        const inApp = type === "managed" && !(data.provider === "Codex" && data.codexRun === "cards");
         const p = {
           workspaceId: form.dataset.project,
           name: data.name,

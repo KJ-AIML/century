@@ -341,6 +341,12 @@ function requestViews() {
     r("request-card-answered", [...chat, { click: '#thread .rq[data-request="p1"] [data-choice="always"]' }, { wait: '#thread .rq[data-request="p1"][data-state="answered"]' }], { widths: [1360] }),
     { name: "request-needs-you", kind: "local", rich: true, prompts: true, view: { view: "desk", workspaceId: "ws1" }, steps: needs, ...two },
     { name: "request-needs-you-th", kind: "local", rich: true, prompts: true, lang: "th", view: { view: "desk", workspaceId: "ws1" }, steps: needs, widths: [1360] },
+    // A first-run trust prompt in Needs you (Codex asks to trust this folder), EN and TH.
+    { name: "request-trust-needs-you", kind: "local", rich: true, trust: true, view: { view: "desk", workspaceId: "ws1" }, steps: needs, ...two },
+    { name: "request-trust-needs-you-th", kind: "local", rich: true, trust: true, lang: "th", view: { view: "desk", workspaceId: "ws1" }, steps: needs, widths: [1360] },
+    // Codex's hooks prompt: its own labels and order, nothing primary, review in the terminal.
+    ...["", "-th"].map((th) => ({ name: "request-trust-hooks" + th, kind: "local", rich: true, trust: true, ...(th ? { lang: "th" } : {}), view: { view: "desk", workspaceId: "ws1" }, widths: [1360],
+      steps: [...needs.slice(0, 2), { eval: "(() => { const it = [...document.querySelectorAll('#page .ny-item[data-kind=\"prompt\"]')].find((x) => /hooks/.test(x.textContent)); if (!it) return false; it.click(); return true; })()" }, { wait: '#page .ny-detail .rq .rq-hint' }] })),
     // Agents ask (century-board ask): Molt's card with three questions (rows, Recommended, Other,
     // Use recommended, Submit), picking answers, the answered summary; Jackal's plain-text
     // list with quick-reply chips (KJ's real example). EN and TH.
@@ -615,7 +621,17 @@ function agentWorkViews() {
     iss("work-issue-assign-th", assign, { widths: [1360], lang: "th" }),
     sb("work-board-links-th", [{ wait: "#page .aw-chip.is-offer" }], { widths: [1360], lang: "th" }),
     lb("work-ask-new-th", [{ click: '#page .bd-card[data-id="t2"] [data-act="aw-ask"]' }, { wait: '#modal[open] form[data-form="aw-ask"]' }], { widths: [1360], lang: "th" }),
+    // Codex runs in Century's terminal by default; "no terminal (approvals as cards)" shows for Codex only.
+    lb("work-ask-codex", [{ click: '#page .bd-card[data-id="t2"] [data-act="aw-ask"]' }, { wait: '#modal[open] form[data-form="aw-ask"]' }, { eval: pickCodex("aw-ask") }, { wait: '#modal [data-codex-only]:not([hidden])' }], two),
+    lb("work-ask-codex-th", [{ click: '#page .bd-card[data-id="t2"] [data-act="aw-ask"]' }, { wait: '#modal[open] form[data-form="aw-ask"]' }, { eval: pickCodex("aw-ask") }, { wait: '#modal [data-codex-only]:not([hidden])' }], { widths: [1360], lang: "th" }),
+    ...["", "-th"].map((th) => ({ name: "new-session-codex" + th, kind: "local", widths: th ? [1360] : [1360, 840], ...(th ? { lang: "th" } : {}), view: { view: "desk", workspaceId: "ws1" },
+      steps: [{ click: ".rail-tools .rail-start" }, { wait: '#modal[open] form[data-form="session"]' }, { eval: pickCodex("session") }, { wait: "#modal .codex-run:not([hidden])" }] })),
   ];
+}
+
+/** Step script: choose Codex in a dialog form's Tool select, as a user would (a change event). */
+function pickCodex(form) {
+  return `(() => { const el = document.querySelector('#modal form[data-form="${form}"] select[name="provider"]'); if (!el) return false; el.value = "Codex"; el.dispatchEvent(new Event("change", { bubbles: true })); return el.value === "Codex"; })()`;
 }
 
 function boardViews() {

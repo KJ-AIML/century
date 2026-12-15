@@ -83,7 +83,7 @@ export function liveFixFlows({ relay, work, startExtra }) {
       // Bug 5: the clean Claude agent runs in Century's terminal, not "Tracked".
       const row = await session(s.mac, s.cal);
       assert.equal(row.runner, "in_app", JSON.stringify(row));
-      const codex = await onboard(s.mac, { provider: "Codex", agentName: "Codex-MI", autoBrief: false });
+      const codex = await onboard(s.mac, { provider: "Codex", agentName: "Codex-MI", autoBrief: false, codexRun: "cards" });
       s.codex = codex.sessionId;
       assert.equal(codex.channels[0].localTaskId, s.gMac, "one #general card on the Mac");
       // A managed run nobody started yet says so (offline, Restart run), not "Starting".

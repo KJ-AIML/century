@@ -397,7 +397,7 @@ function sessionListRow(s, x, on, attention) {
     `<span class="ss-state" data-presence="${presenceOf(state)}"><i aria-hidden="true"></i>${esc(short)}${extra ? `<span class="sr-only"> · ${esc(extra)}</span>` : ""}</span></span>` +
     `<span class="ss-row-sub">${contextMeter(x)}${esc(sub)}</span></span></button>`;
 }
-const TERMINAL_AGENTS = ["Claude", "Grok", "Agy", "OpenCode", "Pi"];
+const TERMINAL_AGENTS = ["Claude", "Codex", "Grok", "Agy", "OpenCode", "Pi"];
 /** A local terminal agent Century only records: nothing starts it, so nothing answers its @mentions. */
 export const isTracked = (session) =>
   session?.mode === "linked" && !session.roomPeer && !isInApp(session) && !isNative(session);

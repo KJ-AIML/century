@@ -34,6 +34,26 @@ pub(crate) enum Style {
     Marked(usize),
     /// A row of buttons moved with left / right.
     Row,
+    /// Options with their key at the right (`Yes, proceed      y`): press the key alone.
+    Keyed,
+}
+
+/// A first-run trust prompt (KJ, 2026-12-15): the agent will not start until the owner trusts
+/// the folder (Claude Code, Codex, Grok) or the hooks it found (Codex). Century never answers it
+/// by itself: the request shows "Trust this folder" and the owner's click sends the keys.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Trust {
+    Folder,
+    Hooks,
+}
+
+impl Trust {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Trust::Folder => "folder",
+            Trust::Hooks => "hooks",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -82,7 +102,22 @@ impl Menu {
                 _ => return None,
             },
             Style::Row => format!("{}{}\r", LEFT.repeat(self.options.len()), RIGHT.repeat(index)),
+            Style::Keyed => option.key?.to_string(),
         })
+    }
+
+    /// A first-run trust prompt, and the option that trusts.
+    pub(crate) fn trust(&self) -> Option<(Trust, usize)> {
+        let about = format!("{}\n{}", self.question, self.detail.join("\n")).to_lowercase();
+        let starts = |word: &str| self.options.iter().position(|o| o.label.to_lowercase().starts_with(word));
+        let folder = ["trust the files", "trust the contents of this directory", "project you created or one you trust", "trust this folder"];
+        if folder.iter().any(|p| about.contains(p)) {
+            return starts("yes").map(|i| (Trust::Folder, i));
+        }
+        if about.contains("hooks") && about.contains("trust") {
+            return starts("trust").map(|i| (Trust::Hooks, i));
+        }
+        None
     }
 }
 
@@ -208,10 +243,16 @@ fn heading(lines: &[Line], first: usize) -> (String, Vec<String>) {
         above.push(line.text.clone());
     }
     above.reverse();
-    let pick = above.iter().rposition(|l| l.ends_with('?')).or_else(|| above.iter().rposition(|l| l.ends_with(':'))).or(above.len().checked_sub(1));
+    // A question followed by more text on its line (Codex: "Do you trust the contents of this
+    // directory? Working with untrusted contents …") keeps only the question.
+    let mid = |l: &String| l.find("? ").map(|at| l[..=at].to_owned());
+    let pick = above.iter().rposition(|l| l.ends_with('?'))
+        .or_else(|| above.iter().rposition(|l| mid(l).is_some()))
+        .or_else(|| above.iter().rposition(|l| l.ends_with(':')))
+        .or(above.len().checked_sub(1));
     match pick {
         Some(at) => {
-            let question = above[at].clone();
+            let question = if above[at].ends_with('?') { above[at].clone() } else { mid(&above[at]).unwrap_or_else(|| above[at].clone()) };
             let mut detail: Vec<String> = above[..at].to_vec();
             detail.extend(above[at + 1..].iter().cloned());
             if detail.len() > 6 {
@@ -257,6 +298,7 @@ pub(crate) fn parse(screen: &[String]) -> Option<Menu> {
         .or_else(|| numbered_menu(&lines, bottom))
         .or_else(|| lettered_menu(&lines, bottom))
         .or_else(|| marked_menu(&lines, bottom, saw_hint))
+        .or_else(|| keyed_menu(&lines, bottom))
         .filter(|m| m.options.len() >= 2 && m.options.iter().all(|o| !o.label.is_empty()))
 }
 
@@ -454,6 +496,59 @@ fn marked_menu(lines: &[Line], bottom: usize, saw_hint: bool) -> Option<Menu> {
     Some(Menu { question, detail, options, style: Style::Marked(at - first) })
 }
 
+/// `Yes, proceed            y` → ("Yes, proceed", 'y').
+fn keyed(text: &str) -> Option<(String, char)> {
+    let at = text.rfind("  ")?;
+    let label = text[..at].trim();
+    let mut key = text[at..].trim().chars();
+    let k = key.next().filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit())?;
+    let words = label.split_whitespace().count();
+    (key.next().is_none() && (1..=6).contains(&words) && label.chars().any(char::is_alphabetic)).then(|| (label.to_owned(), k))
+}
+
+/// Grok's trust prompt: options with their key at the right, under a question. A footer line
+/// (Grok's version) may sit far below them.
+fn keyed_menu(lines: &[Line], bottom: usize) -> Option<Menu> {
+    let mut end = bottom;
+    let mut footer = 0;
+    let mut gap = 0;
+    while end > 0 && keyed(&lines[end - 1].text).is_none() {
+        if bottom - end > 20 {
+            return None;
+        }
+        if lines[end - 1].text.is_empty() {
+            gap += 1;
+        } else {
+            footer += 1;
+            gap = 0;
+            if footer > 1 {
+                return None;
+            }
+        }
+        end -= 1;
+    }
+    if footer > 0 && gap < 2 {
+        return None;
+    }
+    let mut first = end;
+    while first > 0 && keyed(&lines[first - 1].text).is_some() {
+        first -= 1;
+    }
+    let options: Vec<Choice> = lines[first..end]
+        .iter()
+        .filter_map(|l| keyed(&l.text))
+        .map(|(label, key)| Choice { label, description: String::new(), key: Some(key) })
+        .collect();
+    let mut keys: Vec<char> = options.iter().filter_map(|o| o.key).collect();
+    keys.sort_unstable();
+    keys.dedup();
+    if !(2..=6).contains(&options.len()) || keys.len() != options.len() {
+        return None;
+    }
+    let (question, detail) = heading(lines, first);
+    question.ends_with('?').then_some(Menu { question, detail, options, style: Style::Keyed })
+}
+
 fn button_row(lines: &[Line], bottom: usize) -> Option<Menu> {
     let last = &lines[bottom - 1].text;
     let low = last.to_lowercase();
@@ -495,6 +590,10 @@ mod tests {
             "claude-trust" => include_str!("fixtures/claude-trust.txt"),
             "claude-ask" => include_str!("fixtures/claude-ask.txt"),
             "codex-cli" => include_str!("fixtures/codex-cli.txt"),
+            "codex-trust" => include_str!("fixtures/codex-trust.txt"),
+            "claude-trust-folder" => include_str!("fixtures/claude-trust-folder.txt"),
+            "codex-hooks" => include_str!("fixtures/codex-hooks.txt"),
+            "grok-trust" => include_str!("fixtures/grok-trust.txt"),
             "agy" => include_str!("fixtures/agy.txt"),
             "grok" => include_str!("fixtures/grok.txt"),
             "opencode" => include_str!("fixtures/opencode.txt"),
@@ -550,6 +649,11 @@ mod tests {
         assert_eq!(labels(&m), vec!["Yes, proceed", "Yes, and don't ask again for this command", "No, and tell Codex what to do differently"]);
         assert_eq!(m.style, Style::Numbered(Some(0)));
 
+        let m = fixture("codex-trust").unwrap();
+        assert_eq!(m.question, "Do you trust the contents of this directory?");
+        assert_eq!(labels(&m), vec!["Yes, continue", "No, quit"]);
+        assert_eq!(m.style, Style::Numbered(Some(0)));
+
         let m = fixture("agy").unwrap();
         assert_eq!(m.question, "Allow execution of: 'npm'?");
         assert_eq!(labels(&m), vec!["Yes, allow once", "Yes, allow always ...", "No, suggest changes"]);
@@ -571,6 +675,47 @@ mod tests {
         assert_eq!(m.detail, vec!["Run command: npm run build"]);
         assert_eq!(m.keys(0).unwrap(), "y\r");
         assert_eq!(m.keys(1).unwrap(), "n\r");
+    }
+
+    #[test]
+    fn first_run_trust_prompts_from_real_screens() {
+        // Captured on 2026-12-14 by tests/live-cli (agents started on call in a new Space folder).
+        let m = fixture("claude-trust-folder").unwrap();
+        assert_eq!(m.question, "Quick safety check: Is this a project you created or one you trust?");
+        assert_eq!(labels(&m), vec!["No, exit", "Yes, I trust this folder"]);
+        assert_eq!(m.style, Style::Marked(0));
+        assert_eq!(m.trust(), Some((Trust::Folder, 1)));
+        assert_eq!(m.keys(1).unwrap(), "\x1b[B\r");
+
+        let m = fixture("codex-hooks").unwrap();
+        assert_eq!(labels(&m), vec!["Review hooks", "Trust all and continue", "Continue without trusting (hooks won't run)"]);
+        assert!(m.detail.iter().any(|d| d == "3 hooks are new or changed."), "{:?}", m.detail);
+        assert_eq!(m.trust(), Some((Trust::Hooks, 1)));
+        assert_eq!(m.keys(1).unwrap(), "\x1b[B\r");
+        assert_eq!(m.keys(2).unwrap(), "\x1b[B\x1b[B\r");
+
+        let m = fixture("codex-trust").unwrap();
+        assert_eq!(m.trust(), Some((Trust::Folder, 0)));
+        assert_eq!(m.keys(0).unwrap(), "\r");
+        let m = fixture("claude-trust").unwrap();
+        assert_eq!(m.trust(), Some((Trust::Folder, 0)));
+
+        let m = fixture("grok-trust").unwrap();
+        assert_eq!(m.question, "Do you trust the contents of this directory?");
+        assert_eq!(labels(&m), vec!["Yes, proceed", "No, quit"]);
+        assert_eq!(m.style, Style::Keyed);
+        assert_eq!(m.trust(), Some((Trust::Folder, 0)));
+        assert_eq!(m.keys(0).unwrap(), "y");
+        assert_eq!(m.keys(1).unwrap(), "n");
+
+        // Permission menus are not trust prompts.
+        for name in ["claude-permission", "codex-cli", "agy", "grok", "opencode", "pi"] {
+            assert_eq!(fixture(name).unwrap().trust(), None, "{name}");
+        }
+        // A keyed list needs a question and its keys; a footer must stand apart.
+        assert_eq!(parse(&screen("Totals\nBuilt files      3\nWarnings         0")), None);
+        assert_eq!(parse(&screen("Continue?\nYes, proceed      y\nNo, quit      n\nfooter")), None);
+        assert_eq!(parse(&screen("Continue?\nYes      y\nAlso yes      y")), None);
     }
 
     #[test]

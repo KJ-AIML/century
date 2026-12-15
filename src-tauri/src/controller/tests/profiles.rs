@@ -92,7 +92,7 @@ fn terminal_launches_get_each_providers_profile_mechanism() {
     assert!(bare.system_file.is_none());
     assert_eq!(bare.args.len(), 1);
     assert!(bare.args[0].starts_with("--settings=") && bare.args[0].ends_with("claude-settings.json"));
-    let argv = launch_argv_with(Path::new("/usr/local/bin/claude"), false, &Tuning::default(), Some(&bare)).unwrap();
+    let argv = launch_argv_with(Path::new("/usr/local/bin/claude"), false, &Tuning::default(), Some(&bare), None).unwrap();
     assert_eq!(argv[0], "--append-system-prompt");
     assert_eq!(argv[2], bare.args[0]);
     let hook: Value = serde_json::from_str(&std::fs::read_to_string(bare.args[0].trim_start_matches("--settings=")).unwrap()).unwrap();
@@ -109,7 +109,7 @@ fn terminal_launches_get_each_providers_profile_mechanism() {
             {"name": "github", "command": "npx", "args": ["-y", "server-github"], "env": [{"var": "GITHUB_TOKEN", "secret": "GH_PAT"}]},
             {"name": "jira", "command": "jira-mcp", "env": [{"var": "JIRA_TOKEN", "secret": "MISSING"}]}]}));
     let prepared = r.controller.terminal_profile(id, run).unwrap().unwrap();
-    let argv = launch_argv_with(Path::new("/usr/local/bin/claude"), true, &Tuning::default(), Some(&prepared)).unwrap();
+    let argv = launch_argv_with(Path::new("/usr/local/bin/claude"), true, &Tuning::default(), Some(&prepared), None).unwrap();
     assert_eq!(argv[0], "--append-system-prompt-file");
     let system = std::fs::read_to_string(&argv[1]).unwrap();
     assert!(system.contains("century-board inbox") && system.contains("Role: Infrastructure"));
@@ -126,7 +126,7 @@ fn terminal_launches_get_each_providers_profile_mechanism() {
     let grok = r.agent("Grok", "Gus");
     r.set(&grok["id"], json!({"role": "Sales", "mcpServers": [{"name": "x", "command": "x"}]}));
     let gp = r.controller.terminal_profile(grok["id"].as_str().unwrap(), grok["runId"].as_str().unwrap()).unwrap().unwrap();
-    let gargv = launch_argv_with(Path::new("/usr/local/bin/grok"), true, &Tuning::default(), Some(&gp)).unwrap();
+    let gargv = launch_argv_with(Path::new("/usr/local/bin/grok"), true, &Tuning::default(), Some(&gp), None).unwrap();
     assert_eq!(&gargv[..2], &["--rules".to_owned(), crate::agent_launch::POINTER.to_owned()]);
     assert!(gargv.last().unwrap().contains(crate::agent_launch::POINTER));
     let glogs = r.store.apply("session.logs", json!({"sessionId": grok["id"]})).unwrap().to_string();

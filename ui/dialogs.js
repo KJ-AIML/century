@@ -193,7 +193,7 @@ export function dialogContent(s) {
     return shell(d, title("Work together in Century") +
       (sample ? '<p class="guide-intro">This workspace contains recorded sessions. Open your project folder to work with live agents.</p>' : "") +
       '<ol class="guide-steps"><li><div><strong>Choose a project</strong><p>A project can start with ideas and tasks. Attach its checkout to open an in-window terminal from a card or launch coding tools in the same folder.</p></div></li>' +
-      '<li><div><strong>Add two sessions</strong><p>In New session, choose Native terminal for Claude or Grok, In Century for Codex, or Link existing for an open terminal. You can add the same tool twice.</p></div></li>' +
+      '<li><div><strong>Add two sessions</strong><p>In New session, choose In Century to run Codex, Claude or Grok in Century\'s terminal, Native terminal for a separate window, or Link existing for an open terminal. You can add the same tool twice.</p></div></li>' +
       '<li><div><strong>Start a conversation on a task</strong><p>Choose New task, select both participants, then post a Question to Everyone on task. Use Reply to answer a specific question.</p></div></li></ol>' +
       '<p class="guide-delivery">Managed Codex picks up questions between turns. For a native or linked terminal, open its session and choose <strong>Board connection</strong> for the inbox and reply commands.</p>' +
       '<div class="modal-foot">'+explore+next+'</div>');
@@ -411,14 +411,15 @@ export function dialogContent(s) {
   if (d.type === "new-session") {
     const w = workspace(s),
       type = w?.sample ? "sample" : w?.folderless ? "linked" : d.mode || "managed";
+    const th = s.settings?.language === "th", T = (en, thai) => (th ? thai : en);
     const choices = [
       ["managed", "In Century"],
       ["native", "Native terminal"],
       ["linked", "Track external"],
     ];
     const descriptions = {
-      managed: "Runs inside Century. Codex is driven directly, with its transcript and approvals here. Claude, Grok, Agy, OpenCode and Pi run in Century's own terminal, on call for the board: they answer posts addressed to them or to everyone on their card.",
-      native: "Opens Agy, Claude, OpenCode, Pi or Grok in a separate terminal window in this folder, connected to the board.",
+      managed: "Runs inside Century. Codex, Claude, Grok, Agy, OpenCode and Pi open in Century's own terminal, where you type slash commands and answer their prompts, on call for the board: they answer posts addressed to them or to everyone on their card. Codex can also run without a terminal, with its transcript and approvals as cards here.",
+      native: "Opens Agy, Claude, Codex, OpenCode, Pi or Grok in a separate terminal window in this folder, connected to the board.",
       linked: "Only records a terminal or IDE you run yourself. Century does not start anything, so the session sees board posts only if that terminal runs century-board.",
       sample:
         "This session belongs to the sample workspace. Open a local folder to run an installed tool.",
@@ -430,7 +431,7 @@ export function dialogContent(s) {
       type === "managed"
         ? ["Codex", "Claude", "Grok", "Agy", "OpenCode", "Pi"]
         : type === "native"
-          ? ["Agy", "Claude", "OpenCode", "Pi", "Grok"]
+          ? ["Agy", "Claude", "Codex", "OpenCode", "Pi", "Grok"]
           : ["Agy", "Claude", "Codex", "OpenCode", "Pi", "Grok", "Other"];
     const toolOptions = list.map((p) => {
       const known = installedMap.has(p);
@@ -440,6 +441,7 @@ export function dialogContent(s) {
       return [p, label];
     });
     const cards = tasks(s);
+    const codexFirst = (list.includes(s.defaultProvider) ? s.defaultProvider : list[0]) === "Codex";
     return shell(
       d,
       title("New session") +
@@ -489,6 +491,16 @@ export function dialogContent(s) {
             opts(cards.map((t) => [t.id, t.title])) +
             "</select>",
         ) +
+        (type === "managed"
+          ? '<fieldset class="codex-run"' + (codexFirst ? "" : " hidden") + '><legend>' + T("How Codex runs", "Codex รันแบบไหน") + "</legend>" +
+            [["terminal", T("In Century terminal", "เทอร์มินัลใน Century"),
+              T("Type slash commands and set /approvals yourself. Its prompts show as Needs you.", "พิมพ์ slash command และตั้ง /approvals เองได้ คำถามของมันขึ้นใน รอคุณ")],
+             ["cards", T("No terminal, approvals as cards", "ไม่มีเทอร์มินัล อนุมัติผ่านการ์ด"),
+              T("Century drives Codex directly. Each command to approve arrives as a card.", "Century สั่ง Codex โดยตรง ทุกคำสั่งที่ต้องอนุมัติมาเป็นการ์ด")]]
+              .map(([id, label, note]) => '<label class="codex-run-opt"><input type="radio" name="codexRun" value="' + id + '"' + (id === "terminal" ? " checked" : "") +
+                '> <span><strong>' + label + "</strong><small>" + note + "</small></span></label>").join("") +
+            "</fieldset>"
+          : "") +
         (type === "managed" || type === "native"
           ? '<div class="session-tuning" hidden>' +
             field("Model", '<select name="model"><option value="">Provider default</option></select>') +
@@ -501,11 +513,11 @@ export function dialogContent(s) {
             ) +
             '<p class="field-note">Posted on the task as a question to this session. ' +
             (type === "native"
-              ? "Claude, Grok and Agy start on it as soon as their terminal opens. OpenCode and Pi open as usual."
-              : "Codex takes it as its first turn; the others read it as soon as they start.") +
+              ? "Claude, Codex, Grok and Agy start on it as soon as their terminal opens. OpenCode and Pi open as usual."
+              : "Terminal agents read it as soon as they start; Codex without a terminal takes it as its first turn.") +
             "</p>" +
             (type === "native"
-              ? '<label class="check-row"><input type="checkbox" name="onCall" value="1" checked> <span><strong>Stay on call</strong> — Claude, Grok and Agy read the board when they start and keep answering posts addressed to them or to everyone on their card.</span></label>'
+              ? '<label class="check-row"><input type="checkbox" name="onCall" value="1" checked> <span><strong>Stay on call</strong> — Claude, Codex, Grok and Agy read the board when they start and keep answering posts addressed to them or to everyone on their card.</span></label>'
               : "") +
             '<label class="check-row"><input type="checkbox" name="worktree" value="1"> <span><strong>Own git worktree</strong> — work on a new branch in a separate checkout beside the project, so it never edits the same files as other sessions. The project must be a git repository with at least one commit.</span></label>'
           : "") +

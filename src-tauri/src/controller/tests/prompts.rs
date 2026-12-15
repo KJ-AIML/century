@@ -97,3 +97,29 @@ fn a_menu_answered_in_the_terminal_closes_its_request() {
     r.desk.stop();
     r.terminals.shutdown();
 }
+
+#[cfg(unix)]
+#[test]
+fn a_first_run_trust_prompt_asks_the_owner_and_trusts_only_on_the_click() {
+    let r = rig();
+    // Claude Code's real first-run prompt (2026-12-14), in raw mode like Claude (its terminal
+    // queries are answered by Century and must not echo); it goes on once a line arrives.
+    let screen = r._folder.path().join("trust.ansi");
+    std::fs::write(&screen, include_bytes!("../../terminal/fixtures/claude-trust-folder.ansi")).unwrap();
+    start(&r, &format!("stty -echo; cat '{}'; read a; printf '\\033[2J\\033[Htrusted'; sleep 30", screen.display()));
+    let request = wait_long(|| r.store.apply("prompt.pending", json!({})).unwrap().as_array().unwrap().first().cloned());
+    assert_eq!(request["spec"]["title"], "Pi asks to trust this folder");
+    assert_eq!(request["spec"]["trust"], "folder");
+    assert_eq!(request["spec"]["cli"], "Pi");
+    assert_eq!(request["spec"]["options"][1]["label"], "Yes, I trust this folder");
+    assert_eq!(request["spec"]["options"][1]["trust"], true);
+    assert!(request["spec"]["options"][0].get("trust").is_none());
+    // Nothing is typed until the owner clicks.
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(!screen_has(&r, "trusted"));
+    r.store.apply("prompt.answer", json!({"id": request["id"], "choice": "1"})).unwrap();
+    r.desk.deliver_all();
+    wait_long(|| screen_has(&r, "trusted").then_some(()));
+    r.desk.stop();
+    r.terminals.shutdown();
+}

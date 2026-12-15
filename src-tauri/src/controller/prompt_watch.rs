@@ -155,8 +155,9 @@ impl PromptDesk {
             return Ok(open.is_some());
         }
         let session = self.store.apply("session.get", json!({"sessionId": session_id}))?;
+        let provider = session["provider"].as_str().unwrap_or("The agent");
         let (spec, reference) = match (menu, fallback) {
-            (Some(m), _) => (menu_spec(&m), m.fingerprint()),
+            (Some(m), _) => (menu_spec(&m, provider), m.fingerprint()),
             (None, Some(hint)) => (text_spec(&hint, &view.lines), format!("text:{hint}")),
             _ => return Ok(open.is_some()),
         };
@@ -247,8 +248,33 @@ impl Drop for PromptDesk {
     }
 }
 
-/// A screen menu as a request: one option per menu line (ids are their positions).
-fn menu_spec(m: &menu::Menu) -> Value {
+/// A screen menu as a request: one option per menu line (ids are their positions). A first-run
+/// trust prompt says so (`trust`, `cli`, the trusting option marked) so the window shows
+/// "Codex asks to trust this folder" with a Trust this folder button; the owner's click types
+/// the keys like any other answer.
+fn menu_spec(m: &menu::Menu, provider: &str) -> Value {
+    if let Some((trust, at)) = m.trust() {
+        let options: Vec<Value> = m
+            .options
+            .iter()
+            .enumerate()
+            .map(|(i, o)| {
+                let mut v = json!({"id": i.to_string(), "label": o.label});
+                if i == at {
+                    v["trust"] = json!(true);
+                }
+                v
+            })
+            .collect();
+        let title = match trust {
+            menu::Trust::Folder => format!("{provider} asks to trust this folder"),
+            menu::Trust::Hooks => format!("{provider} asks to trust its hooks"),
+        };
+        let mut about = vec![m.question.clone()];
+        about.extend(m.detail.iter().cloned());
+        return json!({"kind": "choice", "title": title, "detail": crate::prompts::redact(&about.join("\n")),
+            "options": options, "text": false, "trust": trust.as_str(), "cli": provider});
+    }
     let options: Vec<Value> = m
         .options
         .iter()

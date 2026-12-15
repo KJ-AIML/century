@@ -151,4 +151,40 @@ html = threadRows(s, card);
 assert.match(html, /ตอบแล้ว: Deny: not on main · โดยคุณ บน SAM/);
 assert.equal(needsEvents(base({thread: []}).data, true).size, 1, "the old terminal item stays when there is no request");
 setChatLang({settings: {language: "en"}});
+
+// A first-run trust prompt (terminal/menu.rs Trust): "Codex asks to trust this folder", the
+// trusting option first as "Trust this folder" (its id is the menu position the backend types).
+const trustSpec = {kind: "choice", title: "Codex asks to trust this folder", detail: "Do you trust the contents of this directory?\n/tmp/ws",
+  options: [{id: "0", label: "Yes, continue", trust: true}, {id: "1", label: "No, quit"}], text: false, trust: "folder", cli: "Codex"};
+const trustReq = {id: "p7", sessionId: "loki", runId: "r1", taskId: "t", messageId: null, source: "pty", spec: trustSpec, status: "pending", agent: "Loki", workspaceId: "w", createdAt: now};
+s = base();
+s.data.prompts = [trustReq];
+const trustItem = attentionItems(s.data, false).owner.find((i) => i.row.id === "p7");
+assert.equal(trustItem.row.label, "Codex asks to trust this folder");
+html = needsDetail({...s, needsSel: "prompt:p7"}, trustItem);
+assert.match(html, /<p class="rq-title">Codex asks to trust this folder<\/p>/);
+assert.match(html, /class="rq-opt is-primary" data-act="prompt-answer" data-choice="0" title="Yes, continue"><span>Trust this folder<\/span>/);
+assert.match(html, /data-choice="1"><span>No, quit<\/span>/);
+assert.match(html, /First start/);
+// Hooks run outside the sandbox once trusted (Thor, PR #63): Codex's own labels and order,
+// nothing primary, and a pointer to the terminal to review them first.
+const hooks = cleanSpec({...trustSpec, trust: "hooks", title: "Codex asks to trust its hooks",
+  options: [{id: "0", label: "Review hooks"}, {id: "1", label: "Trust all and continue", trust: true}, {id: "2", label: "Continue without trusting (hooks won't run)"}]});
+html = requestCard({...trustReq, spec: hooks});
+assert.doesNotMatch(html, /is-primary/);
+assert.doesNotMatch(html, /Trust the hooks/);
+assert.match(html, /Open the terminal to review them/);
+assert.match(html, /outside the sandbox/);
+const order = [...html.matchAll(/data-choice="(\d)"/g)].map((m) => m[1]);
+assert.deepEqual(order, ["0", "1", "2"]);
+assert.match(html, /<span>Trust all and continue<\/span>/);
+// Without a trusting option it is an ordinary menu; an unknown CLI keeps the backend's title.
+assert.equal(cleanSpec({...trustSpec, options: [{id: "0", label: "Yes"}, {id: "1", label: "No"}]}).trust, undefined);
+assert.equal(cleanSpec({...trustSpec, cli: "<b>x</b>"}).title, "Codex asks to trust this folder");
+setChatLang({settings: {language: "th"}});
+html = requestCard({...trustReq, spec: cleanSpec(trustSpec)});
+assert.match(html, /Codex ขอให้เชื่อถือโฟลเดอร์นี้/);
+assert.match(html, /<span>เชื่อถือโฟลเดอร์นี้<\/span>/);
+assert.match(html, /เริ่มครั้งแรก/);
+setChatLang({settings: {language: "en"}});
 console.log("terminal prompts ok");

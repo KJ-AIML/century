@@ -491,11 +491,6 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .unwrap_or("Agent");
-        let mode = if provider == "Codex" {
-            "managed"
-        } else {
-            "linked"
-        };
         // A retry after a failed onboarding reuses the clean session it already
         // created (same name and provider, local, in this Space's workspace).
         let info = team
@@ -507,39 +502,39 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
         if let Some(id) = reused.and_then(|a| a["id"].as_str()) {
             id.to_owned()
         } else {
-            // Codex runs managed. Every other provider runs in Century's own terminal (not
-            // "Tracked"): its session page offers Start terminal, which launches the CLI on
-            // call for the board, so it answers @mentions.
-            let locator = if mode == "linked" {
-                format!("{provider} · in Century · {ws_path_str}")
-            } else {
-                format!("Space: {space_name} · {ws_name}")
-            };
+            // Every provider, Codex included, runs in Century's own terminal (not "Tracked"):
+            // its session page offers Start terminal, which launches the CLI on call for the
+            // board, so it answers @mentions. `codexRun: "cards"` keeps Codex on its managed,
+            // no-terminal runner (approvals as cards).
+            let managed = provider == "Codex" && p["codexRun"].as_str() == Some("cards");
             let created = team.store().apply(
                 "session.create",
                 json!({
                     "workspaceId": workspace_id,
                     "provider": provider,
-                    "mode": mode,
+                    "mode": if managed { "managed" } else { "linked" },
                     "name": agent_name,
-                    "locator": locator,
+                    "locator": if managed {
+                        format!("Space: {space_name} · {ws_name}")
+                    } else {
+                        format!("{provider} · in Century · {ws_path_str}")
+                    },
                 }),
             )?;
             let id = created["id"]
                 .as_str()
                 .ok_or("Failed to create clean Space agent session.")?
                 .to_owned();
-            if mode == "linked" {
-                team.store().apply("session.configure", json!({"sessionId": id, "runner": "in_app"}))?;
-            } else {
+            if managed {
                 // Nothing starts this run here (the setup's last screen or Restart run does).
-                // Left "starting", a question to it was queued for a run that never existed:
-                // "1 queued" for ever (blind test #4). Offline sends it to the inbox, and
-                // Restart run gives it to the new run.
+                // Left "starting", a question to it was queued for a run that never existed
+                // (blind test #4). Offline sends it to the inbox; Restart run gives it to the run.
                 team.store().apply(
                     "session.status",
                     json!({"sessionId": id, "runId": created["runId"], "status": "offline"}),
                 )?;
+            } else {
+                team.store().apply("session.configure", json!({"sessionId": id, "runner": "in_app"}))?;
             }
             id
         }

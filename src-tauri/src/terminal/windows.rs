@@ -309,7 +309,7 @@ impl Shell {
                         Ok(0) => break,
                         Ok(n) => {
                             mode.observe(&chunk[..n], &read_mode);
-                            output.lock().unwrap().append(&chunk[..n]);
+                            let _ = output.lock().unwrap().append(&chunk[..n]);
                         }
                         Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                         Err(_) => break,

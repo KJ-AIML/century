@@ -102,7 +102,7 @@ From session 2 (newest first):
 1. **Provider approvals in Century** — Claude/Grok/Agy permission prompts still appear inside their terminal tab; a managed adapter per provider (Claude stream-json / Agent SDK, Agy `acp`) would put them in Review requests like Codex.
 2. **Rewrite `test-century-desktop.mjs`** for the current Desk and palette (keep the smoke test as the fast gate).
 3. ~~**Status for in-app sessions after a restart of Century**~~ — **Done** (derived live in `snapshot` from `terminalTasks` using explicit `runner`).
-4. **OpenCode / Pi on call** — find a safe initial-prompt slot so they get the fixed kickoff too.
+4. ~~**OpenCode / Pi on call**~~ — **Done** (OpenCode `--prompt`, Pi's first message argument; 2026-12-15).
 5. **KLYVRA clone** (`century-ws/tmp/klyvra-clone`, outside the repo): Collections still use CSS keyboards; needs product photos (Grok quota) to pass ~80/100.
 
 Earlier backlog:

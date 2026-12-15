@@ -50,6 +50,13 @@ const words = {
   pickOne: () => T("Choose one", "เลือกหนึ่งข้อ"),
   pickMany: () => T("Choose any", "เลือกได้หลายข้อ"),
   keys: () => T("Arrow keys move, Space picks, Enter submits.", "ใช้ลูกศรเลื่อน เว้นวรรคเพื่อเลือก Enter เพื่อส่ง"),
+  // A first-run trust prompt in an agent's terminal (terminal/menu.rs Trust): the owner's click trusts.
+  trustTitle: (cli, what) => what === "hooks" ? T(`${cli} asks to trust its hooks`, `${cli} ขอให้เชื่อถือ hooks ของตัวเอง`)
+    : T(`${cli} asks to trust this folder`, `${cli} ขอให้เชื่อถือโฟลเดอร์นี้`),
+  trustButton: (what) => what === "hooks" ? T("Trust the hooks", "เชื่อถือ hooks") : T("Trust this folder", "เชื่อถือโฟลเดอร์นี้"),
+  trustKind: () => T("First start", "เริ่มครั้งแรก"),
+  reviewHooks: () => T("Hooks can run outside the sandbox after you trust them. Open the terminal to review them before you choose.",
+    "hooks รันนอก sandbox ได้หลังจากเชื่อถือ เปิดเทอร์มินัลเพื่อดูรายการก่อนเลือก"),
   answerAll: () => T("Answer every question first.", "ตอบให้ครบทุกข้อก่อน"),
 };
 export const requestWords = words;
@@ -80,7 +87,7 @@ const str = (v, n = 300) => String(v ?? "").slice(0, n);
 export function cleanSpec(raw = {}) {
   const kind = ["permission", "question", "choice", "text", "setup"].includes(raw.kind) ? raw.kind : "text";
   const options = (Array.isArray(raw.options) ? raw.options : []).slice(0, 9)
-    .map((o) => ({ id: str(o?.id, 16), label: str(o?.label), scope: str(o?.scope), description: str(o?.description), reason: o?.reason === true }))
+    .map((o) => ({ id: str(o?.id, 16), label: str(o?.label), scope: str(o?.scope), description: str(o?.description), reason: o?.reason === true, trust: o?.trust === true }))
     .filter((o) => o.id && o.label);
   const questions = (Array.isArray(raw.questions) ? raw.questions : []).slice(0, 4).map((q) => {
     const out = {
@@ -93,6 +100,12 @@ export function cleanSpec(raw = {}) {
     return out;
   }).filter((q) => q.question && q.options.length);
   const spec = { kind, title: str(raw.title) || words.kind[kind](), detail: str(raw.detail, 1500), options, questions, text: raw.text === true };
+  const CLIS = ["Claude", "Codex", "Grok", "Agy", "OpenCode", "Pi"];
+  if (kind === "choice" && ["folder", "hooks"].includes(raw.trust) && options.some((o) => o.trust)) {
+    spec.trust = raw.trust;
+    spec.cli = CLIS.includes(raw.cli) ? raw.cli : "";
+    if (spec.cli) spec.title = words.trustTitle(spec.cli, spec.trust);
+  }
   // `century-board ask`: the agent's own question(s), and the owner's message it answers.
   if (raw.ask === true && kind === "question") spec.ask = true;
   if (ID.test(String(raw.re || ""))) spec.re = String(raw.re);
@@ -269,13 +282,20 @@ function optionsForm(r, { compact = false } = {}) {
     return `<form class="rq-form" data-prompt-form ${attrs}><div class="rq-row">${field("text", words.typeHere())}` +
       `<button type="button" class="rq-send is-primary" data-act="prompt-send">${icon("send", 13)}${esc(words.send())}</button></div></form>`;
   }
-  const buttons = spec.options.map((o, i) => {
-    const tone = o.id === "deny" ? " is-danger" : i === 0 ? " is-primary" : "";
+  // A folder trust prompt: "Trust this folder" first and primary, the CLI's other choices after
+  // it. Hooks are shell commands that run outside the sandbox once trusted (Thor, PR #63): keep
+  // the CLI's own labels and order, mark nothing primary, and point to the terminal to review.
+  const hooks = spec.trust === "hooks";
+  const shown = spec.trust && !hooks ? [...spec.options.filter((o) => o.trust), ...spec.options.filter((o) => !o.trust)] : spec.options;
+  const buttons = shown.map((o, i) => {
+    const tone = o.id === "deny" ? " is-danger" : i === 0 && !hooks ? " is-primary" : "";
+    if (o.trust && !hooks) return `<button type="button" class="rq-opt${tone}" data-act="prompt-answer" data-choice="${esc(o.id)}" title="${esc(o.label)}"><span>${esc(words.trustButton(spec.trust))}</span></button>`;
     const sub = o.scope ? `<small>${esc(words.scope())}: ${esc(o.scope)}</small>` : o.description && !compact ? `<small>${esc(o.description)}</small>` : "";
     return `<button type="button" class="rq-opt${tone}" data-act="prompt-answer" data-choice="${esc(o.id)}"><span>${esc(optionLabel(spec, o, r.source))}</span>${sub}</button>`;
   }).join("");
   const reason = spec.options.some((o) => o.reason) ? field("text", words.reason()) : "";
-  return `<form class="rq-form" data-prompt-form ${attrs}><div class="rq-options">${buttons}</div>${reason}</form>`;
+  const review = hooks ? `<p class="rq-hint">${esc(words.reviewHooks())}</p>` : "";
+  return `<form class="rq-form" data-prompt-form ${attrs}>${review}<div class="rq-options">${buttons}</div>${reason}</form>`;
 }
 
 function listDelta(before = [], after = []) {
@@ -346,7 +366,7 @@ export function requestCard(r, { compact = false, provider = "", extra = "" } = 
   const pending = r.status === "pending";
   const detail = r.spec.detail ? `<pre class="rq-detail">${esc(r.spec.detail)}</pre>` : "";
   const head = `<header class="rq-head">${provider ? avatar(provider, "tiny") : icon("ask", 14)}<strong>${esc(words.needs(r.agent))}</strong>` +
-    `<span class="rq-kind">${esc(words.kind[r.spec.kind]())}</span></header>`;
+    `<span class="rq-kind">${esc(r.spec.trust ? words.trustKind() : words.kind[r.spec.kind]())}</span></header>`;
   const body = r.spec.kind === "setup"
     ? (pending ? setupForm(r, { compact }) : outcomeLine(r))
     : pending ? optionsForm(r, { compact }) + (r.source === "codex" || r.source === "ask" || r.spec.ask ? "" : `<p class="rq-note">${esc(words.stillTerminal())}</p>`) : outcomeLine(r);

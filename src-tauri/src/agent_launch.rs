@@ -11,6 +11,7 @@
 //! |----------|------------------------------------------------|-------------------------------|---------------------------|
 //! | Claude   | `--append-system-prompt-file` (guide + profile)| `--mcp-config=FILE` (+strict) | `--allowedTools=`/`--disallowedTools=` |
 //! | Codex    | prepended to the brief and every delivered turn| `-c mcp_servers.*` + env vars | not supported             |
+//! | Codex (terminal) | kickoff pointer + `century-board profile` | `-c mcp_servers.*` ('...')  | not supported             |
 //! | Grok     | `--rules` pointer + `century-board profile`    | not supported                 | `--allow` / `--deny`      |
 //! | Agy      | kickoff pointer + `century-board profile`      | not supported                 | not supported             |
 //! | OpenCode | `OPENCODE_CONFIG` file: `instructions`         | `OPENCODE_CONFIG` file: `mcp` | not supported             |
@@ -382,6 +383,16 @@ pub fn prepare(db: &Path, session: &str, provider: &str, p: &Profile, guide: &st
             }
         }
         "Agy" => out.pointer = block.is_some(),
+        // Codex in a terminal (Century's or a native one). Managed Codex uses codex_overrides.
+        "Codex" => {
+            out.pointer = block.is_some();
+            let (args, env, skipped) = codex_terminal_overrides(&p.servers);
+            out.args.extend(args);
+            out.secret_env.extend(env);
+            for name in skipped {
+                out.notes.push(format!("MCP server {name} skipped in Codex's terminal: a value contains a quote or line break. Use it in a session without a terminal."));
+            }
+        }
         "OpenCode" => {
             let instructions = match &block {
                 Some(block) => {
@@ -485,6 +496,47 @@ pub fn codex_overrides(p: &Profile) -> (Vec<String>, Vec<(String, String)>) {
         }
     }
     (args, env)
+}
+
+/// Codex in a terminal: the same `-c mcp_servers.*` overrides as codex_overrides, written as
+/// TOML literal strings ('...') so no argument carries a double quote (a Windows command line
+/// quotes each one). A server with a value TOML cannot hold that way is skipped by name.
+/// Returns (args, secret environment, skipped server names).
+pub fn codex_terminal_overrides(servers: &[Server]) -> (Vec<String>, Vec<(String, String)>, Vec<String>) {
+    let lit = |v: &str| (!v.contains(['\'', '"', '\n', '\r', '\0']) && !v.ends_with('\\')).then(|| format!("'{v}'"));
+    let (mut args, mut env, mut skipped) = (Vec::new(), Vec::new(), Vec::new());
+    for s in servers {
+        let key = format!("mcp_servers.{}", s.name);
+        let mut mine: Vec<String> = Vec::new();
+        let mut secrets = Vec::new();
+        let ok = (|| {
+            if s.transport == "http" {
+                mine.extend(["-c".into(), format!("{key}.url={}", lit(&s.url)?)]);
+                if let Some(token) = &s.bearer {
+                    let var = format!("CENTURY_MCP_{}_TOKEN", s.name.to_ascii_uppercase().replace('-', "_"));
+                    mine.extend(["-c".into(), format!("{key}.bearer_token_env_var={}", lit(&var)?)]);
+                    secrets.push((var, token.clone()));
+                }
+            } else {
+                mine.extend(["-c".into(), format!("{key}.command={}", lit(&s.command)?)]);
+                let list = s.args.iter().map(|a| lit(a)).collect::<Option<Vec<_>>>()?;
+                mine.extend(["-c".into(), format!("{key}.args=[{}]", list.join(","))]);
+                if !s.env.is_empty() {
+                    let names = s.env.iter().map(|(k, _)| lit(k)).collect::<Option<Vec<_>>>()?;
+                    mine.extend(["-c".into(), format!("{key}.env_vars=[{}]", names.join(","))]);
+                    secrets.extend(s.env.iter().cloned());
+                }
+            }
+            Some(())
+        })();
+        if ok.is_some() && lit(&s.name).is_some() {
+            args.extend(mine);
+            env.extend(secrets);
+        } else {
+            skipped.push(s.name.clone());
+        }
+    }
+    (args, env, skipped)
 }
 
 fn resolve_command(command: &str) -> Option<PathBuf> {
@@ -692,6 +744,24 @@ mod tests {
         assert!(std::fs::read_to_string(&pi.args[1]).unwrap().contains("Role: Dev review"));
         assert!(pi.args.windows(2).any(|w| w[0] == "--tools" && w[1] == "Read,Bash(git *)"));
         assert!(pi.args.windows(2).any(|w| w[0] == "--exclude-tools" && w[1] == "WebFetch"));
+
+        // Codex in a terminal: pointer kickoff, MCP as -c overrides without a double quote, and
+        // the secrets on the process only. No Claude flags.
+        let codex = prepare(&db, "c", "Codex", &p, "G").unwrap();
+        assert!(codex.pointer && codex.system_file.is_none());
+        assert!(codex.args.chunks(2).all(|pair| pair[0] == "-c"));
+        let joined = codex.args.join(" ");
+        assert!(joined.contains("mcp_servers.gh.command='npx'"), "{joined}");
+        assert!(joined.contains("mcp_servers.gh.args=['-y','server-github']"));
+        assert!(joined.contains("mcp_servers.docs.bearer_token_env_var='CENTURY_MCP_DOCS_TOKEN'"));
+        assert!(!joined.contains('"') && !joined.contains("SECRET") && !joined.contains("--append-system-prompt"));
+        assert!(codex.secret_env.contains(&("GITHUB_TOKEN".into(), "ghp_SECRET".into())));
+        assert!(codex.notes.iter().any(|n| n.starts_with("Tool policy not supported by Codex")));
+        let mut odd = sample();
+        odd.servers[0].args.push("it's".into());
+        let skipped = prepare(&db, "c2", "Codex", &odd, "G").unwrap();
+        assert!(!skipped.args.join(" ").contains("mcp_servers.gh."));
+        assert!(skipped.notes.iter().any(|n| n.starts_with("MCP server gh skipped")));
 
         let oc = prepare(&db, "o", "OpenCode", &p, "G").unwrap();
         assert!(oc.args.is_empty());

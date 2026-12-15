@@ -345,7 +345,7 @@ pub(crate) fn detect_tools() -> Vec<Value> {
                 "installed": found.is_some(),
                 "path": found.as_ref().map(|p| p.to_string_lossy().into_owned()),
                 "supportsManaged": *provider == "Codex",
-                "supportsNative": matches!(*provider, "Agy" | "Claude" | "OpenCode" | "Pi" | "Grok")
+                "supportsNative": matches!(*provider, "Agy" | "Claude" | "Codex" | "OpenCode" | "Pi" | "Grok")
             })
         })
         .collect()
