@@ -125,7 +125,7 @@ const marked = [
   ["channels.js", /<blockquote class="chan-quote" translate="no">\$\{esc\(d\.excerpt/], ["home.js", /<p translate="no">\$\{esc\(m\.body\)\}/],
   ["home.js", /<span class="activity-summary" translate="no">\$\{esc\(m\.body\)\}/], ["requests.js", /<span class="rq-qtext" translate="no">\$\{esc\(q\.question/],
   ["requests.js", /<legend translate="no">\$\{q\.header/], ["space-work.js", /space-card-body" translate="no">\$\{esc\(iss\.body\)\}/],
-  ["views.js", /<span class="peer-excerpt" translate="no">\$\{esc\(message\.body\)\}/], ["views.js", /<p translate="no">\$\{esc\(excerpt\(question\.body\)\)\}/],
+  ["views.js", /<span class="peer-excerpt" translate="no">\$\{esc\(message\.body\)\}/], ["views.js", /<p translate="no">\$\{question\.deleted \? "" : esc\(quoteText\(question\)\)\}/],
   ["views.js", /<span class="outline-excerpt" translate="no">'\+esc\(excerpt\(newest\.body\)\)/], ["first-run.js", /<span translate="no"> \$\{esc\(c\.answer/],
 ];
 for (const [file, re] of marked) assert.match(read(file), re, file + ": agent excerpt is opted out");
