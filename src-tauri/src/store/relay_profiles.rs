@@ -146,7 +146,7 @@ fn list(db: &Connection) -> Result<Value> {
             [field(row, "id")],
         )?;
         row["blocked"] = json!(!refs.is_empty());
-        row["waiting"] = json!(refs.iter().filter(|r| r["kind"] == "pending").count());
+        row["waiting"] = json!(relay_stats::waiting(db, field(row, "id"))?);
         row["spaces"] = json!(refs
             .iter()
             .filter(|r| r["kind"] == "space")

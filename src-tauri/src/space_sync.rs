@@ -566,6 +566,10 @@ pub(crate) fn tick(team: &Arc<Team>, bindings: &[Value], routes: &Routes, next_h
         }
         let Ok(ctx) = team.profile_context(Some(key)) else { continue };
         let result = changes(team, &ctx, members, bindings, routes);
+        if result.is_ok() && !members.is_empty() {
+            // Failure to save a timestamp does not make the network unreachable.
+            let _ = team.store().record_relay_sync(key, ctx.generation);
+        }
         if let Some(seen) = engine.lock().relays.get_mut(key) {
             seen.unreachable = result.is_err();
         }

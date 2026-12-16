@@ -39,7 +39,11 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
         // W3 perf: the window's state and Spaces shown (sets the sync cadence), and the
         // local "what changed" numbers the UI compares before reading anything from the relay.
         "desktop.spaceActivity" => Ok(team.sync_engine().set_activity(p)),
-        "desktop.spaceSyncState" => Ok(team.sync_engine().state()),
+        "desktop.spaceSyncState" => {
+            let mut state = team.sync_engine().state();
+            team.store().offline_counts(&mut state).map_err(|e| e.to_string())?;
+            Ok(state)
+        }
         // Issue -> work (space_work.rs): Start work, Assign to agent, the agent picker.
         "desktop.spaceIssueStart" | "desktop.spaceIssueAssign" | "desktop.spaceAgents"
         | "desktop.spaceSettingsUpdate" | "desktop.spaceCardAssign" => {
