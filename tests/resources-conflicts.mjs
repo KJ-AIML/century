@@ -100,7 +100,12 @@ const guestRules = spaceResources({ spaceSelectedFile: "rules/AGENTS.md" }, {...
 assert.match(guestRules, /<textarea readonly name="content"/);
 assert.doesNotMatch(guestRules, /<option value="rules"/);
 assert.match(guestRules, /type="submit" disabled class="button primary sx-primary"/);
-const guestDocs = spaceResources({ spaceSelectedFile: "docs/SETUP.md" }, {...detail,canManage:false}, rch);
+const guestSetup = spaceResources({ spaceSelectedFile: "docs/SETUP.md" }, {...detail,canManage:false}, rch);
+assert.match(guestSetup, /<textarea readonly name="content"/);
+assert.match(guestSetup, /type="submit" disabled class="button primary sx-primary"/);
+const guestDocs = spaceResources({ spaceSelectedFile: "docs/notes.md" }, {
+  ...detail,canManage:false,files:[{relPath:"docs/notes.md",content:"Notes",version:1}]
+}, rch);
 assert.doesNotMatch(guestDocs, /<textarea readonly/);
 html = spaceResources({ spaceSelectedFile: "rules/AGENTS.md" }, detail, rch);
 assert.ok(!html.includes("<img"), "file content and updatedBy are escaped");

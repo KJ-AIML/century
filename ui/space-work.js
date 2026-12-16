@@ -342,12 +342,12 @@ export function spaceResources(s, detail, ch) {
     }).join("") : `<p class="sx-tree-empty">${T("No files yet", "ยังไม่มีไฟล์")}</p>`) + "</div>").join("");
 
   const guest = detail.canManage === false;
-  const readOnly = guest && isRulesFile(active?.relPath);
+  const readOnly = guest && (isRulesFile(active?.relPath) || active?.relPath?.toLowerCase() === "docs/setup.md");
   const newForm = `<form class="sx-newfile" data-form="space-file-new" data-space="${esc(sp.id)}" aria-label="${T("New shared file", "ไฟล์แชร์ใหม่")}">
       <div class="sx-newfile-row"><select name="folder" aria-label="${T("Folder", "โฟลเดอร์")}">${SYNC_FOLDERS.filter(f=>!guest || f!=="rules").map((f) => `<option value="${f}"${f === (s.resNewFolder || "share-resources") ? " selected" : ""}>${f}/</option>`).join("")}</select>
       <input name="name" required maxlength="160" autocomplete="off" placeholder="notes.md" aria-label="${T("File name", "ชื่อไฟล์")}" pattern="[^.\\\\:][^\\\\:]*" data-draft="space-file-new-name" />
       <button type="submit" class="sx-icon sx-icon-boxed" aria-label="${T("Create file", "สร้างไฟล์")}" title="${T("Create file", "สร้างไฟล์")}">${icon("plus", 14)}</button></div>
-      <p class="sx-hint">${guest ? T("Create files in docs/ or share-resources/. Rules are read only.", "สร้างไฟล์ใน docs/ หรือ share-resources/ ส่วน rules/ อ่านได้อย่างเดียว") : T("Files must be inside docs/, rules/ or share-resources/.", "ไฟล์ต้องอยู่ใน docs/, rules/ หรือ share-resources/ เท่านั้น")}</p>
+      <p class="sx-hint">${guest ? T("Create files in docs/ or share-resources/. Rules and docs/SETUP.md are read only.", "สร้างไฟล์ใน docs/ หรือ share-resources/ ส่วน rules/ และ docs/SETUP.md อ่านได้อย่างเดียว") : T("Files must be inside docs/, rules/ or share-resources/.", "ไฟล์ต้องอยู่ใน docs/, rules/ หรือ share-resources/ เท่านั้น")}</p>
       ${s.resNewError ? `<p class="sx-error" role="alert">${esc(s.resNewError)}</p>` : ""}
     </form>`;
 
