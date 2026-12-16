@@ -266,6 +266,7 @@ export function welcomePage(s) {
       <div class="fr-w-grid">
         <section class="fr-card${pick === "cloud" ? " is-picked" : ""}" aria-labelledby="fr-cloud-title" data-welcome="cloud">
           <h2 id="fr-cloud-title">${icon("hash", 16)}<span>${esc(cloudTitle)}</span>${relayPill}</h2>
+          <button type="button" class="fr-btn di-join" data-act="join-device">${icon("link",14)}${th ? "เข้าร่วมด้วยรหัสเชิญ" : "Join with an invite code"}</button>
           ${cloudBody}
         </section>
         <section class="fr-card${pick === "local" ? " is-picked" : ""}" aria-labelledby="fr-local-title" data-welcome="local">

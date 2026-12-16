@@ -603,6 +603,21 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
         {id:"sandbox",label:"Sandbox",origin:"https://century-relay.sandbox.workers.dev",state:"connected",spaces:[]},
       ],
       'relay.test': () => ({count:1,names:["Acme rollout"]}),
+      'desktop.spaceInviteDevice': () => ({id:"fixture",label:"Personal",
+        origin:"https://century-relay.kj-home.workers.dev",code:"century1:eyJraW5kIjoic3BhY2UtZGV2aWNlIiwi",expiresAt:Date.now()+86400000}),
+      'desktop.spaceRevokeDeviceInvite': () => ({revoked:true}),
+      'desktop.spaceRedeemDeviceInvite': p => {
+        if (p.code !== "century1:fixture-join" || p.spaceId !== "sp1" ||
+            p.origin !== "https://century-relay.kj-home.workers.dev") throw Error("Unexpected invite");
+        entryProfiles = [{id:"joined",label:"Personal",origin:p.origin,state:"connected",canManage:false,spaces:[]}];
+        return {spaceId:"sp1",relayId:"joined"};
+      },
+      'desktop.spacePreviewDeviceInvite': ({code}) => {
+        if (code.endsWith("expired")) throw Error("Device invite expired.");
+        return {spaceId:"sp1",name:"Century team",label:"Personal",inviter:"KJ’s MacBook",
+          origin:"https://century-relay.kj-home.workers.dev",members:["Laptop","Studio"],agentCount:4,
+          channels:["general","design","engineering","board","issues"],expiresAt:Date.now()+82800000};
+      },
       'desktop.teamRelayInvite': p => { window.__inviteRelay = p.relayId; return {}; },
       'desktop.spaceDetail': (p) => (DETAIL_MODE === 'hang' ? new Promise(() => {}) : DETAIL_MODE === 'fail' ? Promise.reject('Relay unreachable (timed out after 10 s).') : p && p.spaceId === 'sp2' ? DETAIL2 : DETAIL),
       'desktop.spaceReposStatus': () => {

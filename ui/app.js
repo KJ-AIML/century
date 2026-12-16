@@ -63,6 +63,7 @@ import { paletteDialog, paletteItems, scopesHtml, resultsHtml, loadRecent, saveR
 import { THREAD_PAGE, threadPage, windowFor } from "./thread-window.js";
 import { createChatFollow } from "./chat-follow.js";
 import { profileAction } from "./relay-profiles.js";
+import { inviteDevice, joinDevice } from "./device-invite.js";
 import { activeRelay, boundSpaces, discoverSpaces, selectedRelay, roomRelay, relayBanner } from "./space-relay.js";
 import { heldSpace, localDetail, pendingSpaces, showMigration } from "./relay-migration.js";
 import { installChatImages } from "./chat-images.js";
@@ -1646,6 +1647,19 @@ async function act(button) {
   if (action === "migration-choose") return reviewMigration();
   if (action === "migration-unlock") return locked(action, button, () => refreshMigration(true));
   if (action === "welcome-test") return welcomeRelay(button.form, true);
+  if (action === "invite-device") {
+    button.closest("details")?.removeAttribute("open");
+    if (!activeRelay(state)?.id || activeRelay(state).offline) return;
+    return inviteDevice(state, invoke);
+  }
+  if (action === "join-device") {
+    return joinDevice(state, invoke, async ({spaceId,relayId}) => {
+      await refreshProfiles();
+      updateProfileSpaces();
+      paint();
+      await openSpaceOnboardDialog(spaceId, relayId);
+    }, showError);
+  }
   if (action?.startsWith("profile-") && button.closest("#settings-relay, .sr-picker, .sr-banner, .team-relay-card")) {
     if (state.dialog?.type === "members") state.dialog.advanced = true;
     else button.closest("details")?.removeAttribute("open");
