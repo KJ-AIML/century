@@ -1,6 +1,7 @@
 //! Local relay profiles. Only the native desktop route can invoke these operations.
 //! The legacy singleton is imported by migration during an exclusive schema upgrade.
 use super::*;
+mod device_invites;
 pub(crate) mod migration;
 use std::io::Read;
 

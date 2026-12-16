@@ -653,7 +653,7 @@ fn base64url_encode(input: &[u8]) -> String {
     out
 }
 
-fn base64url_decode(input: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn base64url_decode(input: &str) -> Result<Vec<u8>, String> {
     let trimmed = input.trim_end_matches('=');
     if trimmed.is_empty() || trimmed.len() % 4 == 1 {
         return Err("Invalid Century invite code.".into());

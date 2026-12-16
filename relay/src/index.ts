@@ -1240,7 +1240,7 @@ export default {
         });
       }
 
-      // Space Hub routes (/v1/spaces...) — authenticated with RELAY_SECRET.
+      // A device key is valid for exactly one Space on this tenant.
       if (path === "/v1/spaces" || path.startsWith("/v1/spaces/")) {
         const expectedSecret = env.RELAY_SECRET?.trim();
         if (!expectedSecret) {
@@ -1256,20 +1256,36 @@ export default {
         const providedSecret =
           request.headers.get("x-relay-secret")?.trim() ||
           (auth.startsWith("Bearer ") ? auth.slice(7).trim() : "");
-        if (
-          !providedSecret ||
-          !(await timingSafeStringEqual(providedSecret, expectedSecret))
-        ) {
-          return jsonResponse({ error: "Invalid relay access secret." }, 403);
-        }
         const tenantKey = "tenant-" + (await sha256Hex(expectedSecret)).slice(0, 24);
         const hub = env.SPACE_HUB.getByName(tenantKey);
+        const denied = () => jsonResponse({ error: "Invalid relay access secret." }, 403);
+        const invite = /^\/v1\/spaces\/([^/]+)\/device-invites\/(preview|redeem)$/.exec(path);
+        if (invite && request.method === "POST") {
+          if (!UUID_RE.test(invite[1]) || !/^ci1_[a-f0-9]{64}$/.test(providedSecret)) {
+            return jsonResponse({ error: "Invalid device invite code." }, 400);
+          }
+          const hash = await sha256Hex(providedSecret);
+          if (invite[2] === "preview") {
+            const res = await hub.inviteDevice(invite[1], { op: "preview", hash });
+            return rawJsonResponse(res.bodyJson, res.status);
+          }
+          const key = "cd1_" + randomHex64();
+          const res = await hub.inviteDevice(invite[1], { op: "redeem", hash, deviceHash: await sha256Hex(key) });
+          return res.status === 200 ? jsonResponse({ ...JSON.parse(res.bodyJson), key }) : rawJsonResponse(res.bodyJson, res.status);
+        }
+        let scope: string | null = null;
+        if (!providedSecret || !(await timingSafeStringEqual(providedSecret, expectedSecret))) {
+          if (!/^cd1_[a-f0-9]{64}$/.test(providedSecret)) return denied();
+          scope = await hub.deviceScope(await sha256Hex(providedSecret));
+          if (!scope) return denied();
+        }
 
         if (path === "/v1/spaces" && request.method === "GET") {
-          const res = await hub.listSpaces();
+          const res = await hub.listSpaces(scope);
           return rawJsonResponse(res.bodyJson, res.status);
         }
         if (path === "/v1/spaces" && request.method === "POST") {
+          if (scope) return denied();
           const raw = await readRawBody(request);
           const res = await hub.createSpace(raw);
           if (res.status === 200 && res.roomsToInit) {
@@ -1285,7 +1301,7 @@ export default {
         // W3 perf: what changed in each Space since the device's cursor, plus its heartbeat.
         if (path === "/v1/spaces/sync" && request.method === "POST") {
           const raw = await readRawBody(request);
-          const res = await hub.syncChanges(raw);
+          const res = await hub.syncChanges(raw, scope);
           if (res.status === 200 && res.toLink?.length && "spaces" in res.body) {
             const linked: Array<{ roomId: string; seq: number; rev: number }> = [];
             for (const { spaceId: sid, roomId } of res.toLink.slice(0, 16)) {
@@ -1303,8 +1319,25 @@ export default {
         const spaceMatch = /^\/v1\/spaces\/([^/]+)(?:\/(.*))?$/.exec(path);
         if (!spaceMatch) return jsonResponse({ error: "Not found." }, 404);
         const [, spaceId, rest = ""] = spaceMatch;
+        if (scope && (spaceId !== scope || (!rest && request.method === "DELETE"))) return denied();
         if (!UUID_RE.test(spaceId)) {
           return jsonResponse({ error: "Invalid space ID." }, 400);
+        }
+
+        if (rest === "device-invites" && request.method === "POST") {
+          const { inviter, label } = await readJsonBody(request);
+          if (typeof inviter !== "string" || !inviter.trim() || inviter.length > 160 ||
+              typeof label !== "string" || !label.trim() || label.length > 160) {
+            return jsonResponse({ error: "Device name and relay label required." }, 400);
+          }
+          const token = "ci1_" + randomHex64();
+          const res = await hub.inviteDevice(spaceId, { op: "mint", hash: await sha256Hex(token), inviter, label });
+          return res.status === 200 ? jsonResponse({ ...JSON.parse(res.bodyJson), token }) : rawJsonResponse(res.bodyJson, res.status);
+        }
+        const revoke = /^device-invites\/([^/]+)$/.exec(rest);
+        if (revoke && request.method === "DELETE") {
+          const res = await hub.inviteDevice(spaceId, { op: "revoke", id: revoke[1] });
+          return rawJsonResponse(res.bodyJson, res.status);
         }
 
         if (!rest && request.method === "GET") {

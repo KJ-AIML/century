@@ -1,3 +1,4 @@
+import { deviceInvite, deviceSchema, type InviteAction } from "./device-invites";
 import { DurableObject } from "cloudflare:workers";
 import {
   clipHeartbeatAgents,
@@ -285,6 +286,7 @@ export class SpaceHub extends DurableObject<Env> {
           created_at INTEGER NOT NULL,
           updated_at INTEGER NOT NULL
         );
+        ${deviceSchema}
         CREATE TABLE IF NOT EXISTS channels (
           id TEXT PRIMARY KEY,
           space_id TEXT NOT NULL,
@@ -471,7 +473,16 @@ export class SpaceHub extends DurableObject<Env> {
     return Number(row?.r ?? 1);
   }
 
-  async listSpaces(): Promise<SpaceRpcResult> {
+  async inviteDevice(space: string, action: InviteAction): Promise<SpaceRpcResult> {
+    return this.ctx.storage.transactionSync(() => deviceInvite(this.ctx.storage.sql, space, action, Date.now()));
+  }
+
+  async deviceScope(hash: string): Promise<string | null> {
+    const row = this.ctx.storage.sql.exec("SELECT space_id FROM device_invites WHERE device_hash=?", hash).toArray()[0];
+    return row ? String(row.space_id) : null;
+  }
+
+  async listSpaces(scope: string | null = null): Promise<SpaceRpcResult> {
     const now = Date.now();
     const onlineCutoff = now - ONLINE_WINDOW_MS;
     const rows = this.ctx.storage.sql
@@ -480,8 +491,9 @@ export class SpaceHub extends DurableObject<Env> {
           (SELECT count(*) FROM channels c WHERE c.space_id = s.id AND c.archived_at IS NULL) AS channel_count,
           (SELECT count(*) FROM space_devices d WHERE d.space_id = s.id AND d.last_seen > ?) AS online_devices
          FROM spaces s
+         WHERE (? IS NULL OR s.id = ?)
          ORDER BY s.created_at ASC`,
-        onlineCutoff,
+        onlineCutoff, scope, scope,
       )
       .toArray();
 
@@ -1824,6 +1836,7 @@ export class SpaceHub extends DurableObject<Env> {
       for (const table of SPACE_TABLES) {
         this.ctx.storage.sql.exec(`DELETE FROM ${table} WHERE space_id = ?`, spaceId);
       }
+      this.ctx.storage.sql.exec("DELETE FROM device_invites WHERE space_id = ?", spaceId);
       this.ctx.storage.sql.exec("DELETE FROM spaces WHERE id = ?", spaceId);
       // Last: the rev triggers of the deletes above wrote this row again.
       this.ctx.storage.sql.exec("DELETE FROM space_revs WHERE space_id = ?", spaceId);
@@ -2114,7 +2127,7 @@ export class SpaceHub extends DurableObject<Env> {
    * fingerprint (devices only when it differs from the caller's) and each chat room's
    * [last seq, member rev]. Nothing here is a full read; an idle Space answers ~200 bytes.
    */
-  async syncChanges(payloadJson: string): Promise<SyncRpcResult> {
+  async syncChanges(payloadJson: string, scope: string | null = null): Promise<SyncRpcResult> {
     let req;
     try {
       req = parseSyncRequest(JSON.parse(payloadJson));
@@ -2122,6 +2135,9 @@ export class SpaceHub extends DurableObject<Env> {
       return { status: 400, body: { error: err instanceof Error ? err.message : "Invalid JSON." } };
     }
     const now = Date.now();
+    if (scope && req.spaces.some(sp => sp.id !== scope)) {
+      return { status: 403, body: { error: "This device key belongs to another Space." } };
+    }
     const answer: SyncAnswer = { v: 1, now, spaces: {} };
     const toLink: Array<{ spaceId: string; roomId: string }> = [];
     for (const sp of req.spaces) {
