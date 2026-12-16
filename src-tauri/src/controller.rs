@@ -196,6 +196,13 @@ impl Controller {
                 options["runId"] = json!(run);
                 return Ok(options);
             }
+            "desktop.localPages" => {
+                let task = field(&p, "taskId")?;
+                let members = self.store.apply("task.members", json!({"taskId":task}))?;
+                return crate::local_page::discovery::list(task, &members, &p["retryUrl"], |key| {
+                    self.terminals.recent_output(key)
+                });
+            }
             "terminal.open" => {
                 let size = crate::terminal::Dimensions::parse(&p)?;
                 if let Some(session_id) = p["taskId"].as_str().and_then(|s| s.strip_prefix("session:")) {
@@ -305,7 +312,12 @@ impl Controller {
             "worktree.merge" => self.worktree_merge(&p)?,
             "worktree.remove" => self.worktree_remove(&p)?,
             "session.checkpoint.set" => self.store.apply("session.checkpoint.set", p)?,
-            "task.thread" | "task.context" | "session.logs" | "session.log" | "request.get" => {
+            "task.thread" => {
+                let mut rows = self.store.apply(op, p)?;
+                crate::local_page::annotate_thread(&mut rows, |id| self.store.require_local_agent(id).is_ok());
+                return Ok(rows);
+            }
+            "task.context" | "session.logs" | "session.log" | "request.get" => {
                 return self.store.apply(op, p)
             }
             "task.members" => return self.store.apply(op, pick(&p, &["taskId"])),

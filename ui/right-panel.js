@@ -5,10 +5,8 @@
 // keyed by tool + resource, so reopening a resource selects its tab. Layout never stops a job:
 // closing a tab, collapsing the panel or resizing it only changes what is shown.
 //
-// P1 ships the shell. SHIPPED lists the tools that are live: P2 Terminal (ui/terminal-tab.js),
-// P3 Open file (ui/file-preview.js) and P4 Review changes (ui/review-diff.js). Browser arrives in P6;
-// until then its launcher row is disabled and says "Coming soon". Setting localStorage
-// "century-flag-panel-tools" to "on" opens it as a placeholder tab instead (development only).
+// Browser opens local pages externally after an explicit user action.
+import { browserSurface, enterAddress } from "./local-pages.js";
 // Side question reuses the existing Ask a participant flow (data-act="investigate").
 import { L } from "./chat-th.js";
 import { ago, avatar, esc, icon, sessionSignal, statusWords } from "./visuals.js";
@@ -28,7 +26,7 @@ export const PANEL_TOOLS = [
 ];
 const TOOL = Object.fromEntries(PANEL_TOOLS.map((t) => [t.id, t]));
 /** Tools whose slice has shipped: enabled without the development flag. */
-export const SHIPPED = new Set(["terminal", "review", "file"]);
+export const SHIPPED = new Set(["terminal", "review", "file", "browser"]);
 export const toolReady = (s, tool) => toolsEnabled(s) || SHIPPED.has(tool);
 const MAX_CTX = 40, MAX_TABS = 20;
 /** Panel width at or under which every tab is an icon, launcher hints hide and Maximize goes (07a). */
@@ -235,10 +233,10 @@ export function launcher(s, t, { channel = null, members = [], local = [], activ
     review: L(channel ? "This channel's branch vs main" : "This card's branch vs main"),
     file: L("Files in this folder"),
     terminal: L(channel ? "This channel's folder" : "This card's folder"),
-    browser: L("localhost only"),
+    browser: L("Opens in your browser"),
   };
   const match = (label) => !q || label.toLowerCase().includes(q);
-  const rows = PANEL_TOOLS.filter((tool) => match(L(tool.label))).map((tool) =>
+  const rows = PANEL_TOOLS.filter((tool) => match(L(tool.label)) || (tool.id === "browser" && /^https?:\/\//.test(q))).map((tool) =>
     '<button type="button" class="launch-row" data-act="panel-open" data-id="' + tool.id + '"' + (toolReady(s, tool.id) ? "" : ' disabled aria-disabled="true"') + ">" +
     icon(tool.glyph, 15) + '<span class="launch-label">' + esc(L(tool.label)) + '</span><small class="launch-hint">' + esc(toolReady(s, tool.id) ? hints[tool.id] : L("Coming soon")) + "</small></button>").join("");
   const askLabel = L("Side question");
@@ -267,6 +265,7 @@ export function toolSurface(tab) {
 
 /** A tab's body: each shipped tool renders from its own module, the rest are placeholders. */
 function toolBody(s, t, tab, { members = [] } = {}) {
+  if (tab.tool === "browser") return browserSurface(s);
   if (tab.tool === "terminal") return terminalSurface(s, t, tab, { members });
   if (tab.tool === "review") return reviewSurface(s, tab, { members });
   if (tab.tool === "file") return fileSurface(s, tab, { linked: cardTools(s).files.some((f) => f.path === tab.resource && f.exists) });
@@ -361,6 +360,7 @@ export function installRightPanel({ state, paint, saveView = () => {}, closeMemb
         .catch(() => paint());
     } else if (act === "panel-open") {
       if (!id || !toolReady(state, id)) return;
+      if (id === "browser" && /^https?:\/\//i.test(state.rightPanel.query.trim())) enterAddress(state,state.rightPanel.query.trim());
       open(el); openTool(state, id); state.rightPanel.query = "";
       commit(activeTabSel());
     } else if (act === "panel-close") {

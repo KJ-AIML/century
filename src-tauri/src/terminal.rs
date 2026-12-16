@@ -404,6 +404,17 @@ struct Registry {
 pub(super) struct Terminals(Mutex<Registry>);
 
 impl Terminals {
+    /// Read a bounded snapshot without acknowledging output or attaching a viewer.
+    pub(super) fn recent_output(&self, key: &str) -> Option<String> {
+        let card = self.0.lock().unwrap().by_id.values().find(|c| c.task == key)?.clone();
+        let bytes = {
+            let out = card.output.lock().unwrap();
+            let start = out.bytes.len().saturating_sub(64 * 1024);
+            out.bytes.range(start..).copied().collect::<Vec<_>>()
+        };
+        Some(strip_ansi(&bytes))
+    }
+
     pub(super) fn active_tasks(&self) -> Vec<String> {
         let registry = self.0.lock().unwrap();
         let mut tasks: Vec<_> = registry

@@ -177,13 +177,13 @@ const inert = (html, what) => {
   assert.ok(paints > 0);
 }
 
-// ---------- launcher: Open file has shipped (with Terminal and Review changes), Browser waits for P6 ----------
+// ---------- launcher: Open file has shipped alongside Terminal, Review changes and Browser ----------
 {
   const s = { workspaceId: "w", taskId: "t", rightPanel: { byCtx: {}, flag: false } };
   const html = RP.launcher(s, { id: "t" }, {});
   assert.match(html, /data-act="panel-open" data-id="file">.*?Files in this folder/);
   for (const id of ["review", "terminal"]) assert.match(html, new RegExp('data-id="' + id + '">'), id + " shipped (P2, P4)");
-  assert.match(html, /data-id="browser" disabled/, "browser still disabled");
+  assert.match(html, /data-id="browser">/, "Browser is available");
   assert.equal(RP.toolReady(s, "file"), true);
 }
 console.log("PASS file preview: hostile Markdown inert, code escaped with line numbers and truncation note, image type / 4 MiB / 24 MP caps, missing / expired / error / not-supported states, Open file through a selection ID only, selection starts empty.");

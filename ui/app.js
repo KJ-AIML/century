@@ -1,3 +1,4 @@
+import { installLocalPages } from "./local-pages.js";
 import { installPanelComments } from "./panel-comments.js";
 import { icon, esc, avatar, approvalOrigin, projectStages, roomDeviceLabel, setDevicePresence, setAgentWork, shortcutKey } from "./visuals.js";
 import { renderOnboardingDesk } from "./onboard-variants.js";
@@ -554,6 +555,7 @@ function paint() {
     }
   } else chatFollow.after();
   state.paintPanelComments?.();
+  state.paintLocalPages?.();
   workbench.render();
   state.boardAfterPaint?.();
   placeTerminal({view:state.view, taskId:state.view === "desk" ? state.taskId : "", right:state.view === "desk" ? terminalTab?.afterPaint() || "" : ""});
@@ -3618,6 +3620,7 @@ terminalTab = installTerminalTab({ state, invoke, onError: showError, paint: () 
 // Batch 2 P4: the Review tab (read-only diff of a session branch vs local main).
 installReviewDiff({ state, paint: () => paint(), invoke });
 state.paintPanelComments = installPanelComments({ state, invoke, paint, refresh });
+state.paintLocalPages = installLocalPages({ state, invoke, paint, onError: showError });
 // W2: channel settings, message edit / delete / pin, links and jumps (channels.js).
 channelsUi = installChannels({
   state, invoke, copy, announce, syncWatch,

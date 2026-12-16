@@ -126,15 +126,14 @@ const base = (extra = {}) => ({
   // Only one sidebar: no second aside besides the panel.
   assert.equal((html.match(/<aside /g) || []).length, 1);
 
-  // Launcher: five tools, unshipped tools disabled ("Coming soon"), Review live since P4,
+  // Launcher: all five tools are live,
   // Side question = Ask a participant.
   RP.selectSurface(s, "launcher");
   html = drawer(s, card);
   assert.match(html, /data-surface="launcher"/);
   assert.match(html, /<div class="panel-details" hidden>/, "Details stays in the DOM, hidden");
   assert.match(html, /placeholder="Search files or enter a local URL"/);
-  for (const [id, label] of [["browser", "Browser"]])
-    assert.match(html, new RegExp('data-act="panel-open" data-id="' + id + '" disabled aria-disabled="true"><svg[\\s\\S]*?' + label + '</span><small class="launch-hint">Coming soon<'), label + " is disabled in P1");
+  assert.match(html, /data-id="browser">[\s\S]*?Opens in your browser/);
   // P2 shipped Terminal: enabled without the flag (tests/terminal-tab.mjs covers the tab).
   assert.match(html, /data-act="panel-open" data-id="terminal"><svg[\s\S]*?Terminal<\/span><small class="launch-hint">This card&#39;s folder</, "Terminal is live (P2)");
   assert.match(html, /data-act="panel-open" data-id="review"><svg[\s\S]*?Review changes<\/span><small class="launch-hint">This card&#39;s branch vs main</, "Review changes ships in P4");
@@ -258,7 +257,7 @@ async function app({ flag = false, size = { width: 1440, height: 900 }, keep = n
 const STOPS = /stop|kill|close|end|cancel/i;
 
 try {
-  // ---- Details tab, launcher, Side question (flag off: P1 tools disabled) ----
+  // ---- Details tab, launcher and Side question with the flag off ----
   const a = await app();
   await a.until(() => document.querySelector("#sheet[open] .work-panel"), "work panel in #general");
   assert.equal(await a.ev(() => document.querySelector('#sheet .panel-bar [data-id="details"]').getAttribute("aria-pressed")), "true");
@@ -278,11 +277,10 @@ try {
   await a.until(() => document.activeElement?.matches("[data-panel-search]"), "+ focuses the launcher search");
   const launch = await a.ev(() => [...document.querySelectorAll("#sheet .launch-row")].map((b) => [b.querySelector(".launch-label").textContent, b.disabled, b.querySelector(".launch-hint").textContent]));
   assert.deepEqual(launch.map((r) => r[0]), ["Review changes", "Open file", "Terminal", "Browser", "Side question"]);
-  // Terminal (P2), Open file (P3, file-preview.mjs) and Review changes (P4) are live; Browser waits for P6.
-  assert.deepEqual(launch.slice(0, 4).map((r) => [r[1], r[2]]), [[false, "This channel's branch vs main"], [false, "Files in this folder"], [false, "This channel's folder"], [true, "Coming soon"]]);
+  assert.deepEqual(launch.slice(0, 4).map((r) => [r[1], r[2]]), [[false, "This channel's branch vs main"], [false, "Files in this folder"], [false, "This channel's folder"], [false, "Opens in your browser"]]);
   assert.equal(launch[4][1], false);
   assert.equal(await a.ev(() => Math.round(document.querySelector("#sheet .work-panel").getBoundingClientRect().width)), 520, "the launcher opens at 520 px (frame 01)");
-  assert.equal(await a.ev(() => getComputedStyle(document.querySelector("#sheet .launch-row .launch-hint")).display !== "none"), true, "Coming soon is visible");
+  assert.equal(await a.ev(() => getComputedStyle(document.querySelector("#sheet .launch-row .launch-hint")).display !== "none"), true, "launcher hints are visible");
   const tasks = await a.ev(() => [...document.querySelectorAll("#sheet .bg-task")].map((b) => b.querySelector(".bg-pill").textContent));
   assert.ok(tasks.length >= 1, "Background tasks lists the agents on #general");
   await a.shot("01-launcher.png");
@@ -430,7 +428,7 @@ try {
   assert.deepEqual(d.errors, []);
   await d.page.close();
 
-  console.log("PASS right panel in Chrome: Details tab content, launcher (P1 tools disabled, Side question = Ask a participant, Background tasks), open / reselect / close tabs, N more menu, 44 px strip and reopen, width 182 px to 60%, Maximize, narrow panel, Esc to opener, tabs and width persist, no job stopped. Screenshots: tests/visual/out/right-panel/");
+  console.log("PASS right panel in Chrome: Details tab content, launcher (Browser enabled, Side question = Ask a participant, Background tasks), open / reselect / close tabs, N more menu, 44 px strip and reopen, width 182 px to 60%, Maximize, narrow panel, Esc to opener, tabs and width persist, no job stopped. Screenshots: tests/visual/out/right-panel/");
 } finally {
   await browser.close();
   server.close();
