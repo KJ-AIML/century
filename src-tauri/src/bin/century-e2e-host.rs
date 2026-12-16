@@ -5,6 +5,8 @@
 //! It refuses to start without an explicit absolute `CENTURY_DB`, so it never opens the
 //! owner's real board.
 use century_app::headless::{AutostartTiming, CareTiming, Headless};
+#[path = "e2e/vault.rs"]
+mod vault;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -27,6 +29,7 @@ fn serve() -> Result<(), String> {
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .ok_or("Set CENTURY_DB to an absolute path of a throwaway board.")?;
+    vault::install();
     let changes = Arc::new(AtomicU64::new(0));
     let counter = changes.clone();
     let desktop = Arc::new(Headless::open(

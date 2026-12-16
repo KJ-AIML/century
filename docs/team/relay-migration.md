@@ -19,3 +19,14 @@ A Space keeps its local ID. The importer checks the enrolled authority, local in
 ## Recovery
 
 If verification fails, stop all writers and keep the current database, WAL, shared-memory file, workspace directories and vault entries together. Resolve the error and retry with an updated client. Restore a verified pre-upgrade snapshot offline only if no new work has been written. Preserve the upgraded database separately. Never combine profiles into a singleton or lower the schema version to bypass the client check.
+
+## Test the upgrade locally
+
+From the repository root with Node 22.13 or newer, rebuild the test host before running the fixtures.
+
+```sh
+cargo build --locked --manifest-path src-tauri/Cargo.toml --bin century-e2e-host
+node --test tests/e2e-real/relay-migration.test.mjs
+```
+
+The suite constructs disposable boards with v4 relay tables and checks the backup, matching room, missing configuration, changed origin and locked-vault recovery through desktop operations. The headless E2E host keeps credentials in memory for its process lifetime. Restarting it clears those credentials. Native keyring persistence needs a separate platform check.
