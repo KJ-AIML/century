@@ -4,6 +4,7 @@ pub mod attachments;
 pub mod checkpoint;
 pub mod context_care;
 mod controller;
+mod local_page;
 mod native_console;
 mod notify;
 mod relay_route;
@@ -42,10 +43,16 @@ struct Desktop {
 #[tauri::command]
 async fn dispatch(
     app: tauri::AppHandle,
+    webview: tauri::Webview,
     state: tauri::State<'_, Desktop>,
     op: String,
     payload: Value,
 ) -> Result<Value, String> {
+    if op == "desktop.openLocalPage" {
+        return tauri::async_runtime::spawn_blocking(move || local_page::open(webview, &payload))
+            .await
+            .map_err(|_| "browser-open-failed".to_owned())?;
+    }
     // W2 notifications: the OS notification and the dock / taskbar badge need the window.
     if op == "desktop.notify" {
         return notify::desktop::show(&app, &state.outbox, &payload);
@@ -69,6 +76,7 @@ async fn dispatch(
 /// headless E2E host (`headless::Headless`) share this, so tests exercise the real routing.
 fn route(team: &Arc<team::Team>, core: &Controller, op: &str, payload: Value) -> Result<Value, String> {
     match op {
+        "desktop.validateLocalPage" => return local_page::validate(&payload),
         "desktop.teamInvite" => return team.invite(&payload),
         "desktop.teamJoin" => return team.join(&payload),
         "desktop.teamJoinCode" => return team.join_code(&payload),
@@ -267,6 +275,9 @@ pub mod headless {
                 "Unknown space operation: desktop.spaceNope"
             );
             assert!(device.dispatch("nope.op", serde_json::json!({})).is_err());
+            let local = serde_json::json!({"url":"http://127.0.0.1:8080/","userClicked":true});
+            assert_eq!(device.dispatch("desktop.validateLocalPage", local.clone()).unwrap()["port"], 8080);
+            assert!(device.dispatch("desktop.openLocalPage", local).is_err());
             // Notifications are recorded, not shown, on a windowless device.
             let note = device
                 .dispatch("desktop.notify", serde_json::json!({"kind":"test","title":"Century"}))
