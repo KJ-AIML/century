@@ -616,7 +616,8 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
         if (code.endsWith("expired")) throw Error("Device invite expired.");
         return {spaceId:"sp1",name:"Century team",label:"Personal",inviter:"KJ’s MacBook",
           origin:"https://century-relay.kj-home.workers.dev",members:["Laptop","Studio"],agentCount:4,
-          channels:["general","design","engineering","board","issues"],expiresAt:Date.now()+82800000};
+          channels:["general","design","engineering","board","issues","share-resources"],
+          chatChannels:["general","design","engineering"],expiresAt:Date.now()+82800000};
       },
       'desktop.teamRelayInvite': p => { window.__inviteRelay = p.relayId; return {}; },
       'desktop.spaceDetail': (p) => (DETAIL_MODE === 'hang' ? new Promise(() => {}) : DETAIL_MODE === 'fail' ? Promise.reject('Relay unreachable (timed out after 10 s).') : p && p.spaceId === 'sp2' ? DETAIL2 : DETAIL),

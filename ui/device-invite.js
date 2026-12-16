@@ -2,7 +2,7 @@ import { esc, icon } from "./visuals.js";
 
 const language = s => (en, th) => s.settings?.language === "th" ? th : en;
 const relay = row => `<span class="di-relay">${icon("link",12)}${esc(row.label)}</span>
-  <code dir="ltr">${esc(row.origin.replace(/^https:\/\//,""))}</code>`;
+  <span class="di-origin" dir="ltr" title="${esc(row.origin)}">${esc(row.origin.replace(/^https:\/\//,""))}</span>`;
 
 // Leave codes in the transient dialog. Never persist them in a draft or view state.
 function modal(t, title) {
@@ -117,7 +117,7 @@ export function previewCard(t, data) {
       <p>${t("Added to Settings › Relays as “"+esc(data.label)+"” for this Space only.",
         "เพิ่มในตั้งค่า › รีเลย์ ชื่อ “"+esc(data.label)+"” สำหรับ Space นี้เท่านั้น")}</p>
       <h3>${t("Channels","ห้อง")}</h3>
-      <div class="di-channels">${data.channels.map(name=>`<span>${esc(name)}</span>`).join("")}</div>
+      <div class="di-channels">${data.channels.map(name=>`<span>${data.chatChannels?.includes(name)?"#":""}${esc(name)}</span>`).join("")}</div>
     </div><p>${t("Next, choose a workspace folder on this device and seat an agent.","ถัดไป เลือกโฟลเดอร์เวิร์กสเปซบนเครื่องนี้และเพิ่มเอเจนต์")}</p>`;
 }
 

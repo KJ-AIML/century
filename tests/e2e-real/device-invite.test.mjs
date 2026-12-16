@@ -49,6 +49,9 @@ test("desktop previews, revokes and joins a single Space without the relay secre
   assert.ok(check.members.includes("Laptop"));
   assert.ok(check.agentCount >= 1);
   assert.ok(check.channels.includes("general"));
+  assert.ok(check.chatChannels.includes("general"));
+  assert.ok(check.channels.includes("issues"));
+  assert.ok(!check.chatChannels.includes("issues"));
   assert.deepEqual(await b.invoke("relay.list"), []);
   const join = { code, origin:check.origin, spaceId:check.spaceId };
   await assert.rejects(b.invoke("desktop.spaceRedeemDeviceInvite", {...join,origin:"https://wrong.invalid"}));

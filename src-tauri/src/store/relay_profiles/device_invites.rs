@@ -164,11 +164,12 @@ impl Store {
             if res["spaceId"] != space {
                 return Err(INVALID.into());
             }
-            let names = |key: &str| {
+            let names = |key: &str, chat_only: bool| {
                 res[key]
                     .as_array()
                     .into_iter()
                     .flatten()
+                    .filter(|v| !chat_only || v["kind"] == "chat")
                     .filter_map(|v| v["name"].as_str())
                     .map(str::to_owned)
                     .collect::<Vec<_>>()
@@ -177,7 +178,8 @@ impl Store {
                 json!({"spaceId":space,"origin":home,"label":required(&res,"label",80)?,
                 "name":required(&res,"name",160)?,"inviter":required(&res,"inviter",160)?,"inviterVerified":false,
                 "expiresAt":res["expiresAt"].as_i64().ok_or(INVALID)?,
-                "channels":names("channels"),"members":names("members"),
+                "channels":names("channels",false),"chatChannels":names("channels",true),
+                "members":names("members",false),
                 "agentCount":res["agentCount"].as_u64().unwrap_or_default()}),
             );
         }
