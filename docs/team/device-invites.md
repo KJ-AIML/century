@@ -25,7 +25,7 @@ Removal invalidates the key and its room tokens on the next request, including a
 
 Removing a device cancels its unused codes and clears its membership in each room. Redemption also checks that the issuing guest is still active.
 
-Guests may chat, pin messages, edit or delete their own messages, use the board and issues, write files outside `rules/`, invite devices, create channels and change channel names and topics. Space settings, rules, channel order, archiving, deletion and member removal require full access. The relay derives guest identity from the grant for room enrollment, message ownership, presence and sync.
+Guests may chat, pin messages, edit or delete their own messages, use the board and issues, write ordinary shared files, invite devices, create channels and change channel names and topics. Changing `rules/` or `docs/SETUP.md` requires full access, as do Space settings, channel order, archiving, deletion and member removal. The relay derives guest identity from the grant for room enrollment, message ownership, presence and sync.
 
 SpaceHub stores token and key digests. A synchronous transaction checks expiry and revocation and records redemption. A device key lists one Space, rejects other Spaces and mixed sync requests, and cannot create or delete a Space. Any joined device may invite another device to that same Space. Deleting the Space removes its grants.
 

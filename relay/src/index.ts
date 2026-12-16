@@ -1036,7 +1036,6 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
     };
   }
 
-  /** Read-only member rows for the Space Members drawer. */
   async forgetDevice(id: string): Promise<void> {
     const removed = this.ctx.storage.transactionSync(() => {
       const rows = this.ctx.storage.sql.exec("DELETE FROM members WHERE device_id=?", id).rowsWritten;
@@ -1046,6 +1045,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
     if (removed) await this.notifyHub();
   }
 
+  /** Read-only member rows for the Space Members drawer. */
   async listMembers(): Promise<RoomMember[]> {
     return this.ctx.storage.sql
       .exec(
@@ -1373,8 +1373,14 @@ export default {
         const removal = /^devices\/([^/]+)$/.exec(rest);
         if (removal && request.method === "DELETE") {
           const res = await hub.removeDevice(spaceId, removal[1], guest?.id ?? null);
-          await Promise.all((res.removedFromRooms ?? []).map(roomId =>
-            env.CENTURY_ROOM.getByName(roomId).forgetDevice(removal[1])));
+          // The grant is already revoked. A stale roster must not turn removal into a failure.
+          await Promise.all((res.removedFromRooms ?? []).map(async roomId => {
+            try {
+              await env.CENTURY_ROOM.getByName(roomId).forgetDevice(removal[1]);
+            } catch {
+              console.warn("Device revoked but room membership cleanup failed.", roomId);
+            }
+          }));
           return rawJsonResponse(res.bodyJson, res.status);
         }
         if (rest === "device-invites" && request.method === "POST") {
@@ -1617,8 +1623,9 @@ export default {
 
         if (rest === "files" && ["PUT", "POST", "DELETE"].includes(request.method)) {
           const body = await readJsonBody(request);
-          if (guest && typeof body.relPath === "string" && body.relPath.trim().startsWith("rules/")) {
-            return jsonResponse({ error: "Full access required to change rules." }, 403);
+          const path = typeof body.relPath === "string" ? body.relPath.trim().toLowerCase() : "";
+          if (guest && (path.startsWith("rules/") || path === "docs/setup.md")) {
+            return jsonResponse({ error: "Full access required to change Space setup files." }, 403);
           }
           if (guest) body.updatedBy = guest.label;
           const raw = JSON.stringify(body);

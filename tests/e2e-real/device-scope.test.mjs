@@ -132,6 +132,7 @@ test("a device invite admits one device to just its Space", async t => {
   assert.equal((await call(key,channel,"PATCH",{topic:"Guest topic"})).status,200);
   for (const method of ["PUT","POST","DELETE"]) {
     assert.equal((await call(key,here+"/files",method,{relPath:" rules/notes.md ",content:"test"})).status,403);
+    assert.equal((await call(key,here+"/files",method,{relPath:"docs/SETUP.md",content:"test"})).status,403);
   }
   for (const relPath of ["docs/test.md","share-resources/test.md"]) {
     const saved = await call(key,here+"/files","PUT",{relPath,content:"test",updatedBy:"spoof"});
