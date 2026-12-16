@@ -1,0 +1,55 @@
+/* Browser 10a–10d. Panel and message buttons share the same external-open action. */
+#sheet .live-desk.conv .lp-panel {
+  flex:1 1 auto; min-height:0; overflow:auto; padding:16px;
+  color:var(--fg-muted); font:400 12px/18px var(--display);
+}
+#sheet .lp-heading { display:flex; align-items:baseline; gap:6px; margin:0 8px 10px; }
+#sheet .lp-heading strong { font-weight:600; color:var(--fg-default); }
+#sheet .lp-heading span { margin-left:auto; font-size:11.5px; text-align:right; }
+#sheet .lp-panel ul, #sheet .lp-empty {
+  margin:0; padding:0; list-style:none; background:var(--bg-surface);
+  border:1px solid var(--border-subtle); border-radius:8px;
+}
+#sheet .lp-empty { padding:12px; }
+#sheet .lp-row { padding:9px 12px; }
+#sheet .lp-row + .lp-row { border-top:1px solid var(--border-subtle); }
+#sheet .lp-line, #sheet .lp-controls, #sheet .lp-controls > div, #sheet .lp-chip,
+#sheet .lp-chip > span, #sheet .lp-stopped > div > div { display:flex; align-items:center; gap:8px; }
+#sheet .lp-line { min-height:35px; }
+#sheet .lp-line::before { content:""; width:6px; height:6px; flex:none; border-radius:50%; background:var(--ok-fg); align-self:flex-start; margin-top:6px; }
+#sheet .is-stopped .lp-line::before { background:var(--fg-muted); }
+#sheet .lp-info { min-width:0; flex:1; }
+#sheet .lp-info > div { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 8px; font-size:11.5px; }
+#sheet .lp-info small { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font:400 11.5px/17px var(--display); }
+#sheet .lp-info bdi, #sheet .lp-chip bdi { font:12px/18px var(--mono); overflow-wrap:anywhere; color:var(--fg-default); }
+#sheet .is-stopped .lp-info span, #sheet #lp-warning { color:var(--danger-fg); }
+#sheet .live-desk.conv .lp-button {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px; flex:none;
+  box-sizing:border-box; min-height:28px; border-radius:6px; padding:0 10px; color:var(--fg-default);
+  background:var(--bg-surface); border:1px solid var(--border-strong); font:400 12px var(--display); cursor:pointer;
+}
+#sheet .live-desk.conv .lp-button[data-local="terminal"] { background:transparent; border-color:transparent; }
+#sheet .live-desk.conv .lp-button:hover:enabled { background:var(--bg-raised); border-color:var(--fg-muted); }
+#sheet .live-desk.conv .lp-button:disabled { opacity:.45; cursor:not-allowed; }
+#sheet .lp-stopped, #sheet .lp-note, #sheet #lp-warning:not([hidden]) { display:flex; align-items:flex-start; gap:8px; margin-top:8px; }
+#sheet .lp-stopped { padding:9px 10px; background:var(--danger-bg); color:var(--danger-fg); border:1px solid var(--danger-border); border-radius:6px; }
+#sheet .lp-stopped > div > div { margin-top:6px; flex-wrap:wrap; }
+#sheet .lp-panel .glyph, #sheet .lp-chip .glyph { flex:none; }
+#sheet .lp-panel .lp-manual { margin:32px 8px 0; }
+#sheet .lp-manual label { font:400 12px/18px var(--display); color:inherit; }
+#sheet .lp-controls { margin-top:6px; }
+#sheet .lp-controls > div { min-width:0; flex:1; background:var(--bg-surface); border:1px solid var(--border-strong); padding:0 10px; border-radius:6px; }
+#sheet .lp-controls > div:focus-within { border-color:var(--accent); }
+#sheet .lp-controls > div:has(input[aria-invalid="true"]) { border-color:var(--danger-fg); }
+#sheet .lp-controls #local-address { flex:1; min-width:0; width:0; height:26px; min-height:0; background:transparent; outline:0; padding:0; border:0; box-shadow:none; font:12px var(--mono); color:var(--fg-default); }
+#sheet .lp-note { font-size:11.5px; margin-top:12px; }
+#sheet .lp-chip { margin-top:8px; flex-wrap:wrap; }
+#sheet .lp-chip > span { border:1px solid var(--border-subtle); background:var(--bg-surface); color:var(--fg-muted); min-width:0; border-radius:6px; padding:4px 8px; }
+#sheet .lp-chip small { background:var(--bg-raised); padding:0 6px; border-radius:4px; font:11px/18px var(--display); }
+@container work-panel (max-width: 430px) {
+  #sheet .lp-panel .lp-line { flex-wrap:wrap; }
+  #sheet .lp-info { flex-basis:calc(100% - 16px); }
+  #sheet .lp-line .lp-button { margin-left:14px; }
+  #sheet .lp-heading { flex-wrap:wrap; }
+  #sheet .lp-heading span { flex-basis:100%; text-align:left; }
+}

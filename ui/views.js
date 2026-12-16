@@ -1,3 +1,4 @@
+import { agentPages } from "./local-pages.js";
 import { activeRelay, relayBanner } from "./space-relay.js";
 import { collaborationBoard } from "./board.js";
 import { divider, modelLabel } from "./workbench.js";
@@ -1120,11 +1121,13 @@ export function threadRows(s, t) {
     // A plain-text option list ("A. … (1) … (2) …, reply with A3 B3"): quick-reply chips.
     const chips = !request && !fold && from ? chipsFor(s.thread, message) : null;
     const extra = (joined.get(message.id) || []).map(({r, provider}) => '<div class="rq-merged">'+requestCard(r, {provider})+'</div>').join("");
+    const pages = message.sessionId && !message.deleted && !request && !checkpoint && !fold
+      ? agentPages(body || "") : {text:body,html:""};
     const rendered = message.deleted ? {html: tombstone(s), me: false}
       : request ? {html: requestCard(request, {provider: from?.provider, extra}), me: false}
       : checkpoint ? {html: checkpointCard(s, checkpoint), me: false}
       : fold ? fold.render((text) => mentionize(linkifyMessageLinks(inlineMarkdown(text)), mentions))
-      : body ? mentionize(linkifyMessageLinks(inlineMarkdown(body)), mentions) : {html: "", me: false};
+      : pages.text ? mentionize(linkifyMessageLinks(inlineMarkdown(pages.text)), mentions) : {html: "", me: false};
     const divider = newDay ? `<div class="chat-day" role="separator" aria-label="${esc(dayLabel(message.createdAt))}"><span>${esc(dayLabel(message.createdAt))}</span></div>` : "";
     const turnHtml = pickChip(s, t, message) + ownerLine(s, t, message) + hopNotice(message);
     return divider + fresh + heldWrap(`<article class="message chat-message${continued ? " is-continued" : ""}${from || message.sessionId ? "" : " is-human"}" data-kind="${esc(message.kind)}"${rendered.me && from ? ' data-mentions-me="true"' : ""}${waiting ? ' data-waiting="true"' : ""} data-message="${esc(message.id)}" tabindex="-1">
@@ -1132,7 +1135,7 @@ export function threadRows(s, t) {
       <div class="chat-main">
         ${quote}<div class="message-meta chat-head"${continued ? " hidden" : ""}><strong>${esc(message.author)}</strong>${from ? `<span class="chat-app">${esc(from.provider)}</span>` : message.sessionId ? '<span class="chat-app is-deleted" title="This session was deleted">' + esc(L("Deleted")) + '</span>' : ""}${from?.roomPeer ? `<span class="chat-device" title="${esc(roomDeviceLabel(from.roomPeer))}">${esc(from.roomPeer.device)}</span>` : ""}
           <time title="${esc(stamp)}">${esc(time(message.createdAt))}</time>${plain || (message.kind === "question" && !asksQuestion(message)) ? "" : outcomeBadge(message.kind)}${directed ? `<span class="to-name">${icon("arrow",12)}${esc(audience)}</span>` : ""}</div>
-        ${pinnedLine(s, message)}${rendered.html}${chips ? chipsHtml(message, chips, from?.name || message.author) : ""}${attachmentsHtml(message, t.id)}${request ? "" : locatedFilesHtml(message, t.id)}${editedMark(s, message)}${message.deleted || request ? "" : fileChips(message, body)}${handoffRecord(message)}${message.id === lastOwnerPost ? deliveryLine(s, t, message) : ""}${turnHtml}
+        ${pinnedLine(s, message)}${rendered.html}${pages.html}${chips ? chipsHtml(message, chips, from?.name || message.author) : ""}${attachmentsHtml(message, t.id)}${request ? "" : locatedFilesHtml(message, t.id)}${editedMark(s, message)}${message.deleted || request ? "" : fileChips(message, body)}${handoffRecord(message)}${message.id === lastOwnerPost ? deliveryLine(s, t, message) : ""}${turnHtml}
         ${actions ? `<div class="thread-actions">${actions}</div>` : ""}
       </div>
       <div class="chat-tools" role="toolbar" aria-label="Message actions">${!revoked && message.id && !message.deleted ? btn("", "quote-message", {

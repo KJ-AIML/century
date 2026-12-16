@@ -59,7 +59,7 @@ const DICT = {
   "Review changes": "ตรวจการเปลี่ยนแปลง", "Open file": "เปิดไฟล์", "Browser": "เบราว์เซอร์", "Side question": "ถามแยก",
   "This card's branch vs main": "branch ของการ์ดนี้เทียบกับ main", "This channel's branch vs main": "branch ของห้องนี้เทียบกับ main",
   "Files in this folder": "ไฟล์ในโฟลเดอร์นี้", "This card's folder": "โฟลเดอร์ของการ์ดนี้", "This channel's folder": "โฟลเดอร์ของห้องนี้",
-  "localhost only": "เฉพาะ localhost", "Coming soon": "เร็ว ๆ นี้", "Not posted to": "ไม่โพสต์ลง", "this card": "การ์ดนี้",
+  "Opens in your browser": "เปิดในเบราว์เซอร์ของคุณ", "Coming soon": "เร็ว ๆ นี้", "Not posted to": "ไม่โพสต์ลง", "this card": "การ์ดนี้",
   "Add an agent first": "เพิ่มเอเจนต์ก่อน", "Search files or enter a local URL": "ค้นหาไฟล์หรือใส่ URL ในเครื่อง",
   "Search tools and background tasks": "ค้นหาเครื่องมือและงานเบื้องหลัง", "No matching tools.": "ไม่มีเครื่องมือที่ตรงกัน",
   "Background tasks": "งานเบื้องหลัง", "All agents on": "เอเจนต์ทั้งหมดใน", "Nothing running.": "ไม่มีงานที่กำลังทำ", "No agents yet.": "ยังไม่มีเอเจนต์",
