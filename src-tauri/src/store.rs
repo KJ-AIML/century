@@ -12,6 +12,7 @@ mod agent_autostart;
 mod agent_profiles;
 mod relay_profiles;
 mod relay_routes;
+mod relay_stats;
 pub mod attachments;
 mod board_order;
 mod card_tools;

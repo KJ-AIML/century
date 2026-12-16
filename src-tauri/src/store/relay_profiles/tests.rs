@@ -39,12 +39,10 @@ impl Vault for Fake {
 }
 
 fn fixture() -> Store {
-    let db = Connection::open_in_memory().unwrap();
-    initialize(&db).unwrap();
-    initialize(&db).unwrap();
-    Store {
-        db: Arc::new(Mutex::new(db)),
-    }
+    // Listing profiles now also reads Space bindings and the local team outbox.
+    let store = Store::open(Path::new(":memory:")).unwrap();
+    initialize(&store.db.lock().unwrap()).unwrap();
+    store
 }
 fn ok(_: &str, key: &str) -> Result<Value> {
     if key == "invalid" {

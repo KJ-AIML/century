@@ -571,6 +571,17 @@ fn a_paused_relay_keeps_its_work_queued_while_the_others_sync() {
         .team("team-outbox", &json!({"taskId": b.channel, "sessionId": b.agent}))
         .unwrap();
     assert!(outbox.to_string().contains("queued bravomark"));
+    let profile = |id: &str| {
+        let rows = f.team.store().relay_profile("relay.list", &json!({})).unwrap();
+        rows.as_array().unwrap().iter().find(|row| row["id"] == id).unwrap().clone()
+    };
+    assert!(profile(ALPHA)["lastSync"].is_number());
+    assert!(profile(BRAVO)["lastSync"].is_null());
+    // Onboarding can queue a pinned brief as well as the explicit post.
+    let queued = outbox.as_array().unwrap().len();
+    assert_eq!(profile(BRAVO)["waiting"], queued);
+    let sync = crate::spaces::dispatch_space(&f.team, "desktop.spaceSyncState", &json!({})).unwrap();
+    assert_eq!(sync["relays"][BRAVO]["waiting"], queued);
     let err = crate::spaces::dispatch_space(&f.team, "desktop.spaceDetail", &json!({"spaceId": b.space})).unwrap_err();
     assert!(err.contains("paused"), "{err}");
     let link = json!({"taskId": b.channel, "sessionId": b.agent});
@@ -589,6 +600,9 @@ fn a_paused_relay_keeps_its_work_queued_while_the_others_sync() {
     crate::space_sync::test_turn(&f.team);
     let bravo_text = Value::Array(f.mock.records("https://relay-bravo.test").into_iter().map(|(_, v)| v).collect()).to_string();
     assert!(bravo_text.contains("queued bravomark"));
+    assert!(profile(BRAVO)["lastSync"].is_number());
+    // The mock returns no acknowledgements. Reconnecting alone can't clear posts.
+    assert_eq!(profile(BRAVO)["waiting"], queued);
     f.mock.assert_isolated();
 }
 

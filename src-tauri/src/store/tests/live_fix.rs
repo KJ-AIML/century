@@ -32,6 +32,66 @@ fn card(store: &Store, ws: &Value, title: &str) -> String {
     field(&store.apply("task.create", json!({"workspaceId": ws["id"], "title": title})).unwrap(), "id").to_owned()
 }
 
+#[test]
+fn relay_counters_follow_the_outbox_and_profile_generation() {
+    let (dir, store) = fresh();
+    let ws = workspace(&store, dir.path(), "Counters");
+    let a = managed(&store, &ws, "Agent A");
+    let b = managed(&store, &ws, "Agent B");
+    let general = card(&store, &ws, "#general");
+    let group = card(&store, &ws, "Team");
+    let legacy = card(&store, &ws, "Legacy");
+    for id in ["home", "work"] {
+        store.test_execute(
+            "INSERT INTO relay_profiles(id,label,canonical_origin,secret_ref,state,generation,created_at)
+             VALUES(?1,?1,'https://'||?1||'.example',?1,'connected',2,0)",
+            &[id],
+        );
+    }
+    store.team("space-bind-save", &json!({
+        "spaceId":"mib","slug":"mib","name":"MIB","workspaceId":ws["id"],
+        "localWsPath":"/w","relayId":"home","remoteSpaceId":"remote"
+    })).unwrap();
+    bind(&store, "general", &general, "room-general");
+    store.relay_route("route-bind-room", &json!({"taskId":group,"relayId":"work"})).unwrap();
+    for task in [&general, &group, &legacy] {
+        link(&store, task, field(&a, "id"), "shared", &invite(dir.path(), "a.json"));
+    }
+    link(&store, &general, field(&b, "id"), "shared", &invite(dir.path(), "b.json"));
+    let list = || store.relay_profile("relay.list", &json!({})).unwrap();
+    let post = |task: &str| {
+        store.apply("message.post", json!({"taskId": task, "author":"You", "body":"hello"})).unwrap();
+    };
+    store.record_relay_sync("home", 1).unwrap();
+    assert!(list()[0]["lastSync"].is_null());
+    store.record_relay_sync("home", 2).unwrap();
+    let last = list()[0]["lastSync"].as_i64().unwrap();
+    assert!(last > 0 && list()[1]["lastSync"].is_null());
+    store.test_execute("UPDATE relay_profiles SET state='disconnected',last_sync=123 WHERE id='home'", &[]);
+    store.record_relay_sync("home", 2).unwrap();
+    for _ in 0..8 { post(&general); }
+    post(&group);
+    post(&legacy);
+    let rows = list();
+    assert_eq!(rows[0]["lastSync"], 123);
+    assert_eq!(rows[0]["waiting"], 8);
+    assert_eq!(rows[1]["waiting"], 1);
+    let mut state = json!({"relays":{"home":{"paused":true},"work":{"unreachable":false}}});
+    store.offline_counts(&mut state).unwrap();
+    assert_eq!(state["relays"]["home"]["waiting"], 8);
+    assert!(state["relays"]["work"]["waiting"].is_null());
+    store.test_execute(
+        "INSERT INTO team_seen(task_id,message_id) SELECT task_id,id FROM messages WHERE task_id=?1 LIMIT 1",
+        &[&general],
+    );
+    store.test_execute("INSERT INTO team_revocations VALUES(?1,?2)", &[&group,field(&a,"id")]);
+    state["relays"]["work"]["unreachable"] = json!(true);
+    store.offline_counts(&mut state).unwrap();
+    assert_eq!(state["relays"]["home"]["waiting"], 7);
+    assert_eq!(state["relays"]["work"]["waiting"], 0);
+    assert_eq!(list()[0]["waiting"], 7);
+}
+
 fn listed(store: &Store, id: &str) -> bool {
     store.apply("snapshot", json!({})).unwrap()["sessions"]
         .as_array()
