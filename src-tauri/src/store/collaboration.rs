@@ -89,7 +89,7 @@ pub(super) fn audience(db: &Connection, message: &Value) -> Result<Audience> {
             .filter_map(|v| v.as_str().map(str::to_owned)).collect();
         return Ok(if to.is_empty() { Audience::Nobody } else { Audience::Only(to) });
     }
-    if field(message, "kind") == "reply" {
+    if message["quoteOf"].is_string() || field(message, "kind") == "reply" {
         return Ok(Audience::Nobody);
     }
     let roster = roster(db, field(message, "taskId"))?;
@@ -221,7 +221,7 @@ pub(super) fn inbox(db: &Connection, p: &Value) -> Result<Value> {
 pub(super) fn claim(db: &Connection) -> Result<Value> {
     let base="SELECT d.message_id AS messageId,d.session_id AS sessionId,d.run_id AS runId,
         m.task_id AS taskId,t.title,t.goal,m.author,m.session_id AS authorSessionId,m.kind,m.body,
-        m.reply_to AS replyTo,q.body AS questionBody
+        m.reply_to AS replyTo,m.quote_of AS quoteOf,q.body AS questionBody
         FROM board_deliveries d JOIN messages m ON m.id=d.message_id JOIN tasks t ON t.id=m.task_id
         JOIN sessions s ON s.id=d.session_id AND s.run_id=d.run_id LEFT JOIN messages q ON q.id=m.reply_to";
     let mut rows=query(db,base,"WHERE d.state='queued' AND d.next_attempt<=?1 AND s.mode='managed'

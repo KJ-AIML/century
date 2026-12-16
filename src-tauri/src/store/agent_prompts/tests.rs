@@ -59,6 +59,20 @@ fn a_request_posts_its_card_where_the_owner_talked_to_the_agent() {
 }
 
 #[test]
+fn quoted_approval_is_still_pending_and_paged_preview_is_scoped() {
+    let (_dir, store, task, loki) = setup();
+    let approval = open(&store, &loki, "claude", "");
+    let comment = store.apply("message.post", json!({"taskId":task["id"],"quoteOf":approval["messageId"],
+        "body":"Yes, that is the command I meant."})).unwrap();
+    assert_eq!(store.apply("prompt.poll", json!({"id":approval["id"]})).unwrap()["status"], "pending");
+    let page = store.apply("task.thread", json!({"taskId":task["id"],"limit":1})).unwrap();
+    assert_eq!(page[0]["id"], comment["id"]);
+    assert_eq!(page[0]["quotePreview"]["id"], approval["messageId"]);
+    assert!(!page[0]["quotePreview"]["body"].as_str().unwrap().contains("century-request:"));
+    assert_eq!(store.apply("snapshot",json!({})).unwrap()["prompts"][0]["id"],approval["id"]);
+}
+
+#[test]
 fn the_first_answer_wins_and_the_outcome_is_posted() {
     let (_dir, store, task, loki) = setup();
     let p = open(&store, &loki, "claude", "");

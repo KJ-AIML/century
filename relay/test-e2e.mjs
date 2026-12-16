@@ -3,6 +3,7 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { rm } from "node:fs/promises";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
@@ -40,7 +41,7 @@ function board(db, args, input, session) {
   );
 }
 
-async function waitForHealth(port, timeoutMs = 20_000) {
+async function waitForHealth(port, timeoutMs = process.platform === "win32" ? 90_000 : 20_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
@@ -89,14 +90,14 @@ async function main() {
   const wranglerBin = join(
     __dirname,
     "node_modules",
-    ".bin",
-    process.platform === "win32" ? "wrangler.cmd" : "wrangler",
+    "wrangler", "bin", "wrangler.js",
   );
 
   // Start real Cloudflare Workers + SQLite Durable Objects locally via wrangler dev.
   const wrangler = spawn(
-    wranglerBin,
+    process.execPath,
     [
+      wranglerBin,
       "dev",
       "--local",
       "--ip",
@@ -978,6 +979,18 @@ async function main() {
       op: "sync", deviceId: macPeer.identity.deviceId, device: "MacBook-Pro", localSessionId: mac.sessionId,
       name: "Jackal", provider: "Codex", after: 0, posts: [{ id: postId, kind: "note", body: "Deploy at 5pm" }],
     });
+    const syncComment = (post) => bridge.exchange(channelInvite(joinTok.token), {
+      op: "sync", deviceId: macPeer.identity.deviceId, device: "MacBook-Pro", localSessionId: mac.sessionId,
+      name: "Jackal", provider: "Codex", after: 0, posts: [post],
+    });
+    const comment = { id: randomUUID(), kind: "note", body: "Just a comment", quoteOf: postId };
+    const comments = await syncComment(comment);
+    assert.equal(comments.quoteOf, 1);
+    assert.equal(comments.messages.find(m => m.id === comment.id).quoteOf, postId);
+    assert.equal((await syncComment(comment)).messages.filter(m => m.id === comment.id).length, 1);
+    await assert.rejects(syncComment({ ...comment, quoteOf: randomUUID() }), /Conflicting/);
+    await assert.rejects(syncComment({ ...comment, id: randomUUID(), quoteOf: randomUUID() }), /unavailable/);
+    await assert.rejects(syncComment({ ...comment, id: randomUUID(), replyTo: postId }), /Invalid quoted/);
     const msgPath = `${chPath(backendId)}/messages/${postId}`;
     await assert.rejects(
       api("PATCH", msgPath, { deviceId: winPeer.identity.deviceId, body: "hijack" }),
@@ -1204,7 +1217,8 @@ async function main() {
       await once(wrangler, "exit").catch(() => {});
     }
     rmSync(devVarsPath, { force: true });
-    rmSync(work, { recursive: true, force: true });
+    // Async removal retries the individual Windows SQLite file and identifies it on failure.
+    await rm(work, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
   }
 }
 

@@ -2035,11 +2035,13 @@ async function act(button) {
       await openTaskTerminal({taskId:"ws:"+project.id,title:project.name+" · Terminal",workspaceName:project.name,invoke,onError:showError});
     return;
   }
-  if (action === "reply-question") {
+  if (action === "reply-question" || action === "quote-message") {
     const parent = state.threadFor === state.taskId &&
-      state.thread.find(message => message.id === id && message.kind === "question");
+      state.thread.find(message => message.id === id && !message.deleted && (action === "quote-message" || message.kind === "question"));
     if (parent) {
-      state.replyTargets.set(state.taskId, parent);
+      const quoting = action === "quote-message";
+      state.replyTargets.set(state.taskId, {id, quoting, request: button.dataset.request === "yes"});
+      chatImages.selectDraft(state.taskId, draftKey(state.taskId, id, quoting));
       paint();
       $("message")?.focus();
     }
@@ -2047,6 +2049,7 @@ async function act(button) {
   }
   if (action === "cancel-reply") {
     state.replyTargets.delete(id);
+    chatImages.selectDraft(id);
     paint();
     $("message")?.focus();
     return;
@@ -2061,7 +2064,15 @@ async function act(button) {
   }
   if (action === "jump-question") {
     if(state.deskMode==="workbench"){state.deskMode="conversation";saveView();paint();}
+    if (!state.thread.some(m => m.id === id)) {
+      pendingThreadPost = id;
+      await loadDetails();
+      if (pendingThreadPost === id) pendingThreadPost = "";
+    }
     const message = $("thread")?.querySelector('[data-message="'+CSS.escape(id)+'"]');
+    if (!message) return announce(tr("Message unavailable", "ไม่พบข้อความ"));
+    message.classList.add("is-jump-target");
+    setTimeout(() => message.classList.remove("is-jump-target"), 2400);
     message?.scrollIntoView({block:"center"});
     message?.focus({preventScroll:true});
     return;
@@ -2904,7 +2915,7 @@ document.addEventListener("submit", (e) => {
   );
   // A reply and the main composer can both be submitted while the thread is refreshing.
   const submissionKey = mode === "message"
-    ? draftKey(form.dataset.task, form.dataset.reply)
+    ? draftKey(form.dataset.task, form.dataset.reply, form.dataset.quote === "yes")
     : mode + "-" + (form.dataset.id || form.dataset.task || form.dataset.run || "");
   locked(
     submissionKey,
@@ -3377,7 +3388,8 @@ document.addEventListener("submit", (e) => {
       if (mode === "message") {
         const taskId = form.dataset.task, replyTo = form.dataset.reply;
         const files = chatImages.forPost(taskId);
-        const p = messageSubmission(fields, taskId, replyTo, files);
+        const quoting = form.dataset.quote === "yes";
+        const p = messageSubmission(fields, taskId, quoting ? "" : replyTo, files, quoting ? replyTo : "");
         if(!replyTo && data.delivery==="direct"){
           if(files.length)throw new Error(tr("Files go out as a board post. Set Delivery to Board post.", "ไฟล์ส่งเป็นโพสต์บนบอร์ด เปลี่ยนการส่งเป็น โพสต์บนบอร์ด"));
           const chosen=state.composeTargets.get(taskId),person=state.data.sessions.find(v=>v.id===chosen?.id);
@@ -3397,14 +3409,15 @@ document.addEventListener("submit", (e) => {
           if (cards.length) p.agentCards = cards;
         }
         await invoke("message.post", p);
-        if (files.length) chatImages.posted(taskId);
-        const key = draftKey(taskId, replyTo);
+        if (files.length) chatImages.posted(taskId, replyTo ? submissionKey : taskId);
+        const key = submissionKey;
         clearSubmitted(key, p.body);
-        if (state.mentionAddressed?.delete(taskId)) {
+        if (!replyTo && state.mentionAddressed?.delete(taskId)) {
           drafts.delete("to-" + taskId);
           if (form.elements.recipientId) form.elements.recipientId.value = "";
         }
-        if (replyTo && !drafts.has(key) && state.replyTargets.get(taskId)?.id === replyTo) {
+        if (replyTo && !drafts.has(key) && state.replyTargets.get(taskId)?.id === replyTo && !!state.replyTargets.get(taskId)?.quoting === quoting) {
+          chatImages.selectDraft(taskId);
           state.replyTargets.delete(taskId);
           paint();
         }
@@ -3623,7 +3636,7 @@ installProjectAdmin({
       const own = [...el.querySelectorAll(".chat-tools [data-act], .thread-actions [data-act]")].filter((b) => !b.disabled && !b.closest(".mention") && b.dataset.act !== "session" && (b.getAttribute("aria-label") || b.title || b.textContent.trim()));
       const seen = new Set();
       const items = own.filter((b) => { const k = b.dataset.act + ":" + (b.dataset.id || ""); if (seen.has(k)) return false; seen.add(k); return true; })
-        .map((b) => ({ label: (b.getAttribute("aria-label") || b.title || b.textContent).trim().replace(/\s+/g, " ").slice(0, 48), proxy: b, glyph: b.dataset.act === "reply-question" ? "corner" : b.dataset.act?.startsWith("chan-msg-") ? ({ "chan-msg-link": "link", "chan-msg-pin": "pin", "chan-msg-move": "arrow", "chan-msg-edit": "pencil", "chan-msg-delete": "trash" })[b.dataset.act] : "open" }));
+        .map((b) => ({ label: (b.getAttribute("aria-label") || b.title || b.textContent).trim().replace(/\s+/g, " ").slice(0, 48), proxy: b, glyph: ["reply-question","quote-message"].includes(b.dataset.act) ? "corner" : b.dataset.act?.startsWith("chan-msg-") ? ({ "chan-msg-link": "link", "chan-msg-pin": "pin", "chan-msg-move": "arrow", "chan-msg-edit": "pencil", "chan-msg-delete": "trash" })[b.dataset.act] : "open" }));
       const body = (state.thread || []).find((m) => m.id === el.dataset.message)?.body || "";
       if (body) items.push({ label: T("Copy text", "คัดลอกข้อความ"), act: "pm-copy-text", id: el.dataset.message, glyph: "copy" });
       return items.length ? { head: el.querySelector(".chat-head strong")?.textContent?.trim() || T("Message", "ข้อความ"), items } : null;
@@ -3760,6 +3773,11 @@ document.addEventListener("keydown", (e) => {
       e.preventDefault();
       f.requestSubmit(b);
     }
+    return;
+  }
+  if (e.key === "Escape" && e.target?.id === "message" && state.replyTargets.has(state.taskId) && !e.defaultPrevented) {
+    e.preventDefault();
+    e.target.form?.querySelector('[data-act="cancel-reply"]')?.click();
     return;
   }
   if (e.key === "Escape") closeRail();

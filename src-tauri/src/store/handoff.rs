@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) const THREAD_MESSAGES: &str = "SELECT m.id,m.seq,m.reply_to AS replyTo,m.task_id AS taskId,m.author,m.session_id AS sessionId,
+pub(super) const THREAD_MESSAGES: &str = "SELECT m.id,m.seq,m.reply_to AS replyTo,m.quote_of AS quoteOf,m.task_id AS taskId,m.author,m.session_id AS sessionId,
     m.recipient_id AS recipientId,m.kind,m.body,m.created_at AS createdAt,
     coalesce(m.attachments,'[]') AS attachments,h.id AS handoffId,
     h.delivery AS handoffDelivery,h.context AS handoffContext,

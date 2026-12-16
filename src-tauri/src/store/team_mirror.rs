@@ -154,6 +154,8 @@ pub(super) fn outbox(db: &Connection, task: &str, session: &str) -> Result<Value
              AND NOT EXISTS(SELECT 1 FROM team_revocations r WHERE r.task_id=l.task_id AND r.session_id=l.session_id)
              ORDER BY l.last_error IS NOT NULL,l.start_seq,l.session_id LIMIT 1)))
          AND NOT EXISTS(SELECT 1 FROM team_seen WHERE task_id=?1 AND message_id=m.id)
+         AND (m.quote_of IS NULL OR (EXISTS(SELECT 1 FROM team_seen WHERE task_id=?1 AND message_id=m.quote_of)
+             AND EXISTS(SELECT 1 FROM quote_support WHERE task_id=?1 AND session_id=?2)))
          AND (m.reply_to IS NULL OR EXISTS(SELECT 1 FROM team_seen WHERE task_id=?1 AND message_id=m.reply_to))
          AND (m.recipient_id IS NULL OR EXISTS(SELECT 1 FROM task_participants p WHERE p.task_id=?1
              AND p.session_id=m.recipient_id AND (p.session_id IN (SELECT id FROM team_proxies)
@@ -194,6 +196,10 @@ pub(super) fn import(db: &Connection, request: &Value) -> Result<Value> {
         return Err("The host removed this team member.".into());
     }
     sync_roster(db, task, &host_task, &workspace, members)?;
+    db.execute("DELETE FROM quote_support WHERE task_id=?1 AND session_id=?2", params![task,session])?;
+    if page["quoteOf"] == 1 {
+        db.execute("INSERT INTO quote_support VALUES(?1,?2)", params![task,session])?;
+    }
     for ack in page["acked"]
         .as_array()
         .ok_or("Missing acknowledgement list.")?
@@ -232,7 +238,7 @@ pub(super) fn import(db: &Connection, request: &Value) -> Result<Value> {
         {
             let existing = by_id(db, MESSAGES, id)?;
             if existing["taskId"] != task
-                || ["sessionId", "recipientId", "kind", "body", "replyTo"]
+                || ["sessionId", "recipientId", "kind", "body", "replyTo", "quoteOf"]
                     .iter()
                     .any(|k| existing[*k] != remote[*k])
             {
@@ -242,7 +248,9 @@ pub(super) fn import(db: &Connection, request: &Value) -> Result<Value> {
         } else {
             let saved = import_message(db, task, &host_task, &workspace, remote, id)?;
             // A person's answer from another device to one of this device's agent requests.
-            super::agent_prompts::on_imported(db, &saved)?;
+            if saved["quoteOf"].is_null() {
+                super::agent_prompts::on_imported(db, &saved)?;
+            }
             super::settle_questions(db, &saved)?;
             saved
         };
@@ -476,7 +484,7 @@ fn import_message(
     // Files on the post (relay room files, downloaded on demand).
     let files = super::attachments::import_remote(db, task, host, &row["attachments"])?;
     let mut payload = json!({"taskId":task,"sessionId":sender,"recipientId":to,"kind":row["kind"],
-        "body":row["body"],"replyTo":row["replyTo"],"author":clipped(author,130)});
+        "body":row["body"],"replyTo":row["replyTo"],"quoteOf":row["quoteOf"],"author":clipped(author,130)});
     if !files.is_empty() {
         payload["attachments"] = json!(files);
     }

@@ -1,6 +1,7 @@
 // R4 conversation: one view for task cards and joined Space #channels (views.js drawer / threadRows).
 import assert from "node:assert/strict";
-import { drawer, threadRows } from "../ui/views.js";
+import { messageSubmission } from "../ui/forms.js";
+import { drawer, threadRows, draftKey } from "../ui/views.js";
 
 const now = Date.now();
 const sessions = [
@@ -21,6 +22,26 @@ const base = (extra = {}) => ({
   },
   ...extra,
 });
+
+{
+  const source = {taskId:"t",id:"src",kind:"result",author:"Jackal",body:"ตรวจสอบ <ok>",createdAt:now};
+  const note = {...source,id:"note",kind:"note",quoteOf:"src",body:"Comment"};
+  const quoted = threadRows(base({thread:[source,note]}),card);
+  assert.match(quoted, /data-act="quote-message"/);
+  assert.match(quoted, /data-act="jump-question" data-id="src"/);
+  assert.match(quoted, /<small>ตรวจสอบ &lt;ok&gt;<\/small>/);
+  assert.match(threadRows(base({thread:[{...source,deleted:true},note]}),card), /Message unavailable/);
+  assert.match(threadRows(base({thread:[note]}),card), /Try again/);
+  assert.match(threadRows(base({thread:[{...note,quotePreview:source}]}),card), /jump-question/);
+  assert.doesNotMatch(threadRows(base({thread:[{...note,quotePreview:{...source,taskId:"other"}}]}),card), /reply-quote|ตรวจสอบ/);
+  const composer = drawer(base({thread:[source],replyTargets:new Map([["t",{id:"src",quoting:true,request:true}]])}),card);
+  assert.match(composer,/Comment only/);
+  assert.match(composer,/data-quote="yes"/);
+  assert.notEqual(draftKey("t","src",true),draftKey("t","src"));
+  const fields = new Map([["body","@Jackal"],["kind","question"],["recipientId","other"]]);
+  assert.deepEqual(messageSubmission(fields,"t","",[],"src"),{taskId:"t",body:"@Jackal",kind:"note",quoteOf:"src"});
+  assert.throws(()=>messageSubmission(fields,"t","src",[],"src"));
+}
 
 // Local card: header with stage ring + chip, escaped title and goal as topic, roster strip, Files tab, footer hint.
 let html = drawer(base(), card);

@@ -69,18 +69,20 @@ const baseName = (path) => String(path || "").split(/[\\/]/).pop() || String(pat
 
 // ---------------------------------------------------------------- pending files (composer)
 
-const pending = new Map(); // taskId -> [{ lid, name, mime, size, status, error, att, thumb, path }]
+const activeDraft = new Map();
+const uploadKey = taskId => activeDraft.get(String(taskId)) || String(taskId);
+const pending = new Map(); // composer draft key -> [{ lid, name, mime, size, status, error, att, thumb, path }]
 let seq = 0;
 
-export const pendingItems = (taskId) => pending.get(String(taskId)) || [];
+export const pendingItems = (taskId) => pending.get(uploadKey(taskId)) || [];
 export const readyAttachments = (taskId) => pendingItems(taskId).filter((i) => i.status === "ready" && i.att).map((i) => i.att);
 export const isUploading = (taskId) => pendingItems(taskId).some((i) => i.status === "uploading");
-export function clearPending(taskId) { pending.delete(String(taskId)); }
+export function clearPending(taskId) { pending.delete(uploadKey(taskId)); }
 export function removePending(taskId, lid) {
   const list = pendingItems(taskId), at = list.findIndex((i) => i.lid === lid);
   if (at < 0) return null;
   const [gone] = list.splice(at, 1);
-  if (!list.length) pending.delete(String(taskId));
+  if (!list.length) pending.delete(uploadKey(taskId));
   return gone;
 }
 
@@ -100,7 +102,7 @@ export function readDataUrl(file) {
  * `onChange` runs after every state change so the tray repaints.
  */
 export async function addFiles(taskId, files, { invoke, read = readDataUrl, load = null, onChange = () => {} } = {}) {
-  const key = String(taskId);
+  const key = uploadKey(taskId);
   const list = pending.get(key) || [];
   pending.set(key, list);
   const room = Math.max(0, MAX_FILES - list.filter((i) => i.status !== "error").length);
@@ -119,16 +121,16 @@ export async function addFiles(taskId, files, { invoke, read = readDataUrl, load
     try {
       if (item.size > MAX_BYTES) throw new Error(T("Larger than 25 MB. Share a link instead.", "ใหญ่เกิน 25 MB แชร์เป็นลิงก์แทน"));
       let payload;
-      if (item.path) payload = { taskId: key, path: item.path, name: item.name, ...(item.mime ? { mime: item.mime } : {}) };
+      if (item.path) payload = { taskId: String(taskId), path: item.path, name: item.name, ...(item.mime ? { mime: item.mime } : {}) };
       else {
         const url = await read(file);
         if (/^image\//i.test(item.mime)) item.thumb = url;
-        payload = { taskId: key, dataBase64: url.slice(url.indexOf(",") + 1), name: item.name, ...(item.mime ? { mime: item.mime } : {}) };
+        payload = { taskId: String(taskId), dataBase64: url.slice(url.indexOf(",") + 1), name: item.name, ...(item.mime ? { mime: item.mime } : {}) };
       }
       const att = await invoke("attachment.add", payload);
       if (!att || !att.id) throw new Error(T("The file was not saved. Try again.", "ยังไม่ได้บันทึกไฟล์ ลองอีกครั้ง"));
       Object.assign(item, { att, status: "ready", name: att.name || item.name, mime: att.mime || item.mime, size: Number(att.size) || item.size });
-      if (isImage(att) && !item.thumb && load) item.thumb = await load(key, att.id).catch(() => "");
+      if (isImage(att) && !item.thumb && load) item.thumb = await load(String(taskId), att.id).catch(() => "");
     } catch (e) {
       item.status = "error";
       item.error = errorText(e);
@@ -571,7 +573,12 @@ export function installChatImages({ state, invoke, announce = () => {}, showErro
       if (isUploading(taskId)) throw new Error(T("Wait for the files to finish uploading.", "รอให้อัปโหลดไฟล์เสร็จก่อน"));
       return readyAttachments(taskId);
     },
-    posted(taskId) { clearPending(taskId); repaintTrays(); },
+    selectDraft(taskId, key) {
+      if (key) activeDraft.set(String(taskId), key);
+      else activeDraft.delete(String(taskId));
+      repaintTrays();
+    },
+    posted(taskId, key = uploadKey(taskId)) { pending.delete(key); repaintTrays(); },
     attach,
   };
 }

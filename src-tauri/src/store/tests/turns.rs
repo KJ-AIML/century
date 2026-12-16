@@ -3,6 +3,36 @@
 use super::*;
 use crate::store::turns::{pick, score, thread_states, Card, Pick, Post, LEASE_MS};
 
+#[test]
+fn quoted_comments_keep_asks_open_and_follow_the_owner() {
+    let r = room();
+    let root = r.say("@Loki review");
+    let spec = json!({"questions":[{"question":"Choose","header":"Language","options":["Thai","English"]}]});
+    let ask = r.store.apply("prompt.open", json!({"sessionId":r.loki,"source":"ask","spec":spec,
+        "taskId":r.task,"replyTo":root["id"]})).unwrap();
+    let post = json!({"taskId":r.task,"quoteOf":ask["messageId"],"body":"@Wings please wait"});
+    assert!(r.store.apply("message.post", post.clone()).is_err());
+    r.store.test_execute("INSERT INTO quote_support SELECT task_id,session_id FROM team_links", &[]);
+    let saved = r.store.apply("message.post", post.clone()).unwrap();
+    assert_eq!(saved["recipientId"], r.loki);
+    assert_eq!(saved["kind"], "note");
+    assert!(saved["replyTo"].is_null());
+    assert!(!inbox_ids(&r.store, &r.wings).contains(&field(&saved,"id").to_owned()));
+    let nested = r.store.apply("message.post", json!({"taskId":r.task,"quoteOf":saved["id"],"body":"More"})).unwrap();
+    assert_eq!(nested["recipientId"], r.loki);
+    assert!(r.thread().iter().any(|m| m["id"] == nested["id"] && m["quoteOf"] == saved["id"]));
+    for (key, value) in [("replyTo",root["id"].clone()), ("taskId",json!("wrong")), ("kind",json!("reply")),
+                         ("recipientId", json!(r.wings)), ("quoteOf",json!("missing"))] {
+        let mut bad = post.clone();
+        bad[key] = value;
+        assert!(r.store.apply("message.post",bad).is_err(), "{key}");
+    }
+    // A later agent post must not retroactively count an earlier comment as an answer.
+    r.agent(&r.loki, json!({"body":"Waiting for your choice","kind":"note"}));
+    let state = r.store.apply("prompt.poll", json!({"id":ask["id"]})).unwrap();
+    assert_eq!(state["status"],"pending");
+}
+
 fn inbox_ids(store: &Store, session: &str) -> Vec<String> {
     store
         .apply("session.inbox", json!({"sessionId": session, "after": 0}))

@@ -300,7 +300,7 @@ pub(super) struct Post {
 fn posts(db: &Connection, task: &str) -> Result<Vec<Post>> {
     let roster = collaboration::roster(db, task)?;
     let mut stmt = db.prepare_cached(
-        "SELECT id,session_id,reply_to,created_at,recipient_id,body FROM messages WHERE task_id=?1 ORDER BY seq",
+        "SELECT id,session_id,reply_to,created_at,recipient_id,body FROM messages WHERE task_id=?1 AND quote_of IS NULL ORDER BY seq",
     )?;
     let rows = stmt
         .query_map([task], |r| {
@@ -443,10 +443,16 @@ pub(super) fn threads(db: &Connection, task: &str) -> Result<HashMap<String, Thr
 
 /// The thread a post belongs to: its question when it is a reply, else itself.
 pub(super) fn root_of(db: &Connection, message: &str) -> Result<String> {
-    let parent: Option<Option<String>> = db
-        .query_row("SELECT reply_to FROM messages WHERE id=?1", [message], |r| r.get(0))
-        .optional()?;
-    Ok(parent.flatten().unwrap_or_else(|| message.to_owned()))
+    let mut current = message.to_owned();
+    let mut visited = std::collections::HashSet::new();
+    let mut stmt = db.prepare_cached("SELECT p.id FROM messages m JOIN messages p
+        ON p.id=coalesce(m.quote_of,m.reply_to) AND p.task_id=m.task_id WHERE m.id=?1")?;
+    while visited.len() < 64 && visited.insert(current.clone()) {
+        let parent: Option<String> = stmt.query_row([&current], |r| r.get(0)).optional()?;
+        let Some(parent) = parent else { return Ok(current) };
+        current = parent;
+    }
+    Err("Invalid or excessively nested thread.".into())
 }
 
 /// `task.thread` rows: `route` / `turnMarker`, and on each thread root its `turn` (owner,
@@ -829,7 +835,7 @@ fn is_remote(db: &Connection, id: &str) -> Result<bool> {
 
 fn person_root(db: &Connection, task: &str, id: &str) -> Result<Value> {
     let post = by_id(db, MESSAGES, id).map_err(|_| "That post is no longer here.")?;
-    if post["taskId"] != task || !post["sessionId"].is_null() || !post["replyTo"].is_null() {
+    if post["taskId"] != task || !post["sessionId"].is_null() || !post["replyTo"].is_null() || !post["quoteOf"].is_null() {
         return Err("Pick an agent for a person's post in this channel.".into());
     }
     Ok(post)

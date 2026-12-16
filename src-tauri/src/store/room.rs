@@ -671,7 +671,7 @@ fn call(db: &Connection, p: &Value) -> Result<Value> {
         "WHERE p.task_id=?1 AND s.id NOT IN (SELECT session_id FROM deleted_sessions) ORDER BY s.id",
         params![task,host_label,platform_name(),now()-45_000])?;
     Ok(
-        json!({"taskId":task,"liveAfter":live_after,"more":messages.len()==12,"members":members,"messages":messages,"acked":acked}),
+        json!({"taskId":task,"liveAfter":live_after,"quoteOf":1,"more":messages.len()==12,"members":members,"messages":messages,"acked":acked}),
     )
 }
 
@@ -746,6 +746,7 @@ fn accept_post(db: &Connection, task: &str, session: &str, p: &Value) -> Result<
         if stored["taskId"] != task
             || stored["sessionId"] != p["sessionId"]
             || stored["replyTo"] != p["replyTo"]
+            || stored["quoteOf"] != p["quoteOf"]
             || stored["recipientId"] != p["recipientId"]
             || stored["kind"] != kind
             || stored["body"] != body
@@ -757,6 +758,18 @@ fn accept_post(db: &Connection, task: &str, session: &str, p: &Value) -> Result<
     if let Some(to) = to {
         if !member(db, task, to)? {
             return Err("Recipient has left the group.".into());
+        }
+    }
+    if let Some(parent) = optional(p, "quoteOf", 64)? {
+        let original = by_id(db, MESSAGES, parent)?;
+        if let Some(target) = original["recipientId"].as_str() {
+            let same_device = author.is_none() && db.prepare(
+                "SELECT 1 FROM team_host_proxies caller JOIN team_host_proxies peer
+                 ON caller.device_id=peer.device_id WHERE caller.id=?1 AND peer.id IN (?2,?3)"
+            )?.exists(params![session,target,original["sessionId"].as_str()])?;
+            if target != session && original["sessionId"] != session && !same_device {
+                return Err("This message belongs to another recipient.".into());
+            }
         }
     }
     if let Some(parent) = reply {
@@ -778,7 +791,7 @@ fn accept_post(db: &Connection, task: &str, session: &str, p: &Value) -> Result<
     let msg = save_message_with_id(
         db,
         &json!({"taskId":task,"sessionId":author,"author":format!("You · {label}"),
-        "recipientId":to,"replyTo":reply,"kind":kind,"body":body}),
+        "recipientId":to,"replyTo":reply,"quoteOf":p["quoteOf"],"kind":kind,"body":body}),
         id,
     )?;
     collaboration::route(db, &msg, None)?;

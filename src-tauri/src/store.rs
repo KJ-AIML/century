@@ -29,6 +29,7 @@ mod room;
 mod search;
 mod team_mirror;
 mod turns;
+mod quotes;
 mod sample;
 mod session_admin;
 mod space_channels;
@@ -67,7 +68,7 @@ const TASKS: &str =
     "SELECT id,workspace_id AS workspaceId,title,goal,stage,updated_at AS updatedAt,rank,
     archived_at AS archivedAt FROM tasks";
 const MESSAGES: &str = "SELECT id,seq,task_id AS taskId,author,session_id AS sessionId,
-    recipient_id AS recipientId,reply_to AS replyTo,kind,body,created_at AS createdAt,
+    recipient_id AS recipientId,reply_to AS replyTo,quote_of AS quoteOf,kind,body,created_at AS createdAt,
     coalesce(attachments,'[]') AS attachments FROM messages";
 macro_rules! request_columns {
     ($detail:literal) => {
@@ -213,6 +214,7 @@ impl Store {
         search::initialize(&tx)?;
         space_channels::initialize(&tx)?;
         attachments::initialize(&tx)?;
+        quotes::initialize(&tx)?;
         agent_profiles::initialize(&tx)?;
         agent_autostart::initialize(&tx)?;
         agent_prompts::initialize(&tx)?;
@@ -351,6 +353,9 @@ impl Store {
                 };
                 // Turn-taking: the routing line becomes `route`, roots carry owner / lease.
                 turns::annotate_thread(&tx, id, &mut rows)?;
+                if limit.is_some() || before.is_some() {
+                    quotes::preview_older(&tx, id, &mut rows)?;
+                }
                 Value::Array(rows)
             }
             "task.context" => Value::String(context(&tx, required(p, "taskId", 160)?)?),
@@ -567,7 +572,7 @@ fn mark_missing_folders(workspaces: &mut Value) {
 fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
     // Previews never show a request card's tagged line (crate::prompts): only its words.
     let messages =
-        "SELECT id,seq,task_id AS taskId,author,session_id AS sessionId,recipient_id AS recipientId,reply_to AS replyTo,
+        "SELECT id,seq,task_id AS taskId,author,session_id AS sessionId,recipient_id AS recipientId,reply_to AS replyTo,quote_of AS quoteOf,
         kind,substr(CASE
             WHEN instr(body,char(10)||'century-request: {')>0 THEN substr(body,1,instr(body,char(10)||'century-request: {')-1)
             WHEN instr(body,char(10)||'century-answer: {')>0 THEN substr(body,1,instr(body,char(10)||'century-answer: {')-1)
@@ -610,7 +615,7 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
         // Include each reply's question even when it predates the hundred recent posts.
         let recent = "WHERE seq IN (
             WITH recent AS (
-                SELECT m.seq,m.task_id,m.reply_to FROM messages m
+                SELECT m.seq,m.task_id,coalesce(m.reply_to,m.quote_of) AS reply_to FROM messages m
                 JOIN tasks t ON t.id=m.task_id WHERE t.workspace_id=?1 AND t.archived_at IS NULL
                 ORDER BY m.seq DESC LIMIT 100
             )
@@ -825,6 +830,9 @@ fn attach_session(db: &Connection, p: &Value) -> Result<Value> {
 }
 
 fn post_message(db: &Connection, p: &Value) -> Result<Value> {
+    if !p["quoteOf"].is_null() {
+        return quotes::post(db, p);
+    }
     if let Some(question) = optional(p, "replyTo", 160)? {
         if let Some(input) = projects::input_for_question(db, question)? {
             return projects::reply(db, &input, p);
@@ -858,7 +866,7 @@ fn post_message(db: &Connection, p: &Value) -> Result<Value> {
 /// A post that answers an agent's open question by other means than its card or Reply button
 /// (projects::settle_inputs, agent_prompts::settle_asks).
 fn settle_questions(db: &Connection, message: &Value) -> Result<()> {
-    if agent_prompts::is_marker(message["body"].as_str().unwrap_or("")) {
+    if !message["quoteOf"].is_null() || agent_prompts::is_marker(message["body"].as_str().unwrap_or("")) {
         return Ok(());
     }
     projects::settle_inputs(db, message)?;
@@ -870,6 +878,7 @@ fn save_message(db: &Connection, p: &Value) -> Result<Value> {
 }
 
 fn save_message_with_id(db: &Connection, p: &Value, id: &str) -> Result<Value> {
+    let quote = quotes::validate(db, p, id)?;
     let reply_to = optional(p, "replyTo", 160)?;
     let parent = reply_to.map(|id| by_id(db, MESSAGES, id)).transpose()?;
     let requested_task = optional(p, "taskId", 160)?;
@@ -921,9 +930,9 @@ fn save_message_with_id(db: &Connection, p: &Value, id: &str) -> Result<Value> {
     };
     let t = now();
     db.execute(
-        "INSERT INTO messages(id,task_id,author,session_id,recipient_id,kind,body,created_at,reply_to,attachments)
-        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
-        params![id, task_id, author, session_id, recipient_id, kind, body, t,reply_to,attachments],
+        "INSERT INTO messages(id,task_id,author,session_id,recipient_id,kind,body,created_at,reply_to,attachments,quote_of)
+        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+        params![id, task_id, author, session_id, recipient_id, kind, body, t,reply_to,attachments,quote],
     )?;
     db.execute(
         "UPDATE tasks SET updated_at=?2 WHERE id=?1",
