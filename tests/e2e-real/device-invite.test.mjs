@@ -87,6 +87,8 @@ test("desktop previews, revokes and joins a single Space without the relay secre
   assert.equal(joined.label, "Guest");
   const mine = await b.invoke("relay.devices", {spaceId:guest.spaceId});
   assert.equal(mine.deviceId, joined.id);
+  assert.equal(mine.thisDeviceId, joined.id);
+  assert.notEqual(registry.thisDeviceId, joined.id);
   assert.equal(mine.canManage, false);
   assert.equal((await b.invoke("relay.list"))[0].canManage, false);
   assert.ok((await a.invoke("relay.removeDevice", {spaceId:owner.spaceId,deviceId:joined.id})).removed);

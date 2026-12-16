@@ -121,11 +121,13 @@ export function previewCard(t, data) {
     </div><p>${t("Next, choose a workspace folder on this device and seat an agent.","ถัดไป เลือกโฟลเดอร์เวิร์กสเปซบนเครื่องนี้และเพิ่มเอเจนต์")}</p>`;
 }
 
-export function joinDevice(s, invoke, onboard, showError) {
+export function joinDevice(s, invoke, onboard, showError, rejoin = false) {
   if (document.querySelector(".di-dialog")) return;
   const t = language(s);
   const { dialog, section, footer, error } = modal(t, t("Join a Space","เข้าร่วม Space"));
-  section.innerHTML = `<label>${t("Invite code","รหัสเชิญ")}
+  section.innerHTML = `${rejoin ? `<p>${t("Ask a teammate outside Century for a new code from the Space menu › Invite a device. Paste it here to rejoin.",
+      "ติดต่อเพื่อนร่วมทีมนอก Century เพื่อขอรหัสใหม่จากเมนู Space › เชิญอุปกรณ์ แล้ววางรหัสที่นี่เพื่อเข้าร่วมอีกครั้ง")}</p>` : ""}
+    <label>${t("Invite code","รหัสเชิญ")}
     <input autocomplete="off" dir="ltr" spellcheck="false" maxlength="4096" placeholder="century1:…" autofocus></label>
     <div aria-live="polite"></div>`;
   footer.innerHTML = `<button type="button" data-close>${t("Cancel","ยกเลิก")}</button>

@@ -34,3 +34,32 @@
 .di-dialog [data-retry] {margin-top:10px;min-height:28px}
 .di-dialog footer .rp-save:disabled {opacity:.5;color:var(--fg-on-primary);background:var(--primary-bg)}
 .di-dialog footer button {max-width:100%;white-space:normal}
+
+/* Space access and device management */
+.da-rows {margin:0;padding:0;list-style:none;border:1px solid var(--border-subtle);border-radius:10px;background:var(--bg-input)}
+.da-rows li {display:flex;align-items:center;gap:10px;padding:10px 13px;color:var(--fg-muted);font-size:12px;overflow-wrap:anywhere}
+.da-rows li+li {border-top:1px solid var(--border-subtle)}
+.da-rows li>div,.da-rows li>span:not(.da-status) {flex:1;min-width:0}
+.da-rows li>strong {width:18%}
+.da-rows strong {color:var(--fg-default);font-size:13px;font-weight:550}
+.da-rows small {display:block;margin-top:4px;font-size:12px}
+.da-rows .button {margin-left:auto}
+.da-status {flex:0 1 28%;margin-right:86px}
+.da-status:not(:last-child) {margin-right:0}
+.da-status.online:before {content:"";display:inline-block;width:6px;height:6px;background:var(--ok-fg);margin-right:6px;border-radius:50%}
+#sa-members h3 {font-size:11px;font-weight:550;text-transform:uppercase;letter-spacing:.04em;color:var(--fg-muted);margin:5px 0 -6px}
+#sa-members h3+p,.da-hint,.da-confirm p,.da-readonly p {font-size:12px;color:var(--fg-muted);line-height:1.5;margin:0}
+.da-hint {margin-left:auto}
+.da-confirm {display:grid;gap:14px}
+.da-info {display:flex;gap:10px;align-items:center;border-radius:9px;padding:12px 14px;background:color-mix(in srgb,var(--info-fg, #4795e8) 10%,transparent);border:1px solid color-mix(in srgb,var(--info-fg, #4795e8) 40%,transparent);color:var(--fg-soft);font-size:13px;line-height:1.5}
+.da-info svg {flex:none}
+.da-readonly {margin:8px 16px}
+.da-readonly textarea {width:100%;resize:none;margin-top:7px;background:var(--bg-input);border:1px solid var(--border-subtle);border-radius:12px;padding:12px;color:var(--fg-muted)}
+#sheet .live-desk.conv .desk-reading:has(.da-readonly) .conv-foot {display:none}
+#page .sa-sections>.da-info {margin:14px 16px 0;max-width:760px}
+#modal:has(.da-confirm) {width:min(524px,calc(100vw - 32px))}
+#modal .da-confirm .modal-foot .button.danger {background:var(--danger-bg);border-color:var(--danger-border);color:var(--danger-fg)}
+#modal .da-confirm h2 {overflow-wrap:anywhere}
+#modal .chan-rows>.da-info {margin:10px 0 14px}
+#page .sa-sections:has(>.da-info) #sa-overview .sa-foot {margin-top:0}
+@media(max-width:1050px){.da-status {margin-right:0}.da-rows li {flex-wrap:wrap}}

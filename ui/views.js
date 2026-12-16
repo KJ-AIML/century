@@ -631,6 +631,11 @@ function taskComposer(s, task, roster) {
   const live = spaceChannelOf(s, task);
   const place = live?.space ? "#" + live.name + " · " + live.space : String(task.title || "");
   const relay = live && activeRelay(s);
+  if (relay?.revoked) {
+    const th = s.settings?.language === "th";
+    return `<div class="da-readonly"><p>${th?"อ่านอย่างเดียว เครื่องนี้หยุดรับและส่งข้อมูลของ Space นี้แล้ว":"Read only. Nothing new comes in or goes out for this Space on this device."}</p>
+      <textarea disabled rows="2" aria-label="${th?"อ่านอย่างเดียว":"Read only"}" placeholder="${th?"ไม่สามารถโพสต์ในห้องนี้ได้แล้ว":"You can’t post here anymore"}"></textarea></div>`;
+  }
   const hint = relay?.held ? (s.settings?.language === "th" ? `ข้อความถึง #${live.name} · ส่งเมื่อ Space กลับมาออนไลน์` : `Message #${live.name} · sends once this Space is back online`) : relay?.offline ? (s.settings?.language === "th"
     ? `ข้อความถึง #${live.name} · ส่งเมื่อ ${relay.label} กลับมาออนไลน์`
     : `Message #${live.name} · sends when ${relay.label} is reachable again`) : LF.messageTo(place);
@@ -1047,6 +1052,7 @@ export function briefFold(message, body = message?.body) {
   };
 }
 export function threadRows(s, t) {
+  const revoked = activeRelay(s)?.revoked && spaceChannelOf(s,t);
   if (s.threadFor !== t.id) return sk.region(L("Loading conversation…"), '<div class="sk-thread">' + sk.line(40, "sk-day") +
     sk.MESSAGE_ROWS.map(([n, body]) => sk.messageRow(n, body)).join("") + "</div>");
   if (!s.thread.length) return noItems(L("Start the conversation"), L("Ask a question or share a file with the participants."));
@@ -1091,7 +1097,7 @@ export function threadRows(s, t) {
     const raw = String(message.body || ""), duplicate = String(message.handoffContext || "").trimEnd();
     const body = duplicate && raw.trimEnd().endsWith(duplicate) ? raw.trimEnd().slice(0,-duplicate.length).trimEnd() : raw;
     const waiting = message.inputTarget === "you" && Boolean(message.inputId) && !message.inputAnswerId;
-    const reply = message.inputAnswerId ? '<span class="to-name">'+L("Response recorded")+'</span>' : message.kind === "question" && message.id ? btn(L("Reply"), "reply-question", {
+    const reply = message.inputAnswerId ? '<span class="to-name">'+L("Response recorded")+'</span>' : !revoked && message.kind === "question" && message.id ? btn(L("Reply"), "reply-question", {
       id:message.id, cls:"text-button", glyph:"corner", title:"Reply to "+String(message.author || "the question"),
       attrs:'aria-label="Reply to '+esc(message.author)+' about '+esc(excerpt(message.body))+'"',
     }) + (waiting ? '<span class="conv-waiting">' + L("Waiting on you") + (ago(message.createdAt) ? " · " + esc(ago(message.createdAt)) : "") + '</span>' : "") : "";
@@ -1124,10 +1130,10 @@ export function threadRows(s, t) {
         ${pinnedLine(s, message)}${rendered.html}${chips ? chipsHtml(message, chips, from?.name || message.author) : ""}${attachmentsHtml(message, t.id)}${request ? "" : locatedFilesHtml(message, t.id)}${editedMark(s, message)}${message.deleted || request ? "" : fileChips(message, body)}${handoffRecord(message)}${message.id === lastOwnerPost ? deliveryLine(s, t, message) : ""}${turnHtml}
         ${actions ? `<div class="thread-actions">${actions}</div>` : ""}
       </div>
-      <div class="chat-tools" role="toolbar" aria-label="Message actions">${message.id && !message.deleted ? btn("", "quote-message", {
+      <div class="chat-tools" role="toolbar" aria-label="Message actions">${!revoked && message.id && !message.deleted ? btn("", "quote-message", {
         id:message.id, cls:"icon-button chan-tool", glyph:"corner", title:LF.replyTo(message.author),
         attrs:'aria-label="'+esc(LF.replyTo(message.author))+'" data-request="'+(request || message.inputId ? "yes" : "")+'"',
-      }) : ""}${body && !message.deleted ? btn("", "read-post", {id:message.id, cls:"icon-button read-message", glyph:"open", title:L("Read message"), attrs:'aria-label="'+L("Read message")+'"'}) : ""}${messageTools(s, message)}</div></article>`, request ? {...message, held: false} : message, from?.name || message.author);
+      }) : ""}${body && !message.deleted ? btn("", "read-post", {id:message.id, cls:"icon-button read-message", glyph:"open", title:L("Read message"), attrs:'aria-label="'+L("Read message")+'"'}) : ""}${revoked ? "" : messageTools(s, message)}</div></article>`, request ? {...message, held: false} : message, from?.name || message.author);
   }).join("");
 }
 export function startupError(error) {

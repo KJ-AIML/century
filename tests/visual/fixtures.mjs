@@ -381,6 +381,15 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       {spaceId:"sp2",name:"Home lab",state:"needs_confirm",channels:3,agents:2,candidateRelayIds:["home","sandbox"]},
     ] : MIGRATION ? [{spaceId:"sp1",name:"EVH platform",state:"attention",reason:MIGRATION,channels:1,agents:1,
       origin:MIGRATION === "locked_vault" ? "https://century-relay.evh-eng.workers.dev" : ""}] : [];
+    const ACCESS = SPACE_MODE.startsWith("relay-access-") ? SPACE_MODE.slice(13) : "";
+    const guests = [{id:"nok",label:"Nok’s laptop",joinedAt:Date.now()-7200000,lastSeen:Date.now()},
+      {id:"build",label:"Build box",joinedAt:Date.now()-259200000,lastSeen:Date.now()-87000000}];
+    if (ACCESS) {
+      DETAIL.canManage = !["guest","channel","removed","self","rejoin"].includes(ACCESS);
+      DETAIL.devices[0].deviceId = "owner";
+      DETAIL.devices[1].deviceId = "teammate";
+      DETAIL.devices.push({deviceId:"nok",deviceName:"Nok’s laptop",online:true,agents:[{id:"n1",name:"Claude-NK",provider:"Claude"}]});
+    }
     if (SPACE_MODE.startsWith("relay-")) {
       DETAIL.relayId = SPACE_MODE === "relay-offline" ? "work" : "home";
       DETAIL.space.name = DETAIL.relayId === "work" ? "EVH platform" : "Century team";
@@ -603,6 +612,13 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
         {id:"sandbox",label:"Sandbox",origin:"https://century-relay.sandbox.workers.dev",state:"connected",spaces:[]},
       ],
       'relay.test': () => ({count:1,names:["Acme rollout"]}),
+      'relay.devices': () => ({canManage:DETAIL.canManage,devices:guests,deviceId:DETAIL.canManage?null:"nok",thisDeviceId:DETAIL.canManage?"owner":"nok"}),
+      'relay.removeDevice': ({spaceId,deviceId}) => {
+        if (spaceId!=="sp1" || deviceId!=="nok") throw Error("Wrong device");
+        guests.splice(0,1);
+        DETAIL.devices = DETAIL.devices.filter(d=>d.deviceId!==deviceId);
+        return {removed:true};
+      },
       'desktop.spaceInviteDevice': () => ({id:"fixture",label:"Personal",
         origin:"https://century-relay.kj-home.workers.dev",code:"century1:eyJraW5kIjoic3BhY2UtZGV2aWNlIiwi",expiresAt:Date.now()+86400000}),
       'desktop.spaceRevokeDeviceInvite': () => ({revoked:true}),
@@ -669,7 +685,9 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'desktop.spaceIssueAssign': (p) => { const i = DETAIL.issues.find((x) => x.id === p.issueId); i.assignee = p.assignee; return { issue: i, delivered: p.agentId ? { channel: 'general' } : null }; },
       'desktop.spaceHeartbeat': () => ({ ok: true }),
       'desktop.spaceActivity': () => ({ mode: 'legacy', spaces: {} }),
-      'desktop.spaceSyncState': () => ({ mode: 'legacy', activity: 'visible', unreachable: false, spaces: {} }),
+      'desktop.spaceSyncState': () => ({ mode: 'legacy', activity: 'visible', unreachable: false, spaces: {},
+        ...(["removed","rejoin"].includes(ACCESS) || (ACCESS==="self" && guests.length===1)
+          ? {relays:{home:{revoked:true,unreachable:true}}}:{}) }),
       'desktop.spaceSyncResources': () => (RES_MODE ? SYNC : { localWsPath: '${ws.path}', syncedCount: 2, files: [], unchanged: [], conflicts: [], skipped: [] }),
       'desktop.spaceSyncConflict': (p) => (RES_MODE === 'conflict-fail' ? Promise.reject('Relay unreachable (timed out after 10 s).') : CONFLICTS[p.relPath] ? { relPath: p.relPath, ...CONFLICTS[p.relPath] } : Promise.reject('This file is not on this device or in the Space.')),
       'desktop.spaceSyncResolve': (p) => (RES_MODE === 'resolve-fail' ? Promise.reject('Files must be inside docs/, rules/ or share-resources/.') : { relPath: p.relPath, keep: p.keep, file: { relPath: p.relPath, version: 7 } }),

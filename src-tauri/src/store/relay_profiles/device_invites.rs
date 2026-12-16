@@ -106,9 +106,9 @@ impl Store {
                 } else {
                     Some(uuid(&res["deviceId"])?)
                 };
-                return Ok(
-                    json!({"devices":devices,"canManage":res["canManage"] == true,"deviceId":caller}),
-                );
+                let this = self.team("space-device-info", &json!({"spaceId":local}))?;
+                return Ok(json!({"devices":devices,"canManage":res["canManage"] == true,
+                    "deviceId":caller,"thisDeviceId":this["deviceId"]}));
             }
             if op == "relay.removeDevice" {
                 let id = uuid(&p["deviceId"])?;

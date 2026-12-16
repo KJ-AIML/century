@@ -11,6 +11,7 @@ import { readMuted, isChannelMuted, toggleMuted } from "./channels.js";
 import { routerSection } from "./turns.js";
 import { agentProfileFacts, agentProfileButton, roleBadge, roleOf } from "./agent-profile.js";
 import { spaceSetupState, spaceSetupSections, deviceReposSection } from "./setup-edit.js";
+import { loadDevices, deviceRows, setupSummary, confirmation } from "./device-access.js";
 
 let TH = false;
 const T = (en, th) => (TH ? th : en);
@@ -216,9 +217,11 @@ export function spaceTools(s, detail) {
 export function spaceSettingsPage(s, detail) {
   setLang(s);
   const sp = detail.space;
+  const access = s.deviceAccess?.spaceId === sp.id ? s.deviceAccess.list : null;
+  const guest = detail.canManage === false || access?.canManage === false;
   const local = detail.local;
-  const editable = Number(detail.spaceEdit) >= 1;
-  const deletable = Number(detail.spaceDelete) >= 1;
+  const editable = !guest && Number(detail.spaceEdit) >= 1;
+  const deletable = !guest && Number(detail.spaceDelete) >= 1;
   const color = spaceColor(sp.color);
   const off = editable ? "" : " disabled";
   const oldRelay = (what) => `<p class="field-note sa-old">${icon("info", 13)}<span>${T(`This Cloud Relay can't ${what} yet. Update the relay, then try again.`, `Cloud Relay นี้ยัง${what === "edit Spaces" ? "แก้ไข Space" : "ลบ Space"}ไม่ได้ อัปเดต relay ก่อนแล้วลองใหม่`)}</span></p>`;
@@ -231,28 +234,29 @@ export function spaceSettingsPage(s, detail) {
         <div class="sa-identity">
           <span class="sa-tile" data-color="${esc(color)}" aria-hidden="true">${esc(spaceInitials(sp.name, sp.icon))}</span>
           <label class="field"><span>${T("Space name", "ชื่อ Space")}</span><input name="name" required maxlength="80" autocomplete="off" value="${esc(sp.name)}"${off} /></label>
-          <label class="field sa-initials"><span>${T("Icon", "ไอคอน")}</span><input name="icon" maxlength="3" autocomplete="off" value="${esc(iconIsAuto(sp) ? "" : sp.icon || "")}" placeholder="${esc(spaceInitials(sp.name))}" aria-describedby="sa-icon-hint"${off} /></label>
+          <label class="field sa-initials"><span>${T("Icon", "ไอคอน")}</span><input name="icon" maxlength="3" autocomplete="off" value="${esc(iconIsAuto(sp) ? "" : sp.icon || "")}" placeholder="${esc(spaceInitials(sp.name))}" ${guest ? "" : 'aria-describedby="sa-icon-hint"'}${off} /></label>
         </div>
-        <p class="field-note" id="sa-icon-hint">${T("Up to 3 letters on the rail tile. Leave empty to use the name's initials.", "ตัวอักษรไม่เกิน 3 ตัวบนไอคอนแถบซ้าย เว้นว่างเพื่อใช้อักษรย่อของชื่อ")}</p>
+        ${guest ? (sp.description ? `<p class="sx-note">${esc(sp.description)}</p>` : "") : `<p class="field-note" id="sa-icon-hint">${T("Up to 3 letters on the rail tile. Leave empty to use the name's initials.", "ตัวอักษรไม่เกิน 3 ตัวบนไอคอนแถบซ้าย เว้นว่างเพื่อใช้อักษรย่อของชื่อ")}</p>
         <fieldset class="sa-colors"><legend>${T("Colour", "สี")}</legend><div class="sa-swatches">${swatches}</div></fieldset>
         <label class="field"><span>${T("Description", "คำอธิบาย")}</span><textarea name="description" rows="2" maxlength="500"${off}>${esc(sp.description || "")}</textarea></label>
-        <p class="field-note">${T("The workspace folder stays", "โฟลเดอร์ workspace ยังเป็น")} <span class="mono">${esc(sp.wsFolderName || "")}/</span>${T(" on every device.", " บนทุกเครื่อง")}</p>
-        ${editable ? "" : oldRelay("edit Spaces")}
+        <p class="field-note">${T("The workspace folder stays", "โฟลเดอร์ workspace ยังเป็น")} <span class="mono">${esc(sp.wsFolderName || "")}/</span>${T(" on every device.", " บนทุกเครื่อง")}</p>`}
+        ${editable || guest ? "" : oldRelay("edit Spaces")}
         <div class="sa-foot"><button type="submit" class="button primary"${off}>${T("Save changes", "บันทึกการเปลี่ยนแปลง")}</button></div>
       </form>
     </section>`;
 
   const devices = (detail.devices || []).slice().sort((a, b) => Number(Boolean(b.online)) - Number(Boolean(a.online)));
+  const count = devices.length + (access?.devices || []).filter(g=>!devices.some(d=>d.deviceId===g.id)).length;
   const agentsN = devices.reduce((n, d) => n + (d.agents || []).length, 0);
   const membersChannel = (detail.localChannels || []).find((c) => c.kind === "chat" && (detail.channels || []).some((ch) => ch.id === c.channelId));
   const members = `<section class="space-panel sx-panel sa-section" id="sa-members" aria-labelledby="sa-members-h">
-      <h2 id="sa-members-h">${T("Members", "สมาชิก")} <span class="sa-count">${devices.length} ${T(devices.length === 1 ? "device" : "devices", "เครื่อง")} · ${agentsN} ${T(agentsN === 1 ? "agent" : "agents", "เอเจนต์")}</span></h2>
-      <ul class="sa-devices" role="list">${devices.length ? devices.map((d) => `<li class="sa-device${d.online ? "" : " is-off"}">
+      <h2 id="sa-members-h">${T("Members", "สมาชิก")} <span class="sa-count">${count} ${T(count === 1 ? "device" : "devices", "เครื่อง")} · ${agentsN} ${T(agentsN === 1 ? "agent" : "agents", "เอเจนต์")}</span></h2>
+      ${access ? deviceRows(access,devices,T) : `<ul class="sa-devices" role="list">${devices.length ? devices.map((d) => `<li class="sa-device${d.online ? "" : " is-off"}">
           ${icon(d.platform === "win32" ? "monitor" : "laptop", 15)}<span class="sa-device-name">${esc(d.deviceName || T("Unknown device", "ไม่ทราบชื่อเครื่อง"))}</span>
           <small>${d.online ? T("Online", "ออนไลน์") : T("Offline", "ออฟไลน์")}</small>
           <span class="sa-device-agents">${(d.agents || []).map((a) => `<span class="sa-chip">${avatar(a.provider, "tiny")}${esc(a.name)}</span>`).join("") || `<small>${T("No agents", "ไม่มีเอเจนต์")}</small>`}</span></li>`).join("")
-        : `<li class="sa-device is-empty">${T("No device has checked in yet.", "ยังไม่มีเครื่องไหนเชื่อมต่อ")}</li>`}</ul>
-      <div class="sa-foot">${membersChannel ? `<button type="button" class="button" data-act="open-members" data-id="${esc(membersChannel.channelId)}">${icon("people", 14)}${T("Open members", "เปิดรายชื่อสมาชิก")}</button>` : `<span class="field-note">${T("Join a channel on this device to see the live member list.", "เข้าร่วมห้องบนเครื่องนี้เพื่อดูรายชื่อสมาชิกแบบสด")}</span>`}</div>
+        : `<li class="sa-device is-empty">${T("No device has checked in yet.", "ยังไม่มีเครื่องไหนเชื่อมต่อ")}</li>`}</ul>`}
+      <div class="sa-foot">${access ? `<button type="button" class="button" data-act="invite-device">${T("Invite a device…","เชิญอุปกรณ์…")}</button>` : ""}${membersChannel ? `<button type="button" class="button" data-act="open-members" data-id="${esc(membersChannel.channelId)}">${icon("people", 14)}${T("Open members", "เปิดรายชื่อสมาชิก")}</button>` : `<span class="field-note">${T("Join a channel on this device to see the live member list.", "เข้าร่วมห้องบนเครื่องนี้เพื่อดูรายชื่อสมาชิกแบบสด")}</span>`}${access ? `<small class="da-hint">${guest ? T("Only full-access devices can remove others.","เฉพาะเครื่องที่มีสิทธิ์เต็มนำเครื่องอื่นออกได้") : T("Removal ends access immediately.","เมื่อนำออก สิทธิ์จะสิ้นสุดทันที")}</small>` : ""}</div>
     </section>`;
 
   const glyph = { board: "board", issues: "flag", resources: "box" };
@@ -261,7 +265,7 @@ export function spaceSettingsPage(s, detail) {
       <h2 id="sa-channels-h">${T("Channels", "ห้อง")} <span class="sa-count">${chans.length}</span></h2>
       <ul class="sa-channels" role="list">${chans.map((c) => `<li><button type="button" class="sa-ch" data-act="select-space-channel" data-id="${esc(c.id)}">${icon(glyph[c.kind] || "hash", 14)}<span>${esc(c.name)}</span>${c.archived ? `<small>${T("Archived", "เก็บถาวร")}</small>` : ""}</button></li>`).join("")}</ul>
       <div class="sa-foot"><button type="button" class="button" data-act="open-space-add-channel">${icon("plus", 14)}${T("Add channel", "เพิ่มห้อง")}</button>
-        ${detail.channelManage ? `<button type="button" class="button" data-act="chan-manage">${icon("list", 14)}${T("Manage channels…", "จัดการห้อง…")}</button>` : ""}</div>
+        ${detail.channelManage && !guest ? `<button type="button" class="button" data-act="chan-manage">${icon("list", 14)}${T("Manage channels…", "จัดการห้อง…")}</button>` : ""}</div>
     </section>`;
 
   const muted = s.chan?.muted || readMuted();
@@ -281,7 +285,7 @@ export function spaceSettingsPage(s, detail) {
   const work = `<section class="space-panel sx-panel sa-section" id="sa-work" aria-labelledby="sa-work-h">
       <h2 id="sa-work-h">${T("Issues and the board", "Issue และบอร์ด")}</h2>
       <p class="sx-note">${done ? T("A linked card reaching Done closes its issue automatically.", "การ์ดที่ลิงก์ไปถึงเสร็จแล้วจะปิด Issue อัตโนมัติ") : T("A linked card reaching Done asks the owner to close its issue.", "การ์ดที่ลิงก์ไปถึงเสร็จแล้วจะให้เจ้าของเป็นคนปิด Issue")}</p>
-      <div class="sa-foot"><button type="button" class="button" data-act="aw-space-settings" data-id="${esc(sp.id)}">${icon("flag", 14)}${T("When an issue is done…", "เมื่อ Issue เสร็จ…")}</button></div>
+      <div class="sa-foot"><button type="button"${guest ? " disabled" : ""} class="button" data-act="aw-space-settings" data-id="${esc(sp.id)}">${icon("flag", 14)}${T("When an issue is done…", "เมื่อ Issue เสร็จ…")}</button></div>
     </section>`;
 
   // Turn-taking: the optional AI routing assistant (ui/turns.js, src-tauri/src/turn_router.rs).
@@ -293,8 +297,8 @@ export function spaceSettingsPage(s, detail) {
   const draft = spaceSetupState(s, detail);
   const setup = `<section class="space-panel sx-panel sa-section sa-setup" id="sa-setup" aria-labelledby="sa-setup-h">
       <h2 id="sa-setup-h">${T("Space setup", "การตั้งค่า Space")}</h2>
-      <p class="sx-note">${T("Edit the files, channels, brief, keys and folders for everyone. Folder location, tools, key values and the agent stay under This device.", "แก้ไฟล์ ห้อง brief คีย์ และโฟลเดอร์ให้ทุกคน ที่อยู่โฟลเดอร์ เครื่องมือ ค่าคีย์ และเอเจนต์อยู่ใน เครื่องนี้")}</p>
-      ${draft ? spaceSetupSections(draft, TH, sp.wsFolderName || "space-ws", spaceBrief(sp)) : ""}
+      ${guest ? setupSummary(detail,spaceBrief(sp),T) : `<p class="sx-note">${T("Edit the files, channels, brief, keys and folders for everyone. Folder location, tools, key values and the agent stay under This device.", "แก้ไฟล์ ห้อง brief คีย์ และโฟลเดอร์ให้ทุกคน ที่อยู่โฟลเดอร์ เครื่องมือ ค่าคีย์ และเอเจนต์อยู่ใน เครื่องนี้")}</p>
+      ${draft ? spaceSetupSections(draft, TH, sp.wsFolderName || "space-ws", spaceBrief(sp)) : ""}`}
     </section>`;
   const device = `<section class="space-panel sx-panel sa-section" id="sa-device" aria-labelledby="sa-device-h">
       <h2 id="sa-device-h">${T("This device", "เครื่องนี้")}</h2>
@@ -307,26 +311,26 @@ export function spaceSettingsPage(s, detail) {
     </section>`;
 
   const danger = `<section class="space-panel sx-panel sa-section sa-danger" id="sa-danger" aria-labelledby="sa-danger-h">
-      <h2 id="sa-danger-h">${T("Leave or delete", "ออกหรือลบ")}</h2>
+      <h2 id="sa-danger-h">${guest ? T("Leave Space","ออกจาก Space") : T("Leave or delete", "ออกหรือลบ")}</h2>
       <div class="sa-danger-row">
         <div><strong>${T("Leave Space on this device", "ออกจาก Space บนเครื่องนี้")}</strong>
         <p class="sx-note">${T("Unlinks the local folder and takes this device's agents out of the channels. Files stay on disk; other devices keep the Space.", "ยกเลิกการเชื่อมโฟลเดอร์ในเครื่องและพาเอเจนต์ของเครื่องนี้ออกจากห้อง ไฟล์ยังอยู่ในเครื่อง เครื่องอื่นยังใช้ Space ได้")}</p></div>
         <button type="button" class="button danger-text" data-act="sa-leave" data-id="${esc(sp.id)}"${local ? "" : ` disabled title="${esc(T("Not set up on this device", "ยังไม่ได้ตั้งค่าบนเครื่องนี้"))}"`}>${icon("leave", 14)}${T("Leave Space…", "ออกจาก Space…")}</button>
       </div>
-      <div class="sa-danger-row">
+      ${guest ? "" : `<div class="sa-danger-row">
         <div><strong>${T("Delete Space for everyone", "ลบ Space สำหรับทุกคน")}</strong>
         <p class="sx-note">${T("Removes every channel, message room, card, issue and shared file from the relay. Files already on each device stay.", "ลบทุกห้อง ห้องข้อความ การ์ด Issue และไฟล์ที่แชร์บน relay ไฟล์ที่อยู่ในแต่ละเครื่องแล้วยังอยู่")}</p>
         ${deletable ? "" : oldRelay("delete Spaces")}</div>
         <button type="button" class="button danger" data-act="sa-delete" data-id="${esc(sp.id)}"${deletable ? "" : " disabled"}>${icon("trash", 14)}${T("Delete Space…", "ลบ Space…")}</button>
-      </div>
+      </div>`}
     </section>`;
 
   const nav = [["sa-overview", T("Overview", "ภาพรวม")], ["sa-members", T("Members", "สมาชิก")], ["sa-channels", T("Channels", "ห้อง")],
-    ["sa-notify", T("Notifications", "การแจ้งเตือน")], ["sa-work", T("Issues", "Issue")], ["sa-routing", T("Who answers", "ใครตอบ")], ["sa-setup", T("Space setup", "การตั้งค่า Space")], ["sa-device", T("This device", "เครื่องนี้")], ["sa-danger", T("Leave or delete", "ออกหรือลบ")]]
+    ["sa-notify", T("Notifications", "การแจ้งเตือน")], ["sa-work", T("Issues", "Issue")], ["sa-routing", T("Who answers", "ใครตอบ")], ["sa-setup", T("Space setup", "การตั้งค่า Space")], ["sa-device", T("This device", "เครื่องนี้")], ["sa-danger", guest ? T("Leave Space","ออกจาก Space") : T("Leave or delete", "ออกหรือลบ")]]
     .map(([id, label]) => `<a class="sa-nav-item" href="#${id}" data-act="sa-jump" data-id="${id}">${esc(label)}</a>`).join("");
   return `<div class="sx sx-settings" data-section="settings">${head("settings", T("Space settings", "ตั้งค่า Space"), sp.name)}
     <div class="sx-scroll sa-layout"><nav class="sa-nav" aria-label="${esc(T("Space settings sections", "หมวดการตั้งค่า Space"))}">${nav}</nav>
-      <div class="sa-sections">${overview}${members}${channels}${notifications}${work}${routing}${setup}${device}${danger}</div></div></div>`;
+      <div class="sa-sections">${guest ? `<div class="da-info">${icon("info",15)}${T("Only devices with full access can change the Space setup. Ask someone with full access, or post in a channel.","เฉพาะเครื่องที่มีสิทธิ์เต็มเปลี่ยนการตั้งค่า Space ได้ สอบถามผู้มีสิทธิ์เต็มหรือโพสต์ในห้องแชท")}</div>` : ""}${overview}${members}${guest ? setup : ""}${channels}${notifications}${work}${routing}${guest ? "" : setup}${device}${danger}</div></div></div>`;
 }
 
 // ---------------------------------------------------------------- dialogs
@@ -382,6 +386,7 @@ export function spaceAdminDialog(s, head) {
       <p class="form-hint">${T(`Century removes ${esc(d.keyName)} from this device for ${esc(sp.name)}. Agents here can't read it any more. Other devices keep their own copy.`, `Century จะลบ ${esc(d.keyName)} ของ ${esc(sp.name)} ออกจากเครื่องนี้ เอเจนต์ในเครื่องนี้จะอ่านไม่ได้อีก เครื่องอื่นยังมีของตัวเอง`)}</p>
       <div class="modal-foot">${cancel}<button type="button" class="button danger" data-act="sa-secret-delete-confirm" data-id="${esc(d.keyName)}">${icon("trash", 14)}${T("Delete key", "ลบคีย์")}</button></div>${errorSlot}</div>`;
   }
+  if (d.type === "space-admin-device") return confirmation(d,head,cancel,T);
   if (d.type === "space-admin-leave") {
     const path = detail?.local?.localWsPath || "";
     // Blind user 2 (#21): say WHICH project stays (its name in Local), not "the Local project".
@@ -544,6 +549,33 @@ export function installSpaceAdmin(app) {
       }); return;
       case "sa-mute-all": muteAll(id, true); return;
       case "sa-unmute-all": muteAll(id, false); return;
+      case "sa-device-remove": {
+        const access = state.deviceAccess;
+        if (!sp || access?.spaceId !== sp.id) return;
+        const row = access.list?.devices.find(g=>g.id === id);
+        const self = access.list?.deviceId === id;
+        if (!row || (!self && !access.list.canManage)) return;
+        const agents = state.spaceDetail.devices?.find(d=>d.deviceId===id)?.agents?.map(a=>a.name).join(", ");
+        app.openDialog({type:"space-admin-device",spaceId:sp.id,...row,self,agents});
+        return;
+      }
+      case "sa-device-confirm": run(b, async () => {
+        const d = state.dialog;
+        if (d?.type !== "space-admin-device" || d.spaceId !== state.activeSpaceId) return;
+        await app.invoke("relay.removeDevice",{spaceId:d.spaceId,deviceId:d.id});
+        if (state.dialog === d) app.closeModal();
+        if (state.activeSpaceId !== d.spaceId) return;
+        if (d.self) {
+          const relayId = state.spaceDetail?.relayId || state.spacesList?.find(sp=>sp.id===d.spaceId)?.relayId;
+          if (relayId) state.relaySync = {...state.relaySync,[relayId]:{unreachable:true,revoked:true}};
+          state.deviceAccess = null;
+          app.paint();
+        } else {
+          await app.loadSpace(d.spaceId).catch(()=>{});
+          if (state.activeSpaceId === d.spaceId) await loadDevices(state,d.spaceId,app.invoke,app.paint);
+        }
+        app.announce(t("Device access removed.","นำสิทธิ์ของอุปกรณ์ออกแล้ว"));
+      }); return;
       case "sa-leave": if (sp) app.openDialog({ type: "space-admin-leave", spaceId: id || sp.id }); return;
       case "sa-delete": if (sp) app.openDialog({ type: "space-admin-delete", spaceId: id || sp.id, spaceName: sp.name }); return;
       case "sa-leave-confirm": run(b, async () => {

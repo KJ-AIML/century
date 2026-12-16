@@ -57,7 +57,7 @@ export function activeRelay(s) {
   const id = s.spacesList?.find(sp => sp.id === s.activeSpaceId)?.relayId ||
     (s.spaceDetail?.space?.id === s.activeSpaceId && s.spaceDetail.relayId);
   const r = s.relayProfiles?.find(row => row.id === id);
-  if (r) return { ...r, offline: !!offline(s, r) };
+  if (r) return { ...r, offline: !!offline(s, r), ...(s.relaySync?.[id]?.revoked ? {revoked:true} : {}) };
 }
 
 export function relayPicker(s) {
@@ -96,6 +96,11 @@ export function relayBadge(s) {
 export function relayBanner(s) {
   const r = activeRelay(s), t = language(s);
   if (!r?.offline) return "";
+  if (r.revoked) return `<div class="sr-banner da-revoked" role="status"><i></i><div>
+    <strong>${t("You no longer have access to this Space","คุณไม่มีสิทธิ์เข้าถึง Space นี้แล้ว")}</strong>
+    ${t("This device was removed. Local messages and files stay here.","อุปกรณ์นี้ถูกนำออกแล้ว ข้อความและไฟล์ในเครื่องยังอยู่ที่นี่")}</div>
+    <button class="button compact" data-act="join-device" data-rejoin>${t("Ask for a new invite","ขอรหัสเชิญใหม่")}</button>
+    <button class="button compact" data-act="sa-leave" data-id="${esc(s.activeSpaceId)}">${t("Remove from this device","นำออกจากเครื่องนี้")}</button></div>`;
   if (r.held) return attentionBanner(s, r.held);
   const last = r.lastSync ? new Date(r.lastSync).toLocaleTimeString([], { hour:"2-digit", minute:"2-digit", hour12:false }) : t("never","ยังไม่เคยซิงก์");
   const n = r.waiting || 0;
