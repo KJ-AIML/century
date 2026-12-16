@@ -192,6 +192,7 @@ export function renderSpaceSidebar(s) {
   const byKind = (kinds) => open.filter((c) => kinds.includes(glyph[c.kind] ? c.kind : "chat"));
   const chats = byKind(["chat"]), work = byKind(["board", "issues"]), resources = byKind(["resources"]);
 
+  const invitationRelay = activeRelay(s);
   const menu = `<details class="sb-menu">
       <summary class="sb-place" title="${esc(sp.name)}"><span class="sb-place-name">${esc(sp.name)}</span>${icon("down", 13)}</summary>
       <div class="sb-menu-list" role="menu">
@@ -201,7 +202,7 @@ export function renderSpaceSidebar(s) {
         <button type="button" role="menuitem" data-act="open-space-onboard" data-id="${esc(sp.id)}">${icon("settings", 14)}<span>${esc(th ? "ตั้งค่าอีกครั้ง" : "Run setup again")}</span></button>
         <button type="button" role="menuitem" data-act="refresh-space">${icon("refresh", 14)}<span>${esc(th ? "รีเฟรช" : "Refresh")}</span></button>
         <div class="sb-menu-sep" role="separator"></div>
-        <button type="button" role="menuitem" disabled>${icon("people", 14)}<span>${esc(th ? "เชิญอุปกรณ์" : "Invite a device")}</span><small>Later</small></button>
+        <button type="button" role="menuitem" data-act="invite-device" ${invitationRelay?.id && !invitationRelay.offline ? "" : "disabled"}>${icon("people", 14)}<span>${th ? "เชิญอุปกรณ์…" : "Invite a device…"}</span></button>
         <button type="button" role="menuitem" data-act="space-settings" data-id="${esc(sp.id)}">${icon("settings", 14)}<span>${esc(th ? "ตั้งค่า Space…" : "Space settings…")}</span></button>
       </div>
     </details>`;

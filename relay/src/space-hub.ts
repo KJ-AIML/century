@@ -1,3 +1,4 @@
+import { deviceInvite, deviceSchema, type InviteAction } from "./device-invites";
 import { DurableObject } from "cloudflare:workers";
 import {
   clipHeartbeatAgents,
@@ -39,6 +40,7 @@ const BAD_ASSIGNEE_ID = {
 };
 
 export interface SpaceRpcResult {
+  removedFromRooms?: string[];
   status: number;
   bodyJson: string;
 }
@@ -285,6 +287,7 @@ export class SpaceHub extends DurableObject<Env> {
           created_at INTEGER NOT NULL,
           updated_at INTEGER NOT NULL
         );
+        ${deviceSchema}
         CREATE TABLE IF NOT EXISTS channels (
           id TEXT PRIMARY KEY,
           space_id TEXT NOT NULL,
@@ -345,6 +348,14 @@ export class SpaceHub extends DurableObject<Env> {
           PRIMARY KEY(space_id, device_id)
         );
       `);
+      // Older unused codes have no accountable issuer. Retire those codes only.
+      const inviteColumns = this.ctx.storage.sql.exec("PRAGMA table_info(device_invites)").toArray();
+      if (!inviteColumns.some(c => c.name === "minted_by")) {
+        this.ctx.storage.transactionSync(() => {
+          this.ctx.storage.sql.exec("ALTER TABLE device_invites ADD COLUMN minted_by TEXT");
+          this.ctx.storage.sql.exec("UPDATE device_invites SET revoked=1 WHERE device_hash IS NULL");
+        });
+      }
       // Board card order (rank, highest first). Existing cards keep their
       // newest-first order: rank starts as updated_at.
       const boardColumns = this.ctx.storage.sql
@@ -471,7 +482,48 @@ export class SpaceHub extends DurableObject<Env> {
     return Number(row?.r ?? 1);
   }
 
-  async listSpaces(): Promise<SpaceRpcResult> {
+  async inviteDevice(space: string, action: InviteAction): Promise<SpaceRpcResult> {
+    return this.ctx.storage.transactionSync(() => deviceInvite(this.ctx.storage.sql, space, action, Date.now()));
+  }
+
+  async deviceScope(hash: string) {
+    const row = this.ctx.storage.sql.exec(`SELECT i.id,i.space_id,d.label,d.last_seen FROM device_invites i
+      JOIN joined_devices d ON i.id=d.id WHERE i.device_hash=? AND i.revoked=0`, hash).toArray()[0];
+    if (!row) return null;
+    const now = Date.now();
+    if (now - Number(row.last_seen) >= 60000) {
+      this.ctx.storage.sql.exec("UPDATE joined_devices SET last_seen=? WHERE id=?", now, row.id);
+    }
+    return { space: String(row.space_id), id: String(row.id), label: String(row.label) };
+  }
+
+  async roomDeviceActive(id: string): Promise<boolean> {
+    return this.ctx.storage.sql.exec("SELECT 1 FROM joined_devices WHERE id=?", id).toArray().length === 1;
+  }
+
+  async listDevices(space: string, caller: string | null): Promise<SpaceRpcResult> {
+    const devices = this.ctx.storage.sql.exec(`SELECT d.id,d.label,d.joined_at AS joinedAt,d.last_seen AS lastSeen
+      FROM joined_devices d JOIN device_invites i ON i.id=d.id WHERE i.space_id=? ORDER BY d.joined_at`, space).toArray();
+    return { status: 200, bodyJson: JSON.stringify({ devices, canManage: !caller, deviceId: caller }) };
+  }
+
+  async removeDevice(space: string, id: string, caller: string | null): Promise<SpaceRpcResult> {
+    return this.ctx.storage.transactionSync(() => {
+      const sql = this.ctx.storage.sql;
+      if (caller && caller !== id) return { status: 403, bodyJson: JSON.stringify({ error: "Remove only this device." }) };
+      const found = sql.exec("SELECT 1 FROM device_invites WHERE id=? AND space_id=? AND device_hash IS NOT NULL", id, space).toArray();
+      if (!found.length) return { status: 404, bodyJson: JSON.stringify({ error: "Device not found." }) };
+      sql.exec("UPDATE device_invites SET revoked=1 WHERE minted_by=? AND device_hash IS NULL", id);
+      sql.exec("DELETE FROM joined_devices WHERE id=?", id);
+      sql.exec("UPDATE device_invites SET revoked=1,device_hash=NULL WHERE id=?", id);
+      sql.exec("DELETE FROM space_devices WHERE space_id=? AND device_id=?", space, id);
+      const removedFromRooms = sql.exec("SELECT room_id FROM channels WHERE space_id=? AND room_id IS NOT NULL", space)
+        .toArray().map(row => String(row.room_id)).filter(Boolean);
+      return { status: 200, removedFromRooms, bodyJson: JSON.stringify({ removed: true }) };
+    });
+  }
+
+  async listSpaces(scope: string | null = null): Promise<SpaceRpcResult> {
     const now = Date.now();
     const onlineCutoff = now - ONLINE_WINDOW_MS;
     const rows = this.ctx.storage.sql
@@ -480,8 +532,9 @@ export class SpaceHub extends DurableObject<Env> {
           (SELECT count(*) FROM channels c WHERE c.space_id = s.id AND c.archived_at IS NULL) AS channel_count,
           (SELECT count(*) FROM space_devices d WHERE d.space_id = s.id AND d.last_seen > ?) AS online_devices
          FROM spaces s
+         WHERE (? IS NULL OR s.id = ?)
          ORDER BY s.created_at ASC`,
-        onlineCutoff,
+        onlineCutoff, scope, scope,
       )
       .toArray();
 
@@ -1824,6 +1877,7 @@ export class SpaceHub extends DurableObject<Env> {
       for (const table of SPACE_TABLES) {
         this.ctx.storage.sql.exec(`DELETE FROM ${table} WHERE space_id = ?`, spaceId);
       }
+      this.ctx.storage.sql.exec("DELETE FROM device_invites WHERE space_id = ?", spaceId);
       this.ctx.storage.sql.exec("DELETE FROM spaces WHERE id = ?", spaceId);
       // Last: the rev triggers of the deletes above wrote this row again.
       this.ctx.storage.sql.exec("DELETE FROM space_revs WHERE space_id = ?", spaceId);
@@ -2114,7 +2168,7 @@ export class SpaceHub extends DurableObject<Env> {
    * fingerprint (devices only when it differs from the caller's) and each chat room's
    * [last seq, member rev]. Nothing here is a full read; an idle Space answers ~200 bytes.
    */
-  async syncChanges(payloadJson: string): Promise<SyncRpcResult> {
+  async syncChanges(payloadJson: string, guest: { space: string; id: string } | null = null): Promise<SyncRpcResult> {
     let req;
     try {
       req = parseSyncRequest(JSON.parse(payloadJson));
@@ -2122,6 +2176,9 @@ export class SpaceHub extends DurableObject<Env> {
       return { status: 400, body: { error: err instanceof Error ? err.message : "Invalid JSON." } };
     }
     const now = Date.now();
+    if (guest && req.spaces.some(sp => sp.id !== guest.space)) {
+      return { status: 403, body: { error: "This device key belongs to another Space." } };
+    }
     const answer: SyncAnswer = { v: 1, now, spaces: {} };
     const toLink: Array<{ spaceId: string; roomId: string }> = [];
     for (const sp of req.spaces) {
@@ -2131,7 +2188,7 @@ export class SpaceHub extends DurableObject<Env> {
         continue;
       }
       if (sp.heartbeat) {
-        this.recordHeartbeat(sp.id, req.deviceId, req.deviceName, req.platform, sp.heartbeat.wsPath, sp.heartbeat.agents, now);
+        this.recordHeartbeat(sp.id, guest?.id ?? req.deviceId, req.deviceName, req.platform, sp.heartbeat.wsPath, sp.heartbeat.agents, now);
       }
       const rev = Number(
         this.ctx.storage.sql.exec("SELECT rev FROM space_revs WHERE space_id = ?", sp.id).toArray()[0]?.rev ?? 0,

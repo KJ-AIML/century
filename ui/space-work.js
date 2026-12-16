@@ -341,11 +341,13 @@ export function spaceResources(s, detail, ch) {
         `${icon("file", 14)}<span class="ellip">${esc(name)}</span>${conflict ? `<i class="sx-cdot" aria-hidden="true"></i><span class="sr-only">${T(", conflict", ", ขัดกัน")}</span>` : ""}<span class="sx-ver">v${esc(f.version || 1)}</span></button>`;
     }).join("") : `<p class="sx-tree-empty">${T("No files yet", "ยังไม่มีไฟล์")}</p>`) + "</div>").join("");
 
+  const guest = detail.canManage === false;
+  const readOnly = guest && (isRulesFile(active?.relPath) || active?.relPath?.toLowerCase() === "docs/setup.md");
   const newForm = `<form class="sx-newfile" data-form="space-file-new" data-space="${esc(sp.id)}" aria-label="${T("New shared file", "ไฟล์แชร์ใหม่")}">
-      <div class="sx-newfile-row"><select name="folder" aria-label="${T("Folder", "โฟลเดอร์")}">${SYNC_FOLDERS.map((f) => `<option value="${f}"${f === (s.resNewFolder || "share-resources") ? " selected" : ""}>${f}/</option>`).join("")}</select>
+      <div class="sx-newfile-row"><select name="folder" aria-label="${T("Folder", "โฟลเดอร์")}">${SYNC_FOLDERS.filter(f=>!guest || f!=="rules").map((f) => `<option value="${f}"${f === (s.resNewFolder || "share-resources") ? " selected" : ""}>${f}/</option>`).join("")}</select>
       <input name="name" required maxlength="160" autocomplete="off" placeholder="notes.md" aria-label="${T("File name", "ชื่อไฟล์")}" pattern="[^.\\\\:][^\\\\:]*" data-draft="space-file-new-name" />
       <button type="submit" class="sx-icon sx-icon-boxed" aria-label="${T("Create file", "สร้างไฟล์")}" title="${T("Create file", "สร้างไฟล์")}">${icon("plus", 14)}</button></div>
-      <p class="sx-hint">${T("Files must be inside docs/, rules/ or share-resources/.", "ไฟล์ต้องอยู่ใน docs/, rules/ หรือ share-resources/ เท่านั้น")}</p>
+      <p class="sx-hint">${guest ? T("Create files in docs/ or share-resources/. Rules and docs/SETUP.md are read only.", "สร้างไฟล์ใน docs/ หรือ share-resources/ ส่วน rules/ และ docs/SETUP.md อ่านได้อย่างเดียว") : T("Files must be inside docs/, rules/ or share-resources/.", "ไฟล์ต้องอยู่ใน docs/, rules/ หรือ share-resources/ เท่านั้น")}</p>
       ${s.resNewError ? `<p class="sx-error" role="alert">${esc(s.resNewError)}</p>` : ""}
     </form>`;
 
@@ -357,12 +359,12 @@ export function spaceResources(s, detail, ch) {
         ${conflictSet.has(active.relPath) ? `<button type="button" class="sx-tag sx-tag-btn" data-tone="warn" data-act="space-conflict-diff" data-id="${esc(active.relPath)}">${icon("alert", 12)}${T("Changed on both sides · View diff", "ถูกแก้ทั้งสองฝั่ง · ดู diff")}</button>` : ""}
         <span class="sx-spacer"></span>
         <div class="sx-seg" role="group" aria-label="${T("Editor mode", "โหมดแก้ไข")}"><button type="button" data-act="space-file-mode" data-id="edit" aria-pressed="${!preview}">${T("Edit", "แก้ไข")}</button><button type="button" data-act="space-file-mode" data-id="preview" aria-pressed="${preview}">${T("Preview", "ดูตัวอย่าง")}</button></div>
-        <button type="submit" class="button primary sx-primary" aria-keyshortcuts="Meta+S Control+S">${T("Save and sync", "บันทึกและซิงก์")}<kbd>${IS_MAC ? "⌘" : "Ctrl "}S</kbd></button></div>
+        <button type="submit"${readOnly ? " disabled" : ""} class="button primary sx-primary" aria-keyshortcuts="Meta+S Control+S">${readOnly ? T("Read only","อ่านอย่างเดียว") : T("Save and sync", "บันทึกและซิงก์")}<kbd>${IS_MAC ? "⌘" : "Ctrl "}S</kbd></button></div>
       ${s.resStale?.[`${sp.id}:${active.relPath}`] ? `<div class="sx-stale" role="alert">${icon("alert", 13)}<p>${T(`Changed in the Space while you were editing (now v${esc(active.version || 1)}${active.updatedBy ? " by " + esc(active.updatedBy) : ""}). Your unsaved text is kept: Save to replace the new version, or Discard to load it.`, `ไฟล์ถูกแก้ใน Space ระหว่างที่คุณแก้ (ตอนนี้ v${esc(active.version || 1)}${active.updatedBy ? " โดย " + esc(active.updatedBy) : ""}) ข้อความที่ยังไม่บันทึกยังอยู่: กดบันทึกเพื่อแทนที่ หรือทิ้งเพื่อโหลดเวอร์ชันใหม่`)}</p><button type="button" class="button" data-act="space-file-discard" data-id="${esc(active.relPath)}">${T("Discard my edit", "ทิ้งที่แก้ไว้")}</button></div>` : ""}
       <input type="hidden" name="relPath" value="${esc(active.relPath)}" />
       ${s.resSaveError ? `<p class="sx-error sx-editor-error" role="alert">${icon("alert", 13)}<span>${esc(s.resSaveError)}</span></p>` : ""}
       ${preview ? `<div class="sx-preview" data-scroll="space-file-preview">${markdown(s.resPreviewText ?? active.content ?? "")}</div><textarea name="content" hidden data-draft="${esc(draftKey)}">${esc(active.content || "")}</textarea>`
-        : `<textarea name="content" class="space-editor-area sx-code" spellcheck="false" aria-label="${esc(active.relPath)}" data-draft="${esc(draftKey)}" data-scroll="space-file-editor">${esc(active.content || "")}</textarea>`}
+        : `<textarea${readOnly ? " readonly" : ""} name="content" class="space-editor-area sx-code" spellcheck="false" aria-label="${esc(active.relPath)}" data-draft="${esc(draftKey)}" data-scroll="space-file-editor">${esc(active.content || "")}</textarea>`}
     </form>`
     : emptyState("file", T("No shared files yet", "ยังไม่มีไฟล์ที่แชร์"), T("Create one in docs/, rules/ or share-resources/; it syncs to every device in the Space.", "สร้างไฟล์ใน docs/, rules/ หรือ share-resources/ แล้วจะซิงก์ไปทุกเครื่องใน Space"));
 
@@ -519,7 +521,10 @@ export function installSpaceWork() {
     }
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && shortcutKey(e, "s")) {
       const form = document.querySelector('#page form.sx-editor[data-form="space-file-save"]');
-      if (form) { e.preventDefault(); form.requestSubmit(); }
+      if (form) {
+        e.preventDefault();
+        if (!form.querySelector('button[type="submit"]:disabled')) form.requestSubmit();
+      }
     }
   });
 }

@@ -96,6 +96,17 @@ assert.deepEqual(fileTree(detail.files).map((x) => [x.folder, x.files.length]), 
 assert.ok(isRulesFile("rules/AGENTS.md") && !isRulesFile("docs/rules/x.md"));
 
 const rch = { id: "c-res", name: "share-resources", kind: "resources" };
+const guestRules = spaceResources({ spaceSelectedFile: "rules/AGENTS.md" }, {...detail,canManage:false}, rch);
+assert.match(guestRules, /<textarea readonly name="content"/);
+assert.doesNotMatch(guestRules, /<option value="rules"/);
+assert.match(guestRules, /type="submit" disabled class="button primary sx-primary"/);
+const guestSetup = spaceResources({ spaceSelectedFile: "docs/SETUP.md" }, {...detail,canManage:false}, rch);
+assert.match(guestSetup, /<textarea readonly name="content"/);
+assert.match(guestSetup, /type="submit" disabled class="button primary sx-primary"/);
+const guestDocs = spaceResources({ spaceSelectedFile: "docs/notes.md" }, {
+  ...detail,canManage:false,files:[{relPath:"docs/notes.md",content:"Notes",version:1}]
+}, rch);
+assert.doesNotMatch(guestDocs, /<textarea readonly/);
 html = spaceResources({ spaceSelectedFile: "rules/AGENTS.md" }, detail, rch);
 assert.ok(!html.includes("<img"), "file content and updatedBy are escaped");
 assert.ok(html.includes('data-form="space-file-save" data-space="sp1"'));

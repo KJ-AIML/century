@@ -80,6 +80,7 @@ export function relayState(s) {
   const relay = s.data?.teamRelay || {};
   const th = s.settings?.language === "th", T = (en, thai) => (th ? thai : en);
   const profile = activeRelay(s);
+  if (profile?.revoked) return { key:"unreachable", label:T("No access to this Space","ไม่มีสิทธิ์เข้าถึง Space นี้") };
   if (profile) return profile.offline
     ? { key: "unreachable", label: profile.label + T(" unreachable", " ติดต่อไม่ได้") }
     : { key: "ok", label: profile.label + T(" relay connected", " เชื่อมต่อแล้ว") };

@@ -63,6 +63,8 @@ import { paletteDialog, paletteItems, scopesHtml, resultsHtml, loadRecent, saveR
 import { THREAD_PAGE, threadPage, windowFor } from "./thread-window.js";
 import { createChatFollow } from "./chat-follow.js";
 import { profileAction } from "./relay-profiles.js";
+import { inviteDevice, joinDevice } from "./device-invite.js";
+import { loadDevices } from "./device-access.js";
 import { activeRelay, boundSpaces, discoverSpaces, selectedRelay, roomRelay, relayBanner } from "./space-relay.js";
 import { heldSpace, localDetail, pendingSpaces, showMigration } from "./relay-migration.js";
 import { installChatImages } from "./chat-images.js";
@@ -1021,7 +1023,11 @@ async function loadSpaceDetail(spaceId, { selectChannel = "", keepChannel = fals
   let detail;
   const held = heldSpace(state,spaceId);
   try {
-    detail = held ? localDetail(state,held) : await invoke("desktop.spaceDetail", { spaceId });
+    const relay = activeRelay(state);
+    if (relay?.revoked && state.activeSpaceId === spaceId) {
+      const name = state.spacesList.find(sp=>sp.id===spaceId)?.name || relay.label;
+      detail = {...localDetail(state,{spaceId,name}),relayId:relay.id,canManage:false};
+    } else detail = held ? localDetail(state,held) : await invoke("desktop.spaceDetail", { spaceId });
   } catch (err) {
     // R5: the board channel shows this with Retry while the Space has no detail yet.
     if (state.activeSpaceId === spaceId && !state.spaceDetail) {
@@ -1036,7 +1042,7 @@ async function loadSpaceDetail(spaceId, { selectChannel = "", keepChannel = fals
   if (state.activeSpaceId !== spaceId) return detail;
   state.spaceDetailError = "";
   state.spaceDetail = detail;
-  if (!held && detail?.local?.spaceId) {
+  if (!held && !detail?.offline && detail?.local?.spaceId) {
     invoke("desktop.spaceHeartbeat", { spaceId }).catch(() => {});
   }
   const channels = detail?.channels || [];
@@ -1209,7 +1215,7 @@ setInterval(async () => {
   updateProfileSpaces();
   paint();
   if (state.dialog?.type === "space-create") paintDialog();
-  if (activeRelay(state)?.offline === false && !state.spaceDetail)
+  if ((activeRelay(state)?.revoked || activeRelay(state)?.offline === false) && !state.spaceDetail)
     loadSpaceDetail(state.activeSpaceId).catch(() => {});
 }, LOCAL_CHECK_MS);
 // Other devices change the Space too (cards, issues, channels, who is at the table). Every
@@ -1652,6 +1658,19 @@ async function act(button) {
   if (action === "migration-choose") return reviewMigration();
   if (action === "migration-unlock") return locked(action, button, () => refreshMigration(true));
   if (action === "welcome-test") return welcomeRelay(button.form, true);
+  if (action === "invite-device") {
+    button.closest("details")?.removeAttribute("open");
+    if (!activeRelay(state)?.id || activeRelay(state).offline) return;
+    return inviteDevice(state, invoke);
+  }
+  if (action === "join-device") {
+    return joinDevice(state, invoke, async ({spaceId,relayId}) => {
+      await refreshProfiles();
+      updateProfileSpaces();
+      paint();
+      await openSpaceOnboardDialog(spaceId, relayId);
+    }, showError, button.hasAttribute("data-rejoin"));
+  }
   if (action?.startsWith("profile-") && button.closest("#settings-relay, .sr-picker, .sr-banner, .team-relay-card")) {
     if (state.dialog?.type === "members") state.dialog.advanced = true;
     else button.closest("details")?.removeAttribute("open");
@@ -1984,6 +2003,7 @@ async function act(button) {
     // Settings lists the saved keys too (the routing assistant picks one).
     spaceAdmin.loadSecrets(spaceId);
     if (state.spaceSection === "settings") {
+      if (activeRelay(state)?.id && !activeRelay(state).offline) loadDevices(state,spaceId,invoke,paint);
       invoke("desktop.spaceReposStatus", { spaceId }).then((res) => {
         if (state.spaceSetup?.spaceId === spaceId) {
           state.spaceSetup.repoStatus = res;

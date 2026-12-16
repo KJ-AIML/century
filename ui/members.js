@@ -135,7 +135,7 @@ function agentRow(a, device, ctx, now, source, T, sessions) {
   const label = a.name + " · " + (a.provider || "CLI") + " · " + st.label;
   const role = a.role || sessions?.get(a.id)?.role || "";
   const row = mentionRow({ ...a, role }, st, role ? label.replace(" · ", " · " + role + " · ") : label);
-  if (!canRemove(a, device, now, source)) return row;
+  if (ctx.canManage === false || !canRemove(a, device, now, source)) return row;
   const remove = T(`Remove ${a.name} from #${ctx.channelName}`, `นำ ${a.name} ออกจาก #${ctx.channelName}`);
   return `<div class="mb-agent-row">${row}<button type="button" class="mb-remove" data-act="member-remove" data-id="${esc(a.id)}" data-name="${esc(a.name)}" data-device="${esc(device.deviceName)}" data-seen="${esc(String(Number(a.lastSeen) || 0))}" title="${esc(remove)}" aria-label="${esc(remove)}">${icon("trash", 14)}</button></div>`;
 }
@@ -390,7 +390,7 @@ export function installMembers({ state, paint, invoke, patch, openDialog = () =>
   function render() {
     const ctx = ctxNow();
     if (!slot || !ctx || !visible) return;
-    patch(slot, membersDrawer(m, ctx, Date.now(), { th: state.settings?.language === "th", sessions: state.data?.sessions || [], devices: state.spaceDetail?.space?.id === ctx.spaceId ? state.spaceDetail.devices : [] }));
+    patch(slot, membersDrawer(m, { ...ctx, canManage:state.spaceDetail?.canManage }, Date.now(), { th: state.settings?.language === "th", sessions: state.data?.sessions || [], devices: state.spaceDetail?.space?.id === ctx.spaceId ? state.spaceDetail.devices : [] }));
   }
 
   /** Called at the end of every app paint: shows or hides the slot and starts or stops polling. */

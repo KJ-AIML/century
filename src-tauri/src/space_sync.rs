@@ -110,6 +110,7 @@ struct SpaceSeen {
 #[derive(Default, Clone, Copy)]
 struct RelaySeen {
     unreachable: bool,
+    revoked: bool,
     paused: bool,
 }
 
@@ -457,7 +458,8 @@ impl Engine {
         let relays: serde_json::Map<String, Value> = inner
             .relays
             .iter()
-            .map(|(id, r)| (id.clone(), json!({"unreachable": r.unreachable, "paused": r.paused})))
+            .map(|(id, r)| (id.clone(), json!({"unreachable": r.unreachable, "paused": r.paused,
+                "revoked":r.revoked, "reason":r.revoked.then_some("Device access revoked.")})))
             .collect();
         json!({
             "mode": match inner.mode { Mode::Changes => "changes", Mode::Legacy => "legacy", Mode::Unknown => "unknown" },
@@ -585,6 +587,7 @@ pub(crate) fn tick(team: &Arc<Team>, bindings: &[Value], routes: &Routes, next_h
         }
         if let Some(seen) = engine.lock().relays.get_mut(key) {
             seen.unreachable = result.is_err();
+            seen.revoked = result.as_ref().is_err_and(|e| e.contains("Device access revoked."));
         }
     }
     let empty = Vec::new();

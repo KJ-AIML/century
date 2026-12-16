@@ -381,12 +381,14 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             Ok(json!({ "joined": joined, "members": members }))
         }
         "space-device-info" => {
+            let space_id = optional(p, "spaceId", 160)?;
             let device_id: String = db.query_row(
-                "SELECT device_id FROM team_identity WHERE slot=1",
-                [],
+                "SELECT coalesce((SELECT d.device_id FROM relay_device_grants d
+                 JOIN local_spaces s ON s.relay_id=d.relay_id WHERE s.space_id=?1),
+                 device_id) FROM team_identity WHERE slot=1",
+                [space_id.as_deref()],
                 |r| r.get(0),
             )?;
-            let space_id = optional(p, "spaceId", 160)?;
             let (ws_path, agents) = if let Some(sid) = space_id {
                 let binding: Option<(String, String)> = db
                     .query_row(

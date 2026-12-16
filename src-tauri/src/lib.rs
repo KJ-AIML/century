@@ -73,6 +73,9 @@ fn route(team: &Arc<team::Team>, core: &Controller, op: &str, payload: Value) ->
         "desktop.teamJoin" => return team.join(&payload),
         "desktop.teamJoinCode" => return team.join_code(&payload),
         "desktop.teamRelayConfig" => return team.relay_config(&payload),
+        "relay.devices" | "relay.removeDevice" => {
+            return team.store().device_invite(team, op, &payload);
+        }
         "relay.migrationStatus" | "relay.migrationRetry" | "relay.confirmSpace" => {
             return team.store().relay_migration(op, &payload);
         }

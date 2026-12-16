@@ -316,16 +316,16 @@ export function channelDialog(s, head) {
         <input name="topic" autocomplete="off" maxlength="240" value="${esc(ch.topic || "")}" placeholder="${esc(T(s, "What this channel is for", "ห้องนี้ใช้ทำอะไร"))}" /></label>
       <div class="modal-foot"><button type="submit" class="button primary">${esc(T(s, "Save", "บันทึก"))}</button></div>
     </form>
-    ${(ch.kind || "chat") === "chat" ? turnsPart(s, d, detail, ch) : ""}
+    ${detail?.canManage !== false && (ch.kind || "chat") === "chat" ? turnsPart(s, d, detail, ch) : ""}
     <div class="chan-rows">
       <div class="chan-row"><span><strong>${esc(T(s, "Mute on this device", "ปิดเสียงบนเครื่องนี้"))}</strong><small>${esc(T(s, "Only this computer. Other devices keep their own setting.", "เฉพาะเครื่องนี้ เครื่องอื่นตั้งค่าของตัวเอง"))}</small></span>
         ${btn(muted ? T(s, "Unmute", "เปิดเสียง") : T(s, "Mute", "ปิดเสียง"), "chan-mute", { id: ch.id, cls: "button compact", glyph: "moon", attrs: `aria-pressed="${muted}"` })}</div>
-      <div class="chan-row"><span><strong>${esc(T(s, "Position in the sidebar", "ตำแหน่งในแถบข้าง"))}</strong><small>${esc(T(s, "For every device in the Space.", "สำหรับทุกเครื่องใน Space"))}</small></span>
+${detail?.canManage === false ? `<div class="da-info">${icon("info",14)}${T(s,"This device joined with a code. Ask someone with full access to reorder, archive or delete channels.","เครื่องนี้เข้าร่วมด้วยรหัส ขอให้ผู้มีสิทธิ์เต็มช่วยจัดลำดับ เก็บถาวร หรือลบห้อง")}</div>` : `      <div class="chan-row"><span><strong>${esc(T(s, "Position in the sidebar", "ตำแหน่งในแถบข้าง"))}</strong><small>${esc(T(s, "For every device in the Space.", "สำหรับทุกเครื่องใน Space"))}</small></span>
         <span class="chan-row-acts">${btn(T(s, "Move up", "เลื่อนขึ้น"), "chan-move", { id: ch.id, cls: "button compact", attrs: `data-dir="-1"${up ? "" : " disabled"}` })}${btn(T(s, "Move down", "เลื่อนลง"), "chan-move", { id: ch.id, cls: "button compact", attrs: `data-dir="1"${down ? "" : " disabled"}` })}</span></div>
       <div class="chan-row"><span><strong>${esc(ch.archived ? T(s, "Unarchive", "เลิกเก็บถาวร") : T(s, "Archive", "เก็บถาวร"))}</strong><small>${esc(ch.archived ? T(s, "Back in the sidebar, open for posts.", "กลับมาอยู่ในแถบข้าง โพสต์ได้อีกครั้ง") : T(s, "Hidden under Archived, read only. Nothing is lost.", "ซ่อนไว้ใต้ เก็บถาวร อ่านได้อย่างเดียว ไม่มีอะไรหาย"))}</small></span>
         ${btn(ch.archived ? T(s, "Unarchive", "เลิกเก็บถาวร") : T(s, "Archive", "เก็บถาวร"), "chan-archive", { id: ch.id, cls: "button compact", glyph: "box", attrs: `data-archived="${!ch.archived}"` })}</div>
       <div class="chan-row is-danger"><span><strong>${esc(T(s, "Delete channel", "ลบห้อง"))}</strong><small>${esc(T(s, "Removes it for every device. Asks you to type the name.", "ลบออกจากทุกเครื่อง ต้องพิมพ์ชื่อห้องเพื่อยืนยัน"))}</small></span>
-        ${btn(T(s, "Delete…", "ลบ…"), "chan-delete", { id: ch.id, cls: "button compact danger", glyph: "trash" })}</div>
+        ${btn(T(s, "Delete…", "ลบ…"), "chan-delete", { id: ch.id, cls: "button compact danger", glyph: "trash" })}</div>`}
     </div>${errorBox}</div>`;
 }
 
@@ -352,7 +352,7 @@ function turnsPart(s, d, detail, ch) {
 function manageDialog(s, head, d, channels) {
   const muted = s.chan?.muted || readMuted();
   const row = (c) => {
-    const up = moveChannel(channels, c.id, -1), down = moveChannel(channels, c.id, 1);
+    const up = s.spaceDetail?.canManage !== false && moveChannel(channels, c.id, -1), down = s.spaceDetail?.canManage !== false && moveChannel(channels, c.id, 1);
     const tags = [c.archived ? T(s, "Archived", "เก็บถาวร") : "", isChannelMuted(d.spaceId, c.id, muted) ? T(s, "Muted", "ปิดเสียง") : ""].filter(Boolean);
     return `<li class="chan-manage-row${c.archived ? " is-archived" : ""}">${icon(glyphOf(c.kind), 14)}<span class="mono">${esc(c.name)}</span>` +
       `${tags.map((x) => `<small class="chan-tag">${esc(x)}</small>`).join("")}<span class="chan-row-acts">` +

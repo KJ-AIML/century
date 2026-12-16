@@ -6,6 +6,10 @@ use std::process::Command;
 
 pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, String> {
     match op {
+        "desktop.spaceInviteDevice" | "desktop.spaceRevokeDeviceInvite"
+        | "desktop.spacePreviewDeviceInvite" | "desktop.spaceRedeemDeviceInvite" => {
+            team.store().device_invite(team, op, p)
+        }
         "desktop.spaceDefaults" => defaults(team),
         "desktop.spaceCheckTools" => Ok(json!({ "tools": check_tools() })),
         "desktop.spaceList" => list_spaces(team, p),

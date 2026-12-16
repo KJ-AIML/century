@@ -88,6 +88,48 @@ const views = [
   ...[1, 2, 3, 4].map((n) => ({ name: `setup-long-${n}`, kind: "space", longPaths: true, view: space("c-general"), steps: onboarding(n) })),
   { name: "local-studio", kind: "local", view: { view: "desk", workspaceId: "ws1" } },
   { name: "space-chat", kind: "space", view: space("c-general") },
+  ...["en","th"].flatMap(lang => ["members","confirm","success","removed","guest","channel","self","rejoin"].map(mode => {
+    const settings = [{click:"#space-rail .sb-head-actions [data-act=space-settings]"},{wait:"#sa-members .da-rows"}];
+    const rows = [{click:"#page [data-act=sa-jump][data-id=sa-members]"},{wait:"#sa-members [data-act=sa-device-remove]"}];
+    const confirm = [{click:"#sa-members [data-act=sa-device-remove][data-id=nok]"},{wait:"#modal .da-confirm"}];
+    return {name:"device-access-"+mode+"-"+lang, lang, kind:"space", spaceMode:"relay-access-"+mode,
+      tags:["mac-dark"], widths:[1360], view:space("c-general"), setup:true, chanMode:"on",
+      steps:[{wait:".sr-badge > button"}, ...(
+        mode==="self"?[...settings,...rows,...confirm,{click:"#modal [data-act=sa-device-confirm]"},{wait:"#space-relay-banner .da-revoked"}]:
+        mode==="rejoin"?[{wait:"#sheet .da-revoked"},{click:"#sheet [data-rejoin]"},{wait:".di-dialog .rp-save:disabled"}]:
+        mode==="removed"?[{wait:"#sheet .da-revoked"},{wait:"#sheet .da-readonly textarea:disabled"},{eval:'!document.querySelector("#sheet :is(.card-composer,[data-act=reply-question],[data-act=quote-message])")'}]:
+        mode==="channel"?[{click:"#sheet .conv-acts [data-act=chan-settings]"},{wait:"#modal .da-info"},
+          {eval:'!document.querySelector("#modal :is([data-act=chan-delete],[data-act=chan-archive],[data-act=chan-move])")'}]:
+        mode==="guest"?[...settings,{wait:"#sa-overview input:disabled"},{wait:"#sa-setup .da-rows"},
+          {eval:'document.querySelectorAll("#sa-members [data-act=sa-device-remove]").length===1 && !document.querySelector("#sa-danger [data-act=sa-delete]")'}]:
+        [...settings,...rows,...(mode==="members"?[]:confirm),...(mode==="success"?[
+          {click:"#modal [data-act=sa-device-confirm]"},{wait:"#sa-members .da-rows"},
+          {wait:"#sa-members:not(:has([data-id=nok])) [data-id=build]"},
+          {eval:'window.__mockLog.filter(op=>op==="relay.removeDevice").length===1'}]:[])])]};
+  })),
+  ...["en","th"].flatMap(lang => ["menu","code","welcome","preview","expired","revoked","join"].map(mode => {
+    const fromSpace = ["menu","code","revoked"].includes(mode);
+    return { name:"device-invite-"+mode+"-"+lang, lang, kind:fromSpace?"space":"welcome",
+      spaceMode:fromSpace?"relay-badge":undefined, tags:["mac-dark"], widths:[1360],
+      view:fromSpace?space("c-general"):{view:"desk"},
+      steps:fromSpace ? [
+        {wait:".sr-badge > button"},{click:".sb-menu summary"},{wait:"[data-act=invite-device]:enabled"},
+        ...(mode==="menu"?[]:[{click:"[data-act=invite-device]"},{wait:".di-dialog [data-copy]"}]),
+        ...(mode==="revoked"?[{click:".di-dialog [data-revoke]"},{wait:".di-dialog:not(:has([data-copy]))"}]:[]),
+      ] : [
+        {wait:"[data-act=join-device]"},
+        ...(mode==="welcome"?[]:[{click:"[data-act=join-device]"},{wait:".di-dialog .rp-save:disabled"},
+          {eval:`(()=>{const i=document.querySelector(".di-dialog input");i.value="century1:fixture-${mode}";i.dispatchEvent(new Event("input",{bubbles:true}));return true;})()`},
+          {wait:mode==="expired"?".di-dialog [aria-invalid=true]":".di-dialog .rp-save:enabled"}]),
+        ...(mode==="join"?[
+          {eval:`(()=>{const i=document.querySelector(".di-dialog input");i.value="";i.dispatchEvent(new Event("input"));return document.querySelector(".di-dialog .rp-save").disabled && !document.querySelector(".di-box");})()`},
+          {eval:`(()=>{const i=document.querySelector(".di-dialog input");i.value="century1:fixture-join";i.dispatchEvent(new Event("input"));return true;})()`},
+          {wait:".di-dialog .rp-save:enabled"},{click:".di-dialog .rp-save"},
+          {wait:'#modal [data-dialog="space-onboard"] .so-stepper'},
+          {eval:'window.__mockLog.filter(op=>op==="desktop.spaceRedeemDeviceInvite").length===1 && !document.querySelector(".di-dialog")'},
+        ]:[]),
+      ] };
+  })),
   ...["later","confirm"].map(choice => ({
     name:"relay-migration-test-"+choice, kind:"space", spaceMode:"migration-choose",
     tags:["mac-dark"], widths:[1360], view:space("c-general"),
