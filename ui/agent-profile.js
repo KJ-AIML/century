@@ -7,6 +7,7 @@
 // the profile names the secrets, Rust resolves them at launch.
 import { esc, icon, avatar } from "./visuals.js";
 import { driftNotice } from "./agent-library.js";
+import * as sk from "./skeleton.js";
 
 let TH = false;
 const T = (en, th) => (TH ? th : en);
@@ -177,6 +178,18 @@ function toolsHint(provider) {
   }[provider] || "";
 }
 
+/** K-7: the profile while it loads. Section labels are blocks too: which sections show depends on the provider. */
+function profileSkeleton(label) {
+  const hr = '<div class="sk-hr" aria-hidden="true"></div>';
+  const mcpRow = (w) => sk.listRow({ title: w, sub: "", meta: 0, trail: sk.row(64) });
+  return sk.region(label, `<div class="sk-profile">` +
+    sk.listRow({ lead: sk.avatar(32), title: 110, sub: 220, meta: 0 }) + hr +
+    sk.line(130) + sk.line(70) + `<div class="sk-pair">${sk.row("100%")}${sk.row(100)}</div>` +
+    sk.line(50) + sk.card(34) + sk.line(60) + sk.card(34) + hr +
+    sk.line(150) + sk.card(96) + hr + sk.line(100) + mcpRow(160) + mcpRow(120) + hr +
+    `<div class="sk-foot">${sk.row(70)}${sk.row(110)}</div></div>`, { tone: "surface" });
+}
+
 export function agentProfileDialog(s) {
   setLang(s);
   const ap = s.ap || {};
@@ -186,7 +199,7 @@ export function agentProfileDialog(s) {
   const shell = (body) => `<div class="modal-inner ap-dialog" data-dialog="ap-profile">${head}${body}<div id="modal-error" class="form-error" role="alert" hidden></div></div>`;
   if (!session) return shell(`<p class="form-hint">${T("This session is no longer here.", "session นี้ไม่อยู่แล้ว")}</p>`);
   if (ap.error && !ap.data) return shell(`<p class="sx-error" role="alert">${icon("alert", 13)}<span>${esc(ap.error)}</span></p>`);
-  if (!ap.data || !ap.draft) return shell(`<p class="form-hint" role="status">${T("Loading the profile…", "กำลังโหลดโปรไฟล์…")}</p>`);
+  if (!ap.data || !ap.draft) return shell(profileSkeleton(T("Loading the profile…", "กำลังโหลดโปรไฟล์…")));
   const d = ap.draft, data = ap.data, sup = data.support || {};
   const words = SUPPORT_WORDS[sup.instructions] || SUPPORT_WORDS.none;
   const provider = session.provider || "CLI";

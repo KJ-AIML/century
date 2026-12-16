@@ -28,6 +28,7 @@ import {
   stageTone,
 } from "./visuals.js";
 import { L, LF, chatTh, channelTopic } from "./chat-th.js";
+import * as sk from "./skeleton.js";
 import { attachmentsHtml } from "./chat-images.js";
 import { spaceBrief } from "./space-admin.js";
 import { home } from "./home.js";
@@ -87,7 +88,10 @@ function modelConfig(s, session, inApp, live) {
   const catalog = s.modelCatalog?.[session.provider];
   const runsHere = inApp || isNative(session);
   if (!runsHere) return "";
-  if (!catalog) return '<div class="model-config is-loading">' + icon("refresh", 14) + "<span>Loading " + esc(session.provider) + " models…</span></div>";
+  // K-12: the Model and Effort labels stay; their selects are field-shaped blocks.
+  if (!catalog) return sk.region("Loading " + session.provider + " models…",
+    '<div class="model-config sk-model-config"><label><span>Model</span>' + sk.row("100%") + '</label><label><span>Effort</span>' + sk.row("100%") + "</label></div>",
+    { extra: "sk-model-region", tone: "surface" });
   if (catalog.error) return '<div class="model-config is-loading">' + icon("alert", 14) + "<span>" + esc(catalog.error) + "</span>" +
     btn("Retry", "retry-models", {id: session.provider, cls: "text-button", glyph: "refresh"}) + "</div>";
   const restart = inApp && live;
@@ -562,7 +566,8 @@ function formatLogBody(role, body) {
 
 export function logRows(s) {
   if (s.logFor !== s.sessionId)
-    return '<div class="empty compact-empty">Loading session activity…</div>';
+    return sk.region("Loading session activity…", '<div class="sk-log">' + [[["68%", "48%"]], [["72%"]], [["86%", "68%", "28%"]], [["52%"]]].map(([body]) =>
+      '<div class="sk-log-row" aria-hidden="true"><div class="sk-pair">' + sk.line(44) + sk.line(36) + "</div>" + body.map((w) => sk.line(w)).join("") + "</div>").join("") + "</div>");
   if (!s.logs.length)
     return '<div class="empty compact-empty">No activity recorded for this session.</div>';
   return s.logs.map(row => {
@@ -814,8 +819,18 @@ export function drawer(s, t) {
     '<div class="drawer-actions">'+tools+'</div></section></div>'})+'</div>';
 }
 
+/** K-2: the Files tab while the conversation loads: evidence card, mentioned files, decisions. */
+function evidenceSkeleton() {
+  const card = sk.box('<div class="sk-list-row">' + sk.icon(14) + sk.line(56) + "</div>" + sk.line("100%") + sk.line("100%") + sk.line("46%") +
+    '<div class="sk-split">' + sk.row(96) + sk.row(72) + '</div><div class="sk-foot">' + sk.line(70) + sk.line(84) + "</div>");
+  const file = (w) => sk.listRow({ lead: sk.row(30, "sk-file-chip"), title: w, sub: "", meta: 0, trail: sk.icon(12) });
+  const decision = (t, sub) => sk.listRow({ iconSize: 12, title: t, sub });
+  return sk.region(L("Loading evidence…"), '<div class="sk-evidence">' + card + sk.line(110) + file(170) + file(130) + file(180) +
+    sk.line(130) + decision(90, 220) + decision(90, 180) + decision(90, 240) + "</div>", { tone: "surface" });
+}
+
 export function taskEvidence(s, task) {
-  if (s.threadFor !== task.id) return '<p>'+L("Loading evidence…")+'</p>';
+  if (s.threadFor !== task.id) return evidenceSkeleton();
   const rows = s.thread.filter(post=>["reference","result","decision","handoff"].includes(post.kind)).slice().reverse();
   const mentioned=new Map();
   const filePattern=/[\w./-]+\.(?:html|css|json|md|rs|js|ts|py|tsx|jsx|png|webp|jpe?g|svg)\b/gi;
@@ -1032,7 +1047,8 @@ export function briefFold(message, body = message?.body) {
   };
 }
 export function threadRows(s, t) {
-  if (s.threadFor !== t.id) return '<div class="empty compact-empty">'+L("Loading conversation…")+'</div>';
+  if (s.threadFor !== t.id) return sk.region(L("Loading conversation…"), '<div class="sk-thread">' + sk.line(40, "sk-day") +
+    sk.MESSAGE_ROWS.map(([n, body]) => sk.messageRow(n, body)).join("") + "</div>");
   if (!s.thread.length) return noItems(L("Start the conversation"), L("Ask a question or share a file with the participants."));
   // Agent requests: answer and outcome posts fold into their request card (requests.js).
   const outcomes = threadOutcomes(s.thread);

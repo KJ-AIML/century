@@ -13,6 +13,7 @@
 // Every relay or user value goes through esc(). Thai strings via T(en, th). Pure helpers are
 // exported for tests/agent-work.mjs.
 import { esc, icon, avatar } from "./visuals.js";
+import * as sk from "./skeleton.js";
 
 let TH = false;
 const T = (en, th) => (TH ? th : en);
@@ -379,7 +380,7 @@ function assignDialog(s, d) {
     `<label class="aw-opt${extra}"><input type="radio" name="who" value="${esc(value)}"${pick === value ? " checked" : ""}>${body}</label>`;
   const agentRows = agents.map((a) => radio(`agent:${a.id || a.name}`,
     `${avatar(a.provider, "tiny")}<span class="aw-opt-t"><strong>${esc(a.name)}</strong><small>${esc(a.device || "")}${a.isThisDevice ? ` · ${T("this device", "เครื่องนี้")}` : ""}</small></span>` +
-    `<span class="aw-reach" data-reach="${a.reachable ? "yes" : "no"}">${a.reachable ? (isIssue ? T("Gets the brief", "ส่ง brief ได้") : T("Gets the card", "ส่งการ์ดให้ได้")) : loaded ? T("No shared channel", "ไม่มีห้องร่วม") : ""}</span>`,
+    `<span class="aw-reach" data-reach="${a.reachable ? "yes" : "no"}">${a.reachable ? (isIssue ? T("Gets the brief", "ส่ง brief ได้") : T("Gets the card", "ส่งการ์ดให้ได้")) : loaded ? T("No shared channel", "ไม่มีห้องร่วม") : sk.line(84)}</span>`,
     a.reachable ? "" : " is-far")).join("");
   const peopleRows = people.map((p) => radio(`name:${p}`, `<span class="aw-initials" aria-hidden="true">${icon("monitor", 12)}</span><span class="aw-opt-t"><strong>${esc(p)}</strong><small>${p === thisDevice ? T("Person at this device", "คนที่เครื่องนี้") : T(`Person at ${esc(p)}`, `คนที่เครื่อง ${esc(p)}`)}</small></span>`)).join("");
   const title = isIssue ? T(`Assign issue #${row.number}`, `มอบหมาย Issue #${row.number}`) : T("Assign card", "มอบหมายการ์ด");
@@ -391,7 +392,8 @@ function assignDialog(s, d) {
   return `<div class="modal-inner aw-dialog" data-dialog="aw-assign">${head(title)}` +
     `<p class="form-hint aw-subject">${esc(row.title)}</p>` +
     `<form class="form-grid" data-form="aw-assign" data-kind="${isIssue ? "issue" : "card"}" data-id="${esc(row.id)}" data-space="${esc(detail.space?.id || "")}">` +
-    `<fieldset class="aw-pick"><legend>${T("Agents", "Agent")}${loaded ? "" : ` <small class="aw-loading">${T("Loading devices…", "กำลังโหลดเครื่อง…")}</small>`}</legend>` +
+    // K-8: while devices load, each agent's reach is a short line; the status is for screen readers.
+    `<fieldset class="aw-pick"${loaded ? "" : ' aria-busy="true"'}><legend>${T("Agents", "Agent")}</legend>${loaded ? "" : sk.status(T("Loading devices…", "กำลังโหลดเครื่อง…"))}` +
     (agentRows || `<p class="field-note">${T("No agents in this Space yet.", "ยังไม่มี agent ใน Space นี้")}</p>`) + `</fieldset>` +
     (peopleRows ? `<fieldset class="aw-pick"><legend>${T("People", "คน")}</legend>${peopleRows}</fieldset>` : "") +
     `<fieldset class="aw-pick">${radio("", `<span class="aw-initials is-empty" aria-hidden="true"></span><span class="aw-opt-t"><strong>${T("Unassigned", "ยังไม่มีผู้รับผิดชอบ")}</strong></span>`)}</fieldset>` +

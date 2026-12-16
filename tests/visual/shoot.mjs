@@ -73,6 +73,8 @@ const views = [
   // Editable setup (setup-edit.js): every step EN / TH on a relay with the setup fields, and the
   // states a user reaches (Markdown preview, new file, confirm, edit rows, the template picker).
   ...setupViews(),
+  // Skeleton loading states (designs/skeletons K-1 … K-12), EN and TH, frozen as loading.
+  ...skeletonViews(),
   // Keyboard focus states (focus is kept for these shots): a server pill, a channel item, a text input.
   // Since the R1 shell the rails stay visible at 840 px, so these shots cover every size.
   { name: "focus-server-pill", kind: "space", view: space("c-issues"), keepFocus: true, steps: [{ focus: ".server-pill.is-active" }] },
@@ -255,6 +257,30 @@ const surfaceSwitch = [{ click: '#rail-profile [data-view="settings"]' }, { wait
   { click: '.ap-seg [data-act="set-ui-surface"][data-id="flat"]' }, { wait: 'html[data-surface="flat"] .ap-seg [data-act="set-ui-surface"][data-id="flat"].is-on' }, { focus: '.ap-seg [data-act="set-ui-surface"][data-id="flat"]' }];
 views.push({ name: "flat-surface-switch", kind: "local", keepFocus: true, widths: [1360, 840], view: { view: "desk", workspaceId: "ws1" }, steps: surfaceSwitch },
   { name: "flat-surface-switch-th", kind: "local", keepFocus: true, lang: "th", widths: [1360], view: { view: "desk", workspaceId: "ws1" }, steps: surfaceSwitch });
+
+// The fixture never answers the op in `hang`, so the place stays loading. The freeze before each shot
+// finishes the 150 ms fade-in, and reduced motion keeps the blocks static (no shimmer band).
+function skeletonViews() {
+  const pill = { click: '.server-pill[data-act="select-space"][data-id="sp1"]' };
+  const local = { view: "desk", workspaceId: "ws1" };
+  const modal = (file, render, cls = "") => ({ eval: `(async () => { const m = await import("./${file}"); const lang = JSON.parse(localStorage.getItem("century-settings-v1") || "{}").language || "en"; const d = document.getElementById("modal"); ${cls ? `d.classList.add("${cls}");` : ""} d.innerHTML = ${render}; d.showModal(); return true; })()` });
+  const states = [
+    ["space-opening", { kind: "space", detailMode: "hang", view: space("c-general"), steps: [pill, { wait: "#page .sk-stage" }] }],
+    ["conversation", { kind: "space", hang: ["task.thread"], view: space("c-general"), steps: [{ wait: "#thread .sk-thread" }] }],
+    ["spaces-list", { kind: "space", spaceMode: "relay-picker", hang: ["desktop.spaceList?relayId"], view: space("c-general"),
+      steps: [{ click: '#server-rail [data-act="open-space-create"]' }, { wait: ".sr-picker summary" }, { click: ".sr-picker summary" },
+        { click: '.sr-picker [data-act="choose-relay"]:not([disabled])' }, { wait: "#modal .sk-space-list" }] }],
+    // K-4 and K-7: the dialog renderers' loading branch, shown in #modal the way paintDialog does.
+    ["setup", { kind: "space", view: space("c-general"), steps: [modal("first-run.js", `m.spaceSetup({ settings: { language: lang } }, { type: "space-onboard" })`, "space-wizard-modal"), { wait: "#modal .sk-setup" }] }],
+    ["agent-profile", { kind: "local", view: local, steps: [modal("agent-profile.js", `m.agentProfileDialog({ settings: { language: lang }, data: { sessions: [{ id: "j", name: "Claude-EH", provider: "Claude" }] }, ap: { sessionId: "j" } })`), { wait: "#modal .sk-profile" }] }],
+    // K-11: a file tab restored from the saved panel; file.view never answers.
+    ["file-preview", { kind: "local", hang: ["file.view"], view: local, storage: { "century-flag-panel-tools": "on", "century-right-panel-v1": JSON.stringify({ "ws1/t1": { tabs: [{ tool: "file", resource: "designs/batch-2/notes/tech-right-panel.md", title: "tech-right-panel.md" }], active: "file:designs/batch-2/notes/tech-right-panel.md" } }) },
+      steps: [{ click: '.rail [data-act="task"][data-id="t1"]' }, { wait: "#sheet .fp-skeleton" }] }],
+    ["board", { kind: "space", detailMode: "hang", view: { ...space("c-board"), activeSpaceChannelKind: "board" }, steps: [pill, { wait: "#page .bd .bd-skel-card" }] }],
+    ["local-conversation", { kind: "local", hang: ["task.thread"], view: local, steps: [{ click: '.rail [data-act="task"][data-id="t1"]' }, { wait: "#thread .sk-thread" }] }],
+  ];
+  return ["en", "th"].flatMap((lang) => states.map(([name, v]) => ({ name: `skeleton-${name}-${lang}`, lang: lang === "th" ? "th" : "", tags: ["mac-dark"], widths: [1360], ...v })));
+}
 
 function setupViews() {
   const two = { kind: "space", setup: true, widths: [1360, 840], view: space("c-general") };
@@ -682,7 +708,7 @@ function boardViews() {
     sb("space-board-error", [{ wait: b2 }, { drag: { from: b2, to: sprog, dy: 60 } }, { wait: '.bd-toast.err' }], { moveMode: "fail" }),
     sb("space-board-list", [{ click: '#page [data-act="board-layout"][data-layout="list"]' }, { wait: "#page .bd-list" }]),
     sb("space-board-new", [{ click: '#page .bd-col[data-stage="review"] [data-act="space-board-new"]' }, { wait: '#page form[data-form="space-board-create"] input[name="title"]:focus' }]),
-    { name: "space-board-loading", kind: "space", widths: [1360, 840], view: { ...space("c-board"), activeSpaceChannelKind: "board" }, detailMode: "hang", steps: [{ click: '.server-pill[data-act="select-space"][data-id="sp1"]' }, { wait: "#page .bd .bd-skel" }] },
+    { name: "space-board-loading", kind: "space", widths: [1360, 840], view: { ...space("c-board"), activeSpaceChannelKind: "board" }, detailMode: "hang", steps: [{ click: '.server-pill[data-act="select-space"][data-id="sp1"]' }, { wait: "#page .bd .bd-skel-card" }] },
     { name: "space-board-load-error", kind: "space", widths: [1360, 840], view: { ...space("c-board"), activeSpaceChannelKind: "board" }, detailMode: "fail", steps: [{ click: '.server-pill[data-act="select-space"][data-id="sp1"]' }, { wait: '#page .bd-empty.is-error' }] },
   ];
 }

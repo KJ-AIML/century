@@ -12,6 +12,7 @@
 // Opt out with data-native-select (also skipped: multiple / size > 1).
 // The pure parts (rows, filter, keys, HTML) take no DOM so tests/controls.mjs runs them in Node.
 import { esc, icon } from "./visuals.js";
+import * as sk from "./skeleton.js";
 import { chatTh } from "./chat-th.js";
 
 export const SEARCH_AT = 10;
@@ -92,12 +93,13 @@ export function menuHtml(m) {
       `aria-autocomplete="list" aria-controls="${id}-list" aria-label="${esc(m.placeholder || T("Search", "ค้นหา"))}" ` +
       `placeholder="${esc(m.placeholder || T("Search", "ค้นหา"))}" value="${esc(m.query || "")}" autocomplete="off" spellcheck="false"` +
       `${m.active >= 0 && m.rows.length ? ` aria-activedescendant="${oid(m.active)}"` : !m.rows.length && m.freeText && q ? ` aria-activedescendant="${id}-use"` : ""}>` +
-      `<span class="sm-count" aria-live="polite">${m.rows.length} ${T("of", "จาก")} ${m.total}</span></div>`
+      (m.state === "loading" ? `<span class="sm-count">${sk.line(34)}</span></div>` : `<span class="sm-count" aria-live="polite">${m.rows.length} ${T("of", "จาก")} ${m.total}</span></div>`)
     : "";
   let state = "";
   if (m.state === "loading") {
-    state = `<div class="sm-state" role="status">${icon("refresh", 13)}<span>${esc(m.loading || T("Loading…", "กำลังโหลด…"))}</span>` +
-      `<i class="sm-skel"></i><i class="sm-skel is-short"></i></div>`;
+    // K-12: four option rows; "Asking Codex for its models…" moves into the screen-reader status.
+    state = sk.region(m.loading || T("Loading…", "กำลังโหลด…"), [120, 150, 110, 130].map((w) => sk.listRow({ title: w, sub: "", meta: 30 })).join(""),
+      { extra: "sm-state", tone: "surface" });
   } else if (m.state === "error") {
     state = `<div class="sm-state is-error" role="alert"><strong>${esc(m.errorTitle || T("Couldn't load this list", "โหลดรายการไม่ได้"))}</strong>` +
       (m.error ? `<span>${esc(m.error)}</span>` : "") +

@@ -12,6 +12,7 @@
 // every paint (thumbnails and loaded images are data URLs, too big to diff in the painted HTML).
 // The pure helpers are exported for tests/chat-images.mjs.
 import { esc, icon } from "./visuals.js";
+import * as sk from "./skeleton.js";
 import { chatTh } from "./chat-th.js";
 
 export const MAX_FILES = 8;
@@ -205,7 +206,7 @@ function fileCardHtml(taskId, att) {
 
 /** The folded text Preview under a file card (an attachment, or a file a post names). */
 export function previewHtml(name, data) {
-  return `<details class="ci-preview" ${data}><summary>${icon("right", 11)}<span>${esc(T("Preview", "ดูตัวอย่าง"))}</span></summary><pre class="ci-preview-body" tabindex="0" aria-label="${esc(T(`Preview of ${name}`, `ตัวอย่างของ ${name}`))}">${esc(T("Loading…", "กำลังโหลด…"))}</pre></details>`;
+  return `<details class="ci-preview" ${data}><summary>${icon("right", 11)}<span>${esc(T("Preview", "ดูตัวอย่าง"))}</span></summary><pre class="ci-preview-body" tabindex="0" aria-label="${esc(T(`Preview of ${name}`, `ตัวอย่างของ ${name}`))}" aria-busy="true">${sk.status(T("Loading…", "กำลังโหลด…"))}${sk.paragraph(["62%", "82%", "50%", "74%", "38%"], "100%", "ci-preview-skeleton")}</pre></details>`;
 }
 
 /** Attachments under a message's text: the image grid first, then file cards. */
@@ -465,9 +466,11 @@ export function installChatImages({ state, invoke, announce = () => {}, showErro
         ? await invoke("file.previewLocated", { taskId: d.dataset.task, messageId: d.dataset.message, path: d.dataset.lfPath })
         : await invoke("attachment.get", { taskId: d.dataset.task, id: d.dataset.ciPreview, dataUrl: true });
       const text = typeof r?.text === "string" ? r.text : decodeDataUrl(r?.dataUrl);
+      body.removeAttribute?.("aria-busy");
       body.textContent = text == null ? T("No preview on this device. Open the file to read it.", "ดูตัวอย่างในเครื่องนี้ไม่ได้ เปิดไฟล์เพื่ออ่าน") : clip(text);
     } catch (err) {
       delete d.dataset.ready;
+      body.removeAttribute?.("aria-busy");
       body.textContent = errorText(err);
     }
   }, true);

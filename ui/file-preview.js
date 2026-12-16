@@ -14,6 +14,7 @@
 import { L } from "./chat-th.js";
 import { markdown } from "./reader.js";
 import { esc, icon } from "./visuals.js";
+import * as sk from "./skeleton.js";
 
 export const CODE_CAP = 128 * 1024;
 export const IMAGE_BYTES = 4 * 1024 * 1024;
@@ -148,7 +149,10 @@ export function fileSurface(s, tab, { linked = false } = {}) {
   const close = '<button type="button" class="text-button fp-close" data-act="panel-close" data-id="' + esc(tab.key) + '">' + esc(L("Close tab")) + "</button>";
   const search = '<button type="button" class="button compact fp-search" data-act="panel-open" data-id="file">' + icon("search", 14) + esc(L("Search files")) + "</button>";
   let meta = "", formats = "", body, foot = "";
-  if (v.status === "loading") body = '<p class="fp-loading" role="status">' + esc(L("Loading preview…")) + "</p>";
+  // K-11: the path bar stays real; the document is a title, paragraphs and list rows.
+  if (v.status === "loading") body = sk.region(L("Loading preview…"), '<div class="sk-doc fp-skeleton">' + sk.title(220) +
+    sk.paragraph(3) + sk.line(110) + sk.paragraph(3) + sk.listRow({ lead: sk.avatar(8), title: 280, sub: "", meta: 0 }) +
+    sk.listRow({ lead: sk.avatar(8), title: 240, sub: "", meta: 0 }) + "</div>");
   else if (d.state === "unavailable") {
     body = stateCard("alert", L("This file isn't in the worktree any more"), path + " " + L("was moved or deleted.") + (d.reason && !/no longer available/.test(d.reason) ? " " + L(d.reason) : ""), search + close);
   } else if (d.state === "expired") {
