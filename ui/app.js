@@ -62,6 +62,7 @@ import { installTaskMenu } from "./task-menu.js";
 import { paletteDialog, paletteItems, scopesHtml, resultsHtml, loadRecent, saveRecent, clearRecent, nextScope, includeSample } from "./search-palette.js";
 import { THREAD_PAGE, threadPage, windowFor } from "./thread-window.js";
 import { createChatFollow } from "./chat-follow.js";
+import { profileAction } from "./relay-profiles.js";
 import { installChatImages } from "./chat-images.js";
 import { installRequests } from "./requests.js";
 import { agentCards, installTurns } from "./turns.js";
@@ -1542,6 +1543,8 @@ async function spaceWorkAction(action, id, button) {
 
 async function act(button) {
   const { act: action, id, view } = button.dataset;
+  if (action?.startsWith("profile-") && button.closest("#settings-relay"))
+    return profileAction(state, button, invoke, paint);
   if(workbench.handles(action) && await workbench.action(button))return;
   if (action === "show-intro") { closeSheet(); state.view = "desk"; state.showOnboarding = true; }
   if (introAction(state, action, id, paint)) return;
@@ -1634,6 +1637,7 @@ async function act(button) {
   // R10 Settings: section nav, and Done returns to the view Settings was opened from.
   if (action === "settings-page" && SETTINGS_PAGES.some((p) => p.id === id)) {
     state.settingsPage = id;
+    if (id === "relay") state.relayProfiles = await invoke("relay.list");
     if (state.view !== "settings") { state.activeSpaceId = ""; state.activeSpaceChannelId = ""; navigate("settings"); }
     else paint();
     $("page").querySelector(".set-panel h2")?.focus({ preventScroll: true });

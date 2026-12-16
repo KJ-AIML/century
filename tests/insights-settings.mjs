@@ -65,6 +65,29 @@ assert.match(pages.agents, /data-act="insight-pick-cred-dir"/);
 store.set("century-quota-cred-dirs-v1", JSON.stringify(["/Users/kj/<oauth>"]));
 assert.match(settingsPage({ ...base, settingsPage: "agents" }), /<code>\/Users\/kj\/&lt;oauth&gt;<\/code>/);
 
+// Named profiles are separate from the single-relay configuration until migration.
+const { profileDialog } = await import("../ui/relay-profiles.js");
+for (const language of ["en", "th"]) {
+  const th = language === "th";
+  const row = { id:"p", label:hostile, origin:"https://relay.example", state:"unreachable",
+    blocked:true, waiting:2, spaces:[{label:hostile,channels:3,agents:2}], secret:"do-not-print" };
+  const ctx = {...base, settingsPage:"relay", settings:{...base.settings,language}, relayProfiles:[row]};
+  const screen = settingsPage(ctx);
+  const add = profileDialog(ctx,"add");
+  const edit = profileDialog(ctx,"edit",row);
+  const blocked = profileDialog(ctx,"remove",row);
+  assert.ok(screen.includes(th ? "เพิ่มรีเลย์" : "Add relay"));
+  assert.ok(screen.includes(th ? "ติดต่อไม่ได้" : "unreachable"));
+  assert.ok(screen.includes(th ? "ลองอีกครั้ง" : "Retry"));
+  assert.match(screen,/data-act="profile-remove"/);
+  assert.match(add,/type="password" name="secret"/);
+  assert.ok(add.includes(th ? "ทดสอบ" : "Test"));
+  assert.match(edit,/name="origin"[^>]*readonly/);
+  assert.match(blocked,/class="rp-save" disabled/);
+  assert.match(blocked,/data-rp="disconnect"/);
+  assert.doesNotMatch(screen+add+edit+blocked, /do-not-print|<img src=x|data-rp="force"/);
+}
+
 // Cloud relay: same form, same clear action; honest status.
 assert.match(pages.relay, /<form class="set-form st-relay-form" data-form="team-relay-config">/);
 assert.match(pages.relay, /name="url" type="url" required/);
