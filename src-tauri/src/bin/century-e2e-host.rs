@@ -5,7 +5,7 @@
 //! It refuses to start without an explicit absolute `CENTURY_DB`, so it never opens the
 //! owner's real board.
 use century_app::headless::{AutostartTiming, CareTiming, Headless};
-#[path = "e2e/vault.rs"]
+#[path = "../e2e_host/vault.rs"]
 mod vault;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
