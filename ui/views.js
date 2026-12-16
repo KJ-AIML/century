@@ -1121,8 +1121,8 @@ export function threadRows(s, t) {
     // A plain-text option list ("A. … (1) … (2) …, reply with A3 B3"): quick-reply chips.
     const chips = !request && !fold && from ? chipsFor(s.thread, message) : null;
     const extra = (joined.get(message.id) || []).map(({r, provider}) => '<div class="rq-merged">'+requestCard(r, {provider})+'</div>').join("");
-    const pages = message.sessionId && !message.deleted && !request && !checkpoint && !fold
-      ? agentPages(body || "") : {text:body,html:""};
+    const pages = from && !from.roomPeer && !message.deleted && !request && !checkpoint && !fold
+      ? agentPages(body || "",message.localPages) : {text:body,html:""};
     const rendered = message.deleted ? {html: tombstone(s), me: false}
       : request ? {html: requestCard(request, {provider: from?.provider, extra}), me: false}
       : checkpoint ? {html: checkpointCard(s, checkpoint), me: false}

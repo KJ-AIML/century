@@ -312,7 +312,12 @@ impl Controller {
             "worktree.merge" => self.worktree_merge(&p)?,
             "worktree.remove" => self.worktree_remove(&p)?,
             "session.checkpoint.set" => self.store.apply("session.checkpoint.set", p)?,
-            "task.thread" | "task.context" | "session.logs" | "session.log" | "request.get" => {
+            "task.thread" => {
+                let mut rows = self.store.apply(op, p)?;
+                crate::local_page::annotate_thread(&mut rows, |id| self.store.require_local_agent(id).is_ok());
+                return Ok(rows);
+            }
+            "task.context" | "session.logs" | "session.log" | "request.get" => {
                 return self.store.apply(op, p)
             }
             "task.members" => return self.store.apply(op, pick(&p, &["taskId"])),

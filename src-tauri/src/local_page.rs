@@ -11,6 +11,9 @@ const DENIED: &str = "user-action-required";
 const STOPPED: &str = "server-stopped";
 const OPEN_FAILED: &str = "browser-open-failed";
 
+static FORMAT: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"\p{Cf}").unwrap());
+
 #[derive(Debug)]
 struct LocalPage {
     href: String,
@@ -23,6 +26,7 @@ impl LocalPage {
         // abbreviated, octal or decimal hosts into a literal loopback IP.
         if raw.len() > 8192
             || raw.contains(['#', '\\', '"'])
+            || FORMAT.is_match(raw)
             || raw.chars().any(|c| c.is_control() || c.is_whitespace())
         {
             return Err(INVALID);
@@ -45,7 +49,11 @@ impl LocalPage {
         } else {
             return Err(INVALID);
         };
-        if port.is_empty() || port.len() > 5 || !port.bytes().all(|c| c.is_ascii_digit()) {
+        if port.is_empty()
+            || port.starts_with('0')
+            || port.len() > 5
+            || !port.bytes().all(|c| c.is_ascii_digit())
+        {
             return Err(INVALID);
         }
         let port = port
@@ -91,6 +99,41 @@ impl LocalPage {
             return Err(OPEN_FAILED.into());
         }
         Ok(json!({"opened":true,"url":self.href}))
+    }
+}
+
+/// Local presentation metadata only. A remote agent's loopback is another
+/// machine. Never turn its message into an action on this one.
+pub(crate) fn annotate_thread(rows: &mut Value, local: impl Fn(&str) -> bool) {
+    let mut devices = std::collections::HashMap::new();
+    for row in rows.as_array_mut().into_iter().flatten() {
+        let (Some(id), Some(body)) = (row["sessionId"].as_str(), row["body"].as_str()) else {
+            continue;
+        };
+        if !body.contains("http://")
+            || row["deleted"] == true
+            || !*devices.entry(id.to_owned()).or_insert_with(|| local(id))
+        {
+            continue;
+        }
+        let chips: Vec<_> = body
+            .split_whitespace()
+            .filter_map(|token| {
+                if !token.starts_with("http://") || token.len() > 8192 || FORMAT.is_match(token) {
+                    return None;
+                }
+                let source = token
+                    .trim_end_matches(['.', ','])
+                    .split(['?', '#'])
+                    .next()?;
+                let page = LocalPage::parse(source).ok()?;
+                Some(json!({"source":source,"url":page.href}))
+            })
+            .take(8)
+            .collect();
+        if !chips.is_empty() {
+            row["localPages"] = Value::Array(chips);
+        }
     }
 }
 
@@ -188,8 +231,28 @@ mod tests {
     }
 
     #[test]
+    fn chips_use_only_local_authors_and_normalized_paths() {
+        let body = "Try http://localhost:8888/a/../api/page?id=1#section http://[::1]:80/page#view http://localhost:080/ http://localhost:80/\u{200b}";
+        let mut rows = json!([{"sessionId":"local","body":body},{"sessionId":"remote","body":body},{"body":body}]);
+        annotate_thread(&mut rows, |id| id == "local");
+        assert_eq!(
+            rows[0]["localPages"],
+            json!([
+                {"source":"http://localhost:8888/a/../api/page","url":"http://127.0.0.1:8888/api/page"},
+                {"source":"http://[::1]:80/page","url":"http://[::1]:80/page"}
+            ])
+        );
+        assert!(rows[1].get("localPages").is_none());
+        assert!(rows[2].get("localPages").is_none());
+    }
+
+    #[test]
     fn rejects_aliases_and_ambiguous_authorities_before_normalization() {
         for authority in [
+            "127.0.0.1:0080",
+            "[::1]:0123",
+            "localhost:80/\u{202e}path",
+            "localhost:80/?x=\u{200b}",
             "127.0.0.1",
             "localhost.evil:80",
             "localhost:80@other",

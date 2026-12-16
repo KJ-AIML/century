@@ -9,9 +9,9 @@ const display = url => url.replace(/^(http:\/\/(?:127\.0\.0\.1|\[::1\]):\d+)\/$/
 
 // For display only. The native open command independently parses the full value.
 export function localAddress(text) {
-  if (typeof text !== "string" || text.length > 8192 || /[\s\u0000-\u001f\u007f-\u009f#"\\]/u.test(text)) return "";
+  if (typeof text !== "string" || text.length > 8192 || /[\s\p{Cf}\p{Cc}#"\\]/u.test(text)) return "";
   const match = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):([0-9]{1,5})([/?].*)?$/.exec(text);
-  if (!match || +match[2] < 1 || +match[2] > 65535) return "";
+  if (!match || match[2].startsWith("0") || +match[2] > 65535) return "";
   const host = match[1] === "localhost" ? "127.0.0.1" : match[1];
   return "http://" + host + ":" + Number(match[2]) + (match[3] || "");
 }
@@ -22,13 +22,14 @@ function button(action, glyph, text, extra = "") {
 function launch(url) {
   return button("open","open",openLabel(),'data-url="' + esc(url) + '"');
 }
-export function agentPages(text) {
+export function agentPages(text, verified) {
   const urls = new Set();
   // Work on raw text only. Never insert controls in code blocks or parse generated HTML.
-  if (!text.includes("http://") || text.includes("~~~") || text.includes("\x60\x60\x60")) return {text,html:""};
+  if (!Array.isArray(verified) || !text.includes("http://") || text.includes("~~~") || text.includes("\x60\x60\x60")) return {text,html:""};
   const body = text.replace(/(^|\s)(http:\/\/[^\s]+)/gu, (whole,space,token) => {
-    const url = localAddress(token.replace(/[.,]$/,""));
-    if (!url || urls.size >= 8) return whole;
+    const source = token.replace(/[.,]+$/,"").split(/[?#]/,1)[0];
+    const url = localAddress(verified.find(v=>v.source===source)?.url);
+    if (!url || /[?#]/.test(url) || /[\p{Cf}\p{Cc}]/u.test(token) || urls.size >= 8) return whole;
     urls.add(url);
     return space;
   });

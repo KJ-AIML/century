@@ -12,12 +12,20 @@ globalThis.document = { addEventListener: (type, fn) => listeners.push([type, fn
 const {localAddress, agentPages, browserSurface} = await import("../ui/local-pages.js");
 assert.equal(localAddress("http://localhost:5173/"),"http://127.0.0.1:5173/");
 assert.equal(localAddress("http://[::1]:80"),"http://[::1]:80");
-for (const invalid of ["http://127.1:80","http://127.0.0.1:0","https://localhost:3000","http://localhost:80@host",
+for (const invalid of ["http://localhost:0080","http://[::1]:09","http://localhost:80/\u202eabc","http://127.0.0.1:8/\u200b",
+  "http://127.1:80","http://127.0.0.1:0","https://localhost:3000","http://localhost:80@host",
   "http://localhost:80#@host","http://localhost:80\\evil","http://[::1]:65536","http://localhost","javascript:1"]) {
   assert.equal(localAddress(invalid),"");
   assert.equal(agentPages(invalid).html,"");
 }
-assert.doesNotMatch(agentPages("http://localhost:3000/?a=<img>").html,/<img|href=/);
+const source = "http://localhost:8888/a/../api/page", url = "http://127.0.0.1:8888/api/page";
+const message = "Try "+source+"?id=1#section";
+const chip = agentPages(message,[{source,url}]);
+assert.equal(chip.text,"Try");
+assert.ok(chip.html.includes('data-url="'+url+'"') && chip.html.includes(">"+url+"</bdi>"));
+assert.doesNotMatch(chip.html,/id=1|section|href=|localhost/);
+assert.deepEqual(agentPages(message),{text:message,html:""},"remote or unverified text stays plain");
+assert.equal(agentPages(message,[{source,url:url+"?id=1"}]).html,"");
 assert.match(browserSurface({taskId:"t",localPages:{task:"t",rows:[],input:"",error:""}}),/No local pages/);
 console.log("PASS local page addresses, escaping and empty state");
 if (!process.env.CHROME_PATH) process.exit(0);
@@ -49,7 +57,8 @@ const backend = `(() => {
     const op = args?.op || cmd, p = args?.payload || {};
     if (op === "task.thread") return Promise.resolve(real(cmd,args)).then(rows => [
       ...rows,{id:"page-agent",author:"Codex-EH",sessionId:"s2",kind:"result",seq:990,taskId:p.taskId,createdAt:Date.now(),
-        body:"The memctrl site is running in my terminal. Have a look when you're ready: http://localhost:5173"}]);
+        localPages:[{source:"http://localhost:5173",url:"http://127.0.0.1:5173/"}],
+        body:"The memctrl site is running in my terminal. Have a look when you're ready: http://localhost:5173?id=1#preview"}]);
     if (op === "desktop.openLocalPage") {
       window.__opens.push(p.url);
       return Promise.resolve({opened:true});
@@ -106,7 +115,7 @@ try {
     await a.click(".lp-chip .lp-button");
     assert.deepEqual(await a.ev(()=>window.__opens),[],"ignore synthetic click");
     await trusted(a,".lp-chip .lp-button");
-    assert.deepEqual(await a.ev(()=>window.__opens),["http://127.0.0.1:5173"]);
+    assert.deepEqual(await a.ev(()=>window.__opens),["http://127.0.0.1:5173/"]);
     const browser = '#sheet .launch-row[data-id="browser"]';
     // Observe the three servers at different times, then return to the present.
     for (const minutes of [31,14,2]) {
@@ -130,7 +139,7 @@ try {
       input.value="http://localhost:3000";input.dispatchEvent(new Event("input",{bubbles:true}));
     });
     await trusted(a,'[data-local="manual"]');
-    assert.deepEqual(await a.ev(()=>window.__opens),["http://127.0.0.1:5173","http://127.0.0.1:5173/","http://127.0.0.1:3000"]);
+    assert.deepEqual(await a.ev(()=>window.__opens),["http://127.0.0.1:5173/","http://127.0.0.1:5173/","http://127.0.0.1:3000"]);
     assert.equal(await a.ev(()=>window.__lists.length),4,"one check per visit, no background polling");
     await a.ev(()=>{
       const input=document.querySelector("#local-address");
