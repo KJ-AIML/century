@@ -284,7 +284,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, trust = false, ask = false, turns = false, imgMode = '', setup = false, setupProposal = false, repos = false, checkpoint = false, surface = '', context = false }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, trust = false, ask = false, turns = false, imgMode = '', setup = false, setupProposal = false, repos = false, checkpoint = false, surface = '', context = false, hang = [], storage = {} }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -299,6 +299,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       localStorage.setItem('century-desk-view', ${JSON.stringify(JSON.stringify(view))});
       // R11: the Table intro shows on a true first run until dismissed; only the intro shots keep it.
       ${intro ? '' : "localStorage.setItem('century-first-run-intro', 'done');"}
+      for (const [k, v] of Object.entries(${JSON.stringify(storage)})) localStorage.setItem(k, v);
       ${chanMode ? "localStorage.setItem('century-muted-channels', JSON.stringify({ 'sp1:c-dev': true }));" : ''}
       ${lang || surface ? `localStorage.setItem('century-settings-v1', ${JSON.stringify(JSON.stringify({ ...(lang ? { language: lang } : {}), ...(surface ? { uiSurface: surface } : {}) }))});` : ''}
     } catch {}
@@ -333,6 +334,8 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     // Search-only rows (never shown in a thread): a Thai message, for the palette's Thai query shot.
     const SEARCH_EXTRA = [{ id: 'm-th', author: 'Molt', body: 'สรุปจากการประชุม: ปุ่มย่อหน้าต่างทับช่องค้นหาบน Windows 11 พรุ่งนี้จะแก้ใน ui/styles.css', createdAt: ${NOW} - 300000 }];
     const log = (window.__mockLog = []);
+    // Skeleton shots: ops that never answer ('op' or 'op?key' = only when the payload has key), so the UI stays loading.
+    const HANG = ${JSON.stringify(hang)};
     // R5 board moves: the fake backend applies task.move / spaceBoardUpdate to its data (moveMode ''),
     // refuses them ('fail'), or never answers ('hang', to show the updating state).
     const MOVE_MODE = ${JSON.stringify(moveMode)}, DETAIL_MODE = ${JSON.stringify(detailMode)};
@@ -762,7 +765,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     }
     const win = { setTheme: async () => {}, isFullscreen: async () => ${fullscreen ? 'true' : 'false'}, isMaximized: async () => false, onResized: async () => () => {}, minimize: async () => {}, close: async () => {}, toggleMaximize: async () => {} };
     window.__TAURI__ = {
-      core: { invoke: async (cmd, args) => { const op = args?.op; log.push(op); const h = handlers[op]; return h ? h(args.payload) : []; } },
+      core: { invoke: async (cmd, args) => { const op = args?.op; log.push(op); if (HANG.some((x) => { const [name, key] = x.split('?'); return name === op && (!key || (args.payload && args.payload[key] != null)); })) return new Promise(() => {}); const h = handlers[op]; return h ? h(args.payload) : []; } },
       event: { listen: async (name, cb) => { (window.__listeners ||= {})[name] = cb; return () => {}; } },
       window: { getCurrentWindow: () => win },
     };

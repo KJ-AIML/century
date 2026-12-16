@@ -83,7 +83,10 @@ assert.doesNotMatch(html, /sm-use/, "no way out unless the caller allows free te
 html = menuHtml({ ...base, search: true, query: "gpt-9", rows: [], active: -1, freeText: "model id" });
 assert.match(html, /id="sm-1-use" aria-selected="false" data-use="1"><span class="sm-label">Use “gpt-9” as a model id<\/span><kbd>Enter<\/kbd>/);
 assert.match(html, /aria-activedescendant="sm-1-use"/);
-assert.match(menuHtml({ ...base, state: "loading", loading: "Asking Grok for its models…" }), /<div class="sm-state" role="status">.*Asking Grok for its models…/);
+// K-12 skeleton: the provider text is the screen-reader status; the rows are aria-hidden blocks.
+html = menuHtml({ ...base, state: "loading", loading: "Asking Grok for its models…" });
+assert.match(html, /<div class="sk-region sm-state" aria-busy="true"[^>]*><span class="sr-only" role="status">Asking Grok for its models…<\/span>/);
+assert.equal((html.match(/class="sk-list-row" aria-hidden="true"/g) || []).length, 4, "four option rows while the list loads");
 html = menuHtml({ ...base, state: "error", errorTitle: "Couldn't list models", error: "grok was not found on PATH", retry: "retry-models", retryId: "Grok" });
 assert.match(html, /role="alert"><strong>Couldn&#39;t list models<\/strong><span>grok was not found on PATH<\/span>/);
 assert.match(html, /<button type="button" class="sm-retry" data-act="retry-models" data-id="Grok">Retry<\/button>/);
