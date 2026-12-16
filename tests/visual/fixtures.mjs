@@ -366,6 +366,8 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     }
     // spaceMode '' (a relay with Space edit and delete), 'old' (a relay deployed before them).
     const SPACE_MODE = ${JSON.stringify(spaceMode)};
+    let entryProfiles = ${JSON.stringify(kind === "welcome" || spaceMode === "entry-empty")} ? [] : null;
+    if (SPACE_MODE === "entry-multi") SNAP.localSpaces.channels = [];
     const MIGRATION = SPACE_MODE.startsWith("migration-") ? SPACE_MODE.slice(10) : "";
     if (MIGRATION) {
       SNAP.teamRelay = {url:"",hasSecret:false,migrated:true};
@@ -589,7 +591,8 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
         DETAIL.relayId = "home";
         return {spaces:held};
       },
-      'relay.list': () => [
+      'relay.add': ({label, origin}) => entryProfiles = [{id:"added",label,origin,state:"connected",spaces:[]}],
+      'relay.list': () => entryProfiles || [
         {id:"home",label:"Personal",origin:"https://century-relay.kj-home.workers.dev",state:"connected",blocked:true,lastSync:50880000,
          spaces:[{label:"Century team",localSpaceId:DETAIL.relayId==="home"?"sp1":null,channels:5,agents:4},{label:"Home lab",channels:3,agents:2},{label:"Reading notes",channels:2,agents:1}]},
         {id:"work",label:"Work (EVH)",origin:"https://century-relay.evh-eng.workers.dev",state:"unreachable",blocked:true,lastSync:50520000,waiting:4,
@@ -597,6 +600,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
         {id:"sandbox",label:"Sandbox",origin:"https://century-relay.sandbox.workers.dev",state:"connected",spaces:[]},
       ],
       'relay.test': () => ({count:1,names:["Acme rollout"]}),
+      'desktop.teamRelayInvite': p => { window.__inviteRelay = p.relayId; return {}; },
       'desktop.spaceDetail': (p) => (DETAIL_MODE === 'hang' ? new Promise(() => {}) : DETAIL_MODE === 'fail' ? Promise.reject('Relay unreachable (timed out after 10 s).') : p && p.spaceId === 'sp2' ? DETAIL2 : DETAIL),
       'desktop.spaceReposStatus': () => {
         const list = DETAIL.space?.blueprint?.repos || [];

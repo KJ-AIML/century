@@ -97,6 +97,9 @@ body.first-run-intro #app-shell .title-lead { width: auto; min-width: var(--traf
 #page .fr-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: auto; }
 #page .fr-form .fr-row { margin-top: 2px; }
 #page .fr-note { font-size: 12.5px; color: var(--fg-muted); }
+#page .fr-form output { overflow-wrap: anywhere; }
+#page .fr-form output[data-result=ok] { color: var(--ok, #10b981); }
+#page .fr-form output[data-result=error] { color: var(--danger); }
 #page .fr-grow { flex: 1; }
 #page .fr-list { display: flex; flex-direction: column; border-radius: 8px; background: var(--bg-surface); box-shadow: 0 0 0 1px var(--border-subtle); overflow: hidden; }
 #page .fr-list-row {

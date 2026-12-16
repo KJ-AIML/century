@@ -44,6 +44,37 @@ const onboarding = (n) => [
   ...(n > 1 ? [{ click: `#modal [data-act="so-step"][data-id="${n}"]` }, { wait: `#modal .so-step-pill.is-active[data-id="${n}"]` }] : []),
 ];
 const views = [
+  ...["en","th"].flatMap(lang => {
+    const screen = (mode, steps, kind = "local", spaceMode = "") => ({
+      name:"relay-entry-"+mode+"-"+lang, lang, kind, spaceMode, tags:["mac-dark"], widths:[1360],
+      view:kind === "welcome" ? {view:"desk"} : {view:"desk",workspaceId:"ws1"}, steps,
+    });
+    const welcome = [
+      {wait:'[data-form="welcome-relay"]'},
+      {eval:`(() => { const f=document.querySelector('[data-form="welcome-relay"]').elements;
+        f.label.value="Personal"; f.origin.value="https://century-relay.kj-home.workers.dev"; f.secret.value="example-fixture-only"; })()`},
+      {click:'[data-act="welcome-test"]'}, {wait:'output[data-result="ok"]'},
+    ];
+    const members = [
+      {click:'.rail [data-act="task"][data-id="t1"]'}, {wait:"#sheet[open] #thread"},
+      {click:'#sheet [data-act="desk-tab"][data-id="people"]'},
+      {click:'#sheet .task-members [data-act="manage-members"]'}, {wait:".team-relay-card"},
+      {wait:'[data-act="team-relay-invite"]:disabled'},
+    ];
+    return [
+      screen("welcome",welcome,"welcome"),
+      screen("added",[...welcome,{click:'[data-form="welcome-relay"] [type=submit]'},
+        {wait:".sr-picker"},{eval:'window.__mockLog.includes("relay.add") && window.__mockLog.includes("desktop.spaceList")'}],"welcome"),
+      screen("settings",[{click:'#rail-profile [data-view="settings"]'},{wait:'body[data-screen="settings"]'},
+        {click:'.set-nav-item[data-id="relay"]'},{wait:".rp-row"},{eval:'!document.querySelector(".rp-legacy")'}]),
+      screen("members",[...members,{click:".team-advanced summary"}],"local","entry-empty"),
+      screen("add",[...members,{click:".team-advanced summary"},{click:'.team-relay-card [data-act="profile-add"]'},{wait:".rp-dialog[open]"}],"local","entry-empty"),
+      screen("choose",[...members,{wait:'select[data-change="room-relay"]:required'},
+        {eval:`(() => { const s=document.querySelector('[data-change="room-relay"]');
+          s.value="sandbox"; s.dispatchEvent(new Event("change",{bubbles:true})); })()`},
+        {click:'[data-act="team-relay-invite"]:enabled'},{eval:'window.__inviteRelay === "sandbox"'}],"local","entry-multi"),
+    ];
+  }),
   { name: "welcome", kind: "welcome", view: { view: "desk" } },
   // R11 first run: the three Table intro screens (true first run), the Welcome after each choice,
   // and the Space setup wizard with long paths and a long Space name.

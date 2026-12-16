@@ -1,6 +1,19 @@
 import { esc, icon } from "./visuals.js";
 import { attentionBanner, heldSpace } from "./relay-migration.js";
 
+// Existing rooms route by their stored binding. Never infer a profile from a URL.
+export function roomRelay(s, taskId) {
+  const rows = s.relayProfiles || [];
+  const hosted = s.data.teamRelayRooms?.some(room => room.taskId === taskId);
+  const channel = s.data.localSpaces?.channels?.find(c => c.localTaskId === taskId);
+  const space = channel && s.spacesList?.find(sp => sp.id === channel.spaceId);
+  const choose = !hosted && !channel && rows.length > 1;
+  const id = channel ? space?.relayId : choose ? s.dialog?.roomRelayId : rows[0]?.id;
+  const profile = !hosted && id && selectedRelay(s, id);
+  const held = s.relayMigration?.rooms?.some(room => room.taskId === taskId) || space?.held;
+  return { hosted, choose, profile, ready: !held && rows.length > 0 && Boolean(hosted || profile) };
+}
+
 const language = s => (en, th) => s.settings?.language === "th" ? th : en;
 const offline = (s, r) => r.state !== "connected" || s.relaySync?.[r.id]?.unreachable || s.relaySync?.[r.id]?.paused;
 

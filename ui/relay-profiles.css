@@ -13,13 +13,11 @@
 .rp-data > div {display:flex;align-items:center;gap:8px}
 .rp-data b,.rp-deps b {font-size:14px;font-weight:500;overflow-wrap:anywhere}
 .rp-data span {border-radius:14px;background:var(--wash);color:var(--dot);border:1px solid var(--edge);padding:0 8px;font-size:11px;line-height:18px}
-.rp-data code,.rp-data small,.rp-foot,.rp-legacy {display:block;font-size:12px;color:var(--fg-muted);overflow-wrap:anywhere}
+.rp-data code,.rp-data small,.rp-foot {display:block;font-size:12px;color:var(--fg-muted);overflow-wrap:anywhere}
 .rp-data code {font-family:var(--font-mono,monospace)}
 .rp-actions {margin-left:auto}
 .rp-info {font-size:13px;line-height:19px;border-radius:8px;border:1px solid var(--info-border);background:var(--info-bg);color:var(--fg-muted);padding:12px 16px;margin:16px 0}
 .rp-info b {display:block;font-weight:500;color:var(--info-fg);margin-bottom:4px}
-.rp-legacy {margin-top:20px}
-.rp-legacy summary {cursor:pointer}
 dialog.rp-dialog {width:min(520px,94vw);max-height:92vh;overflow:auto;border:1px solid var(--border-strong);border-radius:12px;padding:24px 24px 18px;margin:auto;color:var(--fg-default);background:var(--bg-surface);box-shadow:0 16px 48px var(--bg-canvas);font-size:13px}
 .rp-dialog::backdrop {background:var(--bg-scrim);backdrop-filter:none}
 .rp-dialog form {display:block;margin:0}

@@ -182,14 +182,6 @@ function credentialDirs() {
   } catch { return []; }
 }
 const isMac = () => typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "");
-function relayStatus(state) {
-  const relay = state.data?.teamRelay || {};
-  if (!relay.url || !relay.hasSecret) return relay.url ? { key: "set", label: "Secret missing" } : { key: "none", label: "No relay" };
-  if (state.relayUnreachable) return { key: "unreachable", label: "Relay unreachable" };
-  if (state.spacesLoadedFor === relay.url) return { key: "ok", label: "Connected" };
-  return { key: "set", label: "Relay set up" };
-}
-
 export function settingsPage(state) {
   const cfg = state.settings || readSettings();
   const th = cfg.language === "th";
@@ -276,24 +268,7 @@ export function settingsPage(state) {
   } else if (page === "library") {
     ({ lead, body } = libraryPanel(state));
   } else if (page === "relay") {
-    const relay = state.data?.teamRelay || {};
-    const status = relayStatus(state);
-    const spaces = Array.isArray(state.spacesList) && state.spacesLoadedFor === relay.url ? state.spacesList.length : null;
-    const legacy = `<div class="ap-card set-relay">
-      <p class="set-relay-status" data-relay="${status.key}"><i aria-hidden="true"></i><b>${esc(status.label)}</b>${relay.url ? `<code>${esc(relay.url)}</code>` : `<span>${esc(t("Deploy the relay/ folder to Cloudflare Workers, then enter your Worker URL and RELAY_SECRET below.", "Deploy โฟลเดอร์ relay/ ขึ้น Cloudflare Workers แล้วนำ URL + RELAY_SECRET มาใส่ที่นี่"))}</span>`}${spaces !== null ? `<small>${spaces === 1 ? "1 Space" : spaces + " Spaces"}</small>` : ""}</p>
-      <form class="set-form st-relay-form" data-form="team-relay-config">
-        <label class="set-field"><span>${t("Relay URL", "Relay URL")}</span>
-          <input name="url" type="url" required autocomplete="off" spellcheck="false" placeholder="https://century-relay.your-name.workers.dev" value="${esc(relay.url || "")}"></label>
-        <label class="set-field"><span>${t("Relay access secret", "Relay access secret")}</span>
-          <input name="secret" type="password" autocomplete="off" placeholder="${esc(relay.hasSecret ? t("Saved (leave blank to keep current)", "บันทึกไว้แล้ว (เว้นว่างเพื่อใช้ค่าเดิม)") : t("Enter your RELAY_SECRET", "ใส่ RELAY_SECRET ของคุณ"))}"></label>
-        <div class="set-form-acts">
-          <button type="submit" class="set-btn is-primary">${t("Save and test", "บันทึกและทดสอบ")}</button>
-          ${relay.url ? `<button type="button" class="set-btn is-danger" data-act="clear-relay-config">${t("Clear relay", "ล้างการตั้งค่า")}</button>` : ""}
-        </div>
-      </form>
-    </div>`;
     ({ lead, body } = profilePanel(state));
-    body += `<details class="rp-legacy"><summary>${t("Existing Cloud relay settings","การตั้งค่า Cloud relay เดิม")}</summary>${legacy}</details>`;
   } else if (page === "keyboard") {
     lead = t("Shortcuts work in every place.", "ปุ่มลัดใช้ได้ในทุกที่");
     const mac = isMac();
