@@ -239,6 +239,10 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
           live_after INTEGER NOT NULL DEFAULT 0,
           created_at INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS room_devices (
+          token_hash TEXT PRIMARY KEY REFERENCES grants(token_hash) ON DELETE CASCADE,
+          tenant TEXT NOT NULL, device_id TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS members (
           id TEXT PRIMARY KEY,
           device_id TEXT NOT NULL,
@@ -457,6 +461,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
   async issueInvites(
     adminTokenHash: string,
     tokenHashes: string[],
+    guest: { tenant: string; id: string } | null = null,
   ): Promise<InviteRpcResult> {
     const now = Date.now();
     return this.ctx.storage.transactionSync(() => {
@@ -478,6 +483,8 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
           tokenHash,
           now,
         );
+        if (guest) this.ctx.storage.sql.exec("INSERT INTO room_devices VALUES(?,?,?)",
+          tokenHash, guest.tenant, guest.id);
       }
       const title = String(meta.title);
       return {
@@ -579,6 +586,18 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
   }
 
   /** The session a bearer room token belongs to, for the file routes (same grant as a card). */
+  // A room token can outlive a Space membership. Check it on every use, including files.
+  private async checkedDevice(tokenHash: string): Promise<string | null> {
+    const row = this.ctx.storage.sql.exec(
+      "SELECT tenant,device_id FROM room_devices WHERE token_hash=?", tokenHash).toArray()[0];
+    if (!row) return null;
+    const id = String(row.device_id);
+    if (!await this.env.SPACE_HUB.getByName(String(row.tenant)).roomDeviceActive(id)) {
+      throw new HttpError(403, "Device access revoked.");
+    }
+    return id;
+  }
+
   private fileGrant(tokenHash: string): string {
     const denied = "Group invitation unavailable.";
     const meta = this.ctx.storage.sql
@@ -618,6 +637,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
   /** POST /r/<room>/v1/files: stores one attachment (deduplicated by sha256 in this room). */
   async uploadFile(tokenHash: string, rawMime: string, rawName: string, bytes: Uint8Array): Promise<FileRpcResult> {
     try {
+      await this.checkedDevice(tokenHash);
       const sessionId = this.fileGrant(tokenHash);
       const mime = baseMime(rawMime);
       if (!FILE_MIMES.has(mime)) throw new HttpError(415, "This file type is not supported.");
@@ -683,6 +703,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
   /** GET /r/<room>/v1/files/<id>: the stored bytes. */
   async readFile(tokenHash: string, id: string): Promise<FileRpcResult> {
     try {
+      await this.checkedDevice(tokenHash);
       this.fileGrant(tokenHash);
       const row = this.ctx.storage.sql
         .exec("SELECT name, mime, size, chunks FROM files WHERE id = ?", id)
@@ -707,6 +728,8 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
   async handleCard(tokenHash: string, payloadJson: string): Promise<RpcResult> {
     try {
       const payload = parseJsonObject(payloadJson);
+      const device = await this.checkedDevice(tokenHash);
+      if (device) payload.deviceId = device;
       this.changed = false;
       const result = this.ctx.storage.transactionSync(() =>
         this.handleCardTx(tokenHash, payload),
@@ -1270,15 +1293,21 @@ export default {
             return rawJsonResponse(res.bodyJson, res.status);
           }
           const key = "cd1_" + randomHex64();
-          const res = await hub.inviteDevice(invite[1], { op: "redeem", hash, deviceHash: await sha256Hex(key) });
+          const { device } = await readJsonBody(request);
+          if (typeof device !== "string" || !device.trim() || device.includes("\0")) {
+            return jsonResponse({ error: "Device name required." }, 400);
+          }
+          const res = await hub.inviteDevice(invite[1], { op: "redeem", hash,
+            device: Array.from(device.trim()).slice(0, 80).join(""), deviceHash: await sha256Hex(key) });
           return res.status === 200 ? jsonResponse({ ...JSON.parse(res.bodyJson), key }) : rawJsonResponse(res.bodyJson, res.status);
         }
-        let scope: string | null = null;
+        let guest: { space: string; id: string } | null = null;
         if (!providedSecret || !(await timingSafeStringEqual(providedSecret, expectedSecret))) {
           if (!/^cd1_[a-f0-9]{64}$/.test(providedSecret)) return denied();
-          scope = await hub.deviceScope(await sha256Hex(providedSecret));
-          if (!scope) return denied();
+          guest = await hub.deviceScope(await sha256Hex(providedSecret));
+          if (!guest) return jsonResponse({ error: "Device access revoked." }, 403);
         }
+        const scope = guest?.space ?? null;
 
         if (path === "/v1/spaces" && request.method === "GET") {
           const res = await hub.listSpaces(scope);
@@ -1301,7 +1330,7 @@ export default {
         // W3 perf: what changed in each Space since the device's cursor, plus its heartbeat.
         if (path === "/v1/spaces/sync" && request.method === "POST") {
           const raw = await readRawBody(request);
-          const res = await hub.syncChanges(raw, scope);
+          const res = await hub.syncChanges(raw, guest);
           if (res.status === 200 && res.toLink?.length && "spaces" in res.body) {
             const linked: Array<{ roomId: string; seq: number; rev: number }> = [];
             for (const { spaceId: sid, roomId } of res.toLink.slice(0, 16)) {
@@ -1319,15 +1348,28 @@ export default {
         const spaceMatch = /^\/v1\/spaces\/([^/]+)(?:\/(.*))?$/.exec(path);
         if (!spaceMatch) return jsonResponse({ error: "Not found." }, 404);
         const [, spaceId, rest = ""] = spaceMatch;
-        if (scope && (spaceId !== scope || (!rest && request.method === "DELETE"))) return denied();
+        if (scope && spaceId !== scope) return denied();
+        if (guest && request.method !== "GET" &&
+            (!rest || /^channels(?:\/[^/]+)?$/.test(rest) || /^channels\/[^/]+\/members\//.test(rest))) {
+          return jsonResponse({ error: "Full access required." }, 403);
+        }
         if (!UUID_RE.test(spaceId)) {
           return jsonResponse({ error: "Invalid space ID." }, 400);
         }
 
+        if (rest === "devices" && request.method === "GET") {
+          const res = await hub.listDevices(spaceId, guest?.id ?? null);
+          return rawJsonResponse(res.bodyJson, res.status);
+        }
+        const removal = /^devices\/([^/]+)$/.exec(rest);
+        if (removal && request.method === "DELETE") {
+          const res = await hub.removeDevice(spaceId, removal[1], guest?.id ?? null);
+          return rawJsonResponse(res.bodyJson, res.status);
+        }
         if (rest === "device-invites" && request.method === "POST") {
           const { inviter, label } = await readJsonBody(request);
           if (typeof inviter !== "string" || !inviter.trim() || inviter.length > 160 ||
-              typeof label !== "string" || !label.trim() || label.length > 160) {
+              typeof label !== "string" || !label.trim() || Array.from(label).length > 80) {
             return jsonResponse({ error: "Device name and relay label required." }, 400);
           }
           const token = "ci1_" + randomHex64();
@@ -1342,6 +1384,7 @@ export default {
 
         if (!rest && request.method === "GET") {
           const res = await hub.getSpace(spaceId);
+          if (res.status === 200) return jsonResponse({ ...JSON.parse(res.bodyJson), canManage: !guest });
           return rawJsonResponse(res.bodyJson, res.status);
         }
         if (!rest && request.method === "PATCH") {
@@ -1448,7 +1491,7 @@ export default {
             const res = await hub.setMessageMeta(spaceId, channelId, messageId, { pinned: body.pinned, by: body.by }, info);
             return rawJsonResponse(res.bodyJson, res.status);
           }
-          if (!ownsMessage(info, body.deviceId)) {
+          if (!ownsMessage(info, guest?.id ?? body.deviceId)) {
             return jsonResponse({ error: "You can only change messages posted from this device." }, 403);
           }
           const change = request.method === "DELETE" ? { deleted: true } : { body: body.body };
@@ -1478,7 +1521,8 @@ export default {
             ...tokens.map((t) => sha256Hex(t)),
           ]);
           const roomStub = env.CENTURY_ROOM.getByName(adminRes.roomId);
-          const issued = await roomStub.issueInvites(adminHash, tokenHashes);
+          const issued = await roomStub.issueInvites(adminHash, tokenHashes,
+            guest ? { tenant: tenantKey, id: guest.id } : null);
           if (issued.status !== 200) {
             return rawJsonResponse(issued.bodyJson, issued.status);
           }
@@ -1593,7 +1637,8 @@ export default {
         }
 
         if (rest === "presence" && request.method === "POST") {
-          const raw = await readRawBody(request);
+          const raw = guest ? JSON.stringify({ ...await readJsonBody(request), deviceId: guest.id })
+            : await readRawBody(request);
           const res = await hub.heartbeatDevice(spaceId, raw);
           return rawJsonResponse(res.bodyJson, res.status);
         }

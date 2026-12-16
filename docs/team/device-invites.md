@@ -13,7 +13,17 @@ All paths below are relative to `/v1/spaces/{remoteSpaceId}/device-invites`. Res
 | POST | Relay secret or a key for this Space | Mint a code for 24 hours. Supply the inviting device name and local relay label. |
 | DELETE /{id} | Same as mint | Revoke one unused code. |
 | POST /preview | Code token | Read only the Space name, inviter, relay label, channels, devices, agent count and expiry. |
-| POST /redeem | Code token | Consume the code and issue one device key. |
+| POST /redeem | Code token | Send the device display name in `device`. Consume the code and issue one device key and server-assigned device ID. |
+
+Each Space may have 20 unused, unexpired codes. Relay labels must contain 1–80 characters. The preview reports `inviterVerified: false` because the sender supplies the name.
+
+## Joined devices
+
+`GET /v1/spaces/{remoteSpaceId}/devices` lists invited devices with their ID, label, join time and last contact with the Space API. The response also gives `canManage` and the guest's own `deviceId` (null for full access). Full access can remove any listed device. A guest can remove only itself. Use `DELETE /v1/spaces/{remoteSpaceId}/devices/{deviceId}`. Desktop callers use `relay.devices` with a local `spaceId` and `relay.removeDevice` with that ID and `deviceId`.
+
+Removal invalidates the key and its room tokens on the next request, including attachment requests. The local profile reports an offline reason on sync. Copies already saved on a removed device remain there. Independently redeemed invitations keep their own grants.
+
+Guests may chat, edit or delete their own messages, use the board, issues and files, and invite devices. Space settings, channel administration and member removal require full access. The relay derives guest identity from the grant for room enrollment, message ownership, presence and sync.
 
 SpaceHub stores token and key digests. A synchronous transaction checks expiry and revocation and records redemption. A device key lists one Space, rejects other Spaces and mixed sync requests, and cannot create or delete a Space. Any joined device may invite another device to that same Space. Deleting the Space removes its grants.
 

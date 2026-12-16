@@ -20,12 +20,17 @@ test("an unused code expires at exactly 24 h, with no credential written", () =>
     const expires = 100 + 86_400_000;
     issue("one");
     issue("two");
-    assert.equal(deviceInvite(sql, "s", { op:"redeem", hash:"one", deviceHash:"first" }, expires - 1).status, 200);
+    assert.equal(deviceInvite(sql, "s", { op:"redeem", hash:"one", deviceHash:"first", device:"Guest" }, expires - 1).status, 200);
     for (const op of ["preview", "redeem"]) {
-      const res = deviceInvite(sql, "s", { op, hash:"two", deviceHash:"second" }, expires);
+      const res = deviceInvite(sql, "s", { op, hash:"two", deviceHash:"second", device:"Guest" }, expires);
       assert.equal(res.status, 410);
       assert.match(res.bodyJson, /expired/);
     }
+    assert.equal(db.prepare("SELECT count(device_hash) AS n FROM device_invites").get().n, 1);
+    for (let i = 0; i < 19; ++i) assert.equal(issue(String(i)).status, 200);
+    assert.equal(issue("overflow").status, 429);
+    db.prepare("UPDATE device_invites SET label=? WHERE token_hash='two'").run("a".repeat(81));
+    assert.notEqual(deviceInvite(sql, "s", { op:"redeem", hash:"two", deviceHash:"invalid", device:"Guest" }, 101).status, 200);
     assert.equal(db.prepare("SELECT count(device_hash) AS n FROM device_invites").get().n, 1);
   } finally { db.close(); }
 });
@@ -40,7 +45,7 @@ test("a device invite admits one device to just its Space", async t => {
   const ca = readFileSync(relay.certPath);
   function call(key, path, method = "GET", body) {
     return new Promise((resolve, reject) => {
-      const req = request(relay.url + "/v1/spaces" + path, {
+      const req = request(relay.url + (path.startsWith("/r/") ? "" : "/v1/spaces") + path, {
         method, ca, agent: false, headers: { authorization: "Bearer " + key, "content-type": "application/json" },
       }, res => {
         let data = "";
@@ -67,14 +72,16 @@ test("a device invite admits one device to just its Space", async t => {
   const invite = await mint(relay.secret);
   assert.ok(!JSON.stringify(invite).includes(relay.secret));
   const preview = token => call(token, invites + "/preview", "POST");
-  const redeem = token => call(token, invites + "/redeem", "POST");
+  const redeem = token => call(token, invites + "/redeem", "POST", {device:"Guest"});
+  assert.equal((await call(relay.secret, invites, "POST", {inviter:"Mac",label:"A".repeat(81)})).status, 400);
   const view = await preview(invite.token);
   assert.equal(view.body.name, "Studio");
   assert.equal(view.body.inviter, "Mac");
+  assert.equal(view.body.inviterVerified, false);
   assert.ok(view.body.channels.length);
   assert.ok(!("files" in view.body || "key" in view.body || "roomId" in view.body.channels[0]));
   assert.equal((await call(invite.token, here)).status, 403);
-  assert.equal((await call(invite.token, other + "/device-invites/redeem", "POST")).status, 404);
+  assert.equal((await call(invite.token, other + "/device-invites/redeem", "POST",{device:"Guest"})).status, 404);
   const race = await Promise.all([redeem(invite.token), redeem(invite.token)]);
   assert.deepEqual(race.map(r => r.status).sort(), [200, 409]);
   const { key } = race.find(r => r.status === 200).body;
@@ -88,7 +95,8 @@ test("a device invite admits one device to just its Space", async t => {
   }
   assert.equal((await call(key, other + "/device-invites", "POST")).status, 403);
   const room = space => "/" + space.space.id + "/channels/" + space.channels[0].id + "/join-token";
-  assert.equal((await call(key, room(a), "POST", { count: 1 })).status, 200);
+  const issued = await call(key, room(a), "POST", { count: 1 });
+  assert.equal(issued.status, 200);
   assert.equal((await call(key, room(b), "POST", { count: 1 })).status, 403);
   const sync = (...ids) => call(key, "/sync", "POST", { deviceId: "fixture", spaces: ids.map(id => ({ id })) });
   assert.equal((await sync(a.space.id)).status, 200);
@@ -98,4 +106,37 @@ test("a device invite admits one device to just its Space", async t => {
   assert.match((await redeem(next.token)).body.error, /revoked/);
   assert.equal((await preview("not-a-code")).status, 400);
   assert.equal((await call(relay.secret, "")).body.spaces.length, 2);
+  const second = (await redeem((await mint(key)).token)).body;
+  const devices = here + "/devices";
+  const list = (await call(key, devices)).body;
+  assert.equal(list.canManage, false);
+  assert.equal(list.devices.length, 2);
+  assert.deepEqual(Object.keys(list.devices[0]).sort(), ["id","joinedAt","label","lastSeen"]);
+  assert.equal((await call(key, here)).body.canManage, false);
+  assert.equal((await call(relay.secret, here)).body.canManage, true);
+  const channel = here + "/channels/" + a.channels[0].id;
+  for (const [path,method] of [[here,"PATCH"],[channel,"PATCH"],[channel,"DELETE"],
+    [channel + "/members/" + crypto.randomUUID(),"DELETE"],[devices + "/" + second.deviceId,"DELETE"]]) {
+    assert.equal((await call(key,path,method,{deviceId:second.deviceId,name:"Changed",archived:true})).status,403);
+  }
+  const token = issued.body.tokens[0], base = "/r/" + issued.body.roomId + "/v1/";
+  const member = {deviceId:second.deviceId,localSessionId:crypto.randomUUID(),device:"Guest",name:"Guest",platform:"win32",provider:"Claude"};
+  const card = body => call(token,base+"card","POST",{...member,...body});
+  const enrolled = await card({op:"enroll"});
+  assert.equal(enrolled.status,200,JSON.stringify(enrolled.body));
+  const id = crypto.randomUUID();
+  const posted = await card({op:"sync",after:0,posts:[{id,kind:"note",body:"hello"}]});
+  assert.equal(posted.status,200,JSON.stringify(posted.body));
+  const message = channel + "/messages/" + id;
+  for (const method of ["PATCH","DELETE"]) {
+    assert.equal((await call(second.key,message,method,{deviceId:list.deviceId,body:"spoof"})).status,403);
+  }
+  assert.equal((await call(key,message,"PATCH",{deviceId:second.deviceId,body:"edited"})).status,200);
+  assert.equal((await call(second.key,devices+"/"+second.deviceId,"DELETE")).status,200);
+  assert.equal((await call(second.key,here)).status,403);
+  assert.equal((await call(relay.secret,devices+"/"+list.deviceId,"DELETE")).status,200);
+  assert.equal((await call(key,here)).status,403);
+  assert.match((await card({op:"sync",after:0,posts:[]})).body.error,/revoked/);
+  assert.match((await call(token,base+"files/"+crypto.randomUUID())).body.error,/revoked/);
+  assert.deepEqual((await call(relay.secret,devices)).body.devices,[]);
 });

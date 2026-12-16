@@ -477,9 +477,35 @@ export class SpaceHub extends DurableObject<Env> {
     return this.ctx.storage.transactionSync(() => deviceInvite(this.ctx.storage.sql, space, action, Date.now()));
   }
 
-  async deviceScope(hash: string): Promise<string | null> {
-    const row = this.ctx.storage.sql.exec("SELECT space_id FROM device_invites WHERE device_hash=?", hash).toArray()[0];
-    return row ? String(row.space_id) : null;
+  async deviceScope(hash: string) {
+    const row = this.ctx.storage.sql.exec(`SELECT i.id,i.space_id FROM device_invites i
+      JOIN joined_devices d ON i.id=d.id WHERE i.device_hash=? AND i.revoked=0`, hash).toArray()[0];
+    if (!row) return null;
+    this.ctx.storage.sql.exec("UPDATE joined_devices SET last_seen=? WHERE id=?", Date.now(), row.id);
+    return { space: String(row.space_id), id: String(row.id) };
+  }
+
+  async roomDeviceActive(id: string): Promise<boolean> {
+    return this.ctx.storage.sql.exec("SELECT 1 FROM joined_devices WHERE id=?", id).toArray().length === 1;
+  }
+
+  async listDevices(space: string, caller: string | null): Promise<SpaceRpcResult> {
+    const devices = this.ctx.storage.sql.exec(`SELECT d.id,d.label,d.joined_at AS joinedAt,d.last_seen AS lastSeen
+      FROM joined_devices d JOIN device_invites i ON i.id=d.id WHERE i.space_id=? ORDER BY d.joined_at`, space).toArray();
+    return { status: 200, bodyJson: JSON.stringify({ devices, canManage: !caller, deviceId: caller }) };
+  }
+
+  async removeDevice(space: string, id: string, caller: string | null): Promise<SpaceRpcResult> {
+    return this.ctx.storage.transactionSync(() => {
+      const sql = this.ctx.storage.sql;
+      if (caller && caller !== id) return { status: 403, bodyJson: JSON.stringify({ error: "Remove only this device." }) };
+      const found = sql.exec("SELECT 1 FROM device_invites WHERE id=? AND space_id=? AND device_hash IS NOT NULL", id, space).toArray();
+      if (!found.length) return { status: 404, bodyJson: JSON.stringify({ error: "Device not found." }) };
+      sql.exec("DELETE FROM joined_devices WHERE id=?", id);
+      sql.exec("UPDATE device_invites SET revoked=1,device_hash=NULL WHERE id=?", id);
+      sql.exec("DELETE FROM space_devices WHERE space_id=? AND device_id=?", space, id);
+      return { status: 200, bodyJson: JSON.stringify({ removed: true }) };
+    });
   }
 
   async listSpaces(scope: string | null = null): Promise<SpaceRpcResult> {
@@ -2127,7 +2153,7 @@ export class SpaceHub extends DurableObject<Env> {
    * fingerprint (devices only when it differs from the caller's) and each chat room's
    * [last seq, member rev]. Nothing here is a full read; an idle Space answers ~200 bytes.
    */
-  async syncChanges(payloadJson: string, scope: string | null = null): Promise<SyncRpcResult> {
+  async syncChanges(payloadJson: string, guest: { space: string; id: string } | null = null): Promise<SyncRpcResult> {
     let req;
     try {
       req = parseSyncRequest(JSON.parse(payloadJson));
@@ -2135,7 +2161,7 @@ export class SpaceHub extends DurableObject<Env> {
       return { status: 400, body: { error: err instanceof Error ? err.message : "Invalid JSON." } };
     }
     const now = Date.now();
-    if (scope && req.spaces.some(sp => sp.id !== scope)) {
+    if (guest && req.spaces.some(sp => sp.id !== guest.space)) {
       return { status: 403, body: { error: "This device key belongs to another Space." } };
     }
     const answer: SyncAnswer = { v: 1, now, spaces: {} };
@@ -2147,7 +2173,7 @@ export class SpaceHub extends DurableObject<Env> {
         continue;
       }
       if (sp.heartbeat) {
-        this.recordHeartbeat(sp.id, req.deviceId, req.deviceName, req.platform, sp.heartbeat.wsPath, sp.heartbeat.agents, now);
+        this.recordHeartbeat(sp.id, guest?.id ?? req.deviceId, req.deviceName, req.platform, sp.heartbeat.wsPath, sp.heartbeat.agents, now);
       }
       const rev = Number(
         this.ctx.storage.sql.exec("SELECT rev FROM space_revs WHERE space_id = ?", sp.id).toArray()[0]?.rev ?? 0,

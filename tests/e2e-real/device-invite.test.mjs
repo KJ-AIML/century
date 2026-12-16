@@ -45,6 +45,7 @@ test("desktop previews, revokes and joins a single Space without the relay secre
   const check = await preview(code);
   assert.equal(check.name, "Studio");
   assert.equal(check.inviter, "Laptop");
+  assert.equal(check.inviterVerified, false);
   assert.ok(check.members.includes("Laptop"));
   assert.ok(check.agentCount >= 1);
   assert.ok(check.channels.includes("general"));
@@ -76,4 +77,20 @@ test("desktop previews, revokes and joins a single Space without the relay secre
     const visible = JSON.stringify([stored, await b.invoke("snapshot"),await b.invoke("relay.list")]);
     for (const value of ["cd1_",envelope.token,relay.secret]) assert.ok(!visible.includes(value));
   } finally { db.close(); }
+  const registry = await a.invoke("relay.devices", {spaceId:owner.spaceId});
+  assert.equal(registry.canManage, true);
+  assert.equal(registry.devices.length, 1);
+  const [joined] = registry.devices;
+  assert.equal(joined.label, "Guest");
+  const mine = await b.invoke("relay.devices", {spaceId:guest.spaceId});
+  assert.equal(mine.deviceId, joined.id);
+  assert.equal(mine.canManage, false);
+  assert.equal((await b.invoke("relay.list"))[0].canManage, false);
+  assert.ok((await a.invoke("relay.removeDevice", {spaceId:owner.spaceId,deviceId:joined.id})).removed);
+  assert.deepEqual((await a.invoke("relay.devices", {spaceId:owner.spaceId})).devices, []);
+  await assert.rejects(b.invoke("desktop.spaceList", {relayId:route.relayId}), /Device access revoked/);
+  await waitFor("removed guest offline", async () => {
+    const state = (await b.invoke("desktop.spaceSyncState")).relays[route.relayId];
+    return state?.revoked && state.unreachable && state.reason === "Device access revoked.";
+  }, { timeout: 45_000 });
 });

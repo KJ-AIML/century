@@ -7,13 +7,17 @@ export const deviceSchema = `
     revoked INTEGER NOT NULL DEFAULT 0, device_hash TEXT UNIQUE
   );
   CREATE INDEX IF NOT EXISTS device_invites_space ON device_invites(space_id);
+  CREATE TABLE IF NOT EXISTS joined_devices (
+    id TEXT PRIMARY KEY REFERENCES device_invites(id) ON DELETE CASCADE,
+    label TEXT NOT NULL, joined_at INTEGER NOT NULL, last_seen INTEGER NOT NULL
+  );
 `;
 
 export type InviteAction =
   | { op: "mint"; hash: string; inviter: string; label: string }
   | { op: "revoke"; id: string }
   | { op: "preview"; hash: string }
-  | { op: "redeem"; hash: string; deviceHash: string };
+  | { op: "redeem"; hash: string; deviceHash: string; device: string };
 
 const day = 86_400_000;
 const reply = (status: number, body: object) => ({ status, bodyJson: JSON.stringify(body) });
@@ -23,6 +27,10 @@ export function deviceInvite(sql: SqlStorage, space: string, action: InviteActio
   const row = sql.exec("SELECT name FROM spaces WHERE id = ?", space).toArray()[0];
   if (!row) return invalid();
   if (action.op === "mint") {
+    if (!validLabel(action.label)) return reply(400, { error: "Invalid relay label." });
+    const count = sql.exec(`SELECT count(*) AS n FROM device_invites
+      WHERE space_id=? AND revoked=0 AND device_hash IS NULL AND expires>?`, space, now).toArray()[0];
+    if (Number(count.n) >= 20) return reply(429, { error: "Too many active device invites." });
     // Keep expired codes briefly to explain failures. Redeemed rows are the key registry.
     sql.exec("DELETE FROM device_invites WHERE space_id=? AND device_hash IS NULL AND expires < ?", space, now - 30 * day);
     const id = crypto.randomUUID(), expiresAt = now + day;
@@ -42,15 +50,21 @@ export function deviceInvite(sql: SqlStorage, space: string, action: InviteActio
     sql.exec("UPDATE device_invites SET revoked=1 WHERE id=?", item.id);
     return reply(200, { revoked: true });
   }
+  if (!validLabel(item.label)) return invalid();
   if (action.op === "redeem") {
+    sql.exec("INSERT INTO joined_devices VALUES(?,?,?,?)", item.id, action.device, now, now);
     sql.exec("UPDATE device_invites SET device_hash=? WHERE id=?", action.deviceHash, item.id);
-    return reply(200, { spaceId: space, label: item.label });
+    return reply(200, { spaceId: space, label: item.label, deviceId: item.id });
   }
   const channels = sql.exec("SELECT name,kind FROM channels WHERE space_id=? AND archived_at IS NULL ORDER BY position", space).toArray();
   const members = sql.exec(`SELECT device_name AS name,
     CASE WHEN json_valid(agents_json) THEN json_array_length(agents_json) ELSE 0 END AS agents
     FROM space_devices WHERE space_id=? ORDER BY last_seen DESC`, space).toArray();
   const agentCount = members.reduce((total, m) => total + Number(m.agents || 0), 0);
-  return reply(200, { spaceId: space, name: row.name, inviter: item.inviter, label: item.label,
+  return reply(200, { spaceId: space, name: row.name, inviter: item.inviter, inviterVerified: false, label: item.label,
     expiresAt: item.expires, channels, members, agentCount });
+}
+
+function validLabel(value: unknown) {
+  return typeof value === "string" && !!value.trim() && !value.includes("\0") && Array.from(value).length <= 80;
 }

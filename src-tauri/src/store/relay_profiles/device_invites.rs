@@ -54,6 +54,9 @@ fn public_error(message: String) -> &'static str {
         "Device invite already used.",
         "Device invite revoked.",
         "Device invite expired.",
+        "Device access revoked.",
+        "Too many active device invites.",
+        "Remove only this device.",
     ] {
         if message.contains(error) {
             return error;
@@ -75,7 +78,10 @@ impl Store {
     fn invitation(&self, team: &Team, op: &str, p: &Value) -> Result<Value> {
         if matches!(
             op,
-            "desktop.spaceInviteDevice" | "desktop.spaceRevokeDeviceInvite"
+            "desktop.spaceInviteDevice"
+                | "desktop.spaceRevokeDeviceInvite"
+                | "relay.devices"
+                | "relay.removeDevice"
         ) {
             let local = uuid(&p["spaceId"])?;
             let ctx = team.space_context(local, crate::relay_route::requested_relay(p)?)?;
@@ -84,6 +90,36 @@ impl Store {
                 || !ctx.origin.starts_with("https://")
             {
                 return Err("Set up this Space on a connected HTTPS relay first.".into());
+            }
+            if op == "relay.devices" {
+                let res = team
+                    .relay_call(&ctx, "GET", &format!("/v1/spaces/{local}/devices"), None)
+                    .map_err(public_error)?;
+                let mut devices = Vec::new();
+                for d in res["devices"].as_array().ok_or(INVALID)? {
+                    devices.push(json!({"id":uuid(&d["id"])?,"label":required(d,"label",80)?,
+                        "joinedAt":d["joinedAt"].as_i64().ok_or(INVALID)?,
+                        "lastSeen":d["lastSeen"].as_i64().ok_or(INVALID)?}));
+                }
+                let caller = if res["deviceId"].is_null() {
+                    None
+                } else {
+                    Some(uuid(&res["deviceId"])?)
+                };
+                return Ok(
+                    json!({"devices":devices,"canManage":res["canManage"] == true,"deviceId":caller}),
+                );
+            }
+            if op == "relay.removeDevice" {
+                let id = uuid(&p["deviceId"])?;
+                team.relay_call(
+                    &ctx,
+                    "DELETE",
+                    &format!("/v1/spaces/{local}/devices/{id}"),
+                    None,
+                )
+                .map_err(public_error)?;
+                return Ok(json!({"removed":true}));
             }
             let path = format!("/v1/spaces/{local}/device-invites");
             if op == "desktop.spaceRevokeDeviceInvite" {
@@ -113,18 +149,18 @@ impl Store {
         let invite = decode(raw).map_err(|_| INVALID)?;
         let space = uuid(&invite["spaceId"])?;
         let home = required(&invite, "origin", 2048)?;
-        let call = |action: &str| {
+        let call = |action: &str, body: Value| {
             team.bridge_public(
                 "relay-api",
                 &json!({
-                    "url":home,"secret":invite["token"],"method":"POST",
+                    "url":home,"secret":invite["token"],"method":"POST","body":body,
                     "path":format!("/v1/spaces/{space}/device-invites/{action}")
                 }),
             )
             .map_err(public_error)
         };
         if op == "desktop.spacePreviewDeviceInvite" {
-            let res = call("preview")?;
+            let res = call("preview", json!({}))?;
             if res["spaceId"] != space {
                 return Err(INVALID.into());
             }
@@ -139,7 +175,7 @@ impl Store {
             };
             return Ok(
                 json!({"spaceId":space,"origin":home,"label":required(&res,"label",80)?,
-                "name":required(&res,"name",160)?,"inviter":required(&res,"inviter",160)?,
+                "name":required(&res,"name",160)?,"inviter":required(&res,"inviter",160)?,"inviterVerified":false,
                 "expiresAt":res["expiresAt"].as_i64().ok_or(INVALID)?,
                 "channels":names("channels"),"members":names("members"),
                 "agentCount":res["agentCount"].as_u64().unwrap_or_default()}),
@@ -157,7 +193,8 @@ impl Store {
             if Device.read(&id)? != marker {
                 return Err(LOCKED.into());
             }
-            let res = call("redeem")?;
+            let device = self.team("space-device-info", &json!({}))?;
+            let res = call("redeem", json!({"device":device["deviceName"]}))?;
             if res["spaceId"] != space {
                 return Err(INVALID.into());
             }
@@ -175,6 +212,10 @@ impl Store {
             tx.execute("INSERT INTO relay_profiles(id,label,canonical_origin,secret_ref,state,generation,created_at)
                 VALUES(?1,?2,?3,?1,'connected',1,?4)",params![id,label,home,now()])?;
             tx.execute(
+                "INSERT INTO relay_device_grants(relay_id,device_id) VALUES(?1,?2)",
+                params![id, uuid(&res["deviceId"])?],
+            )?;
+            tx.execute(
                 "INSERT INTO relay_known_ids(id,relay_id) VALUES(?1,?2)",
                 params![space, id],
             )?;
@@ -183,7 +224,7 @@ impl Store {
         };
         let result = save();
         if result.is_err() {
-            Device.delete(&id)?;
+            let _ = Device.delete(&id);
         }
         result
     }

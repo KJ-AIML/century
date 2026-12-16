@@ -12,6 +12,8 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
         secret_ref TEXT NOT NULL UNIQUE, state TEXT NOT NULL CHECK(state IN
         ('connected','disconnected','unreachable','locked','removed')),
         generation INTEGER NOT NULL, created_at INTEGER NOT NULL, last_sync INTEGER);
+        CREATE TABLE IF NOT EXISTS relay_device_grants(
+        relay_id TEXT PRIMARY KEY REFERENCES relay_profiles(id) ON DELETE CASCADE, device_id TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS relay_profile_refs(
         relay_id TEXT NOT NULL REFERENCES relay_profiles(id) ON DELETE RESTRICT,
         kind TEXT NOT NULL CHECK(kind IN ('space','room','invite','pending','revocation')),
@@ -153,6 +155,9 @@ fn list(db: &Connection) -> Result<Value> {
             [field(row, "id")],
         )?;
         row["blocked"] = json!(!refs.is_empty());
+        row["canManage"] = json!(db.query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM relay_device_grants WHERE relay_id=?1)",
+            [field(row, "id")], |r| r.get::<_, bool>(0))?);
         row["waiting"] = json!(relay_stats::waiting(db, field(row, "id"))?);
         row["spaces"] = json!(refs
             .iter()
