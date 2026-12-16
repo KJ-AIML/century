@@ -141,7 +141,7 @@ fn list(db: &Connection) -> Result<Value> {
     for row in &mut rows {
         let refs = query(
             db,
-            "SELECT kind,label,channels,agents FROM relay_profile_refs",
+            "SELECT kind,label,channels,agents,local_id AS localSpaceId FROM relay_profile_refs",
             "WHERE relay_id=?1 ORDER BY kind,label",
             [field(row, "id")],
         )?;

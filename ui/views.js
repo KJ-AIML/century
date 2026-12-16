@@ -1,3 +1,4 @@
+import { activeRelay, relayBanner } from "./space-relay.js";
 import { collaborationBoard } from "./board.js";
 import { divider, modelLabel } from "./workbench.js";
 import { rightPanel } from "./right-panel.js";
@@ -624,10 +625,14 @@ function taskComposer(s, task, roster) {
   // joined ("#releases · Siam Dev"); a Space channel says its live name instead.
   const live = spaceChannelOf(s, task);
   const place = live?.space ? "#" + live.name + " · " + live.space : String(task.title || "");
+  const relay = live && activeRelay(s);
+  const hint = relay?.offline ? (s.settings?.language === "th"
+    ? `ข้อความถึง #${live.name} · ส่งเมื่อ ${relay.label} กลับมาออนไลน์`
+    : `Message #${live.name} · sends when ${relay.label} is reachable again`) : LF.messageTo(place);
   return `<form class="composer card-composer" data-form="message" data-task="${esc(task.id)}" data-reply="${esc(question?.id)}" data-quote="${quoting ? "yes" : ""}">
     ${replyBar}<div class="ci-tray" data-ci-tray="${esc(task.id)}" hidden></div>${question ? "" : `<div class="composer-target sr-only" aria-hidden="true"><span>Posting to</span><strong>${esc(task.title)}</strong></div>`}<label class="sr-only" for="message">${question ? L("Reply") : esc(LF.postTo(place, Boolean(live)))}</label>
     <textarea id="message" name="body" rows="2" required maxlength="12000" data-draft="${esc(key)}"
-      placeholder="${question ? L("Write a reply…") : esc(LF.messageTo(place))}"></textarea>
+      placeholder="${question ? L("Write a reply…") : esc(hint)}"></textarea>
     <div class="compose-foot"><button type="button" class="compose-attach" data-act="ci-attach" data-task="${esc(task.id)}" title="${esc(L("Attach images or files"))}" aria-label="${esc(L("Attach images or files"))}">${icon("clip")}</button>${btn("","desk-files",{cls:"compose-attach",glyph:"link",title:L("Attach a file or insert a reference")})}<span class="conv-vr" aria-hidden="true"></span>${address}
       ${btn(modelLabel(s,task.id),"model-picker",{cls:"compose-model",glyph:"terminal",title:"Choose a session, model and reasoning effort",tail:"down"})}
       ${btn("","composer-voice",{cls:"compose-attach",glyph:"mic",title:"Start voice dictation (Win+H on Windows, Fn×2 on macOS)"})}
@@ -789,7 +794,7 @@ export function drawer(s, t) {
   // Batch 2 P1: the strip stays while closed, except when the Members drawer has the right side.
   const strip = !open && !(channel && s.members?.open?.[channel.spaceId]);
   return '<div class="live-desk conv'+(open?'':' inspector-folded')+(strip?' has-panel-strip':'')+'" data-place="'+(channel?"space":"local")+'"'+(channel?.archived?' data-archived="true"':'')+'><section class="desk-reading" aria-label="'+L(channel ? "Channel conversation" : "Task conversation")+'">'+
-    header+rosterBar+brief+(channel ? pinnedBar(s, t) : "")+
+    header+(channel ? relayBanner(s) : "")+rosterBar+brief+(channel ? pinnedBar(s, t) : "")+
     '<div class="sheet-scroll" data-scroll="task-'+esc(t.id)+'" data-follow="off" tabindex="-1" aria-label="'+L(channel ? "Read channel messages" : "Read task messages")+'">'+
     '<div id="wb-current"'+(s.deskMode==="workbench"?'':' hidden')+'></div><div class="desk-document"'+(s.deskMode==="workbench"?' hidden':'')+'>'+
     '<h3 class="sr-only">Messages</h3><div id="thread"></div>'+typingLine(members, waitingAgents(s.data))+'</div>'+

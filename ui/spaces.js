@@ -2,6 +2,7 @@ import { esc, btn, noItems, icon, avatar, sessionSignal, statusWords, withHeartb
 import { L, channelTopic } from "./chat-th.js";
 import { contextMeter } from "./context-care.js";
 import { sideRow, sideLabel, sideIconButton, withPresence, presenceOf } from "./sidebar.js";
+import { relayBadge, relayPicker, selectedRelay } from "./space-relay.js";
 import { spaceBoard, boardSkeleton, boardError } from "./board.js";
 import { introActive, introPage, welcomePage, spaceSetup } from "./first-run.js";
 import { templatePicker } from "./setup-edit.js";
@@ -138,7 +139,8 @@ export function renderSpaceSidebar(s) {
   const th = s.settings?.language === "th";
   const detail = s.spaceDetail;
   if (!detail || !detail.space) {
-    return `<div class="space-rail sb-space"><div class="sb-head"><span class="sb-place-name is-loading">${esc(th ? "กำลังโหลด Space…" : "Loading Space…")}</span></div></div>`;
+    const name = s.spacesList?.find(sp => sp.id === s.activeSpaceId)?.name;
+    return `<div class="space-rail sb-space"><div class="sb-head"><span class="sb-place-name is-loading">${esc(name || (th ? "กำลังโหลด Space…" : "Loading Space…"))}</span></div>${relayBadge(s)}</div>`;
   }
   const sp = detail.space;
   const local = detail.local;
@@ -199,7 +201,7 @@ export function renderSpaceSidebar(s) {
         <button type="button" role="menuitem" data-act="space-settings" data-id="${esc(sp.id)}">${icon("settings", 14)}<span>${esc(th ? "ตั้งค่า Space…" : "Space settings…")}</span></button>
       </div>
     </details>`;
-  const header = `<div class="sb-head">${menu}<span class="sb-head-actions">${sideIconButton("plus", "open-space-add-channel", th ? "เพิ่มห้อง" : "Add channel")}${sideIconButton("settings", "space-settings", th ? "ตั้งค่า Space" : "Space settings", `data-id="${esc(sp.id)}"${s.spaceSection === "settings" ? ' aria-current="page"' : ""}`)}</span></div>`;
+  const header = `<div class="sb-head">${menu}<span class="sb-head-actions">${sideIconButton("plus", "open-space-add-channel", th ? "เพิ่มห้อง" : "Add channel")}${sideIconButton("settings", "space-settings", th ? "ตั้งค่า Space" : "Space settings", `data-id="${esc(sp.id)}"${s.spaceSection === "settings" ? ' aria-current="page"' : ""}`)}</span></div>${relayBadge(s)}`;
   const pathRow = local?.localWsPath
     ? `<div class="sb-path" title="${esc(local.localWsPath)}">${icon("folder", 14)}<span class="mono">${esc(local.localWsPath)}</span></div>`
     : `<div class="sb-path is-unset">${icon("folder", 14)}<span title="${esc(th ? "ยังไม่ได้ตั้งค่าบนเครื่องนี้" : "Not set up on this device")}">${esc(th ? "ยังไม่ตั้งค่า" : "Not set up here")}</span>${btn(th ? "ตั้งค่า" : "Set up", "open-space-onboard", { id: sp.id, cls: "sb-path-action" })}</div>`;
@@ -354,52 +356,39 @@ export function renderSpaceDialog(s) {
   if (d.type === "space-member-remove") return memberRemoveDialog(s, head);
   if (d.type.startsWith("space-admin-")) return spaceAdminDialog(s, head);
   if (d.type === "space-create") {
-    const relay = s.data.teamRelay || {};
-    const ready = Boolean(relay.url && relay.hasSecret);
-    const existing = s.spacesList || [];
+    const relay = selectedRelay(s);
+    const existing = relay ? d.spaces || [] : [];
     return `<div class="modal-inner" data-dialog="space-create">
-      ${head(ready ? (th ? "สร้างหรือเปิด Space (Discord / Slack)" : "Create or Open a Space") : (th ? "เชื่อมต่อ Cloudflare Cloud Space" : "Connect Private Cloud Space"))}
-      ${!ready ? `
-        <p class="form-hint">${esc(th ? "ใส่ Cloudflare Relay URL และ RELAY_SECRET ครั้งเดียว — แอปจะดึง Space และห้องทั้งหมดของคุณขึ้นมาในแถบซ้ายทันที" : "Enter your Cloudflare Relay URL and RELAY_SECRET once — Century will load your Spaces and channels immediately.")}</p>
-        <form class="form-grid" data-form="team-relay-config">
-          <label class="field"><span>${esc(th ? "Cloud Relay URL" : "Cloud Relay URL")}</span>
-            <input name="url" type="url" required autofocus autocomplete="off" placeholder="https://century-relay.your-name.workers.dev" value="${esc(relay.url || "")}" /></label>
-          <label class="field"><span>${esc(th ? "Relay Access Secret (RELAY_SECRET)" : "Relay Access Secret (RELAY_SECRET)")}</span>
-            <input name="secret" type="password" required autocomplete="off" placeholder="Enter your RELAY_SECRET" /></label>
-          <div class="modal-foot">
-            ${btn("Cancel", "close-modal", { cls: "button" })}
-            <button type="submit" class="button primary">${esc(th ? "เชื่อมต่อและโหลด Spaces" : "Connect & load Spaces")}</button>
-          </div>
-        </form>
-      ` : `
-        ${existing.length ? `
+      ${head(th ? "สร้างหรือเปิด Space" : "Create or Open a Space")}
+      ${relayPicker(s)}
+      ${d.loading ? `<p role="status">${th ? "กำลังโหลด…" : "Loading Spaces…"}</p>` : ""}
+      ${existing.length ? `
           <div class="so-card" style="margin-bottom:12px;">
-            <strong>${esc(th ? "Spaces บน Relay ของคุณ" : "Your Spaces on this Relay")}</strong>
+            <strong>${esc(th ? "Spaces บนรีเลย์นี้" : "Your Spaces on this relay")}</strong>
             ${existing
               .map(
                 (sp) => `<div class="so-tool-row">
-                  <span><strong>${esc(sp.name)}</strong> <span class="muted">· ${esc(sp.channelCount || 0)} channels</span></span>
-                  ${btn(th ? "เปิด Space" : "Open", "select-space", { id: sp.id, cls: "button compact primary" })}
+                  <span><strong>${esc(sp.name)}</strong> <span class="muted">· ${esc(sp.channelCount || 0)} ${th ? "ห้อง" : "channels"}</span></span>
+                  ${btn(th ? "เปิด Space" : "Open", "open-relay-space", { id: sp.id, cls: "button compact primary" })}
                 </div>`,
               )
               .join("")}
           </div>
         ` : ""}
-        <p class="form-hint">${esc(th ? "สร้าง Space ใหม่จากแม่แบบ แก้ห้องแชทได้ก่อนสร้าง แล้วตั้งค่าโฟลเดอร์ workspace ต่อ" : "Create a new Space from a template, edit its chat channels first, then set up its workspace folder.")}</p>
         <form class="form-grid" data-form="space-create">
           <label class="field"><span>${esc(th ? "ชื่อ Space" : "Space name")}</span>
-            <input name="name" required autofocus autocomplete="off" placeholder="e.g. Century Jang" /></label>
+            <input name="name" required value="${esc(d.name || "")}" autocomplete="off" placeholder="e.g. Century Jang" /></label>
           <label class="field"><span>${esc(th ? "ชื่อโฟลเดอร์ workspace" : "Workspace folder")}</span>
-            <input name="wsFolderName" autocomplete="off" placeholder="century-jang-ws" /></label>
+            <input name="wsFolderName" value="${esc(d.wsFolderName || "")}" autocomplete="off" placeholder="century-jang-ws" /></label>
           <label class="field"><span>${esc(th ? "คำอธิบาย / เป้าหมายของ Space" : "Description / Space goal")}</span>
-            <textarea name="description" rows="2" placeholder="${esc(th ? "Space สำหรับพัฒนาและเทสต์ข้าม Mac ↔ Windows" : "Cross-OS coding & testing Space for Mac & Windows")}"></textarea></label>
+            <textarea name="description" rows="2" placeholder="${esc(th ? "Space สำหรับพัฒนาและเทสต์ข้าม Mac ↔ Windows" : "Cross-OS coding & testing Space for Mac & Windows")}">${esc(d.description || "")}</textarea></label>
           ${templatePicker(s)}
           <div class="modal-foot">
-            ${btn("Cancel", "close-modal", { cls: "button" })}
-            <button type="submit" class="button primary">${esc(th ? "สร้าง Space & เริ่ม Onboarding" : "Create Space & Onboard")}</button>
+            ${!relay ? `<small class="muted">${th ? "เลือกรีเลย์เพื่อดำเนินการต่อ" : "Choose a relay to continue"}</small>` : ""}
+            ${btn(th ? "ยกเลิก" : "Cancel", "close-modal", { cls: "button" })}
+            <button type="submit" ${relay ? "" : "disabled"} class="button primary">${esc(th ? "สร้าง Space & เริ่ม Onboarding" : "Create Space & Onboard")}</button>
           </div>
         </form>
-      `}
       <div id="modal-error" class="form-error" role="alert" hidden></div>
     </div>`;
   }

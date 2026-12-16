@@ -72,10 +72,13 @@ export function activityOf({ hidden, focused, lastInputAt, now = Date.now() }) {
 }
 
 /** Open Space first, then the sidebar list, at most 1 + WATCH_LIMIT ids. */
-export function watchList(activeSpaceId, spaces = []) {
+export function watchList(activeSpaceId, spaces = [], discovered = []) {
   const ids = [];
-  if (activeSpaceId) ids.push(activeSpaceId);
-  for (const sp of spaces.slice(0, WATCH_LIMIT)) if (sp?.id && !ids.includes(sp.id)) ids.push(sp.id);
+  const add = sp => ids.push(sp.relayId ? { spaceId: sp.id, relayId: sp.relayId } : sp.id);
+  if (activeSpaceId) add(spaces.find(sp => sp.id === activeSpaceId) || { id: activeSpaceId });
+  for (const sp of [...discovered, ...spaces].slice(0, WATCH_LIMIT)) {
+    if (sp?.id && (sp.id !== activeSpaceId || sp.discovered)) add(sp);
+  }
   return ids;
 }
 
@@ -103,7 +106,7 @@ export function createSyncWatch({ invoke, canInvoke = () => true, watch = () => 
     const now = Date.now();
     const state = activityOf({ hidden: doc.hidden, focused: doc.hasFocus?.() ?? true, lastInputAt, now });
     const ids = watch();
-    const key = ids.join(",");
+    const key = JSON.stringify(ids);
     const stale = state === "active" && now - lastReportAt >= ACTIVE_REPORT_MS;
     if (!force && state === lastReport && key === lastWatch && !stale) return;
     lastReport = state;

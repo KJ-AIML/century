@@ -57,6 +57,15 @@ const views = [
   ...[1, 2, 3, 4].map((n) => ({ name: `setup-long-${n}`, kind: "space", longPaths: true, view: space("c-general"), steps: onboarding(n) })),
   { name: "local-studio", kind: "local", view: { view: "desk", workspaceId: "ws1" } },
   { name: "space-chat", kind: "space", view: space("c-general") },
+  ...["en","th"].flatMap(lang => ["picker","badge","offline"].map(mode => ({
+    name:"space-relay-"+mode+"-"+lang, lang, kind:"space", spaceMode:"relay-"+mode,
+    tags:["mac-dark"], widths:[1360], view:space("c-general"),
+    steps:[{wait:".sr-badge > button"}, ...(mode === "picker" ?
+      [{click:'#server-rail [data-act="open-space-create"]'},{wait:".sr-picker summary"},
+       {click:".sr-picker summary"},{wait:".sr-picker details[open]"}] :
+      mode === "badge" ? [{focus:".sr-badge > button"}] : [{wait:".sr-banner"}])],
+    keepFocus:mode === "badge",
+  }))),
   { name: "space-board", kind: "space", view: space("c-board") },
   { name: "space-issues", kind: "space", view: space("c-issues") },
   { name: "space-resources", kind: "space", view: space("c-res") },
