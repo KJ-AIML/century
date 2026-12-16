@@ -177,6 +177,48 @@ const inert = (html, what) => {
   assert.ok(paints > 0);
 }
 
+// ---------- a Markdown attachment opens formatted, with who posted it and the default-app button (11b) ----------
+{
+  const { stamp } = await import("../ui/dates.js");
+  const at = new Date(); at.setHours(0, 40, 0, 0);
+  const ops = [];
+  const invoke = async (op, p) => {
+    ops.push([op, p]);
+    if (op === "attachment.get" && p.id === "a1") return { text: "# B0 browser isolation decision\n\n- Windows: 19 of 22\n\n<script>x</script>" };
+    if (op === "attachment.get") return { text: "plain *text*" };
+    if (op === "attachment.open") return null;
+    throw Error("unexpected " + op);
+  };
+  const s = { workspaceId: "w", taskId: "t1", threadFor: "t1", rightPanel: { byCtx: {}, flag: false },
+    thread: [{ id: "m1", author: "Codex-EH", createdAt: at.getTime(), attachments: [{ id: "a1", name: "b0-browser-isolation.md", kind: "file", size: 8500 }, { id: "a2", name: "notes.txt", kind: "file", size: 12 }] }] };
+  const before = listeners.length;
+  FP.installFilePreview({ state: s, invoke, paint: () => {} });
+  const surface = async (resource, title) => {
+    const tab = { key: "file:" + resource, tool: "file", resource, title };
+    FP.fileSurface(s, tab); await tick(); await tick();
+    return FP.fileSurface(s, tab);
+  };
+  const md = await surface("attachment:m1:a1", "b0-browser-isolation.md");
+  assert.match(md, /class="file-view" data-kind="markdown"/, "a .md attachment is Markdown, not code");
+  assert.match(md, /data-act="fp-format" data-id="preview" aria-pressed="true"/, "it opens on Preview");
+  assert.match(md, /<h1>B0 browser isolation decision<\/h1>/);
+  assert.match(md, /&lt;script&gt;/);
+  inert(md.slice(md.indexOf('class="fp-body"')), "attachment markdown body");
+  const crumb = md.slice(md.indexOf('class="fp-crumbs"'), md.indexOf("</nav>"));
+  assert.ok(crumb.includes("<span>" + "Codex-EH · " + stamp(at.getTime()) + "</span>"), "the bar starts with author · time: " + crumb);
+  assert.match(crumb, /class="fp-crumb-last">b0-browser-isolation.md</);
+  assert.match(md, /data-act="fp-open-default" title="Open in default app" aria-label="Open in default app" data-id="a1"/);
+  const txt = await surface("attachment:m1:a2", "notes.txt");
+  assert.match(txt, /data-kind="text"/, "other attachments stay text");
+  assert.doesNotMatch(txt, /data-act="fp-format"/);
+  // The default-app button opens the attachment with its own app.
+  const click = listeners.slice(before).find(([t]) => t === "click")[1];
+  const el = { dataset: { act: "fp-open-default", id: "a1" }, disabled: false };
+  click({ target: { closest: (sel) => (sel.includes("fp-") ? el : null) }, preventDefault() {}, stopPropagation() {} });
+  await tick();
+  assert.deepEqual(ops.at(-1), ["attachment.open", { taskId: "t1", id: "a1" }]);
+}
+
 // ---------- launcher: Open file has shipped alongside Terminal, Review changes and Browser ----------
 {
   const s = { workspaceId: "w", taskId: "t", rightPanel: { byCtx: {}, flag: false } };
@@ -223,6 +265,7 @@ const reference = process.env.CENTURY_COMMENT_IMAGE;
 const PNG = "data:image/png;base64," + (reference ? readFileSync(reference) : encodePng({ width: W, height: H, data: px })).toString("base64");
 const viewsJs = readFileSync(join(UI, "views.js"), "utf8").split("\n").slice(732, 760).join("\n");
 const NOTES = "# Right panel: tech plan\n\nThe panel grows today's desk inspector. Each tool is a tab; the Details tab keeps Files, Steps, People and Channel.\n\n### Terminal\n\n- Reuse the card's PTY from task-terminal.js. Docking moves the view, not the process.\n- Pop out returns it to the Terminal page with its scrollback.\n\n### Browser\n\n- Tauri v2 child webview, loopback only: 127.0.0.1, ::1, localhost.\n\n```\nallowed = [\"127.0.0.1\", \"::1\", \"localhost\"]\n```\n\nAny other host opens in the system browser. <script>window.__pwned = 1</script> [link](https://evil.example) ![x](https://evil.example/x.png)";
+const B0_MD = "# B0 browser isolation decision\n\nNeither OS passes. An in-panel browser is unsafe for v1. A single request outside the pinned origin fails B0, even if the page never renders.\n\n- Windows WebView2: 19 of 22 escaped\n- macOS WKWebView: 12 of 22 escaped\n\n## Decision\n\n" + Array.from({ length: 40 }, (_, i) => "- Keep embedding off (" + (i + 1) + ")").join("\n") + "\n\n<img src=x onerror=\"window.__pwned=1\">";
 const FILES = [
   { path: "designs/batch-2/notes/tech-right-panel.md", kind: "markdown", exists: true },
   { path: "relays/png/R-a-settings-relays.png", kind: "image", exists: true },
@@ -231,6 +274,7 @@ const FILES = [
 const backend = `(() => { queueMicrotask(() => {
   const core = window.__TAURI__.core, real = core.invoke;
   window.__ops = []; window.__posts = [];
+  const MD = ${JSON.stringify(B0_MD)};
   const FILES = ${JSON.stringify(FILES)}, NOTES = ${JSON.stringify(NOTES)}, PNG = ${JSON.stringify(PNG)}, CODE = ${JSON.stringify(viewsJs)};
   const view = (p) => {
     if (p.selectionId === "sel-views") return { state: "ok", kind: "text", path: "repos/century/ui/views.js", size: CODE.length, truncated: false, text: CODE };
@@ -242,6 +286,13 @@ const backend = `(() => { queueMicrotask(() => {
   core.invoke = (cmd, args) => {
     const op = String(args?.op || cmd), p = args?.payload || {};
     window.__ops.push(op);
+    if (op === "task.thread" && window.__md) return Promise.resolve(real(cmd,args)).then(rows => {
+      const at = new Date(); at.setHours(0, 40, 0, 0);
+      return [...rows, { taskId: p.taskId, id: "md-post", seq: 950, author: "Codex-EH", kind: "result", createdAt: at.getTime(), body: "B0 is done. The decision note is attached:",
+        attachments: [{ id: "md-id", name: "b0-browser-isolation.md", kind: "file", mime: "text/markdown", size: 8500 }] }];
+    });
+    if (op === "attachment.get" && p.id === "md-id") return Promise.resolve({ text: MD });
+    if (op === "attachment.open") { window.__opened = p; return Promise.resolve(); }
     if (op === "task.thread" && (window.__lost || window.__posts.length > 1)) return Promise.resolve(real(cmd,args)).then(rows => {
       const saved = window.__posts[1] || window.__posts[0], taskId = p.taskId;
       const m = { taskId, author:"You", kind:"note", createdAt:Date.now() };
@@ -274,7 +325,7 @@ const backend = `(() => { queueMicrotask(() => {
   };
 }); })();`;
 
-async function app({ lang = "en", size = { width: 1440, height: 900 } } = {}) {
+async function app({ lang = "en", size = { width: 1440, height: 900 }, md = false } = {}) {
   const page = await browser.newPage();
   const errors = [];
   page.on("Runtime.exceptionThrown", (p) => errors.push(p.exceptionDetails.exception?.description || p.exceptionDetails.text));
@@ -282,6 +333,7 @@ async function app({ lang = "en", size = { width: 1440, height: 900 } } = {}) {
   await page.send("Page.enable"); await page.send("Runtime.enable");
   await page.send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 1, mobile: false });
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: initScript({ lang, kind: "space", rich: true, chanMode: "on", theme: "dark", platform: "windows", view: { view: "space", activeSpaceId: "sp1", activeSpaceChannelId: "c-general" } }) });
+  if (md) await page.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__md = true;" });
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: backend });
   const loaded = page.once("Page.loadEventFired");
   await page.send("Page.navigate", { url: `http://127.0.0.1:${server.address().port}/index.html` });
@@ -470,6 +522,43 @@ try {
     await b.page.close();
   }
   console.log("PASS file preview and panel comments in Chrome: EN/TH selection, consent, cancel, retry, quote jumps, excerpt fallback and attached image.");
+
+  // Markdown card (11a, 11b): Open shows the attachment formatted in the panel, the arrow opens the
+  // default app, the folded Preview renders Markdown (clipped, inert) and Esc returns to the card.
+  for (const lang of ["en", "th"]) {
+    const c = await app({ lang, md: true });
+    const open = '#sheet .ci-file [data-act="panel-attachment"][data-file="md-id"]';
+    await c.until(() => document.querySelector('#sheet .ci-file [data-act="panel-attachment"][data-file="md-id"]'), "Markdown card");
+    if (await c.ev(() => !document.querySelector("#sheet .live-desk.conv.inspector-folded"))) await c.click("#sheet .desk-context-toggle");
+    await c.until(() => document.querySelector("#sheet .live-desk.conv.inspector-folded"), "panel closed");
+    await c.ev(() => document.querySelector('#sheet .ci-file [data-act="panel-attachment"]').scrollIntoView({ block: "center" }));
+    await c.click(open);
+    await c.until(() => !document.querySelector("#sheet .live-desk.conv.inspector-folded"), "the panel opens");
+    await c.until(() => document.querySelector('#sheet .work-panel .file-view[data-kind="markdown"] .fp-markdown h1'), "Markdown opens formatted in the panel");
+    assert.equal(await c.ev(() => document.querySelector("#sheet .fp-markdown h1").textContent), "B0 browser isolation decision");
+    assert.equal(await c.ev(() => window.__pwned), undefined);
+    assert.match(await c.ev(() => document.querySelector("#sheet .fp-crumbs").textContent), /^Codex-EH · \S+.*b0-browser-isolation\.md$/);
+    assert.equal(await c.ev(() => document.querySelector('#sheet .fp-format[aria-pressed="true"]').dataset.id), "preview");
+    await c.ev(() => document.querySelector('#sheet .ci-file [data-act="panel-attachment"]').scrollIntoView({ block: "center" }));
+    await c.shot("11b-md-open-in-panel-" + lang + ".png");
+    await c.click('#sheet .fp-tool[data-act="fp-open-default"]');
+    assert.deepEqual(await c.ev(() => window.__opened), { taskId: await c.ev(() => window.__opened?.taskId), id: "md-id" });
+    await c.ev(() => document.querySelector("#sheet .fp-body").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await c.until(() => document.activeElement?.matches?.('[data-act="panel-attachment"][data-file="md-id"]'), "Esc returns focus to the card's Open");
+    await c.ev(() => { window.__opened = null; });
+    await c.click('#sheet .ci-file [data-act="ci-file-open"][data-id="md-id"]');
+    assert.equal(await c.ev(() => window.__opened?.id), "md-id", "the arrow opens the default app");
+    await c.click('#sheet .ci-file .ci-preview summary');
+    await c.until(() => document.querySelector("#sheet .ci-preview-body.is-md h1"), "the folded Preview renders Markdown");
+    assert.equal(await c.ev(() => document.querySelectorAll("#sheet .ci-preview-body.is-md li").length > 0), true);
+    assert.equal(await c.ev(() => !!document.querySelector("#sheet .ci-preview-body.is-md .ci-preview-more")), true, "clip note");
+    assert.equal(await c.ev(() => !!document.querySelector("#sheet .ci-preview-body img")), false);
+    await c.ev(() => document.querySelector("#sheet .ci-preview-body.is-md").scrollIntoView({ block: "center" }));
+    await c.shot("11a-md-file-card-" + lang + ".png");
+    assert.deepEqual(c.errors, []);
+    await c.page.close();
+  }
+  console.log("PASS Markdown attachments in Chrome (EN/TH): Open in the panel formatted with author · time, default app, inline formatted Preview with clip note, Esc focus return.");
 } finally {
   await browser.close();
   server.close();

@@ -198,6 +198,52 @@ const base = (extra = {}) => ({
   assert.match(html, /งานเบื้องหลัง/);
   setChatLang({ settings: {} });
 }
+// ---------- a Markdown card in the conversation opens its attachment as a file tab ----------
+{
+  const listeners = [];
+  const prevDoc = globalThis.document, prevCSS = globalThis.CSS, prevRaf = globalThis.requestAnimationFrame;
+  globalThis.document = { addEventListener: (type, fn, capture) => listeners.push([type, fn, capture]), querySelector: () => null };
+  globalThis.CSS = { escape: (v) => String(v).replace(/["\\]/g, "\\$&") };
+  globalThis.requestAnimationFrame = () => 0;
+  const ops = [];
+  const state = { workspaceId: "w", taskId: "t", threadFor: "t", inspectorOpen: false,
+    thread: [{ id: "m1", attachments: [{ id: "a1", name: "notes.md", kind: "file" }] }, { id: "gone", deleted: true, attachments: [{ id: "a2", name: "x.md" }] }] };
+  let paints = 0, closed = 0;
+  const ui = RP.installRightPanel({ state, paint: () => paints++, closeMembers: () => closed++, invoke: async (op, p) => { ops.push([op, p]); } });
+  const clicks = listeners.filter(([t]) => t === "click").map(([, f]) => f);
+  const button = (data, panel = false) => {
+    const el = { id: "", dataset: { act: "panel-attachment", ...data }, closest: (sel) => (sel === "#sheet .work-panel" ? (panel ? {} : null) : sel === "#sheet" ? {} : null) };
+    return el;
+  };
+  const fire = (el) => {
+    const e = { target: { closest: (sel) => (sel === "[data-act]" ? el : null) }, prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } };
+    for (const f of clicks) { f(e); if (e.stopped) break; }
+    return e;
+  };
+  const e1 = fire(button({ task: "t", id: "m1", file: "a1" }));
+  assert.ok(e1.prevented && e1.stopped, "the conversation click is handled by the panel");
+  assert.equal(state.inspectorOpen, true, "a closed panel opens");
+  assert.equal(closed, 1, "the members drawer closes when the panel opens");
+  assert.equal(RP.activeSurface(state), "file:attachment:m1:a1", "the attachment opens as a file tab");
+  assert.equal(RP.panelOf(state).tabs.find((t) => t.key === "file:attachment:m1:a1").title, "notes.md");
+  assert.equal(ui.opener, '#sheet [data-act="panel-attachment"][data-id="m1"][data-file="a1"]', "Esc returns focus to the card's Open button");
+  assert.ok(paints > 0);
+  assert.deepEqual(ops, [], "no default-app fallback when the attachment is in the thread");
+  // From inside the panel (Files list) it still works and keeps the conversation opener.
+  RP.selectSurface(state, "details");
+  assert.ok(fire(button({ id: "m1", file: "a1" }, true)).prevented);
+  assert.equal(RP.activeSurface(state), "file:attachment:m1:a1");
+  assert.equal(ui.opener, '#sheet [data-act="panel-attachment"][data-id="m1"][data-file="a1"]');
+  // A deleted post or another thread: no tab; a conversation card falls back to the default app.
+  const before = RP.panelOf(state).tabs.length;
+  assert.ok(fire(button({ task: "t", id: "gone", file: "a2" })).prevented);
+  state.threadFor = "other";
+  fire(button({ task: "t", id: "m1", file: "a1" }));
+  assert.equal(RP.panelOf(state).tabs.length, before, "no tab for an attachment outside the loaded thread");
+  assert.deepEqual(ops, [["attachment.open", { taskId: "t", id: "a2" }], ["attachment.open", { taskId: "t", id: "a1" }]]);
+  assert.equal(fire(button({ id: "m1", file: "a1" }, true)).prevented, false, "inside the panel there is no fallback");
+  globalThis.document = prevDoc; globalThis.CSS = prevCSS; globalThis.requestAnimationFrame = prevRaf;
+}
 console.log("PASS right panel model: tabs per task keyed by tool + resource, reselect, close / others / all, overflow, 60% clamp, persistence, markup, launcher, strip, escaping.");
 
 // ---------------------------------------------------------------- Chrome

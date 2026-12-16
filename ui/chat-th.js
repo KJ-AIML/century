@@ -7,7 +7,7 @@ export const chatTh = () => TH;
 
 const DICT = {
   // file tab in the work panel (Batch 2 P3, file-preview.js)
-  "File path": "ที่อยู่ไฟล์", "Copy path": "คัดลอกที่อยู่ไฟล์", "Show in folder": "แสดงในโฟลเดอร์", "Close tab": "ปิดแท็บ",
+  "File path": "ที่อยู่ไฟล์", "Copy path": "คัดลอกที่อยู่ไฟล์", "Show in folder": "แสดงในโฟลเดอร์", "Open in default app": "เปิดด้วยแอปเริ่มต้น", "Close tab": "ปิดแท็บ",
   "Search files": "ค้นหาไฟล์", "Loading preview…": "กำลังโหลดตัวอย่าง…", "Try again": "ลองอีกครั้ง", "Reading format": "รูปแบบการอ่าน",
   "Source": "ต้นฉบับ", "Preview": "ตัวอย่าง", "line": "บรรทัด", "lines": "บรรทัด", "File content": "เนื้อหาไฟล์",
   "This file isn't in the worktree any more": "ไฟล์นี้ไม่อยู่ใน worktree แล้ว", "was moved or deleted.": "ถูกย้ายหรือลบไปแล้ว",
