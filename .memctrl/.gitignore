@@ -1,0 +1,6 @@
+# memctrl: the database and session records stay local; memory.md is meant to be committed.
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+sessions/
