@@ -234,7 +234,7 @@ impl Store {
         if !p.is_object() {
             return Err("Expected an object for this operation.".into());
         }
-        if matches!(op, "task.files" | "task.skills" | "peer.files" | "file.preview" | "file.attach" | "file.pick" | "file.reveal") {
+        if matches!(op, "task.files" | "task.skills" | "peer.files" | "file.preview" | "file.view" | "file.browse" | "file.attach" | "file.pick" | "file.reveal") {
             return card_tools::files(self, op, p);
         }
         if op == "project.reveal" {

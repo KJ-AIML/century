@@ -5,16 +5,17 @@
 // keyed by tool + resource, so reopening a resource selects its tab. Layout never stops a job:
 // closing a tab, collapsing the panel or resizing it only changes what is shown.
 //
-// P1 ships the shell. SHIPPED lists the tools that are live: P2 Terminal (ui/terminal-tab.js) and
-// P4 Review changes (ui/review-diff.js). Open file and Browser arrive in P3 and P6; until then their
-// launcher rows are disabled and say "Coming soon". Setting localStorage
-// "century-flag-panel-tools" to "on" opens them as placeholder tabs instead (development only).
+// P1 ships the shell. SHIPPED lists the tools that are live: P2 Terminal (ui/terminal-tab.js),
+// P3 Open file (ui/file-preview.js) and P4 Review changes (ui/review-diff.js). Browser arrives in P6;
+// until then its launcher row is disabled and says "Coming soon". Setting localStorage
+// "century-flag-panel-tools" to "on" opens it as a placeholder tab instead (development only).
 // Side question reuses the existing Ask a participant flow (data-act="investigate").
 import { L } from "./chat-th.js";
 import { ago, avatar, esc, icon, sessionSignal, statusWords } from "./visuals.js";
-import { clampPane } from "./workbench.js";
+import { cardTools, clampPane } from "./workbench.js";
 import { terminalSurface } from "./terminal-tab.js";
 import { reviewSurface } from "./review-diff.js";
+import { browseFile, fileAlert, fileSurface, installFilePreview, reloadFile } from "./file-preview.js";
 
 export const PANEL_STORE = "century-right-panel-v1";
 export const PANEL_FLAG = "century-flag-panel-tools";
@@ -27,7 +28,7 @@ export const PANEL_TOOLS = [
 ];
 const TOOL = Object.fromEntries(PANEL_TOOLS.map((t) => [t.id, t]));
 /** Tools whose slice has shipped: enabled without the development flag. */
-export const SHIPPED = new Set(["terminal", "review"]);
+export const SHIPPED = new Set(["terminal", "review", "file"]);
 export const toolReady = (s, tool) => toolsEnabled(s) || SHIPPED.has(tool);
 const MAX_CTX = 40, MAX_TABS = 20;
 /** Panel width at or under which every tab is an icon, launcher hints hide and Maximize goes (07a). */
@@ -103,7 +104,9 @@ export function closeAllTabs(s) {
   p.menu = false;
 }
 export const tabTitle = (tab) => tab.title || L(TOOL[tab.tool]?.label || "Tool");
-export const tabGlyph = (tab) => TOOL[tab.tool]?.glyph || "file";
+let glyphCtx = null;
+// A file tab whose file is gone shows a warning glyph (frame 08a).
+export const tabGlyph = (tab) => (tab.tool === "file" && glyphCtx && fileAlert(glyphCtx, tab) ? "alert" : TOOL[tab.tool]?.glyph || "file");
 
 /** Panel width the bar is laid out for: the user's width, else the CSS default (288 px). */
 export function panelWidth(s, viewport = viewportWidth()) {
@@ -266,6 +269,7 @@ export function toolSurface(tab) {
 function toolBody(s, t, tab, { members = [] } = {}) {
   if (tab.tool === "terminal") return terminalSurface(s, t, tab, { members });
   if (tab.tool === "review") return reviewSurface(s, tab, { members });
+  if (tab.tool === "file") return fileSurface(s, tab, { linked: cardTools(s).files.some((f) => f.path === tab.resource && f.exists) });
   return toolSurface(tab);
 }
 
@@ -276,6 +280,7 @@ function toolBody(s, t, tab, { members = [] } = {}) {
 export function rightPanel(s, t, { open = true, strip = true, label = "", details = "", channel = null, members = [], local = [], active = new Map() } = {}) {
   const p = panelOf(s), surface = activeSurface(s);
   const tab = p.tabs.find((x) => x.key === surface);
+  glyphCtx = s;
   const kind = surface === "details" || surface === "launcher" ? surface : "tool";
   const panel = '<aside class="desk-inspector work-panel" data-surface="' + kind + '" aria-label="' + esc(label) + '"' + (open ? "" : " hidden") + ">" +
     panelBar(s) +
@@ -292,8 +297,9 @@ export function rightPanel(s, t, { open = true, strip = true, label = "", detail
 // ---------------------------------------------------------------- behaviour (app.js)
 
 /** Panel clicks, the overflow menu, launcher search, Maximize and Esc-to-opener. */
-export function installRightPanel({ state, paint, saveView = () => {}, closeMembers = () => {} }) {
+export function installRightPanel({ state, paint, saveView = () => {}, closeMembers = () => {}, invoke = null }) {
   state.rightPanel = { byCtx: loadPanels(store()?.getItem(PANEL_STORE)), flag: store()?.getItem(PANEL_FLAG) === "on", query: "" };
+  installFilePreview({ state, invoke, paint });
   let opener = "", lastCtx = "";
   const inPanel = (el) => Boolean(el?.closest?.("#sheet .work-panel"));
   const selectorFor = (el) => {
@@ -326,11 +332,22 @@ export function installRightPanel({ state, paint, saveView = () => {}, closeMemb
       return;
     }
     if (act === "desk-inspector") { if (!state.inspectorOpen) opener = selectorFor(el) || opener; return; }
+    // P3: a file in the Details tab's Files list opens as a file tab (references keep their notes).
+    if (act === "preview-file" && inPanel(el) && cardTools(state).files.some((f) => f.path === id && f.exists)) {
+      e.preventDefault(); e.stopPropagation();
+      reloadFile(state, id); openTool(state, "file", id, id.split("/").pop()); commit(activeTabSel());
+      return;
+    }
     if (!act.startsWith("panel-")) return;
     e.preventDefault(); e.stopPropagation();
     if (act === "panel-tab") {
       open(el); selectSurface(state, id);
       commit(id === "launcher" ? "[data-panel-search]" : activeTabSel());
+    } else if (act === "panel-open" && id === "file") {
+      // Open file: the local picker. Browsing never attaches or shares the file.
+      open(el); state.rightPanel.query = "";
+      browseFile(state).then((f) => { if (f) { openTool(state, "file", f.path, f.title); commit(activeTabSel()); } else paint(); })
+        .catch(() => paint());
     } else if (act === "panel-open") {
       if (!id || !toolReady(state, id)) return;
       open(el); openTool(state, id); state.rightPanel.query = "";

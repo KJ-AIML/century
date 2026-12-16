@@ -6,6 +6,17 @@ export const setChatLang = (s) => { TH = s?.settings?.language === "th"; };
 export const chatTh = () => TH;
 
 const DICT = {
+  // file tab in the work panel (Batch 2 P3, file-preview.js)
+  "File path": "ที่อยู่ไฟล์", "Copy path": "คัดลอกที่อยู่ไฟล์", "Show in folder": "แสดงในโฟลเดอร์", "Close tab": "ปิดแท็บ",
+  "Search files": "ค้นหาไฟล์", "Loading preview…": "กำลังโหลดตัวอย่าง…", "Try again": "ลองอีกครั้ง", "Reading format": "รูปแบบการอ่าน",
+  "Source": "ต้นฉบับ", "Preview": "ตัวอย่าง", "line": "บรรทัด", "lines": "บรรทัด", "File content": "เนื้อหาไฟล์",
+  "This file isn't in the worktree any more": "ไฟล์นี้ไม่อยู่ใน worktree แล้ว", "was moved or deleted.": "ถูกย้ายหรือลบไปแล้ว",
+  "Open this file again": "เปิดไฟล์นี้อีกครั้ง", "Open this file again to keep reading.": "เปิดไฟล์นี้อีกครั้งเพื่ออ่านต่อ",
+  "Can't preview this file": "แสดงตัวอย่างไฟล์นี้ไม่ได้", "Preview unavailable for this file.": "ไฟล์นี้ไม่มีตัวอย่าง",
+  "Can't preview this image": "แสดงตัวอย่างรูปนี้ไม่ได้", "Only PNG, JPEG, WebP and GIF images can be previewed.": "แสดงตัวอย่างได้เฉพาะรูป PNG, JPEG, WebP และ GIF",
+  "Image previews support files up to 4 MiB.": "ตัวอย่างรูปรองรับไฟล์ไม่เกิน 4 MiB", "Image previews support up to 24 megapixels.": "ตัวอย่างรูปรองรับไม่เกิน 24 ล้านพิกเซล",
+  "Showing the first 128 KiB of": "แสดง 128 KiB แรกจากทั้งหมด", "Preview isn't supported for this file type yet": "ยังแสดงตัวอย่างไฟล์ประเภทนี้ไม่ได้",
+  "Comment on lines or a region: coming soon": "การคอมเมนต์บรรทัดหรือบริเวณในรูป: เร็ว ๆ นี้",
   // header and roster
   "In this channel": "ในห้องนี้", "On this card": "บนการ์ดนี้", "Add": "เพิ่ม", "Terminal": "เทอร์มินัล",
   "Copy agent brief": "คัดลอก brief ให้เอเจนต์", "Back": "ย้อนกลับ", "Task board": "บอร์ดงาน",

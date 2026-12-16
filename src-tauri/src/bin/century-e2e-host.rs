@@ -128,6 +128,7 @@ fn blocked(op: &str, payload: &Value) -> Option<String> {
         op,
         "workspace.pick"
             | "file.pick"
+            | "file.browse"
             | "file.reveal"
             | "project.reveal"
             | "quotas.pickDir"
@@ -180,7 +181,7 @@ mod tests {
 
     #[test]
     fn dialogs_and_agent_launches_never_reach_the_backend() {
-        for op in ["workspace.pick", "file.pick", "file.reveal", "project.reveal", "quotas.pickDir", "desktop.teamInvite"] {
+        for op in ["workspace.pick", "file.pick", "file.browse", "file.reveal", "project.reveal", "quotas.pickDir", "desktop.teamInvite"] {
             assert!(blocked(op, &json!({})).is_some(), "{op}");
         }
         assert!(blocked("insights.exportFile", &json!({})).is_some());

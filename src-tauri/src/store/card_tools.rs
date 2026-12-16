@@ -1,10 +1,12 @@
 use super::*;
-use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 mod workspace;
 pub(super) use workspace::reveal_folder;
-use workspace::{mentions, relative_path, ProjectFiles};
+use workspace::{mentions, relative_path, ProjectFiles, MISSING, REPLACED};
 
 const STEP_ROWS: &str = "SELECT id,parent_id AS parentId,title,done FROM card_steps";
 
@@ -165,10 +167,167 @@ fn linked_paths(store: &Store, task: &str) -> Result<BTreeSet<String>> {
     Ok(paths)
 }
 
+// Batch 2 P3: "Open file" in the work panel reads other project files without attaching or
+// sharing them. The local picker issues a short-lived selection ID bound to the card, the
+// verified project root, the relative path and the identity of the file that was picked.
+// Every read re-resolves the root and re-checks all of these on the opened handle.
+const SELECTION_TTL: Duration = Duration::from_secs(30 * 60);
+const SELECTION_CAP: usize = 64;
+const OUTSIDE: &str = "This file is outside the project's preview rules.";
+
+#[derive(Clone)]
+struct Selection {
+    task: String,
+    root: PathBuf,
+    path: String,
+    identity: String,
+    expires: Instant,
+}
+
+static SELECTIONS: LazyLock<Mutex<HashMap<String, Selection>>> = LazyLock::new(Mutex::default);
+
+fn select_path(project: &mut ProjectFiles, task: &str, path: &str) -> Result<Value> {
+    let row = project.row(path)?.ok_or(OUTSIDE)?;
+    if row["exists"] != true {
+        return Err("Choose an existing file inside this project's folder.".into());
+    }
+    let identity = project.identity(path)?;
+    let root = project.root()?.to_owned();
+    let id = new_id();
+    let mut map = SELECTIONS
+        .lock()
+        .map_err(|_| "The file selection is unavailable.")?;
+    let now = Instant::now();
+    map.retain(|_, s| s.expires > now);
+    while map.len() >= SELECTION_CAP {
+        let Some(oldest) = map
+            .iter()
+            .min_by_key(|(_, s)| s.expires)
+            .map(|(k, _)| k.clone())
+        else {
+            break;
+        };
+        map.remove(&oldest);
+    }
+    map.insert(
+        id.clone(),
+        Selection {
+            task: task.to_owned(),
+            root,
+            path: path.to_owned(),
+            identity,
+            expires: now + SELECTION_TTL,
+        },
+    );
+    Ok(json!({"selectionId":id,"path":path,"kind":row["kind"]}))
+}
+
+/// Test hook for the picker: select a relative path as if the owner had picked it.
+#[cfg(test)]
+pub(super) fn select_for_test(store: &Store, task: &str, path: &str) -> Result<Value> {
+    let mut project = ProjectFiles::new(task_root(store, task)?)?;
+    select_path(&mut project, task, &relative_path(path)?)
+}
+
+/// Test hook: age every selection past its lifetime.
+#[cfg(test)]
+pub(super) fn expire_selections_for_test() {
+    if let Ok(mut map) = SELECTIONS.lock() {
+        let past = Instant::now();
+        for s in map.values_mut() {
+            s.expires = past;
+        }
+    }
+}
+
+fn unavailable(path: &str, reason: &str) -> Value {
+    json!({"state":"unavailable","path":path,"reason":reason})
+}
+
+/// `file.view {taskId, path | selectionId}`: a preview with a `state` the panel renders.
+/// "ok" (the preview), "unavailable" (moved, deleted, replaced or the folder changed),
+/// "expired" (pick it again) or "error" (too large, not text, restricted). A path that
+/// fails validation, or a selection from another card, is rejected outright.
+fn view(store: &Store, task: &str, p: &Value) -> Result<Value> {
+    let mut project = ProjectFiles::new(task_root(store, task)?)?;
+    let (path, expect) = if let Some(id) = optional(p, "selectionId", 160)? {
+        let now = Instant::now();
+        let picked = SELECTIONS
+            .lock()
+            .map_err(|_| "The file selection is unavailable.")?
+            .get(id)
+            .filter(|s| s.expires > now)
+            .cloned();
+        let Some(sel) = picked else {
+            return Ok(
+                json!({"state":"expired","reason":"This file was opened a while ago. Open it again to keep reading."}),
+            );
+        };
+        if sel.task != task {
+            return Err("This file was opened on another card.".into());
+        }
+        if project.root().ok() != Some(sel.root.as_path()) {
+            return Ok(unavailable(
+                &sel.path,
+                "The project folder changed since this file was opened.",
+            ));
+        }
+        (sel.path, Some(sel.identity))
+    } else {
+        let path = requested_file(p)?;
+        if !linked_paths(store, task)?.contains(&path) {
+            return Err("Attach this file or reference it on the selected card first.".into());
+        }
+        (path, None)
+    };
+    let Some(row) = project.row(&path)? else {
+        return Ok(json!({"state":"error","path":path,"reason":OUTSIDE}));
+    };
+    if row["exists"] != true {
+        return Ok(unavailable(&path, MISSING));
+    }
+    match project.preview_as(&path, expect.as_deref()) {
+        Ok(mut out) => {
+            out["state"] = json!("ok");
+            Ok(out)
+        }
+        Err(e) => {
+            let reason = e.to_string();
+            let state = if reason == MISSING || reason == REPLACED {
+                "unavailable"
+            } else {
+                "error"
+            };
+            Ok(json!({"state":state,"path":path,"kind":row["kind"],"reason":reason}))
+        }
+    }
+}
+
+fn browse(store: &Store, task: &str) -> Result<Value> {
+    let mut project = ProjectFiles::new(task_root(store, task)?)?;
+    let root = project.root()?.to_owned();
+    let Some(picked) = rfd::FileDialog::new()
+        .set_title("Open a file from this project")
+        .set_directory(&root)
+        .pick_file()
+    else {
+        return Ok(Value::Null);
+    };
+    let path = project.picked_path(Path::new(&picked))?;
+    select_path(&mut project, task, &path)
+}
+
 pub(super) fn files(store: &Store, op: &str, p: &Value) -> Result<Value> {
     let task = required(p, "taskId", 160)?;
     if op == "peer.files" {
         verify_peer(store, p)?;
+    }
+    // Reading in the panel never attaches, shares or records the file on the card.
+    if op == "file.view" {
+        return view(store, task, p);
+    }
+    if op == "file.browse" {
+        return browse(store, task);
     }
     let folder = task_root(store, task)?;
     let mut project = ProjectFiles::new(folder)?;

@@ -107,7 +107,7 @@ impl Controller {
         let result = match op {
             // Agent profiles (controller/profiles.rs).
             op if op.starts_with("agent.") => return self.profile_op(op, &p),
-            "task.steps" | "task.files" | "task.skills" | "file.preview" | "file.reveal" => {
+            "task.steps" | "task.files" | "task.skills" | "file.preview" | "file.view" | "file.browse" | "file.reveal" => {
                 return self.store.apply(op, p);
             }
             "step.add" | "step.toggle" | "file.attach" | "file.pick" => self.store.apply(op, p)?,
