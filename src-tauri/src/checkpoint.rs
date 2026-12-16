@@ -73,7 +73,7 @@ fn space_auto_checkpoint_enabled(team: Option<&Team>, store: &Store, workspace_i
     else {
         return true;
     };
-    let Ok(detail) = team.relay_api("GET", &format!("/v1/spaces/{space_id}"), None) else {
+    let Ok(detail) = team.space_api("GET", &format!("/v1/spaces/{space_id}"), None) else {
         return true;
     };
     detail["space"]["blueprint"]["autoCheckpoint"].as_bool().unwrap_or(true)

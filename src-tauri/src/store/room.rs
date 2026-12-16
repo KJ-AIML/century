@@ -214,6 +214,7 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             let workspace_id = required(p, "workspaceId", 160)?;
             let local_ws_path = required(p, "localWsPath", 2048)?;
             let cred_mode = optional(p, "credMode", 24)?.unwrap_or("local");
+            let prior = super::relay_routes::prior(db, space_id)?;
             db.execute(
                 "INSERT INTO local_spaces(space_id,slug,name,workspace_id,local_ws_path,cred_mode,onboarded_at)
                  VALUES(?1,?2,?3,?4,?5,?6,?7)
@@ -225,6 +226,8 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
                    cred_mode=excluded.cred_mode",
                 params![space_id, slug, name, workspace_id, local_ws_path, cred_mode, now()],
             )?;
+            // S6b: a Space set up with an explicit relay profile is bound to it for good.
+            super::relay_routes::bind_space(db, p, space_id, name, prior)?;
             Ok(json!(true))
         }
         "space-channel-bind" => {
@@ -233,6 +236,9 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             let local_task_id = required(p, "localTaskId", 160)?;
             let room_id = required(p, "roomId", 160)?;
             let kind = optional(p, "kind", 24)?.unwrap_or("chat");
+            if super::relay_routes::room_clash(db, room_id, space_id)? {
+                return Err("This channel's room ID is already used by another relay on this device. Nothing was merged.".into());
+            }
             db.execute(
                 "INSERT INTO local_space_channels(space_id,channel_id,local_task_id,room_id,kind)
                  VALUES(?1,?2,?3,?4,?5)

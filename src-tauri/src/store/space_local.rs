@@ -90,6 +90,7 @@ fn forget(db: &Connection, space: &str) -> Result<Value> {
     ] {
         db.execute(sql, [space])?;
     }
+    super::relay_routes::forget_space(db, space)?;
     let (workspace, path) = local.map_or((Value::Null, Value::Null), |(w, p)| (json!(w), json!(p)));
     Ok(json!({
         "spaceId": space,

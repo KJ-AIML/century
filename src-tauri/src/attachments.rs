@@ -151,6 +151,7 @@ pub(crate) fn add(team: &Team, p: &Value) -> Result<Value, String> {
         write_private(&staging, &bytes)?;
         let sent = team.file_bridge(
             "file-upload",
+            task,
             &json!({"invite": invite, "file": staging, "mime": mime, "name": name}),
         );
         let uploaded = match sent {
@@ -207,7 +208,7 @@ fn ensure_cached(team: &Team, task: &str, id: &str) -> Result<(Value, PathBuf), 
         return Err("This file belongs to another room.".into());
     }
     let staging = dir.join(format!(".download-{}", Uuid::new_v4()));
-    let fetched = team.file_bridge("file-get", &json!({"invite": invite, "id": id, "dest": staging}));
+    let fetched = team.file_bridge("file-get", task, &json!({"invite": invite, "id": id, "dest": staging}));
     let checked = fetched.and_then(|_| {
         let bytes = std::fs::read(&staging).map_err(|e| e.to_string())?;
         if bytes.len() as u64 > MAX_FILE_BYTES || Some(bytes.len() as i64) != row["size"].as_i64() {

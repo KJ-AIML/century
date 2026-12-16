@@ -39,7 +39,7 @@ fn relay_remove(
     session_id: &str,
 ) -> Result<Value, String> {
     let path = member_path(space_id, channel_id, session_id)?;
-    team.relay_api(
+    team.space_api(
         "DELETE",
         &path,
         Some(&json!({ "deviceId": device_id(team)? })),

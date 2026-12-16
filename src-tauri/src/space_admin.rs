@@ -26,11 +26,24 @@ const SPACE_NOT_FOUND: &str = "Space not found.";
 const FIELDS: [&str; 4] = ["name", "icon", "color", "description"];
 
 pub(crate) fn dispatch(team: &Team, op: &str, p: &Value) -> Result<Value, String> {
-    let relay = |method: &str, path: &str, body: Option<&Value>| team.relay_api(method, path, body);
+    let relay = |method: &str, path: &str, body: Option<&Value>| team.space_api(method, path, body);
     let cx = Ctx { store: team.store(), relay: &relay };
     match op {
         "desktop.spaceUpdate" => update(&cx, p),
         "desktop.spaceLeave" => {
+            // S6b: the Space's relay is resolved before its binding is forgotten, and every
+            // Leave call (member removal, last presence) goes to that relay only. A paused or
+            // removed profile gets no calls at all; nothing ever falls back to the legacy relay.
+            let pinned = team.space_context(space_id(p)?, None).map(|mut ctx| {
+                // The Space's ref row goes with the forget: check the profile itself instead.
+                ctx.work = None;
+                ctx
+            });
+            let relay = |method: &str, path: &str, body: Option<&Value>| match &pinned {
+                Ok(ctx) => team.relay_call(ctx, method, path, body),
+                Err(err) => Err(err.clone()),
+            };
+            let cx = Ctx { store: team.store(), relay: &relay };
             // Blind user 3 #1: the "left the Space" note goes out now, before the bindings go.
             let flush = |task: &str| {
                 let Ok(Value::Array(links)) = team.store().team("team-bindings", &json!({})) else { return };

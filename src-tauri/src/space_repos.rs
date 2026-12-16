@@ -113,7 +113,7 @@ fn space_repos_list(detail: &Value) -> Vec<(String, String, Option<String>)> {
 
 fn repos_status(team: &Team, p: &Value) -> Result<Value, String> {
     let sid = space_id(p)?;
-    let detail = team.relay_api("GET", &format!("/v1/spaces/{sid}"), None)?;
+    let detail = team.space_api("GET", &format!("/v1/spaces/{sid}"), None)?;
     let ws = resolve_ws_path(team, sid, p);
     let git_ok = worktree::git_available();
     let list = space_repos_list(&detail);
@@ -141,7 +141,7 @@ fn clone_repo_op(team: &Team, p: &Value) -> Result<Value, String> {
     }
     let ws = resolve_ws_path(team, sid, p)
         .ok_or("Set up this Space on this device first to choose your workspace folder.")?;
-    let detail = team.relay_api("GET", &format!("/v1/spaces/{sid}"), None)?;
+    let detail = team.space_api("GET", &format!("/v1/spaces/{sid}"), None)?;
     let list = space_repos_list(&detail);
     let only = p["name"].as_str().map(str::trim).filter(|s| !s.is_empty());
 

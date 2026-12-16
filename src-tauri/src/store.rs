@@ -11,6 +11,7 @@ mod agent_prompts;
 mod agent_autostart;
 mod agent_profiles;
 mod relay_profiles;
+mod relay_routes;
 pub mod attachments;
 mod board_order;
 mod card_tools;
@@ -206,6 +207,7 @@ impl Store {
         card_tools::initialize(&tx)?;
         tx.execute_batch(include_str!("store/room.sql"))?;
         relay_profiles::initialize(&tx)?;
+        relay_routes::initialize(&tx)?;
         team_mirror::initialize(&tx)?;
         tx.execute_batch(include_str!("store/insights.sql"))?;
         board_order::initialize(&tx)?;

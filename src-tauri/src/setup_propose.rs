@@ -633,7 +633,7 @@ pub fn setup_reply_body(id: &str, status: &str, report: &Value, by: &str, device
 pub fn agent_command(db: &Path, args: &[String]) -> Result<Value, String> {
     let store = Store::open(db)?;
     let team = Team::detached(store, db.to_path_buf());
-    let relay = |method: &str, path: &str, body: Option<&Value>| team.relay_api(method, path, body);
+    let relay = |method: &str, path: &str, body: Option<&Value>| team.space_api(method, path, body);
     let cx = crate::space_work::Ctx { store: team.store(), relay: &relay };
     setup_cli(&cx, args, std::env::var("CENTURY_SESSION_ID").ok().as_deref())
 }
@@ -804,7 +804,7 @@ fn apply_now(team: &Team, p: &Value) -> Result<Value, String> {
             .filter(|s| !s.is_empty())
             .map(str::to_owned)
             .unwrap_or(live_space_id(team, &prompt)?);
-        let detail = team.relay_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
+        let detail = team.space_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
         let input = prompt_to_input(&prompt["spec"]["proposal"]);
         let checked = check_proposal(&input, &detail)?;
         let steps = checked["steps"].as_array().cloned().unwrap_or_default();
@@ -834,12 +834,9 @@ fn apply_now(team: &Team, p: &Value) -> Result<Value, String> {
         if tagged["kind"] != "setup" {
             return Err("That post is not a setup proposal.".into());
         }
-        let space_id = tagged["spaceId"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .unwrap_or(live_space_from_task(team, task_id)?);
-        let detail = team.relay_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
+        // S6b: a peer's post never chooses the Space; the card's stored binding does.
+        let space_id = bound_space_of_card(team, task_id, tagged["spaceId"].as_str())?;
+        let detail = team.space_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
         let input = prompt_to_input(&tagged["proposal"]);
         let checked = check_proposal(&input, &detail)?;
         let steps = checked["steps"].as_array().cloned().unwrap_or_default();
@@ -884,6 +881,30 @@ fn live_space_id(team: &Team, prompt: &Value) -> Result<String, String> {
     Err("This proposal is not tied to a Space.".into())
 }
 
+/// The Space a remote proposal on this card may change: the card's own Space (from its stored
+/// binding), or the only Space here when it is on the card's relay. A `tag` from the post
+/// must name that same Space (this device's ID or the relay's), or nothing happens.
+fn bound_space_of_card(team: &Team, task_id: &str, tag: Option<&str>) -> Result<String, String> {
+    let card = team.task_context(task_id)?;
+    let local = match card.local_space_id.clone() {
+        Some(local) => local,
+        None => {
+            let only = live_space_from_task(team, task_id)?;
+            if team.space_context(&only, None)?.relay_id != card.relay_id {
+                return Err("This conversation is not a Space channel on that Space's relay. Nothing was changed.".into());
+            }
+            only
+        }
+    };
+    if let Some(tag) = tag.map(str::trim).filter(|s| !s.is_empty()) {
+        let ctx = team.space_context(&local, None)?;
+        if tag != local && Some(tag) != ctx.remote_space_id.as_deref() {
+            return Err("This proposal names another Space than this conversation's. Nothing was changed.".into());
+        }
+    }
+    Ok(local)
+}
+
 fn live_space_from_task(team: &Team, task_id: &str) -> Result<String, String> {
     let local = team.store().team("space-local-list", &json!({}))?;
     let rows = local.as_array().cloned().unwrap_or_default();
@@ -921,7 +942,7 @@ fn run_step(team: &Team, space_id: &str, step: &Value, device_name: &str) -> Res
         }
         "desktop.spaceChannelUpdate" | "desktop.spaceChannelDelete" => {
             let from = payload["from"].as_str().unwrap_or("").to_owned();
-            let detail = team.relay_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
+            let detail = team.space_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
             let ch = find_chat(&detail, &from).ok_or_else(|| format!("#{from} is not a chat channel in this Space."))?;
             payload["channelId"] = ch["id"].clone();
             if op == "desktop.spaceChannelDelete" {

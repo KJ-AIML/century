@@ -8,7 +8,7 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
     match op {
         "desktop.spaceDefaults" => defaults(team),
         "desktop.spaceCheckTools" => Ok(json!({ "tools": check_tools() })),
-        "desktop.spaceList" => list_spaces(team),
+        "desktop.spaceList" => list_spaces(team, p),
         "desktop.spaceCreate" => create_space(team, p),
         "desktop.spaceDetail" => space_detail(team, p),
         "desktop.spaceCreateChannel" => create_channel(team, p),
@@ -135,19 +135,71 @@ fn probe_tool(name: &str, args: &[&str]) -> Option<String> {
     }
 }
 
-fn list_spaces(team: &Team) -> Result<Value, String> {
-    let remote = team.relay_api("GET", "/v1/spaces", None)?;
+/// Discovery: the Spaces of one relay. S6b: `relayId` chooses a profile explicitly; without it
+/// the legacy relay is listed as before. Spaces already set up here carry this device's ID.
+fn list_spaces(team: &Team, p: &Value) -> Result<Value, String> {
+    let relay = crate::relay_route::requested_relay(p)?;
+    let ctx = team.profile_context(relay)?;
+    let mut remote = team.relay_call(&ctx, "GET", "/v1/spaces", None)?;
+    if let Some(relay) = relay {
+        remote["relayId"] = json!(relay);
+        let ids: Vec<&str> = remote["spaces"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|s| s["id"].as_str())
+            .collect();
+        team.store()
+            .relay_route("route-seen", &json!({"relayId": relay, "ids": ids}))?;
+        for space in remote["spaces"].as_array_mut().into_iter().flatten() {
+            let Some(id) = space["id"].as_str().map(str::to_owned) else { continue };
+            if let Ok(local) = team.space_context(&id, Some(relay)) {
+                space["localSpaceId"] = json!(local.local_space_id);
+            }
+        }
+    }
     Ok(remote)
 }
 
+/// S6b: `relayId` creates the Space on that profile; without it, on the legacy relay.
 fn create_space(team: &Team, p: &Value) -> Result<Value, String> {
+    let relay = crate::relay_route::requested_relay(p)?;
+    let ctx = team.profile_context(relay)?;
     let body = crate::space_channel_admin::space_create_body(p);
-    team.relay_api("POST", "/v1/spaces", Some(&body))
+    let mut res = team.relay_call(&ctx, "POST", "/v1/spaces", Some(&body))?;
+    if let Some(relay) = relay {
+        res["relayId"] = json!(relay);
+        // The new Space's ID is this profile's from now on, never the legacy relay's.
+        let id = res["space"]["id"].as_str().or(res["id"].as_str());
+        team.store()
+            .relay_route("route-seen", &json!({"relayId": relay, "ids": [id]}))?;
+    }
+    Ok(res)
 }
 
+/// The Space as `/v1/spaces/{id}` answers it, with this device's view of it. A Space bound to
+/// a relay profile answers with this device's ID (`space.id`) and the relay's (`remoteSpaceId`).
 fn space_detail(team: &Team, p: &Value) -> Result<Value, String> {
     let space_id = req_id(p, "spaceId")?;
-    let mut remote = team.relay_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
+    let ctx = team.space_context(space_id, crate::relay_route::requested_relay(p)?)?;
+    let path_id = ctx.path_id.clone().unwrap_or_else(|| space_id.to_owned());
+    let mut remote = team.relay_call(&ctx, "GET", &format!("/v1/spaces/{path_id}"), None)?;
+    if let Some(relay) = &ctx.relay_id {
+        remote["relayId"] = json!(relay);
+        remote["remoteSpaceId"] = json!(ctx.remote_space_id);
+        team.store().relay_route(
+            "route-seen",
+            &json!({"relayId": relay, "ids": [ctx.remote_space_id]}),
+        )?;
+        let Some(local) = ctx.local_space_id.as_deref() else {
+            // Not set up on this device: nothing local to merge.
+            return Ok(remote);
+        };
+        if remote["space"].is_object() {
+            remote["space"]["id"] = json!(local);
+        }
+    }
+    let space_id = path_id.as_str();
     crate::space_channels::close_deleted(team, space_id, &remote);
     // Blind user 3 #1: a device that left is not listed, not counted online.
     crate::space_members::drop_departed(&mut remote["devices"]);
@@ -171,7 +223,7 @@ fn space_detail(team: &Team, p: &Value) -> Result<Value, String> {
 
 fn create_channel(team: &Team, p: &Value) -> Result<Value, String> {
     let space_id = req_id(p, "spaceId")?;
-    team.relay_api("POST", &format!("/v1/spaces/{space_id}/channels"), Some(p))
+    team.space_api("POST", &format!("/v1/spaces/{space_id}/channels"), Some(p))
 }
 
 fn save_space_file(team: &Team, p: &Value) -> Result<Value, String> {
@@ -189,7 +241,7 @@ fn save_space_file(team: &Team, p: &Value) -> Result<Value, String> {
         .or_else(|| device["deviceName"].as_str())
         .unwrap_or("Teammate");
 
-    let saved = team.relay_api(
+    let saved = team.space_api(
         "PUT",
         &format!("/v1/spaces/{space_id}/files"),
         Some(&json!({
@@ -225,7 +277,7 @@ fn delete_space_file(team: &Team, p: &Value) -> Result<Value, String> {
         .filter(|s| is_syncable_rel_path(s))
         .ok_or("Files must be inside docs/, rules/ or share-resources/.")?;
     let mut res = team
-        .relay_api("DELETE", &format!("/v1/spaces/{space_id}/files"), Some(&json!({ "relPath": rel_path })))
+        .space_api("DELETE", &format!("/v1/spaces/{space_id}/files"), Some(&json!({ "relPath": rel_path })))
         .map_err(|err| {
             if crate::space_channels::is_missing_route(&err) {
                 UPDATE_RELAY_FILE_DELETE.to_owned()
@@ -268,7 +320,7 @@ fn issue_create(team: &Team, p: &Value) -> Result<Value, String> {
     if payload["device"].as_str().unwrap_or("").is_empty() {
         payload["device"] = device["deviceName"].clone();
     }
-    team.relay_api(
+    team.space_api(
         "POST",
         &format!("/v1/spaces/{space_id}/issues"),
         Some(&payload),
@@ -278,14 +330,14 @@ fn issue_create(team: &Team, p: &Value) -> Result<Value, String> {
 fn issue_update(team: &Team, p: &Value) -> Result<Value, String> {
     let space_id = req_id(p, "spaceId")?;
     let issue_id = req_id(p, "issueId")?;
-    let mut res = team.relay_api(
+    let mut res = team.space_api(
         "PATCH",
         &format!("/v1/spaces/{space_id}/issues/{issue_id}"),
         Some(p),
     )?;
     // Blind user 2 #3: the linked card follows (Fixed/Closed -> Done, reopened -> back out).
     if let Some(status) = p["status"].as_str() {
-        let relay = |method: &str, path: &str, body: Option<&Value>| team.relay_api(method, path, body);
+        let relay = |method: &str, path: &str, body: Option<&Value>| team.space_api(method, path, body);
         let cx = crate::space_work::Ctx { store: team.store(), relay: &relay };
         if let Ok(Some(stage)) = crate::space_work::card_follows_issue(&cx, space_id, issue_id, status) {
             if res.is_object() {
@@ -298,13 +350,13 @@ fn issue_update(team: &Team, p: &Value) -> Result<Value, String> {
 
 fn board_create(team: &Team, p: &Value) -> Result<Value, String> {
     let space_id = req_id(p, "spaceId")?;
-    team.relay_api("POST", &format!("/v1/spaces/{space_id}/board"), Some(p))
+    team.space_api("POST", &format!("/v1/spaces/{space_id}/board"), Some(p))
 }
 
 fn board_update(team: &Team, p: &Value) -> Result<Value, String> {
     let space_id = req_id(p, "spaceId")?;
     let card_id = req_id(p, "cardId")?;
-    let mut res = team.relay_api(
+    let mut res = team.space_api(
         "PATCH",
         &format!("/v1/spaces/{space_id}/board/{card_id}"),
         Some(p),
@@ -314,7 +366,7 @@ fn board_update(team: &Team, p: &Value) -> Result<Value, String> {
     // `wasStage` (the board's drag sends it): a move between non-done columns needs no look.
     let was = p["wasStage"].as_str().unwrap_or("done");
     if let Some(stage) = p["stage"].as_str().filter(|stage| *stage == "done" || was == "done") {
-        let relay = |method: &str, path: &str, body: Option<&Value>| team.relay_api(method, path, body);
+        let relay = |method: &str, path: &str, body: Option<&Value>| team.space_api(method, path, body);
         let cx = crate::space_work::Ctx { store: team.store(), relay: &relay };
         if let Ok(follow) = crate::space_work::issue_follows_card(&cx, space_id, card_id, stage) {
             for (k, v) in follow.as_object().into_iter().flatten() {
@@ -332,10 +384,10 @@ fn board_delete(team: &Team, p: &Value) -> Result<Value, String> {
     let space_id = req_id(p, "spaceId")?;
     let card_id = req_id(p, "cardId")?;
     let before = team
-        .relay_api("GET", &format!("/v1/spaces/{space_id}"), None)
+        .space_api("GET", &format!("/v1/spaces/{space_id}"), None)
         .map(|detail| crate::space_work::issues_on_card(&detail, card_id))
         .unwrap_or_default();
-    let mut res = team.relay_api(
+    let mut res = team.space_api(
         "DELETE",
         &format!("/v1/spaces/{space_id}/board/{card_id}"),
         None,
@@ -349,12 +401,12 @@ fn board_delete(team: &Team, p: &Value) -> Result<Value, String> {
 /// Presence for every Space this device is set up in, whatever the window shows (QA play O2):
 /// the app's background loop calls this, so a device on Local, or with its window hidden, still
 /// shows online in the members drawer and the chat chips.
-pub(crate) fn heartbeat_all(team: &Team) -> usize {
-    let Ok(Value::Array(ids)) = team.store().team("space-local-ids", &json!({})) else {
-        return 0;
-    };
+///
+/// S6b: only the legacy relay's Spaces (`ids`); Spaces on a relay profile heartbeat in their
+/// own partition's sync call.
+pub(crate) fn heartbeat_all(team: &Team, ids: &[String]) -> usize {
     let mut sent = 0;
-    for id in ids.iter().filter_map(Value::as_str) {
+    for id in ids {
         if heartbeat(team, &json!({"spaceId": id})).is_ok() {
             sent += 1;
         }
@@ -374,7 +426,7 @@ pub(crate) fn offline_all(team: &std::sync::Arc<Team>, wait: std::time::Duration
             for id in ids.iter().filter_map(Value::as_str) {
                 if let Ok(mut info) = team.store().team("space-device-info", &json!({"spaceId": id})) {
                     info["offline"] = json!(true);
-                    let _ = team.relay_api("POST", &format!("/v1/spaces/{id}/presence"), Some(&info));
+                    let _ = team.space_api("POST", &format!("/v1/spaces/{id}/presence"), Some(&info));
                 }
             }
         }
@@ -388,7 +440,7 @@ fn heartbeat(team: &Team, p: &Value) -> Result<Value, String> {
     let info = team
         .store()
         .team("space-device-info", &json!({"spaceId": space_id}))?;
-    team.relay_api(
+    team.space_api(
         "POST",
         &format!("/v1/spaces/{space_id}/presence"),
         Some(&info),
@@ -397,7 +449,18 @@ fn heartbeat(team: &Team, p: &Value) -> Result<Value, String> {
 
 fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
     let space_id = req_id(p, "spaceId")?;
-    let detail = team.relay_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
+    // S6b: with `relayId` the Space is set up from that profile. A Space new to this device
+    // gets a fresh local ID (two relays can issue the same Space IDs); the relay's ID is kept
+    // as its remote ID. Without it, as before (legacy relay, local ID = relay ID).
+    let ctx = team.space_context(space_id, crate::relay_route::requested_relay(p)?)?;
+    let path_id = ctx.path_id.clone().unwrap_or_else(|| space_id.to_owned());
+    let detail = team.relay_call(&ctx, "GET", &format!("/v1/spaces/{path_id}"), None)?;
+    let local_id = match (&ctx.relay_id, &ctx.local_space_id) {
+        (Some(_), None) => uuid::Uuid::new_v4().to_string(),
+        (_, Some(local)) => local.clone(),
+        (None, None) => space_id.to_owned(),
+    };
+    let space_id = local_id.as_str();
     let space = &detail["space"];
     let space_name = space["name"].as_str().unwrap_or("Space");
     let space_slug = space["slug"].as_str().unwrap_or("space");
@@ -462,6 +525,8 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
             "workspaceId": workspace_id,
             "localWsPath": ws_path_str,
             "credMode": cred_mode,
+            "relayId": ctx.relay_id,
+            "remoteSpaceId": ctx.relay_id.as_ref().and(ctx.remote_space_id.as_ref()),
         }),
     )?;
 
@@ -671,6 +736,7 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
 
     Ok(json!({
         "spaceId": space_id,
+        "relayId": ctx.relay_id,
         "workspaceId": workspace_id,
         "localWsPath": ws_path_str,
         "sessionId": session_id,
@@ -686,7 +752,7 @@ fn join_space_channel(team: &Team, p: &Value) -> Result<Value, String> {
     let session_id = req_id(p, "sessionId")?;
     // A half-finished earlier join or onboarding must not block this one.
     team.store().team("space-links-repair", &json!({}))?;
-    let detail = team.relay_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
+    let detail = team.space_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
     let space_name = detail["space"]["name"].as_str().unwrap_or("Space");
     let ch = detail["channels"]
         .as_array()
@@ -789,7 +855,7 @@ fn enroll_channel(
         "task.participate",
         json!({"taskId": task_id, "sessionId": session_id, "joined": true}),
     );
-    let token_resp = team.relay_api(
+    let token_resp = team.space_api(
         "POST",
         &format!("/v1/spaces/{space_id}/channels/{channel_id}/join-token"),
         Some(&json!({"count": 1})),
@@ -825,7 +891,7 @@ fn sync_space_resources(team: &Team, p: &Value) -> Result<Value, String> {
         .as_str()
         .filter(|s| !s.is_empty())
         .ok_or("Onboard this Space first to choose your ./xxx-ws/ folder.")?;
-    let detail = team.relay_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
+    let detail = team.space_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
     let files = detail["files"].as_array().cloned().unwrap_or_default();
     // Only the synced folders: `repos/` holds git checkouts and is never written by a sync.
     let synced: Vec<String> = SYNCED_ROOTS.iter().map(|f| (*f).to_owned()).collect();
@@ -861,7 +927,7 @@ fn conflict_rel_path(p: &Value) -> Result<&str, String> {
 }
 
 fn space_files(team: &Team, space_id: &str) -> Result<Vec<Value>, String> {
-    let detail = team.relay_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
+    let detail = team.space_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
     Ok(detail["files"].as_array().cloned().unwrap_or_default())
 }
 

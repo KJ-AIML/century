@@ -48,7 +48,7 @@ pub(crate) fn dispatch(team: &Team, op: &str, p: &Value) -> Result<Value, String
             let task = local["localTaskId"].as_str().map(str::to_owned);
             let mut shared = false;
             if p["shared"] != false {
-                match team.relay_api("PATCH", &format!("/v1/spaces/{space}/channels/{channel}"), Some(&json!({ "turns": turns }))) {
+                match team.space_api("PATCH", &format!("/v1/spaces/{space}/channels/{channel}"), Some(&json!({ "turns": turns }))) {
                     Ok(_) => shared = true,
                     Err(err) if is_missing_route(&err) || err.contains("Send a name, a topic or archived") => {}
                     Err(err) => return Err(err),
@@ -85,7 +85,7 @@ pub(crate) fn dispatch(team: &Team, op: &str, p: &Value) -> Result<Value, String
             let channel = plain_id(p, "channelId")?;
             let after = p["after"].as_u64().unwrap_or(0);
             let path = format!("/v1/spaces/{space}/channels/{channel}/messages?after={after}");
-            match team.relay_api("GET", &path, None) {
+            match team.space_api("GET", &path, None) {
                 Ok(mut res) => {
                     remember_meta(team, space, channel, &res["meta"]);
                     res["supported"] = json!(true);
@@ -145,13 +145,13 @@ pub fn refresh_message_overlay(db: &std::path::Path, task: &str) {
     }
     let team = Team::detached(store, db.to_path_buf());
     let path = format!("/v1/spaces/{space}/channels/{channel}/messages?after={rev}");
-    if let Ok(res) = team.relay_api("GET", &path, None) {
+    if let Ok(res) = team.space_api("GET", &path, None) {
         remember_meta(&team, &space, &channel, &res["meta"]);
     }
 }
 
 fn relay(team: &Team, method: &str, path: &str, body: &Value) -> Result<Value, String> {
-    team.relay_api(method, path, Some(body)).map_err(friendly)
+    team.space_api(method, path, Some(body)).map_err(friendly)
 }
 
 /// The relay's catch-all 404; Space or channel misses on a current relay name what is missing.
