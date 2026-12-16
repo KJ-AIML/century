@@ -168,6 +168,15 @@ fn every_dependency_blocks_removal_and_force_preserves_it() {
                 .unwrap(),
             json!([])
         );
+        let rail = store
+            .profiles("relay.list", &json!({"includeRemovedSpaces":true}), &v, ok)
+            .unwrap();
+        if kind == "space" {
+            assert_eq!(rail[0]["state"], "removed");
+            assert_eq!(rail[0]["spaces"][0]["localSpaceId"], "local");
+        } else {
+            assert_eq!(rail, json!([]));
+        }
         let offline: i64 = store
             .db
             .lock()

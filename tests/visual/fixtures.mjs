@@ -602,6 +602,12 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
          spaces:[{label:"EVH platform",localSpaceId:DETAIL.relayId==="work"?"sp1":null},{label:"EVH on-call"}]},
         {id:"sandbox",label:"Sandbox",origin:"https://century-relay.sandbox.workers.dev",state:"connected",spaces:[]},
       ],
+      'relay.remove': p => {
+        if (p.id !== "home" || p.force !== true) throw Error("Expected forced removal of the fixture relay");
+        const kept = handlers["relay.list"]().filter(r => r.id !== p.id);
+        handlers["relay.list"] = () => kept;
+        return kept;
+      },
       'relay.test': () => ({count:1,names:["Acme rollout"]}),
       'desktop.teamRelayInvite': p => { window.__inviteRelay = p.relayId; return {}; },
       'desktop.spaceDetail': (p) => (DETAIL_MODE === 'hang' ? new Promise(() => {}) : DETAIL_MODE === 'fail' ? Promise.reject('Relay unreachable (timed out after 10 s).') : p && p.spaceId === 'sp2' ? DETAIL2 : DETAIL),

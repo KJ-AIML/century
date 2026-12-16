@@ -47,6 +47,7 @@ export function boundSpaces(profiles, previous = []) {
   return profiles.flatMap(r => (r.spaces || []).filter(sp => sp.localSpaceId).map(sp => ({
     name: sp.label, channelCount: sp.channels, ...known.get(sp.localSpaceId),
     id: sp.localSpaceId, relayId: r.id,
+    ...(r.state === "removed" ? { onlineDevices: 0 } : {}),
   })));
 }
 
@@ -56,7 +57,7 @@ export function activeRelay(s) {
   if (held) return { label: held.relayLabel || language(s)("Relay", "รีเลย์"), offline:true, held };
   const id = s.spacesList?.find(sp => sp.id === s.activeSpaceId)?.relayId ||
     (s.spaceDetail?.space?.id === s.activeSpaceId && s.spaceDetail.relayId);
-  const r = s.relayProfiles?.find(row => row.id === id);
+  const r = s.relayProfiles?.find(row => row.id === id) || s.removedRelays?.find(row => row.id === id);
   if (r) return { ...r, offline: !!offline(s, r) };
 }
 
@@ -97,6 +98,10 @@ export function relayBanner(s) {
   const r = activeRelay(s), t = language(s);
   if (!r?.offline) return "";
   if (r.held) return attentionBanner(s, r.held);
+  if (r.state === "removed") return `<div class="sr-banner" role="status"><i></i><div>
+    <strong>${t("This Space is offline. Relay removed", "Space นี้ออฟไลน์ นำรีเลย์ออกแล้ว")} · ${esc(r.label)}</strong>
+    ${t("Channels, cards, files and unsent posts stay on this device.", "ห้อง การ์ด ไฟล์ และโพสต์ที่ยังไม่ได้ส่งยังอยู่ในเครื่องนี้")}
+    </div></div>`;
   const last = r.lastSync ? new Date(r.lastSync).toLocaleTimeString([], { hour:"2-digit", minute:"2-digit", hour12:false }) : t("never","ยังไม่เคยซิงก์");
   const n = r.waiting || 0;
   return `<div class="sr-banner" role="status"><i></i><div>
