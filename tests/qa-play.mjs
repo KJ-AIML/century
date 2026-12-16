@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 
 const store = new Map();
 globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
-const read = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
+const read = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8").replaceAll("\r\n", "\n");
 
 const { uniqueAgentName, welcomePage, spaceSetup } = await import("../ui/first-run.js");
 const { renderSpaceStage, syncSummary } = await import("../ui/spaces.js");
@@ -29,8 +29,8 @@ assert.equal(initial("Molt"), "M");
 // F3: after Connect, the Welcome offers a way back to the relay form; the copy does not repeat
 // "Relay connected"; the folder placeholder follows the Space name (app.js input listener).
 for (const spacesList of [[], [{ id: "sp", name: "Crew", channelCount: 5 }]]) {
-  const html = welcomePage({ data: { workspaces: [], teamRelay: { url: "https://r.example", hasSecret: true } }, spacesList, settings: {} });
-  assert.match(html, /data-act="clear-relay-config"[^>]*>Change relay</, "Change relay is offered");
+  const html = welcomePage({ data: { workspaces: [] }, relayProfiles: [{id:"r",state:"connected"}], spacesList, settings: {} });
+  assert.match(html, /data-act="settings-page" data-id="relay"[^>]*>Change relay</, "Change relay is offered");
 }
 const created = welcomePage({ data: { workspaces: [], teamRelay: { url: "https://r", hasSecret: true } }, spacesList: [], settings: {} });
 assert.ok(!/Relay connected\. Create/.test(created), "no doubled 'Relay connected'");
@@ -123,7 +123,7 @@ assert.equal(peerOnline(peer), true, "outside a Space the room lastSeen decides"
 // or through the old presence route against a relay without it.
 assert.match(read("src-tauri/src/team.rs"), /std::thread::spawn\(move \|\| crate::space_sync::run\(background\)\)/);
 assert.match(read("src-tauri/src/space_sync.rs"), /item\["heartbeat"\] = json!/);
-assert.match(read("src-tauri/src/space_sync.rs"), /crate::spaces::heartbeat_all\(team\)/);
+assert.match(read("src-tauri/src/space_sync.rs"), /crate::spaces::heartbeat_all\(team, &ids\)/);
 
 // O3: the conversation view in Thai.
 setChatLang({ settings: { language: "th" } });

@@ -56,8 +56,8 @@ export function reposCheckpointFlows({ relay, work, startExtra }) {
       s.bare = bare;
       s.devA = await startExtra("R2 PC A", { dir: "r2-dev-a", env: devEnv });
       s.devB = await startExtra("R2 Mac B", { dir: "r2-dev-b", env: devEnv });
-      await s.devA.invoke("desktop.teamRelayConfig", { url: relay.url, secret: relay.secret });
-      await s.devB.invoke("desktop.teamRelayConfig", { url: relay.url, secret: relay.secret });
+      await s.devA.addRelay();
+      await s.devB.addRelay();
 
       const created = await s.devA.invoke("desktop.spaceCreate", { name: "Loom R2", wsFolderName: "loom-r2-ws", description: "" });
       s.spaceId = created.space.id;

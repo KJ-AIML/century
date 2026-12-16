@@ -125,7 +125,7 @@ fn v3_migration_keeps_ids_history_and_uncertain_approval_context() {
     assert_eq!(
         db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
             .unwrap(),
-        4
+        migration::VERSION
     );
     assert!(db
         .pragma_query_value(None, "foreign_keys", |r| r.get::<_, bool>(0))

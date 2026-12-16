@@ -63,7 +63,8 @@ import { paletteDialog, paletteItems, scopesHtml, resultsHtml, loadRecent, saveR
 import { THREAD_PAGE, threadPage, windowFor } from "./thread-window.js";
 import { createChatFollow } from "./chat-follow.js";
 import { profileAction } from "./relay-profiles.js";
-import { activeRelay, boundSpaces, discoverSpaces, selectedRelay, relayBanner } from "./space-relay.js";
+import { activeRelay, boundSpaces, discoverSpaces, selectedRelay, roomRelay, relayBanner } from "./space-relay.js";
+import { heldSpace, localDetail, pendingSpaces, showMigration } from "./relay-migration.js";
 import { installChatImages } from "./chat-images.js";
 import { installRequests } from "./requests.js";
 import { agentCards, installTurns } from "./turns.js";
@@ -876,8 +877,11 @@ function closeSheet() {
   state.taskId = "";
   state.threadFor = "";
 }
-function updateProfileSpaces(legacy = state.spacesList.filter(sp => !sp.relayId)) {
+function updateProfileSpaces(legacy = state.spacesList.filter(sp => !sp.relayId && !sp.held)) {
   const bound = boundSpaces(state.relayProfiles || [], state.spacesList);
+  for (const row of state.relayMigration?.spaces || []) {
+    bound.push({ id: row.spaceId, name: row.name, channelCount: row.channels, held: true });
+  }
   const ids = new Set(bound.map(sp => sp.id));
   state.spacesList = [...legacy.filter(sp => !ids.has(sp.id)), ...bound];
 }
@@ -888,14 +892,31 @@ async function refreshProfiles() {
   if (before === state.relayProfiles && Array.isArray(rows)) state.relayProfiles = rows;
 }
 
-let spacesListInFlight = null;
+let spacesListInFlight = null, migrationShown = false;
+const reviewMigration = () => showMigration(state, invoke, async () => {
+  await refreshProfiles();
+  updateProfileSpaces();
+  paint();
+  if (state.spaceDetail?.offline && !heldSpace(state) && state.activeSpaceId)
+    await loadSpaceDetail(state.activeSpaceId, { keepChannel: true });
+});
+async function refreshMigration(retry = false) {
+  state.relayMigration = retry ? await invoke("relay.migrationRetry") : await invoke("relay.migrationStatus");
+  await refreshProfiles();
+  updateProfileSpaces();
+  paint();
+  if (pendingSpaces(state).length) reviewMigration();
+  else if (state.activeSpaceId && !heldSpace(state)) await loadSpaceDetail(state.activeSpaceId, { keepChannel: true });
+  else if (retry && heldSpace(state)?.reason === "locked_vault")
+    announce(tr("Unlock the system keychain, then try again.", "ปลดล็อกพวงกุญแจของระบบแล้วลองอีกครั้ง"), true);
+}
 async function loadSpacesList({ force = false } = {}) {
   const relay = state.data?.teamRelay || {};
   const legacy = relay.url && relay.hasSecret;
   const key = legacy ? relay.url : "profiles";
   if (!force && state.spacesLoadedFor === key) return;
   if (spacesListInFlight) return spacesListInFlight;
-  spacesListInFlight = refreshProfiles()
+  spacesListInFlight = Promise.all([refreshProfiles(), invoke("relay.migrationStatus").then(status => { state.relayMigration = status; })])
     .then(() => {
       updateProfileSpaces();
       paint();
@@ -933,6 +954,10 @@ async function loadSpacesList({ force = false } = {}) {
     })
     .finally(() => {
       spacesListInFlight = null;
+      if (!migrationShown && pendingSpaces(state).length) {
+        migrationShown = true;
+        reviewMigration();
+      }
     });
   return spacesListInFlight;
 }
@@ -988,8 +1013,9 @@ async function openSpace(spaceId) {
 }
 async function loadSpaceDetail(spaceId, { selectChannel = "", keepChannel = false } = {}) {
   let detail;
+  const held = heldSpace(state,spaceId);
   try {
-    detail = await invoke("desktop.spaceDetail", { spaceId });
+    detail = held ? localDetail(state,held) : await invoke("desktop.spaceDetail", { spaceId });
   } catch (err) {
     // R5: the board channel shows this with Retry while the Space has no detail yet.
     if (state.activeSpaceId === spaceId && !state.spaceDetail) {
@@ -1004,7 +1030,7 @@ async function loadSpaceDetail(spaceId, { selectChannel = "", keepChannel = fals
   if (state.activeSpaceId !== spaceId) return detail;
   state.spaceDetailError = "";
   state.spaceDetail = detail;
-  if (detail?.local?.spaceId) {
+  if (!held && detail?.local?.spaceId) {
     invoke("desktop.spaceHeartbeat", { spaceId }).catch(() => {});
   }
   const channels = detail?.channels || [];
@@ -1160,7 +1186,7 @@ const syncWatch = createSyncWatch({ invoke, canInvoke, watch: () => {
   const d = state.dialog;
   const discovered = d?.relayId && d.type === "space-create" ? d.spaces :
     d?.relayId && d.type === "space-onboard" && !d.detail?.local ? [{ id: d.spaceId }] : [];
-  return watchList(state.activeSpaceId, state.spacesList,
+  return watchList(heldSpace(state) ? "" : state.activeSpaceId, state.spacesList.filter(sp => !sp.held),
     (discovered || []).filter(sp => !sp.localSpaceId).map(sp => ({ id: sp.id, relayId: d.relayId, discovered: true })));
 } });
 syncWatch.install();
@@ -1200,7 +1226,7 @@ const spaceGate = createGate({ pick: (s) => `${s.rev}:${s.presence}:${s.missing}
 const spaceSignature = (d) => JSON.stringify({ ...d, devices: (d?.devices || []).map(({ lastSeen, ...x }) => x) });
 setInterval(async () => {
   const spaceId = state.activeSpaceId;
-  if (!spaceId || !state.spaceDetail || spacePollBusy || document.hidden || !canInvoke()) return;
+  if (!spaceId || !state.spaceDetail || heldSpace(state) || spacePollBusy || document.hidden || !canInvoke()) return;
   if ($("modal")?.open || state.dialog) return;
   const el = document.activeElement;
   if (typingField(el) && el.closest("#page, #drawer-slot")) return;
@@ -1584,14 +1610,51 @@ async function spaceWorkAction(action, id, button) {
   }
 }
 
+async function welcomeRelay(form, test) {
+  if (form.inert || !form.reportValidity()) return;
+  const output = form.querySelector("output");
+  const { label, origin, secret } = Object.fromEntries(new FormData(form));
+  form.inert = true;
+  output.dataset.result = "";
+  output.textContent = test ? tr("Testing…", "กำลังทดสอบ…") : tr("Adding…", "กำลังเพิ่ม…");
+  try {
+    if (test) {
+      await invoke("relay.test", { origin, secret });
+      output.dataset.result = "ok";
+      output.textContent = tr("● Connected · secret accepted", "● เชื่อมต่อแล้ว · รหัสถูกต้อง");
+      return;
+    }
+    const rows = await invoke("relay.add", { label, origin, secret });
+    form.reset();
+    state.relayProfiles = rows;
+    updateProfileSpaces();
+    const current = form.isConnected;
+    paint();
+    if (current && !state.dialog && rows.length === 1) {
+      openDialog({ type: "space-create" });
+      await discoverSpaces(state, rows[0].id, invoke, () => { paintDialog(); syncWatch.report(); });
+    }
+  } catch (err) {
+    if (!form.isConnected) return showError(err);
+    output.dataset.result = "error";
+    output.textContent = String(err?.message || err);
+  } finally { form.inert = false; }
+}
+
 async function act(button) {
   const { act: action, id, view } = button.dataset;
-  if (action?.startsWith("profile-") && button.closest("#settings-relay, .sr-picker, .sr-banner")) {
-    button.closest("details")?.removeAttribute("open");
+  if (action === "migration-choose") return reviewMigration();
+  if (action === "migration-unlock") return locked(action, button, () => refreshMigration(true));
+  if (action === "welcome-test") return welcomeRelay(button.form, true);
+  if (action?.startsWith("profile-") && button.closest("#settings-relay, .sr-picker, .sr-banner, .team-relay-card")) {
+    if (state.dialog?.type === "members") state.dialog.advanced = true;
+    else button.closest("details")?.removeAttribute("open");
     return profileAction(state, button, invoke, () => {
+      if (action === "profile-add" && state.relayMigration?.spaces?.length)
+        return refreshMigration().catch(showError);
       updateProfileSpaces();
       paint();
-      if (state.dialog?.type === "space-create") paintDialog();
+      if (["space-create", "members"].includes(state.dialog?.type)) paintDialog();
       if (id && activeRelay(state)?.id === id)
         loadSpaceDetail(state.activeSpaceId, { keepChannel: true }).catch(() => {});
     });
@@ -2460,26 +2523,16 @@ async function act(button) {
       }
       return;
     }
-    if (action === "toggle-relay-setup") {
-      if (state.dialog?.type !== "members") return;
-      state.dialog.relayConfigOpen = !state.dialog.relayConfigOpen;
-      paintDialog();
-      return;
-    }
     if (action === "team-relay-invite") {
-      if (state.dialog?.type !== "members" || state.dialog.id !== id) return;
-      const relay = state.data.teamRelay || {};
-      const hostedCloud = (state.data.teamRelayRooms || []).some(r => r.taskId === id);
-      if (!hostedCloud && (!relay.url || !relay.hasSecret)) {
-        state.dialog.relayConfigOpen = true;
-        paintDialog();
-        announce("Enter your Cloud Relay URL and access secret first.");
-        return;
-      }
-      const res = await invoke("desktop.teamRelayInvite", {taskId:id});
+      const d = state.dialog;
+      if (d?.type !== "members" || d.id !== id) return;
+      const { ready, profile } = roomRelay(state, id);
+      if (!ready) return;
+      const res = await invoke("desktop.teamRelayInvite", { taskId:id, ...(profile ? { relayId:profile.id } : {}) });
+      if (state.dialog !== d) return;
       if (res?.code) {
         state.dialog.relayCode = res.code;
-        state.dialog.relayConfigOpen = false;
+        d.advanced = true;
         try { await navigator.clipboard?.writeText(res.code); } catch {}
         await refresh();
         if (state.dialog?.type === "members" && state.dialog.id === id) paintDialog();
@@ -2492,18 +2545,6 @@ async function act(button) {
       if (!code) return;
       await navigator.clipboard.writeText(code);
       announce("Invite code copied to clipboard.");
-      return;
-    }
-    if (action === "clear-relay-config") {
-      await invoke("desktop.teamRelayConfig", {url:"", verify:false});
-      if (state.dialog?.type === "members") state.dialog.relayConfigOpen = false;
-      state.spacesList = [];
-      state.spacesLoadedFor = "";
-      state.activeSpaceId = "";
-      state.spaceDetail = null;
-      await refresh();
-      if (state.dialog?.type === "members") paintDialog();
-      announce(tr("Cloud Relay settings cleared.", "ล้างการตั้งค่า Cloud Relay แล้ว"));
       return;
     }
     if (action === "select-local-studio") {
@@ -2879,6 +2920,7 @@ for (const [id, close] of [
   });
 document.addEventListener("input", (e) => {
   const el = e.target;
+  if (el.form?.dataset.form === "welcome-relay") el.form.querySelector("output").textContent = "";
   if(workbench.onInput(el))return;
   if (el.dataset.soInput && state.dialog?.type === "space-onboard") {
     state.dialog[el.dataset.soInput] = el.value;
@@ -2910,6 +2952,13 @@ async function moveTask(taskId, stage) {
 }
 document.addEventListener("change", (e) => {
   const el = e.target;
+  if (el.dataset.change === "room-relay" && state.dialog?.type === "members") {
+    state.dialog.roomRelayId = el.value;
+    state.dialog.advanced = true;
+    paintDialog();
+    $("modal").querySelector('[data-change="room-relay"]')?.focus();
+    return;
+  }
   if(workbench.onChange(el))return;
   if (el.dataset.change === "set-user-name") {
     const val = (el.value || "").trim() || "Sam";
@@ -3004,44 +3053,12 @@ document.addEventListener("submit", (e) => {
         clearSubmitted(form.elements.title.dataset.draft,fields.get("title"));
         form.reset();await workbench.updateCard(taskId);return;
       }
-      if (mode === "team-relay-config") {
-        const url = String(data.url || "").trim();
-        const secret = String(data.secret || "").trim();
-        const res = await invoke("desktop.teamRelayConfig", {
-          url,
-          ...(secret ? { secret } : {}),
-          verify: true,
-        });
-        const fromSpaceCreate = state.dialog?.type === "space-create";
-        const fromEmptyWelcome = Boolean(state.isEmptyWelcome);
-        if (state.dialog?.type === "members") state.dialog.relayConfigOpen = false;
-        state.spacesLoadedFor = "";
-        await refresh();
-        await loadSpacesList({ force: true }).catch(() => {});
-        if (fromSpaceCreate || fromEmptyWelcome) {
-          if ((state.spacesList || []).length > 0) {
-            await openSpace(state.spacesList[0].id);
-            announce(tr(`Connected to Cloud Relay. Opened Space "${state.spacesList[0].name}".`, `เชื่อมต่อ Cloud Relay แล้ว เปิด Space "${state.spacesList[0].name}"`));
-            return;
-          }
-          if (fromSpaceCreate) paintDialog();
-          else paint();
-        } else if (state.dialog?.type === "members") {
-          paintDialog();
-        }
-        if (res?.health && res.health.configured === false) {
-          announce(tr("Relay reached, but RELAY_SECRET is not set on Cloudflare yet.", "ติดต่อ Relay ได้ แต่ยังไม่ได้ตั้ง RELAY_SECRET บน Cloudflare"));
-        } else {
-          announce(res?.url ? tr("Cloud Relay connected and saved.", "เชื่อมต่อและบันทึก Cloud Relay แล้ว") : tr("Cloud Relay settings cleared.", "ล้างการตั้งค่า Cloud Relay แล้ว"));
-        }
-        return;
-      }
+      if (mode === "welcome-relay") return welcomeRelay(form, false);
       if (mode === "space-create") {
-        const picker = form.closest("#modal");
-        if (picker && (sourceDialog !== state.dialog || sourceDialog?.type !== "space-create")) return;
-        const relayId = picker && selectedRelay(state)?.id;
-        if (picker && !relayId) throw new Error(tr("Choose a relay first.", "เลือกรีเลย์ก่อน"));
-        const route = relayId ? { relayId } : {};
+        if (sourceDialog !== state.dialog || sourceDialog?.type !== "space-create") return;
+        const relayId = selectedRelay(state)?.id;
+        if (!relayId) throw new Error(tr("Choose a relay first.", "เลือกรีเลย์ก่อน"));
+        const route = { relayId };
         // Editable setup: the template's chat channels (Dev team, Product, Blank), as edited.
         const picked = templateChannels(state.spaceTemplate || templateDraft("dev"), state.settings?.language === "th");
         if (picked.error) throw new Error(picked.error);
@@ -3058,11 +3075,6 @@ document.addEventListener("submit", (e) => {
         state.spaceTemplate = null;
         closeModal();
         if (res?.space?.id) {
-          if (!relayId) {
-            await loadSpacesList({ force: true });
-            state.activeSpaceId = res.space.id;
-            await loadSpaceDetail(res.space.id);
-          }
           await openSpaceOnboardDialog(res.space.id, relayId);
           announce(tr("Space created. Finish setup to make its folder.", "สร้าง Space แล้ว ตั้งค่าให้เสร็จเพื่อสร้างโฟลเดอร์"));
         }

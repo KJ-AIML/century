@@ -67,6 +67,7 @@ fn legacy() -> Value {
 /// The relay context of a Space. `spaceId` is this device's ID for a joined Space; with an
 /// explicit `relayId` it may also be the relay's ID of a Space not joined here (discovery).
 fn space(db: &Connection, space_id: &str, relay_id: Option<&str>) -> Result<Value> {
+    migration::check(db, "space", space_id)?;
     let row: Option<(Option<String>, Option<String>)> = db
         .query_row(
             "SELECT relay_id,remote_space_id FROM local_spaces WHERE space_id=?1",
@@ -151,6 +152,7 @@ fn discover(db: &Connection, remote: &str, relay: &str) -> Result<Value> {
 /// The relay context of a local card: its Space channel's binding, or a hosted / joined room
 /// bound to a profile. Conflicting bindings fail.
 fn task(db: &Connection, task_id: &str) -> Result<Value> {
+    migration::check(db, "task", task_id)?;
     let space_id: Option<String> = db
         .query_row(
             "SELECT space_id FROM local_space_channels WHERE local_task_id=?1 ORDER BY space_id LIMIT 1",
@@ -247,7 +249,10 @@ fn partitions(db: &Connection) -> Result<Value> {
         "ORDER BY id, relay_id",
         [],
     )?;
-    Ok(json!({"spaces": spaces, "tasks": tasks, "profiles": profiles, "profileIds": known}))
+    let holds = query(db, "SELECT kind,local_id AS id FROM relay_holds
+        UNION SELECT 'task',c.local_task_id FROM local_space_channels c
+        JOIN relay_holds h ON h.kind='space' AND h.local_id=c.space_id", "", [])?;
+    Ok(json!({"spaces": spaces, "tasks": tasks, "profiles": profiles, "profileIds": known, "holds":holds}))
 }
 
 /// `space-bind-save` with `relayId`: the Space joins that profile for good.

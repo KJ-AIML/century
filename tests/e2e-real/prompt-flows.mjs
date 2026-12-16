@@ -74,7 +74,7 @@ export function promptFlows({ relay, work, startExtra }) {
       }
       s.mac = await startExtra("Prompt Mac", { dir: "prompt-mac", env: { PATH: bin + sep + process.env.PATH, CENTURY_E2E_PROMPT_LOG: logFile } });
       s.pc = await startExtra("Prompt PC", { dir: "prompt-pc" });
-      for (const dev of [s.mac, s.pc]) await dev.invoke("desktop.teamRelayConfig", { url: relay.url, secret: relay.secret, verify: true });
+      for (const dev of [s.mac, s.pc]) await dev.addRelay();
       const made = await s.mac.invoke("desktop.spaceCreate", { name: "Prompts", wsFolderName: "", description: "" });
       s.spaceId = made.space.id;
       s.general = made.channels.find((c) => c.name === "general");

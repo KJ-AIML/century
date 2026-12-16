@@ -5,6 +5,8 @@
 //! It refuses to start without an explicit absolute `CENTURY_DB`, so it never opens the
 //! owner's real board.
 use century_app::headless::{AutostartTiming, CareTiming, Headless};
+#[path = "../e2e_host/vault.rs"]
+mod vault;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -27,14 +29,20 @@ fn serve() -> Result<(), String> {
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .ok_or("Set CENTURY_DB to an absolute path of a throwaway board.")?;
+    vault::install();
     let changes = Arc::new(AtomicU64::new(0));
     let counter = changes.clone();
-    let desktop = Arc::new(Headless::open(
+    let mut desktop = Headless::open(
         &db,
         Arc::new(move || {
             counter.fetch_add(1, Ordering::Relaxed);
         }),
-    )?);
+    )?;
+    if let Ok(origin) = std::env::var("CENTURY_E2E_RELAY_ORIGIN") {
+        let ca = std::env::var_os("NODE_EXTRA_CA_CERTS").ok_or("Missing fixture certificate")?;
+        desktop.pin_fixture(&origin, &std::fs::read(ca).map_err(|e| e.to_string())?)?;
+    }
+    let desktop = Arc::new(desktop);
     let port: u16 = std::env::var("CENTURY_E2E_PORT")
         .ok()
         .and_then(|p| p.parse().ok())

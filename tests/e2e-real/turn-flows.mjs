@@ -27,7 +27,7 @@ export function turnFlows({ relay, startExtra }) {
     ["turns (setup): Loki on a Mac and Wings on a PC in #general of Space Turns", async () => {
       s.mac = await startExtra("Turns Mac", { dir: "turns-mac" });
       s.pc = await startExtra("Turns PC", { dir: "turns-pc" });
-      for (const dev of [s.mac, s.pc]) await dev.invoke("desktop.teamRelayConfig", { url: relay.url, secret: relay.secret, verify: true });
+      for (const dev of [s.mac, s.pc]) await dev.addRelay();
       const made = await s.mac.invoke("desktop.spaceCreate", { name: "Turns", wsFolderName: "", description: "" });
       s.spaceId = made.space.id;
       s.general = made.channels.find((c) => c.name === "general");

@@ -198,6 +198,8 @@ pub(crate) struct Routes {
     tasks: HashMap<String, String>,
     /// Legacy Spaces set up here (their IDs are the legacy relay's).
     legacy_local: HashSet<String>,
+    /// An explicit watch (even one claiming a valid profile) cannot release a migration hold.
+    held: HashSet<String>,
     /// Every ID ever bound to or discovered on a profile (local and relay IDs), kept after
     /// leave and force-remove: never sent to the legacy relay.
     profile_ids: HashMap<String, HashSet<String>>,
@@ -216,6 +218,15 @@ impl Routes {
 
     pub(crate) fn from_value(raw: &Value) -> Self {
         let mut routes = Self::default();
+        for row in raw["holds"].as_array().into_iter().flatten() {
+            if let Some(id) = row["id"].as_str() {
+                if row["kind"] == "space" {
+                    routes.held.insert(id.to_owned());
+                } else {
+                    routes.tasks.insert(id.to_owned(), "offline".to_owned());
+                }
+            }
+        }
         for p in raw["profiles"].as_array().into_iter().flatten() {
             if let Some(id) = p["relayId"].as_str() {
                 routes.online.insert(id.to_owned(), p["state"] == "connected");
@@ -228,6 +239,7 @@ impl Routes {
         }
         for row in raw["spaces"].as_array().into_iter().flatten() {
             let Some(local) = row["spaceId"].as_str() else { continue };
+            if routes.held.contains(local) { continue; }
             match row["relayId"].as_str() {
                 None => {
                     routes.legacy_local.insert(local.to_owned());
@@ -293,6 +305,7 @@ impl Routes {
             parts.entry(key.clone()).or_default().push(member.clone());
         }
         for (id, relay) in watch {
+            if self.held.contains(id) { continue; }
             let known = self.spaces.iter().any(|(_, m)| m.local == *id);
             match relay {
                 Some(relay) => {

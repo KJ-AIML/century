@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { renderSpaceDialog, renderSpaceSidebar } from "../ui/spaces.js";
-import { activeRelay, boundSpaces, discoverSpaces, relayBanner, selectedRelay } from "../ui/space-relay.js";
+import { activeRelay, boundSpaces, discoverSpaces, relayBanner, roomRelay, selectedRelay } from "../ui/space-relay.js";
 import { relayState } from "../ui/sidebar.js";
 import { watchList } from "../ui/sync-watch.js";
 
@@ -10,6 +10,19 @@ const profiles = [
   { id:"c", label:"Test", origin:"https://c.example", state:"connected" },
 ];
 const s = { dialog:{ type:"space-create" }, settings:{}, data:{}, relayProfiles:profiles, spacesList:boundSpaces(profiles) };
+const members = { ...s, dialog:{type:"members"} };
+assert.equal(roomRelay({...members,relayProfiles:[]}, "task").ready, false);
+assert.equal(roomRelay({...members,relayProfiles:[profiles[0]]}, "task").profile.id, "a");
+assert.equal(roomRelay(members, "task").ready, false);
+members.dialog.roomRelayId = "b";
+assert.equal(roomRelay(members, "task").ready, false);
+members.dialog.roomRelayId = "c";
+assert.equal(roomRelay(members, "task").profile.id, "c");
+const hosted = roomRelay({...members,data:{teamRelayRooms:[{taskId:"task"}]}}, "task");
+assert.ok(hosted.ready && !hosted.choose && !hosted.profile);
+const channel = roomRelay({...members,data:{localSpaces:{channels:[{localTaskId:"task",spaceId:"local-a"}]}}}, "task");
+assert.equal(channel.profile.id, "a");
+assert.equal(roomRelay({...members,relayMigration:{rooms:[{taskId:"task"}]}}, "task").ready, false);
 const picker = renderSpaceDialog(s);
 assert.match(picker, /Choose a relay…/);
 assert.match(picker, /data-id="b" disabled/);

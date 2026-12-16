@@ -73,6 +73,9 @@ fn route(team: &Arc<team::Team>, core: &Controller, op: &str, payload: Value) ->
         "desktop.teamJoin" => return team.join(&payload),
         "desktop.teamJoinCode" => return team.join_code(&payload),
         "desktop.teamRelayConfig" => return team.relay_config(&payload),
+        "relay.migrationStatus" | "relay.migrationRetry" | "relay.confirmSpace" => {
+            return team.store().relay_migration(op, &payload);
+        }
         "relay.list" | "relay.add" | "relay.test" | "relay.rename" | "relay.rotate"
         | "relay.disconnect" | "relay.retry" | "relay.remove" => {
             return team.store().relay_profile(op, &payload);
@@ -143,6 +146,7 @@ pub mod headless {
     pub use crate::controller::CareTiming;
 
     pub struct Headless {
+        fixture: Option<(String, ureq::tls::TlsConfig)>,
         team: Arc<team::Team>,
         core: Arc<Controller>,
         outbox: notify::Outbox,
@@ -169,6 +173,7 @@ pub mod headless {
             let store = store::Store::open(db)?;
             store.apply("startup.reconcile", serde_json::json!({}))?;
             Ok(Self {
+                fixture: None,
                 team: team::Team::start(store.clone(), db.to_path_buf()),
                 core: Arc::new(Controller::new(store, db.to_path_buf(), changed)?),
                 outbox: notify::Outbox::default(),
@@ -176,7 +181,32 @@ pub mod headless {
             })
         }
 
+        /// Only the E2E binary supplies a fixture. Scope its trust to a single
+        /// canonical, numeric loopback origin and leave all other roots alone.
+        pub fn pin_fixture(&mut self, origin: &str, pem: &[u8]) -> Result<(), String> {
+            use ureq::tls::{Certificate, RootCerts, TlsConfig};
+            let url = tauri::Url::parse(origin).map_err(|e| e.to_string())?;
+            if url.scheme() != "https"
+                || !matches!(url.host_str(), Some("127.0.0.1" | "[::1]"))
+                || !matches!(url.port(), Some(1..))
+                || url.origin().ascii_serialization() != origin
+            {
+                return Err("Expected a numeric HTTPS loopback origin and port.".into());
+            }
+            let cert = Certificate::from_pem(pem).map_err(|e| e.to_string())?;
+            let tls = TlsConfig::builder()
+                .root_certs(RootCerts::Specific(Arc::new(vec![cert])))
+                .build();
+            self.fixture = Some((origin.to_owned(), tls));
+            Ok(())
+        }
+
         pub fn dispatch(&self, op: &str, payload: Value) -> Result<Value, String> {
+            if let Some(fixture) = &self.fixture {
+                if matches!(op, "relay.test" | "relay.add" | "relay.rotate" | "relay.retry") {
+                    return self.team.store().fixture_profile(op, &payload, fixture);
+                }
+            }
             if op == "desktop.voiceTyping" {
                 return Err("Voice typing needs the Century window.".into());
             }

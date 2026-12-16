@@ -7,9 +7,9 @@ use std::{
 };
 
 #[derive(Default)]
-struct Fake {
-    values: RefCell<HashMap<String, String>>,
-    locked: Cell<bool>,
+pub(super) struct Fake {
+    pub(super) values: RefCell<HashMap<String, String>>,
+    pub(super) locked: Cell<bool>,
 }
 impl Vault for Fake {
     fn read(&self, id: &str) -> Result<String> {
