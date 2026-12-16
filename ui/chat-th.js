@@ -18,6 +18,7 @@ const DICT = {
   "Showing the first 128 KiB of": "แสดง 128 KiB แรกจากทั้งหมด", "Preview isn't supported for this file type yet": "ยังแสดงตัวอย่างไฟล์ประเภทนี้ไม่ได้",
   "Comment on lines or a region: coming soon": "การคอมเมนต์บรรทัดหรือบริเวณในรูป: เร็ว ๆ นี้",
   "Message unavailable": "ไม่พบข้อความ",
+  "Couldn't load the original from the relay. Try again fetches it.": "โหลดข้อความต้นฉบับจาก relay ไม่ได้ กด ลองอีกครั้ง เพื่อดึงใหม่",
   "Attachment": "ไฟล์แนบ",
   "Esc cancels the reply and keeps your draft": "กด Esc เพื่อยกเลิกการตอบและเก็บร่างไว้",
   "Comment only. This does not approve or deny.": "แสดงความคิดเห็นเท่านั้น ไม่มีผลอนุมัติหรือปฏิเสธ",

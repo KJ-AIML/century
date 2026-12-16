@@ -1066,7 +1066,7 @@ export function threadRows(s, t) {
     const parentText = parent ? quoteText({body:briefFold(parent)?.first || parent.body}) : "";
     const quote = parent ? `<button class="reply-quote" data-act="jump-question" data-id="${esc(parent.id)}" title="${esc(parentText)}">
       ${icon("corner",12)}<span><strong>${esc(LF.replyTo(parent.author))}</strong><small>${esc(parentText)}</small></span></button>`
-      : !message.deleted && (message.quoteOf || message.replyTo) ? `<small class="reply-origin"><i>${L("Message unavailable")}</i>${original ? "" : btn(L("Try again"),"jump-question",{id:parentId,cls:"text-button"})}</small>` : "";
+      : !message.deleted && (message.quoteOf || message.replyTo) ? `<small class="reply-origin">${icon("corner",12)}<span>${L("Message unavailable")}</span>${original ? "" : `<span aria-hidden="true">·</span>${btn(L("Try again"),"jump-question",{id:parentId,cls:"reply-retry",title:L("Couldn't load the original from the relay. Try again fetches it.")})}`}</small>` : "";
     const raw = String(message.body || ""), duplicate = String(message.handoffContext || "").trimEnd();
     const body = duplicate && raw.trimEnd().endsWith(duplicate) ? raw.trimEnd().slice(0,-duplicate.length).trimEnd() : raw;
     const waiting = message.inputTarget === "you" && Boolean(message.inputId) && !message.inputAnswerId;

@@ -2072,7 +2072,7 @@ async function act(button) {
     const message = $("thread")?.querySelector('[data-message="'+CSS.escape(id)+'"]');
     if (!message) return announce(tr("Message unavailable", "ไม่พบข้อความ"));
     message.classList.add("is-jump-target");
-    setTimeout(() => message.classList.remove("is-jump-target"), 1800);
+    setTimeout(() => message.classList.remove("is-jump-target"), 2400);
     message?.scrollIntoView({block:"center"});
     message?.focus({preventScroll:true});
     return;

@@ -385,6 +385,8 @@
 #thread .reply-quote .glyph,
 #thread .reply-origin .glyph { flex: none; width: 12px; height: 12px; }
 #thread .reply-quote:hover strong { color: var(--fg-default); }
+#thread .reply-origin .reply-retry { padding: 0; border: 0; background: none; color: var(--fg-muted); font: inherit; cursor: pointer; }
+#thread .reply-origin .reply-retry:hover { color: var(--fg-default); text-decoration: underline; }
 
 /* Body: Markdown (reader.js, sanitised: html off, links and images inert). */
 #thread .chat-message .reader-markdown {
