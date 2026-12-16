@@ -244,14 +244,14 @@ const shortTime = (ts) => {
 };
 
 /** Rows for the Files panel: badge, name, size · author · time, Open and Show in Finder; the row jumps to its post. */
-export function attachmentRowsHtml(items, taskId) {
+export function attachmentRowsHtml(items, taskId, panel = false) {
   const reveal = revealLabel();
   return items.map(({ att, message }) => {
     const image = isImage(att), kind = image ? { type: "image", badge: (extOf(att.name) || "img").slice(0, 4).toUpperCase(), label: T("Image", "รูปภาพ") } : fileType(att.name, att.mime);
     const name = String(att.name || kind.label);
     const meta = [formatSize(att.size), message.author, shortTime(message.createdAt)].filter(Boolean).join(" · ");
     return `<div class="ci-side-row" data-ci-side="${esc(att.id)}">
-      <button type="button" class="ci-side-main" data-act="jump-question" data-id="${esc(message.id)}" title="${esc(T(`Go to the message with ${name}`, `ไปที่ข้อความที่มี ${name}`))}">
+      <button type="button" class="ci-side-main" data-act="${panel && (image || previewable(att)) ? "panel-attachment" : "jump-question"}" data-id="${esc(message.id)}" data-file="${esc(att.id)}" title="${esc(panel && (image || previewable(att)) ? name : T(`Go to the message with ${name}`, `ไปที่ข้อความที่มี ${name}`))}">
         <span class="ci-badge" data-type="${kind.type}" aria-hidden="true">${icon(image ? "image" : "file", 15)}<b>${esc(kind.badge)}</b></span>
         <span class="ci-side-text"><strong>${esc(name)}</strong><small>${esc(meta)}</small></span></button>
       <button type="button" class="ci-file-btn is-icon" data-act="ci-file-open" data-task="${esc(taskId)}" data-id="${esc(att.id)}" title="${esc(T("Open", "เปิด"))}" aria-label="${esc(T(`Open ${name}`, `เปิด ${name}`))}">${icon("open", 12)}</button>

@@ -567,6 +567,7 @@ pub(super) fn settle_asks(db: &Connection, message: &Value) -> Result<()> {
             "SELECT p.id FROM agent_prompts p JOIN messages c ON c.id=p.message_id
              WHERE p.source='ask' AND p.status='pending' AND p.session_id=?1 AND p.task_id=?2 AND c.seq<?3
                AND (?4=0 OR EXISTS (SELECT 1 FROM messages h WHERE h.task_id=?2 AND h.session_id IS NULL AND h.quote_of IS NULL
+                 AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.task_id=h.task_id AND a.quote_of=h.id AND a.anchor IS NOT NULL AND h.body='')
                  AND h.seq>c.seq AND h.seq<?3 AND h.body NOT LIKE '%century-answer: {%'
                  AND h.body NOT LIKE '%```century-answers%'))",
         )?

@@ -14,6 +14,42 @@ fn quoted_comments_keep_asks_open_and_follow_the_owner() {
     assert!(r.store.apply("message.post", post.clone()).is_err());
     r.store.test_execute("INSERT INTO quote_support SELECT task_id,session_id FROM team_links", &[]);
     let saved = r.store.apply("message.post", post.clone()).unwrap();
+    let loc = json!({"version":1,"kind":"diff","path":"ui/views.js","side":"old",
+        "startLine":737,"endLine":739,"commit":"a".repeat(40),"contentHash":"b".repeat(64)});
+    let mut anchored = post.clone();
+    anchored["anchor"] = loc.clone();
+    assert!(r.store.apply("message.post", anchored.clone()).is_err());
+    r.store.test_execute("INSERT INTO anchor_support SELECT task_id,session_id FROM team_links", &[]);
+    for (k,v) in [("path",json!("../secret")), ("path",json!("D:/secret")), ("startLine",json!(0)),
+                  ("endLine",json!(900)), ("side",json!("both")), ("commit",Value::Null), ("kind",json!("other"))] {
+        let mut bad = anchored.clone();
+        bad["anchor"][k] = v;
+        assert!(r.store.apply("message.post", bad).is_err(),"{k}");
+    }
+    let region = json!({"version":1,"kind":"image","path":"img.png","x":0.1,"y":0,"w":0.9,"h":1,"contentHash":"c".repeat(64)});
+    for (k,v) in [("x",json!(-1)), ("y",json!(1)), ("w",json!(0)), ("h",json!(2)), ("attachmentId",json!(new_id()))] {
+        let mut bad = anchored.clone();
+        bad["anchor"] = region.clone();
+        bad["anchor"][k] = v;
+        assert!(r.store.apply("message.post", bad).is_err(),"{k}");
+    }
+    let marked = r.store.apply("message.post", anchored.clone()).unwrap();
+    assert_eq!(marked["anchor"],loc);
+    let file = new_id();
+    r.store.team("attachment-save", &json!({"taskId":r.task,"id":file,"name":"lines.txt","mime":"text/plain","size":10})).unwrap();
+    let mut private = json!({"taskId":r.task,"kind":"note","quoteOf":new_id(),"excerptId":file,"anchor":loc,"body":"A comment"});
+    let before = r.thread().len();
+    private["anchor"]["path"] = json!("../bad");
+    assert!(r.store.apply("message.post",private.clone()).is_err());
+    assert_eq!(before,r.thread().len());
+    private["anchor"] = loc.clone();
+    let posted = r.store.apply("message.post",private.clone()).unwrap();
+    assert_eq!(posted["id"],r.store.apply("message.post",private).unwrap()["id"]);
+    assert_eq!(before+2,r.thread().len());
+    assert!(marked["replyTo"].is_null());
+    assert!(r.thread().iter().any(|m| m["id"] == marked["id"] && m["anchor"] == loc));
+    anchored["quoteOf"] = Value::Null;
+    assert!(r.store.apply("message.post",anchored).is_err());
     assert_eq!(saved["recipientId"], r.loki);
     assert_eq!(saved["kind"], "note");
     assert!(saved["replyTo"].is_null());

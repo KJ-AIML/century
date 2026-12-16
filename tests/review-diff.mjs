@@ -98,7 +98,7 @@ const key = (sid, base = "", scope = "branch") => [sid, base, scope].join("\u000
   assert.match(html, /9e8d7c6\.\.HEAD/);
   assert.match(html, /<strong class="rv-file-name">ui\/views.js<\/strong>/);
   assert.match(html, /data-act="review-mode" data-id="unified" aria-pressed="true">Unified<\/button><button[^>]*data-id="split" aria-pressed="false">Split/);
-  assert.match(html, /class="icon-button panel-icon rv-comment" disabled aria-disabled="true"/, "line comments are P5: disabled");
+  assert.match(html, /class="rv-no"/, "diff exposes line selectors");
   assert.doesNotMatch(html, /data-act="(message-post|post|send)/, "nothing posts");
   assert.match(html, /<div class="rv-hunk">@@ -735,6 \+735,11 @@ export function drawer\(s, t\) \{<\/div>/);
   assert.match(html, /<div class="rv-line" data-t="-"><span class="rv-no">736<\/span><span class="rv-no"><\/span><span class="rv-mark">−<\/span>/, "deletions keep the old line number");
@@ -179,7 +179,7 @@ const key = (sid, base = "", scope = "branch") => [sid, base, scope].join("\u000
   html = drawer(s, s.data.tasks[0]);
   assert.match(html, /class="panel-tool review-tool" data-tool="review"[\s\S]*Codex-EH/, "the Review tab renders in the panel");
 }
-console.log("PASS review diff model: validated rows, sections in order, Unified/Split with old/new numbers, binary/deleted/truncated, 08c problems with reason + Retry, local base selector, escaping, disabled line comments, launcher entry.");
+console.log("PASS review diff model: validated rows, sections in order, Unified/Split with old/new numbers, binary/deleted/truncated, 08c problems with reason + Retry, local base selector, escaping, line selectors, launcher entry.");
 
 // ---------------------------------------------------------------- Chrome
 if (!process.env.CHROME_PATH) {
@@ -271,7 +271,7 @@ try {
   const groups = await a.ev(() => [...document.querySelectorAll("#sheet .rv-group h4")].map((h) => h.firstChild.textContent.trim()));
   assert.deepEqual(groups, ["Committed", "Staged", "Unstaged", "Untracked"]);
   assert.equal(await a.ev(() => document.querySelector("#sheet .rv-refs").textContent.replace(/\s+/g, " ").trim()), "claude-eh-worker/right-panel f00ba12 · local main a1b2c3d · merge base 9e8d7c6 · main is 2 commits aheadOther session");
-  assert.equal(await a.ev(() => document.querySelector("#sheet .rv-comment").disabled), true, "line comments disabled (P5)");
+  assert.equal(await a.ev(() => [...document.querySelectorAll("#sheet .rv-no")].some(el => el.tabIndex === 0)), true);
   // Frame 04 at 680 px.
   await a.page.evaluate(`(() => { const d = document.querySelector('#sheet .divider-context'); d.focus(); return true; })()`);
   for (let i = 0; i < 10; i++) { for (const type of ["rawKeyDown", "keyUp"]) await a.page.send("Input.dispatchKeyEvent", { type, key: "ArrowLeft", code: "ArrowLeft", windowsVirtualKeyCode: 37 }); await sleep(40); }
@@ -281,6 +281,15 @@ try {
   const overflow = await a.ev(() => { const t = document.querySelector("#sheet .review-tool"); return t.scrollWidth - t.clientWidth; });
   assert.ok(overflow <= 1, "the review fits the panel width");
   assert.equal(await a.ev(() => getComputedStyle(document.querySelector("#sheet .rv-diff .rv-code")).borderTopWidth), "0px", "diff lines are plain text, not code chips");
+  await a.ev(() => [...document.querySelectorAll(".rv-no")].find(el => el.textContent === "738" && el.previousElementSibling)?.click());
+  await a.until(() => document.querySelector(".pc-diff textarea"),"line comment");
+  await a.page.send("Input.insertText",{text:"Keep Details pinned first, even when 6 tools are open."});
+  await a.shot("04-comment.png");
+  await a.click(".pc-send");
+  await a.until(() => document.querySelector(".pc-preview pre"),"diff consent");
+  assert.match(await a.ev(() => document.querySelector(".pc-preview pre").textContent),/738 .*const tools/);
+  await a.click(".pc-cancel");
+  await a.click(".pc-cancel");
   await a.ev(() => { document.activeElement?.blur(); return true; });
   await a.page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
   await a.shot("04-review-diff.png");

@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { anchorJson } from "./anchor";
 export { SpaceHub } from "./space-hub";
 import {
   buildChannelMembers,
@@ -277,6 +278,9 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       // Chat attachments: a JSON array of { id, kind, name, mime, size, w?, h? } (files.ts).
       if (!messageColumns.includes("quote_of")) {
         this.ctx.storage.sql.exec("ALTER TABLE messages ADD COLUMN quote_of TEXT");
+      }
+      if (!messageColumns.includes("anchor")) {
+        this.ctx.storage.sql.exec("ALTER TABLE messages ADD COLUMN anchor TEXT");
       }
       if (!messageColumns.includes("attachments")) {
         this.ctx.storage.sql.exec("ALTER TABLE messages ADD COLUMN attachments TEXT");
@@ -975,7 +979,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
 
     const msgRows = this.ctx.storage.sql
       .exec(
-        `SELECT id, seq, author, session_id, recipient_id, reply_to, quote_of, kind, body, created_at, attachments
+        `SELECT id, seq, author, session_id, recipient_id, reply_to, quote_of, anchor, kind, body, created_at, attachments
          FROM messages
          WHERE seq > ?
          ORDER BY seq ASC
@@ -993,6 +997,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       sessionId: row.session_id === null ? null : String(row.session_id),
       recipientId: row.recipient_id === null ? null : String(row.recipient_id),
       quoteOf: row.quote_of === null ? null : String(row.quote_of),
+      anchor: row.anchor === null ? null : JSON.parse(String(row.anchor)),
       replyTo: row.reply_to === null ? null : String(row.reply_to),
       kind: String(row.kind),
       body: String(row.body),
@@ -1028,6 +1033,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
         // Chat attachments: POST/GET /r/<room>/v1/files exist (desktops detect support).
         files: 1,
         quoteOf: 1,
+        anchorVersion: 1,
         more: messages.length === PAGE_LIMIT,
         members,
         messages,
@@ -1094,6 +1100,8 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
     const recipientId = optStr(post, "recipientId", 64);
     const replyTo = optStr(post, "replyTo", 64);
     const quoteOf = optStr(post, "quoteOf", 64);
+    const anchor = anchorJson(post.anchor);
+    if (post.anchor != null && (!quoteOf || !anchor)) throw new HttpError(400, "Invalid comment anchor.");
     if (quoteOf && (replyTo || kind !== "note" || !UUID_RE.test(quoteOf) || quoteOf === postId)) {
       throw new HttpError(400, "Invalid quoted comment.");
     }
@@ -1107,7 +1115,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
 
     const stored = this.ctx.storage.sql
       .exec(
-        "SELECT session_id, recipient_id, reply_to, quote_of, kind, body, attachments FROM messages WHERE id = ?",
+        "SELECT session_id, recipient_id, reply_to, quote_of, anchor, kind, body, attachments FROM messages WHERE id = ?",
         postId,
       )
       .toArray()[0];
@@ -1125,6 +1133,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
         !sameRecipient ||
         !sameReply ||
         stored.quote_of !== quoteOf ||
+        stored.anchor !== anchor ||
         String(stored.kind) !== kind ||
         String(stored.body) !== body ||
         (stored.attachments === null ? null : String(stored.attachments)) !== attachmentsJson
@@ -1136,9 +1145,17 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
 
     if (quoteOf) {
       const parent = this.ctx.storage.sql
-        .exec("SELECT session_id, recipient_id, device_id FROM messages WHERE id = ?", quoteOf)
+        .exec("SELECT session_id, recipient_id, device_id, attachments FROM messages WHERE id = ?", quoteOf)
         .toArray()[0];
       if (!parent) throw new HttpError(400, "Message unavailable.");
+      if (anchor) {
+        const a = JSON.parse(anchor);
+        if (a.attachmentId && (!parseAttachments(parent.attachments).some(f => f && typeof f === "object" &&
+            "id" in f && f.id === a.attachmentId && (a.kind !== "image" || ("kind" in f && f.kind === "image"))) ||
+            !this.ctx.storage.sql.exec("SELECT 1 FROM files WHERE id=? AND sha256=?", a.attachmentId, a.contentHash).toArray().length)) {
+          throw new HttpError(400, "Comment attachment unavailable.");
+        }
+      }
       if (parent.recipient_id !== null) {
         const forwarded = authorSession === null && (parent.device_id === callerDeviceId ||
           this.ctx.storage.sql.exec("SELECT 1 FROM members WHERE id = ? AND device_id = ? AND removed = 0",
@@ -1188,8 +1205,8 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       : clipped(`You · ${callerDevice}`, 120);
 
     this.ctx.storage.sql.exec(
-      `INSERT INTO messages(id, author, session_id, recipient_id, reply_to, kind, body, created_at, device_id, attachments, quote_of)
-       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO messages(id, author, session_id, recipient_id, reply_to, kind, body, created_at, device_id, attachments, quote_of, anchor)
+       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       postId,
       author,
       authorSession,
@@ -1201,6 +1218,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       callerDeviceId,
       attachmentsJson,
       quoteOf,
+      anchor,
     );
   }
 }

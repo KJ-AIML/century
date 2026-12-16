@@ -1,5 +1,6 @@
 //! Conversational comments have no answer, approval or turn-taking side effects.
 use super::*;
+mod anchor;
 
 pub(super) fn initialize(db: &Connection) -> Result<()> {
     if !db
@@ -9,6 +10,13 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
         // Keep a dangling ID for unavailable originals. Rendering always checks the task.
         db.execute("ALTER TABLE messages ADD COLUMN quote_of TEXT", [])?;
     }
+    if !db.prepare("SELECT 1 FROM pragma_table_info('messages') WHERE name='anchor'")?.exists([])? {
+        db.execute("ALTER TABLE messages ADD COLUMN anchor TEXT", [])?;
+    }
+    db.execute_batch("CREATE TABLE IF NOT EXISTS anchor_support (
+        task_id TEXT NOT NULL, session_id TEXT NOT NULL, PRIMARY KEY(task_id,session_id),
+        FOREIGN KEY(task_id,session_id) REFERENCES team_links(task_id,session_id) ON DELETE CASCADE
+    );")?;
     db.execute_batch("CREATE INDEX IF NOT EXISTS message_quotes ON messages(task_id,quote_of);
         CREATE TABLE IF NOT EXISTS quote_support (
             task_id TEXT NOT NULL, session_id TEXT NOT NULL, PRIMARY KEY(task_id,session_id),
@@ -31,7 +39,7 @@ pub(super) fn preview_older(db: &Connection, task: &str, rows: &mut [Value]) -> 
         }
         let mut parent = query(
             db,
-            "SELECT id,author,body,task_id AS taskId FROM messages",
+            "SELECT id,author,body,attachments,task_id AS taskId FROM messages",
             "WHERE id=?1 AND task_id=?2",
             params![id, task],
         )?;
@@ -46,6 +54,9 @@ pub(super) fn preview_older(db: &Connection, task: &str, rows: &mut [Value]) -> 
                 .take(150)
                 .collect();
             preview["body"] = json!(text);
+            if row["anchor"].is_null() || preview["deleted"] == true {
+                preview.as_object_mut().unwrap().remove("attachments");
+            }
             preview.as_object_mut().unwrap().remove("route");
             row["quotePreview"] = preview;
         }
@@ -81,9 +92,11 @@ fn parent(db: &Connection, p: &Value) -> Result<Value> {
 
 pub(super) fn validate<'a>(db: &Connection, p: &'a Value, id: &str) -> Result<Option<&'a str>> {
     if p["quoteOf"].is_null() {
+        if !p["anchor"].is_null() { return Err("A comment anchor requires a quote.".into()); }
         return Ok(None);
     }
     let original = parent(db, p)?;
+    anchor::validate(db, &original, &p["anchor"])?;
     let target = required(p, "quoteOf", 160)?;
     if target == id
         || (original["recipientId"].is_string() && original["recipientId"] != p["recipientId"])
@@ -101,9 +114,43 @@ pub(super) fn validate<'a>(db: &Connection, p: &'a Value, id: &str) -> Result<Op
     Ok(Some(target))
 }
 
+// Save the consented excerpt and its quote in the caller's single transaction.
+// The client reserves the parent UUID once per draft. A lost response cannot
+// create a second excerpt, and a rejected quote rolls back both inserts.
+fn excerpt(db: &Connection, p: &Value) -> Result<Option<Value>> {
+    let id = required(p, "quoteOf", 64)?;
+    Uuid::parse_str(id)?;
+    let task = required(p, "taskId", 160)?;
+    let file = required(p, "excerptId", 64)?;
+    if p["anchor"].is_null() || !p["anchor"]["attachmentId"].is_null() ||
+       ["sessionId","recipientId","replyTo","attachments"].iter().any(|k| !p[*k].is_null()) ||
+       p["kind"] != "note" {
+        return Err("Invalid excerpt comment.".into());
+    }
+    let body = message_body(p)?;
+    if let Some(prior) = query(db, MESSAGES, "WHERE id=?1", [id])?.first() {
+        if prior["taskId"] == task && prior["sessionId"].is_null() && prior["attachments"][0]["id"] == file {
+            let saved = query(db, MESSAGES, "WHERE task_id=?1 AND quote_of=?2 AND session_id IS NULL AND anchor IS NOT NULL", params![task,id])?;
+            if let Some(row) = saved.into_iter().find(|m| m["anchor"] == p["anchor"] && m["body"] == body) {
+                return Ok(Some(row));
+            }
+        }
+        return Err("Conflicting excerpt ID.".into());
+    }
+    save_message_with_id(db, &json!({"taskId":task,"kind":"note","body":"","attachments":[file]}), id)?;
+    Ok(None)
+}
+
 pub(super) fn post(db: &Connection, p: &Value) -> Result<Value> {
+    if !p["excerptId"].is_null() {
+        if let Some(saved) = excerpt(db,p)? { return Ok(saved); }
+    }
     let original = parent(db, p)?;
     let task = field(&original, "taskId");
+    if !p["anchor"].is_null() && db.prepare("SELECT 1 FROM team_links l WHERE task_id=?1 AND NOT EXISTS
+        (SELECT 1 FROM anchor_support s WHERE s.task_id=l.task_id AND s.session_id=l.session_id)")?.exists([task])? {
+        return Err("This room has not confirmed support for anchored comments.".into());
+    }
     if db
         .prepare(
             "SELECT 1 FROM team_links l WHERE task_id=?1 AND NOT EXISTS

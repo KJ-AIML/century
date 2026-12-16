@@ -687,7 +687,7 @@ fn call(db: &Connection, p: &Value) -> Result<Value> {
         "WHERE p.task_id=?1 AND s.id NOT IN (SELECT session_id FROM deleted_sessions) ORDER BY s.id",
         params![task,host_label,platform_name(),now()-45_000])?;
     Ok(
-        json!({"taskId":task,"liveAfter":live_after,"quoteOf":1,"more":messages.len()==12,"members":members,"messages":messages,"acked":acked}),
+        json!({"taskId":task,"liveAfter":live_after,"quoteOf":1,"anchorVersion":1,"more":messages.len()==12,"members":members,"messages":messages,"acked":acked}),
     )
 }
 
@@ -763,6 +763,7 @@ fn accept_post(db: &Connection, task: &str, session: &str, p: &Value) -> Result<
             || stored["sessionId"] != p["sessionId"]
             || stored["replyTo"] != p["replyTo"]
             || stored["quoteOf"] != p["quoteOf"]
+            || stored["anchor"] != p["anchor"]
             || stored["recipientId"] != p["recipientId"]
             || stored["kind"] != kind
             || stored["body"] != body
@@ -807,7 +808,7 @@ fn accept_post(db: &Connection, task: &str, session: &str, p: &Value) -> Result<
     let msg = save_message_with_id(
         db,
         &json!({"taskId":task,"sessionId":author,"author":format!("You · {label}"),
-        "recipientId":to,"replyTo":reply,"quoteOf":p["quoteOf"],"kind":kind,"body":body}),
+        "recipientId":to,"replyTo":reply,"quoteOf":p["quoteOf"],"anchor":p["anchor"],"kind":kind,"body":body}),
         id,
     )?;
     collaboration::route(db, &msg, None)?;

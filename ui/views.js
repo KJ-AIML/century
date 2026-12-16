@@ -1091,8 +1091,13 @@ export function threadRows(s, t) {
       to?.name || (message.quoteOf || message.replyTo ? parent?.author || L(inChannel ? "Thread" : "Task thread") : everyone);
     // A reply to a work brief quotes its short first line, not the agent's part (#14).
     const parentText = parent ? quoteText({body:briefFold(parent)?.first || parent.body}) : "";
-    const quote = parent ? `<button class="reply-quote" data-act="jump-question" data-id="${esc(parent.id)}" title="${esc(parentText)}">
-      ${icon("corner",12)}<span><strong>${esc(LF.replyTo(parent.author))}</strong><small>${esc(parentText)}</small></span></button>`
+    const anchor = message.anchor;
+    const th = s.settings?.language === "th";
+    const where = anchor?.startLine ? " · " + (th ? "บรรทัด " : anchor.endLine === anchor.startLine ? "line " : "lines ") +
+      anchor.startLine + (anchor.endLine === anchor.startLine ? "" : "–" + anchor.endLine) : "";
+    const quotedLabel = anchor ? (th ? "ความคิดเห็นเกี่ยวกับ " : "Comment on ") + anchor.path.split("/").pop() + where : "";
+    const quote = parent ? `<button class="reply-quote" data-act="${anchor ? "jump-anchor" : "jump-question"}" data-id="${esc(anchor ? message.id : parent.id)}" title="${esc(quotedLabel || parentText)}">
+      ${icon("corner",12)}<span><strong>${esc(quotedLabel || LF.replyTo(parent.author))}</strong><small>${esc(anchor && !parent.body ? "" : parentText)}</small></span></button>`
       : !message.deleted && (message.quoteOf || message.replyTo) ? `<small class="reply-origin">${icon("corner",12)}<span>${L("Message unavailable")}</span>${original ? "" : `<span aria-hidden="true">·</span>${btn(L("Try again"),"jump-question",{id:parentId,cls:"reply-retry",title:L("Couldn't load the original from the relay. Try again fetches it.")})}`}</small>` : "";
     const raw = String(message.body || ""), duplicate = String(message.handoffContext || "").trimEnd();
     const body = duplicate && raw.trimEnd().endsWith(duplicate) ? raw.trimEnd().slice(0,-duplicate.length).trimEnd() : raw;

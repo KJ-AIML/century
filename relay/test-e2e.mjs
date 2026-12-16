@@ -991,6 +991,17 @@ async function main() {
     await assert.rejects(syncComment({ ...comment, quoteOf: randomUUID() }), /Conflicting/);
     await assert.rejects(syncComment({ ...comment, id: randomUUID(), quoteOf: randomUUID() }), /unavailable/);
     await assert.rejects(syncComment({ ...comment, id: randomUUID(), replyTo: postId }), /Invalid quoted/);
+    const anchor = { version: 1, kind: "diff", path: "ui/views.js", side: "old", startLine: 737, endLine: 739,
+      commit: "a".repeat(40), contentHash: "b".repeat(64) };
+    const marked = { ...comment, id: randomUUID(), anchor };
+    const echoed = await syncComment(marked);
+    assert.equal(echoed.anchorVersion, 1);
+    assert.deepEqual(echoed.messages.find(m => m.id === marked.id).anchor, anchor);
+    await assert.rejects(syncComment({ ...marked, anchor: { ...anchor, side: "new" } }), /Conflicting/);
+    for (const change of [{ path: "../private" }, { endLine: 9000000 }, { startLine: 0 }, { side: "both" }]) {
+      await assert.rejects(syncComment({ ...marked, id: randomUUID(), anchor: { ...anchor, ...change } }), /Invalid comment anchor/);
+    }
+    await assert.rejects(syncComment({ ...marked, id: randomUUID(), quoteOf: null }), /Invalid comment anchor/);
     const msgPath = `${chPath(backendId)}/messages/${postId}`;
     await assert.rejects(
       api("PATCH", msgPath, { deviceId: winPeer.identity.deviceId, body: "hijack" }),

@@ -3,8 +3,7 @@
 // Plain Node: hostile Markdown renders inert (no raw HTML, remote embeds or navigation; escaped
 // fallback), code is escaped text with line numbers and a truncation note, image type / 4 MiB /
 // 24 MP caps, the missing (08a), expired, error and not-supported states, Open file enabled in
-// the launcher without the dev flag, browsing never attaches or posts, and the comment control
-// (P5) is disabled. With CHROME_PATH: the real app with the visual fixtures, Open file through the
+// the launcher without the dev flag, browsing never attaches or posts. With CHROME_PATH: the real app through the
 // picker stub, a file from Details > Files opening as a tab, Preview/Source, code, image, the
 // missing state and Close tab, with screenshots in tests/visual/out/file-preview/ for frames
 // 03a, 03b, 03c and 08a.
@@ -21,6 +20,19 @@ globalThis.document = { addEventListener: (type, fn) => listeners.push([type, fn
 
 const FP = await import("../ui/file-preview.js");
 const RP = await import("../ui/right-panel.js");
+const { region, excerpt, digest } = await import("../ui/panel-comments.js");
+{
+  const box = { left:50, top:25, width:200, height:100 };
+  assert.deepEqual(region(box,{x:150,y:100},{x:0,y:0}),{x:0,y:0,w:0.5,h:0.75});
+  assert.equal(region(box,{x:0,y:0},{x:25,y:12}),null,"letterboxing is outside the image");
+  assert.equal(region(box,{x:NaN,y:25},{x:100,y:70}),null);
+  const patch = {hunks:[{lines:[{o:7,n:null,s:"deleted"},{o:null,n:7,s:"added"},{o:9,n:9,s:"after gap"}]}]};
+  assert.equal(excerpt(patch,{side:"old",startLine:7,endLine:7}),"deleted");
+  assert.equal(excerpt(patch,{side:"new",startLine:7,endLine:7}),"added");
+  assert.equal(excerpt(patch,{side:"new",startLine:7,endLine:9}),null,"never fill an omitted line");
+  assert.equal(excerpt({text:"a\r\nb"},{startLine:1,endLine:2}),"a\nb");
+  assert.notEqual(await digest({text:"a"}),await digest({text:"b"}));
+}
 const HERE = dirname(fileURLToPath(import.meta.url));
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -128,7 +140,7 @@ const inert = (html, what) => {
   assert.match(big, /Showing the first 128 KiB of 195 KiB/);
   assert.match(big, /26000 lines/);
   const img = await surface("shot.png");
-  assert.match(img, /<div class="fp-image"><img src="data:image\/png;base64,iVBORw0KGgo=" alt="shot.png" width="1440" height="900"/);
+  assert.match(img, /<div class="fp-image"><img tabindex="0" src="data:image\/png;base64,iVBORw0KGgo=" alt="shot.png" width="1440" height="900"/);
   assert.match(img, /1440 × 900/);
   assert.doesNotMatch(await surface("huge.png"), /<img/, "over 24 MP: no image");
   const gone = await surface("old-notes.md");
@@ -141,8 +153,7 @@ const inert = (html, what) => {
   assert.match(await surface("broken.txt"), /Can&#39;t preview this file.*UTF-8/s);
   assert.match(await surface("unlinked.md"), /Open this file again/, "no selection after a restart");
   assert.match(await surface("odd.md"), /Preview unavailable for this file\./, "a malformed reply is an error state");
-  // The comment control (P5) is shown disabled; nothing here posts.
-  assert.match(md, /data-act="fp-comment"[^>]*disabled aria-disabled="true"/);
+  assert.doesNotMatch(md, /class="pc-box"/, "no selection on Markdown preview");
   // Open file: the picker returns a selection ID, read by ID. Browsing never attaches or posts.
   const picked = await FP.browseFile(s);
   assert.deepEqual(picked, { path: "src/picked.rs", title: "picked.rs" });
@@ -164,7 +175,7 @@ const inert = (html, what) => {
   assert.match(html, /data-id="browser" disabled/, "browser still disabled");
   assert.equal(RP.toolReady(s, "file"), true);
 }
-console.log("PASS file preview: hostile Markdown inert, code escaped with line numbers and truncation note, image type / 4 MiB / 24 MP caps, missing / expired / error / not-supported states, Open file through a selection ID only, comment control disabled.");
+console.log("PASS file preview: hostile Markdown inert, code escaped with line numbers and truncation note, image type / 4 MiB / 24 MP caps, missing / expired / error / not-supported states, Open file through a selection ID only, selection starts empty.");
 
 // ---------- Chrome ----------
 if (!process.env.CHROME_PATH) {
@@ -190,14 +201,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const browser = await launch();
 
 // A 960 × 600 screenshot-like image for the image tab.
-const W = 960, H = 600, px = Buffer.alloc(W * H * 4);
+const W = process.env.CENTURY_COMMENT_IMAGE ? 1440 : 960, H = W * 5 / 8, px = Buffer.alloc(W * H * 4);
 for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
   const i = (y * W + x) * 4, side = x < 150, bar = y < 28, card = x > 190 && x < 900 && y > 70 && y < 400 && (y - 70) % 110 < 90;
   const v = bar ? 22 : side ? 16 : card ? 30 : 11;
   px[i] = v; px[i + 1] = v; px[i + 2] = v + 2; px[i + 3] = 255;
   if (card && x > 210 && x < 214 + ((y * 7) % 300) && (y - 70) % 110 > 20 && (y - 70) % 110 < 26) { px[i] = 200; px[i + 1] = 200; px[i + 2] = 205; }
 }
-const PNG = "data:image/png;base64," + encodePng({ width: W, height: H, data: px }).toString("base64");
+const reference = process.env.CENTURY_COMMENT_IMAGE;
+const PNG = "data:image/png;base64," + (reference ? readFileSync(reference) : encodePng({ width: W, height: H, data: px })).toString("base64");
 const viewsJs = readFileSync(join(UI, "views.js"), "utf8").split("\n").slice(732, 760).join("\n");
 const NOTES = "# Right panel: tech plan\n\nThe panel grows today's desk inspector. Each tool is a tab; the Details tab keeps Files, Steps, People and Channel.\n\n### Terminal\n\n- Reuse the card's PTY from task-terminal.js. Docking moves the view, not the process.\n- Pop out returns it to the Terminal page with its scrollback.\n\n### Browser\n\n- Tauri v2 child webview, loopback only: 127.0.0.1, ::1, localhost.\n\n```\nallowed = [\"127.0.0.1\", \"::1\", \"localhost\"]\n```\n\nAny other host opens in the system browser. <script>window.__pwned = 1</script> [link](https://evil.example) ![x](https://evil.example/x.png)";
 const FILES = [
@@ -207,7 +219,7 @@ const FILES = [
 ];
 const backend = `(() => { queueMicrotask(() => {
   const core = window.__TAURI__.core, real = core.invoke;
-  window.__ops = [];
+  window.__ops = []; window.__posts = [];
   const FILES = ${JSON.stringify(FILES)}, NOTES = ${JSON.stringify(NOTES)}, PNG = ${JSON.stringify(PNG)}, CODE = ${JSON.stringify(viewsJs)};
   const view = (p) => {
     if (p.selectionId === "sel-views") return { state: "ok", kind: "text", path: "repos/century/ui/views.js", size: CODE.length, truncated: false, text: CODE };
@@ -219,6 +231,25 @@ const backend = `(() => { queueMicrotask(() => {
   core.invoke = (cmd, args) => {
     const op = String(args?.op || cmd), p = args?.payload || {};
     window.__ops.push(op);
+    if (op === "task.thread" && window.__posts.length > 1) return Promise.resolve(real(cmd,args)).then(rows => {
+      const saved = window.__posts[1], taskId = p.taskId;
+      const m = { taskId, author:"You", kind:"note", createdAt:Date.now() };
+      const code = { version:1,kind:"code",path:FILES[0].path,startLine:1,endLine:2,contentHash:"e".repeat(64) };
+      return [...rows,
+        {...m,id:saved.quoteOf,seq:901,body:"",attachments:[{id:"crop-id",name:"region.png",kind:"image",mime:"image/png",size:123,w:300,h:148}]},
+        {...m,...saved,id:"posted",seq:902},
+        {...m,id:"snippet",seq:903,body:"",attachments:[{id:"snippet-id",name:"lines.txt",kind:"file",mime:"text/plain",size:80}]},
+        {...m,id:"stale",seq:904,body:"Please check",quoteOf:"snippet",anchor:code},
+        {...m,id:"missing",seq:905,body:"Please check",quoteOf:"snippet",anchor:{...code,path:"other.js"}},
+        {...m,id:"gone",seq:906,body:"Please check",quoteOf:"snippet",anchor:{...code,kind:"diff",commit:"f".repeat(40),side:"old"}}];
+    });
+    if (op === "attachment.get" && p.id === "snippet-id") return Promise.resolve({text:"1  const a = 1;\\n2  const b = 2;"});
+    if (op === "attachment.get" && p.id === "crop-id") return Promise.resolve({ dataUrl: PNG, w:960,h:600 });
+    if (op === "attachment.add") return Promise.resolve({id:"crop-id"});
+    if (op === "message.post") {
+      window.__posts.push(p);
+      return window.__posts.length === 1 ? Promise.reject("offline") : Promise.resolve({id:"posted"});
+    }
     if (op === "task.files") return Promise.resolve(FILES);
     if (op === "file.view") { try { return Promise.resolve(view(p)); } catch (e) { return Promise.reject(e); } }
     if (op === "file.browse") return Promise.resolve({ selectionId: "sel-views", path: "repos/century/ui/views.js", kind: "text" });
@@ -226,14 +257,14 @@ const backend = `(() => { queueMicrotask(() => {
   };
 }); })();`;
 
-async function app({ size = { width: 1440, height: 900 } } = {}) {
+async function app({ lang = "en", size = { width: 1440, height: 900 } } = {}) {
   const page = await browser.newPage();
   const errors = [];
   page.on("Runtime.exceptionThrown", (p) => errors.push(p.exceptionDetails.exception?.description || p.exceptionDetails.text));
   page.on("Runtime.consoleAPICalled", (p) => { if (p.type === "error") errors.push(p.args.map((a) => a.value ?? a.description).join(" ")); });
   await page.send("Page.enable"); await page.send("Runtime.enable");
   await page.send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 1, mobile: false });
-  await page.send("Page.addScriptToEvaluateOnNewDocument", { source: initScript({ kind: "space", rich: true, chanMode: "on", theme: "dark", platform: "windows", view: { view: "space", activeSpaceId: "sp1", activeSpaceChannelId: "c-general" } }) });
+  await page.send("Page.addScriptToEvaluateOnNewDocument", { source: initScript({ lang, kind: "space", rich: true, chanMode: "on", theme: "dark", platform: "windows", view: { view: "space", activeSpaceId: "sp1", activeSpaceChannelId: "c-general" } }) });
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: backend });
   const loaded = page.once("Page.loadEventFired");
   await page.send("Page.navigate", { url: `http://127.0.0.1:${server.address().port}/index.html` });
@@ -267,8 +298,13 @@ try {
   const lines = await a.ev(() => [...document.querySelectorAll("#sheet .fp-line")].length);
   assert.ok(lines >= 20, "code lines: " + lines);
   assert.equal(await a.ev(() => getComputedStyle(document.querySelector("#sheet .fp-line"), "::before").content), '"1"', "line numbers");
-  assert.equal(await a.ev(() => document.querySelector('#sheet [data-act="fp-comment"]').disabled), true, "commenting is off until P5");
+  assert.equal(await a.ev(() => document.querySelector("#sheet .fp-line").tabIndex), 0);
   await a.shot("03c-code.png");
+  await a.click('.fp-line[data-n="3"]');
+  await a.ev(() => document.querySelector('.fp-line[data-n="5"]').dispatchEvent(new MouseEvent("click",{shiftKey:true,bubbles:true})));
+  assert.equal(await a.ev(() => document.querySelectorAll(".fp-line.pc-selected").length),3);
+  await a.shot("03c-comment.png");
+  await a.click(".pc-cancel");
 
   // Details > Files: a linked file opens as a tab (Markdown, inert), Preview / Source.
   await a.click('#sheet .panel-bar [data-id="details"]');
@@ -293,7 +329,7 @@ try {
   const box = await a.ev(() => { const img = document.querySelector("#sheet .fp-image img"), body = document.querySelector("#sheet .fp-body").getBoundingClientRect(), r = img.getBoundingClientRect(); return { w: r.width, h: r.height, bw: body.width, bh: body.height, fit: getComputedStyle(img).objectFit }; });
   assert.ok(box.w <= box.bw && box.h <= box.bh && Math.abs(box.w / box.h - W / H) < 0.02, "contain: " + JSON.stringify(box));
   assert.equal(box.fit, "contain");
-  assert.match(await a.ev(() => document.querySelector("#sheet .fp-meta").textContent), /960 × 600/);
+  assert.match(await a.ev(() => document.querySelector("#sheet .fp-meta").textContent), new RegExp(W+" × "+H));
   await a.shot("03b-image.png");
 
   // Missing (08a): warning on the tab, why, Search files / Close tab.
@@ -317,7 +353,76 @@ try {
   assert.ok(ops.includes("file.browse") && ops.includes("file.view"));
   assert.deepEqual(a.errors, []);
   await a.page.close();
-  console.log("PASS file preview in Chrome: Open file via picker (selection ID), Details > Files opens a tab, Markdown inert with Preview/Source, code with line numbers, image contain sizing, missing state with tab warning, Close tab, reopen selects, nothing posted. Screenshots: tests/visual/out/file-preview/");
+  for (const lang of ["en","th"]) {
+    const b = await app({lang});
+    await b.until(() => document.querySelector("#sheet[open] .work-panel"), "panel");
+    await b.click('#sheet .work-panel .desk-tabs [data-id="evidence"]');
+    await b.click('#sheet #artifact-files [data-act="preview-file"][data-id="relays/png/R-a-settings-relays.png"]');
+    await b.until(() => document.querySelector("#sheet .fp-image img")?.naturalWidth, "image ready");
+    const [x,y] = await b.ev(() => {
+      const r = document.querySelector("#sheet .fp-image img").getBoundingClientRect();
+      return [Math.round(r.left+98),Math.round(r.top+66)];
+    });
+    for (const [type,dx,dy] of [["mousePressed",0,0],["mouseMoved",150,74],["mouseReleased",150,74]])
+      await b.page.send("Input.dispatchMouseEvent",{type,x:x+dx,y:y+dy,button:"left",buttons:type === "mouseReleased" ? 0 : 1, clickCount:1});
+    await b.until(() => document.querySelector(".pc-image textarea"), "drag to comment");
+    await b.page.send("Input.insertText",{text: lang === "en" ? 'The relay badge should say "Personal relay", not just "Personal".' : 'ป้ายรีเลย์ควรเขียนว่า “รีเลย์ส่วนตัว” ไม่ใช่แค่ “ส่วนตัว”'});
+    assert.deepEqual(await b.ev(() => { const r = document.querySelector(".pc-mark"); return [r.offsetWidth,r.offsetHeight]; }),[150,74]);
+    await b.shot("03b-comment-"+lang+".png");
+    await b.click(".pc-send");
+    await b.until(() => document.querySelector(".pc-preview img")?.naturalWidth, "consent crop");
+    await b.shot("09a-consent-"+lang+".png");
+    await b.click(".pc-cancel");
+    assert.ok(await b.ev(() => document.querySelector(".pc-box textarea").value.length));
+    assert.deepEqual(await b.ev(() => window.__ops.filter(op => ["message.post","attachment.add"].includes(op))),[]);
+    await b.click(".pc-send");
+    await b.click(".pc-consent .pc-send");
+    await b.until(() => document.querySelector(".pc-error"), "retry keeps draft");
+    await b.shot("09d-retry-"+lang+".png");
+    await b.click(".pc-send");
+    await b.until(() => window.__posts.length === 2, "retry");
+    const posts = await b.ev(() => window.__posts);
+    assert.deepEqual(posts[0], posts[1]);
+    assert.equal(posts[0].anchor.kind,"image");
+    assert.equal(posts[0].replyTo,undefined);
+    assert.equal(posts[0].excerptId,"crop-id");
+    assert.ok(posts[0].quoteOf);
+    assert.equal(await b.ev(() => window.__ops.filter(op => op === "attachment.add").length),1);
+    await b.until(() => document.querySelector('[data-act="jump-anchor"][data-id="posted"]'), "quoted post");
+    await b.click('[data-act="jump-anchor"][data-id="posted"]');
+    await b.until(() => document.querySelector(".pc-mark") && !document.querySelector(".pc-box"), "jump back to the region");
+    await b.click('[data-act="jump-anchor"][data-id="stale"]');
+    await b.until(() => document.querySelector(".pc-warning button"), "stale file");
+    assert.equal(await b.ev(() => !!document.querySelector(".pc-selected")),false);
+    await b.shot("09b-stale-"+lang+".png");
+    await b.click(".pc-warning button");
+    await b.until(() => document.querySelector(".pc-excerpt pre"), "quoted lines");
+    await b.click('[data-act="jump-anchor"][data-id="missing"]');
+    await b.until(() => document.querySelector(".pc-excerpt h3") && document.querySelector(".pc-excerpt pre"), "private excerpt");
+    await b.shot("09c-private-"+lang+".png");
+    await b.click('[data-act="jump-anchor"][data-id="gone"]');
+    await b.until(() => document.querySelector(".pc-warning") && document.querySelector(".pc-excerpt pre"), "missing commit");
+    await b.shot("09b2-gone-"+lang+".png");
+    await b.click('#sheet .panel-bar [data-id="details"]');
+    await b.click('#sheet .work-panel .desk-tabs [data-id="evidence"]');
+    await b.click('#sheet .ci-side [data-act="panel-attachment"][data-file="crop-id"]');
+    await b.until(() => document.querySelector("#sheet .fp-image img")?.naturalWidth, "attached image");
+    await b.ev(() => document.querySelector(".fp-image img").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true})));
+    await b.ev(() => {
+      const text = document.querySelector(".pc-box textarea");
+      text.value = "Review this region"; text.dispatchEvent(new Event("input",{bubbles:true}));
+    });
+    await b.click(".pc-send");
+    await b.until(() => window.__posts.length === 3, "quote existing image directly");
+    const attached = await b.ev(() => window.__posts[2]);
+    assert.equal(attached.quoteOf,posts[0].quoteOf);
+    assert.equal(attached.anchor.attachmentId,"crop-id");
+    assert.equal(attached.replyTo,undefined);
+    assert.equal(attached.excerptId,undefined);
+    assert.deepEqual(b.errors,[]);
+    await b.page.close();
+  }
+  console.log("PASS file preview and panel comments in Chrome: EN/TH selection, consent, cancel, retry, quote jumps, excerpt fallback and attached image.");
 } finally {
   await browser.close();
   server.close();

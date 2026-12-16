@@ -258,6 +258,8 @@ pub(crate) fn get(team: &Team, p: &Value) -> Result<Value, String> {
     }
     if TEXT_MIMES.contains(&mime) && row["size"].as_u64().is_some_and(|n| n <= TEXT_PREVIEW_LIMIT) {
         let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+        // Hash original bytes, not a lossy UTF-8 round trip.
+        out["contentHash"] = json!(format!("{:x}", Sha256::digest(&bytes)));
         out["text"] = json!(String::from_utf8_lossy(&bytes));
     }
     Ok(out)

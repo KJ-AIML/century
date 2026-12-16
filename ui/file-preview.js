@@ -9,9 +9,8 @@
 // against the project root on the opened handle. Files linked on the card are read by path. Other
 // project files come from the local picker (`file.browse`), which returns a short-lived selection
 // ID bound to this card, the verified root, the relative path and the file's identity. Browsing
-// never attaches, shares or posts anything. Commenting on lines or regions arrives in P5; here the
-// affordance is shown disabled and nothing posts a message.
-import { L } from "./chat-th.js";
+// never attaches, shares or posts anything. Selection and posting live in panel-comments.js.
+import { L, chatTh } from "./chat-th.js";
 import { markdown } from "./reader.js";
 import { esc, icon } from "./visuals.js";
 import * as sk from "./skeleton.js";
@@ -93,7 +92,19 @@ async function load(taskId, path) {
   if (!api.invoke || !v) return;
   const selectionId = picks.get(k);
   let data;
-  try { data = normalize(await api.invoke("file.view", selectionId ? { taskId, selectionId } : { taskId, path })); }
+  try {
+    if (path.startsWith("attachment:")) {
+      const [, messageId, id] = path.split(":");
+      const thread = api.state.threadFor === taskId ? api.state.thread : [];
+      const post = thread.find(m => m.id === messageId && !m.deleted) ||
+        thread.find(m => !m.deleted && m.quotePreview?.taskId === taskId && m.quotePreview.id === messageId && !m.quotePreview.deleted)?.quotePreview;
+      const att = post?.attachments?.find(f => f.id === id);
+      if (!att) throw Error(L("Message unavailable"));
+      const r = await api.invoke("attachment.get", { taskId, id, dataUrl: true });
+      data = { state: "ok", kind: att.kind === "image" ? "image" : "text", dataUrl: r.dataUrl,
+        text: r.text, contentHash:r.contentHash, size: att.size, width: r.w || att.w, height: r.h || att.h, path: att.name, messageId, attachmentId: id };
+    } else data = normalize(await api.invoke("file.view", selectionId ? { taskId, selectionId } : { taskId, path }));
+  }
   catch (err) {
     const reason = String(err?.message || err || "");
     // Not linked on this card, and no picker selection for it (e.g. after a restart).
@@ -145,7 +156,7 @@ function stateCard(glyph, title, text, buttons) {
 
 /** The body of a file tab: path bar with tools, then the preview or its state (03a, 03c, 08a). */
 export function fileSurface(s, tab, { linked = false } = {}) {
-  const v = ensure(s, tab), d = v.data, path = tab.resource;
+  const v = ensure(s, tab), d = v.data, path = d?.attachmentId ? d.path : tab.resource.startsWith('attachment:') ? tab.title : tab.resource;
   const close = '<button type="button" class="text-button fp-close" data-act="panel-close" data-id="' + esc(tab.key) + '">' + esc(L("Close tab")) + "</button>";
   const search = '<button type="button" class="button compact fp-search" data-act="panel-open" data-id="file">' + icon("search", 14) + esc(L("Search files")) + "</button>";
   let meta = "", formats = "", body, foot = "";
@@ -164,7 +175,7 @@ export function fileSurface(s, tab, { linked = false } = {}) {
     const problem = imageCheck(d);
     meta = problem ? "" : '<span class="fp-meta">' + esc(d.width + " × " + d.height) + "</span>";
     body = problem ? stateCard("image", L("Can't preview this image"), problem, close)
-      : '<div class="fp-image"><img src="' + esc(d.dataUrl) + '" alt="' + esc(baseName(path)) + '" width="' + Number(d.width) + '" height="' + Number(d.height) + '" draggable="false" decoding="async"></div>';
+      : '<p class="pc-guide">' + (chatTh() ? 'ลากเลือกบริเวณที่ต้องการแสดงความคิดเห็น' : 'Drag to select a region to comment') + '</p><div class="fp-image"><img tabindex="0" src="' + esc(d.dataUrl) + '" alt="' + esc(baseName(path)) + '" width="' + Number(d.width) + '" height="' + Number(d.height) + '" draggable="false" decoding="async"></div>';
   } else if (typeof d.text === "string") {
     const md = d.kind === "markdown", source = !md || v.format === "source";
     if (md) formats = '<div class="fp-formats" role="group" aria-label="' + esc(L("Reading format")) + '">' +
@@ -176,13 +187,11 @@ export function fileSurface(s, tab, { linked = false } = {}) {
   } else {
     body = stateCard("file", L("Preview isn't supported for this file type yet"), baseName(path) + (d.size ? " · " + bytes(Number(d.size)) : ""), close);
   }
-  // P5 adds comments on lines and image regions; until then the control is visibly off.
-  const canComment = d?.state === "ok" && (d.kind === "image" || typeof d.text === "string");
-  const tools = (canComment ? tool("fp-comment", "chat", L("Comment on lines or a region: coming soon"), ' disabled aria-disabled="true"') : "") +
+  const tools =
     tool("fp-copy", "copy", L("Copy path"), ' data-id="' + esc(path) + '"') +
     (linked && d?.state === "ok" ? tool("fp-reveal", "open", L("Show in folder"), ' data-id="' + esc(path) + '"') : "");
   return '<div class="file-view" data-kind="' + esc(d?.state === "ok" ? d.kind : d?.state || "loading") + '">' +
-    '<div class="fp-bar">' + crumbs(path) + meta + formats + '<span class="fp-tools">' + tools + "</span></div>" +
+    '<div class="fp-bar">' + crumbs(path) + (d?.state === "ok" && !d.attachmentId && d.kind === "image" ? '<span class="pc-private">' + (chatTh() ? "เฉพาะอุปกรณ์นี้" : "Only on this device") + '</span>' : "") + meta + formats + '<span class="fp-tools">' + tools + "</span></div>" +
     '<div class="fp-body" tabindex="0" role="region" aria-label="' + esc(L("File content")) + '">' + body + "</div>" + foot + "</div>";
 }
 

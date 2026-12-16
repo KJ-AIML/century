@@ -63,6 +63,7 @@ fn quoted_approval_is_still_pending_and_paged_preview_is_scoped() {
     let (_dir, store, task, loki) = setup();
     let approval = open(&store, &loki, "claude", "");
     let comment = store.apply("message.post", json!({"taskId":task["id"],"quoteOf":approval["messageId"],
+        "anchor":{"kind":"code","version":1,"path":"src/main.rs","contentHash":"b".repeat(64),"startLine":3,"endLine":4},
         "body":"Yes, that is the command I meant."})).unwrap();
     assert_eq!(store.apply("prompt.poll", json!({"id":approval["id"]})).unwrap()["status"], "pending");
     let page = store.apply("task.thread", json!({"taskId":task["id"],"limit":1})).unwrap();

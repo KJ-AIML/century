@@ -4,7 +4,7 @@
 // worktree and the branch tip, resolves both to object IDs and never fetches or switches branches.
 // Committed changes (merge base..HEAD), staged, unstaged and untracked files are listed
 // separately; selecting a row loads one bounded patch, shown Unified or Split.
-// Line comments are P5: the Comment affordance here is disabled and nothing is ever posted.
+// panel-comments.js uses the two line-number columns to select the old or new side.
 // Every string from Git (names, paths, file content, reasons) is untrusted and goes through esc().
 import { L } from "./chat-th.js";
 import { esc, icon } from "./visuals.js";
@@ -179,8 +179,6 @@ function filePane(st, data, mode) {
   return '<section class="rv-file" aria-label="' + esc(L("Changes in") + " " + row.path) + '"><header class="rv-file-head">' + icon("file", 14) +
     '<strong class="rv-file-name">' + esc(row.path) + "</strong>" + '<small class="rv-muted">' + esc(L(SECTIONS.find((x) => x[0] === sel.section)?.[1] || "")) + "</small>" +
     '<span class="rv-segs" role="group" aria-label="' + esc(L("Diff layout")) + '">' + seg("unified", "Unified") + seg("split", "Split") + "</span>" +
-    // P5 adds line comments; until then the affordance is visibly off and posts nothing.
-    '<button type="button" class="icon-button panel-icon rv-comment" disabled aria-disabled="true" title="' + esc(L("Line comments are coming in a later update")) + '" aria-label="' + esc(L("Comment on a line (coming soon)")) + '">' + icon("chat", 14) + "</button>" +
     "</header>" + (file ? diffBody(file, mode) : patchSkeleton()) + "</section>";
 }
 
@@ -257,7 +255,7 @@ async function load(s, sid) {
   hooks.paint();
 }
 
-async function loadFile(s) {
+export async function loadFile(s) {
   const st = ensure(s), sel = st.sel, data = st.data;
   if (!sel || !data) return;
   const fileKey = sel.section + "\u0000" + sel.path;

@@ -116,19 +116,27 @@ fn files_on_a_synced_post_are_remembered_for_download_and_bad_ones_dropped() {
     let mut current = page.clone();
     current["quoteOf"] = json!(1);
     sync(&current).unwrap();
-    let sent = store.apply("message.post",comment).unwrap();
+    let mut anchored = comment.clone();
+    anchored["anchor"] = json!({"version":1,"kind":"image","path":"evil.png","contentHash":"a".repeat(64),
+        "attachmentId":FILE_A,"x":0,"y":0.25,"w":1,"h":0.5});
+    assert!(store.apply("message.post",anchored.clone()).is_err());
+    current["anchorVersion"] = json!(1);
+    sync(&current).unwrap();
+    let sent = store.apply("message.post",anchored.clone()).unwrap();
     let outbox = || store.team("team-outbox", &json!({"taskId":card["id"],"sessionId":local["id"]})).unwrap();
     assert_eq!(outbox()[0]["quoteOf"], message);
+    assert_eq!(outbox()[0]["anchor"], anchored["anchor"]);
     sync(&page).unwrap();
     assert_eq!(outbox(), json!([]), "downgraded transport must hold unsent quotes");
     current["acked"] = json!([sent["id"]]);
     current["messages"] = json!([{"id":new_id(),"seq":2,"author":"Claude-B","sessionId":REMOTE,
-        "kind":"note","body":"Understood","quoteOf":sent["id"],"recipientId":REMOTE}]);
+        "kind":"note","body":"Understood","quoteOf":sent["id"],"anchor":{"version":1,"kind":"code","path":"a.js","startLine":1,"endLine":1,"contentHash":"b".repeat(64)},"recipientId":REMOTE}]);
     sync(&current).unwrap();
     sync(&current).unwrap();
     let rows = store.apply("task.thread",json!({"taskId":card["id"]})).unwrap();
     assert_eq!(rows.as_array().unwrap().len(),3);
     assert_eq!(rows[2]["quoteOf"], sent["id"]);
+    assert_eq!(rows[2]["anchor"],current["messages"][0]["anchor"]);
     current["messages"][0]["seq"] = json!(3);
     current["messages"][0]["quoteOf"] = json!(message);
     assert!(sync(&current).is_err(), "a replay cannot change the parent");
