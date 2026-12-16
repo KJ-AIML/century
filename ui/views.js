@@ -631,7 +631,7 @@ function taskComposer(s, task, roster) {
   const live = spaceChannelOf(s, task);
   const place = live?.space ? "#" + live.name + " · " + live.space : String(task.title || "");
   const relay = live && activeRelay(s);
-  const hint = relay?.offline ? (s.settings?.language === "th"
+  const hint = relay?.held ? (s.settings?.language === "th" ? `ข้อความถึง #${live.name} · ส่งเมื่อ Space กลับมาออนไลน์` : `Message #${live.name} · sends once this Space is back online`) : relay?.offline ? (s.settings?.language === "th"
     ? `ข้อความถึง #${live.name} · ส่งเมื่อ ${relay.label} กลับมาออนไลน์`
     : `Message #${live.name} · sends when ${relay.label} is reachable again`) : LF.messageTo(place);
   return `<form class="composer card-composer" data-form="message" data-task="${esc(task.id)}" data-reply="${esc(question?.id)}" data-quote="${quoting ? "yes" : ""}">

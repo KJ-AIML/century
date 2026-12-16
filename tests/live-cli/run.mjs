@@ -43,7 +43,7 @@ const mac = await startDevice(work, "Live Mac", relay, { env: { HOME: home, USER
 const pc = await startDevice(work, "Live PC", relay);
 const results = [];
 try {
-  for (const dev of [mac, pc]) await dev.invoke("desktop.teamRelayConfig", { url: relay.url, secret: relay.secret, verify: true });
+  for (const dev of [mac, pc]) await dev.addRelay();
   const made = await mac.invoke("desktop.spaceCreate", { name: "Live", wsFolderName: "", description: "" });
   const spaceId = made.space.id;
   const general = made.channels.find((c) => c.name === "general");

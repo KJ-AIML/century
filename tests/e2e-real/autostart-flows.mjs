@@ -77,9 +77,11 @@ export function autostartFlows({ relay, work, startExtra }) {
     credMode: "local", agentMode: "clean", autoBrief: false, ...extra,
   });
   const restartMac = async (between) => {
+    const relayId = s.mac.relayId;
     await s.mac.stop();
     if (between) await between();
     s.mac = await startMac();
+    await s.mac.restoreRelay(relayId);
     return waitFor("the resume report", async () => {
       const snap = await snapshot(s.mac);
       return snap.autostart?.state === "done" && snap;
@@ -97,7 +99,7 @@ export function autostartFlows({ relay, work, startExtra }) {
       put("codex", `#!/bin/sh\nexec "${process.execPath}" "${join(repoRoot, "tests", "blind", "fake-agent.mjs")}" codex "$@"\n`);
       s.mac = await startMac();
       s.pc = await startExtra("Auto PC", { dir: "autostart-pc" });
-      for (const dev of [s.mac, s.pc]) await dev.invoke("desktop.teamRelayConfig", { url: relay.url, secret: relay.secret, verify: true });
+      for (const dev of [s.mac, s.pc]) await dev.addRelay();
       const made = await s.mac.invoke("desktop.spaceCreate", { name: "Restart", wsFolderName: "", description: "" });
       s.spaceId = made.space.id;
       s.general = made.channels.find((c) => c.name === "general");

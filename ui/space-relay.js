@@ -1,4 +1,18 @@
 import { esc, icon } from "./visuals.js";
+import { attentionBanner, heldSpace } from "./relay-migration.js";
+
+// Existing rooms route by their stored binding. Never infer a profile from a URL.
+export function roomRelay(s, taskId) {
+  const rows = s.relayProfiles || [];
+  const hosted = s.data.teamRelayRooms?.some(room => room.taskId === taskId);
+  const channel = s.data.localSpaces?.channels?.find(c => c.localTaskId === taskId);
+  const space = channel && s.spacesList?.find(sp => sp.id === channel.spaceId);
+  const choose = !hosted && !channel && rows.length > 1;
+  const id = channel ? space?.relayId : choose ? s.dialog?.roomRelayId : rows[0]?.id;
+  const profile = !hosted && id && selectedRelay(s, id);
+  const held = s.relayMigration?.rooms?.some(room => room.taskId === taskId) || space?.held;
+  return { hosted, choose, profile, ready: !held && rows.length > 0 && Boolean(hosted || profile) };
+}
 
 const language = s => (en, th) => s.settings?.language === "th" ? th : en;
 const offline = (s, r) => r.state !== "connected" || s.relaySync?.[r.id]?.unreachable || s.relaySync?.[r.id]?.paused;
@@ -38,6 +52,8 @@ export function boundSpaces(profiles, previous = []) {
 
 export function activeRelay(s) {
   if (!s.activeSpaceId) return;
+  const held = heldSpace(s);
+  if (held) return { label: held.relayLabel || language(s)("Relay", "รีเลย์"), offline:true, held };
   const id = s.spacesList?.find(sp => sp.id === s.activeSpaceId)?.relayId ||
     (s.spaceDetail?.space?.id === s.activeSpaceId && s.spaceDetail.relayId);
   const r = s.relayProfiles?.find(row => row.id === id);
@@ -67,6 +83,7 @@ export function relayPicker(s) {
 export function relayBadge(s) {
   const r = activeRelay(s), t = language(s);
   if (!r) return "";
+  if (r.held) return `<div class="sr-badge is-offline"><button type="button" title="${esc(r.held.origin || r.label)}" data-act="${r.held.state === "needs_confirm" ? "migration-choose" : "settings-page"}" data-id="relay"><i></i>${icon("link",12)}<span>${esc(r.label)} · ${t("offline","ออฟไลน์")}</span></button></div>`;
   const status = r.offline ? t("offline","ออฟไลน์") : t("connected","เชื่อมต่อแล้ว");
   return `<div class="sr-badge${r.offline ? " is-offline" : ""}">
     <button type="button" aria-describedby="sr-tip"><i></i>${icon("link",12)}<span>${esc(r.label)}${r.offline ? " · " + status : ""}</span></button>
@@ -79,6 +96,7 @@ export function relayBadge(s) {
 export function relayBanner(s) {
   const r = activeRelay(s), t = language(s);
   if (!r?.offline) return "";
+  if (r.held) return attentionBanner(s, r.held);
   const last = r.lastSync ? new Date(r.lastSync).toLocaleTimeString([], { hour:"2-digit", minute:"2-digit", hour12:false }) : t("never","ยังไม่เคยซิงก์");
   const n = r.waiting || 0;
   return `<div class="sr-banner" role="status"><i></i><div>

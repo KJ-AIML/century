@@ -1350,8 +1350,8 @@ dialog::backdrop {
 .team-relay-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.9rem; }
 .team-relay-badge { font-size: 0.72rem; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
 .team-relay-badge.is-ready { color: var(--ok, #10b981); border-color: color-mix(in srgb, var(--ok, #10b981) 42%, transparent); background: color-mix(in srgb, var(--ok, #10b981) 12%, transparent); }
-.team-relay-form { gap: 10px; padding-top: 6px; border-top: 1px solid var(--line); }
-.team-relay-form-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.team-relay-card .form-hint { margin: 0; }
+.team-relay-card select { width: 100%; min-width: 0; }
 .team-relay-actions { display: grid; }
 .team-code-box { display: grid; gap: 6px; padding-top: 4px; }
 .team-code-label { font-size: 0.78rem; color: var(--muted); }

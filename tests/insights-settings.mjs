@@ -93,17 +93,14 @@ for (const language of ["en", "th"]) {
   assert.doesNotMatch(screen+add+edit+blocked, /do-not-print|<img src=x|data-rp="force"/);
 }
 
-// Cloud relay: same form, same clear action; honest status.
-assert.match(pages.relay, /<form class="set-form st-relay-form" data-form="team-relay-config">/);
-assert.match(pages.relay, /name="url" type="url" required/);
-assert.match(pages.relay, /name="secret" type="password"/);
-assert.match(pages.relay, /data-act="clear-relay-config"/);
-assert.match(pages.relay, /data-relay="ok"><i aria-hidden="true"><\/i><b>Connected<\/b>/);
-assert.match(pages.relay, /<small>2 Spaces<\/small>/);
-const noRelay = settingsPage({ ...base, settingsPage: "relay", data: { teamRelay: {} } });
-assert.match(noRelay, /data-relay="none"/);
-assert.doesNotMatch(noRelay, /clear-relay-config/);
-assert.match(settingsPage({ ...base, settingsPage: "relay", relayUnreachable: true }), /data-relay="unreachable"/);
+// Named relay management replaces all singleton controls.
+assert.match(pages.relay, /data-act="profile-add"/);
+assert.doesNotMatch(pages.relay, /team-relay-config|clear-relay-config|rp-legacy/);
+const offline = settingsPage({ ...base, settingsPage: "relay", relayProfiles: [
+  {id:"r",label:"Lab",origin:"https://r.example",state:"unreachable"},
+] });
+assert.match(offline, /rp-row rp-off/);
+assert.match(offline, /data-act="profile-retry"/);
 
 // Keyboard: only shortcuts that exist; Ctrl on Windows.
 assert.match(pages.keyboard, /<kbd>⌘<\/kbd><kbd>K<\/kbd>/);
@@ -125,9 +122,9 @@ assert.match(appJs, /action === "settings-done"/);
 assert.match(appJs, /state\.settingsReturn = state\.view/);
 assert.match(appJs, /shortcutKey\(e, ","\)\)[\s\S]{0,80}navigate\("settings"\)/);
 assert.doesNotMatch(wbJs, /settings-page|settings-done/);
-for (const act of ["set-language", "set-user-name-preset", "set-theme-mode", "set-accent-color", "set-contrast-mode", "set-ui-density", "set-auto-skill", "set-quota-threshold", "set-default-provider", "reset-all-settings", "clear-relay-config", "motion"])
+for (const act of ["set-language", "set-user-name-preset", "set-theme-mode", "set-accent-color", "set-contrast-mode", "set-ui-density", "set-auto-skill", "set-quota-threshold", "set-default-provider", "reset-all-settings", "motion"])
   assert.match(appJs, new RegExp(`action === "${act}"`), act + " still handled in app.js");
-assert.match(appJs, /mode === "team-relay-config"/);
+assert.doesNotMatch(appJs, /desktop\.teamRelayConfig|team-relay-config/);
 
 // ---------- Insights ----------
 const now = Date.UTC(2026, 11, 9, 10);

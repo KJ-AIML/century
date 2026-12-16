@@ -43,7 +43,8 @@ export async function startRelay(work, { port, secret: fixedSecret, relayDir: di
   if (!existsSync(certPath)) execFileSync(
     process.env.OPENSSL_BIN || "openssl",
     ["req", "-new", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost",
-      "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", keyPath, "-out", certPath],
+      "-addext", "subjectAltName=IP:127.0.0.1", "-addext", "basicConstraints=critical,CA:FALSE",
+      "-keyout", keyPath, "-out", certPath],
     { stdio: "pipe" },
   );
   const cert = readFileSync(certPath, "utf8");
@@ -52,12 +53,13 @@ export async function startRelay(work, { port, secret: fixedSecret, relayDir: di
   const devPort = port || 19000 + Math.floor(Math.random() * 2000);
   // `relayDir` runs another relay build (e.g. the one deployed before W3) for fallback checks.
   const relayDir = dir || join(repoRoot, "relay");
-  const wranglerBin = join(relayDir, "node_modules", ".bin", process.platform === "win32" ? "wrangler.cmd" : "wrangler");
+  // Windows Node cannot spawn the .cmd shim directly.
+  const wranglerBin = join(relayDir, "node_modules", "wrangler", "bin", "wrangler.js");
   // wrangler serves HTTPS itself with a throwaway self-signed cert, so request origins (and
   // the room URLs the relay hands out) are https:// exactly like on Cloudflare.
   const wrangler = spawn(
-    wranglerBin,
-    ["dev", "--local", "--ip", "127.0.0.1", "--port", String(devPort), "--persist-to", join(work, "wrangler-state"),
+    process.execPath,
+    [wranglerBin, "dev", "--local", "--ip", "127.0.0.1", "--port", String(devPort), "--persist-to", join(work, "wrangler-state"),
       "--local-protocol", "https", "--https-key-path", keyPath, "--https-cert-path", certPath,
       "--var", `RELAY_SECRET:${secret}`, "--inspector-port", "0", "--show-interactive-dev-session=false"],
     { cwd: relayDir, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, WRANGLER_SEND_METRICS: "false" } },
@@ -65,6 +67,12 @@ export async function startRelay(work, { port, secret: fixedSecret, relayDir: di
   let logs = "";
   wrangler.stdout.on("data", (d) => (logs += d));
   wrangler.stderr.on("data", (d) => (logs += d));
+  const stop = async () => {
+    if (!wrangler.pid || wrangler.exitCode !== null || wrangler.signalCode) return;
+    const closed = once(wrangler, "close");
+    wrangler.kill("SIGTERM");
+    await Promise.race([closed, sleep(5000)]);
+  };
   const url = `https://127.0.0.1:${devPort}`;
   const agent = new https.Agent({ ca: cert });
   const request = (method, path, body, headers = {}) =>
@@ -90,7 +98,7 @@ export async function startRelay(work, { port, secret: fixedSecret, relayDir: di
       return res.status === 200 && res.json.configured;
     }, { timeout: 60_000, every: 400 });
   } catch (error) {
-    wrangler.kill();
+    await stop();
     throw new Error(error.message + "\n" + logs.slice(-3000));
   }
   return {
@@ -104,10 +112,7 @@ export async function startRelay(work, { port, secret: fixedSecret, relayDir: di
       if (res.status !== 200) throw new Error(`${method} ${path} -> ${res.status} ${res.json.error}`);
       return res.json;
     },
-    async stop() {
-      wrangler.kill("SIGTERM");
-      await Promise.race([once(wrangler, "exit"), sleep(5000)]);
-    },
+    stop,
   };
 }
 
@@ -129,6 +134,7 @@ export async function startDevice(work, name, relay, { dir = "", env = {} } = {}
       HOSTNAME: name,
       COMPUTERNAME: name,
       NODE_EXTRA_CA_CERTS: relay.certPath,
+      CENTURY_E2E_RELAY_ORIGIN: relay.url,
       ...env,
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -145,6 +151,9 @@ export async function startDevice(work, name, relay, { dir = "", env = {} } = {}
     child.on("exit", (code) => reject(new Error(`${name} host exited ${code}: ${logs}`)));
   });
   const base = `http://127.0.0.1:${port}`;
+  // One explicit fixture profile per device. Never reuse another device's ID.
+  let relayId;
+  const localIds = new Map();
   const device = {
     name,
     child,
@@ -153,7 +162,37 @@ export async function startDevice(work, name, relay, { dir = "", env = {} } = {}
     db,
     base,
     logs: () => logs,
+    async addRelay() {
+      const rows = await device.invoke("relay.add", {
+        label: "Local Wrangler", origin: relay.url, secret: relay.secret,
+      });
+      if (rows.length !== 1 || rows[0].origin !== relay.url) throw new Error("Unexpected fixture profiles");
+      relayId = rows[0].id;
+      return rows[0];
+    },
+    async restoreRelay(previous) {
+      // Restarting the test host clears its process-local vault. Restore the same
+      // throwaway secret through the real profile operation, preserving bindings.
+      const [row] = await device.invoke("relay.list");
+      if (!row || row.id !== previous || row.origin !== relay.url) throw new Error("Fixture relay changed");
+      await device.invoke("relay.rotate", { id: row.id, generation: row.generation, label: row.label, secret: relay.secret });
+      relayId = row.id;
+      const { spaces } = await device.invoke("desktop.spaceList");
+      for (const sp of spaces) if (sp.localSpaceId) localIds.set(sp.id, sp.localSpaceId);
+    },
+    get relayId() { return relayId; },
+    localSpaceId(remote) { return localIds.get(remote) ?? remote; },
     async invoke(op, payload = {}) {
+      const remote = payload.spaceId;
+      if (localIds.has(remote) && (!payload.relayId || payload.relayId === relayId)) {
+        payload = { ...payload, spaceId: localIds.get(remote) };
+      }
+      // Discovery and onboarding have no stored binding yet. Subsequent work
+      // on a bound Space uses its saved route, like the desktop.
+      if (relayId && ["desktop.spaceList", "desktop.spaceCreate", "desktop.spaceDetail",
+        "desktop.spaceOnboard", "desktop.teamRelayInvite", "desktop.teamJoinCode"].includes(op)) {
+        payload = { relayId, ...payload };
+      }
       const res = await fetch(base + "/invoke", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -165,9 +204,15 @@ export async function startDevice(work, name, relay, { dir = "", env = {} } = {}
         error.op = op;
         throw error;
       }
+      if (op === "desktop.spaceOnboard" && relayId && payload.relayId === relayId) {
+        if (answer.value.relayId !== relayId || !answer.value.spaceId) throw new Error("Missing local relay binding");
+        if (remote !== answer.value.spaceId) localIds.set(remote, answer.value.spaceId);
+      }
+      if (op === "desktop.spaceLeave" || op === "desktop.spaceDelete") localIds.delete(remote);
       return answer.value;
     },
     async stop() {
+      if (child.exitCode !== null || child.signalCode) return;
       try {
         await fetch(base + "/shutdown", { method: "POST" });
       } catch {}

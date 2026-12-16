@@ -19,7 +19,7 @@ assert.equal(introActive({ ...fresh, isEmptyWelcome: false }), false, "not outsi
 assert.equal(introActive({ ...fresh, data: { workspaces: [{ id: "w", name: "Shop" }], teamRelay: {} } }), false, "not with a project");
 assert.equal(introActive({ ...fresh, data: { workspaces: [{ id: "sample", sample: true }], teamRelay: {} } }), true, "the sample project is not a project");
 assert.equal(introActive({ ...fresh, spacesList: [{ id: "sp" }] }), false, "not with a Space");
-assert.equal(introActive({ ...fresh, data: { workspaces: [], teamRelay: { url: "https://r", hasSecret: true } } }), false, "not once a relay is set");
+assert.equal(introActive({ ...fresh, relayProfiles: [{id:"r"}] }), false, "not once a relay is set");
 assert.match(renderWelcomeEmptyPage(fresh), /class="fr-intro"/);
 
 // ---------- the three screens ----------
@@ -75,18 +75,21 @@ const w = welcomePage({ ...fresh, introChoice: "cloud", data: { workspaces: [], 
 assert.match(w, /<h1 id="fr-welcome-title" tabindex="-1">Connect your Cloud Space<\/h1>/, "blind user 2 #20: not asked twice");
 assert.match(welcomePage({ ...fresh, data: { workspaces: [] } }), /Where is the table\?/, "without an intro choice it still asks");
 assert.ok(!/CENTURY · SPACES|01 · CLOUD SPACE|02 · LOCAL/.test(w), "old kicker copy is gone");
-assert.match(w, /<form class="fr-form" data-form="team-relay-config">/);
-assert.match(w, /name="url"[^>]*value="https:\/\/x&quot;&lt;y&gt;"/, "relay URL escaped");
+assert.match(w, /data-form="welcome-relay"/);
+assert.match(w, /name="label" required/);
+assert.match(w, /name="origin" type="url" required/);
 assert.match(w, /name="secret" type="password"/);
-assert.match(w, /class="fr-btn accent">Connect</, "Connect is the accent button");
+assert.match(w, /data-act="welcome-test"/);
+assert.match(w, /class="fr-btn accent">Add relay</);
+assert.doesNotMatch(w, /https:\/\/x&quot;/);
 assert.match(w, /data-act="new-workspace"/);
 assert.match(w, /data-act="new-project"/);
 assert.match(w, /data-act="show-intro"/);
 assert.match(w, /fr-card is-picked[^>]*data-welcome="cloud"/, "the intro choice is highlighted");
 assert.match(w, /Pi<\/span><small>not found/);
 noEmoji(w, "welcome");
-const ready = { url: "https://r", hasSecret: true };
-const withSpaces = welcomePage({ ...fresh, data: { workspaces: [{ id: "w1", name: "Shop <main>", path: "/tmp/<shop>" }], teamRelay: ready }, spacesList: [{ id: "sp<1>", name: "Jang <b>", icon: "CJ", channelCount: 6, onlineDevices: 2 }] });
+const relayProfiles = [{id:"r", origin:"https://r", state:"connected"}];
+const withSpaces = welcomePage({ ...fresh, relayProfiles, data: { workspaces: [{ id: "w1", name: "Shop <main>", path: "/tmp/<shop>" }] }, spacesList: [{ id: "sp<1>", name: "Jang <b>", icon: "CJ", channelCount: 6, onlineDevices: 2 }] });
 assert.match(withSpaces, /data-act="select-space" data-id="sp&lt;1&gt;"/);
 assert.match(withSpaces, /Jang &lt;b&gt;/);
 assert.match(withSpaces, /6 channels · 2 online/);
@@ -94,9 +97,9 @@ assert.match(withSpaces, /data-act="open-space-create"/);
 assert.match(withSpaces, /data-act="switch-workspace" data-id="w1"/);
 assert.match(withSpaces, /Shop &lt;main&gt;/);
 assert.match(withSpaces, /Relay connected/);
-const firstSpace = welcomePage({ ...fresh, data: { workspaces: [], teamRelay: ready } });
-assert.match(firstSpace, /data-form="space-create"/);
-assert.match(firstSpace, /name="name" required/);
+const firstSpace = welcomePage({ ...fresh, relayProfiles });
+assert.match(firstSpace, /data-act="open-space-create"/);
+assert.doesNotMatch(firstSpace, /data-form="space-create"/);
 // Blind test #1: the folder name is asked once, in the setup wizard (prefilled), not here too.
 assert.doesNotMatch(firstSpace, /name="wsFolderName"/);
 assert.match(welcomePage({ ...fresh, settings: { language: "th" } }), /โต๊ะอยู่ที่ไหน\?/);

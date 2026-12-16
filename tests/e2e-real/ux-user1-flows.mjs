@@ -39,7 +39,7 @@ export function uxUser1Flows({ relay, work, startExtra }) {
       const env = { PATH: good + sep + process.env.PATH, CENTURY_E2E_CODEX_STAND_IN: good };
       s.mac = await startExtra("UX Mac", { dir: "ux1-mac", env });
       s.pc = await startExtra("UX PC", { dir: "ux1-pc", env });
-      for (const dev of [s.mac, s.pc]) await dev.invoke("desktop.teamRelayConfig", { url: relay.url, secret: relay.secret, verify: true });
+      for (const dev of [s.mac, s.pc]) await dev.addRelay();
       const made = await s.mac.invoke("desktop.spaceCreate", { name: "Home", wsFolderName: "", description: "" });
       s.spaceId = made.space.id;
       s.general = made.channels.find((c) => c.name === "general");
