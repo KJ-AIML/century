@@ -854,14 +854,40 @@ fn share_file(cx: &Ctx, space_id: &str, my_name: &str, file: &str, name: Option<
 }
 
 pub(crate) fn local_space_for_cli(cx: &Ctx, workspace_id: &str, explicit: Option<&str>) -> Result<String, String> {
-    if let Some(id) = explicit {
-        return if plain_id(id) { Ok(id.to_owned()) } else { Err("Invalid --space ID.".into()) };
-    }
     let list = cx.store.team("space-local-list", &json!({}))?;
     let rows: Vec<&Value> = list.as_array().into_iter().flatten().collect();
+    if let Some(id) = explicit {
+        if !plain_id(id) {
+            return Err("Invalid --space ID.".into());
+        }
+        // S6b: an agent reaches only Spaces on the relay of the workspace it runs in. An agent
+        // outside every Space reaches only the existing (legacy) relay setup.
+        let relay = |space: &str| -> Result<Value, String> {
+            Ok(cx.store.relay_route("route-space", &json!({"spaceId": space}))?["relayId"].clone())
+        };
+        let target = relay(id)?;
+        let own: Vec<Value> = rows
+            .iter()
+            .filter(|r| r["workspaceId"] == workspace_id)
+            .filter_map(|r| r["spaceId"].as_str())
+            .map(relay)
+            .collect::<Result<_, _>>()?;
+        let allowed = if own.is_empty() { target.is_null() } else { own.contains(&target) };
+        if !allowed {
+            return Err("That Space is on another relay than this agent's workspace. Nothing was sent.".into());
+        }
+        return Ok(id.to_owned());
+    }
+    // The only Space here serves an agent outside every Space only when it is on the legacy
+    // relay setup (S6b: never a profile's Space).
+    let legacy_only = |r: &&&Value| {
+        cx.store
+            .relay_route("route-space", &json!({"spaceId": r["spaceId"]}))
+            .is_ok_and(|ctx| ctx["relayId"].is_null())
+    };
     rows.iter()
         .find(|r| r["workspaceId"] == workspace_id)
-        .or_else(|| if rows.len() == 1 { rows.first() } else { None })
+        .or_else(|| if rows.len() == 1 { rows.first().filter(legacy_only) } else { None })
         .map(|r| text(&r["spaceId"]).to_owned())
         .filter(|id| plain_id(id))
         .ok_or_else(|| "This session's workspace is not set up for a Space. Pass --space SPACE_ID.".to_owned())

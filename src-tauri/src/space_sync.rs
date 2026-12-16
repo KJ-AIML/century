@@ -126,7 +126,8 @@ struct BindingSeen {
 struct Inner {
     activity: Activity,
     activity_at: Instant,
-    watch: Vec<String>,
+    /// Spaces the window shows: (ID, relay profile when the UI names one).
+    watch: Vec<Watch>,
     mode: Mode,
     probed_at: Option<Instant>,
     spaces: HashMap<String, SpaceSeen>,
@@ -175,6 +176,9 @@ impl Default for Engine {
     }
 }
 
+/// A watched Space: its ID and, for a Space discovered on a profile, that profile.
+pub(crate) type Watch = (String, Option<String>);
+
 /// One local Space in a sync partition: this device's ID and the relay's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Member {
@@ -192,7 +196,13 @@ pub(crate) struct Routes {
     spaces: Vec<(String, Member)>,
     online: HashMap<String, bool>,
     tasks: HashMap<String, String>,
-    bound_remote: HashSet<String>,
+    /// Legacy Spaces set up here (their IDs are the legacy relay's).
+    legacy_local: HashSet<String>,
+    /// Every ID ever bound to or discovered on a profile (local and relay IDs), kept after
+    /// leave and force-remove: never sent to the legacy relay.
+    profile_ids: HashSet<String>,
+    /// (profile, relay ID) -> this device's ID, for Spaces set up from a profile.
+    joined: HashMap<(String, String), String>,
 }
 
 impl Routes {
@@ -211,8 +221,16 @@ impl Routes {
                 routes.online.insert(id.to_owned(), p["state"] == "connected");
             }
         }
+        for id in raw["profileIds"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            routes.profile_ids.insert(id.to_owned());
+        }
         for row in raw["spaces"].as_array().into_iter().flatten() {
             let Some(local) = row["spaceId"].as_str() else { continue };
+            if row["relayId"].is_null() {
+                routes.legacy_local.insert(local.to_owned());
+            } else {
+                routes.profile_ids.insert(local.to_owned());
+            }
             match row["relayId"].as_str() {
                 None => routes.spaces.push((
                     LEGACY.to_owned(),
@@ -221,7 +239,8 @@ impl Routes {
                 Some(relay) => {
                     let remote = row["remoteSpaceId"].as_str().unwrap_or_default();
                     if !remote.is_empty() {
-                        routes.bound_remote.insert(remote.to_owned());
+                        routes.profile_ids.insert(remote.to_owned());
+                        routes.joined.insert((relay.to_owned(), remote.to_owned()), local.to_owned());
                     }
                     let complete = row["bound"].as_i64() == Some(1)
                         && !remote.is_empty()
@@ -257,25 +276,47 @@ impl Routes {
         self.online(self.relay_of_task(link["taskId"].as_str().unwrap_or_default()))
     }
 
-    /// The Spaces of each relay, split before any payload is built. Watched Spaces not set
-    /// up here go to the legacy relay as before, unless the ID is a relay's ID of a Space bound
-    /// to a profile (never sent to another relay).
-    pub(crate) fn partitions(&self, watch: &[String]) -> Vec<(String, Vec<Member>)> {
+    /// The Spaces of each relay, split before any payload is built.
+    ///
+    /// A watched Space with a profile goes to that profile only (under the key
+    /// `"{relay}:{id}"` in the sync state when not set up here), and only while the profile is
+    /// online. A watched Space without one goes to the legacy relay only when it is positively
+    /// legacy: a legacy Space set up here, or an ID no profile ever bound or discovered.
+    pub(crate) fn partitions(&self, watch: &[Watch]) -> Vec<(String, Vec<Member>)> {
         let mut parts: std::collections::BTreeMap<String, Vec<Member>> = Default::default();
         for (key, member) in &self.spaces {
             parts.entry(key.clone()).or_default().push(member.clone());
         }
-        for id in watch {
+        for (id, relay) in watch {
             let known = self.spaces.iter().any(|(_, m)| m.local == *id);
-            if known || self.bound_remote.contains(id) {
-                continue;
+            match relay {
+                Some(relay) => {
+                    let joined = self.joined.contains_key(&(relay.clone(), id.clone()));
+                    let own_local = self.spaces.iter().any(|(k, m)| k == relay && m.local == *id);
+                    if joined || own_local || !self.online.contains_key(relay) {
+                        continue;
+                    }
+                    parts.entry(relay.clone()).or_default().push(Member {
+                        local: format!("{relay}:{id}"),
+                        remote: id.clone(),
+                        joined: false,
+                    });
+                }
+                None => {
+                    let legacy = !known
+                        && (self.legacy_local.contains(id) || !self.profile_ids.contains(id));
+                    if !legacy {
+                        continue;
+                    }
+                    parts.entry(LEGACY.to_owned()).or_default().push(Member {
+                        local: id.clone(),
+                        remote: id.clone(),
+                        joined: false,
+                    });
+                }
             }
-            parts.entry(LEGACY.to_owned()).or_default().push(Member {
-                local: id.clone(),
-                remote: id.clone(),
-                joined: false,
-            });
         }
+        // A paused profile's partition stays (the caller skips it); a removed one never exists.
         parts.into_iter().collect()
     }
 }
@@ -326,13 +367,23 @@ impl Engine {
         inner.activity = next;
         inner.activity_at = now;
         if let Some(list) = p["watch"].as_array() {
+            // An ID, or {spaceId, relayId} for a Space discovered on a relay profile (S6b).
             let mut seen = HashSet::new();
             inner.watch = list
                 .iter()
-                .filter_map(Value::as_str)
-                .filter(|s| !s.is_empty() && s.len() <= 64 && seen.insert(s.to_string()))
+                .filter_map(|w| match w {
+                    Value::String(id) => Some((id.clone(), None)),
+                    Value::Object(_) => {
+                        let id = w["spaceId"].as_str()?.to_owned();
+                        let relay = crate::relay_route::requested_relay(w).ok()??;
+                        Some((id, Some(relay.to_owned())))
+                    }
+                    _ => None,
+                })
+                .filter(|(id, relay)| {
+                    !id.is_empty() && id.len() <= 64 && seen.insert((id.clone(), relay.clone()))
+                })
                 .take(16)
-                .map(str::to_owned)
                 .collect();
         }
         let kick = inner.kick;
@@ -940,7 +991,7 @@ mod tests {
         assert!(!engine.lock().kick);
         engine.set_activity(&json!({"state": "active", "watch": ["a", "a", "", "b"]}));
         assert!(engine.lock().kick, "coming back reads the relay at once");
-        assert_eq!(engine.lock().watch, vec!["a".to_owned(), "b".to_owned()]);
+        assert_eq!(engine.lock().watch, vec![("a".to_owned(), None), ("b".to_owned(), None)]);
         assert_eq!(engine.state()["activity"], "active");
         engine.lock().activity_at = Instant::now() - ACTIVE_FOR - Duration::from_secs(1);
         assert_eq!(engine.state()["activity"], "visible", "an old active report counts as visible");

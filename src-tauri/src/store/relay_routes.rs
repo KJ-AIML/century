@@ -21,9 +21,17 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
     if !has("remote_space_id")? {
         db.execute_batch("ALTER TABLE local_spaces ADD COLUMN remote_space_id TEXT;")?;
     }
+    // Every Space ID ever bound to or discovered on a profile (this device's and the relay's).
+    // Kept after leave and force-remove, so such an ID is never sent to the legacy relay.
     db.execute_batch(
         "CREATE UNIQUE INDEX IF NOT EXISTS local_spaces_relay_remote
-        ON local_spaces(relay_id, remote_space_id) WHERE relay_id IS NOT NULL;",
+        ON local_spaces(relay_id, remote_space_id) WHERE relay_id IS NOT NULL;
+        CREATE TABLE IF NOT EXISTS relay_known_ids(
+        id TEXT NOT NULL, relay_id TEXT NOT NULL, PRIMARY KEY(id, relay_id));
+        INSERT OR IGNORE INTO relay_known_ids(id, relay_id)
+        SELECT space_id, relay_id FROM local_spaces WHERE relay_id IS NOT NULL
+        UNION ALL SELECT remote_space_id, relay_id FROM local_spaces
+        WHERE relay_id IS NOT NULL AND remote_space_id IS NOT NULL;",
     )?;
     Ok(())
 }
@@ -231,7 +239,11 @@ fn partitions(db: &Connection) -> Result<Value> {
         "WHERE state!='removed' ORDER BY id",
         [],
     )?;
-    Ok(json!({"spaces": spaces, "tasks": tasks, "profiles": profiles}))
+    let known: Vec<String> = db
+        .prepare("SELECT DISTINCT id FROM relay_known_ids ORDER BY id")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(json!({"spaces": spaces, "tasks": tasks, "profiles": profiles, "profileIds": known}))
 }
 
 /// `space-bind-save` with `relayId`: the Space joins that profile for good.
@@ -272,11 +284,23 @@ pub(super) fn bind_space(
         "UPDATE local_spaces SET relay_id=?2, remote_space_id=?3 WHERE space_id=?1",
         params![space_id, relay, remote],
     )?;
+    remember(db, relay, &[space_id, remote])?;
     db.execute(
         "INSERT INTO relay_profile_refs(relay_id,kind,local_id,label) VALUES(?1,'space',?2,?3)
         ON CONFLICT(relay_id,kind,local_id) DO UPDATE SET label=excluded.label",
         params![relay, space_id, name],
     )?;
+    Ok(())
+}
+
+/// Records Space IDs as belonging to a profile, for good.
+fn remember(db: &Connection, relay: &str, ids: &[&str]) -> Result<()> {
+    for id in ids.iter().filter(|id| !id.is_empty()).take(500) {
+        db.execute(
+            "INSERT OR IGNORE INTO relay_known_ids(id, relay_id) VALUES(?1, ?2)",
+            params![id, relay],
+        )?;
+    }
     Ok(())
 }
 
@@ -333,6 +357,20 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
         },
         "route-check" => check(db, p),
         "route-partitions" => partitions(db),
+        // Discovery on a profile: these relay IDs are that profile's, never the legacy relay's.
+        "route-seen" => {
+            let relay = required(p, "relayId", 64)?;
+            profile(db, relay)?;
+            let ids: Vec<&str> = p["ids"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter(|id| id.len() <= 160)
+                .collect();
+            remember(db, relay, &ids)?;
+            Ok(json!(true))
+        }
         "route-bind-room" => {
             let task = required(p, "taskId", 160)?;
             let relay = required(p, "relayId", 64)?;
@@ -374,7 +412,7 @@ impl Store {
     pub(crate) fn relay_route(&self, op: &str, p: &Value) -> std::result::Result<Value, String> {
         let mut db = self.db.lock().map_err(|_| "Board unavailable.")?;
         let tx = db
-            .transaction_with_behavior(if op.starts_with("route-bind") || op == "route-unbind-room" {
+            .transaction_with_behavior(if matches!(op, "route-bind-room" | "route-unbind-room" | "route-seen") {
                 TransactionBehavior::Immediate
             } else {
                 TransactionBehavior::Deferred

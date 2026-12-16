@@ -90,6 +90,12 @@ impl Mock {
         relay.extra.extend(ids.iter().map(|s| s.to_string()));
     }
 
+    fn assert_isolated_or_empty(&self) {
+        if !self.log.lock().unwrap().is_empty() {
+            self.assert_isolated();
+        }
+    }
+
     /// Every recorded request to one relay lacks the markers of every other relay.
     fn assert_isolated(&self) {
         let relays = self.relays.lock().unwrap().clone();
@@ -372,6 +378,174 @@ fn two_mock_relays_with_identical_ids_never_see_each_others_markers() {
         let j = &joined[relay.mark];
         assert_eq!(state["spaces"][&j.space]["presence"], format!("p-{}", relay.mark));
     }
+
+    // Leave the Space on A: its member removal and last presence go to A only.
+    f.mock.clear();
+    let a = &joined["alphamark"];
+    crate::spaces::dispatch_space(&f.team, "desktop.spaceLeave", &json!({"spaceId": a.space})).unwrap();
+    assert_leave_went_to(&f, "https://relay-alpha.test", &a.agent);
+    f.mock.assert_isolated();
+}
+
+/// The Leave calls (member DELETE, presence `left`) reached `origin`, and only `origin`.
+fn assert_leave_went_to(f: &Fixture, origin: &str, agent: &str) {
+    let calls: Vec<Value> = f
+        .mock
+        .records(origin)
+        .into_iter()
+        .filter(|(op, _)| op == "relay-api")
+        .map(|(_, v)| v)
+        .collect();
+    assert!(calls.iter().any(|c| c["method"] == "DELETE"
+        && c["path"] == format!("/v1/spaces/{SPACE}/channels/general/members/{agent}")), "{calls:?}");
+    assert!(calls.iter().any(|c| c["path"] == format!("/v1/spaces/{SPACE}/presence") && c["body"]["left"] == true));
+    for other in ["https://legacy.test", "https://relay-alpha.test", "https://relay-bravo.test"] {
+        if other != origin {
+            assert!(f.mock.records(other).is_empty(), "Leave reached {other}");
+        }
+    }
+}
+
+#[test]
+fn leave_uses_the_spaces_own_relay_and_skips_a_paused_one() {
+    let f = fixture(vec![legacy(), alpha(), bravo()]);
+    let a = onboard(&f, &alpha()).unwrap();
+    let b = onboard(&f, &bravo()).unwrap();
+    f.mock.clear();
+    crate::spaces::dispatch_space(&f.team, "desktop.spaceLeave", &json!({"spaceId": a.space})).unwrap();
+    assert_leave_went_to(&f, "https://relay-alpha.test", &a.agent);
+    // A paused profile: the Space is still forgotten here, and no relay hears anything.
+    f.team
+        .store()
+        .test_execute("UPDATE relay_profiles SET state='disconnected' WHERE id=?1", &[BRAVO]);
+    f.mock.clear();
+    crate::spaces::dispatch_space(&f.team, "desktop.spaceLeave", &json!({"spaceId": b.space})).unwrap();
+    assert!(f.mock.log.lock().unwrap().is_empty(), "nothing is sent for a paused relay");
+    let local = f.team.store().team("space-local-get", &json!({"spaceId": b.space})).unwrap();
+    assert!(local["local"].is_null());
+}
+
+fn propose(f: &Fixture, j: &Joined, tag: Option<&str>) -> (String, Result<Value, String>) {
+    let mut spec = json!({"v": 1, "id": "prop-1", "kind": "setup", "proposal": {"summary": "s", "brief": "brief"}});
+    if let Some(tag) = tag {
+        spec["spaceId"] = json!(tag);
+    }
+    let post = f
+        .team
+        .store()
+        .apply("message.post", json!({"taskId": j.channel, "sessionId": j.agent,
+            "body": format!("Setup proposal\n{}{}", crate::prompts::REQUEST_TAG, spec)}))
+        .unwrap();
+    let id = post["id"].as_str().or(post["message"]["id"].as_str()).unwrap().to_owned();
+    f.mock.clear();
+    let out = crate::setup_propose::dispatch(
+        &f.team,
+        "desktop.spaceSetupApply",
+        &json!({"taskId": j.channel, "messageId": id}),
+    );
+    (id, out)
+}
+
+#[test]
+fn a_remote_setup_proposal_changes_only_its_cards_space() {
+    let f = fixture(vec![legacy(), alpha()]);
+    onboard(&f, &legacy()).unwrap();
+    let a = onboard(&f, &alpha()).unwrap();
+    // A peer's own local ID (unknown here) or another Space: rejected before any I/O.
+    for tag in ["0f000000-0000-4000-8000-0000000000ff", SPACE_LEGACY_OTHER] {
+        let (_, out) = propose(&f, &a, Some(tag));
+        assert!(out.unwrap_err().contains("another Space"), "{tag}");
+        assert!(f.mock.log.lock().unwrap().is_empty(), "{tag}");
+    }
+    // The relay's ID, this device's ID or no tag: the card's own Space on A, nowhere else.
+    for tag in [Some(SPACE), Some(a.space.as_str()), None] {
+        let (_, _out) = propose(&f, &a, tag);
+        assert!(!f.mock.records("https://relay-alpha.test").is_empty(), "{tag:?}");
+        assert!(f.mock.records("https://legacy.test").is_empty(), "{tag:?}");
+    }
+}
+const SPACE_LEGACY_OTHER: &str = "space-2";
+
+#[test]
+fn watched_ids_reach_the_legacy_relay_only_when_positively_legacy() {
+    let f = fixture(vec![legacy(), alpha()]);
+    // (a) A Space whose profile was force-removed: its local ID is never sent to legacy.
+    let locals = bind_many(&f, ALPHA, 1);
+    f.team
+        .store()
+        .test_execute("UPDATE relay_profiles SET state='removed' WHERE id=?1", &[ALPHA]);
+    f.team.sync_engine().set_activity(&json!({"watch": [locals[0], "fresh-legacy"]}));
+    crate::space_sync::test_turn(&f.team);
+    let legacy_ids: Vec<String> = f
+        .mock
+        .sync_calls("https://legacy.test")
+        .iter()
+        .flat_map(|s| s["body"]["spaces"].as_array().cloned().unwrap_or_default())
+        .map(|s| s["id"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(legacy_ids, vec!["fresh-legacy".to_owned()]);
+    assert!(f.mock.records("https://relay-alpha.test").is_empty());
+}
+
+#[test]
+fn a_space_discovered_on_a_profile_is_watched_only_on_that_profile() {
+    let f = fixture(vec![legacy(), alpha()]);
+    // (b) Discovery on A: "space-1" is A's ID now, never the legacy relay's.
+    crate::spaces::dispatch_space(&f.team, "desktop.spaceList", &json!({"relayId": ALPHA})).unwrap();
+    f.team.sync_engine().set_activity(&json!({"watch": [SPACE]}));
+    f.mock.clear();
+    crate::space_sync::test_turn(&f.team);
+    assert!(f.mock.sync_calls("https://legacy.test").is_empty());
+    assert!(f.mock.sync_calls("https://relay-alpha.test").is_empty());
+    // Watched with its relay: synced on A only, under "{relay}:{id}".
+    f.team
+        .sync_engine()
+        .set_activity(&json!({"watch": [{"spaceId": SPACE, "relayId": ALPHA}]}));
+    crate::space_sync::test_turn(&f.team);
+    let syncs = f.mock.sync_calls("https://relay-alpha.test");
+    assert_eq!(syncs.len(), 1);
+    assert_eq!(syncs[0]["body"]["spaces"][0]["id"], SPACE);
+    assert!(syncs[0]["body"]["spaces"][0].get("heartbeat").is_none());
+    assert!(f.mock.sync_calls("https://legacy.test").is_empty());
+    let state = f.team.sync_engine().state();
+    assert_eq!(state["spaces"][format!("{ALPHA}:{SPACE}")]["presence"], "p-alphamark");
+    // Paused: skipped.
+    f.team
+        .store()
+        .test_execute("UPDATE relay_profiles SET state='disconnected' WHERE id=?1", &[ALPHA]);
+    f.mock.clear();
+    crate::space_sync::test_turn(&f.team);
+    assert!(f.mock.sync_calls("https://relay-alpha.test").is_empty());
+    f.mock.assert_isolated_or_empty();
+}
+
+#[test]
+fn an_agent_cli_reaches_only_spaces_on_its_own_relay() {
+    let f = fixture(vec![legacy(), alpha(), bravo()]);
+    onboard(&f, &legacy()).unwrap();
+    let a = onboard(&f, &alpha()).unwrap();
+    let b = onboard(&f, &bravo()).unwrap();
+    let file = f.dir.path().join("x.md");
+    std::fs::write(&file, "x").unwrap();
+    f.mock.clear();
+    for target in [b.space.as_str(), SPACE] {
+        let err = crate::space_work::agent_command(
+            &f.db,
+            "share",
+            &[file.to_string_lossy().into_owned(), "--session".into(), a.agent.clone(), "--space".into(), target.into()],
+        )
+        .unwrap_err();
+        assert!(err.contains("another relay"), "{target}: {err}");
+    }
+    assert!(f.mock.log.lock().unwrap().is_empty());
+    crate::space_work::agent_command(
+        &f.db,
+        "share",
+        &[file.to_string_lossy().into_owned(), "--session".into(), a.agent.clone(), "--space".into(), a.space.clone()],
+    )
+    .unwrap();
+    assert!(!f.mock.records("https://relay-alpha.test").is_empty());
+    f.mock.assert_isolated();
 }
 
 #[test]

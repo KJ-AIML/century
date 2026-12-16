@@ -143,6 +143,14 @@ fn list_spaces(team: &Team, p: &Value) -> Result<Value, String> {
     let mut remote = team.relay_call(&ctx, "GET", "/v1/spaces", None)?;
     if let Some(relay) = relay {
         remote["relayId"] = json!(relay);
+        let ids: Vec<&str> = remote["spaces"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|s| s["id"].as_str())
+            .collect();
+        team.store()
+            .relay_route("route-seen", &json!({"relayId": relay, "ids": ids}))?;
         for space in remote["spaces"].as_array_mut().into_iter().flatten() {
             let Some(id) = space["id"].as_str().map(str::to_owned) else { continue };
             if let Ok(local) = team.space_context(&id, Some(relay)) {
@@ -175,6 +183,10 @@ fn space_detail(team: &Team, p: &Value) -> Result<Value, String> {
     if let Some(relay) = &ctx.relay_id {
         remote["relayId"] = json!(relay);
         remote["remoteSpaceId"] = json!(ctx.remote_space_id);
+        team.store().relay_route(
+            "route-seen",
+            &json!({"relayId": relay, "ids": [ctx.remote_space_id]}),
+        )?;
         let Some(local) = ctx.local_space_id.as_deref() else {
             // Not set up on this device: nothing local to merge.
             return Ok(remote);
