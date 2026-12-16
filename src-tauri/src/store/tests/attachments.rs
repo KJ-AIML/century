@@ -1,6 +1,38 @@
 use super::*;
 
 #[test]
+fn desktop_room_sync_does_not_advertise_excerpt_support() {
+    let (dir, store) = fresh();
+    let ws = workspace(&store, dir.path(), "Desktop");
+    let local = managed(&store, &ws, "Claude-A");
+    let card = store.apply("task.create",json!({"workspaceId":ws["id"],"title":"Group",
+        "participantIds":[local["id"]]})).unwrap();
+    store.test_execute("INSERT INTO team_host_config VALUES(1,'https://localhost','ca')", &[]);
+    let grant = store.team("team-invite",&json!({"taskId":card["id"]})).unwrap();
+    let mut request = json!({"op":"enroll","token":grant["token"],"localSessionId":new_id(),
+        "deviceId":new_id(),"platform":"linux","device":"Other","name":"Remote","provider":"Codex",
+        "posts":[],"after":0});
+    store.team("team-call",&request).unwrap();
+    request["op"] = json!("sync");
+    let page = store.team("team-call",&request).unwrap();
+    assert_eq!(page["quoteOf"],1);
+    assert!(page["anchorVersion"].is_null());
+}
+
+#[test]
+fn unstage_only_removes_unposted_excerpts() {
+    let (dir, store) = fresh();
+    let (card, _) = linked_card(&store, dir.path());
+    let p = json!({"taskId":card["id"],"id":FILE_A,"name":"lines.txt","mime":"text/plain","size":9,"excerpt":true,"excerptPost":new_id()});
+    store.team("attachment-save",&p).unwrap();
+    assert_eq!(store.team("attachment-unstage",&p).unwrap()["id"],FILE_A);
+    assert!(store.team("attachment-row",&p).is_err());
+    save(&store,&card,FILE_A,"text/plain","regular.txt");
+    assert!(store.team("attachment-unstage",&p).unwrap().is_null());
+    assert!(store.team("attachment-row",&p).is_ok());
+}
+
+#[test]
 fn outbox_keeps_excerpt_with_comment_across_batch_limit() {
     let (dir, store) = fresh();
     let (card, local) = linked_card(&store, dir.path());
@@ -10,9 +42,10 @@ fn outbox_keeps_excerpt_with_comment_across_batch_limit() {
     for _ in 0..5 {
         store.apply("message.post", json!({"taskId":task,"kind":"note","body":"Earlier"})).unwrap();
     }
-    store.team("attachment-save", &json!({"taskId":task,"id":FILE_A,"name":"lines.txt",
-        "mime":"text/plain","size":9,"roomId":"room-1","excerpt":true})).unwrap();
     let parent = new_id();
+    store.team("attachment-save", &json!({"taskId":task,"id":FILE_A,"name":"lines.txt",
+        "mime":"text/plain","size":9,"roomId":"room-1","excerpt":true,"excerptPost":parent})).unwrap();
+    store.test_execute("UPDATE staged_excerpts SET staged_at=staged_at-3600000", &[]);
     let saved = store.apply("message.post",json!({"taskId":task,"kind":"note","body":"Comment",
         "quoteOf":parent,"excerptId":FILE_A,"anchor":{"version":1,"kind":"code","path":"a.rs",
         "startLine":1,"endLine":1,"contentHash":"b".repeat(64)}})).unwrap();

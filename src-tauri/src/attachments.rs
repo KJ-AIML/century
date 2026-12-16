@@ -137,6 +137,9 @@ pub(crate) fn add(team: &Team, p: &Value) -> Result<Value, String> {
     let name = clean_name(&raw_name);
     let mime = detect(&bytes, &name, p["mime"].as_str());
     let excerpt = p["excerpt"] == true;
+    if excerpt && !p["excerptPost"].as_str().is_some_and(valid_id) {
+        return Err("Missing excerpt post ID.".into());
+    }
     if excerpt && (!p["path"].is_null() || !valid_excerpt(&mime,&bytes)) {
         return Err("Choose a PNG up to 512 KiB or up to 100 lines of plain text (128 KiB).".into());
     }
@@ -151,11 +154,7 @@ pub(crate) fn add(team: &Team, p: &Value) -> Result<Value, String> {
     let room = link.as_ref().map(|(room, _)| room.clone());
     // The same bytes on this card again: one file.
     let found = team.store().team("attachment-find", &json!({"taskId": task, "sha256": sha, "roomId": room}))?;
-    if !found.is_null() && !(excerpt && link.is_some()) {
-        if excerpt {
-            return team.store().team("attachment-save", &json!({"taskId":task,"id":found["id"],
-                "name":name,"mime":mime,"size":bytes.len(),"w":w,"h":h,"sha256":sha,"roomId":room,"excerpt":true}));
-        }
+    if !excerpt && !found.is_null() {
         let mut out = public(&found);
         out["name"] = json!(name);
         return Ok(out);
@@ -169,7 +168,7 @@ pub(crate) fn add(team: &Team, p: &Value) -> Result<Value, String> {
         let sent = team.file_bridge(
             "file-upload",
             task,
-            &json!({"invite": invite, "file": staging, "mime": mime, "name": name}),
+            &json!({"invite": invite, "file": staging, "mime": mime, "name": name, "excerptPost": if excerpt { p["excerptPost"].clone() } else { Value::Null }}),
         );
         let uploaded = match sent {
             Ok(v) => v,
@@ -178,7 +177,7 @@ pub(crate) fn add(team: &Team, p: &Value) -> Result<Value, String> {
                 return Err(err);
             }
         };
-        if excerpt && (uploaded["posted"] == true || uploaded["mime"] != mime) {
+        if excerpt && uploaded["mime"] != mime {
             let _ = std::fs::remove_file(&staging);
             return Err("A fresh, unposted excerpt is required.".into());
         }
@@ -202,8 +201,22 @@ pub(crate) fn add(team: &Team, p: &Value) -> Result<Value, String> {
     team.store().team(
         "attachment-save",
         &json!({"taskId": task, "id": id, "name": name, "mime": mime, "size": bytes.len(),
-            "w": w, "h": h, "sha256": sha, "roomId": room,"excerpt":excerpt}),
+            "w": w, "h": h, "sha256": sha, "roomId": room,"excerpt":excerpt,"excerptPost":p["excerptPost"]}),
     )
+}
+
+/// Only a dedicated, still-unposted excerpt can be removed by this operation.
+pub(crate) fn unstage(team: &Team, p: &Value) -> Result<Value, String> {
+    let row = team.store().team("attachment-unstage", p)?;
+    if let Some(id) = row["id"].as_str().filter(|s| valid_id(s)) {
+        let key = row["roomId"].as_str().or(row["taskId"].as_str()).ok_or("Missing card.")?;
+        let ext = cache_ext(row["mime"].as_str().unwrap_or(""), row["name"].as_str().unwrap_or(""));
+        let path = cache_dir(team, key)?.join(format!("{id}.{ext}"));
+        if let Err(err) = std::fs::remove_file(path) {
+            if err.kind() != std::io::ErrorKind::NotFound { return Err(err.to_string()); }
+        }
+    }
+    Ok(Value::Null)
 }
 
 /// The cached file of one attachment (downloaded from the room when missing).

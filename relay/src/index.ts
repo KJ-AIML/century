@@ -300,10 +300,15 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
           session_id TEXT,
           created_at INTEGER NOT NULL
         );
-        CREATE TABLE IF NOT EXISTS file_uploads (
-          file_id TEXT NOT NULL, session_id TEXT NOT NULL, staged_at INTEGER NOT NULL,
-          PRIMARY KEY (file_id,session_id)
+        CREATE TABLE IF NOT EXISTS excerpt_files (
+          id TEXT PRIMARY KEY, post_id TEXT NOT NULL UNIQUE, file_id TEXT NOT NULL,
+          session_id TEXT NOT NULL, staged_at INTEGER NOT NULL
         );
+        CREATE VIEW IF NOT EXISTS room_files AS
+          SELECT id, id AS source_id, name, mime, size, sha256 FROM files
+          UNION ALL
+          SELECT e.id, f.id, f.name, f.mime, f.size, f.sha256
+          FROM excerpt_files e JOIN files f ON f.id=e.file_id;
         CREATE TABLE IF NOT EXISTS file_chunks (
           file_id TEXT NOT NULL,
           idx INTEGER NOT NULL,
@@ -630,7 +635,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
 
   private fileRow(id: string): StoredFile | null {
     const row = this.ctx.storage.sql
-      .exec("SELECT id, name, mime, size FROM files WHERE id = ?", id)
+      .exec("SELECT id, name, mime, size FROM room_files WHERE id = ?", id)
       .toArray()[0];
     return row
       ? { id: String(row.id), name: String(row.name), mime: String(row.mime), size: Number(row.size) }
@@ -646,7 +651,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
   }
 
   /** POST /r/<room>/v1/files: stores one attachment (deduplicated by sha256 in this room). */
-  async uploadFile(tokenHash: string, rawMime: string, rawName: string, bytes: Uint8Array): Promise<FileRpcResult> {
+  async uploadFile(tokenHash: string, rawMime: string, rawName: string, bytes: Uint8Array, part: string | null = null): Promise<FileRpcResult> {
     try {
       await this.checkedDevice(tokenHash);
       const sessionId = this.fileGrant(tokenHash);
@@ -658,28 +663,34 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       const name = cleanFileName(rawName);
       const sha256 = await sha256HexBytes(bytes);
       return this.ctx.storage.transactionSync(() => {
-        const stage = (id: string) => {
-          const now = Date.now();
-          this.ctx.storage.sql.exec("DELETE FROM file_uploads WHERE staged_at<?", now - 30 * 60_000);
-          this.ctx.storage.sql.exec("INSERT OR REPLACE INTO file_uploads VALUES(?,?,?)", id, sessionId, now);
+        // One id per pending note, with shared storage for identical bytes.
+        // A device may sleep between upload and sync. The receipt belongs to
+        // that note and sender until committed, independent of elapsed time.
+        const stage = (file: string) => {
+          if (part === null) return file;
+          if (!UUID_RE.test(part)) throw new HttpError(400, "Invalid excerpt ID.");
+          const prior = this.ctx.storage.sql.exec(
+            "SELECT id,file_id,session_id FROM excerpt_files WHERE post_id=?", part).toArray()[0];
+          if (prior) {
+            if (prior.file_id !== file || prior.session_id !== sessionId) throw new HttpError(409, "Conflicting excerpt upload.");
+            return String(prior.id);
+          }
+          const id = crypto.randomUUID();
+          this.ctx.storage.sql.exec("INSERT INTO excerpt_files VALUES(?,?,?,?,?)", id, part, file, sessionId, Date.now());
+          return id;
         };
         const existing = this.ctx.storage.sql
           .exec("SELECT id, name, mime, size FROM files WHERE sha256 = ?", sha256)
           .toArray()[0];
         if (existing) {
-          const posted = this.ctx.storage.sql.exec(
-            "SELECT 1 FROM messages m, json_each(m.attachments) a WHERE json_extract(a.value,'$.id')=? LIMIT 1",
-            existing.id).toArray().length > 0;
-          if (!posted) stage(String(existing.id));
           return {
             status: 200,
             bodyJson: JSON.stringify({
-              id: String(existing.id),
+              id: stage(String(existing.id)),
               kind: kindOf(String(existing.mime)),
               name,
               mime: String(existing.mime),
               size: Number(existing.size),
-              ...(posted ? { posted: true } : {}),
               sha256,
             }),
           };
@@ -711,10 +722,9 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
           sessionId,
           Date.now(),
         );
-        stage(id);
         return {
           status: 200,
-          bodyJson: JSON.stringify({ id, kind: kindOf(mime), name, mime, size: bytes.byteLength, sha256 }),
+          bodyJson: JSON.stringify({ id: stage(id), kind: kindOf(mime), name, mime, size: bytes.byteLength, sha256 }),
         };
       });
     } catch (err) {
@@ -728,13 +738,13 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       await this.checkedDevice(tokenHash);
       this.fileGrant(tokenHash);
       const row = this.ctx.storage.sql
-        .exec("SELECT name, mime, size, chunks FROM files WHERE id = ?", id)
+        .exec("SELECT name, mime, size, source_id FROM room_files WHERE id = ?", id)
         .toArray()[0];
       if (!row) throw new HttpError(404, "File not found in this room.");
       const out = new Uint8Array(Number(row.size));
       let offset = 0;
       for (const chunk of this.ctx.storage.sql
-        .exec("SELECT data FROM file_chunks WHERE file_id = ? ORDER BY idx ASC", id)
+        .exec("SELECT data FROM file_chunks WHERE file_id = ? ORDER BY idx ASC", row.source_id)
         .toArray()) {
         const part = new Uint8Array(chunk.data as ArrayBuffer);
         out.set(part, offset);
@@ -1029,7 +1039,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       createdAt: Number(row.created_at),
       attachments: parseAttachments(row.attachments),
       attachmentHashes: row.attachments || row.anchor ? Object.fromEntries(this.ctx.storage.sql.exec(
-        "SELECT id,sha256 FROM files WHERE id IN (SELECT json_extract(value,'$.id') FROM json_each(?)) OR id=json_extract(?, '$.attachmentId')",
+        "SELECT id,sha256 FROM room_files WHERE id IN (SELECT json_extract(value,'$.id') FROM json_each(?)) OR id=json_extract(?, '$.attachmentId')",
         String(row.attachments || "[]"), String(row.anchor || "{}")).toArray().map(f => [String(f.id), String(f.sha256)])) : {},
     }));
 
@@ -1130,6 +1140,12 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
     const quoteOf = optStr(post, "quoteOf", 64);
     const anchor = anchorJson(post.anchor);
     const quotePart = post.quotePart === true;
+    for (const file of attachments) {
+      const receipt = this.ctx.storage.sql.exec("SELECT post_id FROM excerpt_files WHERE id=?", file.id).toArray()[0];
+      if (receipt && (!quotePart || receipt.post_id !== postId)) {
+        throw new HttpError(400, "A fresh, unposted excerpt is required.");
+      }
+    }
     if (quotePart && (kind !== "note" || body !== "" || replyTo || quoteOf || recipientId || authorSession || attachments.length !== 1)) {
       throw new HttpError(400, "Invalid excerpt note.");
     }
@@ -1179,8 +1195,8 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
     if (quotePart) {
       const file = attachments[0];
       const fresh = this.ctx.storage.sql.exec(
-        "SELECT 1 FROM file_uploads u JOIN members m ON m.id=u.session_id WHERE u.file_id=? AND m.device_id=? AND u.staged_at>=?",
-        file.id, callerDeviceId, now - 30 * 60_000).toArray().length;
+        "SELECT e.file_id FROM excerpt_files e JOIN members m ON m.id=e.session_id WHERE e.id=? AND m.device_id=? AND e.post_id=?",
+        file.id, callerDeviceId, postId).toArray()[0];
       if (!fresh ||
           this.ctx.storage.sql.exec("SELECT 1 FROM messages m, json_each(m.attachments) a WHERE json_extract(a.value,'$.id')=? LIMIT 1",file.id).toArray().length ||
           !["image/png","text/plain"].includes(file.mime) || file.size > (file.mime === "image/png" ? 512 : 128) * 1024) {
@@ -1188,7 +1204,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       }
       // Both caps fit within one file chunk. Check bytes rather than the supplied name.
       if (file.mime === "text/plain") {
-        const chunk = this.ctx.storage.sql.exec("SELECT data FROM file_chunks WHERE file_id=? AND idx=0",file.id).toArray()[0];
+        const chunk = this.ctx.storage.sql.exec("SELECT data FROM file_chunks WHERE file_id=? AND idx=0",fresh.file_id).toArray()[0];
         const text = new TextDecoder().decode(chunk.data as ArrayBuffer);
         if (text.includes("\0") || text.replace(/\r\n?/g,"\n").replace(/\n$/,"").split("\n").length > 100) {
           throw new HttpError(400,"Invalid text excerpt.");
@@ -1204,7 +1220,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
         const a = JSON.parse(anchor);
         if (a.attachmentId && (!parseAttachments(parent.attachments).some(f => f && typeof f === "object" &&
             "id" in f && f.id === a.attachmentId && (a.kind !== "image" || ("kind" in f && f.kind === "image"))) ||
-            !this.ctx.storage.sql.exec("SELECT 1 FROM files WHERE id=? AND sha256=?", a.attachmentId, a.contentHash).toArray().length)) {
+            !this.ctx.storage.sql.exec("SELECT 1 FROM room_files WHERE id=? AND sha256=?", a.attachmentId, a.contentHash).toArray().length)) {
           throw new HttpError(400, "Comment attachment unavailable.");
         }
       }
@@ -1761,7 +1777,7 @@ export default {
             return jsonResponse({ error: "This file type is not supported." }, 415);
           }
           const bytes = await readBytes(request, MAX_FILE_BYTES);
-          const res = await stub.uploadFile(tokenHash, mime, request.headers.get("x-file-name") || "", bytes);
+          const res = await stub.uploadFile(tokenHash, mime, request.headers.get("x-file-name") || "", bytes, request.headers.get("x-century-excerpt"));
           return rawJsonResponse(res.bodyJson, res.status);
         }
         if (fileId && request.method === "GET") {

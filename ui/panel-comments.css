@@ -4,6 +4,8 @@
 #sheet .pc-guide { margin:0; height:40px; color:var(--fg-muted); font:12px/40px var(--display); text-align:center; }
 #sheet .pc-mark { position:absolute; pointer-events:none; box-sizing:border-box; border:2px dashed var(--accent,#fb694b); background:rgba(252,103,73,.13); }
 #sheet .live-desk.conv :is(.fp-line,.rv-no) { cursor:pointer; }
+#sheet .live-desk.conv .pc-disabled :is(.fp-image img,.fp-line,.rv-no) { cursor:auto; touch-action:auto; }
+#sheet .live-desk.conv .pc-disabled .fp-image { height:100%; }
 #sheet .live-desk.conv .pc-selected { background:rgba(252,103,73,.14); }
 #sheet .pc-first { position:relative; }
 #sheet .pc-first::after { position:absolute; left:4px; top:0; width:16px; text-align:center; content:"+"; border-radius:4px; background:var(--accent,#fb694b); color:white; }

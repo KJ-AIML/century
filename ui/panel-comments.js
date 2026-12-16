@@ -20,15 +20,17 @@ export function region(box, a, b) {
 export async function anchorDigest(data, taskId) {
   const hash = await digest(data);
   if (data.attachmentId) return hash;
-  const name = "century-anchor-v1:" + taskId;
-  let secret = localStorage.getItem(name);
-  if (!secret) {
-    secret = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
-    localStorage.setItem(name, secret);
+  const name = "century-anchor-v2:" + taskId;
+  let stored = localStorage.getItem(name);
+  if (!stored) {
+    // Public key identifier (64 bits) and an independent local secret (256 bits).
+    stored = crypto.randomUUID().replaceAll("-","").slice(-16) + btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
+    localStorage.setItem(name, stored);
   }
+  const secret = stored.slice(16);
   const key = await crypto.subtle.importKey("raw", bytes(secret), {name:"HMAC", hash:"SHA-256"}, false, ["sign"]);
   const tag = await crypto.subtle.sign("HMAC", key, bytes(hash));
-  return Array.from(new Uint8Array(tag), n => n.toString(16).padStart(2,"0")).join("");
+  return stored.slice(0,16) + Array.from(new Uint8Array(tag), n => n.toString(16).padStart(2,"0")).join("").slice(0,48);
 }
 
 export function attachmentLabel(name) {
@@ -80,7 +82,13 @@ export function excerpt(data, { side, startLine, endLine }) {
   return selected.join("\n");
 }
 
+export function commentsAvailable(s) {
+  return !s.data?.desktopHosts?.some(h => h.taskId === s.taskId) &&
+    !s.data?.teamLinks?.some(l => l.taskId === s.taskId && l.anchorVersion !== 1);
+}
+
 function source(s) {
+  if (!commentsAvailable(s)) return;
   const tab = panelOf(s).tabs.find(t => t.key === activeSurface(s));
   if (!tab || !s.inspectorOpen) return;
   if (tab.tool === "review") {
@@ -198,10 +206,11 @@ export function installPanelComments({ state: s, invoke, paint, refresh }) {
       chip.querySelector("button").onclick = cancel;
       box.querySelector("textarea").before(chip);
       box.querySelector("footer").insertAdjacentHTML("beforebegin",'<p class="pc-failure" role="alert">' + icon("alert",14) +
-        tr("Couldn't post. Your comment and quote are kept.", "โพสต์ไม่ได้ เก็บความคิดเห็นและข้อความอ้างอิงไว้แล้ว") + '</p>');
+        (d.edit ? tr("Your first version was posted. Post this edit as a new comment?", "โพสต์ข้อความแรกแล้ว ต้องการโพสต์ฉบับแก้ไขเป็นความคิดเห็นใหม่ไหม") :
+         tr("Couldn't post. Your comment and quote are kept.", "โพสต์ไม่ได้ เก็บความคิดเห็นและข้อความอ้างอิงไว้แล้ว")) + '</p>');
       box.querySelector("footer small").remove();
       box.querySelector(".pc-cancel").remove();
-      box.querySelector(".pc-send").innerHTML = icon("refresh",14) + tr("Retry","ลองอีกครั้ง");
+      box.querySelector(".pc-send").innerHTML = d.edit ? tr("Post as new","โพสต์ใหม่") : icon("refresh",14) + tr("Retry","ลองอีกครั้ง");
       const copy = document.createElement("button");
       copy.type = "button"; copy.innerHTML = icon("copy",14) + tr("Copy text","คัดลอกข้อความ");
       copy.onclick = () => navigator.clipboard.writeText(d.body);
@@ -252,13 +261,20 @@ export function installPanelComments({ state: s, invoke, paint, refresh }) {
     const taskId = d.taskId;
     d.busy = true;
     box.querySelectorAll("button,textarea").forEach(b => b.disabled = true);
+    function committed(saved) {
+      if (!saved || !d.snapshot || saved.quoteOf !== d.snapshot || !saved.anchor) return false;
+      if (saved.body !== d.body.trim()) {
+        d.edit = d.error = true;
+        d.snapshot = d.file = null;
+        d.consented = false;
+      } else if (draft === d) cancel();
+      return true;
+    }
     async function alreadyPosted() {
       if (!d.snapshot) return false;
       try { await refresh(); } catch { return false; }
-      if (s.taskId !== taskId || s.threadFor !== taskId ||
-          !s.thread.some(m => m.quoteOf === d.snapshot && m.anchor)) return false;
-      if (draft === d) cancel();
-      return true;
+      return s.taskId === taskId && s.threadFor === taskId &&
+        committed(s.thread.find(m => m.quoteOf === d.snapshot && m.anchor));
     }
     try {
       if (d.error && await alreadyPosted()) return;
@@ -286,13 +302,14 @@ export function installPanelComments({ state: s, invoke, paint, refresh }) {
       } else {
         d.consented = true;
         d.snapshot ||= crypto.randomUUID();
+        d.edit = false;
       }
       d.preview = false;
-      d.file ||= await invoke("attachment.add",{taskId,...d.fileData,excerpt:!original});
+      d.file ||= await invoke("attachment.add",{taskId,...d.fileData,excerpt:!original,excerptPost:d.snapshot});
       if (!current(d) || draft !== d || activeRelay(s)?.revoked || (original && !parent(original))) throw Error("Unavailable");
-      await invoke("message.post",{ taskId, kind:"note", quoteOf:original || d.snapshot, anchor, body:d.body.trim(),
+      const saved = await invoke("message.post",{ taskId, kind:"note", quoteOf:original || d.snapshot, anchor, body:d.body.trim(),
         ...(original ? { attachments:[d.file.id] } : { excerptId:d.file.id }) });
-      if (draft === d) cancel();
+      if (!committed(saved) && draft === d) cancel();
       await refresh();
     } catch {
       if (d.snapshot && d.file) {
@@ -400,6 +417,10 @@ export function installPanelComments({ state: s, invoke, paint, refresh }) {
     if (activeRelay(s)?.revoked) return fallback(p,"access");
     if (p.reason) return fallback(p,p.reason);
     const a = p.anchor;
+    if (!a.attachmentId) {
+      const key = localStorage.getItem("century-anchor-v2:" + p.taskId);
+      if (!key || !a.contentHash.startsWith(key.slice(0,16))) return fallback(p,"excerpt");
+    }
     if (a.kind === "diff") {
       const st = reviewOf(s);
       if (!st.data && !st.picking && !root()?.querySelector(".rv-pick")) return;
@@ -436,7 +457,7 @@ export function installPanelComments({ state: s, invoke, paint, refresh }) {
   }
   document.addEventListener("pointerdown", e => {
     const img = e.target.closest("#sheet .fp-image > img");
-    if (!img?.naturalWidth || e.button !== 0 || draft?.busy) return;
+    if (!commentsAvailable(s) || !img?.naturalWidth || e.button !== 0 || draft?.busy) return;
     e.preventDefault();
     img.setPointerCapture(e.pointerId);
     drag = {img, id:e.pointerId, start:{ x:e.clientX, y:e.clientY }};
@@ -464,6 +485,7 @@ export function installPanelComments({ state: s, invoke, paint, refresh }) {
     if (el && root()?.contains(el)) line(el,e.shiftKey);
   },true);
   document.addEventListener("keydown", e => {
+    if (!commentsAvailable(s)) return;
     if (!root()?.contains(e.target)) return;
     if (e.key === "Escape" && draft) { e.preventDefault(); e.stopImmediatePropagation(); cancel(); return; }
     if (e.target.matches(lineSelector) && ["Enter"," "].includes(e.key)) {
@@ -487,18 +509,27 @@ export function installPanelComments({ state: s, invoke, paint, refresh }) {
       if (img?.naturalWidth) markImage(img,draft.range);
     }
   });
-  let observed;
+  let observed, wasEnabled;
   return () => {
     const host = root();
     if (!host) return;
     const surface = host.querySelector(".fp-body, .rv-diff");
-    if (surface !== observed) {
+    const enabled = commentsAvailable(s);
+    surface?.classList.toggle("pc-disabled",!enabled);
+    const guide = host.querySelector(".pc-guide");
+    if (guide) guide.hidden = !enabled;
+    if (surface !== observed || wasEnabled !== enabled) {
       observed = surface;
+      wasEnabled = enabled;
       resize.disconnect();
       const img = host.querySelector(".fp-image img");
-      if (img) resize.observe(img);
+      if (img) {
+        img.tabIndex = enabled ? 0 : -1;
+        resize.observe(img);
+      }
+      const available = !!source(s);
       for (const el of host.querySelectorAll(lineSelector)) {
-        if (source(s) && numberOf(el).n) el.tabIndex = 0;
+        if (numberOf(el).n) el.tabIndex = available ? 0 : -1;
       }
     }
     if (pending) void restore(pending);

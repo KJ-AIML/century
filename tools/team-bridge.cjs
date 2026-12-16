@@ -209,6 +209,7 @@ async function fileUpload(binding) {
       authorization: "Bearer " + token,
       "content-type": binding.mime,
       "x-file-name": encodeURIComponent(typeof binding.name === "string" ? binding.name : "file"),
+      ...(binding.excerptPost ? { "x-century-excerpt": binding.excerptPost } : {}),
     },
   });
 }

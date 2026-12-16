@@ -36,8 +36,11 @@ fn quoted_comments_keep_asks_open_and_follow_the_owner() {
     let marked = r.store.apply("message.post", anchored.clone()).unwrap();
     assert_eq!(marked["anchor"],loc);
     let file = new_id();
-    r.store.team("attachment-save", &json!({"taskId":r.task,"id":file,"name":"lines.txt","mime":"text/plain","size":10,"excerpt":true})).unwrap();
+    let excerpt_post = new_id();
+    r.store.team("attachment-save", &json!({"taskId":r.task,"id":file,"name":"lines.txt","mime":"text/plain","size":10,"excerpt":true,"excerptPost":excerpt_post})).unwrap();
     let mut private = json!({"taskId":r.task,"kind":"note","quoteOf":new_id(),"excerptId":file,"anchor":loc,"body":"A comment"});
+    assert!(r.store.apply("message.post",private.clone()).is_err(), "receipt belongs to a different parent");
+    private["quoteOf"] = json!(excerpt_post);
     let before = r.thread().len();
     private["anchor"]["path"] = json!("../bad");
     assert!(r.store.apply("message.post",private.clone()).is_err());

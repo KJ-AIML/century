@@ -687,7 +687,7 @@ fn call(db: &Connection, p: &Value) -> Result<Value> {
         "WHERE p.task_id=?1 AND s.id NOT IN (SELECT session_id FROM deleted_sessions) ORDER BY s.id",
         params![task,host_label,platform_name(),now()-45_000])?;
     Ok(
-        json!({"taskId":task,"liveAfter":live_after,"quoteOf":1,"anchorVersion":1,"more":messages.len()==12,"members":members,"messages":messages,"acked":acked}),
+        json!({"taskId":task,"liveAfter":live_after,"quoteOf":1,"more":messages.len()==12,"members":members,"messages":messages,"acked":acked}),
     )
 }
 

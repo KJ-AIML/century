@@ -86,7 +86,7 @@ fn route(team: &Arc<team::Team>, core: &Controller, op: &str, payload: Value) ->
         "desktop.teamRelayInvite" => return team.relay_invite(&payload),
         // Chat attachments (attachments.rs).
         "attachment.add" => return attachments::add(team, &payload),
-        "attachment.unstage" => return team.store().team("attachment-unstage",&payload),
+        "attachment.unstage" => return attachments::unstage(team, &payload),
         "attachment.get" => return attachments::get(team, &payload),
         "attachment.open" => return attachments::open_or_reveal(team, &payload, false, true),
         "attachment.reveal" => return attachments::open_or_reveal(team, &payload, true, true),

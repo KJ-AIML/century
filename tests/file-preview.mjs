@@ -20,7 +20,10 @@ globalThis.document = { addEventListener: (type, fn) => listeners.push([type, fn
 
 const FP = await import("../ui/file-preview.js");
 const RP = await import("../ui/right-panel.js");
-const { region, excerpt, digest, anchorDigest, attachmentLabel } = await import("../ui/panel-comments.js");
+const { region, excerpt, digest, anchorDigest, attachmentLabel, commentsAvailable } = await import("../ui/panel-comments.js");
+assert.equal(commentsAvailable({taskId:"t",data:{desktopHosts:[{taskId:"t"}]}}),false);
+assert.equal(commentsAvailable({taskId:"t",data:{teamLinks:[{taskId:"t",anchorVersion:0}]}}),false);
+assert.equal(commentsAvailable({taskId:"t",data:{teamLinks:[{taskId:"t",anchorVersion:1}]}}),true);
 {
   const box = { left:50, top:25, width:200, height:100 };
   assert.deepEqual(region(box,{x:150,y:100},{x:0,y:0}),{x:0,y:0,w:0.5,h:0.75});
@@ -239,23 +242,25 @@ const backend = `(() => { queueMicrotask(() => {
   core.invoke = (cmd, args) => {
     const op = String(args?.op || cmd), p = args?.payload || {};
     window.__ops.push(op);
-    if (op === "task.thread" && window.__posts.length > 1) return Promise.resolve(real(cmd,args)).then(rows => {
-      const saved = window.__posts[1], taskId = p.taskId;
+    if (op === "task.thread" && (window.__lost || window.__posts.length > 1)) return Promise.resolve(real(cmd,args)).then(rows => {
+      const saved = window.__posts[1] || window.__posts[0], taskId = p.taskId;
       const m = { taskId, author:"You", kind:"note", createdAt:Date.now() };
-      const code = { version:1,kind:"code",path:FILES[0].path,startLine:1,endLine:2,contentHash:"e".repeat(64) };
+      const code = { version:1,kind:"code",path:FILES[0].path,startLine:1,endLine:2,contentHash:saved.anchor.contentHash };
       return [...rows,
         {...m,id:saved.quoteOf,seq:901,body:"",attachments:[{id:"crop-id",name:"region.png",kind:"image",mime:"image/png",size:123,w:300,h:148}]},
         {...m,...saved,id:"posted",seq:902},
         {...m,id:"snippet",seq:903,body:"",attachments:[{id:"snippet-id",name:"lines.txt",kind:"file",mime:"text/plain",size:80}]},
         {...m,id:"stale",seq:904,body:"Please check",quoteOf:"snippet",anchor:code},
         {...m,id:"missing",seq:905,body:"Please check",quoteOf:"snippet",anchor:{...code,path:"other.js"}},
-        {...m,id:"gone",seq:906,body:"Please check",quoteOf:"snippet",anchor:{...code,kind:"diff",commit:"f".repeat(40),side:"old"}}];
+        {...m,id:"gone",seq:906,body:"Please check",quoteOf:"snippet",anchor:{...code,kind:"diff",commit:"f".repeat(40),side:"old"}},
+        {...m,id:"foreign",seq:907,body:"Remote",quoteOf:"snippet",anchor:{...code,contentHash:"a".repeat(64)}}];
     });
     if (op === "attachment.get" && p.id === "snippet-id") return Promise.resolve({text:"1  const a = 1;\\n2  const b = 2;"});
     if (op === "attachment.get" && p.id === "crop-id") return Promise.resolve({ dataUrl: PNG, w:960,h:600 });
     if (op === "attachment.unstage") return Promise.resolve();
     if (op === "attachment.add") {
       window.__staged = p.excerpt;
+      window.__part = p.excerptPost;
       return Promise.resolve({id:"crop-id"});
     }
     if (op === "message.post") {
@@ -396,10 +401,28 @@ try {
     assert.equal(await b.ev(() => !!document.querySelector(".pc-error .pc-cancel")),false);
     assert.ok(await b.ev(() => document.querySelector(".pc-failure[role=alert] .glyph") !== null));
     await b.shot("09d-retry-"+lang+".png");
-    await b.click(".pc-send");
+    if (lang === "en") {
+      await b.ev(() => {
+        window.__lost = true;
+        const input = document.querySelector(".pc-error textarea");
+        input.value = "An edit after the response was lost";
+        input.dispatchEvent(new Event("input",{bubbles:true}));
+      });
+      await b.click(".pc-send");
+      await b.until(() => document.querySelector(".pc-failure")?.textContent.includes("first version"),"show already posted warning");
+      assert.equal(await b.ev(() => document.querySelector(".pc-error textarea").value),"An edit after the response was lost");
+      assert.equal(await b.ev(() => window.__posts.length),1);
+      await b.click(".pc-send");
+      await b.until(() => document.querySelector(".pc-consent .pc-send"),"new comment needs consent");
+      await b.click(".pc-consent .pc-send");
+    } else await b.click(".pc-send");
     await b.until(() => window.__posts.length === 2, "retry");
     const posts = await b.ev(() => window.__posts);
-    assert.deepEqual(posts[0], posts[1]);
+    assert.equal(await b.ev(() => window.__part), posts[1].quoteOf);
+    if (lang === "en") {
+      assert.notEqual(posts[0].quoteOf,posts[1].quoteOf);
+      assert.equal(posts[1].body,"An edit after the response was lost");
+    } else assert.deepEqual(posts[0], posts[1]);
     assert.equal(posts[0].anchor.kind,"image");
     assert.equal(posts[0].replyTo,undefined);
     assert.equal(posts[0].excerptId,"crop-id");
@@ -423,6 +446,9 @@ try {
     await b.click('[data-act="jump-anchor"][data-id="gone"]');
     await b.until(() => document.querySelector(".pc-warning") && document.querySelector(".pc-excerpt pre"), "missing commit");
     await b.shot("09b2-gone-"+lang+".png");
+    await b.click('[data-act="jump-anchor"][data-id="foreign"]');
+    await b.until(() => document.querySelector(".file-view .pc-excerpt pre"),"incomparable private anchor");
+    assert.equal(await b.ev(() => !!document.querySelector(".pc-warning, .pc-unavailable")),false);
     await b.click('#sheet .panel-bar [data-id="details"]');
     await b.click('#sheet .work-panel .desk-tabs [data-id="evidence"]');
     await b.click('#sheet .ci-side [data-act="panel-attachment"][data-file="crop-id"]');
@@ -436,7 +462,7 @@ try {
     await b.until(() => window.__posts.length === 3, "quote existing image directly");
     const attached = await b.ev(() => window.__posts[2]);
     assert.equal(await b.ev(() => window.__staged),false);
-    assert.equal(attached.quoteOf,posts[0].quoteOf);
+    assert.equal(attached.quoteOf,posts[1].quoteOf);
     assert.equal(attached.anchor.attachmentId,"crop-id");
     assert.equal(attached.replyTo,undefined);
     assert.equal(attached.excerptId,undefined);

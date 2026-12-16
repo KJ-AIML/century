@@ -617,7 +617,8 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
         "inputs": query(db,projects::INPUTS,"WHERE answer_id IS NULL
             AND session_id NOT IN (SELECT session_id FROM deleted_sessions) ORDER BY created_at DESC,id",[])?,
         "participants": query(db,"SELECT task_id AS taskId,session_id AS sessionId FROM task_participants","ORDER BY task_id,session_id",[])?,
-        "teamLinks": query(db,"SELECT task_id AS taskId,session_id AS sessionId,last_error AS error FROM team_links","",[])?,
+        "teamLinks": query(db,"SELECT task_id AS taskId,session_id AS sessionId,last_error AS error,EXISTS(SELECT 1 FROM anchor_support a WHERE a.task_id=l.task_id AND a.session_id=l.session_id) AS anchorVersion FROM team_links l","",[])?,
+        "desktopHosts": query(db,"SELECT DISTINCT task_id AS taskId FROM room_grants","",[] )?,
         "teamRelay": room::relay_snapshot(db)?,
         "teamRelayRooms": query(db,"SELECT task_id AS taskId,room_id AS roomId,url FROM team_relay_rooms","",[])?,
         "localSpaces": room::spaces_snapshot(db)?,

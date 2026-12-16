@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { rm } from "node:fs/promises";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import { tmpdir } from "node:os";
@@ -1004,19 +1004,31 @@ async function main() {
     await assert.rejects(syncComment({ ...marked, id: randomUUID(), quoteOf: null }), /Invalid comment anchor/);
     // The relay accepts excerpt+comment only as one transaction. Pagination can
     // still separate them, so the empty note carries its own marker.
-    const uploadExcerpt = async (text, mime = "text/plain") => {
+    const uploadExcerpt = async (text, id = randomUUID(), mime = "text/plain") => {
       const res = await fileReq("POST","/v1/files",{base:channelRoomUrl,token:joinTok.token,
-        body:Buffer.from(text),headers:{"content-type":mime,"x-file-name":"lines.txt"}});
+        body:Buffer.from(text),headers:{"content-type":mime,"x-century-excerpt":id,"x-file-name":"lines.txt"}});
       assert.equal(res.status,200,res.raw.toString());
-      return res.json.id;
+      return {file:res.json.id,id};
     };
-    const pair = (file) => {
-      const part = { id:randomUUID(), body:"", kind:"note", quotePart:true, attachments:[{id:file}] };
+    const pair = ({file,id}) => {
+      const part = { id, body:"", kind:"note", quotePart:true, attachments:[{id:file}] };
       return [part,{...marked,id:randomUUID(),quoteOf:part.id}];
     };
-    const excerptFile = await uploadExcerpt("737  const x = 1;\n");
-    const together = pair(excerptFile);
-    assert.equal(await uploadExcerpt("737  const x = 1;\n"), excerptFile);
+    const content = "737  const x = 1;\n";
+    const staged = await uploadExcerpt(content);
+    const excerptFile = staged.file;
+    const together = pair(staged);
+    assert.deepEqual(await uploadExcerpt(content,staged.id), staged);
+    // Age only this test receipt in Wrangler's temporary local room database.
+    let aged = 0;
+    for (const f of readdirSync(persistDir,{recursive:true}).filter(f=>f.endsWith(".sqlite"))) {
+      const db = new DatabaseSync(join(persistDir,f));
+      try {
+        if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='excerpt_files'").get())
+          aged += db.prepare("UPDATE excerpt_files SET staged_at=staged_at-3600000 WHERE id=?").run(excerptFile).changes;
+      } finally { db.close(); }
+    }
+    assert.equal(aged,1);
     await assert.rejects(syncComment(together[0]),/Missing excerpt comment/);
     await assert.rejects(syncComment([together[0],{...together[1],anchor:{...anchor,path:"../bad"}}]),/Invalid comment anchor/);
     const receivedPair = await syncComment(together);
@@ -1025,10 +1037,18 @@ async function main() {
     assert.match(sentPart.attachmentHashes[excerptFile],/^[a-f0-9]{64}$/);
     assert.equal(receivedPair.messages.find(m=>m.id===together[1].id).seq,sentPart.seq+1);
     assert.deepEqual((await syncComment(together)).acked,together.map(m=>m.id));
-    await assert.rejects(syncComment(pair(excerptFile)),/fresh, unposted/);
-    const duplicate = await fileReq("POST","/v1/files",{base:channelRoomUrl,token:joinTok.token,
-      body:Buffer.from("737  const x = 1;\n"),headers:{"content-type":"text/plain","x-file-name":"lines.txt"}});
-    assert.equal(duplicate.json.posted,true);
+    await assert.rejects(syncComment(pair({file:excerptFile,id:randomUUID()})),/fresh, unposted/);
+    const repeatPath = join(work,"repeat-lines.txt");
+    writeFileSync(repeatPath,content);
+    const repeatId = randomUUID();
+    const repeated = await bridge.run({op:"file-upload",binding:{invite:channelInvite(joinTok.token),
+      file:repeatPath,mime:"text/plain",name:"lines.txt",excerptPost:repeatId}});
+    const duplicate = {id:repeatId,file:repeated.id};
+    assert.notEqual(duplicate.file,excerptFile);
+    const secondPair = pair(duplicate);
+    assert.deepEqual((await syncComment(secondPair)).acked,secondPair.map(m=>m.id));
+    const download = await fileReq("GET","/v1/files/"+duplicate.file,{base:channelRoomUrl,token:joinTok.token});
+    assert.equal(download.raw.toString(),content);
     await assert.rejects(syncComment(pair(await uploadExcerpt("x\n".repeat(101)))),/Invalid text excerpt/);
     await assert.rejects(syncComment(pair(await uploadExcerpt("x".repeat(131073)))),/fresh, unposted/);
     const msgPath = `${chPath(backendId)}/messages/${postId}`;

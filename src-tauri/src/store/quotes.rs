@@ -142,12 +142,12 @@ fn excerpt(db: &Connection, p: &Value) -> Result<Option<Value>> {
     }
     // Consume the one-shot receipt issued by attachment.add after checking actual bytes.
     let mime = if p["anchor"]["kind"] == "image" { "image/png" } else { "text/plain" };
-    if db.execute("DELETE FROM staged_excerpts WHERE task_id=?1 AND id=?2 AND staged_at>=?3
+    if db.execute("DELETE FROM staged_excerpts WHERE task_id=?1 AND id=?2 AND post_id=?3
         AND EXISTS (SELECT 1 FROM chat_attachments f WHERE f.task_id=?1 AND f.id=?2 AND f.mime=?4
             AND f.remote=0 AND f.size<=CASE WHEN f.mime='image/png' THEN 524288 ELSE 131072 END)
         AND NOT EXISTS (SELECT 1 FROM messages m,json_each(m.attachments) a
             WHERE m.task_id=?1 AND json_extract(a.value,'$.id')=?2)",
-        params![task,file,now()-1_800_000,mime])? != 1 {
+        params![task,file,id,mime])? != 1 {
         return Err("A fresh, unposted excerpt is required.".into());
     }
     save_message_with_id(db, &json!({"taskId":task,"quotePart":true,"kind":"note","body":"","attachments":[file]}), id)?;
@@ -160,7 +160,7 @@ pub(super) fn post(db: &Connection, p: &Value) -> Result<Value> {
     }
     let original = parent(db, p)?;
     let task = field(&original, "taskId");
-    if !p["anchor"].is_null() && db.prepare("SELECT 1 FROM team_links l WHERE task_id=?1 AND NOT EXISTS
+    if !p["anchor"].is_null() && db.prepare("SELECT 1 FROM room_grants WHERE task_id=?1 UNION ALL SELECT 1 FROM team_links l WHERE task_id=?1 AND NOT EXISTS
         (SELECT 1 FROM anchor_support s WHERE s.task_id=l.task_id AND s.session_id=l.session_id)")?.exists([task])? {
         return Err("This room has not confirmed support for anchored comments.".into());
     }
