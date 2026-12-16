@@ -378,6 +378,11 @@ try {
     await b.click(".pc-send");
     await b.click(".pc-consent .pc-send");
     await b.until(() => document.querySelector(".pc-error"), "retry keeps draft");
+    await b.until(() => document.querySelector(".pc-chip img")?.naturalWidth, "failed comment keeps the crop");
+    assert.deepEqual(await b.ev(() => { const img = document.querySelector(".pc-chip img"); return [img.offsetWidth,img.offsetHeight]; }),[54,27]);
+    assert.equal(await b.ev(() => document.querySelectorAll(".pc-error footer button .glyph").length),2);
+    assert.equal(await b.ev(() => !!document.querySelector(".pc-error .pc-cancel")),false);
+    assert.ok(await b.ev(() => document.querySelector(".pc-failure[role=alert] .glyph") !== null));
     await b.shot("09d-retry-"+lang+".png");
     await b.click(".pc-send");
     await b.until(() => window.__posts.length === 2, "retry");
@@ -391,6 +396,7 @@ try {
     await b.until(() => document.querySelector('[data-act="jump-anchor"][data-id="posted"]'), "quoted post");
     await b.click('[data-act="jump-anchor"][data-id="posted"]');
     await b.until(() => document.querySelector(".pc-mark") && !document.querySelector(".pc-box"), "jump back to the region");
+    await b.shot("jump-region-"+lang+".png");
     await b.click('[data-act="jump-anchor"][data-id="stale"]');
     await b.until(() => document.querySelector(".pc-warning button"), "stale file");
     assert.equal(await b.ev(() => !!document.querySelector(".pc-selected")),false);

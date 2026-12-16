@@ -168,19 +168,29 @@ export function installPanelComments({ state: s, invoke, paint, refresh }) {
     if (d.preview) preview(d,box,destination);
     else if (d.error) {
       box.classList.add("pc-error");
-      box.querySelector("footer").insertAdjacentHTML("beforebegin",'<p class="pc-failure" role="alert">' +
-        tr("Couldn't post. Your draft is saved.", "โพสต์ไม่ได้ เก็บร่างไว้แล้ว") + '</p>');
+      const chip = document.createElement("div");
+      chip.className = "pc-chip";
+      const label = image ? tr("crop ","ส่วนที่เลือก ") + d.dimensions :
+        tr("lines ","บรรทัด ") + r.startLine + "–" + r.endLine;
+      chip.innerHTML = (image && d.fileData ? '<img alt="" src="data:image/png;base64,' + d.fileData.dataBase64 + '">' : icon("chat",14)) +
+        '<span>' + esc(d.path.split("/").pop() + " · " + label) + '</span><button type="button" aria-label="' +
+        tr("Remove quote","นำข้อความอ้างอิงออก") + '">' + icon("x",12) + '</button>';
+      chip.querySelector("button").onclick = cancel;
+      box.querySelector("textarea").before(chip);
+      box.querySelector("footer").insertAdjacentHTML("beforebegin",'<p class="pc-failure" role="alert">' + icon("alert",14) +
+        tr("Couldn't post. Your comment and quote are kept.", "โพสต์ไม่ได้ เก็บความคิดเห็นและข้อความอ้างอิงไว้แล้ว") + '</p>');
       box.querySelector("footer small").remove();
-      box.querySelector(".pc-send").textContent = tr("Retry","ลองอีกครั้ง");
+      box.querySelector(".pc-cancel").remove();
+      box.querySelector(".pc-send").innerHTML = icon("refresh",14) + tr("Retry","ลองอีกครั้ง");
       const copy = document.createElement("button");
-      copy.type = "button"; copy.textContent = tr("Copy text","คัดลอกข้อความ");
+      copy.type = "button"; copy.innerHTML = icon("copy",14) + tr("Copy text","คัดลอกข้อความ");
       copy.onclick = () => navigator.clipboard.writeText(d.body);
       box.querySelector("footer").prepend(copy);
     }
     if (image) {
       mark.after(box);
       const y = mark.offsetTop + mark.offsetHeight;
-      box.style.top = Math.max(0,Math.min(y+(d.preview ? 12 : 8),box.parentNode.clientHeight-box.offsetHeight-8)) + "px";
+      box.style.top = Math.max(0,Math.min(y+(d.preview || d.error ? 12 : 8),box.parentNode.clientHeight-box.offsetHeight-8)) + "px";
     } else if (diff) last.after(box);
     else host.querySelector(".fp-body").append(box);
     if (d.preview) {
@@ -191,7 +201,7 @@ export function installPanelComments({ state: s, invoke, paint, refresh }) {
     input.value = d.body;
     input.oninput = () => { d.body = input.value; d.consented = false; };
     input.disabled = button.disabled = d.busy || false;
-    box.querySelector(".pc-cancel").onclick = cancel;
+    if (!d.error) box.querySelector(".pc-cancel").onclick = cancel;
     button.onclick = () => send(d,box);
     if (focus) {
       if (!image) box.scrollIntoView({block:"nearest"});
@@ -296,22 +306,32 @@ export function installPanelComments({ state: s, invoke, paint, refresh }) {
       const meta = header.querySelector(".fp-meta");
       if (meta) meta.textContent = tr("Current version", "เวอร์ชันปัจจุบัน");
       bar.innerHTML = icon("alert",14) + '<span>' + tr("This file changed after the comment. Showing the current version. The quoted lines may have moved.", "ไฟล์เปลี่ยนหลังจากแสดงความคิดเห็น กำลังแสดงเวอร์ชันปัจจุบัน ตำแหน่งเดิมอาจเปลี่ยนไป") +
-        '</span><button type="button">' + tr("Show quoted excerpt","แสดงส่วนที่อ้างอิง") + '</button>';
+        '</span><button type="button">' + icon("eye",14) + tr("Show quoted excerpt","แสดงส่วนที่อ้างอิง") + '</button>';
       bar.querySelector("button").onclick = () => { bar.remove(); fallback(p,"excerpt"); };
       header.after(bar);
       return;
     }
     const pane = document.createElement("div");
     pane.className = "pc-excerpt";
-    host.replaceChildren(...(header ? [header] : []));
+    const crumbs = document.createElement("div");
+    crumbs.className = "fp-bar";
+    crumbs.innerHTML = '<span class="fp-crumbs">' + p.anchor.path.split("/").map(part => '<span>' + esc(part) + '</span>').join(icon("right",11)) + '</span>';
+    host.replaceChildren(crumbs);
     if (reason === "gone") {
-      bar.textContent = tr("That commit is no longer on this device. Showing the quoted excerpt only.", "ไม่พบคอมมิตนี้ในอุปกรณ์ แสดงเฉพาะส่วนที่อ้างอิง");
+      bar.innerHTML = icon("alert",14) + tr("That commit is no longer on this device. Showing the quoted excerpt only.", "ไม่พบคอมมิตนี้ในอุปกรณ์ แสดงเฉพาะส่วนที่อ้างอิง");
       host.append(bar);
     }
-    if (reason === "access") pane.innerHTML = '<h3>' + icon("alert",16) +
-      tr("This file isn't available on this device","อุปกรณ์นี้ไม่สามารถเปิดไฟล์นี้ได้") + '</h3><p>' +
-      tr("Only the quoted excerpt was shared.", "แชร์เฉพาะส่วนที่อ้างอิง") + '</p>';
-    pane.innerHTML += '<h4>' + tr("Quoted excerpt","ส่วนที่อ้างอิง") + " · " + esc(p.anchor.path) + '</h4>';
+    if (reason === "access") pane.innerHTML = '<div class="pc-unavailable"><span class="fp-state-mark">' + icon("alert",18) +
+      '</span><h3>' + tr("You can't open this file here","เปิดไฟล์นี้บนอุปกรณ์นี้ไม่ได้") + '</h3><p>' +
+      tr("Only the quoted excerpt was shared. The original file isn't available on this device.", "แชร์เฉพาะส่วนที่อ้างอิง อุปกรณ์นี้ไม่มีสิทธิ์เข้าถึงไฟล์ต้นฉบับ") + '</p></div>';
+    const read = document.createElement("article");
+    read.className = "pc-read";
+    const a = p.anchor;
+    const label = a.kind === "diff" ? tr("commit ","คอมมิต ") + a.commit.slice(0,7) :
+      a.kind === "image" ? tr("crop","ส่วนที่เลือก") : tr("lines ","บรรทัด ") + a.startLine + "–" + a.endLine;
+    read.innerHTML = '<h4>' + icon("chat",12) + esc(tr("Quoted excerpt","ส่วนที่อ้างอิง") + " · " + a.path.split("/").pop() + " · " + label) +
+      '<small>' + tr("Read only","อ่านอย่างเดียว") + '</small></h4>';
+    pane.append(read);
     host.append(pane);
     const file = (p.anchor.attachmentId ? p.message : p.post)?.attachments?.[0];
     if (!file || activeRelay(s)?.revoked) return;
@@ -320,10 +340,22 @@ export function installPanelComments({ state: s, invoke, paint, refresh }) {
       if (p !== pending || !pane.isConnected || activeRelay(s)?.revoked) return;
       if (/^data:image\/png;base64,/.test(r.dataUrl)) {
         const img = document.createElement("img");
-        img.src = r.dataUrl; img.alt = p.anchor.path; pane.append(img);
+        img.src = r.dataUrl; img.alt = p.anchor.path; read.append(img);
       } else if (typeof r.text === "string") {
         const pre = document.createElement("pre");
-        pre.textContent = r.text; pane.append(pre);
+        for (const line of r.text.trimEnd().split("\n").slice(0,100)) {
+          const parts = /^(\d{1,8})  (.*)$/.exec(line);
+          const row = document.createElement("span");
+          if (parts) {
+            const number = Number(parts[1]);
+            const gutter = document.createElement("b");
+            gutter.textContent = parts[1];
+            row.append(gutter,parts[2]);
+            if (number >= a.startLine && number <= a.endLine) row.className = "pc-quoted";
+          } else row.textContent = line;
+          pre.append(row);
+        }
+        read.append(pre);
       }
     } catch { /* Never substitute current bytes for an unavailable excerpt. */ }
   }

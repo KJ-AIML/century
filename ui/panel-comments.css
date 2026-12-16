@@ -25,13 +25,33 @@
 #sheet .pc-box.pc-consent, #sheet .pc-box.pc-error { width:min(380px,calc(100% - 32px)); }
 #sheet .pc-box.pc-consent:not(.pc-image) { width:100%; }
 #sheet .pc-box p { margin:10px 0; color:var(--fg-muted); }
-#sheet .pc-box .pc-failure { color:var(--danger-fg); }
+#sheet .pc-box .pc-failure, #sheet .pc-chip {
+  display:flex; align-items:center; gap:8px; padding:6px 10px; border-radius:6px; margin:8px 0;
+  color:var(--danger-fg); background:var(--danger-bg); border:1px solid var(--danger-border); font:400 12px/18px var(--display);
+}
+#sheet .pc-chip { padding:6px; color:var(--fg-muted); background:var(--bg-surface); border-color:var(--border-subtle); }
+#sheet .pc-chip span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#sheet .live-desk.conv .pc-chip img { width:54px; height:27px; border-radius:3px; object-fit:contain; margin:0; }
+#sheet .pc-chip button { margin-left:auto; padding:0 3px; min-height:22px; }
+#sheet .pc-error button, #sheet .pc-warning button { display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+#sheet .pc-warning > .glyph { flex:none; color:var(--warn-fg); }
+#sheet .pc-box.pc-error textarea { resize:none; }
+#sheet .pc-unavailable { display:grid; justify-items:center; text-align:center; margin:56px auto 12px; max-width:340px; }
+#sheet .pc-unavailable h3 { margin:14px 0 10px; color:var(--fg-default); font:500 15px/20px var(--display); }
+#sheet .pc-unavailable p { margin:0; font:13px/20px var(--display); }
+#sheet .pc-read { border:1px solid var(--border-subtle); border-radius:8px; background:var(--bg-surface); overflow:hidden; }
+#sheet .pc-read h4 { display:flex; align-items:center; gap:7px; margin:0; padding:8px 12px; border-bottom:1px solid var(--border-subtle); font:400 12px/17px var(--display); }
+#sheet .pc-read h4 small { margin-left:auto; white-space:nowrap; }
+#sheet .pc-read pre { margin:0; padding:6px 0; background:none; }
+#sheet .pc-read pre span { display:block; width:max-content; min-width:100%; }
+#sheet .pc-read pre b { display:inline-block; text-align:right; width:64px; margin-right:24px; color:var(--fg-muted); font-weight:400; }
+#sheet .pc-read pre .pc-quoted { background:rgba(252,103,73,.14); }
 #sheet .pc-preview { padding:8px; white-space:pre-wrap; overflow-wrap:anywhere; }
 #sheet .live-desk.conv .pc-box .pc-preview img, #sheet .pc-excerpt img { display:block; width:auto; height:auto; max-width:100%; max-height:175px; margin:8px auto; border:1px solid var(--border-subtle); }
 #sheet .live-desk.conv .pc-box .pc-preview img { width:min(300px,100%); }
 #sheet .pc-preview pre, #sheet .pc-excerpt pre { overflow:auto; max-height:220px; font:12px/20px var(--mono); }
-#sheet .pc-warning { flex:none; padding:9px 12px; font:12px/18px var(--display); color:var(--fg-default); background:var(--warning-bg,#f4b43920); }
+#sheet .pc-warning { flex:none; padding:9px 12px; font:12px/18px var(--display); color:var(--fg-default); background:var(--warn-bg); border-bottom:1px solid var(--warn-border); }
 #sheet .pc-warning button { margin-left:auto; background:var(--bg-raised); border:1px solid var(--border-subtle); }
 #sheet .pc-excerpt { flex:1; overflow:auto; padding:16px; color:var(--fg-muted); font:12px/18px var(--display); }
-#sheet .pc-excerpt pre { background:rgba(252,103,73,.12); color:var(--fg-default); padding:8px; }
+#sheet .pc-read pre { color:var(--fg-default);  }
 #sheet .pc-private { flex:none; padding:2px 6px; font-size:11px; color:var(--fg-muted); background:var(--bg-raised); border-radius:4px; }
