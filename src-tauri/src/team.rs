@@ -72,30 +72,6 @@ impl Team {
         &self.db
     }
 
-    pub(crate) fn relay_api(
-        &self,
-        method: &str,
-        path: &str,
-        body: Option<&Value>,
-    ) -> Result<Value, String> {
-        let cfg = self.store.team("relay-config-get", &json!({}))?;
-        let relay_url = cfg["url"].as_str().unwrap_or("").trim();
-        let relay_secret = cfg["secret"].as_str().unwrap_or("").trim();
-        if relay_url.is_empty() || relay_secret.is_empty() {
-            return Err("Configure your Cloud Relay URL and access secret first.".into());
-        }
-        self.bridge(
-            "relay-api",
-            &json!({
-                "url": relay_url,
-                "secret": relay_secret,
-                "method": method,
-                "path": path,
-                "body": body,
-            }),
-        )
-    }
-
     pub(crate) fn invite(&self, p: &Value) -> Result<Value, String> {
         let Some(path) = rfd::FileDialog::new()
             .set_title("Save one session invitation")
@@ -120,7 +96,7 @@ impl Team {
             return Ok(json!(false));
         };
         let invite = read_invite(&path)?;
-        self.enroll_and_bind(p, &path, invite)?;
+        self.join_bound(p, &path, invite)?;
         Ok(json!(true))
     }
 
@@ -131,11 +107,40 @@ impl Team {
             .ok_or("Paste an invite code first.")?;
         let invite = decode_invite_code(raw)?;
         let path = self.persist_managed_invite(&invite)?;
-        if let Err(err) = self.enroll_and_bind(p, &path, invite) {
+        if let Err(err) = self.join_bound(p, &path, invite) {
             self.discard_invite(&path);
             return Err(err);
         }
         Ok(json!(true))
+    }
+
+    /// S6b: a join with an explicit `relayId` binds the card to that profile, and only when
+    /// the invitation points at that profile's origin (no secret is ever sent to an endpoint
+    /// taken from an invitation). Without one, the join works as before (legacy).
+    fn join_bound(&self, p: &Value, path: &Path, invite: Value) -> Result<(), String> {
+        let Some(relay) = crate::relay_route::requested_relay(p)? else {
+            return self.enroll_and_bind(p, path, invite);
+        };
+        let task_id = p["taskId"].as_str().filter(|s| !s.is_empty()).ok_or("Missing taskId.")?;
+        let ctx = self.profile_context(Some(relay))?;
+        if invite["url"].as_str().and_then(crate::relay_route::origin_of).as_deref()
+            != Some(ctx.origin.as_str())
+        {
+            return Err("This invitation is for another relay than the one chosen. Nothing was sent.".into());
+        }
+        self.ensure_online(&ctx)?;
+        let added = self.store.relay_route(
+            "route-bind-room",
+            &json!({"taskId": task_id, "relayId": relay}),
+        )?;
+        let joined = self.enroll_and_bind(p, path, invite);
+        if joined.is_err() && added["added"] == true {
+            let _ = self.store.relay_route(
+                "route-unbind-room",
+                &json!({"taskId": task_id, "relayId": relay}),
+            );
+        }
+        joined
     }
 
     pub(crate) fn relay_config(&self, p: &Value) -> Result<Value, String> {
@@ -206,6 +211,24 @@ impl Team {
                     .into(),
             );
         }
+        // S6b: the group's stored relay decides; an explicit relayId only chooses one for a
+        // group not hosted yet.
+        let bound = self.task_context(task_id)?;
+        let ctx = match crate::relay_route::requested_relay(p)? {
+            None => bound,
+            Some(relay) if bound.relay_id.as_deref() == Some(relay) => bound,
+            Some(_) if !bound.is_legacy() => {
+                return Err("This group belongs to another relay.".into())
+            }
+            Some(_) if room_state["room"].is_object() || !linked.is_empty() => {
+                return Err("This group already uses the existing relay setup.".into())
+            }
+            Some(relay) => self.profile_context(Some(relay))?,
+        };
+        let same_origin = |url: &str| {
+            ctx.is_legacy()
+                || crate::relay_route::origin_of(url).as_deref() == Some(ctx.origin.as_str())
+        };
 
         let (room_id, room_url, ca, mut tokens): (String, String, String, Vec<String>) =
             if let Some(existing) = room_state["room"].as_object() {
@@ -217,12 +240,19 @@ impl Team {
                     .get("adminToken")
                     .and_then(Value::as_str)
                     .ok_or("Missing Cloud Relay admin token.")?;
+                if !same_origin(url) {
+                    return Err("This group's room is on another relay than its binding. Nothing was sent.".into());
+                }
+                self.ensure_online(&ctx)?;
                 let count = (to_enroll.len() + 1).min(8);
                 let resp = self.bridge(
                     "relay-invite",
                     &json!({"url": url, "adminToken": admin_token, "count": count}),
                 )?;
                 let minted = extract_tokens(&resp)?;
+                if !same_origin(resp["url"].as_str().unwrap_or(url)) {
+                    return Err("The relay answered with a room on another server.".into());
+                }
                 (
                     resp["roomId"]
                         .as_str()
@@ -244,14 +274,7 @@ impl Team {
                             .into(),
                     );
                 }
-                let cfg = self.store.team("relay-config-get", &json!({}))?;
-                let relay_url = cfg["url"].as_str().unwrap_or("").trim();
-                let relay_secret = cfg["secret"].as_str().unwrap_or("").trim();
-                if relay_url.is_empty() || relay_secret.is_empty() {
-                    return Err(
-                        "Configure your Cloud Relay URL and access secret first.".into(),
-                    );
-                }
+                let (relay_url, relay_secret) = self.credentials(&ctx)?;
                 let invite_count = (to_enroll.len() + 1).min(16);
                 let resp = self.bridge(
                     "relay-create",
@@ -279,6 +302,15 @@ impl Team {
                     .to_owned();
                 let ca = resp["ca"].as_str().unwrap_or("system").to_owned();
                 let minted = extract_tokens(&resp)?;
+                if !same_origin(&room_url) {
+                    return Err("The relay answered with a room on another server.".into());
+                }
+                if let Some(relay) = &ctx.relay_id {
+                    self.store.relay_route(
+                        "route-bind-room",
+                        &json!({"taskId": task_id, "relayId": relay}),
+                    )?;
+                }
                 self.store.team(
                     "relay-room-save",
                     &json!({
@@ -353,6 +385,8 @@ impl Team {
         ) else {
             return Ok(());
         };
+        // S6b: a revocation goes to the room's own relay only, and waits while it is paused.
+        self.check_room(task_id, &json!({"url": url}))?;
         self.bridge(
             "relay-revoke",
             &json!({"url": url, "adminToken": admin_token, "sessionId": session_id}),
@@ -376,6 +410,10 @@ impl Team {
             "team-check-invite",
             &json!({"taskId":p["taskId"],
             "hostTask":identity["invite"]["taskId"],"invite":identity["invite"]}),
+        )?;
+        self.check_room(
+            p["taskId"].as_str().ok_or("Missing taskId.")?,
+            &identity["invite"],
         )?;
         let enrolled = self.bridge("enroll", &identity)?;
         let mut link = p.clone();
@@ -434,14 +472,19 @@ impl Team {
         }
         binding["invite"] = read_invite(Path::new(path))?;
         self.store.team("team-check-invite", &binding)?;
+        self.check_room(
+            link["taskId"].as_str().ok_or("Missing taskId.")?,
+            &binding["invite"],
+        )?;
         self.bridge("sync", &binding)
     }
 
     /// Chat attachments: `file-upload` / `file-get` against a room (attachments.rs).
-    pub(crate) fn file_bridge(&self, op: &str, binding: &Value) -> Result<Value, String> {
+    pub(crate) fn file_bridge(&self, op: &str, task: &str, binding: &Value) -> Result<Value, String> {
         if !matches!(op, "file-upload" | "file-get") {
             return Err("Unknown file operation.".into());
         }
+        self.check_room(task, &binding["invite"])?;
         self.bridge(op, binding)
     }
 
@@ -451,6 +494,10 @@ impl Team {
     }
 
     fn bridge(&self, op: &str, binding: &Value) -> Result<Value, String> {
+        #[cfg(test)]
+        if let Some(mock) = crate::relay_route::mock::find(&self.db) {
+            return mock.bridge(op, binding);
+        }
         const SCRIPT:&str=concat!(include_str!("../../tools/team-bridge.cjs"),
             "\nrunStdin().catch(e=>{console.error(e.message);process.exitCode=e.status===403?3:e.status===410?4:1});");
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;

@@ -33,7 +33,7 @@ pub(crate) const STAGES: [&str; 4] = ["open", "in_progress", "review", "done"];
 const CLI_STAGES: &str = "open, in_progress, review or done";
 
 pub(crate) fn dispatch(team: &Team, op: &str, p: &Value) -> Result<Value, String> {
-    let relay = |method: &str, path: &str, body: Option<&Value>| team.relay_api(method, path, body);
+    let relay = |method: &str, path: &str, body: Option<&Value>| team.space_api(method, path, body);
     let cx = Ctx { store: team.store(), relay: &relay };
     match op {
         "desktop.spaceIssueStart" => start_work(&cx, p),
@@ -49,7 +49,7 @@ pub(crate) fn dispatch(team: &Team, op: &str, p: &Value) -> Result<Value, String
 pub fn agent_command(db: &Path, op: &str, args: &[String]) -> Result<Value, String> {
     let store = Store::open(db)?;
     let team = Team::detached(store, db.to_path_buf());
-    let relay = |method: &str, path: &str, body: Option<&Value>| team.relay_api(method, path, body);
+    let relay = |method: &str, path: &str, body: Option<&Value>| team.space_api(method, path, body);
     let cx = Ctx { store: team.store(), relay: &relay };
     agent_op(&cx, op, args, std::env::var("CENTURY_SESSION_ID").ok().as_deref())
 }

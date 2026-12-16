@@ -6,6 +6,7 @@ pub mod context_care;
 mod controller;
 mod native_console;
 mod notify;
+mod relay_route;
 pub mod space_channels;
 mod space_admin;
 mod space_channel_admin;

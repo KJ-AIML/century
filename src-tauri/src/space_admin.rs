@@ -26,7 +26,7 @@ const SPACE_NOT_FOUND: &str = "Space not found.";
 const FIELDS: [&str; 4] = ["name", "icon", "color", "description"];
 
 pub(crate) fn dispatch(team: &Team, op: &str, p: &Value) -> Result<Value, String> {
-    let relay = |method: &str, path: &str, body: Option<&Value>| team.relay_api(method, path, body);
+    let relay = |method: &str, path: &str, body: Option<&Value>| team.space_api(method, path, body);
     let cx = Ctx { store: team.store(), relay: &relay };
     match op {
         "desktop.spaceUpdate" => update(&cx, p),

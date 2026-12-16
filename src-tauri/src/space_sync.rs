@@ -11,6 +11,14 @@
 //!
 //! A relay without the sync route (deployed before W3) is detected from `/health` and served
 //! by the old loops at gentler rates (legacy mode), rechecked every 30 minutes.
+//!
+//! S6b: the Spaces are split by relay profile *before* any payload is built
+//! ([`Routes::partitions`]). Each profile gets its own sync calls (at most [`CHUNK`] Spaces per
+//! request) with only its own Spaces, to its own origin with its own secret, and applies only
+//! the Space IDs it asked about, and only while the profile is on the same generation. A
+//! paused profile is skipped (its local work stays queued); the others carry on. Spaces with
+//! no profile form the legacy partition, served by the legacy relay config as before.
+use crate::relay_route::{RelayContext, LEGACY};
 use crate::team::Team;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -52,6 +60,8 @@ const REPROBE_EVERY: Duration = Duration::from_secs(30 * 60);
 const LEGACY_HEARTBEAT: Duration = Duration::from_secs(28);
 /// Most pages read from one room in one go (12 messages a page).
 const PAGE_BURST: usize = 50;
+/// Most Spaces in one sync request.
+pub(crate) const CHUNK: usize = 32;
 
 /// The sync call period. Hidden stays under the hub's 90 s online window even with jitter.
 pub(crate) fn changes_every(activity: Activity, hot: bool) -> Duration {
@@ -97,6 +107,12 @@ struct SpaceSeen {
     version: u64,
 }
 
+#[derive(Default, Clone, Copy)]
+struct RelaySeen {
+    unreachable: bool,
+    paused: bool,
+}
+
 #[derive(Default)]
 struct BindingSeen {
     /// The room [seq, rev] this binding last read up to.
@@ -114,7 +130,10 @@ struct Inner {
     mode: Mode,
     probed_at: Option<Instant>,
     spaces: HashMap<String, SpaceSeen>,
-    rooms: HashMap<String, (i64, i64)>,
+    /// Room [seq, rev] by (partition key, room ID): two relays may use the same room IDs.
+    rooms: HashMap<(String, String), (i64, i64)>,
+    /// Per relay profile: unreachable / paused (S6b). The legacy relay uses `unreachable`.
+    relays: HashMap<String, RelaySeen>,
     bindings: HashMap<(String, String), BindingSeen>,
     running: HashSet<(String, String)>,
     hot_until: Option<Instant>,
@@ -142,6 +161,7 @@ impl Default for Engine {
                 probed_at: None,
                 spaces: HashMap::new(),
                 rooms: HashMap::new(),
+                relays: HashMap::new(),
                 bindings: HashMap::new(),
                 running: HashSet::new(),
                 hot_until: None,
@@ -152,6 +172,111 @@ impl Default for Engine {
             }),
             wake: Condvar::new(),
         }
+    }
+}
+
+/// One local Space in a sync partition: this device's ID and the relay's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Member {
+    pub local: String,
+    pub remote: String,
+    /// Set up on this device (sends its heartbeat), not only watched.
+    pub joined: bool,
+}
+
+/// Which relay each local Space and card belongs to, read once per loop turn from trusted
+/// local storage. Bound Spaces whose profile is gone or whose binding is incomplete belong to
+/// no partition at all: they stay offline, never fall back to the legacy relay.
+#[derive(Default, Debug)]
+pub(crate) struct Routes {
+    spaces: Vec<(String, Member)>,
+    online: HashMap<String, bool>,
+    tasks: HashMap<String, String>,
+    bound_remote: HashSet<String>,
+}
+
+impl Routes {
+    pub(crate) fn read(team: &Team) -> Self {
+        let raw = team
+            .store()
+            .relay_route("route-partitions", &json!({}))
+            .unwrap_or(Value::Null);
+        Self::from_value(&raw)
+    }
+
+    pub(crate) fn from_value(raw: &Value) -> Self {
+        let mut routes = Self::default();
+        for p in raw["profiles"].as_array().into_iter().flatten() {
+            if let Some(id) = p["relayId"].as_str() {
+                routes.online.insert(id.to_owned(), p["state"] == "connected");
+            }
+        }
+        for row in raw["spaces"].as_array().into_iter().flatten() {
+            let Some(local) = row["spaceId"].as_str() else { continue };
+            match row["relayId"].as_str() {
+                None => routes.spaces.push((
+                    LEGACY.to_owned(),
+                    Member { local: local.to_owned(), remote: local.to_owned(), joined: true },
+                )),
+                Some(relay) => {
+                    let remote = row["remoteSpaceId"].as_str().unwrap_or_default();
+                    if !remote.is_empty() {
+                        routes.bound_remote.insert(remote.to_owned());
+                    }
+                    let complete = row["bound"].as_i64() == Some(1)
+                        && !remote.is_empty()
+                        && routes.online.contains_key(relay);
+                    if complete {
+                        routes.spaces.push((
+                            relay.to_owned(),
+                            Member { local: local.to_owned(), remote: remote.to_owned(), joined: true },
+                        ));
+                    }
+                }
+            }
+        }
+        for row in raw["tasks"].as_array().into_iter().flatten() {
+            if let (Some(task), Some(relay)) = (row["taskId"].as_str(), row["relayId"].as_str()) {
+                routes.tasks.insert(task.to_owned(), relay.to_owned());
+            }
+        }
+        routes
+    }
+
+    /// The partition key of a card's room ([`LEGACY`] when the card has no profile).
+    pub(crate) fn relay_of_task(&self, task: &str) -> &str {
+        self.tasks.get(task).map_or(LEGACY, String::as_str)
+    }
+
+    pub(crate) fn online(&self, relay: &str) -> bool {
+        relay == LEGACY || self.online.get(relay).copied().unwrap_or(false)
+    }
+
+    /// Whether a room binding may be read or written now: legacy, or its profile online.
+    pub(crate) fn allowed(&self, link: &Value) -> bool {
+        self.online(self.relay_of_task(link["taskId"].as_str().unwrap_or_default()))
+    }
+
+    /// The Spaces of each relay, split before any payload is built. Watched Spaces not set
+    /// up here go to the legacy relay as before, unless the ID is a relay's ID of a Space bound
+    /// to a profile (never sent to another relay).
+    pub(crate) fn partitions(&self, watch: &[String]) -> Vec<(String, Vec<Member>)> {
+        let mut parts: std::collections::BTreeMap<String, Vec<Member>> = Default::default();
+        for (key, member) in &self.spaces {
+            parts.entry(key.clone()).or_default().push(member.clone());
+        }
+        for id in watch {
+            let known = self.spaces.iter().any(|(_, m)| m.local == *id);
+            if known || self.bound_remote.contains(id) {
+                continue;
+            }
+            parts.entry(LEGACY.to_owned()).or_default().push(Member {
+                local: id.clone(),
+                remote: id.clone(),
+                joined: false,
+            });
+        }
+        parts.into_iter().collect()
     }
 }
 
@@ -256,12 +381,18 @@ impl Engine {
             Mode::Changes => changes_every(activity, hot),
             _ => room_every(activity, hot),
         };
+        let relays: serde_json::Map<String, Value> = inner
+            .relays
+            .iter()
+            .map(|(id, r)| (id.clone(), json!({"unreachable": r.unreachable, "paused": r.paused})))
+            .collect();
         json!({
             "mode": match inner.mode { Mode::Changes => "changes", Mode::Legacy => "legacy", Mode::Unknown => "unknown" },
             "activity": match activity { Activity::Active => "active", Activity::Visible => "visible", Activity::Hidden => "hidden" },
             "hot": hot,
             "everyMs": every.as_millis() as u64,
             "unreachable": inner.unreachable,
+            "relays": relays,
             "spaces": spaces,
             "requests": inner.requests,
             "uptimeMs": now.duration_since(inner.started).as_millis() as u64,
@@ -285,8 +416,10 @@ pub(crate) fn run(team: Arc<Team>) {
     let mut next_heartbeat = Instant::now();
     while !team.is_stopping() {
         let now = Instant::now();
-        let bindings = match team.store().team("team-bindings", &json!({})) {
-            Ok(Value::Array(rows)) => rows,
+        let routes = Routes::read(&team);
+        // A paused relay's rooms are neither read nor written: their posts stay queued.
+        let bindings: Vec<Value> = match team.store().team("team-bindings", &json!({})) {
+            Ok(Value::Array(rows)) => rows.into_iter().filter(|l| routes.allowed(l)).collect(),
             _ => Vec::new(),
         };
         if now >= next_outbox {
@@ -295,7 +428,7 @@ pub(crate) fn run(team: Arc<Team>) {
         }
         let kicked = std::mem::take(&mut engine.lock().kick);
         if now >= next_tick || kicked {
-            tick(&team, &bindings, &mut next_heartbeat);
+            tick(&team, &bindings, &routes, &mut next_heartbeat);
             let inner = engine.lock();
             let activity = inner.effective_activity(now);
             let every = match inner.mode {
@@ -305,7 +438,7 @@ pub(crate) fn run(team: Arc<Team>) {
             drop(inner);
             next_tick = Instant::now() + jitter(every, seed());
         }
-        uncovered_rooms(&team, &bindings);
+        uncovered_rooms(&team, &bindings, &routes);
         let until = next_tick.min(next_outbox).saturating_duration_since(Instant::now());
         engine.wait(until.min(Duration::from_secs(1)));
     }
@@ -360,8 +493,28 @@ fn relay_configured(team: &Team) -> bool {
         })
 }
 
-fn tick(team: &Arc<Team>, bindings: &[Value], next_heartbeat: &mut Instant) {
+pub(crate) fn tick(team: &Arc<Team>, bindings: &[Value], routes: &Routes, next_heartbeat: &mut Instant) {
     let engine = team.sync_engine();
+    let watch = engine.lock().watch.clone();
+    let parts = routes.partitions(&watch);
+    // Each relay profile on its own: one paused or failing profile never holds the others.
+    for (key, members) in parts.iter().filter(|(key, _)| key != LEGACY) {
+        let online = routes.online(key);
+        engine.lock().relays.entry(key.clone()).or_default().paused = !online;
+        if !online {
+            continue;
+        }
+        let Ok(ctx) = team.profile_context(Some(key)) else { continue };
+        let result = changes(team, &ctx, members, bindings, routes);
+        if let Some(seen) = engine.lock().relays.get_mut(key) {
+            seen.unreachable = result.is_err();
+        }
+    }
+    let empty = Vec::new();
+    let legacy = parts
+        .iter()
+        .find(|(key, _)| key == LEGACY)
+        .map_or(&empty, |(_, members)| members);
     if !relay_configured(team) {
         engine.lock().mode = Mode::Unknown;
         return;
@@ -376,7 +529,11 @@ fn tick(team: &Arc<Team>, bindings: &[Value], next_heartbeat: &mut Instant) {
     let mode = if probe { probe_relay(team) } else { mode };
     match mode {
         Mode::Changes => {
-            if let Err(error) = changes(team, bindings) {
+            let ctx = match team.profile_context(None) {
+                Ok(ctx) => ctx,
+                Err(_) => return,
+            };
+            if let Err(error) = changes(team, &ctx, legacy, bindings, routes) {
                 // A relay rolled back to a version without the route: legacy until re-probed.
                 if error.contains("Invalid space ID") || error.contains("Not found") {
                     let mut inner = engine.lock();
@@ -388,7 +545,12 @@ fn tick(team: &Arc<Team>, bindings: &[Value], next_heartbeat: &mut Instant) {
         Mode::Legacy | Mode::Unknown => {
             if Instant::now() >= *next_heartbeat {
                 *next_heartbeat = Instant::now() + LEGACY_HEARTBEAT;
-                let sent = crate::spaces::heartbeat_all(team);
+                let ids: Vec<String> = legacy
+                    .iter()
+                    .filter(|m| m.joined)
+                    .map(|m| m.local.clone())
+                    .collect();
+                let sent = crate::spaces::heartbeat_all(team, &ids);
                 let mut inner = engine.lock();
                 for _ in 0..sent {
                     inner.count("presence");
@@ -429,62 +591,119 @@ fn probe_relay(team: &Team) -> Mode {
     inner.mode
 }
 
-/// One sync call; then the rooms whose seq or rev moved are read.
-fn changes(team: &Arc<Team>, bindings: &[Value]) -> Result<(), String> {
+/// The sync calls of one partition (one relay), at most [`CHUNK`] Spaces each; then the rooms
+/// of that relay whose seq or rev moved are read. `members` are this relay's Spaces only.
+fn changes(
+    team: &Arc<Team>,
+    ctx: &RelayContext,
+    members: &[Member],
+    bindings: &[Value],
+    routes: &Routes,
+) -> Result<(), String> {
+    if members.is_empty() {
+        return Ok(());
+    }
     let engine = team.sync_engine();
     let store = team.store();
     let device = store.team("space-device-info", &json!({}))?;
-    let mut ids: Vec<(String, bool)> = Vec::new();
-    if let Ok(Value::Array(local)) = store.team("space-local-ids", &json!({})) {
-        ids.extend(local.iter().filter_map(Value::as_str).map(|s| (s.to_owned(), true)));
-    }
-    for id in engine.lock().watch.clone() {
-        if !ids.iter().any(|(x, _)| *x == id) {
-            ids.push((id, false));
-        }
-    }
-    ids.truncate(32);
-    if ids.is_empty() {
-        return Ok(());
-    }
-    let spaces: Vec<Value> = {
-        let known = engine.lock().spaces.clone();
-        ids.iter()
-            .map(|(id, local)| {
-                let mut item = json!({
-                    "id": id,
-                    "presence": known.get(id).map(|s| s.presence.clone()).unwrap_or_default(),
-                });
-                if *local {
-                    if let Ok(info) = store.team("space-device-info", &json!({"spaceId": id})) {
-                        item["heartbeat"] = json!({"wsPath": info["wsPath"], "agents": info["agents"]});
-                    }
+    for chunk in members.chunks(CHUNK) {
+        let body = sync_body(team, &device, chunk);
+        engine.lock().count("sync");
+        let answer = match team.relay_call(ctx, "POST", "/v1/spaces/sync", Some(&body)) {
+            Ok(answer) => answer,
+            Err(error) => {
+                if ctx.is_legacy() {
+                    engine.lock().unreachable = true;
                 }
-                item
-            })
-            .collect()
-    };
-    let body = json!({
+                return Err(error);
+            }
+        };
+        // A profile rotated, paused or removed while the call ran: its answer is stale.
+        if !ctx.is_legacy() {
+            team.ensure_online(ctx)?;
+        }
+        apply_answer(team, ctx, chunk, &answer);
+    }
+    // Rooms of this relay whose seq / member rev moved since this binding last read them.
+    for link in bindings {
+        let key = binding_key(link);
+        if routes.relay_of_task(&key.0) != ctx.key() {
+            continue;
+        }
+        let room = (ctx.key().to_owned(), link["hostTask"].as_str().unwrap_or_default().to_owned());
+        let target = {
+            let inner = engine.lock();
+            let Some(&target) = inner.rooms.get(&room) else { continue };
+            let seen = inner.bindings.get(&key);
+            if seen.and_then(|s| s.synced) == Some(target) {
+                continue;
+            }
+            // Our own post already read: the cursor is at the room's last seq.
+            if let Some(s) = seen.and_then(|s| s.synced) {
+                let after = link["after"].as_i64().unwrap_or(0);
+                if s.1 == target.1 && after >= target.0 {
+                    drop(inner);
+                    if let Some(b) = engine.lock().bindings.get_mut(&key) {
+                        b.synced = Some(target);
+                    }
+                    continue;
+                }
+            }
+            if seen.is_some_and(|s| s.retry_at.is_some_and(|t| t > Instant::now())) {
+                continue;
+            }
+            target
+        };
+        sync_binding(team, link.clone(), Some(target));
+    }
+    Ok(())
+}
+
+/// One sync request body, built from this chunk's Spaces only (the relay's IDs).
+fn sync_body(team: &Team, device: &Value, chunk: &[Member]) -> Value {
+    let store = team.store();
+    let known = team.sync_engine().lock().spaces.clone();
+    let spaces: Vec<Value> = chunk
+        .iter()
+        .map(|m| {
+            let mut item = json!({
+                "id": m.remote,
+                "presence": known.get(&m.local).map(|s| s.presence.clone()).unwrap_or_default(),
+            });
+            if m.joined {
+                if let Ok(info) = store.team("space-device-info", &json!({"spaceId": m.local})) {
+                    item["heartbeat"] = json!({"wsPath": info["wsPath"], "agents": info["agents"]});
+                }
+            }
+            item
+        })
+        .collect();
+    json!({
         "deviceId": device["deviceId"],
         "deviceName": device["deviceName"],
         "platform": device["platform"],
         "spaces": spaces,
-    });
-    engine.lock().count("sync");
-    let answer = match team.relay_api("POST", "/v1/spaces/sync", Some(&body)) {
-        Ok(answer) => answer,
-        Err(error) => {
-            engine.lock().unreachable = true;
-            return Err(error);
-        }
-    };
+    })
+}
+
+/// Applies one sync answer: only the Spaces this request asked about, under this device's IDs.
+fn apply_answer(team: &Team, ctx: &RelayContext, chunk: &[Member], answer: &Value) {
+    let engine = team.sync_engine();
+    let store = team.store();
+    let expected: HashMap<&str, &str> = chunk
+        .iter()
+        .map(|m| (m.remote.as_str(), m.local.as_str()))
+        .collect();
     let mut presence_updates = Vec::new();
     {
         let mut inner = engine.lock();
-        inner.unreachable = false;
+        if ctx.is_legacy() {
+            inner.unreachable = false;
+        }
         let mut moved = false;
         for (id, s) in answer["spaces"].as_object().into_iter().flatten() {
-            let seen = inner.spaces.entry(id.clone()).or_default();
+            let Some(&local) = expected.get(id.as_str()) else { continue };
+            let seen = inner.spaces.entry(local.to_owned()).or_default();
             let rev = s["rev"].as_i64().unwrap_or(0);
             let meta_rev = s["metaRev"].as_i64().unwrap_or(0);
             let presence = s["presence"].as_str().unwrap_or("").to_owned();
@@ -520,7 +739,7 @@ fn changes(team: &Arc<Team>, bindings: &[Value]) -> Result<(), String> {
             for (room, pair) in s["rooms"].as_object().into_iter().flatten() {
                 let seq = pair[0].as_i64().unwrap_or(0);
                 let rev = pair[1].as_i64().unwrap_or(0);
-                inner.rooms.insert(room.clone(), (seq, rev));
+                inner.rooms.insert((ctx.key().to_owned(), room.clone()), (seq, rev));
             }
         }
         if moved {
@@ -530,41 +749,11 @@ fn changes(team: &Arc<Team>, bindings: &[Value]) -> Result<(), String> {
     for devices in presence_updates {
         let _ = store.apply_remote_presence(&devices);
     }
-    // Rooms whose seq / member rev moved since this binding last read them.
-    for link in bindings {
-        let key = binding_key(link);
-        let room = link["hostTask"].as_str().unwrap_or_default();
-        let target = {
-            let inner = engine.lock();
-            let Some(&target) = inner.rooms.get(room) else { continue };
-            let seen = inner.bindings.get(&key);
-            if seen.and_then(|s| s.synced) == Some(target) {
-                continue;
-            }
-            // Our own post already read: the cursor is at the room's last seq.
-            if let Some(s) = seen.and_then(|s| s.synced) {
-                let after = link["after"].as_i64().unwrap_or(0);
-                if s.1 == target.1 && after >= target.0 {
-                    drop(inner);
-                    if let Some(b) = engine.lock().bindings.get_mut(&key) {
-                        b.synced = Some(target);
-                    }
-                    continue;
-                }
-            }
-            if seen.is_some_and(|s| s.retry_at.is_some_and(|t| t > Instant::now())) {
-                continue;
-            }
-            target
-        };
-        sync_binding(team, link.clone(), Some(target));
-    }
-    Ok(())
 }
 
 /// Rooms the hub cannot vouch for (legacy relay, not a Space channel, or not linked yet) are
 /// read on the room cadence; rooms it does vouch for are still read every 30 minutes.
-fn uncovered_rooms(team: &Arc<Team>, bindings: &[Value]) {
+fn uncovered_rooms(team: &Arc<Team>, bindings: &[Value], routes: &Routes) {
     let engine = team.sync_engine();
     let now = Instant::now();
     let due: Vec<(Value, Option<(i64, i64)>)> = {
@@ -580,22 +769,27 @@ fn uncovered_rooms(team: &Arc<Team>, bindings: &[Value]) {
                     return false;
                 }
                 let last = seen.and_then(|s| s.last);
-                let covered = inner.mode == Mode::Changes
-                    && inner.rooms.contains_key(link["hostTask"].as_str().unwrap_or_default());
+                let covered = room_target(&inner, routes, link).is_some();
                 let period = if covered { SAFETY_EVERY } else { every };
                 last.is_none_or(|t| now.duration_since(t) >= period)
             })
-            .map(|link| {
-                let target = (inner.mode == Mode::Changes)
-                    .then(|| inner.rooms.get(link["hostTask"].as_str().unwrap_or_default()).copied())
-                    .flatten();
-                (link.clone(), target)
-            })
+            .map(|link| (link.clone(), room_target(&inner, routes, link)))
             .collect()
     };
     for (link, target) in due {
         sync_binding(team, link, target);
     }
+}
+
+/// What the hub last said about this binding's room, on the binding's own relay. Legacy rooms
+/// count only while the legacy relay has the sync route; a profile always syncs with it.
+fn room_target(inner: &Inner, routes: &Routes, link: &Value) -> Option<(i64, i64)> {
+    let key = routes.relay_of_task(link["taskId"].as_str().unwrap_or_default());
+    if key == LEGACY && inner.mode != Mode::Changes {
+        return None;
+    }
+    let room = link["hostTask"].as_str().unwrap_or_default();
+    inner.rooms.get(&(key.to_owned(), room.to_owned())).copied()
 }
 
 /// Reads one room for one binding on its own thread (several pages when more are waiting),
@@ -683,6 +877,29 @@ fn sync_binding(team: &Arc<Team>, link: Value, target: Option<(i64, i64)>) -> bo
         }
     });
     true
+}
+
+/// One loop turn, run to the end (room reads included), for the routing tests.
+#[cfg(test)]
+pub(crate) fn test_turn(team: &Arc<Team>) {
+    let wait = || {
+        let until = Instant::now() + Duration::from_secs(20);
+        while !team.sync_engine().lock().running.is_empty() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    let routes = Routes::read(team);
+    let bindings: Vec<Value> = match team.store().team("team-bindings", &json!({})) {
+        Ok(Value::Array(rows)) => rows.into_iter().filter(|l| routes.allowed(l)).collect(),
+        _ => Vec::new(),
+    };
+    send_outboxes(team, &bindings);
+    wait();
+    let mut heartbeat = Instant::now();
+    tick(team, &bindings, &routes, &mut heartbeat);
+    wait();
+    uncovered_rooms(team, &bindings, &routes);
+    wait();
 }
 
 #[cfg(test)]

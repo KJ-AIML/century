@@ -156,6 +156,11 @@ fn list(db: &Connection) -> Result<Value> {
 }
 
 impl Store {
+    /// S6b: one profile's secret, read from the OS vault just before one relay operation.
+    pub(crate) fn relay_secret(&self, secret_ref: &str) -> std::result::Result<String, String> {
+        Device.read(secret_ref).map_err(|e| e.to_string())
+    }
+
     pub(crate) fn relay_profile(&self, op: &str, p: &Value) -> std::result::Result<Value, String> {
         self.profiles(op, p, &Device, probe)
             .map_err(|e| e.to_string())

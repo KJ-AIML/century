@@ -633,7 +633,7 @@ pub fn setup_reply_body(id: &str, status: &str, report: &Value, by: &str, device
 pub fn agent_command(db: &Path, args: &[String]) -> Result<Value, String> {
     let store = Store::open(db)?;
     let team = Team::detached(store, db.to_path_buf());
-    let relay = |method: &str, path: &str, body: Option<&Value>| team.relay_api(method, path, body);
+    let relay = |method: &str, path: &str, body: Option<&Value>| team.space_api(method, path, body);
     let cx = crate::space_work::Ctx { store: team.store(), relay: &relay };
     setup_cli(&cx, args, std::env::var("CENTURY_SESSION_ID").ok().as_deref())
 }
@@ -804,7 +804,7 @@ fn apply_now(team: &Team, p: &Value) -> Result<Value, String> {
             .filter(|s| !s.is_empty())
             .map(str::to_owned)
             .unwrap_or(live_space_id(team, &prompt)?);
-        let detail = team.relay_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
+        let detail = team.space_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
         let input = prompt_to_input(&prompt["spec"]["proposal"]);
         let checked = check_proposal(&input, &detail)?;
         let steps = checked["steps"].as_array().cloned().unwrap_or_default();
@@ -839,7 +839,7 @@ fn apply_now(team: &Team, p: &Value) -> Result<Value, String> {
             .filter(|s| !s.is_empty())
             .map(str::to_owned)
             .unwrap_or(live_space_from_task(team, task_id)?);
-        let detail = team.relay_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
+        let detail = team.space_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
         let input = prompt_to_input(&tagged["proposal"]);
         let checked = check_proposal(&input, &detail)?;
         let steps = checked["steps"].as_array().cloned().unwrap_or_default();
@@ -921,7 +921,7 @@ fn run_step(team: &Team, space_id: &str, step: &Value, device_name: &str) -> Res
         }
         "desktop.spaceChannelUpdate" | "desktop.spaceChannelDelete" => {
             let from = payload["from"].as_str().unwrap_or("").to_owned();
-            let detail = team.relay_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
+            let detail = team.space_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
             let ch = find_chat(&detail, &from).ok_or_else(|| format!("#{from} is not a chat channel in this Space."))?;
             payload["channelId"] = ch["id"].clone();
             if op == "desktop.spaceChannelDelete" {

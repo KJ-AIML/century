@@ -33,10 +33,10 @@ pub(crate) fn channel_members(
         .team("space-device-info", &json!({"spaceId": space_id}))?;
     let this_device = device["deviceId"].as_str().unwrap_or_default().to_owned();
     let path = format!("/v1/spaces/{space_id}/channels/{channel_id}/members");
-    match team.relay_api("GET", &path, None) {
+    match team.space_api("GET", &path, None) {
         Ok(remote) => Ok(finish_relay(remote, &this_device)),
         Err(err) if is_missing_route(&err) => {
-            let detail = team.relay_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
+            let detail = team.space_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
             let roster = team.store().team(
                 "space-channel-roster",
                 &json!({"spaceId": space_id, "channelId": channel_id}),
