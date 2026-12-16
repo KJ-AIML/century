@@ -32,12 +32,17 @@ fn serve() -> Result<(), String> {
     vault::install();
     let changes = Arc::new(AtomicU64::new(0));
     let counter = changes.clone();
-    let desktop = Arc::new(Headless::open(
+    let mut desktop = Headless::open(
         &db,
         Arc::new(move || {
             counter.fetch_add(1, Ordering::Relaxed);
         }),
-    )?);
+    )?;
+    if let Ok(origin) = std::env::var("CENTURY_E2E_RELAY_ORIGIN") {
+        let ca = std::env::var_os("NODE_EXTRA_CA_CERTS").ok_or("Missing fixture certificate")?;
+        desktop.pin_fixture(&origin, &std::fs::read(ca).map_err(|e| e.to_string())?)?;
+    }
+    let desktop = Arc::new(desktop);
     let port: u16 = std::env::var("CENTURY_E2E_PORT")
         .ok()
         .and_then(|p| p.parse().ok())

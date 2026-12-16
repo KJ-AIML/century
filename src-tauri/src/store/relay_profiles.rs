@@ -91,8 +91,13 @@ fn origin(raw: &str) -> Result<String> {
 }
 
 fn probe(origin: &str, secret: &str) -> Result<Value> {
+    probe_tls(origin, secret, ureq::tls::TlsConfig::default())
+}
+
+fn probe_tls(origin: &str, secret: &str, tls: ureq::tls::TlsConfig) -> Result<Value> {
     let failed = "Relay unreachable.";
     let agent: ureq::Agent = ureq::Agent::config_builder()
+        .tls_config(tls)
         .proxy(None)
         .max_redirects(0)
         .http_status_as_error(false)
@@ -157,6 +162,23 @@ fn list(db: &Connection) -> Result<Value> {
 }
 
 impl Store {
+    // Called only from Headless. The normal desktop route always uses probe().
+    pub(crate) fn fixture_profile(
+        &self,
+        op: &str,
+        p: &Value,
+        fixture: &(String, ureq::tls::TlsConfig),
+    ) -> std::result::Result<Value, String> {
+        self.profiles(op, p, &Device, |url, key| {
+            if url == fixture.0 {
+                probe_tls(url, key, fixture.1.clone())
+            } else {
+                probe(url, key)
+            }
+        })
+        .map_err(|e| e.to_string())
+    }
+
     /// S6b: one profile's secret, read from the OS vault just before one relay operation.
     pub(crate) fn relay_secret(&self, secret_ref: &str) -> std::result::Result<String, String> {
         Device.read(secret_ref).map_err(|e| e.to_string())
@@ -172,7 +194,7 @@ impl Store {
         op: &str,
         p: &Value,
         vault: &dyn Vault,
-        test: fn(&str, &str) -> Result<Value>,
+        test: impl Fn(&str, &str) -> Result<Value>,
     ) -> Result<Value> {
         let lock = || self.db.lock().map_err(|_| "Profile database unavailable.");
         if op == "relay.list" {
