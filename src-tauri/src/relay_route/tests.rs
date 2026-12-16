@@ -225,6 +225,8 @@ fn fixture(relays: Vec<Relay>) -> Fixture {
                 );
             }
             None => {
+                // Reproduce a pre-migration singleton for the legacy isolation cases.
+                store.test_execute("DELETE FROM relay_upgrade", &[]);
                 store
                     .team("relay-config-set", &json!({"url": r.origin, "secret": r.secret}))
                     .unwrap();
@@ -291,7 +293,7 @@ fn legacy() -> Relay {
 
 #[test]
 fn two_mock_relays_with_identical_ids_never_see_each_others_markers() {
-    let relays = vec![legacy(), alpha(), bravo()];
+    let mut relays = vec![legacy(), alpha(), bravo()];
     let f = fixture(relays.clone());
     let mut joined = HashMap::new();
     // Legacy first: its local ID is the relay's ("space-1"); the profiles get fresh local IDs.
@@ -306,6 +308,13 @@ fn two_mock_relays_with_identical_ids_never_see_each_others_markers() {
         }
         joined.insert(relay.mark, j);
     }
+    // Detached v5 clients must not read a singleton. Migrate its original binding
+    // first, preserving its local ID even though both newer relays use the same ID.
+    const IMPORTED: &str = "0c000000-0000-4000-8000-00000000000c";
+    f.team.store().migrate_fixture(IMPORTED);
+    relays[0].id = Some(IMPORTED);
+    f.mock.relays.lock().unwrap()[0].id = Some(IMPORTED);
+    assert_eq!(f.team.space_context(SPACE, None).unwrap().relay_id.as_deref(), Some(IMPORTED));
     let dir = f.dir.path().to_path_buf();
     for relay in &relays {
         let j = &joined[relay.mark];

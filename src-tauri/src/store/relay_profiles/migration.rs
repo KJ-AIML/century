@@ -6,7 +6,26 @@ use sha2::{Digest, Sha256};
 
 pub(crate) const VERSION: i64 = 5;
 
-pub(crate) fn backup(db: &Connection, path: &Path) -> Result<Option<String>> {
+// Armed only after create_new succeeds. An incomplete copy or a rolled-back
+// schema upgrade must not leave another private database behind on every retry.
+pub(crate) struct Backup {
+    pub(crate) name: String,
+    temporary: Option<std::path::PathBuf>,
+}
+impl Backup {
+    pub(crate) fn keep(&mut self) {
+        self.temporary = None;
+    }
+}
+impl Drop for Backup {
+    fn drop(&mut self) {
+        if let Some(path) = &self.temporary {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+pub(crate) fn backup(db: &Connection, path: &Path) -> Result<Option<Backup>> {
     let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
     if version > VERSION {
         return Err("This workspace database was written by a newer Century version.".into());
@@ -16,11 +35,18 @@ pub(crate) fn backup(db: &Connection, path: &Path) -> Result<Option<String>> {
     }
     // A WAL writer lock alone still permits old readers. Switching out of WAL
     // needs exclusive access, including through aliases of the same file.
-    db.execute_batch(
-        "PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=DELETE;
-                      BEGIN EXCLUSIVE; COMMIT;",
-    )
-    .map_err(|_| "Close other Century clients before upgrading this board.")?;
+    let busy = "Close other Century clients before upgrading this board.";
+    let locking: String = db
+        .query_row("PRAGMA locking_mode=EXCLUSIVE", [], |r| r.get(0))
+        .map_err(|_| busy)?;
+    let journal: String = db
+        .query_row("PRAGMA journal_mode=DELETE", [], |r| r.get(0))
+        .map_err(|_| busy)?;
+    if !locking.eq_ignore_ascii_case("exclusive") || !journal.eq_ignore_ascii_case("delete") {
+        return Err(busy.into());
+    }
+    db.execute_batch("BEGIN EXCLUSIVE; COMMIT;")
+        .map_err(|_| busy)?;
     let locked: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
     if locked != version {
         return Err("The board changed during upgrade. Reopen Century.".into());
@@ -36,6 +62,10 @@ pub(crate) fn backup(db: &Connection, path: &Path) -> Result<Option<String>> {
     }
     // Beside the board, inheriting the same private profile ACL on Windows.
     drop(options.open(&dest)?);
+    let guard = Backup {
+        name,
+        temporary: Some(dest.clone()),
+    };
     db.execute(
         "VACUUM INTO ?1",
         [dest.to_str().ok_or("Invalid backup path.")?],
@@ -50,7 +80,7 @@ pub(crate) fn backup(db: &Connection, path: &Path) -> Result<Option<String>> {
         .write(true)
         .open(&dest)?
         .sync_all()?;
-    Ok(Some(name))
+    Ok(Some(guard))
 }
 
 pub(crate) fn prepare(db: &Connection, backup: Option<&str>) -> Result<()> {
@@ -62,7 +92,12 @@ pub(crate) fn prepare(db: &Connection, backup: Option<&str>) -> Result<()> {
            kind TEXT NOT NULL, local_id TEXT NOT NULL, reason TEXT NOT NULL,
            PRIMARY KEY(kind,local_id));",
     )?;
-    let Some(backup) = backup else { return Ok(()) };
+    let Some(backup) = backup else {
+        if !retired(db)? {
+            db.execute("INSERT INTO relay_upgrade VALUES(1,'','','retired')", [])?;
+        }
+        return Ok(());
+    };
     if retired(db)? {
         return Ok(());
     }
@@ -84,6 +119,11 @@ pub(crate) fn prepare(db: &Connection, backup: Option<&str>) -> Result<()> {
         db.execute(
             "INSERT INTO relay_upgrade VALUES(1,?1,?2,'pending')",
             params![new_id(), backup],
+        )?;
+    } else {
+        db.execute(
+            "INSERT INTO relay_upgrade VALUES(1,'',?1,'retired')",
+            [backup],
         )?;
     }
     Ok(())
@@ -233,39 +273,59 @@ fn resolve(db: &Connection, relay: &str, home: &str, state: &str) -> Result<()> 
     let holds = query(db, "SELECT kind,local_id AS id FROM relay_holds", "", [])?;
     for row in holds {
         let (kind, id) = (field(&row, "kind"), field(&row, "id"));
-        let proof = if kind == "space" {
-            space_proof(db, id, home)?
-        } else {
-            evidence(db, id, None, home)?
-        };
-        if proof == Proof::Lan || (proof == Proof::Cloud && state == "done") {
-            if kind == "space" {
-                bind(db, id, relay)?;
-            } else {
-                if proof == Proof::Cloud {
-                    db.execute(
-                        "INSERT INTO relay_profile_refs(relay_id,kind,local_id,label)
-                        SELECT ?1,'room',id,title FROM tasks WHERE id=?2",
-                        [relay, id],
-                    )?;
-                }
-                db.execute(
-                    "DELETE FROM relay_holds WHERE kind='task' AND local_id=?1",
-                    [id],
-                )?;
-            }
-        } else {
-            let reason = match (state, proof) {
-                ("missing_config", _) => "missing_config",
-                (_, Proof::Conflict) => "conflicting_invite",
-                ("locked_vault", _) => "locked_vault",
-                _ => "needs_confirm",
-            };
+        db.execute_batch("SAVEPOINT migrate_binding")?;
+        if resolve_one(db, relay, home, state, kind, id).is_err() {
+            db.execute_batch("ROLLBACK TO migrate_binding")?;
             db.execute(
-                "UPDATE relay_holds SET reason=?3 WHERE kind=?1 AND local_id=?2",
-                [kind, id, reason],
+                "UPDATE relay_holds SET reason='conflicting_invite' WHERE kind=?1 AND local_id=?2",
+                [kind, id],
             )?;
         }
+        db.execute_batch("RELEASE migrate_binding")?;
+    }
+    Ok(())
+}
+
+fn resolve_one(
+    db: &Connection,
+    relay: &str,
+    home: &str,
+    state: &str,
+    kind: &str,
+    id: &str,
+) -> Result<()> {
+    let proof = if kind == "space" {
+        space_proof(db, id, home)?
+    } else {
+        evidence(db, id, None, home)?
+    };
+    if proof == Proof::Lan || (proof == Proof::Cloud && state == "done") {
+        if kind == "space" {
+            bind(db, id, relay)?;
+        } else {
+            if proof == Proof::Cloud {
+                db.execute(
+                    "INSERT INTO relay_profile_refs(relay_id,kind,local_id,label)
+                        SELECT ?1,'room',id,title FROM tasks WHERE id=?2",
+                    [relay, id],
+                )?;
+            }
+            db.execute(
+                "DELETE FROM relay_holds WHERE kind='task' AND local_id=?1",
+                [id],
+            )?;
+        }
+    } else {
+        let reason = match (state, proof) {
+            ("missing_config", _) => "missing_config",
+            (_, Proof::Conflict) => "conflicting_invite",
+            ("locked_vault", _) => "locked_vault",
+            _ => "needs_confirm",
+        };
+        db.execute(
+            "UPDATE relay_holds SET reason=?3 WHERE kind=?1 AND local_id=?2",
+            [kind, id, reason],
+        )?;
     }
     Ok(())
 }
@@ -290,6 +350,9 @@ fn finish(db: &mut Connection, vault: &dyn Vault) -> Result<()> {
     else {
         return Ok(());
     };
+    if phase == "retired" {
+        return Ok(());
+    }
     if phase == "done" {
         let home = tx
             .query_row(
@@ -314,8 +377,8 @@ fn finish(db: &mut Connection, vault: &dyn Vault) -> Result<()> {
     // dies after staging, read back that same credential on the next attempt.
     let state = if !home.starts_with("https://")
         || key.is_empty()
-        || key.len() > 1200
-        || !key.bytes().all(|b| b.is_ascii_graphic())
+        || key.chars().count() > 512
+        || key.contains('\0')
     {
         "missing_config"
     } else if vault.read(&id).is_ok_and(|s| s == key)
@@ -384,7 +447,14 @@ fn status(db: &Connection) -> Result<Value> {
             r.get::<_, String>(0)
         })
         .optional()?;
-    Ok(json!({"state":phase,"spaces":spaces}))
+    let rooms = query(
+        db,
+        "SELECT h.local_id AS taskId,t.title,h.reason,'attention' AS state FROM relay_holds h
+        JOIN tasks t ON t.id=h.local_id",
+        "WHERE h.kind='task' ORDER BY h.local_id",
+        [],
+    )?;
+    Ok(json!({"state":phase,"spaces":spaces,"rooms":rooms}))
 }
 
 impl Store {
@@ -420,6 +490,21 @@ impl Store {
             _ => return Err("Unknown migration action.".into()),
         }
         status(&db)
+    }
+}
+
+#[cfg(test)]
+impl Store {
+    /// Test the upgrade boundary with the recording relay adapter's fixed vault ID.
+    pub(crate) fn migrate_fixture(&self, id: &str) {
+        let mut db = self.db.lock().unwrap();
+        prepare(&db, Some("fixture.sqlite")).unwrap();
+        db.execute(
+            "UPDATE relay_upgrade SET profile_id=?1 WHERE state='pending'",
+            [id],
+        )
+        .unwrap();
+        finish(&mut db, &super::tests::Fake::default()).unwrap();
     }
 }
 

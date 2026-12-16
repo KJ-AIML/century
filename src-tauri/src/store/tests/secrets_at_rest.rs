@@ -6,9 +6,8 @@ const RELAY_SECRET: &str = "relaysecret-7f3a9c1e5b2d8f4a6c0e";
 const SPACE_SECRET: &str = "spacesecret-2b4d6f8a0c1e3a5c7e9b";
 
 fn seed(store: &Store) {
-    store
-        .team("relay-config-set", &json!({"url": "https://relay.example.test", "secret": RELAY_SECRET}))
-        .unwrap();
+    // Locked migrations may retain the old credential until vault verification.
+    store.test_execute("INSERT INTO team_relay_config VALUES(1,'https://relay.example.test',?1)", &[RELAY_SECRET]);
     store
         .team("space-secret-set", &json!({"spaceId": "sp1", "keyName": "OPENAI_KEY", "value": SPACE_SECRET}))
         .unwrap();
@@ -26,7 +25,8 @@ fn secrets_never_reach_the_snapshot_or_the_search_index() {
     let snap = store.apply("snapshot", json!({})).unwrap().to_string();
     assert!(!snap.contains(RELAY_SECRET), "relay secret in the UI snapshot");
     assert!(!snap.contains(SPACE_SECRET), "Space secret in the UI snapshot");
-    assert!(snap.contains("\"hasSecret\":true"), "{snap}");
+    assert_eq!(store.apply("snapshot", json!({})).unwrap()["teamRelay"]["hasSecret"], false);
+    assert!(store.team("relay-config-get", &json!({})).unwrap().is_null());
 
     for q in [RELAY_SECRET, SPACE_SECRET, "7f3a9c1e5b2d", "2b4d6f8a0c1e"] {
         let rows = store.apply("search.query", json!({"q": q, "scope": "all"})).unwrap();

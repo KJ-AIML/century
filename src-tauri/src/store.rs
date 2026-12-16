@@ -142,7 +142,7 @@ impl Store {
         }
         let mut db = Connection::open(path)?;
         db.busy_timeout(Duration::from_secs(5))?;
-        let backup = migration::backup(&db, path)?;
+        let mut backup = migration::backup(&db, path)?;
         if backup.is_none() {
             db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")?;
         }
@@ -230,11 +230,14 @@ impl Store {
         context_care::initialize(&tx)?;
         turns::initialize(&tx)?;
         session_admin::run_space_agents_in_century(&tx)?;
-        migration::prepare(&tx, backup.as_deref())?;
+        migration::prepare(&tx, backup.as_ref().map(|b| b.name.as_str()))?;
         if version != migration::VERSION {
             tx.pragma_update(None, "user_version", migration::VERSION)?;
         }
         tx.commit()?;
+        if let Some(copy) = &mut backup {
+            copy.keep();
+        }
         db.pragma_update(None, "foreign_keys", true)?;
         migration::resume(&mut db)?;
         if backup.is_some() {

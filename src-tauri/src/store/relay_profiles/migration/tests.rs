@@ -3,6 +3,7 @@ use super::*;
 
 fn legacy(dir: &Path) -> Store {
     let store = Store::open(&dir.join("board.db")).unwrap();
+    store.test_execute("DELETE FROM relay_upgrade", &[]);
     let ws = store
         .apply("workspace.create", json!({"name":"Test","path":dir}))
         .unwrap();
@@ -223,6 +224,107 @@ fn backup_precedes_version_gate_and_missing_config_stays_offline() {
             .count(),
         1
     );
+}
+
+#[test]
+fn fresh_and_relayless_boards_reject_the_singleton() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("board.db");
+    let fresh = Store::open(&path).unwrap();
+    let reject = |s: &Store| {
+        assert_eq!(info(s)["state"], "retired");
+        assert!(s
+            .team(
+                "relay-config-set",
+                &json!({"url":"https://x.example","secret":"never"})
+            )
+            .is_err());
+        assert!(s.team("relay-config-get", &json!({})).unwrap().is_null());
+    };
+    reject(&fresh);
+    fresh.test_execute("DELETE FROM relay_upgrade", &[]);
+    fresh.test_execute("PRAGMA user_version=4", &[]);
+    drop(fresh);
+    reject(&Store::open(&path).unwrap());
+}
+
+#[test]
+fn failed_initialization_does_not_accumulate_backups() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("board.db");
+    let store = Store::open(&path).unwrap();
+    store.test_execute("DELETE FROM relay_upgrade", &[]);
+    store.test_execute(
+        "INSERT INTO team_relay_config VALUES(1,'https://a.example','private')",
+        &[],
+    );
+    store.test_execute("CREATE TRIGGER fail_init BEFORE INSERT ON relay_upgrade BEGIN SELECT RAISE(ABORT,'fixture'); END",&[]);
+    store.test_execute("PRAGMA user_version=4", &[]);
+    drop(store);
+    for _ in 0..2 {
+        assert!(Store::open(&path).err().unwrap().contains("fixture"));
+        assert!(!std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .any(|f| f.file_name().to_string_lossy().ends_with(".sqlite")));
+    }
+}
+
+#[test]
+fn one_bad_space_does_not_block_an_unrelated_room_or_leak_its_secret() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = legacy(dir.path());
+    let room = |id: &str, url: &str| {
+        let db = store.db.lock().unwrap();
+        let task: String = db
+            .query_row("SELECT id FROM tasks WHERE title=?1", [id], |r| r.get(0))
+            .unwrap();
+        db.execute(
+            "INSERT INTO team_relay_rooms VALUES(?1,?2,?3,'admin-private',1)",
+            params![task, id, url],
+        )
+        .unwrap();
+    };
+    let ws: String = store
+        .db
+        .lock()
+        .unwrap()
+        .query_row("SELECT workspace_id FROM local_spaces LIMIT 1", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    for name in ["match", "conflict"] {
+        store
+            .apply("task.create", json!({"workspaceId":ws,"title":name}))
+            .unwrap();
+    }
+    room("match", "https://a.example/r/match");
+    room("conflict", "https://b.example/r/conflict");
+    stage(&store);
+    let secret = "ก่อน migration";
+    store.test_execute("UPDATE team_relay_config SET secret=?1", &[secret]);
+    store.test_execute("CREATE TRIGGER fail_bind BEFORE INSERT ON relay_profile_refs WHEN NEW.kind='space' BEGIN SELECT RAISE(ABORT,'fixture'); END",&[]);
+    let vault = Fake::default();
+    finish(&mut store.db.lock().unwrap(), &vault).unwrap();
+    let status = info(&store);
+    assert_eq!(status["rooms"].as_array().unwrap().len(), 1);
+    assert_eq!(status["rooms"][0]["title"], "conflict");
+    assert_eq!(status["rooms"][0]["reason"], "conflicting_invite");
+    assert!(!status.to_string().contains("private"));
+    assert_eq!(status["spaces"][2]["reason"], "conflicting_invite");
+    let profiles = store.relay_profile("relay.list", &json!({})).unwrap();
+    assert_eq!(vault.read(field(&profiles[0], "id")).unwrap(), secret);
+    let db = store.db.lock().unwrap();
+    assert!(db
+        .prepare("SELECT 1 FROM local_spaces WHERE space_id='known' AND relay_id IS NULL")
+        .unwrap()
+        .exists([])
+        .unwrap());
+    assert!(db
+        .prepare("SELECT 1 FROM relay_profile_refs WHERE kind='room' AND label='match'")
+        .unwrap()
+        .exists([])
+        .unwrap());
 }
 
 #[test]
