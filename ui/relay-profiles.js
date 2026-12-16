@@ -47,11 +47,11 @@ export function profileDialog(state, mode, row) {
   const disconnect = `<button type="button" data-rp="disconnect">${t("Disconnect relay","ตัดการเชื่อมต่อ")}</button>`;
   const warning = blocked ? `<p>${t(count+" Spaces on this device live on this relay. A Space can’t move to another relay, so the relay stays until these Spaces are left on this device.",
     "มี "+count+" Space ใช้รีเลย์นี้อยู่ โปรดออกจาก Space เหล่านี้ก่อน เนื่องจากย้ายข้ามรีเลย์ไม่ได้")}</p>
-    ${count ? '<div class="rp-deps">'+row.spaces.map(s=>`<div><b>${esc(s.label)}</b><small>${s.channels} ${t("channels","ช่อง")} · ${s.agents} ${t("agents","เอเจนต์")}</small></div>`).join("")+'</div>' : ""}
+    ${count ? '<div class="rp-deps">'+row.spaces.map(s=>`<div><b>${esc(s.label)}</b><small>${s.channels} ${t(s.channels===1?"channel":"channels","ช่อง")} · ${s.agents} ${t(s.agents===1?"agent":"agents","เอเจนต์")}</small></div>`).join("")+'</div>' : ""}
     <p>${t("To leave one, open the Space › Space settings › Leave or delete.","ออกจาก Space ได้ที่ Space › การตั้งค่า Space › ออกหรือลบ")}</p>
     <div class="rp-info"><b>${t("Need it gone for now? Disconnect instead","ต้องการหยุดชั่วคราวใช่ไหม ลองตัดการเชื่อมต่อ")}</b>
-    ${t("Disconnect pauses this relay only. Its Spaces show as offline and their unsent posts wait on this device. Your other relays keep working, and nothing is moved or copied to them.",
-    "หยุดเฉพาะรีเลย์นี้ Space จะแสดงว่าออฟไลน์และโพสต์จะรอในเครื่อง รีเลย์อื่นยังทำงานต่อโดยไม่ย้ายหรือคัดลอกข้อมูลไปที่อื่น")}</div>` : "";
+    ${t("Disconnect pauses this relay only. Its "+count+(count===1 ? " Space shows as offline and its" : " Spaces show as offline and their")+" unsent posts wait on this device. Your other relays keep working, and nothing is moved or copied to them.",
+    "หยุดเฉพาะรีเลย์นี้ "+count+" Space จะแสดงว่าออฟไลน์และโพสต์จะรอในเครื่อง รีเลย์อื่นยังทำงานต่อโดยไม่ย้ายหรือคัดลอกข้อมูลไปที่อื่น")}</div>` : "";
   return `<form><header><h2 id="rp-title">${esc(title)}</h2><button type="button" data-rp="close" aria-label="${t("Close","ปิด")}">${icon("x",14)}</button></header>
     ${removing ? warning || `<p>${esc(row.label)} · ${esc(row.origin)}</p><p>${t("Only the local profile and saved secret will be removed.","นำออกเฉพาะโปรไฟล์และรหัสลับในเครื่อง")}</p>` :
     `<p>${row ? t("The relay URL is fixed. Leave the secret blank to keep it.","เปลี่ยน URL ไม่ได้ เว้นรหัสลับว่างเพื่อใช้ค่าเดิม") :
@@ -105,8 +105,11 @@ export async function profileAction(state, button, invoke, paint) {
         }
         const res = await invoke("relay.test",{origin,secret});
         output.textContent = t("Connected · secret accepted · "+res.count+(res.count===1?" Space":" Spaces")+" on this relay","เชื่อมต่อแล้ว · รหัสถูกต้อง · "+res.count+" Space");
-        found.textContent = t("Found on this relay: ","พบบนรีเลย์นี้: ")+res.names.join(", ")+
-          t(". A wrong secret returns “Relay refused the secret (401).”"," หากรหัสไม่ถูกต้องจะแสดงข้อความปฏิเสธ (401)");
+        found.textContent = t("Found on this relay: ","พบบนรีเลย์นี้: ")+res.names.join(", ");
+        const hint = document.createElement("div");
+        hint.textContent = t((res.count===1 ? "It appears" : "They appear")+" in the Space list after you add the relay. Wrong secret shows: “Relay refused the secret (401).”",
+          "หลังเพิ่มรีเลย์แล้วจะแสดงในรายการ Space หากรหัสไม่ถูกต้องจะแสดงข้อความปฏิเสธ (401)");
+        found.append(hint);
         found.hidden = !res.names.length;
         return;
       }

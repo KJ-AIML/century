@@ -86,7 +86,8 @@ const views = [
       ...(mode==="add" ? [{click:'[data-act="profile-add"]'},{wait:".rp-dialog"},
         {eval:`(() => { const f=document.querySelector(".rp-dialog form").elements;
           f.label.value="Client (Acme)"; f.origin.value="https://century-relay.acme-dev.workers.dev"; f.secret.value="example-fixture-only"; })()`},
-        {click:'[data-rp="test"]'},{wait:".rp-found:not([hidden])"}] :
+        {click:'[data-rp="test"]'},{wait:".rp-found:not([hidden]) > div"},
+        {eval:'document.querySelector(".rp-found > div").textContent.startsWith("It appears in the Space list")'}] :
         mode==="blocked" ? [{click:'[data-act="profile-remove"]'},{wait:".rp-save:disabled"}] : [])],
   })),
   // R2 themes: Settings > Appearance (scrolled into view by focusing the selected theme card), and

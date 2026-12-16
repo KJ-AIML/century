@@ -85,6 +85,11 @@ for (const language of ["en", "th"]) {
   assert.match(edit,/name="origin"[^>]*readonly/);
   assert.match(blocked,/class="rp-save" disabled/);
   assert.match(blocked,/data-rp="disconnect"/);
+  if (!th) {
+    const three = profileDialog(ctx, "remove", {...row, spaces:[...row.spaces,...row.spaces,{label:"One",channels:1,agents:1}]});
+    assert.match(three,/1 channel · 1 agent<\/small>/);
+    assert.match(three,/Its 3 Spaces show as offline/);
+  }
   assert.doesNotMatch(screen+add+edit+blocked, /do-not-print|<img src=x|data-rp="force"/);
 }
 
