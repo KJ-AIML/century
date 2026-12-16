@@ -15,7 +15,7 @@ All paths below are relative to `/v1/spaces/{remoteSpaceId}/device-invites`. Res
 | POST /preview | Code token | Read only the Space name, inviter, relay label, channels, devices, agent count and expiry. |
 | POST /redeem | Code token | Send the device display name in `device`. Consume the code and issue one device key and server-assigned device ID. |
 
-Each Space may have 20 unused, unexpired codes. Relay labels must contain 1–80 characters. The preview reports `inviterVerified: false` because the sender supplies the name.
+Each issuing guest and the full-access account have separate limits of 20 active codes per Space. Guests can cancel only their own codes. Relay labels must contain 1–80 characters. Guest invites, file edits and pins use the display name recorded at redemption. Names are unverified. Upgrading from a preview build without issuer tracking invalidates outstanding unused codes.
 
 ## Joined devices
 
@@ -23,7 +23,9 @@ Each Space may have 20 unused, unexpired codes. Relay labels must contain 1–80
 
 Removal invalidates the key and its room tokens on the next request, including attachment requests. The local profile reports an offline reason on sync. Copies already saved on a removed device remain there. Independently redeemed invitations keep their own grants.
 
-Guests may chat, edit or delete their own messages, use the board, issues and files, and invite devices. Space settings, channel administration and member removal require full access. The relay derives guest identity from the grant for room enrollment, message ownership, presence and sync.
+Removing a device cancels its unused codes and clears its membership in each room. Redemption also checks that the issuing guest is still active.
+
+Guests may chat, pin messages, edit or delete their own messages, use the board and issues, write files outside `rules/`, invite devices, create channels and change channel names and topics. Space settings, rules, channel order, archiving, deletion and member removal require full access. The relay derives guest identity from the grant for room enrollment, message ownership, presence and sync.
 
 SpaceHub stores token and key digests. A synchronous transaction checks expiry and revocation and records redemption. A device key lists one Space, rejects other Spaces and mixed sync requests, and cannot create or delete a Space. Any joined device may invite another device to that same Space. Deleting the Space removes its grants.
 

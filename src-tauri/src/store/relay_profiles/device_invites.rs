@@ -223,8 +223,8 @@ impl Store {
             Ok(json!({"spaceId":space,"relayId":id}))
         };
         let result = save();
-        if result.is_err() {
-            let _ = Device.delete(&id);
+        if result.is_err() && Device.delete(&id).is_err() {
+            eprintln!("Could not remove the incomplete device invite credential from the vault.");
         }
         result
     }

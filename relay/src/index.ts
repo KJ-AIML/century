@@ -1037,6 +1037,15 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
   }
 
   /** Read-only member rows for the Space Members drawer. */
+  async forgetDevice(id: string): Promise<void> {
+    const removed = this.ctx.storage.transactionSync(() => {
+      const rows = this.ctx.storage.sql.exec("DELETE FROM members WHERE device_id=?", id).rowsWritten;
+      if (rows) this.bumpMembers();
+      return rows;
+    });
+    if (removed) await this.notifyHub();
+  }
+
   async listMembers(): Promise<RoomMember[]> {
     return this.ctx.storage.sql
       .exec(
@@ -1301,7 +1310,7 @@ export default {
             device: Array.from(device.trim()).slice(0, 80).join(""), deviceHash: await sha256Hex(key) });
           return res.status === 200 ? jsonResponse({ ...JSON.parse(res.bodyJson), key }) : rawJsonResponse(res.bodyJson, res.status);
         }
-        let guest: { space: string; id: string } | null = null;
+        let guest: { space: string; id: string; label: string } | null = null;
         if (!providedSecret || !(await timingSafeStringEqual(providedSecret, expectedSecret))) {
           if (!/^cd1_[a-f0-9]{64}$/.test(providedSecret)) return denied();
           guest = await hub.deviceScope(await sha256Hex(providedSecret));
@@ -1350,7 +1359,7 @@ export default {
         const [, spaceId, rest = ""] = spaceMatch;
         if (scope && spaceId !== scope) return denied();
         if (guest && request.method !== "GET" &&
-            (!rest || /^channels(?:\/[^/]+)?$/.test(rest) || /^channels\/[^/]+\/members\//.test(rest))) {
+            (!rest || rest === "channels/order" || /^channels\/[^/]+\/members\//.test(rest))) {
           return jsonResponse({ error: "Full access required." }, 403);
         }
         if (!UUID_RE.test(spaceId)) {
@@ -1364,21 +1373,25 @@ export default {
         const removal = /^devices\/([^/]+)$/.exec(rest);
         if (removal && request.method === "DELETE") {
           const res = await hub.removeDevice(spaceId, removal[1], guest?.id ?? null);
+          await Promise.all((res.removedFromRooms ?? []).map(roomId =>
+            env.CENTURY_ROOM.getByName(roomId).forgetDevice(removal[1])));
           return rawJsonResponse(res.bodyJson, res.status);
         }
         if (rest === "device-invites" && request.method === "POST") {
-          const { inviter, label } = await readJsonBody(request);
+          const body = await readJsonBody(request);
+          const inviter = guest?.label ?? body.inviter, label = body.label;
           if (typeof inviter !== "string" || !inviter.trim() || inviter.length > 160 ||
               typeof label !== "string" || !label.trim() || Array.from(label).length > 80) {
             return jsonResponse({ error: "Device name and relay label required." }, 400);
           }
           const token = "ci1_" + randomHex64();
-          const res = await hub.inviteDevice(spaceId, { op: "mint", hash: await sha256Hex(token), inviter, label });
+          const res = await hub.inviteDevice(spaceId, { op: "mint", hash: await sha256Hex(token),
+            inviter, label, caller: guest?.id ?? null });
           return res.status === 200 ? jsonResponse({ ...JSON.parse(res.bodyJson), token }) : rawJsonResponse(res.bodyJson, res.status);
         }
         const revoke = /^device-invites\/([^/]+)$/.exec(rest);
         if (revoke && request.method === "DELETE") {
-          const res = await hub.inviteDevice(spaceId, { op: "revoke", id: revoke[1] });
+          const res = await hub.inviteDevice(spaceId, { op: "revoke", id: revoke[1], caller: guest?.id ?? null });
           return rawJsonResponse(res.bodyJson, res.status);
         }
 
@@ -1434,11 +1447,15 @@ export default {
         }
         const channelMatch = /^channels\/([^/]+)$/.exec(rest);
         if (channelMatch && (request.method === "PATCH" || request.method === "DELETE")) {
+          if (guest && request.method === "DELETE") return jsonResponse({ error: "Full access required." }, 403);
           const channelId = channelMatch[1];
           if (!UUID_RE.test(channelId)) {
             return jsonResponse({ error: "Invalid channel ID." }, 400);
           }
           const raw = await readRawBody(request);
+          if (guest && Object.keys(parseJsonObject(raw)).some(k => k !== "name" && k !== "topic")) {
+            return jsonResponse({ error: "Full access required." }, 403);
+          }
           if (request.method === "DELETE") {
             const res = await hub.deleteChannel(spaceId, channelId, raw);
             if (res.status === 200 && res.roomClose) {
@@ -1488,7 +1505,7 @@ export default {
             if (typeof body.pinned !== "boolean") {
               return jsonResponse({ error: "pinned is true or false." }, 400);
             }
-            const res = await hub.setMessageMeta(spaceId, channelId, messageId, { pinned: body.pinned, by: body.by }, info);
+            const res = await hub.setMessageMeta(spaceId, channelId, messageId, { pinned: body.pinned, by: guest?.label ?? body.by }, info);
             return rawJsonResponse(res.bodyJson, res.status);
           }
           if (!ownsMessage(info, guest?.id ?? body.deviceId)) {
@@ -1598,13 +1615,14 @@ export default {
           return rawJsonResponse(result.bodyJson, result.status);
         }
 
-        if (rest === "files" && (request.method === "PUT" || request.method === "POST")) {
-          const raw = await readRawBody(request);
-          const res = await hub.saveFile(spaceId, raw);
-          return rawJsonResponse(res.bodyJson, res.status);
-        }
-        if (rest === "files" && request.method === "DELETE") {
-          const res = await hub.deleteFile(spaceId, await readRawBody(request));
+        if (rest === "files" && ["PUT", "POST", "DELETE"].includes(request.method)) {
+          const body = await readJsonBody(request);
+          if (guest && typeof body.relPath === "string" && body.relPath.trim().startsWith("rules/")) {
+            return jsonResponse({ error: "Full access required to change rules." }, 403);
+          }
+          if (guest) body.updatedBy = guest.label;
+          const raw = JSON.stringify(body);
+          const res = request.method === "DELETE" ? await hub.deleteFile(spaceId, raw) : await hub.saveFile(spaceId, raw);
           return rawJsonResponse(res.bodyJson, res.status);
         }
 

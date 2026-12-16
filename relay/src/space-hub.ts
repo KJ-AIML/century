@@ -40,6 +40,7 @@ const BAD_ASSIGNEE_ID = {
 };
 
 export interface SpaceRpcResult {
+  removedFromRooms?: string[];
   status: number;
   bodyJson: string;
 }
@@ -347,6 +348,14 @@ export class SpaceHub extends DurableObject<Env> {
           PRIMARY KEY(space_id, device_id)
         );
       `);
+      // Older unused codes have no accountable issuer. Retire those codes only.
+      const inviteColumns = this.ctx.storage.sql.exec("PRAGMA table_info(device_invites)").toArray();
+      if (!inviteColumns.some(c => c.name === "minted_by")) {
+        this.ctx.storage.transactionSync(() => {
+          this.ctx.storage.sql.exec("ALTER TABLE device_invites ADD COLUMN minted_by TEXT");
+          this.ctx.storage.sql.exec("UPDATE device_invites SET revoked=1 WHERE device_hash IS NULL");
+        });
+      }
       // Board card order (rank, highest first). Existing cards keep their
       // newest-first order: rank starts as updated_at.
       const boardColumns = this.ctx.storage.sql
@@ -478,11 +487,14 @@ export class SpaceHub extends DurableObject<Env> {
   }
 
   async deviceScope(hash: string) {
-    const row = this.ctx.storage.sql.exec(`SELECT i.id,i.space_id FROM device_invites i
+    const row = this.ctx.storage.sql.exec(`SELECT i.id,i.space_id,d.label,d.last_seen FROM device_invites i
       JOIN joined_devices d ON i.id=d.id WHERE i.device_hash=? AND i.revoked=0`, hash).toArray()[0];
     if (!row) return null;
-    this.ctx.storage.sql.exec("UPDATE joined_devices SET last_seen=? WHERE id=?", Date.now(), row.id);
-    return { space: String(row.space_id), id: String(row.id) };
+    const now = Date.now();
+    if (now - Number(row.last_seen) >= 60000) {
+      this.ctx.storage.sql.exec("UPDATE joined_devices SET last_seen=? WHERE id=?", now, row.id);
+    }
+    return { space: String(row.space_id), id: String(row.id), label: String(row.label) };
   }
 
   async roomDeviceActive(id: string): Promise<boolean> {
@@ -501,10 +513,13 @@ export class SpaceHub extends DurableObject<Env> {
       if (caller && caller !== id) return { status: 403, bodyJson: JSON.stringify({ error: "Remove only this device." }) };
       const found = sql.exec("SELECT 1 FROM device_invites WHERE id=? AND space_id=? AND device_hash IS NOT NULL", id, space).toArray();
       if (!found.length) return { status: 404, bodyJson: JSON.stringify({ error: "Device not found." }) };
+      sql.exec("UPDATE device_invites SET revoked=1 WHERE minted_by=? AND device_hash IS NULL", id);
       sql.exec("DELETE FROM joined_devices WHERE id=?", id);
       sql.exec("UPDATE device_invites SET revoked=1,device_hash=NULL WHERE id=?", id);
       sql.exec("DELETE FROM space_devices WHERE space_id=? AND device_id=?", space, id);
-      return { status: 200, bodyJson: JSON.stringify({ removed: true }) };
+      const removedFromRooms = sql.exec("SELECT room_id FROM channels WHERE space_id=? AND room_id IS NOT NULL", space)
+        .toArray().map(row => String(row.room_id)).filter(Boolean);
+      return { status: 200, removedFromRooms, bodyJson: JSON.stringify({ removed: true }) };
     });
   }
 

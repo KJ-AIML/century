@@ -4,7 +4,7 @@ export const deviceSchema = `
   CREATE TABLE IF NOT EXISTS device_invites (
     id TEXT PRIMARY KEY, space_id TEXT NOT NULL, token_hash TEXT UNIQUE NOT NULL,
     inviter TEXT NOT NULL, label TEXT NOT NULL, expires INTEGER NOT NULL,
-    revoked INTEGER NOT NULL DEFAULT 0, device_hash TEXT UNIQUE
+    revoked INTEGER NOT NULL DEFAULT 0, device_hash TEXT UNIQUE, minted_by TEXT
   );
   CREATE INDEX IF NOT EXISTS device_invites_space ON device_invites(space_id);
   CREATE TABLE IF NOT EXISTS joined_devices (
@@ -14,8 +14,8 @@ export const deviceSchema = `
 `;
 
 export type InviteAction =
-  | { op: "mint"; hash: string; inviter: string; label: string }
-  | { op: "revoke"; id: string }
+  | { op: "mint"; hash: string; inviter: string; label: string; caller: string | null }
+  | { op: "revoke"; id: string; caller: string | null }
   | { op: "preview"; hash: string }
   | { op: "redeem"; hash: string; deviceHash: string; device: string };
 
@@ -26,25 +26,35 @@ export function deviceInvite(sql: SqlStorage, space: string, action: InviteActio
   const invalid = () => reply(404, { error: "Invalid device invite code." });
   const row = sql.exec("SELECT name FROM spaces WHERE id = ?", space).toArray()[0];
   if (!row) return invalid();
+  const issuer = (id: string) => sql.exec(`SELECT d.label FROM joined_devices d
+    JOIN device_invites i ON i.id=d.id WHERE d.id=? AND i.space_id=? AND i.revoked=0`,id,space).toArray()[0];
   if (action.op === "mint") {
+    const inviter = action.caller ? issuer(action.caller)?.label : action.inviter;
+    if (!inviter) return reply(403, { error: "Device access revoked." });
     if (!validLabel(action.label)) return reply(400, { error: "Invalid relay label." });
     const count = sql.exec(`SELECT count(*) AS n FROM device_invites
-      WHERE space_id=? AND revoked=0 AND device_hash IS NULL AND expires>?`, space, now).toArray()[0];
+      WHERE space_id=? AND minted_by IS ? AND revoked=0 AND device_hash IS NULL AND expires>?`,
+      space, action.caller, now).toArray()[0];
     if (Number(count.n) >= 20) return reply(429, { error: "Too many active device invites." });
     // Keep expired codes briefly to explain failures. Redeemed rows are the key registry.
     sql.exec("DELETE FROM device_invites WHERE space_id=? AND device_hash IS NULL AND expires < ?", space, now - 30 * day);
     const id = crypto.randomUUID(), expiresAt = now + day;
-    sql.exec("INSERT INTO device_invites(id,space_id,token_hash,inviter,label,expires) VALUES(?,?,?,?,?,?)",
-      id, space, action.hash, action.inviter, action.label, expiresAt);
+    sql.exec("INSERT INTO device_invites(id,space_id,token_hash,inviter,label,expires,minted_by) VALUES(?,?,?,?,?,?,?)",
+      id, space, action.hash, inviter, action.label, expiresAt, action.caller);
     return reply(200, { id, expiresAt });
   }
   const revoking = action.op === "revoke";
-  const item = sql.exec(`SELECT id,inviter,label,expires,revoked,device_hash IS NOT NULL AS used
+  const item = sql.exec(`SELECT id,inviter,label,expires,revoked,minted_by,device_hash IS NOT NULL AS used
     FROM device_invites WHERE space_id=? AND ${revoking ? "id" : "token_hash"}=?`,
     space, revoking ? action.id : action.hash).toArray()[0];
   if (!item) return invalid();
+  if (action.op === "revoke" && action.caller && action.caller !== item.minted_by) {
+    return reply(403, { error: "Cancel only your own codes." });
+  }
   if (item.used) return reply(409, { error: "Device invite already used." });
-  if (item.revoked) return reply(410, { error: "Device invite revoked." });
+  if (item.revoked || (item.minted_by && !issuer(String(item.minted_by)))) {
+    return reply(410, { error: "Device invite revoked." });
+  }
   if (Number(item.expires) <= now) return reply(410, { error: "Device invite expired." });
   if (revoking) {
     sql.exec("UPDATE device_invites SET revoked=1 WHERE id=?", item.id);

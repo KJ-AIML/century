@@ -16,7 +16,7 @@ test("an unused code expires at exactly 24 h, with no credential written", () =>
       const rows = db.prepare(query).all(...args);
       return { toArray: () => rows };
     } };
-    const issue = hash => deviceInvite(sql, "s", { op:"mint", hash, inviter:"Laptop", label:"Home" }, 100);
+    const issue = (hash,caller=null) => deviceInvite(sql, "s", { op:"mint", hash, inviter:"Laptop", label:"Home", caller }, 100);
     const expires = 100 + 86_400_000;
     issue("one");
     issue("two");
@@ -29,6 +29,10 @@ test("an unused code expires at exactly 24 h, with no credential written", () =>
     assert.equal(db.prepare("SELECT count(device_hash) AS n FROM device_invites").get().n, 1);
     for (let i = 0; i < 19; ++i) assert.equal(issue(String(i)).status, 200);
     assert.equal(issue("overflow").status, 429);
+    const guest = db.prepare("SELECT id FROM joined_devices").get().id;
+    assert.equal(issue("guest",guest).status,200);
+    db.prepare("DELETE FROM joined_devices WHERE id=?").run(guest);
+    assert.equal(deviceInvite(sql,"s",{op:"redeem",hash:"guest",deviceHash:"stale",device:"Other"},101).status,410);
     db.prepare("UPDATE device_invites SET label=? WHERE token_hash='two'").run("a".repeat(81));
     assert.notEqual(deviceInvite(sql, "s", { op:"redeem", hash:"two", deviceHash:"invalid", device:"Guest" }, 101).status, 200);
     assert.equal(db.prepare("SELECT count(device_hash) AS n FROM device_invites").get().n, 1);
@@ -43,10 +47,10 @@ test("a device invite admits one device to just its Space", async t => {
     await rm(dir, { recursive: true, maxRetries: 8, retryDelay: 200 });
   });
   const ca = readFileSync(relay.certPath);
-  function call(key, path, method = "GET", body) {
+  function call(key, path, method = "GET", body, mime = "application/json") {
     return new Promise((resolve, reject) => {
       const req = request(relay.url + (path.startsWith("/r/") ? "" : "/v1/spaces") + path, {
-        method, ca, agent: false, headers: { authorization: "Bearer " + key, "content-type": "application/json" },
+        method, ca, agent: false, headers: { authorization: "Bearer " + key, "content-type": mime },
       }, res => {
         let data = "";
         res.on("data", c => data += c);
@@ -56,7 +60,9 @@ test("a device invite admits one device to just its Space", async t => {
         });
       });
       req.on("error", e => reject(new Error(method + " " + path + ": " + e.message)));
-      req.end(body && JSON.stringify(body));
+      const data = body && JSON.stringify(body);
+      if (data) req.setHeader("content-length", Buffer.byteLength(data));
+      req.end(data);
     });
   }
   const create = name => relay.api("POST", "/v1/spaces", { name });
@@ -115,6 +121,23 @@ test("a device invite admits one device to just its Space", async t => {
   assert.equal((await call(key, here)).body.canManage, false);
   assert.equal((await call(relay.secret, here)).body.canManage, true);
   const channel = here + "/channels/" + a.channels[0].id;
+  const premade = await mint(key);
+  assert.equal((await preview(premade.token)).body.inviter,"Guest");
+  assert.equal((await call(second.key,invites+"/"+premade.id,"DELETE")).status,403);
+  for (const field of ["pinnedBrief","credentials","repos"]) {
+    assert.equal((await call(key,here,"PATCH",{[field]:"changed"})).status,403);
+  }
+  assert.equal((await call(key,here+"/channels","POST",{name:"extra"})).status,200);
+  assert.equal((await call(key,here+"/channels/order","POST",{})).status,403);
+  assert.equal((await call(key,channel,"PATCH",{topic:"Guest topic"})).status,200);
+  for (const method of ["PUT","POST","DELETE"]) {
+    assert.equal((await call(key,here+"/files",method,{relPath:" rules/notes.md ",content:"test"})).status,403);
+  }
+  for (const relPath of ["docs/test.md","share-resources/test.md"]) {
+    const saved = await call(key,here+"/files","PUT",{relPath,content:"test",updatedBy:"spoof"});
+    assert.equal(saved.body.file.updatedBy,"Guest");
+    assert.equal((await call(key,here+"/files","DELETE",{relPath})).status,200);
+  }
   for (const [path,method] of [[here,"PATCH"],[channel,"PATCH"],[channel,"DELETE"],
     [channel + "/members/" + crypto.randomUUID(),"DELETE"],[devices + "/" + second.deviceId,"DELETE"]]) {
     assert.equal((await call(key,path,method,{deviceId:second.deviceId,name:"Changed",archived:true})).status,403);
@@ -128,6 +151,10 @@ test("a device invite admits one device to just its Space", async t => {
   const posted = await card({op:"sync",after:0,posts:[{id,kind:"note",body:"hello"}]});
   assert.equal(posted.status,200,JSON.stringify(posted.body));
   const message = channel + "/messages/" + id;
+  const pin = await call(key,message+"/pin","POST",{pinned:true,by:"spoof"});
+  assert.equal(pin.body.meta.pinnedBy,"Guest");
+  const listed = async () => JSON.stringify((await call(relay.secret,channel+"/members")).body.devices);
+  assert.ok((await listed()).includes(member.localSessionId));
   for (const method of ["PATCH","DELETE"]) {
     assert.equal((await call(second.key,message,method,{deviceId:list.deviceId,body:"spoof"})).status,403);
   }
@@ -136,6 +163,9 @@ test("a device invite admits one device to just its Space", async t => {
   assert.equal((await call(second.key,here)).status,403);
   assert.equal((await call(relay.secret,devices+"/"+list.deviceId,"DELETE")).status,200);
   assert.equal((await call(key,here)).status,403);
+  assert.ok(!(await listed()).includes(member.localSessionId));
+  assert.match((await redeem(premade.token)).body.error,/revoked/);
+  assert.match((await call(token,base+"files","POST","upload","image/png")).body.error,/revoked/);
   assert.match((await card({op:"sync",after:0,posts:[]})).body.error,/revoked/);
   assert.match((await call(token,base+"files/"+crypto.randomUUID())).body.error,/revoked/);
   assert.deepEqual((await call(relay.secret,devices)).body.devices,[]);
