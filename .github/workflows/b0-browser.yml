@@ -1,0 +1,33 @@
+name: B0 browser isolation evidence
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tests/b0-browser/**'
+      - '.github/workflows/b0-browser.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  webkit:
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: tests/b0-browser
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build isolated Tauri fixture
+        run: |
+          cargo build --locked
+          cargo test --locked
+      - name: Measure WKWebView isolation
+        run: node run.mjs
+      - name: Save machine-readable observations
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: b0-wkwebview
+          path: tests/b0-browser/results/darwin.json
+          if-no-files-found: warn

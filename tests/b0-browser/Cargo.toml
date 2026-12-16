@@ -1,0 +1,16 @@
+[package]
+name = "century-b0"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = "=2.7.6"
+
+[dependencies]
+tauri = { version = "=2.12.7", features = ["unstable", "custom-protocol"] }
+uuid = { version = "1", features = ["v4"] }
+
+[profile.dev]
+debug = 0
+incremental = false

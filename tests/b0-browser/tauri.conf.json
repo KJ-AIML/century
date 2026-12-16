@@ -1,0 +1,8 @@
+{
+  "productName":"Century B0",
+  "identifier":"dev.century.b0",
+  "version":"0.0.0",
+  "build":{"frontendDist":"assets"},
+  "app":{"windows":[],"security":{"capabilities":["main-only"]}},
+  "bundle":{"active":false,"icon":["../../src-tauri/icons/icon.png","../../src-tauri/icons/icon.ico"]}
+}

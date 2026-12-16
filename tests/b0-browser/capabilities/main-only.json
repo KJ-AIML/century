@@ -1,0 +1,6 @@
+{
+  "identifier":"main-only",
+  "description":"Only the packaged main view may run the harmless positive control.",
+  "webviews":["main"],
+  "permissions":["allow-probe"]
+}
