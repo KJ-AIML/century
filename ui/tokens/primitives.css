@@ -16,6 +16,12 @@
   --c-onyx-14: #222226;
   --c-onyx-15: #232327;
   --c-onyx-19: #2e2e33;
+  /* Skeleton blocks and their shimmer band (designs/skeletons K-0) */
+  --c-onyx-12: #1e1e21;
+  --c-onyx-15-b: #242428;
+  --c-onyx-16: #26262a;
+  --c-onyx-17: #2a2a2e;
+  --c-onyx-20: #303035;
   --c-onyx-45: #6e6e76;
   --c-onyx-57: #8e8e96;
   --c-onyx-65: #a1a1a8;
@@ -32,6 +38,7 @@
   --c-graphite-19: #2a2e35;
   --c-graphite-20: #2e323a;
   --c-graphite-21: #30343b;
+  --c-graphite-25: #3a3e46;
   --c-graphite-31: #474c55;
   --c-graphite-38: #5b5f68;
   --c-graphite-41: #64666d;

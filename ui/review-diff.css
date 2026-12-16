@@ -180,7 +180,7 @@
   color: var(--fg-muted);
   font-size: 12.5px;
 }
-#sheet .live-desk.conv .rv-loading { margin: 0; padding: 16px; color: var(--fg-muted); font-size: 12.5px; }
+#sheet .live-desk.conv .rv-file .sk-patch { padding: 16px; }
 
 /* Problems (frame 08c): reason, then Retry / Review uncommitted changes / Pick a session. */
 #sheet .live-desk.conv .rv-problem {

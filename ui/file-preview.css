@@ -34,7 +34,8 @@
 #sheet .live-desk.conv .fp-tool[data-copied] { color: var(--ok-fg); }
 #sheet .live-desk.conv .fp-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
 #sheet .live-desk.conv .fp-body:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-#sheet .live-desk.conv .fp-loading { margin: 0; padding: 24px; color: var(--fg-muted); font-size: 12.5px; }
+#sheet .live-desk.conv .fp-skeleton { padding: 20px 24px; gap: 14px; }
+#sheet .live-desk.conv .fp-skeleton > .sk-list-row { min-height: 18px; }
 
 /* Markdown (03a): reader.js output, inert. */
 #sheet .live-desk.conv .fp-markdown { padding: 16px 24px 32px; color: var(--fg-muted); font: 400 13.5px/1.65 var(--display); overflow-wrap: anywhere; }
