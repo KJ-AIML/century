@@ -10,7 +10,8 @@
 // Exit 0 when every step passes or is a marked pending step that fails; 1 otherwise.
 // A pending step that passes is reported as XPASS so its marker can be removed.
 import { execFileSync } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { flows } from "./flows.mjs";
 import { agentWorkFlows } from "./agent-work-flows.mjs";
@@ -111,7 +112,7 @@ try {
       if (logs) console.log(`\n--- device ${name} stderr ---\n${logs.slice(-2000)}`);
     }
   }
-  if (!keep && !failed) rmSync(work, { recursive: true });
+  if (!keep && !failed) await rm(work, { recursive: true, maxRetries: 8, retryDelay: 200 });
   else console.log(`\nKept ${work}`);
 }
 
