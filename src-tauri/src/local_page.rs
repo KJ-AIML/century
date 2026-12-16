@@ -4,6 +4,8 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
 use std::time::Duration;
 use tauri::{Url, Webview};
 
+pub(crate) mod discovery;
+
 const INVALID: &str = "not-local";
 const DENIED: &str = "user-action-required";
 const STOPPED: &str = "server-stopped";
@@ -25,6 +27,15 @@ impl LocalPage {
         {
             return Err(INVALID);
         }
+        // Exact localhost is a display alias only. Never send a hostname to
+        // the socket API or OS opener, even when typed manually.
+        let normalized;
+        let raw = if let Some(tail) = raw.strip_prefix("http://localhost:") {
+            normalized = format!("http://127.0.0.1:{tail}");
+            normalized.as_str()
+        } else {
+            raw
+        };
         let rest = raw.strip_prefix("http://").ok_or(INVALID)?;
         let authority = rest.split(['/', '?']).next().ok_or(INVALID)?;
         let (ip, port) = if let Some(port) = authority.strip_prefix("127.0.0.1:") {
@@ -180,7 +191,8 @@ mod tests {
     fn rejects_aliases_and_ambiguous_authorities_before_normalization() {
         for authority in [
             "127.0.0.1",
-            "localhost:80",
+            "localhost.evil:80",
+            "localhost:80@other",
             "localhost.:80",
             "rebind.invalid:80",
             "127.0.0.1:",

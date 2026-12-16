@@ -196,6 +196,13 @@ impl Controller {
                 options["runId"] = json!(run);
                 return Ok(options);
             }
+            "desktop.localPages" => {
+                let task = field(&p, "taskId")?;
+                let members = self.store.apply("task.members", json!({"taskId":task}))?;
+                return crate::local_page::discovery::list(task, &members, &p["retryUrl"], |key| {
+                    self.terminals.recent_output(key)
+                });
+            }
             "terminal.open" => {
                 let size = crate::terminal::Dimensions::parse(&p)?;
                 if let Some(session_id) = p["taskId"].as_str().and_then(|s| s.strip_prefix("session:")) {

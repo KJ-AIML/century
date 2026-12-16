@@ -278,6 +278,11 @@ pub mod headless {
             let local = serde_json::json!({"url":"http://127.0.0.1:8080/","userClicked":true});
             assert_eq!(device.dispatch("desktop.validateLocalPage", local.clone()).unwrap()["port"], 8080);
             assert!(device.dispatch("desktop.openLocalPage", local).is_err());
+            let workspace = device.dispatch("workspace.create", serde_json::json!({"name":"Local","path":dir.path()})).unwrap();
+            let task = device.dispatch("task.create", serde_json::json!({"workspaceId":workspace["id"],"title":"Pages"})).unwrap();
+            let pages = device.dispatch("desktop.localPages", serde_json::json!({"taskId":task["id"]})).unwrap();
+            assert_eq!(pages, serde_json::json!([]));
+            assert!(device.dispatch("desktop.localPages", serde_json::json!({"taskId":"session:unknown"})).is_err());
             // Notifications are recorded, not shown, on a windowless device.
             let note = device
                 .dispatch("desktop.notify", serde_json::json!({"kind":"test","title":"Century"}))
