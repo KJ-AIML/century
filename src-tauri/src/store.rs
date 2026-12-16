@@ -11,6 +11,7 @@ mod agent_prompts;
 mod agent_autostart;
 mod agent_profiles;
 mod relay_profiles;
+use relay_profiles::migration;
 mod relay_routes;
 mod relay_stats;
 pub mod attachments;
@@ -141,7 +142,10 @@ impl Store {
         }
         let mut db = Connection::open(path)?;
         db.busy_timeout(Duration::from_secs(5))?;
-        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")?;
+        let backup = migration::backup(&db, path)?;
+        if backup.is_none() {
+            db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")?;
+        }
         restrict_to_owner(path);
         // SQLite requires foreign keys disabled *before* the transaction that rebuilds
         // a referenced parent. Other connections keep enforcing their own constraints.
@@ -149,7 +153,7 @@ impl Store {
         db.pragma_update(None, "foreign_keys", before >= 4)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version > 4 {
+        if version > migration::VERSION {
             return Err("This workspace database was written by a newer Century version.".into());
         }
         if version == 0 {
@@ -226,8 +230,19 @@ impl Store {
         context_care::initialize(&tx)?;
         turns::initialize(&tx)?;
         session_admin::run_space_agents_in_century(&tx)?;
+        migration::prepare(&tx, backup.as_deref())?;
+        if version != migration::VERSION {
+            tx.pragma_update(None, "user_version", migration::VERSION)?;
+        }
         tx.commit()?;
         db.pragma_update(None, "foreign_keys", true)?;
+        migration::resume(&mut db)?;
+        if backup.is_some() {
+            // Closing releases the exclusive upgrade lock. Old binaries now reject
+            // the version before they can start background or detached writers.
+            drop(db);
+            return Self::initialize(path);
+        }
         Ok(Self {
             db: Arc::new(Mutex::new(db)),
         })

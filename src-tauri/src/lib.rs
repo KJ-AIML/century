@@ -73,6 +73,9 @@ fn route(team: &Arc<team::Team>, core: &Controller, op: &str, payload: Value) ->
         "desktop.teamJoin" => return team.join(&payload),
         "desktop.teamJoinCode" => return team.join_code(&payload),
         "desktop.teamRelayConfig" => return team.relay_config(&payload),
+        "relay.migrationStatus" | "relay.migrationRetry" | "relay.confirmSpace" => {
+            return team.store().relay_migration(op, &payload);
+        }
         "relay.list" | "relay.add" | "relay.test" | "relay.rename" | "relay.rotate"
         | "relay.disconnect" | "relay.retry" | "relay.remove" => {
             return team.store().relay_profile(op, &payload);

@@ -74,6 +74,7 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             Ok(json!(true))
         }
         "relay-config-get" => {
+            if migration::retired(db)? { return Ok(Value::Null); }
             let row = db
                 .query_row(
                     "SELECT url,secret FROM team_relay_config WHERE single=1",
@@ -84,6 +85,9 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             Ok(row.unwrap_or(Value::Null))
         }
         "relay-config-set" => {
+            if migration::retired(db)? {
+                return Err("This board uses relay profiles. Open Settings to manage them.".into());
+            }
             let raw_url = optional(p, "url", 512)?.unwrap_or("").trim_end_matches('/');
             if raw_url.is_empty() {
                 db.execute("DELETE FROM team_relay_config WHERE single=1", [])?;
@@ -491,7 +495,11 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             "SELECT task_id AS taskId,session_id AS sessionId,host_task AS hostTask,
             invite_path AS path,after_seq AS after FROM team_links l",
             "WHERE NOT EXISTS(SELECT 1 FROM team_revocations r
-            WHERE r.task_id=l.task_id AND r.session_id=l.session_id) ORDER BY task_id,session_id",
+            WHERE r.task_id=l.task_id AND r.session_id=l.session_id)
+            AND NOT EXISTS(SELECT 1 FROM relay_holds h WHERE h.kind='task' AND h.local_id=l.task_id)
+            AND NOT EXISTS(SELECT 1 FROM local_space_channels c JOIN relay_holds h
+                ON h.kind='space' AND h.local_id=c.space_id WHERE c.local_task_id=l.task_id)
+            ORDER BY task_id,session_id",
             []
         )?)),
         "team-revoked" => {
@@ -805,6 +813,9 @@ fn accept_post(db: &Connection, task: &str, session: &str, p: &Value) -> Result<
 }
 
 pub(super) fn relay_snapshot(db: &Connection) -> Result<Value> {
+    if migration::retired(db)? {
+        return Ok(json!({"url":"","hasSecret":false,"migrated":true}));
+    }
     let row = db
         .query_row(
             "SELECT url, secret<>'' FROM team_relay_config WHERE single=1",

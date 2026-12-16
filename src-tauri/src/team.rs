@@ -144,6 +144,9 @@ impl Team {
     }
 
     pub(crate) fn relay_config(&self, p: &Value) -> Result<Value, String> {
+        if self.store.relay_migration("relay.migrationStatus", &json!({}))?["state"].is_string() {
+            return Err("This board uses relay profiles. Open Settings to manage them.".into());
+        }
         let raw_url = p["url"].as_str().unwrap_or("").trim().trim_end_matches('/');
         let verify = p["verify"].as_bool().unwrap_or(true);
         let mut health = Value::Null;

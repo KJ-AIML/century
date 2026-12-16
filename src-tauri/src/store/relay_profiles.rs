@@ -1,6 +1,7 @@
 //! Local relay profiles. Only the native desktop route can invoke these operations.
-//! The legacy relay config is intentionally independent until explicit migration.
+//! The legacy singleton is imported by migration during an exclusive schema upgrade.
 use super::*;
+pub(crate) mod migration;
 use std::io::Read;
 
 pub(super) fn initialize(db: &Connection) -> Result<()> {
