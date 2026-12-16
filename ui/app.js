@@ -70,11 +70,14 @@ import { installLocatedFiles } from "./located-files.js";
 import { installSelectMenu } from "./select-menu.js";
 import { installProjectFolders, folderMenuResolvers } from "./project-folders.js";
 import { installSwitcher } from "./project-switcher.js";
-import { installRightPanel } from "./right-panel.js";
+import { installRightPanel, panelOf, activeSurface } from "./right-panel.js";
+import { installTerminalTab } from "./terminal-tab.js";
 
 const $ = (id) => document.getElementById(id);
 // Batch 1 S3 (set up below, painted by paint()).
 let folders = null, switcher = null;
+// Batch 2 P2: the right panel's Terminal tab (set up below; paint() asks it which terminal to dock).
+let terminalTab = null;
 const emptyData = {
   workspaces: [],
   sessions: [],
@@ -544,7 +547,7 @@ function paint() {
   } else chatFollow.after();
   workbench.render();
   state.boardAfterPaint?.();
-  placeTerminal({view:state.view, taskId:state.view === "desk" ? state.taskId : ""});
+  placeTerminal({view:state.view, taskId:state.view === "desk" ? state.taskId : "", right:state.view === "desk" ? terminalTab?.afterPaint() || "" : ""});
   membersUi?.sync();
   channelsUi?.sync();
   if (["approval", "input", "workspaces", "choose-session", "project-target", "members"].includes(state.dialog?.type))
@@ -3471,6 +3474,8 @@ chatImages = installChatImages({ state, invoke, announce, showError });
 membersUi = installMembers({ state, paint: () => paint(), invoke, patch, openDialog, closeModal, announce, syncWatch, onMention: addressMention });
 // Batch 2 P1: the right work panel (tabs, launcher, 44 px strip, Esc back to the opener).
 installRightPanel({ state, paint: () => paint(), saveView, closeMembers: () => membersUi?.close?.() });
+terminalTab = installTerminalTab({ state, invoke, onError: showError, paint: () => paint(),
+  panelTab: () => { const key = activeSurface(state); return panelOf(state).tabs.find((x) => x.key === key && x.tool === "terminal") || null; } });
 // W2: channel settings, message edit / delete / pin, links and jumps (channels.js).
 channelsUi = installChannels({
   state, invoke, copy, announce, syncWatch,

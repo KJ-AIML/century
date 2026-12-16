@@ -28,12 +28,14 @@ export const isAgentTab = (taskId) => String(taskId).startsWith("session:");
 
 /**
  * Where the terminal shows: the Terminal view fills the main column, the panel sits under a task
- * conversation (IA.md §2), "" hides it. Nothing shows without an open terminal (the view then
- * renders its empty state in #page).
+ * conversation (IA.md §2), "right" docks it in the right work panel's Terminal tab (Batch 2 P2),
+ * "" hides it. Nothing shows without an open terminal (the view then renders its empty state in
+ * #page). One dialog, so one placement at a time: the view, then the right tab, then the bottom.
  */
-export function terminalMode({ view, taskId, panelOpen, count }) {
+export function terminalMode({ view, taskId, panelOpen, count, right = false }) {
   if (!count) return "";
   if (view === "terminal") return "view";
+  if (view === "desk" && taskId && right) return "right";
   if (view === "desk" && taskId && panelOpen) return "panel";
   return "";
 }

@@ -132,8 +132,10 @@ const base = (extra = {}) => ({
   assert.match(html, /data-surface="launcher"/);
   assert.match(html, /<div class="panel-details" hidden>/, "Details stays in the DOM, hidden");
   assert.match(html, /placeholder="Search files or enter a local URL"/);
-  for (const [id, label] of [["review", "Review changes"], ["file", "Open file"], ["terminal", "Terminal"], ["browser", "Browser"]])
+  for (const [id, label] of [["review", "Review changes"], ["file", "Open file"], ["browser", "Browser"]])
     assert.match(html, new RegExp('data-act="panel-open" data-id="' + id + '" disabled aria-disabled="true"><svg[\\s\\S]*?' + label + '</span><small class="launch-hint">Coming soon<'), label + " is disabled in P1");
+  // P2 shipped Terminal: enabled without the flag (tests/terminal-tab.mjs covers the tab).
+  assert.match(html, /data-act="panel-open" data-id="terminal"><svg[\s\S]*?Terminal<\/span><small class="launch-hint">This card&#39;s folder</, "Terminal is live (P2)");
   assert.match(html, /data-act="investigate" data-id="t" title="Ask a participant">[\s\S]*?Side question<\/span><small class="launch-hint">Not posted to this card</);
   // Background tasks: every agent on the card with live status; Needs you from the pending request.
   assert.match(html, /Background tasks<\/span> <span class="count">3<\/span><small class="bg-scope">All agents on this card</);
@@ -273,7 +275,7 @@ try {
   await a.until(() => document.activeElement?.matches("[data-panel-search]"), "+ focuses the launcher search");
   const launch = await a.ev(() => [...document.querySelectorAll("#sheet .launch-row")].map((b) => [b.querySelector(".launch-label").textContent, b.disabled, b.querySelector(".launch-hint").textContent]));
   assert.deepEqual(launch.map((r) => r[0]), ["Review changes", "Open file", "Terminal", "Browser", "Side question"]);
-  assert.deepEqual(launch.slice(0, 4).map((r) => [r[1], r[2]]), Array(4).fill([true, "Coming soon"]));
+  assert.deepEqual(launch.slice(0, 4).map((r) => [r[1], r[2]]), [[true, "Coming soon"], [true, "Coming soon"], [false, "This channel's folder"], [true, "Coming soon"]], "Terminal shipped in P2");
   assert.equal(launch[4][1], false);
   assert.equal(await a.ev(() => Math.round(document.querySelector("#sheet .work-panel").getBoundingClientRect().width)), 520, "the launcher opens at 520 px (frame 01)");
   assert.equal(await a.ev(() => getComputedStyle(document.querySelector("#sheet .launch-row .launch-hint")).display !== "none"), true, "Coming soon is visible");

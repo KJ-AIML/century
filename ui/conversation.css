@@ -1063,6 +1063,57 @@ html:not([data-platform="macos"]) #sheet .live-desk.conv .conv-kbd .k-mac { disp
 #sheet .live-desk.conv .panel-soon .glyph { color: var(--fg-icon); }
 #sheet .live-desk.conv .panel-soon h3 { margin: 0; }
 #sheet .live-desk.conv .panel-soon p { margin: 0; font-size: 12.5px; line-height: 1.5; }
+/* Batch 2 P2: Terminal tab (frame 05). Session chips, the slot task-terminal.js docks the shared
+   terminal over (graphite like the terminal itself), and the key row. */
+#sheet .live-desk.conv .term-tab { display: flex; flex-direction: column; place-items: stretch; padding: 0; }
+#sheet .live-desk.conv .term-tab-head { display: flex; flex: none; align-items: center; gap: 4px; min-width: 0; height: 40px; padding: 0 8px; border-bottom: 1px solid var(--border-subtle); }
+#sheet .live-desk.conv .term-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--fg-muted);
+  font: 400 12.5px/1 var(--display);
+  white-space: nowrap;
+}
+#sheet .live-desk.conv .term-chip:hover:enabled { background: var(--bg-hover); color: var(--fg-default); }
+#sheet .live-desk.conv .term-chip[aria-pressed="true"] { background: var(--bg-raised); color: var(--fg-default); }
+#sheet .live-desk.conv .term-chip:disabled { opacity: .5; }
+#sheet .live-desk.conv .term-chip .glyph { width: 13px; height: 13px; }
+#sheet .live-desk.conv .term-chip-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--fg-muted); }
+#sheet .live-desk.conv .term-chip[data-note="working"] .term-chip-dot { background: var(--ok-fg); }
+#sheet .live-desk.conv .term-chip[data-note="needs input"] .term-chip-dot { background: var(--warn-fg); }
+#sheet .live-desk.conv .term-chip-note { color: var(--fg-muted); font-size: 12px; }
+#sheet .live-desk.conv .term-chip-note::before { content: "· "; }
+#sheet .live-desk.conv .term-chip[data-note="working"] .term-chip-note { color: var(--ok-fg); }
+#sheet .live-desk.conv .term-chip[data-note="needs input"] .term-chip-note { color: var(--warn-fg); }
+#sheet .live-desk.conv .term-tab-end { margin-left: auto; }
+#sheet .live-desk.conv .term-tab-slot { display: grid; flex: 1 1 auto; place-items: center; min-height: 0; padding: 24px; background: var(--term-bg); color: var(--term-muted); }
+#sheet .live-desk.conv .term-tab-empty { display: grid; justify-items: center; gap: 8px; max-width: 300px; text-align: center; }
+#sheet .live-desk.conv .term-tab-empty :is(h3, p) { margin: 0; }
+#sheet .live-desk.conv .term-tab-empty h3 { color: var(--term-fg); font-size: 13px; }
+#sheet .live-desk.conv .term-tab-empty p { font-size: 12.5px; line-height: 1.5; }
+#sheet .live-desk.conv .term-tab-empty[data-state="unavailable"] > .glyph { color: var(--warn-fg); }
+#sheet .live-desk.conv .term-tab-keys { display: flex; flex: none; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-top: 1px solid var(--border-subtle); }
+#sheet .live-desk.conv .term-key {
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: none;
+  color: var(--fg-soft);
+  font: 400 11.5px/1 var(--display);
+}
+#sheet .live-desk.conv .term-key:hover:enabled { background: var(--bg-hover); color: var(--fg-default); }
+#sheet .live-desk.conv .term-key:disabled { opacity: .5; }
+@container work-panel (max-width: 340px) {
+  #sheet .live-desk.conv .term-full span, #sheet .live-desk.conv .term-chip-note { display: none; }
+}
 #sheet .live-desk.conv:has(> .work-panel:not([hidden]):is([data-surface="tool"], [data-surface="launcher"])) { --context-size: min(520px, 60vw); }
 @container work-panel (max-width: 340px) {
   #sheet .live-desk.conv .panel-tab:not(.is-pinned[aria-pressed="true"]) { padding: 0; width: 32px; justify-content: center; }

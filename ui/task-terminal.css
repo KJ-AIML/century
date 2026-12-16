@@ -1,8 +1,9 @@
 /* Rework R9, the Terminal (design: century-brand/app-redesign COMPONENTS.md "Terminal", "Tabs",
    "Empty state"; IA.md §2 Terminal, §3 ⌃` and ← →; renders terminal-*, task-term-*).
-   One #terminal-dock for two places, set by task-terminal.js on .frame[data-term]:
+   One #terminal-dock for three places, set by task-terminal.js on .frame[data-term]:
      view  : the Terminal view, the whole main column (tabs row 44, quick bar 36, screen);
-     panel : under a task conversation, as wide as the conversation column, 42 % high.
+     panel : under a task conversation, as wide as the conversation column, 42 % high;
+     right : over the right work panel's Terminal tab slot (Batch 2 P2).
    The terminal is graphite in every theme (--bg-term). Tokens only; the ANSI colours below are
    terminal tokens built from the palette primitives. */
 
@@ -74,6 +75,20 @@
   height: var(--term-panel-h, 42%);
   border-top: 1px solid var(--border-subtle);
 }
+/* Batch 2 P2: docked over the right work panel's Terminal tab slot (task-terminal.js measureRight).
+   The tab draws its own session chips and key row around the slot, so only the screen and the
+   exit banner show here. */
+.terminal-dock[data-mode="right"] {
+  inset: auto;
+  left: var(--term-x, 0px);
+  top: var(--term-y, 0px);
+  width: var(--term-w, 0px);
+  height: var(--term-h, 0px);
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.terminal-dock[data-mode="right"] .terminal-header,
+.terminal-dock[data-mode="right"] .terminal-quick-bar { display: none; }
+.terminal-dock[data-mode="right"] .terminal-screens { padding: 12px 8px 8px 16px; }
 #terminal-dock [hidden] { display: none; }
 
 /* ---------- header: tabs + new shell + status + actions ---------- */
