@@ -147,20 +147,25 @@ fn read_device_label() -> String {
 pub(super) fn outbox(db: &Connection, task: &str, session: &str) -> Result<Value> {
     identity(db, task, session)?;
     let (_, _, start, _) = binding(db, task, session)?;
-    let rows = query(db,MESSAGES,
+    let mut rows = query(db,MESSAGES,
         "AS m WHERE task_id=?1 AND seq>?3 AND
          (session_id=?2 OR (session_id IS NULL AND ?2=(SELECT l.session_id FROM team_links l
              JOIN task_participants p USING(task_id,session_id) WHERE l.task_id=?1 AND l.start_seq<m.seq
              AND NOT EXISTS(SELECT 1 FROM team_revocations r WHERE r.task_id=l.task_id AND r.session_id=l.session_id)
              ORDER BY l.last_error IS NOT NULL,l.start_seq,l.session_id LIMIT 1)))
          AND NOT EXISTS(SELECT 1 FROM team_seen WHERE task_id=?1 AND message_id=m.id)
-         AND (m.quote_of IS NULL OR (EXISTS(SELECT 1 FROM team_seen WHERE task_id=?1 AND message_id=m.quote_of)
+         AND ((m.anchor IS NULL AND m.quote_part=0) OR EXISTS(SELECT 1 FROM anchor_support WHERE task_id=?1 AND session_id=?2))
+         AND (m.quote_of IS NULL OR ((EXISTS(SELECT 1 FROM team_seen WHERE task_id=?1 AND message_id=m.quote_of)
+             OR EXISTS(SELECT 1 FROM messages p WHERE p.task_id=?1 AND p.id=m.quote_of AND p.quote_part=1))
              AND EXISTS(SELECT 1 FROM quote_support WHERE task_id=?1 AND session_id=?2)))
          AND (m.reply_to IS NULL OR EXISTS(SELECT 1 FROM team_seen WHERE task_id=?1 AND message_id=m.reply_to))
          AND (m.recipient_id IS NULL OR EXISTS(SELECT 1 FROM task_participants p WHERE p.task_id=?1
              AND p.session_id=m.recipient_id AND (p.session_id IN (SELECT id FROM team_proxies)
              OR p.session_id IN (SELECT session_id FROM team_links WHERE task_id=?1))))
          ORDER BY m.seq LIMIT 6",params![task,session,start])?;
+    // Never split a freshly committed pair at the outbox limit. The Worker
+    // stores one sync request atomically, though readers still paginate it.
+    if rows.last().is_some_and(|m| m["quotePart"] == true) { rows.pop(); }
     Ok(json!(rows))
 }
 
@@ -196,6 +201,10 @@ pub(super) fn import(db: &Connection, request: &Value) -> Result<Value> {
         return Err("The host removed this team member.".into());
     }
     sync_roster(db, task, &host_task, &workspace, members)?;
+    db.execute("DELETE FROM anchor_support WHERE task_id=?1 AND session_id=?2", params![task,session])?;
+    if page["anchorVersion"] == 1 && page["quoteOf"] == 1 {
+        db.execute("INSERT INTO anchor_support VALUES(?1,?2)", params![task,session])?;
+    }
     db.execute("DELETE FROM quote_support WHERE task_id=?1 AND session_id=?2", params![task,session])?;
     if page["quoteOf"] == 1 {
         db.execute("INSERT INTO quote_support VALUES(?1,?2)", params![task,session])?;
@@ -238,7 +247,8 @@ pub(super) fn import(db: &Connection, request: &Value) -> Result<Value> {
         {
             let existing = by_id(db, MESSAGES, id)?;
             if existing["taskId"] != task
-                || ["sessionId", "recipientId", "kind", "body", "replyTo", "quoteOf"]
+                || (existing["quotePart"] == true) != (remote["quotePart"] == true)
+                || ["sessionId", "recipientId", "kind", "body", "replyTo", "quoteOf", "anchor"]
                     .iter()
                     .any(|k| existing[*k] != remote[*k])
             {
@@ -248,7 +258,7 @@ pub(super) fn import(db: &Connection, request: &Value) -> Result<Value> {
         } else {
             let saved = import_message(db, task, &host_task, &workspace, remote, id)?;
             // A person's answer from another device to one of this device's agent requests.
-            if saved["quoteOf"].is_null() {
+            if saved["quoteOf"].is_null() && saved["quotePart"] != true {
                 super::agent_prompts::on_imported(db, &saved)?;
             }
             super::settle_questions(db, &saved)?;
@@ -483,8 +493,16 @@ fn import_message(
     }
     // Files on the post (relay room files, downloaded on demand).
     let files = super::attachments::import_remote(db, task, host, &row["attachments"])?;
+    // Only trust the relay's authoritative room file digest, never the sender's anchor.
+    let referenced = row["anchor"]["attachmentId"].as_str();
+    for id in files.iter().map(|file| field(file, "id")).chain(referenced) {
+        if let Some(hash) = row["attachmentHashes"][id].as_str().filter(|h| h.len() == 64) {
+            db.execute("UPDATE chat_attachments SET sha256=?3 WHERE task_id=?1 AND id=?2 AND remote=1 AND sha256 IS NULL",
+                params![task,id,hash])?;
+        }
+    }
     let mut payload = json!({"taskId":task,"sessionId":sender,"recipientId":to,"kind":row["kind"],
-        "body":row["body"],"replyTo":row["replyTo"],"quoteOf":row["quoteOf"],"author":clipped(author,130)});
+        "body":row["body"],"replyTo":row["replyTo"],"quoteOf":row["quoteOf"],"quotePart":row["quotePart"],"anchor":row["anchor"],"author":clipped(author,130)});
     if !files.is_empty() {
         payload["attachments"] = json!(files);
     }

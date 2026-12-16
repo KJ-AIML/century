@@ -300,7 +300,7 @@ pub(super) struct Post {
 fn posts(db: &Connection, task: &str) -> Result<Vec<Post>> {
     let roster = collaboration::roster(db, task)?;
     let mut stmt = db.prepare_cached(
-        "SELECT id,session_id,reply_to,created_at,recipient_id,body FROM messages WHERE task_id=?1 AND quote_of IS NULL ORDER BY seq",
+        "SELECT id,session_id,reply_to,created_at,recipient_id,body FROM messages WHERE task_id=?1 AND quote_of IS NULL AND quote_part=0 ORDER BY seq",
     )?;
     let rows = stmt
         .query_map([task], |r| {

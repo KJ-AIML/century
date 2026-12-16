@@ -215,7 +215,7 @@ export function artifactsPanel(s,expanded=false) {
     Object.entries(fileLabels).filter(([v])=>files.some(f=>f.kind===v)).map(([v,label])=>'<option value="'+v+'" '+(filter===v?"selected":"")+'>'+L(label)+'</option>').join("")+'</select></label>'+
     preview+list.map(f=>'<button type="button" class="artifact-row" data-act="preview-file" data-id="'+esc(f.path)+'" aria-pressed="'+(file?.path===f.path)+'" title="'+esc(f.path)+'">'+
     '<small>'+esc((f.path.split(".").at(-1)||f.kind).slice(0,6).toUpperCase())+'</small><span>'+esc(f.path)+'</span>'+(!f.exists?'<em>'+L("Reference")+'</em>':icon("right",12))+'</button>').join("")+
-    (shown.length?'<div class="ci-side" role="group" aria-label="'+L("Attachments in this conversation")+'">'+(list.length?'<h4 class="ci-side-head">'+L("Attachments")+' <small>'+shown.length+'</small></h4>':"")+attachmentRowsHtml(shown,s.taskId)+'</div>':"")+
+    (shown.length?'<div class="ci-side" role="group" aria-label="'+L("Attachments in this conversation")+'">'+(list.length?'<h4 class="ci-side-head">'+L("Attachments")+' <small>'+shown.length+'</small></h4>':"")+attachmentRowsHtml(shown,s.taskId,Boolean(s.rightPanel))+'</div>':"")+
     (list.length||shown.length?"":'<p class="wb-empty">'+L("No files in this selection.")+'</p>')+'</section>';
 }
 export function workbenchDocument(s) {

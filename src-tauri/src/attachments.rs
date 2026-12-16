@@ -114,7 +114,16 @@ fn read_source(p: &Value) -> Result<(Vec<u8>, String), String> {
     Ok((bytes, given_name.unwrap_or("file").to_owned()))
 }
 
-/// `attachment.add { taskId, path? | dataBase64?, name?, mime? }` -> the attachment object.
+fn valid_excerpt(mime: &str, bytes: &[u8]) -> bool {
+    match mime {
+        "image/png" => bytes.len() <= 512 * 1024 && bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "text/plain" => bytes.len() <= 128 * 1024 && !bytes.contains(&0) &&
+            std::str::from_utf8(bytes).is_ok_and(|s| s.replace("\r\n","\n").replace('\r',"\n").lines().count() <= 100),
+        _ => false,
+    }
+}
+
+/// `attachment.add { taskId, path? | dataBase64?, name?, mime?, excerpt? }` -> the attachment object.
 pub(crate) fn add(team: &Team, p: &Value) -> Result<Value, String> {
     let task = p["taskId"].as_str().filter(|s| !s.is_empty()).ok_or("Missing taskId.")?;
     team.store().apply("task.get", json!({"taskId": task}))?;
@@ -127,6 +136,13 @@ pub(crate) fn add(team: &Team, p: &Value) -> Result<Value, String> {
     }
     let name = clean_name(&raw_name);
     let mime = detect(&bytes, &name, p["mime"].as_str());
+    let excerpt = p["excerpt"] == true;
+    if excerpt && !p["excerptPost"].as_str().is_some_and(valid_id) {
+        return Err("Missing excerpt post ID.".into());
+    }
+    if excerpt && (!p["path"].is_null() || !valid_excerpt(&mime,&bytes)) {
+        return Err("Choose a PNG up to 512 KiB or up to 100 lines of plain text (128 KiB).".into());
+    }
     let (w, h) = if is_image(&mime) {
         let size = imagesize::blob_size(&bytes).map_err(|_| "This image could not be read.".to_owned())?;
         (Some(size.width as i64), Some(size.height as i64))
@@ -138,7 +154,7 @@ pub(crate) fn add(team: &Team, p: &Value) -> Result<Value, String> {
     let room = link.as_ref().map(|(room, _)| room.clone());
     // The same bytes on this card again: one file.
     let found = team.store().team("attachment-find", &json!({"taskId": task, "sha256": sha, "roomId": room}))?;
-    if !found.is_null() {
+    if !excerpt && !found.is_null() {
         let mut out = public(&found);
         out["name"] = json!(name);
         return Ok(out);
@@ -152,7 +168,7 @@ pub(crate) fn add(team: &Team, p: &Value) -> Result<Value, String> {
         let sent = team.file_bridge(
             "file-upload",
             task,
-            &json!({"invite": invite, "file": staging, "mime": mime, "name": name}),
+            &json!({"invite": invite, "file": staging, "mime": mime, "name": name, "excerptPost": if excerpt { p["excerptPost"].clone() } else { Value::Null }}),
         );
         let uploaded = match sent {
             Ok(v) => v,
@@ -161,6 +177,10 @@ pub(crate) fn add(team: &Team, p: &Value) -> Result<Value, String> {
                 return Err(err);
             }
         };
+        if excerpt && uploaded["mime"] != mime {
+            let _ = std::fs::remove_file(&staging);
+            return Err("A fresh, unposted excerpt is required.".into());
+        }
         let id = uploaded["id"].as_str().filter(|id| valid_id(id)).map(str::to_owned);
         let Some(id) = id else {
             let _ = std::fs::remove_file(&staging);
@@ -181,8 +201,22 @@ pub(crate) fn add(team: &Team, p: &Value) -> Result<Value, String> {
     team.store().team(
         "attachment-save",
         &json!({"taskId": task, "id": id, "name": name, "mime": mime, "size": bytes.len(),
-            "w": w, "h": h, "sha256": sha, "roomId": room}),
+            "w": w, "h": h, "sha256": sha, "roomId": room,"excerpt":excerpt,"excerptPost":p["excerptPost"]}),
     )
+}
+
+/// Only a dedicated, still-unposted excerpt can be removed by this operation.
+pub(crate) fn unstage(team: &Team, p: &Value) -> Result<Value, String> {
+    let row = team.store().team("attachment-unstage", p)?;
+    if let Some(id) = row["id"].as_str().filter(|s| valid_id(s)) {
+        let key = row["roomId"].as_str().or(row["taskId"].as_str()).ok_or("Missing card.")?;
+        let ext = cache_ext(row["mime"].as_str().unwrap_or(""), row["name"].as_str().unwrap_or(""));
+        let path = cache_dir(team, key)?.join(format!("{id}.{ext}"));
+        if let Err(err) = std::fs::remove_file(path) {
+            if err.kind() != std::io::ErrorKind::NotFound { return Err(err.to_string()); }
+        }
+    }
+    Ok(Value::Null)
 }
 
 /// The cached file of one attachment (downloaded from the room when missing).
@@ -251,6 +285,13 @@ pub(crate) fn get(team: &Team, p: &Value) -> Result<Value, String> {
     let id = p["id"].as_str().ok_or("Missing id.")?;
     let (row, path) = ensure_cached(team, task, id)?;
     let mut out = described(&row, &path);
+    // Files imported before the relay supplied hashes need a digest before an
+    // anchored quote can be queued. Pin the downloaded bytes once.
+    if row["remote"] == 1 && row["sha256"].is_null() && p["dataUrl"] == true {
+        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+        team.store().team("attachment-digest",&json!({"taskId":task,"id":id,
+            "sha256":format!("{:x}",Sha256::digest(&bytes))}))?;
+    }
     let mime = row["mime"].as_str().unwrap_or("");
     if p["dataUrl"] == true && is_image(mime) && row["size"].as_u64().is_some_and(|n| n <= DATA_URL_LIMIT) {
         let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
@@ -258,6 +299,8 @@ pub(crate) fn get(team: &Team, p: &Value) -> Result<Value, String> {
     }
     if TEXT_MIMES.contains(&mime) && row["size"].as_u64().is_some_and(|n| n <= TEXT_PREVIEW_LIMIT) {
         let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+        // Hash original bytes, not a lossy UTF-8 round trip.
+        out["contentHash"] = json!(format!("{:x}", Sha256::digest(&bytes)));
         out["text"] = json!(String::from_utf8_lossy(&bytes));
     }
     Ok(out)
@@ -522,6 +565,14 @@ pub fn cli_context_lines(db: &Path, task: &str) -> Result<Vec<String>, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn excerpt_bytes_are_bounded_before_upload() {
+        assert!(super::valid_excerpt("text/plain","a\r\n".repeat(100).as_bytes()));
+        assert!(!super::valid_excerpt("text/plain","a\r".repeat(101).as_bytes()));
+        assert!(!super::valid_excerpt("text/plain",&vec![b'a';128*1024+1]));
+        assert!(!super::valid_excerpt("image/png",&vec![0;512*1024+1]));
+        assert!(!super::valid_excerpt("text/html",b"not a snippet"));
+    }
     use super::*;
 
     /// A 2x3 PNG header (enough for the dimension reader and the magic check).

@@ -332,6 +332,17 @@ export function installRightPanel({ state, paint, saveView = () => {}, closeMemb
       return;
     }
     if (act === "desk-inspector") { if (!state.inspectorOpen) opener = selectorFor(el) || opener; return; }
+    if (act === "panel-attachment" && inPanel(el)) {
+      const att = state.threadFor === state.taskId && state.thread.find(m => !m.deleted && m.id === id)
+        ?.attachments?.find(f => f.id === el.dataset.file);
+      if (!att) return;
+      e.preventDefault(); e.stopPropagation();
+      const resource = "attachment:" + id + ":" + att.id;
+      reloadFile(state, resource);
+      openTool(state, "file", resource, att.name);
+      commit(activeTabSel());
+      return;
+    }
     // P3: a file in the Details tab's Files list opens as a file tab (references keep their notes).
     if (act === "preview-file" && inPanel(el) && cardTools(state).files.some((f) => f.path === id && f.exists)) {
       e.preventDefault(); e.stopPropagation();

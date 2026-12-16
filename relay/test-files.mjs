@@ -6,6 +6,29 @@ import {
   baseMime, cleanFileName, kindOf, magicMatches, normalizeAttachments, serveHeaders, sha256HexBytes,
 } from "./src/files.ts";
 
+import { anchorJson } from "./src/anchor.ts";
+
+const region = { version: 1, kind: "image", path: "docs/หน้า 2.png", contentHash: "a".repeat(64), x: 0.25, y: 0, w: 0.75, h: 1 };
+assert.deepEqual(JSON.parse(anchorJson(region)), region);
+for (const change of [{ x: -1 }, { x: 1 }, { w: 0 }, { y: NaN }, { h: Infinity }, { h: 1.01 }, { x: "0" },
+  { kind: "other" }, { version: 2 }, { contentHash: "oops" }, { side: "new" }, { attachmentId: "" }]) {
+  assert.equal(anchorJson({ ...region, ...change }), null);
+}
+for (const path of ["", "../x", "a/./b", "x//y", "C:/x", "/root", "dir\\..\\x", "x\0.png", "a/.. /x", "x".repeat(1025)]) {
+  assert.equal(anchorJson({ ...region, path }), null, path);
+}
+const code = { version: 1, kind: "code", path: "a.js", contentHash: region.contentHash, startLine: 1, endLine: 100 };
+const diff = { ...code, kind: "diff", side: "old", commit: "b".repeat(40) };
+for (const item of [code, diff]) {
+  assert.deepEqual(JSON.parse(anchorJson(item)), item);
+  assert.equal(anchorJson(Object.fromEntries(Object.entries(item).reverse())), anchorJson(item));
+  for (const change of [{ startLine: 0 }, { endLine: 101 }, { startLine: 1.5 }, { endLine: 1e20 }, { startLine: 101 }]) {
+    assert.equal(anchorJson({ ...item, ...change }), null);
+  }
+}
+for (const change of [{ side: "both" }, { commit: "HEAD" }, { commit: null }]) assert.equal(anchorJson({ ...diff, ...change }), null);
+console.log("Comment anchors passed");
+
 const bytes = (...parts) => new Uint8Array(parts.flatMap((p) => (typeof p === "string" ? [...p].map((c) => c.charCodeAt(0)) : p)));
 const PNG = bytes([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], "rest");
 const JPEG = bytes([0xff, 0xd8, 0xff, 0xe0], "rest");

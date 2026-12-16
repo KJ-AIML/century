@@ -1,5 +1,67 @@
 use super::*;
 
+#[test]
+fn desktop_room_sync_does_not_advertise_excerpt_support() {
+    let (dir, store) = fresh();
+    let ws = workspace(&store, dir.path(), "Desktop");
+    let local = managed(&store, &ws, "Claude-A");
+    let card = store.apply("task.create",json!({"workspaceId":ws["id"],"title":"Group",
+        "participantIds":[local["id"]]})).unwrap();
+    store.test_execute("INSERT INTO team_host_config VALUES(1,'https://localhost','ca')", &[]);
+    let grant = store.team("team-invite",&json!({"taskId":card["id"]})).unwrap();
+    let mut request = json!({"op":"enroll","token":grant["token"],"localSessionId":new_id(),
+        "deviceId":new_id(),"platform":"linux","device":"Other","name":"Remote","provider":"Codex",
+        "posts":[],"after":0});
+    store.team("team-call",&request).unwrap();
+    request["op"] = json!("sync");
+    let page = store.team("team-call",&request).unwrap();
+    assert_eq!(page["quoteOf"],1);
+    assert!(page["anchorVersion"].is_null());
+}
+
+#[test]
+fn unstage_only_removes_unposted_excerpts() {
+    let (dir, store) = fresh();
+    let (card, _) = linked_card(&store, dir.path());
+    let p = json!({"taskId":card["id"],"id":FILE_A,"name":"lines.txt","mime":"text/plain","size":9,"excerpt":true,"excerptPost":new_id()});
+    store.team("attachment-save",&p).unwrap();
+    assert_eq!(store.team("attachment-unstage",&p).unwrap()["id"],FILE_A);
+    assert!(store.team("attachment-row",&p).is_err());
+    save(&store,&card,FILE_A,"text/plain","regular.txt");
+    assert!(store.team("attachment-unstage",&p).unwrap().is_null());
+    assert!(store.team("attachment-row",&p).is_ok());
+}
+
+#[test]
+fn outbox_keeps_excerpt_with_comment_across_batch_limit() {
+    let (dir, store) = fresh();
+    let (card, local) = linked_card(&store, dir.path());
+    let task = field(&card, "id");
+    store.test_execute("INSERT INTO quote_support SELECT task_id,session_id FROM team_links", &[]);
+    store.test_execute("INSERT INTO anchor_support SELECT task_id,session_id FROM team_links", &[]);
+    for _ in 0..5 {
+        store.apply("message.post", json!({"taskId":task,"kind":"note","body":"Earlier"})).unwrap();
+    }
+    let parent = new_id();
+    store.team("attachment-save", &json!({"taskId":task,"id":FILE_A,"name":"lines.txt",
+        "mime":"text/plain","size":9,"roomId":"room-1","excerpt":true,"excerptPost":parent})).unwrap();
+    store.test_execute("UPDATE staged_excerpts SET staged_at=staged_at-3600000", &[]);
+    let saved = store.apply("message.post",json!({"taskId":task,"kind":"note","body":"Comment",
+        "quoteOf":parent,"excerptId":FILE_A,"anchor":{"version":1,"kind":"code","path":"a.rs",
+        "startLine":1,"endLine":1,"contentHash":"b".repeat(64)}})).unwrap();
+    let outbox = || store.team("team-outbox",&json!({"taskId":task,"sessionId":local["id"]})).unwrap();
+    let first = outbox();
+    assert_eq!(first.as_array().unwrap().len(), 5);
+    for post in first.as_array().unwrap() {
+        store.test_execute("INSERT INTO team_seen(task_id,message_id) VALUES(?1,?2)", &[task,field(post,"id")]);
+    }
+    let next = outbox();
+    assert_eq!(next[0]["quotePart"], true);
+    assert_eq!(next[0]["id"], parent);
+    assert_eq!(next[1]["quoteOf"], parent);
+    assert_eq!(next[1]["id"], saved["id"]);
+}
+
 const REMOTE: &str = "22222222-2222-4222-8222-222222222222";
 const FILE_A: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const FILE_B: &str = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -87,6 +149,7 @@ fn files_on_a_synced_post_are_remembered_for_download_and_bad_ones_dropped() {
         "messages": [{
             "id": message, "seq": 1, "taskId": "room-1", "author": "Claude-B", "sessionId": REMOTE,
             "recipientId": null, "replyTo": null, "kind": "note", "body": "", "createdAt": 5,
+            "attachmentHashes":{(FILE_A):"a".repeat(64)},
             "attachments": [
                 {"id": FILE_A, "kind": "image", "name": "..\\..\\evil.png", "mime": "image/png", "size": 1234, "w": 2, "h": 3},
                 {"id": "../../etc/passwd", "kind": "file", "name": "x", "mime": "text/plain", "size": 1},
@@ -116,19 +179,30 @@ fn files_on_a_synced_post_are_remembered_for_download_and_bad_ones_dropped() {
     let mut current = page.clone();
     current["quoteOf"] = json!(1);
     sync(&current).unwrap();
-    let sent = store.apply("message.post",comment).unwrap();
+    let mut anchored = comment.clone();
+    anchored["anchor"] = json!({"version":1,"kind":"image","path":"evil.png","contentHash":"a".repeat(64),
+        "attachmentId":FILE_A,"x":0,"y":0.25,"w":1,"h":0.5});
+    assert!(store.apply("message.post",anchored.clone()).is_err());
+    current["anchorVersion"] = json!(1);
+    sync(&current).unwrap();
+    let mut wrong = anchored.clone();
+    wrong["anchor"]["contentHash"] = json!("f".repeat(64));
+    assert!(store.apply("message.post",wrong).is_err());
+    let sent = store.apply("message.post",anchored.clone()).unwrap();
     let outbox = || store.team("team-outbox", &json!({"taskId":card["id"],"sessionId":local["id"]})).unwrap();
     assert_eq!(outbox()[0]["quoteOf"], message);
+    assert_eq!(outbox()[0]["anchor"], anchored["anchor"]);
     sync(&page).unwrap();
     assert_eq!(outbox(), json!([]), "downgraded transport must hold unsent quotes");
     current["acked"] = json!([sent["id"]]);
     current["messages"] = json!([{"id":new_id(),"seq":2,"author":"Claude-B","sessionId":REMOTE,
-        "kind":"note","body":"Understood","quoteOf":sent["id"],"recipientId":REMOTE}]);
+        "kind":"note","body":"Understood","quoteOf":sent["id"],"anchor":{"version":1,"kind":"code","path":"a.js","startLine":1,"endLine":1,"contentHash":"b".repeat(64)},"recipientId":REMOTE}]);
     sync(&current).unwrap();
     sync(&current).unwrap();
     let rows = store.apply("task.thread",json!({"taskId":card["id"]})).unwrap();
     assert_eq!(rows.as_array().unwrap().len(),3);
     assert_eq!(rows[2]["quoteOf"], sent["id"]);
+    assert_eq!(rows[2]["anchor"],current["messages"][0]["anchor"]);
     current["messages"][0]["seq"] = json!(3);
     current["messages"][0]["quoteOf"] = json!(message);
     assert!(sync(&current).is_err(), "a replay cannot change the parent");

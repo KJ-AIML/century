@@ -541,7 +541,7 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             super::space_channels::op(db, op, p)
         }
         "space-message-move" => super::space_move::move_thread(db, p),
-        "attachment-save" | "attachment-row" | "attachment-find" | "attachment-message-task" | "attachment-message-paths" => {
+        "attachment-unstage" | "attachment-digest" | "attachment-save" | "attachment-row" | "attachment-find" | "attachment-message-task" | "attachment-message-paths" => {
             super::attachments::op(db, op, p)
         }
         "space-secret-list" | "space-secret-get" | "space-secret-delete" | "space-local-rename"
@@ -763,6 +763,7 @@ fn accept_post(db: &Connection, task: &str, session: &str, p: &Value) -> Result<
             || stored["sessionId"] != p["sessionId"]
             || stored["replyTo"] != p["replyTo"]
             || stored["quoteOf"] != p["quoteOf"]
+            || stored["anchor"] != p["anchor"]
             || stored["recipientId"] != p["recipientId"]
             || stored["kind"] != kind
             || stored["body"] != body
@@ -807,7 +808,7 @@ fn accept_post(db: &Connection, task: &str, session: &str, p: &Value) -> Result<
     let msg = save_message_with_id(
         db,
         &json!({"taskId":task,"sessionId":author,"author":format!("You · {label}"),
-        "recipientId":to,"replyTo":reply,"quoteOf":p["quoteOf"],"kind":kind,"body":body}),
+        "recipientId":to,"replyTo":reply,"quoteOf":p["quoteOf"],"anchor":p["anchor"],"kind":kind,"body":body}),
         id,
     )?;
     collaboration::route(db, &msg, None)?;

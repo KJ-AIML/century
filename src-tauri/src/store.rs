@@ -72,7 +72,7 @@ const TASKS: &str =
     "SELECT id,workspace_id AS workspaceId,title,goal,stage,updated_at AS updatedAt,rank,
     archived_at AS archivedAt FROM tasks";
 const MESSAGES: &str = "SELECT id,seq,task_id AS taskId,author,session_id AS sessionId,
-    recipient_id AS recipientId,reply_to AS replyTo,quote_of AS quoteOf,kind,body,created_at AS createdAt,
+    recipient_id AS recipientId,reply_to AS replyTo,quote_of AS quoteOf,anchor,quote_part AS quotePart,kind,body,created_at AS createdAt,
     coalesce(attachments,'[]') AS attachments FROM messages";
 macro_rules! request_columns {
     ($detail:literal) => {
@@ -550,12 +550,15 @@ fn query(db: &Connection, base: &str, clause: &str, params: impl Params) -> Resu
             let value = match r.get_ref(index)? {
                 ValueRef::Null => Value::Null,
                 ValueRef::Integer(n)
-                    if matches!(key.as_str(), "sample" | "folderless" | "done") =>
+                    if matches!(key.as_str(), "sample" | "folderless" | "done" | "quotePart") =>
                 {
                     Value::Bool(n != 0)
                 }
                 ValueRef::Integer(n) => Value::from(n),
                 ValueRef::Real(n) => Value::from(n),
+                ValueRef::Text(_) if key == "anchor" => {
+                    serde_json::from_str(&r.get::<_, String>(index)?).unwrap_or(Value::Null)
+                }
                 // Chat attachments are stored as a JSON array (store/attachments.rs).
                 ValueRef::Text(_) if key == "attachments" => {
                     serde_json::from_str(&r.get::<_, String>(index)?).unwrap_or_else(|_| json!([]))
@@ -595,7 +598,7 @@ fn mark_missing_folders(workspaces: &mut Value) {
 fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
     // Previews never show a request card's tagged line (crate::prompts): only its words.
     let messages =
-        "SELECT id,seq,task_id AS taskId,author,session_id AS sessionId,recipient_id AS recipientId,reply_to AS replyTo,quote_of AS quoteOf,
+        "SELECT id,seq,task_id AS taskId,author,session_id AS sessionId,recipient_id AS recipientId,reply_to AS replyTo,quote_of AS quoteOf,anchor,quote_part AS quotePart,
         kind,substr(CASE
             WHEN instr(body,char(10)||'century-request: {')>0 THEN substr(body,1,instr(body,char(10)||'century-request: {')-1)
             WHEN instr(body,char(10)||'century-answer: {')>0 THEN substr(body,1,instr(body,char(10)||'century-answer: {')-1)
@@ -614,7 +617,8 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
         "inputs": query(db,projects::INPUTS,"WHERE answer_id IS NULL
             AND session_id NOT IN (SELECT session_id FROM deleted_sessions) ORDER BY created_at DESC,id",[])?,
         "participants": query(db,"SELECT task_id AS taskId,session_id AS sessionId FROM task_participants","ORDER BY task_id,session_id",[])?,
-        "teamLinks": query(db,"SELECT task_id AS taskId,session_id AS sessionId,last_error AS error FROM team_links","",[])?,
+        "teamLinks": query(db,"SELECT task_id AS taskId,session_id AS sessionId,last_error AS error,EXISTS(SELECT 1 FROM anchor_support a WHERE a.task_id=l.task_id AND a.session_id=l.session_id) AS anchorVersion FROM team_links l","",[])?,
+        "desktopHosts": query(db,"SELECT DISTINCT task_id AS taskId FROM room_grants","",[] )?,
         "teamRelay": room::relay_snapshot(db)?,
         "teamRelayRooms": query(db,"SELECT task_id AS taskId,room_id AS roomId,url FROM team_relay_rooms","",[])?,
         "localSpaces": room::spaces_snapshot(db)?,
@@ -853,6 +857,10 @@ fn attach_session(db: &Connection, p: &Value) -> Result<Value> {
 }
 
 fn post_message(db: &Connection, p: &Value) -> Result<Value> {
+    if p["quotePart"] == true { return Err("Only a consented excerpt can create a quote part.".into()); }
+    if p["quoteOf"].is_null() && (!p["anchor"].is_null() || !p["excerptId"].is_null()) {
+        return Err("A comment anchor requires a quote.".into());
+    }
     if !p["quoteOf"].is_null() {
         return quotes::post(db, p);
     }
@@ -889,7 +897,7 @@ fn post_message(db: &Connection, p: &Value) -> Result<Value> {
 /// A post that answers an agent's open question by other means than its card or Reply button
 /// (projects::settle_inputs, agent_prompts::settle_asks).
 fn settle_questions(db: &Connection, message: &Value) -> Result<()> {
-    if !message["quoteOf"].is_null() || agent_prompts::is_marker(message["body"].as_str().unwrap_or("")) {
+    if message["quotePart"] == true || !message["quoteOf"].is_null() || agent_prompts::is_marker(message["body"].as_str().unwrap_or("")) {
         return Ok(());
     }
     projects::settle_inputs(db, message)?;
@@ -953,9 +961,10 @@ fn save_message_with_id(db: &Connection, p: &Value, id: &str) -> Result<Value> {
     };
     let t = now();
     db.execute(
-        "INSERT INTO messages(id,task_id,author,session_id,recipient_id,kind,body,created_at,reply_to,attachments,quote_of)
-        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
-        params![id, task_id, author, session_id, recipient_id, kind, body, t,reply_to,attachments,quote],
+        "INSERT INTO messages(id,task_id,author,session_id,recipient_id,kind,body,created_at,reply_to,attachments,quote_of,anchor,quote_part)
+        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+        params![id, task_id, author, session_id, recipient_id, kind, body, t,reply_to,attachments,quote,
+            p.get("anchor").filter(|a| !a.is_null()).map(Value::to_string),p["quotePart"] == true],
     )?;
     db.execute(
         "UPDATE tasks SET updated_at=?2 WHERE id=?1",
