@@ -2,7 +2,7 @@ import { esc, btn, noItems, icon, avatar, sessionSignal, statusWords, withHeartb
 import { L, channelTopic } from "./chat-th.js";
 import { contextMeter } from "./context-care.js";
 import { sideRow, sideLabel, sideIconButton, withPresence, presenceOf } from "./sidebar.js";
-import { relayBadge, relayPicker, selectedRelay } from "./space-relay.js";
+import { activeRelay, relayBadge, relayPicker, selectedRelay } from "./space-relay.js";
 import { spaceBoard, boardSkeleton, boardError } from "./board.js";
 import { introActive, introPage, welcomePage, spaceSetup } from "./first-run.js";
 import { templatePicker } from "./setup-edit.js";
@@ -291,6 +291,10 @@ export function spaceStageSkeleton(label) {
 export function renderSpaceStage(s) {
   const th = s.settings?.language === "th";
   const detail = s.spaceDetail;
+  if (activeRelay(s)?.state === "removed") {
+    const sp = s.spacesList.find(row => row.id === s.activeSpaceId);
+    return `<div class="space-stage"><h2>${esc(sp?.name)}</h2><p class="muted">${th ? "ออฟไลน์บนอุปกรณ์นี้" : "Offline on this device"}</p></div>`;
+  }
   if (!detail || !detail.space) {
     // R5: the board channel gets its own loading skeleton and error state.
     if (s.activeSpaceChannelKind === "board") {

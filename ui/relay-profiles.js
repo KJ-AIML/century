@@ -39,6 +39,30 @@ export function profilePanel(state) {
   };
 }
 
+function dependencyList(row, t) {
+  return `<div class="rp-deps">${row.spaces.map(s => `<div><b>${esc(s.label)}</b>
+    <small>${s.channels || 0} ${t(s.channels === 1 ? "channel" : "channels","ช่อง")} · ${s.agents || 0} ${t(s.agents === 1 ? "agent" : "agents","เอเจนต์")}</small></div>`).join("")}</div>`;
+}
+
+function removeConfirmation(row, t) {
+  const n = row.spaces.length, name = esc(row.label);
+  return `<header><h2 id="rp-title">${t(`Remove “${name}” and take its Spaces offline?`, `นำ “${name}” ออกและให้ Space ออฟไลน์หรือไม่`)}</h2>
+    <button type="button" data-rp="close" aria-label="${t("Close","ปิด")}">${icon("x",14)}</button></header>
+    <p>${t((n === 1 ? "This Space lives" : "These "+n+" Spaces live")+" only on this relay. Removing it takes "+(n === 1 ? "it" : "them")+" offline on this device. Spaces can’t move to another relay.",
+      `ทั้ง ${n} Space อยู่บนรีเลย์นี้เท่านั้น เมื่อนำรีเลย์ออก Space เหล่านี้จะออฟไลน์บนอุปกรณ์นี้และย้ายไปรีเลย์อื่นไม่ได้`)}</p>
+    ${dependencyList(row,t)}
+    <p>${t("Channels, cards, files and unsent posts stay on this device.", "ห้อง การ์ด ไฟล์ และโพสต์ที่ยังไม่ได้ส่งยังอยู่ในเครื่องนี้")}</p>
+    <div class="rp-info rp-danger"><b>${t("These Spaces will stay offline", "Space เหล่านี้จะยังออฟไลน์อยู่")}</b>
+    ${t("Nothing is copied or moved to your other relays. The Worker and its data are not deleted.",
+      "ไม่มีการคัดลอกหรือย้ายข้อมูลไปรีเลย์อื่น และไม่มีการลบ Worker หรือข้อมูลบน Worker")}</div>
+    <label>${t(`Type ${name} to confirm`, `พิมพ์ ${name} เพื่อยืนยัน`)}
+      <input name="confirmRelay" required autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+    <div role="alert"></div>
+    <footer><button type="button" data-rp="close">${t("Cancel","ยกเลิก")}</button>
+      <button type="submit" class="rp-confirm" disabled>${t("Remove relay and take "+n+(n===1?" Space":" Spaces")+" offline", `นำรีเลย์ออกและให้ ${n} Space ออฟไลน์`)}</button></footer>
+    <small>${t("Remove turns on once the relay’s name is typed.","ปุ่มนำออกจะใช้งานได้เมื่อพิมพ์ชื่อรีเลย์ตรงกัน")}</small>`;
+}
+
 export function profileDialog(state, mode, row) {
   const t = language(state), removing = mode === "remove", blocked = removing && row.blocked;
   const title = removing ? (blocked ? t("“"+row.label+"” can’t be removed yet","ยังนำ “"+row.label+"” ออกไม่ได้") : t("Remove relay?","นำรีเลย์ออกหรือไม่")) :
@@ -47,7 +71,7 @@ export function profileDialog(state, mode, row) {
   const disconnect = `<button type="button" data-rp="disconnect">${t("Disconnect relay","ตัดการเชื่อมต่อ")}</button>`;
   const warning = blocked ? `<p>${t(count+" Spaces on this device live on this relay. A Space can’t move to another relay, so the relay stays until these Spaces are left on this device.",
     "มี "+count+" Space ใช้รีเลย์นี้อยู่ โปรดออกจาก Space เหล่านี้ก่อน เนื่องจากย้ายข้ามรีเลย์ไม่ได้")}</p>
-    ${count ? '<div class="rp-deps">'+row.spaces.map(s=>`<div><b>${esc(s.label)}</b><small>${s.channels} ${t(s.channels===1?"channel":"channels","ช่อง")} · ${s.agents} ${t(s.agents===1?"agent":"agents","เอเจนต์")}</small></div>`).join("")+'</div>' : ""}
+    ${count ? dependencyList(row,t) : ""}
     <p>${t("To leave one, open the Space › Space settings › Leave or delete.","ออกจาก Space ได้ที่ Space › การตั้งค่า Space › ออกหรือลบ")}</p>
     <div class="rp-info"><b>${t("Need it gone for now? Disconnect instead","ต้องการหยุดชั่วคราวใช่ไหม ลองตัดการเชื่อมต่อ")}</b>
     ${t("Disconnect pauses this relay only. Its "+count+(count===1 ? " Space shows as offline and its" : " Spaces show as offline and their")+" unsent posts wait on this device. Your other relays keep working, and nothing is moved or copied to them.",
@@ -66,7 +90,8 @@ export function profileDialog(state, mode, row) {
     <div role="alert"></div><footer><button type="button" data-rp="close">${blocked ? t("Close","ปิด") : t("Cancel","ยกเลิก")}</button>
       ${blocked || (!removing && row && row.state !== "disconnected") ? disconnect : ""}
       <button class="rp-save" ${blocked ? "disabled" : ""}>${removing ? t("Remove relay","นำรีเลย์ออก") : row ? t("Save","บันทึก") : t("Add relay","เพิ่มรีเลย์")}</button></footer>
-      ${blocked ? "<small>"+t("Remove unlocks when no Space, room, invite or unsent post depends on this relay.","นำออกได้เมื่อไม่มี Space ห้อง คำเชิญ หรือโพสต์ค้างส่งใช้รีเลย์นี้")+"</small>" : ""}</form>`;
+      ${blocked ? "<small>"+t("Remove unlocks when no Space, room, invite or unsent post depends on this relay.","นำออกได้เมื่อไม่มี Space ห้อง คำเชิญ หรือโพสต์ค้างส่งใช้รีเลย์นี้")+"</small>" : ""}
+      ${blocked && count ? `<button type="button" class="rp-remove-link" data-rp="review-removal">${t("Remove and take these Spaces offline…","นำรีเลย์ออกและให้ Space เหล่านี้ออฟไลน์…")}</button>` : ""}</form>`;
 }
 
 // Keep credentials in the transient native dialog. Never put them in drafts, settings or a snapshot.
@@ -82,14 +107,21 @@ export async function profileAction(state, button, invoke, paint) {
   dialog.setAttribute("aria-labelledby", "rp-title");
   dialog.innerHTML = profileDialog(state,mode,row);
   document.body.append(dialog);
-  const form = dialog.querySelector("form"), alert = form.querySelector("[role=alert]");
+  const form = dialog.querySelector("form");
+  let alert = form.querySelector("[role=alert]"), confirming = false;
   const output = form.querySelector("output"), found = form.querySelector(".rp-found");
   dialog.onclose = () => { form.reset(); dialog.remove(); button.focus(); };
   dialog.oncancel = e => { if (form.inert) e.preventDefault(); };
-  form.oninput = () => { alert.textContent = ""; output.textContent = ""; found.hidden = true; };
+  form.oninput = () => {
+    alert.textContent = "";
+    if (confirming) form.querySelector(".rp-confirm").disabled = form.elements.confirmRelay.value !== row.label;
+    else if (output) { output.textContent = ""; found.hidden = true; }
+  };
   async function run(action) {
     if (form.inert) return;
     const fields = new FormData(form);
+    if (mode === "remove" && row.blocked && action === "save" &&
+        (!confirming || fields.get("confirmRelay") !== row.label)) return;
     const secret = fields.get("secret"), label = fields.get("label"), origin = fields.get("origin");
     alert.textContent = "";
     form.inert = true;
@@ -115,10 +147,11 @@ export async function profileAction(state, button, invoke, paint) {
       }
       let rows;
       if (action === "disconnect") rows = await invoke("relay.disconnect",ref);
-      else if (mode === "remove") rows = await invoke("relay.remove",ref);
+      else if (mode === "remove") rows = await invoke("relay.remove", confirming ? { ...ref, force: true } : ref);
       else if (!row) rows = await invoke("relay.add",{origin,label,secret});
       else if (secret) rows = await invoke("relay.rotate",{...ref,label,secret});
       else rows = await invoke("relay.rename",{...ref,label});
+      if (confirming) state.removedRelays = [...(state.removedRelays || []), { ...row, state: "removed" }];
       dialog.close();
       update(rows);
     } catch (err) {
@@ -132,6 +165,12 @@ export async function profileAction(state, button, invoke, paint) {
     if (!action) return;
     e.stopPropagation();
     if (action === "close") dialog.close();
+    else if (action === "review-removal" && mode === "remove" && row.blocked && row.spaces?.length) {
+      confirming = true;
+      form.innerHTML = removeConfirmation(row, t);
+      alert = form.querySelector("[role=alert]");
+      form.elements.confirmRelay.focus();
+    }
     else void run(action);
   };
   dialog.showModal();

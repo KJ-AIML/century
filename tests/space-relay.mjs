@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { renderSpaceDialog, renderSpaceSidebar } from "../ui/spaces.js";
+import { renderSpaceDialog, renderSpaceSidebar, renderSpaceStage } from "../ui/spaces.js";
 import { activeRelay, boundSpaces, discoverSpaces, relayBanner, roomRelay, selectedRelay } from "../ui/space-relay.js";
 import { relayState } from "../ui/sidebar.js";
 import { watchList } from "../ui/sync-watch.js";
@@ -64,4 +64,14 @@ s.settings.language = "th";
 assert.match(renderSpaceDialog(s), /เลือกรีเลย์/);
 assert.match(renderSpaceSidebar(s), /ออฟไลน์/);
 assert.match(relayBanner(s), /ลองอีกครั้ง.*แก้ไขรีเลย์/s);
-console.log("PASS Space relay selection, stale responses, scoped watches, badge and offline banner (EN/TH)");
+// On restart the retired profile is returned only to the local rail.
+s.settings.language = "en";
+s.removedRelays = [{ ...profiles[1], state:"removed" }];
+s.relayProfiles = profiles.filter(r => r.id !== "b");
+s.spacesList = boundSpaces([...s.relayProfiles, ...s.removedRelays]);
+assert.match(renderSpaceSidebar(s), /Work · offline/);
+assert.match(renderSpaceStage(s), /Team.*Offline on this device/);
+assert.match(relayBanner(s), /Relay removed/);
+assert.doesNotMatch(relayBanner(s), /<button/);
+assert.doesNotMatch(renderSpaceDialog(s), /b.example/);
+console.log("PASS Space relay selection, stale responses, scoped watches, badge and offline banner (EN/TH), removed profile after restart");

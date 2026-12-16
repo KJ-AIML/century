@@ -878,7 +878,7 @@ function closeSheet() {
   state.threadFor = "";
 }
 function updateProfileSpaces(legacy = state.spacesList.filter(sp => !sp.relayId && !sp.held)) {
-  const bound = boundSpaces(state.relayProfiles || [], state.spacesList);
+  const bound = boundSpaces([...(state.relayProfiles || []), ...(state.removedRelays || [])], state.spacesList);
   for (const row of state.relayMigration?.spaces || []) {
     bound.push({ id: row.spaceId, name: row.name, channelCount: row.channels, held: true });
   }
@@ -888,8 +888,11 @@ function updateProfileSpaces(legacy = state.spacesList.filter(sp => !sp.relayId 
 
 async function refreshProfiles() {
   const before = state.relayProfiles;
-  const rows = await invoke("relay.list");
-  if (before === state.relayProfiles && Array.isArray(rows)) state.relayProfiles = rows;
+  const rows = await invoke("relay.list", { includeRemovedSpaces: true });
+  if (before === state.relayProfiles && Array.isArray(rows)) {
+    state.removedRelays = rows.filter(r => r.state === "removed");
+    state.relayProfiles = rows.filter(r => r.state !== "removed");
+  }
 }
 
 let spacesListInFlight = null, migrationShown = false;
@@ -1012,6 +1015,9 @@ async function openSpace(spaceId) {
   await loadSpaceDetail(spaceId);
 }
 async function loadSpaceDetail(spaceId, { selectChannel = "", keepChannel = false } = {}) {
+  // Removed profiles have no credential. Show the retained local summary without
+  // contacting a relay or offering a retry against a different profile.
+  if (spaceId === state.activeSpaceId && activeRelay(state)?.state === "removed") return;
   let detail;
   const held = heldSpace(state,spaceId);
   try {
@@ -1226,7 +1232,7 @@ const spaceGate = createGate({ pick: (s) => `${s.rev}:${s.presence}:${s.missing}
 const spaceSignature = (d) => JSON.stringify({ ...d, devices: (d?.devices || []).map(({ lastSeen, ...x }) => x) });
 setInterval(async () => {
   const spaceId = state.activeSpaceId;
-  if (!spaceId || !state.spaceDetail || heldSpace(state) || spacePollBusy || document.hidden || !canInvoke()) return;
+  if (!spaceId || !state.spaceDetail || heldSpace(state) || spacePollBusy || document.hidden || !canInvoke() || activeRelay(state)?.state === "removed") return;
   if ($("modal")?.open || state.dialog) return;
   const el = document.activeElement;
   if (typingField(el) && el.closest("#page, #drawer-slot")) return;
@@ -1655,7 +1661,8 @@ async function act(button) {
       updateProfileSpaces();
       paint();
       if (["space-create", "members"].includes(state.dialog?.type)) paintDialog();
-      if (id && activeRelay(state)?.id === id)
+      const current = activeRelay(state);
+      if (id && current?.id === id && current.state !== "removed")
         loadSpaceDetail(state.activeSpaceId, { keepChannel: true }).catch(() => {});
     });
   }
