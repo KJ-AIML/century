@@ -366,6 +366,10 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     }
     // spaceMode '' (a relay with Space edit and delete), 'old' (a relay deployed before them).
     const SPACE_MODE = ${JSON.stringify(spaceMode)};
+    if (SPACE_MODE.startsWith("relay-")) {
+      DETAIL.relayId = SPACE_MODE === "relay-offline" ? "work" : "home";
+      DETAIL.space.name = DETAIL.relayId === "work" ? "EVH platform" : "Century team";
+    }
     if (SPACE_MODE !== 'old') { DETAIL.spaceEdit = 1; DETAIL.spaceDelete = 1; }
     let SECRETS = [{ keyName: 'GITHUB_TOKEN', value: 'ghp_fixture_value_123', updatedAt: ${NOW} - 2 * 3600000 }, { keyName: 'OPENAI_API_KEY', value: 'sk-fixture-456', updatedAt: ${NOW} - 3 * 86400000 }];
     // Editable setup (setup-edit.js), setup: true: a relay with the setup fields and channel
@@ -566,12 +570,12 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'unread.mark': (p) => { if (unreadT1) unreadT1 = { ...unreadT1, unread: 0, mentions: 0, readSeq: 6, firstUnreadSeq: null }; return { taskId: p.taskId, readSeq: 6 }; },
       'desktop.notify': () => ({ id: 1, shown: true }), 'desktop.badge': (p) => ({ count: p.count }),
       snapshot: (p) => (p && p.boardWorkspace ? { ...SNAP, boardWorkspace: p.boardWorkspace, boardExchanges: [] } : SNAP),
-      'desktop.spaceList': () => LIST,
+      'desktop.spaceList': p => SPACE_MODE.startsWith("relay-") && !p?.relayId ? { spaces: [] } : LIST,
       'relay.list': () => [
         {id:"home",label:"Personal",origin:"https://century-relay.kj-home.workers.dev",state:"connected",blocked:true,lastSync:50880000,
-         spaces:[{label:"Century team",channels:5,agents:4},{label:"Home lab",channels:3,agents:2},{label:"Reading notes",channels:2,agents:1}]},
+         spaces:[{label:"Century team",localSpaceId:DETAIL.relayId==="home"?"sp1":null,channels:5,agents:4},{label:"Home lab",channels:3,agents:2},{label:"Reading notes",channels:2,agents:1}]},
         {id:"work",label:"Work (EVH)",origin:"https://century-relay.evh-eng.workers.dev",state:"unreachable",blocked:true,lastSync:50520000,waiting:4,
-         spaces:[{label:"EVH platform"},{label:"EVH on-call"}]},
+         spaces:[{label:"EVH platform",localSpaceId:DETAIL.relayId==="work"?"sp1":null},{label:"EVH on-call"}]},
         {id:"sandbox",label:"Sandbox",origin:"https://century-relay.sandbox.workers.dev",state:"connected",spaces:[]},
       ],
       'relay.test': () => ({count:1,names:["Acme rollout"]}),

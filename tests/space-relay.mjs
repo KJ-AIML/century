@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import { renderSpaceDialog, renderSpaceSidebar } from "../ui/spaces.js";
+import { activeRelay, boundSpaces, discoverSpaces, relayBanner, selectedRelay } from "../ui/space-relay.js";
+import { relayState } from "../ui/sidebar.js";
+import { watchList } from "../ui/sync-watch.js";
+
+const profiles = [
+  { id:"a", label:"Home <A>", origin:"https://a.example", state:"connected", spaces:[{label:"Team",localSpaceId:"local-a"}] },
+  { id:"b", label:"Work", origin:"https://b.example", state:"unreachable", spaces:[{label:"Team",localSpaceId:"local-b"}], waiting:3, lastSync:10000 },
+  { id:"c", label:"Test", origin:"https://c.example", state:"connected" },
+];
+const s = { dialog:{ type:"space-create" }, settings:{}, data:{}, relayProfiles:profiles, spacesList:boundSpaces(profiles) };
+const picker = renderSpaceDialog(s);
+assert.match(picker, /Choose a relay…/);
+assert.match(picker, /data-id="b" disabled/);
+assert.match(picker, /type="submit" disabled/);
+assert.ok(picker.indexOf('data-act="profile-add"') > picker.indexOf('data-id="b"'));
+assert.match(picker, /Home &lt;A&gt;/);
+const pending = new Map();
+const invoke = (op, {relayId}) => {
+  assert.equal(op, "desktop.spaceList");
+  return new Promise(resolve => pending.set(relayId, resolve));
+};
+const choose = id => discoverSpaces(s, id, invoke, () => {});
+await choose("b");
+assert.equal(pending.size, 0);
+const first = choose("a"), second = choose("c");
+pending.get("c")({ spaces:[{ id:"shared", name:"New" }] });
+await second;
+pending.get("a")({ spaces:[{ id:"shared", name:"Stale" }] });
+await first;
+assert.equal(selectedRelay(s).id, "c");
+assert.match(renderSpaceDialog(s), /New<\/strong>/);
+assert.doesNotMatch(renderSpaceDialog(s), /Stale|type="submit" disabled/);
+assert.deepEqual(watchList("local-a", s.spacesList, [{id:"shared", relayId:"c"}]), [
+  {spaceId:"local-a",relayId:"a"}, {spaceId:"shared",relayId:"c"}, {spaceId:"local-b",relayId:"b"},
+]);
+s.activeSpaceId = "local-a";
+assert.match(renderSpaceSidebar(s), /https:\/\/a.example/);
+assert.match(renderSpaceSidebar(s), /Locked.*data-act="settings-page"/s);
+assert.equal(relayBanner(s), "");
+s.relaySync = { a:{ paused:true }, c:{ unreachable:true } };
+assert.equal(selectedRelay(s), undefined);
+assert.equal(activeRelay(s).offline, true);
+s.activeSpaceId = "local-b";
+assert.match(renderSpaceSidebar(s), /Work · offline/);
+assert.equal(relayState(s).label, "Work unreachable");
+assert.match(relayBanner(s), /Last sync .*3 posts waiting/);
+assert.deepEqual([...relayBanner(s).matchAll(/data-act="([^"]+)"/g)].map(m=>m[1]), ["profile-retry","profile-edit"]);
+s.settings.language = "th";
+assert.match(renderSpaceDialog(s), /เลือกรีเลย์/);
+assert.match(renderSpaceSidebar(s), /ออฟไลน์/);
+assert.match(relayBanner(s), /ลองอีกครั้ง.*แก้ไขรีเลย์/s);
+console.log("PASS Space relay selection, stale responses, scoped watches, badge and offline banner (EN/TH)");

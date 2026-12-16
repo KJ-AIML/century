@@ -1,3 +1,4 @@
+import { activeRelay } from "./space-relay.js";
 // R3 navigation: one row component for both sidebars (Local and Space), section labels, the
 // stage ring, the presence dot, the footer, and keyboard movement between rows.
 // Design: century-brand/app-redesign COMPONENTS.md "Row", "Section label", "Sidebar header",
@@ -78,6 +79,10 @@ function initials(name = "") {
 export function relayState(s) {
   const relay = s.data?.teamRelay || {};
   const th = s.settings?.language === "th", T = (en, thai) => (th ? thai : en);
+  const profile = activeRelay(s);
+  if (profile) return profile.offline
+    ? { key: "unreachable", label: profile.label + T(" unreachable", " ติดต่อไม่ได้") }
+    : { key: "ok", label: profile.label + T(" relay connected", " เชื่อมต่อแล้ว") };
   if (!relay.url || !relay.hasSecret) return { key: "none", label: T("No relay", "ยังไม่มี Relay") };
   if (s.relayUnreachable) return { key: "unreachable", label: T("Relay unreachable", "ติดต่อ Relay ไม่ได้") };
   if (s.spacesLoadedFor === relay.url) return { key: "ok", label: T("Relay connected", "เชื่อมต่อ Relay แล้ว") };

@@ -63,6 +63,7 @@ import { paletteDialog, paletteItems, scopesHtml, resultsHtml, loadRecent, saveR
 import { THREAD_PAGE, threadPage, windowFor } from "./thread-window.js";
 import { createChatFollow } from "./chat-follow.js";
 import { profileAction } from "./relay-profiles.js";
+import { activeRelay, boundSpaces, discoverSpaces, selectedRelay, relayBanner } from "./space-relay.js";
 import { installChatImages } from "./chat-images.js";
 import { installRequests } from "./requests.js";
 import { agentCards, installTurns } from "./turns.js";
@@ -519,6 +520,7 @@ function paint() {
   patch($("crumbs"), customCrumbs);
   patch($("desk-presence"), nav.presence);
   patch($("rail-profile"), sidebarFooter(state));
+  patch($("space-relay-banner"), state.view === "space" ? relayBanner(state) : "");
   const viewChanged = document.body.dataset.screen !== state.view;
   document.body.dataset.screen = state.view;
   $("page").hidden = state.view === "desk" && Boolean(state.taskId);
@@ -874,16 +876,33 @@ function closeSheet() {
   state.taskId = "";
   state.threadFor = "";
 }
+function updateProfileSpaces(legacy = state.spacesList.filter(sp => !sp.relayId)) {
+  const bound = boundSpaces(state.relayProfiles || [], state.spacesList);
+  const ids = new Set(bound.map(sp => sp.id));
+  state.spacesList = [...legacy.filter(sp => !ids.has(sp.id)), ...bound];
+}
+
+async function refreshProfiles() {
+  const before = state.relayProfiles;
+  const rows = await invoke("relay.list");
+  if (before === state.relayProfiles && Array.isArray(rows)) state.relayProfiles = rows;
+}
+
 let spacesListInFlight = null;
 async function loadSpacesList({ force = false } = {}) {
   const relay = state.data?.teamRelay || {};
-  if (!relay.url || !relay.hasSecret) return;
-  const key = relay.url;
+  const legacy = relay.url && relay.hasSecret;
+  const key = legacy ? relay.url : "profiles";
   if (!force && state.spacesLoadedFor === key) return;
   if (spacesListInFlight) return spacesListInFlight;
-  spacesListInFlight = invoke("desktop.spaceList")
+  spacesListInFlight = refreshProfiles()
+    .then(() => {
+      updateProfileSpaces();
+      paint();
+      return legacy ? invoke("desktop.spaceList") : { spaces: [] };
+    })
     .then((res) => {
-      state.spacesList = Array.isArray(res?.spaces) ? res.spaces : [];
+      updateProfileSpaces(Array.isArray(res?.spaces) ? res.spaces : []);
       state.spacesLoadedFor = key;
       state.relayUnreachable = false;
       const savedStillValid =
@@ -942,9 +961,10 @@ setInterval(async () => {
   spacesListTickBusy = true;
   spacesListCheckedAt = Date.now();
   try {
-    const res = await invoke("desktop.spaceList");
+    await refreshProfiles();
+    const res = state.spacesLoadedFor === "profiles" ? { spaces: [] } : await invoke("desktop.spaceList");
     if (!Array.isArray(res?.spaces)) return;
-    state.spacesList = res.spaces;
+    updateProfileSpaces(res.spaces);
     if (state.spaceDetail?.space) applySpaceSummary(state.spaceDetail);
     paint();
   } catch { /* the footer already says when the relay is unreachable */ } finally {
@@ -1081,15 +1101,16 @@ async function runSetupCheck(d) {
   }
   if (state.dialog === d && d.check === c) { c.phase = "silent"; show(); }
 }
-async function openSpaceOnboardDialog(spaceId) {
+async function openSpaceOnboardDialog(spaceId, relayId = state.spacesList.find(sp => sp.id === spaceId)?.relayId) {
   if (!spaceId) return;
+  const route = { spaceId, ...(relayId ? { relayId } : {}) };
   const [detail, defaults, toolsRes, templates, repoStatus] = await Promise.all([
-    invoke("desktop.spaceDetail", { spaceId }),
+    invoke("desktop.spaceDetail", route),
     invoke("desktop.spaceDefaults"),
     invoke("desktop.spaceCheckTools"),
     // Editable setup step 4: role and persona templates (Agent profiles).
     invoke("agent.templates.list", {}).catch(() => []),
-    invoke("desktop.spaceReposStatus", { spaceId }).catch(() => null),
+    invoke("desktop.spaceReposStatus", route).catch(() => null),
   ]);
   const sp = detail?.space || {};
   const chatChannels = (detail?.channels || []).filter((c) => c.kind === "chat");
@@ -1098,7 +1119,7 @@ async function openSpaceOnboardDialog(spaceId) {
   const autoName = uniqueAgentName(autoAgentBase(state.settings?.defaultProvider || "Codex"), detail, state.data?.sessions);
   openDialog({
     type: "space-onboard",
-    spaceId,
+    ...route,
     step: 1,
     detail,
     repoStatus,
@@ -1135,8 +1156,30 @@ async function openSpaceOnboardDialog(spaceId) {
 // in its one "what changed" call), so the window no longer posts its own heartbeat every 30 s;
 // loadSpaceDetail still sends one when a Space opens. The window reports how it is used (active,
 // visible, hidden) and which Spaces it shows, which sets the engine's cadence (sync-watch.js).
-const syncWatch = createSyncWatch({ invoke, canInvoke, watch: () => watchList(state.activeSpaceId, state.spacesList || []) });
+const syncWatch = createSyncWatch({ invoke, canInvoke, watch: () => {
+  const d = state.dialog;
+  const discovered = d?.relayId && d.type === "space-create" ? d.spaces :
+    d?.relayId && d.type === "space-onboard" && !d.detail?.local ? [{ id: d.spaceId }] : [];
+  return watchList(state.activeSpaceId, state.spacesList,
+    (discovered || []).filter(sp => !sp.localSpaceId).map(sp => ({ id: sp.id, relayId: d.relayId, discovered: true })));
+} });
 syncWatch.install();
+
+// The engine reports each profile independently, including when there is no
+// Space detail yet (for instance after relaunching while offline).
+setInterval(async () => {
+  if (document.hidden || !state.relayProfiles?.length) return;
+  syncWatch.report();
+  const sync = await syncWatch.current();
+  if (!sync?.relays || JSON.stringify(sync.relays) === JSON.stringify(state.relaySync)) return;
+  state.relaySync = sync.relays;
+  await refreshProfiles().catch(() => {});
+  updateProfileSpaces();
+  paint();
+  if (state.dialog?.type === "space-create") paintDialog();
+  if (activeRelay(state)?.offline === false && !state.spaceDetail)
+    loadSpaceDetail(state.activeSpaceId).catch(() => {});
+}, LOCAL_CHECK_MS);
 // Other devices change the Space too (cards, issues, channels, who is at the table). Every
 // 2.5 s the window compares the engine's local numbers for the open Space (no relay request)
 // and reads the detail only when they moved; a relay without the sync route is read every 20 s
@@ -1164,14 +1207,14 @@ setInterval(async () => {
   spacePollBusy = true;
   try {
     const sync = await syncWatch.current();
-    if (sync?.mode === "changes" && Boolean(sync.unreachable) !== Boolean(state.relayUnreachable)) {
+    if (!activeRelay(state) && sync?.mode === "changes" && Boolean(sync.unreachable) !== Boolean(state.relayUnreachable)) {
       state.relayUnreachable = Boolean(sync.unreachable);
       paint();
     }
     if (!spaceGate.due(sync, spaceId, spaceId)) return;
     const next = await invoke("desktop.spaceDetail", { spaceId });
     spaceGate.mark(sync, spaceId, spaceId);
-    if (state.relayUnreachable) { state.relayUnreachable = false; paint(); }
+    if (!activeRelay(state) && state.relayUnreachable) { state.relayUnreachable = false; paint(); }
     // Blind user 2 (#9): the rail tile, its tooltip and menu follow this read on the same tick.
     const listMoved = applySpaceSummary(next);
     if (state.activeSpaceId !== spaceId || !state.spaceDetail) { if (listMoved) paint(); return; }
@@ -1183,7 +1226,7 @@ setInterval(async () => {
     // No toast from a background poll; the sidebar footer says "Relay unreachable" instead of
     // "Relay connected" until the relay answers again.
     spaceGate.fail(spaceId);
-    if (/Can't reach the Cloud Relay/.test(detailError(err)) && !state.relayUnreachable) {
+    if (!activeRelay(state) && /Can't reach the Cloud Relay/.test(detailError(err)) && !state.relayUnreachable) {
       state.relayUnreachable = true;
       paint();
     }
@@ -1543,8 +1586,16 @@ async function spaceWorkAction(action, id, button) {
 
 async function act(button) {
   const { act: action, id, view } = button.dataset;
-  if (action?.startsWith("profile-") && button.closest("#settings-relay"))
-    return profileAction(state, button, invoke, paint);
+  if (action?.startsWith("profile-") && button.closest("#settings-relay, .sr-picker, .sr-banner")) {
+    button.closest("details")?.removeAttribute("open");
+    return profileAction(state, button, invoke, () => {
+      updateProfileSpaces();
+      paint();
+      if (state.dialog?.type === "space-create") paintDialog();
+      if (id && activeRelay(state)?.id === id)
+        loadSpaceDetail(state.activeSpaceId, { keepChannel: true }).catch(() => {});
+    });
+  }
   if(workbench.handles(action) && await workbench.action(button))return;
   if (action === "show-intro") { closeSheet(); state.view = "desk"; state.showOnboarding = true; }
   if (introAction(state, action, id, paint)) return;
@@ -2487,7 +2538,22 @@ async function act(button) {
       return;
     }
     if (action === "open-space-create") {
+      await refreshProfiles();
+      updateProfileSpaces();
+      state.relaySync = (await syncWatch.current())?.relays || {};
       openDialog({ type: "space-create" });
+      return;
+    }
+    if (action === "choose-relay") {
+      await discoverSpaces(state, id, invoke, () => { paintDialog(); syncWatch.report(); });
+      return;
+    }
+    if (action === "open-relay-space") {
+      const relay = selectedRelay(state);
+      const sp = state.dialog?.spaces?.find(row => row.id === id);
+      if (!relay || !sp) return;
+      if (sp.localSpaceId) await openSpace(sp.localSpaceId);
+      else await openSpaceOnboardDialog(id, relay.id);
       return;
     }
     if (action === "open-space-add-channel") {
@@ -2618,6 +2684,7 @@ async function act(button) {
         for (const [k, v] of Object.entries(d.values || {})) if (String(v || "").trim()) secrets[k] = String(v).trim();
         const res = await invoke("desktop.spaceOnboard", {
           spaceId: d.spaceId,
+          ...(d.relayId ? { relayId: d.relayId } : {}),
           pathMode: d.pathMode || "default",
           customBase: d.customBase || "",
           wsFolderName: d.wsFolderName || d.detail?.space?.wsFolderName || "space-ws",
@@ -2641,8 +2708,11 @@ async function act(button) {
           await invoke("agent.profile.set", { sessionId: res.sessionId, role, persona, template: d.apTemplate || "",
             ...(d.apInstructions ? { instructions: d.apInstructions } : {}) }).catch((err) => showError(err));
         }
+        d.spaceId = res.spaceId || d.spaceId;
+        state.activeSpaceId = d.spaceId;
+        state.spaceDetail = null;
         await refresh();
-        await loadSpacesList({ force: true });
+        await loadSpacesList({ force: true }).catch(() => {});
         await loadSpaceDetail(d.spaceId, { selectChannel: res?.channels?.[0]?.channelId || "" });
         announce(tr(`Workspace created at ${res.localWsPath} and joined Space.`, `สร้าง Workspace ที่ ${res.localWsPath} และเข้าร่วม Space แล้ว`));
         // Blind test #2: setup ends with the agent started and a test ping it answered.
@@ -2821,6 +2891,8 @@ document.addEventListener("input", (e) => {
     return;
   }
   if (el.dataset.draft) drafts.set(el.dataset.draft, el.value);
+  if (state.dialog?.type === "space-create" && el.form?.dataset.form === "space-create" && ["name", "wsFolderName", "description"].includes(el.name))
+    state.dialog[el.name] = el.value;
   // The folder field shows the name the relay will derive from the Space name (same slug rule).
   if (el.name === "name" && el.form?.dataset.form === "space-create" && el.form.elements.wsFolderName) {
     const slug = el.value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "space";
@@ -2965,10 +3037,16 @@ document.addEventListener("submit", (e) => {
         return;
       }
       if (mode === "space-create") {
+        const picker = form.closest("#modal");
+        if (picker && (sourceDialog !== state.dialog || sourceDialog?.type !== "space-create")) return;
+        const relayId = picker && selectedRelay(state)?.id;
+        if (picker && !relayId) throw new Error(tr("Choose a relay first.", "เลือกรีเลย์ก่อน"));
+        const route = relayId ? { relayId } : {};
         // Editable setup: the template's chat channels (Dev team, Product, Blank), as edited.
         const picked = templateChannels(state.spaceTemplate || templateDraft("dev"), state.settings?.language === "th");
         if (picked.error) throw new Error(picked.error);
         const res = await invoke("desktop.spaceCreate", {
+          ...route,
           name: data.name,
           wsFolderName: data.wsFolderName || "",
           // An empty description is left out so the relay's default Space description is used.
@@ -2976,14 +3054,16 @@ document.addEventListener("submit", (e) => {
           ...(picked.channels ? { channels: picked.channels } : {}),
         });
         // A relay from before templates made its default channels: bring them to the template.
-        if (picked.channels) await reconcileTemplate(invoke, res, picked.channels).catch((err) => showError(err));
+        if (picked.channels) await reconcileTemplate((op, p) => invoke(op, { ...p, ...route }), res, picked.channels).catch((err) => showError(err));
         state.spaceTemplate = null;
         closeModal();
-        await loadSpacesList({ force: true });
         if (res?.space?.id) {
-          state.activeSpaceId = res.space.id;
-          await loadSpaceDetail(res.space.id);
-          await openSpaceOnboardDialog(res.space.id);
+          if (!relayId) {
+            await loadSpacesList({ force: true });
+            state.activeSpaceId = res.space.id;
+            await loadSpaceDetail(res.space.id);
+          }
+          await openSpaceOnboardDialog(res.space.id, relayId);
           announce(tr("Space created. Finish setup to make its folder.", "สร้าง Space แล้ว ตั้งค่าให้เสร็จเพื่อสร้างโฟลเดอร์"));
         }
         return;
@@ -3515,7 +3595,12 @@ installSpaceWork();
 // Editable Space setup (setup-edit.js): add / edit / delete in the setup wizard and the
 // template picker of the create forms.
 installSetupEdit({
-  state, invoke, detailError, announce,
+  state, detailError, announce,
+  invoke(op, params) {
+    const d = state.dialog;
+    return invoke(op, d?.type === "space-onboard" && d.relayId && params?.spaceId === d.spaceId
+      ? { ...params, relayId: d.relayId } : params);
+  },
   paint: () => paint(),
   paintDialog: () => paintDialog(),
   setDetail: (next) => { if (state.spaceDetail?.space?.id && state.spaceDetail.space.id === next?.space?.id) state.spaceDetail = next; },
