@@ -126,16 +126,18 @@ const base = (extra = {}) => ({
   // Only one sidebar: no second aside besides the panel.
   assert.equal((html.match(/<aside /g) || []).length, 1);
 
-  // Launcher: five tools, P1 tools disabled ("Coming soon"), Side question = Ask a participant.
+  // Launcher: five tools, unshipped tools disabled ("Coming soon"), Review live since P4,
+  // Side question = Ask a participant.
   RP.selectSurface(s, "launcher");
   html = drawer(s, card);
   assert.match(html, /data-surface="launcher"/);
   assert.match(html, /<div class="panel-details" hidden>/, "Details stays in the DOM, hidden");
   assert.match(html, /placeholder="Search files or enter a local URL"/);
-  for (const [id, label] of [["review", "Review changes"], ["file", "Open file"], ["browser", "Browser"]])
+  for (const [id, label] of [["file", "Open file"], ["browser", "Browser"]])
     assert.match(html, new RegExp('data-act="panel-open" data-id="' + id + '" disabled aria-disabled="true"><svg[\\s\\S]*?' + label + '</span><small class="launch-hint">Coming soon<'), label + " is disabled in P1");
   // P2 shipped Terminal: enabled without the flag (tests/terminal-tab.mjs covers the tab).
   assert.match(html, /data-act="panel-open" data-id="terminal"><svg[\s\S]*?Terminal<\/span><small class="launch-hint">This card&#39;s folder</, "Terminal is live (P2)");
+  assert.match(html, /data-act="panel-open" data-id="review"><svg[\s\S]*?Review changes<\/span><small class="launch-hint">This card&#39;s branch vs main</, "Review changes ships in P4");
   assert.match(html, /data-act="investigate" data-id="t" title="Ask a participant">[\s\S]*?Side question<\/span><small class="launch-hint">Not posted to this card</);
   // Background tasks: every agent on the card with live status; Needs you from the pending request.
   assert.match(html, /Background tasks<\/span> <span class="count">3<\/span><small class="bg-scope">All agents on this card</);
@@ -157,7 +159,7 @@ const base = (extra = {}) => ({
   RP.openTool(s, "review");
   html = drawer(s, card);
   assert.match(html, /data-surface="tool"/);
-  assert.match(html, /class="panel-tool" data-tool="review"[\s\S]*Coming soon/);
+  assert.match(html, /class="panel-tool review-tool" data-tool="review"/, "the Review tab renders the review (P4)");
   assert.match(html, /data-act="panel-close" data-id="review:"/, "the active tab has a close button");
   assert.match(html, /class="panel-tab is-pinned is-icon"/, "Details shows only its icon while a tool is active (frame 02)");
   // Overflow menu with Close other / Close all.
@@ -275,7 +277,7 @@ try {
   await a.until(() => document.activeElement?.matches("[data-panel-search]"), "+ focuses the launcher search");
   const launch = await a.ev(() => [...document.querySelectorAll("#sheet .launch-row")].map((b) => [b.querySelector(".launch-label").textContent, b.disabled, b.querySelector(".launch-hint").textContent]));
   assert.deepEqual(launch.map((r) => r[0]), ["Review changes", "Open file", "Terminal", "Browser", "Side question"]);
-  assert.deepEqual(launch.slice(0, 4).map((r) => [r[1], r[2]]), [[true, "Coming soon"], [true, "Coming soon"], [false, "This channel's folder"], [true, "Coming soon"]], "Terminal shipped in P2");
+  assert.deepEqual(launch.slice(0, 4).map((r) => [r[1], r[2]]), [[false, "This channel's branch vs main"], [true, "Coming soon"], [false, "This channel's folder"], [true, "Coming soon"]], "Review changes (P4) and Terminal (P2) are live");
   assert.equal(launch[4][1], false);
   assert.equal(await a.ev(() => Math.round(document.querySelector("#sheet .work-panel").getBoundingClientRect().width)), 520, "the launcher opens at 520 px (frame 01)");
   assert.equal(await a.ev(() => getComputedStyle(document.querySelector("#sheet .launch-row .launch-hint")).display !== "none"), true, "Coming soon is visible");
