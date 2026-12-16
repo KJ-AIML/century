@@ -11,6 +11,7 @@
 import { attentionItems, sessionAttention } from "./portfolio.js";
 import { ago, avatar, esc, icon, sessionMark, sessionSignal, stageDistribution, stageLegend, stageTone, shortcutKey } from "./visuals.js";
 import { stageRing } from "./sidebar.js";
+import * as sk from "./skeleton.js";
 import { channelTopic } from "./chat-th.js";
 import { askButton, cardAssignee, cardIssueChips, cardNotes, mineCards, cardProgressLine, cardResultLine, assigneeSelect } from "./agent-work.js";
 import { STAGE_LABELS, adjacentStage, beforeAt, boardOrder, createMoves, dropStage, hasOrder, landingIndex, passedThreshold, pointerIndex, reorderStep, restoreBefore, stageForKey, stageLabel, withPlacement } from "./board-dnd.js";
@@ -36,7 +37,7 @@ export function boardStages(s, kind = "local") {
 
 function filters(model) {
   return `<div class="workboard-filters bd-seg" role="group" aria-label="Filter ${model.kind === "space" ? "cards" : "tasks"}">${model.filters.map(([id, label, n]) =>
-    `<button type="button" data-act="board-filter" data-filter="${id}"${model.kind === "space" ? ' data-scope="space"' : ""} aria-pressed="${model.filter === id}">${esc(label)} <span class="n"${id !== "all" && n > 0 ? " data-nonzero" : ""}>${n}</span></button>`).join("")}</div>`;
+    `<button type="button" data-act="board-filter" data-filter="${id}"${model.kind === "space" ? ' data-scope="space"' : ""} aria-pressed="${model.filter === id}">${esc(label)} <span class="n"${id !== "all" && n > 0 ? " data-nonzero" : ""}>${n == null ? sk.line(14, "sk-count") : n}</span></button>`).join("")}</div>`;
 }
 
 function layoutSwitch(model) {
@@ -98,11 +99,16 @@ export function boardView(model) {
     head + toolbar + (model.composer || "") + `<div class="bd-body" data-scroll="board-${model.kind}">${body}</div></div>`;
 }
 
-/** Loading skeleton (three bars per column) for a board whose data is not here yet. */
-export function boardSkeleton(title) {
-  const col = (n) => `<section class="bd-col is-skeleton" aria-hidden="true"><div class="bd-col-h"><i class="bd-skel" style="width:72px"></i></div><div class="bd-cards">${Array.from({ length: n }, () => '<div class="bd-card bd-skel-card"><i class="bd-skel"></i><i class="bd-skel" style="width:70%"></i></div>').join("")}</div></section>`;
-  return `<div class="bd" data-kind="space" aria-busy="true"><header class="bd-head"><h1>${icon("board", 15)}<span>${esc(title)}</span></h1><span class="bd-topic">Loading the board…</span><div class="bd-acts"></div></header>` +
-    `<div class="bd-body"><div class="bd-board">${col(2)}${col(1)}${col(1)}${col(2)}</div></div><span class="sr-only" role="status">Loading the board…</span></div>`;
+/** K-5 loading skeleton for a board whose data is not here yet: the title and the column names
+ *  stay real; the topic, the action, the counts and the cards are blocks. */
+export function boardSkeleton(title, th = false) {
+  const cardBlock = `<div class="bd-card bd-skel-card" aria-hidden="true">${sk.line("100%")}${sk.line("60%")}<div class="bd-skel-foot">${sk.avatar(14)}${sk.line(48)}</div></div>`;
+  const col = (stage, n) => `<section class="bd-col is-skeleton" data-stage="${stage}" data-tone="${stageTone({ stage, done: stage === "done" })}">` +
+    `<div class="bd-col-h">${stageRing(stageTone({ stage, done: stage === "done" }))}<span class="bd-col-name">${esc((th && SPACE_STAGES_TH[stage]) || STAGE_LABELS[stage])}</span>${sk.line(14, "sk-count")}</div>` +
+    `<div class="bd-cards">${sk.repeat(n, () => cardBlock)}</div></section>`;
+  return sk.region("Loading the board…", `<header class="bd-head"><h1>${icon("board", 15)}<span>${esc(title)}</span></h1><span class="bd-topic">${sk.line(170)}</span><div class="bd-acts">${sk.row(92)}</div></header>` +
+    `<div class="bd-body"><div class="bd-board">${col("open", 2)}${col("in_progress", 1)}${col("review", 1)}${col("done", 2)}</div></div>`,
+    { extra: "bd", attrs: 'data-kind="space"' });
 }
 
 /** Board error (the Space could not be read): message and Retry. */
@@ -246,16 +252,24 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
     title: "Board",
     topic: `${completed} of ${cards.length} task${cards.length === 1 ? "" : "s"} done · ${collaborators.size} session${collaborators.size === 1 ? "" : "s"}`,
     actions,
-    filters: [["all", "All", cards.length], ["needs", "Needs you", needsOwner.size], ["questions", "Open questions", scoped ? questionCards : "…"], ["archived", T("Archived", "เก็บถาวร"), archived.length]],
+    filters: [["all", "All", cards.length], ["needs", "Needs you", needsOwner.size], ["questions", "Open questions", scoped ? questionCards : null], ["archived", T("Archived", "เก็บถาวร"), archived.length]],
     meter: distribution ? `<figure class="board-meter" title="Tasks by stage"><figcaption class="sr-only">Tasks by stage</figcaption>${distribution}<div class="portfolio-stages sr-only">${stageLegend(stages, totals)}</div></figure>` : "",
     card, row,
-    filteredEmpty: filter === "archived" ? archivedView() : emptyState(
-      filter === "needs" ? "No tasks need your response" : scoped ? "No open peer questions" : "Loading conversations…",
+    // K-6: until the conversations are read, Open questions shows four question rows.
+    filteredEmpty: filter === "archived" ? archivedView() : filter === "questions" && !scoped ? questionsSkeleton() : emptyState(
+      filter === "needs" ? "No tasks need your response" : "No open peer questions",
       filter === "needs" ? "Cards that wait on an approval or an answer show up here." : scoped ? "Questions between sessions show up here until someone answers." : "",
       `<button type="button" class="button" data-act="board-filter" data-filter="all">Show all tasks</button>`),
     noCards: emptyState("No tasks yet", "A task is a shared card that people and sessions work on together.", `<button type="button" class="button" data-act="new-task">${icon("plus", 14)}Create a task</button>`),
   };
   return boardView(model);
+}
+
+/** K-6: the Open questions list while the conversations load. */
+function questionsSkeleton() {
+  const widths = [[300, 180], [240, 210], [320, 150], [260, 190]];
+  return sk.region("Loading conversations…", `<div class="sk-qlist">${widths.map(([t, sub]) =>
+    sk.listRow({ title: t, sub, trail: sk.avatar(20) + sk.line(56) })).join("")}</div>`, { extra: "bd-sk-questions" });
 }
 
 function requestLabel({ kind, row, session }) {

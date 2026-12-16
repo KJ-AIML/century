@@ -13,6 +13,7 @@ import { archivedSection, muteMark, channelDialog, readMuted, isChannelMuted } f
 import { memberRemoveDialog } from "./members.js";
 import { spaceTools, spaceSettingsPage, spaceAdminDialog, spaceInitials, spaceColor, localAgentSession, isLeftHere, spaceLeftPage, spaceBrief } from "./space-admin.js";
 import { roleBadge } from "./agent-profile.js";
+import * as sk from "./skeleton.js";
 
 // Blind user 2 #10: "Create channel" joins the creating device to its new chat channel right away
 // (desktop.spaceJoinChannel, the same 1-click join), so it lands in the conversation instead of a
@@ -139,8 +140,11 @@ export function renderSpaceSidebar(s) {
   const th = s.settings?.language === "th";
   const detail = s.spaceDetail;
   if (!detail || !detail.space) {
+    // K-1: the Space name stays real when the Spaces list already knows it; the rows are blocks.
     const name = s.spacesList?.find(sp => sp.id === s.activeSpaceId)?.name;
-    return `<div class="space-rail sb-space"><div class="sb-head"><span class="sb-place-name is-loading">${esc(name || (th ? "กำลังโหลด Space…" : "Loading Space…"))}</span></div>${relayBadge(s)}</div>`;
+    const head = `<div class="sb-head">${name ? `<span class="sb-place-name">${esc(name)}</span>` : sk.title(118)}<span class="sb-head-actions">${sk.icon(16)}${sk.icon(16)}</span></div>`;
+    return sk.region(th ? "กำลังโหลด Space…" : "Loading Space…", head + (relayBadge(s) || `<div class="sk-side-badge">${sk.row(76)}</div>`) + spaceSidebarSkeleton(),
+      { extra: "space-rail sb-space" });
   }
   const sp = detail.space;
   const local = detail.local;
@@ -264,15 +268,35 @@ export function renderSpaceSidebar(s) {
   </div>`;
 }
 
+// K-1 Space opening: the sidebar rows (folder, section labels, channel rows, agent rows) as blocks.
+function spaceSidebarSkeleton() {
+  const label = (w) => `<div class="sk-side-label">${sk.line(w)}</div>`;
+  const rowOf = (w, dot = false) => `<div class="sk-side-row">${sk.icon(14)}${sk.line(w)}${dot ? sk.avatar(8, "sk-meta") : ""}</div>`;
+  const agent = (w) => `<div class="sk-side-agent">${sk.icon(16)}<span class="sk-stack">${sk.line(w)}${sk.line(56)}</span>${sk.line(34, "sk-meta")}</div>`;
+  return `<div class="sk-side" aria-hidden="true"><div class="sk-side-row">${sk.icon(14)}${sk.line(160)}</div>` +
+    label(62) + rowOf(46) + rowOf(70) + label(40) + rowOf(84, true) + rowOf(48, true) + rowOf(76) +
+    label(74) + rowOf(110) + rowOf(96) + label(92) + agent(72) + agent(64) + "</div>";
+}
+
+/** K-1 Space opening: the stage header, five message rows and the composer outline. */
+export function spaceStageSkeleton(label) {
+  const headRight = `<span class="sk-grow">${sk.row(84)}</span>${sk.icon(16)}${sk.icon(16)}${sk.icon(16)}`;
+  return sk.region(label,
+    `<header class="sk-stage-head">${sk.icon(16)}${sk.title(84)}${sk.line(150)}${headRight}</header>` +
+    `<div class="sk-stage-body">${sk.MESSAGE_ROWS.map(([n, body]) => sk.messageRow(n, body)).join("")}</div>` +
+    `<div class="sk-stage-foot"><div class="sk-composer" aria-hidden="true">${sk.line(260)}</div></div>`,
+    { extra: "sk-stage" });
+}
+
 export function renderSpaceStage(s) {
   const th = s.settings?.language === "th";
   const detail = s.spaceDetail;
   if (!detail || !detail.space) {
     // R5: the board channel gets its own loading skeleton and error state.
     if (s.activeSpaceChannelKind === "board") {
-      return s.spaceDetailError ? boardError("task-board", s.spaceDetailError) : boardSkeleton("task-board");
+      return s.spaceDetailError ? boardError("task-board", s.spaceDetailError) : boardSkeleton("task-board", th);
     }
-    return `<div class="space-stage"><p class="muted">${esc(th ? "กำลังโหลดข้อมูล Space…" : "Loading Space…")}</p></div>`;
+    return spaceStageSkeleton(th ? "กำลังโหลดข้อมูล Space…" : "Loading Space…");
   }
   const sp = detail.space;
   if (s.spaceSection === "tools") return spaceTools(s, detail);
@@ -361,7 +385,8 @@ export function renderSpaceDialog(s) {
     return `<div class="modal-inner" data-dialog="space-create">
       ${head(th ? "สร้างหรือเปิด Space" : "Create or Open a Space")}
       ${relayPicker(s)}
-      ${d.loading ? `<p role="status">${th ? "กำลังโหลด…" : "Loading Spaces…"}</p>` : ""}
+      ${d.loading ? sk.region(th ? "กำลังโหลด…" : "Loading Spaces…", sk.box(sk.title(170) + sk.repeat(3, (i) =>
+        sk.listRow({ iconSize: 0, title: [120, 150, 100][i], sub: [70, 56, 80][i], meta: 56 })), "sk-space-list"), { tone: "surface" }) : ""}
       ${existing.length ? `
           <div class="so-card" style="margin-bottom:12px;">
             <strong>${esc(th ? "Spaces บนรีเลย์นี้" : "Your Spaces on this relay")}</strong>

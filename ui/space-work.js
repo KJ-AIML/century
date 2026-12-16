@@ -10,6 +10,7 @@ import { markdown } from "./reader.js";
 import { channelTopic } from "./chat-th.js";
 import { issueMineToggle, mineIssues, issueAssignee, issueWork } from "./agent-work.js";
 import { spaceTools as spaceToolsPage } from "./space-admin.js";
+import * as sk from "./skeleton.js";
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "");
 
@@ -405,7 +406,7 @@ function conflictList(s, detail, ch, sync) {
   const cards = open.map((relPath) => {
     const rules = isRulesFile(relPath), c = cache[relPath];
     return `<article class="sx-ccard${rules ? " is-rules" : ""}" aria-label="${esc(relPath)}${rules ? T(", rules file", ", ไฟล์ rules") : ""}">
-      <div class="sx-ccard-h">${icon("file", 14)}<span class="mono sx-path">${esc(relPath)}</span>${rules ? rulesTag() : ""}<span class="sx-spacer"></span><span class="sx-meta">${c ? conflictMeta(c) : T("Loading…", "กำลังโหลด…")}</span></div>
+      <div class="sx-ccard-h">${icon("file", 14)}<span class="mono sx-path">${esc(relPath)}</span>${rules ? rulesTag() : ""}<span class="sx-spacer"></span>${c ? `<span class="sx-meta">${conflictMeta(c)}</span>` : `<span class="sx-meta" aria-busy="true">${sk.line(120)}${sk.status(T("Loading…", "กำลังโหลด…"))}</span>`}</div>
       <div class="sx-ccard-b"><div class="sx-ccard-text"><p>${rules ? T("Every agent in this workspace follows this file. Check the diff before you choose.", "เอเจนต์ทุกตัวในเวิร์กสเปซนี้ทำตามไฟล์นี้ ดู diff ก่อนเลือก") : T(`Changed on ${esc(deviceLower())} and in the Space since the last sync. ${esc(device())}'s copy was kept.`, `ถูกแก้ทั้งบน ${esc(deviceLower())} และใน Space ตั้งแต่ซิงก์ครั้งก่อน จึงเก็บสำเนาบน ${esc(deviceLower())}ไว้`)}</p>${conflictCounts(c)}</div>
       <div class="sx-ccard-acts">${resolveButtons(relPath, c)}</div></div></article>`;
   }).join("");
@@ -428,6 +429,14 @@ function diffSide(line, side) {
   return `<td class="sx-ln">${line[side] ?? ""}</td><td class="sx-mk" data-kind="${kind}" aria-hidden="true">${mark}</td><td class="sx-tx" data-kind="${kind}">${sr}${esc(line.text) || " "}</td>`;
 }
 
+/** K-10: both columns of the side-by-side diff while the two versions load; the top bar stays real. */
+function diffSkeleton(label) {
+  const widths = [["74%", "78%"], ["54%", "58%"], ["84%", "86%"], ["30%", "60%"], ["64%", "70%"], ["78%", "74%"], ["48%", "50%"], ["70%", "64%"], ["58%", "62%"], ["80%", "84%"], ["40%", "52%"], ["68%", "66%"]];
+  const col = (side) => `<div class="sk-diff-col" aria-hidden="true"><div class="sk-code sk-diff-head">${sk.icon(14)}${sk.line(70)}${sk.line(120)}</div>` +
+    widths.map((pair) => `<div class="sk-code">${sk.line(14)}${sk.line(pair[side])}</div>`).join("") + "</div>";
+  return sk.region(label, `<div class="sk-diff"><div class="sk-diff-top" aria-hidden="true">${sk.line(160)}${sk.line(150)}</div>${col(0)}${col(1)}</div>`, { extra: "sx-diff-skeleton", tone: "surface" });
+}
+
 function conflictDiff(s, detail, ch, sync) {
   const sp = detail.space;
   const d = s.resDiff;
@@ -448,7 +457,7 @@ function conflictDiff(s, detail, ch, sync) {
     `<strong>เอเจนต์ทุกตัวในเวิร์กสเปซนี้ทำตามไฟล์นี้</strong> เวอร์ชันที่คุณเลือกคือสิ่งที่ ${esc(who)} จะอ่านในเทิร์นถัดไป`)}</p></div>` : "";
 
   let body;
-  if (d.loading) body = `<div class="sx-diff-state" role="status">${T("Loading both versions…", "กำลังโหลดทั้งสองเวอร์ชัน…")}</div>`;
+  if (d.loading) body = diffSkeleton(T("Loading both versions…", "กำลังโหลดทั้งสองเวอร์ชัน…"));
   else if (d.error) body = `<div class="sx-diff-state is-error" role="alert">${icon("alert", 15)}<span>${esc(d.error)}</span><button type="button" class="button" data-act="space-conflict-diff" data-id="${esc(relPath)}">${T("Retry", "ลองอีกครั้ง")}</button></div>`;
   else {
     const local = d.local, remote = d.remote;

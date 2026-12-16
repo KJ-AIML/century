@@ -1,5 +1,6 @@
 import MarkdownIt from "./assets/markdown-it/markdown-it.js";
 import { avatar, btn, esc, icon, time } from "./visuals.js";
+import * as sk from "./skeleton.js";
 
 const parser = new MarkdownIt({ html: false, linkify: false, breaks: true });
 // Provider messages are documents. References remain readable offline and do
@@ -74,7 +75,8 @@ export function readingPanel(state, { kind, title, person, context, createdAt, b
     content = '<div class="reader-empty" role="alert"><p>' + esc(d.readError) + '</p>' +
       btn("Try again","retry-reader",{cls:"button"}) + "</div>";
   } else if (body == null) {
-    content = '<p class="reader-empty" role="status">Loading full text…</p>';
+    content = sk.region("Loading full text…", '<div class="sk-doc reader-skeleton">' + sk.paragraph(["100%", "100%", "50%"]) +
+      sk.paragraph(["100%", "100%", "38%"]) + sk.paragraph(["100%", "100%", "58%"]) + "</div>", { tone: "surface" });
   } else if (!body) {
     content = '<p class="reader-empty">No additional details were supplied.</p>';
   } else if (format === "source") {

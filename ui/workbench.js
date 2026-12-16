@@ -1,5 +1,6 @@
 import { L } from "./chat-th.js";
 import { avatar, btn, esc, icon } from "./visuals.js";
+import * as sk from "./skeleton.js";
 import { inlineMarkdown } from "./reader.js";
 import { threadAttachments, attachmentRowsHtml } from "./chat-images.js";
 import { insightsPage } from "./insights.js";
@@ -187,7 +188,8 @@ export function artifactsPanel(s,expanded=false) {
   let preview="";
   if(file) {
     const d=file.payload;
-    let content='<p class="wb-empty">'+esc(file.error||"Loading preview…")+'</p>'+
+    // K-11: an error keeps its text; a preview still loading is two paragraphs of blocks.
+    let content=(file.error?'<p class="wb-empty">'+esc(file.error)+'</p>':sk.region(L("Loading preview…"),'<div class="sk-doc wb-skeleton">'+sk.paragraph(3)+sk.paragraph(3)+'</div>'))+
       (file.shared?'<p class="wb-ask-share">'+btn(L("Open in #share-resources"),"open-shared-file",{id:file.shared,cls:"text-button",glyph:"open"})+'</p>':
       file.ask?'<p class="wb-ask-share">'+btn(L("Ask")+" "+file.ask.agentName+" "+L("to share it"),"ask-share-file",{id:file.path,cls:"text-button",glyph:"send",title:L("Posts a request to the agent in this channel")})+'</p>':"");
     if(d) {

@@ -9,6 +9,7 @@
 // through esc(); labels through L() (Thai below, missing keys stay English).
 import { esc, icon } from "./visuals.js";
 import { stamp } from "./dates.js";
+import * as sk from "./skeleton.js";
 
 let TH = false;
 const setLang = (s) => { TH = s?.settings?.language === "th"; };
@@ -173,6 +174,18 @@ function row(s, t) {
         <div class="hm-menu-pop" role="menu">${menu}</div></details></span></li>`;
 }
 
+/** K-9: the template lists while the library loads (group title, then rows with an action block). */
+function librarySkeleton() {
+  const list = (rows) => `<div class="sk-lib-list">${rows.map(([t, sub]) => sk.listRow({ lead: sk.card(28, 28), title: t, sub, meta: 64 })).join("")}</div>`;
+  return sk.region(L("Loading the library…"), `<div class="sk-lib">${sk.line(130)}${list([[140, 240], [110, 200], [160, 220]])}${sk.line(90)}${list([[120, 260], [150, 210]])}</div>`);
+}
+
+/** K-9: the Save template form (name, Include list) and the Apply changes while the profile loads. */
+const saveSkeleton = () => sk.region(L("Loading the session's profile…"), `<div class="sk-form">${sk.line(64)}${sk.card(32)}${sk.line(60)}` +
+  [130, 150, 170, 160, 120].map((w) => sk.listRow({ iconSize: 14, title: w, sub: "", meta: 70 })).join("") + "</div>", { tone: "surface" });
+const applySkeleton = () => sk.region(L("Loading the session's profile…"), `<div class="sk-pairs">` +
+  [[80, 110], [100, 90], [70, 130]].map(([a, b]) => `<div>${sk.line(a)}${sk.line(b)}</div>`).join("") + "</div>", { tone: "surface" });
+
 /** The Settings page body: {lead, body}. Loads the list the first time it is shown. */
 export function libraryPanel(s) {
   setLang(s);
@@ -182,7 +195,7 @@ export function libraryPanel(s) {
     "ชุดตั้งค่าเอเจนต์ที่ใช้ซ้ำได้: บทบาท บุคลิก คำสั่ง โมเดลและ effort และ MCP server เริ่ม session จากชุดนี้ หรือใช้กับ session ที่รันอยู่ บันทึกในเครื่องนี้เท่านั้น"));
   const top = `<button type="button" class="set-btn al-top" data-act="al-new-template">${icon("plus", 13)}${L("New template")}</button>`;
   if (lib.error && !lib.loaded) return { lead, body: top + `<p class="sx-error" role="alert">${icon("alert", 13)}<span>${esc(lib.error)}</span></p>` };
-  if (!lib.loaded) return { lead, body: top + `<p class="set-lead" role="status">${L("Loading the library…")}</p>` };
+  if (!lib.loaded) return { lead, body: top + librarySkeleton() };
   const list = lib.templates || [];
   const mine = list.filter((t) => !t.builtin), built = list.filter((t) => t.builtin);
   const empty = `<div class="al-empty"><b>${L("No templates of your own yet")}</b>
@@ -213,7 +226,7 @@ function saveDialog(s, d) {
   if (!session) return shell(d.type, head(L("Save template")) + `<p class="form-hint">${T("This session is no longer here.", "session นี้ไม่อยู่แล้ว")}</p>`);
   const title = head(T(`Save ${session.name} as a template`, `บันทึก ${session.name} เป็นเทมเพลต`));
   if (d.error && !d.profile) return shell(d.type, title + `<p class="sx-error" role="alert">${icon("alert", 13)}<span>${esc(d.error)}</span></p>`);
-  if (!d.profile) return shell(d.type, title + `<p class="form-hint" role="status">${L("Loading the session's profile…")}</p>`);
+  if (!d.profile) return shell(d.type, title + saveSkeleton() + `<div class="modal-foot"><button type="button" class="button" data-act="close-modal">${L("Cancel")}</button><button type="button" class="button primary" disabled>${L("Save template")}</button></div>`);
   const p = d.profile, inc = d.include, payload = templateFromProfile(p, session, inc, d.name);
   const check = nameCheck(d.name, s.library?.templates || []);
   const nameError = d.touched || check.builtin ? check.error : "";
@@ -256,7 +269,7 @@ function applyDialog(s, d) {
     `<option value="${esc(x.id)}" data-hint="${esc(x.provider || "")}"${x.id === session.id ? " selected" : ""}>${esc(label(x))}</option>`).join("")}</select></label>`;
   let changes;
   if (d.error && d.profileFor !== session.id) changes = `<p class="sx-error" role="alert">${icon("alert", 13)}<span>${esc(d.error)}</span></p>`;
-  else if (!d.profile || d.profileFor !== session.id) changes = `<p class="form-hint" role="status">${L("Loading the session's profile…")}</p>`;
+  else if (!d.profile || d.profileFor !== session.id) changes = applySkeleton();
   const diff = !changes ? applyDiff(d.profile, session, t, d.how) : null;
   if (diff) {
     const seg = `<span class="al-seg" role="group" aria-label="${esc(L("Instructions"))}">${[["add", L("Add to mine")], ["replace", L("Replace")]].map(([id, text]) =>

@@ -1,4 +1,5 @@
 import { avatar, esc, icon } from "./visuals.js";
+import * as sk from "./skeleton.js";
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "");
 const THIS_MACHINE = IS_MAC ? "This Mac" : "This PC";
@@ -504,6 +505,12 @@ function liveCard(state, acc, now, limit) {
     '<footer class="ix-card-foot"><small>' + (acc.fetchedAt ? "Updated " + esc(clock.format(acc.fetchedAt)) : (refreshing ? "Refreshing…" : "")) + '</small></footer></article>';
 }
 
+/** K-12: one live quota card while the accounts are queried (avatar, name, two windows with meters). */
+function quotaCardSkeleton() {
+  const windowRows = '<div>' + sk.line(60) + sk.line(40) + '</div>' + sk.line("100%") + sk.line(90);
+  return '<div class="sk-quota-card"><div class="sk-quota-head">' + sk.avatar(20) + sk.line(110) + sk.icon(14) + '</div>' + windowRows + windowRows + '</div>';
+}
+
 function liveQuotasPanel(state, data, prefs, now, limit) {
   if (!data.local) return "";
   const live = state.liveQuotas;
@@ -523,9 +530,12 @@ function liveQuotasPanel(state, data, prefs, now, limit) {
     [...providerCounts.entries()].map(([prov, n]) =>
       '<button type="button" class="ix-segment" data-act="insight-live-provider" data-id="' + esc(prov) + '" aria-pressed="' + (activeProv === prov) + '" title="' + esc(count(n, "account")) + '">' +
       esc(prov) + (n > 1 ? ' <b>' + n + '</b>' : '') + '</button>').join("") + '</div>';
-  const status = '<span class="ix-live-status" role="status">' +
-    esc(loadingAll && !allAccounts.length ? "Querying live account quotas…" : count(allAccounts.length, "queryable account")) +
-    (live?.fetchedAt ? ' · Updated ' + esc(clock.format(live.fetchedAt)) : '') + '</span>';
+  // K-12: the first query shows a status line block and three quota cards; the words go to the screen reader.
+  const querying = loadingAll && !allAccounts.length;
+  const status = querying
+    ? '<span class="ix-live-status">' + sk.line(140) + sk.status("Querying live account quotas…") + '</span>'
+    : '<span class="ix-live-status" role="status">' + esc(count(allAccounts.length, "queryable account")) +
+      (live?.fetchedAt ? ' · Updated ' + esc(clock.format(live.fetchedAt)) : '') + '</span>';
   const toolbar = '<div class="ix-toolbar">' + pills + status + '<span class="ix-grow"></span>' +
     '<input type="search" class="ix-search" data-change="insight-live-search" placeholder="Search accounts…" value="' + esc(prefs.liveSearch || "") + '" aria-label="Search accounts">' +
     '<button type="button" class="ix-btn ix-quiet-btn" data-act="insight-pick-cred-dir" title="Import an optional external OAuth credentials folder">' + icon("folder", 14) + '<span>Import OAuth folder</span></button></div>';
@@ -533,8 +543,8 @@ function liveQuotasPanel(state, data, prefs, now, limit) {
   const empty = !allAccounts.length && !loadingAll
     ? '<p class="ix-empty-small">No local CLI accounts found yet. Sign in via your own Claude Code, Codex CLI, or Pi CLI on this machine. Century reads only your own local logins (check Antigravity quota with /usage inside agy).</p>'
     : !visible.length && !loadingAll ? '<p class="ix-empty-small">No accounts match this filter.</p>' : "";
-  return renderLowQuotaBanner(allAccounts, now, limit) + '<section class="ix-section ix-live-section" aria-label="Live account quotas">' + toolbar +
-    (cards ? '<div class="ix-card-grid">' + cards + '</div>' : empty) + '</section>';
+  return renderLowQuotaBanner(allAccounts, now, limit) + '<section class="ix-section ix-live-section" aria-label="Live account quotas"' + (querying ? ' aria-busy="true"' : '') + '>' + toolbar +
+    (cards ? '<div class="ix-card-grid">' + cards + '</div>' : querying ? '<div class="ix-card-grid" aria-hidden="true">' + sk.repeat(3, quotaCardSkeleton) + '</div>' : empty) + '</section>';
 }
 
 function sessionLowBanner(accounts, now, limit) {

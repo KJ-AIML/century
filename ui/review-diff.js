@@ -8,6 +8,7 @@
 // Every string from Git (names, paths, file content, reasons) is untrusted and goes through esc().
 import { L } from "./chat-th.js";
 import { esc, icon } from "./visuals.js";
+import * as sk from "./skeleton.js";
 import { openTool, savePanels } from "./right-panel.js";
 
 export const REVIEW_MODE_STORE = "century-review-mode";
@@ -162,6 +163,12 @@ export function diffBody(file, mode = "unified") {
   return '<div class="rv-diff" data-mode="' + mode + '">' + body + "</div>" + cut;
 }
 
+/** K-11: one file's patch while it loads: a hunk line, then numbered code lines. The head stays real. */
+function patchSkeleton() {
+  return sk.region(L("Loading the patch…"), '<div class="sk-patch">' + sk.line(260) +
+    ["50%", "60%", "36%", "56%", "44%", "52%", "28%", "60%", "40%"].map((w) => '<div class="sk-code">' + sk.line(22) + sk.line(22) + sk.line(w) + "</div>").join("") + "</div>");
+}
+
 function filePane(st, data, mode) {
   const sel = st.sel;
   if (!sel) return "";
@@ -174,7 +181,7 @@ function filePane(st, data, mode) {
     '<span class="rv-segs" role="group" aria-label="' + esc(L("Diff layout")) + '">' + seg("unified", "Unified") + seg("split", "Split") + "</span>" +
     // P5 adds line comments; until then the affordance is visibly off and posts nothing.
     '<button type="button" class="icon-button panel-icon rv-comment" disabled aria-disabled="true" title="' + esc(L("Line comments are coming in a later update")) + '" aria-label="' + esc(L("Comment on a line (coming soon)")) + '">' + icon("chat", 14) + "</button>" +
-    "</header>" + (file ? diffBody(file, mode) : '<p class="rv-loading">' + esc(L("Loading the patch…")) + "</p>") + "</section>";
+    "</header>" + (file ? diffBody(file, mode) : patchSkeleton()) + "</section>";
 }
 
 /** The Review tab body (frame 04), its problems (08c) and the session picker. */

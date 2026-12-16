@@ -53,8 +53,6 @@ select[aria-expanded="true"] { border-color: var(--focus-ring); box-shadow: 0 0 
 .sm-empty strong { font-weight: 600; overflow-wrap: anywhere; }
 .sm-state { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 8px; padding: 8px; color: var(--fg-muted); }
 .sm-state > .glyph { color: var(--fg-icon); }
-.sm-state .sm-skel { grid-column: 1 / -1; height: 8px; border-radius: var(--radius-4); background: var(--bg-hover); }
-.sm-state .sm-skel.is-short { width: 60%; }
 .sm-state.is-error { grid-template-columns: 1fr; gap: 4px; margin-bottom: 4px; border: 1px solid var(--danger-border); border-radius: var(--radius-6); }
 .sm-state.is-error strong { color: var(--danger-fg); font-weight: 600; }
 .sm-actions { color: var(--fg-default); }

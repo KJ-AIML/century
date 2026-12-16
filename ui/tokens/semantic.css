@@ -121,6 +121,16 @@
   --h-ctl-sm: 24px;
   --h-ctl-lg: 32px;
   --h-row: 28px;
+
+  /* Skeleton loading blocks (designs/skeletons K-0, owner-approved subtle contrast): a block is one
+     step lighter than the surface under it, the shimmer band one more step. Canvas = canvas, rail
+     and sidebar; surface = --bg-surface (dialogs, panels); raised = --bg-inset / --bg-raised. */
+  --skeleton-block: var(--c-onyx-11);
+  --skeleton-hi: var(--c-onyx-16);
+  --skeleton-surface-block: var(--c-onyx-12);
+  --skeleton-surface-hi: var(--c-onyx-17);
+  --skeleton-raised-block: var(--c-onyx-15-b);
+  --skeleton-raised-hi: var(--c-onyx-20);
 }
 
 /* ---------- Graphite (second dark) ---------- */
@@ -168,6 +178,12 @@
   --shadow-1: 0 1px 2px var(--c-black-a35);
   --shadow-2: 0 24px 48px -28px var(--c-black-a80);
   --shadow-3: 0 18px 44px var(--c-black-a55), 0 0 0 1px var(--border-subtle);
+  --skeleton-block: var(--c-graphite-15);
+  --skeleton-hi: var(--c-graphite-19);
+  --skeleton-surface-block: var(--c-graphite-16);
+  --skeleton-surface-hi: var(--c-graphite-20);
+  --skeleton-raised-block: var(--c-graphite-21);
+  --skeleton-raised-hi: var(--c-graphite-25);
 }
 
 /* ---------- Light (warm paper) ---------- */
@@ -249,6 +265,13 @@
   --shadow-2: 0 4px 12px var(--c-slate-11-a08);
   --shadow-3: 0 16px 36px var(--c-slate-11-a16), 0 0 0 1px var(--border-subtle);
   --pill-neutral-bg: var(--c-paper-89);
+  /* Skeleton blocks: one step darker than the paper under them; the band is lighter. */
+  --skeleton-block: var(--c-paper-89);
+  --skeleton-hi: var(--c-paper-97);
+  --skeleton-surface-block: var(--c-paper-90);
+  --skeleton-surface-hi: var(--c-paper-97);
+  --skeleton-raised-block: var(--c-paper-85);
+  --skeleton-raised-hi: var(--c-paper-90);
 }
 
 /* ---------- Accent choices (Settings > Appearance) ----------

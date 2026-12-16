@@ -7,6 +7,7 @@
 // Every user or relay value goes through esc(). No emoji; provider icons are the app's own files.
 import { esc, icon, avatar } from "./visuals.js";
 import { realProjects } from "./portfolio.js";
+import * as sk from "./skeleton.js";
 import { toolHelp, templatePicker, layoutOf, requiredKeysOf, missingKeys, chatChannels, confirmBar, scope,
   layoutSection, filesSection, channelsSection, joinSection, briefSection, keysSection, valuesSection, profileSection, deviceReposSection } from "./setup-edit.js";
 
@@ -332,13 +333,22 @@ export function introKey(s, e, paint) {
 }
 
 // ---------- Space setup (the space-onboard dialog, 4 steps) ----------
+// K-4: at its loaded size, the step list, question, lead, two choice cards, a field and footer blocks.
+function setupSkeleton(label) {
+  const step = (a, b) => `<div class="sk-list-row">${sk.avatar(22)}<span class="sk-stack">${sk.line(a)}${sk.line(b)}</span></div>`;
+  const choice = (a, b) => `<div class="sk-choice">${sk.avatar(16)}<span class="sk-stack">${sk.line(a)}${sk.line(b)}</span></div>`;
+  return sk.region(label, `<div class="sw-body sk-setup-body"><div class="sw-steps sk-setup-steps" aria-hidden="true">${sk.line(120)}${step(110, 80)}${step(120, 86)}${step(100, 78)}${step(60, 70)}</div>` +
+    `<div class="sw-main sk-setup-main" aria-hidden="true">${sk.title(340)}${sk.paragraph(3, 440)}${choice(200, 300)}${choice(170, 260)}<div class="sk-setup-field">${sk.line(80)}${sk.row("100%")}</div></div></div>` +
+    `<footer class="sw-foot sk-setup-foot" aria-hidden="true">${sk.line(140)}${sk.row(70)}${sk.row(110)}</footer>`, { extra: "sk-setup" });
+}
+
 export function spaceSetup(s, d) {
   const th = isTh(s);
   const closeBtn = `<button type="button" class="sw-x" data-act="close-modal" title="${esc(th ? "ปิด" : "Close")}" aria-label="${esc(th ? "ปิด" : "Close")}">${icon("x", 16)}</button>`;
   const detail = d.detail || s.spaceDetail;
   if (!detail?.space) {
     return `<div class="modal-inner sw" data-dialog="space-onboard"><header class="sw-head"><h2 id="modal-title">${esc(th ? "ตั้งค่า Space" : "Set up the Space")}</h2>${closeBtn}</header>
-      <div class="sw-loading" role="status">${esc(th ? "กำลังโหลดข้อมูล Space…" : "Loading the Space…")}</div></div>`;
+      ${setupSkeleton(th ? "กำลังโหลดข้อมูล Space…" : "Loading the Space…")}</div>`;
   }
   const sp = detail.space;
   if (d.check) return setupCheck(s, d, sp, closeBtn);
