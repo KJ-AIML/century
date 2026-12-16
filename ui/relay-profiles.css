@@ -45,6 +45,16 @@ dialog.rp-dialog {width:min(520px,94vw);max-height:92vh;overflow:auto;border:1px
 .rp-dialog [role=alert]:not(:empty) {color:var(--danger-fg);margin-top:12px}
 .rp-dialog footer {justify-content:flex-end;flex-wrap:wrap;border-top:1px solid var(--border-subtle);padding-top:12px;margin-top:14px}
 .rp-dialog footer + small {margin-top:12px;text-align:right}
+dialog.rm-dialog {width:min(584px,94vw)}
+.rm-rows {margin:14px 0;background:var(--bg-inset);border:1px solid var(--border-subtle);border-radius:8px;max-height:38vh;overflow:auto}
+.rm-rows label {display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:11px 12px;margin:0}
+.rm-rows label + label {border-top:1px solid var(--border-subtle)}
+.rm-rows label::before {content:"";width:18px;height:18px;border-radius:5px;background:var(--ok-fg)}
+.rm-rows label:nth-child(even)::before {background:var(--info-fg)}
+.rm-rows span {flex:1 1 142px;min-width:0;overflow-wrap:anywhere}
+.rm-rows strong {font-size:13px;color:var(--fg-default)}
+.rm-rows small {margin-top:3px;font-weight:400}
+.rm-rows select {appearance:auto;min-width:0;flex:1.8 1 282px;max-width:100%;color:var(--fg-default);font-size:12px;border:1px solid var(--border-input);background:var(--bg-input);border-radius:7px;padding:6px 8px;text-overflow:ellipsis}
 .rp-deps > div {padding:10px 12px}
 .rp-deps b::before {content:"";display:inline-block;vertical-align:middle;margin-right:10px;width:18px;height:18px;border-radius:5px;background:var(--accent)}
 .rp-deps div:nth-child(3n+2) b::before {background:var(--info-fg)}

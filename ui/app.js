@@ -64,6 +64,7 @@ import { THREAD_PAGE, threadPage, windowFor } from "./thread-window.js";
 import { createChatFollow } from "./chat-follow.js";
 import { profileAction } from "./relay-profiles.js";
 import { activeRelay, boundSpaces, discoverSpaces, selectedRelay, relayBanner } from "./space-relay.js";
+import { heldSpace, localDetail, pendingSpaces, showMigration } from "./relay-migration.js";
 import { installChatImages } from "./chat-images.js";
 import { installRequests } from "./requests.js";
 import { agentCards, installTurns } from "./turns.js";
@@ -876,8 +877,11 @@ function closeSheet() {
   state.taskId = "";
   state.threadFor = "";
 }
-function updateProfileSpaces(legacy = state.spacesList.filter(sp => !sp.relayId)) {
+function updateProfileSpaces(legacy = state.spacesList.filter(sp => !sp.relayId && !sp.held)) {
   const bound = boundSpaces(state.relayProfiles || [], state.spacesList);
+  for (const row of state.relayMigration?.spaces || []) {
+    bound.push({ id: row.spaceId, name: row.name, channelCount: row.channels, held: true });
+  }
   const ids = new Set(bound.map(sp => sp.id));
   state.spacesList = [...legacy.filter(sp => !ids.has(sp.id)), ...bound];
 }
@@ -888,14 +892,31 @@ async function refreshProfiles() {
   if (before === state.relayProfiles && Array.isArray(rows)) state.relayProfiles = rows;
 }
 
-let spacesListInFlight = null;
+let spacesListInFlight = null, migrationShown = false;
+const reviewMigration = () => showMigration(state, invoke, async () => {
+  await refreshProfiles();
+  updateProfileSpaces();
+  paint();
+  if (state.spaceDetail?.offline && !heldSpace(state) && state.activeSpaceId)
+    await loadSpaceDetail(state.activeSpaceId, { keepChannel: true });
+});
+async function refreshMigration(retry = false) {
+  state.relayMigration = retry ? await invoke("relay.migrationRetry") : await invoke("relay.migrationStatus");
+  await refreshProfiles();
+  updateProfileSpaces();
+  paint();
+  if (pendingSpaces(state).length) reviewMigration();
+  else if (state.activeSpaceId && !heldSpace(state)) await loadSpaceDetail(state.activeSpaceId, { keepChannel: true });
+  else if (retry && heldSpace(state)?.reason === "locked_vault")
+    announce(tr("Unlock the system keychain, then try again.", "ปลดล็อกพวงกุญแจของระบบแล้วลองอีกครั้ง"), true);
+}
 async function loadSpacesList({ force = false } = {}) {
   const relay = state.data?.teamRelay || {};
   const legacy = relay.url && relay.hasSecret;
   const key = legacy ? relay.url : "profiles";
   if (!force && state.spacesLoadedFor === key) return;
   if (spacesListInFlight) return spacesListInFlight;
-  spacesListInFlight = refreshProfiles()
+  spacesListInFlight = Promise.all([refreshProfiles(), invoke("relay.migrationStatus").then(status => { state.relayMigration = status; })])
     .then(() => {
       updateProfileSpaces();
       paint();
@@ -933,6 +954,10 @@ async function loadSpacesList({ force = false } = {}) {
     })
     .finally(() => {
       spacesListInFlight = null;
+      if (!migrationShown && pendingSpaces(state).length) {
+        migrationShown = true;
+        reviewMigration();
+      }
     });
   return spacesListInFlight;
 }
@@ -988,8 +1013,9 @@ async function openSpace(spaceId) {
 }
 async function loadSpaceDetail(spaceId, { selectChannel = "", keepChannel = false } = {}) {
   let detail;
+  const held = heldSpace(state,spaceId);
   try {
-    detail = await invoke("desktop.spaceDetail", { spaceId });
+    detail = held ? localDetail(state,held) : await invoke("desktop.spaceDetail", { spaceId });
   } catch (err) {
     // R5: the board channel shows this with Retry while the Space has no detail yet.
     if (state.activeSpaceId === spaceId && !state.spaceDetail) {
@@ -1004,7 +1030,7 @@ async function loadSpaceDetail(spaceId, { selectChannel = "", keepChannel = fals
   if (state.activeSpaceId !== spaceId) return detail;
   state.spaceDetailError = "";
   state.spaceDetail = detail;
-  if (detail?.local?.spaceId) {
+  if (!held && detail?.local?.spaceId) {
     invoke("desktop.spaceHeartbeat", { spaceId }).catch(() => {});
   }
   const channels = detail?.channels || [];
@@ -1160,7 +1186,7 @@ const syncWatch = createSyncWatch({ invoke, canInvoke, watch: () => {
   const d = state.dialog;
   const discovered = d?.relayId && d.type === "space-create" ? d.spaces :
     d?.relayId && d.type === "space-onboard" && !d.detail?.local ? [{ id: d.spaceId }] : [];
-  return watchList(state.activeSpaceId, state.spacesList,
+  return watchList(heldSpace(state) ? "" : state.activeSpaceId, state.spacesList.filter(sp => !sp.held),
     (discovered || []).filter(sp => !sp.localSpaceId).map(sp => ({ id: sp.id, relayId: d.relayId, discovered: true })));
 } });
 syncWatch.install();
@@ -1200,7 +1226,7 @@ const spaceGate = createGate({ pick: (s) => `${s.rev}:${s.presence}:${s.missing}
 const spaceSignature = (d) => JSON.stringify({ ...d, devices: (d?.devices || []).map(({ lastSeen, ...x }) => x) });
 setInterval(async () => {
   const spaceId = state.activeSpaceId;
-  if (!spaceId || !state.spaceDetail || spacePollBusy || document.hidden || !canInvoke()) return;
+  if (!spaceId || !state.spaceDetail || heldSpace(state) || spacePollBusy || document.hidden || !canInvoke()) return;
   if ($("modal")?.open || state.dialog) return;
   const el = document.activeElement;
   if (typingField(el) && el.closest("#page, #drawer-slot")) return;
@@ -1586,9 +1612,13 @@ async function spaceWorkAction(action, id, button) {
 
 async function act(button) {
   const { act: action, id, view } = button.dataset;
+  if (action === "migration-choose") return reviewMigration();
+  if (action === "migration-unlock") return locked(action, button, () => refreshMigration(true));
   if (action?.startsWith("profile-") && button.closest("#settings-relay, .sr-picker, .sr-banner")) {
     button.closest("details")?.removeAttribute("open");
     return profileAction(state, button, invoke, () => {
+      if (action === "profile-add" && state.relayMigration?.spaces?.length)
+        return refreshMigration().catch(showError);
       updateProfileSpaces();
       paint();
       if (state.dialog?.type === "space-create") paintDialog();

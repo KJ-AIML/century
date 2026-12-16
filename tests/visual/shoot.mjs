@@ -57,6 +57,34 @@ const views = [
   ...[1, 2, 3, 4].map((n) => ({ name: `setup-long-${n}`, kind: "space", longPaths: true, view: space("c-general"), steps: onboarding(n) })),
   { name: "local-studio", kind: "local", view: { view: "desk", workspaceId: "ws1" } },
   { name: "space-chat", kind: "space", view: space("c-general") },
+  ...["later","confirm"].map(choice => ({
+    name:"relay-migration-test-"+choice, kind:"space", spaceMode:"migration-choose",
+    tags:["mac-dark"], widths:[1360], view:space("c-general"),
+    steps:[{wait:".rm-dialog .rp-save:disabled"},
+      {eval:`(() => {const first=document.querySelector(".rm-rows select");first.value="home";first.dispatchEvent(new Event("change",{bubbles:true}));return true;})()`},
+      {click:choice==="later" ? ".rm-dialog footer [data-later]" : ".rm-dialog .rp-save"},
+      {wait:"body:not(:has(.rm-dialog))"},
+      {eval:choice==="later" ?
+        '!window.__mockLog.includes("relay.confirmSpace") && !!document.querySelector(".sr-badge.is-offline")' :
+        'window.__mockLog.filter(op=>op==="relay.confirmSpace").length===1 && !!document.querySelector(".sr-badge:not(.is-offline)")'},
+      {click:'#server-rail [data-id="sp2"]'},{wait:".sr-badge.is-offline"},{wait:".sr-banner [data-act=migration-choose]"},
+    ],
+  })),
+  ...["en","th"].flatMap(lang => ["choose","locked_vault","missing_config","conflicting_invite"].map(mode => ({
+    name:"relay-migration-"+mode+"-"+lang, lang, kind:"space", spaceMode:"migration-"+mode,
+    tags:["mac-dark"], widths:[1360], view:space("c-general"),
+    steps:[{wait:".sr-banner"},
+      ...(mode === "choose" ? [{wait:".rm-dialog .rp-save:disabled"},
+        {eval:`(() => {
+          const choices = [...document.querySelectorAll(".rm-rows select")];
+          if (choices.length !== 2 || choices.some(el => el.value || [...el.options].some(o => o.value === "work"))) return false;
+          choices[0].value = "home";
+          choices[0].dispatchEvent(new Event("change",{bubbles:true}));
+          return !document.querySelector(".rm-dialog .rp-save").disabled && !choices[1].value;
+        })()`}] : []),
+      {eval:'!window.__mockLog.some(op => ["desktop.spaceDetail","desktop.spaceList","desktop.spaceHeartbeat","relay.confirmSpace"].includes(op))'},
+    ],
+  }))),
   ...["en","th"].flatMap(lang => ["picker","badge","offline"].map(mode => ({
     name:"space-relay-"+mode+"-"+lang, lang, kind:"space", spaceMode:"relay-"+mode,
     tags:["mac-dark"], widths:[1360], view:space("c-general"),

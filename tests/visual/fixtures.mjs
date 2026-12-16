@@ -366,6 +366,16 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     }
     // spaceMode '' (a relay with Space edit and delete), 'old' (a relay deployed before them).
     const SPACE_MODE = ${JSON.stringify(spaceMode)};
+    const MIGRATION = SPACE_MODE.startsWith("migration-") ? SPACE_MODE.slice(10) : "";
+    if (MIGRATION) {
+      SNAP.teamRelay = {url:"",hasSecret:false,migrated:true};
+      SNAP.tasks.find(t => t.id === "t1").title = "#chat · EVH platform";
+    }
+    const held = MIGRATION === "choose" ? [
+      {spaceId:"sp1",name:"Reading notes",state:"needs_confirm",channels:2,agents:1,candidateRelayIds:["home","sandbox"]},
+      {spaceId:"sp2",name:"Home lab",state:"needs_confirm",channels:3,agents:2,candidateRelayIds:["home","sandbox"]},
+    ] : MIGRATION ? [{spaceId:"sp1",name:"EVH platform",state:"attention",reason:MIGRATION,channels:1,agents:1,
+      origin:MIGRATION === "locked_vault" ? "https://century-relay.evh-eng.workers.dev" : ""}] : [];
     if (SPACE_MODE.startsWith("relay-")) {
       DETAIL.relayId = SPACE_MODE === "relay-offline" ? "work" : "home";
       DETAIL.space.name = DETAIL.relayId === "work" ? "EVH platform" : "Century team";
@@ -571,6 +581,14 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'desktop.notify': () => ({ id: 1, shown: true }), 'desktop.badge': (p) => ({ count: p.count }),
       snapshot: (p) => (p && p.boardWorkspace ? { ...SNAP, boardWorkspace: p.boardWorkspace, boardExchanges: [] } : SNAP),
       'desktop.spaceList': p => SPACE_MODE.startsWith("relay-") && !p?.relayId ? { spaces: [] } : LIST,
+      'relay.migrationStatus': () => ({spaces:held}),
+      'relay.migrationRetry': () => ({spaces:held}),
+      'relay.confirmSpace': p => {
+        if (p.spaceId !== "sp1" || p.relayId !== "home") throw Error("Unexpected assignment");
+        held.splice(0,1);
+        DETAIL.relayId = "home";
+        return {spaces:held};
+      },
       'relay.list': () => [
         {id:"home",label:"Personal",origin:"https://century-relay.kj-home.workers.dev",state:"connected",blocked:true,lastSync:50880000,
          spaces:[{label:"Century team",localSpaceId:DETAIL.relayId==="home"?"sp1":null,channels:5,agents:4},{label:"Home lab",channels:3,agents:2},{label:"Reading notes",channels:2,agents:1}]},
