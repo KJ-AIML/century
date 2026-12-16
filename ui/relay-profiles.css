@@ -55,6 +55,13 @@ dialog.rm-dialog {width:min(584px,94vw)}
 .rm-rows .ap-select-wrap {min-width:0;flex:1.8 1 282px;max-width:100%}
 .rm-rows .ap-select {width:100%;min-width:0;height:28px;border-color:var(--border-strong);font-size:12px;text-overflow:ellipsis}
 .rm-rows .ap-select:focus-visible {outline:2px solid var(--focus-ring);outline-offset:2px}
+.rp-dialog .rp-remove-link {display:block;margin-top:10px;min-height:24px;padding:0;background:none;border:none;color:var(--danger-fg);text-align:left}
+.rp-dialog .rp-remove-link:hover {text-decoration:underline}
+.rp-dialog .rp-danger {background:var(--danger-bg);border-color:var(--danger-border)}
+.rp-dialog .rp-danger b {color:var(--danger-fg)}
+.rp-dialog .rp-confirm:enabled {color:var(--danger-fg);border-color:var(--danger-border)}
+.rp-dialog .rp-confirm:enabled:hover {background:var(--danger-bg)}
+.rp-dialog h2,.rp-deps b,.rp-dialog label {overflow-wrap:anywhere}
 .rp-deps > div {padding:10px 12px}
 .rp-deps b::before {content:"";display:inline-block;vertical-align:middle;margin-right:10px;width:18px;height:18px;border-radius:5px;background:var(--accent)}
 .rp-deps div:nth-child(3n+2) b::before {background:var(--info-fg)}

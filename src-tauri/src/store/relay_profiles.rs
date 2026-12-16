@@ -139,13 +139,15 @@ fn probe_tls(origin: &str, secret: &str, tls: ureq::tls::TlsConfig) -> Result<Va
     Ok(json!({"count":spaces.len(),"names":names}))
 }
 
-fn list(db: &Connection) -> Result<Value> {
+fn list(db: &Connection, include_removed_spaces: bool) -> Result<Value> {
     let mut rows = query(
         db,
         "SELECT id,label,canonical_origin AS origin,state,generation,last_sync AS lastSync
         FROM relay_profiles",
-        "WHERE state!='removed' ORDER BY created_at,id",
-        [],
+        "WHERE state!='removed' OR (?1 AND EXISTS (
+            SELECT 1 FROM relay_profile_refs WHERE relay_id=relay_profiles.id AND kind='space'
+        )) ORDER BY created_at,id",
+        [include_removed_spaces],
     )?;
     for row in &mut rows {
         let refs = query(
@@ -204,7 +206,7 @@ impl Store {
     ) -> Result<Value> {
         let lock = || self.db.lock().map_err(|_| "Profile database unavailable.");
         if op == "relay.list" {
-            return list(&*lock()?);
+            return list(&*lock()?, p["includeRemovedSpaces"] == true);
         }
         let secret = || -> Result<&str> {
             let s = required(p, "secret", 1200)?;
@@ -234,7 +236,7 @@ impl Store {
                 vault.delete(&id)?;
                 return Err(e.into());
             }
-            return list(&db);
+            return list(&db, false);
         }
 
         let id = required(p, "id", 64)?;
@@ -299,7 +301,7 @@ impl Store {
             vault.delete(id)?
         }
         tx.commit()?;
-        list(&db)
+        list(&db, false)
     }
 }
 

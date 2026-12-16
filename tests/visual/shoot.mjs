@@ -196,6 +196,34 @@ const views = [
   { name: "needs-you-all", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: 'body[data-screen="inbox"]' }] },
   { name: "examples", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#server-rail .is-help' }, { wait: 'body[data-screen="examples"]' }] },
   { name: "settings", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }] },
+  ...["en","th"].flatMap(lang => ["entry","confirm","offline"].map(mode => ({
+    name:"relay-force-"+mode+"-"+lang, lang, kind:"space", spaceMode:"relay-force",
+    tags:["mac-dark"], widths:[1360], view:space("c-general"),
+    steps:[{wait:".sr-badge"},{click:'#rail-profile [data-view="settings"]'},{wait:'body[data-screen="settings"]'},
+      {click:'.set-nav-item[data-id="relay"]'},{wait:".rp-row"},
+      {click:'[data-act="profile-remove"][data-id="home"]'},{wait:".rp-save:disabled"},
+      ...(mode === "entry" ? [] : [
+        {click:".rp-remove-link"},{wait:".rp-confirm:disabled"},
+        {eval:`(() => {
+          const input = document.querySelector("[name=confirmRelay]");
+          const submit = document.querySelector(".rp-confirm");
+          const labels = [...document.querySelectorAll(".rp-dialog .rp-deps b")].map(el => el.textContent);
+          if (labels.join(",") !== "Century team,Home lab,Reading notes") return false;
+          for (const value of ["", "Person", "personal", "Personal ", "Personal", " Personal", "Personal"]) {
+            input.value = value;
+            input.dispatchEvent(new Event("input", {bubbles:true}));
+            if (submit.disabled !== (value !== "Personal")) return false;
+          }
+          input.blur();
+          return true;
+        })()`},
+      ]),
+      ...(mode === "offline" ? [
+        {click:".rp-confirm"},{wait:'#server-rail [data-id="sp1"]'},
+        {click:'#server-rail [data-id="sp1"]'},{wait:".sr-badge.is-offline"},{wait:".sr-banner"},
+        {eval:'!document.querySelector(".sr-banner button")'},
+      ] : [])],
+  }))),
   ...["list","add","blocked"].map(mode => ({
     name:"settings-relays-"+mode,kind:"local",tags:["mac-dark"],widths:[1360],view:{view:"desk", workspaceId:"ws1"},
     steps:[{click:'#rail-profile [data-view="settings"]'},{wait:'body[data-screen="settings"]'},
