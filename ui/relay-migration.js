@@ -34,8 +34,8 @@ export function migrationForm(s, rows = pendingSpaces(s)) {
       const options = (s.relayProfiles || []).filter(r => row.candidateRelayIds?.includes(r.id));
       return `<label><span><strong>${esc(row.name)}</strong>
         <small>${c} ${t(c === 1 ? "channel" : "channels","ห้อง")} · ${a} ${t(a === 1 ? "agent" : "agents","เอเจนต์")} · ${t("offline","ออฟไลน์")}</small></span>
-        <select name="space-${i}"><option value="">${t("Keep offline for now","ออฟไลน์ไว้ก่อน")}</option>
-        ${options.map(r => `<option value="${esc(r.id)}" title="${esc(r.origin)}">${esc(r.label)} · ${esc(r.origin.replace(/^https?:\/\//,""))}</option>`).join("")}</select></label>`;
+        <span class="ap-select-wrap"><select class="ap-select" name="space-${i}"><option value="">${t("Keep offline for now","ออฟไลน์ไว้ก่อน")}</option>
+        ${options.map(r => `<option value="${esc(r.id)}" title="${esc(r.origin)}">${esc(r.label)} · ${esc(r.origin.replace(/^https?:\/\//,""))}</option>`).join("")}</select>${icon("down",12)}</span></label>`;
     }).join("")}</div>
     <p>${t("Pick the relay each Space was created on. If you’re unsure, keep it offline. Local work stays on this device.",
       "เลือกรีเลย์ที่ใช้สร้างแต่ละ Space หากไม่แน่ใจให้ออฟไลน์ไว้ก่อน งานในเครื่องจะยังอยู่บนอุปกรณ์นี้")}</p>

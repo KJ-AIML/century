@@ -77,6 +77,11 @@ const views = [
       ...(mode === "choose" ? [{wait:".rm-dialog .rp-save:disabled"},
         {eval:`(() => {
           const choices = [...document.querySelectorAll(".rm-rows select")];
+          if (!choices.every(el => {
+            const style = getComputedStyle(el);
+            return style.height === "28px" && style.borderRadius === "6px" && style.appearance === "none" &&
+              style.borderColor === "rgb(46, 46, 51)" && el.nextElementSibling?.matches(".glyph");
+          })) return false;
           if (choices.length !== 2 || choices.some(el => el.value || [...el.options].some(o => o.value === "work"))) return false;
           choices[0].value = "home";
           choices[0].dispatchEvent(new Event("change",{bubbles:true}));
