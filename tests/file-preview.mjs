@@ -20,7 +20,7 @@ globalThis.document = { addEventListener: (type, fn) => listeners.push([type, fn
 
 const FP = await import("../ui/file-preview.js");
 const RP = await import("../ui/right-panel.js");
-const { region, excerpt, digest } = await import("../ui/panel-comments.js");
+const { region, excerpt, digest, anchorDigest, attachmentLabel } = await import("../ui/panel-comments.js");
 {
   const box = { left:50, top:25, width:200, height:100 };
   assert.deepEqual(region(box,{x:150,y:100},{x:0,y:0}),{x:0,y:0,w:0.5,h:0.75});
@@ -32,6 +32,14 @@ const { region, excerpt, digest } = await import("../ui/panel-comments.js");
   assert.equal(excerpt(patch,{side:"new",startLine:7,endLine:9}),null,"never fill an omitted line");
   assert.equal(excerpt({text:"a\r\nb"},{startLine:1,endLine:2}),"a\nb");
   assert.notEqual(await digest({text:"a"}),await digest({text:"b"}));
+  const data = {text:"private"};
+  const tag = await anchorDigest(data,"room");
+  assert.match(tag,/^[a-f0-9]{64}$/);
+  assert.notEqual(tag,await digest(data));
+  assert.equal(tag,await anchorDigest(data,"room"));
+  assert.notEqual(tag,await anchorDigest(data,"other"));
+  assert.equal(await anchorDigest({...data,attachmentId:"shared"},"room"),await digest(data));
+  assert.equal(attachmentLabel('photo:*?|"..'),"photo_____");
 }
 const HERE = dirname(fileURLToPath(import.meta.url));
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -245,10 +253,14 @@ const backend = `(() => { queueMicrotask(() => {
     });
     if (op === "attachment.get" && p.id === "snippet-id") return Promise.resolve({text:"1  const a = 1;\\n2  const b = 2;"});
     if (op === "attachment.get" && p.id === "crop-id") return Promise.resolve({ dataUrl: PNG, w:960,h:600 });
-    if (op === "attachment.add") return Promise.resolve({id:"crop-id"});
+    if (op === "attachment.unstage") return Promise.resolve();
+    if (op === "attachment.add") {
+      window.__staged = p.excerpt;
+      return Promise.resolve({id:"crop-id"});
+    }
     if (op === "message.post") {
       window.__posts.push(p);
-      return window.__posts.length === 1 ? Promise.reject("offline") : Promise.resolve({id:"posted"});
+      return window.__posts.length === 1 ? Promise.reject("offline") : window.__posts.length === 2 ? Promise.reject("response lost") : Promise.resolve({id:"posted"});
     }
     if (op === "task.files") return Promise.resolve(FILES);
     if (op === "file.view") { try { return Promise.resolve(view(p)); } catch (e) { return Promise.reject(e); } }
@@ -392,7 +404,9 @@ try {
     assert.equal(posts[0].replyTo,undefined);
     assert.equal(posts[0].excerptId,"crop-id");
     assert.ok(posts[0].quoteOf);
-    assert.equal(await b.ev(() => window.__ops.filter(op => op === "attachment.add").length),1);
+    assert.equal(await b.ev(() => window.__staged),true);
+    assert.equal(await b.ev(() => window.__ops.filter(op => op === "attachment.add").length),2);
+    assert.equal(await b.ev(() => window.__ops.filter(op => op === "attachment.unstage").length),1);
     await b.until(() => document.querySelector('[data-act="jump-anchor"][data-id="posted"]'), "quoted post");
     await b.click('[data-act="jump-anchor"][data-id="posted"]');
     await b.until(() => document.querySelector(".pc-mark") && !document.querySelector(".pc-box"), "jump back to the region");
@@ -421,6 +435,7 @@ try {
     await b.click(".pc-send");
     await b.until(() => window.__posts.length === 3, "quote existing image directly");
     const attached = await b.ev(() => window.__posts[2]);
+    assert.equal(await b.ev(() => window.__staged),false);
     assert.equal(attached.quoteOf,posts[0].quoteOf);
     assert.equal(attached.anchor.attachmentId,"crop-id");
     assert.equal(attached.replyTo,undefined);

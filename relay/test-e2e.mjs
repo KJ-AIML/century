@@ -318,9 +318,9 @@ async function main() {
 
     // 7b. Chat attachments: room files (upload, get, caps, wrong type / magic, dedupe, auth),
     // then a post with an image synced from Mac to Windows, readable on Windows' disk.
-    function fileReq(method, path, { token, body, headers = {} } = {}) {
+    function fileReq(method, path, { base = roomUrl, token, body, headers = {} } = {}) {
       return new Promise((resolveReq, reject) => {
-        const req = https.request(`${roomUrl}${path}`, {
+        const req = https.request(`${base}${path}`, {
           method, ca: caPem,
           headers: { ...headers, ...(token ? { authorization: "Bearer " + token } : {}),
             ...(body ? { "content-length": body.length } : {}) },
@@ -981,7 +981,7 @@ async function main() {
     });
     const syncComment = (post) => bridge.exchange(channelInvite(joinTok.token), {
       op: "sync", deviceId: macPeer.identity.deviceId, device: "MacBook-Pro", localSessionId: mac.sessionId,
-      name: "Jackal", provider: "Codex", after: 0, posts: [post],
+      name: "Jackal", provider: "Codex", after: 0, posts: Array.isArray(post) ? post : [post],
     });
     const comment = { id: randomUUID(), kind: "note", body: "Just a comment", quoteOf: postId };
     const comments = await syncComment(comment);
@@ -1002,6 +1002,35 @@ async function main() {
       await assert.rejects(syncComment({ ...marked, id: randomUUID(), anchor: { ...anchor, ...change } }), /Invalid comment anchor/);
     }
     await assert.rejects(syncComment({ ...marked, id: randomUUID(), quoteOf: null }), /Invalid comment anchor/);
+    // The relay accepts excerpt+comment only as one transaction. Pagination can
+    // still separate them, so the empty note carries its own marker.
+    const uploadExcerpt = async (text, mime = "text/plain") => {
+      const res = await fileReq("POST","/v1/files",{base:channelRoomUrl,token:joinTok.token,
+        body:Buffer.from(text),headers:{"content-type":mime,"x-file-name":"lines.txt"}});
+      assert.equal(res.status,200,res.raw.toString());
+      return res.json.id;
+    };
+    const pair = (file) => {
+      const part = { id:randomUUID(), body:"", kind:"note", quotePart:true, attachments:[{id:file}] };
+      return [part,{...marked,id:randomUUID(),quoteOf:part.id}];
+    };
+    const excerptFile = await uploadExcerpt("737  const x = 1;\n");
+    const together = pair(excerptFile);
+    assert.equal(await uploadExcerpt("737  const x = 1;\n"), excerptFile);
+    await assert.rejects(syncComment(together[0]),/Missing excerpt comment/);
+    await assert.rejects(syncComment([together[0],{...together[1],anchor:{...anchor,path:"../bad"}}]),/Invalid comment anchor/);
+    const receivedPair = await syncComment(together);
+    const sentPart = receivedPair.messages.find(m=>m.id===together[0].id);
+    assert.equal(sentPart.quotePart,true);
+    assert.match(sentPart.attachmentHashes[excerptFile],/^[a-f0-9]{64}$/);
+    assert.equal(receivedPair.messages.find(m=>m.id===together[1].id).seq,sentPart.seq+1);
+    assert.deepEqual((await syncComment(together)).acked,together.map(m=>m.id));
+    await assert.rejects(syncComment(pair(excerptFile)),/fresh, unposted/);
+    const duplicate = await fileReq("POST","/v1/files",{base:channelRoomUrl,token:joinTok.token,
+      body:Buffer.from("737  const x = 1;\n"),headers:{"content-type":"text/plain","x-file-name":"lines.txt"}});
+    assert.equal(duplicate.json.posted,true);
+    await assert.rejects(syncComment(pair(await uploadExcerpt("x\n".repeat(101)))),/Invalid text excerpt/);
+    await assert.rejects(syncComment(pair(await uploadExcerpt("x".repeat(131073)))),/fresh, unposted/);
     const msgPath = `${chPath(backendId)}/messages/${postId}`;
     await assert.rejects(
       api("PATCH", msgPath, { deviceId: winPeer.identity.deviceId, body: "hijack" }),

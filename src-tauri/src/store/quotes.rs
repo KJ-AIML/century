@@ -10,6 +10,9 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
         // Keep a dangling ID for unavailable originals. Rendering always checks the task.
         db.execute("ALTER TABLE messages ADD COLUMN quote_of TEXT", [])?;
     }
+    if !db.prepare("SELECT 1 FROM pragma_table_info('messages') WHERE name='quote_part'")?.exists([])? {
+        db.execute("ALTER TABLE messages ADD COLUMN quote_part INTEGER NOT NULL DEFAULT 0", [])?;
+    }
     if !db.prepare("SELECT 1 FROM pragma_table_info('messages') WHERE name='anchor'")?.exists([])? {
         db.execute("ALTER TABLE messages ADD COLUMN anchor TEXT", [])?;
     }
@@ -127,17 +130,27 @@ fn excerpt(db: &Connection, p: &Value) -> Result<Option<Value>> {
        p["kind"] != "note" {
         return Err("Invalid excerpt comment.".into());
     }
-    let body = message_body(p)?;
+    message_body(p)?;
     if let Some(prior) = query(db, MESSAGES, "WHERE id=?1", [id])?.first() {
-        if prior["taskId"] == task && prior["sessionId"].is_null() && prior["attachments"][0]["id"] == file {
+        if prior["quotePart"] == true && prior["taskId"] == task && prior["sessionId"].is_null() && prior["attachments"][0]["id"] == file {
             let saved = query(db, MESSAGES, "WHERE task_id=?1 AND quote_of=?2 AND session_id IS NULL AND anchor IS NOT NULL", params![task,id])?;
-            if let Some(row) = saved.into_iter().find(|m| m["anchor"] == p["anchor"] && m["body"] == body) {
+            if let Some(row) = saved.into_iter().find(|m| m["anchor"] == p["anchor"]) {
                 return Ok(Some(row));
             }
         }
         return Err("Conflicting excerpt ID.".into());
     }
-    save_message_with_id(db, &json!({"taskId":task,"kind":"note","body":"","attachments":[file]}), id)?;
+    // Consume the one-shot receipt issued by attachment.add after checking actual bytes.
+    let mime = if p["anchor"]["kind"] == "image" { "image/png" } else { "text/plain" };
+    if db.execute("DELETE FROM staged_excerpts WHERE task_id=?1 AND id=?2 AND staged_at>=?3
+        AND EXISTS (SELECT 1 FROM chat_attachments f WHERE f.task_id=?1 AND f.id=?2 AND f.mime=?4
+            AND f.remote=0 AND f.size<=CASE WHEN f.mime='image/png' THEN 524288 ELSE 131072 END)
+        AND NOT EXISTS (SELECT 1 FROM messages m,json_each(m.attachments) a
+            WHERE m.task_id=?1 AND json_extract(a.value,'$.id')=?2)",
+        params![task,file,now()-1_800_000,mime])? != 1 {
+        return Err("A fresh, unposted excerpt is required.".into());
+    }
+    save_message_with_id(db, &json!({"taskId":task,"quotePart":true,"kind":"note","body":"","attachments":[file]}), id)?;
     Ok(None)
 }
 

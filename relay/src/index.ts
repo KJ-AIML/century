@@ -279,6 +279,9 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       if (!messageColumns.includes("quote_of")) {
         this.ctx.storage.sql.exec("ALTER TABLE messages ADD COLUMN quote_of TEXT");
       }
+      if (!messageColumns.includes("quote_part")) {
+        this.ctx.storage.sql.exec("ALTER TABLE messages ADD COLUMN quote_part INTEGER NOT NULL DEFAULT 0");
+      }
       if (!messageColumns.includes("anchor")) {
         this.ctx.storage.sql.exec("ALTER TABLE messages ADD COLUMN anchor TEXT");
       }
@@ -296,6 +299,10 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
           chunks INTEGER NOT NULL,
           session_id TEXT,
           created_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS file_uploads (
+          file_id TEXT NOT NULL, session_id TEXT NOT NULL, staged_at INTEGER NOT NULL,
+          PRIMARY KEY (file_id,session_id)
         );
         CREATE TABLE IF NOT EXISTS file_chunks (
           file_id TEXT NOT NULL,
@@ -651,10 +658,19 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       const name = cleanFileName(rawName);
       const sha256 = await sha256HexBytes(bytes);
       return this.ctx.storage.transactionSync(() => {
+        const stage = (id: string) => {
+          const now = Date.now();
+          this.ctx.storage.sql.exec("DELETE FROM file_uploads WHERE staged_at<?", now - 30 * 60_000);
+          this.ctx.storage.sql.exec("INSERT OR REPLACE INTO file_uploads VALUES(?,?,?)", id, sessionId, now);
+        };
         const existing = this.ctx.storage.sql
           .exec("SELECT id, name, mime, size FROM files WHERE sha256 = ?", sha256)
           .toArray()[0];
         if (existing) {
+          const posted = this.ctx.storage.sql.exec(
+            "SELECT 1 FROM messages m, json_each(m.attachments) a WHERE json_extract(a.value,'$.id')=? LIMIT 1",
+            existing.id).toArray().length > 0;
+          if (!posted) stage(String(existing.id));
           return {
             status: 200,
             bodyJson: JSON.stringify({
@@ -663,6 +679,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
               name,
               mime: String(existing.mime),
               size: Number(existing.size),
+              ...(posted ? { posted: true } : {}),
               sha256,
             }),
           };
@@ -694,6 +711,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
           sessionId,
           Date.now(),
         );
+        stage(id);
         return {
           status: 200,
           bodyJson: JSON.stringify({ id, kind: kindOf(mime), name, mime, size: bytes.byteLength, sha256 }),
@@ -941,6 +959,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
     const callerDeviceId = String(caller?.device_id || deviceId);
 
     const acked: string[] = [];
+    let pendingExcerpt: string | null = null;
     for (const rawPost of posts) {
       if (!rawPost || typeof rawPost !== "object" || Array.isArray(rawPost)) {
         throw new HttpError(400, "Invalid outbox post.");
@@ -950,6 +969,10 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       if (!UUID_RE.test(postId)) {
         throw new HttpError(400, "Invalid message ID.");
       }
+      if (pendingExcerpt && (post.quoteOf !== pendingExcerpt || !post.anchor || post.recipientId != null || post.sessionId != null)) {
+        throw new HttpError(400, "Expected the associated excerpt comment.");
+      }
+      pendingExcerpt = post.quotePart === true ? postId : null;
       const recipientId = optStr(post, "recipientId", 64);
       if (recipientId) {
         const existsMsg = this.ctx.storage.sql
@@ -975,11 +998,12 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       );
       acked.push(postId);
     }
+    if (pendingExcerpt) throw new HttpError(400, "Missing excerpt comment.");
     if (acked.length) this.changed = true;
 
     const msgRows = this.ctx.storage.sql
       .exec(
-        `SELECT id, seq, author, session_id, recipient_id, reply_to, quote_of, anchor, kind, body, created_at, attachments
+        `SELECT id, seq, author, session_id, recipient_id, reply_to, quote_of, quote_part, anchor, kind, body, created_at, attachments
          FROM messages
          WHERE seq > ?
          ORDER BY seq ASC
@@ -998,11 +1022,15 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       recipientId: row.recipient_id === null ? null : String(row.recipient_id),
       quoteOf: row.quote_of === null ? null : String(row.quote_of),
       anchor: row.anchor === null ? null : JSON.parse(String(row.anchor)),
+      quotePart: row.quote_part === 1,
       replyTo: row.reply_to === null ? null : String(row.reply_to),
       kind: String(row.kind),
       body: String(row.body),
       createdAt: Number(row.created_at),
       attachments: parseAttachments(row.attachments),
+      attachmentHashes: row.attachments || row.anchor ? Object.fromEntries(this.ctx.storage.sql.exec(
+        "SELECT id,sha256 FROM files WHERE id IN (SELECT json_extract(value,'$.id') FROM json_each(?)) OR id=json_extract(?, '$.attachmentId')",
+        String(row.attachments || "[]"), String(row.anchor || "{}")).toArray().map(f => [String(f.id), String(f.sha256)])) : {},
     }));
 
     const onlineThreshold = now - ONLINE_WINDOW_MS;
@@ -1101,6 +1129,10 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
     const replyTo = optStr(post, "replyTo", 64);
     const quoteOf = optStr(post, "quoteOf", 64);
     const anchor = anchorJson(post.anchor);
+    const quotePart = post.quotePart === true;
+    if (quotePart && (kind !== "note" || body !== "" || replyTo || quoteOf || recipientId || authorSession || attachments.length !== 1)) {
+      throw new HttpError(400, "Invalid excerpt note.");
+    }
     if (post.anchor != null && (!quoteOf || !anchor)) throw new HttpError(400, "Invalid comment anchor.");
     if (quoteOf && (replyTo || kind !== "note" || !UUID_RE.test(quoteOf) || quoteOf === postId)) {
       throw new HttpError(400, "Invalid quoted comment.");
@@ -1115,7 +1147,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
 
     const stored = this.ctx.storage.sql
       .exec(
-        "SELECT session_id, recipient_id, reply_to, quote_of, anchor, kind, body, attachments FROM messages WHERE id = ?",
+        "SELECT session_id, recipient_id, reply_to, quote_of, quote_part, anchor, kind, body, attachments FROM messages WHERE id = ?",
         postId,
       )
       .toArray()[0];
@@ -1134,6 +1166,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
         !sameReply ||
         stored.quote_of !== quoteOf ||
         stored.anchor !== anchor ||
+        (stored.quote_part === 1) !== quotePart ||
         String(stored.kind) !== kind ||
         String(stored.body) !== body ||
         (stored.attachments === null ? null : String(stored.attachments)) !== attachmentsJson
@@ -1143,6 +1176,25 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       return;
     }
 
+    if (quotePart) {
+      const file = attachments[0];
+      const fresh = this.ctx.storage.sql.exec(
+        "SELECT 1 FROM file_uploads u JOIN members m ON m.id=u.session_id WHERE u.file_id=? AND m.device_id=? AND u.staged_at>=?",
+        file.id, callerDeviceId, now - 30 * 60_000).toArray().length;
+      if (!fresh ||
+          this.ctx.storage.sql.exec("SELECT 1 FROM messages m, json_each(m.attachments) a WHERE json_extract(a.value,'$.id')=? LIMIT 1",file.id).toArray().length ||
+          !["image/png","text/plain"].includes(file.mime) || file.size > (file.mime === "image/png" ? 512 : 128) * 1024) {
+        throw new HttpError(400,"A fresh, unposted PNG or text excerpt is required.");
+      }
+      // Both caps fit within one file chunk. Check bytes rather than the supplied name.
+      if (file.mime === "text/plain") {
+        const chunk = this.ctx.storage.sql.exec("SELECT data FROM file_chunks WHERE file_id=? AND idx=0",file.id).toArray()[0];
+        const text = new TextDecoder().decode(chunk.data as ArrayBuffer);
+        if (text.includes("\0") || text.replace(/\r\n?/g,"\n").replace(/\n$/,"").split("\n").length > 100) {
+          throw new HttpError(400,"Invalid text excerpt.");
+        }
+      }
+    }
     if (quoteOf) {
       const parent = this.ctx.storage.sql
         .exec("SELECT session_id, recipient_id, device_id, attachments FROM messages WHERE id = ?", quoteOf)
@@ -1205,8 +1257,8 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       : clipped(`You · ${callerDevice}`, 120);
 
     this.ctx.storage.sql.exec(
-      `INSERT INTO messages(id, author, session_id, recipient_id, reply_to, kind, body, created_at, device_id, attachments, quote_of, anchor)
-       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO messages(id, author, session_id, recipient_id, reply_to, kind, body, created_at, device_id, attachments, quote_of, anchor, quote_part)
+       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       postId,
       author,
       authorSession,
@@ -1219,6 +1271,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       attachmentsJson,
       quoteOf,
       anchor,
+      quotePart ? 1 : 0,
     );
   }
 }

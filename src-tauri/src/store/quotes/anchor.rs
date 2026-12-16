@@ -85,7 +85,7 @@ pub(super) fn validate(db: &Connection, original: &Value, a: &Value) -> Result<(
         }
         if !original["attachments"].as_array().is_some_and(|files| files.iter().any(|f|
             f["id"] == id && (a["kind"] != "image" || f["kind"] == "image"))) ||
-            !db.prepare("SELECT 1 FROM chat_attachments WHERE task_id=?1 AND id=?2 AND (sha256 IS NULL OR sha256=?3)")?
+            !db.prepare("SELECT 1 FROM chat_attachments WHERE task_id=?1 AND id=?2 AND sha256=?3")?
             .exists(params![field(original,"taskId"),id,field(a,"contentHash")])? {
             return Err("Comment attachment unavailable.".into());
         }

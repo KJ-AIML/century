@@ -177,7 +177,10 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
            mime TEXT NOT NULL, size INTEGER NOT NULL, w INTEGER, h INTEGER, sha256 TEXT,
            room_id TEXT, remote INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
            PRIMARY KEY(task_id,id));
-         CREATE INDEX IF NOT EXISTS chat_attachments_sha ON chat_attachments(task_id,sha256);",
+         CREATE INDEX IF NOT EXISTS chat_attachments_sha ON chat_attachments(task_id,sha256);
+         CREATE TABLE IF NOT EXISTS staged_excerpts(
+           task_id TEXT NOT NULL,id TEXT NOT NULL,staged_at INTEGER NOT NULL,PRIMARY KEY(task_id,id),
+           FOREIGN KEY(task_id,id) REFERENCES chat_attachments(task_id,id) ON DELETE CASCADE);",
     )?;
     let has_column = db
         .prepare("SELECT 1 FROM pragma_table_info('messages') WHERE name='attachments'")?
@@ -226,6 +229,16 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
     }
     let task = required(p, "taskId", 160)?;
     match op {
+        "attachment-unstage" => {
+            db.execute("DELETE FROM staged_excerpts WHERE task_id=?1 AND id=?2",
+                params![task,required(p,"id",64)?])?;
+            Ok(Value::Null)
+        }
+        "attachment-digest" => {
+            db.execute("UPDATE chat_attachments SET sha256=?3 WHERE task_id=?1 AND id=?2 AND sha256 IS NULL AND remote=1",
+                params![task,required(p,"id",64)?,required(p,"sha256",64)?])?;
+            Ok(Value::Null)
+        }
         "attachment-row" => {
             let id = required(p, "id", 64)?;
             query(db, ROW, "WHERE task_id=?1 AND id=?2", params![task, id])?
@@ -263,6 +276,14 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
                 params![task, id, kind_of(mime), name, mime, size, w, h, optional(p, "sha256", 64)?,
                     optional(p, "roomId", 160)?, now()],
             )?;
+            if p["excerpt"] == true {
+                if db.prepare("SELECT 1 FROM messages m,json_each(m.attachments) a WHERE m.task_id=?1 AND json_extract(a.value,'$.id')=?2")?
+                    .exists(params![task,id])? {
+                    return Err("This excerpt has already been posted.".into());
+                }
+                db.execute("DELETE FROM staged_excerpts WHERE staged_at<?1",[now()-1_800_000])?;
+                db.execute("INSERT OR REPLACE INTO staged_excerpts VALUES(?1,?2,?3)", params![task,id,now()])?;
+            }
             let row = query(db, ROW, "WHERE task_id=?1 AND id=?2", params![task, id])?
                 .pop()
                 .ok_or("The file was not saved.")?;

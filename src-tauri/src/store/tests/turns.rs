@@ -36,7 +36,7 @@ fn quoted_comments_keep_asks_open_and_follow_the_owner() {
     let marked = r.store.apply("message.post", anchored.clone()).unwrap();
     assert_eq!(marked["anchor"],loc);
     let file = new_id();
-    r.store.team("attachment-save", &json!({"taskId":r.task,"id":file,"name":"lines.txt","mime":"text/plain","size":10})).unwrap();
+    r.store.team("attachment-save", &json!({"taskId":r.task,"id":file,"name":"lines.txt","mime":"text/plain","size":10,"excerpt":true})).unwrap();
     let mut private = json!({"taskId":r.task,"kind":"note","quoteOf":new_id(),"excerptId":file,"anchor":loc,"body":"A comment"});
     let before = r.thread().len();
     private["anchor"]["path"] = json!("../bad");
@@ -44,7 +44,10 @@ fn quoted_comments_keep_asks_open_and_follow_the_owner() {
     assert_eq!(before,r.thread().len());
     private["anchor"] = loc.clone();
     let posted = r.store.apply("message.post",private.clone()).unwrap();
-    assert_eq!(posted["id"],r.store.apply("message.post",private).unwrap()["id"]);
+    private["body"] = json!("Edited after a lost response");
+    assert_eq!(posted["id"],r.store.apply("message.post",private.clone()).unwrap()["id"]);
+    private["quoteOf"] = json!(new_id());
+    assert!(r.store.apply("message.post",private).is_err(),"a posted excerpt cannot be reused");
     assert_eq!(before+2,r.thread().len());
     assert!(marked["replyTo"].is_null());
     assert!(r.thread().iter().any(|m| m["id"] == marked["id"] && m["anchor"] == loc));
@@ -67,6 +70,42 @@ fn quoted_comments_keep_asks_open_and_follow_the_owner() {
     r.agent(&r.loki, json!({"body":"Waiting for your choice","kind":"note"}));
     let state = r.store.apply("prompt.poll", json!({"id":ask["id"]})).unwrap();
     assert_eq!(state["status"],"pending");
+}
+
+#[test]
+fn paged_excerpt_does_not_answer_an_ask_or_input_before_its_quote_arrives() {
+    let r = room();
+    let root = r.say("@Loki review");
+    let spec = json!({"questions":[{"question":"Choose","header":"Language","options":["Thai","English"]}]});
+    let ask = r.store.apply("prompt.open", json!({"sessionId":r.loki,"source":"ask","spec":spec,
+        "taskId":r.task,"replyTo":root["id"]})).unwrap();
+    let input = r.store.apply("input.create",json!({"taskId":r.task,"sessionId":r.loki,
+        "target":"you","label":"Which logo?"})).unwrap();
+    let part = new_id();
+    let sync = |messages: Value, more: bool| {
+        r.store.team("team-import",&json!({"taskId":r.task,"sessionId":r.loki,"page":{
+            "taskId":"room-g","more":more,"acked":[],"quoteOf":1,"anchorVersion":1,
+            "members":[{"id":r.loki,"name":"Loki","provider":"Codex","device":"PC","status":"ready","platform":"win32","online":1},
+                {"id":r.wings,"name":"Wings","provider":"Codex","device":"PC","status":"ready","platform":"win32","online":1},
+                {"id":"22222222-2222-4222-8222-222222222222","name":"Remote","provider":"Codex","device":"Mac","status":"ready","platform":"darwin","online":1}],
+            "messages":messages}})).unwrap();
+    };
+    let check = || {
+        assert_eq!(r.store.apply("prompt.poll",json!({"id":ask["id"]})).unwrap()["status"],"pending");
+        assert_eq!(r.store.test_execute("UPDATE project_inputs SET answer_id=answer_id WHERE id=?1 AND answer_id IS NULL",
+            &[field(&input,"id")]),1);
+    };
+    let mut page: Vec<Value> = (1..12).map(|seq| json!({"seq":seq,"id":new_id(),"taskId":"room-g",
+        "sessionId":"22222222-2222-4222-8222-222222222222","author":"Remote","kind":"note","body":"Progress"})).collect();
+    page.push(json!({"seq":12,"id":part,"taskId":"room-g","author":"You · Mac","kind":"note","body":"",
+        "quotePart":true,"attachments":[{"id":new_id(),"kind":"file","name":"lines.txt","size":8,"mime":"text/plain"}]}));
+    sync(json!(page),true);
+    assert_eq!(r.thread().last().unwrap()["quotePart"], true);
+    r.agent(&r.loki,json!({"kind":"note","body":"Still waiting"}));
+    check();
+    sync(json!([{"seq":13,"id":new_id(),"taskId":"room-g","author":"You · Mac","quoteOf":part,"kind":"note",
+        "body":"Check the line","anchor":{"version":1,"kind":"code","path":"a.rs","startLine":1,"endLine":1,"contentHash":"b".repeat(64)}}]),false);
+    check();
 }
 
 fn inbox_ids(store: &Store, session: &str) -> Vec<String> {

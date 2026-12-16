@@ -13,7 +13,26 @@ export function region(box, a, b) {
   if (!(box.width > 0 && box.height > 0)) return null;
   const [x, right] = [a, b].map(p => bounded((p.x - box.left) / box.width)).sort((x,y) => x-y);
   const [y, bottom] = [a, b].map(p => bounded((p.y - box.top) / box.height)).sort((x,y) => x-y);
-  return (right-x)*box.width >= 2 && (bottom-y)*box.height >= 2 ? { x, y, w: right-x, h: bottom-y } : null;
+  return (right-x)*box.width >= 2 && (bottom-y)*box.height >= 2 ? { x, y, w: Math.min(1-x,right-x), h: Math.min(1-y,bottom-y) } : null;
+}
+
+// Only shared attachments have a public digest. Private matches stay device-local.
+export async function anchorDigest(data, taskId) {
+  const hash = await digest(data);
+  if (data.attachmentId) return hash;
+  const name = "century-anchor-v1:" + taskId;
+  let secret = localStorage.getItem(name);
+  if (!secret) {
+    secret = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
+    localStorage.setItem(name, secret);
+  }
+  const key = await crypto.subtle.importKey("raw", bytes(secret), {name:"HMAC", hash:"SHA-256"}, false, ["sign"]);
+  const tag = await crypto.subtle.sign("HMAC", key, bytes(hash));
+  return Array.from(new Uint8Array(tag), n => n.toString(16).padStart(2,"0")).join("");
+}
+
+export function attachmentLabel(name) {
+  return String(name || "").replace(/[\\/:*?"<>|\x00-\x1f\x7f]/g,"_").trim().replace(/[. ]+$/g,"") || "attachment";
 }
 
 function imageBox(img) {
@@ -66,12 +85,13 @@ function source(s) {
   if (!tab || !s.inspectorOpen) return;
   if (tab.tool === "review") {
     const st = reviewOf(s);
-    if (st.file?.hunks?.length && st.sel && st.fileKey === st.sel.section + "\0" + st.sel.path)
+    if (/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(st.data?.head?.oid || "") &&
+        st.file?.hunks?.length && st.sel && st.fileKey === st.sel.section + "\0" + st.sel.path)
       return { kind: "diff", path: st.sel.path, data: st.file, commit: st.data.head?.oid, st };
   } else if (tab.tool === "file") {
     const v = fileView(s,tab), data = v?.data;
     if (data?.state === "ok" && (data.kind === "image" || typeof data.text === "string"))
-      return { kind: data.kind === "image" ? "image" : "code", path: data.attachmentId ? data.path : tab.resource, data };
+      return { kind: data.kind === "image" ? "image" : "code", path: data.attachmentId ? attachmentLabel(data.path) : tab.resource, data };
   }
 }
 
@@ -232,9 +252,18 @@ export function installPanelComments({ state: s, invoke, paint, refresh }) {
     const taskId = d.taskId;
     d.busy = true;
     box.querySelectorAll("button,textarea").forEach(b => b.disabled = true);
+    async function alreadyPosted() {
+      if (!d.snapshot) return false;
+      try { await refresh(); } catch { return false; }
+      if (s.taskId !== taskId || s.threadFor !== taskId ||
+          !s.thread.some(m => m.quoteOf === d.snapshot && m.anchor)) return false;
+      if (draft === d) cancel();
+      return true;
+    }
     try {
+      if (d.error && await alreadyPosted()) return;
       if (activeRelay(s)?.revoked) throw Error("Unavailable");
-      const anchor = { version:1, kind:d.kind, path:d.path, ...d.range, contentHash:await digest(d.data) };
+      const anchor = { version:1, kind:d.kind, path:d.path, ...d.range, contentHash:await anchorDigest(d.data, taskId) };
       if (!current(d) || draft !== d) return;
       if (!d.fileData) {
         if (d.kind === "image") {
@@ -259,13 +288,18 @@ export function installPanelComments({ state: s, invoke, paint, refresh }) {
         d.snapshot ||= crypto.randomUUID();
       }
       d.preview = false;
-      d.file ||= await invoke("attachment.add",{taskId,...d.fileData});
+      d.file ||= await invoke("attachment.add",{taskId,...d.fileData,excerpt:!original});
       if (!current(d) || draft !== d || activeRelay(s)?.revoked || (original && !parent(original))) throw Error("Unavailable");
       await invoke("message.post",{ taskId, kind:"note", quoteOf:original || d.snapshot, anchor, body:d.body.trim(),
         ...(original ? { attachments:[d.file.id] } : { excerptId:d.file.id }) });
       if (draft === d) cancel();
       await refresh();
     } catch {
+      if (d.snapshot && d.file) {
+        if (await alreadyPosted()) return;
+        try { await invoke("attachment.unstage",{taskId,id:d.file.id}); } catch { /* receipt expires */ }
+        d.file = null;
+      }
       d.error = true;
     } finally {
       d.busy = false;
@@ -387,7 +421,7 @@ export function installPanelComments({ state: s, invoke, paint, refresh }) {
     const src = source(s);
     if (!src || src.path !== a.path || src.kind !== a.kind) return fallback(p,"access");
     p.loading = true;
-    const hash = await digest(src.data);
+    const hash = await anchorDigest(src.data, p.taskId);
     p.loading = false;
     if (p !== pending || !current({...src,taskId:p.taskId})) return;
     if (hash !== a.contentHash) {
@@ -441,7 +475,7 @@ export function installPanelComments({ state: s, invoke, paint, refresh }) {
     const horizontal = ["ArrowLeft","ArrowRight"].includes(e.key);
     const pos = horizontal ? "x" : "y", size = horizontal ? "w" : "h";
     const delta = ["ArrowLeft","ArrowUp"].includes(e.key) ? -.02 : .02;
-    if (e.shiftKey) r[size] = Math.max(.02,Math.min(1-r[pos],r[size]+delta));
+    if (e.shiftKey) r[size] = Math.min(1-r[pos],Math.max(.02,r[size]+delta));
     else r[pos] = Math.max(0,Math.min(1-r[size],r[pos]+delta));
     select(source(s),r);
     e.target.focus();
@@ -464,7 +498,7 @@ export function installPanelComments({ state: s, invoke, paint, refresh }) {
       const img = host.querySelector(".fp-image img");
       if (img) resize.observe(img);
       for (const el of host.querySelectorAll(lineSelector)) {
-        if (numberOf(el).n) el.tabIndex = 0;
+        if (source(s) && numberOf(el).n) el.tabIndex = 0;
       }
     }
     if (pending) void restore(pending);
