@@ -567,6 +567,14 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'desktop.notify': () => ({ id: 1, shown: true }), 'desktop.badge': (p) => ({ count: p.count }),
       snapshot: (p) => (p && p.boardWorkspace ? { ...SNAP, boardWorkspace: p.boardWorkspace, boardExchanges: [] } : SNAP),
       'desktop.spaceList': () => LIST,
+      'relay.list': () => [
+        {id:"home",label:"Personal",origin:"https://century-relay.kj-home.workers.dev",state:"connected",blocked:true,lastSync:50880000,
+         spaces:[{label:"Century team",channels:5,agents:4},{label:"Home lab",channels:3,agents:2},{label:"Reading notes",channels:2,agents:1}]},
+        {id:"work",label:"Work (EVH)",origin:"https://century-relay.evh-eng.workers.dev",state:"unreachable",blocked:true,lastSync:50520000,waiting:4,
+         spaces:[{label:"EVH platform"},{label:"EVH on-call"}]},
+        {id:"sandbox",label:"Sandbox",origin:"https://century-relay.sandbox.workers.dev",state:"connected",spaces:[]},
+      ],
+      'relay.test': () => ({count:1,names:["Acme rollout"]}),
       'desktop.spaceDetail': (p) => (DETAIL_MODE === 'hang' ? new Promise(() => {}) : DETAIL_MODE === 'fail' ? Promise.reject('Relay unreachable (timed out after 10 s).') : p && p.spaceId === 'sp2' ? DETAIL2 : DETAIL),
       'desktop.spaceReposStatus': () => {
         const list = DETAIL.space?.blueprint?.repos || [];

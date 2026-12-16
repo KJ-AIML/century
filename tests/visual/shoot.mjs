@@ -79,6 +79,17 @@ const views = [
   { name: "needs-you-all", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: 'body[data-screen="inbox"]' }] },
   { name: "examples", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#server-rail .is-help' }, { wait: 'body[data-screen="examples"]' }] },
   { name: "settings", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }] },
+  ...["list","add","blocked"].map(mode => ({
+    name:"settings-relays-"+mode,kind:"local",tags:["mac-dark"],widths:[1360],view:{view:"desk", workspaceId:"ws1"},
+    steps:[{click:'#rail-profile [data-view="settings"]'},{wait:'body[data-screen="settings"]'},
+      {click:'.set-nav-item[data-id="relay"]'},{wait:".rp-row"},
+      ...(mode==="add" ? [{click:'[data-act="profile-add"]'},{wait:".rp-dialog"},
+        {eval:`(() => { const f=document.querySelector(".rp-dialog form").elements;
+          f.label.value="Client (Acme)"; f.origin.value="https://century-relay.acme-dev.workers.dev"; f.secret.value="example-fixture-only"; })()`},
+        {click:'[data-rp="test"]'},{wait:".rp-found:not([hidden]) > div"},
+        {eval:'document.querySelector(".rp-found > div").textContent.startsWith("It appears in the Space list")'}] :
+        mode==="blocked" ? [{click:'[data-act="profile-remove"]'},{wait:".rp-save:disabled"}] : [])],
+  })),
   // R2 themes: Settings > Appearance (scrolled into view by focusing the selected theme card), and
   // the same panel after picking the Sky accent and Standard contrast.
   { name: "settings-appearance", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }, { click: '.set-nav-item[data-id="appearance"]' }, { wait: "#settings-appearance" }, { focus: ".ap-theme.is-on" }] },

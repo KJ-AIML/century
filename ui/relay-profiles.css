@@ -1,0 +1,51 @@
+.rp-head, .rp-row, .rp-actions, .rp-dialog header, .rp-dialog footer, .rp-check, .rp-deps > div {
+  display:flex; align-items:center; gap:8px;
+}
+.rp-head, .rp-dialog header, .rp-deps > div {justify-content:space-between}
+.rp-head {margin:16px 0; font-size:12px; color:var(--fg-muted); font-weight:500}
+.rp-list,.rp-deps {background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:8px;overflow:hidden}
+.rp-row {min-height:79px;gap:12px;padding:10px 14px;flex-wrap:wrap}
+.rp-row + .rp-row,.rp-deps > div + div {border-top:1px solid var(--border-subtle)}
+.rp-row.rp-ok {--dot:var(--ok-fg);--wash:var(--ok-bg);--edge:var(--ok-border)}
+.rp-row.rp-off {--dot:var(--danger-fg);--wash:var(--danger-bg);--edge:var(--danger-border)}
+.rp-row i,.rp-check output:not(:empty)::before {content:"";display:inline-block;width:8px;height:8px;background:var(--dot,var(--ok-fg));border-radius:50%}
+.rp-data {flex:1 1 245px;min-width:0;line-height:20px}
+.rp-data > div {display:flex;align-items:center;gap:8px}
+.rp-data b,.rp-deps b {font-size:14px;font-weight:500;overflow-wrap:anywhere}
+.rp-data span {border-radius:14px;background:var(--wash);color:var(--dot);border:1px solid var(--edge);padding:0 8px;font-size:11px;line-height:18px}
+.rp-data code,.rp-data small,.rp-foot,.rp-legacy {display:block;font-size:12px;color:var(--fg-muted);overflow-wrap:anywhere}
+.rp-data code {font-family:var(--font-mono,monospace)}
+.rp-actions {margin-left:auto}
+.rp-info {font-size:13px;line-height:19px;border-radius:8px;border:1px solid var(--info-border);background:var(--info-bg);color:var(--fg-muted);padding:12px 16px;margin:16px 0}
+.rp-info b {display:block;font-weight:500;color:var(--info-fg);margin-bottom:4px}
+.rp-legacy {margin-top:20px}
+.rp-legacy summary {cursor:pointer}
+dialog.rp-dialog {width:min(520px,94vw);max-height:92vh;overflow:auto;border:1px solid var(--border-strong);border-radius:12px;padding:24px 24px 18px;margin:auto;color:var(--fg-default);background:var(--bg-surface);box-shadow:0 16px 48px var(--bg-canvas);font-size:13px}
+.rp-dialog::backdrop {background:var(--bg-scrim);backdrop-filter:none}
+.rp-dialog form {display:block;margin:0}
+.rp-dialog h2 {line-height:26px;font-size:19px;font-weight:600;margin:0}
+.rp-dialog header {margin-bottom:16px}
+.rp-dialog p,.rp-dialog small,.rp-dialog label,.rp-found {display:block;color:var(--fg-muted);font-size:12px;line-height:16px;margin:0}
+.rp-dialog label {margin:12px 0 6px;font-weight:500}
+.rp-dialog label input {display:block;width:100%;box-sizing:border-box;height:38px;padding:0 11px;margin-top:5px;background:var(--bg-input);border:1px solid var(--border-input);border-radius:8px;color:var(--fg-default);font-weight:400;font-size:13px}
+.rp-dialog button {border:1px solid var(--border-subtle);background:var(--bg-raised);color:var(--fg-default);border-radius:9px;padding:0 14px;min-height:37px;font-size:13px;cursor:pointer}
+.rp-dialog header button {padding:0;background:none;border:none;min-height:24px;width:24px;color:var(--fg-muted)}
+.rp-dialog button:hover {border-color:var(--border-strong)}
+.rp-dialog .rp-save {background:var(--primary-bg);color:var(--fg-on-primary)}
+.rp-dialog button:disabled {opacity:.4;cursor:not-allowed;background:var(--bg-raised);color:var(--fg-muted)}
+@media (min-height:780px) {dialog.rp-dialog {inset-block-start:-56px}}
+.rp-check {margin:19px 0 14px;gap:12px}
+.rp-check button {min-height:29px;padding:0 11px;border-radius:6px}
+.rp-check output {color:var(--ok-fg);font-size:12px}
+.rp-check output::before {margin-right:8px}
+.rp-found,.rp-deps {background:var(--bg-canvas);border:1px solid var(--border-subtle);border-radius:7px;margin:12px 0}
+.rp-found {padding:12px;overflow-wrap:anywhere;min-height:60px}
+.rp-found[hidden] {display:none}
+.rp-dialog .rp-lock {margin-top:14px;color:var(--info-fg)}
+.rp-dialog [role=alert]:not(:empty) {color:var(--danger-fg);margin-top:12px}
+.rp-dialog footer {justify-content:flex-end;flex-wrap:wrap;border-top:1px solid var(--border-subtle);padding-top:12px;margin-top:14px}
+.rp-dialog footer + small {margin-top:12px;text-align:right}
+.rp-deps > div {padding:10px 12px}
+.rp-deps b::before {content:"";display:inline-block;vertical-align:middle;margin-right:10px;width:18px;height:18px;border-radius:5px;background:var(--accent)}
+.rp-deps div:nth-child(3n+2) b::before {background:var(--info-fg)}
+.rp-deps div:nth-child(3n+3) b::before {background:var(--ok-fg)}

@@ -2,6 +2,7 @@ import { avatar, esc, icon } from "./visuals.js";
 import { readingSize, readingSizeOptions } from "./reader.js";
 import { notificationsPanel } from "./notify-prefs.js";
 import { libraryPanel } from "./agent-library.js";
+import { profilePanel } from "./relay-profiles.js";
 
 export const SETTINGS_KEY = "century-settings-v1";
 const APPEARANCE_KEY = "century-appearance-v2";
@@ -167,7 +168,7 @@ export const SETTINGS_PAGES = [
   { id: "notifications", name: "Notifications", th: "การแจ้งเตือน", glyph: "bell" },
   { id: "agents", name: "Agents and quotas", th: "เอเจนต์และโควต้า", glyph: "people" },
   { id: "library", name: "Agent library", th: "คลังเอเจนต์", glyph: "user" },
-  { id: "relay", name: "Cloud relay", th: "Cloud relay", glyph: "link" },
+  { id: "relay", name: "Relays", th: "รีเลย์", glyph: "link" },
   { id: "keyboard", name: "Keyboard", th: "แป้นพิมพ์", glyph: "prompt" },
   { id: "advanced", name: "Advanced", th: "ขั้นสูง", glyph: "stack" },
   { id: "about", name: "About", th: "เกี่ยวกับ", glyph: "guide" },
@@ -275,11 +276,10 @@ export function settingsPage(state) {
   } else if (page === "library") {
     ({ lead, body } = libraryPanel(state));
   } else if (page === "relay") {
-    lead = t("Your private relay on Cloudflare Workers. Spaces, channels, the shared board and issues travel through it.", "relay ส่วนตัวบน Cloudflare Workers ที่ Space ช่อง บอร์ด และ issue ใช้ส่งข้อมูล");
     const relay = state.data?.teamRelay || {};
     const status = relayStatus(state);
     const spaces = Array.isArray(state.spacesList) && state.spacesLoadedFor === relay.url ? state.spacesList.length : null;
-    body = `<div class="ap-card set-relay">
+    const legacy = `<div class="ap-card set-relay">
       <p class="set-relay-status" data-relay="${status.key}"><i aria-hidden="true"></i><b>${esc(status.label)}</b>${relay.url ? `<code>${esc(relay.url)}</code>` : `<span>${esc(t("Deploy the relay/ folder to Cloudflare Workers, then enter your Worker URL and RELAY_SECRET below.", "Deploy โฟลเดอร์ relay/ ขึ้น Cloudflare Workers แล้วนำ URL + RELAY_SECRET มาใส่ที่นี่"))}</span>`}${spaces !== null ? `<small>${spaces === 1 ? "1 Space" : spaces + " Spaces"}</small>` : ""}</p>
       <form class="set-form st-relay-form" data-form="team-relay-config">
         <label class="set-field"><span>${t("Relay URL", "Relay URL")}</span>
@@ -292,6 +292,8 @@ export function settingsPage(state) {
         </div>
       </form>
     </div>`;
+    ({ lead, body } = profilePanel(state));
+    body += `<details class="rp-legacy"><summary>${t("Existing Cloud relay settings","การตั้งค่า Cloud relay เดิม")}</summary>${legacy}</details>`;
   } else if (page === "keyboard") {
     lead = t("Shortcuts work in every place.", "ปุ่มลัดใช้ได้ในทุกที่");
     const mac = isMac();
