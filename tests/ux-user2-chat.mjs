@@ -19,7 +19,7 @@ import { drawer } from "../ui/views.js";
 import { setChatLang } from "../ui/chat-th.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const read = (p) => readFileSync(resolve(HERE, "..", p), "utf8");
+const read = (p) => readFileSync(resolve(HERE, "..", p), "utf8").replace(/\r\n/g, "\n");
 
 // ---------- #13: follow decisions ----------
 const fresh = { taskId: "", lastId: "", near: true, pinned: true, unseen: false };

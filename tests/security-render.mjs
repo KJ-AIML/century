@@ -476,7 +476,13 @@ fuzz("server rail", [base], (s) => renderServerRail(s));
 fuzz("Space sidebar", [{ ...base, spaceConflicts: { sp1: 2 } }], (s) => renderSpaceSidebar(s));
 fuzz("Space stage (unjoined chat)", [{ ...base, activeSpaceChannelId: "c-dev" }], (s) => renderSpaceStage(s));
 fuzz("Space stage (not set up)", [{ ...base, activeSpaceChannelId: "c-dev", spaceDetail: { ...spaceDetail, local: null } }], (s) => renderSpaceStage(s));
-fuzz("Space create dialog (your Spaces)", [{ ...base, dialog: { type: "space-create" } }], (s) => renderSpaceDialog(s));
+// Discovery results live on the dialog for the selected relay, separate from the local rail.
+fuzz("Space create dialog (your Spaces)", [base.spacesList], (spaces) => {
+  const html = renderSpaceDialog({ ...base, relayProfiles: [{id:"home",label:"Home",origin:"https://relay.example",state:"connected"}],
+    dialog: { type:"space-create", relayId:"home", spaces } });
+  assert.ok(html.includes('data-act="open-relay-space"'), "fixture must render discovered Spaces");
+  return html;
+});
 fuzz("Space add channel dialog", [{ ...base, dialog: { type: "space-add-channel", spaceId: "sp1" } }], (s) => renderSpaceDialog(s));
 const wt = { id: "j", name: "Jackal", branch: "century/jackal", baseBranch: "main", runId: "r1", ahead: 2, dirtyCount: 3,
   dirtyFiles: [" M src/a.js", "?? new.txt"], changedFiles: [{ status: "M", path: "src/a.js" }] };

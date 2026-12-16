@@ -108,8 +108,21 @@ try {
     Object.assign(b.dataset,${JSON.stringify(data)});document.body.append(b);b.click();b.remove();return true})()`);
   const fill = (form, values) => value(`(()=>{const f=document.querySelector(${JSON.stringify(form)});
     for(const [k,v] of Object.entries(${JSON.stringify(values)})){const el=f.elements[k];
+      if (k === 'codexRun') {
+        // Choose the runner on the current form after changing provider, in the same
+        // browser task as submit. A repaint between two CDP calls restores Terminal.
+        const radio = Array.from(f.querySelectorAll('input[name=codexRun]')).find(r=>r.value===v);
+        if (!radio || radio.disabled || !radio.getClientRects().length) throw Error('Codex runner is not available');
+        radio.click();
+        continue;
+      }
       if(el.type==='checkbox'){el.checked=!!v}else{el.value=v}
       el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{bubbles:true}));}
+    if (f.dataset.form === 'session') {
+      const data = new FormData(f);
+      if (!f.isConnected || f.dataset.mode !== 'managed' || data.get('provider') !== 'Codex' || data.get('codexRun') !== 'cards')
+        throw Error('Expected the managed Codex cards runner before submitting Builder');
+    }
     f.requestSubmit();return true})()`);
   const snapshot = () => invoke("snapshot");
   diagnose = () => value(`JSON.stringify({screen:document.body.dataset.screen, modal:document.querySelector('#modal')?.open,
@@ -175,9 +188,9 @@ try {
   await value("document.querySelector('#modal [data-act=set-mode][data-mode=managed]')?.click()");
   await until(() => value("document.querySelector('#modal form[data-form=session]')?.dataset.mode === 'managed'"), "Choose In Century");
   // Codex defaults to Century's terminal; this smoke drives the no-terminal (app-server) runner.
-  await value("(()=>{const r=document.querySelector('#modal input[name=codexRun][value=cards]'); if(r) r.checked=true; return !!r})()");
-  await fill("#modal form[data-form=session]", { provider: "Codex", name: "Builder", taskId: task.id, firstMessage: "Start on the checkout totals.", worktree: true });
+  await fill("#modal form[data-form=session]", { provider: "Codex", name: "Builder", taskId: task.id, firstMessage: "Start on the checkout totals.", worktree: true, codexRun: "cards" });
   const builder = await until(async () => (await snapshot()).sessions.find((s) => s.name === "Builder"), "Start the managed session");
+  assert.equal(builder.mode, "managed", "Builder must use the fixture app-server, not a terminal");
   assert.match(builder.branch, /^century\/builder-[0-9a-f]{6}$/);
   assert.ok(fs.existsSync(path.join(builder.worktree, "README.md")), "The worktree is a checkout of the project");
   assert.equal(git("-C", builder.worktree, "rev-parse", "--abbrev-ref", "HEAD"), builder.branch);

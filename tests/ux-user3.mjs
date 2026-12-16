@@ -3,6 +3,7 @@
 // space_members, space_work, store/agent_activity) and in tests/e2e-real.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { cardNotes, cardResult, resultHtml, cardResultLine } from "../ui/agent-work.js";
 import { fileElsewhere, missingFileText, shareRequestBody, sharedInSpace } from "../ui/workbench.js";
 import { asksQuestion, threadRows } from "../ui/views.js";
@@ -125,7 +126,7 @@ const read = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
   assert.equal(styled("On call.", st), "REVIEW: [Code reviewer] On call.");
   assert.deepEqual(profileStyle("No owner profile is set for this session."), { role: "", prefix: "", terse: false });
   assert.equal(answerFor("@WinCodex what OS are you on?", { os: "Windows" }), "I'm on Windows.");
-  const files = answerFor("@A list the files", { cwd: new URL("../ui/", import.meta.url).pathname });
+  const files = answerFor("@A list the files", { cwd: fileURLToPath(new URL("../ui/", import.meta.url)) });
   assert.match(files, /^In ui: .*app\.js/);
   assert.equal(answerFor("@A hello", {}), "Hi, I'm on call and listening.");
   assert.doesNotMatch(answerFor("@A review the plan", {}), /^On it:/, "never an echo");

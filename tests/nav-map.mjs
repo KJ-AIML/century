@@ -145,6 +145,11 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "select-space", expect: (d) => ({ exists: "body.in-space", crumb: d.id === "sp2" ? "H1" : space1, current: `.server-pill.is-active[data-id="${d.id}"]`, notExists: '#space-rail [data-act="space-tools"].current, #space-rail [data-act="space-settings"][aria-current]' }) },
   { when: (d) => d.act === "open-space-create", expect: () => modal('[data-dialog="space-create"]') },
   // ---- Local sidebar and global views
+  { when: (d) => d.act === "pf-hint-dismiss", expect: () => ({ stays: true, notExists: "#local-rail .pf-hint" }) },
+  { when: (d) => d.act === "pf-new-folder", expect: () => ({ stays: true, exists: "#local-rail .pf-edit.is-new .pf-input" }) },
+  { when: (d) => d.act === "pf-project-menu", expect: () => ({ stays: true, exists: ".ctx-menu [data-act=pf-new-folder]" }) },
+  { when: (d) => d.act === "pf-switcher", expect: () => ({ stays: true, exists: ".psw-dialog[open] #psw-box" }) },
+  { when: (d) => d.act === "al-save-open", expect: (d) => modal(`form[data-form="al-save"][data-id="${d.id}"]`) },
   { when: (d) => (d.act === "nav" && d.view === "settings") || d.act === "settings-page", expect: () => ({ screen: "settings", crumb: "Settings", notExists: "body.in-space" }) },
   { when: (d) => d.act === "nav" && d.view === "projects", expect: () => ({ screen: "projects", crumb: "All projects", heading: "Projects", notExists: "body.in-space" }) },
   { when: (d) => d.act === "example", expect: () => ({ screen: "examples", crumb: "Examples" }) },
@@ -197,6 +202,7 @@ export const DESTINATIONS = [
   { when: (d) => ["sa-secret-reveal", "sa-secret-delete", "sa-leave", "sa-delete"].includes(d.act), expect: (d) => modal(`[data-dialog="space-admin-${({ "sa-secret-reveal": "reveal", "sa-secret-delete": "secret-delete", "sa-leave": "leave", "sa-delete": "delete" })[d.act]}"]`) },
   { when: (d) => d.act === "project-reveal", expect: () => ({ stays: true }) },
   { when: (d) => d.act === "project-menu", expect: () => ({ exists: ".ctx-menu.place-menu [data-act=project-remove]", stays: true }) },
+  { when: (d) => d.act === "quote-message", expect: (d) => ({ stays: true, exists: `#sheet .card-composer[data-quote="yes"][data-reply="${d.id}"] .reply-target` }) },
   { when: (d) => d.act === "space-conflicts", expect: () => ({ screen: "space", crumb: "share-resources", exists: "#page .sx-resources, #page .sx-conflicts, #page [data-act=space-conflicts-back]" }) },
   // ---- conversation
   { when: (d) => ["members-toggle"].includes(d.act), expect: () => ({ exists: "#drawer-slot:not([hidden])" }) },
@@ -281,12 +287,17 @@ export const MENUS = [
 // ------------------------------------------------------------------ harness
 
 function serve() {
+  // Every isolated browser context loads the same UI files during a run.
+  const assets = new Map();
   const server = createServer((req, res) => {
     const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
     const file = resolve(UI, "." + (path === "/" ? "/index.html" : path));
-    if (!(file === UI || file.startsWith(UI + sep)) || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404); res.end(); return; }
+    if (!assets.has(file)) {
+      if (!(file === UI || file.startsWith(UI + sep)) || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404); res.end(); return; }
+      assets.set(file, readFileSync(file));
+    }
     res.writeHead(200, { "content-type": MIME[extname(file)] || "application/octet-stream", "cache-control": "no-store" });
-    res.end(readFileSync(file));
+    res.end(assets.get(file));
   });
   return new Promise((r) => server.listen(0, "127.0.0.1", () => r(server)));
 }
@@ -327,6 +338,16 @@ const STATE = `(() => ({
 
 async function openStart(browser, port, start, errors) {
   const page = await browser.newPage();
+  try {
+    await prepare(page, port, start, errors);
+    return page;
+  } catch (error) {
+    await page.close();
+    throw error;
+  }
+}
+
+async function prepare(page, port, start, errors) {
   page.on("Runtime.consoleAPICalled", (p) => { if (p.type === "error") errors.push(`console.error: ${p.args.map((a) => a.value ?? a.description).join(" ")}`); });
   page.on("Runtime.exceptionThrown", (p) => errors.push(`pageerror: ${p.exceptionDetails.exception?.description || p.exceptionDetails.text}`));
   await page.send("Page.enable"); await page.send("Runtime.enable");
@@ -337,20 +358,19 @@ async function openStart(browser, port, start, errors) {
   const loaded = page.once("Page.loadEventFired");
   await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/index.html` });
   await loaded;
-  await waitFor(page, "#app-shell #page:not(:has(.boot))", 4000);
-  await sleep(500);
+  if (!(await waitFor(page, "#app-shell #page:not(:has(.boot))", 4000))) {
+    throw new Error(`${start.name}: app did not finish opening`);
+  }
   for (const step of start.steps || []) {
     if (step.click) {
+      if (!(await waitFor(page, step.click, 3000))) throw new Error(`${start.name}: missing ${step.click}`);
       const ok = await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(step.click)}); if (!el) return false; el.click(); return true; })()`);
       if (!ok) throw new Error(`${start.name}: nothing matches ${step.click}`);
     }
     if (step.type) await page.send("Input.insertText", { text: step.type });
     if (step.eval) await page.evaluate(step.eval);
     if (step.wait && !(await waitFor(page, step.wait, 3000))) throw new Error(`${start.name}: timed out waiting for ${step.wait}`);
-    await sleep(150);
   }
-  await sleep(250);
-  return page;
 }
 async function waitFor(page, sel, ms) {
   for (let t = 0; t < ms; t += 100) { if (await page.evaluate(`!!document.querySelector(${JSON.stringify(sel)})`)) return true; await sleep(100); }
@@ -428,7 +448,13 @@ async function main() {
         for (const d of all) console.log(`  ${d.region.padEnd(22)} ${(d.act || d.tag).padEnd(24)} ${(d.view || d.id).padEnd(18)} ${d.text}`);
       }
     }
-    if (LIST) { console.log(`\n${listed} clickables listed`); return; }
+    if (LIST) {
+      for (const f of failures) console.log("  FAIL " + f);
+      for (const e of new Set(errors)) console.log("  ERROR " + e);
+      console.log(`\nnav-map: ${listed} clickables listed, ${failures.length} failed starts`);
+      process.exitCode = failures.length || errors.length ? 1 : 0;
+      return;
+    }
     // 2. Click each one on a fresh page.
     await pool(jobs, JOBS, async ({ start, d }) => {
       const exp = destinationFor(d);
