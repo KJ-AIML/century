@@ -54,12 +54,14 @@ export function liveFixFlows({ relay, work, startExtra }) {
     credMode: "local", agentMode: "clean", autoBrief: true, ...extra,
   });
   const restart = async (key, start, edit) => {
+    const relayId = s[key].relayId;
     await s[key].stop();
     if (edit) {
       const db = new DatabaseSync(s[key].db);
       try { edit(db); } finally { db.close(); }
     }
     s[key] = await start();
+    await s[key].restoreRelay(relayId);
   };
   const restartMac = (edit) => restart("mac", startMac, edit);
   const restartPc = (edit) => restart("pc", startPc, edit);
@@ -72,7 +74,7 @@ export function liveFixFlows({ relay, work, startExtra }) {
       chmodSync(fixture, 0o755);
       s.mac = await startMac();
       s.pc = await startPc();
-      for (const dev of [s.mac, s.pc]) await dev.invoke("desktop.teamRelayConfig", { url: relay.url, secret: relay.secret, verify: true });
+      for (const dev of [s.mac, s.pc]) await dev.addRelay();
       const made = await s.mac.invoke("desktop.spaceCreate", { name: "Century", wsFolderName: "", description: "" });
       s.spaceId = made.space.id;
       s.general = made.channels.find((c) => c.name === "general");
@@ -189,7 +191,7 @@ export function liveFixFlows({ relay, work, startExtra }) {
           .run(s.codex, s.dev.roomId, gone);
         db.exec("PRAGMA foreign_keys=OFF");
         db.prepare("INSERT INTO local_space_channels(space_id, channel_id, local_task_id, room_id, kind) VALUES(?, ?, 'adef0c95-gone', ?, 'chat')")
-          .run(s.spaceId, s.dev.id, s.dev.roomId);
+          .run(s.mac.localSpaceId(s.spaceId), s.dev.id, s.dev.roomId);
       });
       const joined = await s.mac.invoke("desktop.spaceJoinChannel", { spaceId: s.spaceId, channelId: s.dev.id, sessionId: s.codex });
       assert.equal(joined.localTaskId, "a698fd51-stale", "the card that held the room keeps the channel");

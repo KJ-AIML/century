@@ -117,12 +117,12 @@ body[data-screen="settings"] #app-shell .title-lead { width: auto; }
 }
 #page .set :is(.ap-input, .set-field input):hover { border-color: var(--border-input-hover); }
 #page .set :is(.ap-input, .set-field input)::placeholder { color: var(--fg-muted); }
-#page .set .ap-select-wrap { position: relative; display: inline-flex; align-items: center; flex: none; }
-#page .set .ap-select {
+#page .set .ap-select-wrap, .rm-dialog .ap-select-wrap { position: relative; display: inline-flex; align-items: center; flex: none; }
+#page .set .ap-select, .rm-dialog .ap-select {
   appearance: none; -webkit-appearance: none; width: 160px; height: 30px; min-height: 0; padding: 0 28px 0 10px; margin: 0;
   border: 1px solid var(--border-input); border-radius: 6px; background: var(--bg-input); color: var(--fg-default); font-size: 13px; line-height: 1; font-family: inherit; cursor: pointer;
 }
-#page .set .ap-select-wrap > .glyph { position: absolute; right: 9px; pointer-events: none; color: var(--fg-icon, var(--fg-soft)); }
+#page .set .ap-select-wrap > .glyph, .rm-dialog .ap-select-wrap > .glyph { position: absolute; right: 9px; pointer-events: none; color: var(--fg-icon, var(--fg-soft)); }
 
 /* theme cards */
 #page .set .ap-themes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 0 12px; }

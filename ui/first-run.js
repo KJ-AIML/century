@@ -7,7 +7,7 @@
 // Every user or relay value goes through esc(). No emoji; provider icons are the app's own files.
 import { esc, icon, avatar } from "./visuals.js";
 import { realProjects } from "./portfolio.js";
-import { toolHelp, templatePicker, layoutOf, requiredKeysOf, missingKeys, chatChannels, confirmBar, scope,
+import { toolHelp, layoutOf, requiredKeysOf, missingKeys, chatChannels, confirmBar, scope,
   layoutSection, filesSection, channelsSection, joinSection, briefSection, keysSection, valuesSection, profileSection, deviceReposSection } from "./setup-edit.js";
 
 const PROVIDERS = ["Codex", "Claude", "Agy", "OpenCode", "Grok", "Pi"];
@@ -52,8 +52,7 @@ export function markIntroDone() {
 export function introActive(s) {
   if (s.introOpen) return true;
   if (!s.isEmptyWelcome || s.activeSpaceId) return false;
-  const relay = s.data?.teamRelay || {};
-  if (relay.url && relay.hasSecret) return false;
+  if (s.relayProfiles?.length) return false;
   if ((s.spacesList || []).length) return false;
   if (realProjects(s.data || {}).length) return false;
   return !introDone();
@@ -206,24 +205,27 @@ export function welcomeTitle(pick, th, ready = false, hasSpaces = false) {
 
 export function welcomePage(s) {
   const th = isTh(s);
-  const relay = s.data?.teamRelay || {};
-  const ready = Boolean(relay.url && relay.hasSecret);
+  const ready = Boolean(s.relayProfiles?.length);
   const spaces = s.spacesList || [];
   const pick = s.introChoice || "";
   const projects = realProjects(s.data || {}).slice(0, 4);
 
   let cloudTitle, cloudBody;
-  // A way back to the relay form (wrong URL or secret, another relay) once one is saved.
-  const changeRelay = `<button type="button" class="fr-text-btn" data-act="clear-relay-config">${esc(th ? "เปลี่ยน Relay" : "Change relay")}</button>`;
+  const changeRelay = `<button type="button" class="fr-text-btn" data-act="settings-page" data-id="relay">${esc(th ? "เปลี่ยนรีเลย์" : "Change relay")}</button>`;
   if (!ready) {
     cloudTitle = th ? "เชื่อมต่อ Cloud Space" : "Connect a Cloud Space";
     cloudBody = `<p class="fr-card-desc">${esc(th ? "ห้องแชท บอร์ดร่วม และ issues ข้ามคอมพิวเตอร์ของคุณ ผ่าน Relay ส่วนตัวของคุณเอง" : "Channels, a shared board and issues across your own computers, through your own private relay.")}</p>
-      <form class="fr-form" data-form="team-relay-config">
-        <label class="fr-field"><span>${esc(th ? "Relay URL" : "Relay URL")}</span>
-          <input name="url" type="url" required autocomplete="off" spellcheck="false" class="mono" placeholder="https://century-relay.your-name.workers.dev" value="${esc(relay.url || "")}" /></label>
-        <label class="fr-field"><span>${esc(th ? "รหัสเข้าถึง Relay" : "Relay access secret")}</span>
-          <input name="secret" type="password" required autocomplete="off" placeholder="RELAY_SECRET" /></label>
-        <div class="fr-row"><button type="submit" class="fr-btn accent">${esc(th ? "เชื่อมต่อ" : "Connect")}</button><span class="fr-note">${esc(th ? "เก็บไว้บนเครื่องนี้เท่านั้น" : "Stored on this device only.")}</span></div>
+      <form class="fr-form" data-form="welcome-relay">
+        <span class="fr-note">${th ? "นำโฟลเดอร์ relay/ ไปติดตั้งบน Cloudflare Workers แล้ววาง URL และ RELAY_SECRET" : "Deploy the relay/ folder to Cloudflare Workers, then paste its Worker URL and RELAY_SECRET."}</span>
+        <label class="fr-field"><span>${th ? "ชื่อ" : "Name"}</span>
+          <input name="label" required maxlength="80" autocomplete="off">
+          <small class="fr-note">${th ? "แสดงในป้ายรีเลย์ของแต่ละ Space เฉพาะอุปกรณ์นี้" : "Shown on each Space’s relay badge. Only on this device."}</small></label>
+        <label class="fr-field"><span>${th ? "URL รีเลย์" : "Relay URL"}</span>
+          <input name="origin" type="url" required autocomplete="off" spellcheck="false" class="mono" placeholder="https://century-relay.your-name.workers.dev"></label>
+        <label class="fr-field"><span>${th ? "รหัสลับสำหรับเข้าถึงรีเลย์" : "Relay access secret"}</span>
+          <input name="secret" type="password" required maxlength="1200" autocomplete="new-password" placeholder="RELAY_SECRET"></label>
+        <div class="fr-row"><button type="button" class="fr-btn" data-act="welcome-test">${th ? "ทดสอบ" : "Test"}</button><output class="fr-note"></output></div>
+        <div class="fr-row"><button type="submit" class="fr-btn accent">${th ? "เพิ่มรีเลย์" : "Add relay"}</button><span class="fr-note">${th ? "เก็บไว้บนเครื่องนี้เท่านั้น" : "Stored on this device only."}</span></div>
       </form>`;
   } else if (spaces.length) {
     cloudTitle = th ? "Spaces ของคุณ" : "Your Spaces";
@@ -239,14 +241,9 @@ export function welcomePage(s) {
   } else {
     cloudTitle = th ? "สร้าง Space แรก" : "Create your first Space";
     cloudBody = `<p class="fr-card-desc">${esc(th ? "สร้าง Space แรก เลือกแม่แบบ แล้วแก้ห้องแชทได้ก่อนสร้าง" : "Create your first Space. Pick a template and edit its chat channels before you create it.")}</p>
-      <form class="fr-form" data-form="space-create">
-        <label class="fr-field"><span>${esc(th ? "ชื่อ Space" : "Space name")}</span>
-          <input name="name" required autocomplete="off" placeholder="Century Jang" /></label>
-        ${templatePicker(s)}
-        <div class="fr-row"><button type="submit" class="fr-btn accent">${esc(th ? "สร้าง Space แล้วตั้งค่า" : "Create and set up")}</button>${changeRelay}</div>
-      </form>`;
+      <div class="fr-row"><button type="button" class="fr-btn accent" data-act="open-space-create">${th ? "สร้าง Space" : "Create a Space"}</button>${changeRelay}</div>`;
   }
-  const relayPill = ready ? `<span class="fr-ok"><i></i>${esc(th ? "เชื่อมต่อ Relay แล้ว" : "Relay connected")}</span>` : "";
+  const relayPill = s.relayProfiles?.some(r => r.state === "connected") ? `<span class="fr-ok"><i></i>${th ? "เชื่อมต่อรีเลย์แล้ว" : "Relay connected"}</span>` : "";
 
   const localBody = `<p class="fr-card-desc">${esc(th ? `เริ่มบนคอมพิวเตอร์เครื่องนี้ เอเจนต์แต่ละตัวมี git worktree ของตัวเอง และทุกอย่างอยู่บน ${device(th)}` : `Start on this computer. Each agent gets its own git worktree, and everything stays on ${device(th)}.`)}</p>
     ${projects.length ? `<div class="fr-list" role="list">${projects.map((p) => `<button type="button" role="listitem" class="fr-list-row" data-act="switch-workspace" data-id="${esc(p.id)}">

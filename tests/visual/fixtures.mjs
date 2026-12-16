@@ -366,6 +366,18 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
     }
     // spaceMode '' (a relay with Space edit and delete), 'old' (a relay deployed before them).
     const SPACE_MODE = ${JSON.stringify(spaceMode)};
+    let entryProfiles = ${JSON.stringify(kind === "welcome" || spaceMode === "entry-empty")} ? [] : null;
+    if (SPACE_MODE === "entry-multi") SNAP.localSpaces.channels = [];
+    const MIGRATION = SPACE_MODE.startsWith("migration-") ? SPACE_MODE.slice(10) : "";
+    if (MIGRATION) {
+      SNAP.teamRelay = {url:"",hasSecret:false,migrated:true};
+      SNAP.tasks.find(t => t.id === "t1").title = "#chat · EVH platform";
+    }
+    const held = MIGRATION === "choose" ? [
+      {spaceId:"sp1",name:"Reading notes",state:"needs_confirm",channels:2,agents:1,candidateRelayIds:["home","sandbox"]},
+      {spaceId:"sp2",name:"Home lab",state:"needs_confirm",channels:3,agents:2,candidateRelayIds:["home","sandbox"]},
+    ] : MIGRATION ? [{spaceId:"sp1",name:"EVH platform",state:"attention",reason:MIGRATION,channels:1,agents:1,
+      origin:MIGRATION === "locked_vault" ? "https://century-relay.evh-eng.workers.dev" : ""}] : [];
     if (SPACE_MODE.startsWith("relay-")) {
       DETAIL.relayId = SPACE_MODE === "relay-offline" ? "work" : "home";
       DETAIL.space.name = DETAIL.relayId === "work" ? "EVH platform" : "Century team";
@@ -571,7 +583,16 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'desktop.notify': () => ({ id: 1, shown: true }), 'desktop.badge': (p) => ({ count: p.count }),
       snapshot: (p) => (p && p.boardWorkspace ? { ...SNAP, boardWorkspace: p.boardWorkspace, boardExchanges: [] } : SNAP),
       'desktop.spaceList': p => SPACE_MODE.startsWith("relay-") && !p?.relayId ? { spaces: [] } : LIST,
-      'relay.list': () => [
+      'relay.migrationStatus': () => ({spaces:held}),
+      'relay.migrationRetry': () => ({spaces:held}),
+      'relay.confirmSpace': p => {
+        if (p.spaceId !== "sp1" || p.relayId !== "home") throw Error("Unexpected assignment");
+        held.splice(0,1);
+        DETAIL.relayId = "home";
+        return {spaces:held};
+      },
+      'relay.add': ({label, origin}) => entryProfiles = [{id:"added",label,origin,state:"connected",spaces:[]}],
+      'relay.list': () => entryProfiles || [
         {id:"home",label:"Personal",origin:"https://century-relay.kj-home.workers.dev",state:"connected",blocked:true,lastSync:50880000,
          spaces:[{label:"Century team",localSpaceId:DETAIL.relayId==="home"?"sp1":null,channels:5,agents:4},{label:"Home lab",channels:3,agents:2},{label:"Reading notes",channels:2,agents:1}]},
         {id:"work",label:"Work (EVH)",origin:"https://century-relay.evh-eng.workers.dev",state:"unreachable",blocked:true,lastSync:50520000,waiting:4,
@@ -579,6 +600,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
         {id:"sandbox",label:"Sandbox",origin:"https://century-relay.sandbox.workers.dev",state:"connected",spaces:[]},
       ],
       'relay.test': () => ({count:1,names:["Acme rollout"]}),
+      'desktop.teamRelayInvite': p => { window.__inviteRelay = p.relayId; return {}; },
       'desktop.spaceDetail': (p) => (DETAIL_MODE === 'hang' ? new Promise(() => {}) : DETAIL_MODE === 'fail' ? Promise.reject('Relay unreachable (timed out after 10 s).') : p && p.spaceId === 'sp2' ? DETAIL2 : DETAIL),
       'desktop.spaceReposStatus': () => {
         const list = DETAIL.space?.blueprint?.repos || [];

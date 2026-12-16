@@ -78,7 +78,7 @@ export function agentProfileFlows({ relay, work, startExtra }) {
       }
       s.mac = await startExtra("Profile Mac", { dir: "profile-mac", env: { PATH: bin + sep + process.env.PATH, CENTURY_E2E_CODEX_STAND_IN: bin, CENTURY_E2E_PROFILE_LOG: logFile } });
       s.pc = await startExtra("Profile PC", { dir: "profile-pc" });
-      for (const dev of [s.mac, s.pc]) await dev.invoke("desktop.teamRelayConfig", { url: relay.url, secret: relay.secret, verify: true });
+      for (const dev of [s.mac, s.pc]) await dev.addRelay();
       const made = await s.mac.invoke("desktop.spaceCreate", { name: "Profiles", wsFolderName: "", description: "" });
       s.spaceId = made.space.id;
       s.general = made.channels.find((c) => c.name === "general");

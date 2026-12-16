@@ -36,23 +36,30 @@ export function flows({ relay, A, B, startExtra }) {
 
   const steps = [
     ["relay: a wrong secret is refused, the right one connects both devices", async () => {
-      // QA play F1: Connect itself refuses a wrong secret (it used to save it and report "connected").
+      // Without the E2E-only pin, dispatch follows the normal desktop trust path.
+      const unpinned = await startExtra("Default TLS", { env: { CENTURY_E2E_RELAY_ORIGIN: undefined } });
+      try {
+        await assert.rejects(unpinned.invoke("relay.test", { origin: relay.url, secret: relay.secret }),
+          /Relay unreachable/);
+      } finally { await unpinned.stop(); }
       await assert.rejects(
-        A.invoke("desktop.teamRelayConfig", { url: relay.url, secret: "not-the-secret", verify: true }),
-        /Invalid relay access secret/,
+        A.invoke("relay.add", { label: "Wrong", origin: relay.url, secret: "not-the-secret" }),
+        /Relay refused the secret \(40[13]\)/,
       );
       await assert.rejects(
-        A.invoke("desktop.teamRelayConfig", { url: "http://127.0.0.1:1", secret: relay.secret, verify: true }),
+        A.invoke("relay.add", { label: "Invalid", origin: "http://example.invalid", secret: relay.secret }),
         /https/i,
       );
+      assert.deepEqual(await A.invoke("relay.list"), []);
       for (const dev of [A, B]) {
-        const res = await dev.invoke("desktop.teamRelayConfig", { url: relay.url, secret: relay.secret, verify: true });
-        assert.equal(res.hasSecret, true);
-        assert.equal(res.health.service, "century-relay");
-        assert.deepEqual(await dev.invoke("desktop.spaceList"), { spaces: [] });
+        const profile = await dev.addRelay();
+        assert.equal(profile.origin, relay.url);
+        assert.equal(profile.state, "connected");
+        const list = await dev.invoke("desktop.spaceList");
+        assert.equal(list.relayId, profile.id);
+        assert.deepEqual(list.spaces, []);
+        assert.ok(!JSON.stringify(await dev.invoke("snapshot")).includes(relay.secret));
       }
-      const snap = await A.invoke("snapshot");
-      assert.equal(snap.relayConfig?.url ?? snap.relay?.url ?? relay.url, relay.url);
     }],
 
     ["space: A creates a Space; B lists it with the default channels", async () => {
@@ -66,20 +73,7 @@ export function flows({ relay, A, B, startExtra }) {
       const list = await B.invoke("desktop.spaceList");
       assert.deepEqual(list.spaces.map((x) => x.name), ["Launch Crew"]);
       assert.equal(list.spaces[0].channelCount, 5);
-    }],
-
-    ["channels: A adds #dev; B sees it; a second #dev is refused", async () => {
-      const res = await A.invoke("desktop.spaceCreateChannel", { spaceId: s.spaceId, name: "dev", kind: "chat", topic: "Dev talk" });
-      assert.equal(res.channel.name, "dev");
-      assert.ok(res.channel.roomId, "a chat channel gets a relay room");
-      await assert.rejects(
-        B.invoke("desktop.spaceCreateChannel", { spaceId: s.spaceId, name: "Dev", kind: "chat", topic: "" }),
-        /already exists/,
-      );
-      const d = await detail(B);
-      s.channels = d.channels;
-      assert.deepEqual(d.channels.filter((c) => c.name === "dev").map((c) => c.topic), ["Dev talk"]);
-      assert.equal(d.channels.length, 6);
+      s.channels = res.channels;
     }],
 
     ["onboarding A: workspace folders, starter docs, secrets, clean agent, all chat channels joined", async () => {
@@ -101,7 +95,7 @@ export function flows({ relay, A, B, startExtra }) {
         assert.ok(res.createdFiles.includes(file), file);
         assert.match(readFileSync(join(res.localWsPath, file), "utf8"), /Launch Crew|century|agent/i);
       }
-      assert.deepEqual(res.channels.map((c) => c.name).sort(), ["dev", "dev-macos-win", "general"]);
+      assert.deepEqual(res.channels.map((c) => c.name).sort(), ["dev-macos-win", "general"]);
       // What the UI does right after (ui/app.js): install the board skill into the new workspace.
       await A.invoke("board.installSkill", { workspaceId: res.workspaceId });
       assert.ok(existsSync(join(res.localWsPath, ".claude/skills/century-board/SKILL.md")));
@@ -117,7 +111,7 @@ export function flows({ relay, A, B, startExtra }) {
       const d = await detail(A);
       assert.equal(d.local.localWsPath, res.localWsPath);
       assert.deepEqual(d.secretKeys, ["OPENAI_API_KEY"]);
-      assert.equal(d.localChannels.length, 3);
+      assert.equal(d.localChannels.length, 2);
     }],
 
     ["onboarding A again is idempotent (same workspace and channel cards)", async () => {
@@ -147,6 +141,26 @@ export function flows({ relay, A, B, startExtra }) {
       assert.ok(existsSync(join(s.onB.localWsPath, "repos")));
     }],
 
+    // Channel mutations require both devices to have a local relay binding.
+    ["channels: A adds #dev; B sees it; a second #dev is refused", async () => {
+      const res = await A.invoke("desktop.spaceCreateChannel", { spaceId: s.spaceId, name: "dev", kind: "chat", topic: "Dev talk" });
+      assert.equal(res.channel.name, "dev");
+      assert.ok(res.channel.roomId, "a chat channel gets a relay room");
+      await assert.rejects(
+        B.invoke("desktop.spaceCreateChannel", { spaceId: s.spaceId, name: "Dev", kind: "chat", topic: "" }),
+        /already exists/,
+      );
+      const d = await detail(B);
+      s.channels = d.channels;
+      assert.deepEqual(d.channels.filter((c) => c.name === "dev").map((c) => c.topic), ["Dev talk"]);
+      assert.equal(d.channels.length, 6);
+      const joined = await A.invoke("desktop.spaceJoinChannel", {
+        spaceId: s.spaceId, channelId: res.channel.id, sessionId: s.onA.sessionId,
+      });
+      s.onA.channels.push({ ...joined, channelId: res.channel.id });
+      assert.equal((await detail(A)).localChannels.length, 3);
+    }],
+
     ["presence: both devices are online in the Space with their agents", async () => {
       for (const dev of [A, B]) await dev.invoke("desktop.spaceHeartbeat", { spaceId: s.spaceId });
       const d = await detail(B);
@@ -163,7 +177,7 @@ export function flows({ relay, A, B, startExtra }) {
       // KJ's real case: after a local reset the pre-reset session stays in the channel room.
       const general = ch("general");
       const G = await startExtra(A.name, { dir: "e2e-mac-a-before-reset" });
-      await G.invoke("desktop.teamRelayConfig", { url: relay.url, secret: relay.secret, verify: true });
+      await G.addRelay();
       const res = await G.invoke("desktop.spaceOnboard", {
         spaceId: s.spaceId, pathMode: "default", wsFolderName: "launch-crew-ws", channelIds: [general.id],
         credMode: "local", agentMode: "clean", provider: "Claude", agentName: "Claude-Old", autoBrief: false,
@@ -498,7 +512,7 @@ export function flows({ relay, A, B, startExtra }) {
       // refuses the agent name; the retry picks folder Y.
       const general = ch("general");
       const R = await startExtra("E2E Mac R");
-      await R.invoke("desktop.teamRelayConfig", { url: relay.url, secret: relay.secret, verify: true });
+      await R.addRelay();
       const onboard = (folder, extra) => R.invoke("desktop.spaceOnboard", {
         spaceId: s.spaceId, pathMode: "custom", customBase: join(R.root, folder), wsFolderName: "crew-r-ws",
         channelIds: [general.id], credMode: "local", agentMode: "clean", provider: "Claude", autoBrief: true, ...extra,
@@ -538,7 +552,7 @@ export function flows({ relay, A, B, startExtra }) {
 
     ["onboarding C with every chat channel (a device joins a multi-channel Space with members)", async () => {
       const C = await startExtra("E2E Mac C");
-      await C.invoke("desktop.teamRelayConfig", { url: relay.url, secret: relay.secret, verify: true });
+      await C.addRelay();
       const res = await C.invoke("desktop.spaceOnboard", {
         spaceId: s.spaceId, pathMode: "default", wsFolderName: "launch-crew-ws", credMode: "local",
         agentMode: "clean", provider: "Claude", agentName: "Claude-C", autoBrief: true,
