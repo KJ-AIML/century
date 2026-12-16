@@ -200,7 +200,7 @@ pub(crate) struct Routes {
     legacy_local: HashSet<String>,
     /// Every ID ever bound to or discovered on a profile (local and relay IDs), kept after
     /// leave and force-remove: never sent to the legacy relay.
-    profile_ids: HashSet<String>,
+    profile_ids: HashMap<String, HashSet<String>>,
     /// (profile, relay ID) -> this device's ID, for Spaces set up from a profile.
     joined: HashMap<(String, String), String>,
 }
@@ -221,15 +221,20 @@ impl Routes {
                 routes.online.insert(id.to_owned(), p["state"] == "connected");
             }
         }
-        for id in raw["profileIds"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-            routes.profile_ids.insert(id.to_owned());
+        for row in raw["profileIds"].as_array().into_iter().flatten() {
+            if let (Some(id), Some(relay)) = (row["id"].as_str(), row["relayId"].as_str()) {
+                routes.profile_ids.entry(id.to_owned()).or_default().insert(relay.to_owned());
+            }
         }
         for row in raw["spaces"].as_array().into_iter().flatten() {
             let Some(local) = row["spaceId"].as_str() else { continue };
-            if row["relayId"].is_null() {
-                routes.legacy_local.insert(local.to_owned());
-            } else {
-                routes.profile_ids.insert(local.to_owned());
+            match row["relayId"].as_str() {
+                None => {
+                    routes.legacy_local.insert(local.to_owned());
+                }
+                Some(relay) => {
+                    routes.profile_ids.entry(local.to_owned()).or_default().insert(relay.to_owned());
+                }
             }
             match row["relayId"].as_str() {
                 None => routes.spaces.push((
@@ -239,7 +244,7 @@ impl Routes {
                 Some(relay) => {
                     let remote = row["remoteSpaceId"].as_str().unwrap_or_default();
                     if !remote.is_empty() {
-                        routes.profile_ids.insert(remote.to_owned());
+                        routes.profile_ids.entry(remote.to_owned()).or_default().insert(relay.to_owned());
                         routes.joined.insert((relay.to_owned(), remote.to_owned()), local.to_owned());
                     }
                     let complete = row["bound"].as_i64() == Some(1)
@@ -293,7 +298,11 @@ impl Routes {
                 Some(relay) => {
                     let joined = self.joined.contains_key(&(relay.clone(), id.clone()));
                     let own_local = self.spaces.iter().any(|(k, m)| k == relay && m.local == *id);
-                    if joined || own_local || !self.online.contains_key(relay) {
+                    // The UI's pair is checked: never a legacy Space here, never an ID that
+                    // belongs to another profile only.
+                    let other = self.legacy_local.contains(id)
+                        || self.profile_ids.get(id).is_some_and(|r| !r.contains(relay));
+                    if joined || own_local || other || !self.online.contains_key(relay) {
                         continue;
                     }
                     parts.entry(relay.clone()).or_default().push(Member {
@@ -304,7 +313,7 @@ impl Routes {
                 }
                 None => {
                     let legacy = !known
-                        && (self.legacy_local.contains(id) || !self.profile_ids.contains(id));
+                        && (self.legacy_local.contains(id) || !self.profile_ids.contains_key(id));
                     if !legacy {
                         continue;
                     }

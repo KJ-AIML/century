@@ -106,10 +106,12 @@ fn space(db: &Connection, space_id: &str, relay_id: Option<&str>) -> Result<Valu
         None => match relay_id {
             Some(relay) => return discover(db, space_id, relay),
             None => {
-                // A relay's ID of a Space bound to a profile is never sent to the legacy relay.
+                // An ID ever bound to or discovered on a profile (a relay's ID, or this device's
+                // ID of a Space since left or whose profile was removed) never goes to legacy.
                 if db
                     .prepare(
-                        "SELECT 1 FROM local_spaces WHERE relay_id IS NOT NULL AND remote_space_id=?1",
+                        "SELECT 1 FROM local_spaces WHERE relay_id IS NOT NULL AND remote_space_id=?1
+                        UNION ALL SELECT 1 FROM relay_known_ids WHERE id=?1",
                     )?
                     .exists([space_id])?
                 {
@@ -239,10 +241,12 @@ fn partitions(db: &Connection) -> Result<Value> {
         "WHERE state!='removed' ORDER BY id",
         [],
     )?;
-    let known: Vec<String> = db
-        .prepare("SELECT DISTINCT id FROM relay_known_ids ORDER BY id")?
-        .query_map([], |r| r.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
+    let known = query(
+        db,
+        "SELECT id, relay_id AS relayId FROM relay_known_ids",
+        "ORDER BY id, relay_id",
+        [],
+    )?;
     Ok(json!({"spaces": spaces, "tasks": tasks, "profiles": profiles, "profileIds": known}))
 }
 

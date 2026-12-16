@@ -169,6 +169,10 @@ fn create_space(team: &Team, p: &Value) -> Result<Value, String> {
     let mut res = team.relay_call(&ctx, "POST", "/v1/spaces", Some(&body))?;
     if let Some(relay) = relay {
         res["relayId"] = json!(relay);
+        // The new Space's ID is this profile's from now on, never the legacy relay's.
+        let id = res["space"]["id"].as_str().or(res["id"].as_str());
+        team.store()
+            .relay_route("route-seen", &json!({"relayId": relay, "ids": [id]}))?;
     }
     Ok(res)
 }

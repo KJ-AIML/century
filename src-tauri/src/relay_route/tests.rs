@@ -726,3 +726,83 @@ fn paths_are_translated_only_for_their_own_space() {
     assert_eq!(requested_relay(&json!({"relayId": ""})).unwrap(), None);
     let _ = Path::new("");
 }
+
+#[test]
+fn ids_known_to_a_profile_never_resolve_to_the_legacy_relay() {
+    let f = fixture(vec![legacy(), alpha()]);
+    // Discovered on A.
+    crate::spaces::dispatch_space(&f.team, "desktop.spaceList", &json!({"relayId": ALPHA})).unwrap();
+    // Bound to A, then left; and bound to A whose profile was force-removed later.
+    let left = bind_many(&f, ALPHA, 2);
+    f.team.store().team("space-forget", &json!({"spaceId": left[0]})).unwrap();
+    f.mock.clear();
+    for id in [SPACE, left[0].as_str()] {
+        let err = f.team.space_api("GET", &format!("/v1/spaces/{id}"), None).unwrap_err();
+        assert!(err.contains("Choose the relay"), "{id}: {err}");
+        assert!(crate::spaces::dispatch_space(&f.team, "desktop.spaceDetail", &json!({"spaceId": id})).is_err());
+    }
+    f.team
+        .store()
+        .test_execute("UPDATE relay_profiles SET state='removed' WHERE id=?1", &[ALPHA]);
+    assert!(f.team.space_api("GET", &format!("/v1/spaces/{}", left[1]), None).is_err());
+    // An agent outside every Space cannot reach them with --space either.
+    let folder = f.dir.path().join("loose");
+    std::fs::create_dir_all(&folder).unwrap();
+    let ws = f.team.store().apply("workspace.create", json!({"name": "Loose", "path": folder})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let agent = f
+        .team
+        .store()
+        .apply("session.create", json!({"workspaceId": ws, "provider": "Claude", "mode": "linked", "name": "Loose", "locator": "t"}))
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let file = f.dir.path().join("y.md");
+    std::fs::write(&file, "y").unwrap();
+    for id in [SPACE, left[0].as_str()] {
+        assert!(crate::space_work::agent_command(
+            &f.db,
+            "share",
+            &[file.to_string_lossy().into_owned(), "--session".into(), agent.clone(), "--space".into(), id.into()],
+        )
+        .is_err());
+    }
+    assert!(f.mock.log.lock().unwrap().is_empty(), "nothing reached any relay");
+}
+
+#[test]
+fn a_space_created_on_a_profile_is_never_watched_on_legacy() {
+    let f = fixture(vec![legacy(), alpha()]);
+    crate::spaces::dispatch_space(&f.team, "desktop.spaceCreate", &json!({"relayId": ALPHA, "name": "New"})).unwrap();
+    f.team.sync_engine().set_activity(&json!({"watch": [SPACE]}));
+    f.mock.clear();
+    crate::space_sync::test_turn(&f.team);
+    assert!(f.mock.sync_calls("https://legacy.test").is_empty());
+    assert!(f.team.space_api("GET", &format!("/v1/spaces/{SPACE}"), None).is_err());
+}
+
+#[test]
+fn a_watch_pair_naming_the_wrong_relay_is_dropped() {
+    let f = fixture(vec![legacy(), alpha(), bravo()]);
+    onboard(&f, &legacy()).unwrap();
+    bind_many(&f, BRAVO, 1); // relay ID "remote-0" belongs to B only
+    f.team.sync_engine().set_activity(&json!({"watch": [
+        {"spaceId": SPACE, "relayId": ALPHA},
+        {"spaceId": "remote-0", "relayId": ALPHA},
+    ]}));
+    f.mock.clear();
+    crate::space_sync::test_turn(&f.team);
+    assert!(f.mock.sync_calls("https://relay-alpha.test").is_empty());
+    // The legacy Space still syncs on legacy, and B only with its own Space.
+    let legacy_ids: Vec<Value> = f.mock.sync_calls("https://legacy.test")[0]["body"]["spaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].clone())
+        .collect();
+    assert_eq!(legacy_ids, vec![json!(SPACE)]);
+    f.mock.assert_isolated();
+}
