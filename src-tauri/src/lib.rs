@@ -26,6 +26,7 @@ pub mod runtime;
 pub mod store;
 mod terminal;
 mod turn_router;
+mod updates;
 mod voice;
 
 use controller::Controller;
@@ -65,6 +66,12 @@ async fn dispatch(
         let label = webview.label().to_owned();
         return tauri::async_runtime::spawn_blocking(move || media::command(&team, &label, &op, &payload))
             .await.map_err(|e| e.to_string())?;
+    }
+    match op.as_str() {
+        "desktop.checkForUpdate" => return updates::check(&app).await,
+        "desktop.updateStatus" => return updates::cached(&app).await,
+        "desktop.installUpdate" => return updates::install(&app, &payload).await,
+        _ => {}
     }
     if op == "desktop.openLocalPage" {
         return tauri::async_runtime::spawn_blocking(move || local_page::open(webview, &payload))
@@ -334,6 +341,9 @@ pub fn run() {
             tauri::async_runtime::spawn_blocking(move || responder.respond(media::serve(&label, req)));
         })
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Updates::default())
         .setup(|app| {
             let db = paths::database_path().map_err(std::io::Error::other)?;
             let dir = db
@@ -388,6 +398,7 @@ pub fn run() {
             core.resume_agents(controller::Timing::desktop());
             // Context care: read-only meters and "stopped · context full".
             core.start_context_care(controller::CareTiming::desktop());
+            updates::startup(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![dispatch])
