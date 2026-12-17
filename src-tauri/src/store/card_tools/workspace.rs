@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 mod exclude;
+pub(super) mod editing;
 mod handle;
 
 pub(super) fn cached_file(root: &Path, relative: &Path) -> Result<File> {
@@ -500,6 +501,9 @@ impl ProjectFiles {
                 return Err(
                     "This file contains credential material and cannot be previewed.".into(),
                 );
+            }
+            if !truncated {
+                out["baseHash"] = json!(editing::digest(&bytes));
             }
             out["text"] = json!(text);
             out["truncated"] = json!(truncated);

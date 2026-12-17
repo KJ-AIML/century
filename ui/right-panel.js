@@ -13,7 +13,7 @@ import { ago, avatar, esc, icon, sessionSignal, statusWords } from "./visuals.js
 import { cardTools, clampPane } from "./workbench.js";
 import { terminalSurface } from "./terminal-tab.js";
 import { reviewSurface } from "./review-diff.js";
-import { browseFile, fileAlert, fileSurface, installFilePreview, reloadFile } from "./file-preview.js";
+import { closeFiles, fileView, browseFile, fileAlert, fileSurface, installFilePreview, reloadFile } from "./file-preview.js";
 
 export const PANEL_STORE = "century-right-panel-v1";
 export const PANEL_FLAG = "century-flag-panel-tools";
@@ -72,6 +72,7 @@ export function openTool(s, tool, resource = "", title = "") {
   if (!TOOL[tool]) return "";
   const p = ensure(s), key = tabKey(tool, String(resource || ""));
   if (!p.tabs.some((t) => t.key === key)) {
+    if (p.tabs.length >= MAX_TABS && !closeFiles(s, [p.tabs[0]])) return p.active;
     p.tabs.push({ key, tool, resource: String(resource || ""), title: String(title || "") });
     if (p.tabs.length > MAX_TABS) p.tabs.splice(0, p.tabs.length - MAX_TABS);
   }
@@ -82,7 +83,7 @@ export function openTool(s, tool, resource = "", title = "") {
 /** Close one tab; the one before it (or Details) becomes active if it was. */
 export function closeTab(s, key) {
   const p = ensure(s), i = p.tabs.findIndex((t) => t.key === key);
-  if (i < 0) return p.active;
+  if (i < 0 || !closeFiles(s, [p.tabs[i]])) return p.active;
   p.tabs.splice(i, 1);
   if (p.active === key) p.active = p.tabs[i - 1]?.key || p.tabs[i]?.key || "details";
   p.menu = false;
@@ -90,6 +91,7 @@ export function closeTab(s, key) {
 }
 export function closeOtherTabs(s, key) {
   const p = ensure(s);
+  if (!closeFiles(s, p.tabs.filter(t => t.key !== key))) return;
   p.tabs = p.tabs.filter((t) => t.key === key);
   p.active = p.tabs.length ? key : "details";
   p.menu = false;
@@ -97,6 +99,7 @@ export function closeOtherTabs(s, key) {
 /** Close every tool tab. Details stays. */
 export function closeAllTabs(s) {
   const p = ensure(s);
+  if (!closeFiles(s, p.tabs)) return;
   p.tabs = [];
   p.active = "details";
   p.menu = false;
@@ -154,10 +157,14 @@ export function loadPanels(raw) {
   }
   return out;
 }
+function persistedTabs(p) {
+  const tabs = p.tabs.filter(t => t.tool !== "file" || !/(^|[\\/])\.env(?:\.|$)/i.test(t.resource));
+  return { tabs, active: p.active === "launcher" || tabs.some(t => t.key === p.active) ? p.active : "details" };
+}
 export function savePanels(s) {
   const byCtx = s.rightPanel?.byCtx || {};
   const keep = Object.entries(byCtx).filter(([, p]) => p.tabs.length || p.active !== "details").slice(-MAX_CTX);
-  try { store()?.setItem(PANEL_STORE, JSON.stringify(Object.fromEntries(keep.map(([k, p]) => [k, { tabs: p.tabs, active: p.active }])))); } catch {}
+  try { store()?.setItem(PANEL_STORE, JSON.stringify(Object.fromEntries(keep.map(([k, p]) => [k, persistedTabs(p)])))); } catch {}
 }
 
 // ---------------------------------------------------------------- render
@@ -177,7 +184,7 @@ export function panelBar(s) {
     icon("panel", 15) + '<span class="panel-tab-name">' + esc(L("Details")) + "</span></button>";
   const tabs = shown.map((t) => {
     const on = t.key === active, title = tabTitle(t);
-    return '<span class="panel-tab-wrap' + (on ? " is-active" : "") + '"><button type="button" class="panel-tab' + (on && !narrow ? "" : " is-icon") + '" data-act="panel-tab" data-id="' + esc(t.key) + '" aria-pressed="' + on + '" title="' + esc(title) + '">' +
+    return '<span class="panel-tab-wrap' + (on ? " is-active" : "") + '"><button type="button" class="panel-tab' + (t.tool === "file" && fileView(s, t)?.dirty ? " fp-dirty" : "") + (on && !narrow ? "" : " is-icon") + '" data-act="panel-tab" data-id="' + esc(t.key) + '" aria-pressed="' + on + '" title="' + esc(title) + '">' +
       icon(tabGlyph(t), 15) + '<span class="panel-tab-name">' + esc(title) + "</span></button>" +
       (on ? iconButton("panel-close", t.key, "x", L("Close") + " " + title, "", "icon-button panel-tab-close") : "") + "</span>";
   }).join("");
@@ -336,7 +343,14 @@ export function installRightPanel({ state, paint, saveView = () => {}, closeMemb
       const post = state.threadFor === state.taskId && state.thread.find(m => !m.deleted && m.id === id);
       const located = act === "panel-located";
       const att = located ? null : post?.attachments?.find(f => f.id === el.dataset.file);
-      if (located && (!post || el.dataset.task !== state.taskId || !el.dataset.file)) return;
+      if (located && (el.dataset.task !== state.taskId || !el.dataset.file)) return;
+      if (located && !post) {
+        if (!inPanel(el) && invoke) {
+          e.preventDefault(); e.stopPropagation();
+          Promise.resolve(invoke("file.openLocated", { taskId: el.dataset.task, messageId: id, path: el.dataset.file })).catch(() => {});
+        }
+        return;
+      }
       if (!located && !att) {
         // A card from a thread that is no longer loaded: fall back to the default app.
         if (!inPanel(el) && invoke && el.dataset.task && el.dataset.file) {

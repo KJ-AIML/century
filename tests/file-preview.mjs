@@ -284,7 +284,8 @@ const backend = `(() => { queueMicrotask(() => {
   const MD = ${JSON.stringify(B0_MD)};
   const FILES = ${JSON.stringify(FILES)}, NOTES = ${JSON.stringify(NOTES)}, PNG = ${JSON.stringify(PNG)}, CODE = ${JSON.stringify(viewsJs)};
   const view = (p) => {
-    if (p.selectionId === "sel-views") return { state: "ok", kind: "text", path: "repos/century/ui/views.js", size: CODE.length, truncated: false, text: CODE };
+    if (p.selectionId === "sel-env") return { state:"ok",path:".env.local",private:true,revealed:!!p.showValues,baseHash:"hash",kind:"text",text:p.showValues?"KEY=private-fixture":"KEY=••••••" };
+    if (p.selectionId === "sel-views") return { baseHash:"original", state: "ok", kind: "text", path: "repos/century/ui/views.js", size: CODE.length, truncated: false, text: CODE };
     if (p.path === FILES[0].path) return { state: "ok", kind: "markdown", path: p.path, size: NOTES.length, truncated: false, text: NOTES };
     if (p.path === FILES[1].path) return { state: "ok", kind: "image", path: p.path, size: PNG.length, truncated: false, dataUrl: PNG, width: ${W}, height: ${H} };
     if (p.path === FILES[2].path) return { state: "unavailable", path: p.path, reason: "This file is no longer available in the project." };
@@ -327,6 +328,9 @@ const backend = `(() => { queueMicrotask(() => {
     }
     if (op === "task.files") return Promise.resolve(FILES);
     if (op === "file.view") { try { return Promise.resolve(view(p)); } catch (e) { return Promise.reject(e); } }
+    if (op === "file.saveCopy") { window.__copy = p; return Promise.resolve({path:"notes-copy.md"}); }
+    if (op === "file.save") { window.__saved = p; return window.__conflict ? Promise.reject("File changed on disk") : Promise.resolve({baseHash:"next"}); }
+    if (op === "file.browse" && window.__env) return Promise.resolve({selectionId:"sel-env",path:".env.local",private:true});
     if (op === "file.browse") return Promise.resolve({ selectionId: "sel-views", path: "repos/century/ui/views.js", kind: "text" });
     return real(cmd, args);
   };
@@ -381,6 +385,44 @@ try {
   assert.equal(await a.ev(() => document.querySelectorAll(".fp-line.pc-selected").length),3);
   await a.shot("03c-comment.png");
   await a.click(".pc-cancel");
+
+  await a.click('[data-act="fp-edit"]');
+  await a.ev(() => {
+    const area = document.querySelector('.fp-editor textarea');
+    area.value = "const edited = true;";
+    area.dispatchEvent(new Event("input", { bubbles:true }));
+    window.confirm = () => false;
+    window.__conflict = true;
+  });
+  assert.ok(await a.ev(() => !!document.querySelector(".panel-tab.fp-dirty")));
+  await a.click('[data-act="panel-close"]');
+  assert.equal(await a.ev(() => document.querySelector(".fp-editor textarea").value), "const edited = true;");
+  await a.click('[data-act="fp-save"]');
+  assert.match(await a.ev(() => document.querySelector(".fp-save-bar").textContent), /changed on disk/);
+  await a.ev(() => {
+    window.__conflict = false;
+    document.querySelector(".fp-editor textarea").dispatchEvent(new KeyboardEvent("keydown", {key:"s",ctrlKey:true,bubbles:true}));
+  });
+  await a.until(() => document.querySelector(".fp-line")?.textContent === "const edited = true;", "saved text");
+  assert.equal(await a.ev(() => window.__saved.baseHash), "original");
+  assert.equal(await a.ev(() => window.__saved.selectionId), "sel-views");
+  assert.ok(await a.ev(() => !document.querySelector(".fp-dirty")));
+  await a.ev(() => { window.__env = true; });
+  await a.click("#sheet .panel-add");
+  await a.click('#sheet .launch-row[data-id="file"]');
+  await a.until(() => document.querySelector(".fp-line")?.textContent === "KEY=••••••", "private mask");
+  assert.equal(await a.ev(() => document.querySelector('[data-act="fp-edit"]').disabled), true);
+  await a.click('[data-act="fp-values"]');
+  await a.until(() => document.querySelector(".fp-line")?.textContent === "KEY=private-fixture", "explicit reveal");
+  await a.click(".fp-line");
+  assert.ok(await a.ev(() => !document.querySelector(".pc-selected,.pc-cancel")));
+  assert.ok(await a.ev(() => !JSON.stringify(localStorage).includes("private-fixture") && !JSON.stringify(localStorage).includes(".env.local")));
+  await a.click('[data-act="fp-edit"]');
+  await a.click('[data-act="fp-discard"]');
+  await a.click('[data-act="fp-values"]');
+  assert.equal(await a.ev(() => document.querySelector(".fp-line").textContent), "KEY=••••••");
+  await a.click('[data-act="panel-close"]');
+  console.log("PASS Chrome editor dirty close, stale save, Ctrl+S, private mask, reveal, discard and exclusion from comments and storage");
 
   // Details > Files: a linked file opens as a tab (Markdown, inert), Preview / Source.
   await a.click('#sheet .panel-bar [data-id="details"]');
@@ -548,6 +590,9 @@ try {
     assert.equal(await c.ev(() => document.querySelector('#sheet .fp-format[aria-pressed="true"]').dataset.id), "preview");
     await c.ev(() => document.querySelector('#sheet .ci-file [data-act="panel-attachment"]').scrollIntoView({ block: "center" }));
     await c.shot("11b-md-open-in-panel-" + lang + ".png");
+    assert.equal(await c.ev(() => !!document.querySelector('[data-act="fp-edit"],[data-act="fp-save"]')), false);
+    await c.click('[data-act="fp-save-copy"]');
+    assert.equal(await c.ev(() => window.__copy.resource), "attachment:md-post:md-id");
     await c.click('#sheet .fp-tool[data-act="fp-open-default"]');
     assert.deepEqual(await c.ev(() => window.__opened), { taskId: await c.ev(() => window.__opened?.taskId), id: "md-id" });
     await c.ev(() => document.querySelector("#sheet .fp-body").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));

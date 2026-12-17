@@ -332,3 +332,24 @@ pub(super) fn reveal(path: &Path) -> Result<()> {
     }
     Ok(())
 }
+
+// Keep the destination directory open through the same-directory rename.
+pub(super) fn hold_directory(path:&Path) -> Result<File> {
+    let mut opts=OpenOptions::new();
+    opts.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE};
+        opts.access_mode(FILE_READ_ATTRIBUTES).share_mode(FILE_SHARE_READ|FILE_SHARE_WRITE)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_BACKUP_SEMANTICS);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW);
+    }
+    let file=opts.open(path)?;
+    if verified_path(&file,path,true)?!=path {return Err(RESTRICTED.into());}
+    Ok(file)
+}

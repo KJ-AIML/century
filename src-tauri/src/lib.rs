@@ -49,6 +49,13 @@ async fn dispatch(
     op: String,
     payload: Value,
 ) -> Result<Value, String> {
+    // Native desktop only: neither the relay nor the headless host can write panel files.
+    if op == "file.save" || op == "file.saveCopy" {
+        let team = state.team.clone();
+        return tauri::async_runtime::spawn_blocking(move || {
+            store::card_tools::edit::command(&team, &op, &payload).map_err(|e| e.to_string())
+        }).await.map_err(|e| e.to_string())?;
+    }
     if op == "file.mediaUrl" || op == "file.releaseMedia" {
         let team = state.team.clone();
         let label = webview.label().to_owned();

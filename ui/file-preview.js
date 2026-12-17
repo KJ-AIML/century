@@ -11,6 +11,7 @@
 // ID bound to this card, the verified root, the relative path and the file's identity. Browsing
 // never attaches, shares or posts anything. Selection and posting live in panel-comments.js.
 import { L, chatTh } from "./chat-th.js";
+import { editorTools, editorBody, editorFoot, installEditor } from "./file-editor.js";
 import { installMedia, mediaKind } from "./file-media.js";
 import { markdown } from "./reader.js";
 import { esc, icon } from "./visuals.js";
@@ -77,7 +78,11 @@ let api = { invoke: null, paint: () => {}, state: null };
 const views = new Map();   // taskId + "\n" + path -> { status, data, format }
 const picks = new Map();   // taskId + "\n" + path -> selection ID from the picker
 const key = (taskId, path) => (taskId || "") + "\n" + path;
-const remember = (map, k, v) => { map.delete(k); map.set(k, v); while (map.size > MAX_CACHE) map.delete(map.keys().next().value); };
+const remember = (map, k, v) => { map.delete(k); map.set(k, v); while (map.size > MAX_CACHE) {
+  const oldest = [...map.keys()].find(id => id !== k && !views.get(id)?.dirty && !views.get(id)?.saving && !views.get(id)?.editing);
+  if (!oldest) break;
+  map.delete(oldest);
+} };
 
 /** What the panel shows for a file tab (also used for the tab's warning glyph, frame 08a). */
 export function fileView(s, tab) { return views.get(key(s.taskId, tab.resource)) || null; }
@@ -129,11 +134,23 @@ function ensure(s, tab) {
   if (views.has(k)) return views.get(k);
   const v = { status: "loading", data: null, format: "preview" };
   remember(views, k, v);
-  queueMicrotask(() => load(s.taskId, tab.resource));
+  const taskId = s.taskId;
+  queueMicrotask(() => load(taskId, tab.resource));
   return v;
 }
 /** Forget a file's preview so the next paint reads it again. */
-export function reloadFile(s, path) { views.delete(key(s.taskId, path)); }
+export function reloadFile(s, path) {
+  const k = key(s.taskId, path), v = views.get(k);
+  if (!v?.dirty && !v?.saving) views.delete(k);
+}
+export function closeFiles(s, tabs) {
+  const ids = tabs.filter(tab => tab.tool === "file").map(tab => key(s.taskId, tab.resource));
+  if (ids.some(id => views.get(id)?.saving)) return false;
+  if (ids.some(id => views.get(id)?.dirty) &&
+      !window.confirm(chatTh() ? "ละทิ้งการแก้ไขที่ยังไม่ได้บันทึกหรือไม่" : "Discard unsaved changes and close?")) return false;
+  for (const id of ids) { views.delete(id); picks.delete(id); }
+  return true;
+}
 
 /**
  * Open file: the local picker. Returns `{ path, title }` for the tab, or null when cancelled.
@@ -144,6 +161,8 @@ export async function browseFile(s) {
   if (!api.invoke || !taskId) return null;
   const picked = await api.invoke("file.browse", { taskId });
   if (!picked || typeof picked.path !== "string" || typeof picked.selectionId !== "string") return null;
+  const existing = views.get(key(taskId, picked.path));
+  if (existing?.dirty || existing?.saving) return { path: picked.path, title: baseName(picked.path) };
   remember(picks, key(taskId, picked.path), picked.selectionId);
   views.delete(key(taskId, picked.path));
   return { path: picked.path, title: baseName(picked.path) };
@@ -190,16 +209,20 @@ export function fileSurface(s, tab, { linked = false } = {}) {
     body = problem ? stateCard("image", L("Can't preview this image"), problem, close)
       : '<p class="pc-guide">' + (chatTh() ? 'ลากเลือกบริเวณที่ต้องการแสดงความคิดเห็น' : 'Drag to select a region to comment') + '</p><div class="fp-image"><img tabindex="0" src="' + esc(d.dataUrl) + '" alt="' + esc(baseName(path)) + '" width="' + Number(d.width) + '" height="' + Number(d.height) + '" draggable="false" decoding="async"></div>';
   } else if (typeof d.text === "string") {
+    const display = v.dirty && (!d.private || d.revealed) ? v.draft : d.text;
     const md = d.kind === "markdown", source = !md || v.format === "source";
     if (md) formats = '<div class="fp-formats" role="group" aria-label="' + esc(L("Reading format")) + '">' +
       ["preview", "source"].map((f) => '<button type="button" class="fp-format" data-act="fp-format" data-id="' + f + '" aria-pressed="' + ((f === "source") === source) + '">' + esc(L(f === "source" ? "Source" : "Preview")) + "</button>").join("") + "</div>";
-    const lines = d.text ? d.text.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n").length : 0;
+    const lines = display ? display.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n").length : 0;
     if (source) meta = '<span class="fp-meta">' + esc(lines + " " + L(lines === 1 ? "line" : "lines")) + "</span>";
-    body = source ? codeLines(d.text) : '<div class="fp-markdown">' + safeMarkdown(d.text) + "</div>";
+    body = source ? codeLines(display) : '<div class="fp-markdown">' + safeMarkdown(display) + "</div>";
     if (d.truncated) foot = '<p class="fp-truncated" role="note">' + icon("alert", 13) + esc(L("Showing the first 128 KiB of") + " " + bytes(Number(d.size))) + "</p>";
   } else {
     body = stateCard("file", L("Preview isn't supported for this file type yet"), baseName(path) + (d.size ? " · " + bytes(Number(d.size)) : ""), close);
   }
+  if (v.editing) { body = editorBody(v); formats = ""; meta = ""; }
+  formats += editorTools(v);
+  foot += editorFoot(v);
   const tools =
     tool("fp-copy", "copy", L("Copy path"), ' data-id="' + esc(path) + '"') +
     (linked && d?.state === "ok" ? tool("fp-reveal", "open", L("Show in folder"), ' data-id="' + esc(path) + '"') : "") +
@@ -217,7 +240,7 @@ export function installFilePreview({ state, invoke, paint }) {
   installMedia(invoke);
   document.addEventListener("click", (e) => {
     const el = e.target.closest?.("#sheet .work-panel [data-act^='fp-']");
-    if (!el || el.disabled) return;
+    if (!el || el.disabled || /^fp-(edit|view|discard|save|save-copy|values)$/.test(el.dataset.act)) return;
     e.preventDefault(); e.stopPropagation();
     const act = el.dataset.act, id = el.dataset.id || "";
     const p = state.rightPanel?.byCtx?.[(state.workspaceId || "") + "/" + (state.taskId || "")];
@@ -228,4 +251,15 @@ export function installFilePreview({ state, invoke, paint }) {
     else if (act === "fp-open-default") { Promise.resolve(invoke("attachment.open", { taskId: state.taskId, id })).catch(() => {}); }
     else if (act === "fp-retry") { reloadFile(state, id); paint(); }
   }, true); // capture: app.js may repaint (and detach the button) in the bubbling phase
+  installEditor({ invoke, paint, current() {
+    const p = state.rightPanel?.byCtx?.[(state.workspaceId || "") + "/" + (state.taskId || "")];
+    const tab = p?.tabs.find(t => t.key === p.active);
+    if (tab?.tool !== "file") return;
+    const taskId = state.taskId, resource = tab.resource, k = key(taskId, resource);
+    const v = views.get(k);
+    if (v) return { taskId, resource, selectionId: picks.get(k), v };
+  }});
+  globalThis.window?.addEventListener?.("beforeunload", e => {
+    if ([...views.values()].some(v => v.dirty || v.saving)) { e.preventDefault(); e.returnValue = true; }
+  });
 }

@@ -5,6 +5,7 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 mod workspace;
+pub(crate) mod edit;
 pub(super) use workspace::reveal_folder;
 use workspace::{mentions, relative_path, ProjectFiles, MISSING, REPLACED};
 
@@ -212,11 +213,12 @@ struct Selection {
 static SELECTIONS: LazyLock<Mutex<HashMap<String, Selection>>> = LazyLock::new(Mutex::default);
 
 fn select_path(project: &mut ProjectFiles, task: &str, path: &str) -> Result<Value> {
-    let row = project.row(path)?.ok_or(OUTSIDE)?;
+    let private = workspace::editing::env_name(path);
+    let row = if private { json!({"kind":"text","exists":true}) } else { project.row(path)?.ok_or(OUTSIDE)? };
     if row["exists"] != true {
         return Err("Choose an existing file inside this project's folder.".into());
     }
-    let identity = project.identity(path)?;
+    let identity = if private { project.env_identity(path)? } else { project.identity(path)? };
     let root = project.root()?.to_owned();
     let id = new_id();
     let mut map = SELECTIONS
@@ -244,7 +246,7 @@ fn select_path(project: &mut ProjectFiles, task: &str, path: &str) -> Result<Val
             expires: now + SELECTION_TTL,
         },
     );
-    Ok(json!({"selectionId":id,"path":path,"kind":row["kind"]}))
+    Ok(json!({"selectionId":id,"path":path,"kind":row["kind"],"private":private}))
 }
 
 /// Test hook for the picker: select a relative path as if the owner had picked it.
@@ -254,12 +256,19 @@ pub(super) fn select_for_test(store: &Store, task: &str, path: &str) -> Result<V
     select_path(&mut project, task, &relative_path(path)?)
 }
 
-/// Test hook: age every selection past its lifetime.
 #[cfg(test)]
-pub(super) fn expire_selections_for_test() {
+pub(super) fn pick_editor_for_test(store: &Store, task: &str, path: &Path) -> Result<Value> {
+    let mut project = ProjectFiles::new(task_root(store,task)?)?;
+    let relative = project.editor_path(path)?;
+    select_path(&mut project,task,&relative)
+}
+
+/// Expire only this selection so independent picker tests can run in parallel.
+#[cfg(test)]
+pub(super) fn expire_selection_for_test(id: &str) {
     if let Ok(mut map) = SELECTIONS.lock() {
         let past = Instant::now();
-        for s in map.values_mut() {
+        if let Some(s) = map.get_mut(id) {
             s.expires = past;
         }
     }
@@ -305,6 +314,9 @@ fn view(store: &Store, task: &str, p: &Value) -> Result<Value> {
         }
         (path, None)
     };
+    if let Some(identity) = expect.as_deref().filter(|_| workspace::editing::env_name(&path)) {
+        return project.env_view(&path, identity, p["showValues"] == true);
+    }
     let Some(row) = project.row(&path)? else {
         return Ok(json!({"state":"error","path":path,"reason":OUTSIDE}));
     };
@@ -338,7 +350,7 @@ fn browse(store: &Store, task: &str) -> Result<Value> {
     else {
         return Ok(Value::Null);
     };
-    let path = project.picked_path(Path::new(&picked))?;
+    let path = project.editor_path(Path::new(&picked))?;
     select_path(&mut project, task, &path)
 }
 

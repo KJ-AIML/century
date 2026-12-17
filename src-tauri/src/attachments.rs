@@ -220,7 +220,7 @@ pub(crate) fn unstage(team: &Team, p: &Value) -> Result<Value, String> {
 }
 
 /// The cached file of one attachment (downloaded from the room when missing).
-fn ensure_cached(team: &Team, task: &str, id: &str) -> Result<(Value, PathBuf), String> {
+pub(crate) fn ensure_cached(team: &Team, task: &str, id: &str) -> Result<(Value, PathBuf), String> {
     if !valid_id(id) {
         return Err("Invalid attachment ID.".into());
     }
@@ -443,7 +443,7 @@ pub(crate) fn located(team: &Team, p: &Value) -> Result<Value, String> {
 
 // Match the exact canonical path issued by file.located, then apply the same
 // exclusions and open-handle checks as file.view to its project-relative name.
-fn located_target(team: &Team, p: &Value) -> Result<(PathBuf, PathBuf), String> {
+pub(crate) fn located_target(team: &Team, p: &Value) -> Result<(PathBuf, PathBuf), String> {
     let row = located_post(team, p)?;
     let root = PathBuf::from(row["root"].as_str().ok_or("Missing project.")?);
     let wanted = p["path"].as_str().ok_or("Missing path.")?;
@@ -712,6 +712,15 @@ mod tests {
         assert_eq!(preview(&notes)["text"], "x");
         assert!(preview(&story)["text"].is_null());
         assert!(preview_located(&team, &json!({"taskId": task, "messageId": post["id"], "path": dir.path().join("outside.pdf")})).is_err());
+        let resource = format!("located:{}:{notes}", post["id"].as_str().unwrap());
+        let save = json!({"taskId":task,"resource":resource,"baseHash":shown["baseHash"],"text":"new"});
+        let command = crate::store::card_tools::edit::command;
+        command(&team,"file.save",&save).unwrap();
+        assert_eq!(preview(&notes)["text"], "new");
+        assert!(command(&team,"file.save",&save).unwrap_err().to_string().contains("changed on disk"));
+        let mut forged = save.clone();
+        forged["resource"] = json!("attachment:m:a");
+        assert!(command(&team,"file.save",&forged).is_err());
         // A person's post gets no file links (only agents' posts are read).
         let mine = store.apply("message.post", json!({"taskId": task, "kind": "note", "body": body})).unwrap();
         assert_eq!(located(&team, &json!({"taskId": task, "messageId": mine["id"]})).unwrap(), json!([]));
