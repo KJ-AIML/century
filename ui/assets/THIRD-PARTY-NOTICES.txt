@@ -79,3 +79,7 @@ and local transcript reader conventions from Agent HUD under the Apache License,
 PDF.js 6.5.438 (Apache-2.0), https://github.com/mozilla/pdf.js
 The offline reader uses the legacy browser and worker modules distributed by
 pdfjs-dist. The license is included in ui/assets/pdfjs/LICENSE.
+SHA-256 of npm pack pdfjs-dist@6.5.438 and its original LF browser modules
+7461aefcd27c4ef0dd76f9ca5760f09466eb6b3f934432670c12132e7b3d6faa  pdfjs-dist-6.5.438.tgz
+522ad2c83bc8a0010e7f0cc60d0892b77c8d2bf2c9702dc12288311d94270f42  ui/assets/pdfjs/legacy/build/pdf.min.mjs
+b4c8353ded0d88d2e2009574a29eb4e0c3ff7e942ecdf51ef5f71566a9667f31  ui/assets/pdfjs/legacy/build/pdf.worker.min.mjs
