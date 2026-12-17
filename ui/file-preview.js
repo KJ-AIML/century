@@ -259,6 +259,19 @@ export function installFilePreview({ state, invoke, paint }) {
     const v = views.get(k);
     if (v) return { taskId, resource, selectionId: picks.get(k), v };
   }});
+  const current = globalThis.window?.__TAURI__?.window?.getCurrentWindow?.();
+  if (current?.label === "main" && current.onCloseRequested) {
+    current.onCloseRequested(event => {
+      const open = [...views.values()];
+      if (open.some(v => v.saving)) {
+        event.preventDefault();
+        window.alert(chatTh() ? "กำลังบันทึก…" : "Saving…");
+      } else if (open.some(v => v.dirty) &&
+          !window.confirm(chatTh() ? "ละทิ้งการแก้ไขที่ยังไม่ได้บันทึกและออกจาก Century หรือไม่" : "Discard unsaved changes and quit Century?")) {
+        event.preventDefault();
+      }
+    }).catch(() => window.alert(chatTh() ? "ไม่สามารถตรวจสอบการปิดหน้าต่างได้" : "Could not enable the unsaved changes prompt."));
+  }
   globalThis.window?.addEventListener?.("beforeunload", e => {
     if ([...views.values()].some(v => v.dirty || v.saving)) { e.preventDefault(); e.returnValue = true; }
   });

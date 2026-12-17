@@ -281,6 +281,9 @@ const FILES = [
 const backend = `(() => { queueMicrotask(() => {
   const core = window.__TAURI__.core, real = core.invoke;
   window.__ops = []; window.__posts = [];
+  const windowApi = window.__TAURI__.window || (window.__TAURI__.window = {});
+  const originalWindow = windowApi.getCurrentWindow?.() || {};
+  windowApi.getCurrentWindow = () => Object.assign(originalWindow, {label:"main", onCloseRequested: async fn => { window.__closeEditor = fn; }});
   const MD = ${JSON.stringify(B0_MD)};
   const FILES = ${JSON.stringify(FILES)}, NOTES = ${JSON.stringify(NOTES)}, PNG = ${JSON.stringify(PNG)}, CODE = ${JSON.stringify(viewsJs)};
   const view = (p) => {
@@ -395,6 +398,12 @@ try {
     window.__conflict = true;
   });
   assert.ok(await a.ev(() => !!document.querySelector(".panel-tab.fp-dirty")));
+  assert.equal(await a.ev(() => {
+    let stopped = false;
+    window.__closeEditor({preventDefault(){stopped=true;}});
+    document.querySelector(".fp-editor textarea").dispatchEvent(new KeyboardEvent("keydown", {key:"s",ctrlKey:true,isComposing:true,bubbles:true}));
+    return stopped && !window.__saved;
+  }), true, "native close cancelled and IME Ctrl+S ignored");
   await a.click('[data-act="panel-close"]');
   assert.equal(await a.ev(() => document.querySelector(".fp-editor textarea").value), "const edited = true;");
   await a.click('[data-act="fp-save"]');

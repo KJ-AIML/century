@@ -750,8 +750,14 @@ fn card_tools_panel_junction_and_symlink_escapes_are_refused() {
     let id = crate::store::card_tools::select_for_test(&store, &task, "docs/notes.md").unwrap()
         ["selectionId"]
         .clone();
+    let before = store.apply("file.view", json!({"taskId":task,"selectionId":id})).unwrap();
+    let original = fs::read(outside.join("notes.md")).unwrap();
     fs::rename(root.join("docs"), root.join("docs-old")).unwrap();
     assert!(junction(&root.join("docs"), &outside));
+    let payload = json!({"selectionId":id,"baseHash":before["baseHash"],"text":"unexpected"});
+    assert!(crate::store::card_tools::edit::save(&store,&task,"docs/notes.md",&payload).is_err());
+    assert_eq!(fs::read(outside.join("notes.md")).unwrap(),original);
+    assert_eq!(fs::read_dir(&outside).unwrap().count(),1);
     let out = store.apply("file.view", json!({"taskId":task,"selectionId":id}));
     assert!(
         out.as_ref()
@@ -794,8 +800,14 @@ fn card_tools_panel_symlink_escapes_are_refused() {
     let id = crate::store::card_tools::select_for_test(&store, &task, "docs/notes.md").unwrap()
         ["selectionId"]
         .clone();
+    let before = store.apply("file.view", json!({"taskId":task,"selectionId":id})).unwrap();
+    let original = fs::read(outside.join("notes.md")).unwrap();
     fs::rename(root.join("docs"), root.join("docs-old")).unwrap();
     std::os::unix::fs::symlink(&outside, root.join("docs")).unwrap();
+    let payload = json!({"selectionId":id,"baseHash":before["baseHash"],"text":"unexpected"});
+    assert!(crate::store::card_tools::edit::save(&store,&task,"docs/notes.md",&payload).is_err());
+    assert_eq!(fs::read(outside.join("notes.md")).unwrap(),original);
+    assert_eq!(fs::read_dir(&outside).unwrap().count(),1);
     let out = store.apply("file.view", json!({"taskId":task,"selectionId":id}));
     assert!(
         out.as_ref()

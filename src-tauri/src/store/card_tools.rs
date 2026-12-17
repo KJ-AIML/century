@@ -223,7 +223,7 @@ fn select_path(project: &mut ProjectFiles, task: &str, path: &str) -> Result<Val
     let id = new_id();
     let mut map = SELECTIONS
         .lock()
-        .map_err(|_| "The file selection is unavailable.")?;
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let now = Instant::now();
     map.retain(|_, s| s.expires > now);
     while map.len() >= SELECTION_CAP {
@@ -288,7 +288,7 @@ fn view(store: &Store, task: &str, p: &Value) -> Result<Value> {
         let now = Instant::now();
         let picked = SELECTIONS
             .lock()
-            .map_err(|_| "The file selection is unavailable.")?
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(id)
             .filter(|s| s.expires > now)
             .cloned();

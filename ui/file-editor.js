@@ -33,7 +33,7 @@ export function editorFoot(v) {
   const disabled = v.saving ? " disabled" : "";
   const copy = d.attachmentId;
   if (!copy && !v.editing && !v.dirty && !v.notice) return "";
-  const status = v.notice || (copy ? t("Read only", "อ่านอย่างเดียว") : v.dirty ? t("Unsaved changes", "ยังไม่ได้บันทึก") : t("No changes", "ไม่มีการเปลี่ยนแปลง"));
+  const status = v.saving ? t("Saving…", "กำลังบันทึก…") : v.notice || (copy ? t("Read only", "อ่านอย่างเดียว") : v.dirty ? t("Unsaved changes", "ยังไม่ได้บันทึก") : t("No changes", "ไม่มีการเปลี่ยนแปลง"));
   return '<div class="fp-save-bar"><span role="status">' + esc(status) + "</span>" +
     (copy ? button("save-copy", t("Save a copy to the project…", "บันทึกสำเนาในโปรเจกต์…"), disabled, "button compact") :
       button("discard", t("Discard", "ละทิ้ง"), disabled, "button compact") +
@@ -126,7 +126,7 @@ export function installEditor({ current, invoke, paint }) {
     if (e.target.matches?.(".fp-editor textarea")) e.target.previousElementSibling.scrollTop = e.target.scrollTop;
   }, true);
   document.addEventListener("keydown", e => {
-    if ((e.ctrlKey || e.metaKey) && e.key?.toLowerCase() === "s" && e.target.matches?.(".fp-editor textarea")) {
+    if (!e.isComposing && (e.ctrlKey || e.metaKey) && e.key?.toLowerCase() === "s" && e.target.matches?.(".fp-editor textarea")) {
       e.preventDefault(); e.stopPropagation();
       void action("save");
     }

@@ -1,5 +1,7 @@
 //! Local editor only. The ordinary path parser still rejects dotfiles.
 use super::*;
+mod replace;
+pub(crate) use replace::recover;
 use sha2::{Digest, Sha256};
 use std::io::Write;
 
@@ -22,7 +24,7 @@ pub(in crate::store::card_tools) fn env_name(path: &str) -> bool {
         })
 }
 
-fn read_text(file: File) -> Result<Vec<u8>> {
+fn read_text(file: impl Read) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     file.take(TEXT_LIMIT as u64 + 1).read_to_end(&mut bytes)?;
     if bytes.len() > TEXT_LIMIT || bytes.contains(&0) || std::str::from_utf8(&bytes).is_err() {
@@ -161,7 +163,7 @@ impl ProjectFiles {
         let display = if show { text.to_owned() } else { mask(text) };
         Ok(
             json!({"state":"ok","private":true,"revealed":show,"kind":"text","path":path,
-            "text":display,"size":bytes.len(),"baseHash":digest(&bytes)}),
+            "text":display,"baseHash":digest(&bytes)}),
         )
     }
 
@@ -188,25 +190,26 @@ impl ProjectFiles {
         if digest(&old) != hash {
             return Err(changed.into());
         }
+        if private {
+            let original = std::str::from_utf8(&old)?.trim_start_matches('\u{feff}');
+            if text == mask(original)
+                || text.matches("••••••").count() > original.matches("••••••").count()
+            {
+                return Err("Masked values cannot be saved. Show values before editing.".into());
+            }
+        }
         let bytes = encoded(&old, text)?;
         let parent = target.parent().ok_or(RESTRICTED)?;
-        let _guard = handle::hold_directory(parent)?;
-        let mut tmp = tempfile::Builder::new()
-            .prefix(".century-save-")
-            .tempfile_in(parent)?;
-        tmp.write_all(&bytes)?;
-        tmp.as_file().set_permissions(perms)?;
-        tmp.as_file().sync_all()?;
-        let next_id = handle::identity(tmp.as_file())?;
-        // Check both identity and bytes again after flushing, before replacing the name.
-        let (current, actual) = self.editor_open(path, private)?;
-        if actual != target
-            || handle::identity(&current)? != identity
-            || digest(&read_text(current)?) != hash
-        {
+        let directory = handle::hold_directory(parent)?;
+        let mut locked = replace::lock(&target, &identity)?;
+        let mut tmp = replace::Stage::new(&directory, parent, &locked)?;
+        tmp.write(&bytes, perms)?;
+        let next_id = tmp.identity();
+        // The same checked handle stays open until the platform replacement completes.
+        if digest(&read_text(&mut locked)?) != hash {
             return Err(changed.into());
         }
-        tmp.persist(&target).map_err(|e| e.error)?;
+        tmp.commit(&target, &locked, &identity)?;
         Ok((next_id, digest(&bytes)))
     }
 
@@ -231,7 +234,14 @@ impl ProjectFiles {
         let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
         std::io::copy(&mut source, &mut tmp)?;
         tmp.as_file().sync_all()?;
-        tmp.persist_noclobber(target).map_err(|e| e.error)?;
+        if let Err(error) = tmp.persist_noclobber(target) {
+            if error.error.kind() == ErrorKind::AlreadyExists {
+                return Err(
+                    "A file with this name already exists. Choose a new name for the copy.".into(),
+                );
+            }
+            return Err(error.error.into());
+        }
         Ok(rel)
     }
 }
@@ -310,7 +320,11 @@ mod tests {
             .starts_with("KEY=••••••\nVAR=••••••"));
         assert!(!masked.to_string().contains("hidden"));
         assert!(project.env_view(&path, "wrong", true).is_err());
+        assert!(masked.get("size").is_none());
         let base = masked["baseHash"].as_str().unwrap();
+        for text in [masked["text"].as_str().unwrap(), "KEY=••••••\nOTHER=value"] {
+            assert!(project.replace_text(&path, Some(&id), base, text).is_err());
+        }
         assert!(project
             .replace_text(&path, None, base, "KEY=change")
             .is_err());

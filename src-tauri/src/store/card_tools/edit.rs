@@ -3,6 +3,10 @@ use super::*;
 use crate::{attachments, team::Team};
 use std::fs::File;
 
+pub(crate) fn recover(db: &Path) {
+    workspace::editing::recover(db);
+}
+
 static SAVING: Mutex<()> = Mutex::new(());
 
 pub(crate) fn command(team: &Team, op: &str, p: &Value) -> Result<Value> {
@@ -11,7 +15,9 @@ pub(crate) fn command(team: &Team, op: &str, p: &Value) -> Result<Value> {
     if op == "file.saveCopy" {
         return copy_dialog(team, task, resource);
     }
-    let _lock = SAVING.lock().map_err(|_| "Another save failed.")?;
+    let _lock = SAVING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(located) = resource.strip_prefix("located:") {
         let (message, wanted) = located.split_once(':').ok_or(OUTSIDE)?;
         let (root, target) = attachments::located_target(
@@ -29,7 +35,12 @@ pub(crate) fn command(team: &Team, op: &str, p: &Value) -> Result<Value> {
     save(team.store(), task, resource, p)
 }
 
-pub(in crate::store) fn save(store: &Store, task: &str, resource: &str, p: &Value) -> Result<Value> {
+pub(in crate::store) fn save(
+    store: &Store,
+    task: &str,
+    resource: &str,
+    p: &Value,
+) -> Result<Value> {
     if resource.starts_with("attachment:") {
         return Err("Attachments are read-only.".into());
     }
@@ -62,27 +73,35 @@ fn write(
         return Err("This file changed on disk. Your edits were not saved. Reopen it to review the changes.".into());
     }
     let text = p["text"].as_str().ok_or("Missing text.")?;
-    let mut selections = SELECTIONS
-        .lock()
-        .map_err(|_| "File selection unavailable.")?;
-    let selected = if let Some(id) = id {
+    let selections = || {
+        SELECTIONS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    let expected = if let Some(id) = id {
         let root = files.root()?;
         Some(
-            selections
-                .get_mut(id)
+            selections()
+                .get(id)
                 .filter(|s| {
                     s.task == task && s.root == root && s.path == path && s.expires > Instant::now()
                 })
-                .ok_or(OUTSIDE)?,
+                .ok_or(OUTSIDE)?
+                .identity
+                .clone(),
         )
     } else {
         None
     };
-    let expected = selected.as_ref().map(|s| s.identity.as_str());
-    let (identity, hash) = files.replace_text(path, expected, base, text)?;
-    if let Some(sel) = selected {
-        sel.identity = identity;
-        sel.expires = Instant::now() + SELECTION_TTL;
+    let (identity, hash) = files.replace_text(path, expected.as_deref(), base, text)?;
+    if let Some(id) = id {
+        if let Some(sel) = selections()
+            .get_mut(id)
+            .filter(|s| Some(&s.identity) == expected.as_ref())
+        {
+            sel.identity = identity;
+            sel.expires = Instant::now() + SELECTION_TTL;
+        }
     }
     Ok(json!({"baseHash":hash}))
 }

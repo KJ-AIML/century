@@ -50,7 +50,11 @@ async fn dispatch(
     payload: Value,
 ) -> Result<Value, String> {
     // Native desktop only: neither the relay nor the headless host can write panel files.
-    if op == "file.save" || op == "file.saveCopy" {
+    if matches!(op.as_str(), "file.save" | "file.saveCopy") {
+        let url = webview.url().map_err(|_| "Untrusted editor window.")?;
+        if !local_page::trusted(webview.label(), &url) {
+            return Err("Only the main Century window can save project files.".into());
+        }
         let team = state.team.clone();
         return tauri::async_runtime::spawn_blocking(move || {
             store::card_tools::edit::command(&team, &op, &payload).map_err(|e| e.to_string())
@@ -345,6 +349,7 @@ pub fn run() {
             lock.try_lock().map_err(|_| {
                 std::io::Error::other("A Century window already has this board open.")
             })?;
+            store::card_tools::edit::recover(&db);
             let store = store::Store::open(&db).map_err(std::io::Error::other)?;
             store
                 .apply("startup.reconcile", serde_json::json!({}))
