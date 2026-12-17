@@ -138,11 +138,11 @@ const fakeRead = async (f) => `data:${f.type || "application/octet-stream"};base
   assert.match(md, /<small>Markdown · 900 B<\/small>/, "the card says Markdown (11a)");
   assert.match(md, /<details class="ci-preview" data-md="1" [^>]*><summary>.*<div class="ci-preview-body is-md"/s, "Markdown previews in a block, not a <pre>");
   assert.match(attachmentsHtml({ id: "m9", attachments: [{ id: "k", kind: "file", name: "GUIDE.MARKDOWN", size: 9 }] }, "t1"), /data-act="panel-attachment"/);
-  for (const name of ["notes.txt", "data.json", "code.rs", "index.js", "test.png"]) {
+  for (const name of ["r.pdf", "demo.webm", "film.MOV", "clip.mp4", "notes.txt", "data.json", "code.rs", "index.js", "test.png"]) {
     const card = attachmentsHtml({ id: "m9", attachments: [{ id: "x", kind: "file", name, size: 9 }] }, "t1");
     assert.match(card, /data-act="panel-attachment"/, name);
   }
-  for (const name of ["r.pdf", "notes.md.zip"]) {
+  for (const name of ["r.docx", "notes.md.zip"]) {
     const card = attachmentsHtml({ id: "m9", attachments: [{ id: "x", kind: "file", name, size: 9 }] }, "t1");
     assert.ok(!card.includes("panel-attachment") && !card.includes("data-md"), name + " keeps the default-app Open");
     assert.equal((card.match(/data-act="ci-file-open"/g) || []).length, 1, name);

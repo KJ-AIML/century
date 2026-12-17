@@ -4,13 +4,14 @@
 //     against a tag + attribute allowlist; anything else falls back to escaped text.
 //   - Code and other text as escaped text with line numbers, up to 128 KiB (truncation shown).
 //   - Images: PNG, JPEG, WebP and GIF only, up to 4 MiB and 24 megapixels, contain sizing.
-//   - PDF and other files: "Preview isn't supported for this file type yet" (no PDF reader).
+//   - Media cards use scoped handles via file-media.js.
 // Every read goes through `file.view` (src-tauri/src/store/card_tools.rs), which checks the path
 // against the project root on the opened handle. Files linked on the card are read by path. Other
 // project files come from the local picker (`file.browse`), which returns a short-lived selection
 // ID bound to this card, the verified root, the relative path and the file's identity. Browsing
 // never attaches, shares or posts anything. Selection and posting live in panel-comments.js.
 import { L, chatTh } from "./chat-th.js";
+import { installMedia, mediaKind } from "./file-media.js";
 import { markdown } from "./reader.js";
 import { esc, icon } from "./visuals.js";
 import * as sk from "./skeleton.js";
@@ -98,7 +99,8 @@ async function load(taskId, path) {
       const split = path.indexOf(":", 8);
       if (split <= 8) throw Error(L("Message unavailable"));
       const messageId = path.slice(8, split), file = path.slice(split + 1);
-      data = normalize(await api.invoke("file.viewLocated", { taskId, messageId, path: file }));
+      const kind = mediaKind(file);
+      data = kind ? { state: "ok", kind, path: file } : normalize(await api.invoke("file.viewLocated", { taskId, messageId, path: file }));
     } else if (path.startsWith("attachment:")) {
       const [, messageId, id] = path.split(":");
       const thread = api.state.threadFor === taskId ? api.state.thread : [];
@@ -106,8 +108,9 @@ async function load(taskId, path) {
         thread.find(m => !m.deleted && m.quotePreview?.taskId === taskId && m.quotePreview.id === messageId && !m.quotePreview.deleted)?.quotePreview;
       const att = post?.attachments?.find(f => f.id === id);
       if (!att) throw Error(L("Message unavailable"));
-      const r = await api.invoke("attachment.get", { taskId, id, dataUrl: true, sourceText: true });
-      data = { state: "ok", kind: att.kind === "image" ? "image" : /\.(md|mdx|markdown)$/i.test(String(att.name || "")) ? "markdown" : "text", dataUrl: r.dataUrl,
+      const media = mediaKind(att.name);
+      const r = media ? {} : await api.invoke("attachment.get", { taskId, id, dataUrl: true, sourceText: true });
+      data = { state: "ok", kind: media || (att.kind === "image" ? "image" : /\.(md|mdx|markdown)$/i.test(String(att.name || "")) ? "markdown" : "text"), dataUrl: r.dataUrl,
         text: r.text, contentHash:r.contentHash, size: att.size, width: r.w || att.w, height: r.h || att.h, path: att.name, messageId, attachmentId: id,
         from: [post.author, stamp(post.createdAt)].filter(Boolean).join(" · ") };
     } else data = normalize(await api.invoke("file.view", selectionId ? { taskId, selectionId } : { taskId, path }));
@@ -179,6 +182,8 @@ export function fileSurface(s, tab, { linked = false } = {}) {
   } else if (d.state !== "ok") {
     body = stateCard("alert", L("Can't preview this file"), d.reason || L("Preview unavailable for this file."),
       '<button type="button" class="button compact" data-act="fp-retry" data-id="' + esc(tab.resource) + '">' + icon("refresh", 14) + esc(L("Try again")) + "</button>" + close);
+  } else if (d.kind === "pdf" || d.kind === "video") {
+    body = '<century-media data-task="' + esc(s.taskId) + '" data-resource="' + esc(tab.resource) + '"></century-media>';
   } else if (d.kind === "image") {
     const problem = imageCheck(d);
     meta = problem ? "" : '<span class="fp-meta">' + esc(d.width + " × " + d.height) + "</span>";
@@ -209,6 +214,7 @@ export function fileSurface(s, tab, { linked = false } = {}) {
 /** Format toggle, copy path, show in folder and retry. Opening and closing tabs is right-panel.js. */
 export function installFilePreview({ state, invoke, paint }) {
   api = { state, invoke, paint };
+  installMedia(invoke);
   document.addEventListener("click", (e) => {
     const el = e.target.closest?.("#sheet .work-panel [data-act^='fp-']");
     if (!el || el.disabled) return;

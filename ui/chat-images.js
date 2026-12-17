@@ -11,6 +11,7 @@
 // views.js renders an empty tray and plain image cells, and a MutationObserver fills them after
 // every paint (thumbnails and loaded images are data URLs, too big to diff in the painted HTML).
 // The pure helpers are exported for tests/chat-images.mjs.
+import { mediaKind } from "./file-media.js";
 import { esc, icon } from "./visuals.js";
 import * as sk from "./skeleton.js";
 import { chatTh } from "./chat-th.js";
@@ -33,7 +34,7 @@ const TYPES = [
 ];
 const extOf = (name) => { const m = /\.([a-z0-9]{1,8})$/i.exec(String(name || "")); return m ? m[1].toLowerCase() : ""; };
 export const sourceFile = name => /^(mdx|htm|html|rs|js|mjs|cjs|ts|mts|cts|tsx|jsx|css|scss|less|vue|svelte|py|go|c|cc|cpp|h|hpp|cs|java|kt|swift|rb|php|sh|ps1|sql|jsonl|jsonc|yaml|yml|toml|xml|svg|ini|lock|diff|patch)$/i.test(extOf(name));
-export const panelFile = name => sourceFile(name) || /^(md|markdown|txt|csv|tsv|json|log|png|jpe?g|gif|webp)$/i.test(extOf(name));
+export const panelFile = name => Boolean(mediaKind(name)) || sourceFile(name) || /^(md|markdown|txt|csv|tsv|json|log|png|jpe?g|gif|webp)$/i.test(extOf(name));
 
 /** .md / .markdown files open in Century's file tab and preview as rendered Markdown. */
 export const isMarkdown = (name) => /^(md|markdown)$/.test(extOf(name));

@@ -20,7 +20,7 @@
       "backgroundColor": "#15171a"
     }],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: asset:; font-src 'self'; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-src 'none'",
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: asset:; font-src 'self'; connect-src ipc: http://ipc.localhost centurymedia: http://centurymedia.localhost; media-src centurymedia: http://centurymedia.localhost; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'none'",
       "capabilities": ["desktop"]
     }
   },

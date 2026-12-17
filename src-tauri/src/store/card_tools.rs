@@ -12,6 +12,19 @@ pub(crate) fn source_name(name: &str) -> bool {
     matches!(workspace::kind(name), "markdown" | "text" | "html")
 }
 
+pub(crate) fn media_file(root: PathBuf, path: &Path, cached: bool) -> Result<std::fs::File> {
+    if cached {
+        return workspace::cached_file(&root, path.strip_prefix(&root)?);
+    }
+    let mut files = ProjectFiles::new(Some(root))?;
+    let relative = files.picked_path(path)?;
+    let (file, actual) = files.opened(&relative)?;
+    if actual != path {
+        return Err(REPLACED.into());
+    }
+    Ok(file)
+}
+
 pub(crate) fn located_preview(root: PathBuf, path: &Path) -> Result<Value> {
     let mut files = ProjectFiles::new(Some(root))?;
     let relative = files.picked_path(path)?;

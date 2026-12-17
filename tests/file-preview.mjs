@@ -160,7 +160,7 @@ const inert = (html, what) => {
   assert.match(gone, /data-act="panel-open" data-id="file">.*Search files/);
   assert.match(gone, /data-act="panel-close" data-id="file:old-notes.md">Close tab/);
   assert.equal(FP.fileAlert(s, { resource: "old-notes.md" }), true, "the tab shows a warning glyph");
-  assert.match(await surface("report.pdf"), /Preview isn&#39;t supported for this file type yet/, "PDF: not supported yet");
+  assert.match(await surface("report.pdf"), /Preview isn&#39;t supported for this file type yet/, "ordinary picker previews do not grant media access");
   assert.match(await surface("broken.txt"), /Can&#39;t preview this file.*UTF-8/s);
   assert.match(await surface("unlinked.md"), /Open this file again/, "no selection after a restart");
   assert.match(await surface("odd.md"), /Preview unavailable for this file\./, "a malformed reply is an error state");
@@ -201,6 +201,10 @@ const inert = (html, what) => {
   };
   assert.match(await surface("located:m1:D:/folder/doc.md", "doc.md"), /<h1>From a post<\/h1>/);
   assert.deepEqual(ops.pop(), ["file.viewLocated", { taskId: "t1", messageId: "m1", path: "D:/folder/doc.md" }]);
+  s.thread[0].attachments.push({id: "a3", name: "movie.mp4", kind: "file"});
+  assert.match(await surface("attachment:m1:a3", "movie.mp4"), /<century-media data-task="t1" data-resource="attachment:m1:a3"/);
+  assert.match(await surface("located:m1:D:/folder/book.pdf", "book.pdf"), /data-kind="pdf"/);
+  assert.deepEqual(ops, [], "media bytes never go through the text or base64 loaders");
   const md = await surface("attachment:m1:a1", "b0-browser-isolation.md");
   assert.match(md, /class="file-view" data-kind="markdown"/, "a .md attachment is Markdown, not code");
   assert.match(md, /data-act="fp-format" data-id="preview" aria-pressed="true"/, "it opens on Preview");

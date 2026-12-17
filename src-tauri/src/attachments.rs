@@ -453,6 +453,37 @@ fn located_target(team: &Team, p: &Value) -> Result<(PathBuf, PathBuf), String> 
     Ok((root, path))
 }
 
+pub(crate) fn media_source(team: &Team, p: &Value) -> Result<(std::fs::File, &'static str), String> {
+    let task = p["taskId"].as_str().ok_or("Missing task.")?;
+    let mut parts = p["resource"].as_str().unwrap_or("").splitn(3, ':');
+    let kind = parts.next().unwrap_or("");
+    let message = parts.next().ok_or("Missing message.")?;
+    let value = parts.next().ok_or("Missing file.")?;
+    let (root, path, name) = match kind {
+        "located" => {
+            let (root, path) = located_target(team, &json!({"taskId": task, "messageId": message, "path": value}))?;
+            (root, path, value.to_owned())
+        }
+        "attachment" => {
+            let row = team.store().team("attachment-row", &json!({"taskId":task,"messageId":message,"id":value}))?;
+            let name = row["name"].as_str().unwrap_or("").to_owned();
+            let (_, path) = ensure_cached(team, task, value)?;
+            let root = team.db_path().parent().ok_or("Missing cache.")?.to_owned();
+            (root, path, name)
+        }
+        _ => return Err("Unsupported media resource.".into()),
+    };
+    let mime = match Path::new(&name).extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
+        "pdf" => "application/pdf",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        "mov" => "video/quicktime",
+        _ => return Err("Unsupported media type.".into()),
+    };
+    let file = crate::store::card_tools::media_file(root, &path, kind == "attachment").map_err(|e| e.to_string())?;
+    Ok((file, mime))
+}
+
 pub(crate) fn view_located(team: &Team, p: &Value) -> Result<Value, String> {
     let (root, path) = located_target(team, p)?;
     crate::store::card_tools::located_preview(root, &path).map_err(|e| e.to_string())
@@ -666,6 +697,10 @@ mod tests {
             assert!(view_located(&team, &forged).is_err());
         }
         let story = rows[0]["path"].as_str().unwrap().to_owned();
+        let media = |file: &str| media_source(&team, &json!({"taskId":task, "resource":format!("located:{}:{file}",post["id"].as_str().unwrap())}));
+        assert_eq!(media(&story).unwrap().1, "application/pdf");
+        assert!(media(rows[1]["path"].as_str().unwrap()).is_err());
+        assert!(media("../outside.pdf").is_err());
         assert_eq!(open_located(&team, &json!({"taskId": task, "messageId": post["id"], "path": story}), false).unwrap()["opened"], false);
         // Only a path the post names; never a program, never outside the project.
         for path in [shared.join("run.command"), dir.path().join("outside.pdf")] {
@@ -680,6 +715,25 @@ mod tests {
         // A person's post gets no file links (only agents' posts are read).
         let mine = store.apply("message.post", json!({"taskId": task, "kind": "note", "body": body})).unwrap();
         assert_eq!(located(&team, &json!({"taskId": task, "messageId": mine["id"]})).unwrap(), json!([]));
+    }
+
+    #[test]
+    fn media_attachment_must_belong_to_the_post() {
+        let dir = tempfile::tempdir().unwrap();
+        let (team, task) = local_card(dir.path());
+        let path = dir.path().join("demo.webm");
+        std::fs::write(&path, b"webm fixture").unwrap();
+        let added = add(&team, &json!({"taskId":task,"path":path})).unwrap();
+        let id = added["id"].as_str().unwrap();
+        let post = team.store().apply("message.post", json!({"taskId":task,"kind":"note","body":"","attachments":[id]})).unwrap();
+        let resource = format!("attachment:{}:{id}",post["id"].as_str().unwrap());
+        let p = json!({"taskId":task,"resource":resource});
+        assert_eq!(media_source(&team,&p).unwrap().1,"video/webm");
+        assert!(media_source(&team,&json!({"taskId":task,"resource":format!("attachment:other:{id}")})).is_err());
+        let data = crate::media::command(&team,"main","file.mediaUrl",&p).unwrap();
+        crate::media::command(&team,"main","file.releaseMedia",&data).unwrap();
+        let req = tauri::http::Request::builder().uri(format!("/{}",data["token"].as_str().unwrap())).body(vec![]).unwrap();
+        assert_eq!(crate::media::serve("main",req).status(),404);
     }
 
     #[test]
