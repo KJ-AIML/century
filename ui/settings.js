@@ -3,6 +3,7 @@ import { readingSize, readingSizeOptions } from "./reader.js";
 import { notificationsPanel } from "./notify-prefs.js";
 import { libraryPanel } from "./agent-library.js";
 import { profilePanel } from "./relay-profiles.js";
+import { updatesGroup } from "./updates.js";
 
 export const SETTINGS_KEY = "century-settings-v1";
 const APPEARANCE_KEY = "century-appearance-v2";
@@ -294,7 +295,7 @@ export function settingsPage(state) {
     body = `<div class="ap-card set-about">
       <span class="set-about-mark" aria-hidden="true"><svg width="32" height="18" viewBox="0 0 16 9" shape-rendering="crispEdges"><path class="mk-coral" d="M1 2h4v4h-4z"/><path class="mk-saffron" d="M6 1h4v5h-4z"/><path class="mk-jade" d="M11 2h4v4h-4z"/><path class="mk-table" d="M0 6h16v2h-16z"/></svg></span>
       <span class="set-about-text"><b>Century</b><code>${esc(version ? "Version " + version : t("Version unavailable", "ไม่ทราบเวอร์ชัน"))}</code></span>
-    </div>`;
+    </div>` + updatesGroup(state, t, group, row);
   }
 
   const navItems = SETTINGS_PAGES.map((p) => {

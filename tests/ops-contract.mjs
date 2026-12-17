@@ -54,6 +54,10 @@ assert.deepEqual(
 );
 assert.ok(rust.size > 40, `expected the backend op table, found ${rust.size} ops`);
 assert.ok(ui.size > 40, `expected the UI ops, found ${ui.size} ops`);
+for (const op of ["desktop.updateStatus", "desktop.checkForUpdate", "desktop.installUpdate"]) {
+  assert.ok(rust.has(op), `Missing native updater operation: ${op}`);
+  assert.ok(ui.has(op), `Missing updater UI call: ${op}`);
+}
 
 const missing = [...ui].filter(([op]) => !rust.has(op));
 assert.deepEqual(
