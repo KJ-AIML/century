@@ -43,6 +43,14 @@ test('an empty key requires exactly four installers and produces no update manif
   }
 });
 
+test('a later release cannot silently publish without an updater key', () => {
+  const version = '0.1.1';
+  const cargo = `version = "${version}"`;
+  const unsigned = { version, plugins: { updater: { pubkey: '' } } };
+  assert.throws(() => validate(`v${version}`, unsigned, cargo), /public key is required/);
+  assert.equal(validate(`v${version}`, { ...config, version }, cargo), key);
+});
+
 test('installer formats and architectures use matching signed assets', () => {
   const { platforms, notes } = manifest(version, files, sign);
   assert.match(notes, /0\.8\.x/);
