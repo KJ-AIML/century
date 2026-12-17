@@ -3,6 +3,7 @@ import { installPanelComments } from "./panel-comments.js";
 import { icon, esc, avatar, approvalOrigin, projectStages, roomDeviceLabel, setDevicePresence, setAgentWork, shortcutKey } from "./visuals.js";
 import { renderOnboardingDesk } from "./onboard-variants.js";
 import { settingsPage, readSettings, saveSettings, resetSettings, applySettingsToDom, renderRailProfile, ACCENT_COLORS, THEME_MODES, SETTINGS_PAGES, SURFACES } from "./settings.js";
+import { updateController, updateNotice } from "./updates.js";
 import { messageSubmission, newProjectSubmission, newTaskSubmission } from "./forms.js";
 import { projects, isGlobal, realProjects } from "./portfolio.js";
 import { examples, exampleIds } from "./examples.js";
@@ -276,6 +277,19 @@ const detailError = (err) =>
     : err?.message || "The operation could not be completed.";
 // English / Thai copy for toasts, following Settings > Language.
 const tr = (en, th) => (state.settings?.language === "th" ? th : en);
+const updates = updateController({
+  state, invoke,
+  storage: { getItem: key => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value) },
+  repaint() {
+    if (state.view === "settings" && state.settingsPage === "about") paint();
+    else patch($("update-notice"), updateNotice(state.updates, tr));
+  },
+  showInstall() {
+    if (state.view === "settings" && state.settingsPage === "about") return;
+    state.settingsPage = "about";
+    navigate("settings");
+  },
+});
 function announce(message, error = false, holdMs, action) {
   const notice = $("notice");
   notice.textContent = message;
@@ -456,6 +470,7 @@ let notifier = null;
 let channelsUi = null;
 function paint() {
   if (!state.loaded) return;
+  patch($("update-notice"), updateNotice(state.updates, tr));
   setDevicePresence(state.activeSpaceId ? state.spaceDetail?.devices : []);
   // The last Space read (ids are session ids, so Home's agents table can say what they work on).
   setAgentWork(state.spaceDetail);
@@ -1660,6 +1675,7 @@ async function welcomeRelay(form, test) {
 
 async function act(button) {
   const { act: action, id, view } = button.dataset;
+  if (action.startsWith("update-")) return updates.action(action);
   if (action === "migration-choose") return reviewMigration();
   if (action === "migration-unlock") return locked(action, button, () => refreshMigration(true));
   if (action === "welcome-test") return welcomeRelay(button.form, true);
@@ -4237,4 +4253,6 @@ setInterval(() => {
     refresh().catch(() => {});
   }
 }, 2000);
-setup();
+setup().then(() => {
+  if (canInvoke()) void updates.start(window.__TAURI__.event?.listen);
+});
