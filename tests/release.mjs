@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { manifest, validate } from '../tools/release.mjs';
+import { readFileSync } from 'node:fs';
+import { manifest, validate, windowsConfig } from '../tools/release.mjs';
 
 const version = '0.1.0';
 const cargo = 'version = "0.1.0"';
@@ -12,6 +13,15 @@ const names = ['x64-setup.exe', 'x64_en-US.msi', 'aarch64.app.tar.gz', 'x86_64.a
 const files = [...names, ...names.map(n => n + '.sig'), 'aarch64.dmg', 'x86_64.dmg']
   .map(n => 'Century_0.1.0_' + n);
 const sign = name => 'signature for ' + name;
+
+test('only the initial Windows release can replace higher-version dev builds', () => {
+  const base = JSON.parse(readFileSync(new URL('../src-tauri/tauri.conf.json', import.meta.url)));
+  assert.equal(base.bundle.windows.allowDowngrades, false);
+  assert.equal(windowsConfig('v0.1.0').bundle.windows.allowDowngrades, true);
+  for (const tag of ['v0.1.1', 'v0.1.0-beta', 'v1.0.0', undefined]) {
+    assert.equal(windowsConfig(tag).bundle.windows.allowDowngrades, false);
+  }
+});
 
 test('tag, package version and public key are required', () => {
   assert.equal(validate('v0.1.0', config, cargo), key);

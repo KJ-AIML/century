@@ -45,8 +45,10 @@ jobs:
           cargo install tauri-cli --version =2.13.0 --locked --root "$env:RUNNER_TEMP/cli"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:CARGO_TARGET_DIR = "$env:RUNNER_TEMP/target"
-          $config = @{bundle=@{windows=@{allowDowngrades=($env:GITHUB_REF_NAME -eq 'v0.1.0')}}}
-          $config | ConvertTo-Json -Depth 4 | Set-Content "$env:RUNNER_TEMP/build.json"
+          Push-Location ..
+          node tools/release.mjs windows-config
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Pop-Location
           & "$env:RUNNER_TEMP/cli/bin/cargo-tauri.exe" tauri build --config "$env:RUNNER_TEMP/build.json" --bundles nsis,msi --ci --no-sign -- --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           New-Item -ItemType Directory ../out

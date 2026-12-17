@@ -7,6 +7,10 @@ import { pathToFileURL } from 'node:url';
 const read = path => readFileSync(path, 'utf8').trim();
 const decode = encoded => Buffer.from(encoded, 'base64').toString('utf8');
 
+export function windowsConfig(tag) {
+  return { bundle: { windows: { allowDowngrades: tag === 'v0.1.0' } } };
+}
+
 export function validate(tag, config, cargo) {
   assert.match(config.version, /^\d+\.\d+\.\d+$/);
   assert.equal(tag, 'v' + config.version);
@@ -48,6 +52,9 @@ export function manifest(version, files, signature) {
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const config = JSON.parse(read('src-tauri/tauri.conf.json'));
   const key = validate(process.env.GITHUB_REF_NAME, config, read('src-tauri/Cargo.toml'));
+  if (process.argv[2] === 'windows-config') {
+    writeFileSync(join(process.env.RUNNER_TEMP, 'build.json'), JSON.stringify(windowsConfig(process.env.GITHUB_REF_NAME)));
+  }
   if (process.argv[2] === 'manifest') {
     const sig = join(process.env.RUNNER_TEMP, 'update.minisig');
     const data = manifest(config.version, readdirSync('out'), name => {
