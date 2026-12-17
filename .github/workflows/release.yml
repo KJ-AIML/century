@@ -1,4 +1,4 @@
-name: Draft signed release
+name: Draft release
 
 on:
   push:
@@ -12,11 +12,14 @@ concurrency: release-${{ github.ref }}
 jobs:
   validate:
     runs-on: ubuntu-latest
+    outputs:
+      signed: ${{ steps.config.outputs.signed }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: node tools/release.mjs validate
+      - id: config
+        run: node tools/release.mjs validate
 
   build:
     needs: validate
@@ -58,6 +61,7 @@ jobs:
         if: runner.os == 'macOS'
         env:
           ARCH: ${{ matrix.arch }}
+          SIGNED: ${{ needs.validate.outputs.signed }}
           TAURI_CLI_ROOT: ${{ runner.temp }}/tauri-cli
         run: |
           export OPENSSL_BIN="$(brew --prefix openssl@3)/bin/openssl"
@@ -66,7 +70,9 @@ jobs:
           bundle="$RUNNER_TEMP/target/release/bundle/macos"
           mkdir out "$RUNNER_TEMP/dmg"
           base="out/Century_${GITHUB_REF_NAME#v}_$ARCH"
-          COPYFILE_DISABLE=1 tar -czf "$base.app.tar.gz" -C "$bundle" Century.app
+          if [ "$SIGNED" = true ]; then
+            COPYFILE_DISABLE=1 tar -czf "$base.app.tar.gz" -C "$bundle" Century.app
+          fi
           ditto "$bundle/Century.app" "$RUNNER_TEMP/dmg/Century.app"
           ln -s /Applications "$RUNNER_TEMP/dmg/Applications"
           hdiutil create -volname Century -srcfolder "$RUNNER_TEMP/dmg" -ov -format UDZO "$base.dmg"
@@ -79,7 +85,7 @@ jobs:
           retention-days: 7
 
   draft:
-    needs: build
+    needs: [validate, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -93,11 +99,13 @@ jobs:
           merge-multiple: true
           path: out
       - name: Prepare signature tools
+        if: needs.validate.outputs.signed == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y minisign
           npm install --prefix "$RUNNER_TEMP/cli" --ignore-scripts @tauri-apps/cli@2.13.0
       - name: Sign both Windows installers and both macOS updates
+        if: needs.validate.outputs.signed == 'true'
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -107,7 +115,7 @@ jobs:
           for file in out/*.exe out/*.msi out/*.app.tar.gz; do
             "$RUNNER_TEMP/cli/node_modules/.bin/tauri" signer sign --app-version "${GITHUB_REF_NAME#v}" "$file" >/dev/null
           done
-      - name: Verify signatures and create draft
+      - name: Verify release assets and create draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

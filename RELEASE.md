@@ -1,5 +1,7 @@
 # Century release signing
 
+Without a key, the build ships with updates off. Only the two Windows installers and both Mac DMGs ship. The signing steps and updater checks below apply to keyed builds.
+
 ## One-time owner setup on Windows
 
 Use a trusted personal machine with Rust, Cargo and GitHub CLI. Keep the private key and password out of the checkout, chat, build logs and shared folders. Losing either prevents updates to existing installations.

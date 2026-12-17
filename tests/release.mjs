@@ -23,11 +23,24 @@ test('only the initial Windows release can replace higher-version dev builds', (
   }
 });
 
-test('tag, package version and public key are required', () => {
+test('tag and package version must match and a nonempty key must be valid', () => {
   assert.equal(validate('v0.1.0', config, cargo), key);
   assert.throws(() => validate('v0.1.1', config, cargo));
   assert.throws(() => validate('v0.1.0', config, 'version = "0.8.1"'));
-  assert.throws(() => validate('v0.1.0', {version, plugins:{updater:{pubkey:''}}}, cargo));
+  assert.throws(() => validate('v0.1.0', {version, plugins:{updater:{pubkey:'broken'}}}, cargo));
+});
+
+test('an empty key requires exactly four installers and produces no update manifest', () => {
+  const empty = { version, plugins: { updater: { pubkey: '' } } };
+  assert.throws(() => validate('v0.1.1', empty, cargo));
+  const mode = validate('v0.1.0', empty, cargo);
+  assert.equal(mode, null);
+  const installers = files.filter(f => /\.(exe|msi|dmg)$/.test(f));
+  assert.equal(manifest(version, installers, mode), null);
+  for (const file of installers) assert.throws(() => manifest(version, installers.filter(f => f !== file), mode));
+  for (const extra of [files[2], files[4], 'latest.json']) {
+    assert.throws(() => manifest(version, [...installers, extra], mode));
+  }
 });
 
 test('installer formats and architectures use matching signed assets', () => {
