@@ -307,7 +307,8 @@ export function installRightPanel({ state, paint, saveView = () => {}, closeMemb
     const act = el.dataset.act;
     if (!act) return "";
     const scope = el.closest(".conv-head") ? "#sheet .conv-head " : el.closest(".panel-strip") ? "#sheet .panel-strip " : el.closest("#sheet") ? "#sheet " : "";
-    return scope + '[data-act="' + CSS.escape(act) + '"]' + (el.dataset.id ? '[data-id="' + CSS.escape(el.dataset.id) + '"]' : "");
+    return scope + '[data-act="' + CSS.escape(act) + '"]' + (el.dataset.id ? '[data-id="' + CSS.escape(el.dataset.id) + '"]' : "") +
+      (el.dataset.file ? '[data-file="' + CSS.escape(el.dataset.file) + '"]' : "");
   };
   const focusIn = (sel) => requestAnimationFrame(() => document.querySelector("#sheet .work-panel " + sel)?.focus({ preventScroll: true }));
   const commit = (focusSel = "") => { savePanels(state); paint(); if (focusSel) focusIn(focusSel); };
@@ -331,11 +332,24 @@ export function installRightPanel({ state, paint, saveView = () => {}, closeMemb
       return;
     }
     if (act === "desk-inspector") { if (!state.inspectorOpen) opener = selectorFor(el) || opener; return; }
-    if (act === "panel-attachment" && inPanel(el)) {
+    // An attachment opens as a file tab, from the Files list or from a Markdown card in the
+    // conversation (which opens the panel and remembers the card for Esc focus return).
+    if (act === "panel-attachment") {
       const att = state.threadFor === state.taskId && state.thread.find(m => !m.deleted && m.id === id)
         ?.attachments?.find(f => f.id === el.dataset.file);
-      if (!att) return;
+      if (!att) {
+        // A card from a thread that is no longer loaded: fall back to the default app.
+        if (!inPanel(el) && invoke && el.dataset.task && el.dataset.file) {
+          e.preventDefault(); e.stopPropagation();
+          Promise.resolve(invoke("attachment.open", { taskId: el.dataset.task, id: el.dataset.file })).catch(() => {});
+        }
+        return;
+      }
       e.preventDefault(); e.stopPropagation();
+      if (!inPanel(el)) {
+        opener = selectorFor(el) || opener;
+        if (!state.inspectorOpen) { state.inspectorOpen = true; closeMembers(); }
+      }
       const resource = "attachment:" + id + ":" + att.id;
       reloadFile(state, resource);
       openTool(state, "file", resource, att.name);

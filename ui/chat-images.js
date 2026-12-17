@@ -14,6 +14,7 @@
 import { esc, icon } from "./visuals.js";
 import * as sk from "./skeleton.js";
 import { chatTh } from "./chat-th.js";
+import { safeMarkdown } from "./file-preview.js";
 
 export const MAX_FILES = 8;
 export const MAX_BYTES = 25 * 1024 * 1024;
@@ -27,9 +28,12 @@ const TYPES = [
   { type: "sheet", mime: /spreadsheet|excel|csv|tab-separated/i, ext: /^(xlsx?|csv|tsv|numbers|ods)$/i, en: "Spreadsheet", th: "สเปรดชีต" },
   { type: "doc", mime: /word|opendocument\.text|rtf|presentation|powerpoint/i, ext: /^(docx?|pages|odt|rtf|pptx?|key)$/i, en: "Document", th: "เอกสาร" },
   { type: "zip", mime: /zip|x-tar|gzip|compressed|7z|rar/i, ext: /^(zip|tar|gz|tgz|7z|rar|bz2|xz)$/i, en: "Archive", th: "ไฟล์บีบอัด" },
+  { type: "text", mime: /markdown/i, ext: /^(md|markdown)$/i, en: "Markdown", th: "Markdown" },
   { type: "text", mime: /^text\/|json|xml|markdown|yaml|toml|javascript/i, ext: /^(txt|md|markdown|json|log|ya?ml|toml|xml|js|mjs|ts|tsx|jsx|rs|py|go|html|css|sh)$/i, en: "Text", th: "ข้อความ" },
 ];
 const extOf = (name) => { const m = /\.([a-z0-9]{1,8})$/i.exec(String(name || "")); return m ? m[1].toLowerCase() : ""; };
+/** .md / .markdown files open in Century's file tab and preview as rendered Markdown. */
+export const isMarkdown = (name) => /^(md|markdown)$/.test(extOf(name));
 
 export const isImage = (att) => Boolean(att) && (att.kind === "image" || (!att.kind && /^image\//i.test(att.mime || "")));
 
@@ -190,23 +194,31 @@ export function brokenHtml(taskId, att) {
     <button type="button" class="ci-file-btn is-icon" data-act="ci-file-open" data-task="${esc(taskId)}" data-id="${esc(att.id)}" title="${esc(T("Open", "เปิด"))}" aria-label="${esc(T(`Open ${att.name}`, `เปิด ${att.name}`))}">${icon("open", 12)}</button></div>`;
 }
 
-function fileCardHtml(taskId, att) {
+function fileCardHtml(taskId, att, messageId = "") {
   const kind = fileType(att.name, att.mime), name = String(att.name || T("File", "ไฟล์"));
-  const reveal = revealLabel();
+  const reveal = revealLabel(), inApp = Boolean(messageId) && isMarkdown(att.name);
+  const external = T("Open in default app", "เปิดด้วยแอปเริ่มต้น");
+  // Markdown opens in the work panel's file tab; the icon button keeps the default app one click away.
+  const openBtn = inApp
+    ? `<button type="button" class="ci-file-btn" data-act="panel-attachment" data-task="${esc(taskId)}" data-id="${esc(messageId)}" data-file="${esc(att.id)}" aria-label="${esc(T(`Open ${name} in Century`, `เปิด ${name} ใน Century`))}">${icon("panel", 13)}<span>${esc(T("Open", "เปิด"))}</span></button>
+      <button type="button" class="ci-file-btn is-icon" data-act="ci-file-open" data-task="${esc(taskId)}" data-id="${esc(att.id)}" title="${esc(external)}" aria-label="${esc(external + ": " + name)}">${icon("open", 12)}</button>`
+    : `<button type="button" class="ci-file-btn" data-act="ci-file-open" data-task="${esc(taskId)}" data-id="${esc(att.id)}" aria-label="${esc(T(`Open ${name}`, `เปิด ${name}`))}">${icon("open", 12)}<span>${esc(T("Open", "เปิด"))}</span></button>`;
   return `<div class="ci-file" data-type="${kind.type}" data-ci-file="${esc(att.id)}">
     <span class="ci-badge" data-type="${kind.type}" aria-hidden="true">${icon("file", 18)}<b>${esc(kind.badge)}</b></span>
     <span class="ci-file-text"><strong title="${esc(name)}">${esc(name)}</strong><small>${esc([kind.label, formatSize(att.size)].filter(Boolean).join(" · "))}</small></span>
     <span class="ci-file-acts">
-      <button type="button" class="ci-file-btn" data-act="ci-file-open" data-task="${esc(taskId)}" data-id="${esc(att.id)}" aria-label="${esc(T(`Open ${name}`, `เปิด ${name}`))}">${icon("open", 12)}<span>${esc(T("Open", "เปิด"))}</span></button>
+      ${openBtn}
       <button type="button" class="ci-file-btn is-icon" data-act="ci-file-reveal" data-task="${esc(taskId)}" data-id="${esc(att.id)}" title="${esc(reveal)}" aria-label="${esc(reveal + ": " + name)}">${icon("folder", 13)}</button>
     </span>
     ${previewable(att) ? previewHtml(name, `data-ci-preview="${esc(att.id)}" data-task="${esc(taskId)}"`) : ""}
   </div>`;
 }
 
-/** The folded text Preview under a file card (an attachment, or a file a post names). */
+/** The folded text Preview under a file card (an attachment, or a file a post names).
+ *  Markdown files get a block (rendered Markdown), other text a <pre>. */
 export function previewHtml(name, data) {
-  return `<details class="ci-preview" ${data}><summary>${icon("right", 11)}<span>${esc(T("Preview", "ดูตัวอย่าง"))}</span></summary><pre class="ci-preview-body" tabindex="0" aria-label="${esc(T(`Preview of ${name}`, `ตัวอย่างของ ${name}`))}" aria-busy="true">${sk.status(T("Loading…", "กำลังโหลด…"))}${sk.paragraph(["62%", "82%", "50%", "74%", "38%"], "100%", "ci-preview-skeleton")}</pre></details>`;
+  const md = isMarkdown(name), tag = md ? "div" : "pre";
+  return `<details class="ci-preview"${md ? ' data-md="1"' : ""} ${data}><summary>${icon("right", 11)}<span>${esc(T("Preview", "ดูตัวอย่าง"))}</span></summary><${tag} class="ci-preview-body${md ? " is-md" : ""}" tabindex="0" aria-label="${esc(T(`Preview of ${name}`, `ตัวอย่างของ ${name}`))}" aria-busy="true">${sk.status(T("Loading…", "กำลังโหลด…"))}${sk.paragraph(["62%", "82%", "50%", "74%", "38%"], "100%", "ci-preview-skeleton")}</${tag}></details>`;
 }
 
 /** Attachments under a message's text: the image grid first, then file cards. */
@@ -221,7 +233,7 @@ export function attachmentsHtml(message, taskId = message?.taskId) {
     grid = `<div class="ci-grid" data-layout="${layout}" data-count="${images.length}" role="group" aria-label="${esc(images.length === 1 ? T("1 image", "รูป 1 รูป") : T(`${images.length} images`, `รูป ${images.length} รูป`))}">` +
       shown.map((att, i) => cellHtml(taskId, message.id, att, i, images.length, i === shown.length - 1 ? more : 0)).join("") + "</div>";
   }
-  return `<div class="ci-atts">${grid}${files.length ? `<div class="ci-files">${files.map((f) => fileCardHtml(taskId, f)).join("")}</div>` : ""}</div>`;
+  return `<div class="ci-atts">${grid}${files.length ? `<div class="ci-files">${files.map((f) => fileCardHtml(taskId, f, message.id)).join("")}</div>` : ""}</div>`;
 }
 
 // ---------------------------------------------------------------- Files panel
@@ -467,7 +479,13 @@ export function installChatImages({ state, invoke, announce = () => {}, showErro
         : await invoke("attachment.get", { taskId: d.dataset.task, id: d.dataset.ciPreview, dataUrl: true });
       const text = typeof r?.text === "string" ? r.text : decodeDataUrl(r?.dataUrl);
       body.removeAttribute?.("aria-busy");
-      body.textContent = text == null ? T("No preview on this device. Open the file to read it.", "ดูตัวอย่างในเครื่องนี้ไม่ได้ เปิดไฟล์เพื่ออ่าน") : clip(text);
+      if (text == null) body.textContent = T("No preview on this device. Open the file to read it.", "ดูตัวอย่างในเครื่องนี้ไม่ได้ เปิดไฟล์เพื่ออ่าน");
+      // Markdown renders through file-preview's allowlist check (escaped text if anything slips).
+      else if (d.dataset.md === "1") {
+        const shown = clip(text), cut = shown !== String(text).replace(/\r\n/g, "\n");
+        body.innerHTML = safeMarkdown(shown) + (cut ? `<p class="ci-preview-more">${esc(T("Showing the start. Open to read all of it.", "แสดงเฉพาะช่วงต้น เปิดไฟล์เพื่ออ่านทั้งหมด"))}</p>` : "");
+      }
+      else body.textContent = clip(text);
     } catch (err) {
       delete d.dataset.ready;
       body.removeAttribute?.("aria-busy");

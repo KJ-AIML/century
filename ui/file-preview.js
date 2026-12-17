@@ -14,6 +14,7 @@ import { L, chatTh } from "./chat-th.js";
 import { markdown } from "./reader.js";
 import { esc, icon } from "./visuals.js";
 import * as sk from "./skeleton.js";
+import { stamp } from "./dates.js";
 
 export const CODE_CAP = 128 * 1024;
 export const IMAGE_BYTES = 4 * 1024 * 1024;
@@ -101,8 +102,9 @@ async function load(taskId, path) {
       const att = post?.attachments?.find(f => f.id === id);
       if (!att) throw Error(L("Message unavailable"));
       const r = await api.invoke("attachment.get", { taskId, id, dataUrl: true });
-      data = { state: "ok", kind: att.kind === "image" ? "image" : "text", dataUrl: r.dataUrl,
-        text: r.text, contentHash:r.contentHash, size: att.size, width: r.w || att.w, height: r.h || att.h, path: att.name, messageId, attachmentId: id };
+      data = { state: "ok", kind: att.kind === "image" ? "image" : /\.(md|markdown)$/i.test(String(att.name || "")) ? "markdown" : "text", dataUrl: r.dataUrl,
+        text: r.text, contentHash:r.contentHash, size: att.size, width: r.w || att.w, height: r.h || att.h, path: att.name, messageId, attachmentId: id,
+        from: [post.author, stamp(post.createdAt)].filter(Boolean).join(" · ") };
     } else data = normalize(await api.invoke("file.view", selectionId ? { taskId, selectionId } : { taskId, path }));
   }
   catch (err) {
@@ -141,8 +143,9 @@ export async function browseFile(s) {
 
 // ---------------------------------------------------------------- render
 
-function crumbs(path) {
-  const parts = String(path).split("/");
+function crumbs(path, lead = "") {
+  // An attachment's bar starts with who posted it and when (11b: "Codex-EH · 00:40 > notes.md").
+  const parts = (lead ? [lead] : []).concat(String(path).split("/"));
   return '<nav class="fp-crumbs" aria-label="' + esc(L("File path")) + '" title="' + esc(path) + '">' +
     parts.map((p, i) => (i ? icon("right", 11) : "") + '<span' + (i === parts.length - 1 ? ' class="fp-crumb-last"' : "") + ">" + esc(p) + "</span>").join("") + "</nav>";
 }
@@ -189,9 +192,10 @@ export function fileSurface(s, tab, { linked = false } = {}) {
   }
   const tools =
     tool("fp-copy", "copy", L("Copy path"), ' data-id="' + esc(path) + '"') +
-    (linked && d?.state === "ok" ? tool("fp-reveal", "open", L("Show in folder"), ' data-id="' + esc(path) + '"') : "");
+    (linked && d?.state === "ok" ? tool("fp-reveal", "open", L("Show in folder"), ' data-id="' + esc(path) + '"') : "") +
+    (d?.state === "ok" && d.attachmentId ? tool("fp-open-default", "open", L("Open in default app"), ' data-id="' + esc(d.attachmentId) + '"') : "");
   return '<div class="file-view" data-kind="' + esc(d?.state === "ok" ? d.kind : d?.state || "loading") + '">' +
-    '<div class="fp-bar">' + crumbs(path) + (d?.state === "ok" && !d.attachmentId && d.kind === "image" ? '<span class="pc-private">' + (chatTh() ? "เฉพาะอุปกรณ์นี้" : "Only on this device") + '</span>' : "") + meta + formats + '<span class="fp-tools">' + tools + "</span></div>" +
+    '<div class="fp-bar">' + crumbs(path, d?.attachmentId ? d.from : "") + (d?.state === "ok" && !d.attachmentId && d.kind === "image" ? '<span class="pc-private">' + (chatTh() ? "เฉพาะอุปกรณ์นี้" : "Only on this device") + '</span>' : "") + meta + formats + '<span class="fp-tools">' + tools + "</span></div>" +
     '<div class="fp-body" tabindex="0" role="region" aria-label="' + esc(L("File content")) + '">' + body + "</div>" + foot + "</div>";
 }
 
@@ -210,6 +214,7 @@ export function installFilePreview({ state, invoke, paint }) {
     if (act === "fp-format" && tab) { const v = views.get(key(state.taskId, tab.resource)); if (v) v.format = id === "source" ? "source" : "preview"; paint(); }
     else if (act === "fp-copy") { navigator.clipboard?.writeText(id).catch(() => {}); el.setAttribute("data-copied", "true"); setTimeout(() => el.removeAttribute("data-copied"), 1200); }
     else if (act === "fp-reveal") { invoke("file.reveal", { taskId: state.taskId, path: id }).catch(() => {}); }
+    else if (act === "fp-open-default") { Promise.resolve(invoke("attachment.open", { taskId: state.taskId, id })).catch(() => {}); }
     else if (act === "fp-retry") { reloadFile(state, id); paint(); }
   }, true); // capture: app.js may repaint (and detach the button) in the bubbling phase
 }

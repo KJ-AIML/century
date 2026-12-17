@@ -128,6 +128,26 @@ const fakeRead = async (f) => `data:${f.type || "application/octet-stream"};base
   assert.match(mixed, /PDF document · 1.2 MB/);
   assert.match(attachmentsHtml({ id: "m", attachments: [{ id: "n", kind: "file", name: "notes.md", mime: "text/markdown", size: 900 }] }), /class="ci-preview"/);
   assert.ok(!attachmentsHtml({ id: "m", attachments: [{ id: "n", kind: "file", name: "big.md", mime: "text/markdown", size: 300000 }] }).includes("ci-preview"));
+  // Markdown cards open in Century's file tab; the icon button opens the default app (other types unchanged).
+  const md = attachmentsHtml({ id: "m9", attachments: [{ id: "n", kind: "file", name: "notes.md", mime: "text/markdown", size: 900 }] }, "t1");
+  assert.match(md, /data-act="panel-attachment" data-task="t1" data-id="m9" data-file="n" aria-label="Open notes.md in Century"><svg[^]*?<span>Open<\/span>/);
+  assert.ok(md.indexOf('data-act="panel-attachment"') < md.indexOf('data-act="ci-file-open"') && md.indexOf('data-act="ci-file-open"') < md.indexOf('data-act="ci-file-reveal"'), "Open, then default app, then folder (11a)");
+  assert.match(md, /data-act="ci-file-open" data-task="t1" data-id="n" title="Open in default app" aria-label="Open in default app: notes.md"/);
+  assert.match(md, /data-act="ci-file-reveal"/);
+  assert.match(md, /<small>Markdown · 900 B<\/small>/, "the card says Markdown (11a)");
+  assert.match(md, /<details class="ci-preview" data-md="1" [^>]*><summary>.*<div class="ci-preview-body is-md"/s, "Markdown previews in a block, not a <pre>");
+  assert.match(attachmentsHtml({ id: "m9", attachments: [{ id: "k", kind: "file", name: "GUIDE.MARKDOWN", size: 9 }] }, "t1"), /data-act="panel-attachment"/);
+  for (const name of ["r.pdf", "notes.txt", "data.json", "notes.md.zip"]) {
+    const card = attachmentsHtml({ id: "m9", attachments: [{ id: "x", kind: "file", name, size: 9 }] }, "t1");
+    assert.ok(!card.includes("panel-attachment") && !card.includes("data-md"), name + " keeps the default-app Open");
+    assert.equal((card.match(/data-act="ci-file-open"/g) || []).length, 1, name);
+  }
+  assert.match(attachmentsHtml({ id: "m9", attachments: [{ id: "x", kind: "file", name: "notes.txt", size: 9 }] }, "t1"), /<pre class="ci-preview-body"/);
+  const evilMd = attachmentsHtml({ id: '"m', attachments: [{ id: '"f', kind: "file", name: '<b>x</b>.md', size: 9 }] }, "t1");
+  assert.ok(!evilMd.includes("<b>x") && evilMd.includes('data-id="&quot;m" data-file="&quot;f"'), "ids and names are escaped");
+  setChatLang({ settings: { language: "th" } });
+  assert.match(attachmentsHtml({ id: "m9", attachments: [{ id: "n", kind: "file", name: "notes.md", size: 900 }] }, "t1"), /title="เปิดด้วยแอปเริ่มต้น" aria-label="เปิดด้วยแอปเริ่มต้น: notes.md"/);
+  setChatLang({});
   assert.equal(attachmentsHtml({ id: "m" }), "");
   assert.equal(attachmentsHtml({ id: "m", deleted: true, attachments: [img("a")] }), "");
   const evil = attachmentsHtml({ id: "m", attachments: [{ id: '"x', kind: "file", name: '<img src=x onerror=alert(1)>.pdf', size: 1 }] });
@@ -245,6 +265,8 @@ console.log("chat-images files panel: ok");
   const calls = [];
   const invoke = async (op, p) => {
     calls.push([op, p]);
+    if (op === "attachment.get" && p.id === "evil") return { text: '<img src=x onerror=alert(1)>\n\n![t](https://e.test/t.png)\n\n[x](javascript:alert(1))\n\n<script>alert(1)</script>' };
+    if (op === "attachment.get" && p.id === "long") return { text: Array.from({ length: 60 }, (_, i) => `- line ${i + 1}`).join("\n") };
     return op === "attachment.get" ? { id: p.id, kind: "file", name: "README.md", mime: "text/markdown", size: 2900, text: "# Emblem\nA browser." }
       : op === "file.previewLocated" ? { text: "# README (ไทย)" } : null;
   };
@@ -257,6 +279,24 @@ console.log("chat-images files panel: ok");
   };
   assert.equal(await open({ ciPreview: "att1", task: "t" }), "# Emblem\nA browser.");
   assert.deepEqual(calls[0], ["attachment.get", { taskId: "t", id: "att1", dataUrl: true }]);
+  // A Markdown card renders through file-preview's safeMarkdown (allowlist-checked), within the clip limit.
+  const openMd = async (dataset) => {
+    const body = { textContent: "", innerHTML: "" };
+    const d = { open: true, dataset: { md: "1", ...dataset }, matches: (sel) => sel === "details.ci-preview", querySelector: () => body };
+    await Promise.all(handlers.toggle.map((f) => f({ target: d })));
+    return body;
+  };
+  const mdBody = await openMd({ ciPreview: "att1", task: "t" });
+  assert.match(mdBody.innerHTML, /<h1>Emblem<\/h1>/);
+  assert.equal(mdBody.textContent, "");
+  const hostileMd = await openMd({ ciPreview: "evil", task: "t" });
+  assert.ok(!/<(img|script|iframe|a)[\s>]|<[^>]*\s(src|href|on\w+)=/i.test(hostileMd.innerHTML) && hostileMd.innerHTML.includes("&lt;script&gt;"), "raw HTML, remote images and script links stay inert");
+  const long = (await openMd({ ciPreview: "long", task: "t" })).innerHTML;
+  assert.match(long, /line 40/);
+  assert.ok(!long.includes("line 41"), "the 40-line clip still applies");
+  assert.match(long, /<p class="ci-preview-more">Showing the start\. Open to read all of it\.<\/p>$/, "a clipped preview says so (11a)");
+  assert.ok(!mdBody.innerHTML.includes("ci-preview-more"), "a short file has no clip note");
+  calls.splice(1);
   // A located file: the card has a Preview, and opening it reads the file the post names.
   const post = { id: "m1", taskId: "t", sessionId: "loki", body: "Done: README.th.md and cover.pdf" };
   located.set("m1", [{ path: "/ws/README.th.md", name: "README.th.md", size: 5000 }, { path: "/ws/cover.pdf", name: "cover.pdf", size: 5000 }]);
