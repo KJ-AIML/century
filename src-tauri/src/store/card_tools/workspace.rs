@@ -10,7 +10,17 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 mod exclude;
+pub(super) mod editing;
 mod handle;
+
+pub(super) fn cached_file(root: &Path, relative: &Path) -> Result<File> {
+    let root = root.canonicalize()?;
+    if !handle::local_directory(&root) {
+        return Err(RESTRICTED.into());
+    }
+    let (file, _) = handle::open_regular(&root, relative)?.ok_or(MISSING)?;
+    Ok(file)
+}
 
 /// Shows a project folder in Finder / Explorer (`project.reveal`), like `file.reveal` does a file.
 pub(in crate::store) fn reveal_folder(path: &Path) -> Result<()> {
@@ -107,7 +117,7 @@ pub(super) fn relative_path(raw: &str) -> Result<String> {
     Ok(path.to_owned())
 }
 
-fn kind(path: &str) -> &'static str {
+pub(super) fn kind(path: &str) -> &'static str {
     let name = path.rsplit('/').next().unwrap_or(path);
     let ext = name
         .rsplit_once('.')
@@ -402,7 +412,7 @@ impl ProjectFiles {
         relative_path(absolute.strip_prefix(self.root.as_ref()?).ok()?.to_str()?).ok()
     }
 
-    fn opened(&mut self, path: &str) -> Result<(File, PathBuf)> {
+    pub(super) fn opened(&mut self, path: &str) -> Result<(File, PathBuf)> {
         if self.ignored(path)? {
             return Err(RESTRICTED.into());
         }
@@ -491,6 +501,9 @@ impl ProjectFiles {
                 return Err(
                     "This file contains credential material and cannot be previewed.".into(),
                 );
+            }
+            if !truncated {
+                out["baseHash"] = json!(editing::digest(&bytes));
             }
             out["text"] = json!(text);
             out["truncated"] = json!(truncated);

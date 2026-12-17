@@ -142,7 +142,7 @@ pub(crate) fn validate(p: &Value) -> Result<Value, String> {
     Ok(json!({"url":page.href,"port":page.address.port()}))
 }
 
-fn trusted(label: &str, url: &Url) -> bool {
+pub(crate) fn trusted(label: &str, url: &Url) -> bool {
     label == "main"
         && url.username().is_empty()
         && url.password().is_none()

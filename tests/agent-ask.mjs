@@ -234,7 +234,8 @@ located.set("m10", [{path: "/Users/kj/emblem-ws/share-resources/tennis-brothers/
 html = threadRows(base([done]), card);
 assert.match(html, /<div class="ci-atts lf" role="group" aria-label="Files this post names, on this device"><small class="lf-label">On this device<\/small>/);
 assert.match(html, /<strong title="\/Users\/kj\/emblem-ws\/share-resources\/tennis-brothers\/story.pdf">story.pdf<\/strong><small>PDF document · 471 KB<\/small>/);
-assert.match(html, /data-act="lf-open" data-task="t" data-message="m10" data-path="\/Users\/kj\/emblem-ws\/share-resources\/tennis-brothers\/story.pdf" aria-label="Open story.pdf">/);
+assert.match(html, /data-act="panel-located" data-task="t" data-id="m10"[^>]*data-name="&lt;b&gt;.md"/);
+assert.match(html, /data-act="lf-open" data-task="t" data-message="m10" data-path="\/Users\/kj\/emblem-ws\/share-resources\/tennis-brothers\/story.pdf" title="Open in default app" aria-label="Open in default app: story.pdf">/);
 assert.match(html, /data-act="lf-reveal"[^>]*title="Show in (Finder|Explorer|folder)"/);
 assert.match(html, /&lt;b&gt;.md/);
 assert.doesNotMatch(html, /<b>\.md/);

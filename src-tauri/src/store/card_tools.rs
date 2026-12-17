@@ -5,8 +5,34 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 mod workspace;
+pub(crate) mod edit;
 pub(super) use workspace::reveal_folder;
 use workspace::{mentions, relative_path, ProjectFiles, MISSING, REPLACED};
+
+pub(crate) fn source_name(name: &str) -> bool {
+    matches!(workspace::kind(name), "markdown" | "text" | "html")
+}
+
+pub(crate) fn media_file(root: PathBuf, path: &Path, cached: bool) -> Result<std::fs::File> {
+    if cached {
+        return workspace::cached_file(&root, path.strip_prefix(&root)?);
+    }
+    let mut files = ProjectFiles::new(Some(root))?;
+    let relative = files.picked_path(path)?;
+    let (file, actual) = files.opened(&relative)?;
+    if actual != path {
+        return Err(REPLACED.into());
+    }
+    Ok(file)
+}
+
+pub(crate) fn located_preview(root: PathBuf, path: &Path) -> Result<Value> {
+    let mut files = ProjectFiles::new(Some(root))?;
+    let relative = files.picked_path(path)?;
+    let mut result = files.preview(&relative)?;
+    result["state"] = json!("ok");
+    Ok(result)
+}
 
 const STEP_ROWS: &str = "SELECT id,parent_id AS parentId,title,done FROM card_steps";
 
@@ -187,16 +213,17 @@ struct Selection {
 static SELECTIONS: LazyLock<Mutex<HashMap<String, Selection>>> = LazyLock::new(Mutex::default);
 
 fn select_path(project: &mut ProjectFiles, task: &str, path: &str) -> Result<Value> {
-    let row = project.row(path)?.ok_or(OUTSIDE)?;
+    let private = workspace::editing::env_name(path);
+    let row = if private { json!({"kind":"text","exists":true}) } else { project.row(path)?.ok_or(OUTSIDE)? };
     if row["exists"] != true {
         return Err("Choose an existing file inside this project's folder.".into());
     }
-    let identity = project.identity(path)?;
+    let identity = if private { project.env_identity(path)? } else { project.identity(path)? };
     let root = project.root()?.to_owned();
     let id = new_id();
     let mut map = SELECTIONS
         .lock()
-        .map_err(|_| "The file selection is unavailable.")?;
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let now = Instant::now();
     map.retain(|_, s| s.expires > now);
     while map.len() >= SELECTION_CAP {
@@ -219,7 +246,7 @@ fn select_path(project: &mut ProjectFiles, task: &str, path: &str) -> Result<Val
             expires: now + SELECTION_TTL,
         },
     );
-    Ok(json!({"selectionId":id,"path":path,"kind":row["kind"]}))
+    Ok(json!({"selectionId":id,"path":path,"kind":row["kind"],"private":private}))
 }
 
 /// Test hook for the picker: select a relative path as if the owner had picked it.
@@ -229,12 +256,19 @@ pub(super) fn select_for_test(store: &Store, task: &str, path: &str) -> Result<V
     select_path(&mut project, task, &relative_path(path)?)
 }
 
-/// Test hook: age every selection past its lifetime.
 #[cfg(test)]
-pub(super) fn expire_selections_for_test() {
+pub(super) fn pick_editor_for_test(store: &Store, task: &str, path: &Path) -> Result<Value> {
+    let mut project = ProjectFiles::new(task_root(store,task)?)?;
+    let relative = project.editor_path(path)?;
+    select_path(&mut project,task,&relative)
+}
+
+/// Expire only this selection so independent picker tests can run in parallel.
+#[cfg(test)]
+pub(super) fn expire_selection_for_test(id: &str) {
     if let Ok(mut map) = SELECTIONS.lock() {
         let past = Instant::now();
-        for s in map.values_mut() {
+        if let Some(s) = map.get_mut(id) {
             s.expires = past;
         }
     }
@@ -254,7 +288,7 @@ fn view(store: &Store, task: &str, p: &Value) -> Result<Value> {
         let now = Instant::now();
         let picked = SELECTIONS
             .lock()
-            .map_err(|_| "The file selection is unavailable.")?
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(id)
             .filter(|s| s.expires > now)
             .cloned();
@@ -280,6 +314,9 @@ fn view(store: &Store, task: &str, p: &Value) -> Result<Value> {
         }
         (path, None)
     };
+    if let Some(identity) = expect.as_deref().filter(|_| workspace::editing::env_name(&path)) {
+        return project.env_view(&path, identity, p["showValues"] == true);
+    }
     let Some(row) = project.row(&path)? else {
         return Ok(json!({"state":"error","path":path,"reason":OUTSIDE}));
     };
@@ -313,7 +350,7 @@ fn browse(store: &Store, task: &str) -> Result<Value> {
     else {
         return Ok(Value::Null);
     };
-    let path = project.picked_path(Path::new(&picked))?;
+    let path = project.editor_path(Path::new(&picked))?;
     select_path(&mut project, task, &path)
 }
 

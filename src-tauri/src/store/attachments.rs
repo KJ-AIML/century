@@ -249,6 +249,13 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             Ok(Value::Null)
         }
         "attachment-row" => {
+            if let Some(message) = p.get("messageId") {
+                let post = by_id(db, MESSAGES, message.as_str().ok_or("Missing message.")?)?;
+                let items = &post["attachments"];
+                if post["taskId"] != task || !items.as_array().is_some_and(|a| a.iter().any(|item| item["id"] == p["id"])) {
+                    return Err("Attachment is not on this post.".into());
+                }
+            }
             let id = required(p, "id", 64)?;
             query(db, ROW, "WHERE task_id=?1 AND id=?2", params![task, id])?
                 .pop()

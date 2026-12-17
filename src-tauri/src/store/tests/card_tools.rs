@@ -700,7 +700,7 @@ fn card_tools_panel_selection_is_bound_and_never_attaches() {
     fs::write(root.join("later.md"), "later").unwrap();
     let id = select("later.md").unwrap()["selectionId"].clone();
     assert_eq!(open(&task, &id).unwrap()["state"], "ok");
-    crate::store::card_tools::expire_selections_for_test();
+    crate::store::card_tools::expire_selection_for_test(id.as_str().unwrap());
     assert_eq!(open(&task, &id).unwrap()["state"], "expired");
 }
 
@@ -750,8 +750,14 @@ fn card_tools_panel_junction_and_symlink_escapes_are_refused() {
     let id = crate::store::card_tools::select_for_test(&store, &task, "docs/notes.md").unwrap()
         ["selectionId"]
         .clone();
+    let before = store.apply("file.view", json!({"taskId":task,"selectionId":id})).unwrap();
+    let original = fs::read(outside.join("notes.md")).unwrap();
     fs::rename(root.join("docs"), root.join("docs-old")).unwrap();
     assert!(junction(&root.join("docs"), &outside));
+    let payload = json!({"selectionId":id,"baseHash":before["baseHash"],"text":"unexpected"});
+    assert!(crate::store::card_tools::edit::save(&store,&task,"docs/notes.md",&payload).is_err());
+    assert_eq!(fs::read(outside.join("notes.md")).unwrap(),original);
+    assert_eq!(fs::read_dir(&outside).unwrap().count(),1);
     let out = store.apply("file.view", json!({"taskId":task,"selectionId":id}));
     assert!(
         out.as_ref()
@@ -794,8 +800,14 @@ fn card_tools_panel_symlink_escapes_are_refused() {
     let id = crate::store::card_tools::select_for_test(&store, &task, "docs/notes.md").unwrap()
         ["selectionId"]
         .clone();
+    let before = store.apply("file.view", json!({"taskId":task,"selectionId":id})).unwrap();
+    let original = fs::read(outside.join("notes.md")).unwrap();
     fs::rename(root.join("docs"), root.join("docs-old")).unwrap();
     std::os::unix::fs::symlink(&outside, root.join("docs")).unwrap();
+    let payload = json!({"selectionId":id,"baseHash":before["baseHash"],"text":"unexpected"});
+    assert!(crate::store::card_tools::edit::save(&store,&task,"docs/notes.md",&payload).is_err());
+    assert_eq!(fs::read(outside.join("notes.md")).unwrap(),original);
+    assert_eq!(fs::read_dir(&outside).unwrap().count(),1);
     let out = store.apply("file.view", json!({"taskId":task,"selectionId":id}));
     assert!(
         out.as_ref()
@@ -803,4 +815,41 @@ fn card_tools_panel_symlink_escapes_are_refused() {
             .unwrap_or(true),
         "{out:?}"
     );
+}
+
+#[test]
+fn card_tools_editor_saves_only_authorized_files_and_refreshes_picker_identity() {
+    use crate::store::card_tools::{edit::save, pick_editor_for_test};
+    let (dir, store) = fresh();
+    let root = dir.path().join("checkout");
+    fs::create_dir_all(&root).unwrap();
+    let project = workspace(&store, &root, "Editor");
+    let task = create_card(&store, &project, "Local editing");
+    let other = create_card(&store, &project, "Other card");
+    for path in [".env.local", "picked.md"] {
+        fs::write(root.join(path), "KEY=before").unwrap();
+        let picked = pick_editor_for_test(&store, &task, &root.join(path)).unwrap();
+        let id = &picked["selectionId"];
+        let query = json!({"taskId":task,"selectionId":id});
+        let original = store.apply("file.view", query.clone()).unwrap();
+        if path == ".env.local" {
+            assert!(!original.to_string().contains("before"));
+            assert!(store.apply("file.view", json!({"taskId":task,"path":path,"showValues":true})).is_err());
+        }
+        let p = json!({"selectionId":id,"baseHash":original["baseHash"],"text":"KEY=after"});
+        assert!(save(&store, &other, path, &p).is_err());
+        assert!(save(&store, &task, "different.md", &p).is_err());
+        let result = save(&store, &task, path, &p).unwrap();
+        let now = store.apply("file.view", query).unwrap();
+        assert_eq!(now["baseHash"], result["baseHash"]);
+        assert_eq!(fs::read_to_string(root.join(path)).unwrap(), "KEY=after");
+        assert!(save(&store,&task,path,&p).is_err());
+    }
+    fs::write(root.join("linked.md"), "start").unwrap();
+    store.apply("message.post", json!({"taskId":task,"kind":"reference","body":"See linked.md"})).unwrap();
+    let shown = store.apply("file.view", json!({"taskId":task,"path":"linked.md"})).unwrap();
+    let p = json!({"baseHash":shown["baseHash"],"text":"saved"});
+    assert!(save(&store, &other, "linked.md", &p).is_err());
+    save(&store, &task, "linked.md", &p).unwrap();
+    assert_eq!(fs::read_to_string(root.join("linked.md")).unwrap(), "saved");
 }

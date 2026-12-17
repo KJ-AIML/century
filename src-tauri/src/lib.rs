@@ -5,6 +5,7 @@ pub mod checkpoint;
 pub mod context_care;
 mod controller;
 mod local_page;
+mod media;
 mod native_console;
 mod notify;
 mod relay_route;
@@ -48,6 +49,23 @@ async fn dispatch(
     op: String,
     payload: Value,
 ) -> Result<Value, String> {
+    // Native desktop only: neither the relay nor the headless host can write panel files.
+    if op == "file.save" || op == "file.saveCopy" {
+        let url = webview.url().map_err(|_| "Untrusted editor window.")?;
+        if !local_page::trusted(webview.label(), &url) {
+            return Err("Only the main Century window can save project files.".into());
+        }
+        let team = state.team.clone();
+        return tauri::async_runtime::spawn_blocking(move || {
+            store::card_tools::edit::command(&team, &op, &payload).map_err(|e| e.to_string())
+        }).await.map_err(|e| e.to_string())?;
+    }
+    if op == "file.mediaUrl" || op == "file.releaseMedia" {
+        let team = state.team.clone();
+        let label = webview.label().to_owned();
+        return tauri::async_runtime::spawn_blocking(move || media::command(&team, &label, &op, &payload))
+            .await.map_err(|e| e.to_string())?;
+    }
     if op == "desktop.openLocalPage" {
         return tauri::async_runtime::spawn_blocking(move || local_page::open(webview, &payload))
             .await
@@ -101,6 +119,7 @@ fn route(team: &Arc<team::Team>, core: &Controller, op: &str, payload: Value) ->
         // Files an agent's post names by path (KJ's real use: a path instead of an attachment).
         "file.located" => return attachments::located(team, &payload),
         "file.openLocated" => return attachments::open_located(team, &payload, true),
+        "file.viewLocated" => return attachments::view_located(team, &payload),
         "file.previewLocated" => return attachments::preview_located(team, &payload),
         // Auto checkpoint & Continue here (checkpoint.rs).
         "desktop.checkpointContinue" => return checkpoint::continue_here(team, core, &payload),
@@ -305,6 +324,15 @@ pub fn run() {
     #[cfg(windows)]
     notify::claim_process_app_id();
     let app = tauri::Builder::default()
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                media::close_window(window.label());
+            }
+        })
+        .register_asynchronous_uri_scheme_protocol("centurymedia", |ctx, req, responder| {
+            let label = ctx.webview_label().to_owned();
+            tauri::async_runtime::spawn_blocking(move || responder.respond(media::serve(&label, req)));
+        })
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let db = paths::database_path().map_err(std::io::Error::other)?;
@@ -321,6 +349,7 @@ pub fn run() {
             lock.try_lock().map_err(|_| {
                 std::io::Error::other("A Century window already has this board open.")
             })?;
+            store::card_tools::edit::recover(&db);
             let store = store::Store::open(&db).map_err(std::io::Error::other)?;
             store
                 .apply("startup.reconcile", serde_json::json!({}))

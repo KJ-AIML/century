@@ -205,7 +205,7 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "quote-message", expect: (d) => ({ stays: true, exists: `#sheet .card-composer[data-quote="yes"][data-reply="${d.id}"] .reply-target` }) },
   { when: (d) => d.act === "space-conflicts", expect: () => ({ screen: "space", crumb: "share-resources", exists: "#page .sx-resources, #page .sx-conflicts, #page [data-act=space-conflicts-back]" }) },
   // ---- conversation
-  { when: (d) => d.act === "panel-attachment", expect: () => ({ exists: "#sheet .work-panel .file-view" }) },
+  { when: (d) => ["panel-attachment", "panel-located"].includes(d.act), expect: () => ({ exists: "#sheet .work-panel .file-view" }) },
   { when: (d) => ["members-toggle"].includes(d.act), expect: () => ({ exists: "#drawer-slot:not([hidden])" }) },
   { when: (d) => ["desk-inspector", "desk-tab", "conv-brief", "reply-question", "read-post", "inspect-post", "open-post-files", "jump-question", "desk-files", "open-steps", "composer-voice", "chan-msg-link", "chan-msg-pin", "chan-jump-msg", "copy-task-brief", "copy-context", "copy-task-id", "install-board-skill", "pick-file", "cancel-reply", "thread-earlier", "chan-settings", "members-refresh", "members-close", "members-mention", "model-picker", "investigate", "handoff", "manage-members"].includes(d.act), expect: (d) => ({ staysPlace: true }) },
   { when: (d) => d.act === "close-sheet", expect: () => ({ notExists: "#sheet[open]" }) },

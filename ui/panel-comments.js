@@ -98,6 +98,7 @@ function source(s) {
       return { kind: "diff", path: st.sel.path, data: st.file, commit: st.data.head?.oid, st };
   } else if (tab.tool === "file") {
     const v = fileView(s,tab), data = v?.data;
+    if (data?.private || v?.editing || v?.dirty) return;
     if (data?.state === "ok" && (data.kind === "image" || typeof data.text === "string"))
       return { kind: data.kind === "image" ? "image" : "code", path: data.attachmentId ? attachmentLabel(data.path) : tab.resource, data };
   }

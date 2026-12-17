@@ -123,6 +123,7 @@
   background: var(--bg-inset);
   cursor: zoom-in;
 }
+#thread .ci-image-panel { position: absolute; top: 6px; right: 6px; background: var(--bg-inset); }
 .ci-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .ci-thumb img:not([src]) { visibility: hidden; }
 .ci-more {

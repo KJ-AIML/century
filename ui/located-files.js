@@ -11,10 +11,10 @@
 // thread repaints when they arrive. Everything is escaped.
 import { esc, icon } from "./visuals.js";
 import { chatTh } from "./chat-th.js";
-import { fileType, formatSize, previewable, previewHtml, revealLabel } from "./chat-images.js";
+import { panelFile, sourceFile, fileType, formatSize, previewable, previewHtml, revealLabel } from "./chat-images.js";
 
 const T = (en, th) => (chatTh() ? th : en);
-const FILE_HINT = /[\w-]\.(?:pdf|md|markdown|txt|csv|tsv|json|log|rtf|png|jpe?g|gif|webp|heic|bmp|tiff?|docx?|xlsx?|pptx?|od[tsp]|pages|numbers|key|epub|mp3|wav|m4a|mp4|mov|webm|zip)\b/i;
+const FILE_HINT = /[\w-]\.(?:mdx|htm|html|rs|js|mjs|cjs|ts|mts|cts|tsx|jsx|css|scss|less|vue|svelte|py|go|c|cc|cpp|h|hpp|cs|java|kt|swift|rb|php|sh|ps1|sql|jsonl|jsonc|yaml|yml|toml|xml|svg|ini|lock|diff|patch|pdf|md|markdown|txt|csv|tsv|json|log|rtf|png|jpe?g|gif|webp|heic|bmp|tiff?|docx?|xlsx?|pptx?|od[tsp]|pages|numbers|key|epub|mp3|wav|m4a|mp4|mov|webm|zip)\b/i;
 
 /** Rows per message id: undefined = not asked yet, null = asking, [] = none. */
 export const located = new Map();
@@ -35,9 +35,14 @@ export function locatedFilesHtml(message, taskId = message?.taskId) {
   const cards = list.map((r) => {
     const kind = fileType(r.name), name = String(r.name || "");
     const data = `data-task="${esc(taskId)}" data-message="${esc(message.id)}" data-path="${esc(r.path)}"`;
+    const external = T("Open in default app", "เปิดด้วยแอปเริ่มต้น");
+    const panel = panelFile(name);
+    const open = panel ? `<button type="button" class="ci-file-btn" data-act="panel-located" data-task="${esc(taskId)}" data-id="${esc(message.id)}" data-file="${esc(r.path)}" data-name="${esc(name)}" aria-label="${esc(T(`Open ${name} in Century`, `เปิด ${name} ใน Century`))}">${icon("panel", 13)}<span>${esc(T("Open", "เปิด"))}</span></button>` +
+      (sourceFile(name) ? "" : `<button type="button" class="ci-file-btn is-icon" data-act="lf-open" ${data} title="${esc(external)}" aria-label="${esc(external + ": " + name)}">${icon("open", 12)}</button>`)
+      : `<button type="button" class="ci-file-btn" data-act="lf-open" ${data} aria-label="${esc(T(`Open ${name}`, `เปิด ${name}`))}">${icon("open", 12)}<span>${esc(T("Open", "เปิด"))}</span></button>`;
     return `<div class="ci-file lf-file" data-type="${kind.type}"><span class="ci-badge" data-type="${kind.type}" aria-hidden="true">${icon("file", 18)}<b>${esc(kind.badge)}</b></span>` +
       `<span class="ci-file-text"><strong title="${esc(r.path)}">${esc(name)}</strong><small>${esc([kind.label, formatSize(r.size)].filter(Boolean).join(" · "))}</small></span>` +
-      `<span class="ci-file-acts"><button type="button" class="ci-file-btn" data-act="lf-open" ${data} aria-label="${esc(T(`Open ${name}`, `เปิด ${name}`))}">${icon("open", 12)}<span>${esc(T("Open", "เปิด"))}</span></button>` +
+      `<span class="ci-file-acts">${open}` +
       `<button type="button" class="ci-file-btn is-icon" data-act="lf-reveal" ${data} title="${esc(reveal)}" aria-label="${esc(reveal + ": " + name)}">${icon("folder", 13)}</button></span>` +
       (previewable({name, size: r.size}) ? previewHtml(name, `data-ci-preview="" data-lf-path="${esc(r.path)}" data-task="${esc(taskId)}" data-message="${esc(message.id)}"`) : "") + `</div>`;
   }).join("");
