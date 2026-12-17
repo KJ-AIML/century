@@ -41,7 +41,6 @@ imagesize = "0.13"
 regex = "1"
 tauri-plugin-notification = "~2.8.1"
 tauri-plugin-updater = "=2.14.1"
-tauri-plugin-process = "=2.4.0"
 keyring = { version = "3.6.3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
 ureq = "3.5.1"
 

@@ -67,11 +67,16 @@ async fn dispatch(
         return tauri::async_runtime::spawn_blocking(move || media::command(&team, &label, &op, &payload))
             .await.map_err(|e| e.to_string())?;
     }
-    match op.as_str() {
-        "desktop.checkForUpdate" => return updates::check(&app).await,
-        "desktop.updateStatus" => return updates::cached(&app).await,
-        "desktop.installUpdate" => return updates::install(&app, &payload).await,
-        _ => {}
+    if matches!(op.as_str(), "desktop.checkForUpdate" | "desktop.updateStatus" | "desktop.installUpdate") {
+        let url = webview.url().map_err(|_| "Untrusted updater window.")?;
+        if !local_page::trusted(webview.label(), &url) {
+            return Err("Only the main Century window can manage updates.".into());
+        }
+        return match op.as_str() {
+            "desktop.checkForUpdate" => updates::check(&app).await,
+            "desktop.installUpdate" => updates::install(&app, &payload).await,
+            _ => updates::cached(&app).await,
+        };
     }
     if op == "desktop.openLocalPage" {
         return tauri::async_runtime::spawn_blocking(move || local_page::open(webview, &payload))
@@ -341,7 +346,6 @@ pub fn run() {
             tauri::async_runtime::spawn_blocking(move || responder.respond(media::serve(&label, req)));
         })
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updates::Updates::default())
         .setup(|app| {

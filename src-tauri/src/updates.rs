@@ -42,7 +42,7 @@ pub(crate) fn startup(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         if let Ok(info) = check(&app).await {
             if info["version"].is_string() {
-                let _ = app.emit("century-update-available", info);
+                let _ = app.emit_to("main", "century-update-available", info);
             }
         }
     });
