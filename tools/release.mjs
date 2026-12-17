@@ -15,7 +15,10 @@ export function validate(tag, config, cargo) {
   assert.match(config.version, /^\d+\.\d+\.\d+$/);
   assert.equal(tag, 'v' + config.version);
   assert.equal(cargo.match(/^version = "([^"]+)"/m)?.[1], config.version);
-  if (config.plugins.updater.pubkey === '') return null;
+  if (config.plugins.updater.pubkey === '') {
+    assert.equal(tag, 'v0.1.0', 'A Tauri updater public key is required for releases after v0.1.0');
+    return null;
+  }
   const key = decode(config.plugins.updater.pubkey).split(/\r?\n/)[1];
   assert.equal(Buffer.from(key || '', 'base64').length, 42, 'Invalid Tauri updater public key');
   return key;
