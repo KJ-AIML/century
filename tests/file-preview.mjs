@@ -184,6 +184,7 @@ const inert = (html, what) => {
   const ops = [];
   const invoke = async (op, p) => {
     ops.push([op, p]);
+    if (op === "file.viewLocated") return { state: "ok", kind: "markdown", text: "# From a post", path: "doc.md" };
     if (op === "attachment.get" && p.id === "a1") return { text: "# B0 browser isolation decision\n\n- Windows: 19 of 22\n\n<script>x</script>" };
     if (op === "attachment.get") return { text: "plain *text*" };
     if (op === "attachment.open") return null;
@@ -198,6 +199,8 @@ const inert = (html, what) => {
     FP.fileSurface(s, tab); await tick(); await tick();
     return FP.fileSurface(s, tab);
   };
+  assert.match(await surface("located:m1:D:/folder/doc.md", "doc.md"), /<h1>From a post<\/h1>/);
+  assert.deepEqual(ops.pop(), ["file.viewLocated", { taskId: "t1", messageId: "m1", path: "D:/folder/doc.md" }]);
   const md = await surface("attachment:m1:a1", "b0-browser-isolation.md");
   assert.match(md, /class="file-view" data-kind="markdown"/, "a .md attachment is Markdown, not code");
   assert.match(md, /data-act="fp-format" data-id="preview" aria-pressed="true"/, "it opens on Preview");

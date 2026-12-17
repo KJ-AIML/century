@@ -101,6 +101,7 @@ fn route(team: &Arc<team::Team>, core: &Controller, op: &str, payload: Value) ->
         // Files an agent's post names by path (KJ's real use: a path instead of an attachment).
         "file.located" => return attachments::located(team, &payload),
         "file.openLocated" => return attachments::open_located(team, &payload, true),
+        "file.viewLocated" => return attachments::view_located(team, &payload),
         "file.previewLocated" => return attachments::preview_located(team, &payload),
         // Auto checkpoint & Continue here (checkpoint.rs).
         "desktop.checkpointContinue" => return checkpoint::continue_here(team, core, &payload),

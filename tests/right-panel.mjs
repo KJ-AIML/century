@@ -234,6 +234,11 @@ const base = (extra = {}) => ({
   assert.ok(fire(button({ id: "m1", file: "a1" }, true)).prevented);
   assert.equal(RP.activeSurface(state), "file:attachment:m1:a1");
   assert.equal(ui.opener, '#sheet [data-act="panel-attachment"][data-id="m1"][data-file="a1"]');
+  const local = { act: "panel-located", task: "t", id: "m1", file: "D:/repo/doc.md", name: "doc.md" };
+  assert.ok(fire(button(local)).prevented);
+  assert.equal(RP.activeSurface(state), "file:located:m1:D:/repo/doc.md");
+  assert.equal(fire(button({ ...local, task: "other" })).prevented, false);
+  assert.deepEqual(ops, []);
   // A deleted post or another thread: no tab; a conversation card falls back to the default app.
   const before = RP.panelOf(state).tabs.length;
   assert.ok(fire(button({ task: "t", id: "gone", file: "a2" })).prevented);

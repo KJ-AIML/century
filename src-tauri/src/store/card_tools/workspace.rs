@@ -107,7 +107,7 @@ pub(super) fn relative_path(raw: &str) -> Result<String> {
     Ok(path.to_owned())
 }
 
-fn kind(path: &str) -> &'static str {
+pub(super) fn kind(path: &str) -> &'static str {
     let name = path.rsplit('/').next().unwrap_or(path);
     let ext = name
         .rsplit_once('.')

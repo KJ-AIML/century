@@ -8,6 +8,18 @@ mod workspace;
 pub(super) use workspace::reveal_folder;
 use workspace::{mentions, relative_path, ProjectFiles, MISSING, REPLACED};
 
+pub(crate) fn source_name(name: &str) -> bool {
+    matches!(workspace::kind(name), "markdown" | "text" | "html")
+}
+
+pub(crate) fn located_preview(root: PathBuf, path: &Path) -> Result<Value> {
+    let mut files = ProjectFiles::new(Some(root))?;
+    let relative = files.picked_path(path)?;
+    let mut result = files.preview(&relative)?;
+    result["state"] = json!("ok");
+    Ok(result)
+}
+
 const STEP_ROWS: &str = "SELECT id,parent_id AS parentId,title,done FROM card_steps";
 
 pub(super) fn initialize(db: &Connection) -> Result<()> {

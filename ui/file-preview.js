@@ -94,15 +94,20 @@ async function load(taskId, path) {
   const selectionId = picks.get(k);
   let data;
   try {
-    if (path.startsWith("attachment:")) {
+    if (path.startsWith("located:")) {
+      const split = path.indexOf(":", 8);
+      if (split <= 8) throw Error(L("Message unavailable"));
+      const messageId = path.slice(8, split), file = path.slice(split + 1);
+      data = normalize(await api.invoke("file.viewLocated", { taskId, messageId, path: file }));
+    } else if (path.startsWith("attachment:")) {
       const [, messageId, id] = path.split(":");
       const thread = api.state.threadFor === taskId ? api.state.thread : [];
       const post = thread.find(m => m.id === messageId && !m.deleted) ||
         thread.find(m => !m.deleted && m.quotePreview?.taskId === taskId && m.quotePreview.id === messageId && !m.quotePreview.deleted)?.quotePreview;
       const att = post?.attachments?.find(f => f.id === id);
       if (!att) throw Error(L("Message unavailable"));
-      const r = await api.invoke("attachment.get", { taskId, id, dataUrl: true });
-      data = { state: "ok", kind: att.kind === "image" ? "image" : /\.(md|markdown)$/i.test(String(att.name || "")) ? "markdown" : "text", dataUrl: r.dataUrl,
+      const r = await api.invoke("attachment.get", { taskId, id, dataUrl: true, sourceText: true });
+      data = { state: "ok", kind: att.kind === "image" ? "image" : /\.(md|mdx|markdown)$/i.test(String(att.name || "")) ? "markdown" : "text", dataUrl: r.dataUrl,
         text: r.text, contentHash:r.contentHash, size: att.size, width: r.w || att.w, height: r.h || att.h, path: att.name, messageId, attachmentId: id,
         from: [post.author, stamp(post.createdAt)].filter(Boolean).join(" · ") };
     } else data = normalize(await api.invoke("file.view", selectionId ? { taskId, selectionId } : { taskId, path }));
@@ -159,7 +164,7 @@ function stateCard(glyph, title, text, buttons) {
 
 /** The body of a file tab: path bar with tools, then the preview or its state (03a, 03c, 08a). */
 export function fileSurface(s, tab, { linked = false } = {}) {
-  const v = ensure(s, tab), d = v.data, path = d?.attachmentId ? d.path : tab.resource.startsWith('attachment:') ? tab.title : tab.resource;
+  const v = ensure(s, tab), d = v.data, path = /^(attachment|located):/.test(tab.resource) ? d?.path || tab.title : tab.resource;
   const close = '<button type="button" class="text-button fp-close" data-act="panel-close" data-id="' + esc(tab.key) + '">' + esc(L("Close tab")) + "</button>";
   const search = '<button type="button" class="button compact fp-search" data-act="panel-open" data-id="file">' + icon("search", 14) + esc(L("Search files")) + "</button>";
   let meta = "", formats = "", body, foot = "";
@@ -173,7 +178,7 @@ export function fileSurface(s, tab, { linked = false } = {}) {
     body = stateCard("file", L("Open this file again"), d.reason || L("Open this file again to keep reading."), search + close);
   } else if (d.state !== "ok") {
     body = stateCard("alert", L("Can't preview this file"), d.reason || L("Preview unavailable for this file."),
-      '<button type="button" class="button compact" data-act="fp-retry" data-id="' + esc(path) + '">' + icon("refresh", 14) + esc(L("Try again")) + "</button>" + close);
+      '<button type="button" class="button compact" data-act="fp-retry" data-id="' + esc(tab.resource) + '">' + icon("refresh", 14) + esc(L("Try again")) + "</button>" + close);
   } else if (d.kind === "image") {
     const problem = imageCheck(d);
     meta = problem ? "" : '<span class="fp-meta">' + esc(d.width + " × " + d.height) + "</span>";

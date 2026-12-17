@@ -297,11 +297,15 @@ pub(crate) fn get(team: &Team, p: &Value) -> Result<Value, String> {
         let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
         out["dataUrl"] = json!(format!("data:{mime};base64,{}", STANDARD.encode(bytes)));
     }
-    if TEXT_MIMES.contains(&mime) && row["size"].as_u64().is_some_and(|n| n <= TEXT_PREVIEW_LIMIT) {
+    let source = p["sourceText"] == true && mime == "application/octet-stream" && row["name"].as_str()
+        .is_some_and(|name| crate::store::card_tools::source_name(name));
+    if (TEXT_MIMES.contains(&mime) || source) && row["size"].as_u64().is_some_and(|n| n <= TEXT_PREVIEW_LIMIT) {
         let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
         // Hash original bytes, not a lossy UTF-8 round trip.
         out["contentHash"] = json!(format!("{:x}", Sha256::digest(&bytes)));
-        out["text"] = json!(String::from_utf8_lossy(&bytes));
+        if !source || (!bytes.contains(&0) && std::str::from_utf8(&bytes).is_ok()) {
+            out["text"] = json!(String::from_utf8_lossy(&bytes));
+        }
     }
     Ok(out)
 }
@@ -401,7 +405,8 @@ pub(crate) fn locate(root: &Path, body: &str) -> Vec<PathBuf> {
         for path in candidates {
             let Ok(real) = path.canonicalize() else { continue };
             let ext = real.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-            if real.starts_with(&root) && real.is_file() && OPENABLE.contains(&ext.as_str()) && !found.contains(&real) {
+            let source = real.file_name().and_then(|n| n.to_str()).is_some_and(crate::store::card_tools::source_name);
+            if real.starts_with(&root) && real.is_file() && (OPENABLE.contains(&ext.as_str()) || source) && !found.contains(&real) {
                 found.push(real);
             }
         }
@@ -412,10 +417,14 @@ pub(crate) fn locate(root: &Path, body: &str) -> Vec<PathBuf> {
     found
 }
 
-fn located_in(team: &Team, p: &Value) -> Result<Vec<PathBuf>, String> {
+fn located_post(team: &Team, p: &Value) -> Result<Value, String> {
     let task = p["taskId"].as_str().filter(|s| !s.is_empty()).ok_or("Missing taskId.")?;
     let message = p["messageId"].as_str().filter(|s| !s.is_empty()).ok_or("Missing messageId.")?;
-    let row = team.store().team("attachment-message-paths", &json!({"taskId": task, "messageId": message}))?;
+    team.store().team("attachment-message-paths", &json!({"taskId": task, "messageId": message}))
+}
+
+fn located_in(team: &Team, p: &Value) -> Result<Vec<PathBuf>, String> {
+    let row = located_post(team, p)?;
     Ok(match row["root"].as_str() {
         Some(root) => locate(Path::new(root), row["body"].as_str().unwrap_or("")),
         None => Vec::new(),
@@ -432,6 +441,23 @@ pub(crate) fn located(team: &Team, p: &Value) -> Result<Value, String> {
     })).collect::<Vec<_>>()))
 }
 
+// Match the exact canonical path issued by file.located, then apply the same
+// exclusions and open-handle checks as file.view to its project-relative name.
+fn located_target(team: &Team, p: &Value) -> Result<(PathBuf, PathBuf), String> {
+    let row = located_post(team, p)?;
+    let root = PathBuf::from(row["root"].as_str().ok_or("Missing project.")?);
+    let wanted = p["path"].as_str().ok_or("Missing path.")?;
+    let path = locate(&root, row["body"].as_str().unwrap_or("")).into_iter()
+        .find(|f| f.to_str() == Some(wanted))
+        .ok_or("This file is no longer on this device.")?;
+    Ok((root, path))
+}
+
+pub(crate) fn view_located(team: &Team, p: &Value) -> Result<Value, String> {
+    let (root, path) = located_target(team, p)?;
+    crate::store::card_tools::located_preview(root, &path).map_err(|e| e.to_string())
+}
+
 /// `file.openLocated {taskId, messageId, path, reveal?}`: opens (or shows) one of those files;
 /// the path must be one the post names (checked again here).
 pub(crate) fn open_located(team: &Team, p: &Value, launch: bool) -> Result<Value, String> {
@@ -440,6 +466,10 @@ pub(crate) fn open_located(team: &Team, p: &Value, launch: bool) -> Result<Value
         .into_iter()
         .find(|f| f.to_string_lossy() == wanted)
         .ok_or("This file is no longer on this device.")?;
+    if p["reveal"] != true && !path.extension().and_then(|e| e.to_str())
+        .is_some_and(|e| OPENABLE.contains(&e.to_ascii_lowercase().as_str())) {
+        return Err("Open source files in the panel.".into());
+    }
     if !launch {
         return Ok(json!({"path": path.to_string_lossy(), "opened": false}));
     }
@@ -625,6 +655,16 @@ mod tests {
         let rows = located(&team, &json!({"taskId": task, "messageId": post["id"]})).unwrap();
         let names: Vec<&str> = rows.as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["story.pdf", "notes.md", "cover.png"], "inside the project, existing, safe to open; once each");
+        let note = json!({"taskId": task, "messageId": post["id"], "path": rows[1]["path"]});
+        let shown = view_located(&team, &note).unwrap();
+        assert_eq!(shown["kind"], "markdown");
+        assert_eq!(shown["text"], "x");
+        assert_eq!(shown["state"], "ok");
+        for bad in ["../outside.pdf", "notes.md:stream", "C:/other.txt", "//host/share/test.md"] {
+            let mut forged = note.clone();
+            forged["path"] = json!(bad);
+            assert!(view_located(&team, &forged).is_err());
+        }
         let story = rows[0]["path"].as_str().unwrap().to_owned();
         assert_eq!(open_located(&team, &json!({"taskId": task, "messageId": post["id"], "path": story}), false).unwrap()["opened"], false);
         // Only a path the post names; never a program, never outside the project.
@@ -722,6 +762,9 @@ mod tests {
         assert!(cached["path"].as_str().unwrap().ends_with(".bin"));
         assert!(cached.get("dataUrl").is_none());
         assert!(cached.get("text").is_none(), "octet-stream never previews as text");
+        let source = get(&team, &json!({"taskId":task,"id":logo["id"],"sourceText":true})).unwrap();
+        assert!(source["text"].as_str().unwrap().starts_with("<svg"));
+        assert!(source.get("dataUrl").is_none());
         // A name with a path loses it; the cache path comes from the ID only.
         let evil = add(&team, &json!({"taskId": task, "dataBase64": STANDARD.encode(b"hello"), "name": "../../../etc/passwd.txt"})).unwrap();
         assert_eq!(evil["name"], "passwd.txt");

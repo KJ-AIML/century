@@ -113,6 +113,7 @@ const fakeRead = async (f) => `data:${f.type || "application/octet-stream"};base
   assert.match(one, /width:360px/, "one image is up to 360 px wide");
   assert.match(attachmentsHtml({ id: "m1", attachments: [img("p", 900, 1800)] }, "t1"), /width:180px/, "a tall image keeps its aspect within 360 px");
   assert.match(one, /alt="a.png"/);
+  assert.match(one, /data-act="panel-attachment" data-task="t1" data-id="m1"/);
   assert.match(one, /data-act="ci-view" data-task="t1" data-message="m1" data-index="0"/);
   assert.ok(!/\ssrc=/.test(one), "images load lazily (no src in the painted markup)");
   assert.match(attachmentsHtml({ id: "m", attachments: [img("a"), img("b"), img("c")] }), /data-layout="three"/);
@@ -137,7 +138,11 @@ const fakeRead = async (f) => `data:${f.type || "application/octet-stream"};base
   assert.match(md, /<small>Markdown · 900 B<\/small>/, "the card says Markdown (11a)");
   assert.match(md, /<details class="ci-preview" data-md="1" [^>]*><summary>.*<div class="ci-preview-body is-md"/s, "Markdown previews in a block, not a <pre>");
   assert.match(attachmentsHtml({ id: "m9", attachments: [{ id: "k", kind: "file", name: "GUIDE.MARKDOWN", size: 9 }] }, "t1"), /data-act="panel-attachment"/);
-  for (const name of ["r.pdf", "notes.txt", "data.json", "notes.md.zip"]) {
+  for (const name of ["notes.txt", "data.json", "code.rs", "index.js", "test.png"]) {
+    const card = attachmentsHtml({ id: "m9", attachments: [{ id: "x", kind: "file", name, size: 9 }] }, "t1");
+    assert.match(card, /data-act="panel-attachment"/, name);
+  }
+  for (const name of ["r.pdf", "notes.md.zip"]) {
     const card = attachmentsHtml({ id: "m9", attachments: [{ id: "x", kind: "file", name, size: 9 }] }, "t1");
     assert.ok(!card.includes("panel-attachment") && !card.includes("data-md"), name + " keeps the default-app Open");
     assert.equal((card.match(/data-act="ci-file-open"/g) || []).length, 1, name);

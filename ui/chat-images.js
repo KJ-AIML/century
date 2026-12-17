@@ -32,6 +32,9 @@ const TYPES = [
   { type: "text", mime: /^text\/|json|xml|markdown|yaml|toml|javascript/i, ext: /^(txt|md|markdown|json|log|ya?ml|toml|xml|js|mjs|ts|tsx|jsx|rs|py|go|html|css|sh)$/i, en: "Text", th: "ข้อความ" },
 ];
 const extOf = (name) => { const m = /\.([a-z0-9]{1,8})$/i.exec(String(name || "")); return m ? m[1].toLowerCase() : ""; };
+export const sourceFile = name => /^(mdx|htm|html|rs|js|mjs|cjs|ts|mts|cts|tsx|jsx|css|scss|less|vue|svelte|py|go|c|cc|cpp|h|hpp|cs|java|kt|swift|rb|php|sh|ps1|sql|jsonl|jsonc|yaml|yml|toml|xml|svg|ini|lock|diff|patch)$/i.test(extOf(name));
+export const panelFile = name => sourceFile(name) || /^(md|markdown|txt|csv|tsv|json|log|png|jpe?g|gif|webp)$/i.test(extOf(name));
+
 /** .md / .markdown files open in Century's file tab and preview as rendered Markdown. */
 export const isMarkdown = (name) => /^(md|markdown)$/.test(extOf(name));
 
@@ -184,7 +187,8 @@ function cellHtml(taskId, messageId, att, index, total, more) {
   const label = total > 1 ? T(`Open image ${name} (${index + 1} of ${total})`, `เปิดรูป ${name} (${index + 1} จาก ${total})`) : T(`Open image ${name}`, `เปิดรูป ${name}`);
   if (failed.has(att.id)) return `<div class="ci-cell is-broken" data-ci-cell="${esc(att.id)}">${brokenHtml(taskId, att)}</div>`;
   return `<div class="ci-cell" data-ci-cell="${esc(att.id)}"${ratio}><button type="button" class="ci-thumb" data-act="ci-view" data-task="${esc(taskId)}" data-message="${esc(messageId)}" data-index="${index}" data-id="${esc(att.id)}" aria-label="${esc(label + (more ? T(`, ${more} more`, ` และอีก ${more} รูป`) : ""))}">
-    <img data-ci-img="${esc(att.id)}" data-task="${esc(taskId)}" alt="${esc(name)}"${Number(att.w) > 0 ? ` width="${Number(att.w)}" height="${Number(att.h)}"` : ""} decoding="async">${more ? `<span class="ci-more" aria-hidden="true">+${more}</span>` : ""}</button></div>`;
+    <img data-ci-img="${esc(att.id)}" data-task="${esc(taskId)}" alt="${esc(name)}"${Number(att.w) > 0 ? ` width="${Number(att.w)}" height="${Number(att.h)}"` : ""} decoding="async">${more ? `<span class="ci-more" aria-hidden="true">+${more}</span>` : ""}</button>
+    <button type="button" class="ci-file-btn is-icon ci-image-panel" data-act="panel-attachment" data-task="${esc(taskId)}" data-id="${esc(messageId)}" data-file="${esc(att.id)}" aria-label="${esc(T(`Open ${name} in Century`, `เปิด ${name} ใน Century`))}">${icon("panel", 14)}</button></div>`;
 }
 
 export function brokenHtml(taskId, att) {
@@ -196,9 +200,9 @@ export function brokenHtml(taskId, att) {
 
 function fileCardHtml(taskId, att, messageId = "") {
   const kind = fileType(att.name, att.mime), name = String(att.name || T("File", "ไฟล์"));
-  const reveal = revealLabel(), inApp = Boolean(messageId) && isMarkdown(att.name);
+  const reveal = revealLabel(), inApp = Boolean(messageId) && panelFile(name);
   const external = T("Open in default app", "เปิดด้วยแอปเริ่มต้น");
-  // Markdown opens in the work panel's file tab; the icon button keeps the default app one click away.
+  // Supported files open in the work panel's file tab; the icon button keeps the default app one click away.
   const openBtn = inApp
     ? `<button type="button" class="ci-file-btn" data-act="panel-attachment" data-task="${esc(taskId)}" data-id="${esc(messageId)}" data-file="${esc(att.id)}" aria-label="${esc(T(`Open ${name} in Century`, `เปิด ${name} ใน Century`))}">${icon("panel", 13)}<span>${esc(T("Open", "เปิด"))}</span></button>
       <button type="button" class="ci-file-btn is-icon" data-act="ci-file-open" data-task="${esc(taskId)}" data-id="${esc(att.id)}" title="${esc(external)}" aria-label="${esc(external + ": " + name)}">${icon("open", 12)}</button>`
@@ -263,7 +267,7 @@ export function attachmentRowsHtml(items, taskId, panel = false) {
     const name = String(att.name || kind.label);
     const meta = [formatSize(att.size), message.author, shortTime(message.createdAt)].filter(Boolean).join(" · ");
     return `<div class="ci-side-row" data-ci-side="${esc(att.id)}">
-      <button type="button" class="ci-side-main" data-act="${panel && (image || previewable(att)) ? "panel-attachment" : "jump-question"}" data-id="${esc(message.id)}" data-file="${esc(att.id)}" title="${esc(panel && (image || previewable(att)) ? name : T(`Go to the message with ${name}`, `ไปที่ข้อความที่มี ${name}`))}">
+      <button type="button" class="ci-side-main" data-act="${panel && (image || panelFile(name) || previewable(att)) ? "panel-attachment" : "jump-question"}" data-id="${esc(message.id)}" data-file="${esc(att.id)}" title="${esc(panel && (image || panelFile(name) || previewable(att)) ? name : T(`Go to the message with ${name}`, `ไปที่ข้อความที่มี ${name}`))}">
         <span class="ci-badge" data-type="${kind.type}" aria-hidden="true">${icon(image ? "image" : "file", 15)}<b>${esc(kind.badge)}</b></span>
         <span class="ci-side-text"><strong>${esc(name)}</strong><small>${esc(meta)}</small></span></button>
       <button type="button" class="ci-file-btn is-icon" data-act="ci-file-open" data-task="${esc(taskId)}" data-id="${esc(att.id)}" title="${esc(T("Open", "เปิด"))}" aria-label="${esc(T(`Open ${name}`, `เปิด ${name}`))}">${icon("open", 12)}</button>

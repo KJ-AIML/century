@@ -332,12 +332,12 @@ export function installRightPanel({ state, paint, saveView = () => {}, closeMemb
       return;
     }
     if (act === "desk-inspector") { if (!state.inspectorOpen) opener = selectorFor(el) || opener; return; }
-    // An attachment opens as a file tab, from the Files list or from a Markdown card in the
-    // conversation (which opens the panel and remembers the card for Esc focus return).
-    if (act === "panel-attachment") {
-      const att = state.threadFor === state.taskId && state.thread.find(m => !m.deleted && m.id === id)
-        ?.attachments?.find(f => f.id === el.dataset.file);
-      if (!att) {
+    if (act === "panel-attachment" || act === "panel-located") {
+      const post = state.threadFor === state.taskId && state.thread.find(m => !m.deleted && m.id === id);
+      const located = act === "panel-located";
+      const att = located ? null : post?.attachments?.find(f => f.id === el.dataset.file);
+      if (located && (!post || el.dataset.task !== state.taskId || !el.dataset.file)) return;
+      if (!located && !att) {
         // A card from a thread that is no longer loaded: fall back to the default app.
         if (!inPanel(el) && invoke && el.dataset.task && el.dataset.file) {
           e.preventDefault(); e.stopPropagation();
@@ -350,9 +350,9 @@ export function installRightPanel({ state, paint, saveView = () => {}, closeMemb
         opener = selectorFor(el) || opener;
         if (!state.inspectorOpen) { state.inspectorOpen = true; closeMembers(); }
       }
-      const resource = "attachment:" + id + ":" + att.id;
+      const resource = (located ? "located:" : "attachment:") + id + ":" + el.dataset.file;
       reloadFile(state, resource);
-      openTool(state, "file", resource, att.name);
+      openTool(state, "file", resource, located ? el.dataset.name : att.name);
       commit(activeTabSel());
       return;
     }
