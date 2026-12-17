@@ -362,6 +362,77 @@ mod tests {
         assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
     }
 
+    // A self-relative descriptor has independent owner and DACL offsets. Never
+    // index one descriptor with an offset or ACE size read from another.
+    #[cfg(windows)]
+    #[derive(Debug, PartialEq)]
+    struct Access<'a> {
+        control: u16,
+        owner: &'a [u8],
+        revision: u8,
+        entries: Vec<&'a [u8]>,
+    }
+
+    #[cfg(windows)]
+    fn access(data: &[u8]) -> Option<Access<'_>> {
+        fn word(bytes: &[u8]) -> Option<usize> {
+            Some(u32::from_le_bytes(bytes.try_into().ok()?) as usize)
+        }
+        let header = data.get(..20)?;
+        let control = u16::from_le_bytes([header[2], header[3]]);
+        if header[0] != 1 || control & 0x8004 != 0x8004 {
+            return None; // Require a self-relative descriptor with a DACL.
+        }
+        let owner_offset = word(&header[4..8])?;
+        let acl_offset = word(&header[16..20])?;
+        if owner_offset < 20 || acl_offset < 20 {
+            return None;
+        }
+        let sid = data.get(owner_offset..)?;
+        let owner = sid.get(..8 + 4 * usize::from(*sid.get(1)?))?;
+        let acl = data.get(acl_offset..)?;
+        let head = acl.get(..8)?;
+        let size = usize::from(u16::from_le_bytes([head[2], head[3]]));
+        let count = u16::from_le_bytes([head[4], head[5]]);
+        let mut remaining = acl.get(8..size)?;
+        let mut entries = Vec::new();
+        for _ in 0..count {
+            let ace = remaining.get(..4)?;
+            let len = usize::from(u16::from_le_bytes([ace[2], ace[3]]));
+            if len < 4 || len % 4 != 0 {
+                return None;
+            }
+            entries.push(remaining.get(..len)?);
+            remaining = remaining.get(len..)?;
+        }
+        Some(Access {
+            control,
+            owner,
+            revision: head[0],
+            entries,
+        })
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn editor_windows_descriptor_respects_acl_and_ace_lengths() {
+        let mut descriptor = [0u8; 44];
+        descriptor[..8].copy_from_slice(&[1, 0, 4, 128, 20, 0, 0, 0]);
+        descriptor[16] = 28;
+        descriptor[20] = 1;
+        descriptor[28..36].copy_from_slice(&[2, 0, 16, 0, 1, 0, 0, 0]);
+        descriptor[38] = 8;
+        assert_eq!(access(&descriptor).unwrap().entries.len(), 1);
+        for end in 0..descriptor.len() {
+            assert!(access(&descriptor[..end]).is_none());
+        }
+        for (index, value) in [(38, 0), (38, 12), (30, 12), (32, 2), (21, 255), (16, 255)] {
+            let mut invalid = descriptor;
+            invalid[index] = value;
+            assert!(access(&invalid).is_none());
+        }
+    }
+
     #[cfg(windows)]
     #[test]
     fn editor_windows_preserves_creation_time_hidden_and_alternate_stream() {
@@ -371,6 +442,15 @@ mod tests {
         let root = temp.path().canonicalize().unwrap();
         let path = root.join("note.txt");
         fs::write(&path, "before").unwrap();
+        // Freeze this temporary file's inherited permissions as explicit ACEs.
+        // Otherwise Windows may re-inherit a different set from the runner's
+        // temp folder during replacement. A protected DACL must survive exactly.
+        let protected = std::process::Command::new("icacls.exe")
+            .arg(&path)
+            .arg("/inheritance:d")
+            .output()
+            .unwrap();
+        assert!(protected.status.success(), "icacls failed: {protected:?}");
         let stream = root.join("note.txt:fixture");
         fs::write(&stream, "retained").unwrap();
         assert_ne!(
@@ -403,6 +483,8 @@ mod tests {
                     ),
                     0
                 );
+                assert!(needed as usize <= data.len());
+                data.truncate(needed as usize);
                 data
             }
         };
@@ -414,27 +496,11 @@ mod tests {
             .unwrap();
         let after = path.metadata().unwrap();
         assert_eq!(before.creation_time(), after.creation_time());
-        // Windows can upgrade a legacy self-relative descriptor to automatic
-        // inheritance on ReplaceFileW. Allow only that one-way annotation.
-        // Compare every SID, access bit, ACE order, and protection flag.
-        let mut after_security = security();
-        if original_security[3] & 4 == 0 && after_security[3] & 4 != 0 {
-            after_security[3] &= !4; // SE_DACL_AUTO_INHERITED (0x0400)
-            let acl = u32::from_le_bytes(after_security[16..20].try_into().unwrap()) as usize;
-            let count = u16::from_le_bytes(after_security[acl + 4..acl + 6].try_into().unwrap());
-            let mut ace = acl + 8;
-            for _ in 0..count {
-                if original_security[ace + 1] & 0x10 == 0 {
-                    after_security[ace + 1] &= !0x10; // INHERITED_ACE
-                }
-                ace += u16::from_le_bytes(after_security[ace + 2..ace + 4].try_into().unwrap())
-                    as usize;
-            }
-        }
-        assert!(
-            after_security == original_security,
-            "owner or access rules changed"
-        );
+        let after_security = security();
+        let original = access(&original_security).expect("invalid original security descriptor");
+        let saved = access(&after_security).expect("invalid saved security descriptor");
+        assert_ne!(original.control & 0x1000, 0, "expected a protected DACL");
+        assert_eq!(saved, original, "owner or access rules changed");
         assert_ne!(after.file_attributes() & FILE_ATTRIBUTE_HIDDEN, 0);
         assert_eq!(fs::read_to_string(&stream).unwrap(), "retained");
         assert_eq!(fs::read_to_string(&path).unwrap(), "after");

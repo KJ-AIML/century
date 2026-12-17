@@ -50,7 +50,7 @@ async fn dispatch(
     payload: Value,
 ) -> Result<Value, String> {
     // Native desktop only: neither the relay nor the headless host can write panel files.
-    if matches!(op.as_str(), "file.save" | "file.saveCopy") {
+    if op == "file.save" || op == "file.saveCopy" {
         let url = webview.url().map_err(|_| "Untrusted editor window.")?;
         if !local_page::trusted(webview.label(), &url) {
             return Err("Only the main Century window can save project files.".into());
