@@ -62,6 +62,9 @@
 .ctx-item.danger:hover:not([disabled]),
 .ctx-item.danger:focus-visible { background: var(--danger-bg); color: var(--danger); }
 .ctx-item[disabled] { opacity: 0.42; }
+.place-menu { min-width: min(236px, 96vw); max-height: calc(100vh - 16px); overflow: auto; }
+.place-menu .ctx-item span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.place-menu kbd { margin-left: auto; color: var(--muted); font: inherit; font-size: 11px; white-space: nowrap; }
 .ctx-sep {
   height: 1px;
   margin: 4px 6px;

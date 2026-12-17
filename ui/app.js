@@ -48,6 +48,7 @@ import { installAgentLibrary } from "./agent-library.js";
 import { installContextCare } from "./context-care.js";
 import { autostartNotice } from "./agent-autostart.js";
 import { installProjectAdmin } from "./project-admin.js";
+import { editActions, conversationMenus } from "./context-actions.js";
 import { installPlaceMenu, closePlaceMenu, spaceMenuItems, projectMenuItems } from "./place-menu.js";
 import { installChannels } from "./channels.js";
 import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage, syncSummary, creatorAgents } from "./spaces.js";
@@ -3766,16 +3767,8 @@ installProjectAdmin({
     { match: '[data-act="switch-workspace"][data-id]', build: (el) => projectMenu(project(el.dataset.id)) },
     { match: ".portfolio-project[data-project]", build: (el) => projectMenu(project(el.dataset.project)) },
     { match: '#nav .sb-place[data-act="workspace-menu"], #rail-tasks ~ .sb-head, .rail .sb-head .sb-place[data-act="workspace-menu"]', build: () => projectMenu(project(state.workspaceId)) },
-    { match: "#thread .chat-message[data-message]", build: (el) => {
-      const own = [...el.querySelectorAll(".chat-tools [data-act], .thread-actions [data-act]")].filter((b) => !b.disabled && !b.closest(".mention") && b.dataset.act !== "session" && (b.getAttribute("aria-label") || b.title || b.textContent.trim()));
-      const seen = new Set();
-      const items = own.filter((b) => { const k = b.dataset.act + ":" + (b.dataset.id || ""); if (seen.has(k)) return false; seen.add(k); return true; })
-        .map((b) => ({ label: (b.getAttribute("aria-label") || b.title || b.textContent).trim().replace(/\s+/g, " ").slice(0, 48), proxy: b, glyph: ["reply-question","quote-message"].includes(b.dataset.act) ? "corner" : b.dataset.act?.startsWith("chan-msg-") ? ({ "chan-msg-link": "link", "chan-msg-pin": "pin", "chan-msg-move": "arrow", "chan-msg-edit": "pencil", "chan-msg-delete": "trash" })[b.dataset.act] : "open" }));
-      const body = (state.thread || []).find((m) => m.id === el.dataset.message)?.body || "";
-      if (body) items.push({ label: T("Copy text", "คัดลอกข้อความ"), act: "pm-copy-text", id: el.dataset.message, glyph: "copy" });
-      return items.length ? { head: el.querySelector(".chat-head strong")?.textContent?.trim() || T("Message", "ข้อความ"), items } : null;
-    } },
-  ], { exclude: '[data-act="session"][data-id], .rail-task[data-act="task"], #page .bd-card, #page .bd-lrow, #space-rail .space-ch-btn' });
+    ...conversationMenus(state, { T, mac, copy, announce }),
+  ], { editMenu: field => editActions(field, { T, mac, announce }), exclude: '[data-act="session"][data-id], .rail-task[data-act="task"], #page .bd-card, #page .bd-lrow, #space-rail .space-ch-btn' });
   // The "…" button on a project card opens the same menu as a right-click.
   document.addEventListener("click", (e) => {
     const more = e.target.closest?.('[data-act="project-menu"]');
@@ -3784,13 +3777,6 @@ installProjectAdmin({
     const card = more.closest(".portfolio-project[data-project]");
     const r = more.getBoundingClientRect();
     card?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left, clientY: r.bottom + 4 }));
-  }, true);
-  document.addEventListener("click", (e) => {
-    const b = e.target.closest?.('[data-act="pm-copy-text"]');
-    if (!b) return;
-    e.preventDefault(); e.stopPropagation();
-    const text = (state.thread || []).find((m) => m.id === b.dataset.id)?.body || "";
-    copy(text).then((ok) => announce(ok ? tr("Message copied.", "คัดลอกข้อความแล้ว") : tr("Select the text to copy it.", "เลือกข้อความเพื่อคัดลอก")));
   }, true);
 }
 /**
