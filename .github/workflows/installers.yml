@@ -1,0 +1,81 @@
+name: Installers
+
+# Manual only: Actions > Installers > Run workflow. Builds unsigned Windows and macOS
+# installers and uploads them as workflow artifacts. It never creates a tag or a release.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows NSIS and MSI (unsigned)
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Tauri CLI into a job-local root
+        shell: pwsh
+        run: |
+          $env:CARGO_TARGET_DIR = Join-Path $env:RUNNER_TEMP 'tauri-cli-build'
+          cargo install tauri-cli --version =2.13.0 --locked --root (Join-Path $env:RUNNER_TEMP 'tauri-cli')
+      - name: Build the installers from tauri.conf.json
+        shell: pwsh
+        working-directory: src-tauri
+        run: |
+          & (Join-Path $env:RUNNER_TEMP 'tauri-cli\bin\cargo-tauri.exe') tauri build --bundles nsis,msi --ci --no-sign -- --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $nsis = Get-ChildItem target\release\bundle\nsis\*-setup.exe
+          $msi = Get-ChildItem target\release\bundle\msi\*.msi
+          if (!$nsis -or !$msi) { throw 'An installer is missing.' }
+          $nsis, $msi | ForEach-Object { Write-Host "$($_.Name) $($_.Length) bytes" }
+      - name: Upload the Windows installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: century-windows-${{ github.sha }}
+          path: |
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+            src-tauri/target/release/bundle/msi/*.msi
+          if-no-files-found: error
+          retention-days: 14
+
+  macos:
+    name: macOS dmg (${{ matrix.arch }}, unsigned)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26
+            arch: apple-silicon
+          - os: macos-15-intel
+            arch: intel
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select macOS OpenSSL
+        run: echo "OPENSSL_BIN=$(brew --prefix openssl@3)/bin/openssl" >> "$GITHUB_ENV"
+      - name: Build Century.app (ad-hoc sealed, no signing identity)
+        env:
+          TAURI_CLI_ROOT: ${{ runner.temp }}/tauri-cli
+        run: tools/build-mac-app.sh --target-dir "$RUNNER_TEMP/target"
+      - name: Pack the app into a dmg
+        run: |
+          app="$RUNNER_TEMP/target/release/bundle/macos/Century.app"
+          version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
+          stage="$RUNNER_TEMP/dmg"
+          mkdir -p "$stage" "$RUNNER_TEMP/out"
+          cp -R "$app" "$stage/"
+          ln -s /Applications "$stage/Applications"
+          dmg="$RUNNER_TEMP/out/Century_${version}_${{ matrix.arch }}.dmg"
+          hdiutil create -volname Century -srcfolder "$stage" -ov -format UDZO "$dmg"
+          hdiutil verify "$dmg"
+          ls -l "$dmg"
+      - name: Upload the macOS dmg
+        uses: actions/upload-artifact@v4
+        with:
+          name: century-macos-${{ matrix.arch }}-${{ github.sha }}
+          path: ${{ runner.temp }}/out/*.dmg
+          if-no-files-found: error
+          retention-days: 14
