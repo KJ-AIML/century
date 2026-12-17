@@ -24,8 +24,9 @@ function item(it, i) {
   if (it === "sep") return '<div class="ctx-sep" role="separator"></div>';
   const data = Object.entries(it.data || {}).map(([k, v]) => attr("data-" + k, v)).join("");
   return `<button type="button" role="menuitem" class="ctx-item${it.danger ? " danger" : ""}"` +
-    (it.proxy !== undefined ? ` data-place-proxy="${i}"` : `${attr("data-act", it.act)}${attr("data-id", it.id)}${data}`) +
-    `${it.disabled ? ` disabled${attr("title", it.why)}` : ""}>${icon(it.glyph || "right", 15)}<span>${esc(it.label)}</span></button>`;
+    (it.proxy || it.run ? ` data-place-proxy="${i}"` : `${attr("data-act", it.act)}${attr("data-id", it.id)}${data}`) +
+    `${it.disabled ? ` disabled${attr("title", it.why)}` : ""}>${it.glyph === false ? "" : icon(it.glyph || "right", 15)}<span>${esc(it.label)}</span>` +
+    (it.hint ? `<kbd>${esc(it.hint)}</kbd>` : "") + "</button>";
 }
 
 function place(x, y) {
@@ -36,27 +37,41 @@ function place(x, y) {
 
 /**
  * resolvers: [{ match: CSS selector, build(el, event) -> { head, sub, items } | null }], first match wins.
- * An item is { label, act, id, glyph, danger, disabled, why, data } or { label, proxy: element } or "sep".
+ * Items use delegated actions, a proxy element or a run callback. "sep" divides groups.
  */
-export function installPlaceMenu(resolvers, { exclude = "" } = {}) {
+export function installPlaceMenu(resolvers, { exclude = "", editMenu } = {}) {
   const open = (target, built, x, y) => {
     closePlaceMenu();
     returnFocus = target;
-    proxies = built.items.map((it) => (it && it.proxy) || null);
+    proxies = built.items;
     menu = document.createElement("div");
     menu.className = "ctx-menu place-menu";
     menu.setAttribute("role", "menu");
-    menu.setAttribute("aria-label", (built.head || "") + " actions");
+    menu.setAttribute("aria-label", built.label || (built.head || "") + " actions");
+    menu.tabIndex = -1;
     menu.innerHTML = (built.head ? `<div class="ctx-head"><strong>${esc(built.head)}</strong>${built.sub ? `<small>${esc(built.sub)}</small>` : ""}</div>` : "") +
-      built.items.filter(Boolean).map((it) => item(it, built.items.indexOf(it))).join("");
-    document.body.append(menu);
+      built.items.map((it, i) => it ? item(it, i) : "").join("");
+    (target.closest("dialog[open], [popover]:popover-open") || document.body).append(menu);
     place(x, y);
-    menu.querySelector(".ctx-item:not([disabled])")?.focus({ preventScroll: true });
+    (menu.querySelector(".ctx-item:not([disabled])") || menu).focus({ preventScroll: true });
   };
 
+  // Suppress WebView defaults even on surfaces that stop propagation or have no actions.
+  document.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    const field = e.target.closest?.("input, textarea, [contenteditable]");
+    if (!field) return;
+    e.stopPropagation();
+    closePlaceMenu();
+    const built = editMenu?.(field);
+    if (!built) return;
+    const rect = field.getBoundingClientRect();
+    const keyboard = !e.clientX && !e.clientY;
+    open(field, built, keyboard ? rect.left + 12 : e.clientX, keyboard ? rect.bottom : e.clientY);
+  }, true);
   document.addEventListener("contextmenu", (e) => {
     // Rows with their own menus (sessions, task cards, channels) keep them.
-    if (e.defaultPrevented || (exclude && e.target.closest?.(exclude))) { closePlaceMenu(); return; }
+    if (exclude && e.target.closest?.(exclude)) { closePlaceMenu(); return; }
     for (const r of resolvers) {
       const el = e.target.closest?.(r.match);
       if (!el) continue;
@@ -76,18 +91,35 @@ export function installPlaceMenu(resolvers, { exclude = "" } = {}) {
     if (!b) return;
     if (b.dataset.placeProxy !== undefined) {
       e.preventDefault(); e.stopPropagation();
-      const real = proxies[Number(b.dataset.placeProxy)];
-      closePlaceMenu();
-      if (real?.isConnected) real.click();
+      const action = proxies[Number(b.dataset.placeProxy)];
+      closePlaceMenu({ restore: true });
+      if (action.run) action.run();
+      else if (action.proxy?.isConnected) action.proxy.click();
       return;
     }
     // Let the delegated [data-act] handlers run first, then dismiss.
     setTimeout(closePlaceMenu, 0);
   }, true);
   document.addEventListener("keydown", (e) => {
+    if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!menu) e.target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      return;
+    }
     if (!menu) return;
     const items = [...menu.querySelectorAll(".ctx-item:not([disabled])")];
     const at = items.indexOf(document.activeElement);
+    if (!e.altKey && e.key.length === 1) {
+      const hint = (e.metaKey ? "⌘ " : e.ctrlKey ? "Ctrl " : "") + (e.shiftKey ? "Shift " : "") + e.key.toUpperCase();
+      const shortcut = [...menu.querySelectorAll(".ctx-item")].find(b => b.querySelector("kbd")?.textContent === hint);
+      if (shortcut) {
+        e.preventDefault();
+        e.stopPropagation();
+        shortcut.click();
+        return;
+      }
+    }
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePlaceMenu({ restore: true }); }
     else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); items[(at + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus(); }
     else if (e.key === "Home" || e.key === "End") { e.preventDefault(); (e.key === "Home" ? items[0] : items.at(-1))?.focus(); }
