@@ -25,6 +25,7 @@ mod project_admin;
 mod space_local;
 mod addressed;
 mod turns;
+mod perf;
 
 fn members_on(store: &Store, task: &Value) -> Vec<String> {
     store

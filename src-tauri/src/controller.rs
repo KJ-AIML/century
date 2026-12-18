@@ -301,7 +301,7 @@ impl Controller {
                 if !resume.is_null() {
                     data["autostart"] = resume;
                 }
-                data["installedTools"] = json!(crate::store::local_usage::detect_tools());
+                data["installedTools"] = json!(crate::store::local_usage::detect_tools_cached());
                 return Ok(data);
             }
             // Batch 2 P4: read-only review of a session branch vs local main (controller/review.rs).

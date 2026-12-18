@@ -714,9 +714,12 @@ async function refresh() {
       refreshAgain = false;
       // R8: Home is the Overview and the Desk without an open task; both get the signal scope.
       const home = state.view === "overview" || (state.view === "desk" && !state.taskId);
-      const scope = !state.workspaceId ? {} : {
+      // Archived cards show only in the Board's Archived section, so other views skip them.
+      const onBoard = ["board","desk"].includes(state.view);
+      const scope = !state.workspaceId ? {archivedWorkspace: false} : {
         ...(home ? {signalWorkspace: state.workspaceId} : {}),
-        ...(["board","desk"].includes(state.view) ? {boardWorkspace: state.workspaceId} : {}),
+        ...(onBoard ? {boardWorkspace: state.workspaceId} : {}),
+        archivedWorkspace: onBoard ? state.workspaceId : false,
       };
       const result = await invoke("snapshot", scope),
         digest = JSON.stringify(result),

@@ -215,6 +215,7 @@ impl Store {
         relay_routes::initialize(&tx)?;
         team_mirror::initialize(&tx)?;
         tx.execute_batch(include_str!("store/insights.sql"))?;
+        tx.execute_batch("CREATE INDEX IF NOT EXISTS logs_session_time ON logs(session_id, created_at);")?;
         board_order::initialize(&tx)?;
         task_admin::initialize(&tx)?;
         agent_activity::initialize(&tx)?;
@@ -249,6 +250,13 @@ impl Store {
         Ok(Self {
             db: Arc::new(Mutex::new(db)),
         })
+    }
+
+    /// SQLite's `data_version`: changes when another connection commits. Cheap (no
+    /// transaction), so `century-board wait` can skip the inbox query when nothing moved.
+    pub fn data_version(&self) -> std::result::Result<i64, String> {
+        let db = self.db.lock().map_err(|_| "The local board connection is unavailable.")?;
+        db.pragma_query_value(None, "data_version", |r| r.get(0)).map_err(|err| err.to_string())
     }
 
     pub fn apply(&self, op: &str, p: Value) -> std::result::Result<Value, String> {
@@ -310,6 +318,20 @@ impl Store {
             }
             "snapshot" => {
                 let mut data = snapshot(&tx, optional(p, "signalWorkspace", 160)?)?;
+                // The UI asks for archived cards only where it shows them (the Board's
+                // Archived section): `archivedWorkspace` scopes them, `false` skips them.
+                match p.get("archivedWorkspace") {
+                    Some(Value::Bool(false)) => data["archivedTasks"] = json!([]),
+                    Some(_) => {
+                        let workspace = required(p, "archivedWorkspace", 160)?;
+                        data["archivedTasks"] = json!(query(&tx, TASKS,
+                            "WHERE archived_at IS NOT NULL AND workspace_id=?1 ORDER BY archived_at DESC, id", [workspace])?);
+                    }
+                    None => {
+                        data["archivedTasks"] = json!(query(&tx, TASKS,
+                            "WHERE archived_at IS NOT NULL ORDER BY archived_at DESC, id", [])?);
+                    }
+                }
                 if let Some(workspace) = optional(p, "boardWorkspace", 160)? {
                     data["boardWorkspace"] = json!(workspace);
                     data["boardExchanges"] = json!(query(
@@ -611,7 +633,6 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
         "workspaces": query(db,WORKSPACES,"ORDER BY sample DESC, name COLLATE NOCASE, id",[])?,
         "sessions": query(db,SESSIONS,"ORDER BY updatedAt DESC, id",[])?,
         "tasks": query(db,TASKS,"WHERE archived_at IS NULL ORDER BY updated_at DESC, id",[])?,
-        "archivedTasks": query(db,TASKS,"WHERE archived_at IS NOT NULL ORDER BY archived_at DESC, id",[])?,
         "projectStages": query(db,projects::STAGES,"ORDER BY workspace_id,position",[])?,
         "ideas": query(db,projects::IDEAS,"WHERE assigned_task_id IS NULL ORDER BY created_at DESC,id",[])?,
         "inputs": query(db,projects::INPUTS,"WHERE answer_id IS NULL
@@ -653,12 +674,17 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
         data["overviewMessages"] = json!(query(db, messages, recent, [workspace])?);
         // The transcript is already bounded per session. Return counts only,
         // scoped to the visible checkout and at most twelve bins per session.
-        let bins = "WITH samples AS (
+        // The newest log time comes from one index lookup per session (logs_session_time),
+        // so only the last hour of rows is read instead of every log row in the checkout.
+        let bins = "WITH last AS (
+                SELECT (max((SELECT max(l.created_at) FROM logs l WHERE l.session_id=s.id)) / 300000) * 300000 AS bucket
+                FROM sessions s WHERE s.workspace_id=?1
+            ), samples AS (
                 SELECT l.session_id, (l.created_at / 300000) * 300000 AS bucket
-                FROM sessions s JOIN logs l ON l.session_id=s.id WHERE s.workspace_id=?1
+                FROM sessions s JOIN logs l ON l.session_id=s.id, last
+                WHERE s.workspace_id=?1 AND l.created_at >= last.bucket - 3300000
             ) SELECT session_id AS sessionId, bucket AS bucketStart, count(*) AS count
-              FROM samples WHERE bucket >= (SELECT max(bucket) FROM samples) - 3300000
-              GROUP BY session_id, bucket ORDER BY session_id, bucket";
+              FROM samples GROUP BY session_id, bucket ORDER BY session_id, bucket";
         data["signalLogBins"] = json!(query(db, bins, "", [workspace])?);
     }
     Ok(data)

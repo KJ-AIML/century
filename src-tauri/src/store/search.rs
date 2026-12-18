@@ -89,15 +89,25 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch(SCHEMA)?;
     for s in SOURCES {
         let t = s.table;
-        db.execute_batch(&format!(
-            "DROP TRIGGER IF EXISTS search_{t}_ai; DROP TRIGGER IF EXISTS search_{t}_ad; DROP TRIGGER IF EXISTS search_{t}_au;
-             CREATE TRIGGER search_{t}_ai AFTER INSERT ON {t} BEGIN {add} END;
-             CREATE TRIGGER search_{t}_ad AFTER DELETE ON {t} BEGIN {remove} END;
-             CREATE TRIGGER search_{t}_au AFTER UPDATE OF {cols} ON {t} BEGIN {remove} {add} END;",
-            add = add_sql(s),
-            remove = remove_sql(s),
-            cols = s.columns,
-        ))?;
+        let triggers = [
+            (format!("search_{t}_ai"), format!("CREATE TRIGGER search_{t}_ai AFTER INSERT ON {t} BEGIN {} END", add_sql(s))),
+            (format!("search_{t}_ad"), format!("CREATE TRIGGER search_{t}_ad AFTER DELETE ON {t} BEGIN {} END", remove_sql(s))),
+            (
+                format!("search_{t}_au"),
+                format!("CREATE TRIGGER search_{t}_au AFTER UPDATE OF {} ON {t} BEGIN {} {} END", s.columns, remove_sql(s), add_sql(s)),
+            ),
+        ];
+        for (name, sql) in triggers {
+            // Rewrite a trigger only when it differs. Dropping and recreating it on every
+            // open (each century-board call) changed the schema, so every other connection
+            // had to re-prepare its statements.
+            let current: Option<String> = db
+                .query_row("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?1", [&name], |r| r.get(0))
+                .optional()?;
+            if current.as_deref() != Some(sql.as_str()) {
+                db.execute_batch(&format!("DROP TRIGGER IF EXISTS {name}; {sql};"))?;
+            }
+        }
     }
     let version: Option<i64> = db
         .query_row("SELECT version FROM search_meta WHERE single=1", [], |r| r.get(0))
