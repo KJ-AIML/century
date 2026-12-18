@@ -484,6 +484,8 @@ fn read_inbox(store: &Store, args: &[String], wait: bool) -> Result<Value, Strin
     }
     let started = Instant::now();
     let out = loop {
+        // Read before the query, so a commit landing during it is still noticed below.
+        let seen = store.data_version().ok();
         let rows = match store.apply("session.inbox", request.clone()) {
             Ok(rows) => rows,
             Err(err) => break Err(err),
@@ -493,7 +495,20 @@ fn read_inbox(store: &Store, args: &[String], wait: bool) -> Result<Value, Strin
             // W3: Space channel edits and deletes this device has seen.
             break store.team("space-message-overlay", &json!({"rows": rows}));
         }
-        std::thread::sleep(remaining.min(Duration::from_millis(350)));
+        // Query again only when another connection committed (or every 5 s as a safety net),
+        // instead of running the inbox query every 350 ms for each agent on call.
+        let queried = Instant::now();
+        loop {
+            let remaining = timeout.saturating_sub(started.elapsed());
+            std::thread::sleep(remaining.min(Duration::from_millis(350)));
+            if started.elapsed() >= timeout
+                || queried.elapsed() >= Duration::from_secs(5)
+                || seen.is_none()
+                || store.data_version().ok() != seen
+            {
+                break;
+            }
+        }
     };
     if wait {
         let _ = store.apply("session.listen-end", json!({"sessionId": request["sessionId"]}));

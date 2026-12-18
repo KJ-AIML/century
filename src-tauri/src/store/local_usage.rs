@@ -367,7 +367,31 @@ pub(crate) fn find_native_executable(provider: &str) -> Result<PathBuf, String> 
     ))
 }
 
+/// `detect_tools` for the refresh snapshot: reuses a result up to 60 s old, so each
+/// refresh no longer probes every PATH folder for six CLIs. `tools.detect` stays fresh
+/// and updates this cache.
+pub(crate) fn detect_tools_cached() -> Vec<Value> {
+    if let Ok(cache) = TOOLS_CACHE.lock() {
+        if let Some((at, tools)) = cache.as_ref() {
+            if at.elapsed() < std::time::Duration::from_secs(60) {
+                return tools.clone();
+            }
+        }
+    }
+    detect_tools()
+}
+
+static TOOLS_CACHE: std::sync::Mutex<Option<(std::time::Instant, Vec<Value>)>> = std::sync::Mutex::new(None);
+
 pub(crate) fn detect_tools() -> Vec<Value> {
+    let tools = probe_tools();
+    if let Ok(mut cache) = TOOLS_CACHE.lock() {
+        *cache = Some((std::time::Instant::now(), tools.clone()));
+    }
+    tools
+}
+
+fn probe_tools() -> Vec<Value> {
     const PROVIDERS: [&str; 6] = ["Agy", "Claude", "Codex", "OpenCode", "Pi", "Grok"];
     PROVIDERS
         .iter()
