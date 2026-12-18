@@ -52,6 +52,8 @@ export const THRESHOLDS = {
   "ui.dom.nodes": 20_000,       // before ~300k
   "rust.snapshot": 40,
   "rust.snapshot.board": 80,
+  "rust.board.rev": 10,         // new (Slice B): the idle tick reads this instead of the snapshot
+  "rust.thread.delta": 40,      // new (Slice B): the 200-post page computed in full, only changed rows sent
   "rust.thread.full": 800,      // the whole 10k thread; the UI no longer asks for it on refresh
   "rust.thread.page": 30,       // before: no paging, ~185 (the whole thread)
   "rust.context": 60,
@@ -120,12 +122,20 @@ async function rustBench() {
     console.log(`seeded the Rust board in ${((performance.now() - t0) / 1000).toFixed(1)} s (${root})`);
     await time("rust.snapshot", "snapshot", {});
     await time("rust.snapshot.board", "snapshot", { signalWorkspace: locals[0].project.id, boardWorkspace: locals[0].project.id });
+    // The idle tick's change gate (Slice B): what a tick costs while nothing changed.
+    await time("rust.board.rev", "board.rev", {});
     const full = await time("rust.thread.full", "task.thread", { taskId: general.id }, 5);
     if (full.length !== SCALE.channelMessages) throw new Error(`task.thread returned ${full.length} posts`);
     // Paged history (W3): the newest 200 posts. An older build ignores `limit` and returns all.
     const page = await time("rust.thread.page", "task.thread", { taskId: general.id, limit: 200 });
     if (page.length !== 200 && page.length !== SCALE.channelMessages) throw new Error(`paged task.thread returned ${page.length} posts`);
     if (page.length === SCALE.channelMessages) rows.at(-1).note = "no paging in this build";
+    // Thread delta (Slice B): the same page with the window's hashes; nothing changed, no rows sent.
+    const first = await invoke("task.thread", { taskId: general.id, limit: 200, known: {} });
+    if (first?.hashes) {
+      const delta = await time("rust.thread.delta", "task.thread", { taskId: general.id, limit: 200, known: first.hashes });
+      rows.at(-1).note = `${delta.rows.length} rows sent of ${delta.ids.length}; full page ${JSON.stringify(page).length} B, delta ${JSON.stringify(delta).length} B`;
+    }
     await time("rust.context", "task.context", { taskId: general.id });
     await time("rust.search.word", "search.query", { q: "caption", scope: "all", limit: 40 });
     await time("rust.search.phrase", "search.query", { q: "relay sync 4242", scope: "all", limit: 40 });
