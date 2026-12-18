@@ -159,6 +159,12 @@ export function connectWorkbench(s, api) {
     }));
     await Promise.all(jobs);
   }
+  // A refresh tick the change gate skipped (refresh-gate.js): only what load() reads on a clock
+  // rather than on board changes: local usage (30 s), live quotas (45 s), the card's files (60 s).
+  function idle(taskId,ws,valid) {
+    if(taskId&&s.view==="desk"&&Date.now()-lastFilesAt>60000) return load(taskId,ws,valid);
+    return Promise.all([loadLocalUsage(false), loadLiveQuotas(false)]);
+  }
   async function updateCard(taskId) {
     const [steps,files,skills]=await Promise.all([invoke("task.steps",{taskId}),invoke("task.files",{taskId}),invoke("task.skills",{taskId})]);
     if(s.taskId===taskId){s.toolsFor=taskId;s.cardTools={steps,files,skills};render();}
@@ -384,5 +390,5 @@ export function connectWorkbench(s, api) {
   }
   const verbs=new Set(["quota-menu","model-picker","example-model","close-flyout","apply-model","desk-mode","chapter","open-steps","desk-files","step-toggle","pick-file","preview-file","close-file","ask-share-file","file-format","reveal-file","insert-file","desk-preset","desk-theme","slow-motion","sound-cues","study-provider","study-effort"]);
   const handles=name=>verbs.has(name)||name==="expand-file"||name==="collapse-file"||name==="focus-style"||name==="desk-accent"||name==="composer-voice"||name==="usage-import-session"||name==="usage-import-claude"||name?.startsWith("insight-")||name?.startsWith("pick-");
-  return {load,render,handles,action,onChange,onInput,dismiss,updateCard,previewFile};
+  return {load,idle,render,handles,action,onChange,onInput,dismiss,updateCard,previewFile};
 }

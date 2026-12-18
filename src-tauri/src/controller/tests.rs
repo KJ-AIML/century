@@ -439,3 +439,65 @@ fn codex_runs_in_a_terminal_or_managed() {
     }
     controller.shutdown();
 }
+
+#[test]
+fn board_rev_moves_with_terminals_and_snapshot_reports_it_first() {
+    let folder = tempfile::tempdir().unwrap();
+    let db = folder.path().join("board.sqlite3");
+    let store = Store::open(&db).unwrap();
+    let ws = store.apply("workspace.create", json!({"name":"Shop","path":folder.path()})).unwrap();
+    let controller = Controller::new(store.clone(), db, Arc::new(|| {})).unwrap();
+    let rev = || controller.dispatch("board.rev", json!({})).unwrap()["rev"].as_str().unwrap().to_owned();
+    let start = rev();
+    assert_eq!(rev(), start, "nothing moved");
+    let snap = controller.dispatch("snapshot", json!({})).unwrap();
+    assert_eq!(snap["boardRev"], start, "the snapshot carries the rev it was read at");
+    assert_eq!(rev(), start, "a snapshot is not a change");
+    // An in-app terminal opens: live state only, no board write.
+    let opened = controller
+        .dispatch("terminal.open", json!({"workspaceId": ws["id"], "cols": 80, "rows": 24}))
+        .unwrap();
+    let with_terminal = rev();
+    assert_ne!(with_terminal, start, "an open terminal moves the rev");
+    controller
+        .dispatch("terminal.close", json!({"terminalId": opened["terminalId"]}))
+        .unwrap();
+    wait_for(|| (rev() != with_terminal).then_some(()));
+}
+
+#[test]
+fn thread_with_known_hashes_sends_only_new_and_changed_posts() {
+    let folder = tempfile::tempdir().unwrap();
+    let db = folder.path().join("board.sqlite3");
+    let store = Store::open(&db).unwrap();
+    let ws = store.apply("workspace.create", json!({"name":"Shop","path":folder.path()})).unwrap();
+    let task = store.apply("task.create", json!({"workspaceId":ws["id"],"title":"Delta"})).unwrap();
+    let controller = Controller::new(store.clone(), db, Arc::new(|| {})).unwrap();
+    let post = |body: &str| store.apply("message.post", json!({"taskId":task["id"],"kind":"note","body":body})).unwrap();
+    let first = post("one");
+    post("two");
+    let read = |known: &Value| controller.dispatch("task.thread", json!({"taskId":task["id"],"limit":201,"known":known})).unwrap();
+    let plain = controller.dispatch("task.thread", json!({"taskId":task["id"],"limit":201})).unwrap();
+    assert_eq!(plain.as_array().unwrap().len(), 2, "without `known` the reply is the plain rows, as before");
+    let all = read(&json!({}));
+    assert_eq!(all["rows"], plain, "an empty `known` sends every row, unchanged");
+    let hashes = all["hashes"].clone();
+    let same = read(&hashes);
+    assert_eq!(same["rows"], json!([]), "nothing changed: no rows cross");
+    assert_eq!(same["ids"], all["ids"]);
+    let third = post("three");
+    let more = read(&hashes);
+    assert_eq!(more["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(more["rows"][0]["id"], third["id"]);
+    assert_eq!(more["ids"].as_array().unwrap().len(), 3);
+    // A change to an older post (here its body, as a handoff finish rewrites it) is sent again.
+    store.test_execute("UPDATE messages SET body='one, edited' WHERE id=?1", &[first["id"].as_str().unwrap()]);
+    let edited = read(&hashes);
+    let ids: Vec<&Value> = edited["rows"].as_array().unwrap().iter().map(|r| &r["id"]).collect();
+    assert!(ids.contains(&&first["id"]), "the edited post comes back");
+    assert_eq!(edited["rows"].as_array().unwrap().iter().find(|r| r["id"] == first["id"]).unwrap()["body"], "one, edited");
+    // A removed post leaves the id list.
+    store.test_execute("DELETE FROM messages WHERE id=?1", &[third["id"].as_str().unwrap()]);
+    let gone = read(&more["hashes"]);
+    assert!(!gone["ids"].as_array().unwrap().contains(&third["id"]));
+}

@@ -1,5 +1,6 @@
 mod autostart;
 mod board;
+mod board_rev;
 mod context_care;
 mod models;
 mod profiles;
@@ -252,8 +253,16 @@ impl Controller {
                 }
                 return Ok(out);
             }
+            // The idle refresh's change gate (controller/board_rev.rs).
+            "board.rev" => return Ok(json!({"rev": self.board_rev()?})),
             "snapshot" => {
+                // Read before the data: a write in between moves the next `board.rev`, never hides.
+                let rev = self.board_rev()?;
+                // The restart report is read before the sessions: it says "done" only after every
+                // session's reason is saved, so a "done" report never comes with a missing reason.
+                let resume = self.resume_report();
                 let mut data = self.store.apply(op, p)?;
+                data["boardRev"] = json!(rev);
                 let active_terms = self.terminals.active_tasks();
                 let signals = self.terminals.signals();
                 // Derive live status, working/attention state, and unread output for in-app ConPTY
@@ -297,7 +306,6 @@ impl Controller {
                 data["terminalTasks"] = json!(active_terms);
                 data["terminalSignals"] = json!(signals);
                 data["appVersion"] = json!(env!("CARGO_PKG_VERSION"));
-                let resume = self.resume_report();
                 if !resume.is_null() {
                     data["autostart"] = resume;
                 }
@@ -313,9 +321,13 @@ impl Controller {
             "worktree.remove" => self.worktree_remove(&p)?,
             "session.checkpoint.set" => self.store.apply("session.checkpoint.set", p)?,
             "task.thread" => {
+                let known = p.get("known").and_then(Value::as_object).cloned();
                 let mut rows = self.store.apply(op, p)?;
                 crate::local_page::annotate_thread(&mut rows, |id| self.store.require_local_agent(id).is_ok());
-                return Ok(rows);
+                return Ok(match known {
+                    Some(known) => board_rev::thread_delta(rows, &known),
+                    None => rows,
+                });
             }
             "task.context" | "session.logs" | "session.log" | "request.get" => {
                 return self.store.apply(op, p)

@@ -28,7 +28,7 @@ import {
   drawer,
   taskEvidence,
   workflowOutline,
-  threadRows,
+  threadChunks,
   logRows,
   startupError,
   TUNABLE,
@@ -64,7 +64,9 @@ import { createSyncWatch, createGate, watchList, LOCAL_CHECK_MS, LEGACY_DETAIL_M
 import { installAgentWork, readAssignee } from "./agent-work.js";
 import { installTaskMenu } from "./task-menu.js";
 import { paletteDialog, paletteItems, scopesHtml, resultsHtml, loadRecent, saveRecent, clearRecent, nextScope, includeSample } from "./search-palette.js";
-import { THREAD_PAGE, threadPage, windowFor } from "./thread-window.js";
+import { THREAD_PAGE, threadPage, windowFor, mergeThread } from "./thread-window.js";
+import { reconcileChunks } from "./thread-reconcile.js";
+import { createRefreshGate, viewKey } from "./refresh-gate.js";
 import { createChatFollow } from "./chat-follow.js";
 import { profileAction } from "./relay-profiles.js";
 import { inviteDevice, joinDevice } from "./device-invite.js";
@@ -412,11 +414,79 @@ function patch(node, html, fill) {
   }
   return true;
 }
-function notifyChanged() {
+// The open conversation: only the posts whose HTML changed are rebuilt (thread-reconcile.js).
+// What patch() keeps for a whole root (focus and caret, open handoff details, drafts, scroll
+// offsets) is kept here for the posts that are replaced; untouched posts keep their nodes.
+function elementsIn(nodes, selector) {
+  const out = [];
+  for (const n of nodes) {
+    if (n.nodeType !== 1) continue;
+    if (n.matches(selector)) out.push(n);
+    out.push(...n.querySelectorAll(selector));
+  }
+  return out;
+}
+function patchThread(node, chunks) {
+  let focus = null, selection = null, offsets = new Map();
+  return reconcileChunks(node, chunks, {
+    full: (el, html) => patch(el, html),
+    before(nodes) {
+      const active = document.activeElement;
+      if (active && nodes.some((n) => n === active || n.contains?.(active))) {
+        focus = rememberFocus(active);
+        selection = typeof active.selectionStart === "number" ? [active.selectionStart, active.selectionEnd] : null;
+      }
+      for (const el of elementsIn(nodes, "[data-scroll]"))
+        offsets.set(el.dataset.scroll, [el.scrollTop, el.scrollHeight - el.clientHeight - el.scrollTop < 4, el.scrollLeft]);
+      for (const detail of elementsIn(nodes, "details[data-expand]")) {
+        if (detail.open) expandedHandoffs.add(detail.dataset.expand);
+        else expandedHandoffs.delete(detail.dataset.expand);
+      }
+    },
+    after(nodes) {
+      for (const detail of elementsIn(nodes, "details[data-expand]"))
+        detail.open = expandedHandoffs.has(detail.dataset.expand);
+      for (const input of elementsIn(nodes, "[data-draft]"))
+        if (drafts.has(input.dataset.draft)) {
+          const value = drafts.get(input.dataset.draft);
+          if (input.tagName !== "SELECT" || [...input.options].some((o) => o.value === value)) input.value = value;
+        }
+      for (const el of elementsIn(nodes, "[data-scroll]")) {
+        const record = offsets.get(el.dataset.scroll);
+        if (record) {
+          el.scrollTop = record[1] && el.dataset.follow !== "off" ? el.scrollHeight : record[0];
+          el.scrollLeft = record[2];
+        }
+      }
+      if (focus) {
+        const restored = node.querySelector(focus);
+        if (restored) {
+          restored.focus({ preventScroll: true });
+          if (selection && typeof restored.setSelectionRange === "function") restored.setSelectionRange(...selection);
+        }
+      }
+    },
+  });
+}
+// A repaint of the whole sheet (header, composer, typing line) writes an empty #thread: the
+// conversation already on screen moves into it instead of being rebuilt from scratch.
+function keepThread(sheet, thread) {
+  const fresh = sheet.querySelector("#thread");
+  if (!thread || !fresh || fresh === thread || fresh.firstChild || !thread._chunks) return;
+  if (fresh.attributes.length !== thread.attributes.length ||
+    [...fresh.attributes].some((a) => thread.getAttribute(a.name) !== a.value)) return;
+  fresh.replaceWith(thread);
+}
+let refreshTimerGated = true;
+function notifyChanged({ gated = false } = {}) {
+  if (!gated) refreshTimerGated = false;
   if (refreshTimer || document.hidden) return;
+  if (gated) refreshTimerGated = true;
   refreshTimer = setTimeout(() => {
     refreshTimer = null;
-    refresh().catch(showError);
+    const quiet = refreshTimerGated;
+    refreshTimerGated = true;
+    refresh({ gated: quiet }).catch(showError);
   }, 60);
 }
 function ensureSelected() {
@@ -563,7 +633,8 @@ function paint() {
   if (state.taskId) {
     const t = state.data.tasks.find((x) => x.id === state.taskId);
     if (t) {
-      patch($("sheet"), drawer(state, t), () => paintThread(false));
+      const shown = $("thread");
+      patch($("sheet"), drawer(state, t), (sheet) => { keepThread(sheet, shown); paintThread(false); });
       if (!$("sheet").open && state.view==="desk") $("sheet").show();
       // After the sheet's own scroll restore, which would undo a follow made while it painted.
       chatFollow.after();
@@ -593,10 +664,25 @@ document.addEventListener("scroll", (e) => chatFollow.onScroll(e), true);
 // W3 perf: a conversation shows its newest THREAD_PAGE posts; "Load earlier messages" adds a page.
 // Long channels (10k posts) no longer fetch, build and diff the whole history on every refresh.
 const threadWindow = {taskId: "", limit: THREAD_PAGE};
+// The rows last read for the open conversation and their hashes: the next read sends the
+// hashes (`known`) and gets back only new or changed rows (controller/board_rev.rs).
+let threadCache = {taskId: "", rows: [], hashes: null}, threadTicket = 0;
+async function readThread(id, limit) {
+  const ticket = ++threadTicket;
+  const cached = threadCache.taskId === id && threadCache.hashes ? threadCache : null;
+  let merged = mergeThread(cached, await invoke("task.thread", {taskId: id, limit, known: cached?.hashes || {}}));
+  // A reply naming a row this window does not hold (a read raced another): read it in full.
+  if (!merged) merged = mergeThread(null, await invoke("task.thread", {taskId: id, limit, known: {}}));
+  if (!merged) throw new Error("The conversation could not be read.");
+  // A later read already applied (or is on its way): this older answer must not overwrite it.
+  if (ticket !== threadTicket) return null;
+  threadCache = {taskId: id, rows: merged.rows, hashes: merged.hashes};
+  return merged.rows;
+}
 async function loadThread(id) {
   if (threadWindow.taskId !== id) Object.assign(threadWindow, {taskId: id, limit: THREAD_PAGE});
-  const rows = await invoke("task.thread", {taskId: id, limit: threadWindow.limit + 1});
-  if (threadWindow.taskId !== id) return null;
+  const rows = await readThread(id, threadWindow.limit + 1);
+  if (!rows || threadWindow.taskId !== id) return null;
   const result = threadPage(rows, threadWindow.limit);
   // A jump (search, notification) to a post older than the window widens it to reach that post.
   const target = pendingThreadPost;
@@ -630,7 +716,7 @@ async function loadEarlierThread() {
 function paintThread(focus = true) {
   const t = state.data.tasks.find((x) => x.id === state.taskId);
   if (!t) return;
-  patch($("thread"), threadRows(state, t));
+  patchThread($("thread"), threadChunks(state, t));
   patch($("task-evidence"), taskEvidence(state, t));
   if ($("workflow-outline")) patch($("workflow-outline"), workflowOutline(state, t));
   chatFollow.after();
@@ -703,15 +789,31 @@ async function loadDetails() {
   await Promise.all(calls);
 }
 let shownAutostart = "";
-async function refresh() {
+// Idle ticks are gated (refresh-gate.js): they refresh in full only when the board, the
+// clock's minute or what the window shows moved. Every other refresh is full.
+const refreshGate = createRefreshGate();
+let refreshFull = false;
+async function refresh({ gated = false } = {}) {
   if (!canInvoke()) return;
   if (activeRefresh) {
     refreshAgain = true;
+    if (!gated) refreshFull = true;
     return activeRefresh;
   }
+  refreshFull = !gated;
   activeRefresh = (async () => {
     do {
       refreshAgain = false;
+      const full = refreshFull;
+      refreshFull = false;
+      const view = viewKey(state);
+      if (!full && state.loaded) {
+        const rev = await invoke("board.rev", {}).then((r) => r?.rev, () => "");
+        if (!refreshGate.due({ rev, minute: Math.floor(Date.now() / 60000), view })) {
+          await workbench.idle(state.taskId, state.workspaceId, () => true);
+          continue;
+        }
+      }
       // R8: Home is the Overview and the Desk without an open task; both get the signal scope.
       const home = state.view === "overview" || (state.view === "desk" && !state.taskId);
       // Archived cards show only in the Board's Archived section, so other views skip them.
@@ -721,9 +823,13 @@ async function refresh() {
         ...(onBoard ? {boardWorkspace: state.workspaceId} : {}),
         archivedWorkspace: onBoard ? state.workspaceId : false,
       };
-      const result = await invoke("snapshot", scope),
-        digest = JSON.stringify(result),
+      const result = await invoke("snapshot", scope);
+      // The rev was read before the data: kept out of the digest, which compares only the data.
+      const rev = result?.boardRev || "";
+      if (result) delete result.boardRev;
+      const digest = JSON.stringify(result),
         minute = Math.floor(Date.now() / 60000);
+      refreshGate.mark({ rev, minute, view });
       if (!state.loaded || digest !== lastSnapshot || dueMinute !== minute) {
         state.data = result;
         lastSnapshot = digest;
@@ -4248,12 +4354,12 @@ addEventListener("focus", () => {
   if (chosen?.worktree) loadWorktreeStatus(chosen.id, { force: true });
 });
 setInterval(() => {
-  if (!document.hidden && state.loaded) notifyChanged();
+  if (!document.hidden && state.loaded) notifyChanged({ gated: true });
 }, 4500);
 // Faster cadence while any in-app ConPTY terminal is open so working/attention/unread badges stay snappy.
 setInterval(() => {
   if (!document.hidden && state.loaded && (state.data.terminalTasks || []).length > 0 && !activeRefresh) {
-    refresh().catch(() => {});
+    refresh({ gated: true }).catch(() => {});
   }
 }, 2000);
 setup().then(() => {

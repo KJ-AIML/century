@@ -68,7 +68,7 @@ const jumpCss = css.slice(css.indexOf("#sheet .chat-jump-dock"));
 assert.ok(jumpCss.length > 10);
 assert.ok(!/#[0-9a-f]{3,8}\b|rgba?\(/i.test(jumpCss), "tokens only");
 const appJs = read("ui/app.js");
-assert.match(appJs, /patch\(\$\("sheet"\), drawer\(state, t\), \(\) => paintThread\(false\)\);[\s\S]{0,200}chatFollow\.after\(\);\s+focusThreadPost\(t\.id\);/,
+assert.match(appJs, /patch\(\$\("sheet"\), drawer\(state, t\), \(sheet\) => \{ keepThread\(sheet, shown\); paintThread\(false\); \}\);[\s\S]{0,200}chatFollow\.after\(\);\s+focusThreadPost\(t\.id\);/,
   "follow runs after the sheet's scroll restore and before a jump to one post");
 assert.match(appJs, /chatFollow\.after\(\);\n\s+if \(focus\) focusThreadPost\(t\.id\);/);
 assert.match(appJs, /if \(action === "chat-jump"\) \{\n\s+chatFollow\.jump\(\);/);
