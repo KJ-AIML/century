@@ -258,6 +258,9 @@ impl Controller {
             "snapshot" => {
                 // Read before the data: a write in between moves the next `board.rev`, never hides.
                 let rev = self.board_rev()?;
+                // The restart report is read before the sessions: it says "done" only after every
+                // session's reason is saved, so a "done" report never comes with a missing reason.
+                let resume = self.resume_report();
                 let mut data = self.store.apply(op, p)?;
                 data["boardRev"] = json!(rev);
                 let active_terms = self.terminals.active_tasks();
@@ -303,7 +306,6 @@ impl Controller {
                 data["terminalTasks"] = json!(active_terms);
                 data["terminalSignals"] = json!(signals);
                 data["appVersion"] = json!(env!("CARGO_PKG_VERSION"));
-                let resume = self.resume_report();
                 if !resume.is_null() {
                     data["autostart"] = resume;
                 }
