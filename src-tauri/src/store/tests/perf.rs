@@ -64,3 +64,43 @@ fn log_bins_cover_only_the_last_hour_of_the_newest_log() {
     assert!(starts.iter().all(|s| *s >= last - 3_300_000));
     assert_eq!(bins.as_array().unwrap().iter().map(|b| b["count"].as_i64().unwrap()).sum::<i64>(), 5);
 }
+
+#[test]
+fn board_rev_moves_with_own_writes_other_connections_expiry_and_missing_folders() {
+    let (dir, store) = fresh();
+    let folder = dir.path().join("project");
+    std::fs::create_dir(&folder).unwrap();
+    let ws = workspace(&store, &folder, "Rev");
+    let rev = || store.board_rev().unwrap();
+    let start = rev();
+    // Reads (the window's own refresh) leave it alone.
+    store.apply("snapshot", json!({})).unwrap();
+    store.apply("task.thread", json!({"taskId": "sample-retry", "limit": 5})).unwrap();
+    assert_eq!(rev(), start, "a read is not a change");
+    // A write through this same connection: data_version alone would not see it.
+    let task = store.apply("task.create", json!({"workspaceId": ws["id"], "title": "Gate"})).unwrap();
+    let after_own = rev();
+    assert_ne!(after_own, start, "the app's own write moves the rev");
+    assert_eq!(rev(), after_own, "and it then holds still");
+    // Another connection (century-board) commits.
+    let other = Store::open(&dir.path().join("century.sqlite3")).unwrap();
+    other.apply("message.post", json!({"taskId": task["id"], "kind": "note", "body": "from the CLI"})).unwrap();
+    let after_other = rev();
+    assert_ne!(after_other, after_own, "another connection's commit moves the rev");
+    // An agent on call whose wait runs out: no write, the snapshot's `listening` still changes.
+    let session = store.db.lock().unwrap()
+        .query_row("SELECT id FROM sessions WHERE workspace_id='sample' LIMIT 1", [], |r| r.get::<_, String>(0))
+        .unwrap();
+    store.db.lock().unwrap()
+        .execute("INSERT OR REPLACE INTO session_listening(session_id,started_at,until) VALUES(?1,?2,?3)",
+            params![session, now(), now() + 300])
+        .unwrap();
+    let listening = rev();
+    assert_eq!(rev(), listening);
+    std::thread::sleep(Duration::from_millis(400));
+    assert_ne!(rev(), listening, "an expired wait moves the rev");
+    // A project folder removed on disk (`missing` in the snapshot).
+    let before_missing = rev();
+    std::fs::remove_dir(&folder).unwrap();
+    assert_ne!(rev(), before_missing, "a missing folder moves the rev");
+}

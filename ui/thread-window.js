@@ -15,3 +15,28 @@ export function windowFor(rows, id, limit, page = THREAD_PAGE) {
   if (at < 0) return limit;
   return Math.max(limit, Math.ceil((rows.length - at + 20) / page) * page);
 }
+
+/**
+ * Applies a `task.thread` reply to the rows already loaded. With `known` (post id -> hash from
+ * the last reply) the backend sends {ids, rows, hashes}: the whole window's ids in order and
+ * only the rows that are new or changed (an edit, a delete, a delivery count, a turn chip).
+ * Unchanged rows keep their objects. A plain array (a backend without deltas) replaces all.
+ * Returns {rows, hashes}, or null when the reply names a row this window does not have (the
+ * caller then reads the thread in full).
+ */
+export function mergeThread(previous, reply) {
+  if (Array.isArray(reply)) return { rows: reply, hashes: null };
+  if (!reply || !Array.isArray(reply.ids) || !Array.isArray(reply.rows)) return null;
+  const fresh = new Map(reply.rows.map((m) => [m.id, m]));
+  const old = new Map((previous?.rows || []).map((m) => [m.id, m]));
+  const oldHashes = previous?.hashes || {};
+  const rows = [], hashes = {};
+  for (const id of reply.ids) {
+    const row = fresh.get(id) || old.get(id);
+    const hash = reply.hashes?.[id] ?? oldHashes[id];
+    if (!row || hash === undefined) return null;
+    rows.push(row);
+    hashes[id] = hash;
+  }
+  return { rows, hashes };
+}

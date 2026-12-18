@@ -16,6 +16,7 @@ mod relay_routes;
 mod relay_stats;
 pub mod attachments;
 mod board_order;
+mod board_rev;
 pub(crate) mod card_tools;
 mod collaboration;
 mod context_care;

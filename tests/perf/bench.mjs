@@ -39,7 +39,8 @@ export const THRESHOLDS = {
   "ui.chat.scrollWork": 5,      // before ~1.3
   "ui.chat.newMessage": 250,    // before ~1400 (includes the 60 ms change debounce)
   "ui.chat.idleCpu10s": 300,    // before ~1300-1700 (whole thread fetched and rebuilt every 4.5 s)
-  "ui.chat.loadEarlier": 200,   // new: one more page of 200 posts
+  "ui.chat.loadEarlier": 200,
+  "ui.chat.idleSnapshots": 7,   // before 12-14/min (every 4.5 s tick); gated by board.rev: 0-6 (minute tick)   // new: one more page of 200 posts
   "ui.board.open": 250,         // before ~110 (500 cards; not changed)
   "ui.issues.open": 150,
   "ui.resources.open": 120,
@@ -166,7 +167,10 @@ function bigData(scale) {
   let grown = false, snap = null, detail = null;
   const listeners = [];
   window.__perfEmit = () => listeners.forEach((fn) => fn({ payload: null }));
-  window.__perfPost = (body) => { const t = THREADS.t1, n = t.length; t.push({ id: 'g-' + n, seq: n + 1, taskId: 't1', author: 'Molt', sessionId: 's2', recipientId: null, replyTo: null, kind: 'note', body, createdAt: Date.now() }); return 'g-' + n; };
+  // board.rev (the idle refresh's change gate) moves with every post; ops are counted.
+  let rev = 1;
+  window.__perfOps = {};
+  window.__perfPost = (body) => { rev++; const t = THREADS.t1, n = t.length; t.push({ id: 'g-' + n, seq: n + 1, taskId: 't1', author: 'Molt', sessionId: 's2', recipientId: null, replyTo: null, kind: 'note', body, createdAt: Date.now() }); return 'g-' + n; };
   window.__perfLast = (taskId) => THREADS[taskId].at(-1).id;
   window.__perfFirst = (taskId) => THREADS[taskId][0].id;
   const pageOf = (rows, p) => {
@@ -201,14 +205,23 @@ function bigData(scale) {
   window.__TAURI__.core.invoke = async (cmd, a) => {
     await grow();
     const op = a?.op, p = a?.payload;
-    if (op === 'task.thread' && THREADS[p?.taskId]) return pageOf(THREADS[p.taskId], p);
+    window.__perfOps[op] = (window.__perfOps[op] || 0) + 1;
+    if (op === 'board.rev') return { rev: 'r' + rev };
+    if (op === 'task.thread' && THREADS[p?.taskId]) {
+      const rows = pageOf(THREADS[p.taskId], p);
+      if (!p.known) return rows;
+      // A delta like controller/board_rev.rs: the window's ids, only rows it does not hold.
+      const out = rows.filter((m) => p.known[m.id] !== 'h' + m.seq);
+      return { ids: rows.map((m) => m.id), rows: out, hashes: Object.fromEntries(out.map((m) => [m.id, 'h' + m.seq])) };
+    }
     if (op === 'task.thread' && p?.taskId && p.taskId.includes('-t')) return [];
     if (op === 'search.query') return search(p);
-    if (op === 'snapshot') { const s = await base(cmd, a); return s; }
+    if (op === 'snapshot') { const s = await base(cmd, a); return { ...s, boardRev: 'r' + rev }; }
     if (op === 'unread.counts') return { tasks: {} };
     return base(cmd, a);
   };
-  window.__TAURI__.event.listen = async (_name, fn) => { listeners.push(fn); return () => {}; };
+  // Only the board's change event: other listeners (updates.js) expect their own payloads.
+  window.__TAURI__.event.listen = async (name, fn) => { if (name === 'century-changed') listeners.push(fn); return () => {}; };
   // In-page timing: run an action, wait for a selector, then two frames (style, layout, paint).
   window.__perfTime = async (action, selector, timeout = 60000) => {
     const t0 = performance.now();
@@ -282,8 +295,12 @@ async function uiBench() {
     // A new post arrives: the backend says "century-changed", the app refreshes and paints it.
     await measure("ui.chat.newMessage", `() => { window.__perfNew = window.__perfPost('A new post while 10k are loaded'); window.__perfEmit(); }`, "#thread [data-message=\"g-" + 10000 + "\"]");
     // Main-thread work while the conversation sits open (refresh every 4.5 s, polls).
+    const ops0 = await page.evaluate("({...window.__perfOps})");
     const a = await cpu(); await sleep(10_000); const b = await cpu();
+    const ops1 = await page.evaluate("({...window.__perfOps})");
+    const calls = (op) => (ops1[op] || 0) - (ops0[op] || 0);
     record("ui.chat.idleCpu10s", (b.TaskDuration - a.TaskDuration) * 1000, "ms", "main-thread task time over 10 s");
+    record("ui.chat.idleSnapshots", calls("snapshot") * 6, "calls/min", `snapshot ${calls("snapshot")}, task.thread ${calls("task.thread")}, board.rev ${calls("board.rev")} in 10 s`);
     const hasEarlier = await page.evaluate("Boolean(document.querySelector('#thread [data-act=\"thread-earlier\"]'))");
     if (hasEarlier) {
       const before = await page.evaluate("document.querySelectorAll('#thread [data-message]').length");

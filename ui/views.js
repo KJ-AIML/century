@@ -1053,10 +1053,19 @@ export function briefFold(message, body = message?.body) {
   };
 }
 export function threadRows(s, t) {
+  return threadChunks(s, t).map((c) => c.html).join("");
+}
+/**
+ * The conversation as keyed pieces: one per post (its day divider, "New messages" line and
+ * article; key = post id) plus "earlier" for the Load earlier button. Joined they are exactly
+ * threadRows; app.js patches only the pieces whose HTML changed (thread-reconcile.js). The
+ * loading skeleton and the empty state are one unkeyed piece.
+ */
+export function threadChunks(s, t) {
   const revoked = activeRelay(s)?.revoked && spaceChannelOf(s,t);
-  if (s.threadFor !== t.id) return sk.region(L("Loading conversation…"), '<div class="sk-thread">' + sk.line(40, "sk-day") +
-    sk.MESSAGE_ROWS.map(([n, body]) => sk.messageRow(n, body)).join("") + "</div>");
-  if (!s.thread.length) return noItems(L("Start the conversation"), L("Ask a question or share a file with the participants."));
+  if (s.threadFor !== t.id) return [{key: "", html: sk.region(L("Loading conversation…"), '<div class="sk-thread">' + sk.line(40, "sk-day") +
+    sk.MESSAGE_ROWS.map(([n, body]) => sk.messageRow(n, body)).join("") + "</div>")}];
+  if (!s.thread.length) return [{key: "", html: noItems(L("Start the conversation"), L("Ask a question or share a file with the participants."))}];
   // Agent requests: answer and outcome posts fold into their request card (requests.js).
   const outcomes = threadOutcomes(s.thread);
   const rows = channelThread(s, t).filter(m => !foldedPost(m) && !isTurnMarker(m));
@@ -1080,7 +1089,8 @@ export function threadRows(s, t) {
   let previous = null;
   // W3 perf: only the newest page of a long conversation is loaded (app.js loadThread).
   const earlier = s.threadMore ? '<div class="thread-earlier">'+btn(L("Load earlier messages"),"thread-earlier",{cls:"button compact",glyph:"clock"})+'</div>' : "";
-  return earlier + rows.filter(m => !merged.has(m.id)).map(message => {
+  const pieces = earlier ? [{key: "earlier", html: earlier}] : [];
+  return pieces.concat(rows.filter(m => !merged.has(m.id)).map(message => {
     const from = namedSession(s, message.sessionId), to = namedSession(s, message.recipientId);
     const request = !message.deleted && requestFromPost(s, message, outcomes);
     const checkpoint = !message.deleted && !request && checkpointFromPost(s, message);
@@ -1130,7 +1140,7 @@ export function threadRows(s, t) {
       : pages.text ? mentionize(linkifyMessageLinks(inlineMarkdown(pages.text)), mentions) : {html: "", me: false};
     const divider = newDay ? `<div class="chat-day" role="separator" aria-label="${esc(dayLabel(message.createdAt))}"><span>${esc(dayLabel(message.createdAt))}</span></div>` : "";
     const turnHtml = pickChip(s, t, message) + ownerLine(s, t, message) + hopNotice(message);
-    return divider + fresh + heldWrap(`<article class="message chat-message${continued ? " is-continued" : ""}${from || message.sessionId ? "" : " is-human"}" data-kind="${esc(message.kind)}"${rendered.me && from ? ' data-mentions-me="true"' : ""}${waiting ? ' data-waiting="true"' : ""} data-message="${esc(message.id)}" tabindex="-1">
+    const html = divider + fresh + heldWrap(`<article class="message chat-message${continued ? " is-continued" : ""}${from || message.sessionId ? "" : " is-human"}" data-kind="${esc(message.kind)}"${rendered.me && from ? ' data-mentions-me="true"' : ""}${waiting ? ' data-waiting="true"' : ""} data-message="${esc(message.id)}" tabindex="-1">
       <div class="chat-gutter">${continued ? `<time class="chat-hover-time" title="${esc(stamp)}">${esc(time(message.createdAt))}</time>` : chatAvatar(from, message, s.settings?.userName)}</div>
       <div class="chat-main">
         ${quote}<div class="message-meta chat-head"${continued ? " hidden" : ""}><strong>${esc(message.author)}</strong>${from ? `<span class="chat-app">${esc(from.provider)}</span>` : message.sessionId ? '<span class="chat-app is-deleted" title="This session was deleted">' + esc(L("Deleted")) + '</span>' : ""}${from?.roomPeer ? `<span class="chat-device" title="${esc(roomDeviceLabel(from.roomPeer))}">${esc(from.roomPeer.device)}</span>` : ""}
@@ -1142,7 +1152,8 @@ export function threadRows(s, t) {
         id:message.id, cls:"icon-button chan-tool", glyph:"corner", title:LF.replyTo(message.author),
         attrs:'aria-label="'+esc(LF.replyTo(message.author))+'" data-request="'+(request || message.inputId ? "yes" : "")+'"',
       }) : ""}${body && !message.deleted ? btn("", "read-post", {id:message.id, cls:"icon-button read-message", glyph:"open", title:L("Read message"), attrs:'aria-label="'+L("Read message")+'"'}) : ""}${revoked ? "" : messageTools(s, message)}</div></article>`, request ? {...message, held: false} : message, from?.name || message.author);
-  }).join("");
+    return {key: "m:" + String(message.id ?? ""), html};
+  }));
 }
 export function startupError(error) {
   return (

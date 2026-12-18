@@ -10,7 +10,7 @@
 //!   has posted nothing since: it is thinking / replying).
 use super::*;
 
-const AWAIT_WINDOW_MS: i64 = 10 * 60 * 1000;
+pub(super) const AWAIT_WINDOW_MS: i64 = 10 * 60 * 1000;
 const GRACE_MS: i64 = 5_000;
 
 pub(super) fn initialize(db: &Connection) -> Result<()> {

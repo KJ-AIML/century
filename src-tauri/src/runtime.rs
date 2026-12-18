@@ -260,6 +260,16 @@ impl Runtime {
         })
     }
 
+    /// Every managed run and whether it is alive, sorted: part of `board.rev`, since the snapshot
+    /// shows a managed session as offline when its run is not live.
+    pub(crate) fn live_runs(&self) -> Vec<(String, String, bool)> {
+        let mut out: Vec<_> = self.runs.lock().map_or_else(|_| Vec::new(), |runs| {
+            runs.iter().map(|(session, run)| (session.clone(), run.id.clone(), run.alive.load(Ordering::Acquire))).collect()
+        });
+        out.sort_unstable();
+        out
+    }
+
     /// Whether a session has a live Codex run (any run id): auto-resume at quit and launch.
     pub(crate) fn has_live(&self, session: &str) -> bool {
         self.runs
