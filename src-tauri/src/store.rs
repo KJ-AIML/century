@@ -287,7 +287,7 @@ impl Store {
             | "session.inbox" | "task.get" | "task.thread" | "task.context" | "request.get"
             | "task.members" | "session.tasks" | "insights.read" | "search.query" => TransactionBehavior::Deferred,
             op if agent_profiles::read_only(op) || agent_autostart::read_only(op) || agent_prompts::read_only(op)
-                || turns::read_only(op) || context_care::read_only(op) => TransactionBehavior::Deferred,
+                || turns::read_only(op) || context_care::read_only(op) || agent_activity::read_only(op) => TransactionBehavior::Deferred,
             _ => TransactionBehavior::Immediate,
         };
         let mut db = self
@@ -298,6 +298,8 @@ impl Store {
         let result = match op {
             "task.steps" | "step.add" | "step.toggle" => card_tools::steps(&tx, op, p)?,
             "session.listen" | "session.listen-end" => agent_activity::listen(&tx, op, p)?,
+            "session.oncall" => agent_activity::oncall(&tx)?,
+            "session.idle" => agent_activity::set_idle(&tx, p)?,
             "session.checkpoint.get" => checkpoints::get(&tx, p)?,
             "session.checkpoint.set" => checkpoints::set_enabled(&tx, p)?,
             "session.checkpoint.mark" => checkpoints::mark(&tx, p)?,
@@ -468,6 +470,8 @@ impl Store {
             "sample.answer" => sample::answer(&tx, p)?,
             "startup.reconcile" => {
                 handoff::recover_local_preparations(&tx)?;
+                // A new desktop process has no terminals yet: none of them is quiet.
+                tx.execute("DELETE FROM session_idle", [])?;
                 tx.execute(
                     "UPDATE board_deliveries SET state='uncertain' WHERE state='claimed'",
                     [],

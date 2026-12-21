@@ -296,11 +296,21 @@ export function sessionSignal(session, item) {
   const state = STATE_OF[session?.status] || "offline";
   if (state === "offline" || state === "starting") return say(state, statusReason(session));
   if (care === "restarting") return say("working", "", "care", activityWords(care));
+  // On-call wake (2026-12-22): Century types a nudge into its own terminal; a native or external
+  // terminal it cannot type into shows Needs you once posts sit unread for 2 minutes outside a wait.
+  if (missedInbox(session)) return say("needsYou", "unread messages");
   if (session?.awaitingReply) return say("working", "", "replying", activityWords("replying"));
   if (work?.stage === "in_progress" && state !== "needsYou") return say("working", "", "card", activityWords("card", work));
   if (state === "working") return say("working", "", "turn");
   if (session?.listening && state === "ready") return say("ready", "", "listening", activityWords("listening") + (work ? " · " + workWords(work) : ""));
   return say(state);
+}
+/** A native/external terminal agent, not in a wait, with inbox posts unread for 2 minutes. */
+export function missedInbox(session, now = Date.now()) {
+  const p = session?.pendingInbox;
+  if (!p || session.roomPeer || session.listening || session.mode !== "linked") return false;
+  const inApp = session.runner === "in_app" || (!session.runner && String(session.locator || "").includes(" · in Century · "));
+  return !inApp && now - Number(p.since || now) >= 120_000;
 }
 /**
  * Blind user 3 #4: another device's agent, as its own device sees it. Only that device knows its

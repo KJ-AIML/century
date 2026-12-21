@@ -159,6 +159,15 @@ assert.equal(sessionSignal({ ...cal, listening: true }, null).label, "รอส�
 assert.equal(sessionSignal({ ...cal, awaitingReply: { messageId: "q" } }, null).label, "กำลังคิด / ตอบ…");
 assert.match(typingLine([{ ...cal, awaitingReply: { messageId: "q" } }]), /Cal กำลังคิด \/ ตอบ…/);
 setChatLang({ settings: {} });
+// On-call wake (2026-12-22): Century nudges its own terminals; a native terminal agent with posts
+// unread for 2 minutes outside a wait shows Needs you, an in-app one does not (Century types for it).
+const unread = { pendingInbox: { seq: 9, since: Date.now() - 180_000, count: 1 } };
+const native = { ...cal, runner: "native" };
+assert.equal(sessionSignal({ ...native, ...unread }, null).label, "Needs you · unread messages");
+assert.equal(sessionSignal({ ...native, ...unread, listening: true }, null).activity, "listening", "in a wait: it will read them");
+assert.equal(sessionSignal({ ...native, pendingInbox: { seq: 9, since: Date.now() - 30_000 } }, null).state, "ready", "under 2 minutes");
+assert.equal(sessionSignal({ ...cal, ...unread }, null).state, "ready", "in-app: Century wakes it");
+assert.match(read("src-tauri/src/store/agent_activity.rs"), /filter\(\|_\| !idle\.contains\(&id\)\)/, "a quiet terminal is not replying");
 // The backend: century-board wait records listening; the terminal spinner then is not work.
 assert.match(read("src-tauri/src/bin/century-board.rs"), /"session\.listen"/);
 assert.match(read("src-tauri/src/controller.rs"), /"working" if listening => "connected"/);

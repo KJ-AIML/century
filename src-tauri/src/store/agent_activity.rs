@@ -8,6 +8,13 @@
 //! - Snapshot annotations on every session: `listening` (inside a wait now) and `awaitingReply`
 //!   (the newest question addressed to it, in the last ten minutes, has no answer and the agent
 //!   has posted nothing since: it is thinking / replying).
+//! - On-call wake (KJ's real use, 2026-12-22: Claude-Mac ended its turn after 30 min of waits
+//!   and never saw #1584): `session.oncall` lists, per terminal agent, the inbox rows it has not
+//!   handled yet (`pending`: not past its wait cursor, not replied to, nothing posted on that
+//!   card since) and whether it sits in a wait; controller/oncall_wake.rs types one fixed line
+//!   into an idle in-app terminal. `session.idle {sessionIds}` records which in-app terminals
+//!   are output-quiet, so a quiet agent is never "Thinking / replying…" (here and in the Space
+//!   heartbeat); the set is rewritten only when it changes and cleared by `startup.reconcile`.
 use super::*;
 
 pub(super) const AWAIT_WINDOW_MS: i64 = 10 * 60 * 1000;
@@ -23,9 +30,76 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
         CREATE TABLE IF NOT EXISTS session_read_cursor (
             session_id TEXT PRIMARY KEY,
             after INTEGER NOT NULL
-        );",
+        );
+        CREATE TABLE IF NOT EXISTS session_idle (
+            session_id TEXT PRIMARY KEY,
+            since INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS messages_reply ON messages(reply_to) WHERE reply_to IS NOT NULL;",
     )?;
+    // The waiting `century-board` process: a wait killed by an interrupt (Esc in the CLI)
+    // never says it ended; the desk sees its process gone and ends it (oncall_wake.rs).
+    if !db.prepare("SELECT 1 FROM pragma_table_info('session_listening') WHERE name='pid'")?.exists([])? {
+        db.execute_batch("ALTER TABLE session_listening ADD COLUMN pid INTEGER")?;
+    }
     Ok(())
+}
+
+/// Only inbox rows this recent can wake an agent or show as missed.
+pub(super) const PENDING_WINDOW_MS: i64 = 24 * 3600 * 1000;
+
+pub(super) fn read_only(op: &str) -> bool {
+    op == "session.oncall"
+}
+
+/// Per terminal agent with unhandled inbox rows of its current run: `seq` (the newest), `since`
+/// (the oldest one's time) and `count`. A row is handled when the agent's wait cursor went past
+/// it, it replied to it, or it posted on that card after it.
+fn pending(db: &Connection) -> Result<Vec<Value>> {
+    query(
+        db,
+        "SELECT d.session_id AS sessionId, MAX(m.seq) AS seq, MIN(m.created_at) AS since, count(*) AS count
+         FROM board_deliveries d JOIN sessions s ON s.id=d.session_id AND s.run_id=d.run_id
+         JOIN messages m ON m.id=d.message_id
+         LEFT JOIN session_read_cursor c ON c.session_id=d.session_id",
+        "WHERE d.state='inbox' AND s.mode='linked' AND m.created_at > ?1
+           AND m.seq > coalesce(c.after, 0)
+           AND m.session_id IS NOT d.session_id
+           AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.reply_to=m.id AND r.session_id=d.session_id)
+           AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.task_id=m.task_id AND a.session_id=d.session_id AND a.seq>m.seq)
+           AND NOT EXISTS (SELECT 1 FROM handoffs h WHERE h.message_id=m.id AND h.delivery IN ('pending','failed'))
+         GROUP BY d.session_id",
+        [now() - PENDING_WINDOW_MS],
+    )
+}
+
+fn listening_ids(db: &Connection) -> Result<std::collections::HashSet<String>> {
+    Ok(query(db, "SELECT session_id AS id FROM session_listening", "WHERE until > ?1", [now()])?
+        .into_iter()
+        .map(|r| field(&r, "id").to_owned())
+        .collect())
+}
+
+pub(super) fn oncall(db: &Connection) -> Result<Value> {
+    let listening = listening_ids(db)?;
+    let mut rows = pending(db)?;
+    for row in &mut rows {
+        row["listening"] = json!(listening.contains(field(row, "sessionId")));
+    }
+    let waits = query(db, "SELECT session_id AS sessionId, pid FROM session_listening", "WHERE until > ?1 AND pid IS NOT NULL", [now()])?;
+    Ok(json!({"pending": rows, "waits": waits}))
+}
+
+/// The in-app terminals that are output-quiet now (the whole set).
+pub(super) fn set_idle(db: &Connection, p: &Value) -> Result<Value> {
+    let ids: Vec<&str> = p["sessionIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let at = now();
+    let keep = serde_json::to_string(&ids).unwrap_or_default();
+    db.execute("DELETE FROM session_idle WHERE session_id NOT IN (SELECT value FROM json_each(?1))", [&keep])?;
+    for id in ids {
+        db.execute("INSERT OR IGNORE INTO session_idle(session_id,since) VALUES(?1,?2)", params![id, at])?;
+    }
+    Ok(json!(true))
 }
 
 pub(super) fn listen(db: &Connection, op: &str, p: &Value) -> Result<Value> {
@@ -34,10 +108,11 @@ pub(super) fn listen(db: &Connection, op: &str, p: &Value) -> Result<Value> {
     let at = now();
     if op == "session.listen" {
         let seconds = p["seconds"].as_i64().unwrap_or(30).clamp(0, 24 * 3600);
+        let pid = p["pid"].as_i64().filter(|n| *n > 0);
         db.execute(
-            "INSERT INTO session_listening(session_id,started_at,until) VALUES(?1,?2,?3)
-             ON CONFLICT(session_id) DO UPDATE SET started_at=excluded.started_at, until=excluded.until",
-            params![session, at, at + seconds * 1000 + GRACE_MS],
+            "INSERT INTO session_listening(session_id,started_at,until,pid) VALUES(?1,?2,?3,?4)
+             ON CONFLICT(session_id) DO UPDATE SET started_at=excluded.started_at, until=excluded.until, pid=excluded.pid",
+            params![session, at, at + seconds * 1000 + GRACE_MS, pid],
         )?;
         // Blind user 3 #5: the wait cursor outlives the agent, so after a restart its inbox can
         // say which rows it already read.
@@ -102,15 +177,13 @@ pub(super) fn share(db: &Connection, agents: &mut [Value]) -> Result<()> {
 
 pub(super) fn annotate(db: &Connection, sessions: &mut Value) -> Result<()> {
     let at = now();
-    let listening: std::collections::HashSet<String> = query(
-        db,
-        "SELECT session_id AS id FROM session_listening",
-        "WHERE until > ?1",
-        [at],
-    )?
-    .into_iter()
-    .map(|r| field(&r, "id").to_owned())
-    .collect();
+    let listening = listening_ids(db)?;
+    let idle: std::collections::HashSet<String> = query(db, "SELECT session_id AS id FROM session_idle", "", [])?
+        .into_iter()
+        .map(|r| field(&r, "id").to_owned())
+        .collect();
+    let pending: std::collections::HashMap<String, Value> =
+        pending(db)?.into_iter().map(|r| (field(&r, "sessionId").to_owned(), r)).collect();
     let waiting: std::collections::HashMap<String, Value> = query(
         db,
         "SELECT q.recipient_id AS id, q.id AS messageId, q.created_at AS since FROM messages q",
@@ -126,8 +199,14 @@ pub(super) fn annotate(db: &Connection, sessions: &mut Value) -> Result<()> {
     for session in sessions.as_array_mut().into_iter().flatten() {
         let id = field(session, "id").to_owned();
         session["listening"] = json!(listening.contains(&id));
-        if let Some(q) = waiting.get(&id) {
+        // A quiet terminal outside a wait is idle, not thinking (2026-12-22: Claude-Mac showed
+        // "Thinking / replying…" for minutes while it sat at its prompt).
+        if let Some(q) = waiting.get(&id).filter(|_| !idle.contains(&id)) {
             session["awaitingReply"] = json!({"messageId": q["messageId"], "since": q["since"]});
+        }
+        // Unhandled inbox rows: a native terminal Century cannot type into shows Needs you.
+        if let Some(p) = pending.get(&id) {
+            session["pendingInbox"] = json!({"seq": p["seq"], "since": p["since"], "count": p["count"]});
         }
     }
     Ok(())
@@ -212,6 +291,68 @@ mod tests {
         let after = store.apply("session.inbox", json!({"sessionId": cal, "after": read["seq"]})).unwrap();
         assert_eq!(after.as_array().unwrap().len(), 1);
         assert_eq!(after[0]["handled"], false);
+    }
+
+    #[test]
+    fn oncall_lists_unhandled_inbox_rows_and_a_quiet_terminal_is_not_replying() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("board.db")).unwrap();
+        let folder = dir.path().join("ws");
+        std::fs::create_dir_all(&folder).unwrap();
+        let ws = store.apply("workspace.create", json!({"name": "Century", "path": folder})).unwrap();
+        let mk = |name: &str| store
+            .apply("session.create", json!({"workspaceId": ws["id"], "provider": "Claude", "mode": "linked", "name": name, "locator": "t"}))
+            .unwrap()["id"].as_str().unwrap().to_owned();
+        let (cal, eh) = (mk("Cal"), mk("Eh"));
+        let task = store.apply("task.create", json!({"workspaceId": ws["id"], "title": "#general · Century"})).unwrap();
+        for id in [&cal, &eh] {
+            store.apply("task.participate", json!({"taskId": task["id"], "sessionId": id, "joined": true})).unwrap();
+        }
+        let oncall = || store.apply("session.oncall", json!({})).unwrap();
+        let mine = |v: &Value| v["pending"].as_array().unwrap().iter().find(|r| r["sessionId"] == cal.as_str()).cloned();
+        assert!(mine(&oncall()).is_none());
+        // The 2026-12-22 shape: Cal's wait went past #N, then ended; Eh asks Cal.
+        let old = store.apply("message.post", json!({"taskId": task["id"], "sessionId": eh, "kind": "question", "recipientId": cal, "body": "@Cal first"})).unwrap();
+        store.apply("session.listen", json!({"sessionId": cal, "seconds": 600, "after": old["seq"]})).unwrap();
+        store.apply("session.listen-end", json!({"sessionId": cal})).unwrap();
+        assert!(mine(&oncall()).is_none(), "its wait cursor went past it");
+        let q = store.apply("message.post", json!({"taskId": task["id"], "sessionId": eh, "kind": "question", "recipientId": cal, "body": "@Cal is the Mac connected?"})).unwrap();
+        let row = mine(&oncall()).expect("unhandled");
+        assert_eq!((row["seq"].clone(), row["listening"].clone(), row["count"].clone()), (q["seq"].clone(), json!(false), json!(1)));
+        assert_eq!(row["since"], q["createdAt"]);
+        let snap = || store.apply("snapshot", json!({})).unwrap();
+        assert_eq!(session(&snap(), &cal)["pendingInbox"]["seq"], q["seq"]);
+        // In a wait: listed as listening (no wake).
+        store.apply("session.listen", json!({"sessionId": cal, "seconds": 600})).unwrap();
+        assert_eq!(mine(&oncall()).unwrap()["listening"], true);
+        store.apply("session.listen-end", json!({"sessionId": cal})).unwrap();
+
+        // Status truth: a question it has not answered is "replying" only while its terminal is busy.
+        assert!(session(&snap(), &cal).get("awaitingReply").is_some());
+        store.apply("session.idle", json!({"sessionIds": [cal]})).unwrap();
+        assert!(session(&snap(), &cal).get("awaitingReply").is_none(), "quiet terminal: idle, not thinking");
+        let info = |store: &Store| store.apply("snapshot", json!({})).unwrap();
+        assert!(session(&info(&store), &eh).get("awaitingReply").is_none());
+        store.apply("session.idle", json!({"sessionIds": []})).unwrap();
+        assert!(session(&snap(), &cal).get("awaitingReply").is_some(), "busy again (the wake made it work)");
+        store.apply("session.idle", json!({"sessionIds": [cal]})).unwrap();
+        store.apply("startup.reconcile", json!({})).unwrap();
+        assert!(session(&snap(), &cal).get("awaitingReply").is_some(), "a new process knows no quiet terminals");
+
+        // Handled: it replied.
+        store.apply("message.post", json!({"sessionId": cal, "replyTo": q["id"], "body": "Yes."})).unwrap();
+        assert!(mine(&oncall()).is_none());
+        assert!(session(&snap(), &cal).get("pendingInbox").is_none());
+        // Handled: it posted on that card after a person's post to everyone.
+        let note = store.apply("message.post", json!({"taskId": task["id"], "kind": "note", "body": "Status, anyone?"})).unwrap();
+        assert_eq!(mine(&oncall()).unwrap()["seq"], note["seq"]);
+        store.apply("message.post", json!({"taskId": task["id"], "sessionId": cal, "kind": "note", "body": "Green."})).unwrap();
+        assert!(mine(&oncall()).is_none());
+        // Rows of an earlier run never wake the new one (its kickoff reads the inbox).
+        store.apply("message.post", json!({"taskId": task["id"], "sessionId": eh, "kind": "question", "recipientId": cal, "body": "@Cal later"})).unwrap();
+        assert!(mine(&oncall()).is_some());
+        store.apply("session.restart", json!({"sessionId": cal})).unwrap();
+        assert!(mine(&oncall()).is_none());
     }
 
     #[test]
