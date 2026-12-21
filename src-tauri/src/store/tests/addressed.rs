@@ -174,3 +174,53 @@ fn a_synced_post_is_a_turn_only_for_the_local_agent_it_addresses() {
         .unwrap();
     assert_eq!(inbox_ids(&store, &wings), vec![ids[2].to_owned(), ids[3].to_owned()]);
 }
+
+/// KJ, 2026-12-21: Codex-SAM left PanoLatch's #general, so this Mac retired its proxy
+/// (deleted_sessions). The room still held Codex-EH's question to Codex-SAM, and importing it
+/// failed with "The requested record no longer exists." on every sync: the Mac never got
+/// another #general post and its own posts never went out. History addressed to (or sent by) a
+/// retired member must still import.
+#[test]
+fn history_addressed_to_a_retired_member_still_imports() {
+    const EH: &str = "f4323800-0000-4000-8000-000000000001";
+    const SAM: &str = "b835d700-0000-4000-8000-000000000002";
+    let (dir, store) = fresh();
+    let ws = workspace(&store, dir.path(), "PanoLatch");
+    let mac = managed(&store, &ws, "Claude-Mac");
+    let card = store
+        .apply("task.create", json!({"workspaceId":ws["id"],"title":"#general","participantIds":[mac["id"]]}))
+        .unwrap();
+    store.db.lock().unwrap().execute(
+        "INSERT INTO team_links(task_id,session_id,host_task,invite_path,start_seq,live_after)
+         VALUES(?1,?2,'room-1','/tmp/invite.json',0,0)",
+        params![field(&card, "id"), field(&mac, "id")],
+    ).unwrap();
+    let member = |id: &str, name: &str| json!({"id": id, "name": name, "provider": "Codex", "status": "ready", "device": "EH", "platform": "win32", "online": 1});
+    let msg = |seq: i64, id: &str, from: &str, to: &str, body: &str| json!({
+        "id": id, "seq": seq, "taskId": "room-1", "author": "Codex-EH", "sessionId": from,
+        "recipientId": to, "replyTo": null, "kind": "question", "body": body, "createdAt": seq});
+    // First page: both Windows agents are members; the Mac makes their proxies.
+    let first = json!({"taskId": "room-1", "more": false, "acked": [],
+        "members": [member(field(&mac, "id"), "Claude-Mac"), member(EH, "Codex-EH"), member(SAM, "Codex-SAM")],
+        "messages": [msg(1, "41111111-1111-4111-8111-111111111111", EH, SAM, "@Codex-SAM audio test")]});
+    store.team("team-import", &json!({"taskId":card["id"],"sessionId":mac["id"],"page":first})).unwrap();
+    // Codex-SAM leaves; the Mac retires its proxy.
+    store.db.lock().unwrap().execute("INSERT OR IGNORE INTO deleted_sessions(session_id) VALUES(?1)", [SAM]).unwrap();
+    // The next page still carries posts to and from the departed member.
+    let next = json!({"taskId": "room-1", "more": false, "acked": [],
+        "members": [member(field(&mac, "id"), "Claude-Mac"), member(EH, "Codex-EH")],
+        "messages": [
+            msg(2, "42222222-2222-4222-8222-222222222222", EH, SAM, "@Codex-SAM still there?"),
+            msg(3, "43333333-3333-4333-8333-333333333333", SAM, EH, "SAM signing off"),
+            msg(4, "44444444-4444-4444-8444-444444444444", EH, field(&mac, "id"), "@Claude-Mac hi from EH"),
+        ]});
+    store.team("team-import", &json!({"taskId":card["id"],"sessionId":mac["id"],"page":next})).unwrap();
+    let thread = store.apply("task.thread", json!({"taskId":card["id"]})).unwrap();
+    let bodies: Vec<&str> = thread.as_array().unwrap().iter().filter_map(|m| m["body"].as_str()).collect();
+    for body in ["@Codex-SAM still there?", "SAM signing off", "@Claude-Mac hi from EH"] {
+        assert!(bodies.contains(&body), "{body} missing from {bodies:?}");
+    }
+    assert_eq!(inbox_ids(&store, &mac), vec!["44444444-4444-4444-8444-444444444444".to_owned()]);
+    // A local post to the retired member is still refused.
+    assert!(store.apply("message.post", json!({"taskId":card["id"],"kind":"question","recipientId":SAM,"body":"x"})).is_err());
+}

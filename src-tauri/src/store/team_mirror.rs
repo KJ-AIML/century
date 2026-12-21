@@ -502,7 +502,8 @@ fn import_message(
         }
     }
     let mut payload = json!({"taskId":task,"sessionId":sender,"recipientId":to,"kind":row["kind"],
-        "body":row["body"],"replyTo":row["replyTo"],"quoteOf":row["quoteOf"],"quotePart":row["quotePart"],"anchor":row["anchor"],"author":clipped(author,130)});
+        "body":row["body"],"replyTo":row["replyTo"],"quoteOf":row["quoteOf"],"quotePart":row["quotePart"],"anchor":row["anchor"],"author":clipped(author,130),
+        "remoteImport":true});
     if !files.is_empty() {
         payload["attachments"] = json!(files);
     }
