@@ -975,12 +975,29 @@ fn save_message_with_id(db: &Connection, p: &Value, id: &str) -> Result<Value> {
         _ => message_body(p)?,
     };
     let session_id = optional(p, "sessionId", 160)?;
-    let sender = session_id.map(|id| by_id(db, SESSIONS, id)).transpose()?;
+    // A room's history may name a member this device has since retired (deleted_sessions: it
+    // left the room, retire_orphan_proxies). Importing that history must not fail: one post to
+    // a departed member stopped KJ's whole #general room at one sequence (2026-12-21). Local
+    // posts still need a live session.
+    let imported = p["remoteImport"] == true;
+    let lookup = |id: &str| -> Result<Value> {
+        match by_id(db, SESSIONS, id) {
+            Ok(row) => Ok(row),
+            Err(_) if imported => db
+                .query_row("SELECT workspace_id,name FROM sessions WHERE id=?1", [id], |r| {
+                    Ok(json!({"id":id,"workspaceId":r.get::<_, String>(0)?,"name":r.get::<_, String>(1)?}))
+                })
+                .optional()?
+                .ok_or_else(|| "The requested record no longer exists.".into()),
+            Err(e) => Err(e),
+        }
+    };
+    let sender = session_id.map(lookup).transpose()?;
     if let Some(s) = &sender {
         same_workspace(s, workspace_id)?;
     }
     if let Some(id) = recipient_id {
-        same_workspace(&by_id(db, SESSIONS, id)?, workspace_id)?;
+        same_workspace(&lookup(id)?, workspace_id)?;
     }
     let author = match &sender {
         Some(s) => field(s, "name"),
