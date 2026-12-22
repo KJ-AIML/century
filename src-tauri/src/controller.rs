@@ -4,6 +4,7 @@ mod board_rev;
 mod context_care;
 mod models;
 mod profiles;
+mod oncall_wake;
 mod prompt_watch;
 mod review;
 pub(crate) mod worktree;

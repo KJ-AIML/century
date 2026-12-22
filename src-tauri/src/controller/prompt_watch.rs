@@ -8,7 +8,10 @@
 //! 2. types answers chosen anywhere (this device, Needs you, a notification, another device)
 //!    into the terminal, or sends them to managed Codex;
 //! 3. closes Claude hook requests whose hook stopped (answered in the terminal);
-//! 4. tells the window when requests appear or change (the Claude hook runs in its own process).
+//! 4. tells the window when requests appear or change (the Claude hook runs in its own process);
+//! 5. wakes an idle in-app terminal agent with unread posts and records which terminals are
+//!    quiet (oncall_wake.rs).
+use super::oncall_wake::{self, Wake};
 use super::{field, Changed};
 use crate::runtime::Runtime;
 use crate::store::Store;
@@ -34,6 +37,10 @@ pub(super) struct PromptDesk {
     deliver: Mutex<()>,
     misses: Mutex<HashMap<String, u8>>,
     seen: Mutex<String>,
+    wake: Mutex<Wake>,
+    /// The quiet terminals last written to the store (`session.idle`), and ticks since the
+    /// last on-call check.
+    quiet: Mutex<(Vec<String>, u8)>,
     stop: AtomicBool,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
@@ -48,6 +55,8 @@ impl PromptDesk {
             deliver: Mutex::new(()),
             misses: Mutex::default(),
             seen: Mutex::default(),
+            wake: Mutex::default(),
+            quiet: Mutex::default(),
             stop: AtomicBool::new(false),
             thread: Mutex::new(None),
         });
@@ -83,9 +92,11 @@ impl PromptDesk {
         }
         let pending = self.store.apply("prompt.pending", json!({})).unwrap_or(json!([]));
         let pending = pending.as_array().cloned().unwrap_or_default();
-        for view in self.terminals.screens() {
-            touched |= self.watch(&view, &pending).unwrap_or(false);
+        let views = self.terminals.screens();
+        for view in &views {
+            touched |= self.watch(view, &pending).unwrap_or(false);
         }
+        touched |= self.oncall(&views, &pending);
         touched |= self.expire_closed_terminals(&pending);
         touched |= self.deliver_all();
         // Requests the Claude hook opened (another process) and outcomes from other devices.
@@ -170,6 +181,73 @@ impl PromptDesk {
             json!({"sessionId": session_id, "runId": field(&session, "runId")?, "source": "pty", "ref": reference, "spec": spec}),
         )?;
         Ok(true)
+    }
+
+    /// Every third tick: record the quiet terminals (status) and wake idle agents with unread
+    /// posts (oncall_wake.rs). Returns whether the quiet set changed.
+    fn oncall(&self, views: &[ScreenView], pending: &[Value]) -> bool {
+        let mut quiet = self.quiet.lock().unwrap();
+        quiet.1 = (quiet.1 + 1) % 3;
+        if quiet.1 != 0 {
+            return false;
+        }
+        let mut ids: Vec<String> = views
+            .iter()
+            .filter(|v| v.idle.is_some_and(|d| d >= oncall_wake::QUIET))
+            .filter_map(|v| v.key.strip_prefix("session:").map(str::to_owned))
+            .collect();
+        ids.sort();
+        let changed = ids != quiet.0 && self.store.apply("session.idle", json!({"sessionIds": ids})).is_ok();
+        if changed {
+            quiet.0 = ids;
+        }
+        drop(quiet);
+        let Ok(oncall) = self.store.apply("session.oncall", json!({})) else { return changed };
+        // A wait whose `century-board` process is gone (interrupted in the CLI) has ended.
+        let mut ended = Vec::new();
+        for wait in oncall["waits"].as_array().into_iter().flatten() {
+            let (Some(session), Some(pid)) = (wait["sessionId"].as_str(), wait["pid"].as_u64()) else { continue };
+            if !oncall_wake::process_alive(pid as u32)
+                && self.store.apply("session.listen-end", json!({"sessionId": session})).is_ok()
+            {
+                ended.push(session.to_owned());
+            }
+        }
+        let changed = changed || !ended.is_empty();
+        let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+        let now = std::time::Instant::now();
+        for row in oncall["pending"].as_array().into_iter().flatten() {
+            let Some(session) = row["sessionId"].as_str() else { continue };
+            let key = format!("session:{session}");
+            let Some(view) = views.iter().find(|v| v.key == key) else { continue };
+            let screen = oncall_wake::Screen {
+                quiet: view.idle,
+                attention: view.hint.is_some()
+                    || menu::parse(&view.lines).is_some()
+                    || pending.iter().any(|p| p["sessionId"] == session),
+            };
+            let p = oncall_wake::Pending {
+                session: session.to_owned(),
+                seq: row["seq"].as_i64().unwrap_or(0),
+                since: row["since"].as_i64().unwrap_or(now_ms),
+                listening: row["listening"] == true && !ended.iter().any(|e| e == session),
+            };
+            if !self.wake.lock().unwrap().decide(&p, &screen, now_ms, now) {
+                continue;
+            }
+            eprintln!("On-call wake: {session} has unread posts up to #{} and sits idle; nudging its terminal.", p.seq);
+            let terminals = self.terminals.clone();
+            thread::spawn(move || {
+                let typed = terminals.send_keys(&key, oncall_wake::NUDGE).and_then(|()| {
+                    thread::sleep(oncall_wake::ENTER_AFTER);
+                    terminals.send_keys(&key, "\r")
+                });
+                if let Err(why) = typed {
+                    eprintln!("On-call wake {key}: {why}");
+                }
+            });
+        }
+        changed
     }
 
     fn recent_claude(&self, session: &str) -> bool {

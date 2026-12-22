@@ -1,0 +1,170 @@
+//! On-call wake (KJ's real use, 2026-12-22). A terminal agent is on call only while its CLI sits
+//! in `century-board wait`; CLIs end their turn anyway (Claude-Mac did after 30 minutes of
+//! waits) and then sit at their prompt while posts for them pile up unread. The request watcher
+//! (prompt_watch.rs) calls this about every two seconds:
+//!
+//! - an in-app terminal agent with an unhandled inbox row older than `AGE_MS`, that is not in a
+//!   wait, whose terminal has shown nothing for `QUIET` (its turn is over) and that shows no
+//!   menu, attention prompt or open request, gets `NUDGE` typed into its terminal: that fixed
+//!   line, then Enter a moment later (a CLI that sees text and Enter in one burst takes it as a
+//!   paste). Never any message text: the agent reads the posts itself with `century-board`.
+//! - at most once per `EVERY` per agent, and never twice for the same newest row.
+//! - a wait whose `century-board` process is gone (the owner pressed Esc and the CLI killed it)
+//!   never recorded its end: the desk ends it, so the agent counts as not listening.
+//!
+//! Native and external terminals cannot be typed into: their card shows Needs you instead
+//! (`pendingInbox`, ui/visuals.js).
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+/// The one line Century types. Fixed text only (no message content: prompt-injection safety).
+pub(crate) const NUDGE: &str = "Century: new board messages for you. Run century-board inbox, handle the rows not marked handled, then go back on call with century-board wait --after SEQ --timeout 600 and keep waiting.";
+/// The oldest unhandled row is at least this old (a wait or a running turn picks it up sooner).
+pub(super) const AGE_MS: i64 = 15_000;
+/// The terminal has shown nothing for this long: the CLI is at its prompt, not mid-turn.
+pub(super) const QUIET: Duration = Duration::from_secs(8);
+/// At most one nudge per agent this often.
+pub(super) const EVERY: Duration = Duration::from_secs(120);
+/// Between the line and its Enter.
+pub(super) const ENTER_AFTER: Duration = Duration::from_millis(400);
+
+/// One agent's unhandled inbox (store `session.oncall`).
+pub(super) struct Pending {
+    pub session: String,
+    /// The newest unhandled row.
+    pub seq: i64,
+    /// When the oldest unhandled row was posted (ms).
+    pub since: i64,
+    /// Inside `century-board wait` now.
+    pub listening: bool,
+}
+
+/// What its terminal shows.
+pub(super) struct Screen {
+    /// Time since the last visible output (None: nothing shown yet).
+    pub quiet: Option<Duration>,
+    /// A menu, an attention prompt or an open request is waiting for the owner.
+    pub attention: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Wake {
+    /// Per session: when it was last nudged and for which newest row.
+    last: HashMap<String, (Instant, i64)>,
+}
+
+impl Wake {
+    /// Whether to nudge this agent now. A yes is recorded (the rate limit).
+    pub(super) fn decide(&mut self, p: &Pending, screen: &Screen, now_ms: i64, now: Instant) -> bool {
+        if p.listening || screen.attention || now_ms - p.since < AGE_MS {
+            return false;
+        }
+        if !screen.quiet.is_some_and(|q| q >= QUIET) {
+            return false;
+        }
+        if let Some((at, seq)) = self.last.get(&p.session) {
+            if *seq >= p.seq || now.saturating_duration_since(*at) < EVERY {
+                return false;
+            }
+        }
+        self.last.insert(p.session.clone(), (now, p.seq));
+        true
+    }
+}
+
+/// Whether the `century-board wait` process `pid` still runs (a wait killed by an interrupt
+/// never records that it ended).
+pub(super) fn process_alive(pid: u32) -> bool {
+    #[cfg(unix)]
+    {
+        // Signal 0 checks only; EPERM still means it exists.
+        let r = unsafe { libc::kill(pid as libc::pid_t, 0) };
+        r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
+        use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+        unsafe {
+            let handle = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+            if handle.is_null() {
+                return false;
+            }
+            let running = WaitForSingleObject(handle, 0) == WAIT_TIMEOUT;
+            CloseHandle(handle);
+            running
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = pid;
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: i64 = 1_000_000;
+    fn pending(seq: i64, age_ms: i64, listening: bool) -> Pending {
+        Pending { session: "s1".into(), seq, since: NOW - age_ms, listening }
+    }
+    fn quiet(secs: u64) -> Screen {
+        Screen { quiet: Some(Duration::from_secs(secs)), attention: false }
+    }
+
+    #[test]
+    fn an_idle_agent_with_an_old_unhandled_post_gets_one_nudge() {
+        let mut wake = Wake::default();
+        let t = Instant::now();
+        assert!(wake.decide(&pending(1584, 20_000, false), &quiet(30), NOW, t));
+        // Same newest row: never again, however long it waits.
+        assert!(!wake.decide(&pending(1584, 20_000, false), &quiet(30), NOW, t + Duration::from_secs(3600)));
+    }
+
+    #[test]
+    fn no_nudge_while_listening_busy_young_or_asking() {
+        let mut wake = Wake::default();
+        let t = Instant::now();
+        assert!(!wake.decide(&pending(5, 60_000, true), &quiet(30), NOW, t), "inside century-board wait");
+        assert!(!wake.decide(&pending(5, 60_000, false), &quiet(2), NOW, t), "mid-turn: output a moment ago");
+        assert!(!wake.decide(&pending(5, 60_000, false), &Screen { quiet: None, attention: false }, NOW, t), "nothing shown yet");
+        assert!(!wake.decide(&pending(5, 5_000, false), &quiet(30), NOW, t), "posted 5 s ago");
+        assert!(!wake.decide(&pending(5, 60_000, false), &Screen { quiet: Some(Duration::from_secs(30)), attention: true }, NOW, t), "a prompt waits for the owner");
+        // None of those counted against the rate limit.
+        assert!(wake.decide(&pending(5, 60_000, false), &quiet(30), NOW, t));
+    }
+
+    #[test]
+    fn a_newer_post_wakes_again_only_after_the_rate_limit() {
+        let mut wake = Wake::default();
+        let t = Instant::now();
+        assert!(wake.decide(&pending(10, 20_000, false), &quiet(30), NOW, t));
+        assert!(!wake.decide(&pending(11, 20_000, false), &quiet(30), NOW, t + Duration::from_secs(60)), "within 2 min");
+        assert!(wake.decide(&pending(11, 20_000, false), &quiet(30), NOW, t + EVERY));
+        // Per session.
+        let other = Pending { session: "s2".into(), seq: 11, since: NOW - 20_000, listening: false };
+        assert!(wake.decide(&other, &quiet(30), NOW, t + EVERY));
+    }
+
+    #[test]
+    fn a_killed_wait_process_is_not_alive() {
+        assert!(process_alive(std::process::id()));
+        let mut child = std::process::Command::new(if cfg!(windows) { "cmd" } else { "true" })
+            .args(if cfg!(windows) { &["/C", "exit"][..] } else { &[][..] })
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        child.wait().unwrap();
+        assert!(!process_alive(pid));
+    }
+
+    #[test]
+    fn the_nudge_is_fixed_text_a_terminal_can_take() {
+        assert!(NUDGE.starts_with("Century: ") && NUDGE.contains("century-board inbox") && NUDGE.contains("century-board wait"));
+        assert!(!NUDGE.chars().any(|c| c.is_control()), "one line, Enter sent separately");
+        assert!(!NUDGE.contains(['"', '\\', '`', '$']), "no shell or quoting characters");
+        assert!(NUDGE.len() < 240);
+    }
+}

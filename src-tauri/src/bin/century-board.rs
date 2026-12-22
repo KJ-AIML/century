@@ -476,13 +476,22 @@ fn read_inbox(store: &Store, args: &[String], wait: bool) -> Result<Value, Strin
     // Item 14: while the agent sits in `wait` it is on call, waiting for messages, not working
     // (its terminal spinner made it look busy). Best effort: a board without the op still waits.
     if wait {
-        let _ = store.apply("session.listen", json!({"sessionId": request["sessionId"], "seconds": timeout.as_secs(), "after": request["after"]}));
+        let _ = store.apply("session.listen", json!({"sessionId": request["sessionId"], "seconds": timeout.as_secs(), "after": request["after"], "pid": std::process::id()}));
         // Auto checkpoint when an agent finishes its turn and returns to waiting (debounced 2 min).
         if let Some(sid) = request["sessionId"].as_str() {
             let _ = century_app::checkpoint::run_from_cli(&store, sid);
         }
     }
     let started = Instant::now();
+    // 2026-12-22 live QA: an interrupted CLI (Esc in Codex) kills the shell that ran this wait
+    // but not the wait itself, which then sat orphaned until its timeout and kept the agent
+    // "listening" (no wake). A wait whose parent went away returns at once.
+    #[cfg(unix)]
+    let parent = std::os::unix::process::parent_id();
+    #[cfg(unix)]
+    let orphaned = || std::os::unix::process::parent_id() != parent;
+    #[cfg(not(unix))]
+    let orphaned = || false;
     let out = loop {
         // Read before the query, so a commit landing during it is still noticed below.
         let seen = store.data_version().ok();
@@ -491,7 +500,7 @@ fn read_inbox(store: &Store, args: &[String], wait: bool) -> Result<Value, Strin
             Err(err) => break Err(err),
         };
         let remaining = timeout.saturating_sub(started.elapsed());
-        if !wait || remaining.is_zero() || rows.as_array().is_some_and(|r| !r.is_empty()) {
+        if !wait || remaining.is_zero() || orphaned() || rows.as_array().is_some_and(|r| !r.is_empty()) {
             // W3: Space channel edits and deletes this device has seen.
             break store.team("space-message-overlay", &json!({"rows": rows}));
         }
@@ -501,6 +510,9 @@ fn read_inbox(store: &Store, args: &[String], wait: bool) -> Result<Value, Strin
         loop {
             let remaining = timeout.saturating_sub(started.elapsed());
             std::thread::sleep(remaining.min(Duration::from_millis(350)));
+            if wait && orphaned() {
+                break;
+            }
             if started.elapsed() >= timeout
                 || queried.elapsed() >= Duration::from_secs(5)
                 || seen.is_none()

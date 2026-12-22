@@ -28,6 +28,7 @@ import { promptFlows } from "./prompt-flows.mjs";
 import { turnFlows } from "./turn-flows.mjs";
 import { envScrubFlows } from "./env-scrub-flows.mjs";
 import { contextFlows } from "./context-flows.mjs";
+import { wakeFlows } from "./wake-flows.mjs";
 import { setupProposalFlows } from "./setup-proposal-flows.mjs";
 import { reposCheckpointFlows } from "./repos-checkpoint-flows.mjs";
 
@@ -99,6 +100,7 @@ try {
   await runSteps(turnFlows({ relay, startExtra }));
   await runSteps(envScrubFlows({ work, startExtra }));
   await runSteps(contextFlows({ work, startExtra }));
+  await runSteps(wakeFlows({ work, startExtra }));
   if (process.env.CHROME_PATH) await runSteps(await uiFlows({ relay, A, B, work }));
   else console.log("SKIP    UI flows (set CHROME_PATH to drive ui/ in headless Chrome)");
   await runSteps(backend.filter((step) => step.last));
