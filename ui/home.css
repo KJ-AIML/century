@@ -462,6 +462,8 @@
 #page .ss-tabs [role="tab"]:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); border-radius: 4px; }
 #page .ss-tabs .n { min-width: 18px; height: 18px; padding: 0 5px; display: inline-grid; place-items: center; border-radius: 9px; background: var(--bg-raised); color: var(--fg-soft); font-size: 11px; font-weight: 600; }
 #page .ss-panel { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 16px 24px 28px; display: flex; flex-direction: column; gap: 16px; }
+/* The panel scrolls. Without this its cards (overflow: hidden) and board rows (min-height: 0) shrink to fit the window instead. */
+#page .ss-panel > *, #page .ss .console-board > *, #page .ss .console-groups > * { flex: none; }
 #page .ss-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 #page .ss-grid.is-single { grid-template-columns: minmax(0, 1fr); }
 #page .ss :is(.ss-card, .worktree-panel, .session-request) {
