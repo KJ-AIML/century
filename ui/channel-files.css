@@ -1,0 +1,88 @@
+/* File space of a Space channel (channel-files.js): the Files tab, the notice above the
+   composer, the "Files in #general" dialog and the card of a deleted file. */
+.cf-bar { display: flex; height: 6px; overflow: hidden; border-radius: 3px; background: color-mix(in srgb, var(--fg-default) 12%, transparent); }
+.cf-bar i { display: block; height: 100%; background: var(--fg-muted); transition: width 160ms cubic-bezier(0.2, 0, 0, 1); }
+.cf-bar.is-full i { background: var(--warn-fg); }
+.cf-bar i.is-cut { background: var(--danger-fg); }
+@media (prefers-reduced-motion: reduce) { .cf-bar i { transition: none; } }
+
+.cf-usage { display: grid; gap: 6px; margin: 0 0 12px; }
+.cf-usage p { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; color: var(--fg-soft); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.cf-usage p > span { white-space: nowrap; }
+.cf-usage .text-button[data-act="cf-open"] { flex: none; width: auto; min-width: 0; min-height: 0; height: auto; margin: 0; padding: 0; border: 0; background: none; color: var(--fg-default); font-size: 12.5px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+.cf-usage .text-button[data-act="cf-open"]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
+.cf-usage .cf-warn { color: var(--warn-fg); font-size: 12px; line-height: 1.45; }
+
+.cf-notice {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  margin: 0 var(--conv-pad) 8px;
+  padding: 7px 8px 7px 14px;
+  border: 1px solid color-mix(in srgb, var(--warn-fg) 60%, transparent);
+  border-radius: 10px;
+  background: var(--warn-bg);
+  color: var(--fg-default);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.cf-notice .glyph { flex: none; color: var(--warn-fg); }
+.cf-notice > span { flex: 1; min-width: 0; }
+.cf-notice .button { flex: none; }
+
+/* ---------- dialog ---------- */
+#modal:has(.cf-dialog) { width: min(640px, calc(100% - 32px)); }
+#modal .cf-dialog { display: flex; flex-direction: column; max-height: calc(100vh - 76px); box-sizing: border-box; padding-bottom: 16px; }
+#modal .cf-dialog > * { flex: none; }
+#modal .cf-total { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 8px; color: var(--fg-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+#modal .cf-total strong { color: var(--fg-default); font-weight: 500; }
+#modal .cf-dialog .cf-bar { height: 8px; border-radius: 4px; }
+#modal .cf-after { margin: 8px 0 14px; color: var(--fg-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+#modal .cf-tools { display: flex; gap: 8px; margin-bottom: 8px; }
+#modal .cf-tools .button { flex: none; height: 32px; min-height: 0; }
+#modal .cf-find, #modal .cf-sort { position: relative; display: flex; align-items: center; }
+#modal .cf-find { flex: 1; min-width: 0; }
+#modal .cf-find .glyph { position: absolute; left: 10px; color: var(--fg-muted); pointer-events: none; }
+#modal .cf-sort .glyph { position: absolute; right: 10px; color: var(--fg-muted); pointer-events: none; }
+#modal .cf-find input, #modal .cf-sort select {
+  width: 100%;
+  height: 32px;
+  box-sizing: border-box;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg-inset);
+  color: var(--fg-default);
+  font: inherit;
+  font-size: 13px;
+}
+#modal .cf-find input { padding: 0 10px 0 32px; }
+#modal .cf-sort select { padding: 0 32px 0 12px; appearance: none; background: var(--bg-raised); }
+#modal .cf-find input:focus-visible, #modal .cf-sort select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+#modal .cf-dialog .cf-list { display: grid; flex: 0 1 auto; align-content: start; gap: 2px; min-height: 104px; margin: 0 -8px; padding: 0; overflow-y: auto; list-style: none; }
+#modal .cf-row { display: grid; grid-template-columns: auto 34px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 48px; box-sizing: border-box; padding: 5px 12px 5px 10px; border-radius: 8px; cursor: pointer; }
+#modal .cf-row:hover { background: var(--bg-hover); }
+/* The selected fill is mixed from the text colour: --bg-selected is the dialog's own white in light. */
+#modal .cf-row.is-on { background: color-mix(in srgb, var(--fg-default) 8%, transparent); }
+#modal .cf-type { display: grid; place-items: center; height: 32px; border-radius: 6px; background: color-mix(in srgb, var(--fg-default) 8%, transparent); color: var(--fg-soft); font-size: 9px; font-weight: 600; }
+#modal .cf-name { display: grid; gap: 1px; min-width: 0; }
+#modal .cf-name strong { overflow: hidden; color: var(--fg-default); font-size: 13px; font-weight: 500; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+#modal .cf-name small { overflow: hidden; color: var(--fg-muted); font-size: 11.5px; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+#modal .cf-size { color: var(--fg-soft); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+#modal .cf-row.is-on .cf-size { color: var(--fg-default); font-weight: 500; }
+#modal .cf-empty { margin: 0; padding: 32px 0; color: var(--fg-muted); font-size: 13px; text-align: center; }
+#modal .cf-dialog .cf-foot { display: flex; align-items: center; margin: 10px -24px 0; padding: 14px 24px 0; border-top: 1px solid var(--border-subtle); }
+#modal .cf-foot > span { flex: 1; min-width: 0; color: var(--fg-default); font-size: 13px; font-variant-numeric: tabular-nums; }
+#modal .cf-confirm .modal-foot { gap: 8px; margin-top: 20px; }
+#modal .cf-confirm p { margin: 0; color: var(--fg-soft); font-size: 13px; line-height: 1.55; }
+#modal .cf-foot .button.danger:not(:disabled), #modal .cf-confirm .button.danger:not(:disabled) { border-color: var(--danger-fg); background: var(--danger-bg); color: var(--danger-fg); }
+@media (max-width: 560px) {
+  #modal .cf-tools { flex-wrap: wrap; }
+  #modal .cf-find { flex-basis: 100%; }
+  .cf-notice { flex-wrap: wrap; }
+}
+
+/* ---------- a deleted file in its post ---------- */
+.ci-file.is-gone { border-style: dashed; background: none; }
+.ci-file.is-gone > .glyph { margin: 0 8px; color: var(--fg-muted); }
+.ci-file.is-gone .ci-file-text strong { color: var(--fg-muted); }

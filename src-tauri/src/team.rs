@@ -473,6 +473,9 @@ impl Team {
         for key in ["taskId", "hostTask", "after", "path"] {
             binding[key] = link[key].clone();
         }
+        binding["filesAfter"] = self
+            .store
+            .team("attachment-deleted-cursor", &json!({"roomId": link["hostTask"]}))?;
         binding["invite"] = read_invite(Path::new(path))?;
         self.store.team("team-check-invite", &binding)?;
         self.check_room(

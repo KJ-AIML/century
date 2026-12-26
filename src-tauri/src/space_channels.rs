@@ -9,6 +9,8 @@
 //!   PATCH  /v1/spaces/:s/channels/:c/messages/:m        { deviceId, body }
 //!   DELETE /v1/spaces/:s/channels/:c/messages/:m        { deviceId }
 //!   POST   /v1/spaces/:s/channels/:c/messages/:m/pin    { pinned, by }
+//!   GET    /v1/spaces/:s/channels/:c/files[?summary=1]  file space in use and the files
+//!   DELETE /v1/spaces/:s/channels/:c/files              { ids, by }, full access only
 //!
 //! A relay deployed before these routes answers with the catch-all 404 "Not found.";
 //! every op then says "update the relay" instead of failing with a bare 404, and
@@ -22,6 +24,8 @@ use serde_json::{json, Map, Value};
 pub(crate) const CHANNEL_NAME_MAX: usize = 48;
 const TOPIC_MAX: usize = 240;
 const EDIT_MAX: usize = 40_000;
+/// Same cap as MAX_DELETE_FILES in relay/src/files.ts.
+const DELETE_FILES_MAX: usize = 500;
 const OLD_RELAY_404: &str = "Not found.";
 pub(crate) const UPDATE_RELAY: &str =
     "This Cloud Relay does not support channel settings yet. Update the relay, then try again.";
@@ -105,6 +109,41 @@ pub(crate) fn dispatch(team: &Team, op: &str, p: &Value) -> Result<Value, String
             remember_meta(team, space, channel, &json!([res["meta"].clone()]));
             Ok(res)
         }
+        "desktop.spaceChannelFiles" => {
+            let channel = plain_id(p, "channelId")?;
+            let query = if p["summary"] == true { "?summary=1" } else { "" };
+            match team.space_api("GET", &format!("/v1/spaces/{space}/channels/{channel}/files{query}"), None) {
+                Ok(mut res) => {
+                    res["supported"] = json!(true);
+                    Ok(res)
+                }
+                Err(err) if is_missing_route(&err) => Ok(json!({ "supported": false })),
+                Err(err) => Err(err),
+            }
+        }
+        "desktop.spaceChannelFilesDelete" => {
+            let channel = plain_id(p, "channelId")?;
+            let ids = file_ids(p)?;
+            let by = p["by"].as_str().unwrap_or("").trim();
+            let path = format!("/v1/spaces/{space}/channels/{channel}/files");
+            let task = team
+                .store()
+                .team("space-channel-task", &json!({ "spaceId": space, "channelId": channel }))?;
+            let (mut removed, mut freed) = (0, 0);
+            let mut res = Value::Null;
+            for part in ids.chunks(DELETE_FILES_MAX) {
+                res = relay(team, "DELETE", &path, &json!({ "ids": part, "by": by }))?;
+                removed += res["removed"].as_i64().unwrap_or(0);
+                freed += res["freed"].as_i64().unwrap_or(0);
+                // The cards on this device say "deleted" at once, before the next sync.
+                if let Some(room) = task["roomId"].as_str() {
+                    team.store().team("attachment-deleted", &json!({ "roomId": room, "files": res["deleted"] }))?;
+                }
+            }
+            res["removed"] = json!(removed);
+            res["freed"] = json!(freed);
+            Ok(res)
+        }
         // "Move to channel…": a copy into the target channel plus a "Moved to" note, both
         // ordinary posts that sync through the rooms (decision: store/space_move.rs).
         "desktop.spaceMessageMove" => {
@@ -177,6 +216,13 @@ fn plain_id<'a>(p: &'a Value, key: &str) -> Result<&'a str, String> {
         .as_str()
         .filter(|id| !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
         .ok_or_else(|| format!("Missing or invalid {key}."))
+}
+
+fn file_ids(p: &Value) -> Result<Vec<&str>, String> {
+    let ids = p["ids"].as_array().filter(|a| !a.is_empty()).ok_or("Choose the files to delete.")?;
+    ids.iter()
+        .map(|id| id.as_str().filter(|id| crate::store::attachments::valid_id(id)).ok_or_else(|| "Invalid file ID.".to_owned()))
+        .collect()
 }
 
 fn order_ids(p: &Value) -> Result<Vec<&str>, String> {

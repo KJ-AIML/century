@@ -349,6 +349,8 @@ async function synchronize(boardPath, binding) {
   const outbox = await board(boardPath, ["team-outbox", taskId, sessionId]);
   if (!Array.isArray(outbox)) throw new Error("Invalid local Century team outbox.");
   const request = { op: "sync", ...identity(binding), after, posts: [] };
+  // The last deleted room file this device knows of; the page then lists the newer ones.
+  if (Number.isSafeInteger(binding.filesAfter) && binding.filesAfter >= 0) request.filesAfter = binding.filesAfter;
   let remaining = REQUEST_LIMIT - encode({ ...request, platform: process.platform }, REQUEST_LIMIT).length;
   for (const post of outbox) {
     const length = Buffer.byteLength(JSON.stringify(post)) + (request.posts.length ? 1 : 0);

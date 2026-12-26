@@ -9,6 +9,7 @@
 // here is then hidden, and the meta poll never starts.
 import { esc, btn, icon } from "./visuals.js";
 import { createGate, LOCAL_CHECK_MS, LEGACY_META_MS } from "./sync-watch.js";
+import { filesDialog } from "./channel-files.js";
 import { channelAgents, readTurns, turnsSection } from "./turns.js";
 
 export const NAME_MAX = 48;
@@ -271,6 +272,7 @@ export function channelDialog(s, head) {
   const detail = s.spaceDetail?.space?.id === d.spaceId ? s.spaceDetail : null;
   const channels = detail?.channels || [];
   const ch = channels.find((c) => c.id === d.channelId);
+  if (d.type === "space-ch-files") return filesDialog(s, head, d);
   if (d.type === "space-ch-manage") return manageDialog(s, head, d, channels);
   if (d.type === "space-msg-move") return moveDialog(s, head, d);
   if (d.type === "space-msg-edit") {

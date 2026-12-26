@@ -180,7 +180,11 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
          CREATE INDEX IF NOT EXISTS chat_attachments_sha ON chat_attachments(task_id,sha256);
          CREATE TABLE IF NOT EXISTS staged_excerpts(
            task_id TEXT NOT NULL,id TEXT NOT NULL,staged_at INTEGER NOT NULL,PRIMARY KEY(task_id,id),
-           FOREIGN KEY(task_id,id) REFERENCES chat_attachments(task_id,id) ON DELETE CASCADE);",
+           FOREIGN KEY(task_id,id) REFERENCES chat_attachments(task_id,id) ON DELETE CASCADE);
+         CREATE TABLE IF NOT EXISTS deleted_room_files(
+           room_id TEXT NOT NULL, id TEXT NOT NULL, seq INTEGER NOT NULL,
+           deleted_by TEXT NOT NULL, deleted_at INTEGER NOT NULL, PRIMARY KEY(room_id,id));
+         CREATE INDEX IF NOT EXISTS deleted_room_files_seq ON deleted_room_files(room_id,seq);",
     )?;
     if !db.prepare("SELECT 1 FROM pragma_table_info('staged_excerpts') WHERE name='post_id'")?.exists([])? {
         db.execute("ALTER TABLE staged_excerpts ADD COLUMN post_id TEXT", [])?;
@@ -194,7 +198,9 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-const ROW: &str = "SELECT task_id AS taskId,id,kind,name,mime,size,w,h,sha256,room_id AS roomId,remote FROM chat_attachments";
+const ROW: &str = "SELECT task_id AS taskId,id,kind,name,mime,size,w,h,sha256,room_id AS roomId,remote,
+    (SELECT d.deleted_at FROM deleted_room_files d WHERE d.room_id=chat_attachments.room_id AND d.id=chat_attachments.id) AS deletedAt
+    FROM chat_attachments";
 
 /// The public shape of one attachment (what messages carry and `attachment.add` returns).
 pub fn public(row: &Value) -> Value {
@@ -229,6 +235,22 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
         // The card of a message (century-board reply --file attaches to the question's card).
         let message = by_id(db, MESSAGES, required(p, "messageId", 160)?)?;
         return Ok(message["taskId"].clone());
+    }
+    if op == "attachment-deleted" {
+        // This device's own delete: shown at once, but without moving the cursor (seq 0). The
+        // next sync page may still name files another device deleted before.
+        let mut files = p["files"].clone();
+        for file in files.as_array_mut().into_iter().flatten() {
+            file["seq"] = json!(0);
+        }
+        import_deleted(db, required(p, "roomId", 160)?, &files)?;
+        return Ok(Value::Null);
+    }
+    if op == "attachment-deleted-cursor" {
+        let last: i64 = db.query_row(
+            "SELECT coalesce(max(seq),0) FROM deleted_room_files WHERE room_id=?1",
+            [required(p, "roomId", 160)?], |r| r.get(0))?;
+        return Ok(json!(last));
     }
     let task = required(p, "taskId", 160)?;
     match op {
@@ -265,6 +287,7 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             db,
             ROW,
             "WHERE task_id=?1 AND sha256=?2 AND remote=0 AND room_id IS ?3
+             AND NOT EXISTS(SELECT 1 FROM deleted_room_files d WHERE d.room_id=?3 AND d.id=chat_attachments.id)
              AND NOT EXISTS(SELECT 1 FROM staged_excerpts s WHERE s.task_id=?1 AND s.id=chat_attachments.id)
              AND NOT EXISTS(SELECT 1 FROM messages m,json_each(m.attachments) a
                 WHERE m.task_id=?1 AND m.quote_part=1 AND json_extract(a.value,'$.id')=chat_attachments.id)
@@ -366,6 +389,44 @@ pub(super) fn import_remote(db: &Connection, task: &str, room: &str, raw: &Value
         ids.push(json!({"id": id, "name": name}));
     }
     Ok(ids)
+}
+
+/// Files the relay deleted from `room` to free space (`[{seq, id, by, at}]`). Malformed rows
+/// are dropped.
+pub(super) fn import_deleted(db: &Connection, room: &str, rows: &Value) -> Result<()> {
+    for row in rows.as_array().into_iter().flatten() {
+        let Some(id) = row["id"].as_str().filter(|id| valid_id(id)) else { continue };
+        let Some(seq) = row["seq"].as_i64().filter(|n| *n >= 0) else { continue };
+        let Some(at) = row["at"].as_i64().filter(|n| *n > 0) else { continue };
+        let by: String = row["by"].as_str().unwrap_or("").chars().filter(|c| !c.is_control()).take(80).collect();
+        db.execute(
+            "INSERT INTO deleted_room_files(room_id,id,seq,deleted_by,deleted_at) VALUES(?1,?2,?3,?4,?5)
+             ON CONFLICT(room_id,id) DO UPDATE SET seq=max(seq,excluded.seq)",
+            params![room, id, seq, by.trim(), at],
+        )?;
+    }
+    Ok(())
+}
+
+/// Marks the attachments of thread rows whose file was deleted: `deletedAt` and `deletedBy`.
+pub(super) fn mark_deleted(db: &Connection, task: &str, rows: &mut [Value]) -> Result<()> {
+    let gone = db
+        .prepare_cached(
+            "SELECT a.id,d.deleted_by,d.deleted_at FROM deleted_room_files d
+             JOIN chat_attachments a ON a.id=d.id AND a.room_id=d.room_id WHERE a.task_id=?1",
+        )?
+        .query_map([task], |r| Ok((r.get::<_, String>(0)?, (r.get::<_, String>(1)?, r.get::<_, i64>(2)?))))?
+        .collect::<std::result::Result<std::collections::HashMap<_, _>, _>>()?;
+    if gone.is_empty() {
+        return Ok(());
+    }
+    for item in rows.iter_mut().filter_map(|row| row["attachments"].as_array_mut()).flatten() {
+        if let Some((by, at)) = item["id"].as_str().and_then(|id| gone.get(id)) {
+            item["deletedBy"] = json!(by);
+            item["deletedAt"] = json!(at);
+        }
+    }
+    Ok(())
 }
 
 /// Reveals a cached attachment in Finder / Explorer.

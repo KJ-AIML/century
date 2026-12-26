@@ -178,6 +178,50 @@ export function normalizeAttachments(
   return out;
 }
 
+/** Files one delete call may name (a room holds 200 MB, so a few calls empty any room). */
+export const MAX_DELETE_FILES = 500;
+
+/** The file IDs of a delete call, lowercase and without repeats, or an error message. */
+export function deleteIds(raw: unknown): string[] | string {
+  if (!Array.isArray(raw) || !raw.length) return "Choose the files to delete.";
+  if (raw.length > MAX_DELETE_FILES) return `Delete at most ${MAX_DELETE_FILES} files at a time.`;
+  const out = new Set<string>();
+  for (const item of raw) {
+    const id = typeof item === "string" ? item.trim().toLowerCase() : "";
+    if (!UUID_RE.test(id)) return "Invalid file ID.";
+    out.add(id);
+  }
+  return [...out];
+}
+
+/** Who deleted a file, as people see it: one line, 80 characters, "" when nobody is named. */
+export function deletedBy(raw: unknown): string {
+  return typeof raw === "string" ? Array.from(raw.replace(CONTROL, " ").trim()).slice(0, 80).join("").trim() : "";
+}
+
+export interface FilePost {
+  author: string;
+  messageId: string;
+}
+
+/** The first post that carries each attachment: `rows` are messages in order, oldest first. */
+export function firstPosts(rows: Iterable<{ id: string; author: string; attachments: string }>): Map<string, FilePost> {
+  const out = new Map<string, FilePost>();
+  for (const row of rows) {
+    let list: unknown;
+    try {
+      list = JSON.parse(row.attachments);
+    } catch {
+      continue;
+    }
+    for (const item of Array.isArray(list) ? list : []) {
+      const id = item && typeof item === "object" ? (item as { id?: unknown }).id : null;
+      if (typeof id === "string" && !out.has(id)) out.set(id, { author: row.author, messageId: row.id });
+    }
+  }
+  return out;
+}
+
 export async function sha256HexBytes(bytes: Uint8Array): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   let out = "";

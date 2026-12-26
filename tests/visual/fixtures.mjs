@@ -284,7 +284,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, trust = false, ask = false, turns = false, imgMode = '', setup = false, setupProposal = false, repos = false, checkpoint = false, surface = '', context = false, hang = [], storage = {} }) {
+export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, filesMode = '', chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, trust = false, ask = false, turns = false, imgMode = '', setup = false, setupProposal = false, repos = false, checkpoint = false, surface = '', context = false, hang = [], storage = {} }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -435,6 +435,21 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       DETAIL.channels.splice(2, 0, { id: 'c-old', name: 'launch-retro', kind: 'chat', category: 'TEXT CHANNELS', topic: 'Old launch notes', archived: true });
       if (CHAN_MODE === 'archived') DETAIL.channels[0].archived = true;
     }
+    // File space of #general: filesMode '' (an older relay, nothing shows), 'full' (196.4 of
+    // 200 MB), 'guest' (the same, a device without full access). Deletes change the numbers.
+    const FILES_MODE = ${JSON.stringify(filesMode)}, MIB = 1024 * 1024, FILES_CAP = 200 * MIB;
+    let ROOM_FILES = [['build-macos-0.9.zip', 'Molt', 24.6, 40], ['build-windows-0.9.zip', 'Molt', 22.1, 40], ['win11-qa-report.pdf', 'Jackal', 18.4, 5],
+      ['screen-recording-02.zip', 'Jackal', 17.9, 52], ['century-0.9.0-logs.zip', 'Molt', 12.3, 4], ['qa-1360-light.png', 'Jackal', 8.7, 4], ['launch-notes.docx', 'You', 6.2, 57]]
+      .map(([name, author, size, days], i) => ({ id: 'f0000000-0000-4000-8000-' + String(i).padStart(12, '0'), name, author, mime: '', size: Math.round(size * MIB), createdAt: ${NOW} - days * 86400000, messageId: 'm2' }));
+    if (FILES_MODE) {
+      DETAIL.channelFiles = 1;
+      if (FILES_MODE === 'guest') DETAIL.canManage = false;
+      const rest = 196.4 * MIB - ROOM_FILES.reduce((n, f) => n + f.size, 0);
+      for (let i = 0; i < 205; i++) ROOM_FILES.push({ id: 'e0000000-0000-4000-8000-' + String(i).padStart(12, '0'), name: 'capture-' + String(i + 1).padStart(3, '0') + '.png', author: i % 3 ? 'Jackal' : 'Molt', mime: 'image/png', size: Math.round(rest / 205), createdAt: ${NOW} - (1 + i % 25) * 86400000, messageId: 'm2' });
+      const files = [0, 1, 4].map((i) => ({ id: ROOM_FILES[i].id, kind: 'file', name: ROOM_FILES[i].name, mime: 'application/zip', size: ROOM_FILES[i].size }));
+      THREAD.push({ id: 'cf1', seq: 40, taskId: 't1', author: 'Molt', sessionId: 's2', recipientId: null, replyTo: null, kind: 'note', body: 'Both 0.9 builds are ready, logs attached.', createdAt: ${NOW} - 40000, attachments: files });
+    }
+    const roomFiles = () => ({ used: ROOM_FILES.reduce((n, f) => n + f.size, 0), count: ROOM_FILES.length, cap: FILES_CAP });
     const CHAN_META = { channelId: 'c-general', rev: 4, supported: true, meta: CHAN_MODE ? [
       { messageId: 'm1', body: '@Molt can you check the Windows build of the Spaces rail at 1040 x 720?', editedAt: ${NOW} - 500000, deletedAt: null, pinnedAt: ${NOW} - 450000, pinnedBy: 'KJ', pinAuthor: 'You', pinExcerpt: '@Molt can you check the Windows build of the Spaces rail at 1040 x 720?', rev: 1 },
       { messageId: 'm5', body: null, editedAt: null, deletedAt: null, pinnedAt: ${NOW} - 150000, pinnedBy: 'Molt', pinAuthor: 'Molt', pinExcerpt: 'Board cards: one component for Local and Space. The stage picker moves into the card menu.', rev: 2 },
@@ -736,6 +751,15 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'file.openLocated': () => true,
       'file.previewLocated': () => ({ text: '# Story notes. Two brothers, one racket.' }),
       ...(IMG_MODE || ASK_MODE ? { 'message.post': (p) => { const m = { id: 'mp' + ++postSeq, seq: 100 + postSeq, taskId: p.taskId, author: 'You', sessionId: null, recipientId: p.recipientId || null, replyTo: p.replyTo || null, kind: p.kind || 'reply', body: p.body, createdAt: Date.now(), attachments: p.attachments || [] }; (THREADS[p.taskId] ||= []).push(m); window.__lastPost = p; return m; } } : {}),
+      ...(FILES_MODE ? {
+        'desktop.spaceChannelFiles': (p) => ({ ...roomFiles(), supported: true, ...(p.summary ? {} : { files: ROOM_FILES.slice() }) }),
+        'desktop.spaceChannelFilesDelete': (p) => {
+          const gone = ROOM_FILES.filter((f) => p.ids.includes(f.id));
+          ROOM_FILES = ROOM_FILES.filter((f) => !p.ids.includes(f.id));
+          for (const m of THREAD) m.attachments = m.attachments?.map((a) => (p.ids.includes(a.id) ? { ...a, deletedBy: p.by, deletedAt: ${NOW} } : a));
+          return { ok: true, removed: gone.length, freed: gone.reduce((n, f) => n + f.size, 0), deleted: [], ...roomFiles() };
+        },
+      } : {}),
       'desktop.spaceMessageMeta': () => (CHAN_MODE ? CHAN_META : { channelId: 'c-general', rev: 0, meta: [], supported: false }),
       'desktop.spaceMessageEdit': (p) => { const r = chanRow(p.messageId); Object.assign(r, { body: p.body, editedAt: Date.now(), rev: ++CHAN_META.rev }); return { meta: r }; },
       'desktop.spaceMessageDelete': (p) => { const r = chanRow(p.messageId); Object.assign(r, { body: null, deletedAt: Date.now(), pinnedAt: null, rev: ++CHAN_META.rev }); return { meta: r }; },

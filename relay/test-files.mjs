@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import {
   FILE_MIMES, IMAGE_MIMES, MAX_FILE_BYTES, MAX_ROOM_FILE_BYTES, FILE_CHUNK_BYTES,
-  baseMime, cleanFileName, kindOf, magicMatches, normalizeAttachments, serveHeaders, sha256HexBytes,
+  MAX_DELETE_FILES, baseMime, cleanFileName, deleteIds, deletedBy, firstPosts, kindOf, magicMatches, normalizeAttachments, serveHeaders, sha256HexBytes,
 } from "./src/files.ts";
 
 import { anchorJson } from "./src/anchor.ts";
@@ -41,6 +41,23 @@ const ZIP = bytes([0x50, 0x4b, 0x03, 0x04], "rest");
 assert.equal(MAX_FILE_BYTES, 25 * 1024 * 1024);
 assert.equal(MAX_ROOM_FILE_BYTES, 200 * 1024 * 1024);
 assert.ok(FILE_CHUNK_BYTES <= 1024 * 1024, "chunk rows stay at 1 MB or less");
+
+// ---------- deleting files ----------
+const ID_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", ID_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+assert.deepEqual(deleteIds([ID_A, ID_A.toUpperCase(), ID_B]), [ID_A, ID_B], "lowercase, no repeats");
+for (const raw of [undefined, null, [], "x", {}]) assert.equal(deleteIds(raw), "Choose the files to delete.");
+for (const raw of [["x"], [ID_A, 1], [ID_A, "../" + ID_B]]) assert.equal(deleteIds(raw), "Invalid file ID.");
+assert.match(deleteIds(Array(MAX_DELETE_FILES + 1).fill(ID_A)), /at most 500/);
+assert.equal(deletedBy("  KJ\nJackal "), "KJ Jackal");
+assert.equal(deletedBy(null), "");
+assert.equal([...deletedBy("ก".repeat(200))].length, 80);
+const posts = firstPosts([
+  { id: "m1", author: "Molt", attachments: JSON.stringify([{ id: ID_A }, { id: ID_B }]) },
+  { id: "m2", author: "You", attachments: JSON.stringify([{ id: ID_A }]) },
+  { id: "m3", author: "You", attachments: "not json" },
+  { id: "m4", author: "You", attachments: "[null,1,{}]" },
+]);
+assert.deepEqual([...posts], [[ID_A, { author: "Molt", messageId: "m1" }], [ID_B, { author: "Molt", messageId: "m1" }]], "the first post names the author");
 
 // ---------- types ----------
 assert.equal(baseMime("Image/PNG; charset=binary"), "image/png");

@@ -46,6 +46,7 @@ impl Store {
                 | "space-message-overlay"
                 | "attachment-row"
                 | "attachment-find"
+                | "attachment-deleted-cursor"
                 | "attachment-message-task"
                 | "attachment-message-paths"
         ) {
@@ -541,7 +542,7 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             super::space_channels::op(db, op, p)
         }
         "space-message-move" => super::space_move::move_thread(db, p),
-        "attachment-unstage" | "attachment-digest" | "attachment-save" | "attachment-row" | "attachment-find" | "attachment-message-task" | "attachment-message-paths" => {
+        "attachment-unstage" | "attachment-digest" | "attachment-save" | "attachment-row" | "attachment-find" | "attachment-deleted" | "attachment-deleted-cursor" | "attachment-message-task" | "attachment-message-paths" => {
             super::attachments::op(db, op, p)
         }
         "space-secret-list" | "space-secret-get" | "space-secret-delete" | "space-local-rename"

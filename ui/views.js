@@ -31,6 +31,7 @@ import {
 import { L, LF, chatTh, channelTopic } from "./chat-th.js";
 import * as sk from "./skeleton.js";
 import { attachmentsHtml } from "./chat-images.js";
+import { fullNotice } from "./channel-files.js";
 import { spaceBrief } from "./space-admin.js";
 import { home } from "./home.js";
 import { needsView } from "./needs.js";
@@ -811,7 +812,7 @@ export function drawer(s, t) {
     '<h3 class="sr-only">Messages</h3><div id="thread"></div>'+typingLine(members, waitingAgents(s.data))+'</div>'+
     // Blind user 2 #13: shown by chat-follow.js when a post arrives while you read further up.
     '<div class="chat-jump-dock"><button type="button" class="chat-jump" data-act="chat-jump" hidden aria-label="'+L("Jump to the newest messages")+'" title="'+L("Jump to the newest messages")+'">'+icon("down",14)+'<span>'+L("New messages")+'</span></button></div></div>'+
-    taskComposer(s,t,roster)+
+    fullNotice(s)+taskComposer(s,t,roster)+
     '<div class="conv-foot"><div id="steps-capsule"></div><span class="conv-kbd"><kbd class="k-mac">⌘↵</kbd><kbd class="k-win">Ctrl Enter</kbd> '+L("to post")+'</span><div id="composer-meter"></div></div></section>'+
     (open?divider("context"):"")+rightPanel(s, t, {open, strip, channel, members, local, active, label: L(channel ? "About this channel" : "Task context"),
       details: '<nav class="desk-tabs" aria-label="'+L("Details sections")+'">'+tabs+'</nav>'+
