@@ -61,7 +61,9 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
         | "desktop.spaceMessageEdit"
         | "desktop.spaceMessageDelete"
         | "desktop.spaceMessagePin"
-        | "desktop.spaceMessageMove" => crate::space_channels::dispatch(team, op, p),
+        | "desktop.spaceMessageMove"
+        | "desktop.spaceChannelFiles"
+        | "desktop.spaceChannelFilesDelete" => crate::space_channels::dispatch(team, op, p),
         "desktop.spaceChannelRemoveMember" => {
             crate::space_channel_admin::remove_channel_member(team, p)
         }

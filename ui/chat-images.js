@@ -41,6 +41,9 @@ export const isMarkdown = (name) => /^(md|markdown)$/.test(extOf(name));
 
 export const isImage = (att) => Boolean(att) && (att.kind === "image" || (!att.kind && /^image\//i.test(att.mime || "")));
 
+/** An image that still exists (one deleted to free space shows as a file card). */
+const shownImage = (att) => isImage(att) && !att.deletedAt;
+
 /** { type: pdf|sheet|doc|zip|text|file, badge: "PDF", label: "PDF document" } for a file name and mime type. */
 export function fileType(name, mime = "") {
   const ext = extOf(name);
@@ -199,7 +202,16 @@ export function brokenHtml(taskId, att) {
     <button type="button" class="ci-file-btn is-icon" data-act="ci-file-open" data-task="${esc(taskId)}" data-id="${esc(att.id)}" title="${esc(T("Open", "เปิด"))}" aria-label="${esc(T(`Open ${att.name}`, `เปิด ${att.name}`))}">${icon("open", 12)}</button></div>`;
 }
 
+/** A file deleted from the channel to free space: its name, who did it and when, no actions. */
+function goneCardHtml(att) {
+  const name = String(att.name || T("File", "ไฟล์")), by = String(att.deletedBy || "").trim(), d = new Date(Number(att.deletedAt));
+  const day = d.toLocaleDateString(chatTh() ? "th-TH" : "en-US", { month: "short", day: "numeric", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+  const text = by ? T(`Deleted by ${by} to free space`, `${by} ลบเพื่อเพิ่มพื้นที่`) : T("Deleted to free space", "ลบเพื่อเพิ่มพื้นที่");
+  return `<div class="ci-file is-gone">${icon("trash", 18)}<span class="ci-file-text"><strong title="${esc(name)}">${esc(name)}</strong><small>${esc(text + " · " + day)}</small></span></div>`;
+}
+
 function fileCardHtml(taskId, att, messageId = "") {
+  if (att.deletedAt) return goneCardHtml(att);
   const kind = fileType(att.name, att.mime), name = String(att.name || T("File", "ไฟล์"));
   const reveal = revealLabel(), inApp = Boolean(messageId) && panelFile(name);
   const external = T("Open in default app", "เปิดด้วยแอปเริ่มต้น");
@@ -230,7 +242,7 @@ export function previewHtml(name, data) {
 export function attachmentsHtml(message, taskId = message?.taskId) {
   const list = Array.isArray(message?.attachments) ? message.attachments.filter((a) => a && a.id) : [];
   if (!list.length || message.deleted) return "";
-  const images = list.filter(isImage), files = list.filter((a) => !isImage(a));
+  const images = list.filter(shownImage), files = list.filter((a) => !shownImage(a));
   let grid = "";
   if (images.length) {
     const shown = images.slice(0, 4), more = images.length - shown.length;
@@ -248,7 +260,7 @@ export function threadAttachments(thread) {
   const out = [];
   for (const m of Array.isArray(thread) ? thread : []) {
     if (m?.deleted) continue;
-    for (const att of Array.isArray(m?.attachments) ? m.attachments : []) if (att?.id) out.push({ att, message: m });
+    for (const att of Array.isArray(m?.attachments) ? m.attachments : []) if (att?.id && !att.deletedAt) out.push({ att, message: m });
   }
   return out.sort((a, b) => (Number(b.message.createdAt) || 0) - (Number(a.message.createdAt) || 0));
 }
@@ -526,7 +538,7 @@ export function installChatImages({ state, invoke, announce = () => {}, showErro
   }
   function openLightbox(button) {
     const message = (state.thread || []).find((m) => m.id === button.dataset.message);
-    const items = (message?.attachments || []).filter(isImage);
+    const items = (message?.attachments || []).filter(shownImage);
     if (!items.length) return;
     returnTo = { message: button.dataset.message, id: button.dataset.id };
     lb = { taskId: button.dataset.task, items, index: Math.min(Number(button.dataset.index) || 0, items.length - 1) };

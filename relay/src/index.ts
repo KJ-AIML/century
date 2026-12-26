@@ -18,6 +18,9 @@ import {
   kindOf,
   magicMatches,
   normalizeAttachments,
+  deletedBy,
+  deleteIds,
+  firstPosts,
   serveHeaders,
   sha256HexBytes,
   type StoredFile,
@@ -31,6 +34,8 @@ const MAX_BODY_BYTES = 1024 * 1024; // 1 MiB
 const INVITE_TTL_MS = 86_400_000; // 24 hours
 const ONLINE_WINDOW_MS = 45_000;
 const PAGE_LIMIT = 12;
+// Deleted files one sync page names; the next page starts after the last one.
+const DELETED_PAGE = 2000;
 const MAX_OUTBOX_POSTS = 8;
 
 const UUID_RE =
@@ -220,6 +225,7 @@ function clipped(value: string, maxLen: number): string {
 
 /** W3: what a closed (deleted-channel) room answers; the desktop matches the 410 status. */
 const CHANNEL_DELETED = "This channel was deleted. Its room is closed.";
+const FILE_DELETED = "This file was deleted to free space.";
 
 export class CenturyRoom extends DurableObject<RelayEnv> {
   constructor(ctx: DurableObjectState, env: RelayEnv) {
@@ -315,6 +321,22 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
           data BLOB NOT NULL,
           PRIMARY KEY (file_id, idx)
         );
+        CREATE TABLE IF NOT EXISTS deleted_files (
+          seq INTEGER PRIMARY KEY AUTOINCREMENT,
+          id TEXT NOT NULL UNIQUE,
+          name TEXT NOT NULL,
+          mime TEXT NOT NULL,
+          size INTEGER NOT NULL,
+          sha256 TEXT NOT NULL,
+          deleted_by TEXT NOT NULL,
+          deleted_at INTEGER NOT NULL
+        );
+        -- A deleted file keeps its description. A device that was offline may still send a post
+        -- that names it, and one refused post would stop that device's whole outbox.
+        CREATE VIEW IF NOT EXISTS known_files AS
+          SELECT id, name, mime, size, sha256 FROM room_files
+          UNION ALL
+          SELECT id, name, mime, size, sha256 FROM deleted_files;
       `);
       // W3 perf: a Space channel room reports changes to its tenant's SpaceHub (hub_key), so
       // devices learn about new messages from one sync call instead of polling every room.
@@ -635,7 +657,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
 
   private fileRow(id: string): StoredFile | null {
     const row = this.ctx.storage.sql
-      .exec("SELECT id, name, mime, size FROM room_files WHERE id = ?", id)
+      .exec("SELECT id, name, mime, size FROM known_files WHERE id = ?", id)
       .toArray()[0];
     return row
       ? { id: String(row.id), name: String(row.name), mime: String(row.mime), size: Number(row.size) }
@@ -672,7 +694,9 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
           const prior = this.ctx.storage.sql.exec(
             "SELECT id,file_id,session_id FROM excerpt_files WHERE post_id=?", part).toArray()[0];
           if (prior) {
-            if (prior.file_id !== file || prior.session_id !== sessionId) throw new HttpError(409, "Conflicting excerpt upload.");
+            const replaced = this.ctx.storage.sql.exec("SELECT 1 FROM deleted_files WHERE id=? AND sha256=?",
+              prior.file_id, sha256).toArray().length > 0;
+            if ((prior.file_id !== file && !replaced) || prior.session_id !== sessionId) throw new HttpError(409, "Conflicting excerpt upload.");
             return String(prior.id);
           }
           const id = crypto.randomUUID();
@@ -740,7 +764,10 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       const row = this.ctx.storage.sql
         .exec("SELECT name, mime, size, source_id FROM room_files WHERE id = ?", id)
         .toArray()[0];
-      if (!row) throw new HttpError(404, "File not found in this room.");
+      if (!row) {
+        if (this.fileRow(id)) throw new HttpError(410, FILE_DELETED);
+        throw new HttpError(404, "File not found in this room.");
+      }
       const out = new Uint8Array(Number(row.size));
       let offset = 0;
       for (const chunk of this.ctx.storage.sql
@@ -755,6 +782,104 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
     } catch (err) {
       return CenturyRoom.fileError(err);
     }
+  }
+
+  private storedFiles(): { used: number; count: number } {
+    const row = this.ctx.storage.sql
+      .exec("SELECT coalesce(sum(size), 0) AS used, count(*) AS count FROM files")
+      .toArray()[0];
+    return { used: Number(row?.used || 0), count: Number(row?.count || 0) };
+  }
+
+  private isRoomAdmin(adminTokenHash: string): boolean {
+    const meta = this.ctx.storage.sql
+      .exec("SELECT admin_token_hash FROM room_meta WHERE slot = 1")
+      .toArray()[0];
+    return Boolean(meta) && String(meta.admin_token_hash) === adminTokenHash;
+  }
+
+  /** How full this channel is and, unless `summary`, every stored file with who posted it. */
+  async listFiles(adminTokenHash: string, summary: boolean): Promise<RpcResult> {
+    if (!this.isRoomAdmin(adminTokenHash)) {
+      return { status: 403, bodyJson: JSON.stringify({ error: "Room admin token invalid." }) };
+    }
+    const usage = { ...this.storedFiles(), cap: MAX_ROOM_FILE_BYTES };
+    if (summary) return { status: 200, bodyJson: JSON.stringify(usage) };
+    const posts = firstPosts(this.ctx.storage.sql
+      .exec("SELECT id, author, attachments FROM messages WHERE attachments IS NOT NULL ORDER BY seq")
+      .toArray()
+      .map((m) => ({ id: String(m.id), author: String(m.author), attachments: String(m.attachments) })));
+    // An excerpt posts its own ID for the stored file it shares.
+    const aliases = new Map<string, string[]>();
+    for (const row of this.ctx.storage.sql.exec("SELECT id, file_id FROM excerpt_files").toArray()) {
+      const file = String(row.file_id);
+      aliases.set(file, [...(aliases.get(file) ?? []), String(row.id)]);
+    }
+    const files = this.ctx.storage.sql
+      .exec(
+        `SELECT f.id, f.name, f.mime, f.size, f.created_at, m.name AS uploader
+         FROM files f LEFT JOIN members m ON m.id = f.session_id ORDER BY f.size DESC, f.id`,
+      )
+      .toArray()
+      .map((f) => {
+        const id = String(f.id);
+        const post = [id, ...(aliases.get(id) ?? [])].map((x) => posts.get(x)).find(Boolean);
+        return {
+          id,
+          name: String(f.name),
+          mime: String(f.mime),
+          size: Number(f.size),
+          createdAt: Number(f.created_at),
+          author: post?.author ?? (f.uploader === null ? "" : String(f.uploader)),
+          messageId: post?.messageId ?? null,
+        };
+      });
+    return { status: 200, bodyJson: JSON.stringify({ ...usage, files }) };
+  }
+
+  /**
+   * Deletes stored files for everyone. The posts stay; each deleted ID keeps a row that says
+   * who deleted it and when, and synced devices learn about it from their next page.
+   */
+  async deleteFiles(adminTokenHash: string, ids: string[], by: string): Promise<RpcResult> {
+    const result: RpcResult = this.ctx.storage.transactionSync(() => {
+      if (!this.isRoomAdmin(adminTokenHash)) {
+        return { status: 403, bodyJson: JSON.stringify({ error: "Room admin token invalid." }) };
+      }
+      const sql = this.ctx.storage.sql;
+      const now = Date.now();
+      const deleted: Array<{ seq: number; id: string; by: string; at: number }> = [];
+      let freed = 0;
+      let removed = 0;
+      for (const id of ids) {
+        const file = sql.exec("SELECT size FROM files WHERE id = ?", id).toArray()[0];
+        if (!file) continue; // another device deleted it first
+        const shared = sql
+          .exec("SELECT id, name, mime, size, sha256 FROM room_files WHERE source_id = ?", id)
+          .toArray();
+        for (const f of shared) {
+          const row = sql
+            .exec(
+              `INSERT INTO deleted_files(id, name, mime, size, sha256, deleted_by, deleted_at)
+               VALUES(?, ?, ?, ?, ?, ?, ?) RETURNING seq`,
+              f.id, f.name, f.mime, f.size, f.sha256, by, now,
+            )
+            .toArray()[0];
+          deleted.push({ seq: Number(row.seq), id: String(f.id), by, at: now });
+        }
+        sql.exec("DELETE FROM file_chunks WHERE file_id = ?", id);
+        sql.exec("DELETE FROM files WHERE id = ?", id);
+        freed += Number(file.size);
+        removed += 1;
+      }
+      if (removed) this.bumpMembers();
+      return {
+        status: 200,
+        bodyJson: JSON.stringify({ ok: true, removed, freed, deleted, ...this.storedFiles(), cap: MAX_ROOM_FILE_BYTES }),
+      };
+    });
+    if (result.status === 200) await this.notifyHub();
+    return result;
   }
 
   async handleCard(tokenHash: string, payloadJson: string): Promise<RpcResult> {
@@ -1039,9 +1164,20 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
       createdAt: Number(row.created_at),
       attachments: parseAttachments(row.attachments),
       attachmentHashes: row.attachments || row.anchor ? Object.fromEntries(this.ctx.storage.sql.exec(
-        "SELECT id,sha256 FROM room_files WHERE id IN (SELECT json_extract(value,'$.id') FROM json_each(?)) OR id=json_extract(?, '$.attachmentId')",
+        "SELECT id,sha256 FROM known_files WHERE id IN (SELECT json_extract(value,'$.id') FROM json_each(?)) OR id=json_extract(?, '$.attachmentId')",
         String(row.attachments || "[]"), String(row.anchor || "{}")).toArray().map(f => [String(f.id), String(f.sha256)])) : {},
     }));
+
+    // Files deleted since the last one this device knows of. A device that does not send the
+    // cursor (an older desktop) gets no list.
+    const filesAfter = p.filesAfter;
+    const deletedFiles = typeof filesAfter === "number" && Number.isSafeInteger(filesAfter) && filesAfter >= 0
+      ? this.ctx.storage.sql
+          .exec("SELECT seq, id, deleted_by, deleted_at FROM deleted_files WHERE seq > ? ORDER BY seq LIMIT ?",
+            filesAfter, DELETED_PAGE)
+          .toArray()
+          .map((f) => ({ seq: Number(f.seq), id: String(f.id), by: String(f.deleted_by), at: Number(f.deleted_at) }))
+      : undefined;
 
     const onlineThreshold = now - ONLINE_WINDOW_MS;
     const memberRows = this.ctx.storage.sql
@@ -1076,6 +1212,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
         members,
         messages,
         acked,
+        ...(deletedFiles ? { deletedFiles } : {}),
       }),
     };
   }
@@ -1203,7 +1340,9 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
         throw new HttpError(400,"A fresh, unposted PNG or text excerpt is required.");
       }
       // Both caps fit within one file chunk. Check bytes rather than the supplied name.
-      if (file.mime === "text/plain") {
+      // A file deleted before this post arrived has no bytes left to check.
+      const stored = this.ctx.storage.sql.exec("SELECT 1 FROM files WHERE id=?",fresh.file_id).toArray().length > 0;
+      if (stored && file.mime === "text/plain") {
         const chunk = this.ctx.storage.sql.exec("SELECT data FROM file_chunks WHERE file_id=? AND idx=0",fresh.file_id).toArray()[0];
         const text = new TextDecoder().decode(chunk.data as ArrayBuffer);
         if (text.includes("\0") || text.replace(/\r\n?/g,"\n").replace(/\n$/,"").split("\n").length > 100) {
@@ -1220,7 +1359,7 @@ export class CenturyRoom extends DurableObject<RelayEnv> {
         const a = JSON.parse(anchor);
         if (a.attachmentId && (!parseAttachments(parent.attachments).some(f => f && typeof f === "object" &&
             "id" in f && f.id === a.attachmentId && (a.kind !== "image" || ("kind" in f && f.kind === "image"))) ||
-            !this.ctx.storage.sql.exec("SELECT 1 FROM room_files WHERE id=? AND sha256=?", a.attachmentId, a.contentHash).toArray().length)) {
+            !this.ctx.storage.sql.exec("SELECT 1 FROM known_files WHERE id=? AND sha256=?", a.attachmentId, a.contentHash).toArray().length)) {
           throw new HttpError(400, "Comment attachment unavailable.");
         }
       }
@@ -1644,6 +1783,31 @@ export default {
             token: tokens[0],
             tokens,
           });
+        }
+
+        // GET    .../channels/:channelId/files[?summary=1]   how full the channel is, its files
+        // DELETE .../channels/:channelId/files {ids, by}      full access only
+        const filesMatch = /^channels\/([^/]+)\/files$/.exec(rest);
+        if (filesMatch && (request.method === "GET" || request.method === "DELETE")) {
+          if (guest && request.method === "DELETE") return jsonResponse({ error: "Full access required." }, 403);
+          if (!UUID_RE.test(filesMatch[1])) {
+            return jsonResponse({ error: "Invalid channel ID." }, 400);
+          }
+          const room = await hub.getChannelRoomAdmin(spaceId, filesMatch[1]);
+          if (room.status !== 200 || !room.roomId || !room.adminToken) {
+            return rawJsonResponse(room.bodyJson, room.status);
+          }
+          const stub = env.CENTURY_ROOM.getByName(room.roomId);
+          const adminHash = await sha256Hex(room.adminToken);
+          if (request.method === "GET") {
+            const res = await stub.listFiles(adminHash, url.searchParams.get("summary") === "1");
+            return rawJsonResponse(res.bodyJson, res.status);
+          }
+          const body = await readJsonBody(request);
+          const ids = deleteIds(body.ids);
+          if (typeof ids === "string") return jsonResponse({ error: ids }, 400);
+          const res = await stub.deleteFiles(adminHash, ids, deletedBy(body.by));
+          return rawJsonResponse(res.bodyJson, res.status);
         }
 
         const membersMatch = /^channels\/([^/]+)\/members$/.exec(rest);

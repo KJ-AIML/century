@@ -401,6 +401,7 @@ impl Store {
                 };
                 // Turn-taking: the routing line becomes `route`, roots carry owner / lease.
                 turns::annotate_thread(&tx, id, &mut rows)?;
+                attachments::mark_deleted(&tx, id, &mut rows)?;
                 if limit.is_some() || before.is_some() {
                     quotes::preview_older(&tx, id, &mut rows)?;
                 }

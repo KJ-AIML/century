@@ -225,6 +225,7 @@ pub(super) fn import(db: &Connection, request: &Value) -> Result<Value> {
         }
         remember(db, task, id)?;
     }
+    super::attachments::import_deleted(db, &host_task, &page["deletedFiles"])?;
     let mut cursor = after;
     for remote in page["messages"]
         .as_array()

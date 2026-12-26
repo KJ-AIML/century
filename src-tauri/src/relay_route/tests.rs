@@ -166,6 +166,8 @@ impl Mock {
                     ("POST", p) if p.ends_with("/join-token") => json!({"roomId": room,
                         "url": format!("{origin}/r/{room}"), "ca": "system", "token": relay.token, "title": "general"}),
                     ("GET", p) if p.ends_with("/messages") => json!({"meta": []}),
+                    ("DELETE", p) if p.ends_with("/files") => json!({"ok": true, "removed": b["body"]["ids"].as_array().map(Vec::len),
+                        "freed": 1, "deleted": [], "used": 0, "count": 0, "cap": 1}),
                     ("PUT", p) if p.ends_with("/files") => json!({"file": {"relPath": b["body"]["relPath"]}}),
                     _ => json!({"ok": true, "from": mark}),
                 }
@@ -341,6 +343,21 @@ fn two_mock_relays_with_identical_ids_never_see_each_others_markers() {
         )
         .unwrap();
         crate::space_channels::refresh_message_overlay(&f.db, &j.channel);
+        // The channel's file space: a list, then a delete in calls of 500 files at most.
+        let files = |op: &str, extra: Value| {
+            let mut p = json!({"spaceId": j.space, "channelId": "general"});
+            p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            crate::spaces::dispatch_space(&f.team, op, &p)
+        };
+        assert_eq!(files("desktop.spaceChannelFiles", json!({"summary": true})).unwrap()["supported"], true);
+        assert!(files("desktop.spaceChannelFilesDelete", json!({"ids": []})).is_err());
+        assert!(files("desktop.spaceChannelFilesDelete", json!({"ids": ["../x"]})).is_err());
+        let ids: Vec<String> = (0..501).map(|_| uuid::Uuid::new_v4().to_string()).collect();
+        assert_eq!(files("desktop.spaceChannelFilesDelete", json!({"ids": ids, "by": "KJ"})).unwrap()["removed"], 501);
+        let sizes: Vec<usize> = f.mock.records(relay.origin).iter()
+            .filter(|(_, v)| v["method"] == "DELETE" && v["path"].as_str().is_some_and(|p| p.ends_with("/files")))
+            .map(|(_, v)| v["body"]["ids"].as_array().unwrap().len()).collect();
+        assert_eq!(sizes, [500, 1]);
         // Invite: host a group chat on this relay (relay-create + enroll its local agent).
         let group = f
             .team

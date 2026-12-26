@@ -909,6 +909,8 @@ export class SpaceHub extends DurableObject<Env> {
         // Feature flag for clients: channel rename / topic / archive / delete / order and
         // message edit / delete / pin routes exist (W2 channels).
         channelManage: 1,
+        // Feature flag: GET and DELETE channels/:id/files exist (file space of a channel).
+        channelFiles: 1,
         devices,
         // Feature flag: PATCH board/:id accepts title and body, and DELETE board/:id exists.
         boardEdit: 1,

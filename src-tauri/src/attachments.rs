@@ -233,6 +233,9 @@ pub(crate) fn ensure_cached(team: &Team, task: &str, id: &str) -> Result<(Value,
     if path.is_file() {
         return Ok((row, path));
     }
+    if !row["deletedAt"].is_null() {
+        return Err("This file was deleted to free space.".into());
+    }
     let Some(room) = room else {
         return Err("This file is no longer on this device.".into());
     };

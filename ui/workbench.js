@@ -3,6 +3,7 @@ import { avatar, btn, esc, icon } from "./visuals.js";
 import * as sk from "./skeleton.js";
 import { inlineMarkdown } from "./reader.js";
 import { threadAttachments, attachmentRowsHtml } from "./chat-images.js";
+import { channelSpace, filesUsage } from "./channel-files.js";
 import { insightsPage } from "./insights.js";
 
 export const chapters = [
@@ -209,8 +210,8 @@ export function artifactsPanel(s,expanded=false) {
       (d?btn(typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "") ? "Reveal in Finder" : "Show in Explorer","reveal-file",{id:file.path,cls:"text-button",glyph:"folder"}):"")+'</footer></article>';
   }
   if(expanded)return preview;
-  return '<section class="artifact-section"><header><h3>'+L(inChannel(s) ? "Files in this channel" : "Files on this card")+' <small>'+(files.length+posted.length)+'</small></h3>'+
-    btn("","pick-file",{cls:"icon-button",glyph:"plus",title:L("Attach a file from the checkout")})+'</header>'+
+  return '<section class="artifact-section"><header><h3>'+L(inChannel(s) ? "Files in this channel" : "Files on this card")+' <small>'+(channelSpace(s)?.usage.count ?? files.length+posted.length)+'</small></h3>'+
+    btn("","pick-file",{cls:"icon-button",glyph:"plus",title:L("Attach a file from the checkout")})+'</header>'+filesUsage(s)+
     '<label class="artifact-filter"><span>'+L("Show")+'</span><select aria-label="'+L("Filter files")+'" data-change="artifact-kind"><option value="all">'+L("All files")+'</option>'+(posted.length?'<option value="attachments" '+(filter==="attachments"?"selected":"")+'>'+L("Attachments")+'</option>':"")+
     Object.entries(fileLabels).filter(([v])=>files.some(f=>f.kind===v)).map(([v,label])=>'<option value="'+v+'" '+(filter===v?"selected":"")+'>'+L(label)+'</option>').join("")+'</select></label>'+
     preview+list.map(f=>'<button type="button" class="artifact-row" data-act="preview-file" data-id="'+esc(f.path)+'" aria-pressed="'+(file?.path===f.path)+'" title="'+esc(f.path)+'">'+

@@ -1051,6 +1051,91 @@ async function main() {
     assert.equal(download.raw.toString(),content);
     await assert.rejects(syncComment(pair(await uploadExcerpt("x\n".repeat(101)))),/Invalid text excerpt/);
     await assert.rejects(syncComment(pair(await uploadExcerpt("x".repeat(131073)))),/fresh, unposted/);
+    // File space: list, delete for everyone, and what the devices of the room then see.
+    {
+      const filesPath = `${chPath(backendId)}/files`;
+      assert.equal((await api("GET", `/v1/spaces/${spaceId}`)).channelFiles, 1, "the Space advertises file space");
+      const send = async (body, type, name) => {
+        const res = await fileReq("POST", "/v1/files", { base: channelRoomUrl, token: joinTok.token, body,
+          headers: { "content-type": type, "x-file-name": encodeURIComponent(name) } });
+        assert.equal(res.status, 200, res.raw.toString());
+        return res.json;
+      };
+      const syncFiles = (filesAfter, posts = []) => bridge.exchange(channelInvite(joinTok.token), {
+        op: "sync", deviceId: macPeer.identity.deviceId, device: "MacBook-Pro", localSessionId: mac.sessionId,
+        name: "Jackal", provider: "Codex", after: 0, posts, filesAfter,
+      });
+      const before = await api("GET", `${filesPath}?summary=1`);
+      assert.deepEqual(Object.keys(before).sort(), ["cap", "count", "used"], "a summary has no file list");
+      assert.equal(before.cap, 200 * 1024 * 1024);
+      const bigBytes = Buffer.concat([Buffer.from(randomUUID()), Buffer.alloc(1200 * 1024, 7)]);
+      const big = await send(bigBytes, "application/octet-stream", "รายงาน.bin");
+      const late = await send(Buffer.from("late " + randomUUID()), "text/plain", "late.txt");
+      const kept = await send(Buffer.from("kept " + randomUUID()), "text/plain", "kept.txt");
+      const withFile = { id: randomUUID(), body: "Report", kind: "note", attachments: [{ id: big.id }] };
+      await syncFiles(undefined, [withFile]);
+      const listed = await api("GET", filesPath);
+      assert.equal(listed.count, before.count + 3);
+      assert.equal(listed.used, before.used + big.size + late.size + kept.size);
+      assert.equal(listed.used, listed.files.reduce((sum, f) => sum + f.size, 0), "the list adds up to the space in use");
+      assert.deepEqual(listed.files.map((f) => f.size), listed.files.map((f) => f.size).sort((a, b) => b - a), "largest first");
+      const row = listed.files.find((f) => f.id === big.id);
+      assert.equal(row.name, "รายงาน.bin");
+      assert.equal(row.messageId, withFile.id);
+      assert.ok(row.author);
+      assert.equal(listed.files.find((f) => f.id === kept.id).messageId, null, "not posted yet");
+
+      await assert.rejects(api("DELETE", filesPath, { ids: [] }), (err) => err.status === 400);
+      await assert.rejects(api("DELETE", filesPath, { ids: ["../x"] }), (err) => err.status === 400);
+      await assert.rejects(api("GET", `${chPath(randomUUID())}/files`), (err) => err.status === 404);
+      assert.equal((await api("GET", filesPath)).count, listed.count, "a refused call deletes nothing");
+      // A device invited to this Space sees how full the channel is but may not delete.
+      const invited = await api("POST", `/v1/spaces/${spaceId}/device-invites`, { inviter: "KJ", label: "Laptop" });
+      const guest = (path, method, token, body) => bridge.run({ op: "relay-api", binding: { url: relayBaseUrl, ca: caPem, secret: token, method, path, body } });
+      const { key } = await guest(`/v1/spaces/${spaceId}/device-invites/redeem`, "POST", invited.token, { device: "Laptop" });
+      assert.equal((await guest(`${filesPath}?summary=1`, "GET", key)).count, listed.count);
+      await assert.rejects(guest(filesPath, "DELETE", key, { ids: [big.id] }), (err) => err.status === 403 && /Full access/.test(err.message));
+      assert.equal((await api("GET", filesPath)).count, listed.count);
+
+      const gone = await api("DELETE", filesPath, { ids: [big.id, late.id, randomUUID()], by: "KJ" });
+      assert.equal(gone.removed, 2);
+      assert.equal(gone.freed, big.size + late.size);
+      assert.equal(gone.used, listed.used - gone.freed);
+      assert.equal(gone.count, listed.count - 2);
+      assert.equal((await api("DELETE", filesPath, { ids: [big.id], by: "KJ" })).removed, 0, "a second delete is not an error");
+
+      const read = await fileReq("GET", `/v1/files/${big.id}`, { base: channelRoomUrl, token: joinTok.token });
+      assert.equal(read.status, 410);
+      assert.match(read.json.error, /deleted to free space/);
+      assert.equal((await fileReq("GET", `/v1/files/${kept.id}`, { base: channelRoomUrl, token: joinTok.token })).status, 200);
+
+      // Devices learn it from the cursor; an older desktop (no cursor) gets the page it knows.
+      const told = await syncFiles(0);
+      assert.deepEqual(told.deletedFiles.map(({ id, by }) => [id, by]), [[big.id, "KJ"], [late.id, "KJ"]]);
+      assert.ok(told.deletedFiles.every((f) => f.at > 0));
+      assert.deepEqual((await syncFiles(told.deletedFiles.at(-1).seq)).deletedFiles, []);
+      assert.equal((await syncFiles(undefined)).deletedFiles, undefined);
+      const post = told.messages.find((m) => m.id === withFile.id) ?? null;
+      if (post) assert.equal(post.attachments[0].name, "รายงาน.bin", "the post keeps the file's name");
+      // A device that was offline still sends the post it wrote before the file went away.
+      const latePost = { id: randomUUID(), body: "Written offline", kind: "note", attachments: [{ id: late.id }] };
+      assert.deepEqual((await syncFiles(undefined, [latePost])).acked, [latePost.id]);
+      // The same bytes again are a new file.
+      const again = await send(bigBytes, "application/octet-stream", "again.bin");
+      assert.notEqual(again.id, big.id);
+      assert.equal((await fileReq("GET", `/v1/files/${again.id}`, { base: channelRoomUrl, token: joinTok.token })).raw.length, bigBytes.length);
+
+      // An excerpt shares its stored file; one uploaded before the delete may still be posted.
+      const excerptText = "excerpt " + randomUUID();
+      const waiting = await uploadExcerpt(excerptText);
+      const stored = (await api("GET", filesPath)).files.find((f) => f.name === "lines.txt" && f.size === excerptText.length);
+      assert.ok(stored);
+      const cut = await api("DELETE", filesPath, { ids: [stored.id], by: "" });
+      assert.deepEqual(new Set(cut.deleted.map((f) => f.id)), new Set([stored.id, waiting.file]));
+      const waitingPair = pair(waiting);
+      assert.deepEqual((await syncComment(waitingPair)).acked, waitingPair.map((m) => m.id));
+      console.log("Channel file space passed");
+    }
     const msgPath = `${chPath(backendId)}/messages/${postId}`;
     await assert.rejects(
       api("PATCH", msgPath, { deviceId: winPeer.identity.deviceId, body: "hijack" }),

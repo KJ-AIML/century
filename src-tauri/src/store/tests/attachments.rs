@@ -207,3 +207,47 @@ fn files_on_a_synced_post_are_remembered_for_download_and_bad_ones_dropped() {
     current["messages"][0]["quoteOf"] = json!(message);
     assert!(sync(&current).is_err(), "a replay cannot change the parent");
 }
+
+#[test]
+fn files_deleted_from_a_room_are_marked_and_never_reused() {
+    let (dir, store) = fresh();
+    let (card, local) = linked_card(&store, dir.path());
+    let task = field(&card, "id");
+    let save = |id: &str| {
+        store.team("attachment-save", &json!({"taskId":task,"id":id,"name":"build.zip","mime":"application/zip",
+            "size":9,"sha256":"a".repeat(64),"roomId":"room-1"})).unwrap()
+    };
+    let find = || store.team("attachment-find", &json!({"taskId":task,"sha256":"a".repeat(64),"roomId":"room-1"})).unwrap();
+    let cursor = || store.team("attachment-deleted-cursor", &json!({"roomId":"room-1"})).unwrap();
+    save(FILE_A);
+    let post = store.apply("message.post", json!({"taskId":task,"body":"Build","attachments":[FILE_A]})).unwrap();
+    assert_eq!(find()["id"], FILE_A);
+    assert_eq!(cursor(), 0);
+    let shown = || {
+        let thread = store.apply("task.thread", json!({"taskId":task})).unwrap();
+        let row = thread.as_array().unwrap().iter().find(|m| m["id"] == post["id"]).unwrap().clone();
+        row["attachments"][0].clone()
+    };
+    assert!(shown()["deletedAt"].is_null());
+
+    // This device deletes it: shown at once, and the cursor waits for the relay's own list.
+    store.team("attachment-deleted", &json!({"roomId":"room-1","files":[{"seq":7,"id":FILE_A,"by":"KJ","at":99}]})).unwrap();
+    assert_eq!(shown()["deletedBy"], "KJ");
+    assert_eq!(shown()["deletedAt"], 99);
+    assert_eq!(shown()["name"], "build.zip", "the post keeps the name");
+    assert_eq!(cursor(), 0);
+    assert!(find().is_null(), "the same bytes are uploaded again");
+    assert_eq!(store.team("attachment-row", &json!({"taskId":task,"id":FILE_A})).unwrap()["deletedAt"], 99);
+
+    // The next sync page names an earlier deletion of another device too; bad rows are dropped.
+    let page = json!({"taskId":"room-1","more":false,"acked":[],"messages":[],
+        "members":[{"id":local["id"],"name":"Claude-A","provider":"Codex","status":"ready","device":"A","platform":"darwin","online":1}],
+        "deletedFiles":[{"seq":3,"id":FILE_B,"by":"Mac\n","at":50},{"seq":7,"id":FILE_A,"by":"KJ","at":99},
+            {"seq":8,"id":"../x","by":"","at":1},{"seq":9,"id":FILE_B}]});
+    store.team("team-import", &json!({"taskId":task,"sessionId":local["id"],"page":page})).unwrap();
+    assert_eq!(cursor(), 7);
+    // Another room's list says nothing about this one.
+    save(FILE_B);
+    assert!(find().is_null());
+    assert_eq!(store.team("attachment-deleted-cursor", &json!({"roomId":"room-2"})).unwrap(), 0);
+}

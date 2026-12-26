@@ -52,6 +52,7 @@ import { installProjectAdmin } from "./project-admin.js";
 import { editActions, conversationMenus } from "./context-actions.js";
 import { installPlaceMenu, closePlaceMenu, spaceMenuItems, projectMenuItems } from "./place-menu.js";
 import { installChannels } from "./channels.js";
+import { installChannelFiles } from "./channel-files.js";
 import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage, syncSummary, creatorAgents } from "./spaces.js";
 import { introActive, introAction, introKey, uniqueAgentName, namesAfterToolPick, summaryAgentName, autoAgentBase } from "./first-run.js";
 import { installSetupEdit, layoutOf, othersSetUp, templateChannels, templateDraft, reconcileTemplate } from "./setup-edit.js";
@@ -539,6 +540,7 @@ let membersUi = null;
 let chatImages = null;
 let notifier = null;
 let channelsUi = null;
+let channelFilesUi = null;
 function paint() {
   if (!state.loaded) return;
   patch($("update-notice"), updateNotice(state.updates, tr));
@@ -649,6 +651,7 @@ function paint() {
   placeTerminal({view:state.view, taskId:state.view === "desk" ? state.taskId : "", right:state.view === "desk" ? terminalTab?.afterPaint() || "" : ""});
   membersUi?.sync();
   channelsUi?.sync();
+  channelFilesUi?.sync();
   if (["approval", "input", "workspaces", "choose-session", "project-target", "members"].includes(state.dialog?.type))
     paintDialog();
 }
@@ -3772,6 +3775,12 @@ channelsUi = installChannels({
   loadSpace: (spaceId) => loadSpaceDetail(spaceId, { keepChannel: true }),
   openSpace: (spaceId) => openSpace(spaceId),
   selectChannel: (channelId) => selectSpaceChannel(channelId),
+  refresh: () => refresh(),
+});
+channelFilesUi = installChannelFiles({
+  state, invoke, announce, detailError, openDialog, closeModal,
+  paint: () => paint(),
+  repaintDialog: () => paintDialog(),
   refresh: () => refresh(),
 });
 // Members reopens from the last session: keep one right-hand panel then too.
