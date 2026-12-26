@@ -79,7 +79,8 @@
 }
 .rq-choice:hover { background: var(--bg-hover); }
 .rq-choice.is-on { border-color: var(--info); background: var(--info-bg); }
-.rq-choice input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+/* :not(#_) and the type list outrank the shared checkbox in controls.css, which would put this hidden box back in the row. */
+.rq-choice input:is([type="checkbox"], [type="radio"]):not(#_) { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
 .rq-choice:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .rq-mark {
   width: 14px; height: 14px; margin-top: 2px; border: 1.5px solid var(--border-strong); border-radius: var(--radius-full);
