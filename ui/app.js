@@ -80,6 +80,7 @@ import { installOptionChips } from "./option-chips.js";
 import { installLocatedFiles } from "./located-files.js";
 import { installSelectMenu } from "./select-menu.js";
 import { installProjectFolders, folderMenuResolvers } from "./project-folders.js";
+import { installSpaceGroups } from "./space-groups.js";
 import { installSwitcher } from "./project-switcher.js";
 import { installRightPanel, panelOf, activeSurface } from "./right-panel.js";
 import { installTerminalTab } from "./terminal-tab.js";
@@ -3871,7 +3872,14 @@ installProjectAdmin({
   const T = (en, t) => (th() ? t : en);
   const mac = /Mac/i.test(navigator.platform || "");
   const project = (id) => (state.data.workspaces || []).find((w) => w.id === id);
+  // Order and groups of the Space rail, saved on this device (space-groups.js).
+  const spaceGroups = installSpaceGroups({ state, invoke, paint: () => paint(), openDialog: (d) => openDialog(d), closeModal: () => closeModal(), announce: (text, error) => announce(text, error) });
   const projectMenu = (p) => p && !p.sample ? { head: p.name, sub: p.path || T("No folder attached", "ยังไม่ได้แนบโฟลเดอร์"), items: projectMenuItems(p, { th: th(), mac }) } : null;
+  // The rail's own moves go right after Open.
+  const withMoves = (items, moves) => {
+    const at = items[0]?.act === "select-space" ? 1 : 0;
+    return moves.length ? [...items.slice(0, at), ...moves, "sep", ...items.slice(at)] : items;
+  };
   installPlaceMenu([
     ...folderMenuResolvers(state, { mac }),
     { match: '#server-rail .server-pill[data-act="select-space"][data-id]', build: (el) => {
@@ -3879,8 +3887,11 @@ installProjectAdmin({
       // Blind user 2 (#6, #9): the list entry follows every detail read; a Space left here says so.
       const left = isLeftHere(state, sp?.id);
       const n = Number(sp?.channelCount) || 0;
-      return sp ? { head: sp.name, sub: left ? T("Left on this device", "ออกจากเครื่องนี้แล้ว") : `${n} ${T(n === 1 ? "channel" : "channels", "ห้อง")}`, items: spaceMenuItems(sp, { th: th(), active: state.activeSpaceId === sp.id, left }) } : null;
+      const picker = sp && spaceGroups.picker(sp);
+      if (picker) return picker;
+      return sp ? { head: sp.name, sub: left ? T("Left on this device", "ออกจากเครื่องนี้แล้ว") : `${n} ${T(n === 1 ? "channel" : "channels", "ห้อง")}`, items: withMoves(spaceMenuItems(sp, { th: th(), active: state.activeSpaceId === sp.id, left }), spaceGroups.items(sp)) } : null;
     } },
+    spaceGroups.resolver,
     { match: "#server-rail .server-pill-local", build: () => ({ head: T("Local", "Local"), sub: T("This computer", "เครื่องนี้"), items: [
       { label: T("Open Local", "เปิด Local"), act: "select-local-studio", glyph: "home" },
       { label: T("All projects", "โปรเจกต์ทั้งหมด"), act: "nav", data: { view: "projects" }, glyph: "stack" },

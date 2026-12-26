@@ -13,6 +13,7 @@ import { archivedSection, muteMark, channelDialog, readMuted, isChannelMuted } f
 import { memberRemoveDialog } from "./members.js";
 import { spaceTools, spaceSettingsPage, spaceAdminDialog, spaceInitials, spaceColor, localAgentSession, isLeftHere, spaceLeftPage, spaceBrief } from "./space-admin.js";
 import { roleBadge } from "./agent-profile.js";
+import { railItems } from "./space-groups.js";
 import * as sk from "./skeleton.js";
 
 // Blind user 2 #10: "Create channel" joins the creating device to its new chat channel right away
@@ -72,32 +73,31 @@ export const TABLE_MARK = '<svg class="table-mark" viewBox="0 0 31 11" shape-ren
 // then Help (Examples) at the bottom. The rail is visible at every window size.
 export function renderServerRail(s) {
   const th = s.settings?.language === "th";
-  const spaces = s.spacesList || [];
   const activeId = s.activeSpaceId || "";
   const isEmptyWelcome = Boolean(s.isEmptyWelcome);
-  const items = spaces
-    .map((sp) => {
-      const active = activeId === sp.id;
-      const mark = railMark(s, sp.id, th);
-      // Blind test #5: the open Space counts from its live device list (the Members drawer's
-      // Online), not the Space list read once at start, so the count no longer flips.
-      const live = s.spaceDetail?.space?.id === sp.id && Array.isArray(s.spaceDetail.devices)
-        ? s.spaceDetail.devices.filter((d) => d.online || d.isThisDevice).length : null;
-      const online = live ?? sp.onlineDevices;
-      // Blind user 2 (#9): name, count and letters come from the Space list, which every detail
-      // read updates (app.js applySpaceSummary), so they follow a rename on the same sync tick.
-      const left = isLeftHere(s, sp.id);
-      const count = th ? `${sp.channelCount || 0} ห้อง` : `${sp.channelCount || 0} channel${sp.channelCount === 1 ? "" : "s"}`;
-      const tip = left
-        ? `${sp.name} · ${th ? "ออกจากเครื่องนี้แล้ว · เข้าร่วมอีกครั้งได้" : "Left on this device · Rejoin"}`
-        : `${sp.name} · ${count}${online ? ` · ${online} ${th ? "ออนไลน์" : "online"}` : ""}${mark.label ? ` · ${mark.label}` : ""}`;
-      const color = spaceColor(sp.color);
-      return `<button type="button" class="server-pill ${active ? "is-active" : ""}${left ? " is-left" : ""}" data-act="select-space" data-id="${esc(sp.id)}"${color ? ` data-color="${color}"` : ""} title="${esc(tip)}" aria-label="${esc(tip)}"${active ? ' aria-current="page"' : ""}>
-        <span aria-hidden="true">${esc(spaceInitials(sp.name, sp.icon))}</span>
-        ${online > 0 ? '<span class="server-online-dot" aria-hidden="true"></span>' : ""}${mark.html}
-      </button>`;
-    })
-    .join("");
+  const tile = (sp) => {
+    const active = activeId === sp.id;
+    const mark = railMark(s, sp.id, th);
+    // Blind test #5: the open Space counts from its live device list (the Members drawer's
+    // Online), not the Space list read once at start, so the count no longer flips.
+    const live = s.spaceDetail?.space?.id === sp.id && Array.isArray(s.spaceDetail.devices)
+      ? s.spaceDetail.devices.filter((d) => d.online || d.isThisDevice).length : null;
+    const online = live ?? sp.onlineDevices;
+    // Blind user 2 (#9): name, count and letters come from the Space list, which every detail
+    // read updates (app.js applySpaceSummary), so they follow a rename on the same sync tick.
+    const left = isLeftHere(s, sp.id);
+    const count = th ? `${sp.channelCount || 0} ห้อง` : `${sp.channelCount || 0} channel${sp.channelCount === 1 ? "" : "s"}`;
+    const tip = left
+      ? `${sp.name} · ${th ? "ออกจากเครื่องนี้แล้ว · เข้าร่วมอีกครั้งได้" : "Left on this device · Rejoin"}`
+      : `${sp.name} · ${count}${online ? ` · ${online} ${th ? "ออนไลน์" : "online"}` : ""}${mark.label ? ` · ${mark.label}` : ""}`;
+    const color = spaceColor(sp.color);
+    return `<button type="button" class="server-pill ${active ? "is-active" : ""}${left ? " is-left" : ""}" data-act="select-space" data-id="${esc(sp.id)}"${color ? ` data-color="${color}"` : ""} title="${esc(tip)}" aria-label="${esc(tip)}"${active ? ' aria-current="page"' : ""}>
+      <span aria-hidden="true">${esc(spaceInitials(sp.name, sp.icon))}</span>
+      ${online > 0 ? '<span class="server-online-dot" aria-hidden="true"></span>' : ""}${mark.html}
+    </button>`;
+  };
+  // The saved order and groups of this device (space-groups.js).
+  const items = railItems(s, { tile, letters: (sp) => spaceInitials(sp.name, sp.icon), th });
   const addTip = th ? "สร้างหรือเชื่อมต่อ Space ใหม่" : "Create or connect a Space";
   // R11: on the Welcome no tile is "current" (design empty-*); the + tile stays plain.
   const addBtn = `<button type="button" class="server-pill is-add" data-act="open-space-create" title="${esc(addTip)}" aria-label="${esc(addTip)}"><span aria-hidden="true">+</span></button>`;
