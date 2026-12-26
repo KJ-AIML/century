@@ -284,7 +284,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, filesMode = '', chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, trust = false, ask = false, turns = false, imgMode = '', setup = false, setupProposal = false, repos = false, checkpoint = false, surface = '', context = false, hang = [], storage = {} }) {
+export function initScript({ kind, theme, platform, view, boardPosts = 0, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, filesMode = '', chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, trust = false, ask = false, turns = false, imgMode = '', setup = false, setupProposal = false, repos = false, checkpoint = false, surface = '', context = false, hang = [], storage = {} }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -782,7 +782,7 @@ export function initScript({ kind, theme, platform, view, fullscreen = false, mo
       'terminal.write': () => ({ ok: true }), 'terminal.resize': () => ({ ok: true }), 'terminal.close': () => ({ ok: true }),
       // R8 Sessions detail: transcript preview, board inbox, worktree status, model list.
       'session.logs': () => ${JSON.stringify(logs)},
-      'session.inbox': () => [],
+      'session.inbox': (p) => Array.from({ length: ${Number(boardPosts)} }, (_, i) => ({ id: 'bp' + i, seq: 200 + i, taskId: 't1', author: 'You', sessionId: null, recipientId: p.sessionId, replyTo: null, kind: i % 3 ? 'note' : 'question', body: 'Board message ' + (i + 1) + ': please look at the relay test on Windows', createdAt: ${NOW} - i * 900000 })),
       'worktree.status': () => (${JSON.stringify(worktree)}),
       'session.models': () => ({ models: [{ id: 'grok-4', label: 'grok-4' }], efforts: ['low', 'medium', 'high'] }),
       // ⌘K palette: a small substring search over this fixture (the real op is FTS5 trigram).
