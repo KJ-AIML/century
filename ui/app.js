@@ -1145,6 +1145,20 @@ async function openSpace(spaceId) {
   paint();
   await loadSpaceDetail(spaceId);
 }
+// A Space deleted on the relay keeps its entry on this device (the rail lists local bindings), and
+// its settings page, where Leave and Delete live, needs the relay's answer. So opening it offers
+// to remove it from this device instead. Returns whether the Space opened.
+const spaceGone = (err) => detailError(err).trim() === "Space not found.";
+async function openSpaceOrRemove(spaceId) {
+  try {
+    await openSpace(spaceId);
+    return true;
+  } catch (err) {
+    if (!spaceGone(err) || state.activeSpaceId !== spaceId) throw err;
+    openDialog({ type: "space-admin-gone", spaceId, spaceName: state.spacesList?.find((sp) => sp.id === spaceId)?.name || "Space" });
+    return false;
+  }
+}
 async function loadSpaceDetail(spaceId, { selectChannel = "", keepChannel = false } = {}) {
   // Removed profiles have no credential. Show the retained local summary without
   // contacting a relay or offering a retry against a different profile.
@@ -2108,7 +2122,7 @@ async function act(button) {
     // global view (needs-you). The Space sidebar stays.
     const spaceId = id || state.activeSpaceId;
     if (!spaceId) return;
-    if (state.activeSpaceId !== spaceId) await openSpace(spaceId);
+    if (state.activeSpaceId !== spaceId && !(await openSpaceOrRemove(spaceId))) return;
     state.spaceSection = "";
     state.needsSpace = spaceId;
     state.needsSel = "";
@@ -2118,7 +2132,7 @@ async function act(button) {
   if (action === "space-settings" || action === "space-tools") {
     const spaceId = id || state.activeSpaceId;
     if (!spaceId) return;
-    if (state.activeSpaceId !== spaceId || !state.spaceDetail) await openSpace(spaceId);
+    if ((state.activeSpaceId !== spaceId || !state.spaceDetail) && !(await openSpaceOrRemove(spaceId))) return;
     if (state.activeSpaceId !== spaceId) return;
     workbench.dismiss();
     closeModal();
@@ -2719,7 +2733,7 @@ async function act(button) {
       return;
     }
     if (action === "select-space") {
-      await openSpace(id);
+      await openSpaceOrRemove(id);
       return;
     }
     if (action === "select-space-channel") {

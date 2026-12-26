@@ -34,6 +34,14 @@ assert.equal(localAgentSession({ data: { sessions: [{ id: "a" }] } }, { id: "a" 
 assert.equal(localAgentSession({ data: { sessions: [{ id: "a", roomPeer: {} }] } }, { id: "a" }), null, "a mirrored remote agent is not this device's");
 assert.deepEqual(secretRows({}, detail).map((k) => k.keyName), ["OLD_KEY"], "names from the detail until the list loads");
 
+// ---- A Space deleted on the relay: removed from this device only, name escaped, no detail needed
+for (const language of ["en", "th"]) {
+  const gone = spaceAdminDialog({ settings: { language }, data: {}, spaceDetail: null, dialog: { type: "space-admin-gone", spaceId: "sp9", spaceName: "Old " + evil } }, (t) => `<h2>${t.replace(/</g, "&lt;")}</h2>`);
+  assert.match(gone, /data-act="sa-gone-confirm" data-id="sp9"/);
+  assert.match(gone, /data-act="close-modal"/);
+  assert.ok(!gone.includes(evil), "the Space name is escaped");
+}
+
 // ---- Tools & secrets: list, reveal / edit / delete per key, never a value, escaped
 let html = spaceTools(s({ secrets: { sp1: { keys: [{ keyName: "GITHUB_TOKEN", updatedAt: Date.now() - 60_000 }, { keyName: evil, updatedAt: 0 }] } } }), detail);
 for (const act of ["sa-secret-reveal", "sa-secret-edit", "sa-secret-delete"]) assert.match(html, new RegExp(`data-act="${act}" data-id="GITHUB_TOKEN"`));

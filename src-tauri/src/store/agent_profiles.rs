@@ -146,7 +146,7 @@ fn is_remote(db: &Connection, id: &str) -> Result<bool> {
 fn space_of(db: &Connection, workspace: &str) -> Result<Option<String>> {
     Ok(db
         .query_row(
-            "SELECT space_id FROM local_spaces WHERE workspace_id=?1 ORDER BY onboarded_at LIMIT 1",
+            "SELECT space_id FROM local_spaces WHERE workspace_id=?1 ORDER BY onboarded_at DESC, rowid DESC LIMIT 1",
             [workspace],
             |r| r.get(0),
         )
