@@ -339,10 +339,11 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             }))
         }
         // Every Space this device is set up for (century-board finds an agent's Space by its workspace).
+        // Newest first: a deleted Space may have left its row on the same folder as its successor.
         "space-local-list" => Ok(json!(query(
             db,
             "SELECT space_id AS spaceId, name, workspace_id AS workspaceId, local_ws_path AS localWsPath FROM local_spaces",
-            "ORDER BY onboarded_at",
+            "ORDER BY onboarded_at DESC, rowid DESC",
             [],
         )?)),
         // Who this device has in a Space channel: its own sessions plus the

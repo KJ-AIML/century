@@ -165,6 +165,20 @@ fn args(list: &[&str]) -> Vec<String> {
 }
 
 #[test]
+fn a_folder_reused_by_a_newer_space_resolves_to_the_newer_one() {
+    let dev = device();
+    let local = dev.store.team("space-local-get", &json!({"spaceId": "sp1"})).unwrap()["local"].clone();
+    // "sp1" was deleted on the relay and set up again under a new ID, in the same folder.
+    dev.store
+        .team("space-bind-save", &json!({"spaceId": "sp2", "slug": "launch-crew", "name": "Launch Crew",
+            "workspaceId": local["workspaceId"], "localWsPath": local["localWsPath"]}))
+        .unwrap();
+    let hub = FakeHub::new(true);
+    let ws = local["workspaceId"].as_str().unwrap();
+    assert_eq!(with(&hub, &dev, |cx| local_space_for_cli(cx, ws, None)).unwrap(), "sp2");
+}
+
+#[test]
 fn issues_resolve_by_id_number_and_hash_and_links_are_found_either_way() {
     let hub = FakeHub::new(true);
     let detail = hub.detail.borrow().clone();

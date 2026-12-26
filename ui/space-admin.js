@@ -402,6 +402,11 @@ export function spaceAdminDialog(s, head) {
       </ul>
       <div class="modal-foot">${cancel}<button type="button" class="button danger" data-act="sa-leave-confirm" data-id="${esc(sp.id)}">${icon("leave", 14)}${T("Leave Space", "ออกจาก Space")}</button></div>${errorSlot}</div>`;
   }
+  if (d.type === "space-admin-gone") {
+    return `<div class="modal-inner" data-dialog="space-admin-gone">${head(T(`Remove ${sp.name} from this device?`, `นำ ${sp.name} ออกจากเครื่องนี้?`))}
+      <p class="form-hint">${T("This Space was deleted from the relay. Removing it clears its entry and its saved keys on this device and archives its channel cards. Your files and the Local project stay.", "Space นี้ถูกลบจาก relay แล้ว การนำออกจะล้างรายการและคีย์ที่บันทึกไว้ในเครื่องนี้ และเก็บการ์ดของห้องเข้าคลัง ไฟล์และโปรเจกต์ Local ยังอยู่")}</p>
+      <div class="modal-foot">${cancel}<button type="button" class="button danger" data-act="sa-gone-confirm" data-id="${esc(sp.id)}">${icon("trash", 14)}${T("Remove from this device", "นำออกจากเครื่องนี้")}</button></div>${errorSlot}</div>`;
+  }
   if (d.type === "space-admin-delete") {
     return `<div class="modal-inner" data-dialog="space-admin-delete">${head(T(`Delete ${sp.name}?`, `ลบ ${sp.name}?`))}
       <p class="form-hint">${T("This deletes the Space for every device on this relay: its channels and message rooms, the task board, issues and shared files. It can't be undone. Files already on each device stay on disk.", "การลบนี้ลบ Space สำหรับทุกเครื่องบน relay นี้ ทั้งห้องและห้องข้อความ บอร์ดงาน Issue และไฟล์ที่แชร์ ย้อนกลับไม่ได้ ไฟล์ที่อยู่ในแต่ละเครื่องแล้วยังอยู่")}</p>
@@ -578,6 +583,15 @@ export function installSpaceAdmin(app) {
       }); return;
       case "sa-leave": if (sp) app.openDialog({ type: "space-admin-leave", spaceId: id || sp.id }); return;
       case "sa-delete": if (sp) app.openDialog({ type: "space-admin-delete", spaceId: id || sp.id, spaceName: sp.name }); return;
+      // Leave, not Delete: it changes this device only, whatever the relay answers by now.
+      case "sa-gone-confirm": run(b, async () => {
+        const d = state.dialog;
+        if (d?.type !== "space-admin-gone") return;
+        await app.invoke("desktop.spaceLeave", { spaceId: d.spaceId });
+        app.closeModal();
+        await app.leaveToLocal(d.spaceId);
+        app.announce(t(`Removed ${d.spaceName} from this device.`, `นำ ${d.spaceName} ออกจากเครื่องนี้แล้ว`));
+      }); return;
       case "sa-leave-confirm": run(b, async () => {
         const d = state.dialog;
         if (d?.type !== "space-admin-leave") return;
