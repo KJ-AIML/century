@@ -17,7 +17,7 @@ pub(crate) fn media_file(root: PathBuf, path: &Path, cached: bool) -> Result<std
     if cached {
         return workspace::cached_file(&root, path.strip_prefix(&root)?);
     }
-    let mut files = ProjectFiles::new(Some(root))?;
+    let mut files = ProjectFiles::named_by_post(Some(root))?;
     let relative = files.picked_path(path)?;
     let (file, actual) = files.opened(&relative)?;
     if actual != path {
@@ -27,9 +27,21 @@ pub(crate) fn media_file(root: PathBuf, path: &Path, cached: bool) -> Result<std
 }
 
 pub(crate) fn located_preview(root: PathBuf, path: &Path) -> Result<Value> {
-    let mut files = ProjectFiles::new(Some(root))?;
-    let relative = files.picked_path(path)?;
-    let mut result = files.preview(&relative)?;
+    let mut files = ProjectFiles::new(Some(root.clone()))?;
+    let usual = match files.picked_path(path) {
+        Ok(relative) => files.row(&relative)?.map(|_| relative),
+        Err(_) => None,
+    };
+    let mut result = if let Some(relative) = usual {
+        files.preview(&relative)?
+    } else {
+        // Read only: without a baseHash the panel offers no editing.
+        let mut files = ProjectFiles::named_by_post(Some(root))?;
+        let relative = files.picked_path(path)?;
+        let mut shown = files.preview(&relative)?;
+        shown.as_object_mut().map(|o| o.remove("baseHash"));
+        shown
+    };
     result["state"] = json!("ok");
     Ok(result)
 }

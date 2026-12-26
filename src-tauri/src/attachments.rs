@@ -441,8 +441,8 @@ pub(crate) fn located(team: &Team, p: &Value) -> Result<Value, String> {
     })).collect::<Vec<_>>()))
 }
 
-// Match the exact canonical path issued by file.located, then apply the same
-// exclusions and open-handle checks as file.view to its project-relative name.
+// Match the exact canonical path issued by file.located. Reading it then uses the open-handle
+// checks of file.view, and also allows dot folders and Git-ignored ones (ProjectFiles::named_by_post).
 pub(crate) fn located_target(team: &Team, p: &Value) -> Result<(PathBuf, PathBuf), String> {
     let row = located_post(team, p)?;
     let root = PathBuf::from(row["root"].as_str().ok_or("Missing project.")?);
@@ -724,6 +724,49 @@ mod tests {
         // A person's post gets no file links (only agents' posts are read).
         let mine = store.apply("message.post", json!({"taskId": task, "kind": "note", "body": body})).unwrap();
         assert_eq!(located(&team, &json!({"taskId": task, "messageId": mine["id"]})).unwrap(), json!([]));
+    }
+
+    // The owner's bug: agents kept their output in `.loom-dev/`, the post showed a card for each
+    // file, and Open in the panel said "outside the project's preview rules".
+    #[test]
+    fn the_panel_opens_files_a_post_names_in_hidden_and_ignored_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let (team, task) = local_card(dir.path());
+        let ws = dir.path().join("ws").canonicalize().unwrap();
+        let write = |path: &str, bytes: &[u8]| {
+            let file = ws.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, bytes).unwrap();
+        };
+        write(".gitignore", b"renders/\n");
+        let open = [".loom-dev/site/notes/motion.md", "renders/plan.md", ".loom-dev/clip.pdf"];
+        let closed = [".git/notes.md", ".ssh/notes.md", ".env.d/notes.md", ".config/notes.md", ".loom-dev/secrets/notes.md",
+            ".loom-dev/passwords.md", ".loom-dev/.hidden.md", ".loom-dev/token.md"];
+        for path in open.iter().chain(&closed) { write(path, b"x"); }
+        write(".loom-dev/token.md", b"ghp_abcdefghijklmnopqrstuvwxyz0123456789");
+        let store = team.store();
+        let session = store.apply("session.create", json!({"workspaceId": store.apply("task.get", json!({"taskId": task})).unwrap()["workspaceId"],
+            "name": "Soup", "provider": "Claude", "mode": "linked", "locator": "Claude", "taskId": task})).unwrap();
+        let post = |path: &str| {
+            let body = format!("Done: {}", ws.join(path).display());
+            let id = store.apply("message.post", json!({"taskId": task, "sessionId": session["id"], "kind": "result", "body": body})).unwrap()["id"].clone();
+            json!({"taskId": task, "messageId": id, "path": ws.join(path).to_str().unwrap()})
+        };
+        for path in &open[..2] {
+            let p = post(path);
+            let shown = view_located(&team, &p).unwrap();
+            assert_eq!((shown["state"].as_str(), shown["text"].as_str()), (Some("ok"), Some("x")), "{path}");
+            assert!(shown["baseHash"].is_null(), "read only: {path}");
+            let save = json!({"taskId": task, "resource": format!("located:{}:{}", p["messageId"].as_str().unwrap(), p["path"].as_str().unwrap()),
+                "baseHash": "x", "text": "new"});
+            assert!(crate::store::card_tools::edit::command(&team, "file.save", &save).is_err());
+        }
+        let p = post(open[2]);
+        let resource = format!("located:{}:{}", p["messageId"].as_str().unwrap(), p["path"].as_str().unwrap());
+        assert_eq!(media_source(&team, &json!({"taskId": task, "resource": resource})).unwrap().1, "application/pdf");
+        for path in closed {
+            assert!(view_located(&team, &post(path)).is_err(), "{path} stays closed");
+        }
     }
 
     #[test]
