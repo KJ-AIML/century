@@ -36,6 +36,7 @@ const paths = {
     '<path d="M3 7V5.5A1.5 1.5 0 0 1 4.5 4h4L11 7h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm7 6h6m-3-3v6"/>',
   chevrons: '<path d="m8 9 4-4 4 4m-8 6 4 4 4-4"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
+  up: '<path d="m6 15 6-6 6 6"/>',
   right: '<path d="m9 6 6 6-6 6"/>',
   arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
   plus: '<path d="M12 5v14m-7-7h14"/>',

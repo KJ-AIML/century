@@ -1,5 +1,6 @@
 import { roomRelay, selectedRelay } from "./space-relay.js";
 import { projectAdminDialog } from "./project-admin.js";
+import { groupDialog } from "./space-groups.js";
 import {
   icon,
   esc,
@@ -123,6 +124,7 @@ export function dialogContent(s) {
   if (d.type === "ap-profile") return agentProfileDialog(s);
   if (typeof d.type === "string" && d.type.startsWith("al-")) return agentLibraryDialog(s);
   if (typeof d.type === "string" && d.type.startsWith("pa-")) return projectAdminDialog(s);
+  if (d.type === "sg-rename") return groupDialog(s);
   if (typeof d.type === "string" && d.type.startsWith("space-")) {
     return renderSpaceDialog(s);
   }
