@@ -91,7 +91,24 @@ fn protected_name(name: &str) -> bool {
         )
 }
 
+/// Dot folders that hold keys, sign-ins or repository internals.
+fn private_folder(name: &str) -> bool {
+    let name = name.trim_start_matches('.').to_lowercase();
+    name.starts_with("env")
+        || protected_name(&name)
+        || matches!(
+            name.as_str(),
+            "git" | "ssh" | "aws" | "azure" | "gnupg" | "kube" | "docker" | "config" | "password-store"
+        )
+}
+
 pub(super) fn relative_path(raw: &str) -> Result<String> {
+    checked_path(raw, false)
+}
+
+/// `dot_folders` also allows folders like `.loom-dev/` (never `private_folder` ones). The file
+/// name itself always follows the usual rules.
+fn checked_path(raw: &str, dot_folders: bool) -> Result<String> {
     let raw = raw.replace('\\', "/");
     let path = raw.trim_start_matches("./");
     let mut parts = path.split('/');
@@ -100,13 +117,16 @@ pub(super) fn relative_path(raw: &str) -> Result<String> {
         && parts.next().is_some()
         && parts.next() == Some("SKILL.md")
         && parts.next().is_none();
+    let last = path.split('/').count() - 1;
     if path.is_empty()
         || path.len() > 32767
         || path.starts_with('/')
         || path.split('/').enumerate().any(|(index, part)| {
             part.is_empty()
                 || part.ends_with([' ', '.'])
-                || (protected_name(part) && !(index == 0 && skill_manifest))
+                || (protected_name(part)
+                    && !(index == 0 && skill_manifest)
+                    && !(dot_folders && index < last && part.starts_with('.') && !private_folder(part)))
                 || part
                     .chars()
                     .any(|c| c.is_control() || r#"<>:"|?*"#.contains(c))
@@ -195,9 +215,18 @@ pub(super) struct ProjectFiles {
     ignore_base: Option<PathBuf>,
     filters: HashMap<PathBuf, Gitignore>,
     global: Gitignore,
+    /// See `named_by_post`.
+    named: bool,
 }
 
 impl ProjectFiles {
+    /// For reading a file that an agent's post on the card names in full: agents keep their
+    /// output in dot folders and Git-ignored ones, so those are readable. Names that look like
+    /// secrets, private folders, links and anything outside the project stay refused.
+    pub(super) fn named_by_post(path: Option<PathBuf>) -> Result<Self> {
+        Ok(Self { named: true, ..Self::new(path)? })
+    }
+
     pub(super) fn new(path: Option<PathBuf>) -> Result<Self> {
         let root = match path {
             Some(path) if handle::local_directory(&path) => match path.canonicalize() {
@@ -232,6 +261,7 @@ impl ProjectFiles {
             ignore_base,
             filters: HashMap::new(),
             global,
+            named: false,
         })
     }
 
@@ -249,7 +279,7 @@ impl ProjectFiles {
         let rel = absolute
             .strip_prefix(self.root()?)
             .map_err(|_| RESTRICTED)?;
-        relative_path(rel.to_str().ok_or("The file name is not valid Unicode.")?)
+        checked_path(rel.to_str().ok_or("The file name is not valid Unicode.")?, self.named)
     }
 
     fn rules(&mut self, dir: &Path) -> Result<&Gitignore> {
@@ -310,7 +340,7 @@ impl ProjectFiles {
         let mut existing_dir = true;
         let mut parts = relative.components().peekable();
         while let Some(part) = parts.next() {
-            if existing_dir {
+            if existing_dir && !self.named {
                 let rules = self.rules(&current)?;
                 if !rules.is_empty() {
                     active.push(rules.clone());
@@ -318,7 +348,7 @@ impl ProjectFiles {
             }
             current.push(part);
             let directory = parts.peek().is_some() || is_directory;
-            let mut ignored = self.global.matched(&current, directory).is_ignore();
+            let mut ignored = !self.named && self.global.matched(&current, directory).is_ignore();
             for rules in &active {
                 let hit = rules.matched(&current, directory);
                 if !hit.is_none() {
@@ -409,7 +439,7 @@ impl ProjectFiles {
     }
 
     fn canonical_relative(&self, absolute: &Path) -> Option<String> {
-        relative_path(absolute.strip_prefix(self.root.as_ref()?).ok()?.to_str()?).ok()
+        checked_path(absolute.strip_prefix(self.root.as_ref()?).ok()?.to_str()?, self.named).ok()
     }
 
     pub(super) fn opened(&mut self, path: &str) -> Result<(File, PathBuf)> {
