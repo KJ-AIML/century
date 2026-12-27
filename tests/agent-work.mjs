@@ -225,12 +225,12 @@ assert.equal(askPayload({ provider: "Claude", run: "managed", worktree: "1" }, {
 
 // ---- Thai ----
 const th = { settings: { language: "th" } };
-assert.match(issueWork({ ...s, ...th }, detail, iss("i1")), /การ์ดเสร็จแล้ว ปิด Issue นี้เลยไหม[\s\S]*มอบให้ agent/);
+assert.match(issueWork({ ...s, ...th }, detail, iss("i1")), /การ์ดเสร็จแล้ว ปิด Issue นี้เลยไหม[\s\S]*มอบให้เอเจนต์/);
 assert.match(issueWork({ ...s, ...th }, detail, iss("i3")), /เริ่มงาน/);
 assert.match(cardIssueChips({ ...s, ...th }, detail, card("b1")), /จาก Issue #1/);
 assert.match(agentWorkDialog({ ...s, ...th, spaceDetail: detail, dialog: { type: "aw-assign", kind: "issue", id: "i3" } }), /ส่ง Issue เป็น brief/);
 assert.match(agentWorkDialog({ ...s, ...th, spaceDetail: detail, dialog: { type: "aw-assign", kind: "issue", id: "i3" } }), /คนที่เครื่อง Mac B/);
-assert.match(agentWorkDialog({ ...local, ...th, dialog: { type: "aw-ask", id: "t1" } }), /ขอให้ agent ช่วย[\s\S]*Git worktree ของตัวเอง/);
+assert.match(agentWorkDialog({ ...local, ...th, dialog: { type: "aw-ask", id: "t1" } }), /ขอให้เอเจนต์ช่วย[\s\S]*Git worktree ของตัวเอง/);
 assert.match(spaceBoard({ ...s, ...th }, detail, ch), /ของฉัน/);
 assert.doesNotMatch(issueWork({ ...s }, detail, iss("i1")), /[฀-๿]/, "English mode has no Thai");
 
