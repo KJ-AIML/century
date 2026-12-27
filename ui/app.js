@@ -70,6 +70,7 @@ import { reconcileChunks } from "./thread-reconcile.js";
 import { createRefreshGate, viewKey } from "./refresh-gate.js";
 import { createChatFollow } from "./chat-follow.js";
 import { profileAction } from "./relay-profiles.js";
+import { confirmDialog } from "./confirm.js";
 import { inviteDevice, joinDevice } from "./device-invite.js";
 import { loadDevices } from "./device-access.js";
 import { activeRelay, boundSpaces, discoverSpaces, selectedRelay, roomRelay, relayBanner } from "./space-relay.js";
@@ -2424,9 +2425,12 @@ async function act(button) {
     let res = await invoke("desktop.checkpointContinue", { spaceId, taskId, card });
     if (res?.needsClone) {
       const repoLabel = res.repo || card.repo || "repo";
-      const ok = window.confirm(th
-        ? `ยังไม่ได้โคลน ${repoLabel} บนเครื่องนี้ โคลนตอนนี้เลยไหม?`
-        : `${repoLabel} is not cloned on this device yet. Clone it now?`);
+      const ok = await confirmDialog({
+        title: th
+          ? `ยังไม่ได้โคลน ${repoLabel} บนเครื่องนี้ โคลนตอนนี้เลยไหม?`
+          : `${repoLabel} is not cloned on this device yet. Clone it now?`,
+        yes: th ? "โคลน" : "Clone", from: button,
+      });
       if (!ok) return;
       const cloned = await invoke("desktop.spaceRepoClone", { spaceId, name: repoLabel });
       if (!cloned?.ok) {

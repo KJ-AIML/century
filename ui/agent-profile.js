@@ -6,7 +6,7 @@
 // Every value goes through esc(); Thai through T(en, th). Secret values never reach this file:
 // the profile names the secrets, Rust resolves them at launch.
 import { esc, icon, avatar } from "./visuals.js";
-import { driftNotice } from "./agent-library.js";
+import { askTemplateDelete, driftNotice } from "./agent-library.js";
 import * as sk from "./skeleton.js";
 
 let TH = false;
@@ -430,14 +430,16 @@ export function installAgentProfile(app) {
         repaint();
         app.announce(t(`Saved the template ${name} on this device.`, `บันทึกเทมเพลต ${name} ในเครื่องนี้แล้ว`));
       }); return;
-      case "ap-template-delete": run(b, async () => {
+      case "ap-template-delete": askTemplateDelete((ap?.templates || []).find((x) => x.id === id), state.data?.sessions, t, b).then((ok) => ok && state.ap === ap && run(b, async () => {
         capture();
         await app.invoke("agent.templates.delete", { id });
         ap.templates = await app.invoke("agent.templates.list", {});
         if (ap.draft.template === id) ap.draft.template = "";
         repaint();
+        // The Delete button is gone; stay in the form.
+        form()?.elements.template?.focus();
         app.announce(t("Deleted the template.", "ลบเทมเพลตแล้ว"));
-      }); return;
+      })); return;
       case "ap-mcp-add": capture(); ap.adding = true; ap.add = { transport: "stdio" }; repaint();
         requestAnimationFrame(() => form()?.elements.addName?.focus());
         return;

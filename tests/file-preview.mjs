@@ -394,17 +394,21 @@ try {
     const area = document.querySelector('.fp-editor textarea');
     area.value = "const edited = true;";
     area.dispatchEvent(new Event("input", { bubbles:true }));
-    window.confirm = () => false;
+    window.confirm = () => { throw Error("window.confirm is not used"); };
     window.__conflict = true;
   });
   assert.ok(await a.ev(() => !!document.querySelector(".panel-tab.fp-dirty")));
+  // Closing the window waits for the answer; the safe button has focus and Escape / Cancel keep the edits.
+  await a.ev(() => { window.__stopped = false; window.__closeEditor({preventDefault(){window.__stopped=true;}}); });
+  assert.equal(await a.ev(() => document.activeElement.dataset.confirm), "no", "focus starts on the safe button");
+  await a.click('.confirm-dialog [data-confirm="no"]');
+  await a.until(() => window.__stopped && !document.querySelector(".confirm-dialog"), "native close cancelled");
   assert.equal(await a.ev(() => {
-    let stopped = false;
-    window.__closeEditor({preventDefault(){stopped=true;}});
     document.querySelector(".fp-editor textarea").dispatchEvent(new KeyboardEvent("keydown", {key:"s",ctrlKey:true,isComposing:true,bubbles:true}));
-    return stopped && !window.__saved;
-  }), true, "native close cancelled and IME Ctrl+S ignored");
+    return !window.__saved;
+  }), true, "IME Ctrl+S ignored");
   await a.click('[data-act="panel-close"]');
+  await a.click('.confirm-dialog [data-confirm="no"]');
   assert.equal(await a.ev(() => document.querySelector(".fp-editor textarea").value), "const edited = true;");
   await a.click('[data-act="fp-save"]');
   assert.match(await a.ev(() => document.querySelector(".fp-save-bar").textContent), /changed on disk/);
@@ -416,6 +420,17 @@ try {
   assert.equal(await a.ev(() => window.__saved.baseHash), "original");
   assert.equal(await a.ev(() => window.__saved.selectionId), "sel-views");
   assert.ok(await a.ev(() => !document.querySelector(".fp-dirty")));
+  // Discard: the tab closes and stays closed after a reload.
+  await a.click('[data-act="fp-edit"]');
+  await a.ev(() => {
+    const area = document.querySelector(".fp-editor textarea");
+    area.value = "thrown away";
+    area.dispatchEvent(new Event("input", { bubbles:true }));
+  });
+  await a.click('[data-act="panel-close"]');
+  await a.click('.confirm-dialog [data-confirm="yes"]');
+  await a.until(() => !document.querySelector('#sheet .panel-bar [data-id="file:repos/century/ui/views.js"]'), "discarded tab closed");
+  assert.ok(await a.ev(() => !localStorage.getItem("century-right-panel-v1").includes("repos/century/ui/views.js")), "the closed tab is not saved");
   await a.ev(() => { window.__env = true; });
   await a.click("#sheet .panel-add");
   await a.click('#sheet .launch-row[data-id="file"]');

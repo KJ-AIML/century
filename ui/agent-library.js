@@ -9,6 +9,7 @@
 // through esc(); labels through L() (Thai below, missing keys stay English).
 import { esc, icon } from "./visuals.js";
 import { stamp } from "./dates.js";
+import { confirmDialog } from "./confirm.js";
 import * as sk from "./skeleton.js";
 
 let TH = false;
@@ -310,12 +311,15 @@ function editDialog(s, d) {
   return shell(d.type, head(t.id ? L("Edit template") : L("New template")) + body);
 }
 
-function deleteDialog(s, d) {
-  const t = (s.library?.templates || []).find((x) => x.id === d.templateId);
-  const used = t ? usageCount(s.data?.sessions, t.id) : 0;
-  return shell(d.type, head(L("Delete template")) + `<form class="form-grid al-form" data-form="al-delete" data-id="${esc(d.templateId)}">
-    <p class="form-hint">${esc(T(`Delete “${t?.name || ""}” from this device?`, `ลบ “${t?.name || ""}” ออกจากเครื่องนี้?`))} ${used ? esc(T(`The ${used} session${used === 1 ? "" : "s"} made from it keep their own copy.`, `${used} session ที่สร้างจากเทมเพลตนี้ยังเก็บสำเนาของตัวเองไว้`)) : ""}</p>
-    <div class="modal-foot"><button type="button" class="button" data-act="close-modal">${L("Cancel")}</button><button type="submit" class="button danger">${L("Delete")}</button></div></form>`);
+/** Ask before a template is deleted (Settings › Agent library and the Agent profile dialog). */
+export function askTemplateDelete(template, sessions, t, from) {
+  const used = template ? usageCount(sessions, template.id) : 0, name = template?.name || "";
+  return confirmDialog({
+    title: t("Delete template", "ลบเทมเพลต"),
+    body: t(`Delete “${name}” from this device?`, `ลบ “${name}” ออกจากเครื่องนี้?`) +
+      (used ? " " + t(`The ${used} session${used === 1 ? "" : "s"} made from it keep their own copy.`, `${used} session ที่สร้างจากเทมเพลตนี้ยังเก็บสำเนาของตัวเองไว้`) : ""),
+    yes: t("Delete", "ลบ"), danger: true, from,
+  });
 }
 
 /** dialogs.js routes every "al-*" dialog here. */
@@ -324,7 +328,6 @@ export function agentLibraryDialog(s) {
   const d = s.dialog || {};
   if (d.type === "al-save") return saveDialog(s, d);
   if (d.type === "al-apply") return applyDialog(s, d);
-  if (d.type === "al-delete") return deleteDialog(s, d);
   return editDialog(s, d);
 }
 
@@ -478,7 +481,11 @@ export function installAgentLibrary(app) {
     switch (act) {
       case "al-new-template": app.openDialog({ type: "al-edit", template: null }); return;
       case "al-edit": if (tpl && !tpl.builtin) app.openDialog({ type: "al-edit", template: { ...tpl } }); return;
-      case "al-delete": if (tpl && !tpl.builtin) app.openDialog({ type: "al-delete", templateId: id }); return;
+      case "al-delete": if (tpl && !tpl.builtin) askTemplateDelete(tpl, state.data?.sessions, t, b).then((ok) => ok && run(b, async () => {
+        await app.invoke("agent.templates.delete", { id });
+        await load();
+        app.announce(t("Deleted the template. Sessions made from it keep their own copy.", "ลบเทมเพลตแล้ว session ที่สร้างจากมันยังเก็บสำเนาไว้"));
+      })); return;
       case "al-duplicate": run(b, async () => {
         const w = words(tpl, lang() === "th");
         const taken = (lib().templates || []).map((x) => ({ name: words(x, lang() === "th").name })).concat((lib().templates || []).map((x) => ({ name: x.name })));
@@ -535,7 +542,7 @@ export function installAgentLibrary(app) {
 
   document.addEventListener("submit", (e) => {
     const f = e.target, kind = f.dataset?.form;
-    if (!["al-save", "al-apply", "al-edit", "al-delete"].includes(kind)) return;
+    if (!["al-save", "al-apply", "al-edit"].includes(kind)) return;
     e.preventDefault();
     e.stopPropagation();
     const d = state.dialog;
@@ -560,7 +567,7 @@ export function installAgentLibrary(app) {
         if (out?.tuneError) app.announce(out.tuneError, true);
         else app.announce(restart ? t(`Applied to ${session?.name || "the session"} and restarted it.`, `ใช้กับ ${session?.name || "session"} และเริ่มใหม่แล้ว`)
           : t(`Applied to ${session?.name || "the session"}. It takes effect from its next turn.`, `ใช้กับ ${session?.name || "session"} แล้ว มีผลตั้งแต่รอบถัดไป`));
-      } else if (kind === "al-edit") {
+      } else {
         const v = (n) => f.elements[n]?.value ?? "";
         const name = v("name").trim();
         const check = nameCheck(name, lib().templates.filter((x) => x.id !== f.dataset.id));
@@ -571,11 +578,6 @@ export function installAgentLibrary(app) {
         await load();
         app.closeModal();
         app.announce(t(`Saved ${name} on this device.`, `บันทึก ${name} ในเครื่องนี้แล้ว`));
-      } else {
-        await app.invoke("agent.templates.delete", { id: f.dataset.id });
-        await load();
-        app.closeModal();
-        app.announce(t("Deleted the template. Sessions made from it keep their own copy.", "ลบเทมเพลตแล้ว session ที่สร้างจากมันยังเก็บสำเนาไว้"));
       }
     });
   }, true);

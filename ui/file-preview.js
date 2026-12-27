@@ -15,6 +15,7 @@ import { editorTools, editorBody, editorFoot, installEditor } from "./file-edito
 import { installMedia, mediaKind } from "./file-media.js";
 import { markdown } from "./reader.js";
 import { esc, icon } from "./visuals.js";
+import { confirmDialog } from "./confirm.js";
 import * as sk from "./skeleton.js";
 import { stamp } from "./dates.js";
 
@@ -23,6 +24,7 @@ export const IMAGE_BYTES = 4 * 1024 * 1024;
 export const IMAGE_PIXELS = 24_000_000;
 const IMAGE_URL = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/;
 const MAX_CACHE = 24;
+const ACTIVE_TAB = '#sheet .panel-bar [data-act="panel-tab"][aria-pressed="true"]';
 
 // ---------------------------------------------------------------- safe rendering
 
@@ -143,11 +145,27 @@ export function reloadFile(s, path) {
   const k = key(s.taskId, path), v = views.get(k);
   if (!v?.dirty && !v?.saving) views.delete(k);
 }
-export function closeFiles(s, tabs) {
+/**
+ * Drop the previews of tabs that are about to close; false when they must stay. With unsaved
+ * edits it asks first and stays; the edits go, and `retry` closes the tabs, only after a yes.
+ */
+export function closeFiles(s, tabs, retry = null) {
   const ids = tabs.filter(tab => tab.tool === "file").map(tab => key(s.taskId, tab.resource));
   if (ids.some(id => views.get(id)?.saving)) return false;
-  if (ids.some(id => views.get(id)?.dirty) &&
-      !window.confirm(chatTh() ? "ละทิ้งการแก้ไขที่ยังไม่ได้บันทึกหรือไม่" : "Discard unsaved changes and close?")) return false;
+  if (ids.some(id => views.get(id)?.dirty)) {
+    confirmDialog({
+      title: chatTh() ? "ละทิ้งการแก้ไขที่ยังไม่ได้บันทึกหรือไม่" : "Discard unsaved changes and close?",
+      yes: chatTh() ? "ละทิ้ง" : "Discard", danger: true,
+      from: document.querySelector(ACTIVE_TAB),
+    }).then(ok => {
+      if (!ok) return;
+      for (const id of ids) views.delete(id);
+      retry?.();
+      api.paint();
+      document.querySelector(ACTIVE_TAB)?.focus({ preventScroll: true });
+    });
+    return false;
+  }
   for (const id of ids) { views.delete(id); picks.delete(id); }
   return true;
 }
@@ -261,13 +279,17 @@ export function installFilePreview({ state, invoke, paint }) {
   }});
   const current = globalThis.window?.__TAURI__?.window?.getCurrentWindow?.();
   if (current?.label === "main" && current.onCloseRequested) {
-    current.onCloseRequested(event => {
+    // Tauri waits for this handler before it closes the window.
+    current.onCloseRequested(async event => {
       const open = [...views.values()];
       if (open.some(v => v.saving)) {
         event.preventDefault();
         window.alert(chatTh() ? "กำลังบันทึก…" : "Saving…");
       } else if (open.some(v => v.dirty) &&
-          !window.confirm(chatTh() ? "ละทิ้งการแก้ไขที่ยังไม่ได้บันทึกและออกจาก Century หรือไม่" : "Discard unsaved changes and quit Century?")) {
+          !await confirmDialog({
+            title: chatTh() ? "ละทิ้งการแก้ไขที่ยังไม่ได้บันทึกและออกจาก Century หรือไม่" : "Discard unsaved changes and quit Century?",
+            yes: chatTh() ? "ละทิ้งและออก" : "Discard and quit", danger: true,
+          })) {
         event.preventDefault();
       }
     }).catch(() => window.alert(chatTh() ? "ไม่สามารถตรวจสอบการปิดหน้าต่างได้" : "Could not enable the unsaved changes prompt."));
