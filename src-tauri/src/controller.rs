@@ -70,6 +70,8 @@ pub struct Controller {
     terminals: Arc<crate::terminal::Terminals>,
     /// Agent requests: screen menus, answer delivery, Claude hook outcomes (prompt_watch.rs).
     prompts: Arc<prompt_watch::PromptDesk>,
+    /// Phone notifications for waiting owner items (phone_notify.rs).
+    phone: Arc<crate::phone_notify::PhoneDesk>,
     /// Auto-resume (controller/autostart.rs): agents this process started, the ones being
     /// resumed now, the report for the window, and whether Century is closing.
     started: Mutex<HashSet<String>>,
@@ -86,6 +88,7 @@ impl Controller {
         let board = board::BoardWorker::start(store.clone(), runtime.clone(), changed.clone())?;
         let terminals = Arc::new(crate::terminal::Terminals::default());
         let prompts = prompt_watch::PromptDesk::start(store.clone(), terminals.clone(), runtime.clone(), changed.clone());
+        let phone = crate::phone_notify::PhoneDesk::start(store.clone(), changed.clone());
         Ok(Self {
             store,
             db,
@@ -94,6 +97,7 @@ impl Controller {
             board,
             terminals,
             prompts,
+            phone,
             started: Mutex::default(),
             resuming: Mutex::default(),
             resume: Mutex::new(Value::Null),
@@ -109,6 +113,12 @@ impl Controller {
         let result = match op {
             // Agent profiles (controller/profiles.rs).
             op if op.starts_with("agent.") => return self.profile_op(op, &p),
+            // Phone notifications (phone_notify.rs).
+            "phone.notify.status" => return self.phone.status(),
+            "phone.notify.save" => return self.phone.save(&p),
+            "phone.notify.delete" => return self.phone.delete(),
+            "phone.notify.test" => return self.phone.send_test(&p),
+            "phone.notify.touch" => return Ok(self.phone.touch()),
             "task.steps" | "task.files" | "task.skills" | "file.preview" | "file.view" | "file.browse" | "file.reveal" => {
                 return self.store.apply(op, p);
             }
@@ -1295,6 +1305,7 @@ impl Controller {
         }
         self.board.request_stop();
         self.prompts.stop();
+        self.phone.stop();
         self.terminals.shutdown();
         self.runtime.shutdown();
         self.board.join();
