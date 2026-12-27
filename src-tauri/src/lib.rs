@@ -167,6 +167,12 @@ fn route(team: &Arc<team::Team>, core: &Arc<Controller>, op: &str, payload: Valu
     if op == "desktop.stopLineSet" || op == "desktop.stopLinePass" {
         return core.stop_line(op, &payload);
     }
+    // The night shift and routines (controller/night.rs): only the owner's window plans work.
+    if op == "desktop.nightShift" || op == "desktop.nightCard" || op == "desktop.nightGo"
+        || op == "desktop.routineSave" || op == "desktop.routineEnable" || op == "desktop.routineDelete" || op == "desktop.routineRun"
+    {
+        return core.night_op(op, &payload);
+    }
     // Project memory (memory.rs): only the owner's window saves or deletes a note.
     if op == "desktop.memoryGet" || op == "desktop.memoryChange" || op == "desktop.memoryOpen" {
         let done = memory::dispatch(team, op, &payload);

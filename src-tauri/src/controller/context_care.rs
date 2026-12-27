@@ -55,10 +55,12 @@ impl Controller {
             std::thread::sleep(timing.tick);
             let Some(core) = weak.upgrade() else { break };
             if core.closing.load(Ordering::Acquire) {
+                core.night_rest();
                 break;
             }
             core.care_tick(&timing);
             core.stop_line_tick();
+            core.night_tick();
         });
         if let Err(error) = spawned {
             eprintln!("Start context care: {error}");

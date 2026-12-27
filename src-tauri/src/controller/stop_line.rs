@@ -19,7 +19,7 @@ pub(super) struct Desk {
     counting: AtomicBool,
 }
 
-fn due(at: &Mutex<Option<Instant>>, every: Duration) -> bool {
+pub(super) fn due(at: &Mutex<Option<Instant>>, every: Duration) -> bool {
     let mut at = at.lock().unwrap_or_else(|e| e.into_inner());
     if at.is_some_and(|t| t.elapsed() < every) {
         return false;
@@ -28,19 +28,28 @@ fn due(at: &Mutex<Option<Instant>>, every: Duration) -> bool {
     true
 }
 
-/// This month's dollars per agent, from the usage rows that belong to one agent for certain.
+/// Dollars per agent, this month and since its night shift began, from the usage rows that belong to one
+/// agent for certain.
 fn spent(usage: &Value, keys: &[Value]) -> Vec<Value> {
-    let since = keys.first().and_then(|k| k["since"].as_i64()).unwrap_or(i64::MAX);
-    let mut sums: BTreeMap<&str, f64> = keys.iter().filter_map(|k| Some((k["id"].as_str()?, 0.0))).collect();
+    // id → (month from, shift from, month $, shift $)
+    let mut sums: BTreeMap<&str, (i64, i64, f64, f64)> = keys
+        .iter()
+        .filter_map(|k| Some((k["id"].as_str()?, (k["since"].as_i64()?, k["nightSince"].as_i64().unwrap_or(i64::MAX), 0.0, 0.0))))
+        .collect();
     for row in usage["cardUsage"].as_array().into_iter().flatten() {
-        if row["at"].as_i64().unwrap_or(0) < since {
-            continue;
-        }
+        let at = row["at"].as_i64().unwrap_or(0);
         if let (Some(sum), Some(usd)) = (row["sessionId"].as_str().and_then(|id| sums.get_mut(id)), row["costUsd"].as_f64()) {
-            *sum += usd;
+            if at >= sum.0 {
+                sum.2 += usd;
+            }
+            if at >= sum.1 {
+                sum.3 += usd;
+            }
         }
     }
-    sums.into_iter().map(|(id, usd)| json!({"sessionId": id, "usd": usd})).collect()
+    sums.into_iter()
+        .map(|(id, (_, from, usd, night))| json!({"sessionId": id, "usd": usd, "nightUsd": night, "nightSince": if from == i64::MAX { 0 } else { from }}))
+        .collect()
 }
 
 impl Controller {
@@ -66,6 +75,9 @@ impl Controller {
         if let Ok(done) = self.store.apply("stopline.release", json!({})) {
             let ids: Vec<String> = done["start"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)).collect();
             self.start_held(&ids);
+            if done["changed"] == true {
+                (self.changed)();
+            }
         }
         let Ok(Value::Array(keys)) = self.store.apply("stopline.keys", json!({})) else { return };
         if keys.is_empty() || self.stops.counting.load(Ordering::Acquire) || !due(&self.stops.counted, COUNT_EVERY) {
@@ -90,10 +102,10 @@ mod tests {
 
     #[test]
     fn only_this_months_rows_of_agents_on_a_key_are_counted() {
-        let keys = [json!({"id": "a", "since": 100}), json!({"id": "b", "since": 100})];
+        let keys = [json!({"id": "a", "since": 100, "nightSince": 99}), json!({"id": "b", "since": 100})];
         let row = |id: Value, at: i64, usd: Value| json!({"sessionId": id, "at": at, "costUsd": usd});
         let usage = json!({"cardUsage": [row(json!("a"), 99, json!(5.0)), row(json!("a"), 100, json!(1.5)), row(json!("a"), 200, json!(0.5)),
             row(json!("a"), 200, Value::Null), row(Value::Null, 200, json!(9.0)), row(json!("other"), 200, json!(9.0))]});
-        assert_eq!(spent(&usage, &keys), vec![json!({"sessionId": "a", "usd": 2.0}), json!({"sessionId": "b", "usd": 0.0})]);
+        assert_eq!(spent(&usage, &keys), vec![json!({"sessionId": "a", "usd": 2.0, "nightUsd": 7.0, "nightSince": 99}), json!({"sessionId": "b", "usd": 0.0, "nightUsd": 0.0, "nightSince": 0})], "a shift that began last month counts from its start");
     }
 }

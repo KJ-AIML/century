@@ -121,6 +121,20 @@ function richSnapshot(base, mode) {
       stopLine: { percent: 5, usd: 20, held: mode === 'care-held' ? [{ sessionId: 's2', what: 'wake', since: now - 480000, why: { left: 4, resetAt: now + 95 * 60000 } }, { sessionId: 's4', what: 'start', since: now - 300000, why: { usd: 20.5, line: 20 } }] : [] },
       swaps: mode === 'care-hold' ? [{ id: 'sw1', fromId: 's4', toId: 's1', cards: [], held: true, createdAt: now - 5 * 3600000, returnedAt: null }] : [] };
   }
+  if (String(mode).startsWith('night')) {
+    // Three agents Century runs here, two of them in their own worktree; before, during and after a shift.
+    const H = 3600000, on = mode === 'night-on', after = mode === 'night-after';
+    const card = (taskId, sessionId, more = {}) => ({ workspaceId: 'ws1', taskId, sessionId, picked: 1, state: '', note: '', messageId: null, sentAt: 0, answerId: null, doneAt: 0, title: snap.tasks.find((t) => t.id === taskId).title, answer: null, ...more });
+    const cards = on ? [card('t2', 's2', { state: 'done', sentAt: now - 2 * H, doneAt: now - H, answer: 'Fixed and tested.' }), card('t3', 's2', { state: 'sent', sentAt: now - H }), card('t4', 's4', { state: 'held', note: 'line' })]
+      : after ? [card('t2', 's2', { state: 'done', sentAt: now - 9 * H, doneAt: now - 6 * H, answerId: 'nr1', answer: 'The caption row no longer overlaps. 14 tests pass on Windows 11.\nLeft: check it on a 4K screen.' }), card('t3', 's1', { state: 'sent', sentAt: now - 9 * H }), card('t4', 's4', { state: 'held', note: 'line' })]
+      : [card('t2', 's2'), card('t3', 's1')];
+    const routine = (id, sessionId, title, days, atMin, onlyNew, runs, more = {}) => ({ id, workspaceId: 'ws1', sessionId, taskId: null, title, body: 'Read last night’s commits and tell me what changed.', days, atMin, onlyNew, enabled: 1, offReason: '', fails: 0, lastDue: now, createdAt: now, runs, ...more });
+    return { ...snap, inputs: after ? snap.inputs.slice(0, 1) : [], requests: [],
+      sessions: snap.sessions.map((x) => ['s1', 's2', 's4'].includes(x.id) ? { ...x, mode: 'linked', runner: 'in_app', status: 'ready', locator: x.provider + ' · in Century · ws', ...(x.id === 's2' ? { worktree: '/w/molt', branch: 'century/molt' } : {}) } : x),
+      night: { cards, shifts: [{ workspaceId: 'ws1', keep: 30, usd: 3, startMin: 1380, endMin: 420, nightly: after ? 1 : 0, state: on ? 'running' : after ? 'planned' : 'off', startsAt: now + 14 * H, endsAt: now + 6 * H, lastFrom: on ? now - 2 * H : after ? now - 9 * H : 0, lastUntil: after ? now - H : 0, note: '' }],
+        routines: [routine('r1', 's2', 'สรุปงานเช้า', 127, 510, 1, [{ seq: 2, at: now - H, state: 'done', note: '' }]), routine('r2', 's1', 'เช็ก dependency', 2, 420, 0, [{ seq: 1, at: now - 30 * H, state: 'missed', note: '' }]),
+          routine('r3', 's4', 'Tidy the board', 32, 1020, 0, [{ seq: 3, at: now - 50 * H, state: 'failed', note: 'silent' }], { enabled: 0, offReason: 'fails', fails: 3 })] } };
+  }
   if (mode === 'memory') return { ...snap, memory: [{ id: 'mem1', workspaceId: 'ws1', taskId: 't1', messageId: 'mm1', sessionId: 's1', agent: 'Jackal', fact: 'การ์ดบอร์ดใช้คอมโพเนนต์เดียวกันทั้ง Local และ Space', ref: 'ui/board.js', replaces: '', state: 'open', createdAt: now - 1500000 }] };
   if (mode !== 'back') return snap;
   // The owner is back after a night (`rich: 'back'`): finished cards, one to check, an agent that stopped.
@@ -901,6 +915,7 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
         groups: [{ title: 'Usage', rows: [{ label: '5-hour limit', remainingPercent: left, resetAtMs: ${NOW} + min * 60000 }] }] })) } : {}),
       'desktop.memoryGet': () => ({ ...structuredClone(NOTES), offline: false, differs: false }), 'desktop.memoryChange': memoryChange, 'desktop.memoryOpen': () => ({ ok: true }),
       'desktop.swapPlan': () => ({ cards: [{ id: 't3', title: 'WebSocket hibernation', stage: 'in_progress', steps: 5, stepsDone: 3 }], spaceCards: [], waiting: 0, branch: 'century/molt' }),
+      'desktop.nightShift': () => true, 'desktop.nightCard': () => true, 'desktop.nightGo': () => true, 'desktop.routineSave': () => true, 'desktop.routineEnable': () => true, 'desktop.routineDelete': () => true, 'desktop.routineRun': () => true,
       'desktop.stopLineSet': () => true, 'desktop.stopLinePass': () => true,
       'desktop.swapStart': () => ({ id: 'sw1', cards: [], held: true, failed: [], notMoved: 0 }),
       'insights.read': () => (IX && INSIGHTS === 'project' ? IX.project : {}),

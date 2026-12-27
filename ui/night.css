@@ -1,0 +1,30 @@
+/* Night shift and routines (night.js). Lists and rows are the ones of Project memory (memory.css .mm). */
+#page .nt-top { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr); gap: 22px 20px; align-items: start; }
+#page .nt-h2 { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+#page .nt-h2 h2 { margin-bottom: 0; }
+#page .nt-row .mm-face:empty { background: none; }
+#page .nt-flag { font-size: 12px; font-weight: 500; color: var(--fg-muted); }
+#page .nt-flag[data-tone="ok"] { color: var(--ok-fg); }
+#page .nt-flag[data-tone="warn"], #page .nt-off { color: var(--warn-fg); }
+#page .mm-say .nt-off { color: var(--warn-fg); }
+#page .nt-said { white-space: pre-line; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+#page .nt .nt-asked { margin-bottom: 8px; }
+#page .nt-pick { width: auto; max-width: 150px; }
+#page .nt-rules { margin: 0; border-radius: var(--card-radius); background: var(--r8-card); box-shadow: var(--r8-ring); }
+#page .nt-rule { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 6px 16px; font-size: 13px; }
+#page .nt-rule + .nt-rule { border-top: 1px solid var(--border-subtle); }
+#page .nt-rule dt { min-width: 0; }
+#page .nt-rule dd { margin: 0; flex: none; font-weight: 600; }
+#page .nt :is(select, input[type="time"]) { height: 28px; min-height: 0; margin: 0; padding-block: 0; font-size: 12.5px; }
+#page .nt-rule :is(select, input[type="time"]) { width: auto; min-width: 92px; font-weight: 600; }
+#page .nt .ny-btn.is-on { background: var(--bg-inset); }
+
+.nt-dialog .nt-pair { display: grid; grid-template-columns: 1fr 130px; gap: 12px; }
+.nt-dialog .nt-pair :is(select, input) { height: 40px; min-height: 0; }
+.nt-dialog textarea { min-height: 92px; resize: vertical; }
+.nt-dialog .form-hint { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--fg-muted); }
+.nt-dialog .nt-days { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 0; border: 0; }
+.nt-dialog .nt-days legend { padding: 0; margin-bottom: 6px; font-size: 12.5px; font-weight: 500; }
+.nt-dialog :is(.nt-days label, .nt-new) { display: flex; flex-direction: row; align-items: center; gap: 7px; font-size: 13px; }
+
+@media (max-width: 1100px) { #page .nt-top { grid-template-columns: minmax(0, 1fr); } }

@@ -153,12 +153,14 @@ fn baseline_open_items(db: &Connection, ts: i64) -> Result<()> {
     Ok(())
 }
 
-fn waiting_items_from_db(db: &Connection) -> Result<Vec<WaitingItem>> {
+pub(super) fn waiting_items_from_db(db: &Connection) -> Result<Vec<WaitingItem>> {
+    // During a night shift its agents' questions wait for the morning without a notice.
+    use super::night::QUIET;
     let mut items = Vec::new();
 
     // 1. Open managed approvals (`requests`).
     {
-        let mut stmt = db.prepare(
+        let mut stmt = db.prepare(&format!(
             "SELECT r.id, s.name, t.title, r.created_at
              FROM requests r
              JOIN sessions s ON s.id = r.session_id
@@ -167,9 +169,9 @@ fn waiting_items_from_db(db: &Connection) -> Result<Vec<WaitingItem>> {
                AND t.workspace_id = w.id AND t.archived_at IS NULL
              WHERE r.status IN ('pending', 'sending')
                AND w.sample = 0
-               AND s.id NOT IN (SELECT session_id FROM deleted_sessions)
+               AND s.id NOT IN (SELECT session_id FROM deleted_sessions) AND s.id NOT IN ({QUIET})
              ORDER BY r.created_at ASC, r.id ASC",
-        )?;
+        ))?;
         let rows = stmt.query_map([], |r| {
             Ok(WaitingItem {
                 item_key: format!("approval:{}", r.get::<_, String>(0)?),
@@ -186,7 +188,7 @@ fn waiting_items_from_db(db: &Connection) -> Result<Vec<WaitingItem>> {
 
     // 2. Open owner input requests (`project_inputs` where target = 'you').
     {
-        let mut stmt = db.prepare(
+        let mut stmt = db.prepare(&format!(
             "SELECT i.id, s.name, t.title, i.created_at
              FROM project_inputs i
              JOIN sessions s ON s.id = i.session_id
@@ -195,9 +197,9 @@ fn waiting_items_from_db(db: &Connection) -> Result<Vec<WaitingItem>> {
              WHERE i.answer_id IS NULL
                AND i.target = 'you'
                AND w.sample = 0
-               AND s.id NOT IN (SELECT session_id FROM deleted_sessions)
+               AND s.id NOT IN (SELECT session_id FROM deleted_sessions) AND s.id NOT IN ({QUIET})
              ORDER BY i.created_at ASC, i.id ASC",
-        )?;
+        ))?;
         let rows = stmt.query_map([], |r| {
             Ok(WaitingItem {
                 item_key: format!("input:{}", r.get::<_, String>(0)?),
@@ -214,7 +216,7 @@ fn waiting_items_from_db(db: &Connection) -> Result<Vec<WaitingItem>> {
 
     // 3. Open agent prompts (`agent_prompts`, excluding `source='codex'` already in `requests`).
     {
-        let mut stmt = db.prepare(
+        let mut stmt = db.prepare(&format!(
             "SELECT p.id, s.name, t.title, p.source, p.created_at
              FROM agent_prompts p
              JOIN sessions s ON s.id = p.session_id
@@ -224,9 +226,9 @@ fn waiting_items_from_db(db: &Connection) -> Result<Vec<WaitingItem>> {
              WHERE p.status = 'pending'
                AND p.source <> 'codex'
                AND w.sample = 0
-               AND s.id NOT IN (SELECT session_id FROM deleted_sessions)
+               AND s.id NOT IN (SELECT session_id FROM deleted_sessions) AND s.id NOT IN ({QUIET})
              ORDER BY p.created_at ASC, p.id ASC",
-        )?;
+        ))?;
         let rows = stmt.query_map([], |r| {
             let source: String = r.get(3)?;
             let wait_kind = match source.as_str() {
@@ -249,7 +251,7 @@ fn waiting_items_from_db(db: &Connection) -> Result<Vec<WaitingItem>> {
 
     // 4. Agents stopped because their context is full or their plan ran out (`session_context.state`).
     {
-        let mut stmt = db.prepare(
+        let mut stmt = db.prepare(&format!(
             "SELECT sc.session_id, s.name, t.title, sc.state_at, sc.state
              FROM session_context sc
              JOIN sessions s ON s.id = sc.session_id
@@ -258,9 +260,9 @@ fn waiting_items_from_db(db: &Connection) -> Result<Vec<WaitingItem>> {
                AND t.workspace_id = w.id AND t.archived_at IS NULL
              WHERE sc.state IN ('full','limit')
                AND w.sample = 0
-               AND s.id NOT IN (SELECT session_id FROM deleted_sessions)
+               AND s.id NOT IN (SELECT session_id FROM deleted_sessions) AND s.id NOT IN ({QUIET})
              ORDER BY sc.state_at ASC, sc.session_id ASC",
-        )?;
+        ))?;
         let rows = stmt.query_map([], |r| {
             let sid: String = r.get(0)?;
             let state_at: i64 = r.get(3)?;

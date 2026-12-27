@@ -51,6 +51,7 @@ import { installFailures } from "./failures.js";
 import { installSwap } from "./swap.js";
 import { installFileHistory } from "./file-history.js";
 import { installMemory, memoryPage } from "./memory.js";
+import { installNight, nightPage } from "./night.js";
 import { autostartNotice } from "./agent-autostart.js";
 import { installProjectAdmin } from "./project-admin.js";
 import { editActions, conversationMenus } from "./context-actions.js";
@@ -117,6 +118,7 @@ try {
 const views = { projects, overview, inbox, board, sessions: sessionsPage, examples,
   quotas:insightsPage,costs:insightsPage,tokens:insightsPage,bycard:insightsPage,settings:settingsPage,
   memory: (s) => memoryPage(s),
+  night: (s) => nightPage(s),
   space: renderSpaceStage,
   terminal: s => terminalPage(s, terminalOverview()),
   desk: s => {
@@ -3452,9 +3454,12 @@ document.addEventListener("submit", (e) => {
             relPath,
             content: `# ${relPath}\n\n`,
             updatedBy: state.settings?.userName || "You",
+            baseVersion: 0, // only when there is no such file
           });
         } catch (err) {
-          state.resNewError = detailError(err);
+          const taken = rawError(err).includes("changed in the Space since you opened it");
+          if (taken) await loadSpaceDetail(spaceId, { keepChannel: true }).catch(() => {});
+          state.resNewError = taken ? tr(`${relPath} already exists.`, `มี ${relPath} อยู่แล้ว`) : detailError(err);
           paint();
           throw err;
         }
@@ -3925,6 +3930,7 @@ installMemory({ state, invoke, detailError, announce: (text, error) => announce(
     if (state.activeSpaceId && state.spaceDetail?.local?.workspaceId === id) document.querySelector('[data-act="space-memory"]')?.click();
     else { leaveSpaceContext(); switchWorkspace(id, "memory"); }
   } });
+installNight({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh(), confirm: confirmDialog, app: { openDialog: (d) => openDialog(d), closeModal: () => closeModal(), clearDrafts: (...keys) => clearDrafts(...keys) } });
 installContextCare({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh() });
 // Space management (space-admin.js): Tools & secrets, Space settings, Leave / Delete, agent profiles.
 const spaceAdmin = installSpaceAdmin({

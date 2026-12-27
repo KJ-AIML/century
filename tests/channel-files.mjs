@@ -165,6 +165,8 @@ if (!process.env.CHROME_PATH) {
       assert.match(await a.text("#modal .cf-foot"), files);
       assert.equal(await a.page.evaluate(`document.activeElement === document.querySelector("#modal .cf-list li:nth-child(3) input")`), true);
     }
+    // The dialog grows while it opens; measure it at rest.
+    await a.until(`document.querySelector("#modal").getAnimations().every((x) => x.playState === "finished")`, "the dialog is open");
     const box = await a.page.evaluate(`(() => { const m = document.querySelector("#modal").getBoundingClientRect(), f = document.querySelector("#modal .cf-foot").getBoundingClientRect(); return { bottom: m.bottom, foot: f.bottom, h: innerHeight, w: m.width }; })()`);
     assert.ok(box.bottom <= box.h && box.foot <= box.bottom, "the buttons stay on screen: " + JSON.stringify(box));
     assert.equal(Math.round(box.w), 640);

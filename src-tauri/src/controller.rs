@@ -6,6 +6,7 @@ mod colab;
 mod context_care;
 mod models;
 mod profiles;
+mod night;
 mod oncall_wake;
 mod prompt_watch;
 mod review;
@@ -97,6 +98,8 @@ pub struct Controller {
     stops: stop_line::Desk,
     /// Colab computers (controller/colab.rs).
     colab: colab::Desk,
+    /// The night shift and routines (controller/night.rs).
+    night: night::Desk,
 }
 
 impl Controller {
@@ -122,6 +125,7 @@ impl Controller {
             care: context_care::Desk::default(),
             stops: stop_line::Desk::default(),
             colab: colab::Desk::default(),
+            night: night::Desk::default(),
         })
     }
 
@@ -1389,6 +1393,7 @@ impl Controller {
         if !self.closing.swap(true, Ordering::AcqRel) {
             self.remember_at_quit();
         }
+        self.night_rest();
         self.board.request_stop();
         self.prompts.stop();
         self.phone.stop();

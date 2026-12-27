@@ -308,10 +308,21 @@ fire("input", { dataset: { seFile: "rules/AGENTS.md" }, value: "# Agents\n\nPost
 await click("se-file-save", "rules/AGENTS.md");
 assert.deepEqual(ops[0], ["desktop.spaceFileSave", { spaceId: "sp1", relPath: "rules/AGENTS.md", content: "# Agents\n\nPost in #onboarding.", updatedBy: "You", baseVersion: 1 }]);
 assert.equal(d.fileDrafts["rules/AGENTS.md"], undefined, "the draft is cleared once saved");
+// Someone else saves while a draft is open: replacing theirs is asked first, even with questions off.
+fire("input", { dataset: { seFile: "rules/AGENTS.md" }, value: "# Mine" });
+const shared = d.detail.files.find((f) => f.relPath === "rules/AGENTS.md"), was = shared.version;
+shared.version = (Number(was) || 1) + 4;
+ops.length = 0;
+await click("se-file-save", "rules/AGENTS.md");
+assert.deepEqual(ops, [], "nothing is saved before the owner agrees");
+await click("se-confirm-yes");
+assert.equal(ops[0][1].baseVersion, shared.version);
+assert.equal(d.fileBase["rules/AGENTS.md"], undefined);
+shared.version = was;
 ops.length = 0;
 d.newFileOpen = true; d.newFileFolder = "docs"; d.newFileName = "PLAN.md";
 await click("se-file-create");
-assert.deepEqual(ops[0], ["desktop.spaceFileSave", { spaceId: "sp1", relPath: "docs/PLAN.md", content: "# PLAN\n\n", updatedBy: "You" }]);
+assert.deepEqual(ops[0], ["desktop.spaceFileSave", { spaceId: "sp1", relPath: "docs/PLAN.md", content: "# PLAN\n\n", updatedBy: "You", baseVersion: 0 }]);
 assert.equal(d.previewFile, "docs/PLAN.md");
 ops.length = 0;
 await click("se-file-delete", "rules/AGENTS.md");
