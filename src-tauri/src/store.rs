@@ -45,6 +45,7 @@ mod sample;
 mod session_admin;
 mod space_channels;
 mod space_move;
+mod night;
 mod stop_line;
 mod swaps;
 mod space_local;
@@ -245,6 +246,7 @@ impl Store {
         tx.execute_batch(include_str!("store/card_cost.sql"))?;
         swaps::initialize(&tx)?;
         stop_line::initialize(&tx)?;
+        night::initialize(&tx)?;
         memory::initialize(&tx)?;
         turns::initialize(&tx)?;
         key_check::initialize(&tx)?;
@@ -330,6 +332,7 @@ impl Store {
             op if turns::is_op(op) => turns::op(&tx, op, p)?,
             op if context_care::is_op(op) => context_care::op(&tx, op, p)?,
             op if away::is_op(op) => away::op(&tx, op, p)?,
+            op if night::is_op(op) => night::op(&tx, op, p)?,
             op if stop_line::is_op(op) => stop_line::op(&tx, op, p)?,
             op if swaps::is_op(op) => swaps::op(&tx, op, p)?,
             op if memory::is_op(op) => memory::op(&tx, op, p)?,
@@ -692,6 +695,7 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
         "away": away::snapshot(db)?,
         "swaps": swaps::snapshot(db)?,
         "stopLine": stop_line::snapshot(db)?,
+        "night": night::snapshot(db)?,
         "memory": memory::snapshot(db)?,
         "phoneNotify": phone_notify::snapshot(db)?,
         // The name this device signs answers with, so the UI can say "This Mac" for it.

@@ -180,7 +180,14 @@ impl Controller {
             Ok(Value::Array(rows)) if !ids.is_empty() => rows,
             _ => return,
         };
-        let rows: Vec<Value> = rows.into_iter().filter(|r| ids.iter().any(|id| r["id"] == id.as_str())).collect();
+        self.start_rows(rows.into_iter().filter(|r| ids.iter().any(|id| r["id"] == id.as_str())).collect());
+    }
+
+    /// Starts these sessions one after another, in the background.
+    pub(super) fn start_rows(self: &Arc<Self>, rows: Vec<Value>) {
+        if rows.is_empty() {
+            return;
+        }
         let weak = Arc::downgrade(self);
         let _ = std::thread::Builder::new().name("century-stopline".into()).spawn(move || {
             for (i, row) in rows.iter().enumerate() {

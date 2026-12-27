@@ -76,7 +76,7 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
         }
         // The controller reads the transcripts only when a dollar line is set and an agent uses a key.
         "stopline.keys" => {
-            if setting(db, "usd", 0.0)? <= 0.0 {
+            if setting(db, "usd", 0.0)? <= 0.0 && !night::running(db)? {
                 return Ok(json!([]));
             }
             let since: i64 = db.query_row("SELECT unixepoch('now','localtime','start of month','utc')*1000", [], |r| r.get(0))?;
@@ -132,6 +132,7 @@ fn note(db: &Connection, p: &Value) -> Result<Value> {
 
 /// What this agent is over: `{left, resetAt}` of its plan or `{usd, line}` of its key; None when it may go on.
 fn over(db: &Connection, session: &str) -> Result<Option<Value>> {
+    let night = night::rule(db, session)?;
     let Some((provider, key)) = db
         .query_row(
             "SELECT s.provider, coalesce(p.auth_secret,'') FROM sessions s LEFT JOIN agent_profiles p ON p.session_id=s.id WHERE s.id=?1",
@@ -145,9 +146,14 @@ fn over(db: &Connection, session: &str) -> Result<Option<Value>> {
     if !key.is_empty() {
         let line = setting(db, "usd", 0.0)?;
         let usd: Option<f64> = db.query_row("SELECT usd FROM key_spend WHERE session_id=?1 AND month=?2", params![session, this_month(db)?], |r| r.get(0)).optional()?;
+        if let (Some(usd), Some((_, line, Some(base)))) = (usd, night) {
+            if line > 0.0 && usd - base >= line {
+                return Ok(Some(json!({"usd": usd - base, "line": line, "night": true})));
+            }
+        }
         return Ok(usd.filter(|usd| line > 0.0 && *usd >= line).map(|usd| json!({"usd": usd, "line": line})));
     }
-    let line = setting(db, "percent", PERCENT)?;
+    let line = setting(db, "percent", PERCENT)?.max(night.map_or(0.0, |n| n.0));
     let reading = db
         .query_row("SELECT left_pct, reset_at, read_at FROM plan_readings WHERE provider=?1", [&provider], |r| Ok((r.get::<_, f64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))
         .optional()?;
@@ -159,6 +165,11 @@ fn over(db: &Connection, session: &str) -> Result<Option<Value>> {
 
 fn passed(db: &Connection, session: &str) -> Result<bool> {
     Ok(db.query_row("SELECT 1 FROM stop_line_pass WHERE session_id=?1 AND until>?2", params![session, now()], |_| Ok(())).optional()?.is_some())
+}
+
+/// Whether new work must wait, without remembering a hold (the night shift keeps its own list).
+pub(super) fn blocks(db: &Connection, session: &str) -> Result<bool> {
+    Ok(!passed(db, session)? && over(db, session)?.is_some())
 }
 
 fn check(db: &Connection, session: &str, what: &str) -> Result<Value> {

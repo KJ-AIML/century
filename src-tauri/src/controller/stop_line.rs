@@ -19,7 +19,7 @@ pub(super) struct Desk {
     counting: AtomicBool,
 }
 
-fn due(at: &Mutex<Option<Instant>>, every: Duration) -> bool {
+pub(super) fn due(at: &Mutex<Option<Instant>>, every: Duration) -> bool {
     let mut at = at.lock().unwrap_or_else(|e| e.into_inner());
     if at.is_some_and(|t| t.elapsed() < every) {
         return false;

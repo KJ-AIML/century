@@ -40,7 +40,7 @@ pub(super) fn read_only(op: &str) -> bool {
 
 /// Sessions Century can start again by itself: its own terminal agents and managed Codex runs
 /// on this device (not another device's agents, samples or deleted sessions).
-const ELIGIBLE: &str = "s.id NOT IN (SELECT session_id FROM deleted_sessions)
+pub(super) const ELIGIBLE: &str = "s.id NOT IN (SELECT session_id FROM deleted_sessions)
     AND s.id NOT IN (SELECT id FROM team_proxies) AND s.id NOT IN (SELECT id FROM team_host_proxies)
     AND s.workspace_id NOT IN (SELECT id FROM workspaces WHERE sample=1 OR path IS NULL)
     AND (s.mode='managed' OR (s.mode='linked' AND (

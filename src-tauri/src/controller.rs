@@ -4,6 +4,7 @@ mod board_rev;
 mod context_care;
 mod models;
 mod profiles;
+mod night;
 mod oncall_wake;
 mod prompt_watch;
 mod review;
@@ -93,6 +94,8 @@ pub struct Controller {
     care: context_care::Desk,
     /// The stop line (controller/stop_line.rs).
     stops: stop_line::Desk,
+    /// The night shift and routines (controller/night.rs).
+    night: night::Desk,
 }
 
 impl Controller {
@@ -117,6 +120,7 @@ impl Controller {
             closing: AtomicBool::new(false),
             care: context_care::Desk::default(),
             stops: stop_line::Desk::default(),
+            night: night::Desk::default(),
         })
     }
 

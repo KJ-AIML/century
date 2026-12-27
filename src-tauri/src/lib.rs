@@ -109,7 +109,7 @@ async fn dispatch(
 
 /// Routes one UI request to the team, Space or board controller. The Tauri command and the
 /// headless E2E host (`headless::Headless`) share this, so tests exercise the real routing.
-fn route(team: &Arc<team::Team>, core: &Controller, op: &str, payload: Value) -> Result<Value, String> {
+fn route(team: &Arc<team::Team>, core: &Arc<Controller>, op: &str, payload: Value) -> Result<Value, String> {
     match op {
         "desktop.validateLocalPage" => return local_page::validate(&payload),
         "desktop.teamInvite" => return team.invite(&payload),
@@ -159,6 +159,12 @@ fn route(team: &Arc<team::Team>, core: &Controller, op: &str, payload: Value) ->
     // The stop line (store/stop_line.rs): the owner's window sets it and says go on.
     if op == "desktop.stopLineSet" || op == "desktop.stopLinePass" {
         return core.stop_line(op, &payload);
+    }
+    // The night shift and routines (controller/night.rs): only the owner's window plans work.
+    if op == "desktop.nightShift" || op == "desktop.nightCard" || op == "desktop.nightGo"
+        || op == "desktop.routineSave" || op == "desktop.routineEnable" || op == "desktop.routineDelete" || op == "desktop.routineRun"
+    {
+        return core.night_op(op, &payload);
     }
     // Project memory (memory.rs): only the owner's window saves or deletes a note.
     if op == "desktop.memoryGet" || op == "desktop.memoryChange" || op == "desktop.memoryOpen" {
