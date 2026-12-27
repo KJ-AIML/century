@@ -66,6 +66,9 @@ impl Controller {
         if let Ok(done) = self.store.apply("stopline.release", json!({})) {
             let ids: Vec<String> = done["start"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)).collect();
             self.start_held(&ids);
+            if done["changed"] == true {
+                (self.changed)();
+            }
         }
         let Ok(Value::Array(keys)) = self.store.apply("stopline.keys", json!({})) else { return };
         if keys.is_empty() || self.stops.counting.load(Ordering::Acquire) || !due(&self.stops.counted, COUNT_EVERY) {

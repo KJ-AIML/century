@@ -231,24 +231,33 @@ pub(crate) fn edit(file: &str, change: &Edit) -> Result<String, String> {
     Ok(joined(lines))
 }
 
-/// Notes only this device's changed copy has, put after the Space's own.
-fn merged(space: &str, mine: &str) -> String {
+const BOTH_CHANGED: &str = "MEMORY.md was changed here by hand and in the Space. Open share-resources, choose which copy to keep, then try again.";
+
+/// The Space's copy with the notes this device's file got by hand put after its own. A note Century wrote
+/// that the Space no longer has was deleted on another device, so it stays gone. Any other difference is
+/// for a person to settle: nothing written by hand is dropped silently.
+fn merged(space: &str, mine: &str) -> Result<String, String> {
     let mut out = unix_lines(space);
+    let mine = unix_lines(mine);
     let known: HashSet<String> = notes(&out).into_iter().map(|n| n.text.to_lowercase()).collect();
     let ids: HashSet<String> = notes(&out).into_iter().map(|n| n.id).collect();
-    for mut note in notes(mine) {
-        if known.contains(&note.text.to_lowercase()) || ids.contains(&note.id) {
+    let own = notes(&mine);
+    let has: HashSet<&str> = space.lines().map(str::trim_end).collect();
+    let covered = |i: usize| own.iter().any(|n| (n.lines.0..n.lines.1).contains(&i) && (n.by.is_empty() || !ids.contains(&n.id)));
+    if mine.lines().enumerate().any(|(i, l)| !l.trim().is_empty() && !l.starts_with(NO_OPEN) && !has.contains(l.trim_end()) && !covered(i)) {
+        return Err(BOTH_CHANGED.into());
+    }
+    for mut note in own {
+        if !note.by.is_empty() || known.contains(&note.text.to_lowercase()) || ids.contains(&note.id) {
             continue;
         }
-        if note.by.is_empty() {
-            note.by = "You".into();
-            note.at = crate::store::now_ms();
-        }
+        note.by = "You".into();
+        note.at = crate::store::now_ms();
         if let Ok(next) = edit(&out, &Edit::Add { note, replaces: String::new() }) {
             out = next;
         }
     }
-    out
+    Ok(out)
 }
 
 // ------------------------------------------------------------------ what a note points to
@@ -614,7 +623,9 @@ fn save_to_space(cx: &Ctx, space: &str, root: &Path, change: &Edit) -> Result<St
         let (text, version) = space_copy(cx, space)?;
         // Notes written into this device's file by hand go along instead of being overwritten.
         let base = match spaces::local_text(root, FILE)? {
-            Some((mine, _)) if !spaces::is_synced_copy(root, FILE, &text)? => merged(&text, &mine),
+            // Only this device changed it: everything written by hand goes along, deletions too.
+            Some((mine, _)) if spaces::space_unchanged(root, FILE, &text) => mine,
+            Some((mine, _)) if !spaces::is_synced_copy(root, FILE, &text)? => merged(&text, &mine)?,
             _ => text,
         };
         let next = edit(&base, change)?;

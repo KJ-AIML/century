@@ -4,6 +4,8 @@
 import { chatTh } from "./chat-th.js";
 
 const TEXT = {
+  "This key is also used for another provider. Give each its own key. Starting the agent anyway.": "คีย์นี้ใช้กับผู้ให้บริการอื่นด้วย ควรแยกคีย์คนละตัว ยังเปิดเอเจนต์ตามปกติ",
+  "MEMORY.md was changed here by hand and in the Space. Open share-resources, choose which copy to keep, then try again.": "MEMORY.md ถูกแก้ด้วยมือในเครื่องนี้ และถูกแก้ใน Space ด้วย เปิด share-resources เลือกว่าจะเก็บฉบับไหน แล้วลองใหม่",
   "Provider keys stay hidden.": "คีย์ API ของผู้ให้บริการจะแสดงค่าไม่ได้",
   "The provider refused the saved key. Starting the agent anyway.": "ผู้ให้บริการปฏิเสธคีย์ที่บันทึกไว้ ยังเปิดเอเจนต์ตามปกติ",
   "Could not reach the provider to check the key. Starting the agent anyway.": "ติดต่อผู้ให้บริการเพื่อตรวจคีย์ไม่ได้ ยังเปิดเอเจนต์ตามปกติ",

@@ -311,7 +311,7 @@ assert.equal(d.fileDrafts["rules/AGENTS.md"], undefined, "the draft is cleared o
 ops.length = 0;
 d.newFileOpen = true; d.newFileFolder = "docs"; d.newFileName = "PLAN.md";
 await click("se-file-create");
-assert.deepEqual(ops[0], ["desktop.spaceFileSave", { spaceId: "sp1", relPath: "docs/PLAN.md", content: "# PLAN\n\n", updatedBy: "You" }]);
+assert.deepEqual(ops[0], ["desktop.spaceFileSave", { spaceId: "sp1", relPath: "docs/PLAN.md", content: "# PLAN\n\n", updatedBy: "You", baseVersion: 0 }]);
 assert.equal(d.previewFile, "docs/PLAN.md");
 ops.length = 0;
 await click("se-file-delete", "rules/AGENTS.md");

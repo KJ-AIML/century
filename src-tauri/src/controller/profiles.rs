@@ -119,6 +119,7 @@ impl Controller {
                 "ok" => return Ok(profile),
                 "refused" => "The provider refused the saved key. Starting the agent anyway.",
                 "offline" => "Could not reach the provider to check the key. Starting the agent anyway.",
+                "conflict" => "This key is also used for another provider. Give each its own key. Starting the agent anyway.",
                 _ => "Could not verify the saved key. Starting the agent anyway.",
             };
             profile.warnings.push(warning.to_owned());

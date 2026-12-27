@@ -1093,24 +1093,31 @@ struct Route {
     project: String,
     agent: Option<String>,
     provider: Option<String>,
+    /// When the agent was deleted: usage after that is not its own.
+    until: Option<i64>,
 }
 
 fn project_routes(db: &Connection) -> rusqlite::Result<Vec<Route>> {
-    let mut stmt = db.prepare("SELECT w.path,w.id,s.id,s.provider FROM workspaces w
+    // An agent of another device does not run here, and one with its own worktree does not run in the
+    // project folder: neither makes the agent that does ambiguous.
+    let mut stmt = db.prepare("SELECT w.path,w.id,s.id,s.provider,d.deleted_at FROM workspaces w
         LEFT JOIN sessions s ON s.workspace_id=w.id
+            AND s.id NOT IN (SELECT id FROM team_proxies) AND s.id NOT IN (SELECT id FROM team_host_proxies)
+            AND s.id NOT IN (SELECT session_id FROM session_worktrees)
+        LEFT JOIN deleted_sessions d ON d.session_id=s.id
         WHERE w.path IS NOT NULL AND w.sample=0
-        UNION ALL SELECT x.path,s.workspace_id,s.id,s.provider FROM session_worktrees x
-        JOIN sessions s ON s.id=x.session_id")?;
+        UNION ALL SELECT x.path,s.workspace_id,s.id,s.provider,d.deleted_at FROM session_worktrees x
+        JOIN sessions s ON s.id=x.session_id LEFT JOIN deleted_sessions d ON d.session_id=s.id")?;
     let rows = stmt.query_map([], |r| Ok(Route {
         path: PathBuf::from(r.get::<_, String>(0)?),
-        project: r.get(1)?, agent: r.get(2)?, provider: r.get(3)?,
+        project: r.get(1)?, agent: r.get(2)?, provider: r.get(3)?, until: r.get(4)?,
     }))?;
     rows.collect()
 }
 
 // Use the deepest matching folder. A provider shared by multiple agents can
 // contribute to the project total but cannot identify an individual agent.
-fn route<'a>(routes: &'a [Route], cwd: &Path, provider: &str) -> Option<(&'a str, Option<&'a str>)> {
+fn route<'a>(routes: &'a [Route], cwd: &Path, provider: &str, at: i64) -> Option<(&'a str, Option<&'a str>)> {
     if !cwd.is_absolute() || cwd.components().any(|p| p == std::path::Component::ParentDir) {
         return None;
     }
@@ -1119,7 +1126,7 @@ fn route<'a>(routes: &'a [Route], cwd: &Path, provider: &str) -> Option<(&'a str
     if matches.clone().any(|r| r.path == root.path && r.project != root.project) {
         return None;
     }
-    let mut agents = matches.filter(|r| r.path == root.path && r.provider.as_deref() == Some(provider))
+    let mut agents = matches.filter(|r| r.path == root.path && r.provider.as_deref() == Some(provider) && r.until.is_none_or(|until| at <= until))
         .filter_map(|r| r.agent.as_deref());
     let first = agents.next();
     Some((&root.project, first.filter(|_| agents.next().is_none())))
@@ -1148,7 +1155,7 @@ pub(crate) fn scan_local_usage(store: &super::Store) -> Value {
     // Keep paths inside the backend and preserve the existing rolling 30-day charts.
     let routes = store.db.lock().ok().and_then(|db| project_routes(&db).ok()).unwrap_or_default();
     let card_usage: Vec<_> = rows.iter().filter_map(|r| {
-        let (project, agent) = route(&routes, r.cwd.as_deref()?, r.provider)?;
+        let (project, agent) = route(&routes, r.cwd.as_deref()?, r.provider, r.at)?;
         let mut row = r.to_json();
         row["workspaceId"] = json!(project);
         row["sessionId"] = json!(agent);
@@ -1328,12 +1335,34 @@ mod card_cost {
             project: "one".into(),
             agent: Some(id.into()),
             provider: Some("Claude".into()),
+            until: None,
         });
-        assert_eq!(route(&routes, root, "Claude"), Some(("one", None)));
-        assert_eq!(route(&routes, &root.join("../other"), "Claude"), None);
-        assert_eq!(route(&routes, &root.with_extension("other"), "Claude"), None);
+        assert_eq!(route(&routes, root, "Claude", 10), Some(("one", None)));
+        assert_eq!(route(&routes, &root.join("../other"), "Claude", 10), None);
+        assert_eq!(route(&routes, &root.with_extension("other"), "Claude", 10), None);
         routes[2].path = root.join("wt");
-        assert_eq!(route(&routes, &root.join("wt/src"), "Claude"), Some(("one", Some("b"))));
+        assert_eq!(route(&routes, &root.join("wt/src"), "Claude", 10), Some(("one", Some("b"))));
+        // A deleted agent: what came after its end belongs to the one still there.
+        routes[2].path = root.into();
+        (routes[1].until, routes[2].until) = (Some(9), Some(9));
+        assert_eq!(route(&routes, root, "Claude", 9), Some(("one", None)));
+        assert_eq!(route(&routes, root, "Claude", 10), Some(("one", Some("a"))));
+    }
+
+    #[test]
+    fn agents_elsewhere_do_not_hide_the_one_that_works_in_the_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = super::super::Store::open(&tmp.path().join("t.db")).unwrap();
+        let folder = tmp.path().canonicalize().unwrap();
+        let ws = store.apply("workspace.create", json!({"name": "W", "path": folder})).unwrap();
+        let mk = |name: &str| store.apply("session.create", json!({"workspaceId": ws["id"], "name": name, "provider": "Claude", "mode": "linked", "locator": "t"})).unwrap()["id"].as_str().unwrap().to_owned();
+        let (here, far, tree) = (mk("Here"), mk("Far"), mk("Tree"));
+        let db = store.db.lock().unwrap();
+        db.execute("INSERT INTO team_proxies(id,host_task,device,platform,last_seen) VALUES(?1,'r','PC','win32',1)", [&far]).unwrap();
+        db.execute("INSERT INTO session_worktrees(session_id,path,branch,created_at) VALUES(?1,?2,'b',1)", [&tree, &folder.join("wt").to_string_lossy().into_owned()]).unwrap();
+        let routes = project_routes(&db).unwrap();
+        assert_eq!(route(&routes, &folder, "Claude", 1).unwrap().1, Some(here.as_str()));
+        assert_eq!(route(&routes, &folder.join("wt"), "Claude", 1).unwrap().1, Some(tree.as_str()));
     }
 
     #[test]

@@ -71,7 +71,7 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             Ok(json!(true))
         }
         "stopline.forget" => {
-            db.execute("DELETE FROM stop_line_held WHERE session_id=?1 AND what='start'", [required(p, "sessionId", 160)?])?;
+            db.execute("DELETE FROM stop_line_held WHERE session_id=?1", [required(p, "sessionId", 160)?])?;
             Ok(json!(true))
         }
         // The controller reads the transcripts only when a dollar line is set and an agent uses a key.
@@ -165,13 +165,18 @@ fn check(db: &Connection, session: &str, what: &str) -> Result<Value> {
     if passed(db, session)? || over(db, session)?.is_none() {
         return Ok(json!(false));
     }
-    // A start that is held stays a start: going on then means starting it.
-    db.execute("INSERT OR IGNORE INTO stop_line_held(session_id,what,since) VALUES(?1,?2,?3)", params![session, what, now()])?;
+    // A start that is held stays a start: going on then means starting it. One held at its prompt
+    // when Century closed becomes a start at the next launch.
+    db.execute(
+        "INSERT INTO stop_line_held(session_id,what,since) VALUES(?1,?2,?3)
+         ON CONFLICT(session_id) DO UPDATE SET what='start',since=excluded.since WHERE excluded.what='start' AND what<>'start'",
+        params![session, what, now()],
+    )?;
     Ok(json!(true))
 }
 
 fn release(db: &Connection) -> Result<Value> {
-    let mut start = Vec::new();
+    let (mut start, mut gone) = (Vec::new(), 0);
     let held = query(db, "SELECT session_id AS id, what FROM stop_line_held", "", [])?;
     let waiting = if held.is_empty() { vec![] } else { agent_activity::pending(db)? };
     for row in held {
@@ -179,13 +184,13 @@ fn release(db: &Connection) -> Result<Value> {
         // Nothing left to wake it for: it read the posts itself, or they are old.
         let idle = row["what"] == "wake" && !waiting.iter().any(|w| w["sessionId"] == row["id"]);
         if idle || over(db, id)?.is_none() || passed(db, id)? {
-            db.execute("DELETE FROM stop_line_held WHERE session_id=?1", [id])?;
+            gone += db.execute("DELETE FROM stop_line_held WHERE session_id=?1", [id])?;
             if row["what"] == "start" {
                 start.push(id.to_owned());
             }
         }
     }
-    Ok(json!({"start": start}))
+    Ok(json!({"start": start, "changed": gone > 0}))
 }
 
 /// Snapshot key `stopLine`: the two lines and what is held now, each with why.
@@ -247,6 +252,18 @@ mod tests {
         assert!(!check(&molt, "wake"));
         assert_eq!(held(), json!([]));
         store.apply("stopline.release", json!({})).unwrap();
+
+        // Held at its prompt, then Century restarts: after the reset it is started, not forgotten.
+        store.apply("stopline.note", reading(4.0, hour)).unwrap();
+        assert!(check(&molt, "wake") && check(&molt, "start") && check(&molt, "wake"));
+        assert_eq!(held()[0]["what"], "start");
+        store.apply("stopline.note", reading(4.0, now() - 1)).unwrap();
+        assert_eq!(store.apply("stopline.release", json!({})).unwrap()["start"], json!([molt]));
+        // Ended by hand, nothing is held for it.
+        store.apply("stopline.note", reading(4.0, hour)).unwrap();
+        assert!(check(&molt, "wake"));
+        store.apply("stopline.forget", json!({"sessionId": molt})).unwrap();
+        assert_eq!(held(), json!([]));
 
         store.apply("stopline.note", reading(4.0, hour)).unwrap();
         store.apply("stopline.set", json!({"percent": 0})).unwrap();

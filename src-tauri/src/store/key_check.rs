@@ -10,6 +10,15 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
         CREATE TRIGGER IF NOT EXISTS provider_key_reset AFTER UPDATE ON local_space_secrets BEGIN
             DELETE FROM provider_key_checks WHERE space_id=new.space_id AND key_name=new.key_name;
         END;")?;
+    // A key given to an agent belongs to that provider from then on, checked or not.
+    for (name, when) in [("insert", "INSERT"), ("update", "UPDATE OF auth_secret")] {
+        db.execute_batch(&format!("CREATE TRIGGER IF NOT EXISTS provider_key_bound_{name} AFTER {when} ON agent_profiles WHEN new.auth_secret<>'' BEGIN
+            INSERT OR IGNORE INTO provider_key_checks SELECT k.space_id,k.key_name,s.provider,'unchecked',0
+            FROM sessions s JOIN local_space_secrets k ON k.key_name=new.auth_secret
+              AND k.space_id=(SELECT space_id FROM local_spaces WHERE workspace_id=s.workspace_id ORDER BY onboarded_at DESC,rowid DESC LIMIT 1)
+            WHERE s.id=new.session_id AND s.provider IN ('Claude','Codex','Grok','Agy');
+        END;"))?;
+    }
     Ok(())
 }
 
@@ -276,6 +285,20 @@ mod tests {
             store.check_saved_key("w", "MY_MODEL", Some(("Codex", "invented"))),
             "conflict"
         );
+    }
+
+    #[test]
+    fn a_key_given_to_an_agent_belongs_to_that_provider() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open(&tmp.path().join("test.sqlite3")).unwrap();
+        let ws = store.apply("workspace.create", json!({"name":"W","path":tmp.path()})).unwrap()["id"].clone();
+        store.team("space-bind-save", &json!({"spaceId":"w","slug":"w","name":"W","workspaceId":ws,"localWsPath":tmp.path()})).unwrap();
+        store.team("space-secret-set", &json!({"spaceId":"w","keyName":"TEAM_KEY","value":"invented"})).unwrap();
+        let agent = store.apply("session.create", json!({"workspaceId":ws,"name":"A","provider":"Codex","mode":"linked","locator":"t"})).unwrap()["id"].clone();
+        store.apply("agent.profile.set", json!({"sessionId":agent,"auth":{"mode":"apiKey","secret":"TEAM_KEY"}})).unwrap();
+        let check = store.team("space-secret-list", &json!({"spaceId":"w"})).unwrap()["keys"][0]["check"].clone();
+        assert_eq!((check["provider"].as_str(), check["outcome"].as_str()), (Some("Codex"), Some("unchecked")));
+        assert_eq!(store.check_saved_key("w", "TEAM_KEY", Some(("Claude", "invented"))), "conflict");
     }
 
     #[test]
