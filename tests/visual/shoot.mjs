@@ -194,6 +194,17 @@ const views = [
   { name: "local-insights", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#nav [data-view="quotas"]' }, { wait: 'body[data-screen="quotas"]' }] },
   { name: "projects", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#nav [data-view="projects"]' }, { wait: 'body[data-screen="projects"]' }] },
   { name: "needs-you-all", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: 'body[data-screen="inbox"]' }] },
+  // Back after a night away (rich: "back"): the summary on Home and Projects, the Ready to check tab.
+  ...["", "th"].flatMap((lang) => {
+    const v = { kind: "local", rich: "back", ...(lang ? { lang } : {}), view: { view: "desk", workspaceId: "ws1" } }, n = lang ? "-th" : "";
+    const check = [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: "#page .ny-seg" }, { click: '#page .ny-seg [data-id="check"]' }, { wait: '#page .ny-detail[data-request-kind="check"]' }];
+    return [
+      { ...v, name: "back-home" + n, steps: [{ click: '#nav [data-view="overview"]' }, { wait: "#page .aw" }] },
+      { ...v, name: "back-projects" + n, steps: [{ click: '#nav [data-view="projects"]' }, { wait: "#page .aw" }] },
+      { ...v, name: "back-check" + n, steps: check },
+      { ...v, name: "back-check-note" + n, steps: [...check, { click: '#page [data-act="check-back"]' }, { wait: "#ny-back" }] },
+    ];
+  }),
   { name: "examples", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#server-rail .is-help' }, { wait: 'body[data-screen="examples"]' }] },
   { name: "settings", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }] },
   ...["en","th"].flatMap(lang => ["entry","confirm","offline"].map(mode => ({

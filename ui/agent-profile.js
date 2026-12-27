@@ -5,7 +5,7 @@
 // Ops: agent.profile.get / set, agent.templates.list / save / delete, agent.mcp.check.
 // Every value goes through esc(); Thai through T(en, th). Secret values never reach this file:
 // the profile names the secrets, Rust resolves them at launch.
-import { esc, icon, avatar } from "./visuals.js";
+import { esc, icon } from "./visuals.js";
 import { askTemplateDelete, driftNotice } from "./agent-library.js";
 import * as sk from "./skeleton.js";
 import { agentFace } from "./faces.js";

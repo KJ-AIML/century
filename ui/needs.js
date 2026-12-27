@@ -12,6 +12,7 @@ import { isInApp, isNative } from "./views.js";
 import { requestCard, requestWords } from "./requests.js";
 import { contextDetail } from "./context-care.js";
 import { chatTh } from "./chat-th.js";
+import { checkDetail, checkEmpty, checkItems, checkListItem } from "./ready-check.js";
 import { agentFace } from "./faces.js";
 import { approveClass } from "./approve-tone.js";
 
@@ -86,21 +87,27 @@ export function needsScope(s) {
 }
 export const inScope = (scope, item) => !scope || (scope.workspaceId && item.project?.id === scope.workspaceId) || (item.task && scope.tasks.has(item.task.id));
 
-/** The queue for the Needs you view: tab "you" (your queue) or "others" (waiting on others). */
+const TABS = ["you", "check", "others"];
+const tabOf = (id) => (TABS.includes(id) ? id : "you");
+
+/** The queue for the Needs you view: tab "you" (your queue), "check" (ready to check) or "others" (waiting on others). */
 export function needsModel(s) {
   const sample = !isGlobal(s) && Boolean(s.data.workspaces.find((p) => p.id === s.workspaceId)?.sample);
   const scope = needsScope(s);
   const all = attentionItems(s.data, sample);
   const owner = all.owner.filter((item) => inScope(scope, item)), external = all.external.filter((item) => inScope(scope, item));
-  const tab = s.needsTab === "others" ? "others" : "you";
-  const items = tab === "others" ? external : owner;
+  const check = checkItems(s.data, sample).filter((item) => inScope(scope, item));
+  const tab = tabOf(s.needsTab);
+  const items = tab === "others" ? external : tab === "check" ? check : owner;
   const groups = needsGroups(items, s.workspaceId);
-  const ordered = groups.flatMap((g) => g.items);
+  // Cards to check are one list, oldest first, whatever their project.
+  const ordered = tab === "check" ? check : groups.flatMap((g) => g.items);
   const selected = ordered.find((item) => needsKey(item) === s.needsSel) || ordered[0] || null;
-  return { sample, scope, tab, owner, external, groups, ordered, selected };
+  return { sample, scope, tab, owner, external, check, groups, ordered, selected };
 }
 
 function listItem(item, on) {
+  if (item.kind === "check") return checkListItem(item, on);
   const m = needsMeta(item), { row, project, session, task } = item;
   const origin = [task?.title || "No recorded task", project.name].filter(Boolean);
   return `<button type="button" class="ny-item${on ? " is-on" : ""}" data-act="needs-select" data-id="${esc(row.id)}" data-kind="${esc(item.kind)}"` +
@@ -118,6 +125,7 @@ function groupHead(group) {
 
 /** Detail pane for one item, with the same actions as today's queue row and dialogs. */
 export function needsDetail(s, item) {
+  if (item.kind === "check") return checkDetail(s, item);
   const m = needsMeta(item), { row, project, session, task } = item;
   const path = session?.worktree || project.path || "";
   const meta = [m.label, ago(row.createdAt), row.runId ? "Run " + String(row.runId).slice(-8) : ""].filter(Boolean);
@@ -168,6 +176,7 @@ export function needsDetail(s, item) {
 }
 
 function emptyQueue(tab, scope = null, th = false) {
+  if (tab === "check") return checkEmpty();
   if (scope && tab !== "others") {
     return `<div class="ny-empty"><span class="ny-glyphbox" aria-hidden="true">${icon("check", 20)}</span>` +
       `<h2>${esc(th ? `ไม่มีอะไรรอคุณใน ${scope.name}` : `Nothing in ${scope.name} needs you.`)}</h2>` +
@@ -185,19 +194,20 @@ export function needsView(s) {
   const th = s.settings?.language === "th";
   const scope = model.scope;
   const topic = model.sample ? "Sample project"
+    : model.tab === "check" ? (th ? "ทุกโปรเจกต์ · รอนานสุดขึ้นก่อน" : "Every project · longest wait first")
     : scope ? (th ? `Space ${scope.name} · รอ ${model.owner.length} รายการ` : `${scope.name} · this Space only · ${model.owner.length} waiting`)
     : "Every place, grouped · " + (places === 1 ? "1 project" : places + " projects") + " waiting";
   const allBtn = scope ? `<button type="button" class="ny-all" data-act="needs-you" title="${esc(th ? "ดูทุกที่" : "Needs you, every place")}">${icon("stack", 13)}<span>${esc(th ? "ดูทุกที่" : "Show every place")}</span></button>` : "";
   const seg = `<div class="ny-seg" role="tablist" aria-label="Queue">` +
-    [["you", "Your queue", model.owner.length], ["others", "Waiting on others", model.external.length]].map(([id, label, n]) =>
+    [["you", "Your queue", model.owner.length], ["check", th ? "รอตรวจ" : "Ready to check", model.check.length], ["others", "Waiting on others", model.external.length]].map(([id, label, n]) =>
       `<button type="button" role="tab" data-act="needs-tab" data-id="${id}" aria-selected="${model.tab === id}" tabindex="${model.tab === id ? 0 : -1}">${esc(label)} <span class="n">${n}</span></button>`).join("") + "</div>";
   const head = `<header class="ny-head"><h1>${icon("inbox", 15)}<span>${esc(th ? "รอคุณอยู่" : "Needs you")}</span></h1><span class="ny-topic">${esc(topic)}</span><div class="ny-acts-h">${allBtn}${seg}</div></header>`;
   const scopeAttr = scope ? ` data-space="${esc(scope.id)}"` : "";
   if (!model.ordered.length) return `<div class="ny" data-tab="${model.tab}"${scopeAttr}>${head}<div class="ny-body is-empty">${emptyQueue(model.tab, scope, th)}</div></div>`;
   const key = model.selected ? needsKey(model.selected) : "";
-  const list = model.groups.map((g) => groupHead(g) + g.items.map((item) => listItem(item, needsKey(item) === key)).join("")).join("");
+  const list = model.tab === "check" ? model.ordered.map((item) => listItem(item, needsKey(item) === key)).join("") : model.groups.map((g) => groupHead(g) + g.items.map((item) => listItem(item, needsKey(item) === key)).join("")).join("");
   return `<div class="ny" data-tab="${model.tab}"${scopeAttr}>${head}<div class="ny-body">` +
-    `<nav class="ny-list" aria-label="${model.tab === "others" ? "Waiting on others" : "Your queue"}" data-scroll="needs-list">${list}</nav>` +
+    `<nav class="ny-list" aria-label="${model.tab === "others" ? "Waiting on others" : model.tab === "check" ? (th ? "รอตรวจ" : "Ready to check") : "Your queue"}" data-scroll="needs-list">${list}</nav>` +
     `<div class="ny-pane" data-scroll="needs-detail">${model.selected ? needsDetail(s, model.selected) : ""}</div></div></div>`;
 }
 
@@ -217,15 +227,17 @@ export function installNeeds({ state, paint }) {
     if (!t) return;
     const act = t.dataset.act;
     // Home's "Waiting on others" subrow: open the Needs you view on that tab (the app navigates).
-    if (act === "nav" && t.dataset.needsTab) { state.needsTab = t.dataset.needsTab === "others" ? "others" : "you"; state.needsSel = ""; }
+    if (act === "nav" && t.dataset.needsTab) { state.needsTab = tabOf(t.dataset.needsTab); state.needsSel = ""; state.checkBack = ""; }
     if (act === "needs-select") {
       e.stopPropagation();
       state.needsSel = t.dataset.kind + ":" + t.dataset.id;
+      state.checkBack = "";
       paint();
       focusItem(t.dataset.id, t.dataset.kind);
     } else if (act === "needs-tab") {
       e.stopPropagation();
-      state.needsTab = t.dataset.id === "others" ? "others" : "you";
+      state.needsTab = tabOf(t.dataset.id);
+      state.checkBack = "";
       state.needsSel = "";
       paint();
       document.querySelector(`#page .ny-seg [data-id="${state.needsTab}"]`)?.focus();

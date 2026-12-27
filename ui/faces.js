@@ -15,7 +15,7 @@ const HATS = [
   "M0 5h2v4H0zM10 5h2v4h-2z", // headphones
   "M3 1h1v3H3zM8 1h1v3H8zM2 0h2v2H2zM8 0h2v2H8z", // antennae
   "M2 2h2v2H2zM5 1h2v3H5zM8 2h2v2H8z", // crown
-  "M2 3h8v3H2z", // fringe
+  "M7 1h3v3H7zM6 3h1v1H6z", // side tuft
 ];
 const LOOKS = ["M4 7h1v2H4zM7 7h1v2H7z", "M3 7h2v2H3zM7 7h2v2H7z", "M3 7h2v1H3zM7 7h2v1H7z", "M4 8h1v1H4zM7 8h1v1H7z"];
 
@@ -23,7 +23,7 @@ const LOOKS = ["M4 7h1v2H4zM7 7h1v2H7z", "M3 7h2v2H3zM7 7h2v2H7z", "M3 7h2v1H3zM
 const plain = (name) => String(name || "").split(" · ")[0].normalize("NFC").trim();
 
 function hash(text) {
-  let h = 0x811c9dc5;
+  let h = 0x811c9f68;
   for (const ch of text) h = Math.imul(h ^ ch.codePointAt(0), 0x01000193) >>> 0;
   h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
   return (h ^ (h >>> 13)) >>> 0;

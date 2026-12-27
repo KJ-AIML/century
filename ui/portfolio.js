@@ -4,6 +4,7 @@ import { needsView } from "./needs.js";
 import { openRequests, requestWords } from "./requests.js";
 import { contextItems } from "./context-care.js";
 import { agentFace } from "./faces.js";
+import { awayCard } from "./away.js";
 
 const amount = (n, singular, plural = singular + "s") => n + " " + (n === 1 ? singular : plural);
 const orderedNames = new Intl.Collator(undefined, {numeric:true, sensitivity:"base"});
@@ -250,7 +251,7 @@ export function projects(s) {
   return '<div class="portfolio projects-home"><div class="page-head"><div><h1>Projects</h1><div class="page-detail">' +
     [amount(all.length,"project"),amount(total,"task"),amount(roster.length,"session"),...(roster.length ? [working+" working",linked+" linked"] : [])].join(" · ") +
     '</div></div><div class="actions">' + btn("Capture idea","capture-idea",{glyph:"card"}) +
-    btn("New project","new-project",{glyph:"plus",cls:"button primary"}) + '</div></div>' + kpiStrip + '<div class="portfolio-grid">' +
+    btn("New project","new-project",{glyph:"plus",cls:"button primary"}) + '</div></div>' + awayCard(s,owner) + kpiStrip + '<div class="portfolio-grid">' +
     workSpotlight(work,liveTerminals) + '<div class="portfolio-main">' +
     (all.length ? '<section class="portfolio-section project-directory" aria-label="Your projects"><div class="directory-toolbar">' +
       sectionTitle("Your projects",visible.length) + filters + '</div><div class="portfolio-project-list">' +

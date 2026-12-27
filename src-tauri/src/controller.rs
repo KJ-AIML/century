@@ -337,6 +337,8 @@ impl Controller {
             // W2 notifications: per-device read marks; reading never wakes the board worker.
             "unread.counts" => return self.store.apply(op, pick(&p, &["names", "taskIds"])),
             "unread.mark" => return self.store.apply(op, pick(&p, &["taskId", "seq"])),
+            // The owner touched this computer; a write a minute, so it does not wake the board worker.
+            "presence.touch" | "away.seen" => return self.store.apply(op, json!({})),
             "session.inbox" => return self.store.apply(op, pick(&p, &["sessionId", "after"])),
             "session.connection" => {
                 self.store.require_local_agent(field(&p,"sessionId")?)?;

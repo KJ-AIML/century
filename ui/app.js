@@ -77,6 +77,8 @@ import { activeRelay, boundSpaces, discoverSpaces, selectedRelay, roomRelay, rel
 import { heldSpace, localDetail, pendingSpaces, showMigration } from "./relay-migration.js";
 import { installChatImages } from "./chat-images.js";
 import { installRequests } from "./requests.js";
+import { installReadyCheck } from "./ready-check.js";
+import { installAway } from "./away.js";
 import { agentCards, installTurns } from "./turns.js";
 import { installOptionChips } from "./option-chips.js";
 import { installLocatedFiles } from "./located-files.js";
@@ -86,7 +88,7 @@ import { installSpaceGroups } from "./space-groups.js";
 import { installSwitcher } from "./project-switcher.js";
 import { installRightPanel, panelOf, activeSurface } from "./right-panel.js";
 import { installTerminalTab } from "./terminal-tab.js";
-import { installReviewDiff } from "./review-diff.js";
+import { installReviewDiff, openReview } from "./review-diff.js";
 
 const $ = (id) => document.getElementById(id);
 // Batch 1 S3 (set up below, painted by paint()).
@@ -149,6 +151,7 @@ const state = {
   inboxGlobal: false,
   needsTab: "you",
   needsSel: "",
+  checkBack: "",
   sessionTab: "overview",
   projectFilter: "all",
   boardFilter: "all",
@@ -3782,6 +3785,9 @@ document.addEventListener("submit", (e) => {
 // R8: Needs you selection / tabs, A / D keys, session tabs and the Home / Sessions "…" menus.
 installNeeds({ state, paint: () => paint() });
 // Agent requests: answer buttons on request cards (thread and Needs you).
+installReadyCheck({ state, invoke, refresh: () => refresh(), paint: () => paint(), announce,
+  openCard: (id) => openTask(id), openChanges: (sessionId) => { openReview(state, sessionId); paint(); } });
+installAway({ state, invoke, refresh: () => refresh(), paint: () => paint() });
 installRequests({ state, invoke, refresh: () => refresh(), announce, paint: () => paint() });
 installTurns({ state, invoke, refresh: () => refresh(), announce });
 installOptionChips({ state, invoke, refresh: () => refresh(), announce });

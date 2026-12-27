@@ -14,6 +14,7 @@ import { attentionItems, sessionAttention } from "./portfolio.js";
 import { workspace, tasks, alphabeticalSessions, taskGroups, sortNew, effectiveSessionSignal, isInApp, isNative } from "./views.js";
 import { needsMeta, sessionMode } from "./needs.js";
 import { agentFace } from "./faces.js";
+import { awayCard } from "./away.js";
 
 const named = (s, id) => s.data.sessions.find((x) => x.id === id);
 const plural = (n, one, many = one + "s") => n + " " + (n === 1 ? one : many);
@@ -39,7 +40,7 @@ export function homeStats(s) {
     needs: mine.length,
     approvals: count("approval"), terminals: count("terminal"), questions: count("input"), waiting: theirs.length,
     done: done.length, latestDone: done[0]?.title || "",
-    mine, theirs, attention,
+    owner, mine, theirs, attention,
   };
 }
 
@@ -303,7 +304,7 @@ export function home(s) {
     `<details class="hm-menu"><summary class="hm-icon" title="More" aria-label="More actions">${icon("dots", 14)}</summary><div class="hm-menu-pop" role="menu">${menu}</div></details>`;
   return `<div class="hm" data-place="${esc(w?.id || "")}">` +
     `<header class="hm-head"><h1>${icon("home", 15)}<span>Home</span></h1>${topic}<div class="hm-acts">${actions}</div></header>` +
-    `<div class="hm-body">${kpis(st)}` +
+    `<div class="hm-body">${w?.sample ? "" : awayCard(s, st.owner)}${kpis(st)}` +
     `<div class="hm-grid"><div class="hm-col">${needsBlock(s, st)}${agentsTable(s, roster, all, st.attention)}</div>` +
     `<div class="hm-col">${chatCard(s, cards, roster, all)}${tasksCard(s, cards, st)}</div></div>` +
     recent(s, all) + "</div></div>";
