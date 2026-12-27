@@ -7,6 +7,7 @@ mod profiles;
 mod oncall_wake;
 mod prompt_watch;
 mod review;
+mod stop_line;
 pub(crate) mod worktree;
 
 fn tuning(session: &Value) -> crate::native_console::Tuning {
@@ -90,6 +91,8 @@ pub struct Controller {
     closing: AtomicBool,
     /// Context care: what the watcher already saw (controller/context_care.rs).
     care: context_care::Desk,
+    /// The stop line (controller/stop_line.rs).
+    stops: stop_line::Desk,
 }
 
 impl Controller {
@@ -113,6 +116,7 @@ impl Controller {
             resume: Mutex::new(Value::Null),
             closing: AtomicBool::new(false),
             care: context_care::Desk::default(),
+            stops: stop_line::Desk::default(),
         })
     }
 
@@ -137,7 +141,11 @@ impl Controller {
                 return self.store.apply(op, pick(&p, &["q", "scope", "limit", "includeSample"]))
             }
             "insights.local" => return Ok(crate::store::local_usage::scan_local_usage(&self.store)),
-            "quotas.live" => return Ok(crate::store::live_quotas::fetch_live_quotas(&p)),
+            "quotas.live" => {
+                let live = crate::store::live_quotas::fetch_live_quotas(&p);
+                let _ = self.store.apply("stopline.note", json!({"accounts": live["accounts"]}));
+                return Ok(live);
+            }
             "quotas.pickDir" => {
                 let picked = rfd::FileDialog::new()
                     .set_title("Select local provider credentials folder")

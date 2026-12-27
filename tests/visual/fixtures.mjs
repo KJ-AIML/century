@@ -112,12 +112,13 @@ function richSnapshot(base, mode) {
   };
   snap.phoneNotify = { configured: false, app: null, enabled: false, disabledReason: null, lang: 'en' };
   if (mode === 'phone-off') return { ...snap, phoneNotify: { configured: true, app: 'discord', enabled: false, consecutiveFailures: 5, disabledReason: 'Notification target was not found (HTTP 404).', lang: 'en' } };
-  if (mode === 'care' || mode === 'care-hold') {
+  if (mode === 'care' || mode === 'care-hold' || mode === 'care-held') {
     // Molt (Claude) is almost out of quota, Jackal (Codex) is free, one agent is signed out, one hit its limit.
     const failed = 'Codex stopped: 401 Unauthorized. Not logged in, run codex login';
     return { ...snap, requests: [], inputs: [], participants: snap.participants.concat([{ taskId: 't3', sessionId: 's2' }]),
       sessions: snap.sessions.map((x) => x.id === 's5' ? { ...x, mode: 'managed', provider: 'Codex', status: 'failed', statusReason: failed, updatedAt: now - 600000 }
         : x.id === 's1' ? { ...x, status: 'ready', listening: true } : x),
+      stopLine: { percent: 5, usd: 20, held: mode === 'care-held' ? [{ sessionId: 's2', what: 'wake', since: now - 480000, why: { left: 4, resetAt: now + 95 * 60000 } }, { sessionId: 's4', what: 'start', since: now - 300000, why: { usd: 20.5, line: 20 } }] : [] },
       swaps: mode === 'care-hold' ? [{ id: 'sw1', fromId: 's4', toId: 's1', cards: [], held: true, createdAt: now - 5 * 3600000, returnedAt: null }] : [] };
   }
   if (mode === 'memory') return { ...snap, memory: [{ id: 'mem1', workspaceId: 'ws1', taskId: 't1', messageId: 'mm1', sessionId: 's1', agent: 'Jackal', fact: 'การ์ดบอร์ดใช้คอมโพเนนต์เดียวกันทั้ง Local และ Space', ref: 'ui/board.js', replaces: '', state: 'open', createdAt: now - 1500000 }] };
@@ -898,6 +899,7 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
         groups: [{ title: 'Usage', rows: [{ label: '5-hour limit', remainingPercent: left, resetAtMs: ${NOW} + min * 60000 }] }] })) } : {}),
       'desktop.memoryGet': () => ({ ...structuredClone(NOTES), offline: false, differs: false }), 'desktop.memoryChange': memoryChange, 'desktop.memoryOpen': () => ({ ok: true }),
       'desktop.swapPlan': () => ({ cards: [{ id: 't3', title: 'WebSocket hibernation', stage: 'in_progress', steps: 5, stepsDone: 3 }], spaceCards: [], waiting: 0, branch: 'century/molt' }),
+      'desktop.stopLineSet': () => true, 'desktop.stopLinePass': () => true,
       'desktop.swapStart': () => ({ id: 'sw1', cards: [], held: true, failed: [], notMoved: 0 }),
       'insights.read': () => (IX && INSIGHTS === 'project' ? IX.project : {}),
       'insights.exportFile': () => ({ saved: false }), 'quotas.pickDir': () => ({}),

@@ -166,7 +166,10 @@ fn archived_at_is_added_to_an_existing_board() {
         let store = Store::open(&path).unwrap();
         let ws = workspace(&store, dir.path(), "Old");
         let task = store.apply("task.create", json!({"workspaceId": ws["id"], "title": "Old card"})).unwrap();
-        store.db.lock().unwrap().execute_batch("ALTER TABLE tasks DROP COLUMN archived_at").unwrap();
+        // A board from before the column has none of what was later built on it (card_cost.sql) either.
+        store.db.lock().unwrap().execute_batch(
+            "DROP TRIGGER card_hold_join; DROP TRIGGER card_hold_move; DROP VIEW active_card_holders;
+             ALTER TABLE tasks DROP COLUMN archived_at").unwrap();
         task
     };
     let store = Store::open(&path).unwrap();

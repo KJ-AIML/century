@@ -229,6 +229,7 @@ const views = [
       { ...v, name: "care-dialog" + n, steps: [...needs, { click: '#page .ny-item[data-kind="swap"]' }, { wait: '#page [data-act="swap-open"]' }, { click: '#page .ny-detail [data-act="swap-open"]' }, { wait: ".swap-pick .sp-row" }] },
       { ...v, name: "care-session" + n, steps: session("s5") },
       { ...v, rich: "care-hold", name: "care-hold" + n, steps: session("s4") },
+      ...["s2", "s4"].map((id) => ({ ...v, rich: "care-held", name: `care-held-${id}` + n, steps: [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: `#page .ny-item[data-kind="held"][data-id="${id}"]` }, { click: `#page .ny-item[data-kind="held"][data-id="${id}"]` }, { wait: '#page [data-act="swap-on"]' }] })),
     ];
   }),
   // Project memory (rich: "memory"): the page, the line under a suggestion, the dialog, an empty project.

@@ -53,12 +53,14 @@ pub(super) fn read_only(op: &str) -> bool {
 }
 
 /// Per terminal agent with unhandled inbox rows of its current run: `seq` (the newest), `since`
-/// (the oldest one's time) and `count`. A row is handled when the agent's wait cursor went past
-/// it, it replied to it, or it posted on that card after it.
-fn pending(db: &Connection) -> Result<Vec<Value>> {
+/// (the oldest one's time), `count` and `byPerson` (1 when a person wrote one of them). A row is
+/// handled when the agent's wait cursor went past it, it replied to it, or it posted on that card
+/// after it.
+pub(super) fn pending(db: &Connection) -> Result<Vec<Value>> {
     query(
         db,
-        "SELECT d.session_id AS sessionId, MAX(m.seq) AS seq, MIN(m.created_at) AS since, count(*) AS count
+        "SELECT d.session_id AS sessionId, MAX(m.seq) AS seq, MIN(m.created_at) AS since, count(*) AS count,
+                MAX(m.session_id IS NULL) AS byPerson
          FROM board_deliveries d JOIN sessions s ON s.id=d.session_id AND s.run_id=d.run_id
          JOIN messages m ON m.id=d.message_id
          LEFT JOIN session_read_cursor c ON c.session_id=d.session_id",

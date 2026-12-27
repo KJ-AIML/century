@@ -66,7 +66,7 @@ export function needsEvents(data, th = false) {
     const title = item.kind === "approval" ? T("Approval requested", "มีคำขออนุญาต")
       : item.kind === "terminal" ? T("Terminal needs input", "เทอร์มินัลรอคำตอบ")
       : item.kind === "failed" || item.kind === "context" ? T("An agent stopped", "เอเจนต์หยุดทำงาน")
-      : item.kind === "swap" ? T("An agent is running out", "เอเจนต์ใกล้หมดโควตา") : item.kind === "back" ? T("An agent can work again", "เอเจนต์กลับมาทำงานได้แล้ว") : T("Question for you", "มีคำถามถึงคุณ");
+      : item.kind === "swap" ? T("An agent is running out", "เอเจนต์ใกล้หมดโควตา") : item.kind === "held" ? T("An agent is at your stop line", "เอเจนต์ถึงเส้นหยุดที่ตั้งไว้") : item.kind === "back" ? T("An agent can work again", "เอเจนต์กลับมาทำงานได้แล้ว") : T("Question for you", "มีคำถามถึงคุณ");
     out.set(`needs:${item.kind}:${item.row.id}`, {
       type: "needs", key: `needs:${item.kind}:${item.row.id}`, title,
       body: `${who} · ${clip(item.row.label || "", 160)}`,

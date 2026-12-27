@@ -156,6 +156,10 @@ fn route(team: &Arc<team::Team>, core: &Controller, op: &str, payload: Value) ->
         core.board_changed();
         return done;
     }
+    // The stop line (store/stop_line.rs): the owner's window sets it and says go on.
+    if op == "desktop.stopLineSet" || op == "desktop.stopLinePass" {
+        return core.stop_line(op, &payload);
+    }
     // Project memory (memory.rs): only the owner's window saves or deletes a note.
     if op == "desktop.memoryGet" || op == "desktop.memoryChange" || op == "desktop.memoryOpen" {
         let done = memory::dispatch(team, op, &payload);

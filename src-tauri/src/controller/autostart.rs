@@ -99,6 +99,8 @@ impl Controller {
         if let Err(error) = self.store.apply("agent.autostart.mark", json!({"sessionId": id, "running": running})) {
             eprintln!("Remember agent start: {error}");
         }
+        // Started or stopped by hand: nothing is kept off any more.
+        let _ = self.store.apply("stopline.forget", json!({"sessionId": id}));
         let mut started = self.started.lock().unwrap_or_else(|e| e.into_inner());
         if running {
             started.insert(id.to_owned());
@@ -126,7 +128,7 @@ impl Controller {
         self.resume.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    fn report(&self, edit: impl FnOnce(&mut Value)) {
+    pub(super) fn report(&self, edit: impl FnOnce(&mut Value)) {
         let mut report = self.resume.lock().unwrap_or_else(|e| e.into_inner());
         edit(&mut report);
         drop(report);
@@ -171,11 +173,39 @@ impl Controller {
         }
     }
 
+    /// Starts agents the stop line kept off, now that it no longer applies to them.
+    pub(super) fn start_held(self: &Arc<Self>, ids: &[String]) {
+        // Only what a launch would start: still meant to be running, not deleted, not swapped out.
+        let rows: Vec<Value> = match self.store.apply("agent.autostart.pending", json!({})) {
+            Ok(Value::Array(rows)) if !ids.is_empty() => rows,
+            _ => return,
+        };
+        let rows: Vec<Value> = rows.into_iter().filter(|r| ids.iter().any(|id| r["id"] == id.as_str())).collect();
+        let weak = Arc::downgrade(self);
+        let _ = std::thread::Builder::new().name("century-stopline".into()).spawn(move || {
+            for (i, row) in rows.iter().enumerate() {
+                if i > 0 && !pause(&weak, Timing::desktop().gap) {
+                    return;
+                }
+                let Some(core) = weak.upgrade() else { return };
+                if core.closing.load(Ordering::Acquire) {
+                    return;
+                }
+                core.resume_one(row, &Timing::desktop(), &weak);
+            }
+        });
+    }
+
     fn resume_one(&self, row: &Value, timing: &Timing, weak: &Weak<Controller>) {
         let (Ok(id), Ok(provider)) = (field(row, "id"), field(row, "provider")) else { return };
         let (id, provider) = (id.to_owned(), provider.to_owned());
         let name = name_of(row);
         let managed = row["mode"] == "managed";
+        // Past the stop line it stays off and the owner is asked; it still counts as running, so it
+        // starts after the reset (stop_line_tick) or at the next launch.
+        if self.store.apply("stopline.check", json!({"sessionId": id, "what": "start"})).is_ok_and(|held| held == true) {
+            return self.report(|_| {});
+        }
         self.resuming.lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone());
         let result = with_backoff(
             timing.tries,

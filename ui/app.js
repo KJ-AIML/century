@@ -1930,6 +1930,14 @@ async function act(button) {
     announce(enabled ? tr("Auto-install century-board skill enabled.", "เปิดติดตั้ง skill century-board อัตโนมัติแล้ว") : tr("Auto-install century-board skill set to manual.", "เปลี่ยนเป็นติดตั้ง skill century-board เองแล้ว"));
     return;
   }
+  if (action === "set-stop-percent" || action === "set-stop-usd") {
+    const value = Number(id), plan = action === "set-stop-percent";
+    await invoke("desktop.stopLineSet", plan ? { percent: value } : { usd: value });
+    await refresh();
+    announce(!value ? tr("Stop line turned off.", "ปิดเส้นหยุดแล้ว") : plan ? tr(`Century asks you first at ${value}% left.`, `เหลือ ${value}% เมื่อไร Century จะถามคุณก่อน`)
+      : tr(`Century asks you first at $${value} a month.`, `ใช้ถึง $${value} ต่อเดือนเมื่อไร Century จะถามคุณก่อน`));
+    return;
+  }
   if (action === "set-quota-threshold" && [10, 15, 20, 25, 30].includes(Number(id))) {
     const pct = Number(id);
     const next = saveSettings({ quotaAlertThreshold: pct });

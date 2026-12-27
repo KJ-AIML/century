@@ -91,7 +91,7 @@ export function sessionAttention(items) {
     const {session,row} = item;
     if (row.runId && row.runId !== session.runId) continue;
     if (item.request?.spec.kind === "cards") continue; // The agent goes on working.
-    if (["failed", "swap", "back"].includes(item.kind)) continue; // Its own status says it.
+    if (["failed", "swap", "held", "back"].includes(item.kind)) continue; // Its own status says it.
     if (!bySession.has(session.id)) bySession.set(session.id,item);
   }
   return bySession;

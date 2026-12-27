@@ -232,6 +232,13 @@ impl PromptDesk {
                 since: row["since"].as_i64().unwrap_or(now_ms),
                 listening: row["listening"] == true && !ended.iter().any(|e| e == session),
             };
+            // Past the stop line, another agent's post waits for the owner's word (store/stop_line.rs).
+            if row["byPerson"] != 1
+                && self.wake.lock().unwrap().due(&p, &screen, now_ms, now)
+                && self.store.apply("stopline.check", json!({"sessionId": session, "what": "wake"})).is_ok_and(|held| held == true)
+            {
+                continue;
+            }
             if !self.wake.lock().unwrap().decide(&p, &screen, now_ms, now) {
                 continue;
             }

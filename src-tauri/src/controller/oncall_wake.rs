@@ -54,8 +54,8 @@ pub(super) struct Wake {
 }
 
 impl Wake {
-    /// Whether to nudge this agent now. A yes is recorded (the rate limit).
-    pub(super) fn decide(&mut self, p: &Pending, screen: &Screen, now_ms: i64, now: Instant) -> bool {
+    /// Whether this agent should be nudged now.
+    pub(super) fn due(&self, p: &Pending, screen: &Screen, now_ms: i64, now: Instant) -> bool {
         if p.listening || screen.attention || now_ms - p.since < AGE_MS {
             return false;
         }
@@ -67,8 +67,16 @@ impl Wake {
                 return false;
             }
         }
-        self.last.insert(p.session.clone(), (now, p.seq));
         true
+    }
+
+    /// `due`, and a yes is recorded (the rate limit).
+    pub(super) fn decide(&mut self, p: &Pending, screen: &Screen, now_ms: i64, now: Instant) -> bool {
+        let due = self.due(p, screen, now_ms, now);
+        if due {
+            self.last.insert(p.session.clone(), (now, p.seq));
+        }
+        due
     }
 }
 

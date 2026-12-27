@@ -58,6 +58,7 @@ impl Controller {
                 break;
             }
             core.care_tick(&timing);
+            core.stop_line_tick();
         });
         if let Err(error) = spawned {
             eprintln!("Start context care: {error}");

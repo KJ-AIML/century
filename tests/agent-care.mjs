@@ -108,6 +108,21 @@ assert.equal(limitOf(session("molt"), now + 3 * H), null, "a reading from before
   setChatLang({});
 }
 {
+  // Past the stop line: asked once, instead of "almost out", and not at all after "Wait".
+  const why = { left: 4, resetAt: now + 2 * H };
+  const d = data({ stopLine: { percent: 5, usd: 0, held: [{ sessionId: "molt", what: "wake", since: now, why }, { sessionId: "loki", what: "start", since: now, why: { usd: 20.5, line: 20 } }] } });
+  assert.deepEqual(swapItems(d, ...maps(d)).map((x) => [x.kind, x.row.id]), [["held", "molt"], ["held", "loki"]]);
+  assert.equal(sessionAttention(attentionItems(d).owner).size, 0);
+  const s = { data: d, view: "inbox", inboxGlobal: true, workspaceId: "a", needsTab: "you", needsSel: "held:molt", settings: { language: "en" } };
+  assert.match(needsView(s), /Molt was not woken: it is at your stop line/);
+  assert.match(needsView(s), /Claude has 4% left[\s\S]*data-act="swap-on" data-id="molt"[\s\S]*Continue anyway[\s\S]*Wait until/);
+  s.needsSel = "held:loki";
+  assert.match(needsView(s), /used \$20\.50 this month\. Your line is \$20[\s\S]*Start it anyway[\s\S]*Wait until next month/);
+  setChatLang({ settings: { language: "th" } });
+  assert.match(needsView(s), /ยังไม่เปิด Loki เพราะถึงเส้นหยุดที่ตั้งไว้/);
+  setChatLang({});
+}
+{
   // Said by the CLI itself: no quota reading is needed.
   noteQuotas(null);
   const d = data({ sessions: [session("molt", "Claude", { context: { state: "limit", reason: "resets 2pm " + evil, stateAt: now } }), session("jackal", "Codex")] });

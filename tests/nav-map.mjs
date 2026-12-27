@@ -193,6 +193,7 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "memory-remove", expect: () => ({ exists: "#confirm[open]", stays: true }) },
   { when: (d) => ["memory-yes", "memory-no", "memory-keep", "memory-open", "memory-reload"].includes(d.act), expect: () => ({ staysPlace: true }) },
   { when: (d) => d.act === "memory-page" || d.act === "space-memory", expect: () => ({ crumb: "Project memory", heading: "Project memory" }) },
+  { when: (d) => ["swap-on", "set-stop-percent", "set-stop-usd"].includes(d.act), expect: () => ({ staysPlace: true }) },
   { when: (d) => d.act === "swap-open", expect: () => modal('[data-dialog="swap"]') },
   { when: (d) => d.act === "ap-open", expect: () => modal('[data-dialog="ap-profile"]') },
   { when: (d) => ["ap-template-apply", "ap-template-save", "ap-template-delete", "ap-mcp-remove", "ap-mcp-check", "ap-mcp-add-cancel"].includes(d.act), expect: () => modal('[data-dialog="ap-profile"]') },

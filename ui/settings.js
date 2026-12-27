@@ -267,6 +267,10 @@ export function settingsPage(state) {
         sw(cfg.autoInstallSkill, t("Install the century-board skill automatically", "ติดตั้ง century-board skill อัตโนมัติ"), "set-auto-skill", cfg.autoInstallSkill ? "false" : "true")) +
       row(t("Low-quota warning", "เตือนเมื่อโควตาใกล้หมด"), t("Warn when any window has this much left or less", "เตือนเมื่อหน้าต่างใดเหลือเท่านี้หรือน้อยกว่า"),
         seg("set-quota-threshold", cfg.quotaAlertThreshold, [10, 15, 20, 25, 30].map((n) => [n, n + "%"]), t("Low-quota warning", "เตือนเมื่อโควตาใกล้หมด"))) +
+      row(t("Stop line", "เส้นหยุด"), t("At this much left, Century stops waking and starting agents by itself and asks you. Work already running goes on, and what you write always gets through.", "เหลือเท่านี้เมื่อไร Century จะหยุดปลุกและเปิดเอเจนต์เอง แล้วถามคุณก่อน งานที่ทำอยู่ยังทำต่อ และข้อความที่คุณพิมพ์ไปถึงเสมอ"),
+        seg("set-stop-percent", state.data?.stopLine?.percent ?? 5, [[0, t("Off", "ปิด")], [5, "5%"], [10, "10%"], [20, "20%"]], t("Stop line", "เส้นหยุด"))) +
+      row(t("Stop line for API keys", "เส้นหยุดของ API key"), t("For each agent on an API key, per month. Counted from the CLI's own records on this computer, so your provider's bill can differ.", "คิดต่อเอเจนต์ที่ใช้ API key ต่อเดือน นับจากบันทึกของ CLI ในเครื่องนี้ ยอดจริงของผู้ให้บริการอาจต่างไป"),
+        seg("set-stop-usd", state.data?.stopLine?.usd ?? 0, [[0, t("Off", "ปิด")], ...[10, 20, 50, 100].map((n) => [n, "$" + n])], t("Stop line for API keys", "เส้นหยุดของ API key"))) +
       row(t("Credential folders", "โฟลเดอร์ล็อกอินของ CLI"), dirs.length
         ? `${t("Extra OAuth folders read for live quotas", "โฟลเดอร์ OAuth เพิ่มเติมที่ใช้อ่านโควตา")}<span class="set-dirs">${dirs.map((d) => `<code>${esc(d)}</code>`).join("")}</span>`
         : t("Extra OAuth folders read for live quotas", "โฟลเดอร์ OAuth เพิ่มเติมที่ใช้อ่านโควตา"),
