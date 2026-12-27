@@ -17,6 +17,7 @@ import { NOTIFY_TYPES, TIME, readNotifyPrefs, saveNotifyPrefs, inQuietHours } fr
 import { attentionItems } from "./portfolio.js";
 import { needsCount } from "./shell.js";
 import { taskMuted, mutedMap } from "./unread.js";
+import { createNamedMarks } from "./named-marks.js";
 import { createGate, LEGACY_SPACES_MS, WATCH_LIMIT } from "./sync-watch.js";
 import { mergeSpaceSummary } from "./space-admin.js";
 
@@ -213,6 +214,7 @@ export function installNotify(app) {
   const spaceSeen = new Map();
   const seen = new Set();
   let queue = [], flushTimer = null, firstQueued = 0;
+  const named = createNamedMarks({ state, invoke: app.invoke, names: () => myNames(state.settings), focused, sheetOpen, paint: () => app.paint() });
   state.unread = state.unread || {};
 
   async function flush() {
@@ -294,6 +296,7 @@ export function installNotify(app) {
     let repaint = false;
     try { repaint = await loadUnread(); } catch {}
     if (await markVisible()) repaint = true;
+    if (await named.load()) repaint = true;
     if (repaint) { app.paint(); app.paintThread?.(); }
   }
 
@@ -428,5 +431,5 @@ export function installNotify(app) {
   setInterval(() => { pollSpaces(); }, app.syncWatch ? 15_000 : 90_000);
   window.__TAURI__?.event?.listen?.("century-notification-open", (e) => openTarget(e?.payload || {}))?.catch?.(() => {});
 
-  return { afterRefresh, openTarget, syncBadge };
+  return { afterRefresh, openTarget, syncBadge, sight: named.sight };
 }

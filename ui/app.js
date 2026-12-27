@@ -726,12 +726,14 @@ function paintThread(focus = true) {
   if ($("workflow-outline")) patch($("workflow-outline"), workflowOutline(state, t));
   chatFollow.after();
   if (focus) focusThreadPost(t.id);
+  notifier?.sight?.();
 }
 function focusThreadPost(id) {
   if (!pendingThreadPost || state.threadFor !== id || !$("sheet").open) return;
   const post = $("thread")?.querySelector('[data-message="' + CSS.escape(pendingThreadPost) + '"]');
   pendingThreadPost = "";
   if (post) {
+    post.closest("details:not([open])")?.setAttribute("open", "");
     post.scrollIntoView({block:"center"});
     post.focus({preventScroll:true});
   }

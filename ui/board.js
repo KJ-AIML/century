@@ -15,6 +15,7 @@ import * as sk from "./skeleton.js";
 import { channelTopic } from "./chat-th.js";
 import { cardsStrip, cardsWords } from "./suggested-cards.js";
 import { openRequests } from "./requests.js";
+import { namedChip } from "./named-marks.js";
 import { askButton, cardAssignee, cardIssueChips, cardNotes, mineCards, cardProgressLine, cardResultLine, assigneeSelect } from "./agent-work.js";
 import { STAGE_LABELS, adjacentStage, beforeAt, boardOrder, createMoves, dropStage, hasOrder, landingIndex, passedThreshold, pointerIndex, reorderStep, restoreBefore, stageForKey, stageLabel, withPlacement } from "./board-dnd.js";
 
@@ -213,7 +214,7 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
       `${c.goal ? `<p class="board-goal">${esc(c.goal)}</p>` : ""}` +
       `${ask.length ? '<div class="board-requests">' + ask.map(requestPreview).join("") + "</div>" : ""}` +
       `${exchangePreview(exchanges.get(c.id), names) || update}</div>` +
-      `<div class="bd-foot">${memberStrip(members, c.id, attention)}<span class="bd-foot-r">${count ? `<span class="bd-count" title="${count} post${count === 1 ? "" : "s"}">${icon("chat", 12)}${count}</span>` : ""}</span></div></article>`;
+      `<div class="bd-foot">${memberStrip(members, c.id, attention)}<span class="bd-foot-r">${namedChip(s, c.id)}${count ? `<span class="bd-count" title="${count} post${count === 1 ? "" : "s"}">${icon("chat", 12)}${count}</span>` : ""}</span></div></article>`;
   }
   function row(c) {
     const members = groups.get(c.id) || [];
@@ -224,7 +225,7 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
     return `<article class="work-card list-card bd-lrow${needs ? " needs-owner" : ""}${mark ? " " + mark : ""}" ${cardAttrs(model, c, c.title + ", " + label(c.stage))}>` +
       `<button type="button" class="board-list-row" data-act="task" data-id="${esc(c.id)}"><span class="bd-lglyph${needs ? " is-needs" : ""}">${icon(needs ? "shield" : "chat", 14)}</span><span class="bd-lt">${esc(c.title)}</span>${c.goal ? `<span class="bd-lm">${esc(c.goal)}</span>` : ""}</button>` +
       `${first ? `<button type="button" class="bd-lneeds${needs ? "" : " delegated"}" data-act="${first.request?.spec.kind === "cards" ? `task" data-at="${esc(first.row.questionId || "")}` : first.kind === "approval" ? "request" : first.kind === "terminal" ? "open-session-terminal" : "input"}" data-id="${esc(first.request?.spec.kind === "cards" ? first.task.id : first.row.id)}">${esc(requestLabel(first))}</button>` : ""}` +
-      `${members.length ? memberStrip(members, c.id, attention) : ""}<span class="bd-tag">${esc(label(c.stage))}</span>` +
+      `${namedChip(s, c.id)}${members.length ? memberStrip(members, c.id, attention) : ""}<span class="bd-tag">${esc(label(c.stage))}</span>` +
       `${askButton(c.id)}<button type="button" class="board-card-brief bd-icon" data-act="copy-task-brief" data-id="${esc(c.id)}" title="${esc("Copy agent brief & board commands for " + c.title)}" aria-label="Copy brief">${icon("copy", 13)}</button>${moreButton(c)}</article>`;
   }
   function moreButton(c) {

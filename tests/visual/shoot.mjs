@@ -322,6 +322,7 @@ const views = [
   ...homeViews(),
   // W2 notifications: Settings > Notifications, unread + mention marks, the New messages divider.
   ...notifyViews(),
+  ...namedViews(),
   // Chat attachments (ui/chat-images.js): composer tray, image grids (1 / 3 / 6), file cards,
   // broken image, lightbox, errors; Black and Light, EN and TH.
   ...(() => {
@@ -703,6 +704,18 @@ function terminalViews() {
   ];
 }
 
+/** The @ mark on a Local card, its sidebar row and its project; it goes once the post was on screen. */
+function namedViews() {
+  const board = [{ click: '#nav [data-view="board"]' }, { wait: '#page .bd-card .named-chip' }];
+  return ["", "-th"].flatMap((th) => {
+    const v = (name, steps) => ({ name: "named-" + name + th, kind: "local", rich: true, view: { view: "desk", workspaceId: "ws1" }, notify: "named", steps, widths: [1360, 840], tags: ["mac-dark", "win-light"], ...(th ? { lang: "th" } : {}) });
+    return [
+      v("board", board),
+      v("list", [...board, { click: '#page [data-act="board-layout"][data-layout="list"]' }, { wait: '#page .bd-lrow .named-chip' }]),
+      v("seen", [...board, { click: '#page .bd-card .named-chip[data-id="t2"]' }, { wait: '#thread [data-message="n3"]' }, { wait: 'html:not(:has(.rail-task[data-id="t2"] .is-named))' }]),
+    ];
+  });
+}
 function notifyViews() {
   const desk = { view: "desk", workspaceId: "ws1" };
   const settings = [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"] #page .set' }, { click: '.set-nav-item[data-id="notifications"]' }, { wait: "#settings-notifications" }];

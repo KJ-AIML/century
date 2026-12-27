@@ -636,8 +636,16 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
     // W2 notifications: #general (t1) has 3 unread posts, one mentioning you, until it is marked read.
     const NOTIFY = ${JSON.stringify(notify)};
     if (NOTIFY) Document.prototype.hasFocus = () => true;
+    // notify: 'named' = posts that name you on two Local cards (ui/named-marks.js).
+    const NAMED = NOTIFY === 'named' ? { t2: { workspaceId: 'ws1', mentions: 2, ids: ['n2', 'n3'] }, t3: { workspaceId: 'ws1', mentions: 1, ids: ['z1'] } } : {};
     let unreadT1 = NOTIFY ? { unread: 3, mentions: 1, readSeq: 3, lastSeq: 6, firstUnreadSeq: 4 } : null;
     const handlers = {
+      'unread.named': () => ({ tasks: NAMED }),
+      'unread.namedSeen': (p) => {
+        const row = NAMED[p.taskId], ids = row ? row.ids.filter((id) => !p.messageIds.includes(id)) : [];
+        if (ids.length) NAMED[p.taskId] = { ...row, ids, mentions: ids.length }; else delete NAMED[p.taskId];
+        return { seen: p.messageIds.length };
+      },
       'unread.counts': () => ({ tasks: unreadT1 ? { t1: unreadT1 } : {} }),
       'unread.mark': (p) => { if (unreadT1) unreadT1 = { ...unreadT1, unread: 0, mentions: 0, readSeq: 6, firstUnreadSeq: null }; return { taskId: p.taskId, readSeq: 6 }; },
       'desktop.notify': () => ({ id: 1, shown: true }), 'desktop.badge': (p) => ({ count: p.count }),

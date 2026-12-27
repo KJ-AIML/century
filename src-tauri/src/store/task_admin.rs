@@ -94,10 +94,12 @@ pub(super) fn delete(db: &Connection, p: &Value) -> Result<Value> {
         "DELETE FROM task_participants WHERE task_id=?1".to_owned(),
         "DELETE FROM ideas WHERE assigned_task_id=?1".to_owned(),
         "DELETE FROM read_marks WHERE task_id=?1".to_owned(),
+        "DELETE FROM named_posts WHERE task_id=?1".to_owned(),
         "UPDATE sessions SET task_id=NULL WHERE task_id=?1".to_owned(),
         "DELETE FROM tasks WHERE id=?1".to_owned(),
     ] {
         db.execute(&sql, [id])?;
     }
+    super::named_posts::rewind(db)?;
     Ok(json!({"id": id, "deleted": true}))
 }

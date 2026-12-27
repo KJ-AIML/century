@@ -114,6 +114,7 @@ pub(super) fn remove(db: &Connection, p: &Value) -> Result<Value> {
         format!("DELETE FROM task_participants WHERE task_id IN {T} OR session_id IN {S}"),
         format!("DELETE FROM ideas WHERE assigned_task_id IN {T}"),
         format!("DELETE FROM read_marks WHERE task_id IN {T}"),
+        format!("DELETE FROM named_posts WHERE task_id IN {T}"),
         format!("DELETE FROM deleted_sessions WHERE session_id IN {S}"),
         format!("DELETE FROM session_worktrees WHERE session_id IN {S}"),
         format!("DELETE FROM session_settings WHERE session_id IN {S}"),
@@ -127,6 +128,7 @@ pub(super) fn remove(db: &Connection, p: &Value) -> Result<Value> {
     ] {
         db.execute(&sql, [&id])?;
     }
+    super::named_posts::rewind(db)?;
     Ok(json!({
         "removed": true,
         "workspaceId": id,

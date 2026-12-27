@@ -29,6 +29,7 @@ mod usage_import;
 mod project_admin;
 mod projects;
 mod reader;
+mod named_posts;
 mod read_marks;
 mod presence;
 mod room;
@@ -223,6 +224,7 @@ impl Store {
         agent_activity::initialize(&tx)?;
         checkpoints::initialize(&tx)?;
         read_marks::initialize(&tx)?;
+        named_posts::initialize(&tx)?;
         search::initialize(&tx)?;
         space_channels::initialize(&tx)?;
         attachments::initialize(&tx)?;
@@ -314,6 +316,8 @@ impl Store {
             op if context_care::is_op(op) => context_care::op(&tx, op, p)?,
             "unread.counts" => read_marks::counts(&tx, p)?,
             "unread.mark" => read_marks::mark(&tx, p)?,
+            "unread.named" => named_posts::named(&tx, p)?,
+            "unread.namedSeen" => named_posts::seen(&tx, p)?,
             "insights.read" => insights::read(&tx, p)?,
             "search.query" => search::query(&tx, p)?,
             "provider.usage" | "provider.quota" | "provider.plan" => insights::write(&tx, op, p)?,

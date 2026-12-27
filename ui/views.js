@@ -5,6 +5,7 @@ import { divider, modelLabel } from "./workbench.js";
 import { rightPanel } from "./right-panel.js";
 import { inlineMarkdown } from "./reader.js";
 import { newDivider } from "./unread.js";
+import { namedRow } from "./named-marks.js";
 import { channelThread, messageTools, pinnedLine, editedMark, tombstone, pinnedBar, headButton, linkifyMessageLinks } from "./channels.js";
 import {
   icon,
@@ -287,7 +288,7 @@ export function rail(s) {
       (sortNew(tasks(s)).map(card => {
         const step = workflow.find(item => item.stage === card.stage);
         return sideRow({act:"task", id:card.id, cls:"nav-item rail-task", lead:stageRing(stageTone(step, card.stage), step?.label || card.stage),
-          label:card.title, title:card.title, current:s.view === "desk" && s.taskId === card.id, badge:taskNeeds.get(card.id) || ""});
+          label:card.title, title:card.title, current:s.view === "desk" && s.taskId === card.id, badge:taskNeeds.get(card.id) || "", ...namedRow(s, card.id)});
       }).join("") || sideRow({act:"new-task", cls:"is-muted", lead:icon("plus", 15), label:"Create your first task"}))
     : "";
 
