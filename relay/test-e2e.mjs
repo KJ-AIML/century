@@ -1217,6 +1217,15 @@ async function main() {
     assert.ok(s3.spaces[spaceId].rev > e1.rev);
     assert.notEqual(s3.spaces[spaceId].presence, e1.presence);
     assert.equal(s3.spaces[spaceId].devices.find((d) => d.deviceId === perfDevice).agents[0].status, "waiting");
+    // A save made on top of an older version is refused, so nobody's change is lost.
+    {
+      const put = (content, baseVersion) => api("PUT", `/v1/spaces/${spaceId}/files`, { relPath: "docs/versions.md", updatedBy: "Mac", content, baseVersion });
+      assert.equal((await put("one", 0)).file.version, 1);
+      assert.equal((await put("two", 1)).file.version, 2);
+      await assert.rejects(put("three", 1), /changed in the Space since you opened it/);
+      await assert.rejects(put("three", 0), /changed in the Space since you opened it/);
+      assert.equal((await put("three", undefined)).file.version, 3, "an older app still saves");
+    }
     // Saving a file twice (an upsert) moves the revision both times.
     await api("PUT", `/v1/spaces/${spaceId}/files`, { relPath: "docs/sync.md", content: "one" });
     const r1 = (await syncCall([{ id: spaceId }])).spaces[spaceId].rev;
