@@ -987,8 +987,7 @@ export function installSetupEdit(app) {
       return ask(d, { text: words, always: Boolean(moved) }, async () => {
         await app.invoke("desktop.spaceFileSave", { spaceId: d.spaceId, relPath: id, content: text, updatedBy: state.settings?.userName || "You", ...(cur ? { baseVersion: Number(cur.version) || 1 } : {}) })
           .catch(async (e) => { await reload(d).catch(() => {}); throw e; });
-        if (d.fileBase) delete d.fileBase[id];
-      if (d.fileDrafts) delete d.fileDrafts[id];
+        if (d.fileDrafts) delete d.fileDrafts[id];
         if (d.fileBase) delete d.fileBase[id];
         await reload(d);
         paint();
@@ -1019,6 +1018,7 @@ export function installSetupEdit(app) {
       if (!canEditSetup(d.detail)) err(T("This Cloud Relay can't delete Space files yet. Update the relay, then try again.", "Cloud Relay นี้ยังลบไฟล์ใน Space ไม่ได้ อัปเดตรีเลย์แล้วลองอีกครั้ง"));
       await app.invoke("desktop.spaceFileDelete", { spaceId: d.spaceId, relPath: id });
       if (d.fileDrafts) delete d.fileDrafts[id];
+      if (d.fileBase) delete d.fileBase[id];
       d.previewFile = "";
       await reload(d);
       paint();

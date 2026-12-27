@@ -231,7 +231,7 @@ pub(crate) fn edit(file: &str, change: &Edit) -> Result<String, String> {
     Ok(joined(lines))
 }
 
-const BOTH_CHANGED: &str = "MEMORY.md was changed here by hand and in the Space. Open share-resources, choose which copy to keep, then try again.";
+const BOTH_CHANGED: &str = "MEMORY.md was changed here by hand and in the Space. Open Resources, choose which copy to keep, then try again.";
 
 /// The Space's copy with the notes this device's file got by hand put after its own. A note Century wrote
 /// that the Space no longer has was deleted on another device, so it stays gone. Any other difference is
