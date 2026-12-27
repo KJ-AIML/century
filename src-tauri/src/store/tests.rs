@@ -26,6 +26,7 @@ mod space_local;
 mod addressed;
 mod turns;
 mod perf;
+mod away;
 
 fn members_on(store: &Store, task: &Value) -> Vec<String> {
     store

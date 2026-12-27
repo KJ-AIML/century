@@ -15,6 +15,7 @@ use relay_profiles::migration;
 mod relay_routes;
 mod relay_stats;
 pub mod attachments;
+mod away;
 mod board_order;
 mod board_rev;
 pub(crate) mod card_tools;
@@ -230,6 +231,7 @@ impl Store {
         agent_autostart::initialize(&tx)?;
         agent_prompts::initialize(&tx)?;
         context_care::initialize(&tx)?;
+        away::initialize(&tx)?;
         turns::initialize(&tx)?;
         session_admin::run_space_agents_in_century(&tx)?;
         migration::prepare(&tx, backup.as_ref().map(|b| b.name.as_str()))?;
@@ -309,6 +311,7 @@ impl Store {
             op if agent_prompts::is_op(op) => agent_prompts::op(&tx, op, p)?,
             op if turns::is_op(op) => turns::op(&tx, op, p)?,
             op if context_care::is_op(op) => context_care::op(&tx, op, p)?,
+            op if away::is_op(op) => away::op(&tx, op, p)?,
             "unread.counts" => read_marks::counts(&tx, p)?,
             "unread.mark" => read_marks::mark(&tx, p)?,
             "insights.read" => insights::read(&tx, p)?,
@@ -655,6 +658,8 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
             (SELECT id FROM tasks WHERE archived_at IS NOT NULL) ORDER BY seq DESC LIMIT 100) ORDER BY seq",[])?,
         "requests": reader::requests(db)?,
         "prompts": agent_prompts::snapshot(db)?,
+        "review": away::review(db)?,
+        "away": away::snapshot(db)?,
         // The name this device signs answers with, so the UI can say "This Mac" for it.
         "thisDevice": team_mirror::device_label(),
         "thisPlatform": match std::env::consts::OS { "macos" => "darwin", "windows" => "win32", os => os },
