@@ -163,6 +163,12 @@ fn managed_codex_gets_mcp_overrides_and_secret_env_only() {
     assert!(!args.join(" ").contains("sk-codex-key-1"));
     let logs = r.store.apply("session.logs", json!({"sessionId": codex["id"]})).unwrap().to_string();
     assert!(!logs.contains("sk-codex-key-1"));
+    assert!(logs.contains("Could not reach the provider"), "offline check warns without blocking launch");
+    let list = r.store.team("space-secret-list", &json!({"spaceId":"sp"})).unwrap();
+    assert!(list["keys"][0]["check"].is_null());
+    assert_eq!(list["keys"][1]["check"]["agents"],json!(["Molt"]));
+    assert_eq!(list["keys"][1]["check"]["outcome"],"offline");
+    assert!(!list.to_string().contains("sk-codex-key-1"));
 }
 
 #[cfg(unix)]

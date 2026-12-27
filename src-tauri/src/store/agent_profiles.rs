@@ -487,7 +487,7 @@ fn launch(db: &Connection, id: &str) -> Result<Value> {
     Ok(json!({
         "role": row["role"], "persona": row["persona"], "instructions": row["instructions"],
         "allow": row["tools"]["allow"], "deny": row["tools"]["deny"], "exclusive": row["mcpExclusive"],
-        "servers": resolved, "warnings": warnings, "apiKey": api_key,
+        "servers": resolved, "warnings": warnings, "apiKey": api_key, "spaceId": space, "provider": row["provider"],
     }))
 }
 

@@ -807,7 +807,9 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
         : move(DETAIL.boardCards, p.cardId, p.stage, p.before)),
       'desktop.spaceAgents': () => AGENTS,
       // Space management (space-admin.js): this device's keys, edit / leave / delete, local projects.
-      'desktop.spaceSecretList': () => ({ keys: SECRETS.map((k) => ({ keyName: k.keyName, updatedAt: k.updatedAt })) }),
+      'desktop.spaceSecretList': () => ({ keys: SECRETS.map((k) => ({ keyName: k.keyName, updatedAt: k.updatedAt,
+        check: k.keyName === 'OPENAI_API_KEY' ? { provider:'Codex',agents:['Jackal','Kite'],outcome:'ok',at:${NOW}-60000 } : undefined })) }),
+      'desktop.spaceSecretCheck': () => ({ outcome: 'ok' }),
       'desktop.spaceSecretGet': (p) => { const k = SECRETS.find((x) => x.keyName === p.keyName); return k ? { keyName: k.keyName, value: k.value } : Promise.reject('No secret named ' + p.keyName + ' is saved for this Space on this device.'); },
       'desktop.spaceSecretSet': (p) => { const k = SECRETS.find((x) => x.keyName === p.keyName); if (!p.value) { SECRETS = SECRETS.filter((x) => x !== k); return { keyName: p.keyName, configured: false }; } if (k) Object.assign(k, { value: p.value, updatedAt: Date.now() }); else SECRETS.push({ keyName: p.keyName, value: p.value, updatedAt: Date.now() }); SECRETS.sort((a, b) => a.keyName.localeCompare(b.keyName)); if (SETUP_MODE) DETAIL.secretKeys = SECRETS.map((k) => k.keyName); return { keyName: p.keyName, configured: true }; },
       'desktop.spaceSecretDelete': (p) => { const before = SECRETS.length; SECRETS = SECRETS.filter((x) => x.keyName !== p.keyName); return { deleted: SECRETS.length < before }; },
