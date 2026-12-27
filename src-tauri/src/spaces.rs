@@ -38,7 +38,9 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
             crate::space_admin::dispatch(team, op, p)
         }
         "desktop.spaceSetupApply" | "desktop.spaceSetupReject" => crate::setup_propose::dispatch(team, op, p),
-        "desktop.spaceReposStatus" | "desktop.spaceRepoClone" => crate::space_repos::dispatch(team, op, p),
+        "desktop.spaceReposStatus" | "desktop.spaceRepoClone" | "desktop.spaceRepoInspect"
+        | "desktop.spaceRepoLink" | "desktop.spaceRepoUnlink" => crate::space_repos::dispatch(team, op, p),
+        "desktop.spaceFolderScan" | "desktop.spaceFolderCompare" => crate::space_scan::dispatch(team, op, p),
         "desktop.spaceHeartbeat" => heartbeat(team, p),
         // W3 perf: the window's state and Spaces shown (sets the sync cadence), and the
         // local "what changed" numbers the UI compares before reading anything from the relay.
@@ -476,24 +478,8 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
     let space_slug = space["slug"].as_str().unwrap_or("space");
     let default_ws_name = space["wsFolderName"].as_str().unwrap_or("space-ws");
 
-    let ws_name = sanitize_folder_name(
-        p["wsFolderName"]
-            .as_str()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or(default_ws_name),
-    )?;
-    let path_mode = p["pathMode"].as_str().unwrap_or("default");
-    let base_dir = if path_mode == "custom" {
-        let raw = p["customBase"]
-            .as_str()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .ok_or("Choose a custom folder path first.")?;
-        expand_home(raw)
-    } else {
-        default_workspaces_root(team)
-    };
-    let ws_dir = base_dir.join(&ws_name);
+    let ws_dir = setup_ws_dir(team, p, default_ws_name)?;
+    let ws_name = ws_dir.file_name().and_then(|n| n.to_str()).unwrap_or(default_ws_name).to_owned();
 
     let folders: Vec<String> = p["folders"]
         .as_array()
@@ -1001,6 +987,39 @@ fn req_id<'a>(p: &'a Value, key: &str) -> Result<&'a str, String> {
         .ok_or_else(|| format!("Missing or invalid {key}."))
 }
 
+/// The workspace folder a setup choice means: `pathMode` "folder" uses `customBase` itself,
+/// "custom" makes `<customBase>/<wsFolderName>`, and the default makes it under Century's root.
+pub(crate) fn setup_ws_dir(team: &Team, p: &Value, default_ws_name: &str) -> Result<PathBuf, String> {
+    chosen_ws_dir(default_workspaces_root(team), p, default_ws_name)
+}
+
+fn chosen_ws_dir(default_root: PathBuf, p: &Value, default_ws_name: &str) -> Result<PathBuf, String> {
+    let picked = || {
+        p["customBase"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(expand_home)
+            .ok_or("Choose a custom folder path first.")
+    };
+    let base_dir = match p["pathMode"].as_str().unwrap_or("default") {
+        "folder" => {
+            let dir = picked()?;
+            // Never a drive root or a relative path.
+            if !dir.is_absolute() || dir.file_name().is_none() {
+                return Err("Choose a folder inside a drive or your home folder.".into());
+            }
+            return Ok(dir);
+        }
+        "custom" => Some(picked()?)
+            .filter(|dir| dir.is_absolute())
+            .ok_or("Choose the folder with Browse, or type its full path.")?,
+        _ => default_root,
+    };
+    let ws_name = p["wsFolderName"].as_str().filter(|s| !s.trim().is_empty()).unwrap_or(default_ws_name);
+    Ok(base_dir.join(sanitize_folder_name(ws_name)?))
+}
+
 fn sanitize_folder_name(raw: &str) -> Result<String, String> {
     let cleaned: String = raw
         .trim()
@@ -1020,8 +1039,8 @@ fn sanitize_folder_name(raw: &str) -> Result<String, String> {
     Ok(trimmed.to_owned())
 }
 
-fn expand_home(raw: &str) -> PathBuf {
-    if let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\")) {
+pub(crate) fn expand_home(raw: &str) -> PathBuf {
+    if let Some(rest) = (raw == "~").then_some("").or_else(|| raw.strip_prefix("~/")).or_else(|| raw.strip_prefix("~\\")) {
         if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
             return PathBuf::from(home).join(rest);
         }
@@ -1034,7 +1053,7 @@ fn expand_home(raw: &str) -> PathBuf {
 const SYNCED_ROOTS: [&str; 3] = ["docs", "rules", "share-resources"];
 /// What the last sync wrote, by relative path (SHA-256 of the content), so a sync never
 /// replaces a file that was changed locally since.
-const SYNC_MANIFEST: &str = ".century/sync-manifest.json";
+pub(crate) const SYNC_MANIFEST: &str = ".century/sync-manifest.json";
 
 fn is_safe_rel_path(rel: &str) -> bool {
     if rel.is_empty() || rel.len() > 200 || rel.starts_with('/') || rel.starts_with('\\') {
@@ -1166,6 +1185,31 @@ fn sync_file(
     write_file(root, rel, content)?;
     manifest.insert(rel.to_owned(), remote.into());
     Ok(SyncOutcome::Written)
+}
+
+/// The Space files a sync would keep as this device has them ([`SyncOutcome::Conflict`]).
+pub(crate) fn differing_files(root: &Path, files: &[Value]) -> Vec<String> {
+    let manifest = read_manifest(root);
+    let differs = |rel: &str, content: &str| {
+        is_syncable_rel_path(rel)
+            && ensure_no_symlink(root, rel).is_ok()
+            && std::fs::read(root.join(rel)).is_ok_and(|bytes| {
+                let synced = manifest.get(rel).and_then(Value::as_str);
+                to_lf(&bytes) != to_lf(content.as_bytes()) && !synced.is_some_and(|hash| same_text_hash(&bytes, hash))
+            })
+    };
+    files
+        .iter()
+        .filter_map(|f| Some((f["relPath"].as_str()?, f["content"].as_str()?)))
+        .filter(|(rel, content)| differs(rel, content))
+        .map(|(rel, _)| rel.to_owned())
+        .collect()
+}
+
+/// Both versions of one Space file, for a folder that is not set up yet.
+pub(crate) fn compare_file(root: &Path, p: &Value, detail: &Value) -> Result<Value, String> {
+    let files = detail["files"].as_array().cloned().unwrap_or_default();
+    conflict_versions(root, conflict_rel_path(p)?, &files)
 }
 
 /// `bytes` with every CRLF turned into LF.
@@ -1712,6 +1756,23 @@ mod tests {
         std::os::unix::fs::symlink(&outside, ws.join("docs")).unwrap();
         let err = conflict_versions(&ws, "docs/secret.md", &[]).unwrap_err();
         assert!(err.contains("symbolic link"), "{err}");
+    }
+
+    #[test]
+    fn setup_uses_the_picked_folder_itself_or_makes_one_in_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |mode: &str, base: &Path| {
+            chosen_ws_dir(dir.path().join("workspaces"), &json!({"pathMode": mode, "customBase": base, "wsFolderName": "My Crew"}), "x-ws")
+        };
+        let mine = dir.path().join("My Team WS");
+        assert_eq!(at("folder", &mine).unwrap(), mine, "an existing name is kept as it is");
+        assert_eq!(at("custom", &mine).unwrap(), mine.join("My-Crew"));
+        assert!(at("default", &mine).unwrap().ends_with("workspaces/My-Crew"));
+        assert!(at("folder", Path::new("relative/ws")).is_err());
+        assert!(at("custom", Path::new("relative")).is_err());
+        let drive = Path::new(if cfg!(windows) { "C:\\" } else { "/" });
+        assert_eq!(at("custom", drive).unwrap(), drive.join("My-Crew"), "a drive root can hold a workspace");
+        assert!(at("folder", drive).is_err());
     }
 
     #[test]

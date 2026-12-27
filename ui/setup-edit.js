@@ -21,6 +21,7 @@ import { esc, icon } from "./visuals.js";
 import { channelTopic } from "./chat-th.js";
 import { channelNameError, channelSlug, moveChannel } from "./channels.js";
 import { markdown } from "./reader.js";
+import { lineDiff } from "./space-work.js";
 
 export const RELAY_KEY = "CENTURY_RELAY_SECRET";
 /** The folders a Space syncs files into; every device matches these names, so they can't be renamed. */
@@ -315,8 +316,8 @@ const iconBtn = (act, id, glyph, label, extra = "") =>
 const oldRelay = (th, text) => `<p class="se-old">${icon("info", 13)}<span>${esc(text || tt(th, "This Cloud Relay can't share this with the Space yet. Update the relay to change it for everyone.", "Cloud Relay นี้ยังแชร์ส่วนนี้กับ Space ไม่ได้ อัปเดต relay เพื่อแก้ให้ทุกคน"))}</span></p>`;
 
 /** "This changes it for everyone" (or a delete) waiting for a yes. */
-export function confirmBar(d, th) {
-  if (!d.confirm) return "";
+export function confirmBar(d, th, near = false) {
+  if (!d.confirm || Boolean(d.confirm.near) !== near) return "";
   return `<div class="se-confirm" role="alertdialog" aria-labelledby="se-confirm-text" aria-modal="false">
       ${icon("alert", 14)}<p id="se-confirm-text">${esc(d.confirm.text)}</p>
       <span class="se-confirm-acts"><button type="button" class="fr-text-btn" data-act="se-confirm-no">${esc(tt(th, "Cancel", "ยกเลิก"))}</button>
@@ -582,7 +583,192 @@ export function autoCheckpointSection(d, th) {
   return section("checkpoint", tt(th, "Auto checkpoint", "บันทึกงานขึ้น git อัตโนมัติ"), "space", th, body);
 }
 
-/** Per-device: show each Space repo's clone state on this device + "Clone missing" button. */
+/** The workspace folder the setup wizard will make on this device. */
+export function setupTarget(d) {
+  // A picked folder that is empty or already a workspace is used itself (d.exact).
+  if (d.pathMode === "custom" && d.exact && d.customBase) return String(d.customBase);
+  const base = d.pathMode === "custom" ? (d.customBase || d.defaultBase || "") : (d.defaultBase || "./workspaces");
+  const typed = d.wsFolderName || d.detail?.space?.wsFolderName || "space-ws";
+  // As sanitize_folder_name (spaces.rs) makes it, so the folder shown is the folder made.
+  const folder = String(typed).trim().replace(/[^a-z0-9_.-]/gi, "-").replace(/^[.-]+|[.-]+$/g, "") || typed;
+  return `${String(base).replace(/[\\/]+$/, "")}${d.platform === "windows" ? "\\" : "/"}${folder}`;
+}
+/** Where this device's repos/ is: the wizard's target, else the folder the Space is set up in. */
+export const wsPathOf = (d) => d.wsPath || (d.type === "space-onboard" ? setupTarget(d) : d.detail?.local?.localWsPath) || "";
+
+/** The wizard's folder choice as desktop.spaceOnboard and the folder scan take it. */
+export function folderChoice(d) {
+  const custom = d.pathMode === "custom";
+  return { pathMode: custom ? (d.exact && d.customBase ? "folder" : "custom") : "default", customBase: d.customBase || "",
+    wsFolderName: d.wsFolderName || d.detail?.space?.wsFolderName || "space-ws" };
+}
+/** Guests of a Space can't change it for everyone. */
+const canShareRepos = (detail) => canEditRepos(detail) && detail?.canManage !== false;
+const canShareFolders = (detail) => canEditSetup(detail) && detail?.canManage !== false;
+/** A Space repo name for a checkout: its folder's name, or the remote's when that can't be one. */
+function sharedRepoName(folder, origin) {
+  const own = String(folder || "").toLowerCase();
+  return repoNameError(own, []) ? String(origin || "").replace(/\/+$|\.git\/*$/g, "").split(/[/:]/).pop().toLowerCase() : own;
+}
+const scanOf = (d) => (d.scan?.key === setupTarget(d) ? d.scan : null);
+
+/** The picked folder sorted by what setup does with it: already right, only here, or missing. */
+export function scanGroups(d) {
+  const scan = scanOf(d), detail = d.detail;
+  const layout = d.folderList || layoutOf(detail), spaceRepos = reposOf(detail);
+  const canon = (f) => layout.find((x) => x.toLowerCase() === f.name.toLowerCase());
+  const here = [], mine = [], missing = [], names = [...spaceRepos];
+  // repos/MyApp and repos/myapp are one folder on macOS and Windows.
+  const inPlace = (r, name) => r?.at.toLowerCase() === `repos/${name}`.toLowerCase();
+  for (const f of scan.folders) {
+    const name = canon(f);
+    if (name) here.push({ kind: "folder", name, files: f.files, link: f.link && SYNCED.includes(name), differs: scan.differs.filter((p) => p.startsWith(`${name}/`)) });
+    else mine.push({ kind: "folder", name: f.name, blocked: !canShareFolders(detail) || Boolean(folderError(f.name, layout)) });
+  }
+  const at = new Map();
+  for (const r of scan.repos) {
+    if (r.spaceRepo && !inPlace(at.get(r.spaceRepo), r.spaceRepo)) at.set(r.spaceRepo, r);
+    if (r.spaceRepo) continue;
+    const name = sharedRepoName(r.name, r.origin);
+    const blocked = !canShareRepos(detail) || Boolean(repoNameError(name, names) || repoUrlError(r.origin));
+    if (!blocked) names.push({ name }); // a second checkout can't take the same name
+    mine.push({ kind: "repo", name: r.at, repo: { ...r, name, linked: inPlace(r, name) }, blocked });
+  }
+  for (const name of layout) if (!here.some((h) => h.name === name))
+    missing.push({ kind: "folder", name, synced: SYNCED.includes(name), files: (detail?.files || []).filter((f) => f.relPath.startsWith(`${name}/`)).length });
+  for (const r of spaceRepos) {
+    const found = at.get(r.name);
+    if (inPlace(found, r.name)) here.push({ kind: "repo", name: found.at, branch: found.branch });
+    else missing.push({ kind: "repo", name: `repos/${r.name}`, repo: r, found });
+  }
+  return { here, mine, missing };
+}
+
+/** What finishing setup does with the ticks: folders to make here, Space-wide additions, clones. */
+export function scanPlan(d) {
+  const layout = d.folderList || layoutOf(d.detail);
+  if (!hasScan(d)) return { folders: layout, addFolders: [], addRepos: [], clone: [] };
+  const { mine, missing } = scanGroups(d), t = d.scanTicks || {};
+  const add = mine.filter((m) => !m.blocked && t[`add:${m.name}`]);
+  const addFolders = add.filter((m) => m.kind === "folder").map((m) => m.name);
+  const off = new Set(missing.filter((m) => m.kind === "folder" && !m.synced && t[`make:${m.name}`] === false).map((m) => m.name));
+  return {
+    folders: [...layout.filter((f) => !off.has(f)), ...addFolders],
+    addFolders,
+    addRepos: add.filter((m) => m.kind === "repo").map((m) => m.repo),
+    clone: missing.filter((m) => m.kind === "repo" && !m.found && t[`clone:${m.repo.name}`]).map((m) => m.repo.name),
+  };
+}
+const hasScan = (d) => { const s = scanOf(d); return Boolean(s?.exists && !s.empty); };
+
+/** Why setup can't finish with this folder yet, or "". */
+export function scanBlocks(d, th) {
+  if (d.scanning) return tt(th, "Century is still reading the folder. Try again in a moment.", "Century กำลังอ่านโฟลเดอร์อยู่ ลองอีกครั้งในอีกสักครู่");
+  const s = scanOf(d);
+  return s?.isRepo && !s.workspace ? scanNote(d, th) : "";
+}
+
+/** One line under the folder field: what Century found there. */
+export function scanNote(d, th) {
+  const s = scanOf(d);
+  if (d.scanning) return tt(th, "Reading the folder…", "กำลังอ่านโฟลเดอร์…");
+  if (d.scanError) return d.scanError;
+  if (!s) return "";
+  if (s.isRepo && !s.workspace) return tt(th, "This folder is a git repository. Choose another workspace folder, then use this one for its repo with “Use existing…”.", "โฟลเดอร์นี้เป็น git repo เลือกโฟลเดอร์ workspace อื่นก่อน แล้วใช้โฟลเดอร์นี้กับ repo ด้วยปุ่ม “ใช้ของเดิม…”");
+  if (!s.exists) return tt(th, "This folder is new. Century makes it with the starter layout below.", "ยังไม่มีโฟลเดอร์นี้ Century จะสร้างตามโครงสร้างเริ่มต้นด้านล่าง");
+  if (s.empty) return tt(th, "This folder is empty. Start with the Space's starter layout and change what you need.", "โฟลเดอร์นี้ว่างอยู่ เริ่มจากโครงสร้างเริ่มต้นของ Space แล้วปรับได้ตามต้องการ");
+  const f = s.folders.length, r = s.repos.length;
+  return tt(th, `Found ${f} ${f === 1 ? "folder" : "folders"} and ${r} ${r === 1 ? "repo" : "repos"}. Century uses this folder as it is and never moves or deletes your files.`,
+    `พบ ${f} โฟลเดอร์ และ ${r} repo Century ใช้โฟลเดอร์นี้ตามเดิม ไม่ย้ายและไม่ลบไฟล์ของคุณ`);
+}
+
+/** Step 1: the starter layout, or what is already in the folder next to what the Space has. */
+export function folderSection(d, th, wsFolder) {
+  return hasScan(d) ? scanSection(d, th) : layoutSection(d, th, wsFolder);
+}
+
+function scanSection(d, th) {
+  const { here, mine, missing } = scanGroups(d), t = d.scanTicks || {};
+  const n = (files) => files >= 500 ? tt(th, "500+ files", "500+ ไฟล์") : tt(th, `${files} ${files === 1 ? "file" : "files"}`, `${files} ไฟล์`);
+  const tick = (key, on, label) => `<input type="checkbox" data-se-tick="${esc(key)}"${on ? " checked" : ""} aria-label="${esc(label)}" />`;
+  const row = (name, sub, tail = "", lead = "") => {
+    const inner = `${lead}${icon("folder", 14)}<code>${esc(name)}</code><small>${esc(sub)}</small>${tail}`;
+    return `<li class="se-row se-scan-row">${inner}</li>`;
+  };
+  const ok = `<span class="sw-pill ok">${esc(tt(th, "Already here", "มีอยู่แล้ว"))}</span>`;
+  const warn = (text) => `<span class="se-pill-warn">${esc(text)}</span>`;
+  const btn = (act, id, text, label) => `<button type="button" class="fr-btn" data-act="${act}" data-id="${esc(id)}" aria-label="${esc(label)}">${esc(text)}</button>`;
+  const group = (id, title, sub, kind, rows) => rows ? section(id, title, kind, th, `<p class="se-hint se-scan-sub">${esc(sub)}</p><ul class="se-list" role="list">${rows}</ul>`) : "";
+
+  const hereRows = here.map((h) => {
+    if (h.kind === "repo") return row(h.name, h.branch ? `branch ${h.branch}` : "", ok);
+    if (h.link) return row(`${h.name}/`, tt(th, "This is a link to another folder, so the Space can't sync into it", "เป็นลิงก์ไปโฟลเดอร์อื่น Space จึงซิงก์เข้าไม่ได้"), warn(tt(th, "Can't sync", "ซิงก์ไม่ได้")));
+    const k = h.differs.length;
+    if (!k) return row(`${h.name}/`, h.name === "repos" ? tt(th, "git checkouts, never synced", "โค้ดจาก git ไม่ซิงก์") : n(h.files || 0), ok);
+    const files = h.differs.map((rel) => `<li class="se-row se-scan-file">${icon("file", 14)}<code>${esc(rel)}</code>${btn("se-scan-compare", rel,
+      d.scanCompare?.relPath === rel ? tt(th, "Hide", "ซ่อน") : tt(th, "Compare", "เทียบ"), tt(th, `Compare ${rel}`, `เทียบ ${rel}`))}</li>${d.scanCompare?.relPath === rel ? comparePanel(d.scanCompare, th) : ""}`).join("");
+    return row(`${h.name}/`, tt(th, `${n(h.files || 0)}, ${k} ${k === 1 ? "differs" : "differ"} from the Space`, `${n(h.files || 0)} มี ${k} ไฟล์ไม่ตรงกับ Space`), warn(tt(th, `${k} to review`, `ต้องดู ${k}`))) + files;
+  }).join("");
+  const mineRows = mine.map((m) => {
+    const key = `add:${m.name}`, name = m.kind === "folder" ? `${m.name}/` : m.name, on = !m.blocked && Boolean(t[key]);
+    const sub = !on ? tt(th, IS_MAC ? "Stays on this Mac only" : "Stays on this PC only", IS_MAC ? "อยู่แค่บน Mac เครื่องนี้" : "อยู่แค่บน PC เครื่องนี้")
+      : m.kind === "folder" ? tt(th, "Adds the folder name, not its files", "เพิ่มแค่ชื่อโฟลเดอร์ ไม่ส่งไฟล์ข้างใน") : tt(th, `Adds ${m.repo.origin}`, `เพิ่ม ${m.repo.origin}`);
+    return row(name, sub, "", m.blocked ? "" : tick(key, on, tt(th, `Add ${name} for everyone in the Space`, `เพิ่ม ${name} ให้ทุกคนใน Space`)));
+  }).join("");
+  const missingRows = missing.map((m) => {
+    if (m.kind === "folder") {
+      const key = `make:${m.name}`;
+      const sub = m.synced ? tt(th, `Will be created with ${n(m.files)} from the Space`, `จะถูกสร้างพร้อม ${n(m.files)}จาก Space`) : tt(th, "Will be created", "จะถูกสร้าง");
+      return row(`${m.name}/`, !m.synced && t[key] === false ? tt(th, "Won't be created on this device", "จะไม่สร้างบนเครื่องนี้") : sub, "", m.synced ? "" : tick(key, t[key] !== false, tt(th, `Create ${m.name}/`, `สร้าง ${m.name}/`)));
+    }
+    const name = m.repo.name, key = `clone:${name}`;
+    if (d.repoPick?.name === name) return row(m.name, m.repo.url) + pickedFolder(d, m.repo, th);
+    if (m.found) return row(m.name, tt(th, `Found at ${m.found.at}/`, `พบที่ ${m.found.at}/`), btn("se-scan-use", name, tt(th, "Use this folder", "ใช้โฟลเดอร์นี้"), tt(th, `Use ${m.found.at}/ for ${name}`, `ใช้ ${m.found.at}/ สำหรับ ${name}`)));
+    if (d.repoStatus?.gitAvailable === false) return row(m.name, tt(th, "Needs Git to clone", "ต้องมี Git ถึงจะโคลนได้"));
+    return row(m.name, t[key] ? tt(th, "Cloned when you finish setup", "จะโคลนเมื่อตั้งค่าเสร็จ") : tt(th, "Tick to clone", "ติ๊กเพื่อโคลน"),
+      btn("se-repo-pick", name, tt(th, "Use existing…", "ใช้ของเดิม…"), tt(th, `Use an existing folder for ${name}`, `ใช้โฟลเดอร์เดิมสำหรับ ${name}`)), tick(key, Boolean(t[key]), tt(th, `Clone ${name}`, `โคลน ${name}`)));
+  }).join("");
+  return group("scan-here", tt(th, "Matches the Space", "ตรงกับ Space"), tt(th, "Used as is. A file that differs keeps your version; you can settle it in Share resources after setup.", "ใช้ของเดิม ไฟล์ที่ไม่ตรงกันจะเก็บของคุณไว้ เลือกเวอร์ชันได้ใน Share resources หลังตั้งค่าเสร็จ"), "device", hereRows)
+    + group("scan-mine", tt(th, "Only in your folder", "มีเฉพาะในโฟลเดอร์คุณ"), tt(th, "Tick what everyone in the Space should get too. It is added when you finish setup.", "ติ๊กสิ่งที่อยากให้ทุกคนใน Space มีด้วย จะเพิ่มเมื่อตั้งค่าเสร็จ"), "space", mineRows)
+    + group("scan-missing", tt(th, "Missing from your folder", "ยังไม่มีในโฟลเดอร์คุณ"), tt(th, "Ticked items are made when you finish setup.", "รายการที่ติ๊กจะถูกสร้างเมื่อตั้งค่าเสร็จ"), "device", missingRows);
+}
+
+/** Your file next to the Space's, changed lines only. */
+function comparePanel(c, th) {
+  const lines = c.both ? lineDiff(c.both.local?.content ?? "", c.both.remote?.content ?? "").filter((l) => l.op !== " ") : [];
+  const shown = lines.slice(0, 200);
+  const body = c.error ? `<p class="se-check is-bad" role="alert">${esc(c.error)}</p>`
+    : !c.both ? `<p class="se-muted" role="status">${esc(tt(th, "Loading both versions…", "กำลังโหลดทั้งสองเวอร์ชัน…"))}</p>`
+      : `<div class="se-compare" tabindex="0" role="region" aria-label="${esc(tt(th, `Differences in ${c.relPath}`, `ส่วนที่ต่างใน ${c.relPath}`))}">${shown.map((l) => `<div data-op="${l.op === "-" ? "mine" : "space"}"><b>${esc(l.op === "-" ? tt(th, "Yours", "ของคุณ") : "Space")}</b><span>${esc(l.text) || " "}</span></div>`).join("")}</div>
+        ${lines.length > shown.length ? `<p class="se-muted">${esc(tt(th, `${lines.length - shown.length} more changed lines`, `ยังมีอีก ${lines.length - shown.length} บรรทัด`))}</p>` : ""}`;
+  return `<li class="se-row se-picked">${body}</li>`;
+}
+
+/** The folder picked with "Use existing…" for one repo, before anything is linked. */
+function pickedFolder(d, r, th) {
+  const p = d.repoPick;
+  const same = p.state === "match";
+  const label = { match: tt(th, "Same repository", "Repo เดียวกัน"), different: tt(th, "Different repository", "คนละ repo"),
+    "no-remote": tt(th, "No remote", "ไม่มี remote") }[p.state] || tt(th, "Not a git repository", "ไม่ใช่ git repo");
+  const n = p.changed;
+  const where = p.branch ? tt(th, `On branch ${p.branch}`, `อยู่บน branch ${p.branch}`) : tt(th, "Not on a branch", "ไม่ได้อยู่บน branch");
+  const facts = same
+    ? `<p>${esc(n ? tt(th, `${where}, with ${n} uncommitted ${n === 1 ? "file" : "files"}.`, `${where} มี ${n} ไฟล์ที่ยังไม่ commit`) : tt(th, `${where}.`, where))}</p>
+       <p class="se-muted">${esc(tt(th, "Century uses this folder where it is. Nothing is moved, copied or deleted.", "Century จะใช้โฟลเดอร์นี้ตรงที่อยู่เดิม ไม่ย้าย ไม่คัดลอก ไม่ลบ"))}</p>`
+    : `<dl><dt>${esc(tt(th, "This Space needs", "Space นี้ต้องการ"))}</dt><dd class="mono">${esc(r.url)}</dd>
+       ${p.origin ? `<dt>${esc(tt(th, "This folder has", "โฟลเดอร์นี้คือ"))}</dt><dd class="mono">${esc(p.origin)}</dd>` : ""}</dl>`;
+  const btn = (act, text, cls = "fr-text-btn") => `<button type="button" class="${cls}" data-act="${act}" data-id="${esc(r.name)}">${esc(text)}</button>`;
+  return `<li class="se-row se-picked" role="group" aria-label="${esc(tt(th, `Folder for ${r.name}`, `โฟลเดอร์สำหรับ ${r.name}`))}">
+      <div class="se-picked-head">${icon("folder", 14)}<code title="${esc(p.path)}">${esc(p.display)}</code>${same ? `<span class="sw-pill ok">${esc(label)}</span>` : `<span class="se-pill-warn">${esc(label)}</span>`}</div>
+      ${facts}
+      <div class="se-picked-acts">${same ? btn("se-repo-link", tt(th, "Use this folder", "ใช้โฟลเดอร์นี้"), "fr-btn primary") : ""}
+        ${btn("se-repo-pick", tt(th, "Choose another", "เลือกโฟลเดอร์อื่น"), same ? "fr-text-btn" : "fr-btn")}
+        ${p.state === "different" && canShareRepos(d.detail) ? btn("se-repo-pick-add", tt(th, "Add as a new repo for everyone…", "เพิ่มเป็น repo ใหม่ให้ทุกคน…")) : ""}
+        ${btn("se-repo-pick-cancel", tt(th, "Cancel", "ยกเลิก"))}</div>${confirmBar(d, th, true)}</li>`;
+}
+
+/** Per-device: each Space repo's state on this device, "Clone missing", and using a checkout
+    that is already here ("Use existing…" links repos/<name> to it). */
 export function deviceReposSection(d, th) {
   const list = reposOf(d.detail);
   if (!list.length) return "";
@@ -590,20 +776,33 @@ export function deviceReposSection(d, th) {
   const gitMissing = d.repoStatus?.gitAvailable === false;
   const cloning = d.repoCloning || "";
   const errs = d.repoErrors || {};
-  let missingCount = 0;
+  let missingCount = 0, linkedCount = 0;
+  const canLink = !gitMissing && !cloning && /^([\\/]|~[\\/]|[a-z]:[\\/])/i.test(wsPathOf(d));
+  const small = (act, name, text, label, cls) => `<button type="button" class="${cls}" data-act="${act}" data-id="${esc(name)}" aria-label="${esc(label)}">${esc(text)}</button>`;
   const rows = list.map((r) => {
-    const st = statusMap.get(r.name)?.state || "missing";
+    const row = statusMap.get(r.name);
+    const st = row?.state || "missing";
+    const linked = row?.linkedTo || "";
+    const picking = d.repoPick?.name === r.name && st === "missing" && canLink;
     if (st === "missing") missingCount++;
+    if (linked) linkedCount++;
+    const act = linked && !cloning
+      ? small("se-repo-unlink", r.name, tt(th, "Unlink", "เลิกเชื่อม"), tt(th, `Unlink ${r.name}`, `เลิกเชื่อม ${r.name}`), "fr-text-btn")
+      : st === "missing" && canLink && !picking
+        ? small("se-repo-pick", r.name, tt(th, "Use existing…", "ใช้ของเดิม…"), tt(th, `Use an existing folder for ${r.name}`, `ใช้โฟลเดอร์เดิมสำหรับ ${r.name}`), "fr-btn")
+        : "";
     const busy = cloning === r.name;
     const pill = busy
       ? `<span class="se-tag">${esc(tt(th, "Cloning…", "กำลังโคลน…"))}</span>`
       : st === "cloned"
-        ? `<span class="sw-pill ok">${esc(tt(th, "Cloned", "โคลนแล้ว"))}</span>`
+        ? `<span class="sw-pill ok">${esc(linked ? tt(th, "Using your folder", "ใช้โฟลเดอร์เดิม") : tt(th, "Cloned", "โคลนแล้ว"))}</span>`
+        : st === "broken"
+          ? `<span class="se-pill-warn">${esc(tt(th, "Folder not found", "ไม่พบโฟลเดอร์"))}</span>`
         : st === "conflict"
           ? `<span class="se-pill-warn">${esc(tt(th, "Folder exists but different remote", "มีโฟลเดอร์อยู่แล้วแต่ remote ต่างกัน"))}</span>`
           : `<span class="se-pill-warn">${esc(tt(th, "Missing", "ยังไม่ได้โคลน"))}</span>`;
     const errMsg = errs[r.name] ? `<p class="se-check is-bad" role="alert">${esc(errs[r.name])}</p>` : "";
-    return `<li class="se-row se-dev-repo" data-repo="${esc(r.name)}" data-state="${esc(st)}">${icon("folder", 14)}<code>${esc(r.name)}</code><small class="mono" title="${esc(r.url)}">${esc(r.url)}</small>${pill}${errMsg}</li>`;
+    return `<li class="se-row se-dev-repo" data-repo="${esc(r.name)}" data-state="${esc(st)}">${icon("folder", 14)}<code>${esc(r.name)}</code><small class="mono" title="${esc(linked || r.url)}">${esc(linked || r.url)}</small>${act}${pill}${errMsg}</li>${picking ? pickedFolder(d, r, th) : ""}`;
   }).join("");
   const gitNote = gitMissing
     ? `<p class="se-check is-bad" role="alert">${icon("alert", 13)} ${esc(tt(th, "Git is not installed on this device.", "เครื่องนี้ยังไม่ได้ติดตั้ง Git"))} <button type="button" class="fr-text-btn" data-act="so-recheck-tools">${esc(tt(th, "Check tools", "ตรวจเครื่องมือ"))}</button></p>`
@@ -612,7 +811,7 @@ export function deviceReposSection(d, th) {
       ${missingCount > 0 && !gitMissing ? `<button type="button" class="fr-btn primary" data-act="se-repos-clone"${cloning ? " disabled" : ""}>${icon("branch", 13)}${esc(cloning ? tt(th, `Cloning ${cloning}…`, `กำลังโคลน ${cloning}…`) : tt(th, "Clone missing", "โคลนที่ยังไม่มี"))}</button>` : "<span></span>"}
       <button type="button" class="fr-text-btn" data-act="se-repos-refresh"${cloning ? " disabled" : ""}>${icon("refresh", 13)}${esc(tt(th, "Check status", "ตรวจสถานะ"))}</button>
     </div>`;
-  const body = `${gitNote}<ul class="se-list" role="list">${rows}</ul>${acts}`;
+  const body = `${gitNote}<ul class="se-list" role="list">${rows}</ul>${acts}${linkedCount ? `<p class="se-hint">${esc(tt(th, "Unlink only disconnects the folder from Century. Your files stay where they are.", "เลิกเชื่อมแค่ตัดโฟลเดอร์ออกจาก Century ไฟล์ของคุณยังอยู่ที่เดิม"))}</p>` : ""}`;
   return section("dev-repos", tt(th, `Repos on ${deviceWord(false)}`, `Repos บน ${deviceWord(true)}`), "device", th, body);
 }
 
@@ -650,14 +849,15 @@ export function installSetupEdit(app) {
   }
 
   /** Runs `fn` now, or after "This changes it for everyone" on a Space other devices use. */
-  function ask(d, { text, yes, always = false }, fn) {
+  function ask(d, { text, yes, always = false, near = false }, fn) {
     if (!always && !d.othersSetUp) return fn();
     const who = d.othersSetUp ? T(" This changes it for everyone in the Space.", " การเปลี่ยนนี้มีผลกับทุกคนใน Space") : "";
-    d.confirm = { text: (text || T("Change this for everyone?", "เปลี่ยนให้ทุกคนไหม?")) + who, yes: yes || (d.othersSetUp ? "" : T("Yes", "ตกลง")), run: fn };
+    d.confirm = { text: (text || T("Change this for everyone?", "เปลี่ยนให้ทุกคนไหม?")) + who, yes: yes || (d.othersSetUp ? "" : T("Yes", "ตกลง")), run: fn, near };
     paint();
     requestAnimationFrame(() => {
       const h = host();
-      document.querySelector(`${h?.root || "#modal"} [data-se-yes]`)?.focus({ preventScroll: true });
+      if (near) document.querySelector(".se-picked [data-se-yes]")?.focus();
+      else document.querySelector(`${h?.root || "#modal"} [data-se-yes]`)?.focus({ preventScroll: true });
     });
     return null;
   }
@@ -684,15 +884,51 @@ export function installSetupEdit(app) {
       spaceId: d.spaceId,
       repos: next.map((r) => (r.branch ? { name: r.name, url: r.url, branch: r.branch } : { name: r.name, url: r.url })),
     });
+    d.repoPick = null; // it was compared with the list as it was
     await reload(d);
     await refreshRepoStatus(d);
     paint();
     app.announce(said);
   }
+  /** Reads the wizard's folder (step 1). A stale answer, for a folder no longer chosen, is dropped. */
+  async function scanFolder(d) {
+    const key = setupTarget(d);
+    if (d.scan?.key !== key) { d.scanTicks = {}; d.scanCompare = null; d.repoPick = null; }
+    d.scanning = key;
+    d.scanError = "";
+    paint();
+    let scan = null, failed = "";
+    try { scan = await app.invoke("desktop.spaceFolderScan", { spaceId: d.spaceId, ...folderChoice(d) }); }
+    catch (e) { failed = app.detailError ? app.detailError(e) : String(e?.message || e); }
+    if (state.dialog !== d || d.scanning !== key || setupTarget(d) !== key) return;
+    d.scanning = "";
+    d.scan = scan ? { ...scan, key } : null;
+    d.scanError = failed;
+    paint();
+  }
+  /** A folder was picked or typed: use it itself when it is empty or already a workspace, else
+      make the workspace folder inside it. */
+  async function chooseFolder(d, path) {
+    Object.assign(d, { pathMode: "custom", customBase: path, exact: true });
+    await scanFolder(d);
+    if (state.dialog !== d || d.pathMode !== "custom" || d.customBase !== path) return;
+    // A drive root (D:\\) can't be the workspace itself, but one can be made in it.
+    const root = /^([a-z]:)?[\\/]*$/i.test(path);
+    if (!root && (d.scan?.key !== path || d.scan.isRepo || d.scan.workspace || (d.scan.exists && d.scan.empty))) return;
+    d.exact = false;
+    await scanFolder(d);
+  }
+  async function linkRepo(d, name, path) {
+    await app.invoke("desktop.spaceRepoLink", { spaceId: d.spaceId, name, path, wsPath: wsPathOf(d) });
+    d.repoPick = null;
+    await refreshRepoStatus(d);
+    if (d.type === "space-onboard") await scanFolder(d);
+    paint();
+  }
   async function refreshRepoStatus(d) {
     if (!d?.spaceId) return;
     try {
-      const wsPath = d.wsPath || d.detail?.local?.localWsPath || undefined;
+      const wsPath = wsPathOf(d);
       d.repoStatus = await app.invoke("desktop.spaceReposStatus", { spaceId: d.spaceId, ...(wsPath ? { wsPath } : {}) });
     } catch { /* ignore if not supported or offline */ }
   }
@@ -927,7 +1163,58 @@ export function installSetupEdit(app) {
       yes: T(`Remove ${id}`, `เอา ${id} ออก`),
       text: T(`Remove ${id} from this Space? Cloned folders on each device stay untouched.`, `เอา ${id} ออกจาก Space นี้ไหม? โฟลเดอร์ที่โคลนไว้แล้วบนแต่ละเครื่องจะไม่ถูกลบ`),
     }, () => saveRepos(d, reposOf(d.detail).filter((r) => r.name !== id), T(`Removed ${id}.`, `เอา ${id} ออกแล้ว`))),
+    // ---- a checkout this device already has
+    "se-repo-pick": async (d, id) => {
+      if (d.picking) return; // one folder picker at a time
+      d.picking = true;
+      let path;
+      try { path = await app.invoke("workspace.pick"); } finally { d.picking = false; }
+      if (!path) return;
+      const info = await app.invoke("desktop.spaceRepoInspect", { spaceId: d.spaceId, name: id, path });
+      d.repoErrors = {};
+      d.confirm = null;
+      d.repoPick = { ...info, name: id };
+      paint();
+    },
+    "se-repo-pick-cancel": (d) => { d.repoPick = null; if (d.confirm?.near) d.confirm = null; paint(); },
+    "se-repo-link": async (d, id) => {
+      if (d.repoPick?.name !== id || d.repoPick.state !== "match") return;
+      await linkRepo(d, id, d.repoPick.path);
+      app.announce(T(`${id} uses your folder.`, `${id} ใช้โฟลเดอร์เดิมแล้ว`));
+    },
+    "se-scan-use": async (d, id) => {
+      const found = hasScan(d) && scanGroups(d).missing.find((m) => m.repo?.name === id)?.found;
+      if (!found) return;
+      await linkRepo(d, id, found.path);
+      app.announce(T(`${id} uses your folder.`, `${id} ใช้โฟลเดอร์เดิมแล้ว`));
+    },
+    "se-scan-compare": async (d, id) => {
+      if (d.scanCompare?.relPath === id) { d.scanCompare = null; paint(); return; }
+      const c = d.scanCompare = { relPath: id };
+      paint();
+      try { c.both = await app.invoke("desktop.spaceFolderCompare", { spaceId: d.spaceId, relPath: id, ...folderChoice(d) }); }
+      catch (e) { c.error = app.detailError ? app.detailError(e) : String(e?.message || e); }
+      if (d.scanCompare === c) paint();
+    },
+    "se-repo-unlink": async (d, id) => {
+      await app.invoke("desktop.spaceRepoUnlink", { spaceId: d.spaceId, name: id, wsPath: wsPathOf(d) });
+      await refreshRepoStatus(d);
+      paint();
+      app.announce(T(`Unlinked ${id}. Your folder was not changed.`, `เลิกเชื่อม ${id} แล้ว โฟลเดอร์ของคุณไม่ถูกแก้`));
+    },
+    "se-repo-pick-add": (d) => {
+      if (!d.repoPick) return null;
+      const { path, origin, folder } = d.repoPick;
+      const name = sharedRepoName(folder, origin);
+      const bad = repoNameError(name, reposOf(d.detail), th()) || repoUrlError(origin, th());
+      if (bad) err(bad);
+      return ask(d, { always: true, near: true, text: T(`Add repo ${name} to this Space?`, `เพิ่ม repo ${name} ใน Space นี้ไหม?`) }, async () => {
+        await saveRepos(d, [...reposOf(d.detail), { name, url: origin }], T(`Added ${name}.`, `เพิ่ม ${name} แล้ว`));
+        await linkRepo(d, name, path);
+      });
+    },
     "se-repos-refresh": async (d) => {
+      d.repoPick = null;
       await refreshRepoStatus(d);
       paint();
     },
@@ -936,8 +1223,9 @@ export function installSetupEdit(app) {
       const statusMap = new Map((d.repoStatus?.repos || []).map((r) => [r.name, r]));
       const missing = list.filter((r) => (statusMap.get(r.name)?.state || "missing") === "missing");
       if (!missing.length) return;
+      d.repoPick = null;
       d.repoErrors = {};
-      const wsPath = d.wsPath || d.detail?.local?.localWsPath || undefined;
+      const wsPath = wsPathOf(d);
       let cloned = 0;
       for (const r of missing) {
         d.repoCloning = r.name;
@@ -1068,7 +1356,14 @@ export function installSetupEdit(app) {
     const el = e.target;
     const d = host()?.d;
     if (!d) return;
-    if (el.dataset?.seSelect) {
+    if (el.dataset?.seTick) {
+      d.scanTicks = { ...(d.scanTicks || {}), [el.dataset.seTick]: el.checked };
+      paint();
+    } else if (d.type === "space-onboard" && el.dataset?.soInput === "customBase") {
+      void chooseFolder(d, el.value.trim());
+    } else if (d.type === "space-onboard" && el.dataset?.soInput === "wsFolderName") {
+      void scanFolder(d);
+    } else if (el.dataset?.seSelect) {
       d[el.dataset.seSelect] = el.value;
       if (el.dataset.seSelect === "apTemplate") {
         const t = (d.templates || []).find((x) => x.id === el.value);
@@ -1095,5 +1390,5 @@ export function installSetupEdit(app) {
     }
   });
 
-  return { reconcile: reconcileTemplate };
+  return { reconcile: reconcileTemplate, scanFolder, chooseFolder };
 }

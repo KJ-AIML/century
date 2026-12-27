@@ -15,6 +15,7 @@ mod space_channel_admin;
 mod space_members;
 pub mod setup_propose;
 mod space_repos;
+mod space_scan;
 mod space_setup;
 mod spaces;
 mod space_sync;
