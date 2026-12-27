@@ -44,6 +44,9 @@
 #page :is(.hm, .ny, .ss) :is(.hm-btn.primary, .ny-btn.is-primary, .ss-btn.primary) { background: var(--primary-bg); color: var(--fg-on-primary); box-shadow: none; }
 #page :is(.hm, .ny, .ss) :is(.hm-btn.primary, .ny-btn.is-primary, .ss-btn.primary):hover { background: var(--primary-bg-hover); }
 #page :is(.hm, .ny, .ss) :is(.hm-btn.primary, .ny-btn.is-primary, .ss-btn.primary):active { background: var(--primary-bg-press); }
+#page .ny .ny-btn.is-primary.is-approve { background: var(--approve-bg); color: var(--fg-on-approve); }
+#page .ny .ny-btn.is-primary.is-approve:hover { background: var(--approve-bg); filter: brightness(1.08); }
+#page .ny .ny-btn.is-primary.is-approve:active { background: var(--approve-bg); filter: brightness(.92); }
 #page :is(.hm, .ny, .ss) :is(.hm-btn, .ny-btn, .ss-btn) .glyph { width: 14px; height: 14px; }
 #page :is(.hm, .ny, .ss) :is(.hm-btn, .ss-btn) kbd { font: inherit; font-size: 11px; opacity: .6; margin-left: 2px; background: none; border: 0; padding: 0; box-shadow: none; }
 #page :is(.hm, .ny, .ss) :is(.hm-ghost, .ny-ghost, .ss-ghost, .hm-link, .ss-link) {

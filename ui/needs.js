@@ -12,6 +12,7 @@ import { isInApp, isNative } from "./views.js";
 import { requestCard, requestWords } from "./requests.js";
 import { contextDetail } from "./context-care.js";
 import { chatTh } from "./chat-th.js";
+import { approveClass } from "./approve-tone.js";
 
 /** Kind label, verb, action and glyph for one queue item (same words as today's queue rows). */
 export function needsMeta(item) {
@@ -142,7 +143,7 @@ export function needsDetail(s, item) {
       const run = 'data-run="' + esc(request.runId) + '"';
       acts = (request.detailTruncated
         ? btn("Read full request", "request", { id: row.id, cls: "ny-btn is-primary", glyph: "open" })
-        : `<button type="button" class="ny-btn is-primary" data-act="answer" data-id="${esc(row.id)}" data-allow="yes" ${run} data-key="a" aria-keyshortcuts="A">${icon("check", 14)}Approve once</button><kbd aria-hidden="true">A</kbd>`) +
+        : `<button type="button" class="ny-btn is-primary${approveClass(request)}" data-act="answer" data-id="${esc(row.id)}" data-allow="yes" ${run} data-key="a" aria-keyshortcuts="A">${icon("check", 14)}Approve once</button><kbd aria-hidden="true">A</kbd>`) +
         `<button type="button" class="ny-btn" data-act="answer" data-id="${esc(row.id)}" data-allow="no" ${run} data-key="d" aria-keyshortcuts="D">Decline</button><kbd aria-hidden="true">D</kbd>` +
         (request.detailTruncated ? "" : btn("Review request", "request", { id: row.id, cls: "ny-ghost" }));
     }

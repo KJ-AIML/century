@@ -18,6 +18,7 @@ import {
 import { workspace, sessions, tasks, alphabeticalSessions, taskGroups, spaceChannelBinding } from "./views.js";
 import {attentionItems, isGlobal, realProjects, sessionAttention} from "./portfolio.js";
 import { readingPanel } from "./reader.js";
+import { approveClass } from "./approve-tone.js";
 import { renderSpaceDialog } from "./spaces.js";
 import { agentWorkDialog } from "./agent-work.js";
 import { paletteShell } from "./search-palette.js";
@@ -553,7 +554,7 @@ export function dialogContent(s) {
     const body = r.detailTruncated ? d.fullBody : r.detail || "";
     const run = 'data-run="' + esc(r.runId) + '"';
     const actions = pending ? btn("Decline","answer",{id:r.id,attrs:'data-allow="no" ' + run}) +
-      btn("Approve once","answer",{cls:"button primary",glyph:"check",id:r.id,
+      btn("Approve once","answer",{cls:"button primary" + (body == null ? "" : approveClass(r,body)),glyph:"check",id:r.id,
         attrs:'data-allow="yes" ' + run + (body == null ? " disabled" : "")}) : "";
     return readingPanel(s,{
       kind:"Review request", title:r.label, person:session,

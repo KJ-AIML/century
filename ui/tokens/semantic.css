@@ -41,6 +41,9 @@
   --primary-bg-hover: var(--c-white);
   --primary-bg-press: var(--c-onyx-84);
   --fg-on-primary: var(--c-onyx-4);
+  /* Approve once: the only filled green button (ui/approve-tone.js). */
+  --approve-bg: var(--c-jade-42);
+  --fg-on-approve: var(--c-onyx-4);
   --knob: var(--c-onyx-93);
   --scrollbar-thumb: var(--c-white-a22);
 
@@ -169,6 +172,7 @@
   --primary-bg: var(--c-graphite-91);
   --primary-bg-press: var(--c-graphite-81);
   --fg-on-primary: var(--c-graphite-7);
+  --fg-on-approve: var(--c-graphite-7);
   --knob: var(--c-graphite-91);
   --accent-soft: var(--c-coral-18);
   --on-accent: var(--c-graphite-7);
@@ -224,6 +228,8 @@
   --primary-bg-hover: var(--c-graphite-19);
   --primary-bg-press: var(--c-graphite-7);
   --fg-on-primary: var(--c-white);
+  --approve-bg: var(--c-jade-text);
+  --fg-on-approve: var(--c-white);
   --knob: var(--c-white);
   --scrollbar-thumb: var(--c-slate-8-a24);
 
