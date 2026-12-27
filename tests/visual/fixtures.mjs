@@ -284,7 +284,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, boardPosts = 0, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, filesMode = '', chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, trust = false, ask = false, turns = false, imgMode = '', setup = false, setupProposal = false, repos = false, checkpoint = false, surface = '', context = false, hang = [], storage = {} }) {
+export function initScript({ kind, theme, platform, view, boardPosts = 0, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, filesMode = '', chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, trust = false, ask = false, cards = '', turns = false, imgMode = '', setup = false, setupProposal = false, repos = false, checkpoint = false, surface = '', context = false, hang = [], storage = {} }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -512,6 +512,39 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
       SNAP.prompts = [...(SNAP.prompts || []),
         { id: 'p5', sessionId: 's2', runId: 'r1', taskId: 't1', messageId: 'ak1', source: 'ask', spec: ASK, status: 'pending', agent: 'Molt', provider: 'Claude', workspaceId: 'ws1', createdAt: ${NOW} - 60000 }];
     }
+    // Suggested cards (suggested-cards.js): Molt suggests three for the Space board in #general, or
+    // Jackal three for the project on its own card. desktop.cardsAdd answers like the backend.
+    const CARDS_MODE = ${JSON.stringify(cards)};
+    if (CARDS_MODE) {
+      const inSpace = CARDS_MODE === 'space', task = inSpace ? 't1' : 't2', who = inSpace ? { agent: 'Molt', sessionId: 's2', provider: 'Claude' } : { agent: 'Jackal', sessionId: 's1', provider: 'Codex' };
+      const list = ${JSON.stringify(lang)} === 'th' ? [
+        { title: 'ปิดการดึงข้อมูลเมื่อซ่อนหน้าต่าง', goal: 'แผงสมาชิกหยุดถาม relay ตอนมองไม่เห็น' },
+        { title: 'ขยับปุ่มหัวหน้าต่างไม่ให้ทับช่องค้นหา', goal: 'ใช้ได้ที่ความกว้าง 840 พิกเซล', assignee: 'Jackal', assigneeId: 's1' },
+        { title: 'เขียนแผงสมาชิกใหม่ทั้งหมด', goal: '', similar: 'เขียนแผงสมาชิกใหม่' },
+      ] : [
+        { title: 'Stop polling while the window is hidden', goal: 'The members drawer asks the relay nothing when no one can see it' },
+        { title: 'Keep the caption buttons off the search field', goal: 'Works at 840 px wide', assignee: 'Jackal', assigneeId: 's1' },
+        { title: 'Rewrite the members drawer', goal: '', similar: 'Members drawer in #chat' },
+      ];
+      const spec = { kind: 'choice', title: 'Suggested: 3 cards', detail: list.map((c, i) => (i + 1) + '. ' + c.title).join('\\n'), options: [{ id: 'reject', label: 'Do not use these cards' }], questions: [], text: false, cards: list };
+      THREADS[task].push({ id: 'sc0', seq: 40, taskId: task, author: who.agent, sessionId: who.sessionId, recipientId: null, replyTo: null, kind: 'note',
+        body: who.agent + ' suggests 3 cards for the board. Nothing is added until you choose.\\n' + tagged('century-request:', { id: 'p20', agent: who.agent, ...spec }), createdAt: ${NOW} - 20000 });
+      SNAP.prompts = [...(SNAP.prompts || []), { id: 'p20', runId: 'r1', taskId: task, messageId: 'sc0', source: 'cards', spec, status: 'pending', workspaceId: 'ws1', createdAt: ${NOW} - 20000, ...who }];
+    }
+    const answerCards = (p, add) => {
+      const row = SNAP.prompts.find((x) => x.messageId === p.messageId), inSpace = row.taskId === 't1';
+      const added = [...(row.answer?.added || [])];
+      for (const pick of (add ? p.picks : [])) {
+        const id = 'made-' + pick.i;
+        added.push({ i: pick.i, id, title: pick.title, assignee: pick.assignee });
+        if (inSpace) DETAIL.boardCards.push({ id, title: pick.title, body: '', stage: 'open', assignee: pick.assignee, author: 'You', createdAt: Date.now(), updatedAt: Date.now() });
+        else SNAP.tasks.push({ id, workspaceId: 'ws1', title: pick.title, goal: '', stage: 'todo', updatedAt: Date.now(), rank: 1 });
+      }
+      const label = added.length ? 'Added ' + added.length + ' of 3 cards' : 'Not used';
+      Object.assign(row, { status: 'answered', answer: { choice: add ? 'add' : 'reject', added }, answerLabel: label, answeredBy: 'You', answeredDevice: 'KJ-MBP', answeredAt: Date.now() });
+      THREADS[row.taskId].push({ id: 'cs-' + added.length, seq: 98, taskId: row.taskId, author: row.agent, sessionId: row.sessionId, recipientId: null, replyTo: null, kind: 'note', body: label + '\\n' + tagged('century-request-status:', { id: row.id, status: 'answered', label, by: 'You', device: 'KJ-MBP', at: Date.now(), added }), createdAt: Date.now() });
+      return { id: row.id, status: 'answered', added };
+    };
     const SETUP_PROPOSAL = ${JSON.stringify(Boolean(setupProposal))};
     const SETUP_SPEC = { kind: 'setup', title: 'Add #design and clone note', detail: 'Pinned brief · Add 1 channel · docs/SETUP.md', spaceId: 'sp1',
       proposal: { summary: 'Add #design and clone note', brief: 'Start in #design.', channels: { add: [{ name: 'design', topic: 'UI' }] },
@@ -603,8 +636,16 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
     // W2 notifications: #general (t1) has 3 unread posts, one mentioning you, until it is marked read.
     const NOTIFY = ${JSON.stringify(notify)};
     if (NOTIFY) Document.prototype.hasFocus = () => true;
+    // notify: 'named' = posts that name you on two Local cards (ui/named-marks.js).
+    const NAMED = NOTIFY === 'named' ? { t2: { workspaceId: 'ws1', mentions: 2, ids: ['n2', 'n3'] }, t3: { workspaceId: 'ws1', mentions: 1, ids: ['z1'] } } : {};
     let unreadT1 = NOTIFY ? { unread: 3, mentions: 1, readSeq: 3, lastSeq: 6, firstUnreadSeq: 4 } : null;
     const handlers = {
+      'unread.named': () => ({ tasks: NAMED }),
+      'unread.namedSeen': (p) => {
+        const row = NAMED[p.taskId], ids = row ? row.ids.filter((id) => !p.messageIds.includes(id)) : [];
+        if (ids.length) NAMED[p.taskId] = { ...row, ids, mentions: ids.length }; else delete NAMED[p.taskId];
+        return { seen: p.messageIds.length };
+      },
       'unread.counts': () => ({ tasks: unreadT1 ? { t1: unreadT1 } : {} }),
       'unread.mark': (p) => { if (unreadT1) unreadT1 = { ...unreadT1, unread: 0, mentions: 0, readSeq: 6, firstUnreadSeq: null }; return { taskId: p.taskId, readSeq: 6 }; },
       'desktop.notify': () => ({ id: 1, shown: true }), 'desktop.badge': (p) => ({ count: p.count }),
@@ -799,6 +840,8 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
       'agent.templates.delete': (p) => { const before = TEMPLATES.length; TEMPLATES = TEMPLATES.filter((t) => t.builtin || t.id !== p.id); return { id: p.id, deleted: TEMPLATES.length < before }; },
       'agent.mcp.check': (p) => ({ ok: true, checked: 'initialize', ms: 120, message: 'Connected to ' + p.name + '-mcp 1.0 in 120 ms.' }),
       'prompt.answer': (p) => answerPrompt(p),
+      'desktop.cardsAdd': (p) => answerCards(p, true),
+      'desktop.cardsDismiss': (p) => answerCards(p, false),
       'desktop.spaceSetupApply': (p) => answerPrompt({ ...p, choice: 'apply' }),
       'desktop.spaceSetupReject': (p) => answerPrompt({ ...p, choice: 'reject' }),
       // Context care: Restart with summary.

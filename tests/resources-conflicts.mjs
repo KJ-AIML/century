@@ -194,7 +194,7 @@ console.log("resources + conflicts ok");
   assert.match(listTh, /ใช้ของฉัน/);
   assert.match(listTh, /ไฟล์ rules/);
   const diffTh = spaceResources({ ...th, ...s, resView: "diff", resDiff: { relPath: "rules/AGENTS.md", local, remote } }, detail, rch);
-  assert.match(diffTh, /เอเจนต์ทุกตัวในเวิร์กสเปซนี้ทำตามไฟล์นี้/);
+  assert.match(diffTh, /เอเจนต์ทุกตัวในโปรเจกต์นี้ทำตามไฟล์นี้/);
   assert.match(diffTh, /อัปโหลดเป็น v7/);
   const confTh = resolveDialog({ ...th, dialog: { type: "space-resolve", relPath: "rules/AGENTS.md", keep: "theirs" } }, (t) => t);
   assert.match(confTh, /ฉันดู diff แล้ว/);

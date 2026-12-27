@@ -39,6 +39,24 @@ const BAD_ASSIGNEE_ID = {
   bodyJson: JSON.stringify({ error: "assigneeId is a session or device ID." }),
 };
 
+/** A stored board card as `createBoardCard` returns it. */
+function boardCardRow(row: Record<string, unknown>) {
+  return {
+    id: String(row.id),
+    channelId: String(row.channel_id),
+    title: String(row.title),
+    body: String(row.body),
+    stage: String(row.stage),
+    assignee: String(row.assignee),
+    assigneeId: String(row.assignee_id ?? ""),
+    author: String(row.author),
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at),
+    rank: Number(row.rank),
+    issueId: String(row.issue_id ?? ""),
+  };
+}
+
 export interface SpaceRpcResult {
   removedFromRooms?: string[];
   status: number;
@@ -1362,6 +1380,19 @@ export class SpaceHub extends DurableObject<Env> {
         : "You";
     const assigneeId = nextAssigneeId(payload, assignee, null);
     if (assigneeId === undefined) return BAD_ASSIGNEE_ID;
+    // A suggested card (Century's cards-propose) brings its own ID, so sending it again after a
+    // lost answer, or confirming on two computers at once, gives the card it already made.
+    const givenId = typeof payload.id === "string" && /^cp-[A-Za-z0-9-]{4,90}$/.test(payload.id) ? payload.id : "";
+    if (givenId) {
+      const row = this.ctx.storage.sql
+        .exec(
+          "SELECT id, channel_id, title, body, stage, assignee, assignee_id, author, created_at, updated_at, rank, issue_id FROM space_board_cards WHERE space_id = ? AND id = ?",
+          spaceId,
+          givenId,
+        )
+        .toArray()[0];
+      if (row) return { status: 200, bodyJson: JSON.stringify({ existing: true, card: boardCardRow(row) }) };
+    }
     // Start work on an issue: the card links to the issue and the issue to the card. An issue
     // has one card; asking again returns the card it already has (two devices, or an agent
     // claiming an issue someone already started).
@@ -1390,26 +1421,16 @@ export class SpaceHub extends DurableObject<Env> {
           status: 200,
           bodyJson: JSON.stringify({
             existing: true,
-            card: {
-              id: String(existing.id),
-              channelId: String(existing.channel_id),
-              title: String(existing.title),
-              body: String(existing.body),
-              stage: String(existing.stage),
-              assignee: String(existing.assignee),
-              assigneeId: String(existing.assignee_id ?? ""),
-              author: String(existing.author),
-              createdAt: Number(existing.created_at),
-              updatedAt: Number(existing.updated_at),
-              rank: Number(existing.rank),
-              issueId: String(existing.issue_id ?? ""),
-            },
+            card: boardCardRow(existing),
           }),
         };
       }
     }
     const now = Date.now();
-    const id = crypto.randomUUID();
+    // IDs are unique across all Spaces here. One another Space already uses is not taken from the
+    // sender: the card gets its own.
+    const taken = givenId && this.ctx.storage.sql.exec("SELECT 1 FROM space_board_cards WHERE id = ?", givenId).toArray().length > 0;
+    const id = givenId && !taken ? givenId : crypto.randomUUID();
     const rank = this.boardEdgeRank(spaceId, stage, payload.position === "end", id);
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec(

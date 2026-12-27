@@ -21,6 +21,24 @@ export function needsChip(s) {
     esc(label) + '">' + icon("inbox", 14) + (n ? '<span class="num">' + n + "</span>" : "") + '<span class="chip-label">' + esc(th ? "รอคุณอยู่" : "Needs you") + '</span></button>';
 }
 
+/**
+ * The words in index.html carry their Thai in data-th. Shows them in the app language: the
+ * aria-label (and the title that repeats it), or the text of an element without a label.
+ */
+let staticTh = false;
+export function staticWords(th, root = document) {
+  if (th === staticTh) return;
+  staticTh = th;
+  for (const el of root.querySelectorAll("[data-th]")) {
+    const labelled = el.hasAttribute("aria-label");
+    el.dataset.en ||= labelled ? el.getAttribute("aria-label") : el.textContent;
+    const word = th ? el.dataset.th : el.dataset.en;
+    if (!labelled) { el.textContent = word; continue; }
+    el.setAttribute("aria-label", word);
+    if (el.title) el.title = word;
+  }
+}
+
 /** The title-bar search button's words (its markup is static in index.html; app.js sets the text). */
 export function searchLabel(s) {
   return s?.settings?.language === "th" ? "ค้นหาใน Century" : "Search Century";

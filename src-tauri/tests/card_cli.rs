@@ -109,3 +109,40 @@ fn agents_add_and_move_cards_at_the_end_of_a_column_by_default() {
     assert!(run(&["move", &id(&third), "shipped"]).is_err());
     assert!(run(&["card-add", ws]).is_err());
 }
+
+/// `cards-propose` through the real command: a proposal, never a card; and no command accepts one.
+#[test]
+fn an_agent_suggests_cards_and_has_no_way_to_add_them() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = temp.path().join("isolated-board.sqlite3");
+    let store = Store::open(&db).unwrap();
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_century-board"))
+            .args(args)
+            .env("CENTURY_BOARD_DB", &db)
+            .env("CENTURY_SESSION_ID", "sample-tests")
+            .env_remove("CENTURY_RUN_ID")
+            .output()
+            .unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let before = store.apply("snapshot", json!({})).unwrap()["tasks"].as_array().unwrap().len();
+    let (ok, out, err) = run(&["cards-propose", "sample-retry", "--json", r#"[{"title":"Write the notes"},{"title":"Pick a date","goal":"A Friday"}]"#]);
+    assert!(ok, "{err}");
+    let row: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!((row["status"].as_str(), row["cards"].as_u64()), (Some("pending"), Some(2)));
+    let (id, message) = (row["id"].as_str().unwrap(), row["messageId"].as_str().unwrap());
+    for args in [
+        vec!["cards-add", "sample-retry", message],
+        vec!["cards.add", "sample-retry", message],
+        vec!["cards-accept", id],
+        vec!["cards-propose", "sample-retry", "--accept", id],
+    ] {
+        assert!(!run(&args).0, "{args:?}");
+    }
+    let snap = store.apply("snapshot", json!({})).unwrap();
+    assert_eq!(snap["tasks"].as_array().unwrap().len(), before);
+    assert_eq!(snap["prompts"][0]["status"], "pending");
+    let (_, help, _) = run(&["--help"]);
+    assert!(help.contains("cards-propose TASK_ID --json JSON | --stdin") && help.contains("create one card directly") && help.contains("more than three"));
+}

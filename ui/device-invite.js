@@ -50,7 +50,7 @@ export async function inviteDevice(s, invoke) {
     {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",hour12:false});
   const benefits = [
     [true,t(space.name+" only, including channels, the task board, issues and shared files",
-      "เฉพาะ "+space.name+" รวมถึงห้องแชท บอร์ดงาน ปัญหา และไฟล์ที่แชร์")],
+      "เฉพาะ "+space.name+" รวมถึงห้องแชท บอร์ดงาน Issue และไฟล์ที่แชร์")],
     [true,t("A seat for its own agents, set up on that device","เพิ่มเอเจนต์ของอุปกรณ์นั้นได้เมื่อตั้งค่า")],
     [false,t("No other Spaces on "+invite.label+" or any other relay","ไม่รวม Space อื่นใน "+invite.label+" หรือรีเลย์อื่น")],
     [false,t("No sessions, worktrees or Tools & secrets from this device","ไม่รวมเซสชัน worktree หรือเครื่องมือและข้อมูลลับของเครื่องนี้")],
@@ -118,7 +118,7 @@ export function previewCard(t, data) {
         "เพิ่มในตั้งค่า › รีเลย์ ชื่อ “"+esc(data.label)+"” สำหรับ Space นี้เท่านั้น")}</p>
       <h3>${t("Channels","ห้อง")}</h3>
       <div class="di-channels">${data.channels.map(name=>`<span>${data.chatChannels?.includes(name)?"#":""}${esc(name)}</span>`).join("")}</div>
-    </div><p>${t("Next, choose a workspace folder on this device and seat an agent.","ถัดไป เลือกโฟลเดอร์เวิร์กสเปซบนเครื่องนี้และเพิ่มเอเจนต์")}</p>`;
+    </div><p>${t("Next, choose a workspace folder on this device and seat an agent.","ถัดไป เลือกโฟลเดอร์โปรเจกต์บนเครื่องนี้และเพิ่มเอเจนต์")}</p>`;
 }
 
 export function joinDevice(s, invoke, onboard, showError, rejoin = false) {

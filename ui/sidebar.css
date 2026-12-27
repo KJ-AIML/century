@@ -316,6 +316,7 @@ body.empty-welcome #app-shell .rail #local-rail { display: none; }
 }
 #app-shell .rail .sb-dot[data-tone="warn"] { background: var(--warn-fg); }
 #app-shell .rail .sb-dot[data-tone="ok"] { background: var(--ok-fg); }
+#app-shell .rail .sb-dot[data-tone="work"] { background: var(--work-solid); }
 #app-shell .rail .sb-dot[data-tone="info"] { background: var(--info); }
 #app-shell .rail .sb-row .rail-unread-dot { width: 6px; height: 6px; margin-inline-start: 6px; box-shadow: none; vertical-align: 1px; }
 #app-shell .rail .sb-note { display: block; padding: 4px 8px; color: var(--fg-muted); font-size: 12px; }
@@ -324,9 +325,9 @@ body.empty-welcome #app-shell .rail #local-rail { display: none; }
 #app-shell .rail .sb-lead > .sb-stage { width: 12px; height: 12px; }
 #app-shell .rail .sb-stage[data-tone="open"] { color: var(--fg-muted); }
 #app-shell .rail .sb-stage[data-tone="in_progress"],
-#app-shell .rail .sb-row.current .sb-lead > .sb-stage[data-tone="in_progress"] { color: var(--ok-fg); }
+#app-shell .rail .sb-row.current .sb-lead > .sb-stage[data-tone="in_progress"] { color: var(--work-solid); }
 #app-shell .rail .sb-stage[data-tone="review"],
-#app-shell .rail .sb-row.current .sb-lead > .sb-stage[data-tone="review"] { color: var(--info); }
+#app-shell .rail .sb-row.current .sb-lead > .sb-stage[data-tone="review"] { color: var(--stage-review); }
 #app-shell .rail .sb-stage[data-tone="done"],
 #app-shell .rail .sb-row.current .sb-lead > .sb-stage[data-tone="done"] { color: var(--ok-fg); }
 
@@ -353,7 +354,7 @@ body.empty-welcome #app-shell .rail #local-rail { display: none; }
   background: var(--sb-bg);
   box-shadow: 0 0 0 2px var(--sb-bg), inset 0 0 0 1.5px var(--fg-muted);
 }
-#app-shell .rail .sb-presence[data-presence="working"] { background: var(--ok-fg); box-shadow: 0 0 0 2px var(--sb-bg); }
+#app-shell .rail .sb-presence[data-presence="working"] { background: var(--work-solid); box-shadow: 0 0 0 2px var(--sb-bg); }
 #app-shell .rail .sb-presence[data-presence="needs"] { background: var(--warn-fg); box-shadow: 0 0 0 2px var(--sb-bg); }
 #app-shell .rail .sb-presence[data-presence="failed"] { background: var(--danger-fg); box-shadow: 0 0 0 2px var(--sb-bg); }
 #app-shell .rail .sb-presence[data-presence="offline"] { background: var(--border-strong); box-shadow: 0 0 0 2px var(--sb-bg); }

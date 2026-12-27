@@ -63,7 +63,7 @@ const timeout = networkError(Object.assign(new Error("The operation was aborted"
 assert.match(timeout.message, /^Can't reach the Cloud Relay at relay\.example\.workers\.dev \(TimeoutError\)/);
 const other = new Error("Invalid relay access secret.");
 assert.equal(networkError(other, "https://r/x"), other, "HTTP errors pass through unchanged");
-assert.match(appJs, /Can't reach the Cloud Relay\/\.test\(detailError\(err\)\) && !state\.relayUnreachable/, "the poll flips the footer to Relay unreachable");
+assert.match(appJs, /Can't reach the Cloud Relay\/\.test\(rawError\(err\)\) && !state\.relayUnreachable/, "the poll flips the footer to Relay unreachable");
 
 // F7 + F8 + F11: layout fixes stay in the stylesheets.
 assert.match(read("ui/conversation.css"), /\.conv-head \{\n  display: flex;\n  flex-wrap: nowrap;/, "the conversation header is one row");

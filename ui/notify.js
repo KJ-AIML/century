@@ -17,6 +17,7 @@ import { NOTIFY_TYPES, TIME, readNotifyPrefs, saveNotifyPrefs, inQuietHours } fr
 import { attentionItems } from "./portfolio.js";
 import { needsCount } from "./shell.js";
 import { taskMuted, mutedMap } from "./unread.js";
+import { createNamedMarks } from "./named-marks.js";
 import { createGate, LEGACY_SPACES_MS, WATCH_LIMIT } from "./sync-watch.js";
 import { mergeSpaceSummary } from "./space-admin.js";
 
@@ -55,13 +56,14 @@ export function needsEvents(data, th = false) {
       // A request card: the notification opens it in its conversation (or Needs you).
       out.set(`needs:prompt:${item.row.id}`, {
         type: "needs", key: `needs:prompt:${item.row.id}`,
-        title: T(`${who} needs your answer`, `${who} รอคำตอบจากคุณ`),
-        body: clip(item.row.label || "", 160),
+        ...(item.request?.spec.kind === "cards"
+          ? { title: item.row.label, body: clip(item.request.spec.cards.map((c) => c.title).join(" · "), 160) }
+          : { title: T(`${who} needs your answer`, `${who} รอคำตอบจากคุณ`), body: clip(item.row.label || "", 160) }),
         target: item.task ? { type: "task", taskId: item.task.id, messageId: item.row.questionId || "" } : { type: "needs", kind: "prompt", id: item.row.id },
       });
       continue;
     }
-    const title = item.kind === "approval" ? T("Approval requested", "มีคำขออนุมัติ")
+    const title = item.kind === "approval" ? T("Approval requested", "มีคำขออนุญาต")
       : item.kind === "terminal" ? T("Terminal needs input", "เทอร์มินัลรอคำตอบ") : T("Question for you", "มีคำถามถึงคุณ");
     out.set(`needs:${item.kind}:${item.row.id}`, {
       type: "needs", key: `needs:${item.kind}:${item.row.id}`, title,
@@ -137,7 +139,7 @@ export function assignedEvents(prev, next, { names = ["You"], th = false } = {})
       const issue = kind === "issues";
       events.push({
         type: "assigned", key: `assigned:${next.space.id}:${r.id}:${r.assignee}`,
-        title: issue ? T("Issue assigned to you", "มี issue มอบหมายให้คุณ") : T("Card assigned to you", "มีการ์ดมอบหมายให้คุณ"),
+        title: issue ? T("Issue assigned to you", "มี Issue มอบหมายให้คุณ") : T("Card assigned to you", "มีการ์ดมอบหมายให้คุณ"),
         body: `${space} · ${issue && r.number ? "#" + r.number + " " : ""}${clip(r.title, 120)}`,
         target: { type: "space", spaceId: next.space.id, channelId: channel(issue ? "issues" : "board"), ...(issue ? { issueId: r.id } : {}) },
       });
@@ -212,6 +214,7 @@ export function installNotify(app) {
   const spaceSeen = new Map();
   const seen = new Set();
   let queue = [], flushTimer = null, firstQueued = 0;
+  const named = createNamedMarks({ state, invoke: app.invoke, names: () => myNames(state.settings), focused, sheetOpen, paint: () => app.paint() });
   state.unread = state.unread || {};
 
   async function flush() {
@@ -293,6 +296,7 @@ export function installNotify(app) {
     let repaint = false;
     try { repaint = await loadUnread(); } catch {}
     if (await markVisible()) repaint = true;
+    if (await named.load()) repaint = true;
     if (repaint) { app.paint(); app.paintThread?.(); }
   }
 
@@ -398,7 +402,7 @@ export function installNotify(app) {
       try {
         const res = await app.invoke("desktop.notify", {
           kind: "test", title: T("Notifications are on", "การแจ้งเตือนเปิดอยู่"),
-          body: T("This is how Century tells you when agents need you.", "Century จะแจ้งแบบนี้เมื่อเอเจนต์รอให้คุณตอบหรืออนุมัติ"),
+          body: T("This is how Century tells you when agents need you.", "Century จะแจ้งแบบนี้เมื่อเอเจนต์รอให้คุณตอบหรืออนุญาต"),
           sound: p.sound, target: { type: "needs" },
         });
         app.announce(res?.limited ? T("Too many notifications this minute. Try again shortly.", "แจ้งเตือนบ่อยเกินไปในนาทีนี้ ลองใหม่อีกครั้ง")
@@ -427,5 +431,5 @@ export function installNotify(app) {
   setInterval(() => { pollSpaces(); }, app.syncWatch ? 15_000 : 90_000);
   window.__TAURI__?.event?.listen?.("century-notification-open", (e) => openTarget(e?.payload || {}))?.catch?.(() => {});
 
-  return { afterRefresh, openTarget, syncBadge };
+  return { afterRefresh, openTarget, syncBadge, sight: named.sight };
 }

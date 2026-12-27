@@ -636,7 +636,7 @@ h1 {
 }
 .session-mark { width: 14px; height: 14px; display: inline-grid; place-items: center; flex: none; color: var(--muted); vertical-align: middle; }
 .session-mark .glyph { display: block; width: 13px; height: 13px; stroke-width: 2.3px; }
-.session-mark[data-signal="working"] { color: var(--positive); }
+.session-mark[data-signal="working"] { color: var(--work-fg); }
 .session-mark[data-signal="needsYou"] { background: var(--amber); color: var(--bg); border-radius: 50%; }
 .session-mark[data-signal="needsYou"] .glyph { width: 11px; height: 11px; stroke-width: 3px; }
 .session-mark[data-signal="failed"] { color: var(--danger); }
@@ -868,7 +868,7 @@ h1 {
   font-weight: 550;
 }
 [data-tone="open"] { --stage-ink: var(--muted); --lamp: var(--meter-open); }
-[data-tone="in_progress"] { --stage-ink: var(--positive); --lamp: var(--meter-working); }
+[data-tone="in_progress"] { --stage-ink: var(--work-fg); --lamp: var(--meter-working); }
 [data-tone="review"] { --stage-ink: var(--review); --lamp: var(--meter-review); }
 [data-tone="done"] { --stage-ink: var(--done); --lamp: var(--meter-done); }
 .stage-distribution { display: flex; gap: 3px; height: 34px; padding: 3px; overflow: hidden; border-radius: 5px; background: #171819; border: 1px solid #424344; }
@@ -886,8 +886,8 @@ h1 {
   display: inline-block;
 }
 .stage-mark.in_progress {
-  border-color: var(--positive);
-  background: linear-gradient(to right, var(--positive) 50%, transparent 50%);
+  border-color: var(--work-solid);
+  background: linear-gradient(to right, var(--work-solid) 50%, transparent 50%);
 }
 .stage-mark.review {
   border-color: var(--review);

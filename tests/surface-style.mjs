@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Surface: Liquid (default) / Flat (Settings > Appearance > Surface).
+// Surface: Flat (default) / Liquid (Settings > Appearance > Surface).
 // Static: the Flat token block turns sheen, elevation, gradient fills and blur off, cards and
 // dialogs get the 6px radius, and the card/dialog styles read the surface tokens (no hard-coded
 // sheen or --shadow-3 left in ui/*.css). With CHROME_PATH set, in the real app (tests/visual
@@ -41,7 +41,7 @@ for (const f of readdirSync(UI).filter((f) => f.endsWith(".css"))) {
 }
 const html = read("index.html");
 assert.ok(html.indexOf('src="appearance.js"') < html.indexOf('rel="stylesheet"'), "appearance.js runs before any stylesheet");
-assert.match(read("appearance.js"), /root\.dataset\.surface = cfg\.uiSurface === "flat" \? "flat" : "liquid";/);
+assert.match(read("appearance.js"), /root\.dataset\.surface = cfg\.uiSurface === "liquid" \? "liquid" : "flat";/);
 assert.match(read("settings.js"), /seg\("set-ui-surface", cfg\.uiSurface, \[\["liquid", t\("Liquid", "ลิควิด"\)\], \["flat", t\("Flat", "เรียบ"\)\]\]/);
 assert.match(read("settings.js"), /t\("Surface", "พื้นผิว"\)/);
 
@@ -50,12 +50,18 @@ const store = new Map();
 globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k), clear: () => store.clear() };
 const { readSettings, saveSettings, SURFACES } = await import("../ui/settings.js");
 assert.deepEqual(SURFACES, ["liquid", "flat"]);
-assert.equal(readSettings().uiSurface, "liquid", "Liquid is the default");
+assert.equal(readSettings().uiSurface, "flat", "Flat is the default");
+saveSettings({ language: "th" });
+assert.equal("uiSurface" in JSON.parse(store.get("century-settings-v1")), false, "saving another setting does not record a surface nobody chose");
+assert.equal(readSettings().uiSurface, "flat");
+saveSettings({ uiSurface: "liquid" });
+saveSettings({ language: "en" });
+assert.equal(readSettings().uiSurface, "liquid", "a chosen Liquid is kept, also after another setting is saved");
 saveSettings({ uiSurface: "flat" });
 assert.equal(JSON.parse(store.get("century-settings-v1")).uiSurface, "flat", "saved per device");
 assert.equal(readSettings().uiSurface, "flat");
 store.set("century-settings-v1", JSON.stringify({ uiSurface: "glass" }));
-assert.equal(readSettings().uiSurface, "liquid", "an unknown value falls back to Liquid");
+assert.equal(readSettings().uiSurface, "flat", "an unknown value falls back to Flat");
 delete globalThis.localStorage;
 console.log("PASS surface tokens, Flat overrides, no hard-coded sheen/elevation/blur, setting read/save.");
 
@@ -109,8 +115,12 @@ const visible = (v) => layers(v).filter((l) => !/rgba\(\d+, \d+, \d+, 0\)/.test(
 const isHairline = (l) => /^rgba?\([^)]*\) 0px 0px 0px 1px$/.test(l);
 
 try {
-  // Default: Liquid, decided before the first frame.
-  const a = await app();
+  // Default: Flat, decided before the first frame.
+  const fresh = await app();
+  assert.equal(await fresh.ev(() => window.__firstSurface), "flat", "a new install starts Flat");
+  await fresh.page.close();
+  // A chosen Liquid stays.
+  const a = await app({ surface: "liquid" });
   assert.equal(await a.ev(() => window.__firstSurface), "liquid", "first frame is Liquid");
   assert.equal(await a.ev(() => document.documentElement.dataset.surface), "liquid");
   const liquidCard = await a.ev(() => { const s = getComputedStyle(document.querySelector("#page .bd-card")); return { shadow: s.boxShadow, image: s.backgroundImage, radius: s.borderRadius }; });
@@ -144,7 +154,7 @@ try {
   }
 
   // The switch in Settings > Appearance: instant, saved, and kept on the next launch.
-  const s = await app({ kind: "local", view: desk });
+  const s = await app({ kind: "local", view: desk, surface: "liquid" });
   await s.click('#rail-profile [data-view="settings"]');
   await s.until(() => document.body.dataset.screen === "settings", "settings");
   await s.click('.set-nav-item[data-id="appearance"]');
@@ -171,7 +181,7 @@ try {
   await back.until(() => document.documentElement.dataset.surface === "liquid", "back to Liquid");
   assert.equal(JSON.parse(await back.ev(() => localStorage.getItem("century-settings-v1"))).uiSurface, "liquid");
   await back.page.close();
-  console.log("PASS surface in Chrome: Liquid default, Flat before first paint in Black/Graphite/Light, cards/dialog flat, switch instant and saved.");
+  console.log("PASS surface in Chrome: Flat default, chosen Liquid kept, Flat before first paint in Black/Graphite/Light, cards/dialog flat, switch instant and saved.");
 } finally {
   await browser.close();
   server.close();

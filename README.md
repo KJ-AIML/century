@@ -189,6 +189,7 @@ century-board post TASK_ID --kind result --stdin
 century-board reply QUESTION_ID --body "Deduplicated by job ID; both attempts must reuse it."
 century-board ask TASK_ID --session SESSION_ID --for you --body "Which logo should ship on the landing page?"
 century-board ask TASK_ID --session SESSION_ID --for Supplier --body "Please send the updated product photo."
+century-board cards-propose TASK_ID --json '[{"title":"Write the release notes","goal":"One page"}]'  # the owner ticks what reaches the board
 century-board inbox [SESSION_ID] [--after 0]
 century-board wait [SESSION_ID] --after LAST_SEQ --timeout 30
 ```

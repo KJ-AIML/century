@@ -123,7 +123,7 @@ assert.equal(items.owner[0].row.label, spec.title);
 const meta = needsMeta(items.owner[0]);
 assert.equal(meta.verb, "Review");
 setChatLang({ settings: { language: "th" } });
-assert.equal(needsMeta(items.owner[0]).verb, "ตรวจสอบ");
+assert.equal(needsMeta(items.owner[0]).verb, "ดูคำขอ");
 setChatLang({ settings: { language: "en" } });
 
 // Space settings reuses the same editors (no copy).

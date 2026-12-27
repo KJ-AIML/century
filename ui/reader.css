@@ -94,3 +94,6 @@
   .reader-toolbar, .reader-foot { padding-block: 6px; }
   .reader-body { padding-block: 14px 20px; }
 }
+/* Approve once in the approval dialog (green unless it deletes or publishes: approve-tone.js). */
+#modal .button.primary.is-approve { background: var(--approve-bg); color: var(--fg-on-approve); }
+#modal .button.primary.is-approve:hover:enabled { background: var(--approve-bg); filter: brightness(1.08); }

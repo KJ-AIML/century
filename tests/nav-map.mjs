@@ -145,6 +145,7 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "select-space", expect: (d) => ({ exists: "body.in-space", crumb: d.id === "sp2" ? "H1" : space1, current: `.server-pill.is-active[data-id="${d.id}"]`, notExists: '#space-rail [data-act="space-tools"].current, #space-rail [data-act="space-settings"][aria-current]' }) },
   { when: (d) => d.act === "open-space-create", expect: () => modal('[data-dialog="space-create"]') },
   // ---- Local sidebar and global views
+  { when: (d) => d.act === "rail-tasks-more", expect: () => ({ stays: true, exists: '#rail-tasks [data-act="rail-tasks-more"][aria-expanded="true"]' }) },
   { when: (d) => d.act === "pf-hint-dismiss", expect: () => ({ stays: true, notExists: "#local-rail .pf-hint" }) },
   { when: (d) => d.act === "pf-new-folder", expect: () => ({ stays: true, exists: "#local-rail .pf-edit.is-new .pf-input" }) },
   { when: (d) => d.act === "pf-project-menu", expect: () => ({ stays: true, exists: ".ctx-menu [data-act=pf-new-folder]" }) },

@@ -1,8 +1,8 @@
 /* Hand work to agents (agent-work.js): issue Work section, editable assignees, "From issue"
    chips, Mine filter, Assign / Ask an agent dialogs. Tokens only (0 hex, 0 rgb). */
 
-/* in-progress ring (the half ring of investigating, in the accent) */
-#page .sx .sx-ring[data-status="in_progress"] { color: var(--accent); }
+/* in-progress ring (the half ring of investigating, in the working colour) */
+#page .sx .sx-ring[data-status="in_progress"] { color: var(--work-solid); }
 
 /* Mine toggle beside Active / Fixed / All */
 #page .sx .aw-mine { margin-left: 6px; }
@@ -43,7 +43,7 @@
   flex: none; height: 20px; padding: 0 7px; display: inline-flex; align-items: center; border-radius: 5px;
   background: var(--pill-neutral-bg); color: var(--pill-neutral-fg); font-size: 11.5px; font-weight: 500; white-space: nowrap;
 }
-:is(#page, #modal) .aw-stage[data-stage="in_progress"] { background: var(--info-bg); color: var(--info-fg); }
+:is(#page, #modal) .aw-stage[data-stage="in_progress"] { background: var(--work-bg); color: var(--work-fg); }
 :is(#page, #modal) .aw-stage[data-stage="review"] { background: var(--warn-bg); color: var(--warn-fg); }
 :is(#page, #modal) .aw-stage[data-stage="done"] { background: var(--ok-bg); color: var(--ok-fg); }
 #page .sx .aw-acts { display: flex; flex-wrap: wrap; gap: 6px; }

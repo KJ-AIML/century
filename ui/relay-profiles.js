@@ -33,7 +33,7 @@ export function profilePanel(state) {
       ${cards ? '<div class="rp-list">' + cards + '</div>' : ""}
       <div class="rp-info"><b>${t("Relays never share with each other","รีเลย์ไม่แชร์ข้อมูลระหว่างกัน")}</b>
       ${t("A Space is locked to the relay it was created on. Its channels, board, issues, shared files and secrets travel only through that relay. Century never copies, forwards or merges anything between relays, and a Space cannot be moved to another relay.",
-      "แต่ละ Space ผูกกับรีเลย์ที่สร้างไว้ ช่อง บอร์ด ปัญหา ไฟล์ที่แชร์ และข้อมูลลับจะส่งผ่านรีเลย์นั้นเท่านั้น Century ไม่คัดลอก ส่งต่อ หรือรวมข้อมูลระหว่างรีเลย์ และย้าย Space ข้ามรีเลย์ไม่ได้")}</div>
+      "แต่ละ Space ผูกกับรีเลย์ที่สร้างไว้ ห้อง บอร์ด Issue ไฟล์ที่แชร์ และข้อมูลลับจะส่งผ่านรีเลย์นั้นเท่านั้น Century ไม่คัดลอก ส่งต่อ หรือรวมข้อมูลระหว่างรีเลย์ และย้าย Space ข้ามรีเลย์ไม่ได้")}</div>
       <p class="rp-foot">${t("Relay secrets stay on this device. Removing a relay here does not delete its Worker or any data on it.",
       "เก็บรหัสลับไว้ในเครื่องนี้ การนำรีเลย์ออกไม่ลบ Worker หรือข้อมูลบนรีเลย์")}</p>`,
   };
@@ -41,7 +41,7 @@ export function profilePanel(state) {
 
 function dependencyList(row, t) {
   return `<div class="rp-deps">${row.spaces.map(s => `<div><b>${esc(s.label)}</b>
-    <small>${s.channels || 0} ${t(s.channels === 1 ? "channel" : "channels","ช่อง")} · ${s.agents || 0} ${t(s.agents === 1 ? "agent" : "agents","เอเจนต์")}</small></div>`).join("")}</div>`;
+    <small>${s.channels || 0} ${t(s.channels === 1 ? "channel" : "channels","ห้อง")} · ${s.agents || 0} ${t(s.agents === 1 ? "agent" : "agents","เอเจนต์")}</small></div>`).join("")}</div>`;
 }
 
 function removeConfirmation(row, t) {

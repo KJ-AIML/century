@@ -5,7 +5,7 @@
      Light     html[data-theme="light"]        warm paper
    ui/appearance.js sets data-theme (plus data-accent-color, data-contrast-mode, data-ui-density)
    before the first paint. Coral is the default accent, saffron = needs you / warning,
-   jade = working / ok, sky = mentions / links / info.
+   violet = working / in progress, jade = done / ok (the two never share a colour), sky = mentions / links / info.
    Contrast: text roles >= 4.5:1 and --border-input / --focus-ring >= 3:1 on every resting surface
    of their theme (table in docs/design-system/prs/loki-rework-r2-themes.md).
    Old names (--bg, --line, --muted, ...) point here via legacy-aliases.css. */
@@ -41,6 +41,9 @@
   --primary-bg-hover: var(--c-white);
   --primary-bg-press: var(--c-onyx-84);
   --fg-on-primary: var(--c-onyx-4);
+  /* Approve once: the only filled green button (ui/approve-tone.js). */
+  --approve-bg: var(--c-jade-42);
+  --fg-on-approve: var(--c-onyx-4);
   --knob: var(--c-onyx-93);
   --scrollbar-thumb: var(--c-white-a22);
 
@@ -61,6 +64,11 @@
   --ok-fg: var(--c-jade-42);
   --ok-bg: var(--c-jade-11);
   --ok-border: var(--c-jade-42-a34);
+  /* Working: dots, rings, bars, small text and chips only, never a large surface. */
+  --work-fg: var(--c-violet-73);
+  --work-solid: var(--c-violet-73);
+  --work-bg: var(--c-violet-14);
+  --work-border: var(--c-violet-73-a34);
   --warn-fg: var(--c-saffron-57);
   --warn-bg: var(--c-saffron-12);
   --warn-tint: var(--c-saffron-57-a09);
@@ -79,7 +87,7 @@
   --stage-done: var(--c-jade-42);
   --stage-review-bg: var(--c-saffron-57-a16);
   --meter-open: var(--border-strong);
-  --meter-working: var(--accent);
+  --meter-working: var(--work-solid);
   --meter-review: var(--c-saffron-57);
   --meter-done: var(--c-jade-42);
 
@@ -164,11 +172,13 @@
   --primary-bg: var(--c-graphite-91);
   --primary-bg-press: var(--c-graphite-81);
   --fg-on-primary: var(--c-graphite-7);
+  --fg-on-approve: var(--c-graphite-7);
   --knob: var(--c-graphite-91);
   --accent-soft: var(--c-coral-18);
   --on-accent: var(--c-graphite-7);
   --selection-bg: var(--c-coral-selection-dark);
   --ok-bg: var(--c-jade-15);
+  --work-bg: var(--c-violet-19);
   --warn-bg: var(--c-saffron-17);
   --danger-bg: var(--c-red-18);
   --info-bg: var(--c-sky-18);
@@ -218,6 +228,8 @@
   --primary-bg-hover: var(--c-graphite-19);
   --primary-bg-press: var(--c-graphite-7);
   --fg-on-primary: var(--c-white);
+  --approve-bg: var(--c-jade-text);
+  --fg-on-approve: var(--c-white);
   --knob: var(--c-white);
   --scrollbar-thumb: var(--c-slate-8-a24);
 
@@ -230,6 +242,10 @@
   --ok-fg: var(--c-jade-text);
   --ok-bg: var(--c-jade-89);
   --ok-border: var(--c-jade-74);
+  --work-fg: var(--c-violet-text);
+  --work-solid: var(--c-violet-text);
+  --work-bg: var(--c-violet-94);
+  --work-border: var(--c-violet-83);
   --warn-fg: var(--c-saffron-text);
   --warn-bg: var(--c-saffron-90);
   --warn-tint: var(--c-saffron-96);
@@ -326,9 +342,9 @@
 :root[data-ui-density="comfortable"] { --h-ctl: 36px; --h-ctl-sm: 32px; --h-ctl-lg: 40px; --h-row: 36px; }
 
 /* ---------- Surface (Settings > Appearance > Surface) ----------
-   Liquid (the default): cards, dialogs, popovers, drawers, tiles and the composer sit on soft
+   Liquid (html[data-surface="liquid"], and before the attribute is set): cards, dialogs, popovers, drawers, tiles and the composer sit on soft
    shadows, with a glossy top highlight (sheen) and a top-lit gradient fill.
-   Flat (html[data-surface="flat"], set by ui/appearance.js before the first paint): solid fills,
+   Flat (the default, html[data-surface="flat"], set by ui/appearance.js before the first paint): solid fills,
    no elevation, sheen or backdrop blur; outer card, dialog and tile frames keep a 1px
    --border-subtle hairline and a 6px radius. Layout, colors, type and density do not change.
    The shadow tokens are layers inside box-shadow lists, where `none` is not allowed, so Flat

@@ -172,7 +172,7 @@ assert.match(read("src-tauri/src/store/agent_activity.rs"), /filter\(\|_\| !idle
 assert.match(read("src-tauri/src/bin/century-board.rs"), /"session\.listen"/);
 assert.match(read("src-tauri/src/controller.rs"), /"working" if listening => "connected"/);
 // Running is never the brand red.
-assert.match(read("ui/studio.css"), /\.session-mark\[data-signal=working\] \{ color:var\(--positive\); \}/);
+assert.match(read("ui/studio.css"), /\.session-mark\[data-signal=working\] \{ color:var\(--work-fg\); \}/);
 assert.match(read("ui/session-menu.css"), /\.rail-unread-dot \{[^}]*background: var\(--info\)/);
 
 console.log("ux-user2-work: card picker and delivery, progress, what agents do, Ready dot, folded brief, finish notice ok");

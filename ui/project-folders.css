@@ -2,7 +2,7 @@
    (ui/project-folders.js, ui/project-switcher.js; design: designs/batch-1/folders-switcher 01-08).
    Sidebar rows reuse sidebar.css (.sb-row 28 px, .sb-label, .sb-icon-btn, .sb-count); the switcher
    reuses the Ctrl+K palette's sizes (search-palette.css). Existing tokens only, no hard-coded colours.
-   Coral (--accent / --focus-ring) marks focus and drop targets; saffron = needs you, jade = working,
+   Coral (--accent / --focus-ring) marks focus and drop targets; saffron = needs you, violet = working,
    red = an error. */
 
 /* ---------- status dot (sidebar and switcher) ---------- */
@@ -15,7 +15,7 @@
   background: var(--fg-faint, var(--border-strong));
 }
 .pf-dot[data-tone="needs"] { background: var(--warn-fg); }
-.pf-dot[data-tone="working"] { background: var(--ok-fg); }
+.pf-dot[data-tone="working"] { background: var(--work-solid); }
 .pf-dot[data-tone="missing"] { background: var(--danger-fg); }
 
 /* ---------- PROJECTS section ---------- */

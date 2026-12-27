@@ -297,6 +297,7 @@ const views = [
   ...adminViews(),
   ...agentProfileViews(),
   ...contextCareViews(),
+  ...cardsViews(),
   ...requestViews(),
   // Turn-taking in channels: the chip, owner and handling line, held reply, hop notice, merged
   // ask card, Who answers settings, the Space's routing assistant.
@@ -319,8 +320,11 @@ const views = [
   ...insightsSettingsViews(),
   // R8 Home, Needs you, Sessions (rich fixture: fixtures.mjs richSnapshot).
   ...homeViews(),
+  // Every main page with Thai chosen: nothing clips, and no English is left (tests/thai-screens.mjs).
+  ...thaiViews(),
   // W2 notifications: Settings > Notifications, unread + mention marks, the New messages divider.
   ...notifyViews(),
+  ...namedViews(),
   // Chat attachments (ui/chat-images.js): composer tray, image grids (1 / 3 / 6), file cards,
   // broken image, lightbox, errors; Black and Light, EN and TH.
   ...(() => {
@@ -506,6 +510,31 @@ function turnViews() {
   ];
 }
 
+/** Suggested cards under the agent's post, in Needs you and on the board: waiting and answered. */
+function cardsViews() {
+  const tick = '[data-cards="p20"]', wide = { widths: [1360, 840], tags: ["mac-dark", "win-light"] };
+  const board = { view: { ...space("c-board"), activeSpaceChannelKind: "board" } };
+  const added = [{ click: `${tick} [data-act="cards-add"]` }, { wait: `${tick}[data-state="answered"]` }];
+  const local = [{ click: '#nav [data-view="board"]' }, { wait: `#page ${tick}` }];
+  const needs = [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: '#page .ny-item[data-kind="prompt"]' }, { click: '#page .ny-item[data-kind="prompt"]' }, { wait: `#page .ny-detail ${tick}` }];
+  const toast = { wait: "#page .bd" };
+  return ["", "-th"].flatMap((th) => {
+    const v = (name, steps, extra = {}) => ({ name: "cards-" + name + th, kind: "space", cards: "space", view: space("c-general"), steps, ...(th ? { lang: "th" } : {}), ...wide, ...extra });
+    const l = (name, steps, extra = {}) => v(name, steps, { kind: "local", cards: "local", rich: true, view: { view: "desk", workspaceId: "ws1" }, ...extra });
+    return [
+      v("chat", [{ wait: `#thread ${tick}` }]),
+      v("chat-answered", [{ wait: `#thread ${tick}` }, ...added]),
+      v("chat-dismissed", [{ wait: `#thread ${tick}` }, { click: `${tick} [data-act="cards-dismiss"]` }, { wait: `${tick}[data-state="answered"]` }], { widths: [1360] }),
+      v("chat-edit", [{ click: `#thread ${tick} [data-act="cards-edit"]` }, { wait: `#thread ${tick} [data-cards-title]:focus` }], { widths: [1360], keepFocus: true }),
+      v("board", [{ wait: `#page ${tick}` }], board),
+      v("board-answered", [{ click: `#page ${tick} [data-act="cards-add"]` }, { wait: '#page .bd-card[data-id="made-0"]' }, toast], { ...board, widths: [1360] }),
+      l("local-board", local),
+      l("local-board-answered", [...local, { click: `#page ${tick} [data-act="cards-add"]` }, { wait: '#page .bd-card[data-id="made-0"]' }], { widths: [1360] }),
+      l("needs", needs),
+    ];
+  });
+}
+
 function requestViews() {
   const two = { widths: [1360, 840] };
   const chat = [{ wait: '#thread .rq[data-request="p1"] [data-act="prompt-answer"]' }];
@@ -677,6 +706,18 @@ function terminalViews() {
   ];
 }
 
+/** The @ mark on a Local card, its sidebar row and its project; it goes once the post was on screen. */
+function namedViews() {
+  const board = [{ click: '#nav [data-view="board"]' }, { wait: '#page .bd-card .named-chip' }];
+  return ["", "-th"].flatMap((th) => {
+    const v = (name, steps) => ({ name: "named-" + name + th, kind: "local", rich: true, view: { view: "desk", workspaceId: "ws1" }, notify: "named", steps, widths: [1360, 840], tags: ["mac-dark", "win-light"], ...(th ? { lang: "th" } : {}) });
+    return [
+      v("board", board),
+      v("list", [...board, { click: '#page [data-act="board-layout"][data-layout="list"]' }, { wait: '#page .bd-lrow .named-chip' }]),
+      v("seen", [...board, { click: '#page .bd-card .named-chip[data-id="t2"]' }, { wait: '#thread [data-message="n3"]' }, { wait: 'html:not(:has(.rail-task[data-id="t2"] .is-named))' }]),
+    ];
+  });
+}
 function notifyViews() {
   const desk = { view: "desk", workspaceId: "ws1" };
   const settings = [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"] #page .set' }, { click: '.set-nav-item[data-id="notifications"]' }, { wait: "#settings-notifications" }];
@@ -741,6 +782,23 @@ function homeViews() {
 }
 
 // R6: issues list / detail / New issue, resources editor, sync conflicts (list, diff, confirm, errors).
+function thaiViews() {
+  const nav = (view) => [{ click: `#nav [data-view="${view}"]` }, { wait: `body[data-screen="${view}"]` }];
+  const th = (name, steps, extra = {}) => ({ name: "thai-" + name, kind: "local", rich: true, lang: "th", tags: ["win-light"], widths: [1360, 1040, 840], view: { view: "desk", workspaceId: "ws1" }, steps, ...extra });
+  const one = { widths: [1360] };
+  const tab = (view) => [...nav("quotas"), { click: `#page .ix-page-tabs [data-view="${view}"]` }, { wait: `body[data-screen="${view}"] #page .ix-body` }];
+  const dialog = (act, scope = "") => [{ click: `${scope} [data-act="${act}"]` }, { wait: "#modal[open]" }];
+  return [
+    th("home", nav("overview")), th("needs", nav("inbox")), th("sessions", nav("sessions")), th("board", nav("board")),
+    th("board-list", [...nav("board"), { click: '#page [data-act="board-layout"][data-layout="list"]' }, { wait: "#page .bd-list" }]),
+    th("quotas", nav("quotas"), { insights: "local" }), th("costs", tab("costs"), { insights: "local" }), th("tokens", tab("tokens"), { insights: "local" }),
+    th("projects", [{ click: '.rail-tools [data-view="projects"]' }, { wait: 'body[data-screen="projects"]' }]),
+    th("task", [{ click: '.rail [data-act="task"][data-id="t1"]' }, { wait: "#sheet[open] #thread" }]),
+    th("palette", [{ click: ".search-trigger" }, { wait: "#modal[open] .pal-row, #modal[open] #results > *" }], one),
+    th("new-task", dialog("new-task", "#rail-tasks"), one), th("new-session", dialog("new-session", ".rail-tools"), one),
+  ];
+}
+
 function spaceWorkViews() {
   const iss = (name, steps, extra = {}) => ({ name, kind: "space", view: space("c-issues"), steps: [{ wait: "#page .sx-issues" }, ...steps], ...extra });
   const res = (name, steps, extra = {}) => ({ name, kind: "space", view: space("c-res"), resMode: "r6", steps: [{ wait: "#page .sx-resources" }, ...steps], ...extra });

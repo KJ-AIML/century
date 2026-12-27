@@ -2,7 +2,7 @@
 // [data-act="session"][data-id]; this module adds Open / Rename / Copy ID /
 // Delete on top of those rows. Menu items are ordinary [data-act] buttons, so
 // the app's delegated click handler performs the actions.
-import { icon, esc } from "./visuals.js";
+import { icon, esc, modes } from "./visuals.js";
 
 let menu = null;
 let returnFocus = null;
@@ -55,16 +55,16 @@ export function connectSessionMenu({ session }) {
     menu = document.createElement("div");
     menu.className = "ctx-menu";
     menu.setAttribute("role", "menu");
-    menu.setAttribute("aria-label", person.name + " actions");
+    menu.setAttribute("aria-label", th ? "การทำงานกับ " + person.name : person.name + " actions");
     menu.innerHTML =
-      `<div class="ctx-head"><strong>${esc(person.name)}</strong><small>${esc(person.provider)} · ${esc(person.mode)}</small></div>` +
+      `<div class="ctx-head"><strong>${esc(person.name)}</strong><small>${esc(person.provider)} · ${esc(th ? modes[person.mode] || person.mode : person.mode)}</small></div>` +
       item(th ? "เปิดเซสชัน" : "Open session", "session", person.id, "terminal") +
-      item(th ? "เปลี่ยนชื่อ…" : "Rename…", "rename-session", person.id, "pencil", sample ? "disabled title=\"Recorded example sessions keep their names\"" : "") +
+      item(th ? "เปลี่ยนชื่อ…" : "Rename…", "rename-session", person.id, "pencil", sample ? `disabled title="${th ? "เซสชันตัวอย่างเปลี่ยนชื่อไม่ได้" : "Recorded example sessions keep their names"}"` : "") +
       (!sample && !peer ? item(cpOn ? (th ? "ปิดบันทึกขึ้น git อัตโนมัติ" : "Turn off auto checkpoint") : (th ? "เปิดบันทึกขึ้น git อัตโนมัติ" : "Turn on auto checkpoint"), "toggle-session-checkpoint", person.id, "branch") : "") +
       item(th ? "คัดลอกรหัสเซสชัน" : "Copy session ID", "copy-session-id", person.id, "copy") +
       '<div class="ctx-sep" role="separator"></div>' +
       item(th ? "ลบเซสชัน…" : "Delete session…", "delete-session", person.id, "trash",
-        "danger" + (sample ? ' disabled title="Recorded example sessions cannot be deleted"' : ""));
+        "danger" + (sample ? ` disabled title="${th ? "เซสชันตัวอย่างลบไม่ได้" : "Recorded example sessions cannot be deleted"}"` : ""));
     document.body.append(menu);
     // A keyboard-invoked menu (Shift+F10 / Menu key) reports 0,0: anchor it to the row instead.
     const keyboard = e.clientX === 0 && e.clientY === 0;

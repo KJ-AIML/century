@@ -39,7 +39,7 @@ const row = (o = {}) => ({ options: { taskId: "t1" }, id: "x", ...o });
 assert.deepEqual(terminalStatus(row({ id: null })), { text: "Starting…", tone: "muted" });
 assert.deepEqual(terminalStatus(row()), { text: "Connected", tone: "ok" });
 assert.deepEqual(terminalStatus(row(), "attention"), { text: "Needs input", tone: "warn" });
-assert.deepEqual(terminalStatus(row(), "working"), { text: "Working", tone: "ok" });
+assert.deepEqual(terminalStatus(row(), "working"), { text: "Working", tone: "work" });
 assert.deepEqual(terminalStatus(row(), "unread"), { text: "New output", tone: "info" });
 assert.deepEqual(terminalStatus(row({ exited: true })), { text: "Shell exited", tone: "muted" });
 assert.deepEqual(terminalStatus(row({ exited: true, options: { taskId: "session:s" } })), { text: "Agent exited", tone: "muted" });

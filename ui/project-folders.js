@@ -13,6 +13,7 @@ import { L } from "./chat-th.js";
 import { attentionItems, realProjects, sessionAttention } from "./portfolio.js";
 import { effectiveSessionSignal } from "./views.js";
 import { passedThreshold } from "./board-dnd.js";
+import { namedProject } from "./named-marks.js";
 import { projectMenuItems } from "./place-menu.js";
 
 export const FOLDERS_KEY = "century-project-folders-v1";
@@ -183,13 +184,14 @@ function editor(kind, id) {
 
 function projectRow(s, p, st, inFolder) {
   const words = st.missing ? L("Folder missing") : statusWords(st);
+  const mark = namedProject(s, [p.id]);
   const current = s.workspaceId === p.id && s.view !== "projects";
   const dragging = ui.drag?.id === p.id && ui.drag.active;
   return `<div class="pf-item${inFolder ? " pf-in" : ""}">` +
     `<button type="button" class="sb-row pf-project${current ? " current" : ""}${dragging ? " is-dragging" : ""}${st.missing ? " is-missing" : ""}" data-act="switch-workspace" data-id="${esc(p.id)}" data-project="${esc(p.id)}"` +
     ` title="${esc(p.name + " · " + words)}"${current ? ' aria-current="page"' : ""}>` +
-    `<span class="sb-lead">${dot(st.tone)}</span><span class="sb-lbl">${esc(p.name)}<span class="sr-only"> · ${esc(words)}</span></span>` +
-    (st.needs ? `<span class="sb-trail"><span class="sb-count">${st.needs}</span></span>` : "") + `</button>` +
+    `<span class="sb-lead">${dot(st.tone)}</span><span class="sb-lbl">${esc(p.name)}<span class="sr-only"> · ${esc(words)}</span>${mark.after}</span>` +
+    (st.needs || mark.meta ? `<span class="sb-trail">${st.needs ? `<span class="sb-count">${st.needs}</span>` : ""}${mark.meta}</span>` : "") + `</button>` +
     `<button type="button" class="sb-icon-btn pf-more" data-act="pf-project-menu" data-id="${esc(p.id)}" aria-haspopup="menu"` +
     ` title="${esc(L("More"))}" aria-label="${esc(fill(L("Actions for {name}"), { name: p.name }))}">${icon("dots", 15)}</button></div>`;
 }
@@ -197,11 +199,13 @@ function projectRow(s, p, st, inFolder) {
 function folderRow(s, key, name, list, statuses, real) {
   const open = !s.__pfModel.collapsed[key];
   const drop = ui.drag?.active && ui.drag.over === key;
+  // A closed folder answers for the projects it hides.
+  const mark = namedProject(s, open ? [] : list.map((p) => p.id));
   const head = ui.renaming === key ? editor("rename", key) :
     `<div class="pf-item">` +
     `<button type="button" class="sb-row pf-folder${drop ? " is-drop" : ""}" data-act="pf-toggle" data-id="${esc(key)}" data-folder="${esc(key)}" aria-expanded="${open}"` +
     ` title="${esc(name)}"><span class="pf-caret" aria-hidden="true">${icon(open ? "down" : "right", 12)}</span><span class="sb-lead">${icon("folder", 16)}</span>` +
-    `<span class="sb-lbl">${esc(name)}</span><span class="sb-trail"><span class="sb-count">${list.length || ""}</span></span></button>` +
+    `<span class="sb-lbl">${esc(name)}${mark.after}</span><span class="sb-trail"><span class="sb-count">${list.length || ""}</span>${mark.meta}</span></button>` +
     (real ? `<button type="button" class="sb-icon-btn pf-more" data-act="pf-folder-menu" data-id="${esc(key)}" aria-haspopup="menu" title="${esc(L("More"))}"` +
       ` aria-label="${esc(fill(L("Actions for folder {name}"), { name }))}">${icon("dots", 15)}</button>` : "") + `</div>`;
   const tip = drop ? `<div class="pf-drop-tip" role="status">${esc(fill(L(key === "none" ? "Move to No folder" : "Move to {name}"), { name }))}</div>` : "";

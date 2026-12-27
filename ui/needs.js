@@ -11,17 +11,22 @@ import { TABLE_MARK } from "./spaces.js";
 import { isInApp, isNative } from "./views.js";
 import { requestCard, requestWords } from "./requests.js";
 import { contextDetail } from "./context-care.js";
-import { chatTh } from "./chat-th.js";
+import { T, chatTh } from "./chat-th.js";
+import { approveClass } from "./approve-tone.js";
 
 /** Kind label, verb, action and glyph for one queue item (same words as today's queue rows). */
 export function needsMeta(item) {
   const { kind, row } = item;
   if (kind === "prompt") {
-    const asking = requestWords.needs(item.session?.name || item.request?.agent || "Agent");
+    const asking = requestWords.needs(item.session?.name || item.request?.agent || T("Agent", "เอเจนต์"));
     const setup = item.request?.spec?.kind === "setup";
-    const review = chatTh() ? "ตรวจสอบ" : "Review";
+    if (item.request?.spec?.kind === "cards") {
+      const choose = requestWords.kind.cards();
+      return { approval: false, terminal: false, external: false, sending: false, prompt: true, label: choose, verb: choose, short: choose, action: item.task ? "task" : "session", glyph: "board" };
+    }
+    const review = T("Review", "ดูคำขอ"), answer = T("Answer", "ตอบ");
     return { approval: false, terminal: false, external: false, sending: false, prompt: true, label: asking,
-      verb: setup ? review : "Answer", short: setup ? review : "Answer", action: item.task ? "task" : "session", glyph: "ask" };
+      verb: setup ? review : answer, short: setup ? review : answer, action: item.task ? "task" : "session", glyph: "ask" };
   }
   if (kind === "context") {
     const th = chatTh();
@@ -33,10 +38,10 @@ export function needsMeta(item) {
   const external = !approval && !terminal && row.target !== "you", sending = row.status === "sending";
   return {
     approval, terminal, external, sending,
-    label: approval ? (sending ? "Awaiting confirmation" : "Approval requested") : terminal ? "Terminal needs input"
-      : external ? "Waiting on " + (row.target || "response") : "Question for you",
-    verb: approval ? (sending ? "View request" : "Review request") : terminal ? "Review in terminal" : external ? "Record response" : "Answer",
-    short: approval ? (sending ? "View" : "Review") : terminal ? "Open terminal" : external ? "Record" : "Answer",
+    label: approval ? (sending ? T("Awaiting confirmation", "รอการยืนยัน") : T("Approval requested", "ขออนุญาต")) : terminal ? T("Terminal needs input", "เทอร์มินัลรอคุณตอบ")
+      : external ? T("Waiting on ", "รอ ") + (row.target || T("response", "คำตอบ")) : T("Question for you", "คำถามถึงคุณ"),
+    verb: approval ? (sending ? T("View request", "เปิดดูคำขอ") : T("Review request", "ดูคำขอ")) : terminal ? T("Review in terminal", "ดูในเทอร์มินัล") : external ? T("Record response", "บันทึกคำตอบ") : T("Answer", "ตอบ"),
+    short: approval ? (sending ? T("View", "เปิดดู") : T("Review", "ดูคำขอ")) : terminal ? T("Open terminal", "เปิดเทอร์มินัล") : external ? T("Record", "บันทึก") : T("Answer", "ตอบ"),
     action: approval ? "request" : terminal ? "open-session-terminal" : "input",
     glyph: approval ? "shield" : terminal ? "terminal" : external ? "clock" : "ask",
   };
@@ -49,10 +54,10 @@ export const needsKey = (item) => item.kind + ":" + item.row.id;
 export function sessionMode(session, live = false) {
   if (!session) return "";
   if (session.roomPeer) return roomDeviceLabel(session.roomPeer);
-  if (session.mode === "managed") return "In Century";
-  if (isInApp(session)) return live ? "In Century · On call" : "In Century";
-  if (isNative(session)) return "Native terminal";
-  return session.mode === "sample" ? modes.sample : "External terminal";
+  if (session.mode === "managed") return T("In Century", "ใน Century");
+  if (isInApp(session)) return live ? T("In Century · On call", "ใน Century · พร้อมรับงาน") : T("In Century", "ใน Century");
+  if (isNative(session)) return T("Native terminal", "เทอร์มินัลของระบบ");
+  return session.mode === "sample" ? modes.sample : T("External terminal", "เทอร์มินัลนอก Century");
 }
 
 /**
@@ -100,7 +105,7 @@ export function needsModel(s) {
 
 function listItem(item, on) {
   const m = needsMeta(item), { row, project, session, task } = item;
-  const origin = [task?.title || "No recorded task", project.name].filter(Boolean);
+  const origin = [task?.title || T("No recorded task", "ไม่ได้ผูกกับงาน"), project.name].filter(Boolean);
   return `<button type="button" class="ny-item${on ? " is-on" : ""}" data-act="needs-select" data-id="${esc(row.id)}" data-kind="${esc(item.kind)}"` +
     ` data-request-kind="${esc(item.kind)}" aria-current="${on ? "true" : "false"}">` +
     `<span class="ny-item-av" aria-hidden="true">${session ? avatar(session.provider, "ny-provider") : icon(m.glyph, 15)}</span>` +
@@ -118,10 +123,10 @@ function groupHead(group) {
 export function needsDetail(s, item) {
   const m = needsMeta(item), { row, project, session, task } = item;
   const path = session?.worktree || project.path || "";
-  const meta = [m.label, ago(row.createdAt), row.runId ? "Run " + String(row.runId).slice(-8) : ""].filter(Boolean);
+  const meta = [m.label, ago(row.createdAt), row.runId ? T("Run ", "รัน ") + String(row.runId).slice(-8) : ""].filter(Boolean);
   const origin = [session ? session.provider : "", sessionMode(session), task?.title || "", session?.branch || project.name].filter(Boolean);
-  const openCard = task ? btn("Open card", "task", { id: task.id, cls: "ny-ghost", attrs: row.questionId ? 'data-at="' + esc(row.questionId) + '"' : "" }) : "";
-  const openSession = session ? btn("Open session", "session", { id: session.id, cls: "ny-ghost" }) : "";
+  const openCard = task ? btn(T("Open card", "เปิดการ์ด"), "task", { id: task.id, cls: "ny-ghost", attrs: row.questionId ? 'data-at="' + esc(row.questionId) + '"' : "" }) : "";
+  const openSession = session ? btn(T("Open session", "เปิดเซสชัน"), "session", { id: session.id, cls: "ny-ghost" }) : "";
   let body = "", acts = "";
   if (m.context) {
     ({ body, acts } = contextDetail(session));
@@ -132,31 +137,31 @@ export function needsDetail(s, item) {
     const request = (s.data.requests || []).find((r) => r.id === row.id) || row;
     const detail = String(request.detail || "").trim();
     body = (detail
-      ? `<section class="ny-box" aria-label="Request"><header>Request</header><pre class="ny-code">${esc(detail)}</pre>` +
-        (request.detailTruncated ? `<footer>${icon("alert", 13)}<span>Shortened here. Read the full request before approving.</span></footer>` : "") + "</section>"
+      ? `<section class="ny-box" aria-label="${T("Request", "คำขอ")}"><header>${T("Request", "คำขอ")}</header><pre class="ny-code">${esc(detail)}</pre>` +
+        (request.detailTruncated ? `<footer>${icon("alert", 13)}<span>${T("Shortened here. Read the full request before approving.", "แสดงเพียงบางส่วน อ่านคำขอฉบับเต็มก่อนอนุญาต")}</span></footer>` : "") + "</section>"
       : "") +
-      `<p class="ny-note">${icon("info", 14)}<span>${path ? 'Runs in <code>' + esc(path) + '</code>. ' : ""}Approve once answers this request only.</span></p>`;
+      `<p class="ny-note">${icon("info", 14)}<span>${T(`${path ? 'Runs in <code>' + esc(path) + '</code>. ' : ""}Approve once answers this request only.`, `${path ? 'รันใน <code>' + esc(path) + '</code> เท่านั้น ' : ""}การอนุญาตนี้ใช้กับคำขอนี้ครั้งเดียว`)}</span></p>`;
     if (m.sending) {
-      acts = `<span class="ny-wait">${icon("clock", 14)}Awaiting confirmation from the run.</span>` + btn("View request", "request", { id: row.id, cls: "ny-btn" });
+      acts = `<span class="ny-wait">${icon("clock", 14)}${T("Awaiting confirmation from the run.", "รอให้รันยืนยัน")}</span>` + btn(T("View request", "เปิดดูคำขอ"), "request", { id: row.id, cls: "ny-btn" });
     } else {
       const run = 'data-run="' + esc(request.runId) + '"';
       acts = (request.detailTruncated
-        ? btn("Read full request", "request", { id: row.id, cls: "ny-btn is-primary", glyph: "open" })
-        : `<button type="button" class="ny-btn is-primary" data-act="answer" data-id="${esc(row.id)}" data-allow="yes" ${run} data-key="a" aria-keyshortcuts="A">${icon("check", 14)}Approve once</button><kbd aria-hidden="true">A</kbd>`) +
-        `<button type="button" class="ny-btn" data-act="answer" data-id="${esc(row.id)}" data-allow="no" ${run} data-key="d" aria-keyshortcuts="D">Decline</button><kbd aria-hidden="true">D</kbd>` +
-        (request.detailTruncated ? "" : btn("Review request", "request", { id: row.id, cls: "ny-ghost" }));
+        ? btn(T("Read full request", "อ่านคำขอฉบับเต็ม"), "request", { id: row.id, cls: "ny-btn is-primary", glyph: "open" })
+        : `<button type="button" class="ny-btn is-primary${approveClass(request)}" data-act="answer" data-id="${esc(row.id)}" data-allow="yes" ${run} data-key="a" aria-keyshortcuts="A">${icon("check", 14)}${T("Approve once", "อนุญาตครั้งนี้")}</button><kbd aria-hidden="true">A</kbd>`) +
+        `<button type="button" class="ny-btn" data-act="answer" data-id="${esc(row.id)}" data-allow="no" ${run} data-key="d" aria-keyshortcuts="D">${T("Decline", "ไม่อนุญาต")}</button><kbd aria-hidden="true">D</kbd>` +
+        (request.detailTruncated ? "" : btn(T("Review request", "ดูคำขอ"), "request", { id: row.id, cls: "ny-ghost" }));
     }
   } else if (m.terminal) {
-    body = `<p class="ny-note is-warn">${icon("alert", 14)}<span>Terminal may be waiting for input: <strong>${esc(row.label)}</strong></span></p>`;
+    body = `<p class="ny-note is-warn">${icon("alert", 14)}<span>${T("Terminal may be waiting for input: ", "เทอร์มินัลอาจกำลังรอคำตอบ: ")}<strong>${esc(row.label)}</strong></span></p>`;
     acts = btn(m.verb, m.action, { id: row.id, cls: "ny-btn is-primary", glyph: "terminal" });
   } else {
-    const field = m.external ? "Response from " + row.target : "Your answer";
+    const field = m.external ? T("Response from ", "คำตอบจาก ") + row.target : T("Your answer", "คำตอบของคุณ");
     body = `<form class="ny-answer" data-form="input" data-id="${esc(row.id)}" data-question="${esc(row.questionId)}">` +
       `<label for="ny-answer-${esc(row.id)}">${esc(field)}</label>` +
-      `<textarea id="ny-answer-${esc(row.id)}" name="body" required rows="3" maxlength="12000" data-draft="input-${esc(row.id)}" placeholder="${m.external ? "Paste or summarise their response…" : "Write your answer…"}"></textarea>` +
-      `<div class="ny-answer-foot"><small>Posted as a reply to this question on the original card${session ? ", addressed to " + esc(session.name) : ""}.</small>` +
-      `<button type="submit" class="ny-btn is-primary">${icon("send", 13)}${m.external ? "Record response" : "Post answer"}</button></div></form>`;
-    acts = btn(m.verb + " in a dialog", m.action, { id: row.id, cls: "ny-ghost" });
+      `<textarea id="ny-answer-${esc(row.id)}" name="body" required rows="3" maxlength="12000" data-draft="input-${esc(row.id)}" placeholder="${m.external ? T("Paste or summarise their response…", "วางหรือสรุปคำตอบของเขา…") : T("Write your answer…", "เขียนคำตอบ…")}"></textarea>` +
+      `<div class="ny-answer-foot"><small>${T(`Posted as a reply to this question on the original card${session ? ", addressed to " + esc(session.name) : ""}.`, `คำตอบจะโพสต์ใต้คำถามนี้บนการ์ดเดิม${session ? " ส่งถึง " + esc(session.name) : ""}`)}</small>` +
+      `<button type="submit" class="ny-btn is-primary">${icon("send", 13)}${m.external ? T("Record response", "บันทึกคำตอบ") : T("Post answer", "ส่งคำตอบ")}</button></div></form>`;
+    acts = btn(T(m.verb + " in a dialog", m.verb + "ในหน้าต่างใหม่"), m.action, { id: row.id, cls: "ny-ghost" });
   }
   return `<article class="ny-detail" aria-labelledby="ny-title" data-request-kind="${esc(item.kind)}" data-id="${esc(row.id)}">` +
     `<div class="ny-meta">${icon(m.glyph, 14)}<span>${meta.map(esc).join(" · ")}</span></div>` +
@@ -169,11 +174,11 @@ function emptyQueue(tab, scope = null, th = false) {
   if (scope && tab !== "others") {
     return `<div class="ny-empty"><span class="ny-glyphbox" aria-hidden="true">${icon("check", 20)}</span>` +
       `<h2>${esc(th ? `ไม่มีอะไรรอคุณใน ${scope.name}` : `Nothing in ${scope.name} needs you.`)}</h2>` +
-      `<p>${esc(th ? "คำขออนุมัติ คำถาม และเทอร์มินัลที่รอจากห้องและโฟลเดอร์ของ Space นี้จะแสดงที่นี่" : "Approvals, questions and terminal prompts from this Space's channels and folder appear here.")}</p></div>`;
+      `<p>${esc(th ? "คำขออนุญาต คำถาม และเทอร์มินัลที่รอจากห้องและโฟลเดอร์ของ Space นี้จะแสดงที่นี่" : "Approvals, questions and terminal prompts from this Space's channels and folder appear here.")}</p></div>`;
   }
   return `<div class="ny-empty"><span class="ny-glyphbox" aria-hidden="true">${icon(tab === "others" ? "clock" : "check", 20)}</span>` +
-    `<h2>${tab === "others" ? "No outstanding external requests." : "No approvals or questions need your response."}</h2>` +
-    `<p>${tab === "others" ? "Questions you route to someone outside Century appear here until you record their answer." : "Approvals, questions for you and terminal prompts from every project appear here."}</p></div>`;
+    `<h2>${tab === "others" ? T("No outstanding external requests.", "ไม่มีคำถามที่รอคนอื่นตอบ") : T("No approvals or questions need your response.", "ไม่มีคำขอหรือคำถามที่รอคุณ")}</h2>` +
+    `<p>${tab === "others" ? T("Questions you route to someone outside Century appear here until you record their answer.", "คำถามที่คุณส่งต่อให้คนนอก Century จะอยู่ที่นี่จนกว่าคุณจะบันทึกคำตอบของเขา") : T("Approvals, questions for you and terminal prompts from every project appear here.", "คำขออนุญาต คำถามถึงคุณ และเทอร์มินัลที่รอคำตอบจากทุกโปรเจกต์จะแสดงที่นี่")}</p></div>`;
 }
 
 /** The Needs you view. */
@@ -182,12 +187,12 @@ export function needsView(s) {
   const places = model.groups.length;
   const th = s.settings?.language === "th";
   const scope = model.scope;
-  const topic = model.sample ? "Sample project"
+  const topic = model.sample ? T("Sample project", "โปรเจกต์ตัวอย่าง")
     : scope ? (th ? `Space ${scope.name} · รอ ${model.owner.length} รายการ` : `${scope.name} · this Space only · ${model.owner.length} waiting`)
-    : "Every place, grouped · " + (places === 1 ? "1 project" : places + " projects") + " waiting";
+    : T("Every place, grouped · " + (places === 1 ? "1 project" : places + " projects") + " waiting", `ทุกที่รวมกัน · รอ ${places} โปรเจกต์`);
   const allBtn = scope ? `<button type="button" class="ny-all" data-act="needs-you" title="${esc(th ? "ดูทุกที่" : "Needs you, every place")}">${icon("stack", 13)}<span>${esc(th ? "ดูทุกที่" : "Show every place")}</span></button>` : "";
-  const seg = `<div class="ny-seg" role="tablist" aria-label="Queue">` +
-    [["you", "Your queue", model.owner.length], ["others", "Waiting on others", model.external.length]].map(([id, label, n]) =>
+  const seg = `<div class="ny-seg" role="tablist" aria-label="${T("Queue", "คิว")}">` +
+    [["you", T("Your queue", "คิวของคุณ"), model.owner.length], ["others", T("Waiting on others", "รอคนอื่น"), model.external.length]].map(([id, label, n]) =>
       `<button type="button" role="tab" data-act="needs-tab" data-id="${id}" aria-selected="${model.tab === id}" tabindex="${model.tab === id ? 0 : -1}">${esc(label)} <span class="n">${n}</span></button>`).join("") + "</div>";
   const head = `<header class="ny-head"><h1>${icon("inbox", 15)}<span>${esc(th ? "รอคุณอยู่" : "Needs you")}</span></h1><span class="ny-topic">${esc(topic)}</span><div class="ny-acts-h">${allBtn}${seg}</div></header>`;
   const scopeAttr = scope ? ` data-space="${esc(scope.id)}"` : "";
@@ -195,7 +200,7 @@ export function needsView(s) {
   const key = model.selected ? needsKey(model.selected) : "";
   const list = model.groups.map((g) => groupHead(g) + g.items.map((item) => listItem(item, needsKey(item) === key)).join("")).join("");
   return `<div class="ny" data-tab="${model.tab}"${scopeAttr}>${head}<div class="ny-body">` +
-    `<nav class="ny-list" aria-label="${model.tab === "others" ? "Waiting on others" : "Your queue"}" data-scroll="needs-list">${list}</nav>` +
+    `<nav class="ny-list" aria-label="${model.tab === "others" ? T("Waiting on others", "รอคนอื่น") : T("Your queue", "คิวของคุณ")}" data-scroll="needs-list">${list}</nav>` +
     `<div class="ny-pane" data-scroll="needs-detail">${model.selected ? needsDetail(s, model.selected) : ""}</div></div></div>`;
 }
 

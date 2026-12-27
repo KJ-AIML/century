@@ -129,6 +129,7 @@ fn delete_removes_every_dependent_row_in_one_transaction() {
         "SELECT count(*) FROM provider_task_plans WHERE task_id=?1",
         "SELECT count(*) FROM ideas WHERE assigned_task_id=?1",
         "SELECT count(*) FROM read_marks WHERE task_id=?1",
+        "SELECT count(*) FROM named_posts WHERE task_id=?1",
         "SELECT count(*) FROM sessions WHERE task_id=?1",
         "SELECT count(*) FROM search_docs WHERE ref=?1",
     ] {

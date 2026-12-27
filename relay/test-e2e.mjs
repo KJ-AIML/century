@@ -680,6 +680,24 @@ async function main() {
       (err) => err.status === 403,
     );
 
+    // Suggested cards bring their own ID: the same card again is the card already made. Other IDs
+    // are not taken from the sender.
+    const cardId = `cp-${randomUUID()}-0`;
+    const suggested = await boardApi("POST", `/v1/spaces/${spaceId}/board`, { id: cardId, title: "Suggested", position: "end" });
+    assert.deepEqual([suggested.card.id, suggested.existing], [cardId, undefined]);
+    const sentAgain = await boardApi("POST", `/v1/spaces/${spaceId}/board`, { id: cardId, title: "Suggested again" });
+    assert.deepEqual([sentAgain.card.id, sentAgain.card.title, sentAgain.existing], [cardId, "Suggested", true]);
+    const own = await boardApi("POST", `/v1/spaces/${spaceId}/board`, { id: "my-id", title: "Own id" });
+    assert.notEqual(own.card.id, "my-id");
+    // The same ID in another Space neither fails there nor shows or changes this Space's card.
+    const other = await boardApi("POST", "/v1/spaces", { name: "Same card id", description: "" });
+    const twin = await boardApi("POST", `/v1/spaces/${other.space.id}/board`, { id: cardId, title: "Twin" });
+    assert.equal(twin.card.title, "Twin");
+    assert.notEqual(twin.card.id, cardId);
+    assert.equal((await boardApi("GET", `/v1/spaces/${spaceId}`)).boardCards.find((c) => c.id === cardId).title, "Suggested");
+    await boardApi("DELETE", `/v1/spaces/${other.space.id}`, { confirm: "Same card id" });
+    for (const id of [cardId, own.card.id]) await boardApi("DELETE", `/v1/spaces/${spaceId}/board/${id}`);
+
     // Deleting an issue's work card puts the issue back to "not started": no card link, and
     // in_progress returns to open. Starting work again makes a new card.
     const removed = await boardApi("DELETE", `/v1/spaces/${spaceId}/board/${started.card.id}`);

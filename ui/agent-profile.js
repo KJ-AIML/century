@@ -6,7 +6,7 @@
 // Every value goes through esc(); Thai through T(en, th). Secret values never reach this file:
 // the profile names the secrets, Rust resolves them at launch.
 import { esc, icon, avatar } from "./visuals.js";
-import { driftNotice } from "./agent-library.js";
+import { askTemplateDelete, driftNotice } from "./agent-library.js";
 import * as sk from "./skeleton.js";
 
 let TH = false;
@@ -39,7 +39,7 @@ export function roleOf(s, person) {
 
 const SUPPORT_WORDS = {
   systemPrompt: ["added to its system prompt", "ใส่ใน system prompt ของมัน"],
-  configFile: ["given through its session config file", "ส่งผ่านไฟล์ตั้งค่าของ session"],
+  configFile: ["given through its session config file", "ส่งผ่านไฟล์ตั้งค่าของเซสชัน"],
   prompt: ["put before every message Century sends it", "ใส่ไว้หน้าทุกข้อความที่ Century ส่งให้"],
   pointer: ["read with century-board profile when it starts on call", "อ่านด้วย century-board profile ตอนเริ่มรอรับงาน"],
   none: ["shared only; Century does not start this tool", "แชร์อย่างเดียว Century ไม่ได้เปิดเครื่องมือนี้"],
@@ -68,7 +68,7 @@ export function agentProfileCard(s, session) {
 
 /** Which billing an agent uses: its CLI's own login, or an API key (named, never shown). */
 export function billingWords(authKey) {
-  return authKey ? T(`Billing: API key · ${authKey}`, `การคิดเงิน: API key · ${authKey}`) : T("Billing: subscription (the CLI's own login)", "การคิดเงิน: subscription (ล็อกอินของ CLI เอง)");
+  return authKey ? T(`Billing: API key · ${authKey}`, `การคิดเงิน: API key · ${authKey}`) : T("Billing: subscription (the CLI's own login)", "การคิดเงิน: แพ็กเกจที่สมัครไว้ (ล็อกอินของ CLI เอง)");
 }
 
 function signInSection(ap, provider) {
@@ -79,7 +79,7 @@ function signInSection(ap, provider) {
   const keys = ap.data?.secretKeys || [];
   const api = d.authMode === "apiKey";
   return `<div class="ap-auth" role="radiogroup" aria-label="${esc(T("Sign-in", "การล็อกอิน"))}">
-      <label class="ap-check-row"><input type="radio" name="authMode" value="subscription"${api ? "" : " checked"} /><span>${T("Subscription: the CLI's own login", "Subscription: ล็อกอินของ CLI เอง")}</span></label>
+      <label class="ap-check-row"><input type="radio" name="authMode" value="subscription"${api ? "" : " checked"} /><span>${T("Subscription: the CLI's own login", "แพ็กเกจที่สมัครไว้: ล็อกอินของ CLI เอง")}</span></label>
       <label class="ap-check-row"><input type="radio" name="authMode" value="apiKey"${api ? " checked" : ""} /><span>${T("API key from this device's secrets", "API key จากความลับในเครื่องนี้")}</span></label>
     </div>
     ${api ? `<label class="field"><span>${T("API key", "API key")}</span><select name="authSecret"><option value="">${T("Choose a secret…", "เลือกความลับ…")}</option>${keys.map((k) => `<option value="${esc(k)}"${d.authSecret === k ? " selected" : ""}>${esc(k)}</option>`).join("")}</select></label>
@@ -197,7 +197,7 @@ export function agentProfileDialog(s) {
   const head = `<div class="modal-head"><h2 id="modal-title">${esc(T("Agent profile", "โปรไฟล์เอเจนต์"))}${session ? " · " + esc(session.name) : ""}</h2>` +
     `<button type="button" class="icon-button" data-act="close-modal" title="${esc(T("Close dialog", "ปิด"))}" aria-label="${esc(T("Close dialog", "ปิด"))}">${icon("x", 16)}</button></div>`;
   const shell = (body) => `<div class="modal-inner ap-dialog" data-dialog="ap-profile">${head}${body}<div id="modal-error" class="form-error" role="alert" hidden></div></div>`;
-  if (!session) return shell(`<p class="form-hint">${T("This session is no longer here.", "session นี้ไม่อยู่แล้ว")}</p>`);
+  if (!session) return shell(`<p class="form-hint">${T("This session is no longer here.", "เซสชันนี้ไม่อยู่แล้ว")}</p>`);
   if (ap.error && !ap.data) return shell(`<p class="sx-error" role="alert">${icon("alert", 13)}<span>${esc(ap.error)}</span></p>`);
   if (!ap.data || !ap.draft) return shell(profileSkeleton(T("Loading the profile…", "กำลังโหลดโปรไฟล์…")));
   const d = ap.draft, data = ap.data, sup = data.support || {};
@@ -240,7 +240,7 @@ export function agentProfileDialog(s) {
       <span class="input-with-button"><input name="templateName" maxlength="60" autocomplete="off" placeholder="${esc(T("Template name", "ชื่อเทมเพลต"))}" value="${esc(d.templateName || "")}" />
       <button type="button" class="button compact" data-act="ap-template-save">${T("Save template", "บันทึกเทมเพลต")}</button></span></label></div>
     <p class="field-note ap-apply">${icon("info", 13)}<span>${T("Changes apply from the agent's next turn. MCP servers and tool rules apply when it restarts.", "การเปลี่ยนแปลงมีผลตั้งแต่รอบถัดไปของเอเจนต์ ส่วน MCP server และกฎเครื่องมือมีผลเมื่อเริ่มใหม่")}</span></p>
-    ${relayOld ? `<p class="field-note sa-old">${icon("info", 13)}<span>${T("This Cloud Relay does not share roles yet. Other devices see the role after the relay is updated.", "Cloud Relay นี้ยังไม่แชร์บทบาท เครื่องอื่นจะเห็นหลังอัปเดต relay")}</span></p>` : ""}
+    ${relayOld ? `<p class="field-note sa-old">${icon("info", 13)}<span>${T("This Cloud Relay does not share roles yet. Other devices see the role after the relay is updated.", "Cloud Relay นี้ยังไม่แชร์บทบาท เครื่องอื่นจะเห็นหลังอัปเดตรีเลย์")}</span></p>` : ""}
     <div class="modal-foot"><button type="button" class="button" data-act="close-modal">${T("Cancel", "ยกเลิก")}</button>
       ${live ? `<button type="button" class="button" data-act="ap-save-restart">${icon("refresh", 14)}${T("Save and restart", "บันทึกและเริ่มใหม่")}</button>` : ""}
       <button type="submit" class="button primary"${data.editable === false ? " disabled" : ""}>${T("Save profile", "บันทึกโปรไฟล์")}</button></div>
@@ -257,7 +257,7 @@ function autostartSection(data, d, session) {
       <label class="ap-check-row"><input type="checkbox" name="autostart"${d.autostart === false ? "" : " checked"} /><span>${T("Start automatically when Century opens", "เริ่มอัตโนมัติเมื่อเปิด Century")}</span></label>
       <p class="field-note">${esc(T(`If it was running when Century quit, Century starts it again the same way once the window is up. Ending it with End agent or Stop run keeps it stopped.`, `ถ้ามันรันอยู่ตอนปิด Century จะเริ่มมันใหม่แบบเดิมเมื่อหน้าต่างเปิดขึ้น ถ้าหยุดด้วย จบเอเจนต์ หรือ หยุดรัน มันจะหยุดอยู่อย่างนั้น`))}</p>
       ${reason ? `<p class="field-note ap-warn-note" role="status">${icon("alert", 13)}<span>${esc(reason)}</span></p>` : ""}
-      ${reason ? `<p class="field-note">${esc(T(`Press ${button} on its session to start it now.`, `กด ${button} ที่หน้า session เพื่อเริ่มตอนนี้`))}</p>` : ""}
+      ${reason ? `<p class="field-note">${esc(T(`Press ${button} on its session to start it now.`, `กด ${button} ที่หน้าเซสชันเพื่อเริ่มตอนนี้`))}</p>` : ""}
     </section>`;
 }
 
@@ -430,14 +430,16 @@ export function installAgentProfile(app) {
         repaint();
         app.announce(t(`Saved the template ${name} on this device.`, `บันทึกเทมเพลต ${name} ในเครื่องนี้แล้ว`));
       }); return;
-      case "ap-template-delete": run(b, async () => {
+      case "ap-template-delete": askTemplateDelete((ap?.templates || []).find((x) => x.id === id), state.data?.sessions, t, b).then((ok) => ok && state.ap === ap && run(b, async () => {
         capture();
         await app.invoke("agent.templates.delete", { id });
         ap.templates = await app.invoke("agent.templates.list", {});
         if (ap.draft.template === id) ap.draft.template = "";
         repaint();
+        // The Delete button is gone; stay in the form.
+        form()?.elements.template?.focus();
         app.announce(t("Deleted the template.", "ลบเทมเพลตแล้ว"));
-      }); return;
+      })); return;
       case "ap-mcp-add": capture(); ap.adding = true; ap.add = { transport: "stdio" }; repaint();
         requestAnimationFrame(() => form()?.elements.addName?.focus());
         return;

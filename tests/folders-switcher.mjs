@@ -210,7 +210,7 @@ const app = read("app.js"), index = read("index.html"), css = read("project-fold
 assert.match(app, /shortcutKey\(e, "p"\)/, "Ctrl+P opens the switcher");
 assert.match(app, /shortcutKey\(e, "k"\)[\s\S]*openPalette\(\)/, "Ctrl+K stays the global search");
 assert.match(app, /\.\.\.folderMenuResolvers\(state, \{ mac \}\)/);
-assert.match(index, /<nav id="rail-projects" class="sb-section sb-folders" aria-label="Projects"><\/nav>/);
+assert.match(index, /<nav id="rail-projects" class="sb-section sb-folders" aria-label="Projects" data-th="[^"]+"><\/nav>/);
 assert.match(index, /href="project-folders.css"/);
 assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b|rgba?\(/i, "tokens only, no hard-coded colours");
 for (const file of ["project-folders.js", "project-switcher.js"]) {

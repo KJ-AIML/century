@@ -99,7 +99,7 @@
 #page .bd .board-meter { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; width: 160px; max-width: 160px; flex: none; }
 #page .bd .board-meter .stage-distribution { display: flex; height: 6px; gap: 2px; padding: 0; border: 0; border-radius: 3px; overflow: hidden; background: none; }
 #page .bd .board-meter .stage-segment { height: 100%; border-radius: 0; background: var(--lamp); background-image: none; }
-/* Segment colours are today's stage lamps (--meter-*, R2 retunes them); four distinct inks. */
+/* Segment colours are the stage lamps (--meter-*); four distinct inks. */
 
 /* ---------- inline New card (Space) ---------- */
 #page .bd .bd-composer {
@@ -134,8 +134,8 @@
 #page .bd .bd-col-h .bd-icon { margin-left: auto; opacity: .8; }
 #page .bd .bd-col-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bd .sb-stage, .bd-move-menu .sb-stage { flex: none; color: var(--fg-muted); }
-.bd .sb-stage[data-tone="in_progress"], .bd-move-menu .sb-stage[data-tone="in_progress"] { color: var(--ok-fg); }
-.bd .sb-stage[data-tone="review"], .bd-move-menu .sb-stage[data-tone="review"] { color: var(--info); }
+.bd .sb-stage[data-tone="in_progress"], .bd-move-menu .sb-stage[data-tone="in_progress"] { color: var(--work-solid); }
+.bd .sb-stage[data-tone="review"], .bd-move-menu .sb-stage[data-tone="review"] { color: var(--stage-review); }
 .bd .sb-stage[data-tone="done"], .bd-move-menu .sb-stage[data-tone="done"] { color: var(--ok-fg); }
 #page .bd .bd-cards { display: flex; flex-direction: column; gap: 6px; padding: 0; margin: 0; min-height: 0; border: 0; background: none; }
 #page .bd .bd-ghost-add {
@@ -230,7 +230,7 @@
   background: none; box-shadow: 0 0 0 2px var(--bg-surface), inset 0 0 0 1.5px var(--fg-muted); display: block;
 }
 #page .bd .board-member .session-mark .glyph { display: none; }
-#page .bd .board-member .session-mark:is([data-signal="working"], [data-signal="connected"]) { background: var(--ok-fg); box-shadow: 0 0 0 2px var(--bg-surface); }
+#page .bd .board-member .session-mark[data-signal="working"] { background: var(--work-solid); box-shadow: 0 0 0 2px var(--bg-surface); }
 #page .bd .board-member .session-mark:is([data-signal="needsYou"], [data-signal="confirming"]) { background: var(--warn-fg); box-shadow: 0 0 0 2px var(--bg-surface); }
 #page .bd .board-member .session-mark[data-signal="failed"] { background: var(--danger-fg); box-shadow: 0 0 0 2px var(--bg-surface); }
 #page .bd .board-member .session-mark:is([data-signal="offline"], [data-signal="stopped"]) { background: var(--border-strong); box-shadow: 0 0 0 2px var(--bg-surface); }

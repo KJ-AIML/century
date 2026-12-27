@@ -150,7 +150,7 @@ for (const language of ["en", "th"]) {
   assert.match(html, new RegExp(`data-act="set-language" data-id="${language}" aria-pressed="true"`));
   assert.match(html, /role="switch" aria-checked="true" aria-label="[^"]+" data-act="set-thai-wrap" data-id="false"/, language + ": the glue switch is on");
   assert.match(html, new RegExp(`<div class="set-lang-card is-on" data-lang="${language}" lang="${language}">`), language + ": its preview card is lit");
-  assert.match(html, /data-lang="th" lang="th"><small>ไทย<\/small><b>รอคุณ · 3<\/b>/, "the Thai preview");
+  assert.match(html, /data-lang="th" lang="th"><small>ไทย<\/small><b>รอคุณอยู่ · 3<\/b>/, "the Thai preview");
 }
 assert.match(settingsPage({ settings: { ...readSettings(), language: "th" }, settingsPage: "general", data: {} }), /ภาษาของหน้าจอ · เปลี่ยนทันที ไม่ต้องรีสตาร์ต/);
 saveSettings({ thaiWrap: false });

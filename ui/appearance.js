@@ -1,7 +1,7 @@
 // Read the choice before styles load so the first painted frame uses it.
 // Themes: "dark" = Black (default), "graphite", "light", and "system" (follows the OS:
 // dark -> Black, light -> Light). html[data-theme] is the resolved theme: dark | graphite | light.
-// html[data-surface] is the card surface: liquid (default) | flat (tokens/semantic.css "Surface").
+// html[data-surface] is the card surface: flat (default) | liquid (tokens/semantic.css "Surface").
 (() => {
   const key = "century-appearance-v2";
   const settingsKey = "century-settings-v1";
@@ -45,7 +45,7 @@
     root.dataset.accentColor = cfg.accentColor || "orange";
     root.dataset.contrastMode = cfg.contrastMode || "high";
     root.dataset.uiDensity = cfg.uiDensity || "compact";
-    root.dataset.surface = cfg.uiSurface === "flat" ? "flat" : "liquid";
+    root.dataset.surface = cfg.uiSurface === "liquid" ? "liquid" : "flat";
     if (root.dataset.theme === theme) return;
     root.dataset.themeSwitching = "";
     root.dataset.theme = theme;

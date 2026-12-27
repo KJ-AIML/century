@@ -93,6 +93,7 @@ body.rail-hidden #app-shell .title-lead .rail-toggle { margin-inline-start: 0; }
 #app-shell .crumbs > :not(:last-child) { flex-shrink: 6; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #app-shell .crumbs > .glyph { flex-shrink: 0; }
 #app-shell .crumbs > :last-child { flex-shrink: 1; min-width: 4ch; }
+#app-shell .crumbs > strong:last-child:lang(th) { flex-shrink: 0; max-width: 60%; }
 body.rail-hidden #app-shell .crumbs { max-width: calc(50% - 276px); padding-inline-start: 4px; }
 #app-shell .title-drag { flex: 1; align-self: stretch; min-width: 8px; }
 

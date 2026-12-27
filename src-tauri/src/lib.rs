@@ -13,6 +13,7 @@ pub mod space_channels;
 mod space_admin;
 mod space_channel_admin;
 mod space_members;
+pub mod card_proposals;
 pub mod setup_propose;
 mod space_repos;
 mod space_scan;
@@ -144,6 +145,12 @@ fn route(team: &Arc<team::Team>, core: &Controller, op: &str, payload: Value) ->
             return checkpoint::run_for_session(team.store(), Some(team), sid, force, task_id);
         }
         _ => {}
+    }
+    // Suggested cards (card_proposals.rs): only the owner's window can add or dismiss them.
+    if op == "desktop.cardsAdd" || op == "desktop.cardsDismiss" {
+        let done = card_proposals::dispatch(team, op, &payload);
+        core.board_changed();
+        return done;
     }
     if op.starts_with("desktop.space") {
         return spaces::dispatch_space(team, op, &payload);

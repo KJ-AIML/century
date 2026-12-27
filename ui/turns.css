@@ -26,7 +26,7 @@
 }
 .turn-owner-list button:hover { background: var(--bg-hover); }
 .turn-handling { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-default); }
-.turn-handling i { width: 6px; height: 6px; border-radius: 50%; background: var(--info); flex: none; }
+.turn-handling i { width: 6px; height: 6px; border-radius: 50%; background: var(--work-solid); flex: none; }
 .turn-notice { display: flex; align-items: flex-start; gap: 6px; margin: 4px 0 0; color: var(--fg-muted); font-size: var(--text-12); }
 .turn-notice svg { flex: none; margin-top: 2px; }
 
