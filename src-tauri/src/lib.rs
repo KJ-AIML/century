@@ -157,7 +157,7 @@ fn route(team: &Arc<team::Team>, core: &Controller, op: &str, payload: Value) ->
         return done;
     }
     // Project memory (memory.rs): only the owner's window saves or deletes a note.
-    if op == "desktop.memoryGet" || op == "desktop.memoryChange" {
+    if op == "desktop.memoryGet" || op == "desktop.memoryChange" || op == "desktop.memoryOpen" {
         let done = memory::dispatch(team, op, &payload);
         if op == "desktop.memoryChange" {
             core.board_changed();

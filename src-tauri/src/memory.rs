@@ -480,13 +480,20 @@ fn cli(store: &Store, op: &str, args: &[String], env_session: Option<&str>, env_
 /// One change at a time on this device.
 static CHANGING: Mutex<()> = Mutex::new(());
 
-/// `desktop.memoryGet {workspaceId}` and `desktop.memoryChange {workspaceId, action, …}`.
+/// `desktop.memoryGet {workspaceId}`, `desktop.memoryOpen {workspaceId}` (shows the file in its folder) and `desktop.memoryChange {workspaceId, action, …}`.
 pub(crate) fn dispatch(team: &Team, op: &str, p: &Value) -> Result<Value, String> {
     let relay = |method: &str, path: &str, body: Option<&Value>| team.space_api(method, path, body);
     let cx = Ctx { store: team.store(), relay: &relay };
     match op {
         "desktop.memoryGet" => get(&cx, p),
         "desktop.memoryChange" => change(&cx, p),
+        "desktop.memoryOpen" => {
+            let file = Path::new(&place(&cx, p)?.root).join(FILE);
+            if !file.is_file() {
+                return Err("There is no file yet. It is made when the first note is saved.".into());
+            }
+            crate::store::attachments::reveal(&file).map(|()| json!({"ok": true}))
+        }
         _ => Err(format!("Unknown desktop action: {op}")),
     }
 }

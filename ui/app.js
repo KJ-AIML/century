@@ -49,6 +49,7 @@ import { installAgentLibrary } from "./agent-library.js";
 import { installContextCare } from "./context-care.js";
 import { installFailures } from "./failures.js";
 import { installSwap } from "./swap.js";
+import { installMemory, memoryPage } from "./memory.js";
 import { autostartNotice } from "./agent-autostart.js";
 import { installProjectAdmin } from "./project-admin.js";
 import { editActions, conversationMenus } from "./context-actions.js";
@@ -114,6 +115,7 @@ try {
 } catch {}
 const views = { projects, overview, inbox, board, sessions: sessionsPage, examples,
   quotas:insightsPage,costs:insightsPage,tokens:insightsPage,settings:settingsPage,
+  memory: (s) => memoryPage(s),
   space: renderSpaceStage,
   terminal: s => terminalPage(s, terminalOverview()),
   desk: s => {
@@ -186,7 +188,7 @@ const state = {
   activeSpaceChannelId: saved.activeSpaceChannelId || "",
   // A Space page that is not a channel ("tools" = Tools & secrets, "settings" = Space settings),
   // and the Space a Needs you view is scoped to (opened from that Space's sidebar).
-  spaceSection: saved.activeSpaceId && ["tools", "settings"].includes(saved.spaceSection) ? saved.spaceSection : "",
+  spaceSection: saved.activeSpaceId && ["tools", "settings", "memory"].includes(saved.spaceSection) ? saved.spaceSection : "",
   needsSpace: saved.activeSpaceId && saved.needsSpace === saved.activeSpaceId ? saved.needsSpace : "",
   activeSpaceChannelKind: saved.activeSpaceChannelKind || "",
   spaceBoardFilter: "all",
@@ -610,7 +612,8 @@ function paint() {
         // Pages that are not a channel say what they are (Tools & secrets used to read "share-resources").
         const page = state.view === "inbox" && state.needsSpace === sp.id ? [icon("inbox", 12), th ? "รอคุณอยู่" : "Needs you"]
           : state.view === "space" && state.spaceSection === "tools" ? [icon("key", 12), th ? "เครื่องมือและความลับ" : "Tools & secrets"]
-          : state.view === "space" && state.spaceSection === "settings" ? [icon("settings", 12), th ? "ตั้งค่า Space" : "Space settings"] : null;
+          : state.view === "space" && state.spaceSection === "settings" ? [icon("settings", 12), th ? "ตั้งค่า Space" : "Space settings"]
+          : state.view === "space" && state.spaceSection === "memory" ? [icon("bookmark", 12), th ? "ความจำของโปรเจกต์" : "Project memory"] : null;
         if (page) return `<span class="crumb-root">${esc(sp.name)}</span><span class="crumb-sep" aria-hidden="true">›</span><span class="crumb-cur">${page[0]} ${esc(page[1])}</span>`;
         const ch = (state.spaceDetail.channels || []).find((c) => c.id === state.activeSpaceChannelId);
         // R6: stroke icons instead of the emoji glyphs; chat channels keep "#".
@@ -2153,7 +2156,7 @@ async function act(button) {
     navigate("inbox", {inboxGlobal:true});
     return;
   }
-  if (action === "space-settings" || action === "space-tools") {
+  if (action === "space-settings" || action === "space-tools" || action === "space-memory") {
     const spaceId = id || state.activeSpaceId;
     if (!spaceId) return;
     if ((state.activeSpaceId !== spaceId || !state.spaceDetail) && !(await openSpaceOrRemove(spaceId))) return;
@@ -2163,7 +2166,7 @@ async function act(button) {
     closeSheet();
     state.needsSpace = "";
     state.resView = "";
-    state.spaceSection = action === "space-tools" ? "tools" : "settings";
+    state.spaceSection = action.slice(6);
     state.view = "space";
     saveView();
     paint();
@@ -2184,7 +2187,7 @@ async function act(button) {
       document.querySelector(`#page [data-act="sa-${then}"]:not([disabled])`)?.click();
       return;
     }
-    requestAnimationFrame(() => document.querySelector("#page .sx-head h1")?.focus?.({ preventScroll: true }));
+    requestAnimationFrame(() => document.querySelector("#page .sx-head h1, #mm-h")?.focus?.({ preventScroll: true }));
     return;
   }
   if (action === "toggle-rail") {
@@ -3891,6 +3894,11 @@ installFailures({ state, paint: () => paint(), announce, openShell: async (sessi
   typeInTerminal(taskId, command);
 } });
 installSwap({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh(), paint: () => paint(), paintDialog: () => paintDialog(), openDialog: (d) => openDialog(d), closeModal: () => closeModal() });
+installMemory({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh(), paint: () => paint(), confirm: confirmDialog, app: { openDialog: (d) => openDialog(d), closeModal: () => closeModal() },
+  thread: () => state.thread, openPage: (id) => {
+    if (state.activeSpaceId && state.spaceDetail?.local?.workspaceId === id) document.querySelector('[data-act="space-memory"]')?.click();
+    else { leaveSpaceContext(); switchWorkspace(id, "memory"); }
+  } });
 installContextCare({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh() });
 // Space management (space-admin.js): Tools & secrets, Space settings, Leave / Delete, agent profiles.
 const spaceAdmin = installSpaceAdmin({

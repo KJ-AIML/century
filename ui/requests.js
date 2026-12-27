@@ -16,7 +16,7 @@ import { lineDiff } from "./space-work.js";
 import { agentFace } from "./faces.js";
 import { cardPeople, cardsWords, cleanCards, mergeAdded, suggestedCards } from "./suggested-cards.js";
 
-const TAGS = [["request", "century-request:"], ["answer", "century-answer:"], ["status", "century-request-status:"]];
+const TAGS = [["request", "century-request:"], ["answer", "century-answer:"], ["status", "century-request-status:"], ["memory", "century-memory:"]];
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 
 const T = (en, th) => (chatTh() ? th : en);
@@ -63,7 +63,7 @@ const words = {
 };
 export const requestWords = words;
 
-/** The tagged line of a post: { tag: "request" | "answer" | "status", value } or null. */
+/** The tagged line of a post: { tag: "request" | "answer" | "status" | "memory", value } or null. */
 export function parseMarker(body) {
   const text = String(body || "").trimEnd();
   const line = text.slice(text.lastIndexOf("\n") + 1).trim();
@@ -177,7 +177,7 @@ export function threadOutcomes(thread = []) {
 }
 
 /** A post the thread folds into its request card (an answer or an outcome). */
-export const foldedPost = (m) => { const mark = parseMarker(m?.body); return Boolean(mark && mark.tag !== "request") || isAskReply(m); };
+export const foldedPost = (m) => { const mark = parseMarker(m?.body); return Boolean(mark && mark.tag !== "request" && mark.tag !== "memory") || isAskReply(m); };
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "");
 /**

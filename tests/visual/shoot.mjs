@@ -231,6 +231,17 @@ const views = [
       { ...v, rich: "care-hold", name: "care-hold" + n, steps: session("s4") },
     ];
   }),
+  // Project memory (rich: "memory"): the page, the line under a suggestion, the dialog, an empty project.
+  ...["", "th"].flatMap((lang) => {
+    const v = { kind: "local", rich: "memory", ...(lang ? { lang } : {}), view: { view: "desk", workspaceId: "ws1" } }, n = lang ? "-th" : "";
+    const page = [{ click: '#nav [data-view="memory"]' }, { wait: "#page .mm-row[data-note=n4]" }];
+    return [
+      { ...v, name: "memory" + n, steps: page },
+      { ...v, name: "memory-edit" + n, steps: [...page, { click: '#page [data-note="n1"] .mm-menu summary' }, { click: '#page [data-note="n1"] [data-act="memory-edit"]' }, { wait: ".mm-dialog textarea" }] },
+      { ...v, name: "memory-post" + n, steps: [{ click: '.rail [data-act="task"][data-id="t1"]' }, { wait: "#thread .mm-line" }, { eval: 'document.querySelector("#thread .mm-line").scrollIntoView({ block: "center" })' }] },
+      { ...v, rich: true, name: "memory-empty" + n, steps: [{ click: '#nav [data-view="memory"]' }, { wait: "#page .mm .ny-empty" }] },
+    ];
+  }),
   { name: "examples", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#server-rail .is-help' }, { wait: 'body[data-screen="examples"]' }] },
   { name: "settings", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }] },
   ...["en","th"].flatMap(lang => ["entry","confirm","offline"].map(mode => ({

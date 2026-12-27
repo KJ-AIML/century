@@ -120,6 +120,7 @@ function richSnapshot(base, mode) {
         : x.id === 's1' ? { ...x, status: 'ready', listening: true } : x),
       swaps: mode === 'care-hold' ? [{ id: 'sw1', fromId: 's4', toId: 's1', cards: [], held: true, createdAt: now - 5 * 3600000, returnedAt: null }] : [] };
   }
+  if (mode === 'memory') return { ...snap, memory: [{ id: 'mem1', workspaceId: 'ws1', taskId: 't1', messageId: 'mm1', sessionId: 's1', agent: 'Jackal', fact: 'การ์ดบอร์ดใช้คอมโพเนนต์เดียวกันทั้ง Local และ Space', ref: 'ui/board.js', replaces: '', state: 'open', createdAt: now - 1500000 }] };
   if (mode !== 'back') return snap;
   // The owner is back after a night (`rich: 'back'`): finished cards, one to check, an agent that stopped.
   const H = 3600000, from = now - 9 * H;
@@ -592,6 +593,27 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
     // Turn-taking (ui/turns.js): a post nobody took (the chip), a post routed to Molt that it
     // is handling with Jackal's reply held, an agent chain stopped by the hop limit, and Jackal's
     // question inside Molt's open card (one question per thread).
+    // Project memory (ui/memory.js): a suggestion in #general and four notes; the stub keeps what you do.
+    const MEMORY = ${JSON.stringify(rich === 'memory')};
+    const NOTE = (id, text, by, days, ref, more = {}) => ({ id, text, by, at: ${NOW} - days * 86400000, ref, taskId: '', messageId: '', changed: false, fits: true, ...more });
+    const NOTES = { workspaceId: 'ws1', spaceId: null, path: '/Users/kj/workspaces/century-jang-ws/rules/MEMORY.md', exists: MEMORY, max: 60, notes: MEMORY ? [
+      NOTE('n1', 'ห้าม push เข้า main ตรง ๆ ต้องเปิด PR เสมอ', 'You', 8, 'rules/AGENTS.md'),
+      NOTE('n2', 'ทดสอบบน Windows ที่ความกว้าง 840 ก่อนปิดงาน UI', 'Molt', 6, 'tests/visual/shoot.mjs', { taskId: 't1', messageId: 'm1' }),
+      NOTE('n3', 'Relay ถามข้อมูลทุก 4 วินาที', 'Jackal', 11, 'cloud/relay', { changed: true }),
+      NOTE('n4', 'ข้อความในแอปต้องมีทั้งไทยและอังกฤษ', 'You', 0.5, '')] : [] };
+    if (MEMORY) THREADS.t1.push({ id: 'mm1', seq: 30, taskId: 't1', author: 'Jackal', sessionId: 's1', recipientId: null, replyTo: null, kind: 'note', createdAt: ${NOW} - 1500000,
+      body: 'I suggest remembering: การ์ดบอร์ดใช้คอมโพเนนต์เดียวกันทั้ง Local และ Space (ui/board.js)\\ncentury-memory:' + JSON.stringify({ v: 1, id: 'mem1', fact: 'x' }) });
+    const memoryChange = (p) => {
+      const ask = (SNAP.memory || []).find((x) => x.id === p.id), at = NOTES.notes.findIndex((n) => n.id === p.id);
+      if (p.action === 'accept') { NOTES.notes.push(NOTE(ask.id, ask.fact, ask.agent, 0, ask.ref, { taskId: ask.taskId, messageId: ask.messageId })); ask.state = 'saved'; }
+      else if (p.action === 'dismiss') ask.state = 'no';
+      else if (p.action === 'remove') NOTES.notes.splice(at, 1);
+      else if (p.action === 'keep') NOTES.notes[at].changed = false;
+      else if (/sk-[a-z0-9]{8}/i.test(p.text)) return Promise.reject('This looks like a password or key. Notes are read by everyone on the project, so leave it out.');
+      else { const i = NOTES.notes.findIndex((n) => n.id === p.replaces); const n = NOTE('n' + Date.now(), p.text, 'You', 0, p.ref, { taskId: p.taskId, messageId: p.messageId }); if (i < 0) NOTES.notes.push(n); else NOTES.notes[i] = n; }
+      NOTES.exists = true;
+      return structuredClone(NOTES);
+    };
     const TURNS_MODE = ${JSON.stringify(Boolean(turns))};
     const TURN_Q = (re, joins) => ({ kind: 'question', ask: true, title: 'Target', detail: '', options: [], text: true, re, ...(joins ? { joins } : {}), questions: [
       { question: 'Which platform first?', header: 'Platform', multiSelect: false, options: [{ label: 'macOS', description: '' }, { label: 'Windows', description: '' }], recommended: 'macOS' }] });
@@ -841,6 +863,7 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
       // R10: insights '' (empty, every other view), 'local' (This Mac + live quotas) or 'project' (session windows + usage).
       'insights.local': () => (IX ? IX.local : {}), 'quotas.live': () => (IX ? IX.live : CARE ? { fetchedAt: ${NOW}, accounts: [['Claude', 4, 95], ['Codex', 71, 200]].map(([provider, left, min]) => ({ id: 'native:' + provider, provider, label: provider, status: 'ok',
         groups: [{ title: 'Usage', rows: [{ label: '5-hour limit', remainingPercent: left, resetAtMs: ${NOW} + min * 60000 }] }] })) } : {}),
+      'desktop.memoryGet': () => ({ ...structuredClone(NOTES), offline: false, differs: false }), 'desktop.memoryChange': memoryChange, 'desktop.memoryOpen': () => ({ ok: true }),
       'desktop.swapPlan': () => ({ cards: [{ id: 't3', title: 'WebSocket hibernation', stage: 'in_progress', steps: 5, stepsDone: 3 }], spaceCards: [], waiting: 0, branch: 'century/molt' }),
       'desktop.swapStart': () => ({ id: 'sw1', cards: [], held: true, failed: [], notMoved: 0 }),
       'insights.read': () => (IX && INSIGHTS === 'project' ? IX.project : {}),

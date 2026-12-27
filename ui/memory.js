@@ -26,6 +26,7 @@ function fileOf(data, workspaceId) {
 }
 
 const day = (at) => (at ? new Intl.DateTimeFormat(chatTh() ? "th" : "en", { day: "numeric", month: "short", ...(new Date(at).getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) }).format(at) : "");
+const when = (at) => (new Date(at).toDateString() === new Date().toDateString() ? T("today", "วันนี้") : day(at)) + " " + new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" }).format(at);
 const who = (by) => (by === "You" ? T("You", "คุณ") : by) || T("Written by hand", "เขียนเองในไฟล์");
 const about = (ref) => (ref ? T(`about ${ref}`, `อ้างอิง ${ref}`) : "");
 
@@ -34,7 +35,7 @@ const about = (ref) => (ref ? T(`about ${ref}`, `อ้างอิง ${ref}`) 
 function suggestionRow(s, x) {
   const session = s.data.sessions.find((a) => a.id === x.sessionId), task = s.data.tasks.find((t) => t.id === x.taskId);
   const old = x.replaces && files.get(x.workspaceId)?.data?.notes.find((n) => n.id === x.replaces);
-  const from = [x.agent, task ? T(`from ${task.title}`, `จาก ${task.title}`) : "", day(x.createdAt), about(x.ref)].filter(Boolean).join(" · ");
+  const from = [x.agent, task ? T(`from ${task.title}`, `จาก ${task.title}`) : "", when(x.createdAt), about(x.ref)].filter(Boolean).join(" · ");
   return `<li class="mm-row" data-note="${esc(x.id)}">${session ? agentFace(session, "mm-face") : `<span class="mm-face">${icon("user", 18)}</span>`}` +
     `<div class="mm-say"><strong>${esc(x.fact)}</strong><small>${esc(from)}</small>${old ? `<small>${esc(T(`Replaces: ${old.text}`, `แทนข้อเดิม: ${old.text}`))}</small>` : ""}</div>` +
     `<div class="mm-acts">${task ? btn(T("Open the post", "เปิดโพสต์"), "task", { id: x.taskId, cls: "ny-ghost", attrs: `data-at="${esc(x.messageId)}"` }) : ""}${answers(x)}</div></li>`;
@@ -63,8 +64,8 @@ function noteRow(s, workspaceId, n) {
 /** The page of one project. Also a page inside its Space (spaces.js). */
 export function memoryPage(s, workspaceId = s.workspaceId) {
   const w = s.data.workspaces.find((x) => x.id === workspaceId);
-  const frame = (body, tools = "") => `<section class="mm" aria-labelledby="mm-h"><header class="mm-head"><h1 id="mm-h">${icon("bookmark", 15)}${esc(T("Project memory", "ความจำของโปรเจกต์"))}</h1>` +
-    `<span class="mm-sub">${esc(T("Every agent reads this before it starts", "เอเจนต์ทุกตัวอ่านก่อนเริ่มงาน"))}</span><div class="mm-tools">${tools}</div></header><div class="mm-body">${body}</div></section>`;
+  const frame = (body, tools = "") => `<section class="ny mm" aria-labelledby="mm-h"><header class="ny-head"><h1 id="mm-h">${esc(T("Project memory", "ความจำของโปรเจกต์"))}</h1>` +
+    `<span class="ny-topic">${esc(T("Every agent reads this before it starts", "เอเจนต์ทุกตัวอ่านก่อนเริ่มงาน"))}</span><div class="ny-acts-h">${tools}</div></header><div class="mm-body">${body}</div></section>`;
   const empty = (title, text, more = "") => `<div class="ny-empty"><span class="ny-glyphbox" aria-hidden="true">${icon("bookmark", 20)}</span><h2>${esc(title)}</h2><p>${esc(text)}</p>${more}</div>`;
   if (!canKeep(w)) {
     return frame(empty(T("This project has no folder", "โปรเจกต์นี้ยังไม่มีโฟลเดอร์"), T("The notes are a file in the project folder. Attach one first.", "ความจำเป็นไฟล์ในโฟลเดอร์งาน แนบโฟลเดอร์ก่อน"),
@@ -72,8 +73,8 @@ export function memoryPage(s, workspaceId = s.workspaceId) {
   }
   const row = fileOf(s.data, w.id), data = row?.data, waiting = openNotes(s.data, w.id);
   const attrs = `data-workspace="${esc(w.id)}"`;
-  const add = btn(T("Add a note", "เพิ่มเรื่องที่ต้องจำ"), "memory-add", { cls: "ny-btn is-dark", glyph: "plus", attrs });
-  const tools = (data?.exists ? btn(T("Open MEMORY.md", "เปิดไฟล์ MEMORY.md"), "memory-open", { cls: "ny-btn", attrs }) : "") + add;
+  const add = btn(T("Add a note", "เพิ่มเรื่องที่ต้องจำ"), "memory-add", { cls: "ny-btn is-primary", glyph: "plus", attrs });
+  const tools = (data?.exists ? btn(T("Show MEMORY.md", "ดูไฟล์ MEMORY.md"), "memory-open", { cls: "ny-btn", title: T("Show the file in its folder", "แสดงไฟล์ในโฟลเดอร์"), attrs }) : "") + add;
   const strip = (text, more = "") => `<p class="mm-strip" role="status">${icon("info", 14)}<span>${esc(text)}</span>${more}</p>`;
   const notes = data?.notes || [];
   const list = (id, title, rows) => `<section aria-labelledby="${id}"><h2 id="${id}">${esc(title)}</h2><ul class="mm-list">${rows.join("")}</ul></section>`;

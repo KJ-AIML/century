@@ -266,7 +266,9 @@ fn agents_start_with_the_notes_and_have_no_command_to_save() {
     b.change(&hub, json!({"action": "add", "text": "Always open a PR"})).unwrap();
     let ws = b.store.apply("workspace.get", json!({"workspaceId": b.ws})).unwrap();
     assert!(for_project(&ws).unwrap().contains("- Always open a PR"));
+    let before = std::fs::read_to_string(b.root().join(FILE)).unwrap();
     for op in ["accept", "add", "remove"] {
-        assert!(b.say(&[op, &b.task, "x"]).is_err() || !b.root().join(FILE).exists() || for_agents(&b.root()).unwrap().matches("\n- ").count() == 1);
+        let _ = b.say(&[op, &b.task, "x"]);
     }
+    assert_eq!(std::fs::read_to_string(b.root().join(FILE)).unwrap(), before, "no command writes the file");
 }
