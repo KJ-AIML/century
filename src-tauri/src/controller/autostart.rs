@@ -176,21 +176,21 @@ impl Controller {
     /// Starts agents the stop line kept off, now that it no longer applies to them.
     pub(super) fn start_held(self: &Arc<Self>, ids: &[String]) {
         // Only what a launch would start: still meant to be running, not deleted, not swapped out.
-        let rows: Vec<Value> = match self.store.apply("agent.autostart.pending", json!({})) {
-            Ok(Value::Array(rows)) if !ids.is_empty() => rows,
-            _ => return,
-        };
-        self.start_rows(rows.into_iter().filter(|r| ids.iter().any(|id| r["id"] == id.as_str())).collect());
+        self.start_each(ids.to_vec(), |core, id| {
+            let rows = core.store.apply("agent.autostart.pending", json!({})).ok()?;
+            rows.as_array()?.iter().find(|r| r["id"] == id).cloned()
+        });
     }
 
-    /// Starts these sessions one after another, in the background.
-    pub(super) fn start_rows(self: &Arc<Self>, rows: Vec<Value>) {
-        if rows.is_empty() {
+    /// Starts these agents one after another, in the background. `row` is asked just before each: the owner
+    /// may have ended, deleted or swapped it while the one before was starting.
+    pub(super) fn start_each(self: &Arc<Self>, ids: Vec<String>, row: fn(&Self, &str) -> Option<Value>) {
+        if ids.is_empty() {
             return;
         }
         let weak = Arc::downgrade(self);
         let _ = std::thread::Builder::new().name("century-stopline".into()).spawn(move || {
-            for (i, row) in rows.iter().enumerate() {
+            for (i, id) in ids.iter().enumerate() {
                 if i > 0 && !pause(&weak, Timing::desktop().gap) {
                     return;
                 }
@@ -198,7 +198,8 @@ impl Controller {
                 if core.closing.load(Ordering::Acquire) {
                     return;
                 }
-                core.resume_one(row, &Timing::desktop(), &weak);
+                let Some(row) = row(&core, id) else { continue };
+                core.resume_one(&row, &Timing::desktop(), &weak);
             }
         });
     }
@@ -213,7 +214,9 @@ impl Controller {
         if self.store.apply("stopline.check", json!({"sessionId": id, "what": "start"})).is_ok_and(|held| held == true) {
             return self.report(|_| {});
         }
-        self.resuming.lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone());
+        if !self.resuming.lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone()) {
+            return; // Another thread is starting it right now.
+        }
         let result = with_backoff(
             timing.tries,
             timing.backoff,

@@ -261,6 +261,37 @@ fn two_computers_saving_at_once_keep_both_notes() {
 }
 
 #[test]
+fn a_file_changed_by_hand_is_never_lost_and_a_deleted_note_stays_gone() {
+    let (b, hub) = (board(true), Hub::default());
+    b.change(&hub, json!({"action": "add", "text": "First"})).unwrap();
+    b.change(&hub, json!({"action": "add", "text": "Second"})).unwrap();
+    let path = b.root().join(FILE);
+    let space = || hub.file.borrow().as_ref().unwrap().0.clone();
+    let there = |text: String| {
+        let v = hub.file.borrow().as_ref().unwrap().1;
+        *hub.file.borrow_mut() = Some((text, v + 1));
+    };
+    // Only this device changed the file: a sentence of the owner's own goes along as it is.
+    std::fs::write(&path, format!("{}\nOur own words.\n", std::fs::read_to_string(&path).unwrap())).unwrap();
+    b.change(&hub, json!({"action": "add", "text": "Third"})).unwrap();
+    assert!(space().contains("Our own words."));
+    assert_eq!(hub.texts(), ["First", "Second", "Third"]);
+    // Deleted on another device while this one got a line by hand: gone stays gone, the line is kept.
+    let first = notes(&space())[0].id.clone();
+    there(edit(&space(), &Edit::Remove(first)).unwrap());
+    std::fs::write(&path, std::fs::read_to_string(&path).unwrap() + "- By hand\n").unwrap();
+    b.change(&hub, json!({"action": "add", "text": "Fourth"})).unwrap();
+    assert_eq!(hub.texts(), ["Second", "Third", "By hand", "Fourth"]);
+    // Words changed on both sides: nothing is written, the owner chooses.
+    there(space().replace("Our own words.", "Their words."));
+    let mine = std::fs::read_to_string(&path).unwrap().replace("Our own words.", "My words.");
+    std::fs::write(&path, &mine).unwrap();
+    let before = space();
+    assert_eq!(b.change(&hub, json!({"action": "add", "text": "Fifth"})).unwrap_err(), BOTH_CHANGED);
+    assert_eq!((space(), std::fs::read_to_string(&path).unwrap()), (before, mine));
+}
+
+#[test]
 fn agents_start_with_the_notes_and_have_no_command_to_save() {
     let (b, hub) = (board(false), Hub::default());
     b.change(&hub, json!({"action": "add", "text": "Always open a PR"})).unwrap();

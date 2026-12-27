@@ -3454,9 +3454,12 @@ document.addEventListener("submit", (e) => {
             relPath,
             content: `# ${relPath}\n\n`,
             updatedBy: state.settings?.userName || "You",
+            baseVersion: 0, // only when there is no such file
           });
         } catch (err) {
-          state.resNewError = detailError(err);
+          const taken = rawError(err).includes("changed in the Space since you opened it");
+          if (taken) await loadSpaceDetail(spaceId, { keepChannel: true }).catch(() => {});
+          state.resNewError = taken ? tr(`${relPath} already exists.`, `มี ${relPath} อยู่แล้ว`) : detailError(err);
           paint();
           throw err;
         }

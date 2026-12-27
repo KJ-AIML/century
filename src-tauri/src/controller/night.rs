@@ -95,8 +95,10 @@ impl Controller {
     /// Agents that just got work in their inbox and are off are started; the others are woken as always.
     fn start_for_work(self: &Arc<Self>, ids: &Value) -> bool {
         let ids: Vec<&str> = ids.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-        let off = ids.iter().filter(|id| !self.terminals.is_live(&format!("session:{id}")) && !self.runtime.has_live(id));
-        self.start_rows(off.filter_map(|id| self.store.apply("session.get", json!({"sessionId": id})).ok()).collect());
+        self.start_each(ids.iter().map(|id| (*id).to_owned()).collect(), |core, id| {
+            let live = core.terminals.is_live(&format!("session:{id}")) || core.runtime.has_live(id);
+            (!live).then(|| core.store.apply("session.get", json!({"sessionId": id})).ok()).flatten()
+        });
         !ids.is_empty()
     }
 }
