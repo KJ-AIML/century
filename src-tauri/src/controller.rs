@@ -397,6 +397,9 @@ impl Controller {
                     &steps,
                     session.as_ref(),
                 )?;
+                if let Some(notes) = crate::memory::for_project(&ws) {
+                    brief = format!("{notes}\n{brief}");
+                }
                 if let Some(sid) = session.as_ref().and_then(|x| x["id"].as_str()) {
                     brief = self.with_owner(sid, brief);
                 }
@@ -605,6 +608,12 @@ impl Controller {
             tasks.push(json!({"id":task}));
         }
         let guide = board::guide(&self.db, session, &tasks)?;
+        let notes = self.store.apply("memory.place", json!({"sessionId": session["id"]})).ok()
+            .and_then(|place| crate::memory::for_agents(std::path::Path::new(place["path"].as_str()?)));
+        let guide = match (notes, guide) {
+            (Some(notes), Some(guide)) => Some(format!("{notes}\n{guide}")),
+            (notes, guide) => notes.or(guide),
+        };
         // The owner's profile leads the context; a changed profile reaches the next turn.
         let id = field(session, "id")?;
         Ok(match guide {

@@ -238,6 +238,9 @@ fn create_channel(team: &Team, p: &Value) -> Result<Value, String> {
     team.space_api("POST", &format!("/v1/spaces/{space_id}/channels"), Some(p))
 }
 
+/// What the relay says when a save was made on top of an older version (relay/src/space-hub.ts).
+pub(crate) const FILE_MOVED_ON: &str = "This file was changed in the Space since you opened it.";
+
 fn save_space_file(team: &Team, p: &Value) -> Result<Value, String> {
     let space_id = req_id(p, "spaceId")?;
     let rel_path = p["relPath"]
@@ -1055,7 +1058,7 @@ const SYNCED_ROOTS: [&str; 3] = ["docs", "rules", "share-resources"];
 /// replaces a file that was changed locally since.
 pub(crate) const SYNC_MANIFEST: &str = ".century/sync-manifest.json";
 
-fn is_safe_rel_path(rel: &str) -> bool {
+pub(crate) fn is_safe_rel_path(rel: &str) -> bool {
     if rel.is_empty() || rel.len() > 200 || rel.starts_with('/') || rel.starts_with('\\') {
         return false;
     }
@@ -1213,7 +1216,7 @@ pub(crate) fn compare_file(root: &Path, p: &Value, detail: &Value) -> Result<Val
 }
 
 /// `bytes` with every CRLF turned into LF.
-fn to_lf(bytes: &[u8]) -> Vec<u8> {
+pub(crate) fn to_lf(bytes: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(bytes.len());
     for (i, &b) in bytes.iter().enumerate() {
         if b == b'\r' && bytes.get(i + 1) == Some(&b'\n') {
@@ -1252,7 +1255,7 @@ fn write_file(root: &Path, rel: &str, content: &str) -> Result<(), String> {
 
 /// A file this device just saved to the Space: written locally as saved (it's the user's own
 /// edit) and recorded as synced, through the same path and link checks as a sync.
-fn write_saved_file(root: &Path, rel: &str, content: &str) -> Result<(), String> {
+pub(crate) fn write_saved_file(root: &Path, rel: &str, content: &str) -> Result<(), String> {
     if !is_syncable_rel_path(rel) {
         return Err(format!("Blocked unsafe relative path: {rel}"));
     }
@@ -1263,11 +1266,39 @@ fn write_saved_file(root: &Path, rel: &str, content: &str) -> Result<(), String>
     write_manifest(root, manifest)
 }
 
+/// Writes a file of a project that is not in a Space, with the same path and link checks.
+pub(crate) fn write_local(root: &Path, rel: &str, content: &str) -> Result<(), String> {
+    if !is_syncable_rel_path(rel) {
+        return Err(format!("Blocked unsafe relative path: {rel}"));
+    }
+    ensure_no_symlink(root, rel)?;
+    write_file(root, rel, content)
+}
+
+/// Brings one file up to the Space's copy. False when it was changed on this device: it is left alone.
+pub(crate) fn take_synced(root: &Path, rel: &str, content: &str) -> Result<bool, String> {
+    let mut manifest = read_manifest(root);
+    let before = manifest.clone();
+    let done = sync_file(root, rel, content, &mut manifest)?;
+    if manifest != before {
+        write_manifest(root, manifest)?;
+    }
+    Ok(done != SyncOutcome::Conflict)
+}
+
+/// True when this device's copy holds nothing of its own: the Space's text, or what a sync wrote.
+pub(crate) fn is_synced_copy(root: &Path, rel: &str, content: &str) -> Result<bool, String> {
+    let Some((mine, _)) = local_text(root, rel)? else { return Ok(true) };
+    let manifest = read_manifest(root);
+    let synced = manifest.get(rel).and_then(Value::as_str);
+    Ok(to_lf(mine.as_bytes()) == to_lf(content.as_bytes()) || synced.is_some_and(|hash| same_text_hash(mine.as_bytes(), hash)))
+}
+
 /// Same limit as the relay (`MAX_FILE_BYTES` in `relay/src/space-hub.ts`).
 const MAX_SYNC_FILE_BYTES: usize = 512 * 1024;
 
 /// This device's copy of `rel` as text with its modification time (ms), or `None` if absent.
-fn local_text(root: &Path, rel: &str) -> Result<Option<(String, u64)>, String> {
+pub(crate) fn local_text(root: &Path, rel: &str) -> Result<Option<(String, u64)>, String> {
     if !is_syncable_rel_path(rel) {
         return Err(format!("Blocked unsafe relative path: {rel}"));
     }

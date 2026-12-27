@@ -213,6 +213,7 @@ pub(super) fn create_input(db: &Connection, p: &Value) -> Result<Value> {
 pub(super) fn settle_inputs(db: &Connection, message: &Value) -> Result<()> {
     let body = message["body"].as_str().unwrap_or("");
     if crate::prompts::marker(body).is_some()
+        || crate::memory::suggestion(body).is_some()
         || body.contains(&format!("\n```{}\n", crate::prompts::ASK_ANSWER_FENCE))
         || body.contains(&format!("\n```{}\n", crate::setup_propose::SETUP_ANSWER_FENCE))
         || body.contains(&format!("\n```{}\n", crate::card_proposals::FENCE))

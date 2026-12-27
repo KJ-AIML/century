@@ -19,6 +19,7 @@ mod away;
 mod board_order;
 mod board_rev;
 mod card_proposals;
+mod memory;
 pub(crate) mod card_tools;
 mod collaboration;
 mod context_care;
@@ -240,6 +241,7 @@ impl Store {
         context_care::initialize(&tx)?;
         away::initialize(&tx)?;
         swaps::initialize(&tx)?;
+        memory::initialize(&tx)?;
         turns::initialize(&tx)?;
         session_admin::run_space_agents_in_century(&tx)?;
         migration::prepare(&tx, backup.as_ref().map(|b| b.name.as_str()))?;
@@ -297,7 +299,7 @@ impl Store {
             | "session.inbox" | "task.get" | "task.thread" | "task.context" | "request.get"
             | "task.members" | "session.tasks" | "insights.read" | "search.query" | "search.agent" => TransactionBehavior::Deferred,
             op if agent_profiles::read_only(op) || agent_autostart::read_only(op) || agent_prompts::read_only(op)
-                || turns::read_only(op) || context_care::read_only(op) || agent_activity::read_only(op) => TransactionBehavior::Deferred,
+                || turns::read_only(op) || memory::read_only(op) || context_care::read_only(op) || agent_activity::read_only(op) => TransactionBehavior::Deferred,
             _ => TransactionBehavior::Immediate,
         };
         let mut db = self
@@ -324,6 +326,7 @@ impl Store {
             op if context_care::is_op(op) => context_care::op(&tx, op, p)?,
             op if away::is_op(op) => away::op(&tx, op, p)?,
             op if swaps::is_op(op) => swaps::op(&tx, op, p)?,
+            op if memory::is_op(op) => memory::op(&tx, op, p)?,
             "unread.counts" => read_marks::counts(&tx, p)?,
             "unread.mark" => read_marks::mark(&tx, p)?,
             "unread.named" => named_posts::named(&tx, p, scan)?,
@@ -520,6 +523,10 @@ impl Store {
     }
 }
 
+pub(crate) fn now_ms() -> i64 {
+    now()
+}
+
 fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -677,6 +684,7 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
         "review": away::review(db)?,
         "away": away::snapshot(db)?,
         "swaps": swaps::snapshot(db)?,
+        "memory": memory::snapshot(db)?,
         "phoneNotify": phone_notify::snapshot(db)?,
         // The name this device signs answers with, so the UI can say "This Mac" for it.
         "thisDevice": team_mirror::device_label(),

@@ -262,6 +262,7 @@ pub(super) fn import(db: &Connection, request: &Value) -> Result<Value> {
             if saved["quoteOf"].is_null() && saved["quotePart"] != true {
                 super::agent_prompts::on_imported(db, &saved)?;
             }
+            super::memory::on_imported(db, &saved)?;
             super::settle_questions(db, &saved)?;
             saved
         };

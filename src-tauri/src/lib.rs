@@ -15,6 +15,7 @@ mod space_admin;
 mod space_channel_admin;
 mod space_members;
 pub mod card_proposals;
+pub mod memory;
 pub mod setup_propose;
 mod space_repos;
 mod space_scan;
@@ -153,6 +154,14 @@ fn route(team: &Arc<team::Team>, core: &Controller, op: &str, payload: Value) ->
     if op == "desktop.cardsAdd" || op == "desktop.cardsDismiss" {
         let done = card_proposals::dispatch(team, op, &payload);
         core.board_changed();
+        return done;
+    }
+    // Project memory (memory.rs): only the owner's window saves or deletes a note.
+    if op == "desktop.memoryGet" || op == "desktop.memoryChange" {
+        let done = memory::dispatch(team, op, &payload);
+        if op == "desktop.memoryChange" {
+            core.board_changed();
+        }
         return done;
     }
     if op.starts_with("desktop.space") {

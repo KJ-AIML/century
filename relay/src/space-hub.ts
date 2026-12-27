@@ -1167,6 +1167,24 @@ export class SpaceHub extends DurableObject<Env> {
         bodyJson: JSON.stringify({ error: `A Space keeps at most ${MAX_SPACE_FILES} files and 5 MiB in total. Remove a file first.` }),
       };
     }
+    // A device that says which version it changed can't undo what another device saved meanwhile.
+    // `baseVersion: 0` means "there was no such file". Older apps send nothing and the last save wins.
+    if (Number.isInteger(payload.baseVersion)) {
+      const now = this.ctx.storage.sql
+        .exec("SELECT version, updated_by, updated_at FROM space_files WHERE space_id = ? AND rel_path = ?", spaceId, relPath)
+        .toArray()[0];
+      if (Number(now?.version || 0) !== payload.baseVersion) {
+        return {
+          status: 409,
+          bodyJson: JSON.stringify({
+            error: "This file was changed in the Space since you opened it.",
+            version: Number(now?.version || 0),
+            updatedBy: String(now?.updated_by || ""),
+            updatedAt: Number(now?.updated_at || 0),
+          }),
+        };
+      }
+    }
     const updatedBy =
       typeof payload.updatedBy === "string" && payload.updatedBy.trim()
         ? clipped(payload.updatedBy.trim(), 80)
