@@ -345,6 +345,11 @@ impl Bridge {
         token
     }
 
+    /// The agent no longer runs on Colab: whatever it left behind there can't use the board as it.
+    pub(crate) fn revoke(&self, session: &str) {
+        locked(&self.guests).retain(|_, g| g.session != session);
+    }
+
     /// Whether the agent sits in `century-board wait`, and how long ago it last did anything else.
     pub(crate) fn seen(&self, session: &str) -> Option<(bool, Duration)> {
         locked(&self.guests).values().find(|g| g.session == session).map(|g| (g.waiting > 0, g.active.elapsed()))

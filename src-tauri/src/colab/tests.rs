@@ -54,8 +54,13 @@ fn board_commands_come_back_through_the_helper_with_the_agents_own_name() {
     assert_eq!(std::fs::read_dir(tmp.path().join("in")).unwrap().count(), 0, "sent files do not stay");
     assert_eq!(bridge.seen("me").map(|s| s.0), Some(false));
     // A new run: the old token is over.
-    bridge.admit("me", "r2");
+    let next = bridge.admit("me", "r2");
     assert!(call(&token, &["inbox"], b"").2.contains("no longer connected"));
+    // Moved away or stopped: so is the new one, and only that agent's.
+    let other = bridge.admit("other", "r1");
+    bridge.revoke("me");
+    assert!(call(&next, &["inbox"], b"").2.contains("no longer connected"));
+    assert!(call(&other, &["inbox"], b"").1.starts_with("other r1"));
 }
 
 /// The real thing, on the owner's Colab account: `cargo test -- --ignored live_colab`. Uses a CPU

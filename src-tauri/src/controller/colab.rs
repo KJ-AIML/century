@@ -153,6 +153,14 @@ impl Controller {
             .is_ok_and(|s| is_there(&s) && self.colab_shell(s["computer"].as_str().unwrap_or("")).is_err())
     }
 
+    /// Ends an agent's terminal, and its way to the board from Colab.
+    fn colab_close(&self, id: &str) {
+        self.terminals.close_key(&format!("session:{id}"));
+        if let Some(bridge) = &*locked(&self.colab.bridge) {
+            bridge.revoke(id);
+        }
+    }
+
     fn colab_shell(&self, name: &str) -> Result<Shell, String> {
         locked(&self.colab.machines).get(name).filter(|m| m.state == "online").and_then(|m| m.shell.clone()).ok_or_else(|| NOT_ON.into())
     }
@@ -190,11 +198,12 @@ impl Controller {
                 let was = session["computer"].as_str().unwrap_or("").to_owned();
                 if was != computer {
                     let mut note = String::new();
+                    let on_branch = |branch: &str| format!("Its work from {was} is on the git branch {branch} of this project.");
                     if self.colab_rows().iter().any(|r| r["name"] == was.as_str()) {
                         // Google closed it: there is nothing left to save, and nothing to wait for.
                         let gone = self.colab_shell(&was).is_err() && matches!(Cli::find().and_then(|cli| cli.is_running(&was)), Ok(false));
                         match self.colab_save(&was, &session) {
-                            Ok(Some(branch)) => note = format!("Its work from {was} is on the git branch {branch} of this project."),
+                            Ok(Some(branch)) => note = on_branch(&branch),
                             Ok(None) => {}
                             Err(_) if gone || p["force"] == true => note = format!("It left {was} without a last save. Work saved before that is on its git branch."),
                             Err(e) => return Err(format!("Its work on {was} could not be saved, so it stays there. {e}")),
@@ -203,10 +212,12 @@ impl Controller {
                     self.store.apply("colab.place", json!({"sessionId": id, "computer": computer}))?;
                     // It ran where it was until now; the owner starts it in the new place.
                     let live = self.terminals.is_live(&format!("session:{id}"));
-                    self.terminals.close_key(&format!("session:{id}"));
+                    self.colab_close(id);
                     if let Ok(shell) = self.colab_shell(&was) {
                         // What it did since, then its keys go and its folder there is set aside.
-                        let _ = self.colab_save(&was, &session);
+                        if let Ok(Some(branch)) = self.colab_save(&was, &session) {
+                            note = on_branch(&branch);
+                        }
                         let _ = self.colab_repo(&session).and_then(|cwd| places_in(&cwd, &session)).and_then(|(tree, _)| shell.helper(&format!("leave {id} {tree}"), None, 60));
                     }
                     if !note.is_empty() {
@@ -322,7 +333,7 @@ impl Controller {
             saved.map_err(|e| format!("Its work could not be saved. {e}"))?;
         }
         for agent in row["agents"].as_array().into_iter().flatten() {
-            self.terminals.close_key(&format!("session:{}", agent["id"].as_str().unwrap_or("")));
+            self.colab_close(agent["id"].as_str().unwrap_or(""));
         }
         self.terminals.close_key(&format!("colab:{name}"));
         let mut was = "failed";
