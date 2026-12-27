@@ -307,6 +307,18 @@ function insightsFixtures() {
     ],
     usage: usage.filter((u) => u.provider === 'Codex' || u.provider === 'Claude').slice(0, 160)
       .map((u) => ({ ...u, sessionId: u.provider === 'Codex' ? 's1' : 's2' })) };
+  project.holds = [];
+  project.cardUsage = [];
+  for (const [title,name,provider,mins,tokens,costUsd] of [
+    ["Relay v2 deploy","Molt","Claude",52,1900000,2.10],
+    ["Auto-clone blueprint repos","Jackal","Codex",41,1600000,1.86],
+    ["Design system audit","Loki","Pi",18,800000,.97],
+    ["เพิ่มเทสต์ให้ relay","Molt","Claude",9,300000,.42]
+  ]) {
+    const ended = NOW - project.holds.length * H, started = ended - mins * 60000;
+    project.holds.push({taskId:title,title,sessionId:name,name,provider,started,ended,done:true});
+    project.cardUsage.push({sessionId:name,provider,at:started,input:tokens,output:0,costUsd});
+  }
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 

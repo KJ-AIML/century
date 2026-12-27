@@ -240,6 +240,7 @@ impl Store {
         card_proposals::initialize(&tx)?;
         context_care::initialize(&tx)?;
         away::initialize(&tx)?;
+        tx.execute_batch(include_str!("store/card_cost.sql"))?;
         swaps::initialize(&tx)?;
         memory::initialize(&tx)?;
         turns::initialize(&tx)?;

@@ -249,7 +249,7 @@ export function rail(s) {
     settings: ["Settings", "settings"],
     examples: ["Examples", "guide"],
     memory: ["Project memory", "bookmark"],
-    quotas: ["Quotas","clock"], costs: ["Costs","list"], tokens: ["Tokens","waves"],
+    quotas: ["Quotas","clock"], costs: ["Costs","list"], tokens: ["Tokens","waves"], bycard: [T("By card","ต่อการ์ด"),"board"],
   };
   const {owner} = attentionItems(s.data,!global && Boolean(w?.sample));
   const attention = sessionAttention(owner);
@@ -286,7 +286,7 @@ export function rail(s) {
   const termTip = term.count ? T(term.count === 1 ? "1 terminal open" : term.count + " terminals open", `เปิดเทอร์มินัลอยู่ ${term.count}`) + (term.signal === "attention" ? T(" · needs input", " · รอคุณตอบ") : term.signal === "unread" ? T(" · new output", " · มีข้อความใหม่") : term.signal === "working" ? T(" · working", " · กำลังทำงาน") : "")
     : termOk ? T("Open a terminal in this workspace", "เปิดเทอร์มินัลในโปรเจกต์นี้") : T("Attach a folder to open a terminal", "แนบโฟลเดอร์ก่อนเพื่อเปิดเทอร์มินัล");
   const homeOn = s.view === "overview" || (s.view === "desk" && !s.taskId);
-  const insightsOn = ["quotas","costs","tokens"].includes(s.view);
+  const insightsOn = ["quotas","costs","tokens","bycard"].includes(s.view);
   const navRows = [
     !global && {view:"overview", label:crumbWord("Home"), glyph:"home", current:homeOn},
     global && {view:"projects", label:crumbWord("Projects"), glyph:"stack", current:s.view === "projects"},
@@ -350,7 +350,7 @@ export function rail(s) {
       (s.view === "desk" ? icon("folder",15)+'<span>'+esc(w?.name || crumbWord("Workspace"))+'</span>'+icon("right",12)+'<strong>'+esc(s.data.tasks.find(task=>task.id===s.taskId)?.title || crumbWord("Home"))+'</strong>' :
        s.view === "projects" ? icon("stack",16) + "<strong>" + esc(crumbWord("All projects")) + "</strong>" :
         btn(crumbWord("Projects"),"nav",{cls:"crumb-projects",glyph:"stack",attrs:'data-view="projects" title="'+esc(crumbWord("Projects"))+'"'}) + icon("right",12) +
-        (global ? "" : "<span>" + esc(w?.name || crumbWord(["quotas","costs","tokens","settings"].includes(s.view) ? (typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "") ? "This Mac" : "This PC") : "Workspace")) + "</span>" + icon("right",12)) +
+        (global ? "" : "<span>" + esc(w?.name || crumbWord(["quotas","costs","tokens","bycard","settings"].includes(s.view) ? (typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "") ? "This Mac" : "This PC") : "Workspace")) + "</span>" + icon("right",12)) +
         "<strong>" + esc(crumbWord(names[s.view]?.[0] || "Home")) + "</strong>"),
   };
 }

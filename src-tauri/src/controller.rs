@@ -132,11 +132,11 @@ impl Controller {
                 return self.store.apply(op, p);
             }
             "step.add" | "step.toggle" | "file.attach" | "file.pick" => self.store.apply(op, p)?,
-            "insights.read" => return self.store.apply(op, pick(&p, &["workspaceId"])),
+            "insights.read" => return self.store.apply(op, pick(&p, &["workspaceId", "byCard"])),
             "search.query" => {
                 return self.store.apply(op, pick(&p, &["q", "scope", "limit", "includeSample"]))
             }
-            "insights.local" => return Ok(crate::store::local_usage::scan_local_usage()),
+            "insights.local" => return Ok(crate::store::local_usage::scan_local_usage(&self.store)),
             "quotas.live" => return Ok(crate::store::live_quotas::fetch_live_quotas(&p)),
             "quotas.pickDir" => {
                 let picked = rfd::FileDialog::new()
