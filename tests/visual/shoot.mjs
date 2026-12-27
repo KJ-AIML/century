@@ -782,6 +782,7 @@ function insightsSettingsViews() {
     ix("insights-bucket", "local", [...tab("costs"), { click: "#page .ix-bucket.is-current" }, { wait: '#page .ix-bucket[aria-pressed="true"]' }]),
     ix("insights-export-menu", "local", [...tab("tokens"), { click: "#page .ix-menu > summary" }, { wait: "#page .ix-menu[open]" }]),
     ix("insights-example", "local", [{ click: '#page [data-act="insight-source"][data-id="example"]' }, { wait: "#page .ix-note" }]),
+    ix("insights-bycard", "project", [...tab("bycard"), { wait: "#page .ix-card-cost tbody tr" }], { storage: { "century-card-limit:ws1": "60" } }),
     ix("insights-project", "project", [{ wait: "#page .ix-account" }]),
     ix("insights-card-details", "project", [{ click: '#page [data-act="insight-flip"][data-id="s1"]' }, { wait: '#page .ix-account[data-face="details"]' }]),
     ix("insights-empty", "", [...tab("costs"), { wait: "#insights-empty" }]),
@@ -828,6 +829,7 @@ function thaiViews() {
   return [
     th("home", nav("overview")), th("needs", nav("inbox")), th("sessions", nav("sessions")), th("board", nav("board")),
     th("board-list", [...nav("board"), { click: '#page [data-act="board-layout"][data-layout="list"]' }, { wait: "#page .bd-list" }]),
+    th("bycard", tab("bycard"), { insights: "project", storage: { "century-card-limit:ws1": "60" } }),
     th("quotas", nav("quotas"), { insights: "local" }), th("costs", tab("costs"), { insights: "local" }), th("tokens", tab("tokens"), { insights: "local" }),
     th("projects", [{ click: '.rail-tools [data-view="projects"]' }, { wait: 'body[data-screen="projects"]' }]),
     th("task", [{ click: '.rail [data-act="task"][data-id="t1"]' }, { wait: "#sheet[open] #thread" }]),

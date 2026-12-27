@@ -1,3 +1,4 @@
+import { agentFace } from "./faces.js";
 import { avatar, esc, icon, modes } from "./visuals.js";
 import * as sk from "./skeleton.js";
 import { T, chatTh } from "./chat-th.js";
@@ -9,8 +10,8 @@ const thisMachine = () => T(THIS_MACHINE, IS_MAC ? "Mac เครื่องน
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-const PAGES = ["quotas", "costs", "tokens"];
-const pageName = key => ({ quotas:T("Quotas", "โควตา"), costs:T("Costs", "ค่าใช้จ่าย"), tokens:T("Tokens", "โทเค็น") })[key];
+const PAGES = ["quotas", "costs", "tokens", "bycard"];
+const pageName = key => ({ quotas:T("Quotas", "โควตา"), costs:T("Costs", "ค่าใช้จ่าย"), tokens:T("Tokens", "โทเค็น"), bycard:T("By card","ต่อการ์ด") })[key];
 const integer = new Intl.NumberFormat(undefined, { maximumFractionDigits:0 });
 const compact = new Intl.NumberFormat(undefined, { notation:"compact", maximumFractionDigits:2 });
 // Dates follow the app language; English keeps the OS format.
@@ -100,6 +101,7 @@ function exampleData(now) {
 
 function effectiveSourceMode(state, prefs) {
   if (prefs.example || prefs.sourceMode === "example") return "example";
+  if (state.view==="bycard") return "project";
   const hasLocal = Boolean(state.localInsights && Array.isArray(state.localInsights.tools));
   if (prefs.sourceMode === "project" || !hasLocal) return "project";
   if (prefs.sourceMode === "local") return "local";
@@ -165,8 +167,9 @@ function headActions(state, prefs, view) {
   const hasLocal = Boolean(state.localInsights && Array.isArray(state.localInsights.tools));
   const current = effectiveSourceMode(state, prefs);
   const sourceSwitch = '<div class="ix-seg ix-source-switch" role="group" aria-label="' + T("Data source", "แหล่งข้อมูล") + '">'+
-    (hasLocal ? control("source","local",thisMachine(),current) : "") +
+    (hasLocal && view!=="bycard" ? control("source","local",thisMachine(),current) : "") +
     control("source","project",T("Project", "โปรเจกต์"),current)+control("source","example",T("Example data", "ข้อมูลตัวอย่าง"),current)+'</div>';
+  if(view==="bycard") return '<div class="ix-head-controls">'+sourceSwitch+'</div>';
   let actions = "";
   if (view === "quotas") {
     if (current === "local") {
@@ -992,14 +995,14 @@ export function insightsPage(state) {
       ? `${thisMachine()} · ` + (tools.length ? tools.join(", ") : T("Live local CLI usage", "การใช้งาน CLI ในเครื่อง"))
       : projectLabel(state);
   const hasLocal = Boolean(state.localInsights && Array.isArray(state.localInsights.tools));
-  const banner = data.example
+  const banner = data.example && view!=="bycard"
     ? '<p class="ix-note" role="note">'+icon("guide",14)+'<span>'+T(`Example data. Numbers are illustrative so you can explore the controls; switch to ${hasLocal?THIS_MACHINE:T("Project", "โปรเจกต์")} to see your own usage.`, `นี่คือข้อมูลตัวอย่าง ตัวเลขมีไว้ให้ลองใช้หน้านี้ เลือก ${hasLocal?thisMachine():"โปรเจกต์"} เพื่อดูการใช้งานจริงของคุณ`)+'</span></p>'
     : "";
   return '<section class="ix-page" data-insight-view="'+view+'" aria-label="'+T("Insights", "ข้อมูลเชิงลึก")+': '+pageName(view)+'"><header class="ix-head">'+
     '<h1>'+icon("chart",16)+'<span>' + T("Insights", "ข้อมูลเชิงลึก") + '</span></h1><span class="ix-topic" title="'+esc(subtitle)+'">'+esc(subtitle)+'</span>'+headActions(state,prefs,view)+'</header>'+
     '<nav class="ix-page-tabs" aria-label="' + T("Insights views", "หน้าของข้อมูลเชิงลึก") + '">'+PAGES.map(key=>'<button type="button" data-act="nav" data-view="'+key+
       '"'+(view===key?' aria-current="page"':'')+'>'+pageName(key)+'</button>').join("")+'</nav>'+banner+
-    '<div class="ix-body">'+(view==="quotas"?quotasContent(state,data,prefs,now):usageContent(state,data,prefs,view,now))+'</div></section>';
+    '<div class="ix-body">'+(view==="bycard"?cardCosts(state,prefs,data.example,now):view==="quotas"?quotasContent(state,data,prefs,now):usageContent(state,data,prefs,view,now))+'</div></section>';
 }
 
 export function handleInsightAction(state, button) {
@@ -1007,6 +1010,15 @@ export function handleInsightAction(state, button) {
   if (!action.startsWith("insight-") || ["insight-use-session","insight-refresh-local","insight-refresh-live-quotas","insight-refresh-quota-account","insight-pick-cred-dir","insight-export-csv","insight-export-md"].includes(action)) return false;
   const prefs=insightPreferences(state), value=button.dataset.change?button.value:button.dataset.id;
   switch(action) {
+    case "insight-warning": {
+      if (prefs.example || !prefs.workspaceId || button.validity?.badInput) return false;
+      const limit = Number(value);
+      if (value && (!measured(limit) || limit < .01 || button.validity?.stepMismatch)) return false;
+      prefs.cardLimit = limit;
+      try { localStorage.setItem(limitKey(prefs.workspaceId),String(limit)); }
+      catch { prefs.limitUnsaved = true; }
+      return true;
+    }
     case "insight-source":
       if(value!=="project"&&value!=="example"&&value!=="local") return false;
       prefs.sourceMode=value;
@@ -1089,4 +1101,120 @@ export function handleInsightAction(state, button) {
   }
   prefs.bucket=""; prefs.heatKey="";
   return true;
+}
+
+const limitKey = id => "century-card-limit:" + id;
+function cardLimit(prefs) {
+  if (prefs.cardLimit != null) return prefs.cardLimit;
+  try {
+    const amount = Number(localStorage.getItem(limitKey(prefs.workspaceId)));
+    return measured(amount) ? amount : 0;
+  } catch { return 0; }
+}
+
+function cardCosts(state,prefs,example,now) {
+  const today = new Date(now);
+  const start = new Date(today.getFullYear(),today.getMonth(),1).getTime();
+  const project = state.insights?.workspaceId === state.workspaceId ? state.insights : {};
+  const inMonth = row => row.at >= start && row.at <= now;
+  const bound = (project.cardUsage || []).filter(inMonth);
+  // Local logs and directly reported turns may describe the same work. Prefer
+  // the session-bound source for that agent, including imported transcripts.
+  const direct = new Set(bound.map(row => row.sessionId));
+  const providers = new Set(bound.map(row => row.provider));
+  const local = (state.localInsights?.cardUsage || []).filter(row =>
+    row.workspaceId === state.workspaceId && inMonth(row) &&
+    !(row.sessionId ? direct.has(row.sessionId) : providers.has(row.provider)));
+  const holds = new Map();
+  for (const h of project.holds || []) {
+    if (!holds.has(h.sessionId)) holds.set(h.sessionId,[]);
+    holds.get(h.sessionId).push(h);
+  }
+  for (const periods of holds.values()) periods.sort((a,b)=>a.started-b.started);
+  const cards = new Map(), shared = [], unmatched = [];
+  const usage = example ? [] : [...bound,...local];
+  for (const row of usage) {
+    const active = (holds.get(row.sessionId) || []).filter(h =>
+      h.started <= row.at && (h.ended == null || row.at < h.ended));
+    if (active.length !== 1) {
+      (active.length ? shared : unmatched).push(row);
+      continue;
+    }
+    const h = active[0];
+    if (!cards.has(h.taskId)) cards.set(h.taskId,{title:h.title,done:h.done,agents:new Map(),periods:new Set(),rows:[]});
+    const card = cards.get(h.taskId);
+    card.agents.set(h.sessionId,h);
+    card.periods.add(h);
+    card.rows.push(row);
+  }
+  const cost = rows => totalFor(rows,row => costOf(row,prefs.rates));
+  const list = [...cards.values()].map(card => {
+    const total = cost(card.rows);
+    // Union simultaneous periods so a second agent never doubles elapsed time.
+    let last = start, elapsed = 0;
+    const exclusive = [];
+    for (const h of card.periods) {
+      let cursor = Math.max(start,h.started);
+      const end = Math.min(now,h.ended ?? now);
+      for (const other of holds.get(h.sessionId)) {
+        if (other === h || (other.ended ?? now) <= cursor) continue;
+        if (other.started >= end) break;
+        if (other.started > cursor) exclusive.push([cursor,other.started]);
+        cursor = Math.max(cursor,other.ended ?? now);
+      }
+      if (cursor < end) exclusive.push([cursor,end]);
+    }
+    for (const [from,end] of exclusive.sort((a,b)=>a[0]-b[0])) {
+      elapsed += Math.max(0,end-Math.max(last,from));
+      last = Math.max(last,end);
+    }
+    return {...card, usd:total.value, partial:total.known < card.rows.length,
+      tokens:totalFor(card.rows,row=>({value:tokensOf(row)})).value, minutes:Math.round(elapsed/60000)};
+  });
+  if (example) {
+    for (const [title,name,provider,minutes,tokens,usd] of [
+      [T("Release the update","ปล่อยเวอร์ชันใหม่"),"Molt","Claude",52,1900000,2.10],
+      [T("Check the design","ตรวจดีไซน์"),"Jackal","Codex",18,800000,.97],
+      [T("Add tests","เพิ่มเทสต์"),"Loki","Pi",9,300000,.42]
+    ]) list.push({title,agents:[{name,provider}],minutes,tokens,usd,done:true});
+  }
+  list.sort((a,b)=>(b.usd ?? -1)-(a.usd ?? -1));
+  const finished = list.filter(c=>c.done && !c.partial && measured(c.usd));
+  const mid = Math.floor(finished.length/2);
+  const median = !finished.length ? null : (finished[mid].usd+finished[Math.floor((finished.length-1)/2)].usd)/2;
+  const total = example ? {value:list.reduce((sum,c)=>sum+c.usd,0),known:0} : cost(usage);
+  const limit = example ? 60 : cardLimit(prefs), reached = limit && total.value >= limit;
+  const warn = T("Warn at","เตือนเมื่อถึง");
+  const partial = T("Partial","บางส่วน");
+  const about = value => measured(value) ? T("About ","ประมาณ ")+money(value) : "—";
+  const tile = (label,value,note) => '<div class="ix-kpi"><span>'+label+'</span><strong>'+value+'</strong><small>'+note+'</small></div>';
+  const warning = limit && measured(total.value)
+    ? (reached ? T("Warning · ","ถึงเกณฑ์แล้ว · ") : "") + T(Math.floor(100*total.value/limit)+"% used", "ใช้ไป "+Math.floor(100*total.value/limit)+"%")
+    : T("Set a monthly amount","กำหนดยอดรายเดือน");
+  const input = '<label class="ix-limit">$<input type="number" min="0.01" step="0.01" data-change="insight-warning" aria-label="'+warn+
+    ' (USD)" placeholder="—" value="'+(limit || "")+'"'+(example || !state.workspaceId ? " disabled" : "")+'></label>';
+  const tiles = '<div class="ix-kpis ix-card-tiles">'+
+    tile(T("This month","เดือนนี้"),money(total.value),(total.known < usage.length ? partial+" · " : "")+T("Estimated at API rates","ประมาณจากโทเค็น ราคา API"))+
+    tile(T("Per finished card","ต่อการ์ดที่เสร็จ"),money(median),T("Median of "+finished.length+" priced cards","ค่ากลางจาก "+finished.length+" ใบที่มีราคา"))+
+    '<div class="ix-kpi'+(reached ? ' ix-warn' : '')+'"><span>'+warn+'</span>'+input+'<small role="status">'+
+    (prefs.limitUnsaved ? T("Could not save on this device","บันทึกบนเครื่องนี้ไม่ได้") : warning+T(" · Warning only"," · แจ้งเตือนเท่านั้น"))+'</small></div></div>';
+  const peak = list[0]?.usd || 1;
+  const rows = list.map(c => {
+    const agents = [...c.agents.values()].map(a=>'<span class="ix-tool-brand">'+agentFace(a,"tiny")+esc(a.name)+'</span>').join(" ");
+    const time = (c.minutes || "&lt;1")+T(" min"," นาที");
+    return '<tr><th scope="row"><strong>'+esc(c.title)+'</strong></th><td>'+agents+'</td><td>'+time+'</td><td class="num">'+small(c.tokens)+
+      '</td><td class="num">'+(c.partial ? partial+" " : "")+'<i aria-hidden="true" style="width:calc(var(--bar-width) * '+(c.usd/peak)+')"></i>'+money(c.usd)+'</td></tr>';
+  }).join("");
+  const table = '<section class="ix-panel ix-table-wrap ix-card-cost"><div class="ix-panel-head"><h2>'+T("Cost by card","การ์ดไหนใช้เท่าไร")+'</h2><span>'+
+    dates({month:"long"}).format(now)+T(" · Approximate"," · โดยประมาณ")+'</span></div>'+(rows ? '<table class="ix-table"><thead><tr>'+
+    [T("Card","การ์ด"),T("Agent","เอเจนต์"),T("Time held","เวลาที่ถือการ์ด"),T("Tokens","โทเค็น"),T("Cost","ค่าใช้จ่าย")].map((label,i)=>
+      '<th scope="col"'+(i>2?' class="num"':'')+'>'+label+'</th>').join("")+'</tr></thead><tbody>'+rows+'</tbody></table>' :
+    '<p class="ix-empty-small">'+T("No usage matched a card this month.","เดือนนี้ยังไม่มีการใช้งานที่จับคู่กับการ์ดได้")+'</p>')+'</section>';
+  const outside = (label,items) => items.length ? '<p class="ix-dim">'+label+' · '+esc([...new Set(items.map(r=>r.provider))].join(", "))+
+    ' · '+small(totalFor(items,row=>({value:tokensOf(row)})).value)+T(" tokens"," โทเค็น")+' · '+about(cost(items).value)+'</p>' : "";
+  return (example ? '<p class="ix-note">'+T("Example data","ข้อมูลตัวอย่าง")+'</p>' : "")+tiles+table+
+    outside(T("Shared across overlapping cards","ใช้ร่วมกันหลายการ์ดในช่วงเดียวกัน"),shared)+outside(T("No unique agent or card","ระบุเอเจนต์หรือการ์ดไม่ได้"),unmatched)+
+    '<p class="ix-dim">'+T("On a monthly plan these estimates are equivalent values, not extra charges.","ถ้าใช้แพ็กเกจรายเดือน ตัวเลขนี้คือมูลค่าเทียบเท่า ไม่ใช่เงินที่จ่ายเพิ่ม")+'</p>'+
+    (example ? "" : '<p class="ix-dim">'+T("Only recorded assignments count. Agy and Grok scans and logs without a project folder cannot be matched. Import a Grok transcript to link a session.",
+      "นับเฉพาะช่วงที่บันทึกการมอบหมายไว้ จับคู่บันทึกที่สแกนจาก Agy และ Grok หรือที่ไม่มีโฟลเดอร์โปรเจกต์ไม่ได้ นำเข้าบันทึก Grok เพื่อผูกกับเซสชันได้")+'</p>');
 }

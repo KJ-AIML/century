@@ -113,7 +113,7 @@ try {
   saved = JSON.parse(localStorage.getItem("century-desk-view") || "{}") || {};
 } catch {}
 const views = { projects, overview, inbox, board, sessions: sessionsPage, examples,
-  quotas:insightsPage,costs:insightsPage,tokens:insightsPage,settings:settingsPage,
+  quotas:insightsPage,costs:insightsPage,tokens:insightsPage,bycard:insightsPage,settings:settingsPage,
   space: renderSpaceStage,
   terminal: s => terminalPage(s, terminalOverview()),
   desk: s => {
@@ -584,7 +584,7 @@ function paint() {
       if (text) text.textContent = words;
     }
   }
-  if (!workspace(state) && !isGlobal(state) && !["desk","quotas","costs","tokens","settings","space"].includes(state.view)) state.view = "projects";
+  if (!workspace(state) && !isGlobal(state) && !["desk","quotas","costs","tokens","bycard","settings","space"].includes(state.view)) state.view = "projects";
   if ($("server-rail")) patch($("server-rail"), renderServerRail(state));
   if ($("needs-chip")) patch($("needs-chip"), emptyWelcome ? "" : needsChip(state));
   if ($("space-rail")) {

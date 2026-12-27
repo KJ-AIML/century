@@ -118,7 +118,8 @@ pub(super) fn read(db: &Connection, p: &Value) -> Result<Value> {
     }
     // Adjacent confirmed turns yield their own consumption. A missing predecessor
     // leaves the interval unmeasured rather than attributing its tokens to this turn.
-    let since = now() - 8 * 86_400_000;
+    let by_card = p["byCard"] == true;
+    let since = now() - if by_card { 32 } else { 8 } * 86_400_000;
     let mut usage=query(db,"SELECT u.session_id AS sessionId,s.provider,u.model,u.at,
         CASE WHEN u.ordinal=1 THEN u.input WHEN u.input>=prior.input THEN u.input-prior.input END AS input,
         CASE WHEN u.ordinal=1 THEN u.cached WHEN u.cached>=prior.cached THEN u.cached-prior.cached END AS cachedInput,
@@ -136,6 +137,33 @@ pub(super) fn read(db: &Connection, p: &Value) -> Result<Value> {
         FROM provider_import_usage i JOIN sessions s ON s.id=i.session_id",
         "WHERE s.workspace_id=?1 AND i.at>=?2 ORDER BY i.at,i.rowid",params![project,since])?);
     usage.sort_by_key(|row| row["at"].as_i64());
+    let mut holds = Vec::new();
+    let mut card_usage = Vec::new();
+    if by_card {
+        holds = query(db, "SELECT h.task_id AS taskId,t.title,h.session_id AS sessionId,
+            a.name,a.provider,h.started,h.ended,p.done
+            FROM card_holds h JOIN tasks t ON t.id=h.task_id JOIN sessions a ON a.id=h.session_id
+            JOIN project_stages p ON p.workspace_id=t.workspace_id AND p.stage=t.stage",
+            "WHERE t.workspace_id=?1 AND a.workspace_id=?1 AND (h.ended IS NULL OR h.ended>=?2)
+            AND NOT EXISTS (SELECT 1 FROM local_space_channels c WHERE c.local_task_id=t.id)",
+            params![project,since])?;
+        card_usage = usage.clone();
+        for row in &mut card_usage {
+            if let (Some(input), Some(output)) = (row["input"].as_i64(), row["output"].as_i64()) {
+                if row["costUsd"].is_null() {
+                    if let Some((cost, estimated)) = local_usage::estimate_row_cost_usd(
+                        row["model"].as_str(), input, row["cachedInput"].as_i64(),
+                        row["cacheWriteInput"].as_i64(), output,
+                    ) {
+                        row["costUsd"] = json!(cost);
+                        row["costEstimated"] = json!(estimated);
+                    }
+                }
+            }
+        }
+        let cutoff = now() - 8 * 86_400_000;
+        usage.retain(|row| row["at"].as_i64().is_some_and(|at| at >= cutoff));
+    }
     let mut plans=query(db,"SELECT p.session_id AS sessionId,p.task_id AS taskId,p.turn_id AS turnId,p.at AS observedAt,p.steps
         FROM provider_task_plans p JOIN sessions s ON s.id=p.session_id","WHERE s.workspace_id=?1 ORDER BY p.at DESC",[project])?;
     for plan in &mut plans {
@@ -147,6 +175,6 @@ pub(super) fn read(db: &Connection, p: &Value) -> Result<Value> {
         "provider"
     };
     Ok(
-        json!({"accounts":accounts.into_values().map(|(v,_)|v).collect::<Vec<_>>(),"usage":usage,"plans":plans,"source":source}),
+        json!({"workspaceId":project,"holds":holds,"cardUsage":card_usage,"accounts":accounts.into_values().map(|(v,_)|v).collect::<Vec<_>>(),"usage":usage,"plans":plans,"source":source}),
     )
 }

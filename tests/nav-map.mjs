@@ -42,6 +42,7 @@ const click = (sel) => ({ click: sel });
 /** name, fixture options, steps to reach it, regions whose clickables are audited. */
 export const STARTS = [
   { name: "local-home", opts: local("overview"), regions: ["#server-rail", "#local-rail", "#rail-profile", ".topbar", "#page"] },
+  { name: "local-insights", opts: local("overview"), steps: [click('#nav [data-view="quotas"]'), wait("#page .ix-page-tabs")], regions: ["#page .ix-page-tabs"] },
   { name: "local-board", opts: local("overview"), steps: [click('#nav [data-view="board"]'), wait("#page .bd .bd-card")], regions: ["#page"] },
   { name: "local-sessions", opts: local("overview"), steps: [click('#nav [data-view="sessions"]'), wait('body[data-screen="sessions"] #page [data-act]')], regions: ["#page"] },
   { name: "projects", opts: local("overview"), steps: [click('#nav [data-view="projects"], .rail [data-act="nav"][data-view="projects"]'), wait("#page .portfolio-project")], regions: ["#local-rail", "#page"] },
@@ -110,7 +111,7 @@ const space1 = "Century Jang";
 const chanName = { "c-general": "general", "c-dev": "dev-macos-win", "c-board": "task-board", "c-issues": "issues", "c-res": "share-resources", "c-old": "launch-retro" };
 const taskTitle = { t1: "#general", t2: "Fix WebView2 caption overlap", t3: "Design tokens audit" };
 const sessionName = { s1: "Jackal", s2: "Molt" };
-const viewCrumb = { overview: "Home", desk: "Home", projects: "Projects", inbox: "Needs you", board: "Board", sessions: "Sessions", settings: "Settings", examples: "Examples", quotas: "Quotas", costs: "Costs", tokens: "Tokens", terminal: "Terminal" };
+const viewCrumb = { overview: "Home", desk: "Home", projects: "Projects", inbox: "Needs you", board: "Board", sessions: "Sessions", settings: "Settings", examples: "Examples", quotas: "Quotas", costs: "Costs", tokens: "Tokens", bycard: "By card", terminal: "Terminal" };
 const channelDest = (id) => {
   const name = chanName[id] || "";
   const notExists = '#space-rail [data-act="space-tools"].current, #page .sx-tools, #page .sx-settings';
