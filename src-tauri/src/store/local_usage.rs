@@ -1353,8 +1353,9 @@ mod card_cost {
     fn agents_elsewhere_do_not_hide_the_one_that_works_in_the_folder() {
         let tmp = tempfile::tempdir().unwrap();
         let store = super::super::Store::open(&tmp.path().join("t.db")).unwrap();
-        let folder = tmp.path().canonicalize().unwrap();
-        let ws = store.apply("workspace.create", json!({"name": "W", "path": folder})).unwrap();
+        let ws = store.apply("workspace.create", json!({"name": "W", "path": tmp.path()})).unwrap();
+        // As Century keeps it: on Windows without the \\?\ a canonical path starts with.
+        let folder = PathBuf::from(ws["path"].as_str().unwrap());
         let mk = |name: &str| store.apply("session.create", json!({"workspaceId": ws["id"], "name": name, "provider": "Claude", "mode": "linked", "locator": "t"})).unwrap()["id"].as_str().unwrap().to_owned();
         let (here, far, tree) = (mk("Here"), mk("Far"), mk("Tree"));
         let db = store.db.lock().unwrap();
