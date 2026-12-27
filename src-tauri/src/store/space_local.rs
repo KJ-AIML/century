@@ -1,21 +1,28 @@
 //! What this device keeps of a Space beyond its bindings (room.rs): the Space secrets
-//! (values never leave the device except through `space-secret-get`), the local name, and
+//! (provider keys are hidden from the desktop UI), the local name, and
 //! forgetting a Space on this device (Leave Space / Delete Space).
 use super::*;
 
 pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
     let space = required(p, "spaceId", 160)?;
     match op {
-        "space-secret-list" => Ok(json!({
-            "keys": query(
+        "space-secret-list" => {
+            let mut keys = query(
                 db,
                 "SELECT key_name AS keyName, updated_at AS updatedAt FROM local_space_secrets",
                 "WHERE space_id=?1 ORDER BY key_name",
                 [space],
-            )?
-        })),
-        "space-secret-get" => {
+            )?;
+            for row in &mut keys {
+                key_check::annotate(db, space, row)?;
+            }
+            Ok(json!({"keys":keys}))
+        }
+        "space-secret-get" | "space-secret-reveal" => {
             let key = required(p, "keyName", 120)?;
+            if op == "space-secret-reveal" && key_check::is_provider(db, space, key)? {
+                return Err("Provider keys stay hidden.".into());
+            }
             let value: Option<String> = db
                 .query_row(
                     "SELECT value FROM local_space_secrets WHERE space_id=?1 AND key_name=?2",

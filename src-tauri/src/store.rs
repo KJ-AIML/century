@@ -25,6 +25,7 @@ mod collaboration;
 mod context_care;
 mod handoff;
 mod insights;
+mod key_check;
 pub(crate) mod live_quotas;
 pub(crate) mod local_usage;
 pub(crate) mod phone_notify;
@@ -244,6 +245,7 @@ impl Store {
         swaps::initialize(&tx)?;
         memory::initialize(&tx)?;
         turns::initialize(&tx)?;
+        key_check::initialize(&tx)?;
         session_admin::run_space_agents_in_century(&tx)?;
         migration::prepare(&tx, backup.as_ref().map(|b| b.name.as_str()))?;
         if version != migration::VERSION {

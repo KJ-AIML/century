@@ -29,10 +29,15 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
         "desktop.spaceBoardCreate" => board_create(team, p),
         "desktop.spaceBoardUpdate" => board_update(team, p),
         "desktop.spaceBoardDelete" => board_delete(team, p),
-        "desktop.spaceSecretSet" => team.store().team("space-secret-set", p),
-        // This device only: the values never leave it except through Get.
+        "desktop.spaceSecretSet" => team.store().save_checked_secret(p),
+        "desktop.spaceSecretCheck" => {
+            let result = team.store().check_saved_key(
+                p["spaceId"].as_str().unwrap_or(""), p["keyName"].as_str().unwrap_or(""), None);
+            Ok(json!({"outcome":result}))
+        }
+        // Only non-provider secrets can be revealed in the desktop UI.
         "desktop.spaceSecretList" => team.store().team("space-secret-list", p),
-        "desktop.spaceSecretGet" => team.store().team("space-secret-get", p),
+        "desktop.spaceSecretGet" => team.store().team("space-secret-reveal", p),
         "desktop.spaceSecretDelete" => team.store().team("space-secret-delete", p),
         // Space settings: edit, leave on this device, delete everywhere (space_admin.rs).
         "desktop.spaceUpdate" | "desktop.spaceLeave" | "desktop.spaceDelete" => {
@@ -561,8 +566,7 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
     if let Some(secrets) = p["secrets"].as_object() {
         for (k, v) in secrets {
             if let Some(val) = v.as_str().filter(|s| !s.trim().is_empty()) {
-                let _ = team.store().team(
-                    "space-secret-set",
+                let _ = team.store().save_checked_secret(
                     &json!({"spaceId": space_id, "keyName": k, "value": val.trim()}),
                 );
             }

@@ -205,7 +205,7 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "open-space-onboard", expect: () => modal('[data-dialog="space-onboard"]') },
   { when: (d) => d.act === "chan-manage", expect: () => modal() },
   { when: (d) => d.act === "aw-space-settings", expect: () => modal('[data-dialog="aw-space-settings"]') },
-  { when: (d) => d.act === "refresh-space" || d.act === "space-sync-resources" || d.act === "sa-secrets-refresh", expect: () => ({ stays: true }) },
+  { when: (d) => d.act === "refresh-space" || d.act === "space-sync-resources" || d.act === "sa-secrets-refresh" || d.act === "sa-secret-check", expect: () => ({ stays: true }) },
   { when: (d) => d.tag === "summary" && d.region.includes("space-rail") && d.text.startsWith(space1), expect: () => ({ exists: "#space-rail .sb-menu[open]" }) },
   { when: (d) => d.tag === "summary", expect: () => ({ stays: true }) },
   // ---- Space pages

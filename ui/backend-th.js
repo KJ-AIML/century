@@ -4,6 +4,10 @@
 import { chatTh } from "./chat-th.js";
 
 const TEXT = {
+  "Provider keys stay hidden.": "คีย์ API ของผู้ให้บริการจะแสดงค่าไม่ได้",
+  "The provider refused the saved key. Starting the agent anyway.": "ผู้ให้บริการปฏิเสธคีย์ที่บันทึกไว้ ยังเปิดเอเจนต์ตามปกติ",
+  "Could not reach the provider to check the key. Starting the agent anyway.": "ติดต่อผู้ให้บริการเพื่อตรวจคีย์ไม่ได้ ยังเปิดเอเจนต์ตามปกติ",
+  "Could not verify the saved key. Starting the agent anyway.": "ยืนยันคีย์ที่บันทึกไว้ไม่ได้ ยังเปิดเอเจนต์ตามปกติ",
   "That version is no longer kept.": "ไม่ได้เก็บเวอร์ชันนั้นไว้แล้ว",
   "The project memory already says that.": "ความจำของโปรเจกต์มีเรื่องนี้อยู่แล้ว",
   "Write what to remember.": "เขียนเรื่องที่ต้องจำก่อน",

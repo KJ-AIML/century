@@ -168,6 +168,30 @@ export function secretRows(s, detail) {
   return (detail?.secretKeys || []).map((keyName) => ({ keyName: String(keyName), updatedAt: 0 }));
 }
 
+function keyStatus(check) {
+  const { outcome, at, agents, router, provider } = check;
+  const reason = {
+    ok: T("The provider accepted this key.", "ผู้ให้บริการยอมรับคีย์นี้"),
+    refused: T("The provider refused this key.", "ผู้ให้บริการปฏิเสธคีย์นี้"),
+    offline: T("Couldn’t reach the provider. Try again.", "ติดต่อผู้ให้บริการไม่ได้ ลองอีกครั้ง"),
+    limited: T("Too many requests. Try again later.", "คำขอมากเกินไป ลองอีกครั้งภายหลัง"),
+    redirect: T("The provider redirected the check. Century stopped there.", "ผู้ให้บริการส่งต่อคำขอ Century จึงหยุดตรวจ"),
+    format: T("Check the key for spaces or invalid characters.", "ตรวจว่าคีย์มีช่องว่างหรืออักขระที่ใช้ไม่ได้หรือไม่"),
+    conflict: T("Different providers use this name. Give each a separate key.", "หลายผู้ให้บริการใช้ชื่อนี้ โปรดแยกคีย์ให้แต่ละราย"),
+    unavailable: T("The provider couldn’t verify this key. Try again later.", "ผู้ให้บริการตรวจคีย์ไม่ได้ ลองอีกครั้งภายหลัง"),
+  }[outcome];
+  const failed = outcome === "refused" || outcome === "format";
+  const status = outcome === "ok" ? T("Works","ใช้ได้") : failed ? T("Doesn’t work","ใช้ไม่ได้")
+    : at ? T("Check inconclusive","ยังยืนยันไม่ได้") : T("Not checked yet","ยังไม่ได้ตรวจ");
+  const when = at ? new Date(at).toLocaleString(TH ? "th-TH" : undefined, {dateStyle:"medium", timeStyle:"short"}) : "";
+  const users = [...(agents || []), ...(router ? [T("Message router","ตัวช่วยเลือกเอเจนต์")] : [])];
+  const who = users.length ? T("Used by ","ใช้โดย ")+users.join(", ") : T("No agents assigned","ยังไม่มีเอเจนต์ใช้");
+  const note = provider === "Agy" ? T("Agy also requires Gemini mode.","Agy ต้องใช้โหมด Gemini ด้วย") : "";
+  return `<small class="sa-key-status" role="status"><strong class="${outcome === "ok" ? "ok" : failed ? "failed" : ""}">${status}</strong>${when ? " · "+esc(when) : ""}</small>
+    ${reason ? `<small>${esc(reason)}</small>` : ""}
+    <small>${esc(who)}${note ? " · "+note : ""}</small>`;
+}
+
 export function spaceTools(s, detail) {
   setLang(s);
   const sp = detail.space;
@@ -192,9 +216,9 @@ export function spaceTools(s, detail) {
         </form></li>`;
     }
     return `<li class="sa-key" data-key="${esc(name)}">
-      <span class="sa-key-main"><span class="mono sa-key-name">${esc(name)}</span><small>${esc(when)} · ${T("value hidden", "ซ่อนค่าไว้")}</small></span>
+      <span class="sa-key-main"><span class="mono sa-key-name">${esc(name)}</span>${k.check ? keyStatus(k.check) : `<small>${esc(when)} · ${T("value hidden", "ซ่อนค่าไว้")}</small>`}</span>
       <span class="sa-key-acts">
-        <button type="button" class="button compact" data-act="sa-secret-reveal" data-id="${esc(name)}" aria-label="${esc(T(`Reveal ${name}`, `แสดง ${name}`))}">${icon("eye", 13)}${T("Reveal", "แสดง")}</button>
+        ${k.check ? `<button type="button" class="button compact" data-act="sa-secret-check" data-id="${esc(name)}" aria-label="${esc(T("Check now","ตรวจตอนนี้")+" · "+name)}"${k.check.outcome === "conflict" ? " disabled" : ""}>${icon("refresh",13)}${T("Check now","ตรวจตอนนี้")}</button>` : loaded.keys ? `<button type="button" class="button compact" data-act="sa-secret-reveal" data-id="${esc(name)}" aria-label="${esc(T(`Reveal ${name}`, `แสดง ${name}`))}">${icon("eye", 13)}${T("Reveal", "แสดง")}</button>` : ""}
         <button type="button" class="button compact" data-act="sa-secret-edit" data-id="${esc(name)}" aria-label="${esc(T(`Edit ${name}`, `แก้ไข ${name}`))}">${icon("pencil", 13)}${T("Edit", "แก้ไข")}</button>
         <button type="button" class="button compact danger-text" data-act="sa-secret-delete" data-id="${esc(name)}" aria-label="${esc(T(`Delete ${name}`, `ลบ ${name}`))}">${icon("trash", 13)}${T("Delete", "ลบ")}</button>
       </span></li>`;
@@ -204,7 +228,7 @@ export function spaceTools(s, detail) {
     <div class="sx-scroll">
       <section class="space-panel sx-panel" aria-labelledby="sa-keys-title">
         <h2 id="sa-keys-title">${T("Keys on this device", "คีย์ในเครื่องนี้")} <span class="sa-count" title="${esc(T("Your keys, plus the relay secret", "คีย์ของคุณ รวม Secret ของรีเลย์"))}">${rows.length + (relay.hasSecret ? 1 : 0)}</span></h2>
-        <p class="sx-note">${T("Values never leave this device and never go to the Space or to Git. Reveal asks first.", "ค่าไม่ออกจากเครื่องนี้ ไม่ขึ้น Space และไม่ลง Git จะถามก่อนแสดงค่า")}</p>
+        <p class="sx-note">${T("Provider keys stay hidden. Century checks them with their provider when saved and before an agent starts. Keys never sync to the Space or Git.", "Century ซ่อนคีย์ API และตรวจโดยตรงกับผู้ให้บริการเมื่อบันทึกและก่อนเปิดเอเจนต์ ไม่ซิงก์คีย์ไปยัง Space หรือ Git")}</p>
         ${loaded.error ? `<p class="sx-error" role="alert">${icon("alert", 13)}<span>${esc(loaded.error)}</span></p>` : ""}
         <ul class="sa-keys" role="list">${relayRow}${list}</ul>
       </section>
@@ -475,7 +499,7 @@ export function installSpaceAdmin(app) {
     state.secrets = { ...(state.secrets || {}) };
     try {
       const res = await app.invoke("desktop.spaceSecretList", { spaceId });
-      const keys = (Array.isArray(res?.keys) ? res.keys : []).map((k) => ({ keyName: String(k.keyName || ""), updatedAt: Number(k.updatedAt) || 0 })).filter((k) => k.keyName);
+      const keys = (Array.isArray(res?.keys) ? res.keys : []).map((k) => ({ keyName: String(k.keyName || ""), updatedAt: Number(k.updatedAt) || 0, check: k.check })).filter((k) => k.keyName);
       state.secrets[spaceId] = { keys };
     } catch (err) {
       state.secrets[spaceId] = { error: app.detailError(err) };
@@ -530,6 +554,15 @@ export function installSpaceAdmin(app) {
         return;
       }
       case "sa-secrets-refresh": run(b, () => loadSecrets()); return;
+      case "sa-secret-check": run(b, async () => {
+        const spaceId = state.activeSpaceId;
+        b.textContent = t("Checking…","กำลังตรวจ…");
+        try {
+          await app.invoke("desktop.spaceSecretCheck", { spaceId, keyName: id });
+        } finally {
+          await loadSecrets(spaceId);
+        }
+      }); return;
       case "sa-secret-edit": state.secretEdit = { spaceId: state.activeSpaceId, keyName: id }; app.paint();
         requestAnimationFrame(() => document.querySelector('#page form[data-form="sa-secret-save"] input[name="value"]')?.focus());
         return;
