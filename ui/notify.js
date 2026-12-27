@@ -15,6 +15,7 @@
 //   divider stays where the unread posts started until you leave the conversation.
 import { NOTIFY_TYPES, TIME, readNotifyPrefs, saveNotifyPrefs, inQuietHours } from "./notify-prefs.js";
 import { attentionItems } from "./portfolio.js";
+import { quietAgents } from "./night.js";
 import { needsCount } from "./shell.js";
 import { taskMuted, mutedMap } from "./unread.js";
 import { createNamedMarks } from "./named-marks.js";
@@ -49,7 +50,9 @@ const clip = (text, n = 140) => { const t = String(text || "").replace(/\s+/g, "
 export function needsEvents(data, th = false) {
   const T = (en, thai) => (th ? thai : en);
   const out = new Map();
+  const quiet = quietAgents(data); // A night shift keeps its questions for the end.
   for (const item of attentionItems(data, false).owner) {
+    if (quiet.has(item.session?.id)) continue;
     if (item.row.status === "sending") continue;
     const who = item.session?.name || item.project?.name || "Century";
     if (item.kind === "prompt") {

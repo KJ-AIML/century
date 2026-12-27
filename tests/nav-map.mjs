@@ -45,6 +45,7 @@ export const STARTS = [
   { name: "local-insights", opts: local("overview"), steps: [click('#nav [data-view="quotas"]'), wait("#page .ix-page-tabs")], regions: ["#page .ix-page-tabs"] },
   { name: "local-board", opts: local("overview"), steps: [click('#nav [data-view="board"]'), wait("#page .bd .bd-card")], regions: ["#page"] },
   { name: "local-sessions", opts: local("overview"), steps: [click('#nav [data-view="sessions"]'), wait('body[data-screen="sessions"] #page [data-act]')], regions: ["#page"] },
+  { name: "local-night", opts: { ...local("overview"), rich: "night-after" }, steps: [click('#nav [data-view="night"]'), wait("#page .nt-rules")], regions: ["#page"] },
   { name: "local-memory", opts: { ...local("overview"), rich: "memory" }, steps: [click('#nav [data-view="memory"]'), wait("#page .mm-row[data-note=n4]")], regions: ["#page"] },
   { name: "projects", opts: local("overview"), steps: [click('#nav [data-view="projects"], .rail [data-act="nav"][data-view="projects"]'), wait("#page .portfolio-project")], regions: ["#local-rail", "#page"] },
   { name: "needs-every-place", opts: local("overview"), steps: [click('#needs-chip [data-act="needs-you"]'), wait('body[data-screen="inbox"]')], regions: ["#page"] },
@@ -113,7 +114,7 @@ const space1 = "Century Jang";
 const chanName = { "c-general": "general", "c-dev": "dev-macos-win", "c-board": "task-board", "c-issues": "issues", "c-res": "share-resources", "c-old": "launch-retro" };
 const taskTitle = { t1: "#general", t2: "Fix WebView2 caption overlap", t3: "Design tokens audit" };
 const sessionName = { s1: "Jackal", s2: "Molt" };
-const viewCrumb = { overview: "Home", desk: "Home", projects: "Projects", inbox: "Needs you", board: "Board", sessions: "Sessions", settings: "Settings", examples: "Examples", quotas: "Quotas", costs: "Costs", tokens: "Tokens", bycard: "By card", terminal: "Terminal", memory: "Project memory" };
+const viewCrumb = { overview: "Home", night: "Night shift", desk: "Home", projects: "Projects", inbox: "Needs you", board: "Board", sessions: "Sessions", settings: "Settings", examples: "Examples", quotas: "Quotas", costs: "Costs", tokens: "Tokens", bycard: "By card", terminal: "Terminal", memory: "Project memory" };
 const channelDest = (id) => {
   const name = chanName[id] || "";
   const notExists = '#space-rail [data-act="space-tools"].current, #page .sx-tools, #page .sx-settings';
@@ -193,6 +194,9 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "memory-remove", expect: () => ({ exists: "#confirm[open]", stays: true }) },
   { when: (d) => ["memory-yes", "memory-no", "memory-keep", "memory-open", "memory-reload"].includes(d.act), expect: () => ({ staysPlace: true }) },
   { when: (d) => d.act === "memory-page" || d.act === "space-memory", expect: () => ({ crumb: "Project memory", heading: "Project memory" }) },
+  { when: (d) => ["night-go", "night-nightly", "night-enable", "night-run"].includes(d.act), expect: () => ({ staysPlace: true }) },
+  { when: (d) => ["night-add", "night-edit"].includes(d.act), expect: () => modal('[data-dialog="routine"]') },
+  { when: (d) => d.act === "night-remove", expect: () => ({ exists: "#confirm[open]", stays: true }) },
   { when: (d) => ["swap-on", "set-stop-percent", "set-stop-usd"].includes(d.act), expect: () => ({ staysPlace: true }) },
   { when: (d) => d.act === "swap-open", expect: () => modal('[data-dialog="swap"]') },
   { when: (d) => d.act === "ap-open", expect: () => modal('[data-dialog="ap-profile"]') },

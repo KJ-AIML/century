@@ -232,6 +232,15 @@ const views = [
       ...["s2", "s4"].map((id) => ({ ...v, rich: "care-held", name: `care-held-${id}` + n, steps: [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: `#page .ny-item[data-kind="held"][data-id="${id}"]` }, { click: `#page .ny-item[data-kind="held"][data-id="${id}"]` }, { wait: '#page [data-act="swap-on"]' }] })),
     ];
   }),
+  // Night shift (rich: "night*"): before, during and after, and the routine dialog.
+  ...["", "th"].flatMap((lang) => {
+    const v = { kind: "local", ...(lang ? { lang } : {}), view: { view: "desk", workspaceId: "ws1" } }, n = lang ? "-th" : "";
+    const page = [{ click: '#nav [data-view="night"]' }, { wait: "#page .nt-rules" }];
+    return [
+      ...["night", "night-on", "night-after"].map((rich) => ({ ...v, rich, name: rich + n, steps: page })),
+      { ...v, rich: "night", name: "night-routine" + n, steps: [...page, { click: '#page [data-act="night-add"]' }, { wait: ".nt-dialog" }] },
+    ];
+  }),
   // Project memory (rich: "memory"): the page, the line under a suggestion, the dialog, an empty project.
   ...["", "th"].flatMap((lang) => {
     const v = { kind: "local", rich: "memory", ...(lang ? { lang } : {}), view: { view: "desk", workspaceId: "ws1" } }, n = lang ? "-th" : "";

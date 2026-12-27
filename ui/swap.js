@@ -201,15 +201,16 @@ export function swapDetail(s, item) {
   }
   const held = kind === "held" ? heldOf(s.data, session.id) : null, usd = held?.why.usd;
   const month = new Date(now);
-  const limit = usd !== undefined ? { resetAt: new Date(month.getFullYear(), month.getMonth() + 1, 1).getTime() } : held ? held.why : limitOf(session, now);
+  const limit = held?.why.night ? { resetAt: 0 } : usd !== undefined ? { resetAt: new Date(month.getFullYear(), month.getMonth() + 1, 1).getTime() } : held ? held.why : limitOf(session, now);
   const plan = planFor(session.id);
   const best = candidates(s.data, session, plan, now).find((r) => !r.spent);
-  const sub = usd !== undefined ? T(`Its API key has used $${usd.toFixed(2)} this month. Your line is $${held.why.line}`, `API key ใช้ไป $${usd.toFixed(2)} ในเดือนนี้ เส้นที่ตั้งไว้คือ $${held.why.line}`)
+  const sub = held?.why.night ? T(`Its API key has used $${usd.toFixed(2)} in this shift. Your limit is $${held.why.line}`, `API key ใช้ไป $${usd.toFixed(2)} ในกะนี้ ตั้งไว้ไม่เกิน $${held.why.line}`)
+    : usd !== undefined ? T(`Its API key has used $${usd.toFixed(2)} this month. Your line is $${held.why.line}`, `API key ใช้ไป $${usd.toFixed(2)} ในเดือนนี้ เส้นที่ตั้งไว้คือ $${held.why.line}`)
     : session.context?.state === "limit" ? session.context.reason
     : limit ? T(`${session.provider} has ${percent(limit.left)} left${limit.resetAt ? " and resets at " + clock(limit.resetAt) : ""}`, `${session.provider} เหลือ ${percent(limit.left)}${limit.resetAt ? " และรีเซ็ตเวลา " + clock(limit.resetAt) : ""}`) : session.provider;
   const title = held || session.context?.state === "limit" ? item.row.label : T(`${session.name} is almost out of quota`, `${session.name} ใกล้หมดโควตา`);
   const go = held ? btn(held.what === "start" ? T("Start it anyway", "เปิดเลย") : T("Continue anyway", "ให้ทำต่อเลย"), "swap-on", { id: session.id, cls: "ny-btn" }) : "";
-  const wait = btn(usd !== undefined ? T("Wait until next month", "รอเดือนหน้า") : limit?.resetAt ? T(`Wait until ${clock(limit.resetAt)}`, `รอถึง ${clock(limit.resetAt)}`) : T("Wait", "รอก่อน"), "swap-wait", { id: session.id, cls: "ny-btn", attrs: `data-until="${limit?.resetAt || 0}"` });
+  const wait = btn(usd !== undefined && !held.why.night ? T("Wait until next month", "รอเดือนหน้า") : limit?.resetAt ? T(`Wait until ${clock(limit.resetAt)}`, `รอถึง ${clock(limit.resetAt)}`) : T("Wait", "รอก่อน"), "swap-wait", { id: session.id, cls: "ny-btn", attrs: `data-until="${limit?.resetAt || 0}"` });
   const give = best && hasWork(plan)
     ? btn(T(`Hand over to ${best.session.name}`, `ส่งต่อให้ ${best.session.name}`), "swap-go", { id: session.id, cls: "ny-btn is-primary", attrs: `data-to="${esc(best.session.id)}"` }) : "";
   const cards = plan ? [...plan.cards, ...plan.spaceCards] : [];

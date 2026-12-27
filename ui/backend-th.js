@@ -4,6 +4,14 @@
 import { chatTh } from "./chat-th.js";
 
 const TEXT = {
+  "Tick at least one card first.": "ติ๊กการ์ดอย่างน้อยหนึ่งใบก่อน",
+  "Choose who does this card.": "เลือกก่อนว่าให้ใครทำการ์ดใบนี้",
+  "Choose an agent Century runs on this computer.": "เลือกเอเจนต์ที่ Century รันบนเครื่องนี้",
+  "Choose at least one day.": "เลือกอย่างน้อยหนึ่งวัน",
+  "Choose a time.": "เลือกเวลา",
+  "Use one of your own projects.": "ใช้กับโปรเจกต์ของคุณเอง ไม่ใช่ตัวอย่าง",
+  "That rule can't be saved.": "บันทึกกฎข้อนี้ไม่ได้",
+  "Choose an amount for the stop line.": "เลือกค่าของเส้นหยุด",
   "Provider keys stay hidden.": "คีย์ API ของผู้ให้บริการจะแสดงค่าไม่ได้",
   "The provider refused the saved key. Starting the agent anyway.": "ผู้ให้บริการปฏิเสธคีย์ที่บันทึกไว้ ยังเปิดเอเจนต์ตามปกติ",
   "Could not reach the provider to check the key. Starting the agent anyway.": "ติดต่อผู้ให้บริการเพื่อตรวจคีย์ไม่ได้ ยังเปิดเอเจนต์ตามปกติ",

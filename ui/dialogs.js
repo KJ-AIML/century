@@ -25,6 +25,7 @@ import { renderSpaceDialog } from "./spaces.js";
 import { agentWorkDialog } from "./agent-work.js";
 import { swapDialog } from "./swap.js";
 import { memoryDialog } from "./memory.js";
+import { routineDialog } from "./night.js";
 import { paletteShell } from "./search-palette.js";
 import { taskDeleteDialog } from "./task-menu.js";
 import { agentProfileDialog } from "./agent-profile.js";
@@ -128,6 +129,7 @@ export function dialogContent(s) {
   if (typeof d.type === "string" && d.type.startsWith("aw-")) return agentWorkDialog(s);
   if (d.type === "swap") return swapDialog(s);
   if (d.type === "memory") return memoryDialog(s);
+  if (d.type === "routine") return routineDialog(s);
   if (d.type === "task-delete") return taskDeleteDialog(s);
   if (d.type === "ap-profile") return agentProfileDialog(s);
   if (typeof d.type === "string" && d.type.startsWith("al-")) return agentLibraryDialog(s);
