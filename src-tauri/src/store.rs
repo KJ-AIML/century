@@ -46,6 +46,7 @@ mod session_admin;
 mod space_channels;
 mod space_move;
 mod stop_line;
+mod colab;
 mod swaps;
 mod space_local;
 mod task_admin;
@@ -73,6 +74,7 @@ const SESSIONS: &str = "SELECT * FROM (SELECT id,workspace_id AS workspaceId,nam
     (SELECT model FROM session_settings c WHERE c.session_id=sessions.id) AS model,
     (SELECT effort FROM session_settings c WHERE c.session_id=sessions.id) AS effort,
     (SELECT runner FROM session_settings c WHERE c.session_id=sessions.id) AS runner,
+    (SELECT computer FROM colab_agents c WHERE c.session_id=sessions.id) AS computer,
     CASE WHEN status='failed' OR (mode='managed' AND status='offline') THEN (SELECT body FROM logs l
       WHERE l.session_id=sessions.id AND l.role='system' ORDER BY l.seq DESC LIMIT 1) END AS statusReason FROM sessions
     WHERE id NOT IN (SELECT session_id FROM deleted_sessions))";
@@ -245,6 +247,7 @@ impl Store {
         tx.execute_batch(include_str!("store/card_cost.sql"))?;
         swaps::initialize(&tx)?;
         stop_line::initialize(&tx)?;
+        colab::initialize(&tx)?;
         memory::initialize(&tx)?;
         turns::initialize(&tx)?;
         key_check::initialize(&tx)?;
@@ -331,6 +334,7 @@ impl Store {
             op if context_care::is_op(op) => context_care::op(&tx, op, p)?,
             op if away::is_op(op) => away::op(&tx, op, p)?,
             op if stop_line::is_op(op) => stop_line::op(&tx, op, p)?,
+            op if colab::is_op(op) => colab::op(&tx, op, p)?,
             op if swaps::is_op(op) => swaps::op(&tx, op, p)?,
             op if memory::is_op(op) => memory::op(&tx, op, p)?,
             "unread.counts" => read_marks::counts(&tx, p)?,

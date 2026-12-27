@@ -464,6 +464,12 @@ impl Terminals {
         self.launch(&format!("session:{session}"), cwd, db, size, &program)
     }
 
+    /// Another terminal of Century's own, under its own key (`colab:<name>`).
+    #[cfg(unix)]
+    pub(super) fn open_keyed(&self, key: &str, cwd: &Path, db: &Path, size: Dimensions, program: Program) -> Result<String, String> {
+        self.launch(key, cwd, db, size, &program)
+    }
+
     /// The key (`session:<id>`, a task id, `ws:<id>`) of an open terminal.
     pub(super) fn key_of(&self, id: &str) -> Option<String> {
         self.0.lock().unwrap().by_id.get(id).map(|card| card.task.clone())

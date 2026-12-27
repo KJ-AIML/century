@@ -1,0 +1,146 @@
+use super::*;
+
+fn words(s: &str) -> Vec<String> {
+    s.split_whitespace().map(str::to_owned).collect()
+}
+
+#[test]
+fn an_agent_on_colab_acts_only_as_itself_and_sends_only_its_own_files() {
+    for fine in ["", "inbox", "inbox --after 3", "inbox me --after 3", "wait --after 0 --timeout 590", "post T --body inbox", "post T --to other --body x",
+        "post T --file @century-file:0", "share @century-file:1 --as a.md", "joined --session me", "remember T fact --ref src/a.rs", "ask T --body --session"] {
+        assert_eq!(allowed(&words(fine), "me", 2), Ok(()), "{fine}");
+    }
+    for bad in ["workspaces", "sessions", "tasks", "team-import", "team-config", "task-delete T", "inbox other", "wait other --after 0", "profile other",
+        "steps T --session other", "steps T --session", "steps T --session=other", "post T --file /etc/passwd", "post T --image @century-file:2",
+        "post T --file=/etc/passwd", "share /etc/passwd", "share @century-file:9"] {
+        assert!(allowed(&words(bad), "me", 2).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn the_colab_tools_words_are_read() {
+    assert_eq!(balance("Current balance: 1,537.18 compute units\nUsage rate: 0.00/hr"), Some(1537.18));
+    assert_eq!(balance("Please sign in"), None);
+    assert!(lists("[colab] colab-agents (CPU) READY", "colab-agents"));
+    assert!(!lists("[colab] colab-agents-2 (CPU) READY", "colab-agents"));
+}
+
+#[cfg(unix)]
+#[test]
+fn board_commands_come_back_through_the_helper_with_the_agents_own_name() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    // Stands in for century-board: says who asked and what the files hold.
+    let board = tmp.path().join("century-board");
+    std::fs::write(&board, "#!/bin/sh\necho \"$CENTURY_SESSION_ID $CENTURY_RUN_ID $1 $2\"\n[ \"$3\" = --file ] && cat \"$4\"\n[ \"$1\" = ask ] && cat\n[ \"$1\" = read ] && { echo no >&2; exit 3; }\nexit 0\n").unwrap();
+    std::fs::set_permissions(&board, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let bridge = Bridge::start(board, tmp.path().join("b.db"), tmp.path().join("in")).unwrap();
+    let token = bridge.admit("me", "r1");
+    let helper = tmp.path().join("bin").join("century-board");
+    std::fs::create_dir_all(helper.parent().unwrap()).unwrap();
+    std::fs::write(&helper, REMOTE.replace("47023", &bridge.port.to_string())).unwrap();
+    std::fs::write(tmp.path().join("note.txt"), "from colab").unwrap();
+    let call = |token: &str, args: &[&str], input: &[u8]| {
+        let mut cmd = Command::new("python3");
+        cmd.arg(&helper).args(args).env("CENTURY_BRIDGE_TOKEN", token).current_dir(tmp.path());
+        let out = finish(cmd, Some(input), Duration::from_secs(20)).unwrap();
+        (out.status.code().unwrap(), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    assert_eq!(call(&token, &["post", "T", "--file", "note.txt"], b"").1, "me r1 post T\nfrom colab");
+    assert_eq!(call(&token, &["ask", "--stdin"], b"typed").1, "me r1 ask --stdin\ntyped");
+    let (code, _, err) = call(&token, &["read", "x"], b"");
+    assert_eq!((code, err.as_str()), (3, "no\n"));
+    assert!(call(&token, &["sessions"], b"").2.contains("not available on a Colab computer"));
+    assert!(call("wrong", &["inbox"], b"").2.contains("no longer connected"));
+    assert_eq!(std::fs::read_dir(tmp.path().join("in")).unwrap().count(), 0, "sent files do not stay");
+    assert_eq!(bridge.seen("me").map(|s| s.0), Some(false));
+    // A new run: the old token is over.
+    bridge.admit("me", "r2");
+    assert!(call(&token, &["inbox"], b"").2.contains("no longer connected"));
+}
+
+/// The real thing, on the owner's Colab account: `cargo test -- --ignored live_colab`. Uses a CPU
+/// machine for a few minutes (about 0.08 compute units an hour) and always stops it.
+#[cfg(unix)]
+#[test]
+#[ignore = "starts a real Colab machine on the signed-in account"]
+fn live_colab_connects_reaches_the_board_and_serves_a_model() {
+    let cli = Cli::find().unwrap();
+    println!("units {:?}", cli.units());
+    let name = "century-test";
+    cli.start(name, "cpu").unwrap();
+    struct Stop(Cli);
+    impl Drop for Stop {
+        fn drop(&mut self) {
+            println!("stop {:?} still running {:?}", self.0.stop("century-test"), self.0.is_running("century-test"));
+        }
+    }
+    let cli = Stop(cli);
+    let tmp = tempfile::tempdir().unwrap();
+    // The folder has a space in it, like the app's own.
+    let dir = tmp.path().join("app data");
+    let board = tmp.path().join("century-board");
+    std::fs::write(&board, "#!/bin/sh\necho \"$CENTURY_SESSION_ID asked $1\"\n").unwrap();
+    std::fs::set_permissions(&board, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let bridge = Bridge::start(board, tmp.path().join("b.db"), tmp.path().join("in")).unwrap();
+    let token = bridge.admit("me", "r");
+    let port = free_port().unwrap();
+    for round in 0..2 {
+        let t = Instant::now();
+        let mut link = Link::open(&cli.0, &dir, name, bridge.port, port).unwrap();
+        println!("round {round} connected in {:?}", t.elapsed());
+        assert!(link.is_up());
+        let shell = link.shell();
+        assert_eq!(shell.run(&format!("CENTURY_BRIDGE_TOKEN={token} {HOME}/bin/century-board inbox"), None, 30).unwrap(), "me asked inbox");
+        assert!(shell.run("command -v npm python3 git", None, 20).unwrap().contains("npm"));
+        let many: Vec<_> = (0..4).map(|i| { let s = shell.clone(); std::thread::spawn(move || s.run(&format!("sleep 2; echo {i}"), None, 30)) }).collect();
+        assert!(many.into_iter().all(|t| t.join().unwrap().is_ok()));
+        if round == 1 {
+            let t = Instant::now();
+            shell.helper("model qwen3:0.6b", None, 600).unwrap();
+            println!("model ready in {:?}", t.elapsed());
+            let before = shell.helper("busy", None, 20).unwrap();
+            let mut cmd = Command::new("curl");
+            cmd.args(["-s", "-m", "90", "-H", "content-type: application/json", "-d", r#"{"model":"qwen3:0.6b","max_tokens":20,"messages":[{"role":"user","content":"hi"}]}"#, &format!("http://localhost:{port}/v1/messages")]);
+            let out = String::from_utf8(finish(cmd, None, Duration::from_secs(100)).unwrap().stdout).unwrap();
+            assert!(out.contains("\"type\":\"message\""), "{out}");
+            assert_ne!(shell.helper("busy", None, 20).unwrap(), before);
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_agents_folder_is_prepared_once_and_saved_without_touching_its_own_work() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let home = root.join("home");
+    let helper = root.join("century-remote.py");
+    std::fs::write(&helper, REMOTE.replace("/root/.century", home.to_str().unwrap()).replace("/root/", &format!("{}/", root.display())).replace("/content", root.to_str().unwrap())).unwrap();
+    let sh = |script: &str, input: &str| {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-ec", script]).current_dir(&root).env("GIT_CONFIG_GLOBAL", "/dev/null").env("H", &helper);
+        let out = finish(cmd, Some(input.as_bytes()), Duration::from_secs(30)).unwrap();
+        assert!(out.status.success(), "{script}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).trim().to_owned()
+    };
+    sh("git init -q -b start p; cd p; git config user.name t; git config user.email t@t; echo one > a; echo skip > .gitignore; git add .; git commit -qm one; mkdir -p ../home/repos; git clone -q --bare . ../home/repos/s1.git", "");
+    let tree = root.join("rex");
+    let spec = json!({"provider": "Claude", "tree": tree, "branch": "colab/rex", "gitName": "KJ", "gitEmail": "k@x", "args": ["true"],
+        "files": {"system-prompt.md": "hello"}, "env": {"ANTHROPIC_API_KEY": "made-up-key-0123456789abcdef"}}).to_string();
+    sh("python3 $H agent s1", &spec);
+    assert_eq!(sh("cat home/agents/s1/system-prompt.md; git -C rex branch --show-current", ""), "hellocolab/rex");
+    assert!(sh("cat .claude.json", "").contains("56789abcdef"));
+    assert!(!sh("cat .claude.json; cat home/agents/s1/system-prompt.md", "").contains("made-up-key"), "only its end is kept");
+    // Work it has not committed, a file git ignores, and something half staged.
+    sh("cd rex; echo two > b; echo x > skip; echo three > a; git add a; echo four > a", "");
+    let before = sh("git -C rex status --porcelain; git -C rex rev-parse HEAD", "");
+    assert_eq!(sh("python3 $H save s1 $PWD/rex", ""), "unfinished");
+    assert_eq!(sh("git -C rex status --porcelain; git -C rex rev-parse HEAD", ""), before);
+    assert_eq!(sh("cd home/repos/s1.git; git show saved:a; git show saved:b; git ls-tree --name-only saved | tr '\\n' ' '", ""), "four\ntwo\n.gitignore a b");
+    // Started again: its folder is as it left it.
+    sh("python3 $H agent s1", &spec);
+    assert_eq!(sh("cat rex/a", ""), "four");
+    // The key is gone from the disk the moment the agent runs.
+    sh("python3 $H run s1; [ ! -e home/agents/s1/run.json ]", "");
+}

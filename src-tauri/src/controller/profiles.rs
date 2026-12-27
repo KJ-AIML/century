@@ -157,9 +157,11 @@ impl Controller {
     /// A terminal agent's profile pieces (system prompt file, MCP / tool flags, pointer).
     pub(super) fn terminal_profile(&self, id: &str, run: &str) -> Result<Option<Prepared>, String> {
         let session = self.store.apply("session.get", json!({"sessionId": id}))?;
-        let profile = self.launch_profile(id)?;
-        let provider = field(&session, "provider")?;
-        let mut prepared = agent_launch::prepare(&self.db, id, provider, &profile, crate::native_console::board_guide())?;
+        self.prepared(id, run, field(&session, "provider")?, &self.launch_profile(id)?)
+    }
+
+    pub(super) fn prepared(&self, id: &str, run: &str, provider: &str, profile: &Profile) -> Result<Option<Prepared>, String> {
+        let mut prepared = agent_launch::prepare(&self.db, id, provider, profile, crate::native_console::board_guide())?;
         // Claude Code asks Century too: permission prompts and questions also appear in the
         // agent's conversation (crate::prompts). The terminal dialog stays as it was.
         let mut bridged = false;

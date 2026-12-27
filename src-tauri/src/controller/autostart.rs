@@ -201,6 +201,10 @@ impl Controller {
         let (id, provider) = (id.to_owned(), provider.to_owned());
         let name = name_of(row);
         let managed = row["mode"] == "managed";
+        // An agent on a Colab computer starts when that computer is connected (controller/colab.rs).
+        if self.colab_waits(&id) {
+            return self.report(|_| {});
+        }
         // Past the stop line it stays off and the owner is asked; it still counts as running, so it
         // starts after the reset (stop_line_tick) or at the next launch.
         if self.store.apply("stopline.check", json!({"sessionId": id, "what": "start"})).is_ok_and(|held| held == true) {
@@ -258,12 +262,14 @@ impl Controller {
             return Attempt::Stop("Century is closing.".into());
         }
         let exe_name = if managed { "Codex" } else { provider };
+        let there = self.store.apply("session.get", json!({"sessionId": id})).is_ok_and(|s| super::colab::is_there(&s));
         let exe = match crate::store::local_usage::find_native_executable(exe_name) {
             Ok(exe) => exe,
+            Err(_) if there => Default::default(),
             Err(error) => return Attempt::Stop(format!("{exe_name} was not found on this device. {error}")),
         };
         if let Some(root) = &timing.exe_root {
-            if !exe.starts_with(root) {
+            if !there && !exe.starts_with(root) {
                 return Attempt::Stop(format!("{exe_name} was not found on this device."));
             }
         }
