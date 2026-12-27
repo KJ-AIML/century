@@ -297,6 +297,7 @@ const views = [
   ...adminViews(),
   ...agentProfileViews(),
   ...contextCareViews(),
+  ...cardsViews(),
   ...requestViews(),
   // Turn-taking in channels: the chip, owner and handling line, held reply, hop notice, merged
   // ask card, Who answers settings, the Space's routing assistant.
@@ -504,6 +505,31 @@ function turnViews() {
     t("turns-router", [{ click: '#space-rail .sb-head-actions [data-act="space-settings"]' }, { wait: '#page form[data-form="sa-turn-router"]' },
       { eval: `(() => { const el = document.getElementById("sa-routing"); if (!el) return false; el.scrollIntoView({ block: "start" }); return true; })()` }], { widths: [1360] }),
   ];
+}
+
+/** Suggested cards under the agent's post, in Needs you and on the board: waiting and answered. */
+function cardsViews() {
+  const tick = '[data-cards="p20"]', wide = { widths: [1360, 840], tags: ["mac-dark", "win-light"] };
+  const board = { view: { ...space("c-board"), activeSpaceChannelKind: "board" } };
+  const added = [{ click: `${tick} [data-act="cards-add"]` }, { wait: `${tick}[data-state="answered"]` }];
+  const local = [{ click: '#nav [data-view="board"]' }, { wait: `#page ${tick}` }];
+  const needs = [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: '#page .ny-item[data-kind="prompt"]' }, { click: '#page .ny-item[data-kind="prompt"]' }, { wait: `#page .ny-detail ${tick}` }];
+  const toast = { wait: "#page .bd" };
+  return ["", "-th"].flatMap((th) => {
+    const v = (name, steps, extra = {}) => ({ name: "cards-" + name + th, kind: "space", cards: "space", view: space("c-general"), steps, ...(th ? { lang: "th" } : {}), ...wide, ...extra });
+    const l = (name, steps, extra = {}) => v(name, steps, { kind: "local", cards: "local", rich: true, view: { view: "desk", workspaceId: "ws1" }, ...extra });
+    return [
+      v("chat", [{ wait: `#thread ${tick}` }]),
+      v("chat-answered", [{ wait: `#thread ${tick}` }, ...added]),
+      v("chat-dismissed", [{ wait: `#thread ${tick}` }, { click: `${tick} [data-act="cards-dismiss"]` }, { wait: `${tick}[data-state="answered"]` }], { widths: [1360] }),
+      v("chat-edit", [{ click: `#thread ${tick} [data-act="cards-edit"]` }, { wait: `#thread ${tick} [data-cards-title]:focus` }], { widths: [1360], keepFocus: true }),
+      v("board", [{ wait: `#page ${tick}` }], board),
+      v("board-answered", [{ click: `#page ${tick} [data-act="cards-add"]` }, { wait: '#page .bd-card[data-id="made-0"]' }, toast], { ...board, widths: [1360] }),
+      l("local-board", local),
+      l("local-board-answered", [...local, { click: `#page ${tick} [data-act="cards-add"]` }, { wait: '#page .bd-card[data-id="made-0"]' }], { widths: [1360] }),
+      l("needs", needs),
+    ];
+  });
 }
 
 function requestViews() {

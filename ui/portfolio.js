@@ -39,12 +39,13 @@ export function attentionItems(data, sample = false) {
     const session = sessionMap.get(request.sessionId);
     const project = projectMap.get(request.workspaceId ?? session?.workspaceId);
     if (!project || !session) continue;
-    prompted.add(session.id);
+    const cards = request.spec.kind === "cards";
+    if (!cards) prompted.add(session.id);
     const candidate = request.taskId ? taskMap.get(request.taskId) : null;
     owner.push({
       kind: "prompt",
       row: {id: request.id, label: request.spec.title, createdAt: request.createdAt, status: "pending", target: "you",
-        ...(request.remote ? {} : {runId: request.runId}), questionId: request.messageId || undefined},
+        ...(request.remote || cards ? {} : {runId: request.runId}), questionId: request.messageId || undefined},
       request, project, session, task: candidate?.workspaceId === project.id ? candidate : null,
     });
   }
@@ -81,6 +82,7 @@ export function sessionAttention(items) {
   for (const item of items) {
     const {session,row} = item;
     if (row.runId && row.runId !== session.runId) continue;
+    if (item.request?.spec.kind === "cards") continue; // The agent goes on working.
     if (!bySession.has(session.id)) bySession.set(session.id,item);
   }
   return bySession;
@@ -90,11 +92,11 @@ export function attentionRow(item) {
   const {kind, row, project, session, task} = item;
   if (kind === "prompt") {
     return '<article class="portfolio-request" data-request-kind="prompt" data-project="' + esc(project.id) + '">' +
-      '<div class="portfolio-request-top"><span class="portfolio-request-kind approval">' + icon("ask",14) + esc(requestWords.needs(session.name)) +
+      '<div class="portfolio-request-top"><span class="portfolio-request-kind approval">' + icon("ask",14) + esc(item.request?.spec.kind === "cards" ? requestWords.kind.cards() : requestWords.needs(session.name)) +
       '</span><time>' + esc(ago(row.createdAt)) + '</time></div><h3>' + esc(row.label) + '</h3><div class="portfolio-origin">' +
       [project.name, task?.title || "No recorded task", session.name].map(name => '<span>' + esc(name) + '</span>').join('<i aria-hidden="true">/</i>') +
       '</div><div class="portfolio-request-actions">' +
-      (task ? btn("Answer","task",{id:task.id,cls:"button compact",tail:"right",attrs:row.questionId ? 'data-at="'+esc(row.questionId)+'"' : ""})
+      (task ? btn(item.request?.spec.kind === "cards" ? requestWords.kind.cards() : "Answer","task",{id:task.id,cls:"button compact",tail:"right",attrs:row.questionId ? 'data-at="'+esc(row.questionId)+'"' : ""})
         : btn("Answer","needs-you",{cls:"button compact",tail:"right"})) +
       btn("Open session","session",{id:session.id,cls:"text-button"}) + '</div></article>';
   }

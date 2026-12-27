@@ -13,6 +13,8 @@ import { ago, avatar, esc, icon, sessionMark, sessionSignal, stageDistribution, 
 import { stageRing } from "./sidebar.js";
 import * as sk from "./skeleton.js";
 import { channelTopic } from "./chat-th.js";
+import { cardsStrip, cardsWords } from "./suggested-cards.js";
+import { openRequests } from "./requests.js";
 import { askButton, cardAssignee, cardIssueChips, cardNotes, mineCards, cardProgressLine, cardResultLine, assigneeSelect } from "./agent-work.js";
 import { STAGE_LABELS, adjacentStage, beforeAt, boardOrder, createMoves, dropStage, hasOrder, landingIndex, passedThreshold, pointerIndex, reorderStep, restoreBefore, stageForKey, stageLabel, withPlacement } from "./board-dnd.js";
 
@@ -96,7 +98,7 @@ export function boardView(model) {
     body = `<div class="kanban workflow-board bd-board" data-kind="${model.kind}">` + model.stages.map((step) => columnView(model, step, byStage.get(step.stage))).join("") + "</div>";
   }
   return `<div class="bd" data-kind="${model.kind}" data-scope="${esc(model.scope)}" data-layout="${model.list ? "list" : "board"}"${model.reorder ? ' data-order="1"' : ""}${model.busy ? ' aria-busy="true"' : ""}>` +
-    head + toolbar + (model.composer || "") + `<div class="bd-body" data-scroll="board-${model.kind}">${body}</div></div>`;
+    head + toolbar + (model.suggested || "") + (model.composer || "") + `<div class="bd-body" data-scroll="board-${model.kind}">${body}</div></div>`;
 }
 
 /** K-5 loading skeleton for a board whose data is not here yet: the title and the column names
@@ -142,7 +144,9 @@ function exchangePreview(exchange, names) {
     `${exchange.replyId ? `<span class="board-answer">${icon("corner", 12)}<span><b>${esc(names.get(exchange.replySessionId) || exchange.replyAuthor)}</b> · ${esc(exchange.reply)}</span></span>` : ""}</span></button>`;
 }
 
-function requestPreview({ kind, row, session }) {
+function requestPreview({ kind, row, session, request, task }) {
+  if (request?.spec.kind === "cards") return `<button type="button" class="board-request" data-act="task" data-id="${esc(task.id)}" data-at="${esc(row.questionId || "")}">` +
+    `<span class="request-label">${icon("board", 12)}<span>${esc(row.label)}</span></span><b class="request-verb">${esc(cardsWords.kind())}</b></button>`;
   const approval = kind === "approval", terminal = kind === "terminal", sending = row.status === "sending", external = !approval && !terminal && row.target !== "you";
   const label = sending ? "Awaiting confirmation" : terminal ? "Terminal needs input" : external ? "Waiting on " + (row.target || "response") : approval ? "Needs your approval" : "Needs your answer";
   const verb = sending ? "View request" : terminal ? "Review in terminal" : approval ? "Review" : external ? "Record response" : "Answer";
@@ -219,7 +223,7 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
     const mark = moves?.mark(c.id) || "";
     return `<article class="work-card list-card bd-lrow${needs ? " needs-owner" : ""}${mark ? " " + mark : ""}" ${cardAttrs(model, c, c.title + ", " + label(c.stage))}>` +
       `<button type="button" class="board-list-row" data-act="task" data-id="${esc(c.id)}"><span class="bd-lglyph${needs ? " is-needs" : ""}">${icon(needs ? "shield" : "chat", 14)}</span><span class="bd-lt">${esc(c.title)}</span>${c.goal ? `<span class="bd-lm">${esc(c.goal)}</span>` : ""}</button>` +
-      `${first ? `<button type="button" class="bd-lneeds${needs ? "" : " delegated"}" data-act="${first.kind === "approval" ? "request" : first.kind === "terminal" ? "open-session-terminal" : "input"}" data-id="${esc(first.row.id)}">${esc(requestLabel(first))}</button>` : ""}` +
+      `${first ? `<button type="button" class="bd-lneeds${needs ? "" : " delegated"}" data-act="${first.request?.spec.kind === "cards" ? `task" data-at="${esc(first.row.questionId || "")}` : first.kind === "approval" ? "request" : first.kind === "terminal" ? "open-session-terminal" : "input"}" data-id="${esc(first.request?.spec.kind === "cards" ? first.task.id : first.row.id)}">${esc(requestLabel(first))}</button>` : ""}` +
       `${members.length ? memberStrip(members, c.id, attention) : ""}<span class="bd-tag">${esc(label(c.stage))}</span>` +
       `${askButton(c.id)}<button type="button" class="board-card-brief bd-icon" data-act="copy-task-brief" data-id="${esc(c.id)}" title="${esc("Copy agent brief & board commands for " + c.title)}" aria-label="Copy brief">${icon("copy", 13)}</button>${moreButton(c)}</article>`;
   }
@@ -254,7 +258,7 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
     actions,
     filters: [["all", "All", cards.length], ["needs", "Needs you", needsOwner.size], ["questions", "Open questions", scoped ? questionCards : null], ["archived", T("Archived", "เก็บถาวร"), archived.length]],
     meter: distribution ? `<figure class="board-meter" title="Tasks by stage"><figcaption class="sr-only">Tasks by stage</figcaption>${distribution}<div class="portfolio-stages sr-only">${stageLegend(stages, totals)}</div></figure>` : "",
-    card, row,
+    card, row, suggested: project?.sample ? "" : cardsStrip(openRequests(s.data), s.data, { project: s.workspaceId }),
     // K-6: until the conversations are read, Open questions shows four question rows.
     filteredEmpty: filter === "archived" ? archivedView() : filter === "questions" && !scoped ? questionsSkeleton() : emptyState(
       filter === "needs" ? "No tasks need your response" : "No open peer questions",
@@ -272,7 +276,8 @@ function questionsSkeleton() {
     sk.listRow({ title: t, sub, trail: sk.avatar(20) + sk.line(56) })).join("")}</div>`, { extra: "bd-sk-questions" });
 }
 
-function requestLabel({ kind, row, session }) {
+function requestLabel({ kind, row, session, request }) {
+  if (request?.spec.kind === "cards") return row.label;
   const sending = row.status === "sending", external = kind !== "approval" && kind !== "terminal" && row.target !== "you";
   return session.name + " · " + (sending ? "Awaiting confirmation" : kind === "terminal" ? "Terminal needs input" : external ? "Waiting on " + (row.target || "response") : kind === "approval" ? "Needs your approval" : "Needs your answer");
 }
@@ -339,7 +344,7 @@ export function spaceBoard(s, detail, ch) {
       `<button type="button" class="button primary bd-new" data-act="space-board-new" data-bd-new>${icon("plus", 14)}${T("New card", "การ์ดใหม่")}<kbd>${modKey()}⇧N</kbd></button>`,
     filters: [["all", T("All", "ทั้งหมด"), cards.length], ["mine", T("Mine", "ของฉัน"), mine.length], ["needs", T("Needs you", "รอคุณ"), 0], ["questions", T("Open questions", "คำถามค้าง"), 0]],
     meter: cards.length ? `<figure class="board-meter" title="${T("Cards by stage", "การ์ดตามสถานะ")}"><figcaption class="sr-only">${T("Cards by stage", "การ์ดตามสถานะ")}</figcaption>${stageDistribution(stages, totals)}<div class="portfolio-stages sr-only">${stageLegend(stages, totals)}</div></figure>` : "",
-    card, row, composer,
+    card, row, composer, suggested: cardsStrip(openRequests(s.data), s.data, { space: sp.id }),
     filteredEmpty: emptyState(filter === "mine" ? T("Nothing assigned to you or your agents", "ยังไม่มีงานที่มอบให้คุณหรือ agent ของคุณ") : filter === "needs" ? T("No cards need your response", "ไม่มีการ์ดที่รอคุณ") : T("No open questions", "ไม่มีคำถามค้าง"),
       filter === "mine" ? T("Assign a card or an issue to see it here.", "มอบหมายการ์ดหรือ Issue แล้วจะเห็นที่นี่") : T("This Space board does not track approvals or questions yet.", "บอร์ดของ Space นี้ยังไม่ติดตามการอนุมัติหรือคำถาม"),
       `<button type="button" class="button" data-act="board-filter" data-scope="space" data-filter="all">${T("Show all cards", "แสดงการ์ดทั้งหมด")}</button>`),

@@ -19,6 +19,10 @@ export function needsMeta(item) {
   if (kind === "prompt") {
     const asking = requestWords.needs(item.session?.name || item.request?.agent || "Agent");
     const setup = item.request?.spec?.kind === "setup";
+    if (item.request?.spec?.kind === "cards") {
+      const choose = requestWords.kind.cards();
+      return { approval: false, terminal: false, external: false, sending: false, prompt: true, label: choose, verb: choose, short: choose, action: item.task ? "task" : "session", glyph: "board" };
+    }
     const review = chatTh() ? "ตรวจสอบ" : "Review";
     return { approval: false, terminal: false, external: false, sending: false, prompt: true, label: asking,
       verb: setup ? review : "Answer", short: setup ? review : "Answer", action: item.task ? "task" : "session", glyph: "ask" };

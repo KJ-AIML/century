@@ -55,8 +55,9 @@ export function needsEvents(data, th = false) {
       // A request card: the notification opens it in its conversation (or Needs you).
       out.set(`needs:prompt:${item.row.id}`, {
         type: "needs", key: `needs:prompt:${item.row.id}`,
-        title: T(`${who} needs your answer`, `${who} รอคำตอบจากคุณ`),
-        body: clip(item.row.label || "", 160),
+        ...(item.request?.spec.kind === "cards"
+          ? { title: item.row.label, body: clip(item.request.spec.cards.map((c) => c.title).join(" · "), 160) }
+          : { title: T(`${who} needs your answer`, `${who} รอคำตอบจากคุณ`), body: clip(item.row.label || "", 160) }),
         target: item.task ? { type: "task", taskId: item.task.id, messageId: item.row.questionId || "" } : { type: "needs", kind: "prompt", id: item.row.id },
       });
       continue;
