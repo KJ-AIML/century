@@ -324,3 +324,36 @@ fn an_agent_is_asked_about_again_just_before_it_starts() {
     n.op("night.go", json!({"action": "stop"}));
     assert!(!wanted());
 }
+
+#[test]
+fn a_routine_held_after_its_brief_can_still_be_answered() {
+    let n = Night::new();
+    let loki = n.agent("Loki", "Claude");
+    let r = n.op("routine.save", json!({"sessionId": loki, "title": "T", "body": "B", "days": 127, "atMin": 0}));
+    n.store.apply("routine.run", json!({"id": r["id"]})).unwrap();
+    n.store.apply("stopline.note", json!({"accounts": [{"id": "native:Claude", "provider": "Claude", "groups": [{"title": "Usage", "rows": [
+        {"label": "5-hour limit", "remainingPercent": 2, "resetAtMs": now() + 3_600_000}]}]}]})).unwrap();
+    assert!(n.store.apply("night.wanted", json!({"sessionId": loki})).unwrap().is_null());
+    let run = || n.night()["routines"][0]["runs"][0].clone();
+    assert_eq!((run()["state"].as_str(), run()["note"].as_str()), (Some("held"), Some("line")));
+    n.tick();
+    assert_eq!(run()["state"], "held");
+    n.store.apply("message.post", json!({"author": "x", "sessionId": loki, "replyTo": run()["messageId"], "body": "Late, but done."})).unwrap();
+    n.tick();
+    assert_eq!((run()["state"].as_str(), run()["answer"].as_str()), (Some("done"), Some("Late, but done.")));
+}
+
+#[test]
+fn a_database_from_before_the_night_shift_gets_its_columns() {
+    let n = Night::new();
+    let molt = n.agent("Molt", "Claude");
+    n.sql(&format!("DROP TABLE key_spend; CREATE TABLE key_spend(session_id TEXT PRIMARY KEY, month TEXT NOT NULL, usd REAL NOT NULL); INSERT INTO key_spend VALUES('{molt}','2026-12',4)"));
+    let path = n._dir.path().join("board.db");
+    let Night { _dir, store, .. } = n;
+    drop(store);
+    for _ in 0..2 {
+        let store = Store::open(&path).unwrap();
+        let usd: (f64, f64) = store.db.lock().unwrap().query_row("SELECT usd,night_usd FROM key_spend", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(usd, (4.0, 0.0));
+    }
+}

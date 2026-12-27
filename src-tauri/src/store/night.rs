@@ -51,12 +51,20 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
             session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, task_id TEXT,
             title TEXT NOT NULL, body TEXT NOT NULL, days INTEGER NOT NULL, at_min INTEGER NOT NULL, only_new INTEGER NOT NULL DEFAULT 0,
             enabled INTEGER NOT NULL DEFAULT 1, off_reason TEXT NOT NULL DEFAULT '', fails INTEGER NOT NULL DEFAULT 0,
-            last_due INTEGER NOT NULL, last_day TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);
+            last_due INTEGER NOT NULL, created_at INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS routine_runs(
             seq INTEGER PRIMARY KEY, routine_id TEXT NOT NULL REFERENCES routines(id) ON DELETE CASCADE,
             at INTEGER NOT NULL, state TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', task_id TEXT, message_id TEXT, answer_id TEXT);
          CREATE INDEX IF NOT EXISTS routine_runs_of ON routine_runs(routine_id, seq);",
     )?;
+    add_column(db, "routines", "last_day", "TEXT NOT NULL DEFAULT ''")
+}
+
+pub(super) fn add_column(db: &Connection, table: &str, column: &str, decl: &str) -> Result<()> {
+    let has: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name=?2)", [table, column], |r| r.get(0))?;
+    if !has {
+        db.execute(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl}"), [])?;
+    }
     Ok(())
 }
 
@@ -488,12 +496,14 @@ fn record(db: &Connection, r: &Value, at: i64, state: &str, note: &str) -> Resul
 
 fn routine_tick(db: &Connection, r: &Value, commits: &Value, at: i64) -> Result<Option<String>> {
     let id = field(r, "id");
-    let open = query(db, RUNS, "WHERE routine_id=?1 AND state='sent' ORDER BY seq DESC LIMIT 1", [id])?.pop();
+    let open = query(db, RUNS, "WHERE routine_id=?1 AND (state='sent' OR state='held' AND message_id IS NOT NULL) ORDER BY seq DESC LIMIT 1", [id])?.pop();
     let mut busy = false;
     if let Some(run) = open {
         if let Some(said) = answer(db, field(&run, "taskId"), field(r, "sessionId"), field(&run, "messageId"))? {
-            db.execute("UPDATE routine_runs SET state='done',answer_id=?2 WHERE seq=?1", params![int(&run, "seq"), said])?;
+            db.execute("UPDATE routine_runs SET state='done',note='',answer_id=?2 WHERE seq=?1", params![int(&run, "seq"), said])?;
             db.execute("UPDATE routines SET fails=0 WHERE id=?1", [id])?;
+        } else if run["state"] == "held" {
+            // Its agent was kept off after the brief was posted. It may still answer once it runs.
         } else if at - int(&run, "at") > NO_ANSWER {
             db.execute("UPDATE routine_runs SET state='failed',note='silent' WHERE seq=?1", [int(&run, "seq")])?;
             db.execute(
