@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { threadRows } from "../ui/views.js";
 import { setChatLang } from "../ui/chat-th.js";
-import { cleanSpec, openRequests, requestCard } from "../ui/requests.js";
+import { cleanSpec, foldedPost, isAskReply, openRequests, requestCard } from "../ui/requests.js";
 import { attentionItems } from "../ui/portfolio.js";
 import { needsMeta } from "../ui/needs.js";
 import { spaceSettingsPage } from "../ui/space-admin.js";
@@ -67,6 +67,27 @@ assert.match(html, /clone github.com\/x\/y/);
 assert.match(html, /Start in #design/);
 assert.doesNotMatch(html, /century-request:/);
 assert.doesNotMatch(html, /data-option-chips/);
+
+// Applied/rejected: the inbox reply with ```century-setup JSON is folded into the card.
+const setupStatus = {
+  id: "m-setup-status", seq: 5, taskId: "t", author: "Loki", sessionId: "loki", kind: "note", createdAt: now - 20000,
+  body: "Answered: Applied for everyone · by You on Mac\n" + tag("century-request-status:", { id: "s1", status: "answered", label: "Applied for everyone", by: "You", device: "Mac", at: now - 20000 }),
+};
+const setupReply = {
+  id: "m-setup-reply", seq: 6, taskId: "t", author: "You", sessionId: null, recipientId: "loki", kind: "note", createdAt: now - 19000,
+  body: 'The owner applied your Space setup proposal for everyone.\n```century-setup\n{"id":"s1","status":"applied","report":{"ok":true,"done":[{"label":"Save repos"}]},"by":"You","device":"Mac"}\n```',
+};
+assert.ok(isAskReply(setupReply) && foldedPost(setupReply));
+assert.ok(!isAskReply({ ...setupReply, sessionId: "loki" }), "only the owner's side is folded");
+const answeredState = {
+  ...s,
+  thread: [post, setupStatus, setupReply],
+  data: { ...s.data, prompts: [{ ...local, status: "answered", answerLabel: "Applied for everyone", answeredBy: "You", answeredDevice: "Mac", answeredAt: now - 20000 }] },
+};
+const answeredHtml = threadRows(answeredState, card);
+assert.match(answeredHtml, /data-request="s1" data-state="answered"/);
+assert.doesNotMatch(answeredHtml, /data-message="m-setup-reply"/, "the setup inbox reply is folded into the card");
+assert.doesNotMatch(answeredHtml, /century-setup|Save repos/);
 
 setChatLang({ settings: { language: "th" } });
 html = requestCard({ ...local, spec: cleanSpec(spec), remote: false, status: "pending" });

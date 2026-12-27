@@ -432,4 +432,19 @@ fn a_setup_proposal_posts_a_card_and_does_not_apply_until_answered() {
     assert_eq!(polled["result"]["status"], "rejected");
     let inbox = store.apply("session.inbox", json!({"sessionId": loki["id"]})).unwrap();
     assert!(inbox.to_string().contains("century-setup"), "{inbox}");
+    // Snapshot previews strip the fenced ```century-setup JSON block.
+    let snap = store.apply("snapshot", json!({})).unwrap();
+    let preview = snap["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["body"].as_str().unwrap_or("").starts_with("The owner rejected your Space setup proposal."))
+        .expect("setup reply in snapshot");
+    assert!(!preview["body"].as_str().unwrap().contains("century-setup"), "{preview}");
+    // A ```century-setup reply does not falsely close an unrelated pending ask card.
+    let q = ask(&store, &loki, json!({})).unwrap();
+    let s2 = store.apply("setup.propose", json!({"sessionId": loki["id"], "spec": spec, "taskId": task["id"]})).unwrap();
+    store.apply("prompt.answer", json!({"id": s2["id"], "choice": "reject", "setupStatus": "rejected"})).unwrap();
+    store.apply("message.post", json!({"taskId": task["id"], "sessionId": loki["id"], "kind": "note", "body": "Still waiting on your language choice."})).unwrap();
+    assert_eq!(store.apply("prompt.poll", json!({"id": q["id"]})).unwrap()["status"], "pending");
 }

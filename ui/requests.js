@@ -120,8 +120,8 @@ export function cleanSpec(raw = {}) {
   return spec;
 }
 
-/** The answer an agent's inbox gets for `century-board ask` (folded into the card). */
-export const isAskReply = (m) => Boolean(m && !m.quoteOf && !m.sessionId && /\n```century-answers\n/.test(String(m.body || "")));
+/** The answer an agent's inbox gets for `century-board ask` or `setup propose` (folded into the card). */
+export const isAskReply = (m) => Boolean(m && !m.quoteOf && !m.sessionId && /\n```century-(?:answers|setup)\n/.test(String(m.body || "")));
 
 /**
  * Outcomes and answers in a thread, per request id: { status, label, by, device, at } from the
