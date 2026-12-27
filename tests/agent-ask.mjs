@@ -261,4 +261,24 @@ assert.match(html, /aria-label="ตอบด่วน"/);
 assert.match(html, /<em class="oc-rec">แนะนำ<\/em>/);
 assert.match(html, /ใช้ A3 B3 C1/);
 setChatLang({settings: {language: "en"}});
+
+// ---- A long question (KJ, 2026-12-27): the backend clips text to its limit and adds "…". The
+// card must send the answer back under exactly that text, or the answer is refused.
+{
+  setChatLang({settings: {language: "en"}});
+  const long = "ก".repeat(1000) + "…", label = "😀".repeat(300) + "…";
+  const spec = cleanSpec({kind: "question", ask: true, title: "ก".repeat(300) + "…", questions: [
+    {question: long, header: "Start", options: [{label}, {label: "Desk"}], recommended: label}]});
+  const formWith = (picks, other = "") => ({
+    querySelector: (sel) => sel.includes("-other") ? {value: other} : sel.includes(OTHER) ? {checked: picks.includes(OTHER)} : null,
+    querySelectorAll: () => picks.map((value) => ({value})),
+  });
+  assert.deepEqual(readAnswer(formWith([OTHER], "my own"), null, spec).other, {[long]: "my own"}, "Other keeps the question's exact text");
+  assert.deepEqual(readAnswer(formWith([label]), null, spec).selected, {[long]: [label]}, "a long option keeps its exact label");
+  assert.deepEqual(recommendedAnswer(spec).selected, {[long]: [label]});
+  const card = (title, questions) => requestCard({id: "long", agent: "Q", source: "ask", status: "pending", spec: cleanSpec({kind: "question", ask: true, title, questions})});
+  const one = [{question: long, header: "Start", options: [{label: "Sun"}, {label: "Desk"}]}];
+  assert.doesNotMatch(card("ก".repeat(300) + "…", one), /rq-title/, "one question is not also shown as the title");
+  assert.match(card("Before I start", one), /<p class="rq-title">Before I start<\/p>/, "the agent's own title stays");
+}
 console.log("agent ask ok");

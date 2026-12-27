@@ -83,6 +83,13 @@ export function stripMarker(body) {
 }
 
 const str = (v, n = 300) => String(v ?? "").slice(0, n);
+/** Limits of src-tauri/src/prompts.rs, counted in characters as it does. */
+const LABEL_MAX = 300, QUESTION_MAX = 1000;
+/**
+ * Text the backend already clipped to `n` characters plus "…", kept whole: a question and an
+ * option label are also what an answer is matched by, so losing the "…" gets it refused.
+ */
+const clipped = (v, n = LABEL_MAX) => Array.from(String(v ?? "").slice(0, 2 * (n + 1))).slice(0, n + 1).join("");
 /** A request spec from a post or a snapshot row, bounded (it comes from an agent). */
 export function cleanSpec(raw = {}) {
   const kind = ["permission", "question", "choice", "text", "setup"].includes(raw.kind) ? raw.kind : "text";
@@ -91,15 +98,15 @@ export function cleanSpec(raw = {}) {
     .filter((o) => o.id && o.label);
   const questions = (Array.isArray(raw.questions) ? raw.questions : []).slice(0, 4).map((q) => {
     const out = {
-      question: str(q?.question), header: str(q?.header, 40), multiSelect: q?.multiSelect === true,
-      options: (Array.isArray(q?.options) ? q.options : []).slice(0, 6).map((o) => ({ label: str(o?.label), description: str(o?.description) })).filter((o) => o.label),
+      question: clipped(q?.question, QUESTION_MAX), header: str(q?.header, 40), multiSelect: q?.multiSelect === true,
+      options: (Array.isArray(q?.options) ? q.options : []).slice(0, 6).map((o) => ({ label: clipped(o?.label), description: clipped(o?.description) })).filter((o) => o.label),
       other: q?.other !== false,
     };
-    const rec = str(q?.recommended);
+    const rec = clipped(q?.recommended);
     if (rec && out.options.some((o) => o.label === rec)) out.recommended = rec;
     return out;
   }).filter((q) => q.question && q.options.length);
-  const spec = { kind, title: str(raw.title) || words.kind[kind](), detail: str(raw.detail, 1500), options, questions, text: raw.text === true };
+  const spec = { kind, title: clipped(raw.title) || words.kind[kind](), detail: str(raw.detail, 1500), options, questions, text: raw.text === true };
   const CLIS = ["Claude", "Codex", "Grok", "Agy", "OpenCode", "Pi"];
   if (kind === "choice" && ["folder", "hooks"].includes(raw.trust) && options.some((o) => o.trust)) {
     spec.trust = raw.trust;
@@ -362,6 +369,12 @@ function setupForm(r, { compact = false } = {}) {
     <button type="button" class="rq-send is-primary" data-act="setup-apply">${esc(T("Apply for everyone", "ใช้กับทุกคน"))}</button></div></div>`;
 }
 
+/** An ask card's title, or "" when it only repeats the start of its one question. */
+function cardTitle({ ask, title, questions }) {
+  const repeats = ask && questions.length === 1 && questions[0].question.startsWith(title.replace(/…$/, ""));
+  return repeats ? "" : `<p class="rq-title">${esc(title)}</p>`;
+}
+
 /** The request card (in the thread, and in Needs you with `compact`). */
 export function requestCard(r, { compact = false, provider = "", extra = "" } = {}) {
   const pending = r.status === "pending";
@@ -372,7 +385,7 @@ export function requestCard(r, { compact = false, provider = "", extra = "" } = 
     ? (pending ? setupForm(r, { compact }) : outcomeLine(r))
     : pending ? optionsForm(r, { compact }) + (r.source === "codex" || r.source === "ask" || r.spec.ask ? "" : `<p class="rq-note">${esc(words.stillTerminal())}</p>`) : outcomeLine(r);
   return `<section class="rq" data-request="${esc(r.id)}" data-state="${esc(r.status)}" aria-label="${esc(words.needs(r.agent))}">` +
-    head + `<p class="rq-title">${esc(r.spec.title)}</p>` + detail + body + extra + "</section>";
+    head + (pending ? cardTitle(r.spec) : `<p class="rq-title">${esc(r.spec.title)}</p>`) + detail + body + extra + "</section>";
 }
 
 /** "Loki needs your answer" under the posts, instead of "thinking", with a jump to the card. */

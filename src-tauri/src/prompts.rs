@@ -32,6 +32,9 @@ pub const HOOK_TIMEOUT_SECS: u64 = 3600;
 pub const HOOK_STALE_MS: i64 = 6_000;
 
 const TITLE_MAX: usize = 300;
+/// A question's own text. It is also the key its answer comes back under, so ui/requests.js
+/// (`QUESTION_MAX`) must keep all of it, with the "…" that `clip` adds.
+const QUESTION_MAX: usize = 1_000;
 const DETAIL_MAX: usize = 1_500;
 const LABEL_MAX: usize = 300;
 const TEXT_MAX: usize = 2_000;
@@ -126,7 +129,7 @@ pub fn checked_spec(spec: &Value) -> Result<Value, String> {
     }
     let mut questions = Vec::new();
     for q in spec["questions"].as_array().into_iter().flatten().take(4) {
-        let text = one_line(q["question"].as_str().unwrap_or(""), TITLE_MAX);
+        let text = one_line(q["question"].as_str().unwrap_or(""), QUESTION_MAX);
         let choices: Vec<Value> = q["options"]
             .as_array()
             .into_iter()
@@ -224,7 +227,7 @@ pub fn ask_spec(input: &Value) -> Result<Value, String> {
     let mut out = Vec::new();
     for (i, q) in questions.iter().enumerate() {
         let n = i + 1;
-        let text = one_line(q["question"].as_str().unwrap_or(""), TITLE_MAX);
+        let text = one_line(q["question"].as_str().unwrap_or(""), QUESTION_MAX);
         if text.is_empty() {
             return Err(format!("Question {n} needs its \"question\" text."));
         }
@@ -850,5 +853,23 @@ mod tests {
         let out = redact("curl -H 'Authorization: Bearer abcdef123456' --password=hunter22 sk-ant-api03-ABCDEFGHIJKLMNOP AKIAABCDEFGHIJKLMNOP");
         assert!(!out.contains("abcdef123456") && !out.contains("hunter22") && !out.contains("ABCDEFGHIJKLMNOP"), "{out}");
         assert_eq!(redact("npm test"), "npm test");
+    }
+
+    #[test]
+    fn a_long_question_is_kept_and_its_answer_accepted() {
+        let ask = |text: &str| ask_spec(&json!({"question": text, "header": "Start", "options": ["Sun", "Desk"]})).unwrap();
+        // Longer than a title, inside the question limit: nothing is lost.
+        let text = "ก".repeat(700);
+        let spec = ask(&text);
+        assert_eq!(spec["questions"][0]["question"], text.as_str());
+        assert_eq!(spec["title"].as_str().unwrap().chars().count(), TITLE_MAX + 1);
+        // Over the limit: clipped once, and checking the spec again (another device) keeps the key.
+        let spec = ask(&"ก".repeat(QUESTION_MAX + 50));
+        let key = spec["questions"][0]["question"].as_str().unwrap().to_owned();
+        assert_eq!(key.chars().count(), QUESTION_MAX + 1);
+        assert_eq!(checked_spec(&spec).unwrap()["questions"], spec["questions"]);
+        let mut other = Map::new();
+        other.insert(key.clone(), json!("my own"));
+        assert_eq!(checked_answer(&spec, &json!({"other": other})).unwrap()["answers"][&key], "my own");
     }
 }
