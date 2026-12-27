@@ -9,6 +9,7 @@
 // Every terminal.* call, the read loop, input, resize and fit are unchanged: moving between places
 // moves this one dialog, so a terminal keeps its xterm, input queue, read cursor and native ID.
 import { icon } from "./visuals.js";
+import { T, chatTh } from "./chat-th.js";
 import {
   QUICK_LAUNCHERS, boardCommands, isAgentTab, terminalMode, panelHeight, terminalStatus,
   terminalPhase, endLabel, exitNote, signalNote,
@@ -72,7 +73,7 @@ function quickPill(item, logo) {
   pill.type = "button";
   pill.dataset.quickLaunch = item.id;
   pill.dataset.quickCmd = item.cmd;
-  pill.title = item.title;
+  say(() => { pill.title = item.title; });
   if (logo) {
     const img = element("img", "terminal-quick-logo");
     img.src = item.logo;
@@ -82,7 +83,7 @@ function quickPill(item, logo) {
     // The command is what runs, so the pill shows it (agy, claude, …); the name stays for screen readers.
     pill.setAttribute("aria-label", item.label + " (" + item.cmd + ")");
     pill.append(img, element("span", "", item.cmd));
-  } else pill.textContent = item.label;
+  } else say(() => { pill.textContent = item.label; });
   pill.addEventListener("click", () => {
     if (!selected || !selected.id || selected.exited || selected.closing) return;
     sendKeys(selected, item.cmd + "\r");
@@ -95,43 +96,64 @@ function frameEl() {
   return document.querySelector("#app-shell > .frame") || document.querySelector(".frame");
 }
 
+// The dock is built once, so its words are kept as setters and written again when the language changes.
+const dockWords = [];
+let dockThai = null;
+const say = (write) => { dockWords.push(write); write(); };
+const sayLabel = (node, words) => say(() => { node.title = words(); node.setAttribute("aria-label", words()); });
+function refreshWords() {
+  if (dockThai === chatTh()) return;
+  dockThai = chatTh();
+  for (const write of dockWords) write();
+  controls();
+}
+
 function createDock() {
   if (dock) return;
+  dockThai = chatTh();
   dock = element("dialog", "terminal-dock");
   dock.id = "terminal-dock";
   dock.setAttribute("aria-labelledby", "terminal-heading");
   const header = element("header", "terminal-header");
-  const name = element("strong", "sr-only", "Terminal");
+  const name = element("strong", "sr-only");
+  say(() => { name.textContent = T("Terminal", "เทอร์มินัล"); });
   name.id = "terminal-heading";
   caption = element("span", "terminal-context sr-only");
   tabStrip = element("div", "terminal-tabs");
   tabStrip.setAttribute("role", "tablist");
-  tabStrip.setAttribute("aria-label", "Task terminals");
+  say(() => tabStrip.setAttribute("aria-label", T("Task terminals", "เทอร์มินัลของงาน")));
   // New shell in the current project: the app's own workspace-terminal action (document click delegation).
   const add = element("button", "terminal-icon terminal-new");
   add.type = "button";
   add.dataset.act = "workspace-terminal";
-  add.title = "New shell in this project";
-  add.setAttribute("aria-label", "New shell in this project");
+  sayLabel(add, () => T("New shell in this project", "เปิดเชลล์ใหม่ในโปรเจกต์นี้"));
   add.innerHTML = icon("plus", 15);
   const actions = element("div", "terminal-actions");
   status = element("span", "terminal-status");
   status.setAttribute("role", "status");
-  cancelEnd = button("Cancel", "cancel-end");
-  end = button("End shell", "end");
+  cancelEnd = button("", "cancel-end");
+  say(() => { cancelEnd.textContent = T("Cancel", "ยกเลิก"); });
+  end = button(T("End shell", "จบเชลล์"), "end");
   end.classList.add("terminal-end");
-  expand = iconButton("expand", EXPAND, "Open in the Terminal view");
-  hide = iconButton("minimize", PANEL, "Hide terminal (Esc)");
+  expand = iconButton("expand", EXPAND, "");
+  sayLabel(expand, () => T("Open in the Terminal view", "เปิดในหน้าเทอร์มินัล"));
+  hide = iconButton("minimize", PANEL, "");
+  sayLabel(hide, hideWords);
   actions.append(status, cancelEnd, end, expand, hide);
   header.append(name, caption, tabStrip, add, actions);
   quickBar = element("div", "terminal-quick-bar");
   quickBar.setAttribute("role", "toolbar");
-  quickBar.setAttribute("aria-label", "Quick launch AI tools and Century board commands");
-  quickBar.append(element("span", "terminal-quick-label", "Quick launch"));
+  say(() => quickBar.setAttribute("aria-label", T("Quick launch AI tools and Century board commands", "เปิดเครื่องมือ AI และคำสั่งบอร์ดของ Century")));
+  const quickLabel = (words) => {
+    const node = element("span", "terminal-quick-label");
+    say(() => { node.textContent = words(); });
+    return node;
+  };
+  quickBar.append(quickLabel(() => T("Quick launch", "เปิดเร็ว")));
   for (const item of QUICK_LAUNCHERS) quickBar.append(quickPill(item, true));
   const sep = element("span", "terminal-quick-sep");
   sep.setAttribute("aria-hidden", "true");
-  quickBar.append(sep, element("span", "terminal-quick-label", "Board"));
+  quickBar.append(sep, quickLabel(() => T("Board", "บอร์ด")));
   for (const item of QUICK_BOARD_CMDS) quickBar.append(quickPill(item, false));
   screens = element("div", "terminal-screens");
   exitBar = element("div", "terminal-exit");
@@ -139,7 +161,7 @@ function createDock() {
   exitText = element("span", "terminal-exit-text");
   restart = button("", "restart");
   restart.classList.add("terminal-restart");
-  restart.innerHTML = icon("play", 13) + "<span>Start new shell</span>";
+  say(() => { restart.innerHTML = icon("play", 13) + "<span>" + T("Start new shell", "เริ่มเชลล์ใหม่") + "</span>"; });
   exitBar.insertAdjacentHTML("afterbegin", INFO + icon("alert", 14));
   exitBar.append(exitText, restart);
   dock.append(header, quickBar, screens, exitBar);
@@ -267,8 +289,10 @@ export function placeTerminal(next) {
   place();
 }
 
+const hideWords = () => (dock?.dataset.mode === "panel" ? T("Close panel (Esc)", "ปิดแผง (Esc)") : T("Hide terminal (Esc)", "ซ่อนเทอร์มินัล (Esc)"));
 function place() {
   if (!dock) return;
+  refreshWords();
   const docked = rightKey && rightKey !== yielded ? terminals.get(rightKey) : null;
   const mode = terminalMode({...place$, panelOpen, count: terminals.size, right: Boolean(docked)});
   const frame = dock.parentElement;
@@ -290,10 +314,9 @@ function place() {
     // Moving the dialog never keeps keyboard focus in a placement the user did not pick.
     if (dock.open && dock.contains(document.activeElement)) focusAway();
     dock.dataset.mode = mode;
-    const label = mode === "panel" ? "Close panel (Esc)" : "Hide terminal (Esc)";
     hide.innerHTML = mode === "panel" ? icon("x", 15) : PANEL;
-    hide.title = label;
-    hide.setAttribute("aria-label", label);
+    hide.title = hideWords();
+    hide.setAttribute("aria-label", hideWords());
   }
   measure();
   const opening = !dock.open;
@@ -507,7 +530,7 @@ async function resizeNative(row) {
 }
 
 function updateError(row, err) {
-  row.error = typeof err === "string" ? err : err?.message || "The terminal connection was interrupted.";
+  row.error = typeof err === "string" ? err : err?.message || T("The terminal connection was interrupted.", "การเชื่อมต่อเทอร์มินัลขาดไป");
   if (row === selected) controls();
 }
 
@@ -620,13 +643,13 @@ export async function openTaskTerminal(options) {
   if (existing && !(existing.exited || existing.failed || existing.error)) { show(existing); return; }
   if (existing) discard(existing);
   if (!window.Terminal || !window.FitAddon?.FitAddon) {
-    onError?.("The bundled terminal renderer could not be loaded.");
+    onError?.(T("The bundled terminal renderer could not be loaded.", "โหลดส่วนแสดงเทอร์มินัลไม่ได้"));
     return;
   }
   const host = element("div", "terminal-screen");
   host.id = "terminal-screen-" + taskId;
   host.setAttribute("role", "tabpanel");
-  host.setAttribute("aria-label", title + (isAgentTab(taskId) ? " agent terminal" : IS_WIN ? " PowerShell" : " shell"));
+  host.setAttribute("aria-label", title + (isAgentTab(taskId) ? T(" agent terminal", " เทอร์มินัลของเอเจนต์") : IS_WIN ? " PowerShell" : T(" shell", " เชลล์")));
   screens.append(host);
   const xterm = new window.Terminal({cols:80, rows:24, cursorBlink:!matchMedia("(prefers-reduced-motion: reduce)").matches,
     fontFamily:'"Century Mono", Consolas, monospace', fontSize:13, scrollback:2000, theme:colors(),
@@ -640,7 +663,7 @@ export async function openTaskTerminal(options) {
   try {
     const {cols, rows} = xterm;
     const run = await invoke("terminal.open", {taskId, cols, rows});
-    if (run.taskId !== taskId || !run.terminalId) throw Error("Century could not identify this task’s shell.");
+    if (run.taskId !== taskId || !run.terminalId) throw Error(T("Century could not identify this task’s shell.", "Century หาเชลล์ของงานนี้ไม่พบ"));
     row.id = run.terminalId;
     row.lastCols = cols;
     row.lastRows = rows;

@@ -2,24 +2,26 @@
 // (ui/task-terminal.js owns the DOM, xterm and every terminal.* call). No DOM access here,
 // so tests/terminal-view.mjs can run them in Node.
 import { esc, icon } from "./visuals.js";
+import { T } from "./chat-th.js";
+import { backendText } from "./backend-th.js";
 
 export const QUICK_LAUNCHERS = [
-  { id: "agy", label: "Agy", cmd: "agy", logo: "assets/providers/agy.svg", title: "Launch Antigravity CLI (agy) in this task terminal" },
-  { id: "claude", label: "Claude", cmd: "claude", logo: "assets/providers/claude.svg", title: "Launch Claude Code (claude) in this task terminal" },
-  { id: "codex", label: "Codex", cmd: "codex", logo: "assets/providers/codex.svg", title: "Launch OpenAI Codex CLI (codex) in this task terminal" },
-  { id: "opencode", label: "OpenCode", cmd: "opencode", logo: "assets/providers/opencode.svg", title: "Launch OpenCode (opencode) in this task terminal" },
-  { id: "pi", label: "Pi", cmd: "pi", logo: "assets/providers/pi.svg", title: "Launch Pi Coding Agent (pi) in this task terminal" },
-  { id: "grok", label: "Grok", cmd: "grok", logo: "assets/providers/grok.svg", title: "Launch xAI Grok CLI (grok) in this task terminal" },
+  { id: "agy", label: "Agy", cmd: "agy", logo: "assets/providers/agy.svg", get title() { return T("Launch Antigravity CLI (agy) in this task terminal", "เปิด Antigravity CLI (agy) ในเทอร์มินัลนี้"); } },
+  { id: "claude", label: "Claude", cmd: "claude", logo: "assets/providers/claude.svg", get title() { return T("Launch Claude Code (claude) in this task terminal", "เปิด Claude Code (claude) ในเทอร์มินัลนี้"); } },
+  { id: "codex", label: "Codex", cmd: "codex", logo: "assets/providers/codex.svg", get title() { return T("Launch OpenAI Codex CLI (codex) in this task terminal", "เปิด OpenAI Codex CLI (codex) ในเทอร์มินัลนี้"); } },
+  { id: "opencode", label: "OpenCode", cmd: "opencode", logo: "assets/providers/opencode.svg", get title() { return T("Launch OpenCode (opencode) in this task terminal", "เปิด OpenCode (opencode) ในเทอร์มินัลนี้"); } },
+  { id: "pi", label: "Pi", cmd: "pi", logo: "assets/providers/pi.svg", get title() { return T("Launch Pi Coding Agent (pi) in this task terminal", "เปิด Pi Coding Agent (pi) ในเทอร์มินัลนี้"); } },
+  { id: "grok", label: "Grok", cmd: "grok", logo: "assets/providers/grok.svg", get title() { return T("Launch xAI Grok CLI (grok) in this task terminal", "เปิด xAI Grok CLI (grok) ในเทอร์มินัลนี้"); } },
 ];
 
 /** Century board commands for the quick bar; PowerShell reads the task id from $env. */
 export function boardCommands(isWin) {
   const taskVar = isWin ? "$env:CENTURY_TASK_ID" : '"$CENTURY_TASK_ID"';
   return [
-    { id: "board-thread", label: "Thread", cmd: `century-board thread ${taskVar}`, title: "Read this task's Century board thread" },
-    { id: "board-members", label: "Members", cmd: `century-board members ${taskVar}`, title: "List AI sessions participating on this task" },
-    { id: "board-steps", label: "Steps", cmd: `century-board steps ${taskVar}`, title: "List checklist steps on this task" },
-    { id: "board-inbox", label: "Inbox", cmd: "century-board inbox", title: "Check Century board inbox" },
+    { id: "board-thread", get label() { return T("Thread", "บทสนทนา"); }, cmd: `century-board thread ${taskVar}`, get title() { return T("Read this task's Century board thread", "อ่านบทสนทนาของงานนี้บนบอร์ด"); } },
+    { id: "board-members", get label() { return T("Members", "สมาชิก"); }, cmd: `century-board members ${taskVar}`, get title() { return T("List AI sessions participating on this task", "ดูเซสชัน AI ที่ร่วมงานนี้"); } },
+    { id: "board-steps", get label() { return T("Steps", "ขั้นตอน"); }, cmd: `century-board steps ${taskVar}`, get title() { return T("List checklist steps on this task", "ดูขั้นตอนของงานนี้"); } },
+    { id: "board-inbox", get label() { return T("Inbox", "กล่องข้อความ"); }, cmd: "century-board inbox", get title() { return T("Check Century board inbox", "ดูกล่องข้อความบนบอร์ดของ Century"); } },
   ];
 }
 
@@ -51,14 +53,14 @@ export function panelHeight(frameHeight) {
 export function terminalStatus(row, signal = "") {
   if (!row) return { text: "", tone: "" };
   // The full error is in the banner under the screen (exitNote); the status line stays short.
-  if (row.error) return { text: row.failed ? "Could not start" : "Connection problem", tone: "danger" };
-  if (row.closing) return { text: "Closing…", tone: "muted" };
-  if (row.exited) return { text: isAgentTab(row.options?.taskId) ? "Agent exited" : "Shell exited", tone: "muted" };
-  if (!row.id) return { text: "Starting…", tone: "muted" };
-  if (signal === "attention") return { text: "Needs input", tone: "warn" };
-  if (signal === "working") return { text: "Working", tone: "ok" };
-  if (signal === "unread") return { text: "New output", tone: "info" };
-  return { text: "Connected", tone: "ok" };
+  if (row.error) return { text: row.failed ? T("Could not start", "เริ่มไม่สำเร็จ") : T("Connection problem", "การเชื่อมต่อมีปัญหา"), tone: "danger" };
+  if (row.closing) return { text: T("Closing…", "กำลังปิด…"), tone: "muted" };
+  if (row.exited) return { text: isAgentTab(row.options?.taskId) ? T("Agent exited", "เอเจนต์จบแล้ว") : T("Shell exited", "เชลล์จบแล้ว"), tone: "muted" };
+  if (!row.id) return { text: T("Starting…", "กำลังเริ่ม…"), tone: "muted" };
+  if (signal === "attention") return { text: T("Needs input", "รอคุณตอบ"), tone: "warn" };
+  if (signal === "working") return { text: T("Working", "กำลังทำงาน"), tone: "ok" };
+  if (signal === "unread") return { text: T("New output", "มีข้อความใหม่"), tone: "info" };
+  return { text: T("Connected", "เชื่อมต่อแล้ว"), tone: "ok" };
 }
 
 /** Phase for #terminal-dock[data-terminal-state] (Windows E2E waits for "running"). */
@@ -69,24 +71,24 @@ export function terminalPhase(row) {
 /** End button label: one click ends the shell or agent (no confirm since the P0/P1 blind test). */
 export function endLabel(row, confirming = false) {
   const agent = isAgentTab(row.options?.taskId);
-  if (confirming) return agent ? "End this agent" : "End this shell";
-  if (row.exited || row.failed) return "Close tab";
-  return agent ? "End agent" : "End shell";
+  if (confirming) return agent ? T("End this agent", "จบเอเจนต์นี้") : T("End this shell", "จบเชลล์นี้");
+  if (row.exited || row.failed) return T("Close tab", "ปิดแท็บ");
+  return agent ? T("End agent", "จบเอเจนต์") : T("End shell", "จบเชลล์");
 }
 
 /** Banner under an exited or failed terminal (with Start new shell) or one with a read/write
  *  error (the message only), "" while it runs. */
 export function exitNote(row) {
   if (!row) return "";
-  if (row.failed) return row.error || "The terminal could not start.";
-  if (row.error) return row.error;
-  if (row.exited) return isAgentTab(row.options?.taskId) ? "The agent exited. Its transcript stays on the session." : "The shell exited.";
+  if (row.failed) return backendText(row.error) || T("The terminal could not start.", "เริ่มเทอร์มินัลไม่สำเร็จ");
+  if (row.error) return backendText(row.error);
+  if (row.exited) return isAgentTab(row.options?.taskId) ? T("The agent exited. Its transcript stays on the session.", "เอเจนต์จบแล้ว บันทึกการทำงานยังอยู่ที่เซสชัน") : T("The shell exited.", "เชลล์จบแล้ว");
   return "";
 }
 
 /** Tab signal → short note shown after the tab name in the panel ("Jackal · needs input"). */
 export function signalNote(signal) {
-  return signal === "attention" ? "needs input" : signal === "working" ? "working" : signal === "unread" ? "new output" : "";
+  return signal === "attention" ? T("needs input", "รอคุณตอบ") : signal === "working" ? T("working", "กำลังทำงาน") : signal === "unread" ? T("new output", "มีข้อความใหม่") : "";
 }
 
 /**
@@ -98,23 +100,23 @@ export function terminalPage(s, overview = { count: 0 }) {
   const w = (s.data?.workspaces || []).find((x) => x.id === s.workspaceId);
   const ok = Boolean(w?.path && !w.sample && !w.folderless);
   const line = ok
-    ? "Open a shell in " + esc(w.name) + ", or start an agent from Sessions."
+    ? T("Open a shell in " + esc(w.name) + ", or start an agent from Sessions.", "เปิดเชลล์ใน " + esc(w.name) + " หรือเริ่มเอเจนต์จากหน้าเซสชัน")
     : w?.folderless
-      ? "Attach a folder to this project to open a terminal."
+      ? T("Attach a folder to this project to open a terminal.", "แนบโฟลเดอร์กับโปรเจกต์นี้ก่อนเพื่อเปิดเทอร์มินัล")
       : w?.sample
-        ? "The sample workspace has no folder, so it has no terminal."
-        : "Open a project with a folder to use its terminal.";
+        ? T("The sample workspace has no folder, so it has no terminal.", "โปรเจกต์ตัวอย่างไม่มีโฟลเดอร์ จึงไม่มีเทอร์มินัล")
+        : T("Open a project with a folder to use its terminal.", "เปิดโปรเจกต์ที่มีโฟลเดอร์เพื่อใช้เทอร์มินัล");
   const primary = ok
-    ? '<button type="button" class="button primary" data-act="workspace-terminal" data-id="' + esc(w.id) + '">' + icon("terminal", 14) + "Open terminal</button>"
+    ? '<button type="button" class="button primary" data-act="workspace-terminal" data-id="' + esc(w.id) + '">' + icon("terminal", 14) + T("Open terminal", "เปิดเทอร์มินัล") + "</button>"
     : w?.folderless
-      ? '<button type="button" class="button primary" data-act="attach-project" data-id="' + esc(w.id) + '">' + icon("folder", 14) + "Attach folder</button>"
+      ? '<button type="button" class="button primary" data-act="attach-project" data-id="' + esc(w.id) + '">' + icon("folder", 14) + T("Attach folder", "แนบโฟลเดอร์") + "</button>"
       : "";
   return (
     '<section class="tv-page"><div class="tv-empty" role="status">' +
     '<span class="tv-glyphbox" aria-hidden="true">' + icon("terminal", 20) + "</span>" +
-    "<h2>No terminal open</h2><p>" + line + "</p>" +
+    "<h2>" + T("No terminal open", "ยังไม่ได้เปิดเทอร์มินัล") + "</h2><p>" + line + "</p>" +
     '<div class="tv-empty-acts">' + primary +
-    '<button type="button" class="button" data-act="nav" data-view="sessions">' + icon("people", 14) + "Sessions</button>" +
+    '<button type="button" class="button" data-act="nav" data-view="sessions">' + icon("people", 14) + T("Sessions", "เซสชัน") + "</button>" +
     "</div></div></section>"
   );
 }

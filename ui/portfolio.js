@@ -1,10 +1,12 @@
-import { ago, avatar, btn, esc, icon, modes, projectStages, sessionMark, sessionSignal, stageDistribution, stageLegend, stageTone } from "./visuals.js";
+import { ago, avatar, btn, esc, icon, modes, projectStages, sessionMark, sessionSignal, stageDistribution, stageLegend, stageTone, stageWord } from "./visuals.js";
+import { T } from "./chat-th.js";
 import { exampleMenu } from "./examples.js";
 import { needsView } from "./needs.js";
 import { openRequests, requestWords } from "./requests.js";
 import { contextItems } from "./context-care.js";
 
-const amount = (n, singular, plural = singular + "s") => n + " " + (n === 1 ? singular : plural);
+const UNITS_TH = { project: "โปรเจกต์", task: "งาน", session: "เซสชัน" };
+const amount = (n, unit) => n + " " + T(n === 1 ? unit : unit + "s", UNITS_TH[unit]);
 const orderedNames = new Intl.Collator(undefined, {numeric:true, sensitivity:"base"});
 export const realProjects = data => data.workspaces.filter(project => !project.sample)
   .sort((a,b) => orderedNames.compare(a.name,b.name) || a.id.localeCompare(b.id));
@@ -92,25 +94,25 @@ export function attentionRow(item) {
     return '<article class="portfolio-request" data-request-kind="prompt" data-project="' + esc(project.id) + '">' +
       '<div class="portfolio-request-top"><span class="portfolio-request-kind approval">' + icon("ask",14) + esc(requestWords.needs(session.name)) +
       '</span><time>' + esc(ago(row.createdAt)) + '</time></div><h3>' + esc(row.label) + '</h3><div class="portfolio-origin">' +
-      [project.name, task?.title || "No recorded task", session.name].map(name => '<span>' + esc(name) + '</span>').join('<i aria-hidden="true">/</i>') +
+      [project.name, task?.title || T("No recorded task", "ไม่ได้ผูกกับงาน"), session.name].map(name => '<span>' + esc(name) + '</span>').join('<i aria-hidden="true">/</i>') +
       '</div><div class="portfolio-request-actions">' +
-      (task ? btn("Answer","task",{id:task.id,cls:"button compact",tail:"right",attrs:row.questionId ? 'data-at="'+esc(row.questionId)+'"' : ""})
-        : btn("Answer","needs-you",{cls:"button compact",tail:"right"})) +
-      btn("Open session","session",{id:session.id,cls:"text-button"}) + '</div></article>';
+      (task ? btn(T("Answer", "ตอบ"),"task",{id:task.id,cls:"button compact",tail:"right",attrs:row.questionId ? 'data-at="'+esc(row.questionId)+'"' : ""})
+        : btn(T("Answer", "ตอบ"),"needs-you",{cls:"button compact",tail:"right"})) +
+      btn(T("Open session", "เปิดเซสชัน"),"session",{id:session.id,cls:"text-button"}) + '</div></article>';
   }
   const approval = kind === "approval", terminal = kind === "terminal", external = !approval && !terminal && row.target !== "you", sending = row.status === "sending";
-  const label = approval ? (sending ? "Awaiting confirmation" : "Approval requested") : terminal ? "Terminal needs input" : external ? "Waiting on " + (row.target || "response") : "Question for you";
+  const label = approval ? (sending ? T("Awaiting confirmation", "รอการยืนยัน") : T("Approval requested", "ขออนุญาต")) : terminal ? T("Terminal needs input", "เทอร์มินัลรอคุณตอบ") : external ? T("Waiting on ", "รอ ") + (row.target || T("response", "คำตอบ")) : T("Question for you", "คำถามถึงคุณ");
   const action = approval ? "request" : terminal ? "open-session-terminal" : "input";
-  const verb = approval ? (sending ? "View request" : "Review request") : terminal ? "Review in terminal" : external ? "Record response" : "Answer";
+  const verb = approval ? (sending ? T("View request", "เปิดดูคำขอ") : T("Review request", "ดูคำขอ")) : terminal ? T("Review in terminal", "ดูในเทอร์มินัล") : external ? T("Record response", "บันทึกคำตอบ") : T("Answer", "ตอบ");
   const glyph = approval ? "prompt" : terminal ? "terminal" : "chat";
   return '<article class="portfolio-request" data-request-kind="' + kind + '" data-project="' + esc(project.id) + '">' +
     '<div class="portfolio-request-top"><span class="portfolio-request-kind ' + (approval ? "approval" : terminal ? "terminal" : "") + '">' +
     icon(glyph,14) + esc(label) + '</span><time>' + esc(ago(row.createdAt)) + '</time></div>' +
     '<h3>' + esc(row.label) + '</h3><div class="portfolio-origin">' +
-    [project.name, task?.title || "No recorded task", session.name].map(name => '<span>' + esc(name) + '</span>').join('<i aria-hidden="true">/</i>') +
+    [project.name, task?.title || T("No recorded task", "ไม่ได้ผูกกับงาน"), session.name].map(name => '<span>' + esc(name) + '</span>').join('<i aria-hidden="true">/</i>') +
     '</div><div class="portfolio-request-actions">' + btn(verb, action, {id:row.id,cls:"button compact",tail:"right"}) +
-    (terminal ? btn("Open session","session",{id:session.id,cls:"text-button"}) : "") +
-    (task ? btn("Open card","task",{id:task.id,cls:"text-button",attrs:row.questionId ? 'data-at="'+esc(row.questionId)+'"' : ""}) : "") +
+    (terminal ? btn(T("Open session", "เปิดเซสชัน"),"session",{id:session.id,cls:"text-button"}) : "") +
+    (task ? btn(T("Open card", "เปิดการ์ด"),"task",{id:task.id,cls:"text-button",attrs:row.questionId ? 'data-at="'+esc(row.questionId)+'"' : ""}) : "") +
     '</div></article>';
 }
 
@@ -121,7 +123,7 @@ function queueSection(title, items, none, limit = Infinity) {
   return '<section class="portfolio-section portfolio-queue" aria-label="' + esc(title) + '">' +
     sectionTitle(title,items.length) + (items.length ? items.slice(0,limit).map(attentionRow).join("") :
       '<p class="portfolio-clear">' + icon("check",15) + esc(none) + '</p>') +
-    (items.length > limit ? btn("View all " + items.length, "nav",{cls:"text-button portfolio-more",tail:"right",attrs:'data-view="inbox"'}) : "") + '</section>';
+    (items.length > limit ? btn(T("View all " + items.length, "ดูทั้งหมด " + items.length), "nav",{cls:"text-button portfolio-more",tail:"right",attrs:'data-view="inbox"'}) : "") + '</section>';
 }
 // R8: the Needs you view (list grouped per place + detail with inline actions) lives in needs.js.
 export function attentionView(s) {
@@ -157,17 +159,17 @@ function workSpotlight(groups, liveTerminals) {
   let label, title, detail, action;
   if (recent) {
     const {project, task, stage, terminal} = recent;
-    label = terminal ? "Open terminal" : stage?.done ? "Last completed" : "Continue working";
+    label = terminal ? T("Open terminal", "เปิดเทอร์มินัล") : stage?.done ? T("Last completed", "เสร็จล่าสุด") : T("Continue working", "ทำงานต่อ");
     title = task.title;
-    detail = [project.name, stage?.label, ago(task.updatedAt)].filter(Boolean).map(esc).join(' <span aria-hidden="true">/</span> ');
-    action = btn(terminal ? "Resume terminal" : "Open task", terminal ? "task-terminal" : "task", {id:task.id,cls:"button spotlight-action",tail:"arrow"});
+    detail = [project.name, stage && stageWord(stage.stage, stage.label), ago(task.updatedAt)].filter(Boolean).map(esc).join(' <span aria-hidden="true">/</span> ');
+    action = btn(terminal ? T("Resume terminal", "กลับไปที่เทอร์มินัล") : T("Open task", "เปิดงาน"), terminal ? "task-terminal" : "task", {id:task.id,cls:"button spotlight-action",tail:"arrow"});
   } else {
     const project = groups[0]?.project;
-    label = project ? "Task board" : "Get started";
-    title = project ? project.name : "Start your first project";
-    detail = project ? "Create a task to bring your sessions together." : "Choose a folder or start with an idea.";
-    action = project ? btn("Open board","project-board",{id:project.id,cls:"button spotlight-action",tail:"arrow"}) :
-      btn("Create project","new-project",{cls:"button spotlight-action",tail:"arrow"});
+    label = project ? T("Task board", "บอร์ดงาน") : T("Get started", "เริ่มต้น");
+    title = project ? project.name : T("Start your first project", "เริ่มโปรเจกต์แรกของคุณ");
+    detail = project ? T("Create a task to bring your sessions together.", "สร้างงานเพื่อให้เซสชันของคุณทำงานร่วมกัน") : T("Choose a folder or start with an idea.", "เลือกโฟลเดอร์ หรือเริ่มจากไอเดีย");
+    action = project ? btn(T("Open board", "เปิดบอร์ด"),"project-board",{id:project.id,cls:"button spotlight-action",tail:"arrow"}) :
+      btn(T("Create project", "สร้างโปรเจกต์"),"new-project",{cls:"button spotlight-action",tail:"arrow"});
   }
   return `<section class="work-spotlight" data-tone="${recent?.terminal ? "in_progress" : stageTone(recent?.stage)}" aria-labelledby="spotlight-title">
     <div class="spotlight-art" aria-hidden="true"></div>
@@ -184,34 +186,34 @@ function projectRow(project, workflow, tasks, sessions, liveTerminals, attention
   const sessionTag = peer => {
     const {state,label} = sessionSignal(peer,attention.get(peer.id));
     return '<button type="button" class="portfolio-person" data-act="session" data-id="' + esc(peer.id) +
-    '" title="' + esc(peer.provider + " · " + (modes[peer.mode] || peer.mode || "Session")) + '">' + avatar(peer.provider,"tiny") +
+    '" title="' + esc(peer.provider + " · " + (modes[peer.mode] || peer.mode || T("Session", "เซสชัน"))) + '">' + avatar(peer.provider,"tiny") +
     '<span>' + esc(peer.name) + '</span>' + sessionMark(state) + '<small>' + esc(label) + '</small></button>';
   };
   const stages = stageLegend(workflow,counts);
   const shells = tasks.filter(task => liveTerminals.has(task.id));
   const agentShells = sessions.filter(peer => liveTerminals.has("session:" + peer.id));
-  const dockLinks = (shells.length || agentShells.length) ? '<div class="project-terminals"><span>Open terminals</span>' +
-    agentShells.map(peer=>btn(peer.name,"open-session-terminal",{id:peer.id,cls:"text-button",glyph:"terminal",title:"Open in-app terminal for " + peer.name})).join("") +
-    shells.map(task=>btn(task.title,"task-terminal",{id:task.id,cls:"text-button",glyph:"prompt",title:"Return to the terminal for " + task.title})).join("") + '</div>' : "";
-  const progress = tasks.length ? '<span>' + completed + ' / ' + amount(tasks.length,"task") + ' complete</span>' : '<span>No tasks yet</span>';
+  const dockLinks = (shells.length || agentShells.length) ? '<div class="project-terminals"><span>' + T("Open terminals", "เทอร์มินัลที่เปิดอยู่") + '</span>' +
+    agentShells.map(peer=>btn(peer.name,"open-session-terminal",{id:peer.id,cls:"text-button",glyph:"terminal",title:T("Open in-app terminal for ", "เปิดเทอร์มินัลใน Century ของ ") + peer.name})).join("") +
+    shells.map(task=>btn(task.title,"task-terminal",{id:task.id,cls:"text-button",glyph:"prompt",title:T("Return to the terminal for ", "กลับไปที่เทอร์มินัลของ ") + task.title})).join("") + '</div>' : "";
+  const progress = tasks.length ? '<span>' + T(completed + ' / ' + amount(tasks.length,"task") + ' complete', `เสร็จแล้ว ${completed} จาก ${tasks.length} งาน`) + '</span>' : '<span>' + T("No tasks yet", "ยังไม่มีงาน") + '</span>';
   return '<article class="portfolio-project" data-project="' + esc(project.id) + '"><div class="project-overline">' +
     '<button type="button" class="project-open" data-act="switch-workspace" data-id="' + esc(project.id) + '">' +
     '<span class="project-icon">' + icon(project.folderless ? "stack":"folder",19) + '</span><span class="project-identity"><strong>' +
-    esc(project.name) + '</strong><small title="' + esc(project.path || "No folder attached") + '">' + esc(project.path || "No folder attached") + '</small></span>' + icon("right",15) + '</button>' +
+    esc(project.name) + '</strong><small title="' + esc(project.path || T("No folder attached", "ยังไม่ได้แนบโฟลเดอร์")) + '">' + esc(project.path || T("No folder attached", "ยังไม่ได้แนบโฟลเดอร์")) + '</small></span>' + icon("right",15) + '</button>' +
     '<div class="project-progress">' + progress + '</div>' +
-    (project.sample ? '' : '<button type="button" class="icon-button project-more" data-act="project-menu" data-id="' + esc(project.id) + '" title="Project actions" aria-label="' + esc('Actions for ' + project.name) + '" aria-haspopup="menu">' + icon("dots", 15) + '</button>') + '</div>' + stageDistribution(workflow,counts) + '<div class="portfolio-stages" aria-label="Tasks by stage">' + stages + '</div>' + dockLinks +
+    (project.sample ? '' : '<button type="button" class="icon-button project-more" data-act="project-menu" data-id="' + esc(project.id) + '" title="' + T("Project actions", "คำสั่งของโปรเจกต์") + '" aria-label="' + esc(T("Actions for ", "คำสั่งของ ") + project.name) + '" aria-haspopup="menu">' + icon("dots", 15) + '</button>') + '</div>' + stageDistribution(workflow,counts) + '<div class="portfolio-stages" aria-label="' + T("Tasks by stage", "งานตามสถานะ") + '">' + stages + '</div>' + dockLinks +
     '<div class="portfolio-project-bottom"><div class="project-sessions">' +
-    (people.length ? people.slice(0,3).map(sessionTag).join("") : '<span class="portfolio-no-sessions">No sessions</span>') +
-    (people.length > 3 ? btn("+" + (people.length - 3) + " more","project-sessions",{id:project.id,cls:"text-button",title:"See all sessions in " + project.name}) : "") +
-    '</div>' + btn("Task board","project-board",{id:project.id,cls:"text-button",tail:"right"}) + '</div></article>';
+    (people.length ? people.slice(0,3).map(sessionTag).join("") : '<span class="portfolio-no-sessions">' + T("No sessions", "ไม่มีเซสชัน") + '</span>') +
+    (people.length > 3 ? btn(T("+" + (people.length - 3) + " more", "อีก " + (people.length - 3)),"project-sessions",{id:project.id,cls:"text-button",title:T("See all sessions in ", "ดูทุกเซสชันใน ") + project.name}) : "") +
+    '</div>' + btn(T("Task board", "บอร์ดงาน"),"project-board",{id:project.id,cls:"text-button",tail:"right"}) + '</div></article>';
 }
 function ideasSection(data, projects) {
   const ideas = [...(data.ideas || [])].sort((a,b) => b.createdAt - a.createdAt);
   const rows = ideas.map(idea => '<li><span><strong>' + esc(idea.title) + '</strong><small>' + esc(ago(idea.createdAt)) + '</small></span>' +
-    btn("Assign","assign-idea",{id:idea.id,cls:"button compact",tail:"right"}) + '</li>').join("");
-  return '<section class="portfolio-section portfolio-ideas" aria-label="Unassigned ideas">' + sectionTitle("Unassigned ideas",ideas.length) +
-    (rows ? '<ul>' + rows + '</ul>' : '<p class="portfolio-muted">Capture an idea here, then choose its project when you’re ready.</p>') +
-    (ideas.length && !projects.length ? '<p class="portfolio-muted">Create your first project to give an idea a task card.</p>' : '') + '</section>';
+    btn(T("Assign", "เลือกโปรเจกต์"),"assign-idea",{id:idea.id,cls:"button compact",tail:"right"}) + '</li>').join("");
+  return '<section class="portfolio-section portfolio-ideas" aria-label="' + T("Unassigned ideas", "ไอเดียที่ยังไม่มีโปรเจกต์") + '">' + sectionTitle(T("Unassigned ideas", "ไอเดียที่ยังไม่มีโปรเจกต์"),ideas.length) +
+    (rows ? '<ul>' + rows + '</ul>' : '<p class="portfolio-muted">' + T("Capture an idea here, then choose its project when you’re ready.", "จดไอเดียไว้ที่นี่ แล้วค่อยเลือกโปรเจกต์เมื่อพร้อม") + '</p>') +
+    (ideas.length && !projects.length ? '<p class="portfolio-muted">' + T("Create your first project to give an idea a task card.", "สร้างโปรเจกต์แรกก่อน แล้วไอเดียจะกลายเป็นการ์ดงานได้") + '</p>' : '') + '</section>';
 }
 export function projects(s) {
   const data = s.data, all = realProjects(data), sample = data.workspaces.find(p => p.sample);
@@ -224,39 +226,39 @@ export function projects(s) {
   const needsYou = new Set(owner.map(item => item.project.id));
   const visible = work.filter(({project,sessions}) => filter === "needs-you" ? needsYou.has(project.id) :
     filter === "working" ? sessions.some(peer => peer.status === "working") : true);
-  const filters = all.length > 1 ? '<div class="directory-filters" role="group" aria-label="Filter projects">' +
-    [["all","All"],["needs-you","Needs you"],["working","Working"]].map(([key,label]) =>
+  const filters = all.length > 1 ? '<div class="directory-filters" role="group" aria-label="' + T("Filter projects", "กรองโปรเจกต์") + '">' +
+    [["all",T("All","ทั้งหมด")],["needs-you",T("Needs you","รอคุณอยู่")],["working",T("Working","กำลังทำงาน")]].map(([key,label]) =>
       btn(label,"project-filter",{cls:"directory-filter",attrs:'data-filter="' + key + '" aria-pressed="' + (key === filter) + '"'})).join("") + '</div>' : '';
   const total = work.reduce((n,group) => n+group.tasks.length,0);
   const roster = work.flatMap(group => group.sessions);
   const working = roster.filter(peer=>peer.status==="working").length,
     liveSessions = roster.filter(peer=>["working","ready","connected"].includes(peer.status)).length,
     linked = roster.filter(peer=>peer.mode==="linked").length;
-  const sampleLink = !all.length && sample ? '<aside class="portfolio-sample"><div><strong>Sample project</strong><small>Explore ' +
-    esc(sample.name) + ' with recorded sessions.</small></div>' + btn("Open sample","switch-workspace",{id:sample.id,cls:"text-button",tail:"right"}) + '</aside>' : '';
+  const sampleLink = !all.length && sample ? '<aside class="portfolio-sample"><div><strong>' + T("Sample project", "โปรเจกต์ตัวอย่าง") + '</strong><small>' +
+    T(`Explore ${esc(sample.name)} with recorded sessions.`, `ลองดู ${esc(sample.name)} ที่มีเซสชันบันทึกไว้`) + '</small></div>' + btn(T("Open sample", "เปิดตัวอย่าง"),"switch-workspace",{id:sample.id,cls:"text-button",tail:"right"}) + '</aside>' : '';
   const projBars = work.slice(0, 4).map(g => g.tasks.length);
   const maxProj = Math.max(1, ...projBars);
   const kpiProjBars = (projBars.length ? projBars : [0, 0, 0, 0]).map(n => '<i style="height:' + Math.max(20, Math.round((n / maxProj) * 100)) + '%"></i>').join("");
   const termDots = Math.min(5, liveTerminals.size);
   const kpiTermDots = Array.from({length: 5}, (_, i) => '<i' + (i < termDots ? ' class="on"' : '') + '></i>').join("");
   const activePct = roster.length ? Math.round((liveSessions / roster.length) * 100) : 0;
-  const kpiStrip = '<section class="fernhill-strip" aria-label="Portfolio summary">' +
-    '<div class="fernhill-kpi"><span class="kpi-label">Active projects</span><div class="kpi-row"><div class="kpi-val"><strong>' + all.length + '</strong><span class="kpi-pill neutral">' + amount(total, "task") + '</span></div><span class="kpi-bars" aria-hidden="true">' + kpiProjBars + '</span></div></div>' +
-    '<div class="fernhill-kpi"><span class="kpi-label">Sessions</span><div class="kpi-row"><div class="kpi-val"><strong>' + roster.length + '</strong><span class="kpi-pill mint">' + liveSessions + ' active</span></div><span class="kpi-ratio" aria-hidden="true"><i style="width:' + activePct + '%"></i></span></div></div>' +
-    '<div class="fernhill-kpi"><span class="kpi-label">Open terminals</span><div class="kpi-row"><div class="kpi-val"><strong>' + liveTerminals.size + '</strong><small class="kpi-sub">' + linked + ' linked</small></div><span class="kpi-dots" aria-hidden="true">' + kpiTermDots + '</span></div></div>' +
-    '<div class="fernhill-kpi"><span class="kpi-label">Requests waiting</span><div class="kpi-row"><div class="kpi-val"><strong>' + (owner.length + external.length) + '</strong><small class="kpi-sub">' + owner.length + ' for you</small></div><span class="kpi-chips" aria-hidden="true">' + roster.slice(0,3).map((p,i)=>'<b data-chip="'+i+'">'+esc((p.name||p.provider||"?").charAt(0).toUpperCase())+'</b>').join("") + '</span></div></div>' +
+  const kpiStrip = '<section class="fernhill-strip" aria-label="' + T("Portfolio summary", "สรุปทุกโปรเจกต์") + '">' +
+    '<div class="fernhill-kpi"><span class="kpi-label">' + T("Active projects", "โปรเจกต์ที่ใช้งาน") + '</span><div class="kpi-row"><div class="kpi-val"><strong>' + all.length + '</strong><span class="kpi-pill neutral">' + amount(total, "task") + '</span></div><span class="kpi-bars" aria-hidden="true">' + kpiProjBars + '</span></div></div>' +
+    '<div class="fernhill-kpi"><span class="kpi-label">' + T("Sessions", "เซสชัน") + '</span><div class="kpi-row"><div class="kpi-val"><strong>' + roster.length + '</strong><span class="kpi-pill mint">' + T(liveSessions + " active", "ใช้งาน " + liveSessions) + '</span></div><span class="kpi-ratio" aria-hidden="true"><i style="width:' + activePct + '%"></i></span></div></div>' +
+    '<div class="fernhill-kpi"><span class="kpi-label">' + T("Open terminals", "เทอร์มินัลที่เปิดอยู่") + '</span><div class="kpi-row"><div class="kpi-val"><strong>' + liveTerminals.size + '</strong><small class="kpi-sub">' + T(linked + " linked", "เชื่อมไว้ " + linked) + '</small></div><span class="kpi-dots" aria-hidden="true">' + kpiTermDots + '</span></div></div>' +
+    '<div class="fernhill-kpi"><span class="kpi-label">' + T("Requests waiting", "คำขอที่รอ") + '</span><div class="kpi-row"><div class="kpi-val"><strong>' + (owner.length + external.length) + '</strong><small class="kpi-sub">' + T(owner.length + " for you", "ถึงคุณ " + owner.length) + '</small></div><span class="kpi-chips" aria-hidden="true">' + roster.slice(0,3).map((p,i)=>'<b data-chip="'+i+'">'+esc((p.name||p.provider||"?").charAt(0).toUpperCase())+'</b>').join("") + '</span></div></div>' +
   '</section>';
-  return '<div class="portfolio projects-home"><div class="page-head"><div><h1>Projects</h1><div class="page-detail">' +
-    [amount(all.length,"project"),amount(total,"task"),amount(roster.length,"session"),...(roster.length ? [working+" working",linked+" linked"] : [])].join(" · ") +
-    '</div></div><div class="actions">' + btn("Capture idea","capture-idea",{glyph:"card"}) +
-    btn("New project","new-project",{glyph:"plus",cls:"button primary"}) + '</div></div>' + kpiStrip + '<div class="portfolio-grid">' +
+  return '<div class="portfolio projects-home"><div class="page-head"><div><h1>' + T("Projects", "โปรเจกต์") + '</h1><div class="page-detail">' +
+    [amount(all.length,"project"),amount(total,"task"),amount(roster.length,"session"),...(roster.length ? [T(working+" working","กำลังทำงาน "+working),T(linked+" linked","เชื่อมไว้ "+linked)] : [])].join(" · ") +
+    '</div></div><div class="actions">' + btn(T("Capture idea", "จดไอเดีย"),"capture-idea",{glyph:"card"}) +
+    btn(T("New project", "โปรเจกต์ใหม่"),"new-project",{glyph:"plus",cls:"button primary"}) + '</div></div>' + kpiStrip + '<div class="portfolio-grid">' +
     workSpotlight(work,liveTerminals) + '<div class="portfolio-main">' +
-    (all.length ? '<section class="portfolio-section project-directory" aria-label="Your projects"><div class="directory-toolbar">' +
-      sectionTitle("Your projects",visible.length) + filters + '</div><div class="portfolio-project-list">' +
+    (all.length ? '<section class="portfolio-section project-directory" aria-label="' + T("Your projects", "โปรเจกต์ของคุณ") + '"><div class="directory-toolbar">' +
+      sectionTitle(T("Your projects", "โปรเจกต์ของคุณ"),visible.length) + filters + '</div><div class="portfolio-project-list">' +
       (visible.length ? visible.map(g => projectRow(g.project,g.workflow,g.tasks,g.sessions,liveTerminals,attention)).join("") :
-        '<p class="portfolio-clear">' + icon("check",15) + (filter === "working" ? "No sessions are reporting work." : "No projects need your response.") + '</p>') + '</div></section>' : '') +
+        '<p class="portfolio-clear">' + icon("check",15) + (filter === "working" ? T("No sessions are reporting work.", "ตอนนี้ไม่มีเซสชันที่กำลังทำงาน") : T("No projects need your response.", "ไม่มีโปรเจกต์ที่รอคุณ")) + '</p>') + '</div></section>' : '') +
     ideasSection(data,all) + sampleLink + '</div><div class="portfolio-side">' +
-    queueSection("Needs you",owner,"No approvals or questions need your response.",3) +
-    queueSection("Waiting on others",external,"No outstanding external requests.",2) +
-    '<section class="home-examples"><h2>Examples</h2>'+exampleMenu()+'</section></div></div></div>';
+    queueSection(T("Needs you", "รอคุณอยู่"),owner,T("No approvals or questions need your response.", "ไม่มีคำขอหรือคำถามที่รอคุณ"),3) +
+    queueSection(T("Waiting on others", "รอคนอื่น"),external,T("No outstanding external requests.", "ไม่มีคำถามที่รอคนอื่นตอบ"),2) +
+    '<section class="home-examples"><h2>' + T("Examples", "ตัวอย่าง") + '</h2>'+exampleMenu()+'</section></div></div></div>';
 }

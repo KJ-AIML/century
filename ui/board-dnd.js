@@ -7,12 +7,15 @@
 // directly above that card, null = end of the column. Boards without ranks (a Space on an older
 // relay) keep the old behaviour: newest first, moves between columns only.
 
+import { T } from "./chat-th.js";
+
 /** One label set for both boards. Local and Space both store open / in_progress / review / done
  *  (the prototype's "todo" is the same column as "open"); custom Local stages keep their label. */
 export const STAGE_LABELS = { open: "Open", todo: "Open", in_progress: "In progress", review: "In review", done: "Done" };
+const STAGE_LABELS_TH = { open: "รอทำ", todo: "รอทำ", in_progress: "กำลังทำ", review: "รอตรวจ", done: "เสร็จแล้ว" };
 
 export function stageLabel(stage, fallback = "") {
-  return Object.hasOwn(STAGE_LABELS, stage) ? STAGE_LABELS[stage] : fallback || String(stage ?? "");
+  return Object.hasOwn(STAGE_LABELS, stage) ? T(STAGE_LABELS[stage], STAGE_LABELS_TH[stage]) : fallback || String(stage ?? "");
 }
 
 /** Pointer travel (px) before a press becomes a drag; below it the press stays a click. */

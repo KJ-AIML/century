@@ -1,6 +1,7 @@
 import { artifactsPanel, bindDividers, cardTools, fileElsewhere, missingFileText, shareRequestBody, sharedInSpace, chapters, clampPane, composerMeter, demoOptions, demoParticipants, modelPicker, stepsCapsule, stepsPanel, workbenchDocument } from "./workbench.js";
 import { buildInsightsReport, handleInsightAction, insightPreferences, insightsPage, quotaStrip, quotasPopover } from "./insights.js";
 import { renderOnboardingDesk } from "./onboard-variants.js";
+import { T } from "./chat-th.js";
 
 export function connectWorkbench(s, api) {
   const { invoke, patch, paint, refresh, navigate, openTask, openSession, saveView, announce, locked, showError }=api;
@@ -246,14 +247,14 @@ export function connectWorkbench(s, api) {
         if(data){
           const total=(data.usage||[]).length;
           const liveCount=(live?.accounts||[]).length;
-          announce((liveCount?liveCount+" live accounts · ":"")+total+" local usage reports (30d).");
+          announce(T((liveCount?liveCount+" live accounts · ":"")+total+" local usage reports (30d).",(liveCount?liveCount+" บัญชี · ":"")+"รายงานการใช้งานในเครื่อง "+total+" รายการ (30 วัน)"));
         }
       });return true;
     }
     if(act==="insight-refresh-live-quotas"){
       await locked("insight-refresh-live-quotas",button,async()=>{
         const live=await loadLiveQuotas(true);
-        if(live) announce((live.accounts||[]).length+" accounts checked.");
+        if(live) announce(T((live.accounts||[]).length+" accounts checked.","ตรวจแล้ว "+(live.accounts||[]).length+" บัญชี"));
       });return true;
     }
     if(act==="insight-refresh-quota-account"){
@@ -269,8 +270,8 @@ export function connectWorkbench(s, api) {
         const dateTag=new Date().toISOString().slice(0,10);
         const fileName=`century-usage-${dateTag}.${ext}`;
         const res=await invoke("insights.exportFile",{content,ext,fileName});
-        if(res?.saved) announce(`Saved ${ext.toUpperCase()} report to ${res.path} (and copied to clipboard).`);
-        else announce(`Copied ${ext.toUpperCase()} report to clipboard.`);
+        if(res?.saved) announce(T(`Saved ${ext.toUpperCase()} report to ${res.path} (and copied to clipboard).`,`บันทึกรายงาน ${ext.toUpperCase()} ไว้ที่ ${res.path} และคัดลอกไว้แล้ว`));
+        else announce(T(`Copied ${ext.toUpperCase()} report to clipboard.`,`คัดลอกรายงาน ${ext.toUpperCase()} แล้ว`));
       });return true;
     }
     if(act==="insight-pick-cred-dir"){
@@ -279,7 +280,7 @@ export function connectWorkbench(s, api) {
         if(res?.path){
           saveCredDir(res.path);
           const live=await loadLiveQuotas(true);
-          announce("Added credentials folder · "+(live?.accounts||[]).length+" accounts found.");
+          announce(T("Added credentials folder · "+(live?.accounts||[]).length+" accounts found.","เพิ่มโฟลเดอร์ OAuth แล้ว · พบ "+(live?.accounts||[]).length+" บัญชี"));
         }
       });return true;
     }
@@ -288,7 +289,7 @@ export function connectWorkbench(s, api) {
       if(!owner)return true;
       await locked("usage-import-"+id,button,async()=>{
         const report=await invoke("insights.importUsage",{workspaceId:owner.workspaceId,sessionId:id});
-        if(!report.cancelled){await refresh();announce(report.added+" new records · "+report.updated+" updated · "+report.unchanged+" already present.");}
+        if(!report.cancelled){await refresh();announce(T(report.added+" new records · "+report.updated+" updated · "+report.unchanged+" already present.",`เพิ่มใหม่ ${report.added} · อัปเดต ${report.updated} · มีอยู่แล้ว ${report.unchanged}`));}
       });return true;
     }
     if(act?.startsWith("insight-")||button.dataset.change?.startsWith("insight-")){
@@ -311,14 +312,14 @@ export function connectWorkbench(s, api) {
       if(p.saving||p.loading||!p.sessionId||p.taskId!==s.taskId||p.workspaceId!==s.workspaceId)return true;
       p.saving=true;repaintPicker();
       try {
-        if(p.example){s.demoChoice=[p.options.models.find(v=>v.id===p.model)?.label || "Provider default",p.effort,p.permission].filter(Boolean).join(" · ");
+        if(p.example){s.demoChoice=[p.options.models.find(v=>v.id===p.model)?.label || T("Provider default", "ค่าเริ่มต้นของผู้ให้บริการ"),p.effort,p.permission].filter(Boolean).join(" · ");
           s.studyProvider=demoParticipants.find(v=>v.id===p.sessionId)?.provider;s.studyEffort=["low","medium","high"].includes(p.effort)?p.effort:"high";}
         else {
           if(p.options?.editable)await invoke("model.configure",{sessionId:p.sessionId,runId:p.options.runId,model:p.model,effort:p.effort,permission:p.permission});
           if(p!==s.picker||p.taskId!==s.taskId)return true;
           address(s.data.sessions.find(v=>v.id===p.sessionId),p.options?.models.find(v=>v.id===p.model)?.label||"");
         }
-        if(s.picker===p){dismiss();render();cue();announce(p.example?"Example updated.":"Next message addressed to the selected session.");}
+        if(s.picker===p){dismiss();render();cue();announce(p.example?T("Example updated.", "อัปเดตตัวอย่างแล้ว"):T("Next message addressed to the selected session.", "ข้อความถัดไปจะส่งถึงเซสชันที่เลือก"));}
       }finally{if(s.picker===p){p.saving=false;repaintPicker();}}
       return true;
     }
