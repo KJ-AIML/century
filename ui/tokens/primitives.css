@@ -2,7 +2,7 @@
    reference these directly; use the semantic roles in semantic.css. Colour values are the
    approved brand "Table" palette (docs/design/brand-table/STYLE.md, PR B "loki/brand-tokens"):
    onyx (Black theme neutrals, no blue cast), graphite (Graphite theme neutrals, light-theme ink), paper (warm light neutrals), coral (accent), saffron (needs you),
-   jade (working / ok), sky (mentions, links, info). `-text` shades are text-safe (>= 4.5:1 on
+   jade (done / ok), violet (working), sky (mentions, links, info). `-text` shades are text-safe (>= 4.5:1 on
    every resting surface of their theme); see docs/design-system/prs/loki-brand-tokens.md.
    Names: --c-<family>-<HSL lightness>[-a<alpha %>]. */
 :root {
@@ -91,7 +91,7 @@
   --c-saffron-57-a16: rgba(247, 181, 44, 0.16);
   --c-saffron-57-a35: rgba(247, 181, 44, 0.35);
 
-  /* Jade: working, synced, result, ok */
+  /* Jade: done, synced, result, ok */
   --c-jade-42: #22b48d;
   --c-jade-text: #0b7055;
   --c-jade-89: #d5f1e8;
@@ -100,6 +100,15 @@
   --c-jade-11: #10261f;
   --c-jade-34: #1c9474;
   --c-jade-42-a34: rgba(34, 180, 141, 0.34);
+
+  /* Violet: an agent working, a card in progress */
+  --c-violet-73: #a493e0;
+  --c-violet-text: #6246b8;
+  --c-violet-94: #ebe5fa;
+  --c-violet-83: #c9bcec;
+  --c-violet-19: #28233f;
+  --c-violet-14: #1c1830;
+  --c-violet-73-a34: rgba(164, 147, 224, 0.34);
 
   /* Sky: mentions, links, info */
   --c-sky-59: #3e8ef0;

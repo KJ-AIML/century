@@ -58,9 +58,9 @@
 #sheet .live-desk.conv .conv-title > .glyph { flex: none; color: var(--fg-muted); }
 #sheet .live-desk.conv .conv-title > .sb-stage { width: 12px; height: 12px; }
 #sheet .live-desk.conv .sb-stage[data-tone="open"] { color: var(--fg-muted); }
-#sheet .live-desk.conv .sb-stage[data-tone="in_progress"],
+#sheet .live-desk.conv .sb-stage[data-tone="in_progress"] { color: var(--work-solid); }
 #sheet .live-desk.conv .sb-stage[data-tone="done"] { color: var(--ok-fg); }
-#sheet .live-desk.conv .sb-stage[data-tone="review"] { color: var(--info); }
+#sheet .live-desk.conv .sb-stage[data-tone="review"] { color: var(--stage-review); }
 #sheet .live-desk.conv .conv-title:focus { outline: none; }
 #sheet .live-desk.conv .conv-title:focus-visible { border-radius: 4px; box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--focus-ring); }
 #sheet .live-desk.conv .conv-stage {
@@ -73,8 +73,8 @@
   font: 500 11.5px/18px var(--display);
   white-space: nowrap;
 }
-#sheet .live-desk.conv .conv-stage[data-tone="in_progress"] { background: var(--info-bg); color: var(--info-fg); }
-#sheet .live-desk.conv .conv-stage[data-tone="review"] { background: var(--info-bg); color: var(--info-fg); }
+#sheet .live-desk.conv .conv-stage[data-tone="in_progress"] { background: var(--work-bg); color: var(--work-fg); }
+#sheet .live-desk.conv .conv-stage[data-tone="review"] { background: var(--stage-review-bg); color: var(--stage-review); }
 #sheet .live-desk.conv .conv-stage[data-tone="done"] { background: var(--ok-bg); color: var(--ok-fg); }
 #sheet .live-desk.conv .conv-topic {
   flex: 1 1 0; /* the topic takes what is left; the title only ellipsizes when nothing is */
@@ -1056,7 +1056,7 @@ html:not([data-platform="macos"]) #sheet .live-desk.conv .conv-kbd .k-mac { disp
   font: 500 11.5px/1.2 var(--display);
   white-space: nowrap;
 }
-#sheet .live-desk.conv .bg-pill[data-state="working"] { background: var(--ok-bg); color: var(--ok-fg); }
+#sheet .live-desk.conv .bg-pill[data-state="working"] { background: var(--work-bg); color: var(--work-fg); }
 #sheet .live-desk.conv .bg-pill[data-state="needsYou"] { background: var(--warn-bg); color: var(--warn-fg); }
 #sheet .live-desk.conv .bg-pill[data-state="offline"] { background: none; color: var(--fg-muted); box-shadow: inset 0 0 0 1px var(--border-subtle); }
 #sheet .live-desk.conv .bg-all { justify-self: start; display: inline-flex; align-items: center; gap: 4px; margin: 6px 0 0; padding: 4px 8px; color: var(--info-fg); font-size: 12.5px; }
@@ -1089,11 +1089,11 @@ html:not([data-platform="macos"]) #sheet .live-desk.conv .conv-kbd .k-mac { disp
 #sheet .live-desk.conv .term-chip:disabled { opacity: .5; }
 #sheet .live-desk.conv .term-chip .glyph { width: 13px; height: 13px; }
 #sheet .live-desk.conv .term-chip-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--fg-muted); }
-#sheet .live-desk.conv .term-chip[data-note="working"] .term-chip-dot { background: var(--ok-fg); }
+#sheet .live-desk.conv .term-chip[data-note="working"] .term-chip-dot { background: var(--work-solid); }
 #sheet .live-desk.conv .term-chip[data-note="needs input"] .term-chip-dot { background: var(--warn-fg); }
 #sheet .live-desk.conv .term-chip-note { color: var(--fg-muted); font-size: 12px; }
 #sheet .live-desk.conv .term-chip-note::before { content: "· "; }
-#sheet .live-desk.conv .term-chip[data-note="working"] .term-chip-note { color: var(--ok-fg); }
+#sheet .live-desk.conv .term-chip[data-note="working"] .term-chip-note { color: var(--work-fg); }
 #sheet .live-desk.conv .term-chip[data-note="needs input"] .term-chip-note { color: var(--warn-fg); }
 #sheet .live-desk.conv .term-tab-end { margin-left: auto; }
 #sheet .live-desk.conv .term-tab-slot { display: grid; flex: 1 1 auto; place-items: center; min-height: 0; padding: 24px; background: var(--term-bg); color: var(--term-muted); }

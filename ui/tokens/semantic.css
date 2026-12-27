@@ -5,7 +5,7 @@
      Light     html[data-theme="light"]        warm paper
    ui/appearance.js sets data-theme (plus data-accent-color, data-contrast-mode, data-ui-density)
    before the first paint. Coral is the default accent, saffron = needs you / warning,
-   jade = working / ok, sky = mentions / links / info.
+   violet = working / in progress, jade = done / ok (the two never share a colour), sky = mentions / links / info.
    Contrast: text roles >= 4.5:1 and --border-input / --focus-ring >= 3:1 on every resting surface
    of their theme (table in docs/design-system/prs/loki-rework-r2-themes.md).
    Old names (--bg, --line, --muted, ...) point here via legacy-aliases.css. */
@@ -61,6 +61,11 @@
   --ok-fg: var(--c-jade-42);
   --ok-bg: var(--c-jade-11);
   --ok-border: var(--c-jade-42-a34);
+  /* Working: dots, rings, bars, small text and chips only, never a large surface. */
+  --work-fg: var(--c-violet-73);
+  --work-solid: var(--c-violet-73);
+  --work-bg: var(--c-violet-14);
+  --work-border: var(--c-violet-73-a34);
   --warn-fg: var(--c-saffron-57);
   --warn-bg: var(--c-saffron-12);
   --warn-tint: var(--c-saffron-57-a09);
@@ -79,7 +84,7 @@
   --stage-done: var(--c-jade-42);
   --stage-review-bg: var(--c-saffron-57-a16);
   --meter-open: var(--border-strong);
-  --meter-working: var(--accent);
+  --meter-working: var(--work-solid);
   --meter-review: var(--c-saffron-57);
   --meter-done: var(--c-jade-42);
 
@@ -169,6 +174,7 @@
   --on-accent: var(--c-graphite-7);
   --selection-bg: var(--c-coral-selection-dark);
   --ok-bg: var(--c-jade-15);
+  --work-bg: var(--c-violet-19);
   --warn-bg: var(--c-saffron-17);
   --danger-bg: var(--c-red-18);
   --info-bg: var(--c-sky-18);
@@ -230,6 +236,10 @@
   --ok-fg: var(--c-jade-text);
   --ok-bg: var(--c-jade-89);
   --ok-border: var(--c-jade-74);
+  --work-fg: var(--c-violet-text);
+  --work-solid: var(--c-violet-text);
+  --work-bg: var(--c-violet-94);
+  --work-border: var(--c-violet-83);
   --warn-fg: var(--c-saffron-text);
   --warn-bg: var(--c-saffron-90);
   --warn-tint: var(--c-saffron-96);
