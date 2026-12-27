@@ -10,7 +10,7 @@
 // project files come from the local picker (`file.browse`), which returns a short-lived selection
 // ID bound to this card, the verified root, the relative path and the file's identity. Browsing
 // never attaches, shares or posts anything. Selection and posting live in panel-comments.js.
-import { L, chatTh } from "./chat-th.js";
+import { L, chatTh, personName } from "./chat-th.js";
 import { editorTools, editorBody, editorFoot, installEditor } from "./file-editor.js";
 import { installMedia, mediaKind } from "./file-media.js";
 import { markdown } from "./reader.js";
@@ -119,7 +119,7 @@ async function load(taskId, path) {
       const r = media ? {} : await api.invoke("attachment.get", { taskId, id, dataUrl: true, sourceText: true });
       data = { state: "ok", kind: media || (att.kind === "image" ? "image" : /\.(md|mdx|markdown)$/i.test(String(att.name || "")) ? "markdown" : "text"), dataUrl: r.dataUrl,
         text: r.text, contentHash:r.contentHash, size: att.size, width: r.w || att.w, height: r.h || att.h, path: att.name, messageId, attachmentId: id,
-        from: [post.author, stamp(post.createdAt)].filter(Boolean).join(" · ") };
+        from: [personName(post.author), stamp(post.createdAt)].filter(Boolean).join(" · ") };
     } else data = normalize(await api.invoke("file.view", selectionId ? { taskId, selectionId } : { taskId, path }));
   }
   catch (err) {

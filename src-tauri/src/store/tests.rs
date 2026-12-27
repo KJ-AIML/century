@@ -11,6 +11,7 @@ mod session_admin;
 mod insights;
 mod usage_import;
 mod space_members;
+mod named_posts;
 mod read_marks;
 mod space_channels;
 mod space_move;

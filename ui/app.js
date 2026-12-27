@@ -1,6 +1,6 @@
 import { installLocalPages } from "./local-pages.js";
 import { installPanelComments } from "./panel-comments.js";
-import { icon, esc, avatar, approvalOrigin, projectStages, roomDeviceLabel, setDevicePresence, setAgentWork, shortcutKey } from "./visuals.js";
+import { icon, esc, avatar, approvalOrigin, projectStages, roomDeviceLabel, setDevicePresence, setAgentWork, shortcutKey, stageWord } from "./visuals.js";
 import { renderOnboardingDesk } from "./onboard-variants.js";
 import { settingsPage, readSettings, saveSettings, resetSettings, applySettingsToDom, renderRailProfile, ACCENT_COLORS, THEME_MODES, SETTINGS_PAGES, SURFACES } from "./settings.js";
 import { updateController, updateNotice } from "./updates.js";
@@ -39,7 +39,7 @@ import {
 } from "./views.js";
 import { dialogContent, askDeviceNote } from "./dialogs.js";
 import { fillOriginal, isReader, readingSize, readingSizeOptions } from "./reader.js";
-import { needsChip, searchLabel } from "./shell.js";
+import { needsChip, searchLabel, staticWords } from "./shell.js";
 import { installBoard } from "./board.js";
 import { installNeeds } from "./needs.js";
 import { installMembers, insertMention } from "./members.js";
@@ -58,7 +58,8 @@ import { introActive, introAction, introKey, uniqueAgentName, namesAfterToolPick
 import { installSetupEdit, folderChoice, layoutOf, reposOf, scanBlocks, scanPlan, othersSetUp, templateChannels, templateDraft, reconcileTemplate } from "./setup-edit.js";
 import { installSpaceWork, isRulesFile, syncState } from "./space-work.js";
 import { installSpaceCards } from "./space-cards.js";
-import { setChatLang } from "./chat-th.js";
+import { personName, setChatLang } from "./chat-th.js";
+import { backendText } from "./backend-th.js";
 import { syncThaiWrap } from "./thai-wrap.js";
 import { installNotify } from "./notify.js";
 import { createSyncWatch, createGate, watchList, LOCAL_CHECK_MS, LEGACY_DETAIL_MS, LEGACY_SPACES_MS, SAFETY_MS } from "./sync-watch.js";
@@ -80,6 +81,7 @@ import { installRequests } from "./requests.js";
 import { installReadyCheck } from "./ready-check.js";
 import { installAway } from "./away.js";
 import { installPhone } from "./phone-notify.js";
+import { installSuggestedCards } from "./suggested-cards.js";
 import { agentCards, installTurns } from "./turns.js";
 import { installOptionChips } from "./option-chips.js";
 import { installLocatedFiles } from "./located-files.js";
@@ -280,10 +282,9 @@ function canInvoke() {
 }
 const invoke = (op, payload = {}) =>
   window.__TAURI__.core.invoke("dispatch", { op, payload });
-const detailError = (err) =>
-  typeof err === "string"
-    ? err
-    : err?.message || "The operation could not be completed.";
+const rawError = (err) => (typeof err === "string" ? err : err?.message || "");
+// A message from the backend is English: say the known ones in the app language.
+const detailError = (err) => backendText(rawError(err)) || tr("The operation could not be completed.", "ทำรายการนี้ไม่สำเร็จ");
 // English / Thai copy for toasts, following Settings > Language.
 const tr = (en, th) => (state.settings?.language === "th" ? th : en);
 const updates = updateController({
@@ -571,11 +572,12 @@ function paint() {
   $("app-version").textContent = state.data.appVersion || "";
   // The title-bar search button is static markup: follow the language (blind test 2 #15).
   const searchBtn = document.querySelector(".search-trigger");
+  staticWords(state.settings?.language === "th");
   if (searchBtn) {
     const words = searchLabel(state);
     if (searchBtn.getAttribute("aria-label") !== words) {
       searchBtn.setAttribute("aria-label", words);
-      searchBtn.title = state.settings?.language === "th" ? "หาโปรเจกต์ งาน session หรือคำขอ" : "Find a project, task, session or request";
+      searchBtn.title = state.settings?.language === "th" ? "หาโปรเจกต์ งาน เซสชัน หรือคำขอ" : "Find a project, task, session or request";
       const text = searchBtn.querySelector("span:not([data-icon])");
       if (text) text.textContent = words;
     }
@@ -682,7 +684,7 @@ async function readThread(id, limit) {
   let merged = mergeThread(cached, await invoke("task.thread", {taskId: id, limit, known: cached?.hashes || {}}));
   // A reply naming a row this window does not hold (a read raced another): read it in full.
   if (!merged) merged = mergeThread(null, await invoke("task.thread", {taskId: id, limit, known: {}}));
-  if (!merged) throw new Error("The conversation could not be read.");
+  if (!merged) throw new Error(tr("The conversation could not be read.", "อ่านบทสนทนาไม่ได้"));
   // A later read already applied (or is on its way): this older answer must not overwrite it.
   if (ticket !== threadTicket) return null;
   threadCache = {taskId: id, rows: merged.rows, hashes: merged.hashes};
@@ -730,12 +732,14 @@ function paintThread(focus = true) {
   if ($("workflow-outline")) patch($("workflow-outline"), workflowOutline(state, t));
   chatFollow.after();
   if (focus) focusThreadPost(t.id);
+  notifier?.sight?.();
 }
 function focusThreadPost(id) {
   if (!pendingThreadPost || state.threadFor !== id || !$("sheet").open) return;
   const post = $("thread")?.querySelector('[data-message="' + CSS.escape(pendingThreadPost) + '"]');
   pendingThreadPost = "";
   if (post) {
+    post.closest("details:not([open])")?.setAttribute("open", "");
     post.scrollIntoView({block:"center"});
     post.focus({preventScroll:true});
   }
@@ -1157,7 +1161,7 @@ async function openSpace(spaceId) {
 // A Space deleted on the relay keeps its entry on this device (the rail lists local bindings), and
 // its settings page, where Leave and Delete live, needs the relay's answer. So opening it offers
 // to remove it from this device instead. Returns whether the Space opened.
-const spaceGone = (err) => detailError(err).trim() === "Space not found.";
+const spaceGone = (err) => rawError(err).trim() === "Space not found.";
 async function openSpaceOrRemove(spaceId) {
   try {
     await openSpace(spaceId);
@@ -1417,7 +1421,7 @@ setInterval(async () => {
     // No toast from a background poll; the sidebar footer says "Relay unreachable" instead of
     // "Relay connected" until the relay answers again.
     spaceGate.fail(spaceId);
-    if (!activeRelay(state) && /Can't reach the Cloud Relay/.test(detailError(err)) && !state.relayUnreachable) {
+    if (!activeRelay(state) && /Can't reach the Cloud Relay/.test(rawError(err)) && !state.relayUnreachable) {
       state.relayUnreachable = true;
       paint();
     }
@@ -1433,7 +1437,7 @@ function loadCatalog(provider, { retry = false } = {}) {
   if (retry) delete state.modelCatalog[provider];
   const load = invoke("session.models", {provider})
     .then(result => { state.modelCatalog[provider] = result; })
-    .catch(err => { state.modelCatalog[provider] = {error: "Could not list " + provider + " models: " + detailError(err)}; })
+    .catch(err => { state.modelCatalog[provider] = {error: tr("Could not list " + provider + " models: " + detailError(err), "โหลดรายการโมเดลของ " + provider + " ไม่ได้: " + detailError(err))}; })
     .finally(() => { catalogLoads.delete(provider); paint(); fillSessionTuning(); });
   catalogLoads.set(provider, load);
   return load;
@@ -1465,7 +1469,7 @@ function fillSessionTuning({ retryError = false } = {}) {
   const provider = form.elements.provider?.value || "";
   if (form.dataset.mode === "managed") {
     const submit = form.querySelector('.modal-foot button[type="submit"], button.primary[type="submit"]');
-    if (submit && provider) submit.textContent = "Start " + provider;
+    if (submit && provider) submit.textContent = tr("Start " + provider, "เริ่ม " + provider);
     // Codex picks its runner here: Century's terminal (default) or no terminal with approval cards.
     const codexRun = form.querySelector(".codex-run");
     if (codexRun) codexRun.hidden = provider !== "Codex";
@@ -1484,9 +1488,9 @@ function fillSessionTuning({ retryError = false } = {}) {
   const menus = (st, error = "") => {
     for (const name of ["model", "effort"]) {
       const d = form.elements[name].dataset;
-      Object.assign(d, { menuState: st, menuError: error, menuLoading: "Asking " + provider + " for its " + (name === "model" ? "models" : "effort levels") + "…",
+      Object.assign(d, { menuState: st, menuError: error, menuLoading: tr("Asking " + provider + " for its " + (name === "model" ? "models" : "effort levels") + "…", "กำลังถาม " + provider + (name === "model" ? " ว่ามีโมเดลอะไรบ้าง…" : " ว่ามีระดับการคิดอะไรบ้าง…")),
         menuRetry: "retry-models", menuRetryId: provider });
-      if (name === "model" && provider === "Codex") d.freeText = "model id";
+      if (name === "model" && provider === "Codex") d.freeText = tr("model id", "รหัสโมเดล");
       else delete d.freeText;
     }
   };
@@ -1502,7 +1506,7 @@ function fillSessionTuning({ retryError = false } = {}) {
   if (errBox) {
     errBox.hidden = !catalog.error;
     errBox.innerHTML = catalog.error
-      ? `<span>${esc(catalog.error)}</span> <button type="button" class="text-button" data-act="retry-models" data-id="${esc(provider)}">Retry</button>`
+      ? `<span>${esc(catalog.error)}</span> <button type="button" class="text-button" data-act="retry-models" data-id="${esc(provider)}">${tr("Retry", "ลองอีกครั้ง")}</button>`
       : "";
   }
   const keep = (name) => form.elements[name].dataset.provider === provider ? form.elements[name].value : "";
@@ -1558,11 +1562,11 @@ async function loadFullText(d) {
   try {
     if (d.type === "approval") {
       const row = await invoke("request.get", {id:d.id});
-      if (row.id !== d.id || row.runId !== d.runId) throw new Error("This request belongs to another run.");
+      if (row.id !== d.id || row.runId !== d.runId) throw new Error(tr("This request belongs to another run.", "คำขอนี้เป็นของรันอื่น"));
       d.fullBody = row.detail;
     } else {
       const row = await invoke("session.log", {sessionId:d.sessionId, seq:d.seq});
-      if (row.seq !== d.seq) throw new Error("This message is no longer in the transcript.");
+      if (row.seq !== d.seq) throw new Error(tr("This message is no longer in the transcript.", "ข้อความนี้ไม่อยู่ในบันทึกแล้ว"));
       d.fullBody = row.body;
     }
   } catch (error) {
@@ -1627,7 +1631,7 @@ async function copy(text) {
       : document.body;
   const field = document.createElement("textarea");
   field.value = text;
-  field.setAttribute("aria-label", "Copy text");
+  field.setAttribute("aria-label", tr("Copy text", "คัดลอกข้อความ"));
   field.className = "clipboard-fallback";
   dest.append(field);
   const prior = document.activeElement;
@@ -1642,12 +1646,12 @@ async function copy(text) {
 }
 async function copiedContext(taskId) {
   const context = await invoke("task.context", { taskId });
-  if (await copy(context)) announce("Task context copied.");
+  if (await copy(context)) announce(tr("Task context copied.", "คัดลอกบริบทของงานแล้ว"));
   else
     openDialog({
       type: "context",
       context,
-      hint: "Select and copy the task context below.",
+      hint: tr("Select and copy the task context below.", "เลือกและคัดลอกบริบทของงานด้านล่าง"),
     });
 }
 // ---------- R6: issues, resources, sync conflicts (render in space-work.js) ----------
@@ -1854,7 +1858,7 @@ async function act(button) {
     const next = saveSettings({ userName: id });
     applySettingsToDom(state, next);
     paint();
-    announce(`Profile name updated to ${id}.`);
+    announce(tr(`Profile name updated to ${id}.`, `เปลี่ยนชื่อเป็น ${personName(id)} แล้ว`));
     return;
   }
   if (action === "set-theme-mode" && THEME_MODES.includes(id)) {
@@ -1874,14 +1878,14 @@ async function act(button) {
     applySettingsToDom(state, next);
     paint();
     const acc = ACCENT_COLORS.find(c => c.id === id);
-    if (acc) announce(`Accent color changed to ${acc.name}.`);
+    if (acc) announce(tr(`Accent color changed to ${acc.name}.`, `เปลี่ยนสีเน้นเป็น ${acc.name} แล้ว`));
     return;
   }
   if (action === "set-contrast-mode" && ["high", "standard"].includes(id)) {
     const next = saveSettings({ contrastMode: id });
     applySettingsToDom(state, next);
     paint();
-    announce(id === "high" ? "High Contrast mode enabled." : "Standard contrast enabled.");
+    announce(id === "high" ? tr("High Contrast mode enabled.", "เปิดโหมดความคมชัดสูงแล้ว") : tr("Standard contrast enabled.", "ใช้ความคมชัดปกติแล้ว"));
     return;
   }
   if (action === "set-ui-surface" && SURFACES.includes(id)) {
@@ -1896,7 +1900,7 @@ async function act(button) {
     const next = saveSettings({ uiDensity: id });
     applySettingsToDom(state, next);
     paint();
-    announce(`Density set to ${id}.`);
+    announce(tr(`Density set to ${id}.`, `ปรับความหนาแน่นเป็นแบบ${{ compact: "กะทัดรัด", default: "ปกติ", comfortable: "โปร่ง" }[id]}แล้ว`));
     return;
   }
   if (action === "set-thai-wrap" && ["true", "false"].includes(id)) {
@@ -1911,7 +1915,7 @@ async function act(button) {
     const next = saveSettings({ autoInstallSkill: enabled });
     applySettingsToDom(state, next);
     paint();
-    announce(enabled ? "Auto-install century-board skill enabled." : "Auto-install century-board skill set to manual.");
+    announce(enabled ? tr("Auto-install century-board skill enabled.", "เปิดติดตั้ง skill century-board อัตโนมัติแล้ว") : tr("Auto-install century-board skill set to manual.", "เปลี่ยนเป็นติดตั้ง skill century-board เองแล้ว"));
     return;
   }
   if (action === "set-quota-threshold" && [10, 15, 20, 25, 30].includes(Number(id))) {
@@ -1919,14 +1923,14 @@ async function act(button) {
     const next = saveSettings({ quotaAlertThreshold: pct });
     applySettingsToDom(state, next);
     paint();
-    announce(`Low-quota warning threshold set to ≤ ${pct}%.`);
+    announce(tr(`Low-quota warning threshold set to ≤ ${pct}%.`, `จะเตือนเมื่อโควตาเหลือไม่เกิน ${pct}%`));
     return;
   }
   if (action === "set-default-provider" && ["Agy", "Claude", "Codex", "OpenCode", "Pi", "Grok"].includes(id)) {
     const next = saveSettings({ defaultProvider: id });
     applySettingsToDom(state, next);
     paint();
-    announce(`Default AI engine set to ${id}.`);
+    announce(tr(`Default AI engine set to ${id}.`, `ตั้ง ${id} เป็นตัวเริ่มต้นแล้ว`));
     return;
   }
   // R10 Settings: section nav, and Done returns to the view Settings was opened from.
@@ -1955,7 +1959,7 @@ async function act(button) {
     applySettingsToDom(state, def);
     saveView();
     paint();
-    announce("Restored the default theme and workspace settings.");
+    announce(tr("Restored the default theme and workspace settings.", "คืนค่าเริ่มต้นของธีมและการตั้งค่าแล้ว"));
     return;
   }
   if (action === "desk-figure" && ["workflow","exchange"].includes(id)) {
@@ -2022,7 +2026,7 @@ async function act(button) {
     const session = state.data.sessions.find(person => person.id === state.sessionId);
     if (!row || !session) return;
     const d = {type:"read-message", id:"log-" + row.seq, seq:row.seq, sessionId:session.id,
-      kind:"Session transcript", title: row.role === "agent" ? "Agent response" : row.role === "user" ? "Your message" : "Session event",
+      kind:tr("Session transcript", "บันทึกของเซสชัน"), title: row.role === "agent" ? tr("Agent response", "คำตอบของเอเจนต์") : row.role === "user" ? tr("Your message", "ข้อความของคุณ") : tr("Session event", "เหตุการณ์ในเซสชัน"),
       person:session, context:[workspace(state)?.name], createdAt:row.createdAt,
       format:["agent","user"].includes(row.role) ? "markdown" : "source",
       fullBody:row.hasMore ? null : row.body};
@@ -2035,8 +2039,8 @@ async function act(button) {
     const task = state.data.tasks.find(row => row.id === state.taskId);
     if (!post || !task) return;
     const person = state.data.sessions.find(row => row.id === post.sessionId);
-    openDialog({type:"read-message",id:"post-" + id,kind:"Task conversation",title:task.title,person,
-      context:[person ? "" : post.author, workspace(state)?.name],createdAt:post.createdAt,fullBody:post.body});
+    openDialog({type:"read-message",id:"post-" + id,kind:tr("Task conversation", "บทสนทนาของงาน"),title:task.title,person,
+      context:[person ? "" : personName(post.author), workspace(state)?.name],createdAt:post.createdAt,fullBody:post.body});
     return;
   }
   if (action === "board-filter") {
@@ -2323,7 +2327,7 @@ async function act(button) {
     const project = state.data.workspaces.find(p=>p.id===state.workspaceId);
     if (project?.path && !project.sample && !project.folderless)
       { await openTaskTerminal({taskId:"ws:"+project.id,title:project.name+" · Terminal",workspaceName:project.name,invoke,onError:showError}); paint(); }
-    else announce("Attach a folder to this project to open a terminal.");
+    else announce(tr("Attach a folder to this project to open a terminal.", "แนบโฟลเดอร์กับโปรเจกต์นี้ก่อนจึงจะเปิดเทอร์มินัลได้"));
     return;
   }
   if (action === "toggle-theme") {
@@ -2469,7 +2473,7 @@ async function act(button) {
       type: "read-message",
       id: "cp-diff-" + (card.commit || card.branch || Date.now()),
       format: "source",
-      kind: "Checkpoint diff",
+      kind: tr("Checkpoint diff", "diff ของ checkpoint"),
       title: `Diff · ${card.branch || card.commit || ""}`,
       context: [card.repo, card.device],
       createdAt: Date.now(),
@@ -2486,12 +2490,12 @@ async function act(button) {
       });
       if (state.dialog === d) {
         d.title = res?.title || d.title;
-        d.fullBody = res?.body || "No diff output.";
+        d.fullBody = res?.body || tr("No diff output.", "ไม่มีความต่าง");
         paintDialog();
       }
     } catch (err) {
       if (state.dialog === d) {
-        d.fullBody = "Could not load diff: " + String(err?.message || err);
+        d.fullBody = tr("Could not load diff: " + String(err?.message || err), "โหลด diff ไม่ได้: " + detailError(err));
         paintDialog();
       }
     }
@@ -2504,7 +2508,7 @@ async function act(button) {
       type: "read-message",
       id: "wt-diff-" + x.id,
       format: "source",
-      kind: "Worktree diff",
+      kind: tr("Worktree diff", "diff ของ worktree"),
       title: "Diff · " + (x.branch || x.name),
       person: x,
       context: [workspace(state)?.name, x.worktree],
@@ -2531,8 +2535,8 @@ async function act(button) {
     const x = state.data.sessions.find((y) => y.id === id);
     if (!x) return;
     const info = await loadWorktreeStatus(x.id, { force: true });
-    if (!info || info.error) { showError(info?.error || "Could not read worktree status."); return; }
-    if (!info.dirtyCount) { announce("Worktree has no uncommitted changes."); return; }
+    if (!info || info.error) { showError(backendText(info?.error) || tr("Could not read worktree status.", "อ่านสถานะ worktree ไม่ได้")); return; }
+    if (!info.dirtyCount) { announce(tr("Worktree has no uncommitted changes.", "worktree นี้ไม่มีส่วนที่ยังไม่ commit")); return; }
     openDialog({
       type: "worktree-commit",
       id: x.id,
@@ -2547,8 +2551,8 @@ async function act(button) {
     const x = state.data.sessions.find((y) => y.id === id);
     if (!x) return;
     const info = await loadWorktreeStatus(x.id, { force: true });
-    if (!info || info.error) { showError(info?.error || "Could not read worktree status."); return; }
-    if (!info.canMerge) { showError(info.mergeBlocker || "This worktree cannot be merged right now."); return; }
+    if (!info || info.error) { showError(backendText(info?.error) || tr("Could not read worktree status.", "อ่านสถานะ worktree ไม่ได้")); return; }
+    if (!info.canMerge) { showError(backendText(info.mergeBlocker) || tr("This worktree cannot be merged right now.", "ตอนนี้ยัง merge worktree นี้ไม่ได้")); return; }
     openDialog({
       type: "worktree-merge",
       id: x.id,
@@ -2600,8 +2604,8 @@ async function act(button) {
     return;
   }
   if (action === "copy-session-id") {
-    if (await copy(id)) announce("Session ID copied.");
-    else openDialog({ type: "context", context: id, hint: "Select and copy this session ID." });
+    if (await copy(id)) announce(tr("Session ID copied.", "คัดลอกรหัสเซสชันแล้ว"));
+    else openDialog({ type: "context", context: id, hint: tr("Select and copy this session ID.", "เลือกและคัดลอกรหัสเซสชันนี้") });
     return;
   }
   if (action === "stop-session") {
@@ -2618,13 +2622,13 @@ async function act(button) {
       const targetSess = state.data.sessions.find(x => x.id === id);
       await invoke("session.reopen", { sessionId: id });
       await refresh();
-      announce(targetSess?.mode === "managed" ? "Managed run restarted." : "Terminal reopened and connected to Century board.");
+      announce(targetSess?.mode === "managed" ? tr("Managed run restarted.", "เริ่มรันใหม่แล้ว") : tr("Terminal reopened and connected to Century board.", "เปิดเทอร์มินัลอีกครั้งและเชื่อมกับบอร์ดแล้ว"));
       return;
     }
     if (action === "open-group-chat") {
       const wsId = id || state.workspaceId;
       const ws = state.data.workspaces.find(w => w.id === wsId);
-      if (!ws || ws.sample) throw new Error("Open a project first to start a group chat.");
+      if (!ws || ws.sample) throw new Error(tr("Open a project first to start a group chat.", "เปิดโปรเจกต์ก่อนจึงจะเริ่มห้องแชทรวมได้"));
       const wsSessions = state.data.sessions.filter(x => x.workspaceId === wsId && !x.roomPeer);
       const wsTasks = state.data.tasks
         .filter(t => t.workspaceId === wsId)
@@ -2651,26 +2655,26 @@ async function act(button) {
       }
       await refresh();
       openTask(room.id);
-      announce("Opened " + room.title + ".");
+      announce(tr("Opened " + room.title + ".", "เปิด " + room.title + " แล้ว"));
       return;
     }
     if (action === "copy-task-brief") {
       const sessionId = button.dataset.session || "";
       const res = await invoke("board.taskBrief", { taskId: id, sessionId });
       const brief = res?.brief || "";
-      if (await copy(brief)) announce("Agent brief copied to clipboard.");
+      if (await copy(brief)) announce(tr("Agent brief copied to clipboard.", "คัดลอก brief ให้เอเจนต์แล้ว"));
       else
         openDialog({
           type: "context",
           context: brief,
-          hint: "Select and copy the agent brief below.",
+          hint: tr("Select and copy the agent brief below.", "เลือกและคัดลอก brief ให้เอเจนต์ด้านล่าง"),
         });
       return;
     }
     if (action === "install-board-skill") {
       await invoke("board.installSkill", { workspaceId: id });
       if (state.taskId) await workbench.updateCard(state.taskId);
-      announce("Installed century-board skill in .agents/skills and .claude/skills.");
+      announce(tr("Installed century-board skill in .agents/skills and .claude/skills.", "ติดตั้ง skill century-board ใน .agents/skills และ .claude/skills แล้ว"));
       return;
     }
     if (action === "participate") {
@@ -2711,7 +2715,7 @@ async function act(button) {
     if (action === "team-invite") {
       if (state.dialog?.type !== "members" || state.dialog.id !== id) return;
       if (await invoke("desktop.teamInvite", {taskId:id})) {
-        announce("Invitation saved. Share it privately with the member on the other device.");
+        announce(tr("Invitation saved. Share it privately with the member on the other device.", "บันทึกคำเชิญแล้ว ส่งให้คนบนอีกเครื่องแบบส่วนตัว"));
       }
       return;
     }
@@ -2728,7 +2732,7 @@ async function act(button) {
         try { await navigator.clipboard?.writeText(res.code); } catch {}
         await refresh();
         if (state.dialog?.type === "members" && state.dialog.id === id) paintDialog();
-        announce("Cloud invite code copied. Paste it on your other device to join.");
+        announce(tr("Cloud invite code copied. Paste it on your other device to join.", "คัดลอกโค้ดเชิญแล้ว วางบนอีกเครื่องเพื่อเข้าร่วม"));
       }
       return;
     }
@@ -2736,7 +2740,7 @@ async function act(button) {
       const code = state.dialog?.relayCode;
       if (!code) return;
       await navigator.clipboard.writeText(code);
-      announce("Invite code copied to clipboard.");
+      announce(tr("Invite code copied to clipboard.", "คัดลอกโค้ดเชิญแล้ว"));
       return;
     }
     if (action === "select-local-studio") {
@@ -3018,7 +3022,7 @@ async function act(button) {
       const context = await invoke("session.connection", {sessionId:id});
       if (state.view === "sessions" && state.sessionId === id && !state.taskId && !state.dialog) openDialog({
         type:"connection", context,
-        hint:"Use these shell instructions in the terminal for "+person.name+".",
+        hint:tr("Use these shell instructions in the terminal for "+person.name+".", "ใช้คำสั่งเหล่านี้ในเทอร์มินัลของ "+person.name),
       });
       return;
     }
@@ -3045,8 +3049,8 @@ async function act(button) {
     }
     if (action === "copy-prepared") {
       const connection = state.dialog?.type === "connection";
-      if (await copy(state.dialog?.context)) announce(connection ? "Connection instructions copied." : "Task context copied.");
-      else showError("Select the text and copy it.");
+      if (await copy(state.dialog?.context)) announce(connection ? tr("Connection instructions copied.", "คัดลอกวิธีเชื่อมต่อแล้ว") : tr("Task context copied.", "คัดลอกบริบทของงานแล้ว"));
+      else showError(tr("Select the text and copy it.", "เลือกข้อความแล้วคัดลอก"));
       return;
     }
     if (action === "copy-task-id" || action === "copy-locator") {
@@ -3057,14 +3061,14 @@ async function act(button) {
       if (await copy(value))
         announce(
           action === "copy-task-id"
-            ? "Task ID copied."
-            : "Session location copied.",
+            ? tr("Task ID copied.", "คัดลอกรหัสงานแล้ว")
+            : tr("Session location copied.", "คัดลอกตำแหน่งของเซสชันแล้ว"),
         );
       else
         openDialog({
           type: "context",
           context: value || "",
-          hint: "Select and copy this text.",
+          hint: tr("Select and copy this text.", "เลือกและคัดลอกข้อความนี้"),
         });
       return;
     }
@@ -3079,14 +3083,14 @@ async function act(button) {
           (x) => x.id === id && x.runId === runId,
         );
         if (r?.status !== "pending")
-          throw new Error("This request is no longer pending.");
+          throw new Error(tr("This request is no longer pending.", "คำขอนี้ไม่ได้รออยู่แล้ว"));
         if (allow && r.detailTruncated && !(state.dialog?.type === "approval" && state.dialog.id === id &&
             state.dialog.runId === runId && typeof state.dialog.fullBody === "string"))
-          throw new Error("Open the full request details before approving.");
+          throw new Error(tr("Open the full request details before approving.", "เปิดดูรายละเอียดคำขอให้ครบก่อนอนุญาต"));
         await invoke("approval.answer", { id, runId, allow });
         if (state.dialog?.type==="approval" && state.dialog.id===id && state.dialog.runId===runId) closeModal();
         announce(
-          allow ? "Approval sent to this run." : "Decline sent to this run.",
+          allow ? tr("Approval sent to this run.", "ส่งคำอนุญาตให้รันนี้แล้ว") : tr("Decline sent to this run.", "แจ้งไม่อนุญาตให้รันนี้แล้ว"),
         );
         await refresh();
       } finally {
@@ -3100,7 +3104,7 @@ async function act(button) {
       closeModal();
       if (state.sessionId === id) state.sessionId = "";
       await refresh();
-      announce((gone?.name || "Session") + " deleted. Its messages stay on their cards.");
+      announce(tr((gone?.name || "Session") + " deleted. Its messages stay on their cards.", "ลบ " + (gone?.name || "เซสชัน") + " แล้ว ข้อความยังอยู่บนการ์ด"));
       return;
     }
     if (action === "confirm-stop") {
@@ -3109,7 +3113,7 @@ async function act(button) {
         runId: button.dataset.run,
       });
       closeModal();
-      announce("Run stopped.");
+      announce(tr("Run stopped.", "หยุดรันแล้ว"));
       await refresh();
     }
   });
@@ -3171,7 +3175,7 @@ async function moveTask(taskId, stage) {
   if (!step) return;
   await invoke("task.move", { taskId, stage });
   await refresh();
-  announce("Moved to " + step.label + ".");
+  announce(tr("Moved to " + step.label + ".", "ย้ายไป " + stageWord(step.stage, step.label) + " แล้ว"));
 }
 document.addEventListener("change", (e) => {
   const el = e.target;
@@ -3188,7 +3192,7 @@ document.addEventListener("change", (e) => {
     const next = saveSettings({ userName: val });
     applySettingsToDom(state, next);
     paint();
-    announce(`Profile name updated to ${val}.`);
+    announce(tr(`Profile name updated to ${val}.`, `เปลี่ยนชื่อเป็น ${personName(val)} แล้ว`));
     return;
   }
   if (el.dataset.change === "reader-size") {
@@ -3271,7 +3275,7 @@ document.addEventListener("submit", (e) => {
     async () => {
       if(mode==="step"){
         const taskId=form.dataset.task,parentId=form.dataset.parent||null;
-        if(taskId!==state.taskId)throw new Error("Open the card before adding a step.");
+        if(taskId!==state.taskId)throw new Error(tr("Open the card before adding a step.", "เปิดการ์ดก่อนเพิ่มขั้นตอน"));
         await invoke("step.add",{taskId,title:data.title,parentId});
         clearSubmitted(form.elements.title.dataset.draft,fields.get("title"));
         form.reset();await workbench.updateCard(taskId);return;
@@ -3434,7 +3438,7 @@ document.addEventListener("submit", (e) => {
         form.reset();
         state.spaceSelectedFile = relPath;
         await loadSpaceDetail(spaceId, { keepChannel: true });
-        announce(`Created ${relPath}.`);
+        announce(tr(`Created ${relPath}.`, `สร้าง ${relPath} แล้ว`));
         return;
       }
       if (mode === "space-file-save") {
@@ -3480,7 +3484,7 @@ document.addEventListener("submit", (e) => {
         const session = state.data.sessions.find(person => person.id === data.sessionId);
         const task = state.data.tasks.find(item => item.id === taskId);
         if (!task || !session || session.workspaceId !== task.workspaceId || session.mode === "sample" || session.roomPeer)
-          throw new Error("Choose a local session from this project.");
+          throw new Error(tr("Choose a local session from this project.", "เลือกเซสชันในเครื่องจากโปรเจกต์นี้"));
         const code = String(data.code || "").trim();
         const joined = code
           ? await invoke("desktop.teamJoinCode", {taskId, sessionId:session.id, code})
@@ -3488,7 +3492,7 @@ document.addEventListener("submit", (e) => {
         if (joined) {
           await refresh();
           if (state.dialog === sourceDialog) closeModal();
-          announce(session.name + " joined the shared conversation.");
+          announce(tr(session.name + " joined the shared conversation.", session.name + " เข้าร่วมบทสนทนาแล้ว"));
         }
         return;
       }
@@ -3496,7 +3500,7 @@ document.addEventListener("submit", (e) => {
         const record = await invoke("project.create",{...newProjectSubmission(fields),installSkill:state.autoInstallSkill!==false});
         await refresh();
         if (state.dialog === sourceDialog) switchWorkspace(record.id);
-        announce(record.skillInstalled ? "Project created and century-board skill installed." : "Project created.");
+        announce(record.skillInstalled ? tr("Project created and century-board skill installed.", "สร้างโปรเจกต์และติดตั้ง skill century-board แล้ว") : tr("Project created.", "สร้างโปรเจกต์แล้ว"));
         return;
       }
       if (mode === "attach-project") {
@@ -3504,15 +3508,15 @@ document.addEventListener("submit", (e) => {
         const record = await invoke("project.attach",{workspaceId:id,path:data.path,installSkill:state.autoInstallSkill!==false});
         if (state.dialog === sourceDialog) closeModal();
         await refresh();
-        announce(record?.skillInstalled ? "Project folder attached and century-board skill installed." : "Project folder attached.");
+        announce(record?.skillInstalled ? tr("Project folder attached and century-board skill installed.", "แนบโฟลเดอร์และติดตั้ง skill century-board แล้ว") : tr("Project folder attached.", "แนบโฟลเดอร์แล้ว"));
         return;
       }
       if (mode === "idea") {
-        if (!data.title) throw new Error("Write an idea before saving it.");
+        if (!data.title) throw new Error(tr("Write an idea before saving it.", "เขียนไอเดียก่อนบันทึก"));
         await invoke("idea.capture",{title:data.title});
         if (state.dialog === sourceDialog) closeModal();
         await refresh();
-        announce("Idea saved.");
+        announce(tr("Idea saved.", "บันทึกไอเดียแล้ว"));
         return;
       }
       if (mode === "assign-idea") {
@@ -3530,22 +3534,23 @@ document.addEventListener("submit", (e) => {
         await refresh();
         if (restart) await reattachTaskTerminal({taskId:"session:"+row.id,title:row.name,
           workspaceName:state.data.workspaces.find(w=>w.id===row.workspaceId)?.name,invoke,onError:showError});
-        const what = [row.model || "default model", row.effort ? row.effort + " effort" : ""].filter(Boolean).join(", ");
-        announce(restart ? row.name + " restarted on " + what + "." : row.name + " will start on " + what + ".");
+        const what = [row.model || tr("default model", "โมเดลเริ่มต้น"), row.effort ? tr(row.effort + " effort", "ระดับการคิด " + row.effort) : ""].filter(Boolean).join(", ");
+        announce(restart ? tr(row.name + " restarted on " + what + ".", "เริ่ม " + row.name + " ใหม่ด้วย " + what + " แล้ว") : tr(row.name + " will start on " + what + ".", row.name + " จะเริ่มด้วย " + what));
         return;
       }
       if (mode === "worktree-commit") {
         const id = form.dataset.id;
         const message = String(data.message || "").trim();
-        if (!message) throw new Error("Enter a commit message before committing.");
+        if (!message) throw new Error(tr("Enter a commit message before committing.", "ใส่ข้อความ commit ก่อน"));
         const res = await invoke("worktree.commit", { sessionId: id, message });
         delete state.worktreeStatus[id];
         if (state.dialog === sourceDialog) closeModal();
         await refresh();
         loadWorktreeStatus(id, { force: true });
         announce(
-          "Committed " + (res.fileCount || 0) + (res.fileCount === 1 ? " file" : " files") +
+          tr("Committed " + (res.fileCount || 0) + (res.fileCount === 1 ? " file" : " files") +
           " on " + (res.branch || "worktree") + (res.commit ? " (" + res.commit + ")" : "") + ".",
+          "commit " + (res.fileCount || 0) + " ไฟล์บน " + (res.branch || "worktree") + (res.commit ? " (" + res.commit + ")" : "") + " แล้ว"),
         );
         return;
       }
@@ -3558,9 +3563,10 @@ document.addEventListener("submit", (e) => {
         await refresh();
         if (!res.removed) loadWorktreeStatus(id, { force: true });
         announce(
-          "Merged " + res.branch + " into " + res.baseBranch +
+          tr("Merged " + res.branch + " into " + res.baseBranch +
           (res.commit ? " (" + res.commit + ")" : "") +
           (res.removed ? " and removed worktree." : "."),
+          "merge " + res.branch + " เข้า " + res.baseBranch + (res.commit ? " (" + res.commit + ")" : "") + (res.removed ? " และลบ worktree แล้ว" : " แล้ว")),
         );
         return;
       }
@@ -3571,37 +3577,37 @@ document.addEventListener("submit", (e) => {
         delete state.worktreeStatus[id];
         if (state.dialog === sourceDialog) closeModal();
         await refresh();
-        announce("Removed worktree " + (res.branch || "") + ".");
+        announce(tr("Removed worktree " + (res.branch || "") + ".", "ลบ worktree " + (res.branch || "") + " แล้ว"));
         return;
       }
       if (mode === "rename-session") {
         const id = form.dataset.id;
-        if (!data.name) throw new Error("Enter a name for this session.");
+        if (!data.name) throw new Error(tr("Enter a name for this session.", "ใส่ชื่อเซสชัน"));
         const row = await invoke("session.rename", { sessionId: id, name: data.name });
         if (state.dialog === sourceDialog) closeModal();
         await refresh();
-        announce("Renamed to " + row.name + ".");
+        announce(tr("Renamed to " + row.name + ".", "เปลี่ยนชื่อเป็น " + row.name + " แล้ว"));
         return;
       }
       if (mode === "input") {
         const id = form.dataset.id, questionId = form.dataset.question;
-        if (!data.body?.trim()) throw new Error("Write a response before posting.");
-        if (!state.data.inputs?.some(row=>row.id===id && row.questionId===questionId)) throw new Error("This question has already been answered.");
+        if (!data.body?.trim()) throw new Error(tr("Write a response before posting.", "พิมพ์คำตอบก่อนส่ง"));
+        if (!state.data.inputs?.some(row=>row.id===id && row.questionId===questionId)) throw new Error(tr("This question has already been answered.", "คำถามนี้มีคนตอบแล้ว"));
         await invoke("input.answer",{id,body:data.body});
         clearSubmitted("input-"+id,data.body);
         if (state.dialog === sourceDialog) closeModal();
         await refresh();
-        announce("Response posted to the original task.");
+        announce(tr("Response posted to the original task.", "โพสต์คำตอบในงานเดิมแล้ว"));
         return;
       }
       if (mode === "investigate") {
         const taskId = form.dataset.task;
-        if (!data.body?.trim()) throw new Error("Write your question before posting.");
+        if (!data.body?.trim()) throw new Error(tr("Write your question before posting.", "พิมพ์คำถามก่อนส่ง"));
         await invoke("message.post",{taskId,recipientId:data.recipientId,kind:"question",body:data.body});
         clearSubmitted("investigate-"+taskId,data.body);
         if (state.dialog === sourceDialog) closeModal();
         await refresh();
-        announce("Question posted to the task.");
+        announce(tr("Question posted to the task.", "โพสต์คำถามในงานแล้ว"));
         return;
       }
       if (mode === "workspace") {
@@ -3613,16 +3619,16 @@ document.addEventListener("submit", (e) => {
         clearDrafts("workspace-name", "workspace-path");
         await refresh();
         switchWorkspace(row.id);
-        if (row.skillInstalled) announce("Workspace opened and century-board skill installed.");
+        if (row.skillInstalled) announce(tr("Workspace opened and century-board skill installed.", "เปิดโปรเจกต์และติดตั้ง skill century-board แล้ว"));
         return;
       }
       if (mode === "group-chat") {
         const projectId = form.dataset.project || state.workspaceId;
         const existingRoomId = form.dataset.room || "";
         const body = (data.body || "").trim();
-        if (!body) throw new Error("Write a message to send to the group chat.");
+        if (!body) throw new Error(tr("Write a message to send to the group chat.", "พิมพ์ข้อความที่จะส่งในห้องแชทรวม"));
         const ws = state.data.workspaces.find(w => w.id === projectId);
-        if (!ws || ws.sample) throw new Error("Open a project first.");
+        if (!ws || ws.sample) throw new Error(tr("Open a project first.", "เปิดโปรเจกต์ก่อน"));
         const wsSessions = state.data.sessions.filter(x => x.workspaceId === projectId && !x.roomPeer);
         let room = existingRoomId ? state.data.tasks.find(t => t.id === existingRoomId) : null;
         if (!room) {
@@ -3652,7 +3658,7 @@ document.addEventListener("submit", (e) => {
         form.reset();
         await refresh();
         openTask(room.id);
-        announce(existingRoomId ? "Posted to Team Group Chat." : `Started Team Group Chat with ${wsSessions.length} session${wsSessions.length === 1 ? "" : "s"}.`);
+        announce(existingRoomId ? tr("Posted to Team Group Chat.", "โพสต์ในห้องแชทรวมแล้ว") : tr(`Started Team Group Chat with ${wsSessions.length} session${wsSessions.length === 1 ? "" : "s"}.`, `เริ่มห้องแชทรวมกับ ${wsSessions.length} เซสชันแล้ว`));
         return;
       }
       if (mode === "task") {
@@ -3686,7 +3692,7 @@ document.addEventListener("submit", (e) => {
         if (fields.get("worktree")) p.worktree = true;
         if (type === "linked") {
           const ws = state.data.workspaces.find(w => w.id === form.dataset.project);
-          p.locator = data.locator || `${data.provider} · ${ws?.path || ws?.name || "External terminal"}`;
+          p.locator = data.locator || `${data.provider} · ${ws?.path || ws?.name || tr("External terminal", "เทอร์มินัลนอก Century")}`;
         }
         if (type === "native") p.openTerminal = true;
         const row = await invoke("session.create", p);
@@ -3712,9 +3718,9 @@ document.addEventListener("submit", (e) => {
         if(!replyTo && data.delivery==="direct"){
           if(files.length)throw new Error(tr("Files go out as a board post. Set Delivery to Board post.", "ไฟล์ส่งเป็นโพสต์บนบอร์ด เปลี่ยนการส่งเป็น โพสต์บนบอร์ด"));
           const chosen=state.composeTargets.get(taskId),person=state.data.sessions.find(v=>v.id===chosen?.id);
-          if(!person||person.id!==data.recipientId||person.mode!=="managed")throw new Error("Select the managed recipient for this turn.");
+          if(!person||person.id!==data.recipientId||person.mode!=="managed")throw new Error(tr("Select the managed recipient for this turn.", "เลือกเซสชันที่จะรับข้อความนี้"));
           await invoke("session.send",{sessionId:person.id,runId:person.runId,taskId,text:p.body});
-          clearSubmitted(draftKey(taskId),p.body);await refresh();announce("Sent to "+person.name+". Follow the response in Sessions.");return;
+          clearSubmitted(draftKey(taskId),p.body);await refresh();announce(tr("Sent to "+person.name+". Follow the response in Sessions.", "ส่งถึง "+person.name+" แล้ว ดูคำตอบได้ที่หน้าเซสชัน"));return;
         }
         // An @mention asks: a note that mentions a session goes out as a question,
         // so mentioned agents get a turn instead of only an inbox entry.
@@ -3747,7 +3753,7 @@ document.addEventListener("submit", (e) => {
         return;
       }
       if (mode === "prompt") {
-        if (!data.text?.trim()) throw new Error("Write a message before sending.");
+        if (!data.text?.trim()) throw new Error(tr("Write a message before sending.", "พิมพ์ข้อความก่อนส่ง"));
         await invoke("session.send", {
           sessionId: form.dataset.session,
           runId: form.dataset.run,
@@ -3768,15 +3774,15 @@ document.addEventListener("submit", (e) => {
             type: "context",
             context: result.context,
             hint: didCopy
-              ? "Copied. Paste this into the linked session."
-              : "Select and copy this context into the linked session.",
+              ? tr("Copied. Paste this into the linked session.", "คัดลอกแล้ว นำไปวางในเซสชันที่เชื่อมไว้")
+              : tr("Select and copy this context into the linked session.", "เลือกและคัดลอกบริบทนี้ไปวางในเซสชันที่เชื่อมไว้"),
           });
         } else {
           closeModal();
           announce(
             result.delivery === "sample"
-              ? "Sample handoff saved."
-              : "Task context sent to the selected run.",
+              ? tr("Sample handoff saved.", "บันทึกการส่งต่อตัวอย่างแล้ว")
+              : tr("Task context sent to the selected run.", "ส่งบริบทของงานให้รันที่เลือกแล้ว"),
           );
         }
         await refresh();
@@ -3793,6 +3799,7 @@ const phone = installPhone({ state, invoke, refresh: () => refresh(), paint: () 
   openSettings: () => { state.settingsPage = "notifications"; state.activeSpaceId = ""; state.activeSpaceChannelId = ""; navigate("settings"); } });
 installAway({ state, invoke, refresh: () => refresh(), paint: () => paint() });
 installRequests({ state, invoke, refresh: () => refresh(), announce, paint: () => paint() });
+installSuggestedCards({ state, invoke, refresh: () => refresh(), announce, reloadSpace: async (id) => { if (state.activeSpaceId === id) await loadSpaceDetail(id, { keepChannel: true }); } });
 installTurns({ state, invoke, refresh: () => refresh(), announce });
 installOptionChips({ state, invoke, refresh: () => refresh(), announce });
 installLocatedFiles({ invoke, announce, repaint: () => { if (state.taskId && $("thread")) paintThread(false); } });
@@ -4254,8 +4261,9 @@ async function openSpaceTarget({ spaceId, channelId = "", kind = "", file = "", 
   }
 }
 async function setup() {
+  setChatLang(state);
   if (!canInvoke()) {
-    patch($("page"), startupError("Open Century to use this workspace."));
+    patch($("page"), startupError(tr("Open Century to use this workspace.", "เปิดแอป Century เพื่อใช้งานโปรเจกต์นี้")));
     return;
   }
   try {
@@ -4267,7 +4275,7 @@ async function setup() {
         );
       } catch {
         announce(
-          "Live updates are unavailable. Checking for changes every few seconds.",
+          tr("Live updates are unavailable. Checking for changes every few seconds.", "รับข้อมูลสดไม่ได้ จะตรวจการเปลี่ยนแปลงทุกไม่กี่วินาทีแทน"),
         );
       }
     }
@@ -4287,7 +4295,7 @@ if (IS_MAC) {
     if (kbd.textContent.trim() === "Ctrl K") kbd.textContent = "⌘ K";
   }
   const newBtn = document.querySelector(".rail-start");
-  if (newBtn) newBtn.title = "New session · ⌘ N";
+  if (newBtn) newBtn.title = tr("New session", "เซสชันใหม่") + " · ⌘ N";
 }
 
 // macOS: the traffic lights sit in the 38 px title bar (TitleBarStyle::Overlay). Track
@@ -4329,7 +4337,9 @@ function connectTitlebar() {
   let resizeTimer;
   async function reflectSize() {
     const maximized = await current.isMaximized();
-    const label = maximized ? "Restore down" : "Maximize";
+    toggle.dataset.en = maximized ? "Restore down" : "Maximize";
+    toggle.dataset.th = maximized ? "ย่อกลับ" : "ขยายหน้าต่าง";
+    const label = tr(toggle.dataset.en, toggle.dataset.th);
     toggle.title = label;
     toggle.setAttribute("aria-label", label);
     toggle.innerHTML = icon(maximized ? "restore" : "maximize", 14);
@@ -4423,6 +4433,7 @@ installTaskMenu({
   announce: (text, error) => announce(text, error),
   detailError,
 });
+staticWords(state.settings?.language === "th");
 connectSidebarKeys(document.querySelector("#app-shell > .rail"));
 startAsciiMotion();
 // W2 notifications: OS notifications, dock / taskbar badge, unread state (ui/notify.js).

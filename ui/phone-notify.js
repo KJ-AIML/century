@@ -10,7 +10,7 @@ export const PHONE_APPS = [
   { id: "telegram", name: "Telegram",
     steps: () => [L("Message @BotFather in Telegram, send /newbot and copy the token it gives you.", "ทักหา @BotFather ใน Telegram ส่ง /newbot แล้วคัดลอก token ที่ได้"),
       L("Send your new bot any message, then get your chat ID from @userinfobot.", "ส่งข้อความอะไรก็ได้ให้บอตที่เพิ่งสร้าง แล้วขอ chat ID ของคุณจาก @userinfobot")],
-    fields: () => [{ name: "botToken", label: L("Bot token", "Token ของบอต"), secret: true, hint: "123456789:AA…" }, { name: "chatId", label: "Chat ID", secret: false, hint: "123456789" }] },
+    fields: () => [{ name: "botToken", label: L("Bot token", "Token ของบอต"), secret: true, hint: "123456789:AA…" }, { name: "chatId", label: L("Chat ID", "เลขแชต (chat ID)"), secret: false, hint: "123456789" }] },
   { id: "discord", name: "Discord",
     steps: () => [L("In your own server: Channel settings > Integrations > Webhooks > New webhook.", "ในเซิร์ฟเวอร์ของคุณ เปิด Channel settings > Integrations > Webhooks > New webhook"),
       L("Copy the webhook URL and paste it here. Everyone in that channel sees the notices.", "คัดลอก webhook URL มาวางที่นี่ ทุกคนในห้องนั้นจะเห็นการแจ้งเตือน")],

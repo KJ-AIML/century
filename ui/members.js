@@ -1,4 +1,4 @@
-import { L, LF } from "./chat-th.js";
+import { L, LF, T as tr } from "./chat-th.js";
 // R7 Members drawer: devices and agents of a Space #channel in the shell's right drawer slot
 // (#drawer-slot, R1). Design: century-brand/app-redesign COMPONENTS.md "Right drawer",
 // "Members drawer row", "Status"; IA.md §1-§4; renders space-chat-members-*.
@@ -21,7 +21,7 @@ const OPEN_KEY = "century-members-open";
 // ---------- pure helpers (tested in tests/members-drawer.mjs) ----------
 
 const PLATFORMS = { darwin: "macOS", win32: "Windows", linux: "Linux" };
-export const platformLabel = (p) => PLATFORMS[p] || "Unknown OS";
+export const platformLabel = (p) => PLATFORMS[p] || tr("Unknown OS", "ไม่ทราบระบบปฏิบัติการ");
 export const thisDeviceLabel = (p) => L(p === "darwin" ? "This Mac" : p === "win32" ? "This PC" : "This device");
 const deviceGlyph = (p) => (p === "darwin" ? "laptop" : "monitor");
 
@@ -67,11 +67,11 @@ export function seenAgo(at, now = Date.now(), { seconds = false } = {}) {
   const t = Number(at);
   if (!Number.isFinite(t) || t <= 0) return "";
   const ms = Math.max(0, now - t);
-  if (ms < 60_000) return seconds && ms >= 5_000 ? Math.floor(ms / 1000) + " s ago" : "just now";
-  if (ms < 3_600_000) return Math.floor(ms / 60_000) + " min ago";
-  if (ms < 86_400_000) return Math.floor(ms / 3_600_000) + " h ago";
-  if (ms < 2 * 86_400_000) return "Yesterday";
-  return Math.floor(ms / 86_400_000) + " days ago";
+  if (ms < 60_000) return seconds && ms >= 5_000 ? tr(Math.floor(ms / 1000) + " s ago", Math.floor(ms / 1000) + " วินาทีที่แล้ว") : tr("just now", "เมื่อสักครู่");
+  if (ms < 3_600_000) return tr(Math.floor(ms / 60_000) + " min ago", Math.floor(ms / 60_000) + " นาทีที่แล้ว");
+  if (ms < 86_400_000) return tr(Math.floor(ms / 3_600_000) + " h ago", Math.floor(ms / 3_600_000) + " ชม. ที่แล้ว");
+  if (ms < 2 * 86_400_000) return tr("Yesterday", "เมื่อวาน");
+  return tr(Math.floor(ms / 86_400_000) + " days ago", Math.floor(ms / 86_400_000) + " วันที่แล้ว");
 }
 
 /** Clock time of the last good list ("14:02", or "2:02 PM" where the OS uses 12-hour), for the error line. */
@@ -142,7 +142,7 @@ function agentRow(a, device, ctx, now, source, T, sessions) {
 }
 
 function mentionRow(a, st, label) {
-  return `<button type="button" class="mb-agent${a.inChannel ? "" : " is-out"}" data-act="members-mention" data-name="${esc(a.name)}" data-id="${esc(a.id || "")}" data-in="${a.inChannel ? "true" : "false"}" title="${esc("Mention @" + a.name + " in the composer")}" aria-label="${esc(label + ". Mention in the composer")}">` +
+  return `<button type="button" class="mb-agent${a.inChannel ? "" : " is-out"}" data-act="members-mention" data-name="${esc(a.name)}" data-id="${esc(a.id || "")}" data-in="${a.inChannel ? "true" : "false"}" title="${esc(tr("Mention @" + a.name + " in the composer", "กล่าวถึง @" + a.name + " ในช่องข้อความ"))}" aria-label="${esc(label + tr(". Mention in the composer", " กล่าวถึงในช่องข้อความ"))}">` +
     `<span class="mb-av">${agentFace(a, "mb-provider")}<i class="mb-dot" data-tone="${STATE_TONE[st.key]}" aria-hidden="true"></i></span>` +
     `<span class="mb-col"><span class="mb-name">${esc(a.name)}${roleBadge(a.role)}<small>${esc(a.provider || "CLI")}</small></span>` +
     `<span class="mb-state" data-tone="${STATE_TONE[st.key]}">${st.key === "out" ? "" : '<i aria-hidden="true"></i>'}${esc(st.label)}</span></span></button>`;
@@ -187,7 +187,7 @@ export function membersDrawer(m, ctx, now = Date.now(), { th = false, sessions =
   }
   let body;
   if (!data && m.error) {
-    body = `<div class="mb-empty" role="alert">${icon("alert", 16)}<p><strong>Can't reach the relay.</strong> ${esc(m.error)}</p><button type="button" class="mb-retry" data-act="members-refresh">Retry</button></div>`;
+    body = `<div class="mb-empty" role="alert">${icon("alert", 16)}<p><strong>${tr("Can't reach the relay.", "ติดต่อรีเลย์ไม่ได้")}</strong> ${esc(m.error)}</p><button type="button" class="mb-retry" data-act="members-refresh">${esc(L("Retry"))}</button></div>`;
   } else if (!data) {
     body = skeleton();
   } else {
@@ -199,7 +199,7 @@ export function membersDrawer(m, ctx, now = Date.now(), { th = false, sessions =
   }
   const fetched = data?.fetchedAt || m.okAt;
   const foot = data
-    ? `<footer class="mb-foot">${icon("clock", 12)}<span>${esc(LF.updated(L(seenAgo(fetched, now, { seconds: true }))))}</span></footer>` : "";
+    ? `<footer class="mb-foot">${icon("clock", 12)}<span>${esc(LF.updated(seenAgo(fetched, now, { seconds: true })))}</span></footer>` : "";
   return `<div class="mb" data-state="${m.error ? (data ? "stale" : "error") : data ? "ready" : "loading"}" aria-busy="${m.loading ? "true" : "false"}">${head}${banner}<div class="mb-body${m.error && data ? " is-stale" : ""}" data-scroll="members" data-follow="off">${body}</div>${foot}</div>`;
 }
 
@@ -217,11 +217,11 @@ export function memberRemoveDialog(s, head, now = Date.now()) {
     `<strong>${esc(d.name)}</strong> บน ${esc(d.device || "อีกเครื่อง")} ซิงก์ครั้งล่าสุด${seen ? " " + esc(seen) : "นานแล้ว"} จะถูกนำออกจาก #${esc(d.channelName)} บนทุกเครื่อง`);
   const note = T(
     "The agent, its folder and its messages stay on its device. If it comes back, it can join the channel again.",
-    "เอเจนต์ โฟลเดอร์ และข้อความยังอยู่บนเครื่องนั้น ถ้ากลับมาออนไลน์ก็เข้าร่วมช่องได้อีกครั้ง");
+    "เอเจนต์ โฟลเดอร์ และข้อความยังอยู่บนเครื่องนั้น ถ้ากลับมาออนไลน์ก็เข้าร่วมห้องได้อีกครั้ง");
   return `<div class="modal-inner mb-remove-dialog" data-dialog="space-member-remove">${head(title)}
     <p class="form-hint">${line}</p><p class="form-hint">${esc(note)}</p>
     <div class="modal-foot"><button type="button" class="button" data-act="close-modal">${esc(T("Cancel", "ยกเลิก"))}</button>
-    <button type="button" class="button danger" data-act="confirm-member-remove" data-id="${esc(d.sessionId)}">${icon("trash", 14)}${esc(T("Remove from channel", "นำออกจากช่อง"))}</button></div>
+    <button type="button" class="button danger" data-act="confirm-member-remove" data-id="${esc(d.sessionId)}">${icon("trash", 14)}${esc(T("Remove from channel", "นำออกจากห้อง"))}</button></div>
     <div id="modal-error" class="form-error" role="alert" hidden></div></div>`;
 }
 
@@ -337,7 +337,7 @@ export function installMembers({ state, paint, invoke, patch, openDialog = () =>
       m.cache.set(key, { data: m.data, okAt: m.okAt });
     } catch (err) {
       if (m.key !== key) return;
-      m.error = String(err?.message || err || "The relay did not answer.");
+      m.error = String(err?.message || err || tr("The relay did not answer.", "รีเลย์ไม่ตอบ"));
     } finally {
       if (m.inflight === key) m.inflight = "";
       if (m.key === key) { m.loading = false; render(); }
@@ -347,7 +347,7 @@ export function installMembers({ state, paint, invoke, patch, openDialog = () =>
   const tickFooter = () => {
     const span = slot?.querySelector(".mb-foot > span");
     const at = m.data?.fetchedAt || m.okAt;
-    if (span && at) span.textContent = LF.updated(L(seenAgo(at, Date.now(), { seconds: true })));
+    if (span && at) span.textContent = LF.updated(seenAgo(at, Date.now(), { seconds: true }));
   };
   // W3 perf: with the sync engine the drawer reads the relay only when the Space's presence or
   // a room's member list moved (checked locally every 5 s); an old relay every 60 s (was 30 s).

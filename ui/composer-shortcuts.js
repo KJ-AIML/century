@@ -1,18 +1,20 @@
 // Labels stay neutral: the same / menu opens on a Local card and on a Space #channel (blind test 2 #11).
+// Read when shown, so a language change applies. (No imports: the browser test loads this file alone.)
+const T = (en, th) => (globalThis.document?.documentElement.lang === "th" ? th : en);
 const commands = [
-  { name:"steps", label:"Open the steps", act:"open-steps" },
-  { name:"files", label:"Browse attached files", act:"desk-files" },
-  { name:"model", label:"Choose a session and model", act:"model-picker" },
-  { name:"new-task", label:"Create a task", act:"new-task" },
-  { name:"new-session", label:"Start a session", act:"new-session" },
-  { name:"board", label:"Open task board", act:"nav", view:"board" },
-  { name:"terminal", label:"Open the terminal here", act:"task-terminal" }
+  { name:"steps", get label(){return T("Open the steps","เปิดขั้นตอน");}, act:"open-steps" },
+  { name:"files", get label(){return T("Browse attached files","ดูไฟล์ที่แนบ");}, act:"desk-files" },
+  { name:"model", get label(){return T("Choose a session and model","เลือกเซสชันและโมเดล");}, act:"model-picker" },
+  { name:"new-task", get label(){return T("Create a task","สร้างงาน");}, act:"new-task" },
+  { name:"new-session", get label(){return T("Start a session","เริ่มเซสชัน");}, act:"new-session" },
+  { name:"board", get label(){return T("Open task board","เปิดบอร์ดงาน");}, act:"nav", view:"board" },
+  { name:"terminal", get label(){return T("Open the terminal here","เปิดเทอร์มินัลที่นี่");}, act:"task-terminal" }
 ];
 export const slashCommands = commands;
 const types = {
-  "@":{title:"People and files",empty:"No people or files are available here."},
-  "$":{title:"Workspace skills",empty:"No SKILL.md files are available here."},
-  "/":{title:"Century commands",empty:"No available commands match."}
+  "@":{get title(){return T("People and files","คนและไฟล์");},get empty(){return T("No people or files are available here.","ที่นี่ยังไม่มีคนหรือไฟล์");}},
+  "$":{get title(){return T("Workspace skills","skill ของโปรเจกต์");},get empty(){return T("No SKILL.md files are available here.","ที่นี่ยังไม่มีไฟล์ SKILL.md");}},
+  "/":{get title(){return T("Century commands","คำสั่งของ Century");},get empty(){return T("No available commands match.","ไม่มีคำสั่งที่ตรงกัน");}}
 };
 const cap = 16;
 const tick = String.fromCharCode(96);
@@ -240,8 +242,8 @@ export function connectComposerShortcuts({getTaskId,getFiles,getSkills,getPeople
       });
       list.replaceChildren(fragment);
       list.scrollTop=0;
-      hint.textContent=found.total>cap ? "Showing "+cap+" of "+found.total+". Type to narrow the list." :
-        found.total ? "" : found.available && token.query ? "No matches for “"+token.query+"”." : type.empty;
+      hint.textContent=found.total>cap ? T("Showing "+cap+" of "+found.total+". Type to narrow the list.","แสดง "+cap+" จาก "+found.total+" รายการ พิมพ์ต่อเพื่อกรอง") :
+        found.total ? "" : found.available && token.query ? T("No matches for “"+token.query+"”.","ไม่พบ “"+token.query+"”") : type.empty;
       keys.hidden=found.total===0;
     }
     if(!host.matches(":popover-open"))host.showPopover();
@@ -279,7 +281,7 @@ export function connectComposerShortcuts({getTaskId,getFiles,getSkills,getPeople
     if(!option){inspect(el);return;}
     const insert=composerInsertion(el.value,token,option);
     if(el.maxLength>=0 && el.value.length-(token.to-token.from)+insert.text.length>el.maxLength) {
-      hint.textContent="This reference would exceed the message length limit.";return;
+      hint.textContent=T("This reference would exceed the message length limit.","ใส่ไม่ได้ ข้อความจะยาวเกินกำหนด");return;
     }
     close();
     el.setRangeText(insert.text,token.from,token.to,"end");

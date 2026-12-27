@@ -5,9 +5,9 @@ import { phoneGroup } from "./phone-notify.js";
 
 export const NOTIFY_KEY = "century-notify-v1";
 export const NOTIFY_TYPES = [
-  { id: "needs", en: "Needs you", th: "รอคุณอยู่", subEn: "Approvals, questions for you and terminals waiting for input", subTh: "คำขออนุมัติ คำถามถึงคุณ และเทอร์มินัลที่รอคำตอบ", on: true },
+  { id: "needs", en: "Needs you", th: "รอคุณอยู่", subEn: "Approvals, questions for you and terminals waiting for input", subTh: "คำขออนุญาต คำถามถึงคุณ และเทอร์มินัลที่รอคำตอบ", on: true },
   { id: "mention", en: "Mentions of you", th: "มีคนกล่าวถึงคุณ", subEn: "@You or your display name in any channel or task", subTh: "@You หรือชื่อของคุณ ในทุกห้องและทุกงาน", on: true },
-  { id: "assigned", en: "Assigned to you", th: "งานที่มอบหมายให้คุณ", subEn: "A board card or an issue gets you as its assignee", subTh: "การ์ดบนบอร์ดหรือ issue ที่ระบุคุณเป็นผู้รับผิดชอบ", on: true },
+  { id: "assigned", en: "Assigned to you", th: "งานที่มอบหมายให้คุณ", subEn: "A board card or an issue gets you as its assignee", subTh: "การ์ดบนบอร์ดหรือ Issue ที่ระบุคุณเป็นผู้รับผิดชอบ", on: true },
   { id: "conflict", en: "Sync conflicts", th: "ไฟล์ซิงก์ขัดกัน", subEn: "A sync kept files changed on this computer", subTh: "การซิงก์เก็บไฟล์ที่แก้บนเครื่องนี้ไว้", on: true },
   { id: "turn", en: "Agent finished a turn", th: "เอเจนต์ทำงานรอบนี้เสร็จ", subEn: "Off by default: every finished turn on this computer", subTh: "ปิดไว้เป็นค่าเริ่มต้น: ทุกครั้งที่เอเจนต์บนเครื่องนี้ทำงานเสร็จหนึ่งรอบ", on: false },
 ];
@@ -65,7 +65,7 @@ export function notificationsPanel(state, { row, group, sw, t }) {
   const mac = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "");
   const lead = t(
     "Century tells you when agents need you, even when its window is in the background. Nothing is sent while the window is focused and the item is already on screen.",
-    "Century จะแจ้งเตือนเมื่อเอเจนต์รอให้คุณตอบหรืออนุมัติ แม้หน้าต่างจะอยู่เบื้องหลัง และจะไม่แจ้งถ้าหน้าต่างเปิดอยู่และกำลังแสดงรายการนั้น");
+    "Century จะแจ้งเตือนเมื่อเอเจนต์รอให้คุณตอบหรืออนุญาต แม้หน้าต่างจะอยู่เบื้องหลัง และจะไม่แจ้งถ้าหน้าต่างเปิดอยู่และกำลังแสดงรายการนั้น");
   const types = NOTIFY_TYPES.map((x) => row(esc(th ? x.th : x.en), esc(th ? x.subTh : x.subEn),
     sw(p.types[x.id], th ? x.th : x.en, "notify-type", x.id))).join("");
   const time = (key, value, label) => `<input class="ap-input set-time" type="time" value="${esc(value)}" data-change="notify-quiet-${key}" aria-label="${esc(label)}"${p.quiet.on ? "" : " disabled"}>`;

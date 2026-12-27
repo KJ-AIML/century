@@ -1,5 +1,5 @@
-import { L } from "./chat-th.js";
-import { avatar, btn, esc, icon } from "./visuals.js";
+import { L, T } from "./chat-th.js";
+import { avatar, btn, esc, icon, modes } from "./visuals.js";
 import * as sk from "./skeleton.js";
 import { inlineMarkdown } from "./reader.js";
 import { threadAttachments, attachmentRowsHtml } from "./chat-images.js";
@@ -34,7 +34,7 @@ export function demoOptions(id) {
   const model=who?.provider||"Model";
   return {editable:true,selection:{model:"example-standard",effort:"medium",permission:"ask"},
     models:[{id:"example-standard",label:model+" · Standard",efforts:["low","medium","high"]},{id:"example-deep",label:model+" · Extended",efforts:["medium","high","max"]}],
-    permissions:[{id:"ask",label:"Ask first"},{id:"read",label:"Read only"}]};
+    permissions:[{id:"ask",label:T("Ask first","ถามก่อน")},{id:"read",label:T("Read only","อ่านอย่างเดียว")}]};
 }
 const groupButton = (name,act,id,selected) => btn(name,act,{id,cls:"wb-choice",attrs:'aria-pressed="'+Boolean(selected)+'"'});
 
@@ -63,8 +63,8 @@ function stepCheck(row) {
 function stepForm(taskId,parent) {
   const key=esc("step-"+taskId+"-"+(parent||"root"));
   return '<form data-form="step" class="step-form" data-task="'+esc(taskId)+'" data-parent="'+esc(parent||"")+'">'+
-    icon("plus",14)+'<input data-draft="'+key+'" name="title" maxlength="240" required aria-label="'+(parent?"New substep":"New step")+
-    '" placeholder="'+(parent?"Add a substep…":"Add a step…")+'"><button type="submit">Add</button></form>';
+    icon("plus",14)+'<input data-draft="'+key+'" name="title" maxlength="240" required aria-label="'+(parent?T("New substep", "ขั้นตอนย่อยใหม่"):T("New step", "ขั้นตอนใหม่"))+
+    '" placeholder="'+(parent?T("Add a substep…", "เพิ่มขั้นตอนย่อย…"):T("Add a step…", "เพิ่มขั้นตอน…"))+'"><button type="submit">' + T("Add", "เพิ่ม") + '</button></form>';
 }
 export function stepsPanel(s) {
   const rows=cardTools(s).steps;
@@ -76,16 +76,16 @@ export function stepsPanel(s) {
   const parentRows=rows.filter(row=>!row.parentId).map(row=>{
     const sub=children.get(row.id)||[];
     return '<div class="step-item">'+stepCheck(row)+'<details data-expand="step-'+esc(row.id)+'"><summary data-focus="expand-'+esc(row.id)+'">'+
-      '<strong>'+esc(row.title)+'</strong><small>'+(sub.length?sub.filter(v=>v.done).length+" / "+sub.length:"Substeps")+'</small>'+icon("right",12)+'</summary>'+
+      '<strong>'+esc(row.title)+'</strong><small>'+(sub.length?sub.filter(v=>v.done).length+" / "+sub.length:T("Substeps", "ขั้นตอนย่อย"))+'</small>'+icon("right",12)+'</summary>'+
       '<div class="substeps">'+sub.map(v=>'<div class="step-item">'+stepCheck(v)+'<span>'+esc(v.title)+'</span></div>').join("")+
       stepForm(s.taskId,row.id)+'</div></details></div>';
   }).join("");
   const plans=currentPlans(s).map(plan=>{
-    const name=s.data.sessions.find(session=>session.id===plan.sessionId)?.name || "Provider";
-    return '<section class="provider-plan"><h4>'+esc(name)+' · Reported plan</h4>'+plan.steps.map(step=>
+    const name=s.data.sessions.find(session=>session.id===plan.sessionId)?.name || T("Provider", "ผู้ให้บริการ");
+    return '<section class="provider-plan"><h4>'+esc(name)+' · '+T("Reported plan","แผนที่รายงาน")+'</h4>'+plan.steps.map(step=>
       '<div class="plan-step" data-state="'+esc(step.status)+'">'+icon(step.status==="completed"?"check":step.status==="inProgress"?"waves":"clock",13)+esc(step.title)+'</div>').join("")+'</section>';
   }).join("");
-  return '<div class="steps-list">'+(parentRows||(!plans?'<p class="wb-empty">Add the first step to this card.</p>':""))+'</div>'+
+  return '<div class="steps-list">'+(parentRows||(!plans?'<p class="wb-empty">' + T("Add the first step to this card.", "เพิ่มขั้นตอนแรกของการ์ดนี้") + '</p>':""))+'</div>'+
     stepForm(s.taskId,"")+plans;
 }
 export function modelLabel(s,taskId) {
@@ -97,10 +97,10 @@ export function composerMeter(s) {
   const readings=s.insights?.usage||[];
   const last=target&&readings.filter(row=>row.sessionId===target.id&&Number.isFinite(row.contextUsed)&&row.contextWindow>0)
     .reduce((a,b)=>!a||b.at>a.at?b:a,null);
-  if(last) return btn("Context "+Math.round(100*last.contextUsed/last.contextWindow)+"%","nav",{cls:"composer-meter",glyph:"clock",attrs:'data-view="tokens"',title:last.contextUsed+" of "+last.contextWindow+" tokens from the provider"});
+  if(last) return btn(T("Context ","บริบท ")+Math.round(100*last.contextUsed/last.contextWindow)+"%","nav",{cls:"composer-meter",glyph:"clock",attrs:'data-view="tokens"',title:T(last.contextUsed+" of "+last.contextWindow+" tokens from the provider","ใช้ไป "+last.contextUsed+" จาก "+last.contextWindow+" โทเค็น (ข้อมูลจากผู้ให้บริการ)")});
   const measured=readings.filter(row=>Number.isFinite(row.input)&&Number.isFinite(row.output));
-  const text=measured.length?Intl.NumberFormat(undefined,{notation:"compact",maximumFractionDigits:1}).format(measured.reduce((sum,row)=>sum+row.input+row.output,0))+" project tokens":L("Usage details");
-  return btn(text,"nav",{cls:"composer-meter",glyph:"waves",attrs:'data-view="tokens"',title:"View project tokens and cache information"});
+  const text=measured.length?Intl.NumberFormat(undefined,{notation:"compact",maximumFractionDigits:1}).format(measured.reduce((sum,row)=>sum+row.input+row.output,0))+T(" project tokens"," โทเค็นในโปรเจกต์"):L("Usage details");
+  return btn(text,"nav",{cls:"composer-meter",glyph:"waves",attrs:'data-view="tokens"',title:T("View project tokens and cache information", "ดูโทเค็นและแคชของโปรเจกต์")});
 }
 export function modelPicker(s) {
   const p=s.picker;
@@ -115,26 +115,26 @@ export function modelPicker(s) {
   const matches=v=>String(v||"").toLocaleLowerCase().includes((p.query||"").toLocaleLowerCase());
   const peopleRows=people.filter(person=>(!p.provider||person.provider===p.provider)&&(matches(person.name)||matches(person.provider)||person.id===p.sessionId)).map(person=>
     '<button class="picker-row" type="button" data-act="pick-session" data-id="'+esc(person.id)+'" aria-pressed="'+(person.id===p.sessionId)+'">'+agentFace(person, "tiny")+
-    '<strong>'+esc(person.name)+'</strong><small>'+esc(person.mode)+'</small>'+(person.id===p.sessionId?icon("check",13):"")+'</button>').join("");
-  const models=options?.editable ? '<div class="picker-models"><h4>Model</h4>'+
-    groupButton("Provider default","pick-model","",!p.model)+choices.filter(v=>matches(v.label)||matches(v.id)||matches(active?.name)||matches(active?.provider)).map(v=>
+    '<strong>'+esc(person.name)+'</strong><small>'+esc(person.mode==="example"?T("example","ตัวอย่าง"):T(person.mode,modes[person.mode]||person.mode))+'</small>'+(person.id===p.sessionId?icon("check",13):"")+'</button>').join("");
+  const models=options?.editable ? '<div class="picker-models"><h4>'+T("Model","โมเดล")+'</h4>'+
+    groupButton(T("Provider default", "ค่าเริ่มต้นของผู้ให้บริการ"),"pick-model","",!p.model)+choices.filter(v=>matches(v.label)||matches(v.id)||matches(active?.name)||matches(active?.provider)).map(v=>
       groupButton(v.label||v.id,"pick-model",v.id,p.model===v.id)).join("")+'</div>' : "";
   const details=options?.editable ? '<div class="picker-settings">'+
-    (efforts.length?'<div class="effort-head"><strong>Reasoning</strong><span>'+esc(p.effort||"Provider default")+'</span></div>'+
+    (efforts.length?'<div class="effort-head"><strong>'+T("Reasoning","ระดับการคิด")+'</strong><span>'+esc(p.effort||T("Provider default", "ค่าเริ่มต้นของผู้ให้บริการ"))+'</span></div>'+
     '<div class="effort-orbit" data-style="'+esc(p.style||"Orbit")+'" style="--effort:'+((Math.max(index,0)+.5)/efforts.length*100)+'%"><i></i>'+
-    '<input type="range" data-change="effort-slider" aria-label="Reasoning effort" min="0" max="'+(efforts.length-1)+'" value="'+Math.max(0,index)+'" aria-valuetext="'+esc(p.effort||"Provider default")+'"></div>'+
-    '<div class="effort-levels">'+groupButton("Default","pick-effort","",!p.effort)+efforts.map(name=>groupButton(name,"pick-effort",name,name===p.effort)).join("")+'</div>':"")+
-    (efforts.length?'<div class="orbit-styles" aria-label="Slider appearance">'+modeStyles.map(v=>groupButton(v,"pick-style",v,v===(p.style||"Orbit"))).join("")+'</div>':"")+
-    ((options.permissions||[]).length?'<label class="picker-permission">'+icon("check",13)+'Approval policy<select data-change="pick-permission">'+
+    '<input type="range" data-change="effort-slider" aria-label="'+T("Reasoning effort","ระดับการคิด")+'" min="0" max="'+(efforts.length-1)+'" value="'+Math.max(0,index)+'" aria-valuetext="'+esc(p.effort||T("Provider default", "ค่าเริ่มต้นของผู้ให้บริการ"))+'"></div>'+
+    '<div class="effort-levels">'+groupButton(T("Default", "ค่าเริ่มต้น"),"pick-effort","",!p.effort)+efforts.map(name=>groupButton(name,"pick-effort",name,name===p.effort)).join("")+'</div>':"")+
+    (efforts.length?'<div class="orbit-styles" aria-label="' + T("Slider appearance", "รูปแบบแถบเลื่อน") + '">'+modeStyles.map(v=>groupButton(v,"pick-style",v,v===(p.style||"Orbit"))).join("")+'</div>':"")+
+    ((options.permissions||[]).length?'<label class="picker-permission">'+icon("check",13)+T("Approval policy","การขออนุญาต")+'<select data-change="pick-permission">'+
       options.permissions.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===p.permission?"selected":"")+'>'+esc(v.label)+'</option>').join("")+'</select></label>':"")+'</div>':
-    active?'<p class="picker-description">'+esc(p.error||options?.reason||"Reading the session’s capabilities…")+'</p>':"";
+    active?'<p class="picker-description">'+esc(p.error||options?.reason||T("Reading the session’s capabilities…", "กำลังอ่านว่าเซสชันนี้ทำอะไรได้…"))+'</p>':"";
   const providers=[...new Set(people.map(person=>person.provider))];
-  return '<div class="picker-head"><strong>'+(p.example?"Model picker · Interactive example":"Session &amp; model")+'</strong>'+btn("","close-flyout",{glyph:"x",cls:"icon-button",title:"Close model picker"})+'</div>'+
-    '<label class="picker-search">'+icon("search",15)+'<input id="model-query" aria-label="Search sessions and models" value="'+esc(p.query||"")+'" placeholder="Search sessions and models"></label>'+
-    '<div class="picker-filters">'+groupButton("All","pick-provider","",!p.provider)+providers.map(v=>groupButton(v,"pick-provider",v,v===p.provider)).join("")+'</div>'+
-    '<div class="picker-scroll" data-scroll="model-picker" data-follow="off"><div class="picker-sessions">'+peopleRows+(peopleRows?"":'<p class="wb-empty">No matching sessions.</p>')+'</div>'+models+details+'</div>'+
-    '<footer class="picker-footer">'+(p.example?'<small>Sample settings</small>':btn("New session","new-session",{cls:"text-button",glyph:"plus"}))+
-    '<button type="button" class="button primary" data-act="apply-model" '+(!active||p.loading||p.saving||p.error?'disabled':'')+'>'+esc(p.saving?"Saving…":p.example?"Apply to example":"Use for next message")+'</button></footer>';
+  return '<div class="picker-head"><strong>'+(p.example?T("Model picker · Interactive example", "ตัวเลือกโมเดล · ตัวอย่างให้ลอง"):T("Session &amp; model","เซสชันและโมเดล"))+'</strong>'+btn("","close-flyout",{glyph:"x",cls:"icon-button",title:T("Close model picker", "ปิดตัวเลือกโมเดล")})+'</div>'+
+    '<label class="picker-search">'+icon("search",15)+'<input id="model-query" aria-label="' + T("Search sessions and models", "ค้นหาเซสชันและโมเดล") + '" value="'+esc(p.query||"")+'" placeholder="' + T("Search sessions and models", "ค้นหาเซสชันและโมเดล") + '"></label>'+
+    '<div class="picker-filters">'+groupButton(T("All", "ทั้งหมด"),"pick-provider","",!p.provider)+providers.map(v=>groupButton(v,"pick-provider",v,v===p.provider)).join("")+'</div>'+
+    '<div class="picker-scroll" data-scroll="model-picker" data-follow="off"><div class="picker-sessions">'+peopleRows+(peopleRows?"":'<p class="wb-empty">' + T("No matching sessions.", "ไม่มีเซสชันที่ตรงกัน") + '</p>')+'</div>'+models+details+'</div>'+
+    '<footer class="picker-footer">'+(p.example?'<small>' + T("Sample settings", "การตั้งค่าตัวอย่าง") + '</small>':btn(T("New session", "เซสชันใหม่"),"new-session",{cls:"text-button",glyph:"plus"}))+
+    '<button type="button" class="button primary" data-act="apply-model" '+(!active||p.loading||p.saving||p.error?'disabled':'')+'>'+esc(p.saving?T("Saving…", "กำลังบันทึก…"):p.example?T("Apply to example", "ใช้กับตัวอย่าง"):T("Use for next message", "ใช้กับข้อความถัดไป"))+'</button></footer>';
 }
 function htmlTextPreview(source) {
   const template=document.createElement("template");
@@ -175,10 +175,10 @@ export function missingFileText(s,path,owner) {
   if(inChannel(s)&&sharedInSpace(s,path))return L("This file is shared in the Space. Open it in #share-resources.");
   if(owner)return L("This file is on")+" "+owner.device+". "+L("Ask")+" "+owner.agentName+" ("+owner.device+") "+L("to share it to share-resources/ so this device can open it.");
   if(inChannel(s))return L("This file is not in this device's folder. If another device made it, ask its agent to share it to share-resources/.");
-  return "This file is a reference in the conversation. Attach its checkout to read it.";
+  return T("This file is a reference in the conversation. Attach its checkout to read it.", "ไฟล์นี้เป็นเพียงการอ้างอิงในบทสนทนา แนบโฟลเดอร์ที่มีไฟล์นี้เพื่อเปิดอ่าน");
 }
 export function shareRequestBody(owner,path) {
-  return "@"+owner.agentName+" please copy "+path+" into share-resources/ so every device in the Space can open it, then reply with its new path.";
+  return T("@"+owner.agentName+" please copy "+path+" into share-resources/ so every device in the Space can open it, then reply with its new path.","@"+owner.agentName+" ช่วยคัดลอก "+path+" ไปไว้ใน share-resources/ ให้ทุกเครื่องใน Space เปิดได้ แล้วตอบกลับด้วยที่อยู่ใหม่ของไฟล์");
 }
 export function artifactsPanel(s,expanded=false) {
   const files=cardTools(s).files, filter=s.artifactFilter||"all";
@@ -199,16 +199,16 @@ export function artifactsPanel(s,expanded=false) {
       else if(d.text!=null) {
         if(file.format==="source"||!["html","markdown"].includes(d.kind)) content='<pre>'+esc(d.text)+'</pre>';
         else content='<div class="artifact-document reader-markdown">'+(d.kind==="markdown"?inlineMarkdown(d.text):htmlTextPreview(d.text))+'</div>';
-      } else content='<p class="wb-empty">Preview unavailable for this file type.</p>';
+      } else content='<p class="wb-empty">' + T("Preview unavailable for this file type.", "ไฟล์ประเภทนี้ไม่มีตัวอย่าง") + '</p>';
     }
     preview='<article class="artifact-preview"><header><strong>'+esc(file.path)+'</strong><div>'+
-      (expanded?'':btn("Expand","expand-file",{cls:"text-button",glyph:"open",title:"Read this file in a larger window"}))+
-      btn("",expanded?"collapse-file":"close-file",{cls:"icon-button",glyph:"x",title:expanded?"Close file reader":"Close preview"})+'</div></header>'+
-      (d?.text!=null&&["html","markdown"].includes(d.kind)?'<div class="file-formats">'+groupButton("Preview","file-format","preview",file.format!=="source")+groupButton("Source","file-format","source",file.format==="source")+'</div>':"")+
-      '<div class="artifact-body" tabindex="0" aria-label="File content" data-scroll="'+(expanded?"large-file-":"file-")+esc(file.path)+'" data-follow="off">'+content+'</div>'+
-      (d?.truncated?'<small>Showing the start of this file.</small>':"")+
-      '<footer>'+btn("Add to message","insert-file",{id:file.path,cls:"text-button",glyph:"plus"})+
-      (d?btn(typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "") ? "Reveal in Finder" : "Show in Explorer","reveal-file",{id:file.path,cls:"text-button",glyph:"folder"}):"")+'</footer></article>';
+      (expanded?'':btn(T("Expand", "ขยาย"),"expand-file",{cls:"text-button",glyph:"open",title:T("Read this file in a larger window", "อ่านไฟล์นี้ในหน้าต่างใหญ่")}))+
+      btn("",expanded?"collapse-file":"close-file",{cls:"icon-button",glyph:"x",title:expanded?T("Close file reader", "ปิดหน้าต่างอ่านไฟล์"):T("Close preview", "ปิดตัวอย่าง")})+'</div></header>'+
+      (d?.text!=null&&["html","markdown"].includes(d.kind)?'<div class="file-formats">'+groupButton(L("Preview"),"file-format","preview",file.format!=="source")+groupButton(L("Source"),"file-format","source",file.format==="source")+'</div>':"")+
+      '<div class="artifact-body" tabindex="0" aria-label="' + T("File content", "เนื้อหาไฟล์") + '" data-scroll="'+(expanded?"large-file-":"file-")+esc(file.path)+'" data-follow="off">'+content+'</div>'+
+      (d?.truncated?'<small>' + T("Showing the start of this file.", "แสดงเฉพาะส่วนต้นของไฟล์") + '</small>':"")+
+      '<footer>'+btn(T("Add to message", "เพิ่มในข้อความ"),"insert-file",{id:file.path,cls:"text-button",glyph:"plus"})+
+      (d?btn(typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "") ? T("Reveal in Finder", "แสดงใน Finder") : T("Show in Explorer", "แสดงใน Explorer"),"reveal-file",{id:file.path,cls:"text-button",glyph:"folder"}):"")+'</footer></article>';
   }
   if(expanded)return preview;
   return '<section class="artifact-section"><header><h3>'+L(inChannel(s) ? "Files in this channel" : "Files on this card")+' <small>'+(channelSpace(s)?.usage.count ?? files.length+posted.length)+'</small></h3>'+
@@ -307,6 +307,6 @@ export function bindDividers(save) {
   });
 }
 export function divider(side) {
-  return '<div class="pane-divider divider-'+side+'" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize '+(side==="rail"?"sidebar":"context panel")+
+  return '<div class="pane-divider divider-'+side+'" role="separator" tabindex="0" aria-orientation="vertical" aria-label="'+(side==="rail"?T("Resize sidebar","ปรับความกว้างแถบข้าง"):T("Resize context panel","ปรับความกว้างแผงรายละเอียด"))+
     '" aria-valuemin="'+(side==="rail"?164:182)+'" aria-valuemax="'+(side==="rail"?360:clampPane("context",1e6,typeof innerWidth==="number"?innerWidth:1440))+'" data-pane="'+side+'" data-focus="pane-'+side+'"></div>';
 }

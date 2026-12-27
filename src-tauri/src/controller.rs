@@ -348,6 +348,8 @@ impl Controller {
             "unread.mark" => return self.store.apply(op, pick(&p, &["taskId", "seq"])),
             // The owner touched this computer; a write a minute, so it does not wake the board worker.
             "presence.touch" | "away.seen" => return self.store.apply(op, json!({})),
+            "unread.named" => return self.store.apply(op, pick(&p, &["names"])),
+            "unread.namedSeen" => return self.store.apply(op, pick(&p, &["taskId", "messageIds"])),
             "session.inbox" => return self.store.apply(op, pick(&p, &["sessionId", "after"])),
             "session.connection" => {
                 self.store.require_local_agent(field(&p,"sessionId")?)?;
@@ -576,6 +578,12 @@ impl Controller {
         let _ = self.board.wake.try_send(());
         (self.changed)();
         Ok(result)
+    }
+
+    /// A change made outside `dispatch` (lib.rs `route`): wake deliveries and repaint.
+    pub(crate) fn board_changed(&self) {
+        let _ = self.board.wake.try_send(());
+        (self.changed)();
     }
 
     fn session_guide(

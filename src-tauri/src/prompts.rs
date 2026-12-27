@@ -35,7 +35,7 @@ const TITLE_MAX: usize = 300;
 /// A question's own text. It is also the key its answer comes back under, so ui/requests.js
 /// (`QUESTION_MAX`) must keep all of it, with the "…" that `clip` adds.
 const QUESTION_MAX: usize = 1_000;
-const DETAIL_MAX: usize = 1_500;
+pub(crate) const DETAIL_MAX: usize = 1_500;
 const LABEL_MAX: usize = 300;
 const TEXT_MAX: usize = 2_000;
 
@@ -54,7 +54,7 @@ pub fn clip(text: &str, max: usize) -> String {
     }
 }
 
-fn one_line(text: &str, max: usize) -> String {
+pub(crate) fn one_line(text: &str, max: usize) -> String {
     clip(&text.split_whitespace().collect::<Vec<_>>().join(" "), max)
 }
 
@@ -174,6 +174,13 @@ pub fn checked_spec(spec: &Value) -> Result<Value, String> {
         out["trust"] = json!(trust);
         if let Some(cli) = spec["cli"].as_str().filter(|c| matches!(*c, "Claude" | "Codex" | "Grok" | "Agy" | "OpenCode" | "Pi")) {
             out["cli"] = json!(cli);
+        }
+    }
+    // Suggested cards (card_proposals.rs): a list that no longer checks out is dropped, and the
+    // request stays a plain one that can only be turned down.
+    if kind == "choice" && spec["cards"].is_array() {
+        if let Ok(cards) = crate::card_proposals::checked_cards(&spec["cards"]) {
+            out["cards"] = cards;
         }
     }
     if kind == "setup" {
@@ -591,10 +598,13 @@ pub fn claude_decision(input: &Value, answer: &Value) -> Value {
 
 /// A request card post: readable text, then the tagged line other devices render from.
 pub fn request_body(agent: &str, id: &str, spec: &Value) -> String {
-    let mut text = format!("{agent} needs your answer: {}", spec["title"].as_str().unwrap_or(""));
+    let mut text = match spec["cards"].as_array() {
+        Some(cards) => format!("{agent} suggests {} for the board. Nothing is added until you choose.", crate::card_proposals::count_cards(cards.len())),
+        None => format!("{agent} needs your answer: {}", spec["title"].as_str().unwrap_or("")),
+    };
     if let Some(detail) = spec["detail"].as_str().filter(|d| !d.is_empty()) {
         text.push('\n');
-        text.push_str(&clip(detail, 400));
+        text.push_str(&clip(detail, if spec["cards"].is_array() { DETAIL_MAX } else { 400 }));
     }
     let labels: Vec<String> = spec["options"]
         .as_array()
@@ -602,7 +612,7 @@ pub fn request_body(agent: &str, id: &str, spec: &Value) -> String {
         .flatten()
         .filter_map(|o| o["label"].as_str().map(str::to_owned))
         .collect();
-    if !labels.is_empty() {
+    if !labels.is_empty() && !spec["cards"].is_array() {
         text.push_str(&format!("\nOptions: {}", labels.join(" / ")));
     }
     if spec["kind"] == "setup" {
@@ -645,6 +655,14 @@ pub fn status_body(id: &str, status: &str, label: &str, by: &str, device: &str, 
     let tagged = json!({"v": 1, "id": id, "status": status, "label": one_line(label, LABEL_MAX),
         "by": one_line(by, 120), "device": one_line(device, 80), "at": at});
     format!("{line}\n{STATUS_TAG}{tagged}")
+}
+
+/// The outcome of suggested cards: `added` lists every card added so far, so each device shows
+/// the same list (crate::card_proposals).
+pub(crate) fn cards_status_body(id: &str, label: &str, by: &str, device: &str, at: i64, added: &[Value]) -> String {
+    let tagged = json!({"v": 1, "id": id, "status": "answered", "label": one_line(label, LABEL_MAX),
+        "by": one_line(by, 120), "device": one_line(device, 80), "at": at, "added": added});
+    format!("{label} · by {by} on {device}\n{STATUS_TAG}{tagged}")
 }
 
 /// The device name in an imported human author ("You · SAM" → "SAM").

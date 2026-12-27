@@ -33,7 +33,7 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
 /// The names that mean "you" in a post (`@You`, your profile name), as one regex. Same shape as
 /// the UI's mention highlight (ui/views.js): `@Name` not preceded by a word character or `@`, and
 /// not followed by a word character; case-sensitive.
-fn mention_pattern(p: &Value) -> Result<Option<Regex>> {
+pub(super) fn mention_pattern(p: &Value) -> Result<Option<Regex>> {
     let names = match &p["names"] {
         Value::Null => Vec::new(),
         Value::Array(list) => list.iter().map(|v| v.as_str().ok_or("names must be text.")).collect::<std::result::Result<Vec<_>, _>>()?,
@@ -56,7 +56,7 @@ fn mention_pattern(p: &Value) -> Result<Option<Regex>> {
 }
 
 /// True when `body` mentions you outside code.
-fn mentions(body: &str, pattern: &Regex) -> bool {
+pub(super) fn mentions(body: &str, pattern: &Regex) -> bool {
     let mut text = String::with_capacity(body.len());
     for (i, block) in body.split("```").enumerate() {
         if i % 2 == 0 {

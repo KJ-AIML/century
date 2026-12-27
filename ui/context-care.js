@@ -51,7 +51,7 @@ export function contextCard(session, th = chatTh()) {
   const restarting = c.state === "restarting";
   const note = c.state === "full"
     ? `<p class="run-reason ctx-full" role="status">${icon("alert", 13)}<span>${esc(T(`Stopped · context full${c.reason ? " (" + c.reason + ")" : ""}. Restart with summary starts a fresh session with the same name, cards and channels.`,
-      `หยุด · บริบทเต็ม${c.reason ? " (" + c.reason + ")" : ""} เริ่มใหม่พร้อมสรุปจะเปิด session ใหม่ที่ใช้ชื่อ การ์ด และห้องเดิม`, th))}</span></p>`
+      `หยุด · บริบทเต็ม${c.reason ? " (" + c.reason + ")" : ""} เริ่มใหม่พร้อมสรุปจะเปิดเซสชันใหม่ที่ใช้ชื่อ การ์ด และห้องเดิม`, th))}</span></p>`
     : restarting ? `<p class="run-hint" role="status">${esc(T("Restarting with a summary…", "กำลังเริ่มใหม่พร้อมสรุป…", th))}</p>` : "";
   const line = c.pct !== null || c.state === "full"
     ? `${contextMeter(session, th)}<small>${esc(T("Display only: the CLI compacts its own context.", "แสดงอย่างเดียว: CLI บีบอัดบริบทเอง", th))}${c.restarts ? esc(T(` · restarted with a summary ${c.restarts}×`, ` · เริ่มใหม่พร้อมสรุป ${c.restarts} ครั้ง`, th)) : ""}</small>`
@@ -83,7 +83,7 @@ export function contextDetail(session, th = chatTh()) {
   const c = contextOf(session) || {};
   const body = `<p class="ny-note is-warn">${icon("alert", 14)}<span>${esc(T(
     `${session.name} stopped because its context is full${c.reason ? " (" + c.reason + ")" : ""}. Restart with summary starts a fresh ${session.provider} session for it with a summary of the board: same name, cards, channels and threads, and nothing addressed to it is lost.`,
-    `${session.name} หยุดเพราะบริบทเต็ม${c.reason ? " (" + c.reason + ")" : ""} เริ่มใหม่พร้อมสรุปจะเปิด session ${session.provider} ใหม่พร้อมสรุปจากบอร์ด ใช้ชื่อ การ์ด ห้อง และเธรดเดิม และไม่มีข้อความที่ส่งถึงมันหายไป`, th))}</span></p>`;
+    `${session.name} หยุดเพราะบริบทเต็ม${c.reason ? " (" + c.reason + ")" : ""} เริ่มใหม่พร้อมสรุปจะเปิดเซสชัน ${session.provider} ใหม่พร้อมสรุปจากบอร์ด ใช้ชื่อ การ์ด ห้อง และเธรดเดิม และไม่มีข้อความที่ส่งถึงมันหายไป`, th))}</span></p>`;
   return { body, acts: restartButton(session.id, T("Restart with summary", "เริ่มใหม่พร้อมสรุป", th), "ny-btn is-primary") };
 }
 

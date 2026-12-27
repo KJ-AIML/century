@@ -4,6 +4,8 @@
 let TH = false;
 export const setChatLang = (s) => { TH = s?.settings?.language === "th"; };
 export const chatTh = () => TH;
+/** English and Thai side by side, for copy that is not in the dictionary below. */
+export const T = (en, th) => (TH ? th : en);
 
 const DICT = {
   // file tab in the work panel (Batch 2 P3, file-preview.js)
@@ -18,10 +20,10 @@ const DICT = {
   "Showing the first 128 KiB of": "แสดง 128 KiB แรกจากทั้งหมด", "Preview isn't supported for this file type yet": "ยังแสดงตัวอย่างไฟล์ประเภทนี้ไม่ได้",
   "Comment on lines or a region: coming soon": "การคอมเมนต์บรรทัดหรือบริเวณในรูป: เร็ว ๆ นี้",
   "Message unavailable": "ไม่พบข้อความ",
-  "Couldn't load the original from the relay. Try again fetches it.": "โหลดข้อความต้นฉบับจาก relay ไม่ได้ กด ลองอีกครั้ง เพื่อดึงใหม่",
+  "Couldn't load the original from the relay. Try again fetches it.": "โหลดข้อความต้นฉบับจากรีเลย์ไม่ได้ กด ลองอีกครั้ง เพื่อดึงใหม่",
   "Attachment": "ไฟล์แนบ",
   "Esc cancels the reply and keeps your draft": "กด Esc เพื่อยกเลิกการตอบและเก็บร่างไว้",
-  "Comment only. This does not approve or deny.": "แสดงความคิดเห็นเท่านั้น ไม่มีผลอนุมัติหรือปฏิเสธ",
+  "Comment only. This does not approve or deny.": "แสดงความคิดเห็นเท่านั้น ไม่มีผลอนุญาตหรือปฏิเสธ",
   // header and roster
   "In this channel": "ในห้องนี้", "On this card": "บนการ์ดนี้", "Add": "เพิ่ม", "Terminal": "เทอร์มินัล",
   "Copy agent brief": "คัดลอก brief ให้เอเจนต์", "Back": "ย้อนกลับ", "Task board": "บอร์ดงาน",
@@ -35,7 +37,7 @@ const DICT = {
   "Channel tools": "เครื่องมือของห้อง", "Channel conversation": "บทสนทนาในห้อง", "Read channel messages": "อ่านข้อความในห้อง",
   // inspector
   "Files": "ไฟล์", "Steps": "ขั้นตอน", "People": "คน", "Card": "การ์ด", "Channel": "ห้อง", "Task steps": "ขั้นตอนงาน", "Steps complete": "ขั้นตอนเสร็จครบ",
-  "Participants": "ผู้ร่วมงาน", "Manage": "จัดการ", "No sessions have joined this task.": "ยังไม่มี session เข้าร่วมงานนี้",
+  "Participants": "ผู้ร่วมงาน", "Manage": "จัดการ", "No sessions have joined this task.": "ยังไม่มีเซสชันเข้าร่วมงานนี้",
   "Agents in this channel": "เอเจนต์ในห้องนี้", "No agents have joined this channel.": "ยังไม่มีเอเจนต์เข้าห้องนี้",
   "Task stage": "สถานะงาน", "Close details": "ปิดรายละเอียด", "Task context": "บริบทของงาน", "No participants yet": "ยังไม่มีผู้ร่วมงาน",
   "About this channel": "เกี่ยวกับห้องนี้", "Copy channel ID": "คัดลอก ID ของห้อง", "Copy task ID": "คัดลอก ID ของงาน",
@@ -63,10 +65,10 @@ const DICT = {
   "Add an agent first": "เพิ่มเอเจนต์ก่อน", "Search files or enter a local URL": "ค้นหาไฟล์หรือใส่ URL ในเครื่อง",
   "Search tools and background tasks": "ค้นหาเครื่องมือและงานเบื้องหลัง", "No matching tools.": "ไม่มีเครื่องมือที่ตรงกัน",
   "Background tasks": "งานเบื้องหลัง", "All agents on": "เอเจนต์ทั้งหมดใน", "Nothing running.": "ไม่มีงานที่กำลังทำ", "No agents yet.": "ยังไม่มีเอเจนต์",
-  "See all in Sessions": "ดูทั้งหมดใน Sessions", "waiting": "รอมา", "Done": "เสร็จแล้ว",
+  "See all in Sessions": "ดูทั้งหมดในเซสชัน", "waiting": "รอมา", "Done": "เสร็จแล้ว",
   "Coming soon. Closing this tab or the panel never stops a job.": "เร็ว ๆ นี้ การปิดแท็บหรือแผงนี้ไม่หยุดงานที่กำลังทำ",
   // composer
-  "Attach images or files": "แนบรูปหรือไฟล์", "Attachments": "ไฟล์แนบ", "Attachments in this conversation": "ไฟล์แนบในบทสนทนานี้", "Everyone": "ทุกคน", "Session & model": "Session และโมเดล", "Usage details": "รายละเอียดการใช้งาน", "Post": "โพสต์",
+  "Attach images or files": "แนบรูปหรือไฟล์", "Attachments": "ไฟล์แนบ", "Attachments in this conversation": "ไฟล์แนบในบทสนทนานี้", "Everyone": "ทุกคน", "Session & model": "เซสชันและโมเดล", "Usage details": "รายละเอียดการใช้งาน", "Post": "โพสต์",
   "Post reply": "โพสต์คำตอบ", "Write a reply…": "เขียนคำตอบ…", "Cancel reply": "ยกเลิกการตอบ", "Message kind": "ประเภทข้อความ",
   "Addressed to": "ส่งถึง", "Board post": "โพสต์บนบอร์ด", "Agent turn": "ให้เอเจนต์ทำงาน", "to post": "เพื่อโพสต์",
   "Attach a file or insert a reference": "แนบไฟล์หรือใส่การอ้างอิง",
@@ -79,7 +81,7 @@ const DICT = {
   "Running": "กำลังทำงาน", "Ready": "พร้อม", "starting": "กำลังเริ่ม", "failed to start": "เริ่มไม่สำเร็จ", "stopped": "หยุดแล้ว",
   "not started": "ยังไม่ได้เริ่ม", "not running": "ไม่ได้รันอยู่", "not run by Century": "Century ไม่ได้รันเอง", "not restarted": "เริ่มใหม่ไม่ได้", "Stopped": "หยุด", "context full": "บริบทเต็ม",
   "device offline": "เครื่องออฟไลน์", "awaiting confirmation": "รอยืนยัน", "terminal input": "เทอร์มินัลรอคำสั่ง", "unread messages": "มีข้อความยังไม่อ่าน",
-  "approval": "รออนุมัติ", "answer": "รอคำตอบ", "run not started": "ยังไม่ได้เริ่มรัน", "answers when it runs again": "จะตอบเมื่อกลับมารัน",
+  "approval": "รออนุญาต", "answer": "รอคำตอบ", "run not started": "ยังไม่ได้เริ่มรัน", "answers when it runs again": "จะตอบเมื่อกลับมารัน",
   "Restart run": "เริ่มรันใหม่", "Start terminal": "เริ่มเทอร์มินัล",
   // thread
   "Today": "วันนี้", "Yesterday": "เมื่อวาน", "Loading conversation…": "กำลังโหลดบทสนทนา…",
@@ -91,21 +93,21 @@ const DICT = {
   "gets a turn": "ได้รับรอบทำงาน", "inbox only (note)": "เข้ากล่องข้อความเท่านั้น (โน้ต)", "on call": "พร้อมรับงาน",
   "terminal not running": "เทอร์มินัลไม่ได้เปิด", "own terminal · answers if on call": "เทอร์มินัลของตัวเอง · ตอบถ้าพร้อม",
   "tracked · not run by Century": "ติดตามอยู่ · Century ไม่ได้รันเอง",
-  "tracked · not run by Century · press Run in Century on its session": "ติดตามอยู่ · Century ไม่ได้รันเอง · กด รันใน Century ที่หน้า session",
+  "tracked · not run by Century · press Run in Century on its session": "ติดตามอยู่ · Century ไม่ได้รันเอง · กด รันใน Century ที่หน้าเซสชัน",
   // session runtime: what the session does with @mentions, and what to press
   "Run in Century": "รันใน Century", "Folder shell": "เชลล์ในโฟลเดอร์",
   "Opens a plain shell in this folder. It does not start the agent.": "เปิดเชลล์ธรรมดาในโฟลเดอร์นี้ ไม่ได้เริ่มเอเจนต์",
-  "Tracked: not run by Century. Open the session and press Run in Century so it answers.": "ติดตามอยู่: Century ไม่ได้รันเอง เปิด session แล้วกด รันใน Century เพื่อให้มันตอบ",
+  "Tracked: not run by Century. Open the session and press Run in Century so it answers.": "ติดตามอยู่: Century ไม่ได้รันเอง เปิดเซสชันแล้วกด รันใน Century เพื่อให้มันตอบ",
   "Runs inside Century and answers @mentions and messages by itself. Ready means it is waiting for the next one.": "รันใน Century และตอบ @mention กับข้อความเองอัตโนมัติ พร้อม แปลว่ากำลังรอข้อความถัดไป",
   "Working on a turn. New @mentions wait until it finishes, then it answers them.": "กำลังทำงานรอบนี้อยู่ @mention ใหม่จะรอจนเสร็จ แล้วมันจะตอบต่อ",
-  "Not running, so it cannot answer @mentions. Press Restart run to start it.": "ยังไม่ได้รัน จึงตอบ @mention ไม่ได้ กด Restart run เพื่อเริ่ม",
+  "Not running, so it cannot answer @mentions. Press Restart run to start it.": "ยังไม่ได้รัน จึงตอบ @mention ไม่ได้ กด เริ่มรันใหม่",
   "Runs inside Century and answers @mentions and messages by itself.": "รันใน Century และตอบ @mention กับข้อความเองอัตโนมัติ",
   "Running in Century's terminal and on call: it reads its inbox and answers @mentions.": "รันในเทอร์มินัลของ Century และพร้อมรับงาน: อ่านกล่องข้อความและตอบ @mention",
-  "Century only tracks this session: nothing answers its @mentions here. For a Codex agent that answers by itself, add a managed Codex session.": "Century แค่ติดตาม session นี้ จึงไม่มีใครตอบ @mention ที่นี่ ถ้าต้องการ Codex ที่ตอบเอง ให้เพิ่ม Codex session แบบ managed",
+  "Century only tracks this session: nothing answers its @mentions here. For a Codex agent that answers by itself, add a managed Codex session.": "Century แค่ติดตามเซสชันนี้ จึงไม่มีใครตอบ @mention ที่นี่ ถ้าต้องการ Codex ที่ตอบเอง ให้เพิ่มเซสชัน Codex แบบที่ Century ดูแลให้",
   // members drawer
   "Members": "สมาชิก", "Refresh": "รีเฟรช", "Refresh members": "รีเฟรชสมาชิก", "Close (Esc)": "ปิด (Esc)", "Close members": "ปิดสมาชิก",
   "Online": "ออนไลน์", "Not seen yet": "ยังไม่เคยเห็น", "This Mac": "Mac เครื่องนี้", "This PC": "PC เครื่องนี้", "This device": "เครื่องนี้",
-  "Not in channel": "ไม่ได้อยู่ในห้อง", "Idle": "ว่าง", "Needs you": "รอคุณ", "Unknown": "ไม่ทราบ",
+  "Not in channel": "ไม่ได้อยู่ในห้อง", "Idle": "ว่าง", "Needs you": "รอคุณอยู่", "Unknown": "ไม่ทราบ",
   "Not set up on this device": "ยังไม่ได้ตั้งค่าบนเครื่องนี้", "Not set up": "ยังไม่ได้ตั้งค่า", "Set up workspace": "ตั้งค่า workspace",
   "No agents": "ไม่มีเอเจนต์", "Retry": "ลองอีกครั้ง", "just now": "เมื่อสักครู่", "Mention in the composer": "พูดถึงในช่องพิมพ์",
   "Only you are here. Devices appear when they open this Space.": "มีแค่คุณที่นี่ เครื่องอื่นจะปรากฏเมื่อเปิด Space นี้",
@@ -118,7 +120,7 @@ const DICT = {
   "Folder name": "ชื่อโฟลเดอร์", "New folder name": "ชื่อโฟลเดอร์ใหม่", "Enter a folder name.": "ใส่ชื่อโฟลเดอร์",
   "Use at most {n} characters for a folder name.": "ชื่อโฟลเดอร์ยาวได้ไม่เกิน {n} ตัวอักษร",
   "A folder named “{name}” already exists.": "มีโฟลเดอร์ชื่อ “{name}” อยู่แล้ว", "This folder no longer exists.": "โฟลเดอร์นี้ไม่มีแล้ว",
-  "{n} needs you": "{n} รอคุณ", "{n} need you": "{n} รอคุณ", "{name} working": "{name} กำลังทำงาน", "{n} working": "{n} กำลังทำงาน",
+  "{n} needs you": "{n} รอคุณอยู่", "{n} need you": "{n} รอคุณอยู่", "{name} working": "{name} กำลังทำงาน", "{n} working": "{n} กำลังทำงาน",
   "idle": "ว่าง", "Folder missing": "ไม่พบโฟลเดอร์", "Actions for {name}": "การทำงานกับ {name}",
   "Actions for folder {name}": "การทำงานกับโฟลเดอร์ {name}", "Move to {name}": "ย้ายไป {name}", "Move to No folder": "ย้ายออกจากโฟลเดอร์",
   "Expand all folders": "ขยายทุกโฟลเดอร์", "Collapse all folders": "ยุบทุกโฟลเดอร์", "Rename folder": "เปลี่ยนชื่อโฟลเดอร์",
@@ -139,7 +141,35 @@ const DICT = {
   "No projects match “{q}”": "ไม่มีโปรเจกต์ที่ตรงกับ “{q}”", "No projects match these filters": "ไม่มีโปรเจกต์ที่ตรงกับตัวกรองนี้",
   "Filters: {status} · Folder: {folder}. Try fewer letters or clear the filters.": "ตัวกรอง: {status} · โฟลเดอร์: {folder} ลองพิมพ์ให้สั้นลงหรือล้างตัวกรอง",
   "{n} match": "ตรงกัน {n}", "{n} matches": "ตรงกัน {n}", "{n} project": "{n} โปรเจกต์", "{n} projects": "{n} โปรเจกต์", "{n} of {total}": "{n} จาก {total}",
+  // review of a worktree
+  "Committed": "commit แล้ว", "Staged": "staged", "Unstaged": "ยังไม่ staged", "Untracked": "ไฟล์ใหม่ที่ Git ยังไม่ติดตาม", "Uncommitted": "ยังไม่ commit",
+  "Modified": "แก้ไข", "Added": "เพิ่ม", "Renamed": "เปลี่ยนชื่อ", "Copied": "คัดลอก", "Type changed": "เปลี่ยนชนิดไฟล์", "Unmerged": "ยังรวมไม่เสร็จ",
+  "no worktree branch": "ไม่มี worktree branch", "worktree missing": "ไม่พบ worktree", "not a registered worktree": "worktree นี้ยังไม่ได้ลงทะเบียน",
+  "detached HEAD": "HEAD ไม่ได้อยู่บน branch", "other branch checked out": "เปิด branch อื่นอยู่", "branch missing": "ไม่พบ branch", "no local main": "ไม่มี main ในเครื่อง",
+  "no shared history": "ไม่มีประวัติร่วมกัน", "not a git repository": "ไม่ใช่ git repository", "changed": "มีการเปลี่ยนแปลง", "could not read": "อ่านไม่ได้",
+  "Compare with local branch": "เทียบกับ branch ในเครื่อง", "Choose a local branch": "เลือก branch ในเครื่อง", "Compare with": "เทียบกับ",
+  "No agents on this card yet. Review compares an agent's worktree branch with main.": "การ์ดนี้ยังไม่มีเอเจนต์ หน้านี้เทียบ worktree branch ของเอเจนต์กับ main",
+  "Pick a session to review": "เลือกเซสชันที่จะตรวจ", "Pick a session": "เลือกเซสชัน", "Session": "เซสชัน", "This session": "เซสชันนี้", "Other session": "เซสชันอื่น",
+  "Review uncommitted changes": "ตรวจส่วนที่ยังไม่ commit", "Could not review these changes": "ตรวจการเปลี่ยนแปลงนี้ไม่ได้", "Could not read the changes": "อ่านการเปลี่ยนแปลงไม่ได้",
+  "Unexpected reply. Retry.": "ได้คำตอบที่ไม่ถูกต้อง ลองอีกครั้ง", "binary": "ไบนารี", "deleted": "ลบแล้ว", "new": "ใหม่",
+  "Binary file. Its contents are not shown.": "ไฟล์ไบนารี ไม่แสดงเนื้อหา", "Empty file.": "ไฟล์ว่าง", "No text changes (mode or rename only).": "ข้อความไม่เปลี่ยน (เปลี่ยนแค่สิทธิ์หรือชื่อไฟล์)",
+  "Truncated: this patch is too long to show in full.": "แสดงบางส่วน เพราะ patch นี้ยาวเกินไป", "Loading the patch…": "กำลังโหลด patch…", "Reading the changes…": "กำลังอ่านการเปลี่ยนแปลง…",
+  "Changes in": "การเปลี่ยนแปลงใน", "Diff layout": "รูปแบบ diff", "Unified": "รวม", "Split": "แยกสองฝั่ง", "Uncommitted changes": "ส่วนที่ยังไม่ commit", "vs": "เทียบกับ", "Reload": "โหลดใหม่",
+  "Against HEAD": "เทียบกับ HEAD", "project folder": "โฟลเดอร์โปรเจกต์", "local": "ในเครื่อง", "merge base": "จุดที่แยก branch",
+  "is": "นำหน้าอยู่", "commit ahead": "commit", "commits ahead": "commit", "More than one merge base; comparing from": "มีจุดแยก branch มากกว่าหนึ่งจุด กำลังเทียบจาก", "Others": "จุดอื่น",
+  "More files not shown (list truncated).": "ยังมีไฟล์อีกที่ไม่ได้แสดง", "Changed files": "ไฟล์ที่เปลี่ยน", "1 file changed": "เปลี่ยน 1 ไฟล์", "files changed": "ไฟล์ที่เปลี่ยน",
+  "No uncommitted changes.": "ไม่มีส่วนที่ยังไม่ commit", "No changes between this branch and its merge base, and no local edits.": "branch นี้ยังไม่มีการเปลี่ยนแปลง และไม่มีการแก้ไขในเครื่อง",
+  // terminal tab
+  "Shell": "เชลล์", "exited": "จบแล้ว", "This terminal is open in another view.": "เทอร์มินัลนี้เปิดอยู่ในอีกหน้า", "Connecting to the running terminal…": "กำลังเชื่อมต่อเทอร์มินัลที่ทำงานอยู่…",
+  "Show here": "แสดงที่นี่", "This agent": "เอเจนต์นี้", "'s terminal is not running": " ยังไม่ได้เปิดเทอร์มินัล",
+  "Nothing here is sent to another session. Restart the agent from Sessions to open its terminal again.": "ข้อความที่นี่ไม่ถูกส่งไปเซสชันอื่น เริ่มเอเจนต์ใหม่จากหน้าเซสชันเพื่อเปิดเทอร์มินัลอีกครั้ง",
+  "Open session": "เปิดเซสชัน", "This card's project has no folder, so it has no terminal.": "โปรเจกต์ของการ์ดนี้ไม่มีโฟลเดอร์ จึงเปิดเทอร์มินัลไม่ได้",
+  "No shell is open for this card.": "การ์ดนี้ยังไม่ได้เปิดเชลล์", "Start shell": "เปิดเชลล์", "New shell": "เปิดเชลล์ใหม่", "Open in Terminal": "เปิดใน Terminal", "Terminal sessions": "เทอร์มินัลที่เปิดอยู่", "Keys": "ปุ่ม",
+  "Tool": "เครื่องมือ", "Task conversation": "บทสนทนาของงาน", "Read task messages": "อ่านข้อความของงาน", "Task participants": "ผู้ร่วมงาน",
 };
+
+/** A post by you is stored under the default name "You": say it in the app language. Other names stay. */
+export const personName = (name) => (TH && /^You($| · )/.test(name || "") ? "คุณ" + name.slice(3) : name);
 
 export const L = (en) => (TH && DICT[en]) || en;
 
@@ -150,6 +180,8 @@ const TOPICS_TH = {
   "Cross-OS coding, builds & parity handoffs": "เขียนโค้ดและ build ข้าม Mac กับ Windows แล้วส่งต่องานให้ตรงกัน",
   "Shared Kanban task board across all devices in this Space": "บอร์ดงานแบบ Kanban ที่ทุกเครื่องใน Space นี้ใช้ร่วมกัน",
   "Cross-device bug reports, repro steps & verification": "แจ้งบั๊กข้ามเครื่อง วิธีทำให้เกิดซ้ำ และการตรวจว่าแก้แล้ว",
+  "Code, builds and handoffs": "โค้ด การ build และการส่งต่องาน", "Pull requests and code review": "pull request และการตรวจโค้ด",
+  "What we build next": "สิ่งที่จะทำต่อไป", "What users tell us": "เสียงจากผู้ใช้",
   "Synced docs/, rules/, share-resources/ & Space tools": "docs/, rules/, share-resources/ และเครื่องมือของ Space ที่ซิงก์กัน",
 };
 export const channelTopic = (topic) => {
@@ -172,19 +204,19 @@ export const LF = {
     ? ({ queued: "รอส่ง ", submitted: "ส่งแล้ว ", unconfirmed: "ยังไม่ยืนยัน " }[kind] + n)
     : n + " " + ({ queued: "waiting", submitted: "delivered", unconfirmed: "unconfirmed" }[kind]))).join(" · "),
   messageTo: (place) => (TH ? `ข้อความถึง ${place} · @ คนหรือไฟล์, $ skills, / คำสั่ง` : `Message ${place} · @ people or files, $ skills, / commands`),
-  replyingTo: (who) => (TH ? `กำลังตอบ ${who}` : `Replying to ${who}`),
-  replyTo: (who) => (TH ? `ตอบ ${who}` : `Reply to ${who}`),
+  replyingTo: (who) => (TH ? `กำลังตอบ ${personName(who)}` : `Replying to ${who}`),
+  replyTo: (who) => (TH ? `ตอบ ${personName(who)}` : `Reply to ${who}`),
   // Blind user 2 #14: the folded part of a work brief addressed to an agent.
   briefFor: (agent) => (TH ? `รายละเอียดงานสำหรับ ${agent}` : `Brief for ${agent}`),
   sentTo: () => (TH ? "ส่งถึง" : "Sent to"),
   sharedWith: (device) => (TH ? `แชร์กับ ${device}` : `shared with ${device}`),
-  sessionOn: (device) => (TH ? `Session บน ${device}` : `Session on ${device}`),
+  sessionOn: (device) => (TH ? `เซสชันบน ${device}` : `Session on ${device}`),
   runsOn: (device) => (TH ? `เอเจนต์นี้รันบน ${device} และตอบจากเครื่องนั้น` : `This agent runs on ${device} and answers from there.`),
   startTerminal: (provider) => (TH
     ? `ยังไม่ได้รัน กด Start terminal แล้ว Century จะเปิด ${provider} ที่นี่และให้มันตอบ @mention`
     : `Not running. Press Start terminal: Century opens ${provider} here and it answers @mentions.`),
   runInCentury: (provider) => (TH
-    ? `Century แค่ติดตาม session นี้ จึงไม่มีใครตอบ @mention กด รันใน Century เพื่อเปิด ${provider} ในเทอร์มินัลของ Century แล้วมันจะตอบเอง`
+    ? `Century แค่ติดตามเซสชันนี้ จึงไม่มีใครตอบ @mention กด รันใน Century เพื่อเปิด ${provider} ในเทอร์มินัลของ Century แล้วมันจะตอบเอง`
     : `Century only tracks this session, so nothing answers its @mentions. Press Run in Century to start ${provider} in Century's terminal; it answers from then on.`),
   devices: (title, n) => (TH ? `${L(title)} · ${n} เครื่อง` : `${title} · ${n} ${n === 1 ? "device" : "devices"}`),
   updated: (ago) => (TH ? `อัปเดต${ago ? " " + ago : ""} · รีเฟรชทุก 30 วินาที` : `Updated ${ago} · refreshes every 30 s`),

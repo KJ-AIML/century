@@ -12,7 +12,8 @@
 //
 // Every relay or user value goes through esc(). Thai strings via T(en, th). Pure helpers are
 // exported for tests/agent-work.mjs.
-import { esc, icon } from "./visuals.js";
+import { esc, icon, statuses } from "./visuals.js";
+import { T as say } from "./chat-th.js";
 import * as sk from "./skeleton.js";
 import { agentFace, personMark } from "./faces.js";
 
@@ -192,7 +193,7 @@ function who(name, s, detail) {
 /** "Mine" toggle for the issues toolbar. */
 export function issueMineToggle(s, count) {
   setLang(s);
-  return `<button type="button" class="sx-ghost aw-mine" data-act="aw-mine" aria-pressed="${s.awMine ? "true" : "false"}" title="${T("Assigned to me or my agents", "มอบให้ฉันหรือ agent ของฉัน")}">${icon("user", 13)}<span>${T("Mine", "ของฉัน")}</span><span class="n">${esc(count)}</span></button>`;
+  return `<button type="button" class="sx-ghost aw-mine" data-act="aw-mine" aria-pressed="${s.awMine ? "true" : "false"}" title="${T("Assigned to me or my agents", "มอบให้ฉันหรือเอเจนต์ของฉัน")}">${icon("user", 13)}<span>${T("Mine", "ของฉัน")}</span><span class="n">${esc(count)}</span></button>`;
 }
 
 /** Issues narrowed to "Mine" when the toggle is on. */
@@ -226,7 +227,7 @@ export function issueWork(s, detail, iss) {
     : "";
   const acts = finished ? "" : `<div class="aw-acts">` +
     (card ? "" : `<button type="button" class="button aw-start" data-act="aw-start" data-id="${esc(iss.id)}">${icon("play", 13)}${T("Start work", "เริ่มงาน")}</button>`) +
-    `<button type="button" class="button primary aw-assign" data-act="aw-assign" data-kind="issue" data-id="${esc(iss.id)}" data-brief="1">${icon("send", 13)}${T("Assign to agent", "มอบให้ agent")}</button></div>`;
+    `<button type="button" class="button primary aw-assign" data-act="aw-assign" data-kind="issue" data-id="${esc(iss.id)}" data-brief="1">${icon("send", 13)}${T("Assign to agent", "มอบให้เอเจนต์")}</button></div>`;
   return `<section class="aw-work" aria-label="${T("Work", "งาน")}"><h3>${T("Work", "งาน")}</h3>${banner}${cardRow}${acts}</section>`;
 }
 
@@ -292,7 +293,7 @@ export function assigneeSelect(s, detail, row, attrs = "") {
   const others = people.filter((p) => p !== current).map((p) => opt(`name:${p}`, p)).join("");
   const keep = current && !held ? opt(`name:${current}`, current) : "";
   return `<select name="assignee"${attrs}>${opt("", T("Unassigned", "ยังไม่มีผู้รับผิดชอบ"))}` +
-    (agentOpts ? `<optgroup label="${T("Agents (get the card)", "Agent (ได้รับการ์ด)")}">${agentOpts}</optgroup>` : "") +
+    (agentOpts ? `<optgroup label="${T("Agents (get the card)", "เอเจนต์ (ได้รับการ์ด)")}">${agentOpts}</optgroup>` : "") +
     (others || keep ? `<optgroup label="${T("People", "คน")}">${keep}${others}</optgroup>` : "") + `</select>`;
 }
 
@@ -322,7 +323,7 @@ export function mineCards(s, detail, cards) {
 // ------------------------------------------------------------------ Local board
 
 export function askButton(taskId) {
-  return `<button type="button" class="board-card-ask bd-icon aw-ask" data-act="aw-ask" data-id="${esc(taskId)}" title="Ask an agent" aria-label="Ask an agent">${icon("user", 13)}</button>`;
+  return `<button type="button" class="board-card-ask bd-icon aw-ask" data-act="aw-ask" data-id="${esc(taskId)}" title="${say("Ask an agent", "ขอให้เอเจนต์ช่วย")}" aria-label="${say("Ask an agent", "ขอให้เอเจนต์ช่วย")}">${icon("user", 13)}</button>`;
 }
 
 // ------------------------------------------------------------------ dialogs
@@ -359,10 +360,10 @@ export function spaceSettingsDialog(s) {
     `<p class="form-hint aw-subject">${esc(detail?.space?.name || "")}</p>` +
     `<form class="form-grid" data-form="aw-space-settings" data-space="${esc(d.spaceId || "")}">` +
     `<fieldset class="aw-pick"><legend>${T("When a linked card reaches Done", "เมื่อการ์ดที่ลิงก์กับ Issue ไปถึงเสร็จแล้ว")}</legend>` +
-    opt("ask", T("Ask the owner to close the issue", "ให้เจ้าของเป็นคนปิด Issue"), T("The issue stays open and offers Close. Agents are told the owner closes it.", "Issue ยังเปิดอยู่และมีปุ่มปิดให้ agent จะได้รู้ว่าเจ้าของเป็นคนปิด")) +
-    opt("close", T("Close the issue automatically", "ปิด Issue อัตโนมัติ"), T("Moving the card to Done closes the issue as fixed, from the app or an agent's century-board.", "ย้ายการ์ดไปเสร็จแล้วจะปิด Issue ว่าแก้แล้ว ทั้งจากแอปและจาก century-board ของ agent")) +
+    opt("ask", T("Ask the owner to close the issue", "ให้เจ้าของเป็นคนปิด Issue"), T("The issue stays open and offers Close. Agents are told the owner closes it.", "Issue ยังเปิดอยู่และมีปุ่มปิดให้ เอเจนต์จะได้รู้ว่าเจ้าของเป็นคนปิด")) +
+    opt("close", T("Close the issue automatically", "ปิด Issue อัตโนมัติ"), T("Moving the card to Done closes the issue as fixed, from the app or an agent's century-board.", "ย้ายการ์ดไปเสร็จแล้วจะปิด Issue ว่าแก้แล้ว ทั้งจากแอปและจาก century-board ของเอเจนต์")) +
     `</fieldset>` +
-    (supported ? "" : `<p class="field-note">${T("This Cloud Relay does not support Space settings yet. Update the relay to change this.", "Cloud Relay นี้ยังไม่รองรับการตั้งค่า Space อัปเดต relay ก่อนจึงจะเปลี่ยนได้")}</p>`) +
+    (supported ? "" : `<p class="field-note">${T("This Cloud Relay does not support Space settings yet. Update the relay to change this.", "Cloud Relay นี้ยังไม่รองรับการตั้งค่า Space อัปเดตรีเลย์ก่อนจึงจะเปลี่ยนได้")}</p>`) +
     `<div class="modal-foot"><button type="button" class="button" data-act="close-modal">${T("Cancel", "ยกเลิก")}</button><button type="submit" class="button primary"${off}>${T("Save", "บันทึก")}</button></div>` +
     `</form>${errorSlot}</div>`;
 }
@@ -386,16 +387,16 @@ function assignDialog(s, d) {
   const peopleRows = people.map((p) => radio(`name:${p}`, `<span class="aw-initials" aria-hidden="true">${icon("monitor", 12)}</span><span class="aw-opt-t"><strong>${esc(p)}</strong><small>${p === thisDevice ? T("Person at this device", "คนที่เครื่องนี้") : T(`Person at ${esc(p)}`, `คนที่เครื่อง ${esc(p)}`)}</small></span>`)).join("");
   const title = isIssue ? T(`Assign issue #${row.number}`, `มอบหมาย Issue #${row.number}`) : T("Assign card", "มอบหมายการ์ด");
   const options = isIssue
-    ? `<label class="check-row"><input type="checkbox" name="brief" value="1"${d.brief === false ? "" : " checked"}> <span><strong>${T("Send the issue as a brief", "ส่ง Issue เป็น brief")}</strong> ${T("to the agent's inbox, on its own device, through a channel you share.", "ไปที่ inbox ของ agent บนเครื่องของมัน ผ่านห้องที่อยู่ร่วมกัน")}</span></label>` +
+    ? `<label class="check-row"><input type="checkbox" name="brief" value="1"${d.brief === false ? "" : " checked"}> <span><strong>${T("Send the issue as a brief", "ส่ง Issue เป็น brief")}</strong> ${T("to the agent's inbox, on its own device, through a channel you share.", "ไปที่ inbox ของเอเจนต์บนเครื่องของมัน ผ่านห้องที่อยู่ร่วมกัน")}</span></label>` +
       (card ? `<p class="field-note">${icon("board", 12)} ${T("On #task-board", "อยู่ใน #task-board")}: ${esc(card.title)} · ${esc(stageText(card.stage))}</p>`
         : `<label class="check-row"><input type="checkbox" name="card" value="1" checked> <span><strong>${T("Put it on #task-board", "ใส่ใน #task-board")}</strong> ${T("as a linked card in progress.", "เป็นการ์ดที่ลิงก์กับ Issue สถานะกำลังทำ")}</span></label>`)
-    : `<label class="check-row"><input type="checkbox" name="brief" value="1"${d.brief === false ? "" : " checked"}> <span><strong>${T("Send the card to the agent", "ส่งการ์ดให้ agent")}</strong> ${T("in its inbox, on its own device, through a channel you share. It can take and finish the card with century-board.", "ไปที่ inbox ของ agent บนเครื่องของมัน ผ่านห้องที่อยู่ร่วมกัน agent รับและปิดงานได้ด้วย century-board")}</span></label>`;
+    : `<label class="check-row"><input type="checkbox" name="brief" value="1"${d.brief === false ? "" : " checked"}> <span><strong>${T("Send the card to the agent", "ส่งการ์ดให้เอเจนต์")}</strong> ${T("in its inbox, on its own device, through a channel you share. It can take and finish the card with century-board.", "ไปที่ inbox ของเอเจนต์บนเครื่องของมัน ผ่านห้องที่อยู่ร่วมกัน เอเจนต์รับและปิดงานได้ด้วย century-board")}</span></label>`;
   return `<div class="modal-inner aw-dialog" data-dialog="aw-assign">${head(title)}` +
     `<p class="form-hint aw-subject">${esc(row.title)}</p>` +
     `<form class="form-grid" data-form="aw-assign" data-kind="${isIssue ? "issue" : "card"}" data-id="${esc(row.id)}" data-space="${esc(detail.space?.id || "")}">` +
     // K-8: while devices load, each agent's reach is a short line; the status is for screen readers.
     `<fieldset class="aw-pick"${loaded ? "" : ' aria-busy="true"'}><legend>${T("Agents", "Agent")}</legend>${loaded ? "" : sk.status(T("Loading devices…", "กำลังโหลดเครื่อง…"))}` +
-    (agentRows || `<p class="field-note">${T("No agents in this Space yet.", "ยังไม่มี agent ใน Space นี้")}</p>`) + `</fieldset>` +
+    (agentRows || `<p class="field-note">${T("No agents in this Space yet.", "ยังไม่มีเอเจนต์ใน Space นี้")}</p>`) + `</fieldset>` +
     (peopleRows ? `<fieldset class="aw-pick"><legend>${T("People", "คน")}</legend>${peopleRows}</fieldset>` : "") +
     `<fieldset class="aw-pick">${radio("", `<span class="aw-initials is-empty" aria-hidden="true"></span><span class="aw-opt-t"><strong>${T("Unassigned", "ยังไม่มีผู้รับผิดชอบ")}</strong></span>`)}</fieldset>` +
     options + (s.awAgents?.[detail.space?.id]?.error ? `<p class="field-note">${esc(s.awAgents[detail.space.id].error)}</p>` : "") +
@@ -405,7 +406,7 @@ function assignDialog(s, d) {
 function askDialog(s, d) {
   const task = (s.data?.tasks || []).find((t) => t.id === d.id);
   const ws = task && (s.data?.workspaces || []).find((w) => w.id === task.workspaceId);
-  if (!task || !ws) return `<div class="modal-inner aw-dialog" data-dialog="aw-ask">${head(T("Ask an agent", "ขอให้ agent ช่วย"))}<p class="form-hint">${T("This card is gone.", "การ์ดนี้ไม่มีแล้ว")}</p>${errorSlot}</div>`;
+  if (!task || !ws) return `<div class="modal-inner aw-dialog" data-dialog="aw-ask">${head(T("Ask an agent", "ขอให้เอเจนต์ช่วย"))}<p class="form-hint">${T("This card is gone.", "การ์ดนี้ไม่มีแล้ว")}</p>${errorSlot}</div>`;
   const tab = d.tab === "existing" ? "existing" : "new";
   const links = s.data?.participants ?? (s.data?.sessions || []).map((x) => ({ taskId: x.taskId, sessionId: x.id }));
   const onCard = new Set(links.filter((p) => p.taskId === task.id).map((p) => p.sessionId));
@@ -413,7 +414,7 @@ function askDialog(s, d) {
   const installed = new Map((s.data?.installedTools || []).map((t) => [t.provider, Boolean(t.installed)]));
   const brief = `<label class="field"><span>${T("Brief", "Brief")}</span><textarea name="brief" rows="4" maxlength="12000" data-draft="aw-ask-${esc(task.id)}">${esc(d.brief ?? cardBrief(task))}</textarea></label>`;
   const tabs = `<div class="mode-tabs aw-tabs" role="group" aria-label="${T("Who works on it", "ใครทำงานนี้")}">` +
-    [["new", T("New session", "Session ใหม่")], ["existing", T("Existing session", "Session ที่มีอยู่")]].map(([id, label]) =>
+    [["new", T("New session", "เซสชันใหม่")], ["existing", T("Existing session", "เซสชันที่มีอยู่")]].map(([id, label]) =>
       `<button type="button" class="tab${tab === id ? " selected" : ""}" data-act="aw-ask-tab" data-id="${id}" aria-pressed="${tab === id}">${label}</button>`).join("") + `</div>`;
   let body;
   if (tab === "new") {
@@ -421,26 +422,26 @@ function askDialog(s, d) {
     const codex = provider === "Codex";
     const run = d.run === "cards" && !codex ? "managed" : d.run || "managed";
     // "No terminal" is Codex only: shown when Codex is the tool (toggled on change).
-    const runs = [["managed", T("In Century terminal", "เทอร์มินัลใน Century")], ["cards", T("In Century, no terminal (approvals as cards)", "ใน Century ไม่มีเทอร์มินัล (อนุมัติผ่านการ์ด)")],
+    const runs = [["managed", T("In Century terminal", "เทอร์มินัลใน Century")], ["cards", T("In Century, no terminal (approvals as cards)", "ใน Century ไม่มีเทอร์มินัล (อนุญาตผ่านการ์ด)")],
       ["native", T("Native terminal", "เทอร์มินัลแยก")], ["linked", T("Track external", "ติดตามจากภายนอก")]];
     body = `<form class="form-grid" data-form="aw-ask" data-mode="new" data-task="${esc(task.id)}">` +
       `<div class="sx-field-row aw-row"><label class="field"><span>${T("Tool", "เครื่องมือ")}</span><select name="provider">${ASK_PROVIDERS.map((p) =>
         `<option value="${p}"${provider === p ? " selected" : ""}>${p}${installed.has(p) ? (installed.get(p) ? T(" · installed", " · ติดตั้งแล้ว") : T(" · not found", " · ไม่พบ")) : ""}</option>`).join("")}</select></label>` +
-      `<label class="field"><span>${T("Name", "ชื่อ")} <em>${T("optional", "ไม่บังคับ")}</em></span><input name="name" maxlength="100" autocomplete="off" placeholder="${T("e.g. Fixer", "เช่น Fixer")}" data-draft="aw-ask-name"></label></div>` +
+      `<label class="field"><span>${T("Name", "ชื่อ")} <em>${T("optional", "ไม่บังคับ")}</em></span><input name="name" maxlength="100" autocomplete="off" placeholder="${T("e.g. Fixer", "เช่น มะลิ")}" data-draft="aw-ask-name"></label></div>` +
       `<fieldset class="aw-run"><legend>${T("Run", "รันที่")}</legend>${runs.map(([id, label]) => `<label class="aw-run-opt"${id === "cards" ? ` data-codex-only${codex ? "" : " hidden"}` : ""}><input type="radio" name="run" value="${id}"${run === id ? " checked" : ""}> ${label}</label>`).join("")}</fieldset>` +
-      `<label class="check-row"><input type="checkbox" name="worktree" value="1"${ws.folderless ? ' disabled data-lock="1"' : run === "linked" ? " checked disabled" : " checked"}> <span><strong>${T("Own git worktree", "Git worktree ของตัวเอง")}</strong> ${ws.folderless ? T("needs a project folder.", "ต้องมีโฟลเดอร์โปรเจกต์") : T("a new branch in its own checkout, so it never edits the same files as other sessions. Not for Track external.", "branch ใหม่ใน checkout แยก จะได้ไม่แก้ไฟล์ชนกับ session อื่น (ไม่ใช้กับติดตามจากภายนอก)")}</span></label>` +
-      brief + `<p class="field-note">${T("Posted on the card as a question to the new session.", "โพสต์บนการ์ดเป็นคำถามถึง session ใหม่")}</p>` +
-      foot(T("Start session", "เริ่ม session")) + `</form>`;
+      `<label class="check-row"><input type="checkbox" name="worktree" value="1"${ws.folderless ? ' disabled data-lock="1"' : run === "linked" ? " checked disabled" : " checked"}> <span><strong>${T("Own git worktree", "Git worktree ของตัวเอง")}</strong> ${ws.folderless ? T("needs a project folder.", "ต้องมีโฟลเดอร์โปรเจกต์") : T("a new branch in its own checkout, so it never edits the same files as other sessions. Not for Track external.", "branch ใหม่ในโฟลเดอร์แยก จะได้ไม่แก้ไฟล์ชนกับเซสชันอื่น (ไม่ใช้กับติดตามจากภายนอก)")}</span></label>` +
+      brief + `<p class="field-note">${T("Posted on the card as a question to the new session.", "โพสต์บนการ์ดเป็นคำถามถึงเซสชันใหม่")}</p>` +
+      foot(T("Start session", "เริ่มเซสชัน")) + `</form>`;
   } else {
     const pick = d.pick || others[0]?.id || "";
     body = `<form class="form-grid" data-form="aw-ask" data-mode="existing" data-task="${esc(task.id)}">` +
-      (others.length ? `<fieldset class="aw-pick"><legend>${T("Sessions not on this card", "Session ที่ยังไม่อยู่ในการ์ดนี้")}</legend>${others.map((x) =>
-        `<label class="aw-opt"><input type="radio" name="sessionId" value="${esc(x.id)}"${pick === x.id ? " checked" : ""}>${agentFace(x, "tiny")}<span class="aw-opt-t"><strong>${esc(x.name)}</strong><small>${esc(x.provider)} · ${esc(x.status || "")}</small></span></label>`).join("")}</fieldset>`
-        : `<p class="form-hint">${T("Every session in this project is already on the card. Start a new one instead.", "ทุก session ในโปรเจกต์นี้อยู่ในการ์ดแล้ว เริ่ม session ใหม่แทน")}</p>`) +
-      brief + `<p class="field-note">${T("Adds the session to the card and asks it the brief.", "เพิ่ม session เข้าการ์ดแล้วถาม brief นี้")}</p>` +
+      (others.length ? `<fieldset class="aw-pick"><legend>${T("Sessions not on this card", "เซสชันที่ยังไม่อยู่ในการ์ดนี้")}</legend>${others.map((x) =>
+        `<label class="aw-opt"><input type="radio" name="sessionId" value="${esc(x.id)}"${pick === x.id ? " checked" : ""}>${agentFace(x, "tiny")}<span class="aw-opt-t"><strong>${esc(x.name)}</strong><small>${esc(x.provider)} · ${esc(T(x.status || "", statuses[x.status] || x.status || ""))}</small></span></label>`).join("")}</fieldset>`
+        : `<p class="form-hint">${T("Every session in this project is already on the card. Start a new one instead.", "ทุกเซสชันในโปรเจกต์นี้อยู่ในการ์ดแล้ว เริ่มเซสชันใหม่แทน")}</p>`) +
+      brief + `<p class="field-note">${T("Adds the session to the card and asks it the brief.", "เพิ่มเซสชันเข้าการ์ดแล้วถาม brief นี้")}</p>` +
       foot(T("Add and ask", "เพิ่มและถาม")) + `</form>`;
   }
-  return `<div class="modal-inner aw-dialog" data-dialog="aw-ask">${head(T("Ask an agent", "ขอให้ agent ช่วย"))}<p class="form-hint aw-subject">${esc(task.title)}</p>${tabs}${body}${errorSlot}</div>`;
+  return `<div class="modal-inner aw-dialog" data-dialog="aw-ask">${head(T("Ask an agent", "ขอให้เอเจนต์ช่วย"))}<p class="form-hint aw-subject">${esc(task.title)}</p>${tabs}${body}${errorSlot}</div>`;
 }
 
 // ------------------------------------------------------------------ controller
@@ -582,7 +583,7 @@ export function installAgentWork(app) {
       const send = Boolean(data.brief) && Boolean(agent?.id);
       if (send && !agent.reachable && state.awAgents[spaceId]?.data) {
         throw new Error(t(`${agent.name} is not in a channel this device has joined, so the card cannot reach it. Untick "Send the card to the agent" to only assign it.`,
-          `${agent.name} ไม่ได้อยู่ในห้องที่เครื่องนี้เข้าร่วม จึงส่งการ์ดไม่ถึง เอาเครื่องหมายออกจาก "ส่งการ์ดให้ agent" เพื่อมอบหมายอย่างเดียว`));
+          `${agent.name} ไม่ได้อยู่ในห้องที่เครื่องนี้เข้าร่วม จึงส่งการ์ดไม่ถึง เอาเครื่องหมายออกจาก "ส่งการ์ดให้เอเจนต์" เพื่อมอบหมายอย่างเดียว`));
       }
       const res = await app.invoke("desktop.spaceCardAssign", { spaceId, cardId: form.dataset.id, assignee: name, assigneeId, author: state.settings?.userName || "You", ...(send ? { agentId: agent.id } : {}) });
       app.closeModal();
@@ -627,7 +628,7 @@ export function installAgentWork(app) {
     if (form.dataset.mode === "existing") {
       const sessionId = String(data.sessionId || "");
       const person = (state.data?.sessions || []).find((x) => x.id === sessionId);
-      if (!person) throw new Error(t("Choose a session.", "เลือก session"));
+      if (!person) throw new Error(t("Choose a session.", "เลือกเซสชัน"));
       await app.invoke("task.participate", { taskId, sessionId, joined: true });
       if (brief) await app.invoke("message.post", { taskId, kind: "question", recipientId: sessionId, body: brief });
       app.closeModal();

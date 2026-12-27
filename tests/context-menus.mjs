@@ -11,7 +11,7 @@ if (!process.env.CHROME_PATH) {
 const server = createServer((req, res) => {
   if (req.url === "/") return res.end("<!doctype html><body>Menus</body>");
   const file = new URL("../ui/" + req.url.slice(1), import.meta.url);
-  if (!/^\/[\w.-]+\.js$/.test(req.url) || !existsSync(file)) return res.writeHead(404).end();
+  if (!/^\/[\w./-]+\.js$/.test(req.url) || !existsSync(file)) return res.writeHead(404).end();
   res.writeHead(200, { "content-type": "text/javascript" });
   res.end(readFileSync(file));
 });

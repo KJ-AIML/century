@@ -16,19 +16,19 @@ let TH = false;
 const setLang = (s) => { TH = s?.settings?.language === "th"; };
 const DICT = {
   "Agent library": "คลังเอเจนต์", "New template": "เทมเพลตใหม่", "Your templates": "เทมเพลตของคุณ", "Built in": "มีให้ในตัว",
-  "Yours": "ของคุณ", "New session": "Session ใหม่", "Apply to…": "ใช้กับ…", "Duplicate": "ทำสำเนา", "Edit": "แก้ไข", "Delete": "ลบ",
-  "not used": "ยังไม่มีใครใช้", "Any provider": "ทุกผู้ให้บริการ", "model: session default": "โมเดล: ตาม session", "no MCP": "ไม่มี MCP",
+  "Yours": "ของคุณ", "New session": "เซสชันใหม่", "Apply to…": "ใช้กับ…", "Duplicate": "ทำสำเนา", "Edit": "แก้ไข", "Delete": "ลบ",
+  "not used": "ยังไม่มีใครใช้", "Any provider": "ทุกผู้ให้บริการ", "model: session default": "โมเดล: ตามเซสชัน", "no MCP": "ไม่มี MCP",
   "No templates of your own yet": "ยังไม่มีเทมเพลตของคุณ", "Loading the library…": "กำลังโหลดคลัง…", "Cancel": "ยกเลิก",
-  "Template name": "ชื่อเทมเพลต", "Include": "รวม", "Role and persona": "บทบาทและบุคลิก", "Custom instructions": "คำสั่งเฉพาะ",
-  "Provider, model and effort": "ผู้ให้บริการ โมเดล และ effort", "MCP servers and tool rules": "MCP server และกฎเครื่องมือ",
+  "Name the template (up to 60 characters).": "ตั้งชื่อเทมเพลต (ไม่เกิน 60 ตัวอักษร)", "Template name": "ชื่อเทมเพลต", "Include": "รวม", "Role and persona": "บทบาทและบุคลิก", "Custom instructions": "คำสั่งเฉพาะ",
+  "Provider, model and effort": "ผู้ให้บริการ โมเดล และระดับการคิด", "MCP servers and tool rules": "MCP server และกฎเครื่องมือ",
   "Secrets and sign-in": "ความลับและการล็อกอิน", "never saved in a template": "ไม่บันทึกในเทมเพลตเลย", "Save template": "บันทึกเทมเพลต",
-  "To session": "กับ session", "What changes": "สิ่งที่เปลี่ยน", "Role": "บทบาท", "Persona": "บุคลิก", "Instructions": "คำสั่ง",
-  "Model · effort": "โมเดล · effort", "MCP servers": "MCP server", "none": "ไม่มี", "unchanged": "ไม่เปลี่ยน", "Add to mine": "เพิ่มต่อของเดิม",
+  "To session": "กับเซสชัน", "What changes": "สิ่งที่เปลี่ยน", "Role": "บทบาท", "Persona": "บุคลิก", "Instructions": "คำสั่ง",
+  "Model · effort": "โมเดล · ระดับการคิด", "MCP servers": "MCP server", "none": "ไม่มี", "unchanged": "ไม่เปลี่ยน", "Add to mine": "เพิ่มต่อของเดิม",
   "Replace": "แทนที่", "When": "เมื่อไร", "Apply from next turn": "ใช้ตั้งแต่รอบถัดไป", "Save and restart": "บันทึกและเริ่มใหม่",
   "Start from": "เริ่มจาก", "Blank — set everything yourself": "ว่าง — ตั้งเองทั้งหมด", "from template": "จากเทมเพลต",
   "Keep mine": "ใช้ของฉันต่อ", "Review and apply update": "ดูและใช้ฉบับใหม่", "Save as template…": "บันทึกเป็นเทมเพลต…",
-  "session default": "ตาม session", "Provider": "ผู้ให้บริการ", "Model": "โมเดล", "Effort": "Effort", "Name": "ชื่อ",
-  "Loading the session's profile…": "กำลังโหลดโปรไฟล์ของ session…", "No session to apply it to.": "ยังไม่มี session ให้ใช้",
+  "session default": "ตามเซสชัน", "Provider": "ผู้ให้บริการ", "Model": "โมเดล", "Effort": "ระดับการคิด", "Name": "ชื่อ",
+  "Loading the session's profile…": "กำลังโหลดโปรไฟล์ของเซสชัน…", "No session to apply it to.": "ยังไม่มีเซสชันให้ใช้",
   "Built-in templates stay as they are.": "เทมเพลตในตัวแก้ไม่ได้", "Delete template": "ลบเทมเพลต", "Edit template": "แก้เทมเพลต",
 };
 const L = (en) => (TH && DICT[en]) || en;
@@ -62,7 +62,7 @@ export const usageCount = (sessions, id) => (sessions || []).filter((x) => x.tem
 /** "Codex · gpt-6.3-astra · effort high · MCP: github" or "Any provider · model: session default · no MCP". */
 export function setupLine(t) {
   const mcp = (t.mcpServers || []).map((x) => x.name);
-  return [t.provider || L("Any provider"), t.model || L("model: session default"), t.effort ? T("effort " + t.effort, "effort " + t.effort) : "",
+  return [t.provider || L("Any provider"), t.model || L("model: session default"), t.effort ? T("effort " + t.effort, "ระดับการคิด " + t.effort) : "",
     mcp.length ? "MCP: " + mcp.join(", ") : L("no MCP")].filter(Boolean).join(" · ");
 }
 
@@ -77,10 +77,10 @@ export function uniqueName(base, sessions = []) {
 /** Name checks before Save (the backend's words, agent_profiles.rs). */
 export function nameCheck(name, templates = []) {
   const n = String(name || "").trim();
-  if (!n || n.length > NAME_LIMIT) return { error: "Name the template (up to 60 characters)." };
+  if (!n || n.length > NAME_LIMIT) return { error: L("Name the template (up to 60 characters).") };
   const lower = n.toLowerCase();
   const built = templates.find((t) => t.builtin && [t.name, t.th?.name].some((x) => String(x || "").toLowerCase() === lower));
-  if (built) return { error: `"${n}" is built in. Built-in templates stay as they are. Save it under a new name.`, builtin: true };
+  if (built) return { error: T(`"${n}" is built in. Built-in templates stay as they are. Save it under a new name.`, `"${n}" เป็นเทมเพลตในตัว แก้ไม่ได้ บันทึกเป็นชื่อใหม่แทน`), builtin: true };
   const mine = templates.find((t) => !t.builtin && String(t.name).toLowerCase() === lower);
   return mine ? { replaces: mine } : {};
 }
@@ -136,7 +136,7 @@ export function applyDiff(profile, session, t, how = "add", th = TH) {
     key: "model", label: L("Model · effort"), before: nowTune, changed: tuneChanged,
     after: tuneChanged ? "→ " + [nextModel, nextEffort].filter(Boolean).join(" · ")
       : !fits ? T(`unchanged (the template is for ${t.provider})`, `ไม่เปลี่ยน (เทมเพลตนี้สำหรับ ${t.provider})`)
-      : T("unchanged (template uses the session's)", "ไม่เปลี่ยน (เทมเพลตใช้ของ session)"),
+      : T("unchanged (template uses the session's)", "ไม่เปลี่ยน (เทมเพลตใช้ของเซสชัน)"),
   });
   const have = (p.mcpServers || []).map((x) => x.name);
   const added = (t.mcpServers || []).map((x) => x.name).filter((n) => !have.includes(n));
@@ -193,14 +193,14 @@ export function libraryPanel(s) {
   const lib = s.library || {};
   if (!lib.loaded && !lib.loading && !lib.error && loader) queueMicrotask(loader);
   const lead = esc(T("Reusable agent setups: role, persona, instructions, model and effort, MCP servers. Start a session from one, or apply one to a running session. Saved on this device only.",
-    "ชุดตั้งค่าเอเจนต์ที่ใช้ซ้ำได้: บทบาท บุคลิก คำสั่ง โมเดลและ effort และ MCP server เริ่ม session จากชุดนี้ หรือใช้กับ session ที่รันอยู่ บันทึกในเครื่องนี้เท่านั้น"));
+    "ชุดตั้งค่าเอเจนต์ที่ใช้ซ้ำได้: บทบาท บุคลิก คำสั่ง โมเดล ระดับการคิด และ MCP server เริ่มเซสชันจากชุดนี้ หรือใช้กับเซสชันที่รันอยู่ บันทึกในเครื่องนี้เท่านั้น"));
   const top = `<button type="button" class="set-btn al-top" data-act="al-new-template">${icon("plus", 13)}${L("New template")}</button>`;
   if (lib.error && !lib.loaded) return { lead, body: top + `<p class="sx-error" role="alert">${icon("alert", 13)}<span>${esc(lib.error)}</span></p>` };
   if (!lib.loaded) return { lead, body: top + librarySkeleton() };
   const list = lib.templates || [];
   const mine = list.filter((t) => !t.builtin), built = list.filter((t) => t.builtin);
   const empty = `<div class="al-empty"><b>${L("No templates of your own yet")}</b>
-    <p>${esc(T("Open any session's Agent profile and choose “Save as template…”, or start from a built-in one below.", "เปิดโปรไฟล์เอเจนต์ของ session ใดก็ได้แล้วเลือก “บันทึกเป็นเทมเพลต…” หรือเริ่มจากเทมเพลตในตัวด้านล่าง"))}</p>
+    <p>${esc(T("Open any session's Agent profile and choose “Save as template…”, or start from a built-in one below.", "เปิดโปรไฟล์เอเจนต์ของเซสชันใดก็ได้แล้วเลือก “บันทึกเป็นเทมเพลต…” หรือเริ่มจากเทมเพลตในตัวด้านล่าง"))}</p>
     <button type="button" class="set-btn" data-act="al-new-template">${icon("plus", 13)}${L("New template")}</button></div>`;
   const body = top +
     `<h3 class="set-group-title al-group">${L("Your templates")} · ${mine.length}</h3>` +
@@ -224,7 +224,7 @@ const isInApp = (x) => x?.runner === "in_app" || (!x?.runner && String(x?.locato
 /** Frame 02 + 06: Save a session's profile as a template. */
 function saveDialog(s, d) {
   const session = sessionOf(s, d.sessionId);
-  if (!session) return shell(d.type, head(L("Save template")) + `<p class="form-hint">${T("This session is no longer here.", "session นี้ไม่อยู่แล้ว")}</p>`);
+  if (!session) return shell(d.type, head(L("Save template")) + `<p class="form-hint">${T("This session is no longer here.", "เซสชันนี้ไม่อยู่แล้ว")}</p>`);
   const title = head(T(`Save ${session.name} as a template`, `บันทึก ${session.name} เป็นเทมเพลต`));
   if (d.error && !d.profile) return shell(d.type, title + `<p class="sx-error" role="alert">${icon("alert", 13)}<span>${esc(d.error)}</span></p>`);
   if (!d.profile) return shell(d.type, title + saveSkeleton() + `<div class="modal-foot"><button type="button" class="button" data-act="close-modal">${L("Cancel")}</button><button type="button" class="button primary" disabled>${L("Save template")}</button></div>`);
@@ -249,7 +249,7 @@ function saveDialog(s, d) {
       ${tick("mcp", L("MCP servers and tool rules"), mcp)}
       <label class="al-inc is-never"><input type="checkbox" disabled /><span>${L("Secrets and sign-in")}</span><small>${L("never saved in a template")}</small></label></div></div>
     ${inc.mcp && servers.length ? `<p class="al-info">${esc(T(`The ${servers.join(", ")} server${servers.length === 1 ? " is" : "s are"} kept by name. Each session picks its own token from “Saved on this device” when it starts.`,
-      `เก็บ ${servers.join(", ")} ไว้แค่ชื่อ แต่ละ session เลือก token ของตัวเองจาก “บันทึกในเครื่องนี้” ตอนเริ่ม`))}</p>` : ""}
+      `เก็บ ${servers.join(", ")} ไว้แค่ชื่อ แต่ละเซสชันเลือก token ของตัวเองจาก “บันทึกในเครื่องนี้” ตอนเริ่ม`))}</p>` : ""}
     ${empty ? `<p class="al-alert" role="alert">${esc(T("Nothing to save. A template needs a role, a persona or instructions — tick at least one of the first two.", "ไม่มีอะไรให้บันทึก เทมเพลตต้องมีบทบาท บุคลิก หรือคำสั่ง ติ๊กอย่างน้อยหนึ่งในสองข้อแรก"))}</p>` : ""}
     ${foot(L("Save template"), { disabled: empty || Boolean(check.builtin) })}</form>`;
   return shell(d.type, title + body);
@@ -317,7 +317,7 @@ export function askTemplateDelete(template, sessions, t, from) {
   return confirmDialog({
     title: t("Delete template", "ลบเทมเพลต"),
     body: t(`Delete “${name}” from this device?`, `ลบ “${name}” ออกจากเครื่องนี้?`) +
-      (used ? " " + t(`The ${used} session${used === 1 ? "" : "s"} made from it keep their own copy.`, `${used} session ที่สร้างจากเทมเพลตนี้ยังเก็บสำเนาของตัวเองไว้`) : ""),
+      (used ? " " + t(`The ${used} session${used === 1 ? "" : "s"} made from it keep their own copy.`, `${used} เซสชันที่สร้างจากเทมเพลตนี้ยังเก็บสำเนาของตัวเองไว้`) : ""),
     yes: t("Delete", "ลบ"), danger: true, from,
   });
 }
@@ -353,7 +353,7 @@ export function startFromField(s, d) {
     (mine.length ? `<optgroup label="${esc(L("Your templates"))}">${mine.map(opt).join("")}</optgroup>` : "") +
     (built.length ? `<optgroup label="${esc(L("Built in"))}">${built.map(opt).join("")}</optgroup>` : "") +
     `</select></label>` +
-    (startTemplate(s, d) ? `<p class="field-note al-start-note">${esc(T("Filled from the template for this session only. Its role, persona and instructions are set when it starts; change any field here.", "ค่าจากเทมเพลตใช้กับ session นี้เท่านั้น บทบาท บุคลิก และคำสั่งจะตั้งให้ตอนเริ่ม แก้ช่องใดก็ได้ที่นี่"))}</p>` : "");
+    (startTemplate(s, d) ? `<p class="field-note al-start-note">${esc(T("Filled from the template for this session only. Its role, persona and instructions are set when it starts; change any field here.", "ค่าจากเทมเพลตใช้กับเซสชันนี้เท่านั้น บทบาท บุคลิก และคำสั่งจะตั้งให้ตอนเริ่ม แก้ช่องใดก็ได้ที่นี่"))}</p>` : "");
 }
 
 /** The "from template" tag for a New session field the template filled. */
@@ -370,7 +370,7 @@ export function driftNotice(s, session) {
   const name = t ? words(t).name : T("its template", "เทมเพลตของมัน");
   const when = t?.updatedAt ? " — " + T("updated ", "อัปเดต ") + stamp(t.updatedAt, { th: TH }) : "";
   return `<div class="al-drift" role="status"><b>${esc(T(`From “${name}”`, `จาก “${name}”`) + when)}</b>
-    <p>${esc(T("Its template was updated. This session still uses its own copy.", "เทมเพลตของมันมีฉบับใหม่ session นี้ยังใช้สำเนาของตัวเอง"))}</p>
+    <p>${esc(T("Its template was updated. This session still uses its own copy.", "เทมเพลตของมันมีฉบับใหม่ เซสชันนี้ยังใช้สำเนาของตัวเอง"))}</p>
     <span class="al-drift-acts"><button type="button" class="button compact primary" data-act="al-review" data-id="${esc(session.id)}">${L("Review and apply update")}</button>
       <button type="button" class="button compact" data-act="al-keep" data-id="${esc(session.id)}">${L("Keep mine")}</button></span></div>`;
 }
@@ -507,7 +507,7 @@ export function installAgentLibrary(app) {
       case "al-keep": run(b, async () => {
         await app.invoke("agent.templates.keep", { sessionId: id });
         await app.refresh();
-        app.announce(t("Kept this session's own copy.", "ใช้สำเนาของ session นี้ต่อ"));
+        app.announce(t("Kept this session's own copy.", "ใช้สำเนาของเซสชันนี้ต่อ"));
       }); return;
       case "al-how": if (state.dialog?.type === "al-apply") { state.dialog.how = id === "replace" ? "replace" : "add"; repaint(); } return;
     }

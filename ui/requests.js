@@ -14,6 +14,7 @@ import { esc, icon, time } from "./visuals.js";
 import { chatTh } from "./chat-th.js";
 import { lineDiff } from "./space-work.js";
 import { agentFace } from "./faces.js";
+import { cardPeople, cardsWords, cleanCards, mergeAdded, suggestedCards } from "./suggested-cards.js";
 
 const TAGS = [["request", "century-request:"], ["answer", "century-answer:"], ["status", "century-request-status:"]];
 const ID = /^[A-Za-z0-9-]{1,64}$/;
@@ -21,10 +22,10 @@ const ID = /^[A-Za-z0-9-]{1,64}$/;
 const T = (en, th) => (chatTh() ? th : en);
 const words = {
   needs: (agent) => T(`${agent} needs your answer`, `${agent} รอคำตอบจากคุณ`),
-  kind: { permission: () => T("Permission", "ขออนุญาต"), question: () => T("Question", "คำถาม"), choice: () => T("Terminal menu", "เมนูในเทอร์มินัล"), text: () => T("Terminal is waiting", "เทอร์มินัลรอคำตอบ"), setup: () => T("Space setup", "การตั้งค่า Space") },
+  kind: { permission: () => T("Permission", "ขออนุญาต"), question: () => T("Question", "คำถาม"), choice: () => T("Terminal menu", "เมนูในเทอร์มินัล"), text: () => T("Terminal is waiting", "เทอร์มินัลรอคำตอบ"), setup: () => T("Space setup", "การตั้งค่า Space"), cards: () => cardsWords.kind() },
   option: {
     allow: () => T("Allow once", "อนุญาตครั้งนี้"), always: () => T("Always allow", "อนุญาตเสมอ"), deny: () => T("Deny", "ปฏิเสธ"),
-    approve: () => T("Approve", "อนุมัติ"), decline: () => T("Decline", "ไม่อนุมัติ"),
+    approve: () => T("Approve", "อนุญาต"), decline: () => T("Decline", "ไม่อนุญาต"),
   },
   scope: () => T("Scope", "ขอบเขต"),
   reason: () => T("Reason for Deny (optional)", "เหตุผลที่ปฏิเสธ (ไม่บังคับ)"),
@@ -38,7 +39,7 @@ const words = {
   timeout: () => T("No answer in time: answer it in the agent's terminal", "ไม่มีคำตอบทันเวลา ตอบในเทอร์มินัลของเอเจนต์แทน"),
   changed: () => T("The terminal moved on: this question is no longer on screen", "เทอร์มินัลไปต่อแล้ว คำถามนี้ไม่อยู่บนจอแล้ว"),
   expired: () => T("The agent stopped before an answer", "เอเจนต์หยุดก่อนได้คำตอบ"),
-  replied: () => T("Answered in the conversation", "ตอบในแชตแล้ว"),
+  replied: () => T("Answered in the conversation", "ตอบในแชทแล้ว"),
   sent: (agent) => T(`Sent · waiting for ${agent}'s device`, `ส่งแล้ว · รออุปกรณ์ของ ${agent}`),
   waitingLine: (names) => T(`${names} needs your answer`, `${names} รอคำตอบจากคุณ`),
   show: () => T("Show", "ดู"),
@@ -119,6 +120,12 @@ export function cleanSpec(raw = {}) {
   if (ID.test(String(raw.re || ""))) spec.re = String(raw.re);
   // One open question per thread: this card is a section of the open card `joins` (a post id).
   if (ID.test(String(raw.joins || ""))) spec.joins = String(raw.joins);
+  // Suggested cards (suggested-cards.js): older versions of Century see only the choice "do not use".
+  const cards = cleanCards(raw);
+  if (cards.length) {
+    spec.kind = "cards";
+    spec.cards = cards;
+  }
   if (kind === "setup") {
     spec.proposal = raw.proposal && typeof raw.proposal === "object" ? raw.proposal : {};
     spec.before = raw.before && typeof raw.before === "object" ? raw.before : {};
@@ -130,11 +137,12 @@ export function cleanSpec(raw = {}) {
 
 const ASK_REPLY_RE = /^Answer to your question:(?:\n[^\n]*)*\n```century-answers\n\{[^\n]*\}\n```\s*$/;
 const SETUP_REPLY_RE = /^(?:The owner (?:applied|rejected|tried to apply) your Space setup proposal[^\n]*|The Space setup proposal was closed\.)\n```century-setup\n\{[^\n]*\}\n```\s*$/;
+const CARDS_REPLY_RE = /^The owner (?:chose from your suggested cards|added \d+ more of your suggested cards|did not use your suggested cards)[^\n]*(?:\n[^\n]*)*\n```century-cards\n\{[^\n]*\}\n```\s*$/;
 /** The answer an agent's inbox gets for `century-board ask` or `setup propose` (folded into the card). */
 export const isAskReply = (m) => {
   if (!m || m.quoteOf || m.sessionId) return false;
   const body = String(m.body || "");
-  return ASK_REPLY_RE.test(body) || SETUP_REPLY_RE.test(body);
+  return ASK_REPLY_RE.test(body) || SETUP_REPLY_RE.test(body) || CARDS_REPLY_RE.test(body);
 };
 
 /**
@@ -152,8 +160,16 @@ export function threadOutcomes(thread = []) {
     if (mark.tag === "status" && m.sessionId) {
       const v = mark.value;
       Object.assign(row, { status: str(v.status, 16), label: str(v.label), by: str(v.by, 120), device: str(v.device, 80), at: Number(v.at) || Number(m.createdAt) || 0 });
+      row.added = mergeAdded(row.added, v.added);
     } else if (mark.tag === "answer" && !m.sessionId && m.author === "You") {
       row.sent = true;
+    }
+    // Suggested cards: a person's choice, from this device or another of yours.
+    if (mark.tag === "answer" && !m.sessionId) {
+      const v = mark.value;
+      if (Array.isArray(v.added)) row.added = mergeAdded(row.added, v.added);
+      if (Array.isArray(v.picks)) { row.picked = [...(row.picked || []), ...v.picks.map((p) => p?.i)]; row.sent = true; }
+      if (!row.device) Object.assign(row, { device: str(v.device, 80), at: Number(m.createdAt) || 0 });
     }
     out.set(id, row);
   }
@@ -190,13 +206,25 @@ export function requestFromPost(s, message, outcomes) {
   const local = (s.data?.prompts || []).find((p) => p.id === v.id && !p.remote);
   const seen = outcomes?.get(v.id) || {};
   const base = {
-    id: v.id, agent: str(v.agent, 120) || "Agent", sessionId: message.sessionId, taskId: message.taskId, messageId: message.id,
+    id: v.id, agent: str(v.agent, 120) || T("Agent", "เอเจนต์"), sessionId: message.sessionId, taskId: message.taskId, messageId: message.id,
     createdAt: message.createdAt, spec: cleanSpec(local?.spec || v), source: local?.source || "", remote: !local,
   };
+  if (base.spec.kind === "cards") return cardsRequest(s, base, local, seen);
   if (local) {
     return { ...base, status: local.status, label: local.answerLabel || "", by: local.answeredBy || "", device: deviceWords(s, local.answeredDevice), at: local.answeredAt || 0 };
   }
   return { ...base, status: seen.status || (seen.sent ? "sent" : "pending"), label: seen.label || "", by: seen.by || "", device: deviceWords(s, seen.device), at: seen.at || 0 };
+}
+
+/** A list of suggested cards with what was added so far, from this device's row and the thread. */
+function cardsRequest(s, base, local, seen) {
+  const added = mergeAdded(local?.answer?.added, seen.added);
+  const status = added.length || local?.status === "answered" || seen.status === "answered" ? "answered" : seen.sent ? "sent" : "pending";
+  const picked = (seen.picked || []).filter((i) => !added.some((a) => a.i === i));
+  return { ...base, status: status === "answered" && picked.length && !added.length ? "sent" : status, added, picked,
+    ...(local?.workspaceId ? { workspaceId: local.workspaceId } : {}),
+    people: cardPeople(s.data, { ...base, workspaceId: local?.workspaceId }), boardTasks: new Set((s.data?.tasks || []).map((t) => t.id)),
+    by: "You", device: deviceWords(s, local?.answeredDevice || seen.device), at: local?.answeredAt || seen.at || 0 };
 }
 
 /** Requests still waiting for an answer (this device's and other devices'), for Needs you. */
@@ -208,15 +236,17 @@ export const answeredHere = new Set();
 
 export function openRequests(data) {
   return (data?.prompts || []).filter((p) => p.status === "pending" && !answeredHere.has(p.id)).map((p) => ({
-    id: p.id, agent: p.agent || "Agent", sessionId: p.sessionId, taskId: p.taskId || null, messageId: p.messageId || null,
+    id: p.id, agent: p.agent || T("Agent", "เอเจนต์"), sessionId: p.sessionId, taskId: p.taskId || null, messageId: p.messageId || null,
     workspaceId: p.workspaceId, createdAt: Number(p.createdAt) || 0, spec: cleanSpec(p.spec), source: p.source || "", remote: Boolean(p.remote),
     status: "pending", runId: p.runId || "",
-  }));
+  })).map((r) => (r.spec.kind === "cards"
+    ? { ...r, spec: { ...r.spec, title: cardsWords.title(r.agent, r.spec.cards.length) }, people: cardPeople(data, r) } : r));
 }
 
 /** Sessions with a request waiting for you (the conversation's status line). */
 export function waitingAgents(data) {
-  return new Map(openRequests(data).map((r) => [r.sessionId, r]));
+  // Suggested cards do not stop the agent: it goes on working.
+  return new Map(openRequests(data).filter((r) => r.spec.kind !== "cards").map((r) => [r.sessionId, r]));
 }
 
 const optionLabel = (spec, o, source) => {
@@ -385,6 +415,7 @@ function cardTitle({ ask, title, questions }) {
 
 /** The request card (in the thread, and in Needs you with `compact`). */
 export function requestCard(r, { compact = false, provider = "", extra = "" } = {}) {
+  if (r.spec.kind === "cards") return suggestedCards(r, { place: compact ? "needs" : "chat", provider });
   const pending = r.status === "pending";
   const detail = r.spec.detail ? `<pre class="rq-detail">${esc(r.spec.detail)}</pre>` : "";
   const head = `<header class="rq-head">${provider ? agentFace({ name: r.agent, provider }, "tiny") : icon("ask", 14)}<strong>${esc(words.needs(r.agent))}</strong>` +

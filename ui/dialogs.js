@@ -11,9 +11,12 @@ import {
   statusPill,
   roomDeviceLabel,
   stageName,
+  stageWord,
+  avatar,
   btn,
   noItems,
 } from "./visuals.js";
+import { T } from "./chat-th.js";
 import { workspace, sessions, tasks, alphabeticalSessions, taskGroups, spaceChannelBinding } from "./views.js";
 import {attentionItems, isGlobal, realProjects, sessionAttention} from "./portfolio.js";
 import { readingPanel } from "./reader.js";
@@ -64,7 +67,7 @@ function title(text) {
     btn("", "close-modal", {
       cls: "icon-button",
       glyph: "x",
-      title: "Close dialog",
+      title: T("Close dialog", "ปิดหน้าต่าง"),
     }) +
     "</div>"
   );
@@ -72,7 +75,7 @@ function title(text) {
 function footer(label) {
   return (
     '<div class="modal-foot">' +
-    btn("Cancel", "close-modal", { cls: "button" }) +
+    btn(T("Cancel", "ยกเลิก"), "close-modal", { cls: "button" }) +
     '<button type="submit" class="button primary">' +
     esc(label) +
     "</button></div>"
@@ -114,7 +117,7 @@ function originList(rows) {
 function projectChoice(p, action) {
   return '<button type="button" class="workspace-choice" data-act="'+action+'" data-id="'+esc(p.id)+'"><span class="ws-ico">'+
     icon(p.folderless ? "stack" : "folder")+'</span><span class="row-text"><strong>'+esc(p.name)+'</strong><small>'+
-    esc(p.sample ? "Sample project · recorded sessions" : p.path || "No folder attached")+'</small></span>'+icon("right",14)+'</button>';
+    esc(p.sample ? T("Sample project · recorded sessions", "โปรเจกต์ตัวอย่าง · เซสชันที่บันทึกไว้") : p.path || T("No folder attached", "ยังไม่ได้แนบโฟลเดอร์"))+'</small></span>'+icon("right",14)+'</button>';
 }
 
 export function dialogContent(s) {
@@ -130,85 +133,85 @@ export function dialogContent(s) {
     return renderSpaceDialog(s);
   }
   if (d.type === "project") {
-    return shell(d,title("New project")+'<form class="form-grid" data-form="project">'+
-      field("Project name",'<input autofocus name="name" required autocomplete="off" placeholder="e.g. Store API">')+
-      field("Workflow stages (optional)",'<input name="stages" aria-describedby="workflow-hint" placeholder="Open, In progress, In review, Done">')+
-      '<p class="field-note" id="workflow-hint">Separate stages with commas, in working order. Tasks in the last stage count as complete.</p>'+
-      field("Checkout folder (optional)",'<span class="input-with-button"><input name="path" autocomplete="off" placeholder="Attach a folder now or later">'+
-        btn("Browse…","pick-folder",{glyph:"folder"})+'</span>')+footer("Create project")+'</form>');
+    return shell(d,title(T("New project", "โปรเจกต์ใหม่"))+'<form class="form-grid" data-form="project">'+
+      field(T("Project name", "ชื่อโปรเจกต์"),'<input autofocus name="name" required autocomplete="off" placeholder="' + T("e.g. Store API", "เช่น ระบบร้านค้า") + '">')+
+      field(T("Workflow stages (optional)", "ขั้นของงาน (ไม่บังคับ)"),'<input name="stages" aria-describedby="workflow-hint" placeholder="' + T("Open, In progress, In review, Done", "รอทำ, กำลังทำ, รอตรวจ, เสร็จแล้ว") + '">')+
+      '<p class="field-note" id="workflow-hint">' + T("Separate stages with commas, in working order. Tasks in the last stage count as complete.", "คั่นแต่ละขั้นด้วยจุลภาค เรียงตามลำดับงาน งานในขั้นสุดท้ายนับว่าเสร็จแล้ว") + '</p>'+
+      field(T("Checkout folder (optional)", "โฟลเดอร์งาน (ไม่บังคับ)"),'<span class="input-with-button"><input name="path" autocomplete="off" placeholder="' + T("Attach a folder now or later", "แนบตอนนี้หรือภายหลังก็ได้") + '">'+
+        btn(T("Browse…", "เลือก…"),"pick-folder",{glyph:"folder"})+'</span>')+footer(T("Create project", "สร้างโปรเจกต์"))+'</form>');
   }
   if (d.type === "attach-project") {
     const project = s.data.workspaces.find(p => p.id === d.id);
     // Batch 1 S3: Locate… for a project whose folder is gone from disk uses the same form.
-    return shell(d,title(project?.missing ? "Locate the folder" : "Attach a folder")+'<p class="form-hint">'+esc(project?.name)+
-      (project?.missing ? ' · '+esc("Was at "+project.path) : '')+'</p><form class="form-grid" data-form="attach-project" data-id="'+esc(d.id)+'">'+
-      field("Checkout folder",'<span class="input-with-button"><input autofocus name="path" required autocomplete="off" placeholder="Select the project checkout">'+
-        btn("Browse…","pick-folder",{glyph:"folder"})+'</span>')+footer("Attach folder")+'</form>');
+    return shell(d,title(project?.missing ? T("Locate the folder", "หาตำแหน่งโฟลเดอร์") : T("Attach a folder", "แนบโฟลเดอร์"))+'<p class="form-hint">'+esc(project?.name)+
+      (project?.missing ? ' · '+esc(T("Was at ","เดิมอยู่ที่ ")+project.path) : '')+'</p><form class="form-grid" data-form="attach-project" data-id="'+esc(d.id)+'">'+
+      field(T("Checkout folder", "โฟลเดอร์งาน"),'<span class="input-with-button"><input autofocus name="path" required autocomplete="off" placeholder="' + T("Select the project checkout", "เลือกโฟลเดอร์ของโปรเจกต์") + '">'+
+        btn(T("Browse…", "เลือก…"),"pick-folder",{glyph:"folder"})+'</span>')+footer(T("Attach folder", "แนบโฟลเดอร์"))+'</form>');
   }
   if (d.type === "capture-idea") {
-    return shell(d,title("Capture idea")+'<form class="form-grid" data-form="idea">'+
-      field("Idea",'<input autofocus name="title" required placeholder="What would you like to work on?">')+
-      '<p class="field-note">Find this in Unassigned ideas until you choose a project.</p>'+footer("Save idea")+'</form>');
+    return shell(d,title(T("Capture idea", "จดไอเดีย"))+'<form class="form-grid" data-form="idea">'+
+      field(T("Idea", "ไอเดีย"),'<input autofocus name="title" required placeholder="' + T("What would you like to work on?", "อยากทำอะไร") + '">')+
+      '<p class="field-note">' + T("Find this in Unassigned ideas until you choose a project.", "ดูได้ใน ไอเดียที่ยังไม่มีโปรเจกต์ จนกว่าคุณจะเลือกโปรเจกต์") + '</p>'+footer(T("Save idea", "บันทึกไอเดีย"))+'</form>');
   }
   if (d.type === "assign-idea") {
     const item = (s.data.ideas || []).find(row=>row.id===d.id), projects = realProjects(s.data);
-    if (!item) return shell(d,title("Idea assigned")+noItems("This idea is no longer unassigned."));
-    return shell(d,title("Assign idea")+'<p class="form-hint">'+esc(item.title)+'</p>'+(projects.length ?
+    if (!item) return shell(d,title(T("Idea assigned", "เลือกโปรเจกต์ให้ไอเดียแล้ว"))+noItems(T("This idea is no longer unassigned.", "ไอเดียนี้มีโปรเจกต์แล้ว")));
+    return shell(d,title(T("Assign idea", "เลือกโปรเจกต์ให้ไอเดีย"))+'<p class="form-hint">'+esc(item.title)+'</p>'+(projects.length ?
       '<form class="form-grid" data-form="assign-idea" data-id="'+esc(item.id)+'">'+
-      field("Project",'<select autofocus name="workspaceId" required><option value="">Choose a project…</option>'+
-        opts(projects.map(p=>[p.id,p.name]))+'</select>')+'<p class="field-note">Creates a task in the project’s first stage.</p>'+footer("Create task")+'</form>' :
-      '<p class="form-hint">Create a project first. This idea will stay in your list.</p><div class="modal-foot">'+btn("New project","new-project",{cls:"button primary"})+'</div>'));
+      field(T("Project", "โปรเจกต์"),'<select autofocus name="workspaceId" required><option value="">' + T("Choose a project…", "เลือกโปรเจกต์…") + '</option>'+
+        opts(projects.map(p=>[p.id,p.name]))+'</select>')+'<p class="field-note">' + T("Creates a task in the project’s first stage.", "จะสร้างงานในขั้นแรกของโปรเจกต์") + '</p>'+footer(T("Create task", "สร้างงาน"))+'</form>' :
+      '<p class="form-hint">' + T("Create a project first. This idea will stay in your list.", "สร้างโปรเจกต์ก่อน ไอเดียนี้จะยังอยู่ในรายการ") + '</p><div class="modal-foot">'+btn(T("New project", "โปรเจกต์ใหม่"),"new-project",{cls:"button primary"})+'</div>'));
   }
   if (d.type === "project-target") {
     const projects = realProjects(s.data);
-    return shell(d,title("Choose a project")+'<p class="form-hint">Where should the new session work?</p><div class="workspace-list">'+
-      (projects.length ? projects.map(p=>projectChoice(p,"start-project-session")).join("") : noItems("No projects yet"))+
-      '</div><div class="modal-foot">'+btn("New project","new-project",{cls:"button primary",glyph:"plus"})+'</div>');
+    return shell(d,title(T("Choose a project", "เลือกโปรเจกต์"))+'<p class="form-hint">' + T("Where should the new session work?", "ให้เซสชันใหม่ทำงานที่ไหน") + '</p><div class="workspace-list">'+
+      (projects.length ? projects.map(p=>projectChoice(p,"start-project-session")).join("") : noItems(T("No projects yet", "ยังไม่มีโปรเจกต์")))+
+      '</div><div class="modal-foot">'+btn(T("New project", "โปรเจกต์ใหม่"),"new-project",{cls:"button primary",glyph:"plus"})+'</div>');
   }
   if (d.type === "input") {
     const row = (s.data.inputs || []).find(item=>item.id===d.id && item.questionId === d.questionId);
-    if (!row) return shell(d,title("Request closed")+noItems("This question already has a recorded response.")+
-      '<div class="modal-foot">'+btn("Done","close-modal",{cls:"button primary"})+'</div>');
+    if (!row) return shell(d,title(T("Request closed", "คำขอนี้ปิดแล้ว"))+noItems(T("This question already has a recorded response.", "คำถามนี้มีคำตอบแล้ว"))+
+      '<div class="modal-foot">'+btn(T("Done", "เสร็จ"),"close-modal",{cls:"button primary"})+'</div>');
     const project = s.data.workspaces.find(p=>p.id===row.workspaceId), task = s.data.tasks.find(t=>t.id===row.taskId && t.workspaceId===row.workspaceId);
     const person = s.data.sessions.find(x=>x.id===row.sessionId && x.workspaceId===row.workspaceId), external = row.target !== "you";
-    return shell(d,title(external ? "Record an external response" : "Answer question")+'<h3 class="portfolio-question">'+esc(row.label)+'</h3>'+
-      originList([["Project",project?.name],["Task",task?.title],["Asked by",person?.name],["For",external ? row.target : "You"],
-        ...(row.runId ? [["Run",row.runId]] : [])])+
+    return shell(d,title(external ? T("Record an external response", "บันทึกคำตอบจากคนอื่น") : T("Answer question", "ตอบคำถาม"))+'<h3 class="portfolio-question">'+esc(row.label)+'</h3>'+
+      originList([[T("Project", "โปรเจกต์"),project?.name],[T("Task", "งาน"),task?.title],[T("Asked by", "ถามโดย"),person?.name],[T("For", "ถึง"),external ? row.target : T("You", "คุณ")],
+        ...(row.runId ? [[T("Run", "รัน"),row.runId]] : [])])+
       '<form class="form-grid" data-form="input" data-id="'+esc(row.id)+'" data-question="'+esc(row.questionId)+'">'+
-      field(external ? "Response from "+row.target : "Your answer",'<textarea autofocus name="body" required rows="4" data-draft="input-'+esc(row.id)+'"></textarea>')+
-      '<p class="field-note">Your response is posted as a reply to this question on the original card, addressed to '+esc(person?.name)+'.</p>'+
-      footer(external ? "Record response" : "Post answer")+'</form>');
+      field(external ? T("Response from ","คำตอบจาก ")+row.target : T("Your answer", "คำตอบของคุณ"),'<textarea autofocus name="body" required rows="4" data-draft="input-'+esc(row.id)+'"></textarea>')+
+      '<p class="field-note">'+T(`Your response is posted as a reply to this question on the original card, addressed to ${esc(person?.name)}.`,`คำตอบจะโพสต์ใต้คำถามนี้บนการ์ดเดิม ส่งถึง ${esc(person?.name)}`)+'</p>'+
+      footer(external ? T("Record response", "บันทึกคำตอบ") : T("Post answer", "ส่งคำตอบ"))+'</form>');
   }
   if (d.type === "investigate") {
     const task = tasks(s).find(t=>t.id===d.id);
     const members = taskGroups(s).get(d.id) || [];
-    if (!task || !members.length) return shell(d,title("Ask a participant")+noItems("Add a participant to this task first."));
-    return shell(d,title("Ask a participant")+'<p class="form-hint">'+esc(task.title)+'</p><form class="form-grid" data-form="investigate" data-task="'+esc(task.id)+'">'+
-      field("Ask",'<select name="recipientId" required>'+opts(members.map(p=>[p.id,p.name+" · "+(modes[p.mode]||p.provider)]))+'</select>')+
-      field("What should they investigate?",'<textarea autofocus name="body" rows="3" required maxlength="12000" data-draft="investigate-'+esc(task.id)+'" placeholder="Which test failed, and what does its output tell us?"></textarea>')+
-      '<p class="field-note">Managed sessions pick up questions between turns. Linked sessions can read them through their board connection.</p>'+
-      footer("Post question")+'</form>');
+    if (!task || !members.length) return shell(d,title(T("Ask a participant", "ถามผู้ร่วมงาน"))+noItems(T("Add a participant to this task first.", "เพิ่มผู้ร่วมงานในงานนี้ก่อน")));
+    return shell(d,title(T("Ask a participant", "ถามผู้ร่วมงาน"))+'<p class="form-hint">'+esc(task.title)+'</p><form class="form-grid" data-form="investigate" data-task="'+esc(task.id)+'">'+
+      field(T("Ask", "ถาม"),'<select name="recipientId" required>'+opts(members.map(p=>[p.id,p.name+" · "+(modes[p.mode]||p.provider)]))+'</select>')+
+      field(T("What should they investigate?", "อยากให้หาคำตอบเรื่องอะไร"),'<textarea autofocus name="body" rows="3" required maxlength="12000" data-draft="investigate-'+esc(task.id)+'" placeholder="' + T("Which test failed, and what does its output tell us?", "เช่น เทสต์ไหนไม่ผ่าน และผลลัพธ์บอกอะไร") + '"></textarea>')+
+      '<p class="field-note">' + T("Managed sessions pick up questions between turns. Linked sessions can read them through their board connection.", "เซสชันที่ Century ดูแลจะรับคำถามระหว่างรอบ ส่วนเซสชันที่เชื่อมไว้อ่านได้ผ่านการเชื่อมต่อบอร์ด") + '</p>'+
+      footer(T("Post question", "โพสต์คำถาม"))+'</form>');
   }
   if (d.type === "quick-start") {
     const sample = Boolean(workspace(s)?.sample);
     const members = taskGroups(s);
     const done = new Set(projectStages(s.data,s.workspaceId).filter(p=>p.done).map(p=>p.stage));
     const shared = tasks(s).find(task => !done.has(task.stage) && members.get(task.id)?.length > 1);
-    const explore = shared ? btn(sample ? "Explore sample conversation" : "Open shared task", "task", {id:shared.id, cls:"button"}) : "";
-    const next = sample ? btn("Open your folder","new-workspace",{cls:"button primary",glyph:"folder-plus"})
-      : sessions(s).length < 2 ? btn("New session","new-session",{cls:"button primary",glyph:"plus"})
-      : btn("New task","new-task",{cls:"button primary",glyph:"plus"});
-    return shell(d, title("Work together in Century") +
-      (sample ? '<p class="guide-intro">This workspace contains recorded sessions. Open your project folder to work with live agents.</p>' : "") +
-      '<ol class="guide-steps"><li><div><strong>Choose a project</strong><p>A project can start with ideas and tasks. Attach its checkout to open an in-window terminal from a card or launch coding tools in the same folder.</p></div></li>' +
-      '<li><div><strong>Add two sessions</strong><p>In New session, choose In Century to run Codex, Claude or Grok in Century\'s terminal, Native terminal for a separate window, or Link existing for an open terminal. You can add the same tool twice.</p></div></li>' +
-      '<li><div><strong>Start a conversation on a task</strong><p>Choose New task, select both participants, then post a Question to Everyone on task. Use Reply to answer a specific question.</p></div></li></ol>' +
-      '<p class="guide-delivery">Managed Codex picks up questions between turns. For a native or linked terminal, open its session and choose <strong>Board connection</strong> for the inbox and reply commands.</p>' +
+    const explore = shared ? btn(sample ? T("Explore sample conversation", "ดูบทสนทนาตัวอย่าง") : T("Open shared task", "เปิดงานที่ทำร่วมกัน"), "task", {id:shared.id, cls:"button"}) : "";
+    const next = sample ? btn(T("Open your folder", "เปิดโฟลเดอร์ของคุณ"),"new-workspace",{cls:"button primary",glyph:"folder-plus"})
+      : sessions(s).length < 2 ? btn(T("New session", "เซสชันใหม่"),"new-session",{cls:"button primary",glyph:"plus"})
+      : btn(T("New task", "งานใหม่"),"new-task",{cls:"button primary",glyph:"plus"});
+    return shell(d, title(T("Work together in Century", "ทำงานร่วมกันใน Century")) +
+      (sample ? '<p class="guide-intro">' + T("This workspace contains recorded sessions. Open your project folder to work with live agents.", "โปรเจกต์นี้มีแต่เซสชันที่บันทึกไว้ เปิดโฟลเดอร์ของคุณเพื่อทำงานกับเอเจนต์จริง") + '</p>' : "") +
+      '<ol class="guide-steps"><li><div><strong>' + T("Choose a project", "เลือกโปรเจกต์") + '</strong><p>' + T("A project can start with ideas and tasks. Attach its checkout to open an in-window terminal from a card or launch coding tools in the same folder.", "โปรเจกต์เริ่มจากไอเดียและงานได้เลย แนบโฟลเดอร์เมื่ออยากเปิดเทอร์มินัลจากการ์ดหรือเปิดเครื่องมือเขียนโค้ดในโฟลเดอร์นั้น") + '</p></div></li>' +
+      '<li><div><strong>' + T("Add two sessions", "เพิ่มสองเซสชัน") + '</strong><p>' + T("In New session, choose In Century to run Codex, Claude or Grok in Century's terminal, Native terminal for a separate window, or Link existing for an open terminal. You can add the same tool twice.", "ใน เซสชันใหม่ เลือก ใน Century เพื่อรัน Codex, Claude หรือ Grok ในเทอร์มินัลของ Century เลือก เทอร์มินัลของระบบ ถ้าอยากเปิดหน้าต่างแยก หรือ ติดตามจากภายนอก ถ้าเปิดเทอร์มินัลไว้แล้ว เพิ่มเครื่องมือเดียวกันสองครั้งก็ได้") + '</p></div></li>' +
+      '<li><div><strong>' + T("Start a conversation on a task", "เริ่มบทสนทนาในงาน") + '</strong><p>' + T("Choose New task, select both participants, then post a Question to Everyone on task. Use Reply to answer a specific question.", "กด งานใหม่ เลือกผู้ร่วมงานทั้งสอง แล้วโพสต์ คำถาม ถึง ทุกคนในงาน ใช้ปุ่ม ตอบ เมื่อต้องการตอบคำถามใดคำถามหนึ่ง") + '</p></div></li></ol>' +
+      '<p class="guide-delivery">' + T("Managed Codex picks up questions between turns. For a native or linked terminal, open its session and choose <strong>Board connection</strong> for the inbox and reply commands.", "Codex ที่ Century ดูแลจะรับคำถามระหว่างรอบ ถ้าเป็นเทอร์มินัลของระบบหรือที่เชื่อมไว้ ให้เปิดเซสชันแล้วเลือก <strong>การเชื่อมต่อบอร์ด</strong> เพื่อดูคำสั่งอ่านและตอบข้อความ") + '</p>' +
       '<div class="modal-foot">'+explore+next+'</div>');
   }
   if (d.type === "members") {
     const task = tasks(s).find(task => task.id === d.id);
-    if (!task) return shell(d, title("Task unavailable"));
+    if (!task) return shell(d, title(T("Task unavailable", "เปิดงานนี้ไม่ได้")));
     const joined = new Set(taskGroups(s).get(task.id).map(person => person.id));
     const roster = alphabeticalSessions(s).filter(person => !person.roomPeer || joined.has(person.id));
     const locals = roster.filter(person => person.mode !== "sample" && !person.roomPeer);
@@ -281,13 +284,13 @@ export function dialogContent(s) {
       const detail = [person.provider,person.roomPeer && roomDeviceLabel(person.roomPeer),connection].filter(Boolean).join(" · ");
       const share = localOnly ? btn(th ? "แชร์" : "Share", "participate", {id:person.id,cls:"button compact primary",
         title:(th ? "แชร์ " : "Share ")+person.name+(th ? " กับทุกเครื่อง" : " with every device"),
-        attrs:'data-task="'+esc(task.id)+'" data-joined="true" aria-label="Share '+esc(person.name)+' with every device"'}) : "";
+        attrs:'data-task="'+esc(task.id)+'" data-joined="true" aria-label="'+(th ? `แชร์ ${esc(person.name)} กับทุกเครื่อง` : `Share ${esc(person.name)} with every device`)+'"'}) : "";
       return `<div class="member-choice" role="listitem" aria-label="${esc(person.name + " · " + detail)}">${agentFace(person, "small")}
         <span class="row-text"><strong>${esc(person.name)}</strong><small>${esc(detail)}</small></span>
         ${share}${btn(isMember ? (th ? "นำออก" : "Remove") : (th ? "เพิ่ม" : "Add"), "participate", {id:person.id,cls:"button compact",
-          title:(isMember ? "Remove " : "Add ")+person.name,
+          title:(isMember ? (th ? "นำออก: " : "Remove ") : (th ? "เพิ่ม " : "Add "))+person.name,
           attrs:'data-task="'+esc(task.id)+'" data-joined="'+(!isMember)+'" aria-label="'+
-            (isMember ? 'Remove ' : 'Add ')+esc(person.name)+(isMember ? (space ? ' from this channel' : ' from task') : (space ? ' to this channel' : ' to task'))+'"'})}</div>`;
+            (th ? (isMember ? `นำ ${esc(person.name)} ออกจาก${space ? "ห้องนี้" : "งาน"}` : `เพิ่ม ${esc(person.name)} เข้า${space ? "ห้องนี้" : "งาน"}`) : (isMember ? 'Remove ' : 'Add ')+esc(person.name)+(isMember ? (space ? ' from this channel' : ' from task') : (space ? ' to this channel' : ' to task')))+'"'})}</div>`;
     }).join("");
     // Blind user 2 #10: an agent of another device can only be seated from that device (Add runs
     // the agent's own enrollment there: its folder, its CLI, its relay link), so this dialog lists
@@ -311,9 +314,9 @@ export function dialogContent(s) {
     // Blind test 2 #11: on a Space #channel this is the channel's members, not a task's participants.
     const heading = space ? (th ? "สมาชิกในห้อง" : "Channel members") : (th ? "ผู้ร่วมงานในการ์ด" : "Task participants");
     return shell(d, title(heading) + '<p class="form-hint">'+ esc(task.title) + '</p>' + spaceHint +
-      '<div class="member-choices" role="list" aria-label="'+esc(th ? "ผู้ร่วมงาน" : "People")+'">'+(rows || noItems(th ? "ยังไม่มี session ในเวิร์กสเปซนี้" : "No sessions in this workspace"))+'</div>' + elsewhereList +
-      (space && remoteActions ? '<details class="team-advanced"' + (d.advanced ? ' open' : '') + '><summary>' + esc(th ? "วิธีเข้าร่วมอื่น: relay และโค้ดเชิญ (ขั้นสูง)" : "Other ways to join: relay and invite codes (advanced)") + "</summary>" + remoteActions + "</details>" : remoteActions) +
-      '<div class="modal-foot">' + btn(th ? "เสร็จ" : "Done","close-modal",{cls:"button primary"}) + '</div>');
+      '<div class="member-choices" role="list" aria-label="'+esc(th ? "ผู้ร่วมงาน" : "People")+'">'+(rows || noItems(th ? "โปรเจกต์นี้ยังไม่มีเซสชัน" : "No sessions in this workspace"))+'</div>' + elsewhereList +
+      (space && remoteActions ? '<details class="team-advanced"' + (d.advanced ? ' open' : '') + '><summary>' + esc(th ? "วิธีเข้าร่วมอื่น: รีเลย์และโค้ดเชิญ (ขั้นสูง)" : "Other ways to join: relay and invite codes (advanced)") + "</summary>" + remoteActions + "</details>" : remoteActions) +
+      '<div class="modal-foot">' + btn(th ? "เสร็จ" : T("Done", "เสร็จ"),"close-modal",{cls:"button primary"}) + '</div>');
   }
   if (d.type === "choose-session") {
     const allowed = new Set(realProjects(s.data).map(p=>p.id));
@@ -324,13 +327,13 @@ export function dialogContent(s) {
         aria-current="${session.id === s.sessionId}">
         ${agentFace(session, "small")}<span class="row-text"><strong>${esc(session.name)}</strong>
         <small>${esc(isGlobal(s) ? s.data.workspaces.find(p=>p.id===session.workspaceId)?.name : modes[session.mode] || session.provider)}</small></span>${statusPill(session,attention.get(session.id))}</button>`).join("");
-    return shell(d, title("Switch session") + '<div class="workspace-list">' + rows + "</div>");
+    return shell(d, title(T("Switch session", "สลับเซสชัน")) + '<div class="workspace-list">' + rows + "</div>");
   }
   if (d.type === "workspaces") {
     const real = realProjects(s.data);
     return shell(
       d,
-      title("Projects") +
+      title(T("Projects", "โปรเจกต์")) +
         '<div class="workspace-list">' +
         (real.length
           ? real
@@ -343,16 +346,16 @@ export function dialogContent(s) {
                   '</span><span class="row-text"><strong>' +
                   esc(w.name) +
                   "</strong><small>" +
-                  esc(w.path || "No folder attached") +
+                  esc(w.path || T("No folder attached", "ยังไม่ได้แนบโฟลเดอร์")) +
                   "</small></span>" +
                   (w.id === s.workspaceId ? icon("check") : icon("right", 14)) +
                   "</button>",
               )
               .join("")
-          : noItems("No workspaces yet", "Open a local folder or create a project to get started.")) +
+          : noItems(T("No workspaces yet", "ยังไม่มีโปรเจกต์"), T("Open a local folder or create a project to get started.", "เปิดโฟลเดอร์ในเครื่องหรือสร้างโปรเจกต์เพื่อเริ่มต้น"))) +
         '</div><div class="modal-foot">' +
-        btn("New project","new-project",{cls:"button primary",glyph:"plus"})+
-        btn("Open workspace", "new-workspace", {
+        btn(T("New project", "โปรเจกต์ใหม่"),"new-project",{cls:"button primary",glyph:"plus"})+
+        btn(T("Open workspace", "เปิดโฟลเดอร์"), "new-workspace", {
           cls: "button",
           glyph: "folder-plus",
         }) +
@@ -362,50 +365,50 @@ export function dialogContent(s) {
   if (d.type === "workspace")
     return shell(
       d,
-      title("Open workspace") +
+      title(T("Open workspace", "เปิดโฟลเดอร์")) +
         '<form data-form="workspace" class="form-grid">' +
         field(
-          "Checkout folder",
+          T("Checkout folder", "โฟลเดอร์งาน"),
           '<span class="input-with-button"><input name="path" required placeholder="C:\\projects\\my-app" value="' +
             esc(d.path || "") +
             '" data-draft="workspace-path" autocomplete="off">' +
-            btn("Browse…", "pick-folder", { cls: "button", glyph: "folder" }) +
+            btn(T("Browse…", "เลือก…"), "pick-folder", { cls: "button", glyph: "folder" }) +
             "</span>",
         ) +
         field(
-          "Workspace name",
+          T("Workspace name", "ชื่อโปรเจกต์"),
           '<input name="name" required maxlength="100" value="' +
             esc(d.name || "") +
-            '" data-draft="workspace-name" autocomplete="off" placeholder="Workspace name">',
+            '" data-draft="workspace-name" autocomplete="off" placeholder="' + T("Workspace name", "ชื่อโปรเจกต์") + '">',
         ) +
-        footer("Open workspace") +
+        footer(T("Open workspace", "เปิดโฟลเดอร์")) +
         "</form>",
     );
   if (d.type === "new-task") {
     const roster = alphabeticalSessions(s);
     const workflow = projectStages(s.data,s.workspaceId);
-    const people = roster.length ? `<fieldset class="new-task-members"><legend>Participants <small>(optional)</small></legend>
+    const people = roster.length ? `<fieldset class="new-task-members"><legend>${T("Participants", "ผู้ร่วมงาน")} <small>${T("(optional)", "(ไม่บังคับ)")}</small></legend>
       <div>${roster.map(person=>`<label><input type="checkbox" name="participantIds" value="${esc(person.id)}">
         ${agentFace(person, "tiny")}<span>${esc(person.name)}</span></label>`).join("")}</div></fieldset>` : "";
     return shell(
       d,
-      title("New task") +
+      title(T("New task", "งานใหม่")) +
         '<form data-form="task" data-project="'+esc(s.workspaceId)+'" class="form-grid">' +
         field(
-          "Task name",
-          '<input autofocus required maxlength="160" name="title" data-draft="new-task-title" placeholder="What needs to be done?">',
+          T("Task name", "ชื่องาน"),
+          '<input autofocus required maxlength="160" name="title" data-draft="new-task-title" placeholder="' + T("What needs to be done?", "ต้องทำอะไร") + '">',
         ) +
         field(
-          "Goal",
-          '<textarea name="goal" rows="4" maxlength="8000" data-draft="new-task-goal" placeholder="What outcome should the next session aim for?"></textarea>',
+          T("Goal", "เป้าหมาย"),
+          '<textarea name="goal" rows="4" maxlength="8000" data-draft="new-task-goal" placeholder="' + T("What outcome should the next session aim for?", "อยากได้ผลลัพธ์แบบไหน") + '"></textarea>',
         ) +
         field(
-          "Stage",
+          T("Stage", "สถานะ"),
           '<select name="stage">' +
-            opts(workflow.map(row=>[row.stage,row.label]), d.stage || workflow[0].stage) +
+            opts(workflow.map(row=>[row.stage,stageWord(row.stage,row.label)]), d.stage || workflow[0].stage) +
             "</select>",
         ) +
-        people + footer("Create task") +
+        people + footer(T("Create task", "สร้างงาน")) +
         "</form>",
     );
   }
@@ -414,16 +417,16 @@ export function dialogContent(s) {
       type = w?.sample ? "sample" : w?.folderless ? "linked" : d.mode || "managed";
     const th = s.settings?.language === "th", T = (en, thai) => (th ? thai : en);
     const choices = [
-      ["managed", "In Century"],
-      ["native", "Native terminal"],
-      ["linked", "Track external"],
+      ["managed", T("In Century", "ใน Century")],
+      ["native", T("Native terminal", "เทอร์มินัลของระบบ")],
+      ["linked", T("Track external", "ติดตามจากภายนอก")],
     ];
     const descriptions = {
-      managed: "Runs inside Century. Codex, Claude, Grok, Agy, OpenCode and Pi open in Century's own terminal, where you type slash commands and answer their prompts, on call for the board: they answer posts addressed to them or to everyone on their card. Codex can also run without a terminal, with its transcript and approvals as cards here.",
-      native: "Opens Agy, Claude, Codex, OpenCode, Pi or Grok in a separate terminal window in this folder, connected to the board.",
-      linked: "Only records a terminal or IDE you run yourself. Century does not start anything, so the session sees board posts only if that terminal runs century-board.",
+      managed: T("Runs inside Century. Codex, Claude, Grok, Agy, OpenCode and Pi open in Century's own terminal, where you type slash commands and answer their prompts, on call for the board: they answer posts addressed to them or to everyone on their card. Codex can also run without a terminal, with its transcript and approvals as cards here.", "รันใน Century เครื่องมืออย่าง Codex, Claude, Grok, Agy, OpenCode และ Pi เปิดในเทอร์มินัลของ Century คุณพิมพ์ slash command และตอบคำถามได้ที่นั่น เอเจนต์พร้อมรับงานจากบอร์ดและตอบโพสต์ที่ส่งถึงตัวเองหรือถึงทุกคนบนการ์ด ส่วน Codex รันโดยไม่มีเทอร์มินัลได้ด้วย แล้วบันทึกการทำงานกับคำขออนุญาตจะมาเป็นการ์ดที่นี่"),
+      native: T("Opens Agy, Claude, Codex, OpenCode, Pi or Grok in a separate terminal window in this folder, connected to the board.", "เปิด Agy, Claude, Codex, OpenCode, Pi หรือ Grok ในหน้าต่างเทอร์มินัลแยกที่โฟลเดอร์นี้ และเชื่อมกับบอร์ดให้"),
+      linked: T("Only records a terminal or IDE you run yourself. Century does not start anything, so the session sees board posts only if that terminal runs century-board.", "บันทึกไว้ว่าคุณเปิดเทอร์มินัลหรือ IDE เองอยู่ Century ไม่ได้เปิดอะไรให้ เซสชันจะเห็นโพสต์บนบอร์ดก็ต่อเมื่อเทอร์มินัลนั้นรัน century-board"),
       sample:
-        "This session belongs to the sample workspace. Open a local folder to run an installed tool.",
+        T("This session belongs to the sample workspace. Open a local folder to run an installed tool.", "เซสชันนี้อยู่ในโปรเจกต์ตัวอย่าง เปิดโฟลเดอร์ในเครื่องเพื่อรันเครื่องมือที่ติดตั้งไว้"),
     };
     const installedMap = new Map(
       (s.data?.installedTools || []).map((t) => [t.provider, Boolean(t.installed)]),
@@ -437,8 +440,8 @@ export function dialogContent(s) {
     const toolOptions = list.map((p) => {
       const known = installedMap.has(p);
       const label = known
-        ? p + (installedMap.get(p) ? " · installed" : " · not found")
-        : p;
+        ? p + (installedMap.get(p) ? T(" · installed", " · ติดตั้งแล้ว") : T(" · not found", " · ไม่พบ"))
+        : p === "Other" ? T("Other", "อื่น ๆ") : p;
       return [p, label];
     });
     const cards = tasks(s);
@@ -447,14 +450,14 @@ export function dialogContent(s) {
     const tpl = type === "sample" ? null : startTemplate(s, d);
     const tplProvider = tpl && list.includes(tpl.provider) ? tpl.provider : "";
     const tag = (on) => (on ? fromTemplateTag() : "");
-    const tuneOpt = (name) => tpl?.[name] && tplProvider ? ' data-provider="' + esc(tplProvider) + '"><option value="">Provider default</option><option value="' + esc(tpl[name]) + '" selected>' + esc(tpl[name]) + "</option>" : "><option value=\"\">Provider default</option>";
+    const tuneOpt = (name) => tpl?.[name] && tplProvider ? ' data-provider="' + esc(tplProvider) + '"><option value="">' + T("Provider default", "ค่าเริ่มต้นของผู้ให้บริการ") + '</option><option value="' + esc(tpl[name]) + '" selected>' + esc(tpl[name]) + "</option>" : "><option value=\"\">" + T("Provider default", "ค่าเริ่มต้นของผู้ให้บริการ") + "</option>";
     const codexFirst = (tplProvider || (list.includes(s.defaultProvider) ? s.defaultProvider : list[0])) === "Codex";
     return shell(
       d,
-      title("New session") +
+      title(T("New session", "เซสชันใหม่")) +
         (type !== "sample" ? startFromField(s, d) : "") +
         (type !== "sample"
-          ? '<div class="mode-tabs" aria-label="Session connection">' +
+          ? '<div class="mode-tabs" aria-label="' + T("Session connection", "วิธีเชื่อมต่อเซสชัน") + '">' +
             choices.filter(([mode]) => !w.folderless || mode === "linked")
               .map(([id, text]) =>
                 btn(text, "set-mode", {
@@ -471,55 +474,55 @@ export function dialogContent(s) {
             "</div>"
           : "") +
         '<p class="form-hint">' +
-        esc(descriptions[type]) + (w?.folderless ? ' Attach a folder to run an installed tool here.' : '') +
+        esc(descriptions[type]) + (w?.folderless ? T(' Attach a folder to run an installed tool here.', ' แนบโฟลเดอร์ก่อนเพื่อรันเครื่องมือที่ติดตั้งไว้') : '') +
         '</p><form class="form-grid" data-form="session" data-project="'+esc(w?.id)+'" data-mode="' +
         type +
         '">' +
-        '<label class="field"><span>Tool' + tag(tplProvider) + '</span><select name="provider"' + (tplProvider ? "" : ' data-draft="provider-' + type + '"') + ">" +
+        '<label class="field"><span>' + T("Tool", "เครื่องมือ") + tag(tplProvider) + '</span><select name="provider"' + (tplProvider ? "" : ' data-draft="provider-' + type + '"') + ">" +
           opts(toolOptions, tplProvider || s.defaultProvider || "") + "</select></label>" +
-        '<label class="field"><span>Nickname (optional)' + tag(tpl) + '</span><input name="name" maxlength="100" data-draft="new-session-name" placeholder="Leave blank for a numbered name" autocomplete="off"' +
+        '<label class="field"><span>' + T("Nickname (optional)", "ชื่อเรียก (ไม่บังคับ)") + tag(tpl) + '</span><input name="name" maxlength="100" data-draft="new-session-name" placeholder="' + T("Leave blank for a numbered name", "เว้นว่างไว้เพื่อใช้ชื่อพร้อมเลข") + '" autocomplete="off"' +
           (tpl ? ' value="' + esc(uniqueName(templateWords(tpl, s.settings?.language === "th").name, s.data?.sessions)) + '"' : "") + "></label>" +
         (type === "linked"
           ? field(
-              "Terminal or IDE location (optional)",
-              '<input name="locator" maxlength="500" data-draft="new-session-locator" placeholder="Leave blank to use provider + folder, or e.g. VS Code · Terminal 2">',
+              T("Terminal or IDE location (optional)", "เทอร์มินัลหรือ IDE อยู่ที่ไหน (ไม่บังคับ)"),
+              '<input name="locator" maxlength="500" data-draft="new-session-locator" placeholder="' + T("Leave blank to use provider + folder, or e.g. VS Code · Terminal 2", "เว้นว่างเพื่อใช้ชื่อเครื่องมือและโฟลเดอร์ หรือเช่น VS Code · Terminal 2") + '">',
             )
           : "") +
         field(
-          "Task",
-          '<select name="taskId" data-draft="new-session-task"><option value="">No task selected</option>' +
+          T("Task", "งาน"),
+          '<select name="taskId" data-draft="new-session-task"><option value="">' + T("No task selected", "ไม่เลือกงาน") + '</option>' +
             opts(cards.map((t) => [t.id, t.title])) +
             "</select>",
         ) +
         (type === "managed"
           ? '<fieldset class="codex-run"' + (codexFirst ? "" : " hidden") + '><legend>' + T("How Codex runs", "Codex รันแบบไหน") + "</legend>" +
             [["terminal", T("In Century terminal", "เทอร์มินัลใน Century"),
-              T("Type slash commands and set /approvals yourself. Its prompts show as Needs you.", "พิมพ์ slash command และตั้ง /approvals เองได้ คำถามของมันขึ้นใน รอคุณ")],
-             ["cards", T("No terminal, approvals as cards", "ไม่มีเทอร์มินัล อนุมัติผ่านการ์ด"),
-              T("Century drives Codex directly. Each command to approve arrives as a card.", "Century สั่ง Codex โดยตรง ทุกคำสั่งที่ต้องอนุมัติมาเป็นการ์ด")]]
+              T("Type slash commands and set /approvals yourself. Its prompts show as Needs you.", "พิมพ์ slash command และตั้ง /approvals เองได้ คำถามของมันขึ้นใน รอคุณอยู่")],
+             ["cards", T("No terminal, approvals as cards", "ไม่มีเทอร์มินัล อนุญาตผ่านการ์ด"),
+              T("Century drives Codex directly. Each command to approve arrives as a card.", "Century สั่ง Codex โดยตรง คำสั่งที่ต้องขออนุญาตจะมาเป็นการ์ด")]]
               .map(([id, label, note]) => '<label class="codex-run-opt"><input type="radio" name="codexRun" value="' + id + '"' + (id === "terminal" ? " checked" : "") +
                 '> <span><strong>' + label + "</strong><small>" + note + "</small></span></label>").join("") +
             "</fieldset>"
           : "") +
         (type === "managed" || type === "native"
           ? '<div class="session-tuning" hidden>' +
-            '<label class="field"><span>Model' + tag(tpl?.model && tplProvider) + '</span><select name="model" data-menu-search="Search models" data-menu-error-title="Couldn\'t list models"' + tuneOpt("model") + "</select></label>" +
-            '<label class="field"><span>Effort' + tag(tpl?.effort && tplProvider) + '</span><select name="effort" data-menu-error-title="Couldn\'t list efforts"' + tuneOpt("effort") + "</select></label>" +
-            '<p class="field-note session-tuning-note">Claude, Grok, Agy and Codex in a terminal start on this model and effort. Change it later on the session page.</p>' +
+            '<label class="field"><span>' + T("Model", "โมเดล") + tag(tpl?.model && tplProvider) + '</span><select name="model" data-menu-search="' + T("Search models", "ค้นหาโมเดล") + '" data-menu-error-title="' + esc(T("Couldn't list models", "โหลดรายการโมเดลไม่ได้")) + '"' + tuneOpt("model") + "</select></label>" +
+            '<label class="field"><span>' + T("Effort", "ระดับการคิด") + tag(tpl?.effort && tplProvider) + '</span><select name="effort" data-menu-error-title="' + esc(T("Couldn't list efforts", "โหลดระดับการคิดไม่ได้")) + '"' + tuneOpt("effort") + "</select></label>" +
+            '<p class="field-note session-tuning-note">' + T("Claude, Grok, Agy and Codex in a terminal start on this model and effort. Change it later on the session page.", "Claude, Grok, Agy และ Codex ในเทอร์มินัลจะเริ่มด้วยโมเดลและระดับการคิดนี้ เปลี่ยนภายหลังได้ในหน้าเซสชัน") + '</p>' +
             '<div class="field-note session-tuning-error" hidden></div></div>' +
             field(
-              "First message (optional)",
-              '<textarea name="firstMessage" rows="2" maxlength="12000" data-draft="new-session-first" placeholder="What should this session start on? Needs a task."></textarea>',
+              T("First message (optional)", "ข้อความแรก (ไม่บังคับ)"),
+              '<textarea name="firstMessage" rows="2" maxlength="12000" data-draft="new-session-first" placeholder="' + T("What should this session start on? Needs a task.", "ให้เซสชันนี้เริ่มจากอะไร (ต้องเลือกงานก่อน)") + '"></textarea>',
             ) +
-            '<p class="field-note">Posted on the task as a question to this session. ' +
+            '<p class="field-note">' + T("Posted on the task as a question to this session. ", "จะโพสต์ในงานเป็นคำถามถึงเซสชันนี้ ") +
             (type === "native"
-              ? "Claude, Codex, Grok and Agy start on it as soon as their terminal opens. OpenCode and Pi open as usual."
-              : "Terminal agents read it as soon as they start; Codex without a terminal takes it as its first turn.") +
+              ? T("Claude, Codex, Grok and Agy start on it as soon as their terminal opens. OpenCode and Pi open as usual.", "Claude, Codex, Grok และ Agy เริ่มทำทันทีที่เทอร์มินัลเปิด ส่วน OpenCode และ Pi เปิดตามปกติ")
+              : T("Terminal agents read it as soon as they start; Codex without a terminal takes it as its first turn.", "เอเจนต์ในเทอร์มินัลจะอ่านทันทีที่เริ่ม ส่วน Codex ที่ไม่มีเทอร์มินัลจะทำเป็นรอบแรก")) +
             "</p>" +
             (type === "native"
-              ? '<label class="check-row"><input type="checkbox" name="onCall" value="1" checked> <span><strong>Stay on call</strong> — Claude, Codex, Grok and Agy read the board when they start and keep answering posts addressed to them or to everyone on their card.</span></label>'
+              ? '<label class="check-row"><input type="checkbox" name="onCall" value="1" checked> <span>' + T("<strong>Stay on call</strong> — Claude, Codex, Grok and Agy read the board when they start and keep answering posts addressed to them or to everyone on their card.", "<strong>พร้อมรับงานตลอด</strong> Claude, Codex, Grok และ Agy จะอ่านบอร์ดเมื่อเริ่ม และตอบโพสต์ที่ส่งถึงตัวเองหรือถึงทุกคนบนการ์ดต่อเนื่อง") + '</span></label>'
               : "") +
-            '<label class="check-row"><input type="checkbox" name="worktree" value="1"> <span><strong>Own git worktree</strong> — work on a new branch in a separate checkout beside the project, so it never edits the same files as other sessions. The project must be a git repository with at least one commit.</span></label>'
+            '<label class="check-row"><input type="checkbox" name="worktree" value="1"> <span>' + T("<strong>Own git worktree</strong> — work on a new branch in a separate checkout beside the project, so it never edits the same files as other sessions. The project must be a git repository with at least one commit.", "<strong>แยก git worktree</strong> ทำงานบน branch ใหม่ในโฟลเดอร์แยกข้างโปรเจกต์ จึงไม่แก้ไฟล์ชนกับเซสชันอื่น โปรเจกต์ต้องเป็น git repo ที่มีอย่างน้อยหนึ่ง commit") + '</span></label>'
           : "") +
         '<div class="checkout-note">' +
         icon("folder", 14) +
@@ -528,12 +531,12 @@ export function dialogContent(s) {
         "</span></div>" +
         footer(
           type === "linked"
-            ? "Link session"
+            ? T("Link session", "เชื่อมเซสชัน")
             : type === "native"
-              ? "Open terminal"
+              ? T("Open terminal", "เปิดเทอร์มินัล")
               : type === "sample"
-                ? "Create sample session"
-                : "Start " + (tplProvider || (list.includes(s.defaultProvider) ? s.defaultProvider : list[0] || "session")),
+                ? T("Create sample session", "สร้างเซสชันตัวอย่าง")
+                : T("Start ", "เริ่ม ") + (tplProvider || (list.includes(s.defaultProvider) ? s.defaultProvider : list[0] || T("session", "เซสชัน"))),
         ) +
         "</form>",
     );
@@ -546,27 +549,27 @@ export function dialogContent(s) {
   }
   if (d.type === "approval") {
     const r = s.data.requests.find((x) => x.id === d.id && x.runId === d.runId);
-    if (!r) return readingPanel(s, {kind:"Review request",title:"Request closed",context:[],
-      body:"This request is no longer available."});
+    if (!r) return readingPanel(s, {kind:T("Review request", "ดูคำขอ"),title:T("Request closed", "คำขอนี้ปิดแล้ว"),context:[],
+      body:T("This request is no longer available.", "ไม่มีคำขอนี้แล้ว")});
     const {project,session,task} = approvalOrigin(s.data,r);
     const pending = r.status === "pending", sending = r.status === "sending";
-    const status = pending ? "Needs your approval" : sending ? "Awaiting confirmation" : r.status === "expired" ? "Expired" : "Resolved";
+    const status = pending ? T("Needs your approval", "รอคุณอนุญาต") : sending ? T("Awaiting confirmation", "รอการยืนยัน") : r.status === "expired" ? T("Expired", "หมดเวลาแล้ว") : T("Resolved", "จบแล้ว");
     const body = r.detailTruncated ? d.fullBody : r.detail || "";
     const run = 'data-run="' + esc(r.runId) + '"';
-    const actions = pending ? btn("Decline","answer",{id:r.id,attrs:'data-allow="no" ' + run}) +
-      btn("Approve once","answer",{cls:"button primary" + (body == null ? "" : approveClass(r,body)),glyph:"check",id:r.id,
+    const actions = pending ? btn(T("Decline", "ไม่อนุญาต"),"answer",{id:r.id,attrs:'data-allow="no" ' + run}) +
+      btn(T("Approve once", "อนุญาตครั้งนี้"),"answer",{cls:"button primary" + (body == null ? "" : approveClass(r,body)),glyph:"check",id:r.id,
         attrs:'data-allow="yes" ' + run + (body == null ? " disabled" : "")}) : "";
     return readingPanel(s,{
-      kind:"Review request", title:r.label, person:session,
-      context:[project?.name, task?.title, session?.mode === "sample" ? "Sample run" : ""],
+      kind:T("Review request", "ดูคำขอ"), title:r.label, person:session,
+      context:[project?.name, task?.title, session?.mode === "sample" ? T("Sample run", "รันตัวอย่าง") : ""],
       createdAt:r.createdAt, body, actions,
       status:'<i class="light ' + (pending || sending ? "amber" : "positive") + '" aria-hidden="true"></i>' + status +
-        ' <small title="' + esc(r.runId) + '">Run ' + esc(String(r.runId || "").slice(-8)) + '</small>',
+        ' <small title="' + esc(r.runId) + '">' + T("Run ", "รัน ") + esc(String(r.runId || "").slice(-8)) + '</small>',
     });
   }
   if (d.type === "handoff") {
     const t = s.data.tasks.find((x) => x.id === d.id);
-    if (!t) return shell(d, title("Task unavailable"));
+    if (!t) return shell(d, title(T("Task unavailable", "เปิดงานนี้ไม่ได้")));
     const eligible = s.data.sessions.filter(
       (x) =>
         x.workspaceId === t.workspaceId &&
@@ -574,7 +577,7 @@ export function dialogContent(s) {
     );
     return shell(
       d,
-      title("Continue with another session") +
+      title(T("Continue with another session", "ส่งต่อให้เซสชันอื่น")) +
         '<p class="form-hint">' +
         esc(t.title) +
         "</p>" +
@@ -583,27 +586,27 @@ export function dialogContent(s) {
             esc(t.id) +
             '">' +
             field(
-              "Destination",
+              T("Destination", "ปลายทาง"),
               '<select name="sessionId" required>' +
                 opts(
                   eligible.map((x) => [
                     x.id,
                     // Plain words for what happens next (blind test 2 #1: "Linked · read-only" meant nothing).
                     x.name + " · " + (x.roomPeer ? roomDeviceLabel(x.roomPeer)
-                      : x.mode === "managed" ? "gets it as its next turn" : x.mode === "linked" ? "you copy the context" : modes[x.mode] || x.mode),
+                      : x.mode === "managed" ? T("gets it as its next turn", "รับไปทำในรอบถัดไป") : x.mode === "linked" ? T("you copy the context", "คุณคัดลอกบริบทไปวาง") : modes[x.mode] || x.mode),
                   ]),
                 ) +
                 "</select>",
             ) +
-            '<p class="field-note">A managed session receives the card as its next turn. A linked session gets a context you can copy into its own tool.</p>' +
-            footer("Continue") +
+            '<p class="field-note">' + T("A managed session receives the card as its next turn. A linked session gets a context you can copy into its own tool.", "เซสชันที่ Century ดูแลจะรับการ์ดนี้เป็นรอบถัดไป ส่วนเซสชันที่เชื่อมไว้จะมีบริบทให้คุณคัดลอกไปวางในเครื่องมือของมัน") + '</p>' +
+            footer(T("Continue", "ส่งต่อ")) +
             "</form>"
           : noItems(
-              "No available destination",
-              "Start or link a session in this workspace.",
+              T("No available destination", "ไม่มีเซสชันให้ส่งต่อ"),
+              T("Start or link a session in this workspace.", "เริ่มหรือเชื่อมเซสชันในโปรเจกต์นี้ก่อน"),
             ) +
             '<div class="modal-foot">' +
-            btn("New session", "new-session", {
+            btn(T("New session", "เซสชันใหม่"), "new-session", {
               cls: "button primary",
               glyph: "plus",
             }) +
@@ -614,14 +617,14 @@ export function dialogContent(s) {
     const connection = d.type === "connection";
     return shell(
       d,
-      title(connection ? "Connect to the board" : "Task context") +
+      title(connection ? T("Connect to the board", "เชื่อมกับบอร์ด") : T("Task context", "บริบทของงาน")) +
         '<p class="form-hint">' +
-        esc(d.hint || "Copy this context into the receiving session.") +
-        '</p><textarea class="context-text" aria-label="' + (connection ? "Board connection instructions" : "Task context") + '" readonly rows="12">' +
+        esc(d.hint || T("Copy this context into the receiving session.", "คัดลอกบริบทนี้ไปวางในเซสชันปลายทาง")) +
+        '</p><textarea class="context-text" aria-label="' + (connection ? T("Board connection instructions", "วิธีเชื่อมกับบอร์ด") : T("Task context", "บริบทของงาน")) + '" readonly rows="12">' +
         esc(d.context) +
         '</textarea><div class="modal-foot">' +
-        btn("Close", "close-modal") +
-        btn(connection ? "Copy instructions" : "Copy context", "copy-prepared", {
+        btn(T("Close", "ปิด"), "close-modal") +
+        btn(connection ? T("Copy instructions", "คัดลอกคำแนะนำ") : T("Copy context", "คัดลอกบริบท"), "copy-prepared", {
           cls: "button primary",
           glyph: "copy",
         }) +
@@ -631,37 +634,37 @@ export function dialogContent(s) {
   if (d.type === "rename-session")
     return shell(
       d,
-      title("Rename session") +
-        '<p class="form-hint">' + esc(d.provider) + " · " + esc(d.mode) +
-        '. Earlier posts keep the name they were written with.</p><form class="form-grid" data-form="rename-session" data-id="' + esc(d.id) + '">' +
-        field("Session name", '<input autofocus required maxlength="100" name="name" autocomplete="off" value="' + esc(d.name) + '">') +
-        footer("Rename") + "</form>",
+      title(T("Rename session", "เปลี่ยนชื่อเซสชัน")) +
+        '<p class="form-hint">' + esc(d.provider) + " · " + esc(T(d.mode, modes[d.mode] || d.mode)) +
+        T(". Earlier posts keep the name they were written with.", " ข้อความเดิมยังแสดงชื่อที่ใช้ตอนเขียน") + '</p><form class="form-grid" data-form="rename-session" data-id="' + esc(d.id) + '">' +
+        field(T("Session name", "ชื่อเซสชัน"), '<input autofocus required maxlength="100" name="name" autocomplete="off" value="' + esc(d.name) + '">') +
+        footer(T("Rename", "เปลี่ยนชื่อ")) + "</form>",
     );
   if (d.type === "delete-session") {
     const live = d.mode === "managed" && !["stopped", "failed", "offline"].includes(d.status);
     return shell(
       d,
-      title("Delete " + d.name + "?") +
-        '<p class="form-hint">The session leaves the sidebar and every task it joined. ' +
-        "Its posts, transcript and usage history stay readable on their cards." +
-        (live ? " Its managed run stops first, and any open approval expires." : "") +
-        (d.mode === "linked" ? " The external terminal or IDE keeps running on its own." : "") +
-        (d.branch ? " Its worktree on " + esc(d.branch) + " stays on disk." : "") +
+      title(T("Delete " + d.name + "?", "ลบ " + d.name + " ไหม")) +
+        '<p class="form-hint">' + T("The session leaves the sidebar and every task it joined. ", "เซสชันจะหายจากแถบข้างและทุกงานที่เข้าร่วม ") +
+        T("Its posts, transcript and usage history stay readable on their cards.", "โพสต์ บันทึกการทำงาน และประวัติการใช้งานยังอ่านได้บนการ์ดเดิม") +
+        (live ? T(" Its managed run stops first, and any open approval expires.", " รันจะหยุดก่อน และคำขออนุญาตที่ค้างจะหมดเวลา") : "") +
+        (d.mode === "linked" ? T(" The external terminal or IDE keeps running on its own.", " เทอร์มินัลหรือ IDE ภายนอกยังรันต่อเอง") : "") +
+        (d.branch ? T(" Its worktree on " + esc(d.branch) + " stays on disk.", " worktree บน " + esc(d.branch) + " ยังอยู่บนดิสก์") : "") +
         '</p><div class="modal-foot">' +
-        btn("Cancel", "close-modal") +
-        btn("Delete session", "confirm-delete-session", { cls: "button danger", glyph: "trash", id: d.id }) +
+        btn(T("Cancel", "ยกเลิก"), "close-modal") +
+        btn(T("Delete session", "ลบเซสชัน"), "confirm-delete-session", { cls: "button danger", glyph: "trash", id: d.id }) +
         "</div>",
     );
   }
   if (d.type === "stop")
     return shell(
       d,
-      title("Stop this managed run?") +
+      title(T("Stop this managed run?", "หยุดรันนี้ไหม")) +
         '<p class="form-hint">' +
         esc(d.name) +
-        ' will stop receiving turns. Its saved task and messages stay on the board.</p><div class="modal-foot">' +
-        btn("Cancel", "close-modal") +
-        btn("Stop run", "confirm-stop", {
+        T(' will stop receiving turns. Its saved task and messages stay on the board.', ' จะไม่รับรอบใหม่ งานและข้อความที่บันทึกไว้ยังอยู่บนบอร์ด') + '</p><div class="modal-foot">' +
+        btn(T("Cancel", "ยกเลิก"), "close-modal") +
+        btn(T("Stop run", "หยุดรัน"), "confirm-stop", {
           cls: "button danger",
           id: d.id,
           attrs: 'data-run="' + esc(d.runId) + '"',
@@ -681,20 +684,20 @@ export function dialogContent(s) {
           const f = parsePorcelain(line);
           return `<li><code data-status="${esc(f.status)}">${esc(f.label || f.status)}</code> <span>${esc(f.path)}</span></li>`;
         }).join("") +
-        ((d.dirtyFiles || []).length > 14 ? `<li class="wt-dialog-more">+${d.dirtyFiles.length - 14} more files</li>` : "") + "</ul>"
+        ((d.dirtyFiles || []).length > 14 ? `<li class="wt-dialog-more">${T(`+${d.dirtyFiles.length - 14} more files`, `และอีก ${d.dirtyFiles.length - 14} ไฟล์`)}</li>` : "") + "</ul>"
       : "";
     const n = d.dirtyCount || rawFiles.length;
     return shell(
       d,
-      title(`Commit changes on ${d.branch}?`) +
-        `<div class="wt-modal-stack"><p class="form-hint">Stages and commits <strong>${esc(String(n))}</strong> uncommitted ${n === 1 ? "file" : "files"} inside <code class="wt-branch-code">${esc(d.branch)}</code> so the branch is ready to merge.</p>` +
+      title(T(`Commit changes on ${d.branch}?`, `commit การเปลี่ยนแปลงบน ${d.branch} ไหม`)) +
+        `<div class="wt-modal-stack"><p class="form-hint">${T(`Stages and commits <strong>${esc(String(n))}</strong> uncommitted ${n === 1 ? "file" : "files"} inside <code class="wt-branch-code">${esc(d.branch)}</code> so the branch is ready to merge.`, `เพิ่มและ commit <strong>${esc(String(n))}</strong> ไฟล์ที่ค้างใน <code class="wt-branch-code">${esc(d.branch)}</code> เพื่อให้พร้อมรวม`)}</p>` +
         listHtml +
         `<form class="form-grid" data-form="worktree-commit" data-id="${esc(d.id)}">` +
         field(
-          "Commit message",
-          `<input autofocus required maxlength="500" name="message" placeholder="Describe what changed on this branch" autocomplete="off">`,
+          T("Commit message", "ข้อความ commit"),
+          `<input autofocus required maxlength="500" name="message" placeholder="${T("Describe what changed on this branch", "branch นี้เปลี่ยนอะไรบ้าง")}" autocomplete="off">`,
         ) +
-        footer(`Commit ${n} ${n === 1 ? "file" : "files"}`, "button primary") +
+        footer(T(`Commit ${n} ${n === 1 ? "file" : "files"}`, `commit ${n} ไฟล์`), "button primary") +
         "</form></div>",
     );
   }
@@ -702,37 +705,37 @@ export function dialogContent(s) {
     const files = (d.changedFiles || []).slice(0, 12);
     const listHtml = files.length
       ? '<ul class="wt-dialog-files">' + files.map(f => `<li><code data-status="${esc(String(f.status || "").charAt(0).toUpperCase())}">${esc(f.status)}</code> <span>${esc(f.path)}</span></li>`).join("") +
-        ((d.changedFiles || []).length > 12 ? `<li class="wt-dialog-more">+${d.changedFiles.length - 12} more files</li>` : "") + "</ul>"
+        ((d.changedFiles || []).length > 12 ? `<li class="wt-dialog-more">${T(`+${d.changedFiles.length - 12} more files`, `และอีก ${d.changedFiles.length - 12} ไฟล์`)}</li>` : "") + "</ul>"
       : "";
     return shell(
       d,
-      title(`Merge ${d.branch} into ${d.baseBranch}?`) +
-        `<div class="wt-modal-stack"><p class="form-hint">Merges <strong>${esc(String(d.ahead || 0))}</strong> ${d.ahead === 1 ? "commit" : "commits"} from <code class="wt-branch-code">${esc(d.branch)}</code> into <code class="wt-branch-code">${esc(d.baseBranch)}</code> with a conflict dry-run check first.${d.stat ? " " + esc(d.stat) + "." : ""}</p>` +
+      title(T(`Merge ${d.branch} into ${d.baseBranch}?`, `รวม ${d.branch} เข้า ${d.baseBranch} ไหม`)) +
+        `<div class="wt-modal-stack"><p class="form-hint">${T(`Merges <strong>${esc(String(d.ahead || 0))}</strong> ${d.ahead === 1 ? "commit" : "commits"} from <code class="wt-branch-code">${esc(d.branch)}</code> into <code class="wt-branch-code">${esc(d.baseBranch)}</code> with a conflict dry-run check first.`, `รวม <strong>${esc(String(d.ahead || 0))}</strong> commit จาก <code class="wt-branch-code">${esc(d.branch)}</code> เข้า <code class="wt-branch-code">${esc(d.baseBranch)}</code> โดยลองตรวจก่อนว่าไฟล์ชนกันไหม`)}${d.stat ? " " + esc(d.stat) + "." : ""}</p>` +
         listHtml +
         `<form class="form-grid" data-form="worktree-merge" data-id="${esc(d.id)}">` +
-        `<label class="check-row"><input type="checkbox" name="removeAfter" value="1" checked> <span><strong>Remove worktree and delete branch after merging</strong> — cleans up <code class="wt-branch-code">${esc(d.branch)}</code> once merged cleanly.</span></label>` +
-        footer(`Merge into ${d.baseBranch}`, "button primary") +
+        `<label class="check-row"><input type="checkbox" name="removeAfter" value="1" checked> <span>${T(`<strong>Remove worktree and delete branch after merging</strong> — cleans up <code class="wt-branch-code">${esc(d.branch)}</code> once merged cleanly.`, `<strong>รวมแล้วนำ worktree ออกและลบ branch</strong> ลบ <code class="wt-branch-code">${esc(d.branch)}</code> เมื่อรวมสำเร็จ`)}</span></label>` +
+        footer(T(`Merge into ${d.baseBranch}`, `รวมเข้า ${d.baseBranch}`), "button primary") +
         "</form></div>",
     );
   }
   if (d.type === "worktree-remove") {
     const risky = (d.dirtyCount || 0) > 0 || (d.ahead || 0) > 0;
     const riskNote = risky
-      ? `<p class="form-hint"><strong>Warning:</strong> This worktree still has ${[
-          d.dirtyCount > 0 ? `${esc(d.dirtyCount)} uncommitted ${d.dirtyCount === 1 ? "file" : "files"}` : "",
-          d.ahead > 0 ? `${esc(d.ahead)} unmerged ${d.ahead === 1 ? "commit" : "commits"} ahead of ${esc(d.baseBranch || "main")}` : "",
-        ].filter(Boolean).join(" and ")}. Tick Force remove below if you want to discard that work.</p>`
-      : `<p class="form-hint">Removes the separate checkout folder for <code class="wt-branch-code">${esc(d.branch)}</code> and deletes its branch. Your session history and messages stay on the board.</p>`;
+      ? `<p class="form-hint">${T("<strong>Warning:</strong> This worktree still has", "<strong>ระวัง:</strong> worktree นี้ยังมี")} ${[
+          d.dirtyCount > 0 ? T(`${esc(d.dirtyCount)} uncommitted ${d.dirtyCount === 1 ? "file" : "files"}`, `ไฟล์ที่ยังไม่ commit ${esc(d.dirtyCount)} ไฟล์`) : "",
+          d.ahead > 0 ? T(`${esc(d.ahead)} unmerged ${d.ahead === 1 ? "commit" : "commits"} ahead of ${esc(d.baseBranch || "main")}`, `${esc(d.ahead)} commit ที่ยังไม่รวมเข้า ${esc(d.baseBranch || "main")}`) : "",
+        ].filter(Boolean).join(T(" and ", " และ "))}${T(". Tick Force remove below if you want to discard that work.", " ถ้าต้องการทิ้งงานนี้ ให้ติ๊กช่องด้านล่าง")}</p>`
+      : `<p class="form-hint">${T(`Removes the separate checkout folder for <code class="wt-branch-code">${esc(d.branch)}</code> and deletes its branch. Your session history and messages stay on the board.`, `ลบโฟลเดอร์แยกของ <code class="wt-branch-code">${esc(d.branch)}</code> และลบ branch ประวัติเซสชันและข้อความยังอยู่บนบอร์ด`)}</p>`;
     return shell(
       d,
-      title(`Remove worktree for ${d.name}?`) +
+      title(T(`Remove worktree for ${d.name}?`, `นำ worktree ของ ${d.name} ออกไหม`)) +
         `<div class="wt-modal-stack">` +
         riskNote +
         `<form class="form-grid" data-form="worktree-remove" data-id="${esc(d.id)}">` +
         (risky
-          ? `<label class="check-row"><input type="checkbox" name="force" value="1" required> <span><strong>Force remove and discard unmerged work</strong> — permanently deletes uncommitted files and branch <code class="wt-branch-code">${esc(d.branch)}</code>.</span></label>`
+          ? `<label class="check-row"><input type="checkbox" name="force" value="1" required> <span>${T(`<strong>Force remove and discard unmerged work</strong> — permanently deletes uncommitted files and branch <code class="wt-branch-code">${esc(d.branch)}</code>.`, `<strong>ลบทันทีและทิ้งงานที่ยังไม่รวม</strong> ไฟล์ที่ยังไม่ commit และ branch <code class="wt-branch-code">${esc(d.branch)}</code> จะถูกลบถาวร`)}</span></label>`
           : "") +
-        footer(risky ? "Force remove worktree" : "Remove worktree", risky ? "button danger" : "button primary") +
+        footer(risky ? T("Force remove worktree", "ลบ worktree ทันที") : T("Remove worktree", "นำ worktree ออก"), risky ? "button danger" : "button primary") +
         "</form></div>",
     );
   }
@@ -759,11 +762,11 @@ export function searchRows(s, q = "") {
   const needs = [...scoped.owner,...sampleItems.owner,...scoped.external,...sampleItems.external].filter(item=>
     matches(item.row.label,item.project.name,item.task?.title,item.session.name,item.row.target)).slice(0,8);
   function resultName(name,project) {
-    return '<span>'+esc(name)+'<small class="search-project-name"> · '+esc(project.name)+(project.sample ? ' · Sample' : '')+'</small></span>';
+    return '<span>'+esc(name)+'<small class="search-project-name"> · '+esc(project.name)+(project.sample ? T(' · Sample', ' · ตัวอย่าง') : '')+'</small></span>';
   }
   return (
     (cs.length
-      ? "<h3>Tasks</h3>" +
+      ? "<h3>" + T("Tasks", "งาน") + "</h3>" +
         cs
           .map(
             (t) =>
@@ -778,7 +781,7 @@ export function searchRows(s, q = "") {
           .join("")
       : "") +
     (ss.length
-      ? "<h3>Sessions</h3>" +
+      ? "<h3>" + T("Sessions", "เซสชัน") + "</h3>" +
         ss
           .map(
             (x) =>
@@ -792,9 +795,9 @@ export function searchRows(s, q = "") {
           )
           .join("")
       : "") +
-    (needs.length ? "<h3>Requests</h3>"+needs.map(item=>'<button data-act="'+(item.kind === "approval" ? "request" : item.kind === "terminal" ? "open-session-terminal" : "input")+
+    (needs.length ? "<h3>" + T("Requests", "คำขอ") + "</h3>"+needs.map(item=>'<button data-act="'+(item.kind === "approval" ? "request" : item.kind === "terminal" ? "open-session-terminal" : "input")+
       '" data-id="'+esc(item.row.id)+'">'+icon(item.kind === "approval" ? "prompt" : item.kind === "terminal" ? "terminal" : "ask")+resultName(item.row.label,item.project)+'</button>').join("") : "")+
-    (foundProjects.length ? "<h3>Projects</h3>"+foundProjects.map(p=>projectChoice(p,"switch-workspace")).join("") : "")+
-    (!cs.length && !ss.length && !foundProjects.length && !needs.length ? noItems("No matches") : "")
+    (foundProjects.length ? "<h3>" + T("Projects", "โปรเจกต์") + "</h3>"+foundProjects.map(p=>projectChoice(p,"switch-workspace")).join("") : "")+
+    (!cs.length && !ss.length && !foundProjects.length && !needs.length ? noItems(T("No matches", "ไม่พบรายการที่ตรงกัน")) : "")
   );
 }

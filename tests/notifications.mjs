@@ -102,7 +102,7 @@ const base = {
   assert.equal(byType("turn").length, 1, "a room peer is not a local turn");
   assert.equal(byType("turn")[0].title, "Claude-A finished a turn");
   const thai = detectEvents(base, next, { names: ["You"], th: true });
-  assert.equal(thai.find((e) => e.type === "needs").title, "มีคำขออนุมัติ");
+  assert.equal(thai.find((e) => e.type === "needs").title, "มีคำขออนุญาต");
   assert.equal(thai.find((e) => e.type === "mention").title, "You · Mac B กล่าวถึงคุณ");
   // Sending approvals are not waiting on you.
   const sending = { ...next, requests: [{ ...next.requests[0], status: "sending" }] };

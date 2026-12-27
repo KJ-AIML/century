@@ -313,7 +313,7 @@ export function section(id, title, kind, th, body, extra = "") {
 
 const iconBtn = (act, id, glyph, label, extra = "") =>
   `<button type="button" class="se-icon-btn" data-act="${act}" data-id="${esc(id)}" title="${esc(label)}" aria-label="${esc(label)}"${extra}>${icon(glyph, 13)}</button>`;
-const oldRelay = (th, text) => `<p class="se-old">${icon("info", 13)}<span>${esc(text || tt(th, "This Cloud Relay can't share this with the Space yet. Update the relay to change it for everyone.", "Cloud Relay นี้ยังแชร์ส่วนนี้กับ Space ไม่ได้ อัปเดต relay เพื่อแก้ให้ทุกคน"))}</span></p>`;
+const oldRelay = (th, text) => `<p class="se-old">${icon("info", 13)}<span>${esc(text || tt(th, "This Cloud Relay can't share this with the Space yet. Update the relay to change it for everyone.", "Cloud Relay นี้ยังแชร์ส่วนนี้กับ Space ไม่ได้ อัปเดตรีเลย์เพื่อแก้ให้ทุกคน"))}</span></p>`;
 
 /** "This changes it for everyone" (or a delete) waiting for a yes. */
 export function confirmBar(d, th, near = false) {
@@ -342,11 +342,11 @@ export function layoutSection(d, th, wsFolder) {
       ${iconBtn("se-folder-remove", f, "trash", tt(th, `Remove ${f}/`, `เอา ${f}/ ออก`))}</span></li>`;
   }).join("");
   const body = `<div class="se-tree-root">${icon("folder", 14)}<code>${esc(wsFolder)}/</code></div>
-    <ul class="se-list" role="list">${rows || `<li class="se-row se-muted">${esc(tt(th, "No folders. Century makes only the workspace folder.", "ไม่มีโฟลเดอร์ย่อย Century สร้างแค่โฟลเดอร์ workspace"))}</li>`}</ul>
+    <ul class="se-list" role="list">${rows || `<li class="se-row se-muted">${esc(tt(th, "No folders. Century makes only the workspace folder.", "ไม่มีโฟลเดอร์ย่อย Century สร้างแค่โฟลเดอร์งาน"))}</li>`}</ul>
     <div class="se-add"><input data-so-input="newFolder" value="${esc(d.newFolder || "")}" class="mono" maxlength="40" autocomplete="off" spellcheck="false" placeholder="design" aria-label="${esc(tt(th, "New folder name", "ชื่อโฟลเดอร์ใหม่"))}" />
       <button type="button" class="fr-btn" data-act="se-folder-add">${icon("plus", 13)}${esc(tt(th, "Add folder", "เพิ่มโฟลเดอร์"))}</button></div>
     <p class="se-hint">${esc(tt(th, "docs/, rules/ and share-resources/ carry the Space's files to every device, so they keep their names. repos/ is optional.", "docs/, rules/ และ share-resources/ ส่งไฟล์ของ Space ไปทุกเครื่อง จึงเปลี่ยนชื่อไม่ได้ ส่วน repos/ จะมีหรือไม่ก็ได้"))}</p>
-    ${shared ? "" : oldRelay(th, tt(th, "This Cloud Relay can't share the layout yet: these folders apply to this device only. Update the relay to change them for everyone.", "Cloud Relay นี้ยังแชร์โครงสร้างไม่ได้ โฟลเดอร์เหล่านี้จึงมีผลแค่เครื่องนี้ อัปเดต relay เพื่อแก้ให้ทุกคน"))}`;
+    ${shared ? "" : oldRelay(th, tt(th, "This Cloud Relay can't share the layout yet: these folders apply to this device only. Update the relay to change them for everyone.", "Cloud Relay นี้ยังแชร์โครงสร้างไม่ได้ โฟลเดอร์เหล่านี้จึงมีผลแค่เครื่องนี้ อัปเดตรีเลย์เพื่อแก้ให้ทุกคน"))}`;
   return section("layout", tt(th, "Starter layout", "โครงสร้างเริ่มต้น"), shared ? "space" : "device", th, body);
 }
 
@@ -415,7 +415,7 @@ export function channelsSection(d, th) {
       <input data-so-input="newChannelTopic" value="${esc(d.newChannelTopic || "")}" maxlength="240" autocomplete="off" placeholder="${esc(tt(th, "Topic (optional)", "หัวข้อ (ไม่บังคับ)"))}" aria-label="${esc(tt(th, "New channel topic", "หัวข้อห้องใหม่"))}" />
       <button type="button" class="fr-btn" data-act="se-ch-add">${icon("plus", 13)}${esc(tt(th, "Add channel", "เพิ่มห้อง"))}</button></div>
     <p class="se-hint">${esc(tt(th, "No channel is required; a Space keeps at least one chat channel.", "ไม่มีห้องไหนบังคับ แต่ Space ต้องมีห้องแชทอย่างน้อยหนึ่งห้อง"))}</p>
-    ${manage ? "" : oldRelay(th, tt(th, "This Cloud Relay can add channels but not rename, reorder or delete them. Update the relay for that.", "Cloud Relay นี้เพิ่มห้องได้ แต่เปลี่ยนชื่อ เรียงลำดับ หรือลบไม่ได้ อัปเดต relay ก่อน"))}`;
+    ${manage ? "" : oldRelay(th, tt(th, "This Cloud Relay can add channels but not rename, reorder or delete them. Update the relay for that.", "Cloud Relay นี้เพิ่มห้องได้ แต่เปลี่ยนชื่อ เรียงลำดับ หรือลบไม่ได้ อัปเดตรีเลย์ก่อน"))}`;
   return section("channels", tt(th, "Space channels", "ห้องของ Space"), "space", th, body);
 }
 
@@ -493,7 +493,7 @@ export function valuesSection(d, th) {
     ? `<span class="se-count is-warn" role="status">${esc(tt(th, missing.length === 1 ? "1 key missing" : `${missing.length} keys missing`, `ยังขาด ${missing.length} คีย์`))}</span>`
     : `<span class="se-count" role="status">${esc(keys.length ? tt(th, "Every required key is set", "ตั้งคีย์ที่จำเป็นครบแล้ว") : tt(th, "No keys needed", "ไม่ต้องใช้คีย์"))}</span>`;
   const body = `<ul class="se-list" role="list">${rows || `<li class="se-row se-muted">${esc(tt(th, "This Space needs no keys.", "Space นี้ไม่ต้องใช้คีย์"))}</li>`}</ul>
-    <p class="se-hint">${esc(tt(th, `Values stay in ${deviceWord(false)}'s local store, never in Git and never on the relay.`, `ค่าเก็บอยู่ในที่เก็บของ ${deviceWord(true)} เท่านั้น ไม่ลง Git และไม่ขึ้น relay`))}</p>`;
+    <p class="se-hint">${esc(tt(th, `Values stay in ${deviceWord(false)}'s local store, never in Git and never on the relay.`, `ค่าเก็บอยู่ในที่เก็บของ ${deviceWord(true)} เท่านั้น ไม่ลง Git และไม่ขึ้นรีเลย์`))}</p>`;
   return section("values", tt(th, `Values on ${deviceWord(false)}`, `ค่าบน ${deviceWord(true)}`), "device", th, body, count);
 }
 
@@ -567,7 +567,7 @@ export function reposSection(d, th) {
   const body = `<ul class="se-list" role="list">${rows || `<li class="se-row se-muted">${esc(tt(th, "No repositories listed yet.", "ยังไม่มี repo ใน Space นี้"))}</li>`}</ul>
     ${add}
     <p class="se-hint">${esc(tt(th, "Each device clones these into repos/<name> using its own Git credentials. Never put tokens in URLs.", "แต่ละเครื่องจะโคลนไว้ใน repos/<name> โดยใช้สิทธิ์ Git ของเครื่องนั้น ห้ามใส่ token ใน URL"))}</p>`;
-  return section("repos", tt(th, "Repos", "Repos"), "space", th, body);
+  return section("repos", tt(th, "Repos", "Repo"), "space", th, body);
 }
 
 /** Space-wide: toggle auto checkpoint on turn end (default on). */
@@ -674,7 +674,7 @@ export function scanNote(d, th) {
   if (d.scanning) return tt(th, "Reading the folder…", "กำลังอ่านโฟลเดอร์…");
   if (d.scanError) return d.scanError;
   if (!s) return "";
-  if (s.isRepo && !s.workspace) return tt(th, "This folder is a git repository. Choose another workspace folder, then use this one for its repo with “Use existing…”.", "โฟลเดอร์นี้เป็น git repo เลือกโฟลเดอร์ workspace อื่นก่อน แล้วใช้โฟลเดอร์นี้กับ repo ด้วยปุ่ม “ใช้ของเดิม…”");
+  if (s.isRepo && !s.workspace) return tt(th, "This folder is a git repository. Choose another workspace folder, then use this one for its repo with “Use existing…”.", "โฟลเดอร์นี้เป็น git repo เลือกโฟลเดอร์งาน อื่นก่อน แล้วใช้โฟลเดอร์นี้กับ repo ด้วยปุ่ม “ใช้ของเดิม…”");
   if (!s.exists) return tt(th, "This folder is new. Century makes it with the starter layout below.", "ยังไม่มีโฟลเดอร์นี้ Century จะสร้างตามโครงสร้างเริ่มต้นด้านล่าง");
   if (s.empty) return tt(th, "This folder is empty. Start with the Space's starter layout and change what you need.", "โฟลเดอร์นี้ว่างอยู่ เริ่มจากโครงสร้างเริ่มต้นของ Space แล้วปรับได้ตามต้องการ");
   const f = s.folders.length, r = s.repos.length;
@@ -1009,7 +1009,7 @@ export function installSetupEdit(app) {
       always: true, yes: T("Delete file", "ลบไฟล์"),
       text: T(`Delete ${id} from the Space? Devices set up later won't get it; copies already on a device stay.`, `ลบ ${id} จาก Space ไหม? เครื่องที่ตั้งค่าทีหลังจะไม่ได้ไฟล์นี้ ส่วนสำเนาที่อยู่ในเครื่องแล้วยังอยู่`),
     }, async () => {
-      if (!canEditSetup(d.detail)) err(T("This Cloud Relay can't delete Space files yet. Update the relay, then try again.", "Cloud Relay นี้ยังลบไฟล์ใน Space ไม่ได้ อัปเดต relay แล้วลองอีกครั้ง"));
+      if (!canEditSetup(d.detail)) err(T("This Cloud Relay can't delete Space files yet. Update the relay, then try again.", "Cloud Relay นี้ยังลบไฟล์ใน Space ไม่ได้ อัปเดตรีเลย์แล้วลองอีกครั้ง"));
       await app.invoke("desktop.spaceFileDelete", { spaceId: d.spaceId, relPath: id });
       if (d.fileDrafts) delete d.fileDrafts[id];
       d.previewFile = "";
@@ -1277,7 +1277,7 @@ export function installSetupEdit(app) {
   };
 
   async function order(d, id, dir) {
-    if (!canManageChannels(d.detail)) err(T("This Cloud Relay can't reorder channels yet. Update the relay first.", "Cloud Relay นี้ยังเรียงห้องไม่ได้ อัปเดต relay ก่อน"));
+    if (!canManageChannels(d.detail)) err(T("This Cloud Relay can't reorder channels yet. Update the relay first.", "Cloud Relay นี้ยังเรียงห้องไม่ได้ อัปเดตรีเลย์ก่อน"));
     const ids = moveChannel(d.detail?.channels || [], id, dir);
     if (!ids) return null;
     return ask(d, { text: T("Change the channel order for everyone?", "เปลี่ยนลำดับห้องให้ทุกคนไหม?") }, async () => {
