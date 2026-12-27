@@ -233,3 +233,191 @@ fn fuzzy_names_and_snippets() {
     let first = s.trim_start_matches('…').chars().next().unwrap();
     assert!(!matches!(first, '\u{0E31}' | '\u{0E34}'..='\u{0E3A}' | '\u{0E47}'..='\u{0E4E}'), "{s}");
 }
+
+#[test]
+fn agent_search_is_strictly_scoped_to_own_project_or_space_and_never_leaks_others() {
+    let (dir, store) = fresh();
+    let dir_a = dir.path().join("alpha");
+    let dir_b = dir.path().join("beta");
+    std::fs::create_dir_all(&dir_a).unwrap();
+    std::fs::create_dir_all(&dir_b).unwrap();
+    let ws_a = workspace(&store, &dir_a, "Project Alpha");
+    let ws_b = workspace(&store, &dir_b, "Project Beta");
+    assert_ne!(ws_a["id"], ws_b["id"]);
+
+    let card_a_joined = store
+        .apply("task.create", json!({"workspaceId": ws_a["id"], "title": "Alpha Joined"}))
+        .unwrap();
+    let card_a_other = store
+        .apply("task.create", json!({"workspaceId": ws_a["id"], "title": "Alpha Other"}))
+        .unwrap();
+    let card_a_archived = store
+        .apply("task.create", json!({"workspaceId": ws_a["id"], "title": "Alpha Archived"}))
+        .unwrap();
+    let card_a_chan = store
+        .apply("task.create", json!({"workspaceId": ws_a["id"], "title": "#general · Space Alpha"}))
+        .unwrap();
+    let card_b = store
+        .apply("task.create", json!({"workspaceId": ws_b["id"], "title": "Beta Secret"}))
+        .unwrap();
+    let card_b_chan = store
+        .apply("task.create", json!({"workspaceId": ws_b["id"], "title": "#general · Space Beta"}))
+        .unwrap();
+
+    // Agent A joins card_a_joined only; unjoined agent belongs to ws_a with no joined cards.
+    let agent_a = store.apply("session.create", json!({
+        "workspaceId": ws_a["id"], "name": "Crab", "provider": "Claude",
+        "mode": "linked", "locator": "Claude", "taskId": card_a_joined["id"]
+    })).unwrap();
+    let agent_unjoined = managed(&store, &ws_a, "Fresh");
+
+    let m_joined = store.apply("message.post", json!({
+        "taskId": card_a_joined["id"], "sessionId": agent_a["id"], "kind": "decision",
+        "body": "Decision on nebula protocol for Alpha joined card"
+    })).unwrap();
+    let m_other = store.apply("message.post", json!({
+        "taskId": card_a_other["id"], "kind": "result",
+        "body": "Result on nebula protocol for Alpha unjoined card"
+    })).unwrap();
+    let m_chan = store.apply("message.post", json!({
+        "taskId": card_a_chan["id"], "kind": "question",
+        "body": "Question on nebula protocol in Space Alpha channel"
+    })).unwrap();
+    let m_deleted = store.apply("message.post", json!({
+        "taskId": card_a_chan["id"], "kind": "decision",
+        "body": "Deleted nebula secret in Space Alpha channel"
+    })).unwrap();
+    store.apply("message.post", json!({
+        "taskId": card_a_archived["id"], "kind": "decision",
+        "body": "Archived nebula decision in Alpha"
+    })).unwrap();
+    store.apply("task.archive", json!({"taskId": card_a_archived["id"], "archived": true})).unwrap();
+    store.apply("message.post", json!({
+        "taskId": card_b["id"], "kind": "decision",
+        "body": "Beta private nebula decision must never leak"
+    })).unwrap();
+    store.apply("message.post", json!({
+        "taskId": card_b_chan["id"], "kind": "decision",
+        "body": "Space Beta nebula decision must never leak"
+    })).unwrap();
+
+    // Bind two separate Spaces to the two workspaces (after posting, since unbound channel cards have no relay room link).
+    store.db.lock().unwrap().execute(
+        "INSERT INTO local_spaces(space_id,slug,name,workspace_id,local_ws_path,cred_mode,onboarded_at)
+         VALUES('sp-a','alpha','Space Alpha',?1,'/tmp/a','local',1),
+               ('sp-b','beta','Space Beta',?2,'/tmp/b','local',2)",
+        params![field(&ws_a, "id"), field(&ws_b, "id")],
+    ).unwrap();
+    store.team("space-channel-bind", &json!({
+        "spaceId": "sp-a", "channelId": "ch-a", "localTaskId": card_a_chan["id"], "roomId": "room-a"
+    })).unwrap();
+    store.team("space-channel-bind", &json!({
+        "spaceId": "sp-b", "channelId": "ch-b", "localTaskId": card_b_chan["id"], "roomId": "room-b"
+    })).unwrap();
+    store.cache_space_for_search("sp-a", &json!({
+        "space": {"id": "sp-a", "name": "Space Alpha"},
+        "channels": [{"id": "ch-a", "name": "general", "kind": "chat", "topic": ""}]
+    })).unwrap();
+    store.team("space-message-meta-import", &json!({
+        "spaceId": "sp-a", "channelId": "ch-a",
+        "meta": [{"messageId": m_deleted["id"], "body": null, "editedAt": null, "deletedAt": 999, "rev": 1}]
+    })).unwrap();
+
+    // Even if another project has >400 matching messages, Alpha's own matches are never crowded out.
+    {
+        let db = store.db.lock().unwrap();
+        for i in 0..420 {
+            db.execute(
+                "INSERT INTO messages(id,task_id,author,kind,body,created_at) VALUES(?1,?2,'Outsider','decision',?3,?4)",
+                params![format!("beta-flood-{i}"), field(&card_b, "id"), format!("nebula noise {i}"), 1000 + i],
+            ).unwrap();
+        }
+    }
+
+    // 1) Without project=true, agent_a searches its joined card(s) only.
+    let joined = store.apply("search.agent", json!({
+        "sessionId": agent_a["id"], "q": "nebula", "project": false
+    })).unwrap();
+    assert_eq!(joined["scope"], "joined");
+    let rows = joined["results"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["id"], m_joined["id"]);
+
+    // 2) With project=true, agent_a sees all active cards & Space Alpha channels, NEVER Beta / archived / deleted.
+    let wide = store.apply("search.agent", json!({
+        "sessionId": agent_a["id"], "q": "nebula", "project": true
+    })).unwrap();
+    assert_eq!(wide["scope"], "space");
+    let rows = wide["results"].as_array().unwrap();
+    let ids: Vec<&str> = rows.iter().filter_map(|r| r["id"].as_str()).collect();
+    assert_eq!(ids.len(), 3, "only the 3 live Alpha/Space-Alpha posts: {rows:?}");
+    assert!(ids.contains(&field(&m_joined, "id")));
+    assert!(ids.contains(&field(&m_other, "id")));
+    assert!(ids.contains(&field(&m_chan, "id")));
+    let chan_row = rows.iter().find(|r| r["id"] == m_chan["id"]).unwrap();
+    assert_eq!(chan_row["channel"], "general");
+
+    // 3) An unjoined session in Alpha falls back to Alpha/Space-Alpha only, never Beta or sample.
+    let fresh_res = store.apply("search.agent", json!({
+        "sessionId": agent_unjoined["id"], "q": "nebula"
+    })).unwrap();
+    assert_eq!(fresh_res["results"].as_array().unwrap().len(), 3);
+    let sample_leak = store.apply("search.agent", json!({
+        "sessionId": agent_a["id"], "q": "retry", "project": true
+    })).unwrap();
+    assert!(sample_leak["results"].as_array().unwrap().is_empty(), "sample project never leaks to real project agents");
+
+    // 4) Deleted or unknown session is refused.
+    assert!(store.apply("search.agent", json!({"sessionId": "missing", "q": "nebula"})).is_err());
+    store.apply("session.delete", json!({"sessionId": agent_unjoined["id"]})).unwrap();
+    assert!(store.apply("search.agent", json!({"sessionId": agent_unjoined["id"], "q": "nebula"})).is_err());
+}
+
+#[test]
+fn agent_search_caps_at_eight_filters_kind_handles_thai_and_roundtrips_with_read() {
+    let (dir, store) = fresh();
+    let ws = workspace(&store, dir.path(), "Thai Project");
+    let card = store.apply("task.create", json!({"workspaceId": ws["id"], "title": "แผนงานหลัก"})).unwrap();
+    let agent = managed(&store, &ws, "Beckham");
+
+    for i in 0..10 {
+        let kind = match i % 3 {
+            0 => "decision",
+            1 => "result",
+            _ => "question",
+        };
+        store.apply("message.post", json!({
+            "taskId": card["id"], "sessionId": agent["id"], "kind": kind,
+            "body": format!("บันทึกครั้งที่ {i}: ตกลงใช้ดัชนีเดิมสำหรับค้นหาภาษาไทย สิบ")
+        })).unwrap();
+    }
+
+    // Default and >8 limit both cap at 8.
+    let all = store.apply("search.agent", json!({"sessionId": agent["id"], "q": "ค้นหาภาษาไทย", "limit": 25})).unwrap();
+    let rows = all["results"].as_array().unwrap();
+    assert_eq!(rows.len(), 8);
+    for row in rows {
+        assert_eq!(row["author"], "Beckham");
+        assert_eq!(row["card"], "แผนงานหลัก");
+        assert_eq!(row["taskId"], card["id"]);
+        assert!(row["createdAt"].as_i64().is_some());
+        assert!(row["snippet"].as_str().unwrap().contains("ค้นหาภาษาไทย"));
+        let full = store.apply("message.read", json!({"messageId": row["id"]})).unwrap();
+        assert_eq!(full["id"], row["id"]);
+    }
+
+    // Kind filtering works for decision, result, question and rejects unknown kinds.
+    for kind in ["decision", "result", "question"] {
+        let filtered = store.apply("search.agent", json!({
+            "sessionId": agent["id"], "q": "ค้นหาภาษาไทย", "kind": kind
+        })).unwrap();
+        let list = filtered["results"].as_array().unwrap();
+        assert!(!list.is_empty());
+        assert!(list.iter().all(|r| r["kind"] == kind));
+    }
+    assert!(store.apply("search.agent", json!({"sessionId": agent["id"], "q": "ค้นหาภาษาไทย", "kind": "note"})).is_err());
+
+    // Two-character Thai query uses LIKE fallback cleanly and honors limit < 8.
+    let short = store.apply("search.agent", json!({"sessionId": agent["id"], "q": "สิบ", "limit": 3})).unwrap();
+    assert_eq!(short["results"].as_array().unwrap().len(), 3);
+}

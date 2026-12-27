@@ -24,6 +24,7 @@ const HELP: &str = "Century local task board
   century-board inbox [SESSION_ID] [--after SEQ] [--full]
   century-board wait [SESSION_ID] --after SEQ [--timeout SECONDS] [--full]
   century-board read MESSAGE_ID
+  century-board search QUERY [--project] [--kind decision|result|question] [--limit N] [--session SESSION_ID]
   century-board handoff
   century-board post TASK_ID --kind question --to SESSION_ID --body TEXT
   century-board post TASK_ID --kind question --body TEXT
@@ -86,6 +87,10 @@ inbox and wait keep your context lean: a body longer than 1200 characters arrive
 ending with \"… (N more chars, run `century-board read ID`)\" (its century-board commands are
 kept), and repeated Century notes arrive once with \"repeated\": N. Run read ID only when you
 need the full text; --full turns this off.
+search looks through past messages in your joined cards (or your whole project / Space with
+--project; never other projects) before you ask the owner again. It returns at most 8 short
+results (--limit N, up to 8) with who, when, which card, a short snippet and the ID to pass to
+`century-board read ID`. Filter by --kind decision, result or question.
 handoff prints the summary of your previous session after the owner restarted you in a fresh
 session because your context was full.
 Use the last inbox row's seq as --after, or 0 to start. Rows with \"handled\": true were already read or answered (before a restart): skip them. Wait returns [] at timeout (default 30 seconds).
@@ -243,6 +248,7 @@ fn execute(args: Vec<String>) -> Result<(), String> {
             attachments::cli_annotate(&db, &mut rows);
             rows.as_array_mut().and_then(|r| r.pop()).unwrap_or(Value::Null)
         }
+        "search" => search_board(&store, &args[1..])?,
         "handoff" => handoff(&store, &args[1..])?,
         "profile" => {
             if args.len() > 2 {
@@ -347,6 +353,62 @@ fn status_line() -> String {
         Some(m) => format!("Century · context {}%", m.pct.round() as i64),
         None => "Century".into(),
     }
+}
+
+/// `century-board search QUERY [--project] [--kind decision|result|question] [--limit N] [--session SESSION_ID]`
+fn search_board(store: &Store, args: &[String]) -> Result<Value, String> {
+    let bound = std::env::var("CENTURY_SESSION_ID").ok();
+    let request = search_request(args, bound.as_deref())?;
+    store.apply("search.agent", request)
+}
+
+fn search_request(args: &[String], bound: Option<&str>) -> Result<Value, String> {
+    let mut query_parts: Vec<&str> = Vec::new();
+    let mut project = false;
+    let mut kind: Option<String> = None;
+    let mut limit: Option<u64> = None;
+    let mut session: Option<&str> = None;
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--project" => project = true,
+            "--kind" => {
+                let raw = it.next().ok_or("Missing value for --kind.")?.trim().to_ascii_lowercase();
+                if !matches!(raw.as_str(), "decision" | "result" | "question") {
+                    return Err(format!("Unknown --kind value: {raw}. Use decision, result or question."));
+                }
+                kind = Some(raw);
+            }
+            "--limit" => {
+                let raw = it.next().ok_or("Missing value for --limit.")?;
+                let n = raw
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|n| *n >= 1)
+                    .ok_or("--limit needs a positive whole number (at most 8).")?;
+                limit = Some(n.min(8));
+            }
+            "--session" if session.is_none() => {
+                session = Some(it.next().ok_or("Missing session ID.")?.as_str());
+            }
+            flag if flag.starts_with('-') => return Err(format!("Unknown search option: {flag}.")),
+            text => query_parts.push(text),
+        }
+    }
+    let q = query_parts.join(" ");
+    let q = q.trim();
+    if q.is_empty() {
+        return Err("Supply a search query: century-board search \"query\" [--project] [--kind decision|result|question] [--limit N].".into());
+    }
+    let (session, _) = peer_identity(session, bound, None)?;
+    let mut req = json!({"sessionId": session, "q": q, "project": project});
+    if let Some(k) = kind {
+        req["kind"] = json!(k);
+    }
+    if let Some(n) = limit {
+        req["limit"] = json!(n);
+    }
+    Ok(req)
 }
 
 /// `handoff` prints the summary of the previous session (and marks it read).
@@ -916,6 +978,88 @@ mod tests {
             store.apply("snapshot", json!({})).unwrap()["inputs"],
             json!([input])
         );
+    }
+
+    #[test]
+    fn search_parses_flags_caps_limit_and_guards_session_identity() {
+        let req = search_request(&strings(&["oauth", "--project", "--kind", "Decision", "--limit", "25"]), Some("sess-a")).unwrap();
+        assert_eq!(req, json!({"sessionId": "sess-a", "q": "oauth", "project": true, "kind": "decision", "limit": 8}));
+
+        let reordered = search_request(&strings(&["--kind", "question", "--limit", "3", "แผนงาน", "รอบแรก", "--session", "sess-a"]), Some("sess-a")).unwrap();
+        assert_eq!(reordered, json!({"sessionId": "sess-a", "q": "แผนงาน รอบแรก", "project": false, "kind": "question", "limit": 3}));
+
+        // Spoofing another session when bound by CENTURY_SESSION_ID is refused.
+        assert!(search_request(&strings(&["oauth", "--session", "sess-b"]), Some("sess-a")).is_err());
+        assert!(search_request(&strings(&["oauth"]), None).is_err());
+        assert!(search_request(&strings(&["--project"]), Some("sess-a")).is_err());
+        assert!(search_request(&strings(&["oauth", "--kind", "note"]), Some("sess-a")).is_err());
+        assert!(search_request(&strings(&["oauth", "--limit", "0"]), Some("sess-a")).is_err());
+        assert!(search_request(&strings(&["oauth", "--limit", "many"]), Some("sess-a")).is_err());
+        assert!(search_request(&strings(&["oauth", "--bogus"]), Some("sess-a")).is_err());
+        assert!(HELP.contains("century-board search QUERY [--project] [--kind decision|result|question] [--limit N]"));
+    }
+
+    #[test]
+    fn search_cli_scopes_to_project_supports_thai_and_ids_work_with_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir_a = dir.path().join("alpha");
+        let dir_b = dir.path().join("beta");
+        std::fs::create_dir_all(&dir_a).unwrap();
+        std::fs::create_dir_all(&dir_b).unwrap();
+        let store = Store::open(&dir.path().join("board.db")).unwrap();
+        let ws_a = store.apply("workspace.create", json!({"name": "Alpha", "path": dir_a})).unwrap();
+        let ws_b = store.apply("workspace.create", json!({"name": "Beta", "path": dir_b})).unwrap();
+        assert_ne!(ws_a["id"], ws_b["id"]);
+        let card_joined = store.apply("task.create", json!({"workspaceId": ws_a["id"], "title": "Auth card"})).unwrap();
+        let card_other = store.apply("task.create", json!({"workspaceId": ws_a["id"], "title": "Billing card"})).unwrap();
+        let card_beta = store.apply("task.create", json!({"workspaceId": ws_b["id"], "title": "Secret beta"})).unwrap();
+        let sess_a = store.apply("session.create", json!({
+            "workspaceId": ws_a["id"], "name": "Loki", "provider": "Claude",
+            "mode": "linked", "locator": "Claude", "taskId": card_joined["id"]
+        })).unwrap();
+        let sid = sess_a["id"].as_str().unwrap();
+        let m_joined = store.apply("message.post", json!({
+            "taskId": card_joined["id"], "sessionId": sid, "kind": "decision",
+            "body": "ตกลงใช้โทเคนแบบสั้นสำหรับล็อกอิน"
+        })).unwrap();
+        let m_other = store.apply("message.post", json!({
+            "taskId": card_other["id"], "kind": "result",
+            "body": "สรุปการทดสอบโทเคนผ่านครบแล้ว"
+        })).unwrap();
+        store.apply("message.post", json!({
+            "taskId": card_beta["id"], "kind": "decision",
+            "body": "ความลับโปรเจกต์อื่นเกี่ยวกับโทเคนห้ามหลุด"
+        })).unwrap();
+
+        // Without --project: searches joined card only.
+        let joined_out = store.apply("search.agent", search_request(&strings(&["โทเคน"]), Some(sid)).unwrap()).unwrap();
+        assert_eq!(joined_out["scope"], "joined");
+        let rows = joined_out["results"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["id"], m_joined["id"]);
+        assert_eq!(rows[0]["author"], "Loki");
+        assert_eq!(rows[0]["card"], "Auth card");
+        assert!(rows[0]["createdAt"].as_i64().is_some());
+
+        // Returned ID opens cleanly with `message.read` (`century-board read ID`).
+        let full = store.apply("message.read", json!({"messageId": rows[0]["id"]})).unwrap();
+        assert_eq!(full["id"], m_joined["id"]);
+        assert_eq!(full["body"], "ตกลงใช้โทเคนแบบสั้นสำหรับล็อกอิน");
+
+        // With --project: sees other card in Alpha, NEVER Beta.
+        let proj_out = store.apply("search.agent", search_request(&strings(&["โทเคน", "--project"]), Some(sid)).unwrap()).unwrap();
+        assert_eq!(proj_out["scope"], "project");
+        let ids: Vec<&str> = proj_out["results"].as_array().unwrap().iter().filter_map(|r| r["id"].as_str()).collect();
+        assert_eq!(ids.len(), 2);
+        assert!(ids.contains(&m_joined["id"].as_str().unwrap()));
+        assert!(ids.contains(&m_other["id"].as_str().unwrap()));
+
+        // With --kind result --project: returns only the result post in Alpha.
+        let res_out = store.apply("search.agent", search_request(&strings(&["โทเคน", "--project", "--kind", "result"]), Some(sid)).unwrap()).unwrap();
+        let res_rows = res_out["results"].as_array().unwrap();
+        assert_eq!(res_rows.len(), 1);
+        assert_eq!(res_rows[0]["id"], m_other["id"]);
+        assert_eq!(res_rows[0]["kind"], "result");
     }
 }
 

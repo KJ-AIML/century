@@ -285,7 +285,7 @@ impl Store {
             "task.steps" | "peer.steps" => TransactionBehavior::Deferred,
             "snapshot" | "workspace.get" | "session.get" | "session.logs" | "session.log" | "message.read"
             | "session.inbox" | "task.get" | "task.thread" | "task.context" | "request.get"
-            | "task.members" | "session.tasks" | "insights.read" | "search.query" => TransactionBehavior::Deferred,
+            | "task.members" | "session.tasks" | "insights.read" | "search.query" | "search.agent" => TransactionBehavior::Deferred,
             op if agent_profiles::read_only(op) || agent_autostart::read_only(op) || agent_prompts::read_only(op)
                 || turns::read_only(op) || context_care::read_only(op) || agent_activity::read_only(op) => TransactionBehavior::Deferred,
             _ => TransactionBehavior::Immediate,
@@ -313,6 +313,7 @@ impl Store {
             "unread.mark" => read_marks::mark(&tx, p)?,
             "insights.read" => insights::read(&tx, p)?,
             "search.query" => search::query(&tx, p)?,
+            "search.agent" => search::agent(&tx, p)?,
             "provider.usage" | "provider.quota" | "provider.plan" => insights::write(&tx, op, p)?,
             "peer.steps" | "peer.step-add" | "peer.step-done" => {
                 card_tools::peer_access(&tx,p)?;
