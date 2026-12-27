@@ -459,34 +459,53 @@ fn waits_two_minutes_respects_human_touch_sends_once_and_skips_answered() {
         .unwrap();
 
     let t0 = 5_000_000i64;
-    insert_approval(&store, &session, &task, "req-1", t0);
+    insert_approval(&store, &session, &task, "req-0", t0);
+
+    // Without `owner_presence` table at all: counts as nobody at this computer -> sends at 2 min.
+    assert_eq!(store.phone_notify_last_touch().unwrap(), None);
+    assert_eq!(engine.tick_at(t0 + WAIT_DELAY_MS - 1), 0);
+    assert_eq!(engine.tick_at(t0 + WAIT_DELAY_MS), 1);
+    assert_eq!(stub.requests().len(), 1);
+
+    // Create `owner_presence` table (owned by store/away.rs). Empty table still counts as nobody present.
+    store.test_execute(
+        "CREATE TABLE owner_presence(id INTEGER PRIMARY KEY CHECK(id=1), last_touch_at INTEGER NOT NULL)",
+        &[],
+    );
+    assert_eq!(store.phone_notify_last_touch().unwrap(), None);
+    let t1 = t0 + 200_000;
+    insert_approval(&store, &session, &task, "req-1", t1);
 
     // Under 2 minutes: never sends.
-    assert_eq!(engine.tick_at(t0 + WAIT_DELAY_MS - 1), 0);
+    assert_eq!(engine.tick_at(t1 + WAIT_DELAY_MS - 1), 0);
 
-    // Human touches at t0 + 100s; at t0 + 150s item is >2m old but touch is only 50s ago -> quiet.
-    engine.touch_at(t0 + 100_000);
-    assert_eq!(engine.tick_at(t0 + 150_000), 0);
+    // Human touches at t1 + 100s; at t1 + 150s item is >2m old but touch is only 50s ago -> quiet.
+    let touch_ts = (t1 + 100_000).to_string();
+    store.test_execute(
+        "INSERT OR REPLACE INTO owner_presence(id, last_touch_at) VALUES(1, CAST(?1 AS INTEGER))",
+        &[&touch_ts],
+    );
+    assert_eq!(engine.tick_at(t1 + 150_000), 0);
 
     // 2 minutes after the last touch (leaving the window open does NOT touch) -> sends once!
-    assert_eq!(engine.tick_at(t0 + 100_000 + WAIT_DELAY_MS), 1);
-    assert_eq!(stub.requests().len(), 1);
+    assert_eq!(engine.tick_at(t1 + 100_000 + WAIT_DELAY_MS), 1);
+    assert_eq!(stub.requests().len(), 2);
 
     // Later ticks never send the same item again.
-    assert_eq!(engine.tick_at(t0 + 500_000), 0);
-    assert_eq!(stub.requests().len(), 1);
+    assert_eq!(engine.tick_at(t1 + 500_000), 0);
+    assert_eq!(stub.requests().len(), 2);
 
     // An item answered before 2 minutes elapse is never sent.
-    let t1 = t0 + 600_000;
-    insert_approval(&store, &session, &task, "req-2", t1);
+    let t2 = t1 + 600_000;
+    insert_approval(&store, &session, &task, "req-2", t2);
     store
         .apply(
             "request.resolve",
             json!({"sessionId": session["id"], "runId": session["runId"], "providerKey": "req-2"}),
         )
         .unwrap();
-    assert_eq!(engine.tick_at(t1 + WAIT_DELAY_MS + 10_000), 0);
-    assert_eq!(stub.requests().len(), 1);
+    assert_eq!(engine.tick_at(t2 + WAIT_DELAY_MS + 10_000), 0);
+    assert_eq!(stub.requests().len(), 2);
 
     // External inputs (target != "you") never trigger phone alerts.
     store
@@ -501,8 +520,8 @@ fn waits_two_minutes_respects_human_touch_sends_once_and_skips_answered() {
             }),
         )
         .unwrap();
-    assert_eq!(engine.tick_at(t1 + 900_000), 0);
-    assert_eq!(stub.requests().len(), 1);
+    assert_eq!(engine.tick_at(t2 + 900_000), 0);
+    assert_eq!(stub.requests().len(), 2);
 }
 
 #[test]
@@ -644,9 +663,6 @@ fn controller_routes_phone_notify_ops_without_touching_real_keyring() {
     let st = ctrl.dispatch("phone.notify.status", json!({})).unwrap();
     assert_eq!(st["configured"], false);
     assert_eq!(st["enabled"], false);
-    let touched = ctrl.dispatch("phone.notify.touch", json!({})).unwrap();
-    assert_eq!(touched["ok"], true);
-    assert!(touched["touchedAt"].as_i64().unwrap() > 0);
     // Validation rejects non-HTTPS before ever touching the keyring.
     assert!(ctrl
         .dispatch("phone.notify.save", json!({"app": "ntfy", "server": "http://ntfy.sh", "topic": "a"}))

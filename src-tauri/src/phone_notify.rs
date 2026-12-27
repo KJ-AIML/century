@@ -18,7 +18,7 @@ use crate::store::phone_notify::WaitingItem;
 use crate::store::Store;
 use serde_json::{json, Value};
 use std::fmt;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -548,7 +548,6 @@ pub struct PhoneEngine {
     sender: Arc<dyn Sender>,
     changed: Arc<dyn Fn() + Send + Sync>,
     timing: Timing,
-    last_touch_ms: AtomicI64,
     work_lock: Mutex<()>,
 }
 
@@ -566,22 +565,12 @@ impl PhoneEngine {
             sender,
             changed,
             timing,
-            last_touch_ms: AtomicI64::new(0),
             work_lock: Mutex::new(()),
         }
     }
 
     pub fn status(&self) -> Result<Value, String> {
         Ok(self.store.phone_notify_status()?.to_json())
-    }
-
-    pub fn touch(&self) -> Value {
-        self.touch_at(now_ms())
-    }
-
-    pub fn touch_at(&self, at_ms: i64) -> Value {
-        self.last_touch_ms.store(at_ms, Ordering::Release);
-        json!({"ok": true, "touchedAt": at_ms})
     }
 
     pub fn save(&self, p: &Value) -> Result<Value, String> {
@@ -661,10 +650,11 @@ impl PhoneEngine {
         let active_keys: Vec<String> = items.iter().map(|i| i.item_key.clone()).collect();
         let _ = self.store.phone_notify_prune(&active_keys, now_ms);
 
-        // User touched this computer recently: stay quiet on the phone.
-        let touched = self.last_touch_ms.load(Ordering::Acquire);
-        if touched > 0 && now_ms.saturating_sub(touched) < self.timing.wait_delay_ms {
-            return 0;
+        // User touched this computer recently (read-only from `owner_presence`, owned by store/away.rs).
+        if let Ok(Some(touched)) = self.store.phone_notify_last_touch() {
+            if touched > 0 && now_ms.saturating_sub(touched) < self.timing.wait_delay_ms {
+                return 0;
+            }
         }
 
         let due: Vec<WaitingItem> = items
@@ -836,10 +826,6 @@ impl PhoneDesk {
 
     pub fn send_test(&self, p: &Value) -> Result<Value, String> {
         self.engine.send_test(p)
-    }
-
-    pub fn touch(&self) -> Value {
-        self.engine.touch()
     }
 }
 

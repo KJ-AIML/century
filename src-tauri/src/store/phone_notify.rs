@@ -134,6 +134,26 @@ pub(super) fn snapshot(db: &Connection) -> Result<Value> {
 }
 
 impl Store {
+    /// Reads the owner's last real interaction timestamp (ms) owned by `store/away.rs`.
+    /// Read-only: if `owner_presence` does not exist yet or has no row, returns `None`
+    /// (nobody at this computer).
+    pub fn phone_notify_last_touch(&self) -> std::result::Result<Option<i64>, String> {
+        let db = self.db.lock().map_err(|_| "The local board connection is unavailable.")?;
+        let exists: bool = db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='owner_presence')",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if !exists {
+            return Ok(None);
+        }
+        db.query_row("SELECT last_touch_at FROM owner_presence WHERE id=1", [], |r| r.get(0))
+            .optional()
+            .map_err(|e| e.to_string())
+    }
+
     pub fn phone_notify_status(&self) -> std::result::Result<Status, String> {
         let db = self.db.lock().map_err(|_| "The local board connection is unavailable.")?;
         status_from_db(&db).map_err(|e| e.to_string())

@@ -118,7 +118,6 @@ impl Controller {
             "phone.notify.save" => return self.phone.save(&p),
             "phone.notify.delete" => return self.phone.delete(),
             "phone.notify.test" => return self.phone.send_test(&p),
-            "phone.notify.touch" => return Ok(self.phone.touch()),
             "task.steps" | "task.files" | "task.skills" | "file.preview" | "file.view" | "file.browse" | "file.reveal" => {
                 return self.store.apply(op, p);
             }
