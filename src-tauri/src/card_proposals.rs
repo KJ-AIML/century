@@ -361,6 +361,8 @@ fn add_to_space(cx: &Ctx, space: &str, request: Value, author: Option<&str>) -> 
                         && !item["known"].as_array().is_some_and(|known| known.contains(&c["id"])))
             }).and_then(|c| c["id"].as_str().map(str::to_owned))
         });
+        let sent_before = item["sentBefore"].is_string();
+        let mut elsewhere = false;
         let card = match found {
             Some(card) => Ok(card),
             None => (cx.relay)("POST", &format!("/v1/spaces/{space}/board"), Some(&json!({
@@ -369,6 +371,8 @@ fn add_to_space(cx: &Ctx, space: &str, request: Value, author: Option<&str>) -> 
                 "assignee": item["assignee"], "assigneeId": item["assigneeId"], "author": author, "position": "end",
             })))
             .and_then(|made| {
+                // Already there, and not from this computer: another one confirmed at the same time.
+                elsewhere = made["existing"] == true && !sent_before;
                 let card = made.get("card").unwrap_or(&made);
                 card["id"].as_str().filter(|id| plain_id(id)).map(str::to_owned).ok_or_else(|| "The relay did not return the card.".to_owned())
             }),
@@ -376,7 +380,10 @@ fn add_to_space(cx: &Ctx, space: &str, request: Value, author: Option<&str>) -> 
         match card {
             Ok(card) => {
                 cx.store.apply("cards.sent", json!({"id": id, "i": item["i"], "cardId": card}))?;
-                created.push((item.clone(), card));
+                // That computer also tells the assignee.
+                if !elsewhere {
+                    created.push((item.clone(), card));
+                }
             }
             Err(err) => {
                 failed = json!({"i": item["i"], "title": item["title"], "error": err});

@@ -45,14 +45,23 @@ fn tagged(body: &str) -> bool {
     body.lines().any(|line| ["century-request:", "century-answer:", "century-request-status:"].iter().any(|tag| line.starts_with(tag)))
 }
 
-pub(super) fn named(db: &Connection, p: &Value) -> Result<Value> {
+/// Are there posts to read, or were some deleted? When not, `named` only reads, so a repaint does not
+/// take the write lock from an agent that is posting.
+pub(super) fn behind(db: &Connection) -> bool {
+    db.query_row("SELECT (SELECT seq FROM named_scan)<>(SELECT coalesce(max(seq),0) FROM messages)", [], |r| r.get(0)).unwrap_or(true)
+}
+
+/// `scan`: read the new posts first (needs the write lock).
+pub(super) fn named(db: &Connection, p: &Value, scan: bool) -> Result<Value> {
     let Some(pattern) = read_marks::mention_pattern(p)? else {
         return Ok(json!({"tasks": {}}));
     };
-    rewind(db)?;
+    if scan {
+        rewind(db)?;
+    }
     let from: i64 = db.query_row("SELECT seq FROM named_scan", [], |r| r.get(0))?;
     let last: i64 = db.query_row("SELECT coalesce(max(seq),0) FROM messages", [], |r| r.get(0))?;
-    if last > from {
+    if scan && last > from {
         let mut new = db.prepare_cached(
             "SELECT id,task_id,body FROM messages WHERE seq>?1 AND instr(body,'@')>0
              AND (session_id IS NOT NULL OR author NOT IN ('You','Century'))

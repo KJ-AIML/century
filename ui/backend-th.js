@@ -11,6 +11,7 @@ const TEXT = {
   "The agent's terminal is closed.": "เทอร์มินัลของเอเจนต์ปิดแล้ว",
   "Century is closing.": "Century กำลังปิด",
   "Unsupported tool.": "ยังไม่รองรับเครื่องมือนี้",
+  "These cards go on a board on the agent's computer. Add them in Century there.": "การ์ดชุดนี้อยู่บนบอร์ดในเครื่องของเอเจนต์ ไปกดเพิ่มใน Century ที่เครื่องนั้น",
   "Files are 25 MB at most.": "ไฟล์ต้องไม่เกิน 25 MB",
   "The file is empty.": "ไฟล์นี้ว่างเปล่า",
   "The file was not saved.": "บันทึกไฟล์ไม่สำเร็จ",

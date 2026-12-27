@@ -46,6 +46,10 @@ export async function wave2Flows(t) {
   const spike = await invoke("task.create", { workspaceId: project.id, title: "Old spike to archive", goal: "Archive, restore, delete" });
   await invoke("task.participate", { taskId: card.id, sessionId: reviewer.id, joined: true });
   // The window learns about them from its change event; wait for its sidebar, as a user would.
+  // Cards nobody has started are folded behind one "Show 3 more" row; open it, as a user would.
+  await until(() => value("document.querySelector('.rail [data-act=rail-tasks-more]')?.textContent.includes('3') === true"),
+    "Fold the three new cards in the sidebar", 20000);
+  await act("rail-tasks-more");
   await until(() => value(`[${[card, thai, spike].map((x) => q(x.id)).join(",")}].every(id=>document.querySelector('.rail [data-act=task][data-id="'+id+'"]'))`),
     "Show the three cards in the sidebar", 20000);
   step("sets up a project from a Windows folder with three cards");

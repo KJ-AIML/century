@@ -81,3 +81,19 @@ fn an_upgraded_database_starts_seen_and_space_channels_keep_their_own_count() {
     let post = say(&store, &task, &ada, "@You after it");
     assert_eq!(named(&store), json!({task["id"].as_str().unwrap(): {"workspaceId":ws["id"],"mentions":1,"ids":[post["id"]]}}));
 }
+
+#[test]
+fn with_nothing_new_a_repaint_does_not_wait_for_an_agent_that_is_writing() {
+    let (dir, store) = fresh();
+    let ws = workspace(&store, dir.path(), "One");
+    let ada = managed(&store, &ws, "Ada");
+    let task = card(&store, &ws, "Card", &ada);
+    say(&store, &task, &ada, "@You the build is ready");
+    let first = named(&store);
+    assert_eq!(first[task["id"].as_str().unwrap()]["mentions"], 1);
+    let path: String = store.db.lock().unwrap().query_row("SELECT file FROM pragma_database_list WHERE name='main'", [], |r| r.get(0)).unwrap();
+    let agent = rusqlite::Connection::open(path).unwrap();
+    agent.execute_batch("BEGIN IMMEDIATE").unwrap();
+    assert_eq!(named(&store), first);
+    agent.execute_batch("ROLLBACK").unwrap();
+}
