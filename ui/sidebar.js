@@ -4,6 +4,7 @@ import { activeRelay } from "./space-relay.js";
 // Design: century-brand/app-redesign COMPONENTS.md "Row", "Section label", "Sidebar header",
 // "Profile dock"; IA.md section 1 and 3. Every relay or user value goes through esc().
 import { esc, icon } from "./visuals.js";
+import { personName } from "./chat-th.js";
 
 const attr = (name, value) => (value === undefined || value === null || value === "" ? "" : ` ${name}="${esc(value)}"`);
 
@@ -96,7 +97,7 @@ export function relayState(s) {
  */
 export function sidebarFooter(s) {
   const cfg = s.settings || {};
-  const name = cfg.userName || "You";
+  const name = personName(cfg.userName || "You");
   const relay = relayState(s);
   const dark = typeof document !== "undefined" ? document.documentElement.dataset.theme !== "light" : cfg.themeMode !== "light";
   const th = cfg.language === "th";

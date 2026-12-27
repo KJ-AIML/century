@@ -1,6 +1,7 @@
 import MarkdownIt from "./assets/markdown-it/markdown-it.js";
 import { avatar, btn, esc, icon, time } from "./visuals.js";
 import * as sk from "./skeleton.js";
+import { T } from "./chat-th.js";
 
 const parser = new MarkdownIt({ html: false, linkify: false, breaks: true });
 // Provider messages are documents. References remain readable offline and do
@@ -58,14 +59,14 @@ export function readingPanel(state, { kind, title, person, context, createdAt, b
   const approval = d.type === "approval";
   const format = d.format || (approval ? "source" : "markdown");
   const size = readingSize(state.readerSize);
-  const formats = [["markdown","Markdown"],["source","Original"]].map(([value,label]) =>
+  const formats = [["markdown","Markdown"],["source",T("Original","ต้นฉบับ")]].map(([value,label]) =>
     btn(label,"reader-format",{cls:"reader-mode",attrs:'data-format="' + value + '" aria-pressed="' + (format === value) + '"'})
   ).join("");
   const origin = [person ? avatar(person.provider,"tiny") + "<strong>" + esc(person.name) + "</strong>" : "",
     ...context.filter(Boolean).map(value => "<span>" + esc(value) + "</span>"),
     createdAt ? "<time>" + esc(time(createdAt)) + "</time>" : ""
   ].filter(Boolean).join('<i aria-hidden="true">·</i>');
-  const modeButton = btn(state.readerExpanded ? "Restore" : "Expand","reader-expand",{
+  const modeButton = btn(state.readerExpanded ? T("Restore","ย่อกลับ") : T("Expand","ขยาย"),"reader-expand",{
     cls:"reader-expand",glyph:state.readerExpanded ? "restore" : "maximize",
     attrs:'aria-pressed="' + Boolean(state.readerExpanded) + '"'
   });
@@ -73,12 +74,12 @@ export function readingPanel(state, { kind, title, person, context, createdAt, b
   let content;
   if (d.readError) {
     content = '<div class="reader-empty" role="alert"><p>' + esc(d.readError) + '</p>' +
-      btn("Try again","retry-reader",{cls:"button"}) + "</div>";
+      btn(T("Try again","ลองอีกครั้ง"),"retry-reader",{cls:"button"}) + "</div>";
   } else if (body == null) {
-    content = sk.region("Loading full text…", '<div class="sk-doc reader-skeleton">' + sk.paragraph(["100%", "100%", "50%"]) +
+    content = sk.region(T("Loading full text…","กำลังโหลดข้อความทั้งหมด…"), '<div class="sk-doc reader-skeleton">' + sk.paragraph(["100%", "100%", "50%"]) +
       sk.paragraph(["100%", "100%", "38%"]) + sk.paragraph(["100%", "100%", "58%"]) + "</div>", { tone: "surface" });
   } else if (!body) {
-    content = '<p class="reader-empty">No additional details were supplied.</p>';
+    content = '<p class="reader-empty">' + T("No additional details were supplied.","ไม่มีรายละเอียดเพิ่มเติม") + '</p>';
   } else if (format === "source") {
     d.sourceText = body;
     content = '<pre class="reader-source"></pre>';
@@ -89,15 +90,15 @@ export function readingPanel(state, { kind, title, person, context, createdAt, b
   }
   return '<div class="reader-shell" data-dialog="' + esc(d.type) + '">' +
     '<header class="reader-head"><div class="reader-kind">' + icon(approval ? "inbox" : "chat",15) + esc(kind) + '</div>' +
-    btn("","close-modal",{cls:"icon-button reader-close",glyph:"x",title:"Close reader",attrs:'aria-label="Close reader"'}) +
+    btn("","close-modal",{cls:"icon-button reader-close",glyph:"x",title:T("Close reader","ปิด"),attrs:'aria-label="' + T("Close reader","ปิด") + '"'}) +
     '<h2 id="modal-title">' + esc(title) + '</h2><div class="reader-origin">' + origin + '</div></header>' +
-    '<div class="reader-toolbar"><div class="reader-modes" role="group" aria-label="Reading format">' + formats + '</div>' +
-    '<div class="reader-settings"><label class="reader-size"><span aria-hidden="true">Aa</span><span class="sr-only">Text size</span>' +
-    '<select data-change="reader-size" aria-label="Text size">' + readingSizeOptions(size) + '</select></label>' + modeButton + '</div></div>' +
-    '<div class="reader-body" tabindex="0" role="region" aria-label="' + (approval ? "Request details" : "Full message") +
+    '<div class="reader-toolbar"><div class="reader-modes" role="group" aria-label="' + T("Reading format","รูปแบบการอ่าน") + '">' + formats + '</div>' +
+    '<div class="reader-settings"><label class="reader-size"><span aria-hidden="true">Aa</span><span class="sr-only">' + T("Text size","ขนาดตัวอักษร") + '</span>' +
+    '<select data-change="reader-size" aria-label="' + T("Text size","ขนาดตัวอักษร") + '">' + readingSizeOptions(size) + '</select></label>' + modeButton + '</div></div>' +
+    '<div class="reader-body" tabindex="0" role="region" aria-label="' + (approval ? T("Request details","รายละเอียดคำขอ") : T("Full message","ข้อความทั้งหมด")) +
     '" data-focus="reader-body" data-follow="off" data-scroll="reader-' + esc(d.id) + '"><div class="reader-page">' + content + '</div></div>' +
     '<footer class="reader-foot">' + (status ? '<div class="reader-status">' + status + '</div>' : "") +
-    '<div class="reader-buttons">' + (actions || btn("Done","close-modal",{cls:"button"})) + '</div></footer>' +
+    '<div class="reader-buttons">' + (actions || btn(T("Done","เสร็จ"),"close-modal",{cls:"button"})) + '</div></footer>' +
     '<div id="modal-error" class="form-error" role="alert" hidden></div></div>';
 }
 

@@ -23,7 +23,7 @@ const words = {
   kind: { permission: () => T("Permission", "ขออนุญาต"), question: () => T("Question", "คำถาม"), choice: () => T("Terminal menu", "เมนูในเทอร์มินัล"), text: () => T("Terminal is waiting", "เทอร์มินัลรอคำตอบ"), setup: () => T("Space setup", "การตั้งค่า Space") },
   option: {
     allow: () => T("Allow once", "อนุญาตครั้งนี้"), always: () => T("Always allow", "อนุญาตเสมอ"), deny: () => T("Deny", "ปฏิเสธ"),
-    approve: () => T("Approve", "อนุมัติ"), decline: () => T("Decline", "ไม่อนุมัติ"),
+    approve: () => T("Approve", "อนุญาต"), decline: () => T("Decline", "ไม่อนุญาต"),
   },
   scope: () => T("Scope", "ขอบเขต"),
   reason: () => T("Reason for Deny (optional)", "เหตุผลที่ปฏิเสธ (ไม่บังคับ)"),
@@ -37,7 +37,7 @@ const words = {
   timeout: () => T("No answer in time: answer it in the agent's terminal", "ไม่มีคำตอบทันเวลา ตอบในเทอร์มินัลของเอเจนต์แทน"),
   changed: () => T("The terminal moved on: this question is no longer on screen", "เทอร์มินัลไปต่อแล้ว คำถามนี้ไม่อยู่บนจอแล้ว"),
   expired: () => T("The agent stopped before an answer", "เอเจนต์หยุดก่อนได้คำตอบ"),
-  replied: () => T("Answered in the conversation", "ตอบในแชตแล้ว"),
+  replied: () => T("Answered in the conversation", "ตอบในแชทแล้ว"),
   sent: (agent) => T(`Sent · waiting for ${agent}'s device`, `ส่งแล้ว · รออุปกรณ์ของ ${agent}`),
   waitingLine: (names) => T(`${names} needs your answer`, `${names} รอคำตอบจากคุณ`),
   show: () => T("Show", "ดู"),
@@ -189,7 +189,7 @@ export function requestFromPost(s, message, outcomes) {
   const local = (s.data?.prompts || []).find((p) => p.id === v.id && !p.remote);
   const seen = outcomes?.get(v.id) || {};
   const base = {
-    id: v.id, agent: str(v.agent, 120) || "Agent", sessionId: message.sessionId, taskId: message.taskId, messageId: message.id,
+    id: v.id, agent: str(v.agent, 120) || T("Agent", "เอเจนต์"), sessionId: message.sessionId, taskId: message.taskId, messageId: message.id,
     createdAt: message.createdAt, spec: cleanSpec(local?.spec || v), source: local?.source || "", remote: !local,
   };
   if (local) {
@@ -207,7 +207,7 @@ export const answeredHere = new Set();
 
 export function openRequests(data) {
   return (data?.prompts || []).filter((p) => p.status === "pending" && !answeredHere.has(p.id)).map((p) => ({
-    id: p.id, agent: p.agent || "Agent", sessionId: p.sessionId, taskId: p.taskId || null, messageId: p.messageId || null,
+    id: p.id, agent: p.agent || T("Agent", "เอเจนต์"), sessionId: p.sessionId, taskId: p.taskId || null, messageId: p.messageId || null,
     workspaceId: p.workspaceId, createdAt: Number(p.createdAt) || 0, spec: cleanSpec(p.spec), source: p.source || "", remote: Boolean(p.remote),
     status: "pending", runId: p.runId || "",
   }));
