@@ -81,6 +81,6 @@ console.log("named-marks: ok");
   const { sideTasks } = await import("../ui/views.js");
   const { namedHere } = await import("../ui/named-marks.js");
   const s = { named: { t1: { taskId: "t1", workspaceId: "w", mentions: 1, ids: ["m"] } }, data: { tasks: [{ id: "t1", workspaceId: "w" }, { id: "t2", workspaceId: "w" }] } };
-  const { shown, more } = sideTasks(s.data.tasks, { toneOf: () => "done", needs: (c) => Boolean(namedHere(s, c.id)), current: "" });
+  const { shown, more } = sideTasks(s.data.tasks, { toneOf: () => "open", needs: (c) => Boolean(namedHere(s, c.id)), current: "" });
   assert.deepEqual([shown.map((c) => c.id), more.map((c) => c.id)], [["t1"], ["t2"]]);
 }

@@ -174,6 +174,13 @@ fn install_skill_with_exe(db: &Path, exe: &Path, workspace: &Value) -> Result<Va
              & $centuryBoard steps 'TASK_ID'\n\
              & $centuryBoard files 'TASK_ID'\n\
              ```\n\n\
+             ### Search Past Decisions Before Asking\n\
+             Before asking the owner a question that may already have been decided on another card or channel, search this project or Space (at most 8 short results, never other projects; run `read ID` for the full message):\n\
+             ```powershell\n\
+             & $centuryBoard search 'query' --project --kind decision\n\
+             & $centuryBoard search 'query' --project --kind result --limit 5\n\
+             & $centuryBoard read 'MESSAGE_ID'\n\
+             ```\n\n\
              ### Ask a Teammate or Reply on the Shared Card\n\
              ```powershell\n\
              # Ask a specific AI teammate a question (use their session ID from `members`)\n\
@@ -240,6 +247,13 @@ fn install_skill_with_exe(db: &Path, exe: &Path, workspace: &Value) -> Result<Va
              \"$CENTURY_BOARD\" thread 'TASK_ID'\n\
              \"$CENTURY_BOARD\" steps 'TASK_ID'\n\
              \"$CENTURY_BOARD\" files 'TASK_ID'\n\
+             ```\n\n\
+             ### Search Past Decisions Before Asking\n\
+             Before asking the owner a question that may already have been decided on another card or channel, search this project or Space (at most 8 short results, never other projects; run `read ID` for the full message):\n\
+             ```sh\n\
+             \"$CENTURY_BOARD\" search 'query' --project --kind decision\n\
+             \"$CENTURY_BOARD\" search 'query' --project --kind result --limit 5\n\
+             \"$CENTURY_BOARD\" read 'MESSAGE_ID'\n\
              ```\n\n\
              ### Ask a Teammate or Reply on the Shared Card\n\
              ```sh\n\
@@ -360,6 +374,7 @@ const ON_CALL_SECTION: &str = "\n## 4. On Call\n\n\
 - When another agent fits better, hand off once: `post TASK_ID --body '@Name: what is needed'`. Century stops a chain of agent handoffs after 6 in a row; then wait for the owner.\n\
 - One open question per thread: if another agent already asked the owner there, your `ask` joins that card as its own section; if you asked already, wait for that answer instead of asking again.\n\
 - Keep acknowledgements to one line, and do not repeat a brief back.\n\
+- Search past decisions first with `century-board search \"query\" --project --kind decision` before asking the owner something already settled on another card.\n\
 - When you need the owner to choose between options, use `century-board ask` (never a plain-text list). Keep it to 4 questions at most.\n\
 - When you produce files for the owner, attach them with `--file` (and also mention the path): `post TASK_ID --kind result --body 'Guide ready: share-resources/guide.pdf' --file share-resources/guide.pdf`. The owner opens them in the chat.\n";
 
@@ -899,6 +914,8 @@ mod tests {
         assert!(agents_md.contains("### Suggest Cards for the Board") && agents_md.contains(SUGGEST_RULE));
         let cards_json = agents_md.split("cards-propose TASK_ID --json '").nth(1).unwrap().split("'\n").next().unwrap();
         crate::card_proposals::cards_input(&serde_json::from_str(cards_json).unwrap()).unwrap();
+        assert!(agents_md.contains("### Search Past Decisions Before Asking") && agents_md.contains("search 'query' --project --kind decision"), "agents learn to search before asking");
+        assert!(agents_md.contains("Search past decisions first with `century-board search"), "search reminder in On Call");
         // KJ's real use: deliverables are attached, not only named by path.
         assert!(agents_md.contains("When you produce files for the owner, attach them with `--file` (and also mention the path)"));
         // The JSON example in the skill is a valid ask.

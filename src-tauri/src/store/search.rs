@@ -9,8 +9,8 @@
 //!
 //! User input never reaches FTS5 syntax: every term is a double-quoted phrase with its quotes
 //! doubled, short terms use bound `LIKE` patterns with escaped wildcards.
-use super::{now, optional, Result, Store};
-use rusqlite::{params, Connection, OptionalExtension};
+use super::{now, optional, required, Result, Store};
+use rusqlite::{params, types::Value as SqlValue, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
@@ -19,6 +19,8 @@ const INDEX_VERSION: i64 = 1;
 const MAX_QUERY: usize = 200;
 const MAX_TERMS: usize = 8;
 const CANDIDATES: i64 = 400;
+const AGENT_MAX_LIMIT: i64 = 8;
+const AGENT_KINDS: &[&str] = &["decision", "result", "question"];
 /// Indexed text per Space file; larger files are indexed up to this many characters.
 const FILE_INDEX_CHARS: usize = 100_000;
 
@@ -337,6 +339,150 @@ pub(super) fn query(db: &Connection, p: &Value) -> Result<Value> {
         }
     }
     Ok(json!({"q": q, "scope": scope, "results": results}))
+}
+
+/// Scoped search for `century-board search` (`search.agent`): reuses the existing FTS5 trigram
+/// index (`search_fts` / `search_docs`) to find messages inside the calling agent's own project
+/// or Space only. Never returns results from other projects, other Spaces, archived cards or
+/// deleted Space channel messages. Returns at most `AGENT_MAX_LIMIT` (8) short hits, each with
+/// who (`author`), when (`createdAt`), which card (`card`, `taskId`) and `id` for `read`.
+pub(super) fn agent(db: &Connection, p: &Value) -> Result<Value> {
+    let session_id = required(p, "sessionId", 160)?;
+    let workspace_id: String = db
+        .query_row(
+            "SELECT workspace_id FROM sessions
+             WHERE id=?1 AND id NOT IN (SELECT session_id FROM deleted_sessions)",
+            [session_id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or("Unknown session.")?;
+    let space_id: Option<String> = db
+        .query_row(
+            "SELECT space_id FROM local_spaces WHERE workspace_id=?1 ORDER BY onboarded_at DESC, rowid DESC LIMIT 1",
+            [&workspace_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let q = optional(p, "q", MAX_QUERY)?.unwrap_or("");
+    let project = p["project"].as_bool().unwrap_or(false);
+    let kind = match optional(p, "kind", 32)? {
+        Some(k) if AGENT_KINDS.contains(&k) => Some(k),
+        Some(k) => return Err(format!("Unknown search kind: {k}. Use decision, result or question.").into()),
+        None => None,
+    };
+    let limit = p["limit"].as_i64().unwrap_or(AGENT_MAX_LIMIT).clamp(1, AGENT_MAX_LIMIT);
+    let has_joined = if project {
+        false
+    } else {
+        db.prepare(
+            "SELECT 1 FROM task_participants tp
+             JOIN tasks t ON t.id=tp.task_id
+             LEFT JOIN local_space_channels c ON c.local_task_id=t.id
+             WHERE tp.session_id=?1 AND t.archived_at IS NULL
+               AND (t.workspace_id=?2 OR (?3 IS NOT NULL AND c.space_id=?3))
+             LIMIT 1",
+        )?
+        .exists(params![session_id, &workspace_id, space_id.as_deref()])?
+    };
+    let scope = if !project && has_joined {
+        "joined"
+    } else if space_id.is_some() {
+        "space"
+    } else {
+        "project"
+    };
+    let terms = terms(q);
+    if terms.is_empty() {
+        return Ok(json!({"q": q, "scope": scope, "results": []}));
+    }
+    let short: Vec<String> = terms.iter().filter(|t| t.chars().count() < 3).map(|t| like_pattern(t)).collect();
+    let fts = match_expression(&terms);
+    let score = if fts.is_some() { "bm25(search_fts, 8.0, 1.0)" } else { "0.0" };
+    let mut sql = format!(
+        "SELECT m.id, m.task_id, t.title, m.author, m.kind, m.created_at,
+                coalesce(lmm.body, m.body),
+                (SELECT i.title FROM search_space_items i
+                 WHERE i.space_id=c.space_id AND i.kind='channel' AND i.item_id=c.channel_id),
+                {score} AS score
+         FROM search_fts f
+         JOIN search_docs d ON d.id=f.rowid
+         JOIN messages m ON m.id=d.ref
+         JOIN tasks t ON t.id=m.task_id
+         LEFT JOIN local_space_channels c ON c.local_task_id=t.id
+         LEFT JOIN local_message_meta lmm ON lmm.message_id=m.id
+         WHERE d.kind='message'
+           AND t.archived_at IS NULL
+           AND lmm.deleted_at IS NULL"
+    );
+    let mut args: Vec<SqlValue> = Vec::new();
+    let push_text = |args: &mut Vec<SqlValue>, s: String| -> usize {
+        args.push(SqlValue::Text(s));
+        args.len()
+    };
+    let ws_idx = push_text(&mut args, workspace_id);
+    if let Some(sid) = space_id {
+        let sp_idx = push_text(&mut args, sid);
+        sql.push_str(&format!(" AND (t.workspace_id=?{ws_idx} OR c.space_id=?{sp_idx})"));
+    } else {
+        sql.push_str(&format!(" AND t.workspace_id=?{ws_idx}"));
+    }
+    if scope == "joined" {
+        let sess_idx = push_text(&mut args, session_id.to_owned());
+        sql.push_str(&format!(
+            " AND EXISTS (SELECT 1 FROM task_participants tp WHERE tp.task_id=t.id AND tp.session_id=?{sess_idx})"
+        ));
+    }
+    if let Some(k) = kind {
+        let k_idx = push_text(&mut args, k.to_owned());
+        sql.push_str(&format!(" AND m.kind=?{k_idx}"));
+    }
+    if let Some(expr) = &fts {
+        let f_idx = push_text(&mut args, expr.clone());
+        sql.push_str(&format!(" AND search_fts MATCH ?{f_idx}"));
+    }
+    for pattern in &short {
+        let p_idx = push_text(&mut args, pattern.clone());
+        sql.push_str(&format!(" AND coalesce(lmm.body, f.body) LIKE ?{p_idx} ESCAPE '\\'"));
+    }
+    args.push(SqlValue::Integer(limit));
+    let lim_idx = args.len();
+    sql.push_str(&format!(" ORDER BY score ASC, m.created_at DESC LIMIT ?{lim_idx}"));
+    let mut statement = db.prepare(&sql)?;
+    let rows = statement.query_map(rusqlite::params_from_iter(args.iter()), |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, String>(4)?,
+            r.get::<_, i64>(5)?,
+            r.get::<_, String>(6)?,
+            r.get::<_, Option<String>>(7)?,
+        ))
+    })?;
+    let mut results = Vec::new();
+    for row in rows {
+        let (id, task_id, card, author, msg_kind, created_at, body, channel) = row?;
+        let mut item = json!({
+            "id": id,
+            "kind": msg_kind,
+            "author": author,
+            "createdAt": created_at,
+            "card": card,
+            "taskId": task_id,
+            "snippet": snippet(&body, &terms, 160),
+        });
+        if let Some(ch) = channel.filter(|s| !s.is_empty()) {
+            item["channel"] = json!(ch);
+        }
+        results.push(item);
+    }
+    let mut out = json!({"q": q, "scope": scope, "results": results});
+    if let Some(k) = kind {
+        out["kind"] = json!(k);
+    }
+    Ok(out)
 }
 
 fn boost(kind: &str, title: &str, q: &str) -> f64 {
