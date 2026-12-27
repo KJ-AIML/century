@@ -34,6 +34,7 @@ const HELP: &str = "Century local task board
   century-board ask [TASK_ID] --json JSON | --stdin [--wait [--timeout SECONDS]] [--reply-to MESSAGE_ID]
   century-board ask [TASK_ID] --header TEXT --question TEXT --option LABEL[::DESCRIPTION] ...
                     [--multi] [--recommended LABEL|N] [--no-other] [--wait [--timeout SECONDS]]
+  century-board cards-propose TASK_ID --json JSON | --stdin
   century-board task-archive TASK_ID [--undo]
   century-board task-delete TASK_ID
   century-board team-invite TASK_ID
@@ -82,6 +83,13 @@ TASK_ID, else to the card where the owner last talked to you, under the owner's 
 {\"status\": \"answered\", \"answers\": [{\"header\", \"question\", \"answer\", \"selected\", \"other\"}]}.
 Without --wait, or when the wait times out, the answer arrives in your inbox as a message
 addressed to you with the same JSON in a ```century-answers block.
+To put work on the board: create one card directly (card-add); to add more than three, suggest
+them with cards-propose instead. --json takes [{\"title\", \"goal\"?, \"assignee\"?}], 12 cards at
+most (title 200 characters, goal 1200, assignee an agent's name). The owner gets the list under
+your post, in Needs you and on the board, ticks and edits it, and only then are cards added.
+It returns the proposal id at once. The answer arrives in your inbox: which cards were added
+(with card IDs) and which were not, with the same as JSON in a ```century-cards block.
+Never add suggested cards yourself, and do not suggest the same cards again while they wait.
 inbox and wait keep your context lean: a body longer than 1200 characters arrives shortened,
 ending with \"… (N more chars, run `century-board read ID`)\" (its century-board commands are
 kept), and repeated Century notes arrive once with \"repeated\": N. Run read ID only when you
@@ -171,6 +179,7 @@ fn execute(args: Vec<String>) -> Result<(), String> {
         }
         "card-add" | "move" => card_board(&store, op, &args[1..])?,
         "setup" => century_app::setup_propose::agent_command(&db, &args[1..])?,
+        "cards-propose" => century_app::card_proposals::agent_command(&db, &args[1..])?,
         "issues" | "issue-claim" | "issue-move" | "issue-close" | "cards" | "card-claim" | "card-move" | "share" => {
             century_app::space_work::agent_command(&db, op, &args[1..])?
         }

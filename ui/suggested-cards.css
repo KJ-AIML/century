@@ -1,0 +1,65 @@
+/* Suggested cards (suggested-cards.js): under an agent's post, in Needs you and above a board's
+   columns. Tokens only (tokens/semantic.css); buttons and the outcome line are requests.css. */
+.sc {
+  display: grid; max-width: 640px; margin: 4px 0 2px; border: 1px solid var(--border-subtle);
+  border-radius: var(--card-radius); background: var(--bg-surface); color: var(--fg-default); font-size: var(--text-13);
+}
+.sc-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; padding: 10px 12px; }
+.sc-top strong { min-width: 0; font-size: var(--text-14); font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.sc-top .avatar { flex: none; }
+.sc-pill {
+  flex: none; padding: 0 6px; border-radius: var(--radius-4); background: var(--warn-bg); color: var(--warn-fg);
+  font-size: var(--text-11); font-weight: 600; line-height: 18px;
+}
+.sc-sub { color: var(--fg-muted); font-size: var(--text-12); }
+.sc-acts { display: flex; flex: none; gap: 8px; margin-left: auto; }
+.sc-acts .rq-send { white-space: nowrap; }
+.sc-top .rq-outcome[data-outcome="dismissed"] { color: var(--fg-muted); }
+.sc-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.sc-row {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: start; column-gap: 10px;
+  padding: 9px 12px; border-top: 1px solid var(--border-subtle);
+}
+.sc-main { display: grid; gap: 1px; min-width: 0; }
+.sc-head { display: flex; align-items: flex-start; gap: 4px; min-width: 0; }
+.sc-title { min-width: 0; color: var(--fg-default); font-size: var(--text-13); font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
+label.sc-title { cursor: pointer; }
+.sc-title.is-link { justify-self: start; padding: 0; border: 0; background: none; font-family: inherit; text-align: left; cursor: pointer; }
+.sc-title.is-link:hover { text-decoration: underline; }
+.sc-main small { color: var(--fg-muted); font-size: var(--text-12); line-height: 1.45; overflow-wrap: anywhere; }
+.sc-goal { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.sc-main .sc-note { color: var(--warn-fg); }
+.sc-tick { position: relative; width: 16px; height: 16px; margin-top: 2px; }
+/* :not(#_) outranks the shared checkbox in controls.css (as in requests.css). */
+.sc-tick input[type="checkbox"]:not(#_) { position: absolute; inset: -4px; z-index: 1; width: 24px; height: 24px; margin: 0; opacity: 0; cursor: pointer; }
+.sc-mark {
+  display: grid; place-items: center; box-sizing: border-box; width: 16px; height: 16px; border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-4); background: var(--bg-input); color: transparent;
+}
+.sc-tick input:checked + .sc-mark { border-color: var(--primary-bg); background: var(--primary-bg); color: var(--fg-on-primary); }
+.sc-tick input:focus-visible + .sc-mark { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.sc-tick input:disabled + .sc-mark { opacity: .55; }
+.sc-done { display: grid; place-items: center; width: 16px; height: 20px; color: var(--ok-fg); }
+.sc-edit {
+  display: grid; flex: none; place-items: center; width: 24px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-4);
+  background: none; color: var(--fg-muted); cursor: pointer;
+}
+.sc-edit:hover { background: var(--bg-hover); color: var(--fg-default); }
+.sc-edit:focus-visible, .sc-title.is-link:focus-visible, .sc-input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.sc-input {
+  box-sizing: border-box; width: 100%; min-height: 28px; padding: 2px 8px; border: 1px solid var(--border-input);
+  border-radius: var(--radius-6); background: var(--bg-input); color: var(--fg-default); font-size: var(--text-13); font-weight: 600;
+}
+.sc-input:not(#_):focus-visible { box-shadow: none; }
+.sc-input + small { margin-top: 5px; }
+.sc-row .sc-who { max-width: 150px; min-height: 26px; font-size: var(--text-12); }
+.ny-detail .sc { max-width: none; margin: 4px 0 12px; }
+#thread .chat-message .sc p.rq-outcome { font-size: var(--text-12); line-height: 1.4; white-space: normal; }
+
+/* The strip: one row of cards side by side, under the toolbar. */
+.sc-strip { display: grid; flex: none; gap: 8px; max-height: 44vh; overflow: auto; padding: 8px 12px 0; }
+.sc-strip .sc { max-width: none; margin: 0; }
+.sc-strip .sc-list { grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); border-top: 1px solid var(--border-subtle); }
+.sc-strip .sc-row { grid-template-columns: 16px minmax(0, 1fr); border-top: 0; }
+.sc-strip .sc-who { grid-column: 2; justify-self: start; margin-top: 4px; }
+.sc-strip > .text-button { justify-self: start; }

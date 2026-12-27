@@ -17,6 +17,7 @@ mod relay_stats;
 pub mod attachments;
 mod board_order;
 mod board_rev;
+mod card_proposals;
 pub(crate) mod card_tools;
 mod collaboration;
 mod context_care;
@@ -28,6 +29,7 @@ mod usage_import;
 mod project_admin;
 mod projects;
 mod reader;
+mod named_posts;
 mod read_marks;
 mod presence;
 mod room;
@@ -222,6 +224,7 @@ impl Store {
         agent_activity::initialize(&tx)?;
         checkpoints::initialize(&tx)?;
         read_marks::initialize(&tx)?;
+        named_posts::initialize(&tx)?;
         search::initialize(&tx)?;
         space_channels::initialize(&tx)?;
         attachments::initialize(&tx)?;
@@ -229,6 +232,7 @@ impl Store {
         agent_profiles::initialize(&tx)?;
         agent_autostart::initialize(&tx)?;
         agent_prompts::initialize(&tx)?;
+        card_proposals::initialize(&tx)?;
         context_care::initialize(&tx)?;
         turns::initialize(&tx)?;
         session_admin::run_space_agents_in_century(&tx)?;
@@ -307,10 +311,13 @@ impl Store {
             op if agent_profiles::is_op(op) => agent_profiles::op(&tx, op, p)?,
             op if agent_autostart::is_op(op) => agent_autostart::op(&tx, op, p)?,
             op if agent_prompts::is_op(op) => agent_prompts::op(&tx, op, p)?,
+            op if card_proposals::is_op(op) => card_proposals::op(&tx, op, p)?,
             op if turns::is_op(op) => turns::op(&tx, op, p)?,
             op if context_care::is_op(op) => context_care::op(&tx, op, p)?,
             "unread.counts" => read_marks::counts(&tx, p)?,
             "unread.mark" => read_marks::mark(&tx, p)?,
+            "unread.named" => named_posts::named(&tx, p)?,
+            "unread.namedSeen" => named_posts::seen(&tx, p)?,
             "insights.read" => insights::read(&tx, p)?,
             "search.query" => search::query(&tx, p)?,
             "provider.usage" | "provider.quota" | "provider.plan" => insights::write(&tx, op, p)?,
@@ -635,6 +642,7 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
             WHEN instr(body,char(10)||'century-turn: {')>0 THEN substr(body,1,instr(body,char(10)||'century-turn: {')-1)
             WHEN instr(body,char(10)||'```century-answers'||char(10))>0 THEN substr(body,1,instr(body,char(10)||'```century-answers'||char(10))-1)
             WHEN instr(body,char(10)||'```century-setup'||char(10))>0 THEN substr(body,1,instr(body,char(10)||'```century-setup'||char(10))-1)
+            WHEN instr(body,char(10)||'```century-cards'||char(10))>0 THEN substr(body,1,instr(body,char(10)||'```century-cards'||char(10))-1)
             ELSE body END,1,360) AS body,created_at AS createdAt,
             coalesce(attachments,'[]') AS attachments FROM messages";
     let mut data = json!({

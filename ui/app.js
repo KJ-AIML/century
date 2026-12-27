@@ -77,6 +77,7 @@ import { activeRelay, boundSpaces, discoverSpaces, selectedRelay, roomRelay, rel
 import { heldSpace, localDetail, pendingSpaces, showMigration } from "./relay-migration.js";
 import { installChatImages } from "./chat-images.js";
 import { installRequests } from "./requests.js";
+import { installSuggestedCards } from "./suggested-cards.js";
 import { agentCards, installTurns } from "./turns.js";
 import { installOptionChips } from "./option-chips.js";
 import { installLocatedFiles } from "./located-files.js";
@@ -726,12 +727,14 @@ function paintThread(focus = true) {
   if ($("workflow-outline")) patch($("workflow-outline"), workflowOutline(state, t));
   chatFollow.after();
   if (focus) focusThreadPost(t.id);
+  notifier?.sight?.();
 }
 function focusThreadPost(id) {
   if (!pendingThreadPost || state.threadFor !== id || !$("sheet").open) return;
   const post = $("thread")?.querySelector('[data-message="' + CSS.escape(pendingThreadPost) + '"]');
   pendingThreadPost = "";
   if (post) {
+    post.closest("details:not([open])")?.setAttribute("open", "");
     post.scrollIntoView({block:"center"});
     post.focus({preventScroll:true});
   }
@@ -3783,6 +3786,7 @@ document.addEventListener("submit", (e) => {
 installNeeds({ state, paint: () => paint() });
 // Agent requests: answer buttons on request cards (thread and Needs you).
 installRequests({ state, invoke, refresh: () => refresh(), announce, paint: () => paint() });
+installSuggestedCards({ state, invoke, refresh: () => refresh(), announce, reloadSpace: async (id) => { if (state.activeSpaceId === id) await loadSpaceDetail(id, { keepChannel: true }); } });
 installTurns({ state, invoke, refresh: () => refresh(), announce });
 installOptionChips({ state, invoke, refresh: () => refresh(), announce });
 installLocatedFiles({ invoke, announce, repaint: () => { if (state.taskId && $("thread")) paintThread(false); } });

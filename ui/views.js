@@ -5,6 +5,7 @@ import { divider, modelLabel } from "./workbench.js";
 import { rightPanel } from "./right-panel.js";
 import { inlineMarkdown } from "./reader.js";
 import { newDivider } from "./unread.js";
+import { namedRow, namedHere } from "./named-marks.js";
 import { channelThread, messageTools, pinnedLine, editedMark, tombstone, pinnedBar, headButton, linkifyMessageLinks } from "./channels.js";
 import {
   icon,
@@ -300,9 +301,9 @@ export function rail(s) {
   const stepOf = card => workflow.find(item => item.stage === card.stage);
   const openCard = s.view === "desk" ? s.taskId : "";
   const taskRow = card => sideRow({act:"task", id:card.id, cls:"nav-item rail-task", lead:stageRing(stageTone(stepOf(card), card.stage), stepOf(card)?.label || card.stage),
-    label:card.title, title:card.title, current:openCard === card.id, badge:taskNeeds.get(card.id) || ""});
+    label:card.title, title:card.title, current:openCard === card.id, badge:taskNeeds.get(card.id) || "", ...namedRow(s, card.id)});
   const allTasks = !global && w ? sortNew(tasks(s)) : [];
-  const {shown, more} = sideTasks(allTasks, {toneOf:card => stageTone(stepOf(card), card.stage), needs:card => taskNeeds.has(card.id), current:openCard});
+  const {shown, more} = sideTasks(allTasks, {toneOf:card => stageTone(stepOf(card), card.stage), needs:card => taskNeeds.has(card.id) || Boolean(namedHere(s, card.id)), current:openCard});
   const unfolded = Boolean(s.railTasksOpen?.[w?.id]);
   const foldRow = more.length ? sideRow({act:"rail-tasks-more", cls:"is-muted rail-tasks-more", lead:icon(unfolded ? "up" : "down", 13),
     label:unfolded ? (chatTh() ? "แสดงน้อยลง" : "Show less") : (chatTh() ? `แสดงอีก ${more.length} ใบ` : `Show ${more.length} more`), attrs:`aria-expanded="${unfolded}"`}) : "";

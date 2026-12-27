@@ -85,6 +85,7 @@ pub(super) fn delete(db: &Connection, p: &Value) -> Result<Value> {
         format!("DELETE FROM board_deliveries WHERE message_id IN {OWN}"),
         format!("DELETE FROM team_seen WHERE task_id=?1 OR message_id IN {OWN}"),
         format!("UPDATE messages SET reply_to=NULL WHERE reply_to IN {OWN}"),
+        "DELETE FROM card_proposal_items WHERE proposal_id IN (SELECT id FROM agent_prompts WHERE task_id=?1)".to_owned(),
         "DELETE FROM agent_prompts WHERE task_id=?1".to_owned(),
         "DELETE FROM messages WHERE task_id=?1".to_owned(),
         "DELETE FROM requests WHERE task_id=?1".to_owned(),
@@ -93,10 +94,12 @@ pub(super) fn delete(db: &Connection, p: &Value) -> Result<Value> {
         "DELETE FROM task_participants WHERE task_id=?1".to_owned(),
         "DELETE FROM ideas WHERE assigned_task_id=?1".to_owned(),
         "DELETE FROM read_marks WHERE task_id=?1".to_owned(),
+        "DELETE FROM named_posts WHERE task_id=?1".to_owned(),
         "UPDATE sessions SET task_id=NULL WHERE task_id=?1".to_owned(),
         "DELETE FROM tasks WHERE id=?1".to_owned(),
     ] {
         db.execute(&sql, [id])?;
     }
+    super::named_posts::rewind(db)?;
     Ok(json!({"id": id, "deleted": true}))
 }

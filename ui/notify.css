@@ -19,6 +19,15 @@
 /* Space sidebar: an @mention count uses the accent instead of the warn badge. */
 #app-shell .rail .sb-row.has-mention .sb-badge { background: var(--accent); color: var(--on-accent); }
 
+/* Where you were named on a Local card (named-marks.js): its sidebar row, its project, the board. */
+#app-shell .rail .sb-badge.is-named { background: var(--accent); color: var(--on-accent); }
+#page .bd .named-chip {
+  display: inline-grid; flex: none; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border: 0; border-radius: 9px;
+  background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; cursor: pointer;
+}
+#page .bd .named-chip:hover { background: var(--accent-hover); }
+#page .bd .named-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
 /* Server rail: a dot for unread posts, a number for mentions (top-right of the Space pill). */
 .server-pill .server-unread,
 .server-pill .server-mention {
