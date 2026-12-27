@@ -21,6 +21,7 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
         "desktop.spaceSyncResources" => sync_space_resources(team, p),
         "desktop.spaceFileSave" => save_space_file(team, p),
         "desktop.spaceFileDelete" => delete_space_file(team, p),
+        "desktop.spaceFileHistory" => space_file_history(team, p),
         "desktop.spaceSyncConflict" => sync_conflict(team, p),
         "desktop.spaceSyncResolve" => sync_resolve(team, p),
         "desktop.spaceIssueCreate" => issue_create(team, p),
@@ -256,15 +257,16 @@ fn save_space_file(team: &Team, p: &Value) -> Result<Value, String> {
         .or_else(|| device["deviceName"].as_str())
         .unwrap_or("Teammate");
 
-    let saved = team.space_api(
-        "PUT",
-        &format!("/v1/spaces/{space_id}/files"),
-        Some(&json!({
-            "relPath": rel_path,
-            "content": content,
-            "updatedBy": updated_by,
-        })),
-    )?;
+    let mut body = json!({
+        "relPath": rel_path,
+        "content": content,
+        "updatedBy": updated_by,
+    });
+    // The version this text was written on top of: the relay refuses the save when it has moved on.
+    if let Some(base) = p["baseVersion"].as_u64() {
+        body["baseVersion"] = json!(base);
+    }
+    let saved = team.space_api("PUT", &format!("/v1/spaces/{space_id}/files"), Some(&body))?;
 
     // Also mirror the saved file into the local ./xxx-ws/ folder if this Space is onboarded.
     if let Ok(local) = team
@@ -276,6 +278,33 @@ fn save_space_file(team: &Team, p: &Value) -> Result<Value, String> {
         }
     }
     Ok(saved)
+}
+
+/// `desktop.spaceFileHistory {spaceId, relPath, version?}`: the earlier copies the relay keeps of a
+/// file (newest first), or the text of one. Going back is an ordinary save of that text.
+fn space_file_history(team: &Team, p: &Value) -> Result<Value, String> {
+    let space_id = req_id(p, "spaceId")?;
+    let rel_path = p["relPath"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| is_syncable_rel_path(s))
+        .ok_or("Files must be inside docs/, rules/ or share-resources/.")?;
+    let mut path = format!("/v1/spaces/{space_id}/files/history?path={}", encoded(rel_path));
+    if let Some(version) = p["version"].as_u64() {
+        path.push_str(&format!("&version={version}"));
+    }
+    team.space_api("GET", &path, None)
+}
+
+/// A path as one query value: every byte that is not plainly safe is percent-encoded (dots too: a relay
+/// path never holds "..").
+fn encoded(text: &str) -> String {
+    text.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'~' | b'/' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
 }
 
 pub(crate) const UPDATE_RELAY_FILE_DELETE: &str =
@@ -953,7 +982,7 @@ fn sync_resolve(team: &Team, p: &Value) -> Result<Value, String> {
             // Same path as the editor's Save: uploads, then records the file as synced here.
             let saved = save_space_file(
                 team,
-                &json!({"spaceId": space_id, "relPath": rel_path, "content": content}),
+                &json!({"spaceId": space_id, "relPath": rel_path, "content": content, "baseVersion": p["baseVersion"]}),
             )?;
             Ok(json!({"relPath": rel_path, "keep": "mine", "file": saved["file"].clone()}))
         }

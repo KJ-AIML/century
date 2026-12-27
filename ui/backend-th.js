@@ -4,6 +4,7 @@
 import { chatTh } from "./chat-th.js";
 
 const TEXT = {
+  "That version is no longer kept.": "ไม่ได้เก็บเวอร์ชันนั้นไว้แล้ว",
   "The project memory already says that.": "ความจำของโปรเจกต์มีเรื่องนี้อยู่แล้ว",
   "Write what to remember.": "เขียนเรื่องที่ต้องจำก่อน",
   "A note can't contain an HTML comment.": "ใส่คอมเมนต์ HTML ในข้อความไม่ได้",

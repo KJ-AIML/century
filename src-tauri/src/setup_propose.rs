@@ -808,7 +808,8 @@ fn apply_now(team: &Team, p: &Value) -> Result<Value, String> {
         let input = prompt_to_input(&prompt["spec"]["proposal"]);
         let checked = check_proposal(&input, &detail)?;
         let steps = checked["steps"].as_array().cloned().unwrap_or_default();
-        let report = apply_in_order(&steps, |step| run_step(team, &space_id, step, device_name));
+        let by = saved_by(device_name, &prompt["agent"]);
+        let report = apply_in_order(&steps, |step| run_step(team, &space_id, step, &by));
         let status = if report["ok"] == true { "applied" } else { "failed" };
         let answered = store.apply(
             "prompt.answer",
@@ -840,7 +841,8 @@ fn apply_now(team: &Team, p: &Value) -> Result<Value, String> {
         let input = prompt_to_input(&tagged["proposal"]);
         let checked = check_proposal(&input, &detail)?;
         let steps = checked["steps"].as_array().cloned().unwrap_or_default();
-        let report = apply_in_order(&steps, |step| run_step(team, &space_id, step, device_name));
+        let by = saved_by(device_name, &tagged["agent"]);
+        let report = apply_in_order(&steps, |step| run_step(team, &space_id, step, &by));
         let status = if report["ok"] == true { "applied" } else { "failed" };
         let sent = store.apply(
             "prompt.relay",
@@ -924,6 +926,14 @@ fn live_space_from_task(team: &Team, task_id: &str) -> Result<String, String> {
     Err("This conversation is not a Space channel. Pass the Space on the proposal.".into())
 }
 
+/// Who a file's history names: the device that applied the proposal, and the agent that wrote it.
+fn saved_by(device: &str, agent: &Value) -> String {
+    match agent.as_str().map(str::trim).filter(|a| !a.is_empty()) {
+        Some(agent) => format!("{} ({device})", agent.chars().take(40).collect::<String>()),
+        None => device.to_owned(),
+    }
+}
+
 fn run_step(team: &Team, space_id: &str, step: &Value, device_name: &str) -> Result<(), String> {
     let op = step["op"].as_str().unwrap_or("");
     let mut payload = step["payload"].clone();
@@ -961,6 +971,12 @@ fn run_step(team: &Team, space_id: &str, step: &Value, device_name: &str) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_an_agent_proposed_is_saved_under_its_name() {
+        assert_eq!(saved_by("KJ-MBP", &json!("Jackal")), "Jackal (KJ-MBP)");
+        assert_eq!(saved_by("KJ-MBP", &Value::Null), "KJ-MBP");
+    }
 
     fn detail() -> Value {
         json!({

@@ -52,6 +52,7 @@ export const STARTS = [
   { name: "space-board-page", opts: space("c-board"), steps: [wait("#page .bd")], regions: ["#page"] },
   { name: "space-issues", opts: space("c-issues"), steps: [wait("#page .sx-irow")], regions: ["#page"] },
   { name: "space-resources", opts: space("c-res"), steps: [wait("#page .sx-file")], regions: ["#page"] },
+  { name: "file-history", opts: { ...space("c-res"), resMode: "history" }, steps: [click('#page [data-act="select-space-file"][data-id="rules/AGENTS.md"]'), wait('#page .sx-file.is-active[data-id="rules/AGENTS.md"]'), click('#page [data-act="fh-open"]'), wait("#page .fh-diff .sx-diff")], regions: ["#page"] },
   { name: "space-tools", opts: space("c-board"), steps: [click('#space-rail [data-act="space-tools"]'), wait("#page .sa-key[data-key]")], regions: ["#space-rail", "#page"] },
   { name: "space-tools-then-place", opts: space("c-res"), steps: [click('#space-rail [data-act="space-tools"]'), wait("#page .sx-tools"), click('.server-pill[data-id="sp1"]'), wait("#space-rail .sb-row")], regions: ["#space-rail"] },
   { name: "space-settings", opts: space("c-board"), steps: [click('#space-rail .sb-head-actions [data-act="space-settings"]'), wait("#page .sx-settings")], regions: ["#page"] },
@@ -183,6 +184,10 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "space-needs", expect: () => ({ screen: "inbox", crumb: "Needs you", heading: "Needs you", exists: 'body.in-space #page .ny[data-space="sp1"]', current: '#space-rail [data-act="space-needs"].current' }) },
   { when: (d) => d.act === "space-agent", expect: () => modal('[data-dialog="space-admin-agent"]') },
   // ---- Agent profiles (agent-profile.js)
+  { when: (d) => d.act === "fh-open", expect: () => ({ stays: true, exists: "#page .fh-list" }) },
+  { when: (d) => d.act === "fh-close", expect: () => ({ stays: true, exists: "#page .sx-editor" }) },
+  { when: (d) => d.act === "fh-pick", expect: () => ({ stays: true, exists: "#page .fh-diff .sx-diff" }) },
+  { when: (d) => d.act === "fh-restore", expect: () => ({ exists: "#confirm[open]", stays: true }) },
   { when: (d) => ["memory-add", "memory-edit", "memory-post"].includes(d.act), expect: () => modal('[data-dialog="memory"]') },
   { when: (d) => d.act === "memory-remove", expect: () => ({ exists: "#confirm[open]", stays: true }) },
   { when: (d) => ["memory-yes", "memory-no", "memory-keep", "memory-open", "memory-reload"].includes(d.act), expect: () => ({ staysPlace: true }) },

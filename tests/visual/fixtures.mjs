@@ -341,6 +341,26 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
     const DETAIL = ${JSON.stringify(((d) => (longPaths ? { ...d, space: { ...d.space, name: 'Northwind Traders Cross-Platform Engineering', wsFolderName: 'northwind-traders-cross-platform-engineering-ws' } } : d))(resMode ? { ...detail, files: r6Files } : detail))};
     // R6: resMode '' (plain), 'r6' (files + sync with conflicts), 'save-fail' (spaceFileSave refuses),
     // 'resolve-fail' (spaceSyncResolve refuses), 'conflict-fail' (spaceSyncConflict refuses).
+    // resMode 'history': rules/AGENTS.md with four earlier copies; saves work like the relay's.
+    const PAST = [];
+    if (${JSON.stringify(resMode === 'history')}) {
+      const NOWTEXT = ['# Agents', '', '- Work on a branch and open a PR.', '- Run the tests before you say it is done.', '- Post in #general when you start and when you finish.', '- Ask before you delete anything.', '', '## Style', '', '- Plain words, short sentences.', ''];
+      const F = DETAIL.files.find((f) => f.relPath === 'rules/AGENTS.md');
+      Object.assign(F, { content: NOWTEXT.join('\\n'), version: 12, updatedBy: 'KJ-WIN', updatedAt: ${NOW} - 8 * 60000 });
+      DETAIL.fileHistory = 1;
+      const past = (version, updatedBy, ago, lines, beforeShrink = false) => PAST.push({ relPath: 'rules/AGENTS.md', version, updatedBy, updatedAt: ${NOW} - ago * 3600000, beforeShrink, content: lines.join('\\n'), bytes: lines.join('\\n').length });
+      past(11, 'KJ', 3, NOWTEXT.filter((l) => !/delete/.test(l)).map((l) => l.replace('Work on a branch and open a PR', 'Work on main')));
+      past(10, 'Jackal (KJ-MBP)', 26, [...NOWTEXT.slice(0, 5), '- Tag a teammate for review.', '', '## Folders', '', '- repos/ holds the code.', '- docs/ holds the plans.', ''], true);
+      past(9, 'KJ', 50, NOWTEXT.slice(0, 5));
+      past(1, 'Starter Kit', 24 * 12, ['# Agents', '']);
+    }
+    const histSave = window.__spaceSave = (p) => {
+      const f = DETAIL.files.find((x) => x.relPath === p.relPath);
+      if (p.baseVersion !== undefined && p.baseVersion !== f.version) return Promise.reject('This file was changed in the Space since you opened it.');
+      PAST.unshift({ ...f, beforeShrink: false, bytes: f.content.length });
+      Object.assign(f, { content: p.content, version: f.version + 1, updatedBy: p.updatedBy, updatedAt: Date.now() });
+      return { file: { relPath: f.relPath, version: f.version } };
+    };
     const RES_MODE = ${JSON.stringify(resMode)}, CONFLICTS = ${JSON.stringify(r6Conflicts)}, SYNC = ${JSON.stringify(r6Sync)};
     const THREAD = ${JSON.stringify(thread)};
     window.__boardMarkMs = 600000; // hold the board's moved / failed ring for the shot
@@ -805,7 +825,8 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
       'desktop.spaceSyncResources': () => (RES_MODE ? SYNC : { localWsPath: '${ws.path}', syncedCount: 2, files: [], unchanged: [], conflicts: [], skipped: [] }),
       'desktop.spaceSyncConflict': (p) => (RES_MODE === 'conflict-fail' ? Promise.reject('Relay unreachable (timed out after 10 s).') : CONFLICTS[p.relPath] ? { relPath: p.relPath, ...CONFLICTS[p.relPath] } : Promise.reject('This file is not on this device or in the Space.')),
       'desktop.spaceSyncResolve': (p) => (RES_MODE === 'resolve-fail' ? Promise.reject('Files must be inside docs/, rules/ or share-resources/.') : { relPath: p.relPath, keep: p.keep, file: { relPath: p.relPath, version: 7 } }),
-      'desktop.spaceFileSave': (p) => { if (RES_MODE === 'save-fail') return Promise.reject('Files must be inside docs/, rules/ or share-resources/.'); if (SETUP_MODE) { const f = DETAIL.files.find((x) => x.relPath === p.relPath); if (f) f.content = p.content; else DETAIL.files.push({ relPath: p.relPath, content: p.content, version: 1 }); DETAIL.files.sort((a, b) => a.relPath.localeCompare(b.relPath)); } return { file: { relPath: p.relPath, version: 1 } }; },
+      'desktop.spaceFileHistory': (p) => { const rows = PAST.filter((v) => v.relPath === p.relPath); if (p.version === undefined) return { relPath: p.relPath, versions: rows.map(({ content, ...v }) => v) }; const one = rows.find((v) => v.version === p.version); return one ? { ...one } : Promise.reject('That version is no longer kept.'); },
+      'desktop.spaceFileSave': (p) => { if (RES_MODE === 'history') return histSave(p); if (RES_MODE === 'save-fail') return Promise.reject('Files must be inside docs/, rules/ or share-resources/.'); if (SETUP_MODE) { const f = DETAIL.files.find((x) => x.relPath === p.relPath); if (f) f.content = p.content; else DETAIL.files.push({ relPath: p.relPath, content: p.content, version: 1 }); DETAIL.files.sort((a, b) => a.relPath.localeCompare(b.relPath)); } return { file: { relPath: p.relPath, version: 1 } }; },
       'desktop.spaceIssueCreate': (p) => { const issue = { id: 'i-new', number: 13, title: p.title, body: p.body, status: 'open', priority: p.priority, assignee: p.assignee, device: 'KJ-MBP', author: p.author, createdAt: Date.now(), updatedAt: Date.now() }; DETAIL.issues.unshift(issue); return { issue }; },
       'desktop.spaceIssueUpdate': (p) => { const i = DETAIL.issues.find((x) => x.id === p.issueId); if (i) Object.assign(i, p.status ? { status: p.status } : {}, p.priority ? { priority: p.priority } : {}); return { ok: true }; },
       'desktop.spaceChannelMembers': () => {

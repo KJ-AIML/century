@@ -147,6 +147,12 @@ const MAX_FILE_BYTES = 512 * 1024;
  *  8 MiB: keep the stored total (and the file count) well under that. */
 const MAX_SPACE_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_SPACE_FILES = 400;
+/** Earlier copies of the shared files, kept apart from the limit above. */
+const MAX_PAST_VERSIONS = 20;
+const MAX_PAST_BYTES = 10 * 1024 * 1024;
+/** A copy is also kept past the newest 20 when the next save cut the file to less than half. */
+const SHRINK_MIN_BYTES = 1024;
+const MAX_BEFORE_SHRINK = 5;
 const CONTROL_RE = /[\u0000-\u001f\u007f]/;
 
 function clipped(value: string, maxLen: number): string {
@@ -327,6 +333,17 @@ export class SpaceHub extends DurableObject<Env> {
           updated_by TEXT NOT NULL,
           updated_at INTEGER NOT NULL,
           PRIMARY KEY(space_id, rel_path)
+        );
+        CREATE TABLE IF NOT EXISTS space_file_versions (
+          space_id TEXT NOT NULL,
+          rel_path TEXT NOT NULL,
+          version INTEGER NOT NULL,
+          content TEXT NOT NULL,
+          bytes INTEGER NOT NULL,
+          before_shrink INTEGER NOT NULL DEFAULT 0,
+          updated_by TEXT NOT NULL,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY(space_id, rel_path, version)
         );
         CREATE TABLE IF NOT EXISTS space_issues (
           id TEXT PRIMARY KEY,
@@ -956,6 +973,8 @@ export class SpaceHub extends DurableObject<Env> {
         // Feature flag (turn-taking): channels carry `turns` {mode, pipeline, hops} and
         // PATCH /channels/:id accepts it.
         channelTurns: 1,
+        // Feature flag: GET files/history exists, and PUT files checks `baseVersion`.
+        fileHistory: 1,
       }),
     };
   }
@@ -1190,6 +1209,7 @@ export class SpaceHub extends DurableObject<Env> {
         ? clipped(payload.updatedBy.trim(), 80)
         : "Teammate";
     const now = Date.now();
+    this.keepPastVersion(spaceId, relPath, content);
     this.ctx.storage.sql.exec(
       `INSERT INTO space_files(space_id, rel_path, content, version, updated_by, updated_at)
        VALUES(?, ?, ?, 1, ?, ?)
@@ -1224,7 +1244,76 @@ export class SpaceHub extends DurableObject<Env> {
     };
   }
 
-  /** DELETE /v1/spaces/:id/files — { relPath }. Devices keep their copy; new devices never get it. */
+  /** Puts the copy a save is about to replace in the file's history, then drops the oldest ones. */
+  private keepPastVersion(spaceId: string, relPath: string, next: string): void {
+    const sql = this.ctx.storage.sql;
+    const old = sql
+      .exec("SELECT content, version, updated_by, updated_at FROM space_files WHERE space_id = ? AND rel_path = ?", spaceId, relPath)
+      .toArray()[0];
+    if (!old || String(old.content) === next) return;
+    const size = (text: string) => new TextEncoder().encode(text).byteLength;
+    const bytes = size(String(old.content));
+    sql.exec(
+      `INSERT OR REPLACE INTO space_file_versions(space_id, rel_path, version, content, bytes, before_shrink, updated_by, updated_at)
+       VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
+      spaceId, relPath, Number(old.version), String(old.content), bytes,
+      bytes >= SHRINK_MIN_BYTES && size(next) * 2 < bytes ? 1 : 0, String(old.updated_by), Number(old.updated_at),
+    );
+    const drop = (path: string, version: number) =>
+      sql.exec("DELETE FROM space_file_versions WHERE space_id = ? AND rel_path = ? AND version = ?", spaceId, path, version);
+    let shrinks = 0;
+    sql
+      .exec("SELECT version, before_shrink FROM space_file_versions WHERE space_id = ? AND rel_path = ? ORDER BY version DESC", spaceId, relPath)
+      .toArray()
+      .forEach((row, i) => {
+        const kept = Number(row.before_shrink) === 1 && ++shrinks <= MAX_BEFORE_SHRINK;
+        if (i >= MAX_PAST_VERSIONS && !kept) drop(relPath, Number(row.version));
+      });
+    // The whole Space's history has its own limit; the oldest copies go first, ordinary ones before the others.
+    const all = sql
+      .exec("SELECT rel_path, version, bytes FROM space_file_versions WHERE space_id = ? ORDER BY before_shrink ASC, updated_at ASC", spaceId)
+      .toArray();
+    let total = all.reduce((sum, row) => sum + Number(row.bytes), 0);
+    for (const row of all) {
+      if (total <= MAX_PAST_BYTES) break;
+      drop(String(row.rel_path), Number(row.version));
+      total -= Number(row.bytes);
+    }
+  }
+
+  /** GET /v1/spaces/:id/files/history?path=…[&version=N]: the earlier copies of a file, or the text of one. */
+  async fileHistory(spaceId: string, relPath: string, version: number | null): Promise<SpaceRpcResult> {
+    if (!isSafeRelPath(relPath)) {
+      return { status: 400, bodyJson: JSON.stringify({ error: "Files must be inside docs/, rules/ or share-resources/, without dot-segments." }) };
+    }
+    const row = (r: Record<string, unknown>) => ({
+      version: Number(r.version),
+      bytes: Number(r.bytes),
+      beforeShrink: Number(r.before_shrink) === 1,
+      updatedBy: String(r.updated_by),
+      updatedAt: Number(r.updated_at),
+    });
+    if (version !== null) {
+      const one = this.ctx.storage.sql
+        .exec("SELECT * FROM space_file_versions WHERE space_id = ? AND rel_path = ? AND version = ?", spaceId, relPath, version)
+        .toArray()[0];
+      if (!one) return { status: 404, bodyJson: JSON.stringify({ error: "That version is no longer kept." }) };
+      return { status: 200, bodyJson: JSON.stringify({ ...row(one), content: String(one.content) }) };
+    }
+    const versions = this.ctx.storage.sql
+      .exec(
+        `SELECT version, bytes, before_shrink, updated_by, updated_at FROM space_file_versions
+         WHERE space_id = ? AND rel_path = ? ORDER BY version DESC`,
+        spaceId,
+        relPath,
+      )
+      .toArray()
+      .map(row);
+    return { status: 200, bodyJson: JSON.stringify({ relPath, versions }) };
+  }
+
+  /** DELETE /v1/spaces/:id/files — { relPath }. Its earlier copies go too, so a secret saved by
+   *  mistake does not stay behind. Devices keep their copy; new devices never get it. */
   async deleteFile(spaceId: string, payloadJson: string): Promise<SpaceRpcResult> {
     let payload: Record<string, unknown>;
     try {
@@ -1241,6 +1330,7 @@ export class SpaceHub extends DurableObject<Env> {
       .toArray()[0];
     if (!row) return { status: 404, bodyJson: JSON.stringify({ error: "File not found in this Space." }) };
     this.ctx.storage.sql.exec("DELETE FROM space_files WHERE space_id = ? AND rel_path = ?", spaceId, relPath);
+    this.ctx.storage.sql.exec("DELETE FROM space_file_versions WHERE space_id = ? AND rel_path = ?", spaceId, relPath);
     return { status: 200, bodyJson: JSON.stringify({ ok: true, relPath }) };
   }
 

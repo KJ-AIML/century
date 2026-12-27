@@ -49,6 +49,7 @@ import { installAgentLibrary } from "./agent-library.js";
 import { installContextCare } from "./context-care.js";
 import { installFailures } from "./failures.js";
 import { installSwap } from "./swap.js";
+import { installFileHistory } from "./file-history.js";
 import { installMemory, memoryPage } from "./memory.js";
 import { autostartNotice } from "./agent-autostart.js";
 import { installProjectAdmin } from "./project-admin.js";
@@ -1736,6 +1737,7 @@ async function spaceWorkAction(action, id, button) {
     case "space-file-discard": {
       drafts.delete(`space-file:${spaceId}:${id}`);
       if (state.resStale) delete state.resStale[`${spaceId}:${id}`];
+      if (state.resBase) delete state.resBase[`space-file:${spaceId}:${id}`];
       state.resPreviewText = null;
       const area = document.querySelector('#page form.sx-editor textarea[name="content"]');
       if (area) area.value = (state.spaceDetail?.files || []).find((f) => f.relPath === id)?.content || "";
@@ -1749,6 +1751,7 @@ async function spaceWorkAction(action, id, button) {
       const keep = button.dataset.keep === "theirs" ? "theirs" : "mine";
       const c = state.resConflicts[id] || {};
       openDialog({ type: "space-resolve", spaceId, relPath: id, keep, ack: false,
+        baseVersion: state.resConflicts[id] && !c.error ? Number(c.remote?.version) || 0 : undefined,
         version: c.remote?.version, updatedBy: c.remote?.updatedBy,
         nextVersion: c.remote ? (Number(c.remote.version) || 0) + 1 : 0 });
       return true;
@@ -1761,7 +1764,11 @@ async function spaceWorkAction(action, id, button) {
       const keep = d.keep;
       button.disabled = true;
       try {
-        await invoke("desktop.spaceSyncResolve", { spaceId: d.spaceId, relPath: id, keep });
+        await invoke("desktop.spaceSyncResolve", { spaceId: d.spaceId, relPath: id, keep, baseVersion: d.baseVersion });
+      } catch (err) {
+        // The Space's copy changed after the diff was shown: load it again before choosing.
+        if (rawError(err).includes("changed in the Space since you opened it")) { closeModal(); await openConflictDiff(d.spaceId, id); }
+        throw err;
       } finally {
         if (button.isConnected) button.disabled = false;
       }
@@ -2847,7 +2854,7 @@ async function act(button) {
       for (const rel of Array.isArray(res?.files) ? res.files : []) {
         const key = `space-file:${id}:${rel}`;
         if (drafts.has(key) && drafts.get(key) !== before.get(rel)) state.resStale = { ...state.resStale, [`${id}:${rel}`]: true };
-        else drafts.delete(key);
+        else { drafts.delete(key); if (state.resBase) delete state.resBase[key]; }
       }
       if (state.activeSpaceId === id) await loadSpaceDetail(id, { keepChannel: true }).catch(() => {});
       const summary = syncSummary(res);
@@ -3165,6 +3172,10 @@ document.addEventListener("input", (e) => {
     return;
   }
   if (el.dataset.draft) drafts.set(el.dataset.draft, el.value);
+  // The version this unsaved text started from (space-work.js warns when the Space moves past it).
+  if (el.name === "content" && el.form?.dataset.form === "space-file-save" && !state.resBase?.[el.dataset.draft]) {
+    state.resBase = { ...state.resBase, [el.dataset.draft]: Number(el.form.elements.baseVersion?.value) || 1 };
+  }
   if (state.dialog?.type === "space-create" && el.form?.dataset.form === "space-create" && ["name", "wsFolderName", "description"].includes(el.name))
     state.dialog[el.name] = el.value;
   // The folder field shows the name the relay will derive from the Space name (same slug rule).
@@ -3455,14 +3466,20 @@ document.addEventListener("submit", (e) => {
             relPath: data.relPath,
             content: fields.get("content") || "",
             updatedBy: state.settings?.userName || "You",
+            baseVersion: Number(data.baseVersion) || 1,
           });
         } catch (err) {
-          state.resSaveError = detailError(err);
+          if (rawError(err).includes("changed in the Space since you opened it")) {
+            // Somebody saved first: show their version number and let the owner choose.
+            state.resStale = { ...state.resStale, [`${spaceId}:${data.relPath}`]: true };
+            await loadSpaceDetail(spaceId, { keepChannel: true }).catch(() => {});
+          } else state.resSaveError = detailError(err);
           paint();
           throw err;
         }
         drafts.delete(`space-file:${spaceId}:${data.relPath}`);
         if (state.resStale) delete state.resStale[`${spaceId}:${data.relPath}`];
+        if (state.resBase) delete state.resBase[`space-file:${spaceId}:${data.relPath}`];
         state.resPreviewText = null;
         // Saving from this device marks the file as synced (H1), so it is no longer a conflict.
         markResolved(spaceId, data.relPath);
@@ -3894,6 +3911,7 @@ installFailures({ state, paint: () => paint(), announce, openShell: async (sessi
   typeInTerminal(taskId, command);
 } });
 installSwap({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh(), paint: () => paint(), paintDialog: () => paintDialog(), openDialog: (d) => openDialog(d), closeModal: () => closeModal() });
+installFileHistory({ state, invoke, detailError, announce: (text, error) => announce(text, error), paint: () => paint(), confirm: confirmDialog, reload: (id) => loadSpaceDetail(id, { keepChannel: true }) });
 installMemory({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh(), paint: () => paint(), confirm: confirmDialog, app: { openDialog: (d) => openDialog(d), closeModal: () => closeModal() },
   thread: () => state.thread, openPage: (id) => {
     if (state.activeSpaceId && state.spaceDetail?.local?.workspaceId === id) document.querySelector('[data-act="space-memory"]')?.click();

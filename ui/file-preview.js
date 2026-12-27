@@ -71,7 +71,7 @@ export function imageCheck(d) {
   if (w <= 0 || h <= 0 || w * h > IMAGE_PIXELS) return L("Image previews support up to 24 megapixels.");
   return "";
 }
-const bytes = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MiB" : n >= 1024 ? Math.round(n / 1024) + " KiB" : (n || 0) + " B");
+export const bytes = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MiB" : n >= 1024 ? Math.round(n / 1024) + " KiB" : (n || 0) + " B");
 const baseName = (path) => String(path || "").split("/").pop() || String(path || "");
 
 // ---------------------------------------------------------------- state

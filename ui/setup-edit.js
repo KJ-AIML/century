@@ -982,7 +982,8 @@ export function installSetupEdit(app) {
       if (bad) err(bad);
       if (cur && text === cur.content) { app.announce(T(`${id} has no changes.`, `${id} ไม่มีอะไรเปลี่ยน`)); return null; }
       return ask(d, { text: T(`Save ${id} for everyone?`, `บันทึก ${id} ให้ทุกคนไหม?`) }, async () => {
-        await app.invoke("desktop.spaceFileSave", { spaceId: d.spaceId, relPath: id, content: text, updatedBy: state.settings?.userName || "You" });
+        await app.invoke("desktop.spaceFileSave", { spaceId: d.spaceId, relPath: id, content: text, updatedBy: state.settings?.userName || "You", ...(cur ? { baseVersion: Number(cur.version) || 1 } : {}) })
+          .catch(async (e) => { await reload(d).catch(() => {}); throw e; });
         if (d.fileDrafts) delete d.fileDrafts[id];
         await reload(d);
         paint();
@@ -1007,7 +1008,7 @@ export function installSetupEdit(app) {
     },
     "se-file-delete": (d, id) => ask(d, {
       always: true, yes: T("Delete file", "ลบไฟล์"),
-      text: T(`Delete ${id} from the Space? Devices set up later won't get it; copies already on a device stay.`, `ลบ ${id} จาก Space ไหม? เครื่องที่ตั้งค่าทีหลังจะไม่ได้ไฟล์นี้ ส่วนสำเนาที่อยู่ในเครื่องแล้วยังอยู่`),
+      text: T(`Delete ${id} from the Space? Devices set up later won't get it; its earlier versions are deleted too, and copies already on a device stay.`, `ลบ ${id} กับเวอร์ชันก่อนหน้าทั้งหมดจาก Space ไหม? เครื่องที่ตั้งค่าทีหลังจะไม่ได้ไฟล์นี้ ส่วนสำเนาที่อยู่ในเครื่องแล้วยังอยู่`),
     }, async () => {
       if (!canEditSetup(d.detail)) err(T("This Cloud Relay can't delete Space files yet. Update the relay, then try again.", "Cloud Relay นี้ยังลบไฟล์ใน Space ไม่ได้ อัปเดตรีเลย์แล้วลองอีกครั้ง"));
       await app.invoke("desktop.spaceFileDelete", { spaceId: d.spaceId, relPath: id });

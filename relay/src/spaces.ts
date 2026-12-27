@@ -127,6 +127,7 @@ export const SPACE_TABLES = [
   "channel_message_meta",
   "channels",
   "space_files",
+  "space_file_versions",
   "space_issues",
   "space_board_cards",
   "space_devices",

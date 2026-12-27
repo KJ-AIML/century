@@ -860,6 +860,10 @@ function spaceWorkViews() {
     iss("space-issues-fixed", [{ click: '#page [data-act="space-issue-filter"][data-id="fixed"]' }, { click: '#page .sx-irow[data-id="i3"]' }, { wait: '#page .sx-irow.is-selected' }], { widths: [1360] }),
     iss("space-issue-new", [{ click: '#page [data-act="space-issue-new"]' }, { wait: '#modal[open] form[data-form="space-issue-create"]' }, { type: "Members drawer keeps polling while hidden" }], two),
     res("space-res-editor", [], { widths: [1360, 1040, 840] }),
+    ...["", "th"].flatMap((lang) => {
+      const x = { widths: [1360, 840], resMode: "history", ...(lang ? { lang } : {}) }, n = lang ? "-th" : "", open = [{ click: '#page [data-act="select-space-file"][data-id="rules/AGENTS.md"]' }, { wait: '#page .sx-file.is-active[data-id="rules/AGENTS.md"]' }, { click: '#page [data-act="fh-open"]' }, { wait: "#page .fh-diff .sx-diff" }];
+      return [res("file-history" + n, open, x), res("file-history-older" + n, [...open, { click: '#page .fh-row[data-id="10"]' }, { wait: '#page .fh-row[data-id="10"][aria-current="true"]' }], x)];
+    }),
     res("space-res-preview", [{ click: '#page [data-act="space-file-mode"][data-id="preview"]' }, { wait: "#page .sx-preview" }], { widths: [1360] }),
     res("space-res-synced", sync, { widths: [1360, 1040, 840] }),
     res("space-res-sync-notice", [...sync, { wait: '#notice:not([hidden]) .notice-act' }], { widths: [1360] }),

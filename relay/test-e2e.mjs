@@ -1225,6 +1225,23 @@ async function main() {
       await assert.rejects(put("three", 1), /changed in the Space since you opened it/);
       await assert.rejects(put("three", 0), /changed in the Space since you opened it/);
       assert.equal((await put("three", undefined)).file.version, 3, "an older app still saves");
+      // Every replaced copy can be read again; the same text twice is not a new one.
+      const past = (query = "", path = "docs/versions.md") => api("GET", `/v1/spaces/${spaceId}/files/history?path=${encodeURIComponent(path)}${query}`);
+      await put("three", 3);
+      assert.deepEqual((await past()).versions.map((v) => [v.version, v.updatedBy]), [[2, "Mac"], [1, "Mac"]]);
+      assert.equal((await past("&version=1")).content, "one");
+      await assert.rejects(past("&version=99"), /no longer kept/);
+      await assert.rejects(past("", "other/secret.md"), /must be inside docs/);
+      // Twenty are kept, and the copy before a big cut stays longer.
+      const long = "x".repeat(3000);
+      const at = (await put(long)).file.version;
+      for (let i = 0; i < 24; i++) await put(`short ${i}`);
+      const kept = (await past()).versions;
+      assert.equal(kept.length, 21);
+      assert.deepEqual([kept.at(-1).version, kept.at(-1).beforeShrink], [at, true]);
+      // Deleting the file deletes its history.
+      await api("DELETE", `/v1/spaces/${spaceId}/files`, { relPath: "docs/versions.md" });
+      assert.deepEqual((await past()).versions, []);
     }
     // Saving a file twice (an upsert) moves the revision both times.
     await api("PUT", `/v1/spaces/${spaceId}/files`, { relPath: "docs/sync.md", content: "one" });
