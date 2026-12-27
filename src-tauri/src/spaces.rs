@@ -1770,8 +1770,9 @@ mod tests {
         assert!(at("default", &mine).unwrap().ends_with("workspaces/My-Crew"));
         assert!(at("folder", Path::new("relative/ws")).is_err());
         assert!(at("custom", Path::new("relative")).is_err());
-        assert!(at("custom", Path::new("/")).unwrap().ends_with("My-Crew"), "a drive root can hold a workspace");
-        assert!(at("folder", Path::new("/")).is_err());
+        let drive = Path::new(if cfg!(windows) { "C:\\" } else { "/" });
+        assert_eq!(at("custom", drive).unwrap(), drive.join("My-Crew"), "a drive root can hold a workspace");
+        assert!(at("folder", drive).is_err());
     }
 
     #[test]
