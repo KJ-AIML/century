@@ -540,7 +540,7 @@ fn card_issue<'a>(detail: &'a Value, card: &Value) -> Option<&'a Value> {
 /// its inbox (refused before any write when it shares no channel with this device); without
 /// it only the assignee changes. A card that came from an issue gives the issue the same
 /// assignee.
-fn assign_card(cx: &Ctx, p: &Value) -> Result<Value, String> {
+pub(crate) fn assign_card(cx: &Ctx, p: &Value) -> Result<Value, String> {
     let space_id = id_arg(p, "spaceId")?;
     let card_id = id_arg(p, "cardId")?;
     let name = clip(p["assignee"].as_str().unwrap_or_default().trim(), 80);

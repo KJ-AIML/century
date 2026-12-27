@@ -567,6 +567,12 @@ impl Controller {
         Ok(result)
     }
 
+    /// A change made outside `dispatch` (lib.rs `route`): wake deliveries and repaint.
+    pub(crate) fn board_changed(&self) {
+        let _ = self.board.wake.try_send(());
+        (self.changed)();
+    }
+
     fn session_guide(
         &self,
         session: &Value,

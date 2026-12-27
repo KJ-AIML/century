@@ -64,21 +64,21 @@ pub(super) fn read_only(op: &str) -> bool {
     matches!(op, "prompt.pending" | "prompt.deliveries" | "prompt.recent")
 }
 
-const PROMPTS: &str = "SELECT p.id,p.session_id AS sessionId,p.run_id AS runId,p.task_id AS taskId,
+pub(super) const PROMPTS: &str = "SELECT p.id,p.session_id AS sessionId,p.run_id AS runId,p.task_id AS taskId,
     p.message_id AS messageId,p.source,p.ref,p.spec,p.status,p.answer,p.answer_label AS answerLabel,
     p.answered_by AS answeredBy,p.answered_device AS answeredDevice,p.answered_at AS answeredAt,
     p.delivered,p.created_at AS createdAt,s.name AS agent,s.provider,s.workspace_id AS workspaceId
     FROM agent_prompts p JOIN sessions s ON s.id=p.session_id";
 
 /// A row with its JSON columns parsed.
-fn row(db: &Connection, id: &str) -> Result<Value> {
+pub(super) fn row(db: &Connection, id: &str) -> Result<Value> {
     let mut rows = query(db, PROMPTS, "WHERE p.id=?1", [id])?;
     let mut r = rows.pop().ok_or("This request no longer exists.")?;
     expand(&mut r);
     Ok(r)
 }
 
-fn expand(r: &mut Value) {
+pub(super) fn expand(r: &mut Value) {
     for key in ["spec", "answer"] {
         if let Some(text) = r[key].as_str() {
             r[key] = serde_json::from_str(text).unwrap_or(Value::Null);
@@ -86,13 +86,13 @@ fn expand(r: &mut Value) {
     }
 }
 
-fn this_device() -> String {
+pub(super) fn this_device() -> String {
     super::team_mirror::device_label()
 }
 
 /// The conversation an agent's request goes to: where the owner last talked with it (the
 /// newest post to or from it), else its focus card, else any card it is on.
-fn current_task(db: &Connection, session: &str) -> Result<Option<String>> {
+pub(super) fn current_task(db: &Connection, session: &str) -> Result<Option<String>> {
     let latest: Option<String> = db
         .query_row(
             "SELECT m.task_id FROM messages m JOIN tasks t ON t.id=m.task_id
@@ -125,7 +125,7 @@ pub(super) fn is_marker(body: &str) -> bool {
     prompts::marker(body).is_some()
 }
 
-fn post(db: &Connection, task: &str, session: Option<&str>, author: &str, body: &str) -> Result<Value> {
+pub(super) fn post(db: &Connection, task: &str, session: Option<&str>, author: &str, body: &str) -> Result<Value> {
     let mut payload = json!({"taskId": task, "kind": "note", "body": body, "author": author});
     if let Some(s) = session {
         payload["sessionId"] = json!(s);
@@ -297,6 +297,15 @@ fn open(db: &Connection, p: &Value) -> Result<Value> {
     row(db, &id)
 }
 
+/// The run an agent's own request belongs to; a plain shell does not know it.
+pub(super) fn current_run(session: &Value, given: Option<&str>) -> Result<String> {
+    let run = session["runId"].as_str().unwrap_or_default();
+    if given.is_some_and(|g| g != run) {
+        return Err("This request belongs to an earlier run.".into());
+    }
+    Ok(run.to_owned())
+}
+
 /// `century-board ask`: the card goes to the card / channel the agent names, else where the owner
 /// last talked to it, under the owner's message that asked (the newest one addressed to it).
 fn open_ask(db: &Connection, p: &Value, session: &Value, run: &str) -> Result<Value> {
@@ -385,6 +394,10 @@ fn open_setup(db: &Connection, p: &Value, session: &Value, run: &str) -> Result<
 /// Records the first answer and posts the outcome in the request's conversation.
 fn answer(db: &Connection, id: &str, p: &Value, by: &str, device: &str) -> Result<Value> {
     let r = row(db, id)?;
+    if r["source"] == "cards" {
+        // Only "do not use" goes this way; adding is `cards.add` (store/card_proposals.rs).
+        return super::card_proposals::dismiss(db, &r, p, by, device);
+    }
     if r["status"] != "pending" {
         return Err(match r["status"].as_str() {
             Some("answered") => format!("Already answered: {} · by {} on {}.",
@@ -448,10 +461,11 @@ fn close(db: &Connection, id: &str, status: &str) -> Result<()> {
     Ok(())
 }
 
-/// Closes every open request of a run (the agent stopped or restarted).
+/// Closes every open request of a run (the agent stopped or restarted). Suggested cards stay:
+/// nothing waits for them, and the owner may choose days later.
 pub(super) fn expire_run(db: &Connection, session: &str, run: &str) -> Result<()> {
     let ids: Vec<String> = db
-        .prepare("SELECT id FROM agent_prompts WHERE session_id=?1 AND run_id=?2 AND status='pending'")?
+        .prepare("SELECT id FROM agent_prompts WHERE session_id=?1 AND run_id=?2 AND status='pending' AND source<>'cards'")?
         .query_map(params![session, run], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     for id in ids {
@@ -476,7 +490,7 @@ pub(super) fn settle_codex(db: &Connection, session: &str, run: &str, key: &str)
 }
 
 /// The request card post a remote request id came in (this device's copy of the channel).
-fn request_post(db: &Connection, task: &str, message: &str) -> Result<(Value, Value)> {
+pub(super) fn request_post(db: &Connection, task: &str, message: &str) -> Result<(Value, Value)> {
     let post = by_id(db, super::MESSAGES, message)?;
     if post["taskId"] != task {
         return Err("This request is not in that conversation.".into());
@@ -508,7 +522,7 @@ fn relay(db: &Connection, p: &Value) -> Result<Value> {
     Ok(json!({"id": id, "status": "sent", "answerLabel": label, "messageId": saved["id"], "agentSessionId": post["sessionId"]}))
 }
 
-fn post_human(db: &Connection, task: &str, body: &str) -> Result<Value> {
+pub(super) fn post_human(db: &Connection, task: &str, body: &str) -> Result<Value> {
     save_message_with_id(db, &json!({"taskId": task, "kind": "note", "body": body, "author": "You"}), &new_id())
 }
 
@@ -524,6 +538,9 @@ pub(super) fn on_imported(db: &Connection, message: &Value) -> Result<()> {
     }
     let id = answer["id"].as_str().unwrap_or_default();
     let Ok(r) = row(db, id) else { return Ok(()) };
+    if r["source"] == "cards" && r["taskId"] == message["taskId"] && answer["choice"] == "add" {
+        return super::card_proposals::on_imported(db, &r, &answer, message);
+    }
     if r["status"] != "pending" || r["taskId"] != message["taskId"] {
         return Ok(());
     }
@@ -546,6 +563,7 @@ pub(super) fn settle_asks(db: &Connection, message: &Value) -> Result<()> {
     if is_marker(body)
         || body.contains(&format!("\n```{}\n", prompts::ASK_ANSWER_FENCE))
         || body.contains(&format!("\n```{}\n", crate::setup_propose::SETUP_ANSWER_FENCE))
+        || body.contains(&format!("\n```{}\n", crate::card_proposals::FENCE))
     {
         return Ok(());
     }
@@ -573,7 +591,8 @@ pub(super) fn settle_asks(db: &Connection, message: &Value) -> Result<()> {
                  AND h.quote_part=0
                  AND h.seq>c.seq AND h.seq<?3 AND h.body NOT LIKE '%century-answer: {%'
                  AND h.body NOT LIKE '%```century-answers%'
-                 AND h.body NOT LIKE '%```century-setup%'))",
+                 AND h.body NOT LIKE '%```century-setup%'
+                 AND h.body NOT LIKE '%```century-cards%'))",
         )?
         .query_map(params![agent, task, seq, by_agent as i64], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
@@ -590,9 +609,10 @@ pub(super) fn remote_open(db: &Connection) -> Result<Vec<Value>> {
         "SELECT m.id AS messageId,m.task_id AS taskId,m.session_id AS sessionId,m.body,m.created_at AS createdAt,
             t.workspace_id AS workspaceId FROM messages m JOIN tasks t ON t.id=m.task_id",
         "WHERE m.body LIKE '%century-request: {%' AND m.session_id IS NOT NULL AND t.archived_at IS NULL
-           AND m.created_at>?1 AND (m.session_id IN (SELECT id FROM team_proxies) OR m.session_id IN (SELECT id FROM team_host_proxies))
+           AND (m.created_at>?1 OR (m.created_at>?2 AND m.body LIKE '%\"cards\":[{%')) AND (m.session_id IN (SELECT id FROM team_proxies) OR m.session_id IN (SELECT id FROM team_host_proxies))
          ORDER BY m.seq DESC LIMIT 40",
-        [now() - 86_400_000],
+        // Suggested cards wait longer than a question does.
+        [now() - 86_400_000, now() - 14 * 86_400_000],
     )?;
     let mut out = Vec::new();
     for mut post in posts {
@@ -627,10 +647,12 @@ pub(super) fn snapshot(db: &Connection) -> Result<Value> {
         db,
         PROMPTS,
         "WHERE (p.status='pending' OR p.answered_at>?1) AND p.session_id NOT IN (SELECT session_id FROM deleted_sessions)
+           AND NOT (p.source='cards' AND p.task_id IN (SELECT id FROM tasks WHERE archived_at IS NOT NULL))
          ORDER BY p.created_at LIMIT 60",
         [now() - 600_000],
     )?;
     rows.iter_mut().for_each(expand);
+    super::card_proposals::refresh_similar(db, &mut rows)?;
     let mut all = rows;
     all.extend(remote_open(db)?);
     Ok(json!(all))

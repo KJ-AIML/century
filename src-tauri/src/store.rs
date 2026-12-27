@@ -17,6 +17,7 @@ mod relay_stats;
 pub mod attachments;
 mod board_order;
 mod board_rev;
+mod card_proposals;
 pub(crate) mod card_tools;
 mod collaboration;
 mod context_care;
@@ -229,6 +230,7 @@ impl Store {
         agent_profiles::initialize(&tx)?;
         agent_autostart::initialize(&tx)?;
         agent_prompts::initialize(&tx)?;
+        card_proposals::initialize(&tx)?;
         context_care::initialize(&tx)?;
         turns::initialize(&tx)?;
         session_admin::run_space_agents_in_century(&tx)?;
@@ -307,6 +309,7 @@ impl Store {
             op if agent_profiles::is_op(op) => agent_profiles::op(&tx, op, p)?,
             op if agent_autostart::is_op(op) => agent_autostart::op(&tx, op, p)?,
             op if agent_prompts::is_op(op) => agent_prompts::op(&tx, op, p)?,
+            op if card_proposals::is_op(op) => card_proposals::op(&tx, op, p)?,
             op if turns::is_op(op) => turns::op(&tx, op, p)?,
             op if context_care::is_op(op) => context_care::op(&tx, op, p)?,
             "unread.counts" => read_marks::counts(&tx, p)?,
@@ -635,6 +638,7 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
             WHEN instr(body,char(10)||'century-turn: {')>0 THEN substr(body,1,instr(body,char(10)||'century-turn: {')-1)
             WHEN instr(body,char(10)||'```century-answers'||char(10))>0 THEN substr(body,1,instr(body,char(10)||'```century-answers'||char(10))-1)
             WHEN instr(body,char(10)||'```century-setup'||char(10))>0 THEN substr(body,1,instr(body,char(10)||'```century-setup'||char(10))-1)
+            WHEN instr(body,char(10)||'```century-cards'||char(10))>0 THEN substr(body,1,instr(body,char(10)||'```century-cards'||char(10))-1)
             ELSE body END,1,360) AS body,created_at AS createdAt,
             coalesce(attachments,'[]') AS attachments FROM messages";
     let mut data = json!({

@@ -215,6 +215,7 @@ pub(super) fn settle_inputs(db: &Connection, message: &Value) -> Result<()> {
     if crate::prompts::marker(body).is_some()
         || body.contains(&format!("\n```{}\n", crate::prompts::ASK_ANSWER_FENCE))
         || body.contains(&format!("\n```{}\n", crate::setup_propose::SETUP_ANSWER_FENCE))
+        || body.contains(&format!("\n```{}\n", crate::card_proposals::FENCE))
     {
         return Ok(());
     }
@@ -240,6 +241,7 @@ pub(super) fn settle_inputs(db: &Connection, message: &Value) -> Result<()> {
                  AND m.body NOT LIKE '%century-answer: {%'
                  AND m.body NOT LIKE '%```century-answers%'
                  AND m.body NOT LIKE '%```century-setup%'
+                 AND m.body NOT LIKE '%```century-cards%'
                  AND NOT EXISTS (SELECT 1 FROM project_inputs x WHERE x.answer_id=m.id)
                  ORDER BY m.seq LIMIT 1",
                 params![task, agent, seq],
