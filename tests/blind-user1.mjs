@@ -56,7 +56,7 @@ const data = {
 const page = (id) => sessionsPage({ workspaceId: "w", view: "sessions", sessionId: id, data, settings: {}, logs: [], logFor: "", worktreeStatus: {}, modelCatalog: {} });
 let html = page("cx");
 assert.match(html, /Offline<span class="sr-only"> · It took too long to start/);
-assert.match(html, /class="run-reason" role="status">.*Codex did not finish opening the thread within 45 seconds\./, "#4: why, on the session card");
+assert.match(html, /class="fx" role="status".*Codex did not finish opening the thread within 45 seconds\./s, "#4: why, on the session card");
 assert.match(page("st"), /data-act="reopen-session" data-id="st"/, "#4: a run stuck on Starting can be restarted");
 
 // ---------- #10: the delivery line offers the button that starts an agent that is not running ----------
