@@ -25,7 +25,7 @@ assert.equal(label({ mode: "managed", status: "starting" }), "Running · startin
 assert.equal(label({ mode: "managed", status: "offline" }), "Offline · not started");
 assert.equal(label({ mode: "managed", status: "stopped" }), "Offline · stopped");
 assert.equal(label({ mode: "managed", status: "failed", statusReason: "Codex did not finish opening the thread within 45 seconds." }),
-  "Offline · failed: Codex did not finish opening the thread within 45 seconds.", "#4: the reason is on the card and the chip");
+  "Offline · It took too long to start", "#4: the reason, in plain words, is on the card and the chip");
 assert.equal(label({ mode: "linked", runner: "in_app", status: "connected" }), "Ready");
 assert.equal(label({ mode: "linked", runner: "in_app", status: "stopped" }), "Offline · stopped");
 assert.equal(label({ mode: "linked", status: "unknown", locator: "Claude · ~/x" }), "Offline · not run by Century");
@@ -55,7 +55,7 @@ const data = {
 };
 const page = (id) => sessionsPage({ workspaceId: "w", view: "sessions", sessionId: id, data, settings: {}, logs: [], logFor: "", worktreeStatus: {}, modelCatalog: {} });
 let html = page("cx");
-assert.match(html, /Offline<span class="sr-only"> · failed: Codex did not finish/);
+assert.match(html, /Offline<span class="sr-only"> · It took too long to start/);
 assert.match(html, /class="run-reason" role="status">.*Codex did not finish opening the thread within 45 seconds\./, "#4: why, on the session card");
 assert.match(page("st"), /data-act="reopen-session" data-id="st"/, "#4: a run stuck on Starting can be restarted");
 

@@ -197,7 +197,7 @@ function requestRows(s, q) {
     .map(({ item }) => ({
       group: "request", key: "request:" + item.row.id, title: item.row.label, sub: item.project.name + (item.task ? " · " + item.task.title : ""),
       glyph: item.kind === "approval" ? "prompt" : item.kind === "terminal" ? "terminal" : "ask",
-      data: { act: item.kind === "approval" ? "request" : item.kind === "terminal" ? "open-session-terminal" : "input", id: item.row.id },
+      data: { act: item.kind === "approval" ? "request" : item.kind === "terminal" ? "open-session-terminal" : item.kind === "input" ? "input" : "session", id: item.row.id },
     }));
 }
 

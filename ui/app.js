@@ -7,7 +7,7 @@ import { updateController, updateNotice } from "./updates.js";
 import { messageSubmission, newProjectSubmission, newTaskSubmission } from "./forms.js";
 import { projects, isGlobal, realProjects } from "./portfolio.js";
 import { examples, exampleIds } from "./examples.js";
-import { openTaskTerminal, reattachTaskTerminal, syncTerminalSignals, terminalOverview, showTerminalDock, configureTerminal, placeTerminal } from "./task-terminal.js";
+import { openTaskTerminal, typeInTerminal, reattachTaskTerminal, syncTerminalSignals, terminalOverview, showTerminalDock, configureTerminal, placeTerminal } from "./task-terminal.js";
 import { terminalPage } from "./terminal-view.js";
 import { sidebarFooter, connectSidebarKeys } from "./sidebar.js";
 import { connectWorkbench } from "./workbench-actions.js";
@@ -47,6 +47,8 @@ import { installSpaceAdmin, mergeSpaceSummary, isLeftHere, readLeft, markLeft } 
 import { installAgentProfile } from "./agent-profile.js";
 import { installAgentLibrary } from "./agent-library.js";
 import { installContextCare } from "./context-care.js";
+import { installFailures } from "./failures.js";
+import { installSwap } from "./swap.js";
 import { autostartNotice } from "./agent-autostart.js";
 import { installProjectAdmin } from "./project-admin.js";
 import { editActions, conversationMenus } from "./context-actions.js";
@@ -3881,6 +3883,14 @@ installAgentLibrary({
   newSession: () => { const real = realProjects(state.data); if (isGlobal(state) && real.length !== 1) openDialog({type:"project-target"}); else startSession(isGlobal(state) ? real[0].id : state.workspaceId); },
 });
 // Context care (context-care.js): Restart with summary, Compact, the Settings default.
+installFailures({ state, paint: () => paint(), announce, openShell: async (session, command) => {
+  const project = state.data.workspaces.find((p) => p.id === session.workspaceId);
+  if (!project?.path) throw new Error(tr("Attach a folder to this project first.", "เลือกโฟลเดอร์ให้โปรเจกต์นี้ก่อน"));
+  const taskId = "ws:" + project.id;
+  await openTaskTerminal({ taskId, title: project.name + " · Terminal", workspaceName: project.name, invoke, onError: showError });
+  typeInTerminal(taskId, command);
+} });
+installSwap({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh(), paint: () => paint(), paintDialog: () => paintDialog(), openDialog: (d) => openDialog(d), closeModal: () => closeModal() });
 installContextCare({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh() });
 // Space management (space-admin.js): Tools & secrets, Space settings, Leave / Delete, agent profiles.
 const spaceAdmin = installSpaceAdmin({

@@ -5,7 +5,7 @@
 //! Ops:
 //! - `context.report {sessionId, payload | pct, used, window, source}`: a reading. `payload` is
 //!   Claude Code's statusLine JSON (`century-board status-line`).
-//! - `context.state {sessionId, state, reason}`: '' | restarting | full, or `restarted` (back to
+//! - `context.state {sessionId, state, reason}`: '' | restarting | full | limit (its plan ran out), or `restarted` (back to
 //!   '' and the restart counted).
 //! - `context.handoff.set {sessionId, body}` (Century), `context.handoff.read {sessionId}` (the
 //!   fresh session, `century-board handoff`, marks it read), `context.handoff.get {sessionId}`.
@@ -45,7 +45,7 @@ pub(super) fn read_only(op: &str) -> bool {
     matches!(op, "context.facts" | "context.summary" | "context.handoff.get")
 }
 
-const STATES: [&str; 3] = ["", "restarting", "full"];
+const STATES: [&str; 4] = ["", "restarting", "full", "limit"];
 const HANDOFF_LIMIT: usize = 16_000;
 
 pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {

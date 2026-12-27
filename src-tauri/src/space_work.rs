@@ -77,7 +77,7 @@ fn clip(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
 }
 
-fn space_detail(cx: &Ctx, space_id: &str) -> Result<Value, String> {
+pub(crate) fn space_detail(cx: &Ctx, space_id: &str) -> Result<Value, String> {
     (cx.relay)("GET", &format!("/v1/spaces/{space_id}"), None)
 }
 
@@ -571,7 +571,11 @@ pub(crate) fn assign_card(cx: &Ctx, p: &Value) -> Result<Value, String> {
     }
     let delivered = match (channel, agent_id) {
         (Some(channel), Some(agent)) => {
-            let body = card_brief(&name, &card, issue.as_ref(), text(&detail["space"]["name"]), done_issue(&detail));
+            let mut body = card_brief(&name, &card, issue.as_ref(), text(&detail["space"]["name"]), done_issue(&detail));
+            // A swap (swap.rs) says whose work this is and where it is.
+            if let Some(note) = p["note"].as_str().filter(|n| !n.is_empty()) {
+                body = format!("{body}\n\n{}", clip(note, 600));
+            }
             deliver(cx, channel, agent, body, p)?
         }
         _ => Value::Null,

@@ -11,6 +11,8 @@ import { TABLE_MARK } from "./spaces.js";
 import { isInApp, isNative } from "./views.js";
 import { requestCard, requestWords } from "./requests.js";
 import { contextDetail } from "./context-care.js";
+import { failureDetail } from "./failures.js";
+import { swapButton, swapDetail, swapMeta } from "./swap.js";
 import { T, chatTh } from "./chat-th.js";
 import { phoneAlert } from "./phone-notify.js";
 import { checkDetail, checkEmpty, checkItems, checkListItem } from "./ready-check.js";
@@ -36,6 +38,11 @@ export function needsMeta(item) {
     return { approval: false, terminal: false, external: false, sending: false, context: true,
       label: th ? "บริบทเต็ม" : "Context full", verb: th ? "เริ่มใหม่พร้อมสรุป" : "Restart with summary", short: th ? "เริ่มใหม่" : "Restart",
       action: "context-restart", glyph: "alert" };
+  }
+  if (kind === "failed" || kind === "swap" || kind === "back") {
+    const open = T("Open", "เปิดดู");
+    return { approval: false, terminal: false, external: false, sending: false, care: true, label: T("Failed", "ล้มเหลว"), glyph: "alert",
+      ...(kind === "failed" ? {} : swapMeta(item)), verb: open, short: open, action: "session" };
   }
   const approval = kind === "approval", terminal = kind === "terminal";
   const external = !approval && !terminal && row.target !== "you", sending = row.status === "sending";
@@ -132,6 +139,10 @@ function groupHead(group) {
 export function needsDetail(s, item) {
   if (item.kind === "check") return checkDetail(s, item);
   const m = needsMeta(item), { row, project, session, task } = item;
+  if (m.care) {
+    return `<article class="ny-detail" aria-labelledby="ny-title" data-request-kind="${esc(item.kind)}" data-id="${esc(row.id)}">` +
+      (item.kind === "failed" ? failureDetail(session, swapButton(s.data, session)) : swapDetail(s, item)) + "</article>";
+  }
   const path = session?.worktree || project.path || "";
   const meta = [m.label, ago(row.createdAt), row.runId ? T("Run ", "รัน ") + String(row.runId).slice(-8) : ""].filter(Boolean);
   const origin = [session ? session.provider : "", sessionMode(session), task?.title || "", session?.branch || project.name].filter(Boolean);
@@ -140,6 +151,7 @@ export function needsDetail(s, item) {
   let body = "", acts = "";
   if (m.context) {
     ({ body, acts } = contextDetail(session));
+    acts += swapButton(s.data, session);
   } else if (m.prompt) {
     // The same request card as in the conversation, answered here.
     body = requestCard(item.request, { compact: true, provider: session?.provider || "" });

@@ -112,6 +112,14 @@ function richSnapshot(base, mode) {
   };
   snap.phoneNotify = { configured: false, app: null, enabled: false, disabledReason: null, lang: 'en' };
   if (mode === 'phone-off') return { ...snap, phoneNotify: { configured: true, app: 'discord', enabled: false, consecutiveFailures: 5, disabledReason: 'Notification target was not found (HTTP 404).', lang: 'en' } };
+  if (mode === 'care' || mode === 'care-hold') {
+    // Molt (Claude) is almost out of quota, Jackal (Codex) is free, one agent is signed out, one hit its limit.
+    const failed = 'Codex stopped: 401 Unauthorized. Not logged in, run codex login';
+    return { ...snap, requests: [], inputs: [], participants: snap.participants.concat([{ taskId: 't3', sessionId: 's2' }]),
+      sessions: snap.sessions.map((x) => x.id === 's5' ? { ...x, mode: 'managed', provider: 'Codex', status: 'failed', statusReason: failed, updatedAt: now - 600000 }
+        : x.id === 's1' ? { ...x, status: 'ready', listening: true } : x),
+      swaps: mode === 'care-hold' ? [{ id: 'sw1', fromId: 's4', toId: 's1', cards: [], held: true, createdAt: now - 5 * 3600000, returnedAt: null }] : [] };
+  }
   if (mode !== 'back') return snap;
   // The owner is back after a night (`rich: 'back'`): finished cards, one to check, an agent that stopped.
   const H = 3600000, from = now - 9 * H;
@@ -320,6 +328,7 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
       ${chanMode ? "localStorage.setItem('century-muted-channels', JSON.stringify({ 'sp1:c-dev': true }));" : ''}
       ${lang || surface ? `localStorage.setItem('century-settings-v1', ${JSON.stringify(JSON.stringify({ ...(lang ? { language: lang } : {}), ...(surface ? { uiSurface: surface } : {}) }))});` : ''}
     } catch {}
+    const CARE = ${JSON.stringify(String(rich).startsWith('care'))};
     const SNAP = ${JSON.stringify(((snap) => (termMode ? { ...snap, terminalSignals: termMode === 'attention' ? { t2: { state: 'attention' }, 'ws:ws1': { state: 'working' } } : {} } : snap))(rich && kind !== 'welcome' && kind !== 'welcome-relay' ? richSnapshot(snapshot(kind), rich) : snapshot(kind)))};
     // R9: a fake PTY. open answers (or refuses with 'fail'), read prints TERM_OUT once (then
     // exits with 'exited'), write / resize / close succeed.
@@ -830,7 +839,10 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
       'desktop.spaceChannelOrder': (p) => { DETAIL.channels.sort((a, b) => p.ids.indexOf(a.id) - p.ids.indexOf(b.id)); return { ok: true, ids: p.ids }; },
       'desktop.spaceChannelDelete': (p) => { DETAIL.channels = DETAIL.channels.filter((x) => x.id !== p.channelId); return { ok: true }; },
       // R10: insights '' (empty, every other view), 'local' (This Mac + live quotas) or 'project' (session windows + usage).
-      'insights.local': () => (IX ? IX.local : {}), 'quotas.live': () => (IX ? IX.live : {}),
+      'insights.local': () => (IX ? IX.local : {}), 'quotas.live': () => (IX ? IX.live : CARE ? { fetchedAt: ${NOW}, accounts: [['Claude', 4, 95], ['Codex', 71, 200]].map(([provider, left, min]) => ({ id: 'native:' + provider, provider, label: provider, status: 'ok',
+        groups: [{ title: 'Usage', rows: [{ label: '5-hour limit', remainingPercent: left, resetAtMs: ${NOW} + min * 60000 }] }] })) } : {}),
+      'desktop.swapPlan': () => ({ cards: [{ id: 't3', title: 'WebSocket hibernation', stage: 'in_progress', steps: 5, stepsDone: 3 }], spaceCards: [], waiting: 0, branch: 'century/molt' }),
+      'desktop.swapStart': () => ({ id: 'sw1', cards: [], held: true, failed: [], notMoved: 0 }),
       'insights.read': () => (IX && INSIGHTS === 'project' ? IX.project : {}),
       'insights.exportFile': () => ({ saved: false }), 'quotas.pickDir': () => ({}),
       'model.options': () => ({}),

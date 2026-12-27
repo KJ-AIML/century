@@ -247,16 +247,16 @@ fn waiting_items_from_db(db: &Connection) -> Result<Vec<WaitingItem>> {
         }
     }
 
-    // 4. Agents stopped because their context is full (`session_context.state='full'`).
+    // 4. Agents stopped because their context is full or their plan ran out (`session_context.state`).
     {
         let mut stmt = db.prepare(
-            "SELECT sc.session_id, s.name, t.title, sc.state_at
+            "SELECT sc.session_id, s.name, t.title, sc.state_at, sc.state
              FROM session_context sc
              JOIN sessions s ON s.id = sc.session_id
              JOIN workspaces w ON w.id = s.workspace_id
              LEFT JOIN tasks t ON t.id = s.task_id
                AND t.workspace_id = w.id AND t.archived_at IS NULL
-             WHERE sc.state = 'full'
+             WHERE sc.state IN ('full','limit')
                AND w.sample = 0
                AND s.id NOT IN (SELECT session_id FROM deleted_sessions)
              ORDER BY sc.state_at ASC, sc.session_id ASC",
@@ -268,7 +268,7 @@ fn waiting_items_from_db(db: &Connection) -> Result<Vec<WaitingItem>> {
                 item_key: format!("context:{sid}:{state_at}"),
                 agent: r.get(1)?,
                 card: r.get(2)?,
-                wait_kind: "context_full".into(),
+                wait_kind: if r.get::<_, String>(4)? == "limit" { "limit" } else { "context_full" }.into(),
                 created_at: state_at,
             })
         })?;

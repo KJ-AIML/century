@@ -81,6 +81,11 @@ impl Controller {
         self.care_note(id, format!("Stopped because its context is full ({why}). Restart with summary starts a fresh session that keeps its name, cards and channels."));
     }
 
+    fn mark_limit(&self, id: &str, why: &str) {
+        self.care_state(id, "limit", why);
+        self.care_note(id, format!("Stopped because its plan limit is used up: {why}"));
+    }
+
     fn care_tick(&self, timing: &CareTiming) {
         let facts = match self.store.apply("context.facts", json!({})) {
             Ok(Value::Array(rows)) => rows,
@@ -103,8 +108,14 @@ impl Controller {
             seen.insert(key.clone(), size);
             drop(seen);
             let clear = facts.iter().any(|f| f["id"] == id && f["state"] == "");
-            if let (true, Some(why)) = (clear, care::context_full(&tail)) {
+            if !clear {
+                continue;
+            }
+            if let Some(why) = care::context_full(&tail) {
                 self.mark_full(id, why);
+                touched = true;
+            } else if let Some(why) = care::limit_reached(&tail) {
+                self.mark_limit(id, &why);
                 touched = true;
             }
         }
@@ -130,8 +141,8 @@ impl Controller {
                 }
             }
         }
-        // Recovered by itself (its CLI compacted and it is back in its wait): no longer "full".
-        if state == "full" && listening && int(&f["listeningSince"]) > int(&f["stateAt"]) {
+        // Recovered by itself (its CLI compacted, or its plan has room again, and it is back in its wait).
+        if matches!(state, "full" | "limit") && listening && int(&f["listeningSince"]) > int(&f["stateAt"]) {
             self.care_state(id, "", "");
             return true;
         }
@@ -142,6 +153,20 @@ impl Controller {
                 let tail: Vec<&str> = v.lines.iter().rev().filter(|l| !l.trim().is_empty()).take(8).map(String::as_str).collect();
                 if let Some(why) = care::context_full(&tail.join("\n")) {
                     self.mark_full(id, why);
+                    return true;
+                }
+                if let Some(why) = care::limit_reached(&tail.join("\n")) {
+                    self.mark_limit(id, &why);
+                    return true;
+                }
+            }
+        }
+        // It went on after its limit reset: the line has left the end of its screen.
+        if state == "limit" {
+            if let Some(v) = view.filter(|v| v.idle.is_none_or(|d| d < timing.settled)) {
+                let tail: Vec<&str> = v.lines.iter().rev().filter(|l| !l.trim().is_empty()).take(8).map(String::as_str).collect();
+                if !tail.is_empty() && care::limit_reached(&tail.join("\n")).is_none() {
+                    self.care_state(id, "", "");
                     return true;
                 }
             }

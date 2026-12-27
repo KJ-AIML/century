@@ -140,7 +140,7 @@ pub(super) fn snapshot(db: &Connection) -> Result<Value> {
 }
 
 /// A post without the lines Century adds for itself.
-fn words(body: &str) -> &str {
+pub(super) fn words(body: &str) -> &str {
     let end = ["\ncentury-", "\n```century-"].iter().filter_map(|tag| body.find(tag)).min();
     body[..end.unwrap_or(body.len())].trim()
 }

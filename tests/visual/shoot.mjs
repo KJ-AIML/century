@@ -218,6 +218,19 @@ const views = [
       { ...v, rich: "phone-off", name: "phone-off" + n, steps: [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: "#page .ph-alert" }] },
     ];
   }),
+  // An agent running out (rich: "care"): Needs you, the swap dialog, a failed agent, On hold.
+  ...["", "th"].flatMap((lang) => {
+    const v = { kind: "local", rich: "care", ...(lang ? { lang } : {}), view: { view: "desk", workspaceId: "ws1" } }, n = lang ? "-th" : "";
+    const needs = [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: '#page .ny-item[data-kind="swap"]' }];
+    const session = (id) => [{ click: '#nav [data-view="sessions"]' }, { wait: `#page .ss-list [data-id="${id}"]` }, { click: `#page .ss-list [data-id="${id}"]` }, { wait: "#page .fx" }];
+    return [
+      { ...v, name: "care-swap" + n, steps: [...needs, { click: '#page .ny-item[data-kind="swap"]' }, { wait: '#page [data-act="swap-go"]' }] },
+      { ...v, name: "care-failed" + n, steps: [...needs, { click: '#page .ny-item[data-kind="failed"]' }, { wait: "#page .fx-raw" }, { click: "#page .fx-raw summary" }] },
+      { ...v, name: "care-dialog" + n, steps: [...needs, { click: '#page .ny-item[data-kind="swap"]' }, { wait: '#page [data-act="swap-open"]' }, { click: '#page .ny-detail [data-act="swap-open"]' }, { wait: ".swap-pick .sp-row" }] },
+      { ...v, name: "care-session" + n, steps: session("s5") },
+      { ...v, rich: "care-hold", name: "care-hold" + n, steps: session("s4") },
+    ];
+  }),
   { name: "examples", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#server-rail .is-help' }, { wait: 'body[data-screen="examples"]' }] },
   { name: "settings", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }] },
   ...["en","th"].flatMap(lang => ["entry","confirm","offline"].map(mode => ({

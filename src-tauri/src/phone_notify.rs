@@ -431,6 +431,7 @@ pub fn format_waiting_message(item: &WaitingItem, lang: &str, discord_plain: boo
             "question" | "input" => "รอคำตอบจากคุณ",
             "setup" => "รอคุณอนุมัติการตั้งค่า",
             "context_full" => "หยุดเพราะบริบทเต็ม",
+            "limit" => "หยุดเพราะโควตาหมด",
             _ => "รอคุณอนุมัติ",
         };
         match card {
@@ -443,6 +444,7 @@ pub fn format_waiting_message(item: &WaitingItem, lang: &str, discord_plain: boo
             "input" => "is waiting for your input",
             "setup" => "is waiting for setup approval",
             "context_full" => "stopped because its context is full",
+            "limit" => "stopped because its plan limit is used up",
             _ => "is waiting for approval",
         };
         match card {

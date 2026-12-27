@@ -112,6 +112,22 @@ pub fn context_full(text: &str) -> Option<&'static str> {
     SIGNS.iter().find(|(sign, _)| lower.contains(sign)).map(|(_, why)| *why)
 }
 
+/// "Stopped because the plan's limit is used up": the CLI's own line (it often says when it resets).
+/// Only whole phrases a CLI prints; an agent talking about limits does not match.
+pub fn limit_reached(text: &str) -> Option<String> {
+    static P: OnceLock<Regex> = OnceLock::new();
+    let re = P.get_or_init(|| {
+        Regex::new(
+            r"(?i)you(?:'|\u{2019})ve (?:hit|reached) your (?:\S+ ){0,2}limit|(?:claude|opus|sonnet|fable) (?:usage|weekly) limit reached|\b(?:5-hour|weekly|session|monthly|usage) limit reached\b|you(?:'|\u{2019})re out of (?:extra )?usage|you(?:'|\u{2019})ve run out of (?:credits|usage)|insufficient_quota|you exceeded your current quota|exhausted your (?:daily |capacity|quota)",
+        )
+        .unwrap()
+    });
+    text.lines()
+        .rev()
+        .find(|line| re.is_match(line))
+        .map(|line| line.trim_matches(|c: char| !c.is_alphanumeric() && !matches!(c, '.' | ')')).chars().take(160).collect())
+}
+
 // ------------------------------------------------------------------ leaner on-call
 
 /// Bodies longer than this arrive shortened from `century-board wait` / `inbox`.
@@ -236,6 +252,19 @@ pub fn handoff_summary(name: &str, cards: &[Value], thread: &[Value], inbox: &[V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_used_up_plan_is_read_from_the_cli_s_own_line_only() {
+        let hit = |t: &str| limit_reached(t);
+        assert_eq!(hit("  ⎿  You've hit your limit · resets 2pm (Asia/Bangkok)\n> ").unwrap(), "You've hit your limit · resets 2pm (Asia/Bangkok)");
+        assert!(hit("Claude usage limit reached. Your limit will reset at 2pm").is_some());
+        assert!(hit("5-hour limit reached ∙ resets 2pm").is_some());
+        assert!(hit("■ You\u{2019}ve hit your usage limit. Try again at 3:05 PM.").is_some());
+        assert!(hit("Error: insufficient_quota").is_some());
+        for talk in ["I added a limit to the upload size.", "the weekly limit is shown in Settings", "Rate limit tests pass", "context limit reached"] {
+            assert_eq!(hit(talk), None, "{talk}");
+        }
+    }
 
     #[test]
     fn statusline_payloads_give_the_percentage_claude_computed() {

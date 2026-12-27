@@ -308,6 +308,9 @@ impl Controller {
                                 // Why the automatic start at launch did not work.
                                 if let Some(why) = session["autostartReason"].as_str().map(str::to_owned) {
                                     session["statusReason"] = json!(why);
+                                } else if let Some(tail) = key.as_deref().and_then(|k| self.terminals.exit_tail(k)) {
+                                    // Its last lines; the window shows them only when it knows the reason.
+                                    session["exitTail"] = json!(tail);
                                 }
                             }
                         }
@@ -1010,6 +1013,29 @@ impl Controller {
             self.store.apply("session.configure", json!({"sessionId": id, "runner": "in_app"}))?;
         }
         self.open_in_app(id, None)
+    }
+
+    /// Swap: stop an agent Century runs. False when it runs somewhere Century cannot stop it.
+    pub(crate) fn hold_agent(&self, id: &str) -> Result<bool, String> {
+        let session = self.store.apply("session.get", json!({"sessionId": id}))?;
+        if session["mode"] == "managed" {
+            let run = field(&session, "runId")?;
+            if self.runtime.is_live(id, run) {
+                self.dispatch("session.stop", json!({"sessionId": id, "runId": run}))?;
+            }
+        } else if is_in_app(&session) {
+            self.terminals.close_key(&format!("session:{id}"));
+        } else {
+            return Ok(false);
+        }
+        self.mark_running(id, false);
+        Ok(true)
+    }
+
+    /// Swap: start an agent again after its work came back.
+    pub(crate) fn resume_agent(&self, id: &str) -> Reply {
+        let _ = self.store.apply("context.state", json!({"sessionId": id, "state": "", "reason": ""}));
+        self.reopen_session(&json!({"sessionId": id}))
     }
 
     fn open_in_app(&self, session_id: &str, size: Option<crate::terminal::Dimensions>) -> Reply {

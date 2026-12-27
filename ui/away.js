@@ -39,8 +39,13 @@ export function awayRows(data, owner = []) {
     const row = of(item.session?.id);
     if (!row) continue;
     // A full context is why the agent stopped, not a question.
-    if (item.kind === "context") row.stopped = item.row.createdAt; else row.waits.push(item);
-    if (item.kind === "context") row.full = true;
+    const care = ["context", "failed", "swap", "back"].includes(item.kind);
+    if (!care) row.waits.push(item);
+    else if (item.kind === "context" || item.session.context?.state === "limit") {
+      row.stopped = item.row.createdAt;
+      row.full = item.kind === "context";
+      row.limit = !row.full;
+    }
   }
   // Still at it: only worth a line for an agent that already has news, or saved work meanwhile.
   const rows = [...agents.values(), ...(nobody.review.length || nobody.done.length ? [nobody] : [])].map((a) => {
@@ -50,7 +55,7 @@ export function awayRows(data, owner = []) {
     const saved = a.saved ? L("saved its work to git", "บันทึกงานลง git แล้ว") : "";
     const say = (...parts) => (who + parts.filter(Boolean).join(L(", ", " · "))).trim();
     if (a.stopped) return { ...a, state: "stopped", chip: L("Stopped", "หยุดไป"), at: a.stopped,
-      text: say(a.full ? L("stopped because its context was full", "หยุดเพราะบริบทเต็ม") : L("stopped working", "หยุดทำงาน"), checks, done, saved) };
+      text: say(a.full ? L("stopped because its context was full", "หยุดเพราะบริบทเต็ม") : a.limit ? L("used up its plan limit", "ใช้โควตาหมด") : L("stopped working", "หยุดทำงาน"), checks, done, saved) };
     if (a.waits.length) return { ...a, state: "waiting", chip: L("Waits for you", "รอคุณตอบ"), at: a.waits[0].row.createdAt,
       text: say(L("asks: ", "ถามว่า ") + a.waits[0].row.label + (a.waits.length > 1 ? L(` and ${a.waits.length - 1} more`, ` กับอีก ${a.waits.length - 1} เรื่อง`) : ""), checks, done) };
     if (a.review.length) return { ...a, state: "review", chip: L("To check " + a.review.length, `รอตรวจ ${a.review.length} ใบ`), at: a.review[0].at, text: say(checks, done) };

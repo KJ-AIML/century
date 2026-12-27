@@ -467,11 +467,7 @@ fn waits_two_minutes_respects_human_touch_sends_once_and_skips_answered() {
     assert_eq!(engine.tick_at(t0 + WAIT_DELAY_MS), 1);
     assert_eq!(stub.requests().len(), 1);
 
-    // Create `owner_presence` table (owned by store/away.rs). Empty table still counts as nobody present.
-    store.test_execute(
-        "CREATE TABLE owner_presence(id INTEGER PRIMARY KEY CHECK(id=1), last_touch_at INTEGER NOT NULL)",
-        &[],
-    );
+    // `owner_presence` (store/away.rs) starts empty, which counts as nobody present.
     assert_eq!(store.phone_notify_last_touch().unwrap(), None);
     let t1 = t0 + 200_000;
     insert_approval(&store, &session, &task, "req-1", t1);

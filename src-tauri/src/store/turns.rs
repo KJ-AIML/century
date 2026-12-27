@@ -690,7 +690,8 @@ pub(super) fn decide(db: &Connection, p: &mut Value) -> Result<()> {
 fn participants(db: &Connection, task: &str) -> Result<Vec<String>> {
     let mut stmt = db.prepare_cached(
         "SELECT p.session_id FROM task_participants p JOIN sessions s ON s.id=p.session_id
-         WHERE p.task_id=?1 AND s.id NOT IN (SELECT session_id FROM deleted_sessions) ORDER BY s.name COLLATE NOCASE,s.id",
+         WHERE p.task_id=?1 AND s.id NOT IN (SELECT session_id FROM deleted_sessions)
+           AND s.id NOT IN (SELECT from_id FROM agent_swaps WHERE returned_at IS NULL) ORDER BY s.name COLLATE NOCASE,s.id",
     )?;
     let ids = stmt.query_map([task], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
     Ok(ids)

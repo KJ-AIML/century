@@ -43,6 +43,7 @@ mod sample;
 mod session_admin;
 mod space_channels;
 mod space_move;
+mod swaps;
 mod space_local;
 mod task_admin;
 #[cfg(test)]
@@ -238,6 +239,7 @@ impl Store {
         card_proposals::initialize(&tx)?;
         context_care::initialize(&tx)?;
         away::initialize(&tx)?;
+        swaps::initialize(&tx)?;
         turns::initialize(&tx)?;
         session_admin::run_space_agents_in_century(&tx)?;
         migration::prepare(&tx, backup.as_ref().map(|b| b.name.as_str()))?;
@@ -319,6 +321,7 @@ impl Store {
             op if turns::is_op(op) => turns::op(&tx, op, p)?,
             op if context_care::is_op(op) => context_care::op(&tx, op, p)?,
             op if away::is_op(op) => away::op(&tx, op, p)?,
+            op if swaps::is_op(op) => swaps::op(&tx, op, p)?,
             "unread.counts" => read_marks::counts(&tx, p)?,
             "unread.mark" => read_marks::mark(&tx, p)?,
             "unread.named" => named_posts::named(&tx, p)?,
@@ -671,6 +674,7 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
         "prompts": agent_prompts::snapshot(db)?,
         "review": away::review(db)?,
         "away": away::snapshot(db)?,
+        "swaps": swaps::snapshot(db)?,
         "phoneNotify": phone_notify::snapshot(db)?,
         // The name this device signs answers with, so the UI can say "This Mac" for it.
         "thisDevice": team_mirror::device_label(),
