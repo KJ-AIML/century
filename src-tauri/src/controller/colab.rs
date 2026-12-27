@@ -56,11 +56,17 @@ fn plain(value: &str, extra: &str, max: usize) -> bool {
         && value.chars().all(|c| c.is_ascii_alphanumeric() || extra.contains(c))
 }
 
-/// Where an agent's folder is on the machine, and the branch here its work is saved to.
-fn places(session: &Value) -> Result<(String, String), String> {
-    let id = field(session, "id")?;
-    let name = format!("{}-{}", worktree::slug(field(session, "name")?), id.chars().filter(char::is_ascii_alphanumeric).take(6).collect::<String>());
-    Ok((format!("/content/{name}"), format!("colab/{name}")))
+/// Where an agent's folder is on the machine, and the branch here its work is saved to. `branches`:
+/// the ones here now; a renamed agent keeps the branch it has.
+fn places(session: &Value, branches: &str) -> Result<(String, String), String> {
+    let short: String = field(session, "id")?.chars().filter(char::is_ascii_alphanumeric).take(8).collect();
+    let mine = branches.lines().map(str::trim).find(|b| b.starts_with("colab/") && b.ends_with(&format!("-{short}")));
+    let branch = mine.map_or_else(|| Ok::<_, String>(format!("colab/{}-{short}", worktree::slug(field(session, "name")?))), |b| Ok(b.to_owned()))?;
+    Ok((format!("/content/agent-{short}"), branch))
+}
+
+fn places_in(cwd: &Path, session: &Value) -> Result<(String, String), String> {
+    places(session, &worktree::git_non_interactive(cwd, &["for-each-ref", "--format=%(refname:short)", "refs/heads/colab/"]).unwrap_or_default())
 }
 
 impl Controller {
@@ -126,8 +132,11 @@ impl Controller {
                 }
                 let was = session["computer"].as_str().unwrap_or("").to_owned();
                 if was != computer {
-                    if self.colab_shell(&was).is_ok() {
+                    if self.colab_rows().iter().any(|r| r["name"] == was.as_str()) {
                         self.colab_save(&was, &session).map_err(|e| format!("Its work on {was} could not be saved, so it stays there. {e}"))?;
+                        let branch = self.session_cwd(&session).and_then(|cwd| places_in(&cwd, &session))?.1;
+                        let _ = self.store.apply("log.add", json!({"sessionId": id, "runId": session["runId"], "role": "system",
+                            "body": format!("Its work from {was} is on the git branch {branch} of this project.")}));
                     }
                     self.store.apply("colab.place", json!({"sessionId": id, "computer": computer}))?;
                     // It ran where it was until now; the owner starts it in the new place.
@@ -230,6 +239,10 @@ impl Controller {
 
     fn colab_stop(&self, name: &str, force: bool) -> Reply {
         let row = self.colab_rows().into_iter().find(|r| r["name"] == name).ok_or("That Colab computer is already gone.")?;
+        let agents = row["agents"].as_array().is_some_and(|a| !a.is_empty());
+        if !force && agents && self.colab_shell(name).is_err() && Cli::find()?.is_running(name)? {
+            return Err("It is not connected, so its latest work can't be saved.".into());
+        }
         if !force && self.colab_shell(name).is_ok() {
             self.colab_edit(name, |m| m.step = "Saving its work to git…".into());
             let saved = self.colab_save_all(name, &row);
@@ -275,12 +288,13 @@ impl Controller {
     fn colab_save(&self, name: &str, session: &Value) -> Result<(), String> {
         let shell = self.colab_shell(name)?;
         let _one = locked(&self.colab.saving);
-        let (id, (tree, branch)) = (field(session, "id")?, places(session)?);
+        let cwd = self.session_cwd(session)?;
+        let (id, (tree, branch)) = (field(session, "id")?, places_in(&cwd, session)?);
         shell.helper(&format!("save {id} {tree}"), None, 180)?;
         if shell.run(&format!("git -C {HOME}/repos/{id}.git rev-parse -q --verify saved || true"), None, 30)?.is_empty() {
             return Ok(()); // It never started there.
         }
-        shell.git(&self.session_cwd(session)?, &["fetch", "-q", "--no-tags", "--no-write-fetch-head", &colab::repo_url(id), &format!("+refs/heads/saved:refs/heads/{branch}")], 600)?;
+        shell.git(&cwd, &["fetch", "-q", "--no-tags", "--no-write-fetch-head", &colab::repo_url(id), &format!("+refs/heads/saved:refs/heads/{branch}")], 600)?;
         Ok(())
     }
 
@@ -354,8 +368,8 @@ impl Controller {
         env.insert("CENTURY_RUN_ID".into(), json!(run));
         env.insert("CENTURY_BRIDGE_TOKEN".into(), json!(self.colab_bridge()?.admit(id, run)));
 
-        let (tree, branch) = places(session)?;
         let cwd = self.session_cwd(session)?;
+        let (tree, branch) = places_in(&cwd, session)?;
         self.colab_code(&shell, &cwd, id, &tree, &branch)?;
         let who = |key: &str, other: &str| worktree::git_non_interactive(&cwd, &["config", key]).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| other.into());
         let spec = json!({"provider": provider, "tree": tree, "branch": branch, "files": files, "env": env,
@@ -529,7 +543,9 @@ mod tests {
         let row = |minutes: i64| json!({"idleMinutes": minutes, "activeAt": 0});
         assert!(!idle(&row(30), 30 * 60_000 - 1) && idle(&row(30), 30 * 60_000));
         assert!(!idle(&row(0), i64::MAX / 2), "0 is never");
-        let (tree, branch) = places(&json!({"id": "1a2b-3c4d-5e", "name": "Rex Jr; rm"})).unwrap();
-        assert_eq!((tree.as_str(), branch.as_str()), ("/content/rex-jr-rm-1a2b3c", "colab/rex-jr-rm-1a2b3c"));
+        let rex = |name: &str, here: &str| places(&json!({"id": "1a2b-3c4d-5e", "name": name}), here).unwrap();
+        assert_eq!(rex("Rex Jr; rm", "colab/other-9f9f9f9f"), ("/content/agent-1a2b3c4d".into(), "colab/rex-jr-rm-1a2b3c4d".into()));
+        // Renamed: the same folder and branch, so its work is still its own.
+        assert_eq!(rex("Max", "colab/rex-jr-rm-1a2b3c4d\ncolab/other-9f9f9f9f"), ("/content/agent-1a2b3c4d".into(), "colab/rex-jr-rm-1a2b3c4d".into()));
     }
 }
