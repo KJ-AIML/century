@@ -332,8 +332,11 @@ async function uiBench() {
     // Switch to the first big local project (5k posts on its first task) the way a user does.
     await page.evaluate(`(${click('#nav [data-act="workspace-menu"]')})()`);
     await sleep(400);
-    await page.evaluate(`window.__perfTime(${click('#modal [data-act="switch-workspace"][data-id="lp0"]')}, '#rail-tasks [data-act="task"][data-id="lp0-t0"]')`);
+    await page.evaluate(`window.__perfTime(${click('#modal [data-act="switch-workspace"][data-id="lp0"]')}, '#rail-tasks [data-act="rail-tasks-more"]')`);
     await sleep(600);
+    // Its first task is still open, so the sidebar keeps it behind "Show N more".
+    await page.evaluate(`(${click('#rail-tasks [data-act="rail-tasks-more"]')})()`);
+    await sleep(300);
     const lastL = await page.evaluate("window.__perfLast('lp0-t0')");
     await measure("ui.local.threadOpen", click('#rail-tasks [data-act="task"][data-id="lp0-t0"]'), `#thread [data-message="${lastL}"]`);
     await measure("ui.local.board", click('#nav [data-view="board"]'), 'body[data-screen="board"] #page .bd-card');
