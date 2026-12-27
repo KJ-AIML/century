@@ -669,3 +669,218 @@ fn controller_routes_phone_notify_ops_without_touching_real_keyring() {
         .is_err());
     ctrl.shutdown();
 }
+
+#[test]
+fn baseline_skips_preexisting_items_on_save_and_reenable() {
+    let (_dir, _db_path, store, _ws, task, session) = setup_board();
+    let stub = StubServer::start(|_| (200, vec![], "ok".into(), None));
+    let vault = Arc::new(MemVault::default());
+    let engine = PhoneEngine::new(
+        store.clone(),
+        vault,
+        Arc::new(HttpSender::live()),
+        Arc::new(|| {}),
+        Timing::default(),
+    );
+
+    let t0 = 30_000_000i64;
+    // Item already waiting BEFORE phone notifications are configured/enabled.
+    insert_approval(&store, &session, &task, "pre-existing-1", t0);
+
+    // Save config (enabled=true): pre-existing items must be baselined and NOT flooded.
+    engine
+        .save(&json!({"app": "ntfy", "server": stub.origin, "topic": "baseline-topic"}))
+        .unwrap();
+    assert_eq!(engine.tick_at(t0 + WAIT_DELAY_MS + 10_000), 0);
+    assert_eq!(stub.requests().len(), 0);
+
+    // Changing lang alone does NOT baseline new pending items.
+    let t1 = t0 + 200_000;
+    insert_approval(&store, &session, &task, "after-save-1", t1);
+    let lang_st = engine.save(&json!({"lang": "th"})).unwrap();
+    assert_eq!(lang_st["lang"], "th");
+    assert_eq!(engine.tick_at(t1 + WAIT_DELAY_MS), 1);
+    assert_eq!(stub.requests().len(), 1);
+
+    // Disable, create another waiting item while disabled, then re-enable:
+    // the item created while disabled must NOT be flooded on re-enable.
+    engine.save(&json!({"enabled": false})).unwrap();
+    let t2 = t1 + 300_000;
+    insert_approval(&store, &session, &task, "while-disabled-1", t2);
+    engine.save(&json!({"enabled": true})).unwrap();
+    assert_eq!(engine.tick_at(t2 + WAIT_DELAY_MS + 10_000), 0);
+    assert_eq!(stub.requests().len(), 1);
+
+    // A new item created AFTER re-enable DOES send after 2 minutes.
+    let t3 = t2 + 300_000;
+    insert_approval(&store, &session, &task, "after-reenable-1", t3);
+    assert_eq!(engine.tick_at(t3 + WAIT_DELAY_MS), 1);
+    assert_eq!(stub.requests().len(), 2);
+}
+
+#[test]
+fn discord_disables_mentions_and_escapes_markdown_and_links() {
+    let (_dir, _db_path, store, ws, _task, _session) = setup_board();
+    let card = store
+        .apply(
+            "task.create",
+            json!({
+                "workspaceId": ws["id"],
+                "title": "@everyone [click](https://evil.test) *bold* _it_ http://a.test www.b.test"
+            }),
+        )
+        .unwrap();
+    let session = store
+        .apply(
+            "session.create",
+            json!({
+                "workspaceId": ws["id"],
+                "name": "Loki_*`agent`",
+                "provider": "Codex",
+                "mode": "managed",
+                "locator": "Codex",
+                "taskId": card["id"]
+            }),
+        )
+        .unwrap();
+    let stub = StubServer::start(|_| (200, vec![], "ok".into(), None));
+    let vault = Arc::new(MemVault::default());
+    let sender = Arc::new(HttpSender::with_test_origin(stub.origin.clone(), Duration::from_secs(2)));
+    let engine = PhoneEngine::new(store.clone(), vault, sender, Arc::new(|| {}), Timing::default());
+    engine
+        .save(&json!({
+            "app": "discord",
+            "webhookUrl": "https://discord.com/api/webhooks/111222333444555666/DiscordEscapeToken12345"
+        }))
+        .unwrap();
+
+    let t0 = 40_000_000i64;
+    insert_approval(&store, &session, &card, "req-discord-safe", t0);
+    assert_eq!(engine.tick_at(t0 + WAIT_DELAY_MS), 1);
+
+    let req = stub.requests().pop().unwrap();
+    let body: Value = serde_json::from_str(&req.body).unwrap();
+    assert_eq!(body["allowed_mentions"], json!({"parse": []}));
+    let content = body["content"].as_str().unwrap();
+    assert!(content.contains(r"Loki\_\*\`agent\`"), "{content}");
+    assert!(content.contains(r"\[click\]\(https://"), "{content}");
+    assert!(content.contains("https://\u{200B}evil.test"), "{content}");
+    assert!(content.contains("http://\u{200B}a.test"), "{content}");
+    assert!(content.contains("www.\u{200B}b.test"), "{content}");
+    assert!(content.contains(r"\*bold\* \_it\_"), "{content}");
+}
+
+#[test]
+fn bilingual_messages_th_and_en_and_context_full_waiting_item() {
+    let (_dir, _db_path, store, _ws, task, session) = setup_board();
+    let stub = StubServer::start(|_| (200, vec![], "ok".into(), None));
+    let vault = Arc::new(MemVault::default());
+    let engine = PhoneEngine::new(
+        store.clone(),
+        vault,
+        Arc::new(HttpSender::live()),
+        Arc::new(|| {}),
+        Timing::default(),
+    );
+
+    // Saving lang alone works even before configuring an app, and rejects invalid values.
+    assert!(engine.save(&json!({"lang": "jp"})).is_err());
+    let pre = engine.save(&json!({"lang": "th"})).unwrap();
+    assert_eq!(pre["lang"], "th");
+    assert_eq!(pre["configured"], false);
+
+    // Full save without lang defaults to "en".
+    let en = engine
+        .save(&json!({"app": "ntfy", "server": stub.origin, "topic": "i18n-topic"}))
+        .unwrap();
+    assert_eq!(en["lang"], "en");
+    engine.send_test(&json!({})).unwrap();
+    assert_eq!(stub.requests().pop().unwrap().body, "Century: test notification from this computer.");
+
+    // Switch to Thai with `{"lang": "th"}` only, and verify test + all waiting kinds in Thai.
+    let th = engine.save(&json!({"lang": "th"})).unwrap();
+    assert_eq!(th["lang"], "th");
+    assert_eq!(th["configured"], true);
+    engine.send_test(&json!({})).unwrap();
+    assert_eq!(stub.requests().pop().unwrap().body, "Century: ทดสอบการแจ้งเตือนจากเครื่องนี้");
+
+    let t0 = 50_000_000i64;
+    // 1) Approval in Thai.
+    insert_approval(&store, &session, &task, "req-th-1", t0);
+    assert_eq!(engine.tick_at(t0 + WAIT_DELAY_MS), 1);
+    assert_eq!(
+        stub.requests().pop().unwrap().body,
+        "Century: Loki รอคุณอนุมัติ ที่การ์ด \"Fix login button\""
+    );
+
+    // 2) Question in Thai.
+    let q = store
+        .apply(
+            "prompt.open",
+            json!({
+                "sessionId": session["id"],
+                "runId": session["runId"],
+                "taskId": task["id"],
+                "source": "ask",
+                "spec": {"questions": [{"header": "Lang", "question": "Secret question?", "options": ["A", "B"]}]}
+            }),
+        )
+        .unwrap();
+    let ts0 = t0.to_string();
+    store.test_execute(
+        "UPDATE agent_prompts SET created_at=CAST(?1 AS INTEGER) WHERE id=?2",
+        &[&ts0, q["id"].as_str().unwrap()],
+    );
+    assert_eq!(engine.tick_at(t0 + WAIT_DELAY_MS), 1);
+    assert_eq!(
+        stub.requests().pop().unwrap().body,
+        "Century: Loki รอคำตอบจากคุณ ที่การ์ด \"Fix login button\""
+    );
+
+    // 3) Context full (`session_context.state='full'`) in Thai — never leaks `reason`.
+    store
+        .apply(
+            "context.state",
+            json!({
+                "sessionId": session["id"],
+                "state": "full",
+                "reason": "context limit reached with SECRET_CONTEXT_REASON_999"
+            }),
+        )
+        .unwrap();
+    store.test_execute(
+        "UPDATE session_context SET state_at=CAST(?1 AS INTEGER) WHERE session_id=?2",
+        &[&ts0, session["id"].as_str().unwrap()],
+    );
+    assert_eq!(engine.tick_at(t0 + WAIT_DELAY_MS - 1), 0);
+    assert_eq!(engine.tick_at(t0 + WAIT_DELAY_MS), 1);
+    let body = stub.requests().pop().unwrap().body;
+    assert_eq!(body, "Century: Loki หยุดเพราะบริบทเต็ม ที่การ์ด \"Fix login button\"");
+    assert!(!body.contains("SECRET_CONTEXT_REASON_999"));
+
+    // Same context-full event is never sent twice.
+    assert_eq!(engine.tick_at(t0 + WAIT_DELAY_MS + 60_000), 0);
+
+    // Restart clears it; a later context-full event (new state_at) in English sends again.
+    store
+        .apply("context.state", json!({"sessionId": session["id"], "state": "restarted"}))
+        .unwrap();
+    engine.save(&json!({"lang": "en"})).unwrap();
+    let t1 = t0 + 500_000;
+    let ts1 = t1.to_string();
+    store
+        .apply(
+            "context.state",
+            json!({"sessionId": session["id"], "state": "full", "reason": "full again"}),
+        )
+        .unwrap();
+    store.test_execute(
+        "UPDATE session_context SET state_at=CAST(?1 AS INTEGER) WHERE session_id=?2",
+        &[&ts1, session["id"].as_str().unwrap()],
+    );
+    assert_eq!(engine.tick_at(t1 + WAIT_DELAY_MS), 1);
+    assert_eq!(
+        stub.requests().pop().unwrap().body,
+        "Century: Loki stopped because its context is full on \"Fix login button\"."
+    );
+}

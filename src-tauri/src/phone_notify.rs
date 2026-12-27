@@ -328,6 +328,14 @@ fn validate_ntfy(p: &Value) -> Result<SecretConfig, String> {
     })
 }
 
+pub fn validate_lang(raw: &str) -> Result<&'static str, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "en" => Ok("en"),
+        "th" => Ok("th"),
+        _ => Err("Unsupported language. Use en or th.".into()),
+    }
+}
+
 pub fn validate_config(p: &Value) -> Result<SecretConfig, String> {
     let app = p["app"]
         .as_str()
@@ -361,20 +369,94 @@ fn clean_label(text: &str, max: usize) -> String {
     }
 }
 
+/// Escapes Discord markdown metacharacters and breaks auto-link patterns so untrusted agent or
+/// card names always render as plain literal text (never clickable links or formatted markdown).
+pub fn escape_discord_plain(text: &str) -> String {
+    // Break auto-link detection on http://, https://, and www. with a zero-width space.
+    let mut broken = String::with_capacity(text.len() + 8);
+    let mut rest = text;
+    while !rest.is_empty() {
+        let lower = rest.to_ascii_lowercase();
+        if lower.starts_with("https://") {
+            broken.push_str(&rest[..8]);
+            broken.push('\u{200B}');
+            rest = &rest[8..];
+        } else if lower.starts_with("http://") {
+            broken.push_str(&rest[..7]);
+            broken.push('\u{200B}');
+            rest = &rest[7..];
+        } else if lower.starts_with("www.") {
+            broken.push_str(&rest[..4]);
+            broken.push('\u{200B}');
+            rest = &rest[4..];
+        } else {
+            let ch = rest.chars().next().unwrap();
+            broken.push(ch);
+            rest = &rest[ch.len_utf8()..];
+        }
+    }
+    let mut out = String::with_capacity(broken.len() + 8);
+    for ch in broken.chars() {
+        if matches!(ch, '\\' | '*' | '_' | '~' | '`' | '|' | '>' | '[' | ']' | '(' | ')') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
 /// Builds the notification text from ONLY agent name, card title and kind of wait.
 /// Commands, prompt text, question bodies and paths are never accepted or included.
-pub fn format_waiting_message(item: &WaitingItem) -> String {
-    let agent = clean_label(&item.agent, 60);
-    let agent = if agent.is_empty() { "An agent" } else { &agent };
-    let wait_phrase = match item.wait_kind.as_str() {
-        "question" => "waiting for your answer",
-        "input" => "waiting for your input",
-        "setup" => "waiting for setup approval",
-        _ => "waiting for approval",
+pub fn format_waiting_message(item: &WaitingItem, lang: &str, discord_plain: bool) -> String {
+    let raw_agent = clean_label(&item.agent, 60);
+    let raw_agent = if raw_agent.is_empty() {
+        if lang == "th" { "เอเจนต์" } else { "An agent" }
+    } else {
+        &raw_agent
     };
-    match item.card.as_deref().map(|c| clean_label(c, 80)).filter(|c| !c.is_empty()) {
-        Some(card) => format!("Century: {agent} is {wait_phrase} on \"{card}\"."),
-        None => format!("Century: {agent} is {wait_phrase}."),
+    let agent = if discord_plain {
+        escape_discord_plain(raw_agent)
+    } else {
+        raw_agent.to_owned()
+    };
+    let card = item
+        .card
+        .as_deref()
+        .map(|c| clean_label(c, 80))
+        .filter(|c| !c.is_empty())
+        .map(|c| if discord_plain { escape_discord_plain(&c) } else { c });
+
+    if lang == "th" {
+        let phrase = match item.wait_kind.as_str() {
+            "question" | "input" => "รอคำตอบจากคุณ",
+            "setup" => "รอคุณอนุมัติการตั้งค่า",
+            "context_full" => "หยุดเพราะบริบทเต็ม",
+            _ => "รอคุณอนุมัติ",
+        };
+        match card {
+            Some(c) => format!("Century: {agent} {phrase} ที่การ์ด \"{c}\""),
+            None => format!("Century: {agent} {phrase}"),
+        }
+    } else {
+        let phrase = match item.wait_kind.as_str() {
+            "question" => "is waiting for your answer",
+            "input" => "is waiting for your input",
+            "setup" => "is waiting for setup approval",
+            "context_full" => "stopped because its context is full",
+            _ => "is waiting for approval",
+        };
+        match card {
+            Some(c) => format!("Century: {agent} {phrase} on \"{c}\"."),
+            None => format!("Century: {agent} {phrase}."),
+        }
+    }
+}
+
+pub fn format_test_message(lang: &str) -> &'static str {
+    if lang == "th" {
+        "Century: ทดสอบการแจ้งเตือนจากเครื่องนี้"
+    } else {
+        "Century: test notification from this computer."
     }
 }
 
@@ -489,6 +571,7 @@ impl Sender for HttpSender {
                 let body = json!({
                     "chat_id": chat_id,
                     "text": text,
+                    "link_preview_options": { "is_disabled": true },
                 })
                 .to_string();
                 agent
@@ -499,7 +582,11 @@ impl Sender for HttpSender {
             }
             SecretConfig::Discord { webhook_url } => {
                 let url = self.resolve_url(webhook_url.clone());
-                let body = json!({ "content": text }).to_string();
+                let body = json!({
+                    "content": text,
+                    "allowed_mentions": { "parse": [] },
+                })
+                .to_string();
                 agent
                     .post(&url)
                     .header("Content-Type", "application/json")
@@ -575,21 +662,32 @@ impl PhoneEngine {
 
     pub fn save(&self, p: &Value) -> Result<Value, String> {
         let _guard = self.work_lock.lock().unwrap_or_else(|e| e.into_inner());
-        // Toggle enabled on an existing configured app without re-entering secrets.
+        let parsed_lang = match p.get("lang") {
+            Some(Value::String(s)) => Some(validate_lang(s)?),
+            Some(Value::Null) | None => None,
+            Some(_) => return Err("Unsupported language. Use en or th.".into()),
+        };
+        // Update enabled and/or lang on an existing config (or lang alone) without re-entering secrets.
         if p.get("app").is_none() {
-            if let Some(enabled) = p.get("enabled").and_then(Value::as_bool) {
-                if enabled && self.load_secret()?.is_none() {
+            let enabled = match p.get("enabled") {
+                Some(Value::Bool(b)) => Some(*b),
+                Some(_) => return Err("enabled must be a boolean.".into()),
+                None => None,
+            };
+            if enabled.is_some() || parsed_lang.is_some() {
+                if enabled == Some(true) && self.load_secret()?.is_none() {
                     return Err("Saved phone notification credentials are missing. Re-enter them to enable.".into());
                 }
-                let st = self.store.phone_notify_set_enabled(enabled)?;
+                let st = self.store.phone_notify_update_prefs(enabled, parsed_lang)?;
                 (self.changed)();
                 return Ok(st.to_json());
             }
         }
         let cfg = validate_config(p)?;
         let enabled = p.get("enabled").and_then(Value::as_bool).unwrap_or(true);
+        let lang = parsed_lang.unwrap_or("en");
         self.vault.write(&cfg.to_secret_json())?;
-        let st = self.store.phone_notify_save_meta(cfg.app_name(), enabled)?;
+        let st = self.store.phone_notify_save_meta(cfg.app_name(), enabled, lang)?;
         (self.changed)();
         Ok(st.to_json())
     }
@@ -603,6 +701,15 @@ impl PhoneEngine {
     }
 
     pub fn send_test(&self, p: &Value) -> Result<Value, String> {
+        let lang = match p.get("lang") {
+            Some(Value::String(s)) => validate_lang(s)?.to_owned(),
+            Some(Value::Null) | None => self
+                .store
+                .phone_notify_status()
+                .map(|s| s.lang)
+                .unwrap_or_else(|_| "en".to_owned()),
+            Some(_) => return Err("Unsupported language. Use en or th.".into()),
+        };
         let (cfg, using_saved) = if p.get("app").is_some() {
             (validate_config(p)?, false)
         } else {
@@ -613,7 +720,7 @@ impl PhoneEngine {
         };
         let app = cfg.app_name();
         self.sender
-            .send(&cfg, "Century: test notification from this computer.")
+            .send(&cfg, format_test_message(&lang))
             .map_err(|e| e.message)?;
         if using_saved {
             let _ = self.store.phone_notify_record_test_ok();
@@ -707,6 +814,7 @@ impl PhoneEngine {
             }
         };
 
+        let is_discord = matches!(cfg, SecretConfig::Discord { .. });
         let mut sent = 0usize;
         for item in due {
             let prev_attempts = self
@@ -717,7 +825,7 @@ impl PhoneEngine {
                 .map(|s| s.attempts)
                 .unwrap_or(0);
             let attempt = prev_attempts + 1;
-            let text = format_waiting_message(&item);
+            let text = format_waiting_message(&item, &status.lang, is_discord);
             match self.sender.send(&cfg, &text) {
                 Ok(()) => {
                     sent += 1;

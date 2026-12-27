@@ -17,6 +17,7 @@ pub struct Status {
     pub configured: bool,
     pub app: Option<String>,
     pub enabled: bool,
+    pub lang: String,
     pub consecutive_failures: i64,
     pub disabled_reason: Option<String>,
     pub disabled_at: Option<i64>,
@@ -30,6 +31,7 @@ impl Default for Status {
             configured: false,
             app: None,
             enabled: false,
+            lang: "en".into(),
             consecutive_failures: 0,
             disabled_reason: None,
             disabled_at: None,
@@ -45,6 +47,7 @@ impl Status {
             "configured": self.configured,
             "app": self.app,
             "enabled": self.enabled,
+            "lang": self.lang,
             "consecutiveFailures": self.consecutive_failures,
             "disabledReason": self.disabled_reason,
             "disabledAt": self.disabled_at,
@@ -78,6 +81,7 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
             single INTEGER PRIMARY KEY CHECK(single=1),
             app TEXT CHECK(app IS NULL OR app IN ('telegram','discord','ntfy')),
             enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0, 1)),
+            lang TEXT NOT NULL DEFAULT 'en' CHECK(lang IN ('en','th')),
             consecutive_failures INTEGER NOT NULL DEFAULT 0,
             disabled_reason TEXT NOT NULL DEFAULT '',
             disabled_at INTEGER,
@@ -94,6 +98,14 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
             updated_at INTEGER NOT NULL
         );",
     )?;
+    let has_lang: bool = db
+        .prepare("SELECT 1 FROM pragma_table_info('phone_notify_config') WHERE name='lang'")?
+        .exists([])?;
+    if !has_lang {
+        db.execute_batch(
+            "ALTER TABLE phone_notify_config ADD COLUMN lang TEXT NOT NULL DEFAULT 'en' CHECK(lang IN ('en','th'));",
+        )?;
+    }
     Ok(())
 }
 
@@ -105,7 +117,7 @@ fn non_empty(s: String) -> Option<String> {
 pub(super) fn status_from_db(db: &Connection) -> Result<Status> {
     let row = db
         .query_row(
-            "SELECT app, enabled, consecutive_failures, disabled_reason, disabled_at, last_sent_at, last_error
+            "SELECT app, enabled, lang, consecutive_failures, disabled_reason, disabled_at, last_sent_at, last_error
              FROM phone_notify_config WHERE single=1",
             [],
             |r| {
@@ -115,16 +127,158 @@ pub(super) fn status_from_db(db: &Connection) -> Result<Status> {
                     configured,
                     app,
                     enabled: configured && r.get::<_, i64>(1)? != 0,
-                    consecutive_failures: r.get(2)?,
-                    disabled_reason: non_empty(r.get::<_, String>(3)?),
-                    disabled_at: r.get(4)?,
-                    last_sent_at: r.get(5)?,
-                    last_error: non_empty(r.get::<_, String>(6)?),
+                    lang: r.get(2)?,
+                    consecutive_failures: r.get(3)?,
+                    disabled_reason: non_empty(r.get::<_, String>(4)?),
+                    disabled_at: r.get(5)?,
+                    last_sent_at: r.get(6)?,
+                    last_error: non_empty(r.get::<_, String>(7)?),
                 })
             },
         )
         .optional()?;
     Ok(row.unwrap_or_default())
+}
+
+/// Marks all currently waiting items as already handled so enabling or saving a new phone
+/// notification config never floods the owner with stale backlog items.
+fn baseline_open_items(db: &Connection, ts: i64) -> Result<()> {
+    for item in waiting_items_from_db(db)? {
+        db.execute(
+            "INSERT OR IGNORE INTO phone_notify_items(item_key, status, attempts, next_attempt_at, sent_at, updated_at)
+             VALUES(?1, 'sent', 0, 0, ?2, ?2)",
+            params![item.item_key, ts],
+        )?;
+    }
+    Ok(())
+}
+
+fn waiting_items_from_db(db: &Connection) -> Result<Vec<WaitingItem>> {
+    let mut items = Vec::new();
+
+    // 1. Open managed approvals (`requests`).
+    {
+        let mut stmt = db.prepare(
+            "SELECT r.id, s.name, t.title, r.created_at
+             FROM requests r
+             JOIN sessions s ON s.id = r.session_id
+             JOIN workspaces w ON w.id = s.workspace_id
+             LEFT JOIN tasks t ON t.id = coalesce(r.task_id, s.task_id)
+               AND t.workspace_id = w.id AND t.archived_at IS NULL
+             WHERE r.status IN ('pending', 'sending')
+               AND w.sample = 0
+               AND s.id NOT IN (SELECT session_id FROM deleted_sessions)
+             ORDER BY r.created_at ASC, r.id ASC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(WaitingItem {
+                item_key: format!("approval:{}", r.get::<_, String>(0)?),
+                agent: r.get(1)?,
+                card: r.get(2)?,
+                wait_kind: "approval".into(),
+                created_at: r.get(3)?,
+            })
+        })?;
+        for row in rows {
+            items.push(row?);
+        }
+    }
+
+    // 2. Open owner input requests (`project_inputs` where target = 'you').
+    {
+        let mut stmt = db.prepare(
+            "SELECT i.id, s.name, t.title, i.created_at
+             FROM project_inputs i
+             JOIN sessions s ON s.id = i.session_id
+             JOIN workspaces w ON w.id = i.workspace_id
+             JOIN tasks t ON t.id = i.task_id AND t.workspace_id = w.id AND t.archived_at IS NULL
+             WHERE i.answer_id IS NULL
+               AND i.target = 'you'
+               AND w.sample = 0
+               AND s.id NOT IN (SELECT session_id FROM deleted_sessions)
+             ORDER BY i.created_at ASC, i.id ASC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(WaitingItem {
+                item_key: format!("input:{}", r.get::<_, String>(0)?),
+                agent: r.get(1)?,
+                card: r.get(2)?,
+                wait_kind: "input".into(),
+                created_at: r.get(3)?,
+            })
+        })?;
+        for row in rows {
+            items.push(row?);
+        }
+    }
+
+    // 3. Open agent prompts (`agent_prompts`, excluding `source='codex'` already in `requests`).
+    {
+        let mut stmt = db.prepare(
+            "SELECT p.id, s.name, t.title, p.source, p.created_at
+             FROM agent_prompts p
+             JOIN sessions s ON s.id = p.session_id
+             JOIN workspaces w ON w.id = s.workspace_id
+             LEFT JOIN tasks t ON t.id = p.task_id
+               AND t.workspace_id = w.id AND t.archived_at IS NULL
+             WHERE p.status = 'pending'
+               AND p.source <> 'codex'
+               AND w.sample = 0
+               AND s.id NOT IN (SELECT session_id FROM deleted_sessions)
+             ORDER BY p.created_at ASC, p.id ASC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            let source: String = r.get(3)?;
+            let wait_kind = match source.as_str() {
+                "ask" => "question",
+                "setup" => "setup",
+                _ => "approval",
+            };
+            Ok(WaitingItem {
+                item_key: format!("prompt:{}", r.get::<_, String>(0)?),
+                agent: r.get(1)?,
+                card: r.get(2)?,
+                wait_kind: wait_kind.into(),
+                created_at: r.get(4)?,
+            })
+        })?;
+        for row in rows {
+            items.push(row?);
+        }
+    }
+
+    // 4. Agents stopped because their context is full (`session_context.state='full'`).
+    {
+        let mut stmt = db.prepare(
+            "SELECT sc.session_id, s.name, t.title, sc.state_at
+             FROM session_context sc
+             JOIN sessions s ON s.id = sc.session_id
+             JOIN workspaces w ON w.id = s.workspace_id
+             LEFT JOIN tasks t ON t.id = s.task_id
+               AND t.workspace_id = w.id AND t.archived_at IS NULL
+             WHERE sc.state = 'full'
+               AND w.sample = 0
+               AND s.id NOT IN (SELECT session_id FROM deleted_sessions)
+             ORDER BY sc.state_at ASC, sc.session_id ASC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            let sid: String = r.get(0)?;
+            let state_at: i64 = r.get(3)?;
+            Ok(WaitingItem {
+                item_key: format!("context:{sid}:{state_at}"),
+                agent: r.get(1)?,
+                card: r.get(2)?,
+                wait_kind: "context_full".into(),
+                created_at: state_at,
+            })
+        })?;
+        for row in rows {
+            items.push(row?);
+        }
+    }
+
+    items.sort_by(|a, b| a.created_at.cmp(&b.created_at).then_with(|| a.item_key.cmp(&b.item_key)));
+    Ok(items)
 }
 
 /// Non-secret summary embedded in `snapshot()["phoneNotify"]` so Needs you can surface an
@@ -159,50 +313,90 @@ impl Store {
         status_from_db(&db).map_err(|e| e.to_string())
     }
 
-    pub fn phone_notify_save_meta(&self, app: &str, enabled: bool) -> std::result::Result<Status, String> {
-        let db = self.db.lock().map_err(|_| "The local board connection is unavailable.")?;
+    pub fn phone_notify_save_meta(&self, app: &str, enabled: bool, lang: &str) -> std::result::Result<Status, String> {
+        let mut db = self.db.lock().map_err(|_| "The local board connection is unavailable.")?;
+        let tx = db.transaction().map_err(|e| e.to_string())?;
         let ts = now();
-        db.execute(
+        tx.execute(
             "INSERT INTO phone_notify_config
-               (single, app, enabled, consecutive_failures, disabled_reason, disabled_at, last_error, updated_at)
-             VALUES (1, ?1, ?2, 0, '', NULL, '', ?3)
+               (single, app, enabled, lang, consecutive_failures, disabled_reason, disabled_at, last_error, updated_at)
+             VALUES (1, ?1, ?2, ?3, 0, '', NULL, '', ?4)
              ON CONFLICT(single) DO UPDATE SET
                app = excluded.app,
                enabled = excluded.enabled,
+               lang = excluded.lang,
                consecutive_failures = 0,
                disabled_reason = '',
                disabled_at = NULL,
                last_error = '',
                updated_at = excluded.updated_at",
-            params![app, i64::from(enabled), ts],
+            params![app, i64::from(enabled), lang, ts],
         )
         .map_err(|e| e.to_string())?;
-        status_from_db(&db).map_err(|e| e.to_string())
+        if enabled {
+            baseline_open_items(&tx, ts).map_err(|e| e.to_string())?;
+        }
+        let st = status_from_db(&tx).map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(st)
     }
 
-    pub fn phone_notify_set_enabled(&self, enabled: bool) -> std::result::Result<Status, String> {
-        let db = self.db.lock().map_err(|_| "The local board connection is unavailable.")?;
-        let current = status_from_db(&db).map_err(|e| e.to_string())?;
-        if !current.configured {
+    pub fn phone_notify_update_prefs(
+        &self,
+        enabled: Option<bool>,
+        lang: Option<&str>,
+    ) -> std::result::Result<Status, String> {
+        let mut db = self.db.lock().map_err(|_| "The local board connection is unavailable.")?;
+        let tx = db.transaction().map_err(|e| e.to_string())?;
+        let current = status_from_db(&tx).map_err(|e| e.to_string())?;
+        let ts = now();
+        if enabled.is_some() && !current.configured {
             return Err("Configure a phone notification app first.".into());
         }
-        let ts = now();
-        if enabled {
-            db.execute(
-                "UPDATE phone_notify_config
-                 SET enabled=1, consecutive_failures=0, disabled_reason='', disabled_at=NULL, last_error='', updated_at=?1
-                 WHERE single=1",
-                params![ts],
+        let next_lang = lang.unwrap_or(current.lang.as_str());
+        if !current.configured {
+            // Allow saving `{"lang": "th"}` before an app is configured.
+            tx.execute(
+                "INSERT INTO phone_notify_config(single, app, enabled, lang, updated_at)
+                 VALUES(1, NULL, 0, ?1, ?2)
+                 ON CONFLICT(single) DO UPDATE SET lang=excluded.lang, updated_at=excluded.updated_at",
+                params![next_lang, ts],
             )
             .map_err(|e| e.to_string())?;
         } else {
-            db.execute(
-                "UPDATE phone_notify_config SET enabled=0, updated_at=?1 WHERE single=1",
-                params![ts],
-            )
-            .map_err(|e| e.to_string())?;
+            match enabled {
+                Some(true) => {
+                    tx.execute(
+                        "UPDATE phone_notify_config
+                         SET enabled=1, lang=?1, consecutive_failures=0, disabled_reason='',
+                             disabled_at=NULL, last_error='', updated_at=?2
+                         WHERE single=1",
+                        params![next_lang, ts],
+                    )
+                    .map_err(|e| e.to_string())?;
+                    if !current.enabled {
+                        baseline_open_items(&tx, ts).map_err(|e| e.to_string())?;
+                    }
+                }
+                Some(false) => {
+                    tx.execute(
+                        "UPDATE phone_notify_config SET enabled=0, lang=?1, updated_at=?2 WHERE single=1",
+                        params![next_lang, ts],
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+                None => {
+                    tx.execute(
+                        "UPDATE phone_notify_config SET lang=?1, updated_at=?2 WHERE single=1",
+                        params![next_lang, ts],
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+            }
         }
-        status_from_db(&db).map_err(|e| e.to_string())
+        let st = status_from_db(&tx).map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(st)
     }
 
     pub fn phone_notify_delete_meta(&self) -> std::result::Result<Status, String> {
@@ -231,113 +425,7 @@ impl Store {
     /// commands, question text, details or secrets.
     pub fn phone_notify_waiting_items(&self) -> std::result::Result<Vec<WaitingItem>, String> {
         let db = self.db.lock().map_err(|_| "The local board connection is unavailable.")?;
-        let mut items = Vec::new();
-
-        // 1. Open managed approvals (`requests`).
-        {
-            let mut stmt = db
-                .prepare(
-                    "SELECT r.id, s.name, t.title, r.created_at
-                     FROM requests r
-                     JOIN sessions s ON s.id = r.session_id
-                     JOIN workspaces w ON w.id = s.workspace_id
-                     LEFT JOIN tasks t ON t.id = coalesce(r.task_id, s.task_id)
-                       AND t.workspace_id = w.id AND t.archived_at IS NULL
-                     WHERE r.status IN ('pending', 'sending')
-                       AND w.sample = 0
-                       AND s.id NOT IN (SELECT session_id FROM deleted_sessions)
-                     ORDER BY r.created_at ASC, r.id ASC",
-                )
-                .map_err(|e| e.to_string())?;
-            let rows = stmt
-                .query_map([], |r| {
-                    Ok(WaitingItem {
-                        item_key: format!("approval:{}", r.get::<_, String>(0)?),
-                        agent: r.get(1)?,
-                        card: r.get(2)?,
-                        wait_kind: "approval".into(),
-                        created_at: r.get(3)?,
-                    })
-                })
-                .map_err(|e| e.to_string())?;
-            for row in rows {
-                items.push(row.map_err(|e| e.to_string())?);
-            }
-        }
-
-        // 2. Open owner input requests (`project_inputs` where target = 'you').
-        {
-            let mut stmt = db
-                .prepare(
-                    "SELECT i.id, s.name, t.title, i.created_at
-                     FROM project_inputs i
-                     JOIN sessions s ON s.id = i.session_id
-                     JOIN workspaces w ON w.id = i.workspace_id
-                     JOIN tasks t ON t.id = i.task_id AND t.workspace_id = w.id AND t.archived_at IS NULL
-                     WHERE i.answer_id IS NULL
-                       AND i.target = 'you'
-                       AND w.sample = 0
-                       AND s.id NOT IN (SELECT session_id FROM deleted_sessions)
-                     ORDER BY i.created_at ASC, i.id ASC",
-                )
-                .map_err(|e| e.to_string())?;
-            let rows = stmt
-                .query_map([], |r| {
-                    Ok(WaitingItem {
-                        item_key: format!("input:{}", r.get::<_, String>(0)?),
-                        agent: r.get(1)?,
-                        card: r.get(2)?,
-                        wait_kind: "input".into(),
-                        created_at: r.get(3)?,
-                    })
-                })
-                .map_err(|e| e.to_string())?;
-            for row in rows {
-                items.push(row.map_err(|e| e.to_string())?);
-            }
-        }
-
-        // 3. Open agent prompts (`agent_prompts`, excluding `source='codex'` already in `requests`).
-        {
-            let mut stmt = db
-                .prepare(
-                    "SELECT p.id, s.name, t.title, p.source, p.created_at
-                     FROM agent_prompts p
-                     JOIN sessions s ON s.id = p.session_id
-                     JOIN workspaces w ON w.id = s.workspace_id
-                     LEFT JOIN tasks t ON t.id = p.task_id
-                       AND t.workspace_id = w.id AND t.archived_at IS NULL
-                     WHERE p.status = 'pending'
-                       AND p.source <> 'codex'
-                       AND w.sample = 0
-                       AND s.id NOT IN (SELECT session_id FROM deleted_sessions)
-                     ORDER BY p.created_at ASC, p.id ASC",
-                )
-                .map_err(|e| e.to_string())?;
-            let rows = stmt
-                .query_map([], |r| {
-                    let source: String = r.get(3)?;
-                    let wait_kind = match source.as_str() {
-                        "ask" => "question",
-                        "setup" => "setup",
-                        _ => "approval",
-                    };
-                    Ok(WaitingItem {
-                        item_key: format!("prompt:{}", r.get::<_, String>(0)?),
-                        agent: r.get(1)?,
-                        card: r.get(2)?,
-                        wait_kind: wait_kind.into(),
-                        created_at: r.get(4)?,
-                    })
-                })
-                .map_err(|e| e.to_string())?;
-            for row in rows {
-                items.push(row.map_err(|e| e.to_string())?);
-            }
-        }
-
-        items.sort_by(|a, b| a.created_at.cmp(&b.created_at).then_with(|| a.item_key.cmp(&b.item_key)));
-        Ok(items)
+        waiting_items_from_db(&db).map_err(|e| e.to_string())
     }
 
     pub fn phone_notify_item_state(&self, item_key: &str) -> std::result::Result<Option<ItemState>, String> {
