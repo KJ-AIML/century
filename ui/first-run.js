@@ -9,7 +9,7 @@ import { esc, icon, avatar } from "./visuals.js";
 import { realProjects } from "./portfolio.js";
 import * as sk from "./skeleton.js";
 import { toolHelp, layoutOf, requiredKeysOf, missingKeys, chatChannels, confirmBar, scope,
-  layoutSection, filesSection, channelsSection, joinSection, briefSection, keysSection, valuesSection, profileSection, deviceReposSection } from "./setup-edit.js";
+  layoutSection, filesSection, channelsSection, joinSection, briefSection, keysSection, valuesSection, profileSection, deviceReposSection, setupTarget } from "./setup-edit.js";
 
 const PROVIDERS = ["Codex", "Claude", "Agy", "OpenCode", "Grok", "Pi"];
 const INTRO_KEY = "century-first-run-intro";
@@ -351,10 +351,8 @@ export function spaceSetup(s, d) {
   const sp = detail.space;
   if (d.check) return setupCheck(s, d, sp, closeBtn);
   const step = Math.max(1, Math.min(4, Number(d.step) || 1));
-  const sep = d.platform === "windows" ? "\\" : "/";
-  const basePath = d.pathMode === "custom" ? (d.customBase || d.defaultBase || "") : (d.defaultBase || "./workspaces");
   const wsFolder = d.wsFolderName || sp.wsFolderName || "space-ws";
-  const fullTarget = `${String(basePath).replace(/[\\/]+$/, "")}${sep}${wsFolder}`;
+  const fullTarget = setupTarget({ ...d, detail });
   // Editable setup (setup-edit.js): Space-wide sections save to the relay at once; this
   // device's choices apply with "Make folder and join".
   const sd = { ...d, detail };

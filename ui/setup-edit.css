@@ -61,6 +61,21 @@
 :is(#modal, #page .sa-setup, #page #sa-device) .se-val input[type="password"] { flex: 0 1 200px; min-width: 110px; height: 30px; }
 :is(#modal, #page .sa-setup, #page #sa-device) .se-inline { display: inline-flex; align-items: center; gap: 6px; flex: none; margin: 0; font-size: 12.5px; color: var(--fg-soft); cursor: pointer; }
 
+:is(#modal, #page .sa-setup, #page #sa-device) .se-dev-repo > :is(.fr-btn, .fr-text-btn) { margin-left: auto; }
+:is(#modal, #page .sa-setup, #page #sa-device) .se-dev-repo > :is(.fr-btn, .fr-text-btn) + :is(.sw-pill, .se-pill-warn) { margin-left: 0; }
+:is(#modal, #page .sa-setup, #page #sa-device) .se-dev-repo .sw-pill { flex: none; }
+
+/* ---------- a picked folder (Use existing…) ---------- */
+:is(#modal, #page .sa-setup, #page #sa-device) .se-row.se-picked { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 10px 12px 14px; background: var(--bg-inset); }
+:is(#modal, #page .sa-setup, #page #sa-device) .se-picked-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+:is(#modal, #page .sa-setup, #page #sa-device) .se-picked-head .glyph { flex: none; color: var(--fg-icon); }
+:is(#modal, #page .sa-setup, #page #sa-device) .se-picked-head code { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+:is(#modal, #page .sa-setup, #page #sa-device) .se-picked :is(p, dl) { margin: 0; font-size: 12px; line-height: 18px; }
+:is(#modal, #page .sa-setup, #page #sa-device) .se-picked dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; }
+:is(#modal, #page .sa-setup, #page #sa-device) .se-picked dt { color: var(--fg-muted); }
+:is(#modal, #page .sa-setup, #page #sa-device) .se-picked dd { margin: 0; overflow-wrap: anywhere; }
+:is(#modal, #page .sa-setup, #page #sa-device) .se-picked-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+
 /* ---------- add rows ---------- */
 :is(#modal, #page .sa-setup, #page #sa-device) .se-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 :is(#modal, #page .sa-setup, #page #sa-device) .se-add input:not([type="checkbox"]), :is(#modal, #page .sa-setup, #page #sa-device) .se-add select { flex: 1 1 160px; min-width: 0; height: 32px; }

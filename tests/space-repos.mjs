@@ -16,7 +16,9 @@ import {
   reposSection,
   repoUrlError,
   spaceSetupSections,
+  setupTarget,
   spaceSetupState,
+  wsPathOf,
 } from "../ui/setup-edit.js";
 
 const now = Date.now();
@@ -110,6 +112,37 @@ const thSetup = spaceSetupSections(draft, true, "loom-ws", "Work in repos/.");
 assert.match(thSetup, /บันทึกงานเอเจนต์ขึ้น git เมื่อจบรอบ/);
 assert.match(autoCheckpointSection(draft, true), /บันทึกงานขึ้น git อัตโนมัติ/);
 assert.match(deviceReposSection(draft, true), /โคลนที่ยังไม่มี/);
+
+// Using a checkout this device already has: offer, match, mismatch, linked, broken
+const devRepos = (extra, th = false) => deviceReposSection({ detail, repoStatus: draft.repoStatus, ...extra }, th);
+assert.match(devRepos({}), /data-act="se-repo-pick" data-id="loom-pitch"/);
+assert.doesNotMatch(devRepos({}), /data-act="se-repo-pick" data-id="loom-api"/, "a cloned repo needs no folder");
+assert.doesNotMatch(devRepos({ detail: { ...detail, local: null } }), /se-repo-pick/, "nowhere to link before setup");
+const pick = { name: "loom-pitch", state: "match", path: "/Users/me/code/loom-pitch", display: "~/code/loom-pitch", branch: "fix/login", changed: 3, origin: "git@github.com:org/loom-pitch.git" };
+const matchHtml = devRepos({ repoPick: pick });
+assert.match(matchHtml, /On branch fix\/login, with 3 uncommitted files\./);
+assert.match(matchHtml, /data-act="se-repo-link"/);
+assert.match(matchHtml, /Nothing is moved, copied or deleted/);
+assert.match(devRepos({ repoPick: { ...pick, changed: 1 } }), /with 1 uncommitted file\./);
+const diffHtml = devRepos({ repoPick: { ...pick, state: "different", origin: "https://github.com/org/<b>.git" } });
+assert.match(diffHtml, /Different repository/);
+assert.match(diffHtml, /org\/&lt;b&gt;\.git/);
+assert.match(diffHtml, /data-act="se-repo-pick-add"/);
+assert.doesNotMatch(diffHtml, /data-act="se-repo-link"/, "a different repo can't be linked");
+const plainHtml = devRepos({ repoPick: { ...pick, state: "not-git", origin: undefined } });
+assert.match(plainHtml, /Not a git repository/);
+assert.doesNotMatch(plainHtml, /se-repo-link|se-repo-pick-add/);
+const linkedStatus = (state) => ({ gitAvailable: true, repos: [{ name: "loom-pitch", state, linkedTo: "~/code/loom-pitch" }, { name: "loom-api", state: "cloned" }] });
+const linkedHtml = devRepos({ repoStatus: linkedStatus("cloned") });
+assert.match(linkedHtml, /Using your folder/);
+assert.match(linkedHtml, /~\/code\/loom-pitch/);
+assert.match(linkedHtml, /data-act="se-repo-unlink" data-id="loom-pitch"/);
+assert.match(linkedHtml, /Your files stay where they are/);
+assert.match(devRepos({ repoStatus: linkedStatus("broken") }), /Folder not found/);
+assert.match(devRepos({ repoPick: pick }, true), /ใช้โฟลเดอร์นี้/);
+assert.equal(setupTarget({ platform: "windows", pathMode: "custom", customBase: "D:\\work\\", wsFolderName: "loom-ws" }), "D:\\work\\loom-ws");
+assert.equal(wsPathOf({ type: "space-onboard", defaultBase: "/base", wsFolderName: "new-ws", detail }), "/base/new-ws");
+assert.equal(wsPathOf({ detail }), "/tmp/loom-ws");
 
 // 3. Setup propose diff card with repos
 const propSpec = cleanSpec({
