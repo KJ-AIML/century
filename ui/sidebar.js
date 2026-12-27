@@ -13,7 +13,7 @@ const attr = (name, value) => (value === undefined || value === null || value ==
  *  lead                      HTML for the 16 px leading slot (icon, stage ring, avatar)
  *  label, sub                text (escaped here); sub makes the row tall
  *  count                     muted trailing number; badge: warn count (Needs you)
- *  pill                      small trailing pill text ("Join"); dot: "warn" | "ok" | "info" signal dot
+ *  pill                      small trailing pill text ("Join"); dot: "warn" | "ok" | "work" | "info" signal dot
  *  meta                      trailing HTML (already escaped) after the counts
  *  current, unread, muted    states; cls extra classes; title tooltip; tag "div" for static rows
  */
@@ -161,7 +161,7 @@ export function connectSidebarKeys(sidebar) {
     if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !["ArrowDown", "ArrowUp"].includes(e.key)) return;
     const t = e.target;
     if (t?.closest?.("input, textarea, select, [contenteditable], .work-card, dialog[open]")) return;
-    const rows = rowsIn(sidebar).filter((el) => el.matches(".sb-row"));
+    const rows = rowsIn(sidebar).filter((el) => el.matches(".sb-row:not(.rail-tasks-more)"));
     if (!rows.length) return;
     const at = rows.findIndex((el) => el.getAttribute("aria-current") === "page" || el.classList.contains("is-active"));
     const next = at < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)));

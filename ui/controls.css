@@ -101,3 +101,13 @@ input[type="checkbox"]:not(#_)[aria-invalid="true"] { border-color: var(--danger
 
 /* ---------- dates and numbers (frame 04) ---------- */
 .stamp { font: 400 12px/1.5 var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ---------- "are you sure?" (confirm.js), on top of any open dialog ---------- */
+.confirm-dialog {
+  width: min(400px, calc(100% - 32px)); margin: auto; padding: 20px 22px; border: 1px solid var(--border-strong);
+  border-radius: var(--dialog-radius); background: var(--bg-surface); color: var(--fg-default); box-shadow: var(--surface-elev-3);
+}
+.confirm-dialog h2 { margin: 0; font-size: var(--text-16); font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.confirm-dialog p { margin: 8px 0 0; color: var(--fg-soft); font-size: var(--text-13); line-height: 1.5; overflow-wrap: anywhere; }
+.confirm-dialog .modal-foot { margin-top: 18px; }
+#confirm .button.danger { border-color: var(--danger-border); background: var(--danger-bg); color: var(--danger-fg); }

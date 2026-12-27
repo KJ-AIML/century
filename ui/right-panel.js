@@ -73,7 +73,7 @@ export function openTool(s, tool, resource = "", title = "") {
   if (!TOOL[tool]) return "";
   const p = ensure(s), key = tabKey(tool, String(resource || ""));
   if (!p.tabs.some((t) => t.key === key)) {
-    if (p.tabs.length >= MAX_TABS && !closeFiles(s, [p.tabs[0]])) return p.active;
+    if (p.tabs.length >= MAX_TABS && !closeFiles(s, [p.tabs[0]], () => { openTool(s, tool, resource, title); savePanels(s); })) return p.active;
     p.tabs.push({ key, tool, resource: String(resource || ""), title: String(title || "") });
     if (p.tabs.length > MAX_TABS) p.tabs.splice(0, p.tabs.length - MAX_TABS);
   }
@@ -84,7 +84,7 @@ export function openTool(s, tool, resource = "", title = "") {
 /** Close one tab; the one before it (or Details) becomes active if it was. */
 export function closeTab(s, key) {
   const p = ensure(s), i = p.tabs.findIndex((t) => t.key === key);
-  if (i < 0 || !closeFiles(s, [p.tabs[i]])) return p.active;
+  if (i < 0 || !closeFiles(s, [p.tabs[i]], () => { closeTab(s, key); savePanels(s); })) return p.active;
   p.tabs.splice(i, 1);
   if (p.active === key) p.active = p.tabs[i - 1]?.key || p.tabs[i]?.key || "details";
   p.menu = false;
@@ -92,7 +92,7 @@ export function closeTab(s, key) {
 }
 export function closeOtherTabs(s, key) {
   const p = ensure(s);
-  if (!closeFiles(s, p.tabs.filter(t => t.key !== key))) return;
+  if (!closeFiles(s, p.tabs.filter(t => t.key !== key), () => { closeOtherTabs(s, key); savePanels(s); })) return;
   p.tabs = p.tabs.filter((t) => t.key === key);
   p.active = p.tabs.length ? key : "details";
   p.menu = false;
@@ -100,7 +100,7 @@ export function closeOtherTabs(s, key) {
 /** Close every tool tab. Details stays. */
 export function closeAllTabs(s) {
   const p = ensure(s);
-  if (!closeFiles(s, p.tabs)) return;
+  if (!closeFiles(s, p.tabs, () => { closeAllTabs(s); savePanels(s); })) return;
   p.tabs = [];
   p.active = "details";
   p.menu = false;

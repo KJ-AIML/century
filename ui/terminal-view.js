@@ -56,7 +56,7 @@ export function terminalStatus(row, signal = "") {
   if (row.exited) return { text: isAgentTab(row.options?.taskId) ? "Agent exited" : "Shell exited", tone: "muted" };
   if (!row.id) return { text: "Starting…", tone: "muted" };
   if (signal === "attention") return { text: "Needs input", tone: "warn" };
-  if (signal === "working") return { text: "Working", tone: "ok" };
+  if (signal === "working") return { text: "Working", tone: "work" };
   if (signal === "unread") return { text: "New output", tone: "info" };
   return { text: "Connected", tone: "ok" };
 }

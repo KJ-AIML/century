@@ -205,6 +205,21 @@ export function sortNew(list) {
   );
 }
 
+/**
+ * TASKS in the sidebar: `shown` holds the cards that wait for the owner, are in progress or in
+ * review, and the open card (even a finished one); `more` the other open cards ("Show N more").
+ * Finished cards are on the Board only. Both keep the order of `cards`.
+ */
+export function sideTasks(cards, { toneOf, needs = () => false, current = "" }) {
+  const shown = [], more = [];
+  for (const card of cards) {
+    const tone = toneOf(card);
+    if (needs(card) || card.id === current || tone === "in_progress" || tone === "review") shown.push(card);
+    else if (tone !== "done") more.push(card);
+  }
+  return { shown, more };
+}
+
 // R3 Local sidebar (design: IA.md section 1, COMPONENTS.md "Row" / "Section label" / "Sidebar header").
 // #nav holds the place header, the path row and the view rows; #rail-tasks the TASKS section;
 // #rail-sessions (inside details.rail-group) the AGENTS section. Kept selectors: #nav [data-view=*],
@@ -272,23 +287,30 @@ export function rail(s) {
     !global && {view:"board", label:"Board", glyph:"board", current:s.view === "board", count:tasks(s).length || ""},
     !global && {view:"sessions", label:"Sessions", glyph:"people", current:s.view === "sessions", count:roster.length || ""},
     !global && {act:"sidebar-terminal", label:"Terminal", glyph:"terminal", current:s.view === "terminal", count:term.count || "", title:termTip,
-      dot:term.signal === "attention" ? "warn" : term.signal === "unread" ? "info" : term.signal === "working" ? "ok" : "",
+      dot:term.signal === "attention" ? "warn" : term.signal === "unread" ? "info" : term.signal === "working" ? "work" : "",
       muted:!termOk && !term.count, attrs:(!termOk && !term.count) ? 'aria-disabled="true"' : ""},
     {view:"quotas", label:"Insights", glyph:"chart", current:insightsOn},
   ].filter(Boolean).map(row => sideRow({act:row.act || "nav", view:row.view, cls:"nav-item", lead:icon(row.glyph, 16), label:row.label,
     current:row.current, badge:row.badge, count:row.count, dot:row.dot, muted:row.muted, title:row.title, attrs:row.attrs})).join("");
 
-  // TASKS: one row per task card, newest first, stage ring + Needs you count.
+  // TASKS: the cards that matter now, newest first, stage ring + Needs you count; the rest folds.
   const taskNeeds = new Map();
   for (const item of owner) if (item.task && item.row.status !== "sending") taskNeeds.set(item.task.id, (taskNeeds.get(item.task.id) || 0) + 1);
   const workflow = w ? projectStages(s.data, w.id) : [];
+  const stepOf = card => workflow.find(item => item.stage === card.stage);
+  const openCard = s.view === "desk" ? s.taskId : "";
+  const taskRow = card => sideRow({act:"task", id:card.id, cls:"nav-item rail-task", lead:stageRing(stageTone(stepOf(card), card.stage), stepOf(card)?.label || card.stage),
+    label:card.title, title:card.title, current:openCard === card.id, badge:taskNeeds.get(card.id) || ""});
+  const allTasks = !global && w ? sortNew(tasks(s)) : [];
+  const {shown, more} = sideTasks(allTasks, {toneOf:card => stageTone(stepOf(card), card.stage), needs:card => taskNeeds.has(card.id), current:openCard});
+  const unfolded = Boolean(s.railTasksOpen?.[w?.id]);
+  const foldRow = more.length ? sideRow({act:"rail-tasks-more", cls:"is-muted rail-tasks-more", lead:icon(unfolded ? "up" : "down", 13),
+    label:unfolded ? (chatTh() ? "แสดงน้อยลง" : "Show less") : (chatTh() ? `แสดงอีก ${more.length} ใบ` : `Show ${more.length} more`), attrs:`aria-expanded="${unfolded}"`}) : "";
   const cards = !global && w
     ? sideLabel("Tasks", sideIconButton("plus", "new-task", "New task")) +
-      (sortNew(tasks(s)).map(card => {
-        const step = workflow.find(item => item.stage === card.stage);
-        return sideRow({act:"task", id:card.id, cls:"nav-item rail-task", lead:stageRing(stageTone(step, card.stage), step?.label || card.stage),
-          label:card.title, title:card.title, current:s.view === "desk" && s.taskId === card.id, badge:taskNeeds.get(card.id) || ""});
-      }).join("") || sideRow({act:"new-task", cls:"is-muted", lead:icon("plus", 15), label:"Create your first task"}))
+      (!allTasks.length ? sideRow({act:"new-task", cls:"is-muted", lead:icon("plus", 15), label:"Create your first task"})
+        : shown.map(taskRow).join("") + (unfolded ? more.map(taskRow).join("") : "") + foldRow ||
+          '<span class="sb-note">' + (chatTh() ? "ไม่มีงานที่เปิดอยู่" : "No open tasks") + '</span>')
     : "";
 
   // AGENTS: one row per session with provider icon, presence dot, Needs you count or branch.
