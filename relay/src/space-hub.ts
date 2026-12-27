@@ -1427,7 +1427,10 @@ export class SpaceHub extends DurableObject<Env> {
       }
     }
     const now = Date.now();
-    const id = givenId || crypto.randomUUID();
+    // IDs are unique across all Spaces here. One another Space already uses is not taken from the
+    // sender: the card gets its own.
+    const taken = givenId && this.ctx.storage.sql.exec("SELECT 1 FROM space_board_cards WHERE id = ?", givenId).toArray().length > 0;
+    const id = givenId && !taken ? givenId : crypto.randomUUID();
     const rank = this.boardEdgeRank(spaceId, stage, payload.position === "end", id);
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec(

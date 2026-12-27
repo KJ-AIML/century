@@ -298,6 +298,8 @@ impl Store {
             .db
             .lock()
             .map_err(|_| "The local board connection is unavailable.")?;
+        let scan = op == "unread.named" && named_posts::behind(&db);
+        let behavior = if op == "unread.named" && !scan { TransactionBehavior::Deferred } else { behavior };
         let tx = db.transaction_with_behavior(behavior)?;
         let result = match op {
             "task.steps" | "step.add" | "step.toggle" => card_tools::steps(&tx, op, p)?,
@@ -316,7 +318,7 @@ impl Store {
             op if context_care::is_op(op) => context_care::op(&tx, op, p)?,
             "unread.counts" => read_marks::counts(&tx, p)?,
             "unread.mark" => read_marks::mark(&tx, p)?,
-            "unread.named" => named_posts::named(&tx, p)?,
+            "unread.named" => named_posts::named(&tx, p, scan)?,
             "unread.namedSeen" => named_posts::seen(&tx, p)?,
             "insights.read" => insights::read(&tx, p)?,
             "search.query" => search::query(&tx, p)?,

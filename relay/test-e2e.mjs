@@ -689,6 +689,13 @@ async function main() {
     assert.deepEqual([sentAgain.card.id, sentAgain.card.title, sentAgain.existing], [cardId, "Suggested", true]);
     const own = await boardApi("POST", `/v1/spaces/${spaceId}/board`, { id: "my-id", title: "Own id" });
     assert.notEqual(own.card.id, "my-id");
+    // The same ID in another Space neither fails there nor shows or changes this Space's card.
+    const other = await boardApi("POST", "/v1/spaces", { name: "Same card id", description: "" });
+    const twin = await boardApi("POST", `/v1/spaces/${other.space.id}/board`, { id: cardId, title: "Twin" });
+    assert.equal(twin.card.title, "Twin");
+    assert.notEqual(twin.card.id, cardId);
+    assert.equal((await boardApi("GET", `/v1/spaces/${spaceId}`)).boardCards.find((c) => c.id === cardId).title, "Suggested");
+    await boardApi("DELETE", `/v1/spaces/${other.space.id}`, { confirm: "Same card id" });
     for (const id of [cardId, own.card.id]) await boardApi("DELETE", `/v1/spaces/${spaceId}/board/${id}`);
 
     // Deleting an issue's work card puts the issue back to "not started": no card link, and

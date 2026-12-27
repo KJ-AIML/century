@@ -197,23 +197,18 @@ fn add(db: &Connection, p: &Value) -> Result<Value> {
     let picks = cards::checked_picks(&it.spec["cards"], &p["picks"]).map_err(|e| e.to_string())?;
     match &it.mine {
         Some(r) => {
-            let new = create(db, r, &picks, true)?;
+            let new = create(db, r, &picks)?;
             finish(db, r, &new, "You", &this_device())?;
             Ok(json!({"id": it.id, "status": "answered", "added": added(db, &it.id)?}))
         }
-        None => {
-            // The agent's device owns this board: it adds the cards when the choice arrives.
-            let label = format!("Add {}", cards::count_cards(picks.len()));
-            let body = prompts::answer_body(&it.id, &label, &json!({"choice": "add", "picks": picks}), &this_device());
-            let saved = post_human(db, &it.task, &body)?;
-            Ok(json!({"id": it.id, "status": "sent", "messageId": saved["id"], "added": []}))
-        }
+        // That board is on the agent's device. A choice sent there as a post could be written by an
+        // agent too, so cards are only made by a click in the window of the device that has the board.
+        None => Err("These cards go on a board on the agent's computer. Add them in Century there.".into()),
     }
 }
 
-/// Creates the picked cards that are not on the project's board yet. `strict`: an assignee that is
-/// gone is an error (this window), not left out (a choice from another device).
-fn create(db: &Connection, r: &Value, picks: &[Value], strict: bool) -> Result<Vec<Value>> {
+/// Creates the picked cards that are not on the project's board yet. An assignee that is gone is an error.
+fn create(db: &Connection, r: &Value, picks: &[Value]) -> Result<Vec<Value>> {
     let id = r["id"].as_str().unwrap_or_default();
     let have = added(db, id)?;
     let mut new = Vec::new();
@@ -223,8 +218,7 @@ fn create(db: &Connection, r: &Value, picks: &[Value], strict: bool) -> Result<V
         let agent = match who.map(|w| by_id(db, SESSIONS, w)).transpose() {
             Ok(Some(s)) if s["workspaceId"] == r["workspaceId"] => Some(s),
             Ok(None) => None,
-            _ if strict => return Err(format!("{} is no longer in this project. Choose someone else.", pick["assignee"].as_str().unwrap_or("That agent")).into()),
-            _ => None,
+            _ => return Err(format!("{} is no longer in this project. Choose someone else.", pick["assignee"].as_str().unwrap_or("That agent")).into()),
         };
         let mut card = json!({"workspaceId": r["workspaceId"], "title": pick["title"], "goal": goal, "position": "end"});
         if let Some(s) = &agent {
@@ -434,26 +428,20 @@ fn tell_agent(db: &Connection, r: &Value, task: &str, mut text: String, all: &[V
 }
 
 /// A person's choice from another device, for one of this device's proposals. In a Space the other
-/// device already added the cards and says which; elsewhere they are created here, once.
+/// device already added the cards and says which. Elsewhere it is ignored: a post never makes a card.
 pub(super) fn on_imported(db: &Connection, r: &Value, answer: &Value, message: &Value) -> Result<()> {
     let task = message["taskId"].as_str().unwrap_or_default();
     let device = prompts::device_of_author(message["author"].as_str().unwrap_or("")).map(str::to_owned)
         .or_else(|| answer["device"].as_str().map(str::to_owned)).unwrap_or_else(|| "another device".into());
-    let new = if space_of(db, task)?.is_some() {
-        let mut new = Vec::new();
-        for card in added_in(&r["spec"], answer) {
-            if keep(db, r["id"].as_str().unwrap_or_default(), &card)? {
-                new.push(card);
-            }
+    if space_of(db, task)?.is_none() {
+        return Ok(());
+    }
+    let mut new = Vec::new();
+    for card in added_in(&r["spec"], answer) {
+        if keep(db, r["id"].as_str().unwrap_or_default(), &card)? {
+            new.push(card);
         }
-        new
-    } else {
-        // An invalid choice is ignored, like any other late or invalid answer.
-        match cards::checked_picks(&r["spec"]["cards"], &answer["picks"]) {
-            Ok(picks) => create(db, r, &picks, false)?,
-            Err(_) => return Ok(()),
-        }
-    };
+    }
     finish(db, r, &new, "You", &device)
 }
 

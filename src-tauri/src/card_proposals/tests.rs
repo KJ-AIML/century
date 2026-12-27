@@ -229,6 +229,26 @@ fn the_owner_on_another_computer_adds_to_the_space_and_the_agent_hears_it() {
 }
 
 #[test]
+fn two_computers_confirming_at_once_make_one_card_and_tell_its_agent_once() {
+    // The other computer's card lands between this one's look at the board and its own post.
+    let (hub, dev) = (Hub::new(true), device(true));
+    let message = propose_on(&hub, &dev)["messageId"].clone();
+    let relay = |m: &str, p: &str, b: Option<&Value>| {
+        if m == "POST" {
+            hub.call(m, p, b).unwrap();
+        }
+        hub.call(m, p, b)
+    };
+    let cx = Ctx { store: &dev.store, relay: &relay };
+    let before = posts(&dev).len();
+    let out = decide(&cx, "desktop.cardsAdd", &json!({"taskId": dev.task, "messageId": message, "picks": [{"i": 0, "assignee": "Molt", "assigneeId": "molt"}]})).unwrap();
+    assert_eq!(out["added"].as_array().unwrap().len(), 1);
+    assert_eq!(hub.titles().len(), 2, "one new card");
+    assert!(out["unreached"].is_null(), "this computer did not try to tell the agent: {out}");
+    assert!(posts(&dev)[before..].iter().all(|m| !m["body"].as_str().unwrap().starts_with("Assigned a card")));
+}
+
+#[test]
 fn do_not_use_adds_nothing_to_the_space() {
     let hub = Hub::new(true);
     let sam = device(true);

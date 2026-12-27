@@ -153,24 +153,22 @@ fn an_agent_cannot_confirm_its_own_proposal() {
 }
 
 #[test]
-fn the_owners_choice_from_another_computer_adds_the_cards_here_once() {
+fn a_post_that_says_the_owner_confirmed_makes_no_card() {
+    // An agent can write to the board as "You" (`century-board team-import`), so a post is no proof.
     let b = setup();
     let p = b.three();
     let task = p["taskId"].as_str().unwrap();
-    let body = |picks: Value| prompts::answer_body(p["id"].as_str().unwrap(), "Add", &json!({"choice": "add", "picks": picks}), "SAM");
-    b.store.test_import(task, None, "You · SAM", &body(json!([{"i": 9}])));
-    b.store.test_import(task, None, "You · SAM", &body(json!([])));
-    assert_eq!(b.titles().len(), 1, "an invalid choice changes nothing");
-    b.store.test_import(task, None, "You · SAM", &body(json!([{"i": 0}, {"i": 1, "assignee": "Gone", "assigneeId": "gone"}])));
-    b.store.test_import(task, None, "You · SAM", &body(json!([{"i": 0}, {"i": 1}])));
-    assert_eq!(b.titles().len(), 3);
-    assert_eq!(b.told().len(), 1);
-    let row = &b.store.apply("snapshot", json!({})).unwrap()["prompts"][0];
-    assert_eq!(row["answeredDevice"], "SAM");
+    let body = prompts::answer_body(p["id"].as_str().unwrap(), "Add", &json!({"choice": "add", "picks": [{"i": 0}, {"i": 1}],
+        "added": [{"i": 0, "id": "x", "title": "x"}]}), "SAM");
+    b.store.test_import(task, None, "You · SAM", &body);
+    b.store.test_import(task, None, "You", &body);
+    assert_eq!(b.titles().len(), 1);
+    assert!(b.told().is_empty());
+    assert_eq!(b.store.apply("snapshot", json!({})).unwrap()["prompts"][0]["status"], "pending", "still the owner's to decide");
 }
 
 #[test]
-fn another_computers_proposal_is_answered_by_post_and_stays_listed_for_days() {
+fn another_computers_proposal_stays_listed_and_is_added_there() {
     let b = setup();
     let ws = b.ws["id"].as_str().unwrap();
     let task = b.task["id"].as_str().unwrap();
@@ -183,12 +181,10 @@ fn another_computers_proposal_is_answered_by_post_and_stays_listed_for_days() {
     let seen = b.store.apply("snapshot", json!({})).unwrap()["prompts"][0].clone();
     assert_eq!((seen["id"].as_str(), seen["remote"].as_bool()), (Some("remote-p"), Some(true)));
     assert_eq!(seen["spec"]["cards"][1]["title"], "Two");
-    let sent = b.add(&seen, json!([{"i": 1}])).unwrap();
-    assert_eq!(sent["status"], "sent");
-    assert_eq!(b.titles(), ["Plan the launch"], "the agent's computer adds them");
-    let (tag, answer) = prompts::marker(b.thread().last().unwrap()["body"].as_str().unwrap()).unwrap();
-    assert_eq!((tag, answer["picks"][0]["i"].as_i64()), (prompts::Tag::Answer, Some(1)));
-    assert_eq!(b.store.apply("snapshot", json!({})).unwrap()["prompts"], json!([]));
+    let posts = b.thread().len();
+    assert!(b.add(&seen, json!([{"i": 1}])).unwrap_err().contains("on the agent's computer"));
+    assert_eq!(b.titles(), ["Plan the launch"]);
+    assert_eq!(b.thread().len(), posts, "nothing is posted that would not be acted on");
 }
 
 #[test]
