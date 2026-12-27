@@ -2082,6 +2082,13 @@ async function act(button) {
     openSession(id);
     return;
   }
+  if (action === "rail-tasks-more") {
+    // Per project, for this run of the app only.
+    const on = !state.railTasksOpen?.[state.workspaceId];
+    state.railTasksOpen = { ...state.railTasksOpen, [state.workspaceId]: on };
+    paint();
+    return;
+  }
   if (action === "choose-session") {
     closeRail();
     openDialog({type: "choose-session"});
