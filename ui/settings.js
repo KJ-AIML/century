@@ -11,7 +11,7 @@ const APPEARANCE_KEY = "century-appearance-v2";
 // Theme choices. "dark" is Black, the default; "system" follows the OS (dark -> Black).
 // The seven app templates were retired in rework R2 (ui/appearance.js migrates a saved one).
 export const THEME_MODES = ["dark", "graphite", "light", "system"];
-// Card surface (Settings > Appearance > Surface): "liquid" (default, depth and gloss) or "flat".
+// Card surface (Settings > Appearance > Surface): "flat" (default) or "liquid" (depth and gloss).
 export const SURFACES = ["liquid", "flat"];
 export const THEMES = [
   { id: "dark", name: "Black" },
@@ -38,7 +38,7 @@ const DEFAULTS = {
   accentColor: "orange",
   contrastMode: "high",
   uiDensity: "compact",
-  uiSurface: "liquid",
+  uiSurface: "flat",
   appearanceVersion: 3,
   autoInstallSkill: true,
   quotaAlertThreshold: 20,
@@ -79,8 +79,12 @@ export function readSettings() {
 export function saveSettings(patch = {}) {
   const current = readSettings();
   const next = { ...current, ...patch };
+  let stored = {};
+  try { stored = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") || {}; } catch {}
+  // Keep the surface out of the file until it is chosen, so a default never looks like a choice.
+  const chosen = "uiSurface" in patch || SURFACES.includes(stored.uiSurface);
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(chosen ? next : { ...next, uiSurface: undefined }));
     if (patch.themeMode && THEME_MODES.includes(patch.themeMode)) {
       localStorage.setItem(APPEARANCE_KEY, patch.themeMode);
     }

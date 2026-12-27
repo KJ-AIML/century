@@ -342,9 +342,9 @@
 :root[data-ui-density="comfortable"] { --h-ctl: 36px; --h-ctl-sm: 32px; --h-ctl-lg: 40px; --h-row: 36px; }
 
 /* ---------- Surface (Settings > Appearance > Surface) ----------
-   Liquid (the default): cards, dialogs, popovers, drawers, tiles and the composer sit on soft
+   Liquid (html[data-surface="liquid"], and before the attribute is set): cards, dialogs, popovers, drawers, tiles and the composer sit on soft
    shadows, with a glossy top highlight (sheen) and a top-lit gradient fill.
-   Flat (html[data-surface="flat"], set by ui/appearance.js before the first paint): solid fills,
+   Flat (the default, html[data-surface="flat"], set by ui/appearance.js before the first paint): solid fills,
    no elevation, sheen or backdrop blur; outer card, dialog and tile frames keep a 1px
    --border-subtle hairline and a 6px radius. Layout, colors, type and density do not change.
    The shadow tokens are layers inside box-shadow lists, where `none` is not allowed, so Flat
