@@ -12,6 +12,7 @@ import { isInApp, isNative } from "./views.js";
 import { requestCard, requestWords } from "./requests.js";
 import { contextDetail } from "./context-care.js";
 import { chatTh } from "./chat-th.js";
+import { phoneAlert } from "./phone-notify.js";
 import { checkDetail, checkEmpty, checkItems, checkListItem } from "./ready-check.js";
 import { agentFace } from "./faces.js";
 import { approveClass } from "./approve-tone.js";
@@ -201,7 +202,7 @@ export function needsView(s) {
   const seg = `<div class="ny-seg" role="tablist" aria-label="Queue">` +
     [["you", "Your queue", model.owner.length], ["check", th ? "รอตรวจ" : "Ready to check", model.check.length], ["others", "Waiting on others", model.external.length]].map(([id, label, n]) =>
       `<button type="button" role="tab" data-act="needs-tab" data-id="${id}" aria-selected="${model.tab === id}" tabindex="${model.tab === id ? 0 : -1}">${esc(label)} <span class="n">${n}</span></button>`).join("") + "</div>";
-  const head = `<header class="ny-head"><h1>${icon("inbox", 15)}<span>${esc(th ? "รอคุณอยู่" : "Needs you")}</span></h1><span class="ny-topic">${esc(topic)}</span><div class="ny-acts-h">${allBtn}${seg}</div></header>`;
+  const head = `<header class="ny-head"><h1>${icon("inbox", 15)}<span>${esc(th ? "รอคุณอยู่" : "Needs you")}</span></h1><span class="ny-topic">${esc(topic)}</span><div class="ny-acts-h">${allBtn}${seg}</div></header>` + phoneAlert(s);
   const scopeAttr = scope ? ` data-space="${esc(scope.id)}"` : "";
   if (!model.ordered.length) return `<div class="ny" data-tab="${model.tab}"${scopeAttr}>${head}<div class="ny-body is-empty">${emptyQueue(model.tab, scope, th)}</div></div>`;
   const key = model.selected ? needsKey(model.selected) : "";

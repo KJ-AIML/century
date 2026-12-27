@@ -205,6 +205,19 @@ const views = [
       { ...v, name: "back-check-note" + n, steps: [...check, { click: '#page [data-act="check-back"]' }, { wait: "#ny-back" }] },
     ];
   }),
+  ...["", "th"].flatMap((lang) => {
+    const v = { kind: "local", rich: true, ...(lang ? { lang } : {}), view: { view: "desk", workspaceId: "ws1" } }, n = lang ? "-th" : "";
+    const page = [{ click: '#rail-profile [data-view="settings"]' }, { wait: "#page .set" }, { click: '.set-nav-item[data-id="notifications"]' }, { wait: "#settings-notifications" }];
+    const see = (sel) => ({ eval: `document.querySelector('${sel}').scrollIntoView({ block: "center" })` });
+    const fill = (id) => ({ eval: `(() => { const f = document.querySelector(".ph-form").elements; f.botToken.value = "123456789:AAexampleexample"; f.chatId.value = "${id}"; })()` });
+    return [
+      { ...v, name: "phone-form" + n, steps: [...page, see(".ph-form")] },
+      { ...v, name: "phone-ntfy" + n, steps: [...page, { click: '[data-act="phone-app"][data-id="ntfy"]' }, see(".ph-form")] },
+      { ...v, name: "phone-error" + n, steps: [...page, fill("0"), { click: '.ph-form [data-act="phone-test"]' }, { wait: '.ph-note[data-tone="error"]' }, see(".ph-note")] },
+      { ...v, name: "phone-saved" + n, steps: [...page, fill("42"), { click: ".ph-form .is-primary" }, { wait: ".ph-foot .ph-note" }, see(".ph-foot")] },
+      { ...v, rich: "phone-off", name: "phone-off" + n, steps: [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: "#page .ph-alert" }] },
+    ];
+  }),
   { name: "examples", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#server-rail .is-help' }, { wait: 'body[data-screen="examples"]' }] },
   { name: "settings", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }] },
   ...["en","th"].flatMap(lang => ["entry","confirm","offline"].map(mode => ({

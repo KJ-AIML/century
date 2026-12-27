@@ -110,6 +110,8 @@ function richSnapshot(base, mode) {
     terminalTasks: ['session:s4'],
     projectStages: [['todo', 'Open'], ['in_progress', 'In progress'], ['review', 'In review'], ['done', 'Done']].map(([stage, label], position) => ({ workspaceId: 'ws1', stage, label, position, done: stage === 'done' })),
   };
+  snap.phoneNotify = { configured: false, app: null, enabled: false, disabledReason: null, lang: 'en' };
+  if (mode === 'phone-off') return { ...snap, phoneNotify: { configured: true, app: 'discord', enabled: false, consecutiveFailures: 5, disabledReason: 'Notification target was not found (HTTP 404).', lang: 'en' } };
   if (mode !== 'back') return snap;
   // The owner is back after a night (`rich: 'back'`): finished cards, one to check, an agent that stopped.
   const H = 3600000, from = now - 9 * H;
@@ -620,6 +622,9 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
     if (NOTIFY) Document.prototype.hasFocus = () => true;
     let unreadT1 = NOTIFY ? { unread: 3, mentions: 1, readSeq: 3, lastSeq: 6, firstUnreadSeq: 4 } : null;
     const handlers = {
+      'phone.notify.save': (p) => { if (p.app === 'telegram' && p.chatId === '0') throw 'Notification service rejected the credentials (HTTP 401).'; SNAP.phoneNotify = { ...SNAP.phoneNotify, configured: true, app: p.app || SNAP.phoneNotify.app, enabled: p.enabled !== false, disabledReason: null, lang: p.lang }; return SNAP.phoneNotify; },
+      'phone.notify.test': (p) => { if (p.chatId === '0') throw 'Notification service rejected the credentials (HTTP 401).'; return { ok: true, app: p.app }; },
+      'phone.notify.delete': () => (SNAP.phoneNotify = { configured: false, app: null, enabled: false }),
       'unread.counts': () => ({ tasks: unreadT1 ? { t1: unreadT1 } : {} }),
       'unread.mark': (p) => { if (unreadT1) unreadT1 = { ...unreadT1, unread: 0, mentions: 0, readSeq: 6, firstUnreadSeq: null }; return { taskId: p.taskId, readSeq: 6 }; },
       'desktop.notify': () => ({ id: 1, shown: true }), 'desktop.badge': (p) => ({ count: p.count }),

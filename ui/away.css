@@ -36,3 +36,18 @@
 #page .ny-files > span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
 #page .ny-goal small { display: block; margin-bottom: 2px; font-size: 12px; color: var(--fg-muted); }
 #page .ny-goal p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--fg-soft); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Also tell my phone (phone-notify.js). */
+#page .set .ph-form, #page .set .ph-foot { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 14px; border-top: 1px solid var(--border-subtle); }
+#page .set .ph-form ol { margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.55; color: var(--fg-soft); }
+#page .set .ph-form label { display: grid; grid-template-columns: 170px minmax(0, 1fr); align-items: center; gap: 10px; font-size: 13px; }
+#page .set .ph-form .ap-input { width: 100%; }
+#page .set .ph-form > small { color: var(--fg-muted); font-size: 12px; }
+#page .set .ph-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+#page .set .ph-note { display: flex; align-items: flex-start; gap: 7px; margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ok-fg); }
+#page .set .ph-note[data-tone="error"] { color: var(--danger-fg); }
+#page .set .ph-note .glyph { flex: none; margin-top: 2px; }
+#page .ph-alert { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid var(--border-subtle); background: var(--warn-bg); color: var(--fg-default); font-size: 13px; }
+#page .ph-alert .glyph { flex: none; color: var(--warn-fg); }
+#page .ph-alert button { margin-left: auto; }
+@media (max-width: 900px) { #page .set .ph-form label { grid-template-columns: minmax(0, 1fr); gap: 4px; } }

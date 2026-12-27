@@ -79,6 +79,7 @@ import { installChatImages } from "./chat-images.js";
 import { installRequests } from "./requests.js";
 import { installReadyCheck } from "./ready-check.js";
 import { installAway } from "./away.js";
+import { installPhone } from "./phone-notify.js";
 import { agentCards, installTurns } from "./turns.js";
 import { installOptionChips } from "./option-chips.js";
 import { installLocatedFiles } from "./located-files.js";
@@ -1845,6 +1846,7 @@ async function act(button) {
     const next = saveSettings({ language: id });
     applySettingsToDom(state, next);
     paint();
+    phone.language();
     announce(id === "th" ? "เปลี่ยนภาษาเป็น ภาษาไทย แล้ว" : "Language switched to English.");
     return;
   }
@@ -3787,6 +3789,8 @@ installNeeds({ state, paint: () => paint() });
 // Agent requests: answer buttons on request cards (thread and Needs you).
 installReadyCheck({ state, invoke, refresh: () => refresh(), paint: () => paint(), announce,
   openCard: (id) => openTask(id), openChanges: (sessionId) => { openReview(state, sessionId); paint(); } });
+const phone = installPhone({ state, invoke, refresh: () => refresh(), paint: () => paint(), confirm: confirmDialog,
+  openSettings: () => { state.settingsPage = "notifications"; state.activeSpaceId = ""; state.activeSpaceChannelId = ""; navigate("settings"); } });
 installAway({ state, invoke, refresh: () => refresh(), paint: () => paint() });
 installRequests({ state, invoke, refresh: () => refresh(), announce, paint: () => paint() });
 installTurns({ state, invoke, refresh: () => refresh(), announce });

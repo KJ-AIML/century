@@ -82,3 +82,27 @@ const news = (more = {}) => ({ from: now - 9 * H, until: now, cards: [], stopped
   setChatLang({});
 }
 console.log("back ok");
+
+// ---- Also tell my phone (ui/phone-notify.js) ----
+{
+  const { phoneAlert, phoneGroup, phoneReason, PHONE_APPS } = await import("../ui/phone-notify.js");
+  const ui = { row: (a, b, c) => `<div>${a}${b}${c}</div>`, group: (a, b) => `<h3>${a}</h3>${b}`, sw: (on, l, act) => `<button data-act="${act}" aria-checked="${on}"></button>` };
+  const at = (phoneNotify, phone) => ({ data: { phoneNotify }, phone });
+  assert.equal(phoneGroup(at(undefined), ui), "", "an older app without phone notices");
+  for (const app of PHONE_APPS) {
+    const html = phoneGroup(at({ configured: false }, { app: app.id }), ui);
+    for (const f of app.fields()) assert.match(html, new RegExp(`name="${f.name}" type="${f.secret ? "password" : "text"}"`), app.id + " " + f.name);
+  }
+  const on = phoneGroup(at({ configured: true, app: "discord", enabled: true }), ui);
+  assert.match(on, /Discord[\s\S]*phone-toggle" aria-checked="true"[\s\S]*phone-test[\s\S]*phone-remove/);
+  assert.doesNotMatch(on, /<input/);
+  const off = { configured: true, app: "ntfy", enabled: false, disabledReason: evil };
+  assert.match(phoneAlert(at(off)), /Phone notices are off/);
+  assert.doesNotMatch(phoneAlert(at(off)) + phoneGroup(at(off), ui) + phoneGroup(at({ configured: false }, { error: true, note: evil }), ui), /<img src=x/);
+  assert.equal(phoneAlert(at({ ...off, enabled: true })), "");
+  setChatLang({ settings: { language: "th" } });
+  for (const text of ["Notification service rejected the credentials (HTTP 401).", "Notification target was not found (HTTP 404).", "Timed out reaching the notification service.", "Invalid Discord webhook path.", "Device vault is locked or unavailable.", "Notification service returned HTTP 502."])
+    assert.doesNotMatch(phoneReason(text), /ส่งไม่สำเร็จ: /, text);
+  setChatLang({});
+}
+console.log("phone ok");
