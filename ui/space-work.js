@@ -7,7 +7,7 @@
 // grouping) are exported for tests/resources-conflicts.mjs.
 import { esc, icon, avatar, ago, time, shortcutKey } from "./visuals.js";
 import { markdown } from "./reader.js";
-import { channelTopic } from "./chat-th.js";
+import { channelTopic, personName } from "./chat-th.js";
 import { issueMineToggle, mineIssues, issueAssignee, issueWork } from "./agent-work.js";
 import { spaceTools as spaceToolsPage } from "./space-admin.js";
 import * as sk from "./skeleton.js";
@@ -160,7 +160,7 @@ function issueDetail(sp, iss, agents, s, detail) {
     options.map(([id, text]) => `<option value="${id}"${value === id ? " selected" : ""}>${text}</option>`).join("") + "</select>";
   const reported = [iss.device, iss.createdAt ? `${whenLabel(iss.createdAt)}` : ""].filter(Boolean).join(" · ");
   const activity = [
-    `<li>${icon("flag", 13)}<span>${T("Reported", "แจ้งไว้")}${iss.author ? ` ${T("by", "โดย")} ${esc(iss.author)}` : ""}${iss.createdAt ? ` · ${esc(whenLabel(iss.createdAt))}` : ""}</span></li>`,
+    `<li>${icon("flag", 13)}<span>${T("Reported", "แจ้งไว้")}${iss.author ? ` ${T("by", "โดย")} ${esc(personName(iss.author))}` : ""}${iss.createdAt ? ` · ${esc(whenLabel(iss.createdAt))}` : ""}</span></li>`,
     iss.updatedAt && iss.createdAt && iss.updatedAt > iss.createdAt ? `<li>${icon("clock", 13)}<span>${T("Updated", "อัปเดต")} · ${esc(whenLabel(iss.updatedAt))}</span></li>` : "",
   ].join("");
   return `<aside class="sx-idetail" aria-label="Issue #${esc(iss.number)}">` +
@@ -409,7 +409,7 @@ function conflictList(s, detail, ch, sync) {
     const rules = isRulesFile(relPath), c = cache[relPath];
     return `<article class="sx-ccard${rules ? " is-rules" : ""}" aria-label="${esc(relPath)}${rules ? T(", rules file", ", ไฟล์ rules") : ""}">
       <div class="sx-ccard-h">${icon("file", 14)}<span class="mono sx-path">${esc(relPath)}</span>${rules ? rulesTag() : ""}<span class="sx-spacer"></span>${c ? `<span class="sx-meta">${conflictMeta(c)}</span>` : `<span class="sx-meta" aria-busy="true">${sk.line(120)}${sk.status(T("Loading…", "กำลังโหลด…"))}</span>`}</div>
-      <div class="sx-ccard-b"><div class="sx-ccard-text"><p>${rules ? T("Every agent in this workspace follows this file. Check the diff before you choose.", "เอเจนต์ทุกตัวในเวิร์กสเปซนี้ทำตามไฟล์นี้ ดู diff ก่อนเลือก") : T(`Changed on ${esc(deviceLower())} and in the Space since the last sync. ${esc(device())}'s copy was kept.`, `ถูกแก้ทั้งบน ${esc(deviceLower())} และใน Space ตั้งแต่ซิงก์ครั้งก่อน จึงเก็บสำเนาบน ${esc(deviceLower())}ไว้`)}</p>${conflictCounts(c)}</div>
+      <div class="sx-ccard-b"><div class="sx-ccard-text"><p>${rules ? T("Every agent in this workspace follows this file. Check the diff before you choose.", "เอเจนต์ทุกตัวในโปรเจกต์นี้ทำตามไฟล์นี้ ดู diff ก่อนเลือก") : T(`Changed on ${esc(deviceLower())} and in the Space since the last sync. ${esc(device())}'s copy was kept.`, `ถูกแก้ทั้งบน ${esc(deviceLower())} และใน Space ตั้งแต่ซิงก์ครั้งก่อน จึงเก็บสำเนาบน ${esc(deviceLower())}ไว้`)}</p>${conflictCounts(c)}</div>
       <div class="sx-ccard-acts">${resolveButtons(relPath, c)}</div></div></article>`;
   }).join("");
   const body = open.length
@@ -456,7 +456,7 @@ function conflictDiff(s, detail, ch, sync) {
   const who = agents.length ? agents.slice(0, 3).join(", ").replace(/, ([^,]*)$/, T(" and $1", " และ $1")) : T("every agent", "เอเจนต์ทุกตัว");
   const warn = rules ? `<div class="sx-banner" data-tone="warn" role="note">${icon("alert", 15)}<p>${T(
     `<strong>Every agent in this workspace follows this file.</strong> Whichever version you keep is what ${esc(who)} read${agents.length === 1 ? "s" : ""} on ${agents.length === 1 ? "its" : "their"} next turn.`,
-    `<strong>เอเจนต์ทุกตัวในเวิร์กสเปซนี้ทำตามไฟล์นี้</strong> เวอร์ชันที่คุณเลือกคือสิ่งที่ ${esc(who)} จะอ่านในเทิร์นถัดไป`)}</p></div>` : "";
+    `<strong>เอเจนต์ทุกตัวในโปรเจกต์นี้ทำตามไฟล์นี้</strong> เวอร์ชันที่คุณเลือกคือสิ่งที่ ${esc(who)} จะอ่านในเทิร์นถัดไป`)}</p></div>` : "";
 
   let body;
   if (d.loading) body = diffSkeleton(T("Loading both versions…", "กำลังโหลดทั้งสองเวอร์ชัน…"));
@@ -497,7 +497,7 @@ export function resolveDialog(s, head) {
     : T(`${esc(d.relPath)} on ${esc(deviceLower())} is replaced with the Space's version${d.version ? ` v${esc(d.version)}` : ""}. Your changes here are lost.`,
       `${esc(d.relPath)} บน ${esc(deviceLower())}จะถูกแทนที่ด้วยเวอร์ชันใน Space${d.version ? ` v${esc(d.version)}` : ""} สิ่งที่คุณแก้ไว้ที่นี่จะหายไป`);
   const gate = rules
-    ? `<div class="sx-banner" data-tone="warn" role="note">${icon("shield", 15)}<p>${T("<strong>This is a rules file.</strong> Every agent in this workspace follows it from its next turn.", "<strong>นี่คือไฟล์ rules</strong> เอเจนต์ทุกตัวในเวิร์กสเปซนี้จะทำตามตั้งแต่เทิร์นถัดไป")}</p></div>
+    ? `<div class="sx-banner" data-tone="warn" role="note">${icon("shield", 15)}<p>${T("<strong>This is a rules file.</strong> Every agent in this workspace follows it from its next turn.", "<strong>นี่คือไฟล์ rules</strong> เอเจนต์ทุกตัวในโปรเจกต์นี้จะทำตามตั้งแต่เทิร์นถัดไป")}</p></div>
        <label class="sx-ack"><input type="checkbox" data-change="space-resolve-ack"${d.ack ? " checked" : ""} /><span>${mine
          ? T(`I checked the diff and want every agent to follow ${esc(deviceLower())}'s version.`, `ฉันดู diff แล้ว และต้องการให้เอเจนต์ทุกตัวทำตามเวอร์ชันบน ${esc(deviceLower())}`)
          : T("I checked the diff and want every agent to follow the Space's version.", "ฉันดู diff แล้ว และต้องการให้เอเจนต์ทุกตัวทำตามเวอร์ชันใน Space")}</span></label>`

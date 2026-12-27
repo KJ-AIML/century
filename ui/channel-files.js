@@ -7,6 +7,7 @@
 // `channelFiles` flag in the Space detail: nothing in this file then shows and nothing is asked.
 // Only a device with full access to the Space may delete (`canManage`); the relay checks it too.
 import { esc, btn, icon } from "./visuals.js";
+import { personName } from "./chat-th.js";
 import { channelContext } from "./channels.js";
 import { formatSize } from "./chat-images.js";
 
@@ -107,7 +108,7 @@ const filesWord = (s, n) => T(s, `${n} ${n === 1 ? "file" : "files"}`, `${n} ไ
 
 function rowHtml(s, d, f) {
   const on = d.picked.has(f.id);
-  const meta = [f.author, dayText(s, f.createdAt), f.messageId ? "" : T(s, "not in a post", "ยังไม่อยู่ในโพสต์")].filter(Boolean).join(" · ");
+  const meta = [personName(f.author), dayText(s, f.createdAt), f.messageId ? "" : T(s, "not in a post", "ยังไม่อยู่ในโพสต์")].filter(Boolean).join(" · ");
   return `<li><label class="cf-row${on ? " is-on" : ""}"><input type="checkbox" id="cf-${esc(f.id)}" data-cf-pick="${esc(f.id)}"${on ? " checked" : ""}>` +
     `<span class="cf-type" aria-hidden="true">${esc(badge(f.name))}</span><span class="cf-name"><strong title="${esc(f.name)}" translate="no">${esc(f.name)}</strong><small>${esc(meta)}</small></span>` +
     `<span class="cf-size">${esc(sizeText(f.size))}</span></label></li>`;
@@ -190,7 +191,7 @@ export function installChannelFiles(app) {
     app.repaintDialog();
     try {
       const res = await app.invoke("desktop.spaceChannelFiles", { spaceId: d.spaceId, channelId: d.channelId });
-      if (res?.supported === false) throw new Error(T(state, "This Cloud Relay cannot list files yet. Update the relay, then try again.", "Cloud Relay นี้ยังแสดงรายการไฟล์ไม่ได้ อัปเดต relay แล้วลองอีกครั้ง"));
+      if (res?.supported === false) throw new Error(T(state, "This Cloud Relay cannot list files yet. Update the relay, then try again.", "Cloud Relay นี้ยังแสดงรายการไฟล์ไม่ได้ อัปเดตรีเลย์แล้วลองอีกครั้ง"));
       d.files = (Array.isArray(res?.files) ? res.files : []).map((f) => ({ ...f, name: String(f.name || ""), author: String(f.author || ""), size: Number(f.size) || 0, createdAt: Number(f.createdAt) || 0 }));
       d.usage = { used: res.used, count: res.count, cap: res.cap };
       keep(d.spaceId + ":" + d.channelId, res);

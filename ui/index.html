@@ -74,13 +74,13 @@
             href="#projects"
             data-act="nav"
             data-view="projects"
-            aria-label="Century projects"
+            aria-label="Century projects" data-th="โปรเจกต์ใน Century"
           >
             <svg class="brand-icon brand-mark" width="16" height="9" viewBox="0 0 16 9" shape-rendering="crispEdges" aria-hidden="true"><path class="mk-coral" d="M1 2h4v4h-4z"/><path class="mk-saffron" d="M6 1h4v5h-4z"/><path class="mk-jade" d="M11 2h4v4h-4z"/><path class="mk-table" d="M0 6h16v2h-16z"/></svg>
             <span>Century</span>
           </a>
-          <small id="app-version" aria-label="Application version"></small>
-          <button type="button" class="icon-button rail-toggle" data-act="toggle-rail" title="Toggle sidebar" aria-label="Toggle sidebar"><span data-icon="menu"></span></button>
+          <small id="app-version" aria-label="Application version" data-th="เวอร์ชันของแอป"></small>
+          <button type="button" class="icon-button rail-toggle" data-act="toggle-rail" title="Toggle sidebar" aria-label="Toggle sidebar" data-th="ซ่อนหรือแสดงแถบข้าง"><span data-icon="menu"></span></button>
         </div>
         <div id="crumbs" class="crumbs" data-tauri-drag-region></div>
         <div class="title-drag" data-tauri-drag-region></div>
@@ -90,30 +90,30 @@
         <div class="title-right">
           <div id="needs-chip"></div>
           <div id="quota-strip"></div>
-          <div id="desk-presence" class="desk-presence" role="group" aria-label="Sessions on this task"></div>
+          <div id="desk-presence" class="desk-presence" role="group" aria-label="Sessions on this task" data-th="เซสชันในงานนี้"></div>
         </div>
-        <div class="caption-slot" id="caption-slot"><div class="window-actions" id="window-actions" aria-label="Window controls" role="group" hidden>
-          <button type="button" data-window="minimize" aria-label="Minimize" title="Minimize"><span data-icon="minimize"></span></button>
-          <button type="button" data-window="maximize" aria-label="Maximize" title="Maximize"><span data-icon="maximize"></span></button>
-          <button type="button" data-window="close" aria-label="Close window" title="Close window"><span data-icon="x"></span></button>
+        <div class="caption-slot" id="caption-slot"><div class="window-actions" id="window-actions" aria-label="Window controls" data-th="ปุ่มหน้าต่าง" role="group" hidden>
+          <button type="button" data-window="minimize" aria-label="Minimize" data-th="ย่อหน้าต่าง" title="Minimize"><span data-icon="minimize"></span></button>
+          <button type="button" data-window="maximize" aria-label="Maximize" data-th="ขยายหน้าต่าง" title="Maximize"><span data-icon="maximize"></span></button>
+          <button type="button" data-window="close" aria-label="Close window" data-th="ปิดหน้าต่าง" title="Close window"><span data-icon="x"></span></button>
         </div></div>
       </header>
-      <nav id="server-rail" class="server-rail" aria-label="Places"></nav>
-      <aside class="rail sidebar" aria-label="Century navigation">
+      <nav id="server-rail" class="server-rail" aria-label="Places" data-th="ที่ทำงาน"></nav>
+      <aside class="rail sidebar" aria-label="Century navigation" data-th="เมนูของ Century">
         <div id="space-rail" class="sb-place-pane" hidden></div>
         <div id="local-rail" class="sb-scroll sb-local">
-          <nav id="nav" class="sb-nav" aria-label="Main views"></nav>
-          <nav id="rail-projects" class="sb-section sb-folders" aria-label="Projects"></nav>
-          <nav id="rail-tasks" class="sb-section sb-tasks" aria-label="Tasks"></nav>
+          <nav id="nav" class="sb-nav" aria-label="Main views" data-th="หน้าหลัก"></nav>
+          <nav id="rail-projects" class="sb-section sb-folders" aria-label="Projects" data-th="โปรเจกต์"></nav>
+          <nav id="rail-tasks" class="sb-section sb-tasks" aria-label="Tasks" data-th="งาน"></nav>
           <details class="rail-group sb-group" open>
-            <summary><span>Agents</span><svg class="sb-caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+            <summary><span data-th="เอเจนต์">Agents</span><svg class="sb-caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
             <div id="rail-sessions" class="sb-agents"></div>
           </details>
         </div>
         <div id="rail-profile" class="sb-foot-slot"></div>
         <div class="rail-prefs" hidden aria-hidden="true">
-          <select id="app-text-size" data-change="reader-size" aria-label="Text size" tabindex="-1"></select>
-          <select id="appearance" name="appearance" aria-label="Appearance" tabindex="-1">
+          <select id="app-text-size" data-change="reader-size" aria-label="Text size" data-th="ขนาดตัวอักษร" tabindex="-1"></select>
+          <select id="appearance" name="appearance" aria-label="Appearance" data-th="หน้าตา" tabindex="-1">
             <option value="dark">Black</option>
             <option value="graphite">Graphite</option>
             <option value="light">Light</option>
@@ -121,27 +121,27 @@
           </select>
         </div>
       </aside>
-      <div class="pane-divider divider-rail" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize sidebar" aria-valuemin="164" aria-valuemax="360" data-pane="rail"></div>
+      <div class="pane-divider divider-rail" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize sidebar" data-th="ปรับความกว้างแถบข้าง" aria-valuemin="164" aria-valuemax="360" data-pane="rail"></div>
       <div class="frame">
         <div id="space-relay-banner"></div>
         <main id="page" class="page" tabindex="-1">
-          <p class="boot">Opening Century…</p>
+          <p class="boot" data-th="กำลังเปิด Century…">Opening Century…</p>
         </main>
         <dialog class="sheet" id="sheet" aria-labelledby="desk-title"></dialog>
       </div>
-      <aside id="drawer-slot" class="drawer-slot" aria-label="Details" hidden></aside>
+      <aside id="drawer-slot" class="drawer-slot" aria-label="Details" data-th="รายละเอียด" hidden></aside>
     </div>
     <button
       class="rail-shade"
       data-act="toggle-rail"
-      aria-label="Close navigation"
+      aria-label="Close navigation" data-th="ปิดเมนู"
       hidden
     ></button>
     <dialog class="modal" id="modal" aria-labelledby="modal-title"></dialog>
-    <dialog id="artifact-reader" aria-label="Expanded file preview"></dialog>
+    <dialog id="artifact-reader" aria-label="Expanded file preview" data-th="ตัวอย่างไฟล์แบบเต็ม"></dialog>
     <aside id="update-notice" aria-live="polite"></aside>
-    <div id="model-popover" class="desk-popover" role="dialog" aria-label="Session and model" popover="auto"></div>
-    <div id="quota-popover" class="desk-popover" role="dialog" aria-label="Account limits" popover="auto"></div>
+    <div id="model-popover" class="desk-popover" role="dialog" aria-label="Session and model" data-th="เซสชันและโมเดล" popover="auto"></div>
+    <div id="quota-popover" class="desk-popover" role="dialog" aria-label="Account limits" data-th="โควตาของบัญชี" popover="auto"></div>
     <div
       id="notice"
       class="notice"

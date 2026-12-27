@@ -11,8 +11,9 @@
 import { attentionItems, sessionAttention } from "./portfolio.js";
 import { ago, avatar, esc, icon, sessionMark, sessionSignal, stageDistribution, stageLegend, stageTone, shortcutKey } from "./visuals.js";
 import { stageRing } from "./sidebar.js";
+import { backendText } from "./backend-th.js";
 import * as sk from "./skeleton.js";
-import { channelTopic } from "./chat-th.js";
+import { T, channelTopic, personName } from "./chat-th.js";
 import { cardsStrip, cardsWords } from "./suggested-cards.js";
 import { openRequests } from "./requests.js";
 import { namedChip } from "./named-marks.js";
@@ -39,13 +40,13 @@ export function boardStages(s, kind = "local") {
 // ---------- shared pieces ----------
 
 function filters(model) {
-  return `<div class="workboard-filters bd-seg" role="group" aria-label="Filter ${model.kind === "space" ? "cards" : "tasks"}">${model.filters.map(([id, label, n]) =>
+  return `<div class="workboard-filters bd-seg" role="group" aria-label="${model.kind === "space" ? T("Filter cards", "กรองการ์ด") : T("Filter tasks", "กรองงาน")}">${model.filters.map(([id, label, n]) =>
     `<button type="button" data-act="board-filter" data-filter="${id}"${model.kind === "space" ? ' data-scope="space"' : ""} aria-pressed="${model.filter === id}">${esc(label)} <span class="n"${id !== "all" && n > 0 ? " data-nonzero" : ""}>${n == null ? sk.line(14, "sk-count") : n}</span></button>`).join("")}</div>`;
 }
 
 function layoutSwitch(model) {
-  return `<div class="layout-switch bd-seg" role="group" aria-label="Layout">${["board", "list"].map((layout) =>
-    `<button type="button" data-act="board-layout" data-layout="${layout}" aria-pressed="${(layout === "list") === model.list}">${icon(layout === "list" ? "list" : "board", 13)}${layout === "list" ? (model.th ? "รายการ" : "List") : (model.th ? "บอร์ด" : "Board")}</button>`).join("")}</div>`;
+  return `<div class="layout-switch bd-seg" role="group" aria-label="${T("Layout", "รูปแบบการแสดง")}">${["board", "list"].map((layout) =>
+    `<button type="button" data-act="board-layout" data-layout="${layout}" aria-pressed="${(layout === "list") === model.list}">${icon(layout === "list" ? "list" : "board", 13)}${layout === "list" ? T("List", "รายการ") : T("Board", "บอร์ด")}</button>`).join("")}</div>`;
 }
 
 function emptyState(title, line, actions = "") {
@@ -53,7 +54,7 @@ function emptyState(title, line, actions = "") {
 }
 
 const cardAttrs = (model, card, label) =>
-  `data-id="${esc(card.id)}" data-stage="${esc(card.stage)}" tabindex="0" aria-roledescription="${model.list ? "task row" : "draggable card"}" aria-label="${esc(label)}" aria-keyshortcuts="M Shift+F10 Alt+ArrowLeft Alt+ArrowRight${model.reorder ? " Alt+ArrowUp Alt+ArrowDown" : ""}"`;
+  `data-id="${esc(card.id)}" data-stage="${esc(card.stage)}" tabindex="0" aria-roledescription="${model.list ? T("task row", "แถวงาน") : T("draggable card", "การ์ดที่ลากได้")}" aria-label="${esc(label)}" aria-keyshortcuts="M Shift+F10 Alt+ArrowLeft Alt+ArrowRight${model.reorder ? " Alt+ArrowUp Alt+ArrowDown" : ""}"`;
 
 function columnView(model, step, cards) {
   const drag = model.drag;
@@ -70,11 +71,11 @@ function columnView(model, step, cards) {
   const html = parts.join("");
   const add = model.kind === "space"
     ? `<button type="button" class="lane-add bd-ghost-add" data-act="space-board-new" data-stage="${esc(step.stage)}">${icon("plus", 12)}${model.th ? "เพิ่มการ์ด" : "Add card"}</button>`
-    : `<button type="button" class="lane-add bd-ghost-add" data-act="new-task" data-stage="${esc(step.stage)}">${icon("plus", 12)}Add task</button>`;
+    : `<button type="button" class="lane-add bd-ghost-add" data-act="new-task" data-stage="${esc(step.stage)}">${icon("plus", 12)}${T("Add task", "เพิ่มงาน")}</button>`;
   const newAct = model.kind === "space" ? "space-board-new" : "new-task";
   return `<section class="column bd-col${over ? " drop-target" : ""}" data-stage="${esc(step.stage)}" data-tone="${stageTone(step)}" aria-label="${esc(step.label)}">` +
     `<div class="column-head bd-col-h">${stageRing(stageTone(step))}<span class="bd-col-name">${esc(step.label)}</span><span class="count">${cards.length}</span>` +
-    `${iconButton("plus", newAct, model.th ? `เพิ่มการ์ดใน ${step.label}` : (model.kind === "space" ? "New card in " : "New task in ") + step.label, `data-stage="${esc(step.stage)}"`)}</div>` +
+    `${iconButton("plus", newAct, model.th ? `เพิ่มการ์ดใน ${step.label}` : model.kind === "space" ? "New card in " + step.label : T("New task in " + step.label, "เพิ่มงานใน " + step.label), `data-stage="${esc(step.stage)}"`)}</div>` +
     `<div class="column-cards bd-cards">${html}${cards.length ? "" : add}</div></section>`;
 }
 
@@ -109,7 +110,7 @@ export function boardSkeleton(title, th = false) {
   const col = (stage, n) => `<section class="bd-col is-skeleton" data-stage="${stage}" data-tone="${stageTone({ stage, done: stage === "done" })}">` +
     `<div class="bd-col-h">${stageRing(stageTone({ stage, done: stage === "done" }))}<span class="bd-col-name">${esc((th && SPACE_STAGES_TH[stage]) || STAGE_LABELS[stage])}</span>${sk.line(14, "sk-count")}</div>` +
     `<div class="bd-cards">${sk.repeat(n, () => cardBlock)}</div></section>`;
-  return sk.region("Loading the board…", `<header class="bd-head"><h1>${icon("board", 15)}<span>${esc(title)}</span></h1><span class="bd-topic">${sk.line(170)}</span><div class="bd-acts">${sk.row(92)}</div></header>` +
+  return sk.region(T("Loading the board…", "กำลังโหลดบอร์ด…"), `<header class="bd-head"><h1>${icon("board", 15)}<span>${esc(title)}</span></h1><span class="bd-topic">${sk.line(170)}</span><div class="bd-acts">${sk.row(92)}</div></header>` +
     `<div class="bd-body"><div class="bd-board">${col("open", 2)}${col("in_progress", 1)}${col("review", 1)}${col("done", 2)}</div></div>`,
     { extra: "bd", attrs: 'data-kind="space"' });
 }
@@ -117,30 +118,30 @@ export function boardSkeleton(title, th = false) {
 /** Board error (the Space could not be read): message and Retry. */
 export function boardError(title, message) {
   return `<div class="bd" data-kind="space"><header class="bd-head"><h1>${icon("board", 15)}<span>${esc(title)}</span></h1><div class="bd-acts"></div></header>` +
-    `<div class="bd-body">${emptyState("Could not load the board", message || "The relay did not answer.", `<button type="button" class="button" data-act="refresh-space">${icon("refresh", 14)}Retry</button>`)
+    `<div class="bd-body">${emptyState(T("Could not load the board", "โหลดบอร์ดไม่ได้"), message || T("The relay did not answer.", "รีเลย์ไม่ตอบ"), `<button type="button" class="button" data-act="refresh-space">${icon("refresh", 14)}${T("Retry", "ลองอีกครั้ง")}</button>`)
       .replace('class="workboard-empty bd-empty"', 'class="workboard-empty bd-empty is-error" role="alert"')}</div></div>`;
 }
 
 // ---------- Local ----------
 
 function memberStrip(members, taskId, attention) {
-  if (!members.length) return `<button type="button" class="board-add-members bd-add-members" data-act="task-people" data-id="${esc(taskId)}" title="Add participants to this task">${icon("plus", 12)}Add sessions</button>`;
+  if (!members.length) return `<button type="button" class="board-add-members bd-add-members" data-act="task-people" data-id="${esc(taskId)}" title="${T("Add participants to this task", "เพิ่มผู้ร่วมงานในงานนี้")}">${icon("plus", 12)}${T("Add sessions", "เพิ่มเซสชัน")}</button>`;
   const avatars = members.map((peer) => {
     const { state, label } = sessionSignal(peer, attention.get(peer.id));
     let status = label;
-    if (state === "working" && peer.taskId !== taskId) status = peer.taskId ? "Working on another task" : "Working in workspace";
+    if (state === "working" && peer.taskId !== taskId) status = peer.taskId ? T("Working on another task", "กำลังทำงานอื่นอยู่") : T("Working in workspace", "กำลังทำงานในโปรเจกต์");
     return `<button type="button" data-act="session" data-id="${esc(peer.id)}" class="board-member" title="${esc(peer.name + " · " + status)}" aria-label="${esc(peer.name + ", " + status)}">${avatar(peer.provider, "tiny")}${sessionMark(state)}</button>`;
   }).join("");
-  return `<div class="board-members" aria-label="Participating sessions"><span class="bd-avs">${avatars}</span><span class="bd-names">${members.map((peer) => `<strong>${esc(peer.name)}</strong>`).join(", ")}</span></div>`;
+  return `<div class="board-members" aria-label="${T("Participating sessions", "เซสชันที่ร่วมงาน")}"><span class="bd-avs">${avatars}</span><span class="bd-names">${members.map((peer) => `<strong>${esc(peer.name)}</strong>`).join(", ")}</span></div>`;
 }
 
 function exchangePreview(exchange, names) {
   if (!exchange) return "";
-  const sender = names.get(exchange.sessionId) || exchange.author;
-  const target = exchange.recipientId ? names.get(exchange.recipientId) || "Session" : "Everyone on task";
-  const label = exchange.unanswered ? exchange.unanswered + (exchange.unanswered === 1 ? " open question" : " open questions") : "Latest exchange";
+  const sender = names.get(exchange.sessionId) || personName(exchange.author);
+  const target = exchange.recipientId ? names.get(exchange.recipientId) || T("Session", "เซสชัน") : T("Everyone on task", "ทุกคนในงาน");
+  const label = exchange.unanswered ? T(exchange.unanswered + (exchange.unanswered === 1 ? " open question" : " open questions"), `คำถามค้าง ${exchange.unanswered} ข้อ`) : T("Latest exchange", "คำถามและคำตอบล่าสุด");
   return `<button type="button" class="board-exchange" data-act="task" data-id="${esc(exchange.taskId)}" data-at="${esc(exchange.questionId)}">` +
-    `<span class="exchange-label">${icon("chat", 12)}${label}<span class="exchange-route"><b>${esc(sender)}</b> <span aria-label="asked">→</span> ${esc(target)}</span></span>` +
+    `<span class="exchange-label">${icon("chat", 12)}${label}<span class="exchange-route"><b>${esc(sender)}</b> <span aria-label="${T("asked", "ถาม")}">→</span> ${esc(target)}</span></span>` +
     `<span class="exchange-thread"><span class="exchange-body" translate="no">${esc(exchange.question)}</span>` +
     `${exchange.replyId ? `<span class="board-answer">${icon("corner", 12)}<span><b>${esc(names.get(exchange.replySessionId) || exchange.replyAuthor)}</b> · ${esc(exchange.reply)}</span></span>` : ""}</span></button>`;
 }
@@ -149,8 +150,8 @@ function requestPreview({ kind, row, session, request, task }) {
   if (request?.spec.kind === "cards") return `<button type="button" class="board-request" data-act="task" data-id="${esc(task.id)}" data-at="${esc(row.questionId || "")}">` +
     `<span class="request-label">${icon("board", 12)}<span>${esc(row.label)}</span></span><b class="request-verb">${esc(cardsWords.kind())}</b></button>`;
   const approval = kind === "approval", terminal = kind === "terminal", sending = row.status === "sending", external = !approval && !terminal && row.target !== "you";
-  const label = sending ? "Awaiting confirmation" : terminal ? "Terminal needs input" : external ? "Waiting on " + (row.target || "response") : approval ? "Needs your approval" : "Needs your answer";
-  const verb = sending ? "View request" : terminal ? "Review in terminal" : approval ? "Review" : external ? "Record response" : "Answer";
+  const label = sending ? T("Awaiting confirmation", "รอการยืนยัน") : terminal ? T("Terminal needs input", "เทอร์มินัลรอคุณตอบ") : external ? T("Waiting on ", "รอ ") + (row.target || T("response", "คำตอบ")) : approval ? T("Needs your approval", "รอคุณอนุญาต") : T("Needs your answer", "รอคุณตอบ");
+  const verb = sending ? T("View request", "เปิดดูคำขอ") : terminal ? T("Review in terminal", "ดูในเทอร์มินัล") : approval ? T("Review", "ดูคำขอ") : external ? T("Record response", "บันทึกคำตอบ") : T("Answer", "ตอบ");
   const act = approval ? "request" : terminal ? "open-session-terminal" : "input";
   const glyph = approval ? "shield" : terminal ? "terminal" : "inbox";
   const detail = row.label && row.label !== label ? row.label : "";
@@ -204,17 +205,17 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
     const { ask, attention } = attentionOf(c);
     const post = lastPost.get(c.id);
     const update = post && post.kind !== "question" && post.kind !== "reply"
-      ? `<button type="button" class="board-exchange board-update" data-act="task" data-id="${esc(c.id)}" data-at="${esc(post.id)}"><span class="exchange-label">${icon("chat", 12)}Latest post<span class="exchange-route">${esc(names.get(post.sessionId) || post.author)}</span></span><span class="exchange-body" translate="no">${esc(post.body)}</span></button>` : "";
+      ? `<button type="button" class="board-exchange board-update" data-act="task" data-id="${esc(c.id)}" data-at="${esc(post.id)}"><span class="exchange-label">${icon("chat", 12)}${T("Latest post", "โพสต์ล่าสุด")}<span class="exchange-route">${esc(names.get(post.sessionId) || post.author)}</span></span><span class="exchange-body" translate="no">${esc(post.body)}</span></button>` : "";
     const mark = moves?.mark(c.id) || "";
     const placeholder = s.boardDrag?.id === c.id ? " placeholder" : "";
     const count = posts.get(c.id) || 0;
     return `<article class="work-card task-card bd-card${needsOwner.has(c.id) ? " needs-owner" : ""}${mark ? " " + mark : ""}${placeholder}" ${cardAttrs(model, c, c.title + ", " + label(c.stage))}${mark === "updating" ? ' aria-busy="true"' : ""}>` +
       `<div class="board-card-core"><div class="board-card-head"><button type="button" class="board-card-title" data-act="task" data-id="${esc(c.id)}">${esc(c.title)}</button>` +
-      `${askButton(c.id)}<button type="button" class="board-card-brief bd-icon" data-act="copy-task-brief" data-id="${esc(c.id)}" title="${esc("Copy agent brief & board commands for " + c.title)}" aria-label="Copy brief">${icon("copy", 13)}</button>${moreButton(c)}</div>` +
+      `${askButton(c.id)}<button type="button" class="board-card-brief bd-icon" data-act="copy-task-brief" data-id="${esc(c.id)}" title="${esc(T("Copy agent brief & board commands for ", "คัดลอก brief และคำสั่งบอร์ดของ ") + c.title)}" aria-label="${T("Copy brief", "คัดลอก brief")}">${icon("copy", 13)}</button>${moreButton(c)}</div>` +
       `${c.goal ? `<p class="board-goal">${esc(c.goal)}</p>` : ""}` +
       `${ask.length ? '<div class="board-requests">' + ask.map(requestPreview).join("") + "</div>" : ""}` +
       `${exchangePreview(exchanges.get(c.id), names) || update}</div>` +
-      `<div class="bd-foot">${memberStrip(members, c.id, attention)}<span class="bd-foot-r">${namedChip(s, c.id)}${count ? `<span class="bd-count" title="${count} post${count === 1 ? "" : "s"}">${icon("chat", 12)}${count}</span>` : ""}</span></div></article>`;
+      `<div class="bd-foot">${memberStrip(members, c.id, attention)}<span class="bd-foot-r">${namedChip(s, c.id)}${count ? `<span class="bd-count" title="${T(`${count} post${count === 1 ? "" : "s"}`, `${count} โพสต์`)}">${icon("chat", 12)}${count}</span>` : ""}</span></div></article>`;
   }
   function row(c) {
     const members = groups.get(c.id) || [];
@@ -226,7 +227,7 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
       `<button type="button" class="board-list-row" data-act="task" data-id="${esc(c.id)}"><span class="bd-lglyph${needs ? " is-needs" : ""}">${icon(needs ? "shield" : "chat", 14)}</span><span class="bd-lt">${esc(c.title)}</span>${c.goal ? `<span class="bd-lm">${esc(c.goal)}</span>` : ""}</button>` +
       `${first ? `<button type="button" class="bd-lneeds${needs ? "" : " delegated"}" data-act="${first.request?.spec.kind === "cards" ? `task" data-at="${esc(first.row.questionId || "")}` : first.kind === "approval" ? "request" : first.kind === "terminal" ? "open-session-terminal" : "input"}" data-id="${esc(first.request?.spec.kind === "cards" ? first.task.id : first.row.id)}">${esc(requestLabel(first))}</button>` : ""}` +
       `${namedChip(s, c.id)}${members.length ? memberStrip(members, c.id, attention) : ""}<span class="bd-tag">${esc(label(c.stage))}</span>` +
-      `${askButton(c.id)}<button type="button" class="board-card-brief bd-icon" data-act="copy-task-brief" data-id="${esc(c.id)}" title="${esc("Copy agent brief & board commands for " + c.title)}" aria-label="Copy brief">${icon("copy", 13)}</button>${moreButton(c)}</article>`;
+      `${askButton(c.id)}<button type="button" class="board-card-brief bd-icon" data-act="copy-task-brief" data-id="${esc(c.id)}" title="${esc(T("Copy agent brief & board commands for ", "คัดลอก brief และคำสั่งบอร์ดของ ") + c.title)}" aria-label="${T("Copy brief", "คัดลอก brief")}">${icon("copy", 13)}</button>${moreButton(c)}</article>`;
   }
   function moreButton(c) {
     const tip = T("More actions for " + c.title, "การทำงานเพิ่มเติมของ " + c.title);
@@ -246,26 +247,26 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
       `</ul></section>`;
   }
   const menuItems = [
-    canInstallSkill ? `<button type="button" role="menuitem" data-act="install-board-skill" data-id="${esc(project.id)}" title="Install century-board SKILL.md into .agents/skills and .claude/skills">${icon("terminal", 14)}<span>Install board skill</span></button>` : "",
-    visible.length ? `<button type="button" role="menuitem" class="board-open-desk" data-act="task" data-id="${esc(visible[0].id)}" title="Read a card beside its participants and evidence">${icon("open", 14)}<span>Open desk</span></button>` : "",
+    canInstallSkill ? `<button type="button" role="menuitem" data-act="install-board-skill" data-id="${esc(project.id)}" title="${T("Install century-board SKILL.md into .agents/skills and .claude/skills", "ติดตั้ง SKILL.md ของ century-board ลงใน .agents/skills และ .claude/skills")}">${icon("terminal", 14)}<span>${T("Install board skill", "ติดตั้ง skill ของบอร์ด")}</span></button>` : "",
+    visible.length ? `<button type="button" role="menuitem" class="board-open-desk" data-act="task" data-id="${esc(visible[0].id)}" title="${T("Read a card beside its participants and evidence", "อ่านการ์ดพร้อมผู้ร่วมงานและหลักฐาน")}">${icon("open", 14)}<span>${T("Open desk", "เปิดบทสนทนา")}</span></button>` : "",
   ].filter(Boolean).join("");
-  const actions = (menuItems ? `<details class="bd-menu"><summary class="bd-icon" title="Board menu" aria-label="Board menu">${icon("dots", 14)}</summary><div class="bd-menu-pop" role="menu">${menuItems}</div></details>` : "") +
-    `<button type="button" class="button primary bd-new" data-act="new-task" data-bd-new>${icon("plus", 14)}New task<kbd>${modKey()}⇧N</kbd></button>`;
+  const actions = (menuItems ? `<details class="bd-menu"><summary class="bd-icon" title="${T("Board menu", "เมนูบอร์ด")}" aria-label="${T("Board menu", "เมนูบอร์ด")}">${icon("dots", 14)}</summary><div class="bd-menu-pop" role="menu">${menuItems}</div></details>` : "") +
+    `<button type="button" class="button primary bd-new" data-act="new-task" data-bd-new>${icon("plus", 14)}${T("New task", "งานใหม่")}<kbd>${modKey()}⇧N</kbd></button>`;
   const model = {
     kind: "local", scope: s.workspaceId || "", list, filter, stages, cards, visible, pinned, drag: s.boardDrag, reorder: hasOrder(cards),
     busy: Boolean(moves?.busy),
-    title: "Board",
-    topic: `${completed} of ${cards.length} task${cards.length === 1 ? "" : "s"} done · ${collaborators.size} session${collaborators.size === 1 ? "" : "s"}`,
+    title: T("Board", "บอร์ด"),
+    topic: T(`${completed} of ${cards.length} task${cards.length === 1 ? "" : "s"} done · ${collaborators.size} session${collaborators.size === 1 ? "" : "s"}`, `เสร็จแล้ว ${completed} จาก ${cards.length} งาน · ${collaborators.size} เซสชัน`),
     actions,
-    filters: [["all", "All", cards.length], ["needs", "Needs you", needsOwner.size], ["questions", "Open questions", scoped ? questionCards : null], ["archived", T("Archived", "เก็บถาวร"), archived.length]],
-    meter: distribution ? `<figure class="board-meter" title="Tasks by stage"><figcaption class="sr-only">Tasks by stage</figcaption>${distribution}<div class="portfolio-stages sr-only">${stageLegend(stages, totals)}</div></figure>` : "",
+    filters: [["all", T("All", "ทั้งหมด"), cards.length], ["needs", T("Needs you", "รอคุณอยู่"), needsOwner.size], ["questions", T("Open questions", "คำถามค้าง"), scoped ? questionCards : null], ["archived", T("Archived", "เก็บถาวร"), archived.length]],
+    meter: distribution ? `<figure class="board-meter" title="${T("Tasks by stage", "งานตามสถานะ")}"><figcaption class="sr-only">${T("Tasks by stage", "งานตามสถานะ")}</figcaption>${distribution}<div class="portfolio-stages sr-only">${stageLegend(stages, totals)}</div></figure>` : "",
     card, row, suggested: project?.sample ? "" : cardsStrip(openRequests(s.data), s.data, { project: s.workspaceId }),
     // K-6: until the conversations are read, Open questions shows four question rows.
     filteredEmpty: filter === "archived" ? archivedView() : filter === "questions" && !scoped ? questionsSkeleton() : emptyState(
-      filter === "needs" ? "No tasks need your response" : "No open peer questions",
-      filter === "needs" ? "Cards that wait on an approval or an answer show up here." : scoped ? "Questions between sessions show up here until someone answers." : "",
-      `<button type="button" class="button" data-act="board-filter" data-filter="all">Show all tasks</button>`),
-    noCards: emptyState("No tasks yet", "A task is a shared card that people and sessions work on together.", `<button type="button" class="button" data-act="new-task">${icon("plus", 14)}Create a task</button>`),
+      filter === "needs" ? T("No tasks need your response", "ไม่มีงานที่รอคุณ") : T("No open peer questions", "ไม่มีคำถามค้างระหว่างเซสชัน"),
+      filter === "needs" ? T("Cards that wait on an approval or an answer show up here.", "การ์ดที่รอการอนุญาตหรือคำตอบจะแสดงที่นี่") : scoped ? T("Questions between sessions show up here until someone answers.", "คำถามระหว่างเซสชันจะอยู่ที่นี่จนกว่าจะมีคนตอบ") : "",
+      `<button type="button" class="button" data-act="board-filter" data-filter="all">${T("Show all tasks", "แสดงงานทั้งหมด")}</button>`),
+    noCards: emptyState(T("No tasks yet", "ยังไม่มีงาน"), T("A task is a shared card that people and sessions work on together.", "งานคือการ์ดที่คนและเซสชันทำร่วมกัน"), `<button type="button" class="button" data-act="new-task">${icon("plus", 14)}${T("Create a task", "สร้างงาน")}</button>`),
   };
   return boardView(model);
 }
@@ -273,14 +274,14 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
 /** K-6: the Open questions list while the conversations load. */
 function questionsSkeleton() {
   const widths = [[300, 180], [240, 210], [320, 150], [260, 190]];
-  return sk.region("Loading conversations…", `<div class="sk-qlist">${widths.map(([t, sub]) =>
+  return sk.region(T("Loading conversations…", "กำลังโหลดบทสนทนา…"), `<div class="sk-qlist">${widths.map(([t, sub]) =>
     sk.listRow({ title: t, sub, trail: sk.avatar(20) + sk.line(56) })).join("")}</div>`, { extra: "bd-sk-questions" });
 }
 
 function requestLabel({ kind, row, session, request }) {
   if (request?.spec.kind === "cards") return row.label;
   const sending = row.status === "sending", external = kind !== "approval" && kind !== "terminal" && row.target !== "you";
-  return session.name + " · " + (sending ? "Awaiting confirmation" : kind === "terminal" ? "Terminal needs input" : external ? "Waiting on " + (row.target || "response") : kind === "approval" ? "Needs your approval" : "Needs your answer");
+  return session.name + " · " + (sending ? T("Awaiting confirmation", "รอการยืนยัน") : kind === "terminal" ? T("Terminal needs input", "เทอร์มินัลรอคุณตอบ") : external ? T("Waiting on ", "รอ ") + (row.target || T("response", "คำตอบ")) : kind === "approval" ? T("Needs your approval", "รอคุณอนุญาต") : T("Needs your answer", "รอคุณตอบ"));
 }
 
 // ---------- Space ----------
@@ -330,7 +331,7 @@ export function spaceBoard(s, detail, ch) {
   }
   const composing = typeof s.spaceBoardNew === "string";
   const composer = composing ? `<form class="space-inline-form bd-composer" data-form="space-board-create" data-space="${esc(sp.id)}" data-channel="${esc(ch.id)}" aria-label="${T("New card", "การ์ดใหม่")}">
-      <input name="title" required placeholder="${T("Card title", "เพิ่มงานใหม่บน Task Board…")}" autocomplete="off" aria-label="${T("Card title", "หัวข้อการ์ด")}" data-draft="space-board-title" />
+      <input name="title" required placeholder="${T("Card title", "ชื่อการ์ด")}" autocomplete="off" aria-label="${T("Card title", "หัวข้อการ์ด")}" data-draft="space-board-title" />
       <input name="body" placeholder="${T("Notes or acceptance criteria (optional)", "รายละเอียดสั้นๆ หรือเกณฑ์ผ่าน (ไม่บังคับ)")}" autocomplete="off" aria-label="${T("Notes", "รายละเอียด")}" />
       ${assigneeSelect(s, detail, null, ` aria-label="${T("Assignee", "ผู้รับผิดชอบ")}"`)}
       <select name="stage" aria-label="${T("Stage", "สถานะ")}">${stages.map((step) => `<option value="${step.stage}"${(s.spaceBoardNew || "open") === step.stage ? " selected" : ""}>${esc(step.label)}</option>`).join("")}</select>
@@ -343,11 +344,11 @@ export function spaceBoard(s, detail, ch) {
     topic: channelTopic(ch.topic) || T(`Shared board for ${sp.name} · synced across devices`, `บอร์ดงานกลางของ ${sp.name} · ซิงก์ทุกเครื่อง`),
     actions: iconButton("refresh", "refresh-space", T("Refresh", "รีเฟรช")) +
       `<button type="button" class="button primary bd-new" data-act="space-board-new" data-bd-new>${icon("plus", 14)}${T("New card", "การ์ดใหม่")}<kbd>${modKey()}⇧N</kbd></button>`,
-    filters: [["all", T("All", "ทั้งหมด"), cards.length], ["mine", T("Mine", "ของฉัน"), mine.length], ["needs", T("Needs you", "รอคุณ"), 0], ["questions", T("Open questions", "คำถามค้าง"), 0]],
+    filters: [["all", T("All", "ทั้งหมด"), cards.length], ["mine", T("Mine", "ของฉัน"), mine.length], ["needs", T("Needs you", "รอคุณอยู่"), 0], ["questions", T("Open questions", "คำถามค้าง"), 0]],
     meter: cards.length ? `<figure class="board-meter" title="${T("Cards by stage", "การ์ดตามสถานะ")}"><figcaption class="sr-only">${T("Cards by stage", "การ์ดตามสถานะ")}</figcaption>${stageDistribution(stages, totals)}<div class="portfolio-stages sr-only">${stageLegend(stages, totals)}</div></figure>` : "",
     card, row, composer, suggested: cardsStrip(openRequests(s.data), s.data, { space: sp.id }),
-    filteredEmpty: emptyState(filter === "mine" ? T("Nothing assigned to you or your agents", "ยังไม่มีงานที่มอบให้คุณหรือ agent ของคุณ") : filter === "needs" ? T("No cards need your response", "ไม่มีการ์ดที่รอคุณ") : T("No open questions", "ไม่มีคำถามค้าง"),
-      filter === "mine" ? T("Assign a card or an issue to see it here.", "มอบหมายการ์ดหรือ Issue แล้วจะเห็นที่นี่") : T("This Space board does not track approvals or questions yet.", "บอร์ดของ Space นี้ยังไม่ติดตามการอนุมัติหรือคำถาม"),
+    filteredEmpty: emptyState(filter === "mine" ? T("Nothing assigned to you or your agents", "ยังไม่มีงานที่มอบให้คุณหรือเอเจนต์ของคุณ") : filter === "needs" ? T("No cards need your response", "ไม่มีการ์ดที่รอคุณ") : T("No open questions", "ไม่มีคำถามค้าง"),
+      filter === "mine" ? T("Assign a card or an issue to see it here.", "มอบหมายการ์ดหรือ Issue แล้วจะเห็นที่นี่") : T("This Space board does not track approvals or questions yet.", "บอร์ดของ Space นี้ยังไม่ติดตามคำขออนุญาตหรือคำถาม"),
       `<button type="button" class="button" data-act="board-filter" data-scope="space" data-filter="all">${T("Show all cards", "แสดงการ์ดทั้งหมด")}</button>`),
     noCards: emptyState(T("No cards yet", "ยังไม่มีการ์ด"), T("Cards on this board sync to every device in the Space.", "การ์ดบนบอร์ดนี้ซิงก์ไปทุกเครื่องใน Space"), `<button type="button" class="button" data-act="space-board-new">${icon("plus", 14)}${T("New card", "การ์ดใหม่")}</button>`),
   };
@@ -434,10 +435,10 @@ export function installBoard(app) {
       moves.succeed();
       app.paint();
       focusCard(card.id);
-      const where = move.from === move.to ? "within " : "to ";
+      const where = move.from === move.to ? "within " : "to ", to = esc(name(move.to));
       toast(move.undo
-        ? `${icon("check", 14)}<span>Move undone. “${esc(card.title)}” is back ${move.from === move.to ? "in its place in" : "in"} ${esc(name(move.to))}.</span>`
-        : `${icon("check", 14)}<span>Moved “${esc(card.title)}” ${where}${esc(name(move.to))}.</span><button type="button" class="button bd-toast-btn" data-bd-undo>Undo <kbd>${modKey()}Z</kbd></button>`,
+        ? `${icon("check", 14)}<span>${T(`Move undone. “${esc(card.title)}” is back ${move.from === move.to ? "in its place in" : "in"} ${to}.`, `เลิกย้ายแล้ว “${esc(card.title)}” กลับไปที่${move.from === move.to ? "เดิมใน" : ""} ${to}`)}</span>`
+        : `${icon("check", 14)}<span>${T(`Moved “${esc(card.title)}” ${where}${to}.`, `ย้าย “${esc(card.title)}” ${move.from === move.to ? "ภายใน" : "ไปที่"} ${to} แล้ว`)}</span><button type="button" class="button bd-toast-btn" data-bd-undo>${T("Undo", "เลิกทำ")} <kbd>${modKey()}Z</kbd></button>`,
       "ok", move.undo ? 3300 : 6000);
       setTimeout(() => { moves.clearMark(card.id, "just-moved"); app.paint(); }, markMs(1600));
     } catch (err) {
@@ -445,8 +446,8 @@ export function installBoard(app) {
       setCards(kind, cardsFor(kind).map((row) => (row.id === card.id ? { ...row, ...move.prior } : row)));
       app.paint();
       focusCard(card.id);
-      toast(`${icon("alert", 14)}<span>Could not move “${esc(card.title)}”: ${esc(app.detailError(err))} It is back in ${esc(name(move.from))}.</span>` +
-        `<button type="button" class="button bd-toast-btn" data-bd-retry="${esc(JSON.stringify({ kind, id: card.id, to: move.to, scope: move.scope, ...(move.before !== undefined ? { before: move.before } : {}) }))}">Retry</button>`, "err", 7100);
+      toast(`${icon("alert", 14)}<span>${T(`Could not move “${esc(card.title)}”: ${esc(app.detailError(err))} It is back in ${esc(name(move.from))}.`, `ย้าย “${esc(card.title)}” ไม่ได้: ${esc(backendText(app.detailError(err)))} การ์ดกลับไปที่ ${esc(name(move.from))} แล้ว`)}</span>` +
+        `<button type="button" class="button bd-toast-btn" data-bd-retry="${esc(JSON.stringify({ kind, id: card.id, to: move.to, scope: move.scope, ...(move.before !== undefined ? { before: move.before } : {}) }))}">${T("Retry", "ลองอีกครั้ง")}</button>`, "err", 7100);
       setTimeout(() => { moves.clearMark(card.id, "move-failed"); app.paint(); }, markMs(2400));
       (kind === "space" ? app.loadSpace(move.scope) : app.refresh())?.catch?.(() => {});
     }
@@ -571,15 +572,15 @@ export function installBoard(app) {
     closeMenu(false);
     const kind = kindOf(card), stages = stagesFor(kind);
     const current = card.dataset.stage;
-    const title = cardsFor(kind).find((row) => row.id === card.dataset.id)?.title || "card";
+    const title = cardsFor(kind).find((row) => row.id === card.dataset.id)?.title || T("card", "การ์ด");
     const el = document.createElement("div");
     el.className = "bd-move-menu";
     el.setAttribute("role", "menu");
-    el.setAttribute("aria-label", "Move " + title + " to");
-    el.innerHTML = `<div class="bd-mh">Move “${esc(title)}” to…</div>` + stages.map((step, i) => {
+    el.setAttribute("aria-label", T("Move " + title + " to", "ย้าย " + title + " ไปที่"));
+    el.innerHTML = `<div class="bd-mh">${T(`Move “${esc(title)}” to…`, `ย้าย “${esc(title)}” ไปที่…`)}</div>` + stages.map((step, i) => {
       const on = step.stage === current;
-      return `<button type="button" role="menuitem" data-move-to="${esc(step.stage)}"${on ? ' aria-disabled="true"' : ""} tabindex="-1">${stageRing(stageTone(step))}<span>${esc(step.label)}</span>${on ? '<span class="bd-k">Current</span>' : i < 9 ? `<kbd>${i + 1}</kbd>` : ""}</button>`;
-    }).join("") + `<div class="bd-mnote">${orderable() ? "Alt+↑ / Alt+↓ reorders a card inside its column." : "This Space’s relay does not save the order inside a column yet."}</div>`;
+      return `<button type="button" role="menuitem" data-move-to="${esc(step.stage)}"${on ? ' aria-disabled="true"' : ""} tabindex="-1">${stageRing(stageTone(step))}<span>${esc(step.label)}</span>${on ? '<span class="bd-k">' + T("Current", "อยู่ที่นี่") + '</span>' : i < 9 ? `<kbd>${i + 1}</kbd>` : ""}</button>`;
+    }).join("") + `<div class="bd-mnote">${orderable() ? T("Alt+↑ / Alt+↓ reorders a card inside its column.", "กด Alt+↑ / Alt+↓ เพื่อเลื่อนการ์ดในคอลัมน์") : T("This Space’s relay does not save the order inside a column yet.", "รีเลย์ของ Space นี้ยังไม่บันทึกลำดับในคอลัมน์")}</div>`;
     document.body.append(el);
     const r = card.getBoundingClientRect();
     const w = el.offsetWidth, h = el.offsetHeight;

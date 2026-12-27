@@ -137,7 +137,7 @@ export function turnsSection(s, ch, turns, agents, { shared = true } = {}) {
     agents.map((a) => `<option value="${esc(a.id)}"${pipeline[i] === a.id ? " selected" : ""}>${esc(a.name)}</option>`).join("") + "</select></label>";
   const where = shared
     ? L(s, "For every device in the Space.", "ใช้กับทุกเครื่องใน Space")
-    : L(s, "This device only: update the relay to share it with every device.", "เฉพาะเครื่องนี้ อัปเดต relay เพื่อใช้กับทุกเครื่อง");
+    : L(s, "This device only: update the relay to share it with every device.", "เฉพาะเครื่องนี้ อัปเดตรีเลย์เพื่อใช้กับทุกเครื่อง");
   return `<form class="form-grid turn-settings" data-form="space-ch-turns" data-channel="${esc(ch.id)}">
     <fieldset class="turn-modes"><legend class="sr-only">${esc(L(s, "Who answers a post that names no one", "ใครตอบโพสต์ที่ไม่ได้ระบุชื่อ"))}</legend>${MODES.map(radio).join("")}</fieldset>
     <div class="turn-pipeline"${mode === "pipeline" ? "" : " hidden"}>${[0, 1, 2, 3].map(step).join("")}</div>

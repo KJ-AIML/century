@@ -558,6 +558,11 @@
   #page .hm-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #page .ss-grid { grid-template-columns: minmax(0, 1fr); }
 }
+/* Thai button labels run longer, so the session's actions take their own row sooner. */
+@media (max-width: 1400px) {
+  #page .ss .console-identity.ss-id:lang(th) { grid-template-columns: 40px minmax(0, 1fr); }
+  #page .ss .console-actions:lang(th) { grid-column: 1 / -1; justify-content: flex-start; }
+}
 @media (max-width: 900px) {
   #page .hm-body { padding: 12px 14px 20px; gap: 16px; }
   #page .hm-topic, #page .ny-topic, #page .ss-topic { display: none; }

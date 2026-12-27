@@ -45,7 +45,7 @@ export function deviceRows(access, presence, t) {
   return (hosts ? `<h3>${t("Full access","สิทธิ์เต็ม")}</h3><p>${t("Set up with the relay secret. They can change everything in this Space.","ตั้งค่าด้วยรหัสลับของรีเลย์ เปลี่ยนแปลงทุกอย่างใน Space นี้ได้")}</p>${list(hosts)}`:"") +
     `<h3>${t("Joined by code","เข้าร่วมด้วยรหัส")}</h3>
     <p>${t("Can post, run agents, use the board and issues, share files and invite. Can’t change the Space setup or remove other devices.",
-      "โพสต์ ใช้เอเจนต์ บอร์ดและปัญหา แชร์ไฟล์ และเชิญได้ แต่เปลี่ยนการตั้งค่า Space หรือนำอุปกรณ์อื่นออกไม่ได้")}</p>
+      "โพสต์ ใช้เอเจนต์ บอร์ดและ Issue แชร์ไฟล์ และเชิญได้ แต่เปลี่ยนการตั้งค่า Space หรือนำอุปกรณ์อื่นออกไม่ได้")}</p>
     ${list(invited) || `<p>${t("No devices joined by code yet.","ยังไม่มีอุปกรณ์เข้าร่วมด้วยรหัส")}</p>`}`;
 }
 

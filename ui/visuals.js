@@ -1,4 +1,5 @@
-import { L, chatTh, relativeTime } from "./chat-th.js";
+import { L, T, chatTh, relativeTime } from "./chat-th.js";
+import { backendText } from "./backend-th.js";
 import { clockTime } from "./dates.js";
 import { contextMeter } from "./context-care.js";
 const paths = {
@@ -125,6 +126,12 @@ export const stages = {
   review: "In review",
   done: "Done",
 };
+const STAGES_TH = { open: "รอทำ", todo: "รอทำ", in_progress: "กำลังทำ", review: "รอตรวจ", done: "เสร็จแล้ว" };
+/** A stage's name on screen: Century's own stages are translated, a stage someone named keeps its name. */
+export function stageWord(stage, label = "") {
+  const own = !label || label === stage || label === stages[stage === "todo" ? "open" : stage];
+  return chatTh() && own && Object.hasOwn(STAGES_TH, stage) ? STAGES_TH[stage] : label || stage;
+}
 const defaultStages = Object.entries(stages).map(([stage, label], position) => ({
   stage, label, position, done: stage === "done",
 }));
@@ -152,32 +159,35 @@ export function approvalOrigin(data, request) {
   const task = data.tasks.find(row => row.id === taskId && row.workspaceId === projectId);
   return {project, task, session: session?.workspaceId === projectId ? session : null};
 }
-export const statuses = {
-  starting: "Starting",
-  connected: "Terminal open",
-  ready: "Ready for input",
-  working: "Working",
-  waiting: "Waiting for input",
-  review: "Turn finished",
-  offline: "Offline",
-  unknown: "Status unavailable",
-  stopped: "Stopped",
-  failed: "Failed",
-};
-export const kinds = {
-  reply: "Reply",
-  note: "Note",
-  question: "Question",
-  reference: "Reference",
-  decision: "Decision",
-  result: "Result",
-  handoff: "Handoff",
-};
-export const modes = {
-  managed: "Managed",
-  linked: "Linked",
-  sample: "Sample",
-};
+/** Words in the app language, read at render time: { key: [English, Thai] }. */
+export const inLang = (rows) => Object.defineProperties({}, Object.fromEntries(Object.entries(rows).map(([key, [en, th]]) =>
+  [key, { enumerable: true, get: () => T(en, th) }])));
+export const statuses = inLang({
+  starting: ["Starting", "กำลังเริ่ม"],
+  connected: ["Terminal open", "เปิดเทอร์มินัลอยู่"],
+  ready: ["Ready for input", "พร้อมรับคำสั่ง"],
+  working: ["Working", "กำลังทำงาน"],
+  waiting: ["Waiting for input", "รอคำสั่ง"],
+  review: ["Turn finished", "จบรอบแล้ว"],
+  offline: ["Offline", "ออฟไลน์"],
+  unknown: ["Status unavailable", "ไม่ทราบสถานะ"],
+  stopped: ["Stopped", "หยุดแล้ว"],
+  failed: ["Failed", "ล้มเหลว"],
+});
+export const kinds = inLang({
+  reply: ["Reply", "ตอบ"],
+  note: ["Note", "โน้ต"],
+  question: ["Question", "คำถาม"],
+  reference: ["Reference", "อ้างอิง"],
+  decision: ["Decision", "การตัดสินใจ"],
+  result: ["Result", "ผลลัพธ์"],
+  handoff: ["Handoff", "ส่งต่องาน"],
+});
+export const modes = inLang({
+  managed: ["Managed", "Century ดูแลให้"],
+  linked: ["Linked", "เชื่อมไว้"],
+  sample: ["Sample", "ตัวอย่าง"],
+});
 const signalIcons = {
   working: "cursor", starting: "clock", connected: "terminal", ready: "terminal",
   waiting: "pause", needsYou: "ask", confirming: "clock", review: "check",
@@ -251,8 +261,8 @@ function statusReason(session) {
   const status = session?.status;
   if (status === "starting") return "starting";
   if (status === "failed") {
-    const why = String(session.statusReason || "").replace(/\s+/g, " ").trim();
-    return why ? "failed: " + (why.length > 90 ? why.slice(0, 89) + "…" : why) : "failed to start";
+    const why = backendText(String(session.statusReason || "").replace(/\s+/g, " ").trim());
+    return why ? T("failed: ", "ล้มเหลว: ") + (why.length > 90 ? why.slice(0, 89) + "…" : why) : "failed to start";
   }
   // Auto-resume on launch could not start it again (the session says why).
   if (status === "stopped") return session.autostartReason ? "not restarted" : "stopped";
@@ -360,12 +370,12 @@ export function stageDistribution(workflow, totals) {
   if (!populated.length) return "";
   const segments = populated.map(step => {
     const count = totals.get(step.stage);
-    return `<span class="stage-segment" data-tone="${stageTone(step)}" style="flex-grow:${count}" title="${esc(step.label)} · ${count}"></span>`;
+    return `<span class="stage-segment" data-tone="${stageTone(step)}" style="flex-grow:${count}" title="${esc(stageWord(step.stage, step.label))} · ${count}"></span>`;
   }).join("");
   return '<div class="stage-distribution" aria-hidden="true">' + segments + '</div>';
 }
 export function stageLegend(workflow, totals) {
-  return workflow.map(step => `<span class="portfolio-stage" data-tone="${stageTone(step)}"><i aria-hidden="true"></i>${esc(step.label)}<b>${totals.get(step.stage) || 0}</b></span>`).join("");
+  return workflow.map(step => `<span class="portfolio-stage" data-tone="${stageTone(step)}"><i aria-hidden="true"></i>${esc(stageWord(step.stage, step.label))}<b>${totals.get(step.stage) || 0}</b></span>`).join("");
 }
 export function stageName(stage, workflow = defaultStages) {
   const row = workflow.find(item => item.stage === stage);
@@ -373,7 +383,7 @@ export function stageName(stage, workflow = defaultStages) {
     '<span class="stage-name"><i class="stage-mark ' +
     stageTone(row, stage) +
     '"></i>' +
-    esc(row?.label || stage) +
+    esc(stageWord(stage, row?.label)) +
     "</span>"
   );
 }

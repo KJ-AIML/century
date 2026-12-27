@@ -111,10 +111,10 @@ assert.match(controls, /input\[type="checkbox"\]:not\(#_\) \{[^}]*appearance: no
 assert.match(controls, /height: var\(--h-ctl\);[^}]*border-radius: var\(--radius-6\);/, "28 px (density token) and radius 6");
 assert.doesNotMatch(controls, /#[0-9a-f]{3,8}\b|rgba?\(/i, "no hard-coded colours");
 const dialogs = read("dialogs.js");
-assert.match(dialogs, /<select name="model" data-menu-search="Search models"/);
+assert.match(dialogs, /<select name="model" data-menu-search="' \+ T\("Search models"/);
 assert.match(dialogs, /<select name="effort" data-menu-error-title=/);
 assert.doesNotMatch(dialogs, /data-native-select/, "no native list left in the dialogs");
-assert.match(app, /if \(name === "model" && provider === "Codex"\) d\.freeText = "model id";/, "free text only where the CLI accepts any id");
+assert.match(app, /if \(name === "model" && provider === "Codex"\) d\.freeText = tr\("model id", /, "free text only where the CLI accepts any id");
 console.log("PASS wiring: Select installed, New session pickers use it, one switch/checkbox set in controls.css.");
 
 // ---------- dates ----------

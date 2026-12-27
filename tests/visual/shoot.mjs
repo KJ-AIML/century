@@ -320,6 +320,8 @@ const views = [
   ...insightsSettingsViews(),
   // R8 Home, Needs you, Sessions (rich fixture: fixtures.mjs richSnapshot).
   ...homeViews(),
+  // Every main page with Thai chosen: nothing clips, and no English is left (tests/thai-screens.mjs).
+  ...thaiViews(),
   // W2 notifications: Settings > Notifications, unread + mention marks, the New messages divider.
   ...notifyViews(),
   ...namedViews(),
@@ -780,6 +782,23 @@ function homeViews() {
 }
 
 // R6: issues list / detail / New issue, resources editor, sync conflicts (list, diff, confirm, errors).
+function thaiViews() {
+  const nav = (view) => [{ click: `#nav [data-view="${view}"]` }, { wait: `body[data-screen="${view}"]` }];
+  const th = (name, steps, extra = {}) => ({ name: "thai-" + name, kind: "local", rich: true, lang: "th", tags: ["win-light"], widths: [1360, 1040, 840], view: { view: "desk", workspaceId: "ws1" }, steps, ...extra });
+  const one = { widths: [1360] };
+  const tab = (view) => [...nav("quotas"), { click: `#page .ix-page-tabs [data-view="${view}"]` }, { wait: `body[data-screen="${view}"] #page .ix-body` }];
+  const dialog = (act, scope = "") => [{ click: `${scope} [data-act="${act}"]` }, { wait: "#modal[open]" }];
+  return [
+    th("home", nav("overview")), th("needs", nav("inbox")), th("sessions", nav("sessions")), th("board", nav("board")),
+    th("board-list", [...nav("board"), { click: '#page [data-act="board-layout"][data-layout="list"]' }, { wait: "#page .bd-list" }]),
+    th("quotas", nav("quotas"), { insights: "local" }), th("costs", tab("costs"), { insights: "local" }), th("tokens", tab("tokens"), { insights: "local" }),
+    th("projects", [{ click: '.rail-tools [data-view="projects"]' }, { wait: 'body[data-screen="projects"]' }]),
+    th("task", [{ click: '.rail [data-act="task"][data-id="t1"]' }, { wait: "#sheet[open] #thread" }]),
+    th("palette", [{ click: ".search-trigger" }, { wait: "#modal[open] .pal-row, #modal[open] #results > *" }], one),
+    th("new-task", dialog("new-task", "#rail-tasks"), one), th("new-session", dialog("new-session", ".rail-tools"), one),
+  ];
+}
+
 function spaceWorkViews() {
   const iss = (name, steps, extra = {}) => ({ name, kind: "space", view: space("c-issues"), steps: [{ wait: "#page .sx-issues" }, ...steps], ...extra });
   const res = (name, steps, extra = {}) => ({ name, kind: "space", view: space("c-res"), resMode: "r6", steps: [{ wait: "#page .sx-resources" }, ...steps], ...extra });

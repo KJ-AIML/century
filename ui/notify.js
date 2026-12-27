@@ -63,7 +63,7 @@ export function needsEvents(data, th = false) {
       });
       continue;
     }
-    const title = item.kind === "approval" ? T("Approval requested", "มีคำขออนุมัติ")
+    const title = item.kind === "approval" ? T("Approval requested", "มีคำขออนุญาต")
       : item.kind === "terminal" ? T("Terminal needs input", "เทอร์มินัลรอคำตอบ") : T("Question for you", "มีคำถามถึงคุณ");
     out.set(`needs:${item.kind}:${item.row.id}`, {
       type: "needs", key: `needs:${item.kind}:${item.row.id}`, title,
@@ -139,7 +139,7 @@ export function assignedEvents(prev, next, { names = ["You"], th = false } = {})
       const issue = kind === "issues";
       events.push({
         type: "assigned", key: `assigned:${next.space.id}:${r.id}:${r.assignee}`,
-        title: issue ? T("Issue assigned to you", "มี issue มอบหมายให้คุณ") : T("Card assigned to you", "มีการ์ดมอบหมายให้คุณ"),
+        title: issue ? T("Issue assigned to you", "มี Issue มอบหมายให้คุณ") : T("Card assigned to you", "มีการ์ดมอบหมายให้คุณ"),
         body: `${space} · ${issue && r.number ? "#" + r.number + " " : ""}${clip(r.title, 120)}`,
         target: { type: "space", spaceId: next.space.id, channelId: channel(issue ? "issues" : "board"), ...(issue ? { issueId: r.id } : {}) },
       });
@@ -402,7 +402,7 @@ export function installNotify(app) {
       try {
         const res = await app.invoke("desktop.notify", {
           kind: "test", title: T("Notifications are on", "การแจ้งเตือนเปิดอยู่"),
-          body: T("This is how Century tells you when agents need you.", "Century จะแจ้งแบบนี้เมื่อเอเจนต์รอให้คุณตอบหรืออนุมัติ"),
+          body: T("This is how Century tells you when agents need you.", "Century จะแจ้งแบบนี้เมื่อเอเจนต์รอให้คุณตอบหรืออนุญาต"),
           sound: p.sound, target: { type: "needs" },
         });
         app.announce(res?.limited ? T("Too many notifications this minute. Try again shortly.", "แจ้งเตือนบ่อยเกินไปในนาทีนี้ ลองใหม่อีกครั้ง")

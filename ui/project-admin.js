@@ -19,7 +19,7 @@ export function projectSpace(data, workspaceId) {
 }
 
 const errorSlot = '<div id="modal-error" class="form-error" role="alert" hidden></div>';
-const head = (text) => `<div class="modal-head"><h2 id="modal-title">${esc(text)}</h2><button type="button" class="icon-button" data-act="close-modal" title="Close" aria-label="Close">${icon("x")}</button></div>`;
+const head = (text) => `<div class="modal-head"><h2 id="modal-title">${esc(text)}</h2><button type="button" class="icon-button" data-act="close-modal" title="${T("Close", "ปิด")}" aria-label="${T("Close", "ปิด")}">${icon("x")}</button></div>`;
 
 export function projectAdminDialog(s) {
   TH = s.settings?.language === "th";

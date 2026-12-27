@@ -19,7 +19,7 @@ assert.equal(autostartNotice(done, false, "r1"), null, "shown once");
 assert.deepEqual(autostartNotice(done, true), { key: "r1", text: "เริ่ม Cal, Codex-MI ใหม่แล้ว", error: false });
 const mixed = { ...done, id: "r2", failed: [{ id: "c", name: "Flaky", reason: "Grok closed right after it started." }] };
 assert.deepEqual(autostartNotice(mixed), { key: "r2", text: "Restarted Cal, Codex-MI · Could not restart Flaky: see why on its session.", error: true });
-assert.match(autostartNotice(mixed, true).text, /เริ่ม Flaky ใหม่ไม่ได้ ดูเหตุผลที่หน้า session/);
+assert.match(autostartNotice(mixed, true).text, /เริ่ม Flaky ใหม่ไม่ได้ ดูเหตุผลที่หน้าเซสชัน/);
 
 // Agent profile: the setting, default on, only for agents Century runs itself.
 const now = Date.now();
@@ -47,7 +47,7 @@ assert.ok(!dialog("trk", profile("trk", { enabled: true, eligible: false, runnin
 assert.ok(!dialog("cx", profile("cx", undefined)).includes('name="autostart"'), "an older backend without the field");
 const th = dialog("cal", profile("cal", { enabled: true, eligible: true, running: false, reason: "Claude <b>x</b> closed" }), "th");
 assert.match(th, /เริ่มอัตโนมัติเมื่อเปิด Century/);
-assert.match(th, /กด รันใน Century ที่หน้า session/);
+assert.match(th, /กด รันใน Century ที่หน้าเซสชัน/);
 assert.ok(th.includes("Claude &lt;b&gt;x&lt;/b&gt; closed") && !th.includes("<b>x</b>"), "the reason is escaped");
 assert.match(dialog("cx", profile("cx", { enabled: true, eligible: true, running: false, reason: "gone" })), /Press Restart run on its session/);
 // Payload: sent only when the setting is shown; the checkbox is read back from the form.

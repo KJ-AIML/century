@@ -19,7 +19,7 @@ export function taskDeleteDialog(s) {
     `<button type="button" class="icon-button" data-act="close-modal" title="${esc(T(s, "Close dialog", "ปิด"))}" aria-label="${esc(T(s, "Close dialog", "ปิด"))}">${icon("x", 16)}</button></div>` +
     `<p class="form-hint">${esc(T(s,
       "The task, its conversation, steps, attached files list and approvals are removed for good. Sessions that worked on it stay. You cannot undo this; Archive hides the task and keeps everything instead.",
-      "งาน บทสนทนา ขั้นตอน รายการไฟล์ และคำขออนุมัติของงานนี้จะถูกลบถาวร Session ที่ทำงานนี้ยังอยู่ ย้อนกลับไม่ได้ ถ้าต้องการเก็บทุกอย่างไว้ให้ใช้ เก็บถาวร แทน"))}</p>` +
+      "งาน บทสนทนา ขั้นตอน รายการไฟล์ และคำขออนุญาตของงานนี้จะถูกลบถาวร เซสชันที่ทำงานนี้ยังอยู่ ย้อนกลับไม่ได้ ถ้าต้องการเก็บทุกอย่างไว้ให้ใช้ เก็บถาวร แทน"))}</p>` +
     `<div class="modal-foot"><button type="button" class="button" data-act="close-modal">${esc(T(s, "Cancel", "ยกเลิก"))}</button>` +
     (d.archived ? "" : `<button type="button" class="button" data-task-archive data-id="${esc(d.id)}">${icon("archive", 15)}${esc(T(s, "Archive instead", "เก็บถาวรแทน"))}</button>`) +
     `<button type="button" class="button danger" data-task-confirm-delete data-id="${esc(d.id)}">${icon("trash", 15)}${esc(T(s, "Delete task", "ลบงาน"))}</button></div>` +

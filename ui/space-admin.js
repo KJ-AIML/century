@@ -196,7 +196,7 @@ export function spaceTools(s, detail) {
   return `<div class="sx sx-tools" data-section="tools">${head("key", T("Tools & secrets", "เครื่องมือและความลับ"), T("Stored on this device only · never synced", "เก็บเฉพาะในเครื่องนี้ · ไม่ซิงก์"), iconBtn("refresh", "sa-secrets-refresh", T("Refresh", "รีเฟรช")))}
     <div class="sx-scroll">
       <section class="space-panel sx-panel" aria-labelledby="sa-keys-title">
-        <h2 id="sa-keys-title">${T("Keys on this device", "คีย์ในเครื่องนี้")} <span class="sa-count" title="${esc(T("Your keys, plus the relay secret", "คีย์ของคุณ รวม Secret ของ relay"))}">${rows.length + (relay.hasSecret ? 1 : 0)}</span></h2>
+        <h2 id="sa-keys-title">${T("Keys on this device", "คีย์ในเครื่องนี้")} <span class="sa-count" title="${esc(T("Your keys, plus the relay secret", "คีย์ของคุณ รวม Secret ของรีเลย์"))}">${rows.length + (relay.hasSecret ? 1 : 0)}</span></h2>
         <p class="sx-note">${T("Values never leave this device and never go to the Space or to Git. Reveal asks first.", "ค่าไม่ออกจากเครื่องนี้ ไม่ขึ้น Space และไม่ลง Git จะถามก่อนแสดงค่า")}</p>
         ${loaded.error ? `<p class="sx-error" role="alert">${icon("alert", 13)}<span>${esc(loaded.error)}</span></p>` : ""}
         <ul class="sa-keys" role="list">${relayRow}${list}</ul>
@@ -224,7 +224,7 @@ export function spaceSettingsPage(s, detail) {
   const deletable = !guest && Number(detail.spaceDelete) >= 1;
   const color = spaceColor(sp.color);
   const off = editable ? "" : " disabled";
-  const oldRelay = (what) => `<p class="field-note sa-old">${icon("info", 13)}<span>${T(`This Cloud Relay can't ${what} yet. Update the relay, then try again.`, `Cloud Relay นี้ยัง${what === "edit Spaces" ? "แก้ไข Space" : "ลบ Space"}ไม่ได้ อัปเดต relay ก่อนแล้วลองใหม่`)}</span></p>`;
+  const oldRelay = (what) => `<p class="field-note sa-old">${icon("info", 13)}<span>${T(`This Cloud Relay can't ${what} yet. Update the relay, then try again.`, `Cloud Relay นี้ยัง${what === "edit Spaces" ? "แก้ไข Space" : "ลบ Space"}ไม่ได้ อัปเดตรีเลย์ก่อนแล้วลองใหม่`)}</span></p>`;
   const swatches = SPACE_COLORS.map(([id, en, th]) =>
     `<label class="sa-swatch" data-color="${id}" title="${esc(T(en, th))}"><input type="radio" name="color" value="${id}"${color === id ? " checked" : ""}${off} /><span aria-hidden="true"></span><span class="sr-only">${esc(T(en, th))}</span></label>`).join("") +
     `<label class="sa-swatch is-none" title="${esc(T("No colour", "ไม่มีสี"))}"><input type="radio" name="color" value=""${color ? "" : " checked"}${off} /><span aria-hidden="true">${icon("x", 11)}</span><span class="sr-only">${T("No colour", "ไม่มีสี")}</span></label>`;
@@ -239,7 +239,7 @@ export function spaceSettingsPage(s, detail) {
         ${guest ? (sp.description ? `<p class="sx-note">${esc(sp.description)}</p>` : "") : `<p class="field-note" id="sa-icon-hint">${T("Up to 3 letters on the rail tile. Leave empty to use the name's initials.", "ตัวอักษรไม่เกิน 3 ตัวบนไอคอนแถบซ้าย เว้นว่างเพื่อใช้อักษรย่อของชื่อ")}</p>
         <fieldset class="sa-colors"><legend>${T("Colour", "สี")}</legend><div class="sa-swatches">${swatches}</div></fieldset>
         <label class="field"><span>${T("Description", "คำอธิบาย")}</span><textarea name="description" rows="2" maxlength="500"${off}>${esc(sp.description || "")}</textarea></label>
-        <p class="field-note">${T("The workspace folder stays", "โฟลเดอร์ workspace ยังเป็น")} <span class="mono">${esc(sp.wsFolderName || "")}/</span>${T(" on every device.", " บนทุกเครื่อง")}</p>`}
+        <p class="field-note">${T("The workspace folder stays", "โฟลเดอร์งาน ยังเป็น")} <span class="mono">${esc(sp.wsFolderName || "")}/</span>${T(" on every device.", " บนทุกเครื่อง")}</p>`}
         ${editable || guest ? "" : oldRelay("edit Spaces")}
         <div class="sa-foot"><button type="submit" class="button primary"${off}>${T("Save changes", "บันทึกการเปลี่ยนแปลง")}</button></div>
       </form>
@@ -319,7 +319,7 @@ export function spaceSettingsPage(s, detail) {
       </div>
       ${guest ? "" : `<div class="sa-danger-row">
         <div><strong>${T("Delete Space for everyone", "ลบ Space สำหรับทุกคน")}</strong>
-        <p class="sx-note">${T("Removes every channel, message room, card, issue and shared file from the relay. Files already on each device stay.", "ลบทุกห้อง ห้องข้อความ การ์ด Issue และไฟล์ที่แชร์บน relay ไฟล์ที่อยู่ในแต่ละเครื่องแล้วยังอยู่")}</p>
+        <p class="sx-note">${T("Removes every channel, message room, card, issue and shared file from the relay. Files already on each device stay.", "ลบทุกห้อง ห้องข้อความ การ์ด Issue และไฟล์ที่แชร์บนรีเลย์ ไฟล์ที่อยู่ในแต่ละเครื่องแล้วยังอยู่")}</p>
         ${deletable ? "" : oldRelay("delete Spaces")}</div>
         <button type="button" class="button danger" data-act="sa-delete" data-id="${esc(sp.id)}"${deletable ? "" : " disabled"}>${icon("trash", 14)}${T("Delete Space…", "ลบ Space…")}</button>
       </div>`}
@@ -404,12 +404,12 @@ export function spaceAdminDialog(s, head) {
   }
   if (d.type === "space-admin-gone") {
     return `<div class="modal-inner" data-dialog="space-admin-gone">${head(T(`Remove ${sp.name} from this device?`, `นำ ${sp.name} ออกจากเครื่องนี้?`))}
-      <p class="form-hint">${T("This Space was deleted from the relay. Removing it clears its entry and its saved keys on this device and archives its channel cards. Your files and the Local project stay.", "Space นี้ถูกลบจาก relay แล้ว การนำออกจะล้างรายการและคีย์ที่บันทึกไว้ในเครื่องนี้ และเก็บการ์ดของห้องเข้าคลัง ไฟล์และโปรเจกต์ Local ยังอยู่")}</p>
+      <p class="form-hint">${T("This Space was deleted from the relay. Removing it clears its entry and its saved keys on this device and archives its channel cards. Your files and the Local project stay.", "Space นี้ถูกลบจากรีเลย์แล้ว การนำออกจะล้างรายการและคีย์ที่บันทึกไว้ในเครื่องนี้ และเก็บการ์ดของห้องเข้าคลัง ไฟล์และโปรเจกต์ Local ยังอยู่")}</p>
       <div class="modal-foot">${cancel}<button type="button" class="button danger" data-act="sa-gone-confirm" data-id="${esc(sp.id)}">${icon("trash", 14)}${T("Remove from this device", "นำออกจากเครื่องนี้")}</button></div>${errorSlot}</div>`;
   }
   if (d.type === "space-admin-delete") {
     return `<div class="modal-inner" data-dialog="space-admin-delete">${head(T(`Delete ${sp.name}?`, `ลบ ${sp.name}?`))}
-      <p class="form-hint">${T("This deletes the Space for every device on this relay: its channels and message rooms, the task board, issues and shared files. It can't be undone. Files already on each device stay on disk.", "การลบนี้ลบ Space สำหรับทุกเครื่องบน relay นี้ ทั้งห้องและห้องข้อความ บอร์ดงาน Issue และไฟล์ที่แชร์ ย้อนกลับไม่ได้ ไฟล์ที่อยู่ในแต่ละเครื่องแล้วยังอยู่")}</p>
+      <p class="form-hint">${T("This deletes the Space for every device on this relay: its channels and message rooms, the task board, issues and shared files. It can't be undone. Files already on each device stay on disk.", "การลบนี้ลบ Space สำหรับทุกเครื่องบนรีเลย์นี้ ทั้งห้องและห้องข้อความ บอร์ดงาน Issue และไฟล์ที่แชร์ ย้อนกลับไม่ได้ ไฟล์ที่อยู่ในแต่ละเครื่องแล้วยังอยู่")}</p>
       <form class="form-grid" data-form="sa-delete" data-space="${esc(sp.id)}">
         <label class="field"><span>${T("Type the Space name to confirm", "พิมพ์ชื่อ Space เพื่อยืนยัน")}: <strong>${esc(sp.name)}</strong></span>
           <input name="confirm" required autocomplete="off" autofocus data-expect="${esc(sp.name)}" /></label>
