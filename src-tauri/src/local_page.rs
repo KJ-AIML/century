@@ -324,7 +324,9 @@ mod tests {
             true
         );
         assert_eq!(page().launch(true, |_| false).unwrap_err(), OPEN_FAILED);
-        drop(listener);
-        assert_eq!(page().launch(true, |_| panic!()).unwrap_err(), STOPPED);
+        // Port 1 is reserved and needs root. A port this test closed itself can still answer: another
+        // test may have been given it, or started a process that inherited the listener.
+        let stopped = LocalPage::parse("http://127.0.0.1:1/").unwrap();
+        assert_eq!(stopped.launch(true, |_| panic!()).unwrap_err(), STOPPED);
     }
 }
