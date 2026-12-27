@@ -11,7 +11,6 @@ import {
   statusPill,
   roomDeviceLabel,
   stageName,
-  avatar,
   btn,
   noItems,
 } from "./visuals.js";
@@ -24,6 +23,7 @@ import { paletteShell } from "./search-palette.js";
 import { taskDeleteDialog } from "./task-menu.js";
 import { agentProfileDialog } from "./agent-profile.js";
 import { agentLibraryDialog, startFromField, startTemplate, fromTemplateTag, uniqueName, words as templateWords } from "./agent-library.js";
+import { agentFace } from "./faces.js";
 
 /**
  * Blind user 2 #10: agents of the open Space's other devices that are not in this channel yet
@@ -281,7 +281,7 @@ export function dialogContent(s) {
       const share = localOnly ? btn(th ? "แชร์" : "Share", "participate", {id:person.id,cls:"button compact primary",
         title:(th ? "แชร์ " : "Share ")+person.name+(th ? " กับทุกเครื่อง" : " with every device"),
         attrs:'data-task="'+esc(task.id)+'" data-joined="true" aria-label="Share '+esc(person.name)+' with every device"'}) : "";
-      return `<div class="member-choice" role="listitem" aria-label="${esc(person.name + " · " + detail)}">${avatar(person.provider,"small")}
+      return `<div class="member-choice" role="listitem" aria-label="${esc(person.name + " · " + detail)}">${agentFace(person, "small")}
         <span class="row-text"><strong>${esc(person.name)}</strong><small>${esc(detail)}</small></span>
         ${share}${btn(isMember ? (th ? "นำออก" : "Remove") : (th ? "เพิ่ม" : "Add"), "participate", {id:person.id,cls:"button compact",
           title:(isMember ? "Remove " : "Add ")+person.name,
@@ -296,7 +296,7 @@ export function dialogContent(s) {
     const elsewhere = space ? otherDeviceAgents(s, space, joined) : [];
     const remoteRows = elsewhere.map(a => {
       const label = th ? `ขอให้ ${a.device} เพิ่ม` : `Ask ${a.device} to add it`;
-      return `<div class="member-choice is-elsewhere" role="listitem" aria-label="${esc(a.name + " · " + (a.provider ? a.provider + " · " : "") + (th ? "บน " : "on ") + a.device)}">${avatar(a.provider || "Codex","small")}
+      return `<div class="member-choice is-elsewhere" role="listitem" aria-label="${esc(a.name + " · " + (a.provider ? a.provider + " · " : "") + (th ? "บน " : "on ") + a.device)}">${agentFace(a, "small")}
         <span class="row-text"><strong>${esc(a.name)}</strong><small>${esc([a.provider, (th ? "เพิ่มได้จาก " : "Added from ") + a.device].filter(Boolean).join(" · "))}</small></span>
         ${d.asked?.[a.name] ? `<span class="member-asked" role="status">${esc(th ? "ส่งคำขอแล้ว" : "Asked")}</span>`
           : btn(label, "ask-device-add", {id:a.name, cls:"button compact", title:label,
@@ -321,7 +321,7 @@ export function dialogContent(s) {
     const rows = roster.map(session =>
       `<button type="button" class="workspace-choice session-choice" data-act="session" data-id="${esc(session.id)}"
         aria-current="${session.id === s.sessionId}">
-        ${avatar(session.provider, "small")}<span class="row-text"><strong>${esc(session.name)}</strong>
+        ${agentFace(session, "small")}<span class="row-text"><strong>${esc(session.name)}</strong>
         <small>${esc(isGlobal(s) ? s.data.workspaces.find(p=>p.id===session.workspaceId)?.name : modes[session.mode] || session.provider)}</small></span>${statusPill(session,attention.get(session.id))}</button>`).join("");
     return shell(d, title("Switch session") + '<div class="workspace-list">' + rows + "</div>");
   }
@@ -385,7 +385,7 @@ export function dialogContent(s) {
     const workflow = projectStages(s.data,s.workspaceId);
     const people = roster.length ? `<fieldset class="new-task-members"><legend>Participants <small>(optional)</small></legend>
       <div>${roster.map(person=>`<label><input type="checkbox" name="participantIds" value="${esc(person.id)}">
-        ${avatar(person.provider,"tiny")}<span>${esc(person.name)}</span></label>`).join("")}</div></fieldset>` : "";
+        ${agentFace(person, "tiny")}<span>${esc(person.name)}</span></label>`).join("")}</div></fieldset>` : "";
     return shell(
       d,
       title("New task") +
@@ -784,7 +784,7 @@ export function searchRows(s, q = "") {
               '<button data-act="search-session" data-id="' +
               esc(x.id) +
               '">' +
-              avatar(x.provider, "tiny") +
+              agentFace(x, "tiny") +
               resultName(x.name,projectMap.get(x.workspaceId)) +
               statusPill(x,attention.get(x.id)) +
               "</button>",

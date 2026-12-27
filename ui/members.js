@@ -5,11 +5,12 @@ import { L, LF } from "./chat-th.js";
 // Data: invoke("desktop.spaceChannelMembers", { spaceId, channelId }) (Thor's members API,
 // docs/team/2026-12-09-thor-members-api.md). Every value from the relay (device names, paths,
 // agent names, providers) is remote input and goes through esc().
-import { esc, icon, avatar, shortcutKey, sessionSignal, statusWords, withHeartbeat, ago } from "./visuals.js";
+import { esc, icon, shortcutKey, sessionSignal, statusWords, withHeartbeat, ago } from "./visuals.js";
 import { createGate, LOCAL_CHECK_MS, LEGACY_MEMBERS_MS } from "./sync-watch.js";
 import { roleBadge } from "./agent-profile.js";
 import { contextWords } from "./context-care.js";
 import { clockTime } from "./dates.js";
+import { agentFace } from "./faces.js";
 
 export const POLL_MS = 30_000;
 /** The relay keeps a channel member live this long after its last sync (relay members.ts). */
@@ -142,7 +143,7 @@ function agentRow(a, device, ctx, now, source, T, sessions) {
 
 function mentionRow(a, st, label) {
   return `<button type="button" class="mb-agent${a.inChannel ? "" : " is-out"}" data-act="members-mention" data-name="${esc(a.name)}" data-id="${esc(a.id || "")}" data-in="${a.inChannel ? "true" : "false"}" title="${esc("Mention @" + a.name + " in the composer")}" aria-label="${esc(label + ". Mention in the composer")}">` +
-    `<span class="mb-av">${avatar(a.provider, "mb-provider")}<i class="mb-dot" data-tone="${STATE_TONE[st.key]}" aria-hidden="true"></i></span>` +
+    `<span class="mb-av">${agentFace(a, "mb-provider")}<i class="mb-dot" data-tone="${STATE_TONE[st.key]}" aria-hidden="true"></i></span>` +
     `<span class="mb-col"><span class="mb-name">${esc(a.name)}${roleBadge(a.role)}<small>${esc(a.provider || "CLI")}</small></span>` +
     `<span class="mb-state" data-tone="${STATE_TONE[st.key]}">${st.key === "out" ? "" : '<i aria-hidden="true"></i>'}${esc(st.label)}</span></span></button>`;
 }

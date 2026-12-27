@@ -1,8 +1,9 @@
-import { ago, avatar, btn, esc, icon, modes, projectStages, sessionMark, sessionSignal, stageDistribution, stageLegend, stageTone } from "./visuals.js";
+import { ago, btn, esc, icon, modes, projectStages, sessionMark, sessionSignal, stageDistribution, stageLegend, stageTone } from "./visuals.js";
 import { exampleMenu } from "./examples.js";
 import { needsView } from "./needs.js";
 import { openRequests, requestWords } from "./requests.js";
 import { contextItems } from "./context-care.js";
+import { agentFace } from "./faces.js";
 
 const amount = (n, singular, plural = singular + "s") => n + " " + (n === 1 ? singular : plural);
 const orderedNames = new Intl.Collator(undefined, {numeric:true, sensitivity:"base"});
@@ -184,7 +185,7 @@ function projectRow(project, workflow, tasks, sessions, liveTerminals, attention
   const sessionTag = peer => {
     const {state,label} = sessionSignal(peer,attention.get(peer.id));
     return '<button type="button" class="portfolio-person" data-act="session" data-id="' + esc(peer.id) +
-    '" title="' + esc(peer.provider + " · " + (modes[peer.mode] || peer.mode || "Session")) + '">' + avatar(peer.provider,"tiny") +
+    '" title="' + esc(peer.provider + " · " + (modes[peer.mode] || peer.mode || "Session")) + '">' + agentFace(peer, "tiny") +
     '<span>' + esc(peer.name) + '</span>' + sessionMark(state) + '<small>' + esc(label) + '</small></button>';
   };
   const stages = stageLegend(workflow,counts);

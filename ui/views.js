@@ -21,7 +21,6 @@ import {
   statusPill,
   roomDeviceLabel,
   stageName,
-  avatar,
   ago,
   time,
   btn,
@@ -46,6 +45,7 @@ import { agentProfileCard, roleBadge, roleOf } from "./agent-profile.js";
 import { saveTemplateButton } from "./agent-library.js";
 import { contextCard, contextMeter } from "./context-care.js";
 import { attentionItems, isGlobal, realProjects, sessionAttention } from "./portfolio.js";
+import { agentFace, personMark } from "./faces.js";
 
 export const workspace = (s) =>
   s.data.workspaces.find((w) => w.id === s.workspaceId);
@@ -303,7 +303,7 @@ export function rail(s) {
         const meta = !needs && (where || x.branch) ? '<span class="sb-meta' + (where ? "" : " mono") + '">' + esc(where || x.branch) + '</span>' : "";
         const on = s.view === "sessions" && s.sessionId === x.id;
         return sideRow({act:"session", id:x.id, cls:"rail-peer" + (on ? " selected" : "") + (x.terminalAttention ? " has-attention" : ""),
-          lead:withPresence(avatar(x.provider, "sb-provider"), presenceOf(state)), label:x.name,
+          lead:withPresence(agentFace(x, "sb-provider"), presenceOf(state)), label:x.name,
           after:unread + contextMeter(x) + '<span class="sr-only"> · ' + esc(label) + '</span>', title:tip, current:on, badge:needs || "", meta});
       }).join("") + (roster.length > 12 ? sideRow({act:"choose-session", cls:"is-muted", lead:icon("dots", 15), label:"All " + roster.length + " sessions"}) : "")
     : '<span class="sb-note">No sessions yet</span>';
@@ -400,7 +400,7 @@ function sessionListRow(s, x, on, attention) {
   const sub = [mode, x.branch, task?.title].filter(Boolean).join(" · ");
   const unread = x.terminalUnread && !x.terminalAttention ? '<i class="rail-unread-dot" title="New output in terminal" aria-label="New terminal output"></i>' : "";
   return `<button type="button" class="ss-row${on ? " is-on" : ""}${x.terminalAttention ? " has-attention" : ""}" data-act="session" data-id="${esc(x.id)}"${on ? ' aria-current="true"' : ""} title="${esc(x.name + " · " + label)}">` +
-    `<span class="ss-row-av">${withPresence(avatar(x.provider, "ss-provider"), presenceOf(state))}</span>` +
+    `<span class="ss-row-av">${withPresence(agentFace(x, "ss-provider"), presenceOf(state))}</span>` +
     `<span class="ss-row-main"><span class="ss-row-top"><strong>${esc(x.name)}</strong><span class="ss-row-prov">${esc(x.provider)}</span>${unread}` +
     `<span class="ss-state" data-presence="${presenceOf(state)}"><i aria-hidden="true"></i>${esc(short)}${extra ? `<span class="sr-only"> · ${esc(extra)}</span>` : ""}</span></span>` +
     `<span class="ss-row-sub">${contextMeter(x)}${esc(sub)}</span></span></button>`;
@@ -532,7 +532,7 @@ export function sessionsPage(s) {
     : w?.path ? `<span class="console-path" title="${esc(w.path)}">${icon("folder",12)}<span>${esc(w.path)}</span></span>` : "";
   const detail = `<div class="console-page ss-detail">
     <header class="console-identity ss-id">
-      <div class="console-portrait">${withPresence(avatar(chosen.provider, "hero-terminal"), presenceOf(signal.state))}</div>
+      <div class="console-portrait">${withPresence(agentFace(chosen, "hero-terminal"), presenceOf(signal.state))}</div>
       <div class="console-heading"><div class="console-byline ss-id-line"><h1>${esc(chosen.name)}</h1>${statusPill(chosen,attention.get(chosen.id))}</div>
         <div class="ss-meta">${meta}${taskLine ? '<i aria-hidden="true">·</i>' + taskLine : ""}${where ? '<i aria-hidden="true">·</i>' + where : ""}</div></div>
       <div class="console-actions">
@@ -731,7 +731,7 @@ function rosterChip(s, person, active, liveTerminals) {
   const unreadDot = person.terminalUnread && !person.terminalAttention ? '<span class="rail-unread-dot" title="Unread terminal output"></span>' : "";
   const tip = person.name + " · " + modeHint + (person.branch ? " · " + person.branch : "") + (person.terminalAttention ? " · " + person.terminalAttention : "");
   return '<button type="button" class="desk-roster-chip'+(person.terminalAttention ? ' has-attention' : '')+'" data-act="session" data-id="'+esc(person.id)+'" title="'+esc(tip)+'">'+
-    avatar(person.provider,"tiny")+'<strong>'+esc(person.name)+unreadDot+'</strong>'+roleBadge(roleOf(s, person))+statusPill(person,active.get(person.id))+
+    agentFace(person, "tiny")+'<strong>'+esc(person.name)+unreadDot+'</strong>'+roleBadge(roleOf(s, person))+statusPill(person,active.get(person.id))+
     branchPill+'<small>'+esc(modeTag)+'</small></button>';
 }
 // Item 14: only an agent replying to a question or running a turn is "working…" under the posts.
@@ -744,7 +744,7 @@ export function typingLine(members, waiting = new Map()) {
   if (!busy.length) return "";
   const names = busy.slice(0, 2).map(([person]) => person.name).join(" and ") + (busy.length > 2 ? " and " + (busy.length - 2) + " more" : "");
   const text = busy.every(([, sig]) => sig.activity === "replying") ? LF.replying(names, busy.length > 1) : LF.working(names, busy.length > 1);
-  return '<div class="conv-typing" role="status">'+avatar(busy[0][0].provider,"tiny")+'<span>'+esc(text)+'</span></div>';
+  return '<div class="conv-typing" role="status">'+agentFace(busy[0][0], "tiny")+'<span>'+esc(text)+'</span></div>';
 }
 // R7: Members drawer toggle (Space #channels). The drawer itself lives in #drawer-slot (members.js).
 function membersToggle(on) {
@@ -763,7 +763,7 @@ export function drawer(s, t) {
   const liveTerminals = new Set(s.data.terminalTasks || []);
   const channel = spaceChannelOf(s, t);
   const names = members.map(person => '<div class="person-row"><button class="person" data-act="session" data-id="'+esc(person.id)+'" title="Open '+esc(person.name)+'">'+
-    avatar(person.provider,"tiny")+'<span><strong>'+esc(person.name)+'</strong>'+statusPill(person,active.get(person.id))+'</span></button>'+
+    agentFace(person, "tiny")+'<span><strong>'+esc(person.name)+'</strong>'+statusPill(person,active.get(person.id))+'</span></button>'+
     btn("Brief","copy-task-brief",{id:t.id,cls:"button compact person-brief",glyph:"copy",title:"Copy kickoff brief for "+person.name,attrs:'data-session="'+esc(person.id)+'"'})+'</div>').join("");
   const memberActions = '<div class="member-collab-actions">'+
     btn(L("Copy agent brief"),"copy-task-brief",{id:t.id,cls:"button compact",glyph:"copy",title:"Copy ready-to-paste brief & board commands for any AI agent"})+
@@ -894,16 +894,15 @@ function dayLabel(ts) {
 const dayKey = ts => new Date(Number(ts)).toDateString();
 const authorKey = m => m.sessionId || "human:" + (m.author || "");
 export function chatAvatar(from, message, me = "") {
-  if (from) return '<span class="chat-avatar is-provider" aria-hidden="true">' + avatar(from.provider, "chat-logo") + "</span>";
+  if (from) return '<span class="chat-avatar is-provider" aria-hidden="true">' + agentFace(from, "chat-logo") + "</span>";
   const name = String(message.author || "?");
   // A post with a session that no longer exists came from a deleted session.
   const gone = message.sessionId ? " is-deleted" : "";
   // A post relayed from another device reads "You · Play Mac B": the initials come from the person,
   // not from the "·" separator or the device name.
   const person = name.split(" · ")[0];
-  const parts = (!message.sessionId && name === "You" && me ? me : person).trim().split(/\s+/).filter((p) => /^[\p{L}\p{N}]/u.test(p));
-  const mark = parts.length > 1 ? parts[0].charAt(0) + parts[1].charAt(0) : (parts[0] || "?").charAt(0);
-  return '<span class="human-initial chat-avatar' + gone + '" aria-hidden="true">' + esc(mark.toUpperCase()) + "</span>";
+  const mark = personMark(!message.sessionId && name === "You" && me ? me : person);
+  return '<span class="human-initial chat-avatar' + gone + '" aria-hidden="true">' + esc(mark) + "</span>";
 }
 // Blind user 3 #6: an @mention goes out as a question (so the agent gets a turn), but only a
 // post that asks something wears the Question badge: a "?" (or a Thai question word), or a

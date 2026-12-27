@@ -5,6 +5,7 @@ import { inlineMarkdown } from "./reader.js";
 import { threadAttachments, attachmentRowsHtml } from "./chat-images.js";
 import { channelSpace, filesUsage } from "./channel-files.js";
 import { insightsPage } from "./insights.js";
+import { agentFace } from "./faces.js";
 
 export const chapters = [
   ["compose","Composer"], ["steps","Task steps"], ["limits","Quota bar"], ["layout","Input focus"],
@@ -113,7 +114,7 @@ export function modelPicker(s) {
   const index=efforts.indexOf(p.effort);
   const matches=v=>String(v||"").toLocaleLowerCase().includes((p.query||"").toLocaleLowerCase());
   const peopleRows=people.filter(person=>(!p.provider||person.provider===p.provider)&&(matches(person.name)||matches(person.provider)||person.id===p.sessionId)).map(person=>
-    '<button class="picker-row" type="button" data-act="pick-session" data-id="'+esc(person.id)+'" aria-pressed="'+(person.id===p.sessionId)+'">'+avatar(person.provider,"tiny")+
+    '<button class="picker-row" type="button" data-act="pick-session" data-id="'+esc(person.id)+'" aria-pressed="'+(person.id===p.sessionId)+'">'+agentFace(person, "tiny")+
     '<strong>'+esc(person.name)+'</strong><small>'+esc(person.mode)+'</small>'+(person.id===p.sessionId?icon("check",13):"")+'</button>').join("");
   const models=options?.editable ? '<div class="picker-models"><h4>Model</h4>'+
     groupButton("Provider default","pick-model","",!p.model)+choices.filter(v=>matches(v.label)||matches(v.id)||matches(active?.name)||matches(active?.provider)).map(v=>

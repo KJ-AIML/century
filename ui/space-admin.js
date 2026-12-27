@@ -6,12 +6,13 @@
 // desktop.spaceLeave, desktop.spaceDelete. The relay's detail feature flags `spaceEdit` and
 // `spaceDelete` tell an old (not yet deployed) relay apart: the controls stay visible, disabled,
 // with a note.
-import { esc, icon, avatar, ago, sessionSignal, statusWords, withHeartbeat } from "./visuals.js";
+import { esc, icon, ago, sessionSignal, statusWords, withHeartbeat } from "./visuals.js";
 import { readMuted, isChannelMuted, toggleMuted } from "./channels.js";
 import { routerSection } from "./turns.js";
 import { agentProfileFacts, agentProfileButton, roleBadge, roleOf } from "./agent-profile.js";
 import { spaceSetupState, spaceSetupSections, deviceReposSection } from "./setup-edit.js";
 import { loadDevices, deviceRows, setupSummary, confirmation } from "./device-access.js";
+import { agentFace, thaiPlaceMark } from "./faces.js";
 
 let TH = false;
 const T = (en, th) => (TH ? th : en);
@@ -32,6 +33,12 @@ export function spaceInitials(name, icon = "") {
   if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
   return [...(words[0] || "SP")].slice(0, 2).join("").toUpperCase();
 }
+
+/**
+ * The letters on a Space's tile. The relay makes the automatic ones from the first characters, which in Thai can be
+ * a lone vowel sign ("ที่บ้าน" gave ที), so an automatic icon of a Thai name shows its consonants. Nothing is stored.
+ */
+export const spaceTileMark = (sp) => (iconIsAuto(sp) && thaiPlaceMark(sp?.name)) || spaceInitials(sp?.name, sp?.icon);
 
 /**
  * Whether a Space's stored icon is the automatic one. The relay stores the initials of the name
@@ -232,7 +239,7 @@ export function spaceSettingsPage(s, detail) {
       <h2 id="sa-overview-h">${T("Overview", "ภาพรวม")}</h2>
       <form class="form-grid sa-form" data-form="sa-space-save" data-space="${esc(sp.id)}">
         <div class="sa-identity">
-          <span class="sa-tile" data-color="${esc(color)}" aria-hidden="true">${esc(spaceInitials(sp.name, sp.icon))}</span>
+          <span class="sa-tile" data-color="${esc(color)}" aria-hidden="true">${esc(spaceTileMark(sp))}</span>
           <label class="field"><span>${T("Space name", "ชื่อ Space")}</span><input name="name" required maxlength="80" autocomplete="off" value="${esc(sp.name)}"${off} /></label>
           <label class="field sa-initials"><span>${T("Icon", "ไอคอน")}</span><input name="icon" maxlength="3" autocomplete="off" value="${esc(iconIsAuto(sp) ? "" : sp.icon || "")}" placeholder="${esc(spaceInitials(sp.name))}" ${guest ? "" : 'aria-describedby="sa-icon-hint"'}${off} /></label>
         </div>
@@ -254,7 +261,7 @@ export function spaceSettingsPage(s, detail) {
       ${access ? deviceRows(access,devices,T) : `<ul class="sa-devices" role="list">${devices.length ? devices.map((d) => `<li class="sa-device${d.online ? "" : " is-off"}">
           ${icon(d.platform === "win32" ? "monitor" : "laptop", 15)}<span class="sa-device-name">${esc(d.deviceName || T("Unknown device", "ไม่ทราบชื่อเครื่อง"))}</span>
           <small>${d.online ? T("Online", "ออนไลน์") : T("Offline", "ออฟไลน์")}</small>
-          <span class="sa-device-agents">${(d.agents || []).map((a) => `<span class="sa-chip">${avatar(a.provider, "tiny")}${esc(a.name)}</span>`).join("") || `<small>${T("No agents", "ไม่มีเอเจนต์")}</small>`}</span></li>`).join("")
+          <span class="sa-device-agents">${(d.agents || []).map((a) => `<span class="sa-chip">${agentFace(a, "tiny")}${esc(a.name)}</span>`).join("") || `<small>${T("No agents", "ไม่มีเอเจนต์")}</small>`}</span></li>`).join("")
         : `<li class="sa-device is-empty">${T("No device has checked in yet.", "ยังไม่มีเครื่องไหนเชื่อมต่อ")}</li>`}</ul>`}
       <div class="sa-foot">${access ? `<button type="button" class="button" data-act="invite-device">${T("Invite a device…","เชิญอุปกรณ์…")}</button>` : ""}${membersChannel ? `<button type="button" class="button" data-act="open-members" data-id="${esc(membersChannel.channelId)}">${icon("people", 14)}${T("Open members", "เปิดรายชื่อสมาชิก")}</button>` : `<span class="field-note">${T("Join a channel on this device to see the live member list.", "เข้าร่วมห้องบนเครื่องนี้เพื่อดูรายชื่อสมาชิกแบบสด")}</span>`}${access ? `<small class="da-hint">${guest ? T("Only full-access devices can remove others.","เฉพาะเครื่องที่มีสิทธิ์เต็มนำเครื่องอื่นออกได้") : T("Removal ends access immediately.","เมื่อนำออก สิทธิ์จะสิ้นสุดทันที")}</small>` : ""}</div>
     </section>`;
@@ -433,7 +440,7 @@ export function spaceAdminDialog(s, head) {
     const chat = chats.find((c) => c.channelId === s.activeSpaceChannelId) || chats.find((c) => nameOf(c) === "general") || chats[0];
     const chatName = chat ? (detail.channels || []).find((ch) => ch.id === chat.channelId)?.name : "";
     return `<div class="modal-inner sa-agent" data-dialog="space-admin-agent">${head(a.name)}
-      <div class="sa-agent-card">${avatar(a.provider, "sa-agent-av")}<div><strong>${esc(a.name)}${roleBadge(roleOf(s, local || a))}</strong><small>${esc(a.provider || "CLI")} · ${esc(status)}</small></div></div>
+      <div class="sa-agent-card">${agentFace(a, "sa-agent-av")}<div><strong>${esc(a.name)}${roleBadge(roleOf(s, local || a))}</strong><small>${esc(a.provider || "CLI")} · ${esc(status)}</small></div></div>
       <dl class="sa-facts">
         <dt>${T("Device", "เครื่อง")}</dt><dd>${esc(dev.deviceName || "")}${local ? ` · ${T("this device", "เครื่องนี้")}` : ""}</dd>
         <dt>${T("Status", "สถานะ")}</dt><dd>${esc(status)}${!dev.online && dev.lastSeen ? ` · ${T("last seen", "เห็นล่าสุด")} ${esc(ago(dev.lastSeen, TH))}` : ""}</dd>

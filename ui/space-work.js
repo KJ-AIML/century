@@ -5,12 +5,13 @@
 // issues, shared resources and sync conflicts; renders issues-*, issue-new-*, resources-*.
 // Every relay or user value goes through esc(). Pure helpers (lineDiff, splitRows, issue
 // grouping) are exported for tests/resources-conflicts.mjs.
-import { esc, icon, avatar, ago, time, shortcutKey } from "./visuals.js";
+import { esc, icon, ago, time, shortcutKey } from "./visuals.js";
 import { markdown } from "./reader.js";
 import { channelTopic } from "./chat-th.js";
 import { issueMineToggle, mineIssues, issueAssignee, issueWork } from "./agent-work.js";
 import { spaceTools as spaceToolsPage } from "./space-admin.js";
 import * as sk from "./skeleton.js";
+import { agentFace, personMark } from "./faces.js";
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "");
 
@@ -102,8 +103,8 @@ function agentMap(detail) {
 
 function whoMark(name, agents) {
   const provider = agents.get(String(name || "").toLowerCase());
-  if (provider) return avatar(provider, "tiny");
-  const initials = String(name || "").trim().split(/[\s_-]+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase();
+  if (provider) return agentFace({ name, provider }, "tiny");
+  const initials = name ? personMark(String(name).replace(/[_-]+/g, " ")) : "";
   return initials ? `<span class="sx-initials" aria-hidden="true">${esc(initials)}</span>` : `<span class="sx-initials is-empty" aria-hidden="true"></span>`;
 }
 

@@ -5,9 +5,10 @@
 // Ops: agent.profile.get / set, agent.templates.list / save / delete, agent.mcp.check.
 // Every value goes through esc(); Thai through T(en, th). Secret values never reach this file:
 // the profile names the secrets, Rust resolves them at launch.
-import { esc, icon, avatar } from "./visuals.js";
+import { esc, icon } from "./visuals.js";
 import { driftNotice } from "./agent-library.js";
 import * as sk from "./skeleton.js";
+import { agentFace } from "./faces.js";
 
 let TH = false;
 const T = (en, th) => (TH ? th : en);
@@ -220,7 +221,7 @@ export function agentProfileDialog(s) {
         <p class="field-note">${esc(T(`Comma separated, in ${provider}'s own tool names. Leave empty to keep its usual permissions.`, `คั่นด้วยจุลภาค ใช้ชื่อเครื่องมือของ ${provider} เว้นว่างเพื่อใช้สิทธิ์ตามปกติ`))}</p></div>`
     : "";
   const body = `<form class="form-grid ap-form" data-form="ap-save" data-id="${esc(session.id)}">
-    <div class="ap-who">${avatar(provider, "ap-av")}<span><strong>${esc(session.name)}</strong><small>${esc(provider)} · ${esc(T("instructions are " + words[0], "คำสั่งจะ" + words[1]))}</small></span></div>
+    <div class="ap-who">${agentFace(session, "ap-av")}<span><strong>${esc(session.name)}</strong><small>${esc(provider)} · ${esc(T("instructions are " + words[0], "คำสั่งจะ" + words[1]))}</small></span></div>
     ${data.editable === false ? `<p class="sa-block">${icon("info", 13)}<span>${T("This agent's profile is set on its own device.", "โปรไฟล์ของเอเจนต์นี้ตั้งบนเครื่องของมันเอง")}</span></p>` : ""}
     <section class="ap-sec" aria-labelledby="ap-sec-who"><h3 id="ap-sec-who">${T("Role and persona", "บทบาทและบุคลิก")}</h3>
       <div class="ap-template"><label class="field"><span>${T("Template", "เทมเพลต")}</span><select name="template">${templateOptions(ap)}</select></label>

@@ -5,13 +5,14 @@
 // "Waiting on others" questions); every action is the same data-act as before (request, input,
 // open-session-terminal, session, task, answer, the input form). Spaces have no Needs you data yet,
 // so only Local places (one group per project) are listed.
-import { ago, avatar, btn, esc, icon, modes, roomDeviceLabel, shortcutKey } from "./visuals.js";
+import { ago, btn, esc, icon, modes, roomDeviceLabel, shortcutKey } from "./visuals.js";
 import { attentionItems, isGlobal } from "./portfolio.js";
 import { TABLE_MARK } from "./spaces.js";
 import { isInApp, isNative } from "./views.js";
 import { requestCard, requestWords } from "./requests.js";
 import { contextDetail } from "./context-care.js";
 import { chatTh } from "./chat-th.js";
+import { agentFace } from "./faces.js";
 
 /** Kind label, verb, action and glyph for one queue item (same words as today's queue rows). */
 export function needsMeta(item) {
@@ -103,7 +104,7 @@ function listItem(item, on) {
   const origin = [task?.title || "No recorded task", project.name].filter(Boolean);
   return `<button type="button" class="ny-item${on ? " is-on" : ""}" data-act="needs-select" data-id="${esc(row.id)}" data-kind="${esc(item.kind)}"` +
     ` data-request-kind="${esc(item.kind)}" aria-current="${on ? "true" : "false"}">` +
-    `<span class="ny-item-av" aria-hidden="true">${session ? avatar(session.provider, "ny-provider") : icon(m.glyph, 15)}</span>` +
+    `<span class="ny-item-av" aria-hidden="true">${session ? agentFace(session, "ny-provider") : icon(m.glyph, 15)}</span>` +
     `<span class="ny-item-main"><span class="ny-item-top"><span class="ny-kind${m.sending ? "" : " is-" + item.kind}">${esc(m.label)}</span><time>${esc(ago(row.createdAt))}</time></span>` +
     `<span class="ny-item-title">${esc(row.label)}</span>` +
     `<span class="ny-item-origin">${origin.map(esc).join(" · ")}</span></span></button>`;

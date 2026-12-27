@@ -1,4 +1,4 @@
-import { esc, btn, noItems, icon, avatar, sessionSignal, statusWords, withHeartbeat, activityLine } from "./visuals.js";
+import { esc, btn, noItems, icon, sessionSignal, statusWords, withHeartbeat, activityLine } from "./visuals.js";
 import { L, channelTopic } from "./chat-th.js";
 import { contextMeter } from "./context-care.js";
 import { sideRow, sideLabel, sideIconButton, withPresence, presenceOf } from "./sidebar.js";
@@ -11,10 +11,11 @@ import { cardDialog } from "./space-cards.js";
 import { channelUnread, unreadRow, railMark } from "./unread.js";
 import { archivedSection, muteMark, channelDialog, readMuted, isChannelMuted } from "./channels.js";
 import { memberRemoveDialog } from "./members.js";
-import { spaceTools, spaceSettingsPage, spaceAdminDialog, spaceInitials, spaceColor, localAgentSession, isLeftHere, spaceLeftPage, spaceBrief } from "./space-admin.js";
+import { spaceTools, spaceSettingsPage, spaceAdminDialog, spaceTileMark, spaceColor, localAgentSession, isLeftHere, spaceLeftPage, spaceBrief } from "./space-admin.js";
 import { roleBadge } from "./agent-profile.js";
 import { railItems } from "./space-groups.js";
 import * as sk from "./skeleton.js";
+import { agentFace } from "./faces.js";
 
 // Blind user 2 #10: "Create channel" joins the creating device to its new chat channel right away
 // (desktop.spaceJoinChannel, the same 1-click join), so it lands in the conversation instead of a
@@ -92,12 +93,12 @@ export function renderServerRail(s) {
       : `${sp.name} · ${count}${online ? ` · ${online} ${th ? "ออนไลน์" : "online"}` : ""}${mark.label ? ` · ${mark.label}` : ""}`;
     const color = spaceColor(sp.color);
     return `<button type="button" class="server-pill ${active ? "is-active" : ""}${left ? " is-left" : ""}" data-act="select-space" data-id="${esc(sp.id)}"${color ? ` data-color="${color}"` : ""} title="${esc(tip)}" aria-label="${esc(tip)}"${active ? ' aria-current="page"' : ""}>
-      <span aria-hidden="true">${esc(spaceInitials(sp.name, sp.icon))}</span>
+      <span aria-hidden="true">${esc(spaceTileMark(sp))}</span>
       ${online > 0 ? '<span class="server-online-dot" aria-hidden="true"></span>' : ""}${mark.html}
     </button>`;
   };
   // The saved order and groups of this device (space-groups.js).
-  const items = railItems(s, { tile, letters: (sp) => spaceInitials(sp.name, sp.icon), th });
+  const items = railItems(s, { tile, letters: spaceTileMark, th });
   const addTip = th ? "สร้างหรือเชื่อมต่อ Space ใหม่" : "Create or connect a Space";
   // R11: on the Welcome no tile is "current" (design empty-*); the + tile stays plain.
   const addBtn = `<button type="button" class="server-pill is-add" data-act="open-space-create" title="${esc(addTip)}" aria-label="${esc(addTip)}"><span aria-hidden="true">+</span></button>`;
@@ -231,7 +232,7 @@ export function renderSpaceSidebar(s) {
         return sideRow({
         ...(mine ? { act: "session", id: mine.id } : { act: "space-agent", attrs: `data-agent="${esc(a.id || "")}" data-name="${esc(a.name)}" data-device="${esc(a.device.deviceName || "")}"` }),
         cls: "sb-agent-row",
-        lead: withPresence(avatar(a.provider, "sb-provider"), presenceOf(a.signal.state)),
+        lead: withPresence(agentFace(a, "sb-provider"), presenceOf(a.signal.state)),
         // Blind user 3 #4: what it is doing and when it last posted, at a glance (no hover).
         label: a.name, after: roleBadge(a.role || mine?.role) + contextMeter(mine, th), sub: activityLine(a.signal, a, th),
         title: `${a.name}${a.role || mine?.role ? " · " + (a.role || mine?.role) : ""} · ${a.provider} · ${a.device.deviceName} (${a.device.online || a.device.isThisDevice ? (th ? "ออนไลน์" : "online") : (th ? "ออฟไลน์" : "offline")}) · ${activityLine(a.signal, a, th)}`,

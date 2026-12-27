@@ -100,7 +100,7 @@ assert.match(html, /<span class="mb-path is-unset">Not set up<\/span>/);
 assert.match(html, /<p class="mb-none">No agents<\/p>/);
 assert.match(html, /Updated 10 s ago · refreshes every 30 s/);
 assert.match(html, /data-act="members-mention" data-name="Thor"/);
-assert.match(html, /<img class="avatar provider-logo mb-provider" data-device="claude"/, "provider icons kept");
+assert.match(html, /<img class="avatar provider-logo agent-face mb-provider"[^>]* alt="[^"]+ · Claude"/, "each agent has its face, and the tool is told");
 assert.match(html, /data-state="ready"/);
 assert.doesNotMatch(html, /Invite/, "no invite action this round");
 assert.doesNotMatch(html, /mb-banner/);

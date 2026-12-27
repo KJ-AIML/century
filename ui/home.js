@@ -7,12 +7,13 @@
 // .channel-state / .history-plot i, [data-act=motion], .shared-work .open-conversation[data-at],
 // .exchange-preview, .board-feed .feed-filters [data-filter], .updates-list .activity-row .event-icon
 // .activity-route, [data-act=quick-start], [data-act=attach-project], form[data-form=group-chat].
-import { ago, avatar, btn, esc, icon, kinds, noItems, projectStages, sessionMark, stageTone, time } from "./visuals.js";
+import { ago, btn, esc, icon, kinds, noItems, projectStages, sessionMark, stageTone, time } from "./visuals.js";
 import { signalHistory } from "./signals.js";
 import { stageRing, presenceOf, withPresence } from "./sidebar.js";
 import { attentionItems, sessionAttention } from "./portfolio.js";
 import { workspace, tasks, alphabeticalSessions, taskGroups, sortNew, effectiveSessionSignal, isInApp, isNative } from "./views.js";
 import { needsMeta, sessionMode } from "./needs.js";
+import { agentFace } from "./faces.js";
 
 const named = (s, id) => s.data.sessions.find((x) => x.id === id);
 const plural = (n, one, many = one + "s") => n + " " + (n === 1 ? one : many);
@@ -141,7 +142,7 @@ function agentsTable(s, roster, messages, attention) {
     const branch = x.branch ? `<span class="hm-branch" title="Git worktree branch">${icon("branch", 11)}<span>${esc(x.branch)}</span></span>` : "";
     return `<div class="hm-agent${x.terminalAttention ? " has-attention" : ""}" role="listitem">` +
       `<button type="button" class="channel" data-act="session" data-id="${esc(x.id)}" data-state="${esc(x.status)}" title="${esc(hint)}" aria-label="${esc(hint)}">` +
-      `<span class="hm-agent-av">${withPresence(avatar(x.provider, "hm-provider"), presenceOf(state))}</span>` +
+      `<span class="hm-agent-av">${withPresence(agentFace(x, "hm-provider"), presenceOf(state))}</span>` +
       `<span class="hm-agent-name"><span>${esc(x.name)}</span>${unread}</span>` +
       `<span class="hm-agent-mode"><span>${esc([x.provider, sessionMode(x, live)].filter(Boolean).join(" · "))}</span>${branch}</span>` +
       `<span class="history-plot" aria-hidden="true">${bins.map((v) => `<i data-level="${Math.min(8, v)}" style="--dots:${Math.min(8, v)}"></i>`).join("")}</span>` +
@@ -190,7 +191,7 @@ function sharedWork(s, cards, roster, messages) {
     const to = named(s, m.recipientId);
     const verb = m.kind === "question" ? "asked " + (to?.name || "the group") : m.kind === "reply" ? "replied" : "posted";
     const badge = Object.hasOwn(kinds, m.kind) && m.kind !== "note" && m.kind !== "reply" ? `<span class="hm-kind" data-kind="${esc(m.kind)}">${esc(kinds[m.kind])}</span>` : "";
-    return `<div class="exchange-turn">${author ? avatar(author.provider, "hm-msg-av") : '<span class="hm-msg-av is-you" aria-hidden="true">' + icon("user", 14) + "</span>"}` +
+    return `<div class="exchange-turn">${author ? agentFace(author, "hm-msg-av") : '<span class="hm-msg-av is-you" aria-hidden="true">' + icon("user", 14) + "</span>"}` +
       `<div><span class="exchange-byline"><strong>${esc(author?.name || m.author)}</strong> ${esc(verb)}${m.createdAt ? ` <time>${esc(time(m.createdAt))}</time>` : ""}${badge}</span>` +
       `<p translate="no">${esc(m.body)}</p></div></div>`;
   }).join("");
@@ -244,7 +245,7 @@ function tasksCard(s, cards, st) {
     const members = groups.get(t.id) || [];
     const n = needs.get(t.id);
     return `<button type="button" class="hm-task" data-act="task" data-id="${esc(t.id)}" title="${esc(t.title)}">${stageRing(stageTone(step, t.stage), step?.label || t.stage)}` +
-      `<span class="hm-task-title">${esc(t.title)}</span><span class="hm-faces" aria-hidden="true">${members.slice(0, 3).map((m) => avatar(m.provider, "hm-face")).join("")}</span>` +
+      `<span class="hm-task-title">${esc(t.title)}</span><span class="hm-faces" aria-hidden="true">${members.slice(0, 3).map((m) => agentFace(m, "hm-face")).join("")}</span>` +
       (n ? `<span class="hm-badge" aria-label="${n} need${n === 1 ? "s" : ""} you">${n}</span>` : "") + "</button>";
   }).join("");
   return `<section class="hm-sec hm-tasks" aria-labelledby="hm-tasks-h"><header class="hm-sec-h"><h2 id="hm-tasks-h">Tasks</h2><span class="hm-n">${cards.length}</span><span class="hm-sp"></span>${link("Board", "nav", "board")}</header>` +

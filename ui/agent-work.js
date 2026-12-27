@@ -12,8 +12,9 @@
 //
 // Every relay or user value goes through esc(). Thai strings via T(en, th). Pure helpers are
 // exported for tests/agent-work.mjs.
-import { esc, icon, avatar } from "./visuals.js";
+import { esc, icon } from "./visuals.js";
 import * as sk from "./skeleton.js";
+import { agentFace, personMark } from "./faces.js";
 
 let TH = false;
 const T = (en, th) => (TH ? th : en);
@@ -177,11 +178,11 @@ export function askPayload(data, workspace) {
 // ------------------------------------------------------------------ marks
 
 function initials(name) {
-  return String(name || "").trim().split(/[\s_-]+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase();
+  return name ? personMark(String(name).replace(/[_-]+/g, " ")) : "";
 }
 function who(name, s, detail) {
   const choice = pickerChoices(s, detail).agents.find((a) => a.name.toLowerCase() === String(name || "").toLowerCase());
-  if (choice?.provider) return avatar(choice.provider, "tiny");
+  if (choice?.provider) return agentFace(choice, "tiny");
   const ini = initials(name);
   return `<span class="aw-initials${ini ? "" : " is-empty"}" aria-hidden="true">${esc(ini)}</span>`;
 }
@@ -379,7 +380,7 @@ function assignDialog(s, d) {
   const radio = (value, body, extra = "") =>
     `<label class="aw-opt${extra}"><input type="radio" name="who" value="${esc(value)}"${pick === value ? " checked" : ""}>${body}</label>`;
   const agentRows = agents.map((a) => radio(`agent:${a.id || a.name}`,
-    `${avatar(a.provider, "tiny")}<span class="aw-opt-t"><strong>${esc(a.name)}</strong><small>${esc(a.device || "")}${a.isThisDevice ? ` · ${T("this device", "เครื่องนี้")}` : ""}</small></span>` +
+    `${agentFace(a, "tiny")}<span class="aw-opt-t"><strong>${esc(a.name)}</strong><small>${esc(a.device || "")}${a.isThisDevice ? ` · ${T("this device", "เครื่องนี้")}` : ""}</small></span>` +
     `<span class="aw-reach" data-reach="${a.reachable ? "yes" : "no"}">${a.reachable ? (isIssue ? T("Gets the brief", "ส่ง brief ได้") : T("Gets the card", "ส่งการ์ดให้ได้")) : loaded ? T("No shared channel", "ไม่มีห้องร่วม") : sk.line(84)}</span>`,
     a.reachable ? "" : " is-far")).join("");
   const peopleRows = people.map((p) => radio(`name:${p}`, `<span class="aw-initials" aria-hidden="true">${icon("monitor", 12)}</span><span class="aw-opt-t"><strong>${esc(p)}</strong><small>${p === thisDevice ? T("Person at this device", "คนที่เครื่องนี้") : T(`Person at ${esc(p)}`, `คนที่เครื่อง ${esc(p)}`)}</small></span>`)).join("");
@@ -434,7 +435,7 @@ function askDialog(s, d) {
     const pick = d.pick || others[0]?.id || "";
     body = `<form class="form-grid" data-form="aw-ask" data-mode="existing" data-task="${esc(task.id)}">` +
       (others.length ? `<fieldset class="aw-pick"><legend>${T("Sessions not on this card", "Session ที่ยังไม่อยู่ในการ์ดนี้")}</legend>${others.map((x) =>
-        `<label class="aw-opt"><input type="radio" name="sessionId" value="${esc(x.id)}"${pick === x.id ? " checked" : ""}>${avatar(x.provider, "tiny")}<span class="aw-opt-t"><strong>${esc(x.name)}</strong><small>${esc(x.provider)} · ${esc(x.status || "")}</small></span></label>`).join("")}</fieldset>`
+        `<label class="aw-opt"><input type="radio" name="sessionId" value="${esc(x.id)}"${pick === x.id ? " checked" : ""}>${agentFace(x, "tiny")}<span class="aw-opt-t"><strong>${esc(x.name)}</strong><small>${esc(x.provider)} · ${esc(x.status || "")}</small></span></label>`).join("")}</fieldset>`
         : `<p class="form-hint">${T("Every session in this project is already on the card. Start a new one instead.", "ทุก session ในโปรเจกต์นี้อยู่ในการ์ดแล้ว เริ่ม session ใหม่แทน")}</p>`) +
       brief + `<p class="field-note">${T("Adds the session to the card and asks it the brief.", "เพิ่ม session เข้าการ์ดแล้วถาม brief นี้")}</p>` +
       foot(T("Add and ask", "เพิ่มและถาม")) + `</form>`;
