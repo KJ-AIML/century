@@ -58,6 +58,7 @@ pub struct Profile {
     pub warnings: Vec<String>,
     /// API key sign-in: (secret key name, value). None = the CLI's own login (subscription).
     pub api_key: Option<(String, String)>,
+    pub custom: Option<Value>,
 }
 
 impl Profile {
@@ -94,6 +95,7 @@ impl Profile {
             servers,
             exclusive: v["exclusive"].as_bool().unwrap_or(false),
             warnings: list("warnings"),
+            custom: v.get("customApi").filter(|a| a.is_object()).cloned(),
             api_key: v["apiKey"]["value"]
                 .as_str()
                 .map(|value| (v["apiKey"]["secret"].as_str().unwrap_or("").to_owned(), value.to_owned())),
@@ -105,7 +107,7 @@ impl Profile {
     }
 
     pub fn is_empty(&self) -> bool {
-        !self.has_words() && self.allow.is_empty() && self.deny.is_empty() && self.servers.is_empty() && self.api_key.is_none()
+        !self.has_words() && self.allow.is_empty() && self.deny.is_empty() && self.servers.is_empty() && self.api_key.is_none() && self.custom.is_none()
     }
 }
 
@@ -188,6 +190,8 @@ pub fn support(provider: &str) -> Value {
 /// Extra launch pieces for a terminal agent (Century's terminal or the native one).
 #[derive(Clone, Debug, Default)]
 pub struct Prepared {
+    pub custom_model: bool,
+    pub requires_private_env: bool,
     /// Claude only: replaces `--append-system-prompt GUIDE` (the file holds guide + profile).
     pub system_file: Option<PathBuf>,
     /// Validated arguments: fixed flags, Century's own file paths and checked tool names.
@@ -214,9 +218,9 @@ pub fn state_dir(db: &Path, session: &str) -> Result<PathBuf, String> {
     Ok(base.join("agent-profiles").join(session))
 }
 
-const FILES: [&str; 5] = ["system-prompt.md", "instructions.md", "mcp.json", "opencode.json", "claude-settings.json"];
+const FILES: [&str; 8] = ["grok/config.toml", "pi-provider.js", "gemini.json", "system-prompt.md", "instructions.md", "mcp.json", "opencode.json", "claude-settings.json"];
 
-fn private_dir(dir: &Path) -> Result<(), String> {
+pub(crate) fn private_dir(dir: &Path) -> Result<(), String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
@@ -336,13 +340,14 @@ pub fn prepare(db: &Path, session: &str, provider: &str, p: &Profile, guide: &st
     if (!p.allow.is_empty() || !p.deny.is_empty()) && sup["tools"] != true {
         out.notes.push(unsupported("Tool policy"));
     }
-    if p.api_key.is_some() {
+    if p.api_key.is_some() && p.custom.is_none() {
         if api_key_vars(provider).is_empty() {
             out.notes.push(format!("API key sign-in not supported by {provider}: it picks a key per model provider. It uses its own login."));
         } else {
             out.secret_env = api_key_env(provider, p);
         }
     }
+    crate::custom_api::launch(provider,p,&dir,&mut out)?;
     match provider {
         "Claude" => {
             if let Some(block) = &block {
@@ -403,7 +408,8 @@ pub fn prepare(db: &Path, session: &str, provider: &str, p: &Profile, guide: &st
                 None => None,
             };
             let file = dir.join("opencode.json");
-            let cfg = opencode_json(&p.servers, instructions.as_deref());
+            let mut cfg = opencode_json(&p.servers, instructions.as_deref());
+            if let Some(api) = &p.custom { crate::custom_api::opencode(&mut cfg,api); }
             write_private(&file, &serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?)?;
             out.env.push(("OPENCODE_CONFIG".into(), path_text(&file)?));
         }
@@ -650,6 +656,7 @@ mod tests {
             exclusive: true,
             warnings: vec![],
             api_key: None,
+            custom: None,
         }
     }
 

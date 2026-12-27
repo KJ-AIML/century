@@ -66,9 +66,30 @@ impl Controller {
                 (self.changed)();
                 Ok(out)
             }
+            "agent.api.test" => {
+                let id = field(p, "sessionId")?;
+                self.store.require_local_agent(id)?;
+                let profile = self.store.apply("agent.profile.get", json!({"sessionId":id}))?;
+                let provider = field(&profile, "provider")?;
+                let login = &p["auth"];
+                let api = super::models::custom(provider, login)?;
+                let name = login["secret"].as_str().unwrap_or("");
+                let secret = if name.is_empty() { Value::Null } else {
+                    if !profile["secretKeys"].as_array().is_some_and(|keys| keys.iter().any(|k|k==name)) {
+                        return Err("Choose a saved key for this server.".into());
+                    }
+                    self.store.team("space-secret-get", &json!({"spaceId":profile["spaceId"],"keyName":name}))
+                        .map_err(|_| "Choose a saved key for this server.")?
+                };
+                Ok(json!({"outcome":crate::custom_api::test(&api,secret["value"].as_str())}))
+            }
             "agent.profile.set" => {
                 let id = field(p, "sessionId")?;
                 self.store.require_local_agent(id)?;
+                if p["auth"]["mode"] == "custom" {
+                    let session = self.store.apply("session.get", json!({"sessionId": id}))?;
+                    super::models::custom(field(&session, "provider")?, &p["auth"])?;
+                }
                 let mut out = self.store.apply(
                     op,
                     pick(p, &["sessionId", "role", "persona", "instructions", "instructionsPrivate", "template",
@@ -111,6 +132,7 @@ impl Controller {
     fn launch_profile(&self, id: &str) -> Result<Profile, String> {
         let raw = self.store.apply("agent.profile.launch", json!({"sessionId": id}))?;
         let mut profile = Profile::from_value(&raw);
+        if profile.custom.is_some() { return Ok(profile); }
         if let (Some((name, key)), Some(space), Some(provider)) = (
             &profile.api_key, raw["spaceId"].as_str(), raw["provider"].as_str(),
         ) {
@@ -167,8 +189,12 @@ impl Controller {
             notes.push("Tool policy not supported by Codex: Codex has no per-session tool allow list.".into());
         }
         self.note(id, run, &notes);
-        let (args, mut env) = agent_launch::codex_overrides(&profile);
-        env.extend(agent_launch::api_key_env("Codex", &profile));
+        let (mut args, mut env) = agent_launch::codex_overrides(&profile);
+        if profile.custom.is_some() {
+            crate::custom_api::codex(&profile, &mut args, &mut env);
+        } else {
+            env.extend(agent_launch::api_key_env("Codex", &profile));
+        }
         Ok((args, env))
     }
 

@@ -4,6 +4,13 @@
 import { chatTh } from "./chat-th.js";
 
 const TEXT = {
+  "Use HTTPS or local HTTP without credentials, query strings or fragments.": "ใช้ HTTPS หรือ HTTP ในเครื่อง ห้ามใส่ข้อมูลล็อกอิน พารามิเตอร์ หรือ # ในที่อยู่",
+  "Enter a plain model ID supported by this server.": "ใส่รหัสโมเดลที่เซิร์ฟเวอร์นี้รองรับ",
+  "This agent does not support that API format.": "เอเจนต์นี้ไม่รองรับรูปแบบ API ที่เลือก",
+  "Use Century’s terminal for this API connection.": "ใช้เทอร์มินัลใน Century สำหรับการเชื่อมต่อ API นี้",
+  "Choose a saved key for this server.": "เลือกคีย์ที่บันทึกไว้สำหรับเซิร์ฟเวอร์นี้",
+  "Choose a model listed by Agy.": "เลือกโมเดลที่อยู่ในรายการของ Agy",
+  "Choose a sign-in method.": "เลือกวิธีล็อกอิน",
   "Provider keys stay hidden.": "คีย์ API ของผู้ให้บริการจะแสดงค่าไม่ได้",
   "The provider refused the saved key. Starting the agent anyway.": "ผู้ให้บริการปฏิเสธคีย์ที่บันทึกไว้ ยังเปิดเอเจนต์ตามปกติ",
   "Could not reach the provider to check the key. Starting the agent anyway.": "ติดต่อผู้ให้บริการเพื่อตรวจคีย์ไม่ได้ ยังเปิดเอเจนต์ตามปกติ",

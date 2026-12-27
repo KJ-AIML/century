@@ -930,6 +930,7 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
       'agent.templates.apply': (p) => { const t = TEMPLATES.find((x) => x.id === p.templateId) || {}; const w = p.lang === 'th' && t.th ? t.th : t; const cur = agentProfile(p.sessionId); const own = (cur.instructions || '').trim(), add = (w.instructions || '').trim(); PROFILES[p.sessionId] = { ...(PROFILES[p.sessionId] || {}), role: w.role || cur.role, persona: w.persona || cur.persona, instructions: p.instructions === 'replace' ? add : !add || own.includes(add) ? own : own ? own + '\\n\\n' + add : add, template: t.id }; const x = SNAP.sessions.find((y) => y.id === p.sessionId); if (x) { x.role = w.role || x.role; x.hasProfile = true; x.template = t.id; delete x.templateDrift; } window.__applied = p; return agentProfile(p.sessionId); },
       'agent.templates.keep': (p) => { const x = SNAP.sessions.find((y) => y.id === p.sessionId); if (x) delete x.templateDrift; return agentProfile(p.sessionId); },
       'agent.templates.delete': (p) => { const before = TEMPLATES.length; TEMPLATES = TEMPLATES.filter((t) => t.builtin || t.id !== p.id); return { id: p.id, deleted: TEMPLATES.length < before }; },
+      'agent.api.test': (p) => ({ outcome:p.auth.model === 'chat-model' ? 'chat' : 'ok' }),
       'agent.mcp.check': (p) => ({ ok: true, checked: 'initialize', ms: 120, message: 'Connected to ' + p.name + '-mcp 1.0 in 120 ms.' }),
       'prompt.answer': (p) => answerPrompt(p),
       'desktop.cardsAdd': (p) => answerCards(p, true),

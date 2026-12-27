@@ -62,3 +62,8 @@
 .ap-dialog .ap-auth { display: grid; gap: 6px; }
 .ap-dialog .ap-warn-note { display: flex; gap: 6px; align-items: flex-start; color: var(--warn-fg); }
 .ap-billing { display: flex; align-items: center; gap: 4px; }
+.ap-dialog .ap-custom { display: grid; gap: 10px; min-width: 0; }
+.ap-dialog .ap-custom .field-note { margin: 0; line-height: 1.45; }
+.ap-dialog .ap-test { display: flex; align-items: center; gap: 12px; }
+.ap-dialog .ap-test .button { flex: none; }
+.ap-dialog .ap-test .ap-check { font-size: 12.5px; line-height: 1.45; }

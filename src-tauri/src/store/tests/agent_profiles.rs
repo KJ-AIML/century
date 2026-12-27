@@ -137,6 +137,7 @@ fn the_heartbeat_shares_role_persona_and_public_instructions_only() {
     store
         .apply("agent.profile.set", json!({"sessionId": id, "role": "Dev review", "persona": "Terse. ".repeat(40),
             "instructions": "Run the tests.",
+            "auth":{"mode":"custom","secret":"GH_PAT","model":"private-model","baseUrl":"https://private.example.org"},
             "mcpServers": [{"name": "github", "command": "npx", "env": [{"var": "GITHUB_TOKEN", "secret": "GH_PAT"}]}]}))
         .unwrap();
     store.apply("agent.profile.set", json!({"sessionId": pia, "role": "Sales", "instructions": "Pricing sheet: secret", "instructionsPrivate": true})).unwrap();
@@ -151,6 +152,7 @@ fn the_heartbeat_shares_role_persona_and_public_instructions_only() {
     assert_eq!(pia["role"], "Sales");
     assert!(pia.get("instructions").is_none(), "private instructions stay on this device");
     let text = info.to_string();
+    assert!(!text.contains("private-model") && !text.contains("private.example.org"));
     assert!(!text.contains(TOKEN) && !text.contains("GH_PAT") && !text.contains("npx"), "{text}");
 }
 

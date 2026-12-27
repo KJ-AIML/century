@@ -175,6 +175,17 @@ pub(super) fn catalog(provider: &str) -> Result<Value, String> {
     Ok(value)
 }
 
+/// Gateways define their own model IDs. Agy still resolves a CLI catalog
+/// alias before issuing a Gemini request, so it cannot take an arbitrary ID.
+pub(super) fn custom(provider: &str, login: &Value) -> Result<Value,String> {
+    let api = crate::custom_api::validate(provider, login)?;
+    if provider == "Agy" {
+        check(provider, api["model"].as_str().unwrap_or(""), "")
+            .map_err(|_| "Choose a model listed by Agy.")?;
+    }
+    Ok(api)
+}
+
 /// Accept only a model and effort the provider offers (empty = its default).
 pub(super) fn check(provider: &str, model: &str, effort: &str) -> Result<(), String> {
     if model.is_empty() && effort.is_empty() {

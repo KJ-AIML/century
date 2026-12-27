@@ -21,7 +21,7 @@ struct Binding {
 }
 
 fn binding(db: &Connection, space: &str, name: &str) -> Result<Binding> {
-    let agents = query(db, "SELECT s.name,s.provider FROM agent_profiles a
+    let agents = query(db, "SELECT s.name,s.provider,a.custom_api AS custom FROM agent_profiles a
         JOIN sessions s ON s.id=a.session_id",
         "WHERE a.auth_secret=?2 AND ?1=(SELECT space_id FROM local_spaces WHERE workspace_id=s.workspace_id
         ORDER BY onboarded_at DESC,rowid DESC LIMIT 1)
@@ -42,6 +42,18 @@ fn binding(db: &Connection, space: &str, name: &str) -> Result<Binding> {
             |r| r.get(0),
         )
         .optional()?;
+    // A custom login always wins over automatic recognition, even for a
+    // conventional-looking name. Never send a gateway key to a public API.
+    if previous.as_deref() == Some("custom")
+        || agents.iter().any(|a| !field(a, "custom").is_empty())
+    {
+        return Ok(Binding {
+            provider: Some("custom"),
+            conflict: false,
+            router,
+            agents: agents.iter().map(|a| field(a, "name").to_owned()).collect(),
+        });
+    }
     let mut providers = ["Claude", "Codex", "Grok", "Agy"].into_iter().filter(|p| {
         crate::agent_launch::api_key_vars(p).contains(&name)
             || previous.as_deref() == Some(*p)
@@ -72,7 +84,9 @@ pub(super) fn annotate(db: &Connection, space: &str, row: &mut Value) -> Result<
             |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
         )
         .optional()?;
-    let (outcome, at) = if b.conflict {
+    let (outcome, at) = if provider == "custom" {
+        ("custom".to_owned(), 0)
+    } else if b.conflict {
         ("conflict".to_owned(), 0)
     } else {
         last.unwrap_or_else(|| ("unchecked".to_owned(), 0))
@@ -176,6 +190,9 @@ impl Store {
         let Some(provider) = b.provider else {
             return "unchecked";
         };
+        if provider == "custom" {
+            return "custom";
+        }
         let Ok((value, updated)) = db.query_row(
             "SELECT value,updated_at FROM local_space_secrets
             WHERE space_id=?1 AND key_name=?2",

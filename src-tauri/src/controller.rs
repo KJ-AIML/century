@@ -975,6 +975,8 @@ impl Controller {
         #[cfg(windows)]
         {
             let profile = self.terminal_profile(id, run)?;
+            let defaults = crate::native_console::Tuning::default();
+            let tune = if profile.as_ref().is_some_and(|p| p.custom_model) { &defaults } else { tune };
             let (app, args) = crate::native_console::launch_with(exe, kickoff, tune, profile.as_ref(), Some(&self.db))?;
             let env = profile.map(|p| [p.env, p.secret_env].concat()).unwrap_or_default();
             self.terminals.open_agent(
@@ -988,6 +990,8 @@ impl Controller {
         #[cfg(unix)]
         {
             let profile = self.terminal_profile(id, run)?;
+            let defaults = crate::native_console::Tuning::default();
+            let tune = if profile.as_ref().is_some_and(|p| p.custom_model) { &defaults } else { tune };
             let args = crate::native_console::launch_argv_with(exe, kickoff, tune, profile.as_ref(), Some(&self.db))?;
             let env = profile.map(|p| [p.env, p.secret_env].concat()).unwrap_or_default();
             self.terminals.open_agent(
@@ -1215,6 +1219,12 @@ impl Controller {
     ) -> Result<(), String> {
         #[cfg_attr(windows, allow(unused_mut))]
         let mut profile = self.terminal_profile(id, run)?;
+        #[cfg(not(windows))]
+        if profile.as_ref().is_some_and(|p| p.requires_private_env) {
+            return Err("Use Century’s terminal for this API connection.".into());
+        }
+        let defaults = crate::native_console::Tuning::default();
+        let tune = if profile.as_ref().is_some_and(|p| p.custom_model) { &defaults } else { tune };
         // The macOS Terminal window starts from a launcher script: an API key would have to be
         // written into it, so that window keeps the CLI's own login.
         #[cfg(not(windows))]

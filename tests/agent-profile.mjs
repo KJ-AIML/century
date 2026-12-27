@@ -109,3 +109,16 @@ assert.match(page, /data-act="ap-open" data-id="cal"/);
 const drawer = membersDrawer({ state: "ready", data: { channel: { id: "c", name: "general" }, fetchedAt: now, devices: [{ deviceId: "d", deviceName: "SAM", online: true, lastSeen: now, workspace: { onboarded: true, path: "" }, agents: [{ id: "mave", name: "Mave", provider: "Claude", status: "idle", inChannel: true, lastSeen: now, role: "Sales" }] }] } }, { spaceId: "sp", channelId: "c", channelName: "general" }, now);
 assert.match(drawer, /<span class="ap-role" title="Sales">Sales<\/span>/);
 console.log("PASS agent profiles: badges, card, dialog per provider (EN/TH), escaping, payload, Add server, views");
+
+const gateway = {mode:"custom",baseUrl:"http://localhost:8000/v1",model:"vendor/example",secret:"GH",format:"openai-responses"};
+const custom = withKey("Claude",{auth:gateway});
+assert.deepEqual(profilePayload("cal",draftFrom(custom)).auth,gateway);
+const gatewayPage = dialogFor("cal",custom);
+assert.match(gatewayPage,/value="custom" checked/);
+assert.match(gatewayPage,/data-act="ap-api-test"/);
+assert.match(gatewayPage,/name="customModel"/);
+assert.match(gatewayPage,/Anthropic Messages/);
+assert.doesNotMatch(gatewayPage,/Billing: subscription/);
+assert.doesNotMatch(dialogFor("cal",withKey("Claude",{auth:{...gateway,baseUrl:'"><img src=x>'}})),/<img src=x>/);
+assert.match(agentProfileCard(s(),{...sessions[0],customApi:true}),/Billing: Custom API/);
+assert.equal(draftFrom(withKey("Claude",{auth:{mode:"apiKey",secret:"GH"}})).customSecret,"");

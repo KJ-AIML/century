@@ -171,6 +171,7 @@ export function secretRows(s, detail) {
 function keyStatus(check) {
   const { outcome, at, agents, router, provider } = check;
   const reason = {
+    custom: T("Test this key with its server in the agent profile.","ทดสอบคีย์กับเซิร์ฟเวอร์ในโปรไฟล์เอเจนต์"),
     ok: T("The provider accepted this key.", "ผู้ให้บริการยอมรับคีย์นี้"),
     refused: T("The provider refused this key.", "ผู้ให้บริการปฏิเสธคีย์นี้"),
     offline: T("Couldn’t reach the provider. Try again.", "ติดต่อผู้ให้บริการไม่ได้ ลองอีกครั้ง"),
@@ -181,7 +182,7 @@ function keyStatus(check) {
     unavailable: T("The provider couldn’t verify this key. Try again later.", "ผู้ให้บริการตรวจคีย์ไม่ได้ ลองอีกครั้งภายหลัง"),
   }[outcome];
   const failed = outcome === "refused" || outcome === "format";
-  const status = outcome === "ok" ? T("Works","ใช้ได้") : failed ? T("Doesn’t work","ใช้ไม่ได้")
+  const status = outcome === "custom" ? T("Custom API","Custom API") : outcome === "ok" ? T("Works","ใช้ได้") : failed ? T("Doesn’t work","ใช้ไม่ได้")
     : at ? T("Check inconclusive","ยังยืนยันไม่ได้") : T("Not checked yet","ยังไม่ได้ตรวจ");
   const when = at ? new Date(at).toLocaleString(TH ? "th-TH" : undefined, {dateStyle:"medium", timeStyle:"short"}) : "";
   const users = [...(agents || []), ...(router ? [T("Message router","ตัวช่วยเลือกเอเจนต์")] : [])];
@@ -218,7 +219,7 @@ export function spaceTools(s, detail) {
     return `<li class="sa-key" data-key="${esc(name)}">
       <span class="sa-key-main"><span class="mono sa-key-name">${esc(name)}</span>${k.check ? keyStatus(k.check) : `<small>${esc(when)} · ${T("value hidden", "ซ่อนค่าไว้")}</small>`}</span>
       <span class="sa-key-acts">
-        ${k.check ? `<button type="button" class="button compact" data-act="sa-secret-check" data-id="${esc(name)}" aria-label="${esc(T("Check now","ตรวจตอนนี้")+" · "+name)}"${k.check.outcome === "conflict" ? " disabled" : ""}>${icon("refresh",13)}${T("Check now","ตรวจตอนนี้")}</button>` : loaded.keys ? `<button type="button" class="button compact" data-act="sa-secret-reveal" data-id="${esc(name)}" aria-label="${esc(T(`Reveal ${name}`, `แสดง ${name}`))}">${icon("eye", 13)}${T("Reveal", "แสดง")}</button>` : ""}
+        ${k.check?.outcome === "custom" ? "" : k.check ? `<button type="button" class="button compact" data-act="sa-secret-check" data-id="${esc(name)}" aria-label="${esc(T("Check now","ตรวจตอนนี้")+" · "+name)}"${k.check.outcome === "conflict" ? " disabled" : ""}>${icon("refresh",13)}${T("Check now","ตรวจตอนนี้")}</button>` : loaded.keys ? `<button type="button" class="button compact" data-act="sa-secret-reveal" data-id="${esc(name)}" aria-label="${esc(T(`Reveal ${name}`, `แสดง ${name}`))}">${icon("eye", 13)}${T("Reveal", "แสดง")}</button>` : ""}
         <button type="button" class="button compact" data-act="sa-secret-edit" data-id="${esc(name)}" aria-label="${esc(T(`Edit ${name}`, `แก้ไข ${name}`))}">${icon("pencil", 13)}${T("Edit", "แก้ไข")}</button>
         <button type="button" class="button compact danger-text" data-act="sa-secret-delete" data-id="${esc(name)}" aria-label="${esc(T(`Delete ${name}`, `ลบ ${name}`))}">${icon("trash", 13)}${T("Delete", "ลบ")}</button>
       </span></li>`;
@@ -228,7 +229,7 @@ export function spaceTools(s, detail) {
     <div class="sx-scroll">
       <section class="space-panel sx-panel" aria-labelledby="sa-keys-title">
         <h2 id="sa-keys-title">${T("Keys on this device", "คีย์ในเครื่องนี้")} <span class="sa-count" title="${esc(T("Your keys, plus the relay secret", "คีย์ของคุณ รวม Secret ของรีเลย์"))}">${rows.length + (relay.hasSecret ? 1 : 0)}</span></h2>
-        <p class="sx-note">${T("Provider keys stay hidden. Century checks them with their provider when saved and before an agent starts. Keys never sync to the Space or Git.", "Century ซ่อนคีย์ API และตรวจโดยตรงกับผู้ให้บริการเมื่อบันทึกและก่อนเปิดเอเจนต์ ไม่ซิงก์คีย์ไปยัง Space หรือ Git")}</p>
+        <p class="sx-note">${T("Provider keys stay hidden. Century checks standard keys with their provider when saved and before an agent starts. Keys never sync to the Space or Git.", "Century ซ่อนคีย์ API และตรวจคีย์มาตรฐานกับผู้ให้บริการเมื่อบันทึกและก่อนเปิดเอเจนต์ ไม่ซิงก์คีย์ไปยัง Space หรือ Git")}</p>
         ${loaded.error ? `<p class="sx-error" role="alert">${icon("alert", 13)}<span>${esc(loaded.error)}</span></p>` : ""}
         <ul class="sa-keys" role="list">${relayRow}${list}</ul>
       </section>

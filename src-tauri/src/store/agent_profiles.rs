@@ -12,6 +12,7 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch(include_str!("agent_profiles.sql"))?;
     // Columns added after the first release: (table, column, declaration).
     const ADDED: &[(&str, &str, &str)] = &[
+        ("agent_profiles", "custom_api", "TEXT NOT NULL DEFAULT ''"),
         ("agent_profiles", "auth_secret", "TEXT NOT NULL DEFAULT ''"),
         // When the session last took its template: a later template update is drift.
         ("agent_profiles", "template_at", "INTEGER NOT NULL DEFAULT 0"),
@@ -94,13 +95,20 @@ fn stored(db: &Connection, id: &str) -> Result<Value> {
         db,
         "SELECT role, persona, instructions, instructions_private AS instructionsPrivate, template,
             tools_allow AS toolsAllow, tools_deny AS toolsDeny, mcp_servers AS mcpServers,
-            mcp_exclusive AS mcpExclusive, auth_secret AS authSecret, template_at AS templateAt,
+            mcp_exclusive AS mcpExclusive, custom_api AS customApi, auth_secret AS authSecret, template_at AS templateAt,
             updated_at AS updatedAt FROM agent_profiles",
         "WHERE session_id=?1",
         [id],
     )?
     .pop();
     let parse = |v: &Value| serde_json::from_str::<Value>(v.as_str().unwrap_or("[]")).unwrap_or_else(|_| json!([]));
+    let custom = row.as_ref().and_then(|r| r["customApi"].as_str()).filter(|v|!v.is_empty())
+        .map(|raw| -> Result<Value> {
+            let mut api = crate::custom_api::validate(text(&session,"provider"), &serde_json::from_str(raw)?)?;
+            api["mode"] = json!("custom");
+            api["secret"] = row.as_ref().unwrap()["authSecret"].clone();
+            Ok(api)
+        }).transpose()?;
     Ok(match row {
         Some(r) => json!({
             "sessionId": id, "provider": session["provider"], "mode": session["mode"],
@@ -111,7 +119,7 @@ fn stored(db: &Connection, id: &str) -> Result<Value> {
             "tools": {"allow": parse(&r["toolsAllow"]), "deny": parse(&r["toolsDeny"])},
             "mcpServers": parse(&r["mcpServers"]),
             "mcpExclusive": r["mcpExclusive"].as_i64().unwrap_or(0) != 0,
-            "auth": auth(r["authSecret"].as_str().unwrap_or(""), session["provider"].as_str().unwrap_or("")),
+            "auth": custom.unwrap_or_else(|| auth(text(&r,"authSecret"), text(&session,"provider"))),
             "updatedAt": r["updatedAt"],
         }),
         None => json!({
@@ -183,7 +191,7 @@ fn get(db: &Connection, id: &str) -> Result<Value> {
         .into_iter()
         .flatten()
         .flat_map(needed)
-        .chain(out["auth"]["secret"].as_str().map(str::to_owned))
+        .chain(out["auth"]["secret"].as_str().filter(|s| !s.is_empty()).map(str::to_owned))
         .filter(|k| !names.contains(k))
         .collect();
     missing.sort();
@@ -396,8 +404,21 @@ fn set(db: &Connection, p: &Value) -> Result<Value> {
         None => current["mcpServers"].as_array().cloned().unwrap_or_default(),
     };
     let exclusive = p["mcpExclusive"].as_bool().unwrap_or(current["mcpExclusive"] == true);
-    let auth_secret = match p.get("auth").filter(|v| !v.is_null()) {
-        Some(a) if text(a, "mode") == "apiKey" => {
+    let login = p.get("auth").filter(|v| !v.is_null()).unwrap_or(&current["auth"]);
+    let mut custom = String::new();
+    let auth_secret = match login {
+        a if text(a, "mode") == "custom" => {
+            let config = crate::custom_api::validate(text(&current,"provider"), a)?;
+            let key = text(a,"secret");
+            if !key.is_empty() {
+                if !secret_key(key) || !secret_names(db, space_of(db,text(&current,"workspaceId"))?.as_deref())?.iter().any(|s|s==key) {
+                    return Err("Choose a saved key for this server.".into());
+                }
+            }
+            custom = config.to_string();
+            key.to_owned()
+        }
+        a if text(a, "mode") == "apiKey" => {
             let key = text(a, "secret").trim();
             if !secret_key(key) {
                 return Err("Pick the API key from this device's secrets.".into());
@@ -408,23 +429,30 @@ fn set(db: &Connection, p: &Value) -> Result<Value> {
             }
             key.to_owned()
         }
-        Some(a) if matches!(text(a, "mode"), "" | "subscription") => String::new(),
-        Some(_) => return Err("Sign-in is a subscription or an API key.".into()),
-        None => current["auth"]["secret"].as_str().unwrap_or("").to_owned(),
+        a if matches!(text(a, "mode"), "" | "subscription") => String::new(),
+        _ => return Err("Choose a sign-in method.".into()),
     };
     db.execute(
         "INSERT INTO agent_profiles(session_id,role,persona,instructions,instructions_private,template,
-            tools_allow,tools_deny,mcp_servers,mcp_exclusive,updated_at,auth_secret,template_at)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)
+            tools_allow,tools_deny,mcp_servers,mcp_exclusive,updated_at,auth_secret,template_at,custom_api)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)
          ON CONFLICT(session_id) DO UPDATE SET role=?2,persona=?3,instructions=?4,instructions_private=?5,
             template=?6,tools_allow=?7,tools_deny=?8,mcp_servers=?9,mcp_exclusive=?10,updated_at=?11,auth_secret=?12,
-            template_at=?13",
+            template_at=?13,custom_api=?14",
         params![
             id, role, persona, instructions, private, template,
             json!(allow).to_string(), json!(deny).to_string(), json!(mcp).to_string(), exclusive, now(), auth_secret,
-            template_at
+            template_at, custom
         ],
     )?;
+    if !custom.is_empty() && !auth_secret.is_empty() {
+        // Forget any public-provider result. Keep this alias private even
+        // after its last session switches sign-in methods.
+        if let Some(space) = space_of(db, text(&current,"workspaceId"))? {
+            db.execute("INSERT OR REPLACE INTO provider_key_checks(space_id,key_name,provider,outcome,checked_at)
+                VALUES(?1,?2,'custom','custom',0)", params![space,auth_secret])?;
+        }
+    }
     get(db, id)
 }
 
@@ -476,9 +504,10 @@ fn launch(db: &Connection, id: &str) -> Result<Value> {
     }
     // API key sign-in: the value goes to the launch only (process environment).
     let mut api_key = Value::Null;
-    if let Some(key) = row["auth"]["secret"].as_str() {
+    if let Some(key) = row["auth"]["secret"].as_str().filter(|s|!s.is_empty()) {
         match secret(key)? {
             Some(value) => api_key = json!({"secret": key, "value": value}),
+            None if row["auth"]["mode"] == "custom" => return Err("Choose a saved key for this server.".into()),
             None => warnings.push(format!(
                 "API key sign-in: the secret {key} is not saved on this device, so the agent uses its own login this time."
             )),
@@ -487,7 +516,7 @@ fn launch(db: &Connection, id: &str) -> Result<Value> {
     Ok(json!({
         "role": row["role"], "persona": row["persona"], "instructions": row["instructions"],
         "allow": row["tools"]["allow"], "deny": row["tools"]["deny"], "exclusive": row["mcpExclusive"],
-        "servers": resolved, "warnings": warnings, "apiKey": api_key, "spaceId": space, "provider": row["provider"],
+        "servers": resolved, "warnings": warnings, "apiKey": api_key, "customApi": (row["auth"]["mode"]=="custom").then_some(&row["auth"]), "spaceId": space, "provider": row["provider"],
     }))
 }
 
@@ -498,17 +527,17 @@ pub(super) fn annotate(db: &Connection, sessions: &mut Value) -> Result<()> {
     let mut stmt = db.prepare_cached(
         "SELECT p.session_id, p.role, p.persona<>'' OR p.instructions<>'' OR p.mcp_servers<>'[]'
             OR p.tools_allow<>'[]' OR p.tools_deny<>'[]' OR p.auth_secret<>'', p.auth_secret, p.template,
-            coalesce(t.updated_at > p.template_at, 0)
+            coalesce(t.updated_at > p.template_at, 0),p.custom_api<>''
          FROM agent_profiles p LEFT JOIN agent_profile_templates t ON t.id = p.template",
     )?;
-    type Row = (String, bool, String, String, bool);
+    type Row = (String, bool, String, String, bool, bool);
     let rows: std::collections::HashMap<String, Row> = stmt
         .query_map([], |r| {
-            Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
+            Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))
         })?
         .collect::<rusqlite::Result<_>>()?;
     for s in list {
-        if let Some((role, more, key, template, drift)) = s["id"].as_str().and_then(|id| rows.get(id)) {
+        if let Some((role, more, key, template, drift, custom)) = s["id"].as_str().and_then(|id| rows.get(id)) {
             if !template.is_empty() {
                 s["template"] = json!(template);
                 if *drift {
@@ -522,7 +551,8 @@ pub(super) fn annotate(db: &Connection, sessions: &mut Value) -> Result<()> {
                 // The secret's name only: which billing this agent uses.
                 s["authKey"] = json!(key);
             }
-            s["hasProfile"] = json!(!role.is_empty() || *more);
+            if *custom { s["customApi"] = json!(true); }
+            s["hasProfile"] = json!(!role.is_empty() || *more || *custom);
         }
     }
     Ok(())

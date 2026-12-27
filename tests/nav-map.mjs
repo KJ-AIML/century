@@ -196,7 +196,7 @@ export const DESTINATIONS = [
   { when: (d) => ["swap-on", "set-stop-percent", "set-stop-usd"].includes(d.act), expect: () => ({ staysPlace: true }) },
   { when: (d) => d.act === "swap-open", expect: () => modal('[data-dialog="swap"]') },
   { when: (d) => d.act === "ap-open", expect: () => modal('[data-dialog="ap-profile"]') },
-  { when: (d) => ["ap-template-apply", "ap-template-save", "ap-template-delete", "ap-mcp-remove", "ap-mcp-check", "ap-mcp-add-cancel"].includes(d.act), expect: () => modal('[data-dialog="ap-profile"]') },
+  { when: (d) => ["ap-api-test", "ap-use-opencode", "ap-template-apply", "ap-template-save", "ap-template-delete", "ap-mcp-remove", "ap-mcp-check", "ap-mcp-add-cancel"].includes(d.act), expect: () => modal('[data-dialog="ap-profile"]') },
   { when: (d) => d.act === "ap-mcp-add", expect: () => modal('[data-dialog="ap-profile"] .ap-add') },
   { when: (d) => d.act === "ap-mcp-add-confirm", expect: () => modal('[data-dialog="ap-profile"]') },
   { when: (d) => d.act === "ap-save-restart", expect: () => ({ stays: true }) },
