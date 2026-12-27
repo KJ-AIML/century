@@ -543,7 +543,10 @@ pub(super) fn on_imported(db: &Connection, message: &Value) -> Result<()> {
 /// The posts are already in the agent's inbox, so nothing else is delivered.
 pub(super) fn settle_asks(db: &Connection, message: &Value) -> Result<()> {
     let body = message["body"].as_str().unwrap_or("");
-    if is_marker(body) || body.contains(&format!("\n```{}\n", prompts::ASK_ANSWER_FENCE)) {
+    if is_marker(body)
+        || body.contains(&format!("\n```{}\n", prompts::ASK_ANSWER_FENCE))
+        || body.contains(&format!("\n```{}\n", crate::setup_propose::SETUP_ANSWER_FENCE))
+    {
         return Ok(());
     }
     let task = message["taskId"].as_str().unwrap_or_default();
@@ -569,7 +572,8 @@ pub(super) fn settle_asks(db: &Connection, message: &Value) -> Result<()> {
                AND (?4=0 OR EXISTS (SELECT 1 FROM messages h WHERE h.task_id=?2 AND h.session_id IS NULL AND h.quote_of IS NULL
                  AND h.quote_part=0
                  AND h.seq>c.seq AND h.seq<?3 AND h.body NOT LIKE '%century-answer: {%'
-                 AND h.body NOT LIKE '%```century-answers%'))",
+                 AND h.body NOT LIKE '%```century-answers%'
+                 AND h.body NOT LIKE '%```century-setup%'))",
         )?
         .query_map(params![agent, task, seq, by_agent as i64], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;

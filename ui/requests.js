@@ -127,8 +127,14 @@ export function cleanSpec(raw = {}) {
   return spec;
 }
 
-/** The answer an agent's inbox gets for `century-board ask` (folded into the card). */
-export const isAskReply = (m) => Boolean(m && !m.quoteOf && !m.sessionId && /\n```century-answers\n/.test(String(m.body || "")));
+const ASK_REPLY_RE = /^Answer to your question:(?:\n[^\n]*)*\n```century-answers\n\{[^\n]*\}\n```\s*$/;
+const SETUP_REPLY_RE = /^(?:The owner (?:applied|rejected|tried to apply) your Space setup proposal[^\n]*|The Space setup proposal was closed\.)\n```century-setup\n\{[^\n]*\}\n```\s*$/;
+/** The answer an agent's inbox gets for `century-board ask` or `setup propose` (folded into the card). */
+export const isAskReply = (m) => {
+  if (!m || m.quoteOf || m.sessionId) return false;
+  const body = String(m.body || "");
+  return ASK_REPLY_RE.test(body) || SETUP_REPLY_RE.test(body);
+};
 
 /**
  * Outcomes and answers in a thread, per request id: { status, label, by, device, at } from the
@@ -224,6 +230,7 @@ const optionLabel = (spec, o, source) => {
 /** The backend's setup outcome label ("Applied for everyone"…), in the app's language. */
 const setupOutcome = (label) => label === "Rejected" ? T("Rejected", "ไม่ใช้")
   : label === "Apply failed" ? T("Apply failed", "ใช้ไม่สำเร็จ")
+  : label.startsWith("Apply failed: ") ? `${T("Apply failed", "ใช้ไม่สำเร็จ")}: ${label.slice("Apply failed: ".length)}`
   : T("Applied for everyone", "ใช้กับทุกคนแล้ว");
 
 function outcomeLine(r) {

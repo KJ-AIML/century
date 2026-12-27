@@ -397,7 +397,16 @@ pub fn answer_label(spec: &Value, answer: &Value) -> String {
         });
         return match status {
             "rejected" => "Rejected".into(),
-            "failed" => "Apply failed".into(),
+            "failed" => {
+                let step = answer["report"]["failed"]["label"].as_str().unwrap_or("");
+                let err = answer["report"]["failed"]["error"].as_str().unwrap_or("");
+                match (step.is_empty(), err.is_empty()) {
+                    (false, false) => one_line(&format!("Apply failed: {step} — {err}"), LABEL_MAX),
+                    (false, true) => one_line(&format!("Apply failed: {step}"), LABEL_MAX),
+                    (true, false) => one_line(&format!("Apply failed: {err}"), LABEL_MAX),
+                    (true, true) => "Apply failed".into(),
+                }
+            }
             _ => "Applied for everyone".into(),
         };
     }
