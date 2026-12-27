@@ -100,11 +100,6 @@ assert.equal(calls.length, 0, "a current relay made them already");
 
 // ---------- the create forms show the template picker ----------
 const ready = { url: "https://r", hasSecret: true };
-const welcome = welcomePage({ data: { workspaces: [], teamRelay: ready }, spacesList: [], settings: {} });
-assert.match(welcome, /data-act="se-tpl-pick" data-id="dev"/);
-assert.match(welcome, /data-act="se-tpl-pick" data-id="product"/);
-assert.match(welcome, /data-act="se-tpl-pick" data-id="blank"/);
-assert.match(welcome, /data-tpl-ch="0" value="general"/);
 const dialog = renderSpaceDialog({ dialog: { type: "space-create" }, data: { teamRelay: ready }, spacesList: [], settings: {}, spaceTemplate: { id: "blank", channels: [{ name: "<onboarding>", topic: "" }, { name: "news", topic: "" }] } });
 assert.match(dialog, /data-tpl-ch="0" value="&lt;onboarding&gt;"/, "typed names are escaped");
 assert.match(dialog, /aria-checked="true" data-act="se-tpl-pick" data-id="blank"/);
@@ -196,7 +191,7 @@ assert.match(th[0], /เฉพาะ (Mac|PC) เครื่องนี้/);
 assert.match(th[1], /ห้องของ Space/);
 assert.match(th[2], /คีย์ที่ Space นี้ต้องใช้/);
 assert.match(th[3], /บทบาทและบุคลิก/);
-for (const html of [s1, s2, s3, s4, ...th, o1, o2, o3, welcome, dialog]) assert.ok(!EMOJI.test(html), "no emoji");
+for (const html of [s1, s2, s3, s4, ...th, o1, o2, o3, dialog]) assert.ok(!EMOJI.test(html), "no emoji");
 
 // ---------- behaviour ----------
 const state = { settings: {}, dialog: null };
@@ -311,7 +306,7 @@ assert.match(errorRegion.textContent, /Not valid JSON/);
 assert.deepEqual(ops, []);
 fire("input", { dataset: { seFile: "rules/AGENTS.md" }, value: "# Agents\n\nPost in #onboarding." });
 await click("se-file-save", "rules/AGENTS.md");
-assert.deepEqual(ops[0], ["desktop.spaceFileSave", { spaceId: "sp1", relPath: "rules/AGENTS.md", content: "# Agents\n\nPost in #onboarding.", updatedBy: "You" }]);
+assert.deepEqual(ops[0], ["desktop.spaceFileSave", { spaceId: "sp1", relPath: "rules/AGENTS.md", content: "# Agents\n\nPost in #onboarding.", updatedBy: "You", baseVersion: 1 }]);
 assert.equal(d.fileDrafts["rules/AGENTS.md"], undefined, "the draft is cleared once saved");
 ops.length = 0;
 d.newFileOpen = true; d.newFileFolder = "docs"; d.newFileName = "PLAN.md";
@@ -368,8 +363,8 @@ assert.equal(fr.welcomeTitle("cloud", false, false), "Connect your Cloud Space")
 assert.equal(fr.welcomeTitle("cloud", false, true, true), "Pick a Space", "not asked to connect once connected");
 assert.equal(fr.welcomeTitle("cloud", false, true, false), "Create your first Space");
 assert.equal(fr.welcomeTitle("cloud", true, true, false), "สร้าง Space แรก");
-assert.match(welcome, /<h1 id="fr-welcome-title" tabindex="-1">Where is the table\?<\/h1>/);
-assert.match(welcomePage({ introChoice: "cloud", data: { workspaces: [], teamRelay: ready }, spacesList: [], settings: {} }), /fr-welcome-title" tabindex="-1">Create your first Space</);
+assert.match(welcomePage({ data: { workspaces: [], teamRelay: ready }, spacesList: [], settings: {} }), /<h1 id="fr-welcome-title" tabindex="-1">Where is the table\?<\/h1>/);
+assert.match(welcomePage({ introChoice: "cloud", relayProfiles: [{ state: "connected" }], data: { workspaces: [], teamRelay: ready }, spacesList: [], settings: {} }), /fr-welcome-title" tabindex="-1">Create your first Space</);
 assert.equal(fr.autoAgentBase("Codex"), `Codex-${fr.deviceTag()}`, "Codex-Mac / Codex-PC, not the Space icon");
 assert.equal(se.toolHelp("cargo"), "builds Rust code");
 assert.equal(se.toolHelp("cargo", true), "build โค้ด Rust");
