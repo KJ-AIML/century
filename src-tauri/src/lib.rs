@@ -8,6 +8,7 @@ mod local_page;
 mod media;
 mod native_console;
 mod notify;
+pub(crate) mod phone_notify;
 mod relay_route;
 pub mod space_channels;
 mod space_admin;
