@@ -9,6 +9,8 @@
 import { icon, esc, avatar } from "./visuals.js";
 import { attentionItems, isGlobal } from "./portfolio.js";
 import { SETTINGS_PAGES } from "./settings.js";
+import { chatTh, personName } from "./chat-th.js";
+import { backendText } from "./backend-th.js";
 
 export const SCOPES = [
   ["all", "All", "ทั้งหมด"],
@@ -132,8 +134,8 @@ export function commandList(s, available = () => false) {
     { id: "new-project", en: "New project", th: "โปรเจกต์ใหม่", glyph: "folder", keys: "", words: "workspace create", data: { act: "new-project" } },
     { id: "switch-theme", en: light ? "Switch to dark theme" : "Switch to light theme", th: light ? "เปลี่ยนเป็นธีมมืด" : "เปลี่ยนเป็นธีมสว่าง", glyph: light ? "moon" : "sun", keys: "", words: "theme appearance dark light mode switch", data: { act: "toggle-theme" } },
     { id: "open-terminal", en: "Open Terminal", th: "เปิดเทอร์มินัล", glyph: "terminal", keys: "", words: "shell console pty", data: { act: "sidebar-terminal" } },
-    { id: "needs-you", en: "Go to Needs you", th: "ไปที่ รอคุณ", glyph: "inbox", keys: "Mod Shift A", words: "inbox approvals questions requests", data: { act: "needs-you" } },
-    { id: "go-home", en: "Go to Home", th: "ไปที่หน้าหลัก", glyph: "home", keys: "", words: "overview", data: { act: "nav", view: "overview" } },
+    { id: "needs-you", en: "Go to Needs you", th: "ไปที่รอคุณอยู่", glyph: "inbox", keys: "Mod Shift A", words: "inbox approvals questions requests", data: { act: "needs-you" } },
+    { id: "go-home", en: "Go to Home", th: "ไปที่หน้าแรก", glyph: "home", keys: "", words: "overview", data: { act: "nav", view: "overview" } },
     { id: "go-board", en: "Go to Board", th: "ไปที่บอร์ด", glyph: "board", keys: "", words: "kanban cards", data: { act: "nav", view: "board" } },
     { id: "go-sessions", en: "Go to Sessions", th: "ไปที่เซสชัน", glyph: "chat", keys: "", words: "agents", data: { act: "nav", view: "sessions" } },
     { id: "go-projects", en: "Go to Projects", th: "ไปที่โปรเจกต์", glyph: "folder", keys: "", words: "workspaces", data: { act: "nav", view: "projects" } },
@@ -165,10 +167,10 @@ const GROUPS = [
   ["commands", "Commands", "คำสั่ง"],
   ["project", "Projects", "โปรเจกต์"],
   ["space", "Spaces", "Space"],
-  ["channel", "Channels", "ช่อง"],
+  ["channel", "Channels", "ห้อง"],
   ["task", "Tasks", "งาน"],
   ["session", "Sessions", "เซสชัน"],
-  ["issue", "Issues", "ปัญหา"],
+  ["issue", "Issues", "Issue"],
   ["card", "Board cards", "การ์ดบนบอร์ด"],
   ["file", "Files", "ไฟล์"],
   ["message", "Messages", "ข้อความ"],
@@ -209,8 +211,13 @@ function spaceRows(s, q) {
 const when = (ts) => {
   if (!ts) return "";
   const d = new Date(ts);
-  return isNaN(d) ? "" : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return isNaN(d) ? "" : d.toLocaleDateString(chatTh() ? "th-TH" : undefined, { month: "short", day: "numeric" });
 };
+
+// Century's own state words in a result line; a stage someone named keeps its name.
+const STATE_TH = { open: "รอทำ", in_progress: "กำลังทำ", review: "รอตรวจ", done: "เสร็จแล้ว" };
+const ISSUE_TH = { open: "เปิดอยู่", investigating: "กำลังตรวจสอบ", in_progress: "กำลังทำ", fixed: "แก้แล้ว", closed: "ปิดแล้ว" };
+const word = (s, map, id) => tr(s, id, map[id] || id);
 
 /** Turns one `search.query` row into a palette row. */
 export function backendRow(s, r) {
@@ -220,10 +227,10 @@ export function backendRow(s, r) {
     case "project": return { group: "project", key: "project:" + r.id, title: r.title, sub: tr(s, "Project", "โปรเจกต์"), glyph: "folder", data: { act: "switch-workspace", id: r.id } };
     case "task": return { group: r.channelId ? "channel" : "task", key: "task:" + r.id, title: r.title, sub: place, glyph: r.channelId ? "hash" : "card", snippet: r.snippet, data: { act: "search-task", id: r.id } };
     case "session": return { group: "session", key: "session:" + r.id, title: r.title, sub: [r.provider, r.projectName].filter(Boolean).join(" · "), avatar: r.provider, data: { act: "search-session", id: r.id } };
-    case "message": return { group: "message", key: "message:" + r.id, title: r.channelName ? "#" + r.channelName : r.title, sub: [r.author, r.spaceName || r.projectName, when(r.createdAt)].filter(Boolean).join(" · "), glyph: r.channelName ? "hash" : "chat", snippet: r.snippet, data: { act: "search-task", id: r.taskId, at: r.id } };
+    case "message": return { group: "message", key: "message:" + r.id, title: r.channelName ? "#" + r.channelName : r.title, sub: [personName(r.author), r.spaceName || r.projectName, when(r.createdAt)].filter(Boolean).join(" · "), glyph: r.channelName ? "hash" : "chat", snippet: r.snippet, data: { act: "search-task", id: r.taskId, at: r.id } };
     case "channel": return { group: "channel", key: "channel:" + r.spaceId + ":" + r.id, title: "#" + r.title, sub: r.spaceName, glyph: "hash", ...space({ channelId: r.id }) };
-    case "issue": return { group: "issue", key: "issue:" + r.spaceId + ":" + r.id, title: (r.meta?.number ? "#" + r.meta.number + " " : "") + r.title, sub: [place, r.meta?.status].filter(Boolean).join(" · "), glyph: "alert", snippet: r.snippet, ...space({ issueId: r.id }) };
-    case "card": return { group: "card", key: "card:" + r.spaceId + ":" + r.id, title: r.title, sub: [r.spaceName, r.meta?.stage].filter(Boolean).join(" · "), glyph: "board", snippet: r.snippet, ...space({ cardId: r.id }) };
+    case "issue": return { group: "issue", key: "issue:" + r.spaceId + ":" + r.id, title: (r.meta?.number ? "#" + r.meta.number + " " : "") + r.title, sub: [place, word(s, ISSUE_TH, r.meta?.status)].filter(Boolean).join(" · "), glyph: "alert", snippet: r.snippet, ...space({ issueId: r.id }) };
+    case "card": return { group: "card", key: "card:" + r.spaceId + ":" + r.id, title: r.title, sub: [r.spaceName, word(s, STATE_TH, r.meta?.stage)].filter(Boolean).join(" · "), glyph: "board", snippet: r.snippet, ...space({ cardId: r.id }) };
     case "file": return { group: "file", key: "file:" + r.spaceId + ":" + r.id, title: r.title, sub: r.spaceName, glyph: "file", snippet: r.snippet, ...space({ file: r.id }) };
     default: return null;
   }
@@ -280,7 +287,7 @@ export function scopesHtml(s, d) {
 /** The result list (patched into #results). `items` comes from paletteItems. */
 export function resultsHtml(s, d, items, recent = []) {
   const q = String(d.q || "").trim();
-  if (d.error) return '<div class="pal-empty" role="alert">' + icon("alert", 16) + "<p>" + esc(tr(s, "Search is unavailable: ", "ค้นหาไม่ได้: ") + d.error) + "</p></div>";
+  if (d.error) return '<div class="pal-empty" role="alert">' + icon("alert", 16) + "<p>" + esc(tr(s, "Search is unavailable: ", "ค้นหาไม่ได้: ") + backendText(d.error)) + "</p></div>";
   let html = "";
   if (!q && d.scope !== "commands" && recent.length) {
     html += '<div class="pal-group" role="presentation"><h3>' + esc(tr(s, "Recent searches", "ค้นหาล่าสุด")) + '</h3><button type="button" class="pal-clear" data-act="palette-clear-recent">' + esc(tr(s, "Clear", "ล้าง")) + "</button></div>" +

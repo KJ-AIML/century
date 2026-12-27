@@ -1,4 +1,5 @@
 import { avatar, esc, icon } from "./visuals.js";
+import { personName } from "./chat-th.js";
 import { readingSize, readingSizeOptions } from "./reader.js";
 import { notificationsPanel } from "./notify-prefs.js";
 import { libraryPanel } from "./agent-library.js";
@@ -145,16 +146,16 @@ function userInitials(name = "") {
 export function renderRailProfile(state) {
   const cfg = state?.settings || readSettings();
   const isCurrent = state?.view === "settings";
-  const modeText = themeLabel(cfg.themeMode);
-  const initials = userInitials(cfg.userName);
+  const modeText = cfg.language === "th" && cfg.themeMode === "system" ? "ตามระบบ" : themeLabel(cfg.themeMode);
+  const initials = userInitials(personName(cfg.userName));
 
-  return `<button type="button" class="rail-profile-btn ${isCurrent ? "current" : ""}" data-act="nav" data-view="settings" ${isCurrent ? 'aria-current="page"' : ""} title="Settings &amp; Appearance (${esc(cfg.userName)})">
+  return `<button type="button" class="rail-profile-btn ${isCurrent ? "current" : ""}" data-act="nav" data-view="settings" ${isCurrent ? 'aria-current="page"' : ""} title="${cfg.language === "th" ? "การตั้งค่าและหน้าตา" : "Settings &amp; Appearance"} (${esc(personName(cfg.userName))})">
     <span class="rail-profile-avatar" aria-hidden="true">
       <b>${esc(initials)}</b>
       <i class="rail-profile-dot"></i>
     </span>
     <span class="rail-profile-copy">
-      <strong>${esc(cfg.userName)}</strong>
+      <strong>${esc(personName(cfg.userName))}</strong>
       <small>${esc(modeText)}</small>
     </span>
     <span class="rail-profile-gear" aria-hidden="true">${icon("settings", 16)}</span>
@@ -167,7 +168,7 @@ export const SETTINGS_PAGES = [
   { id: "general", name: "General", th: "ทั่วไป", glyph: "settings" },
   { id: "appearance", name: "Appearance", th: "รูปลักษณ์", glyph: "moon" },
   { id: "notifications", name: "Notifications", th: "การแจ้งเตือน", glyph: "bell" },
-  { id: "agents", name: "Agents and quotas", th: "เอเจนต์และโควต้า", glyph: "people" },
+  { id: "agents", name: "Agents and quotas", th: "เอเจนต์และโควตา", glyph: "people" },
   { id: "library", name: "Agent library", th: "คลังเอเจนต์", glyph: "user" },
   { id: "relay", name: "Relays", th: "รีเลย์", glyph: "link" },
   { id: "keyboard", name: "Keyboard", th: "แป้นพิมพ์", glyph: "prompt" },
@@ -203,7 +204,7 @@ export function settingsPage(state) {
     lead = t("How Century names you and which language it speaks.", "ชื่อที่ Century ใช้เรียกคุณ และภาษาที่ใช้แสดงผล");
     const presets = ["You", "Operator", "Lead", "Dev"].map((preset) => {
       const on = cfg.userName.toLowerCase() === preset.toLowerCase();
-      return `<button type="button" class="${on ? "is-on" : ""}" data-act="set-user-name-preset" data-id="${esc(preset)}" aria-pressed="${on}">${esc(preset)}</button>`;
+      return `<button type="button" class="${on ? "is-on" : ""}" data-act="set-user-name-preset" data-id="${esc(preset)}" aria-pressed="${on}">${esc(personName(preset))}</button>`;
     }).join("");
     body = group(t("Profile", "โปรไฟล์"),
       row(t("Display name", "ชื่อที่แสดง"), t("Shown on your posts in every place", "แสดงบนข้อความของคุณในทุกที่"),
@@ -214,7 +215,7 @@ export function settingsPage(state) {
         sw(cfg.thaiWrap, t("Keep Thai loanwords whole", "ไม่ตัดคำทับศัพท์กลางคำ"), "set-thai-wrap", cfg.thaiWrap ? "false" : "true"))) +
       // Hovering English or ไทย lights up its preview card (settings.css, :has); a click applies at once.
       `<h3 class="set-group-title">${t("Preview", "ตัวอย่าง")}</h3><div class="set-lang-preview">` +
-      [["en", "English", "Needs you · 3", "Codex asks to run cargo test in the project terminal."], ["th", "ไทย", "รอคุณ · 3", "Codex ขอรัน cargo test ในเทอร์มินัลของโปรเจกต์"]].map(([id, name, head, line]) =>
+      [["en", "English", "Needs you · 3", "Codex asks to run cargo test in the project terminal."], ["th", "ไทย", "รอคุณอยู่ · 3", "Codex ขอรัน cargo test ในเทอร์มินัลของโปรเจกต์"]].map(([id, name, head, line]) =>
         `<div class="set-lang-card${cfg.language === id ? " is-on" : ""}" data-lang="${id}" lang="${id}"><small>${name}</small><b>${head}</b><p>${line}</p></div>`).join("") + "</div>";
   } else if (page === "appearance") {
     lead = t("Black is the default. Graphite is a softer dark; Light keeps warm paper.", "Black เป็นค่าเริ่มต้น Graphite เป็นธีมมืดที่นุ่มกว่า ส่วน Light ใช้โทนกระดาษอุ่น");
@@ -250,21 +251,21 @@ export function settingsPage(state) {
   } else if (page === "notifications") {
     ({ lead, body } = notificationsPanel(state, { row, group, sw, t }));
   } else if (page === "agents") {
-    lead = t("Defaults for new sessions and when to warn about limits.", "ค่าเริ่มต้นของ session ใหม่ และเวลาที่จะเตือนเรื่องโควต้า");
+    lead = t("Defaults for new sessions and when to warn about limits.", "ค่าเริ่มต้นของเซสชันใหม่ และเวลาที่จะเตือนเรื่องโควตา");
     const providers = PROVIDERS.map((prov) => {
       const on = cfg.defaultProvider === prov;
       return `<button type="button" class="${on ? "is-on" : ""}" data-act="set-default-provider" data-id="${esc(prov)}" aria-pressed="${on}">${avatar(prov, "tiny")}<span>${esc(prov)}</span></button>`;
     }).join("");
     const dirs = credentialDirs();
     body = group("",
-      row(t("Default tool", "เครื่องมือเริ่มต้น"), t("Preselected in New session", "เลือกไว้ล่วงหน้าตอนสร้าง Session ใหม่"), `<span class="ap-seg set-providers" role="group" aria-label="${t("Default tool", "เครื่องมือเริ่มต้น")}">${providers}</span>`, "set-row-wrap") +
+      row(t("Default tool", "เครื่องมือเริ่มต้น"), t("Preselected in New session", "เลือกไว้ล่วงหน้าตอนสร้างเซสชันใหม่"), `<span class="ap-seg set-providers" role="group" aria-label="${t("Default tool", "เครื่องมือเริ่มต้น")}">${providers}</span>`, "set-row-wrap") +
       row(t("Install the century-board skill automatically", "ติดตั้ง century-board skill อัตโนมัติ"), t("Writes .agents/skills and .claude/skills when you open a folder", "เขียน .agents/skills และ .claude/skills เมื่อเปิดโฟลเดอร์"),
         sw(cfg.autoInstallSkill, t("Install the century-board skill automatically", "ติดตั้ง century-board skill อัตโนมัติ"), "set-auto-skill", cfg.autoInstallSkill ? "false" : "true")) +
-      row(t("Low-quota warning", "เตือนเมื่อโควต้าใกล้หมด"), t("Warn when any window has this much left or less", "เตือนเมื่อหน้าต่างใดเหลือเท่านี้หรือน้อยกว่า"),
-        seg("set-quota-threshold", cfg.quotaAlertThreshold, [10, 15, 20, 25, 30].map((n) => [n, n + "%"]), t("Low-quota warning", "เตือนเมื่อโควต้าใกล้หมด"))) +
-      row(t("Credential folders", "โฟลเดอร์ credential"), dirs.length
-        ? `${t("Extra OAuth folders read for live quotas", "โฟลเดอร์ OAuth เพิ่มเติมที่ใช้อ่านโควต้า")}<span class="set-dirs">${dirs.map((d) => `<code>${esc(d)}</code>`).join("")}</span>`
-        : t("Extra OAuth folders read for live quotas", "โฟลเดอร์ OAuth เพิ่มเติมที่ใช้อ่านโควต้า"),
+      row(t("Low-quota warning", "เตือนเมื่อโควตาใกล้หมด"), t("Warn when any window has this much left or less", "เตือนเมื่อหน้าต่างใดเหลือเท่านี้หรือน้อยกว่า"),
+        seg("set-quota-threshold", cfg.quotaAlertThreshold, [10, 15, 20, 25, 30].map((n) => [n, n + "%"]), t("Low-quota warning", "เตือนเมื่อโควตาใกล้หมด"))) +
+      row(t("Credential folders", "โฟลเดอร์ล็อกอินของ CLI"), dirs.length
+        ? `${t("Extra OAuth folders read for live quotas", "โฟลเดอร์ OAuth เพิ่มเติมที่ใช้อ่านโควตา")}<span class="set-dirs">${dirs.map((d) => `<code>${esc(d)}</code>`).join("")}</span>`
+        : t("Extra OAuth folders read for live quotas", "โฟลเดอร์ OAuth เพิ่มเติมที่ใช้อ่านโควตา"),
         `<button type="button" class="set-btn" data-act="insight-pick-cred-dir">${t("Add folder…", "เพิ่มโฟลเดอร์…")}</button>`));
   } else if (page === "library") {
     ({ lead, body } = libraryPanel(state));
@@ -277,7 +278,7 @@ export function settingsPage(state) {
     const keys = (...k) => `<span class="set-keys">${k.map((x) => `<kbd>${esc(x)}</kbd>`).join("")}</span>`;
     const list = [
       [t("Search and commands", "ค้นหาและคำสั่ง"), keys(mod, "K")],
-      [t("New session", "Session ใหม่"), keys(mod, "N")],
+      [t("New session", "เซสชันใหม่"), keys(mod, "N")],
       [t("New task or card (on the board)", "งานหรือการ์ดใหม่ (บนบอร์ด)"), keys(mod, shift, "N")],
       [t("Settings", "การตั้งค่า"), keys(mod, ",")],
       [t("Post a message", "ส่งข้อความ"), keys(mod, "↵")],
@@ -287,14 +288,14 @@ export function settingsPage(state) {
     ];
     body = group("", list.map(([label, k]) => row(label, "", k, "set-key-row")).join(""));
   } else if (page === "advanced") {
-    lead = t("Reset parts of Century on this device. Your git checkouts are never touched.", "รีเซ็ตบางส่วนของ Century บนเครื่องนี้ โดยไม่แตะ git checkout ของคุณ");
+    lead = t("Reset parts of Century on this device. Your git checkouts are never touched.", "รีเซ็ตบางส่วนของ Century บนเครื่องนี้ โดยไม่แตะโค้ดใน git ของคุณ");
     body = group("", row(t("Restore default settings", "คืนค่าเริ่มต้น"), t("Theme, accent, contrast, density, text size and agent defaults", "ธีม สีเน้น ความคมชัด ความหนาแน่น ขนาดตัวอักษร และค่าเริ่มต้นของเอเจนต์"),
       `<button type="button" class="set-btn" data-act="reset-all-settings">${t("Reset defaults", "คืนค่าเริ่มต้น")}</button>`));
   } else {
     const version = state.data?.appVersion || "";
     body = `<div class="ap-card set-about">
       <span class="set-about-mark" aria-hidden="true"><svg width="32" height="18" viewBox="0 0 16 9" shape-rendering="crispEdges"><path class="mk-coral" d="M1 2h4v4h-4z"/><path class="mk-saffron" d="M6 1h4v5h-4z"/><path class="mk-jade" d="M11 2h4v4h-4z"/><path class="mk-table" d="M0 6h16v2h-16z"/></svg></span>
-      <span class="set-about-text"><b>Century</b><code>${esc(version ? "Version " + version : t("Version unavailable", "ไม่ทราบเวอร์ชัน"))}</code></span>
+      <span class="set-about-text"><b>Century</b><code>${esc(version ? t("Version ", "เวอร์ชัน ") + version : t("Version unavailable", "ไม่ทราบเวอร์ชัน"))}</code></span>
     </div>` + updatesGroup(state, t, group, row);
   }
 
