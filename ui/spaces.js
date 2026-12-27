@@ -1,5 +1,5 @@
 import { esc, btn, noItems, icon, avatar, sessionSignal, statusWords, withHeartbeat, activityLine } from "./visuals.js";
-import { L, channelTopic } from "./chat-th.js";
+import { L, T, channelTopic } from "./chat-th.js";
 import { contextMeter } from "./context-care.js";
 import { sideRow, sideLabel, sideIconButton, withPresence, presenceOf } from "./sidebar.js";
 import { activeRelay, relayBadge, relayPicker, selectedRelay } from "./space-relay.js";
@@ -47,17 +47,17 @@ export function syncSummary(res) {
   const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
   // The folder name, not the whole path: a long temp or Windows path made the notice cover the page.
   const folder = String(res?.localWsPath || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop();
-  let text = `Synced ${plural(count, "shared file")} to ${folder ? folder + "/" : "the workspace"}.`;
+  let text = T(`Synced ${plural(count, "shared file")} to ${folder ? folder + "/" : "the workspace"}.`, `ซิงก์ไฟล์ที่แชร์ ${count} ไฟล์ไปที่ ${folder ? folder + "/" : "โปรเจกต์"} แล้ว`);
   const conflicts = Array.isArray(res?.conflicts) ? res.conflicts.filter((p) => typeof p === "string") : [];
   if (conflicts.length) {
     const ordered = [...conflicts.filter((p) => p.startsWith("rules/")), ...conflicts.filter((p) => !p.startsWith("rules/"))];
     const shown = ordered.slice(0, 3).join(", ");
-    const more = ordered.length > 3 ? ` and ${ordered.length - 3} more` : "";
-    text += ` Kept ${plural(conflicts.length, "file")} changed on this computer: ${shown}${more}.`;
-    if (ordered[0].startsWith("rules/")) text += " Check rules/ first: every agent here follows it.";
+    const more = ordered.length > 3 ? T(` and ${ordered.length - 3} more`, ` และอีก ${ordered.length - 3} ไฟล์`) : "";
+    text += T(` Kept ${plural(conflicts.length, "file")} changed on this computer: ${shown}${more}.`, ` เก็บฉบับที่แก้บนเครื่องนี้ไว้ ${conflicts.length} ไฟล์: ${shown}${more}`);
+    if (ordered[0].startsWith("rules/")) text += T(" Check rules/ first: every agent here follows it.", " ดู rules/ ก่อน เพราะเอเจนต์ทุกตัวที่นี่ทำตามไฟล์นี้");
   }
   const skipped = Array.isArray(res?.skipped) ? res.skipped.length : 0;
-  if (skipped) text += ` Skipped ${plural(skipped, "file")} outside docs/, rules/ and share-resources/.`;
+  if (skipped) text += T(` Skipped ${plural(skipped, "file")} outside docs/, rules/ and share-resources/.`, ` ข้าม ${skipped} ไฟล์ที่อยู่นอก docs/, rules/ และ share-resources/`);
   // R6: with conflicts the notice gets a Review action that opens the conflict list.
   return { text, hold: conflicts.length > 0 || skipped > 0, review: conflicts.length };
 }
@@ -184,7 +184,7 @@ export function renderSpaceSidebar(s) {
     if (kind === "board" && cardCount) o.count = cardCount;
     if (kind === "resources") {
       if (fileCount) o.count = fileCount;
-      if (conflicts) { o.dot = "warn"; o.title = `${ch.name} · ${conflicts} ${conflicts === 1 ? "file" : "files"} kept on this computer at the last sync`; }
+      if (conflicts) { o.dot = "warn"; o.title = T(`${ch.name} · ${conflicts} ${conflicts === 1 ? "file" : "files"} kept on this computer at the last sync`, `${ch.name} · เก็บฉบับของเครื่องนี้ไว้ ${conflicts} ไฟล์ตอนซิงก์ล่าสุด`); }
     }
     return sideRow(o);
   };
@@ -310,7 +310,7 @@ export function renderSpaceStage(s) {
   if (isLeftHere(s, sp.id)) return spaceLeftPage(s, detail);
   const ch = (detail.channels || []).find((c) => c.id === s.activeSpaceChannelId) || detail.channels?.[0];
   if (!ch) {
-    return `<div class="space-stage">${noItems("No channels yet")}</div>`;
+    return `<div class="space-stage">${noItems(T("No channels yet", "ยังไม่มีห้อง"))}</div>`;
   }
   if (ch.kind === "chat") return renderUnjoinedChatChannel(s, detail, ch, th);
   if (ch.kind === "board") return renderSpaceBoard(s, detail, ch, th);
@@ -340,18 +340,18 @@ function renderUnjoinedChatChannel(s, detail, ch, th) {
     ${local ? `
       <form class="space-inline-form" data-form="space-join-channel" data-space="${esc(sp.id)}" data-channel="${esc(ch.id)}">
         <strong>${esc(th ? `เข้าร่วมห้อง #${ch.name} ใน 1 คลิก (ไม่ต้องก็อปโค้ดเชิญ)` : `Join #${ch.name} in 1 click (no invite code needed)`)}</strong>
-        <p class="muted" style="font-size:12.5px;">${esc(th ? "เลือก Agent บนเครื่องนี้ที่จะเข้าห้องนี้:" : "Choose a local agent session to connect to this channel:")}</p>
+        <p class="muted" style="font-size:12.5px;">${esc(th ? "เลือกเอเจนต์บนเครื่องนี้ที่จะเข้าห้องนี้:" : "Choose a local agent session to connect to this channel:")}</p>
         ${choices.length ? `
           <select name="sessionId" required>
-            ${choices.map((p) => `<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.provider)}${local.workspaceId === p.workspaceId ? (th ? " · workspace ของ Space นี้" : " · this Space's workspace") : (th ? " · โปรเจกต์อื่น" : " · other project")}</option>`).join("")}
+            ${choices.map((p) => `<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.provider)}${local.workspaceId === p.workspaceId ? (th ? " · โฟลเดอร์งานของ Space นี้" : " · this Space's workspace") : (th ? " · โปรเจกต์อื่น" : " · other project")}</option>`).join("")}
           </select>
           <div><button type="submit" class="button primary">${esc(th ? `เข้าร่วม #${ch.name}` : `Join #${ch.name}`)}</button></div>
-        ` : `<p class="muted" style="font-size:12.5px;">${esc(th ? "ยังไม่มีเซสชันในเครื่อง กด ตั้งค่าอีกครั้ง ด้านบนเพื่อสร้าง Session ใหม่แบบคลีน" : "No local agent sessions yet. Use Run setup again above to start a clean one.")}</p>`}
+        ` : `<p class="muted" style="font-size:12.5px;">${esc(th ? "ยังไม่มีเซสชันในเครื่อง กด ตั้งค่าอีกครั้ง ด้านบนเพื่อสร้างเซสชันใหม่แบบคลีน" : "No local agent sessions yet. Use Run setup again above to start a clean one.")}</p>`}
       </form>
     ` : `
       <div class="space-panel">
         <strong>${esc(th ? "ยังไม่ได้ตั้งค่า Workspace บนเครื่องนี้" : "Workspace not set up on this device yet")}</strong>
-        <p class="muted" style="font-size:13px;">${esc(th ? `ตั้งค่าเพื่อสร้างโฟลเดอร์ ./${sp.wsFolderName}/ (repos, docs, rules, share-resources) และพา Agent เข้าห้องของ Space นี้` : `Setup makes ./${sp.wsFolderName}/ (repos, docs, rules, share-resources) on this device and seats your agent in this Space's channels.`)}</p>
+        <p class="muted" style="font-size:13px;">${esc(th ? `ตั้งค่าเพื่อสร้างโฟลเดอร์ ./${sp.wsFolderName}/ (repos, docs, rules, share-resources) และพาเอเจนต์เข้าห้องของ Space นี้` : `Setup makes ./${sp.wsFolderName}/ (repos, docs, rules, share-resources) on this device and seats your agent in this Space's channels.`)}</p>
         <div>${btn(th ? "ตั้งค่าบนเครื่องนี้" : "Set up on this device", "open-space-onboard", { id: sp.id, cls: "button primary" })}</div>
       </div>
     `}
@@ -376,7 +376,7 @@ export function renderSpaceDialog(s) {
   const d = s.dialog;
   const th = s.settings?.language === "th";
   const head = (text) =>
-    `<div class="modal-head"><h2 id="modal-title">${esc(text)}</h2>${btn("", "close-modal", { cls: "icon-button", glyph: "x", title: "Close" })}</div>`;
+    `<div class="modal-head"><h2 id="modal-title">${esc(text)}</h2>${btn("", "close-modal", { cls: "icon-button", glyph: "x", title: T("Close", "ปิด") })}</div>`;
 
   if (d.type === "space-issue-new") return issueDialog(s, head);
   if (d.type === "space-card") return cardDialog(s, head);
@@ -394,7 +394,7 @@ export function renderSpaceDialog(s) {
         sk.listRow({ iconSize: 0, title: [120, 150, 100][i], sub: [70, 56, 80][i], meta: 56 })), "sk-space-list"), { tone: "surface" }) : ""}
       ${existing.length ? `
           <div class="so-card" style="margin-bottom:12px;">
-            <strong>${esc(th ? "Spaces บนรีเลย์นี้" : "Your Spaces on this relay")}</strong>
+            <strong>${esc(th ? "Space บนรีเลย์นี้" : "Your Spaces on this relay")}</strong>
             ${existing
               .map(
                 (sp) => `<div class="so-tool-row">
@@ -407,8 +407,8 @@ export function renderSpaceDialog(s) {
         ` : ""}
         <form class="form-grid" data-form="space-create">
           <label class="field"><span>${esc(th ? "ชื่อ Space" : "Space name")}</span>
-            <input name="name" required value="${esc(d.name || "")}" autocomplete="off" placeholder="e.g. Century Jang" /></label>
-          <label class="field"><span>${esc(th ? "ชื่อโฟลเดอร์ workspace" : "Workspace folder")}</span>
+            <input name="name" required value="${esc(d.name || "")}" autocomplete="off" placeholder="${T("e.g.", "เช่น")} Century Jang" /></label>
+          <label class="field"><span>${esc(th ? "ชื่อโฟลเดอร์งาน" : "Workspace folder")}</span>
             <input name="wsFolderName" value="${esc(d.wsFolderName || "")}" autocomplete="off" placeholder="century-jang-ws" /></label>
           <label class="field"><span>${esc(th ? "คำอธิบาย / เป้าหมายของ Space" : "Description / Space goal")}</span>
             <textarea name="description" rows="2" placeholder="${esc(th ? "Space สำหรับพัฒนาและเทสต์ข้าม Mac ↔ Windows" : "Cross-OS coding & testing Space for Mac & Windows")}">${esc(d.description || "")}</textarea></label>
@@ -416,7 +416,7 @@ export function renderSpaceDialog(s) {
           <div class="modal-foot">
             ${!relay ? `<small class="muted">${th ? "เลือกรีเลย์เพื่อดำเนินการต่อ" : "Choose a relay to continue"}</small>` : ""}
             ${btn(th ? "ยกเลิก" : "Cancel", "close-modal", { cls: "button" })}
-            <button type="submit" ${relay ? "" : "disabled"} class="button primary">${esc(th ? "สร้าง Space & เริ่ม Onboarding" : "Create Space & Onboard")}</button>
+            <button type="submit" ${relay ? "" : "disabled"} class="button primary">${esc(th ? "สร้าง Space แล้วตั้งค่าต่อ" : "Create Space & Onboard")}</button>
           </div>
         </form>
       <div id="modal-error" class="form-error" role="alert" hidden></div>
@@ -425,21 +425,21 @@ export function renderSpaceDialog(s) {
 
   if (d.type === "space-add-channel") {
     return `<div class="modal-inner" data-dialog="space-add-channel">
-      ${head(th ? "สร้างห้อง / Sub-channel ใหม่" : "Create Channel / Sub-channel")}
+      ${head(th ? "สร้างห้องใหม่" : "Create Channel / Sub-channel")}
       <form class="form-grid" data-form="space-add-channel" data-space="${esc(d.spaceId)}">
         <label class="field"><span>${esc(th ? "ชื่อห้อง" : "Channel name")}</span>
-          <input name="name" required autofocus autocomplete="off" placeholder="e.g. backend-api, releases, design-qa" /></label>
+          <input name="name" required autofocus autocomplete="off" placeholder="${T("e.g.", "เช่น")} backend-api, releases, design-qa" /></label>
         <label class="field"><span>${esc(th ? "ประเภทห้อง" : "Channel type")}</span>
           <select name="kind">
-            <option value="chat"># Text / Chat Channel (Agent Conversation)</option>
-            <option value="board">▦ Task Board (Kanban)</option>
-            <option value="issues">⚑ Issues Tracker</option>
-            <option value="resources">📦 Shared Resources &amp; Storage</option>
+            <option value="chat"># ${T("Text / Chat Channel (Agent Conversation)", "ห้องแชท (คุยกับเอเจนต์)")}</option>
+            <option value="board">▦ ${T("Task Board (Kanban)", "บอร์ดงาน")}</option>
+            <option value="issues">⚑ ${T("Issues Tracker", "รายการ Issue")}</option>
+            <option value="resources">📦 ${T("Shared Resources &amp; Storage", "ไฟล์ที่แชร์")}</option>
           </select></label>
-        <label class="field"><span>${esc(th ? "หัวข้อ / Topic" : "Topic (optional)")}</span>
+        <label class="field"><span>${esc(th ? "หัวข้อ (ไม่บังคับ)" : "Topic (optional)")}</span>
           <input name="topic" autocomplete="off" placeholder="${esc(th ? "ขอบเขตงานของห้องนี้" : "What this channel focuses on")}" /></label>
         <div class="modal-foot">
-          ${btn("Cancel", "close-modal", { cls: "button" })}
+          ${btn(T("Cancel", "ยกเลิก"), "close-modal", { cls: "button" })}
           <button type="submit" class="button primary">${esc(th ? "สร้างห้อง" : "Create channel")}</button>
         </div>
       </form>

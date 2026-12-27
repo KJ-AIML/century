@@ -7,6 +7,7 @@
 //
 // Every relay or user value goes through esc(). Thai strings via T(en, th).
 import { esc, icon } from "./visuals.js";
+import { personName } from "./chat-th.js";
 import { cardIssue, assigneeSelect, cardProgress, cardNotes, cardResult, resultHtml } from "./agent-work.js";
 
 export const cardEditable = (detail) => Number(detail?.boardEdit) >= 1;
@@ -38,14 +39,14 @@ export function cardDialog(s, head) {
       <div id="modal-error" class="form-error" role="alert" hidden></div></div>`;
   }
   return `<div class="modal-inner sx-dialog" data-dialog="space-card">${head(T("Card", "การ์ด"))}
-    <p class="form-hint sx-card-meta">${esc(stage)}${card.author ? ` · ${T("added by", "เพิ่มโดย")} ${esc(card.author)}` : ""}</p>
+    <p class="form-hint sx-card-meta">${esc(stage)}${card.author ? ` · ${T("added by", "เพิ่มโดย")} ${esc(personName(card.author))}` : ""}</p>
     ${cardProgress(card, th) ? `<p class="aw-progress" data-stage="${esc(card.stage)}" role="status">${esc(cardProgress(card, th))}</p>` : ""}
     ${cardResult(card) ? `<section class="sx-card-result" aria-label="${T("Result", "ผลลัพธ์")}"><h3>${T("Result", "ผลลัพธ์")}${card.assignee ? ` <small>${T(`from ${esc(card.assignee)}`, `จาก ${esc(card.assignee)}`)}</small>` : ""}</h3><p>${resultHtml(cardResult(card))}</p></section>` : ""}
     <form class="form-grid space-inline-form sx-form" data-form="space-card-edit" data-space="${esc(detail.space?.id || d.spaceId || "")}" data-id="${esc(card.id)}">
       <label class="field"><span>${T("Title", "หัวข้อ")}</span><input name="title" required maxlength="200" autocomplete="off" value="${esc(card.title)}"${ro} autofocus /></label>
       <label class="field"><span>${T("Notes", "รายละเอียด")}</span><textarea name="body" rows="5"${ro}>${esc(card.body || "")}</textarea></label>
       <label class="field"><span>${T("Assignee", "ผู้รับผิดชอบ")}</span>${assigneeSelect(s, detail, card, editable ? "" : " disabled")}</label>
-      <p class="field-note sx-card-agent-note">${T("An agent you pick gets the card in its inbox and can take and finish it.", "agent ที่เลือกจะได้รับการ์ดใน inbox และรับงานจนเสร็จได้เอง")}</p>
+      <p class="field-note sx-card-agent-note">${T("An agent you pick gets the card in its inbox and can take and finish it.", "เอเจนต์ที่เลือกจะได้รับการ์ดใน inbox และรับงานจนเสร็จได้เอง")}</p>
       ${editable ? "" : `<p class="form-hint">${T("This relay cannot edit cards yet. Deploy the latest relay to edit or delete cards.", "Relay นี้ยังแก้ไขการ์ดไม่ได้ อัปเดต Relay เป็นเวอร์ชันล่าสุดเพื่อแก้ไขหรือลบการ์ด")}</p>`}
       <div class="modal-foot">
         ${editable ? `<button type="button" class="button danger sx-card-delete" data-act="space-card-delete" data-id="${esc(card.id)}">${icon("trash", 14)}${T("Delete", "ลบ")}</button>` : ""}

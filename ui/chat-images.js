@@ -14,7 +14,7 @@
 import { mediaKind } from "./file-media.js";
 import { esc, icon } from "./visuals.js";
 import * as sk from "./skeleton.js";
-import { chatTh } from "./chat-th.js";
+import { chatTh, personName } from "./chat-th.js";
 import { safeMarkdown } from "./file-preview.js";
 
 export const MAX_FILES = 8;
@@ -278,7 +278,7 @@ export function attachmentRowsHtml(items, taskId, panel = false) {
   return items.map(({ att, message }) => {
     const image = isImage(att), kind = image ? { type: "image", badge: (extOf(att.name) || "img").slice(0, 4).toUpperCase(), label: T("Image", "รูปภาพ") } : fileType(att.name, att.mime);
     const name = String(att.name || kind.label);
-    const meta = [formatSize(att.size), message.author, shortTime(message.createdAt)].filter(Boolean).join(" · ");
+    const meta = [formatSize(att.size), personName(message.author), shortTime(message.createdAt)].filter(Boolean).join(" · ");
     return `<div class="ci-side-row" data-ci-side="${esc(att.id)}">
       <button type="button" class="ci-side-main" data-act="${panel && (image || panelFile(name) || previewable(att)) ? "panel-attachment" : "jump-question"}" data-id="${esc(message.id)}" data-file="${esc(att.id)}" title="${esc(panel && (image || panelFile(name) || previewable(att)) ? name : T(`Go to the message with ${name}`, `ไปที่ข้อความที่มี ${name}`))}">
         <span class="ci-badge" data-type="${kind.type}" aria-hidden="true">${icon(image ? "image" : "file", 15)}<b>${esc(kind.badge)}</b></span>

@@ -18,7 +18,7 @@ export function autostartNotice(report, th = false, shown = "") {
   if (restarted.length) parts.push(th ? `เริ่ม ${names(restarted)} ใหม่แล้ว` : `Restarted ${names(restarted)}`);
   if (failed.length) {
     parts.push(th
-      ? `เริ่ม ${names(failed)} ใหม่ไม่ได้ ดูเหตุผลที่หน้า session`
+      ? `เริ่ม ${names(failed)} ใหม่ไม่ได้ ดูเหตุผลที่หน้าเซสชัน`
       : `Could not restart ${names(failed)}: see why on its session`);
   }
   return { key: report.id, text: parts.join(" · ") + (th ? "" : "."), error: failed.length > 0 };

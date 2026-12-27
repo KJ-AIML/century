@@ -214,7 +214,7 @@ export function pinnedLine(s, m) {
 }
 export function editedMark(s, m) {
   if (!m?.edited) return "";
-  const at = m.editedAt ? new Date(Number(m.editedAt)).toLocaleString() : "";
+  const at = m.editedAt ? new Date(Number(m.editedAt)).toLocaleString(T(s, undefined, "th-TH")) : "";
   return `<small class="chan-edited" title="${esc(at)}">${esc(T(s, "edited", "แก้ไขแล้ว"))}</small>`;
 }
 export function tombstone(s) {
@@ -262,7 +262,7 @@ export function muteMark(s, spaceId, channelId, map) {
 // ---------- dialogs ----------
 
 const kindLabel = (s, kind) => ({
-  chat: T(s, "Chat", "แชท"), board: T(s, "Task board", "บอร์ดงาน"), issues: T(s, "Issues", "ปัญหา"), resources: T(s, "Resources", "ทรัพยากร"),
+  chat: T(s, "Chat", "แชท"), board: T(s, "Task board", "บอร์ดงาน"), issues: T(s, "Issues", "Issue"), resources: T(s, "Resources", "ทรัพยากร"),
 }[kind] || T(s, "Chat", "แชท"));
 const glyphOf = (kind) => ({ board: "board", issues: "flag", resources: "box" }[kind] || "hash");
 const errorBox = '<div id="modal-error" class="form-error" role="alert" hidden></div>';
