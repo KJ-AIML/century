@@ -175,7 +175,8 @@ fn back_with(cx: &Ctx, id: &str, anyway: bool, save: &dyn Fn(&str) -> Result<Val
         .collect();
     let had_space = swap["cards"].as_array().into_iter().flatten().any(|s| s["kind"] == "space");
     if had_space && unread && !anyway {
-        return Err("The Space board could not be read. Try again when the relay is connected.".into());
+        // Still open, so pressing again can give the rest back when the Space never comes back.
+        return Ok(json!({"id": id, "open": true, "returned": 0, "failed": ["The Space board could not be read."]}));
     }
     let (moved, failed) = assign(cx, &cards, &from, &note(format!("You have this back from {}.", name(&to)), &to));
     if !failed.is_empty() && !anyway {
@@ -362,6 +363,8 @@ mod tests {
         let cx = Ctx { store: &f.store, relay: &relay };
         let out = f.store.apply("swap.start", json!({"sessionId": molt, "toId": jackal, "spaceCards": [{"kind": "space", "spaceId": "s1", "id": "c1", "title": "Relay card"}]})).unwrap();
         let id = out["id"].as_str().unwrap();
+        let offline = back_with(&Ctx { store: &f.store, relay: &no_relay }, id, false, &|_| saved()).unwrap();
+        assert_eq!((offline["open"].as_bool(), offline["failed"].as_array().map(Vec::len)), (Some(true), Some(1)), "an unreachable Space can be left behind too");
         let back = back_with(&cx, id, false, &|_| saved()).unwrap();
         assert_eq!(back["open"], true);
         assert!(back["failed"][0].as_str().unwrap().starts_with("Relay card:"), "{back}");

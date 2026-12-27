@@ -7,6 +7,7 @@
 import { ago, btn, esc, icon, projectStages, roomDeviceLabel, sessionSignal, workOf } from "./visuals.js";
 import { agentFace } from "./faces.js";
 import { T, chatTh } from "./chat-th.js";
+import { backendText } from "./backend-th.js";
 
 /** From here on an agent with open cards is "stopping soon". */
 export const NEARLY_OUT = 10;
@@ -293,7 +294,7 @@ export function installSwap(app) {
         // Pressed again, it goes back without the cards that can't move.
         stuck.add(id);
         await refresh();
-        announce(T("Not given back yet. ", "ยังคืนงานไม่ได้ ") + out.failed.join("; ") + T(" Try again, or press the button again to leave those cards where they are.", " ลองอีกครั้ง ถ้ายังไม่ได้ กดซ้ำเพื่อคืนงานโดยปล่อยการ์ดเหล่านั้นไว้ที่เดิม"), true);
+        announce(T("Not given back yet. ", "ยังคืนงานไม่ได้ ") + out.failed.map((x) => backendText(x) || x).join("; ") + T(" Try again, or press the button again to leave those cards where they are.", " ลองอีกครั้ง ถ้ายังไม่ได้ กดซ้ำเพื่อคืนงานโดยปล่อยการ์ดเหล่านั้นไว้ที่เดิม"), true);
         return;
       }
       stuck.delete(id);

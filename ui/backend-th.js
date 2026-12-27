@@ -16,6 +16,7 @@ const TEXT = {
   "The file is empty.": "ไฟล์นี้ว่างเปล่า",
   "The file was not saved.": "บันทึกไฟล์ไม่สำเร็จ",
   "This file type is not supported.": "ไม่รองรับไฟล์ประเภทนี้",
+  "The Space board could not be read.": "อ่านบอร์ดของ Space ไม่ได้",
   "This image could not be read.": "อ่านรูปนี้ไม่ได้",
   "This file is no longer on this device.": "ไฟล์นี้ไม่อยู่ในเครื่องนี้แล้ว",
   "This file was deleted to free space.": "ไฟล์นี้ถูกลบเพื่อเพิ่มพื้นที่ว่าง",
