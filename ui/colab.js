@@ -67,7 +67,7 @@ export function colabDialog(s, keys = []) {
     `<div class="cb-pair">${field(T("Machine", "เครื่อง"), `<select name="machine">${machines}</select>`)}${field(T("Stop when idle", "ปิดเมื่อไม่มีงาน"), `<select name="idleMinutes">${idles}</select>`)}</div>` +
     (model ? field(T("Model, as Ollama lists it", "โมเดล ตามชื่อใน Ollama"), `<input name="model" class="mono" required maxlength="200" autocomplete="off" spellcheck="false" placeholder="qwen3:8b" value="${esc(d.model || "")}">`)
       : field(T("API key for its agents", "API key ของเอเจนต์บนเครื่องนี้"), `<select name="keyName" class="mono" required><option value="">${esc(T("Choose a key…", "เลือกคีย์…"))}</option>${keys.map((k) => `<option value="${esc(k)}"${k === d.keyName ? " selected" : ""}>${esc(k)}</option>`).join("")}</select>`) +
-        `<p class="field-note">${esc(keys.length ? T("Only this key, or an agent's own key or Custom API, is sent to the computer. Your subscription logins stay on this device.", "ส่งไปเฉพาะคีย์นี้ หรือคีย์และ Custom API ของเอเจนต์เอง ล็อกอินแพ็กเกจของคุณอยู่ในเครื่องนี้เท่านั้น")
+        `<p class="field-note">${esc(keys.length ? T("Sent to the computer: this key, or an agent's own key or Custom API, and the secrets its tools use. Your subscription logins stay on this device.", "ที่ส่งไปเครื่องนั้นคือคีย์นี้ หรือคีย์และ Custom API ของเอเจนต์เอง กับความลับที่เครื่องมือของเอเจนต์ใช้ ล็อกอินแพ็กเกจของคุณอยู่ในเครื่องนี้เท่านั้น")
           : T("No keys on this device for this Space yet. Add one in Tools & secrets first.", "ยังไม่มีคีย์ของ Space นี้ในเครื่อง เพิ่มที่ เครื่องมือและความลับ ก่อน"))}</p>`) +
     `<p class="cb-warn">${esc(T("Files on it are deleted when it stops. Only work saved to git is kept.", "ไฟล์บนเครื่องจะหายเมื่อปิด เก็บไว้เฉพาะงานที่เซฟลง git"))}</p>` +
     `<div id="modal-error" class="form-error" role="alert" hidden></div><div class="modal-foot"><button type="button" class="button" data-act="close-modal">${esc(T("Cancel", "ยกเลิก"))}</button><button type="submit" class="button primary">${esc(T("Start computer", "เปิดเครื่อง"))}</button></div></form></div>`;
@@ -86,9 +86,9 @@ export function worksOnSection(s, session, chosen) {
 }
 
 /** Models that run on Colab now, as buttons that fill in the Custom API fields. */
-export function colabModels(s, session) {
+export function colabModels(s, session, chosen) {
   // One on Colab itself can't reach the address, and Agy speaks another format.
-  if (session?.provider === "Agy" || session?.computer) return "";
+  if (session?.provider === "Agy" || (chosen ?? session?.computer)) return "";
   const list = computers(s, "model").filter((c) => c.state === "online" && c.url);
   return list.length ? `<div class="cb-models">${list.map((c) => `<button type="button" class="button compact" data-act="ap-use-colab" data-id="${esc(c.name)}">${icon("cloud", 13)}${esc(T(`Use ${c.model} on ${c.name}`, `ใช้ ${c.model} บน ${c.name}`))}</button>`).join("")}</div>` : "";
 }
@@ -132,7 +132,7 @@ export function installColab(app) {
     e.preventDefault();
     e.stopPropagation();
     const name = b.dataset.id || "";
-    if (b.dataset.act === "cb-new") { app.openDialog({ type: "colab-start", use: "agents" }); return; }
+    if (b.dataset.act === "cb-new") { app.openDialog({ type: "colab-start", use: "agents", spaceId: state.activeSpaceId }); return; }
     b.disabled = true;
     const work = b.dataset.act === "cb-stop" ? stop(name, b) : app.invoke("colab.terminal", { name }).then((r) => app.openTerminal({ taskId: r.taskId, title: name }));
     work.catch((err) => app.announce(app.detailError(err), true)).finally(() => { if (b.isConnected) b.disabled = false; });
@@ -158,7 +158,7 @@ export function installColab(app) {
     const submit = form.querySelector("button[type=submit]"), f = Object.fromEntries(new FormData(form));
     if (submit.disabled) return;
     submit.disabled = true;
-    app.invoke("colab.start", { use: f.use, machine: f.machine, idleMinutes: Number(f.idleMinutes), keyName: f.keyName || "", model: (f.model || "").trim() })
+    app.invoke("colab.start", { use: f.use, machine: f.machine, idleMinutes: Number(f.idleMinutes), keyName: f.keyName || "", spaceId: state.dialog.spaceId || "", model: (f.model || "").trim() })
       .then(async () => { app.closeModal(); await load(); app.announce(T("Starting a Colab computer. It takes about a minute.", "กำลังเปิดเครื่อง Colab ใช้เวลาประมาณหนึ่งนาที")); })
       .catch((err) => { const slot = document.querySelector("#modal-error"); if (slot) { slot.textContent = app.detailError(err); slot.hidden = false; } })
       .finally(() => { if (submit.isConnected) submit.disabled = false; });

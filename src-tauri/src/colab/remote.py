@@ -14,7 +14,7 @@ def fail(text):
 
 
 def board(args):
-    sent, files, out, i = [], [], [], 0
+    sent, files, i = [], [], 0
     def upload(path):
         try:
             if os.path.getsize(path) > MAX_FILE:
@@ -24,11 +24,19 @@ def board(args):
         except OSError as e:
             fail(f"Could not read {path}: {e.strerror}")
         return f"@century-file:{len(files) - 1}"
+    share = args[:1] == ["share"]
     while i < len(args):
-        sent.append(args[i])
-        if args[i] in ("--file", "--image") and i + 1 < len(args) or (i == 0 and args[0] == "share" and len(args) > 1):
-            sent.append(upload(args[i + 1]))
-            i += 1
+        word, more = args[i], i + 1 < len(args)
+        if share and i and not word.startswith("--"):
+            sent.append(upload(word))
+        else:
+            sent.append(word)
+            if more and word in ("--file", "--image"):
+                sent.append(upload(args[i + 1]))
+                i += 1
+            elif more and word.startswith("--") and share:
+                sent.append(args[i + 1])  # --as NAME, --space ID
+                i += 1
         i += 1
     reads = "--stdin" in args or args[:1] in (["prompt-hook"], ["status-line"]) or ("--json" in args and "-" in args)
     data = sys.stdin.buffer.read(8 * 1024 * 1024) if reads else b""
@@ -103,12 +111,11 @@ def agent(session):
                     kept.append(key[-20:])
         merge_json("/root/.claude.json", ready)
     if spec["provider"] == "Codex":
-        private("/root/.codex/config.toml", "".join(f'[projects."{t}"]\ntrust_level = "trusted"\n' for t in sorted(trees() | {tree})))
+        # Its own Codex folder: a key it signs in with is not another agent's.
+        private(f"{HOME}/codex/{session}/config.toml", f'[projects."{tree}"]\ntrust_level = "trusted"\n')
+        if os.path.exists(f"{HOME}/codex/{session}/auth.json"):
+            os.remove(f"{HOME}/codex/{session}/auth.json")
     private(f"{folder}/run.json", json.dumps({k: spec[k] for k in ("args", "env", "tree", "provider")}))
-
-
-def trees():
-    return {f"/content/{d}" for d in os.listdir("/content") if os.path.isdir(f"/content/{d}/.git")}
 
 
 def run(session):
@@ -118,6 +125,8 @@ def run(session):
     os.remove(path)
     os.environ.update(spec["env"])
     os.environ["PATH"] = f"{HOME}/bin:" + os.environ["PATH"]
+    if spec["provider"] == "Codex":
+        os.environ["CODEX_HOME"] = f"{HOME}/codex/{session}"
     os.chdir(spec["tree"])
     key = spec["env"].get("OPENAI_API_KEY")
     if spec["provider"] == "Codex" and key:
@@ -140,6 +149,15 @@ def save(session, tree):
         head = git(tree, "commit-tree", now, "-p", head, "-m", "Century: work in progress on the Colab computer")
         print("unfinished")
     git(tree, "push", "-q", "-f", f"{HOME}/repos/{session}.git", f"{head}:refs/heads/saved")
+
+
+def leave(session, tree):
+    """The agent moved away: its keys and settings go, and its folder is set aside, so if it comes
+    back it starts from its branch and not from this old copy."""
+    for path in (f"{HOME}/agents/{session}", f"{HOME}/codex/{session}", f"{tree}.old"):
+        shutil.rmtree(path, ignore_errors=True)
+    if os.path.isdir(tree):
+        os.rename(tree, f"{tree}.old")
 
 
 def model(name):
@@ -178,4 +196,4 @@ def busy():
 if __name__ == "__main__":
     if os.path.basename(sys.argv[0]) == "century-board":
         board(sys.argv[1:])
-    {"agent": agent, "run": run, "save": save, "model": model, "busy": busy}[sys.argv[1]](*sys.argv[2:])
+    {"agent": agent, "run": run, "save": save, "leave": leave, "model": model, "busy": busy}[sys.argv[1]](*sys.argv[2:])

@@ -11,6 +11,17 @@ use std::time::Duration;
 /// `-c` overrides and the environment for a managed Codex run.
 pub(super) type CodexLaunch = (Vec<String>, Vec<(String, String)>);
 
+/// What the agent's log says about a key that did not check out. It starts anyway.
+pub(super) fn key_warning(status: &str) -> Option<&'static str> {
+    Some(match status {
+        "ok" => return None,
+        "refused" => "The provider refused the saved key. Starting the agent anyway.",
+        "offline" => "Could not reach the provider to check the key. Starting the agent anyway.",
+        "conflict" => "This key is also used for another provider. Give each its own key. Starting the agent anyway.",
+        _ => "Could not verify the saved key. Starting the agent anyway.",
+    })
+}
+
 impl Controller {
     /// `agent.profile.get/set` (with `autostart`), `agent.templates.list/save/delete/apply/keep`,
     /// `agent.mcp.check`.
@@ -137,14 +148,7 @@ impl Controller {
             &profile.api_key, raw["spaceId"].as_str(), raw["provider"].as_str(),
         ) {
             let status = self.store.check_saved_key(space, name, Some((provider, key)));
-            let warning = match status {
-                "ok" => return Ok(profile),
-                "refused" => "The provider refused the saved key. Starting the agent anyway.",
-                "offline" => "Could not reach the provider to check the key. Starting the agent anyway.",
-                "conflict" => "This key is also used for another provider. Give each its own key. Starting the agent anyway.",
-                _ => "Could not verify the saved key. Starting the agent anyway.",
-            };
-            profile.warnings.push(warning.to_owned());
+            profile.warnings.extend(key_warning(status).map(str::to_owned));
         }
         Ok(profile)
     }

@@ -5,16 +5,14 @@ fn words(s: &str) -> Vec<String> {
 }
 
 #[test]
-fn an_agent_on_colab_acts_only_as_itself_and_sends_only_its_own_files() {
-    for fine in ["", "inbox", "inbox --after 3", "inbox me --after 3", "wait --after 0 --timeout 590", "post T --body inbox", "post T --to other --body x",
-        "post T --file @century-file:0", "share @century-file:1 --as a.md", "joined --session me", "remember T fact --ref src/a.rs", "ask T --body --session"] {
-        assert_eq!(allowed(&words(fine), "me", 2), Ok(()), "{fine}");
+fn an_agent_on_colab_has_only_the_agents_commands() {
+    for fine in ["", "inbox --after 3", "post T --body x", "share a.md", "status-line"] {
+        assert_eq!(allowed(&words(fine), 8), Ok(()), "{fine}");
     }
-    for bad in ["workspaces", "sessions", "tasks", "team-import", "team-config", "task-delete T", "inbox other", "wait other --after 0", "profile other",
-        "steps T --session other", "steps T --session", "steps T --session=other", "post T --file /etc/passwd", "post T --image @century-file:2",
-        "post T --file=/etc/passwd", "share /etc/passwd", "share @century-file:9"] {
-        assert!(allowed(&words(bad), "me", 2).is_err(), "{bad}");
+    for bad in ["workspaces", "sessions", "tasks", "team-import", "team-config", "task-delete T"] {
+        assert!(allowed(&words(bad), 0).is_err(), "{bad}");
     }
+    assert!(allowed(&words("post T"), 9).is_err());
 }
 
 #[test]
@@ -32,7 +30,7 @@ fn board_commands_come_back_through_the_helper_with_the_agents_own_name() {
     let tmp = tempfile::tempdir().unwrap();
     // Stands in for century-board: says who asked and what the files hold.
     let board = tmp.path().join("century-board");
-    std::fs::write(&board, "#!/bin/sh\necho \"$CENTURY_SESSION_ID $CENTURY_RUN_ID $1 $2\"\n[ \"$3\" = --file ] && cat \"$4\"\n[ \"$1\" = ask ] && cat\n[ \"$1\" = read ] && { echo no >&2; exit 3; }\nexit 0\n").unwrap();
+    std::fs::write(&board, "#!/bin/sh\necho \"$CENTURY_SESSION_ID $CENTURY_RUN_ID $1 $2\"\n[ \"$3\" = --file ] && cat \"$4\"\n[ \"$1\" = ask ] && cat\n[ \"$1\" = share ] && [ -d \"$CENTURY_BOARD_GUEST\" ] && echo \"$3 $(basename \"$4\") guest\"\n[ \"$1\" = read ] && { echo no >&2; exit 3; }\nexit 0\n").unwrap();
     std::fs::set_permissions(&board, std::fs::Permissions::from_mode(0o755)).unwrap();
     let bridge = Bridge::start(board, tmp.path().join("b.db"), tmp.path().join("in")).unwrap();
     let token = bridge.admit("me", "r1");
@@ -48,6 +46,7 @@ fn board_commands_come_back_through_the_helper_with_the_agents_own_name() {
     };
     assert_eq!(call(&token, &["post", "T", "--file", "note.txt"], b"").1, "me r1 post T\nfrom colab");
     assert_eq!(call(&token, &["ask", "--stdin"], b"typed").1, "me r1 ask --stdin\ntyped");
+    assert_eq!(call(&token, &["share", "--as", "out.md", "note.txt"], b"").1, "me r1 share --as\nout.md note.txt guest\n");
     let (code, _, err) = call(&token, &["read", "x"], b"");
     assert_eq!((code, err.as_str()), (3, "no\n"));
     assert!(call(&token, &["sessions"], b"").2.contains("not available on a Colab computer"));
@@ -143,4 +142,8 @@ fn an_agents_folder_is_prepared_once_and_saved_without_touching_its_own_work() {
     assert_eq!(sh("cat rex/a", ""), "four");
     // The key is gone from the disk the moment the agent runs.
     sh("python3 $H run s1; [ ! -e home/agents/s1/run.json ]", "");
+    // Moved away: no key or setting stays, and coming back starts from its branch again.
+    sh("python3 $H leave s1 $PWD/rex; [ ! -e home/agents/s1 ]; [ ! -e rex ]; [ -d rex.old ]; python3 $H leave s1 $PWD/rex", "");
+    sh("python3 $H agent s1", &spec);
+    assert_eq!(sh("cat rex/a", ""), "one");
 }

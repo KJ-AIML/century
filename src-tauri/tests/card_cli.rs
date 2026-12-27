@@ -146,3 +146,53 @@ fn an_agent_suggests_cards_and_has_no_way_to_add_them() {
     let (_, help, _) = run(&["--help"]);
     assert!(help.contains("cards-propose TASK_ID --json JSON | --stdin") && help.contains("create one card directly") && help.contains("more than three"));
 }
+
+/// What the Colab bridge runs (colab.rs): however its options are written, a command from another
+/// machine acts as its own agent, in its own project, and opens no file of this device.
+#[test]
+fn a_command_from_another_machine_can_not_reach_past_its_own_agent() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = temp.path().join("isolated-board.sqlite3");
+    let store = Store::open(&db).unwrap();
+    let make = |name: &str| {
+        let folder = temp.path().join(name);
+        std::fs::create_dir(&folder).unwrap();
+        let ws = store.apply("workspace.create", json!({"name": name, "path": folder})).unwrap()["id"].as_str().unwrap().to_owned();
+        let who = store.apply("session.create", json!({"workspaceId": ws, "name": name, "provider": "Claude", "mode": "linked", "locator": name})).unwrap()["id"].as_str().unwrap().to_owned();
+        let card = store.apply("task.create", json!({"workspaceId": ws, "title": name, "goal": "g"})).unwrap()["id"].as_str().unwrap().to_owned();
+        store.apply("task.participate", json!({"taskId": card, "sessionId": who, "joined": true})).unwrap();
+        (who, card)
+    };
+    let ((me, card), (other, elsewhere)) = (make("Me"), make("Other"));
+    let (sent, private) = (temp.path().join("sent"), temp.path().join("private.txt"));
+    std::fs::create_dir(&sent).unwrap();
+    std::fs::write(sent.join("note.txt"), "from colab").unwrap();
+    std::fs::write(&private, "PRIVATE").unwrap();
+    let private = private.to_str().unwrap();
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_century-board")).args(args).env("CENTURY_BOARD_DB", &db).env("CENTURY_DB", &db)
+            .env("CENTURY_SESSION_ID", &me).env("CENTURY_RUN_ID", "").env("CENTURY_BOARD_GUEST", &sent).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr))
+    };
+    for args in [
+        vec!["inbox"], vec!["inbox", "--after", "0", &me], vec!["thread", &card], vec!["post", &card, "--body", "hello"],
+        vec!["post", &card, "--body", "a file", "--file", sent.join("note.txt").to_str().unwrap()],
+    ] {
+        let (ok, text) = run(&args);
+        assert!(ok, "{args:?}: {text}");
+    }
+    for args in [
+        vec!["inbox", "--after", "0", &other], vec!["inbox", "--full", &other], vec!["wait", "--after", "0", "--timeout", "0", &other],
+        vec!["profile", &other], vec!["joined", &other], vec!["thread", &elsewhere], vec!["context", &elsewhere], vec!["members", &elsewhere],
+        vec!["post", &card, "--to", "--body", "--session", &other, "--body", "x"], vec!["ask", &card, "--for", "you", "--body", "x", "--session", &other],
+        vec!["steps", &card, "--session", &other], vec!["step-add", &card, "--parent", "x", "--title", "t", "--session", &other],
+        vec!["memory", "--session", &other], vec!["setup", "show", "--space", "x", "--session", &other], vec!["issues", "--session", &other],
+        vec!["search", "g", "--session", &other], vec!["card-add", "sample", "--title", "x"],
+        vec!["post", &card, "--body", "x", "--file", private], vec!["post", &card, "--to", "--file", "--body", "x", "--image", private],
+    ] {
+        let (ok, text) = run(&args);
+        assert!(!ok && !text.contains("PRIVATE"), "{args:?}: {text}");
+    }
+    let (ok, text) = run(&["share", "--session", &me, private]);
+    assert!(!ok && !text.contains("PRIVATE"), "{text}");
+}

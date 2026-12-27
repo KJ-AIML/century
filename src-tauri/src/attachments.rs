@@ -595,6 +595,7 @@ pub fn cli_attach(db: &Path, task: &str, paths: &[String]) -> Result<Vec<Value>,
         .iter()
         .map(|path| {
             let absolute = std::path::absolute(path).map_err(|e| format!("{path}: {e}"))?;
+            crate::store::guest::may_open(&absolute)?;
             add(&team, &json!({"taskId": task, "path": absolute}))
                 .map(|a| json!({"id": a["id"], "name": a["name"]}))
                 .map_err(|e| format!("{path}: {e}"))

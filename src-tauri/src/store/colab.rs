@@ -7,6 +7,7 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
         "CREATE TABLE IF NOT EXISTS colab_computers(
             name TEXT PRIMARY KEY, use_for TEXT NOT NULL, machine TEXT NOT NULL, idle_minutes INTEGER NOT NULL,
             key_name TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '', port INTEGER NOT NULL DEFAULT 0,
+            space_id TEXT NOT NULL DEFAULT '', key_for TEXT NOT NULL DEFAULT '',
             started_at INTEGER NOT NULL, active_at INTEGER NOT NULL, saved_at INTEGER NOT NULL DEFAULT 0);
          CREATE TABLE IF NOT EXISTS colab_agents(session_id TEXT PRIMARY KEY REFERENCES sessions(id), computer TEXT NOT NULL);",
     )?;
@@ -26,7 +27,7 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
         "colab.rows" => {
             let mut rows = query(
                 db,
-                "SELECT name,use_for AS \"use\",machine,idle_minutes AS idleMinutes,key_name AS keyName,model,port,
+                "SELECT name,use_for AS \"use\",machine,idle_minutes AS idleMinutes,key_name AS keyName,space_id AS spaceId,model,port,
                     started_at AS startedAt,active_at AS activeAt,saved_at AS savedAt FROM colab_computers",
                 "ORDER BY started_at,name",
                 [],
@@ -44,12 +45,18 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
         "colab.add" => {
             // A used port is kept with the name, so an agent's saved server address works next time.
             db.execute(
-                "INSERT INTO colab_computers(name,use_for,machine,idle_minutes,key_name,model,port,started_at,active_at)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8)",
+                "INSERT INTO colab_computers(name,use_for,machine,idle_minutes,key_name,model,port,started_at,active_at,space_id)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8,?9)",
                 params![required(p, "name", 60)?, required(p, "use", 10)?, required(p, "machine", 10)?, p["idleMinutes"].as_i64().unwrap_or(30),
-                    text(p, "keyName"), text(p, "model"), p["port"].as_i64().unwrap_or(0), now()],
+                    text(p, "keyName"), text(p, "model"), p["port"].as_i64().unwrap_or(0), now(), text(p, "spaceId")],
             )?;
             Ok(json!(true))
+        }
+        // The provider its key is for: the first agent's, when the key's name does not say.
+        "colab.key-for" => {
+            let name = required(p, "name", 60)?;
+            db.execute("UPDATE colab_computers SET key_for=?2 WHERE name=?1 AND key_for=''", params![name, required(p, "provider", 40)?])?;
+            Ok(json!(db.query_row("SELECT key_for FROM colab_computers WHERE name=?1", [name], |r| r.get::<_, String>(0))?))
         }
         "colab.touch" => {
             let column = if p["what"] == "saved" { "saved_at" } else { "active_at" };
@@ -98,6 +105,9 @@ mod tests {
         let get = || store.apply("session.get", json!({"sessionId": rex})).unwrap()["computer"].clone();
         assert_eq!(get(), "colab-agents");
         assert_eq!(store.apply("colab.rows", json!({})).unwrap()[0]["agents"][0]["name"], "Rex");
+        for asked in ["Claude", "Codex"] {
+            assert_eq!(store.apply("colab.key-for", json!({"name": "colab-agents", "provider": asked})).unwrap(), "Claude");
+        }
         store.apply("colab.remove", json!({"name": "colab-agents"})).unwrap();
         assert_eq!(get(), "colab-agents", "it does not start on this Mac by surprise");
         place("").unwrap();

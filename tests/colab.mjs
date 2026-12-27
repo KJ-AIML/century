@@ -43,6 +43,8 @@ assert.deepEqual(colabLogin(s([gpu]), "colab-model", "Claude"), { baseUrl: "http
 assert.equal(colabLogin(s([gpu]), "colab-model", "Codex").baseUrl, "http://localhost:47101/v1");
 assert.match(colabModels(s([gpu]), agent()), /ap-use-colab/);
 for (const x of [agent({ provider: "Agy" }), agent({ computer: "colab-agents" })]) assert.equal(colabModels(s([gpu]), x), "");
+assert.equal(colabModels(s([gpu]), agent(), "colab-agents"), "", "the choice on screen counts, not the saved one");
+assert.match(colabModels(s([gpu]), agent({ computer: "colab-agents" }), ""), /ap-use-colab/);
 assert.equal(colabModels(s([{ ...gpu, state: "starting" }]), agent()), "");
 setChatLang({ settings: { language: "th" } });
 assert.match(colabSection(s([computer({ state: "starting", step: "Connecting…" })]), now), /กำลังเชื่อมต่อ…/);
@@ -70,8 +72,36 @@ if (app) {
     await p.type('.cb-dialog [name="model"]', "qwen3:8b");
     await p.click(".cb-dialog button[type=submit]");
     await p.until(p.q('[data-computer="colab-model-2"]'), "the new row");
-    assert.deepEqual(await p.run("window.__colabStart"), { use: "model", machine: "t4", idleMinutes: 30, keyName: "", model: "qwen3:8b" });
+    assert.deepEqual(await p.run("window.__colabStart"), { use: "model", machine: "t4", idleMinutes: 30, keyName: "", spaceId: "sp1", model: "qwen3:8b" });
     await p.done();
+    // Moving an agent: one restart, and a second question when its work can't be saved.
+    const a = await app.open({ kind: "local", rich: true, profiles: true, colab: "on", view: { view: "desk", workspaceId: "ws1", sessionId: "s2" } });
+    await a.click('#nav [data-view="sessions"]');
+    const pick = async (value) => {
+      await a.until(a.q('#page .ap-card [data-act="ap-open"]'), "the agent");
+      await a.click('#page .ap-card [data-act="ap-open"]');
+      await a.until(a.q('#modal [name="computer"]'), "Works on");
+      await a.run(`(() => { const x = document.querySelector('#modal [name="computer"]'); x.value = ${JSON.stringify(value)}; x.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+      assert.equal(await a.run(`document.querySelector('#modal [name="computer"]').value`), value, "the choice is kept");
+    };
+    await pick("colab-agents");
+    await a.click('#modal form[data-form="ap-save"] button[type=submit]');
+    await a.until(`!document.querySelector("#modal")?.open`, "saved");
+    assert.equal(await a.run("window.__profileSet.restart"), false);
+    assert.deepEqual(await a.run("window.__computerSets"), [{ sessionId: "s2", computer: "colab-agents" }]);
+    await a.run("window.__colabStuck = true");
+    await pick("");
+    await a.click('#modal form[data-form="ap-save"] button[type=submit]');
+    await a.until(`document.querySelector("#confirm")?.textContent.includes("no space left")`, "asked again");
+    await a.click('#confirm [data-confirm="no"]');
+    await a.until(`!document.querySelector("#confirm")`, "closed");
+    assert.equal(await a.run(`document.querySelector("#modal").open`), true, "the profile stays open");
+    await a.click('#modal form[data-form="ap-save"] button[type=submit]');
+    await a.until(a.q("#confirm"), "asked once more");
+    await a.click('#confirm [data-confirm="yes"]');
+    await a.until(`!document.querySelector("#modal")?.open`, "moved");
+    assert.deepEqual(await a.run("window.__computerSets.at(-1)"), { sessionId: "s2", computer: "", force: true });
+    await a.done();
   } finally { await app.stop(); }
 }
 console.log("PASS colab");

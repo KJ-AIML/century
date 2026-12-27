@@ -3905,6 +3905,7 @@ installAgentProfile({
   repaintDialog: () => paintDialog(),
   announce: (text, error) => announce(text, error),
   refresh: () => refresh(),
+  confirm: confirmDialog,
 });
 // Agent library (agent-library.js): Settings › Agent library, Save as template, Apply, Start from.
 installAgentLibrary({

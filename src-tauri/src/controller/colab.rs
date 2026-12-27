@@ -29,7 +29,7 @@ struct Machine {
     step: String,
     error: String,
     shell: Option<Shell>,
-    /// The owner said stop: the worker ends and drops the connection.
+    /// The owner said stop: the worker waits until the computer is gone, or goes on if it could not be stopped.
     ending: bool,
 }
 
@@ -69,7 +69,64 @@ fn places_in(cwd: &Path, session: &Value) -> Result<(String, String), String> {
     places(session, &worktree::git_non_interactive(cwd, &["for-each-ref", "--format=%(refname:short)", "refs/heads/colab/"]).unwrap_or_default())
 }
 
+/// The repository an agent works in: its own worktree, the project's folder, or the one repository a
+/// Space workspace keeps in `repos/`.
+fn one_repo(cwd: PathBuf) -> Result<PathBuf, String> {
+    let mut repos: Vec<PathBuf> = std::fs::read_dir(cwd.join("repos")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.join(".git").exists()).collect();
+    if cwd.join(".git").exists() || repos.is_empty() {
+        return Ok(cwd);
+    }
+    // A worktree next to its repository has a `.git` file, not a folder.
+    if repos.iter().any(|p| p.join(".git").is_dir()) {
+        repos.retain(|p| p.join(".git").is_dir());
+    }
+    if repos.len() > 1 {
+        let mut names: Vec<_> = repos.iter().filter_map(|p| Some(p.file_name()?.to_string_lossy().into_owned())).collect();
+        names.sort();
+        return Err(format!("This Space has more than one repository ({}). For now an agent works on Colab only in a Space with one.", names.join(", ")));
+    }
+    Ok(repos.remove(0))
+}
+
+fn commit_of(repo: &Path, name: &str) -> String {
+    worktree::git_non_interactive(repo, &["rev-parse", "-q", "--verify", name]).unwrap_or_default()
+}
+
+/// Puts saved work (`now`) on the agent's branch, and says which. A branch that is checked out, or has
+/// commits Century did not put there (its last save was `last`), stays as it is: the work goes to `branch-2`.
+fn keep(repo: &Path, branch: &str, last: &str, now: &str) -> Result<String, String> {
+    let open = worktree::git_non_interactive(repo, &["worktree", "list", "--porcelain"])?;
+    for n in 1..100 {
+        let name = if n == 1 { branch.to_owned() } else { format!("{branch}-{n}") };
+        let full = format!("refs/heads/{name}");
+        let tip = commit_of(repo, &full);
+        if tip == now {
+            return Ok(name);
+        }
+        let ours = || tip == last || worktree::git_non_interactive(repo, &["merge-base", "--is-ancestor", &tip, now]).is_ok();
+        if !tip.is_empty() && (open.lines().any(|l| l.strip_prefix("branch ") == Some(&full)) || !ours()) {
+            continue;
+        }
+        let was = if tip.is_empty() { "0".repeat(now.len()) } else { tip };
+        worktree::git_non_interactive(repo, &["update-ref", "-m", "Century: saved from Colab", &full, now, &was])?;
+        return Ok(name);
+    }
+    Err(format!("There are too many branches named {branch}."))
+}
+
+/// Where the agent goes on from: the newest of its branches, else what is committed here now.
+fn start_from(repo: &Path, branch: &str) -> Result<String, String> {
+    let (one, more) = (format!("refs/heads/{branch}"), format!("refs/heads/{branch}-*"));
+    let newest = worktree::git_non_interactive(repo, &["for-each-ref", "--sort=-committerdate", "--count=1", "--format=%(objectname)", &one, &more]).unwrap_or_default();
+    Some(newest).filter(|c| !c.is_empty()).or_else(|| Some(commit_of(repo, "HEAD")).filter(|c| !c.is_empty()))
+        .ok_or_else(|| "This project needs git and one commit before an agent can work on a Colab computer.".into())
+}
+
 impl Controller {
+    fn colab_repo(&self, session: &Value) -> Result<PathBuf, String> {
+        one_repo(self.session_cwd(session)?)
+    }
+
     fn colab_dir(&self) -> PathBuf {
         self.db.parent().unwrap_or(Path::new(".")).join("colab")
     }
@@ -132,16 +189,29 @@ impl Controller {
                 }
                 let was = session["computer"].as_str().unwrap_or("").to_owned();
                 if was != computer {
+                    let mut note = String::new();
                     if self.colab_rows().iter().any(|r| r["name"] == was.as_str()) {
-                        self.colab_save(&was, &session).map_err(|e| format!("Its work on {was} could not be saved, so it stays there. {e}"))?;
-                        let branch = self.session_cwd(&session).and_then(|cwd| places_in(&cwd, &session))?.1;
-                        let _ = self.store.apply("log.add", json!({"sessionId": id, "runId": session["runId"], "role": "system",
-                            "body": format!("Its work from {was} is on the git branch {branch} of this project.")}));
+                        // Google closed it: there is nothing left to save, and nothing to wait for.
+                        let gone = self.colab_shell(&was).is_err() && matches!(Cli::find().and_then(|cli| cli.is_running(&was)), Ok(false));
+                        match self.colab_save(&was, &session) {
+                            Ok(Some(branch)) => note = format!("Its work from {was} is on the git branch {branch} of this project."),
+                            Ok(None) => {}
+                            Err(_) if gone || p["force"] == true => note = format!("It left {was} without a last save. Work saved before that is on its git branch."),
+                            Err(e) => return Err(format!("Its work on {was} could not be saved, so it stays there. {e}")),
+                        }
                     }
                     self.store.apply("colab.place", json!({"sessionId": id, "computer": computer}))?;
                     // It ran where it was until now; the owner starts it in the new place.
                     let live = self.terminals.is_live(&format!("session:{id}"));
                     self.terminals.close_key(&format!("session:{id}"));
+                    if let Ok(shell) = self.colab_shell(&was) {
+                        // What it did since, then its keys go and its folder there is set aside.
+                        let _ = self.colab_save(&was, &session);
+                        let _ = self.colab_repo(&session).and_then(|cwd| places_in(&cwd, &session)).and_then(|(tree, _)| shell.helper(&format!("leave {id} {tree}"), None, 60));
+                    }
+                    if !note.is_empty() {
+                        let _ = self.store.apply("log.add", json!({"sessionId": id, "runId": session["runId"], "role": "system", "body": note}));
+                    }
                     if live {
                         self.open_in_app(id, None)?;
                     }
@@ -196,6 +266,10 @@ impl Controller {
         if kind == "agents" && !plain(key, "_", 120) {
             return Err("Choose the API key its agents sign in with.".into());
         }
+        let space = p["spaceId"].as_str().unwrap_or("");
+        if kind == "agents" {
+            self.colab_key(space, key)?;
+        }
         if kind == "model" && !plain(model, "._-:/", 200) {
             return Err("Enter the model's name as Ollama lists it, for example qwen3:8b.".into());
         }
@@ -206,7 +280,7 @@ impl Controller {
         let name = (1..).map(|n| if n == 1 { base.to_owned() } else { format!("{base}-{n}") }).find(|n| !taken.contains(n)).unwrap();
         let port = if kind == "model" { colab::free_port()? } else { 0 };
         self.store.apply("colab.add", json!({"name": name, "use": kind, "machine": machine, "idleMinutes": idle,
-            "keyName": if kind == "agents" { key } else { "" }, "model": if kind == "model" { model } else { "" }, "port": port}))?;
+            "keyName": if kind == "agents" { key } else { "" }, "spaceId": space, "model": if kind == "model" { model } else { "" }, "port": port}))?;
         self.colab_known(&name, "starting", "Asking Google for a computer…");
         self.colab_worker(&name, true);
         Ok(self.colab_rows().into_iter().find(|r| r["name"] == name.as_str()).unwrap_or(Value::Null))
@@ -226,18 +300,16 @@ impl Controller {
         let (weak, name) = (Arc::downgrade(self), name.to_owned());
         let _ = std::thread::Builder::new().name("century-colab".into()).spawn(move || {
             if let Err(error) = work(&weak, &name, create) {
-                if let Some(core) = weak.upgrade() {
-                    core.colab_edit(&name, |m| {
-                        if !m.ending {
-                            *m = Machine { state: "failed", error, ..Machine::default() };
-                        }
-                    });
+                if settled(&weak, &name) {
+                    if let Some(core) = weak.upgrade() {
+                        core.colab_edit(&name, |m| *m = Machine { state: "failed", error, ..Machine::default() });
+                    }
                 }
             }
         });
     }
 
-    fn colab_stop(&self, name: &str, force: bool) -> Reply {
+    fn colab_stop(self: &Arc<Self>, name: &str, force: bool) -> Reply {
         let row = self.colab_rows().into_iter().find(|r| r["name"] == name).ok_or("That Colab computer is already gone.")?;
         let agents = row["agents"].as_array().is_some_and(|a| !a.is_empty());
         if !force && agents && self.colab_shell(name).is_err() && Cli::find()?.is_running(name)? {
@@ -253,18 +325,26 @@ impl Controller {
             self.terminals.close_key(&format!("session:{}", agent["id"].as_str().unwrap_or("")));
         }
         self.terminals.close_key(&format!("colab:{name}"));
+        let mut was = "failed";
         self.colab_edit(name, |m| {
+            was = m.state;
             m.ending = true;
             m.state = "saving";
             m.step = "Stopping…".into();
         });
         if let Err(error) = Cli::find().and_then(|cli| cli.stop(name)) {
-            // Still running and still using units: never shown as gone.
+            // Still running and still using units: never shown as gone, and its work is still saved.
+            let mut on = false;
             self.colab_edit(name, |m| {
-                m.state = "failed";
+                on = m.shell.is_some();
+                m.ending = false;
+                m.state = if on { "online" } else { was };
                 m.step.clear();
                 m.error = format!("It may still be running and using compute units. {error}");
             });
+            if on {
+                self.start_held(&row_agents(self, name));
+            }
             return Err(error);
         }
         self.store.apply("colab.remove", json!({"name": name}))?;
@@ -275,27 +355,33 @@ impl Controller {
     }
 
     fn colab_save_all(&self, name: &str, row: &Value) -> Result<(), String> {
-        for agent in row["agents"].as_array().into_iter().flatten() {
-            let session = self.store.apply("session.get", json!({"sessionId": agent["id"]}))?;
-            self.colab_save(name, &session).map_err(|e| format!("{}: {e}", field(agent, "name").unwrap_or("Agent")))?;
+        // One agent's trouble never keeps another's work from being saved.
+        let failed: Vec<String> = row["agents"].as_array().into_iter().flatten().filter_map(|agent| {
+            let saved = self.store.apply("session.get", json!({"sessionId": agent["id"]})).and_then(|session| self.colab_save(name, &session));
+            saved.err().map(|e| format!("{}: {e}", field(agent, "name").unwrap_or("Agent")))
+        }).collect();
+        if !failed.is_empty() {
+            return Err(failed.join(" "));
         }
         self.store.apply("colab.touch", json!({"name": name, "what": "saved"}))?;
         Ok(())
     }
 
-    /// An agent's folder there, unfinished files too, onto its own branch here. No other branch,
-    /// and nothing in the project's folder, changes.
-    fn colab_save(&self, name: &str, session: &Value) -> Result<(), String> {
+    /// An agent's folder there, unfinished files too, onto its own branch here, which it returns; None
+    /// when it never started there. No other branch, and nothing in the project's folder, changes.
+    fn colab_save(&self, name: &str, session: &Value) -> Result<Option<String>, String> {
         let shell = self.colab_shell(name)?;
         let _one = locked(&self.colab.saving);
-        let cwd = self.session_cwd(session)?;
+        let cwd = self.colab_repo(session)?;
         let (id, (tree, branch)) = (field(session, "id")?, places_in(&cwd, session)?);
         shell.helper(&format!("save {id} {tree}"), None, 180)?;
         if shell.run(&format!("git -C {HOME}/repos/{id}.git rev-parse -q --verify saved || true"), None, 30)?.is_empty() {
-            return Ok(()); // It never started there.
+            return Ok(None);
         }
-        shell.git(&cwd, &["fetch", "-q", "--no-tags", "--no-write-fetch-head", &colab::repo_url(id), &format!("+refs/heads/saved:refs/heads/{branch}")], 600)?;
-        Ok(())
+        let kept = format!("refs/century/colab/{id}");
+        let last = commit_of(&cwd, &kept);
+        shell.git(&cwd, &["fetch", "-q", "--no-tags", "--no-write-fetch-head", &colab::repo_url(id), &format!("+refs/heads/saved:{kept}")], 600)?;
+        keep(&cwd, &branch, &last, &commit_of(&cwd, &kept)).map(Some)
     }
 
     /// Whether anything happened there lately: an agent worked, or the model answered.
@@ -368,7 +454,7 @@ impl Controller {
         env.insert("CENTURY_RUN_ID".into(), json!(run));
         env.insert("CENTURY_BRIDGE_TOKEN".into(), json!(self.colab_bridge()?.admit(id, run)));
 
-        let cwd = self.session_cwd(session)?;
+        let cwd = self.colab_repo(session)?;
         let (tree, branch) = places_in(&cwd, session)?;
         self.colab_code(&shell, &cwd, id, &tree, &branch)?;
         let who = |key: &str, other: &str| worktree::git_non_interactive(&cwd, &["config", key]).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| other.into());
@@ -380,20 +466,21 @@ impl Controller {
         self.open_ssh(&key, shell.terminal(&format!("exec python3 {HOME}/bin/century-remote.py run {id}")))
     }
 
-    /// The project's code over there, once: the agent's saved branch when it has one, else what is
-    /// committed here now. Files that are not committed, and ignored ones, stay on this device.
+    /// The project's code over there, once (see `start_from`). Files that are not committed, and ignored ones, stay on this device.
     fn colab_code(&self, shell: &Shell, cwd: &Path, id: &str, tree: &str, branch: &str) -> Result<(), String> {
         if shell.run(&format!("[ -d {tree}/.git ] && echo there || true"), None, 30)? == "there" {
             return Ok(());
         }
-        let saved = format!("refs/heads/{branch}");
-        let from = match worktree::git_non_interactive(cwd, &["rev-parse", "-q", "--verify", &saved]) {
-            Ok(_) => saved,
-            Err(_) => worktree::git_non_interactive(cwd, &["rev-parse", "HEAD"]).map_err(|_| "This project needs git and one commit before an agent can work on a Colab computer.")?,
-        };
+        let from = start_from(cwd, branch)?;
         shell.run(&format!("git init -q --bare {HOME}/repos/{id}.git"), None, 30)?;
         shell.git(cwd, &["push", "-q", "--no-verify", "-f", &colab::repo_url(id), &format!("{from}:refs/heads/start")], 1800)?;
         Ok(())
+    }
+
+    fn colab_key(&self, space: &str, name: &str) -> Result<String, String> {
+        let secret = self.store.team("space-secret-get", &json!({"spaceId": space, "keyName": name})).ok();
+        secret.as_ref().and_then(|s| s["value"].as_str()).filter(|v| !v.is_empty()).map(str::to_owned)
+            .ok_or_else(|| format!("The key {name} is not saved on this device for this Space."))
     }
 
     /// The agent's own sign-in, or the key chosen for this computer. Never a subscription login.
@@ -408,20 +495,38 @@ impl Controller {
         } else if provider == "OpenCode" {
             return Err("Give this OpenCode agent a Custom API first. A Colab computer has no other sign-in for it.".into());
         } else {
-            if profile.api_key.is_none() {
+            let mut space = raw["spaceId"].as_str().unwrap_or("").to_owned();
+            let shared = profile.api_key.is_none();
+            if shared {
+                // Chosen in the Space the computer was started from, whatever Space the agent is in.
                 let row = self.colab_rows().into_iter().find(|r| r["name"] == computer).ok_or(NOT_ON)?;
+                space = row["spaceId"].as_str().unwrap_or("").to_owned();
                 let name = field(&row, "keyName")?;
-                let secret = self.store.team("space-secret-get", &json!({"spaceId": raw["spaceId"], "keyName": name})).ok();
-                let value = secret.as_ref().and_then(|s| s["value"].as_str()).filter(|v| !v.is_empty())
-                    .ok_or_else(|| format!("The key {name} is not saved on this device for this Space."))?;
-                profile.api_key = Some((name.to_owned(), value.to_owned()));
+                profile.api_key = Some((name.to_owned(), self.colab_key(&space, name)?));
             }
             let (name, key) = profile.api_key.clone().unwrap();
-            if self.store.check_saved_key(raw["spaceId"].as_str().unwrap_or(""), &name, Some((provider, &key))) == "conflict" {
+            let status = self.store.check_saved_key(&space, &name, Some((provider, &key)));
+            // A key whose provider nobody named belongs to the first agent that used it there.
+            if status == "conflict" || (shared && self.store.apply("colab.key-for", json!({"name": computer, "provider": provider}))? != provider) {
                 return Err(format!("The key {name} belongs to another provider. Give this agent its own key."));
             }
+            profile.warnings.extend(super::profiles::key_warning(status).map(str::to_owned));
         }
         Ok(profile)
+    }
+}
+
+/// Waits while a stop is being carried out. False when the computer, or Century itself, is gone.
+fn settled(weak: &Weak<Controller>, name: &str) -> bool {
+    loop {
+        let Some(c) = weak.upgrade().filter(|c| !c.closing.load(Ordering::Acquire)) else { return false };
+        let ending = locked(&c.colab.machines).get(name).map(|m| m.ending);
+        drop(c);
+        match ending {
+            None => return false,
+            Some(false) => return true,
+            Some(true) => std::thread::sleep(Duration::from_millis(300)),
+        }
     }
 }
 
@@ -429,7 +534,6 @@ impl Controller {
 fn work(weak: &Weak<Controller>, name: &str, create: bool) -> Result<(), String> {
     let cli = Cli::find()?;
     let core = || weak.upgrade().filter(|c| !c.closing.load(Ordering::Acquire));
-    let ending = |c: &Controller| locked(&c.colab.machines).get(name).is_none_or(|m| m.ending);
     let step = |text: &str| if let Some(c) = weak.upgrade() { c.colab_edit(name, |m| m.step = text.into()) };
     let Some(c) = core() else { return Ok(()) };
     let row = c.colab_rows().into_iter().find(|r| r["name"] == name).ok_or("That Colab computer is already gone.")?;
@@ -438,9 +542,16 @@ fn work(weak: &Weak<Controller>, name: &str, create: bool) -> Result<(), String>
     let port = row["port"].as_u64().unwrap_or(0) as u16;
     if create {
         cli.start(name, row["machine"].as_str().unwrap_or("cpu"))?;
+        // Stopped while Google was still starting it: it must not stay on.
+        if !settled(weak, name) && weak.upgrade().is_some_and(|c| !c.colab_rows().iter().any(|r| r["name"] == name)) {
+            return cli.stop(name);
+        }
     }
     let (mut tries, mut answered) = (0, -1);
     loop {
+        if !settled(weak, name) {
+            return Ok(());
+        }
         if !cli.is_running(name)? {
             return Err("Google closed this Colab computer. Work saved to git is still here.".into());
         }
@@ -453,9 +564,6 @@ fn work(weak: &Weak<Controller>, name: &str, create: bool) -> Result<(), String>
                     return Err(error);
                 }
                 std::thread::sleep(Duration::from_secs(5 * tries));
-                if core().is_none_or(|c| ending(&c)) {
-                    return Ok(());
-                }
                 continue;
             }
         };
@@ -470,12 +578,17 @@ fn work(weak: &Weak<Controller>, name: &str, create: bool) -> Result<(), String>
             link.shell().run(&format!("command -v claude codex opencode >/dev/null || npm i -g --silent {packages}"), None, 600)
                 .map_err(|e| format!("Could not install the agents' tools: {e}"))?;
         }
-        let Some(c) = core() else { return Ok(()) };
-        if ending(&c) {
+        if !settled(weak, name) {
             return Ok(());
         }
+        let Some(c) = core() else { return Ok(()) };
         let shell = link.shell();
-        c.colab_edit(name, |m| *m = Machine { state: "online", shell: Some(shell), ..Machine::default() });
+        c.colab_edit(name, |m| {
+            m.shell = Some(shell);
+            if !m.ending {
+                (m.state, m.step, m.error) = ("online", String::new(), String::new());
+            }
+        });
         let _ = c.store.apply("colab.touch", json!({"name": name}));
         let ids: Vec<String> = row_agents(&c, name);
         c.start_held(&ids);
@@ -483,10 +596,10 @@ fn work(weak: &Weak<Controller>, name: &str, create: bool) -> Result<(), String>
         let (mut saved, mut checked) = (Instant::now(), Instant::now());
         while link.is_up() {
             std::thread::sleep(Duration::from_secs(1));
-            let Some(c) = core() else { return Ok(()) };
-            if ending(&c) {
+            if !settled(weak, name) {
                 return Ok(());
             }
+            let Some(c) = core() else { return Ok(()) };
             let row = c.colab_rows().into_iter().find(|r| r["name"] == name).unwrap_or_default();
             if saved.elapsed() > SAVE_EVERY {
                 saved = Instant::now();
@@ -507,10 +620,12 @@ fn work(weak: &Weak<Controller>, name: &str, create: bool) -> Result<(), String>
             }
         }
         let Some(c) = core() else { return Ok(()) };
-        c.colab_edit(name, |m| if !m.ending { *m = Machine { state: "lost", step: "Connecting again…".into(), ..Machine::default() } });
-        if ending(&c) {
-            return Ok(());
-        }
+        c.colab_edit(name, |m| {
+            m.shell = None;
+            if !m.ending {
+                (m.state, m.step, m.error) = ("lost", "Connecting again…".into(), String::new());
+            }
+        });
     }
 }
 
@@ -547,5 +662,66 @@ mod tests {
         assert_eq!(rex("Rex Jr; rm", "colab/other-9f9f9f9f"), ("/content/agent-1a2b3c4d".into(), "colab/rex-jr-rm-1a2b3c4d".into()));
         // Renamed: the same folder and branch, so its work is still its own.
         assert_eq!(rex("Max", "colab/rex-jr-rm-1a2b3c4d\ncolab/other-9f9f9f9f"), ("/content/agent-1a2b3c4d".into(), "colab/rex-jr-rm-1a2b3c4d".into()));
+    }
+
+    #[test]
+    fn saved_work_never_replaces_other_commits() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path();
+        let git = |args: &[&str]| worktree::git_non_interactive(repo, args).unwrap();
+        git(&["init", "-q", "-b", "main"]);
+        git(&["config", "user.name", "t"]);
+        git(&["config", "user.email", "t@t"]);
+        let mut at = 1_700_000_000;
+        let mut commit = |parent: &str, text: &str| {
+            at += 60;
+            std::fs::write(repo.join("a"), text).unwrap();
+            git(&["add", "a"]);
+            let tree = git(&["write-tree"]);
+            let mut args = vec!["-c".to_owned(), "user.useConfigOnly=true".into(), "commit-tree".into(), tree, "-m".into(), text.into()];
+            if !parent.is_empty() {
+                args.extend(["-p".into(), parent.into()]);
+            }
+            let out = std::process::Command::new("git").arg("-C").arg(repo).args(&args).env("GIT_COMMITTER_DATE", format!("{at} +0000")).output().unwrap();
+            String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        };
+        let base = commit("", "base");
+        git(&["update-ref", "refs/heads/main", &base]);
+        assert_eq!(start_from(repo, "colab/rex").unwrap(), base);
+        // Two saves of unfinished work: neither has the other as its parent.
+        let (one, two) = (commit(&base, "one"), commit(&base, "two"));
+        assert_eq!(keep(repo, "colab/rex", "", &one).unwrap(), "colab/rex");
+        assert_eq!(keep(repo, "colab/rex", &one, &two).unwrap(), "colab/rex");
+        assert_eq!(commit_of(repo, "colab/rex"), two);
+        // Someone went on from it here: that stays, and the next save gets its own branch.
+        let mine = commit(&two, "mine");
+        git(&["update-ref", "refs/heads/colab/rex", &mine]);
+        assert_eq!(start_from(repo, "colab/rex").unwrap(), mine, "Colab starts from the newest");
+        let three = commit(&base, "three");
+        assert_eq!(keep(repo, "colab/rex", &two, &three).unwrap(), "colab/rex-2");
+        assert_eq!((commit_of(repo, "colab/rex"), commit_of(repo, "colab/rex-2")), (mine, three.clone()));
+        assert_eq!(start_from(repo, "colab/rex").unwrap(), three);
+        // Checked out: its files and index would no longer match.
+        git(&["reset", "-q", "--hard"]);
+        git(&["checkout", "-q", "colab/rex-2"]);
+        let four = commit(&three, "four");
+        assert_eq!(keep(repo, "colab/rex", &three, &four).unwrap(), "colab/rex-3");
+        assert_eq!(commit_of(repo, "HEAD"), three);
+    }
+
+    #[test]
+    fn a_space_with_one_repository_uses_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path().to_path_buf();
+        assert_eq!(one_repo(ws.clone()).unwrap(), ws);
+        std::fs::create_dir_all(ws.join("repos/app/.git")).unwrap();
+        std::fs::create_dir_all(ws.join("repos/notes")).unwrap();
+        std::fs::create_dir_all(ws.join("repos/app-fix")).unwrap();
+        std::fs::write(ws.join("repos/app-fix/.git"), "gitdir: x").unwrap();
+        assert_eq!(one_repo(ws.clone()).unwrap(), ws.join("repos/app"));
+        std::fs::create_dir_all(ws.join("repos/site/.git")).unwrap();
+        assert!(one_repo(ws.clone()).unwrap_err().contains("(app, site)"));
+        std::fs::create_dir_all(ws.join(".git")).unwrap();
+        assert_eq!(one_repo(ws.clone()).unwrap(), ws);
     }
 }

@@ -282,7 +282,7 @@ struct Guest {
 }
 
 /// Runs board commands for agents on Colab computers. Each has its own token, and with it only its
-/// own name: no other session, no other project's list, no file of this device.
+/// own name: no other session, no other project, no file of this device (store/guest.rs).
 pub(crate) struct Bridge {
     pub(crate) port: u16,
     guests: Arc<Mutex<HashMap<String, Guest>>>,
@@ -295,36 +295,26 @@ const COMMANDS: &[&str] = &[
     "--help", "-h", "help",
 ];
 
-/// Refuses what an agent on another machine may not ask of this one. `files`: how many it sent.
-fn allowed(args: &[String], session: &str, files: usize) -> Result<(), String> {
+/// The commands an agent on another machine may run. Whose name they act in, and which cards and files
+/// they reach, is checked where they use them: store/guest.rs.
+fn allowed(args: &[String], files: usize) -> Result<(), String> {
     let op = args.first().map(String::as_str).unwrap_or("--help");
     if !COMMANDS.contains(&op) {
         return Err(format!("century-board {op} is not available on a Colab computer."));
     }
-    let sent = |v: &str| v.strip_prefix("@century-file:").and_then(|n| n.parse::<usize>().ok()).is_some_and(|n| n < files);
-    let mine = "On a Colab computer you can only act as yourself.";
-    let mut rest = args.get(1..).unwrap_or_default().iter().enumerate();
-    while let Some((i, arg)) = rest.next() {
-        // `--flag=value` is not a form the CLI knows; refused so it can't hide one of these.
-        let (flag, value) = match arg.as_str() {
-            "--file" | "--image" | "--session" => (arg.as_str(), rest.next().map(|(_, v)| v.as_str()).unwrap_or("")),
-            a if ["--file=", "--image=", "--session="].iter().any(|f| a.starts_with(f)) => return Err(mine.into()),
-            "--body" | "--title" | "--goal" | "--json" | "--question" | "--summary" | "--after" | "--timeout" => {
-                rest.next();
-                continue;
-            }
-            _ => ("", arg.as_str()),
-        };
-        match flag {
-            "--session" if value != session => return Err(mine.into()),
-            "--file" | "--image" if !sent(value) => return Err("Attach a file that is on this Colab computer.".into()),
-            "" if i == 0 && op == "share" && !sent(value) => return Err("Share a file that is on this Colab computer.".into()),
-            // `inbox OTHER_SESSION` reads someone else's posts.
-            "" if i == 0 && matches!(op, "inbox" | "wait" | "joined" | "profile") && !value.starts_with("--") && value != session => return Err(mine.into()),
-            _ => {}
-        }
+    if files > 8 {
+        return Err("Attach at most 8 files to one message.".into());
     }
     Ok(())
+}
+
+/// The files of one command, gone from this device when it ends, however it ends.
+struct Sent(PathBuf);
+
+impl Drop for Sent {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 impl Bridge {
@@ -370,18 +360,18 @@ fn serve(stream: &TcpStream, guests: &Mutex<HashMap<String, Guest>>, board: &Pat
     let (session, run) = locked(guests).get(token).map(|g| (g.session.clone(), g.run.clone())).ok_or("This agent is no longer connected to Century.")?;
     let mut args: Vec<String> = ask["args"].as_array().into_iter().flatten().filter_map(|a| a.as_str().map(str::to_owned)).collect();
     let files = ask["files"].as_array().cloned().unwrap_or_default();
-    allowed(&args, &session, files.len())?;
+    allowed(&args, files.len())?;
     let waits = args.first().is_some_and(|a| a == "wait");
     let mark = |by: i64| {
         if let Some(g) = locked(guests).get_mut(token) {
             if waits { g.waiting = g.waiting.saturating_add_signed(by as isize) } else { g.active = Instant::now() }
         }
     };
-    let dir = inbox.join(uuid::Uuid::new_v4().to_string());
-    for (i, file) in files.iter().take(8).enumerate() {
+    let sent = Sent(inbox.join(uuid::Uuid::new_v4().to_string()));
+    for (i, file) in files.iter().enumerate() {
         let name = Path::new(file["name"].as_str().unwrap_or("")).file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| !n.starts_with('.')).unwrap_or_else(|| "file".into());
         let data = STANDARD.decode(file["data"].as_str().unwrap_or("")).map_err(|_| "The file did not arrive whole.")?;
-        let folder = dir.join(i.to_string());
+        let folder = sent.0.join(i.to_string());
         crate::agent_launch::private_dir(&folder)?;
         std::fs::write(folder.join(&name), data).map_err(|e| e.to_string())?;
         for arg in args.iter_mut().filter(|a| **a == format!("@century-file:{i}")) {
@@ -390,15 +380,12 @@ fn serve(stream: &TcpStream, guests: &Mutex<HashMap<String, Guest>>, board: &Pat
     }
     let mut cmd = Command::new(board);
     crate::agent_env::clean(&mut cmd).args(&args).env("CENTURY_BOARD_DB", db).env("CENTURY_DB", db)
-        .env("CENTURY_SESSION_ID", &session).env("CENTURY_RUN_ID", &run);
+        .env("CENTURY_SESSION_ID", &session).env("CENTURY_RUN_ID", &run).env(crate::store::guest::ENV, &sent.0);
     let input = STANDARD.decode(ask["stdin"].as_str().unwrap_or("")).unwrap_or_default();
     mark(1);
     // Longer than the CLI's own longest wait and the permission hook's.
     let done = finish(cmd, Some(&input), Duration::from_secs(2 * 3600));
     mark(-1);
-    if !files.is_empty() {
-        let _ = std::fs::remove_dir_all(&dir);
-    }
     let done = done?;
     Ok(json!({"code": done.status.code().unwrap_or(1), "stdout": String::from_utf8_lossy(&done.stdout), "stderr": String::from_utf8_lossy(&done.stderr)}))
 }

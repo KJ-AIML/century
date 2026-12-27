@@ -237,7 +237,7 @@ export function agentProfileDialog(s) {
       <label class="field"><span class="sr-only">${T("Custom instructions", "คำสั่งเฉพาะ")}</span><textarea name="instructions" rows="6" maxlength="8000" placeholder="${esc(T("What this agent should always do, and never do.", "สิ่งที่เอเจนต์นี้ต้องทำเสมอ และห้ามทำ"))}">${esc(d.instructions || "")}</textarea></label>
       <label class="ap-check-row"><input type="checkbox" name="instructionsPrivate"${d.instructionsPrivate ? " checked" : ""} /><span>${T("Keep instructions on this device. Other devices see the role and persona only.", "เก็บคำสั่งไว้ในเครื่องนี้ เครื่องอื่นเห็นแค่บทบาทและบุคลิก")}</span></label>
     </section>
-    <section class="ap-sec" aria-labelledby="ap-sec-auth"><h3 id="ap-sec-auth">${T("Sign-in", "การล็อกอิน")}</h3>${signInSection(ap, provider, d.authMode === "custom" ? colabModels(s, session) : "")}</section>
+    <section class="ap-sec" aria-labelledby="ap-sec-auth"><h3 id="ap-sec-auth">${T("Sign-in", "การล็อกอิน")}</h3>${signInSection(ap, provider, d.authMode === "custom" ? colabModels(s, session, d.computer) : "")}</section>
     <section class="ap-sec" aria-labelledby="ap-sec-mcp"><h3 id="ap-sec-mcp">${T("Tools & MCP", "เครื่องมือและ MCP")}</h3>${mcp}${tools}</section>
     ${worksOnSection(s, session, d.computer)}
     ${autostartSection(data, d, session)}
@@ -395,14 +395,34 @@ export function installAgentProfile(app) {
     const ap = capture();
     if (!ap?.draft) return null;
     const session = (state.data?.sessions || []).find((x) => x.id === ap.sessionId);
-    const saved = await app.invoke("agent.profile.set", { ...profilePayload(ap.sessionId, ap.draft), restart });
-    const computer = ap.draft.computer;
-    if (computer !== undefined && computer !== (session?.computer || "")) await app.invoke("agent.computer.set", { sessionId: ap.sessionId, computer });
-    ap.data = saved;
-    ap.draft = { ...draftFrom(saved), templateName: ap.draft.templateName };
-    await app.refresh();
+    const { computer, templateName } = ap.draft, moves = computer !== undefined && computer !== (session?.computer || "");
+    let saved;
+    try {
+      // A move restarts a running agent itself: once, in the new place, with the new profile.
+      saved = await app.invoke("agent.profile.set", { ...profilePayload(ap.sessionId, ap.draft), restart: restart && !moves });
+      if (moves && !(await move(ap.sessionId, session.computer, computer))) return null;
+    } finally {
+      // Shown as it is now, also when only the first half worked.
+      if (saved) {
+        ap.data = saved;
+        ap.draft = { ...draftFrom(saved), templateName, ...(computer === undefined ? {} : { computer }) };
+        await app.refresh();
+      }
+    }
     if (!quiet) app.announce(t(`Saved ${session?.name || "the agent"}'s profile. It applies from the next turn.`, `บันทึกโปรไฟล์ของ ${session?.name || "เอเจนต์"} แล้ว มีผลตั้งแต่รอบถัดไป`));
     return saved;
+  }
+
+  /** False when the owner kept it where it is. */
+  async function move(sessionId, from, computer) {
+    try { await app.invoke("agent.computer.set", { sessionId, computer }); return true; }
+    catch (err) {
+      const text = app.detailError(err);
+      if (!from || !String(err?.message || err).startsWith("Its work on ")) throw err;
+      const yes = await app.confirm({ title: t("Move it anyway?", "ย้ายเลยไหม"), body: `${text} ${t("If you move it now, work that is not saved is lost.", "ถ้าย้ายตอนนี้ งานที่ยังไม่เซฟจะหาย")}`, yes: t("Move anyway", "ย้ายเลย"), danger: true });
+      if (yes) await app.invoke("agent.computer.set", { sessionId, computer, force: true });
+      return yes;
+    }
   }
 
   async function run(control, fn) {
@@ -511,8 +531,7 @@ export function installAgentProfile(app) {
         repaint();
       }); return;
       case "ap-save-restart": run(b, async () => {
-        await save({ restart: true });
-        app.closeModal();
+        if (await save({ restart: true })) app.closeModal();
       }); return;
     }
   }, true);
@@ -526,7 +545,7 @@ export function installAgentProfile(app) {
   });
   document.addEventListener("change", (e) => {
     // Switching Command / URL redraws the Add fields; keep what was typed.
-    if (e.target.matches?.('#modal form[data-form="ap-save"] select[name="addTransport"], #modal form[data-form="ap-save"] input[name="authMode"], #modal form[data-form="ap-save"] select[name="authSecret"]')) { capture(); repaint(); }
+    if (e.target.matches?.('#modal form[data-form="ap-save"] select[name="addTransport"], #modal form[data-form="ap-save"] input[name="authMode"], #modal form[data-form="ap-save"] select[name="authSecret"], #modal form[data-form="ap-save"] select[name="computer"]')) { capture(); repaint(); }
   });
 
   document.addEventListener("submit", (e) => {
@@ -539,8 +558,7 @@ export function installAgentProfile(app) {
         const made = serverFromAdd(readAdd(f, state.ap.add), state.ap.draft.servers);
         if (!made.error) { state.ap.draft = readDraft(f, state.ap.draft); state.ap.draft.servers.push(made.server); state.ap.adding = false; }
       }
-      await save();
-      app.closeModal();
+      if (await save()) app.closeModal();
     });
   }, true);
 
