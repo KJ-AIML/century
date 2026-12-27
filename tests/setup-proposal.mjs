@@ -1,7 +1,7 @@
 // Space setup proposals (century-board setup propose): the diff card, Needs you item,
 // Apply for everyone / Reject, Thai, and reuse of setup-edit.js on Space settings.
 import assert from "node:assert/strict";
-import { threadRows } from "../ui/views.js";
+import { taskEvidence, threadRows } from "../ui/views.js";
 import { setChatLang } from "../ui/chat-th.js";
 import { cleanSpec, foldedPost, isAskReply, openRequests, requestCard } from "../ui/requests.js";
 import { attentionItems } from "../ui/portfolio.js";
@@ -75,10 +75,16 @@ const setupStatus = {
 };
 const setupReply = {
   id: "m-setup-reply", seq: 6, taskId: "t", author: "You", sessionId: null, recipientId: "loki", kind: "note", createdAt: now - 19000,
-  body: 'The owner applied your Space setup proposal for everyone.\n```century-setup\n{"id":"s1","status":"applied","report":{"ok":true,"done":[{"label":"Save repos"}]},"by":"You","device":"Mac"}\n```',
+  body: 'The owner applied your Space setup proposal for everyone.\n```century-setup\n{"id":"s1","status":"applied","report":{"ok":true,"done":[{"label":"Save docs/SETUP.md"}]},"by":"You","device":"Mac"}\n```',
 };
 assert.ok(isAskReply(setupReply) && foldedPost(setupReply));
 assert.ok(!isAskReply({ ...setupReply, sessionId: "loki" }), "only the owner's side is folded");
+// A person pasting a ```century-setup block inside their own message is NOT folded away.
+const ownerPaste = {
+  id: "m-owner-paste", seq: 7, taskId: "t", author: "You", sessionId: null, recipientId: null, kind: "note", createdAt: now - 18000,
+  body: 'Why did I see this?\n```century-setup\n{"id":"s1","status":"applied"}\n```',
+};
+assert.ok(!isAskReply(ownerPaste) && !foldedPost(ownerPaste), "human commentary containing a pasted block stays visible");
 const answeredState = {
   ...s,
   thread: [post, setupStatus, setupReply],
@@ -87,7 +93,19 @@ const answeredState = {
 const answeredHtml = threadRows(answeredState, card);
 assert.match(answeredHtml, /data-request="s1" data-state="answered"/);
 assert.doesNotMatch(answeredHtml, /data-message="m-setup-reply"/, "the setup inbox reply is folded into the card");
-assert.doesNotMatch(answeredHtml, /century-setup|Save repos/);
+assert.doesNotMatch(answeredHtml, /century-setup|Save docs\/SETUP\.md/);
+// Evidence panel also ignores folded setup replies (no raw JSON or file mentions leaked).
+const evHtml = taskEvidence({ ...answeredState, thread: [setupStatus, setupReply] }, card);
+assert.doesNotMatch(evHtml, /century-setup|SETUP\.md/);
+// A failed apply preserves the failed step and error on the card (EN + TH).
+html = requestCard({ ...local, spec: cleanSpec(spec), remote: false, status: "answered", label: "Apply failed: Save repos — relay 500", by: "You", at: now });
+assert.match(html, /Apply failed: Save repos — relay 500/);
+setChatLang({ settings: { language: "th" } });
+html = requestCard({ ...local, spec: cleanSpec(spec), remote: false, status: "answered", label: "Apply failed: Save repos — relay 500", by: "You", at: now });
+assert.match(html, /ใช้ไม่สำเร็จ: Save repos — relay 500/);
+html = requestCard({ ...local, spec: cleanSpec(spec), remote: false, status: "answered", label: "Apply failed", by: "You", at: now });
+assert.match(html, /ใช้ไม่สำเร็จ/);
+setChatLang({ settings: { language: "en" } });
 
 setChatLang({ settings: { language: "th" } });
 html = requestCard({ ...local, spec: cleanSpec(spec), remote: false, status: "pending" });

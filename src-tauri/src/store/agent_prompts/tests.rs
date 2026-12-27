@@ -447,4 +447,45 @@ fn a_setup_proposal_posts_a_card_and_does_not_apply_until_answered() {
     store.apply("prompt.answer", json!({"id": s2["id"], "choice": "reject", "setupStatus": "rejected"})).unwrap();
     store.apply("message.post", json!({"taskId": task["id"], "sessionId": loki["id"], "kind": "note", "body": "Still waiting on your language choice."})).unwrap();
     assert_eq!(store.apply("prompt.poll", json!({"id": q["id"]})).unwrap()["status"], "pending");
+    // A failed apply records the failed step and error in answerLabel so the card still shows why it stopped.
+    let s3 = store.apply("setup.propose", json!({"sessionId": loki["id"], "spec": spec, "taskId": task["id"]})).unwrap();
+    let failed = store.apply("prompt.answer", json!({
+        "id": s3["id"], "choice": "apply", "setupStatus": "failed",
+        "report": {"ok": false, "failed": {"op": "repos", "label": "Save repos", "error": "relay 500"}, "done": []}
+    })).unwrap();
+    assert_eq!(failed["answerLabel"], "Apply failed: Save repos — relay 500");
+}
+
+#[test]
+fn plain_question_survives_setup_and_ask_replies() {
+    let (_dir, store, task, loki) = setup();
+    let q = store.apply("input.create", json!({"taskId": task["id"], "sessionId": loki["id"], "target": "you", "label": "Which language?"})).unwrap();
+    let open = |s: &Store| -> i64 {
+        s.db.lock().unwrap().query_row(
+            "SELECT count(*) FROM project_inputs WHERE id=?1 AND answer_id IS NULL",
+            [q["id"].as_str().unwrap()],
+            |r| r.get(0),
+        ).unwrap()
+    };
+    assert_eq!(open(&store), 1);
+    let detail = json!({"space": {"id": "sp1", "pinnedBrief": "Old.", "blueprint": {"folders": ["docs"], "credentials": []}},
+        "channels": [{"id": "c1", "name": "general", "kind": "chat", "topic": ""}], "files": []});
+    let spec = crate::setup_propose::check_proposal(&json!({"brief": "New brief."}), &detail).unwrap();
+    let s = store.apply("setup.propose", json!({"sessionId": loki["id"], "spec": spec, "taskId": task["id"]})).unwrap();
+    store.apply("prompt.answer", json!({"id": s["id"], "choice": "reject", "setupStatus": "rejected"})).unwrap();
+    store.apply("message.post", json!({"taskId": task["id"], "sessionId": loki["id"], "kind": "note", "body": "Still waiting."})).unwrap();
+    assert_eq!(open(&store), 1, "plain question stays open after a setup reply");
+    let a = ask(&store, &loki, json!({})).unwrap();
+    store.apply("prompt.answer", json!({"id": a["id"], "answers": {"Which language?": "Thai", "Where should I save it?": "Desktop"}})).unwrap();
+    store.apply("message.post", json!({"taskId": task["id"], "sessionId": loki["id"], "kind": "note", "body": "Still waiting on plain question."})).unwrap();
+    assert_eq!(open(&store), 1, "plain question stays open after an ask reply");
+}
+
+#[test]
+fn direct_setup_block_does_not_close_an_ask() {
+    let (_dir, store, task, loki) = setup();
+    let q = ask(&store, &loki, json!({})).unwrap();
+    let body = crate::setup_propose::setup_reply_body("s1", "rejected", &json!({}), "You", "Mac");
+    store.apply("message.post", json!({"taskId": task["id"], "author": "You", "recipientId": loki["id"], "kind": "note", "body": body})).unwrap();
+    assert_eq!(store.apply("prompt.poll", json!({"id": q["id"]})).unwrap()["status"], "pending");
 }

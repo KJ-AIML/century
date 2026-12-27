@@ -838,13 +838,14 @@ function evidenceSkeleton() {
 
 export function taskEvidence(s, task) {
   if (s.threadFor !== task.id) return evidenceSkeleton();
-  const rows = s.thread.filter(post=>["reference","result","decision","handoff"].includes(post.kind)).slice().reverse();
+  const visible = s.thread.filter(post => !foldedPost(post) && !isTurnMarker(post));
+  const rows = visible.filter(post=>["reference","result","decision","handoff"].includes(post.kind)).slice().reverse();
   const mentioned=new Map();
   const filePattern=/[\w./-]+\.(?:html|css|json|md|rs|js|ts|py|tsx|jsx|png|webp|jpe?g|svg)\b/gi;
-  for (const post of s.thread.slice().reverse()) {
+  for (const post of visible.slice().reverse()) {
     for (const file of String(post.body||"").match(filePattern)||[]) if (!mentioned.has(file)) mentioned.set(file,post);
   }
-  const active=s.thread.find(post=>post.id===s.evidenceId)||rows[0]||mentioned.values().next().value;
+  const active=visible.find(post=>post.id===s.evidenceId)||rows[0]||mentioned.values().next().value;
   if (!active) return '<h3>'+L("Evidence")+'</h3><p>'+L("File mentions, references and results from this conversation appear here.")+'</p>';
   // Machine lines (request and checkpoint markers) stay out of the preview (KJ, 2026-12-14).
   const shown=stripCheckpoint(stripMarker(active.body));

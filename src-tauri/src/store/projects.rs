@@ -211,6 +211,13 @@ pub(super) fn create_input(db: &Connection, p: &Value) -> Result<Value> {
 /// - A post by the agent after a person posted on the card (after the question) answers it with
 ///   that person's first such post.
 pub(super) fn settle_inputs(db: &Connection, message: &Value) -> Result<()> {
+    let body = message["body"].as_str().unwrap_or("");
+    if crate::prompts::marker(body).is_some()
+        || body.contains(&format!("\n```{}\n", crate::prompts::ASK_ANSWER_FENCE))
+        || body.contains(&format!("\n```{}\n", crate::setup_propose::SETUP_ANSWER_FENCE))
+    {
+        return Ok(());
+    }
     let task = field(message, "taskId");
     let seq = message["seq"].as_i64().unwrap_or(0);
     let (agent, answer) = match message["sessionId"].as_str() {
@@ -230,6 +237,9 @@ pub(super) fn settle_inputs(db: &Connection, message: &Value) -> Result<()> {
                    SELECT max(q.seq) FROM project_inputs i JOIN messages q ON q.id=i.question_id
                    WHERE i.task_id=?1 AND i.session_id=?2 AND i.target='you' AND i.answer_id IS NULL)
                  AND m.quote_part=0
+                 AND m.body NOT LIKE '%century-answer: {%'
+                 AND m.body NOT LIKE '%```century-answers%'
+                 AND m.body NOT LIKE '%```century-setup%'
                  AND NOT EXISTS (SELECT 1 FROM project_inputs x WHERE x.answer_id=m.id)
                  ORDER BY m.seq LIMIT 1",
                 params![task, agent, seq],
