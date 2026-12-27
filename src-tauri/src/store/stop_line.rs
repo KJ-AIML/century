@@ -26,11 +26,13 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS stop_line(k TEXT PRIMARY KEY, v REAL NOT NULL);
          CREATE TABLE IF NOT EXISTS plan_readings(provider TEXT PRIMARY KEY, left_pct REAL NOT NULL, reset_at INTEGER NOT NULL, read_at INTEGER NOT NULL);
-         CREATE TABLE IF NOT EXISTS key_spend(session_id TEXT PRIMARY KEY, month TEXT NOT NULL, usd REAL NOT NULL, night_usd REAL NOT NULL DEFAULT 0, night_since INTEGER NOT NULL DEFAULT 0);
+         CREATE TABLE IF NOT EXISTS key_spend(session_id TEXT PRIMARY KEY, month TEXT NOT NULL, usd REAL NOT NULL);
          CREATE TABLE IF NOT EXISTS stop_line_pass(session_id TEXT PRIMARY KEY, until INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS stop_line_held(session_id TEXT PRIMARY KEY, what TEXT NOT NULL, since INTEGER NOT NULL);",
     )?;
-    Ok(())
+    // The night shift came after the stop line.
+    night::add_column(db, "key_spend", "night_usd", "REAL NOT NULL DEFAULT 0")?;
+    night::add_column(db, "key_spend", "night_since", "INTEGER NOT NULL DEFAULT 0")
 }
 
 pub(super) fn is_op(op: &str) -> bool {
