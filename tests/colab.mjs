@@ -1,0 +1,77 @@
+// Colab computers (ui/colab.js): the list, the Start dialog, "Works on" and a model as a Custom API.
+import assert from "node:assert/strict";
+import { colabDialog, colabLogin, colabModels, colabSection, onFor, worksOnSection } from "../ui/colab.js";
+import { setChatLang } from "../ui/chat-th.js";
+import { startApp } from "./visual/app-page.mjs";
+
+const now = Date.now(), evil = "<img src=x onerror=alert(1)>";
+const computer = (more = {}) => ({ name: "colab-agents", use: "agents", machine: "cpu", state: "online", step: "", error: "", startedAt: now - 72 * 60000, agents: [{ id: "m", name: "Molt " + evil, working: true }], model: "", url: null, ...more });
+const gpu = computer({ name: "colab-model", use: "model", machine: "l4", model: "qwen3:8b", url: "http://localhost:47101", agents: [] });
+const s = (computers, more = {}) => ({ colab: { data: { available: true, why: null, units: 537.9, computers, ...more } } });
+
+assert.equal(colabSection({}), "", "nothing before the first answer");
+let html = colabSection(s([computer(), gpu]), now);
+assert.doesNotMatch(html, /<img src=x/);
+assert.match(html, /Colab · CPU · Molt .* is working · on for 1 h 12 min/);
+assert.match(html, /Colab · L4 · serving qwen3:8b/);
+assert.match(html, /537 compute units left\./);
+assert.match(html, /keeps using units while Century is closed/);
+html = colabSection(s([computer({ state: "failed", error: "Google closed this Colab computer. Work saved to git is still here." })]), now);
+assert.match(html, /role="alert">Google closed/);
+assert.doesNotMatch(html, /cb-terminal/, "no terminal without a connection");
+assert.match(html, /cb-stop/);
+html = colabSection(s([], { available: false, units: null, why: "Colab computers work on a Mac for now." }), now);
+assert.match(html, /on a Mac for now/);
+assert.doesNotMatch(html, /cb-new|compute units/);
+assert.equal(onFor(20 * 60000), "20 min");
+
+const dialog = (d, keys = ["ANTHROPIC_API_KEY"]) => colabDialog({ dialog: { type: "colab-start", ...d } }, keys);
+assert.match(dialog({}), /name="keyName"[\s\S]*ANTHROPIC_API_KEY/);
+assert.match(dialog({}, []), /Add one in Tools &amp; secrets first/);
+html = dialog({ use: "model" });
+assert.match(html, /name="model"/);
+assert.doesNotMatch(html, /name="keyName"|value="cpu"/, "a model needs a GPU and no key");
+assert.equal((html.match(/units an hour/g) || []).length, 0, "no rate that nobody measured");
+
+const agent = (more = {}) => ({ id: "m", provider: "Claude", mode: "linked", computer: "", ...more });
+assert.equal(worksOnSection(s([gpu]), agent()), "", "no computer for agents");
+assert.equal(worksOnSection(s([computer()]), agent({ provider: "Grok" })), "");
+assert.equal(worksOnSection(s([computer()]), agent({ mode: "managed" })), "");
+assert.match(worksOnSection(s([computer()]), agent()), /<option value="colab-agents">colab-agents<\/option>/);
+assert.match(worksOnSection(s([]), agent({ computer: "colab-agents" })), /value="colab-agents" selected>colab-agents · closed/);
+assert.deepEqual(colabLogin(s([gpu]), "colab-model", "Claude"), { baseUrl: "http://localhost:47101", customModel: "qwen3:8b", customSecret: "", apiFormat: "openai-completions" });
+assert.equal(colabLogin(s([gpu]), "colab-model", "Codex").baseUrl, "http://localhost:47101/v1");
+assert.match(colabModels(s([gpu]), agent()), /ap-use-colab/);
+for (const x of [agent({ provider: "Agy" }), agent({ computer: "colab-agents" })]) assert.equal(colabModels(s([gpu]), x), "");
+assert.equal(colabModels(s([{ ...gpu, state: "starting" }]), agent()), "");
+setChatLang({ settings: { language: "th" } });
+assert.match(colabSection(s([computer({ state: "starting", step: "Connecting…" })]), now), /กำลังเชื่อมต่อ…/);
+setChatLang({});
+
+const app = await startApp();
+if (app) {
+  try {
+    const p = await app.open({ kind: "space", rich: true, chanMode: "on", colab: "on", view: { view: "space", activeSpaceId: "sp1", activeSpaceChannelId: "c-board" } });
+    await p.click('#space-rail .sb-head-actions [data-act="space-settings"]');
+    await p.until(p.q("#sa-colab .cb-row"), "the list");
+    // Work that can't be saved: asked a second time before anything is lost.
+    await p.run("window.__colabUnsaved = true");
+    await p.click('[data-act="cb-stop"][data-id="colab-agents"]');
+    await p.click('#confirm [data-confirm="yes"]');
+    await p.until(`document.querySelector("#confirm")?.textContent.includes("no space left")`, "the second question");
+    assert.deepEqual(await p.run("window.__colabStops"), [{ name: "colab-agents" }]);
+    await p.click('#confirm [data-confirm="no"]');
+    await p.until(`!document.querySelector("#confirm")`, "closed");
+    assert.equal((await p.run("window.__colabStops")).length, 1, "it stays on");
+    await p.click('[data-act="cb-new"]');
+    await p.type('.cb-dialog [name="keyName"]', "OPENAI_API_KEY");
+    await p.click('.cb-dialog [name="use"][value="model"]');
+    await p.until(p.q('.cb-dialog [name="model"]'), "the model field");
+    await p.type('.cb-dialog [name="model"]', "qwen3:8b");
+    await p.click(".cb-dialog button[type=submit]");
+    await p.until(p.q('[data-computer="colab-model-2"]'), "the new row");
+    assert.deepEqual(await p.run("window.__colabStart"), { use: "model", machine: "t4", idleMinutes: 30, keyName: "", model: "qwen3:8b" });
+    await p.done();
+  } finally { await app.stop(); }
+}
+console.log("PASS colab");

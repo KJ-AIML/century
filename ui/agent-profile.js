@@ -9,6 +9,7 @@ import { esc, icon } from "./visuals.js";
 import { askTemplateDelete, driftNotice } from "./agent-library.js";
 import * as sk from "./skeleton.js";
 import { agentFace } from "./faces.js";
+import { colabLogin, colabModels, worksOnSection } from "./colab.js";
 
 let TH = false;
 const T = (en, th) => (TH ? th : en);
@@ -72,7 +73,7 @@ export function billingWords(authKey) {
   return authKey ? T(`Billing: API key · ${authKey}`, `การคิดเงิน: API key · ${authKey}`) : T("Billing: subscription (the CLI's own login)", "การคิดเงิน: แพ็กเกจที่สมัครไว้ (ล็อกอินของ CLI เอง)");
 }
 
-function signInSection(ap, provider) {
+function signInSection(ap, provider, models = "") {
   const d = ap.draft, vars = ap.data?.support?.apiKey || [];
   if (!vars.length && !["Pi","OpenCode"].includes(provider)) {
     return `<p class="field-note ap-unsupported">${icon("info", 13)}<span>${esc(T(`API key sign-in: not supported by ${provider}. It uses its own login.`, `ล็อกอินด้วย API key: ${provider} ไม่รองรับ ใช้ล็อกอินของมันเอง`))}</span></p>`;
@@ -84,7 +85,7 @@ function signInSection(ap, provider) {
       ${vars.length ? `<label class="ap-check-row"><input type="radio" name="authMode" value="apiKey"${api ? " checked" : ""} /><span>${T("API key from this device's secrets", "API key จากความลับในเครื่องนี้")}</span></label>` : ""}
       <label class="ap-check-row"><input type="radio" name="authMode" value="custom"${custom ? " checked" : ""} /><span>${T("Custom API","Custom API")}</span></label>
     </div>
-    ${custom ? customApiFields(ap, provider) : ""}
+    ${custom ? models + customApiFields(ap, provider) : ""}
     ${api ? `<label class="field"><span>${T("API key", "API key")}</span><select name="authSecret"><option value="">${T("Choose a secret…", "เลือกความลับ…")}</option>${keys.map((k) => `<option value="${esc(k)}"${d.authSecret === k ? " selected" : ""}>${esc(k)}</option>`).join("")}</select></label>
       ${keys.length ? "" : `<p class="field-note">${T("No secrets on this device for this Space yet. Add the key in Tools & secrets.", "ยังไม่มีความลับของ Space นี้ในเครื่อง เพิ่ม key ได้ที่ เครื่องมือและความลับ")}</p>`}
       <p class="field-note">${esc(T(`Century sets ${vars.join(" and ")} for this agent only, in Century's terminal or its managed run. The key stays on this device.`, `Century ตั้ง ${vars.join(" และ ")} ให้เอเจนต์นี้เท่านั้น ในเทอร์มินัลของ Century หรือ managed run ค่า key อยู่แค่ในเครื่องนี้`))}</p>
@@ -236,8 +237,9 @@ export function agentProfileDialog(s) {
       <label class="field"><span class="sr-only">${T("Custom instructions", "คำสั่งเฉพาะ")}</span><textarea name="instructions" rows="6" maxlength="8000" placeholder="${esc(T("What this agent should always do, and never do.", "สิ่งที่เอเจนต์นี้ต้องทำเสมอ และห้ามทำ"))}">${esc(d.instructions || "")}</textarea></label>
       <label class="ap-check-row"><input type="checkbox" name="instructionsPrivate"${d.instructionsPrivate ? " checked" : ""} /><span>${T("Keep instructions on this device. Other devices see the role and persona only.", "เก็บคำสั่งไว้ในเครื่องนี้ เครื่องอื่นเห็นแค่บทบาทและบุคลิก")}</span></label>
     </section>
-    <section class="ap-sec" aria-labelledby="ap-sec-auth"><h3 id="ap-sec-auth">${T("Sign-in", "การล็อกอิน")}</h3>${signInSection(ap, provider)}</section>
+    <section class="ap-sec" aria-labelledby="ap-sec-auth"><h3 id="ap-sec-auth">${T("Sign-in", "การล็อกอิน")}</h3>${signInSection(ap, provider, d.authMode === "custom" ? colabModels(s, session) : "")}</section>
     <section class="ap-sec" aria-labelledby="ap-sec-mcp"><h3 id="ap-sec-mcp">${T("Tools & MCP", "เครื่องมือและ MCP")}</h3>${mcp}${tools}</section>
+    ${worksOnSection(s, session, d.computer)}
     ${autostartSection(data, d, session)}
     <div class="ap-save-template"><label class="field"><span>${T("Save role, persona and instructions as a template", "บันทึกบทบาท บุคลิก และคำสั่งเป็นเทมเพลต")}</span>
       <span class="input-with-button"><input name="templateName" maxlength="60" autocomplete="off" placeholder="${esc(T("Template name", "ชื่อเทมเพลต"))}" value="${esc(d.templateName || "")}" />
@@ -283,7 +285,7 @@ export function readDraft(form, draft) {
   if (!form) return draft;
   const val = (n) => form.elements[n]?.value ?? undefined;
   const out = { ...draft };
-  for (const k of ["role", "persona", "instructions", "template", "templateName", "baseUrl", "customModel", "customSecret", "apiFormat"]) if (val(k) !== undefined) out[k] = val(k);
+  for (const k of ["role", "persona", "instructions", "template", "templateName", "baseUrl", "customModel", "customSecret", "apiFormat", "computer"]) if (val(k) !== undefined) out[k] = val(k);
   for (const k of ["instructionsPrivate", "mcpExclusive", "autostart"]) if (form.elements[k]) out[k] = form.elements[k].checked;
   const mode = form.querySelector('input[name="authMode"]:checked');
   if (mode) out.authMode = mode.value;
@@ -377,6 +379,7 @@ export function installAgentProfile(app) {
       const [data, templates] = await Promise.all([
         app.invoke("agent.profile.get", { sessionId }),
         app.invoke("agent.templates.list", {}).catch(() => []),
+        app.colab(),
       ]);
       if (state.ap?.sessionId !== sessionId) return;
       state.ap.data = data;
@@ -393,6 +396,8 @@ export function installAgentProfile(app) {
     if (!ap?.draft) return null;
     const session = (state.data?.sessions || []).find((x) => x.id === ap.sessionId);
     const saved = await app.invoke("agent.profile.set", { ...profilePayload(ap.sessionId, ap.draft), restart });
+    const computer = ap.draft.computer;
+    if (computer !== undefined && computer !== (session?.computer || "")) await app.invoke("agent.computer.set", { sessionId: ap.sessionId, computer });
     ap.data = saved;
     ap.draft = { ...draftFrom(saved), templateName: ap.draft.templateName };
     await app.refresh();
@@ -431,6 +436,12 @@ export function installAgentProfile(app) {
           document.querySelector(".ap-test")?.scrollIntoView({block:"nearest"});
         } finally { b.textContent = t("Test connection","ทดสอบการเชื่อมต่อ"); }
       }); return;
+      case "ap-use-colab": {
+        const login = colabLogin(state, id, state.data.sessions.find((x) => x.id === ap.sessionId)?.provider);
+        capture();
+        if (login) { Object.assign(ap.draft, login); ap.apiTest = null; repaint(); }
+        return;
+      }
       case "ap-use-opencode": run(b, async () => {
         if (!ap?.openCodeId) return;
         const {baseUrl,customModel,customSecret} = capture().draft;

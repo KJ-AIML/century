@@ -62,6 +62,7 @@ const paths = {
   activity: '<path d="M2 12h5l3-7 4 14 3-7h5"/>',
   corner: '<path d="M18 5v11H5m5-5-5 5 5 5"/>',
   play: '<path d="m7 4 13 8-13 8z"/>',
+  cloud: '<path d="M7 18.5h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 9.6 4.5 4.5 0 0 0 7 18.5Z"/>',
   laptop: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>',
   monitor:
     '<rect x="2.5" y="4.5" width="19" height="13" rx="2"/><path d="M12 18v3m-4 0h8"/>',

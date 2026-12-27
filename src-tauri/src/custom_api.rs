@@ -470,11 +470,14 @@ mod tests {
                 let mut line = String::new();
                 reader.read_line(&mut line).unwrap();
                 assert!(line.starts_with(&format!("POST {path} HTTP/")));
-                let mut found = false;
+                let (mut found, mut length) = (false, 0);
                 loop {
                     line.clear();
                     if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
                         break;
+                    }
+                    if let Some(n) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = n.trim().parse().unwrap();
                     }
                     if line.to_ascii_lowercase().starts_with(header)
                         && line.contains("made-up-only")
@@ -483,6 +486,8 @@ mod tests {
                     }
                 }
                 assert!(found);
+                // Closing with the body unread can reset the connection before the reply is read.
+                std::io::Read::read_exact(&mut reader, &mut vec![0u8; length]).unwrap();
                 let body = response.to_string();
                 write!(stream,"HTTP/1.1 {status} Test\r\nLocation: {base}/elsewhere\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
             });

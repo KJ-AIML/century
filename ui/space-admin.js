@@ -13,6 +13,7 @@ import { agentProfileFacts, agentProfileButton, roleBadge, roleOf } from "./agen
 import { spaceSetupState, spaceSetupSections, deviceReposSection } from "./setup-edit.js";
 import { loadDevices, deviceRows, setupSummary, confirmation } from "./device-access.js";
 import { agentFace, thaiPlaceMark } from "./faces.js";
+import { colabSection } from "./colab.js";
 
 let TH = false;
 const T = (en, th) => (TH ? th : en);
@@ -288,6 +289,7 @@ export function spaceSettingsPage(s, detail) {
           <small>${d.online ? T("Online", "ออนไลน์") : T("Offline", "ออฟไลน์")}</small>
           <span class="sa-device-agents">${(d.agents || []).map((a) => `<span class="sa-chip">${agentFace(a, "tiny")}${esc(a.name)}</span>`).join("") || `<small>${T("No agents", "ไม่มีเอเจนต์")}</small>`}</span></li>`).join("")
         : `<li class="sa-device is-empty">${T("No device has checked in yet.", "ยังไม่มีเครื่องไหนเชื่อมต่อ")}</li>`}</ul>`}
+      ${colabSection(s)}
       <div class="sa-foot">${access ? `<button type="button" class="button" data-act="invite-device">${T("Invite a device…","เชิญอุปกรณ์…")}</button>` : ""}${membersChannel ? `<button type="button" class="button" data-act="open-members" data-id="${esc(membersChannel.channelId)}">${icon("people", 14)}${T("Open members", "เปิดรายชื่อสมาชิก")}</button>` : `<span class="field-note">${T("Join a channel on this device to see the live member list.", "เข้าร่วมห้องบนเครื่องนี้เพื่อดูรายชื่อสมาชิกแบบสด")}</span>`}${access ? `<small class="da-hint">${guest ? T("Only full-access devices can remove others.","เฉพาะเครื่องที่มีสิทธิ์เต็มนำเครื่องอื่นออกได้") : T("Removal ends access immediately.","เมื่อนำออก สิทธิ์จะสิ้นสุดทันที")}</small>` : ""}</div>
     </section>`;
 

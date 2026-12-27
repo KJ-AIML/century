@@ -52,6 +52,7 @@ import { installSwap } from "./swap.js";
 import { installFileHistory } from "./file-history.js";
 import { installMemory, memoryPage } from "./memory.js";
 import { installNight, nightPage } from "./night.js";
+import { installColab } from "./colab.js";
 import { autostartNotice } from "./agent-autostart.js";
 import { installProjectAdmin } from "./project-admin.js";
 import { editActions, conversationMenus } from "./context-actions.js";
@@ -2191,6 +2192,7 @@ async function act(button) {
     // Settings lists the saved keys too (the routing assistant picks one).
     spaceAdmin.loadSecrets(spaceId);
     if (state.spaceSection === "settings") {
+      void colabUi.load();
       if (activeRelay(state)?.id && !activeRelay(state).offline) loadDevices(state,spaceId,invoke,paint);
       invoke("desktop.spaceReposStatus", { spaceId }).then((res) => {
         if (state.spaceSetup?.spaceId === spaceId) {
@@ -3897,7 +3899,7 @@ const setupEdit = installSetupEdit({
 });
 // Agent profiles (agent-profile.js): role, persona, instructions, Tools & MCP per session.
 installAgentProfile({
-  state, invoke, detailError,
+  state, invoke, detailError, colab: () => colabUi.load(),
   openDialog: (d) => openDialog(d),
   closeModal: () => closeModal(),
   repaintDialog: () => paintDialog(),
@@ -3931,6 +3933,8 @@ installMemory({ state, invoke, detailError, announce: (text, error) => announce(
     else { leaveSpaceContext(); switchWorkspace(id, "memory"); }
   } });
 installNight({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh(), confirm: confirmDialog, app: { openDialog: (d) => openDialog(d), closeModal: () => closeModal(), clearDrafts: (...keys) => clearDrafts(...keys) } });
+const colabUi = installColab({ state, invoke, detailError, paint: () => paint(), openDialog: (d) => openDialog(d), closeModal: () => closeModal(), repaintDialog: () => paintDialog(),
+  announce: (text, error) => announce(text, error), confirm: confirmDialog, openTerminal: (task) => openTaskTerminal({ ...task, workspaceName: "Colab", invoke, onError: showError }) });
 installContextCare({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh() });
 // Space management (space-admin.js): Tools & secrets, Space settings, Leave / Delete, agent profiles.
 const spaceAdmin = installSpaceAdmin({

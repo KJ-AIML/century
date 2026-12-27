@@ -517,6 +517,13 @@ function adminViews() {
     sv("space-tools-reveal-shown", [...tools, { click: '#page [data-act="sa-secret-reveal"][data-id="GITHUB_TOKEN"]' }, { click: '#modal [data-act="sa-secret-reveal-confirm"]' }, { wait: "#modal #sa-secret-value" }]),
     sv("space-tools-delete", [...tools, { click: '#page [data-act="sa-secret-delete"][data-id="OPENAI_API_KEY"]' }, { wait: '#modal [data-dialog="space-admin-secret-delete"]' }]),
     sv("space-settings", settings),
+    // Colab computers (colab.js): the list, no command line tool, the two dialogs.
+    ...["", "th"].flatMap((lang) => {
+      const o = { colab: "on", ...(lang ? { lang } : {}), widths: [1360, 840] }, n = lang ? "-th" : "", see = { eval: `(() => { document.querySelector("#sa-colab").scrollIntoView({ block: "center" }); return true; })()` };
+      const list = [...settings, { wait: "#page #sa-colab .cb-row" }, see], ask = [...list, { click: '#page [data-act="cb-new"]' }, { wait: "#modal .cb-dialog" }];
+      return [sv("colab-list" + n, list, o), sv("colab-off" + n, [...settings, { wait: "#page #sa-colab" }, see], { ...o, colab: "off" }), sv("colab-start" + n, ask, o),
+        sv("colab-start-model" + n, [...ask, { click: '#modal .cb-use input[value="model"]' }, { wait: '#modal .cb-dialog [name="model"]' }], o)];
+    }),
     sv("space-settings-th", settings, { lang: "th", widths: [1360] }),
     sv("space-setup", [...settings, { click: '#page .sa-nav [data-act="sa-jump"][data-id="sa-setup"]' }, { wait: "#page #sa-setup" }], { setup: true }),
     sv("space-setup-th", [...settings, { click: '#page .sa-nav [data-act="sa-jump"][data-id="sa-setup"]' }, { wait: "#page #sa-setup" }], { setup: true, lang: "th", widths: [1360] }),
@@ -685,6 +692,12 @@ function agentProfileViews() {
       ...(switchAgent ? [{click:'#modal [data-act="ap-use-opencode"]'},{wait:'#modal form[data-id="s5"] input[name="customModel"][value="chat-model"]'}] : []),
       { eval: `document.querySelector('#modal #ap-sec-auth').scrollIntoView({block:'start'})` }
     ], { lang:"th", widths:[1360], tags:["win-light"] })),
+    ...["", "th"].flatMap((lang) => {
+      const o = { colab: "on", ...(lang ? { lang } : {}), view: { view: "desk", workspaceId: "ws1", sessionId: "s2" }, widths: [1360] }, n = lang ? "-th" : "";
+      const at = (sel) => ({ eval: `(() => { document.querySelector('${sel}').scrollIntoView({ block: "center" }); return true; })()` });
+      return [r("colab-works-on" + n, [...dialog, { wait: "#modal #ap-sec-computer" }, at("#modal #ap-sec-computer")], o),
+        r("colab-as-api" + n, [...dialog, { click: '#modal input[name="authMode"][value="custom"]' }, { click: '#modal [data-act="ap-use-colab"]' }, { wait: '#modal [name="customModel"][value="qwen3:8b"]' }, at("#modal .cb-models")], o)];
+    }),
     r("agent-profile-api-key", [...dialog, { click: '#modal input[name="authMode"][value="apiKey"]' }, { wait: '#modal select[name="authSecret"]' }], two),
     r("agent-profile-api-key-th", [...dialog, { click: '#modal input[name="authMode"][value="apiKey"]' }, { wait: '#modal select[name="authSecret"]' }], { lang: "th", widths: [1360] }),
     r("agent-autostart-setting", [...dialog, { focus: '#modal input[name="autostart"]' }], { autostart: true, keepFocus: true, widths: [1360, 840] }),

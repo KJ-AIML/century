@@ -1,0 +1,21 @@
+/* Colab computers (colab.js). Rows are the device rows of Space settings (device-invite.css). */
+#sa-members .cb { display: grid; gap: 10px; margin-top: 18px; }
+#sa-members .cb h3 { margin: 0; }
+.da-rows .cb-row .button { margin-left: 0; flex: none; }
+.cb-state { flex: none !important; font-size: 12px; font-weight: 500; }
+.cb-state[data-state="online"] { color: var(--ok-fg); }
+.cb-state[data-state="failed"], .cb-row .cb-error { color: var(--danger-fg); }
+.cb-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--fg-muted); }
+.cb-uses { display: grid; gap: 8px; }
+.cb-use { display: flex; flex-direction: row; align-items: center; gap: 12px; padding: 11px 14px; border: 1px solid transparent; border-radius: 10px; cursor: pointer; }
+.cb-use:has(input:checked) { border-color: var(--border-subtle); background: var(--bg-inset); }
+.cb-use input { flex: none; width: auto; margin: 0; }
+.cb-use span { flex: 1; min-width: 0; }
+#modal:has(.cb-dialog) { width: min(600px, calc(100vw - 32px)); }
+.cb-use strong { display: block; font-size: 13.5px; font-weight: 500; }
+.cb-use small { display: block; margin-top: 3px; font-size: 12.5px; color: var(--fg-muted); }
+.cb-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.cb-dialog .field-note { margin: 0; }
+.cb-dialog .cb-warn { margin: 0; font-size: 12.5px; color: var(--warn-fg); }
+.cb-models { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 560px) { .cb-pair { grid-template-columns: 1fr; } }

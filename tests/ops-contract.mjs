@@ -43,7 +43,7 @@ const ui = uiOps(
     .map((f) => [`ui/${f}`, readFileSync(join(uiDir, f), "utf8")]),
 );
 const rust = rustOps(
-  ["lib.rs", "controller.rs", "spaces.rs", "controller/profiles.rs"].map((f) => readFileSync(join(root, "src-tauri", "src", f), "utf8")),
+  ["lib.rs", "controller.rs", "spaces.rs", "controller/profiles.rs", "controller/colab.rs"].map((f) => readFileSync(join(root, "src-tauri", "src", f), "utf8")),
 );
 
 // Self-test of the extractors on the shapes that matter.
