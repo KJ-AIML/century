@@ -47,6 +47,7 @@ export function dayWords(days) {
 const WHY = {
   line: () => T("Waiting: its plan is at the part you keep", "รอก่อน โควตาเหลือเท่าที่กันไว้แล้ว"),
   hold: () => T("Waiting: this agent is on hold", "รอก่อน เอเจนต์ตัวนี้พักอยู่"),
+  start: () => T("Couldn't start its agent. Tick again to retry", "เปิดเอเจนต์ไม่ได้ เอาติ๊กออกแล้วติ๊กใหม่เพื่อลองอีกครั้ง"),
 };
 const DOWN = new Set(["offline", "stopped", "failed"]);
 
@@ -78,8 +79,8 @@ function cardRow(s, ws, task, agents, shift) {
 }
 
 function rules(shift) {
-  const pick = (key, list, label) => `<select data-night="${key}" aria-label="${esc(label)}">${[...new Set([...list, shift[key]])].sort((a, b) => a - b).map((n) => `<option value="${n}"${n === shift[key] ? " selected" : ""}>${esc(key === "usd" ? (n ? "$" + n : T("No limit", "ไม่จำกัด")) : n + "%")}</option>`).join("")}</select>`;
-  const time = (key, label) => `<input type="time" data-night="${key}" value="${hm(shift[key])}" aria-label="${esc(label)}" required>`;
+  const pick = (key, list, label) => `<select id="nt-${key}" data-night="${key}" aria-label="${esc(label)}">${[...new Set([...list, shift[key]])].sort((a, b) => a - b).map((n) => `<option value="${n}"${n === shift[key] ? " selected" : ""}>${esc(key === "usd" ? (n ? "$" + n : T("No limit", "ไม่จำกัด")) : n + "%")}</option>`).join("")}</select>`;
+  const time = (key, label) => `<input type="time" id="nt-${key}" data-night="${key}" data-draft="night-${key}" value="${hm(shift[key])}" aria-label="${esc(label)}" required>`;
   const row = (label, right, title = "") => `<div class="nt-rule"${title ? ` title="${esc(title)}"` : ""}><dt>${esc(label)}</dt><dd>${right}</dd></div>`;
   const l = { keep: T("Stop when the plan is down to", "หยุดเมื่อโควตาเหลือ"), usd: T("Most to spend per API key agent", "ค่า API สูงสุดต่อเอเจนต์"), start: T("Starts", "เริ่มกะ"), end: T("Ends", "เลิกกะ") };
   return `<dl class="nt-rules">${row(l.keep, pick("keep", [10, 20, 30, 40, 50], l.keep))}${row(l.usd, pick("usd", [0, 1, 3, 5, 10, 20], l.usd), T("Counted every 15 minutes from the CLI's own records.", "นับทุก 15 นาทีจากบันทึกของ CLI"))}` +
@@ -122,7 +123,7 @@ function routineRow(s, r) {
   const off = r.offReason === "fails" ? `<small class="nt-off">${esc(T("Turned itself off after 3 runs without an answer", "ปิดตัวเองเพราะไม่ตอบ 3 รอบติดกัน"))}</small>` : "";
   return `<li class="mm-row" data-routine="${esc(r.id)}">${session ? agentFace(session, "mm-face") : ""}<div class="mm-say"><strong>${esc(r.title)}</strong><small>${esc(small)}</small>${off}</div><div class="mm-acts">` +
     `<button type="button" class="ap-switch${on ? " is-on" : ""}" role="switch" aria-checked="${on}" aria-label="${esc(r.title)}" data-act="night-enable" data-id="${esc(r.id)}"></button>` +
-    `<details class="hm-menu mm-menu"><summary class="hm-icon" title="${esc(T("More", "เพิ่มเติม"))}" aria-label="${esc(T("More actions", "คำสั่งเพิ่มเติม"))}: ${esc(r.title)}">${icon("dots", 14)}</summary><div class="hm-menu-pop" role="menu">${menu}</div></details></div></li>`;
+    `<details class="hm-menu mm-menu" data-expand="routine-menu-${esc(r.id)}"><summary class="hm-icon" title="${esc(T("More", "เพิ่มเติม"))}" aria-label="${esc(T("More actions", "คำสั่งเพิ่มเติม"))}: ${esc(r.title)}">${icon("dots", 14)}</summary><div class="hm-menu-pop" role="menu">${menu}</div></details></div></li>`;
 }
 
 export function nightPage(s, ws = s.workspaceId) {
@@ -170,6 +171,12 @@ export function routineDialog(s) {
     `<div id="modal-error" class="form-error" role="alert" hidden></div><div class="modal-foot"><button type="button" class="button" data-act="close-modal">${esc(T("Cancel", "ยกเลิก"))}</button><button type="submit" class="button primary">${esc(T("Save", "บันทึก"))}</button></div></form></div>`;
 }
 
+function routineFields(form) {
+  const f = new FormData(form), at = minutes(String(f.get("at")));
+  return { sessionId: String(f.get("sessionId") || ""), title: String(f.get("title")), body: String(f.get("body")), days: f.getAll("day").reduce((sum, x) => sum + Number(x), 0),
+    ...(at === null ? {} : { atMin: at }), onlyNew: f.has("onlyNew") };
+}
+
 export function installNight({ state, invoke, refresh, announce, detailError, confirm, app }) {
   const ws = () => state.workspaceId;
   const run = (op, payload, said) => invoke(op, payload).then(async () => { await refresh(); if (said) announce(said); });
@@ -207,20 +214,38 @@ export function installNight({ state, invoke, refresh, announce, detailError, co
     else {
       const value = c.type === "time" ? minutes(c.value) : Number(c.value);
       if (value === null) return;
-      work = run("desktop.nightShift", { workspaceId, [key]: value });
+      const typed = c.value;
+      work = invoke("desktop.nightShift", { workspaceId, [key]: value }).then(() => {
+        if (document.getElementById(c.id)?.value === typed) app.clearDrafts("night-" + key);
+        return refresh();
+      });
     }
-    work.catch((err) => { announce(detailError(err), true); refresh(); });
+    // What was typed stays through a repaint until it is saved.
+    work.catch((err) => { announce(detailError(err), true); app.clearDrafts("night-" + key); refresh(); });
   }, true);
+  // The dialog can be painted again (another language, an agent that went away): it keeps what was typed.
+  const keep = (e) => {
+    const form = e.target.closest?.('form[data-form="routine"]');
+    if (form && state.dialog?.type === "routine") Object.assign(state.dialog, routineFields(form));
+  };
+  document.addEventListener("focusout", (e) => {
+    const c = e.target.closest?.('input[type="time"][data-night]');
+    if (!c || c.value) return;
+    app.clearDrafts("night-" + c.dataset.night); // Left half typed: the time that is set stays.
+    c.value = c.defaultValue;
+  }, true);
+  document.addEventListener("input", keep, true);
+  document.addEventListener("change", keep, true);
   document.addEventListener("submit", (e) => {
     const form = e.target.closest?.('form[data-form="routine"]');
     if (!form) return;
     e.preventDefault();
     e.stopPropagation();
-    const d = state.dialog, submit = form.querySelector("button[type=submit]"), f = new FormData(form);
+    const d = state.dialog, submit = form.querySelector("button[type=submit]"),
+      sent = { ...routineFields(form), atMin: minutes(form.elements.at.value) };
     if (!d || submit.disabled) return;
     submit.disabled = true;
-    invoke("desktop.routineSave", { id: d.id || null, workspaceId: d.workspaceId, sessionId: String(f.get("sessionId") || ""), title: String(f.get("title")), body: String(f.get("body")),
-      days: f.getAll("day").reduce((sum, x) => sum + Number(x), 0), atMin: minutes(String(f.get("at"))), onlyNew: f.has("onlyNew") })
+    invoke("desktop.routineSave", { id: d.id || null, workspaceId: d.workspaceId, ...sent })
       .then(async () => { app.closeModal(); await refresh(); announce(T("Routine saved.", "บันทึกงานประจำแล้ว")); })
       .catch((err) => { const slot = document.querySelector("#modal-error"); if (slot) { slot.textContent = detailError(err); slot.hidden = false; } })
       .finally(() => { if (submit.isConnected) submit.disabled = false; });

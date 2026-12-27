@@ -50,6 +50,13 @@ impl Awake {
     }
 }
 
+/// Century going away lets the computer sleep again. On Windows the request ends with its thread.
+impl Drop for Awake {
+    fn drop(&mut self) {
+        self.set(false);
+    }
+}
+
 /// `desktop.*` names the window uses, the store op behind each and the fields it may send.
 const OPS: [(&str, &str, &[&str]); 7] = [
     ("desktop.nightShift", "night.shift", &["workspaceId", "keep", "usd", "startMin", "endMin", "nightly"]),
@@ -79,7 +86,7 @@ impl Controller {
         }
         let folders = self.store.apply("night.folders", json!({})).unwrap_or_default();
         let commits: serde_json::Map<String, Value> = folders.as_object().into_iter().flatten()
-            .filter_map(|(ws, path)| Some((ws.clone(), json!(newest_commit(Path::new(path.as_str()?))?))))
+            .filter_map(|(ws, path)| Some((ws.clone(), json!(newest_in(Path::new(path.as_str()?))?))))
             .collect();
         match self.store.apply("night.tick", json!({"commits": commits})) {
             Ok(done) => {
@@ -92,12 +99,22 @@ impl Controller {
         }
     }
 
+    /// The computer may sleep again (Century is closing).
+    pub(super) fn night_rest(&self) {
+        self.night.awake.lock().unwrap_or_else(|e| e.into_inner()).set(false);
+    }
+
     /// Agents that just got work in their inbox and are off are started; the others are woken as always.
     fn start_for_work(self: &Arc<Self>, ids: &Value) -> bool {
         let ids: Vec<&str> = ids.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-        self.start_each(ids.iter().map(|id| (*id).to_owned()).collect(), |core, id| {
+        let row = |core: &Self, id: &str| {
             let live = core.terminals.is_live(&format!("session:{id}")) || core.runtime.has_live(id);
-            (!live).then(|| core.store.apply("session.get", json!({"sessionId": id})).ok()).flatten()
+            let row = (!live).then(|| core.store.apply("night.wanted", json!({"sessionId": id})).ok()).flatten()?;
+            row.is_object().then_some(row)
+        };
+        self.start_each(ids.iter().map(|id| (*id).to_owned()).collect(), row, |core, id| {
+            let _ = core.store.apply("night.unstarted", json!({"sessionId": id}));
+            (core.changed)();
         });
         !ids.is_empty()
     }
@@ -109,6 +126,12 @@ fn newest_commit(repo: &Path) -> Option<i64> {
     out.trim().parse::<i64>().ok().map(|s| s * 1000)
 }
 
+/// The same for a project folder: its own repository, or the ones a Space workspace keeps in `repos/`.
+fn newest_in(folder: &Path) -> Option<i64> {
+    let inside = std::fs::read_dir(folder.join("repos")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.join(".git").exists());
+    std::iter::once(folder.to_owned()).chain(inside).filter_map(|p| newest_commit(&p)).max()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,7 +139,18 @@ mod tests {
     #[test]
     fn a_folder_without_git_or_commits_has_nothing_new() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(newest_commit(dir.path()), None);
+        assert_eq!(newest_in(dir.path()), None);
+    }
+
+    #[test]
+    fn a_space_workspace_has_its_commits_in_repos() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("repos/app");
+        std::fs::create_dir_all(&repo).unwrap();
+        for args in [&["init", "-q"][..], &["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "x"]] {
+            assert!(std::process::Command::new("git").arg("-C").arg(&repo).args(args).status().unwrap().success());
+        }
+        assert!(newest_in(dir.path()).is_some());
     }
 
     #[cfg(target_os = "macos")]

@@ -1,7 +1,7 @@
 // Night shift and routines (ui/night.js): what the page says before, during and after a shift.
 import assert from "node:assert/strict";
 import { cardState, dayWords, nightAgents, nightPage, quietAgents, routineDialog, shiftCards } from "../ui/night.js";
-import { needsEvents } from "../ui/notify.js";
+import { detectEvents, needsEvents } from "../ui/notify.js";
 import { setChatLang } from "../ui/chat-th.js";
 
 const now = Date.now(), H = 3_600_000, evil = '<img src=x onerror=alert(1)>';
@@ -29,6 +29,8 @@ assert.match(html, /data-act="night-go" data-id="plan"[\s\S]*Start at 23:00/);
 assert.match(html, /<option value="30" selected>30%/);
 assert.match(html, /Every day 08:30 · skipped when nothing is new · skipped .*: nothing new/);
 
+assert.match(html, /<details[^>]*data-expand="routine-menu-r"/, "an open menu stays open when the page is painted again");
+
 html = page(data({ shifts: [shift({ state: "running", endsAt: now + H, lastFrom: now - H })], cards: [card({ state: "sent", sentAt: now - H })] }));
 assert.match(html, /On shift until/);
 assert.match(html, /data-night="pick"[^>]* checked disabled/, "a card in hand can't be taken back");
@@ -52,6 +54,16 @@ const asking = (state) => data({ shifts: [shift({ state })], cards: [card({ stat
 assert.equal(quietAgents(asking("running")).has("molt"), true);
 assert.equal(needsEvents(asking("running")).size, 0);
 assert.equal(needsEvents(asking("off")).size, 1);
+const done = (state) => {
+  const before = asking(state), after = asking(state);
+  before.sessions[0].status = "working";
+  before.messages = [{ id: "q", seq: 1, taskId: "1", author: "You", body: "?" }];
+  after.messages = [...before.messages, { id: "p", seq: 2, taskId: "1", author: "Molt", sessionId: "molt", replyTo: "q", body: "Done" }, { id: "p2", seq: 3, taskId: "1", author: "Molt", sessionId: "molt", body: "@You look" }];
+  return detectEvents(before, after).map((e) => e.key.split(":")[0]);
+};
+assert.deepEqual(done("running"), [], "an answer, a mention and a finished turn are quiet too");
+assert.deepEqual(done("off"), ["reply", "mention", "turn"]);
+assert.match(cardState(card({ state: "held", note: "start" }), null, true).words, /Couldn't start/);
 
 const dialog = routineDialog({ data: d, dialog: { type: "routine", ...d.night.routines[0] }, settings: {} });
 assert.match(dialog, /value="08:30"/);
@@ -60,4 +72,39 @@ assert.doesNotMatch(dialog, /<img src=x|(jackal|molt)" selected.*(jackal|molt)" 
 setChatLang({ settings: { language: "th" } });
 assert.match(page(d), /กะกลางคืน[\s\S]*งานที่ทำได้คืนนี้[\s\S]*กฎของกะ[\s\S]*งานประจำ/);
 setChatLang({});
+
+// In the app: what is typed stays when the page is painted again in the middle of it.
+const { startApp } = await import("./visual/app-page.mjs");
+const app = await startApp();
+if (app) {
+  try {
+    const p = await app.open({ kind: "local", rich: "night" });
+    const again = async () => {
+      await p.run(`document.querySelector(".nt-rules").dataset.old = "1", document.querySelector("#page")._html = ""`);
+      await p.click('#nav [data-view="night"]');
+      await p.until(`!document.querySelector(".nt-rules").dataset.old`, "painted again");
+    };
+    await p.click('#nav [data-view="night"]');
+    await p.until(p.q("#nt-startMin"), "the rules");
+    await p.run(`${p.q("#nt-startMin")}.focus()`);
+    await p.type("#nt-startMin", "21:15");
+    await again();
+    assert.deepEqual(await p.run(`[${p.q("#nt-startMin")}.value, document.activeElement.id]`), ["21:15", "nt-startMin"]);
+    await p.type("#nt-startMin", "");
+    await p.run(`${p.q("#nt-startMin")}.blur()`);
+    assert.equal(await p.run(`${p.q("#nt-startMin")}.value`), "23:00", "left half typed");
+    await p.run(`(() => { const core = window.__TAURI__.core, send = core.invoke; core.invoke = (cmd, args) => { if (args?.op === "desktop.routineSave") window.__routine = args.payload; return send(cmd, args); }; })()`);
+    await p.click('#page [data-act="night-add"]');
+    await p.until(p.q('.nt-dialog [name="title"]'), "the dialog");
+    await p.type('.nt-dialog [name="title"]', "Morning");
+    await p.type('.nt-dialog [name="body"]', "Sum up the night.");
+    await p.type('.nt-dialog [name="at"]', "07:45");
+    await p.click('.nt-dialog [name="day"][value="1"]');
+    await p.click(".nt-dialog button[type=submit]");
+    await p.until(`!document.querySelector(".nt-dialog [name=title]") || !document.querySelector("#modal").open`, "saved");
+    const { title, body, days, atMin, onlyNew } = await p.run("window.__routine");
+    assert.deepEqual([title, body, days, atMin, onlyNew], ["Morning", "Sum up the night.", 63, 465, true]);
+    await p.done();
+  } finally { await app.stop(); }
+}
 console.log("PASS night shift");

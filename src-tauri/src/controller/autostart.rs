@@ -179,12 +179,13 @@ impl Controller {
         self.start_each(ids.to_vec(), |core, id| {
             let rows = core.store.apply("agent.autostart.pending", json!({})).ok()?;
             rows.as_array()?.iter().find(|r| r["id"] == id).cloned()
-        });
+        }, |_, _| {});
     }
 
     /// Starts these agents one after another, in the background. `row` is asked just before each: the owner
-    /// may have ended, deleted or swapped it while the one before was starting.
-    pub(super) fn start_each(self: &Arc<Self>, ids: Vec<String>, row: fn(&Self, &str) -> Option<Value>) {
+    /// may have ended, deleted or swapped it while the one before was starting. `failed` hears of one that
+    /// could not be started.
+    pub(super) fn start_each(self: &Arc<Self>, ids: Vec<String>, row: fn(&Self, &str) -> Option<Value>, failed: fn(&Self, &str)) {
         if ids.is_empty() {
             return;
         }
@@ -199,23 +200,27 @@ impl Controller {
                     return;
                 }
                 let Some(row) = row(&core, id) else { continue };
-                core.resume_one(&row, &Timing::desktop(), &weak);
+                if !core.resume_one(&row, &Timing::desktop(), &weak) {
+                    failed(&core, id);
+                }
             }
         });
     }
 
-    fn resume_one(&self, row: &Value, timing: &Timing, weak: &Weak<Controller>) {
-        let (Ok(id), Ok(provider)) = (field(row, "id"), field(row, "provider")) else { return };
+    /// False when it tried and could not start it.
+    fn resume_one(&self, row: &Value, timing: &Timing, weak: &Weak<Controller>) -> bool {
+        let (Ok(id), Ok(provider)) = (field(row, "id"), field(row, "provider")) else { return false };
         let (id, provider) = (id.to_owned(), provider.to_owned());
         let name = name_of(row);
         let managed = row["mode"] == "managed";
         // Past the stop line it stays off and the owner is asked; it still counts as running, so it
         // starts after the reset (stop_line_tick) or at the next launch.
         if self.store.apply("stopline.check", json!({"sessionId": id, "what": "start"})).is_ok_and(|held| held == true) {
-            return self.report(|_| {});
+            self.report(|_| {});
+            return true;
         }
         if !self.resuming.lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone()) {
-            return; // Another thread is starting it right now.
+            return true; // Another thread is starting it right now.
         }
         let result = with_backoff(
             timing.tries,
@@ -225,8 +230,9 @@ impl Controller {
         );
         self.resuming.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
         if self.closing.load(Ordering::Acquire) {
-            return;
+            return true;
         }
+        let started = result.is_ok();
         match result {
             Ok(_) => {
                 let _ = self.store.apply("agent.autostart.result", json!({"sessionId": id, "reason": ""}));
@@ -261,6 +267,7 @@ impl Controller {
                 });
             }
         }
+        started
     }
 
     fn try_start(&self, id: &str, provider: &str, managed: bool, timing: &Timing) -> Attempt {

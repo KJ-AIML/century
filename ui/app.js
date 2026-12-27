@@ -3930,7 +3930,7 @@ installMemory({ state, invoke, detailError, announce: (text, error) => announce(
     if (state.activeSpaceId && state.spaceDetail?.local?.workspaceId === id) document.querySelector('[data-act="space-memory"]')?.click();
     else { leaveSpaceContext(); switchWorkspace(id, "memory"); }
   } });
-installNight({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh(), confirm: confirmDialog, app: { openDialog: (d) => openDialog(d), closeModal: () => closeModal() } });
+installNight({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh(), confirm: confirmDialog, app: { openDialog: (d) => openDialog(d), closeModal: () => closeModal(), clearDrafts: (...keys) => clearDrafts(...keys) } });
 installContextCare({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh() });
 // Space management (space-admin.js): Tools & secrets, Space settings, Leave / Delete, agent profiles.
 const spaceAdmin = installSpaceAdmin({

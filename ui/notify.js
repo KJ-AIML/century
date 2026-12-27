@@ -92,8 +92,9 @@ export function detectEvents(prev, next, { names = ["You"], th = false, muted = 
   const lastSeq = Math.max(0, ...(prev.messages || []).map((m) => Number(m.seq) || 0));
   const tasks = new Map((next.tasks || []).map((t) => [t.id, t]));
   const byId = new Map((next.messages || []).map((m) => [m.id, m]));
+  const quiet = quietAgents(next); // At work in a night shift: nothing rings until it ends.
   for (const m of next.messages || []) {
-    if (!(Number(m.seq) > lastSeq) || !byOther(m)) continue;
+    if (!(Number(m.seq) > lastSeq) || !byOther(m) || quiet.has(m.sessionId)) continue;
     // Blind user 2 #4: an answer to something you asked (an agent's "Done: ..." under the brief
     // you sent it) tells you, like a mention does.
     const parent = m.replyTo ? byId.get(m.replyTo) : null;
@@ -117,7 +118,7 @@ export function detectEvents(prev, next, { names = ["You"], th = false, muted = 
   }
   const was = new Map((prev.sessions || []).map((x) => [x.id, x.status]));
   for (const x of next.sessions || []) {
-    if (x.roomPeer || x.mode === "sample" || was.get(x.id) !== "working") continue;
+    if (x.roomPeer || x.mode === "sample" || quiet.has(x.id) || was.get(x.id) !== "working") continue;
     if (x.taskId && taskMuted({ data: next }, x.taskId, muted)) continue; // muted channel
     if (!["ready", "review", "connected", "idle"].includes(x.status)) continue;
     events.push({

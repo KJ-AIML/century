@@ -14,7 +14,9 @@
 //! `night.card {workspaceId, taskId, sessionId?, picked}`, `night.go {workspaceId, action: "plan" |
 //! "now" | "stop"}`, `routine.save`, `routine.enable {id, enabled}`, `routine.delete {id}`,
 //! `routine.run {id}`, `night.folders` (projects whose newest commit the next tick needs) and
-//! `night.tick {commits}` → `{start: [session ids], awake}`.
+//! `night.tick {commits}` → `{start: [session ids], awake}`. Just before the app starts one of those,
+//! `night.wanted {sessionId}` → its row, or null when it should stay off after all; and
+//! `night.unstarted {sessionId}` when it could not be started.
 use super::*;
 
 const MINUTE: i64 = 60_000;
@@ -42,13 +44,14 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
             task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
             session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
             picked INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
-            message_id TEXT, sent_at INTEGER NOT NULL DEFAULT 0, answer_id TEXT, done_at INTEGER NOT NULL DEFAULT 0, base_usd REAL);
+            message_id TEXT, sent_at INTEGER NOT NULL DEFAULT 0, answer_id TEXT, done_at INTEGER NOT NULL DEFAULT 0);
+         CREATE TABLE IF NOT EXISTS night_pass(session_id TEXT PRIMARY KEY, shift_at INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS routines(
             id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
             session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, task_id TEXT,
             title TEXT NOT NULL, body TEXT NOT NULL, days INTEGER NOT NULL, at_min INTEGER NOT NULL, only_new INTEGER NOT NULL DEFAULT 0,
             enabled INTEGER NOT NULL DEFAULT 1, off_reason TEXT NOT NULL DEFAULT '', fails INTEGER NOT NULL DEFAULT 0,
-            last_due INTEGER NOT NULL, created_at INTEGER NOT NULL);
+            last_due INTEGER NOT NULL, last_day TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS routine_runs(
             seq INTEGER PRIMARY KEY, routine_id TEXT NOT NULL REFERENCES routines(id) ON DELETE CASCADE,
             at INTEGER NOT NULL, state TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', task_id TEXT, message_id TEXT, answer_id TEXT);
@@ -100,7 +103,7 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
                 "INSERT INTO night_cards(workspace_id,task_id,session_id,picked) VALUES(?1,?2,?3,?4)
                  ON CONFLICT(task_id) DO UPDATE SET workspace_id=excluded.workspace_id,picked=excluded.picked,session_id=excluded.session_id,
                    state=CASE WHEN session_id=excluded.session_id AND (excluded.picked=0 OR (SELECT state FROM night_shifts WHERE workspace_id=?1)='running') THEN state ELSE '' END,
-                   note=''",
+                   message_id=CASE WHEN session_id=excluded.session_id THEN message_id END,note=''",
                 params![ws, id, agent, picked],
             )?;
             Ok(json!(true))
@@ -139,6 +142,15 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
         }
         "night.folders" => folders(db),
         "night.tick" => tick(db, p),
+        "night.wanted" => wanted(db, required(p, "sessionId", 160)?),
+        "night.unstarted" => {
+            db.execute(
+                "UPDATE night_cards SET state='held',note='start' WHERE state='sent' AND session_id=?1
+                 AND workspace_id IN (SELECT workspace_id FROM night_shifts WHERE state='running')",
+                [required(p, "sessionId", 160)?],
+            )?;
+            Ok(json!(true))
+        }
         _ => Err("Unknown night shift action.".into()),
     }
 }
@@ -173,11 +185,11 @@ fn worker(db: &Connection, ws: &str, id: &str) -> Result<()> {
 const SHIFTS: &str = "SELECT * FROM (SELECT workspace_id AS id,workspace_id AS workspaceId,keep,usd,start_min AS startMin,end_min AS endMin,nightly,state,
     starts_at AS startsAt,ends_at AS endsAt,last_from AS lastFrom,last_until AS lastUntil,note FROM night_shifts)";
 const CARDS: &str = "SELECT c.workspace_id AS workspaceId,c.task_id AS taskId,c.session_id AS sessionId,c.picked,c.state,c.note,c.message_id AS messageId,
-    c.sent_at AS sentAt,c.answer_id AS answerId,c.done_at AS doneAt,c.base_usd AS baseUsd,t.title,s.name FROM night_cards c
+    c.sent_at AS sentAt,c.answer_id AS answerId,c.done_at AS doneAt,t.title,s.name FROM night_cards c
     JOIN tasks t ON t.id=c.task_id AND t.archived_at IS NULL
     JOIN sessions s ON s.id=c.session_id AND s.id NOT IN (SELECT session_id FROM deleted_sessions)";
 const ROUTINES: &str = "SELECT * FROM (SELECT id,workspace_id AS workspaceId,session_id AS sessionId,task_id AS taskId,title,body,days,at_min AS atMin,
-    only_new AS onlyNew,enabled,off_reason AS offReason,fails,last_due AS lastDue,created_at AS createdAt FROM routines
+    only_new AS onlyNew,enabled,off_reason AS offReason,fails,last_due AS lastDue,last_day AS lastDay,created_at AS createdAt FROM routines
     WHERE session_id NOT IN (SELECT session_id FROM deleted_sessions))";
 const RUNS: &str = "SELECT seq,routine_id AS routineId,at,state,note,task_id AS taskId,message_id AS messageId,answer_id AS answerId FROM routine_runs";
 
@@ -185,18 +197,33 @@ fn shift(db: &Connection, ws: &str) -> Result<Value> {
     by_id(db, SHIFTS, ws)
 }
 
-/// Local clock time `min` on the day `days` before today, in ms.
-fn local(db: &Connection, days: i64, min: i64) -> Result<i64> {
+/// Local clock time `min` on the day `days` before the one `at` is in (after it when negative), in ms.
+fn local(db: &Connection, at: i64, days: i64, min: i64) -> Result<i64> {
     Ok(db.query_row(
-        "SELECT unixepoch(date('now','localtime',?1)||?2,'utc')*1000",
-        params![format!("-{days} days"), format!(" {:02}:{:02}:00", min / 60, min % 60)],
+        "SELECT unixepoch(date(?1/1000,'unixepoch','localtime',?2)||?3,'utc')*1000",
+        params![at, format!("{:+} days", -days), format!(" {:02}:{:02}:00", min / 60, min % 60)],
         |r| r.get(0),
     )?)
 }
 /// The next time the clock says `min`.
 fn next_at(db: &Connection, min: i64) -> Result<i64> {
-    let today = local(db, 0, min)?;
-    if today > now() { Ok(today) } else { local(db, -1, min) }
+    let at = now();
+    let today = local(db, at, 0, min)?;
+    if today > at { Ok(today) } else { local(db, at, -1, min) }
+}
+/// `was`, moved to where the clock says `min` when the clocks or the time zone changed since it was set.
+fn near(db: &Connection, was: i64, min: i64) -> Result<i64> {
+    let mut best = local(db, was, 0, min)?;
+    for days in [-1, 1] {
+        let other = local(db, was, days, min)?;
+        if (other - was).abs() < (best - was).abs() {
+            best = other;
+        }
+    }
+    Ok(best)
+}
+fn day_of(db: &Connection, at: i64) -> Result<String> {
+    Ok(db.query_row("SELECT date(?1/1000,'unixepoch','localtime')", [at], |r| r.get(0))?)
 }
 fn clock(db: &Connection, at: i64) -> Result<String> {
     Ok(db.query_row("SELECT strftime('%H:%M',?1/1000,'unixepoch','localtime')", [at], |r| r.get(0))?)
@@ -211,7 +238,7 @@ fn plan(db: &Connection, ws: &str) -> Result<()> {
 fn begin(db: &Connection, ws: &str) -> Result<()> {
     let until = next_at(db, int(&shift(db, ws)?, "endMin"))?;
     db.execute("DELETE FROM night_cards WHERE workspace_id=?1 AND (picked=0 OR state='done')", [ws])?;
-    db.execute("UPDATE night_cards SET state='',note='',message_id=NULL,sent_at=0,answer_id=NULL,done_at=0,base_usd=NULL WHERE workspace_id=?1", [ws])?;
+    db.execute("UPDATE night_cards SET state='',note='',message_id=NULL,sent_at=0,answer_id=NULL,done_at=0 WHERE workspace_id=?1", [ws])?;
     db.execute(
         "UPDATE night_shifts SET state='running',starts_at=?2,ends_at=?3,last_from=?2,last_until=0,note='' WHERE workspace_id=?1",
         params![ws, now(), until],
@@ -224,16 +251,30 @@ fn finish(db: &Connection, ws: &str, at: i64) -> Result<()> {
     if flag(&shift(db, ws)?, "nightly") { plan(db, ws) } else { Ok(()) }
 }
 
-/// The rule a running shift adds to the stop line for this agent: `(keep %, $ line, $ at the start)`.
-pub(super) fn rule(db: &Connection, session: &str) -> Result<Option<(f64, f64, Option<f64>)>> {
+/// What a running shift adds to the stop line for one agent. `since` is when the shift began.
+pub(super) struct Rule {
+    pub keep: f64,
+    pub usd: f64,
+    pub since: i64,
+}
+
+/// None outside a shift, and when the owner said go on during this one.
+pub(super) fn rule(db: &Connection, session: &str) -> Result<Option<Rule>> {
     Ok(db
         .query_row(
-            "SELECT max(n.keep),min(n.usd),min(c.base_usd) FROM night_cards c JOIN night_shifts n ON n.workspace_id=c.workspace_id
-             WHERE n.state='running' AND c.picked=1 AND c.session_id=?1 HAVING count(*)>0",
+            "SELECT n.keep,n.usd,n.last_from FROM night_cards c JOIN night_shifts n ON n.workspace_id=c.workspace_id
+             WHERE n.state='running' AND c.picked=1 AND c.session_id=?1
+             AND NOT EXISTS(SELECT 1 FROM night_pass p WHERE p.session_id=?1 AND p.shift_at=n.last_from) LIMIT 1",
             [session],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok(Rule { keep: r.get(0)?, usd: r.get(1)?, since: r.get(2)? }),
         )
         .optional()?)
+}
+
+/// The owner lets this agent go on until the shift ends.
+pub(super) fn pass(db: &Connection, session: &str, rule: &Rule) -> Result<()> {
+    db.execute("INSERT OR REPLACE INTO night_pass(session_id,shift_at) VALUES(?1,?2)", params![session, rule.since])?;
+    Ok(())
 }
 
 pub(super) fn running(db: &Connection) -> Result<bool> {
@@ -265,10 +306,38 @@ fn send(db: &Connection, task: &str, session: &str, body: &str) -> Result<String
     Ok(field(&post, "id").to_owned())
 }
 
+/// Asked just before an agent is started for work it was given: the shift may have ended, the owner may
+/// have ended the agent, or its plan may have run down while others were starting.
+fn wanted(db: &Connection, session: &str) -> Result<Value> {
+    let card = query(db, CARDS, "JOIN night_shifts n ON n.workspace_id=c.workspace_id AND n.state='running' WHERE c.session_id=?1 AND c.picked=1 AND c.state='sent'", [session])?.pop();
+    let run = query(db, RUNS, "WHERE state='sent' AND routine_id IN (SELECT id FROM routines WHERE session_id=?1) ORDER BY seq DESC LIMIT 1", [session])?.pop();
+    let given = card.as_ref().map_or(0, |c| int(c, "sentAt")).max(run.as_ref().map_or(0, |r| int(r, "at")));
+    let ended: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM agent_autostart WHERE session_id=?1 AND running=0 AND updated_at>?2)", params![session, given], |r| r.get(0))?;
+    if given == 0 || ended {
+        return Ok(Value::Null);
+    }
+    if let Some(why) = blocked(db, session)? {
+        if let Some(card) = card {
+            db.execute("UPDATE night_cards SET state='held',note=?2 WHERE task_id=?1", params![field(&card, "taskId"), why])?;
+        }
+        if let Some(run) = run {
+            db.execute("UPDATE routine_runs SET state='held',note=?2 WHERE seq=?1", params![int(&run, "seq"), why])?;
+        }
+        return Ok(Value::Null);
+    }
+    by_id(db, SESSIONS, session)
+}
+
 fn tick(db: &Connection, p: &Value) -> Result<Value> {
     let mut start = Vec::new();
     let at = now();
-    for s in query(db, SHIFTS, "WHERE state IN ('planned','running')", [])? {
+    for mut s in query(db, SHIFTS, "WHERE state IN ('planned','running')", [])? {
+        let (key, column, min) = if s["state"] == "planned" { ("startsAt", "starts_at", "startMin") } else { ("endsAt", "ends_at", "endMin") };
+        let moved = near(db, int(&s, key), int(&s, min))?;
+        if moved != int(&s, key) {
+            db.execute(&format!("UPDATE night_shifts SET {column}=?2 WHERE workspace_id=?1"), params![field(&s, "workspaceId"), moved])?;
+            s[key] = json!(moved);
+        }
         let ws = field(&s, "workspaceId");
         if s["state"] == "planned" {
             if int(&s, "startsAt") > at {
@@ -301,21 +370,21 @@ fn tick(db: &Connection, p: &Value) -> Result<Value> {
     Ok(json!({"start": start, "awake": running(db)?}))
 }
 
-/// Cards that were answered are done; the first cost reading of the night is what the night starts from.
+/// Cards that were answered are done, also one whose agent the owner started by hand.
 fn settle(db: &Connection, ws: &str, at: i64) -> Result<()> {
-    db.execute("UPDATE night_cards SET base_usd=(SELECT usd FROM key_spend k WHERE k.session_id=night_cards.session_id) WHERE workspace_id=?1 AND base_usd IS NULL", [ws])?;
-    for c in query(db, CARDS, "WHERE c.workspace_id=?1 AND c.state='sent'", [ws])? {
+    for c in query(db, CARDS, "WHERE c.workspace_id=?1 AND c.state IN ('sent','held') AND c.message_id IS NOT NULL", [ws])? {
         if let Some(id) = answer(db, field(&c, "taskId"), field(&c, "sessionId"), field(&c, "messageId"))? {
-            db.execute("UPDATE night_cards SET state='done',answer_id=?2,done_at=?3 WHERE task_id=?1", params![field(&c, "taskId"), id, at])?;
+            db.execute("UPDATE night_cards SET state='done',note='',answer_id=?2,done_at=?3 WHERE task_id=?1", params![field(&c, "taskId"), id, at])?;
         }
     }
     Ok(())
 }
 
-/// The next card for every agent that has none in hand.
+/// The next card for every agent that has none in hand. One that could not be started gets no more:
+/// ticking its card again tries again.
 fn hand_out(db: &Connection, ws: &str, at: i64) -> Result<Vec<String>> {
     let cards = query(db, CARDS, "WHERE c.workspace_id=?1 AND c.picked=1 ORDER BY t.rank DESC,t.id", [ws])?;
-    let mut busy: std::collections::HashSet<String> = cards.iter().filter(|c| c["state"] == "sent").map(|c| field(c, "sessionId").to_owned()).collect();
+    let mut busy: std::collections::HashSet<String> = cards.iter().filter(|c| c["state"] == "sent" || c["state"] == "held" && c["note"] == "start").map(|c| field(c, "sessionId").to_owned()).collect();
     let mut start = Vec::new();
     for c in cards.iter().filter(|c| c["state"] == "" || c["state"] == "held") {
         let (task, session) = (field(c, "taskId"), field(c, "sessionId"));
@@ -324,6 +393,13 @@ fn hand_out(db: &Connection, ws: &str, at: i64) -> Result<Vec<String>> {
         }
         if let Some(why) = blocked(db, session)? {
             db.execute("UPDATE night_cards SET state='held',note=?2 WHERE task_id=?1 AND (state<>'held' OR note<>?2)", params![task, why])?;
+            continue;
+        }
+        // Held after it was handed out: the brief is in the agent's inbox already.
+        if c["messageId"].is_string() {
+            db.execute("UPDATE night_cards SET state='sent',note='',sent_at=?2 WHERE task_id=?1", params![task, at])?;
+            busy.insert(session.to_owned());
+            start.push(session.to_owned());
             continue;
         }
         let until = clock(db, int(&shift(db, ws)?, "endsAt"))?;
@@ -354,7 +430,9 @@ fn save_routine(db: &Connection, p: &Value) -> Result<Value> {
         Some(id) => {
             by_id(db, ROUTINES, id)?;
             db.execute(
-                "UPDATE routines SET session_id=?2,title=?3,body=?4,days=?5,at_min=?6,only_new=?7,last_due=?8 WHERE id=?1",
+                // Only a changed time makes it wait for its next one.
+                "UPDATE routines SET session_id=?2,title=?3,body=?4,days=?5,at_min=?6,only_new=?7,
+                   last_due=CASE WHEN days<>?5 OR at_min<>?6 THEN ?8 ELSE last_due END,last_day=CASE WHEN at_min<>?6 THEN '' ELSE last_day END WHERE id=?1",
                 params![id, session, title, body, days, min, only_new, now()],
             )?;
             id.to_owned()
@@ -371,16 +449,17 @@ fn save_routine(db: &Connection, p: &Value) -> Result<Value> {
     by_id(db, ROUTINES, &id)
 }
 
-/// Its last time at or before now, when that was not dealt with yet.
+/// Its last time at or before `at`, when that was not dealt with yet. Once per calendar day, also when
+/// the clocks went back or the computer moved to another time zone.
 fn due(db: &Connection, r: &Value, at: i64) -> Result<Option<i64>> {
     if !flag(r, "enabled") {
         return Ok(None);
     }
     for back in 0..8 {
-        let day: i64 = db.query_row("SELECT CAST(strftime('%w','now','localtime',?1) AS INTEGER)", [format!("-{back} days")], |r| r.get(0))?;
-        let when = local(db, back, int(r, "atMin"))?;
+        let day: i64 = db.query_row("SELECT CAST(strftime('%w',?1/1000,'unixepoch','localtime',?2) AS INTEGER)", params![at, format!("-{back} days")], |r| r.get(0))?;
+        let when = local(db, at, back, int(r, "atMin"))?;
         if int(r, "days") >> day & 1 == 1 && when <= at {
-            return Ok(Some(when).filter(|w| *w > int(r, "lastDue")));
+            return Ok(if when > int(r, "lastDue") && day_of(db, when)? != field(r, "lastDay") { Some(when) } else { None });
         }
     }
     Ok(None)
@@ -427,7 +506,7 @@ fn routine_tick(db: &Connection, r: &Value, commits: &Value, at: i64) -> Result<
         }
     }
     let Some(when) = due(db, r, at)? else { return Ok(None) };
-    db.execute("UPDATE routines SET last_due=?2 WHERE id=?1", params![id, when])?;
+    db.execute("UPDATE routines SET last_due=?2,last_day=?3 WHERE id=?1", params![id, when, day_of(db, when)?])?;
     if at - when > LATE_ROUTINE {
         record(db, r, when, "missed", "")?;
     } else if busy {
@@ -474,6 +553,8 @@ fn run_routine(db: &Connection, r: &Value, at: i64) -> Result<String> {
         field(r, "title"), field(r, "body")
     );
     let message = send(db, &task, session, &brief)?;
+    // Run by hand before the last one was answered: this one takes its place.
+    db.execute("UPDATE routine_runs SET state='skipped',note='again' WHERE routine_id=?1 AND state='sent'", [id])?;
     record(db, r, at, "sent", "")?;
     db.execute(
         "UPDATE routine_runs SET task_id=?2,message_id=?3 WHERE seq=(SELECT max(seq) FROM routine_runs WHERE routine_id=?1)",

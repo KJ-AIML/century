@@ -55,6 +55,7 @@ impl Controller {
             std::thread::sleep(timing.tick);
             let Some(core) = weak.upgrade() else { break };
             if core.closing.load(Ordering::Acquire) {
+                core.night_rest();
                 break;
             }
             core.care_tick(&timing);

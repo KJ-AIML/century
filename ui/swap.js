@@ -129,8 +129,9 @@ export function swapItems(data, projectMap, taskMap, now = Date.now()) {
     const reason = swapReason(data, session, now);
     const held = heldOf(data, session.id);
     if (held && reason !== "limit") {
-      push("held", session, held.what === "start" ? T(`${session.name} was not started: it is at your stop line`, `ยังไม่เปิด ${session.name} เพราะถึงเส้นหยุดที่ตั้งไว้`)
-        : T(`${session.name} was not woken: it is at your stop line`, `ยังไม่ปลุก ${session.name} เพราะถึงเส้นหยุดที่ตั้งไว้`), held.since);
+      const [en, th] = held.why.night ? ["what its night shift may use", "ที่กะกลางคืนให้ใช้ได้แล้ว"] : ["your stop line", "เส้นหยุดที่ตั้งไว้"];
+      push("held", session, held.what === "start" ? T(`${session.name} was not started: it is at ${en}`, `ยังไม่เปิด ${session.name} เพราะถึง${th}`)
+        : T(`${session.name} was not woken: it is at ${en}`, `ยังไม่ปลุก ${session.name} เพราะถึง${th}`), held.since);
       continue;
     }
     // A full context keeps its own item (Restart with summary), which offers the swap too.
@@ -201,10 +202,11 @@ export function swapDetail(s, item) {
   }
   const held = kind === "held" ? heldOf(s.data, session.id) : null, usd = held?.why.usd;
   const month = new Date(now);
-  const limit = held?.why.night ? { resetAt: 0 } : usd !== undefined ? { resetAt: new Date(month.getFullYear(), month.getMonth() + 1, 1).getTime() } : held ? held.why : limitOf(session, now);
+  const limit = held?.why.night ? { resetAt: held.why.resetAt || 0 } : usd !== undefined ? { resetAt: new Date(month.getFullYear(), month.getMonth() + 1, 1).getTime() } : held ? held.why : limitOf(session, now);
   const plan = planFor(session.id);
   const best = candidates(s.data, session, plan, now).find((r) => !r.spent);
-  const sub = held?.why.night ? T(`Its API key has used $${usd.toFixed(2)} in this shift. Your limit is $${held.why.line}`, `API key ใช้ไป $${usd.toFixed(2)} ในกะนี้ ตั้งไว้ไม่เกิน $${held.why.line}`)
+  const sub = held?.why.night && usd === undefined ? T(`${session.provider} has ${percent(held.why.left)} left. This shift keeps ${percent(held.why.line)}`, `${session.provider} เหลือ ${percent(held.why.left)} กะนี้กันไว้ ${percent(held.why.line)}`)
+    : held?.why.night ? T(`Its API key has used $${usd.toFixed(2)} in this shift. Your limit is $${held.why.line}`, `API key ใช้ไป $${usd.toFixed(2)} ในกะนี้ ตั้งไว้ไม่เกิน $${held.why.line}`)
     : usd !== undefined ? T(`Its API key has used $${usd.toFixed(2)} this month. Your line is $${held.why.line}`, `API key ใช้ไป $${usd.toFixed(2)} ในเดือนนี้ เส้นที่ตั้งไว้คือ $${held.why.line}`)
     : session.context?.state === "limit" ? session.context.reason
     : limit ? T(`${session.provider} has ${percent(limit.left)} left${limit.resetAt ? " and resets at " + clock(limit.resetAt) : ""}`, `${session.provider} เหลือ ${percent(limit.left)}${limit.resetAt ? " และรีเซ็ตเวลา " + clock(limit.resetAt) : ""}`) : session.provider;

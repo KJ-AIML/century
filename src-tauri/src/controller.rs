@@ -1373,6 +1373,7 @@ impl Controller {
         if !self.closing.swap(true, Ordering::AcqRel) {
             self.remember_at_quit();
         }
+        self.night_rest();
         self.board.request_stop();
         self.prompts.stop();
         self.phone.stop();
