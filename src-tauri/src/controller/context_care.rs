@@ -150,7 +150,7 @@ impl Controller {
         let settled = view.is_some_and(|v| v.idle.is_some_and(|d| d >= timing.settled));
         if state.is_empty() && !listening && settled && !managed {
             if let Some(v) = view {
-                let tail: Vec<&str> = v.lines.iter().rev().filter(|l| !l.trim().is_empty()).take(8).map(String::as_str).collect();
+                let tail = last_lines(&v.lines);
                 if let Some(why) = care::context_full(&tail.join("\n")) {
                     self.mark_full(id, why);
                     return true;
@@ -164,7 +164,7 @@ impl Controller {
         // It went on after its limit reset: the line has left the end of its screen.
         if state == "limit" {
             if let Some(v) = view.filter(|v| v.idle.is_none_or(|d| d < timing.settled)) {
-                let tail: Vec<&str> = v.lines.iter().rev().filter(|l| !l.trim().is_empty()).take(8).map(String::as_str).collect();
+                let tail = last_lines(&v.lines);
                 if !tail.is_empty() && care::limit_reached(&tail.join("\n")).is_none() {
                     self.care_state(id, "", "");
                     return true;
@@ -242,4 +242,11 @@ impl Controller {
             eprintln!("Give the summary: {error}");
         }
     }
+}
+
+/// The last lines with text on them, oldest first.
+fn last_lines(lines: &[String]) -> Vec<&str> {
+    let mut tail: Vec<&str> = lines.iter().rev().filter(|l| !l.trim().is_empty()).take(8).map(String::as_str).collect();
+    tail.reverse();
+    tail
 }

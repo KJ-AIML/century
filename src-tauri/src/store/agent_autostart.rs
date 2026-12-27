@@ -89,7 +89,7 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             db,
             "SELECT s.id,s.name,s.provider,s.mode,s.run_id AS runId FROM sessions s
              JOIN agent_autostart a ON a.session_id=s.id",
-            &format!("WHERE a.running=1 AND a.enabled=1 AND {ELIGIBLE} ORDER BY s.updated_at DESC, s.id"),
+            &format!("WHERE a.running=1 AND a.enabled=1 AND {ELIGIBLE} AND s.id NOT IN ({}) ORDER BY s.updated_at DESC, s.id", super::swaps::ON_HOLD),
             [],
         )?)),
         "agent.autostart.result" => {

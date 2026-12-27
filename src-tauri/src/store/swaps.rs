@@ -9,9 +9,13 @@
 //! - `swap.back {id}`: the first agent gets the cards back that are still open.
 //!
 //! The first agent stays on its cards, so their history keeps its name. While a swap is open it is
-//! on hold: turn-taking does not pick it (turns.rs), and Century does not start it by itself.
+//! on hold ([`ON_HOLD`]): turn-taking gives its threads to the replacement (turns.rs), posts to
+//! everyone on a card skip it, queued messages wait (collaboration.rs), and Century does not start it
+//! by itself (agent_autostart.rs). Only the owner naming it still reaches its inbox.
 use super::*;
 
+/// The agents on hold, for `… NOT IN (ON_HOLD)`.
+pub(super) const ON_HOLD: &str = "SELECT from_id FROM agent_swaps WHERE returned_at IS NULL";
 const MAX_CARDS: i64 = 50;
 const LAST_WORDS: usize = 700;
 
@@ -40,6 +44,16 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             Ok(json!(true))
         }
         "swap.list" => snapshot(db),
+        "swap.returnable" => {
+            let swap = by_id(db, SWAPS, required(p, "id", 160)?)?;
+            match handed_on(db, field(&swap, "toId"))? {
+                Some(next) => {
+                    let to = agent(db, field(&swap, "toId"))?;
+                    Err(format!("{0} handed this work on to {next}. Give it back to {0} first.", field(&to, "name")).into())
+                }
+                None => Ok(json!(true)),
+            }
+        }
         "swap.back" => back(db, required(p, "id", 160)?),
         _ => Err("Unknown swap action.".into()),
     }
@@ -54,30 +68,67 @@ fn parsed(mut row: Value) -> Value {
     row
 }
 
-/// Open swaps between agents that still exist.
+/// Open swaps of agents that still exist. One whose replacement was deleted stays, so the first agent
+/// can have its work back (`toGone`).
 pub(super) fn snapshot(db: &Connection) -> Result<Value> {
     let rows = query(
         db,
         SWAPS,
-        "WHERE returnedAt IS NULL AND fromId NOT IN (SELECT session_id FROM deleted_sessions)
-         AND toId NOT IN (SELECT session_id FROM deleted_sessions) ORDER BY createdAt",
+        "WHERE returnedAt IS NULL AND fromId NOT IN (SELECT session_id FROM deleted_sessions) ORDER BY createdAt",
         [],
     )?;
-    Ok(Value::Array(rows.into_iter().map(parsed).collect()))
+    let mut out = Vec::new();
+    for row in rows {
+        let mut row = parsed(row);
+        let to = agent(db, field(&row, "toId"))?;
+        row["toName"] = to["name"].clone();
+        row["toGone"] = json!(to["gone"] == true);
+        out.push(row);
+    }
+    Ok(Value::Array(out))
 }
+
+/// A session, or what is left of a deleted one: `{id, name, gone: true}`.
+fn agent(db: &Connection, id: &str) -> Result<Value> {
+    if let Ok(session) = by_id(db, SESSIONS, id) {
+        return Ok(session);
+    }
+    let name: Option<String> = db.query_row("SELECT name FROM sessions WHERE id=?1", [id], |r| r.get(0)).optional()?;
+    Ok(json!({"id": id, "name": name.unwrap_or_else(|| "An agent".into()), "gone": true}))
+}
+
+/// Who has this agent's turns on a card now: itself, or while it is on hold the agent that took over,
+/// if that one is on the card.
+pub(super) fn stand_in(db: &Connection, task: &str, id: &str) -> Result<Option<String>> {
+    let mut at = id.to_owned();
+    // A replacement can hand its own work on; a few steps are plenty.
+    for _ in 0..8 {
+        let next: Option<String> = db.query_row("SELECT to_id FROM agent_swaps WHERE from_id=?1 AND returned_at IS NULL", [&at], |r| r.get(0)).optional()?;
+        let Some(next) = next else {
+            if at == id {
+                return Ok(Some(at));
+            }
+            let here: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM task_participants WHERE task_id=?1 AND session_id=?2)", params![task, at], |r| r.get(0))?;
+            return Ok(here.then_some(at));
+        };
+        at = next;
+    }
+    Ok(None)
+}
+
+const OPEN_CARDS: &str = "SELECT * FROM (SELECT t.id,t.title,t.goal,t.stage,t.updated_at AS updatedAt,
+        (SELECT count(*) FROM card_steps c WHERE c.task_id=t.id AND c.parent_id IS NULL) AS steps,
+        (SELECT count(*) FROM card_steps c WHERE c.task_id=t.id AND c.parent_id IS NULL AND c.done=1) AS stepsDone
+     FROM tasks t LEFT JOIN project_stages g ON g.workspace_id=t.workspace_id AND g.stage=t.stage
+     WHERE t.archived_at IS NULL AND coalesce(g.done,0)=0 AND substr(t.title,1,1)<>'#'
+       AND t.id NOT IN (SELECT local_task_id FROM local_space_channels))";
 
 /// Cards (not channels) this agent is on that are not finished.
 fn open_cards(db: &Connection, session: &str) -> Result<Vec<Value>> {
     query(
         db,
-        "SELECT * FROM (SELECT t.id,t.title,t.goal,t.stage,t.updated_at AS updatedAt,p.session_id AS sessionId,
-            (SELECT count(*) FROM card_steps c WHERE c.task_id=t.id AND c.parent_id IS NULL) AS steps,
-            (SELECT count(*) FROM card_steps c WHERE c.task_id=t.id AND c.parent_id IS NULL AND c.done=1) AS stepsDone
-         FROM task_participants p JOIN tasks t ON t.id=p.task_id
-         LEFT JOIN project_stages g ON g.workspace_id=t.workspace_id AND g.stage=t.stage
-         WHERE t.archived_at IS NULL AND coalesce(g.done,0)=0 AND substr(t.title,1,1)<>'#'
-           AND t.id NOT IN (SELECT local_task_id FROM local_space_channels))",
-        "WHERE sessionId=?1 ORDER BY updatedAt DESC,id LIMIT ?2",
+        OPEN_CARDS,
+        "WHERE id IN (SELECT task_id FROM task_participants WHERE session_id=?1) ORDER BY updatedAt DESC,id LIMIT ?2",
         params![session, MAX_CARDS],
     )
 }
@@ -113,6 +164,16 @@ fn is_proxy(db: &Connection, id: &str) -> Result<bool> {
 
 fn on_hold(db: &Connection, id: &str) -> Result<bool> {
     Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM agent_swaps WHERE from_id=?1 AND returned_at IS NULL)", [id], |r| r.get(0))?)
+}
+
+/// The name of the agent this one handed its own work to, while it is on hold.
+fn handed_on(db: &Connection, id: &str) -> Result<Option<String>> {
+    let next: Option<String> = db.query_row("SELECT to_id FROM agent_swaps WHERE from_id=?1 AND returned_at IS NULL", [id], |r| r.get(0)).optional()?;
+    // A deleted agent can't be given anything back, so its own swap no longer stands in the way.
+    match next {
+        Some(next) if by_id(db, SESSIONS, id).is_ok() => Ok(Some(field(&agent(db, &next)?, "name").to_owned())),
+        _ => Ok(None),
+    }
 }
 
 /// Both agents, or why this swap cannot happen. Nothing is written.
@@ -253,16 +314,26 @@ fn back(db: &Connection, id: &str) -> Result<Value> {
         return Err("This work was already given back.".into());
     }
     let from = by_id(db, SESSIONS, field(&swap, "fromId"))?;
-    let to = by_id(db, SESSIONS, field(&swap, "toId"))?;
+    let to = agent(db, field(&swap, "toId"))?;
     let (from_name, to_name) = (field(&from, "name"), field(&to, "name"));
-    // The replacement's open cards that came with this swap.
-    let open = open_cards(db, field(&to, "id"))?;
+    if let Some(next) = handed_on(db, field(&to, "id"))? {
+        return Err(format!("{to_name} handed this work on to {next}. Give it back to {to_name} first.").into());
+    }
+    // Every card of this swap that is not finished, also one the replacement left.
     let mut returned = 0;
-    for card in open.iter().filter(|c| swap["cards"].as_array().into_iter().flatten().any(|s| s["kind"] == "card" && s["id"] == c["id"])) {
-        collaboration::join(db, field(card, "id"), field(&from, "id"))?;
+    for moved in swap["cards"].as_array().into_iter().flatten().filter(|c| c["kind"] == "card") {
+        let Some(card) = query(db, OPEN_CARDS, "WHERE id=?1", [field(moved, "id")])?.pop() else { continue };
+        collaboration::join(db, field(&card, "id"), field(&from, "id"))?;
         let lead = format!("{from_name}, you have this card back. {to_name} worked on it while you were on hold.");
-        post(db, &card["id"], &from, "question", card_body(db, card, &to, lead)?)?;
-        post(db, &card["id"], &to, "note", format!("{to_name}, {from_name} has this card again. Stop working on it."))?;
+        post(db, &card["id"], &from, "question", card_body(db, &card, &to, lead)?)?;
+        let still_on: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM task_participants WHERE task_id=?1 AND session_id=?2)",
+            params![field(&card, "id"), field(&to, "id")],
+            |r| r.get(0),
+        )?;
+        if still_on {
+            post(db, &card["id"], &to, "note", format!("{to_name}, {from_name} has this card again. Stop working on it."))?;
+        }
         returned += 1;
     }
     db.execute("UPDATE agent_swaps SET returned_at=?2 WHERE id=?1", params![id, now()])?;

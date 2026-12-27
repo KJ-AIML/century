@@ -286,6 +286,26 @@ fn the_thread_owner_gets_the_follow_ups_and_can_be_changed() {
 }
 
 #[test]
+fn a_thread_of_an_agent_on_hold_goes_to_the_one_that_took_over() {
+    let r = room();
+    r.profile(&r.loki, "Docs writer");
+    let root = r.say("write the docs please");
+    r.agent(&r.loki, json!({"replyTo": root["id"], "body": "On it."}));
+    r.store.test_execute("INSERT INTO agent_swaps(id,from_id,to_id,cards,created_at) VALUES('s',?1,?2,'[]',0)", &[&r.loki, &r.wings]);
+    let more = r.follow_up(&root, "Also add a Thai section.");
+    assert_eq!(more["route"]["to"], json!([r.wings]));
+    assert!(r.gets(&r.wings, &more) && !r.gets(&r.loki, &more));
+    let all = r.say("@everyone standup");
+    assert!(r.gets(&r.wings, &all) && !r.gets(&r.loki, &all));
+    // Named by the owner, it still reaches its inbox.
+    let named = r.say("@Loki read this when you are back");
+    assert!(r.gets(&r.loki, &named));
+    r.store.test_execute("UPDATE agent_swaps SET returned_at=1 WHERE id=?1", &["s"]);
+    let back = r.follow_up(&root, "Ship it.");
+    assert_eq!(back["route"]["to"], json!([r.loki]));
+}
+
+#[test]
 fn open_floor_reaches_everyone_the_first_reply_owns_and_others_are_held() {
     let r = room();
     r.mode("open", json!({}));

@@ -14,16 +14,22 @@ import { T } from "./chat-th.js";
 export const SIGN_IN = { Claude: "claude auth login", Codex: "codex login", OpenCode: "opencode auth login", Grok: "grok login", Agy: "agy login" };
 // Pi asks which provider to sign in to, so it signs in from its own terminal.
 
+// Numbers count only as a status ("HTTP 401", "error: 503", "401 Unauthorized"), never "401 passed".
+const status = (codes, words) => `(?:\\b(?:https?(?:/[\\d.]+)?|status(?: code)?|error(?: code)?|api error|code)[: =(]*(?:${codes})\\b|\\b(?:${codes}) (?:${words})\\b)`;
+const any = (...parts) => new RegExp(parts.map((x) => x.source || x).join("|"), "i");
+const CLI = "(?:claude|codex|opencode|grok|agy|pi)";
+
 const restart = () => T("Restart", "เริ่มใหม่"), terminal = () => T("Open terminal", "เปิดเทอร์มินัล");
-// First match wins: the exact causes before the general ones.
+// First match wins: the exact causes before the general ones. `tail: true` is also looked for in the last
+// lines of a terminal: those can be the output of any program, so only a CLI's own wording is there.
 const REASONS = [
-  { id: "missing", re: /was not found on this device|could not launch the installed|command not found|is not recognized as|\bENOENT\b/i,
+  { id: "missing", re: any(/was not found on this device|could not launch the installed/, `\\b${CLI}(?:\\.exe|\\.cmd)?['"]?(?:: command not found|: not found| is not recognized as)`, `command not found: ${CLI}\\b`, `spawn \\S*${CLI}\\S* ENOENT`), tail: true,
     words: (p) => T(`${p} is not installed on this computer`, `เครื่องนี้ยังไม่มี ${p}`), help: (p) => T(`Install ${p}, then start the agent again.`, `ติดตั้ง ${p} ก่อน แล้วเริ่มเอเจนต์ใหม่`), act: "shell", label: terminal },
   { id: "folder", re: /choose an existing folder|existing checkout folder|could not open this folder|attach a folder to this project|folder (?:is|was) (?:missing|moved|gone)/i,
-    words: () => T("The project folder is gone", "หาโฟลเดอร์งานไม่เจอ"), help: () => T("It may have been moved or renamed. Put it back, or choose it again in the project's settings.", "โฟลเดอร์อาจถูกย้ายหรือเปลี่ยนชื่อ ย้ายกลับที่เดิม หรือเลือกใหม่ในการตั้งค่าโปรเจกต์"), act: "restart", label: restart },
-  { id: "signin", re: /not (?:logged|signed) in|please (?:log|sign) in|run \/login|\blogin (?:required|expired)|unauthori[sz]ed|\b401\b|invalid (?:api key|authentication|bearer)|authentication(?:_error| failed| required)|(?:token|session|credentials?) (?:has |have )?expired|refresh token/i,
+    words: () => T("The project folder is gone", "หาโฟลเดอร์งานไม่เจอ"), help: () => T("It may have been moved or renamed. Put it back, or choose it again here.", "โฟลเดอร์อาจถูกย้ายหรือเปลี่ยนชื่อ ย้ายกลับที่เดิม หรือเลือกใหม่ตรงนี้"), act: "folder", label: () => T("Choose the folder", "เลือกโฟลเดอร์") },
+  { id: "signin", re: any(/not (?:logged|signed) in|please (?:log|sign) in|run \/login|\blogin (?:required|expired)|invalid (?:api key|authentication credentials|bearer token)|authentication_error|authentication (?:failed|required)|(?:oauth|access|refresh) token (?:has |was |is )?(?:expired|revoked|invalid|already used)|(?:session|credentials?) (?:has |have )?expired/, status("401", "unauthori[sz]ed")), tail: true,
     words: (p) => T(`${p} is not signed in`, `${p} ยังไม่ได้ล็อกอิน`), help: (p) => T(`Sign in to ${p} again, then restart the agent.`, `ล็อกอิน ${p} อีกครั้ง แล้วเริ่มเอเจนต์ใหม่`), act: "signin", label: () => T("Sign in again", "ล็อกอินใหม่") },
-  { id: "limit", re: /you(?:'|’)?(?:ve| have) (?:hit|reached) your .{0,20}limit|(?:usage|weekly|5-hour|monthly) limit reached|insufficient_quota|exceeded your current quota|out of (?:credits|usage)/i,
+  { id: "limit", re: /you(?:'|’)?(?:ve| have) (?:hit|reached) your (?:(?:claude|opus|sonnet|fable|haiku|chatgpt|codex|usage|weekly|daily|session|5-hour|monthly|plan) ){0,3}limit|(?:usage|weekly|5-hour|monthly) limit reached|error.{0,60}insufficient_quota|you exceeded your current quota|you(?:'|’)(?:re|ve run) out of (?:credits|(?:extra )?usage)/i, tail: true,
     words: (p) => T(`${p}'s plan limit is used up`, `โควตา ${p} หมดแล้ว`), help: () => T("Wait for the reset, or swap in another agent to go on now.", "รอรอบใหม่ หรือสลับเอเจนต์ตัวอื่นมาทำต่อได้เลย"), act: "swap", label: () => T("Swap this agent", "สลับเอเจนต์") },
   { id: "model", re: /model\b.{0,80}(?:not found|not supported|not available|does not exist|no access|unavailable)|(?:unknown|invalid) model/i,
     words: () => T("The chosen model cannot be used", "ใช้โมเดลที่เลือกไว้ไม่ได้"), help: () => T("Pick another model on the agent's page, then restart it.", "เลือกโมเดลอื่นในหน้าของเอเจนต์ แล้วเริ่มใหม่"), act: "session", label: () => T("Change model", "เปลี่ยนโมเดล") },
@@ -31,7 +37,7 @@ const REASONS = [
     words: () => T("This computer's disk is full", "พื้นที่ในเครื่องเต็ม"), help: () => T("Free some space, then restart the agent.", "ลบไฟล์ที่ไม่ใช้ออก แล้วเริ่มเอเจนต์ใหม่"), act: "restart", label: restart },
   { id: "denied", re: /permission denied|\bEACCES\b|operation not permitted|access is denied/i,
     words: () => T("This computer refused access to a file", "เครื่องไม่ให้เข้าถึงไฟล์"), help: () => T("Details names the file. Fix its permissions, then restart the agent.", "ดูชื่อไฟล์ในรายละเอียด แก้สิทธิ์ แล้วเริ่มเอเจนต์ใหม่"), act: "shell", label: terminal },
-  { id: "busy", re: /overloaded|\b(?:429|502|503|529)\b|too many requests|service unavailable/i,
+  { id: "busy", re: any(/overloaded_error|\boverloaded\b/, status("429|502|503|529", "too many requests|bad gateway|service unavailable|overloaded")), tail: true,
     words: (p) => T(`${p}'s servers are busy`, `เซิร์ฟเวอร์ของ ${p} กำลังแน่น`), help: () => T("This usually passes in a few minutes.", "ส่วนใหญ่รอไม่กี่นาทีก็หาย"), act: "restart", label: restart },
   { id: "network", re: /\bENOTFOUND\b|\bECONN\w+|\bETIMEDOUT\b|network (?:error|is unreachable)|could not resolve|dns error|fetch failed|connection (?:error|refused|timed out)|error sending request/i,
     words: () => T("It could not reach the internet", "ต่ออินเทอร์เน็ตไม่ได้"), help: () => T("Check the connection, then restart the agent.", "เช็กอินเทอร์เน็ต แล้วเริ่มเอเจนต์ใหม่"), act: "restart", label: restart },
@@ -53,9 +59,13 @@ export function failureOf(session) {
   const failed = session.status === "failed" || (session.status === "stopped" && Boolean(session.autostartReason));
   const down = ["failed", "stopped", "offline"].includes(session.status);
   if (!down) return null;
-  const raw = String(session.statusReason || session.autostartReason || session.exitTail || "").trim();
-  const text = cause(raw);
-  const hit = text ? REASONS.find((r) => r.re.test(text)) : null;
+  const own = String(session.statusReason || session.autostartReason || "").trim(), tail = String(session.exitTail || "").trim();
+  const text = cause(own), said = text ? REASONS.find((r) => r.re.test(text)) : null;
+  // "It exited with status 1" is how it ended, not why: its last lines may say that.
+  const vague = !said || said.id === "lost" || said.id === "early";
+  const seen = vague && tail ? REASONS.find((r) => r.tail && r.re.test(tail)) : null;
+  const hit = seen || said;
+  const raw = [own, seen || !own ? tail : ""].filter(Boolean).join("\n");
   const row = hit || (failed ? OTHER : null);
   if (!row) return null;
   const p = session.provider || T("The agent", "เอเจนต์");
@@ -93,8 +103,8 @@ export function failureItems(data, projectMap, taskMap, now = Date.now()) {
 /** The button that fits. `act` is a data-act the app already handles, or one of installFailures'. */
 function fixButton(session, f, cls) {
   const inCentury = session.mode === "managed" ? "reopen-session" : session.mode === "linked" ? "run-in-century" : "session";
-  const act = { restart: inCentury, terminal: "run-in-century", session: "session", signin: "failure-signin", shell: "failure-shell", swap: "swap-open", profile: "ap-open" }[f.act];
-  return btn(f.label, act, { id: session.id, cls, glyph: { signin: "user", swap: "arrow", terminal: "terminal", shell: "terminal", session: "pencil" }[f.act] || "refresh" });
+  const act = { restart: inCentury, terminal: "run-in-century", session: "session", signin: "failure-signin", folder: "attach-project", shell: "failure-shell", swap: "swap-open", profile: "ap-open" }[f.act];
+  return btn(f.label, act, { id: f.act === "folder" ? session.workspaceId : session.id, cls, glyph: { folder: "folder", signin: "user", swap: "arrow", terminal: "terminal", shell: "terminal", session: "pencil" }[f.act] || "refresh" });
 }
 const details = (session, f) => f.raw
   ? `<details class="fx-raw" data-expand="failure-${esc(session.id)}"><summary>${icon("right", 12)}<span>${esc(T("Details", "รายละเอียด"))}</span></summary><pre>${esc(backendText(f.raw))}</pre></details>` : "";

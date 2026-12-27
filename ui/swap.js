@@ -128,12 +128,14 @@ export function swapItems(data, projectMap, taskMap, now = Date.now()) {
   }
   for (const swap of data.swaps || []) {
     const from = byId.get(swap.fromId), to = byId.get(swap.toId);
+    if (from && !to && swap.toGone) { push("back", from, T(`${swap.toName} was deleted. ${from.name}'s work is still with it`, `${swap.toName} ถูกลบไปแล้ว งานของ ${from.name} ยังค้างอยู่กับมัน`), swap.createdAt); continue; }
     const limit = from && limitOf(from, now);
     if (!from || !to || !limit || limit.left < ENOUGH || now - swap.createdAt < 10 * 60000 || waiting(from.id, now)) continue;
     push("back", from, T(`${from.name} can work again`, `${from.name} กลับมาทำงานได้แล้ว`), swap.createdAt);
   }
   return out;
 }
+const stuck = new Set(); // swaps where a Space card could not move back
 const firstLow = new Map();
 const lowSince = (id, now) => { if (!firstLow.has(id)) firstLow.set(id, now); return firstLow.get(id); };
 
@@ -181,7 +183,7 @@ export function swapDetail(s, item) {
   if (kind === "back") {
     const swap = swapOf(s.data, session.id), to = s.data.sessions.find((x) => x.id === swap?.toId), limit = limitOf(session, now);
     return `<section class="cr">${head(item.row.label, limit ? T(`${session.provider} has ${percent(limit.left)} left`, `${session.provider} เหลือ ${percent(limit.left)}`) : session.provider)}` +
-      `<div class="cr-row"><div class="cr-say"><strong>${esc(T(`${to?.name || "Another agent"} has had its work since ${ago(swap?.createdAt)}`, `${to?.name || "เอเจนต์อื่น"} รับงานไปทำตั้งแต่ ${ago(swap?.createdAt)}`))}</strong>` +
+      `<div class="cr-row"><div class="cr-say"><strong>${esc(T(`${to?.name || swap?.toName || "Another agent"} has had its work since ${ago(swap?.createdAt)}`, `${to?.name || swap?.toName || "เอเจนต์อื่น"} รับงานไปทำตั้งแต่ ${ago(swap?.createdAt)}`))}</strong>` +
       `<span>${esc(T("Give it back, or let the other agent finish.", "จะคืนงานให้ หรือให้ตัวที่ทำอยู่ทำต่อจนเสร็จก็ได้"))}</span></div>` +
       `<div class="cr-acts">${btn(T("Not now", "ไว้ก่อน"), "swap-wait", { id: session.id, cls: "ny-btn" })}${btn(T(`Give it back to ${session.name}`, `คืนงานให้ ${session.name}`), "swap-back", { id: swap?.id || "", cls: "ny-btn is-primary" })}</div></div></section>${foot}`;
   }
@@ -208,7 +210,7 @@ export function swapCard(s, session) {
   if (swap) {
     const to = s.data.sessions.find((x) => x.id === swap.toId);
     return `<div class="fx is-hold" role="status"><div class="fx-main">${icon("clock", 15)}<div><strong>${esc(T("On hold", "พักไว้"))}</strong>` +
-      `<p>${esc(T(`${to?.name || "Another agent"} has its work since ${ago(swap.createdAt)}.`, `${to?.name || "เอเจนต์อื่น"} รับงานไปทำตั้งแต่ ${ago(swap.createdAt)}`))}</p></div>` +
+      `<p>${esc(T(`${to?.name || swap?.toName || "Another agent"} has its work since ${ago(swap.createdAt)}.`, `${to?.name || swap?.toName || "เอเจนต์อื่น"} รับงานไปทำตั้งแต่ ${ago(swap.createdAt)}`))}</p></div>` +
       `${btn(T("Give it back", "คืนงานให้"), "swap-back", { id: swap.id, cls: "ss-btn primary" })}</div></div>`;
   }
   if (session.context?.state !== "limit" || session.roomPeer) return "";
@@ -286,7 +288,15 @@ export function installSwap(app) {
     b.disabled = true;
     const work = act === "swap-go" ? go(id, b.dataset.to) : run(async () => {
       const swap = (state.data.swaps || []).find((x) => x.id === id);
-      const out = await invoke("desktop.swapBack", { id });
+      const out = await invoke("desktop.swapBack", { id, anyway: stuck.has(id) });
+      if (out.open) {
+        // Pressed again, it goes back without the cards that can't move.
+        stuck.add(id);
+        await refresh();
+        announce(T("Not given back yet. ", "ยังคืนงานไม่ได้ ") + out.failed.join("; ") + T(" Try again, or press the button again to leave those cards where they are.", " ลองอีกครั้ง ถ้ายังไม่ได้ กดซ้ำเพื่อคืนงานโดยปล่อยการ์ดเหล่านั้นไว้ที่เดิม"), true);
+        return;
+      }
+      stuck.delete(id);
       await refresh();
       const more = extra({ ...out, held: undefined });
       announce(T(`${nameOf(swap?.fromId)} has its work back. `, `คืนงานให้ ${nameOf(swap?.fromId)} แล้ว `) + more, Boolean(more));

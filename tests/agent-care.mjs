@@ -25,8 +25,8 @@ const failed = (statusReason, more = {}) => session("molt", "Codex", { status: "
 for (const [text, id, act] of [
   ["Codex was not found on this device.", "missing", "shell"],
   ["Could not launch the installed Codex CLI (No such file).", "missing", "shell"],
-  ["Choose an existing folder using its full path.", "folder", "restart"],
-  ["Select an existing checkout folder for the Codex session.", "folder", "restart"],
+  ["Choose an existing folder using its full path.", "folder", "folder"],
+  ["Select an existing checkout folder for the Codex session.", "folder", "folder"],
   ["401 Unauthorized", "signin", "signin"],
   ["Not logged in · Please run /login", "signin", "signin"],
   ["You've hit your usage limit. Try again at 3:05 PM.", "limit", "swap"],
@@ -51,6 +51,21 @@ assert.equal(failureOf(failed("Please sign in", { provider: "Pi", mode: "linked"
 const ended = (exitTail) => session("molt", "Claude", { mode: "linked", runner: "in_app", status: "stopped", exitTail });
 assert.equal(failureOf(ended("Resume this session with: claude --resume 1")), null);
 assert.equal(failureOf(ended("Invalid API key · Please run /login")).id, "signin");
+assert.equal(failureOf(ended("API Error: 401 OAuth token has expired")).id, "signin");
+assert.equal(failureOf(ended("unexpected status 503 Service Unavailable")).id, "busy");
+assert.equal(failureOf(ended("zsh: command not found: claude")).id, "missing");
+// A terminal's last lines are often some program's output, not the reason the agent stopped.
+for (const noise of ["test result: ok. 401 passed; 0 failed", "429 filtered out", "src/store.rs:502", "finished in 503 ms", "Error: ENOENT: no such file, open 'config.json'",
+  "sh: npm: command not found", "rm: a.txt: Permission denied", "the refresh token test", "assert insufficient_quota is handled", "Unauthorized users see a login page"])
+  assert.equal(failureOf(ended(noise)), null, noise);
+// How it ended is not why: the last lines may say that.
+{
+  const f = failureOf(failed("The native terminal exited with exit status: 1.", { exitTail: "API Error: 401 Unauthorized" }));
+  assert.equal(f.id, "signin");
+  assert.equal(f.raw, "The native terminal exited with exit status: 1.\nAPI Error: 401 Unauthorized", "both under Details");
+  assert.equal(failureOf(failed("The native terminal exited with exit status: 1.", { exitTail: "429 filtered out" })).id, "lost");
+}
+assert.match(failureCard(failed("Choose an existing folder using its full path.")), /data-act="attach-project" data-id="[^"]+"/);
 assert.equal(failureOf(session("molt", "Codex", { statusReason: "401" })), null, "a running agent has not failed");
 assert.equal(failureOf(failed("401", { roomPeer: { device: "X" } })), null);
 assert.match(sessionSignal(failed("401 Unauthorized")).words, /Codex is not signed in/);
@@ -109,5 +124,13 @@ assert.equal(limitOf(session("molt"), now + 3 * H), null, "a reading from before
   noteQuotas(quota(100));
   assert.deepEqual(swapItems(d, ...maps(d)).map((x) => x.kind), ["back"]);
   assert.match(swapCard({ data: d }, d.sessions[0]), /On hold[\s\S]*Jackal has its work[\s\S]*data-act="swap-back" data-id="w"/);
+}
+{
+  // The replacement was deleted: the work is offered back at once.
+  const d = data({ sessions: [session("molt")], swaps: [{ id: "w", fromId: "molt", toId: "jackal", toName: "Jackal", toGone: true, cards: [], held: true, createdAt: now }] });
+  const [item] = swapItems(d, ...maps(d));
+  assert.equal(item.kind, "back");
+  assert.match(item.row.label, /Jackal was deleted/);
+  assert.match(swapCard({ data: d }, d.sessions[0]), /Jackal has its work[\s\S]*swap-back/);
 }
 console.log("PASS agent care");

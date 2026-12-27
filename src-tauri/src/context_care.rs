@@ -113,12 +113,21 @@ pub fn context_full(text: &str) -> Option<&'static str> {
 }
 
 /// "Stopped because the plan's limit is used up": the CLI's own line (it often says when it resets).
-/// Only whole phrases a CLI prints; an agent talking about limits does not match.
+/// Only a line that starts with a whole phrase a CLI prints: an agent talking about limits, a diff or
+/// test output does not match. `text` runs from the oldest line to the newest.
 pub fn limit_reached(text: &str) -> Option<String> {
     static P: OnceLock<Regex> = OnceLock::new();
     let re = P.get_or_init(|| {
         Regex::new(
-            r"(?i)you(?:'|\u{2019})ve (?:hit|reached) your (?:\S+ ){0,2}limit|(?:claude|opus|sonnet|fable) (?:usage|weekly) limit reached|\b(?:5-hour|weekly|session|monthly|usage) limit reached\b|you(?:'|\u{2019})re out of (?:extra )?usage|you(?:'|\u{2019})ve run out of (?:credits|usage)|insufficient_quota|you exceeded your current quota|exhausted your (?:daily |capacity|quota)",
+            r"(?ix)^[\s\u{2500}-\u{27bf}\u{23bf}\u{26a0}\u{fe0f}\u{2022}\u{b7}*|>!]*(?:(?:api\ )?error:?\s*)?(?:
+                you(?:'|\u{2019})ve\ (?:hit|reached)\ your\ (?:(?:claude|opus|sonnet|fable|haiku|chatgpt|codex|usage|weekly|daily|session|5-hour|monthly|plan)\ ){0,3}limit\b
+                |(?:(?:claude|opus|sonnet|fable|haiku)\ )?(?:ai\ )?(?:5-hour|weekly|daily|session|monthly|usage)\ limit\ reached\b
+                |you(?:'|\u{2019})re\ out\ of\ (?:extra\ )?usage\b
+                |you(?:'|\u{2019})ve\ run\ out\ of\ (?:credits|usage)\b
+                |you\ exceeded\ your\ current\ quota\b
+                |you\ have\ exhausted\ your\ (?:capacity|(?:daily\ )?quota)\b
+                |(?:\d{3}\s+)?\S{0,20}\binsufficient_quota\b.*\berror)
+              |^\W*(?:api\ )?error\b.{0,60}\binsufficient_quota\b",
         )
         .unwrap()
     });
@@ -261,7 +270,12 @@ mod tests {
         assert!(hit("5-hour limit reached ∙ resets 2pm").is_some());
         assert!(hit("■ You\u{2019}ve hit your usage limit. Try again at 3:05 PM.").is_some());
         assert!(hit("Error: insufficient_quota").is_some());
-        for talk in ["I added a limit to the upload size.", "the weekly limit is shown in Settings", "Rate limit tests pass", "context limit reached"] {
+        assert!(hit("You have exhausted your capacity on this model.").is_some());
+        assert_eq!(hit("5-hour limit reached ∙ resets 2pm\n5-hour limit reached ∙ resets 7pm").unwrap(), "5-hour limit reached ∙ resets 7pm", "the newest line");
+        for talk in ["I added a limit to the upload size.", "the weekly limit is shown in Settings", "Rate limit tests pass", "context limit reached",
+            "You've hit your retry limit", "You've hit your rate limit for the test server", "+    \"insufficient_quota\" => Limit,", "insufficient_quota: the code for a used-up key",
+            "+ // You've hit your limit", "test limits::usage limit reached ... ok", "    \"You've reached your weekly limit\"", "it exhausted your daily patience",
+            "The user sees: You've hit your usage limit"] {
             assert_eq!(hit(talk), None, "{talk}");
         }
     }
