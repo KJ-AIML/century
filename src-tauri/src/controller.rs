@@ -61,6 +61,16 @@ pub use context_care::CareTiming;
 type Reply = Result<Value, String>;
 type Changed = Arc<dyn Fn() + Send + Sync>;
 
+/// What putting an agent on hold did.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Hold {
+    Stopped,
+    /// It was not running, so nothing is started when it gets its work back.
+    WasOff,
+    /// It runs somewhere Century can't stop it.
+    Outside,
+}
+
 pub struct Controller {
     store: Store,
     runtime: Arc<Runtime>,
@@ -1015,21 +1025,25 @@ impl Controller {
         self.open_in_app(id, None)
     }
 
-    /// Swap: stop an agent Century runs. False when it runs somewhere Century cannot stop it.
-    pub(crate) fn hold_agent(&self, id: &str) -> Result<bool, String> {
+    /// Swap: stop an agent Century runs.
+    pub(crate) fn hold_agent(&self, id: &str) -> Result<Hold, String> {
         let session = self.store.apply("session.get", json!({"sessionId": id}))?;
+        let was_on;
         if session["mode"] == "managed" {
             let run = field(&session, "runId")?;
-            if self.runtime.is_live(id, run) {
+            was_on = self.runtime.is_live(id, run);
+            if was_on {
                 self.dispatch("session.stop", json!({"sessionId": id, "runId": run}))?;
             }
         } else if is_in_app(&session) {
-            self.terminals.close_key(&format!("session:{id}"));
+            let key = format!("session:{id}");
+            was_on = self.terminals.is_live(&key);
+            self.terminals.close_key(&key);
         } else {
-            return Ok(false);
+            return Ok(Hold::Outside);
         }
         self.mark_running(id, false);
-        Ok(true)
+        Ok(if was_on { Hold::Stopped } else { Hold::WasOff })
     }
 
     /// Swap: start an agent again after its work came back.
