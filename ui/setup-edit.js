@@ -588,7 +588,9 @@ export function setupTarget(d) {
   // A picked folder that is empty or already a workspace is used itself (d.exact).
   if (d.pathMode === "custom" && d.exact && d.customBase) return String(d.customBase);
   const base = d.pathMode === "custom" ? (d.customBase || d.defaultBase || "") : (d.defaultBase || "./workspaces");
-  const folder = d.wsFolderName || d.detail?.space?.wsFolderName || "space-ws";
+  const typed = d.wsFolderName || d.detail?.space?.wsFolderName || "space-ws";
+  // As sanitize_folder_name (spaces.rs) makes it, so the folder shown is the folder made.
+  const folder = String(typed).trim().replace(/[^a-z0-9_.-]/gi, "-").replace(/^[.-]+|[.-]+$/g, "") || typed;
   return `${String(base).replace(/[\\/]+$/, "")}${d.platform === "windows" ? "\\" : "/"}${folder}`;
 }
 /** Where this device's repos/ is: the wizard's target, else the folder the Space is set up in. */
@@ -615,7 +617,9 @@ export function scanGroups(d) {
   const scan = scanOf(d), detail = d.detail;
   const layout = d.folderList || layoutOf(detail), spaceRepos = reposOf(detail);
   const canon = (f) => layout.find((x) => x.toLowerCase() === f.name.toLowerCase());
-  const here = [], mine = [], missing = [];
+  const here = [], mine = [], missing = [], names = [...spaceRepos];
+  // repos/MyApp and repos/myapp are one folder on macOS and Windows.
+  const inPlace = (r, name) => r?.at.toLowerCase() === `repos/${name}`.toLowerCase();
   for (const f of scan.folders) {
     const name = canon(f);
     if (name) here.push({ kind: "folder", name, files: f.files, link: f.link && SYNCED.includes(name), differs: scan.differs.filter((p) => p.startsWith(`${name}/`)) });
@@ -623,16 +627,18 @@ export function scanGroups(d) {
   }
   const at = new Map();
   for (const r of scan.repos) {
-    if (r.spaceRepo && !(at.get(r.spaceRepo)?.at === `repos/${r.spaceRepo}`)) at.set(r.spaceRepo, r);
+    if (r.spaceRepo && !inPlace(at.get(r.spaceRepo), r.spaceRepo)) at.set(r.spaceRepo, r);
     if (r.spaceRepo) continue;
     const name = sharedRepoName(r.name, r.origin);
-    mine.push({ kind: "repo", name: r.at, repo: { ...r, name }, blocked: !canShareRepos(detail) || Boolean(repoNameError(name, spaceRepos) || repoUrlError(r.origin)) });
+    const blocked = !canShareRepos(detail) || Boolean(repoNameError(name, names) || repoUrlError(r.origin));
+    if (!blocked) names.push({ name }); // a second checkout can't take the same name
+    mine.push({ kind: "repo", name: r.at, repo: { ...r, name, linked: inPlace(r, name) }, blocked });
   }
   for (const name of layout) if (!here.some((h) => h.name === name))
     missing.push({ kind: "folder", name, synced: SYNCED.includes(name), files: (detail?.files || []).filter((f) => f.relPath.startsWith(`${name}/`)).length });
   for (const r of spaceRepos) {
     const found = at.get(r.name);
-    if (found?.at === `repos/${r.name}`) here.push({ kind: "repo", name: found.at, branch: found.branch });
+    if (inPlace(found, r.name)) here.push({ kind: "repo", name: found.at, branch: found.branch });
     else missing.push({ kind: "repo", name: `repos/${r.name}`, repo: r, found });
   }
   return { here, mine, missing };
@@ -655,13 +661,20 @@ export function scanPlan(d) {
 }
 const hasScan = (d) => { const s = scanOf(d); return Boolean(s?.exists && !s.empty); };
 
+/** Why setup can't finish with this folder yet, or "". */
+export function scanBlocks(d, th) {
+  if (d.scanning) return tt(th, "Century is still reading the folder. Try again in a moment.", "Century กำลังอ่านโฟลเดอร์อยู่ ลองอีกครั้งในอีกสักครู่");
+  const s = scanOf(d);
+  return s?.isRepo && !s.workspace ? scanNote(d, th) : "";
+}
+
 /** One line under the folder field: what Century found there. */
 export function scanNote(d, th) {
   const s = scanOf(d);
   if (d.scanning) return tt(th, "Reading the folder…", "กำลังอ่านโฟลเดอร์…");
   if (d.scanError) return d.scanError;
   if (!s) return "";
-  if (s.isRepo) return tt(th, "This folder is a git repository. Choose another workspace folder, then use this one for its repo with “Use existing…”.", "โฟลเดอร์นี้เป็น git repo เลือกโฟลเดอร์ workspace อื่นก่อน แล้วใช้โฟลเดอร์นี้กับ repo ด้วยปุ่ม “ใช้ของเดิม…”");
+  if (s.isRepo && !s.workspace) return tt(th, "This folder is a git repository. Choose another workspace folder, then use this one for its repo with “Use existing…”.", "โฟลเดอร์นี้เป็น git repo เลือกโฟลเดอร์ workspace อื่นก่อน แล้วใช้โฟลเดอร์นี้กับ repo ด้วยปุ่ม “ใช้ของเดิม…”");
   if (!s.exists) return tt(th, "This folder is new. Century makes it with the starter layout below.", "ยังไม่มีโฟลเดอร์นี้ Century จะสร้างตามโครงสร้างเริ่มต้นด้านล่าง");
   if (s.empty) return tt(th, "This folder is empty. Start with the Space's starter layout and change what you need.", "โฟลเดอร์นี้ว่างอยู่ เริ่มจากโครงสร้างเริ่มต้นของ Space แล้วปรับได้ตามต้องการ");
   const f = s.folders.length, r = s.repos.length;
@@ -711,6 +724,7 @@ function scanSection(d, th) {
     const name = m.repo.name, key = `clone:${name}`;
     if (d.repoPick?.name === name) return row(m.name, m.repo.url) + pickedFolder(d, m.repo, th);
     if (m.found) return row(m.name, tt(th, `Found at ${m.found.at}/`, `พบที่ ${m.found.at}/`), btn("se-scan-use", name, tt(th, "Use this folder", "ใช้โฟลเดอร์นี้"), tt(th, `Use ${m.found.at}/ for ${name}`, `ใช้ ${m.found.at}/ สำหรับ ${name}`)));
+    if (d.repoStatus?.gitAvailable === false) return row(m.name, tt(th, "Needs Git to clone", "ต้องมี Git ถึงจะโคลนได้"));
     return row(m.name, t[key] ? tt(th, "Cloned when you finish setup", "จะโคลนเมื่อตั้งค่าเสร็จ") : tt(th, "Tick to clone", "ติ๊กเพื่อโคลน"),
       btn("se-repo-pick", name, tt(th, "Use existing…", "ใช้ของเดิม…"), tt(th, `Use an existing folder for ${name}`, `ใช้โฟลเดอร์เดิมสำหรับ ${name}`)), tick(key, Boolean(t[key]), tt(th, `Clone ${name}`, `โคลน ${name}`)));
   }).join("");
@@ -897,8 +911,10 @@ export function installSetupEdit(app) {
   async function chooseFolder(d, path) {
     Object.assign(d, { pathMode: "custom", customBase: path, exact: true });
     await scanFolder(d);
-    if (state.dialog !== d || d.customBase !== path || !d.scan) return;
-    if (d.scan.workspace || (d.scan.exists && d.scan.empty)) return;
+    if (state.dialog !== d || d.pathMode !== "custom" || d.customBase !== path) return;
+    // A drive root (D:\\) can't be the workspace itself, but one can be made in it.
+    const root = /^([a-z]:)?[\\/]*$/i.test(path);
+    if (!root && (d.scan?.key !== path || d.scan.isRepo || d.scan.workspace || (d.scan.exists && d.scan.empty))) return;
     d.exact = false;
     await scanFolder(d);
   }
@@ -1167,8 +1183,9 @@ export function installSetupEdit(app) {
       app.announce(T(`${id} uses your folder.`, `${id} ใช้โฟลเดอร์เดิมแล้ว`));
     },
     "se-scan-use": async (d, id) => {
-      const found = d.scan?.repos.find((r) => r.spaceRepo === id);
-      if (found) await linkRepo(d, id, found.path);
+      const found = hasScan(d) && scanGroups(d).missing.find((m) => m.repo?.name === id)?.found;
+      if (!found) return;
+      await linkRepo(d, id, found.path);
       app.announce(T(`${id} uses your folder.`, `${id} ใช้โฟลเดอร์เดิมแล้ว`));
     },
     "se-scan-compare": async (d, id) => {

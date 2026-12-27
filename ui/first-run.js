@@ -538,6 +538,8 @@ export function setupCheck(s, d, sp, closeBtn) {
       ${row(2, th ? `ส่ง test ping ใน ${ch}` : `Send a test ping in ${ch}`, stateOf(1))}
       ${row(3, th ? `รอ ${name} ตอบ (ไม่เกิน 90 วินาที)` : `Wait for ${name} to answer (up to 90 s)`, stateOf(2))}
     </ol>`;
+  // What setup could not do for a ticked repo or the profile; the join itself went through.
+  const problems = d.problems?.length ? `<div class="sw-callout is-warn" role="alert">${icon("alert", 14)}<p><b>${esc(th ? "เข้าร่วมแล้ว แต่บางอย่างไม่สำเร็จ" : "Joined, but some things did not work.")}</b> ${esc(d.problems.join(" "))}</p></div>` : "";
   let result = "";
   if (c.phase === "answered") {
     result = `<div class="sw-callout is-ok" role="status">${icon("check", 14)}<p><b>${esc(th ? `${name} ตอบแล้ว และพร้อมรับ @mention` : `${name} answered. It is on call for @mentions.`)}</b><span translate="no"> ${esc(c.answer ? "“" + String(c.answer).slice(0, 200) + "”" : "")}</span></p></div>`;
@@ -559,7 +561,7 @@ export function setupCheck(s, d, sp, closeBtn) {
       <section class="sw-main" aria-labelledby="sw-q">
         <h3 id="sw-q" tabindex="-1">${esc(th ? `${name} ตอบหรือยัง?` : `Is ${name} answering?`)}</h3>
         <p class="sw-lead" id="sw-check-note">${esc(th ? `โฟลเดอร์และห้องพร้อมแล้ว Century เริ่ม ${name} และส่ง test ping ให้มันตอบใน ${ch} ทุกเครื่องเห็นข้อความนี้` : `The folder and channels are ready. Century starts ${name} and sends it a test ping to answer in ${ch}, where every device sees it.`)}</p>
-        ${rows}${result}
+        ${rows}${problems}${result}
         <div id="modal-error" class="form-error" role="alert" hidden></div>
       </section>
     </div>

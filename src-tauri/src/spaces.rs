@@ -1011,7 +1011,9 @@ fn chosen_ws_dir(default_root: PathBuf, p: &Value, default_ws_name: &str) -> Res
             }
             return Ok(dir);
         }
-        "custom" => picked()?,
+        "custom" => Some(picked()?)
+            .filter(|dir| dir.is_absolute())
+            .ok_or("Choose the folder with Browse, or type its full path.")?,
         _ => default_root,
     };
     let ws_name = p["wsFolderName"].as_str().filter(|s| !s.trim().is_empty()).unwrap_or(default_ws_name);
@@ -1038,7 +1040,7 @@ fn sanitize_folder_name(raw: &str) -> Result<String, String> {
 }
 
 pub(crate) fn expand_home(raw: &str) -> PathBuf {
-    if let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\")) {
+    if let Some(rest) = (raw == "~").then_some("").or_else(|| raw.strip_prefix("~/")).or_else(|| raw.strip_prefix("~\\")) {
         if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
             return PathBuf::from(home).join(rest);
         }
@@ -1767,6 +1769,8 @@ mod tests {
         assert_eq!(at("custom", &mine).unwrap(), mine.join("My-Crew"));
         assert!(at("default", &mine).unwrap().ends_with("workspaces/My-Crew"));
         assert!(at("folder", Path::new("relative/ws")).is_err());
+        assert!(at("custom", Path::new("relative")).is_err());
+        assert!(at("custom", Path::new("/")).unwrap().ends_with("My-Crew"), "a drive root can hold a workspace");
         assert!(at("folder", Path::new("/")).is_err());
     }
 

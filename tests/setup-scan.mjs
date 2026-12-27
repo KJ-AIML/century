@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync, writeFileSync } from "node:fs";
 import { resolve, extname, sep, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { folderChoice, folderSection, scanGroups, scanNote, scanPlan, setupTarget } from "../ui/setup-edit.js";
+import { folderChoice, folderSection, scanBlocks, scanGroups, scanNote, scanPlan, setupTarget } from "../ui/setup-edit.js";
 
 const WS = "/Users/me/work/team-ws";
 const SCAN = {
@@ -14,6 +14,7 @@ const SCAN = {
   repos: [
     { at: "loom-api", name: "loom-api", path: WS + "/loom-api", origin: "git@github.com:org/loom-api.git", branch: "main", spaceRepo: "loom-api" },
     { at: "repos/landing", name: "landing", path: WS + "/repos/landing", origin: "https://github.com/org/landing.git", branch: "main", spaceRepo: null },
+    { at: "site", name: "site", path: WS + "/site", origin: "https://github.com/org/site.git", branch: "main", spaceRepo: null },
   ],
 };
 const detail = { setupEdit: 1, setupRepos: 1, files: [{ relPath: "docs/SETUP.md", content: "x" }, { relPath: "share-resources/a.json", content: "{}" }],
@@ -27,7 +28,7 @@ assert.equal(folderChoice(d).pathMode, "folder");
 assert.deepEqual([folderChoice({ ...d, exact: false }).pathMode, setupTarget({ ...d, exact: false })], ["custom", WS + "/team-ws"]);
 const g = scanGroups(d);
 assert.deepEqual(g.here.map((x) => x.name), ["docs", "repos", "rules"]);
-assert.deepEqual(g.mine.map((x) => [x.name, x.blocked]), [["Bad Name", true], ["designs", false], ["repos/landing", false]]);
+assert.deepEqual(g.mine.map((x) => [x.name, x.blocked]), [["Bad Name", true], ["designs", false], ["repos/landing", false], ["site", false]]);
 assert.deepEqual(g.missing.map((x) => x.name), ["share-resources", "assets", "repos/loom-pitch", "repos/loom-api"]);
 // Nothing is shared or cloned unless it is ticked.
 assert.deepEqual(scanPlan(d), { folders: detail.space.blueprint.folders, addFolders: [], addRepos: [], clone: [] });
@@ -44,8 +45,16 @@ assert.deepEqual(scanPlan({ ...d, scan: { ...d.scan, repos: [odd] }, scanTicks: 
 assert.match(folderSection({ ...d, customBase: "/other" }, false, "other"), /se-h-layout/);
 const html = folderSection({ ...d, scan: { ...d.scan, folders: [{ name: "<img>", known: null }] } }, false, "team-ws");
 assert.doesNotMatch(html, /<img>/);
-assert.match(scanNote(d, false), /Found 5 folders and 2 repos\./);
+assert.match(scanNote(d, false), /Found 5 folders and 3 repos\./);
 assert.match(scanNote({ ...d, scan: { ...d.scan, exists: true, empty: true } }, false), /This folder is empty/);
+// Two checkouts can't take one name; case alone does not make another folder.
+const twin = { ...SCAN.repos[1], at: "landing", path: WS + "/landing" };
+assert.deepEqual(scanGroups({ ...d, scan: { ...d.scan, repos: [SCAN.repos[1], twin] } }).mine.filter((m) => m.kind === "repo").map((m) => m.blocked), [false, true]);
+assert.ok(scanGroups({ ...d, scan: { ...d.scan, repos: [{ ...SCAN.repos[0], at: "repos/Loom-API" }] } }).here.some((h) => h.name === "repos/Loom-API"));
+assert.match(scanBlocks({ ...d, scan: { ...d.scan, isRepo: true, workspace: false } }, false), /git repository/);
+assert.match(scanBlocks({ ...d, scanning: WS }, false), /still reading/);
+assert.equal(scanBlocks(d, false), "");
+assert.equal(setupTarget({ ...d, exact: false, wsFolderName: "My Crew" }), WS + "/My-Crew", "the name as the desktop makes it");
 console.log("PASS setup scan logic");
 
 if (!process.env.CHROME_PATH) process.exit(0);
@@ -68,12 +77,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const backend = `(() => {
   const core = window.__TAURI__.core, real = core.invoke, SCAN = ${JSON.stringify(SCAN)};
-  window.__calls = []; window.__pick = null; window.__linked = false;
+  window.__calls = []; window.__pick = null; window.__linked = false; window.__fails = 1;
   core.invoke = async (cmd, args) => {
     const op = args?.op || cmd, p = args?.payload || {};
     if (op === "workspace.pick") return window.__pick;
     if (op === "desktop.spaceFolderScan") {
       if (p.pathMode === "folder" && p.customBase === "${WS}") return { ...SCAN, repos: SCAN.repos.map((r) => window.__linked && r.spaceRepo ? { ...r, at: "repos/loom-api" } : r) };
+      if (p.pathMode === "folder" && p.customBase === "/") throw "Choose a folder inside a drive or your home folder.";
+      if (p.pathMode === "folder" && p.customBase.endsWith("/a-repo")) return { ...SCAN, isRepo: true, workspace: false, folders: [], repos: [] };
       const parent = p.pathMode === "folder" && p.customBase.endsWith("/Developer");
       const empty = p.pathMode === "folder" && p.customBase.endsWith("/empty");
       return { ...SCAN, exists: parent || empty, empty: !parent, workspace: false, folders: [], repos: [], differs: [] };
@@ -81,6 +92,8 @@ const backend = `(() => {
     if (op === "desktop.spaceFolderCompare") return { relPath: p.relPath, local: { content: "same\\nmy <b>line</b>\\n" }, remote: { content: "same\\nspace line\\n" } };
     if (["desktop.spaceUpdate", "desktop.spaceOnboard", "desktop.spaceRepoLink", "desktop.spaceRepoClone"].includes(op)) window.__calls.push([op, p]);
     if (op === "desktop.spaceRepoLink") { window.__linked = true; return { ok: true }; }
+    if (op === "desktop.spaceOnboard" && window.__fails-- > 0) throw "Relay unreachable.";
+    if (op === "desktop.spaceRepoClone") return { ok: false, results: [{ name: p.name, ok: false, error: "no access" }] };
     if (op === "desktop.spaceOnboard") return { spaceId: "sp1", workspaceId: "ws1", localWsPath: "${WS}", channels: [] };
     return real(cmd, args);
   };
@@ -117,6 +130,12 @@ try {
 
     await pick("/Users/me/Developer");
     await until(`${q("#modal #sw-target code")}?.textContent.startsWith("/Users/me/Developer/")`, "a folder of other projects gets a new folder inside it");
+    await pick("/");
+    await until(`${q("#modal #sw-target code")}?.textContent.match(/^\\/[^/]+$/)`, "a drive root gets a new folder inside it");
+    await pick("/Users/me/a-repo");
+    await until(`/git rep/.test(${q("#modal .sw-scan-note")}?.textContent)`, "a repository is named as one");
+    await sleep(150);
+    assert.ok(await page.evaluate(`/git rep/.test(${q("#modal .sw-scan-note")}.textContent)`), "the warning stays");
     await pick("/Users/me/empty");
     await until(`${q("#modal #sw-target code")}?.textContent === "/Users/me/empty"`, "an empty folder is used itself");
     await shot("2-empty");
@@ -129,6 +148,7 @@ try {
     assert.match(await page.evaluate(`${q("#modal .se-compare")}.textContent`), /my <b>line<\/b>.*space line/);
     await click('#modal [data-se-tick="add:designs"]');
     await click('#modal [data-se-tick="add:repos/landing"]');
+    await click('#modal [data-se-tick="add:site"]');
     await click('#modal [data-se-tick="clone:loom-pitch"]');
     await shot("1-existing");
 
@@ -138,10 +158,16 @@ try {
 
     await click('#modal [data-act="so-step"][data-id="4"]');
     await click("#modal .sw-foot .fr-btn:last-child");
+    await until(`${q("#modal-error")}?.textContent.includes("Relay unreachable")`, "the first try fails after the Space was changed");
+    await page.evaluate("window.__firstTry = window.__calls.splice(0)");
+    await click("#modal .sw-foot .fr-btn:last-child");
     await until(`window.__calls.some(([op]) => op === "desktop.spaceRepoClone")`, "finish setup");
-    const calls = Object.fromEntries((await page.evaluate("window.__calls")).map(([op, p]) => [op.replace("desktop.space", ""), p]));
+    await until(`document.body.textContent.includes("no access")`, "a failed clone is said");
+    const retry = await page.evaluate("window.__calls");
+    assert.deepEqual(retry.filter(([op]) => op === "desktop.spaceRepoLink").map(([, p]) => p.name), ["site"], "a retry still links what the first try added");
+    const calls = Object.fromEntries((await page.evaluate("[...window.__firstTry, ...window.__calls]")).map(([op, p]) => [op.replace("desktop.space", ""), p]));
     assert.ok(calls.Update.folders.includes("designs"));
-    assert.deepEqual(calls.Update.repos.map((r) => r.name), ["loom-pitch", "loom-api", "landing"]);
+    assert.deepEqual(calls.Update.repos.map((r) => r.name), ["loom-pitch", "loom-api", "landing", "site"]);
     assert.deepEqual([calls.Onboard.pathMode, calls.Onboard.customBase], ["folder", WS]);
     assert.ok(calls.Onboard.folders.includes("designs"));
     assert.equal(calls.RepoClone.name, "loom-pitch");

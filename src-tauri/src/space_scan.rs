@@ -26,16 +26,20 @@ pub(crate) fn dispatch(team: &Team, op: &str, p: &Value) -> Result<Value, String
 }
 
 /// The visible folders right under `dir` as `(name, is a link)`, sorted; and whether `dir` has
-/// anything visible at all.
+/// any content at all, hidden files included.
 fn visible_folders(dir: &Path) -> Result<(Vec<(String, bool)>, bool), String> {
     let entries = std::fs::read_dir(dir).map_err(|e| format!("Century can't read that folder: {e}"))?;
     let (mut folders, mut any) = (Vec::new(), false);
     for entry in entries.flatten() {
-        let Some(name) = entry.file_name().to_str().map(str::to_owned) else { continue };
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+            any = true;
+            continue;
+        };
+        // What the OS leaves in a folder someone just made does not count as content.
+        any |= ![".DS_Store", ".localized", "desktop.ini", "Thumbs.db"].contains(&name.as_str());
         if name.starts_with('.') || name == "node_modules" || name.ends_with(".century-worktrees") {
             continue;
         }
-        any = true;
         if entry.path().is_dir() {
             folders.push((name, entry.file_type().is_ok_and(|t| t.is_symlink())));
         }
@@ -75,6 +79,9 @@ fn scan(root: &Path, detail: &Value) -> Result<Value, String> {
         "exists": root.is_dir(), "empty": true, "isRepo": is_repo, "workspace": false,
         "folders": [], "repos": [], "differs": [],
     });
+    if root.is_file() {
+        return Err("That is a file. Choose a folder.".into());
+    }
     if !root.is_dir() {
         return Ok(out);
     }
@@ -117,13 +124,14 @@ fn scan(root: &Path, detail: &Value) -> Result<Value, String> {
             }
         }
     }
-    let has = |name: &str| folders.iter().any(|f| f["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(name)));
     let familiar = folders.iter().filter(|f| !f["known"].is_null()).count();
     // The folder itself is the workspace, rather than the place to make one in: Century set it
-    // up before, it has the Space's folder name, or it is laid out like one.
+    // up before, it has the Space's folder name, or it is laid out like one. One familiar name is
+    // not enough: Visual Studio keeps every project in source/repos/.
+    let named = root.file_name().and_then(|n| n.to_str())
+        .is_some_and(|n| space["wsFolderName"].as_str().is_some_and(|ws| ws.eq_ignore_ascii_case(n)));
     let workspace = root.join(spaces::SYNC_MANIFEST).is_file()
-        || root.file_name().and_then(|n| n.to_str()).is_some_and(|n| Some(n) == space["wsFolderName"].as_str())
-        || (!is_repo && (has("repos") || familiar >= 2));
+        || (!is_repo && space_repos::display_path(root) != space_repos::plain_path(&spaces::expand_home("~")) && (named || familiar >= 2));
     let files = detail["files"].as_array().cloned().unwrap_or_default();
     out["empty"] = json!(!any && !is_repo);
     out["workspace"] = json!(workspace);
@@ -218,6 +226,12 @@ mod tests {
         assert_eq!(state("Developer"), (true, false, false));
         std::fs::create_dir_all(dir.path().join("crew-ws/notes")).unwrap();
         assert_eq!(state("crew-ws"), (true, false, true));
+        std::fs::create_dir_all(dir.path().join("source/repos")).unwrap();
+        assert_eq!(state("source"), (true, false, false));
+        std::fs::create_dir_all(dir.path().join("hidden/.config")).unwrap();
+        assert_eq!(state("hidden"), (true, false, false));
+        std::fs::write(dir.path().join("file"), "x").unwrap();
+        assert!(scan(&dir.path().join("file"), &detail()).is_err());
         // A plain repository with docs/ and rules/ is a project, not a workspace.
         repo(&dir.path().join("project"), "https://github.com/org/x.git");
         std::fs::create_dir_all(dir.path().join("project/docs")).unwrap();

@@ -55,7 +55,7 @@ import { installChannels } from "./channels.js";
 import { installChannelFiles } from "./channel-files.js";
 import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage, syncSummary, creatorAgents } from "./spaces.js";
 import { introActive, introAction, introKey, uniqueAgentName, namesAfterToolPick, summaryAgentName, autoAgentBase } from "./first-run.js";
-import { installSetupEdit, folderChoice, layoutOf, reposOf, scanPlan, othersSetUp, templateChannels, templateDraft, reconcileTemplate } from "./setup-edit.js";
+import { installSetupEdit, folderChoice, layoutOf, reposOf, scanBlocks, scanPlan, othersSetUp, templateChannels, templateDraft, reconcileTemplate } from "./setup-edit.js";
 import { installSpaceWork, isRulesFile, syncState } from "./space-work.js";
 import { installSpaceCards } from "./space-cards.js";
 import { setChatLang } from "./chat-th.js";
@@ -2883,6 +2883,8 @@ async function act(button) {
     if (action === "so-submit") {
       if (state.dialog?.type !== "space-onboard") return;
       const d = state.dialog;
+      const blocked = scanBlocks(d, state.settings?.language === "th");
+      if (blocked) throw new Error(blocked);
       d.busy = true;
       paintDialog();
       try {
@@ -2899,15 +2901,22 @@ async function act(button) {
         for (const [k, v] of Object.entries(d.values || {})) if (String(v || "").trim()) secrets[k] = String(v).trim();
         // Ticked under "Only in your folder": the Space gets them first, so a refusal stops here.
         if (plan.addFolders.length || plan.addRepos.length) {
-          await invoke("desktop.spaceUpdate", {
-            spaceId: d.spaceId, ...(d.relayId ? { relayId: d.relayId } : {}),
-            ...(plan.addFolders.length ? { folders: [...layoutOf(d.detail), ...plan.addFolders] } : {}),
-            ...(plan.addRepos.length ? { repos: [...reposOf(d.detail), ...plan.addRepos.map((r) => ({ name: r.name, url: r.origin }))]
+          const route = { spaceId: d.spaceId, ...(d.relayId ? { relayId: d.relayId } : {}) };
+          // The lists are replaced as a whole: start from what the Space has now.
+          const now = await invoke("desktop.spaceDetail", route);
+          const addFolders = plan.addFolders.filter((f) => !layoutOf(now).includes(f));
+          const addRepos = plan.addRepos.filter((r) => !reposOf(now).some((x) => x.name === r.name));
+          // Kept on the dialog: a retry still links them after a later step failed.
+          d.linkLater = [...(d.linkLater || []), ...addRepos.filter((r) => !r.linked)];
+          if (addFolders.length || addRepos.length) await invoke("desktop.spaceUpdate", {
+            ...route,
+            ...(addFolders.length ? { folders: [...layoutOf(now), ...addFolders] } : {}),
+            ...(addRepos.length ? { repos: [...reposOf(now), ...addRepos.map((r) => ({ name: r.name, url: r.origin }))]
               .map((r) => (r.branch ? { name: r.name, url: r.url, branch: r.branch } : { name: r.name, url: r.url })) } : {}),
           });
-          // A retry after a later failure must not add them again.
-          d.detail = await invoke("desktop.spaceDetail", { spaceId: d.spaceId, ...(d.relayId ? { relayId: d.relayId } : {}) });
+          d.detail = await invoke("desktop.spaceDetail", route);
           d.folderList = layoutOf(d.detail);
+          await setupEdit.scanFolder(d);
         }
         const res = await invoke("desktop.spaceOnboard", {
           spaceId: d.spaceId,
@@ -2928,22 +2937,24 @@ async function act(button) {
         }
         // Repos ticked in step 1. The Space is joined by now: a repo that fails is said, and its
         // row in This device › Repos can try again.
+        d.problems = [];
         const repoCall = async (op, name, extra) => {
           try {
             const out = await invoke(op, { spaceId: res.spaceId || d.spaceId, name, wsPath: res.localWsPath, ...extra });
             const bad = out?.gitMissing ? out.error : (out?.results || []).find((r) => !r.ok)?.error;
             if (bad) throw new Error(`${name}: ${bad}`);
-          } catch (err) { showError(err); }
+          } catch (err) { d.problems.push(detailError(err)); }
         };
-        for (const r of plan.addRepos) if (r.at !== `repos/${r.name}`) await repoCall("desktop.spaceRepoLink", r.name, { path: r.path });
+        for (const r of d.linkLater || []) await repoCall("desktop.spaceRepoLink", r.name, { path: r.path });
         for (const name of plan.clone) await repoCall("desktop.spaceRepoClone", name, {});
         // Step 4 role and persona (Agent profiles): saved on the new agent; a failure never
         // undoes the join, it is shown and the profile can be set from the session page.
         const role = String(d.apRole || "").trim(), persona = String(d.apPersona || "").trim();
         if (res?.sessionId && (d.agentMode || "clean") !== "existing" && (role || persona || d.apTemplate)) {
           await invoke("agent.profile.set", { sessionId: res.sessionId, role, persona, template: d.apTemplate || "",
-            ...(d.apInstructions ? { instructions: d.apInstructions } : {}) }).catch((err) => showError(err));
+            ...(d.apInstructions ? { instructions: d.apInstructions } : {}) }).catch((err) => d.problems.push(detailError(err)));
         }
+        d.linkLater = [];
         d.spaceId = res.spaceId || d.spaceId;
         state.activeSpaceId = d.spaceId;
         state.spaceDetail = null;
@@ -2964,6 +2975,7 @@ async function act(button) {
           return;
         }
         if (state.dialog === d) closeModal();
+        if (d.problems.length) announce(d.problems.join(" "), true);
       } finally {
         if (state.dialog === d) {
           d.busy = false;
