@@ -132,6 +132,10 @@ assert.doesNotMatch(diffHtml, /data-act="se-repo-link"/, "a different repo can't
 const plainHtml = devRepos({ repoPick: { ...pick, state: "not-git", origin: undefined } });
 assert.match(plainHtml, /Not a git repository/);
 assert.doesNotMatch(plainHtml, /se-repo-link|se-repo-pick-add/);
+assert.doesNotMatch(devRepos({ detail: { ...detail, canManage: false }, repoPick: { ...pick, state: "different" } }), /se-repo-pick-add/, "a guest can't add for everyone");
+assert.match(devRepos({ repoPick: { ...pick, state: "different" }, confirm: { text: "Add it?", near: true } }), /se-picked[\s\S]*data-se-yes/, "the question is asked where the button is");
+assert.doesNotMatch(devRepos({ repoPick: pick, repoCloning: "loom-pitch" }), /se-repo-link/, "no linking while a clone runs");
+assert.doesNotMatch(devRepos({ detail: { ...detail, local: null }, type: "space-onboard", defaultBase: "./workspaces" }), /se-repo-pick/, "a relative folder can't be linked into");
 const linkedStatus = (state) => ({ gitAvailable: true, repos: [{ name: "loom-pitch", state, linkedTo: "~/code/loom-pitch" }, { name: "loom-api", state: "cloned" }] });
 const linkedHtml = devRepos({ repoStatus: linkedStatus("cloned") });
 assert.match(linkedHtml, /Using your folder/);

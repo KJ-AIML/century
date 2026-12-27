@@ -662,6 +662,7 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
         const list = DETAIL.space?.blueprint?.repos || [];
         return { spaceId: DETAIL.space.id, gitAvailable: true, repos: list.map((r, i) => ({ name: r.name, url: r.url, branch: r.branch || '', state: i === 0 ? 'missing' : 'cloned' })) };
       },
+      'desktop.spaceFolderScan': () => ({ path: '/Users/kj/new-ws', display: '~/new-ws', exists: false, empty: true, isRepo: false, workspace: false, folders: [], repos: [], differs: [] }),
       'desktop.spaceRepoClone': (p) => ({ ok: true, gitMissing: false, results: [{ name: p?.name || 'loom-pitch', ok: true, state: 'cloned' }] }),
       'task.move': (p) => move(SNAP.tasks, p.taskId, p.stage, p.before),
       'task.archive': (p) => {

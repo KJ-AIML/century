@@ -51,7 +51,7 @@ fn space_id(p: &Value) -> Result<&str, String> {
 
 fn resolve_ws_path(team: &Team, space_id: &str, p: &Value) -> Option<PathBuf> {
     if let Some(raw) = p["wsPath"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
-        return Some(PathBuf::from(raw));
+        return Some(crate::spaces::expand_home(raw));
     }
     let local = team.store().team("space-local-get", &json!({"spaceId": space_id})).ok()?;
     local["local"]["localWsPath"]
@@ -60,10 +60,24 @@ fn resolve_ws_path(team: &Team, space_id: &str, p: &Value) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+/// The Space as its relay has it. The setup wizard sends `relayId` for a Space this device has
+/// not joined yet; it is read from that relay, like `desktop.spaceOnboard` does.
+pub(crate) fn space_detail(team: &Team, p: &Value) -> Result<Value, String> {
+    let sid = space_id(p)?;
+    match crate::relay_route::requested_relay(p)? {
+        None => team.space_api("GET", &format!("/v1/spaces/{sid}"), None),
+        Some(relay) => {
+            let ctx = team.space_context(sid, Some(relay))?;
+            let path_id = ctx.path_id.clone().unwrap_or_else(|| sid.to_owned());
+            team.relay_call(&ctx, "GET", &format!("/v1/spaces/{path_id}"), None)
+        }
+    }
+}
+
 /// The Space repo `name` names, as `(name, url)`.
 fn listed_repo(team: &Team, p: &Value) -> Result<(String, String), String> {
     let name = p["name"].as_str().map(str::trim).unwrap_or("");
-    let detail = team.space_api("GET", &format!("/v1/spaces/{}", space_id(p)?), None)?;
+    let detail = space_detail(team, p)?;
     space_repos_list(&detail)
         .into_iter()
         .find(|(n, _, _)| n == name && crate::space_setup::repo_name_ok(n))
@@ -82,11 +96,11 @@ fn picked_path(p: &Value) -> Result<&Path, String> {
 /// The folder a link at `target` points to, or `None` when `target` is not a link.
 fn link_target(target: &Path) -> Option<PathBuf> {
     let meta = std::fs::symlink_metadata(target).ok()?;
-    meta.file_type().is_symlink().then(|| std::fs::read_link(target).unwrap_or_default())
+    meta.file_type().is_symlink().then(|| std::fs::read_link(target).unwrap_or_else(|_| target.to_path_buf()))
 }
 
 /// `path` as people write it: the home folder is `~`, without Windows' `\\?\` prefix.
-fn display_path(path: &Path) -> String {
+pub(crate) fn display_path(path: &Path) -> String {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
     let text = plain_path(path);
     match home.as_deref().and_then(|h| Path::new(&text).strip_prefix(h).ok().map(Path::to_path_buf)) {
@@ -95,7 +109,7 @@ fn display_path(path: &Path) -> String {
     }
 }
 
-fn plain_path(path: &Path) -> String {
+pub(crate) fn plain_path(path: &Path) -> String {
     let text = path.to_string_lossy().into_owned();
     match text.strip_prefix(r"\\?\") {
         Some(rest) if !rest.starts_with("UNC") => rest.to_owned(),
@@ -104,7 +118,7 @@ fn plain_path(path: &Path) -> String {
 }
 
 /// A remote URL safe to show: `https://user:token@host/...` loses its credentials.
-fn without_credentials(url: &str) -> String {
+pub(crate) fn without_credentials(url: &str) -> String {
     let Some((scheme, rest)) = url.split_once("://") else { return url.to_owned() };
     let (auth, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
     match auth.rsplit_once('@') {
@@ -157,12 +171,13 @@ fn link(ws: &Path, name: &str, url: &str, picked: &Path) -> Result<Value, String
     if std::fs::symlink_metadata(&target).is_ok() {
         return Err(format!("repos/{name} already exists in this workspace."));
     }
-    // A checkout that holds the workspace would contain itself through the link.
-    let ws_real = ws
+    // A link made inside the checkout (it holds the workspace, or is repos/ itself, or repos/ is
+    // a link into it) would write to the owner's repository and contain itself.
+    let repos_real = repos
         .ancestors()
         .find_map(|dir| std::fs::canonicalize(dir).ok())
-        .unwrap_or_else(|| ws.to_path_buf());
-    if ws_real.starts_with(&root) {
+        .unwrap_or_else(|| repos.clone());
+    if repos_real.starts_with(&root) {
         return Err("The workspace folder is inside that repository. Choose another folder.".into());
     }
     std::fs::create_dir_all(&repos).map_err(|e| format!("Could not create repos folder: {e}"))?;
@@ -173,6 +188,9 @@ fn link(ws: &Path, name: &str, url: &str, picked: &Path) -> Result<Value, String
 fn unlink(ws: &Path, name: &str) -> Result<Value, String> {
     if !crate::space_setup::repo_name_ok(name) {
         return Err("Invalid repo name.".into());
+    }
+    if !ws.is_absolute() {
+        return Err("Choose the workspace folder with Browse first.".into());
     }
     let target = ws.join("repos").join(name);
     if link_target(&target).is_none() {
@@ -198,8 +216,12 @@ fn make_dir_link(original: &Path, link: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     let (from, to) = (plain_path(link).replace('/', "\\"), plain_path(original).replace('/', "\\"));
     // `cmd` would expand %NAME% inside the quotes.
-    if from.contains(['%', '"']) || to.contains(['%', '"']) {
+    let unsafe_in_cmd = |s: &str| s.contains(['%', '"']) || s.chars().any(char::is_control);
+    if unsafe_in_cmd(&from) || unsafe_in_cmd(&to) {
         return Err("folder names with % can't be linked".into());
+    }
+    if to.starts_with(r"\\") {
+        return Err("a folder on a network drive or in WSL can't be linked. Use one on this PC's own drive".into());
     }
     let out = std::process::Command::new("cmd")
         .raw_arg(format!("/d /v:off /c mklink /J \"{from}\" \"{to}\""))
@@ -209,7 +231,8 @@ fn make_dir_link(original: &Path, link: &Path) -> Result<(), String> {
     if out.status.success() {
         Ok(())
     } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_owned())
+        // mklink's own text is in the console's code page, unreadable here on a Thai Windows.
+        Err(format!("Windows refused ({}). Both folders must be on this PC's own NTFS drives", out.status))
     }
 }
 
@@ -272,7 +295,7 @@ pub(crate) fn find_matching_repo(ws_path: &Path, remote_url: &str) -> Option<(St
     None
 }
 
-fn space_repos_list(detail: &Value) -> Vec<(String, String, Option<String>)> {
+pub(crate) fn space_repos_list(detail: &Value) -> Vec<(String, String, Option<String>)> {
     detail["space"]["blueprint"]["repos"]
         .as_array()
         .into_iter()
@@ -291,7 +314,7 @@ fn space_repos_list(detail: &Value) -> Vec<(String, String, Option<String>)> {
 
 fn repos_status(team: &Team, p: &Value) -> Result<Value, String> {
     let sid = space_id(p)?;
-    let detail = team.space_api("GET", &format!("/v1/spaces/{sid}"), None)?;
+    let detail = space_detail(team, p)?;
     let ws = resolve_ws_path(team, sid, p);
     let git_ok = worktree::git_available();
     let list = space_repos_list(&detail);
@@ -319,7 +342,7 @@ fn clone_repo_op(team: &Team, p: &Value) -> Result<Value, String> {
     }
     let ws = resolve_ws_path(team, sid, p)
         .ok_or("Set up this Space on this device first to choose your workspace folder.")?;
-    let detail = team.space_api("GET", &format!("/v1/spaces/{sid}"), None)?;
+    let detail = space_detail(team, p)?;
     let list = space_repos_list(&detail);
     let only = p["name"].as_str().map(str::trim).filter(|s| !s.is_empty());
 
@@ -530,6 +553,19 @@ mod tests {
         assert!(link(&ws, "loom-pitch", URL, &other).is_err());
         assert!(!ws.exists(), "a refused link makes nothing");
         assert!(link(&mine.join("ws"), "loom-pitch", URL, &mine).unwrap_err().contains("inside that repository"));
+
+        // repos/ is the checkout itself, or a link into it: nothing is written there.
+        let odd = dir.path().join("odd");
+        checkout(&odd.join("repos"), URL);
+        assert!(link(&odd, "loom-pitch", URL, &odd.join("repos")).unwrap_err().contains("inside that repository"));
+        #[cfg(unix)]
+        {
+            let via = dir.path().join("via");
+            std::fs::create_dir_all(&via).unwrap();
+            std::os::unix::fs::symlink(&mine, via.join("repos")).unwrap();
+            assert!(link(&via, "loom-pitch", URL, &mine).unwrap_err().contains("inside that repository"));
+            assert!(std::fs::symlink_metadata(mine.join("loom-pitch")).is_err());
+        }
 
         // A real clone is never removed by unlink.
         let clone = ws.join("repos/loom-pitch");

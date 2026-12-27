@@ -9,7 +9,7 @@ import { esc, icon, avatar } from "./visuals.js";
 import { realProjects } from "./portfolio.js";
 import * as sk from "./skeleton.js";
 import { toolHelp, layoutOf, requiredKeysOf, missingKeys, chatChannels, confirmBar, scope,
-  layoutSection, filesSection, channelsSection, joinSection, briefSection, keysSection, valuesSection, profileSection, deviceReposSection, setupTarget } from "./setup-edit.js";
+  folderSection, scanNote, filesSection, channelsSection, joinSection, briefSection, keysSection, valuesSection, profileSection, deviceReposSection, setupTarget } from "./setup-edit.js";
 
 const PROVIDERS = ["Codex", "Claude", "Agy", "OpenCode", "Grok", "Pi"];
 const INTRO_KEY = "century-first-run-intro";
@@ -351,7 +351,8 @@ export function spaceSetup(s, d) {
   const sp = detail.space;
   if (d.check) return setupCheck(s, d, sp, closeBtn);
   const step = Math.max(1, Math.min(4, Number(d.step) || 1));
-  const wsFolder = d.wsFolderName || sp.wsFolderName || "space-ws";
+  const exact = d.pathMode === "custom" && d.exact && Boolean(d.customBase);
+  const wsFolder = (exact && String(d.customBase).split(/[\\/]/).filter(Boolean).pop()) || d.wsFolderName || sp.wsFolderName || "space-ws";
   const fullTarget = setupTarget({ ...d, detail });
   // Editable setup (setup-edit.js): Space-wide sections save to the relay at once; this
   // device's choices apply with "Make folder and join".
@@ -384,16 +385,19 @@ export function spaceSetup(s, d) {
     q = th ? "โฟลเดอร์ workspace ควรอยู่ที่ไหน?" : "Where should the workspace folder live?";
     lead = th ? `Century จะสร้าง <code>${esc(wsFolder)}/</code> พร้อมเอกสารและกฎเริ่มต้นของ Space เอเจนต์ทุกตัวใน Space นี้ทำงานในโฟลเดอร์นี้` : `Century makes <code>${esc(wsFolder)}/</code> with the Space's starter docs and rules. Every agent in this Space works inside it.`;
     const custom = d.pathMode === "custom";
+    if (exact && sd.scan?.key === fullTarget && sd.scan.workspace) lead = th
+      ? `Century จะใช้ <code>${esc(wsFolder)}/</code> ที่มีอยู่แล้ว และเพิ่มเฉพาะสิ่งที่ยังไม่มี เอเจนต์ทุกตัวใน Space นี้ทำงานในโฟลเดอร์นี้`
+      : `Century uses the <code>${esc(wsFolder)}/</code> you already have and adds only what is missing. Every agent in this Space works inside it.`;
     body = `<section class="se-sec" data-scope="device" aria-labelledby="se-h-where">
       <header class="se-sec-head"><h4 id="se-h-where">${esc(th ? "ที่อยู่ของโฟลเดอร์" : "Folder location")}</h4>${scope("device", th)}</header>
       <div class="sw-choices" role="radiogroup" aria-label="${esc(th ? "ตำแหน่งโฟลเดอร์" : "Folder location")}">
         ${radio("so-path-mode", "default", !custom, th ? "โฟลเดอร์ของ Century" : "Century's folder", th ? "อยู่ใต้โฟลเดอร์ workspaces ของ Century" : "Under Century's workspaces root")}
         ${radio("so-path-mode", "custom", custom, th ? "เลือกโฟลเดอร์เอง" : "Choose a folder", th ? "ไดรฟ์หรือโฟลเดอร์ไหนก็ได้ เช่น D:\\ หรือ ~/Developer" : "Any drive or folder")}
       </div>
-      <div class="sw-fields">
-        <label class="sw-field"><span>${esc(th ? "ชื่อโฟลเดอร์" : "Folder name")}</span>
-          <input data-so-input="wsFolderName" value="${esc(wsFolder)}" class="mono" autocomplete="off" spellcheck="false" /></label>
-        <label class="sw-field"><span>${esc(th ? "โฟลเดอร์หลัก" : "Base folder")}</span>
+      <div class="sw-fields${exact ? " is-exact" : ""}">
+        ${exact ? "" : `<label class="sw-field"><span>${esc(th ? "ชื่อโฟลเดอร์" : "Folder name")}</span>
+          <input data-so-input="wsFolderName" value="${esc(wsFolder)}" class="mono" autocomplete="off" spellcheck="false" /></label>`}
+        <label class="sw-field"><span>${esc(exact ? (th ? "โฟลเดอร์ workspace" : "Workspace folder") : th ? "โฟลเดอร์หลัก" : "Base folder")}</span>
           <span class="sw-with-btn">
             ${custom
               ? `<input data-so-input="customBase" value="${esc(d.customBase || "")}" class="mono" placeholder="${d.platform === "windows" ? "D:\\KJ\\workspaces" : "~/Developer/workspaces"}" autocomplete="off" spellcheck="false" />`
@@ -402,8 +406,9 @@ export function spaceSetup(s, d) {
           </span></label>
       </div>
       <p class="sw-target" id="sw-target" title="${esc(fullTarget)}"><span>${esc(th ? "ปลายทาง:" : "Target:")}</span> <code>${esc(fullTarget)}</code></p>
+      <p class="sw-scan-note${d.scanError ? " is-bad" : ""}" role="status">${esc(scanNote(sd, th))}</p>
       </section>
-      ${layoutSection(sd, th, wsFolder)}
+      ${folderSection(sd, th, wsFolder)}
       ${filesSection(sd, th)}`;
   } else if (step === 2) {
     q = th ? `${dev} ควรเข้าร่วมห้องไหน?` : `Which channels should ${dev} join?`;

@@ -55,7 +55,7 @@ import { installChannels } from "./channels.js";
 import { installChannelFiles } from "./channel-files.js";
 import { renderServerRail, renderSpaceSidebar, renderSpaceStage, renderEmptySpaceSidebar, renderWelcomeEmptyPage, syncSummary, creatorAgents } from "./spaces.js";
 import { introActive, introAction, introKey, uniqueAgentName, namesAfterToolPick, summaryAgentName, autoAgentBase } from "./first-run.js";
-import { installSetupEdit, layoutOf, othersSetUp, templateChannels, templateDraft, reconcileTemplate } from "./setup-edit.js";
+import { installSetupEdit, folderChoice, layoutOf, reposOf, scanPlan, othersSetUp, templateChannels, templateDraft, reconcileTemplate } from "./setup-edit.js";
 import { installSpaceWork, isRulesFile, syncState } from "./space-work.js";
 import { installSpaceCards } from "./space-cards.js";
 import { setChatLang } from "./chat-th.js";
@@ -1336,6 +1336,7 @@ async function openSpaceOnboardDialog(spaceId, relayId = state.spacesList.find(s
     templates: Array.isArray(templates) ? templates : [],
     apTemplate: "", apRole: "", apPersona: "",
   });
+  void setupEdit.scanFolder(state.dialog);
 }
 // W3 perf: presence is the Rust sync engine's job (space_sync.rs heartbeats every set-up Space
 // in its one "what changed" call), so the window no longer posts its own heartbeat every 30 s;
@@ -2841,15 +2842,14 @@ async function act(button) {
       if (state.dialog?.type !== "space-onboard") return;
       state.dialog.pathMode = id === "custom" ? "custom" : "default";
       paintDialog();
+      void setupEdit.scanFolder(state.dialog);
       return;
     }
     if (action === "so-pick-base") {
       if (state.dialog?.type !== "space-onboard") return;
       const picked = await invoke("workspace.pick");
       if (picked) {
-        state.dialog.customBase = picked;
-        state.dialog.pathMode = "custom";
-        paintDialog();
+        await setupEdit.chooseFolder(state.dialog, picked);
       }
       return;
     }
@@ -2887,9 +2887,8 @@ async function act(button) {
       paintDialog();
       try {
         // Editable setup: the Space's starter layout (or this device's, on an older relay).
-        const folders = Array.isArray(d.folderList) ? d.folderList : Object.entries(d.folders || { repos: true, docs: true, rules: true, "share-resources": true })
-          .filter(([, on]) => on !== false)
-          .map(([k]) => k);
+        const plan = scanPlan(d);
+        const folders = plan.folders;
         const chatChannels = (d.detail?.channels || []).filter((c) => c.kind === "chat");
         const channelIds = chatChannels
           .filter((c) => (d.channelIds ? d.channelIds[c.id] !== false : true))
@@ -2898,12 +2897,22 @@ async function act(button) {
         if ((d.secretToolKey || "").trim()) secrets.SPACE_TOOL_KEY = d.secretToolKey.trim();
         // Key values typed in step 3 and not saved yet stay on this device, saved with the join.
         for (const [k, v] of Object.entries(d.values || {})) if (String(v || "").trim()) secrets[k] = String(v).trim();
+        // Ticked under "Only in your folder": the Space gets them first, so a refusal stops here.
+        if (plan.addFolders.length || plan.addRepos.length) {
+          await invoke("desktop.spaceUpdate", {
+            spaceId: d.spaceId, ...(d.relayId ? { relayId: d.relayId } : {}),
+            ...(plan.addFolders.length ? { folders: [...layoutOf(d.detail), ...plan.addFolders] } : {}),
+            ...(plan.addRepos.length ? { repos: [...reposOf(d.detail), ...plan.addRepos.map((r) => ({ name: r.name, url: r.origin }))]
+              .map((r) => (r.branch ? { name: r.name, url: r.url, branch: r.branch } : { name: r.name, url: r.url })) } : {}),
+          });
+          // A retry after a later failure must not add them again.
+          d.detail = await invoke("desktop.spaceDetail", { spaceId: d.spaceId, ...(d.relayId ? { relayId: d.relayId } : {}) });
+          d.folderList = layoutOf(d.detail);
+        }
         const res = await invoke("desktop.spaceOnboard", {
           spaceId: d.spaceId,
           ...(d.relayId ? { relayId: d.relayId } : {}),
-          pathMode: d.pathMode || "default",
-          customBase: d.customBase || "",
-          wsFolderName: d.wsFolderName || d.detail?.space?.wsFolderName || "space-ws",
+          ...folderChoice(d),
           folders,
           channelIds,
           credMode: "local",
@@ -2917,6 +2926,17 @@ async function act(button) {
         if (res?.workspaceId) {
           await invoke("board.installSkill", { workspaceId: res.workspaceId }).catch(() => {});
         }
+        // Repos ticked in step 1. The Space is joined by now: a repo that fails is said, and its
+        // row in This device › Repos can try again.
+        const repoCall = async (op, name, extra) => {
+          try {
+            const out = await invoke(op, { spaceId: res.spaceId || d.spaceId, name, wsPath: res.localWsPath, ...extra });
+            const bad = out?.gitMissing ? out.error : (out?.results || []).find((r) => !r.ok)?.error;
+            if (bad) throw new Error(`${name}: ${bad}`);
+          } catch (err) { showError(err); }
+        };
+        for (const r of plan.addRepos) if (r.at !== `repos/${r.name}`) await repoCall("desktop.spaceRepoLink", r.name, { path: r.path });
+        for (const name of plan.clone) await repoCall("desktop.spaceRepoClone", name, {});
         // Step 4 role and persona (Agent profiles): saved on the new agent; a failure never
         // undoes the join, it is shown and the profile can be set from the session page.
         const role = String(d.apRole || "").trim(), persona = String(d.apPersona || "").trim();
@@ -3789,7 +3809,7 @@ if (Object.keys(state.members?.open || {}).length) state.inspectorOpen = false;
 installSpaceWork();
 // Editable Space setup (setup-edit.js): add / edit / delete in the setup wizard and the
 // template picker of the create forms.
-installSetupEdit({
+const setupEdit = installSetupEdit({
   state, detailError, announce,
   invoke(op, params) {
     const d = state.dialog;

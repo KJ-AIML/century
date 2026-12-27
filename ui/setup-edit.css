@@ -76,6 +76,24 @@
 :is(#modal, #page .sa-setup, #page #sa-device) .se-picked dd { margin: 0; overflow-wrap: anywhere; }
 :is(#modal, #page .sa-setup, #page #sa-device) .se-picked-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 
+/* ---------- what is already in the picked folder (setup step 1) ---------- */
+#modal .sw-fields.is-exact { grid-template-columns: minmax(0, 1fr); }
+#modal .sw-scan-note { margin: 8px 0 0; font-size: 12.5px; line-height: 18px; color: var(--fg-soft); }
+#modal .sw-scan-note:empty { display: none; }
+#modal .sw-scan-note.is-bad { color: var(--danger-fg); }
+:is(#modal, #page .sa-setup, #page #sa-device) .se-hint.se-scan-sub { margin: 0 0 8px; }
+#modal .se-scan-row input[type="checkbox"] { flex: none; width: 16px; min-width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; }
+#modal .se-scan-row > .fr-btn, #modal .se-scan-file > .fr-btn { margin-left: auto; }
+#modal .se-scan-row :is(.sw-pill, .se-pill-warn) { flex: none; }
+#modal .se-scan-row code, #modal .se-scan-file code { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+#modal .se-row.se-scan-file { padding-left: 38px; }
+#modal .se-compare { max-height: 240px; overflow: auto; border-radius: 8px; background: var(--bg-input); font: 12px/1.6 var(--mono); }
+#modal .se-compare > div { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; padding: 0 10px; }
+#modal .se-compare b { font-weight: 500; color: var(--fg-muted); }
+#modal .se-compare span { white-space: pre-wrap; overflow-wrap: anywhere; }
+#modal .se-compare [data-op="mine"] { background: var(--danger-bg); }
+#modal .se-compare [data-op="space"] { background: var(--ok-bg); }
+
 /* ---------- add rows ---------- */
 :is(#modal, #page .sa-setup, #page #sa-device) .se-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 :is(#modal, #page .sa-setup, #page #sa-device) .se-add input:not([type="checkbox"]), :is(#modal, #page .sa-setup, #page #sa-device) .se-add select { flex: 1 1 160px; min-width: 0; height: 32px; }
