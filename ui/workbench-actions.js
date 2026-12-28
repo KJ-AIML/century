@@ -25,7 +25,7 @@ export function connectWorkbench(s, api) {
     if(!force && s.localInsights && Date.now()-lastLocalAt<30000) return Promise.resolve(s.localInsights);
     if(localScanPending) return localScanPending;
     localScanPending=invoke("insights.local",{}).then(data=>{
-      s.localInsights=data; lastLocalAt=Date.now(); render(); return data;
+      s.localInsights=data; lastLocalAt=Date.now(); render(); if(s.view==="board") paint(); return data;
     }).catch(()=>null).finally(()=>{localScanPending=null;});
     return localScanPending;
   }
@@ -145,9 +145,9 @@ export function connectWorkbench(s, api) {
     const active=++contextRequest;
     if(appliedSource!==ws){s.insights=null;appliedSource=ws;render();}
     const jobs=[loadLocalUsage(false), loadLiveQuotas(false)];
-    if(ws) jobs.push(invoke("insights.read",{workspaceId:ws,byCard:s.view==="bycard"}).then(data=>{
+    if(ws) jobs.push(invoke("insights.read",{workspaceId:ws,byCard:["bycard","board"].includes(s.view)}).then(data=>{
       if(active!==contextRequest||!valid()||s.workspaceId!==ws)return;
-      s.insights=data;render();
+      s.insights=data;render();if(s.view==="board")paint();
     }));
     const fileKey=taskId+"|"+(s.data.messages||[]).filter(row=>row.taskId===taskId).map(row=>row.id).join(",");
     const scanFiles=s.toolsFor!==taskId||fileKey!==lastFilesKey||Date.now()-lastFilesAt>60000;

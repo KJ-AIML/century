@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { insightsPage, handleInsightAction } from "../ui/insights.js";
+import { cardSpend, insightsPage, handleInsightAction } from "../ui/insights.js";
 
 const now = new Date(2026,11,31,12).getTime(), minute=60000;
 const hold = (id,from,to,done=true) => ({
@@ -26,6 +26,8 @@ assert.match(html,/Shared across overlapping cards.*?About \$9\.00/);
 assert.match(html,/No unique agent or card.*?About \$1\.00/);
 assert.match(html,/A &amp; B/);
 assert.doesNotMatch(html,/\$[789]00/);
+// The board shows the same amount per card.
+assert.deepEqual([...cardSpend(state)].map(([id,c])=>[id,c.text,c.partial]).sort(),[["Alpha","$2.00",false],["Beta","$4.00",false],["Open","$5.00",false]]);
 const change = value=>handleInsightAction(state,{dataset:{change:"insight-warning"},value});
 assert.equal(change("-1"),false);
 assert.equal(change("20"),true);

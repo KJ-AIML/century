@@ -1048,7 +1048,13 @@ function deliveryLine(s, t, message) {
   // <its status>" (the one status words both devices share), not "shared with PC" here and
   // "gets a turn" there. Only the warnings (not running, note only) differ by how it runs.
   const sent = person => [statusWords(sessionSignal(person, null)), "ok", "", true];
+  // What became of the post: a reply to it, or a later post here that answers nobody else; else
+  // seen, when the agent's `century-board wait` went past it (readSeq, this computer's agents only).
+  const at = s.thread.indexOf(message);
+  const answered = person => s.thread.some((m, i) => i > at && m.sessionId === person.id && !m.deleted && (!m.replyTo || m.replyTo === message.id));
   const state = person => {
+    if (answered(person)) return [T("answered", "ตอบแล้ว"), "ok"];
+    if (!person.roomPeer && message.seq && person.readSeq >= message.seq) return [T("saw it", "เห็นแล้ว") + " · " + statusWords(sessionSignal(person, null)), "maybe"];
     const down = sessionSignal(person, null).state === "offline";
     if (person.roomPeer) return down ? [L("Offline") + " · " + roomDeviceLabel(person.roomPeer) + " · " + L("answers when it runs again"), "warn"]
       : sent(person);

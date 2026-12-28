@@ -141,7 +141,7 @@ const PAGES = {
   "Insights: quotas": page(insightsUi.insightsPage, { view: "quotas" }, { view: "quotas", insights: { workspaceId: "w", accounts: [], usage: [] } }, { view: "quotas", insights: null, localInsights, liveQuotas }),
   "Insights: costs": page(insightsUi.insightsPage, { view: "costs" }, { view: "costs", insights: { workspaceId: "w", accounts: [], usage: [] } }, { view: "costs", insights: null, localInsights, liveQuotas }),
   "Insights: tokens": page(insightsUi.insightsPage, { view: "tokens" }, { view: "tokens", insights: { workspaceId: "w", accounts: [], usage: [] } }, { view: "tokens", insights: null, localInsights, liveQuotas }),
-  "Local board": page(views.board, {}, { boardLayout: "list" }, { boardFilter: "needs" }, { boardFilter: "questions" }, { boardFilter: "working" }, { boardFilter: "archived" }, { workspaceId: "f" }, { workspaceId: "f", boardLayout: "list" }),
+  "Local board": page(views.board, {}, { boardLayout: "list" }, { boardFilter: "needs" }, { boardFilter: "check" }, { boardFilter: "questions" }, { boardFilter: "working" }, { boardFilter: "archived" }, { workspaceId: "f" }, { workspaceId: "f", boardLayout: "list" }),
   "Projects": page(portfolio.projects, { view: "projects", workspaceId: "" }, { view: "projects", portfolioFilter: "needs" }, { view: "projects", portfolioFilter: "working" }, { view: "projects", workspaceId: "", none: true }),
   "Task conversation": page((s) => { const t = s.data.tasks[0]; s.thread = s.data.messages.filter((m) => m.taskId === "t1"); s.threadFor = "t1"; return views.drawer(s, t) + views.threadChunks(s, t).map((x) => x.html).join(""); },
     { view: "desk", taskId: "t1" }, ...["card", "details", "people", "files", "steps"].map((deskTab) => ({ view: "desk", taskId: "t1", deskTab }))),
