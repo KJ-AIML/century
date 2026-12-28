@@ -74,8 +74,11 @@ export function tableHead(label, prefs, online, membersChannel) {
 export function channelStrip({ taskId, members, attention, devices, role, mode = () => "", prefs = agentListPrefs() }) {
   const signals = new Map(members.map((p) => [p.id, sessionSignal(p, attention.get(p.id))]));
   const signalOf = (p) => signals.get(p.id);
-  const all = onlineFirst(members, signalOf);
-  const online = all.filter((p) => isOnline(signalOf(p))), offline = all.filter((p) => !isOnline(signalOf(p)));
+  // A question waiting on you does not make its agent online (the same rule as At the table).
+  const here = new Map(members.map((p) => [p.id, sessionSignal(p, null)]));
+  const on = (p) => isOnline(here.get(p.id));
+  const all = onlineFirst(members, (p) => here.get(p.id));
+  const online = all.filter(on), offline = all.filter((p) => !on(p));
   const deviceOf = (p) => (devices || []).find((d) => (d.agents || []).some((a) => a.id === p.id))?.deviceName ||
     (p.roomPeer ? roomDeviceLabel(p.roomPeer) : "");
   const dot = (p) => `<i class="ar-dot" data-presence="${esc(presenceOf(signalOf(p).state))}" aria-hidden="true"></i>`;
@@ -96,7 +99,7 @@ export function channelStrip({ taskId, members, attention, devices, role, mode =
   const moreWord = wide ? T("Show less", "ย่อ") : T("Show details", "ดูรายละเอียด");
   const more = `<button type="button" class="ar-more" data-act="ar-cards" title="${moreWord}" aria-label="${moreWord}">${wide ? "" : icon("list", 14)}<span>${moreWord}</span></button>`;
   if (wide) {
-    const card = (p) => open(p, "ar-card" + (isOnline(signalOf(p)) ? "" : " is-off"),
+    const card = (p) => open(p, "ar-card" + (on(p) ? "" : " is-off"),
       `${agentFace(p, "tiny")}<span class="ar-two"><strong>${esc(p.name)}${dot(p)}${unread(p)}${roleBadge(role(p))}</strong><small>${esc([shortActivity(signalOf(p)), deviceOf(p)].filter(Boolean).join(" · "))}</small></span>`);
     return wrap("cards", `<div class="ar-line">${fold("ar-strip", true, label)}<span class="ar-space"></span>${add}${more}</div>` +
       (all.length ? `<div class="ar-cards">${all.map(card).join("")}</div>` : ""));

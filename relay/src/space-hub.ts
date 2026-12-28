@@ -1,4 +1,4 @@
-import { ACTIVITY_CARD_MAX, ACTIVITY_READ_MAX, activityRow, actorOf, checkedActivity } from "./card-activity";
+import { ACTIVITY_CARD_MAX, ACTIVITY_MOVES_MAX, ACTIVITY_READ_MAX, activityRow, actorOf, checkedActivity } from "./card-activity";
 import { deviceInvite, deviceSchema, type InviteAction } from "./device-invites";
 import { DurableObject } from "cloudflare:workers";
 import {
@@ -1720,6 +1720,11 @@ export class SpaceHub extends DurableObject<Env> {
       };
       log("move", from, stage);
       log("assign", String(existing.assignee), assignee);
+      this.ctx.storage.sql.exec(
+        `DELETE FROM space_card_activity WHERE space_id = ? AND card_id = ? AND kind IN ('move','assign') AND seq <= (
+           SELECT seq FROM space_card_activity WHERE space_id = ? AND card_id = ? AND kind IN ('move','assign') ORDER BY seq DESC LIMIT 1 OFFSET ?)`,
+        spaceId, cardId, spaceId, cardId, ACTIVITY_MOVES_MAX,
+      );
     });
     return { status: 200, bodyJson: JSON.stringify({ ok: true, id: cardId, title, body, result, stage, assignee, assigneeId, rank }) };
   }
@@ -1775,7 +1780,7 @@ export class SpaceHub extends DurableObject<Env> {
       // An ID used on another card is not taken from the sender.
       if (had) row.id = "";
     }
-    const count = Number(this.ctx.storage.sql.exec("SELECT count(*) AS n FROM space_card_activity WHERE space_id = ? AND card_id = ?", spaceId, cardId).one().n);
+    const count = Number(this.ctx.storage.sql.exec("SELECT count(*) AS n FROM space_card_activity WHERE space_id = ? AND card_id = ? AND kind NOT IN ('move','assign')", spaceId, cardId).one().n);
     if (count >= ACTIVITY_CARD_MAX) return { status: 409, bodyJson: JSON.stringify({ error: "This card is full. Go on in a new card." }) };
     const now = Date.now();
     const id = this.ctx.storage.transactionSync(() => {

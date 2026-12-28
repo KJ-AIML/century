@@ -40,6 +40,10 @@ assert.match(shown, /moved it from Open to <b>In review<\/b>/);
 assert.equal(shown.match(/class="cp-rev"/g).length, 1);
 assert.match(shown, /class="cp-rev">.*?Rex.*?Approved/);
 assert.match(shown, /data-act="task" data-id="t1" data-at="m1"/);
+// Two agents of one name on two computers are two reviewers.
+const twins = html(page({ data: { activity: [row("1", { kind: "review", verdict: "changes", body: "No", author: "Rex", authorId: "a2" }), row("2", { kind: "review", verdict: "approved", author: "Rex", authorId: "b7" }),
+  row("3", { kind: "review", verdict: "changes", body: "x", author: "Sam", device: "PC" }), row("4", { kind: "review", verdict: "approved", author: "Sam", device: "Mac" })] } }));
+assert.equal(twins.match(/class="cp-rev"/g).length, 4);
 assert.deepEqual([...shown.matchAll(/data-act="cp-remove" data-id="(\d)"/g)].map((m) => m[1]), ["1", "4"], "only this person's own notes can be removed");
 assert.match(shown, /cp-who[^>]*data-act="aw-assign" data-kind="card" data-id="card-export-0001"/);
 

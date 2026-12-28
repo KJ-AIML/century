@@ -114,8 +114,9 @@ export function cardPage(s, detail, card) {
       (!shown.length && wanted !== "all" ? `<p class="cp-tip">${T("Nothing of this kind yet.", "ยังไม่มีรายการแบบนี้")}</p>` : "")
     : at.loadError ? `<p class="sx-error" role="alert">${esc(at.loadError)} <button type="button" class="sx-ghost" data-act="cp-retry">${T("Try again", "ลองอีกครั้ง")}</button></p>`
       : sk.region(T("Loading the card…", "กำลังโหลดการ์ด…"), sk.repeat(3, () => `<div class="cp-ev">${sk.line("60%")}</div>`));
+  // The last review of each reviewer. Two agents may share a name: the ID, else name and device.
   const reviews = new Map();
-  for (const x of rows) if (x.kind === "review") reviews.set(x.author, x);
+  for (const x of rows) if (x.kind === "review") reviews.set(x.authorId || JSON.stringify([x.author, x.device || ""]), x);
   const links = [];
   for (const x of rows) for (const l of x.links || []) if (!links.some((o) => (o.url || o.path) === (l.url || l.path))) links.push(l);
   const chat = data?.conversation;

@@ -1925,7 +1925,8 @@ export default {
         }
         const boardMatch = /^board\/([^/]+)$/.exec(rest);
         if (boardMatch && (request.method === "PATCH" || request.method === "POST")) {
-          const raw = await readRawBody(request);
+          // The move a guest computer makes is logged under its own name.
+          const raw = guest ? JSON.stringify({ ...await readJsonBody(request), device: guest.label }) : await readRawBody(request);
           const res = await hub.updateBoardCard(spaceId, boardMatch[1], raw);
           return rawJsonResponse(res.bodyJson, res.status);
         }

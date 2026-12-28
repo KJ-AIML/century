@@ -655,6 +655,11 @@ async function main() {
       await refused(boardApi("DELETE", `${at}/activity/${activity[3].id}`), 404);
       await boardApi("DELETE", `${at}/activity/${first.item.id}`);
       assert.deepEqual(await summary(), [4, "approved"]);
+      // The newest 500 moves are kept, and moves never push a note out or use up its room.
+      for (let i = 0; i < 505; i++) await boardApi("PATCH", at, { stage: i % 2 ? "review" : "open", by: "KJ" });
+      const full = await boardApi("GET", `${at}/activity`);
+      assert.deepEqual([full.activity.length, full.activity.every((x) => x.kind === "move"), full.more], [500, true, true]);
+      assert.deepEqual(await summary(), [4, "approved"], "the notes are all still there");
       await boardApi("DELETE", at);
       await refused(boardApi("GET", `${at}/activity`), 404);
     }
@@ -1147,6 +1152,13 @@ async function main() {
       assert.equal((await guest(`${filesPath}?summary=1`, "GET", key)).count, listed.count);
       await assert.rejects(guest(filesPath, "DELETE", key, { ids: [big.id] }), (err) => err.status === 403 && /Full access/.test(err.message));
       assert.equal((await api("GET", filesPath)).count, listed.count);
+      // What an invited device does to a card is logged under its own name, whatever it says.
+      const theirs = await api("POST", `/v1/spaces/${spaceId}/board`, { title: "Moved by a guest" });
+      const theirCard = `/v1/spaces/${spaceId}/board/${theirs.card?.id || theirs.id}`;
+      await guest(theirCard, "PATCH", key, { stage: "review", by: "KJ", device: "Boss's Mac" });
+      const byGuest = (await api("GET", `${theirCard}/activity`)).activity.at(-1);
+      assert.deepEqual([byGuest.kind, byGuest.to, byGuest.device], ["move", "review", "Laptop"]);
+      await api("DELETE", theirCard);
 
       const gone = await api("DELETE", filesPath, { ids: [big.id, late.id, randomUUID()], by: "KJ" });
       assert.equal(gone.removed, 2);

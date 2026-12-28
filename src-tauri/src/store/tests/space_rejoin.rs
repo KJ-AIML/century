@@ -123,3 +123,63 @@ fn another_channel_keeps_syncing_when_the_first_one_is_deleted() {
     store.team("space-links-repair", &json!({})).unwrap();
     page(&store, &dev, &agent, "dev", &["dev one", "dev two", "dev three"]).unwrap();
 }
+
+/// Leaves a Space with one #general card holding a message from another device's agent.
+fn left_space(store: &Store, root: &Path) -> (Value, Value, String) {
+    let ws = workspace(store, root, "Crew");
+    store.team("space-bind-save", &json!({"spaceId": "sp1", "slug": "crew", "name": "Crew", "workspaceId": ws["id"], "localWsPath": ws["path"]})).unwrap();
+    let agent = managed(store, &ws, "Agent");
+    let general = link(store, "sp1", &ws, &agent, "general", None);
+    page(store, &general, &agent, "general", &["one"]).unwrap();
+    store.team("space-forget", &json!({"spaceId": "sp1"})).unwrap();
+    (ws, agent, general)
+}
+
+#[test]
+fn an_old_card_restored_for_local_work_is_never_taken() {
+    let (dir, store) = fresh();
+    std::fs::create_dir_all(dir.path().join("y")).unwrap();
+    let (ws, agent, general) = left_space(&store, dir.path());
+    let other = workspace(&store, &dir.path().join("y"), "Other");
+    store.apply("task.archive", json!({"taskId": general, "archived": false})).unwrap();
+    store.apply("message.post", json!({"taskId": general, "kind": "note", "body": "local work"})).unwrap();
+    let before = store.apply("task.members", json!({"taskId": general})).unwrap();
+
+    let ask = json!({"spaceId": "sp2", "workspaceId": other["id"], "join": [{"channelId": "c-general", "roomId": "room-general"}], "rooms": ["room-general"]});
+    let err = store.team("space-channels-reopen", &ask).unwrap_err();
+    assert!(err.contains("#general · Crew") && err.contains("Archive that card"), "{err}");
+    assert_eq!(store.apply("task.get", json!({"taskId": general})).unwrap()["workspaceId"], ws["id"]);
+    assert_eq!(store.apply("task.members", json!({"taskId": general})).unwrap(), before);
+    assert!(before.as_array().unwrap().iter().any(|m| m["id"] == agent["id"]));
+
+    // Archived again, it is the channel's card, and what was written locally stays on it.
+    store.apply("task.archive", json!({"taskId": general, "archived": true})).unwrap();
+    assert_eq!(reopen(&store, "sp2", &other, &["general"]), json!([{"channelId": "c-general", "taskId": general}]));
+    assert_eq!(bodies(&store, &general), ["one", "local work"]);
+}
+
+#[test]
+fn a_room_with_the_same_id_on_another_relay_gets_nothing_of_the_old_space() {
+    let (dir, store) = fresh();
+    let relay = |url: &str| {
+        store.db.lock().unwrap().execute("INSERT OR REPLACE INTO team_relay_config(single,url,secret) VALUES(1,?1,'s')", [url]).unwrap();
+    };
+    relay("https://one.example/");
+    let (_, _, general) = left_space(&store, dir.path());
+    std::fs::create_dir_all(dir.path().join("y")).unwrap();
+    let other = workspace(&store, &dir.path().join("y"), "Other");
+    let molt = || -> String {
+        store.db.lock().unwrap().query_row("SELECT workspace_id FROM sessions WHERE id='molt'", [], |r| r.get(0)).unwrap()
+    };
+    let home = molt();
+
+    relay("https://two.example");
+    assert_eq!(reopen(&store, "sp2", &other, &["general"]), json!([]));
+    assert_eq!(molt(), home, "its members stay where they are");
+    assert!(store.apply("task.get", json!({"taskId": general})).unwrap()["archivedAt"].is_i64());
+
+    // The same relay, written another way.
+    relay("https://one.example");
+    assert_eq!(reopen(&store, "sp2", &other, &["general"]), json!([{"channelId": "c-general", "taskId": general}]));
+    assert_eq!(molt(), field(&other, "id"));
+}

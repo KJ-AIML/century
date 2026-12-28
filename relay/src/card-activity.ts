@@ -9,8 +9,10 @@ export const ACTIVITY_BODY_MAX = 8_000;
 export const ACTIVITY_LINKS_MAX = 8;
 /** The newest rows one read returns. */
 export const ACTIVITY_READ_MAX = 500;
-/** Rows one card keeps; a write past it is refused, never a silent delete. */
+/** What people and agents wrote on one card; a write past it is refused, never a silent delete. */
 export const ACTIVITY_CARD_MAX = 2_000;
+/** Moves and new assignees one card keeps, the newest. They never use up the room for notes. */
+export const ACTIVITY_MOVES_MAX = 500;
 
 export interface ActivityLink {
   /** An http(s) address, or "" when the link is a file. */

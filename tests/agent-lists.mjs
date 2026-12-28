@@ -67,6 +67,10 @@ assert.match(html, /Show less/);
 html = strip({ members: [{ ...ready, terminalAttention: "approve?" }] });
 assert.match(html, /ar-chip has-attention/);
 assert.match(html, /data-presence="needs"/);
+// An offline agent whose question waits stays behind the count, as in the sidebar.
+html = strip({ members: [on, off], attention: new Map([["c", { kind: "input", row: { status: "open" } }]]) });
+assert.match(html, /<summary>1 offline/);
+assert.match(strip({ members: [on, off], attention: new Map([["c", { kind: "input", row: { status: "open" } }]]), prefs: { strip: "closed" } }), /1 online/);
 
 // In the sidebar: an offline agent of an online device comes after the online ones.
 const detail = { space: { id: "sp", name: "S" }, channels: [{ id: "ch", name: "general", kind: "chat" }], localChannels: [{ channelId: "ch", localTaskId: "t1", kind: "chat" }],
