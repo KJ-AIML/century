@@ -1,5 +1,6 @@
 // Only the Rust side resolves paths. The webview receives a random token for a verified handle.
 import { chatTh } from "./chat-th.js";
+import * as sk from "./skeleton.js";
 
 const t = (en, th) => chatTh() ? th : en;
 export const mediaKind = name => /\.pdf$/i.test(name) ? "pdf" : /\.(mp4|webm|mov)$/i.test(name) ? "video" : "";
@@ -110,7 +111,7 @@ export function installMedia(invoke) {
       if (!item) {
         const host = document.createElement("div");
         host.className = "fp-media";
-        host.textContent = t("Loading…", "กำลังโหลด…");
+        host.innerHTML = sk.region(t("Loading…", "กำลังโหลด…"), sk.card(240));
         const controller = new AbortController(), { signal } = controller;
         item = { host, controller };
         active.set(key, item);
