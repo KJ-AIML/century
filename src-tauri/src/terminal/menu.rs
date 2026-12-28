@@ -265,9 +265,6 @@ fn heading(lines: &[Line], first: usize) -> (String, Vec<String>) {
     }
 }
 
-/// A line that starts this far right is a status line.
-const STATUS_AT: usize = 40;
-
 /// The menu at the bottom of `screen` (the visible rows, top to bottom), if any.
 pub(crate) fn parse(screen: &[String]) -> Option<Menu> {
     let lines = lines_of(screen);
@@ -279,10 +276,10 @@ pub(crate) fn parse(screen: &[String]) -> Option<Menu> {
         return None;
     }
     // A status line at the right, right under the menu's keys (Agy: `auto · Gemini Neon · high`).
-    if bottom > 1 && lines[bottom - 1].indent >= STATUS_AT {
-        let above = lines[bottom - 2].text.to_lowercase();
-        if above.contains("navigate") && above.contains("confirm") {
-            bottom -= 1;
+    if let Some(keys) = (0..bottom - 1).rev().take(3).find(|&i| !lines[i].text.is_empty()) {
+        let low = lines[keys].text.to_lowercase();
+        if low.contains("navigate") && low.contains("confirm") && lines[bottom - 1].indent > lines[keys].indent + 10 {
+            bottom = keys + 1;
         }
     }
     // A row of buttons carries its own key hint on the same line.
@@ -727,6 +724,11 @@ mod tests {
         assert_eq!(labels(&m), vec!["Trust and continue", "Back to Agent Command Center"]);
         assert_eq!(m.trust(), Some((Trust::Folder, 0)));
         assert_eq!(m.keys(0).unwrap(), "\r");
+
+        // Agy in a narrow terminal, with a blank line above its status line.
+        let m = parse(&screen("Do you trust the contents of this project?\n\n> Yes, I trust this folder\n  No, exit\n\n  ↑/↓ Navigate · enter Confirm\n\n                    auto · Gemini Neon · high")).unwrap();
+        assert_eq!(labels(&m), vec!["Yes, I trust this folder", "No, exit"]);
+        assert_eq!(m.trust(), Some((Trust::Folder, 0)));
 
         // Permission menus are not trust prompts.
         for name in ["claude-permission", "codex-cli", "agy", "grok", "opencode", "pi"] {

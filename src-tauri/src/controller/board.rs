@@ -132,14 +132,25 @@ pub(super) fn refresh_skill(db: &Path, workspace: &Value) -> Result<bool, String
 }
 
 fn refresh_skill_with_exe(db: &Path, exe: &Path, workspace: &Value) -> Result<bool, String> {
-    let Some(root) = workspace["path"].as_str().map(Path::new).filter(|p| p.is_absolute()) else { return Ok(false) };
+    let real = workspace["sample"] != true && workspace["folderless"] != true;
+    let Some(root) = workspace["path"].as_str().map(Path::new).filter(|p| real && p.is_absolute()) else { return Ok(false) };
+    // Only a clear "not in git" lets Century write: git may be missing or refuse the folder.
+    let in_git = root.ancestors().any(|dir| dir.join(".git").exists());
+    let untracked = |rel: &str| {
+        !in_git || super::worktree::git_non_interactive(root, &["--no-optional-locks", "ls-files", "--", rel]).is_ok_and(|out| out.is_empty())
+    };
     let content = skill_text(db, exe, workspace);
     let mut changed = false;
     for rel in SKILL_FILES {
         let full = root.join(rel);
         let ours = std::fs::read_to_string(&full).is_ok_and(|old| old != content && old.contains(SKILL_TITLE));
-        if ours && super::worktree::git(root, &["ls-files", "--error-unmatch", "--", rel]).is_err() {
-            std::fs::write(&full, &content).map_err(|e| format!("Could not write skill file {}: {e}", full.display()))?;
+        if ours && untracked(rel) {
+            // In one step: another agent may be reading it.
+            let failed = |e: std::io::Error| format!("Could not write skill file {}: {e}", full.display());
+            let mut next = tempfile::NamedTempFile::new_in(full.parent().unwrap_or(root)).map_err(failed)?;
+            next.as_file().set_permissions(std::fs::metadata(&full).map_err(failed)?.permissions()).map_err(failed)?;
+            std::io::Write::write_all(&mut next, content.as_bytes()).map_err(failed)?;
+            next.persist(&full).map_err(|e| failed(e.error))?;
             changed = true;
         }
     }
@@ -943,6 +954,10 @@ mod tests {
         git(&["init", "-q"]);
         git(&["add", "-f", SKILL_FILES[1]]);
         assert!(!refresh_skill_with_exe(db, old, &ws).unwrap());
+        // A repository git can't read: not known to be untracked, so left alone.
+        std::fs::write(file(".git/HEAD"), "broken").unwrap();
+        assert!(!refresh_skill_with_exe(db, old, &ws).unwrap());
+        assert_eq!(std::fs::read_dir(file(".claude/skills/century-board")).unwrap().count(), 1, "no temporary file left");
     }
 
     #[test]

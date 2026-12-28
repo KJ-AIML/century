@@ -817,6 +817,9 @@ impl Controller {
         let kickoff = on_call
             && native.as_ref().is_some_and(|exe| crate::native_console::supports_kickoff(exe));
         let sink = self.sink(id, run);
+        if !in_app {
+            self.refresh_skill(id); // start_in_app does it for the others.
+        }
         let started = if let (true, Some(exe), Some(cwd)) = (in_app, native.as_ref(), path.as_ref()) {
             self.start_in_app(id, run, exe, cwd, kickoff, None, &tune, Start::New).map(|_| {
                 sink(RunEvent::Status("connected".into()));
@@ -874,6 +877,7 @@ impl Controller {
         let old_run = field(&session, "runId")?;
         let mode = field(&session, "mode")?;
         let provider = field(&session, "provider")?;
+        self.refresh_skill(id);
         let (active_run, started) = if mode == "managed" {
             let _ = self.runtime.stop(id, old_run);
             let restarted = self.store.apply("session.restart", json!({"sessionId": id}))?;

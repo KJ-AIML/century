@@ -245,11 +245,12 @@ impl PromptDesk {
             }
             eprintln!("On-call wake: {session} has unread posts up to #{} and sits idle; nudging its terminal.", p.seq);
             let terminals = self.terminals.clone();
+            let before = view.lines.clone();
             thread::spawn(move || {
                 let typed = terminals.send_keys(&key, oncall_wake::NUDGE).and_then(|()| {
                     thread::sleep(oncall_wake::ENTER_AFTER);
                     let typed = std::time::Instant::now();
-                    while !terminals.screens().iter().any(|v| v.key == key && oncall_wake::line_shown(&v.lines)) {
+                    while !terminals.screens().iter().any(|v| v.key == key && oncall_wake::line_shown(&before, &v.lines)) {
                         if typed.elapsed() >= oncall_wake::SHOWN_WITHIN {
                             return Err("its input box did not take the line, so Enter was not pressed.".into());
                         }

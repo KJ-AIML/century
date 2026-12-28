@@ -31,14 +31,25 @@ pub(super) const ENTER_AFTER: Duration = Duration::from_millis(400);
 /// How long the line gets to show up in the input box.
 pub(super) const SHOWN_WITHIN: Duration = Duration::from_secs(3);
 
-/// Whether the input box took the line from its first letter. A screen Century does not know (a new
-/// first-run question, a list) takes the letters as its own keys; Enter would then choose something
-/// there. Seen with Codex 0.177.4 (2026-12-28): the line answered its trust question and Enter
-/// opened another conversation. Borders and line breaks between the words do not count.
-pub(super) fn line_shown(lines: &[String]) -> bool {
-    let letters = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).collect::<String>();
+/// Whether the input box took the line from its first letter, given the screen just before it was
+/// typed. A screen Century does not know (a new first-run question, a list) takes the letters as its
+/// own keys; Enter would then choose something there. Seen with Codex 0.177.4 (2026-12-28): the line
+/// answered its trust question and Enter opened another conversation. An earlier wake line still on
+/// screen does not count: only one more of them, or one lower down (the older scrolled away), does.
+pub(super) fn line_shown(before: &[String], now: &[String]) -> bool {
+    let ((had, was_at), (has, at)) = (wake_lines(before), wake_lines(now));
+    has > had || has > 0 && at > was_at
+}
+
+/// How many wake lines the screen shows, and the row where the last one starts. Borders and line
+/// breaks between the words do not count.
+fn wake_lines(screen: &[String]) -> (usize, usize) {
     let head = NUDGE.split_once(". ").map_or(NUDGE, |(head, _)| head);
-    letters(&lines.join("\n")).contains(&letters(head))
+    let head: Vec<char> = head.chars().filter(|c| c.is_alphanumeric()).collect();
+    let letters: Vec<(char, usize)> =
+        screen.iter().enumerate().flat_map(|(row, line)| line.chars().filter(|c| c.is_alphanumeric()).map(move |c| (c, row))).collect();
+    let rows: Vec<usize> = letters.windows(head.len()).filter(|w| w.iter().map(|(c, _)| c).eq(head.iter())).map(|w| w[0].1).collect();
+    (rows.len(), rows.last().copied().unwrap_or(0))
 }
 
 /// One agent's unhandled inbox (store `session.oncall`).
@@ -172,10 +183,16 @@ mod tests {
     #[test]
     fn enter_follows_only_a_line_the_input_box_took_whole() {
         let lines = |text: &str| text.lines().map(str::to_owned).collect::<Vec<_>>();
-        assert!(line_shown(&lines("│ › Century: new board messages for you. Run century-  │\n│   board inbox, handle the rows not marked handled │")));
+        assert!(line_shown(&[], &lines("│ › Century: new board messages for you. Run century-  │\n│   board inbox, handle the rows not marked handled │")));
         // Codex's trust screen kept the first three letters.
-        assert!(!line_shown(&lines("› tury: new board messages for you. Run century-board inbox, handle the rows")));
-        assert!(!line_shown(&lines("  Trust this folder?\n› 1. Trust and continue\n  2. Back")));
+        assert!(!line_shown(&[], &lines("› tury: new board messages for you. Run century-board inbox, handle the rows")));
+        assert!(!line_shown(&[], &lines("  Trust this folder?\n› 1. Trust and continue\n  2. Back")));
+        // An earlier wake line above a question that took the new one.
+        let old = "> Century: new board messages for you. Run\n  Done.\n\n";
+        assert!(!line_shown(&lines(&format!("{old}› ")), &lines(&format!("{old}  You hit your limit.\n  1 Buy more"))));
+        assert!(!line_shown(&lines(&format!("\n\n{old}› ")), &lines(&format!("{old}  You hit your limit.\n  1 Buy more"))), "it only moved up");
+        assert!(line_shown(&lines(&format!("{old}› ")), &lines(&format!("{old}› Century: new board messages for you. Run"))));
+        assert!(line_shown(&lines(&format!("{old}› ")), &lines("  Done.\n\n› Century: new board messages for you. Run")), "the older one scrolled away");
     }
 
     #[test]
