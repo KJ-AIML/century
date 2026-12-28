@@ -8,6 +8,7 @@ globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v
 const { APP_SIZES, appSizeOf, fitZoom, sizeKey, stepSize } = await import("../ui/app-size.js");
 const { agentsTalked, firstDayCard, firstDayMark, markFirstDay } = await import("../ui/first-day.js");
 const { sendBackTo, taskBackDialog } = await import("../ui/ready-check.js");
+globalThis.window = { localStorage: globalThis.localStorage };
 const read = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
 
 // ---------- app size ----------
@@ -45,11 +46,17 @@ assert.match(two, /2 \/ 4[\s\S]*Hussle &lt;x&gt;[\s\S]*“@Crab ask @Hussle &lt;
 assert.match(card([crab, hussle], [], [{ id: "g", title: "#general" }]), /data-act="task" data-id="g"[\s\S]*Open #general|Open #general/);
 assert.match(card([crab], [], [], { spacesList: [{ id: "sp" }] }), /2 \/ 4[\s\S]*Connected through a Space/);
 assert.equal(card([crab], [], Array.from({ length: 11 }, (_, i) => ({ id: "c" + i, title: "x" }))), "", "a project with many cards is not new");
+assert.equal(card([]), "", "and it stays away when cards are archived later");
+store.clear();
+assert.equal(card([], [], [], { ...s, data: { archivedTasks: Array.from({ length: 11 }, () => ({ workspaceId: "w" })) } }), "", "archived cards count");
+store.clear();
 assert.equal(firstDayCard(s, { ...w, sample: true }, [], [], []), "");
-const ids = new Set(["a", "b"]);
+const ids = [crab, hussle];
 assert.equal(agentsTalked([{ id: "1", sessionId: null, recipientId: "a" }, { id: "2", sessionId: "a", replyTo: "1" }], ids), false, "the owner's own posts do not count");
 assert.equal(agentsTalked([{ id: "1", sessionId: "a", recipientId: "a" }], ids), false);
 assert.equal(agentsTalked([{ id: "1", sessionId: "a" }, { id: "2", sessionId: "b", replyTo: "1" }], ids), true);
+assert.equal(agentsTalked([{ id: "1", sessionId: "a", body: "@Hussle <x> please check" }], ids), true, "a tag counts");
+assert.equal(agentsTalked([{ id: "1", sessionId: "a", body: "I am @Crab" }], ids), false);
 assert.equal(card([crab, hussle], [{ id: "1", sessionId: "a", recipientId: "b" }]), "", "complete: the list goes away");
 assert.equal(firstDayMark("w"), "done");
 assert.equal(card([]), "", "and does not come back");
@@ -103,6 +110,19 @@ else try {
     await p.until(p.q(".bd-toast [data-bd-undo]"), "Undo");
     await p.click(".bd-toast [data-bd-undo]");
     await p.until('document.querySelector(\'#page .bd-card[data-id="t2"]\')?.dataset.stage === "todo"', "the card back after Undo");
+    // From the sidebar with no board on screen: Undo puts it back in its place, by key too.
+    await p.click('#nav [data-view="overview"]');
+    await p.until(p.q("#page .hm") + " && !" + p.q("#page .bd"), "Home");
+    await p.run("window.calls.length = 0");
+    await p.run(`document.querySelector('#rail-tasks .rail-task[data-id="t2"]').dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 90, clientY: 300 }))`);
+    await p.click('.task-menu [data-task-move="done"]');
+    await p.until(p.q("#board-toasts [data-bd-undo]"), "Undo on Home");
+    await p.run('document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", code: "KeyZ", metaKey: true, bubbles: true, cancelable: true }))');
+    await p.until(calls("task.move") + ".length === 2", "Undo by key");
+    const [, undone] = await p.run(calls("task.move"));
+    assert.equal(undone.stage, "todo");
+    assert.ok("before" in undone, "Undo knows the card's old place");
+    await p.click('#nav [data-view="board"]');
     // Send back from the menu: the note goes to the agent.
     await p.click('#page .bd-card[data-id="t3"] [data-task-more]');
     await p.click(".task-menu [data-task-back]");
@@ -127,6 +147,15 @@ else try {
     assert.equal(await p.run('JSON.parse(localStorage.getItem("century-user-settings") || Object.entries(localStorage).find(([, v]) => v.includes("appSize"))[1]).appSize'), 150);
     await p.run('window.fake = 1050; window.dispatchEvent(new Event("resize"))');
     await p.until("window.zooms.at(-1) === 1.25", "less zoom in a narrow window");
+    await p.click('[data-act="nav"][data-view="settings"]');
+    await p.click('#page [data-act="settings-page"][data-id="appearance"]');
+    await p.until('document.querySelector("#page").textContent.includes("too narrow for 150%")', "why it is smaller");
+    // Two quick changes while a slow zoom is running end on the last one, on screen and in CSS.
+    await p.run("window.fake = 1400; window.__TAURI__.webview.getCurrentWebview = () => ({ setZoom: (z) => new Promise((r) => setTimeout(() => { window.zooms.push(z); r(); }, window.zooms.length % 2 ? 10 : 120)) }); 0");
+    await press("Minus", "-"); await press("Minus", "-"); await press("Minus", "-");
+    await p.until('window.zooms.at(-1) === 1 && document.documentElement.style.getPropertyValue("--app-zoom") === "1"', "the last size");
+    await press("Equal", "=");
+    await p.until("window.zooms.at(-1) === 1.1", "110%");
     await press("Digit0", "0");
     await p.until("window.zooms.at(-1) === 1", "⌘0");
     await p.done();

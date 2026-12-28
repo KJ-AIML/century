@@ -1,6 +1,6 @@
 import { avatar, esc, icon } from "./visuals.js";
 import { personName } from "./chat-th.js";
-import { APP_SIZES, appSizeOf, appZoom, setAppSize } from "./app-size.js";
+import { APP_SIZES, appSizeLimited, appSizeOf, setAppSize } from "./app-size.js";
 import { readingSize, readingSizeOptions } from "./reader.js";
 import { notificationsPanel } from "./notify-prefs.js";
 import { libraryPanel } from "./agent-library.js";
@@ -257,7 +257,7 @@ export function settingsPage(state) {
         row(t("Surface", "พื้นผิว"), t("Liquid adds depth and gloss; Flat uses solid fills and hairlines", "ลิควิด มีมิติและความเงา ส่วน เรียบ ใช้สีทึบและเส้นขอบบาง"), seg("set-ui-surface", cfg.uiSurface, [["liquid", t("Liquid", "ลิควิด")], ["flat", t("Flat", "เรียบ")]], t("Surface", "พื้นผิว"))) +
         row(t("Agent picture", "รูปของเอเจนต์"), t("Changes everywhere at once, on this computer only", "เปลี่ยนพร้อมกันทุกหน้า เฉพาะเครื่องนี้"), seg("set-agent-picture", cfg.agentPicture, [["face", t("Agent face", "หน้าเอเจนต์")], ["logo", t("Provider logo", "โลโก้ผู้ให้บริการ")]], t("Agent picture", "รูปของเอเจนต์"))) +
         row(t("Density", "ความหนาแน่น"), t("Row and control height", "ความสูงของแถวและปุ่ม"), seg("set-ui-density", cfg.uiDensity, [["compact", t("Compact", "กะทัดรัด")], ["default", t("Default", "ปกติ")], ["comfortable", t("Comfortable", "โปร่ง")]], t("Density", "ความหนาแน่น"))) +
-        row(t("App size", "ขนาดทั้งแอป"), cfg.appSize > 100 && appZoom() * 100 < cfg.appSize - 1
+        row(t("App size", "ขนาดทั้งแอป"), appSizeLimited()
           ? t(`This window is too narrow for ${cfg.appSize}%. Make it wider to see the full size`, `หน้าต่างแคบเกินไปสำหรับ ${cfg.appSize}% ขยายหน้าต่างเพื่อให้ได้ขนาดเต็ม`)
           : t("Text, buttons and spacing. Terminal text keeps its own size", "ตัวอักษร ปุ่ม และระยะห่าง ตัวอักษรในเทอร์มินัลใช้ขนาดของตัวเอง"),
         seg("set-app-size", cfg.appSize, APP_SIZES.map((n) => [n, n + "%"]), t("App size", "ขนาดทั้งแอป"))) +

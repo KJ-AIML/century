@@ -420,7 +420,8 @@ export function installBoard(app) {
     if (!card) return;
     const stages = stagesFor(kind);
     const name = (stage) => stages.find((step) => step.stage === stage)?.label || stageLabel(stage);
-    const ordered = orderable();
+    // A card moved from the sidebar has no board on screen; Local cards always keep their order.
+    const ordered = root() ? orderable() : kind === "local" && hasOrder(cardsFor(kind));
     if (!ordered) delete request.before;
     if (request.before !== undefined && request.to === card.stage && request.before === restoreBefore(cardsFor(kind), card.id)) return; // dropped where it was
     const move = moves.begin({
@@ -610,8 +611,10 @@ export function installBoard(app) {
   // Re-attach the menu's card after a repaint replaced the DOM.
   state.boardAfterPaint = () => {
     const board = root();
+    const last = moves.last;
+    moves.forget(board ? board.dataset.scope : state.activeSpaceId || state.workspaceId || "");
+    if (last && !moves.last) document.querySelector("#board-toasts [data-bd-undo]")?.closest(".bd-toast")?.remove();
     if (!board) { closeMenu(false); endDrag(false); return; }
-    moves.forget(board.dataset.scope);
     if (menu && !menu.card.isConnected) menu.card = cardEl(menu.id) || menu.card;
     if (drag && !drag.source.isConnected) {
       // A repaint replaced the board mid-drag: the render kept the placeholder and target; re-link them.
@@ -648,7 +651,7 @@ export function installBoard(app) {
     const field = e.target.closest?.("input, textarea, select, [contenteditable=''], [contenteditable='true']");
     if (field || document.querySelector("dialog[open]#modal")) return;
     const mod = e.metaKey || e.ctrlKey;
-    if (mod && !e.altKey && shortcutKey(e, "z") && !e.shiftKey && root() && moves.last) {
+    if (mod && !e.altKey && shortcutKey(e, "z") && !e.shiftKey && moves.last && (root() || document.querySelector("#board-toasts [data-bd-undo]"))) {
       e.preventDefault(); e.stopPropagation(); undo(); return;
     }
     if (mod && e.shiftKey && !e.altKey && shortcutKey(e, "n") && root()) {

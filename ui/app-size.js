@@ -31,9 +31,11 @@ export function sizeKey(e, mac) {
   return e.code === "Digit0" || e.code === "Numpad0" ? 0 : null;
 }
 
-let chosen = 100, zoom = 1, asked = 1;
-/** The zoom on screen now, and the size the person chose. */
+let chosen = 100, zoom = 1, limited = false, running = false, again = false;
+/** The zoom on screen now. */
 export const appZoom = () => zoom;
+/** The window is too narrow for the chosen size (known once the zoom is set). */
+export const appSizeLimited = () => limited;
 
 /** The window's own width. Asked from Tauri: in macOS WebKit outerWidth is 0, and innerWidth moves with the zoom. */
 async function windowWidth() {
@@ -44,24 +46,31 @@ async function windowWidth() {
   } catch { return window.outerWidth; }
 }
 
-async function apply() {
+async function step() {
   const width = chosen > 100 ? await windowWidth() : 0;
-  const next = fitZoom(chosen, width); // the size chosen by now, not the one before the wait
-  if (next === asked) return;
-  const before = asked;
-  asked = next;
-  const webview = window.__TAURI__?.webview?.getCurrentWebview?.();
-  try {
-    await webview?.setZoom(next);
-  } catch (err) {
-    if (asked === next) asked = before;
-    console.error("App size could not change", err);
-    return;
+  const size = chosen, next = fitZoom(size, width), narrow = next < size / 100;
+  if (next === zoom && narrow === limited) return;
+  if (next !== zoom) {
+    const webview = window.__TAURI__?.webview?.getCurrentWebview?.();
+    if (!webview?.setZoom) return; // a plain browser zooms by itself
+    await webview.setZoom(next);
   }
-  if (asked !== next) return; // a newer size is on its way
   zoom = next;
+  limited = narrow;
   document.documentElement.style.setProperty("--app-zoom", String(next));
   window.dispatchEvent(new Event("century-app-size"));
+}
+
+/** One change at a time: a size or a window width that comes meanwhile gets one more round. */
+async function apply() {
+  again = true;
+  if (running) return;
+  running = true;
+  try {
+    while (again) { again = false; await step(); }
+  } catch (err) {
+    console.error("App size could not change", err);
+  } finally { running = false; }
 }
 
 export function setAppSize(size) {
@@ -73,8 +82,10 @@ export function setAppSize(size) {
 export function installAppSize({ size, change }) {
   const mac = /Mac/i.test(navigator.platform || navigator.userAgent || "");
   window.addEventListener("resize", () => void apply());
-  // Capture: a focused terminal or text box must not take the key first.
+  // Capture: a focused text box must not take the key first. In a Windows terminal Ctrl+- is the
+  // shell's own undo, so the terminal keeps these keys there.
   window.addEventListener("keydown", (e) => {
+    if (!mac && e.target.closest?.(".xterm")) return;
     const step = sizeKey(e, mac);
     if (step === null) return;
     e.preventDefault();

@@ -3,37 +3,41 @@
 // and Hide puts it away for good. What a project finished or hid is kept on this computer.
 import { btn, esc, icon } from "./visuals.js";
 import { T } from "./chat-th.js";
+import { mentionedSessions } from "./views.js";
 
 const KEY = "century-first-day";
 const NEW_CARDS = 10, NEW_AGENTS = 3;
 
 function read() {
   try {
-    const saved = JSON.parse(globalThis.localStorage?.getItem(KEY) || "{}");
+    const saved = JSON.parse(globalThis.window?.localStorage?.getItem(KEY) || "{}");
     return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
   } catch { return {}; }
 }
 /** "" while the list still counts, else "done" or "hidden". */
 export const firstDayMark = (id) => (["done", "hidden"].includes(read()[id]) ? read()[id] : "");
 export function markFirstDay(id, mark) {
-  try { globalThis.localStorage?.setItem(KEY, JSON.stringify({ ...read(), [id]: mark })); } catch {}
+  try { globalThis.window?.localStorage?.setItem(KEY, JSON.stringify({ ...read(), [id]: mark })); } catch {}
 }
 
-/** One agent wrote to another: addressed to it, or a reply to what it said. */
-export function agentsTalked(messages, ids) {
-  const author = new Map(messages.map((m) => [m.id, m.sessionId]));
+/** One agent wrote to another: addressed to it, tagged with @, or an answer to what it said. */
+export function agentsTalked(messages, agents) {
+  const ids = new Set(agents.map((x) => x.id)), author = new Map(messages.map((m) => [m.id, m.sessionId]));
   return messages.some((m) => ids.has(m.sessionId) &&
-    [m.recipientId, author.get(m.replyTo)].some((other) => ids.has(other) && other !== m.sessionId));
+    [m.recipientId, author.get(m.replyTo), author.get(m.quoteOf), ...mentionedSessions(m.body, agents).map((x) => x.id)]
+      .some((other) => ids.has(other) && other !== m.sessionId));
 }
 
 /** The four steps, or null when the list has no place here. */
 export function firstDaySteps(s, w, agents, cards, messages) {
   const local = agents.filter((x) => !x.roomPeer);
-  if (!w || w.sample || cards.length > NEW_CARDS || local.length > NEW_AGENTS || firstDayMark(w.id)) return null;
+  if (!w || w.sample || firstDayMark(w.id)) return null;
+  const all = cards.length + (s.data?.archivedTasks || []).filter((c) => c.workspaceId === w.id).length;
+  if (all > NEW_CARDS || agents.length > NEW_AGENTS) { markFirstDay(w.id, "done"); return null; } // past its first day, for good
   return {
     first: local[0] || null,
     second: local[1] || null,
-    talked: local.length > 1 && agentsTalked(messages, new Set(local.map((x) => x.id))),
+    talked: local.length > 1 && agentsTalked(messages, local),
     computer: agents.some((x) => x.roomPeer) || Boolean(s.spacesList?.length),
   };
 }
