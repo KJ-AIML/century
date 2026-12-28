@@ -207,6 +207,14 @@ fn an_agents_folder_is_prepared_once_and_saved_without_touching_its_own_work() {
     assert_eq!(sh("cat rex/a", ""), "four");
     // The key is gone from the disk the moment the agent runs.
     sh("python3 $H run s1; [ ! -e home/agents/s1/run.json ]", "");
+    // Codex signs in first, and stays out of a shared background server when it can.
+    sh("mkdir -p home/bin; printf '#!/bin/sh\\ncase \"$1\" in login) cat >/dev/null; exit ${LOGIN:-0};; --help) echo \"$FLAG\";; *) echo \"ran $*\";; esac\\n' > home/bin/codex; chmod +x home/bin/codex", "");
+    let codex = json!({"provider": "Codex", "tree": tree, "branch": "colab/rex", "gitName": "KJ", "gitEmail": "k@x", "args": ["codex", "go"],
+        "files": {}, "env": {"OPENAI_API_KEY": "made-up"}}).to_string();
+    let start = |env: &str| sh(&format!("python3 $H agent s1; {env} python3 $H run s1 2>&1 || true"), &codex);
+    assert_eq!(start("FLAG=--no-daemon"), "ran --no-daemon go");
+    assert_eq!(start("FLAG="), "ran go");
+    assert!(start("LOGIN=1").starts_with("Codex could not save its sign-in"));
     // Moved away: no key or setting stays, and coming back starts from its branch again.
     sh("python3 $H leave s1 $PWD/rex; [ ! -e home/agents/s1 ]; [ ! -e rex ]; [ -d rex.old ]; python3 $H leave s1 $PWD/rex", "");
     sh("python3 $H agent s1", &spec);
