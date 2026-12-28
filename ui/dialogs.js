@@ -26,6 +26,8 @@ import { agentWorkDialog } from "./agent-work.js";
 import { swapDialog } from "./swap.js";
 import { memoryDialog } from "./memory.js";
 import { routineDialog } from "./night.js";
+import { colabDialog } from "./colab.js";
+import { secretRows } from "./space-admin.js";
 import { paletteShell } from "./search-palette.js";
 import { taskDeleteDialog } from "./task-menu.js";
 import { agentProfileDialog } from "./agent-profile.js";
@@ -130,6 +132,7 @@ export function dialogContent(s) {
   if (d.type === "swap") return swapDialog(s);
   if (d.type === "memory") return memoryDialog(s);
   if (d.type === "routine") return routineDialog(s);
+  if (d.type === "colab-start") return colabDialog(s, secretRows(s, s.spaceDetail).map((k) => k.keyName));
   if (d.type === "task-delete") return taskDeleteDialog(s);
   if (d.type === "ap-profile") return agentProfileDialog(s);
   if (typeof d.type === "string" && d.type.startsWith("al-")) return agentLibraryDialog(s);

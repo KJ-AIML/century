@@ -1,5 +1,8 @@
 mod agent_env;
 mod agent_launch;
+mod custom_api;
+#[cfg_attr(windows, allow(dead_code))]
+mod colab;
 pub mod attachments;
 pub mod checkpoint;
 pub mod context_care;
@@ -155,6 +158,10 @@ fn route(team: &Arc<team::Team>, core: &Arc<Controller>, op: &str, payload: Valu
         let done = card_proposals::dispatch(team, op, &payload);
         core.board_changed();
         return done;
+    }
+    // Colab computers (controller/colab.rs).
+    if matches!(op, "colab.state" | "colab.start" | "colab.stop" | "colab.terminal" | "agent.computer.set") {
+        return core.colab_op(op, &payload);
     }
     // The stop line (store/stop_line.rs): the owner's window sets it and says go on.
     if op == "desktop.stopLineSet" || op == "desktop.stopLinePass" {
@@ -429,6 +436,7 @@ pub fn run() {
             // A click on a Century notification focuses the window and opens its item.
             notify::desktop::listen(app.handle()).map_err(std::io::Error::other)?;
             // The window is up: agents that were running when Century last quit come back.
+            core.resume_colab();
             core.resume_agents(controller::Timing::desktop());
             // Context care: read-only meters and "stopped · context full".
             core.start_context_care(controller::CareTiming::desktop());

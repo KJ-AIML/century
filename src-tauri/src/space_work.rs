@@ -827,6 +827,7 @@ const SHARE_MAX_BYTES: u64 = 512 * 1024;
 fn share_file(cx: &Ctx, space_id: &str, my_name: &str, file: &str, name: Option<&str>) -> Result<Value, String> {
     let path = std::path::Path::new(file);
     let path = if path.is_absolute() { path.to_path_buf() } else { std::env::current_dir().map_err(|e| e.to_string())?.join(path) };
+    crate::store::guest::may_open(&path)?;
     let meta = std::fs::metadata(&path).map_err(|_| format!("No file at {}.", path.display()))?;
     if !meta.is_file() {
         return Err(format!("{} is not a file.", path.display()));
@@ -864,6 +865,9 @@ pub(crate) fn local_space_for_cli(cx: &Ctx, workspace_id: &str, explicit: Option
         if !plain_id(id) {
             return Err("Invalid --space ID.".into());
         }
+        if cx.store.for_guest() && !rows.iter().any(|r| r["spaceId"] == id && r["workspaceId"] == workspace_id) {
+            return Err("From another computer an agent can only use its own project and Space.".into());
+        }
         // S6b: an agent reaches only Spaces on the relay of the workspace it runs in. An agent
         // outside every Space reaches only the existing (legacy) relay setup.
         let relay = |space: &str| -> Result<Value, String> {
@@ -891,7 +895,7 @@ pub(crate) fn local_space_for_cli(cx: &Ctx, workspace_id: &str, explicit: Option
     };
     rows.iter()
         .find(|r| r["workspaceId"] == workspace_id)
-        .or_else(|| if rows.len() == 1 { rows.first().filter(legacy_only) } else { None })
+        .or_else(|| if rows.len() == 1 && !cx.store.for_guest() { rows.first().filter(legacy_only) } else { None })
         .map(|r| text(&r["spaceId"]).to_owned())
         .filter(|id| plain_id(id))
         .ok_or_else(|| "This session's workspace is not set up for a Space. Pass --space SPACE_ID.".to_owned())

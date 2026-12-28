@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS agent_profiles (
     mcp_servers TEXT NOT NULL DEFAULT '[]',
     mcp_exclusive INTEGER NOT NULL DEFAULT 0,
     -- Sign-in: '' = the CLI's own login (subscription); else the local secret key name holding an API key.
+    custom_api TEXT NOT NULL DEFAULT '',
     auth_secret TEXT NOT NULL DEFAULT '',
     updated_at INTEGER NOT NULL DEFAULT 0
 );

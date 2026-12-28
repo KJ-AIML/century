@@ -1,0 +1,116 @@
+//! Colab computers this device started, and which of its agents run on one (controller/colab.rs).
+//! No key is stored here: only the name of the device secret its agents sign in with.
+use super::*;
+
+pub(super) fn initialize(db: &Connection) -> Result<()> {
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS colab_computers(
+            name TEXT PRIMARY KEY, use_for TEXT NOT NULL, machine TEXT NOT NULL, idle_minutes INTEGER NOT NULL,
+            key_name TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '', port INTEGER NOT NULL DEFAULT 0,
+            space_id TEXT NOT NULL DEFAULT '', key_for TEXT NOT NULL DEFAULT '',
+            started_at INTEGER NOT NULL, active_at INTEGER NOT NULL, saved_at INTEGER NOT NULL DEFAULT 0);
+         CREATE TABLE IF NOT EXISTS colab_agents(session_id TEXT PRIMARY KEY REFERENCES sessions(id), computer TEXT NOT NULL);",
+    )?;
+    Ok(())
+}
+
+fn text<'a>(v: &'a Value, key: &str) -> &'a str {
+    v[key].as_str().unwrap_or("")
+}
+
+pub(super) fn is_op(op: &str) -> bool {
+    op.starts_with("colab.")
+}
+
+pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
+    match op {
+        "colab.rows" => {
+            let mut rows = query(
+                db,
+                "SELECT name,use_for AS \"use\",machine,idle_minutes AS idleMinutes,key_name AS keyName,space_id AS spaceId,model,port,
+                    started_at AS startedAt,active_at AS activeAt,saved_at AS savedAt FROM colab_computers",
+                "ORDER BY started_at,name",
+                [],
+            )?;
+            for row in &mut rows {
+                row["agents"] = json!(query(
+                    db,
+                    "SELECT s.id,s.name FROM colab_agents c JOIN sessions s ON s.id=c.session_id",
+                    "WHERE c.computer=?1 AND s.id NOT IN (SELECT session_id FROM deleted_sessions) ORDER BY s.name",
+                    [text(row, "name")],
+                )?);
+            }
+            Ok(json!(rows))
+        }
+        "colab.add" => {
+            // A used port is kept with the name, so an agent's saved server address works next time.
+            db.execute(
+                "INSERT INTO colab_computers(name,use_for,machine,idle_minutes,key_name,model,port,started_at,active_at,space_id)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8,?9)",
+                params![required(p, "name", 60)?, required(p, "use", 10)?, required(p, "machine", 10)?, p["idleMinutes"].as_i64().unwrap_or(30),
+                    text(p, "keyName"), text(p, "model"), p["port"].as_i64().unwrap_or(0), now(), text(p, "spaceId")],
+            )?;
+            Ok(json!(true))
+        }
+        // The provider its key is for: the first agent's, when the key's name does not say.
+        "colab.key-for" => {
+            let name = required(p, "name", 60)?;
+            db.execute("UPDATE colab_computers SET key_for=?2 WHERE name=?1 AND key_for=''", params![name, required(p, "provider", 40)?])?;
+            Ok(json!(db.query_row("SELECT key_for FROM colab_computers WHERE name=?1", [name], |r| r.get::<_, String>(0))?))
+        }
+        "colab.touch" => {
+            let column = if p["what"] == "saved" { "saved_at" } else { "active_at" };
+            db.execute(&format!("UPDATE colab_computers SET {column}=max({column},?2) WHERE name=?1"), params![required(p, "name", 60)?, p["at"].as_i64().unwrap_or_else(now)])?;
+            Ok(json!(true))
+        }
+        "colab.remove" => {
+            // Its agents stay where the owner put them: they start again when that computer does.
+            db.execute("DELETE FROM colab_computers WHERE name=?1", [required(p, "name", 60)?])?;
+            Ok(json!(true))
+        }
+        "colab.place" => {
+            let id = required(p, "sessionId", 160)?;
+            let computer = text(p, "computer");
+            if computer.is_empty() {
+                db.execute("DELETE FROM colab_agents WHERE session_id=?1", [id])?;
+            } else {
+                let known: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM colab_computers WHERE name=?1 AND use_for='agents')", [computer], |r| r.get(0))?;
+                if !known {
+                    return Err("Start that Colab computer first.".into());
+                }
+                db.execute("INSERT INTO colab_agents(session_id,computer) VALUES(?1,?2) ON CONFLICT(session_id) DO UPDATE SET computer=excluded.computer", [id, computer])?;
+            }
+            Ok(json!({"computer": computer}))
+        }
+        _ => Err("Unknown Colab action.".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_agent_is_placed_only_on_a_known_computer_and_stays_placed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open(&tmp.path().join("t.db")).unwrap();
+        let ws = store.apply("workspace.create", json!({"name": "W", "path": tmp.path()})).unwrap()["id"].clone();
+        let rex = store.apply("session.create", json!({"workspaceId": ws, "name": "Rex", "provider": "Claude", "mode": "linked", "locator": "t"})).unwrap()["id"].clone();
+        let place = |c: &str| store.apply("colab.place", json!({"sessionId": rex, "computer": c}));
+        assert!(place("colab-agents").is_err());
+        store.apply("colab.add", json!({"name": "colab-agents", "use": "agents", "machine": "cpu", "idleMinutes": 30, "keyName": "K"})).unwrap();
+        store.apply("colab.add", json!({"name": "colab-model", "use": "model", "machine": "t4", "model": "m", "port": 4000})).unwrap();
+        assert!(place("colab-model").is_err(), "a model computer runs no agents");
+        place("colab-agents").unwrap();
+        let get = || store.apply("session.get", json!({"sessionId": rex})).unwrap()["computer"].clone();
+        assert_eq!(get(), "colab-agents");
+        assert_eq!(store.apply("colab.rows", json!({})).unwrap()[0]["agents"][0]["name"], "Rex");
+        for asked in ["Claude", "Codex"] {
+            assert_eq!(store.apply("colab.key-for", json!({"name": "colab-agents", "provider": asked})).unwrap(), "Claude");
+        }
+        store.apply("colab.remove", json!({"name": "colab-agents"})).unwrap();
+        assert_eq!(get(), "colab-agents", "it does not start on this Mac by surprise");
+        place("").unwrap();
+        assert!(get().is_null());
+    }
+}

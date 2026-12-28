@@ -11,6 +11,17 @@ use std::time::Duration;
 /// `-c` overrides and the environment for a managed Codex run.
 pub(super) type CodexLaunch = (Vec<String>, Vec<(String, String)>);
 
+/// What the agent's log says about a key that did not check out. It starts anyway.
+pub(super) fn key_warning(status: &str) -> Option<&'static str> {
+    Some(match status {
+        "ok" => return None,
+        "refused" => "The provider refused the saved key. Starting the agent anyway.",
+        "offline" => "Could not reach the provider to check the key. Starting the agent anyway.",
+        "conflict" => "This key is also used for another provider. Give each its own key. Starting the agent anyway.",
+        _ => "Could not verify the saved key. Starting the agent anyway.",
+    })
+}
+
 impl Controller {
     /// `agent.profile.get/set` (with `autostart`), `agent.templates.list/save/delete/apply/keep`,
     /// `agent.mcp.check`.
@@ -66,9 +77,31 @@ impl Controller {
                 (self.changed)();
                 Ok(out)
             }
+            "agent.api.test" => {
+                let id = field(p, "sessionId")?;
+                self.store.require_local_agent(id)?;
+                let profile = self.store.apply("agent.profile.get", json!({"sessionId":id}))?;
+                let provider = field(&profile, "provider")?;
+                let login = &p["auth"];
+                let api = super::models::custom(provider, login)?;
+                let name = login["secret"].as_str().unwrap_or("");
+                let secret = if name.is_empty() { Value::Null } else {
+                    if !profile["secretKeys"].as_array().is_some_and(|keys| keys.iter().any(|k|k==name)) {
+                        return Err("Choose a saved key for this server.".into());
+                    }
+                    self.store.key_fits_own_server(field(&profile, "spaceId")?, name, id)?;
+                    self.store.team("space-secret-get", &json!({"spaceId":profile["spaceId"],"keyName":name}))
+                        .map_err(|_| "Choose a saved key for this server.")?
+                };
+                Ok(json!({"outcome":crate::custom_api::test(provider,&api,secret["value"].as_str())}))
+            }
             "agent.profile.set" => {
                 let id = field(p, "sessionId")?;
                 self.store.require_local_agent(id)?;
+                if p["auth"]["mode"] == "custom" {
+                    let session = self.store.apply("session.get", json!({"sessionId": id}))?;
+                    super::models::custom(field(&session, "provider")?, &p["auth"])?;
+                }
                 let mut out = self.store.apply(
                     op,
                     pick(p, &["sessionId", "role", "persona", "instructions", "instructionsPrivate", "template",
@@ -111,18 +144,13 @@ impl Controller {
     fn launch_profile(&self, id: &str) -> Result<Profile, String> {
         let raw = self.store.apply("agent.profile.launch", json!({"sessionId": id}))?;
         let mut profile = Profile::from_value(&raw);
+        if profile.custom.is_some() { return Ok(profile); }
         if let (Some((name, key)), Some(space), Some(provider)) = (
             &profile.api_key, raw["spaceId"].as_str(), raw["provider"].as_str(),
         ) {
+            self.store.key_fits_provider(space, name)?;
             let status = self.store.check_saved_key(space, name, Some((provider, key)));
-            let warning = match status {
-                "ok" => return Ok(profile),
-                "refused" => "The provider refused the saved key. Starting the agent anyway.",
-                "offline" => "Could not reach the provider to check the key. Starting the agent anyway.",
-                "conflict" => "This key is also used for another provider. Give each its own key. Starting the agent anyway.",
-                _ => "Could not verify the saved key. Starting the agent anyway.",
-            };
-            profile.warnings.push(warning.to_owned());
+            profile.warnings.extend(key_warning(status).map(str::to_owned));
         }
         Ok(profile)
     }
@@ -136,9 +164,11 @@ impl Controller {
     /// A terminal agent's profile pieces (system prompt file, MCP / tool flags, pointer).
     pub(super) fn terminal_profile(&self, id: &str, run: &str) -> Result<Option<Prepared>, String> {
         let session = self.store.apply("session.get", json!({"sessionId": id}))?;
-        let profile = self.launch_profile(id)?;
-        let provider = field(&session, "provider")?;
-        let mut prepared = agent_launch::prepare(&self.db, id, provider, &profile, crate::native_console::board_guide())?;
+        self.prepared(id, run, field(&session, "provider")?, &self.launch_profile(id)?)
+    }
+
+    pub(super) fn prepared(&self, id: &str, run: &str, provider: &str, profile: &Profile) -> Result<Option<Prepared>, String> {
+        let mut prepared = agent_launch::prepare(&self.db, id, provider, profile, crate::native_console::board_guide())?;
         // Claude Code asks Century too: permission prompts and questions also appear in the
         // agent's conversation (crate::prompts). The terminal dialog stays as it was.
         let mut bridged = false;
@@ -168,8 +198,12 @@ impl Controller {
             notes.push("Tool policy not supported by Codex: Codex has no per-session tool allow list.".into());
         }
         self.note(id, run, &notes);
-        let (args, mut env) = agent_launch::codex_overrides(&profile);
-        env.extend(agent_launch::api_key_env("Codex", &profile));
+        let (mut args, mut env) = agent_launch::codex_overrides(&profile);
+        if profile.custom.is_some() {
+            crate::custom_api::codex(&profile, &mut args, &mut env);
+        } else {
+            env.extend(agent_launch::api_key_env("Codex", &profile));
+        }
         Ok((args, env))
     }
 

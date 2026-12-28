@@ -1,6 +1,8 @@
 mod autostart;
 mod board;
 mod board_rev;
+#[cfg_attr(windows, allow(dead_code))]
+mod colab;
 mod context_care;
 mod models;
 mod profiles;
@@ -94,6 +96,8 @@ pub struct Controller {
     care: context_care::Desk,
     /// The stop line (controller/stop_line.rs).
     stops: stop_line::Desk,
+    /// Colab computers (controller/colab.rs).
+    colab: colab::Desk,
     /// The night shift and routines (controller/night.rs).
     night: night::Desk,
 }
@@ -120,6 +124,7 @@ impl Controller {
             closing: AtomicBool::new(false),
             care: context_care::Desk::default(),
             stops: stop_line::Desk::default(),
+            colab: colab::Desk::default(),
             night: night::Desk::default(),
         })
     }
@@ -979,6 +984,8 @@ impl Controller {
         #[cfg(windows)]
         {
             let profile = self.terminal_profile(id, run)?;
+            let defaults = crate::native_console::Tuning::default();
+            let tune = if profile.as_ref().is_some_and(|p| p.custom_model) { &defaults } else { tune };
             let (app, args) = crate::native_console::launch_with(exe, kickoff, tune, profile.as_ref(), Some(&self.db))?;
             let env = profile.map(|p| [p.env, p.secret_env].concat()).unwrap_or_default();
             self.terminals.open_agent(
@@ -991,7 +998,13 @@ impl Controller {
         }
         #[cfg(unix)]
         {
+            let session = self.store.apply("session.get", json!({"sessionId": id}))?;
+            if colab::is_there(&session) {
+                return self.start_on_colab(&session, run);
+            }
             let profile = self.terminal_profile(id, run)?;
+            let defaults = crate::native_console::Tuning::default();
+            let tune = if profile.as_ref().is_some_and(|p| p.custom_model) { &defaults } else { tune };
             let args = crate::native_console::launch_argv_with(exe, kickoff, tune, profile.as_ref(), Some(&self.db))?;
             let env = profile.map(|p| [p.env, p.secret_env].concat()).unwrap_or_default();
             self.terminals.open_agent(
@@ -1078,7 +1091,8 @@ impl Controller {
         if !is_in_app(&session) {
             return Err("This session runs outside Century. Use Reopen terminal.".into());
         }
-        let exe = crate::store::local_usage::find_native_executable(field(&session, "provider")?)?;
+        // On a Colab computer the tool is installed there, not here.
+        let exe = if colab::is_there(&session) { PathBuf::new() } else { crate::store::local_usage::find_native_executable(field(&session, "provider")?)? };
         let cwd = self.session_cwd(&session)?;
         let run = field(&session, "runId")?;
         let kickoff = crate::native_console::supports_kickoff(&exe);
@@ -1219,6 +1233,12 @@ impl Controller {
     ) -> Result<(), String> {
         #[cfg_attr(windows, allow(unused_mut))]
         let mut profile = self.terminal_profile(id, run)?;
+        #[cfg(not(windows))]
+        if profile.as_ref().is_some_and(|p| p.requires_private_env) {
+            return Err("Use Century’s terminal for this API connection.".into());
+        }
+        let defaults = crate::native_console::Tuning::default();
+        let tune = if profile.as_ref().is_some_and(|p| p.custom_model) { &defaults } else { tune };
         // The macOS Terminal window starts from a launcher script: an API key would have to be
         // written into it, so that window keeps the CLI's own login.
         #[cfg(not(windows))]

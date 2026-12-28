@@ -191,3 +191,32 @@ fn check_starts_the_saved_server_with_its_secret() {
     let missing = r.controller.dispatch("agent.mcp.check", json!({"sessionId": cal["id"], "name": "other"})).unwrap();
     assert_eq!(missing["ok"], false);
 }
+
+#[test]
+fn custom_api_stays_local_and_skips_standard_checks() {
+    let r = rig();
+    let agent = r.agent("Codex","Pia");
+    r.store.team("space-bind-save", &json!({"spaceId":"sp","slug":"crew","name":"Crew",
+        "workspaceId":r.ws["id"],"localWsPath":r._folder.path()})).unwrap();
+    let key = json!({"spaceId":"sp","keyName":"MY_GATEWAY","value":"made-up-only"});
+    r.store.team("space-secret-set",&key).unwrap();
+    let auth = json!({"mode":"custom","baseUrl":"http://localhost:1234/v1/","model":"company/test","secret":"MY_GATEWAY","value":"ignore-me"});
+    let saved = r.set(&agent["id"],json!({"auth":auth}));
+    assert_eq!(saved["auth"]["baseUrl"],"http://localhost:1234/v1");
+    assert!(!saved.to_string().contains("made-up-only"));
+    assert!(!saved.to_string().contains("ignore-me"));
+    assert_eq!(r.store.check_saved_key("sp","MY_GATEWAY",None),"custom");
+    assert_eq!(r.store.save_checked_secret(&key).unwrap()["configured"],true);
+    assert_eq!(r.store.check_saved_key("sp","MY_GATEWAY",None),"custom");
+    let (args,env)=r.controller.codex_profile(agent["id"].as_str().unwrap(),agent["runId"].as_str().unwrap()).unwrap();
+    assert!(args.iter().any(|a|a.contains("localhost:1234/v1")));
+    assert!(!args.join(" ").contains("made-up-only"));
+    assert_eq!(env.len(),1);
+    assert_eq!(env[0].0,"CENTURY_CODEX_KEY");
+    let again=r.set(&agent["id"],json!({"role":"Change role only"}));
+    assert_eq!(again["auth"],saved["auth"]);
+    r.store.team("space-secret-delete",&key).unwrap();
+    assert!(r.store.apply("agent.profile.launch",json!({"sessionId":agent["id"]})).is_err());
+    let off=r.set(&agent["id"],json!({"auth":{"mode":"subscription"}}));
+    assert!(off["auth"]["baseUrl"].is_null());
+}

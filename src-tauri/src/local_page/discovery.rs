@@ -199,6 +199,10 @@ mod tests {
             std::io::ErrorKind::WouldBlock
         );
         drop(listener);
-        assert_eq!(check()[0]["running"], false);
+        // Another test may take the freed port for a moment.
+        assert!((0..40).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            check()[0]["running"] == false
+        }));
     }
 }

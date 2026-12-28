@@ -25,6 +25,9 @@ impl Store {
     // HTTPS gateway exposes only team-call. It cannot dispatch local Store ops.
     pub fn team(&self, op: &str, p: &Value) -> std::result::Result<Value, String> {
         let mut db = self.db.lock().map_err(|_| "Board unavailable.")?;
+        if let Some(guest) = &self.guest {
+            super::guest::check(&db, guest, p).map_err(|e| e.to_string())?;
+        }
         let behavior = if matches!(
             op,
             "team-bindings"

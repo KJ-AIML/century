@@ -337,7 +337,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, boardPosts = 0, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, filesMode = '', chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, trust = false, ask = false, cards = '', turns = false, imgMode = '', setup = false, setupProposal = false, repos = false, checkpoint = false, surface = '', context = false, hang = [], storage = {} }) {
+export function initScript({ kind, theme, platform, view, boardPosts = 0, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, filesMode = '', chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, trust = false, ask = false, cards = '', turns = false, imgMode = '', setup = false, setupProposal = false, repos = false, checkpoint = false, surface = '', context = false, hang = [], colab = '', storage = {} }) {
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -540,8 +540,15 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
       put('s2', { pct: 97, state: 'full', reason: 'Prompt is too long', stateAt: ${NOW} - 60000 });
     }
     // Auto-resume on launch (agent-autostart.js): the report the window turns into one notice.
+    const COLAB_MODE = ${JSON.stringify(colab)}, COLAB_AT = ${NOW};
+    const COLAB = COLAB_MODE !== 'on' ? [] : [
+      { name: 'colab-agents', use: 'agents', machine: 'cpu', state: 'online', step: '', error: '', startedAt: COLAB_AT - 72 * 60000, idleMinutes: 30, keyName: 'ANTHROPIC_API_KEY', model: '', url: null, savedAt: COLAB_AT - 60000, agents: [{ id: 's2', name: 'Molt', working: true }] },
+      { name: 'colab-model', use: 'model', machine: 'l4', state: 'online', step: '', error: '', startedAt: COLAB_AT - 20 * 60000, idleMinutes: 60, keyName: '', model: 'qwen3:8b', url: 'http://localhost:47101', savedAt: 0, agents: [] },
+      { name: 'colab-agents-2', use: 'agents', machine: 't4', state: 'failed', step: '', error: 'Google closed this Colab computer. Work saved to git is still here.', startedAt: COLAB_AT - 14 * 3600000, idleMinutes: 0, keyName: 'ANTHROPIC_API_KEY', model: '', url: null, savedAt: COLAB_AT - 3600000, agents: [] },
+    ];
     const AUTOSTART_MODE = ${JSON.stringify(Boolean(autostart))};
     const AUTOSTART_REASON = 'Not restarted when Century opened: Codex stopped right after it started. Gave up after 3 tries. Check that Codex is installed and signed in, then press Restart run.';
+    if (COLAB_MODE === 'on') Object.assign(SNAP.sessions.find((x) => x.id === 's2') || {}, { mode: 'linked', runner: 'in_app', locator: 'Claude · in Century · century-jang-ws' });
     if (AUTOSTART_MODE) SNAP.autostart = { id: 'resume-1', state: 'done', restarted: [{ id: 's1', name: 'Jackal' }, { id: 's2', name: 'Molt' }], failed: [{ id: 's9', name: 'Flaky', reason: AUTOSTART_REASON }] };
     // Agent requests (requests.js): Molt (Claude) asks to push, Jackal's menu was answered from
     // another device; prompt.answer records the answer and posts the outcome like the backend.
@@ -938,13 +945,14 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
       'search.query': (p) => searchFixture(p || {}),
       // Agent profiles (agent-profile.js): one profile per session, five built-in templates, Check.
       'agent.profile.get': (p) => agentProfile(p.sessionId),
-      'agent.profile.set': (p) => { const x = SNAP.sessions.find((y) => y.id === p.sessionId); PROFILES[p.sessionId] = { ...agentProfile(p.sessionId), ...p, mcpServers: p.mcpServers || [], tools: p.tools || { allow: [], deny: [] }, auth: p.auth && p.auth.mode === 'apiKey' ? { mode: 'apiKey', secret: p.auth.secret } : { mode: 'subscription', secret: null } }; if (x) { x.role = p.role || undefined; x.hasProfile = true; x.authKey = p.auth && p.auth.mode === 'apiKey' ? p.auth.secret : undefined; } return agentProfile(p.sessionId); },
+      'agent.profile.set': (p) => { window.__profileSet = p; const x = SNAP.sessions.find((y) => y.id === p.sessionId); PROFILES[p.sessionId] = { ...agentProfile(p.sessionId), ...p, mcpServers: p.mcpServers || [], tools: p.tools || { allow: [], deny: [] }, auth: p.auth && p.auth.mode === 'apiKey' ? { mode: 'apiKey', secret: p.auth.secret } : { mode: 'subscription', secret: null } }; if (x) { x.role = p.role || undefined; x.hasProfile = true; x.authKey = p.auth && p.auth.mode === 'apiKey' ? p.auth.secret : undefined; } return agentProfile(p.sessionId); },
       'agent.templates.list': () => TEMPLATES,
       'agent.templates.save': (p) => { const old = TEMPLATES.find((x) => !x.builtin && (x.id === p.id || (!p.id && x.name.toLowerCase() === String(p.name).toLowerCase()))); const t = { id: old ? old.id : 't-' + TEMPLATES.length, builtin: false, name: p.name, role: p.role || '', persona: p.persona || '', instructions: p.instructions || '', provider: p.provider || '', model: p.model || '', effort: p.effort || '', mcpServers: p.mcpServers || [], tools: p.tools || { allow: [], deny: [] }, source: p.source || (old && old.source) || '', updatedAt: Date.now() }; TEMPLATES = old ? TEMPLATES.map((x) => (x === old ? t : x)) : [...TEMPLATES, t]; return t; },
       // Agent library (agent-library.js): apply a template to a session (instructions add or replace), Keep mine.
       'agent.templates.apply': (p) => { const t = TEMPLATES.find((x) => x.id === p.templateId) || {}; const w = p.lang === 'th' && t.th ? t.th : t; const cur = agentProfile(p.sessionId); const own = (cur.instructions || '').trim(), add = (w.instructions || '').trim(); PROFILES[p.sessionId] = { ...(PROFILES[p.sessionId] || {}), role: w.role || cur.role, persona: w.persona || cur.persona, instructions: p.instructions === 'replace' ? add : !add || own.includes(add) ? own : own ? own + '\\n\\n' + add : add, template: t.id }; const x = SNAP.sessions.find((y) => y.id === p.sessionId); if (x) { x.role = w.role || x.role; x.hasProfile = true; x.template = t.id; delete x.templateDrift; } window.__applied = p; return agentProfile(p.sessionId); },
       'agent.templates.keep': (p) => { const x = SNAP.sessions.find((y) => y.id === p.sessionId); if (x) delete x.templateDrift; return agentProfile(p.sessionId); },
       'agent.templates.delete': (p) => { const before = TEMPLATES.length; TEMPLATES = TEMPLATES.filter((t) => t.builtin || t.id !== p.id); return { id: p.id, deleted: TEMPLATES.length < before }; },
+      'agent.api.test': (p) => ({ outcome:p.auth.model === 'chat-model' ? 'chat' : 'ok' }),
       'agent.mcp.check': (p) => ({ ok: true, checked: 'initialize', ms: 120, message: 'Connected to ' + p.name + '-mcp 1.0 in 120 ms.' }),
       'prompt.answer': (p) => answerPrompt(p),
       'desktop.cardsAdd': (p) => answerCards(p, true),
@@ -954,6 +962,14 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
       // Context care: Restart with summary.
       'session.context.restart': (p) => { const x = SNAP.sessions.find((y) => y.id === p.sessionId); if (x) x.context = { ...(x.context || {}), state: '', reason: '', pct: null, restarts: ((x.context || {}).restarts || 0) + 1 }; return { sessionId: p.sessionId, restarted: true }; },
       'prompt.relay': (p) => ({ id: p.messageId, status: 'sent' }),
+      // Colab computers (colab.js), 'on' or 'off' (no command line tool). Never the real tool.
+      ...(COLAB_MODE ? {
+        'colab.state': () => ({ available: COLAB_MODE === 'on', why: COLAB_MODE === 'on' ? null : "Install Google's Colab command line tool (google-colab-cli), sign in with it once, then try again.", units: COLAB_MODE === 'on' ? 537.11 : null, computers: COLAB }),
+        'colab.start': (p) => { const c = { name: p.use === 'model' ? 'colab-model-2' : 'colab-agents-2', step: 'Asking Google for a computer…', error: '', state: 'starting', startedAt: Date.now(), savedAt: 0, agents: [], url: null, ...p }; COLAB.push(c); window.__colabStart = p; return c; },
+        'colab.stop': (p) => { (window.__colabStops ||= []).push(p); if (window.__colabUnsaved && !p.force) throw "Its work could not be saved. Molt: no space left"; COLAB.splice(COLAB.findIndex((c) => c.name === p.name), 1); return true; },
+        'colab.terminal': (p) => ({ taskId: 'colab:' + p.name, terminalId: 'colab-term' }),
+        'agent.computer.set': (p) => { (window.__computerSets ||= []).push(p); if (window.__colabStuck && !p.force) throw 'Its work on colab-agents could not be saved, so it stays there. no space left'; SNAP.sessions.find((x) => x.id === p.sessionId).computer = p.computer; window.__computerSet = p; return { computer: p.computer }; },
+      } : {}),
     };
     const SUPPORT = { Claude: { instructions: 'systemPrompt', mcp: true, tools: true, note: '', apiKey: ['ANTHROPIC_API_KEY'] }, Codex: { instructions: 'prompt', mcp: true, tools: false, note: 'Codex has no per-session tool allow list.', apiKey: ['CODEX_API_KEY', 'OPENAI_API_KEY'] }, Grok: { instructions: 'pointer', mcp: false, tools: true, note: 'Grok keeps MCP servers in its own global config (grok mcp).', apiKey: ['XAI_API_KEY'] }, Agy: { instructions: 'pointer', mcp: false, tools: false, note: 'Agy keeps MCP servers in its own global config (agy mcp) and has no tool allow list.', apiKey: ['GEMINI_API_KEY'] }, OpenCode: { instructions: 'configFile', mcp: true, tools: false, note: '' }, Pi: { instructions: 'systemPrompt', mcp: false, tools: true, note: 'Pi reads MCP servers from its own mcp.json files only.' } };
     const PROFILES = PROFILE_MODE ? { s1: { role: 'Dev review', persona: 'Careful senior reviewer. Direct and concise: lead with the verdict, then the findings ranked by severity.', instructions: 'Review changes for correctness, security and missing tests before style. Run the tests you can.', instructionsPrivate: false, template: 'dev-reviewer', tools: { allow: [], deny: [] }, mcpExclusive: false,

@@ -9,6 +9,7 @@ import { esc, icon } from "./visuals.js";
 import { askTemplateDelete, driftNotice } from "./agent-library.js";
 import * as sk from "./skeleton.js";
 import { agentFace } from "./faces.js";
+import { colabLogin, colabModels, worksOnSection } from "./colab.js";
 
 let TH = false;
 const T = (en, th) => (TH ? th : en);
@@ -59,7 +60,7 @@ export function agentProfileCard(s, session) {
       <p class="ap-card-note">${esc(T(`Set on ${shared.deviceName || "its device"}.`, `ตั้งไว้บน ${shared.deviceName || "เครื่องของมัน"}`))}</p></div></section>`;
   }
   const set = Boolean(session.hasProfile || session.role);
-  const billing = `<p class="ap-card-note ap-billing">${icon("key", 12)}${esc(billingWords(session.authKey))}</p>`;
+  const billing = `<p class="ap-card-note ap-billing">${icon("key", 12)}${esc(session.customApi ? T("Billing: Custom API","การคิดเงิน: Custom API") : billingWords(session.authKey))}</p>`;
   return `<section class="ss-card ap-card" aria-label="${esc(T("Agent profile", "โปรไฟล์เอเจนต์"))}">${head(roleBadge(session.role))}
     <div class="ss-card-b"><p class="ap-card-note">${esc(set
       ? T("Its role, persona and instructions lead every turn Century gives it.", "บทบาท บุคลิก และคำสั่งของมันจะนำหน้าทุกรอบที่ Century ส่งงานให้")
@@ -72,22 +73,24 @@ export function billingWords(authKey) {
   return authKey ? T(`Billing: API key · ${authKey}`, `การคิดเงิน: API key · ${authKey}`) : T("Billing: subscription (the CLI's own login)", "การคิดเงิน: แพ็กเกจที่สมัครไว้ (ล็อกอินของ CLI เอง)");
 }
 
-function signInSection(ap, provider) {
+function signInSection(ap, provider, models = "") {
   const d = ap.draft, vars = ap.data?.support?.apiKey || [];
-  if (!vars.length) {
+  if (!vars.length && !["Pi","OpenCode"].includes(provider)) {
     return `<p class="field-note ap-unsupported">${icon("info", 13)}<span>${esc(T(`API key sign-in: not supported by ${provider}. It uses its own login.`, `ล็อกอินด้วย API key: ${provider} ไม่รองรับ ใช้ล็อกอินของมันเอง`))}</span></p>`;
   }
   const keys = ap.data?.secretKeys || [];
-  const api = d.authMode === "apiKey";
+  const api = d.authMode === "apiKey", custom = d.authMode === "custom";
   return `<div class="ap-auth" role="radiogroup" aria-label="${esc(T("Sign-in", "การล็อกอิน"))}">
-      <label class="ap-check-row"><input type="radio" name="authMode" value="subscription"${api ? "" : " checked"} /><span>${T("Subscription: the CLI's own login", "แพ็กเกจที่สมัครไว้: ล็อกอินของ CLI เอง")}</span></label>
-      <label class="ap-check-row"><input type="radio" name="authMode" value="apiKey"${api ? " checked" : ""} /><span>${T("API key from this device's secrets", "API key จากความลับในเครื่องนี้")}</span></label>
+      <label class="ap-check-row"><input type="radio" name="authMode" value="subscription"${api || custom ? "" : " checked"} /><span>${T("Subscription: the CLI's own login", "แพ็กเกจที่สมัครไว้: ล็อกอินของ CLI เอง")}</span></label>
+      ${vars.length ? `<label class="ap-check-row"><input type="radio" name="authMode" value="apiKey"${api ? " checked" : ""} /><span>${T("API key from this device's secrets", "API key จากความลับในเครื่องนี้")}</span></label>` : ""}
+      <label class="ap-check-row"><input type="radio" name="authMode" value="custom"${custom ? " checked" : ""} /><span>${T("Custom API","Custom API")}</span></label>
     </div>
+    ${custom ? models + customApiFields(ap, provider) : ""}
     ${api ? `<label class="field"><span>${T("API key", "API key")}</span><select name="authSecret"><option value="">${T("Choose a secret…", "เลือกความลับ…")}</option>${keys.map((k) => `<option value="${esc(k)}"${d.authSecret === k ? " selected" : ""}>${esc(k)}</option>`).join("")}</select></label>
       ${keys.length ? "" : `<p class="field-note">${T("No secrets on this device for this Space yet. Add the key in Tools & secrets.", "ยังไม่มีความลับของ Space นี้ในเครื่อง เพิ่ม key ได้ที่ เครื่องมือและความลับ")}</p>`}
       <p class="field-note">${esc(T(`Century sets ${vars.join(" and ")} for this agent only, in Century's terminal or its managed run. The key stays on this device.`, `Century ตั้ง ${vars.join(" และ ")} ให้เอเจนต์นี้เท่านั้น ในเทอร์มินัลของ Century หรือ managed run ค่า key อยู่แค่ในเครื่องนี้`))}</p>
       ${provider === "Claude" ? `<p class="field-note ap-warn-note">${icon("alert", 13)}<span>${T("An API key overrides the Claude subscription: this agent's usage is billed to the API account.", "API key จะใช้แทน Claude subscription: การใช้งานของเอเจนต์นี้คิดเงินกับบัญชี API")}</span></p>` : ""}` : ""}
-    <p class="field-note ap-billing">${icon("key", 12)}${esc(billingWords(api ? d.authSecret : ""))}</p>`;
+    ${custom ? "" : `<p class="field-note ap-billing">${icon("key", 12)}${esc(billingWords(api ? d.authSecret : ""))}</p>`}`;
 }
 
 /** Facts for the At the table agent dialog: role, persona and shared instructions. */
@@ -234,8 +237,9 @@ export function agentProfileDialog(s) {
       <label class="field"><span class="sr-only">${T("Custom instructions", "คำสั่งเฉพาะ")}</span><textarea name="instructions" rows="6" maxlength="8000" placeholder="${esc(T("What this agent should always do, and never do.", "สิ่งที่เอเจนต์นี้ต้องทำเสมอ และห้ามทำ"))}">${esc(d.instructions || "")}</textarea></label>
       <label class="ap-check-row"><input type="checkbox" name="instructionsPrivate"${d.instructionsPrivate ? " checked" : ""} /><span>${T("Keep instructions on this device. Other devices see the role and persona only.", "เก็บคำสั่งไว้ในเครื่องนี้ เครื่องอื่นเห็นแค่บทบาทและบุคลิก")}</span></label>
     </section>
-    <section class="ap-sec" aria-labelledby="ap-sec-auth"><h3 id="ap-sec-auth">${T("Sign-in", "การล็อกอิน")}</h3>${signInSection(ap, provider)}</section>
+    <section class="ap-sec" aria-labelledby="ap-sec-auth"><h3 id="ap-sec-auth">${T("Sign-in", "การล็อกอิน")}</h3>${signInSection(ap, provider, d.authMode === "custom" ? colabModels(s, session, d.computer) : "")}</section>
     <section class="ap-sec" aria-labelledby="ap-sec-mcp"><h3 id="ap-sec-mcp">${T("Tools & MCP", "เครื่องมือและ MCP")}</h3>${mcp}${tools}</section>
+    ${worksOnSection(s, session, d.computer)}
     ${autostartSection(data, d, session)}
     <div class="ap-save-template"><label class="field"><span>${T("Save role, persona and instructions as a template", "บันทึกบทบาท บุคลิก และคำสั่งเป็นเทมเพลต")}</span>
       <span class="input-with-button"><input name="templateName" maxlength="60" autocomplete="off" placeholder="${esc(T("Template name", "ชื่อเทมเพลต"))}" value="${esc(d.templateName || "")}" />
@@ -269,7 +273,9 @@ export function draftFrom(data) {
     instructionsPrivate: Boolean(data.instructionsPrivate), template: data.template || "",
     allow: [...(data.tools?.allow || [])], deny: [...(data.tools?.deny || [])],
     servers: (data.mcpServers || []).map((x) => ({ ...x })), mcpExclusive: Boolean(data.mcpExclusive), templateName: "",
-    authMode: data.auth?.mode === "apiKey" ? "apiKey" : "subscription", authSecret: data.auth?.secret || "",
+    authMode: data.auth?.mode || "subscription", authSecret: data.auth?.mode==="apiKey" ? data.auth.secret : "",
+    baseUrl: data.auth?.baseUrl || "", customModel: data.auth?.model || "", apiFormat: data.auth?.format || "openai-completions",
+    customSecret: data.auth?.mode==="custom" ? data.auth.secret : "",
     ...(data.autostart?.eligible ? { autostart: data.autostart.enabled !== false } : {}),
   };
 }
@@ -279,7 +285,7 @@ export function readDraft(form, draft) {
   if (!form) return draft;
   const val = (n) => form.elements[n]?.value ?? undefined;
   const out = { ...draft };
-  for (const k of ["role", "persona", "instructions", "template", "templateName"]) if (val(k) !== undefined) out[k] = val(k);
+  for (const k of ["role", "persona", "instructions", "template", "templateName", "baseUrl", "customModel", "customSecret", "apiFormat", "computer"]) if (val(k) !== undefined) out[k] = val(k);
   for (const k of ["instructionsPrivate", "mcpExclusive", "autostart"]) if (form.elements[k]) out[k] = form.elements[k].checked;
   const mode = form.querySelector('input[name="authMode"]:checked');
   if (mode) out.authMode = mode.value;
@@ -331,7 +337,8 @@ export function profilePayload(sessionId, d) {
       ? { name: x.name, transport: "http", url: x.url, bearerSecret: x.bearerSecret || null }
       : { name: x.name, transport: "stdio", command: x.command, args: x.args || [], env: (x.env || []).map((e) => ({ var: e.var, secret: e.secret })) }),
     mcpExclusive: Boolean(d.mcpExclusive),
-    auth: d.authMode === "apiKey" ? { mode: "apiKey", secret: d.authSecret || "" } : { mode: "subscription" },
+    auth: d.authMode === "custom" ? { mode:"custom", baseUrl:d.baseUrl, model:d.customModel, secret:d.customSecret || "", format:d.apiFormat } :
+      d.authMode === "apiKey" ? { mode: "apiKey", secret: d.authSecret || "" } : { mode: "subscription" },
     ...(typeof d.autostart === "boolean" ? { autostart: d.autostart } : {}),
   };
 }
@@ -372,6 +379,7 @@ export function installAgentProfile(app) {
       const [data, templates] = await Promise.all([
         app.invoke("agent.profile.get", { sessionId }),
         app.invoke("agent.templates.list", {}).catch(() => []),
+        app.colab(),
       ]);
       if (state.ap?.sessionId !== sessionId) return;
       state.ap.data = data;
@@ -387,12 +395,34 @@ export function installAgentProfile(app) {
     const ap = capture();
     if (!ap?.draft) return null;
     const session = (state.data?.sessions || []).find((x) => x.id === ap.sessionId);
-    const saved = await app.invoke("agent.profile.set", { ...profilePayload(ap.sessionId, ap.draft), restart });
-    ap.data = saved;
-    ap.draft = { ...draftFrom(saved), templateName: ap.draft.templateName };
-    await app.refresh();
+    const { computer, templateName } = ap.draft, moves = computer !== undefined && computer !== (session?.computer || "");
+    let saved;
+    try {
+      // A move restarts a running agent itself: once, in the new place, with the new profile.
+      saved = await app.invoke("agent.profile.set", { ...profilePayload(ap.sessionId, ap.draft), restart: restart && !moves });
+      if (moves && !(await move(ap.sessionId, session.computer, computer))) return null;
+    } finally {
+      // Shown as it is now, also when only the first half worked.
+      if (saved) {
+        ap.data = saved;
+        ap.draft = { ...draftFrom(saved), templateName, ...(computer === undefined ? {} : { computer }) };
+        await app.refresh();
+      }
+    }
     if (!quiet) app.announce(t(`Saved ${session?.name || "the agent"}'s profile. It applies from the next turn.`, `บันทึกโปรไฟล์ของ ${session?.name || "เอเจนต์"} แล้ว มีผลตั้งแต่รอบถัดไป`));
     return saved;
+  }
+
+  /** False when the owner kept it where it is. */
+  async function move(sessionId, from, computer) {
+    try { await app.invoke("agent.computer.set", { sessionId, computer }); return true; }
+    catch (err) {
+      const text = app.detailError(err);
+      if (!from || !String(err?.message || err).startsWith("Its work on ")) throw err;
+      const yes = await app.confirm({ title: t("Move it anyway?", "ย้ายเลยไหม"), body: `${text} ${t("If you move it now, work that is not saved is lost.", "ถ้าย้ายตอนนี้ งานที่ยังไม่เซฟจะหาย")}`, yes: t("Move anyway", "ย้ายเลย"), danger: true });
+      if (yes) await app.invoke("agent.computer.set", { sessionId, computer, force: true });
+      return yes;
+    }
   }
 
   async function run(control, fn) {
@@ -411,6 +441,36 @@ export function installAgentProfile(app) {
     const ap = state.ap;
     switch (act) {
       case "ap-open": open(id); return;
+      case "ap-api-test": run(b, async () => {
+        capture();
+        if (!form()?.reportValidity()) return;
+        const auth = profilePayload(ap.sessionId, ap.draft).auth;
+        b.textContent = t("Testing…","กำลังทดสอบ…");
+        try {
+          const result = await app.invoke("agent.api.test",{sessionId:ap.sessionId,auth});
+          if (state.ap !== ap) return;
+          capture();
+          ap.apiTest = { login: JSON.stringify(auth), outcome:result.outcome };
+          ap.openCodeId = state.data.sessions.find(x=>x.workspaceId===ap.data.workspaceId && x.provider==="OpenCode" && !x.roomPeer && x.mode!=="sample")?.id;
+          repaint();
+          document.querySelector(".ap-test")?.scrollIntoView({block:"nearest"});
+        } finally { b.textContent = t("Test connection","ทดสอบการเชื่อมต่อ"); }
+      }); return;
+      case "ap-use-colab": {
+        const login = colabLogin(state, id, state.data.sessions.find((x) => x.id === ap.sessionId)?.provider);
+        capture();
+        if (login) { Object.assign(ap.draft, login); ap.apiTest = null; repaint(); }
+        return;
+      }
+      case "ap-use-opencode": run(b, async () => {
+        if (!ap?.openCodeId) return;
+        const {baseUrl,customModel,customSecret} = capture().draft;
+        await open(ap.openCodeId);
+        if (state.ap?.sessionId!==ap.openCodeId || !state.ap.draft) return;
+        Object.assign(state.ap.draft,{authMode:"custom",baseUrl,customModel,customSecret});
+        repaint();
+        document.querySelector(".ap-custom")?.scrollIntoView({block:"center"});
+      }); return;
       case "ap-template-apply": {
         capture();
         const tpl = (ap?.templates || []).find((x) => x.id === ap.draft.template);
@@ -471,15 +531,21 @@ export function installAgentProfile(app) {
         repaint();
       }); return;
       case "ap-save-restart": run(b, async () => {
-        await save({ restart: true });
-        app.closeModal();
+        if (await save({ restart: true })) app.closeModal();
       }); return;
     }
   }, true);
 
+  document.addEventListener("input", e => {
+    if (!e.target.closest?.(".ap-custom")) return;
+    if (state.ap) state.ap.apiTest=null;
+    // A saved selection must never silently follow a changed endpoint.
+    if (e.target.name==="baseUrl" && form()?.elements.customSecret) form().elements.customSecret.value="";
+    for (const node of document.querySelectorAll(".ap-custom .ap-check,.ap-custom [data-act=ap-use-opencode]")) node.remove();
+  });
   document.addEventListener("change", (e) => {
     // Switching Command / URL redraws the Add fields; keep what was typed.
-    if (e.target.matches?.('#modal form[data-form="ap-save"] select[name="addTransport"], #modal form[data-form="ap-save"] input[name="authMode"], #modal form[data-form="ap-save"] select[name="authSecret"]')) { capture(); repaint(); }
+    if (e.target.matches?.('#modal form[data-form="ap-save"] select[name="addTransport"], #modal form[data-form="ap-save"] input[name="authMode"], #modal form[data-form="ap-save"] select[name="authSecret"], #modal form[data-form="ap-save"] select[name="computer"]')) { capture(); repaint(); }
   });
 
   document.addEventListener("submit", (e) => {
@@ -492,10 +558,44 @@ export function installAgentProfile(app) {
         const made = serverFromAdd(readAdd(f, state.ap.add), state.ap.draft.servers);
         if (!made.error) { state.ap.draft = readDraft(f, state.ap.draft); state.ap.draft.servers.push(made.server); state.ap.adding = false; }
       }
-      await save();
-      app.closeModal();
+      if (await save()) app.closeModal();
     });
   }, true);
 
   return { open };
+}
+
+function customApiFields(ap, provider) {
+  const d = ap.draft, keys = ap.data.secretKeys || [];
+  const format = {Claude:"Anthropic Messages",Codex:"OpenAI Responses",OpenCode:"OpenAI Chat",Grok:"OpenAI Chat",Agy:"Gemini REST"}[provider];
+  const pi = {"openai-completions":"OpenAI Chat","openai-responses":"OpenAI Responses","anthropic-messages":"Anthropic Messages","google-generative-ai":"Gemini REST"};
+  const hint = provider === "Pi" ? T("Choose the format your server supports.","เลือกรูปแบบที่เซิร์ฟเวอร์รองรับ") :
+    T(provider+" needs a server that supports "+format+".",provider+" ต้องใช้เซิร์ฟเวอร์ที่รองรับ "+format);
+  const outcome = ap.apiTest?.login === JSON.stringify(profilePayload(ap.sessionId,d).auth) ? ap.apiTest.outcome : "";
+  const responses = {
+    ok: T("Connected. The model answered.","เชื่อมต่อได้ โมเดลตอบแล้ว"),
+    chat: T("This server returned OpenAI Chat. Codex requires OpenAI Responses. Use OpenCode for Chat.","เซิร์ฟเวอร์ตอบแบบ OpenAI Chat แต่ Codex ต้องใช้ OpenAI Responses ใช้ OpenCode สำหรับ Chat ได้"),
+    route: T("Check the address, API format and model. The server could not find that endpoint or model.","ตรวจที่อยู่ รูปแบบ API และชื่อโมเดล เซิร์ฟเวอร์ไม่พบปลายทางหรือโมเดลที่เลือก"),
+    format: T("The reply did not match the expected API format. Check the server and model.","คำตอบไม่ตรงรูปแบบ API ที่ต้องใช้ ตรวจเซิร์ฟเวอร์และโมเดล"),
+    offline: T("Couldn’t reach the server. Check the address and connection.","ติดต่อเซิร์ฟเวอร์ไม่ได้ ตรวจที่อยู่และการเชื่อมต่อ"),
+    refused: T("The server refused access. Check the selected key.","เซิร์ฟเวอร์ปฏิเสธการเข้าถึง ตรวจคีย์ที่เลือก"),
+    redirect: T("The server redirected the request. Enter the final address directly.","เซิร์ฟเวอร์ส่งต่อคำขอ ใส่ที่อยู่ปลายทางโดยตรง"),
+    limited: T("Too many requests. Try again later.","คำขอมากเกินไป ลองอีกครั้งภายหลัง"),
+    unavailable: T("No model answer. Check the server and model name.","โมเดลไม่ตอบ ตรวจเซิร์ฟเวอร์และชื่อโมเดล"),
+  };
+  return `<div class="ap-custom">
+    <label class="field"><span>${T("Server address","ที่อยู่เซิร์ฟเวอร์")}</span><input name="baseUrl" type="url" required maxlength="1024" spellcheck="false" autocomplete="off" placeholder="https://gateway.example.com${["Agy","Claude"].includes(provider) ? "" : "/v1"}" value="${esc(d.baseUrl || "")}" /></label>
+    <p class="field-note">${esc(hint)} ${provider==="Agy" ? T("Use a model ID from Agy’s catalog.","ใช้ชื่อโมเดลจากรายการของ Agy") : ""}</p>
+    ${provider === "Pi" ? `<label class="field"><span>${T("API format","รูปแบบ API")}</span><select name="apiFormat">${Object.entries(pi).map(([id,label])=>`<option value="${id}"${d.apiFormat===id?" selected":""}>${esc(label)}</option>`).join("")}</select></label>` : ""}
+    <div class="ap-tools"><label class="field"><span>${T("Key","คีย์")}</span><select name="customSecret">
+      <option value="">${T("No key","ไม่ใช้คีย์")}</option>${keys.map(k=>`<option value="${esc(k)}"${d.customSecret===k?" selected":""}>${esc(k)}</option>`).join("")}
+      ${d.customSecret && !keys.includes(d.customSecret) ? `<option selected value="${esc(d.customSecret)}">${T("Key missing","ไม่พบคีย์")}</option>` : ""}</select></label>
+      <label class="field"><span>${T("Model","โมเดล")}</span><input name="customModel" required maxlength="160" spellcheck="false" autocomplete="off" value="${esc(d.customModel || "")}" /></label></div>
+    <p class="field-note">${T("Use a dedicated key such as GATEWAY_KEY from Tools & secrets. Testing sends the selected key and a short prompt to this server. It may charge for the request.","เลือกคีย์เฉพาะ เช่น GATEWAY_KEY จากเครื่องมือและความลับ การทดสอบส่งคีย์ที่เลือกและข้อความสั้นไปยังเซิร์ฟเวอร์นี้ อาจมีค่าใช้จ่าย")}</p>
+    <div class="ap-test"><button type="button" class="button compact" data-act="ap-api-test">${T("Test connection","ทดสอบการเชื่อมต่อ")}</button>
+    ${outcome ? `<span class="ap-check" role="status" data-ok="${outcome==="ok"}">${icon(outcome==="ok"?"check":"alert",13)} ${esc(responses[outcome] || responses.unavailable)}</span>` : ""}</div>
+    ${provider==="Codex" && (outcome==="chat" || outcome==="route") && ap.openCodeId ? `<p class="field-note">${T("Copy the connection into an OpenCode profile to review it before saving.","คัดลอกการเชื่อมต่อไปตรวจในโปรไฟล์ OpenCode ก่อนบันทึก")}</p><button type="button" class="button compact" data-act="ap-use-opencode">${T("Use with an OpenCode agent","ใช้กับเอเจนต์ OpenCode")}</button>` : ""}
+    ${provider==="Grok" ? `<p class="field-note">${T("Grok uses a separate local configuration and history for this agent.","Grok ใช้การตั้งค่าและประวัติแยกสำหรับเอเจนต์นี้")}</p>` : ""}
+    <p class="field-note">${T("Applies at the next start in Century. Usage is billed by this server.","มีผลเมื่อเปิดเอเจนต์ครั้งถัดไปใน Century ค่าใช้งานคิดโดยเซิร์ฟเวอร์นี้")}</p>
+  </div>`;
 }

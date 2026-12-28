@@ -175,3 +175,5 @@ assert.equal(m("", 0, "Cal"), "@Cal ");
 assert.equal(m("hi @Cal · Win", 7, "Cal · Win"), "hi @Cal · Win ", "names with spaces");
 assert.equal(m("ask @Cal and", 12, "Cal"), "ask @Cal and @Cal ", "a second mention later in the text is the user's choice");
 console.log("space-admin: ok");
+assert.match(providerKey("custom"),/Test this key with its server/);
+assert.doesNotMatch(providerKey("custom"),/sa-secret-reveal|sa-secret-check/);

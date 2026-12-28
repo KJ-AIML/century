@@ -58,6 +58,7 @@ export const STARTS = [
   { name: "space-tools", opts: space("c-board"), steps: [click('#space-rail [data-act="space-tools"]'), wait("#page .sa-key[data-key]")], regions: ["#space-rail", "#page"] },
   { name: "space-tools-then-place", opts: space("c-res"), steps: [click('#space-rail [data-act="space-tools"]'), wait("#page .sx-tools"), click('.server-pill[data-id="sp1"]'), wait("#space-rail .sb-row")], regions: ["#space-rail"] },
   { name: "space-settings", opts: space("c-board"), steps: [click('#space-rail .sb-head-actions [data-act="space-settings"]'), wait("#page .sx-settings")], regions: ["#page"] },
+  { name: "space-colab", opts: { ...space("c-board"), colab: "on" }, steps: [click('#space-rail .sb-head-actions [data-act="space-settings"]'), wait("#page #sa-colab .cb-row")], regions: ["#page #sa-colab"] },
   { name: "space-setup", opts: { ...space("c-board"), setup: true }, steps: [click('#space-rail .sb-head-actions [data-act="space-settings"]'), wait("#page #sa-setup")], regions: ["#page .sa-setup"] },
   { name: "space-repos", opts: { ...space("c-board"), setup: true, repos: true }, steps: [click('#space-rail .sb-head-actions [data-act="space-settings"]'), wait("#page #se-h-repos")], regions: ["#page .sa-setup", "#page #sa-device"] },
   { name: "space-needs", opts: space("c-board"), steps: [click('#space-rail [data-act="space-needs"]'), wait('body[data-screen="inbox"]')], regions: ["#space-rail", "#page"] },
@@ -68,7 +69,8 @@ export const STARTS = [
   { name: "space-participants", opts: space("c-general"), steps: [wait("#sheet[open] .conv-head"), click('#sheet [data-act="manage-members"]'), wait('#modal[open] [data-dialog="members"]')], regions: ['#modal [data-dialog="members"] .member-choices'] },
   // Blind user 2: Move to channel… on the own post m1 in #general.
   { name: "space-move-dialog", opts: space("c-general"), steps: [wait('#thread [data-act="chan-msg-move"][data-id="m1"]'), click('#thread [data-act="chan-msg-move"][data-id="m1"]'), wait('#modal[open] [data-dialog="space-msg-move"]')], regions: ['#modal [data-dialog="space-msg-move"]'] },
-  { name: "palette-results", opts: space("c-board"), steps: [click(".topbar .search-trigger"), wait("#modal[open] #search-box"), { type: "caption" }, wait("#results .pal-row")], regions: ["#results"] },
+  // All seven results: the first few show before the rest arrive and move them.
+  { name: "palette-results", opts: space("c-board"), steps: [click(".topbar .search-trigger"), wait("#modal[open] #search-box"), { type: "caption" }, wait('#results .pal-row[data-idx="6"]')], regions: ["#results"] },
   // Agent profiles: the session card and the profile dialog (role, persona, Tools & MCP).
   { name: "context-needs", opts: { ...local("overview"), context: true }, steps: [click('#needs-chip [data-act="needs-you"]'), wait('#page .ny-item[data-kind="context"]'), click('#page .ny-item[data-kind="context"]'), wait('#page .ny-detail[data-request-kind="context"]')], regions: ["#page .ny-detail"] },
   { name: "agent-profile", opts: { ...local("overview"), profiles: true }, steps: [click('#nav [data-view="sessions"]'), wait("#page .ap-card"), click('#page .ap-card [data-act="ap-open"]'), wait('#modal[open] [data-dialog="ap-profile"] form')], regions: ['#modal [data-dialog="ap-profile"]'] },
@@ -199,8 +201,11 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "night-remove", expect: () => ({ exists: "#confirm[open]", stays: true }) },
   { when: (d) => ["swap-on", "set-stop-percent", "set-stop-usd"].includes(d.act), expect: () => ({ staysPlace: true }) },
   { when: (d) => d.act === "swap-open", expect: () => modal('[data-dialog="swap"]') },
+  { when: (d) => d.act === "cb-new", expect: () => modal('[data-dialog="colab-start"]') },
+  { when: (d) => d.act === "cb-stop", expect: () => ({ exists: "#confirm[open]", stays: true }) },
+  { when: (d) => d.act === "cb-terminal", expect: () => ({ exists: "#terminal-dock[open], body[data-screen=terminal]" }) },
   { when: (d) => d.act === "ap-open", expect: () => modal('[data-dialog="ap-profile"]') },
-  { when: (d) => ["ap-template-apply", "ap-template-save", "ap-template-delete", "ap-mcp-remove", "ap-mcp-check", "ap-mcp-add-cancel"].includes(d.act), expect: () => modal('[data-dialog="ap-profile"]') },
+  { when: (d) => ["ap-api-test", "ap-use-opencode", "ap-template-apply", "ap-template-save", "ap-template-delete", "ap-mcp-remove", "ap-mcp-check", "ap-mcp-add-cancel"].includes(d.act), expect: () => modal('[data-dialog="ap-profile"]') },
   { when: (d) => d.act === "ap-mcp-add", expect: () => modal('[data-dialog="ap-profile"] .ap-add') },
   { when: (d) => d.act === "ap-mcp-add-confirm", expect: () => modal('[data-dialog="ap-profile"]') },
   { when: (d) => d.act === "ap-save-restart", expect: () => ({ stays: true }) },
