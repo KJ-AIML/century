@@ -22,6 +22,13 @@ pub const WARN_AT: f64 = 80.0;
 /// summary itself stays on the board, read with `century-board handoff`).
 pub const HANDOFF_POINTER: &str = "Century restarted you in a fresh session because your context was full: you are the same agent with the same name, cards and channels. First run century-board handoff to read the summary of your previous session, then continue.";
 
+/// Put before the kickoff when Century was closed and opened again and the CLI continues its own
+/// conversation (store/conversations.rs).
+pub const CONTINUED_POINTER: &str = "Century was closed and opened again, and this is your own earlier conversation, continued. Commands, waits and subagents that were running have stopped. First check what you had promised or left unfinished, look at its real state now because it may have changed, and finish it. A row marked handled was read, which does not mean its work is done.";
+
+/// The same, when the earlier conversation could not be continued: the summary stands in for it.
+pub const REOPENED_POINTER: &str = "Century was closed and opened again, and your earlier conversation could not be continued: you are the same agent with the same name, cards and channels. First run century-board handoff to read the summary of what came before, check what you had promised or left unfinished, and finish it. A row marked handled was read, which does not mean its work is done.";
+
 /// One context reading.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Meter {
@@ -217,7 +224,27 @@ pub fn lean(rows: Vec<Value>, limit: usize) -> Vec<Value> {
 
 // ------------------------------------------------------------------ handoff summary
 
-/// A summary Century writes itself (the agent could not: its context is full). `thread` rows are
+/// The most a stored handoff may hold, in bytes.
+pub const HANDOFF_LIMIT: usize = 16_000;
+
+/// The newest `lines` that fit in `room` bytes, oldest first, and how many were left out.
+fn newest_that_fit(lines: Vec<String>, room: usize) -> (Vec<String>, usize) {
+    let (mut kept, mut used) = (Vec::new(), 0);
+    let total = lines.len();
+    for l in lines.into_iter().rev() {
+        used += l.len() + 1;
+        if used > room {
+            break;
+        }
+        kept.push(l);
+    }
+    kept.reverse();
+    let left = total - kept.len();
+    (kept, left)
+}
+
+/// A summary Century writes itself (the agent could not). It always fits `HANDOFF_LIMIT`: Thai
+/// takes three bytes a letter, so older lines give way first. `thread` rows are
 /// the recent board messages around the agent, `inbox` what is addressed to it and not handled.
 pub fn handoff_summary(name: &str, cards: &[Value], thread: &[Value], inbox: &[Value]) -> String {
     let line = |m: &Value| {
@@ -229,29 +256,36 @@ pub fn handoff_summary(name: &str, cards: &[Value], thread: &[Value], inbox: &[V
         format!("- #{} {} ({}): {body}", m["seq"], m["author"].as_str().unwrap_or("?"), m["kind"].as_str().unwrap_or("note"))
     };
     let mut out = format!(
-        "Handoff for {name}, written by Century from the board (the previous session's context was full).\n\n"
+        "Handoff for {name}, written by Century from the board (your previous session is not continued).\n\n"
     );
     out.push_str("Your cards and channels:\n");
     if cards.is_empty() {
         out.push_str("- none joined\n");
     }
     for c in cards {
-        out.push_str(&format!("- {} (task {})\n", c["title"].as_str().unwrap_or("Untitled"), c["id"].as_str().unwrap_or("")));
+        let title: String = c["title"].as_str().unwrap_or("Untitled").chars().take(100).collect();
+        out.push_str(&format!("- {title} (task {})\n", c["id"].as_str().unwrap_or("")));
     }
     out.push_str("\nAddressed to you and not handled yet:\n");
     if inbox.is_empty() {
         out.push_str("- nothing\n");
     }
-    for m in inbox {
-        out.push_str(&line(m));
+    // Room for the closing lines too.
+    let room = |used: usize| (HANDOFF_LIMIT - 600).saturating_sub(used);
+    let (rows, left) = newest_that_fit(inbox.iter().map(line).collect(), room(out.len()) / 2);
+    if left > 0 {
+        out.push_str(&format!("- {left} older: run century-board inbox\n"));
+    }
+    for l in rows {
+        out.push_str(&l);
         out.push('\n');
     }
     out.push_str("\nRecent conversation on your cards (oldest first):\n");
     if thread.is_empty() {
         out.push_str("- none\n");
     }
-    for m in thread {
-        out.push_str(&line(m));
+    for l in newest_that_fit(thread.iter().map(line).collect(), room(out.len())).0 {
+        out.push_str(&l);
         out.push('\n');
     }
     out.push_str("\nRun century-board profile for the owner's standing instructions, century-board thread TASK_ID for more, and century-board inbox for what is new.");
@@ -375,5 +409,15 @@ mod tests {
         assert!(text.contains("- #general (task t1)"));
         assert!(text.contains("- #4 KJ (question): @Cal status?"));
         assert!(text.contains("- #3 KJ (note): ship it please"));
+    }
+
+    #[test]
+    fn a_summary_of_a_long_thai_channel_fits_and_keeps_the_newest() {
+        let rows = |from: i64, n: i64| (from..from + n).map(|i| json!({"seq": i, "author": "KJ", "kind": "question", "body": "ก".repeat(900)})).collect::<Vec<_>>();
+        let cards: Vec<Value> = (0..12).map(|i| json!({"id": format!("t{i}"), "title": "ห้อง".repeat(120)})).collect();
+        let text = handoff_summary("ปู", &cards, &rows(1000, 20), &rows(1, 200));
+        assert!(text.len() <= HANDOFF_LIMIT, "{}", text.len());
+        assert!(text.contains("- #1019 ") && text.contains("- #200 ") && !text.contains("- #1 KJ"));
+        assert!(text.contains(" older: run century-board inbox") && text.ends_with("for what is new."));
     }
 }

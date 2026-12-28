@@ -42,11 +42,11 @@ pub(super) fn is_op(op: &str) -> bool {
 }
 
 pub(super) fn read_only(op: &str) -> bool {
-    matches!(op, "context.facts" | "context.summary" | "context.handoff.get")
+    matches!(op, "context.facts" | "context.summary" | "context.handoff.get" | "context.get")
 }
 
 const STATES: [&str; 4] = ["", "restarting", "full", "limit"];
-const HANDOFF_LIMIT: usize = 16_000;
+use crate::context_care::HANDOFF_LIMIT;
 
 pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
     match op {
@@ -126,6 +126,7 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             }
             Ok(json!({"sessionId": id, "body": body, "at": at, "pending": pending}))
         }
+        "context.get" => row(db, required(p, "sessionId", 160)?),
         "context.summary" => summary(db, required(p, "sessionId", 160)?),
         "context.facts" => facts(db),
         _ => Err("Unknown context action.".into()),

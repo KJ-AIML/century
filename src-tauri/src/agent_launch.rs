@@ -206,7 +206,26 @@ pub struct Prepared {
     /// Context care: the owner restarted this session with a summary; the kickoff says to read
     /// it first (`crate::context_care::HANDOFF_POINTER`).
     pub handoff: bool,
+    /// Century was closed and opened again (controller/autostart.rs): continue this conversation.
+    pub resume: Option<String>,
+    /// The same without a conversation to continue: `handoff` holds the summary.
+    pub reopened: bool,
+    /// Pi: the ID of the new conversation, chosen by Century.
+    pub conversation: Option<String>,
     pub notes: Vec<String>,
+}
+
+impl Prepared {
+    /// What the kickoff says first.
+    pub fn lead(&self) -> Option<&'static str> {
+        if self.resume.is_some() {
+            Some(crate::context_care::CONTINUED_POINTER)
+        } else if self.reopened {
+            Some(crate::context_care::REOPENED_POINTER)
+        } else {
+            self.handoff.then_some(crate::context_care::HANDOFF_POINTER)
+        }
+    }
 }
 
 /// `<app data>/agent-profiles/<session>` (the board database's folder).

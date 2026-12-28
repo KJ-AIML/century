@@ -24,6 +24,7 @@ mod memory;
 pub(crate) mod card_tools;
 mod collaboration;
 mod context_care;
+pub mod conversations;
 mod handoff;
 pub(crate) mod guest;
 mod insights;
@@ -248,6 +249,7 @@ impl Store {
         phone_notify::initialize(&tx)?;
         card_proposals::initialize(&tx)?;
         context_care::initialize(&tx)?;
+        conversations::initialize(&tx)?;
         away::initialize(&tx)?;
         tx.execute_batch(include_str!("store/card_cost.sql"))?;
         swaps::initialize(&tx)?;
@@ -323,7 +325,7 @@ impl Store {
             | "session.inbox" | "task.get" | "task.thread" | "task.context" | "request.get"
             | "task.members" | "session.tasks" | "insights.read" | "search.query" | "search.agent" => TransactionBehavior::Deferred,
             op if agent_profiles::read_only(op) || agent_autostart::read_only(op) || agent_prompts::read_only(op)
-                || turns::read_only(op) || memory::read_only(op) || context_care::read_only(op) || agent_activity::read_only(op) => TransactionBehavior::Deferred,
+                || turns::read_only(op) || memory::read_only(op) || context_care::read_only(op) || conversations::read_only(op) || agent_activity::read_only(op) => TransactionBehavior::Deferred,
             _ => TransactionBehavior::Immediate,
         };
         let mut db = self
@@ -348,6 +350,7 @@ impl Store {
             op if card_proposals::is_op(op) => card_proposals::op(&tx, op, p)?,
             op if turns::is_op(op) => turns::op(&tx, op, p)?,
             op if context_care::is_op(op) => context_care::op(&tx, op, p)?,
+            op if conversations::is_op(op) => conversations::op(&tx, op, p)?,
             op if away::is_op(op) => away::op(&tx, op, p)?,
             op if night::is_op(op) => night::op(&tx, op, p)?,
             op if stop_line::is_op(op) => stop_line::op(&tx, op, p)?,

@@ -203,7 +203,7 @@ impl Controller {
             self.reopen_session(&json!({"sessionId": id})).map(|_| self.give_codex_summary(id, &body))
         } else {
             self.terminals.close_key(&format!("session:{id}"));
-            self.open_in_app(id, None).map(|_| ())
+            self.open_in_app_as(id, None, super::Start::New).map(|_| ())
         };
         match started {
             Ok(()) => {

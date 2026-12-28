@@ -156,6 +156,11 @@ fn execute(args: Vec<String>) -> Result<(), String> {
         return Err("Open Century once to create this workspace board.".into());
     }
     let store = Store::open(&db)?;
+    if let Ok(session) = std::env::var("CENTURY_SESSION_ID") {
+        for (provider, id) in century_app::store::conversations::from_env(|name| std::env::var(name).ok()) {
+            note_conversation(&store, &session, provider, &id, false);
+        }
+    }
     let one_id = || {
         args.get(1)
             .filter(|id| args.len() == 2 && !id.is_empty())
@@ -352,6 +357,15 @@ fn card_board(store: &Store, op: &str, args: &[String]) -> Result<Value, String>
     store.apply("task.move", request)
 }
 
+/// Remembers which conversation of its CLI this agent is in, so Century can continue it after it
+/// was closed (store/conversations.rs). Written only when it changes; never fails the command.
+fn note_conversation(store: &Store, session: &str, provider: &str, id: &str, replace: bool) {
+    let Ok(had) = store.apply("conversation.get", json!({"sessionId": session})) else { return };
+    if had["known"] == true && had["id"] != id && (replace || had["id"] == "") {
+        let _ = store.apply("conversation.note", json!({"sessionId": session, "provider": provider, "id": id, "replace": replace}));
+    }
+}
+
 /// Claude Code's statusLine command (crate::agent_launch::claude_prompt_settings): records the
 /// session's context reading for Century's meter and prints a short footer.
 fn status_line() -> String {
@@ -365,6 +379,9 @@ fn status_line() -> String {
         if !session.trim().is_empty() && db.is_file() {
             if let Ok(store) = Store::open(&db) {
                 let _ = store.apply("context.report", json!({"sessionId": session, "payload": payload}));
+                if let Some(id) = payload["session_id"].as_str() {
+                    note_conversation(&store, &session, "Claude", id, true);
+                }
             }
         }
     }
