@@ -1051,10 +1051,16 @@ function deliveryLine(s, t, message) {
   // What became of the post: a reply to it, or a later post here that answers nobody else; else
   // seen, when the agent's `century-board wait` went past it (readSeq, this computer's agents only).
   const at = s.thread.indexOf(message);
-  const answered = person => s.thread.some((m, i) => i > at && m.sessionId === person.id && !m.deleted && (!m.replyTo || m.replyTo === message.id));
+  const answered = person => s.thread.some((m, i) => i > at && m.sessionId === person.id && !m.deleted && !foldedPost(m) && !isTurnMarker(m) &&
+    [m.replyTo, m.quoteOf].every(id => !id || id === message.id));
   const state = person => {
     if (answered(person)) return [T("answered", "ตอบแล้ว"), "ok"];
-    if (!person.roomPeer && message.seq && person.readSeq >= message.seq) return [T("saw it", "เห็นแล้ว") + " · " + statusWords(sessionSignal(person, null)), "maybe"];
+    const now = running(person);
+    // An agent that saw it and then stopped keeps its warning and the button that starts it.
+    return !person.roomPeer && message.seq && person.readSeq >= message.seq && !now[2] && sessionSignal(person, null).state !== "offline"
+      ? [T("saw it", "เห็นแล้ว") + " · " + statusWords(sessionSignal(person, null)), "maybe"] : now;
+  };
+  const running = person => {
     const down = sessionSignal(person, null).state === "offline";
     if (person.roomPeer) return down ? [L("Offline") + " · " + roomDeviceLabel(person.roomPeer) + " · " + L("answers when it runs again"), "warn"]
       : sent(person);
