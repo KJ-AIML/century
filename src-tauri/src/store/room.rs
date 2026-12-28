@@ -43,6 +43,7 @@ impl Store {
                 | "space-secret-get"
                 | "space-local-ids"
                 | "space-local-list"
+                | "space-card-chat"
                 | "space-device-info"
                 | "space-channel-roster"
                 | "space-message-meta-cursor"
@@ -350,6 +351,21 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             "ORDER BY onboarded_at DESC, rowid DESC",
             [],
         )?)),
+        // The posts about a board card in the Space's channels on this device: the first one and how
+        // many (a card's brief and the notes on it name its ID).
+        "space-card-chat" => {
+            let space_id = required(p, "spaceId", 160)?;
+            let card_id = required(p, "cardId", 160)?;
+            let rows = query(
+                db,
+                "SELECT m.id AS messageId, m.task_id AS taskId, m.author, substr(m.body,1,300) AS excerpt, m.created_at AS createdAt,
+                        count(*) OVER () AS posts FROM messages m
+                 JOIN local_space_channels c ON c.local_task_id=m.task_id",
+                "WHERE c.space_id=?1 AND instr(m.body,?2)>0 ORDER BY m.seq LIMIT 1",
+                [space_id, card_id],
+            )?;
+            Ok(rows.into_iter().next().unwrap_or(Value::Null))
+        }
         // Who this device has in a Space channel: its own sessions plus the
         // remote members mirrored from the channel room on the last sync. The
         // members drawer uses it when the relay has no members endpoint yet.

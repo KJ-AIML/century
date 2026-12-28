@@ -3,14 +3,15 @@ use std::cell::RefCell;
 
 /// An in-memory SpaceHub for one Space: GET detail, POST board, PATCH issue / card. `work`
 /// selects a relay with issue work links (`issueWork`) or one deployed before them.
-struct FakeHub {
-    detail: RefCell<Value>,
-    calls: RefCell<Vec<String>>,
+pub(crate) struct FakeHub {
+    pub(crate) detail: RefCell<Value>,
+    pub(crate) calls: RefCell<Vec<String>>,
+    pub(crate) notes: RefCell<Vec<Value>>,
     work: bool,
 }
 
 impl FakeHub {
-    fn new(work: bool) -> Self {
+    pub(crate) fn new(work: bool) -> Self {
         let mut detail = json!({
             "space": {"id": "sp1", "name": "Launch Crew"},
             "channels": [
@@ -45,7 +46,7 @@ impl FakeHub {
                 row.as_object_mut().unwrap().remove("issueId");
             }
         }
-        Self { detail: RefCell::new(detail), calls: RefCell::default(), work }
+        Self { detail: RefCell::new(detail), calls: RefCell::default(), notes: RefCell::default(), work }
     }
 
     fn call(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
@@ -100,6 +101,15 @@ impl FakeHub {
                 }
                 Ok(json!({"ok": true}))
             }
+            ("GET", ["board", id, "activity"]) => {
+                Ok(json!({"activity": self.notes.borrow().iter().filter(|n| n["card"] == *id).collect::<Vec<_>>(), "more": false}))
+            }
+            ("POST", ["board", id, "activity"]) => {
+                let mut row = body;
+                row["card"] = json!(id);
+                self.notes.borrow_mut().push(row.clone());
+                Ok(json!({"item": row}))
+            }
             _ => Err("Not found.".into()),
         }
     }
@@ -108,22 +118,22 @@ impl FakeHub {
         self.detail.borrow()["issues"].as_array().unwrap().iter().find(|i| i["id"] == id).cloned().unwrap()
     }
 
-    fn cards(&self) -> Vec<Value> {
+    pub(crate) fn cards(&self) -> Vec<Value> {
         self.detail.borrow()["boardCards"].as_array().unwrap().clone()
     }
 }
 
 /// A device board with a Space workspace, #general joined by `Claude-B` (the agent) and a
 /// second session `Claude-Dev` that is in no channel.
-struct Device {
+pub(crate) struct Device {
     _dir: tempfile::TempDir,
-    store: Store,
-    agent: String,
-    lonely: String,
-    general: String,
+    pub(crate) store: Store,
+    pub(crate) agent: String,
+    pub(crate) lonely: String,
+    pub(crate) general: String,
 }
 
-fn device() -> Device {
+pub(crate) fn device() -> Device {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(&dir.path().join("board.db")).unwrap();
     let folder = dir.path().join("launch-crew-ws");
@@ -154,13 +164,13 @@ fn device() -> Device {
     Device { _dir: dir, store, agent, lonely, general }
 }
 
-fn with<T>(hub: &FakeHub, dev: &Device, f: impl FnOnce(&Ctx) -> T) -> T {
+pub(crate) fn with<T>(hub: &FakeHub, dev: &Device, f: impl FnOnce(&Ctx) -> T) -> T {
     let relay = |m: &str, p: &str, b: Option<&Value>| hub.call(m, p, b);
     let cx = Ctx { store: &dev.store, relay: &relay };
     f(&cx)
 }
 
-fn args(list: &[&str]) -> Vec<String> {
+pub(crate) fn args(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| s.to_string()).collect()
 }
 

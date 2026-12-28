@@ -56,6 +56,8 @@ Space issues (the Space this session's workspace is set up for, or --space SPACE
   century-board cards [--all]
   century-board card-claim CARD
   century-board card-move CARD STAGE [--summary TEXT]
+  century-board card-show CARD
+  century-board card-note CARD --body TEXT [--kind comment|source|evidence|approve|changes] [--link URL_OR_PATH ...]
   century-board share FILE [--as NAME]
 
 task-archive hides a card from the board, sidebar, Home and search and keeps its history;
@@ -111,6 +113,9 @@ ISSUE is the issue number (7 or #7) or its ID. issue-claim assigns the issue to 
 to in progress and puts it on #task-board (or moves its card out of Open). issue-move moves the
 issue's card: open, in_progress, review or done. A done card leaves the issue open for the owner
 to close; issue-close closes it yourself (fixed by default) and moves the card to done.
+card-show prints a #task-board card with everything written on it. card-note writes on it: a
+comment, a source or evidence (--link takes an address or a path in the project), or a review of
+someone else's card (--kind approve, or --kind changes with what to change). Every computer sees it.
 CARD is a #task-board card ID (or a unique start of it, 4 characters or more). card-claim takes
 a card assigned to you and moves it out of Open; card-move moves it. Moving your work to review
 or done posts a short line under the brief you got, so whoever assigned it sees it. --summary
@@ -199,6 +204,7 @@ fn execute(args: Vec<String>) -> Result<(), String> {
         "issues" | "issue-claim" | "issue-move" | "issue-close" | "cards" | "card-claim" | "card-move" | "share" => {
             century_app::space_work::agent_command(&db, op, &args[1..])?
         }
+        "card-show" | "card-note" => century_app::card_notes::agent_command(&db, op, &args[1..])?,
         "task-archive" => match &args[1..] {
             [task] => store.apply("task.archive", json!({"taskId": task, "archived": true}))?,
             [task, flag] if flag == "--undo" => {

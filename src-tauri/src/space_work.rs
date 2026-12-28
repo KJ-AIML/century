@@ -114,7 +114,7 @@ const GOAL_MAX: usize = 8_000;
 
 // ------------------------------------------------------------------ shared helpers
 
-fn id_arg<'a>(p: &'a Value, key: &str) -> Result<&'a str, String> {
+pub(crate) fn id_arg<'a>(p: &'a Value, key: &str) -> Result<&'a str, String> {
     p[key]
         .as_str()
         .map(str::trim)
@@ -123,15 +123,15 @@ fn id_arg<'a>(p: &'a Value, key: &str) -> Result<&'a str, String> {
 }
 
 /// Ids go into relay URL paths: letters, digits, dash and underscore only.
-fn plain_id(id: &str) -> bool {
+pub(crate) fn plain_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 160 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-fn text(v: &Value) -> &str {
+pub(crate) fn text(v: &Value) -> &str {
     v.as_str().unwrap_or_default()
 }
 
-fn clip(s: &str, max: usize) -> String {
+pub(crate) fn clip(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
 }
 
@@ -571,7 +571,7 @@ fn deliver(cx: &Ctx, (task_id, channel_name): (String, String), agent: &str, bod
     Ok(json!({"taskId": task_id, "channel": channel_name, "messageId": message["id"]}))
 }
 
-fn find_card<'a>(detail: &'a Value, key: &str) -> Result<&'a Value, String> {
+pub(crate) fn find_card<'a>(detail: &'a Value, key: &str) -> Result<&'a Value, String> {
     let key = key.trim();
     let cards: Vec<&Value> = detail["boardCards"].as_array().into_iter().flatten().collect();
     if let Some(card) = cards.iter().find(|c| c["id"] == key) {
@@ -618,7 +618,7 @@ pub(crate) fn assign_card(cx: &Ctx, p: &Value) -> Result<Value, String> {
         None => None,
     };
     if let Some(who) = assignee_patch(&card, &name, who_id) {
-        (cx.relay)("PATCH", &format!("/v1/spaces/{space_id}/board/{card_id}"), Some(&who))?;
+        (cx.relay)("PATCH", &format!("/v1/spaces/{space_id}/board/{card_id}"), Some(&crate::card_notes::signed(cx, space_id, who.clone(), text(&p["author"]), "")))?;
         for (k, v) in who.as_object().into_iter().flatten() {
             card[k] = v.clone();
         }
@@ -844,7 +844,7 @@ fn card_op(cx: &Ctx, op: &str, space_id: &str, detail: &Value, session_id: &str,
         result_patch(detail, &card, summary, &mut patch);
     }
     if patch.as_object().is_some_and(|m| !m.is_empty()) {
-        (cx.relay)("PATCH", &format!("/v1/spaces/{space_id}/board/{card_id}"), Some(&patch))?;
+        (cx.relay)("PATCH", &format!("/v1/spaces/{space_id}/board/{card_id}"), Some(&crate::card_notes::signed(cx, space_id, patch.clone(), my_name, session_id)))?;
         for (k, v) in patch.as_object().into_iter().flatten() {
             card[k] = v.clone();
         }
@@ -1145,4 +1145,4 @@ pub(crate) fn agent_op(cx: &Ctx, op: &str, args: &[String], env_session: Option<
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

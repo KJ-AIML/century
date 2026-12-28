@@ -29,6 +29,7 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
         "desktop.spaceBoardCreate" => board_create(team, p),
         "desktop.spaceBoardUpdate" => board_update(team, p),
         "desktop.spaceBoardDelete" => board_delete(team, p),
+        "desktop.spaceCardActivity" | "desktop.spaceCardNote" | "desktop.spaceCardNoteDelete" => crate::card_notes::dispatch(team, op, p),
         "desktop.spaceSecretSet" => team.store().save_checked_secret(p),
         "desktop.spaceSecretCheck" => {
             let result = team.store().check_saved_key(
@@ -405,10 +406,13 @@ fn board_create(team: &Team, p: &Value) -> Result<Value, String> {
 fn board_update(team: &Team, p: &Value) -> Result<Value, String> {
     let space_id = req_id(p, "spaceId")?;
     let card_id = req_id(p, "cardId")?;
+    let relay = |method: &str, path: &str, body: Option<&Value>| team.space_api(method, path, body);
+    let cx = crate::space_work::Ctx { store: team.store(), relay: &relay };
+    let signed = crate::card_notes::signed(&cx, space_id, p.clone(), p["by"].as_str().unwrap_or(""), "");
     let mut res = team.space_api(
         "PATCH",
         &format!("/v1/spaces/{space_id}/board/{card_id}"),
-        Some(p),
+        Some(&signed),
     )?;
     // W3: a Space set to "close" closes the open issue of a card moved to done; blind user 2
     // #3: a card taken back out of done reopens its finished issue.
