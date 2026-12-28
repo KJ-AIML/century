@@ -92,7 +92,7 @@ impl Controller {
                     self.store.team("space-secret-get", &json!({"spaceId":profile["spaceId"],"keyName":name}))
                         .map_err(|_| "Choose a saved key for this server.")?
                 };
-                Ok(json!({"outcome":crate::custom_api::test(&api,secret["value"].as_str())}))
+                Ok(json!({"outcome":crate::custom_api::test(provider,&api,secret["value"].as_str())}))
             }
             "agent.profile.set" => {
                 let id = field(p, "sessionId")?;

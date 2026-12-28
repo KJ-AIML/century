@@ -65,7 +65,7 @@ pub(crate) fn validate(provider: &str, auth: &Value) -> Result<Value, &'static s
     Ok(json!({"baseUrl":url.as_str().trim_end_matches('/'),"model":model,"format":format}))
 }
 
-pub(crate) fn test(config: &Value, key: Option<&str>) -> &'static str {
+pub(crate) fn test(provider: &str, config: &Value, key: Option<&str>) -> &'static str {
     let base = config["baseUrl"].as_str().unwrap_or("");
     #[cfg(test)]
     assert!(base.starts_with("http://127.0.0.1:"));
@@ -77,7 +77,11 @@ pub(crate) fn test(config: &Value, key: Option<&str>) -> &'static str {
         "anthropic-messages" => (
             "v1/messages".into(),
             json!({"model":model,"max_tokens":16,"messages":messages}),
-            "x-api-key",
+            if provider == "Claude" || key.is_some_and(|k| k.contains("sk-ant-oat")) {
+                "authorization"
+            } else {
+                "x-api-key"
+            },
         ),
         "openai-responses" => (
             "responses".into(),
@@ -109,7 +113,7 @@ pub(crate) fn test(config: &Value, key: Option<&str>) -> &'static str {
     if format == "anthropic-messages" {
         request = request.header("anthropic-version", "2023-06-01");
     }
-    if let Some(key) = key {
+    if let Some(key) = key.or((format == "anthropic-messages").then_some("century-local")) {
         let secret = if header == "authorization" {
             format!("Bearer {key}")
         } else {
@@ -143,20 +147,17 @@ pub(crate) fn test(config: &Value, key: Option<&str>) -> &'static str {
     let Ok(v) = serde_json::from_slice::<Value>(&bytes) else {
         return "format";
     };
-    let text = |v: &Value| v.as_str().is_some_and(|t| !t.trim().is_empty());
+    // Reasoning can exhaust the test budget before any visible text.
+    let chat = v["choices"][0]["message"].is_object();
     let answered = match format {
-        "anthropic-messages" => v["content"]
-            .as_array()
-            .is_some_and(|a| a.iter().any(|p| text(&p["text"]))),
-        "openai-responses" => v["output"]
-            .as_array()
-            .is_some_and(|a| a.iter().any(|p| text(&p["content"][0]["text"]))),
-        "google-generative-ai" => text(&v["candidates"][0]["content"]["parts"][0]["text"]),
-        _ => text(&v["choices"][0]["message"]["content"]),
+        "anthropic-messages" => v["type"] == "message" && v["content"].is_array(),
+        "openai-responses" => v["object"] == "response" && v["output"].is_array(),
+        "google-generative-ai" => v["candidates"].is_array(),
+        _ => chat,
     };
     if answered {
         "ok"
-    } else if format == "openai-responses" && text(&v["choices"][0]["message"]["content"]) {
+    } else if format == "openai-responses" && chat {
         "chat"
     } else {
         "format"
@@ -226,8 +227,8 @@ pub(crate) fn launch(
     match provider {
         "Claude" => {
             var("ANTHROPIC_BASE_URL", base);
-            var("ANTHROPIC_AUTH_TOKEN", "");
-            var("ANTHROPIC_API_KEY", key);
+            var("ANTHROPIC_AUTH_TOKEN", key);
+            var("ANTHROPIC_API_KEY", "");
             var("ANTHROPIC_DEFAULT_HAIKU_MODEL", model);
             var("ANTHROPIC_DEFAULT_SONNET_MODEL", model);
             var("ANTHROPIC_DEFAULT_OPUS_MODEL", model);
@@ -291,7 +292,7 @@ api_backend = "chat_completions"
 mod tests {
     use super::*;
     use crate::agent_launch::{prepare, state_dir};
-    use std::io::{BufRead, BufReader, Write};
+    use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
 
     #[test]
@@ -391,10 +392,20 @@ mod tests {
                 "Pi" => assert!(std::fs::read_to_string(path.join("pi-provider.js"))
                     .unwrap()
                     .contains("process.env.CENTURY_PI_API_KEY")),
-                "Claude" => assert!(prepared
-                    .secret_env
-                    .iter()
-                    .any(|(k, v)| k == "ANTHROPIC_BASE_URL" && v.ends_with("/v1"))),
+                "Claude" => {
+                    let env = |name: &str| {
+                        prepared
+                            .secret_env
+                            .iter()
+                            .find(|(k, _)| k == name)
+                            .unwrap()
+                            .1
+                            .as_str()
+                    };
+                    assert!(env("ANTHROPIC_BASE_URL").ends_with("/v1"));
+                    assert_eq!(env("ANTHROPIC_AUTH_TOKEN"), "made-up-only");
+                    assert_eq!(env("ANTHROPIC_API_KEY"), "");
+                }
                 "Agy" => assert!(prepared.args.iter().any(|a| a == "--no-server")),
                 _ => unreachable!(),
             }
@@ -407,9 +418,33 @@ mod tests {
             (
                 "Claude",
                 "/v1/messages",
+                "authorization",
+                200,
+                json!({"type":"message","content":[]}),
+                "ok",
+            ),
+            (
+                "Pi",
+                "/v1/messages",
                 "x-api-key",
                 200,
-                json!({"content":[{"text":"OK"}]}),
+                json!({"type":"message","content":[{"text":"OK"}]}),
+                "ok",
+            ),
+            (
+                "Claude",
+                "/v1/messages",
+                "authorization",
+                200,
+                json!({"content":[]}),
+                "format",
+            ),
+            (
+                "Codex",
+                "/responses",
+                "authorization",
+                200,
+                json!({"object":"response","output":[{"type":"reasoning"}]}),
                 "ok",
             ),
             (
@@ -417,7 +452,7 @@ mod tests {
                 "/responses",
                 "authorization",
                 200,
-                json!({"output":[{"content":[{"text":"OK"}]}]}),
+                json!({"object":"response","output":[{"content":[{"text":"OK"}]}]}),
                 "ok",
             ),
             (
@@ -425,7 +460,7 @@ mod tests {
                 "/responses",
                 "authorization",
                 200,
-                json!({"choices":[{"message":{"content":"OK"}}]}),
+                json!({"choices":[{"message":{"content":"","reasoning":"thinking"}}]}),
                 "chat",
             ),
             (
@@ -433,7 +468,7 @@ mod tests {
                 "/chat/completions",
                 "authorization",
                 200,
-                json!({"choices":[{"message":{"content":"OK"}}]}),
+                json!({"choices":[{"message":{"content":"","reasoning":"thinking"}}]}),
                 "ok",
             ),
             (
@@ -441,7 +476,7 @@ mod tests {
                 "/v1beta/models/demo:generateContent",
                 "x-goog-api-key",
                 200,
-                json!({"candidates":[{"content":{"parts":[{"text":"OK"}]}}]}),
+                json!({"candidates":[]}),
                 "ok",
             ),
             (
@@ -463,36 +498,52 @@ mod tests {
         ] {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let base = format!("http://{}", listener.local_addr().unwrap());
-            let api = validate(provider, &json!({"baseUrl":base,"model":"demo"})).unwrap();
+            let format = if path == "/v1/messages" {
+                "anthropic-messages"
+            } else {
+                "openai-completions"
+            };
+            let api = validate(
+                provider,
+                &json!({"baseUrl":base,"model":"demo","format":format}),
+            )
+            .unwrap();
             let thread = std::thread::spawn(move || {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut reader = BufReader::new(&stream);
                 let mut line = String::new();
                 reader.read_line(&mut line).unwrap();
                 assert!(line.starts_with(&format!("POST {path} HTTP/")));
-                let (mut found, mut length) = (false, 0);
+                let mut found = false;
+                let mut length = None;
                 loop {
                     line.clear();
                     if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
                         break;
                     }
-                    if let Some(n) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                        length = n.trim().parse().unwrap();
+                    if let Some(size) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = Some(size.trim().parse::<usize>().unwrap());
                     }
-                    if line.to_ascii_lowercase().starts_with(header)
-                        && line.contains("made-up-only")
+                    let prefix = if header == "authorization" {
+                        "Bearer "
+                    } else {
+                        ""
+                    };
+                    if line
+                        .trim()
+                        .eq_ignore_ascii_case(&format!("{header}: {prefix}made-up-only"))
                     {
                         found = true;
                     }
                 }
-                assert!(found);
-                // Closing with the body unread can reset the connection before the reply is read.
-                std::io::Read::read_exact(&mut reader, &mut vec![0u8; length]).unwrap();
+                assert!(found, "{provider} {header}");
+                reader.read_exact(&mut vec![0; length.unwrap()]).unwrap();
                 let body = response.to_string();
                 write!(stream,"HTTP/1.1 {status} Test\r\nLocation: {base}/elsewhere\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
             });
-            assert_eq!(test(&api, Some("made-up-only")), expected);
+            let outcome = test(provider, &api, Some("made-up-only"));
             thread.join().unwrap();
+            assert_eq!(outcome, expected, "{provider} {path}");
         }
     }
 }

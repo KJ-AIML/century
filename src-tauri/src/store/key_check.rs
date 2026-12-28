@@ -13,12 +13,20 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
     // A key given to an agent belongs to that provider from then on, checked or not. One for a server of
     // the owner's own says nothing about the provider.
     for (name, when) in [("insert", "INSERT"), ("update", "UPDATE OF auth_secret")] {
-        db.execute_batch(&format!("CREATE TRIGGER IF NOT EXISTS provider_key_bound_{name} AFTER {when} ON agent_profiles WHEN new.auth_secret<>'' AND new.custom_api='' BEGIN
+        let trigger = format!("provider_key_bound_{name}");
+        let sql = format!("CREATE TRIGGER {trigger} AFTER {when} ON agent_profiles WHEN new.auth_secret<>'' AND new.custom_api='' BEGIN
             INSERT OR IGNORE INTO provider_key_checks SELECT k.space_id,k.key_name,s.provider,'unchecked',0
             FROM sessions s JOIN local_space_secrets k ON k.key_name=new.auth_secret
               AND k.space_id=(SELECT space_id FROM local_spaces WHERE workspace_id=s.workspace_id ORDER BY onboarded_at DESC,rowid DESC LIMIT 1)
             WHERE s.id=new.session_id AND s.provider IN ('Claude','Codex','Grok','Agy');
-        END;"))?;
+        END");
+        let previous: Option<String> = db.query_row(
+            "SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?1",
+            [&trigger], |r| r.get(0),
+        ).optional()?;
+        if previous.as_deref() != Some(sql.as_str()) {
+            db.execute_batch(&format!("DROP TRIGGER IF EXISTS {trigger}; {sql};"))?;
+        }
     }
     Ok(())
 }
@@ -303,6 +311,25 @@ mod tests {
             store.check_saved_key("w", "MY_MODEL", Some(("Codex", "invented"))),
             "conflict"
         );
+    }
+
+    #[test]
+    fn custom_alias_skips_public_provider_triggers_on_insert_and_update() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("test.sqlite3");
+        let store = Store::open(&path).unwrap();
+        let ws = store.apply("workspace.create", json!({"name":"W","path":tmp.path()})).unwrap()["id"].clone();
+        store.team("space-bind-save", &json!({"spaceId":"w","slug":"w","name":"W","workspaceId":ws,"localWsPath":tmp.path()})).unwrap();
+        let db = Connection::open(&path).unwrap();
+        for provider in ["Claude", "Codex"] {
+            let agent = store.apply("session.create", json!({"workspaceId":ws,"name":provider,"provider":provider,"mode":"linked","locator":provider})).unwrap()["id"].as_str().unwrap().to_owned();
+            let alias = format!("GATEWAY_{}", provider.to_uppercase());
+            store.team("space-secret-set", &json!({"spaceId":"w","keyName":alias,"value":"invented"})).unwrap();
+            db.execute("INSERT INTO agent_profiles(session_id,custom_api,auth_secret) VALUES(?1,'{}',?2)", params![agent,alias]).unwrap();
+            db.execute("UPDATE agent_profiles SET auth_secret=?2 WHERE session_id=?1", params![agent,alias]).unwrap();
+            assert_eq!(db.query_row("SELECT count(*) FROM provider_key_checks WHERE key_name=?1", [&alias], |r| r.get::<_,i64>(0)).unwrap(), 0);
+            assert_eq!(store.check_saved_key("w", &alias, None), "custom");
+        }
     }
 
     #[test]
