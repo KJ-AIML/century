@@ -8,9 +8,11 @@
 //! Ops (the app itself only):
 //! - `stopline.set {percent?, usd?}`: 0 turns a line off.
 //! - `stopline.note {accounts}`: the quota reading the app just made (live_quotas.rs), by provider.
-//! - `stopline.spent {rows: [{sessionId, usd}]}`: this month's cost of the agents on an API key.
+//! - `stopline.spent {rows: [{sessionId, usd, nightUsd, nightSince}]}`: this month's cost of the agents
+//!   on an API key, and since their shift began.
 //! - `stopline.check {sessionId, what: "wake" | "start"}` → bool; a hold is remembered for the owner.
-//! - `stopline.pass {sessionId}`: the owner says go on (until the reset, or the end of the month).
+//! - `stopline.pass {sessionId}`: the owner says go on (until the reset, or the end of the month;
+//!   for a shift's rule until that shift ends).
 //! - `stopline.keys`: the agents on an API key whose cost must be counted, and since when.
 //! - `stopline.forget {sessionId}`: the owner started or stopped it by hand.
 //! - `stopline.release`: holds that no longer apply go away; answers the agents to start now.
@@ -28,7 +30,9 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
          CREATE TABLE IF NOT EXISTS stop_line_pass(session_id TEXT PRIMARY KEY, until INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS stop_line_held(session_id TEXT PRIMARY KEY, what TEXT NOT NULL, since INTEGER NOT NULL);",
     )?;
-    Ok(())
+    // The night shift came after the stop line.
+    night::add_column(db, "key_spend", "night_usd", "REAL NOT NULL DEFAULT 0")?;
+    night::add_column(db, "key_spend", "night_since", "INTEGER NOT NULL DEFAULT 0")
 }
 
 pub(super) fn is_op(op: &str) -> bool {
@@ -53,7 +57,8 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             db.execute("DELETE FROM key_spend", [])?;
             for row in p["rows"].as_array().into_iter().flatten() {
                 if let (Some(id), Some(usd)) = (row["sessionId"].as_str(), row["usd"].as_f64()) {
-                    db.execute("INSERT OR REPLACE INTO key_spend(session_id,month,usd) VALUES(?1,?2,?3)", params![id, month, usd])?;
+                    db.execute("INSERT OR REPLACE INTO key_spend(session_id,month,usd,night_usd,night_since) VALUES(?1,?2,?3,?4,?5)",
+                        params![id, month, usd, row["nightUsd"].as_f64().unwrap_or(0.0), row["nightSince"].as_i64().unwrap_or(0)])?;
                 }
             }
             Ok(json!(true))
@@ -61,7 +66,16 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
         "stopline.check" => check(db, required(p, "sessionId", 160)?, required(p, "what", 10)?),
         "stopline.pass" => {
             let id = required(p, "sessionId", 160)?;
-            let until = match over(db, id)? {
+            // In a shift "go on" is for that shift. It lifts the owner's own line only when that is reached too.
+            let night = over_night(db, id)?;
+            if let Some((_, rule)) = &night {
+                night::pass(db, id, rule)?;
+            }
+            let line = over(db, id)?;
+            if night.is_some() && line.is_none() {
+                return Ok(json!(true));
+            }
+            let until = match line {
                 Some(line) if line["resetAt"].as_i64().unwrap_or(0) > now() => line["resetAt"].as_i64().unwrap_or(0),
                 Some(line) if !line["usd"].is_null() => month_end(db)?,
                 _ => now() + 5 * 3_600_000,
@@ -76,12 +90,12 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
         }
         // The controller reads the transcripts only when a dollar line is set and an agent uses a key.
         "stopline.keys" => {
-            if setting(db, "usd", 0.0)? <= 0.0 {
+            if setting(db, "usd", 0.0)? <= 0.0 && !night::running(db)? {
                 return Ok(json!([]));
             }
             let since: i64 = db.query_row("SELECT unixepoch('now','localtime','start of month','utc')*1000", [], |r| r.get(0))?;
             let ids = query(db, "SELECT session_id AS id FROM agent_profiles", "WHERE auth_secret<>'' AND session_id NOT IN (SELECT session_id FROM deleted_sessions)", [])?;
-            Ok(Value::Array(ids.into_iter().map(|r| json!({"id": r["id"], "since": since})).collect()))
+            ids.into_iter().map(|r| Ok(json!({"id": r["id"], "since": since, "nightSince": night::rule(db, field(&r, "id"))?.map(|n| n.since)}))).collect::<Result<Vec<_>>>().map(Value::Array)
         }
         "stopline.release" => release(db),
         _ => Err("Unknown stop line action.".into()),
@@ -130,26 +144,52 @@ fn note(db: &Connection, p: &Value) -> Result<Value> {
     Ok(json!(true))
 }
 
-/// What this agent is over: `{left, resetAt}` of its plan or `{usd, line}` of its key; None when it may go on.
+/// What this agent is over: `{left, resetAt}` of its plan or `{usd, line}` of its key; None when it may
+/// go on. The owner's own line, without what a night shift adds.
 fn over(db: &Connection, session: &str) -> Result<Option<Value>> {
-    let Some((provider, key)) = db
-        .query_row(
-            "SELECT s.provider, coalesce(p.auth_secret,'') FROM sessions s LEFT JOIN agent_profiles p ON p.session_id=s.id WHERE s.id=?1",
-            [session],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
-        )
-        .optional()?
-    else {
-        return Ok(None);
-    };
-    if !key.is_empty() {
+    let Some((provider, key)) = account(db, session)? else { return Ok(None) };
+    if key {
         let line = setting(db, "usd", 0.0)?;
         let usd: Option<f64> = db.query_row("SELECT usd FROM key_spend WHERE session_id=?1 AND month=?2", params![session, this_month(db)?], |r| r.get(0)).optional()?;
         return Ok(usd.filter(|usd| line > 0.0 && *usd >= line).map(|usd| json!({"usd": usd, "line": line})));
     }
-    let line = setting(db, "percent", PERCENT)?;
+    plan_at(db, &provider, setting(db, "percent", PERCENT)?)
+}
+
+/// The same for the rules of a running shift, with `night: true`; None once the owner said go on in it.
+fn over_night(db: &Connection, session: &str) -> Result<Option<(Value, night::Rule)>> {
+    let (Some(rule), Some((provider, key))) = (night::rule(db, session)?, account(db, session)?) else { return Ok(None) };
+    let why = if key {
+        db.query_row("SELECT night_usd FROM key_spend WHERE session_id=?1 AND night_since=?2", params![session, rule.since], |r| r.get::<_, f64>(0))
+            .optional()?
+            .filter(|usd| rule.usd > 0.0 && *usd >= rule.usd)
+            .map(|usd| json!({"usd": usd, "line": rule.usd}))
+    } else {
+        plan_at(db, &provider, rule.keep)?.map(|mut why| {
+            why["line"] = json!(rule.keep);
+            why
+        })
+    };
+    Ok(why.map(|mut why| {
+        why["night"] = json!(true);
+        (why, rule)
+    }))
+}
+
+/// Its CLI, and whether it uses an API key.
+fn account(db: &Connection, session: &str) -> Result<Option<(String, bool)>> {
+    Ok(db
+        .query_row(
+            "SELECT s.provider, coalesce(p.auth_secret,'')<>'' FROM sessions s LEFT JOIN agent_profiles p ON p.session_id=s.id WHERE s.id=?1",
+            [session],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
+}
+
+fn plan_at(db: &Connection, provider: &str, line: f64) -> Result<Option<Value>> {
     let reading = db
-        .query_row("SELECT left_pct, reset_at, read_at FROM plan_readings WHERE provider=?1", [&provider], |r| Ok((r.get::<_, f64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))
+        .query_row("SELECT left_pct, reset_at, read_at FROM plan_readings WHERE provider=?1", [provider], |r| Ok((r.get::<_, f64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))
         .optional()?;
     Ok(reading
         // After the reset, or with an old reading and no reset time, nobody knows: go on.
@@ -157,12 +197,27 @@ fn over(db: &Connection, session: &str) -> Result<Option<Value>> {
         .map(|(left, reset, _)| json!({"left": left, "resetAt": reset})))
 }
 
+/// Why this agent must wait now: past the owner's line, or a shift's, and nobody said go on.
+fn stops(db: &Connection, session: &str) -> Result<Option<Value>> {
+    if !passed(db, session)? {
+        if let Some(why) = over(db, session)? {
+            return Ok(Some(why));
+        }
+    }
+    Ok(over_night(db, session)?.map(|(why, _)| why))
+}
+
 fn passed(db: &Connection, session: &str) -> Result<bool> {
     Ok(db.query_row("SELECT 1 FROM stop_line_pass WHERE session_id=?1 AND until>?2", params![session, now()], |_| Ok(())).optional()?.is_some())
 }
 
+/// Whether new work must wait, without remembering a hold (the night shift keeps its own list).
+pub(super) fn blocks(db: &Connection, session: &str) -> Result<bool> {
+    Ok(stops(db, session)?.is_some())
+}
+
 fn check(db: &Connection, session: &str, what: &str) -> Result<Value> {
-    if passed(db, session)? || over(db, session)?.is_none() {
+    if stops(db, session)?.is_none() {
         return Ok(json!(false));
     }
     // A start that is held stays a start: going on then means starting it. One held at its prompt
@@ -183,7 +238,7 @@ fn release(db: &Connection) -> Result<Value> {
         let id = field(&row, "id");
         // Nothing left to wake it for: it read the posts itself, or they are old.
         let idle = row["what"] == "wake" && !waiting.iter().any(|w| w["sessionId"] == row["id"]);
-        if idle || over(db, id)?.is_none() || passed(db, id)? {
+        if idle || stops(db, id)?.is_none() {
             gone += db.execute("DELETE FROM stop_line_held WHERE session_id=?1", [id])?;
             if row["what"] == "start" {
                 start.push(id.to_owned());
@@ -199,7 +254,7 @@ pub(super) fn snapshot(db: &Connection) -> Result<Value> {
     for mut row in query(db, "SELECT h.session_id AS sessionId, h.what, h.since FROM stop_line_held h JOIN sessions s ON s.id=h.session_id",
         "WHERE h.session_id NOT IN (SELECT session_id FROM deleted_sessions) AND h.session_id NOT IN (SELECT from_id FROM agent_swaps WHERE returned_at IS NULL) ORDER BY h.since", [])? {
         let id = field(&row, "sessionId").to_owned();
-        if let Some(why) = over(db, &id)?.filter(|_| !passed(db, &id).unwrap_or(false)) {
+        if let Some(why) = stops(db, &id)? {
             row["why"] = why;
             held.push(row);
         }

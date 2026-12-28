@@ -249,6 +249,7 @@ export function rail(s) {
     settings: ["Settings", "settings"],
     examples: ["Examples", "guide"],
     memory: ["Project memory", "bookmark"],
+    night: ["Night shift", "moon"],
     quotas: ["Quotas","clock"], costs: ["Costs","list"], tokens: ["Tokens","waves"], bycard: [T("By card","ต่อการ์ด"),"board"],
   };
   const {owner} = attentionItems(s.data,!global && Boolean(w?.sample));
@@ -297,6 +298,7 @@ export function rail(s) {
       dot:term.signal === "attention" ? "warn" : term.signal === "unread" ? "info" : term.signal === "working" ? "work" : "",
       muted:!termOk && !term.count, attrs:(!termOk && !term.count) ? 'aria-disabled="true"' : ""},
     {view:"quotas", label:T("Insights", "ข้อมูลเชิงลึก"), glyph:"chart", current:insightsOn},
+    !global && w && !w.sample && {view:"night", label:crumbWord("Night shift"), glyph:"moon", current:s.view === "night"},
     !global && w && !w.sample && {view:"memory", label:crumbWord("Project memory"), glyph:"bookmark", current:s.view === "memory", count:openNotes(s.data, w.id).length || ""},
   ].filter(Boolean).map(row => sideRow({act:row.act || "nav", view:row.view, cls:"nav-item", lead:icon(row.glyph, 16), label:row.label,
     current:row.current, badge:row.badge, count:row.count, dot:row.dot, muted:row.muted, title:row.title, attrs:row.attrs})).join("");
@@ -356,7 +358,7 @@ export function rail(s) {
 }
 const CRUMBS_TH = {
   Home: "หน้าแรก", Projects: "โปรเจกต์", "All projects": "ทุกโปรเจกต์", "Needs you": "รอคุณอยู่", Board: "บอร์ด",
-  Sessions: "เซสชัน", Terminal: "เทอร์มินัล", "Project memory": "ความจำของโปรเจกต์", Settings: "การตั้งค่า", Examples: "ตัวอย่าง", Quotas: "โควตา",
+  Sessions: "เซสชัน", Terminal: "เทอร์มินัล", "Project memory": "ความจำของโปรเจกต์", "Night shift": "กะกลางคืน", Settings: "การตั้งค่า", Examples: "ตัวอย่าง", Quotas: "โควตา",
   Costs: "ค่าใช้จ่าย", Tokens: "โทเค็น", Workspace: "โปรเจกต์", "This Mac": "Mac เครื่องนี้", "This PC": "PC เครื่องนี้",
 };
 const crumbWord = (en) => (chatTh() && CRUMBS_TH[en]) || en;

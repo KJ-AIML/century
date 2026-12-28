@@ -4,6 +4,14 @@
 import { chatTh } from "./chat-th.js";
 
 const TEXT = {
+  "Tick at least one card first.": "ติ๊กการ์ดอย่างน้อยหนึ่งใบก่อน",
+  "Choose who does this card.": "เลือกก่อนว่าให้ใครทำการ์ดใบนี้",
+  "Choose an agent Century runs on this computer.": "เลือกเอเจนต์ที่ Century รันบนเครื่องนี้",
+  "Choose at least one day.": "เลือกอย่างน้อยหนึ่งวัน",
+  "Choose a time.": "เลือกเวลา",
+  "Use one of your own projects.": "ใช้กับโปรเจกต์ของคุณเอง ไม่ใช่ตัวอย่าง",
+  "That rule can't be saved.": "บันทึกกฎข้อนี้ไม่ได้",
+  "Choose an amount for the stop line.": "เลือกค่าของเส้นหยุด",
   "This key is also used for another provider. Give each its own key. Starting the agent anyway.": "คีย์นี้ใช้กับผู้ให้บริการอื่นด้วย ควรแยกคีย์คนละตัว ยังเปิดเอเจนต์ตามปกติ",
   "MEMORY.md was changed here by hand and in the Space. Open Resources, choose which copy to keep, then try again.": "MEMORY.md ถูกแก้ด้วยมือในเครื่องนี้ และถูกแก้ใน Space ด้วย เปิดหน้าทรัพยากร เลือกว่าจะเก็บฉบับไหน แล้วลองใหม่",
   "Provider keys stay hidden.": "คีย์ API ของผู้ให้บริการจะแสดงค่าไม่ได้",
