@@ -296,6 +296,20 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
                 Ok(json!({"spaceId": space_id, "keyName": key_name, "configured": true}))
             }
         }
+        // Keys typed before the Space was set up here, under the ID it had then. A Space of this
+        // device that has that very ID keeps its own.
+        "space-secret-adopt" => {
+            let (from, to) = (required(p, "fromSpaceId", 160)?, required(p, "spaceId", 160)?);
+            let taken: bool = db.query_row(
+                "SELECT ?1=?2 OR EXISTS(SELECT 1 FROM local_spaces WHERE space_id=?1)", params![from, to], |r| r.get(0))?;
+            if taken { return Ok(json!({"moved": 0})); }
+            db.execute(
+                "INSERT INTO local_space_secrets(space_id,key_name,value,updated_at)
+                 SELECT ?2,key_name,value,updated_at FROM local_space_secrets WHERE space_id=?1
+                 ON CONFLICT(space_id,key_name) DO NOTHING", params![from, to])?;
+            let moved = db.execute("DELETE FROM local_space_secrets WHERE space_id=?1", [from])?;
+            Ok(json!({"moved": moved}))
+        }
         // Every Space this device is set up in (the background presence heartbeat).
         "space-local-ids" => {
             let mut stmt = db.prepare("SELECT space_id FROM local_spaces ORDER BY space_id")?;

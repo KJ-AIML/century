@@ -211,7 +211,9 @@ fn space_detail(team: &Team, p: &Value) -> Result<Value, String> {
             &json!({"relayId": relay, "ids": [ctx.remote_space_id]}),
         )?;
         let Some(local) = ctx.local_space_id.as_deref() else {
-            // Not set up on this device: nothing local to merge.
+            // Not set up on this device: only keys saved in the setup screen are here.
+            let early = team.store().team("space-local-get", &json!({"spaceId": ctx.remote_space_id}))?;
+            remote["secretKeys"] = early["secretKeys"].clone();
             return Ok(remote);
         };
         if remote["space"].is_object() {
@@ -567,6 +569,10 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
         }),
     )?;
 
+    // Keys saved in the setup screen were kept under the relay's ID: the Space has its own now.
+    if let (Some(_), None, Some(remote)) = (&ctx.relay_id, &ctx.local_space_id, &ctx.remote_space_id) {
+        team.store().team("space-secret-adopt", &json!({"fromSpaceId": remote, "spaceId": space_id}))?;
+    }
     if let Some(secrets) = p["secrets"].as_object() {
         for (k, v) in secrets {
             if let Some(val) = v.as_str().filter(|s| !s.trim().is_empty()) {

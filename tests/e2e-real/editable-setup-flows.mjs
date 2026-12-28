@@ -40,7 +40,7 @@ export function editableSetupFlows({ A, B }) {
       // A file added then deleted from the Space.
       await A.invoke("desktop.spaceFileSave", { spaceId: s.spaceId, relPath: "docs/SCRATCH.md", content: "# Scratch\n", updatedBy: "KJ" });
       const gone = await A.invoke("desktop.spaceFileDelete", { spaceId: s.spaceId, relPath: "docs/SCRATCH.md" });
-      assert.equal(gone.localCopy, "none", "A is not set up yet");
+      assert.equal(gone.localCopy, "removed", "A is set up, so its synced copy goes too");
       await assert.rejects(A.invoke("desktop.spaceFileDelete", { spaceId: s.spaceId, relPath: "docs/SCRATCH.md" }), /not found/i);
       await assert.rejects(A.invoke("desktop.spaceFileDelete", { spaceId: s.spaceId, relPath: "../x.md" }), /docs\/, rules\/ or share-resources/);
       await assert.rejects(A.invoke("desktop.spaceUpdate", { spaceId: s.spaceId, requiredKeys: [{ key: "lower" }] }), /capital letters/);
