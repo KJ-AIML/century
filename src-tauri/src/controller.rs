@@ -1051,7 +1051,10 @@ impl Controller {
         if session["mode"] != "linked" || !matches!(provider, "Claude" | "Codex" | "Grok" | "Agy" | "OpenCode" | "Pi") {
             return Err("Only a Claude, Codex, Agy, Grok, OpenCode or Pi terminal session runs in Century's terminal. A Codex session without a terminal runs managed: use Restart run.".into());
         }
-        crate::store::local_usage::find_native_executable(provider)?;
+        // On a Colab computer the tool is installed there, not here.
+        if !colab::is_there(&session) {
+            crate::store::local_usage::find_native_executable(provider)?;
+        }
         self.session_cwd(&session)?;
         if !is_in_app(&session) {
             self.store.apply("session.configure", json!({"sessionId": id, "runner": "in_app"}))?;
