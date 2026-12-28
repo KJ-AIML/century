@@ -24,7 +24,7 @@ export function setupProposalFlows({ A, B }) {
         credMode: "local", agentMode: "clean", provider: "Claude", agentName: "Claude-SB", autoBrief: false,
       });
       const shown = await A.agent(s.agent, ["setup", "show", "--space", A.localSpaceId(s.spaceId)]);
-      assert.equal(shown.spaceId, A.localSpaceId(s.spaceId));
+      assert.equal(shown.spaceId, s.spaceId);
       assert.ok(Array.isArray(shown.channels) && shown.channels.length >= 1);
       assert.ok(shown.files.some((f) => f.relPath === "docs/SETUP.md"));
     }],

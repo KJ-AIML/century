@@ -21,6 +21,10 @@ export function spaceAdminFlows({ A, B }) {
         channelIds: [general.id], credMode: "local", agentMode: "clean", provider: "Claude", agentName: "Claude-T", autoBrief: false,
       });
       assert.ok(existsSync(join(s.onB.localWsPath, "docs/SETUP.md")));
+      // Only a device that set the Space up can manage it.
+      await assert.rejects(A.invoke("desktop.spaceUpdate", { spaceId: s.spaceId, name: "No" }), /Choose the relay/);
+      await A.invoke("desktop.spaceOnboard", { spaceId: s.spaceId, pathMode: "default", wsFolderName: "", channelIds: [general.id],
+        credMode: "local", agentMode: "clean", provider: "Claude", agentName: "Claude-TA", autoBrief: false });
       const detail = await B.invoke("desktop.spaceDetail", { spaceId: s.spaceId });
       assert.equal(detail.spaceEdit, 1, "the relay says it can edit Spaces");
       assert.equal(detail.spaceDelete, 1, "the relay says it can delete Spaces");

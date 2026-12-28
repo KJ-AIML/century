@@ -29,6 +29,10 @@ export function editableSetupFlows({ A, B }) {
     }],
 
     ["editable setup: A edits rules/AGENTS.md, the brief and the layout, and adds a required key", async () => {
+      // Managing a Space needs it set up here: a first setup in its own folder, left again below.
+      const news = (await detail(A)).channels.find((c) => c.name === "news").id;
+      await A.invoke("desktop.spaceOnboard", { spaceId: s.spaceId, pathMode: "default", wsFolderName: "blank-prep-ws", channelIds: [news],
+        credMode: "local", agentMode: "clean", provider: "Claude", agentName: "Claude-Prep", autoBrief: false });
       await A.invoke("desktop.spaceFileSave", { spaceId: s.spaceId, relPath: "rules/AGENTS.md", content: "# Agents\n\nPost every handoff in #news.\n", updatedBy: "KJ" });
       await A.invoke("desktop.spaceUpdate", { spaceId: s.spaceId, pinnedBrief: "Blank Crew: say hello in #onboarding, then read rules/AGENTS.md." });
       await A.invoke("desktop.spaceUpdate", { spaceId: s.spaceId, requiredKeys: [{ key: "E2E_SHARED_KEY", description: "Review bot token", required: true }, { key: "SPACE_TOOL_KEY", description: "Optional tool", required: false }] });
@@ -45,6 +49,7 @@ export function editableSetupFlows({ A, B }) {
       assert.equal(d.space.blueprint.credentials[0].key, "CENTURY_RELAY_SECRET", "the relay key stays first");
       assert.ok(!JSON.stringify(d).includes("never-a-value"));
       assert.deepEqual(layoutOf(d), ["docs", "rules", "share-resources", "design"]);
+      await A.invoke("desktop.spaceLeave", { spaceId: s.spaceId });
       // A sets up with the Space's layout; its brief goes to #onboarding (there is no #general).
       s.onA = await A.invoke("desktop.spaceOnboard", {
         spaceId: s.spaceId, pathMode: "default", wsFolderName: "", folders: layoutOf(d), channelIds: d.channels.filter((c) => c.kind === "chat").map((c) => c.id),
