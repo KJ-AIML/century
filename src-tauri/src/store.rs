@@ -19,6 +19,7 @@ mod away;
 mod board_order;
 mod board_rev;
 mod card_proposals;
+pub(crate) mod card_transfer;
 mod memory;
 pub(crate) mod card_tools;
 mod collaboration;
@@ -253,6 +254,7 @@ impl Store {
         stop_line::initialize(&tx)?;
         colab::initialize(&tx)?;
         night::initialize(&tx)?;
+        card_transfer::initialize(&tx)?;
         memory::initialize(&tx)?;
         turns::initialize(&tx)?;
         key_check::initialize(&tx)?;

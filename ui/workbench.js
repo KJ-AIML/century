@@ -16,7 +16,7 @@ const chapterTitles = {
   limits:"Inspect an account limit", layout:"Compare input focus"
 };
 const chapterNotes = {
-  compose:"Choose a participant, then inspect the models and reasoning levels its provider offers.",
+  compose:"Choose an agent, then inspect the models and reasoning levels its provider offers.",
   steps:"Open a milestone to inspect its substeps. The list follows this card across sessions.",
   limits:"Open the quota bar to see the latest provider reading and its reset time.",
   layout:"Choose a focus treatment, then try it in search, the model picker or a text field."

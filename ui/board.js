@@ -20,6 +20,7 @@ import { namedChip } from "./named-marks.js";
 import { askButton, cardAssignee, cardIssueChips, cardNotes, mineCards, cardProgressLine, cardResultLine, assigneeSelect } from "./agent-work.js";
 import { STAGE_LABELS, adjacentStage, beforeAt, boardOrder, createMoves, dropStage, hasOrder, landingIndex, passedThreshold, pointerIndex, reorderStep, restoreBefore, stageForKey, stageLabel, withPlacement } from "./board-dnd.js";
 import { agentFace, personMark } from "./faces.js";
+import { cardSpend } from "./insights.js";
 
 const SPACE_STAGES = ["open", "in_progress", "review", "done"];
 const isMac = () => /Mac/i.test(globalThis.navigator?.platform || "");
@@ -126,7 +127,7 @@ export function boardError(title, message) {
 // ---------- Local ----------
 
 function memberStrip(members, taskId, attention) {
-  if (!members.length) return `<button type="button" class="board-add-members bd-add-members" data-act="task-people" data-id="${esc(taskId)}" title="${T("Add participants to this task", "เพิ่มผู้ร่วมงานในงานนี้")}">${icon("plus", 12)}${T("Add sessions", "เพิ่มเซสชัน")}</button>`;
+  if (!members.length) return `<button type="button" class="board-add-members bd-add-members" data-act="task-people" data-id="${esc(taskId)}" title="${T("Add agents to this task", "เพิ่มเอเจนต์ในงานนี้")}">${icon("plus", 12)}${T("Add sessions", "เพิ่มเซสชัน")}</button>`;
   const avatars = members.map((peer) => {
     const { state, label } = sessionSignal(peer, attention.get(peer.id));
     let status = label;
@@ -189,8 +190,16 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
   const completed = stages.reduce((n, step) => n + (step.done ? totals.get(step.stage) || 0 : 0), 0);
   const distribution = stageDistribution(stages, totals);
   const pinned = (card) => needsOwner.has(card.id);
+  // The same cards as Needs you > Ready to check, and what each card cost this month (Insights > By card).
+  const review = new Set((s.data.review || []).map((row) => row.taskId));
+  const toCheck = cards.filter((card) => review.has(card.id)).length;
+  const spend = cardSpend(s);
+  const costChip = (id) => {
+    const cost = spend.get(id);
+    return cost ? `<span class="bd-cost" title="${esc(T("Estimated this month, at API rates", "ประมาณการเดือนนี้ ตามราคา API") + (cost.partial ? T(" · some usage has no price", " · บางส่วนไม่มีราคา") : ""))}">${esc(cost.text)}${cost.partial ? "+" : ""}</span>` : "";
+  };
   const ordered = boardOrder(cards);
-  const visible = filter === "archived" ? [] : ordered.filter((card) => (filter === "needs" ? needsOwner.has(card.id) : filter === "questions" ? exchanges.get(card.id)?.unanswered > 0 : true))
+  const visible = filter === "archived" ? [] : ordered.filter((card) => (filter === "needs" ? needsOwner.has(card.id) : filter === "check" ? review.has(card.id) : filter === "questions" ? exchanges.get(card.id)?.unanswered > 0 : true))
     .sort((a, b) => Number(pinned(b)) - Number(pinned(a)));
   const questionCards = [...exchanges.values()].filter((item) => item.unanswered > 0).length;
   const canInstallSkill = Boolean(project?.path && !project.sample && !project.folderless);
@@ -216,7 +225,7 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
       `${c.goal ? `<p class="board-goal">${esc(c.goal)}</p>` : ""}` +
       `${ask.length ? '<div class="board-requests">' + ask.map(requestPreview).join("") + "</div>" : ""}` +
       `${exchangePreview(exchanges.get(c.id), names) || update}</div>` +
-      `<div class="bd-foot">${memberStrip(members, c.id, attention)}<span class="bd-foot-r">${namedChip(s, c.id)}${count ? `<span class="bd-count" title="${T(`${count} post${count === 1 ? "" : "s"}`, `${count} โพสต์`)}">${icon("chat", 12)}${count}</span>` : ""}</span></div></article>`;
+      `<div class="bd-foot">${memberStrip(members, c.id, attention)}<span class="bd-foot-r">${namedChip(s, c.id)}${costChip(c.id)}${count ? `<span class="bd-count" title="${T(`${count} post${count === 1 ? "" : "s"}`, `${count} โพสต์`)}">${icon("chat", 12)}${count}</span>` : ""}</span></div></article>`;
   }
   function row(c) {
     const members = groups.get(c.id) || [];
@@ -227,7 +236,7 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
     return `<article class="work-card list-card bd-lrow${needs ? " needs-owner" : ""}${mark ? " " + mark : ""}" ${cardAttrs(model, c, c.title + ", " + label(c.stage))}>` +
       `<button type="button" class="board-list-row" data-act="task" data-id="${esc(c.id)}"><span class="bd-lglyph${needs ? " is-needs" : ""}">${icon(needs ? "shield" : "chat", 14)}</span><span class="bd-lt">${esc(c.title)}</span>${c.goal ? `<span class="bd-lm">${esc(c.goal)}</span>` : ""}</button>` +
       `${first ? `<button type="button" class="bd-lneeds${needs ? "" : " delegated"}" data-act="${first.request?.spec.kind === "cards" ? `task" data-at="${esc(first.row.questionId || "")}` : first.kind === "approval" ? "request" : first.kind === "terminal" ? "open-session-terminal" : "input"}" data-id="${esc(first.request?.spec.kind === "cards" ? first.task.id : first.row.id)}">${esc(requestLabel(first))}</button>` : ""}` +
-      `${namedChip(s, c.id)}${members.length ? memberStrip(members, c.id, attention) : ""}<span class="bd-tag">${esc(label(c.stage))}</span>` +
+      `${namedChip(s, c.id)}${costChip(c.id)}${members.length ? memberStrip(members, c.id, attention) : ""}<span class="bd-tag">${esc(label(c.stage))}</span>` +
       `${askButton(c.id)}<button type="button" class="board-card-brief bd-icon" data-act="copy-task-brief" data-id="${esc(c.id)}" title="${esc(T("Copy agent brief & board commands for ", "คัดลอก brief และคำสั่งบอร์ดของ ") + c.title)}" aria-label="${T("Copy brief", "คัดลอก brief")}">${icon("copy", 13)}</button>${moreButton(c)}</article>`;
   }
   function moreButton(c) {
@@ -247,9 +256,13 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
         `<button type="button" class="button bd-arow-btn is-danger" data-task-delete data-id="${esc(c.id)}" aria-label="${esc(T("Delete " + c.title, "ลบ " + c.title))}">${icon("trash", 13)}${esc(T("Delete…", "ลบ…"))}</button></li>`).join("") +
       `</ul></section>`;
   }
+  const local = project && !project.sample;
+  const transfer = (action, glyph, label) => `<button type="button" role="menuitem" data-act="${action}" data-id="${esc(project.id)}">${icon(glyph, 14)}<span>${esc(label)}</span></button>`;
   const menuItems = [
+    local ? transfer("bring-cards", "plus", T("Bring in cards", "นำการ์ดเข้า")) : "",
+    local && canInstallSkill ? transfer("save-cards", "folder", T("Save finished cards to the repo", "บันทึกการ์ดที่เสร็จแล้วลง repo")) : "",
     canInstallSkill ? `<button type="button" role="menuitem" data-act="install-board-skill" data-id="${esc(project.id)}" title="${T("Install century-board SKILL.md into .agents/skills and .claude/skills", "ติดตั้ง SKILL.md ของ century-board ลงใน .agents/skills และ .claude/skills")}">${icon("terminal", 14)}<span>${T("Install board skill", "ติดตั้ง skill ของบอร์ด")}</span></button>` : "",
-    visible.length ? `<button type="button" role="menuitem" class="board-open-desk" data-act="task" data-id="${esc(visible[0].id)}" title="${T("Read a card beside its participants and evidence", "อ่านการ์ดพร้อมผู้ร่วมงานและหลักฐาน")}">${icon("open", 14)}<span>${T("Open desk", "เปิดบทสนทนา")}</span></button>` : "",
+    visible.length ? `<button type="button" role="menuitem" class="board-open-desk" data-act="task" data-id="${esc(visible[0].id)}" title="${T("Read a card beside its agents and evidence", "อ่านการ์ดพร้อมเอเจนต์และหลักฐาน")}">${icon("open", 14)}<span>${T("Open desk", "เปิดบทสนทนา")}</span></button>` : "",
   ].filter(Boolean).join("");
   const actions = (menuItems ? `<details class="bd-menu"><summary class="bd-icon" title="${T("Board menu", "เมนูบอร์ด")}" aria-label="${T("Board menu", "เมนูบอร์ด")}">${icon("dots", 14)}</summary><div class="bd-menu-pop" role="menu">${menuItems}</div></details>` : "") +
     `<button type="button" class="button primary bd-new" data-act="new-task" data-bd-new>${icon("plus", 14)}${T("New task", "งานใหม่")}<kbd>${modKey()}⇧N</kbd></button>`;
@@ -259,13 +272,13 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
     title: T("Board", "บอร์ด"),
     topic: T(`${completed} of ${cards.length} task${cards.length === 1 ? "" : "s"} done · ${collaborators.size} session${collaborators.size === 1 ? "" : "s"}`, `เสร็จแล้ว ${completed} จาก ${cards.length} งาน · ${collaborators.size} เซสชัน`),
     actions,
-    filters: [["all", T("All", "ทั้งหมด"), cards.length], ["needs", T("Needs you", "รอคุณอยู่"), needsOwner.size], ["questions", T("Open questions", "คำถามค้าง"), scoped ? questionCards : null], ["archived", T("Archived", "เก็บถาวร"), archived.length]],
+    filters: [["all", T("All", "ทั้งหมด"), cards.length], ["check", T("To check", "รอตรวจ"), toCheck], ["needs", T("Needs you", "รอคุณอยู่"), needsOwner.size], ["questions", T("Open questions", "คำถามค้าง"), scoped ? questionCards : null], ["archived", T("Archived", "เก็บถาวร"), archived.length]],
     meter: distribution ? `<figure class="board-meter" title="${T("Tasks by stage", "งานตามสถานะ")}"><figcaption class="sr-only">${T("Tasks by stage", "งานตามสถานะ")}</figcaption>${distribution}<div class="portfolio-stages sr-only">${stageLegend(stages, totals)}</div></figure>` : "",
     card, row, suggested: project?.sample ? "" : cardsStrip(openRequests(s.data), s.data, { project: s.workspaceId }),
     // K-6: until the conversations are read, Open questions shows four question rows.
     filteredEmpty: filter === "archived" ? archivedView() : filter === "questions" && !scoped ? questionsSkeleton() : emptyState(
-      filter === "needs" ? T("No tasks need your response", "ไม่มีงานที่รอคุณ") : T("No open peer questions", "ไม่มีคำถามค้างระหว่างเซสชัน"),
-      filter === "needs" ? T("Cards that wait on an approval or an answer show up here.", "การ์ดที่รอการอนุญาตหรือคำตอบจะแสดงที่นี่") : scoped ? T("Questions between sessions show up here until someone answers.", "คำถามระหว่างเซสชันจะอยู่ที่นี่จนกว่าจะมีคนตอบ") : "",
+      filter === "check" ? T("Nothing to check", "ไม่มีงานรอตรวจ") : filter === "needs" ? T("No tasks need your response", "ไม่มีงานที่รอคุณ") : T("No open peer questions", "ไม่มีคำถามค้างระหว่างเซสชัน"),
+      filter === "check" ? T("Cards in a review column show up here.", "การ์ดในคอลัมน์รอตรวจจะแสดงที่นี่") : filter === "needs" ? T("Cards that wait on an approval or an answer show up here.", "การ์ดที่รอการอนุญาตหรือคำตอบจะแสดงที่นี่") : scoped ? T("Questions between sessions show up here until someone answers.", "คำถามระหว่างเซสชันจะอยู่ที่นี่จนกว่าจะมีคนตอบ") : "",
       `<button type="button" class="button" data-act="board-filter" data-filter="all">${T("Show all tasks", "แสดงงานทั้งหมด")}</button>`),
     noCards: emptyState(T("No tasks yet", "ยังไม่มีงาน"), T("A task is a shared card that people and sessions work on together.", "งานคือการ์ดที่คนและเซสชันทำร่วมกัน"), `<button type="button" class="button" data-act="new-task">${icon("plus", 14)}${T("Create a task", "สร้างงาน")}</button>`),
   };
@@ -306,7 +319,8 @@ export function spaceBoard(s, detail, ch) {
   // The Space board has no Needs you or question data yet (R8); those filters stay empty.
   // "Mine" (agent-work.js): cards assigned to this device or its agents.
   const mine = mineCards(s, detail, cards);
-  const visible = filter === "all" ? cards : filter === "mine" ? mine : [];
+  const toCheck = cards.filter((c) => c.stage === "review");
+  const visible = filter === "all" ? cards : filter === "mine" ? mine : filter === "check" ? toCheck : [];
   const moves = s.boardMoves;
   const totals = new Map();
   for (const c of cards) totals.set(c.stage, (totals.get(c.stage) || 0) + 1);
@@ -345,11 +359,11 @@ export function spaceBoard(s, detail, ch) {
     topic: channelTopic(ch.topic) || T(`Shared board for ${sp.name} · synced across devices`, `บอร์ดงานกลางของ ${sp.name} · ซิงก์ทุกเครื่อง`),
     actions: iconButton("refresh", "refresh-space", T("Refresh", "รีเฟรช")) +
       `<button type="button" class="button primary bd-new" data-act="space-board-new" data-bd-new>${icon("plus", 14)}${T("New card", "การ์ดใหม่")}<kbd>${modKey()}⇧N</kbd></button>`,
-    filters: [["all", T("All", "ทั้งหมด"), cards.length], ["mine", T("Mine", "ของฉัน"), mine.length], ["needs", T("Needs you", "รอคุณอยู่"), 0], ["questions", T("Open questions", "คำถามค้าง"), 0]],
+    filters: [["all", T("All", "ทั้งหมด"), cards.length], ["mine", T("Mine", "ของฉัน"), mine.length], ["check", T("To check", "รอตรวจ"), toCheck.length], ["needs", T("Needs you", "รอคุณอยู่"), 0], ["questions", T("Open questions", "คำถามค้าง"), 0]],
     meter: cards.length ? `<figure class="board-meter" title="${T("Cards by stage", "การ์ดตามสถานะ")}"><figcaption class="sr-only">${T("Cards by stage", "การ์ดตามสถานะ")}</figcaption>${stageDistribution(stages, totals)}<div class="portfolio-stages sr-only">${stageLegend(stages, totals)}</div></figure>` : "",
     card, row, composer, suggested: cardsStrip(openRequests(s.data), s.data, { space: sp.id }),
-    filteredEmpty: emptyState(filter === "mine" ? T("Nothing assigned to you or your agents", "ยังไม่มีงานที่มอบให้คุณหรือเอเจนต์ของคุณ") : filter === "needs" ? T("No cards need your response", "ไม่มีการ์ดที่รอคุณ") : T("No open questions", "ไม่มีคำถามค้าง"),
-      filter === "mine" ? T("Assign a card or an issue to see it here.", "มอบหมายการ์ดหรือ Issue แล้วจะเห็นที่นี่") : T("This Space board does not track approvals or questions yet.", "บอร์ดของ Space นี้ยังไม่ติดตามคำขออนุญาตหรือคำถาม"),
+    filteredEmpty: emptyState(filter === "mine" ? T("Nothing assigned to you or your agents", "ยังไม่มีงานที่มอบให้คุณหรือเอเจนต์ของคุณ") : filter === "check" ? T("Nothing to check", "ไม่มีงานรอตรวจ") : filter === "needs" ? T("No cards need your response", "ไม่มีการ์ดที่รอคุณ") : T("No open questions", "ไม่มีคำถามค้าง"),
+      filter === "mine" ? T("Assign a card or an issue to see it here.", "มอบหมายการ์ดหรือ Issue แล้วจะเห็นที่นี่") : filter === "check" ? T("Cards in Review show up here.", "การ์ดในคอลัมน์รอตรวจจะแสดงที่นี่") : T("This Space board does not track approvals or questions yet.", "บอร์ดของ Space นี้ยังไม่ติดตามคำขออนุญาตหรือคำถาม"),
       `<button type="button" class="button" data-act="board-filter" data-scope="space" data-filter="all">${T("Show all cards", "แสดงการ์ดทั้งหมด")}</button>`),
     noCards: emptyState(T("No cards yet", "ยังไม่มีการ์ด"), T("Cards on this board sync to every device in the Space.", "การ์ดบนบอร์ดนี้ซิงก์ไปทุกเครื่องใน Space"), `<button type="button" class="button" data-act="space-board-new">${icon("plus", 14)}${T("New card", "การ์ดใหม่")}</button>`),
   };
@@ -410,7 +424,8 @@ export function installBoard(app) {
     if (!card) return;
     const stages = stagesFor(kind);
     const name = (stage) => stages.find((step) => step.stage === stage)?.label || stageLabel(stage);
-    const ordered = orderable();
+    // A card moved from the sidebar has no board on screen; Local cards always keep their order.
+    const ordered = root() ? orderable() : kind === "local" && hasOrder(cardsFor(kind));
     if (!ordered) delete request.before;
     if (request.before !== undefined && request.to === card.stage && request.before === restoreBefore(cardsFor(kind), card.id)) return; // dropped where it was
     const move = moves.begin({
@@ -600,8 +615,10 @@ export function installBoard(app) {
   // Re-attach the menu's card after a repaint replaced the DOM.
   state.boardAfterPaint = () => {
     const board = root();
+    const last = moves.last;
+    moves.forget(board ? board.dataset.scope : state.activeSpaceId || state.workspaceId || "");
+    if (last && !moves.last) document.querySelector("#board-toasts [data-bd-undo]")?.closest(".bd-toast")?.remove();
     if (!board) { closeMenu(false); endDrag(false); return; }
-    moves.forget(board.dataset.scope);
     if (menu && !menu.card.isConnected) menu.card = cardEl(menu.id) || menu.card;
     if (drag && !drag.source.isConnected) {
       // A repaint replaced the board mid-drag: the render kept the placeholder and target; re-link them.
@@ -638,7 +655,7 @@ export function installBoard(app) {
     const field = e.target.closest?.("input, textarea, select, [contenteditable=''], [contenteditable='true']");
     if (field || document.querySelector("dialog[open]#modal")) return;
     const mod = e.metaKey || e.ctrlKey;
-    if (mod && !e.altKey && shortcutKey(e, "z") && !e.shiftKey && root() && moves.last) {
+    if (mod && !e.altKey && shortcutKey(e, "z") && !e.shiftKey && moves.last && (root() || document.querySelector("#board-toasts [data-bd-undo]"))) {
       e.preventDefault(); e.stopPropagation(); undo(); return;
     }
     if (mod && e.shiftKey && !e.altKey && shortcutKey(e, "n") && root()) {
@@ -675,5 +692,7 @@ export function installBoard(app) {
     }
   }, true);
 
-  return { moves, undo, openMenu: (id) => { const el = cardEl(id); if (el) openMenu(el); }, forget: (scope) => moves.forget(scope) };
+  // A local card moved from its menu: the board may not be the page on screen.
+  const move = (id, to) => run({ kind: "local", id, to, scope: state.workspaceId || "" });
+  return { moves, undo, move, openMenu: (id) => { const el = cardEl(id); if (el) openMenu(el); }, forget: (scope) => moves.forget(scope) };
 }

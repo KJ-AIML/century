@@ -2,6 +2,7 @@ import { installLocalPages } from "./local-pages.js";
 import { installPanelComments } from "./panel-comments.js";
 import { icon, esc, avatar, approvalOrigin, projectStages, roomDeviceLabel, setDevicePresence, setAgentWork, shortcutKey, stageWord } from "./visuals.js";
 import { renderOnboardingDesk } from "./onboard-variants.js";
+import { appSizeOf, installAppSize } from "./app-size.js";
 import { settingsPage, readSettings, saveSettings, resetSettings, applySettingsToDom, renderRailProfile, ACCENT_COLORS, THEME_MODES, SETTINGS_PAGES, SURFACES } from "./settings.js";
 import { AGENT_PICTURES } from "./faces.js";
 import { updateController, updateNotice } from "./updates.js";
@@ -71,6 +72,8 @@ import { syncThaiWrap } from "./thai-wrap.js";
 import { installNotify } from "./notify.js";
 import { createSyncWatch, createGate, watchList, LOCAL_CHECK_MS, LEGACY_DETAIL_MS, LEGACY_SPACES_MS, SAFETY_MS } from "./sync-watch.js";
 import { installAgentWork, readAssignee } from "./agent-work.js";
+import { wordHint } from "./words.js";
+import { installFirstDay } from "./first-day.js";
 import { installTaskMenu } from "./task-menu.js";
 import { paletteDialog, paletteItems, scopesHtml, resultsHtml, loadRecent, saveRecent, clearRecent, nextScope, includeSample } from "./search-palette.js";
 import { THREAD_PAGE, threadPage, windowFor, mergeThread } from "./thread-window.js";
@@ -88,6 +91,7 @@ import { installRequests } from "./requests.js";
 import { installReadyCheck } from "./ready-check.js";
 import { installAway } from "./away.js";
 import { installPhone } from "./phone-notify.js";
+import { installCardTransfer } from "./card-transfer.js";
 import { installSuggestedCards } from "./suggested-cards.js";
 import { agentCards, installTurns } from "./turns.js";
 import { installOptionChips } from "./option-chips.js";
@@ -603,7 +607,8 @@ function paint() {
   const nav = rail(state);
   patch($("nav"), nav.nav);
   patch($("rail-sessions"), nav.peers);
-  const sessGroup = $("rail-sessions")?.closest("details.rail-group");
+  const sessGroup = $("rail-sessions")?.closest("details.rail-group"), agentsWord = sessGroup?.querySelector("summary > span");
+  if (agentsWord) agentsWord.title = wordHint("agent");
   if (sessGroup && sessions(state).length > 0 && !sessGroup.dataset.userToggled) {
     sessGroup.open = true;
   }
@@ -1919,6 +1924,10 @@ async function act(button) {
     announce(id === "logo" ? tr("Agents show their provider logo.", "เอเจนต์ใช้โลโก้ผู้ให้บริการแล้ว") : tr("Agents show their own face.", "เอเจนต์ใช้หน้าของตัวเองแล้ว"));
     return;
   }
+  if (action === "set-app-size") {
+    changeAppSize(Number(id));
+    return;
+  }
   if (action === "set-ui-density" && ["compact", "default", "comfortable"].includes(id)) {
     const next = saveSettings({ uiDensity: id });
     applySettingsToDom(state, next);
@@ -2702,6 +2711,10 @@ async function act(button) {
           hint: tr("Select and copy the agent brief below.", "เลือกและคัดลอก brief ให้เอเจนต์ด้านล่าง"),
         });
       return;
+    }
+    if (["bring-cards", "save-cards", "transfer-apply", "transfer-undo"].includes(action)) {
+      button.closest(".bd-menu")?.removeAttribute("open");
+      return await cardTransfer(action, id);
     }
     if (action === "install-board-skill") {
       await invoke("board.installSkill", { workspaceId: id });
@@ -3839,11 +3852,13 @@ document.addEventListener("submit", (e) => {
 installNeeds({ state, paint: () => paint() });
 // Agent requests: answer buttons on request cards (thread and Needs you).
 installReadyCheck({ state, invoke, refresh: () => refresh(), paint: () => paint(), announce,
-  openCard: (id) => openTask(id), openChanges: (sessionId) => { openReview(state, sessionId); paint(); } });
+  openCard: (id) => openTask(id), closeModal: () => closeModal(), openChanges: (sessionId) => { openReview(state, sessionId); paint(); } });
 const phone = installPhone({ state, invoke, refresh: () => refresh(), paint: () => paint(), confirm: confirmDialog,
   openSettings: () => { state.settingsPage = "notifications"; state.activeSpaceId = ""; state.activeSpaceChannelId = ""; navigate("settings"); } });
+installFirstDay({ paint: () => paint(), announce: (text) => announce(text) });
 installAway({ state, invoke, refresh: () => refresh(), paint: () => paint() });
 installRequests({ state, invoke, refresh: () => refresh(), announce, paint: () => paint() });
+const cardTransfer = installCardTransfer({ state, invoke, refresh: () => refresh(), openDialog, paintDialog });
 installSuggestedCards({ state, invoke, refresh: () => refresh(), announce, reloadSpace: async (id) => { if (state.activeSpaceId === id) await loadSpaceDetail(id, { keepChannel: true }); } });
 installTurns({ state, invoke, refresh: () => refresh(), announce });
 installOptionChips({ state, invoke, refresh: () => refresh(), announce });
@@ -4091,7 +4106,7 @@ const agentWork = installAgentWork({
   selectChannel: (channelId) => document.querySelector(`.space-ch-btn[data-id="${CSS.escape(channelId)}"]`)?.click(),
   openTerminal: (row) => openTaskTerminal({ taskId: "session:" + row.id, title: row.name, workspaceName: state.data.workspaces.find((w) => w.id === row.workspaceId)?.name, invoke, onError: showError }),
 });
-installBoard({
+const boardMove = installBoard({
   state,
   paint: () => paint(),
   invoke: (op, payload) => invoke(op, payload),
@@ -4100,6 +4115,14 @@ installBoard({
   workflow: () => projectStages(state.data, state.workspaceId),
   detailError,
 });
+function changeAppSize(size) {
+  const next = saveSettings({ appSize: appSizeOf(size) });
+  applySettingsToDom(state, next);
+  paint();
+  announce(tr(`App size ${next.appSize}%.`, `ขนาดทั้งแอป ${next.appSize}%`));
+}
+installAppSize({ size: () => readSettings().appSize, change: changeAppSize });
+window.addEventListener("century-app-size", () => { if (state.view === "settings") paint(); });
 // QA play O5: Tab and Shift+Tab wrap inside an open modal dialog instead of leaving it for
 // <body> (the palette handles its own Tab first and marks the event handled).
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -4494,6 +4517,7 @@ installTaskMenu({
   openDialog: (d) => openDialog(d),
   closeModal: () => closeModal(),
   announce: (text, error) => announce(text, error),
+  move: (id, stage) => boardMove.move(id, stage),
   detailError,
 });
 staticWords(state.settings?.language === "th");

@@ -8,6 +8,7 @@
 //   right : Batch 2 P2, docked over the Terminal tab's slot in the right work panel.
 // Every terminal.* call, the read loop, input, resize and fit are unchanged: moving between places
 // moves this one dialog, so a terminal keeps its xterm, input queue, read cursor and native ID.
+import { appZoom } from "./app-size.js";
 import { icon } from "./visuals.js";
 import { T, chatTh } from "./chat-th.js";
 import {
@@ -503,6 +504,13 @@ function show(row, focus = true) {
   scheduleRead(row, 0);
 }
 
+// 13 px on screen at every app size (app-size.js): the page zoom is taken out of the font.
+const textSize = () => Math.round((13 / appZoom()) * 100) / 100;
+if (typeof window !== "undefined") window.addEventListener?.("century-app-size", () => {
+  for (const row of terminals.values()) row.xterm.options.fontSize = textSize();
+  requestAnimationFrame(() => { if (selected) fitScreen(selected); });
+});
+
 function fitScreen(row) {
   if (!row || !dock?.open || !row.xterm.element || !row.host.clientWidth || !row.host.clientHeight || row.host.hidden) return;
   const size = row.fit.proposeDimensions();
@@ -652,7 +660,7 @@ export async function openTaskTerminal(options) {
   host.setAttribute("aria-label", title + (isAgentTab(taskId) ? T(" agent terminal", " เทอร์มินัลของเอเจนต์") : IS_WIN ? " PowerShell" : T(" shell", " เชลล์")));
   screens.append(host);
   const xterm = new window.Terminal({cols:80, rows:24, cursorBlink:!matchMedia("(prefers-reduced-motion: reduce)").matches,
-    fontFamily:'"Century Mono", Consolas, monospace', fontSize:13, scrollback:2000, theme:colors(),
+    fontFamily:'"Century Mono", Consolas, monospace', fontSize:textSize(), scrollback:2000, theme:colors(),
     screenReaderMode:true, disableStdin:true, allowProposedApi:false});
   const fit = new window.FitAddon.FitAddon();
   xterm.loadAddon(fit);

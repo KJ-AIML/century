@@ -1,5 +1,6 @@
 import { avatar, esc, icon } from "./visuals.js";
 import { personName } from "./chat-th.js";
+import { APP_SIZES, appSizeLimited, appSizeOf, setAppSize } from "./app-size.js";
 import { readingSize, readingSizeOptions } from "./reader.js";
 import { notificationsPanel } from "./notify-prefs.js";
 import { libraryPanel } from "./agent-library.js";
@@ -42,6 +43,7 @@ const DEFAULTS = {
   uiDensity: "compact",
   uiSurface: "flat",
   agentPicture: "face",
+  appSize: 100,
   appearanceVersion: 3,
   autoInstallSkill: true,
   quotaAlertThreshold: 20,
@@ -69,6 +71,7 @@ export function readSettings() {
     uiDensity: ["compact", "default", "comfortable"].includes(parsed.uiDensity) ? parsed.uiDensity : DEFAULTS.uiDensity,
     uiSurface: SURFACES.includes(parsed.uiSurface) ? parsed.uiSurface : DEFAULTS.uiSurface,
     agentPicture: AGENT_PICTURES.includes(parsed.agentPicture) ? parsed.agentPicture : DEFAULTS.agentPicture,
+    appSize: appSizeOf(parsed.appSize),
     appearanceVersion: DEFAULTS.appearanceVersion,
     autoInstallSkill: typeof parsed.autoInstallSkill === "boolean" ? parsed.autoInstallSkill : DEFAULTS.autoInstallSkill,
     quotaAlertThreshold: [10, 15, 20, 25, 30].includes(Number(parsed.quotaAlertThreshold))
@@ -133,6 +136,7 @@ export function applySettingsToDom(state, customSettings = null) {
   root.dataset.uiDensity = cfg.uiDensity;
   root.dataset.surface = cfg.uiSurface;
   setAgentPicture(cfg.agentPicture);
+  setAppSize(cfg.appSize);
   root.lang = cfg.language === "th" ? "th" : "en";
 
   if (state) {
@@ -253,6 +257,10 @@ export function settingsPage(state) {
         row(t("Surface", "พื้นผิว"), t("Liquid adds depth and gloss; Flat uses solid fills and hairlines", "ลิควิด มีมิติและความเงา ส่วน เรียบ ใช้สีทึบและเส้นขอบบาง"), seg("set-ui-surface", cfg.uiSurface, [["liquid", t("Liquid", "ลิควิด")], ["flat", t("Flat", "เรียบ")]], t("Surface", "พื้นผิว"))) +
         row(t("Agent picture", "รูปของเอเจนต์"), t("Changes everywhere at once, on this computer only", "เปลี่ยนพร้อมกันทุกหน้า เฉพาะเครื่องนี้"), seg("set-agent-picture", cfg.agentPicture, [["face", t("Agent face", "หน้าเอเจนต์")], ["logo", t("Provider logo", "โลโก้ผู้ให้บริการ")]], t("Agent picture", "รูปของเอเจนต์"))) +
         row(t("Density", "ความหนาแน่น"), t("Row and control height", "ความสูงของแถวและปุ่ม"), seg("set-ui-density", cfg.uiDensity, [["compact", t("Compact", "กะทัดรัด")], ["default", t("Default", "ปกติ")], ["comfortable", t("Comfortable", "โปร่ง")]], t("Density", "ความหนาแน่น"))) +
+        row(t("App size", "ขนาดทั้งแอป"), appSizeLimited()
+          ? t(`This window is too narrow for ${cfg.appSize}%. Make it wider to see the full size`, `หน้าต่างแคบเกินไปสำหรับ ${cfg.appSize}% ขยายหน้าต่างเพื่อให้ได้ขนาดเต็ม`)
+          : t("Text, buttons and spacing. Terminal text keeps its own size", "ตัวอักษร ปุ่ม และระยะห่าง ตัวอักษรในเทอร์มินัลใช้ขนาดของตัวเอง"),
+        seg("set-app-size", cfg.appSize, APP_SIZES.map((n) => [n, n + "%"]), t("App size", "ขนาดทั้งแอป"))) +
         row(t("Message text size", "ขนาดตัวอักษรข้อความ"), t("Conversations and the reader", "บทสนทนาและหน้าอ่าน"),
           `<span class="ap-select-wrap"><select class="ap-select" data-change="reader-size" aria-label="${t("Message text size", "ขนาดตัวอักษรข้อความ")}">${readingSizeOptions(readingSize(state.readerSize))}</select>${icon("down", 12)}</span>`) +
         row(t("Reduce motion", "ลดการเคลื่อนไหว"), state.systemReduced ? t("On because your system asks for reduced motion", "เปิดอยู่เพราะระบบขอให้ลดการเคลื่อนไหว") : t("Stops moving backgrounds and slow transitions", "หยุดพื้นหลังที่เคลื่อนไหวและการเปลี่ยนภาพช้า ๆ"),

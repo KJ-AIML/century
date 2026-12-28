@@ -1112,7 +1112,8 @@ function cardLimit(prefs) {
   } catch { return 0; }
 }
 
-function cardCosts(state,prefs,example,now) {
+/** This month's usage matched to the card its agent held: `{ start, usage, holds, cards, shared, unmatched }`. */
+function cardUse(state,example,now) {
   const today = new Date(now);
   const start = new Date(today.getFullYear(),today.getMonth(),1).getTime();
   const project = state.insights?.workspaceId === state.workspaceId ? state.insights : {};
@@ -1147,6 +1148,21 @@ function cardCosts(state,prefs,example,now) {
     card.periods.add(h);
     card.rows.push(row);
   }
+  return {start,usage,holds,cards,shared,unmatched};
+}
+
+/** Per card id this month: `{ usd, partial, text }`, for the board (board.js). Cards without a known price are left out. */
+export function cardSpend(state) {
+  const prefs = insightPreferences(state), out = new Map();
+  for (const [id,card] of cardUse(state,false,nowFor(state)).cards) {
+    const total = totalFor(card.rows,row => costOf(row,prefs.rates));
+    if (measured(total.value)) out.set(id,{usd:total.value,partial:total.known < card.rows.length,text:money(total.value)});
+  }
+  return out;
+}
+
+function cardCosts(state,prefs,example,now) {
+  const {start,usage,holds,cards,shared,unmatched} = cardUse(state,example,now);
   const cost = rows => totalFor(rows,row => costOf(row,prefs.rates));
   const list = [...cards.values()].map(card => {
     const total = cost(card.rows);

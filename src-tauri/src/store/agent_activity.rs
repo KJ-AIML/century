@@ -7,7 +7,8 @@
 //!   ends: the row expires at start + timeout (+ a little).
 //! - Snapshot annotations on every session: `listening` (inside a wait now) and `awaitingReply`
 //!   (the newest question addressed to it, in the last ten minutes, has no answer and the agent
-//!   has posted nothing since: it is thinking / replying).
+//!   has posted nothing since: it is thinking / replying). `readSeq`: the newest post its
+//!   `century-board wait` went past, so the owner's post can say "Seen" (ui/views.js).
 //! - On-call wake (KJ's real use, 2026-12-22: Claude-Mac ended its turn after 30 min of waits
 //!   and never saw #1584): `session.oncall` lists, per terminal agent, the inbox rows it has not
 //!   handled yet (`pending`: not past its wait cursor, not replied to, nothing posted on that
@@ -184,6 +185,10 @@ pub(super) fn annotate(db: &Connection, sessions: &mut Value) -> Result<()> {
         .into_iter()
         .map(|r| field(&r, "id").to_owned())
         .collect();
+    let read: std::collections::HashMap<String, Value> = query(db, "SELECT session_id AS id, after FROM session_read_cursor", "", [])?
+        .into_iter()
+        .map(|r| (field(&r, "id").to_owned(), r["after"].clone()))
+        .collect();
     let pending: std::collections::HashMap<String, Value> =
         pending(db)?.into_iter().map(|r| (field(&r, "sessionId").to_owned(), r)).collect();
     let waiting: std::collections::HashMap<String, Value> = query(
@@ -201,6 +206,9 @@ pub(super) fn annotate(db: &Connection, sessions: &mut Value) -> Result<()> {
     for session in sessions.as_array_mut().into_iter().flatten() {
         let id = field(session, "id").to_owned();
         session["listening"] = json!(listening.contains(&id));
+        if let Some(after) = read.get(&id) {
+            session["readSeq"] = after.clone();
+        }
         // A quiet terminal outside a wait is idle, not thinking (2026-12-22: Claude-Mac showed
         // "Thinking / replying…" for minutes while it sat at its prompt).
         if let Some(q) = waiting.get(&id).filter(|_| !idle.contains(&id)) {
@@ -248,6 +256,12 @@ mod tests {
         // A zero-second wait expires after the grace period only; still listening now.
         assert_eq!(session(&snap(), &cal)["listening"], true);
         assert!(store.apply("session.listen", json!({"sessionId": "nobody"})).is_err());
+        // The newest post a wait went past; an older cursor never takes it back.
+        assert!(session(&snap(), &cal).get("readSeq").is_none());
+        for after in [7, 3] {
+            store.apply("session.listen", json!({"sessionId": cal, "seconds": 0, "after": after})).unwrap();
+            assert_eq!(session(&snap(), &cal)["readSeq"], 7);
+        }
 
         // A question to Cal: replying until Cal answers it.
         let q = store.apply("message.post", json!({"taskId": task["id"], "kind": "question", "recipientId": cal, "body": "ทำไรจาร"})).unwrap();

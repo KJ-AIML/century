@@ -1,10 +1,13 @@
-// Archive / Delete for local tasks (cards). Opens from a card's "…" button, a right-click
+// Move, Send back, Archive and Delete for local tasks (cards). Opens from a card's "…" button, a right-click
 // (or Shift+F10 / the Menu key) on a Local board card, list row or sidebar TASKS row, and the
 // Board's Archived section (Restore / Delete…). Archive is undoable from the toast; Delete asks
 // first (dialog type "task-delete", rendered by taskDeleteDialog) and the backend refuses it
 // while an agent runs, an approval is open or the card is linked to a Space channel.
 // Uses its own data-task-* attributes, so app.js's [data-act] handler never sees these buttons.
-import { esc, icon } from "./visuals.js";
+import { esc, icon, projectStages, stageTone, stageWord } from "./visuals.js";
+import { stageRing } from "./sidebar.js";
+import { agentFace } from "./faces.js";
+import { sendBackTo } from "./ready-check.js";
 
 const th = (s) => s?.settings?.language === "th";
 const T = (s, en, thai) => (th(s) ? thai : en);
@@ -29,7 +32,7 @@ export function taskDeleteDialog(s) {
 /**
  * @param {{ state: any, invoke: (op: string, p?: any) => Promise<any>, refresh: () => Promise<any>,
  *   openDialog: (d: any) => void, closeModal: () => void, announce: (t: string, err?: boolean) => void,
- *   detailError: (e: any) => string }} app
+ *   move: (id: string, stage: string) => Promise<any>, detailError: (e: any) => string }} app
  */
 export function installTaskMenu(app) {
   const { state } = app;
@@ -55,16 +58,27 @@ export function installTaskMenu(app) {
     menu.setAttribute("aria-label", t(task.title + " actions", "การทำงานของ " + task.title));
     const item = (attr, glyph, label, extra = "") =>
       `<button type="button" role="menuitem" class="ctx-item${extra.includes("danger") ? " danger" : ""}" ${attr} data-id="${esc(task.id)}"${extra.includes("disabled") ? ' disabled title="' + esc(t("Sample tasks belong to the recorded example", "งานตัวอย่างเป็นส่วนหนึ่งของตัวอย่างที่บันทึกไว้")) + '"' : ""}>${icon(glyph, 15)}<span>${esc(label)}</span></button>`;
+    const stages = projectStages(state.data, task.workspaceId);
+    const moveItems = stages.map((step) => {
+      const on = step.stage === task.stage;
+      return `<button type="button" role="menuitemradio" aria-checked="${on}" class="ctx-item" data-task-move="${esc(step.stage)}" data-id="${esc(task.id)}">${stageRing(stageTone(step))}<span>${esc(stageWord(step.stage, step.label))}</span>${on ? icon("check", 14) : ""}</button>`;
+    }).join("");
+    const to = sendBackTo(state.data, task.id);
+    const back = to ? '<div class="ctx-sep" role="separator"></div>' +
+      `<button type="button" role="menuitem" class="ctx-item" data-task-back data-id="${esc(task.id)}">${to.agent ? agentFace(to.agent, "ctx-face") : icon("corner", 15)}<span>${esc(to.agent ? t(`Send back to ${to.agent.name}…`, `ส่งกลับให้ ${to.agent.name}…`) : t("Send back…", "ส่งกลับ…"))}</span><small>${esc(t("with a note", "เขียนสิ่งที่ต้องแก้"))}</small></button>` : "";
     menu.innerHTML =
       `<div class="ctx-head"><strong>${esc(task.title)}</strong><small>${esc(t("Task", "งาน"))}</small></div>` +
       item("data-task-open", "open", t("Open task", "เปิดงาน")) +
+      `<div class="ctx-sep" role="separator"></div><div role="group" aria-label="${esc(t("Move to", "ย้ายไป"))}"><div class="ctx-label" aria-hidden="true">${esc(t("Move to", "ย้ายไป"))}</div>${moveItems}</div>` + back +
+      '<div class="ctx-sep" role="separator"></div>' +
       item("data-task-archive", "archive", t("Archive", "เก็บถาวร")) +
       '<div class="ctx-sep" role="separator"></div>' +
       item("data-task-delete", "trash", t("Delete…", "ลบ…"), "danger" + (sample ? " disabled" : ""));
     document.body.append(menu);
     const pad = 8, box = menu.getBoundingClientRect();
     menu.style.left = Math.min(Math.max(pad, x), innerWidth - box.width - pad) + "px";
-    menu.style.top = (y + box.height + pad > innerHeight ? Math.max(pad, y - box.height) : y) + "px";
+    // Below the pointer, else above it, else as low as the window allows (long project workflows).
+    menu.style.top = (y + box.height + pad <= innerHeight ? y : y - box.height >= pad ? y - box.height : Math.max(pad, innerHeight - box.height - pad)) + "px";
     menu.querySelector(".ctx-item:not([disabled])")?.focus({ preventScroll: true });
   }
 
@@ -152,7 +166,7 @@ export function installTaskMenu(app) {
       if (task) open(task, more, r.left, r.bottom + 4);
       return;
     }
-    const target = e.target.closest?.("[data-task-open], [data-task-archive], [data-task-delete], [data-task-restore], [data-task-undo], [data-task-confirm-delete]");
+    const target = e.target.closest?.("[data-task-open], [data-task-move], [data-task-back], [data-task-archive], [data-task-delete], [data-task-restore], [data-task-undo], [data-task-confirm-delete]");
     if (!target) {
       if (menu && !menu.contains(e.target)) close();
       return;
@@ -162,6 +176,8 @@ export function installTaskMenu(app) {
     const id = target.dataset.id;
     close();
     if (target.hasAttribute("data-task-open")) document.querySelector(`[data-act="task"][data-id="${CSS.escape(id)}"]`)?.click();
+    else if (target.hasAttribute("data-task-move")) { if (find(id)?.stage !== target.dataset.taskMove) app.move(id, target.dataset.taskMove); }
+    else if (target.hasAttribute("data-task-back")) app.openDialog({ type: "task-back", id, title: find(id)?.title || "" });
     else if (target.hasAttribute("data-task-archive")) archive(id, true);
     else if (target.hasAttribute("data-task-restore")) archive(id, false);
     else if (target.hasAttribute("data-task-undo")) { target.closest(".bd-toast")?.remove(); archive(id, false); }

@@ -331,7 +331,7 @@ function insightsFixtures() {
     ["เพิ่มเทสต์ให้ relay","Molt","Claude",9,300000,.42]
   ]) {
     const ended = NOW - project.holds.length * H, started = ended - mins * 60000;
-    project.holds.push({taskId:title,title,sessionId:name,name,provider,started,ended,done:true});
+    project.holds.push({taskId:{'Relay v2 deploy':'t5','Auto-clone blueprint repos':'t1','Design system audit':'t3'}[title]||title,title,sessionId:name,name,provider,started,ended,done:true});
     project.cardUsage.push({sessionId:name,provider,at:started,input:tokens,output:0,costUsd});
   }
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
@@ -445,6 +445,7 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
     const SPACE_MODE = ${JSON.stringify(spaceMode)};
     let entryProfiles = ${JSON.stringify(kind === "welcome" || spaceMode === "entry-empty")} ? [] : null;
     if (SPACE_MODE === "entry-multi") SNAP.localSpaces.channels = [];
+    if (SPACE_MODE === "local-only") SNAP.localSpaces = { spaces: [], channels: [], secretKeys: [] };
     const MIGRATION = SPACE_MODE.startsWith("migration-") ? SPACE_MODE.slice(10) : "";
     if (MIGRATION) {
       SNAP.teamRelay = {url:"",hasSecret:false,migrated:true};

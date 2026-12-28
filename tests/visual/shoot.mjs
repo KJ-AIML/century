@@ -256,6 +256,8 @@ const views = [
   ...[["home", "back", [{ click: '#nav [data-view="overview"]' }, { wait: "#page .aw" }]], ["swap", "care", [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: '#page .ny-item[data-kind="swap"]' }, { click: '#page .ny-item[data-kind="swap"]' }, { wait: "#page .cr-face" }]],
     ["board", true, [{ click: '#nav [data-view="board"]' }, { wait: "#page .bd" }]], ["settings", true, [{ click: '#rail-profile [data-view="settings"]' }, { click: '.set-nav-item[data-id="appearance"]' }, { wait: '[data-act="set-agent-picture"].is-on' }, { focus: '[data-act="set-agent-picture"].is-on' }]]]
     .map(([name, rich, steps]) => ({ name: "agent-logo-" + name, kind: "local", rich, widths: [1360, 840], view: { view: "desk", workspaceId: "ws1" }, storage: { "century-settings-v1": JSON.stringify({ language: "th", agentPicture: "logo" }) }, steps })),
+  // The board with what each card cost this month, all cards and To check.
+  ...["", "th"].flatMap((lang) => ["all", "check"].map((id) => ({ name: "board-cost-" + id + (lang && "-th"), kind: "local", rich: "back", insights: "project", ...(lang ? { lang } : {}), view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#nav [data-view="board"]' }, { wait: "#page .bd-cost" }, { click: `#page [data-act="board-filter"][data-filter="${id}"]` }, { wait: `#page [data-filter="${id}"][aria-pressed="true"]` }] }))),
   { name: "examples", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#server-rail .is-help' }, { wait: 'body[data-screen="examples"]' }] },
   { name: "settings", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }] },
   ...["en","th"].flatMap(lang => ["entry","confirm","offline"].map(mode => ({
@@ -325,6 +327,23 @@ const views = [
     ["nav-agents-collapsed", ".rail-group summary", ".rail-group:not([open])"],
     ["nav-theme-toggle", '#rail-profile [data-act="toggle-theme"]', "#rail-profile .sb-foot"],
   ].map(([name, click, wait]) => ({ name, kind: "local", widths: [1360, 840], view: { view: "desk", workspaceId: "ws1" }, steps: [{ click }, { wait }] })),
+  // Card menu with stages and Send back, the first-day list, and the app at each size.
+  ...["", "th"].flatMap((lang) => {
+    const v = { kind: "local", ...(lang ? { lang } : {}), view: { view: "desk", workspaceId: "ws1" } }, n = lang ? "-th" : "";
+    const board = [{ click: '#nav [data-view="board"]' }, { wait: '#page .bd-card[data-id="t3"]' }];
+    const menu = [...board, { click: '#page .bd-card[data-id="t3"] [data-task-more]' }, { wait: ".task-menu [data-task-back]" }];
+    return [
+      { ...v, rich: "back", name: "card-menu-back" + n, keepFocus: true, steps: menu },
+      { ...v, rich: "back", name: "card-send-back" + n, steps: [...menu, { click: ".task-menu [data-task-back]" }, { wait: '#modal[open] [data-dialog="task-back"]' }] },
+      { ...v, name: "first-day" + n, steps: [{ wait: "#page .fd" }] },
+      { ...v, name: "app-size-setting" + n, steps: [{ click: '[data-act="nav"][data-view="settings"]' }, { click: '#page [data-act="settings-page"][data-id="appearance"]' }, { wait: '#page [data-act="set-app-size"]' }] },
+      ...[90, 125, 150].flatMap((zoom) => [
+        { ...v, rich: "back", zoom, widths: [1360], tags: ["mac-dark", "win-light"], name: `app-size-${zoom}-home` + n, steps: [{ wait: "#page .hm" }] },
+        { ...v, rich: "back", zoom, widths: [1360], tags: ["mac-dark", "win-light"], name: `app-size-${zoom}-board` + n, keepFocus: true, steps: menu },
+        { ...v, rich: "back", zoom, widths: [1360], tags: ["mac-dark", "win-light"], name: `app-size-${zoom}-card` + n, steps: [...board, { click: '#page .bd-card[data-id="t1"] [data-act="task"]' }, { wait: ".conv-head" }] },
+      ]),
+    ];
+  }),
   // W2 task archive / delete (ui/task-menu.js): card "…" menu, sidebar right-click, Archived section, undo toast, dialogs.
   ...(() => {
     const two = { kind: "local", widths: [1360, 840], view: { view: "desk", workspaceId: "ws1" } };
@@ -1023,12 +1042,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function shoot(browser, port, job) {
   const page = await browser.newPage();
   const errors = [];
+  // App size (app-size.js): the webview's zoom is a smaller page drawn with more pixels.
+  const zoom = (job.zoom || 100) / 100;
   page.on("Runtime.consoleAPICalled", (p) => { if (p.type === "error" || p.type === "warning" || p.type === "assert") errors.push(`console.${p.type}: ${p.args.map((a) => a.value ?? a.description).join(" ")}`); });
   page.on("Runtime.exceptionThrown", (p) => errors.push(`pageerror: ${p.exceptionDetails.exception?.description || p.exceptionDetails.text}`));
   page.on("Log.entryAdded", (p) => { if (p.entry.level === "error" || p.entry.level === "warning") errors.push(`log.${p.entry.level}: ${p.entry.text} ${p.entry.url || ""}`.trim()); });
   try {
     await page.send("Page.enable"); await page.send("Runtime.enable"); await page.send("Log.enable");
-    await page.send("Emulation.setDeviceMetricsOverride", { width: job.size.width, height: job.size.height, deviceScaleFactor: 2, mobile: false });
+    await page.send("Emulation.setDeviceMetricsOverride", { width: Math.round(job.size.width / zoom), height: Math.round(job.size.height / zoom), deviceScaleFactor: 2 * zoom, mobile: false });
     await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: job.scheme }, { name: "prefers-reduced-motion", value: "reduce" }] });
     await page.send("Emulation.setUserAgentOverride", { userAgent: job.platform === "windows" ? WIN_UA : MAC_UA, platform: job.platform === "windows" ? "Win32" : "MacIntel" });
     await page.send("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
@@ -1037,6 +1058,7 @@ async function shoot(browser, port, job) {
     const loaded = page.once("Page.loadEventFired");
     await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/index.html` });
     await loaded;
+    if (zoom !== 1) await page.evaluate(`document.documentElement.style.setProperty("--app-zoom", "${zoom}")`);
     await page.evaluate("document.fonts.ready.then(() => true)");
     await sleep(1200);
     for (const step of job.steps || []) {

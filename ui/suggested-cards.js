@@ -101,6 +101,10 @@ export function cardRows(r) {
 export const cardPicks = (r) => cardRows(r).filter((x) => x.on && !x.sent)
   .map((x) => ({ i: x.i, title: x.title, assignee: x.who?.name || "", assigneeId: x.who?.name ? x.who.id || "" : "" }));
 
+export function cardTick(key, label, on, disabled = false) {
+  return `<span class="sc-tick"><input type="checkbox" id="${esc(key)}" data-cards-tick aria-label="${esc(label)}"${on ? " checked" : ""}${disabled ? " disabled" : ""}><span class="sc-mark" aria-hidden="true">${icon("check", 12)}</span></span>`;
+}
+
 function rowHtml(r, x, place) {
   const { card, i, title } = x, key = `sc-${place}-${r.id}-${i}`;
   if (x.done || x.sent) {
@@ -121,7 +125,7 @@ function rowHtml(r, x, place) {
     people.map((p) => `<option value="${esc(p.id)}"${who && p.id === who.id ? " selected" : ""}>${esc(p.name)}</option>`).join("") + "</select>" : "";
   const goal = card.goal ? `<small class="sc-goal" title="${esc(card.goal)}" translate="no">${esc(card.goal)}</small>` : "";
   const note = card.similar ? `<small class="sc-note">${esc(cardsWords.similar(card.similar))}</small>` : "";
-  return `<li class="sc-row${x.on ? " is-on" : ""}" data-i="${i}"><span class="sc-tick"><input type="checkbox" id="${esc(key)}" data-cards-tick aria-label="${esc(cardsWords.include(title))}"${x.on ? " checked" : ""}${off}><span class="sc-mark" aria-hidden="true">${icon("check", 12)}</span></span>` +
+  return `<li class="sc-row${x.on ? " is-on" : ""}" data-i="${i}">${cardTick(key, cardsWords.include(title), x.on, Boolean(off))}` +
     `<div class="sc-main">${heading}${goal}${note}</div>${select}</li>`;
 }
 

@@ -385,7 +385,7 @@ pub(crate) fn suggestion(body: &str) -> Option<Value> {
 }
 
 /// A key or password written out. Talking about one ("never print the token") is fine.
-fn has_secret(text: &str) -> bool {
+pub(crate) fn has_secret(text: &str) -> bool {
     static PATTERN: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     PATTERN
         .get_or_init(|| {

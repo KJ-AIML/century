@@ -64,4 +64,22 @@ assert.ok(html.indexOf('data-message="2"') < html.indexOf('class="delivery-line"
   for (const name of ["Cody", "Cave", "Gro", "Mate"]) assert.match(all, new RegExp(name));
   assert.match(line("`@Cody` is a name"), /Cave/, "a mention in code addresses everyone");
 }
+// What became of the post: seen once the agent's wait went past it, answered once it replied.
+{
+  const line = (thread, readSeq) => {
+    const st = state(thread);
+    st.data.sessions = sessions.map(s => (s.id === "claude" ? {...s, readSeq} : s));
+    const out = threadRows(st, task), from = out.indexOf('class="delivery-line"');
+    return out.slice(from, out.indexOf("</div>", from));
+  };
+  const ask = post("1", "question", {seq: 5, body: "@Cave status?"}), cave = {sessionId: "claude", author: "Cave"};
+  assert.match(line([ask], 4), /Sent to <strong>Cave<\/strong>/, "not read yet");
+  assert.match(line([ask], 5), /<strong>Cave<\/strong> saw it · Ready/);
+  assert.match(line([ask, {...post("2", "reply", {seq: 6, replyTo: "1"}), ...cave}], 5), /<strong>Cave<\/strong> answered/);
+  assert.match(line([ask, {...post("2", "note", {seq: 6}), ...cave}], 4), /answered/, "a post without a reply link is an answer too");
+  assert.doesNotMatch(line([post("0", "question", {seq: 3, sessionId: "codex"}), ask, {...post("2", "reply", {seq: 6, replyTo: "0"}), ...cave}], 4), /answered/, "it answered somebody else");
+  assert.doesNotMatch(line([{...post("0", "note", {seq: 3}), ...cave}, ask], 4), /answered/, "an older post is no answer");
+  assert.doesNotMatch(line([post("0", "question", {seq: 3, sessionId: "codex"}), ask, {...post("2", "note", {seq: 6, quoteOf: "0"}), ...cave}], 4), /answered/, "it quoted somebody else's post");
+  assert.doesNotMatch(line([ask, {...post("2", "note", {seq: 6}), ...cave, turnMarker: true}], 4), /answered/, "a hidden system post is no answer");
+}
 console.log("delivery ok");

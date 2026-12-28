@@ -5,6 +5,7 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 mod workspace;
+pub(super) use workspace::decisions;
 pub(crate) mod edit;
 pub(super) use workspace::reveal_folder;
 use workspace::{mentions, relative_path, ProjectFiles, MISSING, REPLACED};
