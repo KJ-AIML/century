@@ -109,6 +109,8 @@ struct SpaceSeen {
 
 #[derive(Default, Clone, Copy)]
 struct RelaySeen {
+    /// Has answered the "what changed" call since the app started.
+    answered: bool,
     unreachable: bool,
     revoked: bool,
     paused: bool,
@@ -359,6 +361,15 @@ impl Inner {
             self.activity
         }
     }
+    /// `mode` is about the first relay setting. With relay profiles only, the "what changed" call
+    /// is the one they all use, so its cadence and its numbers count once one of them answers.
+    fn reads_changes(&self) -> bool {
+        match self.mode {
+            Mode::Changes => true,
+            Mode::Legacy => false,
+            Mode::Unknown => self.relays.values().any(|r| r.answered && !r.paused && !r.unreachable),
+        }
+    }
     fn hot(&self, now: Instant) -> bool {
         self.hot_until.is_some_and(|t| t > now)
     }
@@ -451,10 +462,8 @@ impl Engine {
                 )
             })
             .collect();
-        let every = match inner.mode {
-            Mode::Changes => changes_every(activity, hot),
-            _ => room_every(activity, hot),
-        };
+        let changes = inner.reads_changes();
+        let every = if changes { changes_every(activity, hot) } else { room_every(activity, hot) };
         let relays: serde_json::Map<String, Value> = inner
             .relays
             .iter()
@@ -462,7 +471,7 @@ impl Engine {
                 "revoked":r.revoked, "reason":r.revoked.then_some("Device access revoked.")})))
             .collect();
         json!({
-            "mode": match inner.mode { Mode::Changes => "changes", Mode::Legacy => "legacy", Mode::Unknown => "unknown" },
+            "mode": match inner.mode { _ if changes => "changes", Mode::Legacy => "legacy", _ => "unknown" },
             "activity": match activity { Activity::Active => "active", Activity::Visible => "visible", Activity::Hidden => "hidden" },
             "hot": hot,
             "everyMs": every.as_millis() as u64,
@@ -506,10 +515,8 @@ pub(crate) fn run(team: Arc<Team>) {
             tick(&team, &bindings, &routes, &mut next_heartbeat);
             let inner = engine.lock();
             let activity = inner.effective_activity(now);
-            let every = match inner.mode {
-                Mode::Changes => changes_every(activity, inner.hot(now)),
-                _ => room_every(activity, inner.hot(now)),
-            };
+            let hot = inner.hot(now);
+            let every = if inner.reads_changes() { changes_every(activity, hot) } else { room_every(activity, hot) };
             drop(inner);
             next_tick = Instant::now() + jitter(every, seed());
         }
@@ -586,6 +593,7 @@ pub(crate) fn tick(team: &Arc<Team>, bindings: &[Value], routes: &Routes, next_h
             let _ = team.store().record_relay_sync(key, ctx.generation);
         }
         if let Some(seen) = engine.lock().relays.get_mut(key) {
+            seen.answered |= result.is_ok();
             seen.unreachable = result.is_err();
             seen.revoked = result.as_ref().is_err_and(|e| e.contains("Device access revoked."));
         }
@@ -1028,6 +1036,15 @@ mod tests {
         assert_eq!(engine.state()["everyMs"], 15_000);
         engine.lock().hot_until = Some(Instant::now() + HOT_FOR);
         assert_eq!(engine.state()["everyMs"], 5_000);
+        // Relay profiles only: the first relay setting is never probed, but a profile answers.
+        engine.lock().mode = Mode::Unknown;
+        engine.lock().relays.insert("p".into(), RelaySeen::default());
+        assert_eq!(engine.state()["mode"], "unknown", "nothing has answered yet");
+        engine.lock().relays.get_mut("p").unwrap().answered = true;
+        assert_eq!((engine.state()["mode"].as_str(), engine.state()["everyMs"].as_u64()), (Some("changes"), Some(5_000)));
+        engine.lock().relays.get_mut("p").unwrap().unreachable = true;
+        assert_eq!(engine.state()["mode"], "unknown");
+        engine.lock().mode = Mode::Changes;
         engine.lock().kick = false;
         engine.relay_changed();
         assert_eq!(engine.state()["mode"], "unknown", "a new relay is probed again");
