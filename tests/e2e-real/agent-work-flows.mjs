@@ -218,7 +218,7 @@ export function agentWorkUi({ A, B, relay, ev, click, until, openChannel }) {
     }],
     ["agent work: Space settings (Space menu > Space settings > When an issue is done) switch done cards to close issues; B sees it (W3)", async () => {
       const spaceId = await spaceOf(A);
-      await click(`.server-pill[data-act="select-space"][data-id="${spaceId}"]`);
+      await click(`.server-pill[data-act="select-space"][data-id="${A.localSpaceId(spaceId)}"]`);
       await until("the Space menu", `!!document.querySelector('#space-rail .sb-menu summary')`);
       await click(`#space-rail .sb-menu summary`);
       await click(`#space-rail .sb-menu-list [data-act="space-settings"]`);

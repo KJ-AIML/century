@@ -193,6 +193,10 @@ export async function startDevice(work, name, relay, { dir = "", env = {} } = {}
         "desktop.spaceOnboard", "desktop.teamRelayInvite", "desktop.teamJoinCode"].includes(op)) {
         payload = { relayId, ...payload };
       }
+      // A Space this device has not set up is named by the relay's ID, so its relay is named too.
+      else if (relayId && remote && op.startsWith("desktop.space") && !localIds.has(remote) && ![...localIds.values()].includes(remote)) {
+        payload = { relayId, ...payload };
+      }
       const res = await fetch(base + "/invoke", {
         method: "POST",
         headers: { "content-type": "application/json" },

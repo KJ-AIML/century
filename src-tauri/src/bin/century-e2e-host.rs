@@ -151,6 +151,10 @@ fn agent_command(request: &Value) -> Result<Value, String> {
         let project = rest.first().ok_or("Missing the project.")?;
         return century_app::space_work::add_card(&db, project, &card, Some(session))?.ok_or_else(|| "That project is in no Space.".into());
     }
+    if op == "setup" {
+        let args: Vec<String> = rest.iter().cloned().chain(["--session".to_owned(), session.to_owned()]).collect();
+        return century_app::setup_propose::agent_command(&db, &args);
+    }
     let rest: Vec<String> = rest.iter().cloned().chain(["--session".to_owned(), session.to_owned()]).collect();
     century_app::space_work::agent_command(&db, op, &rest)
 }
