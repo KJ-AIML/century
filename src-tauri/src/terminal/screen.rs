@@ -484,6 +484,19 @@ mod tests {
         assert!(lines.iter().any(|l| l == "   Yes, I trust this folder"), "{lines:?}");
         let menu = super::super::menu::parse(&lines).unwrap();
         assert_eq!(menu.trust(), Some((super::super::menu::Trust::Folder, 1)));
+        // Claude Code 2.1.358 in an agent's own worktree (2026-12-28).
+        let mut s = Screen::new(120, 32);
+        s.feed(include_bytes!("fixtures/claude-trust-repository.ansi"));
+        let menu = super::super::menu::parse(&s.lines()).unwrap();
+        assert_eq!(menu.question, "Trust this repository?");
+        assert_eq!(menu.trust(), Some((super::super::menu::Trust::Folder, 1)));
+        // Agy: its status line at the bottom right is not part of the menu (2026-12-28).
+        let mut s = Screen::new(120, 32);
+        s.feed(include_bytes!("fixtures/agy-trust-project.ansi"));
+        let menu = super::super::menu::parse(&s.lines()).unwrap();
+        assert_eq!(menu.question, "Do you trust the contents of this project?");
+        assert_eq!(menu.options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(), vec!["Yes, I trust this folder", "No, exit"]);
+        assert_eq!(menu.trust(), Some((super::super::menu::Trust::Folder, 0)));
         // The right half of a wide character is not a space.
         let mut s = Screen::new(10, 1);
         s.feed("界a\x1b[5Gb".as_bytes());

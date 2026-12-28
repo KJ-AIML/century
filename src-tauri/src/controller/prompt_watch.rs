@@ -248,6 +248,13 @@ impl PromptDesk {
             thread::spawn(move || {
                 let typed = terminals.send_keys(&key, oncall_wake::NUDGE).and_then(|()| {
                     thread::sleep(oncall_wake::ENTER_AFTER);
+                    let typed = std::time::Instant::now();
+                    while !terminals.screens().iter().any(|v| v.key == key && oncall_wake::line_shown(&v.lines)) {
+                        if typed.elapsed() >= oncall_wake::SHOWN_WITHIN {
+                            return Err("its input box did not take the line, so Enter was not pressed.".into());
+                        }
+                        thread::sleep(std::time::Duration::from_millis(100));
+                    }
                     terminals.send_keys(&key, "\r")
                 });
                 if let Err(why) = typed {

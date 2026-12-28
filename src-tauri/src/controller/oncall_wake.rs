@@ -7,7 +7,8 @@
 //!   wait, whose terminal has shown nothing for `QUIET` (its turn is over) and that shows no
 //!   menu, attention prompt or open request, gets `NUDGE` typed into its terminal: that fixed
 //!   line, then Enter a moment later (a CLI that sees text and Enter in one burst takes it as a
-//!   paste). Never any message text: the agent reads the posts itself with `century-board`.
+//!   paste) and only when the whole line is in the input box (`line_shown`). Never any message text:
+//!   the agent reads the posts itself with `century-board`.
 //! - at most once per `EVERY` per agent, and never twice for the same newest row.
 //! - a wait whose `century-board` process is gone (the owner pressed Esc and the CLI killed it)
 //!   never recorded its end: the desk ends it, so the agent counts as not listening.
@@ -27,6 +28,18 @@ pub(super) const QUIET: Duration = Duration::from_secs(8);
 pub(super) const EVERY: Duration = Duration::from_secs(120);
 /// Between the line and its Enter.
 pub(super) const ENTER_AFTER: Duration = Duration::from_millis(400);
+/// How long the line gets to show up in the input box.
+pub(super) const SHOWN_WITHIN: Duration = Duration::from_secs(3);
+
+/// Whether the input box took the line from its first letter. A screen Century does not know (a new
+/// first-run question, a list) takes the letters as its own keys; Enter would then choose something
+/// there. Seen with Codex 0.177.4 (2026-12-28): the line answered its trust question and Enter
+/// opened another conversation. Borders and line breaks between the words do not count.
+pub(super) fn line_shown(lines: &[String]) -> bool {
+    let letters = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).collect::<String>();
+    let head = NUDGE.split_once(". ").map_or(NUDGE, |(head, _)| head);
+    letters(&lines.join("\n")).contains(&letters(head))
+}
 
 /// One agent's unhandled inbox (store `session.oncall`).
 pub(super) struct Pending {
@@ -154,6 +167,15 @@ mod tests {
         // Per session.
         let other = Pending { session: "s2".into(), seq: 11, since: NOW - 20_000, listening: false };
         assert!(wake.decide(&other, &quiet(30), NOW, t + EVERY));
+    }
+
+    #[test]
+    fn enter_follows_only_a_line_the_input_box_took_whole() {
+        let lines = |text: &str| text.lines().map(str::to_owned).collect::<Vec<_>>();
+        assert!(line_shown(&lines("│ › Century: new board messages for you. Run century-  │\n│   board inbox, handle the rows not marked handled │")));
+        // Codex's trust screen kept the first three letters.
+        assert!(!line_shown(&lines("› tury: new board messages for you. Run century-board inbox, handle the rows")));
+        assert!(!line_shown(&lines("  Trust this folder?\n› 1. Trust and continue\n  2. Back")));
     }
 
     #[test]

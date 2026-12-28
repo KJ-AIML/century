@@ -985,12 +985,23 @@ impl Controller {
         tune: &crate::native_console::Tuning,
         start: Start,
     ) -> Result<String, String> {
+        self.refresh_skill(id);
         let had = self.conversation(id);
         let out = self.start_in_app_now(id, run, exe, cwd, kickoff, size, tune, start);
         if out.is_err() {
             self.keep_conversation(id, &had);
         }
         out
+    }
+
+    /// The agent reads the board skill of the Century that starts it, not of an older one.
+    fn refresh_skill(&self, session: &str) {
+        let done = self.store.apply("session.get", json!({"sessionId": session}))
+            .and_then(|s| self.store.apply("workspace.get", json!({"workspaceId": s["workspaceId"]})))
+            .and_then(|ws| board::refresh_skill(&self.db, &ws));
+        if let Err(error) = done {
+            eprintln!("Board skill: {error}");
+        }
     }
 
     /// Start (or reuse) a session's agent CLI in Century's embedded terminal.
