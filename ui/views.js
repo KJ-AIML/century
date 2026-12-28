@@ -1,3 +1,4 @@
+import { cardChips } from "./card-page.js";
 import { word, wordHint } from "./words.js";
 import { agentPages } from "./local-pages.js";
 import { activeRelay, relayBanner } from "./space-relay.js";
@@ -1195,7 +1196,7 @@ export function threadChunks(s, t) {
       <div class="chat-main">
         ${quote}<div class="message-meta chat-head"${continued ? " hidden" : ""}><strong>${esc(personName(message.author))}</strong>${from ? `<span class="chat-app">${esc(from.provider)}</span>` : message.sessionId ? '<span class="chat-app is-deleted" title="' + T("This session was deleted", "เซสชันนี้ถูกลบแล้ว") + '">' + esc(L("Deleted")) + '</span>' : ""}${from?.roomPeer ? `<span class="chat-device" title="${esc(roomDeviceLabel(from.roomPeer))}">${esc(from.roomPeer.device)}</span>` : ""}
           <time title="${esc(stamp)}">${esc(time(message.createdAt))}</time>${plain || (message.kind === "question" && !asksQuestion(message)) ? "" : outcomeBadge(message.kind)}${directed ? `<span class="to-name">${icon("arrow",12)}${esc(audience)}</span>` : ""}</div>
-        ${pinnedLine(s, message)}${rendered.html}${pages.html}${memory?.html || ""}${chips ? chipsHtml(message, chips, from?.name || message.author) : ""}${attachmentsHtml(message, t.id)}${request ? "" : locatedFilesHtml(message, t.id)}${editedMark(s, message)}${message.deleted || request ? "" : fileChips(message, body)}${handoffRecord(message)}${message.id === lastOwnerPost ? deliveryLine(s, t, message) : ""}${turnHtml}
+        ${pinnedLine(s, message)}${rendered.html}${pages.html}${memory?.html || ""}${chips ? chipsHtml(message, chips, from?.name || message.author) : ""}${attachmentsHtml(message, t.id)}${request ? "" : locatedFilesHtml(message, t.id)}${editedMark(s, message)}${message.deleted || request ? "" : cardChips(s, body) + fileChips(message, body)}${handoffRecord(message)}${message.id === lastOwnerPost ? deliveryLine(s, t, message) : ""}${turnHtml}
         ${actions ? `<div class="thread-actions">${actions}</div>` : ""}
       </div>
       <div class="chat-tools" role="toolbar" aria-label="${T("Message actions", "การทำงานกับข้อความ")}">${!revoked && message.id && !message.deleted ? btn("", "quote-message", {

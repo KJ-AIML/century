@@ -66,6 +66,7 @@ import { introActive, introAction, introKey, uniqueAgentName, namesAfterToolPick
 import { installSetupEdit, folderChoice, layoutOf, reposOf, scanBlocks, scanPlan, othersSetUp, templateChannels, templateDraft, reconcileTemplate } from "./setup-edit.js";
 import { installSpaceWork, isRulesFile, syncState } from "./space-work.js";
 import { installSpaceCards } from "./space-cards.js";
+import { hasActivity, installCardPage } from "./card-page.js";
 import { personName, setChatLang } from "./chat-th.js";
 import { backendText } from "./backend-th.js";
 import { syncThaiWrap } from "./thai-wrap.js";
@@ -297,6 +298,8 @@ const invoke = (op, payload = {}) =>
   window.__TAURI__.core.invoke("dispatch", { op, payload });
 const rawError = (err) => (typeof err === "string" ? err : err?.message || "");
 // A message from the backend is English: say the known ones in the app language.
+// The page of a Space board card (card-page.js), set once the app is wired.
+let cardPages = null;
 const detailError = (err) => backendText(rawError(err)) || tr("The operation could not be completed.", "ทำรายการนี้ไม่สำเร็จ");
 // English / Thai copy for toasts, following Settings > Language.
 const tr = (en, th) => (state.settings?.language === "th" ? th : en);
@@ -649,6 +652,7 @@ function paint() {
     }
     if (state.view === "overview" || (state.view === "desk" && !state.taskId)) restoreAttentionMotion();
   }
+  cardPages?.sync();
   paintLogs();
   if (state.view === "sessions") {
     const chosen = state.data.sessions.find(x => x.id === state.sessionId);
@@ -4145,7 +4149,16 @@ $("modal").addEventListener("close", () => {
   }, 0);
 });
 // QA play O1: a Space board card opens its detail (edit title, notes, assignee; delete).
-installSpaceCards({ state, open: (cardId) => { agentWork.loadAgents(state.activeSpaceId); openDialog({ type: "space-card", spaceId: state.activeSpaceId, cardId, confirmDelete: false }); } });
+const editSpaceCard = (cardId) => { agentWork.loadAgents(state.activeSpaceId); openDialog({ type: "space-card", spaceId: state.activeSpaceId, cardId, confirmDelete: false }); };
+cardPages = installCardPage({
+  state, invoke: (op, payload) => invoke(op, payload), paint: () => paint(), errorText: detailError, editCard: editSpaceCard,
+  loadSpace: (spaceId) => loadSpaceDetail(spaceId, { keepChannel: true }),
+  goToCard: (spaceId, cardId) => openSpaceTarget({ spaceId, kind: "card", cardId }).catch(showError),
+  openFile: (file) => openSpaceTarget({ spaceId: state.activeSpaceId, kind: "file", file }).catch(showError),
+  clearDrafts: (keys) => clearDrafts(...keys), announce: (text, error) => announce(text, error),
+});
+// A relay that keeps a card's activity shows the card as a page; an older one only has the dialog.
+installSpaceCards({ state, open: (cardId) => (hasActivity(state.spaceDetail) ? cardPages.open(cardId) : editSpaceCard(cardId)) });
 document.addEventListener("keydown", (e) => {
   if (state.loaded && introKey(state, e, paint)) return;
   if(e.target.matches?.(".reader-body,.artifact-body") && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key==="Home"||e.key==="End")) {
@@ -4335,7 +4348,8 @@ async function openSpaceTarget({ spaceId, channelId = "", kind = "", file = "", 
   }
   // QA play: a card or issue picked in ⌘K opens it, not just its channel.
   if (cardId && (state.spaceDetail?.boardCards || []).some((c) => c.id === cardId)) {
-    openDialog({ type: "space-card", spaceId, cardId, confirmDelete: false });
+    if (hasActivity(state.spaceDetail)) cardPages.open(cardId);
+    else openDialog({ type: "space-card", spaceId, cardId, confirmDelete: false });
   } else if (issueId && (state.spaceDetail?.issues || []).some((i) => i.id === issueId)) {
     state.issueSel = issueId;
     state.issueOpen = true;

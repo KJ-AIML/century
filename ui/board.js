@@ -18,6 +18,7 @@ import { cardsStrip, cardsWords } from "./suggested-cards.js";
 import { openRequests } from "./requests.js";
 import { namedChip } from "./named-marks.js";
 import { askButton, cardAssignee, cardIssueChips, cardNotes, mineCards, cardProgressLine, cardResultLine, assigneeSelect } from "./agent-work.js";
+import { noteCount } from "./card-page.js";
 import { STAGE_LABELS, adjacentStage, beforeAt, boardOrder, createMoves, dropStage, hasOrder, landingIndex, passedThreshold, pointerIndex, reorderStep, restoreBefore, stageForKey, stageLabel, withPlacement } from "./board-dnd.js";
 import { agentFace, personMark } from "./faces.js";
 import { cardSpend } from "./insights.js";
@@ -336,7 +337,7 @@ export function spaceBoard(s, detail, ch) {
       `<div class="board-card-core"><div class="board-card-head"><span class="board-card-title">${esc(c.title)}</span></div>` +
       `${cardIssueChips(s, detail, c)}${cardNotes(c) ? `<p class="board-goal">${esc(cardNotes(c))}</p>` : ""}${cardProgressLine(s, c)}${cardResultLine(s, c)}</div>` +
       `<div class="bd-foot">${cardAssignee(s, detail, c, who ? assigneeMark(who, agents) : "")}` +
-      `<span class="bd-foot-r">${when ? `<span>${esc(when)}</span>` : ""}</span></div></article>`;
+      `<span class="bd-foot-r">${noteCount(c)}${when ? `<span>${esc(when)}</span>` : ""}</span></div></article>`;
   }
   function row(c) {
     const mark = moves?.mark(c.id) || "";

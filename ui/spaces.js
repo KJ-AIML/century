@@ -9,6 +9,7 @@ import { introActive, introPage, welcomePage, spaceSetup } from "./first-run.js"
 import { templatePicker } from "./setup-edit.js";
 import { spaceIssues, spaceResources, issueDialog, resolveDialog } from "./space-work.js";
 import { cardDialog } from "./space-cards.js";
+import { cardPage, openCard } from "./card-page.js";
 import { channelUnread, unreadRow, railMark } from "./unread.js";
 import { archivedSection, muteMark, channelDialog, readMuted, isChannelMuted } from "./channels.js";
 import { memberRemoveDialog } from "./members.js";
@@ -366,7 +367,8 @@ function renderUnjoinedChatChannel(s, detail, ch, th) {
 
 // R5: the shared board component (board.js), same as the Local Board view.
 function renderSpaceBoard(s, detail, ch) {
-  return spaceBoard(s, detail, ch);
+  const card = openCard(s, detail);
+  return card ? cardPage(s, detail, card) : spaceBoard(s, detail, ch);
 }
 
 // R6: issues list + detail and the resources tree / editor / conflict flow live in space-work.js.

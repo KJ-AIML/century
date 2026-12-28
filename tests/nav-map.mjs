@@ -52,6 +52,8 @@ export const STARTS = [
   { name: "local-card", opts: local("overview"), steps: [click('.rail [data-act="task"][data-id="t2"]'), wait("#sheet[open] .conv-head")], regions: ["#sheet .conv-head", "#sheet .conv-roster", "#thread"] },
   { name: "space-board", opts: space("c-board"), steps: [wait("#space-rail .sb-row")], regions: ["#server-rail", "#space-rail", ".topbar"] },
   { name: "space-board-page", opts: space("c-board"), steps: [wait("#page .bd")], regions: ["#page"] },
+  { name: "space-card-page", opts: { ...space("c-board"), detailMode: "activity" }, steps: [click('#page .bd-card[data-id="card-export-0001"] .board-card-core'), wait("#page .cp .cp-events")], regions: ["#page"] },
+  { name: "space-card-chip", opts: { ...space("c-general"), detailMode: "activity" }, steps: [wait("#thread .cp-chip")], regions: ["#thread .cp-chip"] },
   { name: "space-issues", opts: space("c-issues"), steps: [wait("#page .sx-irow")], regions: ["#page"] },
   { name: "space-resources", opts: space("c-res"), steps: [wait("#page .sx-file")], regions: ["#page"] },
   { name: "file-history", opts: { ...space("c-res"), resMode: "history" }, steps: [click('#page [data-act="select-space-file"][data-id="rules/AGENTS.md"]'), wait('#page .sx-file.is-active[data-id="rules/AGENTS.md"]'), click('#page [data-act="fh-open"]'), wait("#page .fh-diff .sx-diff")], regions: ["#page"] },
@@ -189,6 +191,13 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "space-agent", expect: () => modal('[data-dialog="space-admin-agent"]') },
   // ---- Agent profiles (agent-profile.js)
   { when: (d) => d.act === "fh-open", expect: () => ({ stays: true, exists: "#page .fh-list" }) },
+  // A Space card's page.
+  { when: (d) => d.act === "cp-back", expect: () => ({ ...channelDest("c-board"), exists: '#page .bd-card[data-id="card-export-0001"]', notExists: "#page .cp" }) },
+  { when: (d) => d.act === "cp-edit", expect: () => ({ stays: true, exists: '#modal[open] form[data-form="space-card-edit"]' }) },
+  { when: (d) => d.act === "cp-kind", expect: (d) => ({ stays: true, exists: `#page .cp-write[data-kind="${d.id}"]` }) },
+  { when: (d) => ["cp-open-link", "cp-remove"].includes(d.act), expect: () => ({ stays: true, exists: "#page .cp" }) },
+  { when: (d) => d.act === "cp-open-file", expect: () => ({ ...channelDest("c-res"), exists: "#page .sx-resources" }) },
+  { when: (d) => d.act === "cp-open", expect: () => ({ ...channelDest("c-board"), exists: '#page .cp[data-card="card-export-0001"]' }) },
   { when: (d) => d.act === "fh-close", expect: () => ({ stays: true, exists: "#page .sx-editor" }) },
   { when: (d) => d.act === "fh-pick", expect: () => ({ stays: true, exists: "#page .fh-diff .sx-diff" }) },
   { when: (d) => d.act === "fh-restore", expect: () => ({ exists: "#confirm[open]", stays: true }) },

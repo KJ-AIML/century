@@ -108,6 +108,11 @@ async fn dispatch(
             .await
             .map_err(|_| "browser-open-failed".to_owned())?;
     }
+    if op == "desktop.openLink" {
+        return tauri::async_runtime::spawn_blocking(move || local_page::open_link(webview, &payload))
+            .await
+            .map_err(|_| "browser-open-failed".to_owned())?;
+    }
     // W2 notifications: the OS notification and the dock / taskbar badge need the window.
     if op == "desktop.notify" {
         return notify::desktop::show(&app, &state.outbox, &payload);

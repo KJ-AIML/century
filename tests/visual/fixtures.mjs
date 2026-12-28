@@ -415,6 +415,23 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
     const MOVE_MODE = ${JSON.stringify(moveMode)}, DETAIL_MODE = ${JSON.stringify(detailMode)};
     // detailMode 'ordered': a relay that stores the board order (boardOrder + a rank per card).
     if (DETAIL_MODE === 'ordered') { DETAIL.boardOrder = 1; DETAIL.boardCards.forEach((c, i) => { c.rank = DETAIL.boardCards.length - i; }); }
+    // detailMode 'activity': a relay that keeps a card's activity, so a card opens as a page (card-page.js).
+    let CARD_NOTES = [], CARD_CHAT = null;
+    if (DETAIL_MODE === 'activity') {
+      const t = ${NOW}, b4 = DETAIL.boardCards.find((c) => c.id === 'b4');
+      DETAIL.cardActivity = 1; DETAIL.boardEdit = 1; DETAIL.boardOrder = 1;
+      Object.assign(b4, { id: 'card-export-0001', title: 'Export task cards as Markdown', body: 'Let people preview and save a card with its comments, source links and review history.', assignee: 'Molt', assigneeId: 'b3', author: 'You', notes: 5, review: 'approved', createdAt: t - 7200000, updatedAt: t - 600000 });
+      const note = (n, kind, author, more) => ({ id: 'ca-0000000' + n, kind, body: '', verdict: '', links: [], from: '', to: '', author, authorId: author === 'You' ? '' : 'b3', device: 'KJ-MBP', createdAt: t - 7000000 + n * 900000, ...more });
+      CARD_NOTES = [
+        note(1, 'comment', 'You', { body: 'Please keep the original order and link back to the discussion in #general.' }),
+        note(2, 'source', 'Molt', { links: [{ url: 'https://github.com/KJ-AIML/century/pull/115', path: '', label: 'Include the full card history in exports' }] }),
+        note(3, 'evidence', 'Molt', { body: 'The preview and the saved file match in English and Thai. **12 of 12** tests passed.', links: [{ url: '', path: 'docs/SETUP.md', label: '' }, { url: '', path: 'tests/card-transfer.mjs', label: '' }] }),
+        note(4, 'move', 'Molt', { from: 'in_progress', to: 'review' }),
+        note(5, 'review', 'Jackal', { verdict: 'approved', body: 'Verified both exports. The discussion link opens the right thread.' }),
+      ];
+      CARD_CHAT = { messageId: 'm-card', taskId: 't1', author: 'You', excerpt: 'Can we save a whole card as Markdown for the release notes?', createdAt: t - 7100000, posts: 3 };
+      THREADS.t1.push({ id: 'm-card', seq: 90, taskId: 't1', author: 'You', sessionId: null, recipientId: null, replyTo: null, kind: 'note', body: 'Can we save a whole card as Markdown for the release notes? (card-export-0001)', createdAt: t - 500000 });
+    }
     // Hand work to agents (agent-work.js), workMode 'linked': a relay with issue work links; #12 is
     // in progress with its card done (ready to close), the Relay card came from #12.
     const WORK_MODE = ${JSON.stringify(workMode)};
@@ -828,6 +845,10 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
         ? (Object.assign(DETAIL.boardCards.find((c) => c.id === p.cardId) || {}, { assignee: p.assignee }), { ok: true })
         : move(DETAIL.boardCards, p.cardId, p.stage, p.before)),
       'desktop.spaceAgents': () => AGENTS,
+      'desktop.openLink': () => ({ opened: true }),
+      'desktop.spaceCardActivity': () => ({ activity: CARD_NOTES.slice(), more: false, conversation: CARD_CHAT }),
+      'desktop.spaceCardNote': (p) => { const item = { from: '', to: '', authorId: '', device: 'KJ-MBP', createdAt: Date.now(), ...p }; CARD_NOTES.push(item); const c = DETAIL.boardCards.find((x) => x.id === p.cardId); c.notes += 1; c.updatedAt = Date.now(); return { item, told: null }; },
+      'desktop.spaceCardNoteDelete': (p) => { CARD_NOTES = CARD_NOTES.filter((x) => x.id !== p.noteId); return { ok: true }; },
       // Space management (space-admin.js): this device's keys, edit / leave / delete, local projects.
       'desktop.spaceSecretList': () => ({ keys: SECRETS.map((k) => ({ keyName: k.keyName, updatedAt: k.updatedAt,
         check: k.keyName === 'OPENAI_API_KEY' ? { provider:'Codex',agents:['Jackal','Kite'],outcome:'ok',at:${NOW}-60000 } : undefined })) }),
