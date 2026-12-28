@@ -972,6 +972,15 @@ fn sync_conflict(team: &Team, p: &Value) -> Result<Value, String> {
     conflict_versions(&root, rel_path, &files)
 }
 
+/// Refuses when the Space's file is no longer the version whose difference was on screen.
+fn same_version(files: &[Value], rel: &str, seen: &Value) -> Result<(), String> {
+    let now = remote_file(files, rel).map(|f| f["version"].as_u64().unwrap_or(1));
+    match (seen.as_u64(), now) {
+        (Some(seen), Some(now)) if seen != now => Err(FILE_MOVED_ON.into()),
+        _ => Ok(()),
+    }
+}
+
 /// Settles a conflict: "mine" uploads this device's file as a new Space version, "theirs"
 /// writes the Space's version here. Either way the file is recorded as synced.
 fn sync_resolve(team: &Team, p: &Value) -> Result<Value, String> {
@@ -992,6 +1001,7 @@ fn sync_resolve(team: &Team, p: &Value) -> Result<Value, String> {
         }
         Some("theirs") => {
             let files = space_files(team, space_id)?;
+            same_version(&files, rel_path, &p["baseVersion"])?;
             keep_theirs(&root, rel_path, &files)
         }
         _ => Err("Choose which version to keep: mine or theirs.".into()),
@@ -1325,6 +1335,11 @@ pub(crate) fn is_synced_copy(root: &Path, rel: &str, content: &str) -> Result<bo
     let manifest = read_manifest(root);
     let synced = manifest.get(rel).and_then(Value::as_str);
     Ok(to_lf(mine.as_bytes()) == to_lf(content.as_bytes()) || synced.is_some_and(|hash| same_text_hash(mine.as_bytes(), hash)))
+}
+
+/// True when the Space still has exactly what a sync last wrote here, so this device's copy is only ahead.
+pub(crate) fn space_unchanged(root: &Path, rel: &str, space: &str) -> bool {
+    read_manifest(root).get(rel).and_then(Value::as_str).is_some_and(|hash| same_text_hash(space.as_bytes(), hash))
 }
 
 /// Same limit as the relay (`MAX_FILE_BYTES` in `relay/src/space-hub.ts`).
@@ -1792,6 +1807,14 @@ mod tests {
         let next = scaffold_workspace(&ws, &all_folders(), &v3).unwrap();
         assert_eq!(next.written, ["rules/AGENTS.md"]);
         assert!(keep_theirs(&ws, "docs/gone.md", &files).is_err());
+    }
+
+    #[test]
+    fn keep_theirs_takes_only_the_version_that_was_shown() {
+        let (_tmp, _ws, files) = conflicted_ws();
+        assert!(same_version(&files, "rules/AGENTS.md", &json!(6)).is_ok());
+        assert_eq!(same_version(&files, "rules/AGENTS.md", &json!(5)).unwrap_err(), FILE_MOVED_ON);
+        assert!(same_version(&files, "rules/AGENTS.md", &Value::Null).is_ok(), "an older window sends none");
     }
 
     #[test]

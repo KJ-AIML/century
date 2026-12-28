@@ -384,7 +384,7 @@ fn check_files(v: &Value) -> Result<Value, String> {
     Ok(json!(out))
 }
 
-fn steps_of(proposal: &Map<String, Value>, _detail: &Value) -> Result<Vec<Value>, String> {
+fn steps_of(proposal: &Map<String, Value>, detail: &Value) -> Result<Vec<Value>, String> {
     let mut steps = Vec::new();
     let mut update = Map::new();
     if let Some(v) = proposal.get("brief") {
@@ -397,7 +397,7 @@ fn steps_of(proposal: &Map<String, Value>, _detail: &Value) -> Result<Vec<Value>
         update.insert("folders".into(), v.clone());
     }
     if let Some(v) = proposal.get("repos") {
-        let merged = merged_repos(v, _detail)?;
+        let merged = merged_repos(v, detail)?;
         update.insert("repos".into(), merged);
     }
     if let Some(v) = proposal.get("autoCheckpoint") {
@@ -444,10 +444,12 @@ fn steps_of(proposal: &Map<String, Value>, _detail: &Value) -> Result<Vec<Value>
     }
     for file in proposal.get("files").and_then(Value::as_array).into_iter().flatten() {
         let rel = file["relPath"].as_str().unwrap_or("");
+        // The version the owner sees next to the proposal (0: no such file): applying never replaces a newer one.
+        let base = detail["files"].as_array().into_iter().flatten().find(|f| f["relPath"] == rel).map_or(0, |f| f["version"].as_u64().unwrap_or(1));
         steps.push(json!({
             "op": "desktop.spaceFileSave",
             "label": format!("Save {rel}"),
-            "payload": {"relPath": rel, "content": file["content"]}
+            "payload": {"relPath": rel, "content": file["content"], "baseVersion": base}
         }));
     }
     Ok(steps)
@@ -577,18 +579,25 @@ fn before_of(detail: &Value, proposal: &Map<String, Value>) -> Value {
         let mut snap = Vec::new();
         for f in files {
             let rel = f["relPath"].as_str().unwrap_or("");
-            let content = detail["files"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find(|x| x["relPath"] == rel)
-                .and_then(|x| x["content"].as_str())
-                .unwrap_or("");
-            snap.push(json!({"relPath": rel, "content": content}));
+            let now = detail["files"].as_array().into_iter().flatten().find(|x| x["relPath"] == rel);
+            let content = now.and_then(|x| x["content"].as_str()).unwrap_or("");
+            snap.push(json!({"relPath": rel, "content": content, "version": now.map_or(0, |x| x["version"].as_u64().unwrap_or(1))}));
         }
         before.insert("files".into(), json!(snap));
     }
     Value::Object(before)
+}
+
+/// The steps, saving each file over the version whose text the owner was shown on the card, never a newer
+/// one. A card from before versions were kept uses the version of now.
+fn over_what_was_shown(mut steps: Vec<Value>, before: &Value) -> Vec<Value> {
+    for payload in steps.iter_mut().filter(|s| s["op"] == "desktop.spaceFileSave").map(|s| &mut s["payload"]) {
+        let shown = before["files"].as_array().into_iter().flatten().find(|f| f["relPath"] == payload["relPath"]);
+        if let Some(version) = shown.and_then(|f| f["version"].as_u64()) {
+            payload["baseVersion"] = json!(version);
+        }
+    }
+    steps
 }
 
 /// Runs apply steps in order. Stops on the first error; `done` lists what already went through.
@@ -807,7 +816,7 @@ fn apply_now(team: &Team, p: &Value) -> Result<Value, String> {
         let detail = team.space_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
         let input = prompt_to_input(&prompt["spec"]["proposal"]);
         let checked = check_proposal(&input, &detail)?;
-        let steps = checked["steps"].as_array().cloned().unwrap_or_default();
+        let steps = over_what_was_shown(checked["steps"].as_array().cloned().unwrap_or_default(), &prompt["spec"]["before"]);
         let by = saved_by(device_name, &prompt["agent"]);
         let report = apply_in_order(&steps, |step| run_step(team, &space_id, step, &by));
         let status = if report["ok"] == true { "applied" } else { "failed" };
@@ -840,7 +849,7 @@ fn apply_now(team: &Team, p: &Value) -> Result<Value, String> {
         let detail = team.space_api("GET", &format!("/v1/spaces/{space_id}"), None)?;
         let input = prompt_to_input(&tagged["proposal"]);
         let checked = check_proposal(&input, &detail)?;
-        let steps = checked["steps"].as_array().cloned().unwrap_or_default();
+        let steps = over_what_was_shown(checked["steps"].as_array().cloned().unwrap_or_default(), &tagged["before"]);
         let by = saved_by(device_name, &tagged["agent"]);
         let report = apply_in_order(&steps, |step| run_step(team, &space_id, step, &by));
         let status = if report["ok"] == true { "applied" } else { "failed" };
@@ -1049,6 +1058,12 @@ mod tests {
         assert_eq!(spec["before"]["brief"], "Read rules.");
         assert_eq!(spec["proposal"]["channels"]["add"][0]["name"], "design");
         crate::prompts::checked_spec(&spec).unwrap();
+        // A file goes over the version the card showed, however new the Space's is when Apply is pressed.
+        let file = |steps: &[Value]| steps.last().unwrap()["payload"]["baseVersion"].clone();
+        let steps = spec["steps"].as_array().unwrap().clone();
+        assert_eq!((file(&steps), spec["before"]["files"][0]["version"].clone()), (json!(1), json!(1)));
+        assert_eq!(file(&over_what_was_shown(steps.clone(), &json!({"files": [{"relPath": "docs/SETUP.md", "version": 3}]}))), 3);
+        assert_eq!(file(&over_what_was_shown(steps, &json!({}))), 1);
     }
 
     #[test]
