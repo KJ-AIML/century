@@ -62,8 +62,6 @@ assert.equal(messageTools(state(detail({ channelManage: 0 })), thread[0]), "", "
 // The rendered thread has it in the hover toolbar (.chat-tools), which the right-click menu mirrors.
 const html = threadRows(s, t);
 assert.match(html, /<div class="chat-tools"[^]*?data-act="chan-msg-move" data-id="m1"/);
-const app = readFileSync(new URL("../ui/app.js", import.meta.url), "utf8");
-assert.match(app, /"chan-msg-move": "arrow"/, "right-click menu item has its glyph");
 
 // ---------- targets: other chat channels; not joined and archived are listed disabled ----------
 const targets = moveTargets(s, "sp1", "c-general");

@@ -5,6 +5,7 @@ import { esc, icon } from "./visuals.js";
 import { T } from "./chat-th.js";
 import { diffCounts, diffTable, isRulesFile, lineDiff, splitRows, whenLabel } from "./space-work.js";
 import { bytes } from "./file-preview.js";
+import * as sk from "./skeleton.js";
 
 export const canSeeHistory = (detail) => detail?.fileHistory === 1;
 const fileOf = (detail, relPath) => (detail?.files || []).find((f) => f.relPath === relPath);
@@ -19,7 +20,8 @@ export function historyView(s, detail, head, { readOnly = false, tag = "" } = {}
   const page = (body, foot = "") => `<div class="sx sx-resources sx-diffview">${head}<div class="sx-scroll" data-scroll="file-history" data-follow="off"><div class="sx-diff-body">${top}${body}</div></div>${foot}</div>`;
   const retry = `<button type="button" class="button" data-act="fh-open" data-id="${esc(h.relPath)}">${esc(T("Try again", "ลองอีกครั้ง"))}</button>`;
   if (h.error) return page(state(h.error, retry, true));
-  if (!h.versions) return page(state(T("Loading the history…", "กำลังโหลดประวัติ…")));
+  const lines = sk.paragraph(["72%", "90%", "58%", "84%", "66%", "40%"]);
+  if (!h.versions) return page(sk.region(T("Loading the history…", "กำลังโหลดประวัติ…"), `<div class="fh-list">${sk.repeat(4, () => sk.listRow({ title: "30%", sub: "60%", iconSize: 0, meta: 0, extra: "fh-sk" }))}</div><div class="fh-diff">${lines}</div>`, { extra: "fh-grid" }));
   if (!now) return page(state(T("This file is no longer in the Space.", "ไฟล์นี้ไม่อยู่ใน Space แล้ว")));
   if (!h.versions.length) return page(state(T("No earlier versions yet. Century keeps one each time somebody saves over this file.", "ยังไม่มีเวอร์ชันก่อนหน้า Century จะเก็บไว้ทุกครั้งที่มีคนบันทึกทับไฟล์นี้")));
 
@@ -30,13 +32,13 @@ export function historyView(s, detail, head, { readOnly = false, tag = "" } = {}
   const text = h.texts?.[chosen.version];
   let diff;
   if (h.textError) diff = state(h.textError, `<button type="button" class="button" data-act="fh-pick" data-id="${esc(chosen.version)}">${esc(T("Try again", "ลองอีกครั้ง"))}</button>`, true);
-  else if (text === undefined) diff = state(T("Loading this version…", "กำลังโหลดเวอร์ชันนี้…"));
+  else if (text === undefined) diff = sk.region(T("Loading this version…", "กำลังโหลดเวอร์ชันนี้…"), lines);
   else {
-    const lines = lineDiff(text, now.content || ""), { mine, theirs } = diffCounts(lines);
+    const changes = lineDiff(text, now.content || ""), { mine, theirs } = diffCounts(changes);
     const headOf = (glyph, name, sub) => `<th colspan="3" scope="col">${icon(glyph, 13)}<strong>${esc(name)}</strong><span>${esc(sub)}</span></th>`;
     diff = `<p class="sx-legend"><span><b class="sx-mk" data-kind="del">−</b> ${esc(T(`${mine} ${mine === 1 ? "line" : "lines"} since taken out`, `ถูกเอาออกไป ${mine} บรรทัด`))}</span>` +
       `<span><b class="sx-mk" data-kind="add">+</b> ${esc(T(`${theirs} ${theirs === 1 ? "line" : "lines"} added since`, `เพิ่มเข้ามา ${theirs} บรรทัด`))}</span></p>` +
-      (mine + theirs ? diffTable({ rows: splitRows(lines), aria: T(`${h.relPath}: v${chosen.version} and now, side by side`, `${h.relPath}: v${chosen.version} เทียบกับตอนนี้`),
+      (mine + theirs ? diffTable({ rows: splitRows(changes), aria: T(`${h.relPath}: v${chosen.version} and now, side by side`, `${h.relPath}: v${chosen.version} เทียบกับตอนนี้`),
         headL: headOf("clock", `v${chosen.version}`, saved(chosen)), headR: headOf("box", T(`Now · v${now.version || 1}`, `ตอนนี้ · v${now.version || 1}`), saved(now)),
         words: [T("taken out: ", "เอาออก: "), T("added: ", "เพิ่ม: ")] }) : state(T("The same as the file now.", "เหมือนกับไฟล์ตอนนี้")));
     if (!mine && !theirs) readOnly = true;

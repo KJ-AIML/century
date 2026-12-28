@@ -10,6 +10,7 @@ import { esc, btn, icon } from "./visuals.js";
 import { personName } from "./chat-th.js";
 import { channelContext } from "./channels.js";
 import { formatSize } from "./chat-images.js";
+import * as sk from "./skeleton.js";
 
 const MB = 1024 * 1024;
 const DAY = 86_400_000;
@@ -128,7 +129,7 @@ export function filesDialog(s, head, d) {
   }
   const title = head(T(s, `Files in #${name}`, `ไฟล์ใน #${name}`));
   if (!d.files) {
-    return `<div class="modal-inner chan-dialog cf-dialog" data-dialog="space-ch-files">${title}${d.error ? "" : `<p class="form-hint" role="status">${esc(T(s, "Loading files…", "กำลังโหลดรายการไฟล์…"))}</p>`}${errorBox(d)}
+    return `<div class="modal-inner chan-dialog cf-dialog" data-dialog="space-ch-files">${title}${d.error ? "" : sk.region(T(s, "Loading files…", "กำลังโหลดรายการไฟล์…"), sk.repeat(4, (i) => sk.listRow({ title: ["52%", "38%", "60%", "44%"][i], sub: "30%", iconSize: 34, extra: "cf-sk" })), { tone: "surface" })}${errorBox(d)}
       <div class="modal-foot">${d.error ? btn(T(s, "Try again", "ลองอีกครั้ง"), "cf-reload", { cls: "button" }) : ""}${btn(T(s, "Close", "ปิด"), "close-modal", { cls: "button" })}</div></div>`;
   }
   const rows = shownFiles(d.files, d.query, d.sort);

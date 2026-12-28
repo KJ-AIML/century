@@ -130,8 +130,16 @@ def run(session):
     os.chdir(spec["tree"])
     key = spec["env"].get("OPENAI_API_KEY")
     if spec["provider"] == "Codex" and key:
-        subprocess.run(["codex", "login", "--with-api-key"], input=key, text=True, capture_output=True)
-    os.execvp(spec["args"][0], spec["args"])
+        # Its own words may hold parts of the key, so they are not shown.
+        if subprocess.run(["codex", "login", "--with-api-key"], input=key, text=True, capture_output=True).returncode:
+            fail("Codex could not save its sign-in on the Colab computer. Start the agent again.")
+    args = spec["args"]
+    if spec["provider"] == "Codex" and "--no-daemon" not in args:
+        # In a shared background server it would keep an older session's names and token. The Mac
+        # can't ask the tool that is installed here, and older ones refuse a flag they don't know.
+        if "--no-daemon" in subprocess.run(["codex", "--help"], capture_output=True, text=True).stdout:
+            args = [args[0], "--no-daemon", *args[1:]]
+    os.execvp(args[0], args)
 
 
 def save(session, tree):

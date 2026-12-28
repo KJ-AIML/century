@@ -86,3 +86,6 @@
 .ci-file.is-gone { border-style: dashed; background: none; }
 .ci-file.is-gone > .glyph { margin: 0 8px; color: var(--fg-muted); }
 .ci-file.is-gone .ci-file-text strong { color: var(--fg-muted); }
+
+/* Loading: rows as tall as the real ones. */
+#modal .cf-sk { min-height: 48px; margin-bottom: 2px; }

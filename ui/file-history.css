@@ -16,3 +16,6 @@
   #page .fh-grid { grid-template-columns: minmax(0, 1fr); }
   #page .fh-list { max-height: 168px; overflow: auto; }
 }
+
+/* Loading: rows as tall as the real ones. */
+#page .fh-sk { min-height: 50px; box-sizing: border-box; padding: 0 10px; }

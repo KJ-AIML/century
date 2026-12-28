@@ -22,6 +22,7 @@ import { channelTopic } from "./chat-th.js";
 import { channelNameError, channelSlug, moveChannel } from "./channels.js";
 import { markdown } from "./reader.js";
 import { lineDiff } from "./space-work.js";
+import * as sk from "./skeleton.js";
 
 export const RELAY_KEY = "CENTURY_RELAY_SECRET";
 /** The folders a Space syncs files into; every device matches these names, so they can't be renamed. */
@@ -738,7 +739,7 @@ function comparePanel(c, th) {
   const lines = c.both ? lineDiff(c.both.local?.content ?? "", c.both.remote?.content ?? "").filter((l) => l.op !== " ") : [];
   const shown = lines.slice(0, 200);
   const body = c.error ? `<p class="se-check is-bad" role="alert">${esc(c.error)}</p>`
-    : !c.both ? `<p class="se-muted" role="status">${esc(tt(th, "Loading both versions…", "กำลังโหลดทั้งสองเวอร์ชัน…"))}</p>`
+    : !c.both ? sk.region(tt(th, "Loading both versions…", "กำลังโหลดทั้งสองเวอร์ชัน…"), sk.paragraph(["70%", "86%", "54%"]), { tone: "surface" })
       : `<div class="se-compare" tabindex="0" role="region" aria-label="${esc(tt(th, `Differences in ${c.relPath}`, `ส่วนที่ต่างใน ${c.relPath}`))}">${shown.map((l) => `<div data-op="${l.op === "-" ? "mine" : "space"}"><b>${esc(l.op === "-" ? tt(th, "Yours", "ของคุณ") : "Space")}</b><span>${esc(l.text) || " "}</span></div>`).join("")}</div>
         ${lines.length > shown.length ? `<p class="se-muted">${esc(tt(th, `${lines.length - shown.length} more changed lines`, `ยังมีอีก ${lines.length - shown.length} บรรทัด`))}</p>` : ""}`;
   return `<li class="se-row se-picked">${body}</li>`;
