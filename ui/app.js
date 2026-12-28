@@ -88,6 +88,7 @@ import { installRequests } from "./requests.js";
 import { installReadyCheck } from "./ready-check.js";
 import { installAway } from "./away.js";
 import { installPhone } from "./phone-notify.js";
+import { installCardTransfer } from "./card-transfer.js";
 import { installSuggestedCards } from "./suggested-cards.js";
 import { agentCards, installTurns } from "./turns.js";
 import { installOptionChips } from "./option-chips.js";
@@ -2703,6 +2704,10 @@ async function act(button) {
         });
       return;
     }
+    if (["bring-cards", "save-cards", "transfer-apply", "transfer-undo"].includes(action)) {
+      button.closest(".bd-menu")?.removeAttribute("open");
+      return await cardTransfer(action, id);
+    }
     if (action === "install-board-skill") {
       await invoke("board.installSkill", { workspaceId: id });
       if (state.taskId) await workbench.updateCard(state.taskId);
@@ -3844,6 +3849,7 @@ const phone = installPhone({ state, invoke, refresh: () => refresh(), paint: () 
   openSettings: () => { state.settingsPage = "notifications"; state.activeSpaceId = ""; state.activeSpaceChannelId = ""; navigate("settings"); } });
 installAway({ state, invoke, refresh: () => refresh(), paint: () => paint() });
 installRequests({ state, invoke, refresh: () => refresh(), announce, paint: () => paint() });
+const cardTransfer = installCardTransfer({ state, invoke, refresh: () => refresh(), openDialog, paintDialog });
 installSuggestedCards({ state, invoke, refresh: () => refresh(), announce, reloadSpace: async (id) => { if (state.activeSpaceId === id) await loadSpaceDetail(id, { keepChannel: true }); } });
 installTurns({ state, invoke, refresh: () => refresh(), announce });
 installOptionChips({ state, invoke, refresh: () => refresh(), announce });

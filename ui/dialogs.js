@@ -1,3 +1,4 @@
+import { transferDialog } from "./card-transfer.js";
 import { roomRelay, selectedRelay } from "./space-relay.js";
 import { projectAdminDialog } from "./project-admin.js";
 import { groupDialog } from "./space-groups.js";
@@ -130,6 +131,7 @@ export function dialogContent(s) {
   if (!d) return "";
   if (typeof d.type === "string" && d.type.startsWith("aw-")) return agentWorkDialog(s);
   if (d.type === "swap") return swapDialog(s);
+  if (d.type === "bring-cards" || d.type === "save-cards") return shell(d, title(d.heading) + transferDialog(d));
   if (d.type === "memory") return memoryDialog(s);
   if (d.type === "routine") return routineDialog(s);
   if (d.type === "colab-start") return colabDialog(s, secretRows(s, s.spaceDetail).map((k) => k.keyName));

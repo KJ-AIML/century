@@ -445,6 +445,7 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
     const SPACE_MODE = ${JSON.stringify(spaceMode)};
     let entryProfiles = ${JSON.stringify(kind === "welcome" || spaceMode === "entry-empty")} ? [] : null;
     if (SPACE_MODE === "entry-multi") SNAP.localSpaces.channels = [];
+    if (SPACE_MODE === "local-only") SNAP.localSpaces = { spaces: [], channels: [], secretKeys: [] };
     const MIGRATION = SPACE_MODE.startsWith("migration-") ? SPACE_MODE.slice(10) : "";
     if (MIGRATION) {
       SNAP.teamRelay = {url:"",hasSecret:false,migrated:true};

@@ -19,6 +19,7 @@ mod away;
 mod board_order;
 mod board_rev;
 mod card_proposals;
+pub(crate) mod card_transfer;
 mod memory;
 pub(crate) mod card_tools;
 mod collaboration;
@@ -233,6 +234,7 @@ impl Store {
         tx.execute_batch("CREATE INDEX IF NOT EXISTS logs_session_time ON logs(session_id, created_at);")?;
         board_order::initialize(&tx)?;
         task_admin::initialize(&tx)?;
+        card_transfer::initialize(&tx)?;
         agent_activity::initialize(&tx)?;
         checkpoints::initialize(&tx)?;
         read_marks::initialize(&tx)?;
