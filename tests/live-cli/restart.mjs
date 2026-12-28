@@ -8,22 +8,24 @@
 // Isolation as in run.mjs: a temp board and a temp project folder. OpenCode is expected to start a
 // new conversation with the summary.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, realpathSync, symlinkSync } from "node:fs";
+import { copyFileSync, mkdirSync, realpathSync, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { sleep, startDevice, startRelay, waitFor, workDir } from "../e2e-real/lib.mjs";
+import { sleep, startDevice, startRelay, targetDir, waitFor, workDir } from "../e2e-real/lib.mjs";
 
 const args = process.argv.slice(2);
 const only = args.includes("--only") ? args[args.indexOf("--only") + 1].split(",") : null;
 const BIN = { Claude: "claude", Codex: "codex", Grok: "grok", Agy: "agy", OpenCode: "opencode", Pi: "pi" };
-const FLAG = { Claude: "--resume", Codex: "resume", Grok: "--resume", Agy: "--conversation", Pi: "--session-id" };
+const FLAG = { Claude: "--resume", Codex: "resume", Grok: "--resume", Agy: "--conversation" };
 const which = (name) => { try { return execFileSync("/usr/bin/which", [name], { encoding: "utf8" }).trim(); } catch { return ""; } };
 const work = workDir();
 const bin = join(work, "bin"), project = join(work, "project");
 mkdirSync(bin); mkdirSync(project);
 const providers = Object.keys(BIN).filter((p) => (!only || only.includes(p)) && which(BIN[p]));
 for (const p of providers) symlinkSync(realpathSync(which(BIN[p])), join(bin, BIN[p]));
+// Agy's shell passes over the build folder and would run the installed Century's century-board.
+copyFileSync(join(targetDir, "debug", "century-board"), join(bin, "century-board"));
 const relay = await startRelay(work);
 const home = homedir();
 const start = () => startDevice(work, "Restart Mac", relay, { dir: "restart-mac", env: { HOME: home, USERPROFILE: home, PATH: `${bin}:${process.env.PATH}`, CENTURY_E2E_AUTOSTART_BIN: bin } });
@@ -71,7 +73,8 @@ try {
   mac = await start();
   await waitFor("the restart report", async () => (await mac.invoke("snapshot")).autostart?.state === "done", { timeout: 120_000 });
   const ps = execFileSync("/bin/ps", ["axww", "-o", "command="], { encoding: "utf8", maxBuffer: 1 << 26 });
-  for (const s of seats) s.argv = !!s.was && ps.split("\n").some((l) => l.includes(`${FLAG[s.provider]} `) && l.includes(s.was));
+  // Pi replaces its command line with a title; its ID below is the one Century chose.
+  for (const s of seats) s.argv = s.provider === "Pi" || !!s.was && ps.split("\n").some((l) => l.includes(`${FLAG[s.provider]} `) && l.includes(s.was));
   for (const s of seats) await ask(s, "after", "second live check: reply in this thread with exactly");
   await answers("after", 4);
   for (const s of seats) {
