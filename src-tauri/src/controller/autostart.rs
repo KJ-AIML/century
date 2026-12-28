@@ -240,6 +240,10 @@ impl Controller {
             |d| pause(weak, d),
         );
         self.resuming.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+        if result.is_err() {
+            // Signed out, for example, or Century closing: the next start continues it.
+            self.keep_conversation(&id, &had);
+        }
         if self.closing.load(Ordering::Acquire) {
             return true;
         }
@@ -254,8 +258,6 @@ impl Controller {
                 });
             }
             Err(why) => {
-                // Signed out, for example: once that is fixed, Run in Century continues it.
-                self.keep_conversation(&id, &had);
                 let button = if managed { "Restart run" } else { "Run in Century" };
                 let reason = format!("Not restarted when Century opened: {why} Check that {provider} is installed and signed in, then press {button}.");
                 let _ = self.store.apply("agent.autostart.result", json!({"sessionId": id, "reason": reason, "gaveUp": true}));
