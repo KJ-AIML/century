@@ -21,6 +21,7 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
         "desktop.spaceSyncResources" => sync_space_resources(team, p),
         "desktop.spaceFileSave" => save_space_file(team, p),
         "desktop.spaceFileDelete" => delete_space_file(team, p),
+        "desktop.spaceFileHistory" => space_file_history(team, p),
         "desktop.spaceSyncConflict" => sync_conflict(team, p),
         "desktop.spaceSyncResolve" => sync_resolve(team, p),
         "desktop.spaceIssueCreate" => issue_create(team, p),
@@ -28,10 +29,15 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
         "desktop.spaceBoardCreate" => board_create(team, p),
         "desktop.spaceBoardUpdate" => board_update(team, p),
         "desktop.spaceBoardDelete" => board_delete(team, p),
-        "desktop.spaceSecretSet" => team.store().team("space-secret-set", p),
-        // This device only: the values never leave it except through Get.
+        "desktop.spaceSecretSet" => team.store().save_checked_secret(p),
+        "desktop.spaceSecretCheck" => {
+            let result = team.store().check_saved_key(
+                p["spaceId"].as_str().unwrap_or(""), p["keyName"].as_str().unwrap_or(""), None);
+            Ok(json!({"outcome":result}))
+        }
+        // Only non-provider secrets can be revealed in the desktop UI.
         "desktop.spaceSecretList" => team.store().team("space-secret-list", p),
-        "desktop.spaceSecretGet" => team.store().team("space-secret-get", p),
+        "desktop.spaceSecretGet" => team.store().team("space-secret-reveal", p),
         "desktop.spaceSecretDelete" => team.store().team("space-secret-delete", p),
         // Space settings: edit, leave on this device, delete everywhere (space_admin.rs).
         "desktop.spaceUpdate" | "desktop.spaceLeave" | "desktop.spaceDelete" => {
@@ -238,6 +244,9 @@ fn create_channel(team: &Team, p: &Value) -> Result<Value, String> {
     team.space_api("POST", &format!("/v1/spaces/{space_id}/channels"), Some(p))
 }
 
+/// What the relay says when a save was made on top of an older version (relay/src/space-hub.ts).
+pub(crate) const FILE_MOVED_ON: &str = "This file was changed in the Space since you opened it.";
+
 fn save_space_file(team: &Team, p: &Value) -> Result<Value, String> {
     let space_id = req_id(p, "spaceId")?;
     let rel_path = p["relPath"]
@@ -253,15 +262,16 @@ fn save_space_file(team: &Team, p: &Value) -> Result<Value, String> {
         .or_else(|| device["deviceName"].as_str())
         .unwrap_or("Teammate");
 
-    let saved = team.space_api(
-        "PUT",
-        &format!("/v1/spaces/{space_id}/files"),
-        Some(&json!({
-            "relPath": rel_path,
-            "content": content,
-            "updatedBy": updated_by,
-        })),
-    )?;
+    let mut body = json!({
+        "relPath": rel_path,
+        "content": content,
+        "updatedBy": updated_by,
+    });
+    // The version this text was written on top of: the relay refuses the save when it has moved on.
+    if let Some(base) = p["baseVersion"].as_u64() {
+        body["baseVersion"] = json!(base);
+    }
+    let saved = team.space_api("PUT", &format!("/v1/spaces/{space_id}/files"), Some(&body))?;
 
     // Also mirror the saved file into the local ./xxx-ws/ folder if this Space is onboarded.
     if let Ok(local) = team
@@ -273,6 +283,33 @@ fn save_space_file(team: &Team, p: &Value) -> Result<Value, String> {
         }
     }
     Ok(saved)
+}
+
+/// `desktop.spaceFileHistory {spaceId, relPath, version?}`: the earlier copies the relay keeps of a
+/// file (newest first), or the text of one. Going back is an ordinary save of that text.
+fn space_file_history(team: &Team, p: &Value) -> Result<Value, String> {
+    let space_id = req_id(p, "spaceId")?;
+    let rel_path = p["relPath"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| is_syncable_rel_path(s))
+        .ok_or("Files must be inside docs/, rules/ or share-resources/.")?;
+    let mut path = format!("/v1/spaces/{space_id}/files/history?path={}", encoded(rel_path));
+    if let Some(version) = p["version"].as_u64() {
+        path.push_str(&format!("&version={version}"));
+    }
+    team.space_api("GET", &path, None)
+}
+
+/// A path as one query value: every byte that is not plainly safe is percent-encoded (dots too: a relay
+/// path never holds "..").
+fn encoded(text: &str) -> String {
+    text.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'~' | b'/' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
 }
 
 pub(crate) const UPDATE_RELAY_FILE_DELETE: &str =
@@ -529,8 +566,7 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
     if let Some(secrets) = p["secrets"].as_object() {
         for (k, v) in secrets {
             if let Some(val) = v.as_str().filter(|s| !s.trim().is_empty()) {
-                let _ = team.store().team(
-                    "space-secret-set",
+                let _ = team.store().save_checked_secret(
                     &json!({"spaceId": space_id, "keyName": k, "value": val.trim()}),
                 );
             }
@@ -936,6 +972,15 @@ fn sync_conflict(team: &Team, p: &Value) -> Result<Value, String> {
     conflict_versions(&root, rel_path, &files)
 }
 
+/// Refuses when the Space's file is no longer the version whose difference was on screen.
+fn same_version(files: &[Value], rel: &str, seen: &Value) -> Result<(), String> {
+    let now = remote_file(files, rel).map(|f| f["version"].as_u64().unwrap_or(1));
+    match (seen.as_u64(), now) {
+        (Some(seen), Some(now)) if seen != now => Err(FILE_MOVED_ON.into()),
+        _ => Ok(()),
+    }
+}
+
 /// Settles a conflict: "mine" uploads this device's file as a new Space version, "theirs"
 /// writes the Space's version here. Either way the file is recorded as synced.
 fn sync_resolve(team: &Team, p: &Value) -> Result<Value, String> {
@@ -950,12 +995,13 @@ fn sync_resolve(team: &Team, p: &Value) -> Result<Value, String> {
             // Same path as the editor's Save: uploads, then records the file as synced here.
             let saved = save_space_file(
                 team,
-                &json!({"spaceId": space_id, "relPath": rel_path, "content": content}),
+                &json!({"spaceId": space_id, "relPath": rel_path, "content": content, "baseVersion": p["baseVersion"]}),
             )?;
             Ok(json!({"relPath": rel_path, "keep": "mine", "file": saved["file"].clone()}))
         }
         Some("theirs") => {
             let files = space_files(team, space_id)?;
+            same_version(&files, rel_path, &p["baseVersion"])?;
             keep_theirs(&root, rel_path, &files)
         }
         _ => Err("Choose which version to keep: mine or theirs.".into()),
@@ -1055,7 +1101,7 @@ const SYNCED_ROOTS: [&str; 3] = ["docs", "rules", "share-resources"];
 /// replaces a file that was changed locally since.
 pub(crate) const SYNC_MANIFEST: &str = ".century/sync-manifest.json";
 
-fn is_safe_rel_path(rel: &str) -> bool {
+pub(crate) fn is_safe_rel_path(rel: &str) -> bool {
     if rel.is_empty() || rel.len() > 200 || rel.starts_with('/') || rel.starts_with('\\') {
         return false;
     }
@@ -1213,7 +1259,7 @@ pub(crate) fn compare_file(root: &Path, p: &Value, detail: &Value) -> Result<Val
 }
 
 /// `bytes` with every CRLF turned into LF.
-fn to_lf(bytes: &[u8]) -> Vec<u8> {
+pub(crate) fn to_lf(bytes: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(bytes.len());
     for (i, &b) in bytes.iter().enumerate() {
         if b == b'\r' && bytes.get(i + 1) == Some(&b'\n') {
@@ -1252,7 +1298,7 @@ fn write_file(root: &Path, rel: &str, content: &str) -> Result<(), String> {
 
 /// A file this device just saved to the Space: written locally as saved (it's the user's own
 /// edit) and recorded as synced, through the same path and link checks as a sync.
-fn write_saved_file(root: &Path, rel: &str, content: &str) -> Result<(), String> {
+pub(crate) fn write_saved_file(root: &Path, rel: &str, content: &str) -> Result<(), String> {
     if !is_syncable_rel_path(rel) {
         return Err(format!("Blocked unsafe relative path: {rel}"));
     }
@@ -1263,11 +1309,44 @@ fn write_saved_file(root: &Path, rel: &str, content: &str) -> Result<(), String>
     write_manifest(root, manifest)
 }
 
+/// Writes a file of a project that is not in a Space, with the same path and link checks.
+pub(crate) fn write_local(root: &Path, rel: &str, content: &str) -> Result<(), String> {
+    if !is_syncable_rel_path(rel) {
+        return Err(format!("Blocked unsafe relative path: {rel}"));
+    }
+    ensure_no_symlink(root, rel)?;
+    write_file(root, rel, content)
+}
+
+/// Brings one file up to the Space's copy. False when it was changed on this device: it is left alone.
+pub(crate) fn take_synced(root: &Path, rel: &str, content: &str) -> Result<bool, String> {
+    let mut manifest = read_manifest(root);
+    let before = manifest.clone();
+    let done = sync_file(root, rel, content, &mut manifest)?;
+    if manifest != before {
+        write_manifest(root, manifest)?;
+    }
+    Ok(done != SyncOutcome::Conflict)
+}
+
+/// True when this device's copy holds nothing of its own: the Space's text, or what a sync wrote.
+pub(crate) fn is_synced_copy(root: &Path, rel: &str, content: &str) -> Result<bool, String> {
+    let Some((mine, _)) = local_text(root, rel)? else { return Ok(true) };
+    let manifest = read_manifest(root);
+    let synced = manifest.get(rel).and_then(Value::as_str);
+    Ok(to_lf(mine.as_bytes()) == to_lf(content.as_bytes()) || synced.is_some_and(|hash| same_text_hash(mine.as_bytes(), hash)))
+}
+
+/// True when the Space still has exactly what a sync last wrote here, so this device's copy is only ahead.
+pub(crate) fn space_unchanged(root: &Path, rel: &str, space: &str) -> bool {
+    read_manifest(root).get(rel).and_then(Value::as_str).is_some_and(|hash| same_text_hash(space.as_bytes(), hash))
+}
+
 /// Same limit as the relay (`MAX_FILE_BYTES` in `relay/src/space-hub.ts`).
 const MAX_SYNC_FILE_BYTES: usize = 512 * 1024;
 
 /// This device's copy of `rel` as text with its modification time (ms), or `None` if absent.
-fn local_text(root: &Path, rel: &str) -> Result<Option<(String, u64)>, String> {
+pub(crate) fn local_text(root: &Path, rel: &str) -> Result<Option<(String, u64)>, String> {
     if !is_syncable_rel_path(rel) {
         return Err(format!("Blocked unsafe relative path: {rel}"));
     }
@@ -1728,6 +1807,14 @@ mod tests {
         let next = scaffold_workspace(&ws, &all_folders(), &v3).unwrap();
         assert_eq!(next.written, ["rules/AGENTS.md"]);
         assert!(keep_theirs(&ws, "docs/gone.md", &files).is_err());
+    }
+
+    #[test]
+    fn keep_theirs_takes_only_the_version_that_was_shown() {
+        let (_tmp, _ws, files) = conflicted_ws();
+        assert!(same_version(&files, "rules/AGENTS.md", &json!(6)).is_ok());
+        assert_eq!(same_version(&files, "rules/AGENTS.md", &json!(5)).unwrap_err(), FILE_MOVED_ON);
+        assert!(same_version(&files, "rules/AGENTS.md", &Value::Null).is_ok(), "an older window sends none");
     }
 
     #[test]

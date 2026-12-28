@@ -4,6 +4,22 @@
 import { chatTh } from "./chat-th.js";
 
 const TEXT = {
+  "This key is also used for another provider. Give each its own key. Starting the agent anyway.": "คีย์นี้ใช้กับผู้ให้บริการอื่นด้วย ควรแยกคีย์คนละตัว ยังเปิดเอเจนต์ตามปกติ",
+  "MEMORY.md was changed here by hand and in the Space. Open Resources, choose which copy to keep, then try again.": "MEMORY.md ถูกแก้ด้วยมือในเครื่องนี้ และถูกแก้ใน Space ด้วย เปิดหน้าทรัพยากร เลือกว่าจะเก็บฉบับไหน แล้วลองใหม่",
+  "Provider keys stay hidden.": "คีย์ API ของผู้ให้บริการจะแสดงค่าไม่ได้",
+  "The provider refused the saved key. Starting the agent anyway.": "ผู้ให้บริการปฏิเสธคีย์ที่บันทึกไว้ ยังเปิดเอเจนต์ตามปกติ",
+  "Could not reach the provider to check the key. Starting the agent anyway.": "ติดต่อผู้ให้บริการเพื่อตรวจคีย์ไม่ได้ ยังเปิดเอเจนต์ตามปกติ",
+  "Could not verify the saved key. Starting the agent anyway.": "ยืนยันคีย์ที่บันทึกไว้ไม่ได้ ยังเปิดเอเจนต์ตามปกติ",
+  "That version is no longer kept.": "ไม่ได้เก็บเวอร์ชันนั้นไว้แล้ว",
+  "The project memory already says that.": "ความจำของโปรเจกต์มีเรื่องนี้อยู่แล้ว",
+  "Write what to remember.": "เขียนเรื่องที่ต้องจำก่อน",
+  "A note can't contain an HTML comment.": "ใส่คอมเมนต์ HTML ในข้อความไม่ได้",
+  "That looks like it has a password or key in it. Every agent and device reads this file, so leave it out.": "ข้อความนี้ดูเหมือนมีรหัสผ่านหรือคีย์ ทุกเอเจนต์และทุกเครื่องอ่านไฟล์นี้ได้ เอาออกก่อน",
+  "Point to a file or folder inside the project, like src/auth.rs.": "ใส่ไฟล์หรือโฟลเดอร์ที่อยู่ในโปรเจกต์ เช่น src/auth.rs",
+  "There is no file yet. It is made when the first note is saved.": "ยังไม่มีไฟล์ Century จะสร้างให้เมื่อบันทึกข้อแรก",
+  "Attach a folder to this project first. The notes are a file in it.": "แนบโฟลเดอร์กับโปรเจกต์นี้ก่อน ความจำเป็นไฟล์ในโฟลเดอร์นั้น",
+  "Another device is changing the project memory right now. Try again.": "เครื่องอื่นกำลังแก้ความจำของโปรเจกต์อยู่ ลองอีกครั้ง",
+  "This file was changed in the Space since you opened it.": "มีคนแก้ไฟล์นี้ใน Space หลังจากที่คุณเปิด",
   "The local board connection is unavailable.": "เชื่อมต่อบอร์ดในเครื่องไม่ได้",
   "Board unavailable.": "เปิดบอร์ดไม่ได้",
   "This terminal is closed.": "เทอร์มินัลนี้ปิดแล้ว",
@@ -82,6 +98,8 @@ const TEXT = {
   "Weekly Cowork": "รายสัปดาห์ Cowork", "Weekly OAuth Apps": "รายสัปดาห์ แอป OAuth",
 };
 const PATTERNS = [
+  [/^The project memory holds (\d+) notes\. Delete one that no longer matters first\.$/, (m) => `ความจำเก็บได้ ${m[1]} ข้อ ลบข้อที่ไม่ใช้แล้วก่อน`],
+  [/^Keep a note to (\d+) characters: one fact, not a report\.$/, (m) => `เขียนไม่เกิน ${m[1]} ตัวอักษร ข้อละเรื่องเดียว`],
   [/^(\w+) · this (Mac|PC)$/, (m) => `${m[1]} · ${m[2]} เครื่องนี้`],
   [/^Commit or discard (\d+) uncommitted files? in the worktree before merging\.$/, (m) => `commit หรือทิ้ง ${m[1]} ไฟล์ที่ค้างใน worktree ก่อนรวม`],
   [/^Commit the (\d+) changed files? first\.$/, (m) => `commit ${m[1]} ไฟล์ที่แก้ก่อน`],

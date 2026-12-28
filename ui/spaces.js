@@ -16,6 +16,7 @@ import { roleBadge } from "./agent-profile.js";
 import { railItems } from "./space-groups.js";
 import * as sk from "./skeleton.js";
 import { agentFace } from "./faces.js";
+import { memoryPage, openNotes } from "./memory.js";
 
 // Blind user 2 #10: "Create channel" joins the creating device to its new chat channel right away
 // (desktop.spaceJoinChannel, the same 1-click join), so it lands in the conversation instead of a
@@ -156,6 +157,7 @@ export function renderSpaceSidebar(s) {
   const cardCount = (detail.boardCards || []).length;
   const conflicts = Number(s.spaceConflicts?.[sp.id]) || 0;
   const tools = s.spaceSection === "tools";
+  const notesOf = s.spaceDetail?.local?.workspaceId;
   // A section page (Tools & secrets, Space settings) or this Space's Needs you is open: no channel row is current.
   const elsewhere = Boolean(s.spaceSection) || s.view === "inbox";
   const needsHere = s.view === "inbox" && s.needsSpace === sp.id;
@@ -262,6 +264,7 @@ export function renderSpaceSidebar(s) {
       <div class="sb-section">${sideLabel(th ? "งาน" : "Work")}${work.map(channelRow).join("")}
         ${sideRow({ act: "space-needs", id: sp.id, lead: icon("inbox", 16), label: th ? "รอคุณอยู่" : "Needs you", current: needsHere, title: th ? "รอคุณอยู่ใน Space นี้" : "Needs you in this Space" })}</div>
       <div class="sb-section">${sideLabel(th ? "ทรัพยากร" : "Resources")}${resources.map(channelRow).join("")}
+        ${notesOf ? sideRow({ act: "space-memory", lead: icon("bookmark", 16), label: th ? "ความจำของโปรเจกต์" : "Project memory", current: s.view === "space" && s.spaceSection === "memory", count: openNotes(s.data, notesOf).length || "" }) : ""}
         ${sideRow({ act: "space-tools", lead: icon("key", 16), label: th ? "เครื่องมือและความลับ" : "Tools & secrets", current: tools, title: th ? "คีย์และความลับบนเครื่องนี้" : "Local keys and CLI readiness on this device" })}</div>
       ${archivedSection(s, channels.filter((c) => c.archived), channelRow)}
       <div class="sb-section">${sideLabel(th ? "เอเจนต์ในทีม" : "At the table", membersButton + sideIconButton("refresh", "refresh-space", th ? "รีเฟรช" : "Refresh"))}${agentRows}
@@ -307,6 +310,7 @@ export function renderSpaceStage(s) {
   const sp = detail.space;
   if (s.spaceSection === "tools") return spaceTools(s, detail);
   if (s.spaceSection === "settings") return spaceSettingsPage(s, detail);
+  if (s.spaceSection === "memory" && detail.local?.workspaceId) return memoryPage(s, detail.local.workspaceId);
   // Blind user 2 (#6): a Space this device left opens on "You left … · Rejoin", not a channel.
   if (isLeftHere(s, sp.id)) return spaceLeftPage(s, detail);
   const ch = (detail.channels || []).find((c) => c.id === s.activeSpaceChannelId) || detail.channels?.[0];

@@ -56,6 +56,23 @@ assert.match(html, /type="password"/);
 html = spaceTools(s({ settings: { language: "th" }, secrets: { sp1: { keys: [] } } }), detail);
 assert.match(html, /เครื่องมือและความลับ/);
 assert.match(html, /ยังไม่มีคีย์/);
+// The provider status renderer never needs a value, even for a manual check.
+const providerKey = (outcome, language = "en") => spaceTools(s({
+  settings: { language }, secrets: { sp1: { keys: [{ keyName: "MODEL_KEY", value: "invented",
+    check: { provider:"Agy", agents:[evil, "Kite"], router:true, outcome, at:outcome === "unchecked" ? 0 : Date.now() }
+  }] } }
+}), detail);
+for (const [result, reason] of [["ok","Works"],["refused","refused this key"],["offline","reach the provider"],
+    ["limited","Too many requests"],["redirect","redirected"],["unchecked","Not checked yet"],["conflict","separate key"]]) {
+  const page = providerKey(result);
+  assert.ok(page.includes(reason),result);
+  assert.match(page,/data-act="sa-secret-check" data-id="MODEL_KEY"/);
+  assert.match(page,/Kite, Message router/);
+  assert.match(page,/Gemini mode/);
+  assert.doesNotMatch(page,/invented|sa-secret-reveal|<img src=x/);
+}
+assert.match(providerKey("refused","th"),/ผู้ให้บริการปฏิเสธคีย์นี้/);
+assert.match(providerKey("offline","th"),/ติดต่อผู้ให้บริการไม่ได้/);
 // The Space stage routes the section pages.
 assert.match(renderSpaceStage(s({ spaceSection: "tools", activeSpaceChannelId: "c2" })), /data-section="tools"/);
 assert.match(renderSpaceStage(s({ spaceSection: "settings", activeSpaceChannelId: "c2" })), /data-section="settings"/);

@@ -42,8 +42,10 @@ const click = (sel) => ({ click: sel });
 /** name, fixture options, steps to reach it, regions whose clickables are audited. */
 export const STARTS = [
   { name: "local-home", opts: local("overview"), regions: ["#server-rail", "#local-rail", "#rail-profile", ".topbar", "#page"] },
+  { name: "local-insights", opts: local("overview"), steps: [click('#nav [data-view="quotas"]'), wait("#page .ix-page-tabs")], regions: ["#page .ix-page-tabs"] },
   { name: "local-board", opts: local("overview"), steps: [click('#nav [data-view="board"]'), wait("#page .bd .bd-card")], regions: ["#page"] },
   { name: "local-sessions", opts: local("overview"), steps: [click('#nav [data-view="sessions"]'), wait('body[data-screen="sessions"] #page [data-act]')], regions: ["#page"] },
+  { name: "local-memory", opts: { ...local("overview"), rich: "memory" }, steps: [click('#nav [data-view="memory"]'), wait("#page .mm-row[data-note=n4]")], regions: ["#page"] },
   { name: "projects", opts: local("overview"), steps: [click('#nav [data-view="projects"], .rail [data-act="nav"][data-view="projects"]'), wait("#page .portfolio-project")], regions: ["#local-rail", "#page"] },
   { name: "needs-every-place", opts: local("overview"), steps: [click('#needs-chip [data-act="needs-you"]'), wait('body[data-screen="inbox"]')], regions: ["#page"] },
   { name: "local-card", opts: local("overview"), steps: [click('.rail [data-act="task"][data-id="t2"]'), wait("#sheet[open] .conv-head")], regions: ["#sheet .conv-head", "#sheet .conv-roster", "#thread"] },
@@ -51,6 +53,7 @@ export const STARTS = [
   { name: "space-board-page", opts: space("c-board"), steps: [wait("#page .bd")], regions: ["#page"] },
   { name: "space-issues", opts: space("c-issues"), steps: [wait("#page .sx-irow")], regions: ["#page"] },
   { name: "space-resources", opts: space("c-res"), steps: [wait("#page .sx-file")], regions: ["#page"] },
+  { name: "file-history", opts: { ...space("c-res"), resMode: "history" }, steps: [click('#page [data-act="select-space-file"][data-id="rules/AGENTS.md"]'), wait('#page .sx-file.is-active[data-id="rules/AGENTS.md"]'), click('#page [data-act="fh-open"]'), wait("#page .fh-diff .sx-diff")], regions: ["#page"] },
   { name: "space-tools", opts: space("c-board"), steps: [click('#space-rail [data-act="space-tools"]'), wait("#page .sa-key[data-key]")], regions: ["#space-rail", "#page"] },
   { name: "space-tools-then-place", opts: space("c-res"), steps: [click('#space-rail [data-act="space-tools"]'), wait("#page .sx-tools"), click('.server-pill[data-id="sp1"]'), wait("#space-rail .sb-row")], regions: ["#space-rail"] },
   { name: "space-settings", opts: space("c-board"), steps: [click('#space-rail .sb-head-actions [data-act="space-settings"]'), wait("#page .sx-settings")], regions: ["#page"] },
@@ -110,7 +113,7 @@ const space1 = "Century Jang";
 const chanName = { "c-general": "general", "c-dev": "dev-macos-win", "c-board": "task-board", "c-issues": "issues", "c-res": "share-resources", "c-old": "launch-retro" };
 const taskTitle = { t1: "#general", t2: "Fix WebView2 caption overlap", t3: "Design tokens audit" };
 const sessionName = { s1: "Jackal", s2: "Molt" };
-const viewCrumb = { overview: "Home", desk: "Home", projects: "Projects", inbox: "Needs you", board: "Board", sessions: "Sessions", settings: "Settings", examples: "Examples", quotas: "Quotas", costs: "Costs", tokens: "Tokens", terminal: "Terminal" };
+const viewCrumb = { overview: "Home", desk: "Home", projects: "Projects", inbox: "Needs you", board: "Board", sessions: "Sessions", settings: "Settings", examples: "Examples", quotas: "Quotas", costs: "Costs", tokens: "Tokens", bycard: "By card", terminal: "Terminal", memory: "Project memory" };
 const channelDest = (id) => {
   const name = chanName[id] || "";
   const notExists = '#space-rail [data-act="space-tools"].current, #page .sx-tools, #page .sx-settings';
@@ -182,6 +185,15 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "space-needs", expect: () => ({ screen: "inbox", crumb: "Needs you", heading: "Needs you", exists: 'body.in-space #page .ny[data-space="sp1"]', current: '#space-rail [data-act="space-needs"].current' }) },
   { when: (d) => d.act === "space-agent", expect: () => modal('[data-dialog="space-admin-agent"]') },
   // ---- Agent profiles (agent-profile.js)
+  { when: (d) => d.act === "fh-open", expect: () => ({ stays: true, exists: "#page .fh-list" }) },
+  { when: (d) => d.act === "fh-close", expect: () => ({ stays: true, exists: "#page .sx-editor" }) },
+  { when: (d) => d.act === "fh-pick", expect: () => ({ stays: true, exists: "#page .fh-diff .sx-diff" }) },
+  { when: (d) => d.act === "fh-restore", expect: () => ({ exists: "#confirm[open]", stays: true }) },
+  { when: (d) => ["memory-add", "memory-edit", "memory-post"].includes(d.act), expect: () => modal('[data-dialog="memory"]') },
+  { when: (d) => d.act === "memory-remove", expect: () => ({ exists: "#confirm[open]", stays: true }) },
+  { when: (d) => ["memory-yes", "memory-no", "memory-keep", "memory-open", "memory-reload"].includes(d.act), expect: () => ({ staysPlace: true }) },
+  { when: (d) => d.act === "memory-page" || d.act === "space-memory", expect: () => ({ crumb: "Project memory", heading: "Project memory" }) },
+  { when: (d) => ["swap-on", "set-stop-percent", "set-stop-usd"].includes(d.act), expect: () => ({ staysPlace: true }) },
   { when: (d) => d.act === "swap-open", expect: () => modal('[data-dialog="swap"]') },
   { when: (d) => d.act === "ap-open", expect: () => modal('[data-dialog="ap-profile"]') },
   { when: (d) => ["ap-template-apply", "ap-template-save", "ap-template-delete", "ap-mcp-remove", "ap-mcp-check", "ap-mcp-add-cancel"].includes(d.act), expect: () => modal('[data-dialog="ap-profile"]') },
@@ -194,7 +206,7 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "open-space-onboard", expect: () => modal('[data-dialog="space-onboard"]') },
   { when: (d) => d.act === "chan-manage", expect: () => modal() },
   { when: (d) => d.act === "aw-space-settings", expect: () => modal('[data-dialog="aw-space-settings"]') },
-  { when: (d) => d.act === "refresh-space" || d.act === "space-sync-resources" || d.act === "sa-secrets-refresh", expect: () => ({ stays: true }) },
+  { when: (d) => d.act === "refresh-space" || d.act === "space-sync-resources" || d.act === "sa-secrets-refresh" || d.act === "sa-secret-check", expect: () => ({ stays: true }) },
   { when: (d) => d.tag === "summary" && d.region.includes("space-rail") && d.text.startsWith(space1), expect: () => ({ exists: "#space-rail .sb-menu[open]" }) },
   { when: (d) => d.tag === "summary", expect: () => ({ stays: true }) },
   // ---- Space pages
@@ -467,9 +479,15 @@ async function main() {
       let page;
       try {
         page = await openStart(browser, port, start, errs);
-        const now = await page.evaluate(ENUMERATE(start.regions));
-        const twin = now[d.i];
-        if (!twin || twin.act !== d.act || twin.id !== d.id || twin.text !== d.text) { failures.push(`${label}: not found again on a fresh load`); return; }
+        // Search results and attachment lists arrive a moment after the start state is ready.
+        let twin;
+        for (let tries = 0; tries < 40; tries++) {
+          twin = (await page.evaluate(ENUMERATE(start.regions)))[d.i];
+          if (twin && twin.act === d.act && twin.id === d.id && twin.text === d.text) break;
+          twin = null;
+          await sleep(50);
+        }
+        if (!twin) { failures.push(`${label}: not found again on a fresh load`); return; }
         const before = await page.evaluate(STATE);
         const clicked = await page.evaluate(`(() => { const all = []; const seen = new Set();
           for (const region of ${JSON.stringify(start.regions)}) for (const root of document.querySelectorAll(region)) for (const el of root.querySelectorAll(${JSON.stringify(CLICKABLE)})) {

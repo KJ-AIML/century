@@ -61,6 +61,8 @@ assert.match(pages.agents, /data-act="set-default-provider" data-id="Codex" aria
 assert.match(pages.agents, /aria-checked="true" aria-label="Install the century-board skill automatically" data-act="set-auto-skill" data-id="false"/);
 for (const n of [10, 15, 20, 25, 30]) assert.match(pages.agents, new RegExp(`data-act="set-quota-threshold" data-id="${n}"`));
 assert.match(pages.agents, /data-act="set-quota-threshold" data-id="20" aria-pressed="true"/);
+assert.match(pages.agents, /data-act="set-stop-percent" data-id="5" aria-pressed="true"/, "the stop line is on at 5%");
+assert.match(pages.agents, /data-act="set-stop-usd" data-id="0" aria-pressed="true"/, "no dollar line until one is chosen");
 assert.match(pages.agents, /data-act="insight-pick-cred-dir"/);
 store.set("century-quota-cred-dirs-v1", JSON.stringify(["/Users/kj/<oauth>"]));
 assert.match(settingsPage({ ...base, settingsPage: "agents" }), /<code>\/Users\/kj\/&lt;oauth&gt;<\/code>/);

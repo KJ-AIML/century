@@ -229,6 +229,18 @@ const views = [
       { ...v, name: "care-dialog" + n, steps: [...needs, { click: '#page .ny-item[data-kind="swap"]' }, { wait: '#page [data-act="swap-open"]' }, { click: '#page .ny-detail [data-act="swap-open"]' }, { wait: ".swap-pick .sp-row" }] },
       { ...v, name: "care-session" + n, steps: session("s5") },
       { ...v, rich: "care-hold", name: "care-hold" + n, steps: session("s4") },
+      ...["s2", "s4"].map((id) => ({ ...v, rich: "care-held", name: `care-held-${id}` + n, steps: [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: `#page .ny-item[data-kind="held"][data-id="${id}"]` }, { click: `#page .ny-item[data-kind="held"][data-id="${id}"]` }, { wait: '#page [data-act="swap-on"]' }] })),
+    ];
+  }),
+  // Project memory (rich: "memory"): the page, the line under a suggestion, the dialog, an empty project.
+  ...["", "th"].flatMap((lang) => {
+    const v = { kind: "local", rich: "memory", ...(lang ? { lang } : {}), view: { view: "desk", workspaceId: "ws1" } }, n = lang ? "-th" : "";
+    const page = [{ click: '#nav [data-view="memory"]' }, { wait: "#page .mm-row[data-note=n4]" }];
+    return [
+      { ...v, name: "memory" + n, steps: page },
+      { ...v, name: "memory-edit" + n, steps: [...page, { click: '#page [data-note="n1"] .mm-menu summary' }, { click: '#page [data-note="n1"] [data-act="memory-edit"]' }, { wait: ".mm-dialog textarea" }] },
+      { ...v, name: "memory-post" + n, steps: [{ click: '.rail [data-act="task"][data-id="t1"]' }, { wait: "#thread .mm-line" }, { eval: 'document.querySelector("#thread .mm-line").scrollIntoView({ block: "center" })' }] },
+      { ...v, rich: true, name: "memory-empty" + n, steps: [{ click: '#nav [data-view="memory"]' }, { wait: "#page .mm .ny-empty" }] },
     ];
   }),
   { name: "examples", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#server-rail .is-help' }, { wait: 'body[data-screen="examples"]' }] },
@@ -275,6 +287,7 @@ const views = [
   // R2 themes: Settings > Appearance (scrolled into view by focusing the selected theme card), and
   // the same panel after picking the Sky accent and Standard contrast.
   { name: "settings-appearance", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }, { click: '.set-nav-item[data-id="appearance"]' }, { wait: "#settings-appearance" }, { focus: ".ap-theme.is-on" }] },
+  ...["", "th"].map((lang) => ({ name: "settings-agents" + (lang && "-th"), kind: "local", rich: "care", ...(lang ? { lang } : {}), view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }, { click: '.set-nav-item[data-id="agents"]' }, { wait: '[data-act="set-stop-usd"]' }] })),
   { name: "settings-accent-contrast", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }, { click: '.set-nav-item[data-id="appearance"]' }, { wait: "#settings-appearance" }, { click: '.ap-swatch[data-id="blue"]' }, { wait: '.ap-swatch.is-on[data-id="blue"]' }, { click: '.ap-seg [data-act="set-contrast-mode"][data-id="standard"]' }, { wait: 'html[data-contrast-mode="standard"]' }, { focus: ".ap-theme.is-on" }] },
   { name: "search", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '.topbar .search-trigger' }, { wait: "#modal[open] #search-box" }] },
   // ⌘K palette: empty (commands), results with snippets, no results, a Thai query in the Thai UI, commands scope.
@@ -782,6 +795,7 @@ function insightsSettingsViews() {
     ix("insights-bucket", "local", [...tab("costs"), { click: "#page .ix-bucket.is-current" }, { wait: '#page .ix-bucket[aria-pressed="true"]' }]),
     ix("insights-export-menu", "local", [...tab("tokens"), { click: "#page .ix-menu > summary" }, { wait: "#page .ix-menu[open]" }]),
     ix("insights-example", "local", [{ click: '#page [data-act="insight-source"][data-id="example"]' }, { wait: "#page .ix-note" }]),
+    ix("insights-bycard", "project", [...tab("bycard"), { wait: "#page .ix-card-cost tbody tr" }], { storage: { "century-card-limit:ws1": "60" } }),
     ix("insights-project", "project", [{ wait: "#page .ix-account" }]),
     ix("insights-card-details", "project", [{ click: '#page [data-act="insight-flip"][data-id="s1"]' }, { wait: '#page .ix-account[data-face="details"]' }]),
     ix("insights-empty", "", [...tab("costs"), { wait: "#insights-empty" }]),
@@ -828,6 +842,7 @@ function thaiViews() {
   return [
     th("home", nav("overview")), th("needs", nav("inbox")), th("sessions", nav("sessions")), th("board", nav("board")),
     th("board-list", [...nav("board"), { click: '#page [data-act="board-layout"][data-layout="list"]' }, { wait: "#page .bd-list" }]),
+    th("bycard", tab("bycard"), { insights: "project", storage: { "century-card-limit:ws1": "60" } }),
     th("quotas", nav("quotas"), { insights: "local" }), th("costs", tab("costs"), { insights: "local" }), th("tokens", tab("tokens"), { insights: "local" }),
     th("projects", [{ click: '.rail-tools [data-view="projects"]' }, { wait: 'body[data-screen="projects"]' }]),
     th("task", [{ click: '.rail [data-act="task"][data-id="t1"]' }, { wait: "#sheet[open] #thread" }]),
@@ -849,6 +864,10 @@ function spaceWorkViews() {
     iss("space-issues-fixed", [{ click: '#page [data-act="space-issue-filter"][data-id="fixed"]' }, { click: '#page .sx-irow[data-id="i3"]' }, { wait: '#page .sx-irow.is-selected' }], { widths: [1360] }),
     iss("space-issue-new", [{ click: '#page [data-act="space-issue-new"]' }, { wait: '#modal[open] form[data-form="space-issue-create"]' }, { type: "Members drawer keeps polling while hidden" }], two),
     res("space-res-editor", [], { widths: [1360, 1040, 840] }),
+    ...["", "th"].flatMap((lang) => {
+      const x = { widths: [1360, 840], resMode: "history", ...(lang ? { lang } : {}) }, n = lang ? "-th" : "", open = [{ click: '#page [data-act="select-space-file"][data-id="rules/AGENTS.md"]' }, { wait: '#page .sx-file.is-active[data-id="rules/AGENTS.md"]' }, { click: '#page [data-act="fh-open"]' }, { wait: "#page .fh-diff .sx-diff" }];
+      return [res("file-history" + n, open, x), res("file-history-older" + n, [...open, { click: '#page .fh-row[data-id="10"]' }, { wait: '#page .fh-row[data-id="10"][aria-current="true"]' }], x)];
+    }),
     res("space-res-preview", [{ click: '#page [data-act="space-file-mode"][data-id="preview"]' }, { wait: "#page .sx-preview" }], { widths: [1360] }),
     res("space-res-synced", sync, { widths: [1360, 1040, 840] }),
     res("space-res-sync-notice", [...sync, { wait: '#notice:not([hidden]) .notice-act' }], { widths: [1360] }),

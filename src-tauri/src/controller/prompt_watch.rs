@@ -213,7 +213,7 @@ impl PromptDesk {
                 ended.push(session.to_owned());
             }
         }
-        let changed = changed || !ended.is_empty();
+        let mut changed = changed || !ended.is_empty();
         let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
         let now = std::time::Instant::now();
         for row in oncall["pending"].as_array().into_iter().flatten() {
@@ -232,6 +232,14 @@ impl PromptDesk {
                 since: row["since"].as_i64().unwrap_or(now_ms),
                 listening: row["listening"] == true && !ended.iter().any(|e| e == session),
             };
+            // Past the stop line, another agent's post waits for the owner's word (store/stop_line.rs).
+            if row["byPerson"] != 1
+                && self.wake.lock().unwrap().due(&p, &screen, now_ms, now)
+                && self.store.apply("stopline.check", json!({"sessionId": session, "what": "wake"})).is_ok_and(|held| held == true)
+            {
+                changed = true;
+                continue;
+            }
             if !self.wake.lock().unwrap().decide(&p, &screen, now_ms, now) {
                 continue;
             }

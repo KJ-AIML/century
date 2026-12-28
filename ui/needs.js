@@ -39,7 +39,7 @@ export function needsMeta(item) {
       label: th ? "บริบทเต็ม" : "Context full", verb: th ? "เริ่มใหม่พร้อมสรุป" : "Restart with summary", short: th ? "เริ่มใหม่" : "Restart",
       action: "context-restart", glyph: "alert" };
   }
-  if (kind === "failed" || kind === "swap" || kind === "back") {
+  if (kind === "failed" || kind === "swap" || kind === "held" || kind === "back") {
     const open = T("Open", "เปิดดู");
     return { approval: false, terminal: false, external: false, sending: false, care: true, label: T("Failed", "ล้มเหลว"), glyph: "alert",
       ...(kind === "failed" ? {} : swapMeta(item)), verb: open, short: open, action: "session" };

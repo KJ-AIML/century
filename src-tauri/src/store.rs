@@ -19,11 +19,13 @@ mod away;
 mod board_order;
 mod board_rev;
 mod card_proposals;
+mod memory;
 pub(crate) mod card_tools;
 mod collaboration;
 mod context_care;
 mod handoff;
 mod insights;
+mod key_check;
 pub(crate) mod live_quotas;
 pub(crate) mod local_usage;
 pub(crate) mod phone_notify;
@@ -43,6 +45,7 @@ mod sample;
 mod session_admin;
 mod space_channels;
 mod space_move;
+mod stop_line;
 mod swaps;
 mod space_local;
 mod task_admin;
@@ -239,8 +242,12 @@ impl Store {
         card_proposals::initialize(&tx)?;
         context_care::initialize(&tx)?;
         away::initialize(&tx)?;
+        tx.execute_batch(include_str!("store/card_cost.sql"))?;
         swaps::initialize(&tx)?;
+        stop_line::initialize(&tx)?;
+        memory::initialize(&tx)?;
         turns::initialize(&tx)?;
+        key_check::initialize(&tx)?;
         session_admin::run_space_agents_in_century(&tx)?;
         migration::prepare(&tx, backup.as_ref().map(|b| b.name.as_str()))?;
         if version != migration::VERSION {
@@ -297,7 +304,7 @@ impl Store {
             | "session.inbox" | "task.get" | "task.thread" | "task.context" | "request.get"
             | "task.members" | "session.tasks" | "insights.read" | "search.query" | "search.agent" => TransactionBehavior::Deferred,
             op if agent_profiles::read_only(op) || agent_autostart::read_only(op) || agent_prompts::read_only(op)
-                || turns::read_only(op) || context_care::read_only(op) || agent_activity::read_only(op) => TransactionBehavior::Deferred,
+                || turns::read_only(op) || memory::read_only(op) || context_care::read_only(op) || agent_activity::read_only(op) => TransactionBehavior::Deferred,
             _ => TransactionBehavior::Immediate,
         };
         let mut db = self
@@ -323,7 +330,9 @@ impl Store {
             op if turns::is_op(op) => turns::op(&tx, op, p)?,
             op if context_care::is_op(op) => context_care::op(&tx, op, p)?,
             op if away::is_op(op) => away::op(&tx, op, p)?,
+            op if stop_line::is_op(op) => stop_line::op(&tx, op, p)?,
             op if swaps::is_op(op) => swaps::op(&tx, op, p)?,
+            op if memory::is_op(op) => memory::op(&tx, op, p)?,
             "unread.counts" => read_marks::counts(&tx, p)?,
             "unread.mark" => read_marks::mark(&tx, p)?,
             "unread.named" => named_posts::named(&tx, p, scan)?,
@@ -520,6 +529,10 @@ impl Store {
     }
 }
 
+pub(crate) fn now_ms() -> i64 {
+    now()
+}
+
 fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -649,6 +662,7 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
             WHEN instr(body,char(10)||'century-request: {')>0 THEN substr(body,1,instr(body,char(10)||'century-request: {')-1)
             WHEN instr(body,char(10)||'century-answer: {')>0 THEN substr(body,1,instr(body,char(10)||'century-answer: {')-1)
             WHEN instr(body,char(10)||'century-request-status: {')>0 THEN substr(body,1,instr(body,char(10)||'century-request-status: {')-1)
+            WHEN instr(body,char(10)||'century-memory:{')>0 THEN substr(body,1,instr(body,char(10)||'century-memory:{')-1)
             WHEN instr(body,char(10)||'century-route: {')>0 THEN substr(body,1,instr(body,char(10)||'century-route: {')-1)
             WHEN instr(body,char(10)||'century-turn: {')>0 THEN substr(body,1,instr(body,char(10)||'century-turn: {')-1)
             WHEN instr(body,char(10)||'```century-answers'||char(10))>0 THEN substr(body,1,instr(body,char(10)||'```century-answers'||char(10))-1)
@@ -677,6 +691,8 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
         "review": away::review(db)?,
         "away": away::snapshot(db)?,
         "swaps": swaps::snapshot(db)?,
+        "stopLine": stop_line::snapshot(db)?,
+        "memory": memory::snapshot(db)?,
         "phoneNotify": phone_notify::snapshot(db)?,
         // The name this device signs answers with, so the UI can say "This Mac" for it.
         "thisDevice": team_mirror::device_label(),

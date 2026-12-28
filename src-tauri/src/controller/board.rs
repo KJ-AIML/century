@@ -143,7 +143,7 @@ fn install_skill_with_exe(db: &Path, exe: &Path, workspace: &Value) -> Result<Va
     let exe_lit = shell_literal(&exe.to_string_lossy());
     let ws_lit = shell_literal(ws_id);
     let choose = choose_section(cfg!(windows));
-    let suggest = suggest_section(cfg!(windows));
+    let suggest = suggest_section(cfg!(windows)) + &remember_section(cfg!(windows));
     let content = if cfg!(windows) {
         format!(
             "---\n\
@@ -332,6 +332,23 @@ fn suggest_section(windows: bool) -> String {
          - Each card has a `title` (200 characters at most), and may have a `goal` (what done looks like) and an `assignee` (an agent's name). 12 cards at most; pipe long JSON in with `--stdin`.\n\
          - The answer arrives in your inbox: which cards were added, with their IDs, and which were not, with the same as JSON in a ```century-cards block. Keep working or `wait` meanwhile.\n\
          - Do not create the suggested cards yourself and do not suggest them again: the owner can still add the others later.\n"
+    )
+}
+
+/// How an agent adds to the project memory (crate::memory): it suggests, the owner decides.
+pub(crate) const REMEMBER_RULE: &str = "When you learn a lasting fact every agent on this project needs (a rule the owner stated, a trap in the code), suggest it with `century-board remember`. Never edit `rules/MEMORY.md` yourself.";
+
+fn remember_section(windows: bool) -> String {
+    let (fence, cmd) = if windows { ("powershell", "& $centuryBoard") } else { ("sh", "\"$CENTURY_BOARD\"") };
+    format!(
+        "\n### Project Memory\nRun `century-board memory` before you start: short facts the owner approved for every agent here, from `rules/MEMORY.md`. {REMEMBER_RULE}\n\n\
+         ```{fence}\n\
+         {cmd} remember TASK_ID 'Never push to main; always open a PR' --ref rules/AGENTS.md\n\
+         ```\n\n\
+         - One fact, {max} characters at most, still true next month. `--ref` names the file or folder it is about; Century then asks the owner to check the note when that changes.\n\
+         - `--replaces NOTE_ID` corrects a note that is out of date (IDs: `century-board memory`).\n\
+         - Not for progress, plans, secrets, or what the code or git already says. Nothing is saved until the owner presses Remember; do not wait for it.\n",
+        max = crate::memory::FACT_MAX
     )
 }
 

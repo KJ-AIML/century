@@ -154,7 +154,7 @@ fn lookup_price_schedule(model: &str) -> Option<&'static PriceSchedule> {
     None
 }
 
-fn estimate_row_cost_usd(
+pub(super) fn estimate_row_cost_usd(
     model: Option<&str>,
     input_total: i64,
     cached: Option<i64>,
@@ -457,6 +457,7 @@ struct LocalRow {
     reasoning: Option<i64>,
     cost_usd: Option<f64>,
     cost_estimated: bool,
+    cwd: Option<PathBuf>,
 }
 
 impl LocalRow {
@@ -645,6 +646,7 @@ fn scan_agy(home: &Path, since_ms: i64, rows: &mut Vec<LocalRow>, surfaces: &mut
                 output,
                 reasoning: None,
                 cost_usd: None,
+                cwd: None,
                 cost_estimated: false,
             };
             row.enrich_cost();
@@ -742,6 +744,7 @@ fn scan_opencode(home: &Path, since_ms: i64, rows: &mut Vec<LocalRow>) {
                 output,
                 reasoning,
                 cost_usd,
+                cwd: v["path"]["cwd"].as_str().map(PathBuf::from),
                 cost_estimated: false,
             };
             row.enrich_cost();
@@ -754,10 +757,12 @@ fn scan_pi(home: &Path, since_ms: i64, rows: &mut Vec<LocalRow>) {
     let root = home.join(".pi").join("agent").join("sessions");
     let mut seen_keys = HashSet::new();
     for path in collect_recent_files(&root, ".jsonl", since_ms, 3) {
+        let mut cwd = None;
         let mut copied_before: Option<i64> = None;
         each_json_line(&path, |v| {
             let kind = v["type"].as_str().unwrap_or("");
             if kind == "session" {
+                cwd = v["cwd"].as_str().map(PathBuf::from);
                 if v["parentSession"].as_str().is_some_and(|s| !s.is_empty()) {
                     if let Some(at) = parse_ts(&v["timestamp"]) {
                         copied_before = Some(at - 1000);
@@ -808,6 +813,7 @@ fn scan_pi(home: &Path, since_ms: i64, rows: &mut Vec<LocalRow>) {
                 output,
                 reasoning: None,
                 cost_usd,
+                cwd: cwd.clone(),
                 cost_estimated: false,
             };
             row.enrich_cost();
@@ -867,6 +873,7 @@ fn scan_claude(home: &Path, since_ms: i64, rows: &mut Vec<LocalRow>) {
                 output,
                 reasoning,
                 cost_usd,
+                cwd: v["cwd"].as_str().map(PathBuf::from),
                 cost_estimated: false,
             };
             candidate.enrich_cost();
@@ -897,10 +904,16 @@ fn scan_codex(
 ) {
     let root = home.join(".codex").join("sessions");
     for path in collect_recent_files(&root, ".jsonl", since_ms, 5) {
+        let mut cwd = None;
         let mut session_model: Option<String> = None;
         let mut last_total_tokens: i64 = -1;
         each_json_line(&path, |v| {
             let kind = v["type"].as_str().unwrap_or("");
+            if matches!(kind, "session_meta" | "turn_context") {
+                if let Some(dir) = v["payload"]["cwd"].as_str() {
+                    cwd = Some(PathBuf::from(dir));
+                }
+            }
             if kind == "turn_context" {
                 if let Some(m) = short_model(&v["payload"]["model"]) {
                     session_model = Some(m);
@@ -991,6 +1004,7 @@ fn scan_codex(
                 output,
                 reasoning,
                 cost_usd: None,
+                cwd: cwd.clone(),
                 cost_estimated: false,
             };
             row.enrich_cost();
@@ -1053,6 +1067,7 @@ fn scan_grok(home: &Path, since_ms: i64, rows: &mut Vec<LocalRow>) {
                 output,
                 reasoning: num_i64(&u["reasoningTokens"]),
                 cost_usd,
+                cwd: None,
                 cost_estimated: false,
             };
             row.enrich_cost();
@@ -1073,9 +1088,54 @@ struct ProviderSummary {
     last_at: i64,
 }
 
-pub(crate) fn scan_local_usage() -> Value {
+struct Route {
+    path: PathBuf,
+    project: String,
+    agent: Option<String>,
+    provider: Option<String>,
+    /// When the agent was deleted: usage after that is not its own.
+    until: Option<i64>,
+}
+
+fn project_routes(db: &Connection) -> rusqlite::Result<Vec<Route>> {
+    // An agent of another device does not run here, and one with its own worktree does not run in the
+    // project folder: neither makes the agent that does ambiguous.
+    let mut stmt = db.prepare("SELECT w.path,w.id,s.id,s.provider,d.deleted_at FROM workspaces w
+        LEFT JOIN sessions s ON s.workspace_id=w.id
+            AND s.id NOT IN (SELECT id FROM team_proxies) AND s.id NOT IN (SELECT id FROM team_host_proxies)
+            AND s.id NOT IN (SELECT session_id FROM session_worktrees)
+        LEFT JOIN deleted_sessions d ON d.session_id=s.id
+        WHERE w.path IS NOT NULL AND w.sample=0
+        UNION ALL SELECT x.path,s.workspace_id,s.id,s.provider,d.deleted_at FROM session_worktrees x
+        JOIN sessions s ON s.id=x.session_id LEFT JOIN deleted_sessions d ON d.session_id=s.id")?;
+    let rows = stmt.query_map([], |r| Ok(Route {
+        path: PathBuf::from(r.get::<_, String>(0)?),
+        project: r.get(1)?, agent: r.get(2)?, provider: r.get(3)?, until: r.get(4)?,
+    }))?;
+    rows.collect()
+}
+
+// Use the deepest matching folder. A provider shared by multiple agents can
+// contribute to the project total but cannot identify an individual agent.
+fn route<'a>(routes: &'a [Route], cwd: &Path, provider: &str, at: i64) -> Option<(&'a str, Option<&'a str>)> {
+    if !cwd.is_absolute() || cwd.components().any(|p| p == std::path::Component::ParentDir) {
+        return None;
+    }
+    let matches = routes.iter().filter(|r| r.path.is_absolute() && cwd.starts_with(&r.path));
+    let root = matches.clone().max_by_key(|r| r.path.components().count())?;
+    if matches.clone().any(|r| r.path == root.path && r.project != root.project) {
+        return None;
+    }
+    let mut agents = matches.filter(|r| r.path == root.path && r.provider.as_deref() == Some(provider) && r.until.is_none_or(|until| at <= until))
+        .filter_map(|r| r.agent.as_deref());
+    let first = agents.next();
+    Some((&root.project, first.filter(|_| agents.next().is_none())))
+}
+
+pub(crate) fn scan_local_usage(store: &super::Store) -> Value {
     let now = now_ms();
     let since = now - WINDOW_DAYS_MS;
+    let month = now - 32 * 86_400_000;
     let tools = detect_tools();
     let mut rows = Vec::new();
     let mut codex_quota: Option<(i64, Vec<Value>)> = None;
@@ -1083,15 +1143,25 @@ pub(crate) fn scan_local_usage() -> Value {
 
     if let Some(home) = user_home() {
         scan_agy(&home, since, &mut rows, &mut agy_surfaces);
-        scan_opencode(&home, since, &mut rows);
-        scan_pi(&home, since, &mut rows);
-        scan_claude(&home, since, &mut rows);
-        scan_codex(&home, since, &mut rows, &mut codex_quota);
+        scan_opencode(&home, month, &mut rows);
+        scan_pi(&home, month, &mut rows);
+        scan_claude(&home, month, &mut rows);
+        scan_codex(&home, month, &mut rows, &mut codex_quota);
         scan_grok(&home, since, &mut rows);
     }
 
     rows.sort_by_key(|r| r.at);
 
+    // Keep paths inside the backend and preserve the existing rolling 30-day charts.
+    let routes = store.db.lock().ok().and_then(|db| project_routes(&db).ok()).unwrap_or_default();
+    let card_usage: Vec<_> = rows.iter().filter_map(|r| {
+        let (project, agent) = route(&routes, r.cwd.as_deref()?, r.provider, r.at)?;
+        let mut row = r.to_json();
+        row["workspaceId"] = json!(project);
+        row["sessionId"] = json!(agent);
+        Some(row)
+    }).collect();
+    rows.retain(|r| r.at >= since);
     let mut stats: BTreeMap<&str, ProviderSummary> = BTreeMap::new();
     for r in &rows {
         let entry = stats.entry(r.provider).or_default();
@@ -1177,6 +1247,7 @@ pub(crate) fn scan_local_usage() -> Value {
     let usage: Vec<Value> = rows.iter().map(LocalRow::to_json).collect();
     json!({
         "scannedAt": now,
+        "cardUsage": card_usage,
         "windowDays": 30,
         "catalogCheckedOn": price_catalog().checked_on,
         "tools": tools,
@@ -1248,5 +1319,89 @@ mod tests {
                 .unwrap();
         assert!(grok_usd > 0.0);
         assert!(grok_est);
+    }
+}
+
+#[cfg(test)]
+mod card_cost {
+    use super::*;
+
+    #[test]
+    fn folder_is_scoped_and_ambiguous_agents_stay_unknown() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let mut routes = ["a", "b", "b"].map(|id| Route {
+            path: root.into(),
+            project: "one".into(),
+            agent: Some(id.into()),
+            provider: Some("Claude".into()),
+            until: None,
+        });
+        assert_eq!(route(&routes, root, "Claude", 10), Some(("one", None)));
+        assert_eq!(route(&routes, &root.join("../other"), "Claude", 10), None);
+        assert_eq!(route(&routes, &root.with_extension("other"), "Claude", 10), None);
+        routes[2].path = root.join("wt");
+        assert_eq!(route(&routes, &root.join("wt/src"), "Claude", 10), Some(("one", Some("b"))));
+        // A deleted agent: what came after its end belongs to the one still there.
+        routes[2].path = root.into();
+        (routes[1].until, routes[2].until) = (Some(9), Some(9));
+        assert_eq!(route(&routes, root, "Claude", 9), Some(("one", None)));
+        assert_eq!(route(&routes, root, "Claude", 10), Some(("one", Some("a"))));
+    }
+
+    #[test]
+    fn agents_elsewhere_do_not_hide_the_one_that_works_in_the_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = super::super::Store::open(&tmp.path().join("t.db")).unwrap();
+        let ws = store.apply("workspace.create", json!({"name": "W", "path": tmp.path()})).unwrap();
+        // As Century keeps it: on Windows without the \\?\ a canonical path starts with.
+        let folder = PathBuf::from(ws["path"].as_str().unwrap());
+        let mk = |name: &str| store.apply("session.create", json!({"workspaceId": ws["id"], "name": name, "provider": "Claude", "mode": "linked", "locator": "t"})).unwrap()["id"].as_str().unwrap().to_owned();
+        let (here, far, tree) = (mk("Here"), mk("Far"), mk("Tree"));
+        let db = store.db.lock().unwrap();
+        db.execute("INSERT INTO team_proxies(id,host_task,device,platform,last_seen) VALUES(?1,'r','PC','win32',1)", [&far]).unwrap();
+        db.execute("INSERT INTO session_worktrees(session_id,path,branch,created_at) VALUES(?1,?2,'b',1)", [&tree, &folder.join("wt").to_string_lossy().into_owned()]).unwrap();
+        let routes = project_routes(&db).unwrap();
+        assert_eq!(route(&routes, &folder, "Claude", 1).unwrap().1, Some(here.as_str()));
+        assert_eq!(route(&routes, &folder.join("wt"), "Claude", 1).unwrap().1, Some(tree.as_str()));
+    }
+
+    #[test]
+    fn claude_log_keeps_cwd_only_in_the_backend() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join(".claude/projects/a");
+        fs::create_dir_all(&root).unwrap();
+        let message = json!({"type":"assistant","timestamp":now_ms(),"cwd":tmp.path(),
+            "message":{"id":"m","model":"claude-sonnet-4","usage":{"input_tokens":11,"output_tokens":5}}});
+        fs::write(root.join("test.jsonl"), format!("{message}\n{message}\n")).unwrap();
+        let mut rows = Vec::new();
+        scan_claude(tmp.path(), 0, &mut rows);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].cwd.as_deref(), Some(tmp.path()));
+        assert!(rows[0].to_json().get("cwd").is_none());
+    }
+
+    #[test]
+    fn holds_follow_membership_completion_and_reopening() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::open(&tmp.path().join("test.sqlite3")).unwrap();
+        let db = store.db.lock().unwrap();
+        db.execute_batch("INSERT INTO workspaces(id,name,path,sample) VALUES('w','w',NULL,0);
+            INSERT INTO project_stages VALUES('w','open','Open',0,0),('w','done','Done',1,1);
+            INSERT INTO tasks(id,workspace_id,title,goal,stage,updated_at) VALUES('t','w','test','','open',1);
+            INSERT INTO sessions(id,workspace_id,name,provider,mode,status,run_id,locator,updated_at)
+            VALUES('a','w','agent','Claude','linked','idle','run','',1);
+            INSERT INTO task_participants VALUES('t','a');").unwrap();
+        let read = || crate::store::insights::read(&db, &json!({"workspaceId":"w","byCard":true})).unwrap();
+        assert!(read()["holds"][0]["started"].is_i64());
+        db.execute_batch("UPDATE tasks SET stage='done' WHERE id='t'").unwrap();
+        assert!(read()["holds"][0]["ended"].is_i64());
+        assert_eq!(read()["holds"][0]["done"], true);
+        db.execute_batch("UPDATE tasks SET stage='open' WHERE id='t';
+            DELETE FROM task_participants WHERE task_id='t'").unwrap();
+        let data = read();
+        let holds = data["holds"].as_array().unwrap();
+        assert_eq!(holds.len(), 2);
+        assert!(holds.iter().all(|h| h["ended"].is_i64()));
     }
 }

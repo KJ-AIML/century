@@ -101,3 +101,9 @@
   #page .sx .sa-identity { grid-template-columns: 48px minmax(0, 1fr); }
   #page .sx .sa-identity .sa-initials { grid-column: 2; }
 }
+
+#page .sx .sa-key-status strong { font-weight: 600; }
+#page .sx .sa-key-status .ok { color: var(--ok-fg); }
+#page .sx .sa-key-status .failed { color: var(--danger-fg); }
+#page .sx .sa-key-main:has(.sa-key-status) { min-width: min(220px,100%); overflow-wrap: anywhere; }
+#page .sx .sa-key:has(.sa-key-status) { flex-wrap: wrap; }

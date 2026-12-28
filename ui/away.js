@@ -39,7 +39,7 @@ export function awayRows(data, owner = []) {
     const row = of(item.session?.id);
     if (!row) continue;
     // A full context is why the agent stopped, not a question.
-    const care = ["context", "failed", "swap", "back"].includes(item.kind);
+    const care = ["context", "failed", "swap", "held", "back"].includes(item.kind);
     if (!care) row.waits.push(item);
     else if (item.kind === "context" || item.session.context?.state === "limit") {
       row.stopped = item.row.createdAt;

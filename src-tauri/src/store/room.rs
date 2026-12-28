@@ -546,7 +546,7 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
         "attachment-unstage" | "attachment-digest" | "attachment-save" | "attachment-row" | "attachment-find" | "attachment-deleted" | "attachment-deleted-cursor" | "attachment-message-task" | "attachment-message-paths" => {
             super::attachments::op(db, op, p)
         }
-        "space-secret-list" | "space-secret-get" | "space-secret-delete" | "space-local-rename"
+        "space-secret-list" | "space-secret-get" | "space-secret-reveal" | "space-secret-delete" | "space-local-rename"
         | "space-forget" => super::space_local::op(db, op, p),
         _ => Err("Unknown team operation.".into()),
     }

@@ -36,6 +36,8 @@ const HELP: &str = "Century local task board
   century-board ask [TASK_ID] --header TEXT --question TEXT --option LABEL[::DESCRIPTION] ...
                     [--multi] [--recommended LABEL|N] [--no-other] [--wait [--timeout SECONDS]]
   century-board cards-propose TASK_ID --json JSON | --stdin
+  century-board memory
+  century-board remember TASK_ID 'FACT' [--ref PATH] [--replaces NOTE_ID]
   century-board task-archive TASK_ID [--undo]
   century-board task-delete TASK_ID
   century-board team-invite TASK_ID
@@ -184,6 +186,7 @@ fn execute(args: Vec<String>) -> Result<(), String> {
         }
         "card-add" | "move" => card_board(&store, op, &args[1..])?,
         "setup" => century_app::setup_propose::agent_command(&db, &args[1..])?,
+        "remember" | "memory" => century_app::memory::agent_command(&db, op, &args[1..])?,
         "cards-propose" => century_app::card_proposals::agent_command(&db, &args[1..])?,
         "issues" | "issue-claim" | "issue-move" | "issue-close" | "cards" | "card-claim" | "card-move" | "share" => {
             century_app::space_work::agent_command(&db, op, &args[1..])?
@@ -209,7 +212,14 @@ fn execute(args: Vec<String>) -> Result<(), String> {
             let text = store.apply("task.context", json!({"taskId": one_id()?}))?;
             let files = attachments::cli_context_lines(&db, one_id()?).unwrap_or_default();
             match (text.as_str(), files.is_empty()) {
-                (Some(text), false) => json!(format!("{text}\nFiles (local copies you can open)\n{}\n", files.join("\n"))),
+                (Some(text), empty) => {
+                    let task = store.apply("task.get", json!({"taskId": one_id()?})).unwrap_or_default();
+                    let notes = store.apply("memory.place", json!({"workspaceId": task["workspaceId"]})).ok()
+                        .and_then(|p| century_app::memory::for_agents(std::path::Path::new(p["path"].as_str()?)))
+                        .map(|n| format!("{n}\n")).unwrap_or_default();
+                    let files = if empty { String::new() } else { format!("\nFiles (local copies you can open)\n{}\n", files.join("\n")) };
+                    json!(format!("{notes}{text}{files}"))
+                }
                 _ => text,
             }
         }
@@ -425,9 +435,12 @@ fn handoff(store: &Store, args: &[String]) -> Result<Value, String> {
     if !args.is_empty() {
         return Err("Use century-board handoff (no arguments).".into());
     }
-    let found = store.apply("context.handoff.read", json!({"sessionId": identity(None)?}))?;
+    let session = identity(None)?;
+    let found = store.apply("context.handoff.read", json!({"sessionId": session}))?;
+    let notes = store.apply("memory.place", json!({"sessionId": session})).ok()
+        .and_then(|p| century_app::memory::for_agents(std::path::Path::new(p["path"].as_str()?)));
     Ok(match found["body"].as_str().filter(|b| !b.trim().is_empty()) {
-        Some(body) => json!(body),
+        Some(body) => json!(notes.map_or_else(|| body.to_owned(), |n| format!("{body}\n\n{n}"))),
         None => json!("No handoff summary for this session."),
     })
 }

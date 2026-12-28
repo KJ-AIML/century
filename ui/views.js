@@ -49,6 +49,7 @@ import { saveTemplateButton } from "./agent-library.js";
 import { contextCard, contextMeter } from "./context-care.js";
 import { failureCard } from "./failures.js";
 import { swapCard, swappable } from "./swap.js";
+import { memoryFromPost, memoryTool, openNotes } from "./memory.js";
 import { attentionItems, isGlobal, realProjects, sessionAttention } from "./portfolio.js";
 import { agentFace, personMark } from "./faces.js";
 
@@ -247,7 +248,8 @@ export function rail(s) {
     terminal: ["Terminal", "terminal"],
     settings: ["Settings", "settings"],
     examples: ["Examples", "guide"],
-    quotas: ["Quotas","clock"], costs: ["Costs","list"], tokens: ["Tokens","waves"],
+    memory: ["Project memory", "bookmark"],
+    quotas: ["Quotas","clock"], costs: ["Costs","list"], tokens: ["Tokens","waves"], bycard: [T("By card","ต่อการ์ด"),"board"],
   };
   const {owner} = attentionItems(s.data,!global && Boolean(w?.sample));
   const attention = sessionAttention(owner);
@@ -284,7 +286,7 @@ export function rail(s) {
   const termTip = term.count ? T(term.count === 1 ? "1 terminal open" : term.count + " terminals open", `เปิดเทอร์มินัลอยู่ ${term.count}`) + (term.signal === "attention" ? T(" · needs input", " · รอคุณตอบ") : term.signal === "unread" ? T(" · new output", " · มีข้อความใหม่") : term.signal === "working" ? T(" · working", " · กำลังทำงาน") : "")
     : termOk ? T("Open a terminal in this workspace", "เปิดเทอร์มินัลในโปรเจกต์นี้") : T("Attach a folder to open a terminal", "แนบโฟลเดอร์ก่อนเพื่อเปิดเทอร์มินัล");
   const homeOn = s.view === "overview" || (s.view === "desk" && !s.taskId);
-  const insightsOn = ["quotas","costs","tokens"].includes(s.view);
+  const insightsOn = ["quotas","costs","tokens","bycard"].includes(s.view);
   const navRows = [
     !global && {view:"overview", label:crumbWord("Home"), glyph:"home", current:homeOn},
     global && {view:"projects", label:crumbWord("Projects"), glyph:"stack", current:s.view === "projects"},
@@ -295,6 +297,7 @@ export function rail(s) {
       dot:term.signal === "attention" ? "warn" : term.signal === "unread" ? "info" : term.signal === "working" ? "work" : "",
       muted:!termOk && !term.count, attrs:(!termOk && !term.count) ? 'aria-disabled="true"' : ""},
     {view:"quotas", label:T("Insights", "ข้อมูลเชิงลึก"), glyph:"chart", current:insightsOn},
+    !global && w && !w.sample && {view:"memory", label:crumbWord("Project memory"), glyph:"bookmark", current:s.view === "memory", count:openNotes(s.data, w.id).length || ""},
   ].filter(Boolean).map(row => sideRow({act:row.act || "nav", view:row.view, cls:"nav-item", lead:icon(row.glyph, 16), label:row.label,
     current:row.current, badge:row.badge, count:row.count, dot:row.dot, muted:row.muted, title:row.title, attrs:row.attrs})).join("");
 
@@ -347,13 +350,13 @@ export function rail(s) {
       (s.view === "desk" ? icon("folder",15)+'<span>'+esc(w?.name || crumbWord("Workspace"))+'</span>'+icon("right",12)+'<strong>'+esc(s.data.tasks.find(task=>task.id===s.taskId)?.title || crumbWord("Home"))+'</strong>' :
        s.view === "projects" ? icon("stack",16) + "<strong>" + esc(crumbWord("All projects")) + "</strong>" :
         btn(crumbWord("Projects"),"nav",{cls:"crumb-projects",glyph:"stack",attrs:'data-view="projects" title="'+esc(crumbWord("Projects"))+'"'}) + icon("right",12) +
-        (global ? "" : "<span>" + esc(w?.name || crumbWord(["quotas","costs","tokens","settings"].includes(s.view) ? (typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "") ? "This Mac" : "This PC") : "Workspace")) + "</span>" + icon("right",12)) +
+        (global ? "" : "<span>" + esc(w?.name || crumbWord(["quotas","costs","tokens","bycard","settings"].includes(s.view) ? (typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "") ? "This Mac" : "This PC") : "Workspace")) + "</span>" + icon("right",12)) +
         "<strong>" + esc(crumbWord(names[s.view]?.[0] || "Home")) + "</strong>"),
   };
 }
 const CRUMBS_TH = {
   Home: "หน้าแรก", Projects: "โปรเจกต์", "All projects": "ทุกโปรเจกต์", "Needs you": "รอคุณอยู่", Board: "บอร์ด",
-  Sessions: "เซสชัน", Terminal: "เทอร์มินัล", Settings: "การตั้งค่า", Examples: "ตัวอย่าง", Quotas: "โควตา",
+  Sessions: "เซสชัน", Terminal: "เทอร์มินัล", "Project memory": "ความจำของโปรเจกต์", Settings: "การตั้งค่า", Examples: "ตัวอย่าง", Quotas: "โควตา",
   Costs: "ค่าใช้จ่าย", Tokens: "โทเค็น", Workspace: "โปรเจกต์", "This Mac": "Mac เครื่องนี้", "This PC": "PC เครื่องนี้",
 };
 const crumbWord = (en) => (chatTh() && CRUMBS_TH[en]) || en;
@@ -1125,6 +1128,7 @@ export function threadChunks(s, t) {
     const from = namedSession(s, message.sessionId), to = namedSession(s, message.recipientId);
     const request = !message.deleted && requestFromPost(s, message, outcomes);
     const checkpoint = !message.deleted && !request && checkpointFromPost(s, message);
+    const memory = memoryFromPost(s, message);
     // An agent's ask card quotes the owner's message that asked for it (`re` in its tagged line).
     const parentId = message.quoteOf || message.replyTo || request?.spec?.re;
     const original = originals.get(parentId) || (message.quotePreview?.id === parentId && message.quotePreview?.taskId === t.id ? message.quotePreview : null);
@@ -1141,7 +1145,7 @@ export function threadChunks(s, t) {
     const quote = parent ? `<button class="reply-quote" data-act="${anchor ? "jump-anchor" : "jump-question"}" data-id="${esc(anchor ? message.id : parent.id)}" title="${esc(quotedLabel || parentText)}">
       ${icon("corner",12)}<span><strong>${esc(quotedLabel || LF.replyTo(parent.author))}</strong><small>${esc(anchor && !parent.body ? "" : parentText)}</small></span></button>`
       : !message.deleted && (message.quoteOf || message.replyTo) ? `<small class="reply-origin">${icon("corner",12)}<span>${L("Message unavailable")}</span>${original ? "" : `<span aria-hidden="true">·</span>${btn(L("Try again"),"jump-question",{id:parentId,cls:"reply-retry",title:L("Couldn't load the original from the relay. Try again fetches it.")})}`}</small>` : "";
-    const raw = String(message.body || ""), duplicate = String(message.handoffContext || "").trimEnd();
+    const raw = memory?.text ?? String(message.body || ""), duplicate = String(message.handoffContext || "").trimEnd();
     const body = duplicate && raw.trimEnd().endsWith(duplicate) ? raw.trimEnd().slice(0,-duplicate.length).trimEnd() : raw;
     const waiting = message.inputTarget === "you" && Boolean(message.inputId) && !message.inputAnswerId;
     const reply = message.inputAnswerId ? '<span class="to-name">'+L("Response recorded")+'</span>' : !revoked && message.kind === "question" && message.id ? btn(L("Reply"), "reply-question", {
@@ -1176,13 +1180,13 @@ export function threadChunks(s, t) {
       <div class="chat-main">
         ${quote}<div class="message-meta chat-head"${continued ? " hidden" : ""}><strong>${esc(personName(message.author))}</strong>${from ? `<span class="chat-app">${esc(from.provider)}</span>` : message.sessionId ? '<span class="chat-app is-deleted" title="' + T("This session was deleted", "เซสชันนี้ถูกลบแล้ว") + '">' + esc(L("Deleted")) + '</span>' : ""}${from?.roomPeer ? `<span class="chat-device" title="${esc(roomDeviceLabel(from.roomPeer))}">${esc(from.roomPeer.device)}</span>` : ""}
           <time title="${esc(stamp)}">${esc(time(message.createdAt))}</time>${plain || (message.kind === "question" && !asksQuestion(message)) ? "" : outcomeBadge(message.kind)}${directed ? `<span class="to-name">${icon("arrow",12)}${esc(audience)}</span>` : ""}</div>
-        ${pinnedLine(s, message)}${rendered.html}${pages.html}${chips ? chipsHtml(message, chips, from?.name || message.author) : ""}${attachmentsHtml(message, t.id)}${request ? "" : locatedFilesHtml(message, t.id)}${editedMark(s, message)}${message.deleted || request ? "" : fileChips(message, body)}${handoffRecord(message)}${message.id === lastOwnerPost ? deliveryLine(s, t, message) : ""}${turnHtml}
+        ${pinnedLine(s, message)}${rendered.html}${pages.html}${memory?.html || ""}${chips ? chipsHtml(message, chips, from?.name || message.author) : ""}${attachmentsHtml(message, t.id)}${request ? "" : locatedFilesHtml(message, t.id)}${editedMark(s, message)}${message.deleted || request ? "" : fileChips(message, body)}${handoffRecord(message)}${message.id === lastOwnerPost ? deliveryLine(s, t, message) : ""}${turnHtml}
         ${actions ? `<div class="thread-actions">${actions}</div>` : ""}
       </div>
       <div class="chat-tools" role="toolbar" aria-label="${T("Message actions", "การทำงานกับข้อความ")}">${!revoked && message.id && !message.deleted ? btn("", "quote-message", {
         id:message.id, cls:"icon-button chan-tool", glyph:"corner", title:LF.replyTo(message.author),
         attrs:'aria-label="'+esc(LF.replyTo(message.author))+'" data-request="'+(request || message.inputId ? "yes" : "")+'"',
-      }) : ""}${body && !message.deleted ? btn("", "read-post", {id:message.id, cls:"icon-button read-message", glyph:"open", title:L("Read message"), attrs:'aria-label="'+L("Read message")+'"'}) : ""}${revoked ? "" : messageTools(s, message)}</div></article>`, request ? {...message, held: false} : message, from?.name || message.author);
+      }) : ""}${body && !message.deleted ? btn("", "read-post", {id:message.id, cls:"icon-button read-message", glyph:"open", title:L("Read message"), attrs:'aria-label="'+L("Read message")+'"'}) : ""}${revoked ? "" : memoryTool(s, message, t) + messageTools(s, message)}</div></article>`, request ? {...message, held: false} : message, from?.name || message.author);
     return {key: "m:" + String(message.id ?? ""), html};
   }));
 }

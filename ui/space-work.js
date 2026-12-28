@@ -5,6 +5,7 @@
 // issues, shared resources and sync conflicts; renders issues-*, issue-new-*, resources-*.
 // Every relay or user value goes through esc(). Pure helpers (lineDiff, splitRows, issue
 // grouping) are exported for tests/resources-conflicts.mjs.
+import { canSeeHistory, historyView } from "./file-history.js";
 import { esc, icon, ago, time, shortcutKey } from "./visuals.js";
 import { markdown } from "./reader.js";
 import { channelTopic, personName } from "./chat-th.js";
@@ -39,7 +40,7 @@ function head(glyph, title, topic, actions) {
     `${topic ? `<span class="sx-topic">${esc(topic)}</span>` : ""}<div class="sx-acts">${actions}</div></header>`;
 }
 
-function whenLabel(ts) {
+export function whenLabel(ts) {
   if (!ts) return "";
   const d = new Date(Number(ts)), now = new Date();
   if (d.toDateString() === now.toDateString()) return time(ts);
@@ -319,6 +320,10 @@ export function spaceResources(s, detail, ch) {
   const sync = syncState(s, sp.id);
   if (s.resView === "diff" && s.resDiff) return conflictDiff(s, detail, ch, sync);
   if (s.resView === "conflicts") return conflictList(s, detail, ch, sync);
+  const locked = (relPath) => detail.canManage === false && (isRulesFile(relPath) || String(relPath).toLowerCase() === "docs/setup.md");
+  if (s.resView === "history" && s.fileHistory?.spaceId === sp.id) {
+    return historyView(s, detail, resourcesHead(sp, ch), { readOnly: locked(s.fileHistory.relPath), tag: isRulesFile(s.fileHistory.relPath) ? rulesTag() : "" });
+  }
 
   const files = detail.files || [];
   const conflictSet = new Set(sync?.open || []);
@@ -343,7 +348,7 @@ export function spaceResources(s, detail, ch) {
     }).join("") : `<p class="sx-tree-empty">${T("No files yet", "ยังไม่มีไฟล์")}</p>`) + "</div>").join("");
 
   const guest = detail.canManage === false;
-  const readOnly = guest && (isRulesFile(active?.relPath) || active?.relPath?.toLowerCase() === "docs/setup.md");
+  const readOnly = Boolean(active) && locked(active.relPath);
   const newForm = `<form class="sx-newfile" data-form="space-file-new" data-space="${esc(sp.id)}" aria-label="${T("New shared file", "ไฟล์แชร์ใหม่")}">
       <div class="sx-newfile-row"><select name="folder" aria-label="${T("Folder", "โฟลเดอร์")}">${SYNC_FOLDERS.filter(f=>!guest || f!=="rules").map((f) => `<option value="${f}"${f === (s.resNewFolder || "share-resources") ? " selected" : ""}>${f}/</option>`).join("")}</select>
       <input name="name" required maxlength="160" autocomplete="off" placeholder="notes.md" aria-label="${T("File name", "ชื่อไฟล์")}" pattern="[^.\\\\:][^\\\\:]*" data-draft="space-file-new-name" />
@@ -354,15 +359,19 @@ export function spaceResources(s, detail, ch) {
 
   const draftKey = active ? `space-file:${sp.id}:${active.relPath}` : "";
   const preview = Boolean(s.resPreview && active);
+  // Your unsaved text was written on an older version: say so before Save replaces the new one.
+  const based = active && s.resBase?.[draftKey];
+  const stale = Boolean(active && (s.resStale?.[`${sp.id}:${active.relPath}`] || (based && based !== Number(active.version || 1))));
   const editor = active ? `<form class="sx-editor" data-form="space-file-save" data-space="${esc(sp.id)}">
       <div class="sx-editor-head"><span class="mono sx-path">${esc(active.relPath)}</span><span class="sx-meta">v${esc(active.version || 1)}${active.updatedBy ? ` · ${esc(active.updatedBy)}` : ""}${active.updatedAt ? ` · ${esc(whenLabel(active.updatedAt))}` : ""}</span>
         ${isRulesFile(active.relPath) ? rulesTag() : ""}
         ${conflictSet.has(active.relPath) ? `<button type="button" class="sx-tag sx-tag-btn" data-tone="warn" data-act="space-conflict-diff" data-id="${esc(active.relPath)}">${icon("alert", 12)}${T("Changed on both sides · View diff", "ถูกแก้ทั้งสองฝั่ง · ดู diff")}</button>` : ""}
         <span class="sx-spacer"></span>
+        ${canSeeHistory(detail) ? `<button type="button" class="sx-ghost" data-act="fh-open" data-id="${esc(active.relPath)}">${icon("clock", 14)}<span>${T("History", "ประวัติ")}</span></button>` : ""}
         <div class="sx-seg" role="group" aria-label="${T("Editor mode", "โหมดแก้ไข")}"><button type="button" data-act="space-file-mode" data-id="edit" aria-pressed="${!preview}">${T("Edit", "แก้ไข")}</button><button type="button" data-act="space-file-mode" data-id="preview" aria-pressed="${preview}">${T("Preview", "ดูตัวอย่าง")}</button></div>
         <button type="submit"${readOnly ? " disabled" : ""} class="button primary sx-primary" aria-keyshortcuts="Meta+S Control+S">${readOnly ? T("Read only","อ่านอย่างเดียว") : T("Save and sync", "บันทึกและซิงก์")}<kbd>${IS_MAC ? "⌘" : "Ctrl "}S</kbd></button></div>
-      ${s.resStale?.[`${sp.id}:${active.relPath}`] ? `<div class="sx-stale" role="alert">${icon("alert", 13)}<p>${T(`Changed in the Space while you were editing (now v${esc(active.version || 1)}${active.updatedBy ? " by " + esc(active.updatedBy) : ""}). Your unsaved text is kept: Save to replace the new version, or Discard to load it.`, `ไฟล์ถูกแก้ใน Space ระหว่างที่คุณแก้ (ตอนนี้ v${esc(active.version || 1)}${active.updatedBy ? " โดย " + esc(active.updatedBy) : ""}) ข้อความที่ยังไม่บันทึกยังอยู่: กดบันทึกเพื่อแทนที่ หรือทิ้งเพื่อโหลดเวอร์ชันใหม่`)}</p><button type="button" class="button" data-act="space-file-discard" data-id="${esc(active.relPath)}">${T("Discard my edit", "ทิ้งที่แก้ไว้")}</button></div>` : ""}
-      <input type="hidden" name="relPath" value="${esc(active.relPath)}" />
+      ${stale ? `<div class="sx-stale" role="alert">${icon("alert", 13)}<p>${T(`Changed in the Space while you were editing (now v${esc(active.version || 1)}${active.updatedBy ? " by " + esc(active.updatedBy) : ""}). Your unsaved text is kept: Save to replace the new version, or Discard to load it.`, `ไฟล์ถูกแก้ใน Space ระหว่างที่คุณแก้ (ตอนนี้ v${esc(active.version || 1)}${active.updatedBy ? " โดย " + esc(active.updatedBy) : ""}) ข้อความที่ยังไม่บันทึกยังอยู่: กดบันทึกเพื่อแทนที่ หรือทิ้งเพื่อโหลดเวอร์ชันใหม่`)}</p><button type="button" class="button" data-act="space-file-discard" data-id="${esc(active.relPath)}">${T("Discard my edit", "ทิ้งที่แก้ไว้")}</button></div>` : ""}
+      <input type="hidden" name="relPath" value="${esc(active.relPath)}" /><input type="hidden" name="baseVersion" value="${esc(active.version || 1)}" />
       ${s.resSaveError ? `<p class="sx-error sx-editor-error" role="alert">${icon("alert", 13)}<span>${esc(s.resSaveError)}</span></p>` : ""}
       ${preview ? `<div class="sx-preview" data-scroll="space-file-preview">${markdown(s.resPreviewText ?? active.content ?? "")}</div><textarea name="content" hidden data-draft="${esc(draftKey)}">${esc(active.content || "")}</textarea>`
         : `<textarea${readOnly ? " readonly" : ""} name="content" class="space-editor-area sx-code" spellcheck="false" aria-label="${esc(active.relPath)}" data-draft="${esc(draftKey)}" data-scroll="space-file-editor">${esc(active.content || "")}</textarea>`}
@@ -423,13 +432,21 @@ function conflictList(s, detail, ch, sync) {
     <button type="button" class="sx-ghost sx-back-row" data-act="space-conflicts-back">${icon("arrow", 13)}<span>${T("Back to files", "กลับไปที่ไฟล์")}</span></button>${body}</div></div></div>`;
 }
 
-function diffSide(line, side) {
+function diffSide(line, side, words) {
   if (!line) return `<td class="sx-ln"></td><td class="sx-mk"></td><td class="sx-tx is-empty"></td>`;
   const changed = line.op !== " ";
   const mark = changed ? (side === "a" ? "−" : "+") : "";
   const kind = changed ? (side === "a" ? "del" : "add") : "ctx";
-  const sr = changed ? `<span class="sr-only">${side === "a" ? T(`only on ${deviceLower()}: `, `มีเฉพาะบน ${deviceLower()}: `) : T("only in the Space: ", "มีเฉพาะใน Space: ")}</span>` : "";
+  const sr = changed ? `<span class="sr-only">${esc(words[side === "a" ? 0 : 1])}</span>` : "";
   return `<td class="sx-ln">${line[side] ?? ""}</td><td class="sx-mk" data-kind="${kind}" aria-hidden="true">${mark}</td><td class="sx-tx" data-kind="${kind}">${sr}${esc(line.text) || " "}</td>`;
+}
+
+/** The side-by-side table. `words`: what a screen reader says before a line only on the left / right. */
+export function diffTable({ rows, headL, headR, aria, words }) {
+  const tr = rows.map((r) => r.hunk
+    ? `<tr class="sx-hunk"><td colspan="3"><span class="mono">${esc(r.hunk)}</span></td><td colspan="3"><span class="mono">${esc(r.hunk)}</span></td></tr>`
+    : `<tr>${diffSide(r.left, "a", words)}${diffSide(r.right, "b", words)}</tr>`).join("");
+  return `<div class="sx-diff-wrap" data-scroll="space-diff"><table class="sx-diff" aria-label="${esc(aria)}"><colgroup>${'<col class="c-ln"><col class="c-mk"><col class="c-tx">'.repeat(2)}</colgroup><thead><tr>${headL}${headR}</tr></thead><tbody>${tr}</tbody></table></div>`;
 }
 
 /** K-10: both columns of the side-by-side diff while the two versions load; the top bar stays real. */
@@ -469,12 +486,10 @@ function conflictDiff(s, detail, ch, sync) {
     const { mine, theirs } = diffCounts(lines);
     const headL = `<th colspan="3" scope="col">${icon("monitor", 13)}<strong>${esc(device())}</strong><span>${local ? T(`kept · changed ${esc(whenLabel(local.updatedAt))}`, `เก็บไว้ · แก้เมื่อ ${esc(whenLabel(local.updatedAt))}`) : T("missing here", "ไม่มีที่นี่")}</span></th>`;
     const headR = `<th colspan="3" scope="col">${icon("box", 13)}<strong>${remote ? `Space v${esc(remote.version || 1)}` : "Space"}</strong><span>${remote ? `${remote.updatedBy ? `${T("by", "โดย")} ${esc(remote.updatedBy)}` : ""}${remote.updatedAt ? ` · ${esc(whenLabel(remote.updatedAt))}` : ""}` : T("no longer in the Space", "ไม่มีใน Space แล้ว")}</span></th>`;
-    const tr = rows.map((r) => r.hunk
-      ? `<tr class="sx-hunk"><td colspan="3"><span class="mono">${esc(r.hunk)}</span></td><td colspan="3"><span class="mono">${esc(r.hunk)}</span></td></tr>`
-      : `<tr>${diffSide(r.left, "a")}${diffSide(r.right, "b")}</tr>`).join("");
     const legend = `<p class="sx-legend"><span><b class="sx-mk" data-kind="del">−</b> ${T(`${plural(mine, "line")} only on ${esc(deviceLower())}`, `${mine} บรรทัดมีเฉพาะบน ${esc(deviceLower())}`)}</span><span><b class="sx-mk" data-kind="add">+</b> ${T(`${plural(theirs, "line")} only in the Space`, `${theirs} บรรทัดมีเฉพาะใน Space`)}</span></p>`;
     body = rows.length
-      ? `${legend}<div class="sx-diff-wrap" data-scroll="space-diff"><table class="sx-diff" aria-label="${esc(relPath)}: ${esc(T(`${device()} and the Space side by side`, `${device()} และ Space เทียบกัน`))}"><colgroup>${'<col class="c-ln"><col class="c-mk"><col class="c-tx">'.repeat(2)}</colgroup><thead><tr>${headL}${headR}</tr></thead><tbody>${tr}</tbody></table></div>`
+      ? `${legend}${diffTable({ rows, headL, headR, aria: `${relPath}: ${T(`${device()} and the Space side by side`, `${device()} และ Space เทียบกัน`)}`,
+        words: [T(`only on ${deviceLower()}: `, `มีเฉพาะบน ${deviceLower()}: `), T("only in the Space: ", "มีเฉพาะใน Space: ")] })}`
       : `<div class="sx-diff-state" role="status">${icon("check", 15)}<span>${T("Both versions are now the same. Either choice marks it as synced.", "ตอนนี้ทั้งสองเวอร์ชันเหมือนกันแล้ว เลือกแบบไหนก็นับว่าซิงก์แล้ว")}</span></div>`;
   }
   const c = d;

@@ -561,6 +561,7 @@ pub(super) fn on_imported(db: &Connection, message: &Value) -> Result<()> {
 pub(super) fn settle_asks(db: &Connection, message: &Value) -> Result<()> {
     let body = message["body"].as_str().unwrap_or("");
     if is_marker(body)
+        || crate::memory::suggestion(body).is_some()
         || body.contains(&format!("\n```{}\n", prompts::ASK_ANSWER_FENCE))
         || body.contains(&format!("\n```{}\n", crate::setup_propose::SETUP_ANSWER_FENCE))
         || body.contains(&format!("\n```{}\n", crate::card_proposals::FENCE))

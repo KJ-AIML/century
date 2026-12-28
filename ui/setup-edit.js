@@ -981,9 +981,14 @@ export function installSetupEdit(app) {
       const bad = fileError(id, text, th());
       if (bad) err(bad);
       if (cur && text === cur.content) { app.announce(T(`${id} has no changes.`, `${id} ไม่มีอะไรเปลี่ยน`)); return null; }
-      return ask(d, { text: T(`Save ${id} for everyone?`, `บันทึก ${id} ให้ทุกคนไหม?`) }, async () => {
-        await app.invoke("desktop.spaceFileSave", { spaceId: d.spaceId, relPath: id, content: text, updatedBy: state.settings?.userName || "You" });
+      // Saved by someone else since this text was started: replacing that is a choice, never a side effect.
+      const base = d.fileBase?.[id], moved = cur && base && base !== (Number(cur.version) || 1);
+      const words = moved ? T(`${id} was changed${cur.updatedBy ? " by " + cur.updatedBy : ""} while you were editing (now v${cur.version}). Replace it with your text?`, `${id} ถูกแก้${cur.updatedBy ? "โดย " + cur.updatedBy : ""} ระหว่างที่คุณแก้อยู่ (ตอนนี้ v${cur.version}) ใช้ข้อความของคุณแทนไหม?`) : T(`Save ${id} for everyone?`, `บันทึก ${id} ให้ทุกคนไหม?`);
+      return ask(d, { text: words, always: Boolean(moved) }, async () => {
+        await app.invoke("desktop.spaceFileSave", { spaceId: d.spaceId, relPath: id, content: text, updatedBy: state.settings?.userName || "You", ...(cur ? { baseVersion: Number(cur.version) || 1 } : {}) })
+          .catch(async (e) => { await reload(d).catch(() => {}); throw e; });
         if (d.fileDrafts) delete d.fileDrafts[id];
+        if (d.fileBase) delete d.fileBase[id];
         await reload(d);
         paint();
         app.announce(T(`Saved ${id} to the Space.`, `บันทึก ${id} ลง Space แล้ว`));
@@ -995,7 +1000,8 @@ export function installSetupEdit(app) {
       if (res.error) err(res.error);
       const content = /\.json$/i.test(res.relPath) ? "{}\n" : /\.md$/i.test(res.relPath) ? `# ${res.relPath.split("/").pop().replace(/\.md$/i, "")}\n\n` : "";
       return ask(d, { text: T(`Add ${res.relPath} to the Space?`, `เพิ่ม ${res.relPath} ใน Space ไหม?`) }, async () => {
-        await app.invoke("desktop.spaceFileSave", { spaceId: d.spaceId, relPath: res.relPath, content, updatedBy: state.settings?.userName || "You" });
+        await app.invoke("desktop.spaceFileSave", { spaceId: d.spaceId, relPath: res.relPath, content, updatedBy: state.settings?.userName || "You", baseVersion: 0 })
+          .catch(async (e) => { await reload(d).catch(() => {}); throw e; });
         d.newFileOpen = false;
         d.newFileName = "";
         d.previewFile = res.relPath;
@@ -1007,11 +1013,12 @@ export function installSetupEdit(app) {
     },
     "se-file-delete": (d, id) => ask(d, {
       always: true, yes: T("Delete file", "ลบไฟล์"),
-      text: T(`Delete ${id} from the Space? Devices set up later won't get it; copies already on a device stay.`, `ลบ ${id} จาก Space ไหม? เครื่องที่ตั้งค่าทีหลังจะไม่ได้ไฟล์นี้ ส่วนสำเนาที่อยู่ในเครื่องแล้วยังอยู่`),
+      text: T(`Delete ${id} from the Space? Devices set up later won't get it; its earlier versions are deleted too, and copies already on a device stay.`, `ลบ ${id} กับเวอร์ชันก่อนหน้าทั้งหมดจาก Space ไหม? เครื่องที่ตั้งค่าทีหลังจะไม่ได้ไฟล์นี้ ส่วนสำเนาที่อยู่ในเครื่องแล้วยังอยู่`),
     }, async () => {
       if (!canEditSetup(d.detail)) err(T("This Cloud Relay can't delete Space files yet. Update the relay, then try again.", "Cloud Relay นี้ยังลบไฟล์ใน Space ไม่ได้ อัปเดตรีเลย์แล้วลองอีกครั้ง"));
       await app.invoke("desktop.spaceFileDelete", { spaceId: d.spaceId, relPath: id });
       if (d.fileDrafts) delete d.fileDrafts[id];
+      if (d.fileBase) delete d.fileBase[id];
       d.previewFile = "";
       await reload(d);
       paint();
@@ -1342,6 +1349,7 @@ export function installSetupEdit(app) {
     if (el.dataset?.seFile) {
       const rel = el.dataset.seFile;
       d.fileDrafts = { ...(d.fileDrafts || {}), [rel]: el.value };
+      if (!d.fileBase?.[rel]) d.fileBase = { ...(d.fileBase || {}), [rel]: Number((d.detail?.files || []).find((f) => f.relPath === rel)?.version) || 1 };
       const live = document.querySelector(`${h.root} [data-so-live="fileCheck"]`);
       const bad = fileError(rel, el.value, th());
       if (live) { live.textContent = bad || T("Not saved yet.", "ยังไม่ได้บันทึก"); live.classList.toggle("is-bad", Boolean(bad)); }

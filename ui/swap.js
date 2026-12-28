@@ -1,6 +1,7 @@
 // "Swap this agent": another agent goes on with an agent's open cards, and gives them back later
 // (src-tauri/src/swap.rs). Offered where it hurts: the plan is used up or nearly so, the context is
-// full, the agent failed. Needs you items: `swap` (stopping) and `back` (the first one can work again).
+// full, the agent failed. Needs you items: `swap` (stopping), `back` (the first one can work again) and
+// `held` (past the owner's stop line, so Century did not wake or start it: src-tauri/src/store/stop_line.rs).
 //
 // Plan limits come from the quota reading the app already keeps (quotas.live): this computer's own
 // account of each CLI. An agent with its own API key is billed elsewhere, so no limit is claimed for it.
@@ -51,6 +52,9 @@ const isDown = (session) => DOWN.has(session.status || "unknown") || Boolean(ses
 
 /** The open swap this agent gave its work away in, or null. */
 export const swapOf = (data, id) => (data?.swaps || []).find((x) => x.fromId === id) || null;
+
+/** What the stop line holds back for this agent: `{what: "wake" | "start", since, why}`, or null. */
+export const heldOf = (data, id) => (data?.stopLine?.held || []).find((x) => x.sessionId === id) || null;
 
 /** Project cards (not channels) this agent is on that are not finished. */
 export function openCards(data, id) {
@@ -110,7 +114,7 @@ let waits = null;
 const readWaits = () => { try { return JSON.parse(localStorage.getItem(WAIT) || "{}"); } catch { return {}; } };
 const waiting = (id, now) => (waits ??= readWaits())[id] > now;
 
-/** Queue items: agents that are stopping, and agents that can have their work back. */
+/** Queue items: agents that are stopping, held at the stop line, or can have their work back. */
 export function swapItems(data, projectMap, taskMap, now = Date.now()) {
   const out = [];
   const push = (kind, session, label, createdAt) => {
@@ -123,6 +127,12 @@ export function swapItems(data, projectMap, taskMap, now = Date.now()) {
   for (const session of data.sessions || []) {
     if (!swappable(data, session) || waiting(session.id, now)) continue;
     const reason = swapReason(data, session, now);
+    const held = heldOf(data, session.id);
+    if (held && reason !== "limit") {
+      push("held", session, held.what === "start" ? T(`${session.name} was not started: it is at your stop line`, `ยังไม่เปิด ${session.name} เพราะถึงเส้นหยุดที่ตั้งไว้`)
+        : T(`${session.name} was not woken: it is at your stop line`, `ยังไม่ปลุก ${session.name} เพราะถึงเส้นหยุดที่ตั้งไว้`), held.since);
+      continue;
+    }
     // A full context keeps its own item (Restart with summary), which offers the swap too.
     if (reason === "limit") push("swap", session, T(`${session.name} used up its limit`, `${session.name} ใช้โควตาหมดแล้ว`), Number(session.context.stateAt) || now);
     if (reason === "low") push("swap", session, T(`${session.name} is almost out of quota, work not finished`, `${session.name} ใกล้หมดโควตา งานยังไม่เสร็จ`), lowSince(session.id, now));
@@ -141,6 +151,7 @@ const firstLow = new Map();
 const lowSince = (id, now) => { if (!firstLow.has(id)) firstLow.set(id, now); return firstLow.get(id); };
 
 export const swapMeta = (item) => {
+  if (item.kind === "held") return { label: T("Stop line", "ถึงเส้นหยุด"), glyph: "clock" };
   const soon = item.kind === "swap" && item.session.context?.state !== "limit";
   const label = item.kind === "back" ? T("Ready again", "พร้อมแล้ว") : soon ? T("Stopping soon", "ใกล้หยุด") : T("Stopped", "หยุดแล้ว");
   return { label, glyph: item.kind === "back" ? "check" : "alert" };
@@ -176,7 +187,7 @@ const hasWork = (plan) => Boolean(plan && (plan.cards.length || plan.spaceCards.
 export const swapButton = (data, session, cls = "ny-btn") => swappable(data, session)
   ? btn(T("Swap this agent", "สลับเอเจนต์"), "swap-open", { id: session.id, cls, glyph: "arrow" }) : "";
 
-/** The Needs you detail for `swap` and `back`. */
+/** The Needs you detail for `swap`, `held` and `back`. */
 export function swapDetail(s, item) {
   const { session, kind } = item, now = Date.now();
   const foot = `<div class="ny-acts"><span class="ny-spacer"></span>${btn(T("Open session", "เปิดเซสชัน"), "session", { id: session.id, cls: "ny-ghost" })}</div>`;
@@ -188,19 +199,25 @@ export function swapDetail(s, item) {
       `<span>${esc(T("Give it back, or let the other agent finish.", "จะคืนงานให้ หรือให้ตัวที่ทำอยู่ทำต่อจนเสร็จก็ได้"))}</span></div>` +
       `<div class="cr-acts">${btn(T("Not now", "ไว้ก่อน"), "swap-wait", { id: session.id, cls: "ny-btn" })}${btn(T(`Give it back to ${session.name}`, `คืนงานให้ ${session.name}`), "swap-back", { id: swap?.id || "", cls: "ny-btn is-primary" })}</div></div></section>${foot}`;
   }
-  const limit = limitOf(session, now), plan = planFor(session.id);
+  const held = kind === "held" ? heldOf(s.data, session.id) : null, usd = held?.why.usd;
+  const month = new Date(now);
+  const limit = usd !== undefined ? { resetAt: new Date(month.getFullYear(), month.getMonth() + 1, 1).getTime() } : held ? held.why : limitOf(session, now);
+  const plan = planFor(session.id);
   const best = candidates(s.data, session, plan, now).find((r) => !r.spent);
-  const sub = session.context?.state === "limit" ? session.context.reason
+  const sub = usd !== undefined ? T(`Its API key has used $${usd.toFixed(2)} this month. Your line is $${held.why.line}`, `API key ใช้ไป $${usd.toFixed(2)} ในเดือนนี้ เส้นที่ตั้งไว้คือ $${held.why.line}`)
+    : session.context?.state === "limit" ? session.context.reason
     : limit ? T(`${session.provider} has ${percent(limit.left)} left${limit.resetAt ? " and resets at " + clock(limit.resetAt) : ""}`, `${session.provider} เหลือ ${percent(limit.left)}${limit.resetAt ? " และรีเซ็ตเวลา " + clock(limit.resetAt) : ""}`) : session.provider;
-  const title = session.context?.state === "limit" ? item.row.label : T(`${session.name} is almost out of quota`, `${session.name} ใกล้หมดโควตา`);
-  const wait = btn(limit?.resetAt ? T(`Wait until ${clock(limit.resetAt)}`, `รอถึง ${clock(limit.resetAt)}`) : T("Wait", "รอก่อน"), "swap-wait", { id: session.id, cls: "ny-btn", attrs: `data-until="${limit?.resetAt || 0}"` });
+  const title = held || session.context?.state === "limit" ? item.row.label : T(`${session.name} is almost out of quota`, `${session.name} ใกล้หมดโควตา`);
+  const go = held ? btn(held.what === "start" ? T("Start it anyway", "เปิดเลย") : T("Continue anyway", "ให้ทำต่อเลย"), "swap-on", { id: session.id, cls: "ny-btn" }) : "";
+  const wait = btn(usd !== undefined ? T("Wait until next month", "รอเดือนหน้า") : limit?.resetAt ? T(`Wait until ${clock(limit.resetAt)}`, `รอถึง ${clock(limit.resetAt)}`) : T("Wait", "รอก่อน"), "swap-wait", { id: session.id, cls: "ny-btn", attrs: `data-until="${limit?.resetAt || 0}"` });
   const give = best && hasWork(plan)
     ? btn(T(`Hand over to ${best.session.name}`, `ส่งต่อให้ ${best.session.name}`), "swap-go", { id: session.id, cls: "ny-btn is-primary", attrs: `data-to="${esc(best.session.id)}"` }) : "";
   const cards = plan ? [...plan.cards, ...plan.spaceCards] : [];
   const list = cards.length > 1 ? `<ul class="cr-list">${cards.slice(0, 6).map((c) => `<li>${icon("card", 13)}<span>${esc(c.title)}</span>${c.steps ? `<small>${c.stepsDone}/${c.steps}</small>` : ""}</li>`).join("")}${cards.length > 6 ? `<li><span>${esc(T(`and ${cards.length - 6} more`, `และอีก ${cards.length - 6} ใบ`))}</span></li>` : ""}</ul>` : "";
   return `<section class="cr">${head(title, sub)}<div class="cr-row"><div class="cr-say"><strong>${esc(workWordsOf(session, plan))}</strong>` +
     `<span>${esc(best ? candidateWords(best) : T("No other agent in this project can take over now.", "ยังไม่มีเอเจนต์อื่นในโปรเจกต์นี้ที่รับงานต่อได้"))}</span></div>` +
-    `<div class="cr-acts">${wait}${give}</div></div>${list}</section>` +
+    `<div class="cr-acts">${go}${wait}${give}</div></div>${list}</section>` +
+    (held ? `<p class="ny-note">${icon("info", 14)}<span>${esc(T("Century holds only new work it would start by itself. What you write to it always gets through.", "Century พักเฉพาะงานใหม่ที่มันจะเริ่มให้เอง ข้อความที่คุณพิมพ์หาเอเจนต์ยังไปถึงเสมอ"))}</span></p>` : "") +
     (give ? `<p class="ny-note">${icon("info", 14)}<span>${esc(savedWords(plan))} ${esc(T(`${session.name} is put on hold and you can give the work back later.`, `${session.name} จะพักไว้ และคืนงานให้ทีหลังได้`))}</span></p>` : "") +
     foot.replace("<span class=\"ny-spacer\"></span>", `<span class="ny-spacer"></span>${btn(T("Choose another agent", "เลือกเอเจนต์อื่น"), "swap-open", { id: session.id, cls: "ny-ghost" })}`);
 }
@@ -287,6 +304,12 @@ export function installSwap(app) {
     if (act === "swap-open") { plans.delete(id); app.openDialog({ type: "swap", id }); return; }
     if (act === "swap-wait") { setWait(id, Number(b.dataset.until) || Date.now() + 3600000); paint(); return; }
     b.disabled = true;
+    if (act === "swap-on") {
+      const held = heldOf(state.data, id), name = nameOf(id);
+      invoke("desktop.stopLinePass", { sessionId: id }).then(refresh).then(() => announce(held?.what === "start" ? T(`Starting ${name}.`, `กำลังเปิด ${name}`) : T(`${name} goes on.`, `ให้ ${name} ทำต่อแล้ว`)))
+        .catch((err) => announce(detailError(err), true)).finally(() => { if (b.isConnected) b.disabled = false; });
+      return;
+    }
     const work = act === "swap-go" ? go(id, b.dataset.to) : run(async () => {
       const swap = (state.data.swaps || []).find((x) => x.id === id);
       const out = await invoke("desktop.swapBack", { id, anyway: stuck.has(id) });

@@ -109,7 +109,22 @@ impl Controller {
     }
 
     fn launch_profile(&self, id: &str) -> Result<Profile, String> {
-        Ok(Profile::from_value(&self.store.apply("agent.profile.launch", json!({"sessionId": id}))?))
+        let raw = self.store.apply("agent.profile.launch", json!({"sessionId": id}))?;
+        let mut profile = Profile::from_value(&raw);
+        if let (Some((name, key)), Some(space), Some(provider)) = (
+            &profile.api_key, raw["spaceId"].as_str(), raw["provider"].as_str(),
+        ) {
+            let status = self.store.check_saved_key(space, name, Some((provider, key)));
+            let warning = match status {
+                "ok" => return Ok(profile),
+                "refused" => "The provider refused the saved key. Starting the agent anyway.",
+                "offline" => "Could not reach the provider to check the key. Starting the agent anyway.",
+                "conflict" => "This key is also used for another provider. Give each its own key. Starting the agent anyway.",
+                _ => "Could not verify the saved key. Starting the agent anyway.",
+            };
+            profile.warnings.push(warning.to_owned());
+        }
+        Ok(profile)
     }
 
     fn note(&self, id: &str, run: &str, notes: &[String]) {

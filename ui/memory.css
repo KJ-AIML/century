@@ -1,0 +1,46 @@
+/* Project memory (memory.js): the page, the line under a suggested fact, and the dialog.
+   The header and buttons are the ones of Needs you (home.css .ny). */
+#page .mm-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 20px 16px 32px; display: grid; align-content: start; gap: 22px; }
+#page .mm-body > .ny-empty { margin: 12vh auto 0; }
+#page .mm h2 { font-size: 14px; font-weight: 600; margin: 0 0 8px 2px; }
+#page .mm .ny-empty h2 { margin: 0; }
+#page .mm-list { list-style: none; margin: 0; padding: 0; border-radius: var(--card-radius); background: var(--r8-card); box-shadow: var(--r8-ring); }
+#page .mm-row { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 10px 16px; }
+#page .mm-row + .mm-row { border-top: 1px solid var(--border-subtle); }
+#page .mm-list > .mm-row:first-child { border-radius: var(--card-radius) var(--card-radius) 0 0; }
+#page .mm-list > .mm-row:last-child { border-radius: 0 0 var(--card-radius) var(--card-radius); }
+#page .mm-list > .mm-row:only-child { border-radius: var(--card-radius); }
+#page .mm-row.is-changed { background: var(--warn-bg); }
+#page .mm-face { display: block; width: 26px; height: 26px; flex: none; object-fit: contain; color: var(--fg-icon); }
+#page .mm-say { flex: 1 1 auto; min-width: 0; display: grid; gap: 3px; }
+#page .mm-say strong { font-size: 13px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
+#page .mm-say small { font-size: 12px; line-height: 1.4; color: var(--fg-muted); overflow-wrap: anywhere; }
+#page .mm-row.is-changed .mm-say small { color: var(--fg-soft); }
+#page .mm-acts { display: flex; align-items: center; gap: 8px; flex: none; }
+#page .mm-flag { font-size: 12px; font-weight: 500; color: var(--warn-fg); }
+#page .mm-sub { margin: 0; color: var(--fg-muted); font-size: 12px; }
+#page .mm-strip { display: flex; align-items: center; gap: 8px; margin: 0; padding: 9px 12px; border-radius: 8px; background: var(--bg-inset); color: var(--fg-soft); font-size: 12.5px; line-height: 1.45; }
+#page .mm-strip > span { flex: 1 1 auto; min-width: 0; }
+#page .mm-strip .glyph { flex: none; }
+
+/* under a post in a card or channel */
+.mm-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-top: 6px; font-size: 12.5px; color: var(--fg-soft); }
+.mm-line > .glyph { color: var(--fg-icon); flex: none; }
+.mm-line > span { margin-inline-end: 4px; }
+.mm-line[data-state="saved"] > .glyph { color: var(--ok-fg); }
+.mm-line button {
+  height: 26px; min-height: 0; padding: 0 10px; display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 6px;
+  background: var(--bg-surface); box-shadow: inset 0 0 0 1px var(--border-strong); color: var(--fg-default); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer;
+}
+.mm-line button:hover { background: var(--bg-hover); }
+.mm-line button .glyph { width: 13px; height: 13px; }
+.mm-line button.ny-ghost { background: none; box-shadow: none; color: var(--fg-soft); }
+.mm-line button.is-approve { background: var(--approve-bg); color: var(--fg-on-approve); box-shadow: none; }
+.mm-line button.is-approve:hover { filter: brightness(1.08); }
+.mm-line button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.mm-line button:disabled { opacity: .5; }
+
+.mm-dialog textarea { min-height: 76px; resize: vertical; }
+.mm-dialog .form-hint { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--fg-muted); }
+
+@media (max-width: 760px) { #page .mm-row { flex-wrap: wrap; } #page .mm-row .mm-acts { margin-inline-start: auto; } }

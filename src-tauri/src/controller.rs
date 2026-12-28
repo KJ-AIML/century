@@ -7,6 +7,7 @@ mod profiles;
 mod oncall_wake;
 mod prompt_watch;
 mod review;
+mod stop_line;
 pub(crate) mod worktree;
 
 fn tuning(session: &Value) -> crate::native_console::Tuning {
@@ -90,6 +91,8 @@ pub struct Controller {
     closing: AtomicBool,
     /// Context care: what the watcher already saw (controller/context_care.rs).
     care: context_care::Desk,
+    /// The stop line (controller/stop_line.rs).
+    stops: stop_line::Desk,
 }
 
 impl Controller {
@@ -113,6 +116,7 @@ impl Controller {
             resume: Mutex::new(Value::Null),
             closing: AtomicBool::new(false),
             care: context_care::Desk::default(),
+            stops: stop_line::Desk::default(),
         })
     }
 
@@ -132,12 +136,16 @@ impl Controller {
                 return self.store.apply(op, p);
             }
             "step.add" | "step.toggle" | "file.attach" | "file.pick" => self.store.apply(op, p)?,
-            "insights.read" => return self.store.apply(op, pick(&p, &["workspaceId"])),
+            "insights.read" => return self.store.apply(op, pick(&p, &["workspaceId", "byCard"])),
             "search.query" => {
                 return self.store.apply(op, pick(&p, &["q", "scope", "limit", "includeSample"]))
             }
-            "insights.local" => return Ok(crate::store::local_usage::scan_local_usage()),
-            "quotas.live" => return Ok(crate::store::live_quotas::fetch_live_quotas(&p)),
+            "insights.local" => return Ok(crate::store::local_usage::scan_local_usage(&self.store)),
+            "quotas.live" => {
+                let live = crate::store::live_quotas::fetch_live_quotas(&p);
+                let _ = self.store.apply("stopline.note", json!({"accounts": live["accounts"]}));
+                return Ok(live);
+            }
             "quotas.pickDir" => {
                 let picked = rfd::FileDialog::new()
                     .set_title("Select local provider credentials folder")
@@ -407,6 +415,9 @@ impl Controller {
                     &steps,
                     session.as_ref(),
                 )?;
+                if let Some(notes) = crate::memory::for_project(&ws) {
+                    brief = format!("{notes}\n{brief}");
+                }
                 if let Some(sid) = session.as_ref().and_then(|x| x["id"].as_str()) {
                     brief = self.with_owner(sid, brief);
                 }
@@ -615,6 +626,12 @@ impl Controller {
             tasks.push(json!({"id":task}));
         }
         let guide = board::guide(&self.db, session, &tasks)?;
+        let notes = self.store.apply("memory.place", json!({"sessionId": session["id"]})).ok()
+            .and_then(|place| crate::memory::for_agents(std::path::Path::new(place["path"].as_str()?)));
+        let guide = match (notes, guide) {
+            (Some(notes), Some(guide)) => Some(format!("{notes}\n{guide}")),
+            (notes, guide) => notes.or(guide),
+        };
         // The owner's profile leads the context; a changed profile reaches the next turn.
         let id = field(session, "id")?;
         Ok(match guide {

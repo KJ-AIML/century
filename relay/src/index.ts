@@ -1884,6 +1884,14 @@ export default {
           return rawJsonResponse(res.bodyJson, res.status);
         }
 
+        if (rest === "files/history" && request.method === "GET") {
+          const query = new URL(request.url).searchParams;
+          const version = query.get("version");
+          if (version !== null && !/^\d{1,9}$/.test(version)) return jsonResponse({ error: "Invalid version." }, 400);
+          const res = await hub.fileHistory(spaceId, (query.get("path") || "").trim(), version === null ? null : Number(version));
+          return rawJsonResponse(res.bodyJson, res.status);
+        }
+
         if (rest === "issues" && request.method === "POST") {
           const raw = await readRawBody(request);
           const res = await hub.createIssue(spaceId, raw);

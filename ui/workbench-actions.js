@@ -6,7 +6,7 @@ import { T } from "./chat-th.js";
 export function connectWorkbench(s, api) {
   const { invoke, patch, paint, refresh, navigate, openTask, openSession, saveView, announce, locked, showError }=api;
   const $=id=>document.getElementById(id);
-  const isChart=v=>["quotas","costs","tokens"].includes(v);
+  const isChart=v=>["quotas","costs","tokens","bycard"].includes(v);
   const hasDoc=()=>s.view==="desk" && s.deskMode==="workbench";
   const open=id=>$(id).matches(":popover-open");
   const effectiveState=()=>hasDoc()&&isChart(s.chapter)?{...s,view:s.chapter}:s;
@@ -145,7 +145,7 @@ export function connectWorkbench(s, api) {
     const active=++contextRequest;
     if(appliedSource!==ws){s.insights=null;appliedSource=ws;render();}
     const jobs=[loadLocalUsage(false), loadLiveQuotas(false)];
-    if(ws) jobs.push(invoke("insights.read",{workspaceId:ws}).then(data=>{
+    if(ws) jobs.push(invoke("insights.read",{workspaceId:ws,byCard:s.view==="bycard"}).then(data=>{
       if(active!==contextRequest||!valid()||s.workspaceId!==ws)return;
       s.insights=data;render();
     }));

@@ -112,14 +112,16 @@ function richSnapshot(base, mode) {
   };
   snap.phoneNotify = { configured: false, app: null, enabled: false, disabledReason: null, lang: 'en' };
   if (mode === 'phone-off') return { ...snap, phoneNotify: { configured: true, app: 'discord', enabled: false, consecutiveFailures: 5, disabledReason: 'Notification target was not found (HTTP 404).', lang: 'en' } };
-  if (mode === 'care' || mode === 'care-hold') {
+  if (mode === 'care' || mode === 'care-hold' || mode === 'care-held') {
     // Molt (Claude) is almost out of quota, Jackal (Codex) is free, one agent is signed out, one hit its limit.
     const failed = 'Codex stopped: 401 Unauthorized. Not logged in, run codex login';
     return { ...snap, requests: [], inputs: [], participants: snap.participants.concat([{ taskId: 't3', sessionId: 's2' }]),
       sessions: snap.sessions.map((x) => x.id === 's5' ? { ...x, mode: 'managed', provider: 'Codex', status: 'failed', statusReason: failed, updatedAt: now - 600000 }
         : x.id === 's1' ? { ...x, status: 'ready', listening: true } : x),
+      stopLine: { percent: 5, usd: 20, held: mode === 'care-held' ? [{ sessionId: 's2', what: 'wake', since: now - 480000, why: { left: 4, resetAt: now + 95 * 60000 } }, { sessionId: 's4', what: 'start', since: now - 300000, why: { usd: 20.5, line: 20 } }] : [] },
       swaps: mode === 'care-hold' ? [{ id: 'sw1', fromId: 's4', toId: 's1', cards: [], held: true, createdAt: now - 5 * 3600000, returnedAt: null }] : [] };
   }
+  if (mode === 'memory') return { ...snap, memory: [{ id: 'mem1', workspaceId: 'ws1', taskId: 't1', messageId: 'mm1', sessionId: 's1', agent: 'Jackal', fact: 'การ์ดบอร์ดใช้คอมโพเนนต์เดียวกันทั้ง Local และ Space', ref: 'ui/board.js', replaces: '', state: 'open', createdAt: now - 1500000 }] };
   if (mode !== 'back') return snap;
   // The owner is back after a night (`rich: 'back'`): finished cards, one to check, an agent that stopped.
   const H = 3600000, from = now - 9 * H;
@@ -306,6 +308,18 @@ function insightsFixtures() {
     ],
     usage: usage.filter((u) => u.provider === 'Codex' || u.provider === 'Claude').slice(0, 160)
       .map((u) => ({ ...u, sessionId: u.provider === 'Codex' ? 's1' : 's2' })) };
+  project.holds = [];
+  project.cardUsage = [];
+  for (const [title,name,provider,mins,tokens,costUsd] of [
+    ["Relay v2 deploy","Molt","Claude",52,1900000,2.10],
+    ["Auto-clone blueprint repos","Jackal","Codex",41,1600000,1.86],
+    ["Design system audit","Loki","Pi",18,800000,.97],
+    ["เพิ่มเทสต์ให้ relay","Molt","Claude",9,300000,.42]
+  ]) {
+    const ended = NOW - project.holds.length * H, started = ended - mins * 60000;
+    project.holds.push({taskId:title,title,sessionId:name,name,provider,started,ended,done:true});
+    project.cardUsage.push({sessionId:name,provider,at:started,input:tokens,output:0,costUsd});
+  }
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
@@ -340,6 +354,26 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
     const DETAIL = ${JSON.stringify(((d) => (longPaths ? { ...d, space: { ...d.space, name: 'Northwind Traders Cross-Platform Engineering', wsFolderName: 'northwind-traders-cross-platform-engineering-ws' } } : d))(resMode ? { ...detail, files: r6Files } : detail))};
     // R6: resMode '' (plain), 'r6' (files + sync with conflicts), 'save-fail' (spaceFileSave refuses),
     // 'resolve-fail' (spaceSyncResolve refuses), 'conflict-fail' (spaceSyncConflict refuses).
+    // resMode 'history': rules/AGENTS.md with four earlier copies; saves work like the relay's.
+    const PAST = [];
+    if (${JSON.stringify(resMode === 'history')}) {
+      const NOWTEXT = ['# Agents', '', '- Work on a branch and open a PR.', '- Run the tests before you say it is done.', '- Post in #general when you start and when you finish.', '- Ask before you delete anything.', '', '## Style', '', '- Plain words, short sentences.', ''];
+      const F = DETAIL.files.find((f) => f.relPath === 'rules/AGENTS.md');
+      Object.assign(F, { content: NOWTEXT.join('\\n'), version: 12, updatedBy: 'KJ-WIN', updatedAt: ${NOW} - 8 * 60000 });
+      DETAIL.fileHistory = 1;
+      const past = (version, updatedBy, ago, lines, beforeShrink = false) => PAST.push({ relPath: 'rules/AGENTS.md', version, updatedBy, updatedAt: ${NOW} - ago * 3600000, beforeShrink, content: lines.join('\\n'), bytes: lines.join('\\n').length });
+      past(11, 'KJ', 3, NOWTEXT.filter((l) => !/delete/.test(l)).map((l) => l.replace('Work on a branch and open a PR', 'Work on main')));
+      past(10, 'Jackal (KJ-MBP)', 26, [...NOWTEXT.slice(0, 5), '- Tag a teammate for review.', '', '## Folders', '', '- repos/ holds the code.', '- docs/ holds the plans.', ''], true);
+      past(9, 'KJ', 50, NOWTEXT.slice(0, 5));
+      past(1, 'Starter Kit', 24 * 12, ['# Agents', '']);
+    }
+    const histSave = window.__spaceSave = (p) => {
+      const f = DETAIL.files.find((x) => x.relPath === p.relPath);
+      if (p.baseVersion !== undefined && p.baseVersion !== f.version) return Promise.reject('This file was changed in the Space since you opened it.');
+      PAST.unshift({ ...f, beforeShrink: false, bytes: f.content.length });
+      Object.assign(f, { content: p.content, version: f.version + 1, updatedBy: p.updatedBy, updatedAt: Date.now() });
+      return { file: { relPath: f.relPath, version: f.version } };
+    };
     const RES_MODE = ${JSON.stringify(resMode)}, CONFLICTS = ${JSON.stringify(r6Conflicts)}, SYNC = ${JSON.stringify(r6Sync)};
     const THREAD = ${JSON.stringify(thread)};
     window.__boardMarkMs = 600000; // hold the board's moved / failed ring for the shot
@@ -592,6 +626,27 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
     // Turn-taking (ui/turns.js): a post nobody took (the chip), a post routed to Molt that it
     // is handling with Jackal's reply held, an agent chain stopped by the hop limit, and Jackal's
     // question inside Molt's open card (one question per thread).
+    // Project memory (ui/memory.js): a suggestion in #general and four notes; the stub keeps what you do.
+    const MEMORY = ${JSON.stringify(rich === 'memory')};
+    const NOTE = (id, text, by, days, ref, more = {}) => ({ id, text, by, at: ${NOW} - days * 86400000, ref, taskId: '', messageId: '', changed: false, fits: true, ...more });
+    const NOTES = { workspaceId: 'ws1', spaceId: null, path: '/Users/kj/workspaces/century-jang-ws/rules/MEMORY.md', exists: MEMORY, max: 60, notes: MEMORY ? [
+      NOTE('n1', 'ห้าม push เข้า main ตรง ๆ ต้องเปิด PR เสมอ', 'You', 8, 'rules/AGENTS.md'),
+      NOTE('n2', 'ทดสอบบน Windows ที่ความกว้าง 840 ก่อนปิดงาน UI', 'Molt', 6, 'tests/visual/shoot.mjs', { taskId: 't1', messageId: 'm1' }),
+      NOTE('n3', 'Relay ถามข้อมูลทุก 4 วินาที', 'Jackal', 11, 'cloud/relay', { changed: true }),
+      NOTE('n4', 'ข้อความในแอปต้องมีทั้งไทยและอังกฤษ', 'You', 0.5, '')] : [] };
+    if (MEMORY) THREADS.t1.push({ id: 'mm1', seq: 30, taskId: 't1', author: 'Jackal', sessionId: 's1', recipientId: null, replyTo: null, kind: 'note', createdAt: ${NOW} - 1500000,
+      body: 'I suggest remembering: การ์ดบอร์ดใช้คอมโพเนนต์เดียวกันทั้ง Local และ Space (ui/board.js)\\ncentury-memory:' + JSON.stringify({ v: 1, id: 'mem1', fact: 'x' }) });
+    const memoryChange = (p) => {
+      const ask = (SNAP.memory || []).find((x) => x.id === p.id), at = NOTES.notes.findIndex((n) => n.id === p.id);
+      if (p.action === 'accept') { NOTES.notes.push(NOTE(ask.id, ask.fact, ask.agent, 0, ask.ref, { taskId: ask.taskId, messageId: ask.messageId })); ask.state = 'saved'; }
+      else if (p.action === 'dismiss') ask.state = 'no';
+      else if (p.action === 'remove') NOTES.notes.splice(at, 1);
+      else if (p.action === 'keep') NOTES.notes[at].changed = false;
+      else if (/sk-[a-z0-9]{8}/i.test(p.text)) return Promise.reject('This looks like a password or key. Notes are read by everyone on the project, so leave it out.');
+      else { const i = NOTES.notes.findIndex((n) => n.id === p.replaces); const n = NOTE('n' + Date.now(), p.text, 'You', 0, p.ref, { taskId: p.taskId, messageId: p.messageId }); if (i < 0) NOTES.notes.push(n); else NOTES.notes[i] = n; }
+      NOTES.exists = true;
+      return structuredClone(NOTES);
+    };
     const TURNS_MODE = ${JSON.stringify(Boolean(turns))};
     const TURN_Q = (re, joins) => ({ kind: 'question', ask: true, title: 'Target', detail: '', options: [], text: true, re, ...(joins ? { joins } : {}), questions: [
       { question: 'Which platform first?', header: 'Platform', multiSelect: false, options: [{ label: 'macOS', description: '' }, { label: 'Windows', description: '' }], recommended: 'macOS' }] });
@@ -752,7 +807,9 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
         : move(DETAIL.boardCards, p.cardId, p.stage, p.before)),
       'desktop.spaceAgents': () => AGENTS,
       // Space management (space-admin.js): this device's keys, edit / leave / delete, local projects.
-      'desktop.spaceSecretList': () => ({ keys: SECRETS.map((k) => ({ keyName: k.keyName, updatedAt: k.updatedAt })) }),
+      'desktop.spaceSecretList': () => ({ keys: SECRETS.map((k) => ({ keyName: k.keyName, updatedAt: k.updatedAt,
+        check: k.keyName === 'OPENAI_API_KEY' ? { provider:'Codex',agents:['Jackal','Kite'],outcome:'ok',at:${NOW}-60000 } : undefined })) }),
+      'desktop.spaceSecretCheck': () => ({ outcome: 'ok' }),
       'desktop.spaceSecretGet': (p) => { const k = SECRETS.find((x) => x.keyName === p.keyName); return k ? { keyName: k.keyName, value: k.value } : Promise.reject('No secret named ' + p.keyName + ' is saved for this Space on this device.'); },
       'desktop.spaceSecretSet': (p) => { const k = SECRETS.find((x) => x.keyName === p.keyName); if (!p.value) { SECRETS = SECRETS.filter((x) => x !== k); return { keyName: p.keyName, configured: false }; } if (k) Object.assign(k, { value: p.value, updatedAt: Date.now() }); else SECRETS.push({ keyName: p.keyName, value: p.value, updatedAt: Date.now() }); SECRETS.sort((a, b) => a.keyName.localeCompare(b.keyName)); if (SETUP_MODE) DETAIL.secretKeys = SECRETS.map((k) => k.keyName); return { keyName: p.keyName, configured: true }; },
       'desktop.spaceSecretDelete': (p) => { const before = SECRETS.length; SECRETS = SECRETS.filter((x) => x.keyName !== p.keyName); return { deleted: SECRETS.length < before }; },
@@ -783,7 +840,8 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
       'desktop.spaceSyncResources': () => (RES_MODE ? SYNC : { localWsPath: '${ws.path}', syncedCount: 2, files: [], unchanged: [], conflicts: [], skipped: [] }),
       'desktop.spaceSyncConflict': (p) => (RES_MODE === 'conflict-fail' ? Promise.reject('Relay unreachable (timed out after 10 s).') : CONFLICTS[p.relPath] ? { relPath: p.relPath, ...CONFLICTS[p.relPath] } : Promise.reject('This file is not on this device or in the Space.')),
       'desktop.spaceSyncResolve': (p) => (RES_MODE === 'resolve-fail' ? Promise.reject('Files must be inside docs/, rules/ or share-resources/.') : { relPath: p.relPath, keep: p.keep, file: { relPath: p.relPath, version: 7 } }),
-      'desktop.spaceFileSave': (p) => { if (RES_MODE === 'save-fail') return Promise.reject('Files must be inside docs/, rules/ or share-resources/.'); if (SETUP_MODE) { const f = DETAIL.files.find((x) => x.relPath === p.relPath); if (f) f.content = p.content; else DETAIL.files.push({ relPath: p.relPath, content: p.content, version: 1 }); DETAIL.files.sort((a, b) => a.relPath.localeCompare(b.relPath)); } return { file: { relPath: p.relPath, version: 1 } }; },
+      'desktop.spaceFileHistory': (p) => { const rows = PAST.filter((v) => v.relPath === p.relPath); if (p.version === undefined) return { relPath: p.relPath, versions: rows.map(({ content, ...v }) => v) }; const one = rows.find((v) => v.version === p.version); return one ? { ...one } : Promise.reject('That version is no longer kept.'); },
+      'desktop.spaceFileSave': (p) => { if (RES_MODE === 'history') return histSave(p); if (RES_MODE === 'save-fail') return Promise.reject('Files must be inside docs/, rules/ or share-resources/.'); if (SETUP_MODE) { const f = DETAIL.files.find((x) => x.relPath === p.relPath); if (f) f.content = p.content; else DETAIL.files.push({ relPath: p.relPath, content: p.content, version: 1 }); DETAIL.files.sort((a, b) => a.relPath.localeCompare(b.relPath)); } return { file: { relPath: p.relPath, version: 1 } }; },
       'desktop.spaceIssueCreate': (p) => { const issue = { id: 'i-new', number: 13, title: p.title, body: p.body, status: 'open', priority: p.priority, assignee: p.assignee, device: 'KJ-MBP', author: p.author, createdAt: Date.now(), updatedAt: Date.now() }; DETAIL.issues.unshift(issue); return { issue }; },
       'desktop.spaceIssueUpdate': (p) => { const i = DETAIL.issues.find((x) => x.id === p.issueId); if (i) Object.assign(i, p.status ? { status: p.status } : {}, p.priority ? { priority: p.priority } : {}); return { ok: true }; },
       'desktop.spaceChannelMembers': () => {
@@ -841,7 +899,9 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
       // R10: insights '' (empty, every other view), 'local' (This Mac + live quotas) or 'project' (session windows + usage).
       'insights.local': () => (IX ? IX.local : {}), 'quotas.live': () => (IX ? IX.live : CARE ? { fetchedAt: ${NOW}, accounts: [['Claude', 4, 95], ['Codex', 71, 200]].map(([provider, left, min]) => ({ id: 'native:' + provider, provider, label: provider, status: 'ok',
         groups: [{ title: 'Usage', rows: [{ label: '5-hour limit', remainingPercent: left, resetAtMs: ${NOW} + min * 60000 }] }] })) } : {}),
+      'desktop.memoryGet': () => ({ ...structuredClone(NOTES), offline: false, differs: false }), 'desktop.memoryChange': memoryChange, 'desktop.memoryOpen': () => ({ ok: true }),
       'desktop.swapPlan': () => ({ cards: [{ id: 't3', title: 'WebSocket hibernation', stage: 'in_progress', steps: 5, stepsDone: 3 }], spaceCards: [], waiting: 0, branch: 'century/molt' }),
+      'desktop.stopLineSet': () => true, 'desktop.stopLinePass': () => true,
       'desktop.swapStart': () => ({ id: 'sw1', cards: [], held: true, failed: [], notMoved: 0 }),
       'insights.read': () => (IX && INSIGHTS === 'project' ? IX.project : {}),
       'insights.exportFile': () => ({ saved: false }), 'quotas.pickDir': () => ({}),

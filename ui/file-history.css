@@ -1,0 +1,18 @@
+/* History of a shared file (file-history.js), on the conflict diff of space-work.css. */
+#page .fh-grid { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: 16px; align-items: start; }
+#page .fh-list { display: grid; gap: 2px; }
+#page .fh-row {
+  display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 1px 8px; width: 100%; height: auto; min-height: 0; padding: 7px 10px; border: 0; border-radius: 8px;
+  background: none; box-shadow: none; color: var(--fg-default); font: inherit; font-size: 12.5px; line-height: 1.45; text-align: start; cursor: pointer;
+}
+#page .fh-row:hover { background: var(--bg-hover); }
+#page .fh-row[aria-current="true"] { background: var(--bg-surface); box-shadow: inset 0 0 0 1px var(--border-strong); }
+#page .fh-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+#page .fh-row strong { font-weight: 600; font-variant-numeric: tabular-nums; }
+#page .fh-row span { overflow-wrap: anywhere; }
+#page .fh-row small { grid-column: 2; color: var(--fg-muted); font-size: 11.5px; }
+#page .fh-diff { display: grid; gap: 12px; min-width: 0; }
+@media (max-width: 900px) {
+  #page .fh-grid { grid-template-columns: minmax(0, 1fr); }
+  #page .fh-list { max-height: 168px; overflow: auto; }
+}

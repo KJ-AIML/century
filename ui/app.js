@@ -49,6 +49,8 @@ import { installAgentLibrary } from "./agent-library.js";
 import { installContextCare } from "./context-care.js";
 import { installFailures } from "./failures.js";
 import { installSwap } from "./swap.js";
+import { installFileHistory } from "./file-history.js";
+import { installMemory, memoryPage } from "./memory.js";
 import { autostartNotice } from "./agent-autostart.js";
 import { installProjectAdmin } from "./project-admin.js";
 import { editActions, conversationMenus } from "./context-actions.js";
@@ -113,7 +115,8 @@ try {
   saved = JSON.parse(localStorage.getItem("century-desk-view") || "{}") || {};
 } catch {}
 const views = { projects, overview, inbox, board, sessions: sessionsPage, examples,
-  quotas:insightsPage,costs:insightsPage,tokens:insightsPage,settings:settingsPage,
+  quotas:insightsPage,costs:insightsPage,tokens:insightsPage,bycard:insightsPage,settings:settingsPage,
+  memory: (s) => memoryPage(s),
   space: renderSpaceStage,
   terminal: s => terminalPage(s, terminalOverview()),
   desk: s => {
@@ -186,7 +189,7 @@ const state = {
   activeSpaceChannelId: saved.activeSpaceChannelId || "",
   // A Space page that is not a channel ("tools" = Tools & secrets, "settings" = Space settings),
   // and the Space a Needs you view is scoped to (opened from that Space's sidebar).
-  spaceSection: saved.activeSpaceId && ["tools", "settings"].includes(saved.spaceSection) ? saved.spaceSection : "",
+  spaceSection: saved.activeSpaceId && ["tools", "settings", "memory"].includes(saved.spaceSection) ? saved.spaceSection : "",
   needsSpace: saved.activeSpaceId && saved.needsSpace === saved.activeSpaceId ? saved.needsSpace : "",
   activeSpaceChannelKind: saved.activeSpaceChannelKind || "",
   spaceBoardFilter: "all",
@@ -584,7 +587,7 @@ function paint() {
       if (text) text.textContent = words;
     }
   }
-  if (!workspace(state) && !isGlobal(state) && !["desk","quotas","costs","tokens","settings","space"].includes(state.view)) state.view = "projects";
+  if (!workspace(state) && !isGlobal(state) && !["desk","quotas","costs","tokens","bycard","settings","space"].includes(state.view)) state.view = "projects";
   if ($("server-rail")) patch($("server-rail"), renderServerRail(state));
   if ($("needs-chip")) patch($("needs-chip"), emptyWelcome ? "" : needsChip(state));
   if ($("space-rail")) {
@@ -610,7 +613,8 @@ function paint() {
         // Pages that are not a channel say what they are (Tools & secrets used to read "share-resources").
         const page = state.view === "inbox" && state.needsSpace === sp.id ? [icon("inbox", 12), th ? "รอคุณอยู่" : "Needs you"]
           : state.view === "space" && state.spaceSection === "tools" ? [icon("key", 12), th ? "เครื่องมือและความลับ" : "Tools & secrets"]
-          : state.view === "space" && state.spaceSection === "settings" ? [icon("settings", 12), th ? "ตั้งค่า Space" : "Space settings"] : null;
+          : state.view === "space" && state.spaceSection === "settings" ? [icon("settings", 12), th ? "ตั้งค่า Space" : "Space settings"]
+          : state.view === "space" && state.spaceSection === "memory" ? [icon("bookmark", 12), th ? "ความจำของโปรเจกต์" : "Project memory"] : null;
         if (page) return `<span class="crumb-root">${esc(sp.name)}</span><span class="crumb-sep" aria-hidden="true">›</span><span class="crumb-cur">${page[0]} ${esc(page[1])}</span>`;
         const ch = (state.spaceDetail.channels || []).find((c) => c.id === state.activeSpaceChannelId);
         // R6: stroke icons instead of the emoji glyphs; chat channels keep "#".
@@ -1733,6 +1737,7 @@ async function spaceWorkAction(action, id, button) {
     case "space-file-discard": {
       drafts.delete(`space-file:${spaceId}:${id}`);
       if (state.resStale) delete state.resStale[`${spaceId}:${id}`];
+      if (state.resBase) delete state.resBase[`space-file:${spaceId}:${id}`];
       state.resPreviewText = null;
       const area = document.querySelector('#page form.sx-editor textarea[name="content"]');
       if (area) area.value = (state.spaceDetail?.files || []).find((f) => f.relPath === id)?.content || "";
@@ -1746,6 +1751,7 @@ async function spaceWorkAction(action, id, button) {
       const keep = button.dataset.keep === "theirs" ? "theirs" : "mine";
       const c = state.resConflicts[id] || {};
       openDialog({ type: "space-resolve", spaceId, relPath: id, keep, ack: false,
+        baseVersion: state.resConflicts[id] && !c.error ? Number(c.remote?.version) || 0 : undefined,
         version: c.remote?.version, updatedBy: c.remote?.updatedBy,
         nextVersion: c.remote ? (Number(c.remote.version) || 0) + 1 : 0 });
       return true;
@@ -1758,7 +1764,11 @@ async function spaceWorkAction(action, id, button) {
       const keep = d.keep;
       button.disabled = true;
       try {
-        await invoke("desktop.spaceSyncResolve", { spaceId: d.spaceId, relPath: id, keep });
+        await invoke("desktop.spaceSyncResolve", { spaceId: d.spaceId, relPath: id, keep, baseVersion: d.baseVersion });
+      } catch (err) {
+        // The Space's copy changed after the diff was shown: load it again before choosing.
+        if (rawError(err).includes("changed in the Space since you opened it")) { closeModal(); await openConflictDiff(d.spaceId, id); }
+        throw err;
       } finally {
         if (button.isConnected) button.disabled = false;
       }
@@ -1918,6 +1928,14 @@ async function act(button) {
     applySettingsToDom(state, next);
     paint();
     announce(enabled ? tr("Auto-install century-board skill enabled.", "เปิดติดตั้ง skill century-board อัตโนมัติแล้ว") : tr("Auto-install century-board skill set to manual.", "เปลี่ยนเป็นติดตั้ง skill century-board เองแล้ว"));
+    return;
+  }
+  if (action === "set-stop-percent" || action === "set-stop-usd") {
+    const value = Number(id), plan = action === "set-stop-percent";
+    await invoke("desktop.stopLineSet", plan ? { percent: value } : { usd: value });
+    await refresh();
+    announce(!value ? tr("Stop line turned off.", "ปิดเส้นหยุดแล้ว") : plan ? tr(`Century asks you first at ${value}% left.`, `เหลือ ${value}% เมื่อไร Century จะถามคุณก่อน`)
+      : tr(`Century asks you first at $${value} a month.`, `ใช้ถึง $${value} ต่อเดือนเมื่อไร Century จะถามคุณก่อน`));
     return;
   }
   if (action === "set-quota-threshold" && [10, 15, 20, 25, 30].includes(Number(id))) {
@@ -2153,7 +2171,7 @@ async function act(button) {
     navigate("inbox", {inboxGlobal:true});
     return;
   }
-  if (action === "space-settings" || action === "space-tools") {
+  if (action === "space-settings" || action === "space-tools" || action === "space-memory") {
     const spaceId = id || state.activeSpaceId;
     if (!spaceId) return;
     if ((state.activeSpaceId !== spaceId || !state.spaceDetail) && !(await openSpaceOrRemove(spaceId))) return;
@@ -2163,7 +2181,7 @@ async function act(button) {
     closeSheet();
     state.needsSpace = "";
     state.resView = "";
-    state.spaceSection = action === "space-tools" ? "tools" : "settings";
+    state.spaceSection = action.slice(6);
     state.view = "space";
     saveView();
     paint();
@@ -2184,7 +2202,7 @@ async function act(button) {
       document.querySelector(`#page [data-act="sa-${then}"]:not([disabled])`)?.click();
       return;
     }
-    requestAnimationFrame(() => document.querySelector("#page .sx-head h1")?.focus?.({ preventScroll: true }));
+    requestAnimationFrame(() => document.querySelector("#page .sx-head h1, #mm-h")?.focus?.({ preventScroll: true }));
     return;
   }
   if (action === "toggle-rail") {
@@ -2844,7 +2862,7 @@ async function act(button) {
       for (const rel of Array.isArray(res?.files) ? res.files : []) {
         const key = `space-file:${id}:${rel}`;
         if (drafts.has(key) && drafts.get(key) !== before.get(rel)) state.resStale = { ...state.resStale, [`${id}:${rel}`]: true };
-        else drafts.delete(key);
+        else { drafts.delete(key); if (state.resBase) delete state.resBase[key]; }
       }
       if (state.activeSpaceId === id) await loadSpaceDetail(id, { keepChannel: true }).catch(() => {});
       const summary = syncSummary(res);
@@ -3162,6 +3180,10 @@ document.addEventListener("input", (e) => {
     return;
   }
   if (el.dataset.draft) drafts.set(el.dataset.draft, el.value);
+  // The version this unsaved text started from (space-work.js warns when the Space moves past it).
+  if (el.name === "content" && el.form?.dataset.form === "space-file-save" && !state.resBase?.[el.dataset.draft]) {
+    state.resBase = { ...state.resBase, [el.dataset.draft]: Number(el.form.elements.baseVersion?.value) || 1 };
+  }
   if (state.dialog?.type === "space-create" && el.form?.dataset.form === "space-create" && ["name", "wsFolderName", "description"].includes(el.name))
     state.dialog[el.name] = el.value;
   // The folder field shows the name the relay will derive from the Space name (same slug rule).
@@ -3430,9 +3452,12 @@ document.addEventListener("submit", (e) => {
             relPath,
             content: `# ${relPath}\n\n`,
             updatedBy: state.settings?.userName || "You",
+            baseVersion: 0, // only when there is no such file
           });
         } catch (err) {
-          state.resNewError = detailError(err);
+          const taken = rawError(err).includes("changed in the Space since you opened it");
+          if (taken) await loadSpaceDetail(spaceId, { keepChannel: true }).catch(() => {});
+          state.resNewError = taken ? tr(`${relPath} already exists.`, `มี ${relPath} อยู่แล้ว`) : detailError(err);
           paint();
           throw err;
         }
@@ -3452,14 +3477,20 @@ document.addEventListener("submit", (e) => {
             relPath: data.relPath,
             content: fields.get("content") || "",
             updatedBy: state.settings?.userName || "You",
+            baseVersion: Number(data.baseVersion) || 1,
           });
         } catch (err) {
-          state.resSaveError = detailError(err);
+          if (rawError(err).includes("changed in the Space since you opened it")) {
+            // Somebody saved first: show their version number and let the owner choose.
+            state.resStale = { ...state.resStale, [`${spaceId}:${data.relPath}`]: true };
+            await loadSpaceDetail(spaceId, { keepChannel: true }).catch(() => {});
+          } else state.resSaveError = detailError(err);
           paint();
           throw err;
         }
         drafts.delete(`space-file:${spaceId}:${data.relPath}`);
         if (state.resStale) delete state.resStale[`${spaceId}:${data.relPath}`];
+        if (state.resBase) delete state.resBase[`space-file:${spaceId}:${data.relPath}`];
         state.resPreviewText = null;
         // Saving from this device marks the file as synced (H1), so it is no longer a conflict.
         markResolved(spaceId, data.relPath);
@@ -3891,6 +3922,12 @@ installFailures({ state, paint: () => paint(), announce, openShell: async (sessi
   typeInTerminal(taskId, command);
 } });
 installSwap({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh(), paint: () => paint(), paintDialog: () => paintDialog(), openDialog: (d) => openDialog(d), closeModal: () => closeModal() });
+installFileHistory({ state, invoke, detailError, announce: (text, error) => announce(text, error), paint: () => paint(), confirm: confirmDialog, reload: (id) => loadSpaceDetail(id, { keepChannel: true }) });
+installMemory({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh(), paint: () => paint(), confirm: confirmDialog, app: { openDialog: (d) => openDialog(d), closeModal: () => closeModal() },
+  thread: () => state.thread, openPage: (id) => {
+    if (state.activeSpaceId && state.spaceDetail?.local?.workspaceId === id) document.querySelector('[data-act="space-memory"]')?.click();
+    else { leaveSpaceContext(); switchWorkspace(id, "memory"); }
+  } });
 installContextCare({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh() });
 // Space management (space-admin.js): Tools & secrets, Space settings, Leave / Delete, agent profiles.
 const spaceAdmin = installSpaceAdmin({
