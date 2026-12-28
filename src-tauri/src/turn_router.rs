@@ -42,6 +42,7 @@ fn hint(store: &Store, model: &dyn RouteModel, p: &Value) -> Option<Value> {
         return None;
     }
     let space = plan["ai"]["spaceId"].as_str()?;
+    store.key_fits_provider(space, plan["ai"]["secretKey"].as_str()?).ok()?;
     let key = store
         .team("space-secret-get", &json!({"spaceId": space, "keyName": plan["ai"]["secretKey"]}))
         .ok()?;

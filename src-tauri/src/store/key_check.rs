@@ -130,12 +130,14 @@ pub(super) fn for_provider(db: &Connection, space: &str, name: &str) -> Result<(
 }
 
 /// A public provider's key never goes to a server of the owner's own: one the provider accepted, or
-/// that the routing assistant or another agent than `session` signs in with. A familiar name alone
-/// says nothing, because gateways ask for names like OPENAI_API_KEY too.
+/// that the routing assistant, a Colab computer's agents or another agent than `session` signs in
+/// with. A familiar name alone says nothing, because gateways ask for names like OPENAI_API_KEY too;
+/// nor does being chosen for a Colab computer whose agents all have a server of their own (`key_for`).
 fn for_own_server(db: &Connection, space: &str, name: &str, session: &str) -> Result<()> {
     let public: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM provider_key_checks WHERE space_id=?1 AND key_name=?2 AND provider<>'custom' AND outcome IN ('ok','limited'))
              OR EXISTS(SELECT 1 FROM turn_router WHERE space_id=?1 AND enabled=1 AND secret_key=?2)
+             OR EXISTS(SELECT 1 FROM colab_computers WHERE space_id=?1 AND key_name=?2 AND key_for<>'')
              OR EXISTS(SELECT 1 FROM agent_profiles a JOIN sessions s ON s.id=a.session_id
                 WHERE a.auth_secret=?2 AND a.custom_api='' AND s.id<>?3
                 AND ?1=(SELECT space_id FROM local_spaces WHERE workspace_id=s.workspace_id ORDER BY onboarded_at DESC,rowid DESC LIMIT 1)
@@ -257,6 +259,9 @@ impl Store {
             return "unchecked";
         };
         if provider == "custom" {
+            // A new value forgot what the key is for. While an agent's server uses it, that stays.
+            let _ = db.execute("INSERT OR IGNORE INTO provider_key_checks(space_id,key_name,provider,outcome,checked_at)
+                VALUES(?1,?2,'custom','custom',0)", params![space, name]);
             return "custom";
         }
         let Ok((value, updated)) = db.query_row(
@@ -387,6 +392,21 @@ mod tests {
         assert_eq!(sign_in(&b, public("GATEWAY")).unwrap_err(), OWN_SERVER_KEY);
         secret("GATEWAY");
         sign_in(&b, public("GATEWAY")).unwrap();
+
+        // A new value while the owner's server uses the key does not make it public later.
+        secret("ROTATED");
+        sign_in(&a, own("ROTATED")).unwrap();
+        store.save_checked_secret(&json!({"spaceId":"w","keyName":"ROTATED","value":"invented-2"})).unwrap();
+        sign_in(&a, json!({"mode":"subscription"})).unwrap();
+        assert_eq!(sign_in(&b, public("ROTATED")).unwrap_err(), OWN_SERVER_KEY);
+        assert!(store.team("space-secret-reveal", &json!({"spaceId":"w","keyName":"ROTATED"})).is_err());
+
+        // Chosen for a Colab computer: public only once an agent there signed in to a provider with it.
+        secret("MACHINE");
+        store.apply("colab.add", json!({"name":"colab-agents","use":"agents","machine":"cpu","keyName":"MACHINE","spaceId":"w"})).unwrap();
+        store.key_fits_own_server("w", "MACHINE", &a).unwrap();
+        store.apply("colab.key-for", json!({"name":"colab-agents","provider":"Claude"})).unwrap();
+        assert_eq!(sign_in(&a, own("MACHINE")).unwrap_err(), PROVIDER_KEY);
 
         // A provider's first: the owner's server does not get it, and what is known about it stays.
         sign_in(&b, public("PUBLIC")).unwrap();
