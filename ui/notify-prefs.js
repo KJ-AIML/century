@@ -1,6 +1,7 @@
 // W2 notification settings on this device (localStorage) and the Settings > Notifications
 // panel. Kept free of app imports so ui/settings.js stays light; ui/notify.js re-exports these.
 import { esc, icon } from "./visuals.js";
+import { phoneGroup } from "./phone-notify.js";
 
 export const NOTIFY_KEY = "century-notify-v1";
 export const NOTIFY_TYPES = [
@@ -79,6 +80,7 @@ export function notificationsPanel(state, { row, group, sw, t }) {
         sw(p.badge, mac ? t("Dock badge", "ป้ายบน Dock") : t("Taskbar badge", "ป้ายบนแถบงาน"), "notify-badge", null)) +
       row(t("Quiet hours", "ช่วงเวลาเงียบ"), t("No notifications in this window of local time; the badge still updates", "ไม่แจ้งเตือนในช่วงเวลานี้ (เวลาท้องถิ่น) แต่ป้ายยังอัปเดต"),
         `<span class="set-quiet-wrap">${quietRange}${sw(p.quiet.on, t("Quiet hours", "ช่วงเวลาเงียบ"), "notify-quiet", null)}</span>`, "set-row-wrap")) +
+    phoneGroup(state, { row, group, sw }) +
     group("", row(t("Test notification", "ทดสอบการแจ้งเตือน"), (mac ? t(`Sends one to ${where} in 5 seconds. Switch to another app: macOS shows no banner while Century is in front.`, `ส่งหนึ่งรายการไปที่${where} ในอีก 5 วินาที สลับไปแอปอื่นก่อน เพราะ macOS ไม่แสดงแบนเนอร์ขณะที่ Century อยู่หน้าสุด`) : t(`Sends one to ${where} in 5 seconds`, `ส่งหนึ่งรายการไปที่${where} ในอีก 5 วินาที`)),
       `<button type="button" class="set-btn" data-act="notify-test">${icon("bell", 14)}<span>${t("Send test", "ส่งทดสอบ")}</span></button>`));
   return { lead, body };

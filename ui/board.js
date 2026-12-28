@@ -9,7 +9,7 @@
 // cards carry `rank`; a Space needs a relay that answers `boardOrder` (older relays: columns only).
 // Every relay or user value goes through esc().
 import { attentionItems, sessionAttention } from "./portfolio.js";
-import { ago, avatar, esc, icon, sessionMark, sessionSignal, stageDistribution, stageLegend, stageTone, shortcutKey } from "./visuals.js";
+import { ago, esc, icon, sessionMark, sessionSignal, stageDistribution, stageLegend, stageTone, shortcutKey } from "./visuals.js";
 import { stageRing } from "./sidebar.js";
 import { backendText } from "./backend-th.js";
 import * as sk from "./skeleton.js";
@@ -19,6 +19,7 @@ import { openRequests } from "./requests.js";
 import { namedChip } from "./named-marks.js";
 import { askButton, cardAssignee, cardIssueChips, cardNotes, mineCards, cardProgressLine, cardResultLine, assigneeSelect } from "./agent-work.js";
 import { STAGE_LABELS, adjacentStage, beforeAt, boardOrder, createMoves, dropStage, hasOrder, landingIndex, passedThreshold, pointerIndex, reorderStep, restoreBefore, stageForKey, stageLabel, withPlacement } from "./board-dnd.js";
+import { agentFace, personMark } from "./faces.js";
 
 const SPACE_STAGES = ["open", "in_progress", "review", "done"];
 const isMac = () => /Mac/i.test(globalThis.navigator?.platform || "");
@@ -130,7 +131,7 @@ function memberStrip(members, taskId, attention) {
     const { state, label } = sessionSignal(peer, attention.get(peer.id));
     let status = label;
     if (state === "working" && peer.taskId !== taskId) status = peer.taskId ? T("Working on another task", "กำลังทำงานอื่นอยู่") : T("Working in workspace", "กำลังทำงานในโปรเจกต์");
-    return `<button type="button" data-act="session" data-id="${esc(peer.id)}" class="board-member" title="${esc(peer.name + " · " + status)}" aria-label="${esc(peer.name + ", " + status)}">${avatar(peer.provider, "tiny")}${sessionMark(state)}</button>`;
+    return `<button type="button" data-act="session" data-id="${esc(peer.id)}" class="board-member" title="${esc(peer.name + " · " + status)}" aria-label="${esc(peer.name + ", " + status)}">${agentFace(peer, "tiny")}${sessionMark(state)}</button>`;
   }).join("");
   return `<div class="board-members" aria-label="${T("Participating sessions", "เซสชันที่ร่วมงาน")}"><span class="bd-avs">${avatars}</span><span class="bd-names">${members.map((peer) => `<strong>${esc(peer.name)}</strong>`).join(", ")}</span></div>`;
 }
@@ -288,8 +289,8 @@ function requestLabel({ kind, row, session, request }) {
 
 function assigneeMark(name, agents) {
   const provider = agents.get(String(name || "").toLowerCase());
-  if (provider) return avatar(provider, "tiny");
-  const initials = String(name || "?").trim().split(/[\s_-]+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "?";
+  if (provider) return agentFace({ name, provider }, "tiny");
+  const initials = personMark(String(name || "").replace(/[_-]+/g, " "));
   return `<span class="bd-initials" aria-hidden="true">${esc(initials)}</span>`;
 }
 

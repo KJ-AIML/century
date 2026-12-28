@@ -6,9 +6,10 @@
 //
 // Safety: every string from data goes through esc(); highlight() escapes each segment and
 // only adds its own <mark> tags. Nothing from data is ever inserted as HTML.
-import { icon, esc, avatar } from "./visuals.js";
+import { icon, esc } from "./visuals.js";
 import { attentionItems, isGlobal } from "./portfolio.js";
 import { SETTINGS_PAGES } from "./settings.js";
+import { agentFace } from "./faces.js";
 import { chatTh, personName } from "./chat-th.js";
 import { backendText } from "./backend-th.js";
 
@@ -196,7 +197,7 @@ function requestRows(s, q) {
     .map(({ item }) => ({
       group: "request", key: "request:" + item.row.id, title: item.row.label, sub: item.project.name + (item.task ? " · " + item.task.title : ""),
       glyph: item.kind === "approval" ? "prompt" : item.kind === "terminal" ? "terminal" : "ask",
-      data: { act: item.kind === "approval" ? "request" : item.kind === "terminal" ? "open-session-terminal" : "input", id: item.row.id },
+      data: { act: item.kind === "approval" ? "request" : item.kind === "terminal" ? "open-session-terminal" : item.kind === "input" ? "input" : "session", id: item.row.id },
     }));
 }
 
@@ -226,7 +227,7 @@ export function backendRow(s, r) {
   switch (r.kind) {
     case "project": return { group: "project", key: "project:" + r.id, title: r.title, sub: tr(s, "Project", "โปรเจกต์"), glyph: "folder", data: { act: "switch-workspace", id: r.id } };
     case "task": return { group: r.channelId ? "channel" : "task", key: "task:" + r.id, title: r.title, sub: place, glyph: r.channelId ? "hash" : "card", snippet: r.snippet, data: { act: "search-task", id: r.id } };
-    case "session": return { group: "session", key: "session:" + r.id, title: r.title, sub: [r.provider, r.projectName].filter(Boolean).join(" · "), avatar: r.provider, data: { act: "search-session", id: r.id } };
+    case "session": return { group: "session", key: "session:" + r.id, title: r.title, sub: [r.provider, r.projectName].filter(Boolean).join(" · "), avatar: { name: r.title, provider: r.provider }, data: { act: "search-session", id: r.id } };
     case "message": return { group: "message", key: "message:" + r.id, title: r.channelName ? "#" + r.channelName : r.title, sub: [personName(r.author), r.spaceName || r.projectName, when(r.createdAt)].filter(Boolean).join(" · "), glyph: r.channelName ? "hash" : "chat", snippet: r.snippet, data: { act: "search-task", id: r.taskId, at: r.id } };
     case "channel": return { group: "channel", key: "channel:" + r.spaceId + ":" + r.id, title: "#" + r.title, sub: r.spaceName, glyph: "hash", ...space({ channelId: r.id }) };
     case "issue": return { group: "issue", key: "issue:" + r.spaceId + ":" + r.id, title: (r.meta?.number ? "#" + r.meta.number + " " : "") + r.title, sub: [place, word(s, ISSUE_TH, r.meta?.status)].filter(Boolean).join(" · "), glyph: "alert", snippet: r.snippet, ...space({ issueId: r.id }) };
@@ -271,7 +272,7 @@ function keycaps(keys) {
 }
 
 function rowHtml(s, row, i, sel, q) {
-  const lead = row.avatar ? avatar(row.avatar, "tiny") : icon(row.glyph || "search", 15);
+  const lead = row.avatar ? agentFace(row.avatar, "tiny") : icon(row.glyph || "search", 15);
   return '<button type="button" role="option" id="pal-opt-' + i + '" class="pal-row' + (i === sel ? " is-sel" : "") + '" aria-selected="' + (i === sel) + '" data-act="palette-go" data-idx="' + i + '" data-kind="' + esc(row.group) + '">' +
     '<span class="pal-lead" aria-hidden="true">' + lead + "</span>" +
     '<span class="pal-text"><span class="pal-title">' + highlight(row.title, q) + "</span>" +

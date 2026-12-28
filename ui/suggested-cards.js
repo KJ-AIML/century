@@ -6,7 +6,8 @@
 // Data: a request (requests.js) whose spec carries `cards`; the thread's answer and outcome posts
 // say which were added. Everything an agent wrote goes through esc(). Adding is a desktop
 // operation (`desktop.cardsAdd`, src-tauri/src/card_proposals.rs); agents have no command for it.
-import { avatar, esc, icon, time } from "./visuals.js";
+import { esc, icon, time } from "./visuals.js";
+import { agentFace } from "./faces.js";
 import { chatTh } from "./chat-th.js";
 
 const T = (en, th) => (chatTh() ? th : en);
@@ -140,7 +141,7 @@ export function suggestedCards(r, { place = "chat", provider = "" } = {}) {
   const heading = lead ? cardsWords.title(r.agent, total) : cardsWords.heading(total);
   const outcome = open ? "" : `<p class="rq-outcome" data-outcome="${added || r.status === "sent" ? esc(r.status) : "dismissed"}">${icon(r.status === "sent" && !added ? "clock" : added ? "check" : "x", 13)}<span>${esc(r.status === "sent" && !added ? cardsWords.sent(r.agent) : cardsWords.outcome(r, added, total))}</span></p>`;
   return `<section class="sc" data-cards="${esc(r.id)}" data-place="${esc(place)}" data-state="${esc(r.status)}" aria-label="${esc(cardsWords.title(r.agent, total))}"${working ? ' aria-busy="true"' : ""}>` +
-    `<header class="sc-top">${lead && provider ? avatar(provider, "tiny") : ""}<strong translate="no">${esc(heading)}</strong>${state}${outcome}<span class="sc-acts">${dismiss}${add}</span></header>` +
+    `<header class="sc-top">${lead && provider ? agentFace({ name: r.agent, provider }, "tiny") : ""}<strong translate="no">${esc(heading)}</strong>${state}${outcome}<span class="sc-acts">${dismiss}${add}</span></header>` +
     `<ul class="sc-list">${rows.map((x) => rowHtml(r, x, place)).join("")}</ul></section>`;
 }
 const shown = new Map();

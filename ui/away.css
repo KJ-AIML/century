@@ -1,0 +1,53 @@
+/* While you were away (away.js) and the Ready to check tab (ready-check.js). */
+#page .aw {
+  display: flex; flex-direction: column; gap: 12px; padding: 14px 16px 8px; border-radius: var(--card-radius);
+  background: var(--r8-card, var(--bg-surface)); box-shadow: var(--r8-ring, inset 0 0 0 1px var(--border-subtle)); min-width: 0;
+}
+#page .aw > header { display: flex; align-items: center; gap: 10px; min-width: 0; }
+#page .aw h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--fg-default); white-space: nowrap; }
+#page .aw > header > span { color: var(--fg-muted); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#page .aw > header > button { margin-left: auto; }
+#page .aw-table { display: flex; flex-wrap: wrap; gap: 0 20px; padding: 0 16px; border-bottom: 2px solid var(--fg-default); }
+#page .aw-seat { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; }
+#page .aw-face { width: 32px; height: 32px; padding: 0; margin: 0 0 -3px; background: none; border: 0; border-radius: 0; box-shadow: none; display: block; image-rendering: pixelated; }
+#page .aw-chip { flex: none; padding: 2px 8px; border-radius: 5px; font-size: 11.5px; font-weight: 500; line-height: 16px; white-space: nowrap; background: var(--bg-inset); color: var(--fg-soft); }
+#page .aw-chip[data-state="stopped"] { background: var(--danger-bg); color: var(--danger-fg); }
+#page .aw-chip[data-state="waiting"], #page .aw-chip[data-state="review"] { background: var(--warn-bg); color: var(--warn-fg); }
+#page .aw-chip[data-state="done"] { background: var(--ok-bg); color: var(--ok-fg); }
+#page .aw-chip[data-state="working"] { background: var(--work-bg); color: var(--work-fg); }
+#page .aw ul { list-style: none; margin: 0 -8px; padding: 0; }
+#page .aw li button {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 5px 8px; border: 0; border-radius: 6px;
+  background: none; box-shadow: none; color: var(--fg-default); font: inherit; font-size: 13px; text-align: start; cursor: pointer;
+}
+#page .aw li button:hover { background: var(--bg-hover); }
+#page .aw li button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+#page .aw-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#page .aw-place { flex: none; color: var(--fg-muted); font-size: 12px; }
+#page .aw li time { margin-left: auto; padding-left: 8px; flex: none; color: var(--fg-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+#page .aw-more { margin: 0; color: var(--fg-muted); font-size: 12px; }
+#page .projects-home .aw { margin-bottom: 16px; }
+
+#page .ny-result { padding: 12px 14px; max-height: 420px; overflow: auto; font-size: 13px; line-height: 1.6; color: var(--fg-default); overflow-wrap: anywhere; }
+#page .ny-result > :first-child { margin-top: 0; }
+#page .ny-result > :last-child { margin-bottom: 0; }
+#page .ny-box > header > time { margin-left: auto; }
+#page .ny-box > footer.ny-files { flex-wrap: wrap; gap: 6px 14px; color: var(--fg-soft); }
+#page .ny-files > span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+#page .ny-goal small { display: block; margin-bottom: 2px; font-size: 12px; color: var(--fg-muted); }
+#page .ny-goal p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--fg-soft); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Also tell my phone (phone-notify.js). */
+#page .set .ph-form, #page .set .ph-foot { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 14px; border-top: 1px solid var(--border-subtle); }
+#page .set .ph-form ol { margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.55; color: var(--fg-soft); }
+#page .set .ph-form label { display: grid; grid-template-columns: 170px minmax(0, 1fr); align-items: center; gap: 10px; font-size: 13px; }
+#page .set .ph-form .ap-input { width: 100%; }
+#page .set .ph-form > small { color: var(--fg-muted); font-size: 12px; }
+#page .set .ph-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+#page .set .ph-note { display: flex; align-items: flex-start; gap: 7px; margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ok-fg); }
+#page .set .ph-note[data-tone="error"] { color: var(--danger-fg); }
+#page .set .ph-note .glyph { flex: none; margin-top: 2px; }
+#page .ph-alert { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid var(--border-subtle); background: var(--warn-bg); color: var(--fg-default); font-size: 13px; }
+#page .ph-alert .glyph { flex: none; color: var(--warn-fg); }
+#page .ph-alert button { margin-left: auto; }
+@media (max-width: 900px) { #page .set .ph-form label { grid-template-columns: minmax(0, 1fr); gap: 4px; } }

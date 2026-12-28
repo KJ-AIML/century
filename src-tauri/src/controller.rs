@@ -61,6 +61,16 @@ pub use context_care::CareTiming;
 type Reply = Result<Value, String>;
 type Changed = Arc<dyn Fn() + Send + Sync>;
 
+/// What putting an agent on hold did.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Hold {
+    Stopped,
+    /// It was not running, so nothing is started when it gets its work back.
+    WasOff,
+    /// It runs somewhere Century can't stop it.
+    Outside,
+}
+
 pub struct Controller {
     store: Store,
     runtime: Arc<Runtime>,
@@ -70,6 +80,8 @@ pub struct Controller {
     terminals: Arc<crate::terminal::Terminals>,
     /// Agent requests: screen menus, answer delivery, Claude hook outcomes (prompt_watch.rs).
     prompts: Arc<prompt_watch::PromptDesk>,
+    /// Phone notifications for waiting owner items (phone_notify.rs).
+    phone: Arc<crate::phone_notify::PhoneDesk>,
     /// Auto-resume (controller/autostart.rs): agents this process started, the ones being
     /// resumed now, the report for the window, and whether Century is closing.
     started: Mutex<HashSet<String>>,
@@ -86,6 +98,7 @@ impl Controller {
         let board = board::BoardWorker::start(store.clone(), runtime.clone(), changed.clone())?;
         let terminals = Arc::new(crate::terminal::Terminals::default());
         let prompts = prompt_watch::PromptDesk::start(store.clone(), terminals.clone(), runtime.clone(), changed.clone());
+        let phone = crate::phone_notify::PhoneDesk::start(store.clone(), changed.clone());
         Ok(Self {
             store,
             db,
@@ -94,6 +107,7 @@ impl Controller {
             board,
             terminals,
             prompts,
+            phone,
             started: Mutex::default(),
             resuming: Mutex::default(),
             resume: Mutex::new(Value::Null),
@@ -109,6 +123,11 @@ impl Controller {
         let result = match op {
             // Agent profiles (controller/profiles.rs).
             op if op.starts_with("agent.") => return self.profile_op(op, &p),
+            // Phone notifications (phone_notify.rs).
+            "phone.notify.status" => return self.phone.status(),
+            "phone.notify.save" => return self.phone.save(&p),
+            "phone.notify.delete" => return self.phone.delete(),
+            "phone.notify.test" => return self.phone.send_test(&p),
             "task.steps" | "task.files" | "task.skills" | "file.preview" | "file.view" | "file.browse" | "file.reveal" => {
                 return self.store.apply(op, p);
             }
@@ -299,6 +318,9 @@ impl Controller {
                                 // Why the automatic start at launch did not work.
                                 if let Some(why) = session["autostartReason"].as_str().map(str::to_owned) {
                                     session["statusReason"] = json!(why);
+                                } else if let Some(tail) = key.as_deref().and_then(|k| self.terminals.exit_tail(k)) {
+                                    // Its last lines; the window shows them only when it knows the reason.
+                                    session["exitTail"] = json!(tail);
                                 }
                             }
                         }
@@ -337,6 +359,8 @@ impl Controller {
             // W2 notifications: per-device read marks; reading never wakes the board worker.
             "unread.counts" => return self.store.apply(op, pick(&p, &["names", "taskIds"])),
             "unread.mark" => return self.store.apply(op, pick(&p, &["taskId", "seq"])),
+            // The owner touched this computer; a write a minute, so it does not wake the board worker.
+            "presence.touch" | "away.seen" => return self.store.apply(op, json!({})),
             "unread.named" => return self.store.apply(op, pick(&p, &["names"])),
             "unread.namedSeen" => return self.store.apply(op, pick(&p, &["taskId", "messageIds"])),
             "session.inbox" => return self.store.apply(op, pick(&p, &["sessionId", "after"])),
@@ -1001,6 +1025,33 @@ impl Controller {
         self.open_in_app(id, None)
     }
 
+    /// Swap: stop an agent Century runs.
+    pub(crate) fn hold_agent(&self, id: &str) -> Result<Hold, String> {
+        let session = self.store.apply("session.get", json!({"sessionId": id}))?;
+        let was_on;
+        if session["mode"] == "managed" {
+            let run = field(&session, "runId")?;
+            was_on = self.runtime.is_live(id, run);
+            if was_on {
+                self.dispatch("session.stop", json!({"sessionId": id, "runId": run}))?;
+            }
+        } else if is_in_app(&session) {
+            let key = format!("session:{id}");
+            was_on = self.terminals.is_live(&key);
+            self.terminals.close_key(&key);
+        } else {
+            return Ok(Hold::Outside);
+        }
+        self.mark_running(id, false);
+        Ok(if was_on { Hold::Stopped } else { Hold::WasOff })
+    }
+
+    /// Swap: start an agent again after its work came back.
+    pub(crate) fn resume_agent(&self, id: &str) -> Reply {
+        let _ = self.store.apply("context.state", json!({"sessionId": id, "state": "", "reason": ""}));
+        self.reopen_session(&json!({"sessionId": id}))
+    }
+
     fn open_in_app(&self, session_id: &str, size: Option<crate::terminal::Dimensions>) -> Reply {
         let session = self.store.apply("session.get", json!({"sessionId": session_id}))?;
         if !is_in_app(&session) {
@@ -1303,6 +1354,7 @@ impl Controller {
         }
         self.board.request_stop();
         self.prompts.stop();
+        self.phone.stop();
         self.terminals.shutdown();
         self.runtime.shutdown();
         self.board.join();

@@ -688,10 +688,12 @@ pub(super) fn decide(db: &Connection, p: &mut Value) -> Result<()> {
 }
 
 fn participants(db: &Connection, task: &str) -> Result<Vec<String>> {
-    let mut stmt = db.prepare_cached(
+    let mut stmt = db.prepare_cached(&format!(
         "SELECT p.session_id FROM task_participants p JOIN sessions s ON s.id=p.session_id
-         WHERE p.task_id=?1 AND s.id NOT IN (SELECT session_id FROM deleted_sessions) ORDER BY s.name COLLATE NOCASE,s.id",
-    )?;
+         WHERE p.task_id=?1 AND s.id NOT IN (SELECT session_id FROM deleted_sessions)
+           AND s.id NOT IN ({}) ORDER BY s.name COLLATE NOCASE,s.id",
+        super::swaps::ON_HOLD
+    ))?;
     let ids = stmt.query_map([task], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
     Ok(ids)
 }
@@ -716,7 +718,15 @@ fn person_route(
     if let Some(q) = parent {
         // A follow-up in a thread: its owner, never everyone again.
         let root = field(q, "id").to_owned();
-        let t = threads(db, task)?.remove(&root).unwrap_or_default();
+        let mut t = threads(db, task)?.remove(&root).unwrap_or_default();
+        // An agent on hold does not get its threads: the one that took over does.
+        if let Some(owner) = t.owner.take() {
+            t.owner = super::swaps::stand_in(db, task, &owner)?;
+        }
+        if let Some(picked) = t.picked.take() {
+            let now: Vec<String> = picked.iter().filter_map(|id| super::swaps::stand_in(db, task, id).transpose()).collect::<Result<_>>()?;
+            t.picked = Some(now);
+        }
         let to = match (s.mode.as_str(), &t.owner) {
             ("mentions", _) => return Ok(Some(json!({"v": 1, "to": [], "by": "mentions"}))),
             ("open", Some(owner)) if now() < t.lease_until => vec![owner.clone()],

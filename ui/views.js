@@ -22,7 +22,6 @@ import {
   statusPill,
   roomDeviceLabel,
   stageName,
-  avatar,
   ago,
   time,
   btn,
@@ -48,7 +47,10 @@ import { terminalOverview } from "./task-terminal.js";
 import { agentProfileCard, roleBadge, roleOf } from "./agent-profile.js";
 import { saveTemplateButton } from "./agent-library.js";
 import { contextCard, contextMeter } from "./context-care.js";
+import { failureCard } from "./failures.js";
+import { swapCard, swappable } from "./swap.js";
 import { attentionItems, isGlobal, realProjects, sessionAttention } from "./portfolio.js";
+import { agentFace, personMark } from "./faces.js";
 
 export const workspace = (s) =>
   s.data.workspaces.find((w) => w.id === s.workspaceId);
@@ -328,7 +330,7 @@ export function rail(s) {
         const meta = !needs && (where || x.branch) ? '<span class="sb-meta' + (where ? "" : " mono") + '">' + esc(where || x.branch) + '</span>' : "";
         const on = s.view === "sessions" && s.sessionId === x.id;
         return sideRow({act:"session", id:x.id, cls:"rail-peer" + (on ? " selected" : "") + (x.terminalAttention ? " has-attention" : ""),
-          lead:withPresence(avatar(x.provider, "sb-provider"), presenceOf(state)), label:x.name,
+          lead:withPresence(agentFace(x, "sb-provider"), presenceOf(state)), label:x.name,
           after:unread + contextMeter(x) + '<span class="sr-only"> · ' + esc(label) + '</span>', title:tip, current:on, badge:needs || "", meta});
       }).join("") + (roster.length > 12 ? sideRow({act:"choose-session", cls:"is-muted", lead:icon("dots", 15), label:T("All " + roster.length + " sessions", "ดูทั้งหมด " + roster.length + " เซสชัน")}) : "")
     : '<span class="sb-note">' + T("No sessions yet", "ยังไม่มีเซสชัน") + '</span>';
@@ -425,7 +427,7 @@ function sessionListRow(s, x, on, attention) {
   const sub = [mode, x.branch, task?.title].filter(Boolean).join(" · ");
   const unread = x.terminalUnread && !x.terminalAttention ? '<i class="rail-unread-dot" title="' + T("New output in terminal", "มีข้อความใหม่ในเทอร์มินัล") + '" aria-label="' + T("New terminal output", "มีข้อความใหม่ในเทอร์มินัล") + '"></i>' : "";
   return `<button type="button" class="ss-row${on ? " is-on" : ""}${x.terminalAttention ? " has-attention" : ""}" data-act="session" data-id="${esc(x.id)}"${on ? ' aria-current="true"' : ""} title="${esc(x.name + " · " + label)}">` +
-    `<span class="ss-row-av">${withPresence(avatar(x.provider, "ss-provider"), presenceOf(state))}</span>` +
+    `<span class="ss-row-av">${withPresence(agentFace(x, "ss-provider"), presenceOf(state))}</span>` +
     `<span class="ss-row-main"><span class="ss-row-top"><strong>${esc(x.name)}</strong><span class="ss-row-prov">${esc(x.provider)}</span>${unread}` +
     `<span class="ss-state" data-presence="${presenceOf(state)}"><i aria-hidden="true"></i>${esc(short)}${extra ? `<span class="sr-only"> · ${esc(extra)}</span>` : ""}</span></span>` +
     `<span class="ss-row-sub">${contextMeter(x)}${esc(sub)}</span></span></button>`;
@@ -510,7 +512,7 @@ export function sessionsPage(s) {
   : `<div class="linked-locator">${icon("guide")}<div><small>${T("Recorded sample session", "เซสชันตัวอย่างที่บันทึกไว้")}</small><strong>${esc(chosen.provider)}</strong></div></div>`;
   const runtime = `<section class="session-runtime-card ss-card${chosen.terminalAttention ? " is-attention" : ""}" aria-label="${inApp ? T("In-app terminal runtime", "การรันในเทอร์มินัลของ Century") : T("Runtime", "การรัน")}">` +
     `<header class="ss-card-h"><h2>${T("Runtime", "การรัน")}</h2><span class="ss-chip" data-presence="${presenceOf(effectiveSessionSignal(chosen, attention.get(chosen.id)).state)}">${esc(stateName)}</span></header>` +
-    `<div class="ss-card-b">${hint ? `<p class="run-hint">${esc(hint)}</p>` : ""}${chosen.statusReason ? `<p class="run-reason" role="status">${icon("alert", 13)}<span>${esc(backendText(chosen.statusReason))}</span></p>` : ""}${locator}${contextCard(chosen)}${canStop ? btn(T("Stop run", "หยุดรัน"), "stop-session", {id:chosen.id, cls:"ss-ghost danger-text", glyph:"stop"}) : ""}</div></section>`;
+    `<div class="ss-card-b">${hint ? `<p class="run-hint">${esc(hint)}</p>` : ""}${swapCard(s, chosen) || failureCard(chosen) || (chosen.statusReason ? `<p class="run-reason" role="status">${icon("alert", 13)}<span>${esc(backendText(chosen.statusReason))}</span></p>` : "")}${locator}${contextCard(chosen)}${canStop ? btn(T("Stop run", "หยุดรัน"), "stop-session", {id:chosen.id, cls:"ss-ghost danger-text", glyph:"stop"}) : ""}</div></section>`;
   const approvals = pending.map(r => `<div class="session-request">${icon("inbox",16)}
     <div><small>${r.status === "sending" ? T("Awaiting confirmation", "รอการยืนยัน") : T("Needs your review", "รอคุณดู")}</small>
     <strong>${esc(r.label)}</strong></div>${btn(r.status === "sending" ? T("View", "เปิดดู") : T("Review", "ดูคำขอ"), "request", {
@@ -546,6 +548,7 @@ export function sessionsPage(s) {
     canLaunchTerm ? btn(T("Install board skill", "ติดตั้ง skill ของบอร์ด"), "install-board-skill", {id: w.id, cls: "ss-mi", glyph: "guide", title: T("Install or update century-board SKILL.md in .agents/skills and .claude/skills", "ติดตั้งหรืออัปเดต SKILL.md ของ century-board ใน .agents/skills และ .claude/skills")}) : "",
     chosen.roomPeer ? "" : btn(T("Board connection", "การเชื่อมต่อบอร์ด"), "session-connection", {id: chosen.id, cls: "ss-mi", glyph: "link"}),
     chosen.roomPeer || chosen.mode === "sample" ? "" : btn(s.settings?.language === "th" ? "โปรไฟล์เอเจนต์…" : "Agent profile…", "ap-open", {id: chosen.id, cls: "ss-mi", glyph: "user"}),
+    swappable(s.data, chosen) ? btn(T("Swap this agent…", "สลับเอเจนต์…"), "swap-open", {id: chosen.id, cls: "ss-mi", glyph: "arrow"}) : "",
     chosen.mode !== "sample" ? btn(T("Rename…", "เปลี่ยนชื่อ…"), "rename-session", {id: chosen.id, cls: "ss-mi", glyph: "pencil", title: T("Rename ", "เปลี่ยนชื่อ ") + chosen.name}) : "",
     chosen.mode !== "sample" ? '<hr>' + btn(T("Delete…", "ลบ…"), "delete-session", {id: chosen.id, cls: "ss-mi danger-text", glyph: "trash", title: T("Delete ", "ลบ ") + chosen.name}) : "",
   ].join("");
@@ -557,7 +560,7 @@ export function sessionsPage(s) {
     : w?.path ? `<span class="console-path" title="${esc(w.path)}">${icon("folder",12)}<span>${esc(w.path)}</span></span>` : "";
   const detail = `<div class="console-page ss-detail">
     <header class="console-identity ss-id">
-      <div class="console-portrait">${withPresence(avatar(chosen.provider, "hero-terminal"), presenceOf(signal.state))}</div>
+      <div class="console-portrait">${withPresence(agentFace(chosen, "hero-terminal"), presenceOf(signal.state))}</div>
       <div class="console-heading"><div class="console-byline ss-id-line"><h1>${esc(chosen.name)}</h1>${statusPill(chosen,attention.get(chosen.id))}</div>
         <div class="ss-meta">${meta}${taskLine ? '<i aria-hidden="true">·</i>' + taskLine : ""}${where ? '<i aria-hidden="true">·</i>' + where : ""}</div></div>
       <div class="console-actions">
@@ -758,7 +761,7 @@ function rosterChip(s, person, active, liveTerminals) {
   const unreadDot = person.terminalUnread && !person.terminalAttention ? '<span class="rail-unread-dot" title="' + T("Unread terminal output", "มีข้อความใหม่ในเทอร์มินัล") + '"></span>' : "";
   const tip = person.name + " · " + modeHint + (person.branch ? " · " + person.branch : "") + (person.terminalAttention ? " · " + person.terminalAttention : "");
   return '<button type="button" class="desk-roster-chip'+(person.terminalAttention ? ' has-attention' : '')+'" data-act="session" data-id="'+esc(person.id)+'" title="'+esc(tip)+'">'+
-    avatar(person.provider,"tiny")+'<strong>'+esc(person.name)+unreadDot+'</strong>'+roleBadge(roleOf(s, person))+statusPill(person,active.get(person.id))+
+    agentFace(person, "tiny")+'<strong>'+esc(person.name)+unreadDot+'</strong>'+roleBadge(roleOf(s, person))+statusPill(person,active.get(person.id))+
     branchPill+'<small>'+esc(modeTag)+'</small></button>';
 }
 // Item 14: only an agent replying to a question or running a turn is "working…" under the posts.
@@ -771,7 +774,7 @@ export function typingLine(members, waiting = new Map()) {
   if (!busy.length) return "";
   const names = busy.slice(0, 2).map(([person]) => person.name).join(" and ") + (busy.length > 2 ? " and " + (busy.length - 2) + " more" : "");
   const text = busy.every(([, sig]) => sig.activity === "replying") ? LF.replying(names, busy.length > 1) : LF.working(names, busy.length > 1);
-  return '<div class="conv-typing" role="status">'+avatar(busy[0][0].provider,"tiny")+'<span>'+esc(text)+'</span></div>';
+  return '<div class="conv-typing" role="status">'+agentFace(busy[0][0], "tiny")+'<span>'+esc(text)+'</span></div>';
 }
 // R7: Members drawer toggle (Space #channels). The drawer itself lives in #drawer-slot (members.js).
 function membersToggle(on) {
@@ -790,7 +793,7 @@ export function drawer(s, t) {
   const liveTerminals = new Set(s.data.terminalTasks || []);
   const channel = spaceChannelOf(s, t);
   const names = members.map(person => '<div class="person-row"><button class="person" data-act="session" data-id="'+esc(person.id)+'" title="'+T("Open ", "เปิด ")+esc(person.name)+'">'+
-    avatar(person.provider,"tiny")+'<span><strong>'+esc(person.name)+'</strong>'+statusPill(person,active.get(person.id))+'</span></button>'+
+    agentFace(person, "tiny")+'<span><strong>'+esc(person.name)+'</strong>'+statusPill(person,active.get(person.id))+'</span></button>'+
     btn(T("Brief", "คัดลอก brief"),"copy-task-brief",{id:t.id,cls:"button compact person-brief",glyph:"copy",title:T("Copy kickoff brief for ", "คัดลอก brief เริ่มงานให้ ")+person.name,attrs:'data-session="'+esc(person.id)+'"'})+'</div>').join("");
   const memberActions = '<div class="member-collab-actions">'+
     btn(L("Copy agent brief"),"copy-task-brief",{id:t.id,cls:"button compact",glyph:"copy",title:T("Copy ready-to-paste brief & board commands for any AI agent", "คัดลอก brief และคำสั่งบอร์ดไปวางให้เอเจนต์ตัวไหนก็ได้")})+
@@ -829,7 +832,7 @@ export function drawer(s, t) {
   const rosterBar = '<div class="desk-roster-bar conv-roster" aria-label="' + T("Session delivery status", "สถานะการส่งถึงเซสชัน") + '"><span class="conv-roster-label">'+(channel ? L("In this channel") : L("On this card"))+'</span>'+
     members.map(person => rosterChip(s, person, active, liveTerminals)).join("")+
     btn(L("Add"),"manage-members",{id:t.id,cls:"conv-roster-add",glyph:"plus",title:L(channel ? "Add or remove agents" : "Add or remove participants")})+'</div>';
-  const requests = local.length ? '<section class="desk-requests"><h3>'+L("Waiting on a response")+' <span class="count">'+local.length+'</span></h3>'+local.map(item=>item.kind==="prompt"?btn(item.row.label,"jump-question",{id:item.row.questionId||"",cls:"desk-request",glyph:"ask",tail:"right"}):btn(item.row.label,item.kind==="approval"?"request":item.kind==="terminal"?"open-session-terminal":"input",{id:item.row.id,cls:"desk-request",glyph:item.kind==="approval"?"prompt":item.kind==="terminal"?"terminal":"ask",tail:"right"})).join("")+'</section>' : "";
+  const requests = local.length ? '<section class="desk-requests"><h3>'+L("Waiting on a response")+' <span class="count">'+local.length+'</span></h3>'+local.map(item=>item.kind==="prompt"?btn(item.row.label,"jump-question",{id:item.row.questionId||"",cls:"desk-request",glyph:"ask",tail:"right"}):btn(item.row.label,item.kind==="approval"?"request":item.kind==="terminal"?"open-session-terminal":item.kind==="input"?"input":"session",{id:item.row.id,cls:"desk-request",glyph:item.kind==="approval"?"prompt":item.kind==="terminal"?"terminal":"ask",tail:"right"})).join("")+'</section>' : "";
   // Batch 2 P1: the strip stays while closed, except when the Members drawer has the right side.
   const strip = !open && !(channel && s.members?.open?.[channel.spaceId]);
   return '<div class="live-desk conv'+(open?'':' inspector-folded')+(strip?' has-panel-strip':'')+'" data-place="'+(channel?"space":"local")+'"'+(channel?.archived?' data-archived="true"':'')+'><section class="desk-reading" aria-label="'+L(channel ? "Channel conversation" : "Task conversation")+'">'+
@@ -921,16 +924,15 @@ function dayLabel(ts) {
 const dayKey = ts => new Date(Number(ts)).toDateString();
 const authorKey = m => m.sessionId || "human:" + (m.author || "");
 export function chatAvatar(from, message, me = "") {
-  if (from) return '<span class="chat-avatar is-provider" aria-hidden="true">' + avatar(from.provider, "chat-logo") + "</span>";
+  if (from) return '<span class="chat-avatar is-provider" aria-hidden="true">' + agentFace(from, "chat-logo") + "</span>";
   const name = String(personName(message.author) || "?");
   // A post with a session that no longer exists came from a deleted session.
   const gone = message.sessionId ? " is-deleted" : "";
   // A post relayed from another device reads "You · Play Mac B": the initials come from the person,
   // not from the "·" separator or the device name.
   const person = name.split(" · ")[0];
-  const parts = (!message.sessionId && message.author === "You" && me ? personName(me) : person).trim().split(/\s+/).filter((p) => /^[\p{L}\p{N}]/u.test(p));
-  const mark = parts.length > 1 ? parts[0].charAt(0) + parts[1].charAt(0) : (parts[0] || "?").charAt(0);
-  return '<span class="human-initial chat-avatar' + gone + '" aria-hidden="true">' + esc(mark.toUpperCase()) + "</span>";
+  const mark = personMark(!message.sessionId && message.author === "You" && me ? personName(me) : person);
+  return '<span class="human-initial chat-avatar' + gone + '" aria-hidden="true">' + esc(mark) + "</span>";
 }
 // Blind user 3 #6: an @mention goes out as a question (so the agent gets a turn), but only a
 // post that asks something wears the Question badge: a "?" (or a Thai question word), or a

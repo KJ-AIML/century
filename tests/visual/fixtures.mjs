@@ -85,7 +85,7 @@ function snapshot(kind) {
 // R8 Home / Needs you / Sessions: a fuller Local project (opt-in per shot with `rich: true`) so the
 // stat row, the Needs you queue (approval, question, terminal prompt, waiting on others), the Agents
 // table and the session detail tabs have the content the design renders show.
-function richSnapshot(base) {
+function richSnapshot(base, mode) {
   const extraSessions = [
     { id: 's3', workspaceId: 'ws1', name: 'Vega', provider: 'Agy', mode: 'linked', runner: 'native', status: 'waiting', runId: 'r3', taskId: 't3', locator: 'Agy terminal · century-jang-ws', updatedAt: now - 720000, terminalAttention: 'Trust this folder?' },
     { id: 's4', workspaceId: 'ws1', name: 'Kite', provider: 'Grok', mode: 'linked', runner: 'in_app', status: 'ready', runId: 'r4', taskId: 't5', locator: 'Grok · in Century · century-jang-ws', updatedAt: now - 1500000, model: 'grok-4', effort: 'high' },
@@ -94,7 +94,7 @@ function richSnapshot(base) {
   const sessions = base.sessions.map((x) => x.id === 's1'
     ? { ...x, status: 'waiting', runId: 'r1', taskId: 't2', worktree: '/Users/kj/workspaces/century-jang-ws.century-worktrees/jackal', branch: 'century/jackal' }
     : x).concat(extraSessions);
-  return {
+  const snap = {
     ...base,
     sessions,
     tasks: base.tasks.concat([
@@ -109,6 +109,31 @@ function richSnapshot(base) {
     ],
     terminalTasks: ['session:s4'],
     projectStages: [['todo', 'Open'], ['in_progress', 'In progress'], ['review', 'In review'], ['done', 'Done']].map(([stage, label], position) => ({ workspaceId: 'ws1', stage, label, position, done: stage === 'done' })),
+  };
+  snap.phoneNotify = { configured: false, app: null, enabled: false, disabledReason: null, lang: 'en' };
+  if (mode === 'phone-off') return { ...snap, phoneNotify: { configured: true, app: 'discord', enabled: false, consecutiveFailures: 5, disabledReason: 'Notification target was not found (HTTP 404).', lang: 'en' } };
+  if (mode === 'care' || mode === 'care-hold') {
+    // Molt (Claude) is almost out of quota, Jackal (Codex) is free, one agent is signed out, one hit its limit.
+    const failed = 'Codex stopped: 401 Unauthorized. Not logged in, run codex login';
+    return { ...snap, requests: [], inputs: [], participants: snap.participants.concat([{ taskId: 't3', sessionId: 's2' }]),
+      sessions: snap.sessions.map((x) => x.id === 's5' ? { ...x, mode: 'managed', provider: 'Codex', status: 'failed', statusReason: failed, updatedAt: now - 600000 }
+        : x.id === 's1' ? { ...x, status: 'ready', listening: true } : x),
+      swaps: mode === 'care-hold' ? [{ id: 'sw1', fromId: 's4', toId: 's1', cards: [], held: true, createdAt: now - 5 * 3600000, returnedAt: null }] : [] };
+  }
+  if (mode !== 'back') return snap;
+  // The owner is back after a night (`rich: 'back'`): finished cards, one to check, an agent that stopped.
+  const H = 3600000, from = now - 9 * H;
+  const say = (body, attachments = []) => ({ id: 'res1', sessionId: 's2', createdAt: now - 4 * H, body, attachments });
+  return {
+    ...snap,
+    sessions: snap.sessions.map((x) => x.id === 's5' ? { ...x, mode: 'managed', status: 'failed' } : x),
+    away: { from, until: now - 60000,
+      cards: [{ taskId: 't3', title: 'Design tokens audit', workspaceId: 'ws1', done: false, at: now - 4 * H, sessionId: 's2' },
+        { taskId: 't5', title: 'Release notes 0.9', workspaceId: 'ws1', done: true, at: now - 6 * H, sessionId: 's4' }],
+      stopped: [{ sessionId: 's5', at: now - 7 * H }], saved: [{ sessionId: 's4', at: now - 5 * H }] },
+    review: [{ taskId: 't3', title: 'Design tokens audit', goal: 'List every colour that is not a token and replace it.', workspaceId: 'ws1', stage: 'review', since: now - 4 * H, sessionId: 's2',
+      result: say('Replaced **37 raw colours** with tokens in 12 files.\n\n- All 64 tests pass\n- Two greys were merged into `--fg-muted`\n\nPlease look at the sidebar in light theme.', [{ id: 'a1', name: 'before-after.png' }, { id: 'a2', name: 'token-list.md' }]) },
+      { taskId: 't4', title: 'Members drawer', goal: '', workspaceId: 'ws1', stage: 'review', since: now - 2 * H, sessionId: 's1', result: null }],
   };
 }
 const logs = [
@@ -303,7 +328,8 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
       ${chanMode ? "localStorage.setItem('century-muted-channels', JSON.stringify({ 'sp1:c-dev': true }));" : ''}
       ${lang || surface ? `localStorage.setItem('century-settings-v1', ${JSON.stringify(JSON.stringify({ ...(lang ? { language: lang } : {}), ...(surface ? { uiSurface: surface } : {}) }))});` : ''}
     } catch {}
-    const SNAP = ${JSON.stringify(((snap) => (termMode ? { ...snap, terminalSignals: termMode === 'attention' ? { t2: { state: 'attention' }, 'ws:ws1': { state: 'working' } } : {} } : snap))(rich && kind !== 'welcome' && kind !== 'welcome-relay' ? richSnapshot(snapshot(kind)) : snapshot(kind)))};
+    const CARE = ${JSON.stringify(String(rich).startsWith('care'))};
+    const SNAP = ${JSON.stringify(((snap) => (termMode ? { ...snap, terminalSignals: termMode === 'attention' ? { t2: { state: 'attention' }, 'ws:ws1': { state: 'working' } } : {} } : snap))(rich && kind !== 'welcome' && kind !== 'welcome-relay' ? richSnapshot(snapshot(kind), rich) : snapshot(kind)))};
     // R9: a fake PTY. open answers (or refuses with 'fail'), read prints TERM_OUT once (then
     // exits with 'exited'), write / resize / close succeed.
     const TERM_MODE = ${JSON.stringify(termMode)}, TERM_OUT = ${JSON.stringify(TERM_OUT)}, TERM_EXIT = ${JSON.stringify(TERM_EXIT)};
@@ -640,6 +666,9 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
     const NAMED = NOTIFY === 'named' ? { t2: { workspaceId: 'ws1', mentions: 2, ids: ['n2', 'n3'] }, t3: { workspaceId: 'ws1', mentions: 1, ids: ['z1'] } } : {};
     let unreadT1 = NOTIFY ? { unread: 3, mentions: 1, readSeq: 3, lastSeq: 6, firstUnreadSeq: 4 } : null;
     const handlers = {
+      'phone.notify.save': (p) => { if (p.app === 'telegram' && p.chatId === '0') throw 'Notification service rejected the credentials (HTTP 401).'; SNAP.phoneNotify = { ...SNAP.phoneNotify, configured: true, app: p.app || SNAP.phoneNotify.app, enabled: p.enabled !== false, disabledReason: null, lang: p.lang }; return SNAP.phoneNotify; },
+      'phone.notify.test': (p) => { if (p.chatId === '0') throw 'Notification service rejected the credentials (HTTP 401).'; return { ok: true, app: p.app }; },
+      'phone.notify.delete': () => (SNAP.phoneNotify = { configured: false, app: null, enabled: false }),
       'unread.named': () => ({ tasks: NAMED }),
       'unread.namedSeen': (p) => {
         const row = NAMED[p.taskId], ids = row ? row.ids.filter((id) => !p.messageIds.includes(id)) : [];
@@ -810,7 +839,10 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
       'desktop.spaceChannelOrder': (p) => { DETAIL.channels.sort((a, b) => p.ids.indexOf(a.id) - p.ids.indexOf(b.id)); return { ok: true, ids: p.ids }; },
       'desktop.spaceChannelDelete': (p) => { DETAIL.channels = DETAIL.channels.filter((x) => x.id !== p.channelId); return { ok: true }; },
       // R10: insights '' (empty, every other view), 'local' (This Mac + live quotas) or 'project' (session windows + usage).
-      'insights.local': () => (IX ? IX.local : {}), 'quotas.live': () => (IX ? IX.live : {}),
+      'insights.local': () => (IX ? IX.local : {}), 'quotas.live': () => (IX ? IX.live : CARE ? { fetchedAt: ${NOW}, accounts: [['Claude', 4, 95], ['Codex', 71, 200]].map(([provider, left, min]) => ({ id: 'native:' + provider, provider, label: provider, status: 'ok',
+        groups: [{ title: 'Usage', rows: [{ label: '5-hour limit', remainingPercent: left, resetAtMs: ${NOW} + min * 60000 }] }] })) } : {}),
+      'desktop.swapPlan': () => ({ cards: [{ id: 't3', title: 'WebSocket hibernation', stage: 'in_progress', steps: 5, stepsDone: 3 }], spaceCards: [], waiting: 0, branch: 'century/molt' }),
+      'desktop.swapStart': () => ({ id: 'sw1', cards: [], held: true, failed: [], notMoved: 0 }),
       'insights.read': () => (IX && INSIGHTS === 'project' ? IX.project : {}),
       'insights.exportFile': () => ({ saved: false }), 'quotas.pickDir': () => ({}),
       'model.options': () => ({}),

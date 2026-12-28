@@ -194,6 +194,43 @@ const views = [
   { name: "local-insights", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#nav [data-view="quotas"]' }, { wait: 'body[data-screen="quotas"]' }] },
   { name: "projects", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#nav [data-view="projects"]' }, { wait: 'body[data-screen="projects"]' }] },
   { name: "needs-you-all", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: 'body[data-screen="inbox"]' }] },
+  // Back after a night away (rich: "back"): the summary on Home and Projects, the Ready to check tab.
+  ...["", "th"].flatMap((lang) => {
+    const v = { kind: "local", rich: "back", ...(lang ? { lang } : {}), view: { view: "desk", workspaceId: "ws1" } }, n = lang ? "-th" : "";
+    const check = [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: "#page .ny-seg" }, { click: '#page .ny-seg [data-id="check"]' }, { wait: '#page .ny-detail[data-request-kind="check"]' }];
+    return [
+      { ...v, name: "back-home" + n, steps: [{ click: '#nav [data-view="overview"]' }, { wait: "#page .aw" }] },
+      { ...v, name: "back-projects" + n, steps: [{ click: '#nav [data-view="projects"]' }, { wait: "#page .aw" }] },
+      { ...v, name: "back-check" + n, steps: check },
+      { ...v, name: "back-check-note" + n, steps: [...check, { click: '#page [data-act="check-back"]' }, { wait: "#ny-back" }] },
+    ];
+  }),
+  ...["", "th"].flatMap((lang) => {
+    const v = { kind: "local", rich: true, ...(lang ? { lang } : {}), view: { view: "desk", workspaceId: "ws1" } }, n = lang ? "-th" : "";
+    const page = [{ click: '#rail-profile [data-view="settings"]' }, { wait: "#page .set" }, { click: '.set-nav-item[data-id="notifications"]' }, { wait: "#settings-notifications" }];
+    const see = (sel) => ({ eval: `document.querySelector('${sel}').scrollIntoView({ block: "center" })` });
+    const fill = (id) => ({ eval: `(() => { const f = document.querySelector(".ph-form").elements; f.botToken.value = "123456789:AAexampleexample"; f.chatId.value = "${id}"; })()` });
+    return [
+      { ...v, name: "phone-form" + n, steps: [...page, see(".ph-form")] },
+      { ...v, name: "phone-ntfy" + n, steps: [...page, { click: '[data-act="phone-app"][data-id="ntfy"]' }, see(".ph-form")] },
+      { ...v, name: "phone-error" + n, steps: [...page, fill("0"), { click: '.ph-form [data-act="phone-test"]' }, { wait: '.ph-note[data-tone="error"]' }, see(".ph-note")] },
+      { ...v, name: "phone-saved" + n, steps: [...page, fill("42"), { click: ".ph-form .is-primary" }, { wait: ".ph-foot .ph-note" }, see(".ph-foot")] },
+      { ...v, rich: "phone-off", name: "phone-off" + n, steps: [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: "#page .ph-alert" }] },
+    ];
+  }),
+  // An agent running out (rich: "care"): Needs you, the swap dialog, a failed agent, On hold.
+  ...["", "th"].flatMap((lang) => {
+    const v = { kind: "local", rich: "care", ...(lang ? { lang } : {}), view: { view: "desk", workspaceId: "ws1" } }, n = lang ? "-th" : "";
+    const needs = [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: '#page .ny-item[data-kind="swap"]' }];
+    const session = (id) => [{ click: '#nav [data-view="sessions"]' }, { wait: `#page .ss-list [data-id="${id}"]` }, { click: `#page .ss-list [data-id="${id}"]` }, { wait: "#page .fx" }];
+    return [
+      { ...v, name: "care-swap" + n, steps: [...needs, { click: '#page .ny-item[data-kind="swap"]' }, { wait: '#page [data-act="swap-go"]' }] },
+      { ...v, name: "care-failed" + n, steps: [...needs, { click: '#page .ny-item[data-kind="failed"]' }, { wait: "#page .fx-raw" }, { click: "#page .fx-raw summary" }] },
+      { ...v, name: "care-dialog" + n, steps: [...needs, { click: '#page .ny-item[data-kind="swap"]' }, { wait: '#page [data-act="swap-open"]' }, { click: '#page .ny-detail [data-act="swap-open"]' }, { wait: ".swap-pick .sp-row" }] },
+      { ...v, name: "care-session" + n, steps: session("s5") },
+      { ...v, rich: "care-hold", name: "care-hold" + n, steps: session("s4") },
+    ];
+  }),
   { name: "examples", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#server-rail .is-help' }, { wait: 'body[data-screen="examples"]' }] },
   { name: "settings", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }] },
   ...["en","th"].flatMap(lang => ["entry","confirm","offline"].map(mode => ({

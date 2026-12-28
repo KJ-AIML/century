@@ -15,6 +15,7 @@ use relay_profiles::migration;
 mod relay_routes;
 mod relay_stats;
 pub mod attachments;
+mod away;
 mod board_order;
 mod board_rev;
 mod card_proposals;
@@ -25,6 +26,7 @@ mod handoff;
 mod insights;
 pub(crate) mod live_quotas;
 pub(crate) mod local_usage;
+pub(crate) mod phone_notify;
 mod usage_import;
 mod project_admin;
 mod projects;
@@ -41,6 +43,7 @@ mod sample;
 mod session_admin;
 mod space_channels;
 mod space_move;
+mod swaps;
 mod space_local;
 mod task_admin;
 #[cfg(test)]
@@ -232,8 +235,11 @@ impl Store {
         agent_profiles::initialize(&tx)?;
         agent_autostart::initialize(&tx)?;
         agent_prompts::initialize(&tx)?;
+        phone_notify::initialize(&tx)?;
         card_proposals::initialize(&tx)?;
         context_care::initialize(&tx)?;
+        away::initialize(&tx)?;
+        swaps::initialize(&tx)?;
         turns::initialize(&tx)?;
         session_admin::run_space_agents_in_century(&tx)?;
         migration::prepare(&tx, backup.as_ref().map(|b| b.name.as_str()))?;
@@ -316,6 +322,8 @@ impl Store {
             op if card_proposals::is_op(op) => card_proposals::op(&tx, op, p)?,
             op if turns::is_op(op) => turns::op(&tx, op, p)?,
             op if context_care::is_op(op) => context_care::op(&tx, op, p)?,
+            op if away::is_op(op) => away::op(&tx, op, p)?,
+            op if swaps::is_op(op) => swaps::op(&tx, op, p)?,
             "unread.counts" => read_marks::counts(&tx, p)?,
             "unread.mark" => read_marks::mark(&tx, p)?,
             "unread.named" => named_posts::named(&tx, p, scan)?,
@@ -666,6 +674,10 @@ fn snapshot(db: &Connection, signal_workspace: Option<&str>) -> Result<Value> {
             (SELECT id FROM tasks WHERE archived_at IS NOT NULL) ORDER BY seq DESC LIMIT 100) ORDER BY seq",[])?,
         "requests": reader::requests(db)?,
         "prompts": agent_prompts::snapshot(db)?,
+        "review": away::review(db)?,
+        "away": away::snapshot(db)?,
+        "swaps": swaps::snapshot(db)?,
+        "phoneNotify": phone_notify::snapshot(db)?,
         // The name this device signs answers with, so the UI can say "This Mac" for it.
         "thisDevice": team_mirror::device_label(),
         "thisPlatform": match std::env::consts::OS { "macos" => "darwin", "windows" => "win32", os => os },

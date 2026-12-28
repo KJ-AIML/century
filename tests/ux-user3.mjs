@@ -127,7 +127,7 @@ const read = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
   assert.deepEqual(profileStyle("No owner profile is set for this session."), { role: "", prefix: "", terse: false });
   assert.equal(answerFor("@WinCodex what OS are you on?", { os: "Windows" }), "I'm on Windows.");
   const files = answerFor("@A list the files", { cwd: fileURLToPath(new URL("../ui/", import.meta.url)) });
-  assert.match(files, /^In ui: .*app\.js/);
+  assert.match(files, /^In ui: agent-autostart\.js, .* and \d+ more\.$/, "real file names, in order");
   assert.equal(answerFor("@A hello", {}), "Hi, I'm on call and listening.");
   assert.doesNotMatch(answerFor("@A review the plan", {}), /^On it:/, "never an echo");
 }

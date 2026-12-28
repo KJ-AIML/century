@@ -112,6 +112,31 @@ pub fn context_full(text: &str) -> Option<&'static str> {
     SIGNS.iter().find(|(sign, _)| lower.contains(sign)).map(|(_, why)| *why)
 }
 
+/// "Stopped because the plan's limit is used up": the CLI's own line (it often says when it resets).
+/// Only a line that starts with a whole phrase a CLI prints: an agent talking about limits, a diff or
+/// test output does not match. `text` runs from the oldest line to the newest.
+pub fn limit_reached(text: &str) -> Option<String> {
+    static P: OnceLock<Regex> = OnceLock::new();
+    let re = P.get_or_init(|| {
+        Regex::new(
+            r"(?ix)^[\s\u{2500}-\u{27bf}\u{23bf}\u{26a0}\u{fe0f}\u{2022}\u{b7}*|>!]*(?:(?:api\ )?error:?\s*)?(?:
+                you(?:'|\u{2019})ve\ (?:hit|reached)\ your\ (?:(?:claude|opus|sonnet|fable|haiku|chatgpt|codex|usage|weekly|daily|session|5-hour|monthly|plan)\ ){0,3}limit\b
+                |(?:(?:claude|opus|sonnet|fable|haiku)\ )?(?:ai\ )?(?:5-hour|weekly|daily|session|monthly|usage)\ limit\ reached\b
+                |you(?:'|\u{2019})re\ out\ of\ (?:extra\ )?usage\b
+                |you(?:'|\u{2019})ve\ run\ out\ of\ (?:credits|usage)\b
+                |you\ exceeded\ your\ current\ quota\b
+                |you\ have\ exhausted\ your\ (?:capacity|(?:daily\ )?quota)\b
+                |(?:\d{3}\s+)?\S{0,20}\binsufficient_quota\b.*\berror)
+              |^\W*(?:api\ )?error\b.{0,60}\binsufficient_quota\b",
+        )
+        .unwrap()
+    });
+    text.lines()
+        .rev()
+        .find(|line| re.is_match(line))
+        .map(|line| line.trim_matches(|c: char| !c.is_alphanumeric() && !matches!(c, '.' | ')')).chars().take(160).collect())
+}
+
 // ------------------------------------------------------------------ leaner on-call
 
 /// Bodies longer than this arrive shortened from `century-board wait` / `inbox`.
@@ -236,6 +261,24 @@ pub fn handoff_summary(name: &str, cards: &[Value], thread: &[Value], inbox: &[V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_used_up_plan_is_read_from_the_cli_s_own_line_only() {
+        let hit = |t: &str| limit_reached(t);
+        assert_eq!(hit("  ⎿  You've hit your limit · resets 2pm (Asia/Bangkok)\n> ").unwrap(), "You've hit your limit · resets 2pm (Asia/Bangkok)");
+        assert!(hit("Claude usage limit reached. Your limit will reset at 2pm").is_some());
+        assert!(hit("5-hour limit reached ∙ resets 2pm").is_some());
+        assert!(hit("■ You\u{2019}ve hit your usage limit. Try again at 3:05 PM.").is_some());
+        assert!(hit("Error: insufficient_quota").is_some());
+        assert!(hit("You have exhausted your capacity on this model.").is_some());
+        assert_eq!(hit("5-hour limit reached ∙ resets 2pm\n5-hour limit reached ∙ resets 7pm").unwrap(), "5-hour limit reached ∙ resets 7pm", "the newest line");
+        for talk in ["I added a limit to the upload size.", "the weekly limit is shown in Settings", "Rate limit tests pass", "context limit reached",
+            "You've hit your retry limit", "You've hit your rate limit for the test server", "+    \"insufficient_quota\" => Limit,", "insufficient_quota: the code for a used-up key",
+            "+ // You've hit your limit", "test limits::usage limit reached ... ok", "    \"You've reached your weekly limit\"", "it exhausted your daily patience",
+            "The user sees: You've hit your usage limit"] {
+            assert_eq!(hit(talk), None, "{talk}");
+        }
+    }
 
     #[test]
     fn statusline_payloads_give_the_percentage_claude_computed() {

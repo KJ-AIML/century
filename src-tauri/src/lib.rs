@@ -8,6 +8,7 @@ mod local_page;
 mod media;
 mod native_console;
 mod notify;
+pub(crate) mod phone_notify;
 mod relay_route;
 pub mod space_channels;
 mod space_admin;
@@ -21,6 +22,7 @@ mod space_setup;
 mod spaces;
 mod space_sync;
 pub mod space_work;
+mod swap;
 mod team;
 pub mod paths;
 pub mod prompts;
@@ -137,6 +139,7 @@ fn route(team: &Arc<team::Team>, core: &Controller, op: &str, payload: Value) ->
         "file.previewLocated" => return attachments::preview_located(team, &payload),
         // Auto checkpoint & Continue here (checkpoint.rs).
         "desktop.checkpointContinue" => return checkpoint::continue_here(team, core, &payload),
+        "desktop.swapPlan" | "desktop.swapStart" | "desktop.swapBack" => return swap::dispatch(team, core, op, &payload),
         "desktop.checkpointDiff" => return checkpoint::diff_card(team, &payload),
         "worktree.checkpoint" => {
             let sid = payload["sessionId"].as_str().ok_or("Missing sessionId.")?;

@@ -10,9 +10,10 @@
 // (`century-request:`, `century-answer:`, `century-request-status:`); answer and outcome posts
 // are folded into their card. Everything an agent wrote is untrusted: every string goes
 // through esc().
-import { avatar, esc, icon, time } from "./visuals.js";
+import { esc, icon, time } from "./visuals.js";
 import { chatTh } from "./chat-th.js";
 import { lineDiff } from "./space-work.js";
+import { agentFace } from "./faces.js";
 import { cardPeople, cardsWords, cleanCards, mergeAdded, suggestedCards } from "./suggested-cards.js";
 
 const TAGS = [["request", "century-request:"], ["answer", "century-answer:"], ["status", "century-request-status:"]];
@@ -417,7 +418,7 @@ export function requestCard(r, { compact = false, provider = "", extra = "" } = 
   if (r.spec.kind === "cards") return suggestedCards(r, { place: compact ? "needs" : "chat", provider });
   const pending = r.status === "pending";
   const detail = r.spec.detail ? `<pre class="rq-detail">${esc(r.spec.detail)}</pre>` : "";
-  const head = `<header class="rq-head">${provider ? avatar(provider, "tiny") : icon("ask", 14)}<strong>${esc(words.needs(r.agent))}</strong>` +
+  const head = `<header class="rq-head">${provider ? agentFace({ name: r.agent, provider }, "tiny") : icon("ask", 14)}<strong>${esc(words.needs(r.agent))}</strong>` +
     `<span class="rq-kind">${esc(r.spec.trust ? words.trustKind() : words.kind[r.spec.kind]())}</span></header>`;
   const body = r.spec.kind === "setup"
     ? (pending ? setupForm(r, { compact }) : outcomeLine(r))
@@ -433,7 +434,7 @@ export function waitingLine(members, waiting) {
   const names = who.slice(0, 2).map((p) => p.name).join(T(" and ", " และ ")) + (who.length > 2 ? ` +${who.length - 2}` : "");
   const target = waiting.get(who[0].id);
   const jump = target?.messageId ? `<button type="button" class="text-button" data-act="jump-question" data-id="${esc(target.messageId)}">${esc(words.show())}</button>` : "";
-  return `<div class="conv-typing is-waiting" role="status">${avatar(who[0].provider, "tiny")}<span>${esc(words.waitingLine(names))}</span>${jump}</div>`;
+  return `<div class="conv-typing is-waiting" role="status">${agentFace(who[0], "tiny")}<span>${esc(words.waitingLine(names))}</span>${jump}</div>`;
 }
 
 /** A form-like view of a card's saved picks (askDrafts), so a repaint knows whether Submit is ready. */

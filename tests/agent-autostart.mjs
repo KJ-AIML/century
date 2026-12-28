@@ -62,7 +62,7 @@ const signal = sessionSignal(sessions[0]);
 assert.equal(signal.state, "offline");
 assert.equal(statusWords(signal), "Offline · not restarted");
 const page = sessionsPage({ data, workspaceId: "w", view: "sessions", sessionId: "cal", settings: {}, logs: [], logFor: "", worktreeStatus: {}, modelCatalog: {} });
-assert.match(page, /class="run-reason"[^>]*>.*Claude closed right after it started/s);
+assert.match(page, /class="fx"[^>]*>.*class="fx-raw".*Claude closed right after it started/s, "plain words first, the raw reason in Details");
 assert.match(page, /data-act="run-in-century" data-id="cal"/);
 assert.ok(!page.includes('data-act="open-session-terminal" data-id="cal"'), "Run in Century replaces Start terminal");
 // Without a reason it is the usual Start terminal.

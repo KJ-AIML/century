@@ -7,7 +7,7 @@ import { updateController, updateNotice } from "./updates.js";
 import { messageSubmission, newProjectSubmission, newTaskSubmission } from "./forms.js";
 import { projects, isGlobal, realProjects } from "./portfolio.js";
 import { examples, exampleIds } from "./examples.js";
-import { openTaskTerminal, reattachTaskTerminal, syncTerminalSignals, terminalOverview, showTerminalDock, configureTerminal, placeTerminal } from "./task-terminal.js";
+import { openTaskTerminal, typeInTerminal, reattachTaskTerminal, syncTerminalSignals, terminalOverview, showTerminalDock, configureTerminal, placeTerminal } from "./task-terminal.js";
 import { terminalPage } from "./terminal-view.js";
 import { sidebarFooter, connectSidebarKeys } from "./sidebar.js";
 import { connectWorkbench } from "./workbench-actions.js";
@@ -47,6 +47,8 @@ import { installSpaceAdmin, mergeSpaceSummary, isLeftHere, readLeft, markLeft } 
 import { installAgentProfile } from "./agent-profile.js";
 import { installAgentLibrary } from "./agent-library.js";
 import { installContextCare } from "./context-care.js";
+import { installFailures } from "./failures.js";
+import { installSwap } from "./swap.js";
 import { autostartNotice } from "./agent-autostart.js";
 import { installProjectAdmin } from "./project-admin.js";
 import { editActions, conversationMenus } from "./context-actions.js";
@@ -78,6 +80,9 @@ import { activeRelay, boundSpaces, discoverSpaces, selectedRelay, roomRelay, rel
 import { heldSpace, localDetail, pendingSpaces, showMigration } from "./relay-migration.js";
 import { installChatImages } from "./chat-images.js";
 import { installRequests } from "./requests.js";
+import { installReadyCheck } from "./ready-check.js";
+import { installAway } from "./away.js";
+import { installPhone } from "./phone-notify.js";
 import { installSuggestedCards } from "./suggested-cards.js";
 import { agentCards, installTurns } from "./turns.js";
 import { installOptionChips } from "./option-chips.js";
@@ -88,7 +93,7 @@ import { installSpaceGroups } from "./space-groups.js";
 import { installSwitcher } from "./project-switcher.js";
 import { installRightPanel, panelOf, activeSurface } from "./right-panel.js";
 import { installTerminalTab } from "./terminal-tab.js";
-import { installReviewDiff } from "./review-diff.js";
+import { installReviewDiff, openReview } from "./review-diff.js";
 
 const $ = (id) => document.getElementById(id);
 // Batch 1 S3 (set up below, painted by paint()).
@@ -151,6 +156,7 @@ const state = {
   inboxGlobal: false,
   needsTab: "you",
   needsSel: "",
+  checkBack: "",
   sessionTab: "overview",
   projectFilter: "all",
   boardFilter: "all",
@@ -1846,6 +1852,7 @@ async function act(button) {
     const next = saveSettings({ language: id });
     applySettingsToDom(state, next);
     paint();
+    phone.language();
     announce(id === "th" ? "เปลี่ยนภาษาเป็น ภาษาไทย แล้ว" : "Language switched to English.");
     return;
   }
@@ -3788,6 +3795,11 @@ document.addEventListener("submit", (e) => {
 // R8: Needs you selection / tabs, A / D keys, session tabs and the Home / Sessions "…" menus.
 installNeeds({ state, paint: () => paint() });
 // Agent requests: answer buttons on request cards (thread and Needs you).
+installReadyCheck({ state, invoke, refresh: () => refresh(), paint: () => paint(), announce,
+  openCard: (id) => openTask(id), openChanges: (sessionId) => { openReview(state, sessionId); paint(); } });
+const phone = installPhone({ state, invoke, refresh: () => refresh(), paint: () => paint(), confirm: confirmDialog,
+  openSettings: () => { state.settingsPage = "notifications"; state.activeSpaceId = ""; state.activeSpaceChannelId = ""; navigate("settings"); } });
+installAway({ state, invoke, refresh: () => refresh(), paint: () => paint() });
 installRequests({ state, invoke, refresh: () => refresh(), announce, paint: () => paint() });
 installSuggestedCards({ state, invoke, refresh: () => refresh(), announce, reloadSpace: async (id) => { if (state.activeSpaceId === id) await loadSpaceDetail(id, { keepChannel: true }); } });
 installTurns({ state, invoke, refresh: () => refresh(), announce });
@@ -3871,6 +3883,14 @@ installAgentLibrary({
   newSession: () => { const real = realProjects(state.data); if (isGlobal(state) && real.length !== 1) openDialog({type:"project-target"}); else startSession(isGlobal(state) ? real[0].id : state.workspaceId); },
 });
 // Context care (context-care.js): Restart with summary, Compact, the Settings default.
+installFailures({ state, paint: () => paint(), announce, openShell: async (session, command) => {
+  const project = state.data.workspaces.find((p) => p.id === session.workspaceId);
+  if (!project?.path) throw new Error(tr("Attach a folder to this project first.", "เลือกโฟลเดอร์ให้โปรเจกต์นี้ก่อน"));
+  const taskId = "ws:" + project.id;
+  await openTaskTerminal({ taskId, title: project.name + " · Terminal", workspaceName: project.name, invoke, onError: showError });
+  typeInTerminal(taskId, command);
+} });
+installSwap({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh(), paint: () => paint(), paintDialog: () => paintDialog(), openDialog: (d) => openDialog(d), closeModal: () => closeModal() });
 installContextCare({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh() });
 // Space management (space-admin.js): Tools & secrets, Space settings, Leave / Delete, agent profiles.
 const spaceAdmin = installSpaceAdmin({

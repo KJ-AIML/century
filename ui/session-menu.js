@@ -61,6 +61,7 @@ export function connectSessionMenu({ session }) {
       item(th ? "เปิดเซสชัน" : "Open session", "session", person.id, "terminal") +
       item(th ? "เปลี่ยนชื่อ…" : "Rename…", "rename-session", person.id, "pencil", sample ? `disabled title="${th ? "เซสชันตัวอย่างเปลี่ยนชื่อไม่ได้" : "Recorded example sessions keep their names"}"` : "") +
       (!sample && !peer ? item(cpOn ? (th ? "ปิดบันทึกขึ้น git อัตโนมัติ" : "Turn off auto checkpoint") : (th ? "เปิดบันทึกขึ้น git อัตโนมัติ" : "Turn on auto checkpoint"), "toggle-session-checkpoint", person.id, "branch") : "") +
+      (!sample && !peer ? item(th ? "สลับเอเจนต์…" : "Swap this agent…", "swap-open", person.id, "arrow") : "") +
       item(th ? "คัดลอกรหัสเซสชัน" : "Copy session ID", "copy-session-id", person.id, "copy") +
       '<div class="ctx-sep" role="separator"></div>' +
       item(th ? "ลบเซสชัน…" : "Delete session…", "delete-session", person.id, "trash",

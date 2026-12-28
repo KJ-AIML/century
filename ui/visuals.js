@@ -1,3 +1,4 @@
+import { failureOf } from "./failures.js";
 import { L, T, chatTh, relativeTime } from "./chat-th.js";
 import { backendText } from "./backend-th.js";
 import { clockTime } from "./dates.js";
@@ -261,6 +262,8 @@ function statusReason(session) {
   const status = session?.status;
   if (status === "starting") return "starting";
   if (status === "failed") {
+    const plain = failureOf(session);
+    if (plain && plain.id !== "other") return plain.words;
     const why = backendText(String(session.statusReason || "").replace(/\s+/g, " ").trim());
     return why ? T("failed: ", "ล้มเหลว: ") + (why.length > 90 ? why.slice(0, 89) + "…" : why) : "failed to start";
   }
@@ -302,6 +305,7 @@ export function sessionSignal(session, item) {
   // Context care: stopped because its context is full (Needs you), or restarting with a summary.
   const care = !session?.roomPeer && session?.context?.state;
   if (care === "full") return say("needsYou", "context full", "context", L("Stopped") + " · " + L("context full"));
+  if (care === "limit") return say("offline", "limit used up");
   if (session?.terminalAttention) return say("needsYou", "terminal input");
   if (session?.roomPeer && !peerOnline(session.roomPeer)) return say("offline", "device offline");
   const state = STATE_OF[session?.status] || "offline";

@@ -677,6 +677,12 @@ export async function openTaskTerminal(options) {
   if (row === selected) controls();
 }
 
+/** Put text at an open terminal's prompt without running it: the person presses Enter. */
+export function typeInTerminal(taskId, text) {
+  const row = terminals.get(taskId);
+  if (row && text && !/[\r\n]/.test(text)) sendKeys(row, text);
+}
+
 // ---------------------------------------------------------------- Batch 2 P2: the right tab
 
 /** "" (no tab here), "starting", "running", "exited" or "failed" for a terminal key. */

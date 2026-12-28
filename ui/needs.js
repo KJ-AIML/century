@@ -5,13 +5,18 @@
 // "Waiting on others" questions); every action is the same data-act as before (request, input,
 // open-session-terminal, session, task, answer, the input form). Spaces have no Needs you data yet,
 // so only Local places (one group per project) are listed.
-import { ago, avatar, btn, esc, icon, modes, roomDeviceLabel, shortcutKey } from "./visuals.js";
+import { ago, btn, esc, icon, modes, roomDeviceLabel, shortcutKey } from "./visuals.js";
 import { attentionItems, isGlobal } from "./portfolio.js";
 import { TABLE_MARK } from "./spaces.js";
 import { isInApp, isNative } from "./views.js";
 import { requestCard, requestWords } from "./requests.js";
 import { contextDetail } from "./context-care.js";
+import { failureDetail } from "./failures.js";
+import { swapButton, swapDetail, swapMeta } from "./swap.js";
 import { T, chatTh } from "./chat-th.js";
+import { phoneAlert } from "./phone-notify.js";
+import { checkDetail, checkEmpty, checkItems, checkListItem } from "./ready-check.js";
+import { agentFace } from "./faces.js";
 import { approveClass } from "./approve-tone.js";
 
 /** Kind label, verb, action and glyph for one queue item (same words as today's queue rows). */
@@ -33,6 +38,11 @@ export function needsMeta(item) {
     return { approval: false, terminal: false, external: false, sending: false, context: true,
       label: th ? "บริบทเต็ม" : "Context full", verb: th ? "เริ่มใหม่พร้อมสรุป" : "Restart with summary", short: th ? "เริ่มใหม่" : "Restart",
       action: "context-restart", glyph: "alert" };
+  }
+  if (kind === "failed" || kind === "swap" || kind === "back") {
+    const open = T("Open", "เปิดดู");
+    return { approval: false, terminal: false, external: false, sending: false, care: true, label: T("Failed", "ล้มเหลว"), glyph: "alert",
+      ...(kind === "failed" ? {} : swapMeta(item)), verb: open, short: open, action: "session" };
   }
   const approval = kind === "approval", terminal = kind === "terminal";
   const external = !approval && !terminal && row.target !== "you", sending = row.status === "sending";
@@ -89,26 +99,32 @@ export function needsScope(s) {
 }
 export const inScope = (scope, item) => !scope || (scope.workspaceId && item.project?.id === scope.workspaceId) || (item.task && scope.tasks.has(item.task.id));
 
-/** The queue for the Needs you view: tab "you" (your queue) or "others" (waiting on others). */
+const TABS = ["you", "check", "others"];
+const tabOf = (id) => (TABS.includes(id) ? id : "you");
+
+/** The queue for the Needs you view: tab "you" (your queue), "check" (ready to check) or "others" (waiting on others). */
 export function needsModel(s) {
   const sample = !isGlobal(s) && Boolean(s.data.workspaces.find((p) => p.id === s.workspaceId)?.sample);
   const scope = needsScope(s);
   const all = attentionItems(s.data, sample);
   const owner = all.owner.filter((item) => inScope(scope, item)), external = all.external.filter((item) => inScope(scope, item));
-  const tab = s.needsTab === "others" ? "others" : "you";
-  const items = tab === "others" ? external : owner;
+  const check = checkItems(s.data, sample).filter((item) => inScope(scope, item));
+  const tab = tabOf(s.needsTab);
+  const items = tab === "others" ? external : tab === "check" ? check : owner;
   const groups = needsGroups(items, s.workspaceId);
-  const ordered = groups.flatMap((g) => g.items);
+  // Cards to check are one list, oldest first, whatever their project.
+  const ordered = tab === "check" ? check : groups.flatMap((g) => g.items);
   const selected = ordered.find((item) => needsKey(item) === s.needsSel) || ordered[0] || null;
-  return { sample, scope, tab, owner, external, groups, ordered, selected };
+  return { sample, scope, tab, owner, external, check, groups, ordered, selected };
 }
 
 function listItem(item, on) {
+  if (item.kind === "check") return checkListItem(item, on);
   const m = needsMeta(item), { row, project, session, task } = item;
   const origin = [task?.title || T("No recorded task", "ไม่ได้ผูกกับงาน"), project.name].filter(Boolean);
   return `<button type="button" class="ny-item${on ? " is-on" : ""}" data-act="needs-select" data-id="${esc(row.id)}" data-kind="${esc(item.kind)}"` +
     ` data-request-kind="${esc(item.kind)}" aria-current="${on ? "true" : "false"}">` +
-    `<span class="ny-item-av" aria-hidden="true">${session ? avatar(session.provider, "ny-provider") : icon(m.glyph, 15)}</span>` +
+    `<span class="ny-item-av" aria-hidden="true">${session ? agentFace(session, "ny-provider") : icon(m.glyph, 15)}</span>` +
     `<span class="ny-item-main"><span class="ny-item-top"><span class="ny-kind${m.sending ? "" : " is-" + item.kind}">${esc(m.label)}</span><time>${esc(ago(row.createdAt))}</time></span>` +
     `<span class="ny-item-title">${esc(row.label)}</span>` +
     `<span class="ny-item-origin">${origin.map(esc).join(" · ")}</span></span></button>`;
@@ -121,7 +137,12 @@ function groupHead(group) {
 
 /** Detail pane for one item, with the same actions as today's queue row and dialogs. */
 export function needsDetail(s, item) {
+  if (item.kind === "check") return checkDetail(s, item);
   const m = needsMeta(item), { row, project, session, task } = item;
+  if (m.care) {
+    return `<article class="ny-detail" aria-labelledby="ny-title" data-request-kind="${esc(item.kind)}" data-id="${esc(row.id)}">` +
+      (item.kind === "failed" ? failureDetail(session, swapButton(s.data, session)) : swapDetail(s, item)) + "</article>";
+  }
   const path = session?.worktree || project.path || "";
   const meta = [m.label, ago(row.createdAt), row.runId ? T("Run ", "รัน ") + String(row.runId).slice(-8) : ""].filter(Boolean);
   const origin = [session ? session.provider : "", sessionMode(session), task?.title || "", session?.branch || project.name].filter(Boolean);
@@ -130,6 +151,7 @@ export function needsDetail(s, item) {
   let body = "", acts = "";
   if (m.context) {
     ({ body, acts } = contextDetail(session));
+    acts += swapButton(s.data, session);
   } else if (m.prompt) {
     // The same request card as in the conversation, answered here.
     body = requestCard(item.request, { compact: true, provider: session?.provider || "" });
@@ -171,6 +193,7 @@ export function needsDetail(s, item) {
 }
 
 function emptyQueue(tab, scope = null, th = false) {
+  if (tab === "check") return checkEmpty();
   if (scope && tab !== "others") {
     return `<div class="ny-empty"><span class="ny-glyphbox" aria-hidden="true">${icon("check", 20)}</span>` +
       `<h2>${esc(th ? `ไม่มีอะไรรอคุณใน ${scope.name}` : `Nothing in ${scope.name} needs you.`)}</h2>` +
@@ -188,19 +211,20 @@ export function needsView(s) {
   const th = s.settings?.language === "th";
   const scope = model.scope;
   const topic = model.sample ? T("Sample project", "โปรเจกต์ตัวอย่าง")
+    : model.tab === "check" ? (th ? "ทุกโปรเจกต์ · รอนานสุดขึ้นก่อน" : "Every project · longest wait first")
     : scope ? (th ? `Space ${scope.name} · รอ ${model.owner.length} รายการ` : `${scope.name} · this Space only · ${model.owner.length} waiting`)
     : T("Every place, grouped · " + (places === 1 ? "1 project" : places + " projects") + " waiting", `ทุกที่รวมกัน · รอ ${places} โปรเจกต์`);
   const allBtn = scope ? `<button type="button" class="ny-all" data-act="needs-you" title="${esc(th ? "ดูทุกที่" : "Needs you, every place")}">${icon("stack", 13)}<span>${esc(th ? "ดูทุกที่" : "Show every place")}</span></button>` : "";
   const seg = `<div class="ny-seg" role="tablist" aria-label="${T("Queue", "คิว")}">` +
-    [["you", T("Your queue", "คิวของคุณ"), model.owner.length], ["others", T("Waiting on others", "รอคนอื่น"), model.external.length]].map(([id, label, n]) =>
+    [["you", T("Your queue", "คิวของคุณ"), model.owner.length], ["check", T("Ready to check", "รอตรวจ"), model.check.length], ["others", T("Waiting on others", "รอคนอื่น"), model.external.length]].map(([id, label, n]) =>
       `<button type="button" role="tab" data-act="needs-tab" data-id="${id}" aria-selected="${model.tab === id}" tabindex="${model.tab === id ? 0 : -1}">${esc(label)} <span class="n">${n}</span></button>`).join("") + "</div>";
-  const head = `<header class="ny-head"><h1>${icon("inbox", 15)}<span>${esc(th ? "รอคุณอยู่" : "Needs you")}</span></h1><span class="ny-topic">${esc(topic)}</span><div class="ny-acts-h">${allBtn}${seg}</div></header>`;
+  const head = `<header class="ny-head"><h1>${icon("inbox", 15)}<span>${esc(th ? "รอคุณอยู่" : "Needs you")}</span></h1><span class="ny-topic">${esc(topic)}</span><div class="ny-acts-h">${allBtn}${seg}</div></header>` + phoneAlert(s);
   const scopeAttr = scope ? ` data-space="${esc(scope.id)}"` : "";
   if (!model.ordered.length) return `<div class="ny" data-tab="${model.tab}"${scopeAttr}>${head}<div class="ny-body is-empty">${emptyQueue(model.tab, scope, th)}</div></div>`;
   const key = model.selected ? needsKey(model.selected) : "";
-  const list = model.groups.map((g) => groupHead(g) + g.items.map((item) => listItem(item, needsKey(item) === key)).join("")).join("");
+  const list = model.tab === "check" ? model.ordered.map((item) => listItem(item, needsKey(item) === key)).join("") : model.groups.map((g) => groupHead(g) + g.items.map((item) => listItem(item, needsKey(item) === key)).join("")).join("");
   return `<div class="ny" data-tab="${model.tab}"${scopeAttr}>${head}<div class="ny-body">` +
-    `<nav class="ny-list" aria-label="${model.tab === "others" ? T("Waiting on others", "รอคนอื่น") : T("Your queue", "คิวของคุณ")}" data-scroll="needs-list">${list}</nav>` +
+    `<nav class="ny-list" aria-label="${model.tab === "others" ? T("Waiting on others", "รอคนอื่น") : model.tab === "check" ? T("Ready to check", "รอตรวจ") : T("Your queue", "คิวของคุณ")}" data-scroll="needs-list">${list}</nav>` +
     `<div class="ny-pane" data-scroll="needs-detail">${model.selected ? needsDetail(s, model.selected) : ""}</div></div></div>`;
 }
 
@@ -220,15 +244,17 @@ export function installNeeds({ state, paint }) {
     if (!t) return;
     const act = t.dataset.act;
     // Home's "Waiting on others" subrow: open the Needs you view on that tab (the app navigates).
-    if (act === "nav" && t.dataset.needsTab) { state.needsTab = t.dataset.needsTab === "others" ? "others" : "you"; state.needsSel = ""; }
+    if (act === "nav" && t.dataset.needsTab) { state.needsTab = tabOf(t.dataset.needsTab); state.needsSel = ""; state.checkBack = ""; }
     if (act === "needs-select") {
       e.stopPropagation();
       state.needsSel = t.dataset.kind + ":" + t.dataset.id;
+      state.checkBack = "";
       paint();
       focusItem(t.dataset.id, t.dataset.kind);
     } else if (act === "needs-tab") {
       e.stopPropagation();
-      state.needsTab = t.dataset.id === "others" ? "others" : "you";
+      state.needsTab = tabOf(t.dataset.id);
+      state.checkBack = "";
       state.needsSel = "";
       paint();
       document.querySelector(`#page .ny-seg [data-id="${state.needsTab}"]`)?.focus();

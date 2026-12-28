@@ -102,7 +102,7 @@ assert.doesNotMatch(html, /space-board-stage|<select/);
 assert.match(html, /Older &lt;b&gt;/);
 assert.match(html, /Shared board for Century &lt;Jang&gt;/);
 assert.ok(html.indexOf('data-id="b2"') < html.indexOf('data-id="b1"'), "newest first, as the relay lists them");
-assert.match(html, /src="assets\/providers\/claude.svg"/, "assignee that is a known agent gets its provider icon");
+assert.match(html, /class="avatar provider-logo agent-face tiny"[^>]* alt="[^"]+ · Claude"/, "assignee that is a known agent gets its face");
 assert.match(html, /data-act="space-board-new" data-stage="in_progress">[\s\S]*?Add card/);
 assert.match(spaceBoard({ data: {}, spaceBoardNew: "review" }, detail, ch), /data-form="space-board-create"[\s\S]*<option value="review" selected>In review/);
 assert.match(spaceBoard({ data: {}, spaceBoardFilter: "needs" }, detail, ch), /No cards need your response[\s\S]*data-scope="space" data-filter="all"/);

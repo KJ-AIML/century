@@ -176,7 +176,10 @@ pub(super) fn route(db: &Connection, message: &Value, original_run: Option<&str>
         Audience::Nobody => return Ok(()),
         Audience::Only(ids) => ids,
         Audience::Everyone => {
-            let mut stmt = db.prepare_cached("SELECT session_id FROM task_participants WHERE task_id=?1")?;
+            let mut stmt = db.prepare_cached(&format!(
+                "SELECT session_id FROM task_participants WHERE task_id=?1 AND session_id NOT IN ({})",
+                super::swaps::ON_HOLD
+            ))?;
             let ids = stmt
                 .query_map([field(message, "taskId")], |r| r.get::<_, String>(0))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -226,6 +229,7 @@ pub(super) fn claim(db: &Connection) -> Result<Value> {
         JOIN sessions s ON s.id=d.session_id AND s.run_id=d.run_id LEFT JOIN messages q ON q.id=m.reply_to";
     let mut rows=query(db,base,"WHERE d.state='queued' AND d.next_attempt<=?1 AND s.mode='managed'
         AND s.status IN ('ready','review')
+        AND s.id NOT IN (SELECT from_id FROM agent_swaps WHERE returned_at IS NULL)
         AND NOT EXISTS(SELECT 1 FROM requests a WHERE a.session_id=s.id AND a.run_id=s.run_id AND a.status IN ('pending','sending'))
         AND NOT EXISTS(SELECT 1 FROM board_deliveries other WHERE other.session_id=s.id AND other.run_id=s.run_id AND other.state='claimed')
         ORDER BY m.seq,d.session_id LIMIT 1",[now()])?;

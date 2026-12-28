@@ -9,11 +9,12 @@
 import { browserSurface, enterAddress } from "./local-pages.js";
 // Side question reuses the existing Ask a participant flow (data-act="investigate").
 import { L } from "./chat-th.js";
-import { ago, avatar, esc, icon, sessionSignal, statusWords } from "./visuals.js";
+import { ago, esc, icon, sessionSignal, statusWords } from "./visuals.js";
 import { cardTools, clampPane } from "./workbench.js";
 import { terminalSurface } from "./terminal-tab.js";
 import { reviewSurface } from "./review-diff.js";
 import { closeFiles, fileView, browseFile, fileAlert, fileSurface, installFilePreview, reloadFile } from "./file-preview.js";
+import { agentFace } from "./faces.js";
 
 export const PANEL_STORE = "century-right-panel-v1";
 export const PANEL_FLAG = "century-flag-panel-tools";
@@ -252,7 +253,7 @@ export function launcher(s, t, { channel = null, members = [], local = [], activ
     esc(members.length ? L("Not posted to") + " " + place : L("Add an agent first")) + "</small></button>" : "";
   const tasks = backgroundTasks(members, local, active).filter((row) => !q || (row.title + " " + row.sub).toLowerCase().includes(q));
   const list = tasks.map((row) => '<button type="button" class="bg-task" data-act="' + row.act + '"' + (row.id ? ' data-id="' + esc(row.id) + '"' : "") + ' data-state="' + row.state + '">' +
-    avatar(row.provider, "tiny") + '<span class="bg-task-text"><strong>' + esc(row.title) + "</strong><small>" + esc(row.sub) + "</small></span>" +
+    agentFace({ name: row.who, provider: row.provider }, "tiny") + '<span class="bg-task-text"><strong>' + esc(row.title) + "</strong><small>" + esc(row.sub) + "</small></span>" +
     '<span class="bg-pill" data-state="' + row.state + '">' + esc(L(PILL[row.state] || "Offline")) + "</span></button>").join("");
   return '<div class="panel-launcher">' +
     '<label class="panel-search">' + icon("search", 14) + '<input type="search" data-panel-search autocomplete="off" spellcheck="false" maxlength="300" value="' + esc(s.rightPanel?.query || "") + '" placeholder="' + esc(L("Search files or enter a local URL")) + '" aria-label="' + esc(L("Search tools and background tasks")) + '"></label>' +

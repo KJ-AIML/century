@@ -1,6 +1,7 @@
 import MarkdownIt from "./assets/markdown-it/markdown-it.js";
-import { avatar, btn, esc, icon, time } from "./visuals.js";
+import { btn, esc, icon, time } from "./visuals.js";
 import * as sk from "./skeleton.js";
+import { agentFace } from "./faces.js";
 import { T } from "./chat-th.js";
 
 const parser = new MarkdownIt({ html: false, linkify: false, breaks: true });
@@ -62,7 +63,7 @@ export function readingPanel(state, { kind, title, person, context, createdAt, b
   const formats = [["markdown","Markdown"],["source",T("Original","ต้นฉบับ")]].map(([value,label]) =>
     btn(label,"reader-format",{cls:"reader-mode",attrs:'data-format="' + value + '" aria-pressed="' + (format === value) + '"'})
   ).join("");
-  const origin = [person ? avatar(person.provider,"tiny") + "<strong>" + esc(person.name) + "</strong>" : "",
+  const origin = [person ? agentFace(person, "tiny") + "<strong>" + esc(person.name) + "</strong>" : "",
     ...context.filter(Boolean).map(value => "<span>" + esc(value) + "</span>"),
     createdAt ? "<time>" + esc(time(createdAt)) + "</time>" : ""
   ].filter(Boolean).join('<i aria-hidden="true">·</i>');

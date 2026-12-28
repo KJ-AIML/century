@@ -107,7 +107,7 @@ export function problems(html) {
       }
       if (name === "img") {
         const src = decode(attrs.find(([a]) => a === "src")?.[1] ?? "");
-        if (!/^(assets\/|data:image\/(png|jpeg|gif|webp);base64,)/i.test(src)) out.push(`<img> with src ${JSON.stringify(src.slice(0, 40))} near ${JSON.stringify(html.slice(lt, lt + 90))}`);
+        if (!FACE.test(src) && !/^(assets\/|data:image\/(png|jpeg|gif|webp);base64,)/i.test(src)) out.push(`<img> with src ${JSON.stringify(src.slice(0, 40))} near ${JSON.stringify(html.slice(lt, lt + 90))}`);
       }
       if (RAW_TEXT.has(name)) {
         const close = html.toLowerCase().indexOf("</" + name, j);
@@ -118,6 +118,9 @@ export function problems(html) {
   }
   return out;
 }
+
+// The one inline SVG that may appear: an agent's face (ui/faces.js), three paths of digits with no text from outside.
+const FACE = /^data:image\/svg\+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww\.w3\.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2012%2012%22%20shape-rendering%3D%22crispEdges%22%3E(%3Cpath%20fill%3D%22%23[0-9a-f]{6}%22%20d%3D%22([MHVhvz\d]|-|%20)+%22%2F%3E){3}%3C%2Fsvg%3E$/;
 
 let checks = 0;
 // SECURITY_RENDER_REPORT=1 lists every unsafe render (first problem each) instead of stopping at the first.

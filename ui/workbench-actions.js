@@ -49,6 +49,7 @@ export function connectWorkbench(s, api) {
           s.liveQuotas = res;
           lastLiveQuotaAt = Date.now();
         }
+        document.dispatchEvent(new CustomEvent("century-quotas", { detail: s.liveQuotas }));
         return s.liveQuotas;
       })
       .catch(() => null)

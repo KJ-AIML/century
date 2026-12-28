@@ -182,6 +182,7 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "space-needs", expect: () => ({ screen: "inbox", crumb: "Needs you", heading: "Needs you", exists: 'body.in-space #page .ny[data-space="sp1"]', current: '#space-rail [data-act="space-needs"].current' }) },
   { when: (d) => d.act === "space-agent", expect: () => modal('[data-dialog="space-admin-agent"]') },
   // ---- Agent profiles (agent-profile.js)
+  { when: (d) => d.act === "swap-open", expect: () => modal('[data-dialog="swap"]') },
   { when: (d) => d.act === "ap-open", expect: () => modal('[data-dialog="ap-profile"]') },
   { when: (d) => ["ap-template-apply", "ap-template-save", "ap-template-delete", "ap-mcp-remove", "ap-mcp-check", "ap-mcp-add-cancel"].includes(d.act), expect: () => modal('[data-dialog="ap-profile"]') },
   { when: (d) => d.act === "ap-mcp-add", expect: () => modal('[data-dialog="ap-profile"] .ap-add') },

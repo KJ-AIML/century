@@ -7,13 +7,15 @@
 // .channel-state / .history-plot i, [data-act=motion], .shared-work .open-conversation[data-at],
 // .exchange-preview, .board-feed .feed-filters [data-filter], .updates-list .activity-row .event-icon
 // .activity-route, [data-act=quick-start], [data-act=attach-project], form[data-form=group-chat].
-import { ago, avatar, btn, esc, icon, kinds, noItems, projectStages, sessionMark, stageTone, stageWord, time } from "./visuals.js";
+import { ago, btn, esc, icon, kinds, noItems, projectStages, sessionMark, stageTone, stageWord, time } from "./visuals.js";
 import { T, chatTh, personName } from "./chat-th.js";
 import { signalHistory } from "./signals.js";
 import { stageRing, presenceOf, withPresence } from "./sidebar.js";
 import { attentionItems, sessionAttention } from "./portfolio.js";
 import { workspace, tasks, alphabeticalSessions, taskGroups, sortNew, effectiveSessionSignal, isInApp, isNative } from "./views.js";
 import { needsMeta, sessionMode } from "./needs.js";
+import { agentFace } from "./faces.js";
+import { awayCard } from "./away.js";
 
 const named = (s, id) => s.data.sessions.find((x) => x.id === id);
 const plural = (n, one, thai) => (chatTh() ? thai.replace("{n}", n) : n + " " + (n === 1 ? one : one + "s"));
@@ -39,7 +41,7 @@ export function homeStats(s) {
     needs: mine.length,
     approvals: count("approval"), terminals: count("terminal"), questions: count("input"), waiting: theirs.length,
     done: done.length, latestDone: done[0]?.title || "",
-    mine, theirs, attention,
+    owner, mine, theirs, attention,
   };
 }
 
@@ -142,7 +144,7 @@ function agentsTable(s, roster, messages, attention) {
     const branch = x.branch ? `<span class="hm-branch" title="${T("Git worktree branch", "branch ของ Git worktree")}">${icon("branch", 11)}<span>${esc(x.branch)}</span></span>` : "";
     return `<div class="hm-agent${x.terminalAttention ? " has-attention" : ""}" role="listitem">` +
       `<button type="button" class="channel" data-act="session" data-id="${esc(x.id)}" data-state="${esc(x.status)}" title="${esc(hint)}" aria-label="${esc(hint)}">` +
-      `<span class="hm-agent-av">${withPresence(avatar(x.provider, "hm-provider"), presenceOf(state))}</span>` +
+      `<span class="hm-agent-av">${withPresence(agentFace(x, "hm-provider"), presenceOf(state))}</span>` +
       `<span class="hm-agent-name"><span>${esc(x.name)}</span>${unread}</span>` +
       `<span class="hm-agent-mode"><span>${esc([x.provider, sessionMode(x, live)].filter(Boolean).join(" · "))}</span>${branch}</span>` +
       `<span class="history-plot" aria-hidden="true">${bins.map((v) => `<i data-level="${Math.min(8, v)}" style="--dots:${Math.min(8, v)}"></i>`).join("")}</span>` +
@@ -191,7 +193,7 @@ function sharedWork(s, cards, roster, messages) {
     const to = named(s, m.recipientId);
     const verb = m.kind === "question" ? T("asked " + (to?.name || "the group"), to ? "ถาม " + to.name : "ถามในห้อง") : m.kind === "reply" ? T("replied", "ตอบ") : T("posted", "โพสต์");
     const badge = Object.hasOwn(kinds, m.kind) && m.kind !== "note" && m.kind !== "reply" ? `<span class="hm-kind" data-kind="${esc(m.kind)}">${esc(kinds[m.kind])}</span>` : "";
-    return `<div class="exchange-turn">${author ? avatar(author.provider, "hm-msg-av") : '<span class="hm-msg-av is-you" aria-hidden="true">' + icon("user", 14) + "</span>"}` +
+    return `<div class="exchange-turn">${author ? agentFace(author, "hm-msg-av") : '<span class="hm-msg-av is-you" aria-hidden="true">' + icon("user", 14) + "</span>"}` +
       `<div><span class="exchange-byline"><strong>${esc(author?.name || personName(m.author))}</strong> ${esc(verb)}${m.createdAt ? ` <time>${esc(time(m.createdAt))}</time>` : ""}${badge}</span>` +
       `<p translate="no">${esc(m.body)}</p></div></div>`;
   }).join("");
@@ -245,7 +247,7 @@ function tasksCard(s, cards, st) {
     const members = groups.get(t.id) || [];
     const n = needs.get(t.id);
     return `<button type="button" class="hm-task" data-act="task" data-id="${esc(t.id)}" title="${esc(t.title)}">${stageRing(stageTone(step, t.stage), stageWord(t.stage, step?.label))}` +
-      `<span class="hm-task-title">${esc(t.title)}</span><span class="hm-faces" aria-hidden="true">${members.slice(0, 3).map((m) => avatar(m.provider, "hm-face")).join("")}</span>` +
+      `<span class="hm-task-title">${esc(t.title)}</span><span class="hm-faces" aria-hidden="true">${members.slice(0, 3).map((m) => agentFace(m, "hm-face")).join("")}</span>` +
       (n ? `<span class="hm-badge" aria-label="${T(`${n} need${n === 1 ? "s" : ""} you`, `รอคุณ ${n} เรื่อง`)}">${n}</span>` : "") + "</button>";
   }).join("");
   return `<section class="hm-sec hm-tasks" aria-labelledby="hm-tasks-h"><header class="hm-sec-h"><h2 id="hm-tasks-h">${T("Tasks", "งาน")}</h2><span class="hm-n">${cards.length}</span><span class="hm-sp"></span>${link(T("Board", "บอร์ด"), "nav", "board")}</header>` +
@@ -303,7 +305,7 @@ export function home(s) {
     `<details class="hm-menu"><summary class="hm-icon" title="${T("More", "เพิ่มเติม")}" aria-label="${T("More actions", "คำสั่งเพิ่มเติม")}">${icon("dots", 14)}</summary><div class="hm-menu-pop" role="menu">${menu}</div></details>`;
   return `<div class="hm" data-place="${esc(w?.id || "")}">` +
     `<header class="hm-head"><h1>${icon("home", 15)}<span>${T("Home", "หน้าแรก")}</span></h1>${topic}<div class="hm-acts">${actions}</div></header>` +
-    `<div class="hm-body">${kpis(st)}` +
+    `<div class="hm-body">${w?.sample ? "" : awayCard(s, st.owner)}${kpis(st)}` +
     `<div class="hm-grid"><div class="hm-col">${needsBlock(s, st)}${agentsTable(s, roster, all, st.attention)}</div>` +
     `<div class="hm-col">${chatCard(s, cards, roster, all)}${tasksCard(s, cards, st)}</div></div>` +
     recent(s, all) + "</div></div>";

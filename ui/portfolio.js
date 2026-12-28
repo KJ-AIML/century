@@ -1,9 +1,13 @@
-import { ago, avatar, btn, esc, icon, modes, projectStages, sessionMark, sessionSignal, stageDistribution, stageLegend, stageTone, stageWord } from "./visuals.js";
+import { ago, btn, esc, icon, modes, projectStages, sessionMark, sessionSignal, stageDistribution, stageLegend, stageTone, stageWord } from "./visuals.js";
 import { T } from "./chat-th.js";
 import { exampleMenu } from "./examples.js";
 import { needsView } from "./needs.js";
 import { openRequests, requestWords } from "./requests.js";
 import { contextItems } from "./context-care.js";
+import { failureItems } from "./failures.js";
+import { swapItems } from "./swap.js";
+import { agentFace } from "./faces.js";
+import { awayCard } from "./away.js";
 
 const UNITS_TH = { project: "โปรเจกต์", task: "งาน", session: "เซสชัน" };
 const amount = (n, unit) => n + " " + T(n === 1 ? unit : unit + "s", UNITS_TH[unit]);
@@ -54,6 +58,8 @@ export function attentionItems(data, sample = false) {
   // Context care: an agent that stopped because its context is full (Restart with summary).
   const full = contextItems(data, projectMap, taskMap);
   for (const item of full) { owner.push(item); prompted.add(item.session.id); }
+  // Agents that failed, are running out of their plan, or can have their work back.
+  owner.push(...failureItems(data, projectMap, taskMap), ...swapItems(data, projectMap, taskMap));
   for (const session of data.sessions || []) {
     if (!session.terminalAttention || prompted.has(session.id)) continue;
     const project = projectMap.get(session.workspaceId);
@@ -85,6 +91,7 @@ export function sessionAttention(items) {
     const {session,row} = item;
     if (row.runId && row.runId !== session.runId) continue;
     if (item.request?.spec.kind === "cards") continue; // The agent goes on working.
+    if (["failed", "swap", "back"].includes(item.kind)) continue; // Its own status says it.
     if (!bySession.has(session.id)) bySession.set(session.id,item);
   }
   return bySession;
@@ -188,7 +195,7 @@ function projectRow(project, workflow, tasks, sessions, liveTerminals, attention
   const sessionTag = peer => {
     const {state,label} = sessionSignal(peer,attention.get(peer.id));
     return '<button type="button" class="portfolio-person" data-act="session" data-id="' + esc(peer.id) +
-    '" title="' + esc(peer.provider + " · " + (modes[peer.mode] || peer.mode || T("Session", "เซสชัน"))) + '">' + avatar(peer.provider,"tiny") +
+    '" title="' + esc(peer.provider + " · " + (modes[peer.mode] || peer.mode || T("Session", "เซสชัน"))) + '">' + agentFace(peer, "tiny") +
     '<span>' + esc(peer.name) + '</span>' + sessionMark(state) + '<small>' + esc(label) + '</small></button>';
   };
   const stages = stageLegend(workflow,counts);
@@ -253,7 +260,7 @@ export function projects(s) {
   return '<div class="portfolio projects-home"><div class="page-head"><div><h1>' + T("Projects", "โปรเจกต์") + '</h1><div class="page-detail">' +
     [amount(all.length,"project"),amount(total,"task"),amount(roster.length,"session"),...(roster.length ? [T(working+" working","กำลังทำงาน "+working),T(linked+" linked","เชื่อมไว้ "+linked)] : [])].join(" · ") +
     '</div></div><div class="actions">' + btn(T("Capture idea", "จดไอเดีย"),"capture-idea",{glyph:"card"}) +
-    btn(T("New project", "โปรเจกต์ใหม่"),"new-project",{glyph:"plus",cls:"button primary"}) + '</div></div>' + kpiStrip + '<div class="portfolio-grid">' +
+    btn(T("New project", "โปรเจกต์ใหม่"),"new-project",{glyph:"plus",cls:"button primary"}) + '</div></div>' + awayCard(s,owner) + kpiStrip + '<div class="portfolio-grid">' +
     workSpotlight(work,liveTerminals) + '<div class="portfolio-main">' +
     (all.length ? '<section class="portfolio-section project-directory" aria-label="' + T("Your projects", "โปรเจกต์ของคุณ") + '"><div class="directory-toolbar">' +
       sectionTitle(T("Your projects", "โปรเจกต์ของคุณ"),visible.length) + filters + '</div><div class="portfolio-project-list">' +
