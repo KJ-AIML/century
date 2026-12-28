@@ -230,11 +230,13 @@ impl Controller {
         if !self.resuming.lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone()) {
             return true; // Another thread is starting it right now.
         }
+        let had = self.conversation(&id);
+        // A conversation that cannot be opened again makes the CLI exit: then a new one.
+        let resume = std::cell::Cell::new(true);
         let result = with_backoff(
             timing.tries,
             timing.backoff,
-            // A conversation that cannot be opened again makes the CLI exit: then a new one.
-            |n| self.try_start(&id, &provider, managed, timing, Start::Again { resume: n == 1 }),
+            |_| self.try_start(&id, &provider, managed, timing, &resume),
             |d| pause(weak, d),
         );
         self.resuming.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
@@ -252,6 +254,8 @@ impl Controller {
                 });
             }
             Err(why) => {
+                // Signed out, for example: once that is fixed, Run in Century continues it.
+                self.keep_conversation(&id, &had);
                 let button = if managed { "Restart run" } else { "Run in Century" };
                 let reason = format!("Not restarted when Century opened: {why} Check that {provider} is installed and signed in, then press {button}.");
                 let _ = self.store.apply("agent.autostart.result", json!({"sessionId": id, "reason": reason, "gaveUp": true}));
@@ -279,7 +283,7 @@ impl Controller {
         started
     }
 
-    fn try_start(&self, id: &str, provider: &str, managed: bool, timing: &Timing, start: Start) -> Attempt {
+    fn try_start(&self, id: &str, provider: &str, managed: bool, timing: &Timing, resume: &std::cell::Cell<bool>) -> Attempt {
         if self.closing.load(Ordering::Acquire) {
             return Attempt::Stop("Century is closing.".into());
         }
@@ -316,13 +320,14 @@ impl Controller {
             }
         } else {
             let key = format!("session:{id}");
-            if let Err(error) = self.open_in_app_as(id, None, start) {
+            if let Err(error) = self.open_in_app_as(id, None, Start::Again { resume: resume.get() }) {
                 return Attempt::Retry(error);
             }
             std::thread::sleep(timing.settle);
             if self.terminals.is_live(&key) {
                 return Attempt::Up;
             }
+            resume.set(false);
             let tail = self.terminals.exit_tail(&key).map(|t| format!(" Last output: {t}")).unwrap_or_default();
             Attempt::Retry(format!("{provider} closed right after it started.{tail}"))
         }

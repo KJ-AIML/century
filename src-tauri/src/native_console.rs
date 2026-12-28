@@ -1070,6 +1070,11 @@ pub(crate) fn lists_flag(executable: &std::path::Path, flag: &'static str) -> bo
     }
     let mut command = std::process::Command::new(executable);
     command.arg("--help").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+    // The PATH the agent gets: from the Dock, Century's own has no `node` for a CLI that is a script.
+    #[cfg(unix)]
+    if let Ok(path) = augmented_path() {
+        command.env("PATH", path);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -1187,6 +1192,13 @@ mod shared_tests {
         assert!(!codex_no_daemon(&tmp.path().join("missing")));
         let argv = platform::launch_argv_with(&new, false, &Tuning::default(), None, None).unwrap();
         assert_eq!(argv, vec!["--no-daemon".to_owned()]);
+        // A CLI that is a script finds its interpreter on the PATH agents get (from the Dock,
+        // Century's own is only /usr/bin:/bin:/usr/sbin:/sbin).
+        let path = script("pi", "$PATH");
+        let body = std::fs::read_to_string(&path).unwrap().replace("'$PATH'", "\"$PATH\"");
+        std::fs::write(&path, body).unwrap();
+        let own = std::env::current_exe().unwrap().parent().unwrap().to_str().unwrap().to_owned();
+        assert!(lists_flag(&path, Box::leak(own.into_boxed_str())));
     }
 
     #[test]

@@ -17,6 +17,7 @@
 //! - Grok: `GROK_SESSION_ID`, `GROK_SESSION_RESTORED`, `GROK_AGENT_ID`, `GROK_AGENT_SECRET`,
 //!   `GROK_INSIDE_BWRAP*`.
 //! - Gemini CLI: `GEMINI_CLI`, `GEMINI_CLI_IDE_*`.
+//! - Agy: `ANTIGRAVITY_*` that name its conversation, server and token (not `ANTIGRAVITY_APP_DATA_DIR`).
 //!
 //! Removed only when Century itself runs under a Claude Code host (one of `CLAUDECODE`,
 //! `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_CHILD_SESSION`, `CLAUDE_CODE_SESSION_ID` is set): every
@@ -51,6 +52,16 @@ const MARKERS: &[&str] = &[
     "GROK_AGENT_ID",
     "GROK_AGENT_SECRET",
     "GEMINI_CLI",
+    "ANTIGRAVITY_AGENT",
+    "ANTIGRAVITY_TRAJECTORY_ID",
+    "ANTIGRAVITY_CONVERSATION_ID",
+    "ANTIGRAVITY_ROOT_CONVERSATION_ID",
+    "ANTIGRAVITY_AGENTAPI_EXE",
+    "ANTIGRAVITY_CSRF_TOKEN",
+    "ANTIGRAVITY_LS_ADDRESS",
+    "ANTIGRAVITY_LS_VERSION",
+    "ANTIGRAVITY_PROJECT_ID",
+    "ANTIGRAVITY_SOURCE_METADATA",
 ];
 
 const MARKER_PREFIXES: &[&str] = &[
@@ -240,10 +251,15 @@ mod tests {
             "GEMINI_CLI",
             "GEMINI_CLI_IDE_SERVER_PORT",
             "GEMINI_API_KEY",
+            "ANTIGRAVITY_ROOT_CONVERSATION_ID",
+            "ANTIGRAVITY_CSRF_TOKEN",
+            "ANTIGRAVITY_APP_DATA_DIR",
         ];
         assert_eq!(
             removed(&list),
             vec![
+                "ANTIGRAVITY_CSRF_TOKEN",
+                "ANTIGRAVITY_ROOT_CONVERSATION_ID",
                 "CODEX_CI",
                 "CODEX_SANDBOX",
                 "CODEX_SANDBOX_NETWORK_DISABLED",

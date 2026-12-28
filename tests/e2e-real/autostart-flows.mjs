@@ -244,6 +244,11 @@ export function autostartFlows({ relay, work, startExtra }) {
       assert.deepEqual(snap.autostart.failed, []);
       assert.equal(starts("start grok " + s.flaky), 4, "no new tries");
       assert.equal(starts("start claude " + s.cal), s.calStarts, "the setting is off");
+      // Cal ran when the Mac quit, so opening it by hand continues its conversation too.
+      const was = logged(`in ${s.cal} `).at(-1);
+      await s.mac.invoke("session.runInCentury", { sessionId: s.cal });
+      await waitFor("Cal continued by hand", async () => starts("start claude " + s.cal) === s.calStarts + 1
+        && JSON.parse(logged(`conversation ${s.cal} `).at(-1)).resumed === was, { timeout: 20_000 });
       // Run in Century by hand starts it again and clears the reason.
       rmSync(join(bin, "grok-signed-out"));
       await s.mac.invoke("session.runInCentury", { sessionId: s.flaky });

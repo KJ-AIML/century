@@ -407,6 +407,49 @@ fn explicit_stops_are_not_resumed_and_a_missing_cli_gives_up_with_a_reason() {
     controller.shutdown();
 }
 
+/// Which conversation an agent starts in (controller/conversations.rs).
+#[test]
+fn an_agent_that_ran_when_century_closed_continues_whoever_starts_it() {
+    use crate::controller::conversations::Start;
+    let folder = tempfile::tempdir().unwrap();
+    let db = folder.path().join("board.sqlite3");
+    let store = Store::open(&db).unwrap();
+    let ws = store.apply("workspace.create", json!({"name":"Century","path":folder.path()})).unwrap();
+    let s = store.apply("session.create", json!({"workspaceId":ws["id"],"name":"Cal","provider":"Claude","mode":"linked","locator":"t"})).unwrap();
+    let id = s["id"].as_str().unwrap();
+    let ask = |op: &str, mut p: serde_json::Value| { p["sessionId"] = json!(id); store.apply(op, p).unwrap() };
+    let controller = Controller::new(store.clone(), db.clone(), Arc::new(|| {})).unwrap();
+    let again = Start::Again { resume: true };
+    let exe = std::path::Path::new("/nowhere/claude");
+    let launch = |start| controller.with_conversation(id, exe, start, None).unwrap().unwrap();
+    assert_eq!(controller.start_for(id), Start::New, "never started");
+    ask("agent.autostart.mark", json!({"running": true}));
+    assert_eq!(controller.start_for(id), again, "opened before its turn in the automatic start");
+    ask("agent.autostart.result", json!({"reason": "not signed in", "gaveUp": true}));
+    assert_eq!(controller.start_for(id), again, "the automatic start gave up");
+    // It continues; a start that fails leaves the conversation and no waiting summary.
+    ask("conversation.start", json!({"id": "old-conversation"}));
+    let p = launch(again);
+    assert_eq!((p.resume.as_deref(), p.reopened), (Some("old-conversation"), false));
+    assert!(p.env.iter().any(|(k, _)| k == "CLAUDE_CODE_RESUME_TOKEN_THRESHOLD"));
+    let p = launch(Start::Again { resume: false });
+    assert_eq!((p.resume, p.reopened, controller.conversation(id).as_str()), (None, true, ""));
+    assert_eq!(ask("context.handoff.get", json!({}))["pending"], true);
+    controller.keep_conversation(id, "old-conversation");
+    assert_eq!(controller.conversation(id), "old-conversation");
+    assert_eq!(ask("context.handoff.get", json!({}))["pending"], false);
+    // A full conversation is not continued, and the new one does not count as full.
+    ask("context.state", json!({"state": "full", "reason": "Prompt is too long"}));
+    assert!(launch(again).reopened);
+    assert_eq!(ask("context.get", json!({}))["state"], "");
+    // Up since Century opened, or ended by the owner: the next start is empty.
+    controller.mark_running(id, true);
+    assert_eq!(controller.start_for(id), Start::New);
+    controller.mark_running(id, false);
+    assert_eq!(controller.start_for(id), Start::New);
+    controller.shutdown();
+}
+
 #[test]
 fn codex_runs_in_a_terminal_or_managed() {
     // Century's terminal and a native terminal accept Codex like the other CLIs.

@@ -46,7 +46,7 @@ pub(super) fn read_only(op: &str) -> bool {
 }
 
 const STATES: [&str; 4] = ["", "restarting", "full", "limit"];
-const HANDOFF_LIMIT: usize = 16_000;
+use crate::context_care::HANDOFF_LIMIT;
 
 pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
     match op {

@@ -972,8 +972,29 @@ impl Controller {
         })
     }
 
-    /// Start (or reuse) a session's agent CLI in Century's embedded terminal.
+    /// `start_in_app_now`, and the conversation it would have continued is kept when it fails.
+    #[allow(clippy::too_many_arguments)]
     fn start_in_app(
+        &self,
+        id: &str,
+        run: &str,
+        exe: &Path,
+        cwd: &Path,
+        kickoff: bool,
+        size: Option<crate::terminal::Dimensions>,
+        tune: &crate::native_console::Tuning,
+        start: Start,
+    ) -> Result<String, String> {
+        let had = self.conversation(id);
+        let out = self.start_in_app_now(id, run, exe, cwd, kickoff, size, tune, start);
+        if out.is_err() {
+            self.keep_conversation(id, &had);
+        }
+        out
+    }
+
+    /// Start (or reuse) a session's agent CLI in Century's embedded terminal.
+    fn start_in_app_now(
         &self,
         id: &str,
         run: &str,
@@ -1093,7 +1114,7 @@ impl Controller {
     }
 
     fn open_in_app(&self, session_id: &str, size: Option<crate::terminal::Dimensions>) -> Reply {
-        self.open_in_app_as(session_id, size, Start::New)
+        self.open_in_app_as(session_id, size, self.start_for(session_id))
     }
 
     fn open_in_app_as(&self, session_id: &str, size: Option<crate::terminal::Dimensions>, start: Start) -> Reply {
