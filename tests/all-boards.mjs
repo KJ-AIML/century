@@ -5,12 +5,13 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, resolve, sep } from "node:path";
 import { allBoards, allCards, boardPlace, hasTaskboard, stageFor } from "../ui/all-boards.js";
+import { collaborationBoard } from "../ui/board.js";
 
 const X = `<img src=x onerror="alert(1)">`;
 const flow = [{ stage: "open", label: "Open", position: 0 }, { stage: "in_progress", label: "Doing", position: 1 }, { stage: "review", label: "Review", position: 2 }, { stage: "done", label: "Done", position: 3, done: true }];
 const own = [{ workspaceId: "w2", stage: "todo", label: "To do", position: 0 }, { workspaceId: "w2", stage: "building", label: "Building", position: 1 }, { workspaceId: "w2", stage: "shipped", label: "Shipped", position: 2, done: true }];
 const state = (more = {}) => ({
-  settings: { language: "en", userName: "KJ" }, workspaceId: "w1",
+  settings: { language: "en", userName: "KJ" }, workspaceId: "w1", boardPlace: "all",
   spacesList: [{ id: "sa", name: "Century", color: "coral" }, { id: "sb", name: "Loom " + X, color: X }, { id: "sc", name: "Slow" }],
   boards: {
     sa: { detail: { space: { id: "sa" }, cardActivity: 1, boardCards: [{ id: "c1", title: "One " + X, body: X, stage: "open", updatedAt: 5, notes: 2 }, { id: "c2", title: "Two", stage: "review", assignee: "Molt", assigneeId: "s2", updatedAt: 9 }], devices: [{ deviceName: "PC", agents: [{ id: "s2", name: "Molt", provider: "Claude" }] }] } },
@@ -35,6 +36,9 @@ assert.equal(stageFor(state(), "w2", "review"), "");
 assert.equal(hasTaskboard({ data: {}, spacesList: [] }), false);
 assert.equal(boardPlace({ data: {}, spacesList: [], boardPlace: "all" }), "project");
 assert.equal(boardPlace(state({ boardPlace: "gone" })), "all");
+// Board opens the open project's own board, as before; without a project there is only the whole one.
+assert.equal(boardPlace(state({ boardPlace: undefined })), "project");
+assert.equal(boardPlace(state({ boardPlace: undefined, workspaceId: "" })), "all");
 assert.equal(boardPlace(state({ boardPlace: "sb" })), "sb");
 
 const html = allBoards(state());
@@ -44,7 +48,13 @@ assert.match(html, /data-act="ab-place" data-id="sc"[^>]*>.*?Slow <span class="n
 assert.match(html, /Could not read Loom .*?Its cards may be old/s);
 assert.match(html, /data-act="ab-open" data-place="sa" data-id="c1"/);
 assert.match(html, /data-act="task" data-id="t2"/);
-assert.match(html, /<b>Molt<\/b><span class="ab-on">on PC/);
+assert.match(html, /<span class="ab-who" title="on PC">.*?<strong>Molt<\/strong>/s);
+// The same card as on the project's board: its buttons, its members, its latest post.
+const cardOf = (page, id) => page.match(new RegExp(`<article [^>]*data-id="${id}".*?</article>`, "s"))[0];
+const talk = state(); talk.data.sessions = [{ id: "s9", name: "Kite", provider: "Codex", workspaceId: "w1", taskId: "t2" }]; talk.data.messages = [{ id: "m1", taskId: "t2", seq: 1, author: "KJ", kind: "note", body: "Hello " + X }];
+const plain = (h) => h.replace(/<span class="ab-place".*?<\/span><\/span>/s, "").replace(" ab-card", "").replace(/aria-(label|keyshortcuts)="[^"]*"/, "").replace(/aria-(label|keyshortcuts)="[^"]*"/, "");
+const own2 = collaborationBoard(talk, { project: talk.data.workspaces[0], cards: talk.data.tasks.filter((x) => x.workspaceId === "w1"), workflow: flow, groups: new Map([["t2", talk.data.sessions]]) });
+assert.equal(plain(cardOf(allBoards(talk), "t2")), plain(cardOf(own2, "t2")));
 const of = (more) => [...allBoards(state(more)).matchAll(/<article [^>]*data-id="([^"]+)"/g)].map((m) => m[1]).sort();
 assert.deepEqual(of({ boardPlace: "sa" }), ["c1", "c2"]);
 assert.deepEqual(of({ boardPlace: "mac" }), ["t2", "t3"]);
@@ -55,7 +65,7 @@ const asking = state(); asking.data.sessions = [{ id: "s2", name: "Molt", worksp
 assert.match(allBoards({ ...asking, boardPeople: "needs" }), /needs-owner[^>]*data-id="c2".*?Needs you: Run it\? &lt;img/s);
 assert.match(allBoards(state({ boardNew: "review" })), /<option value="review" selected>/);
 const thai = allBoards(state({ settings: { language: "th" } }));
-for (const words of ["ทุกคน", "ของฉัน", "รอตรวจ", "การ์ดใหม่"]) assert.ok(thai.includes(words), words);
+for (const words of ["ทั้งหมด", "ของฉัน", "รอตรวจ", "การ์ดใหม่"]) assert.ok(thai.includes(words), words);
 
 if (process.env.CHROME_PATH) {
   const { launch } = await import("./visual/cdp.mjs");

@@ -188,7 +188,7 @@ const state = {
   exampleId: exampleIds[0],
   exampleStep: 0,
   // The Taskboard (all-boards.js): where, whose cards, and the last details of the other Spaces.
-  boardPlace: typeof saved.boardPlace === "string" ? saved.boardPlace : "all", boardPeople: "everyone", boardNew: null, boards: {},
+  boardPlace: typeof saved.boardPlace === "string" ? saved.boardPlace : "project", boardPeople: "everyone", boardNew: null, boards: {},
   boardLayout: saved.boardLayout === "list" ? "list" : "board",
   motionOff: saved.motionOff === true,
   readerSize: readingSize(saved.readerSize),
@@ -4161,7 +4161,7 @@ $("modal").addEventListener("close", () => {
 const leaveSpace = () => { state.activeSpaceId = ""; state.activeSpaceChannelId = ""; state.spaceSection = ""; state.needsSpace = ""; state.forceLocalStudio = true; };
 taskboard = installAllBoards({
   state, invoke: (op, payload) => invoke(op, payload), paint: () => paint(), canInvoke, sync: () => syncWatch.current(), save: () => saveView(), refresh: () => refresh(),
-  goToCard: (spaceId, cardId) => openSpaceTarget({ spaceId, kind: "card", cardId, from: "board" }).catch(showError),
+  goToCard: (spaceId, cardId) => openSpaceTarget({ spaceId, kind: "card", cardId, from: "board" }).catch(showError), moveMenu: (id) => boardMove.openMenu(id),
   clearDrafts: (keys) => clearDrafts(...keys), announce: (text, error) => announce(text, error), errorText: detailError,
 });
 const editSpaceCard = (cardId) => { agentWork.loadAgents(state.activeSpaceId); openDialog({ type: "space-card", spaceId: state.activeSpaceId, cardId, confirmDelete: false }); };

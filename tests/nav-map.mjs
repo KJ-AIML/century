@@ -119,7 +119,7 @@ const space1 = "Century Jang";
 const chanName = { "c-general": "general", "c-dev": "dev-macos-win", "c-board": "task-board", "c-issues": "issues", "c-res": "share-resources", "c-old": "launch-retro" };
 const taskTitle = { t1: "#general", t2: "Fix WebView2 caption overlap", t3: "Design tokens audit" };
 const sessionName = { s1: "Jackal", s2: "Molt" };
-const viewCrumb = { overview: "Home", night: "Night shift", desk: "Home", projects: "Projects", inbox: "Needs you", board: "Taskboard", sessions: "Sessions", settings: "Settings", examples: "Examples", quotas: "Quotas", costs: "Costs", tokens: "Tokens", bycard: "By card", terminal: "Terminal", memory: "Project memory" };
+const viewCrumb = { overview: "Home", night: "Night shift", desk: "Home", projects: "Projects", inbox: "Needs you", board: "Board", sessions: "Sessions", settings: "Settings", examples: "Examples", quotas: "Quotas", costs: "Costs", tokens: "Tokens", bycard: "By card", terminal: "Terminal", memory: "Project memory" };
 const channelDest = (id) => {
   const name = chanName[id] || "";
   const notExists = '#space-rail [data-act="space-tools"].current, #page .sx-tools, #page .sx-settings';
@@ -138,7 +138,7 @@ function paletteDest(d) {
   if (kind === "request" || kind === "needs") return modal();
   const cmd = { "New task": modal(), "New session": modal(), "New project": modal(), "Switch to light theme": { stays: true },
     "Open Terminal": { exists: "#terminal-dock[open], body[data-screen=terminal]" }, "Go to Needs you": { screen: "inbox", heading: "Needs you" },
-    "Go to Home": { screen: "overview", crumb: "Home" }, "Go to Taskboard": { screen: "board", crumb: "Taskboard" } };
+    "Go to Home": { screen: "overview", crumb: "Home" }, "Go to Board": { screen: "board", crumb: "Board" } };
   for (const [k, v] of Object.entries(cmd)) if (text.startsWith(k)) return v;
   return null;
 }
@@ -194,6 +194,7 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "fh-open", expect: () => ({ stays: true, exists: "#page .fh-list" }) },
   // The Taskboard of every Space.
   { when: (d) => ["ab-who", "ab-new"].includes(d.act), expect: (d) => ({ stays: true, exists: d.act === "ab-new" ? '#page form[data-form="ab-new"]' : "#page .bd[data-kind=all]" }) },
+  { when: (d) => d.act === "ab-more", expect: () => ({ stays: true, exists: ".bd-move-menu" }) },
   { when: (d) => d.act === "ab-place", expect: (d) => ({ screen: "board", exists: d.id === "project" ? "#page .bd[data-kind=local]" : `#page [data-act="ab-place"][data-id="${d.id}"][aria-pressed="true"]` }) },
   { when: (d) => d.act === "ab-open", expect: (d) => ({ ...channelDest("c-board"), heading: "", exists: `#page .cp[data-card="${d.id}"]` }) },
   // A Space card's page.

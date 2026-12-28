@@ -7,9 +7,9 @@
 // "project" (the full board of the open project, as before).
 //
 // Every relay or user value goes through esc().
-import { ago, esc, icon, projectStages, stageTone } from "./visuals.js";
+import { esc, icon, projectStages, stageTone } from "./visuals.js";
 import { agentFace } from "./faces.js";
-import { boardStages, boardView, emptyState } from "./board.js";
+import { boardStages, boardView, cardAttrs, emptyState, stageMeter, taskCards } from "./board.js";
 import { boardOrder } from "./board-dnd.js";
 import { cardNotes, cardProgressLine, mineCards } from "./agent-work.js";
 import { noteCount } from "./card-page.js";
@@ -20,16 +20,18 @@ import { T, personName, setChatLang } from "./chat-th.js";
 import * as sk from "./skeleton.js";
 import { LEGACY_DETAIL_MS, LOCAL_CHECK_MS, createGate } from "./sync-watch.js";
 
-const PEOPLE = ["everyone", "mine", "needs", "check"];
+const PEOPLE = ["everyone", "check", "needs", "mine"];
 const macName = () => (/Mac/i.test(globalThis.navigator?.platform || "") ? T("This Mac", "Mac เครื่องนี้") : T("This PC", "PC เครื่องนี้"));
 
 /** The Spaces the board shows: the ones on the rail that this computer can read. */
 export const boardSpaces = (s) => (s.spacesList || []).filter((sp) => !heldSpace(s, sp.id) && !isLeftHere(s, sp.id) && !(s.removedRelays || []).some((r) => r.id === sp.relayId));
+const openProject = (s) => (s.data?.workspaces || []).find((w) => w.id === s.workspaceId);
 /** Without a Space there is one board: the project's own, as it was. */
 export const hasTaskboard = (s) => boardSpaces(s).length > 0;
 export function boardPlace(s) {
   if (!hasTaskboard(s)) return "project";
-  const at = s.boardPlace || "all";
+  const at = s.boardPlace || "project";
+  if (at === "project" && !openProject(s)) return "all";
   return ["all", "mac", "project"].includes(at) || boardSpaces(s).some((sp) => sp.id === at) ? at : "all";
 }
 const detailOf = (s, spaceId) => (s.spaceDetail?.space?.id === spaceId ? s.spaceDetail : s.boards?.[spaceId]?.detail) || null;
@@ -73,14 +75,22 @@ function needsOf(s, cards) {
   return out;
 }
 
+/** The sessions of every task here, by name. */
+function sessionsByTask(s) {
+  const people = new Map((s.data?.sessions || []).filter((x) => !x.roomPeer).map((x) => [x.id, x])), out = new Map();
+  const links = s.data?.participants ?? [...people.values()].map((x) => ({ taskId: x.taskId, sessionId: x.id }));
+  for (const { taskId, sessionId } of links) if (taskId && people.has(sessionId)) out.set(taskId, (out.get(taskId) || new Set()).add(people.get(sessionId)));
+  return new Map([...out].map(([id, list]) => [id, [...list].sort((a, b) => a.name.localeCompare(b.name))]));
+}
+
 const chip = (act, id, label, n, on, lead = "") =>
   `<button type="button" data-act="${act}" data-id="${esc(id)}" aria-pressed="${on}">${lead}${esc(label)} <span class="n">${n}</span></button>`;
 const dot = (color) => `<i class="ab-dot"${spaceColor(color) ? ` data-color="${spaceColor(color)}"` : ""} aria-hidden="true"></i>`;
 
-/** Where: everywhere, one Space, or only this computer. Also on the project's own board. */
+/** Where: the open project's own board, everywhere, one Space, or only this computer. In the header of each. */
 export function placeChips(s, cards = allCards(s)) {
-  const at = boardPlace(s), n = (id) => cards.filter((c) => c.home === id).length;
-  return `<div class="workboard-filters bd-seg ab-places" role="group" aria-label="${T("Where", "ที่ไหน")}">${chip("ab-place", "all", T("All", "ทั้งหมด"), cards.length, at === "all")}` +
+  const project = openProject(s), at = boardPlace(s), n = (id) => cards.filter((c) => c.home === id).length;
+  return `<div class="workboard-filters bd-seg ab-places" role="group" aria-label="${T("Where", "ที่ไหน")}">${project ? chip("ab-place", "project", project.name, (s.data.tasks || []).filter((t) => t.workspaceId === project.id && !t.archivedAt).length, at === "project") : ""}${chip("ab-place", "all", T("All", "ทั้งหมด"), cards.length, at === "all")}` +
     boardSpaces(s).map((sp) => chip("ab-place", sp.id, sp.name, detailOf(s, sp.id) ? n(sp.id) : "…", at === sp.id, dot(sp.color))).join("") +
     chip("ab-place", "mac", macName(), n("mac"), at === "mac", icon("monitor", 12)) + `</div>`;
 }
@@ -96,32 +106,30 @@ export function allBoards(s) {
   const groups = { everyone: here, mine: here.filter((c) => c.kind === "local" || mine.has(c.id)), needs: here.filter((c) => needs.has(c.id)), check: here.filter((c) => c.stage === "review") };
   const who = PEOPLE.includes(s.boardPeople) ? s.boardPeople : "everyone";
   const list = s.boardLayout === "list", moves = s.boardMoves, stages = boardStages(s, "space");
-  const names = { everyone: T("Everyone", "ทุกคน"), mine: T("Mine", "ของฉัน"), needs: T("Needs you", "รอคุณอยู่"), check: T("To check", "รอตรวจ") };
+  const names = { everyone: T("All", "ทั้งหมด"), mine: T("Mine", "ของฉัน"), needs: T("Needs you", "รอคุณอยู่"), check: T("To check", "รอตรวจ") };
   const colors = new Map(spaces.map((sp) => [sp.id, sp.color]));
   const agents = new Map();
   for (const sp of spaces) for (const d of detailOf(s, sp.id)?.devices || []) for (const a of d.agents || []) if (a?.name) agents.set(sp.id + ":" + a.name, { provider: a.provider, device: d.deviceName });
-  const sessions = new Map();
-  for (const x of s.data?.sessions || []) if (x.taskId && !x.roomPeer && !sessions.has(x.taskId)) sessions.set(x.taskId, x);
-  const placeTag = (c) => `<span class="ab-place">${c.kind === "space" ? dot(colors.get(c.home)) : icon("monitor", 12)}<span>${esc(c.place)}</span></span>`;
+  const model = () => board;
   const label = (stage) => stages.find((x) => x.stage === stage)?.label || stage;
+  const said = (c) => `${c.title}, ${c.place}, ${label(c.stage)}`;
+  const tag = (c) => `<span class="ab-place" title="${esc(c.place)}">${c.kind === "space" ? dot(colors.get(c.home)) : icon("monitor", 12)}<span>${esc(c.place)}</span></span>`;
+  // A card of this computer is the very card its project's board shows; a Space's card has the same parts.
+  const local = taskCards(s, { groups: sessionsByTask(s), label, model, everywhere: true, cls: " ab-card", tag, said });
   function holder(c) {
-    const own = c.kind === "local" ? sessions.get(c.id) : null;
-    const name = own?.name || c.assignee || "";
-    if (!name) return `<span>${T("Nobody yet", "ยังไม่มีใคร")}</span>`;
-    const agent = own || agents.get(c.home + ":" + name);
-    const device = c.kind === "space" ? agent?.device : "";
-    return `${agent ? agentFace({ name, provider: agent.provider }, "tiny") : ""}<b>${esc(personName(name))}</b>${device ? `<span class="ab-on">${T(`on ${esc(device)}`, `บน ${esc(device)}`)}</span>` : ""}`;
+    if (!c.assignee) return `<span>${T("Nobody yet", "ยังไม่มีใคร")}</span>`;
+    const agent = agents.get(c.home + ":" + c.assignee);
+    return `<span class="ab-who"${agent?.device ? ` title="${esc(T(`on ${agent.device}`, `บน ${agent.device}`))}"` : ""}>${agent ? agentFace({ name: c.assignee, provider: agent.provider }, "tiny") : ""}<strong>${esc(personName(c.assignee))}</strong></span>`;
   }
-  const open = (c, cls, inside) => `<button type="button" class="${cls}" ${c.kind === "local" ? `data-act="task"` : `data-act="ab-open" data-place="${esc(c.home)}"`} data-id="${esc(c.id)}">${inside}</button>`;
-  const attrs = (c) => `data-id="${esc(c.id)}" data-stage="${esc(c.stage)}" tabindex="0" aria-roledescription="${list ? T("task row", "แถวงาน") : T("draggable card", "การ์ดที่ลากได้")}" aria-label="${esc(`${c.title}, ${c.place}, ${label(c.stage)}`)}" aria-keyshortcuts="M Shift+F10 Alt+ArrowLeft Alt+ArrowRight"`;
+  const more = (c) => { const tip = esc(T("Move " + c.title, "ย้าย " + c.title)); return `<button type="button" class="board-card-more bd-icon" data-act="ab-more" data-id="${esc(c.id)}" aria-haspopup="menu" title="${tip}" aria-label="${tip}">${icon("dots", 13)}</button>`; };
+  const open = (c, cls, inside) => `<button type="button" class="${cls}" data-act="ab-open" data-place="${esc(c.home)}" data-id="${esc(c.id)}">${inside}</button>`;
   const marks = (c) => { const m = moves?.mark(c.id) || ""; return (needs.has(c.id) ? " needs-owner" : "") + (m ? " " + m : "") + (s.boardDrag?.id === c.id ? " placeholder" : ""); };
-  const notes = (c) => (c.kind === "space" ? cardNotes(c) : String(c.goal || ""));
   const needLine = (c) => (needs.has(c.id) ? `<p class="ab-need">${T("Needs you", "รอคุณอยู่")}: ${esc(needs.get(c.id))}</p>` : "");
-  const card = (c) => `<article class="work-card bd-card ab-card${marks(c)}" ${attrs(c)}><div class="ab-top">${placeTag(c)}<span>${c.updatedAt ? esc(ago(c.updatedAt, th)) : ""}</span></div>` +
-    `<div class="board-card-core"><div class="board-card-head">${open(c, "board-card-title", esc(c.title))}</div>${notes(c) ? `<p class="board-goal">${esc(notes(c))}</p>` : ""}${needLine(c) || (c.kind === "space" ? cardProgressLine(s, c) : "")}</div>` +
-    `<div class="bd-foot ab-foot">${holder(c)}<span class="bd-foot-r">${c.kind === "space" ? noteCount(c) : ""}</span></div></article>`;
-  const row = (c) => `<article class="work-card list-card bd-lrow ab-row${marks(c)}" ${attrs(c)}>${open(c, "board-list-row", `<span class="bd-lglyph">${icon("board", 14)}</span><span class="bd-lt">${esc(c.title)}</span>${notes(c) ? `<span class="bd-lm">${esc(notes(c))}</span>` : ""}`)}` +
-    `${placeTag(c)}<span class="ab-foot">${holder(c)}</span><span class="bd-tag">${esc(label(c.stage))}</span></article>`;
+  const card = (c) => (c.kind === "local" ? local.card(c) : `<article class="work-card bd-card ab-card${marks(c)}" ${cardAttrs(board, c, said(c))}>` +
+    `<div class="board-card-core"><div class="board-card-head">${open(c, "board-card-title", esc(c.title))}${more(c)}</div>${cardNotes(c) ? `<p class="board-goal">${esc(cardNotes(c))}</p>` : ""}${needLine(c) || cardProgressLine(s, c)}</div>` +
+    `<div class="bd-foot">${holder(c)}<span class="bd-foot-r">${tag(c)}${noteCount(c)}</span></div></article>`);
+  const row = (c) => (c.kind === "local" ? local.row(c) : `<article class="work-card list-card bd-lrow ab-card${marks(c)}" ${cardAttrs(board, c, said(c))}>${open(c, "board-list-row", `<span class="bd-lglyph">${icon("board", 14)}</span><span class="bd-lt">${esc(c.title)}</span>${cardNotes(c) ? `<span class="bd-lm">${esc(cardNotes(c))}</span>` : ""}`)}` +
+    `${tag(c)}${holder(c)}<span class="bd-tag">${esc(label(c.stage))}</span>${more(c)}</article>`);
 
   // A Space that is still loading or did not answer is said, never shown as an empty board.
   const shown = at === "all" ? spaces : spaces.filter((sp) => sp.id === at);
@@ -138,23 +146,24 @@ export function allBoards(s) {
     `<select name="stage" aria-label="${T("Stage", "สถานะ")}">${stages.map((x) => `<option value="${x.stage}"${(s.boardNew || "open") === x.stage ? " selected" : ""}>${esc(x.label)}</option>`).join("")}</select>` +
     `<button type="submit" class="button primary">${T("Add card", "เพิ่มการ์ด")}</button><button type="button" class="button bd-ghost" data-act="ab-new-cancel">${T("Cancel", "ยกเลิก")}</button></form>`;
   const all = `<button type="button" class="button" data-act="ab-who" data-id="everyone">${T("Show all cards", "แสดงการ์ดทั้งหมด")}</button>`;
-  return boardView({
+  const board = {
     kind: "all", scope: "all", th, list, filter: who === "everyone" ? "all" : who, stages, cards: here, visible: groups[who].sort((a, b) => Number(needs.has(b.id)) - Number(needs.has(a.id))),
     pinned: (c) => needs.has(c.id), drag: s.boardDrag, reorder: false, busy: Boolean(moves?.busy), newAct: "ab-new",
-    title: "Taskboard",
+    title: T("Board", "บอร์ด"),
     topic: at === "mac" ? T("Cards that are only on this computer.", "การ์ดที่อยู่ในเครื่องนี้เท่านั้น") : T("Every Space on this computer, live. Move a card here and it moves in its Space.", "การ์ดจากทุก Space ในเครื่องนี้ ย้ายที่นี่แล้วจะย้ายใน Space ด้วย"),
-    actions: (project ? `<button type="button" class="button bd-ghost" data-act="ab-place" data-id="project" title="${esc(T("The full board of " + project.name, "บอร์ดเต็มของ " + project.name))}">${T("Project board", "บอร์ดโปรเจกต์")}</button>` : "") +
-      `<button type="button" class="button primary bd-new" data-act="ab-new" data-bd-new>${icon("plus", 14)}${T("New card", "การ์ดใหม่")}</button>`,
-    toolbar: placeChips(s, cards) + `<div class="workboard-filters bd-seg" role="group" aria-label="${T("Whose cards", "การ์ดของใคร")}">${PEOPLE.map((id) => chip("ab-who", id, names[id], groups[id].length, who === id)).join("")}</div>`,
+    actions: `<button type="button" class="button primary bd-new" data-act="ab-new" data-bd-new>${icon("plus", 14)}${T("New card", "การ์ดใหม่")}</button>`,
+    places: placeChips(s, cards), meter: stageMeter(stages, here),
+    toolbar: `<div class="workboard-filters bd-seg" role="group" aria-label="${T("Whose cards", "การ์ดของใคร")}">${PEOPLE.map((id) => chip("ab-who", id, names[id], groups[id].length, who === id)).join("")}</div>`,
     card, row, suggested: notice, composer: compose,
     filteredEmpty: emptyState(who === "needs" ? T("No cards need you", "ไม่มีการ์ดที่รอคุณ") : who === "check" ? T("Nothing to check", "ไม่มีงานรอตรวจ") : T("Nothing assigned to you or your agents", "ยังไม่มีงานที่มอบให้คุณหรือเอเจนต์ของคุณ"), "", all),
     noCards: emptyState(T("No cards yet", "ยังไม่มีการ์ด"), T("Cards you add to a Space show up on every computer in it.", "การ์ดที่เพิ่มใน Space จะเห็นได้จากทุกเครื่อง"), `<button type="button" class="button" data-act="ab-new">${icon("plus", 14)}${T("New card", "การ์ดใหม่")}</button>`),
-  });
+  };
+  return boardView(board);
 }
 
 /**
  * Reads the Spaces while the board is open, and its buttons. `app`: state, paint(), invoke(),
- * canInvoke(), sync() (the engine's local numbers), save(), goToCard(spaceId, cardId),
+ * canInvoke(), sync() (the engine's local numbers), save(), goToCard(spaceId, cardId), moveMenu(cardId),
  * refresh(), clearDrafts(keys), announce(text, error), errorText(err).
  */
 export function installAllBoards(app) {
@@ -248,12 +257,13 @@ export function installAllBoards(app) {
     const button = e.target.closest?.('#page [data-act^="ab-"]');
     if (!button) {
       // Anywhere on a card opens it, like the Space's own board.
-      const card = e.target.closest?.("#page .ab-card, #page .ab-row");
+      const card = e.target.closest?.("#page .ab-card");
       if (card && !e.defaultPrevented && !e.target.closest("button, a, input, select")) card.querySelector("[data-act='ab-open'], [data-act='task']")?.click();
       return;
     }
     const { act, id } = button.dataset;
     if (act === "ab-open") { app.goToCard(button.dataset.place, id); return; }
+    if (act === "ab-more") { app.moveMenu(id); return; }
     if (act === "ab-retry") { void poll(true); return; }
     if (act === "ab-place") { state.boardPlace = id; app.save(); }
     if (act === "ab-who") state.boardPeople = id;

@@ -246,7 +246,7 @@ export function rail(s) {
     projects: ["Projects", "stack"],
     overview: ["Home", "home"],
     inbox: ["Needs you", "inbox"],
-    board: [hasTaskboard(s) ? "Taskboard" : "Board", "board"],
+    board: ["Board", "board"],
     sessions: [T("Sessions", "เซสชัน"), "people"],
     terminal: ["Terminal", "terminal"],
     settings: ["Settings", "settings"],
@@ -295,7 +295,7 @@ export function rail(s) {
     !global && {view:"overview", label:crumbWord("Home"), glyph:"home", current:homeOn},
     global && {view:"projects", label:crumbWord("Projects"), glyph:"stack", current:s.view === "projects"},
     {view:"inbox", label:crumbWord("Needs you"), glyph:"inbox", current:s.view === "inbox", badge:waiting || "", title:wordHint("needs")},
-    hasTaskboard(s) ? {view:"board", label:"Taskboard", glyph:"board", current:s.view === "board", count:allCards(s).length || ""}
+    boardPlace(s) !== "project" ? {view:"board", label:crumbWord("Board"), glyph:"board", current:s.view === "board", count:allCards(s).length || ""}
       : !global && {view:"board", label:crumbWord("Board"), glyph:"board", current:s.view === "board", count:tasks(s).length || ""},
     !global && {view:"sessions", label:crumbWord(T("Sessions", "เซสชัน")), glyph:"people", current:s.view === "sessions", count:roster.length || "", title:wordHint("session")},
     !global && {act:"sidebar-terminal", label:crumbWord("Terminal"), glyph:"terminal", current:s.view === "terminal", count:term.count || "", title:termTip,
@@ -354,7 +354,7 @@ export function rail(s) {
     // Breadcrumb words follow the language (blind test 2 #15: "Settings" stayed English in Thai).
     crumbs:
       (s.view === "desk" ? icon("folder",15)+'<span>'+esc(w?.name || crumbWord("Workspace"))+'</span>'+icon("right",12)+'<strong>'+esc(s.data.tasks.find(task=>task.id===s.taskId)?.title || crumbWord("Home"))+'</strong>' :
-       s.view === "board" && boardPlace(s) !== "project" ? icon("board",15) + "<strong>Taskboard</strong>" :
+       s.view === "board" && boardPlace(s) !== "project" ? icon("board",15) + "<strong>" + esc(crumbWord("Board")) + "</strong>" :
        s.view === "projects" ? icon("stack",16) + "<strong>" + esc(crumbWord("All projects")) + "</strong>" :
         btn(crumbWord("Projects"),"nav",{cls:"crumb-projects",glyph:"stack",attrs:'data-view="projects" title="'+esc(crumbWord("Projects"))+'"'}) + icon("right",12) +
         (global ? "" : "<span>" + esc(w?.name || crumbWord(["quotas","costs","tokens","bycard","settings"].includes(s.view) ? (typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "") ? "This Mac" : "This PC") : "Workspace")) + "</span>" + icon("right",12)) +

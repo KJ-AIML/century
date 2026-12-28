@@ -137,7 +137,7 @@ export function commandList(s, available = () => false) {
     { id: "open-terminal", en: "Open Terminal", th: "เปิดเทอร์มินัล", glyph: "terminal", keys: "", words: "shell console pty", data: { act: "sidebar-terminal" } },
     { id: "needs-you", en: "Go to Needs you", th: "ไปที่รอคุณอยู่", glyph: "inbox", keys: "Mod Shift A", words: "inbox approvals questions requests", data: { act: "needs-you" } },
     { id: "go-home", en: "Go to Home", th: "ไปที่หน้าแรก", glyph: "home", keys: "", words: "overview", data: { act: "nav", view: "overview" } },
-    { id: "go-board", en: "Go to Taskboard", th: "ไปที่บอร์ดงาน", glyph: "board", keys: "", words: "board บอร์ด kanban cards", data: { act: "nav", view: "board" } },
+    { id: "go-board", en: "Go to Board", th: "ไปที่บอร์ด", glyph: "board", keys: "", words: "board บอร์ด kanban cards", data: { act: "nav", view: "board" } },
     { id: "go-sessions", en: "Go to Sessions", th: "ไปที่เซสชัน", glyph: "chat", keys: "", words: "agents", data: { act: "nav", view: "sessions" } },
     { id: "go-projects", en: "Go to Projects", th: "ไปที่โปรเจกต์", glyph: "folder", keys: "", words: "workspaces", data: { act: "nav", view: "projects" } },
     { id: "go-memory", en: "Go to Project memory", th: "ไปที่ความจำของโปรเจกต์", glyph: "bookmark", keys: "", words: "remember notes rules facts", data: { act: "nav", view: "memory" } },
