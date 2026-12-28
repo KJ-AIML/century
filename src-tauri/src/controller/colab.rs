@@ -517,6 +517,7 @@ impl Controller {
                 profile.api_key = Some((name.to_owned(), self.colab_key(&space, name)?));
             }
             let (name, key) = profile.api_key.clone().unwrap();
+            self.store.key_fits_provider(&space, &name)?;
             let status = self.store.check_saved_key(&space, &name, Some((provider, &key)));
             // A key whose provider nobody named belongs to the first agent that used it there.
             if status == "conflict" || (shared && self.store.apply("colab.key-for", json!({"name": computer, "provider": provider}))? != provider) {

@@ -118,6 +118,42 @@ pub(super) fn is_provider(db: &Connection, space: &str, name: &str) -> Result<bo
     Ok(binding(db, space, name)?.provider.is_some())
 }
 
+const OWN_SERVER_KEY: &str = "This key is for your own server, so it is not sent to a public provider. Choose another key, or save this one again under Tools & secrets if it changed.";
+const PROVIDER_KEY: &str = "This key is used with a public provider, so it is not sent to your own server. Save the server's key under its own name.";
+
+/// A key for the owner's own server never signs in to a public provider.
+pub(super) fn for_provider(db: &Connection, space: &str, name: &str) -> Result<()> {
+    match binding(db, space, name)?.provider {
+        Some("custom") => Err(OWN_SERVER_KEY.into()),
+        _ => Ok(()),
+    }
+}
+
+/// A public provider's key never goes to a server of the owner's own: one the provider accepted, or
+/// that the routing assistant or another agent than `session` signs in with. A familiar name alone
+/// says nothing, because gateways ask for names like OPENAI_API_KEY too.
+fn for_own_server(db: &Connection, space: &str, name: &str, session: &str) -> Result<()> {
+    let public: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM provider_key_checks WHERE space_id=?1 AND key_name=?2 AND provider<>'custom' AND outcome IN ('ok','limited'))
+             OR EXISTS(SELECT 1 FROM turn_router WHERE space_id=?1 AND enabled=1 AND secret_key=?2)
+             OR EXISTS(SELECT 1 FROM agent_profiles a JOIN sessions s ON s.id=a.session_id
+                WHERE a.auth_secret=?2 AND a.custom_api='' AND s.id<>?3
+                AND ?1=(SELECT space_id FROM local_spaces WHERE workspace_id=s.workspace_id ORDER BY onboarded_at DESC,rowid DESC LIMIT 1)
+                AND NOT EXISTS(SELECT 1 FROM deleted_sessions d WHERE d.session_id=s.id))",
+        params![space, name, session],
+        |r| r.get(0),
+    )?;
+    if public { Err(PROVIDER_KEY.into()) } else { Ok(()) }
+}
+
+/// Before a Custom API is tested or saved with a key. Also keeps the key private from then on.
+pub(super) fn bind_own_server(db: &Connection, space: &str, name: &str, session: &str) -> Result<()> {
+    for_own_server(db, space, name, session)?;
+    db.execute("INSERT OR REPLACE INTO provider_key_checks(space_id,key_name,provider,outcome,checked_at)
+        VALUES(?1,?2,'custom','custom',0)", params![space, name])?;
+    Ok(())
+}
+
 // One read-only models request, no inference. No provider body or transport
 // diagnostic is ever returned to the app, even if it echoes a credential.
 fn endpoint(provider: &str) -> Option<&'static str> {
@@ -186,6 +222,18 @@ impl Store {
             self.check_saved_key(field(&result, "spaceId"), field(&result, "keyName"), None);
         }
         Ok(result)
+    }
+
+    /// Whether a Custom API of `session` may be sent this key.
+    pub(crate) fn key_fits_own_server(&self, space: &str, name: &str, session: &str) -> std::result::Result<(), String> {
+        let db = self.db.lock().map_err(|_| "Could not read the saved key.")?;
+        for_own_server(&db, space, name, session).map_err(|e| e.to_string())
+    }
+
+    /// What to tell the owner when a sign-in to a public provider must not get this key.
+    pub(crate) fn key_fits_provider(&self, space: &str, name: &str) -> std::result::Result<(), String> {
+        let db = self.db.lock().map_err(|_| "Could not read the saved key.")?;
+        for_provider(&db, space, name).map_err(|e| e.to_string())
     }
 
     /// Drop the database lock before I/O. A concurrent replacement, removal
@@ -311,6 +359,48 @@ mod tests {
             store.check_saved_key("w", "MY_MODEL", Some(("Codex", "invented"))),
             "conflict"
         );
+    }
+
+    #[test]
+    fn own_server_keys_and_provider_keys_never_cross() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("test.sqlite3");
+        let store = Store::open(&path).unwrap();
+        let ws = store.apply("workspace.create", json!({"name":"W","path":tmp.path()})).unwrap()["id"].clone();
+        store.team("space-bind-save", &json!({"spaceId":"w","slug":"w","name":"W","workspaceId":ws,"localWsPath":tmp.path()})).unwrap();
+        let secret = |name: &str| store.team("space-secret-set", &json!({"spaceId":"w","keyName":name,"value":"invented"})).unwrap();
+        for name in ["GATEWAY", "PUBLIC", "ROUTER", "PROVEN", "OPENAI_API_KEY"] { secret(name); }
+        let agent = |name: &str, provider: &str| store.apply("session.create", json!({"workspaceId":ws,"name":name,"provider":provider,"mode":"linked","locator":name})).unwrap()["id"].as_str().unwrap().to_owned();
+        let (a, b, c) = (agent("A", "Claude"), agent("B", "Codex"), agent("C", "Codex"));
+        let sign_in = |id: &str, auth: Value| store.apply("agent.profile.set", json!({"sessionId":id,"auth":auth})).map(|_| ()).map_err(|e| e.to_string());
+        let own = |key: &str| json!({"mode":"custom","baseUrl":"https://gateway.example.org","model":"m","secret":key});
+        let public = |key: &str| json!({"mode":"apiKey","secret":key});
+
+        // The owner's server first: no provider, routing assistant or launch gets its key.
+        sign_in(&a, own("GATEWAY")).unwrap();
+        assert_eq!(sign_in(&b, public("GATEWAY")).unwrap_err(), OWN_SERVER_KEY);
+        assert_eq!(sign_in(&a, public("GATEWAY")).unwrap_err(), OWN_SERVER_KEY);
+        assert_eq!(store.apply("turn.router.set", json!({"spaceId":"w","enabled":true,"secretKey":"GATEWAY"})).unwrap_err().to_string(), OWN_SERVER_KEY);
+        assert_eq!(store.key_fits_provider("w", "GATEWAY").unwrap_err(), OWN_SERVER_KEY);
+        // Still so when no agent uses it any more, until its value is saved again.
+        sign_in(&a, json!({"mode":"subscription"})).unwrap();
+        assert_eq!(sign_in(&b, public("GATEWAY")).unwrap_err(), OWN_SERVER_KEY);
+        secret("GATEWAY");
+        sign_in(&b, public("GATEWAY")).unwrap();
+
+        // A provider's first: the owner's server does not get it, and what is known about it stays.
+        sign_in(&b, public("PUBLIC")).unwrap();
+        store.apply("turn.router.set", json!({"spaceId":"w","enabled":true,"secretKey":"ROUTER"})).unwrap();
+        let db = Connection::open(&path).unwrap();
+        db.execute("INSERT INTO provider_key_checks VALUES('w','PROVEN','Codex','ok',1)", []).unwrap();
+        for key in ["PUBLIC", "ROUTER", "PROVEN"] {
+            assert_eq!(sign_in(&a, own(key)).unwrap_err(), PROVIDER_KEY, "{key}");
+            assert_eq!(store.key_fits_own_server("w", key, &a).unwrap_err(), PROVIDER_KEY, "{key}");
+        }
+        assert_eq!(db.query_row("SELECT provider FROM provider_key_checks WHERE key_name='PUBLIC'", [], |r| r.get::<_, String>(0)).unwrap(), "Codex");
+        // Its own agent may turn it into a server's key, and a familiar name is not a reason to refuse.
+        sign_in(&b, own("PUBLIC")).unwrap();
+        sign_in(&c, own("OPENAI_API_KEY")).unwrap();
     }
 
     #[test]

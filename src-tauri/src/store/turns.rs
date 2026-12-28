@@ -219,6 +219,9 @@ fn set_router(db: &Connection, p: &Value) -> Result<Value> {
     if enabled && key.is_empty() {
         return Err("Pick the saved API key the routing assistant uses.".into());
     }
+    if enabled {
+        super::key_check::for_provider(db, space, key)?;
+    }
     let model = optional(p, "model", 80)?.unwrap_or("");
     let threshold = p["threshold"].as_f64().unwrap_or(0.7);
     if !(0.0..=1.0).contains(&threshold) {
