@@ -29,6 +29,7 @@ assert.equal(sizeKey(key("Minus", "-", { metaKey: false, ctrlKey: true }), false
 assert.equal(sizeKey(key("Minus", "-", { metaKey: false, ctrlKey: true }), true), null, "Ctrl+- stays the terminal's on a Mac");
 assert.equal(sizeKey(key("KeyK", "k"), true), null);
 assert.ok(JSON.parse(read("src-tauri/capabilities/desktop.json")).permissions.includes("core:webview:allow-set-webview-zoom"), "the window may zoom");
+for (const name of ["inner-size", "scale-factor"]) assert.ok(read("src-tauri/capabilities/desktop.json").includes("core:window:allow-" + name), "the window's width is readable");
 
 // ---------- first-day list ----------
 const w = { id: "w", name: "Shop", path: "/shop" }, s = { spacesList: [] };
@@ -118,7 +119,7 @@ else try {
   const size = async () => {
     const p = await app.open({ kind: "local", view: { view: "desk", workspaceId: "ws1" } });
     await p.until(p.q('#nav [data-view="board"]'), "the sidebar");
-    await p.run("window.zooms = []; window.__TAURI__.webview = { getCurrentWebview: () => ({ setZoom: async (z) => { window.zooms.push(z); } }) }; Object.defineProperty(window, 'outerWidth', { get: () => window.fake || 1400, configurable: true }); 0");
+    await p.run("window.zooms = []; window.__TAURI__.webview = { getCurrentWebview: () => ({ setZoom: async (z) => { window.zooms.push(z); } }) }; window.__TAURI__.window = { getCurrentWindow: () => ({ innerSize: async () => ({ width: (window.fake || 1400) * 2, height: 1600 }), scaleFactor: async () => 2 }) }; 0");
     const press = (code, key) => p.run(`document.body.dispatchEvent(new KeyboardEvent("keydown", { code: "${code}", key: "${key}", metaKey: true, bubbles: true, cancelable: true }))`);
     await press("Equal", "="); await press("Equal", "="); await press("Equal", "=");
     await p.until("window.zooms.at(-1) === 1.5", "150%");

@@ -35,8 +35,18 @@ let chosen = 100, zoom = 1, asked = 1;
 /** The zoom on screen now, and the size the person chose. */
 export const appZoom = () => zoom;
 
+/** The window's own width. Asked from Tauri: in macOS WebKit outerWidth is 0, and innerWidth moves with the zoom. */
+async function windowWidth() {
+  try {
+    const native = window.__TAURI__?.window?.getCurrentWindow?.();
+    const [size, scale] = await Promise.all([native.innerSize(), native.scaleFactor()]);
+    return size.width / scale;
+  } catch { return window.outerWidth; }
+}
+
 async function apply() {
-  const next = fitZoom(chosen, window.outerWidth);
+  const width = chosen > 100 ? await windowWidth() : 0;
+  const next = fitZoom(chosen, width); // the size chosen by now, not the one before the wait
   if (next === asked) return;
   const before = asked;
   asked = next;

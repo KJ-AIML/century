@@ -6,6 +6,8 @@
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:webview:allow-set-webview-zoom",
+    "core:window:allow-inner-size",
+    "core:window:allow-scale-factor",
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize",
     "core:window:allow-minimize",
