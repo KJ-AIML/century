@@ -113,6 +113,8 @@ pub(super) fn move_task(db: &Connection, p: &Value) -> Result<Value> {
 }
 
 fn set(db: &Connection, id: &str, stage: &str, rank: f64, changed: bool) -> Result<()> {
+    // A deliberate reorder also keeps an imported card safe from batch undo.
+    db.execute("UPDATE imported_cards SET touched=1 WHERE task_id=?1", [id])?;
     // Only a stage change counts as card activity; a reorder keeps updated_at.
     if changed {
         db.execute(

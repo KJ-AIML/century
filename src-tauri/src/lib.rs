@@ -58,6 +58,22 @@ async fn dispatch(
     op: String,
     payload: Value,
 ) -> Result<Value, String> {
+    if op.starts_with("desktop.cardTransfer.") {
+        let url = webview.url().map_err(|_| "Untrusted window.")?;
+        if !local_page::trusted(webview.label(), &url) {
+            return Err("Only the main window can transfer cards.".into());
+        }
+        let team = state.team.clone();
+        let core = state.core.clone();
+        return tauri::async_runtime::spawn_blocking(move || {
+            let result = store::card_transfer::command(team.store(), &op, &payload)
+                .map_err(|err| err.to_string())?;
+            if result.get("removed").is_some() || result.get("batch").is_some() {
+                core.board_changed();
+            }
+            Ok(result)
+        }).await.map_err(|e| e.to_string())?;
+    }
     // Native desktop only: neither the relay nor the headless host can write panel files.
     if op == "file.save" || op == "file.saveCopy" {
         let url = webview.url().map_err(|_| "Untrusted editor window.")?;
@@ -374,6 +390,11 @@ pub fn run() {
     notify::claim_process_app_id();
     let app = tauri::Builder::default()
         .on_window_event(|window, event| {
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                if window.label() == "main" {
+                    store::card_transfer::remember_drop(paths);
+                }
+            }
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 media::close_window(window.label());
             }

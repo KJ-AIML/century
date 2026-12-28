@@ -63,3 +63,9 @@ label.sc-title { cursor: pointer; }
 .sc-strip .sc-row { grid-template-columns: 16px minmax(0, 1fr); border-top: 0; }
 .sc-strip .sc-who { grid-column: 2; justify-self: start; margin-top: 4px; }
 .sc-strip > .text-button { justify-self: start; }
+
+.transfer-list { max-height: 40vh; overflow-y: auto; }
+.transfer-list .sc-row { padding-inline: 2px; align-items: center; }
+.transfer-list .sc-title { cursor: pointer; font-weight: 500; }
+.transfer-list .sc-sub { max-width: 14ch; text-align: end; }
+#transfer-note:empty { display: none; }

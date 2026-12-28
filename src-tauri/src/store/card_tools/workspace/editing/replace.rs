@@ -164,7 +164,7 @@ impl Drop for Stage<'_> {
 }
 
 #[cfg(windows)]
-fn create(_: &File, path: &Path) -> Result<File> {
+pub(in crate::store::card_tools::workspace) fn create(_: &File, path: &Path) -> Result<File> {
     use std::os::windows::fs::OpenOptionsExt;
     use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
     Ok(fs::OpenOptions::new()
@@ -270,7 +270,7 @@ fn leaf(path: &Path) -> Result<std::ffi::CString> {
 }
 
 #[cfg(unix)]
-fn create(dir: &File, path: &Path) -> Result<File> {
+pub(in crate::store::card_tools::workspace) fn create(dir: &File, path: &Path) -> Result<File> {
     use std::os::fd::{AsRawFd, FromRawFd};
     let fd = unsafe {
         libc::openat(

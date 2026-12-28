@@ -12,6 +12,7 @@ use std::sync::LazyLock;
 mod exclude;
 pub(super) mod editing;
 mod handle;
+pub(in crate::store) mod decisions;
 
 pub(super) fn cached_file(root: &Path, relative: &Path) -> Result<File> {
     let root = root.canonicalize()?;

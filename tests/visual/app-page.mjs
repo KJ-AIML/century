@@ -37,7 +37,7 @@ export async function startApp() {
       const q = (sel) => `document.querySelector(${JSON.stringify(sel)})`;
       const run = (expr) => page.evaluate(expr);
       const until = async (expr, what) => { for (let t = 0; t < 6000; t += 50) { if (await run(`Boolean(${expr})`)) return; await sleep(50); } throw Error("Timed out: " + what); };
-      return { q, run, until, sleep, click: async (sel) => { await until(q(sel), sel); await run(`${q(sel)}.click()`); },
+      return { q, run, until, sleep, screenshot: async () => Buffer.from((await page.send("Page.captureScreenshot", { format: "png" })).data, "base64"), click: async (sel) => { await until(q(sel), sel); await run(`${q(sel)}.click()`); },
         type: (sel, value) => run(`(() => { const el = ${q(sel)}; el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event("input", { bubbles: true })); })()`),
         done: async () => { assert.deepEqual(errors, []); await page.close(); } };
     },
