@@ -11,7 +11,7 @@ for (const text of ['title,details\n"broken', "details\nmissing", "title,details
 const app = await startApp();
 if (app) try {
   for (const lang of ["en", "th"]) {
-    const p = await app.open({ lang, kind: "local", spaceMode: "local-only", view: { view: "board", workspaceId: "ws1" } });
+    const p = await app.open({ lang, kind: "local", spaceMode: lang === "th" ? "" : "local-only", view: { view: "board", workspaceId: "ws1" } });
     const { run, click, until, q, type } = p;
     const shot = async name => {
       const dir = "tests/visual/out/card-transfer";
@@ -29,7 +29,7 @@ if (app) try {
           add: { added: 1, batch: "one" }, undo: { removed: 1 }, write: { written: 1 },
           preview: [
             { name: "2026-12-28-agent-picture.md", status: "new", token: "safe" },
-            { name: "2026-12-27-relay-keys.md", status: "new", secret: true, token: "secret" },
+            { name: "2026-12-27-relay-keys.md", status: "new", secret: true, token: "secret", body: "## Preview <img src=x>" },
             { name: "2026-12-27-custom-api.md", status: "different", token: "old" }
           ]
         }[args.op.split(".").pop()];
@@ -68,6 +68,8 @@ if (app) try {
     assert.equal(await run('document.querySelectorAll(".transfer-list input:checked").length'), 1);
     assert.equal(await run(`${q("#transfer-2")}.disabled`), true);
     assert.match(await run(`${q(".transfer-list")}.textContent`), lang === "th" ? /ข้อมูลลับ/ : /secret/);
+    await click(".transfer-preview summary");
+    assert.equal(await run(`${q(".transfer-preview[open] pre")}.textContent`), "## Preview <img src=x>");
     await shot("export");
     await click(act("transfer-apply"));
     await until(`calls.length === 4`, "write");

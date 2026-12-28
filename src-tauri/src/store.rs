@@ -234,7 +234,6 @@ impl Store {
         tx.execute_batch("CREATE INDEX IF NOT EXISTS logs_session_time ON logs(session_id, created_at);")?;
         board_order::initialize(&tx)?;
         task_admin::initialize(&tx)?;
-        card_transfer::initialize(&tx)?;
         agent_activity::initialize(&tx)?;
         checkpoints::initialize(&tx)?;
         read_marks::initialize(&tx)?;
@@ -255,6 +254,7 @@ impl Store {
         stop_line::initialize(&tx)?;
         colab::initialize(&tx)?;
         night::initialize(&tx)?;
+        card_transfer::initialize(&tx)?;
         memory::initialize(&tx)?;
         turns::initialize(&tx)?;
         key_check::initialize(&tx)?;

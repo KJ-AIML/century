@@ -1,6 +1,6 @@
 //! Local editor only. The ordinary path parser still rejects dotfiles.
 use super::*;
-pub(super) mod replace;
+mod replace;
 pub(crate) use replace::recover;
 use sha2::{Digest, Sha256};
 use std::io::Write;

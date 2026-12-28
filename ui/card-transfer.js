@@ -65,7 +65,8 @@ function rowsHtml(d) {
       r.status === "different" ? T("Different file · skipped", "เนื้อหาต่างกัน ข้ามไฟล์นี้") :
       r.status ? T("New", "ไฟล์ใหม่") : "";
     const note = r.secret ? T("May hold a secret", "อาจมีข้อมูลลับ") : "";
-    return `<li class="sc-row">${cardTick(key, title, r.on, r.locked || d.busy)}<div class="sc-main"><label class="sc-title" for="${key}" translate="no">${esc(title)}</label>${r.goal ? `<small class="sc-goal" translate="no" title="${esc(r.goal)}">${esc(r.goal)}</small>` : ""}${note ? `<small class="sc-note">${note}</small>` : ""}</div><small class="sc-sub">${status}</small></li>`;
+    const preview = r.body ? `<details class="transfer-preview"><summary>${T("Preview Markdown", "ดูเนื้อหาไฟล์ Markdown")}</summary><pre translate="no">${esc(r.body)}</pre></details>` : "";
+    return `<li class="sc-row">${cardTick(key, title, r.on, r.locked || d.busy)}<div class="sc-main"><label class="sc-title" for="${key}" translate="no">${esc(title)}</label>${r.goal ? `<small class="sc-goal" translate="no" title="${esc(r.goal)}">${esc(r.goal)}</small>` : ""}${note ? `<small class="sc-note">${note}</small>` : ""}</div><small class="sc-sub">${status}</small>${preview}</li>`;
   }).join("");
 }
 

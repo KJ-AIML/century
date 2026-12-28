@@ -256,7 +256,7 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
         `<button type="button" class="button bd-arow-btn is-danger" data-task-delete data-id="${esc(c.id)}" aria-label="${esc(T("Delete " + c.title, "ลบ " + c.title))}">${icon("trash", 13)}${esc(T("Delete…", "ลบ…"))}</button></li>`).join("") +
       `</ul></section>`;
   }
-  const local = project && !project.sample && !s.data.localSpaces?.spaces?.some(sp => sp.workspaceId === project.id);
+  const local = project && !project.sample;
   const transfer = (action, glyph, label) => `<button type="button" role="menuitem" data-act="${action}" data-id="${esc(project.id)}">${icon(glyph, 14)}<span>${esc(label)}</span></button>`;
   const menuItems = [
     local ? transfer("bring-cards", "plus", T("Bring in cards", "นำการ์ดเข้า")) : "",
