@@ -125,6 +125,41 @@ pub(super) fn install_skill(db: &Path, workspace: &Value) -> Result<Value, Strin
     install_skill_with_exe(db, &cli_path()?, workspace)
 }
 
+/// A skill Century put in this project before is brought up to date (a newer Century, a moved app).
+/// One that is not there stays away, and a copy the project keeps in git is the owner's to change.
+pub(super) fn refresh_skill(db: &Path, workspace: &Value) -> Result<bool, String> {
+    refresh_skill_with_exe(db, &cli_path()?, workspace)
+}
+
+fn refresh_skill_with_exe(db: &Path, exe: &Path, workspace: &Value) -> Result<bool, String> {
+    let real = workspace["sample"] != true && workspace["folderless"] != true;
+    let Some(root) = workspace["path"].as_str().map(Path::new).filter(|p| real && p.is_absolute()) else { return Ok(false) };
+    // Only a clear "not in git" lets Century write: git may be missing or refuse the folder.
+    let in_git = root.ancestors().any(|dir| dir.join(".git").exists());
+    let untracked = |rel: &str| {
+        !in_git || super::worktree::git_non_interactive(root, &["--no-optional-locks", "ls-files", "--", rel]).is_ok_and(|out| out.is_empty())
+    };
+    let content = skill_text(db, exe, workspace);
+    let mut changed = false;
+    for rel in SKILL_FILES {
+        let full = root.join(rel);
+        let ours = std::fs::read_to_string(&full).is_ok_and(|old| old != content && old.contains(SKILL_TITLE));
+        if ours && untracked(rel) {
+            // In one step: another agent may be reading it.
+            let failed = |e: std::io::Error| format!("Could not write skill file {}: {e}", full.display());
+            let mut next = tempfile::NamedTempFile::new_in(full.parent().unwrap_or(root)).map_err(failed)?;
+            next.as_file().set_permissions(std::fs::metadata(&full).map_err(failed)?.permissions()).map_err(failed)?;
+            std::io::Write::write_all(&mut next, content.as_bytes()).map_err(failed)?;
+            next.persist(&full).map_err(|e| failed(e.error))?;
+            changed = true;
+        }
+    }
+    Ok(changed)
+}
+
+const SKILL_FILES: [&str; 2] = [".agents/skills/century-board/SKILL.md", ".claude/skills/century-board/SKILL.md"];
+const SKILL_TITLE: &str = "# Century Multi-Agent Board Skill (";
+
 fn install_skill_with_exe(db: &Path, exe: &Path, workspace: &Value) -> Result<Value, String> {
     if workspace["sample"].as_bool().unwrap_or(false) {
         return Err("Choose a real project folder to install the Century board skill.".into());
@@ -137,13 +172,31 @@ fn install_skill_with_exe(db: &Path, exe: &Path, workspace: &Value) -> Result<Va
     if !root.is_absolute() || !root.is_dir() {
         return Err("Choose an existing project folder.".into());
     }
+    let content = skill_text(db, exe, workspace);
+    for rel in SKILL_FILES {
+        let full = root.join(rel);
+        if let Some(parent) = full.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("Could not create skill folder {}: {e}", parent.display()))?;
+        }
+        std::fs::write(&full, &content)
+            .map_err(|e| format!("Could not write skill file {}: {e}", full.display()))?;
+    }
+    Ok(json!({
+        "installed": true,
+        "workspaceId": workspace["id"],
+        "paths": SKILL_FILES,
+    }))
+}
+
+fn skill_text(db: &Path, exe: &Path, workspace: &Value) -> String {
     let ws_id = workspace["id"].as_str().unwrap_or("WORKSPACE_ID");
     let ws_name = workspace["name"].as_str().unwrap_or("Project");
     let db_lit = shell_literal(&db.to_string_lossy());
     let exe_lit = shell_literal(&exe.to_string_lossy());
     let ws_lit = shell_literal(ws_id);
     let choose = choose_section(cfg!(windows));
-    let suggest = suggest_section(cfg!(windows)) + &remember_section(cfg!(windows));
+    let suggest = cards_section(cfg!(windows), ws_id) + &suggest_section(cfg!(windows)) + &remember_section(cfg!(windows));
     let content = if cfg!(windows) {
         format!(
             "---\n\
@@ -294,25 +347,7 @@ fn install_skill_with_exe(db: &Path, exe: &Path, workspace: &Value) -> Result<Va
         )
     };
 
-    let content = content + &space_issues_section(cfg!(windows)) + ON_CALL_SECTION;
-    let targets = [
-        ".agents/skills/century-board/SKILL.md",
-        ".claude/skills/century-board/SKILL.md",
-    ];
-    for rel in targets {
-        let full = root.join(rel);
-        if let Some(parent) = full.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("Could not create skill folder {}: {e}", parent.display()))?;
-        }
-        std::fs::write(&full, &content)
-            .map_err(|e| format!("Could not write skill file {}: {e}", full.display()))?;
-    }
-    Ok(json!({
-        "installed": true,
-        "workspaceId": workspace["id"],
-        "paths": targets,
-    }))
+    content + &space_issues_section(cfg!(windows)) + ON_CALL_SECTION
 }
 
 /// KJ's real use: an agent listed options as plain text ("A. Language: (1) English (2) Thai …
@@ -321,6 +356,26 @@ pub(crate) const CHOOSE_RULE: &str = "When you need the owner to choose between 
 
 /// How an agent puts work on the board: many cards at once are the owner's choice.
 pub(crate) const SUGGEST_RULE: &str = "You may create one card directly (`card-add`). To add more than three cards, suggest them with `century-board cards-propose` and let the owner choose.";
+
+/// The project's own cards: a Space's #task-board has its own commands (`space_issues_section`).
+fn cards_section(windows: bool, workspace: &str) -> String {
+    let (fence, cmd) = if windows { ("powershell", "& $centuryBoard") } else { ("sh", "\"$CENTURY_BOARD\"") };
+    let ws = shell_literal(workspace);
+    format!(
+        "\n### Cards of This Project\n\
+         ```{fence}\n\
+         # Add one card, then join it so its posts reach you\n\
+         {cmd} card-add {ws} --title 'Fix the login check' --goal 'Wrong passwords are refused'\n\
+         {cmd} join 'TASK_ID'\n\n\
+         # Move a card as the work goes on (the columns are the `stage` values in `tasks`), and leave one that is not yours any more\n\
+         {cmd} move 'TASK_ID' review\n\
+         {cmd} leave 'TASK_ID'\n\n\
+         # The owner's standing instructions for you, and the summary of your session before a restart\n\
+         {cmd} profile\n\
+         {cmd} handoff\n\
+         ```\n"
+    )
+}
 
 fn suggest_section(windows: bool) -> String {
     let (fence, cmd) = if windows { ("powershell", "& $centuryBoard") } else { ("sh", "\"$CENTURY_BOARD\"") };
@@ -882,6 +937,30 @@ mod tests {
     }
 
     #[test]
+    fn an_installed_skill_follows_the_app_and_nothing_else_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = json!({"id": "w", "name": "P", "path": dir.path()});
+        let (db, old, new) = (Path::new("/d.db"), Path::new("/old/century-board"), Path::new("/new/century-board"));
+        let file = |rel: &str| dir.path().join(rel);
+        assert!(!refresh_skill_with_exe(db, new, &ws).unwrap() && !file(".claude").exists(), "not installed: stays away");
+        install_skill_with_exe(db, old, &ws).unwrap();
+        std::fs::write(file(SKILL_FILES[0]), "my own notes").unwrap();
+        assert!(refresh_skill_with_exe(db, new, &ws).unwrap());
+        assert!(std::fs::read_to_string(file(SKILL_FILES[1])).unwrap().contains("/new/century-board"));
+        assert_eq!(std::fs::read_to_string(file(SKILL_FILES[0])).unwrap(), "my own notes", "not Century's text");
+        assert!(!refresh_skill_with_exe(db, new, &ws).unwrap(), "already up to date");
+        // Kept in git: the owner's to change.
+        let git = |args: &[&str]| crate::controller::worktree::git(dir.path(), args).unwrap();
+        git(&["init", "-q"]);
+        git(&["add", "-f", SKILL_FILES[1]]);
+        assert!(!refresh_skill_with_exe(db, old, &ws).unwrap());
+        // A repository git can't read: not known to be untracked, so left alone.
+        std::fs::write(file(".git/HEAD"), "broken").unwrap();
+        assert!(!refresh_skill_with_exe(db, old, &ws).unwrap());
+        assert_eq!(std::fs::read_dir(file(".claude/skills/century-board")).unwrap().count(), 1, "no temporary file left");
+    }
+
+    #[test]
     fn install_skill_and_task_brief_generate_multi_agent_collaboration_artifacts() {
         let dir = std::env::temp_dir().join(format!(
             "century-skill-test-{}",
@@ -935,6 +1014,12 @@ mod tests {
         assert!(agents_md.contains("Search past decisions first with `century-board search"), "search reminder in On Call");
         // KJ's real use: deliverables are attached, not only named by path.
         assert!(agents_md.contains("When you produce files for the owner, attach them with `--file` (and also mention the path)"));
+        // Every command an agent works with is in the skill.
+        for cmd in ["tasks", "card-add", "move", "join", "leave", "joined", "members", "thread", "steps", "step-add", "step-done", "files", "inbox", "wait",
+            "read", "search", "handoff", "profile", "post", "reply", "ask", "cards-propose", "remember", "issues", "issue-claim", "issue-move", "issue-close",
+            "cards", "card-claim", "card-move", "task-archive", "task-delete"] {
+            assert!(agents_md.contains(&format!("\"$CENTURY_BOARD\" {cmd}")) || agents_md.contains(&format!("& $centuryBoard {cmd}")), "skill shows {cmd}");
+        }
         // The JSON example in the skill is a valid ask.
         let json_arg = agents_md.split("ask --json '").nth(1).unwrap().split("' --wait").next().unwrap();
         crate::prompts::ask_spec(&serde_json::from_str(json_arg).unwrap()).unwrap();

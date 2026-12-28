@@ -817,6 +817,9 @@ impl Controller {
         let kickoff = on_call
             && native.as_ref().is_some_and(|exe| crate::native_console::supports_kickoff(exe));
         let sink = self.sink(id, run);
+        if !in_app {
+            self.refresh_skill(id); // start_in_app does it for the others.
+        }
         let started = if let (true, Some(exe), Some(cwd)) = (in_app, native.as_ref(), path.as_ref()) {
             self.start_in_app(id, run, exe, cwd, kickoff, None, &tune, Start::New).map(|_| {
                 sink(RunEvent::Status("connected".into()));
@@ -874,6 +877,7 @@ impl Controller {
         let old_run = field(&session, "runId")?;
         let mode = field(&session, "mode")?;
         let provider = field(&session, "provider")?;
+        self.refresh_skill(id);
         let (active_run, started) = if mode == "managed" {
             let _ = self.runtime.stop(id, old_run);
             let restarted = self.store.apply("session.restart", json!({"sessionId": id}))?;
@@ -985,12 +989,23 @@ impl Controller {
         tune: &crate::native_console::Tuning,
         start: Start,
     ) -> Result<String, String> {
+        self.refresh_skill(id);
         let had = self.conversation(id);
         let out = self.start_in_app_now(id, run, exe, cwd, kickoff, size, tune, start);
         if out.is_err() {
             self.keep_conversation(id, &had);
         }
         out
+    }
+
+    /// The agent reads the board skill of the Century that starts it, not of an older one.
+    fn refresh_skill(&self, session: &str) {
+        let done = self.store.apply("session.get", json!({"sessionId": session}))
+            .and_then(|s| self.store.apply("workspace.get", json!({"workspaceId": s["workspaceId"]})))
+            .and_then(|ws| board::refresh_skill(&self.db, &ws));
+        if let Err(error) = done {
+            eprintln!("Board skill: {error}");
+        }
     }
 
     /// Start (or reuse) a session's agent CLI in Century's embedded terminal.

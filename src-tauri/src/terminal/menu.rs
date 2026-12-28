@@ -110,9 +110,10 @@ impl Menu {
     pub(crate) fn trust(&self) -> Option<(Trust, usize)> {
         let about = format!("{}\n{}", self.question, self.detail.join("\n")).to_lowercase();
         let starts = |word: &str| self.options.iter().position(|o| o.label.to_lowercase().starts_with(word));
-        let folder = ["trust the files", "trust the contents of this directory", "project you created or one you trust", "trust this folder"];
+        let folder = ["trust the files", "trust the contents of this directory", "trust the contents of this project", "project you created or one you trust", "trust this folder", "trust this repository"];
         if folder.iter().any(|p| about.contains(p)) {
-            return starts("yes").map(|i| (Trust::Folder, i));
+            // Codex 0.177: "Trust and continue".
+            return starts("yes").or_else(|| starts("trust")).map(|i| (Trust::Folder, i));
         }
         if about.contains("hooks") && about.contains("trust") {
             return starts("trust").map(|i| (Trust::Hooks, i));
@@ -148,7 +149,7 @@ fn is_hint(line: &str) -> bool {
     let low = line.to_lowercase();
     [
         "esc to", "enter to", "to confirm", "to cancel", "to select", "to navigate", "tab to", "press enter",
-        "↑/↓", "↑↓", "arrow keys", "ctrl+", "? for shortcuts", "enter confirm", "← →",
+        "↑/↓", "↑↓", "arrow keys", "ctrl+", "? for shortcuts", "enter confirm", "enter continue", "esc back", "← →",
     ]
     .iter()
     .any(|h| low.contains(h))
@@ -273,6 +274,13 @@ pub(crate) fn parse(screen: &[String]) -> Option<Menu> {
     }
     if bottom == 0 {
         return None;
+    }
+    // A status line at the right, right under the menu's keys (Agy: `auto · Gemini Neon · high`).
+    if let Some(keys) = (0..bottom - 1).rev().take(3).find(|&i| !lines[i].text.is_empty()) {
+        let low = lines[keys].text.to_lowercase();
+        if low.contains("navigate") && low.contains("confirm") && lines[bottom - 1].indent > lines[keys].indent + 10 {
+            bottom = keys + 1;
+        }
     }
     // A row of buttons carries its own key hint on the same line.
     if let Some(menu) = button_row(&lines, bottom) {
@@ -591,6 +599,7 @@ mod tests {
             "claude-ask" => include_str!("fixtures/claude-ask.txt"),
             "codex-cli" => include_str!("fixtures/codex-cli.txt"),
             "codex-trust" => include_str!("fixtures/codex-trust.txt"),
+            "codex-trust-access" => include_str!("fixtures/codex-trust-access.txt"),
             "claude-trust-folder" => include_str!("fixtures/claude-trust-folder.txt"),
             "codex-hooks" => include_str!("fixtures/codex-hooks.txt"),
             "grok-trust" => include_str!("fixtures/grok-trust.txt"),
@@ -707,6 +716,19 @@ mod tests {
         assert_eq!(m.trust(), Some((Trust::Folder, 0)));
         assert_eq!(m.keys(0).unwrap(), "y");
         assert_eq!(m.keys(1).unwrap(), "n");
+
+        // Codex 0.177.4 in a folder it has not seen (2026-12-28). Not recognised, the wake line was
+        // typed into it.
+        let m = fixture("codex-trust-access").unwrap();
+        assert_eq!(m.question, "Trust this folder?");
+        assert_eq!(labels(&m), vec!["Trust and continue", "Back to Agent Command Center"]);
+        assert_eq!(m.trust(), Some((Trust::Folder, 0)));
+        assert_eq!(m.keys(0).unwrap(), "\r");
+
+        // Agy in a narrow terminal, with a blank line above its status line.
+        let m = parse(&screen("Do you trust the contents of this project?\n\n> Yes, I trust this folder\n  No, exit\n\n  ↑/↓ Navigate · enter Confirm\n\n                    auto · Gemini Neon · high")).unwrap();
+        assert_eq!(labels(&m), vec!["Yes, I trust this folder", "No, exit"]);
+        assert_eq!(m.trust(), Some((Trust::Folder, 0)));
 
         // Permission menus are not trust prompts.
         for name in ["claude-permission", "codex-cli", "agy", "grok", "opencode", "pi"] {
