@@ -30,6 +30,7 @@ import { colabDialog } from "./colab.js";
 import { secretRows } from "./space-admin.js";
 import { paletteShell } from "./search-palette.js";
 import { taskDeleteDialog } from "./task-menu.js";
+import { taskBackDialog } from "./ready-check.js";
 import { agentProfileDialog } from "./agent-profile.js";
 import { agentLibraryDialog, startFromField, startTemplate, fromTemplateTag, uniqueName, words as templateWords } from "./agent-library.js";
 import { agentFace } from "./faces.js";
@@ -134,6 +135,7 @@ export function dialogContent(s) {
   if (d.type === "routine") return routineDialog(s);
   if (d.type === "colab-start") return colabDialog(s, secretRows(s, s.spaceDetail).map((k) => k.keyName));
   if (d.type === "task-delete") return taskDeleteDialog(s);
+  if (d.type === "task-back") return taskBackDialog(s);
   if (d.type === "ap-profile") return agentProfileDialog(s);
   if (typeof d.type === "string" && d.type.startsWith("al-")) return agentLibraryDialog(s);
   if (typeof d.type === "string" && d.type.startsWith("pa-")) return projectAdminDialog(s);
@@ -194,8 +196,8 @@ export function dialogContent(s) {
   if (d.type === "investigate") {
     const task = tasks(s).find(t=>t.id===d.id);
     const members = taskGroups(s).get(d.id) || [];
-    if (!task || !members.length) return shell(d,title(T("Ask a participant", "ถามผู้ร่วมงาน"))+noItems(T("Add a participant to this task first.", "เพิ่มผู้ร่วมงานในงานนี้ก่อน")));
-    return shell(d,title(T("Ask a participant", "ถามผู้ร่วมงาน"))+'<p class="form-hint">'+esc(task.title)+'</p><form class="form-grid" data-form="investigate" data-task="'+esc(task.id)+'">'+
+    if (!task || !members.length) return shell(d,title(T("Ask an agent", "ถามเอเจนต์"))+noItems(T("Add an agent to this task first.", "เพิ่มเอเจนต์ในงานนี้ก่อน")));
+    return shell(d,title(T("Ask an agent", "ถามเอเจนต์"))+'<p class="form-hint">'+esc(task.title)+'</p><form class="form-grid" data-form="investigate" data-task="'+esc(task.id)+'">'+
       field(T("Ask", "ถาม"),'<select name="recipientId" required>'+opts(members.map(p=>[p.id,p.name+" · "+(modes[p.mode]||p.provider)]))+'</select>')+
       field(T("What should they investigate?", "อยากให้หาคำตอบเรื่องอะไร"),'<textarea autofocus name="body" rows="3" required maxlength="12000" data-draft="investigate-'+esc(task.id)+'" placeholder="' + T("Which test failed, and what does its output tell us?", "เช่น เทสต์ไหนไม่ผ่าน และผลลัพธ์บอกอะไร") + '"></textarea>')+
       '<p class="field-note">' + T("Managed sessions pick up questions between turns. Linked sessions can read them through their board connection.", "เซสชันที่ Century ดูแลจะรับคำถามระหว่างรอบ ส่วนเซสชันที่เชื่อมไว้อ่านได้ผ่านการเชื่อมต่อบอร์ด") + '</p>'+
@@ -214,7 +216,7 @@ export function dialogContent(s) {
       (sample ? '<p class="guide-intro">' + T("This workspace contains recorded sessions. Open your project folder to work with live agents.", "โปรเจกต์นี้มีแต่เซสชันที่บันทึกไว้ เปิดโฟลเดอร์ของคุณเพื่อทำงานกับเอเจนต์จริง") + '</p>' : "") +
       '<ol class="guide-steps"><li><div><strong>' + T("Choose a project", "เลือกโปรเจกต์") + '</strong><p>' + T("A project can start with ideas and tasks. Attach its checkout to open an in-window terminal from a card or launch coding tools in the same folder.", "โปรเจกต์เริ่มจากไอเดียและงานได้เลย แนบโฟลเดอร์เมื่ออยากเปิดเทอร์มินัลจากการ์ดหรือเปิดเครื่องมือเขียนโค้ดในโฟลเดอร์นั้น") + '</p></div></li>' +
       '<li><div><strong>' + T("Add two sessions", "เพิ่มสองเซสชัน") + '</strong><p>' + T("In New session, choose In Century to run Codex, Claude or Grok in Century's terminal, Native terminal for a separate window, or Link existing for an open terminal. You can add the same tool twice.", "ใน เซสชันใหม่ เลือก ใน Century เพื่อรัน Codex, Claude หรือ Grok ในเทอร์มินัลของ Century เลือก เทอร์มินัลของระบบ ถ้าอยากเปิดหน้าต่างแยก หรือ ติดตามจากภายนอก ถ้าเปิดเทอร์มินัลไว้แล้ว เพิ่มเครื่องมือเดียวกันสองครั้งก็ได้") + '</p></div></li>' +
-      '<li><div><strong>' + T("Start a conversation on a task", "เริ่มบทสนทนาในงาน") + '</strong><p>' + T("Choose New task, select both participants, then post a Question to Everyone on task. Use Reply to answer a specific question.", "กด งานใหม่ เลือกผู้ร่วมงานทั้งสอง แล้วโพสต์ คำถาม ถึง ทุกคนในงาน ใช้ปุ่ม ตอบ เมื่อต้องการตอบคำถามใดคำถามหนึ่ง") + '</p></div></li></ol>' +
+      '<li><div><strong>' + T("Start a conversation on a task", "เริ่มบทสนทนาในงาน") + '</strong><p>' + T("Choose New task, select both agents, then post a Question to Everyone on task. Use Reply to answer a specific question.", "กด งานใหม่ เลือกเอเจนต์ทั้งสอง แล้วโพสต์ คำถาม ถึง ทุกคนในงาน ใช้ปุ่ม ตอบ เมื่อต้องการตอบคำถามใดคำถามหนึ่ง") + '</p></div></li></ol>' +
       '<p class="guide-delivery">' + T("Managed Codex picks up questions between turns. For a native or linked terminal, open its session and choose <strong>Board connection</strong> for the inbox and reply commands.", "Codex ที่ Century ดูแลจะรับคำถามระหว่างรอบ ถ้าเป็นเทอร์มินัลของระบบหรือที่เชื่อมไว้ ให้เปิดเซสชันแล้วเลือก <strong>การเชื่อมต่อบอร์ด</strong> เพื่อดูคำสั่งอ่านและตอบข้อความ") + '</p>' +
       '<div class="modal-foot">'+explore+next+'</div>');
   }
@@ -321,9 +323,9 @@ export function dialogContent(s) {
       : "Add puts an agent of this device in this channel on every device." + (devices.length ? ` Agents of ${devices.join(", ")} can only be added on that device: open this channel there and press Add, or press Ask below to post a request here.` : " Agents of another device are added there.")) + "</p>" : "";
     const elsewhereList = remoteRows ? '<h3 class="member-sub">' + esc(th ? "เอเจนต์บนเครื่องอื่น" : "Agents on other devices") + '</h3><div class="member-choices member-elsewhere" role="list" aria-label="' + esc(th ? "เอเจนต์บนเครื่องอื่น" : "Agents on other devices") + '">' + remoteRows + '</div>' : "";
     // Blind test 2 #11: on a Space #channel this is the channel's members, not a task's participants.
-    const heading = space ? (th ? "สมาชิกในห้อง" : "Channel members") : (th ? "ผู้ร่วมงานในการ์ด" : "Task participants");
+    const heading = space ? (th ? "สมาชิกในห้อง" : "Channel members") : (th ? "เอเจนต์ในการ์ด" : "Agents on this task");
     return shell(d, title(heading) + '<p class="form-hint">'+ esc(task.title) + '</p>' + spaceHint +
-      '<div class="member-choices" role="list" aria-label="'+esc(th ? "ผู้ร่วมงาน" : "People")+'">'+(rows || noItems(th ? "โปรเจกต์นี้ยังไม่มีเซสชัน" : "No sessions in this workspace"))+'</div>' + elsewhereList +
+      '<div class="member-choices" role="list" aria-label="'+esc(th ? "เอเจนต์" : "People")+'">'+(rows || noItems(th ? "โปรเจกต์นี้ยังไม่มีเซสชัน" : "No sessions in this workspace"))+'</div>' + elsewhereList +
       (space && remoteActions ? '<details class="team-advanced"' + (d.advanced ? ' open' : '') + '><summary>' + esc(th ? "วิธีเข้าร่วมอื่น: รีเลย์และโค้ดเชิญ (ขั้นสูง)" : "Other ways to join: relay and invite codes (advanced)") + "</summary>" + remoteActions + "</details>" : remoteActions) +
       '<div class="modal-foot">' + btn(th ? "เสร็จ" : T("Done", "เสร็จ"),"close-modal",{cls:"button primary"}) + '</div>');
   }
@@ -396,7 +398,7 @@ export function dialogContent(s) {
   if (d.type === "new-task") {
     const roster = alphabeticalSessions(s);
     const workflow = projectStages(s.data,s.workspaceId);
-    const people = roster.length ? `<fieldset class="new-task-members"><legend>${T("Participants", "ผู้ร่วมงาน")} <small>${T("(optional)", "(ไม่บังคับ)")}</small></legend>
+    const people = roster.length ? `<fieldset class="new-task-members"><legend>${T("Agents", "เอเจนต์")} <small>${T("(optional)", "(ไม่บังคับ)")}</small></legend>
       <div>${roster.map(person=>`<label><input type="checkbox" name="participantIds" value="${esc(person.id)}">
         ${agentFace(person, "tiny")}<span>${esc(person.name)}</span></label>`).join("")}</div></fieldset>` : "";
     return shell(

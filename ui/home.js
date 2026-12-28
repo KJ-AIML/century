@@ -7,6 +7,8 @@
 // .channel-state / .history-plot i, [data-act=motion], .shared-work .open-conversation[data-at],
 // .exchange-preview, .board-feed .feed-filters [data-filter], .updates-list .activity-row .event-icon
 // .activity-route, [data-act=quick-start], [data-act=attach-project], form[data-form=group-chat].
+import { word } from "./words.js";
+import { firstDayCard } from "./first-day.js";
 import { ago, btn, esc, icon, kinds, noItems, projectStages, sessionMark, stageTone, stageWord, time } from "./visuals.js";
 import { T, chatTh, personName } from "./chat-th.js";
 import { signalHistory } from "./signals.js";
@@ -92,7 +94,7 @@ function needsBlock(s, st) {
   const others = st.theirs.length
     ? `<div class="hm-need-sub">${icon("clock", 14)}<span>${T("Waiting on others", "รอคนอื่น")}</span><span class="hm-n">${st.theirs.length}</span>` +
       link(T("Open", "เปิดดู"), "nav", "inbox", `data-needs-tab="others" aria-label="${T("Open Waiting on others", "เปิดดูรายการที่รอคนอื่น")}"`) + "</div>" : "";
-  const head = (more) => `<header class="hm-sec-h"><h2 id="hm-needs-h">${T("Needs you", "รอคุณอยู่")}</h2><span class="hm-n">${T(rows.length + " here", rows.length + " เรื่องที่นี่")}</span>${more}</header>`;
+  const head = (more) => `<header class="hm-sec-h"><h2 id="hm-needs-h">${word("needs", T("Needs you", "รอคุณอยู่"))}</h2><span class="hm-n">${T(rows.length + " here", rows.length + " เรื่องที่นี่")}</span>${more}</header>`;
   if (!rows.length) {
     const elsewhere = attentionItems(s.data, Boolean(workspace(s)?.sample)).owner.filter((item) => item.project.id !== s.workspaceId).length;
     const status = elsewhere
@@ -154,7 +156,7 @@ function agentsTable(s, roster, messages, attention) {
   }).join("");
   const controls = roster.length ? `<span class="hm-range" title="${esc(help)}">${esc(range)}</span>` +
     `<button type="button" class="hm-icon motion-switch" data-act="motion" aria-label="${motion}" title="${motion}" ${s.systemReduced ? "disabled" : ""}>${icon(paused ? "play" : "pause", 12)}</button>` : "";
-  return `<section class="hm-sec monitor" aria-labelledby="hm-agents-h"><header class="hm-sec-h monitor-head"><h2 id="hm-agents-h">${T("Agents", "เอเจนต์")}</h2><span class="hm-n">${roster.length}</span><span class="hm-sp"></span>${controls}</header>` +
+  return `<section class="hm-sec monitor" aria-labelledby="hm-agents-h"><header class="hm-sec-h monitor-head"><h2 id="hm-agents-h">${word("agent", T("Agents", "เอเจนต์"))}</h2><span class="hm-n">${roster.length}</span><span class="hm-sp"></span>${controls}</header>` +
     (roster.length ? `<div class="hm-table channels" role="list" aria-label="${T("Agents in this workspace", "เอเจนต์ในโปรเจกต์นี้")}">${rows}</div>` +
       (roster.length > 8 ? `<div class="hm-more">${btn(T("View all " + roster.length + " sessions", "ดูทั้งหมด " + roster.length + " เซสชัน"), "choose-session", { cls: "text-button hm-link" })}</div>` : "")
       : `<div class="hm-empty monitor-empty"><p>${T("Sessions you launch or link in this folder will appear here.", "เซสชันที่คุณเปิดหรือเชื่อมในโฟลเดอร์นี้จะแสดงที่นี่")}</p>${btn(T("New session", "เซสชันใหม่"), "new-session", { cls: "hm-btn", glyph: "plus" })}</div>`) + "</section>";
@@ -175,9 +177,9 @@ function sharedWork(s, cards, roster, messages) {
       : (existing ? T("Bring your sessions onto a task", "ให้เซสชันของคุณทำงานร่วมกัน") : T("Give your sessions a shared task", "สร้างงานให้เซสชันของคุณทำร่วมกัน"));
     const hint = needsSession
       ? (w?.folderless ? T("Link an existing terminal, or attach a folder to launch a coding tool.", "เชื่อมเทอร์มินัลที่มีอยู่ หรือแนบโฟลเดอร์เพื่อเปิดเครื่องมือเขียนโค้ด") : T("Launch a coding tool or link a terminal. Two sessions can use the same tool and checkout.", "เปิดเครื่องมือเขียนโค้ดหรือเชื่อมเทอร์มินัล สองเซสชันใช้เครื่องมือและโฟลเดอร์เดียวกันได้"))
-      : T("Choose the participants who should receive questions on this task.", "เลือกผู้ร่วมงานที่จะรับคำถามของงานนี้");
+      : T("Choose the agents who should receive questions on this task.", "เลือกเอเจนต์ที่จะรับคำถามของงานนี้");
     const action = needsSession ? btn(T("New session", "เซสชันใหม่"), "new-session", { cls: "hm-btn", glyph: "plus" }) : existing
-      ? btn(T("Choose participants", "เลือกผู้ร่วมงาน"), "task-people", { id: existing.id, cls: "hm-btn", glyph: "chat" })
+      ? btn(T("Choose agents", "เลือกเอเจนต์"), "task-people", { id: existing.id, cls: "hm-btn", glyph: "chat" })
       : btn(T("Create a task", "สร้างงาน"), "new-task", { cls: "hm-btn", glyph: "plus" });
     return `<div class="shared-work getting-started"><div class="shared-label">${icon("chat", 14)}<span>${T("Shared work", "งานที่ทำร่วมกัน")}</span></div><h3>${esc(title)}</h3><p>${esc(hint)}</p>${action}</div>`;
   }
@@ -201,7 +203,7 @@ function sharedWork(s, cards, roster, messages) {
   return `<div class="shared-work" aria-labelledby="shared-title"><div class="shared-intro">` +
     `<div class="shared-label"><span class="hm-stage">${stageRing(stageTone(stepOf), stageWord(task.stage, stepOf?.label))}${esc(stageWord(task.stage, stepOf?.label))}</span><span>${esc(plural(members.length, "agent", "เอเจนต์ {n}"))}</span></div>` +
     `<h3 id="shared-title">${esc(task.title)}</h3></div>` +
-    `<div class="exchange-preview"><h4>${label}</h4>${preview || '<p class="exchange-empty">' + T("Open the thread to ask a participant a question or share a file reference.", "เปิดบทสนทนาเพื่อถามผู้ร่วมงานหรือแชร์ไฟล์อ้างอิง") + '</p>'}</div>` +
+    `<div class="exchange-preview"><h4>${label}</h4>${preview || '<p class="exchange-empty">' + T("Open the thread to ask an agent a question or share a file reference.", "เปิดบทสนทนาเพื่อถามเอเจนต์หรือแชร์ไฟล์อ้างอิง") + '</p>'}</div>` +
     `<div class="shared-actions">${btn(T("Open conversation", "เปิดบทสนทนา"), "task", { id: task.id, cls: "button primary open-conversation", tail: "arrow", attrs: target ? 'data-at="' + esc(target) + '"' : "" })}` +
     `${btn("", "copy-task-brief", { id: task.id, cls: "hm-icon", glyph: "copy", title: T("Copy ready-to-paste brief & board commands for any AI agent", "คัดลอก brief และคำสั่งบอร์ดไปวางให้เอเจนต์ตัวไหนก็ได้"), attrs: `aria-label="${T("Copy agent brief", "คัดลอก brief ให้เอเจนต์")}"` })}` +
     `${shared.length > 1 ? link(T("Open task board", "เปิดบอร์ดงาน"), "nav", "board") : ""}</div></div>`;
@@ -305,7 +307,7 @@ export function home(s) {
     `<details class="hm-menu"><summary class="hm-icon" title="${T("More", "เพิ่มเติม")}" aria-label="${T("More actions", "คำสั่งเพิ่มเติม")}">${icon("dots", 14)}</summary><div class="hm-menu-pop" role="menu">${menu}</div></details>`;
   return `<div class="hm" data-place="${esc(w?.id || "")}">` +
     `<header class="hm-head"><h1>${icon("home", 15)}<span>${T("Home", "หน้าแรก")}</span></h1>${topic}<div class="hm-acts">${actions}</div></header>` +
-    `<div class="hm-body">${w?.sample ? "" : awayCard(s, st.owner)}${kpis(st)}` +
+    `<div class="hm-body">${w?.sample ? "" : awayCard(s, st.owner) + firstDayCard(s, w, roster, cards, all)}${kpis(st)}` +
     `<div class="hm-grid"><div class="hm-col">${needsBlock(s, st)}${agentsTable(s, roster, all, st.attention)}</div>` +
     `<div class="hm-col">${chatCard(s, cards, roster, all)}${tasksCard(s, cards, st)}</div></div>` +
     recent(s, all) + "</div></div>";

@@ -2,7 +2,7 @@
 // first. A tab of the Needs you view (needs.js) with the same list, pane and A / D keys as approvals.
 // The rows come from the snapshot's `review` (store/away.rs). Accept moves the card to the project's
 // last column; Send back posts the owner's note to the agent and moves the card one column back.
-import { ago, btn, esc, icon, projectStages } from "./visuals.js";
+import { ago, btn, esc, icon, projectStages, stageWord } from "./visuals.js";
 import { agentFace } from "./faces.js";
 import { markdown } from "./reader.js";
 import { chatTh } from "./chat-th.js";
@@ -23,13 +23,43 @@ export function checkItems(data, sample = false) {
 
 /** Where Accept and Send back put a card: the first finished column, and the one before its own. */
 export function checkStages(data, card) {
-  const steps = projectStages(data, card.workspaceId);
+  const steps = projectStages(data, card.workspaceId).map((step) => ({ ...step, label: stageWord(step.stage, step.label) }));
   const at = steps.findIndex((step) => step.stage === card.stage);
   return { done: steps.find((step) => step.done) || null, back: steps[Math.max(0, at - 1)]?.stage === card.stage ? null : steps[at - 1] || null };
 }
 
 /** First line of the agent's words, for the list. */
 export const resultLine = (card) => String(card.result?.body || "").split("\n").map((x) => x.replace(/^[#>*\-\s]+/, "").replace(/[*`_]/g, "").trim()).find(Boolean) || "";
+
+/** The note that goes with Send back: in the Needs you pane, and in the dialog from a card's menu. */
+export function backForm(id, who, back, dialog = false) {
+  const field = dialog ? "task-back-note" : "ny-back", send = icon("send", 13) + esc(L("Send back", "ส่งกลับ"));
+  const where = esc(who ? L(`${who} gets this note and the card goes back to ${back.label}.`, `${who} จะได้รับข้อความนี้ และการ์ดจะกลับไปที่ ${back.label}`)
+    : L(`The note goes on the card and it goes back to ${back.label}.`, `ข้อความจะอยู่บนการ์ด และการ์ดจะกลับไปที่ ${back.label}`));
+  const cancel = esc(L("Cancel", "ยกเลิก"));
+  return `<form class="${dialog ? "task-back-form" : "ny-answer"}" data-form="check-back" data-id="${esc(id)}"><label for="${field}">${esc(L("What should change?", "อยากให้แก้อะไร"))}</label>` +
+    `<textarea id="${field}" name="body" required rows="${dialog ? 4 : 3}" maxlength="12000" data-draft="check-${esc(id)}"${dialog ? " autofocus" : ""}></textarea>` +
+    (dialog
+      ? `<p class="field-note">${where}</p><div class="modal-foot"><button type="button" class="button" data-act="close-modal">${cancel}</button><button type="submit" class="button primary">${send}</button></div>`
+      : `<div class="ny-answer-foot"><small>${where}</small><button type="button" class="ny-ghost" data-act="check-cancel">${cancel}</button><button type="submit" class="ny-btn is-primary">${send}</button></div>`) + "</form>";
+}
+
+/** Who a card in review can go back to, or null: `{ card, back, agent }`. */
+export function sendBackTo(data, id) {
+  const card = (data?.review || []).find((row) => row.taskId === id), back = card && checkStages(data, card).back;
+  return back ? { card, back, agent: data.sessions.find((x) => x.id === card.sessionId) || null } : null;
+}
+
+/** Dialog "task-back": Send back from a card's menu (task-menu.js), without leaving the page. */
+export function taskBackDialog(s) {
+  const to = sendBackTo(s.data, s.dialog.id), close = esc(L("Close dialog", "ปิด"));
+  const who = to?.agent?.name || "";
+  return `<div class="modal-inner" data-dialog="task-back"><div class="modal-head"><h2 id="modal-title">${esc(who ? L(`Send back to ${who}`, `ส่งกลับให้ ${who}`) : L("Send back", "ส่งกลับ"))}</h2>` +
+    `<button type="button" class="icon-button" data-act="close-modal" title="${close}" aria-label="${close}">${icon("x", 16)}</button></div>` +
+    `<p class="form-hint">${esc(s.dialog.title)}</p>` +
+    (to ? backForm(s.dialog.id, who, to.back, true)
+      : `<p class="form-hint">${esc(L("This card is no longer waiting for your check.", "การ์ดนี้ไม่ได้รอตรวจแล้ว"))}</p>`) + "</div>";
+}
 
 export function checkListItem(item, on) {
   const { row, project, session, card } = item;
@@ -55,12 +85,7 @@ export function checkDetail(s, item) {
   const goal = card.goal ? `<div class="ny-goal"><small>${esc(L("What was asked", "โจทย์ที่ให้ไว้"))}</small><p>${esc(card.goal)}</p></div>` : "";
   const backing = s.checkBack === row.id && stages.back;
   const acts = backing
-    ? `<form class="ny-answer" data-form="check-back" data-id="${esc(row.id)}"><label for="ny-back">${esc(L("What should change?", "อยากให้แก้อะไร"))}</label>` +
-      `<textarea id="ny-back" name="body" required rows="3" maxlength="12000" data-draft="check-${esc(row.id)}"></textarea>` +
-      `<div class="ny-answer-foot"><small>${esc(who ? L(`${who} gets this note and the card goes back to ${stages.back.label}.`, `${who} จะได้รับข้อความนี้ และการ์ดจะกลับไปที่ ${stages.back.label}`)
-        : L(`The note goes on the card and it goes back to ${stages.back.label}.`, `ข้อความจะอยู่บนการ์ด และการ์ดจะกลับไปที่ ${stages.back.label}`))}</small>` +
-      `<button type="button" class="ny-ghost" data-act="check-cancel">${esc(L("Cancel", "ยกเลิก"))}</button>` +
-      `<button type="submit" class="ny-btn is-primary">${icon("send", 13)}${esc(L("Send back", "ส่งกลับ"))}</button></div></form>`
+    ? backForm(row.id, who, stages.back)
     : "";
   const main = backing ? "" :
     (stages.done ? `<button type="button" class="ny-btn is-primary is-approve" data-act="check-accept" data-id="${esc(row.id)}" data-key="a" aria-keyshortcuts="A">${icon("check", 14)}${esc(L("Accept", "รับงาน"))}</button><kbd aria-hidden="true">A</kbd>` : "") +
@@ -79,7 +104,7 @@ export const checkEmpty = () => `<div class="ny-empty"><span class="ny-glyphbox"
   `<p>${esc(L("When an agent moves a card to In review, it appears here with what the agent said about it.", "เมื่อเอเจนต์ย้ายการ์ดไปช่องรอตรวจ การ์ดจะมาอยู่ที่นี่พร้อมสิ่งที่เอเจนต์รายงานไว้"))}</p></div>`;
 
 /** Accept, Send back and See changed files. `openCard(id)` opens the card, `openChanges(sessionId)` its diff. */
-export function installReadyCheck({ state, invoke, refresh, paint, announce, openCard, openChanges }) {
+export function installReadyCheck({ state, invoke, refresh, paint, announce, openCard, openChanges, closeModal }) {
   let busy = false;
   const cardOf = (id) => (state.data.review || []).find((card) => card.taskId === id);
   const run = async (work) => {
@@ -125,6 +150,7 @@ export function installReadyCheck({ state, invoke, refresh, paint, announce, ope
       await invoke("task.move", { taskId: id, stage: back.stage, fromStage: card.stage });
       await invoke("message.post", { taskId: id, body, ...(agent ? { kind: "question", recipientId: agent.id } : { kind: "note" }) });
       state.checkBack = "";
+      if (state.dialog?.type === "task-back") closeModal();
       form.reset();
       form.elements.body.dispatchEvent(new Event("input", { bubbles: true }));
       await refresh();

@@ -3,7 +3,7 @@
 // Logic: tabs per workspace + task keyed by tool + resource (reopen selects), close / close others /
 // close all (Details stays), overflow layout, persistence validation, width clamp to 60%.
 // Markup: pinned Details tab holding Files / Steps / People / Card, launcher (5 tools, Background
-// tasks with live status, Side question = Ask a participant), 44 px strip when closed, escaping.
+// tasks with live status, Side question = Ask an agent), 44 px strip when closed, escaping.
 // Chrome (CHROME_PATH): the same in the real app with the visual fixtures, open / reselect / close
 // tabs, "N more" menu, collapse to the strip and reopen, drag/keyboard width up to 60%, Esc returns
 // focus to the opener, and no job is stopped by any of it. Screenshots go to
@@ -127,7 +127,7 @@ const base = (extra = {}) => ({
   assert.equal((html.match(/<aside /g) || []).length, 1);
 
   // Launcher: all five tools are live,
-  // Side question = Ask a participant.
+  // Side question = Ask an agent.
   RP.selectSurface(s, "launcher");
   html = drawer(s, card);
   assert.match(html, /data-surface="launcher"/);
@@ -138,7 +138,7 @@ const base = (extra = {}) => ({
   assert.match(html, /data-act="panel-open" data-id="terminal"><svg[\s\S]*?Terminal<\/span><small class="launch-hint">This card&#39;s folder</, "Terminal is live (P2)");
   assert.match(html, /data-act="panel-open" data-id="review"><svg[\s\S]*?Review changes<\/span><small class="launch-hint">This card&#39;s branch vs main</, "Review changes ships in P4");
   assert.match(html, /data-act="panel-open" data-id="file"><svg[\s\S]*?Open file<\/span><small class="launch-hint">Files in this folder</, "Open file shipped in P3");
-  assert.match(html, /data-act="investigate" data-id="t" title="Ask a participant">[\s\S]*?Side question<\/span><small class="launch-hint">Not posted to this card</);
+  assert.match(html, /data-act="investigate" data-id="t" title="Ask an agent">[\s\S]*?Side question<\/span><small class="launch-hint">Not posted to this card</);
   // Background tasks: every agent on the card with live status; Needs you from the pending request.
   assert.match(html, /Background tasks<\/span> <span class="count">3<\/span><small class="bg-scope">All agents on this card</);
   assert.match(html, /data-act="request" data-id="q1" data-state="needsYou">[\s\S]*?Approve: git push origin s1-controls[\s\S]*?Claude-EH · waiting[\s\S]*?>Needs you</);
@@ -338,7 +338,7 @@ try {
   assert.ok(tasks.length >= 1, "Background tasks lists the agents on #general");
   await a.shot("01-launcher.png");
   await a.click('#sheet .launch-row[data-act="investigate"]');
-  await a.until(() => document.querySelector("#modal[open]")?.textContent.includes("Ask a participant"), "Side question opens Ask a participant");
+  await a.until(() => document.querySelector("#modal[open]")?.textContent.includes("Ask an agent"), "Side question opens Ask an agent");
   await a.ev(() => { document.querySelector("#modal").close(); return true; });
   assert.deepEqual(a.errors, []);
   await a.page.close();
@@ -481,7 +481,7 @@ try {
   assert.deepEqual(d.errors, []);
   await d.page.close();
 
-  console.log("PASS right panel in Chrome: Details tab content, launcher (Browser enabled, Side question = Ask a participant, Background tasks), open / reselect / close tabs, N more menu, 44 px strip and reopen, width 182 px to 60%, Maximize, narrow panel, Esc to opener, tabs and width persist, no job stopped. Screenshots: tests/visual/out/right-panel/");
+  console.log("PASS right panel in Chrome: Details tab content, launcher (Browser enabled, Side question = Ask an agent, Background tasks), open / reselect / close tabs, N more menu, 44 px strip and reopen, width 182 px to 60%, Maximize, narrow panel, Esc to opener, tabs and width persist, no job stopped. Screenshots: tests/visual/out/right-panel/");
 } finally {
   await browser.close();
   server.close();

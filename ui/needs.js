@@ -5,6 +5,7 @@
 // "Waiting on others" questions); every action is the same data-act as before (request, input,
 // open-session-terminal, session, task, answer, the input form). Spaces have no Needs you data yet,
 // so only Local places (one group per project) are listed.
+import { word } from "./words.js";
 import { ago, btn, esc, icon, modes, roomDeviceLabel, shortcutKey } from "./visuals.js";
 import { attentionItems, isGlobal } from "./portfolio.js";
 import { TABLE_MARK } from "./spaces.js";
@@ -218,7 +219,7 @@ export function needsView(s) {
   const seg = `<div class="ny-seg" role="tablist" aria-label="${T("Queue", "คิว")}">` +
     [["you", T("Your queue", "คิวของคุณ"), model.owner.length], ["check", T("Ready to check", "รอตรวจ"), model.check.length], ["others", T("Waiting on others", "รอคนอื่น"), model.external.length]].map(([id, label, n]) =>
       `<button type="button" role="tab" data-act="needs-tab" data-id="${id}" aria-selected="${model.tab === id}" tabindex="${model.tab === id ? 0 : -1}">${esc(label)} <span class="n">${n}</span></button>`).join("") + "</div>";
-  const head = `<header class="ny-head"><h1>${icon("inbox", 15)}<span>${esc(th ? "รอคุณอยู่" : "Needs you")}</span></h1><span class="ny-topic">${esc(topic)}</span><div class="ny-acts-h">${allBtn}${seg}</div></header>` + phoneAlert(s);
+  const head = `<header class="ny-head"><h1>${icon("inbox", 15)}${word("needs", th ? "รอคุณอยู่" : "Needs you")}</h1><span class="ny-topic">${esc(topic)}</span><div class="ny-acts-h">${allBtn}${seg}</div></header>` + phoneAlert(s);
   const scopeAttr = scope ? ` data-space="${esc(scope.id)}"` : "";
   if (!model.ordered.length) return `<div class="ny" data-tab="${model.tab}"${scopeAttr}>${head}<div class="ny-body is-empty">${emptyQueue(model.tab, scope, th)}</div></div>`;
   const key = model.selected ? needsKey(model.selected) : "";

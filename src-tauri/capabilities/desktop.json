@@ -1,10 +1,11 @@
 {
   "identifier": "desktop",
-  "description": "The local Century window can receive board changes and control its title bar and appearance.",
+  "description": "The local Century window can receive board changes and control its title bar, size and appearance.",
   "windows": ["main"],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "core:webview:allow-set-webview-zoom",
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize",
     "core:window:allow-minimize",

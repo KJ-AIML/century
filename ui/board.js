@@ -127,7 +127,7 @@ export function boardError(title, message) {
 // ---------- Local ----------
 
 function memberStrip(members, taskId, attention) {
-  if (!members.length) return `<button type="button" class="board-add-members bd-add-members" data-act="task-people" data-id="${esc(taskId)}" title="${T("Add participants to this task", "เพิ่มผู้ร่วมงานในงานนี้")}">${icon("plus", 12)}${T("Add sessions", "เพิ่มเซสชัน")}</button>`;
+  if (!members.length) return `<button type="button" class="board-add-members bd-add-members" data-act="task-people" data-id="${esc(taskId)}" title="${T("Add agents to this task", "เพิ่มเอเจนต์ในงานนี้")}">${icon("plus", 12)}${T("Add sessions", "เพิ่มเซสชัน")}</button>`;
   const avatars = members.map((peer) => {
     const { state, label } = sessionSignal(peer, attention.get(peer.id));
     let status = label;
@@ -258,7 +258,7 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
   }
   const menuItems = [
     canInstallSkill ? `<button type="button" role="menuitem" data-act="install-board-skill" data-id="${esc(project.id)}" title="${T("Install century-board SKILL.md into .agents/skills and .claude/skills", "ติดตั้ง SKILL.md ของ century-board ลงใน .agents/skills และ .claude/skills")}">${icon("terminal", 14)}<span>${T("Install board skill", "ติดตั้ง skill ของบอร์ด")}</span></button>` : "",
-    visible.length ? `<button type="button" role="menuitem" class="board-open-desk" data-act="task" data-id="${esc(visible[0].id)}" title="${T("Read a card beside its participants and evidence", "อ่านการ์ดพร้อมผู้ร่วมงานและหลักฐาน")}">${icon("open", 14)}<span>${T("Open desk", "เปิดบทสนทนา")}</span></button>` : "",
+    visible.length ? `<button type="button" role="menuitem" class="board-open-desk" data-act="task" data-id="${esc(visible[0].id)}" title="${T("Read a card beside its agents and evidence", "อ่านการ์ดพร้อมเอเจนต์และหลักฐาน")}">${icon("open", 14)}<span>${T("Open desk", "เปิดบทสนทนา")}</span></button>` : "",
   ].filter(Boolean).join("");
   const actions = (menuItems ? `<details class="bd-menu"><summary class="bd-icon" title="${T("Board menu", "เมนูบอร์ด")}" aria-label="${T("Board menu", "เมนูบอร์ด")}">${icon("dots", 14)}</summary><div class="bd-menu-pop" role="menu">${menuItems}</div></details>` : "") +
     `<button type="button" class="button primary bd-new" data-act="new-task" data-bd-new>${icon("plus", 14)}${T("New task", "งานใหม่")}<kbd>${modKey()}⇧N</kbd></button>`;
@@ -685,5 +685,7 @@ export function installBoard(app) {
     }
   }, true);
 
-  return { moves, undo, openMenu: (id) => { const el = cardEl(id); if (el) openMenu(el); }, forget: (scope) => moves.forget(scope) };
+  // A local card moved from its menu: the board may not be the page on screen.
+  const move = (id, to) => run({ kind: "local", id, to, scope: state.workspaceId || "" });
+  return { moves, undo, move, openMenu: (id) => { const el = cardEl(id); if (el) openMenu(el); }, forget: (scope) => moves.forget(scope) };
 }

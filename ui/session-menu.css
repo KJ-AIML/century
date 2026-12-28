@@ -62,6 +62,13 @@
 .ctx-item.danger:hover:not([disabled]),
 .ctx-item.danger:focus-visible { background: var(--danger-bg); color: var(--danger); }
 .ctx-item[disabled] { opacity: 0.42; }
+/* Card menu (task-menu.js): stages with the current one ticked, and Send back. */
+.task-menu { min-width: 236px; max-height: calc(100vh - 16px); overflow: auto; }
+.ctx-label { padding: 5px 10px 3px; color: var(--muted); font-size: 11px; }
+.task-menu .ctx-item > span { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.task-menu .ctx-item[aria-checked="true"] { color: var(--text); }
+.ctx-item .avatar.ctx-face { width: 16px; height: 16px; flex: none; }
+.task-menu [data-task-back] small { flex: none; color: var(--muted); font-size: 11px; }
 .place-menu { min-width: min(236px, 96vw); max-height: calc(100vh - 16px); overflow: auto; }
 .place-menu .ctx-item span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .place-menu kbd { margin-left: auto; color: var(--muted); font: inherit; font-size: 11px; white-space: nowrap; }

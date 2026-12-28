@@ -7,7 +7,7 @@
 //
 // Browser opens local pages externally after an explicit user action.
 import { browserSurface, enterAddress } from "./local-pages.js";
-// Side question reuses the existing Ask a participant flow (data-act="investigate").
+// Side question reuses the existing Ask an agent flow (data-act="investigate").
 import { L } from "./chat-th.js";
 import { ago, esc, icon, sessionSignal, statusWords } from "./visuals.js";
 import { cardTools, clampPane } from "./workbench.js";
@@ -248,7 +248,7 @@ export function launcher(s, t, { channel = null, members = [], local = [], activ
     '<button type="button" class="launch-row" data-act="panel-open" data-id="' + tool.id + '"' + (toolReady(s, tool.id) ? "" : ' disabled aria-disabled="true"') + ">" +
     icon(tool.glyph, 15) + '<span class="launch-label">' + esc(L(tool.label)) + '</span><small class="launch-hint">' + esc(toolReady(s, tool.id) ? hints[tool.id] : L("Coming soon")) + "</small></button>").join("");
   const askLabel = L("Side question");
-  const side = match(askLabel) ? '<button type="button" class="launch-row" data-act="investigate" data-id="' + esc(t.id) + '"' + (members.length ? "" : ' disabled aria-disabled="true"') + ' title="' + esc(L("Ask a participant")) + '">' +
+  const side = match(askLabel) ? '<button type="button" class="launch-row" data-act="investigate" data-id="' + esc(t.id) + '"' + (members.length ? "" : ' disabled aria-disabled="true"') + ' title="' + esc(L("Ask an agent")) + '">' +
     icon("ask", 15) + '<span class="launch-label">' + esc(askLabel) + '</span><small class="launch-hint">' +
     esc(members.length ? L("Not posted to") + " " + place : L("Add an agent first")) + "</small></button>" : "";
   const tasks = backgroundTasks(members, local, active).filter((row) => !q || (row.title + " " + row.sub).toLowerCase().includes(q));

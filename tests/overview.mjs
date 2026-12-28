@@ -94,7 +94,7 @@ assert.equal(signalHistory(local, [], [], false, later).history.get("a").at(-1),
 assert.equal(signalHistory(local, [], [], true, later).history.get("a").at(-1), 1);
 assert.match(overview({...state,data:{...state.data,sessions:[]}}),/Start a session in this folder/);
 assert.match(overview({...state,data:{...state.data,sessions:[localConsole.data.sessions[0]]}}),/Add a second session/);
-assert.match(overview(state),/Choose participants/);
+assert.match(overview(state),/Choose agents/);
 console.log("PASS request scope, conversation filtering, board layouts, real and sample signal counts");
 
 const people = [
@@ -135,7 +135,7 @@ const scoped = overview({...collaboration,data:{...collaboration.data,overviewWo
 assert.match(scoped,/Latest question[\s\S]*Which build recorded that\?/);
 assert.doesNotMatch(scoped,/Latest exchange/);
 const taskDrawer = drawer(collaboration,shared);
-assert.match(taskDrawer, /class="members-heading"><h3>Participants<\/h3><span class="count">3/);
+assert.match(taskDrawer, /class="members-heading"><h3>Agents<\/h3><span class="count">3/);
 assert.match(taskDrawer, /data-act="manage-members" data-id="share"/);
 assert.match(taskDrawer, /data-act="copy-task-brief" data-id="share"/);
 assert.match(taskDrawer, /data-act="copy-task-brief" data-id="share"[^>]+data-session="c1"/);

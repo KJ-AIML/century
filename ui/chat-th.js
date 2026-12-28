@@ -32,16 +32,16 @@ const DICT = {
   "Show the pinned brief": "แสดง brief ที่ปักหมุด", "Remote": "อีกเครื่อง", "Auto": "อัตโนมัติ", "On call": "พร้อมรับงาน",
   "Other device": "อีกเครื่อง", "Answers @mentions": "ตอบ @mention",
   "In Century": "ใน Century", "Native": "เทอร์มินัลของระบบ", "Tracked": "ติดตามอยู่",
-  "Add or remove participants": "เพิ่มหรือนำผู้ร่วมงานออก", "Open this card's terminal": "เปิดเทอร์มินัลของการ์ดนี้",
+  "Open this card's terminal": "เปิดเทอร์มินัลของการ์ดนี้",
   "Add or remove agents": "เพิ่มหรือนำเอเจนต์ออก", "Open this channel's terminal": "เปิดเทอร์มินัลของห้องนี้",
   "Channel tools": "เครื่องมือของห้อง", "Channel conversation": "บทสนทนาในห้อง", "Read channel messages": "อ่านข้อความในห้อง",
   // inspector
   "Files": "ไฟล์", "Steps": "ขั้นตอน", "People": "คน", "Card": "การ์ด", "Channel": "ห้อง", "Task steps": "ขั้นตอนงาน", "Steps complete": "ขั้นตอนเสร็จครบ",
-  "Participants": "ผู้ร่วมงาน", "Manage": "จัดการ", "No sessions have joined this task.": "ยังไม่มีเซสชันเข้าร่วมงานนี้",
+  "Agents": "เอเจนต์", "Manage": "จัดการ", "No sessions have joined this task.": "ยังไม่มีเซสชันเข้าร่วมงานนี้",
   "Agents in this channel": "เอเจนต์ในห้องนี้", "No agents have joined this channel.": "ยังไม่มีเอเจนต์เข้าห้องนี้",
-  "Task stage": "สถานะงาน", "Close details": "ปิดรายละเอียด", "Task context": "บริบทของงาน", "No participants yet": "ยังไม่มีผู้ร่วมงาน",
+  "Task stage": "สถานะงาน", "Close details": "ปิดรายละเอียด", "Task context": "บริบทของงาน", "No agents yet": "ยังไม่มีเอเจนต์",
   "About this channel": "เกี่ยวกับห้องนี้", "Copy channel ID": "คัดลอก ID ของห้อง", "Copy task ID": "คัดลอก ID ของงาน",
-  "Open terminal": "เปิดเทอร์มินัล", "Install board skill": "ติดตั้ง skill ของบอร์ด", "Ask a participant": "ถามผู้ร่วมงาน",
+  "Open terminal": "เปิดเทอร์มินัล", "Install board skill": "ติดตั้ง skill ของบอร์ด", "Ask an agent": "ถามเอเจนต์",
   "Continue with…": "ส่งต่อให้…", "Copy context": "คัดลอกบริบท", "Attach folder": "แนบโฟลเดอร์", "Workflow": "ขั้นตอนงาน", "Exchange": "บทสนทนาล่าสุด",
   "Questions": "คำถาม", "Decisions": "การตัดสินใจ", "Results": "ผลลัพธ์", "Waiting on a response": "รอคำตอบอยู่",
   "This file is on": "ไฟล์นี้อยู่บน", "Ask": "ขอให้", "to share it to share-resources/ so this device can open it.": "แชร์ไฟล์ไว้ใน share-resources/ เพื่อให้เครื่องนี้เปิดได้",
@@ -85,7 +85,7 @@ const DICT = {
   "Restart run": "เริ่มรันใหม่", "Start terminal": "เริ่มเทอร์มินัล",
   // thread
   "Today": "วันนี้", "Yesterday": "เมื่อวาน", "Loading conversation…": "กำลังโหลดบทสนทนา…",
-  "Start the conversation": "เริ่มบทสนทนา", "Ask a question or share a file with the participants.": "ถามคำถามหรือแชร์ไฟล์กับผู้ร่วมงาน",
+  "Start the conversation": "เริ่มบทสนทนา", "Ask a question or share a file with the agents.": "ถามคำถามหรือแชร์ไฟล์กับเอเจนต์",
   "Everyone on task": "ทุกคนในงาน", "Task thread": "บทสนทนาของงาน", "Everyone in this channel": "ทุกคนในห้อง", "Thread": "เธรด", "Response recorded": "บันทึกคำตอบแล้ว", "Waiting on you": "รอคุณอยู่",
   "Load earlier messages": "โหลดข้อความก่อนหน้า",
   "New messages": "ข้อความใหม่", "Jump to the newest messages": "ไปที่ข้อความล่าสุด",
@@ -165,7 +165,7 @@ const DICT = {
   "Nothing here is sent to another session. Restart the agent from Sessions to open its terminal again.": "ข้อความที่นี่ไม่ถูกส่งไปเซสชันอื่น เริ่มเอเจนต์ใหม่จากหน้าเซสชันเพื่อเปิดเทอร์มินัลอีกครั้ง",
   "Open session": "เปิดเซสชัน", "This card's project has no folder, so it has no terminal.": "โปรเจกต์ของการ์ดนี้ไม่มีโฟลเดอร์ จึงเปิดเทอร์มินัลไม่ได้",
   "No shell is open for this card.": "การ์ดนี้ยังไม่ได้เปิดเชลล์", "Start shell": "เปิดเชลล์", "New shell": "เปิดเชลล์ใหม่", "Open in Terminal": "เปิดใน Terminal", "Terminal sessions": "เทอร์มินัลที่เปิดอยู่", "Keys": "ปุ่ม",
-  "Tool": "เครื่องมือ", "Task conversation": "บทสนทนาของงาน", "Read task messages": "อ่านข้อความของงาน", "Task participants": "ผู้ร่วมงาน",
+  "Tool": "เครื่องมือ", "Task conversation": "บทสนทนาของงาน", "Read task messages": "อ่านข้อความของงาน", "Agents on this task": "เอเจนต์",
 };
 
 /** A post by you is stored under the default name "You": say it in the app language. Other names stay. */

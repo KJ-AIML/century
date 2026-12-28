@@ -1,4 +1,5 @@
 import { esc, btn, noItems, icon, sessionSignal, statusWords, withHeartbeat, activityLine } from "./visuals.js";
+import { wordHint } from "./words.js";
 import { L, T, channelTopic } from "./chat-th.js";
 import { contextMeter } from "./context-care.js";
 import { sideRow, sideLabel, sideIconButton, withPresence, presenceOf } from "./sidebar.js";
@@ -102,7 +103,7 @@ export function renderServerRail(s) {
   const items = railItems(s, { tile, letters: spaceTileMark, th });
   const addTip = th ? "สร้างหรือเชื่อมต่อ Space ใหม่" : "Create or connect a Space";
   // R11: on the Welcome no tile is "current" (design empty-*); the + tile stays plain.
-  const addBtn = `<button type="button" class="server-pill is-add" data-act="open-space-create" title="${esc(addTip)}" aria-label="${esc(addTip)}"><span aria-hidden="true">+</span></button>`;
+  const addBtn = `<button type="button" class="server-pill is-add" data-act="open-space-create" title="${esc(addTip + " · " + wordHint("space"))}" aria-label="${esc(addTip)}"><span aria-hidden="true">+</span></button>`;
   const localOn = !activeId && !isEmptyWelcome;
   const version = s.data?.appVersion ? ` · Century ${s.data.appVersion}` : "";
   const localTip = (th ? "Local (เครื่องนี้)" : "Local · this computer") + version;

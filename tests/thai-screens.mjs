@@ -17,7 +17,7 @@ const read = (name) => readFileSync(new URL(`../ui/${name}`, import.meta.url), "
 // ---------- words that stay as they are in Thai ----------
 const NAMES = [
   // products, companies and CLIs
-  "Century", "Century Relay", "Cloud Relay", "Cloudflare", "Worker", "Dock", "Cloudflare Workers", "Codex", "Claude", "Claude Code", "Grok", "Agy", "Antigravity", "OpenCode", "Pi", "Pi Coding Agent", "Gemini",
+  "Crab", "Hussle", "Century", "Century Relay", "Cloud Relay", "Cloudflare", "Worker", "Dock", "Cloudflare Workers", "Codex", "Claude", "Claude Code", "Grok", "Agy", "Antigravity", "OpenCode", "Pi", "Pi Coding Agent", "Gemini",
   "Git", "GitHub", "Finder", "Explorer", "Terminal", "Windows Terminal", "macOS", "Windows", "Linux", "Mac", "PC", "Black", "Graphite", "Light", "Coral", "Jade", "Sky", "Saffron", "Rose", "Ink",
   "Operator", "Lead", "Retry Lab", "Century Studio", "Century Jang", "Dev", "English", "Liquid", "Flat", "Orbit", "Dial", "Wave",
   // places

@@ -1,3 +1,4 @@
+import { word, wordHint } from "./words.js";
 import { agentPages } from "./local-pages.js";
 import { activeRelay, relayBanner } from "./space-relay.js";
 import { collaborationBoard } from "./board.js";
@@ -261,7 +262,7 @@ export function rail(s) {
     const label = person.name + " · " + signal.label;
     return '<button type="button" data-act="session" data-id="'+esc(person.id)+'" title="'+esc(label)+'" aria-label="'+esc(label)+'">'+
       sessionMark(signal.state)+'<span>'+esc(person.name)+'</span></button>';
-  }).join("") + (participants.length > 3 ? btn("+"+(participants.length-3),"desk-tab",{id:"people",cls:"presence-more",title:T("See all participants", "ดูผู้ร่วมงานทั้งหมด")}) : "");
+  }).join("") + (participants.length > 3 ? btn("+"+(participants.length-3),"desk-tab",{id:"people",cls:"presence-more",title:T("See all agents", "ดูเอเจนต์ทั้งหมด")}) : "");
 
   // Header: place name opens today's project menu (switch, New project, Open workspace); the
   // trailing buttons are All projects and New session (.rail-tools .rail-start, Ctrl N).
@@ -291,9 +292,9 @@ export function rail(s) {
   const navRows = [
     !global && {view:"overview", label:crumbWord("Home"), glyph:"home", current:homeOn},
     global && {view:"projects", label:crumbWord("Projects"), glyph:"stack", current:s.view === "projects"},
-    {view:"inbox", label:crumbWord("Needs you"), glyph:"inbox", current:s.view === "inbox", badge:waiting || ""},
+    {view:"inbox", label:crumbWord("Needs you"), glyph:"inbox", current:s.view === "inbox", badge:waiting || "", title:wordHint("needs")},
     !global && {view:"board", label:crumbWord("Board"), glyph:"board", current:s.view === "board", count:tasks(s).length || ""},
-    !global && {view:"sessions", label:crumbWord(T("Sessions", "เซสชัน")), glyph:"people", current:s.view === "sessions", count:roster.length || ""},
+    !global && {view:"sessions", label:crumbWord(T("Sessions", "เซสชัน")), glyph:"people", current:s.view === "sessions", count:roster.length || "", title:wordHint("session")},
     !global && {act:"sidebar-terminal", label:crumbWord("Terminal"), glyph:"terminal", current:s.view === "terminal", count:term.count || "", title:termTip,
       dot:term.signal === "attention" ? "warn" : term.signal === "unread" ? "info" : term.signal === "working" ? "work" : "",
       muted:!termOk && !term.count, attrs:(!termOk && !term.count) ? 'aria-disabled="true"' : ""},
@@ -399,7 +400,7 @@ export function sessionBoardRows(s, chosen) {
   const memberships = joined.map(task => {
     const count = groups.get(task.id).length;
     return `<button type="button" class="session-team-task" data-act="task" data-id="${esc(task.id)}">
-      ${icon("card", 14)}<strong>${esc(task.title)}</strong><small>${T(`${count} ${count === 1 ? "participant" : "participants"}`, `ผู้ร่วมงาน ${count}`)}</small></button>`;
+      ${icon("card", 14)}<strong>${esc(task.title)}</strong><small>${T(`${count} ${count === 1 ? "agent" : "agents"}`, `เอเจนต์ ${count}`)}</small></button>`;
   }).join("");
   const messages = sortNew([...rows.values()]).slice(0, 8).map(message => {
     const recipient = namedSession(s, message.recipientId);
@@ -464,7 +465,7 @@ function sessionsHead(s, roster, attention) {
   const working = roster.filter(x => effectiveSessionSignal(x, attention.get(x.id)).state === "working").length;
   const topic = T(roster.length + " in " + (w?.name || "this workspace") + " · " + working + " working", `${roster.length} เซสชันใน ${w?.name || "โปรเจกต์นี้"} · กำลังทำงาน ${working}`);
   const mac = /Mac/i.test(globalThis.navigator?.platform || "");
-  return `<header class="ss-head"><h1>${icon("people", 15)}<span>${T("Sessions", "เซสชัน")}</span></h1><span class="ss-topic">${esc(topic)}</span>` +
+  return `<header class="ss-head"><h1>${icon("people", 15)}${word("session", T("Sessions", "เซสชัน"))}</h1><span class="ss-topic">${esc(topic)}</span>` +
     `<div class="ss-acts"><button type="button" class="ss-btn primary" data-act="new-session" title="${T("Add another AI session to this workspace", "เพิ่มเซสชัน AI ในโปรเจกต์นี้")}">${icon("plus", 14)}<span>${T("New session", "เซสชันใหม่")}</span><kbd>${mac ? "⌘N" : "Ctrl N"}</kbd></button></div></header>`;
 }
 export function sessionsPage(s) {
@@ -704,7 +705,7 @@ function cardContext(s, t, members, workflow, channel) {
   const heading = channel ? L("About this channel") : L("Task context");
   const goal = channel ? channelTopic(channel.topic || t.goal) : t.goal;
   return '<section class="desk-figure conv-card-context" aria-label="'+esc(heading)+'"><h3>'+esc(heading)+'</h3>'+
-    '<p class="conv-card-people">'+esc(people||L("No participants yet"))+'</p>'+
+    '<p class="conv-card-people">'+esc(people||L("No agents yet"))+'</p>'+
     (goal ? '<p class="task-goal">'+esc(goal)+'</p>' : '')+
     '<div class="figure-paper">'+controls+body+'</div></section>';
 }
@@ -811,7 +812,7 @@ export function drawer(s, t) {
     canTerminal ? btn(L("Open terminal"),"task-terminal",{cls:"button primary",id:t.id,glyph:"terminal"}) : "")+
     btn(L("Copy agent brief"),"copy-task-brief",{id:t.id,glyph:"copy"})+
     (canInstallSkill ? btn(L("Install board skill"),"install-board-skill",{id:project.id,glyph:"guide"}) : "")+
-    (members.length ? btn(L("Ask a participant"),"investigate",{id:t.id,glyph:"ask"}) : "")+
+    (members.length ? btn(L("Ask an agent"),"investigate",{id:t.id,glyph:"ask"}) : "")+
     btn(L("Continue with…"),"handoff",{id:t.id,glyph:"arrow"})+btn(L("Copy context"),"copy-context",{id:t.id,glyph:"copy"})+btn(L(channel ? "Copy channel ID" : "Copy task ID"),"copy-task-id",{cls:"text-button",id:t.id});
   // View header: title, stage, topic, actions.
   const stageRow = workflow.find(row => row.stage === t.stage);
@@ -836,7 +837,7 @@ export function drawer(s, t) {
     '</div></header>';
   const rosterBar = '<div class="desk-roster-bar conv-roster" aria-label="' + T("Session delivery status", "สถานะการส่งถึงเซสชัน") + '"><span class="conv-roster-label">'+(channel ? L("In this channel") : L("On this card"))+'</span>'+
     members.map(person => rosterChip(s, person, active, liveTerminals)).join("")+
-    btn(L("Add"),"manage-members",{id:t.id,cls:"conv-roster-add",glyph:"plus",title:L(channel ? "Add or remove agents" : "Add or remove participants")})+'</div>';
+    btn(L("Add"),"manage-members",{id:t.id,cls:"conv-roster-add",glyph:"plus",title:L(channel ? "Add or remove agents" : "Add or remove agents")})+'</div>';
   const requests = local.length ? '<section class="desk-requests"><h3>'+L("Waiting on a response")+' <span class="count">'+local.length+'</span></h3>'+local.map(item=>item.kind==="prompt"?btn(item.row.label,"jump-question",{id:item.row.questionId||"",cls:"desk-request",glyph:"ask",tail:"right"}):btn(item.row.label,item.kind==="approval"?"request":item.kind==="terminal"?"open-session-terminal":item.kind==="input"?"input":"session",{id:item.row.id,cls:"desk-request",glyph:item.kind==="approval"?"prompt":item.kind==="terminal"?"terminal":"ask",tail:"right"})).join("")+'</section>' : "";
   // Batch 2 P1: the strip stays while closed, except when the Members drawer has the right side.
   const strip = !open && !(channel && s.members?.open?.[channel.spaceId]);
@@ -854,7 +855,7 @@ export function drawer(s, t) {
     '<div class="inspector-scroll" data-scroll="desk-context-'+esc(t.id)+'-'+tab+'" data-follow="off">'+
     '<section class="desk-evidence"'+(tab==="evidence"?'':' hidden')+'><div id="artifact-files"></div><div id="task-evidence"></div>'+requests+'</section>'+
     '<section class="task-steps"'+(tab==="steps"?'':' hidden')+'><h3>'+L(channel ? "Steps" : "Task steps")+'</h3><div id="task-steps"></div></section>'+
-    '<section class="task-members" aria-label="'+L(channel ? "Agents in this channel" : "Task participants")+'"'+(tab==="people"?'':' hidden')+'><div class="members-heading"><h3>'+L(channel ? "Agents in this channel" : "Participants")+'</h3><span class="count">'+members.length+'</span>'+
+    '<section class="task-members" aria-label="'+L(channel ? "Agents in this channel" : "Agents on this task")+'"'+(tab==="people"?'':' hidden')+'><div class="members-heading"><h3>'+L(channel ? "Agents in this channel" : "Agents")+'</h3><span class="count">'+members.length+'</span>'+
     btn(L("Manage"),"manage-members",{id:t.id,cls:"text-button"})+'</div><div class="participants">'+(names||'<p class="muted">'+L(channel ? "No agents have joined this channel." : "No sessions have joined this task.")+'</p>')+'</div>'+memberActions+'</section>'+
     '<section class="desk-details"'+(tab==="details"?'':' hidden')+'>'+(channel ? "" : '<label class="stage-control"><span>'+L("Task stage")+'</span><select data-change="move" data-task="'+esc(t.id)+'">'+stageOptions+'</select></label>')+
     cardContext(s,t,members,workflow,channel)+
@@ -1107,7 +1108,7 @@ export function threadChunks(s, t) {
   const revoked = activeRelay(s)?.revoked && spaceChannelOf(s,t);
   if (s.threadFor !== t.id) return [{key: "", html: sk.region(L("Loading conversation…"), '<div class="sk-thread">' + sk.line(40, "sk-day") +
     sk.MESSAGE_ROWS.map(([n, body]) => sk.messageRow(n, body)).join("") + "</div>")}];
-  if (!s.thread.length) return [{key: "", html: noItems(L("Start the conversation"), L("Ask a question or share a file with the participants."))}];
+  if (!s.thread.length) return [{key: "", html: noItems(L("Start the conversation"), L("Ask a question or share a file with the agents."))}];
   // Agent requests: answer and outcome posts fold into their request card (requests.js).
   const outcomes = threadOutcomes(s.thread);
   const rows = channelThread(s, t).filter(m => !foldedPost(m) && !isTurnMarker(m));
