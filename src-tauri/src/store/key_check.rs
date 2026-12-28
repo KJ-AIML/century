@@ -11,14 +11,16 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
             DELETE FROM provider_key_checks WHERE space_id=new.space_id AND key_name=new.key_name;
         END;")?;
     // A key given to an agent belongs to that provider from then on, checked or not. One for a server of
-    // the owner's own says nothing about the provider.
+    // the owner's own says nothing about the provider. NOT EXISTS, not OR IGNORE: SQLite uses the
+    // conflict rule of the statement that fired the trigger, so saving a profile again would fail.
     for (name, when) in [("insert", "INSERT"), ("update", "UPDATE OF auth_secret")] {
         let trigger = format!("provider_key_bound_{name}");
         let sql = format!("CREATE TRIGGER {trigger} AFTER {when} ON agent_profiles WHEN new.auth_secret<>'' AND new.custom_api='' BEGIN
-            INSERT OR IGNORE INTO provider_key_checks SELECT k.space_id,k.key_name,s.provider,'unchecked',0
+            INSERT INTO provider_key_checks SELECT k.space_id,k.key_name,s.provider,'unchecked',0
             FROM sessions s JOIN local_space_secrets k ON k.key_name=new.auth_secret
               AND k.space_id=(SELECT space_id FROM local_spaces WHERE workspace_id=s.workspace_id ORDER BY onboarded_at DESC,rowid DESC LIMIT 1)
-            WHERE s.id=new.session_id AND s.provider IN ('Claude','Codex','Grok','Agy');
+            WHERE s.id=new.session_id AND s.provider IN ('Claude','Codex','Grok','Agy')
+              AND NOT EXISTS(SELECT 1 FROM provider_key_checks c WHERE c.space_id=k.space_id AND c.key_name=k.key_name);
         END");
         let previous: Option<String> = db.query_row(
             "SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?1",
@@ -453,6 +455,10 @@ mod tests {
         store.apply("agent.profile.set", json!({"sessionId":agent,"auth":{"mode":"apiKey","secret":"TEAM_KEY"}})).unwrap();
         let check = store.team("space-secret-list", &json!({"spaceId":"w"})).unwrap()["keys"][0]["check"].clone();
         assert_eq!((check["provider"].as_str(), check["outcome"].as_str()), (Some("Codex"), Some("unchecked")));
+        // The next save of the same profile, and a second agent on that key, are saved too.
+        store.apply("agent.profile.set", json!({"sessionId":agent,"role":"Reviewer"})).unwrap();
+        let second = store.apply("session.create", json!({"workspaceId":ws,"name":"B","provider":"Codex","mode":"linked","locator":"u"})).unwrap()["id"].clone();
+        store.apply("agent.profile.set", json!({"sessionId":second,"auth":{"mode":"apiKey","secret":"TEAM_KEY"}})).unwrap();
         assert_eq!(store.check_saved_key("w", "TEAM_KEY", Some(("Claude", "invented"))), "conflict");
     }
 
