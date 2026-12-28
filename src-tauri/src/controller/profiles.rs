@@ -89,6 +89,7 @@ impl Controller {
                     if !profile["secretKeys"].as_array().is_some_and(|keys| keys.iter().any(|k|k==name)) {
                         return Err("Choose a saved key for this server.".into());
                     }
+                    self.store.key_fits_own_server(field(&profile, "spaceId")?, name, id)?;
                     self.store.team("space-secret-get", &json!({"spaceId":profile["spaceId"],"keyName":name}))
                         .map_err(|_| "Choose a saved key for this server.")?
                 };
@@ -147,6 +148,7 @@ impl Controller {
         if let (Some((name, key)), Some(space), Some(provider)) = (
             &profile.api_key, raw["spaceId"].as_str(), raw["provider"].as_str(),
         ) {
+            self.store.key_fits_provider(space, name)?;
             let status = self.store.check_saved_key(space, name, Some((provider, key)));
             profile.warnings.extend(key_warning(status).map(str::to_owned));
         }

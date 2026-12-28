@@ -427,6 +427,12 @@ fn set(db: &Connection, p: &Value) -> Result<Value> {
             if crate::agent_launch::api_key_vars(provider).is_empty() {
                 return Err(format!("API key sign-in is not supported by {provider}. It keeps its own login.").into());
             }
+            // Only a new choice: other edits stay possible, and a launch checks again.
+            if p.get("auth").is_some_and(|v| !v.is_null()) {
+                if let Some(space) = space_of(db, text(&current,"workspaceId"))? {
+                    super::key_check::for_provider(db, &space, key)?;
+                }
+            }
             key.to_owned()
         }
         a if matches!(text(a, "mode"), "" | "subscription") => String::new(),
@@ -446,11 +452,9 @@ fn set(db: &Connection, p: &Value) -> Result<Value> {
         ],
     )?;
     if !custom.is_empty() && !auth_secret.is_empty() {
-        // Forget any public-provider result. Keep this alias private even
-        // after its last session switches sign-in methods.
+        // Private even after its last session switches sign-in methods.
         if let Some(space) = space_of(db, text(&current,"workspaceId"))? {
-            db.execute("INSERT OR REPLACE INTO provider_key_checks(space_id,key_name,provider,outcome,checked_at)
-                VALUES(?1,?2,'custom','custom',0)", params![space,auth_secret])?;
+            super::key_check::bind_own_server(db, &space, &auth_secret, id)?;
         }
     }
     get(db, id)
