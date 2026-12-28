@@ -3,12 +3,12 @@ use serde_json::{json, Value};
 use std::io::{self, Read};
 use std::time::{Duration, Instant};
 
-const HELP: &str = "Century local task board
+const HELP: &str = "Century task board
 
   century-board workspaces
   century-board sessions [WORKSPACE_ID]
   century-board tasks [WORKSPACE_ID]
-  century-board card-add WORKSPACE_ID --title TEXT [--goal TEXT] [--stage STAGE] [--top]
+  century-board card-add WORKSPACE_ID --title TEXT [--goal TEXT] [--stage STAGE] [--top] [--local]
   century-board move TASK_ID STAGE [--before TASK_ID | --top]
   century-board thread TASK_ID
   century-board context TASK_ID
@@ -86,6 +86,9 @@ TASK_ID, else to the card where the owner last talked to you, under the owner's 
 {\"status\": \"answered\", \"answers\": [{\"header\", \"question\", \"answer\", \"selected\", \"other\"}]}.
 Without --wait, or when the wait times out, the answer arrives in your inbox as a message
 addressed to you with the same JSON in a ```century-answers block.
+card-add puts the card on the Space's #task-board when the project is in a Space, so every
+computer sees it (list: cards; take: card-claim; move: card-move). A project in no Space, or
+--local, keeps it on this computer (list: tasks; take: join; move: move).
 To put work on the board: create one card directly (card-add); to add more than three, suggest
 them with cards-propose instead. --json takes [{\"title\", \"goal\"?, \"assignee\"?}], 12 cards at
 most (title 200 characters, goal 1200, assignee an agent's name). The owner gets the list under
@@ -189,7 +192,7 @@ fn execute(args: Vec<String>) -> Result<(), String> {
             }
             Value::Array(rows)
         }
-        "card-add" | "move" => card_board(&store, op, &args[1..])?,
+        "card-add" | "move" => card_board(&store, &db, op, &args[1..])?,
         "setup" => century_app::setup_propose::agent_command(&db, &args[1..])?,
         "remember" | "memory" => century_app::memory::agent_command(&db, op, &args[1..])?,
         "cards-propose" => century_app::card_proposals::agent_command(&db, &args[1..])?,
@@ -313,7 +316,7 @@ fn execute(args: Vec<String>) -> Result<(), String> {
 
 /// Agents add and move cards at the end of a column by default, so a batch of
 /// cards keeps the order it was written in (store/board_order.rs).
-fn card_board(store: &Store, op: &str, args: &[String]) -> Result<Value, String> {
+fn card_board(store: &Store, db: &std::path::Path, op: &str, args: &[String]) -> Result<Value, String> {
     let (target, rest) = args.split_first().ok_or_else(|| HELP.to_owned())?;
     let (stage, mut rest) = if op == "move" {
         let (stage, rest) = rest.split_first().ok_or_else(|| HELP.to_owned())?;
@@ -322,14 +325,21 @@ fn card_board(store: &Store, op: &str, args: &[String]) -> Result<Value, String>
         (None, rest)
     };
     let (mut title, mut goal, mut chosen, mut before, mut top) = (None, None, stage, None, false);
+    let (mut local, mut session) = (false, None);
     while let Some((flag, tail)) = rest.split_first() {
         if flag == "--top" {
             top = true;
             rest = tail;
             continue;
         }
+        if flag == "--local" && op == "card-add" {
+            local = true;
+            rest = tail;
+            continue;
+        }
         let (value, tail) = tail.split_first().ok_or_else(|| HELP.to_owned())?;
         match flag.as_str() {
+            "--session" if op == "card-add" => session = Some(value.as_str()),
             "--title" if op == "card-add" => title = Some(value.as_str()),
             "--goal" if op == "card-add" => goal = Some(value.as_str()),
             "--stage" if op == "card-add" => chosen = Some(value.as_str()),
@@ -339,9 +349,16 @@ fn card_board(store: &Store, op: &str, args: &[String]) -> Result<Value, String>
         rest = tail;
     }
     if op == "card-add" {
+        let title = title.ok_or("Supply --title for the new card.")?;
+        if !local {
+            let card = json!({"title": title, "goal": goal, "stage": chosen, "top": top});
+            if let Some(added) = century_app::space_work::add_card(db, target, &card, session)? {
+                return Ok(added);
+            }
+        }
         return store.apply(
             "task.create",
-            json!({"workspaceId":target,"title":title.ok_or("Supply --title for the new card.")?,
+            json!({"workspaceId":target,"title":title,
                 "goal":goal,"stage":chosen,"position":if top {"top"} else {"end"}}),
         );
     }
@@ -354,7 +371,10 @@ fn card_board(store: &Store, op: &str, args: &[String]) -> Result<Value, String>
     } else {
         request["before"] = json!(before);
     }
-    store.apply("task.move", request)
+    store.apply("task.move", request).map_err(|e| {
+        if store.apply("task.thread", json!({"taskId":target,"limit":1})).is_ok() { return e; }
+        format!("{e} For a card on the Space's #task-board, use: century-board card-move CARD STAGE.")
+    })
 }
 
 /// Remembers which conversation of its CLI this agent is in, so Century can continue it after it

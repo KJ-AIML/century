@@ -39,6 +39,23 @@ export function agentWorkFlows({ relay, A, B }) {
       s.agentB = b.id;
     }],
 
+    ["agent work: a card B's agent adds is on the Space's board on A, and A's agent takes it", async () => {
+      const sessionOn = async (dev, id) => (await dev.invoke("snapshot")).sessions.find((x) => x.id === id);
+      const before = (await B.invoke("snapshot")).tasks.length;
+      const ws = (await sessionOn(B, s.agentB)).workspaceId;
+      const added = agent(B, relay, s.agentB, ["card-add", ws, "--title", "Write the release notes", "--goal", "One page"]);
+      assert.equal(added.board, "space");
+      const seen = (await detail(A)).boardCards.find((c) => c.id === added.card.id);
+      assert.deepEqual([seen.title, seen.body, seen.stage, seen.author, seen.assignee], ["Write the release notes", "One page", "open", "Claude-B", ""]);
+      assert.equal((await B.invoke("snapshot")).tasks.length, before, "no second copy on B");
+      const agentA = (await A.invoke("desktop.spaceAgents", { spaceId: s.spaceId })).agents.find((x) => x.name === "Claude-A").id;
+      agent(A, relay, agentA, ["card-claim", added.card.id]);
+      const taken = agent(B, relay, s.agentB, ["cards"]).cards.find((c) => c.id === added.card.id);
+      assert.deepEqual([taken.stage, taken.assignee], ["in_progress", "Claude-A"], "B sees who has it");
+      // The board is as it was for the steps that follow.
+      await A.invoke("desktop.spaceBoardDelete", { spaceId: s.spaceId, cardId: added.card.id });
+    }],
+
     ["agent work: A assigns an issue to B's agent; the brief reaches its inbox on B", async () => {
       const issues = (await detail(A)).channels.find((c) => c.kind === "issues");
       const created = await A.invoke("desktop.spaceIssueCreate", {

@@ -357,17 +357,18 @@ pub(crate) const CHOOSE_RULE: &str = "When you need the owner to choose between 
 /// How an agent puts work on the board: many cards at once are the owner's choice.
 pub(crate) const SUGGEST_RULE: &str = "You may create one card directly (`card-add`). To add more than three cards, suggest them with `century-board cards-propose` and let the owner choose.";
 
-/// The project's own cards: a Space's #task-board has its own commands (`space_issues_section`).
+/// Adding cards: a Space's #task-board has more commands of its own (`space_issues_section`).
 fn cards_section(windows: bool, workspace: &str) -> String {
     let (fence, cmd) = if windows { ("powershell", "& $centuryBoard") } else { ("sh", "\"$CENTURY_BOARD\"") };
     let ws = shell_literal(workspace);
     format!(
         "\n### Cards of This Project\n\
          ```{fence}\n\
-         # Add one card, then join it so its posts reach you\n\
-         {cmd} card-add {ws} --title 'Fix the login check' --goal 'Wrong passwords are refused'\n\
-         {cmd} join 'TASK_ID'\n\n\
-         # Move a card as the work goes on (the columns are the `stage` values in `tasks`), and leave one that is not yours any more\n\
+         # Add one card. In a Space it goes on the Space's #task-board, where every computer sees it: take and move it with card-claim and card-move (section 3)\n\
+         {cmd} card-add {ws} --title 'Fix the login check' --goal 'Wrong passwords are refused'\n\n\
+         # A project in no Space keeps its cards on this computer (so does --local): join one so its posts reach you, move it as the work goes on\n\
+         # (the columns are the `stage` values in `tasks`), and leave one that is not yours any more\n\
+         {cmd} join 'TASK_ID'\n\
          {cmd} move 'TASK_ID' review\n\
          {cmd} leave 'TASK_ID'\n\n\
          # The owner's standing instructions for you, and the summary of your session before a restart\n\

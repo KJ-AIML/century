@@ -70,7 +70,7 @@ impl FakeHub {
                 }
                 let id = format!("card-{}", d["boardCards"].as_array().unwrap().len());
                 let mut card = json!({"id": id, "title": body["title"], "body": body["body"], "stage": body["stage"],
-                    "assignee": body["assignee"], "channelId": body["channelId"]});
+                    "assignee": body["assignee"], "channelId": body["channelId"], "author": body["author"], "position": body["position"]});
                 if self.work {
                     card["assigneeId"] = json!(body["assigneeId"].as_str().unwrap_or_default());
                     card["issueId"] = json!(issue_id);
@@ -740,4 +740,43 @@ fn share_puts_a_text_file_in_share_resources() {
     assert!(agent_op(&cx, "share", &args(&[dir.path().join("bin").to_str().unwrap()]), me).unwrap_err().contains("text"));
     assert!(agent_op(&cx, "share", &args(&["/no/such/file"]), me).unwrap_err().contains("No file"));
     assert_eq!(puts.borrow().len(), 2);
+}
+
+#[test]
+fn a_card_an_agent_adds_in_a_space_goes_on_the_space_board() {
+    let (hub, dev) = (FakeHub::new(true), device());
+    let ws = dev.store.apply("session.get", json!({"sessionId": dev.agent})).unwrap()["workspaceId"].as_str().unwrap().to_owned();
+    let tasks = || dev.store.apply("snapshot", json!({})).unwrap()["tasks"].as_array().unwrap().len();
+    let before = tasks();
+    let add = |card: Value| with(&hub, &dev, |cx| space_card(cx, &ws, &card, Some(&dev.agent)));
+
+    let added = add(json!({"title": "Fix the login check", "goal": "Wrong passwords are refused"})).unwrap().unwrap();
+    assert_eq!((&added["board"], &added["space"]["name"], &added["card"]["stage"]), (&json!("space"), &json!("Launch Crew"), &json!("open")));
+    let card = hub.cards()[0].clone();
+    assert_eq!((&card["author"], &card["body"], &card["channelId"], &card["position"], &card["assignee"]),
+        (&json!("Claude-B"), &json!("Wrong passwords are refused"), &json!("c-board"), &json!("end"), &json!("")));
+    assert_eq!(tasks(), before, "no second copy on this computer");
+
+    // Work it already started is its own.
+    add(json!({"title": "Under way", "stage": "in_progress", "top": true})).unwrap().unwrap();
+    let card = hub.cards()[0].clone();
+    assert_eq!((&card["assignee"], &card["assigneeId"], &card["position"]), (&json!("Claude-B"), &json!(dev.agent), &json!("top")));
+
+    // Refused before anything is sent.
+    let sent = hub.calls.borrow().len();
+    for (card, why) in [(json!({"title": " "}), "title"), (json!({"title": "x".repeat(201)}), "200"),
+        (json!({"title": "x", "goal": "g".repeat(8_001)}), "8000"), (json!({"title": "x", "stage": "shipped"}), "open, in_progress")] {
+        assert!(add(card).unwrap_err().contains(why), "{why}");
+    }
+    assert!(with(&hub, &dev, |cx| space_card(cx, &ws, &json!({"title": "x"}), None)).unwrap_err().contains("CENTURY_SESSION_ID"));
+    assert_eq!(hub.calls.borrow().len(), sent);
+
+    // A project in no Space is left to the caller.
+    assert!(with(&hub, &dev, |cx| space_card(cx, "sample", &json!({"title": "x"}), Some(&dev.agent))).unwrap().is_none());
+
+    // The relay is away: say so, and keep nothing behind on this computer.
+    let away = |_: &str, _: &str, _: Option<&Value>| Err("The relay did not answer.".to_owned());
+    let failed = space_card(&Ctx { store: &dev.store, relay: &away }, &ws, &json!({"title": "x"}), Some(&dev.agent)).unwrap_err();
+    assert!(failed.contains("did not answer") && failed.contains("--local"), "{failed}");
+    assert_eq!(tasks(), before);
 }

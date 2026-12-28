@@ -196,3 +196,30 @@ fn a_command_from_another_machine_can_not_reach_past_its_own_agent() {
     let (ok, text) = run(&["share", "--session", &me, private]);
     assert!(!ok && !text.contains("PRIVATE"), "{text}");
 }
+
+#[test]
+fn a_new_card_stays_on_this_computer_only_when_no_space_has_the_project_or_with_local() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = temp.path().join("isolated-board.sqlite3");
+    let store = Store::open(&db).unwrap();
+    let ws = store.apply("workspace.create", json!({"name":"Crew","path":temp.path()})).unwrap()["id"].as_str().unwrap().to_owned();
+    let agent = store.apply("session.create", json!({"workspaceId":ws,"provider":"Claude","mode":"linked","name":"Ada","locator":"test"})).unwrap()["id"]
+        .as_str().unwrap().to_owned();
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_century-board")).args(args)
+            .env("CENTURY_BOARD_DB", &db).env("CENTURY_SESSION_ID", &agent).env_remove("CENTURY_RUN_ID").output().unwrap();
+        if out.status.success() { Ok(serde_json::from_slice::<Value>(&out.stdout).unwrap()) } else { Err(String::from_utf8_lossy(&out.stderr).into_owned()) }
+    };
+    let count = || store.apply("snapshot", json!({})).unwrap()["tasks"].as_array().unwrap().iter().filter(|t| t["workspaceId"] == ws.as_str()).count();
+    let card = run(&["card-add", &ws, "--title", "No Space yet"]).unwrap();
+    assert_eq!(run(&["move", card["id"].as_str().unwrap(), "review"]).unwrap()["stage"], "review");
+    assert!(run(&["move", "cp-on-the-space", "review"]).unwrap_err().contains("card-move"));
+
+    // No relay is set up here, so the Space's board cannot be reached: nothing lands locally by surprise.
+    store.team("space-bind-save", &json!({"spaceId":"sp1","slug":"crew","name":"Crew","workspaceId":ws,"localWsPath":temp.path()})).unwrap();
+    let refused = run(&["card-add", &ws, "--title", "For everyone"]).unwrap_err();
+    assert!(refused.contains("#task-board") && refused.contains("--local"), "{refused}");
+    assert_eq!(count(), 1);
+    assert_eq!(run(&["card-add", &ws, "--title", "Only here", "--local"]).unwrap()["title"], "Only here");
+    assert_eq!(count(), 2);
+}

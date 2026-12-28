@@ -54,6 +54,64 @@ pub fn agent_command(db: &Path, op: &str, args: &[String]) -> Result<Value, Stri
     agent_op(&cx, op, args, std::env::var("CENTURY_SESSION_ID").ok().as_deref())
 }
 
+/// `card-add WORKSPACE_ID` for a project that is in a Space: the card goes on the Space's
+/// #task-board, which every computer in the Space sees. `None`: the project is in no Space, so
+/// the caller keeps the card on this computer.
+pub fn add_card(db: &Path, workspace_id: &str, card: &Value, session: Option<&str>) -> Result<Option<Value>, String> {
+    let store = Store::open(db)?;
+    let team = Team::detached(store, db.to_path_buf());
+    let relay = |method: &str, path: &str, body: Option<&Value>| team.space_api(method, path, body);
+    let cx = Ctx { store: team.store(), relay: &relay };
+    let env = std::env::var("CENTURY_SESSION_ID").ok();
+    space_card(&cx, workspace_id, card, session.or(env.as_deref()))
+}
+
+fn space_card(cx: &Ctx, workspace_id: &str, card: &Value, session: Option<&str>) -> Result<Option<Value>, String> {
+    let list = cx.store.team("space-local-list", &json!({}))?;
+    let Some(space) = list.as_array().into_iter().flatten().find(|r| r["workspaceId"] == workspace_id).map(|r| text(&r["spaceId"]).to_owned()) else {
+        return Ok(None);
+    };
+    let session_id = session.filter(|s| !s.trim().is_empty()).ok_or("Supply --session or set CENTURY_SESSION_ID.")?;
+    let me = cx.store.apply("session.get", json!({"sessionId": session_id}))?;
+    let my_name = text(&me["name"]);
+    // The same limits as the other Space commands: guests, and Spaces on another relay.
+    let space_id = local_space_for_cli(cx, text(&me["workspaceId"]), Some(&space))?;
+    let title = text(&card["title"]).trim();
+    if title.is_empty() || title.chars().count() > 200 {
+        return Err("Give the card a title of 1 to 200 characters and put the rest in --goal.".into());
+    }
+    let goal = text(&card["goal"]).trim();
+    if goal.chars().count() > GOAL_MAX {
+        return Err(format!("Keep the goal to {GOAL_MAX} characters."));
+    }
+    let stage = card["stage"].as_str().unwrap_or("open");
+    if !STAGES.contains(&stage) {
+        return Err(format!("Unknown stage {stage}. The Space's #task-board has {CLI_STAGES}."));
+    }
+    // A card that starts further on than Open is work this agent already has.
+    let mine = stage != "open";
+    let created = space_detail(cx, &space_id)
+        .and_then(|detail| {
+            let made = (cx.relay)("POST", &format!("/v1/spaces/{space_id}/board"), Some(&json!({
+                "channelId": board_channel(&detail), "title": title, "body": goal, "stage": stage, "author": my_name,
+                "assignee": if mine { my_name } else { "" }, "assigneeId": if mine { session_id } else { "" },
+                "position": if card["top"] == true { "top" } else { "end" },
+            })))?;
+            Ok((detail, made))
+        })
+        .map_err(|e| format!("The Space's #task-board did not take the card: {e} Check `century-board cards`, then try again. To keep a card on this computer only, add --local."))?;
+    let (detail, made) = created;
+    let row = made.get("card").unwrap_or(&made);
+    Ok(Some(json!({
+        "board": "space", "space": {"id": space_id, "name": detail["space"]["name"]}, "card": card_summary(Some(row)),
+        "next": if mine { "Every computer in the Space sees this card. Move it with card-move." }
+            else { "Every computer in the Space sees this card. Take it with card-claim, then move it with card-move." },
+    })))
+}
+
+/// The relay cuts card notes here (space-hub createBoardCard); a longer goal is refused instead.
+const GOAL_MAX: usize = 8_000;
+
 // ------------------------------------------------------------------ shared helpers
 
 fn id_arg<'a>(p: &'a Value, key: &str) -> Result<&'a str, String> {
