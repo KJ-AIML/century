@@ -397,7 +397,7 @@ pub(crate) const REMEMBER_RULE: &str = "When you learn a lasting fact every agen
 fn remember_section(windows: bool) -> String {
     let (fence, cmd) = if windows { ("powershell", "& $centuryBoard") } else { ("sh", "\"$CENTURY_BOARD\"") };
     format!(
-        "\n### Project Memory\nRun `century-board memory` before you start: short facts the owner approved for every agent here, from `rules/MEMORY.md`. {REMEMBER_RULE}\n\n\
+        "\n### Project Memory\nRun `century-board memory` before you start: short facts the owner approved for every agent here, from `rules/MEMORY.md`. In a Space, also read `rules/AGENTS.md` and follow it: the team's rules, in the `<space>-ws` folder that holds `repos/`. {REMEMBER_RULE}\n\n\
          ```{fence}\n\
          {cmd} remember TASK_ID 'Never push to main; always open a PR' --ref rules/AGENTS.md\n\
          ```\n\n\
