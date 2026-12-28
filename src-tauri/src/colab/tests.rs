@@ -113,6 +113,66 @@ fn live_colab_connects_reaches_the_board_and_serves_a_model() {
     }
 }
 
+/// The whole trip of an agent's work on a real machine, with a throwaway repository and a script in
+/// place of the agent, so no key goes there: `cargo test -- --ignored live_colab_carries`.
+#[cfg(unix)]
+#[test]
+#[ignore = "starts a real Colab machine on the signed-in account"]
+fn live_colab_carries_code_there_and_work_back() {
+    const NAME: &str = "century-test-git";
+    struct Stop(Cli);
+    impl Drop for Stop {
+        fn drop(&mut self) {
+            println!("stop {:?} still running {:?}", self.0.stop(NAME), self.0.is_running(NAME));
+        }
+    }
+    let cli = Stop(Cli::find().unwrap());
+    cli.0.start(NAME, "cpu").unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let board = tmp.path().join("century-board");
+    std::fs::write(&board, "#!/bin/sh\necho \"$CENTURY_SESSION_ID asked $1\"\n").unwrap();
+    std::fs::set_permissions(&board, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let bridge = Bridge::start(board, tmp.path().join("b.db"), tmp.path().join("in")).unwrap();
+    let link = Link::open(&cli.0, &tmp.path().join("app data"), NAME, bridge.port, free_port().unwrap()).unwrap();
+    let shell = link.shell();
+
+    let repo = tmp.path().join("my project");
+    std::fs::create_dir(&repo).unwrap();
+    let here = |args: &[&str]| {
+        let mut cmd = Command::new("git");
+        cmd.arg("-C").arg(&repo).args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args);
+        let out = finish(cmd, None, Duration::from_secs(30)).unwrap();
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).trim().to_owned()
+    };
+    here(&["init", "-q", "-b", "main"]);
+    std::fs::write(repo.join("a"), "one\n").unwrap();
+    here(&["add", "."]);
+    here(&["commit", "-qm", "one"]);
+    let start = here(&["rev-parse", "HEAD"]);
+
+    // As `colab_code`, `start_on_colab` and `colab_save` do it.
+    let url = repo_url("s1");
+    shell.run(&format!("git init -q --bare {HOME}/repos/s1.git"), None, 30).unwrap();
+    shell.git(&repo, &["push", "-q", "--no-verify", "-f", &url, &format!("{start}:refs/heads/start")], 300).unwrap();
+    let work = "cat a; echo two > b; git add b; git commit -qm two; echo three > c; century-board inbox";
+    let spec = json!({"provider": "Claude", "tree": "/content/s1", "branch": "colab/rex", "gitName": "Rex", "gitEmail": "r@x",
+        "files": {}, "args": ["sh", "-ec", work], "env": {"CENTURY_BRIDGE_TOKEN": bridge.admit("s1", "r")}}).to_string();
+    shell.helper("agent s1", Some(spec.as_bytes()), 300).unwrap();
+    assert_eq!(shell.helper("run s1", None, 60).unwrap(), "one\ns1 asked inbox");
+    assert_eq!(shell.helper("save s1 /content/s1", None, 180).unwrap(), "unfinished");
+    shell.git(&repo, &["fetch", "-q", "--no-tags", "--no-write-fetch-head", &url, "+refs/heads/saved:refs/century/colab/s1"], 300).unwrap();
+    assert_eq!(here(&["log", "--reverse", "--format=%an %s", "refs/century/colab/s1"]), "t one\nRex two\nRex Century: work in progress on the Colab computer");
+    assert_eq!(here(&["show", "refs/century/colab/s1:c"]), "three");
+    // Nothing the owner has open here moved.
+    assert_eq!((here(&["rev-parse", "HEAD"]), here(&["status", "--porcelain"])), (start, String::new()));
+
+    // The agents' tools install and start there.
+    let t = Instant::now();
+    shell.run("npm i -g --silent @anthropic-ai/claude-code @openai/codex opencode-ai", None, 600).unwrap();
+    println!("tools in {:?}: {}", t.elapsed(), shell.run("claude --version; codex --version; opencode --version", None, 60).unwrap());
+}
+
 #[cfg(unix)]
 #[test]
 fn an_agents_folder_is_prepared_once_and_saved_without_touching_its_own_work() {
