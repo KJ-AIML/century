@@ -211,6 +211,13 @@ export async function startDevice(work, name, relay, { dir = "", env = {} } = {}
       if (op === "desktop.spaceLeave" || op === "desktop.spaceDelete") localIds.delete(remote);
       return answer.value;
     },
+    /** A century-board command that talks to the relay, run as an agent of this device. */
+    async agent(sessionId, args) {
+      const res = await fetch(base + "/agent", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sessionId, args }) });
+      const answer = await res.json();
+      if (!answer.ok) throw new Error(answer.error);
+      return answer.value;
+    },
     async stop() {
       if (child.exitCode !== null || child.signalCode) return;
       try {

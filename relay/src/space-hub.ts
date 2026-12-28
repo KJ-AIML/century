@@ -1,3 +1,4 @@
+import { ACTIVITY_CARD_MAX, ACTIVITY_READ_MAX, activityRow, actorOf, checkedActivity } from "./card-activity";
 import { deviceInvite, deviceSchema, type InviteAction } from "./device-invites";
 import { DurableObject } from "cloudflare:workers";
 import {
@@ -114,6 +115,7 @@ const SPACE_REV_TABLES: Array<[string, string]> = [
   ["space_files", "space_id"],
   ["space_issues", "space_id"],
   ["space_board_cards", "space_id"],
+  ["space_card_activity", "space_id"],
 ];
 
 export interface SyncRpcResult {
@@ -467,6 +469,24 @@ export class SpaceHub extends DurableObject<Env> {
           rev INTEGER NOT NULL,
           PRIMARY KEY(space_id, channel_id, message_id)
         );
+      `);
+      // What people and agents wrote on a card, and its moves (card-activity.ts).
+      this.ctx.storage.sql.exec(`
+        CREATE TABLE IF NOT EXISTS space_card_activity (
+          seq INTEGER PRIMARY KEY AUTOINCREMENT,
+          id TEXT NOT NULL UNIQUE,
+          space_id TEXT NOT NULL,
+          card_id TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          body TEXT NOT NULL,
+          verdict TEXT NOT NULL,
+          data_json TEXT NOT NULL,
+          author TEXT NOT NULL,
+          author_id TEXT NOT NULL,
+          device TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS card_activity_card ON space_card_activity(space_id, card_id, seq);
       `);
       // W3 perf: a revision per Space that moves on every change a device would repaint for
       // (the Space row, channels, files, issues, board cards), kept by triggers so no write
@@ -859,6 +879,18 @@ export class SpaceHub extends DurableObject<Env> {
         cardId: String(i.card_id ?? ""),
       }));
 
+    // How many notes each card has, and its latest review.
+    const notes = new Map(
+      this.ctx.storage.sql
+        .exec(
+          `SELECT card_id, sum(kind NOT IN ('move','assign')) AS n,
+                  (SELECT r.verdict FROM space_card_activity r WHERE r.space_id = a.space_id AND r.card_id = a.card_id AND r.kind = 'review' ORDER BY r.seq DESC LIMIT 1) AS review
+           FROM space_card_activity a WHERE space_id = ? GROUP BY card_id`,
+          spaceId,
+        )
+        .toArray()
+        .map((r) => [String(r.card_id), { notes: Number(r.n), review: String(r.review ?? "") }]),
+    );
     const boardCards = this.ctx.storage.sql
       .exec(
         `SELECT id, channel_id, title, body, stage, assignee, assignee_id, author, created_at, updated_at, rank, issue_id, result
@@ -880,6 +912,7 @@ export class SpaceHub extends DurableObject<Env> {
         rank: Number(b.rank),
         issueId: String(b.issue_id ?? ""),
         result: String(b.result ?? ""),
+        ...(notes.get(String(b.id)) ?? { notes: 0, review: "" }),
       }));
 
     const onlineCutoff = Date.now() - ONLINE_WINDOW_MS;
@@ -970,6 +1003,9 @@ export class SpaceHub extends DurableObject<Env> {
         setupRepos: 1,
         // Feature flag: board cards carry `result` (PATCH board/:id accepts it).
         boardResult: 1,
+        // Feature flag: board/:id/activity exists, cards carry `notes` and `review`, and PATCH
+        // board/:id takes `by`, `byId` and `device` (who moved or assigned it).
+        cardActivity: 1,
         // Feature flag (turn-taking): channels carry `turns` {mode, pipeline, hops} and
         // PATCH /channels/:id accepts it.
         channelTurns: 1,
@@ -1678,8 +1714,83 @@ export class SpaceHub extends DurableObject<Env> {
         spaceId,
         cardId,
       );
+      const actor = actorOf(payload);
+      const log = (kind: string, was: string, is: string) => {
+        if (was !== is) this.addActivity(spaceId, cardId, { id: "", kind, body: "", verdict: "", author: actor.by, authorId: actor.byId, device: actor.device }, { from: was, to: is }, now);
+      };
+      log("move", from, stage);
+      log("assign", String(existing.assignee), assignee);
     });
     return { status: 200, bodyJson: JSON.stringify({ ok: true, id: cardId, title, body, result, stage, assignee, assigneeId, rank }) };
+  }
+
+  private addActivity(
+    spaceId: string,
+    cardId: string,
+    row: { id: string; kind: string; body: string; verdict: string; author: string; authorId: string; device: string },
+    data: Record<string, unknown>,
+    now: number,
+  ): string {
+    const id = row.id || `ca-${crypto.randomUUID()}`;
+    this.ctx.storage.sql.exec(
+      `INSERT INTO space_card_activity(id, space_id, card_id, kind, body, verdict, data_json, author, author_id, device, created_at)
+       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, spaceId, cardId, row.kind, row.body, row.verdict, JSON.stringify(data), row.author, row.authorId, row.device, now,
+    );
+    return id;
+  }
+
+  private hasCard(spaceId: string, cardId: string): boolean {
+    return this.ctx.storage.sql.exec("SELECT 1 FROM space_board_cards WHERE space_id = ? AND id = ?", spaceId, cardId).toArray().length > 0;
+  }
+
+  /** A card's activity, oldest first (the newest ACTIVITY_READ_MAX rows). */
+  async cardActivity(spaceId: string, cardId: string): Promise<SpaceRpcResult> {
+    if (!this.hasCard(spaceId, cardId)) return { status: 404, bodyJson: JSON.stringify({ error: "Card not found." }) };
+    const rows = this.ctx.storage.sql
+      .exec("SELECT * FROM space_card_activity WHERE space_id = ? AND card_id = ? ORDER BY seq DESC LIMIT ?", spaceId, cardId, ACTIVITY_READ_MAX + 1)
+      .toArray();
+    return {
+      status: 200,
+      bodyJson: JSON.stringify({ activity: rows.slice(0, ACTIVITY_READ_MAX).reverse().map(activityRow), more: rows.length > ACTIVITY_READ_MAX }),
+    };
+  }
+
+  async addCardActivity(spaceId: string, cardId: string, payloadJson: string): Promise<SpaceRpcResult> {
+    let payload: unknown;
+    try {
+      payload = JSON.parse(payloadJson);
+    } catch {
+      return { status: 400, bodyJson: JSON.stringify({ error: "Invalid JSON." }) };
+    }
+    const row = checkedActivity((payload && typeof payload === "object" ? payload : {}) as Record<string, unknown>);
+    if (typeof row === "string") return { status: 400, bodyJson: JSON.stringify({ error: row }) };
+    if (!this.hasCard(spaceId, cardId)) return { status: 404, bodyJson: JSON.stringify({ error: "Card not found." }) };
+    const read = (id: string) => this.ctx.storage.sql.exec("SELECT * FROM space_card_activity WHERE id = ?", id).toArray()[0];
+    if (row.id) {
+      const had = read(row.id);
+      if (had && String(had.space_id) === spaceId && String(had.card_id) === cardId) {
+        return { status: 200, bodyJson: JSON.stringify({ existing: true, item: activityRow(had) }) };
+      }
+      // An ID used on another card is not taken from the sender.
+      if (had) row.id = "";
+    }
+    const count = Number(this.ctx.storage.sql.exec("SELECT count(*) AS n FROM space_card_activity WHERE space_id = ? AND card_id = ?", spaceId, cardId).one().n);
+    if (count >= ACTIVITY_CARD_MAX) return { status: 409, bodyJson: JSON.stringify({ error: "This card is full. Go on in a new card." }) };
+    const now = Date.now();
+    const id = this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec("UPDATE space_board_cards SET updated_at = ? WHERE space_id = ? AND id = ?", now, spaceId, cardId);
+      return this.addActivity(spaceId, cardId, row, { links: row.links }, now);
+    });
+    return { status: 200, bodyJson: JSON.stringify({ item: activityRow(read(id)) }) };
+  }
+
+  /** Take back something written on a card. The hub's own rows (moves) stay. */
+  async deleteCardActivity(spaceId: string, cardId: string, id: string): Promise<SpaceRpcResult> {
+    const gone = this.ctx.storage.sql
+      .exec("DELETE FROM space_card_activity WHERE space_id = ? AND card_id = ? AND id = ? AND kind NOT IN ('move','assign') RETURNING id", spaceId, cardId, id)
+      .toArray().length;
+    return gone ? { status: 200, bodyJson: JSON.stringify({ ok: true }) } : { status: 404, bodyJson: JSON.stringify({ error: "That note is no longer on the card." }) };
   }
 
   /** Delete a board card (`boardEdit`). Deleting a card that is already gone is a 404. */
@@ -1705,6 +1816,7 @@ export class SpaceHub extends DurableObject<Env> {
     const now = Date.now();
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec("DELETE FROM space_board_cards WHERE space_id = ? AND id = ?", spaceId, cardId);
+      this.ctx.storage.sql.exec("DELETE FROM space_card_activity WHERE space_id = ? AND card_id = ?", spaceId, cardId);
       for (const issue of issues) {
         const status = String(issue.status) === "in_progress" ? "open" : String(issue.status);
         this.ctx.storage.sql.exec(

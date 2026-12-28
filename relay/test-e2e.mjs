@@ -625,6 +625,39 @@ async function main() {
     );
     await assert.rejects(boardApi("PATCH", `/v1/spaces/${spaceId}/board/${rb.id}`, { stage: "shipped" }));
     await assert.rejects(boardApi("PATCH", `/v1/spaces/${spaceId}/board/missing-card`, { stage: "done" }));
+
+    // Card activity: notes, evidence and reviews by anyone, moves by the hub itself.
+    {
+      const card = await addCard("Card with a history"), at = `/v1/spaces/${spaceId}/board/${card.id}`;
+      const note = (body) => boardApi("POST", `${at}/activity`, { author: "Crab", authorId: "s-1", device: "Mac", ...body });
+      const summary = async () => { const read = await boardApi("GET", `/v1/spaces/${spaceId}`); assert.equal(read.cardActivity, 1); const c = read.boardCards.find((x) => x.id === card.id); return [c.notes, c.review]; };
+      assert.deepEqual(await summary(), [0, ""]);
+      const rev = async () => (await boardApi("POST", "/v1/spaces/sync", { deviceId: "activity-dev", deviceName: "Mac", platform: "darwin", spaces: [{ id: spaceId }] })).spaces[spaceId].rev;
+      const before = await rev();
+      const first = await note({ id: "ca-e2e-first-1", kind: "comment", body: "Starting" });
+      assert.ok((await rev()) > before, "other devices are told");
+      assert.equal((await note({ id: "ca-e2e-first-1", kind: "comment", body: "Starting" })).existing, true, "sent twice, kept once");
+      await note({ kind: "source", links: [{ url: "https://github.com/KJ-AIML/century/pull/1", label: "PR #1" }] });
+      await note({ kind: "evidence", body: "12 of 12 tests pass" });
+      await boardApi("PATCH", at, { stage: "in_progress", assignee: "Crab", by: "KJ", device: "Mac" });
+      await boardApi("PATCH", at, { stage: "in_progress", by: "KJ" });
+      await note({ kind: "review", verdict: "changes", body: "Fix the label", author: "Beckham" });
+      assert.deepEqual(await summary(), [4, "changes"]);
+      await note({ kind: "review", verdict: "approved", author: "Beckham" });
+      assert.deepEqual(await summary(), [5, "approved"]);
+      const { activity, more } = await boardApi("GET", `${at}/activity`);
+      assert.deepEqual(activity.map((x) => x.kind), ["comment", "source", "evidence", "move", "assign", "review", "review"], "oldest first; an unchanged card adds no row");
+      assert.deepEqual([activity[3].from, activity[3].to, activity[3].author, more], ["review", "in_progress", "KJ", false]);
+      assert.equal(activity[1].links[0].label, "PR #1");
+      const refused = (p, status) => assert.rejects(p, (err) => err.status === status);
+      await refused(note({ kind: "move", body: "x" }), 400);
+      await refused(boardApi("POST", `/v1/spaces/${spaceId}/board/missing-card/activity`, { kind: "comment", body: "x", author: "a" }), 404);
+      await refused(boardApi("DELETE", `${at}/activity/${activity[3].id}`), 404);
+      await boardApi("DELETE", `${at}/activity/${first.item.id}`);
+      assert.deepEqual(await summary(), [4, "approved"]);
+      await boardApi("DELETE", at);
+      await refused(boardApi("GET", `${at}/activity`), 404);
+    }
     assert.deepEqual(await reviewOrder(), ["Review C", "Review A", "Review B"]);
 
     // Card edit and delete (boardEdit): title and notes change in place, an empty title is refused,

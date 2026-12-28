@@ -43,14 +43,14 @@ export function agentWorkFlows({ relay, A, B }) {
       const sessionOn = async (dev, id) => (await dev.invoke("snapshot")).sessions.find((x) => x.id === id);
       const before = (await B.invoke("snapshot")).tasks.length;
       const ws = (await sessionOn(B, s.agentB)).workspaceId;
-      const added = agent(B, relay, s.agentB, ["card-add", ws, "--title", "Write the release notes", "--goal", "One page"]);
+      const added = await B.agent(s.agentB, ["card-add", ws, "--title", "Write the release notes", "--goal", "One page"]);
       assert.equal(added.board, "space");
       const seen = (await detail(A)).boardCards.find((c) => c.id === added.card.id);
       assert.deepEqual([seen.title, seen.body, seen.stage, seen.author, seen.assignee], ["Write the release notes", "One page", "open", "Claude-B", ""]);
       assert.equal((await B.invoke("snapshot")).tasks.length, before, "no second copy on B");
       const agentA = (await A.invoke("desktop.spaceAgents", { spaceId: s.spaceId })).agents.find((x) => x.name === "Claude-A").id;
-      agent(A, relay, agentA, ["card-claim", added.card.id]);
-      const taken = agent(B, relay, s.agentB, ["cards"]).cards.find((c) => c.id === added.card.id);
+      await A.agent(agentA, ["card-claim", added.card.id]);
+      const taken = (await B.agent(s.agentB, ["cards"])).cards.find((c) => c.id === added.card.id);
       assert.deepEqual([taken.stage, taken.assignee], ["in_progress", "Claude-A"], "B sees who has it");
       // The board is as it was for the steps that follow.
       await A.invoke("desktop.spaceBoardDelete", { spaceId: s.spaceId, cardId: added.card.id });
@@ -83,18 +83,18 @@ export function agentWorkFlows({ relay, A, B }) {
     }],
 
     ["agent work: B's agent claims the issue and moves the linked card to done (century-board)", async () => {
-      const list = agent(B, relay, s.agentB, ["issues"]);
+      const list = await B.agent(s.agentB, ["issues"]);
       const row = list.issues.find((i) => i.id === s.issue.id);
       assert.equal(row.yours, true);
       assert.equal(row.card.id, s.card);
-      const claimed = agent(B, relay, s.agentB, ["issue-claim", String(s.issue.number)]);
+      const claimed = await B.agent(s.agentB, ["issue-claim", String(s.issue.number)]);
       assert.equal(claimed.claimedBy, "Claude-B");
       assert.equal(claimed.issue.card.id, s.card, "claim reuses the card A started");
-      agent(B, relay, s.agentB, ["issue-move", `#${s.issue.number}`, "review"]);
-      const moved = agent(B, relay, s.agentB, ["issue-move", String(s.issue.number), "done"]);
+      await B.agent(s.agentB, ["issue-move", `#${s.issue.number}`, "review"]);
+      const moved = await B.agent(s.agentB, ["issue-move", String(s.issue.number), "done"]);
       assert.equal(moved.issue.card.stage, "done");
       assert.equal(moved.issue.closable, true);
-      assert.throws(() => agent(B, relay, s.agentB, ["issue-move", String(s.issue.number), "shipped"]), /open, in_progress, review or done/);
+      await assert.rejects(B.agent(s.agentB, ["issue-move", String(s.issue.number), "shipped"]), /open, in_progress, review or done/);
       // The agent answers the brief; A sees the reply in #general.
       agent(B, relay, s.agentB, ["reply", s.brief.id, "--body", "Fixed: the drawer stops polling when hidden."]);
       const gA = (await A.invoke("snapshot")).tasks.find((t) => t.title === "#general · Launch Crew").id;
@@ -121,15 +121,15 @@ export function agentWorkFlows({ relay, A, B }) {
       try {
         const created = await A.invoke("desktop.spaceIssueCreate", { spaceId: s.spaceId, channelId: issues.id, title: "Closes itself", body: "", priority: "low", assignee: "", author: "KJ" });
         const issue = created.issue || created;
-        const claimed = agent(B, relay, s.agentB, ["issue-claim", String(issue.number)]);
+        const claimed = await B.agent(s.agentB, ["issue-claim", String(issue.number)]);
         assert.equal(claimed.issue.assigneeId, s.agentB);
-        const moved = agent(B, relay, s.agentB, ["issue-move", String(issue.number), "done"]);
+        const moved = await B.agent(s.agentB, ["issue-move", String(issue.number), "done"]);
         assert.equal(moved.closedAutomatically, true);
         assert.equal(moved.issue.status, "fixed");
         const onA = (await detail(A)).issues.find((i) => i.id === issue.id);
         assert.equal(onA.status, "fixed");
         // "yours" is by id: B's agent sees it; A's own Claude-A does not.
-        const mine = agent(B, relay, s.agentB, ["issues", "--all"]).issues.find((i) => i.id === issue.id);
+        const mine = (await B.agent(s.agentB, ["issues", "--all"])).issues.find((i) => i.id === issue.id);
         assert.equal(mine.yours, true);
       } finally {
         await A.invoke("desktop.spaceSettingsUpdate", { spaceId: s.spaceId, doneIssue: "ask" });

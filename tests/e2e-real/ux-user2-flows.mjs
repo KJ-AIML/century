@@ -40,10 +40,10 @@ export function uxUser2Flows({ relay, A, B }) {
       assert.match(s.brief.body, /Do not repeat this brief/);
     }],
     ["ux2 #2/#4: B's agent takes the card and finishes it; its Done line reaches A under the brief", async () => {
-      const claimed = agent(B, relay, s.agentB, ["card-claim", s.card]);
+      const claimed = await B.agent(s.agentB, ["card-claim", s.card]);
       assert.equal(claimed.card.stage, "in_progress");
       assert.equal((await detail(A)).boardCards.find((c) => c.id === s.card).stage, "in_progress", "A's card shows it is being worked on");
-      const done = agent(B, relay, s.agentB, ["card-move", s.card, "done"]);
+      const done = await B.agent(s.agentB, ["card-move", s.card, "done"]);
       assert.equal(done.card.stage, "done");
       assert.equal(done.posted.replyTo, s.brief.id);
       const gA = (await A.invoke("snapshot")).tasks.find((t) => t.title === "#general · Launch Crew").id;

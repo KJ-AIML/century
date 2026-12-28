@@ -932,13 +932,14 @@ pub(crate) fn local_space_for_cli(cx: &Ctx, workspace_id: &str, explicit: Option
             Ok(cx.store.relay_route("route-space", &json!({"spaceId": space}))?["relayId"].clone())
         };
         let target = relay(id)?;
-        let own: Vec<Value> = rows
-            .iter()
-            .filter(|r| r["workspaceId"] == workspace_id)
-            .filter_map(|r| r["spaceId"].as_str())
-            .map(relay)
-            .collect::<Result<_, _>>()?;
-        let allowed = if own.is_empty() { target.is_null() } else { own.contains(&target) };
+        // Only the Space the workspace is in now (newest row): a folder used before may still have
+        // the row of a deleted Space, whose relay may be gone or another one.
+        let own = rows.iter().find(|r| r["workspaceId"] == workspace_id).and_then(|r| r["spaceId"].as_str());
+        let allowed = match own {
+            Some(own) if own == id => true,
+            Some(own) => relay(own)? == target,
+            None => target.is_null(),
+        };
         if !allowed {
             return Err("That Space is on another relay than this agent's workspace. Nothing was sent.".into());
         }
