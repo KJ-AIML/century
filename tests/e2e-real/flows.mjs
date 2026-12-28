@@ -207,9 +207,9 @@ export function flows({ relay, A, B, startExtra }) {
       for (const dev of [A, B]) {
         const st = await waitFor(`${dev.name} on the sync route`, async () => {
           const now = await dev.invoke("desktop.spaceSyncState");
-          return now.mode === "changes" && now.spaces[s.spaceId]?.rev > 0 && now;
+          return now.mode === "changes" && now.spaces[dev.localSpaceId(s.spaceId)]?.rev > 0 && now;
         }, { timeout: 20_000 });
-        assert.ok(st.requests.health >= 1, JSON.stringify(st));
+        assert.ok(st.requests.sync >= 1, JSON.stringify(st));
       }
       const probe = async (label) => {
         const body = `latency probe ${label} ${Date.now()}`;

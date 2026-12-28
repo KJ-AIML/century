@@ -29,6 +29,7 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
         "desktop.spaceBoardCreate" => board_create(team, p),
         "desktop.spaceBoardUpdate" => board_update(team, p),
         "desktop.spaceBoardDelete" => board_delete(team, p),
+        "desktop.spaceCardActivity" | "desktop.spaceCardNote" | "desktop.spaceCardNoteDelete" => crate::card_notes::dispatch(team, op, p),
         "desktop.spaceSecretSet" => team.store().save_checked_secret(p),
         "desktop.spaceSecretCheck" => {
             let result = team.store().check_saved_key(
@@ -210,7 +211,9 @@ fn space_detail(team: &Team, p: &Value) -> Result<Value, String> {
             &json!({"relayId": relay, "ids": [ctx.remote_space_id]}),
         )?;
         let Some(local) = ctx.local_space_id.as_deref() else {
-            // Not set up on this device: nothing local to merge.
+            // Not set up on this device: only keys saved in the setup screen are here.
+            let early = team.store().team("space-local-get", &json!({"spaceId": ctx.remote_space_id}))?;
+            remote["secretKeys"] = early["secretKeys"].clone();
             return Ok(remote);
         };
         if remote["space"].is_object() {
@@ -405,10 +408,13 @@ fn board_create(team: &Team, p: &Value) -> Result<Value, String> {
 fn board_update(team: &Team, p: &Value) -> Result<Value, String> {
     let space_id = req_id(p, "spaceId")?;
     let card_id = req_id(p, "cardId")?;
+    let relay = |method: &str, path: &str, body: Option<&Value>| team.space_api(method, path, body);
+    let cx = crate::space_work::Ctx { store: team.store(), relay: &relay };
+    let signed = crate::card_notes::signed(&cx, space_id, p.clone(), p["by"].as_str().unwrap_or(""), "");
     let mut res = team.space_api(
         "PATCH",
         &format!("/v1/spaces/{space_id}/board/{card_id}"),
-        Some(p),
+        Some(&signed),
     )?;
     // W3: a Space set to "close" closes the open issue of a card moved to done; blind user 2
     // #3: a card taken back out of done reopens its finished issue.
@@ -563,6 +569,10 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
         }),
     )?;
 
+    // Keys saved in the setup screen were kept under the relay's ID: the Space has its own now.
+    if let (Some(_), None, Some(remote)) = (&ctx.relay_id, &ctx.local_space_id, &ctx.remote_space_id) {
+        team.store().team("space-secret-adopt", &json!({"fromSpaceId": remote, "spaceId": space_id}))?;
+    }
     if let Some(secrets) = p["secrets"].as_object() {
         for (k, v) in secrets {
             if let Some(val) = v.as_str().filter(|s| !s.trim().is_empty()) {
@@ -665,6 +675,10 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
                 .is_none_or(|f| ch["id"].as_str().is_some_and(|id| f.contains(id)))
         })
         .find_map(|ch| ch["roomId"].as_str().filter(|r| !r.is_empty()));
+    // Set up again after leaving: the channels get their old cards back, with the history.
+    reopen_channels(team, space_id, &task_workspace_id, &detail, |id| {
+        selected_ids.as_ref().is_none_or(|f| f.contains(id))
+    })?;
     crate::space_channel_admin::rebind_for_onboarding(
         team,
         space_id,
@@ -806,6 +820,7 @@ fn join_space_channel(team: &Team, p: &Value) -> Result<Value, String> {
         .as_str()
         .ok_or("Session workspace missing.")?;
 
+    reopen_channels(team, space_id, workspace_id, &detail, |id| id == channel_id)?;
     let existing_local = team
         .store()
         .team("space-local-get", &json!({"spaceId": space_id}))?;
@@ -842,6 +857,39 @@ fn join_space_channel(team: &Team, p: &Value) -> Result<Value, String> {
         "localTaskId": task_id,
         "roomId": room_id,
     }))
+}
+
+/// Gives the chat channels `joining` picks the cards they had before this device left them
+/// (`store/space_rejoin.rs`). Channels without such a card, or bound already, stay as they are.
+fn reopen_channels(
+    team: &Team,
+    space_id: &str,
+    workspace_id: &str,
+    detail: &Value,
+    joining: impl Fn(&str) -> bool,
+) -> Result<(), String> {
+    let rooms: Vec<(&str, &str)> = detail["channels"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|ch| ch["kind"].as_str() == Some("chat"))
+        .filter_map(|ch| Some((ch["id"].as_str()?, ch["roomId"].as_str().filter(|r| !r.is_empty())?)))
+        .collect();
+    let join: Vec<Value> = rooms
+        .iter()
+        .filter(|(id, _)| joining(id))
+        .map(|(id, room)| json!({"channelId": id, "roomId": room}))
+        .collect();
+    team.store().team(
+        "space-channels-reopen",
+        &json!({
+            "spaceId": space_id,
+            "workspaceId": workspace_id,
+            "join": join,
+            "rooms": rooms.iter().map(|(_, room)| *room).collect::<Vec<_>>(),
+        }),
+    )?;
+    Ok(())
 }
 
 /// Join one local session to one Space chat channel. Safe to repeat: a retry

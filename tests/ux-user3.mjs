@@ -99,9 +99,10 @@ const read = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
     local: { localWsPath: "/ws" },
   };
   const html = renderSpaceSidebar({ spaceDetail: detail, activeSpaceChannelId: "ch", settings: {}, data: { sessions: [] } });
-  assert.match(html, /<span class="sb-sub">On call · waiting for messages · active 2m ago<\/span>/, "on the row, no hover");
+  assert.match(html, /<span class="sb-sub">On call<\/span>/, "on the row, no hover");
+  assert.match(html, /title="WinCodex[^"]*On call · waiting for messages · active 2m ago"/, "all of it on hover; Medium and Full show more on the row (agent-lists.mjs)");
   assert.match(html, /PC \(online\)/);
-  assert.match(html, /<span class="sb-sub">Offline · device offline<\/span>/);
+  assert.match(html, /<span class="sb-sub">Offline<\/span>/);
   // Members drawer: the heartbeat row from the Space detail adds what it does.
   const members = { fetchedAt: Date.now(), devices: [{ deviceId: "pc", deviceName: "PC", platform: "win32", online: true, lastSeen: Date.now(), workspace: { onboarded: true, path: "C:\\ws" },
     agents: [{ id: "win", name: "WinCodex", provider: "Codex", status: "idle", inChannel: true }] }] };

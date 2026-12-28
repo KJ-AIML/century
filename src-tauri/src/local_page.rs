@@ -157,6 +157,12 @@ pub(crate) fn trusted(label: &str, url: &Url) -> bool {
 // router or accept a caller-supplied "user clicked" flag.
 pub(crate) fn open(view: Webview, p: &Value) -> Result<Value, String> {
     let page = LocalPage::from_payload(p)?;
+    let active = clicked(&view)?;
+    page.launch(active, system_open)
+}
+
+/// The main Century window asked, and a person has just clicked in it.
+fn clicked(view: &Webview) -> Result<bool, String> {
     if !trusted(view.label(), &view.url().map_err(|_| DENIED)?) {
         return Err(DENIED.into());
     }
@@ -168,8 +174,33 @@ pub(crate) fn open(view: Webview, p: &Value) -> Result<Value, String> {
         },
     )
     .map_err(|_| DENIED)?;
-    let active = rx.recv_timeout(Duration::from_secs(1)).unwrap_or(false);
-    page.launch(active, system_open)
+    Ok(rx.recv_timeout(Duration::from_secs(1)).unwrap_or(false))
+}
+
+/// A web address someone put on a card, opened in the browser. The reader sees the whole address
+/// first; only http(s), no user:password, and nothing that hides or reorders text.
+fn web_address(raw: &str) -> Result<String, &'static str> {
+    if raw.len() > 2000 || raw.contains(['\\', '"']) || FORMAT.is_match(raw)
+        || raw.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err("bad-link");
+    }
+    let url = Url::parse(raw).map_err(|_| "bad-link")?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none_or(str::is_empty)
+        || !url.username().is_empty() || url.password().is_some()
+    {
+        return Err("bad-link");
+    }
+    Ok(url.into())
+}
+
+/// `desktop.openLink`: like `open`, only from the main window and only on a real click.
+pub(crate) fn open_link(view: Webview, p: &Value) -> Result<Value, String> {
+    let href = web_address(p["url"].as_str().unwrap_or(""))?;
+    if !clicked(&view)? {
+        return Err(DENIED.into());
+    }
+    if system_open(&href) { Ok(json!({"opened": true, "url": href})) } else { Err(OPEN_FAILED.into()) }
 }
 
 #[cfg(windows)]
@@ -295,6 +326,15 @@ mod tests {
             "//127.0.0.1:80",
         ] {
             assert!(LocalPage::parse(url).is_err());
+        }
+    }
+
+    #[test]
+    fn a_web_link_is_plain_http_without_a_hidden_user() {
+        assert_eq!(web_address("https://github.com/a/b/pull/1#x").unwrap(), "https://github.com/a/b/pull/1#x");
+        for raw in ["", "javascript:alert(1)", "file:///etc/passwd", "https://user@evil.test/", "https://a:b@evil.test/",
+            "https://", "ms-settings:x", "https://a.test/ b", "https://a.test/\u{202e}gpj", "https:\\\\a.test", "-a"] {
+            assert!(web_address(raw).is_err(), "{raw}");
         }
     }
 

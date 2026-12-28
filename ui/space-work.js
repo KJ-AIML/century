@@ -123,7 +123,8 @@ export function spaceIssues(s, detail, ch) {
   const agents = agentMap(detail);
   const count = (f) => issues.filter((i) => ISSUE_FILTERS[f].includes(i.status || "open")).length;
   const visible = groups.flatMap((g) => g.rows);
-  const selected = issues.find((i) => i.id === s.issueSel) || visible[0] || null;
+  // An empty list has no detail beside it: an issue chosen under another filter does not stay.
+  const selected = visible.length ? issues.find((i) => i.id === s.issueSel) || visible[0] : null;
 
   const actions = iconBtn("refresh", "refresh-space", T("Refresh", "รีเฟรช")) +
     `<button type="button" class="button primary sx-primary" data-act="space-issue-new" data-id="${esc(ch.id)}">${icon("plus", 14)}${T("New issue", "แจ้ง Issue ใหม่")}</button>`;
@@ -149,7 +150,7 @@ export function spaceIssues(s, detail, ch) {
       issues.length ? `<button type="button" class="button" data-act="space-issue-filter" data-id="all">${T("Show all", "แสดงทั้งหมด")}</button>`
         : `<button type="button" class="button" data-act="space-issue-new" data-id="${esc(ch.id)}">${icon("plus", 14)}${T("New issue", "แจ้ง Issue ใหม่")}</button>`);
 
-  return `<div class="sx sx-issues" data-open="${s.issueOpen ? "true" : "false"}">` +
+  return `<div class="sx sx-issues" data-open="${s.issueOpen && selected ? "true" : "false"}">` +
     head("flag", ch.name || "issues", channelTopic(ch.topic) || T("Report bugs and track cross-device fixes", "รายงานบั๊กและติดตามการแก้ข้าม Mac ↔ Windows"), actions) +
     `<div class="sx-split"><section class="sx-ilist" aria-label="${T("Issues", "รายการ Issue")}"><div class="sx-toolbar">${seg}${issueMineToggle(s, mineCount)}<span class="sx-spacer"></span>${sortBtn}</div>` +
     `<div class="sx-scroll space-issue-list" data-scroll="space-issues">${list}</div></section>` +

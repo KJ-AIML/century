@@ -25,6 +25,7 @@ mod attachments;
 mod ux_user1;
 mod project_admin;
 mod space_local;
+mod space_rejoin;
 mod addressed;
 mod turns;
 mod perf;

@@ -98,3 +98,29 @@ fn forget_unbinds_the_space_archives_its_channel_cards_and_keeps_the_project() {
     assert_eq!(again["left"], json!([]));
     assert_eq!(again["closed"], json!([]));
 }
+
+#[test]
+fn a_key_saved_before_setup_moves_to_the_spaces_own_id() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = Store::open(&tmp.path().join("test.sqlite3")).unwrap();
+    let set = |space: &str, key: &str, value: &str| store.team("space-secret-set", &json!({"spaceId": space, "keyName": key, "value": value})).unwrap();
+    let keys = |space: &str| store.team("space-local-get", &json!({"spaceId": space})).unwrap()["secretKeys"].clone();
+    let adopt = |from: &str, to: &str| store.team("space-secret-adopt", &json!({"fromSpaceId": from, "spaceId": to})).unwrap()["moved"].clone();
+    set("relay-id", "E2E_KEY", "typed early");
+    set("relay-id", "OTHER", "early");
+    set("own-id", "OTHER", "mine");
+    assert_eq!(adopt("relay-id", "own-id"), json!(2));
+    assert_eq!(keys("own-id"), json!(["E2E_KEY", "OTHER"]));
+    assert_eq!(keys("relay-id"), json!([]));
+    let value: String = store.db.lock().unwrap().query_row("SELECT value FROM local_space_secrets WHERE key_name='OTHER'", [], |r| r.get(0)).unwrap();
+    assert_eq!(value, "mine", "a value the Space already has stays");
+
+    // Another Space of this device has that very ID: its keys are never taken.
+    let ws = store.apply("workspace.create", json!({"name": "Crew", "path": tmp.path()})).unwrap();
+    store.team("space-bind-save", &json!({"spaceId": "legacy", "slug": "crew", "name": "Crew", "workspaceId": ws["id"], "localWsPath": tmp.path()})).unwrap();
+    set("legacy", "K", "v");
+    assert_eq!(adopt("legacy", "own-id"), json!(0));
+    assert_eq!(keys("legacy"), json!(["K"]));
+    assert_eq!(adopt("own-id", "own-id"), json!(0));
+    assert_eq!(keys("own-id"), json!(["E2E_KEY", "OTHER"]));
+}

@@ -1,0 +1,64 @@
+/* Compact agent lists of a Space (agent-lists.js): "At the table" and "In this channel". */
+.ar-fold { display: inline-flex; align-items: center; gap: 6px; min-width: 0; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
+.ar-fold .glyph { flex: none; }
+.ar-fold .ar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- At the table ---------- */
+#app-shell .rail .ar-head { position: relative; height: 28px; }
+#app-shell .rail .ar-head .ar-fold { flex: 1 1 auto; height: 24px; border-radius: 6px; }
+#app-shell .rail .ar-head .ar-fold:hover { color: var(--fg-soft); }
+#app-shell .rail .ar-count,
+#app-shell .rail .ar-menu > summary {
+  flex: none; width: auto; display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px;
+  border-radius: 6px; background: var(--bg-hover); color: var(--fg-default);
+  font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; list-style: none;
+}
+#app-shell .rail .sb-label.ar-head > .ar-count { flex: none; }
+#app-shell .rail .sb-menu.ar-menu { position: static; flex: none; }
+#app-shell .rail .ar-menu > summary { cursor: pointer; }
+#app-shell .rail .ar-menu > summary::-webkit-details-marker { display: none; }
+#app-shell .rail .ar-menu > .sb-menu-list { top: auto; bottom: 30px; left: auto; right: 4px; min-width: 156px; font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+.ar-gap { width: 14px; flex: none; }
+#app-shell .rail :is(.ar-fold, .ar-menu > summary):focus-visible { outline: none; box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--focus-ring); }
+#app-shell .rail .sb-agent-row .sb-two { min-width: 0; }
+#app-shell .rail .sb-agent-row[data-size="full"] .sb-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+#app-shell .rail .sb-agent-row:is([data-size="short"], [data-size="medium"]) .sb-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- In this channel ---------- */
+#sheet .live-desk.conv .ar-strip { position: relative; gap: 14px; min-height: 38px; overflow: visible; color: var(--fg-muted); font-size: 12px; }
+#sheet .live-desk.conv .ar-strip :is(.ar-fold, .ar-more, .ar-away > summary, .conv-roster-add) { flex: none; height: 24px; color: var(--fg-muted); font-size: 12px; font-weight: 400; white-space: nowrap; }
+#sheet .live-desk.conv .ar-strip :is(.ar-fold, .ar-more, .ar-away > summary):hover { color: var(--fg-default); }
+#sheet .live-desk.conv .ar-strip .conv-roster-add { padding: 0 4px; }
+.ar-space { flex: 1 1 0; }
+.ar-more { display: inline-flex; align-items: center; gap: 6px; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; cursor: pointer; }
+.ar-chips { display: flex; align-items: center; gap: 14px; min-width: 0; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; padding-inline-end: 14px; margin-inline-end: -6px; mask-image: linear-gradient(to left, transparent, #000 14px); }
+.ar-chips::-webkit-scrollbar { display: none; }
+.ar-chip { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 24px; min-height: 0; padding: 0 4px; border: 0; border-radius: 6px; background: none; box-shadow: none; color: var(--fg-default); font-size: 12px; cursor: pointer; }
+.ar-chip strong { font-weight: 500; }
+#sheet .ar-strip :is(.ar-chip, .ar-card, .ar-pop-row) .avatar { width: 18px; height: 18px; margin: 0; flex: none; }
+:is(.ar-chip, .ar-card, .ar-pop-row):hover { background: var(--bg-hover); }
+:is(.ar-chip, .ar-card).has-attention { box-shadow: inset 0 0 0 1px var(--warn-fg); }
+.ar-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--fg-muted); }
+.ar-dot[data-presence="working"] { background: var(--work-solid); }
+.ar-dot[data-presence="ready"] { background: var(--ok-fg); }
+.ar-dot[data-presence="needs"] { background: var(--warn-fg); }
+.ar-dot[data-presence="failed"] { background: var(--danger-fg); }
+.ar-dot[data-presence="starting"] { background: var(--info); }
+.ar-dot[data-presence="offline"] { background: var(--border-strong); }
+.ar-away { position: relative; flex: none; }
+.ar-away > summary { display: inline-flex; align-items: center; gap: 5px; list-style: none; cursor: pointer; }
+.ar-away > summary::-webkit-details-marker { display: none; }
+.ar-pop { position: absolute; top: 28px; left: -8px; z-index: 30; display: grid; gap: 1px; min-width: 190px; max-height: 320px; overflow-y: auto; padding: 4px; border-radius: 9px; background: var(--bg-raised); box-shadow: 0 0 0 1px var(--border-strong), 0 12px 32px rgb(0 0 0 / .32); }
+.ar-pop-row { display: flex; align-items: center; gap: 8px; height: 30px; min-height: 0; padding: 0 8px; border: 0; border-radius: 6px; background: none; box-shadow: none; color: var(--fg-default); font-size: 12.5px; text-align: start; cursor: pointer; }
+.ar-pop-row strong { font-weight: 500; }
+.ar-pop-row small { margin-inline-start: auto; padding-inline-start: 16px; color: var(--fg-muted); font-size: 11.5px; white-space: nowrap; }
+#sheet .live-desk.conv .ar-strip[data-strip="cards"] { display: block; padding-bottom: 10px; }
+.ar-line { display: flex; align-items: center; gap: 14px; }
+.ar-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; max-height: 190px; margin-top: 6px; overflow-y: auto; }
+.ar-card { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 42px; padding: 5px 10px; border: 0; border-radius: 7px; background: var(--bg-surface); box-shadow: none; color: var(--fg-default); text-align: start; cursor: pointer; }
+.ar-card.is-off { color: var(--fg-soft); }
+.ar-two { display: grid; gap: 1px; min-width: 0; }
+.ar-two strong { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; font-weight: 500; }
+.ar-two small { overflow: hidden; color: var(--fg-muted); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
+.ar-strip :is(.ar-fold, .ar-more, .ar-chip, .ar-card, .ar-pop-row, summary):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: 6px; }
+@media (max-width: 1200px) { .ar-strip[data-strip="row"] .ar-more span { display: none; } }

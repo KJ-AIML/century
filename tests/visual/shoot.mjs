@@ -747,7 +747,7 @@ function membersViews() {
     m("members-old-relay", [...open, { wait: '#drawer-slot .mb-banner[data-tone="info"]' }], { membersMode: "fallback", widths: [1360, 840] }),
     m("members-windows", [...open, { wait: ready }], { membersMode: "win" }),
     // From the sidebar "At the table" Members button (on the board channel: opens #general with the drawer).
-    { name: "members-from-sidebar", kind: "space", widths: [1360, 840], view: space("c-board"), steps: [{ click: '#space-rail .sb-label [data-act="open-members"]' }, { wait: ready }] },
+    { name: "members-from-sidebar", kind: "space", widths: [1360, 840], view: space("c-board"), steps: [{ click: '#space-rail .ar-menu > summary' }, { click: '#space-rail .sb-label [data-act="open-members"]' }, { wait: ready }] },
     // Keyboard: Ctrl Shift M opens with focus on the drawer title; Esc closes and returns focus to the header button.
     m("members-keyboard", [{ wait: "#sheet[open] .conv-head" }, { focus: "#message" }, { press: "Ctrl+Shift+M" }, { wait: "#members-title:focus" }, { wait: ready }], { keepFocus: true, widths: [1360] }),
     m("members-esc", [...open, { wait: ready }, { focus: '#drawer-slot [data-act="members-mention"]' }, { press: "Escape" }, { wait: "#drawer-slot[hidden]" }, { wait: '#sheet [data-act="members-toggle"][aria-expanded="false"]:focus' }], { keepFocus: true, widths: [1360] }),

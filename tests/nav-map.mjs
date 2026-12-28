@@ -43,7 +43,8 @@ const click = (sel) => ({ click: sel });
 export const STARTS = [
   { name: "local-home", opts: local("overview"), regions: ["#server-rail", "#local-rail", "#rail-profile", ".topbar", "#page"] },
   { name: "local-insights", opts: local("overview"), steps: [click('#nav [data-view="quotas"]'), wait("#page .ix-page-tabs")], regions: ["#page .ix-page-tabs"] },
-  { name: "local-board", opts: local("overview"), steps: [click('#nav [data-view="board"]'), wait("#page .bd .bd-card")], regions: ["#page"] },
+  { name: "taskboard", opts: { ...local("overview"), detailMode: "activity" }, steps: [click('#nav [data-view="board"]'), wait('#page .ab-card[data-id="card-export-0001"]')], regions: ["#page"] },
+  { name: "local-board", opts: local("overview"), steps: [click('#nav [data-view="board"]'), wait("#page .bd[data-kind=local] .bd-card")], regions: ["#page"] },
   { name: "local-sessions", opts: local("overview"), steps: [click('#nav [data-view="sessions"]'), wait('body[data-screen="sessions"] #page [data-act]')], regions: ["#page"] },
   { name: "local-night", opts: { ...local("overview"), rich: "night-after" }, steps: [click('#nav [data-view="night"]'), wait("#page .nt-rules")], regions: ["#page"] },
   { name: "local-memory", opts: { ...local("overview"), rich: "memory" }, steps: [click('#nav [data-view="memory"]'), wait("#page .mm-row[data-note=n4]")], regions: ["#page"] },
@@ -52,6 +53,8 @@ export const STARTS = [
   { name: "local-card", opts: local("overview"), steps: [click('.rail [data-act="task"][data-id="t2"]'), wait("#sheet[open] .conv-head")], regions: ["#sheet .conv-head", "#sheet .conv-roster", "#thread"] },
   { name: "space-board", opts: space("c-board"), steps: [wait("#space-rail .sb-row")], regions: ["#server-rail", "#space-rail", ".topbar"] },
   { name: "space-board-page", opts: space("c-board"), steps: [wait("#page .bd")], regions: ["#page"] },
+  { name: "space-card-page", opts: { ...space("c-board"), detailMode: "activity" }, steps: [click('#page .bd-card[data-id="card-export-0001"] .board-card-core'), wait("#page .cp .cp-events")], regions: ["#page"] },
+  { name: "space-card-chip", opts: { ...space("c-general"), detailMode: "activity" }, steps: [wait("#thread .cp-chip")], regions: ["#thread .cp-chip"] },
   { name: "space-issues", opts: space("c-issues"), steps: [wait("#page .sx-irow")], regions: ["#page"] },
   { name: "space-resources", opts: space("c-res"), steps: [wait("#page .sx-file")], regions: ["#page"] },
   { name: "file-history", opts: { ...space("c-res"), resMode: "history" }, steps: [click('#page [data-act="select-space-file"][data-id="rules/AGENTS.md"]'), wait('#page .sx-file.is-active[data-id="rules/AGENTS.md"]'), click('#page [data-act="fh-open"]'), wait("#page .fh-diff .sx-diff")], regions: ["#page"] },
@@ -189,6 +192,18 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "space-agent", expect: () => modal('[data-dialog="space-admin-agent"]') },
   // ---- Agent profiles (agent-profile.js)
   { when: (d) => d.act === "fh-open", expect: () => ({ stays: true, exists: "#page .fh-list" }) },
+  // The Taskboard of every Space.
+  { when: (d) => ["ab-who", "ab-new"].includes(d.act), expect: (d) => ({ stays: true, exists: d.act === "ab-new" ? '#page form[data-form="ab-new"]' : "#page .bd[data-kind=all]" }) },
+  { when: (d) => d.act === "ab-more", expect: () => ({ stays: true, exists: ".bd-move-menu" }) },
+  { when: (d) => d.act === "ab-place", expect: (d) => ({ screen: "board", exists: d.id === "project" ? "#page .bd[data-kind=local]" : `#page [data-act="ab-place"][data-id="${d.id}"][aria-pressed="true"]` }) },
+  { when: (d) => d.act === "ab-open", expect: (d) => ({ ...channelDest("c-board"), heading: "", exists: `#page .cp[data-card="${d.id}"]` }) },
+  // A Space card's page.
+  { when: (d) => d.act === "cp-back", expect: () => ({ ...channelDest("c-board"), exists: '#page .bd-card[data-id="card-export-0001"]', notExists: "#page .cp" }) },
+  { when: (d) => d.act === "cp-edit", expect: () => ({ stays: true, exists: '#modal[open] form[data-form="space-card-edit"]' }) },
+  { when: (d) => d.act === "cp-kind", expect: (d) => ({ stays: true, exists: `#page .cp-write[data-kind="${d.id}"]` }) },
+  { when: (d) => ["cp-open-link", "cp-remove"].includes(d.act), expect: () => ({ stays: true, exists: "#page .cp" }) },
+  { when: (d) => d.act === "cp-open-file", expect: () => ({ ...channelDest("c-res"), exists: "#page .sx-resources" }) },
+  { when: (d) => d.act === "cp-open", expect: () => ({ ...channelDest("c-board"), exists: '#page .cp[data-card="card-export-0001"]' }) },
   { when: (d) => d.act === "fh-close", expect: () => ({ stays: true, exists: "#page .sx-editor" }) },
   { when: (d) => d.act === "fh-pick", expect: () => ({ stays: true, exists: "#page .fh-diff .sx-diff" }) },
   { when: (d) => d.act === "fh-restore", expect: () => ({ exists: "#confirm[open]", stays: true }) },
@@ -215,6 +230,8 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "open-space-onboard", expect: () => modal('[data-dialog="space-onboard"]') },
   { when: (d) => d.act === "chan-manage", expect: () => modal() },
   { when: (d) => d.act === "aw-space-settings", expect: () => modal('[data-dialog="aw-space-settings"]') },
+  // the agent lists fold and change size where they are (agent-lists.js).
+  { when: (d) => /^ar-(table|size|strip|cards)$/.test(d.act), expect: () => ({ stays: true }) },
   { when: (d) => d.act === "refresh-space" || d.act === "space-sync-resources" || d.act === "sa-secrets-refresh" || d.act === "sa-secret-check", expect: () => ({ stays: true }) },
   { when: (d) => d.tag === "summary" && d.region.includes("space-rail") && d.text.startsWith(space1), expect: () => ({ exists: "#space-rail .sb-menu[open]" }) },
   { when: (d) => d.tag === "summary", expect: () => ({ stays: true }) },
@@ -344,7 +361,7 @@ const ENUMERATE = (regions) => `(() => {
         out.push({ region, i: out.length, act: el.dataset.act || "", view: el.dataset.view || "", id: el.dataset.id || "", tag: el.tagName.toLowerCase(),
           data: { ...el.dataset }, text: (el.getAttribute("aria-label") || el.title || el.textContent || "").trim().replace(/\\s+/g, " ").slice(0, 60),
           taskMore: el.hasAttribute("data-task-more"), href: el.getAttribute("href") || "",
-          row: el.classList.contains("sb-row"), section: el.closest(".sb-section")?.querySelector(".sb-label > span")?.textContent?.trim() || "" });
+          row: el.classList.contains("sb-row"), section: el.closest(".sb-section")?.querySelector(".sb-label .ar-name, .sb-label > span")?.textContent?.trim() || "" });
       }
     }
   }

@@ -140,6 +140,7 @@ const PATTERNS = [
   [/^Commit or discard (\d+) uncommitted files? in the worktree before merging\.$/, (m) => `commit หรือทิ้ง ${m[1]} ไฟล์ที่ค้างใน worktree ก่อนรวม`],
   [/^Commit the (\d+) changed files? first\.$/, (m) => `commit ${m[1]} ไฟล์ที่แก้ก่อน`],
   [/^Main repository \((.+)\) has uncommitted changes to tracked files\.$/, (m) => `repo หลัก (${m[1]}) มีไฟล์ที่ยังไม่ commit`],
+  [/^The old chat card “(.+)” of this Space is in use on this computer\. Archive that card, then try again\.$/s, (m) => `การ์ดแชตเก่า “${m[1]}” ของ Space นี้ถูกใช้งานอยู่ในเครื่องนี้ เก็บถาวรการ์ดนั้นก่อน แล้วลองใหม่`],
   [/^No commits ahead of (.+) yet\.$/, (m) => `ยังไม่มี commit ใหม่กว่า ${m[1]}`],
 ];
 

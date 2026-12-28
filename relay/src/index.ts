@@ -1909,9 +1909,24 @@ export default {
           const res = await hub.createBoardCard(spaceId, raw);
           return rawJsonResponse(res.bodyJson, res.status);
         }
+        const activityMatch = /^board\/([^/]+)\/activity(?:\/([^/]+))?$/.exec(rest);
+        if (activityMatch) {
+          const [, cardId, itemId] = activityMatch;
+          let res;
+          if (!itemId && request.method === "GET") res = await hub.cardActivity(spaceId, cardId);
+          else if (!itemId && request.method === "POST") {
+            // A guest computer writes under its own name.
+            res = await hub.addCardActivity(spaceId, cardId, guest ? JSON.stringify({ ...await readJsonBody(request), device: guest.label }) : await readRawBody(request));
+          } else if (itemId && request.method === "DELETE") {
+            if (guest) return jsonResponse({ error: "Full access required." }, 403);
+            res = await hub.deleteCardActivity(spaceId, cardId, itemId);
+          }
+          if (res) return rawJsonResponse(res.bodyJson, res.status);
+        }
         const boardMatch = /^board\/([^/]+)$/.exec(rest);
         if (boardMatch && (request.method === "PATCH" || request.method === "POST")) {
-          const raw = await readRawBody(request);
+          // The move a guest computer makes is logged under its own name.
+          const raw = guest ? JSON.stringify({ ...await readJsonBody(request), device: guest.label }) : await readRawBody(request);
           const res = await hub.updateBoardCard(spaceId, boardMatch[1], raw);
           return rawJsonResponse(res.bodyJson, res.status);
         }

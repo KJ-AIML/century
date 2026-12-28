@@ -25,6 +25,7 @@ mod space_scan;
 mod space_setup;
 mod spaces;
 mod space_sync;
+pub mod card_notes;
 pub mod space_work;
 mod swap;
 mod team;
@@ -104,6 +105,11 @@ async fn dispatch(
     }
     if op == "desktop.openLocalPage" {
         return tauri::async_runtime::spawn_blocking(move || local_page::open(webview, &payload))
+            .await
+            .map_err(|_| "browser-open-failed".to_owned())?;
+    }
+    if op == "desktop.openLink" {
+        return tauri::async_runtime::spawn_blocking(move || local_page::open_link(webview, &payload))
             .await
             .map_err(|_| "browser-open-failed".to_owned())?;
     }

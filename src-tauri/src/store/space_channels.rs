@@ -30,6 +30,7 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             }
             Ok(rows)
         }
+        "space-channels-reopen" => super::space_rejoin::reopen(db, p),
         "space-links-repair" => repair_links(db),
         "space-rebind" => rebind(
             db,
@@ -134,6 +135,10 @@ fn unlink(db: &Connection, task: &str, session: &str) -> Result<Value> {
         "DELETE FROM team_links WHERE task_id=?1 AND session_id=?2",
         params![task, session],
     )?;
+    let bound = channel_of_task(db, task)?;
+    if !bound.is_null() {
+        super::space_rejoin::keep_members_known(db, field(&bound, "spaceId"), field(&bound, "roomId"))?;
+    }
     Ok(json!({"unlinked": n > 0}))
 }
 
@@ -257,6 +262,7 @@ pub(super) fn repair_links(db: &Connection) -> Result<Value> {
             repaired.push(json!({"channelId": channel, "fix": "droppedBrokenLink", "sessionId": session}));
         }
     }
+    super::space_rejoin::repair_members(db)?;
     Ok(json!({"repaired": repaired}))
 }
 
@@ -369,9 +375,14 @@ fn closed(db: &Connection, p: &Value) -> Result<Value> {
     };
     let mut closed = Vec::new();
     for task in tasks {
+        super::space_rejoin::remember_card(db, &task)?;
+        let bound = channel_of_task(db, &task)?;
         db.execute("DELETE FROM team_revocations WHERE task_id=?1", [&task])?;
         db.execute("DELETE FROM team_links WHERE task_id=?1", [&task])?;
         db.execute("DELETE FROM local_space_channels WHERE local_task_id=?1", [&task])?;
+        if !bound.is_null() {
+            super::space_rejoin::keep_members_known(db, field(&bound, "spaceId"), field(&bound, "roomId"))?;
+        }
         if db.prepare("SELECT 1 FROM tasks WHERE id=?1")?.exists([&task])? {
             super::task_admin::archive(db, &json!({"taskId": task, "archived": true}))?;
             closed.push(task);

@@ -112,6 +112,16 @@ fn handle(mut stream: TcpStream, desktop: &Headless, changes: &AtomicU64) -> Res
         )
         .map(|_| false),
         ("POST", "/shutdown") => reply(&mut stream, 200, &json!({"ok":true})).map(|_| true),
+        // A command an agent would run. The device's vault lives in this process, so a separate
+        // century-board could not open the relay's key.
+        ("POST", "/agent") => {
+            let request: Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
+            let answer = match agent_command(&request) {
+                Ok(value) => json!({"ok":true,"value":value}),
+                Err(error) => json!({"ok":false,"error":error}),
+            };
+            reply(&mut stream, 200, &answer).map(|_| false)
+        }
         ("POST", "/invoke") => {
             let request: Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
             let op = request["op"].as_str().unwrap_or_default().to_owned();
@@ -127,6 +137,26 @@ fn handle(mut stream: TcpStream, desktop: &Headless, changes: &AtomicU64) -> Res
         }
         _ => reply(&mut stream, 404, &json!({"ok":false,"error":"Not found."})).map(|_| false),
     }
+}
+
+/// `{sessionId, args}`: the century-board commands that talk to the relay, as that agent.
+fn agent_command(request: &Value) -> Result<Value, String> {
+    let db = std::env::var_os("CENTURY_DB").map(PathBuf::from).ok_or("Missing CENTURY_DB.")?;
+    let session = request["sessionId"].as_str().ok_or("Missing sessionId.")?;
+    let args: Vec<String> = serde_json::from_value(request["args"].clone()).map_err(|e| e.to_string())?;
+    let (op, rest) = args.split_first().ok_or("Missing args.")?;
+    if op == "card-add" {
+        let flag = |name: &str| rest.iter().position(|a| a == name).and_then(|i| rest.get(i + 1));
+        let card = json!({"title": flag("--title"), "goal": flag("--goal"), "stage": flag("--stage")});
+        let project = rest.first().ok_or("Missing the project.")?;
+        return century_app::space_work::add_card(&db, project, &card, Some(session))?.ok_or_else(|| "That project is in no Space.".into());
+    }
+    if op == "setup" {
+        let args: Vec<String> = rest.iter().cloned().chain(["--session".to_owned(), session.to_owned()]).collect();
+        return century_app::setup_propose::agent_command(&db, &args);
+    }
+    let rest: Vec<String> = rest.iter().cloned().chain(["--session".to_owned(), session.to_owned()]).collect();
+    century_app::space_work::agent_command(&db, op, &rest)
 }
 
 /// Ops that open a native dialog, Finder or a terminal window would take over the owner's

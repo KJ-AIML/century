@@ -5,6 +5,7 @@
 //   node tests/e2e-real/run.mjs              # build, backend flows, UI flows if CHROME_PATH is set
 //   node tests/e2e-real/run.mjs --no-build   # reuse the binaries in $CARGO_TARGET_DIR/debug
 //   node tests/e2e-real/run.mjs --only chat  # steps whose name contains "chat" (setup steps always run)
+//                                            # "a|b" runs the steps that contain a or b
 //   node tests/e2e-real/run.mjs --keep       # keep the temp dir (printed) for inspection
 //
 // Exit 0 when every step passes or is a marked pending step that fails; 1 otherwise.
@@ -64,7 +65,7 @@ let setupFailed = false;
 async function runSteps(steps) {
   for (const step of steps) {
     const isSetup = /^(relay|space|channels|onboarding)/.test(step.name);
-    if (only && !step.name.includes(only) && !isSetup) continue;
+    if (only && !only.split("|").some((part) => step.name.includes(part)) && !isSetup) continue;
     const started = Date.now();
     let status, detail = "";
     try {

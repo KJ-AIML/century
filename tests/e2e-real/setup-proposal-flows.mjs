@@ -1,22 +1,10 @@
 // Round 1: an agent proposes a Space setup change; the owner applies it for everyone.
 // Never runs a real provider CLI. Uses the same century-board binary as other e2e flows.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { join } from "node:path";
-import { waitFor, targetDir } from "./lib.mjs";
+import { waitFor } from "./lib.mjs";
 
-const boardBin = join(targetDir, "debug", process.platform === "win32" ? "century-board.exe" : "century-board");
 
-function cli(device, sessionId, args, relay) {
-  const out = execFileSync(boardBin, args, {
-    env: { ...process.env, HOME: device.home, CENTURY_BOARD_DB: device.db, CENTURY_SESSION_ID: sessionId, NODE_EXTRA_CA_CERTS: relay.certPath },
-    encoding: "utf8",
-    timeout: 15_000,
-  });
-  return out.trim() ? JSON.parse(out) : null;
-}
-
-export function setupProposalFlows({ A, B, relay }) {
+export function setupProposalFlows({ A, B }) {
   const s = {};
   const detail = (dev) => dev.invoke("desktop.spaceDetail", { spaceId: s.spaceId });
   return [
@@ -35,14 +23,14 @@ export function setupProposalFlows({ A, B, relay }) {
         spaceId: s.spaceId, pathMode: "default", wsFolderName: "", channelIds: [s.general.id],
         credMode: "local", agentMode: "clean", provider: "Claude", agentName: "Claude-SB", autoBrief: false,
       });
-      const shown = cli(A, s.agent, ["setup", "show", "--space", s.spaceId], relay);
+      const shown = await A.agent(s.agent, ["setup", "show", "--space", A.localSpaceId(s.spaceId)]);
       assert.equal(shown.spaceId, s.spaceId);
       assert.ok(Array.isArray(shown.channels) && shown.channels.length >= 1);
       assert.ok(shown.files.some((f) => f.relPath === "docs/SETUP.md"));
     }],
 
     ["setup proposal: invalid JSON is an error, never a card", async () => {
-      assert.throws(() => cli(A, s.agent, ["setup", "propose", "--json", JSON.stringify({ channels: { add: [{ name: "task-board" }] } }), "--space", s.spaceId], relay));
+      await assert.rejects(A.agent(s.agent, ["setup", "propose", "--json", JSON.stringify({ channels: { add: [{ name: "task-board" }] } }), "--space", A.localSpaceId(s.spaceId)]));
       const snap = await A.invoke("snapshot");
       assert.ok(!(snap.prompts || []).some((p) => p.source === "setup" && p.status === "pending"));
     }],
@@ -54,7 +42,7 @@ export function setupProposalFlows({ A, B, relay }) {
         channels: { add: [{ name: "design", topic: "UI" }] },
         files: [{ relPath: "docs/SETUP.md", content: setupMd.includes("github.com/x/y") ? setupMd : setupMd.trimEnd() + "\n\nClone github.com/x/y into repos/y.\n" }],
       };
-      const opened = cli(A, s.agent, ["setup", "propose", "--json", JSON.stringify(proposal), "--space", s.spaceId], relay);
+      const opened = await A.agent(s.agent, ["setup", "propose", "--json", JSON.stringify(proposal), "--space", A.localSpaceId(s.spaceId)]);
       assert.equal(opened.status, "pending");
       const local = (await A.invoke("snapshot")).prompts.find((p) => p.id === opened.id);
       assert.equal(local.source, "setup");

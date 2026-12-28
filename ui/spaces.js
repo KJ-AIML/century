@@ -9,6 +9,7 @@ import { introActive, introPage, welcomePage, spaceSetup } from "./first-run.js"
 import { templatePicker } from "./setup-edit.js";
 import { spaceIssues, spaceResources, issueDialog, resolveDialog } from "./space-work.js";
 import { cardDialog } from "./space-cards.js";
+import { cardPage, openCard } from "./card-page.js";
 import { channelUnread, unreadRow, railMark } from "./unread.js";
 import { archivedSection, muteMark, channelDialog, readMuted, isChannelMuted } from "./channels.js";
 import { memberRemoveDialog } from "./members.js";
@@ -18,6 +19,7 @@ import { railItems } from "./space-groups.js";
 import * as sk from "./skeleton.js";
 import { agentFace } from "./faces.js";
 import { memoryPage, openNotes } from "./memory.js";
+import { agentListPrefs, isOnline, onlineFirst, rowDetail, tableHead } from "./agent-lists.js";
 
 // Blind user 2 #10: "Create channel" joins the creating device to its new chat channel right away
 // (desktop.spaceJoinChannel, the same 1-click join), so it lands in the conversation instead of a
@@ -217,7 +219,7 @@ export function renderSpaceSidebar(s) {
 
   // AT THE TABLE: agents grouped by device (online first). An agent row opens that agent: its
   // session when it runs on this device, otherwise its profile (device, status, Mention, Members).
-  // The Members drawer has its own button in the section label.
+  // The Members drawer opens from the size menu in the heading.
   const devices = (detail.devices || []).slice().sort((a, b) => Number(Boolean(b.online)) - Number(Boolean(a.online)));
   const membersChannel = (detail.localChannels || []).find((c) => c.kind === "chat" && channels.some((ch) => ch.id === c.channelId));
   // The same Running / Ready / Needs you / Offline (why) as everywhere (visuals.js sessionSignal).
@@ -227,24 +229,26 @@ export function renderSpaceSidebar(s) {
     : sessionSignal(withHeartbeat(known.get(a.id), a) || { id: a.id, name: a.name, status: a.status }, null);
   // Blind user 2 (#6): a Space this device left shows no agents of its own at the table.
   const leftHere = isLeftHere(s, sp.id);
-  const agents = devices.flatMap((d) => (d.agents || []).map((a) => ({ ...a, device: d, signal: signalOf({ ...a, device: d }) })))
-    .filter((a) => !leftHere || !localAgentSession(s, a));
+  const agents = onlineFirst(devices.flatMap((d) => (d.agents || []).map((a) => ({ ...a, device: d, signal: signalOf({ ...a, device: d }) })))
+    .filter((a) => !leftHere || !localAgentSession(s, a)), (a) => a.signal);
+  const prefs = agentListPrefs();
   const agentRows = agents.length
     ? agents.map((a) => {
         const mine = localAgentSession(s, a);
+        const { sub, device } = rowDetail(prefs.size, a.signal, a, th);
         return sideRow({
-        ...(mine ? { act: "session", id: mine.id } : { act: "space-agent", attrs: `data-agent="${esc(a.id || "")}" data-name="${esc(a.name)}" data-device="${esc(a.device.deviceName || "")}"` }),
+        ...(mine ? { act: "session", id: mine.id, attrs: `data-size="${prefs.size}"` } : { act: "space-agent", attrs: `data-size="${prefs.size}" data-agent="${esc(a.id || "")}" data-name="${esc(a.name)}" data-device="${esc(a.device.deviceName || "")}"` }),
         cls: "sb-agent-row",
         lead: withPresence(agentFace(a, "sb-provider"), presenceOf(a.signal.state)),
         // Blind user 3 #4: what it is doing and when it last posted, at a glance (no hover).
-        label: a.name, after: roleBadge(a.role || mine?.role) + contextMeter(mine, th), sub: activityLine(a.signal, a, th),
+        label: a.name, after: prefs.size === "names" ? "" : roleBadge(a.role || mine?.role) + contextMeter(mine, th), sub,
         title: `${a.name}${a.role || mine?.role ? " · " + (a.role || mine?.role) : ""} · ${a.provider} · ${a.device.deviceName} (${a.device.online || a.device.isThisDevice ? (th ? "ออนไลน์" : "online") : (th ? "ออฟไลน์" : "offline")}) · ${activityLine(a.signal, a, th)}`,
-        meta: `<span class="sb-meta">${esc(a.device.deviceName)}</span>`, muted: !a.device.online,
+        meta: device ? `<span class="sb-meta">${esc(a.device.deviceName)}</span>` : "", muted: !isOnline(a.signal),
       }); }).join("")
     : `<span class="sb-note">${esc(th ? "ยังไม่มีเอเจนต์ใน Space นี้" : "No agents in this Space yet")}</span>`;
-  const membersButton = membersChannel
-    ? sideIconButton("people", "open-members", th ? "สมาชิก" : "Members", `data-id="${esc(membersChannel.channelId)}" aria-keyshortcuts="Meta+Shift+M Control+Shift+M"`)
-    : "";
+  // The heading folds the list and holds the size menu, with Members and Refresh (agent-lists.js).
+  const table = (label, members = "") => `<div class="sb-section">${tableHead(label, prefs, agents.filter((a) => isOnline(a.signal)).length, members)}${prefs.folded ? "" : agentRows}
+      </div>`;
 
   // Left on this device: no channel list (nothing to Join), no Work / Resources; one Rejoin.
   if (leftHere) {
@@ -252,7 +256,7 @@ export function renderSpaceSidebar(s) {
     ${header}
     <div class="sb-scroll">
       <div class="sb-path is-unset is-left">${icon("leave", 14)}<span>${esc(th ? "ออกจากเครื่องนี้แล้ว" : "Left on this device")}</span>${btn(th ? "เข้าร่วมอีกครั้ง" : "Rejoin", "open-space-onboard", { id: sp.id, cls: "sb-path-action" })}</div>
-      <div class="sb-section">${sideLabel(th ? "ที่โต๊ะ (เครื่องอื่น)" : "At the table (other devices)")}${agentRows}</div>
+      ${table(th ? "ที่โต๊ะ (เครื่องอื่น)" : "At the table (other devices)")}
     </div>
   </div>`;
   }
@@ -268,8 +272,7 @@ export function renderSpaceSidebar(s) {
         ${notesOf ? sideRow({ act: "space-memory", lead: icon("bookmark", 16), label: th ? "ความจำของโปรเจกต์" : "Project memory", current: s.view === "space" && s.spaceSection === "memory", count: openNotes(s.data, notesOf).length || "" }) : ""}
         ${sideRow({ act: "space-tools", lead: icon("key", 16), label: th ? "เครื่องมือและความลับ" : "Tools & secrets", current: tools, title: th ? "คีย์และความลับบนเครื่องนี้" : "Local keys and CLI readiness on this device" })}</div>
       ${archivedSection(s, channels.filter((c) => c.archived), channelRow)}
-      <div class="sb-section">${sideLabel(th ? "เอเจนต์ในทีม" : "At the table", membersButton + sideIconButton("refresh", "refresh-space", th ? "รีเฟรช" : "Refresh"))}${agentRows}
-      </div>
+      ${table(th ? "เอเจนต์ในทีม" : "At the table", membersChannel?.channelId)}
     </div>
   </div>`;
 }
@@ -366,7 +369,8 @@ function renderUnjoinedChatChannel(s, detail, ch, th) {
 
 // R5: the shared board component (board.js), same as the Local Board view.
 function renderSpaceBoard(s, detail, ch) {
-  return spaceBoard(s, detail, ch);
+  const card = openCard(s, detail);
+  return card ? cardPage(s, detail, card) : spaceBoard(s, detail, ch);
 }
 
 // R6: issues list + detail and the resources tree / editor / conflict flow live in space-work.js.

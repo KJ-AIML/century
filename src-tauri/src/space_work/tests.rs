@@ -3,14 +3,15 @@ use std::cell::RefCell;
 
 /// An in-memory SpaceHub for one Space: GET detail, POST board, PATCH issue / card. `work`
 /// selects a relay with issue work links (`issueWork`) or one deployed before them.
-struct FakeHub {
-    detail: RefCell<Value>,
-    calls: RefCell<Vec<String>>,
+pub(crate) struct FakeHub {
+    pub(crate) detail: RefCell<Value>,
+    pub(crate) calls: RefCell<Vec<String>>,
+    pub(crate) notes: RefCell<Vec<Value>>,
     work: bool,
 }
 
 impl FakeHub {
-    fn new(work: bool) -> Self {
+    pub(crate) fn new(work: bool) -> Self {
         let mut detail = json!({
             "space": {"id": "sp1", "name": "Launch Crew"},
             "channels": [
@@ -45,7 +46,7 @@ impl FakeHub {
                 row.as_object_mut().unwrap().remove("issueId");
             }
         }
-        Self { detail: RefCell::new(detail), calls: RefCell::default(), work }
+        Self { detail: RefCell::new(detail), calls: RefCell::default(), notes: RefCell::default(), work }
     }
 
     fn call(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
@@ -70,7 +71,7 @@ impl FakeHub {
                 }
                 let id = format!("card-{}", d["boardCards"].as_array().unwrap().len());
                 let mut card = json!({"id": id, "title": body["title"], "body": body["body"], "stage": body["stage"],
-                    "assignee": body["assignee"], "channelId": body["channelId"]});
+                    "assignee": body["assignee"], "channelId": body["channelId"], "author": body["author"], "position": body["position"]});
                 if self.work {
                     card["assigneeId"] = json!(body["assigneeId"].as_str().unwrap_or_default());
                     card["issueId"] = json!(issue_id);
@@ -100,6 +101,15 @@ impl FakeHub {
                 }
                 Ok(json!({"ok": true}))
             }
+            ("GET", ["board", id, "activity"]) => {
+                Ok(json!({"activity": self.notes.borrow().iter().filter(|n| n["card"] == *id).collect::<Vec<_>>(), "more": false}))
+            }
+            ("POST", ["board", id, "activity"]) => {
+                let mut row = body;
+                row["card"] = json!(id);
+                self.notes.borrow_mut().push(row.clone());
+                Ok(json!({"item": row}))
+            }
             _ => Err("Not found.".into()),
         }
     }
@@ -108,22 +118,22 @@ impl FakeHub {
         self.detail.borrow()["issues"].as_array().unwrap().iter().find(|i| i["id"] == id).cloned().unwrap()
     }
 
-    fn cards(&self) -> Vec<Value> {
+    pub(crate) fn cards(&self) -> Vec<Value> {
         self.detail.borrow()["boardCards"].as_array().unwrap().clone()
     }
 }
 
 /// A device board with a Space workspace, #general joined by `Claude-B` (the agent) and a
 /// second session `Claude-Dev` that is in no channel.
-struct Device {
+pub(crate) struct Device {
     _dir: tempfile::TempDir,
-    store: Store,
-    agent: String,
-    lonely: String,
-    general: String,
+    pub(crate) store: Store,
+    pub(crate) agent: String,
+    pub(crate) lonely: String,
+    pub(crate) general: String,
 }
 
-fn device() -> Device {
+pub(crate) fn device() -> Device {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(&dir.path().join("board.db")).unwrap();
     let folder = dir.path().join("launch-crew-ws");
@@ -154,13 +164,13 @@ fn device() -> Device {
     Device { _dir: dir, store, agent, lonely, general }
 }
 
-fn with<T>(hub: &FakeHub, dev: &Device, f: impl FnOnce(&Ctx) -> T) -> T {
+pub(crate) fn with<T>(hub: &FakeHub, dev: &Device, f: impl FnOnce(&Ctx) -> T) -> T {
     let relay = |m: &str, p: &str, b: Option<&Value>| hub.call(m, p, b);
     let cx = Ctx { store: &dev.store, relay: &relay };
     f(&cx)
 }
 
-fn args(list: &[&str]) -> Vec<String> {
+pub(crate) fn args(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| s.to_string()).collect()
 }
 
@@ -740,4 +750,43 @@ fn share_puts_a_text_file_in_share_resources() {
     assert!(agent_op(&cx, "share", &args(&[dir.path().join("bin").to_str().unwrap()]), me).unwrap_err().contains("text"));
     assert!(agent_op(&cx, "share", &args(&["/no/such/file"]), me).unwrap_err().contains("No file"));
     assert_eq!(puts.borrow().len(), 2);
+}
+
+#[test]
+fn a_card_an_agent_adds_in_a_space_goes_on_the_space_board() {
+    let (hub, dev) = (FakeHub::new(true), device());
+    let ws = dev.store.apply("session.get", json!({"sessionId": dev.agent})).unwrap()["workspaceId"].as_str().unwrap().to_owned();
+    let tasks = || dev.store.apply("snapshot", json!({})).unwrap()["tasks"].as_array().unwrap().len();
+    let before = tasks();
+    let add = |card: Value| with(&hub, &dev, |cx| space_card(cx, &ws, &card, Some(&dev.agent)));
+
+    let added = add(json!({"title": "Fix the login check", "goal": "Wrong passwords are refused"})).unwrap().unwrap();
+    assert_eq!((&added["board"], &added["space"]["name"], &added["card"]["stage"]), (&json!("space"), &json!("Launch Crew"), &json!("open")));
+    let card = hub.cards()[0].clone();
+    assert_eq!((&card["author"], &card["body"], &card["channelId"], &card["position"], &card["assignee"]),
+        (&json!("Claude-B"), &json!("Wrong passwords are refused"), &json!("c-board"), &json!("end"), &json!("")));
+    assert_eq!(tasks(), before, "no second copy on this computer");
+
+    // Work it already started is its own.
+    add(json!({"title": "Under way", "stage": "in_progress", "top": true})).unwrap().unwrap();
+    let card = hub.cards()[0].clone();
+    assert_eq!((&card["assignee"], &card["assigneeId"], &card["position"]), (&json!("Claude-B"), &json!(dev.agent), &json!("top")));
+
+    // Refused before anything is sent.
+    let sent = hub.calls.borrow().len();
+    for (card, why) in [(json!({"title": " "}), "title"), (json!({"title": "x".repeat(201)}), "200"),
+        (json!({"title": "x", "goal": "g".repeat(8_001)}), "8000"), (json!({"title": "x", "stage": "shipped"}), "open, in_progress")] {
+        assert!(add(card).unwrap_err().contains(why), "{why}");
+    }
+    assert!(with(&hub, &dev, |cx| space_card(cx, &ws, &json!({"title": "x"}), None)).unwrap_err().contains("CENTURY_SESSION_ID"));
+    assert_eq!(hub.calls.borrow().len(), sent);
+
+    // A project in no Space is left to the caller.
+    assert!(with(&hub, &dev, |cx| space_card(cx, "sample", &json!({"title": "x"}), Some(&dev.agent))).unwrap().is_none());
+
+    // The relay is away: say so, and keep nothing behind on this computer.
+    let away = |_: &str, _: &str, _: Option<&Value>| Err("The relay did not answer.".to_owned());
+    let failed = space_card(&Ctx { store: &dev.store, relay: &away }, &ws, &json!({"title": "x"}), Some(&dev.agent)).unwrap_err();
+    assert!(failed.contains("did not answer") && failed.contains("--local"), "{failed}");
+    assert_eq!(tasks(), before);
 }

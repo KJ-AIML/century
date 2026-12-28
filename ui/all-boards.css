@@ -1,0 +1,16 @@
+/* Taskboard: every Space's cards on one board (all-boards.js), on top of board.css. Tokens only. */
+#page .bd .ab-dot { width: 8px; height: 8px; border-radius: 2.5px; flex: none; background: var(--sa-tint, var(--fg-muted)); }
+#page .bd .ab-places { min-width: 0; margin-left: auto; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }
+#page .bd .ab-place { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--fg-soft); font-size: 12px; }
+#page .bd .ab-place > :last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#page .bd .ab-place .glyph { flex: none; }
+#page .bd .ab-need { margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--warn-fg); overflow-wrap: anywhere; }
+#page .bd .ab-notice { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 16px; border-bottom: 1px solid var(--border-subtle); color: var(--fg-muted); font-size: 12.5px; }
+#page .bd .ab-notice .button { height: 26px; min-height: 0; padding: 0 10px; font-size: 12px; margin-left: auto; }
+#page .bd .ab-places + .bd-acts { margin-left: 0; }
+#page .bd .bd-foot .ab-place { max-width: 120px; font-size: 11.5px; color: var(--fg-muted); }
+#page .bd .ab-who { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+#page .bd .ab-who strong { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#page .bd .ab-who .avatar { width: 16px; height: 16px; margin: 0; border-radius: 0; flex: none; }
+/* A narrow window cuts the description first, then the places scroll. */
+#page .bd .bd-topic:has(+ .ab-places) { flex-shrink: 1000; margin-right: 12px; }

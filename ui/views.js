@@ -1,3 +1,6 @@
+import { cardChips } from "./card-page.js";
+import { allBoards, allCards, boardPlace, hasTaskboard, placeChips } from "./all-boards.js";
+import { channelStrip } from "./agent-lists.js";
 import { word, wordHint } from "./words.js";
 import { agentPages } from "./local-pages.js";
 import { activeRelay, relayBanner } from "./space-relay.js";
@@ -293,7 +296,8 @@ export function rail(s) {
     !global && {view:"overview", label:crumbWord("Home"), glyph:"home", current:homeOn},
     global && {view:"projects", label:crumbWord("Projects"), glyph:"stack", current:s.view === "projects"},
     {view:"inbox", label:crumbWord("Needs you"), glyph:"inbox", current:s.view === "inbox", badge:waiting || "", title:wordHint("needs")},
-    !global && {view:"board", label:crumbWord("Board"), glyph:"board", current:s.view === "board", count:tasks(s).length || ""},
+    boardPlace(s) !== "project" ? {view:"board", label:crumbWord("Board"), glyph:"board", current:s.view === "board", count:allCards(s).length || ""}
+      : !global && {view:"board", label:crumbWord("Board"), glyph:"board", current:s.view === "board", count:tasks(s).length || ""},
     !global && {view:"sessions", label:crumbWord(T("Sessions", "เซสชัน")), glyph:"people", current:s.view === "sessions", count:roster.length || "", title:wordHint("session")},
     !global && {act:"sidebar-terminal", label:crumbWord("Terminal"), glyph:"terminal", current:s.view === "terminal", count:term.count || "", title:termTip,
       dot:term.signal === "attention" ? "warn" : term.signal === "unread" ? "info" : term.signal === "working" ? "work" : "",
@@ -351,6 +355,7 @@ export function rail(s) {
     // Breadcrumb words follow the language (blind test 2 #15: "Settings" stayed English in Thai).
     crumbs:
       (s.view === "desk" ? icon("folder",15)+'<span>'+esc(w?.name || crumbWord("Workspace"))+'</span>'+icon("right",12)+'<strong>'+esc(s.data.tasks.find(task=>task.id===s.taskId)?.title || crumbWord("Home"))+'</strong>' :
+       s.view === "board" && boardPlace(s) !== "project" ? icon("board",15) + "<strong>" + esc(crumbWord("Board")) + "</strong>" :
        s.view === "projects" ? icon("stack",16) + "<strong>" + esc(crumbWord("All projects")) + "</strong>" :
         btn(crumbWord("Projects"),"nav",{cls:"crumb-projects",glyph:"stack",attrs:'data-view="projects" title="'+esc(crumbWord("Projects"))+'"'}) + icon("right",12) +
         (global ? "" : "<span>" + esc(w?.name || crumbWord(["quotas","costs","tokens","bycard","settings"].includes(s.view) ? (typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "") ? "This Mac" : "This PC") : "Workspace")) + "</span>" + icon("right",12)) +
@@ -372,9 +377,10 @@ export function inbox(s) {
   return needsView(s);
 }
 export function board(s) {
+  if (boardPlace(s) !== "project") return allBoards(s);
   return collaborationBoard(s, {
     project: workspace(s), cards: sortNew(tasks(s)),
-    workflow: projectStages(s.data,s.workspaceId), groups: taskGroups(s),
+    workflow: projectStages(s.data,s.workspaceId), groups: taskGroups(s), places: hasTaskboard(s) ? placeChips(s) : "",
   });
 }
 export function sessionBoardRows(s, chosen) {
@@ -751,11 +757,15 @@ function spaceChannelOf(s, t) {
     archived: Boolean(channel?.archived),
   };
 }
+// How an agent runs, in plain words instead of Remote / Auto / On call (blind test 2 #17).
+function modeWord(person, liveTerminals) {
+  const live = liveTerminals.has("session:" + person.id);
+  return L(person.roomPeer ? "Other device" : person.mode === "managed" ? "Answers @mentions" : isInApp(person) ? (live ? "Answers @mentions" : T("In Century", "ใน Century")) : isNative(person) ? "Native" : "Tracked");
+}
 function rosterChip(s, person, active, liveTerminals) {
   const inApp = isInApp(person), native = isNative(person);
   const live = liveTerminals.has("session:" + person.id);
-  // Plain words instead of Remote / Auto / On call (blind test 2 #17).
-  const modeTag = L(person.roomPeer ? "Other device" : person.mode === "managed" ? "Answers @mentions" : inApp ? (live ? "Answers @mentions" : T("In Century", "ใน Century")) : native ? "Native" : "Tracked");
+  const modeTag = modeWord(person, liveTerminals);
   const modeHint = person.roomPeer ? LF.sessionOn(roomDeviceLabel(person.roomPeer)) : person.mode === "managed"
     ? T("Runs in Century and answers @mentions by itself", "รันใน Century และตอบ @mention เอง")
     : inApp
@@ -835,9 +845,10 @@ export function drawer(s, t) {
     btn("","desk-inspector",{cls:"icon-button conv-icon desk-context-toggle"+(open?" is-on":""),glyph:"panel",title:open?L("Hide details"):L("Show details"),attrs:'aria-expanded="'+open+'" aria-label="'+(open?L("Hide details"):L("Show details"))+'"'})+
     btn("","desk-tab",{id:"details",cls:"icon-button conv-icon",glyph:"dots",title:L(channel ? "Channel tools" : "Card tools"),attrs:'aria-label="'+L(channel ? "Channel tools" : "Card tools")+'"'})+
     '</div></header>';
-  const rosterBar = '<div class="desk-roster-bar conv-roster" aria-label="' + T("Session delivery status", "สถานะการส่งถึงเซสชัน") + '"><span class="conv-roster-label">'+(channel ? L("In this channel") : L("On this card"))+'</span>'+
+  const rosterBar = channel ? channelStrip({ taskId: t.id, members, attention: active, devices: s.spaceDetail?.space?.id === channel.spaceId ? s.spaceDetail.devices : [], role: (p) => roleOf(s, p), mode: (p) => modeWord(p, liveTerminals) }) :
+    '<div class="desk-roster-bar conv-roster" aria-label="' + T("Session delivery status", "สถานะการส่งถึงเซสชัน") + '"><span class="conv-roster-label">'+L("On this card")+'</span>'+
     members.map(person => rosterChip(s, person, active, liveTerminals)).join("")+
-    btn(L("Add"),"manage-members",{id:t.id,cls:"conv-roster-add",glyph:"plus",title:L(channel ? "Add or remove agents" : "Add or remove agents")})+'</div>';
+    btn(L("Add"),"manage-members",{id:t.id,cls:"conv-roster-add",glyph:"plus",title:L("Add or remove agents")})+'</div>';
   const requests = local.length ? '<section class="desk-requests"><h3>'+L("Waiting on a response")+' <span class="count">'+local.length+'</span></h3>'+local.map(item=>item.kind==="prompt"?btn(item.row.label,"jump-question",{id:item.row.questionId||"",cls:"desk-request",glyph:"ask",tail:"right"}):btn(item.row.label,item.kind==="approval"?"request":item.kind==="terminal"?"open-session-terminal":item.kind==="input"?"input":"session",{id:item.row.id,cls:"desk-request",glyph:item.kind==="approval"?"prompt":item.kind==="terminal"?"terminal":"ask",tail:"right"})).join("")+'</section>' : "";
   // Batch 2 P1: the strip stays while closed, except when the Members drawer has the right side.
   const strip = !open && !(channel && s.members?.open?.[channel.spaceId]);
@@ -1195,7 +1206,7 @@ export function threadChunks(s, t) {
       <div class="chat-main">
         ${quote}<div class="message-meta chat-head"${continued ? " hidden" : ""}><strong>${esc(personName(message.author))}</strong>${from ? `<span class="chat-app">${esc(from.provider)}</span>` : message.sessionId ? '<span class="chat-app is-deleted" title="' + T("This session was deleted", "เซสชันนี้ถูกลบแล้ว") + '">' + esc(L("Deleted")) + '</span>' : ""}${from?.roomPeer ? `<span class="chat-device" title="${esc(roomDeviceLabel(from.roomPeer))}">${esc(from.roomPeer.device)}</span>` : ""}
           <time title="${esc(stamp)}">${esc(time(message.createdAt))}</time>${plain || (message.kind === "question" && !asksQuestion(message)) ? "" : outcomeBadge(message.kind)}${directed ? `<span class="to-name">${icon("arrow",12)}${esc(audience)}</span>` : ""}</div>
-        ${pinnedLine(s, message)}${rendered.html}${pages.html}${memory?.html || ""}${chips ? chipsHtml(message, chips, from?.name || message.author) : ""}${attachmentsHtml(message, t.id)}${request ? "" : locatedFilesHtml(message, t.id)}${editedMark(s, message)}${message.deleted || request ? "" : fileChips(message, body)}${handoffRecord(message)}${message.id === lastOwnerPost ? deliveryLine(s, t, message) : ""}${turnHtml}
+        ${pinnedLine(s, message)}${rendered.html}${pages.html}${memory?.html || ""}${chips ? chipsHtml(message, chips, from?.name || message.author) : ""}${attachmentsHtml(message, t.id)}${request ? "" : locatedFilesHtml(message, t.id)}${editedMark(s, message)}${message.deleted || request ? "" : cardChips(s, body) + fileChips(message, body)}${handoffRecord(message)}${message.id === lastOwnerPost ? deliveryLine(s, t, message) : ""}${turnHtml}
         ${actions ? `<div class="thread-actions">${actions}</div>` : ""}
       </div>
       <div class="chat-tools" role="toolbar" aria-label="${T("Message actions", "การทำงานกับข้อความ")}">${!revoked && message.id && !message.deleted ? btn("", "quote-message", {

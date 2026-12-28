@@ -357,17 +357,18 @@ pub(crate) const CHOOSE_RULE: &str = "When you need the owner to choose between 
 /// How an agent puts work on the board: many cards at once are the owner's choice.
 pub(crate) const SUGGEST_RULE: &str = "You may create one card directly (`card-add`). To add more than three cards, suggest them with `century-board cards-propose` and let the owner choose.";
 
-/// The project's own cards: a Space's #task-board has its own commands (`space_issues_section`).
+/// Adding cards: a Space's #task-board has more commands of its own (`space_issues_section`).
 fn cards_section(windows: bool, workspace: &str) -> String {
     let (fence, cmd) = if windows { ("powershell", "& $centuryBoard") } else { ("sh", "\"$CENTURY_BOARD\"") };
     let ws = shell_literal(workspace);
     format!(
         "\n### Cards of This Project\n\
          ```{fence}\n\
-         # Add one card, then join it so its posts reach you\n\
-         {cmd} card-add {ws} --title 'Fix the login check' --goal 'Wrong passwords are refused'\n\
-         {cmd} join 'TASK_ID'\n\n\
-         # Move a card as the work goes on (the columns are the `stage` values in `tasks`), and leave one that is not yours any more\n\
+         # Add one card. In a Space it goes on the Space's #task-board, where every computer sees it: take and move it with card-claim and card-move (section 3)\n\
+         {cmd} card-add {ws} --title 'Fix the login check' --goal 'Wrong passwords are refused'\n\n\
+         # A project in no Space keeps its cards on this computer (so does --local): join one so its posts reach you, move it as the work goes on\n\
+         # (the columns are the `stage` values in `tasks`), and leave one that is not yours any more\n\
+         {cmd} join 'TASK_ID'\n\
          {cmd} move 'TASK_ID' review\n\
          {cmd} leave 'TASK_ID'\n\n\
          # The owner's standing instructions for you, and the summary of your session before a restart\n\
@@ -396,7 +397,7 @@ pub(crate) const REMEMBER_RULE: &str = "When you learn a lasting fact every agen
 fn remember_section(windows: bool) -> String {
     let (fence, cmd) = if windows { ("powershell", "& $centuryBoard") } else { ("sh", "\"$CENTURY_BOARD\"") };
     format!(
-        "\n### Project Memory\nRun `century-board memory` before you start: short facts the owner approved for every agent here, from `rules/MEMORY.md`. {REMEMBER_RULE}\n\n\
+        "\n### Project Memory\nRun `century-board memory` before you start: short facts the owner approved for every agent here, from `rules/MEMORY.md`. In a Space, also read `rules/AGENTS.md` and follow it: the team's rules, in the `<space>-ws` folder that holds `repos/`. {REMEMBER_RULE}\n\n\
          ```{fence}\n\
          {cmd} remember TASK_ID 'Never push to main; always open a PR' --ref rules/AGENTS.md\n\
          ```\n\n\
@@ -477,10 +478,15 @@ fn space_issues_section(windows: bool) -> String {
          # A card: take it, then move it (CARD is the ID in the brief)\n\
          {cards}\n\
          {card_claim}\n\
-         {card_done}\n\
+         {card_done}\n\n\
+         # Read everything written on a card, and write on it: progress, a source, evidence, or a review of a teammate's card (--kind approve or changes)\n\
+         {card_show}\n\
+         {card_note}\n\
+         {card_evidence}\n\
          ```\n\n\
          - Moving your work to review or done posts a short line under the brief, so whoever assigned it is told.\n\
          - When you finish, pass `--summary` with what you did and the files or links it produced: it shows on the card and under the brief.\n\
+         - Keep the story of the work on its card, so anyone can go on from another computer: link the commit or PR with `--kind source`, and put test results with `--kind evidence` before you move it to review. Talk in the chat as before.\n\
          - A file another device needs: `share FILE` puts it in share-resources/ for every device; reply with the path it prints.\n\
          - A card in done leaves the issue open: the owner sees it as ready to close.\n\
          - Reply to the brief with `reply QUESTION_ID` so the person who assigned it sees your result.\n\
@@ -491,6 +497,9 @@ fn space_issues_section(windows: bool) -> String {
         done = cmd("issue-move 7 done --summary \"Fixed the login check; see src/auth.rs\""),
         close = cmd("issue-close 7"),
         cards = cmd("cards"),
+        card_show = cmd("card-show CARD"),
+        card_note = cmd("card-note CARD --body 'Ready to review' --kind source --link https://github.com/OWNER/REPO/pull/7"),
+        card_evidence = cmd("card-note CARD --body '12 of 12 tests pass' --kind evidence --link share-resources/report.md"),
         card_claim = cmd("card-claim CARD"),
         card_done = cmd("card-move CARD done --summary \"Wrote docs/notes.md (what changed, links)\""),
     )
@@ -1017,7 +1026,7 @@ mod tests {
         // Every command an agent works with is in the skill.
         for cmd in ["tasks", "card-add", "move", "join", "leave", "joined", "members", "thread", "steps", "step-add", "step-done", "files", "inbox", "wait",
             "read", "search", "handoff", "profile", "post", "reply", "ask", "cards-propose", "remember", "issues", "issue-claim", "issue-move", "issue-close",
-            "cards", "card-claim", "card-move", "task-archive", "task-delete"] {
+            "cards", "card-claim", "card-move", "card-show", "card-note", "task-archive", "task-delete"] {
             assert!(agents_md.contains(&format!("\"$CENTURY_BOARD\" {cmd}")) || agents_md.contains(&format!("& $centuryBoard {cmd}")), "skill shows {cmd}");
         }
         // The JSON example in the skill is a valid ask.

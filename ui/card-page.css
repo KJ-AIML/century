@@ -1,0 +1,123 @@
+/* A Space board card as a page (card-page.js). Design: designs/one-taskboard/card-page/card.png.
+   Scoped to #page .cp, on top of the .bd header (board.css) and the .sx controls (space-work.css).
+   Tokens only (0 hex, 0 rgb). */
+#page .cp .bd-head > .bd-icon { margin-right: 6px; }
+#page .cp .cp-grid { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 280px; }
+#page .cp .cp-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+#page .cp .cp-stream { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 28px 40px 20px; }
+#page .cp .cp-stream > *, #page .cp .cp-write { max-width: 860px; }
+#page .cp .cp-title { margin: 0; font-size: 22px; line-height: 1.3; font-weight: 600; letter-spacing: -.01em; color: var(--fg-default); overflow-wrap: anywhere; text-wrap: balance; }
+#page .cp .cp-goal { margin-top: 10px; color: var(--fg-soft); font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+#page .cp :is(.cp-goal, .cp-body) > :first-child { margin-top: 0; }
+#page .cp :is(.cp-goal, .cp-body) > :last-child { margin-bottom: 0; }
+#page .cp .cp-result { margin-top: 16px; padding: 12px 14px; border-radius: 8px; background: var(--bg-surface); box-shadow: inset 0 0 0 1px var(--border-subtle); }
+#page .cp .cp-result h3 { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--fg-muted); }
+#page .cp .cp-result p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+#page .cp .cp-act-h { display: flex; align-items: center; margin-top: 24px; padding: 16px 0 8px; border-top: 1px solid var(--border-subtle); }
+#page .cp .cp-act-h h3 { margin: 0; font-size: 14px; font-weight: 600; }
+#page .cp :is(.cp-show, .cp-stage select) {
+  height: 28px; min-height: 0; width: auto; padding: 0 26px 0 10px; border: 0; border-radius: 6px; background-color: var(--bg-inset);
+  box-shadow: inset 0 0 0 1px var(--border-input); color: var(--fg-default); font: inherit; font-size: 12.5px; cursor: pointer;
+}
+
+/* ---------- timeline ---------- */
+#page .cp .cp-events { list-style: none; margin: 0; padding: 0; }
+#page .cp .cp-ev { position: relative; padding: 8px 0 14px 40px; min-height: 28px; }
+#page .cp .cp-ev:not(:last-child)::before { content: ""; position: absolute; left: 13px; top: 40px; bottom: -4px; width: 1px; background: var(--border-subtle); }
+#page .cp .cp-pic { position: absolute; left: 0; top: 6px; width: 27px; height: 27px; display: grid; place-items: center; color: var(--fg-muted); }
+#page .cp .cp-pic .avatar { width: 24px; height: 24px; margin: 0; border-radius: 0; }
+#page .cp .cp-face {
+  width: 24px; height: 24px; border-radius: 6px; display: inline-grid; place-items: center; flex: none;
+  background: var(--bg-raised); color: var(--fg-default); font-size: 10px; font-weight: 600;
+}
+#page .cp .cp-ev-h { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; min-height: 24px; color: var(--fg-muted); }
+#page .cp .cp-ev-h strong { color: var(--fg-default); font-weight: 600; }
+#page .cp .cp-ev-h b { font-weight: 500; color: var(--fg-default); }
+#page .cp .cp-ev-h time { margin-left: auto; font-size: 12px; white-space: nowrap; font-family: inherit; font-variant-numeric: tabular-nums; }
+#page .cp .cp-x + time { margin-left: 0; }
+#page .cp .cp-ev.is-small { padding-bottom: 8px; }
+#page .cp .cp-ev.is-small:not(:last-child)::before { top: 34px; }
+#page .cp .cp-body { margin-top: 2px; font-size: 14px; line-height: 1.55; color: var(--fg-default); overflow-wrap: anywhere; }
+#page .cp .cp-body pre { overflow: auto; }
+#page .cp :is(.cp-ok, .cp-ev-h b.cp-ok) { display: inline-flex; align-items: center; gap: 4px; color: var(--ok-fg); }
+#page .cp :is(.cp-warn, .cp-ev-h b.cp-warn) { color: var(--warn-fg); }
+#page .cp .cp-x {
+  width: 24px; height: 24px; min-height: 0; margin-left: auto; padding: 0; display: grid; place-items: center; border: 0; border-radius: 6px;
+  background: none; box-shadow: none; color: var(--fg-muted); cursor: pointer; opacity: 0;
+}
+#page .cp .cp-ev:hover .cp-x, #page .cp .cp-x:focus-visible { opacity: 1; }
+#page .cp .cp-x:hover { background: var(--bg-hover); color: var(--danger-fg); }
+@media (hover: none) { #page .cp .cp-x { opacity: 1; } }
+#page .cp .cp-link {
+  display: flex; align-items: center; gap: 9px; width: 100%; min-height: 38px; margin-top: 8px; padding: 6px 12px; border: 0; border-radius: 8px;
+  background: var(--bg-surface); box-shadow: inset 0 0 0 1px var(--border-subtle); color: var(--fg-default); font: inherit; text-align: start;
+}
+#page .cp button.cp-link { cursor: pointer; }
+#page .cp button.cp-link:hover { background: var(--bg-hover); }
+#page .cp .cp-link .glyph { flex: none; color: var(--fg-muted); }
+#page .cp .cp-link strong { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#page .cp .cp-where { flex: 1 1 0; min-width: 0; text-align: end; font-size: 11.5px; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- write box ---------- */
+#page .cp .cp-write {
+  flex: none; margin: 0 40px 20px; padding: 10px; display: grid; gap: 8px; border-radius: 10px;
+  background: var(--bg-surface); box-shadow: inset 0 0 0 1px var(--border-input);
+}
+#page .cp .cp-write .sx-seg { justify-self: start; }
+#page .cp .cp-write :is(textarea, input) {
+  width: 100%; box-sizing: border-box; border: 0; border-radius: 6px; background: none; box-shadow: none; padding: 6px 8px;
+  color: var(--fg-default); font: inherit; font-size: 14px; line-height: 1.5;
+}
+#page .cp .cp-write textarea { resize: none; min-height: 52px; max-height: 32vh; field-sizing: content; }
+#page .cp .cp-write input { height: 32px; font-family: var(--mono); font-size: 12.5px; background: var(--bg-inset); box-shadow: inset 0 0 0 1px var(--border-subtle); }
+#page .cp .cp-write ::placeholder { color: var(--fg-muted); opacity: 1; }
+#page .cp .cp-write-f { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+#page .cp .cp-write-f > :first-child { margin-right: auto; padding-left: 8px; min-width: 0; }
+#page .cp .cp-tip { display: flex; align-items: center; gap: 5px; margin: 0; color: var(--fg-muted); font-size: 12px; line-height: 1.45; }
+
+/* ---------- about ---------- */
+#page .cp .cp-side { min-height: 0; overflow: auto; padding: 24px 20px; border-left: 1px solid var(--border-subtle); }
+#page .cp .cp-g { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; justify-items: start; align-content: start; min-width: 0; padding-bottom: 18px; }
+#page .cp .cp-g + .cp-g { padding-top: 18px; border-top: 1px solid var(--border-subtle); }
+#page .cp .cp-g h2 { margin: 0; font-size: 12px; font-weight: 500; line-height: 1.3; letter-spacing: 0; color: var(--fg-muted); font-family: inherit; }
+#page .cp .cp-stage { display: inline-flex; align-items: center; gap: 8px; }
+#page .cp .cp-who { height: 30px; min-height: 0; margin: 0 -8px; padding: 0 8px; border: 0; border-radius: 6px; background: none; box-shadow: none; font: inherit; cursor: pointer; }
+#page .cp .cp-who:hover { background: var(--bg-hover); }
+#page .cp .cp-who strong { font-weight: 500; color: var(--fg-default); }
+#page .cp :is(.cp-who, .cp-rev) :is(.avatar, .cp-face) { width: 20px; height: 20px; margin: 0; border-radius: 0; }
+#page .cp :is(.cp-who, .cp-rev) .cp-face { border-radius: 5px; font-size: 9px; }
+#page .cp .cp-rev { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0; }
+#page .cp .cp-rev strong { font-weight: 500; }
+#page .cp .cp-rev > :last-child { margin-left: auto; font-size: 12px; }
+#page .cp .cp-side .cp-link { min-height: 28px; margin: 0 -8px; width: calc(100% + 16px); padding: 0 8px; background: none; box-shadow: none; font-size: 12.5px; }
+#page .cp .cp-side button.cp-link:hover { background: var(--bg-hover); }
+#page .cp .cp-side .cp-link strong { flex: 1 1 auto; }
+#page .cp .cp-side .cp-where { display: none; }
+#page .cp .cp-side blockquote {
+  margin: 0; padding: 0; max-width: 100%; font-size: 13px; line-height: 1.5; color: var(--fg-soft); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; white-space: normal; border: 0;
+}
+
+/* The notes on a card, on the board. */
+#page .bd .cp-count { display: inline-flex; align-items: center; gap: 3px; }
+#page .bd .cp-count[data-review="approved"] { color: var(--ok-fg); }
+#page .bd .cp-count[data-review="changes"] { color: var(--warn-fg); }
+
+/* From a post in the chat to the card it is about. */
+.chat-main .cp-chip {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 26px; min-height: 0; margin: 6px 6px 0 0; padding: 0 9px; border: 0; border-radius: 6px;
+  background: var(--bg-surface); box-shadow: inset 0 0 0 1px var(--border-subtle); color: var(--fg-default); font: inherit; font-size: 12px; cursor: pointer;
+}
+.chat-main .cp-chip:hover { background: var(--bg-hover); }
+.chat-main .cp-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 1080px) {
+  #page .cp .cp-grid { display: flex; flex-direction: column; overflow: auto; }
+  #page .cp .cp-side { order: -1; flex: none; display: flex; flex-wrap: wrap; gap: 0 28px; padding: 14px 20px 0; border: 0; border-bottom: 1px solid var(--border-subtle); overflow: visible; }
+  #page .cp .cp-g, #page .cp .cp-g + .cp-g { padding: 0 0 14px; border: 0; max-width: 100%; }
+  /* The timeline right below has the links and the words from the chat. */
+  #page .cp .cp-g[data-g="links"], #page .cp .cp-g[data-g="chat"] blockquote { display: none; }
+  #page .cp .cp-main { flex: 1 0 auto; }
+  #page .cp .cp-stream { padding: 20px; overflow: visible; }
+  #page .cp .cp-write { margin: 0 20px 16px; }
+}

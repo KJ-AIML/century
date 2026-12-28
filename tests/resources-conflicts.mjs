@@ -57,6 +57,16 @@ const issues = [
   { id: "d", number: 4, title: "fixed", status: "fixed", priority: "high" },
   { id: "e", number: 5, title: "closed", status: "closed", priority: "high" },
 ];
+// An empty filter takes the whole page: no detail of an issue chosen under another filter, and on a
+// narrow window the list stays (data-open hides it).
+{
+  const detail = { space: { id: "sp" }, issues: [issues[3]], devices: [] }, ch = { id: "c", name: "issues" };
+  const fixed = spaceIssues({ data: {}, issueFilter: "fixed", issueSel: "d", issueOpen: true }, detail, ch);
+  assert.match(fixed, /data-open="true"[\s\S]*sx-idetail/);
+  const active = spaceIssues({ data: {}, issueFilter: "active", issueSel: "d", issueOpen: true }, detail, ch);
+  assert.match(active, /data-open="false"/);
+  assert.doesNotMatch(active, /sx-idetail/);
+}
 let g = groupIssues(issues, "active");
 assert.deepEqual(g.map((x) => x.status), ["open", "investigating"]);
 assert.deepEqual(g[0].rows.map((r) => r.id), ["b", "a"], "priority sort: urgent first");

@@ -136,6 +136,7 @@ assert.equal(L("In this channel"), "In this channel");
 
 // O4: a card or issue picked in ⌘K opens it.
 assert.match(read("ui/search-palette.js"), /space\(\{ cardId: r\.id \}\)/);
+assert.match(appJs, /if \(hasActivity\(state\.spaceDetail\)\) cardPages\.open\(cardId, from\);/);
 assert.match(appJs, /openDialog\(\{ type: "space-card", spaceId, cardId, confirmDelete: false \}\)/);
 // O5: Tab wraps inside an open modal.
 assert.match(appJs, /if \(!e\.shiftKey && at === last\) \{ e\.preventDefault\(\); first\.focus\(\); \}/);

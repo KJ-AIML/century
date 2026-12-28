@@ -291,7 +291,7 @@ pub(crate) struct Bridge {
 const COMMANDS: &[&str] = &[
     "joined", "members", "thread", "context", "inbox", "wait", "read", "search", "handoff", "profile", "post", "reply", "ask", "steps",
     "step-add", "step-done", "files", "join", "leave", "card-add", "move", "cards-propose", "memory", "remember", "setup", "issues",
-    "issue-claim", "issue-move", "issue-close", "cards", "card-claim", "card-move", "share", "prompt-hook", "status-line",
+    "issue-claim", "issue-move", "issue-close", "cards", "card-claim", "card-move", "card-show", "card-note", "share", "prompt-hook", "status-line",
     "--help", "-h", "help",
 ];
 
