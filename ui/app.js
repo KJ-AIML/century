@@ -1916,7 +1916,7 @@ async function act(button) {
     const next = saveSettings({ agentPicture: id });
     applySettingsToDom(state, next);
     paint();
-    announce(id === "logo" ? tr("Agents show their provider logo.", "เอเจนต์ใช้โลโก้ผู้ให้บริการ แล้ว") : tr("Agents show their own face.", "เอเจนต์ใช้หน้าของตัวเองแล้ว"));
+    announce(id === "logo" ? tr("Agents show their provider logo.", "เอเจนต์ใช้โลโก้ผู้ให้บริการแล้ว") : tr("Agents show their own face.", "เอเจนต์ใช้หน้าของตัวเองแล้ว"));
     return;
   }
   if (action === "set-ui-density" && ["compact", "default", "comfortable"].includes(id)) {

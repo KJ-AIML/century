@@ -1567,6 +1567,10 @@ body .empty-desk {
 :root:not([data-theme="light"]) .avatar.provider-logo[data-device="other"] {
   filter: invert(1) brightness(1.06);
 }
+/* Kimi's mark is drawn in near-white ink: darken it on light grounds. */
+:root[data-theme="light"] .avatar.provider-logo[data-device="kimi"] { filter: brightness(.2); }
+/* Places that round an agent's picture must not cut the corners of a square logo (Pi, OpenCode). */
+.avatar.provider-logo[data-device] { border-radius: 0 !important; }
 .avatar.provider-logo.small {
   width: 20px;
   height: 20px;
