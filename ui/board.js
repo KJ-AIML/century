@@ -52,7 +52,7 @@ function layoutSwitch(model) {
     `<button type="button" data-act="board-layout" data-layout="${layout}" aria-pressed="${(layout === "list") === model.list}">${icon(layout === "list" ? "list" : "board", 13)}${layout === "list" ? T("List", "รายการ") : T("Board", "บอร์ด")}</button>`).join("")}</div>`;
 }
 
-function emptyState(title, line, actions = "") {
+export function emptyState(title, line, actions = "") {
   return `<div class="workboard-empty bd-empty"><span class="bd-glyphbox" aria-hidden="true">${icon("board", 20)}</span><h2>${esc(title)}</h2>${line ? `<p>${esc(line)}</p>` : ""}${actions ? `<div class="bd-empty-acts">${actions}</div>` : ""}</div>`;
 }
 
@@ -72,13 +72,15 @@ function columnView(model, step, cards) {
     parts.splice(anchor ? cards.indexOf(anchor) : cards.length, 0, '<div class="bd-drop-line" aria-hidden="true"></div>');
   }
   const html = parts.join("");
-  const add = model.kind === "space"
+  const add = model.newAct
+    ? `<button type="button" class="lane-add bd-ghost-add" data-act="${model.newAct}" data-stage="${esc(step.stage)}">${icon("plus", 12)}${T("Add card", "เพิ่มการ์ด")}</button>`
+    : model.kind === "space"
     ? `<button type="button" class="lane-add bd-ghost-add" data-act="space-board-new" data-stage="${esc(step.stage)}">${icon("plus", 12)}${model.th ? "เพิ่มการ์ด" : "Add card"}</button>`
     : `<button type="button" class="lane-add bd-ghost-add" data-act="new-task" data-stage="${esc(step.stage)}">${icon("plus", 12)}${T("Add task", "เพิ่มงาน")}</button>`;
-  const newAct = model.kind === "space" ? "space-board-new" : "new-task";
+  const newAct = model.newAct || (model.kind === "space" ? "space-board-new" : "new-task");
   return `<section class="column bd-col${over ? " drop-target" : ""}" data-stage="${esc(step.stage)}" data-tone="${stageTone(step)}" aria-label="${esc(step.label)}">` +
     `<div class="column-head bd-col-h">${stageRing(stageTone(step))}<span class="bd-col-name">${esc(step.label)}</span><span class="count">${cards.length}</span>` +
-    `${iconButton("plus", newAct, model.th ? `เพิ่มการ์ดใน ${step.label}` : model.kind === "space" ? "New card in " + step.label : T("New task in " + step.label, "เพิ่มงานใน " + step.label), `data-stage="${esc(step.stage)}"`)}</div>` +
+    `${iconButton("plus", newAct, model.th ? `เพิ่มการ์ดใน ${step.label}` : model.kind !== "local" ? "New card in " + step.label : T("New task in " + step.label, "เพิ่มงานใน " + step.label), `data-stage="${esc(step.stage)}"`)}</div>` +
     `<div class="column-cards bd-cards">${html}${cards.length ? "" : add}</div></section>`;
 }
 
@@ -86,7 +88,7 @@ function columnView(model, step, cards) {
 export function boardView(model) {
   const head = `<header class="workboard-head bd-head"><h1>${icon("board", 15)}<span>${esc(model.title)}</span></h1>` +
     `${model.topic ? `<span class="bd-topic">${esc(model.topic)}</span>` : ""}<div class="bd-acts">${model.actions}</div></header>`;
-  const toolbar = `<div class="workboard-controls bd-toolbar">${filters(model)}<span class="bd-spacer"></span>${model.meter || ""}${layoutSwitch(model)}</div>`;
+  const toolbar = `<div class="workboard-controls bd-toolbar">${model.toolbar || (model.places || "") + filters(model)}<span class="bd-spacer"></span>${model.meter || ""}${layoutSwitch(model)}</div>`;
   const byStage = new Map(model.stages.map((step) => [step.stage, []]));
   for (const card of model.visible) byStage.get(card.stage)?.push(card);
   let body;
@@ -163,7 +165,7 @@ function requestPreview({ kind, row, session, request, task }) {
     `${detail ? `<span class="request-detail">${esc(detail)}</span>` : ""}<b class="request-verb">${esc(verb)}</b></button>`;
 }
 
-export function collaborationBoard(s, { project, cards, workflow, groups }) {
+export function collaborationBoard(s, { project, cards, workflow, groups, places = "" }) {
   const list = s.boardLayout === "list", filter = s.boardFilter || "all";
   const th = isThai(s), T = (en, thai) => (th ? thai : en);
   const stages = boardStages({ workflow }, "local");
@@ -270,7 +272,7 @@ export function collaborationBoard(s, { project, cards, workflow, groups }) {
   const model = {
     kind: "local", scope: s.workspaceId || "", list, filter, stages, cards, visible, pinned, drag: s.boardDrag, reorder: hasOrder(cards),
     busy: Boolean(moves?.busy),
-    title: T("Board", "บอร์ด"),
+    title: places ? T(`Board of ${project?.name || ""}`, `บอร์ดของ ${project?.name || ""}`) : T("Board", "บอร์ด"), places,
     topic: T(`${completed} of ${cards.length} task${cards.length === 1 ? "" : "s"} done · ${collaborators.size} session${collaborators.size === 1 ? "" : "s"}`, `เสร็จแล้ว ${completed} จาก ${cards.length} งาน · ${collaborators.size} เซสชัน`),
     actions,
     filters: [["all", T("All", "ทั้งหมด"), cards.length], ["check", T("To check", "รอตรวจ"), toCheck], ["needs", T("Needs you", "รอคุณอยู่"), needsOwner.size], ["questions", T("Open questions", "คำถามค้าง"), scoped ? questionCards : null], ["archived", T("Archived", "เก็บถาวร"), archived.length]],
@@ -389,11 +391,17 @@ export function installBoard(app) {
   const orderable = () => root()?.dataset.order === "1";
   const scopeOf = (el) => el?.closest(".bd")?.dataset.scope || "";
   const cardEl = (id) => document.querySelector(`#page .bd-card[data-id="${CSS.escape(id)}"], #page .bd-lrow[data-id="${CSS.escape(id)}"]`);
-  const stagesFor = (kind) => (kind === "space" ? boardStages(state, "space") : boardStages({ workflow: app.workflow() }, "local"));
-  const cardsFor = (kind) => (kind === "space" ? state.spaceDetail?.boardCards || [] : state.data?.tasks || []);
-  const setCards = (kind, next) => {
-    if (kind === "space") state.spaceDetail = { ...state.spaceDetail, boardCards: next };
-    else state.data = { ...state.data, tasks: next };
+  const stagesFor = (kind) => (kind !== "local" ? boardStages(state, "space") : boardStages({ workflow: app.workflow() }, "local"));
+  // "all" is the Taskboard (all-boards.js): it only finds a card; a move happens at the card's home.
+  // A Space's cards are held twice while it is open and on the Taskboard: both are kept the same.
+  const cardsFor = (kind, scope = "") => (kind === "all" ? app.allCards?.() || []
+    : kind === "space" ? (!scope || state.spaceDetail?.space?.id === scope ? state.spaceDetail : state.boards?.[scope]?.detail)?.boardCards || []
+    : state.data?.tasks || []);
+  const setCards = (kind, next, scope = "") => {
+    if (kind !== "space") { state.data = { ...state.data, tasks: next }; return; }
+    if (state.spaceDetail && (!scope || state.spaceDetail.space?.id === scope)) state.spaceDetail = { ...state.spaceDetail, boardCards: next };
+    const held = scope && state.boards?.[scope];
+    if (held?.detail) state.boards = { ...state.boards, [scope]: { ...held, detail: { ...held.detail, boardCards: next } } };
   };
   // How long the moved / failed ring stays (the visual harness holds it so its shots are stable).
   const markMs = (ms) => globalThis.__boardMarkMs ?? ms;
@@ -420,23 +428,33 @@ export function installBoard(app) {
 
   // ----- the move itself -----
   async function run(request) {
-    const kind = request.kind;
-    const card = cardsFor(kind).find((row) => row.id === request.id);
+    if (request.kind === "all") {
+      const found = cardsFor("all").find((row) => row.id === request.id);
+      if (!found) return;
+      const to = found.kind === "local" ? app.stageFor(found.workspaceId, request.to) : request.to;
+      if (!to) {
+        toast(`${icon("alert", 14)}<span>${T(`${esc(found.place)} has no such stage. Open its project board to move this card.`, `${esc(found.place)} ไม่มีสถานะนี้ เปิดบอร์ดของโปรเจกต์เพื่อย้ายการ์ด`)}</span>`, "err", 7100);
+        return;
+      }
+      request = { ...request, kind: found.kind, scope: found.kind === "space" ? found.home : found.workspaceId, to };
+    }
+    const kind = request.kind, home = kind === "space" ? request.scope : "";
+    const card = cardsFor(kind, home).find((row) => row.id === request.id);
     if (!card) return;
-    const stages = stagesFor(kind);
+    const stages = kind === "local" ? boardStages({ workflow: app.workflow(card.workspaceId) }, "local") : stagesFor(kind);
     const name = (stage) => stages.find((step) => step.stage === stage)?.label || stageLabel(stage);
     // A card moved from the sidebar has no board on screen; Local cards always keep their order.
-    const ordered = root() ? orderable() : kind === "local" && hasOrder(cardsFor(kind));
+    const ordered = root() ? orderable() : kind === "local" && hasOrder(cardsFor(kind, home));
     if (!ordered) delete request.before;
-    if (request.before !== undefined && request.to === card.stage && request.before === restoreBefore(cardsFor(kind), card.id)) return; // dropped where it was
+    if (request.before !== undefined && request.to === card.stage && request.before === restoreBefore(cardsFor(kind, home), card.id)) return; // dropped where it was
     const move = moves.begin({
       ...request, from: card.stage, title: card.title,
       prior: { stage: card.stage, updatedAt: card.updatedAt, rank: card.rank },
-      ...(ordered ? { restore: restoreBefore(cardsFor(kind), card.id) } : {}),
+      ...(ordered ? { restore: restoreBefore(cardsFor(kind, home), card.id) } : {}),
     });
     if (!move) return;
     closeToasts();
-    setCards(kind, withPlacement(cardsFor(kind), card.id, move.to, move.before));
+    setCards(kind, withPlacement(cardsFor(kind, home), card.id, move.to, move.before), home);
     app.paint();
     focusCard(card.id);
     try {
@@ -460,7 +478,7 @@ export function installBoard(app) {
       setTimeout(() => { moves.clearMark(card.id, "just-moved"); app.paint(); }, markMs(1600));
     } catch (err) {
       moves.fail();
-      setCards(kind, cardsFor(kind).map((row) => (row.id === card.id ? { ...row, ...move.prior } : row)));
+      setCards(kind, cardsFor(kind, home).map((row) => (row.id === card.id ? { ...row, ...move.prior } : row)), home);
       app.paint();
       focusCard(card.id);
       toast(`${icon("alert", 14)}<span>${T(`Could not move “${esc(card.title)}”: ${esc(app.detailError(err))} It is back in ${esc(name(move.from))}.`, `ย้าย “${esc(card.title)}” ไม่ได้: ${esc(backendText(app.detailError(err)))} การ์ดกลับไปที่ ${esc(name(move.from))} แล้ว`)}</span>` +
@@ -597,7 +615,7 @@ export function installBoard(app) {
     el.innerHTML = `<div class="bd-mh">${T(`Move “${esc(title)}” to…`, `ย้าย “${esc(title)}” ไปที่…`)}</div>` + stages.map((step, i) => {
       const on = step.stage === current;
       return `<button type="button" role="menuitem" data-move-to="${esc(step.stage)}"${on ? ' aria-disabled="true"' : ""} tabindex="-1">${stageRing(stageTone(step))}<span>${esc(step.label)}</span>${on ? '<span class="bd-k">' + T("Current", "อยู่ที่นี่") + '</span>' : i < 9 ? `<kbd>${i + 1}</kbd>` : ""}</button>`;
-    }).join("") + `<div class="bd-mnote">${orderable() ? T("Alt+↑ / Alt+↓ reorders a card inside its column.", "กด Alt+↑ / Alt+↓ เพื่อเลื่อนการ์ดในคอลัมน์") : T("This Space’s relay does not save the order inside a column yet.", "รีเลย์ของ Space นี้ยังไม่บันทึกลำดับในคอลัมน์")}</div>`;
+    }).join("") + `<div class="bd-mnote">${kind === "all" ? T("The card moves on its own board too.", "การ์ดจะย้ายบนบอร์ดของตัวเองด้วย") : orderable() ? T("Alt+↑ / Alt+↓ reorders a card inside its column.", "กด Alt+↑ / Alt+↓ เพื่อเลื่อนการ์ดในคอลัมน์") : T("This Space’s relay does not save the order inside a column yet.", "รีเลย์ของ Space นี้ยังไม่บันทึกลำดับในคอลัมน์")}</div>`;
     document.body.append(el);
     const r = card.getBoundingClientRect();
     const w = el.offsetWidth, h = el.offsetHeight;
@@ -617,7 +635,8 @@ export function installBoard(app) {
   state.boardAfterPaint = () => {
     const board = root();
     const last = moves.last;
-    moves.forget(board ? board.dataset.scope : state.activeSpaceId || state.workspaceId || "");
+    // A move made on the Taskboard belongs to the card's Space; it can be undone while that board shows.
+    if (board?.dataset.kind !== "all") moves.forget(board ? board.dataset.scope : state.activeSpaceId || state.workspaceId || "");
     if (last && !moves.last) document.querySelector("#board-toasts [data-bd-undo]")?.closest(".bd-toast")?.remove();
     if (!board) { closeMenu(false); endDrag(false); return; }
     if (menu && !menu.card.isConnected) menu.card = cardEl(menu.id) || menu.card;

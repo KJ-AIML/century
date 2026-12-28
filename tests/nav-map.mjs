@@ -43,7 +43,8 @@ const click = (sel) => ({ click: sel });
 export const STARTS = [
   { name: "local-home", opts: local("overview"), regions: ["#server-rail", "#local-rail", "#rail-profile", ".topbar", "#page"] },
   { name: "local-insights", opts: local("overview"), steps: [click('#nav [data-view="quotas"]'), wait("#page .ix-page-tabs")], regions: ["#page .ix-page-tabs"] },
-  { name: "local-board", opts: local("overview"), steps: [click('#nav [data-view="board"]'), wait("#page .bd .bd-card")], regions: ["#page"] },
+  { name: "taskboard", opts: { ...local("overview"), detailMode: "activity" }, steps: [click('#nav [data-view="board"]'), wait('#page .ab-card[data-id="card-export-0001"]')], regions: ["#page"] },
+  { name: "local-board", opts: local("overview"), steps: [click('#nav [data-view="board"]'), wait("#page .bd[data-kind=local] .bd-card")], regions: ["#page"] },
   { name: "local-sessions", opts: local("overview"), steps: [click('#nav [data-view="sessions"]'), wait('body[data-screen="sessions"] #page [data-act]')], regions: ["#page"] },
   { name: "local-night", opts: { ...local("overview"), rich: "night-after" }, steps: [click('#nav [data-view="night"]'), wait("#page .nt-rules")], regions: ["#page"] },
   { name: "local-memory", opts: { ...local("overview"), rich: "memory" }, steps: [click('#nav [data-view="memory"]'), wait("#page .mm-row[data-note=n4]")], regions: ["#page"] },
@@ -118,7 +119,7 @@ const space1 = "Century Jang";
 const chanName = { "c-general": "general", "c-dev": "dev-macos-win", "c-board": "task-board", "c-issues": "issues", "c-res": "share-resources", "c-old": "launch-retro" };
 const taskTitle = { t1: "#general", t2: "Fix WebView2 caption overlap", t3: "Design tokens audit" };
 const sessionName = { s1: "Jackal", s2: "Molt" };
-const viewCrumb = { overview: "Home", night: "Night shift", desk: "Home", projects: "Projects", inbox: "Needs you", board: "Board", sessions: "Sessions", settings: "Settings", examples: "Examples", quotas: "Quotas", costs: "Costs", tokens: "Tokens", bycard: "By card", terminal: "Terminal", memory: "Project memory" };
+const viewCrumb = { overview: "Home", night: "Night shift", desk: "Home", projects: "Projects", inbox: "Needs you", board: "Taskboard", sessions: "Sessions", settings: "Settings", examples: "Examples", quotas: "Quotas", costs: "Costs", tokens: "Tokens", bycard: "By card", terminal: "Terminal", memory: "Project memory" };
 const channelDest = (id) => {
   const name = chanName[id] || "";
   const notExists = '#space-rail [data-act="space-tools"].current, #page .sx-tools, #page .sx-settings';
@@ -137,7 +138,7 @@ function paletteDest(d) {
   if (kind === "request" || kind === "needs") return modal();
   const cmd = { "New task": modal(), "New session": modal(), "New project": modal(), "Switch to light theme": { stays: true },
     "Open Terminal": { exists: "#terminal-dock[open], body[data-screen=terminal]" }, "Go to Needs you": { screen: "inbox", heading: "Needs you" },
-    "Go to Home": { screen: "overview", crumb: "Home" }, "Go to Board": { screen: "board", crumb: "Board" } };
+    "Go to Home": { screen: "overview", crumb: "Home" }, "Go to Taskboard": { screen: "board", crumb: "Taskboard" } };
   for (const [k, v] of Object.entries(cmd)) if (text.startsWith(k)) return v;
   return null;
 }
@@ -191,6 +192,10 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "space-agent", expect: () => modal('[data-dialog="space-admin-agent"]') },
   // ---- Agent profiles (agent-profile.js)
   { when: (d) => d.act === "fh-open", expect: () => ({ stays: true, exists: "#page .fh-list" }) },
+  // The Taskboard of every Space.
+  { when: (d) => ["ab-who", "ab-new"].includes(d.act), expect: (d) => ({ stays: true, exists: d.act === "ab-new" ? '#page form[data-form="ab-new"]' : "#page .bd[data-kind=all]" }) },
+  { when: (d) => d.act === "ab-place", expect: (d) => ({ screen: "board", exists: d.id === "project" ? "#page .bd[data-kind=local]" : `#page [data-act="ab-place"][data-id="${d.id}"][aria-pressed="true"]` }) },
+  { when: (d) => d.act === "ab-open", expect: (d) => ({ ...channelDest("c-board"), heading: "", exists: `#page .cp[data-card="${d.id}"]` }) },
   // A Space card's page.
   { when: (d) => d.act === "cp-back", expect: () => ({ ...channelDest("c-board"), exists: '#page .bd-card[data-id="card-export-0001"]', notExists: "#page .cp" }) },
   { when: (d) => d.act === "cp-edit", expect: () => ({ stays: true, exists: '#modal[open] form[data-form="space-card-edit"]' }) },

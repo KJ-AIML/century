@@ -145,7 +145,7 @@ const cardKey = (card) => `${card.updatedAt || 0}:${card.notes || 0}:${card.stag
 
 /**
  * Reads and writes. `app`: state, paint(), invoke(), loadSpace(spaceId), editCard(cardId), openFile(path),
- * goToCard(spaceId, cardId), clearDrafts(keys), announce(text, error), errorText(err).
+ * goToCard(spaceId, cardId), goToTaskboard(), clearDrafts(keys), announce(text, error), errorText(err).
  */
 export function installCardPage(app) {
   const { state } = app;
@@ -168,15 +168,16 @@ export function installCardPage(app) {
     const card = page();
     if (card && state.cardPage.key !== cardKey(card)) void load(state.cardPage, cardKey(card));
   };
-  const open = (cardId) => {
-    state.cardPage = { spaceId: state.activeSpaceId, cardId, kind: "comment", show: "all", data: null, key: "" };
+  const open = (cardId, from = "") => {
+    state.cardPage = { from, spaceId: state.activeSpaceId, cardId, kind: "comment", show: "all", data: null, key: "" };
     app.paint();
     document.querySelector("#page .cp [data-act='cp-back']")?.focus({ preventScroll: true });
   };
   const close = () => {
-    const id = state.cardPage?.cardId;
+    const id = state.cardPage?.cardId, from = state.cardPage?.from;
     state.cardPage = null;
-    app.paint();
+    // Opened from the Taskboard: back to it, not to this Space's own board.
+    if (from === "board") app.goToTaskboard(); else app.paint();
     if (id) document.querySelector(`#page [data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
   };
   async function write(form, submitter) {

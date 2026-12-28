@@ -338,6 +338,8 @@ function insightsFixtures() {
 }
 
 export function initScript({ kind, theme, platform, view, boardPosts = 0, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, filesMode = '', chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, trust = false, ask = false, cards = '', turns = false, imgMode = '', setup = false, setupProposal = false, repos = false, checkpoint = false, surface = '', context = false, hang = [], colab = '', storage = {} }) {
+  // Local shots are of the project's own board; the Taskboard of every Space has detailMode 'activity'.
+  view = { boardPlace: kind === 'local' && detailMode !== 'activity' ? 'project' : 'all', ...view };
   const ix = insights ? insightsFixtures() : null;
   return `(() => {
     // Pin the clock so relative times ("10 min ago") are identical on every run.
@@ -845,6 +847,7 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
         ? (Object.assign(DETAIL.boardCards.find((c) => c.id === p.cardId) || {}, { assignee: p.assignee }), { ok: true })
         : move(DETAIL.boardCards, p.cardId, p.stage, p.before)),
       'desktop.spaceAgents': () => AGENTS,
+      'desktop.spaceBoardCreate': (p) => { const card = { id: 'b-new-' + DETAIL.boardCards.length, title: p.title, body: p.body, stage: p.stage, assignee: '', author: p.author, updatedAt: Date.now() }; DETAIL.boardCards.push(card); return { card }; },
       'desktop.openLink': () => ({ opened: true }),
       'desktop.spaceCardActivity': () => ({ activity: CARD_NOTES.slice(), more: false, conversation: CARD_CHAT }),
       'desktop.spaceCardNote': (p) => { const item = { from: '', to: '', authorId: '', device: 'KJ-MBP', createdAt: Date.now(), ...p }; CARD_NOTES.push(item); const c = DETAIL.boardCards.find((x) => x.id === p.cardId); c.notes += 1; c.updatedAt = Date.now(); return { item, told: null }; },

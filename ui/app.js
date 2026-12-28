@@ -67,6 +67,7 @@ import { installSetupEdit, folderChoice, layoutOf, reposOf, scanBlocks, scanPlan
 import { installSpaceWork, isRulesFile, syncState } from "./space-work.js";
 import { installSpaceCards } from "./space-cards.js";
 import { hasActivity, installCardPage } from "./card-page.js";
+import { allCards, hasTaskboard, installAllBoards, stageFor } from "./all-boards.js";
 import { personName, setChatLang } from "./chat-th.js";
 import { backendText } from "./backend-th.js";
 import { syncThaiWrap } from "./thai-wrap.js";
@@ -186,6 +187,8 @@ const state = {
   feedFilter: "all",
   exampleId: exampleIds[0],
   exampleStep: 0,
+  // The Taskboard (all-boards.js): where, whose cards, and the last details of the other Spaces.
+  boardPlace: typeof saved.boardPlace === "string" ? saved.boardPlace : "all", boardPeople: "everyone", boardNew: null, boards: {},
   boardLayout: saved.boardLayout === "list" ? "list" : "board",
   motionOff: saved.motionOff === true,
   readerSize: readingSize(saved.readerSize),
@@ -285,6 +288,7 @@ function saveView() {
         sessionId: state.sessionId,
         motionOff: state.motionOff,
         boardLayout: state.boardLayout,
+        boardPlace: state.boardPlace,
         readerSize: state.readerSize,
         readerExpanded: state.readerExpanded,
       }),
@@ -299,7 +303,7 @@ const invoke = (op, payload = {}) =>
 const rawError = (err) => (typeof err === "string" ? err : err?.message || "");
 // A message from the backend is English: say the known ones in the app language.
 // The page of a Space board card (card-page.js), set once the app is wired.
-let cardPages = null;
+let cardPages = null, taskboard = null;
 const detailError = (err) => backendText(rawError(err)) || tr("The operation could not be completed.", "ทำรายการนี้ไม่สำเร็จ");
 // English / Thai copy for toasts, following Settings > Language.
 const tr = (en, th) => (state.settings?.language === "th" ? th : en);
@@ -598,7 +602,7 @@ function paint() {
       if (text) text.textContent = words;
     }
   }
-  if (!workspace(state) && !isGlobal(state) && !["desk","quotas","costs","tokens","bycard","settings","space"].includes(state.view)) state.view = "projects";
+  if (!workspace(state) && !isGlobal(state) && !(state.view === "board" && hasTaskboard(state)) && !["desk","quotas","costs","tokens","bycard","settings","space"].includes(state.view)) state.view = "projects";
   if ($("server-rail")) patch($("server-rail"), renderServerRail(state));
   if ($("needs-chip")) patch($("needs-chip"), emptyWelcome ? "" : needsChip(state));
   if ($("space-rail")) {
@@ -653,6 +657,7 @@ function paint() {
     if (state.view === "overview" || (state.view === "desk" && !state.taskId)) restoreAttentionMotion();
   }
   cardPages?.sync();
+  taskboard?.sync();
   paintLogs();
   if (state.view === "sessions") {
     const chosen = state.data.sessions.find(x => x.id === state.sessionId);
@@ -920,6 +925,8 @@ function switchWorkspace(id, view = "desk") {
   if (!target) return;
   const origin = deskOrigin();
   if (state.workspaceId !== id) state.boardFilter = "all";
+  // "Open this project's board" means that board, not the one of every Space.
+  if (view === "board") state.boardPlace = "project";
   state.allowSample = Boolean(target.sample);
   state.showOnboarding = true;
   state.workspaceId = id;
@@ -1212,6 +1219,7 @@ async function loadSpaceDetail(spaceId, { selectChannel = "", keepChannel = fals
     throw err;
   }
   applySpaceSummary(detail);
+  if (detail && !held) taskboard?.put(spaceId, detail);
   // Set up here again (Rejoin): the "left on this device" mark goes.
   if (detail?.local && readLeft().includes(spaceId)) { markLeft(spaceId, false); state.spacesLeft = readLeft(); }
   if (state.activeSpaceId !== spaceId) return detail;
@@ -4116,7 +4124,8 @@ const boardMove = installBoard({
   invoke: (op, payload) => invoke(op, payload),
   refresh: () => refresh(),
   loadSpace: (spaceId) => loadSpaceDetail(spaceId, { keepChannel: true }),
-  workflow: () => projectStages(state.data, state.workspaceId),
+  workflow: (workspaceId = state.workspaceId) => projectStages(state.data, workspaceId),
+  allCards: () => allCards(state), stageFor: (workspaceId, column) => stageFor(state, workspaceId, column),
   detailError,
 });
 function changeAppSize(size) {
@@ -4149,11 +4158,18 @@ $("modal").addEventListener("close", () => {
   }, 0);
 });
 // QA play O1: a Space board card opens its detail (edit title, notes, assignee; delete).
+const leaveSpace = () => { state.activeSpaceId = ""; state.activeSpaceChannelId = ""; state.spaceSection = ""; state.needsSpace = ""; state.forceLocalStudio = true; };
+taskboard = installAllBoards({
+  state, invoke: (op, payload) => invoke(op, payload), paint: () => paint(), canInvoke, sync: () => syncWatch.current(), save: () => saveView(), refresh: () => refresh(),
+  goToCard: (spaceId, cardId) => openSpaceTarget({ spaceId, kind: "card", cardId, from: "board" }).catch(showError),
+  clearDrafts: (keys) => clearDrafts(...keys), announce: (text, error) => announce(text, error), errorText: detailError,
+});
 const editSpaceCard = (cardId) => { agentWork.loadAgents(state.activeSpaceId); openDialog({ type: "space-card", spaceId: state.activeSpaceId, cardId, confirmDelete: false }); };
 cardPages = installCardPage({
   state, invoke: (op, payload) => invoke(op, payload), paint: () => paint(), errorText: detailError, editCard: editSpaceCard,
   loadSpace: (spaceId) => loadSpaceDetail(spaceId, { keepChannel: true }),
   goToCard: (spaceId, cardId) => openSpaceTarget({ spaceId, kind: "card", cardId }).catch(showError),
+  goToTaskboard: () => { leaveSpace(); navigate("board"); },
   openFile: (file) => openSpaceTarget({ spaceId: state.activeSpaceId, kind: "file", file }).catch(showError),
   clearDrafts: (keys) => clearDrafts(...keys), announce: (text, error) => announce(text, error),
 });
@@ -4322,7 +4338,7 @@ async function runPaletteRow(index) {
   await act(target);
 }
 // A Space channel, issue, board card or shared file found by search.
-async function openSpaceTarget({ spaceId, channelId = "", kind = "", file = "", cardId = "", issueId = "" }) {
+async function openSpaceTarget({ spaceId, channelId = "", kind = "", file = "", cardId = "", issueId = "", from = "" }) {
   if (!spaceId) return;
   state.spaceSection = "";
   state.resView = "";
@@ -4348,7 +4364,7 @@ async function openSpaceTarget({ spaceId, channelId = "", kind = "", file = "", 
   }
   // QA play: a card or issue picked in ⌘K opens it, not just its channel.
   if (cardId && (state.spaceDetail?.boardCards || []).some((c) => c.id === cardId)) {
-    if (hasActivity(state.spaceDetail)) cardPages.open(cardId);
+    if (hasActivity(state.spaceDetail)) cardPages.open(cardId, from);
     else openDialog({ type: "space-card", spaceId, cardId, confirmDelete: false });
   } else if (issueId && (state.spaceDetail?.issues || []).some((i) => i.id === issueId)) {
     state.issueSel = issueId;
