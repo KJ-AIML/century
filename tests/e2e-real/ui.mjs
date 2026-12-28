@@ -473,6 +473,12 @@ export async function uiFlows({ relay, A, B, work }) {
     const general = (await A.invoke("desktop.spaceDetail", { spaceId: left.id })).channels.find((c) => c.name === "general");
     await A.invoke("desktop.spaceOnboard", { spaceId: left.id, pathMode: "default", wsFolderName: "", channelIds: [general.id], credMode: "local", agentMode: "clean", provider: "Claude", agentName: "Claude-UI2", autoBrief: false });
     const sp = await uiCrew();
+    // The rail reads its list again when setup runs in the app's own screen. This one ran in the
+    // backend, so load the page again and keep the calls recorded so far for the last step.
+    const calls = await ev(`window.__e2e.calls`);
+    await page.send("Page.reload", {});
+    await until("the page again", `!!window.__e2e && window.__e2e.calls.length > 0 && window.__e2e.calls.length < ${calls.length} && !!document.querySelector('.server-pill-local')`, 30_000);
+    await ev(`window.__e2e.calls.unshift(...${q(calls)}), 0`);
     await until("its tile back", `!!document.querySelector('.server-pill[data-act="select-space"][data-id="${sp.here}"]')`, 40_000);
     await rightClick(`.server-pill[data-act="select-space"][data-id="${sp.here}"]`);
     await click('.ctx-menu [data-act="space-settings"][data-then="delete"]');
