@@ -675,6 +675,10 @@ fn onboard_space(team: &Team, p: &Value) -> Result<Value, String> {
                 .is_none_or(|f| ch["id"].as_str().is_some_and(|id| f.contains(id)))
         })
         .find_map(|ch| ch["roomId"].as_str().filter(|r| !r.is_empty()));
+    // Set up again after leaving: the channels get their old cards back, with the history.
+    reopen_channels(team, space_id, &task_workspace_id, &detail, |id| {
+        selected_ids.as_ref().is_none_or(|f| f.contains(id))
+    })?;
     crate::space_channel_admin::rebind_for_onboarding(
         team,
         space_id,
@@ -816,6 +820,7 @@ fn join_space_channel(team: &Team, p: &Value) -> Result<Value, String> {
         .as_str()
         .ok_or("Session workspace missing.")?;
 
+    reopen_channels(team, space_id, workspace_id, &detail, |id| id == channel_id)?;
     let existing_local = team
         .store()
         .team("space-local-get", &json!({"spaceId": space_id}))?;
@@ -852,6 +857,39 @@ fn join_space_channel(team: &Team, p: &Value) -> Result<Value, String> {
         "localTaskId": task_id,
         "roomId": room_id,
     }))
+}
+
+/// Gives the chat channels `joining` picks the cards they had before this device left them
+/// (`store/space_rejoin.rs`). Channels without such a card, or bound already, stay as they are.
+fn reopen_channels(
+    team: &Team,
+    space_id: &str,
+    workspace_id: &str,
+    detail: &Value,
+    joining: impl Fn(&str) -> bool,
+) -> Result<(), String> {
+    let rooms: Vec<(&str, &str)> = detail["channels"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|ch| ch["kind"].as_str() == Some("chat"))
+        .filter_map(|ch| Some((ch["id"].as_str()?, ch["roomId"].as_str().filter(|r| !r.is_empty())?)))
+        .collect();
+    let join: Vec<Value> = rooms
+        .iter()
+        .filter(|(id, _)| joining(id))
+        .map(|(id, room)| json!({"channelId": id, "roomId": room}))
+        .collect();
+    team.store().team(
+        "space-channels-reopen",
+        &json!({
+            "spaceId": space_id,
+            "workspaceId": workspace_id,
+            "join": join,
+            "rooms": rooms.iter().map(|(_, room)| *room).collect::<Vec<_>>(),
+        }),
+    )?;
+    Ok(())
 }
 
 /// Join one local session to one Space chat channel. Safe to repeat: a retry

@@ -47,6 +47,7 @@ mod quotes;
 mod sample;
 mod session_admin;
 mod space_channels;
+mod space_rejoin;
 mod space_move;
 mod night;
 mod stop_line;
@@ -241,6 +242,7 @@ impl Store {
         named_posts::initialize(&tx)?;
         search::initialize(&tx)?;
         space_channels::initialize(&tx)?;
+        space_rejoin::initialize(&tx)?;
         attachments::initialize(&tx)?;
         quotes::initialize(&tx)?;
         agent_profiles::initialize(&tx)?;

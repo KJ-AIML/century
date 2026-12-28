@@ -49,6 +49,8 @@ export const bridge = (pickDir) => `(() => {
   const DIALOGS = {
     "workspace.pick": () => ${JSON.stringify(pickDir)},
     "file.pick": () => null, "quotas.pickDir": () => ({ path: null }),
+    // The desktop shell answers this one (lib.rs), not the backend.
+    "desktop.updateStatus": () => ({}),
     "desktop.teamInvite": () => false, "desktop.teamJoin": () => false, "desktop.voiceTyping": () => true,
   };
   async function invoke(cmd, args) {
@@ -369,8 +371,15 @@ export async function uiFlows({ relay, A, B, work }) {
     // A linked Claude agent: a Codex default would be a managed run the harness must not start.
     await click('#modal [data-act="so-provider"][data-id="Claude"]');
     await until("Claude picked", `!!document.querySelector('#modal [data-act="so-provider"][data-id="Claude"][aria-checked="true"]')`);
-    await click('#modal [data-act="so-submit"]');
-    await until("onboarding done notice", `document.querySelector('#notice')?.innerText.includes("Workspace created at")`, 40_000);
+    // The wizard refuses, and says so, while it still reads the folder: press again as a person would.
+    await until("setup started", `(() => { const m = document.querySelector('#modal'), wait = (m?.querySelector('#modal-error')?.innerText || "").includes("still reading the folder");
+      if (window.__pressed && !wait) return true; window.__pressed = true; m.querySelector('[data-act="so-submit"]').click(); return false; })()`);
+    try {
+      await until("onboarding done notice", `document.querySelector('#notice')?.innerText.includes("Workspace created at")`, 40_000);
+    } catch (e) {
+      const failed = await ev(`window.__e2e.calls.filter((c) => !c.ok).slice(-5).map((c) => c.op + ": " + c.error).join("\\n")`);
+      throw new Error([e.message, "dialog: " + await text("#modal-error"), "notice: " + await text("#notice"), "failed calls:", failed].join("\n"));
+    }
     const space = (await A.invoke("desktop.spaceList")).spaces.find((x) => x.name === "UI Crew");
     const detail = await A.invoke("desktop.spaceDetail", { spaceId: space.id });
     const ws = detail.local.localWsPath;
@@ -419,7 +428,7 @@ export async function uiFlows({ relay, A, B, work }) {
     assert.ok(!(await ev(`document.getElementById("page").innerHTML.includes("e2e-secret-v1x")`)), "the value is never in the page");
     await click('#page [data-act="sa-secret-edit"][data-id="UI_TOKEN"]');
     await fill('#page form[data-form="sa-secret-save"]', { value: "second" });
-    await waitFor("the new value saved", async () => (await A.invoke("desktop.spaceSecretGet", { spaceId: sp.id, keyName: "UI_TOKEN" })).value === "second");
+    await waitFor("the new value saved", async () => (await A.invoke("desktop.spaceSecretGet", { spaceId: sp.here, keyName: "UI_TOKEN" })).value === "second");
     await click('#page [data-act="sa-secret-reveal"][data-id="UI_TOKEN"]');
     await until("reveal asks first", `!!document.querySelector('#modal [data-act="sa-secret-reveal-confirm"]') && !document.querySelector('#modal #sa-secret-value')`);
     await click('#modal [data-act="sa-secret-reveal-confirm"]');
@@ -428,7 +437,7 @@ export async function uiFlows({ relay, A, B, work }) {
     await click('#page [data-act="sa-secret-delete"][data-id="UI_TOKEN"]');
     await click('#modal [data-act="sa-secret-delete-confirm"]');
     await until("the key gone", `!document.querySelector('#page .sa-key[data-key="UI_TOKEN"]')`);
-    assert.deepEqual((await A.invoke("desktop.spaceSecretList", { spaceId: sp.id })).keys.map((k) => k.keyName).filter((k) => k === "UI_TOKEN"), []);
+    assert.deepEqual((await A.invoke("desktop.spaceSecretList", { spaceId: sp.here })).keys.map((k) => k.keyName).filter((k) => k === "UI_TOKEN"), []);
   });
   step("navigation: share-resources after Tools shows the files; Needs you stays in the Space; an agent row opens its profile, then its session", async () => {
     const sp = await uiCrew();

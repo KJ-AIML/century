@@ -572,7 +572,7 @@ fn local(db: &Connection, op: &str, p: &Value) -> Result<Value> {
         "space-channel-of-task" | "space-channel-task" | "space-channel-unlink"
         | "space-channel-forget" | "space-channel-closed" | "space-rebind"
         | "space-message-meta-import" | "space-message-meta-cursor" | "space-message-overlay"
-        | "space-links-repair" => {
+        | "space-links-repair" | "space-channels-reopen" => {
             super::space_channels::op(db, op, p)
         }
         "space-message-move" => super::space_move::move_thread(db, p),
