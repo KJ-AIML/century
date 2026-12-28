@@ -230,6 +230,8 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "open-space-onboard", expect: () => modal('[data-dialog="space-onboard"]') },
   { when: (d) => d.act === "chan-manage", expect: () => modal() },
   { when: (d) => d.act === "aw-space-settings", expect: () => modal('[data-dialog="aw-space-settings"]') },
+  // the agent lists fold and change size where they are (agent-lists.js).
+  { when: (d) => /^ar-(table|size|strip|cards)$/.test(d.act), expect: () => ({ stays: true }) },
   { when: (d) => d.act === "refresh-space" || d.act === "space-sync-resources" || d.act === "sa-secrets-refresh" || d.act === "sa-secret-check", expect: () => ({ stays: true }) },
   { when: (d) => d.tag === "summary" && d.region.includes("space-rail") && d.text.startsWith(space1), expect: () => ({ exists: "#space-rail .sb-menu[open]" }) },
   { when: (d) => d.tag === "summary", expect: () => ({ stays: true }) },
@@ -359,7 +361,7 @@ const ENUMERATE = (regions) => `(() => {
         out.push({ region, i: out.length, act: el.dataset.act || "", view: el.dataset.view || "", id: el.dataset.id || "", tag: el.tagName.toLowerCase(),
           data: { ...el.dataset }, text: (el.getAttribute("aria-label") || el.title || el.textContent || "").trim().replace(/\\s+/g, " ").slice(0, 60),
           taskMore: el.hasAttribute("data-task-more"), href: el.getAttribute("href") || "",
-          row: el.classList.contains("sb-row"), section: el.closest(".sb-section")?.querySelector(".sb-label > span")?.textContent?.trim() || "" });
+          row: el.classList.contains("sb-row"), section: el.closest(".sb-section")?.querySelector(".sb-label .ar-name, .sb-label > span")?.textContent?.trim() || "" });
       }
     }
   }

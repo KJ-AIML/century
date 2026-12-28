@@ -69,7 +69,7 @@ assert.doesNotMatch(html, /class="conv-stage"/);
 assert.match(html, /class="conv-topic" title="Team coordination"/);
 assert.match(html, /<strong>Space brief<\/strong> · Read &lt;rules&gt;\/AGENTS.md first\./);
 assert.match(html, /data-act="conv-brief" data-id="g"/);
-assert.match(html, /<span class="conv-roster-label">In this channel<\/span>/);
+assert.match(html, /class="desk-roster-bar conv-roster ar-strip" data-strip="row"[\s\S]*<span class="ar-name">In this channel<\/span>/);
 html = drawer(base({taskId: "g", threadFor: "g", spaceDetail: space, briefHidden: new Set(["g"])}), channel);
 assert.doesNotMatch(html, /class="conv-brief"/);
 assert.match(html, /data-act="conv-brief" data-id="g" title="Show the pinned brief"/);

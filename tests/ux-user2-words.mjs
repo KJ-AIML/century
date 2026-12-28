@@ -63,8 +63,8 @@ assert.match(html, /<label class="sr-only" for="message">Post to #general · Hom
 assert.match(html, /data-act="desk-tab" data-id="details"[^>]*>Channel</);
 assert.match(html, /Open this channel(&#39;|')s terminal/);
 assert.doesNotMatch(html, /Task stage|Provider turns|Linked · read-only/);
-assert.match(html, /<small>Other device<\/small>/, "a remote agent says where it is in plain words");
-assert.match(html, /<small>Answers @mentions<\/small>/, "On call / Auto read as what they do");
+assert.match(html, /data-act="session"[^>]* title="[^"]*Other device[^"]*"/, "a remote agent says where it is in plain words");
+assert.match(html, /data-act="session"[^>]* title="[^"]*Answers @mentions[^"]*"/, "On call / Auto read as what they do");
 noCardWords(threadRows(base(), channel), "channel thread");
 assert.doesNotMatch(threadRows(base(), channel), /Provider turns/);
 assert.match(threadRows(base(), channel), /Sent to agent · 1 delivered/);

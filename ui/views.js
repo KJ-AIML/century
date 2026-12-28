@@ -1,5 +1,6 @@
 import { cardChips } from "./card-page.js";
 import { allBoards, allCards, boardPlace, hasTaskboard, placeChips } from "./all-boards.js";
+import { channelStrip } from "./agent-lists.js";
 import { word, wordHint } from "./words.js";
 import { agentPages } from "./local-pages.js";
 import { activeRelay, relayBanner } from "./space-relay.js";
@@ -756,11 +757,15 @@ function spaceChannelOf(s, t) {
     archived: Boolean(channel?.archived),
   };
 }
+// How an agent runs, in plain words instead of Remote / Auto / On call (blind test 2 #17).
+function modeWord(person, liveTerminals) {
+  const live = liveTerminals.has("session:" + person.id);
+  return L(person.roomPeer ? "Other device" : person.mode === "managed" ? "Answers @mentions" : isInApp(person) ? (live ? "Answers @mentions" : T("In Century", "ใน Century")) : isNative(person) ? "Native" : "Tracked");
+}
 function rosterChip(s, person, active, liveTerminals) {
   const inApp = isInApp(person), native = isNative(person);
   const live = liveTerminals.has("session:" + person.id);
-  // Plain words instead of Remote / Auto / On call (blind test 2 #17).
-  const modeTag = L(person.roomPeer ? "Other device" : person.mode === "managed" ? "Answers @mentions" : inApp ? (live ? "Answers @mentions" : T("In Century", "ใน Century")) : native ? "Native" : "Tracked");
+  const modeTag = modeWord(person, liveTerminals);
   const modeHint = person.roomPeer ? LF.sessionOn(roomDeviceLabel(person.roomPeer)) : person.mode === "managed"
     ? T("Runs in Century and answers @mentions by itself", "รันใน Century และตอบ @mention เอง")
     : inApp
@@ -840,9 +845,10 @@ export function drawer(s, t) {
     btn("","desk-inspector",{cls:"icon-button conv-icon desk-context-toggle"+(open?" is-on":""),glyph:"panel",title:open?L("Hide details"):L("Show details"),attrs:'aria-expanded="'+open+'" aria-label="'+(open?L("Hide details"):L("Show details"))+'"'})+
     btn("","desk-tab",{id:"details",cls:"icon-button conv-icon",glyph:"dots",title:L(channel ? "Channel tools" : "Card tools"),attrs:'aria-label="'+L(channel ? "Channel tools" : "Card tools")+'"'})+
     '</div></header>';
-  const rosterBar = '<div class="desk-roster-bar conv-roster" aria-label="' + T("Session delivery status", "สถานะการส่งถึงเซสชัน") + '"><span class="conv-roster-label">'+(channel ? L("In this channel") : L("On this card"))+'</span>'+
+  const rosterBar = channel ? channelStrip({ taskId: t.id, members, attention: active, devices: s.spaceDetail?.space?.id === channel.spaceId ? s.spaceDetail.devices : [], role: (p) => roleOf(s, p), mode: (p) => modeWord(p, liveTerminals) }) :
+    '<div class="desk-roster-bar conv-roster" aria-label="' + T("Session delivery status", "สถานะการส่งถึงเซสชัน") + '"><span class="conv-roster-label">'+L("On this card")+'</span>'+
     members.map(person => rosterChip(s, person, active, liveTerminals)).join("")+
-    btn(L("Add"),"manage-members",{id:t.id,cls:"conv-roster-add",glyph:"plus",title:L(channel ? "Add or remove agents" : "Add or remove agents")})+'</div>';
+    btn(L("Add"),"manage-members",{id:t.id,cls:"conv-roster-add",glyph:"plus",title:L("Add or remove agents")})+'</div>';
   const requests = local.length ? '<section class="desk-requests"><h3>'+L("Waiting on a response")+' <span class="count">'+local.length+'</span></h3>'+local.map(item=>item.kind==="prompt"?btn(item.row.label,"jump-question",{id:item.row.questionId||"",cls:"desk-request",glyph:"ask",tail:"right"}):btn(item.row.label,item.kind==="approval"?"request":item.kind==="terminal"?"open-session-terminal":item.kind==="input"?"input":"session",{id:item.row.id,cls:"desk-request",glyph:item.kind==="approval"?"prompt":item.kind==="terminal"?"terminal":"ask",tail:"right"})).join("")+'</section>' : "";
   // Batch 2 P1: the strip stays while closed, except when the Members drawer has the right side.
   const strip = !open && !(channel && s.members?.open?.[channel.spaceId]);

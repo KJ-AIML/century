@@ -67,6 +67,7 @@ import { installSetupEdit, folderChoice, layoutOf, reposOf, scanBlocks, scanPlan
 import { installSpaceWork, isRulesFile, syncState } from "./space-work.js";
 import { installSpaceCards } from "./space-cards.js";
 import { hasActivity, installCardPage } from "./card-page.js";
+import { connectAgentLists } from "./agent-lists.js";
 import { allCards, hasTaskboard, installAllBoards, stageFor } from "./all-boards.js";
 import { personName, setChatLang } from "./chat-th.js";
 import { backendText } from "./backend-th.js";
@@ -4552,6 +4553,7 @@ installTaskMenu({
 });
 staticWords(state.settings?.language === "th");
 connectSidebarKeys(document.querySelector("#app-shell > .rail"));
+connectAgentLists({ paint });
 startAsciiMotion();
 // W2 notifications: OS notifications, dock / taskbar badge, unread state (ui/notify.js).
 notifier = installNotify({ state, invoke, paint, paintThread: () => paintThread(false), announce, refresh, openTask, openSession, navigate, openSpace, loadSpaceDetail, saveView, syncWatch });
