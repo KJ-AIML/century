@@ -79,5 +79,7 @@ assert.ok(html.indexOf('data-message="2"') < html.indexOf('class="delivery-line"
   assert.match(line([ask, {...post("2", "note", {seq: 6}), ...cave}], 4), /answered/, "a post without a reply link is an answer too");
   assert.doesNotMatch(line([post("0", "question", {seq: 3, sessionId: "codex"}), ask, {...post("2", "reply", {seq: 6, replyTo: "0"}), ...cave}], 4), /answered/, "it answered somebody else");
   assert.doesNotMatch(line([{...post("0", "note", {seq: 3}), ...cave}, ask], 4), /answered/, "an older post is no answer");
+  assert.doesNotMatch(line([post("0", "question", {seq: 3, sessionId: "codex"}), ask, {...post("2", "note", {seq: 6, quoteOf: "0"}), ...cave}], 4), /answered/, "it quoted somebody else's post");
+  assert.doesNotMatch(line([ask, {...post("2", "note", {seq: 6}), ...cave, turnMarker: true}], 4), /answered/, "a hidden system post is no answer");
 }
 console.log("delivery ok");
