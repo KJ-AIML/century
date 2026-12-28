@@ -106,7 +106,7 @@ export async function uiFlows({ relay, A, B, work }) {
     f.requestSubmit();
   })()`);
   const text = (sel) => ev(`document.querySelector(${q(sel)})?.innerText || ""`);
-  const spaceId = async () => (await A.invoke("desktop.spaceList")).spaces[0].id;
+  const spaceId = async () => (await A.invoke("desktop.spaceList")).spaces.find((x) => x.name === "Launch Crew").id;
   const detailB = async () => B.invoke("desktop.spaceDetail", { spaceId: await spaceId() });
   const channelId = async (name) => (await A.invoke("desktop.spaceDetail", { spaceId: await spaceId() })).channels.find((c) => c.name === name).id;
   const openChannel = async (name) => {
@@ -138,7 +138,8 @@ export async function uiFlows({ relay, A, B, work }) {
   });
 
   step("opens the Space and lists every channel from the relay", async () => {
-    await click('.server-pill[data-act="select-space"]');
+    // Earlier steps leave other Spaces on the rail: this is the one the UI steps work in.
+    await click('.server-pill[data-act="select-space"][title^="Launch Crew"]');
     await until("channel list", `document.querySelectorAll('.space-ch-btn').length >= 6`);
     const names = await ev(`[...document.querySelectorAll('.space-ch-btn')].map((b) => b.innerText.trim())`);
     for (const n of ["general", "dev", "task-board", "issues", "share-resources"]) {
@@ -393,7 +394,8 @@ export async function uiFlows({ relay, A, B, work }) {
   // Space and project management from the UI (space-admin.js, project-admin.js, place-menu.js).
   // `id` is the relay's ID; the UI's own places use `here`, this device's ID of the Space.
   const uiCrew = async () => {
-    const sp = (await A.invoke("desktop.spaceList")).spaces.find((x) => x.name.startsWith("UI Crew"));
+    // Only a named relay's list says which ID this device gave the Space.
+    const sp = (await A.invoke("desktop.spaceList", { relayId: A.relayId })).spaces.find((x) => x.name.startsWith("UI Crew"));
     return { ...sp, here: sp.localSpaceId || sp.id };
   };
   const rightClick = (sel) => ev(`(() => { const el = document.querySelector(${q(sel)}); if (!el) throw new Error("missing " + ${q(sel)}); const r = el.getBoundingClientRect();

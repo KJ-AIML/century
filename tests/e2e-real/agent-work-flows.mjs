@@ -185,7 +185,7 @@ export function agentWorkUi({ A, B, relay, ev, click, until, openChannel }) {
   return [
     ["agent work: the issue whose card is done offers Close; closing it reaches B", async () => {
       // The previous UI step ends in the Space it created; come back to Launch Crew.
-      await click(`.server-pill[data-act="select-space"][data-id="${await spaceOf(A)}"]`);
+      await click('.server-pill[data-act="select-space"][title^="Launch Crew"]');
       await until("Launch Crew channels", `document.querySelectorAll('.space-ch-btn').length >= 6`);
       await openChannel("issues");
       const issue = await issueOn(A, "Members drawer polls while hidden");

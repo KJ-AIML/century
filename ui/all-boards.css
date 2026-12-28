@@ -12,3 +12,5 @@
 #page .bd .ab-who { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 #page .bd .ab-who strong { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #page .bd .ab-who .avatar { width: 16px; height: 16px; margin: 0; border-radius: 0; flex: none; }
+/* A narrow window cuts the description first, then the places scroll. */
+#page .bd .bd-topic:has(+ .ab-places) { flex-shrink: 1000; margin-right: 12px; }
