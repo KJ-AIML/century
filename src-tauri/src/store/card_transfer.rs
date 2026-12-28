@@ -15,10 +15,34 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
         WHEN old.stage IS NOT new.stage OR old.title IS NOT new.title OR old.goal IS NOT new.goal
           OR old.workspace_id IS NOT new.workspace_id
         BEGIN UPDATE imported_cards SET touched=1 WHERE task_id=new.id; END;
-        CREATE TRIGGER IF NOT EXISTS imported_joined AFTER INSERT ON task_participants
-        BEGIN UPDATE imported_cards SET touched=1 WHERE task_id=new.task_id; END;
-        CREATE TRIGGER IF NOT EXISTS imported_post AFTER INSERT ON messages
-        BEGIN UPDATE imported_cards SET touched=1 WHERE task_id=new.task_id; END;")?;
+        CREATE TRIGGER IF NOT EXISTS imported_archive AFTER UPDATE OF archived_at ON tasks
+        BEGIN UPDATE imported_cards SET touched=1 WHERE task_id=new.id; END;")?;
+    // Record the first link even if the work is later moved away or removed.
+    for table in [
+        "task_participants",
+        "messages",
+        "card_steps",
+        "card_attachments",
+        "sessions",
+        "requests",
+        "team_links",
+        "team_relay_rooms",
+        "handoffs",
+        "night_cards",
+        "provider_task_plans",
+        "project_inputs",
+        "agent_prompts",
+        "room_grants",
+    ] {
+        db.execute_batch(&format!(
+            "CREATE TRIGGER IF NOT EXISTS imported_{table}_insert AFTER INSERT ON {table}
+             WHEN new.task_id IS NOT NULL
+             BEGIN UPDATE imported_cards SET touched=1 WHERE task_id=new.task_id; END;
+             CREATE TRIGGER IF NOT EXISTS imported_{table}_update AFTER UPDATE OF task_id ON {table}
+             WHEN new.task_id IS NOT NULL
+             BEGIN UPDATE imported_cards SET touched=1 WHERE task_id=new.task_id; END;"
+        ))?;
+    }
     Ok(())
 }
 
@@ -66,14 +90,13 @@ pub(crate) fn command(store: &Store, op: &str, p: &Value) -> Result<Value> {
     let ws = required(p, "workspaceId", 160)?;
     let mut db = store.db.lock().map_err(|_| "Board unavailable")?;
     let mutating = matches!(op, "desktop.cardTransfer.add" | "desktop.cardTransfer.undo");
-    let tx = db.transaction_with_behavior(if mutating {
+    let mut tx = db.transaction_with_behavior(if mutating {
         TransactionBehavior::Immediate
     } else {
         TransactionBehavior::Deferred
     })?;
     let path: Option<String> = tx.query_row(
-        "SELECT path FROM workspaces WHERE id=?1 AND sample=0
-       AND NOT EXISTS(SELECT 1 FROM local_spaces WHERE workspace_id=?1)",
+        "SELECT path FROM workspaces WHERE id=?1 AND sample=0",
         [ws],
         |r| r.get(0),
     )?;
@@ -107,16 +130,33 @@ pub(crate) fn command(store: &Store, op: &str, p: &Value) -> Result<Value> {
               AND NOT EXISTS(SELECT 1 FROM card_steps WHERE task_id=t.id)
               AND NOT EXISTS(SELECT 1 FROM card_attachments WHERE task_id=t.id)
               AND NOT EXISTS(SELECT 1 FROM sessions WHERE task_id=t.id)
+              AND NOT EXISTS(SELECT 1 FROM requests WHERE task_id=t.id)
+              AND NOT EXISTS(SELECT 1 FROM team_links WHERE task_id=t.id)
+              AND NOT EXISTS(SELECT 1 FROM handoffs WHERE task_id=t.id)
+              AND NOT EXISTS(SELECT 1 FROM night_cards WHERE task_id=t.id)
+              AND NOT EXISTS(SELECT 1 FROM provider_task_plans WHERE task_id=t.id)
+              AND NOT EXISTS(SELECT 1 FROM project_inputs WHERE task_id=t.id)
+              AND NOT EXISTS(SELECT 1 FROM agent_prompts WHERE task_id=t.id)
+              AND NOT EXISTS(SELECT 1 FROM room_grants WHERE task_id=t.id)
+              AND NOT EXISTS(SELECT 1 FROM ideas WHERE assigned_task_id=t.id)
               AND NOT EXISTS(SELECT 1 FROM team_relay_rooms WHERE task_id=t.id)
               AND NOT EXISTS(SELECT 1 FROM local_space_channels WHERE local_task_id=t.id)",
             )?;
             let ids = stmt
                 .query_map([ws, batch], |r| r.get::<_, String>(0))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
-            for id in &ids {
-                task_admin::delete(&tx, &json!({"taskId":id}))?;
+            drop(stmt);
+            let mut removed = 0;
+            for id in ids {
+                // A protected card must not undo deletions of other cards. Roll
+                // back its dependent rows too if the final DELETE is refused.
+                let item = tx.savepoint()?;
+                if task_admin::delete(&item, &json!({"taskId":id})).is_ok() {
+                    item.commit()?;
+                    removed += 1;
+                }
             }
-            json!({"removed":ids.len()})
+            json!({"removed":removed})
         }
         "desktop.cardTransfer.preview" | "desktop.cardTransfer.write" => {
             let root = PathBuf::from(path.ok_or("No folder")?);
@@ -140,7 +180,12 @@ struct Decision {
 
 fn sensitive(text: &str) -> bool {
     static OTHER: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r#"(?i)PRIVATE KEY-----|(?:password|secret|token|api[_-]?key)["']?\s*[:=]\s*\S+|://[^/\s:]+:[^/\s@]+@"#).unwrap()
+        regex::Regex::new(r#"(?ix)
+            PRIVATE\sKEY-----|(?:password|secret|token|authorization|(?:api|access|private|signing|secret)[_-]?key)["']?\s*[:=]\s*\S+
+            |://[^/\s:]+:[^/\s@]+@|\bASIA[A-Z0-9]{16}
+            |\b(?:xai-|whsec_|rk_live_|npm_|pypi-|hf_)[\w-]{8,}
+            |\beyJ[\w-]+\.[\w-]+\.[\w-]+
+            "#).unwrap()
     });
     crate::memory::has_secret(text) || OTHER.is_match(text)
 }
@@ -151,16 +196,20 @@ fn finished(db: &Connection, ws: &str, root: &Path) -> Result<Vec<Decision>> {
         JOIN project_stages s ON s.workspace_id=t.workspace_id AND s.stage=t.stage
         WHERE t.workspace_id=?1 AND s.done=1 AND t.archived_at IS NULL
         AND NOT EXISTS(SELECT 1 FROM local_space_channels WHERE local_task_id=t.id)
+        AND NOT EXISTS(SELECT 1 FROM team_relay_rooms WHERE task_id=t.id)
+        AND NOT EXISTS(SELECT 1 FROM team_links WHERE task_id=t.id)
         ORDER BY t.updated_at DESC,t.id",
     )?;
     let mut posts = db.prepare(
-        "SELECT kind,body FROM messages WHERE task_id=?1
-        AND recipient_id IS NULL AND kind IN ('decision','result') ORDER BY seq",
+        "SELECT m.kind,coalesce(meta.body,m.body) FROM messages m
+        LEFT JOIN local_message_meta meta ON meta.message_id=m.id
+        WHERE m.task_id=?1 AND meta.deleted_at IS NULL
+        AND m.recipient_id IS NULL AND m.kind IN ('decision','result') ORDER BY m.seq",
     )?;
     let mut rows = cards.query([ws])?;
     let mut names = std::collections::HashSet::new();
     let mut files = vec![];
-    let sha = regex::Regex::new(r"(?i)\b[0-9a-f]{7,40}\b")?;
+    let sha = regex::Regex::new(r"(?i)\bcommit[\s:#`]+([0-9a-f]{7,40})\b")?;
     while let Some(card) = rows.next()? {
         let id: String = card.get(0)?;
         let title: String = card.get(1)?;
@@ -173,23 +222,31 @@ fn finished(db: &Connection, ws: &str, root: &Path) -> Result<Vec<Decision>> {
         while let Some(m) = messages.next()? {
             let kind: String = m.get(0)?;
             let raw: String = m.get(1)?;
-            let body =
-                raw.split_once("\ncentury-checkpoint: ")
-                    .map_or(raw.as_str(), |(summary, meta)| {
-                        if let Ok(data) = serde_json::from_str::<Value>(meta) {
-                            if let Some(hash) = data["commit"].as_str() {
-                                commits.insert(hash.to_owned());
-                                return summary;
-                            }
-                        }
-                        &raw
-                    });
-            for hash in sha
-                .find_iter(body)
-                .map(|m| m.as_str())
-                .filter(|s| s.len() >= 12 || s.contains(|c: char| c.is_ascii_alphabetic()))
+            let text = raw.trim();
+            let body = if text.starts_with("century-") || text.starts_with("```century-") {
+                ""
+            } else {
+                away::words(text)
+            };
+            // Checkpoints have a typed commit field. Never treat arbitrary
+            // hexadecimal identifiers or the rest of a machine block as commits.
+            if let Some(meta) = text[body.len()..]
+                .trim_start()
+                .strip_prefix(crate::checkpoint::CHECKPOINT_TAG)
             {
-                commits.insert(hash.to_owned());
+                if let Ok(data) = serde_json::from_str::<Value>(meta.lines().next().unwrap_or("")) {
+                    if let Some(hash) = data["commit"].as_str().filter(|h| {
+                        (7..=40).contains(&h.len()) && h.bytes().all(|b| b.is_ascii_hexdigit())
+                    }) {
+                        commits.insert(hash.to_owned());
+                    }
+                }
+            }
+            for capture in sha.captures_iter(body) {
+                commits.insert(capture[1].to_owned());
+            }
+            if body.is_empty() {
+                continue;
             }
             if kind == "decision" {
                 &mut decisions
@@ -290,7 +347,7 @@ fn transfer(root: &Path, files: Vec<Decision>, write: bool, p: &Value) -> Result
             }
             selected.push(f);
         } else {
-            out.push(json!({"name":f.name,"token":f.token,"secret":f.secret,"status":state}));
+            out.push(json!({"name":f.name,"body":f.body,"token":f.token,"secret":f.secret,"status":state}));
         }
     }
     if !write {
@@ -303,4 +360,26 @@ fn transfer(root: &Path, files: Vec<Decision>, write: bool, p: &Value) -> Result
         decisions::write(root, &f.name, f.body.as_bytes())?;
     }
     Ok(json!({"written":selected.len()}))
+}
+
+#[cfg(test)]
+#[test]
+fn warns_on_credentials_in_card_text() {
+    for value in [
+        "AWS_SECRET_ACCESS_KEY=sample",
+        "PRIVATE_KEY=sample",
+        "SIGNING_KEY=sample",
+        "eyJhbGciOi.eyJhdWQiOi.fake",
+        "Authorization: Basic fake",
+        "ASIA0000000000000000",
+        "xai-abcdefgh",
+        "whsec_abcdefgh",
+        "rk_live_abcdefgh",
+        "npm_abcdefgh",
+        "pypi-abcdefgh",
+        "hf_abcdefgh",
+    ] {
+        assert!(sensitive(value), "{value}");
+    }
+    assert!(!sensitive("Check the signing key before release"));
 }
