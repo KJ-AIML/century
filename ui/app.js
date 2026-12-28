@@ -3,6 +3,7 @@ import { installPanelComments } from "./panel-comments.js";
 import { icon, esc, avatar, approvalOrigin, projectStages, roomDeviceLabel, setDevicePresence, setAgentWork, shortcutKey, stageWord } from "./visuals.js";
 import { renderOnboardingDesk } from "./onboard-variants.js";
 import { settingsPage, readSettings, saveSettings, resetSettings, applySettingsToDom, renderRailProfile, ACCENT_COLORS, THEME_MODES, SETTINGS_PAGES, SURFACES } from "./settings.js";
+import { AGENT_PICTURES } from "./faces.js";
 import { updateController, updateNotice } from "./updates.js";
 import { messageSubmission, newProjectSubmission, newTaskSubmission } from "./forms.js";
 import { projects, isGlobal, realProjects } from "./portfolio.js";
@@ -1909,6 +1910,13 @@ async function act(button) {
     paint();
     const th = next.language === "th";
     announce(id === "flat" ? (th ? "ใช้พื้นผิวเรียบแล้ว" : "Flat surface on.") : (th ? "ใช้พื้นผิวลิควิดแล้ว" : "Liquid surface on."));
+    return;
+  }
+  if (action === "set-agent-picture" && AGENT_PICTURES.includes(id)) {
+    const next = saveSettings({ agentPicture: id });
+    applySettingsToDom(state, next);
+    paint();
+    announce(id === "logo" ? tr("Agents show their provider logo.", "เอเจนต์ใช้โลโก้ provider แล้ว") : tr("Agents show their own face.", "เอเจนต์ใช้หน้าของตัวเองแล้ว"));
     return;
   }
   if (action === "set-ui-density" && ["compact", "default", "comfortable"].includes(id)) {

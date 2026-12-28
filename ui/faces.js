@@ -38,15 +38,21 @@ export function faceOf(name) {
   return { color, hat: { shape: (h >>> 5) % HATS.length, color: (color + 1 + ((h >>> 8) % n)) % (n + 1) }, look: (h >>> 13) % LOOKS.length };
 }
 
+/** Settings > Appearance > Agent picture: "face" (default) or "logo", the logo of the agent's tool. */
+export const AGENT_PICTURES = ["face", "logo"];
+let picture = "face";
+export function setAgentPicture(kind) { picture = AGENT_PICTURES.includes(kind) ? kind : "face"; }
+
 /**
  * The picture of one agent `{ name, provider }`. It keeps the classes of a tool logo, so every place that sizes
- * one sizes the other. Without a name it is the tool's logo.
+ * one sizes the other. Without a name, or when the owner chose logos, it is the tool's logo.
  */
 export function agentFace(agent, size = "") {
   const face = faceOf(agent?.name);
   if (!face) return avatar(agent?.provider, size);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" shape-rendering="crispEdges"><path fill="${FACE_COLORS[face.color]}" d="M2 4h8v7H2z"/><path fill="${FACE_COLORS[face.hat.color]}" d="${HATS[face.hat.shape]}"/><path fill="${EYES}" d="${LOOKS[face.look]}"/></svg>`;
   const label = [plain(agent.name), agent.provider].filter(Boolean).join(" · ");
+  if (picture === "logo") return avatar(agent.provider, esc(size)).replace(/ alt="[^"]*"/, () => ` alt="${esc(label)}"`);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" shape-rendering="crispEdges"><path fill="${FACE_COLORS[face.color]}" d="M2 4h8v7H2z"/><path fill="${FACE_COLORS[face.hat.color]}" d="${HATS[face.hat.shape]}"/><path fill="${EYES}" d="${LOOKS[face.look]}"/></svg>`;
   return `<img class="avatar provider-logo agent-face${size ? " " + esc(size) : ""}" src="data:image/svg+xml,${encodeURIComponent(svg)}" width="40" height="40" alt="${esc(label)}" draggable="false">`;
 }
 

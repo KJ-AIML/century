@@ -5,6 +5,7 @@
 #page .cr h2 { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.35; color: var(--fg-default); overflow-wrap: anywhere; }
 #page .cr header p { margin: 1px 0 0; font-size: 13px; color: var(--fg-muted); overflow-wrap: anywhere; }
 #page .cr-face { flex: none; width: 36px; height: 36px; padding: 0; margin: 0; background: none; border: 0; border-radius: 0; box-shadow: none; image-rendering: pixelated; }
+:is(#page .cr-face, .swap-pick .sp-face):not(.agent-face) { image-rendering: auto; }
 #page .cr-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px; padding: 14px 20px; }
 #page .cr-say { flex: 1 1 260px; min-width: 0; font-size: 13px; line-height: 1.55; }
 #page .cr-say strong { display: block; font-size: 13.5px; font-weight: 500; color: var(--fg-default); overflow-wrap: anywhere; }
