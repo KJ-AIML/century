@@ -11,7 +11,7 @@ mod platform {
     use std::path::{Path, PathBuf};
     use std::process::ExitStatus;
     use std::ptr;
-    use super::{codex_args, launch_token, Tuning};
+    use super::{codex_args, conversation_args, launch_token, Tuning};
     use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
     use windows_sys::Win32::System::Threading::{
         CreateProcessW, GetExitCodeProcess, WaitForSingleObject, CREATE_NEW_CONSOLE,
@@ -93,6 +93,12 @@ mod platform {
         line.push(b'"' as u16);
         line.extend_from_slice(app);
         line.push(b'"' as u16);
+        // IDs were checked by store/conversations.rs (letters, digits, `-`, `_`).
+        let name = executable.file_name().and_then(OsStr::to_str).unwrap_or("").to_ascii_lowercase();
+        let (command, conversation) = conversation_args(name.trim_end_matches(".exe"), profile);
+        if let Some(command) = command {
+            line.extend(format!(" {command}").encode_utf16());
+        }
         if executable
             .file_name()
             .and_then(OsStr::to_str)
@@ -132,6 +138,9 @@ mod platform {
                 line.extend(format!(" {effort_flag} {}", tuning.effort).encode_utf16());
             }
         }
+        for arg in conversation {
+            line.extend(format!(" {arg}").encode_utf16());
+        }
         if kickoff {
             if let Some(flag) = kickoff_flag(executable) {
                 // Claude already has the guide as a system prompt; the others get it here.
@@ -148,8 +157,8 @@ mod platform {
                         line.push(b' ' as u16);
                     }
                 }
-                if profile.is_some_and(|p| p.handoff) {
-                    line.extend(crate::context_care::HANDOFF_POINTER.encode_utf16());
+                if let Some(lead) = profile.and_then(|p| p.lead()) {
+                    line.extend(lead.encode_utf16());
                     line.push(b' ' as u16);
                 }
                 line.extend(KICKOFF.encode_utf16());
@@ -436,7 +445,7 @@ mod platform {
 
 #[cfg(unix)]
 mod platform {
-    use super::{codex_args, launch_token, Tuning};
+    use super::{codex_args, conversation_args, launch_token, Tuning};
     use std::env;
     use std::ffi::{CString, OsStr, OsString};
     use std::fs::{self, File, OpenOptions};
@@ -509,6 +518,8 @@ mod platform {
         }
         let name = exe_name(executable).unwrap_or_default();
         let mut args = Vec::new();
+        let (command, conversation) = conversation_args(&name, profile);
+        args.extend(command.map(str::to_owned));
         if name == "claude" {
             match profile.and_then(|p| p.system_file.as_ref()) {
                 Some(file) => {
@@ -540,16 +551,16 @@ mod platform {
                 args.push(tuning.effort.clone());
             }
         }
+        args.extend(conversation);
         if kickoff {
             if let Some(flag) = kickoff_flag(executable) {
                 if !flag.is_empty() {
                     args.push(flag.into());
                 }
                 // Context care: a session Century restarted with a summary reads it first.
-                let kickoff = if profile.is_some_and(|p| p.handoff) {
-                    format!("{} {KICKOFF}", crate::context_care::HANDOFF_POINTER)
-                } else {
-                    KICKOFF.to_owned()
+                let kickoff = match profile.and_then(|p| p.lead()) {
+                    Some(lead) => format!("{lead} {KICKOFF}"),
+                    None => KICKOFF.to_owned(),
                 };
                 if name == "claude" {
                     args.push(kickoff);
@@ -1043,12 +1054,18 @@ pub(crate) fn codex_args(tuning: &Tuning, board_db: Option<&std::path::Path>) ->
 /// started, with Century's environment. Older builds reject unknown flags, so it is passed only
 /// when the executable's `--help` lists it (asked once per executable and Century run).
 pub(crate) fn codex_no_daemon(executable: &std::path::Path) -> bool {
+    lists_flag(executable, "--no-daemon")
+}
+
+/// Whether the executable's `--help` names this flag (asked once per executable and Century run).
+pub(crate) fn lists_flag(executable: &std::path::Path, flag: &'static str) -> bool {
     use std::collections::HashMap;
     use std::io::Read;
     use std::sync::{Mutex, OnceLock};
-    static SEEN: OnceLock<Mutex<HashMap<std::path::PathBuf, bool>>> = OnceLock::new();
+    static SEEN: OnceLock<Mutex<HashMap<(std::path::PathBuf, &'static str), bool>>> = OnceLock::new();
     let seen = SEEN.get_or_init(Mutex::default);
-    if let Some(&known) = seen.lock().unwrap().get(executable) {
+    let key = (executable.to_path_buf(), flag);
+    if let Some(&known) = seen.lock().unwrap().get(&key) {
         return known;
     }
     let mut command = std::process::Command::new(executable);
@@ -1073,10 +1090,25 @@ pub(crate) fn codex_no_daemon(executable: &std::path::Path) -> bool {
         }
         let _ = child.kill();
         let _ = child.wait();
-        reader.join().unwrap_or_default().contains("--no-daemon")
+        reader.join().unwrap_or_default().contains(flag)
     });
-    seen.lock().unwrap().insert(executable.to_path_buf(), listed);
+    seen.lock().unwrap().insert(key, listed);
     listed
+}
+
+/// Continuing a CLI's own conversation (store/conversations.rs): the subcommand that comes first
+/// (Codex) and the arguments right before the kickoff. OpenCode does not tell its commands which
+/// conversation they run in, so it always starts a new one.
+pub(crate) fn conversation_args(name: &str, profile: Option<&crate::agent_launch::Prepared>) -> (Option<&'static str>, Vec<String>) {
+    let Some(p) = profile else { return (None, Vec::new()) };
+    let with = |flag: &str, id: &str| vec![flag.to_owned(), id.to_owned()];
+    match (name, &p.resume, &p.conversation) {
+        ("codex", Some(id), _) => (Some("resume"), vec![id.clone()]),
+        ("claude" | "grok", Some(id), _) => (None, with("--resume", id)),
+        ("agy", Some(id), _) => (None, with("--conversation", id)),
+        ("pi", Some(id), _) | ("pi", None, Some(id)) => (None, with("--session-id", id)),
+        _ => (None, Vec::new()),
+    }
 }
 
 /// The model and effort a terminal agent starts with; empty strings mean the provider default.
@@ -1106,6 +1138,36 @@ pub fn start(
 #[cfg(test)]
 mod shared_tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_reopened_agent_continues_its_own_conversation() {
+        use crate::agent_launch::Prepared;
+        use crate::context_care::{CONTINUED_POINTER, HANDOFF_POINTER, REOPENED_POINTER};
+        let id = "0b5b2fc1-6577-4b04-95ae-42217d056f4b";
+        let argv = |cli: &str, p: &Prepared| {
+            platform::launch_argv_with(&std::path::Path::new("/nowhere").join(cli), true, &Tuning::default(), Some(p), None).unwrap()
+        };
+        let again = Prepared { resume: Some(id.into()), handoff: true, ..Default::default() };
+        for (cli, flag) in [("claude", "--resume"), ("grok", "--resume"), ("agy", "--conversation"), ("pi", "--session-id")] {
+            let args = argv(cli, &again);
+            let at = args.iter().position(|a| a == flag).unwrap_or_else(|| panic!("{cli}: {args:?}"));
+            assert_eq!(args[at + 1], id, "{cli}");
+            assert!(args.last().unwrap().contains(CONTINUED_POINTER) && !args.last().unwrap().contains(HANDOFF_POINTER), "{cli}");
+        }
+        let codex = argv("codex", &again);
+        assert_eq!((codex[0].as_str(), codex[codex.len() - 2].as_str()), ("resume", id), "codex resume [OPTIONS] ID PROMPT");
+        // Nothing to continue: a new conversation that reads the summary first.
+        let fresh = Prepared { reopened: true, handoff: true, conversation: Some(id.into()), ..Default::default() };
+        for cli in ["claude", "codex", "grok", "agy", "opencode", "pi"] {
+            let args = argv(cli, &fresh);
+            assert!(args.last().unwrap().contains(REOPENED_POINTER), "{cli}");
+            assert_eq!(args.iter().any(|a| a == id), cli == "pi", "{cli}: only Pi takes an ID for a new conversation");
+        }
+        for text in [CONTINUED_POINTER, REOPENED_POINTER] {
+            assert!(!text.contains(['"', '\\']) && text.contains("does not mean its work is done"));
+        }
+    }
 
     #[cfg(unix)]
     #[test]

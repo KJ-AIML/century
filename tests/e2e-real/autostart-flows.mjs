@@ -27,10 +27,23 @@ import { repoRoot, waitFor } from "./lib.mjs";
  */
 const CLAUDE = `#!/usr/bin/env node
 const { execFileSync } = require("node:child_process");
-const { appendFileSync } = require("node:fs");
+const { appendFileSync, existsSync } = require("node:fs");
+const { join, dirname } = require("node:path");
 const me = process.env.CENTURY_SESSION_ID || "";
 const log = (line) => appendFileSync(process.env.CENTURY_E2E_FIXTURE_LOG, line + "\\n");
 log("start claude " + me);
+// Its own conversation: --resume continues it (or exits, when it is gone); its statusLine names it.
+const args = process.argv.slice(2);
+const resumed = args.includes("--resume") ? args[args.indexOf("--resume") + 1] : "";
+log("conversation " + me + " " + JSON.stringify({ resumed, asks: !process.env.CLAUDE_CODE_RESUME_TOKEN_THRESHOLD, said: args.at(-1).slice(0, 130) }));
+if (resumed && existsSync(join(dirname(__filename), "claude-forgot"))) {
+  console.log("No conversation found with session ID: " + resumed);
+  process.exit(1);
+}
+const conversation = resumed || require("node:crypto").randomUUID();
+execFileSync("century-board", ["status-line"], { input: JSON.stringify({ session_id: conversation }) });
+log("in " + me + " " + conversation);
+if (args.at(-1).includes("century-board handoff")) log("handoff " + me + " " + JSON.stringify(execFileSync("century-board", ["handoff"], { encoding: "utf8" })));
 const answered = new Set();
 let after = 0;
 const handle = (rows) => {
@@ -72,6 +85,7 @@ export function autostartFlows({ relay, work, startExtra }) {
   const snapshot = (dev) => dev.invoke("snapshot");
   const session = async (dev, id) => (await snapshot(dev)).sessions.find((x) => x.id === id);
   const starts = (what) => (existsSync(fixtureLog) ? readFileSync(fixtureLog, "utf8").split("\n").filter((l) => l === what).length : 0);
+  const logged = (prefix) => readFileSync(fixtureLog, "utf8").split("\n").filter((l) => l.startsWith(prefix)).map((l) => l.slice(prefix.length));
   const onboard = (dev, extra) => dev.invoke("desktop.spaceOnboard", {
     spaceId: s.spaceId, pathMode: "default", wsFolderName: "restart-ws", channelIds: [s.general.id],
     credMode: "local", agentMode: "clean", autoBrief: false, ...extra,
@@ -158,6 +172,13 @@ export function autostartFlows({ relay, work, startExtra }) {
       await waitFor("Cal's stand-in started again", async () => starts("start claude " + s.cal) === 2, { timeout: 20_000 });
       assert.equal(starts("start claude " + s.idle), 1);
       await waitFor("Codex-MI ready", async () => ["ready", "review"].includes((await session(s.mac, s.codex))?.status), { timeout: 30_000 });
+      // It continues the conversation it was in, and is told so; Claude asks no question first.
+      const [first, second] = logged(`conversation ${s.cal} `).map((l) => JSON.parse(l));
+      const [was] = logged(`in ${s.cal} `);
+      assert.equal(first.resumed, "", "the owner's start is a new conversation");
+      assert.equal(second.resumed, was);
+      assert.equal(second.asks, false);
+      assert.match(second.said, /^Century was closed and opened again, and this is your own earlier conversation, continued\./);
       // Same profile and session: the run still knows the agent and its card.
       assert.equal((await session(s.mac, s.cal)).runner, "in_app");
     }],
@@ -197,6 +218,24 @@ export function autostartFlows({ relay, work, startExtra }) {
       assert.equal(readFileSync(fixtureLog, "utf8").split("\n").filter((l) => l === "replied " + s.cal + " " + s.before.id).length, 1);
     }],
 
+    ["autostart: a conversation that is gone is not tried twice; Cal starts a new one with a summary, and the next restart continues that one", async () => {
+      if (s.skip) return;
+      writeFileSync(join(bin, "claude-forgot"), "");
+      let snap = await restartMac();
+      assert.ok(snap.autostart.restarted.some((x) => x.name === "Cal"), JSON.stringify(snap.autostart));
+      const [gone, fresh] = logged(`conversation ${s.cal} `).slice(2).map((l) => JSON.parse(l));
+      assert.equal(gone.resumed, logged(`in ${s.cal} `)[0]);
+      assert.equal(fresh.resumed, "");
+      assert.match(fresh.said, /^Century was closed and opened again, and your earlier conversation could not be continued/);
+      const summary = await waitFor("Cal reads the summary", async () => logged(`handoff ${s.cal} `)[0], { timeout: 20_000 });
+      assert.match(summary, /still there after the update/, "what was said on its card before");
+      rmSync(join(bin, "claude-forgot"));
+      const now = logged(`in ${s.cal} `).at(-1);
+      snap = await restartMac();
+      assert.equal(JSON.parse(logged(`conversation ${s.cal} `).at(-1)).resumed, now);
+      s.calStarts = starts("start claude " + s.cal);
+    }],
+
     ["autostart: the next launch does not try the agent it gave up on; turning the setting off keeps Cal stopped", async () => {
       if (s.skip) return;
       await s.mac.invoke("agent.profile.set", { sessionId: s.cal, autostart: false });
@@ -204,7 +243,7 @@ export function autostartFlows({ relay, work, startExtra }) {
       assert.deepEqual(snap.autostart.restarted.map((x) => x.name), ["Codex-MI"], JSON.stringify(snap.autostart));
       assert.deepEqual(snap.autostart.failed, []);
       assert.equal(starts("start grok " + s.flaky), 4, "no new tries");
-      assert.equal(starts("start claude " + s.cal), 2, "the setting is off");
+      assert.equal(starts("start claude " + s.cal), s.calStarts, "the setting is off");
       // Run in Century by hand starts it again and clears the reason.
       rmSync(join(bin, "grok-signed-out"));
       await s.mac.invoke("session.runInCentury", { sessionId: s.flaky });

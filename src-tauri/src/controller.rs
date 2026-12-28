@@ -4,6 +4,8 @@ mod board_rev;
 #[cfg_attr(windows, allow(dead_code))]
 mod colab;
 mod context_care;
+mod conversations;
+use conversations::Start;
 mod models;
 mod profiles;
 mod night;
@@ -816,7 +818,7 @@ impl Controller {
             && native.as_ref().is_some_and(|exe| crate::native_console::supports_kickoff(exe));
         let sink = self.sink(id, run);
         let started = if let (true, Some(exe), Some(cwd)) = (in_app, native.as_ref(), path.as_ref()) {
-            self.start_in_app(id, run, exe, cwd, kickoff, None, &tune).map(|_| {
+            self.start_in_app(id, run, exe, cwd, kickoff, None, &tune, Start::New).map(|_| {
                 sink(RunEvent::Status("connected".into()));
                 sink(RunEvent::Text {
                     role: "system".into(),
@@ -980,10 +982,11 @@ impl Controller {
         kickoff: bool,
         size: Option<crate::terminal::Dimensions>,
         tune: &crate::native_console::Tuning,
+        start: Start,
     ) -> Result<String, String> {
         #[cfg(windows)]
         {
-            let profile = self.terminal_profile(id, run)?;
+            let profile = self.with_conversation(id, exe, start, self.terminal_profile(id, run)?)?;
             let defaults = crate::native_console::Tuning::default();
             let tune = if profile.as_ref().is_some_and(|p| p.custom_model) { &defaults } else { tune };
             let (app, args) = crate::native_console::launch_with(exe, kickoff, tune, profile.as_ref(), Some(&self.db))?;
@@ -1002,7 +1005,7 @@ impl Controller {
             if colab::is_there(&session) {
                 return self.start_on_colab(&session, run);
             }
-            let profile = self.terminal_profile(id, run)?;
+            let profile = self.with_conversation(id, exe, start, self.terminal_profile(id, run)?)?;
             let defaults = crate::native_console::Tuning::default();
             let tune = if profile.as_ref().is_some_and(|p| p.custom_model) { &defaults } else { tune };
             let args = crate::native_console::launch_argv_with(exe, kickoff, tune, profile.as_ref(), Some(&self.db))?;
@@ -1023,7 +1026,7 @@ impl Controller {
         }
         #[cfg(not(any(windows, unix)))]
         {
-            let _ = (id, run, exe, cwd, kickoff, size, tune);
+            let _ = (id, run, exe, cwd, kickoff, size, tune, start);
             Err("Century's embedded terminal is not supported on this platform.".into())
         }
     }
@@ -1090,6 +1093,10 @@ impl Controller {
     }
 
     fn open_in_app(&self, session_id: &str, size: Option<crate::terminal::Dimensions>) -> Reply {
+        self.open_in_app_as(session_id, size, Start::New)
+    }
+
+    fn open_in_app_as(&self, session_id: &str, size: Option<crate::terminal::Dimensions>, start: Start) -> Reply {
         let session = self.store.apply("session.get", json!({"sessionId": session_id}))?;
         if !is_in_app(&session) {
             return Err("This session runs outside Century. Use Reopen terminal.".into());
@@ -1099,7 +1106,7 @@ impl Controller {
         let cwd = self.session_cwd(&session)?;
         let run = field(&session, "runId")?;
         let kickoff = crate::native_console::supports_kickoff(&exe);
-        let terminal = self.start_in_app(session_id, run, &exe, &cwd, kickoff, size, &tuning(&session))?;
+        let terminal = self.start_in_app(session_id, run, &exe, &cwd, kickoff, size, &tuning(&session), start)?;
         if session["status"] != "connected" {
             let _ = self.store.apply("session.status", json!({"sessionId": session_id, "runId": run, "status": "connected"}));
         }

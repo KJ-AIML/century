@@ -9,11 +9,14 @@
 //! starts it until the owner stops it (End agent, Stop run, delete). At a clean quit an agent
 //! whose process had already ended is forgotten too. A crash keeps every flag.
 //!
+//! A terminal agent continues its own conversation when Century knows it (controller/conversations.rs);
+//! else a new one starts with a summary from the board.
+//!
 //! No loops: a CLI that is missing stops at once with the reason; one that exits right after it
 //! starts (not signed in, a bad flag) is tried at most `tries` times with a growing pause, then
 //! left Offline with the reason and the Run in Century / Restart run button. Giving up clears the
 //! flag, so the next launch does not try again either.
-use super::{field, Controller};
+use super::{field, Controller, Start};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -230,7 +233,8 @@ impl Controller {
         let result = with_backoff(
             timing.tries,
             timing.backoff,
-            |_| self.try_start(&id, &provider, managed, timing),
+            // A conversation that cannot be opened again makes the CLI exit: then a new one.
+            |n| self.try_start(&id, &provider, managed, timing, Start::Again { resume: n == 1 }),
             |d| pause(weak, d),
         );
         self.resuming.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
@@ -275,7 +279,7 @@ impl Controller {
         started
     }
 
-    fn try_start(&self, id: &str, provider: &str, managed: bool, timing: &Timing) -> Attempt {
+    fn try_start(&self, id: &str, provider: &str, managed: bool, timing: &Timing, start: Start) -> Attempt {
         if self.closing.load(Ordering::Acquire) {
             return Attempt::Stop("Century is closing.".into());
         }
@@ -312,7 +316,7 @@ impl Controller {
             }
         } else {
             let key = format!("session:{id}");
-            if let Err(error) = self.open_in_app(id, None) {
+            if let Err(error) = self.open_in_app_as(id, None, start) {
                 return Attempt::Retry(error);
             }
             std::thread::sleep(timing.settle);
