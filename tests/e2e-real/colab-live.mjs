@@ -3,6 +3,7 @@
 //
 //   CENTURY_LIVE_KEY=... node tests/e2e-real/colab-live.mjs [Claude|Codex]
 //
+// With CENTURY_LIVE_BASE and CENTURY_LIVE_MODEL the agent gets that address as its Custom API.
 // Without CENTURY_LIVE_KEY a made-up key is used: the agent must start there and be refused.
 // The Colab computer is always stopped at the end. The key is never printed.
 import assert from "node:assert/strict";
@@ -16,6 +17,8 @@ const provider = process.argv[2] === "Codex" ? "Codex" : "Claude";
 const real = process.env.CENTURY_LIVE_KEY || "";
 const key = real || "sk-ant-api03-made-up-key-for-a-test-0123456789";
 delete process.env.CENTURY_LIVE_KEY;
+const { CENTURY_LIVE_BASE: baseUrl, CENTURY_LIVE_MODEL: model } = process.env;
+const keyName = baseUrl ? "Gateway-Key.1" : provider === "Codex" ? "OPENAI_API_KEY" : "ANTHROPIC_API_KEY";
 const t0 = Date.now();
 const say = (text) => console.log(`[${Math.round((Date.now() - t0) / 1000)}s] ${String(text).replaceAll(key, "[key]")}`);
 
@@ -37,18 +40,26 @@ chmodSync(join(bin, "colab"), 0o755);
 
 const mac = await startDevice(work, "Mac", {}, { env: { PATH: `${bin}:${process.env.PATH}` } });
 let computer = "";
+const limit = setTimeout(() => { say("over 6 minutes: stopping"); mac.invoke("colab.stop", { name: computer, force: true }).finally(() => { mac.child.kill(); process.exit(1); }); }, 360_000);
 let failed = null;
 try {
   const ws = await mac.invoke("workspace.create", { name: "Live", path: repo });
   // A Space without a relay: just the row its keys hang on.
   execFileSync("sqlite3", [mac.db, `INSERT INTO local_spaces(space_id,slug,name,workspace_id,local_ws_path,onboarded_at) VALUES('live','live','Live','${ws.id}','${repo}',1)`]);
-  const saved = await mac.invoke("desktop.spaceSecretSet", { spaceId: "live", keyName: provider === "Codex" ? "OPENAI_API_KEY" : "ANTHROPIC_API_KEY", value: key });
+  const saved = await mac.invoke("desktop.spaceSecretSet", { spaceId: "live", keyName, value: key });
   say(`key saved: ${JSON.stringify(saved)}`);
   const task = (await mac.invoke("task.create", { workspaceId: ws.id, title: "Colab" })).id;
   const rex = (await mac.invoke("session.create", { workspaceId: ws.id, provider, mode: "linked", name: "Rex", inApp: true })).id;
   await mac.invoke("task.participate", { taskId: task, sessionId: rex, joined: true });
+  if (baseUrl) {
+    const auth = { mode: "custom", baseUrl, model, secret: keyName };
+    const { outcome } = await mac.invoke("agent.api.test", { sessionId: rex, auth });
+    say(`Custom API test: ${outcome}`);
+    if (real) assert.equal(outcome, "ok");
+    await mac.invoke("agent.profile.set", { sessionId: rex, auth });
+  }
 
-  computer = (await mac.invoke("colab.start", { use: "agents", machine: "cpu", idleMinutes: 15, spaceId: "live", keyName: provider === "Codex" ? "OPENAI_API_KEY" : "ANTHROPIC_API_KEY" })).name;
+  computer = (await mac.invoke("colab.start", { use: "agents", machine: "cpu", idleMinutes: 15, spaceId: "live", keyName })).name;
   let last = "";
   await waitFor("the computer", async () => {
     const row = (await mac.invoke("colab.state")).computers.find((c) => c.name === computer);
@@ -70,25 +81,20 @@ try {
     return r.exited;
   };
   const type = async (data) => { fresh = ""; await mac.invoke("terminal.write", { taskId: `session:${rex}`, terminalId, data }); };
-  const quiet = async (ms) => { let n = -1; while (n !== text.length) { n = text.length; await sleep(ms); await read(); } };
-  await sleep(5000);
-  await quiet(3000);
-  say(`the agent's first screen:\n${text.slice(-1500)}`);
-
-  await type("Create hello.txt with the word hi in it, commit it with the message 'hello from colab', then run: century-board post " + task + " --body colab-says-hi");
-  await sleep(500);
-  await type("\r");
   if (!real) {
-    await waitFor("the refusal", async () => { await read(); return /invalid.*key|authentication|401|log ?in/i.test(fresh); }, { timeout: 60_000, every: 1000 });
+    await waitFor("the refusal", async () => { await read(); return /invalid.*key|authentication|401|log ?in/i.test(text); }, { timeout: 60_000, every: 1000 });
     say("the made-up key was refused there, as it should be");
   } else {
-    await waitFor("its post on the board", async () => {
+    // As a person asks: a post to the agent. Its screen is never still while it is on call.
+    const ask = await mac.invoke("message.post", { taskId: task, kind: "question", recipientId: rex,
+      body: "Create hello.txt with the word hi in it, commit it with the message 'hello from colab', then reply to this question with: colab-says-hi" });
+    say("asked it on the board");
+    await waitFor("its reply on the board", async () => {
       await read();
       if (/Do you want|Would you like to run|Allow command/i.test(fresh)) { say("it asked for permission: yes"); await type("\r"); }
-      return JSON.stringify(await mac.invoke("task.thread", { taskId: task })).includes("colab-says-hi");
-    }, { timeout: 180_000, every: 2000 });
-    say("its post reached the board here");
-    await quiet(3000);
+      return (await mac.invoke("task.thread", { taskId: task })).some((m) => m.replyTo === ask.id && m.body.includes("colab-says-hi"));
+    }, { timeout: 120_000, every: 1000 }).catch((e) => { say(text.slice(-1500)); throw e; });
+    say("its reply reached the board here");
   }
 
   // Moved back: its work is on a branch here, and what is open here did not change.
@@ -107,7 +113,10 @@ try {
   failed = error;
   say(`FAIL ${error.op ?? ""} ${error.message}`);
 } finally {
-  if (computer) await mac.invoke("colab.stop", { name: computer, force: true }).then(() => say("computer stopped"), (e) => say(`stop: ${e.message}`));
+  // Saved first; without a save only when that fails.
+  const stop = (force) => mac.invoke("colab.stop", { name: computer, force });
+  if (computer) await stop(false).catch((e) => { say(`not saved: ${e.message}`); return stop(true); }).then(() => say("computer stopped"), (e) => say(`stop: ${e.message}`));
+  clearTimeout(limit);
   await mac.stop();
   say(execFileSync("colab", ["sessions"], { encoding: "utf8" }).trim());
   rmSync(work, { recursive: true, force: true });

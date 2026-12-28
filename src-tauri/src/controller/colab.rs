@@ -274,7 +274,8 @@ impl Controller {
         if !matches!(kind, "agents" | "model") || !matches!(machine, "cpu" | "t4" | "l4" | "a100") || !(0..=1440).contains(&idle) {
             return Err("Choose what the Colab computer is for.".into());
         }
-        if kind == "agents" && !plain(key, "_", 120) {
+        // Any name the Space saved it under; `colab_key` looks it up below.
+        if kind == "agents" && key.is_empty() {
             return Err("Choose the API key its agents sign in with.".into());
         }
         let space = p["spaceId"].as_str().unwrap_or("");
