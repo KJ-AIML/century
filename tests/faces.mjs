@@ -2,8 +2,9 @@
 // read as a state, and a Thai name never becomes a lone vowel sign.
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { FACE_COLORS, agentFace, faceOf, personMark, thaiPlaceMark } from "../ui/faces.js";
+import { FACE_COLORS, agentFace, faceOf, personMark, setAgentPicture, thaiPlaceMark } from "../ui/faces.js";
 import { spaceTileMark, iconIsAuto } from "../ui/space-admin.js";
+import { startApp } from "./visual/app-page.mjs";
 
 const src = (html) => decodeURIComponent(html.match(/src="data:image\/svg\+xml,([^"]+)"/)[1]);
 const crab = agentFace({ name: "Crab", provider: "Claude" }, "tiny");
@@ -49,4 +50,38 @@ for (const f of readdirSync(new URL("../ui/", import.meta.url)).filter((f) => f.
   const text = readFileSync(new URL("../ui/" + f, import.meta.url), "utf8");
   assert.doesNotMatch(text, /(?<![\w.])avatar\((?:person|session|peer|chosen|from|author)\.provider/, f);
 }
+
+// Settings > Appearance > Agent picture: "logo" draws the tool's logo and still tells the name.
+setAgentPicture("logo");
+const logo = agentFace({ name: "Crab · Play Mac B", provider: "Claude" }, "tiny");
+assert.match(logo, /class="avatar provider-logo tiny" data-device="claude" src="assets\/providers\/claude\.svg"/);
+assert.match(logo, /alt="Crab · Claude"/, "two Claudes are still told apart without seeing the picture");
+assert.match(agentFace({ name: "$& $1", provider: "Codex" }), /alt="\$&amp; \$1 · Codex"/);
+assert.doesNotMatch(agentFace({ name: '"><script>', provider: "<b>" }), /<script|<b>/);
+setAgentPicture("glass");
+assert.equal(agentFace({ name: "Crab", provider: "Claude" }, "tiny"), crab, "an unknown choice is a face");
+
+const app = await startApp();
+if (!app) console.log("skip: set CHROME_PATH for the Agent picture setting");
+else try {
+  const open = (saved) => app.open({ kind: "local", rich: true, view: { view: "desk", workspaceId: "ws1" }, storage: saved ? { "century-settings-v1": saved } : {} });
+  const faces = 'document.querySelectorAll(".rail img.agent-face").length', logos = 'document.querySelectorAll(".rail img.provider-logo:not(.agent-face)").length';
+  const seg = (id) => `[data-act="set-agent-picture"][data-id="${id}"]`;
+  const p = await open();
+  await p.until(faces + " > 1", "faces in the sidebar");
+  assert.equal(await p.run(logos), 0, "faces are the default");
+  await p.click('#rail-profile [data-view="settings"]');
+  await p.click('.set-nav-item[data-id="appearance"]');
+  await p.until(p.q(seg("face") + '[aria-pressed="true"]'), "Agent face is on");
+  await p.click(seg("logo"));
+  await p.until(`${faces} === 0 && ${logos} > 1`, "the sidebar changes at once");
+  await p.until(p.q(seg("logo") + '[aria-pressed="true"]'), "Provider logo is on");
+  const saved = await p.run('localStorage.getItem("century-settings-v1")');
+  assert.equal(JSON.parse(saved).agentPicture, "logo");
+  await p.done();
+  const next = await open(saved);
+  await next.until(logos + " > 1", "logos on the next launch");
+  assert.equal(await next.run('document.querySelectorAll("img.agent-face").length'), 0, "no face is left anywhere");
+  await next.done();
+} finally { await app.stop(); }
 console.log("faces ok");

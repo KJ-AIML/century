@@ -5,6 +5,7 @@ import { notificationsPanel } from "./notify-prefs.js";
 import { libraryPanel } from "./agent-library.js";
 import { profilePanel } from "./relay-profiles.js";
 import { updatesGroup } from "./updates.js";
+import { AGENT_PICTURES, setAgentPicture } from "./faces.js";
 
 export const SETTINGS_KEY = "century-settings-v1";
 const APPEARANCE_KEY = "century-appearance-v2";
@@ -40,6 +41,7 @@ const DEFAULTS = {
   contrastMode: "high",
   uiDensity: "compact",
   uiSurface: "flat",
+  agentPicture: "face",
   appearanceVersion: 3,
   autoInstallSkill: true,
   quotaAlertThreshold: 20,
@@ -66,6 +68,7 @@ export function readSettings() {
     contrastMode: ["high", "standard"].includes(parsed.contrastMode) ? parsed.contrastMode : DEFAULTS.contrastMode,
     uiDensity: ["compact", "default", "comfortable"].includes(parsed.uiDensity) ? parsed.uiDensity : DEFAULTS.uiDensity,
     uiSurface: SURFACES.includes(parsed.uiSurface) ? parsed.uiSurface : DEFAULTS.uiSurface,
+    agentPicture: AGENT_PICTURES.includes(parsed.agentPicture) ? parsed.agentPicture : DEFAULTS.agentPicture,
     appearanceVersion: DEFAULTS.appearanceVersion,
     autoInstallSkill: typeof parsed.autoInstallSkill === "boolean" ? parsed.autoInstallSkill : DEFAULTS.autoInstallSkill,
     quotaAlertThreshold: [10, 15, 20, 25, 30].includes(Number(parsed.quotaAlertThreshold))
@@ -129,6 +132,7 @@ export function applySettingsToDom(state, customSettings = null) {
   root.dataset.contrastMode = cfg.contrastMode;
   root.dataset.uiDensity = cfg.uiDensity;
   root.dataset.surface = cfg.uiSurface;
+  setAgentPicture(cfg.agentPicture);
   root.lang = cfg.language === "th" ? "th" : "en";
 
   if (state) {
@@ -247,6 +251,7 @@ export function settingsPage(state) {
         row(t("Accent color", "สีเน้น"), t("Selection, focus and the current place", "การเลือก โฟกัส และตำแหน่งปัจจุบัน"), `<span class="ap-swatches" role="group" aria-label="${t("Accent color", "สีเน้น")}">${swatches}</span>`) +
         row(t("Contrast", "ความคมชัด"), t("High raises text and line contrast", "สูง เพิ่มความคมชัดของข้อความและเส้น"), seg("set-contrast-mode", cfg.contrastMode, [["high", t("High", "สูง")], ["standard", t("Standard", "มาตรฐาน")]], t("Contrast", "ความคมชัด"))) +
         row(t("Surface", "พื้นผิว"), t("Liquid adds depth and gloss; Flat uses solid fills and hairlines", "ลิควิด มีมิติและความเงา ส่วน เรียบ ใช้สีทึบและเส้นขอบบาง"), seg("set-ui-surface", cfg.uiSurface, [["liquid", t("Liquid", "ลิควิด")], ["flat", t("Flat", "เรียบ")]], t("Surface", "พื้นผิว"))) +
+        row(t("Agent picture", "รูปของเอเจนต์"), t("Changes everywhere at once, on this computer only", "เปลี่ยนพร้อมกันทุกหน้า เฉพาะเครื่องนี้"), seg("set-agent-picture", cfg.agentPicture, [["face", t("Agent face", "หน้าเอเจนต์")], ["logo", t("Provider logo", "โลโก้ผู้ให้บริการ")]], t("Agent picture", "รูปของเอเจนต์"))) +
         row(t("Density", "ความหนาแน่น"), t("Row and control height", "ความสูงของแถวและปุ่ม"), seg("set-ui-density", cfg.uiDensity, [["compact", t("Compact", "กะทัดรัด")], ["default", t("Default", "ปกติ")], ["comfortable", t("Comfortable", "โปร่ง")]], t("Density", "ความหนาแน่น"))) +
         row(t("Message text size", "ขนาดตัวอักษรข้อความ"), t("Conversations and the reader", "บทสนทนาและหน้าอ่าน"),
           `<span class="ap-select-wrap"><select class="ap-select" data-change="reader-size" aria-label="${t("Message text size", "ขนาดตัวอักษรข้อความ")}">${readingSizeOptions(readingSize(state.readerSize))}</select>${icon("down", 12)}</span>`) +
@@ -297,7 +302,7 @@ export function settingsPage(state) {
     body = group("", list.map(([label, k]) => row(label, "", k, "set-key-row")).join(""));
   } else if (page === "advanced") {
     lead = t("Reset parts of Century on this device. Your git checkouts are never touched.", "รีเซ็ตบางส่วนของ Century บนเครื่องนี้ โดยไม่แตะโค้ดใน git ของคุณ");
-    body = group("", row(t("Restore default settings", "คืนค่าเริ่มต้น"), t("Theme, accent, contrast, density, text size and agent defaults", "ธีม สีเน้น ความคมชัด ความหนาแน่น ขนาดตัวอักษร และค่าเริ่มต้นของเอเจนต์"),
+    body = group("", row(t("Restore default settings", "คืนค่าเริ่มต้น"), t("Theme, accent, contrast, agent picture, density, text size and agent defaults", "ธีม สีเน้น ความคมชัด รูปของเอเจนต์ ความหนาแน่น ขนาดตัวอักษร และค่าเริ่มต้นของเอเจนต์"),
       `<button type="button" class="set-btn" data-act="reset-all-settings">${t("Reset defaults", "คืนค่าเริ่มต้น")}</button>`));
   } else {
     const version = state.data?.appVersion || "";

@@ -10,6 +10,8 @@
 #page .aw-table { display: flex; flex-wrap: wrap; gap: 0 20px; padding: 0 16px; border-bottom: 2px solid var(--fg-default); }
 #page .aw-seat { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; }
 #page .aw-face { width: 32px; height: 32px; padding: 0; margin: 0 0 -3px; background: none; border: 0; border-radius: 0; box-shadow: none; display: block; image-rendering: pixelated; }
+/* A provider logo (Settings > Agent picture) has no flat neck: it stands on the table, not behind it. */
+#page .aw-face:not(.agent-face) { width: 24px; height: 24px; margin-bottom: 5px; image-rendering: auto; }
 #page .aw-chip { flex: none; padding: 2px 8px; border-radius: 5px; font-size: 11.5px; font-weight: 500; line-height: 16px; white-space: nowrap; background: var(--bg-inset); color: var(--fg-soft); }
 #page .aw-chip[data-state="stopped"] { background: var(--danger-bg); color: var(--danger-fg); }
 #page .aw-chip[data-state="waiting"], #page .aw-chip[data-state="review"] { background: var(--warn-bg); color: var(--warn-fg); }

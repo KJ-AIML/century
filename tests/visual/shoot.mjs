@@ -252,6 +252,10 @@ const views = [
       { ...v, rich: true, name: "memory-empty" + n, steps: [{ click: '#nav [data-view="memory"]' }, { wait: "#page .mm .ny-empty" }] },
     ];
   }),
+  // Settings > Appearance > Agent picture, set to the provider logo.
+  ...[["home", "back", [{ click: '#nav [data-view="overview"]' }, { wait: "#page .aw" }]], ["swap", "care", [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: '#page .ny-item[data-kind="swap"]' }, { click: '#page .ny-item[data-kind="swap"]' }, { wait: "#page .cr-face" }]],
+    ["board", true, [{ click: '#nav [data-view="board"]' }, { wait: "#page .bd" }]], ["settings", true, [{ click: '#rail-profile [data-view="settings"]' }, { click: '.set-nav-item[data-id="appearance"]' }, { wait: '[data-act="set-agent-picture"].is-on' }, { focus: '[data-act="set-agent-picture"].is-on' }]]]
+    .map(([name, rich, steps]) => ({ name: "agent-logo-" + name, kind: "local", rich, widths: [1360, 840], view: { view: "desk", workspaceId: "ws1" }, storage: { "century-settings-v1": JSON.stringify({ language: "th", agentPicture: "logo" }) }, steps })),
   { name: "examples", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#server-rail .is-help' }, { wait: 'body[data-screen="examples"]' }] },
   { name: "settings", kind: "local", view: { view: "desk", workspaceId: "ws1" }, steps: [{ click: '#rail-profile [data-view="settings"]' }, { wait: 'body[data-screen="settings"]' }] },
   ...["en","th"].flatMap(lang => ["entry","confirm","offline"].map(mode => ({
