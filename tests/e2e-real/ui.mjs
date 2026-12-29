@@ -499,14 +499,21 @@ export async function uiFlows({ relay, A, B, work }) {
     await click(`.ctx-menu [data-act="project-rename"][data-id="${ws.id}"]`);
     await fill('#modal form[data-form="pa-rename"]', { name: "UI folder" });
     await waitFor("renamed", async () => (await A.invoke("snapshot")).workspaces.find((w) => w.id === ws.id)?.name === "UI folder");
-    await click(`.portfolio-project[data-project="${ws.id}"] [data-act="project-menu"]`);
-    await click(`.ctx-menu [data-act="project-remove"][data-id="${ws.id}"]`);
-    await until("the remove dialog", `!!document.querySelector('#modal [data-dialog="pa-remove"]')`);
-    const blocked = await ev(`document.querySelector('#modal [data-act="pa-remove-confirm"]').disabled`);
-    if (blocked) {
-      // Its agent is still marked running: stop it the way the dialog offers, or fail with the reason.
+    // The repaint after the rename closes an open menu, so wait until the new name is on screen.
+    await until("the new name on screen", `!document.getElementById('modal').open && !!document.querySelector('.portfolio-project[data-project="${ws.id}"]')?.textContent.includes("UI folder")`);
+    // Its agent sits in a terminal and may be busy for a moment. Century refuses then, so close, wait and open it again.
+    const busy = async () => (await A.invoke("snapshot")).sessions.some((x) => x.workspaceId === ws.id && !x.roomPeer && ["starting", "working", "waiting"].includes(x.status));
+    for (let left = 5; ; left--) {
+      await click(`.portfolio-project[data-project="${ws.id}"] [data-act="project-menu"]`);
+      await click(`.ctx-menu [data-act="project-remove"][data-id="${ws.id}"]`);
+      await until("the remove dialog", `!!document.querySelector('#modal [data-dialog="pa-remove"]')`);
+      if (!(await ev(`document.querySelector('#modal [data-act="pa-remove-confirm"]').disabled`))) break;
       const why = await text("#modal .sa-block");
-      throw new Error("remove refused: " + why);
+      if (!left) throw new Error("remove refused: " + why);
+      await click('#modal [data-act="close-modal"]');
+      await until("the dialog closed", `!document.getElementById('modal').open`);
+      await waitFor("the project's agent idle; " + why, async () => !(await busy()));
+      await new Promise((r) => setTimeout(r, 1500)); // the page reads the board again
     }
     await click('#modal [data-act="pa-remove-confirm"]');
     await waitFor("removed", async () => !(await A.invoke("snapshot")).workspaces.some((w) => w.id === ws.id));

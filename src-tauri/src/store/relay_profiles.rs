@@ -2,6 +2,7 @@
 //! The legacy singleton is imported by migration during an exclusive schema upgrade.
 use super::*;
 mod device_invites;
+mod keys;
 pub(crate) mod migration;
 use std::io::Read;
 
@@ -32,6 +33,8 @@ trait Vault {
     fn read(&self, id: &str) -> Result<String>;
     fn write(&self, id: &str, secret: &str) -> Result<()>;
     fn delete(&self, id: &str) -> Result<()>;
+    /// A key just checked for this generation, so that sync does not ask for it again.
+    fn remember(&self, _id: &str, _generation: i64, _key: &str) {}
 }
 
 struct Device;
@@ -53,13 +56,18 @@ impl Vault for Device {
         entry(id)?.get_password().map_err(|_| LOCKED.into())
     }
     fn write(&self, id: &str, secret: &str) -> Result<()> {
+        keys::forget(id);
         entry(id)?.set_password(secret).map_err(|_| LOCKED.into())
     }
     fn delete(&self, id: &str) -> Result<()> {
+        keys::forget(id);
         match entry(id)?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(_) => Err(LOCKED.into()),
         }
+    }
+    fn remember(&self, id: &str, generation: i64, key: &str) {
+        keys::remember(id, generation, key);
     }
 }
 
@@ -187,9 +195,14 @@ impl Store {
         .map_err(|e| e.to_string())
     }
 
-    /// S6b: one profile's secret, read from the OS vault just before one relay operation.
-    pub(crate) fn relay_secret(&self, secret_ref: &str) -> std::result::Result<String, String> {
-        Device.read(secret_ref).map_err(|e| e.to_string())
+    /// S6b: one profile's secret for one relay operation. The OS vault is asked once for each
+    /// generation of the profile (see `keys`).
+    pub(crate) fn relay_secret(
+        &self,
+        secret_ref: &str,
+        generation: i64,
+    ) -> std::result::Result<String, String> {
+        keys::read(secret_ref, generation).map_err(|e| e.to_string())
     }
 
     pub(crate) fn relay_profile(&self, op: &str, p: &Value) -> std::result::Result<Value, String> {
@@ -240,35 +253,39 @@ impl Store {
         }
 
         let id = required(p, "id", 64)?;
-        let (url,version):(String,i64)=lock()?.query_row(
-            "SELECT canonical_origin,generation FROM relay_profiles WHERE id=?1 AND state!='removed'",
-            [id],|r|Ok((r.get(0)?,r.get(1)?))).optional()?.ok_or("Relay profile unavailable.")?;
+        let (url,mut version,before):(String,i64,String)=lock()?.query_row(
+            "SELECT canonical_origin,generation,state FROM relay_profiles WHERE id=?1 AND state!='removed'",
+            [id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?.ok_or("Relay profile unavailable.")?;
         if p.get("origin").is_some() || p.get("generation").is_some_and(|g| g != version) {
             return Err("Relay changed. Refresh before editing.".into());
         }
         // Never hold the board connection while contacting a server.
         let mut next = "disconnected";
+        let mut checked = None;
         if op == "relay.retry" {
             next = match vault.read(id) {
                 Err(_) => "locked",
-                Ok(key) if test(&url, &key).is_ok() => "connected",
+                Ok(key) if test(&url, &key).is_ok() => {
+                    checked = Some(key);
+                    "connected"
+                }
                 Ok(_) => "unreachable",
             };
         }
         if op == "relay.rotate" {
             test(&url, secret()?)?;
+            checked = Some(secret()?.to_owned());
             next = "connected";
         }
         let mut db = lock()?;
-        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if !tx
-            .prepare(
-                "SELECT 1 FROM relay_profiles WHERE id=?1 AND generation=?2 AND state!='removed'",
-            )?
-            .exists(params![id, version])?
-        {
-            return Err("Relay changed. Refresh before editing.".into());
-        }
+        let mut tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let unchanged = |tx: &Connection, version: i64| -> Result<()> {
+            let same = tx
+                .prepare("SELECT 1 FROM relay_profiles WHERE id=?1 AND generation=?2 AND state!='removed'")?
+                .exists(params![id, version])?;
+            if same { Ok(()) } else { Err("Relay changed. Refresh before editing.".into()) }
+        };
+        unchanged(&tx, version)?;
         let mut name = None;
         match op {
             "relay.rename" => name = Some(label()?),
@@ -289,18 +306,41 @@ impl Store {
             }
             _ => return Err("Unknown relay operation.".into()),
         }
+        if matches!(op, "relay.rotate" | "relay.remove") {
+            // The vault and the board can't change together. Pause the profile first: if this
+            // program stops in between, no process goes on with the key it remembers.
+            let set = |tx: &Connection, state: &str| {
+                tx.execute(
+                    "UPDATE relay_profiles SET state=?2,generation=generation+1 WHERE id=?1",
+                    params![id, state],
+                )
+            };
+            set(&tx, "disconnected")?;
+            tx.commit()?;
+            version += 1;
+            // Taken before the vault and held to the end: another process can't bring the
+            // profile back with the key that is being replaced.
+            tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            unchanged(&tx, version)?;
+            let changed = match op {
+                "relay.rotate" => vault.write(id, secret()?),
+                _ => vault.delete(id),
+            };
+            if let Err(e) = changed {
+                set(&tx, &before)?;
+                tx.commit()?;
+                return Err(e);
+            }
+        }
         tx.execute(
             "UPDATE relay_profiles SET label=coalesce(?2,label),
             state=coalesce(?3,state),generation=generation+1 WHERE id=?1",
             params![id, name, (op != "relay.rename").then_some(next)],
         )?;
-        if op == "relay.rotate" {
-            vault.write(id, secret()?)?
-        }
-        if op == "relay.remove" {
-            vault.delete(id)?
-        }
         tx.commit()?;
+        if let Some(key) = checked {
+            vault.remember(id, version + 1, &key);
+        }
         list(&db, false)
     }
 }
