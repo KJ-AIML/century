@@ -149,7 +149,12 @@ if (app) {
     assert.deepEqual(await o.run("window.__vms.at(-1)"), { address: "agent@vm.example.com", port: 22, key: "id_ed25519", use: "desk", keyName: "", spaceId: "sp1", accept: "SHA256:4f0Zk7Qw1yT9" });
     await o.click('[data-act="cb-stop"][data-id="studio-vm"]');
     await o.until(`document.querySelector("#confirm")?.textContent.includes("The VM stays on")`, "what happens to it");
-    await o.click('#confirm [data-confirm="no"]');
+    // Its keys can't be removed: said before it is left anyway, and what to do about it after.
+    await o.run("(window.__keysStay = true)");
+    await o.click('#confirm [data-confirm="yes"]');
+    await o.until(`document.querySelector("#confirm")?.textContent.includes("API keys may stay on it")`, "the warning");
+    await o.click('#confirm [data-confirm="yes"]');
+    await o.until(`document.querySelector("#notice").textContent.includes("~/.century/codex")`, "how to remove them");
     await o.done();
     // An agent asks for one: what it is, for how long, what it costs, and the answer.
     for (const lang of ["", "th"]) {

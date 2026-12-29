@@ -1,7 +1,8 @@
 #!/bin/bash
 # A small Linux desktop with Chrome on another computer, for agents to use and the owner to watch.
-# On Colab it runs as root and gives the desktop a user of its own. On the owner's VM it runs as the
-# account they gave: all it makes is in that account's ~/.century, and sudo is only for apt-get.
+# desktop.sh colab: it runs as root and gives the desktop a user of its own.
+# desktop.sh vm [stop]: the owner's own computer. It runs as the
+# account they gave, never as root: all it makes is in that account's ~/.century, and sudo is only for apt-get.
 # From the owner's colab-model-serve. Safe to run again: what is there already is kept.
 # Nothing listens on the network: Century takes pictures and sends clicks over its own SSH link.
 set -euo pipefail
@@ -11,15 +12,18 @@ export DEBIAN_FRONTEND=noninteractive
 SIZE=1280x800
 CHROME="--no-first-run --no-default-browser-check --disable-dev-shm-usage --password-store=basic --window-position=0,0 --window-size=1280,760"
 NVIDIA=/usr/lib64-nvidia
-if [ "$(id -u)" = 0 ]; then
+COLAB=""
+if [ "${1:-}" = colab ]; then
+  COLAB=1
   WHO=desk FOLDER=/home/desk ROOT=/opt/century-desktop SCREEN=:1 SUDO="" BIN=/usr/local/bin
   DESK="runuser -u desk -- env DISPLAY=:1 HOME=/home/desk LANG=C.UTF-8"
 else
+  [ "$(id -u)" != 0 ] || { echo "The screen does not run as root on your own computer. Connect with an ordinary account." >&2; exit 1; }
   WHO=$(id -un) FOLDER=$HOME ROOT=$HOME/.century/desktop SCREEN=:47 SUDO="sudo -n" BIN=$HOME/.century/desktop/bin
   DESK="env DISPLAY=:47 LANG=C.UTF-8 PATH=$BIN:$PATH"
   CHROME="$CHROME --user-data-dir=$ROOT/chrome"
 fi
-if [ "${1:-}" = stop ]; then
+if [ "${2:-}" = stop ]; then
   # Every program on the screen ends with it. No other screen of this account is touched.
   pkill -u "$WHO" -f "Xvfb $SCREEN -screen" || true
   exit 0
@@ -33,17 +37,17 @@ if [ ! -f "$ROOT/installed" ]; then
   mkdir -p "$ROOT" "$BIN"
   PROGRAMS="xvfb fluxbox xdotool imagemagick x11-utils x11-xkb-utils xterm pcmanfm tint2 tango-icon-theme fonts-thai-tlwg fonts-noto-color-emoji dbus-x11"
   command -v apt-get >/dev/null || { echo "The screen needs Ubuntu or Debian." >&2; exit 1; }
-  [ -z "$SUDO" ] || $SUDO true 2>/dev/null || { echo "This account can't install programs without a password. Let it use sudo without one, then connect again." >&2; exit 1; }
+  [ -z "$SUDO" ] || $SUDO apt-get --version >/dev/null 2>&1 || { echo "This account can't install programs without a password. Let it use sudo for apt-get without one, then connect again." >&2; exit 1; }
   $SUDO apt-get update -qq
   # Google's own Chrome where there is one for this processor, else the system's Chromium.
   deb=$(mktemp /tmp/chrome-XXXXXX.deb)
   if command -v google-chrome >/dev/null; then browser=""
   elif curl -fsSLo "$deb" "https://dl.google.com/linux/direct/google-chrome-stable_current_$(dpkg --print-architecture).deb"; then browser=$deb; chmod 644 "$deb"
   else browser=chromium; fi
-  $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends -o DPkg::Lock::Timeout=120 $PROGRAMS sudo $browser \
-    >"$ROOT/apt.log" 2>&1 || { tail -5 "$ROOT/apt.log" >&2; exit 1; }
+  $SUDO apt-get install -y -qq --no-install-recommends -o DPkg::Lock::Timeout=120 $PROGRAMS ${COLAB:+sudo} $browser \
+    >"$ROOT/apt.log" 2>&1 </dev/null || { tail -5 "$ROOT/apt.log" >&2; exit 1; }
   rm -f "$deb"
-  if [ "$WHO" = desk ]; then
+  if [ -n "$COLAB" ]; then
     id desk >/dev/null 2>&1 || useradd -m -s /bin/bash desk
     # For installing programs. The machine is thrown away; Century's own files on it are root's alone.
     echo 'desk ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/desk
@@ -51,14 +55,7 @@ if [ ! -f "$ROOT/installed" ]; then
     # Colab's container forbids the namespaces Chrome's sandbox needs.
     printf '#!/bin/sh\nexec google-chrome --no-sandbox --test-type %s "$@"\n' "$CHROME" > "$BIN/desk-chrome"
   else
-    # With its sandbox, unless this computer is a container that forbids it.
-    cat > "$BIN/desk-chrome" <<C
-#!/bin/sh
-chrome=\$(command -v google-chrome || command -v chromium)
-"\$chrome" $CHROME "\$@" 2>"$ROOT/chrome.log" && exit 0
-grep -q "No usable sandbox\|move to new namespace" "$ROOT/chrome.log" || exit 1
-exec "\$chrome" --no-sandbox --test-type $CHROME "\$@"
-C
+    printf '#!/bin/sh\nexec "$(command -v google-chrome || command -v chromium)" %s "$@"\n' "$CHROME" > "$BIN/desk-chrome"
   fi
   printf '#!/bin/sh\nexec xterm -u8 -fa Monospace -fs 11 -geometry 100x30 "$@"\n' > "$BIN/desk-terminal"
   chmod 755 "$BIN/desk-chrome" "$BIN/desk-terminal"
@@ -97,11 +94,11 @@ task_background_id = 1
 task_active_background_id = 2
 mouse_left = toggle_iconify
 T
-  if [ "$WHO" = desk ]; then chown -R desk: /home/desk "$ROOT/fluxbox"; fi
+  if [ -n "$COLAB" ]; then chown -R desk: /home/desk "$ROOT/fluxbox"; fi
   touch "$ROOT/installed"
 fi
 
-if [ "$WHO" = desk ] && [ -e "$NVIDIA/libcuda.so.1" ]; then
+if [ -n "$COLAB" ] && [ -e "$NVIDIA/libcuda.so.1" ]; then
   echo "$NVIDIA" > /etc/ld.so.conf.d/century-nvidia.conf
   ldconfig 2>/dev/null || true
   smi=$(command -v nvidia-smi || ls /opt/bin/nvidia-smi 2>/dev/null || true)
@@ -119,6 +116,15 @@ if ! pgrep -u "$WHO" -f "Xvfb $SCREEN -screen" >/dev/null; then
   $DESK setxkbmap -layout us,th
 fi
 if ! pgrep -u "$WHO" -f "fluxbox -rc $ROOT" >/dev/null; then
+  if [ -z "$COLAB" ]; then
+    # Web pages stay in Chrome's sandbox on the owner's computer, or there is no Chrome.
+    chrome=$(command -v google-chrome || command -v chromium)
+    if ! timeout 60 "$chrome" --headless --disable-gpu --user-data-dir="$ROOT/chrome-check" --dump-dom about:blank >/dev/null 2>"$ROOT/chrome-check.log" </dev/null \
+      && grep -qi "no usable sandbox\|move to new namespace" "$ROOT/chrome-check.log"; then
+      echo "Chrome's sandbox does not work on that computer, so Century does not open Chrome there. This is usual in a container; use a full VM." >&2
+      exit 1
+    fi
+  fi
   run env HOME="$ROOT/fluxbox" fluxbox -rc "$ROOT/fluxbox/init"
   sleep 1
   run tint2 -c "$ROOT/tint2rc"

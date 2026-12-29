@@ -96,8 +96,16 @@ impl Live {
             return false;
         }
         let (mut now, _) = self.seen.1.wait_timeout_while(locked(&self.seen.0), wait, |s| s.held.0 != id && !s.over).unwrap_or_else(|e| e.into_inner());
-        now.held.1 = on && now.held.0 == id;
-        now.held.0 == id
+        let done = now.held.0 == id;
+        now.held.1 = on && done;
+        drop(now);
+        if on && !done {
+            // The computer may still get to it. It works through these in order, so this one, after it,
+            // leaves the screen with nobody instead of with an owner who was told no.
+            *asked += 1;
+            let _ = self.tell(&[json!({"hold": false, "id": *asked})]);
+        }
+        done
     }
 
     pub(crate) fn holds(&self) -> bool {
@@ -143,6 +151,15 @@ mod tests {
         let child = Command::new("sh").args(["-c", "while read -r l; do printf '{\"held\":%s}\\n' \"$(echo \"$l\" | tr -dc 0-9)\"; done"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         let live = Live::over(child).unwrap();
         assert!(live.hold(true, wait) && live.holds() && live.hold(false, wait) && !live.holds());
+        // Too late with its answer: what it was told is taken back, and the late yes changes nothing.
+        let told = tempfile::NamedTempFile::new().unwrap();
+        let child = Command::new("sh").args(["-c", "while read -r l; do sleep 0.3; echo \"$l\" >> \"$0\"; printf '{\"held\":%s}\\n' \"$(echo \"$l\" | tr -dc 0-9)\"; done"]).arg(told.path()).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let live = Live::over(child).unwrap();
+        assert!(!live.hold(true, Duration::from_millis(50)));
+        std::thread::sleep(Duration::from_millis(1200));
+        assert!(!live.holds());
+        let lines: Vec<Value> = std::fs::read_to_string(told.path()).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(lines, [json!({"hold": true, "id": 1}), json!({"hold": false, "id": 2})]);
         assert!(allowed(&json!([{"do": "click"}, {"do": "type"}])).is_ok());
         for bad in [json!(null), json!([{"do": "run"}]), json!([{"do": "get"}]), json!([{}])] {
             assert!(allowed(&bad).is_err(), "{bad}");

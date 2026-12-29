@@ -41,14 +41,16 @@ fn request(store: &Store, session: &str, asked: &Value) -> Result<Value, String>
 
 /// The desktop and the helper, on a computer that was just connected. Quick when they are there.
 pub(crate) fn prepare(shell: &Shell) -> Result<(), String> {
-    shell.run(&format!("cat > {HOME}/bin/screen.py"), Some(SCREEN.as_bytes()), 40)?;
-    shell.run(&format!("cat > {HOME}/bin/desktop.sh && bash {HOME}/bin/desktop.sh"), Some(DESKTOP.as_bytes()), 900)
+    // Said to both, never guessed there: the owner's VM may have a user "desk", or be signed in as root.
+    let (kind, screen) = if shell.vm { ("vm", SCREEN.replacen("COLAB = True", "COLAB = False", 1)) } else { ("colab", SCREEN.into()) };
+    shell.run(&format!("cat > {HOME}/bin/screen.py"), Some(screen.as_bytes()), 40)?;
+    shell.run(&format!("cat > {HOME}/bin/desktop.sh && bash {HOME}/bin/desktop.sh {kind}"), Some(DESKTOP.as_bytes()), 900)
         .map(drop).map_err(|e| format!("Could not set up its desktop: {e}"))
 }
 
 /// Ends the desktop on a computer that stays on.
 pub(crate) fn close(shell: &Shell) {
-    let _ = shell.run(&format!("[ -f {HOME}/bin/desktop.sh ] && bash {HOME}/bin/desktop.sh stop"), None, 30);
+    let _ = shell.run(&format!("[ -f {HOME}/bin/desktop.sh ] && bash {HOME}/bin/desktop.sh vm stop"), None, 30);
 }
 
 /// Whether a command still runs there. When it can't be asked, it counts as busy.

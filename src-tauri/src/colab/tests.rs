@@ -37,6 +37,12 @@ fn a_vms_address_and_host_key_are_checked() {
     assert_eq!(judged(shown, "# Host vm found: line 3\n|1|x=|y= ssh-rsa AAAArsa\n", print).unwrap(), Known::Yes("ssh-rsa AAAArsa".into()));
     assert!(judged(shown, "vm ssh-ed25519 AAAAold\n", print).unwrap_err().contains("different key"));
     assert!(judged("", "", print).unwrap_err().contains("Nothing answers"));
+    // A revoked key is refused, also beside a line that trusts it; another one's says nothing here.
+    assert!(judged(shown, "vm ssh-ed25519 AAAAed\n@revoked * ssh-ed25519 AAAAed\n", print).unwrap_err().contains("revoked"));
+    assert!(matches!(judged(shown, "@revoked * ssh-ed25519 AAAAold\n", print).unwrap(), Known::New(..)));
+    // An authority's key is not the computer's own, even when the computer shows the same one.
+    assert!(judged(shown, "@cert-authority *.vm ssh-ed25519 AAAAed\n", print).unwrap_err().contains("certificate authority"));
+    assert!(matches!(judged(shown, "@cert-authority *.vm ssh-ed25519 AAAAca\nvm ssh-rsa AAAArsa\n", print).unwrap(), Known::Yes(_)));
     assert!(judged(shown, "", |_| Ok(String::new())).is_err());
 }
 
@@ -269,6 +275,10 @@ fn an_agents_folder_is_prepared_once_and_saved_without_touching_its_own_work() {
     assert!(start("LOGIN=1").starts_with("Codex could not save its sign-in"));
     // Moved away: no key or setting stays, and coming back starts from its branch again.
     sh("python3 $H leave s1 $PWD/rex; [ ! -e .century/agents/s1 ]; [ ! -e rex ]; [ -d rex.old ]; python3 $H leave s1 $PWD/rex", "");
+    // The whole computer is left: also what an agent that moved away earlier had there. A key that
+    // can't be removed is said, never passed over.
+    sh("mkdir -p .century/codex/s9 .century/agents/s9 .century/repos; echo key > .century/codex/s9/auth.json; python3 $H forget; [ ! -e .century/codex ]; [ ! -e .century/agents ]; [ -d .century/repos ]; python3 $H forget", "");
+    sh("mkdir -p .century/codex/s9; echo key > .century/codex/s9/auth.json; chmod 500 .century/codex/s9; if python3 $H forget 2>why; then exit 1; fi; grep -q 'could not be removed' why; chmod 700 .century/codex/s9; python3 $H forget", "");
     sh("python3 $H agent s1", &spec);
     assert_eq!(sh("cat rex/a", ""), "one");
 }
@@ -295,8 +305,8 @@ fn live_colab_plays_the_owners_vm() {
     let key = tmp.path().join("id");
     assert!(Command::new("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "", "-f"]).arg(&key).status().unwrap().success());
     let public = std::fs::read_to_string(tmp.path().join("id.pub")).unwrap();
-    outer.shell().run(&format!("useradd -m -s /bin/bash agent && usermod -p '*' agent && echo 'agent ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/agent && install -d -m 700 -o agent /home/agent/.ssh \
-        && echo '{}' > /home/agent/.ssh/authorized_keys && chown agent /home/agent/.ssh/authorized_keys && which sudo git python3 >&2; mkdir -p /run/sshd; ssh-keygen -A >/dev/null; /usr/sbin/sshd -f /dev/null -o ListenAddress=127.0.0.1 -o Port=2222 -o PasswordAuthentication=no", public.trim()), None, 200).unwrap();
+    outer.shell().run(&format!("useradd -m -s /bin/bash desk && usermod -p '*' desk && echo 'desk ALL=(ALL) NOPASSWD: /usr/bin/apt-get' > /etc/sudoers.d/vm && install -d -m 700 -o desk /home/desk/.ssh \
+        && echo '{}' > /home/desk/.ssh/authorized_keys && chown desk /home/desk/.ssh/authorized_keys && which sudo git python3 >&2; mkdir -p /run/sshd; ssh-keygen -A >/dev/null; /usr/sbin/sshd -f /dev/null -o ListenAddress=127.0.0.1 -o Port=2222 -o PasswordAuthentication=no", public.trim()), None, 200).unwrap();
     let port = free_port().unwrap();
     let mut forward = Command::new("ssh").arg("-F").arg(dir.join(format!("{NAME}.conf"))).args(["-N", "-L", &format!("127.0.0.1:{port}:127.0.0.1:2222"), HOST]).spawn().unwrap();
     std::thread::sleep(Duration::from_secs(5));
@@ -304,7 +314,7 @@ fn live_colab_plays_the_owners_vm() {
     // Never seen before: its fingerprint first.
     let Known::New(host_key, print) = host_key("127.0.0.1", port).unwrap() else { panic!("known already") };
     println!("{print}");
-    let via = |key: &Path| Via::Vm { address: "agent@127.0.0.1".into(), port, key: key.to_string_lossy().into_owned() };
+    let via = |key: &Path| Via::Vm { address: "desk@127.0.0.1".into(), port, key: key.to_string_lossy().into_owned() };
     trust(&dir, "vm", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA").unwrap();
     println!("another machine: {}", Link::open(&via(&key), &dir, "vm", 1, 0).err().expect("it is not the one that was agreed to"));
     trust(&dir, "vm", &host_key).unwrap();
@@ -320,9 +330,9 @@ fn live_colab_plays_the_owners_vm() {
     let link = Link::open(&via(&key), &dir, "vm", bridge.port, 0).unwrap();
     let shell = link.shell();
     println!("connected in {:?}: {} {}", t.elapsed(), link.about, shell.home);
-    assert_eq!(shell.home, "/home/agent/.century");
+    assert_eq!(shell.home, "/home/desk/.century");
     let t = Instant::now();
-    assert_eq!(shell.run("whoami", None, 30).unwrap(), "agent");
+    assert_eq!(shell.run("whoami", None, 30).unwrap(), "desk");
     println!("a command takes {:?}", t.elapsed());
     assert_eq!(shell.run(&format!("CENTURY_BRIDGE_TOKEN={token} {HOME}/bin/century-board inbox"), None, 30).unwrap(), "me asked inbox");
 
@@ -347,12 +357,20 @@ fn live_colab_plays_the_owners_vm() {
     // The tools, without any of the machine's own Node.js in the way: closed to
     // that account alone, as Colab's own services may live there.
     let t = Instant::now();
-    outer.shell().run("chgrp agent /tools/node/bin /opt/bin; chmod 705 /tools/node/bin /opt/bin; true", None, 30).unwrap();
+    outer.shell().run("chgrp desk /tools/node/bin /opt/bin; chmod 705 /tools/node/bin /opt/bin; true", None, 30).unwrap();
     install_tools(&link, true, "opencode-ai @openai/codex @anthropic-ai/claude-code").unwrap();
     println!("tools in {:?}: {}", t.elapsed(), shell.run("command -v node npm claude codex opencode; claude --version; codex --version", None, 60).unwrap());
 
     // The screen, as that account and with none of its own settings touched.
     let t = Instant::now();
+    // In this container Chrome has no sandbox: it is said, and Chrome is not opened without one.
+    let refused = computer::prepare(&shell).unwrap_err();
+    println!("{refused}");
+    assert!(refused.contains("sandbox does not work"));
+    assert_eq!(shell.run("pgrep -u desk -c 'chrome|fluxbox' || true", None, 30).unwrap(), "0");
+    assert!(outer.shell().run("bash /home/desk/.century/bin/desktop.sh vm", None, 60).unwrap_err().contains("does not run as root"));
+    // The rest of the test stands in for a full VM, with a Chrome that starts here.
+    outer.shell().run("printf '#!/bin/sh\\nexec /usr/bin/google-chrome --no-sandbox --test-type \"$@\"\\n' > /usr/local/bin/google-chrome && chmod 755 /usr/local/bin/google-chrome", None, 30).unwrap();
     computer::prepare(&shell).unwrap();
     println!("desktop in {:?}", t.elapsed());
     std::thread::sleep(Duration::from_secs(8));
@@ -389,10 +407,18 @@ fn live_colab_plays_the_owners_vm() {
     // A file that is there stays.
     std::fs::write(tmp.path().join("n.txt"), "1").unwrap();
     for name in ["n.txt", "n (2).txt"] {
-        assert_eq!(computer::carry(&shell, &tmp.path().join("n.txt"), "/home/agent/n.txt").unwrap()["path"], format!("/home/agent/{name}"));
+        assert_eq!(computer::carry(&shell, &tmp.path().join("n.txt"), "/home/desk/n.txt").unwrap()["path"], format!("/home/desk/{name}"));
     }
+    // Sent at the same moment under one name: both arrive, each whole.
+    let both: Vec<_> = ["first", "second"].map(|text| {
+        let (shell, file) = (shell.clone(), tmp.path().join(text));
+        std::fs::write(&file, text).unwrap();
+        std::thread::spawn(move || computer::carry(&shell, &file, "/home/desk/same.txt").unwrap()["path"].as_str().unwrap().to_owned())
+    }).into_iter().map(|t| t.join().unwrap()).collect();
+    assert_ne!(both[0], both[1]);
+    assert_eq!(shell.run(&format!("cat '{}' '{}'", both[0], both[1]), None, 30).unwrap(), "firstsecond");
     let ran = computer::ask(&shell, &json!({"do": "run", "id": "j-00000001", "command": "id -un; pwd", "wait": 10}), 60).unwrap();
-    assert_eq!(ran["output"], "agent\n/home/agent\n");
+    assert_eq!(ran["output"], "desk\n/home/desk\n");
     println!("{}", shell.run(&format!("ls -A ~; ls -A {HOME}; cat {HOME}/desktop/chrome.log | tail -3; ls /usr/local/bin/desk-* /etc/sudoers.d/desk 2>&1; true"), None, 30).unwrap());
     assert!(shell.run("ls -d ~/.fluxbox 2>&1; true", None, 30).unwrap().contains("No such"), "Century's settings are in its own folder");
     if let (Some(to), png) = (std::env::var_os("SHOTS"), computer::ask(&shell, &json!({"do": "look"}), 60).unwrap()) {
@@ -401,7 +427,11 @@ fn live_colab_plays_the_owners_vm() {
     drop(live);
     computer::close(&shell);
     std::thread::sleep(Duration::from_secs(2));
-    assert_eq!(shell.run("pgrep -u agent -c 'Xvfb|chrome|fluxbox|tint2' || true", None, 30).unwrap(), "0", "nothing of the desktop is left");
+    assert_eq!(shell.run("pgrep -u desk -c 'Xvfb|chrome|fluxbox|tint2' || true", None, 30).unwrap(), "0", "nothing of the desktop is left");
+    // Disconnected: no key of any agent is left there.
+    shell.run(&format!("mkdir -p {HOME}/codex/s9 && echo key > {HOME}/codex/s9/auth.json"), None, 30).unwrap();
+    shell.helper("forget", None, 60).unwrap();
+    assert_eq!(shell.run(&format!("ls -d {HOME}/agents {HOME}/codex 2>/dev/null; true"), None, 30).unwrap(), "");
     drop(link);
     let _ = forward.kill();
     let _ = forward.wait();

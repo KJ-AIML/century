@@ -1014,7 +1014,7 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
         'colab.start': (p) => { const c = { name: p.use === 'model' ? 'colab-model-2' : p.use === 'desk' ? 'colab-desktop' : 'colab-agents-2', step: 'Asking Google for a computer…', error: '', state: 'starting', startedAt: Date.now(), savedAt: 0, agents: [], url: null, ...p }; COLAB.push(c); window.__colabStart = p; return c; },
         'colab.vm': (p) => { (window.__vms ||= []).push(p); if (window.__vmFail) throw window.__vmFail; if (!p.accept) return { fingerprint: 'SHA256:4f0Zk7Qw1yT9' };
           COLAB.push({ name: 'vm', source: 'vm', address: p.address, about: '', use: p.use, machine: 'vm', state: 'starting', step: 'Connecting…', error: '', startedAt: Date.now(), endsAt: 0, spaceId: p.spaceId, model: '', url: null, agents: [] }); return { name: 'vm' }; },
-        'colab.stop': (p) => { (window.__colabStops ||= []).push(p); if (window.__colabUnsaved && !p.force) throw "Its work could not be saved. Molt: no space left"; COLAB.splice(COLAB.findIndex((c) => c.name === p.name), 1); return true; },
+        'colab.stop': (p) => { (window.__colabStops ||= []).push(p); if (window.__colabUnsaved && !p.force) throw "Its work could not be saved. Molt: no space left"; if (window.__keysStay && !p.force) throw "The API keys on that computer could not be removed. That computer is not connected."; COLAB.splice(COLAB.findIndex((c) => c.name === p.name), 1); return { keysLeft: !!window.__keysStay }; },
         // Its screen: a drawn desktop, one new picture for each thing the owner does on it.
         ...(() => {
           const w = (window.__screen = { n: 1, mine: false, by: 'Jackal', acts: [], calls: [] });

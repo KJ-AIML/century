@@ -213,13 +213,22 @@ fn judged(shown: &str, known: &str, print: impl Fn(&str) -> Result<String, Strin
             Some(format!("{} {}", words[kind], words.get(kind + 1)?))
         }).collect()
     };
-    let (shown, known) = (keys(shown), keys(known));
+    let marked = |mark: &str| known.lines().filter(|l| l.split_whitespace().next() == Some(mark)).collect::<Vec<_>>().join("\n");
+    let (revoked, authority) = (keys(&marked("@revoked")), marked("@cert-authority"));
+    let plain = known.lines().filter(|l| !l.starts_with('@')).collect::<Vec<_>>().join("\n");
+    let (shown, known) = (keys(shown), keys(&plain));
+    if shown.iter().any(|k| revoked.contains(k)) {
+        return Err("Your known_hosts marks that computer's key as revoked, so Century does not connect to it.".into());
+    }
     if let Some(key) = shown.iter().find(|k| known.contains(k)) {
         return Ok(Known::Yes(key.clone()));
     }
     let key = ["ssh-ed25519", "ecdsa-", "ssh-rsa"].iter().find_map(|t| shown.iter().find(|k| k.starts_with(t))).ok_or("Nothing answers with SSH at that address and port.")?;
     if !known.is_empty() {
         return Err("That computer shows a different key than the one in your known_hosts. If you did not reinstall it, someone may be in between. Check it with ssh in a terminal first.".into());
+    }
+    if !authority.is_empty() {
+        return Err("Your known_hosts trusts that computer through a certificate authority, which Century can't check. Add the computer's own key to known_hosts first.".into());
     }
     let print = print(&format!("x {key}\n"))?;
     if !print.starts_with("SHA256:") {
@@ -236,9 +245,18 @@ pub(crate) fn trust(dir: &Path, name: &str, key: &str) -> Result<(), String> {
 
 /// What Century keeps on this device to reach it.
 pub(crate) fn forget(dir: &Path, name: &str) {
-    for end in ["conf", "known"] {
+    for end in ["conf", "known", "sent"] {
         let _ = std::fs::remove_file(dir.join(format!("{name}.{end}")));
     }
+}
+
+/// Whether an agent's keys were ever put on this computer, so that they have to be removed there.
+pub(crate) fn keys_sent(dir: &Path, name: &str) -> bool {
+    dir.join(format!("{name}.sent")).exists()
+}
+
+pub(crate) fn sending_keys(dir: &Path, name: &str) -> Result<(), String> {
+    crate::agent_launch::write_private(&dir.join(format!("{name}.sent")), "")
 }
 
 // ------------------------------------------------------------------ the one connection
@@ -339,6 +357,7 @@ impl Link {
         }
         link.shell.home = format!("{home}/.century");
         link.shell.trees = format!("{home}/.century/work");
+        link.shell.vm = true;
         link.about = about.chars().take(60).collect();
         link.ready()
     }
@@ -350,7 +369,7 @@ impl Link {
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = cmd.spawn().map_err(|e| format!("Could not run ssh: {e}"))?;
         let (hold, out, mut err) = (child.stdin.take().unwrap(), child.stdout.take().unwrap(), child.stderr.take().unwrap());
-        let link = Self { child, _hold: hold, shell: Shell { conf, home: home.into(), trees: trees.into() }, about: String::new() };
+        let link = Self { child, _hold: hold, shell: Shell { conf, home: home.into(), trees: trees.into(), vm: false }, about: String::new() };
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let line = BufReader::new(out).lines().map_while(Result::ok).find_map(|l| l.strip_prefix("CENTURY ").map(str::to_owned));
@@ -399,13 +418,15 @@ pub(crate) struct Shell {
     /// Century's folder there, and the folder the agents' projects are in.
     pub(crate) home: String,
     pub(crate) trees: String,
+    /// The owner's own computer, not one of Colab's.
+    pub(crate) vm: bool,
 }
 
 impl Shell {
     /// The link Century's window holds to this computer, for a `century-board` that runs beside it.
     /// Commands fail when it is closed: its port is gone, and the host key is pinned.
     fn beside(dir: &Path, name: &str) -> Self {
-        Self { conf: dir.join(format!("{name}.conf")), home: String::new(), trees: String::new() }
+        Self { conf: dir.join(format!("{name}.conf")), home: String::new(), trees: String::new(), vm: false }
     }
 
     /// `script` is Century's own text with checked names in it, never the owner's or an agent's.

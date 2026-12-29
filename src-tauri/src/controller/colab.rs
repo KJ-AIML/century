@@ -332,7 +332,12 @@ impl Controller {
                         if let Ok(Some(branch)) = self.colab_save(&was, &session) {
                             note = on_branch(&branch);
                         }
-                        let _ = self.colab_repo(&session).and_then(|cwd| places_in(&cwd, &session)).and_then(|(tree, _)| shell.helper(&format!("leave {id} {}/{tree}", shell.trees), None, 60));
+                        let left = self.colab_repo(&session).and_then(|cwd| places_in(&cwd, &session)).and_then(|(tree, _)| shell.helper(&format!("leave {id} {}/{tree}", shell.trees), None, 60));
+                        if let (Err(error), true) = (left, shell.vm) {
+                            note = format!("{note} Its API key may still be on {was}, until you disconnect that computer. {error}").trim().to_owned();
+                        }
+                    } else if colab::keys_sent(&self.colab_dir(), &was) {
+                        note = format!("{note} Its API key may still be on {was}, until you disconnect that computer.").trim().to_owned();
                     }
                     if !note.is_empty() {
                         let _ = self.store.apply("log.add", json!({"sessionId": id, "runId": session["runId"], "role": "system", "body": note}));
@@ -519,14 +524,25 @@ impl Controller {
             self.colab_close(agent["id"].as_str().unwrap_or(""));
         }
         self.terminals.close_key(&format!("colab:{name}"));
+        let mut keys_left = false;
         if row["source"] == "vm" {
             // It stays on: the keys that were sent there and the desktop Century started go now.
             if let Ok(shell) = self.colab_shell(name) {
                 for agent in row["agents"].as_array().into_iter().flatten() {
+                    // Sets its folder aside. Whether the keys are gone is asked below, for all at once.
                     let _ = places(agent, "").and_then(|(tree, _)| shell.helper(&format!("leave {} {}/{tree}", field(agent, "id")?, shell.trees), None, 60));
                 }
                 if row["use"] == "desk" {
                     computer::close(&shell);
+                }
+            }
+            if colab::keys_sent(&self.colab_dir(), name) {
+                if let Err(error) = self.colab_shell(name).and_then(|shell| shell.helper("forget", None, 60)) {
+                    if !force {
+                        self.start_held(&row_agents(self, name));
+                        return Err(format!("The API keys on that computer could not be removed. {error}"));
+                    }
+                    keys_left = true;
                 }
             }
         }
@@ -557,7 +573,7 @@ impl Controller {
         locked(&self.colab.machines).remove(name);
         *locked(&self.colab.account) = None;
         (self.changed)();
-        Ok(json!(true))
+        Ok(json!({"keysLeft": keys_left}))
     }
 
     fn colab_save_all(&self, name: &str, row: &Value) -> Result<(), String> {
@@ -673,6 +689,9 @@ impl Controller {
         let spec = json!({"provider": provider, "tree": tree, "branch": branch, "files": files, "env": env,
             "args": args.iter().map(|a| moved(a)).collect::<Vec<_>>(),
             "gitName": who("user.name", "Century"), "gitEmail": who("user.email", "century@localhost")});
+        if shell.vm {
+            colab::sending_keys(&self.colab_dir(), computer)?;
+        }
         shell.helper(&format!("agent {id}"), Some(spec.to_string().as_bytes()), 300).map_err(|e| format!("Could not prepare the agent on {computer}: {e}"))?;
         let _ = self.store.apply("colab.touch", json!({"name": computer}));
         self.open_ssh(&key, shell.terminal(&format!("exec python3 {HOME}/bin/century-remote.py run {id}")))

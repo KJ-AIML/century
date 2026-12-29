@@ -170,10 +170,24 @@ def save(session, tree):
 def leave(session, tree):
     """The agent moved away: its keys and settings go, and its folder is set aside, so if it comes
     back it starts from its branch and not from this old copy."""
-    for path in (f"{HOME}/agents/{session}", f"{HOME}/codex/{session}", f"{tree}.old"):
-        shutil.rmtree(path, ignore_errors=True)
+    gone(f"{HOME}/agents/{session}", f"{HOME}/codex/{session}")
+    old = f"{tree}.old"
+    shutil.rmtree(old, ignore_errors=True)
     if os.path.isdir(tree):
-        os.rename(tree, f"{tree}.old")
+        os.rename(tree, f"{old}-{int(time.time())}" if os.path.lexists(old) else old)
+
+
+def forget():
+    """Century leaves this computer: every agent's keys and settings, also of those that left before."""
+    gone(f"{HOME}/agents", f"{HOME}/codex")
+
+
+def gone(*paths):
+    for path in paths:
+        shutil.rmtree(path, ignore_errors=True)
+    left = [path for path in paths if os.path.lexists(path)]
+    if left:
+        fail("The API keys there could not be removed: " + ", ".join(left))
 
 
 def model(name):
@@ -258,4 +272,4 @@ def busy():
 if __name__ == "__main__":
     if os.path.basename(sys.argv[0]) == "century-board":
         board(sys.argv[1:])
-    {"agent": agent, "run": run, "save": save, "leave": leave, "model": model, "busy": busy, "ends": ends}[sys.argv[1]](*sys.argv[2:])
+    {"agent": agent, "run": run, "save": save, "leave": leave, "forget": forget, "model": model, "busy": busy, "ends": ends}[sys.argv[1]](*sys.argv[2:])

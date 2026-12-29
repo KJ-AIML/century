@@ -38,6 +38,8 @@ const TEXT = {
   "That SSH key is no longer on this device.": "ไม่พบ SSH key นี้ในเครื่องแล้ว",
   "Nothing answers with SSH at that address and port.": "ไม่มี SSH ตอบกลับจากที่อยู่และพอร์ตนี้",
   "That computer shows a different key than the one in your known_hosts. If you did not reinstall it, someone may be in between. Check it with ssh in a terminal first.": "เครื่องนั้นแสดงคีย์ไม่ตรงกับใน known_hosts ของคุณ ถ้าคุณไม่ได้ติดตั้งเครื่องใหม่ อาจมีคนดักอยู่ตรงกลาง ตรวจด้วย ssh ในเทอร์มินัลก่อน",
+  "Your known_hosts marks that computer's key as revoked, so Century does not connect to it.": "known_hosts ของคุณระบุว่าคีย์ของเครื่องนั้นถูกยกเลิกแล้ว Century จึงไม่เชื่อมต่อ",
+  "Your known_hosts trusts that computer through a certificate authority, which Century can't check. Add the computer's own key to known_hosts first.": "known_hosts ของคุณเชื่อถือเครื่องนั้นผ่าน certificate authority ซึ่ง Century ตรวจไม่ได้ เพิ่มคีย์ของเครื่องนั้นเองลงใน known_hosts ก่อน",
   "It is not connected, so its latest work can't be saved.": "เครื่องไม่ได้เชื่อมต่ออยู่ จึงเซฟงานล่าสุดไม่ได้",
   "Only Claude, Codex and OpenCode terminal agents can run on another computer.": "มีแค่เอเจนต์ Claude, Codex และ OpenCode แบบเทอร์มินัลที่ทำงานบนเครื่องอื่นได้",
   "Choose what the Colab computer is for.": "เลือกว่าจะใช้เครื่อง Colab ทำอะไร",

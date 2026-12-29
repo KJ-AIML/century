@@ -151,11 +151,11 @@ export function installColab(app) {
     const body = vm ? (agents ? T(`The work of ${agents} is saved to git first, and their keys are removed there. `, `จะเซฟงานของ ${agents} ลง git ก่อน แล้วลบคีย์ของเอเจนต์บนเครื่องนั้น `) : "") + T("The VM stays on, with its files.", "VM ยังเปิดอยู่และไฟล์ยังอยู่ครบ") : agents ? T(`The work of ${agents} is saved to git first. Other files on it are deleted.`, `จะเซฟงานของ ${agents} ลง git ก่อน ไฟล์อื่นบนเครื่องจะหาย`)
       : T("Files on it are deleted.", "ไฟล์บนเครื่องจะหาย");
     if (!(await app.confirm({ title: vm ? T(`Disconnect ${name}?`, `เลิกเชื่อมต่อ ${name} ไหม`) : T(`Stop ${name}?`, `ปิด ${name} ไหม`), body, yes: vm ? T("Disconnect", "เลิกเชื่อมต่อ") : T("Stop computer", "ปิดเครื่อง"), danger: !vm, from }))) return;
-    const done = () => app.announce(vm ? T(`${name} is disconnected.`, `เลิกเชื่อมต่อ ${name} แล้ว`) : T(`${name} is off.`, `ปิด ${name} แล้ว`));
-    try { await app.invoke("colab.stop", { name }); done(); }
+    const done = (r) => r?.keysLeft ? app.announce(T(`${name} is disconnected, but API keys may still be on it. Delete the folders ~/.century/agents and ~/.century/codex there, or replace the keys.`, `เลิกเชื่อมต่อ ${name} แล้ว แต่ API key อาจยังอยู่บนเครื่องนั้น ลบโฟลเดอร์ ~/.century/agents และ ~/.century/codex บนเครื่องนั้น หรือเปลี่ยนคีย์`), true, 30000) : app.announce(vm ? T(`${name} is disconnected.`, `เลิกเชื่อมต่อ ${name} แล้ว`) : T(`${name} is off.`, `ปิด ${name} แล้ว`));
+    try { done(await app.invoke("colab.stop", { name })); }
     catch (err) {
-      const again = await app.confirm({ title: vm ? T(`Disconnect ${name} anyway?`, `เลิกเชื่อมต่อ ${name} เลยไหม`) : T(`Stop ${name} anyway?`, `ปิด ${name} เลยไหม`), body: `${app.detailError(err)} ${T("If you stop it now, work that is not saved is lost.", "ถ้าปิดตอนนี้ งานที่ยังไม่เซฟจะหาย")}`, yes: vm ? T("Disconnect anyway", "เลิกเชื่อมต่อเลย") : T("Stop anyway", "ปิดเลย"), danger: true, from });
-      if (again) { await app.invoke("colab.stop", { name, force: true }); done(); }
+      const again = await app.confirm({ title: vm ? T(`Disconnect ${name} anyway?`, `เลิกเชื่อมต่อ ${name} เลยไหม`) : T(`Stop ${name} anyway?`, `ปิด ${name} เลยไหม`), body: `${app.detailError(err)} ${vm ? T("If you disconnect now, work that is not saved stays only there, and API keys may stay on it too.", "ถ้าเลิกเชื่อมต่อตอนนี้ งานที่ยังไม่เซฟจะอยู่แค่บนเครื่องนั้น และ API key อาจค้างอยู่ด้วย") : T("If you stop it now, work that is not saved is lost.", "ถ้าปิดตอนนี้ งานที่ยังไม่เซฟจะหาย")}`, yes: vm ? T("Disconnect anyway", "เลิกเชื่อมต่อเลย") : T("Stop anyway", "ปิดเลย"), danger: true, from });
+      if (again) done(await app.invoke("colab.stop", { name, force: true }));
     } finally { await load(); }
   }
 

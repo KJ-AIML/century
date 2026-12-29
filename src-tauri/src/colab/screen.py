@@ -3,6 +3,8 @@
 keyboard, run commands. One JSON request on stdin, one JSON answer. Century puts it here (computer.rs)."""
 import base64, contextlib, fcntl, json, os, pwd, queue, re, signal, subprocess, sys, threading, time
 
+# Whose computer this is. On the owner's VM Century writes False here (computer.rs).
+COLAB = True
 JOBS = os.path.expanduser("~/.century/jobs")
 MAX_OUTPUT = 12000
 MAX_FILE = 25 * 1024 * 1024
@@ -37,7 +39,9 @@ def person():
     """Who the screen and the commands belong to. On a Colab computer that is the desktop's own user; it
     can become root, so no agent runs there and no key is ever put there. On the owner's VM it is
     the account they gave, with no more rights than it has."""
-    if os.getuid():
+    if not COLAB:
+        if not os.getuid():
+            raise Problem("Century is signed in there as root. Ask the owner to connect that computer with an ordinary account.")
         me = pwd.getpwuid(os.getuid())
         return {}, me.pw_dir, {**os.environ, "DISPLAY": ":47", "LANG": "C.UTF-8", "TERM": "dumb"}
     try:
@@ -217,15 +221,34 @@ def where(home, path):
     return os.path.join(home, "" if path == "~" else path.removeprefix("~/"))
 
 
+# Takes the first free name in one step, so two files sent at once never meet in one.
+NEW = """
+import os, sys
+path, n = sys.argv[1], 1
+base, ext = os.path.splitext(path)
+while True:
+    try:
+        f = open(path, "xb")
+        break
+    except FileExistsError:
+        n += 1
+        path = f"{base} ({n}){ext}"
+try:
+    with f:
+        f.write(sys.stdin.buffer.read())
+except BaseException:
+    os.remove(path)
+    raise
+sys.stdout.buffer.write(os.fsencode(path))
+"""
+
+
 def put(a):
     path = where(person()[1], a["to"])
     if a.get("new"):
         # From the owner's window: a file with that name stays as it is.
-        base, ext = os.path.splitext(path)
-        n = 1
-        while os.path.lexists(path):
-            n += 1
-            path = f"{base} ({n}){ext}"
+        x("mkdir", "-p", os.path.dirname(path))
+        return {"path": x(sys.executable, "-c", NEW, path, text=base64.b64decode(a["data"])).decode()}
     x("mkdir", "-p", os.path.dirname(path))
     x("tee", path, text=base64.b64decode(a["data"]))
     return {"path": path}
