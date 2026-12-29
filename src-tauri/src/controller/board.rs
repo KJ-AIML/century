@@ -499,7 +499,7 @@ fn space_issues_section(windows: bool) -> String {
         cards = cmd("cards"),
         card_show = cmd("card-show CARD"),
         card_note = cmd("card-note CARD --body 'Ready to review' --kind source --link https://github.com/OWNER/REPO/pull/7"),
-        card_evidence = cmd("card-note CARD --body '12 of 12 tests pass' --kind evidence --link share-resources/report.md"),
+        card_evidence = cmd("card-note CARD --body '12 of 12 tests pass' --kind evidence --link share-resources/report.md --picture shot.png"),
         card_claim = cmd("card-claim CARD"),
         card_done = cmd("card-move CARD done --summary \"Wrote docs/notes.md (what changed, links)\""),
     )

@@ -202,6 +202,8 @@ export const DESTINATIONS = [
   { when: (d) => d.act === "cp-edit", expect: () => ({ stays: true, exists: '#modal[open] form[data-form="space-card-edit"]' }) },
   { when: (d) => d.act === "cp-kind", expect: (d) => ({ stays: true, exists: `#page .cp-write[data-kind="${d.id}"]` }) },
   { when: (d) => ["cp-open-link", "cp-remove"].includes(d.act), expect: () => ({ stays: true, exists: "#page .cp" }) },
+  { when: (d) => d.act === "cp-add-picture", expect: () => ({ stays: true, exists: "#page .cp-write" }) },
+  { when: (d) => d.act === "cp-picture", expect: () => ({ stays: true, exists: "#ci-lightbox[open] .ci-lb-img" }) },
   { when: (d) => d.act === "cp-open-file", expect: () => ({ ...channelDest("c-res"), exists: "#page .sx-resources" }) },
   { when: (d) => d.act === "cp-open", expect: () => ({ ...channelDest("c-board"), exists: '#page .cp[data-card="card-export-0001"]' }) },
   { when: (d) => d.act === "fh-close", expect: () => ({ stays: true, exists: "#page .sx-editor" }) },

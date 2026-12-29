@@ -265,6 +265,21 @@ export async function uiFlows({ relay, A, B, work }) {
     // B's comment shows up here without a refresh.
     await B.invoke("desktop.spaceCardNote", { spaceId: await spaceId(), cardId: x, author: "KJ on B", kind: "comment", verdict: "", body: "Seen from B", links: [] });
     await until("B's comment here", `document.querySelector('#page .cp-events')?.innerText.includes("Seen from B")`);
+    // Pictures as evidence, both ways: B's shows up here, and one pasted here can be read on B.
+    const shot = readFileSync(join(import.meta.dirname, "../visual/card-shot.png")).toString("base64");
+    const at = { spaceId: await spaceId(), cardId: x };
+    const kept = await B.invoke("desktop.spaceCardPicture", { ...at, name: "from-b.png", dataBase64: shot });
+    await B.invoke("desktop.spaceCardNote", { ...at, author: "KJ on B", kind: "evidence", verdict: "", body: "", links: [], pictures: [kept.id] });
+    await until("B's picture here", `document.querySelector('#page .cp-shot img')?.naturalWidth === 720 && document.querySelector('#page .cp-shot figcaption').innerText.startsWith("from-b.png")`);
+    await click('#page .cp-write [data-act="cp-kind"][data-id="evidence"]');
+    await ev(`(() => { const d = new DataTransfer(); d.items.add(new File([Uint8Array.from(atob(${q(shot)}), (c) => c.charCodeAt(0))], "from-a.png", { type: "image/png" }));
+      document.querySelector("#page .cp-write textarea").dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); })()`);
+    await until("the picture chosen", `!!document.querySelector('#page .cp-picked li')`);
+    await click("#page .cp-write button[type=submit]");
+    await until("both pictures", `document.querySelectorAll('#page .cp-shot img').length === 2`);
+    const sent = (await B.invoke("desktop.spaceCardActivity", at)).activity.at(-1).pictures[0];
+    assert.equal(sent.name, "from-a.png");
+    assert.equal((await B.invoke("desktop.spaceCardPictureGet", { ...at, ...sent })).dataUrl, "data:image/png;base64," + shot, "the same bytes on B");
     await ev(`(() => { const el = document.querySelector('#page [data-cp-stage]'); el.value = "open"; el.dispatchEvent(new Event("change", { bubbles: true })); })()`);
     await waitFor("open again on B", async () => (await detailB()).boardCards.find((c) => c.id === x)?.stage === "open");
     await click('#page .cp [data-act="cp-edit"]');

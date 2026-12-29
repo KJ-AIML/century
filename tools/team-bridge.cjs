@@ -226,6 +226,33 @@ async function fileGet(binding) {
   });
 }
 
+// A picture of a Space's card: sent from `file`, or fetched to `dest`.
+async function cardPicture(binding) {
+  const base = assertHttpsUrl(binding.url, "Cloud Relay URL");
+  const ca = resolveCa(binding.ca);
+  if (typeof binding.secret !== "string" || !binding.secret.trim()) {
+    throw new Error("Configure your Cloud Relay URL and access secret first.");
+  }
+  if (typeof binding.path !== "string" || !/^\/v1\/spaces\/[\w-]+\/board\/[\w-]+\/pictures(?:\/[0-9a-f-]{36})?$/.test(binding.path)) {
+    throw new Error("Invalid relay API path.");
+  }
+  const target = joinUrlPath(base, binding.path), authorization = "Bearer " + binding.secret.trim();
+  if (binding.dest !== undefined) {
+    if (typeof binding.dest !== "string" || !isAbsolute(binding.dest)) throw new Error("Invalid picture destination.");
+    return requestFile(target, { method: "GET", ca, dest: binding.dest, headers: { authorization } });
+  }
+  if (typeof binding.file !== "string" || !isAbsolute(binding.file)) throw new Error("Invalid picture file.");
+  if (typeof binding.mime !== "string" || !/^image\/[a-z]+$/.test(binding.mime)) throw new Error("Invalid picture type.");
+  const stat = fs.statSync(binding.file);
+  if (!stat.isFile() || stat.size > FILE_LIMIT) throw new Error("Pictures are 10 MB at most.");
+  return requestFile(target, {
+    method: "POST",
+    ca,
+    body: fs.readFileSync(binding.file),
+    headers: { authorization, "content-type": binding.mime, "x-file-name": encodeURIComponent(typeof binding.name === "string" ? binding.name : "picture") },
+  });
+}
+
 async function relayCheck(binding) {
   const base = assertHttpsUrl(binding.url, "Cloud Relay URL");
   const ca = resolveCa(binding.ca);
@@ -409,6 +436,7 @@ async function run(input) {
   if (op === "ai-route") return aiRoute(binding);
   if (op === "file-upload") return fileUpload(binding);
   if (op === "file-get") return fileGet(binding);
+  if (op === "card-picture") return cardPicture(binding);
   throw new Error("Unknown Century team bridge operation.");
 }
 

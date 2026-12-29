@@ -7,10 +7,12 @@ import {
   removalVerdict,
   type RoomMember,
 } from "./members";
+import { PICTURE_BYTES_MAX } from "./card-activity";
 import { excerptOf, ownsMessage, type MessageInfo } from "./channels";
 import {
   FILE_CHUNK_BYTES,
   FILE_MIMES,
+  IMAGE_MIMES,
   MAX_FILE_BYTES,
   MAX_ROOM_FILE_BYTES,
   baseMime,
@@ -1442,10 +1444,10 @@ function parseAttachments(raw: unknown): unknown[] {
 }
 
 /** Reads a raw upload body up to `limit` bytes (413 beyond). */
-async function readBytes(request: Request, limit: number): Promise<Uint8Array> {
+async function readBytes(request: Request, limit: number, tooBig = "Files are 25 MB at most."): Promise<Uint8Array> {
   const declared = Number(request.headers.get("content-length") || "0");
   if (Number.isFinite(declared) && declared > limit) {
-    throw new HttpError(413, "Files are 25 MB at most.");
+    throw new HttpError(413, tooBig);
   }
   const reader = request.body?.getReader();
   if (!reader) return new Uint8Array(0);
@@ -1458,7 +1460,7 @@ async function readBytes(request: Request, limit: number): Promise<Uint8Array> {
     total += value.byteLength;
     if (total > limit) {
       await reader.cancel();
-      throw new HttpError(413, "Files are 25 MB at most.");
+      throw new HttpError(413, tooBig);
     }
     chunks.push(value);
   }
@@ -1922,6 +1924,24 @@ export default {
             res = await hub.deleteCardActivity(spaceId, cardId, itemId);
           }
           if (res) return rawJsonResponse(res.bodyJson, res.status);
+        }
+        const pictureMatch = /^board\/([^/]+)\/pictures(?:\/([^/]+))?$/.exec(rest);
+        if (pictureMatch) {
+          const [, cardId, pictureId] = pictureMatch;
+          if (!pictureId && request.method === "POST") {
+            const mime = baseMime(request.headers.get("content-type"));
+            if (!IMAGE_MIMES.has(mime)) return jsonResponse({ error: "Only PNG, JPEG, WebP and GIF pictures go on a card." }, 415);
+            const bytes = await readBytes(request, PICTURE_BYTES_MAX, "Pictures are 10 MB at most.");
+            if (!magicMatches(mime, bytes)) return jsonResponse({ error: "The file's contents do not match its type." }, 415);
+            const res = await hub.addCardPicture(spaceId, cardId, mime, cleanFileName(request.headers.get("x-file-name")), bytes);
+            return rawJsonResponse(res.bodyJson, res.status);
+          }
+          if (pictureId && request.method === "GET") {
+            const res = await hub.cardPicture(spaceId, cardId, pictureId.toLowerCase());
+            if (res.status !== 200 || !res.bytes) return rawJsonResponse(res.bodyJson, res.status);
+            return new Response(res.bytes, { status: 200, headers: serveHeaders(res.mime || "", res.name || "picture") });
+          }
+          return jsonResponse({ error: "Method not allowed." }, 405);
         }
         const boardMatch = /^board\/([^/]+)$/.exec(rest);
         if (boardMatch && (request.method === "PATCH" || request.method === "POST")) {

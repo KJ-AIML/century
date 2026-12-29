@@ -1,11 +1,11 @@
 // Unit tests for a card's activity (no workerd needed). Run: node test-activity.mjs
 import assert from "node:assert/strict";
-import { ACTIVITY_BODY_MAX, ACTIVITY_LINKS_MAX, activityRow, actorOf, checkedActivity } from "./src/card-activity.ts";
+import { ACTIVITY_BODY_MAX, ACTIVITY_LINKS_MAX, NOTE_PICTURES_MAX, activityRow, actorOf, checkedActivity } from "./src/card-activity.ts";
 
 const ok = (row) => { const r = checkedActivity({ author: "Crab", ...row }); assert.equal(typeof r, "object", String(r)); return r; };
 const no = (row, why) => { const r = checkedActivity({ author: "Crab", ...row }); assert.equal(typeof r, "string", JSON.stringify(r)); assert.match(r, why); };
 
-assert.deepEqual(ok({ kind: "comment", body: "  Looks good\u0007 " }), { id: "", kind: "comment", body: "Looks good", verdict: "", links: [], author: "Crab", authorId: "", device: "" });
+assert.deepEqual(ok({ kind: "comment", body: "  Looks good\u0007 " }), { id: "", kind: "comment", body: "Looks good", verdict: "", links: [], pictures: [], author: "Crab", authorId: "", device: "" });
 assert.equal(ok({ kind: "comment", body: "line 1\nline 2\tx" }).body, "line 1\nline 2\tx", "lines and tabs stay");
 no({ kind: "comment" }, /Write something/);
 no({ kind: "comment", body: "x".repeat(ACTIVITY_BODY_MAX + 1) }, /8000/);
@@ -28,10 +28,17 @@ for (const link of [{ url: "javascript:alert(1)" }, { url: "file:///etc/passwd" 
 no({ kind: "evidence", links: Array(ACTIVITY_LINKS_MAX + 1).fill({ path: "a" }) }, /At most/);
 no({ kind: "evidence", links: "https://x.test" }, /list/);
 
+// Pictures are named by the ID their upload got; a picture alone is a note.
+const pic = "0b6f7a52-5a53-4a53-9b7c-0123456789ab";
+assert.deepEqual(ok({ kind: "evidence", pictures: [pic, pic] }).pictures, [pic]);
+no({ kind: "evidence", pictures: ["../x"] }, /picture ID/);
+no({ kind: "evidence", pictures: "x" }, /list/);
+no({ kind: "evidence", pictures: Array(NOTE_PICTURES_MAX + 1).fill(pic) }, /At most/);
+
 assert.equal(ok({ kind: "comment", body: "x", id: "ca-12345678" }).id, "ca-12345678");
 assert.equal(ok({ kind: "comment", body: "x", id: "b0", authorId: "../x" }).id, "", "another shape of ID is ignored");
 assert.deepEqual(actorOf({ by: "Crab\n", byId: "s-1", device: 4 }), { by: "Crab", byId: "s-1", device: "" });
 assert.deepEqual(activityRow({ id: "a", kind: "move", body: "", verdict: "", data_json: '{"from":"open","to":"done"}', author: "", author_id: "", device: "", created_at: 5 }),
-  { id: "a", kind: "move", body: "", verdict: "", links: [], from: "open", to: "done", author: "", authorId: "", device: "", createdAt: 5 });
+  { id: "a", kind: "move", body: "", verdict: "", links: [], pictures: [], from: "open", to: "done", author: "", authorId: "", device: "", createdAt: 5 });
 assert.deepEqual(activityRow({ id: "a", data_json: "broken" }).links, []);
 console.log("card activity ok");

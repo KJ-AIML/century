@@ -14,7 +14,14 @@ use serde_json::{json, Value};
 use std::path::Path;
 
 const OLD_RELAY: &str = "This Space's relay does not keep notes on cards yet. Deploy the latest relay first.";
+const NO_PICTURES: &str = "This Space's relay does not keep pictures on cards yet. Deploy the latest relay first.";
 const KINDS: &str = "comment, source, evidence, approve or changes";
+
+/// How a picture gets to the relay and back (card_pictures.rs): `(space, card, {path} | {id, mime})`.
+struct Pictures<'a> {
+    send: &'a dyn Fn(&str, &str, &Value) -> Result<Value, String>,
+    fetch: &'a dyn Fn(&str, &str, &Value) -> Result<std::path::PathBuf, String>,
+}
 
 struct Writer<'a> {
     name: &'a str,
@@ -80,6 +87,7 @@ fn write(cx: &Ctx, space_id: &str, detail: &Value, card: &Value, note: &Value, b
         "id": note["id"].as_str().map(str::to_owned).unwrap_or_else(|| format!("ca-{}", uuid::Uuid::new_v4())),
         "kind": note["kind"], "body": note["body"], "verdict": note["verdict"].as_str().unwrap_or(""),
         "links": if note["links"].is_array() { note["links"].clone() } else { json!([]) },
+        "pictures": if note["pictures"].is_array() { note["pictures"].clone() } else { json!([]) },
         "author": by.name, "authorId": by.session.unwrap_or(""), "device": device(cx, space_id),
     });
     let mut out = (cx.relay)("POST", &format!("/v1/spaces/{space_id}/board/{card_id}/activity"), Some(&row))?;
@@ -125,17 +133,21 @@ pub fn agent_command(db: &Path, op: &str, args: &[String]) -> Result<Value, Stri
     let team = Team::detached(store, db.to_path_buf());
     let relay = |method: &str, path: &str, body: Option<&Value>| team.space_api(method, path, body);
     let cx = Ctx { store: team.store(), relay: &relay };
-    agent_op(&cx, op, args, std::env::var("CENTURY_SESSION_ID").ok().as_deref())
+    let pictures = Pictures {
+        send: &|space, card, p| crate::card_pictures::send(&team, space, card, p),
+        fetch: &|space, card, p| crate::card_pictures::fetch(&team, space, card, p),
+    };
+    agent_op(&cx, &pictures, op, args, std::env::var("CENTURY_SESSION_ID").ok().as_deref())
 }
 
-/// `card-show CARD` and `card-note CARD --body TEXT [--kind KIND] [--link URL_OR_PATH ...]`.
-fn agent_op(cx: &Ctx, op: &str, args: &[String], env_session: Option<&str>) -> Result<Value, String> {
+/// `card-show CARD` and `card-note CARD --body TEXT [--kind KIND] [--link URL_OR_PATH ...] [--picture FILE ...]`.
+fn agent_op(cx: &Ctx, pictures: &Pictures, op: &str, args: &[String], env_session: Option<&str>) -> Result<Value, String> {
     let usage = || match op {
         "card-show" => "Usage: century-board card-show CARD".to_owned(),
-        _ => format!("Usage: century-board card-note CARD --body TEXT [--kind KIND] [--link URL_OR_PATH ...] (kind: {KINDS})"),
+        _ => format!("Usage: century-board card-note CARD --body TEXT [--kind KIND] [--link URL_OR_PATH ...] [--picture FILE ...] (kind: {KINDS})"),
     };
     let (key, rest) = args.split_first().filter(|(k, _)| !k.starts_with("--")).ok_or_else(usage)?;
-    let (mut session, mut space, mut body, mut kind, mut links) = (None, None, "", "comment", Vec::new());
+    let (mut session, mut space, mut body, mut kind, mut links, mut shots) = (None, None, "", "comment", Vec::new(), Vec::new());
     let mut it = rest.iter();
     while let Some(flag) = it.next() {
         let value = it.next().ok_or_else(usage)?.as_str();
@@ -145,6 +157,7 @@ fn agent_op(cx: &Ctx, op: &str, args: &[String], env_session: Option<&str>) -> R
             "--body" if op == "card-note" => body = value,
             "--kind" if op == "card-note" => kind = value,
             "--link" if op == "card-note" => links.push(link(value)),
+            "--picture" if op == "card-note" => shots.push(value),
             _ => return Err(usage()),
         }
     }
@@ -157,7 +170,16 @@ fn agent_op(cx: &Ctx, op: &str, args: &[String], env_session: Option<&str>) -> R
         if detail["cardActivity"] != 1 {
             return Ok(json!({"card": card, "activity": [], "note": OLD_RELAY}));
         }
-        let read = read(cx, &space_id, text(&card["id"]))?;
+        let mut read = read(cx, &space_id, text(&card["id"]))?;
+        // An agent looks at a picture as a file. One that can't be read now says so in its place.
+        for note in read["activity"].as_array_mut().into_iter().flatten() {
+            for picture in note["pictures"].as_array_mut().into_iter().flatten() {
+                match (pictures.fetch)(&space_id, text(&card["id"]), picture) {
+                    Ok(path) => picture["file"] = json!(path),
+                    Err(err) => picture["error"] = json!(err),
+                }
+            }
+        }
         return Ok(json!({"card": card, "activity": read["activity"], "more": read["more"], "conversation": read["conversation"]}));
     }
     let (kind, verdict) = match kind {
@@ -170,7 +192,15 @@ fn agent_op(cx: &Ctx, op: &str, args: &[String], env_session: Option<&str>) -> R
     if verdict == "approved" && text(&card["assigneeId"]) == session {
         return Err("This is your own card: ask a teammate or the owner to review it.".into());
     }
-    let note = json!({"kind": kind, "verdict": verdict, "body": body, "links": links});
+    let mut sent = Vec::new();
+    if !shots.is_empty() && detail["cardPictures"] != 1 {
+        return Err(NO_PICTURES.into());
+    }
+    for file in shots {
+        let path = std::path::absolute(file).map_err(|e| format!("Could not read {file}: {e}"))?;
+        sent.push((pictures.send)(&space_id, text(&card["id"]), &json!({"path": path}))?["id"].clone());
+    }
+    let note = json!({"kind": kind, "verdict": verdict, "body": body, "links": links, "pictures": sent});
     let out = write(cx, &space_id, &detail, card, &note, &Writer { name: text(&me["name"]), session: Some(session) })?;
     Ok(json!({"card": card["id"], "note": out["item"], "told": out["told"]}))
 }

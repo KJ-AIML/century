@@ -1,5 +1,6 @@
 // Canned data and the fake window.__TAURI__ used by the visual harness (no backend needed).
 // Times are fixed so screenshots are reproducible; the page clock is pinned to NOW as well.
+import { readFileSync } from 'node:fs';
 export const NOW = Date.UTC(2026, 11, 9, 10, 0, 0);
 const now = NOW;
 
@@ -37,6 +38,8 @@ const svgShot = (w, h, a, b, label) => 'data:image/svg+xml;base64,' + Buffer.fro
   `<rect x="${w * 0.06}" y="${h * 0.26}" width="${w * 0.24}" height="${h * 0.66}" rx="${h * 0.02}" fill="#ffffff" fill-opacity=".14"/><rect x="${w * 0.34}" y="${h * 0.26}" width="${w * 0.6}" height="${h * 0.3}" rx="${h * 0.02}" fill="#ffffff" fill-opacity=".18"/>` +
   `<circle cx="${w * 0.8}" cy="${h * 0.74}" r="${Math.min(w, h) * 0.12}" fill="#ffffff" fill-opacity=".3"/><text x="${w * 0.36}" y="${h * 0.72}" font-family="Helvetica, Arial, sans-serif" font-size="${Math.round(h * 0.07)}" fill="#ffffff" fill-opacity=".85">${label}</text></svg>`).toString('base64');
 const IMG = (id, name, w, h, a, b) => ({ att: { id, kind: 'image', name, mime: 'image/png', size: 180000 + w * 40, w, h }, url: svgShot(w, h, a, b, name.replace(/\.\w+$/, '')) });
+// A small picture of a board, for the evidence on a card.
+const CARD_SHOT = readFileSync(new URL('./card-shot.png', import.meta.url)).toString('base64');
 const IMGS = [
   IMG('a1', 'caption-overlap-1040.png', 1600, 1000, '#24476b', '#0f2236'),
   IMG('a2', 'build-macos.png', 1440, 900, '#2f5d50', '#132a24'), IMG('a3', 'build-windows.png', 1200, 900, '#5a3d6b', '#26172f'), IMG('a4', 'build-linux.png', 900, 1200, '#6b4a24', '#2f1f0f'),
@@ -419,11 +422,12 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
     // detailMode 'ordered': a relay that stores the board order (boardOrder + a rank per card).
     if (DETAIL_MODE === 'ordered') { DETAIL.boardOrder = 1; DETAIL.boardCards.forEach((c, i) => { c.rank = DETAIL.boardCards.length - i; }); }
     // detailMode 'activity': a relay that keeps a card's activity, so a card opens as a page (card-page.js).
-    let CARD_NOTES = [], CARD_CHAT = null;
+    let CARD_NOTES = [], CARD_CHAT = null, CARD_SHOTS = {};
+    const CARD_SHOT = 'data:image/png;base64,${CARD_SHOT}';
     if (DETAIL_MODE === 'activity') {
       const t = ${NOW}, b4 = DETAIL.boardCards.find((c) => c.id === 'b4');
-      DETAIL.cardActivity = 1; DETAIL.boardEdit = 1; DETAIL.boardOrder = 1;
-      Object.assign(b4, { id: 'card-export-0001', title: 'Export task cards as Markdown', body: 'Let people preview and save a card with its comments, source links and review history.', assignee: 'Molt', assigneeId: 'b3', author: 'You', notes: 5, review: 'approved', createdAt: t - 7200000, updatedAt: t - 600000 });
+      DETAIL.cardActivity = 1; DETAIL.cardPictures = 1; DETAIL.boardEdit = 1; DETAIL.boardOrder = 1;
+      Object.assign(b4, { id: 'card-export-0001', title: 'Export task cards as Markdown', body: 'Let people preview and save a card with its comments, source links and review history.', assignee: 'Molt', assigneeId: 'b3', author: 'You', notes: 6, review: 'approved', createdAt: t - 7200000, updatedAt: t - 600000 });
       const note = (n, kind, author, more) => ({ id: 'ca-0000000' + n, kind, body: '', verdict: '', links: [], from: '', to: '', author, authorId: author === 'You' ? '' : 'b3', device: 'KJ-MBP', createdAt: t - 7000000 + n * 900000, ...more });
       CARD_NOTES = [
         note(1, 'comment', 'You', { body: 'Please keep the original order and link back to the discussion in #general.' }),
@@ -431,6 +435,7 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
         note(3, 'evidence', 'Molt', { body: 'The preview and the saved file match in English and Thai. **12 of 12** tests passed.', links: [{ url: '', path: 'docs/SETUP.md', label: '' }, { url: '', path: 'tests/card-transfer.mjs', label: '' }] }),
         note(4, 'move', 'Molt', { from: 'in_progress', to: 'review' }),
         note(5, 'review', 'Jackal', { verdict: 'approved', body: 'Verified both exports. The discussion link opens the right thread.' }),
+        note(6, 'evidence', 'Jackal', { body: 'The board after the fix, same data on both computers.', pictures: [{ id: '0b6f7a52-5a53-4a53-9b7c-0123456789ab', name: 'board-after.png', mime: 'image/png', size: 421888 }] }),
       ];
       CARD_CHAT = { messageId: 'm-card', taskId: 't1', author: 'You', excerpt: 'Can we save a whole card as Markdown for the release notes?', createdAt: t - 7100000, posts: 3 };
       THREADS.t1.push({ id: 'm-card', seq: 90, taskId: 't1', author: 'You', sessionId: null, recipientId: null, replyTo: null, kind: 'note', body: 'Can we save a whole card as Markdown for the release notes? (card-export-0001)', createdAt: t - 500000 });
@@ -851,7 +856,9 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
       'desktop.spaceBoardCreate': (p) => { const card = { id: 'b-new-' + DETAIL.boardCards.length, title: p.title, body: p.body, stage: p.stage, assignee: '', author: p.author, updatedAt: Date.now() }; DETAIL.boardCards.push(card); return { card }; },
       'desktop.openLink': () => ({ opened: true }),
       'desktop.spaceCardActivity': () => ({ activity: CARD_NOTES.slice(), more: false, conversation: CARD_CHAT }),
-      'desktop.spaceCardNote': (p) => { const item = { from: '', to: '', authorId: '', device: 'KJ-MBP', createdAt: Date.now(), ...p }; CARD_NOTES.push(item); const c = DETAIL.boardCards.find((x) => x.id === p.cardId); c.notes += 1; c.updatedAt = Date.now(); return { item, told: null }; },
+      'desktop.spaceCardNote': (p) => { const item = { from: '', to: '', authorId: '', device: 'KJ-MBP', createdAt: Date.now(), ...p, pictures: (p.pictures || []).map((id) => ({ id, name: 'pasted.png', mime: 'image/png', size: 100 })) }; CARD_NOTES.push(item); const c = DETAIL.boardCards.find((x) => x.id === p.cardId); c.notes += 1; c.updatedAt = Date.now(); return { item, told: null }; },
+      'desktop.spaceCardPicture': (p) => { const id = 'new-picture-' + CARD_NOTES.length; CARD_SHOTS[id] = p.dataBase64; return { id, name: p.name, mime: 'image/png', size: 100 }; },
+      'desktop.spaceCardPictureGet': (p) => ({ dataUrl: CARD_SHOTS[p.id] || CARD_SHOT }),
       'desktop.spaceCardNoteDelete': (p) => { CARD_NOTES = CARD_NOTES.filter((x) => x.id !== p.noteId); return { ok: true }; },
       // Space management (space-admin.js): this device's keys, edit / leave / delete, local projects.
       'desktop.spaceSecretList': () => ({ keys: SECRETS.map((k) => ({ keyName: k.keyName, updatedAt: k.updatedAt,

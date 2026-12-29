@@ -4170,6 +4170,7 @@ cardPages = installCardPage({
   state, invoke: (op, payload) => invoke(op, payload), paint: () => paint(), errorText: detailError, editCard: editSpaceCard,
   loadSpace: (spaceId) => loadSpaceDetail(spaceId, { keepChannel: true }),
   goToCard: (spaceId, cardId) => openSpaceTarget({ spaceId, kind: "card", cardId }).catch(showError),
+  showPictures: (...at) => chatImages.showPictures(...at),
   goBack: (view) => { leaveSpace(); navigate(view); },
   openFile: (file) => openSpaceTarget({ spaceId: state.activeSpaceId, kind: "file", file }).catch(showError),
   clearDrafts: (keys) => clearDrafts(...keys), announce: (text, error) => announce(text, error),

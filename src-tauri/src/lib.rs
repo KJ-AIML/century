@@ -26,6 +26,7 @@ mod space_setup;
 mod spaces;
 mod space_sync;
 pub mod card_notes;
+mod card_pictures;
 pub mod space_work;
 mod swap;
 mod team;

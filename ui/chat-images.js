@@ -295,15 +295,17 @@ export function attachmentRowsHtml(items, taskId, panel = false) {
 export function lightboxHtml(lb) {
   const n = lb.items.length, att = lb.items[lb.index] || {};
   const nav = (dir) => `<button type="button" class="ci-lb-nav is-${dir}" data-act="ci-lb-${dir}" aria-label="${esc(dir === "prev" ? T("Previous image", "รูปก่อนหน้า") : T("Next image", "รูปถัดไป"))}">${icon(dir === "prev" ? "left" : "right", 20)}</button>`;
+  // A card's picture comes with its own data (`url`); a chat file is read, opened and shown by its ID.
+  const files = att.url ? "" : `<button type="button" class="ci-lb-btn" data-act="ci-lb-open">${icon("open", 13)}<span>${esc(T("Open", "เปิด"))}</span></button>
+        <button type="button" class="ci-lb-btn" data-act="ci-lb-reveal">${icon("folder", 13)}<span>${esc(revealLabel())}</span></button>`;
   return `<div class="ci-lb-bar">
       <span class="ci-lb-title"><strong id="ci-lb-title">${esc(att.name || T("Image", "รูปภาพ"))}</strong>${n > 1 ? `<small>${esc(T(`${lb.index + 1} of ${n}`, `${lb.index + 1} จาก ${n}`))}</small>` : ""}</span>
       <span class="ci-lb-acts">
-        <button type="button" class="ci-lb-btn" data-act="ci-lb-open">${icon("open", 13)}<span>${esc(T("Open", "เปิด"))}</span></button>
-        <button type="button" class="ci-lb-btn" data-act="ci-lb-reveal">${icon("folder", 13)}<span>${esc(revealLabel())}</span></button>
+        ${files}
         <button type="button" class="ci-lb-btn is-icon" data-act="ci-lb-close" aria-label="${esc(T("Close (Esc)", "ปิด (Esc)"))}" title="${esc(T("Close (Esc)", "ปิด (Esc)"))}">${icon("x", 15)}</button>
       </span></div>
     <div class="ci-lb-stage">${n > 1 ? nav("prev") : ""}
-      <img class="ci-lb-img" data-ci-img="${esc(att.id)}" data-task="${esc(lb.taskId)}" alt="${esc(att.name || "")}">
+      <img class="ci-lb-img" ${att.url ? `src="${esc(att.url)}"` : `data-ci-img="${esc(att.id)}" data-task="${esc(lb.taskId)}"`} alt="${esc(att.name || "")}">
       ${n > 1 ? nav("next") : ""}</div>`;
 }
 
@@ -546,6 +548,14 @@ export function installChatImages({ state, invoke, announce = () => {}, showErro
     if (!lightbox.open) lightbox.showModal();
     paintLightbox();
   }
+  /** Pictures that are already here: `[{id, name, url}]`. `back` gets the focus afterwards. */
+  function showPictures(items, index, back) {
+    returnTo = { back };
+    lb = { taskId: "", items, index };
+    ensureLightbox();
+    if (!lightbox.open) lightbox.showModal();
+    paintLightbox();
+  }
   function go(index) {
     lb.index = index;
     const on = doc.activeElement?.dataset?.act;
@@ -554,7 +564,8 @@ export function installChatImages({ state, invoke, announce = () => {}, showErro
   function closeLightbox() {
     if (lightbox?.open) lightbox.close();
     lb = null;
-    if (returnTo) doc.querySelector(`[data-act="ci-view"][data-message="${CSS.escape(returnTo.message)}"][data-id="${CSS.escape(returnTo.id)}"]`)?.focus({ preventScroll: true });
+    if (returnTo?.back) doc.querySelector(returnTo.back)?.focus({ preventScroll: true });
+    else if (returnTo) doc.querySelector(`[data-act="ci-view"][data-message="${CSS.escape(returnTo.message)}"][data-id="${CSS.escape(returnTo.id)}"]`)?.focus({ preventScroll: true });
     returnTo = null;
   }
 
@@ -618,6 +629,7 @@ export function installChatImages({ state, invoke, announce = () => {}, showErro
     },
     posted(taskId, key = uploadKey(taskId)) { pending.delete(key); repaintTrays(); },
     attach,
+    showPictures,
   };
 }
 

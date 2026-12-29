@@ -34,7 +34,7 @@ fn cache_root(team: &Team) -> PathBuf {
 }
 
 /// `<root>/<key>/`, created private. `key` is a room or card ID (never a file name).
-fn cache_dir(team: &Team, key: &str) -> Result<PathBuf, String> {
+pub(crate) fn cache_dir(team: &Team, key: &str) -> Result<PathBuf, String> {
     if key.is_empty() || key.len() > 160 || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         return Err("Invalid attachment folder.".into());
     }
@@ -50,7 +50,7 @@ fn cache_dir(team: &Team, key: &str) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
     use std::io::Write;
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
@@ -78,7 +78,7 @@ fn room_link(team: &Team, task: &str) -> Result<Option<(String, Value)>, String>
     Ok(None)
 }
 
-fn read_source(p: &Value) -> Result<(Vec<u8>, String), String> {
+pub(crate) fn read_source(p: &Value) -> Result<(Vec<u8>, String), String> {
     let given_name = p["name"].as_str().filter(|s| !s.trim().is_empty());
     if let Some(path) = p["path"].as_str().filter(|s| !s.trim().is_empty()) {
         let path = Path::new(path);

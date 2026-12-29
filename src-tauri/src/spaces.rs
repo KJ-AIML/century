@@ -30,6 +30,7 @@ pub(crate) fn dispatch_space(team: &Team, op: &str, p: &Value) -> Result<Value, 
         "desktop.spaceBoardUpdate" => board_update(team, p),
         "desktop.spaceBoardDelete" => board_delete(team, p),
         "desktop.spaceCardActivity" | "desktop.spaceCardNote" | "desktop.spaceCardNoteDelete" => crate::card_notes::dispatch(team, op, p),
+        "desktop.spaceCardPicture" | "desktop.spaceCardPictureGet" => crate::card_pictures::dispatch(team, op, p),
         "desktop.spaceSecretSet" => team.store().save_checked_secret(p),
         "desktop.spaceSecretCheck" => {
             let result = team.store().check_saved_key(
