@@ -158,12 +158,12 @@ export async function profileAction(state, button, invoke, paint) {
       if (output) output.textContent = "";
       const message = String(err?.message || err);
       alert.textContent = message;
-      // A refused vault keeps the old key but raises the generation. Save must work again after
-      // unlocking; a change made elsewhere still stops here.
+      // A refused vault keeps the old key and raises the generation by two (pause, resume). Save
+      // must work again after unlocking. Any other step is a change made elsewhere and stops here.
       if (row && /vault/i.test(message)) {
         const rows = await invoke("relay.list",{}).catch(() => null);
         const now = rows?.find(r => r.id === row.id);
-        if (now) { state.relayProfiles = rows; ref.generation = now.generation; }
+        if (now?.generation === ref.generation + 2) { state.relayProfiles = rows; ref.generation = now.generation; }
       }
     } finally { form.inert = false; }
   }

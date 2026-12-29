@@ -318,12 +318,14 @@ impl Store {
             set(&tx, "disconnected")?;
             tx.commit()?;
             version += 1;
+            // Taken before the vault and held to the end: another process can't bring the
+            // profile back with the key that is being replaced.
+            tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            unchanged(&tx, version)?;
             let changed = match op {
                 "relay.rotate" => vault.write(id, secret()?),
                 _ => vault.delete(id),
             };
-            tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            unchanged(&tx, version)?;
             if let Err(e) = changed {
                 set(&tx, &before)?;
                 tx.commit()?;

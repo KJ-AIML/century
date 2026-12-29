@@ -499,6 +499,8 @@ export async function uiFlows({ relay, A, B, work }) {
     await click(`.ctx-menu [data-act="project-rename"][data-id="${ws.id}"]`);
     await fill('#modal form[data-form="pa-rename"]', { name: "UI folder" });
     await waitFor("renamed", async () => (await A.invoke("snapshot")).workspaces.find((w) => w.id === ws.id)?.name === "UI folder");
+    // The repaint after the rename closes an open menu, so wait until the new name is on screen.
+    await until("the new name on screen", `!document.querySelector('#modal form[data-form="pa-rename"]') && !!document.querySelector('.portfolio-project[data-project="${ws.id}"]')?.textContent.includes("UI folder")`);
     await click(`.portfolio-project[data-project="${ws.id}"] [data-act="project-menu"]`);
     await click(`.ctx-menu [data-act="project-remove"][data-id="${ws.id}"]`);
     await until("the remove dialog", `!!document.querySelector('#modal [data-dialog="pa-remove"]')`);

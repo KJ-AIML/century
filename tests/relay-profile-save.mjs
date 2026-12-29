@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 globalThis.localStorage ??= { getItem: () => null, setItem() {} };
 const { profileAction } = await import("../ui/relay-profiles.js");
 
-async function saveTwice(message) {
+async function saveTwice(message, listed = 6) {
   const alert = {}, form = { querySelector: (s) => (s === "[role=alert]" ? alert : s === "output" ? {} : {}), reset() {} };
   const dialog = { setAttribute() {}, querySelector: () => form, showModal() {}, remove() {}, close() { this.closed = true; } };
   globalThis.document = { createElement: () => dialog, body: { append() {} } };
@@ -14,7 +14,7 @@ async function saveTwice(message) {
   const sent = [];
   let refuse = true;
   const invoke = async (op, p) => {
-    if (op === "relay.list") return [{ ...row, generation: 6 }];
+    if (op === "relay.list") return [{ ...row, generation: listed }];
     sent.push([op, p.generation]);
     if (refuse) { refuse = false; throw Error(message); }
     return [{ ...row, generation: 8 }];
@@ -33,5 +33,7 @@ async function saveTwice(message) {
 }
 
 assert.deepEqual(await saveTwice("Device vault is locked or unavailable."), [["relay.rotate", 4], ["relay.rotate", 6]]);
+// Somebody else changed it too, before the list was read.
+assert.deepEqual(await saveTwice("Device vault is locked or unavailable.", 7), [["relay.rotate", 4], ["relay.rotate", 4]]);
 assert.deepEqual(await saveTwice("Relay changed. Refresh before editing."), [["relay.rotate", 4], ["relay.rotate", 4]]);
 console.log("ok - relay dialog saves again after the vault refused");

@@ -17,7 +17,11 @@ pub(super) struct Fake {
 impl Fake {
     fn look(&self) {
         if let Some((db, seen)) = &mut *self.seen.borrow_mut() {
-            let row = Connection::open(db).unwrap().query_row(
+            let other = Connection::open(db).unwrap();
+            other.busy_timeout(std::time::Duration::ZERO).unwrap();
+            let retry = "UPDATE relay_profiles SET state='connected',generation=generation+1";
+            assert!(other.execute(retry, []).is_err(), "another process brought the profile back");
+            let row = other.query_row(
                 "SELECT state,generation FROM relay_profiles", [], |r| Ok((r.get(0)?, r.get(1)?)));
             seen.extend(row);
         }
@@ -153,7 +157,7 @@ fn vault_is_scoped_and_locked_access_fails_closed() {
 }
 
 #[test]
-fn other_processes_see_a_paused_profile_while_its_key_changes() {
+fn other_processes_see_a_paused_profile_and_cannot_change_it_while_its_key_changes() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("board.db");
     let store = Store::open(&file).unwrap();
