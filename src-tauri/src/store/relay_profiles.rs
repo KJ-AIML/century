@@ -2,6 +2,7 @@
 //! The legacy singleton is imported by migration during an exclusive schema upgrade.
 use super::*;
 mod device_invites;
+mod keys;
 pub(crate) mod migration;
 use std::io::Read;
 
@@ -53,9 +54,11 @@ impl Vault for Device {
         entry(id)?.get_password().map_err(|_| LOCKED.into())
     }
     fn write(&self, id: &str, secret: &str) -> Result<()> {
+        keys::forget(id);
         entry(id)?.set_password(secret).map_err(|_| LOCKED.into())
     }
     fn delete(&self, id: &str) -> Result<()> {
+        keys::forget(id);
         match entry(id)?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(_) => Err(LOCKED.into()),
@@ -187,9 +190,14 @@ impl Store {
         .map_err(|e| e.to_string())
     }
 
-    /// S6b: one profile's secret, read from the OS vault just before one relay operation.
-    pub(crate) fn relay_secret(&self, secret_ref: &str) -> std::result::Result<String, String> {
-        Device.read(secret_ref).map_err(|e| e.to_string())
+    /// S6b: one profile's secret for one relay operation. The OS vault is asked once for each
+    /// generation of the profile (see `keys`).
+    pub(crate) fn relay_secret(
+        &self,
+        secret_ref: &str,
+        generation: i64,
+    ) -> std::result::Result<String, String> {
+        keys::read(secret_ref, generation).map_err(|e| e.to_string())
     }
 
     pub(crate) fn relay_profile(&self, op: &str, p: &Value) -> std::result::Result<Value, String> {

@@ -192,18 +192,18 @@ impl Team {
         }
         let checked = self.ensure_online(ctx)?;
         let secret_ref = checked["secretRef"].as_str().ok_or("Relay profile unavailable.")?;
-        let secret = self.relay_secret(secret_ref)?;
+        let secret = self.relay_secret(secret_ref, ctx.generation)?;
         Ok((ctx.origin.clone(), secret))
     }
 
-    fn relay_secret(&self, secret_ref: &str) -> Result<String, String> {
+    fn relay_secret(&self, secret_ref: &str, generation: i64) -> Result<String, String> {
         #[cfg(test)]
         if let Some(mock) = mock::find(self.db_path()) {
             return mock
                 .secret(secret_ref)
                 .ok_or_else(|| "Device vault is locked or unavailable.".to_owned());
         }
-        self.store().relay_secret(secret_ref)
+        self.store().relay_secret(secret_ref, generation)
     }
 
     /// One relay API call for one context: its origin, its secret, its Space.
