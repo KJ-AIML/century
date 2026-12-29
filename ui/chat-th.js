@@ -11,6 +11,9 @@ const DICT = {
   // file tab in the work panel (Batch 2 P3, file-preview.js)
   "File path": "ที่อยู่ไฟล์", "Copy path": "คัดลอกที่อยู่ไฟล์", "Show in folder": "แสดงในโฟลเดอร์", "Open in default app": "เปิดด้วยแอปเริ่มต้น", "Close tab": "ปิดแท็บ",
   "Search files": "ค้นหาไฟล์", "Loading preview…": "กำลังโหลดตัวอย่าง…", "Try again": "ลองอีกครั้ง", "Reading format": "รูปแบบการอ่าน",
+  "Table": "ตาราง", "Invalid CSV quotes. Showing source.": "เครื่องหมายคำพูดใน CSV ไม่ถูกต้อง กำลังแสดงต้นฉบับ",
+  "Table preview limited. Switch to Source for the text.": "ตารางแสดงได้บางส่วน สลับไปที่ต้นฉบับเพื่ออ่านข้อความ",
+  "No complete CSV rows. Showing source.": "ไม่มีแถว CSV ที่สมบูรณ์ กำลังแสดงต้นฉบับ",
   "Source": "ต้นฉบับ", "Preview": "ตัวอย่าง", "line": "บรรทัด", "lines": "บรรทัด", "File content": "เนื้อหาไฟล์",
   "This file isn't in the worktree any more": "ไฟล์นี้ไม่อยู่ใน worktree แล้ว", "was moved or deleted.": "ถูกย้ายหรือลบไปแล้ว",
   "Open this file again": "เปิดไฟล์นี้อีกครั้ง", "Open this file again to keep reading.": "เปิดไฟล์นี้อีกครั้งเพื่ออ่านต่อ",

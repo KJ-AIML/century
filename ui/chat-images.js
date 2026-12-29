@@ -14,7 +14,8 @@
 import { mediaKind } from "./file-media.js";
 import { esc, icon } from "./visuals.js";
 import * as sk from "./skeleton.js";
-import { chatTh, personName } from "./chat-th.js";
+import { chatTh, personName, L } from "./chat-th.js";
+import { csvPreview, csvTable, separatorFor } from "./csv-preview.js";
 import { safeMarkdown } from "./file-preview.js";
 
 export const MAX_FILES = 8;
@@ -55,7 +56,7 @@ export function fileType(name, mime = "") {
 /** Text files small enough for a short inline preview. */
 export function previewable(att) {
   if (!att || isImage(att) || !(Number(att.size) > 0) || Number(att.size) > PREVIEW_BYTES) return false;
-  return /^(md|markdown|txt|json|csv|log)$/.test(extOf(att.name)) || /^text\/(plain|markdown|csv)$|json$/i.test(att.mime || "");
+  return /^(md|markdown|txt|json|csv|tsv|log)$/.test(extOf(att.name)) || /^text\/(plain|markdown|csv)$|json$/i.test(att.mime || "");
 }
 
 export function formatSize(bytes) {
@@ -232,9 +233,10 @@ function fileCardHtml(taskId, att, messageId = "") {
 }
 
 /** The folded text Preview under a file card (an attachment, or a file a post names).
- *  Markdown files get a block (rendered Markdown), other text a <pre>. */
+ *  Markdown and delimited tables get a block, other text a <pre>. */
 export function previewHtml(name, data) {
-  const md = isMarkdown(name), tag = md ? "div" : "pre";
+  const md = isMarkdown(name), csv = separatorFor(name), tag = md || csv ? "div" : "pre";
+  if (csv) data += ' data-sheet="' + (csv === "," ? "csv" : "tsv") + '"';
   return `<details class="ci-preview"${md ? ' data-md="1"' : ""} ${data}><summary>${icon("right", 11)}<span>${esc(T("Preview", "ดูตัวอย่าง"))}</span></summary><${tag} class="ci-preview-body${md ? " is-md" : ""}" tabindex="0" aria-label="${esc(T(`Preview of ${name}`, `ตัวอย่างของ ${name}`))}" aria-busy="true">${sk.status(T("Loading…", "กำลังโหลด…"))}${sk.paragraph(["62%", "82%", "50%", "74%", "38%"], "100%", "ci-preview-skeleton")}</${tag}></details>`;
 }
 
@@ -495,10 +497,11 @@ export function installChatImages({ state, invoke, announce = () => {}, showErro
       // never sends a dataUrl for text), so small Markdown, CSV and JSON files preview here.
       const r = d.dataset.lfPath
         ? await invoke("file.previewLocated", { taskId: d.dataset.task, messageId: d.dataset.message, path: d.dataset.lfPath })
-        : await invoke("attachment.get", { taskId: d.dataset.task, id: d.dataset.ciPreview, dataUrl: true });
+        : await invoke("attachment.get", { taskId: d.dataset.task, id: d.dataset.ciPreview, dataUrl: true, ...(d.dataset.sheet ? { sourceText: true } : {}) });
       const text = typeof r?.text === "string" ? r.text : decodeDataUrl(r?.dataUrl);
       body.removeAttribute?.("aria-busy");
       if (text == null) body.textContent = T("No preview on this device. Open the file to read it.", "ดูตัวอย่างในเครื่องนี้ไม่ได้ เปิดไฟล์เพื่ออ่าน");
+      else if (d.dataset.sheet) showSheet(body, d.dataset.sheet, text, r.truncated);
       // Markdown renders through file-preview's allowlist check (escaped text if anything slips).
       else if (d.dataset.md === "1") {
         const shown = clip(text), cut = shown !== String(text).replace(/\r\n/g, "\n");
@@ -642,6 +645,43 @@ function decodeDataUrl(url) {
     return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
   } catch { return null; }
 }
+function showSheet(body, format, text, truncated) {
+  const raw = String(text).replace(/\r\n?/g, "\n");
+  const shown = raw.split("\n", 40).join("\n").slice(0, 4000);
+  const cut = shown.length < raw.length;
+  // Parse complete rows only, including a record ending exactly at the line limit.
+  const part = cut && raw[shown.length] === "\n" ? shown + "\n" : shown;
+  const table = csvPreview(part, separatorFor("." + format), cut || truncated);
+  const more = cut || truncated || table.limited;
+  const source = '<pre class="ci-csv-source">' + esc(shown) + '</pre>';
+  const note = more ? '<p class="ci-preview-more">' + esc(T("Showing the start. Open to read all of it.", "แสดงเฉพาะช่วงต้น เปิดไฟล์เพื่ออ่านทั้งหมด")) + '</p>' : "";
+  if (!table.rows?.length) {
+    body.innerHTML = (table.invalid ? '<p>' + esc(L("Invalid CSV quotes. Showing source.")) + '</p>' : "") + source + note;
+  } else {
+    const button = (label, on) => '<button type="button" class="fp-format" aria-pressed="' + on + '">' + esc(L(label)) + '</button>';
+    body.innerHTML = '<div class="fp-formats" role="group" aria-label="' + esc(L("Reading format")) + '">' +
+      button("Table", true) + button("Source", false) + '</div><div class="ci-csv-grid" tabindex="0">' +
+      csvTable(table.rows, table.width, format.toUpperCase()) + '</div><div hidden>' + source + '</div>' + note;
+    const [bar, grid, original] = body.children;
+    const hint = body.ownerDocument?.createElement("span");
+    if (hint) {
+      hint.className = "ci-csv-grid-hint";
+      hint.textContent = T("Scroll for more columns →", "เลื่อนดูคอลัมน์เพิ่มเติม →");
+      bar.after(hint);
+      const updateHint = () => { hint.hidden = grid.hidden || grid.scrollWidth <= grid.clientWidth + grid.scrollLeft + 1; };
+      grid.addEventListener("scroll", updateHint, { passive: true });
+      new ResizeObserver(updateHint).observe(grid);
+    }
+    bar.addEventListener("click", (event) => {
+      const b = event.target.closest("button");
+      if (!b) return;
+      grid.hidden = b === bar.lastElementChild;
+      original.hidden = !grid.hidden;
+      for (const item of bar.children) item.setAttribute("aria-pressed", String(item === b));
+    });
+  }
+}
+
 const clip = (text) => {
   const lines = String(text).split(/\r?\n/).slice(0, 40).join("\n");
   return lines.length > 4000 ? lines.slice(0, 4000) + "…" : lines;

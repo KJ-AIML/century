@@ -117,6 +117,9 @@ const inert = (html, what) => {
   const ops = [];
   const replies = {
     "docs/plan.md": { state: "ok", kind: "markdown", path: "docs/plan.md", size: 40, truncated: false, text: "# Plan\n\n<script>alert(1)</script>\n[x](https://evil.example)" },
+    "cases.CSV": { state: "ok", kind: "text", path: "cases.CSV", text: '\uFEFFID,ชื่อ,Note\r\n0001,"ไทย,ไทย","He said ""Hi""\nnext"\r\n0002,<img>,\r\n' },
+    "sample.tsv": { state: "ok", kind: "text", text: 'a\tb\n1\tx,y\n2\tpartial', truncated: true, size: 200000 },
+    "bad.csv": { state: "ok", kind: "text", text: 'a,b\n"missing,b' },
     "big.rs": { state: "ok", kind: "text", path: "big.rs", size: 200_000, truncated: true, text: "// a\n".repeat(26_000) },
     "shot.png": { state: "ok", kind: "image", path: "shot.png", size: 12, truncated: false, dataUrl: "data:image/png;base64,iVBORw0KGgo=", width: 1440, height: 900 },
     "huge.png": { state: "ok", kind: "image", path: "huge.png", size: 12, truncated: false, dataUrl: "data:image/png;base64,iVBORw0KGgo=", width: 9000, height: 9000 },
@@ -146,6 +149,29 @@ const inert = (html, what) => {
   inert(md.slice(md.indexOf("class=\"fp-body\"")), "markdown tab body");
   assert.match(md, /data-act="fp-format" data-id="preview" aria-pressed="true"/);
   assert.match(md, /&lt;script&gt;/, "raw HTML shows as text");
+  const csv = await surface("cases.CSV");
+  assert.match(csv, /2 rows · 3 columns/);
+  assert.match(csv, /<td>0001<\/td><td>ไทย,ไทย<\/td><td>He said &quot;Hi&quot;\nnext<\/td>/);
+  assert.match(csv, /<td>&lt;img&gt;<\/td><td><\/td>/);
+  assert.doesNotMatch(csv, /<img|\uFEFF/);
+  const tsv = await surface("sample.tsv");
+  assert.match(tsv, /1 row · 2 columns/);
+  assert.match(tsv, /<td>x,y<\/td>/);
+  assert.doesNotMatch(tsv, /partial/);
+  assert.match(tsv, /fp-truncated/);
+  assert.match(await surface("bad.csv"), /Invalid CSV quotes/);
+  const { csvPreview, csvTable } = await import("../ui/csv-preview.js");
+  assert.match(csvTable([["Ref","Time"],["001","1.7"]], 2, "x.csv"), /<td>001<\/td><td class="fp-number">1.7<\/td>/);
+  assert.deepEqual(csvPreview('a,b\r1,2\r3,', ',').rows, [['a','b'],['1','2'],['3','']]);
+  assert.equal(csvPreview('x\n'.repeat(8000) + 'a,b', ',').limited, true);
+  assert.equal(csvPreview(','.repeat(5000), ',').limited, true);
+  const tab = { key: "file:cases.CSV", resource: "cases.CSV", tool: "file" };
+  s.rightPanel.byCtx["w/t1"] = { tabs: [tab], active: tab.key };
+  const toggle = listeners.find(([type]) => type === "click")[1];
+  for (const id of ["source", "preview"]) {
+    toggle({ target: { closest: () => ({ dataset: { act: "fp-format", id } }) }, preventDefault() {}, stopPropagation() {} });
+    assert.match(FP.fileSurface(s, tab), id === "source" ? /class="fp-code"/ : /class="fp-csv"/);
+  }
   const big = await surface("big.rs");
   assert.match(big, /class="fp-truncated"/);
   assert.match(big, /Showing the first 128 KiB of 195 KiB/);
@@ -297,6 +323,10 @@ const backend = `(() => { queueMicrotask(() => {
   core.invoke = (cmd, args) => {
     const op = String(args?.op || cmd), p = args?.payload || {};
     window.__ops.push(op);
+    if (op === "task.thread" && window.__csv) return Promise.resolve(real(cmd,args)).then(rows =>
+      [...rows, { taskId:p.taskId, id:"csv-post", seq:955, author:"Crab", kind:"result", createdAt:Date.now(),
+        body:"Desktop test results are attached.", attachments:[{id:"csv-id",name:"desktop-tests.csv",kind:"file",mime:"text/csv",size:920}] }]);
+    if (op === "attachment.get" && p.id === "csv-id") return Promise.resolve({ text: 'Test ID,Area,Scenario,Platform,Result,Time (s)\\n0001,Board,"Claim, then review",macOS,Passed,4.5\\n0002,Chat,Reply,Windows,Passed,7.6\\n0003,Files,ภาษาไทย,macOS,Passed,2.6\\n0004,Sync,Reconnect,Windows,Failed,5.7' });
     if (op === "task.thread" && window.__md) return Promise.resolve(real(cmd,args)).then(rows => {
       const at = new Date(); at.setHours(0, 40, 0, 0);
       return [...rows, { taskId: p.taskId, id: "md-post", seq: 950, author: "Codex-EH", kind: "result", createdAt: at.getTime(), body: "B0 is done. The decision note is attached:",
@@ -347,7 +377,8 @@ async function app({ lang = "en", size = { width: 1440, height: 900 }, md = fals
   await page.send("Page.enable"); await page.send("Runtime.enable");
   await page.send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 1, mobile: false });
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: initScript({ lang, kind: "space", rich: true, chanMode: "on", theme: "dark", platform: "windows", view: { view: "space", activeSpaceId: "sp1", activeSpaceChannelId: "c-general" } }) });
-  if (md) await page.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__md = true;" });
+  if (md === "csv") await page.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__csv = true;" });
+  else if (md) await page.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__md = true;" });
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: backend });
   const loaded = page.once("Page.loadEventFired");
   await page.send("Page.navigate", { url: `http://127.0.0.1:${server.address().port}/index.html` });
@@ -366,6 +397,29 @@ async function app({ lang = "en", size = { width: 1440, height: 900 }, md = fals
 }
 
 try {
+  for (const lang of ["en", "th"]) {
+    const csv = await app({ lang, md: "csv" });
+    await csv.until(() => document.querySelector('[data-ci-preview="csv-id"]'), "CSV attachment");
+    await csv.click('[data-ci-preview="csv-id"] summary');
+    await csv.until(() => document.querySelector(".ci-csv-grid .fp-csv"), "Inline table");
+    await csv.click('[data-sheet] .fp-format:last-child');
+    assert.ok(await csv.ev(() => document.querySelector(".ci-csv-grid").hidden));
+    await csv.click('[data-sheet] .fp-format:first-child');
+    await csv.click('[data-act="panel-attachment"][data-file="csv-id"]');
+    await csv.until(() => document.querySelector(".file-view .fp-csv"), "Panel table");
+    assert.equal(await csv.ev(() => document.querySelector(".file-view .fp-csv td").textContent), "0001");
+    assert.equal(await csv.ev(() => document.querySelector(".file-view td.fp-number").textContent), "4.5");
+    assert.ok(await csv.ev(() => {
+      const grid = document.querySelector(".ci-csv-grid");
+      return grid.scrollWidth <= grid.clientWidth || !document.querySelector(".ci-csv-grid-hint").hidden;
+    }));
+    await csv.shot("csv-table-" + lang + ".png");
+    await csv.click('.file-view [data-act="fp-format"][data-id="source"]');
+    await csv.until(() => document.querySelector(".file-view .fp-code"), "CSV source");
+    await csv.shot("csv-source-" + lang + ".png");
+    assert.deepEqual(csv.errors, []);
+    await csv.page.close();
+  }
   const a = await app();
   await a.until(() => document.querySelector("#sheet[open] .work-panel"), "work panel");
   const surface = () => a.ev(() => document.querySelector("#sheet .work-panel").dataset.surface);

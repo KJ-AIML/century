@@ -171,7 +171,11 @@ const fakeRead = async (f) => `data:${f.type || "application/octet-stream"};base
   assert.equal(formatSize(18874368), "18 MB");
   assert.equal(isImage({ mime: "image/webp" }), true);
   assert.equal(isImage({ kind: "file", mime: "image/png" }), false);
-  assert.equal(previewable({ name: "a.csv", size: 10 }), true);
+  for (const name of ["a.csv", "a.TSV"]) {
+    assert.equal(previewable({ name, size: 10 }), true);
+    const html = attachmentsHtml({ id: "m", attachments: [{ id: "f", kind: "file", name, size: 10 }] }, "t");
+    assert.ok(html.includes('data-sheet="' + name.slice(2).toLowerCase() + '"'));
+  }
   assert.equal(decodeDataUrl("data:text/plain;base64,4Liq4Lin4Lix4Liq4LiU4Li1"), "สวัสดี");
   assert.equal(revealLabel("macos"), "Show in Finder");
   assert.equal(revealLabel("windows"), "Show in Explorer");
@@ -270,6 +274,10 @@ console.log("chat-images files panel: ok");
   const calls = [];
   const invoke = async (op, p) => {
     calls.push([op, p]);
+    if (op === "attachment.get" && p.id === "sheet") {
+      assert.equal(p.sourceText, true);
+      return { text: 'Name\tNote\nไทย\t"x,y"\n0001\t<img>\n' + "x\ty\n".repeat(40) + "hidden-last-row" };
+    }
     if (op === "attachment.get" && p.id === "evil") return { text: '<img src=x onerror=alert(1)>\n\n![t](https://e.test/t.png)\n\n[x](javascript:alert(1))\n\n<script>alert(1)</script>' };
     if (op === "attachment.get" && p.id === "long") return { text: Array.from({ length: 60 }, (_, i) => `- line ${i + 1}`).join("\n") };
     return op === "attachment.get" ? { id: p.id, kind: "file", name: "README.md", mime: "text/markdown", size: 2900, text: "# Emblem\nA browser." }
@@ -301,6 +309,26 @@ console.log("chat-images files panel: ok");
   assert.ok(!long.includes("line 41"), "the 40-line clip still applies");
   assert.match(long, /<p class="ci-preview-more">Showing the start\. Open to read all of it\.<\/p>$/, "a clipped preview says so (11a)");
   assert.ok(!mdBody.innerHTML.includes("ci-preview-more"), "a short file has no clip note");
+  {
+    let switchMode;
+    const buttons = [0, 1].map(() => ({ setAttribute(k, v) { this[k] = v; } }));
+    const bar = { children: buttons, lastElementChild: buttons[1], addEventListener(type, cb) { switchMode = cb; } };
+    const grid = {}, original = {};
+    const body = { children: [bar, grid, original] };
+    const d = { open: true, dataset: { sheet: "tsv", task: "t", ciPreview: "sheet" },
+      matches: sel => sel === "details.ci-preview", querySelector: () => body };
+    await Promise.all(handlers.toggle.map(f => f({ target: d })));
+    assert.match(body.innerHTML, /<td>ไทย<\/td><td>x,y<\/td>/);
+    assert.match(body.innerHTML, /&lt;img&gt;/);
+    assert.doesNotMatch(body.innerHTML, /<img|hidden-last-row/);
+    assert.match(body.innerHTML, /ci-preview-more/);
+    for (const b of buttons) {
+      switchMode({ target: { closest: () => b } });
+      assert.equal(grid.hidden, b === buttons[1]);
+      assert.equal(original.hidden, b === buttons[0]);
+      assert.equal(b["aria-pressed"], "true");
+    }
+  }
   calls.splice(1);
   // A located file: the card has a Preview, and opening it reads the file the post names.
   const post = { id: "m1", taskId: "t", sessionId: "loki", body: "Done: README.th.md and cover.pdf" };

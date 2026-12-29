@@ -116,3 +116,23 @@ century-media, .fp-media { display: block; height: 100%; min-width: 0; }
 #sheet .live-desk.conv .fp-save-bar span[role="status"] { flex: 1 1 100px; overflow-wrap: anywhere; font: 12px/1.6 var(--display); color: var(--fg-muted); }
 #sheet .live-desk.conv .fp-bar:has([data-act="fp-edit"]) { flex-wrap: wrap; height: auto; min-height: 36px; padding-block: 4px; }
 #sheet .live-desk.conv .fp-bar .fp-format { white-space: nowrap; }
+
+/* CSV uses the file body's native scrolling. Keep field names and record numbers visible. */
+#sheet .live-desk.conv .fp-bar:has(.fp-formats) { flex-wrap: wrap; min-height: 40px; height: auto; padding-block: 4px; }
+#sheet .live-desk.conv .fp-csv {
+  width: max-content; min-width: 100%; border-spacing: 0; border-collapse: separate; color: var(--fg-default);
+  font: 400 13px/20px var(--display); font-variant-numeric: tabular-nums;
+}
+#sheet .live-desk.conv .fp-csv :is(td, th) {
+  min-width: 5ch; max-width: 36ch; padding: 8px; text-align: start; vertical-align: top;
+  white-space: pre-wrap; overflow-wrap: break-word; border-right: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+}
+#sheet .live-desk.conv .fp-csv th { position: sticky; z-index: 1; background: var(--bg-raised); font-weight: 600; }
+#sheet .live-desk.conv .fp-csv thead th { top: 0; }
+#sheet .live-desk.conv .fp-csv th:first-child {
+  left: 0; width: 1%; min-width: 4ch; color: var(--fg-muted); font: 400 12px/20px var(--mono); text-align: end;
+}
+#sheet .live-desk.conv .fp-csv thead th:first-child { z-index: 2; }
+#sheet .live-desk.conv .fp-csv tbody tr:hover { background: var(--bg-hover); }
+#sheet .live-desk.conv .fp-csv td.fp-number { text-align: end; font-family: var(--mono); }
