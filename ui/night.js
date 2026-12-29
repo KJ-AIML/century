@@ -2,10 +2,13 @@
 // while you are away, who does each and when to stop; in the morning the same page says what came of it.
 // Everything runs on this computer, so only agents Century runs here can be chosen.
 //
+// A Space whose folder is this project adds the cards of its #task-board; they are read by all-boards.js.
+//
 // Data: `snapshot.night` = {shifts, cards, routines}. What agents and cards say goes through esc().
 import { btn, esc, icon, projectStages } from "./visuals.js";
 import { agentFace } from "./faces.js";
 import { attentionItems } from "./portfolio.js";
+import { boardSpaces, detailOf } from "./all-boards.js";
 import { T, chatTh } from "./chat-th.js";
 
 const RULES = { keep: 30, usd: 3, startMin: 1380, endMin: 420, nightly: 0, state: "off", startsAt: 0, endsAt: 0, lastFrom: 0, lastUntil: 0, note: "" };
@@ -32,6 +35,37 @@ export function shiftCards(data, ws) {
   return (data.tasks || []).filter((t) => t.workspaceId === ws && !String(t.title).startsWith("#") && !channels.has(t.id) && !own.has(t.id) && !review.has(t.id) && !stages.find((x) => x.stage === t.stage)?.done);
 }
 
+/** The Spaces whose folder is this project. */
+export const nightSpaces = (s, ws) => {
+  const here = new Set((s.data?.localSpaces?.spaces || []).filter((x) => x.workspaceId === ws).map((x) => x.spaceId));
+  return boardSpaces(s).filter((sp) => here.has(sp.id));
+};
+/** The Space cards a shift can take: what nobody else works on. A card in the shift stays listed when its board can't be read. */
+export function spaceCards(s, ws) {
+  const agents = new Set(nightAgents(s.data, ws).map((x) => x.id)), rows = cardsOf(s.data, ws).filter((c) => c.spaceId && c.picked);
+  const running = shiftOf(s.data, ws).state === "running", seen = new Set();
+  const free = (c) => c.stage === "open" || c.stage === "in_progress" && (!c.assigneeId || agents.has(c.assigneeId));
+  const read = nightSpaces(s, ws).flatMap((sp) => {
+    const cards = detailOf(s, sp.id)?.boardCards;
+    if (cards) seen.add(sp.id);
+    return (cards || []).filter((c) => free(c) || running && rows.some((r) => r.taskId === c.id)).map((c) => ({ id: c.id, title: c.title, spaceId: sp.id, rank: c.rank || 0, assignee: c.assignee || "", assigneeId: c.assigneeId || "" }));
+  });
+  const kept = rows.filter((r) => (running || !seen.has(r.spaceId)) && !read.some((c) => c.id === r.taskId));
+  return [...read, ...kept.map((r) => ({ id: r.taskId, title: r.title, spaceId: r.spaceId, rank: 0, assignee: "", assigneeId: "" }))];
+}
+
+/** Questions of the agents at work, by session: `{words, stopped}`. A permission or a menu stops an agent; a question it left does not. */
+export function nightAsks(data, ws) {
+  const out = new Map(), sent = new Set(cardsOf(data, ws).filter((c) => c.picked && c.state === "sent").map((c) => c.sessionId));
+  for (const { kind, row, request, session } of attentionItems(data).owner) {
+    if (!sent.has(session?.id) || row.status === "sending" || !["approval", "terminal", "prompt", "input"].includes(kind)) continue;
+    const left = kind === "input" || kind === "prompt" && (request.source === "ask" || request.spec.ask || request.spec.kind === "cards");
+    out.set(session.id, [...(out.get(session.id) || []), { words: row.label || "", stopped: !left }]);
+  }
+  for (const list of out.values()) list.sort((a, b) => Number(b.stopped) - Number(a.stopped));
+  return out;
+}
+
 const hm = (min) => String(Math.floor(min / 60)).padStart(2, "0") + ":" + String(min % 60).padStart(2, "0");
 const minutes = (text) => { const m = /^(\d{1,2}):(\d{2})/.exec(text || ""); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
 const clock = (at) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" }).format(at);
@@ -47,16 +81,23 @@ export function dayWords(days) {
 const WHY = {
   line: () => T("Waiting: its plan is at the part you keep", "รอก่อน โควตาเหลือเท่าที่กันไว้แล้ว"),
   hold: () => T("Waiting: this agent is on hold", "รอก่อน เอเจนต์ตัวนี้พักอยู่"),
+  offline: () => T("Waiting: the Space can't be read now", "รอก่อน ตอนนี้อ่านบอร์ดของ Space ไม่ได้"),
+  taken: () => T("Somebody else is on it", "มีคนอื่นทำอยู่แล้ว"),
+  finished: () => T("Finished on the board already", "บนบอร์ดทำเสร็จแล้ว"),
+  gone: () => T("No longer on the board", "ไม่อยู่บนบอร์ดแล้ว"),
+  channel: () => T("Its agent is in no channel of the Space", "เอเจนต์ไม่ได้อยู่ในแชนเนลของ Space"),
   start: () => T("Couldn't start its agent. Tick again to retry", "เปิดเอเจนต์ไม่ได้ เอาติ๊กออกแล้วติ๊กใหม่เพื่อลองอีกครั้ง"),
 };
 const DOWN = new Set(["offline", "stopped", "failed"]);
 
 /** What became of one card: `{words, tone}`. */
-export function cardState(card, session, running) {
+export function cardState(card, session, running, asks = []) {
   if (card.state === "done") return { words: T(`Answered ${clock(card.doneAt)}`, `ตอบแล้ว ${clock(card.doneAt)}`), tone: "ok" };
   if (card.state === "held") return { words: (WHY[card.note] || WHY.line)(), tone: "warn" };
   if (card.state !== "sent") return { words: running ? T("Next in line", "รอคิว") : T("Not started", "ยังไม่ได้เริ่ม"), tone: "" };
   if (session && DOWN.has(session.status)) return { words: T("Stopped before it answered", "หยุดไปก่อนตอบ"), tone: "warn" };
+  if (running && asks[0]?.stopped) return { words: T("Stopped until you answer", "หยุดรอคุณตอบ"), tone: "warn" };
+  if (running && asks.length) return { words: T(`Working, ${asks.length} question${asks.length === 1 ? "" : "s"}`, `ทำต่ออยู่ มี ${asks.length} คำถาม`), tone: "" };
   return running ? { words: T(`Working since ${clock(card.sentAt)}`, `ทำอยู่ตั้งแต่ ${clock(card.sentAt)}`), tone: "work" } : { words: T("No answer by the end", "หมดกะแล้วยังไม่ตอบ"), tone: "warn" };
 }
 
@@ -64,18 +105,24 @@ const flag = ({ words, tone }) => `<span class="nt-flag" data-tone="${tone}">${e
 const place = (x) => x.worktree ? T("its own workspace", "พื้นที่แยกของตัวเอง") : T("the project folder", "โฟลเดอร์โปรเจกต์");
 const options = (agents, chosen) => agents.map((x) => `<option value="${esc(x.id)}"${x.id === chosen ? " selected" : ""}>${esc(x.name)}</option>`).join("");
 
-function cardRow(s, ws, task, agents, shift) {
+/** Opens a card where it lives: here, or on its Space's board. */
+const openCard = (id, spaceId, answerId = "") => btn(T("Open card", "เปิดการ์ด"), spaceId ? "ab-open" : "task", { id, cls: "ny-ghost", attrs: spaceId ? `data-place="${esc(spaceId)}"` : answerId ? `data-at="${esc(answerId)}"` : "" });
+
+function cardRow(s, ws, task, agents, shift, { places, asks }) {
   const running = shift.state === "running", row = cardsOf(s.data, ws).find((x) => x.taskId === task.id);
   const on = Boolean(row?.picked && (running || row.state !== "done")), fixed = running && row && ["sent", "done"].includes(row.state);
-  const member = !row && (s.data.participants || []).find((p) => p.taskId === task.id && agents.some((x) => x.id === p.sessionId))?.sessionId;
+  const member = !row && task.spaceId ? agents.find((x) => x.id === task.assigneeId)?.id : !row && (s.data.participants || []).find((p) => p.taskId === task.id && agents.some((x) => x.id === p.sessionId))?.sessionId;
   const session = agents.find((x) => x.id === (row?.sessionId || member));
-  const small = session ? T(`${session.name} · ${place(session)}`, `${session.name} · ${place(session)}`) : T("Nobody has it yet", "ยังไม่มีคนทำ");
+  const has = session ? `${session.name} · ${place(session)}` : task.assignee ? T(`Assigned to ${task.assignee}`, `มอบให้ ${task.assignee}`) : T("Nobody has it yet", "ยังไม่มีคนทำ");
+  const small = places ? `${task.spaceId ? T("Space board", "บอร์ดของ Space") : T("This computer", "เครื่องนี้")} · ${has}` : has;
+  const open = fixed && row.state === "sent" && !DOWN.has(session?.status) ? asks.get(row.sessionId) || [] : [];
+  const space = task.spaceId ? ` data-space="${esc(task.spaceId)}"` : "";
   const label = T(`Work on ${task.title} tonight`, `ทำ ${task.title} คืนนี้`);
-  return `<li class="mm-row nt-row" data-card="${esc(task.id)}"><input type="checkbox" data-night="pick" data-id="${esc(task.id)}" data-session="${esc(session?.id || "")}" aria-label="${esc(label)}"${on ? " checked" : ""}${!session || fixed ? " disabled" : ""}>` +
-    `${session ? agentFace(session, "mm-face") : '<span class="mm-face"></span>'}<div class="mm-say"><strong>${esc(task.title)}</strong><small>${esc(small)}</small></div>` +
-    `<div class="mm-acts">${running && on ? flag(cardState(row, session, true)) : ""}` +
-    (fixed ? btn(T("Open card", "เปิดการ์ด"), "task", { id: task.id, cls: "ny-ghost" })
-      : `<select class="nt-pick" data-night="agent" data-id="${esc(task.id)}" aria-label="${esc(T(`Who does ${task.title}`, `ให้ใครทำ ${task.title}`))}"><option value="" disabled${session ? "" : " selected"}>${esc(T("Choose an agent", "เลือกเอเจนต์"))}</option>${options(agents, session?.id)}</select>`) + "</div></li>";
+  return `<li class="mm-row nt-row" data-card="${esc(task.id)}"><input type="checkbox" data-night="pick" data-id="${esc(task.id)}" data-session="${esc(session?.id || "")}"${space} aria-label="${esc(label)}"${on ? " checked" : ""}${!session || fixed ? " disabled" : ""}>` +
+    `${session ? agentFace(session, "mm-face") : '<span class="mm-face"></span>'}<div class="mm-say"><strong>${esc(task.title)}</strong><small>${esc(small)}</small>${open[0]?.words ? `<small class="nt-ask">${esc(T("Asks: ", "ถามว่า "))}${esc(open[0].words)}</small>` : ""}</div>` +
+    `<div class="mm-acts">${running && on ? flag(cardState(row, session, true, open)) : ""}` +
+    (fixed ? (open.length ? btn(T("Answer", "ไปตอบ"), "needs-you", { cls: "ny-ghost" }) : "") + openCard(task.id, task.spaceId)
+      : `<select class="nt-pick" data-night="agent" data-id="${esc(task.id)}"${space} aria-label="${esc(T(`Who does ${task.title}`, `ให้ใครทำ ${task.title}`))}"><option value="" disabled${session ? "" : " selected"}>${esc(T("Choose an agent", "เลือกเอเจนต์"))}</option>${options(agents, session?.id)}</select>`) + "</div></li>";
 }
 
 function rules(shift) {
@@ -97,7 +144,7 @@ function lastNight(s, ws, shift) {
   const rows = cards.map((c) => {
     const session = s.data.sessions.find((x) => x.id === c.sessionId);
     return `<li class="mm-row" data-result="${esc(c.taskId)}">${session ? agentFace(session, "mm-face") : ""}<div class="mm-say"><strong>${esc(c.title)}</strong>${c.answer ? `<small class="nt-said">${esc(c.answer)}</small>` : ""}</div>` +
-      `<div class="mm-acts">${flag(cardState(c, session, false))}${btn(T("Open card", "เปิดการ์ด"), "task", { id: c.taskId, cls: "ny-ghost", attrs: c.answerId ? `data-at="${esc(c.answerId)}"` : "" })}</div></li>`;
+      `<div class="mm-acts">${flag(cardState(c, session, false))}${openCard(c.taskId, c.spaceId, c.answerId)}</div></li>`;
   });
   return `<section aria-labelledby="nt-last"><h2 id="nt-last">${esc(T(`Last shift, ${when(shift.lastFrom)} to ${clock(shift.lastUntil)}`, `กะที่แล้ว ${when(shift.lastFrom)} ถึง ${clock(shift.lastUntil)}`))}</h2>` +
     (asked ? `<p class="mm-strip nt-asked">${icon("ask", 14)}<span>${esc(T(asked === 1 ? "1 thing waits for your answer" : `${asked} things wait for your answer`, `มี ${asked} เรื่องรอคุณตอบ`))}</span>${btn(T("Answer", "ไปตอบ"), "needs-you", { cls: "ny-ghost" })}</p>` : "") +
@@ -135,6 +182,7 @@ export function nightPage(s, ws = s.workspaceId) {
   const running = shift.state === "running", planned = shift.state === "planned";
   // A card that is in the shift stays in its list, also when it moved to review meanwhile.
   const listed = running ? [...tasks, ...s.data.tasks.filter((t) => !tasks.includes(t) && cards.some((c) => c.taskId === t.id && c.picked))] : tasks;
+  const spaces = nightSpaces(s, ws), shared = spaceCards(s, ws), all = [...shared, ...listed], more = { places: spaces.length > 0 || shared.length > 0, asks: running ? nightAsks(s.data, ws) : new Map() };
   const go = (label, action, cls = "ny-btn", more = {}) => btn(label, "night-go", { id: action, cls, ...more });
   const nightly = btn(T("Every night", "ทำทุกคืน"), "night-nightly", { cls: "ny-btn" + (shift.nightly ? " is-on" : ""), glyph: shift.nightly ? "check" : "", attrs: `aria-pressed="${Boolean(shift.nightly)}"` });
   const tools = nightly + (running ? go(T("End the shift", "เลิกกะเลย"), "stop") : planned ? go(T("Cancel", "ยกเลิก"), "stop") : go(T(`Start at ${hm(shift.startMin)}`, `เริ่มกะ ${hm(shift.startMin)}`), "plan", "ny-btn is-primary"));
@@ -145,13 +193,20 @@ export function nightPage(s, ws = s.workspaceId) {
     : (shift.note === "missed" ? strip(T("The last shift did not start: Century was closed or the computer slept at that time.", "กะที่แล้วไม่ได้เริ่ม เพราะ Century ปิดอยู่หรือเครื่องหลับตอนนั้น"), now)
       : shift.note === "empty" ? strip(T("The last shift did not start: no card was ticked.", "กะที่แล้วไม่ได้เริ่ม เพราะไม่ได้ติ๊กการ์ดไว้")) : "") +
       (planned ? strip(T(`Starts ${when(shift.startsAt)}. Leave Century open and the computer on.`, `เริ่ม ${when(shift.startsAt)} เปิด Century และเครื่องทิ้งไว้`), now) : "");
-  const list = listed.length ? `<ul class="mm-list">${listed.map((t) => cardRow(s, ws, t, agents, shift)).join("")}</ul>` +
+  const stopped = [...more.asks.values()].filter((x) => x[0].stopped).length, later = [...more.asks.values()].flat().filter((x) => !x.stopped).length;
+  const asked = stopped || later ? `<p class="mm-strip nt-asked" role="status">${icon("ask", 14)}<span>${esc([
+    stopped ? T(stopped === 1 ? "1 agent is stopped until you answer." : `${stopped} agents are stopped until you answer.`, `เอเจนต์ ${stopped} ตัวหยุดรอคุณตอบ`) : "",
+    later ? T(`${later}${stopped ? " more" : ""} question${later === 1 ? "" : "s"} can wait until morning.`, `${stopped ? "อีก " : ""}${later} คำถามรอถึงเช้าได้`) : ""].filter(Boolean).join(" "))}</span>${btn(T("Answer", "ไปตอบ"), "needs-you", { cls: "ny-ghost" })}</p>` : "";
+  const unread = spaces.filter((sp) => !detailOf(s, sp.id)), failed = unread.filter((sp) => s.boards?.[sp.id]?.error);
+  const names = (list) => list.map((sp) => sp.name).join(", ");
+  const boards = unread.length ? `<p class="mm-sub" role="status">${esc(failed.length ? T(`Could not read the board of ${names(failed)}.`, `อ่านบอร์ดของ ${names(failed)} ไม่ได้`) : T(`Reading the board of ${names(unread)}…`, `กำลังอ่านบอร์ดของ ${names(unread)}…`))}</p>` : "";
+  const list = all.length ? `<ul class="mm-list">${all.map((t) => cardRow(s, ws, t, agents, shift, more)).join("")}</ul>` +
       (!agents.length ? `<p class="mm-sub">${esc(T("No agent runs in Century on this computer yet. Add one to hand out work.", "ยังไม่มีเอเจนต์ที่ Century รันบนเครื่องนี้ เพิ่มก่อนแล้วค่อยแจกงาน"))}</p>` : "")
     : `<p class="mm-sub">${esc(T("No open cards in this project.", "โปรเจกต์นี้ไม่มีการ์ดที่ค้างอยู่"))}</p>`;
   const routines = routinesOf(s.data, ws);
   const add = btn(T("Add a routine", "เพิ่มงานประจำ"), "night-add", { cls: "ny-btn", glyph: "plus", attrs: agents.length ? "" : "disabled" });
-  return frame(status + lastNight(s, ws, shift) +
-    `<div class="nt-top"><section aria-labelledby="nt-cards"><h2 id="nt-cards">${esc(running ? T("Tonight", "คืนนี้") : T("Work for tonight", "งานที่ทำได้คืนนี้"))}</h2>${list}</section>` +
+  return frame(status + asked + lastNight(s, ws, shift) +
+    `<div class="nt-top"><section aria-labelledby="nt-cards"><h2 id="nt-cards">${esc(running ? T("Tonight", "คืนนี้") : T("Work for tonight", "งานที่ทำได้คืนนี้"))}</h2>${list}${boards}</section>` +
     `<section aria-labelledby="nt-rules"><h2 id="nt-rules">${esc(T("Rules of the shift", "กฎของกะ"))}</h2>${rules(shift)}</section></div>` +
     `<section aria-labelledby="nt-routines"><div class="nt-h2"><h2 id="nt-routines">${esc(T("Routines", "งานประจำ"))}</h2>${add}</div>` +
     (routines.length ? `<ul class="mm-list">${routines.map((r) => routineRow(s, r)).join("")}</ul>` : `<p class="mm-sub">${esc(T("An agent can do the same job at set times: a morning summary, a dependency check.", "ให้เอเจนต์ทำงานเดิมตามเวลาได้ เช่น สรุปงานตอนเช้า หรือเช็ก dependency"))}</p>`) + "</section>", tools);
@@ -209,8 +264,11 @@ export function installNight({ state, invoke, refresh, announce, detailError, co
     if (!c) return;
     const key = c.dataset.night, workspaceId = ws();
     let work;
-    if (key === "pick") work = run("desktop.nightCard", { workspaceId, taskId: c.dataset.id, sessionId: c.dataset.session, picked: c.checked });
-    else if (key === "agent") work = run("desktop.nightCard", { workspaceId, taskId: c.dataset.id, sessionId: c.value, picked: true });
+    // A Space card is not on this computer's board: its name and place on the list go along.
+    const spaceId = c.dataset.space || "", shared = spaceId && spaceCards(state, workspaceId).find((x) => x.id === c.dataset.id);
+    const where = spaceId ? { spaceId, title: shared?.title || c.dataset.id, rank: shared?.rank || 0 } : {};
+    if (key === "pick") work = run("desktop.nightCard", { workspaceId, taskId: c.dataset.id, sessionId: c.dataset.session, picked: c.checked, ...where });
+    else if (key === "agent") work = run("desktop.nightCard", { workspaceId, taskId: c.dataset.id, sessionId: c.value, picked: true, ...where });
     else {
       const value = c.type === "time" ? minutes(c.value) : Number(c.value);
       if (value === null) return;

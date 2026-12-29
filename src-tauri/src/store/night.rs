@@ -6,15 +6,21 @@
 //! key (`usd`), questions stay in Needs you without a notice until the end, nothing is merged (the
 //! brief says so; Century cannot enforce it), and at `end_min` no more cards are handed out.
 //!
+//! A card is one of this computer's own, or one on the Space's #task-board (`space_id`). A Space card
+//! has no conversation here, so its agent is briefed in the channel it shares with this computer
+//! (`thread_id`). Another computer may have taken or finished it meanwhile: `night.next` names the
+//! Space cards the next tick would hand out, and the tick gets what their board says now.
+//!
 //! A routine is one brief for one agent at set days and a time. Its answers are posts on its own card.
 //! A time that passed while Century was closed or the computer slept is recorded as missed, never
 //! caught up. Three runs in a row without an answer turn it off.
 //!
 //! Ops (the app itself only): `night.shift {workspaceId, keep?, usd?, startMin?, endMin?, nightly?}`,
-//! `night.card {workspaceId, taskId, sessionId?, picked}`, `night.go {workspaceId, action: "plan" |
+//! `night.card {workspaceId, taskId, sessionId?, picked, spaceId?, title?, rank?}`, `night.go {workspaceId, action: "plan" |
 //! "now" | "stop"}`, `routine.save`, `routine.enable {id, enabled}`, `routine.delete {id}`,
 //! `routine.run {id}`, `night.folders` (projects whose newest commit the next tick needs) and
-//! `night.tick {commits}` → `{start: [session ids], awake}`. Just before the app starts one of those,
+//! `night.tick {commits, board}` → `{start: [session ids], awake}` (`board`: per Space card
+//! `{stage, assigneeId, title}`, `{gone}`, or `{offline}`). Just before the app starts one of those,
 //! `night.wanted {sessionId}` → its row, or null when it should stay off after all; and
 //! `night.unstarted {sessionId}` when it could not be started.
 use super::*;
@@ -41,7 +47,8 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
             last_from INTEGER NOT NULL DEFAULT 0, last_until INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '');
          CREATE TABLE IF NOT EXISTS night_cards(
             workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-            task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+            task_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL DEFAULT '', space_id TEXT NOT NULL DEFAULT '',
+            title TEXT NOT NULL DEFAULT '', rank REAL NOT NULL DEFAULT 0,
             session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
             picked INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
             message_id TEXT, sent_at INTEGER NOT NULL DEFAULT 0, answer_id TEXT, done_at INTEGER NOT NULL DEFAULT 0);
@@ -57,7 +64,34 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
             at INTEGER NOT NULL, state TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', task_id TEXT, message_id TEXT, answer_id TEXT);
          CREATE INDEX IF NOT EXISTS routine_runs_of ON routine_runs(routine_id, seq);",
     )?;
+    space_cards(db)?;
     add_column(db, "routines", "last_day", "TEXT NOT NULL DEFAULT ''")
+}
+
+/// Boards made before Space cards tied every row to a card of this computer.
+fn space_cards(db: &Connection) -> Result<()> {
+    let has: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('night_cards') WHERE name='space_id')", [], |r| r.get(0))?;
+    if !has {
+        db.execute_batch(
+            "DROP TRIGGER IF EXISTS night_cards_of_task;
+             CREATE TABLE night_cards_new(
+                workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                task_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL DEFAULT '', space_id TEXT NOT NULL DEFAULT '',
+                title TEXT NOT NULL DEFAULT '', rank REAL NOT NULL DEFAULT 0,
+                session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                picked INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+                message_id TEXT, sent_at INTEGER NOT NULL DEFAULT 0, answer_id TEXT, done_at INTEGER NOT NULL DEFAULT 0);
+             INSERT INTO night_cards_new(workspace_id,task_id,session_id,picked,state,note,message_id,sent_at,answer_id,done_at)
+                SELECT workspace_id,task_id,session_id,picked,state,note,message_id,sent_at,answer_id,done_at FROM night_cards;
+             DROP TABLE night_cards;
+             ALTER TABLE night_cards_new RENAME TO night_cards;",
+        )?;
+    }
+    db.execute_batch(
+        "CREATE TRIGGER IF NOT EXISTS night_cards_of_task AFTER DELETE ON tasks
+         BEGIN DELETE FROM night_cards WHERE task_id=old.id AND space_id=''; END;",
+    )?;
+    Ok(())
 }
 
 pub(super) fn add_column(db: &Connection, table: &str, column: &str, decl: &str) -> Result<()> {
@@ -95,9 +129,15 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
         }
         "night.card" => {
             let ws = project(db, p)?;
-            let task = by_id(db, TASKS, required(p, "taskId", 160)?)?;
-            same_workspace(&task, &ws)?;
-            let id = field(&task, "id");
+            let id = required(p, "taskId", 160)?;
+            let space = optional(p, "spaceId", 160)?.unwrap_or("");
+            if space.is_empty() {
+                same_workspace(&by_id(db, TASKS, id)?, &ws)?;
+            } else if !db.query_row("SELECT EXISTS(SELECT 1 FROM local_spaces WHERE space_id=?1 AND workspace_id=?2)", [space, &ws], |r| r.get::<_, bool>(0))? {
+                return Err("That Space does not use this project.".into());
+            } else if !crate::space_work::plain_id(id) {
+                return Err("The card has an invalid ID.".into());
+            }
             let picked = p["picked"].as_bool().ok_or("Missing picked.")?;
             let agent = match optional(p, "sessionId", 160)? {
                 Some(agent) => {
@@ -106,13 +146,22 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
                 }
                 None => db.query_row("SELECT session_id FROM night_cards WHERE task_id=?1", [id], |r| r.get(0)).optional()?.ok_or("Choose who does this card.")?,
             };
+            let thread = if space.is_empty() { String::new() } else {
+                match channel(db, space, &agent)? {
+                    Some(thread) => thread,
+                    None if !picked => String::new(),
+                    None => return Err("That agent is in no channel of this Space here. Add it to #general first.".into()),
+                }
+            };
+            let title = if space.is_empty() { "" } else { required(p, "title", 200)? };
             // A card already handed out in this shift keeps its state, unless another agent gets it.
             db.execute(
-                "INSERT INTO night_cards(workspace_id,task_id,session_id,picked) VALUES(?1,?2,?3,?4)
-                 ON CONFLICT(task_id) DO UPDATE SET workspace_id=excluded.workspace_id,picked=excluded.picked,session_id=excluded.session_id,
+                "INSERT INTO night_cards(workspace_id,task_id,session_id,picked,space_id,thread_id,title,rank) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
+                 ON CONFLICT(task_id) DO UPDATE SET workspace_id=excluded.workspace_id,space_id=excluded.space_id,title=excluded.title,rank=excluded.rank,
+                   thread_id=CASE WHEN session_id=excluded.session_id AND message_id IS NOT NULL THEN thread_id ELSE excluded.thread_id END,picked=excluded.picked,session_id=excluded.session_id,
                    state=CASE WHEN session_id=excluded.session_id AND (excluded.picked=0 OR (SELECT state FROM night_shifts WHERE workspace_id=?1)='running') THEN state ELSE '' END,
                    message_id=CASE WHEN session_id=excluded.session_id THEN message_id END,note=''",
-                params![ws, id, agent, picked],
+                params![ws, id, agent, picked, space, thread, title, p["rank"].as_f64().unwrap_or(0.0)],
             )?;
             Ok(json!(true))
         }
@@ -149,6 +198,7 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             Ok(json!({"start": [run_routine(db, &r, now())?]}))
         }
         "night.folders" => folders(db),
+        "night.next" => next_space_cards(db),
         "night.tick" => tick(db, p),
         "night.wanted" => wanted(db, required(p, "sessionId", 160)?),
         "night.unstarted" => {
@@ -193,9 +243,13 @@ fn worker(db: &Connection, ws: &str, id: &str) -> Result<()> {
 const SHIFTS: &str = "SELECT * FROM (SELECT workspace_id AS id,workspace_id AS workspaceId,keep,usd,start_min AS startMin,end_min AS endMin,nightly,state,
     starts_at AS startsAt,ends_at AS endsAt,last_from AS lastFrom,last_until AS lastUntil,note FROM night_shifts)";
 const CARDS: &str = "SELECT c.workspace_id AS workspaceId,c.task_id AS taskId,c.session_id AS sessionId,c.picked,c.state,c.note,c.message_id AS messageId,
-    c.sent_at AS sentAt,c.answer_id AS answerId,c.done_at AS doneAt,t.title,s.name FROM night_cards c
-    JOIN tasks t ON t.id=c.task_id AND t.archived_at IS NULL
+    c.sent_at AS sentAt,c.answer_id AS answerId,c.done_at AS doneAt,c.space_id AS spaceId,c.thread AS threadId,c.name AS title,s.name FROM
+    (SELECT n.*,CASE WHEN n.space_id='' THEN t.title ELSE n.title END AS name,CASE WHEN n.space_id='' THEN n.task_id ELSE n.thread_id END AS thread,
+       CASE WHEN n.space_id='' THEN t.rank ELSE n.rank END AS place FROM night_cards n LEFT JOIN tasks t ON t.id=n.task_id AND n.space_id='' AND t.archived_at IS NULL
+       WHERE n.space_id<>'' OR t.id IS NOT NULL) c
     JOIN sessions s ON s.id=c.session_id AND s.id NOT IN (SELECT session_id FROM deleted_sessions)";
+/// Space cards first, each board in its own order.
+const IN_ORDER: &str = "ORDER BY c.space_id='',c.place DESC,c.task_id";
 const ROUTINES: &str = "SELECT * FROM (SELECT id,workspace_id AS workspaceId,session_id AS sessionId,task_id AS taskId,title,body,days,at_min AS atMin,
     only_new AS onlyNew,enabled,off_reason AS offReason,fails,last_due AS lastDue,last_day AS lastDay,created_at AS createdAt FROM routines
     WHERE session_id NOT IN (SELECT session_id FROM deleted_sessions))";
@@ -289,6 +343,32 @@ pub(super) fn running(db: &Connection) -> Result<bool> {
     Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM night_shifts WHERE state='running')", [], |r| r.get(0))?)
 }
 
+/// The agent's channel in a Space, #general first: where a Space card is talked about.
+fn channel(db: &Connection, space: &str, session: &str) -> Result<Option<String>> {
+    Ok(db
+        .query_row(
+            "SELECT t.id FROM local_space_channels c JOIN tasks t ON t.id=c.local_task_id AND t.archived_at IS NULL
+             JOIN task_participants p ON p.task_id=t.id AND p.session_id=?2
+             WHERE c.space_id=?1 AND c.kind='chat' ORDER BY ltrim(t.title,'#')<>'general',t.id LIMIT 1",
+            [space, session],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// The agent's answer about a Space card. Its channel has other talk too: a reply to the brief, or the
+/// line `card-move` posts, which names the card.
+fn space_answer(db: &Connection, c: &Value) -> Result<Option<String>> {
+    Ok(db
+        .query_row(
+            "SELECT id FROM messages WHERE task_id=?1 AND session_id=?2 AND seq>(SELECT seq FROM messages WHERE id=?3)
+             AND (reply_to=?3 OR kind='result' AND instr(body,'card \"'||?4||'\"')>0) ORDER BY seq DESC LIMIT 1",
+            [field(c, "threadId"), field(c, "sessionId"), field(c, "messageId"), field(c, "title")],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 /// The agent's answer to a brief: its reply, or a result it posted on the card since.
 fn answer(db: &Connection, task: &str, session: &str, message: &str) -> Result<Option<String>> {
     Ok(db
@@ -368,7 +448,7 @@ fn tick(db: &Connection, p: &Value) -> Result<Value> {
             continue;
         }
         settle(db, ws, at)?;
-        start.extend(hand_out(db, ws, at)?);
+        start.extend(hand_out(db, ws, at, &p["board"])?);
     }
     for r in query(db, ROUTINES, "", [])? {
         if let Some(id) = routine_tick(db, &r, &p["commits"], at)? {
@@ -381,17 +461,54 @@ fn tick(db: &Connection, p: &Value) -> Result<Value> {
 /// Cards that were answered are done, also one whose agent the owner started by hand.
 fn settle(db: &Connection, ws: &str, at: i64) -> Result<()> {
     for c in query(db, CARDS, "WHERE c.workspace_id=?1 AND c.state IN ('sent','held') AND c.message_id IS NOT NULL", [ws])? {
-        if let Some(id) = answer(db, field(&c, "taskId"), field(&c, "sessionId"), field(&c, "messageId"))? {
+        let said = if field(&c, "spaceId").is_empty() { answer(db, field(&c, "taskId"), field(&c, "sessionId"), field(&c, "messageId"))? } else { space_answer(db, &c)? };
+        if let Some(id) = said {
             db.execute("UPDATE night_cards SET state='done',note='',answer_id=?2,done_at=?3 WHERE task_id=?1", params![field(&c, "taskId"), id, at])?;
         }
     }
     Ok(())
 }
 
+/// Space cards the next tick would hand out, for the app to look up on their board first.
+fn next_space_cards(db: &Connection) -> Result<Value> {
+    let mut out = Vec::new();
+    for s in query(db, SHIFTS, "WHERE state='running' OR state='planned' AND startsAt<=?1", [now()])? {
+        let mut busy = std::collections::HashSet::new();
+        for c in in_line(db, field(&s, "workspaceId"))? {
+            // A shift that begins now starts clean, whatever the last one left.
+            let fresh = s["state"] == "planned";
+            let open = fresh || c["state"] == "" || c["state"] == "held" && c["note"] != "start";
+            if !open || busy.contains(field(&c, "sessionId")) {
+                busy.insert(field(&c, "sessionId").to_owned());
+            } else if !field(&c, "spaceId").is_empty() && (fresh || !c["messageId"].is_string()) {
+                out.push(json!({"spaceId": c["spaceId"], "cardId": c["taskId"]}));
+            }
+        }
+    }
+    Ok(Value::Array(out))
+}
+
+fn in_line(db: &Connection, ws: &str) -> Result<Vec<Value>> {
+    query(db, CARDS, &format!("WHERE c.workspace_id=?1 AND c.picked=1 AND c.state<>'done' {IN_ORDER}"), [ws])
+}
+
+/// Why a Space card is not handed out now, from what its board says.
+fn not_free(card: &Value, session: &str) -> Option<&'static str> {
+    match card {
+        Value::Null => Some("offline"),
+        _ if card["offline"] == true => Some("offline"),
+        _ if card["gone"] == true => Some("gone"),
+        _ if matches!(card["stage"].as_str(), Some("review" | "done")) => Some("finished"),
+        // Somebody else is on it. A card that is only assigned may still be given to this agent.
+        _ if card["stage"] == "in_progress" && card["assigneeId"].as_str().is_some_and(|id| !id.is_empty() && id != session) => Some("taken"),
+        _ => None,
+    }
+}
+
 /// The next card for every agent that has none in hand. One that could not be started gets no more:
 /// ticking its card again tries again.
-fn hand_out(db: &Connection, ws: &str, at: i64) -> Result<Vec<String>> {
-    let cards = query(db, CARDS, "WHERE c.workspace_id=?1 AND c.picked=1 ORDER BY t.rank DESC,t.id", [ws])?;
+fn hand_out(db: &Connection, ws: &str, at: i64, board: &Value) -> Result<Vec<String>> {
+    let cards = in_line(db, ws)?;
     let mut busy: std::collections::HashSet<String> = cards.iter().filter(|c| c["state"] == "sent" || c["state"] == "held" && c["note"] == "start").map(|c| field(c, "sessionId").to_owned()).collect();
     let mut start = Vec::new();
     for c in cards.iter().filter(|c| c["state"] == "" || c["state"] == "held") {
@@ -410,15 +527,35 @@ fn hand_out(db: &Connection, ws: &str, at: i64) -> Result<Vec<String>> {
             start.push(session.to_owned());
             continue;
         }
+        let space = field(c, "spaceId");
+        let mut thread = task.to_owned();
+        if !space.is_empty() {
+            let found = channel(db, space, session)?;
+            if let Some(why) = not_free(&board[task], session).or(found.is_none().then_some("channel")) {
+                db.execute("UPDATE night_cards SET state='held',note=?2 WHERE task_id=?1 AND (state<>'held' OR note<>?2)", params![task, why])?;
+                continue;
+            }
+            thread = found.unwrap_or_default();
+            // The title may have been changed on the board since it was ticked.
+            if let Some(title) = board[task]["title"].as_str() {
+                db.execute("UPDATE night_cards SET title=?2 WHERE task_id=?1", params![task, title])?;
+            }
+        }
         let until = clock(db, int(&shift(db, ws)?, "endsAt"))?;
-        let brief = format!(
+        let brief = if space.is_empty() { format!(
             "Night shift until {until}. Please work on this card now.\n\n\
              - Work only in your own folder and branch, and commit there. Do not merge, and do not push to main.\n\
              - I am away. Put a question on this card with `century-board ask {task} --for you --body TEXT`, without --wait, and go on with what does not depend on the answer.\n\
              - When it is finished, move the card to review if the project has that column, and reply to this message: what you did, what you tested, what is left. If you are stuck, reply with why."
-        );
-        let id = send(db, task, session, &brief)?;
-        db.execute("UPDATE night_cards SET state='sent',note='',message_id=?2,sent_at=?3 WHERE task_id=?1", params![task, id, at])?;
+        ) } else { format!(
+            "Night shift until {until}. Please work on this card of the Space's #task-board now: {task}\n\n\
+             - Read it with `century-board card-show {task}`, then take it with `century-board card-claim {task}`. If somebody else has it, leave it and reply with that.\n\
+             - Work only in your own folder and branch, and commit there. Do not merge, and do not push to main.\n\
+             - I am away. Put a question here with `century-board ask {thread} --for you --body TEXT`, without --wait, and go on with what does not depend on the answer.\n\
+             - When it is finished, run `century-board card-move {task} review --summary TEXT`, and reply to this message: what you did, what you tested, what is left. If you are stuck, reply with why. Reply only then."
+        ) };
+        let id = send(db, &thread, session, &brief)?;
+        db.execute("UPDATE night_cards SET state='sent',note='',message_id=?2,sent_at=?3,thread_id=?4 WHERE task_id=?1", params![task, id, at, if space.is_empty() { "" } else { thread.as_str() }])?;
         busy.insert(session.to_owned());
         start.push(session.to_owned());
     }
@@ -583,7 +720,7 @@ pub(super) fn snapshot(db: &Connection) -> Result<Value> {
         row["answer"] = json!(body.map(|b| clipped(away::words(&b), 400)));
         Ok(())
     };
-    let mut cards = query(db, CARDS, "ORDER BY t.rank DESC,t.id", [])?;
+    let mut cards = query(db, CARDS, IN_ORDER, [])?;
     for c in &mut cards {
         said(c)?;
     }

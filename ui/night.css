@@ -8,6 +8,7 @@
 #page .nt-flag[data-tone="warn"], #page .nt-off { color: var(--warn-fg); }
 #page .mm-say .nt-off { color: var(--warn-fg); }
 #page .nt-said { white-space: pre-line; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+#page .mm-say .nt-ask { color: var(--fg-default); }
 #page .nt .nt-asked { margin-bottom: 8px; }
 #page .nt-pick { width: auto; max-width: 150px; }
 #page .nt-rules { margin: 0; border-radius: var(--card-radius); background: var(--r8-card); box-shadow: var(--r8-ring); }

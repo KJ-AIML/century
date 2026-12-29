@@ -357,3 +357,92 @@ fn a_database_from_before_the_night_shift_gets_its_columns() {
         assert_eq!(usd, (4.0, 0.0));
     }
 }
+
+/// A Space on this project, with #general and #dev.
+fn space(n: &Night) -> (String, String) {
+    let (general, dev) = (n.card("#general"), n.card("#dev"));
+    n.sql(&format!(
+        "INSERT INTO local_spaces(space_id,slug,name,workspace_id,local_ws_path,onboarded_at) VALUES('sp','s','S','{}','/x',1);
+         INSERT INTO local_space_channels(space_id,channel_id,local_task_id,room_id,kind) VALUES('sp','c1','{general}','r1','chat'),('sp','c2','{dev}','r2','chat');", n.ws));
+    (general, dev)
+}
+fn space_tick(n: &Night, board: Value) -> Value {
+    n.store.apply("night.tick", json!({"board": board})).unwrap()
+}
+
+#[test]
+fn a_space_card_is_briefed_in_the_agents_channel_and_done_when_it_answers() {
+    let n = Night::new();
+    let molt = n.agent("Molt", "Claude");
+    let (general, dev) = space(&n);
+    let pick = |id: &str, title: &str| n.store.apply("night.card", json!({"workspaceId": n.ws, "taskId": id, "spaceId": "sp", "title": title, "rank": 5.0, "sessionId": molt, "picked": true}));
+    assert!(pick("cp-1", "Pictures").unwrap_err().contains("in no channel"));
+    n.sql(&format!("INSERT INTO task_participants(task_id,session_id) VALUES('{dev}','{molt}')"));
+    assert!(pick("cp 1", "Pictures").is_err(), "not an ID");
+    assert!(n.store.apply("night.card", json!({"workspaceId": n.ws, "taskId": "cp-1", "spaceId": "other", "title": "x", "sessionId": molt, "picked": true})).is_err());
+    pick("cp-1", "Pictures").unwrap();
+    let own = n.card("Own");
+    n.op("night.card", json!({"taskId": own, "sessionId": molt, "picked": true}));
+
+    n.op("night.go", json!({"action": "now"}));
+    assert_eq!(n.store.apply("night.next", json!({})).unwrap(), json!([{"spaceId": "sp", "cardId": "cp-1"}]));
+    assert_eq!(space_tick(&n, json!({"cp-1": {"stage": "open", "assigneeId": "", "title": "Pictures 2"}}))["start"], json!([molt]));
+    assert_eq!((n.state("cp-1"), n.state(&own)), ("sent".into(), "".into()), "Space cards first, one at a time");
+    let row = n.night()["cards"][0].clone();
+    assert_eq!((field(&row, "title"), field(&row, "threadId"), field(&row, "spaceId")), ("Pictures 2", dev.as_str(), "sp"));
+    let inbox = n.store.apply("session.inbox", json!({"sessionId": molt})).unwrap().to_string();
+    assert!(inbox.contains("card-claim cp-1") && inbox.contains(&format!("ask {dev}")));
+    assert_eq!(n.store.apply("night.next", json!({})).unwrap(), json!([]));
+
+    // Other talk of the agent in the channel is no answer; the line card-move posts is one.
+    n.store.apply("message.post", json!({"taskId": dev, "author": "Molt", "sessionId": molt, "kind": "result", "body": "Done: card \"Other\""})).unwrap();
+    n.tick();
+    assert_eq!(n.state("cp-1"), "sent");
+    n.store.apply("message.post", json!({"taskId": dev, "author": "Molt", "sessionId": molt, "kind": "result", "body": "Ready for review: card \"Pictures 2\"\nTested."})).unwrap();
+    assert_eq!(n.tick()["start"], json!([molt]));
+    assert_eq!((n.state("cp-1"), n.state(&own)), ("done".into(), "sent".into()));
+    // #general comes first once the agent is in it.
+    n.sql(&format!("INSERT INTO task_participants(task_id,session_id) VALUES('{general}','{molt}')"));
+    assert_eq!(channel(&n.store.db.lock().unwrap(), "sp", &molt).unwrap(), Some(general));
+}
+
+#[test]
+fn a_space_card_somebody_else_took_or_that_cannot_be_read_waits_and_the_next_one_goes() {
+    let n = Night::new();
+    let molt = n.agent("Molt", "Claude");
+    let (general, _) = space(&n);
+    n.sql(&format!("INSERT INTO task_participants(task_id,session_id) VALUES('{general}','{molt}')"));
+    for (id, rank) in [("cp-1", 9), ("cp-2", 8)] {
+        n.op("night.card", json!({"taskId": id, "spaceId": "sp", "title": id, "rank": rank, "sessionId": molt, "picked": true}));
+    }
+    n.op("night.go", json!({"action": "now"}));
+    assert_eq!(space_tick(&n, json!({}))["start"], json!([]));
+    assert_eq!((n.state("cp-1"), n.state("cp-2")), ("held:offline".into(), "held:offline".into()));
+    assert_eq!(n.store.apply("night.next", json!({})).unwrap().as_array().unwrap().len(), 2, "looked up again");
+    let free = json!({"stage": "open", "assigneeId": "", "title": "cp"});
+    for (card, state) in [(json!({"stage": "in_progress", "assigneeId": "else"}), "held:taken"), (json!({"stage": "done"}), "held:finished"), (json!({"gone": true}), "held:gone")] {
+        n.sql("UPDATE night_cards SET state='',message_id=NULL");
+        assert_eq!(space_tick(&n, json!({"cp-1": card, "cp-2": free}))["start"], json!([molt]));
+        assert_eq!((n.state("cp-1"), n.state("cp-2")), (state.into(), "sent".into()));
+    }
+}
+
+#[test]
+fn an_older_board_keeps_its_night_cards_and_a_deleted_card_leaves_the_shift() {
+    let n = Night::new();
+    let molt = n.agent("Molt", "Claude");
+    let (a, b) = (n.card("A"), n.card("B"));
+    n.sql(&format!("DROP TABLE night_cards;
+        CREATE TABLE night_cards(workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+            session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, picked INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+            message_id TEXT, sent_at INTEGER NOT NULL DEFAULT 0, answer_id TEXT, done_at INTEGER NOT NULL DEFAULT 0);
+        INSERT INTO night_cards(workspace_id,task_id,session_id,state,sent_at) VALUES('{0}','{a}','{molt}','sent',7),('{0}','{b}','{molt}','',0);", n.ws));
+    for _ in 0..2 {
+        initialize(&n.store.db.lock().unwrap()).unwrap();
+    }
+    assert_eq!((n.state(&a), n.night()["cards"].as_array().unwrap().len()), ("sent".into(), 2));
+    n.store.apply("task.delete", json!({"taskId": a})).unwrap();
+    n.sql(&format!("DELETE FROM tasks WHERE id='{a}'"));
+    let left: i64 = n.store.db.lock().unwrap().query_row("SELECT count(*) FROM night_cards", [], |r| r.get(0)).unwrap();
+    assert_eq!(left, 1);
+}

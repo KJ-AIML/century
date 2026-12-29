@@ -146,7 +146,7 @@ const cardKey = (card) => `${card.updatedAt || 0}:${card.notes || 0}:${card.stag
 
 /**
  * Reads and writes. `app`: state, paint(), invoke(), loadSpace(spaceId), editCard(cardId), openFile(path),
- * goToCard(spaceId, cardId), goToTaskboard(), clearDrafts(keys), announce(text, error), errorText(err).
+ * goToCard(spaceId, cardId), goBack(view), clearDrafts(keys), announce(text, error), errorText(err).
  */
 export function installCardPage(app) {
   const { state } = app;
@@ -178,7 +178,7 @@ export function installCardPage(app) {
     const id = state.cardPage?.cardId, from = state.cardPage?.from;
     state.cardPage = null;
     // Opened from the Taskboard: back to it, not to this Space's own board.
-    if (from === "board") app.goToTaskboard(); else app.paint();
+    if (from === "board" || from === "night") app.goBack(from); else app.paint();
     if (id) document.querySelector(`#page [data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
   };
   async function write(form, submitter) {

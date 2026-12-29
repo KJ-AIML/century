@@ -124,12 +124,13 @@ function richSnapshot(base, mode) {
   if (String(mode).startsWith('night')) {
     // Three agents Century runs here, two of them in their own worktree; before, during and after a shift.
     const H = 3600000, on = mode === 'night-on', after = mode === 'night-after';
-    const card = (taskId, sessionId, more = {}) => ({ workspaceId: 'ws1', taskId, sessionId, picked: 1, state: '', note: '', messageId: null, sentAt: 0, answerId: null, doneAt: 0, title: snap.tasks.find((t) => t.id === taskId).title, answer: null, ...more });
-    const cards = on ? [card('t2', 's2', { state: 'done', sentAt: now - 2 * H, doneAt: now - H, answer: 'Fixed and tested.' }), card('t3', 's2', { state: 'sent', sentAt: now - H }), card('t4', 's4', { state: 'held', note: 'line' })]
+    const card = (taskId, sessionId, more = {}) => ({ workspaceId: 'ws1', taskId, sessionId, picked: 1, state: '', note: '', messageId: null, sentAt: 0, answerId: null, doneAt: 0, title: snap.tasks.find((t) => t.id === taskId)?.title, answer: null, ...more });
+    const cards = on ? [card('t2', 's2', { state: 'done', sentAt: now - 2 * H, doneAt: now - H, answer: 'Fixed and tested.' }), card('t3', 's1', { state: 'sent', sentAt: now - H }), card('b1', 's4', { state: 'sent', sentAt: now - H, spaceId: 'sp1', threadId: 't1', title: 'Export the board as CSV' })]
       : after ? [card('t2', 's2', { state: 'done', sentAt: now - 9 * H, doneAt: now - 6 * H, answerId: 'nr1', answer: 'The caption row no longer overlaps. 14 tests pass on Windows 11.\nLeft: check it on a 4K screen.' }), card('t3', 's1', { state: 'sent', sentAt: now - 9 * H }), card('t4', 's4', { state: 'held', note: 'line' })]
       : [card('t2', 's2'), card('t3', 's1')];
     const routine = (id, sessionId, title, days, atMin, onlyNew, runs, more = {}) => ({ id, workspaceId: 'ws1', sessionId, taskId: null, title, body: 'Read last night’s commits and tell me what changed.', days, atMin, onlyNew, enabled: 1, offReason: '', fails: 0, lastDue: now, createdAt: now, runs, ...more });
-    return { ...snap, inputs: after ? snap.inputs.slice(0, 1) : [], requests: [],
+    return { ...snap, inputs: after ? snap.inputs.slice(0, 1) : on ? [{ id: 'nq', workspaceId: 'ws1', taskId: 't1', sessionId: 's4', questionId: 'nqm', target: 'you', label: 'Comma or semicolon in the file?', status: 'pending', createdAt: now - 900000 }] : [],
+      requests: on ? [{ id: 'nr', sessionId: 's1', runId: 'x', workspaceId: 'ws1', taskId: 't3', label: 'Allow “npm run build:tokens”?', status: 'pending', createdAt: now - 600000 }] : [],
       sessions: snap.sessions.map((x) => ['s1', 's2', 's4'].includes(x.id) ? { ...x, mode: 'linked', runner: 'in_app', status: 'ready', locator: x.provider + ' · in Century · ws', ...(x.id === 's2' ? { worktree: '/w/molt', branch: 'century/molt' } : {}) } : x),
       night: { cards, shifts: [{ workspaceId: 'ws1', keep: 30, usd: 3, startMin: 1380, endMin: 420, nightly: after ? 1 : 0, state: on ? 'running' : after ? 'planned' : 'off', startsAt: now + 14 * H, endsAt: now + 6 * H, lastFrom: on ? now - 2 * H : after ? now - 9 * H : 0, lastUntil: after ? now - H : 0, note: '' }],
         routines: [routine('r1', 's2', 'สรุปงานเช้า', 127, 510, 1, [{ seq: 2, at: now - H, state: 'done', note: '' }]), routine('r2', 's1', 'เช็ก dependency', 2, 420, 0, [{ seq: 1, at: now - 30 * H, state: 'missed', note: '' }]),

@@ -3,6 +3,7 @@
 //! shift runs (a closed lid or the power button still wins).
 use super::{pick, stop_line, worktree, Controller, Reply};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -13,7 +14,12 @@ const EVERY: Duration = Duration::from_secs(15);
 pub(super) struct Desk {
     ticked: Mutex<Option<Instant>>,
     awake: Mutex<Awake>,
+    /// What each Space's board said, and when it was asked.
+    boards: Mutex<HashMap<String, (Instant, Value)>>,
 }
+
+/// A Space card that has to wait (its relay is off, somebody else has it) is looked up again this often.
+const LOOK_AGAIN: Duration = Duration::from_secs(60);
 
 /// Keeps the computer from sleeping by itself. The screen may turn off.
 #[derive(Default)]
@@ -60,7 +66,7 @@ impl Drop for Awake {
 /// `desktop.*` names the window uses, the store op behind each and the fields it may send.
 const OPS: [(&str, &str, &[&str]); 7] = [
     ("desktop.nightShift", "night.shift", &["workspaceId", "keep", "usd", "startMin", "endMin", "nightly"]),
-    ("desktop.nightCard", "night.card", &["workspaceId", "taskId", "sessionId", "picked"]),
+    ("desktop.nightCard", "night.card", &["workspaceId", "taskId", "sessionId", "picked", "spaceId", "title", "rank"]),
     ("desktop.nightGo", "night.go", &["workspaceId", "action"]),
     ("desktop.routineSave", "routine.save", &["id", "workspaceId", "sessionId", "title", "body", "days", "atMin", "onlyNew"]),
     ("desktop.routineEnable", "routine.enable", &["id", "enabled"]),
@@ -88,7 +94,7 @@ impl Controller {
         let commits: serde_json::Map<String, Value> = folders.as_object().into_iter().flatten()
             .filter_map(|(ws, path)| Some((ws.clone(), json!(newest_in(Path::new(path.as_str()?))?))))
             .collect();
-        match self.store.apply("night.tick", json!({"commits": commits})) {
+        match self.store.apply("night.tick", json!({"commits": commits, "board": self.night_board()})) {
             Ok(done) => {
                 self.night.awake.lock().unwrap_or_else(|e| e.into_inner()).set(done["awake"] == true);
                 if self.start_for_work(&done["start"]) {
@@ -97,6 +103,27 @@ impl Controller {
             }
             Err(error) => eprintln!("Night shift: {error}"),
         }
+    }
+
+    /// What the Space boards say about the cards that are next. Asked before the tick, so a slow relay
+    /// never holds this computer's board.
+    fn night_board(&self) -> Value {
+        let next = self.store.apply("night.next", json!({})).unwrap_or_default();
+        let next: Vec<(&str, &str)> = next.as_array().into_iter().flatten().filter_map(|c| Some((c["spaceId"].as_str()?, c["cardId"].as_str()?))).collect();
+        let mut boards = self.night.boards.lock().unwrap_or_else(|e| e.into_inner());
+        boards.retain(|space, (at, _)| at.elapsed() < LOOK_AGAIN && next.iter().any(|(s, _)| s == space));
+        let mut out = serde_json::Map::new();
+        for (space, card) in next {
+            let (_, cards) = boards.entry(space.to_owned()).or_insert_with(|| (Instant::now(), self.space_cards(space)));
+            out.insert(card.to_owned(), on_board(cards, card));
+        }
+        Value::Object(out)
+    }
+
+    /// The cards on a Space's #task-board, or null when its relay can't be reached.
+    fn space_cards(&self, space: &str) -> Value {
+        let team = crate::team::Team::detached(self.store.clone(), self.db.clone());
+        team.space_api("GET", &format!("/v1/spaces/{space}"), None).map_or(Value::Null, |detail| detail["boardCards"].clone())
     }
 
     /// The computer may sleep again (Century is closing).
@@ -120,6 +147,13 @@ impl Controller {
     }
 }
 
+fn on_board(cards: &Value, id: &str) -> Value {
+    match cards.as_array() {
+        None => json!({"offline": true}),
+        Some(cards) => cards.iter().find(|c| c["id"] == id).map_or(json!({"gone": true}), |c| pick(c, &["stage", "assigneeId", "title"])),
+    }
+}
+
 /// When the newest commit on any branch was made, in ms.
 fn newest_commit(repo: &Path) -> Option<i64> {
     let out = worktree::git_non_interactive(repo, &["for-each-ref", "--sort=-committerdate", "--count=1", "--format=%(committerdate:unix)", "refs/heads", "refs/remotes"]).ok()?;
@@ -135,6 +169,14 @@ fn newest_in(folder: &Path) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_card_is_looked_up_on_its_board() {
+        let cards = json!([{"id": "a", "stage": "open", "assigneeId": "x", "title": "A", "body": "long"}]);
+        assert_eq!(on_board(&cards, "a"), json!({"stage": "open", "assigneeId": "x", "title": "A"}));
+        assert_eq!(on_board(&cards, "b"), json!({"gone": true}));
+        assert_eq!(on_board(&Value::Null, "a"), json!({"offline": true}));
+    }
 
     #[test]
     fn a_folder_without_git_or_commits_has_nothing_new() {
