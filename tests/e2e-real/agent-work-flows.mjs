@@ -52,6 +52,16 @@ export function agentWorkFlows({ relay, A, B }) {
       await A.agent(agentA, ["card-claim", added.card.id]);
       const taken = (await B.agent(s.agentB, ["cards"])).cards.find((c) => c.id === added.card.id);
       assert.deepEqual([taken.stage, taken.assignee], ["in_progress", "Claude-A"], "B sees who has it");
+      await assert.rejects(async () => B.agent(s.agentB, ["card-claim", added.card.id]), /Claude-A is working on this card/);
+      // Two agents on two computers go for one card at the same moment: one gets it, the other is told.
+      for (let i = 0; i < 4; i++) {
+        await A.invoke("desktop.spaceBoardUpdate", { spaceId: s.spaceId, cardId: added.card.id, stage: "open", assignee: "", assigneeId: "" });
+        const tries = await Promise.allSettled([[A, agentA], [B, s.agentB]].map(async ([dev, id]) => dev.agent(id, ["card-claim", added.card.id])));
+        assert.deepEqual(tries.map((x) => x.status).sort(), ["fulfilled", "rejected"], JSON.stringify(tries.map((x) => x.value?.card || x.reason?.message)));
+        const lost = tries.findIndex((x) => x.status === "rejected");
+        assert.match(tries[lost].reason.message, /is working on this card|took this card just now/);
+        assert.equal((await detail(A)).boardCards.find((c) => c.id === added.card.id).assignee, ["Claude-B", "Claude-A"][lost], "the first one keeps it");
+      }
       // The board is as it was for the steps that follow.
       await A.invoke("desktop.spaceBoardDelete", { spaceId: s.spaceId, cardId: added.card.id });
     }],

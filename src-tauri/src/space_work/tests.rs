@@ -575,6 +575,8 @@ fn a_card_assigned_to_an_agent_reaches_it_and_the_agent_claims_and_finishes_it()
     let claimed = with(&hub, &dev, |cx| agent_op(cx, "card-claim", &args(&["b0"]), me)).unwrap();
     assert_eq!(claimed["card"]["stage"], "in_progress");
     assert_eq!(claimed["claimedBy"], "Claude-B");
+    let late = with(&hub, &dev, |cx| agent_op(cx, "card-claim", &args(&["b0"]), Some(&dev.lonely))).unwrap_err();
+    assert!(late.contains("Claude-B is working on this card"), "{late}");
     let bad = with(&hub, &dev, |cx| agent_op(cx, "card-move", &args(&["b0", "shipped"]), me)).unwrap_err();
     assert!(bad.contains("open, in_progress, review or done"), "{bad}");
     assert!(with(&hub, &dev, |cx| agent_op(cx, "card-move", &args(&["nope", "done"]), me)).is_err());

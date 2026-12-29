@@ -106,6 +106,8 @@ fn an_agents_pictures_go_to_the_relay_first_and_come_back_as_files() {
     assert!(run("card-note", &note).unwrap_err().contains("does not keep pictures"));
     assert!(seen.borrow().is_empty(), "an older relay gets nothing");
     hub.detail.borrow_mut()["cardPictures"] = json!(1);
+    assert!(run("card-note", &["b0", "--picture", "/a", "--picture", "/b", "--picture", "/c", "--picture", "/d", "--picture", "/e"]).unwrap_err().contains("At most 4"));
+    assert!(seen.borrow().is_empty(), "nothing is sent for a note that would be refused");
     run("card-note", &note).unwrap();
     assert_eq!(*seen.borrow(), [("sp1".to_owned(), "b0".to_owned(), "/tmp/after.png".to_owned())]);
     assert_eq!(hub.notes.borrow()[0]["pictures"], json!(["pic-1"]));

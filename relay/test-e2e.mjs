@@ -679,6 +679,18 @@ async function main() {
       await boardApi("DELETE", `/v1/spaces/${spaceId}/board/${other.id}`);
       await boardApi("DELETE", `${at}/activity/ca-e2e-picture`);
       assert.equal((await picture("GET", `${shots}/${shot.json.id}`)).status, 404, "removed with its note");
+      // One that no note took is gone after a day: not shown, not usable, and cleared by the next heartbeat.
+      const old = (await picture("POST", shots, png)).json;
+      const stored = (sql) => readdirSync(persistDir, { recursive: true }).filter((f) => f.endsWith(".sqlite")).reduce((n, f) => {
+        const db = new DatabaseSync(join(persistDir, f));
+        try { return db.prepare("SELECT 1 FROM sqlite_master WHERE name='space_card_pictures'").get() ? n + sql(db) : n; } finally { db.close(); }
+      }, 0);
+      assert.equal(stored((db) => db.prepare("UPDATE space_card_pictures SET created_at=created_at-86400001 WHERE id=?").run(old.id).changes), 1);
+      assert.equal((await picture("GET", `${shots}/${old.id}`)).status, 404);
+      await refused(note({ kind: "evidence", pictures: [old.id] }), 409);
+      await boardApi("POST", `/v1/spaces/${spaceId}/presence`, { deviceId: "activity-dev", deviceName: "Mac", platform: "darwin", agents: [] });
+      await boardApi("POST", `/v1/spaces/${spaceId}/presence`, { deviceId: "activity-dev", left: true });
+      assert.equal(stored((db) => db.prepare("SELECT count(*) n FROM space_card_pictures WHERE id=?").get(old.id).n + db.prepare("SELECT count(*) n FROM space_card_picture_chunks WHERE picture_id=?").get(old.id).n), 0);
       const last = (await picture("POST", shots, png)).json;
       // The newest 500 moves are kept, and moves never push a note out or use up its room.
       for (let i = 0; i < 505; i++) await boardApi("PATCH", at, { stage: i % 2 ? "review" : "open", by: "KJ" });

@@ -499,6 +499,7 @@ export class SpaceHub extends DurableObject<Env> {
           created_at INTEGER NOT NULL
         );
         CREATE INDEX IF NOT EXISTS card_pictures_card ON space_card_pictures(space_id, card_id);
+        CREATE INDEX IF NOT EXISTS card_pictures_note ON space_card_pictures(space_id, note_id, created_at);
         CREATE TABLE IF NOT EXISTS space_card_picture_chunks (
           picture_id TEXT NOT NULL,
           idx INTEGER NOT NULL,
@@ -1805,7 +1806,7 @@ export class SpaceHub extends DurableObject<Env> {
     if (count >= ACTIVITY_CARD_MAX) return { status: 409, bodyJson: JSON.stringify({ error: "This card is full. Go on in a new card." }) };
     const pictures: ActivityPicture[] = [];
     for (const id of row.pictures) {
-      const p = this.ctx.storage.sql.exec("SELECT id, name, mime, size FROM space_card_pictures WHERE id = ? AND space_id = ? AND card_id = ? AND note_id = ''", id, spaceId, cardId).toArray()[0];
+      const p = this.ctx.storage.sql.exec("SELECT id, name, mime, size FROM space_card_pictures WHERE id = ? AND space_id = ? AND card_id = ? AND note_id = '' AND created_at > ?", id, spaceId, cardId, Date.now() - PICTURE_UNUSED_MS).toArray()[0];
       if (!p) return { status: 409, bodyJson: JSON.stringify({ error: "That picture is no longer here. Add it again." }) };
       pictures.push({ id: String(p.id), name: String(p.name), mime: String(p.mime), size: Number(p.size) });
     }
@@ -1836,12 +1837,18 @@ export class SpaceHub extends DurableObject<Env> {
     this.ctx.storage.sql.exec(`DELETE FROM space_card_pictures WHERE ${where}`, ...args);
   }
 
+  /** A picture no note took within a day. Asked at every upload and heartbeat, so it goes while any computer is on. */
+  private dropUnusedPictures(spaceId: string, now: number): void {
+    const args = [spaceId, now - PICTURE_UNUSED_MS] as const, where = "space_id = ? AND note_id = '' AND created_at <= ?";
+    if (this.ctx.storage.sql.exec(`SELECT 1 FROM space_card_pictures WHERE ${where} LIMIT 1`, ...args).toArray().length) this.dropPictures(where, ...args);
+  }
+
   /** Keeps one picture for a card (type, size and first bytes were checked by the Worker). A note takes it by its ID. */
   async addCardPicture(spaceId: string, cardId: string, mime: string, name: string, bytes: Uint8Array): Promise<SpaceRpcResult> {
     if (!this.hasCard(spaceId, cardId)) return { status: 404, bodyJson: JSON.stringify({ error: "Card not found." }) };
     const now = Date.now(), id = crypto.randomUUID();
     return this.ctx.storage.transactionSync(() => {
-      this.dropPictures("space_id = ? AND note_id = '' AND created_at < ?", spaceId, now - PICTURE_UNUSED_MS);
+      this.dropUnusedPictures(spaceId, now);
       const used = Number(this.ctx.storage.sql.exec("SELECT coalesce(sum(size), 0) AS n FROM space_card_pictures WHERE space_id = ?", spaceId).one().n);
       if (used + bytes.byteLength > SPACE_PICTURE_BYTES_MAX) {
         return { status: 507, bodyJson: JSON.stringify({ error: "This Space is out of room for pictures (200 MB). Remove some from its cards first." }) };
@@ -1855,7 +1862,7 @@ export class SpaceHub extends DurableObject<Env> {
   }
 
   async cardPicture(spaceId: string, cardId: string, id: string): Promise<SpaceRpcResult & { bytes?: Uint8Array; mime?: string; name?: string }> {
-    const row = this.ctx.storage.sql.exec("SELECT name, mime, size FROM space_card_pictures WHERE id = ? AND space_id = ? AND card_id = ?", id, spaceId, cardId).toArray()[0];
+    const row = this.ctx.storage.sql.exec("SELECT name, mime, size FROM space_card_pictures WHERE id = ? AND space_id = ? AND card_id = ? AND (note_id <> '' OR created_at > ?)", id, spaceId, cardId, Date.now() - PICTURE_UNUSED_MS).toArray()[0];
     if (!row) return { status: 404, bodyJson: JSON.stringify({ error: "That picture is no longer on the card." }) };
     const out = new Uint8Array(Number(row.size));
     let at = 0;
@@ -2450,6 +2457,7 @@ export class SpaceHub extends DurableObject<Env> {
     const now = Date.now();
     const seen = payload.offline === true ? now - ONLINE_WINDOW_MS - 1 : now;
     this.recordHeartbeat(spaceId, deviceId, deviceName, platform, wsPath, agents, seen);
+    this.dropUnusedPictures(spaceId, now);
     return { status: 200, bodyJson: JSON.stringify({ ok: true, ...(payload.offline === true ? { offline: true } : {}) }) };
   }
 

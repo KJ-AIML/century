@@ -356,14 +356,14 @@ fn channel(db: &Connection, space: &str, session: &str) -> Result<Option<String>
         .optional()?)
 }
 
-/// The agent's answer about a Space card. Its channel has other talk too: a reply to the brief, or the
-/// line `card-move` posts, which names the card.
+/// The agent's answer about a Space card. Its channel has other talk too, so only a reply to the brief
+/// counts. `card-move` replies to it as well: it finds the brief by the `card-claim` line in it.
 fn space_answer(db: &Connection, c: &Value) -> Result<Option<String>> {
     Ok(db
         .query_row(
             "SELECT id FROM messages WHERE task_id=?1 AND session_id=?2 AND seq>(SELECT seq FROM messages WHERE id=?3)
-             AND (reply_to=?3 OR kind='result' AND instr(body,'card \"'||?4||'\"')>0) ORDER BY seq DESC LIMIT 1",
-            [field(c, "threadId"), field(c, "sessionId"), field(c, "messageId"), field(c, "title")],
+             AND reply_to=?3 ORDER BY seq DESC LIMIT 1",
+            [field(c, "threadId"), field(c, "sessionId"), field(c, "messageId")],
             |r| r.get(0),
         )
         .optional()?)
@@ -481,7 +481,7 @@ fn next_space_cards(db: &Connection) -> Result<Value> {
             if !open || busy.contains(field(&c, "sessionId")) {
                 busy.insert(field(&c, "sessionId").to_owned());
             } else if !field(&c, "spaceId").is_empty() && (fresh || !c["messageId"].is_string()) {
-                out.push(json!({"spaceId": c["spaceId"], "cardId": c["taskId"]}));
+                out.push(json!({"spaceId": c["spaceId"], "cardId": c["taskId"], "held": !fresh && c["state"] == "held"}));
             }
         }
     }
@@ -549,7 +549,7 @@ fn hand_out(db: &Connection, ws: &str, at: i64, board: &Value) -> Result<Vec<Str
              - When it is finished, move the card to review if the project has that column, and reply to this message: what you did, what you tested, what is left. If you are stuck, reply with why."
         ) } else { format!(
             "Night shift until {until}. Please work on this card of the Space's #task-board now: {task}\n\n\
-             - Read it with `century-board card-show {task}`, then take it with `century-board card-claim {task}`. If somebody else has it, leave it and reply with that.\n\
+             - Read it with `century-board card-show {task}`, then take it: century-board card-claim {task} (if somebody else has it, leave it and reply with that).\n\
              - Work only in your own folder and branch, and commit there. Do not merge, and do not push to main.\n\
              - I am away. Put a question here with `century-board ask {thread} --for you --body TEXT`, without --wait, and go on with what does not depend on the answer.\n\
              - When it is finished, run `century-board card-move {task} review --summary TEXT`, and reply to this message: what you did, what you tested, what is left. If you are stuck, reply with why. Reply only then."

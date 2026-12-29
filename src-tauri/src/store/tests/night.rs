@@ -385,20 +385,24 @@ fn a_space_card_is_briefed_in_the_agents_channel_and_done_when_it_answers() {
     n.op("night.card", json!({"taskId": own, "sessionId": molt, "picked": true}));
 
     n.op("night.go", json!({"action": "now"}));
-    assert_eq!(n.store.apply("night.next", json!({})).unwrap(), json!([{"spaceId": "sp", "cardId": "cp-1"}]));
+    assert_eq!(n.store.apply("night.next", json!({})).unwrap(), json!([{"spaceId": "sp", "cardId": "cp-1", "held": false}]));
     assert_eq!(space_tick(&n, json!({"cp-1": {"stage": "open", "assigneeId": "", "title": "Pictures 2"}}))["start"], json!([molt]));
     assert_eq!((n.state("cp-1"), n.state(&own)), ("sent".into(), "".into()), "Space cards first, one at a time");
     let row = n.night()["cards"][0].clone();
     assert_eq!((field(&row, "title"), field(&row, "threadId"), field(&row, "spaceId")), ("Pictures 2", dev.as_str(), "sp"));
     let inbox = n.store.apply("session.inbox", json!({"sessionId": molt})).unwrap().to_string();
-    assert!(inbox.contains("card-claim cp-1") && inbox.contains(&format!("ask {dev}")));
+    assert!(inbox.contains("century-board card-claim cp-1 ") && inbox.contains(&format!("ask {dev}")));
     assert_eq!(n.store.apply("night.next", json!({})).unwrap(), json!([]));
 
-    // Other talk of the agent in the channel is no answer; the line card-move posts is one.
+    // Other talk of the agent in the channel is no answer; a reply to the brief is, and card-move replies to it.
     n.store.apply("message.post", json!({"taskId": dev, "author": "Molt", "sessionId": molt, "kind": "result", "body": "Done: card \"Other\""})).unwrap();
     n.tick();
     assert_eq!(n.state("cp-1"), "sent");
-    n.store.apply("message.post", json!({"taskId": dev, "author": "Molt", "sessionId": molt, "kind": "result", "body": "Ready for review: card \"Pictures 2\"\nTested."})).unwrap();
+    n.store.apply("message.post", json!({"taskId": dev, "author": "Molt", "sessionId": molt, "kind": "result", "body": "Ready for review: card \"Pictures 2\""})).unwrap();
+    n.tick();
+    assert_eq!(n.state("cp-1"), "sent", "another card may have the same name");
+    let brief = row["messageId"].as_str().unwrap();
+    n.store.apply("message.post", json!({"author": "Molt", "sessionId": molt, "replyTo": brief, "body": "Ready for review: card \"Pictures 2\"\nTested."})).unwrap();
     assert_eq!(n.tick()["start"], json!([molt]));
     assert_eq!((n.state("cp-1"), n.state(&own)), ("done".into(), "sent".into()));
     // #general comes first once the agent is in it.

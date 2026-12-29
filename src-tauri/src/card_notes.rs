@@ -15,6 +15,8 @@ use std::path::Path;
 
 const OLD_RELAY: &str = "This Space's relay does not keep notes on cards yet. Deploy the latest relay first.";
 const NO_PICTURES: &str = "This Space's relay does not keep pictures on cards yet. Deploy the latest relay first.";
+/// The relay's limit (card-activity.ts).
+const MAX_PICTURES: usize = 4;
 const KINDS: &str = "comment, source, evidence, approve or changes";
 
 /// How a picture gets to the relay and back (card_pictures.rs): `(space, card, {path} | {id, mime})`.
@@ -196,8 +198,17 @@ fn agent_op(cx: &Ctx, pictures: &Pictures, op: &str, args: &[String], env_sessio
     if !shots.is_empty() && detail["cardPictures"] != 1 {
         return Err(NO_PICTURES.into());
     }
+    if shots.len() > MAX_PICTURES {
+        return Err(format!("At most {MAX_PICTURES} pictures on one note."));
+    }
+    // All of them are checked before the first is sent.
+    let mut paths = Vec::new();
     for file in shots {
-        let path = std::path::absolute(file).map_err(|e| format!("Could not read {file}: {e}"))?;
+        let path = std::path::absolute(file).map_err(|e| format!("{file}: {e}"))?;
+        crate::store::guest::may_open(&path)?;
+        paths.push(path);
+    }
+    for path in paths {
         sent.push((pictures.send)(&space_id, text(&card["id"]), &json!({"path": path}))?["id"].clone());
     }
     let note = json!({"kind": kind, "verdict": verdict, "body": body, "links": links, "pictures": sent});

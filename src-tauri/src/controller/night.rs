@@ -109,11 +109,12 @@ impl Controller {
     /// never holds this computer's board.
     fn night_board(&self) -> Value {
         let next = self.store.apply("night.next", json!({})).unwrap_or_default();
-        let next: Vec<(&str, &str)> = next.as_array().into_iter().flatten().filter_map(|c| Some((c["spaceId"].as_str()?, c["cardId"].as_str()?))).collect();
+        let next: Vec<(&str, &str, bool)> = next.as_array().into_iter().flatten().filter_map(|c| Some((c["spaceId"].as_str()?, c["cardId"].as_str()?, c["held"] == true))).collect();
         let mut boards = self.night.boards.lock().unwrap_or_else(|e| e.into_inner());
-        boards.retain(|space, (at, _)| at.elapsed() < LOOK_AGAIN && next.iter().any(|(s, _)| s == space));
+        // A card that is about to go out for the first time is always looked up; one that waits, once a minute.
+        boards.retain(|space, (at, _)| at.elapsed() < LOOK_AGAIN && next.iter().any(|(s, ..)| s == space) && next.iter().all(|(s, _, held)| s != space || *held));
         let mut out = serde_json::Map::new();
-        for (space, card) in next {
+        for (space, card, _) in next {
             let (_, cards) = boards.entry(space.to_owned()).or_insert_with(|| (Instant::now(), self.space_cards(space)));
             out.insert(card.to_owned(), on_board(cards, card));
         }
