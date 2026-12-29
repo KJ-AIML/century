@@ -131,5 +131,7 @@ export const SPACE_TABLES = [
   "space_issues",
   "space_board_cards",
   "space_card_activity",
+  "space_card_pictures",
+  "space_card_picture_chunks",
   "space_devices",
 ] as const;

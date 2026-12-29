@@ -1,6 +1,6 @@
 // Night shift and routines (ui/night.js): what the page says before, during and after a shift.
 import assert from "node:assert/strict";
-import { cardState, dayWords, nightAgents, nightPage, quietAgents, routineDialog, shiftCards } from "../ui/night.js";
+import { cardState, dayWords, nightAgents, nightAsks, nightPage, quietAgents, routineDialog, shiftCards } from "../ui/night.js";
 import { detectEvents, needsEvents } from "../ui/notify.js";
 import { setChatLang } from "../ui/chat-th.js";
 
@@ -49,6 +49,33 @@ assert.equal(cardState(card({ state: "sent", sentAt: now }), session("molt", { s
 assert.equal(cardState(card({ state: "held", note: "line" }), null, true).tone, "warn");
 assert.deepEqual([dayWords(127), dayWords(62), dayWords(2 | 32)], ["Every day", "Weekdays", "Mon, Fri"]);
 
+// An agent that waits for an answer: a permission stops it, a question it left does not.
+const input = (sessionId, label) => ({ id: "i" + sessionId, workspaceId: "a", taskId: "1", sessionId, questionId: "q", target: "you", label, status: "pending", createdAt: now });
+const request = { id: "p", workspaceId: "a", taskId: "1", sessionId: "molt", runId: "r", label: "Run " + evil, status: "pending", createdAt: now };
+const onShift = { shifts: [shift({ state: "running", endsAt: now + H, lastFrom: now - H })], cards: [card({ state: "sent", sentAt: now - H }), card({ taskId: "4", title: "Checked", sessionId: "jackal", state: "sent", sentAt: now - H })] };
+const waits = data(onShift, { inputs: [input("molt", "Later?"), input("jackal", "Comma?")], requests: [request] });
+assert.deepEqual(nightAsks(waits, "a").get("molt").map((x) => x.stopped), [true, false], "what stops it comes first");
+html = page(waits);
+assert.match(html, /1 agent is stopped until you answer\. 2 more questions can wait until morning\./);
+assert.match(html, /data-card="1"[\s\S]*Asks: Run &lt;img[\s\S]*Stopped until you answer[\s\S]*data-act="needs-you"[\s\S]*data-card="4"[\s\S]*Asks: Comma\?[\s\S]*Working, 1 question/);
+assert.doesNotMatch(html, /<img src=x/);
+assert.doesNotMatch(page(data(onShift)), /Asks:|can wait|stopped until/);
+assert.doesNotMatch(page(data({ ...onShift, cards: [card({ state: "done" })] }, { inputs: [input("molt", "Later?")] })), /Asks:/, "only of a card in hand");
+
+// Cards of a Space whose folder is this project come first; what others work on is left out.
+const spaced = (night, boards) => ({ data: data(night, { localSpaces: { spaces: [{ spaceId: "sp", workspaceId: "a" }, { spaceId: "far", workspaceId: "b" }], channels: [] } }), workspaceId: "a", settings: { language: "en" }, spacesList: [{ id: "sp", name: "Crew" }, { id: "far", name: "Far" }], boards });
+const board = { sp: { detail: { boardCards: [{ id: "c1", title: "Shared " + evil, stage: "open", assignee: "Molt", assigneeId: "molt", rank: 4 }, { id: "c2", title: "Taken", stage: "in_progress", assignee: "Sam", assigneeId: "x" }, { id: "c3", title: "Over", stage: "done" }, { id: "c4", title: "For Sam", stage: "open", assignee: "Sam", assigneeId: "x" }] } }, far: { detail: { boardCards: [{ id: "f1", title: "Elsewhere", stage: "open" }] } } };
+html = nightPage(spaced({}, board));
+assert.deepEqual([...html.matchAll(/data-card="([^"]+)"/g)].map((m) => m[1]), ["c1", "c4", "1"]);
+assert.match(html, /data-id="c1" data-session="molt" data-space="sp"[\s\S]*Space board · Molt[\s\S]*Assigned to Sam[\s\S]*This computer · Molt/);
+assert.doesNotMatch(html, /<img src=x/);
+const shared = { taskId: "c2", spaceId: "sp", title: "Taken" };
+assert.match(nightPage(spaced({}, {})), /Reading the board of Crew/);
+assert.match(nightPage(spaced({ cards: [card(shared)] }, { sp: { error: "x" } })), /data-card="c2"[\s\S]*Could not read the board of Crew/, "a ticked card stays when its board can't be read");
+html = nightPage(spaced({ shifts: onShift.shifts, cards: [card({ ...shared, state: "held", note: "taken" }), card({ taskId: "c3", spaceId: "sp", title: "Over", state: "done", sessionId: "jackal" })] }, board));
+assert.match(html, /data-card="c2"[\s\S]*Somebody else is on it/);
+assert.match(html, /data-act="ab-open" data-id="c3"[^>]*data-place="sp"/, "opens on its Space's board");
+
 // During a shift its questions make no notice; afterwards they do.
 const asking = (state) => data({ shifts: [shift({ state })], cards: [card({ state: "sent" })] }, { inputs: [{ id: "i", workspaceId: "a", taskId: "1", sessionId: "molt", questionId: "q", target: "you", label: "Which?", status: "pending", createdAt: now }] });
 assert.equal(quietAgents(asking("running")).has("molt"), true);
@@ -86,6 +113,12 @@ if (app) {
     };
     await p.click('#nav [data-view="night"]');
     await p.until(p.q("#nt-startMin"), "the rules");
+    // The Space's board is read when the page opens, and a ticked card goes with its Space, name and place.
+    await p.until(p.q('[data-card="b1"]'), "the Space's cards");
+    await p.run(`(() => { const core = window.__TAURI__.core, send = core.invoke; core.invoke = (cmd, args) => { if (args?.op === "desktop.nightCard") window.__card = args.payload; return send(cmd, args); }; })()`);
+    await p.run(`(() => { const x = ${p.q('[data-card="b1"] .nt-pick')}; x.value = "s1"; x.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    await p.until("window.__card", "sent");
+    assert.deepEqual(await p.run("window.__card"), { workspaceId: "ws1", taskId: "b1", sessionId: "s1", picked: true, spaceId: "sp1", title: "WebSocket hibernation for rooms", rank: 0 });
     await p.run(`${p.q("#nt-startMin")}.focus()`);
     await p.type("#nt-startMin", "21:15");
     await again();

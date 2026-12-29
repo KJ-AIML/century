@@ -575,6 +575,8 @@ fn a_card_assigned_to_an_agent_reaches_it_and_the_agent_claims_and_finishes_it()
     let claimed = with(&hub, &dev, |cx| agent_op(cx, "card-claim", &args(&["b0"]), me)).unwrap();
     assert_eq!(claimed["card"]["stage"], "in_progress");
     assert_eq!(claimed["claimedBy"], "Claude-B");
+    let late = with(&hub, &dev, |cx| agent_op(cx, "card-claim", &args(&["b0"]), Some(&dev.lonely))).unwrap_err();
+    assert!(late.contains("Claude-B is working on this card"), "{late}");
     let bad = with(&hub, &dev, |cx| agent_op(cx, "card-move", &args(&["b0", "shipped"]), me)).unwrap_err();
     assert!(bad.contains("open, in_progress, review or done"), "{bad}");
     assert!(with(&hub, &dev, |cx| agent_op(cx, "card-move", &args(&["nope", "done"]), me)).is_err());
@@ -587,6 +589,7 @@ fn a_card_assigned_to_an_agent_reaches_it_and_the_agent_claims_and_finishes_it()
     let reply = rows.iter().find(|m| m["replyTo"] == brief["id"]).expect("a reply under the brief");
     assert_eq!(reply["body"], "Done: card \"Unrelated\"");
     assert_eq!(reply["sessionId"], dev.agent.as_str());
+    assert!(with(&hub, &dev, |cx| agent_op(cx, "card-claim", &args(&["b0"]), Some(&dev.lonely))).unwrap_err().contains("in review or done already"));
     // All done: `cards` hides it without --all.
     assert_eq!(with(&hub, &dev, |cx| agent_op(cx, "cards", &[], me)).unwrap()["cards"].as_array().unwrap().len(), 0);
 }

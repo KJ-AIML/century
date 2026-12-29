@@ -14,6 +14,20 @@ export const ACTIVITY_CARD_MAX = 2_000;
 /** Moves and new assignees one card keeps, the newest. They never use up the room for notes. */
 export const ACTIVITY_MOVES_MAX = 500;
 
+/** Pictures on a card (a screenshot as evidence): how many one note takes, how big one may be, and
+ *  how much a Space keeps in all. One that no note took within a day is dropped. */
+export const NOTE_PICTURES_MAX = 4;
+export const PICTURE_BYTES_MAX = 10 * 1024 * 1024;
+export const SPACE_PICTURE_BYTES_MAX = 200 * 1024 * 1024;
+export const PICTURE_UNUSED_MS = 24 * 60 * 60 * 1000;
+
+export interface ActivityPicture {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+}
+
 export interface ActivityLink {
   /** An http(s) address, or "" when the link is a file. */
   url: string;
@@ -28,6 +42,8 @@ export interface Activity {
   body: string;
   verdict: string;
   links: ActivityLink[];
+  /** IDs of pictures uploaded to this card before; the hub fills in the rest. */
+  pictures: string[];
   author: string;
   authorId: string;
   device: string;
@@ -77,14 +93,19 @@ export function checkedActivity(payload: Record<string, unknown>): Activity | st
     if (url.length > 2_000) return "That address is too long.";
     links.push({ url, path, label: line(row.label, 120) });
   }
+  const shown = payload.pictures ?? [];
+  if (!Array.isArray(shown)) return "The pictures must be a list.";
+  if (shown.length > NOTE_PICTURES_MAX) return `At most ${NOTE_PICTURES_MAX} pictures.`;
+  if (!shown.every((id) => typeof id === "string" && /^[0-9a-f-]{36}$/.test(id))) return "Invalid picture ID.";
+  const pictures = [...new Set(shown as string[])];
   if (kind === "source" && !links.length) return "Add the address or file of the source.";
-  if (!body && !links.length && kind !== "review") return "Write something or add a link.";
+  if (!body && !links.length && !pictures.length && kind !== "review") return "Write something or add a link.";
   const author = line(payload.author, 80);
   if (!author) return "Say who wrote this.";
   const authorId = typeof payload.authorId === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(payload.authorId) ? payload.authorId : "";
   // Its own ID makes sending again after a lost answer give the row it already made.
   const id = typeof payload.id === "string" && /^ca-[A-Za-z0-9-]{8,90}$/.test(payload.id) ? payload.id : "";
-  return { id, kind, body, verdict, links, author, authorId, device: line(payload.device, 80) };
+  return { id, kind, body, verdict, links, pictures, author, authorId, device: line(payload.device, 80) };
 }
 
 /** Who changed a card, for the rows the hub writes itself. */
@@ -98,7 +119,7 @@ export function actorOf(payload: Record<string, unknown>): { by: string; byId: s
 
 /** A stored row as clients read it. */
 export function activityRow(row: Record<string, unknown>) {
-  let data: { links?: unknown; from?: unknown; to?: unknown } = {};
+  let data: { links?: unknown; pictures?: unknown; from?: unknown; to?: unknown } = {};
   try {
     data = JSON.parse(String(row.data_json || "{}"));
   } catch {
@@ -110,6 +131,7 @@ export function activityRow(row: Record<string, unknown>) {
     body: String(row.body),
     verdict: String(row.verdict),
     links: Array.isArray(data.links) ? (data.links as ActivityLink[]) : [],
+    pictures: Array.isArray(data.pictures) ? (data.pictures as ActivityPicture[]) : [],
     from: String(data.from ?? ""),
     to: String(data.to ?? ""),
     author: String(row.author),

@@ -1,4 +1,5 @@
-import { ACTIVITY_CARD_MAX, ACTIVITY_MOVES_MAX, ACTIVITY_READ_MAX, activityRow, actorOf, checkedActivity } from "./card-activity";
+import { ACTIVITY_CARD_MAX, ACTIVITY_MOVES_MAX, ACTIVITY_READ_MAX, PICTURE_UNUSED_MS, SPACE_PICTURE_BYTES_MAX, activityRow, actorOf, checkedActivity, type ActivityPicture } from "./card-activity";
+import { FILE_CHUNK_BYTES } from "./files";
 import { deviceInvite, deviceSchema, type InviteAction } from "./device-invites";
 import { DurableObject } from "cloudflare:workers";
 import {
@@ -487,6 +488,25 @@ export class SpaceHub extends DurableObject<Env> {
           created_at INTEGER NOT NULL
         );
         CREATE INDEX IF NOT EXISTS card_activity_card ON space_card_activity(space_id, card_id, seq);
+        CREATE TABLE IF NOT EXISTS space_card_pictures (
+          id TEXT PRIMARY KEY,
+          space_id TEXT NOT NULL,
+          card_id TEXT NOT NULL,
+          note_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          mime TEXT NOT NULL,
+          size INTEGER NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS card_pictures_card ON space_card_pictures(space_id, card_id);
+        CREATE INDEX IF NOT EXISTS card_pictures_note ON space_card_pictures(space_id, note_id, created_at);
+        CREATE TABLE IF NOT EXISTS space_card_picture_chunks (
+          picture_id TEXT NOT NULL,
+          idx INTEGER NOT NULL,
+          space_id TEXT NOT NULL,
+          data BLOB NOT NULL,
+          PRIMARY KEY(picture_id, idx)
+        );
       `);
       // W3 perf: a revision per Space that moves on every change a device would repaint for
       // (the Space row, channels, files, issues, board cards), kept by triggers so no write
@@ -1006,6 +1026,8 @@ export class SpaceHub extends DurableObject<Env> {
         // Feature flag: board/:id/activity exists, cards carry `notes` and `review`, and PATCH
         // board/:id takes `by`, `byId` and `device` (who moved or assigned it).
         cardActivity: 1,
+        // Feature flag: board/:id/pictures exists, and a note takes `pictures` (their IDs).
+        cardPictures: 1,
         // Feature flag (turn-taking): channels carry `turns` {mode, pipeline, hops} and
         // PATCH /channels/:id accepts it.
         channelTurns: 1,
@@ -1636,6 +1658,8 @@ export class SpaceHub extends DurableObject<Env> {
       bodyJson: JSON.stringify({ error: "The board changed while you were moving this card. Refresh and try again." }),
     };
     if (payload.fromStage !== undefined && payload.fromStage !== from) return conflict;
+    // Who the sender saw on it: two agents that take a card nobody has, one gets it.
+    if (payload.fromAssigneeId !== undefined && payload.fromAssigneeId !== String(existing.assignee_id ?? "")) return conflict;
     const hasBefore = Object.prototype.hasOwnProperty.call(payload, "before");
     const before = payload.before;
     if (hasBefore && before !== null && typeof before !== "string") {
@@ -1782,20 +1806,75 @@ export class SpaceHub extends DurableObject<Env> {
     }
     const count = Number(this.ctx.storage.sql.exec("SELECT count(*) AS n FROM space_card_activity WHERE space_id = ? AND card_id = ? AND kind NOT IN ('move','assign')", spaceId, cardId).one().n);
     if (count >= ACTIVITY_CARD_MAX) return { status: 409, bodyJson: JSON.stringify({ error: "This card is full. Go on in a new card." }) };
+    const pictures: ActivityPicture[] = [];
+    for (const id of row.pictures) {
+      const p = this.ctx.storage.sql.exec("SELECT id, name, mime, size FROM space_card_pictures WHERE id = ? AND space_id = ? AND card_id = ? AND note_id = '' AND created_at > ?", id, spaceId, cardId, Date.now() - PICTURE_UNUSED_MS).toArray()[0];
+      if (!p) return { status: 409, bodyJson: JSON.stringify({ error: "That picture is no longer here. Add it again." }) };
+      pictures.push({ id: String(p.id), name: String(p.name), mime: String(p.mime), size: Number(p.size) });
+    }
     const now = Date.now();
     const id = this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec("UPDATE space_board_cards SET updated_at = ? WHERE space_id = ? AND id = ?", now, spaceId, cardId);
-      return this.addActivity(spaceId, cardId, row, { links: row.links }, now);
+      const note = this.addActivity(spaceId, cardId, row, { links: row.links, ...(pictures.length ? { pictures } : {}) }, now);
+      for (const p of pictures) this.ctx.storage.sql.exec("UPDATE space_card_pictures SET note_id = ? WHERE id = ?", note, p.id);
+      return note;
     });
     return { status: 200, bodyJson: JSON.stringify({ item: activityRow(read(id)) }) };
   }
 
   /** Take back something written on a card. The hub's own rows (moves) stay. */
   async deleteCardActivity(spaceId: string, cardId: string, id: string): Promise<SpaceRpcResult> {
-    const gone = this.ctx.storage.sql
-      .exec("DELETE FROM space_card_activity WHERE space_id = ? AND card_id = ? AND id = ? AND kind NOT IN ('move','assign') RETURNING id", spaceId, cardId, id)
-      .toArray().length;
+    const gone = this.ctx.storage.transactionSync(() => {
+      const rows = this.ctx.storage.sql
+        .exec("DELETE FROM space_card_activity WHERE space_id = ? AND card_id = ? AND id = ? AND kind NOT IN ('move','assign') RETURNING id", spaceId, cardId, id)
+        .toArray().length;
+      if (rows) this.dropPictures("space_id = ? AND card_id = ? AND note_id = ?", spaceId, cardId, id);
+      return rows;
+    });
     return gone ? { status: 200, bodyJson: JSON.stringify({ ok: true }) } : { status: 404, bodyJson: JSON.stringify({ error: "That note is no longer on the card." }) };
+  }
+
+  private dropPictures(where: string, ...args: (string | number)[]): void {
+    this.ctx.storage.sql.exec(`DELETE FROM space_card_picture_chunks WHERE picture_id IN (SELECT id FROM space_card_pictures WHERE ${where})`, ...args);
+    this.ctx.storage.sql.exec(`DELETE FROM space_card_pictures WHERE ${where}`, ...args);
+  }
+
+  /** A picture no note took within a day. Asked at every upload and heartbeat, so it goes while any computer is on. */
+  private dropUnusedPictures(spaceId: string, now: number): void {
+    const args = [spaceId, now - PICTURE_UNUSED_MS] as const, where = "space_id = ? AND note_id = '' AND created_at <= ?";
+    if (this.ctx.storage.sql.exec(`SELECT 1 FROM space_card_pictures WHERE ${where} LIMIT 1`, ...args).toArray().length) this.dropPictures(where, ...args);
+  }
+
+  /** Keeps one picture for a card (type, size and first bytes were checked by the Worker). A note takes it by its ID. */
+  async addCardPicture(spaceId: string, cardId: string, mime: string, name: string, bytes: Uint8Array): Promise<SpaceRpcResult> {
+    if (!this.hasCard(spaceId, cardId)) return { status: 404, bodyJson: JSON.stringify({ error: "Card not found." }) };
+    const now = Date.now(), id = crypto.randomUUID();
+    return this.ctx.storage.transactionSync(() => {
+      this.dropUnusedPictures(spaceId, now);
+      const used = Number(this.ctx.storage.sql.exec("SELECT coalesce(sum(size), 0) AS n FROM space_card_pictures WHERE space_id = ?", spaceId).one().n);
+      if (used + bytes.byteLength > SPACE_PICTURE_BYTES_MAX) {
+        return { status: 507, bodyJson: JSON.stringify({ error: "This Space is out of room for pictures (200 MB). Remove some from its cards first." }) };
+      }
+      for (let at = 0, idx = 0; at < bytes.byteLength; at += FILE_CHUNK_BYTES, idx++) {
+        this.ctx.storage.sql.exec("INSERT INTO space_card_picture_chunks(picture_id, idx, space_id, data) VALUES(?, ?, ?, ?)", id, idx, spaceId, bytes.slice(at, at + FILE_CHUNK_BYTES).buffer);
+      }
+      this.ctx.storage.sql.exec("INSERT INTO space_card_pictures(id, space_id, card_id, note_id, name, mime, size, created_at) VALUES(?, ?, ?, '', ?, ?, ?, ?)", id, spaceId, cardId, name, mime, bytes.byteLength, now);
+      return { status: 200, bodyJson: JSON.stringify({ id, name, mime, size: bytes.byteLength }) };
+    });
+  }
+
+  async cardPicture(spaceId: string, cardId: string, id: string): Promise<SpaceRpcResult & { bytes?: Uint8Array; mime?: string; name?: string }> {
+    const row = this.ctx.storage.sql.exec("SELECT name, mime, size FROM space_card_pictures WHERE id = ? AND space_id = ? AND card_id = ? AND (note_id <> '' OR created_at > ?)", id, spaceId, cardId, Date.now() - PICTURE_UNUSED_MS).toArray()[0];
+    if (!row) return { status: 404, bodyJson: JSON.stringify({ error: "That picture is no longer on the card." }) };
+    const out = new Uint8Array(Number(row.size));
+    let at = 0;
+    for (const chunk of this.ctx.storage.sql.exec("SELECT data FROM space_card_picture_chunks WHERE picture_id = ? ORDER BY idx", id)) {
+      const part = new Uint8Array(chunk.data as ArrayBuffer);
+      out.set(part, at);
+      at += part.byteLength;
+    }
+    if (at !== out.byteLength) return { status: 500, bodyJson: JSON.stringify({ error: "The stored picture is incomplete." }) };
+    return { status: 200, bodyJson: "", bytes: out, mime: String(row.mime), name: String(row.name) };
   }
 
   /** Delete a board card (`boardEdit`). Deleting a card that is already gone is a 404. */
@@ -1822,6 +1901,7 @@ export class SpaceHub extends DurableObject<Env> {
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec("DELETE FROM space_board_cards WHERE space_id = ? AND id = ?", spaceId, cardId);
       this.ctx.storage.sql.exec("DELETE FROM space_card_activity WHERE space_id = ? AND card_id = ?", spaceId, cardId);
+      this.dropPictures("space_id = ? AND card_id = ?", spaceId, cardId);
       for (const issue of issues) {
         const status = String(issue.status) === "in_progress" ? "open" : String(issue.status);
         this.ctx.storage.sql.exec(
@@ -2379,6 +2459,7 @@ export class SpaceHub extends DurableObject<Env> {
     const now = Date.now();
     const seen = payload.offline === true ? now - ONLINE_WINDOW_MS - 1 : now;
     this.recordHeartbeat(spaceId, deviceId, deviceName, platform, wsPath, agents, seen);
+    this.dropUnusedPictures(spaceId, now);
     return { status: 200, bodyJson: JSON.stringify({ ok: true, ...(payload.offline === true ? { offline: true } : {}) }) };
   }
 

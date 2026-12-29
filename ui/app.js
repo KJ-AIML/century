@@ -4162,7 +4162,7 @@ $("modal").addEventListener("close", () => {
 const leaveSpace = () => { state.activeSpaceId = ""; state.activeSpaceChannelId = ""; state.spaceSection = ""; state.needsSpace = ""; state.forceLocalStudio = true; };
 taskboard = installAllBoards({
   state, invoke: (op, payload) => invoke(op, payload), paint: () => paint(), canInvoke, sync: () => syncWatch.current(), save: () => saveView(), refresh: () => refresh(),
-  goToCard: (spaceId, cardId) => openSpaceTarget({ spaceId, kind: "card", cardId, from: "board" }).catch(showError), moveMenu: (id) => boardMove.openMenu(id),
+  goToCard: (spaceId, cardId, from) => openSpaceTarget({ spaceId, kind: "card", cardId, from }).catch(showError), moveMenu: (id) => boardMove.openMenu(id),
   clearDrafts: (keys) => clearDrafts(...keys), announce: (text, error) => announce(text, error), errorText: detailError,
 });
 const editSpaceCard = (cardId) => { agentWork.loadAgents(state.activeSpaceId); openDialog({ type: "space-card", spaceId: state.activeSpaceId, cardId, confirmDelete: false }); };
@@ -4170,7 +4170,8 @@ cardPages = installCardPage({
   state, invoke: (op, payload) => invoke(op, payload), paint: () => paint(), errorText: detailError, editCard: editSpaceCard,
   loadSpace: (spaceId) => loadSpaceDetail(spaceId, { keepChannel: true }),
   goToCard: (spaceId, cardId) => openSpaceTarget({ spaceId, kind: "card", cardId }).catch(showError),
-  goToTaskboard: () => { leaveSpace(); navigate("board"); },
+  showPictures: (...at) => chatImages.showPictures(...at),
+  goBack: (view) => { leaveSpace(); navigate(view); },
   openFile: (file) => openSpaceTarget({ spaceId: state.activeSpaceId, kind: "file", file }).catch(showError),
   clearDrafts: (keys) => clearDrafts(...keys), announce: (text, error) => announce(text, error),
 });

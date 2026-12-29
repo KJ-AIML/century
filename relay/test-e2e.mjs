@@ -625,6 +625,10 @@ async function main() {
     );
     await assert.rejects(boardApi("PATCH", `/v1/spaces/${spaceId}/board/${rb.id}`, { stage: "shipped" }));
     await assert.rejects(boardApi("PATCH", `/v1/spaces/${spaceId}/board/missing-card`, { stage: "done" }));
+    // A claim says who it saw on the card (`fromAssigneeId`): the second of two claims is a 409.
+    await boardApi("PATCH", `/v1/spaces/${spaceId}/board/${rb.id}`, { assignee: "Crab", assigneeId: "s-1", fromAssigneeId: "" });
+    await assert.rejects(boardApi("PATCH", `/v1/spaces/${spaceId}/board/${rb.id}`, { assignee: "Rex", assigneeId: "s-2", fromAssigneeId: "" }), (err) => err.status === 409);
+    await boardApi("PATCH", `/v1/spaces/${spaceId}/board/${rb.id}`, { assignee: "", assigneeId: "", fromAssigneeId: "s-1" });
 
     // Card activity: notes, evidence and reviews by anyone, moves by the hub itself.
     {
@@ -655,6 +659,43 @@ async function main() {
       await refused(boardApi("DELETE", `${at}/activity/${activity[3].id}`), 404);
       await boardApi("DELETE", `${at}/activity/${first.item.id}`);
       assert.deepEqual(await summary(), [4, "approved"]);
+      // Pictures: kept with the card, shown by the note that names them, gone with the note or the card.
+      const picture = (method, path, body, type = "image/png", token = secret) => fileReq(method, path, { base: relayBaseUrl, token, body, headers: body ? { "content-type": type, "x-file-name": encodeURIComponent("../board ก.png") } : {} });
+      const png = Buffer.concat([pngBytes, Buffer.alloc(700_000, 7)]), shots = `${at}/pictures`;
+      assert.equal((await boardApi("GET", `/v1/spaces/${spaceId}`)).cardPictures, 1);
+      const shot = await picture("POST", shots, png);
+      assert.deepEqual([shot.status, shot.json.name, shot.json.mime, shot.json.size], [200, "board ก.png", "image/png", png.length]);
+      const shown = await note({ id: "ca-e2e-picture", kind: "evidence", pictures: [shot.json.id] });
+      assert.deepEqual(shown.item.pictures, [shot.json]);
+      assert.equal((await note({ id: "ca-e2e-picture", kind: "evidence", pictures: [shot.json.id] })).existing, true, "sent again after a lost answer");
+      await refused(note({ kind: "evidence", pictures: [shot.json.id] }), 409);
+      const back = await picture("GET", `${shots}/${shot.json.id}`);
+      assert.ok(back.raw.equals(png), "the same bytes, over two chunks");
+      assert.deepEqual([back.headers["content-type"], back.headers["x-content-type-options"]], ["image/png", "nosniff"]);
+      assert.equal((await picture("POST", shots, Buffer.from("<svg/>"), "image/svg+xml")).status, 415);
+      assert.equal((await picture("POST", shots, Buffer.from("<script>"))).status, 415, "bytes that are no PNG");
+      assert.equal((await picture("POST", shots, Buffer.concat([pngBytes, Buffer.alloc(10 * 1024 * 1024)]))).status, 413);
+      assert.equal((await picture("POST", `/v1/spaces/${spaceId}/board/missing-card/pictures`, pngBytes)).status, 404);
+      assert.equal((await picture("GET", `${shots}/${shot.json.id}`, undefined, "", "wrong")).status, 403);
+      const other = await addCard("Another card");
+      assert.equal((await picture("GET", `/v1/spaces/${spaceId}/board/${other.id}/pictures/${shot.json.id}`)).status, 404, "only through its own card");
+      await refused(boardApi("POST", `/v1/spaces/${spaceId}/board/${other.id}/activity`, { kind: "evidence", author: "a", pictures: [shot.json.id] }), 409);
+      await boardApi("DELETE", `/v1/spaces/${spaceId}/board/${other.id}`);
+      await boardApi("DELETE", `${at}/activity/ca-e2e-picture`);
+      assert.equal((await picture("GET", `${shots}/${shot.json.id}`)).status, 404, "removed with its note");
+      // One that no note took is gone after a day: not shown, not usable, and cleared by the next heartbeat.
+      const old = (await picture("POST", shots, png)).json;
+      const stored = (sql) => readdirSync(persistDir, { recursive: true }).filter((f) => f.endsWith(".sqlite")).reduce((n, f) => {
+        const db = new DatabaseSync(join(persistDir, f));
+        try { return db.prepare("SELECT 1 FROM sqlite_master WHERE name='space_card_pictures'").get() ? n + sql(db) : n; } finally { db.close(); }
+      }, 0);
+      assert.equal(stored((db) => db.prepare("UPDATE space_card_pictures SET created_at=created_at-86400001 WHERE id=?").run(old.id).changes), 1);
+      assert.equal((await picture("GET", `${shots}/${old.id}`)).status, 404);
+      await refused(note({ kind: "evidence", pictures: [old.id] }), 409);
+      await boardApi("POST", `/v1/spaces/${spaceId}/presence`, { deviceId: "activity-dev", deviceName: "Mac", platform: "darwin", agents: [] });
+      await boardApi("POST", `/v1/spaces/${spaceId}/presence`, { deviceId: "activity-dev", left: true });
+      assert.equal(stored((db) => db.prepare("SELECT count(*) n FROM space_card_pictures WHERE id=?").get(old.id).n + db.prepare("SELECT count(*) n FROM space_card_picture_chunks WHERE picture_id=?").get(old.id).n), 0);
+      const last = (await picture("POST", shots, png)).json;
       // The newest 500 moves are kept, and moves never push a note out or use up its room.
       for (let i = 0; i < 505; i++) await boardApi("PATCH", at, { stage: i % 2 ? "review" : "open", by: "KJ" });
       const full = await boardApi("GET", `${at}/activity`);
@@ -662,6 +703,7 @@ async function main() {
       assert.deepEqual(await summary(), [4, "approved"], "the notes are all still there");
       await boardApi("DELETE", at);
       await refused(boardApi("GET", `${at}/activity`), 404);
+      assert.equal((await picture("GET", `${shots}/${last.id}`)).status, 404, "removed with its card");
     }
     assert.deepEqual(await reviewOrder(), ["Review C", "Review A", "Review B"]);
 

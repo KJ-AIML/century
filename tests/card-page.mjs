@@ -67,8 +67,53 @@ assert.ok(!cardChips(page(), "Claimed card-export-0001 and b2").includes('"b2"')
 assert.ok(!/<img src=x/.test(cardChips(page(), card.id)));
 assert.equal(cardChips({ ...page(), activeSpaceId: "" }, card.id), "");
 
+// Pictures as evidence: only with a relay that keeps them, their names stay text.
+const pic = { id: "p1", name: "a" + X + ".png", mime: "image/png", size: 421888 }, takes = { ...detail, cardPictures: 1 };
+const withPics = (more) => cardPage(page({ kind: "evidence", ...more }), takes, card);
+assert.ok(!html(page({ kind: "evidence" })).includes("cp-add-picture"), "an older relay takes none");
+assert.ok(!withPics({ kind: "comment" }).includes("cp-add-picture"));
+assert.match(withPics({}), /name="link"[\s\S]*data-act="cp-add-picture">/);
+const chosen = withPics({ pictures: [{ key: "k", name: "x" + X, size: 2048, url: "data:image/png;base64,AA" }], data: { activity: [row("1", { kind: "evidence", pictures: [pic] })] }, shots: { p1: { url: "data:image/png;base64,BB" } } });
+assert.ok(!/<img src=x/.test(chosen));
+assert.match(chosen, /data-act="cp-picture" data-id="p1"[^>]*><img src="data:image\/png;base64,BB"[\s\S]*412 KB/);
+assert.match(chosen, /cp-picked[\s\S]*2\.0 KB[\s\S]*data-act="cp-drop-picture" data-id="k"/);
+assert.match(withPics({ pictures: Array(4).fill({ key: "k", name: "x", size: 1, url: "" }) }), /cp-add-picture" disabled/);
+assert.match(withPics({ data: { activity: [row("1", { kind: "evidence", pictures: [pic] })] }, shots: { p1: { error: X } } }), /&lt;img[\s\S]*cp-picture-retry/);
+
 setChatLang({ settings: { language: "th" } });
 const thai = html(page({ kind: "review" }, "th"));
 for (const words of ["ความเคลื่อนไหว", "ผู้รับผิดชอบ", "ขอให้แก้", "แก้ไขการ์ด"]) assert.ok(thai.includes(words), words);
 assert.ok(!/>(Activity|Status|Approve|Edit card)</.test(thai));
+setChatLang({});
+
+// In the app: paste a picture, take it out, paste again, send it, look at it.
+const { startApp } = await import("./visual/app-page.mjs");
+const app = await startApp();
+if (app) {
+  try {
+    const p = await app.open({ kind: "space", view: { view: "space", activeSpaceId: "sp1", activeSpaceChannelId: "c-board" }, detailMode: "activity" });
+    await p.until(p.q('#page .bd-card[data-id="card-export-0001"]'), "the board");
+    await p.click('#page .bd-card[data-id="card-export-0001"] .board-card-core');
+    await p.until(p.q("#page .cp-shot img"), "the picture in the timeline");
+    await p.click('#page [data-act="cp-kind"][data-id="evidence"]');
+    const paste = (name, type) => p.run(`(() => { const d = new DataTransfer(); d.items.add(new File([Uint8Array.from([137,80,78,71])], "${name}", { type: "${type}" }));
+      document.querySelector("#page .cp-write textarea").dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); })()`);
+    await paste("notes.pdf", "application/pdf");
+    await p.until(`document.querySelector("#page .cp-write .sx-error")?.textContent.includes("notes.pdf is not a PNG")`, "refused");
+    await paste("one.png", "image/png");
+    await p.until(p.q("#page .cp-picked li"), "the preview");
+    await p.click('#page [data-act="cp-drop-picture"]');
+    await p.until(`!document.querySelector("#page .cp-picked")`, "taken out");
+    await paste("two.png", "image/png");
+    await p.until(p.q("#page .cp-picked li"), "the second preview");
+    const before = await p.run(`document.querySelectorAll("#page .cp-shot").length`);
+    await p.click("#page .cp-write button[type=submit]");
+    await p.until(`document.querySelectorAll("#page .cp-shot img").length === ${before + 1} && !document.querySelector("#page .cp-picked")`, "sent without words");
+    await p.click('#page .cp-ev:last-child [data-act="cp-picture"]');
+    await p.until(p.q("#ci-lightbox[open] .ci-lb-img"), "the large picture");
+    assert.equal(await p.run(`document.querySelectorAll('#ci-lightbox [data-act="ci-lb-open"]').length`), 0, "no file to open");
+    await p.click('#ci-lightbox [data-act="ci-lb-close"]');
+    await p.done();
+  } finally { await app.stop(); }
+}
 console.log("card-page: ok");

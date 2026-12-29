@@ -52,6 +52,20 @@ export function agentWorkFlows({ relay, A, B }) {
       await A.agent(agentA, ["card-claim", added.card.id]);
       const taken = (await B.agent(s.agentB, ["cards"])).cards.find((c) => c.id === added.card.id);
       assert.deepEqual([taken.stage, taken.assignee], ["in_progress", "Claude-A"], "B sees who has it");
+      await assert.rejects(async () => B.agent(s.agentB, ["card-claim", added.card.id]), /Claude-A is working on this card/);
+      // Two agents on two computers go for one card at the same moment: one gets it, the other is told.
+      // Also a card that is in progress with nobody on it.
+      for (const stage of ["open", "in_progress", "open", "in_progress"]) {
+        await A.invoke("desktop.spaceBoardUpdate", { spaceId: s.spaceId, cardId: added.card.id, stage, assignee: "", assigneeId: "" });
+        const tries = await Promise.allSettled([[A, agentA], [B, s.agentB]].map(async ([dev, id]) => dev.agent(id, ["card-claim", added.card.id])));
+        assert.deepEqual(tries.map((x) => x.status).sort(), ["fulfilled", "rejected"], JSON.stringify(tries.map((x) => x.value?.card || x.reason?.message)));
+        const lost = tries.findIndex((x) => x.status === "rejected");
+        assert.match(tries[lost].reason.message, /is working on this card|took this card just now/);
+        assert.equal((await detail(A)).boardCards.find((c) => c.id === added.card.id).assignee, ["Claude-B", "Claude-A"][lost], "the first one keeps it");
+      }
+      await A.invoke("desktop.spaceBoardUpdate", { spaceId: s.spaceId, cardId: added.card.id, stage: "review" });
+      const holder = (await detail(A)).boardCards.find((c) => c.id === added.card.id).assigneeId;
+      await assert.rejects(async () => holder === agentA ? B.agent(s.agentB, ["card-claim", added.card.id]) : A.agent(agentA, ["card-claim", added.card.id]), /in review or done already/);
       // The board is as it was for the steps that follow.
       await A.invoke("desktop.spaceBoardDelete", { spaceId: s.spaceId, cardId: added.card.id });
     }],

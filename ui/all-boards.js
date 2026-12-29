@@ -17,6 +17,7 @@ import { attentionItems } from "./portfolio.js";
 import { heldSpace } from "./relay-migration.js";
 import { isLeftHere, spaceColor } from "./space-admin.js";
 import { T, personName, setChatLang } from "./chat-th.js";
+import { nightSpaces } from "./night.js";
 import * as sk from "./skeleton.js";
 import { LEGACY_DETAIL_MS, LOCAL_CHECK_MS, createGate } from "./sync-watch.js";
 
@@ -34,7 +35,7 @@ export function boardPlace(s) {
   if (at === "project" && !openProject(s)) return "all";
   return ["all", "mac", "project"].includes(at) || boardSpaces(s).some((sp) => sp.id === at) ? at : "all";
 }
-const detailOf = (s, spaceId) => (s.spaceDetail?.space?.id === spaceId ? s.spaceDetail : s.boards?.[spaceId]?.detail) || null;
+export const detailOf = (s, spaceId) => (s.spaceDetail?.space?.id === spaceId ? s.spaceDetail : s.boards?.[spaceId]?.detail) || null;
 
 /** The column of a card of a project that may have its own stages. */
 const columnOf = (s, task) => stageTone(projectStages(s.data, task.workspaceId).find((x) => x.stage === task.stage), task.stage);
@@ -170,7 +171,9 @@ export function installAllBoards(app) {
   const { state } = app;
   state.boards ||= {};
   const gate = createGate({ pick: (x) => `${x.rev}:${x.presence}:${x.missing}`, legacyMs: LEGACY_DETAIL_MS });
-  const onScreen = () => state.loaded && state.view === "board" && boardPlace(state) !== "project";
+  // The night shift lists the cards of the Spaces that use its project.
+  const wanted = () => !state.loaded ? [] : state.view === "night" ? nightSpaces(state, state.workspaceId) : state.view === "board" && boardPlace(state) !== "project" ? boardSpaces(state) : [];
+  const onScreen = () => wanted().length > 0;
   // The parts the board shows: a heartbeat time alone never repaints it.
   const signature = (d) => JSON.stringify([d?.boardCards, d?.space?.name, d?.cardActivity, (d?.devices || []).map((x) => [x.deviceName, (x.agents || []).map((a) => [a.id, a.name, a.provider])])]);
   /** A detail read anywhere in the app is the newest one here too. Returns whether the board changed. */
@@ -186,7 +189,7 @@ export function installAllBoards(app) {
     busy = true;
     try {
       const sync = await app.sync();
-      const due = boardSpaces(state).filter((sp) => force || gate.due(sync, sp.id, sp.id));
+      const due = wanted().filter((sp) => force || gate.due(sync, sp.id, sp.id));
       const read = async (sp) => {
         let changed;
         try {
@@ -209,10 +212,10 @@ export function installAllBoards(app) {
   }
   setInterval(() => void poll(), LOCAL_CHECK_MS);
   /** Called after every paint: the first look does not wait for the next tick. */
-  let shown = false;
+  let shown = "";
   const sync = () => {
-    const now = onScreen();
-    if (now && !shown) void poll();
+    const now = wanted().map((sp) => sp.id).join();
+    if (now && now !== shown) void poll();
     shown = now;
   };
   async function add(form) {
@@ -262,7 +265,7 @@ export function installAllBoards(app) {
       return;
     }
     const { act, id } = button.dataset;
-    if (act === "ab-open") { app.goToCard(button.dataset.place, id); return; }
+    if (act === "ab-open") { app.goToCard(button.dataset.place, id, state.view); return; }
     if (act === "ab-more") { app.moveMenu(id); return; }
     if (act === "ab-retry") { void poll(true); return; }
     if (act === "ab-place") { state.boardPlace = id; app.save(); }
