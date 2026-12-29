@@ -117,9 +117,11 @@ def put(a):
 
 def get(a):
     path = where(person()[1], a["path"])
-    if int(x("stat", "-Lc", "%s", path)) > MAX_FILE:
+    # Read no further than that: a device or a growing file has no true size.
+    data = x("head", "-c", str(MAX_FILE + 1), "--", path)
+    if len(data) > MAX_FILE:
         raise Problem(f"{path} is over 25 MB.")
-    return {"name": os.path.basename(path), "data": base64.b64encode(x("cat", path)).decode()}
+    return {"name": os.path.basename(path), "data": base64.b64encode(data).decode()}
 
 
 # ------------------------------------------------------------------ commands, as jobs

@@ -83,6 +83,7 @@ export const STARTS = [
     steps: [click('[data-act="open-space-onboard"]'), wait('#modal[open] [data-dialog="space-onboard"] .so-stepper'), ...(n > 1 ? [click(`#modal [data-act="so-step"][data-id="${n}"]`), wait(`#modal .so-step-pill.is-active[data-id="${n}"]`)] : [])],
     regions: ['#modal [data-dialog="space-onboard"] .sw-main'] })),
   { name: "space-create-template", opts: { ...space("c-general"), setup: true }, steps: [click('#server-rail [data-act="open-space-create"]'), wait('#modal[open] [data-act="se-tpl-pick"]')], regions: ["#modal .se-tplbox"] },
+  { name: "computer-request", opts: { ...space("c-general"), colab: "ask" }, steps: [wait('#thread .rq[data-request="p30"] [data-act="prompt-answer"]')], regions: ['#thread .rq[data-request="p30"]'] },
   // Agent requests: the request card's option buttons in #general (requests.js).
   { name: "request-card", opts: { ...space("c-general"), prompts: true }, steps: [wait('#thread .rq[data-request="p1"] [data-act="prompt-answer"]')], regions: ['#thread .rq'] },
   // Agents ask (century-board ask): the question card's rows, Use recommended and Submit; the

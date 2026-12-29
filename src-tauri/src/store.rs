@@ -52,6 +52,7 @@ mod space_move;
 mod night;
 mod stop_line;
 mod colab;
+mod colab_ask;
 mod swaps;
 mod space_local;
 mod task_admin;
@@ -257,6 +258,7 @@ impl Store {
         swaps::initialize(&tx)?;
         stop_line::initialize(&tx)?;
         colab::initialize(&tx)?;
+        colab_ask::initialize(&tx)?;
         night::initialize(&tx)?;
         card_transfer::initialize(&tx)?;
         memory::initialize(&tx)?;

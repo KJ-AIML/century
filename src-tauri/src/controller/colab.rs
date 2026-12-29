@@ -294,15 +294,35 @@ impl Controller {
         let taken: Vec<String> = self.colab_rows().iter().filter_map(|r| r["name"].as_str().map(str::to_owned)).collect();
         let name = (1..).map(|n| if n == 1 { base.to_owned() } else { format!("{base}-{n}") }).find(|n| !taken.contains(n)).unwrap();
         let port = if kind == "model" { colab::free_port()? } else { 0 };
-        self.store.apply("colab.add", json!({"name": name, "use": kind, "machine": machine, "idleMinutes": idle, "limitMinutes": limit,
+        self.store.apply("colab.add", json!({"allowed": p["allowed"], "name": name, "use": kind, "machine": machine, "idleMinutes": idle, "limitMinutes": limit,
             "keyName": if kind == "agents" { key } else { "" }, "spaceId": space, "model": if kind == "model" { model } else { "" }, "port": port}))?;
         self.colab_known(&name, "starting", "Asking Google for a computer…");
         self.colab_worker(&name, true);
         Ok(self.colab_rows().into_iter().find(|r| r["name"] == name.as_str()).unwrap_or(Value::Null))
     }
 
+    /// Starts the computers the owner allowed agents to have.
+    fn colab_allowed(self: &Arc<Self>, again: bool) {
+        for row in self.store.apply("colab.wanted", json!({"again": again})).ok().and_then(|v| v.as_array().cloned()).unwrap_or_default() {
+            let started = self.colab_start(&json!({"use": "desk", "machine": row["machine"], "limitMinutes": row["minutes"], "spaceId": row["spaceId"], "allowed": row["id"]}));
+            if let Err(error) = started {
+                let _ = self.store.apply("colab.ready", json!({"id": row["id"], "error": error}));
+            }
+            (self.changed)();
+        }
+    }
+
     /// Machines from before Century was closed: connected again when Google still has them.
     pub fn resume_colab(self: &Arc<Self>) {
+        let weak = Arc::downgrade(self);
+        let _ = std::thread::Builder::new().name("century-colab-asked".into()).spawn(move || {
+            let mut again = true;
+            while let Some(c) = weak.upgrade().filter(|c| !c.closing.load(Ordering::Acquire)) {
+                c.colab_allowed(std::mem::take(&mut again));
+                drop(c);
+                std::thread::sleep(Duration::from_secs(2));
+            }
+        });
         for row in self.colab_rows() {
             if let Some(name) = row["name"].as_str() {
                 self.colab_known(name, "lost", "Connecting again…");
@@ -317,6 +337,7 @@ impl Controller {
             if let Err(error) = work(&weak, &name, create) {
                 if settled(&weak, &name) {
                     if let Some(core) = weak.upgrade() {
+                        let _ = core.store.apply("colab.ready", json!({"name": name, "error": error}));
                         core.colab_edit(&name, |m| *m = Machine { state: "failed", error, ..Machine::default() });
                     }
                 }
@@ -627,6 +648,7 @@ fn work(weak: &Weak<Controller>, name: &str, create: bool) -> Result<(), String>
             }
         });
         let _ = c.store.apply("colab.touch", json!({"name": name}));
+        let _ = c.store.apply("colab.ready", json!({"name": name}));
         let ids: Vec<String> = row_agents(&c, name);
         c.start_held(&ids);
         drop(c);
@@ -642,6 +664,9 @@ fn work(weak: &Weak<Controller>, name: &str, create: bool) -> Result<(), String>
                 saved = Instant::now();
                 let done = c.colab_save_all(name, &row);
                 c.colab_edit(name, |m| m.error = done.err().map(|e| format!("Its work was not saved. {e}")).unwrap_or_default());
+            }
+            if row["stopAsked"] == 1 && c.colab_stop(name, false).is_ok() {
+                return Ok(());
             }
             if time_up(&row, crate::store::now_ms()) {
                 // The machine is about to end itself, so what can't be saved now is lost either way.
@@ -773,5 +798,71 @@ mod tests {
         assert!(one_repo(ws.clone()).unwrap_err().contains("(app, site)"));
         std::fs::create_dir_all(ws.join(".git")).unwrap();
         assert_eq!(one_repo(ws.clone()).unwrap(), ws);
+    }
+
+    /// From an agent's question to a computer that is gone again, with everything real but the owner:
+    /// `cargo build --bin century-board && cargo test -- --ignored live_colab_is_asked --nocapture`.
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "starts a real Colab machine on the signed-in account"]
+    fn live_colab_is_asked_for_allowed_used_and_given_back() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = tmp.path().join("t.db");
+        let store = crate::store::Store::open(&db).unwrap();
+        let ws = store.apply("workspace.create", json!({"name": "W", "path": tmp.path()})).unwrap()["id"].clone();
+        let task = store.apply("task.create", json!({"workspaceId": ws, "title": "Build"})).unwrap()["id"].clone();
+        let rex = store.apply("session.create", json!({"workspaceId": ws, "name": "Rex", "provider": "Claude", "mode": "linked", "locator": "r", "taskId": task})).unwrap()["id"].as_str().unwrap().to_owned();
+        // Named apart from the owner's own: `colab-desktop` may be theirs.
+        store.apply("colab.add", json!({"name": "colab-desktop", "use": "model", "machine": "cpu"})).unwrap();
+        store.apply("colab.add", json!({"name": "colab-desktop-2", "use": "model", "machine": "cpu"})).unwrap();
+        let core = Arc::new(Controller::new(store.clone(), db.clone(), Arc::new(|| {})).unwrap());
+        for name in ["colab-desktop", "colab-desktop-2"] {
+            assert!(!Cli::find().unwrap().is_running(name).unwrap());
+        }
+        const NAME: &str = "colab-desktop-3";
+        struct Off;
+        impl Drop for Off {
+            fn drop(&mut self) {
+                let cli = Cli::find().unwrap();
+                println!("stop {:?} still running {:?}", cli.stop(NAME), cli.is_running(NAME));
+            }
+        }
+        let exe = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/debug/century-board");
+        let board = |args: &[&str]| {
+            let mut cmd = std::process::Command::new(&exe);
+            crate::agent_env::clean(&mut cmd).args(args).env_remove("CENTURY_RUN_ID").env("CENTURY_BOARD_DB", &db).env("CENTURY_DB", &db).env("CENTURY_SESSION_ID", &rex);
+            let out = cmd.output().unwrap();
+            let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+            println!("--- {args:?}\n{text}");
+            text
+        };
+        assert!(board(&["computer", "request", "--for", "Test the Linux build"]).contains("The owner is asked"));
+        let card = store.apply("prompt.pending", json!({})).unwrap()[0].clone();
+        println!("{}", card["spec"]);
+        let _off = Off;
+        // Only this loop runs: resume_colab would look for the two made-up ones.
+        core.answer_prompt(&json!({"id": card["id"], "choice": "allow"})).unwrap();
+        core.colab_allowed(true);
+        let t = Instant::now();
+        let ready = loop {
+            let all = board(&["inbox"]);
+            if all.contains("is ready for") || all.contains("did not start") { break all; }
+            assert!(t.elapsed() < Duration::from_secs(400));
+            std::thread::sleep(Duration::from_secs(10));
+        };
+        println!("after {:?}", t.elapsed());
+        assert!(ready.contains(&format!("{NAME} is ready for")), "{ready}");
+        assert!(board(&["computer", "run", "uname -s"]).starts_with("Linux\n"));
+        assert!(board(&["computer", "screenshot"]).contains("Open this picture"));
+        assert!(board(&["computer", "stop"]).contains("is being stopped"));
+        let t = Instant::now();
+        while core.colab_rows().iter().any(|r| r["name"] == NAME) {
+            assert!(t.elapsed() < Duration::from_secs(90));
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        assert!(!Cli::find().unwrap().is_running(NAME).unwrap());
+        // Allowed for the hour: the next one needs no question.
+        assert!(board(&["computer", "request", "--for", "Again"]).contains("It is starting"));
+        core.shutdown();
     }
 }

@@ -94,6 +94,22 @@ if (app) {
     assert.deepEqual(await p.run("window.__colabStart"), { use: "desk", machine: "cpu", idleMinutes: 30, limitMinutes: 120, keyName: "", spaceId: "sp1", model: "" });
     assert.deepEqual(model, { use: "model", machine: "t4", idleMinutes: 30, limitMinutes: 240, keyName: "", spaceId: "sp1", model: "qwen3:8b" });
     await p.done();
+    // An agent asks for one: what it is, for how long, what it costs, and the answer.
+    for (const lang of ["", "th"]) {
+      const c = await app.open({ kind: "space", rich: true, chanMode: "on", colab: "ask", lang, view: { view: "space", activeSpaceId: "sp1", activeSpaceChannelId: "c-general" } });
+      await c.until(c.q('#thread .rq[data-request="p30"] .rq-facts'), "the request");
+      const card = `document.querySelector('#thread .rq[data-request="p30"]')`;
+      const said = await c.run(`${card}.innerText`);
+      if (lang) assert.match(said, /Jackal ขอใช้คอมพิวเตอร์[\s\S]*Colab · CPU มีหน้าจอ[\s\S]*ไม่เกิน 0.1 หน่วย คุณเหลือ 520 หน่วย[\s\S]*อนุญาต 1 ชั่วโมง/);
+      else assert.match(said, /Jackal wants a computer[\s\S]*Test the Linux build[\s\S]*with a screen[\s\S]*1 hour, then it stops by itself[\s\S]*At most 0.1 units. You have 520/);
+      assert.deepEqual(await c.run(`[...${card}.querySelectorAll(".rq-opt")].map((b) => b.dataset.choice)`), ["allow", "use", "deny"]);
+      assert.doesNotMatch(said, /terminal|เทอร์มินัล/, "it does not wait in a terminal");
+      await c.run(`${card}.scrollIntoView({ block: "center" })`);
+      await c.click('#thread .rq[data-request="p30"] [data-choice="allow"]');
+      await c.until(`${card}.dataset.state === "answered"`, "answered");
+      if (lang) assert.match(await c.run(`${card}.innerText`), /อนุญาต 1 ชั่วโมง/);
+      await c.done();
+    }
     // Moving an agent: one restart, and a second question when its work can't be saved.
     const a = await app.open({ kind: "local", rich: true, profiles: true, colab: "on", view: { view: "desk", workspaceId: "ws1", sessionId: "s2" } });
     await a.click('#nav [data-view="sessions"]');

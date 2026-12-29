@@ -21,6 +21,12 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
 /// An agent keeps the screen this long after it last touched it.
 const SCREEN_HELD_MS: i64 = 2 * 60_000;
 
+/// The computers an agent may use (its id is ?1): those started for that, in its own Space or in
+/// none. It is an agent of this device that was not deleted.
+const MAY_USE: &str = "use_for='desk' AND EXISTS(SELECT 1 FROM sessions s WHERE s.id=?1
+    AND s.id NOT IN (SELECT session_id FROM deleted_sessions) AND s.id NOT IN (SELECT id FROM team_host_proxies UNION ALL SELECT id FROM team_proxies)
+    AND (colab_computers.space_id='' OR EXISTS(SELECT 1 FROM local_spaces l WHERE l.space_id=colab_computers.space_id AND l.workspace_id=s.workspace_id)))";
+
 fn text<'a>(v: &'a Value, key: &str) -> &'a str {
     v[key].as_str().unwrap_or("")
 }
@@ -35,7 +41,7 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             let mut rows = query(
                 db,
                 "SELECT name,use_for AS \"use\",machine,idle_minutes AS idleMinutes,key_name AS keyName,space_id AS spaceId,model,port,
-                    started_at AS startedAt,active_at AS activeAt,saved_at AS savedAt,ends_at AS endsAt FROM colab_computers",
+                    started_at AS startedAt,active_at AS activeAt,saved_at AS savedAt,ends_at AS endsAt,stop_asked AS stopAsked FROM colab_computers",
                 "ORDER BY started_at,name",
                 [],
             )?;
@@ -49,14 +55,11 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             }
             Ok(json!(rows))
         }
-        // The computers this agent, which runs on this device, may use: those started for that, in
-        // its own Space (or in none).
         "colab.mine" => {
             let rows = query(
                 db,
                 "SELECT name,machine,started_at AS startedAt,ends_at AS endsAt FROM colab_computers",
-                "WHERE use_for='desk' AND (space_id='' OR EXISTS(SELECT 1 FROM local_spaces l JOIN sessions s ON s.workspace_id=l.workspace_id
-                    WHERE l.space_id=colab_computers.space_id AND s.id=?1)) ORDER BY started_at,name",
+                &format!("WHERE {MAY_USE} ORDER BY started_at,name"),
                 [required(p, "sessionId", 160)?],
             )?;
             Ok(json!(rows))
@@ -64,6 +67,10 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
         // Takes the screen for this agent, unless another one is using it.
         "colab.screen" => {
             let (name, id, at) = (required(p, "name", 60)?, required(p, "sessionId", 160)?, p["at"].as_i64().unwrap_or_else(now));
+            let theirs: bool = db.query_row(&format!("SELECT EXISTS(SELECT 1 FROM colab_computers WHERE {MAY_USE} AND name=?2)"), [id, name], |r| r.get(0))?;
+            if !theirs {
+                return Err(format!("There is no computer {name} for you.").into());
+            }
             let taken = db.execute(
                 "UPDATE colab_computers SET screen_by=?2,screen_at=?3 WHERE name=?1 AND (screen_by IN ('',?2) OR screen_at<=?3-?4)",
                 params![name, id, at, SCREEN_HELD_MS],
@@ -84,6 +91,9 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
                     text(p, "keyName"), text(p, "model"), p["port"].as_i64().unwrap_or(0), at, text(p, "spaceId"),
                     if limit > 0 { at + limit * 60_000 } else { 0 }],
             )?;
+            if let Some(id) = p["allowed"].as_str() {
+                db.execute("UPDATE colab_allowed SET computer=?2 WHERE id=?1", [id, required(p, "name", 60)?])?;
+            }
             Ok(json!(true))
         }
         // The provider its key is for: the first agent's, when the key's name does not say.
@@ -99,7 +109,9 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
         }
         "colab.remove" => {
             // Its agents stay where the owner put them: they start again when that computer does.
-            db.execute("DELETE FROM colab_computers WHERE name=?1", [required(p, "name", 60)?])?;
+            let name = required(p, "name", 60)?;
+            super::colab_ask::op(db, "colab.ready", &json!({"name": name, "error": "It was stopped before it was ready."}))?;
+            db.execute("DELETE FROM colab_computers WHERE name=?1", [name])?;
             Ok(json!(true))
         }
         "colab.place" => {
@@ -116,7 +128,7 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             }
             Ok(json!({"computer": computer}))
         }
-        _ => Err("Unknown Colab action.".into()),
+        _ => super::colab_ask::op(db, op, p),
     }
 }
 
@@ -153,12 +165,18 @@ mod tests {
         assert!(place("colab-desktop").is_err(), "an agent's keys never go where the desktop is");
         let mine = store.apply("colab.mine", json!({"sessionId": rex})).unwrap();
         assert_eq!((mine.as_array().unwrap().len(), &mine[0]["name"]), (1, &json!("colab-desktop")));
+        assert_eq!(store.apply("colab.mine", json!({"sessionId": "nobody"})).unwrap(), json!([]), "an agent that is not here");
+        for (who, name) in [(&json!("nobody"), "colab-desktop"), (&rex, "colab-desktop-2"), (&rex, "colab-model")] {
+            assert!(store.apply("colab.screen", json!({"name": name, "sessionId": who})).unwrap_err().contains("no computer"), "{who} {name}");
+        }
         let screen = |who: &Value, at: i64| store.apply("colab.screen", json!({"name": "colab-desktop", "sessionId": who, "at": at}));
         screen(&rex, 1_000).unwrap();
         assert!(screen(&max, 2_000).unwrap_err().starts_with("Rex is using the screen"));
         screen(&rex, 50_000).unwrap();
         assert!(screen(&max, 50_000 + SCREEN_HELD_MS - 1).is_err());
         screen(&max, 50_000 + SCREEN_HELD_MS).unwrap();
+        store.apply("session.delete", json!({"sessionId": max})).unwrap();
+        assert_eq!(store.apply("colab.mine", json!({"sessionId": max})).unwrap(), json!([]), "a deleted agent");
         store.apply("colab.remove", json!({"name": "colab-agents"})).unwrap();
         assert_eq!(get(), "colab-agents", "it does not start on this Mac by surprise");
         place("").unwrap();

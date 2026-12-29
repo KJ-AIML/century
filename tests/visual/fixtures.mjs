@@ -664,6 +664,16 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
       SNAP.prompts = [...(SNAP.prompts || []),
         { id: 'p6', sessionId: 's2', runId: 'r1', taskId: 't1', messageId: 'sp0', source: 'setup', spec: SETUP_SPEC, status: 'pending', agent: 'Molt', provider: 'Claude', workspaceId: 'ws1', createdAt: ${NOW} - 20000 }];
     }
+    // An agent asks for a computer (ui/requests.js): the card with what it costs.
+    if (COLAB_MODE === 'ask') {
+      const spec = { kind: 'choice', title: 'Test the Linux build and take pictures of the first screen', detail: 'A computer from Google Colab (CPU), with a screen, for 1 hour.', questions: [], text: false,
+        options: [{ id: 'allow', label: 'Allow for 1 hour' }, { id: 'use', label: 'Use colab-desktop instead' }, { id: 'deny', label: "Don't allow" }],
+        computer: { machine: 'cpu', minutes: 60, most: 0.1, units: 520.4, instead: 'colab-desktop' } };
+      THREADS.t1.push({ id: 'cq0', seq: 32, taskId: 't1', author: 'Jackal', sessionId: 's1', recipientId: null, replyTo: null, kind: 'note',
+        body: 'Jackal wants a computer: ' + spec.title + '\\n' + tagged('century-request:', { id: 'p30', agent: 'Jackal', ...spec }), createdAt: ${NOW} - 20000 });
+      SNAP.prompts = [...(SNAP.prompts || []),
+        { id: 'p30', sessionId: 's1', runId: 'r1', taskId: 't1', messageId: 'cq0', source: 'computer', spec, status: 'pending', agent: 'Jackal', provider: 'Codex', workspaceId: 'ws1', createdAt: ${NOW} - 20000 }];
+    }
     const CHECKPOINT_MODE = ${JSON.stringify(Boolean(checkpoint))};
     if (CHECKPOINT_MODE) {
       const cp = { v: 1, repo: 'loom-pitch', remote: 'https://github.com/org/loom-pitch.git', branch: 'century/cutter-pc', commit: 'a1b2c3d', files: 2, changed: ['slides.md', 'theme.css'], skippedLarge: [], pushed: true, pushError: '', device: 'KJ-WIN', deviceId: 'dev-win', agent: 'Cutter', provider: 'Claude', role: 'Deck builder', sessionId: 's2', at: ${NOW} - 15000 };

@@ -14,6 +14,7 @@ import { esc, icon, time } from "./visuals.js";
 import { chatTh } from "./chat-th.js";
 import { lineDiff } from "./space-work.js";
 import { agentFace } from "./faces.js";
+import { MACHINES } from "./colab.js";
 import { cardPeople, cardsWords, cleanCards, mergeAdded, suggestedCards } from "./suggested-cards.js";
 
 const TAGS = [["request", "century-request:"], ["answer", "century-answer:"], ["status", "century-request-status:"], ["memory", "century-memory:"]];
@@ -125,6 +126,12 @@ export function cleanSpec(raw = {}) {
   if (cards.length) {
     spec.kind = "cards";
     spec.cards = cards;
+  }
+  // A computer an agent asks for (store/colab_ask.rs).
+  const asked = raw.computer;
+  if (kind === "choice" && MACHINES[asked?.machine]) {
+    const n = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
+    spec.computer = { machine: asked.machine, minutes: n(asked.minutes), most: n(asked.most), units: n(asked.units), instead: str(asked.instead, 60) };
   }
   if (kind === "setup") {
     spec.proposal = raw.proposal && typeof raw.proposal === "object" ? raw.proposal : {};
@@ -255,8 +262,26 @@ const optionLabel = (spec, o, source) => {
     if (source === "codex" || o.label === "Approve" || o.label === "Decline") return o.id === "allow" ? words.option.approve() : words.option.decline();
     return words.option[o.id]();
   }
+  if (spec.computer) return computerWords.option(spec.computer, o);
   return o.label;
 };
+
+const computerWords = {
+  hours: (min) => T(min === 60 ? "1 hour" : `${min / 60} hours`, `${min / 60} ชั่วโมง`),
+  option: (c, o) => o.id === "allow" ? T(`Allow for ${computerWords.hours(c.minutes)}`, `อนุญาต ${computerWords.hours(c.minutes)}`)
+    : o.id === "use" ? T(`Use ${c.instead} instead`, `ให้ใช้ ${c.instead} แทน`) : T("Don't allow", "ไม่อนุญาต"),
+  wants: (agent) => T(`${agent} wants a computer`, `${agent} ขอใช้คอมพิวเตอร์`),
+  kind: () => T("Computer", "คอมพิวเตอร์"),
+};
+
+/** What a yes would start, and what it costs at most. */
+function computerFacts(c, agent) {
+  const row = (name, value) => `<dt>${esc(name)}</dt><dd>${esc(value)}</dd>`;
+  return `<dl class="rq-facts">${row(T("Computer", "เครื่อง"), T(`Colab · ${MACHINES[c.machine]}, with a screen`, `Colab · ${MACHINES[c.machine]} มีหน้าจอ`))}` +
+    row(T("Time", "เวลา"), T(`${computerWords.hours(c.minutes)}, then it stops by itself`, `${computerWords.hours(c.minutes)} แล้วปิดเอง`)) +
+    row(T("Costs", "ค่าใช้จ่าย"), T(`At most ${c.most.toFixed(1)} units. You have ${Math.floor(c.units)}.`, `ไม่เกิน ${c.most.toFixed(1)} หน่วย คุณเหลือ ${Math.floor(c.units)} หน่วย`)) + "</dl>" +
+    `<p class="rq-note">${esc(T(`Until the time is up, ${agent} may start this computer or a cheaper one again without asking.`, `ก่อนหมดเวลา ${agent} เปิดเครื่องนี้หรือเครื่องที่ถูกกว่าซ้ำได้โดยไม่ถามอีก`))}</p>`;
+}
 
 /** The backend's setup outcome label ("Applied for everyone"…), in the app's language. */
 const setupOutcome = (label) => label === "Rejected" ? T("Rejected", "ไม่ใช้")
@@ -265,7 +290,8 @@ const setupOutcome = (label) => label === "Rejected" ? T("Rejected", "ไม่�
   : T("Applied for everyone", "ใช้กับทุกคนแล้ว");
 
 function outcomeLine(r) {
-  const label = r.spec?.kind === "setup" ? setupOutcome(r.label) : r.label;
+  const chosen = r.spec?.computer && r.spec.options.find((o) => o.label === r.label);
+  const label = r.spec?.kind === "setup" ? setupOutcome(r.label) : chosen ? computerWords.option(r.spec.computer, chosen) : r.label;
   const text = r.status === "answered" ? words.answered(label, r.by || "You", r.device || "", r.at)
     : r.status === "sent" ? words.sent(r.agent)
     : (words[r.status] || words.expired)();
@@ -417,13 +443,14 @@ function cardTitle({ ask, title, questions }) {
 export function requestCard(r, { compact = false, provider = "", extra = "" } = {}) {
   if (r.spec.kind === "cards") return suggestedCards(r, { place: compact ? "needs" : "chat", provider });
   const pending = r.status === "pending";
-  const detail = r.spec.detail ? `<pre class="rq-detail">${esc(r.spec.detail)}</pre>` : "";
-  const head = `<header class="rq-head">${provider ? agentFace({ name: r.agent, provider }, "tiny") : icon("ask", 14)}<strong>${esc(words.needs(r.agent))}</strong>` +
-    `<span class="rq-kind">${esc(r.spec.trust ? words.trustKind() : words.kind[r.spec.kind]())}</span></header>`;
+  const computer = r.spec.computer, needs = computer ? computerWords.wants(r.agent) : words.needs(r.agent);
+  const detail = computer ? (pending ? computerFacts(computer, r.agent) : "") : r.spec.detail ? `<pre class="rq-detail">${esc(r.spec.detail)}</pre>` : "";
+  const head = `<header class="rq-head">${provider ? agentFace({ name: r.agent, provider }, "tiny") : icon("ask", 14)}<strong>${esc(needs)}</strong>` +
+    `<span class="rq-kind">${esc(computer ? computerWords.kind() : r.spec.trust ? words.trustKind() : words.kind[r.spec.kind]())}</span></header>`;
   const body = r.spec.kind === "setup"
     ? (pending ? setupForm(r, { compact }) : outcomeLine(r))
-    : pending ? optionsForm(r, { compact }) + (r.source === "codex" || r.source === "ask" || r.spec.ask ? "" : `<p class="rq-note">${esc(words.stillTerminal())}</p>`) : outcomeLine(r);
-  return `<section class="rq" data-request="${esc(r.id)}" data-state="${esc(r.status)}" aria-label="${esc(words.needs(r.agent))}">` +
+    : pending ? optionsForm(r, { compact }) + (r.source === "codex" || r.source === "ask" || r.spec.ask || computer ? "" : `<p class="rq-note">${esc(words.stillTerminal())}</p>`) : outcomeLine(r);
+  return `<section class="rq" data-request="${esc(r.id)}" data-state="${esc(r.status)}" aria-label="${esc(needs)}">` +
     head + (pending ? cardTitle(r.spec) : `<p class="rq-title">${esc(r.spec.title)}</p>`) + detail + body + extra + "</section>";
 }
 

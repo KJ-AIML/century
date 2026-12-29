@@ -183,6 +183,13 @@ pub fn checked_spec(spec: &Value) -> Result<Value, String> {
             out["cards"] = cards;
         }
     }
+    // A computer an agent asks for (store/colab_ask.rs): what the card shows about it.
+    let asked = &spec["computer"];
+    if kind == "choice" && matches!(asked["machine"].as_str(), Some("cpu" | "t4" | "l4" | "a100")) {
+        out["computer"] = json!({"machine": asked["machine"], "minutes": asked["minutes"].as_i64().unwrap_or(60),
+            "most": asked["most"].as_f64().unwrap_or(0.0), "units": asked["units"].as_f64().unwrap_or(0.0),
+            "instead": asked["instead"].as_str().map(|n| one_line(n, 60))});
+    }
     if kind == "setup" {
         if spec.get("proposal").is_some() {
             out["proposal"] = spec["proposal"].clone();
@@ -600,6 +607,7 @@ pub fn claude_decision(input: &Value, answer: &Value) -> Value {
 pub fn request_body(agent: &str, id: &str, spec: &Value) -> String {
     let mut text = match spec["cards"].as_array() {
         Some(cards) => format!("{agent} suggests {} for the board. Nothing is added until you choose.", crate::card_proposals::count_cards(cards.len())),
+        None if spec["computer"].is_object() => format!("{agent} wants a computer: {}", spec["title"].as_str().unwrap_or("")),
         None => format!("{agent} needs your answer: {}", spec["title"].as_str().unwrap_or("")),
     };
     if let Some(detail) = spec["detail"].as_str().filter(|d| !d.is_empty()) {

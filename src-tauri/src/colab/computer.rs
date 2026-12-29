@@ -16,7 +16,28 @@ const MAX_FILE: u64 = 25 * 1024 * 1024;
 const KEPT: usize = 20;
 /// Under the two minutes most agents give a command.
 const WAIT: u64 = 60;
-const USAGE: &str = "Usage: century-board computer list | run COMMAND | job JOB | stop-job JOB | screenshot | click X Y | move X Y | drag X Y TO_X TO_Y | scroll X Y up|down|left|right | type TEXT | key KEYS | send FILE | fetch PATH (options: century-board --help)";
+const USAGE: &str = "Usage: century-board computer list | request --for TEXT | stop | run COMMAND | job JOB | stop-job JOB | screenshot | click X Y | move X Y | drag X Y TO_X TO_Y | scroll X Y up|down|left|right | type TEXT | key KEYS | send FILE | fetch PATH (options: century-board --help)";
+
+/// Units an hour, as ui/colab.js has them. Measured, not published by Google.
+const RATES: [(&str, f64); 4] = [("cpu", 0.08), ("t4", 1.32), ("l4", 2.73), ("a100", 11.77)];
+
+/// Asks the owner, or starts it when an earlier yes still counts.
+fn request(store: &Store, session: &str, asked: &Value) -> Result<Value, String> {
+    let rate = RATES.iter().find(|r| Some(r.0) == asked["machine"].as_str()).map_or(0.0, |r| r.1);
+    let most = (rate * asked["minutes"].as_f64().unwrap_or(60.0) / 6.0).ceil() / 10.0;
+    let units = super::Cli::find()?.units()?;
+    if units < most {
+        return Err(format!("That can cost {most:.1} units and {units:.1} are left. Ask for a smaller machine or less time."));
+    }
+    let mut p = asked.clone();
+    p["sessionId"] = json!(session);
+    p["runId"] = json!(std::env::var("CENTURY_RUN_ID").ok().filter(|r| !r.trim().is_empty()));
+    (p["most"], p["units"]) = (json!(most), json!(units));
+    Ok(json!(match store.apply("colab.ask", p)?["status"].as_str() {
+        Some("starting") => "It is starting. You get a message in your inbox when it is ready, in about two minutes.",
+        _ => "The owner is asked. You get a message in your inbox with the answer, and one when it is ready. Go on with other work until then.",
+    }))
+}
 
 /// The desktop and the helper, on a computer that was just connected. Quick when they are there.
 pub(crate) fn prepare(shell: &Shell) -> Result<(), String> {
@@ -55,6 +76,7 @@ fn parse(args: &[String], stdin: &mut dyn FnMut() -> Result<String, String>) -> 
         "job" => &["--from", "--wait"],
         "click" => &["--button", "--count"],
         "scroll" => &["--steps"],
+        "request" => &["--for", "--machine", "--hours", "--task"],
         "send" => &["--to"],
         "fetch" => &["--out"],
         _ => &[],
@@ -81,7 +103,16 @@ fn parse(args: &[String], stdin: &mut dyn FnMut() -> Result<String, String>) -> 
     let count = |n: usize| if words.len() == n { Ok(()) } else { Err(USAGE.to_owned()) };
     let job = || word(0).and_then(|id| if id.len() == 10 && id.starts_with("j-") && id[2..].bytes().all(|b| b.is_ascii_hexdigit()) { Ok(id) } else { Err("That is not a job's ID.") });
     let mut request = match op.as_str() {
-        "list" => { count(0)?; json!({}) }
+        "list" | "stop" => { count(0)?; json!({}) }
+        "request" => {
+            count(0)?;
+            let machine = given.get("--machine").map_or("cpu", String::as_str);
+            if !RATES.iter().any(|r| r.0 == machine) {
+                return Err("Choose the machine: cpu, t4, l4 or a100.".into());
+            }
+            json!({"why": given.get("--for").ok_or("Say what it is for: --for TEXT.")?, "machine": machine,
+                "minutes": option("--hours", 1, 12)?.max(1) * 60, "taskId": given.get("--task")})
+        }
         "run" => {
             if words.is_empty() || words.iter().all(|w| w.trim().is_empty()) {
                 return Err(USAGE.into());
@@ -132,7 +163,7 @@ fn parse(args: &[String], stdin: &mut dyn FnMut() -> Result<String, String>) -> 
 fn choose<'a>(rows: &'a [Value], on: Option<&str>) -> Result<&'a str, String> {
     let names: Vec<&str> = rows.iter().filter_map(|r| r["name"].as_str()).collect();
     match (on, names.as_slice()) {
-        (_, []) => Err("There is no computer for you. The owner can start one in Space settings, under Colab computers.".into()),
+        (_, []) => Err("There is no computer for you. Ask the owner for one: century-board computer request --for TEXT.".into()),
         (Some(on), _) => names.iter().find(|n| **n == on).copied().ok_or_else(|| format!("There is no computer {on} for you. Choose one with --on: {}.", names.join(", "))),
         (None, [one]) => Ok(one),
         (None, _) => Err(format!("There are several. Choose one with --on: {}.", names.join(", "))),
@@ -184,6 +215,9 @@ pub fn agent_command(db: &Path, args: &[String]) -> Result<Value, String> {
         return Err("Only an agent on the owner's own device can use its computers.".into());
     }
     let session = std::env::var("CENTURY_SESSION_ID").ok().filter(|s| !s.is_empty()).ok_or("Set CENTURY_SESSION_ID first: only an agent in Century can use a computer.")?;
+    if call.request["do"] == "request" {
+        return request(&store, &session, &call.request);
+    }
     let rows = store.apply("colab.mine", json!({"sessionId": session}))?.as_array().cloned().unwrap_or_default();
     let dir = db.parent().unwrap_or(Path::new(".")).join("colab");
     if call.request["do"] == "list" {
@@ -195,6 +229,10 @@ pub fn agent_command(db: &Path, args: &[String]) -> Result<Value, String> {
         }).collect::<Vec<_>>()));
     }
     let name = choose(&rows, call.on.as_deref())?;
+    if call.request["do"] == "stop" {
+        store.apply("colab.stop-ask", json!({"sessionId": session, "name": name}))?;
+        return Ok(json!(format!("{name} is being stopped.")));
+    }
     if let Some(file) = &call.send {
         let size = std::fs::metadata(file).map_err(|e| format!("Could not read {}: {e}", file.display()))?;
         if !size.is_file() || size.len() > MAX_FILE {
@@ -218,9 +256,13 @@ pub fn agent_command(db: &Path, args: &[String]) -> Result<Value, String> {
         "put" => format!("Saved on {name}: {}", answer["path"].as_str().unwrap_or("")),
         "get" => {
             let file = call.out.unwrap_or_else(|| PathBuf::from(Path::new(answer["name"].as_str().unwrap_or("")).file_name().unwrap_or("file".as_ref())));
-            // Never over a file of the owner's.
+            let bytes = data(&answer, "data")?;
+            // Never over a file of the owner's, and never half of one.
             let mut new = std::fs::OpenOptions::new().write(true).create_new(true).open(&file).map_err(|e| format!("Could not make {}: {e}. Choose another place with --out.", file.display()))?;
-            std::io::Write::write_all(&mut new, &data(&answer, "data")?).map_err(|e| e.to_string())?;
+            if let Err(e) = std::io::Write::write_all(&mut new, &bytes) {
+                let _ = std::fs::remove_file(&file);
+                return Err(format!("Could not save {}: {e}", file.display()));
+            }
             format!("Saved here: {}", std::path::absolute(&file).unwrap_or(file).display())
         }
         _ => format!("Screen of {name}, 1280 by 800. Open this picture: {}", keep(&crate::agent_launch::state_dir(db, &session)?.join("screens"), &data(&answer, "png")?)?.display()),
@@ -246,7 +288,8 @@ mod tests {
         assert_eq!(read(&["screenshot"]).unwrap().request, json!({"do": "look"}));
         assert_eq!(read(&["send", "/a/b.txt", "--to", "in/"]).unwrap().request, json!({"do": "put", "to": "in/b.txt"}));
         assert_eq!(read(&["fetch", "~/x.png", "--out", "y.png"]).unwrap().out, Some("y.png".into()));
-        for bad in [&[][..], &["run"], &["run", " "], &["click", "1280", "0"], &["click", "-1", "0"], &["click", "1"], &["click", "1", "2", "3"], &["click", "1", "2", "--button", "4"],
+        assert_eq!(read(&["request", "--for", "Test it", "--hours", "2"]).unwrap().request, json!({"do": "request", "why": "Test it", "machine": "cpu", "minutes": 120, "taskId": null}));
+        for bad in [&[][..], &["request"], &["request", "--for", "x", "--machine", "tpu"], &["request", "--for", "x", "--hours", "13"], &["run"], &["run", " "], &["click", "1280", "0"], &["click", "-1", "0"], &["click", "1"], &["click", "1", "2", "3"], &["click", "1", "2", "--button", "4"],
             &["scroll", "1", "2", "in"], &["job", "../../etc"], &["job", "j-1234567é"], &["type"], &["dance"], &["run", "--wait"], &["run", "--wait", "601", "ls"], &["run", "--fast", "ls"]] {
             assert!(read(bad).is_err(), "{bad:?}");
         }
@@ -257,7 +300,7 @@ mod tests {
         let rows = |names: &[&str]| names.iter().map(|n| json!({"name": n})).collect::<Vec<_>>();
         assert_eq!(choose(&rows(&["a"]), None).unwrap(), "a");
         assert_eq!(choose(&rows(&["a", "b"]), Some("b")).unwrap(), "b");
-        assert!(choose(&rows(&[]), Some("a")).unwrap_err().contains("Space settings"));
+        assert!(choose(&rows(&[]), Some("a")).unwrap_err().contains("computer request"));
         assert!(choose(&rows(&["a", "b"]), None).unwrap_err().contains("a, b"));
         assert!(choose(&rows(&["a"]), Some("c")).is_err());
     }
