@@ -3,6 +3,7 @@ import { activeRelay } from "./space-relay.js";
 // Drafts and crops stay in memory. Only the explicit Comment action can upload bytes.
 import { chatTh } from "./chat-th.js";
 import { esc, icon } from "./visuals.js";
+import { separatorFor } from "./csv-preview.js";
 import { fileView, reloadFile } from "./file-preview.js";
 import { activeSurface, openTool, panelOf, savePanels } from "./right-panel.js";
 import { reviewOf, openReview, loadFile, sectionRows } from "./review-diff.js";
@@ -438,7 +439,7 @@ export function installPanelComments({ state: s, invoke, paint, refresh }) {
       const tab = panelOf(s).tabs.find(t => t.key === p.key), view = tab && fileView(s,tab);
       if (view?.status !== "done") return;
       if (view.data.state !== "ok") return fallback(p,"access");
-      if (view.data.kind === "markdown" && view.format !== "source") { view.format = "source"; paint(); return; }
+      if ((view.data.kind === "markdown" || separatorFor(view.data.path || tab.resource)) && view.format !== "source") { view.format = "source"; paint(); return; }
     }
     const src = source(s);
     if (!src || src.path !== a.path || src.kind !== a.kind) return fallback(p,"access");

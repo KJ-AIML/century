@@ -10,6 +10,7 @@
 // project files come from the local picker (`file.browse`), which returns a short-lived selection
 // ID bound to this card, the verified root, the relative path and the file's identity. Browsing
 // never attaches, shares or posts anything. Selection and posting live in panel-comments.js.
+import { csvPreview, csvTable, separatorFor } from "./csv-preview.js";
 import { L, chatTh, personName } from "./chat-th.js";
 import { editorTools, editorBody, editorFoot, installEditor } from "./file-editor.js";
 import { installMedia, mediaKind } from "./file-media.js";
@@ -228,13 +229,25 @@ export function fileSurface(s, tab, { linked = false } = {}) {
       : '<p class="pc-guide">' + (chatTh() ? 'ลากเลือกบริเวณที่ต้องการแสดงความคิดเห็น' : 'Drag to select a region to comment') + '</p><div class="fp-image"><img tabindex="0" src="' + esc(d.dataUrl) + '" alt="' + esc(baseName(path)) + '" width="' + Number(d.width) + '" height="' + Number(d.height) + '" draggable="false" decoding="async"></div>';
   } else if (typeof d.text === "string") {
     const display = v.dirty && (!d.private || d.revealed) ? v.draft : d.text;
-    const md = d.kind === "markdown", source = !md || v.format === "source";
-    if (md) formats = '<div class="fp-formats" role="group" aria-label="' + esc(L("Reading format")) + '">' +
-      ["preview", "source"].map((f) => '<button type="button" class="fp-format" data-act="fp-format" data-id="' + f + '" aria-pressed="' + ((f === "source") === source) + '">' + esc(L(f === "source" ? "Source" : "Preview")) + "</button>").join("") + "</div>";
+    const md = d.kind === "markdown";
+    const csv = !md && !v.editing && separatorFor(path);
+    const table = csv && v.format !== "source" ? csvPreview(display, csv, d.truncated) : null;
+    const source = v.format === "source" || (!md && !table?.rows?.length);
+    if (md || csv) formats = '<div class="fp-formats" role="group" aria-label="' + esc(L("Reading format")) + '">' +
+      ["preview", "source"].map((f) => '<button type="button" class="fp-format" data-act="fp-format" data-id="' + f + '" aria-pressed="' + ((f === "source") === (v.format === "source")) + '">' + esc(L(f === "source" ? "Source" : csv ? "Table" : "Preview")) + "</button>").join("") + "</div>";
     const lines = display ? display.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n").length : 0;
     if (source) meta = '<span class="fp-meta">' + esc(lines + " " + L(lines === 1 ? "line" : "lines")) + "</span>";
-    body = source ? codeLines(display) : '<div class="fp-markdown">' + safeMarkdown(display) + "</div>";
-    if (d.truncated) foot = '<p class="fp-truncated" role="note">' + icon("alert", 13) + esc(L("Showing the first 128 KiB of") + " " + bytes(Number(d.size))) + "</p>";
+    if (table) {
+      const count = (table.rows?.length || 1) - 1, cols = table.width;
+      if (!source) meta = '<span class="fp-meta">' + (chatTh() ? count + " แถว · " + cols + " คอลัมน์" :
+        count + (count === 1 ? " row" : " rows") + " · " + cols + (cols === 1 ? " column" : " columns")) + "</span>";
+      const notice = table.invalid ? L("Invalid CSV quotes. Showing source.") :
+        table.limited ? L("Table preview limited. Switch to Source for the text.") :
+        source ? L("No complete CSV rows. Showing source.") : "";
+      if (notice) foot = '<p class="fp-truncated" role="note">' + esc(notice) + "</p>";
+    }
+    body = source ? codeLines(display) : table ? csvTable(table.rows, table.width, baseName(path)) : '<div class="fp-markdown">' + safeMarkdown(display) + "</div>";
+    if (d.truncated) foot += '<p class="fp-truncated" role="note">' + icon("alert", 13) + esc(L("Showing the first 128 KiB of") + " " + bytes(Number(d.size))) + "</p>";
   } else {
     body = stateCard("file", L("Preview isn't supported for this file type yet"), baseName(path) + (d.size ? " · " + bytes(Number(d.size)) : ""), close);
   }

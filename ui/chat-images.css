@@ -361,3 +361,10 @@ dialog.ci-lightbox::backdrop { background: var(--bg-scrim); }
 .ci-side-row .ci-file-btn { background: none; border-color: transparent; }
 .ci-side-row .ci-file-btn:hover { background: var(--bg-surface); border-color: var(--border-subtle); }
 .ci-badge[data-type="image"] { color: var(--info-fg); }
+
+.ci-preview[data-sheet] .ci-preview-body { padding: 0; white-space: normal; max-height: 260px; }
+.ci-preview[data-sheet] .ci-csv-grid { max-width: 100%; overflow: auto; max-height: 196px; }
+.ci-preview[data-sheet] .ci-csv-source { margin: 0; padding: 8px; white-space: pre; overflow: auto; max-height: 196px; font: inherit; }
+#sheet .live-desk.conv .ci-csv-grid .fp-csv :is(td, th) { padding: 4px 8px; font-size: 12px; }
+.ci-csv-grid-hint { margin-inline-start: 8px; color: var(--fg-muted); font: 11px/1.4 var(--display); }
+.ci-csv-grid:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
