@@ -570,6 +570,7 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
     const COLAB = COLAB_MODE === 'screen' ? [
       { name: 'colab-desktop', use: 'desk', machine: 'cpu', state: 'online', step: '', error: '', startedAt: COLAB_AT - 18 * 60000, endsAt: COLAB_AT + 42 * 60000, idleMinutes: 30, spaceId: 'sp1', model: '', url: null, agents: [] },
     ] : COLAB_MODE !== 'on' ? [] : [
+      { name: 'studio-vm', source: 'vm', address: 'agent@studio-vm.example.com', about: 'Ubuntu 24.04.1 LTS', use: 'desk', machine: 'vm', state: 'online', step: '', error: '', startedAt: COLAB_AT - 3 * 86400000, endsAt: 0, idleMinutes: 0, spaceId: 'sp1', model: '', url: null, agents: [] },
       { name: 'colab-agents', use: 'agents', machine: 'cpu', state: 'online', step: '', error: '', startedAt: COLAB_AT - 72 * 60000, endsAt: COLAB_AT + 48 * 60000, idleMinutes: 30, keyName: 'ANTHROPIC_API_KEY', model: '', url: null, savedAt: COLAB_AT - 60000, agents: [{ id: 's2', name: 'Molt', working: true }] },
       { name: 'colab-model', use: 'model', machine: 'l4', state: 'online', step: '', error: '', startedAt: COLAB_AT - 20 * 60000, idleMinutes: 60, keyName: '', model: 'qwen3:8b', url: 'http://localhost:47101', savedAt: 0, agents: [] },
       { name: 'colab-agents-2', use: 'agents', machine: 't4', state: 'failed', step: '', error: 'Google closed this Colab computer. Work saved to git is still here.', startedAt: COLAB_AT - 14 * 3600000, idleMinutes: 0, keyName: 'ANTHROPIC_API_KEY', model: '', url: null, savedAt: COLAB_AT - 3600000, agents: [] },
@@ -1009,8 +1010,10 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
       'prompt.relay': (p) => ({ id: p.messageId, status: 'sent' }),
       // Colab computers (colab.js), 'on' or 'off' (no command line tool). Never the real tool.
       ...(COLAB_MODE ? {
-        'colab.state': () => ({ available: COLAB_MODE !== 'off', why: COLAB_MODE !== 'off' ? null : "Install Google's Colab command line tool (google-colab-cli), sign in with it once, then try again.", units: COLAB_MODE !== 'off' ? 537.11 : null, computers: COLAB }),
+        'colab.state': () => ({ available: COLAB_MODE !== 'off', why: COLAB_MODE !== 'off' ? null : "Install Google's Colab command line tool (google-colab-cli), sign in with it once, then try again.", units: COLAB_MODE !== 'off' ? 537.11 : null, computers: COLAB, vm: true, sshKeys: ['id_ed25519', 'work'] }),
         'colab.start': (p) => { const c = { name: p.use === 'model' ? 'colab-model-2' : p.use === 'desk' ? 'colab-desktop' : 'colab-agents-2', step: 'Asking Google for a computer…', error: '', state: 'starting', startedAt: Date.now(), savedAt: 0, agents: [], url: null, ...p }; COLAB.push(c); window.__colabStart = p; return c; },
+        'colab.vm': (p) => { (window.__vms ||= []).push(p); if (window.__vmFail) throw window.__vmFail; if (!p.accept) return { fingerprint: 'SHA256:4f0Zk7Qw1yT9' };
+          COLAB.push({ name: 'vm', source: 'vm', address: p.address, about: '', use: p.use, machine: 'vm', state: 'starting', step: 'Connecting…', error: '', startedAt: Date.now(), endsAt: 0, spaceId: p.spaceId, model: '', url: null, agents: [] }); return { name: 'vm' }; },
         'colab.stop': (p) => { (window.__colabStops ||= []).push(p); if (window.__colabUnsaved && !p.force) throw "Its work could not be saved. Molt: no space left"; COLAB.splice(COLAB.findIndex((c) => c.name === p.name), 1); return true; },
         // Its screen: a drawn desktop, one new picture for each thing the owner does on it.
         ...(() => {
@@ -1025,7 +1028,7 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
           };
           return {
             'colab.look': async (p) => { w.calls.push(p); if (w.fail) throw w.fail; await new Promise((r) => setTimeout(r, 60)); return { n: w.n, jpg: p.after < w.n ? draw() : null, problem: '', over: false, mine: w.mine, by: w.mine ? null : w.by }; },
-            'colab.hold': (p) => { (w.holds ||= []).push(p.on); w.mine = p.on; w.by = null; return true; },
+            'colab.hold': async (p) => { if (w.slow) await new Promise((r) => setTimeout(r, w.slow)); (w.holds ||= []).push(p.on); w.mine = p.on; w.by = null; return true; },
             'colab.hands': (p) => { if (!w.mine) throw 'Take control of the screen first.'; w.acts.push(...p.acts); w.n++; return true; },
             'colab.files': (p) => (p.path.endsWith('web') ? { path: '/home/desk/web', home: '/home/desk', files: [{ name: 'page.py', folder: false, size: 2048 }], more: false }
               : { path: '/home/desk', home: '/home/desk', files: [{ name: 'web', folder: true, size: 0 }, { name: 'result <b>1</b>.png', folder: false, size: 1572864 }], more: false }),

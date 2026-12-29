@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """What an agent on the owner's own computer does on this one: look at the screen, use the mouse and
 keyboard, run commands. One JSON request on stdin, one JSON answer. Century puts it here (computer.rs)."""
-import base64, json, os, pwd, re, signal, subprocess, sys, threading, time
+import base64, contextlib, fcntl, json, os, pwd, queue, re, signal, subprocess, sys, threading, time
 
-JOBS = "/root/.century/jobs"
+JOBS = os.path.expanduser("~/.century/jobs")
 MAX_OUTPUT = 12000
 MAX_FILE = 25 * 1024 * 1024
 WIDE, HIGH = 1280, 800
@@ -34,7 +34,12 @@ class Problem(Exception):
 
 
 def person():
-    """The desktop's user. It can become root, so no agent runs here and no key is ever put here."""
+    """Who the screen and the commands belong to. On a Colab computer that is the desktop's own user; it
+    can become root, so no agent runs there and no key is ever put there. On the owner's VM it is
+    the account they gave, with no more rights than it has."""
+    if os.getuid():
+        me = pwd.getpwuid(os.getuid())
+        return {}, me.pw_dir, {**os.environ, "DISPLAY": ":47", "LANG": "C.UTF-8", "TERM": "dumb"}
     try:
         user = pwd.getpwnam("desk")
     except KeyError:
@@ -80,8 +85,40 @@ KEYS = {"enter": "Return", "return": "Return", "esc": "Escape", "escape": "Escap
         "pagedown": "Next", "insert": "Insert", "ctrl": "ctrl", "control": "ctrl", "alt": "alt", "shift": "shift", "cmd": "super", "super": "super"}
 
 
-def act(a):
+# One pair of hands at a time. The owner's window leaves its process number in OWNER while it has the
+# screen; whoever uses the mouse or keyboard holds TURN for as long as that takes.
+TURN, OWNER = os.path.expanduser("~/.century/screen-turn"), os.path.expanduser("~/.century/screen-owner")
+
+
+@contextlib.contextmanager
+def turn():
+    with open(TURN, "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def owner_first():
+    """For an agent: stops it, also in the middle of a long text, when the owner wants the screen."""
+    try:
+        with open(OWNER) as f:
+            here = os.path.exists(f"/proc/{int(f.read())}")
+    except (OSError, ValueError):
+        return
+    if here:
+        raise Problem("The owner took the screen, so this was not done to the end. Wait until they give it back, then look at the screen before you go on.")
+
+
+def act(a, may):
+    """`may` raises when these hands have to stop. It is asked again before each piece of a text."""
     do = a["do"]
+    if do == "look":
+        return
+    with turn():
+        may()
+        hands(a, do, may)
+
+
+def hands(a, do, may):
     if do == "click":
         x("xdotool", "mousemove", *point(a), "click", "--repeat", str(a.get("count", 1)), "--delay", "80", {"left": "1", "middle": "2", "right": "3"}[a.get("button", "left")])
     elif do == "move":
@@ -91,39 +128,73 @@ def act(a):
     elif do == "scroll":
         x("xdotool", "mousemove", *point(a), "click", "--repeat", str(a.get("steps", 5)), "--delay", "20", {"up": "4", "down": "5", "left": "6", "right": "7"}[a["direction"]])
     elif do == "type":
-        x("xdotool", "type", "--clearmodifiers", "--delay", "12", "--file", "-", text=a["text"].encode())
+        for at in range(0, len(a["text"]), 20):
+            if at:
+                may()
+            x("xdotool", "type", "--clearmodifiers", "--delay", "12", "--file", "-", text=a["text"][at:at + 20].encode())
     elif do == "key":
         parts = [KEYS.get(p.lower(), p) for p in a["keys"].split("+")]
         if not all(re.fullmatch(r"[A-Za-z0-9_]{1,20}", p) for p in parts):
             raise Problem("Name one key or a combination, such as enter, f5 or ctrl+l.")
         x("xdotool", "key", "--clearmodifiers", "+".join(parts))
-    elif do != "look":
+    else:
         raise Problem("Unknown action.")
+
+
+class Over(Exception):
+    pass
 
 
 def live():
     """The owner watches: a picture line each time the screen changed. Their mouse and keyboard come
-    in as lines, and are done at once, whatever the picture is doing."""
-    fast, moved, one = threading.Event(), threading.Event(), threading.Lock()
+    in as lines. {"hold": true} takes the screen and {"hold": false} gives it back; each is answered
+    with {"held": id} only when the other hands have really stopped."""
+    held, moved, one, todo = threading.Event(), threading.Event(), threading.Lock(), queue.Queue()
 
     def say(what):
         with one:
             print(json.dumps(what), flush=True)
 
-    def hands():
-        for line in sys.stdin:
+    def may():
+        if not held.is_set():
+            raise Over
+
+    def work():
+        while True:
+            a = todo.get()
             try:
-                a = json.loads(line)
-                if "fast" in a:
-                    (fast.set if a["fast"] else fast.clear)()
-                    continue
-                act(a)
+                act(a, may)
+            except Over:
+                pass
             except Exception as e:
                 say({"problem": str(e) or "That did not work."})
             moved.set()
+
+    def change(a):
+        if a["hold"]:
+            with open(f"{OWNER}.new", "w") as f:
+                f.write(str(os.getpid()))
+            os.replace(f"{OWNER}.new", OWNER)
+            with turn():
+                held.set()
+        else:
+            held.clear()
+            with turn():
+                with contextlib.suppress(OSError):
+                    os.remove(OWNER)
+        say({"held": a["id"]})
+
+    def listen():
+        for line in sys.stdin:
+            try:
+                a = json.loads(line)
+                change(a) if "hold" in a else todo.put(a)
+            except Exception as e:
+                say({"problem": str(e) or "That did not work."})
         os._exit(0)
 
-    threading.Thread(target=hands, daemon=True).start()
+    threading.Thread(target=work, daemon=True).start()
+    threading.Thread(target=listen, daemon=True).start()
     last = None
     while True:
         moved.clear()
@@ -136,7 +207,7 @@ def live():
         except (Problem, subprocess.TimeoutExpired) as e:
             say({"problem": str(e)})
         # Most of the computer's time stays with what runs on it.
-        moved.wait(max(0.15 if fast.is_set() else 1.0, 2 * (time.time() - began)))
+        moved.wait(max(0.15 if held.is_set() else 1.0, 2 * (time.time() - began)))
 
 
 # ------------------------------------------------------------------ files
@@ -148,6 +219,13 @@ def where(home, path):
 
 def put(a):
     path = where(person()[1], a["to"])
+    if a.get("new"):
+        # From the owner's window: a file with that name stays as it is.
+        base, ext = os.path.splitext(path)
+        n = 1
+        while os.path.lexists(path):
+            n += 1
+            path = f"{base} ({n}){ext}"
     x("mkdir", "-p", os.path.dirname(path))
     x("tee", path, text=base64.b64decode(a["data"]))
     return {"path": path}
@@ -265,7 +343,7 @@ if __name__ == "__main__":
         elif ask["do"] in ("put", "get", "names", "busy"):
             answer = {"put": put, "get": get, "names": names, "busy": lambda a: busy()}[ask["do"]](ask)
         else:
-            act(ask)
+            act(ask, owner_first)
             answer = {"png": base64.b64encode(settled()).decode()}
     except (Problem, subprocess.TimeoutExpired) as e:
         answer = {"problem": str(e)}

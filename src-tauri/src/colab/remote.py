@@ -1,11 +1,19 @@
 #!/usr/bin/env python3
-"""Century's helper on a Colab computer. As `century-board` it passes board commands to the owner's
+"""Century's helper on a computer that is not the owner's own. As `century-board` it passes board commands to the owner's
 Mac through the tunnel; as `century-remote.py` it prepares, runs and saves agents and serves a model."""
 import base64, json, os, shutil, socket, subprocess, sys, time
 
-HOME = "/root/.century"
-BRIDGE = ("127.0.0.1", 47023)
+HOME = os.path.expanduser("~/.century")
 MAX_FILE = 25 * 1024 * 1024
+
+
+def bridge():
+    """Where the board is. On the owner's VM each connection has a port of its own."""
+    try:
+        with open(f"{HOME}/board-port") as f:
+            return "127.0.0.1", int(f.read())
+    except (OSError, ValueError):
+        return "127.0.0.1", 47023
 
 
 def fail(text):
@@ -43,7 +51,7 @@ def board(args):
     ask = {"token": os.environ.get("CENTURY_BRIDGE_TOKEN", ""), "args": sent, "files": files,
            "stdin": base64.b64encode(data).decode()}
     try:
-        with socket.create_connection(BRIDGE, 15) as s:
+        with socket.create_connection(bridge(), 15) as s:
             s.settimeout(None)
             s.sendall(json.dumps(ask).encode() + b"\n")
             answer = b""
@@ -109,7 +117,7 @@ def agent(session):
                 kept = c.setdefault("customApiKeyResponses", {}).setdefault("approved", [])
                 if key[-20:] not in kept:
                     kept.append(key[-20:])
-        merge_json("/root/.claude.json", ready)
+        merge_json(os.path.expanduser("~/.claude.json"), ready)
     if spec["provider"] == "Codex":
         # Its own Codex folder: a key it signs in with is not another agent's.
         private(f"{HOME}/codex/{session}/config.toml", f'[projects."{tree}"]\ntrust_level = "trusted"\n')
@@ -132,7 +140,7 @@ def run(session):
     if spec["provider"] == "Codex" and key:
         # Its own words may hold parts of the key, so they are not shown.
         if subprocess.run(["codex", "login", "--with-api-key"], input=key, text=True, capture_output=True).returncode:
-            fail("Codex could not save its sign-in on the Colab computer. Start the agent again.")
+            fail("Codex could not save its sign-in on this computer. Start the agent again.")
     args = spec["args"]
     if spec["provider"] == "Codex" and "--no-daemon" not in args:
         # In a shared background server it would keep an older session's names and token. The Mac
@@ -154,7 +162,7 @@ def save(session, tree):
     git(tree, "add", "-A", env=env)
     now = git(tree, "write-tree", env=env)
     if now != git(tree, "rev-parse", f"{head}^{{tree}}"):
-        head = git(tree, "commit-tree", now, "-p", head, "-m", "Century: work in progress on the Colab computer")
+        head = git(tree, "commit-tree", now, "-p", head, "-m", "Century: work in progress on another computer")
         print("unfinished")
     git(tree, "push", "-q", "-f", f"{HOME}/repos/{session}.git", f"{head}:refs/heads/saved")
 

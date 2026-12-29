@@ -17,6 +17,8 @@ struct Seen {
     n: u64,
     jpg: Arc<str>,
     problem: String,
+    /// The last change of hands the computer has carried out, and what it was.
+    held: (u64, bool),
     over: bool,
 }
 
@@ -25,6 +27,7 @@ pub(crate) struct Live {
     hands: Mutex<ChildStdin>,
     seen: Arc<(Mutex<Seen>, Condvar)>,
     looked: Mutex<Instant>,
+    asked: Mutex<u64>,
 }
 
 impl Drop for Live {
@@ -61,6 +64,8 @@ impl Live {
                     now.jpg = jpg.into();
                     now.n += 1;
                     now.problem.clear();
+                } else if let Some(id) = said["held"].as_u64() {
+                    now.held.0 = id;
                 } else if let Some(problem) = said["problem"].as_str() {
                     now.problem = problem.chars().take(300).collect();
                 }
@@ -69,7 +74,7 @@ impl Live {
             locked(&sink.0).over = true;
             sink.1.notify_all();
         });
-        Ok(Self { child, hands: Mutex::new(hands), seen, looked: Mutex::new(Instant::now()) })
+        Ok(Self { child, hands: Mutex::new(hands), seen, looked: Mutex::new(Instant::now()), asked: Mutex::new(0) })
     }
 
     pub(crate) fn unwatched(&self) -> bool {
@@ -78,6 +83,25 @@ impl Live {
 
     pub(crate) fn is_over(&self) -> bool {
         locked(&self.seen.0).over
+    }
+
+    /// Takes the screen or gives it back, and waits until the computer says the other hands stopped.
+    /// False when it does not say so in time.
+    pub(crate) fn hold(&self, on: bool, wait: Duration) -> bool {
+        // One change at a time, so an answer always belongs to the last question.
+        let mut asked = locked(&self.asked);
+        *asked += 1;
+        let id = *asked;
+        if self.tell(&[json!({"hold": on, "id": id})]).is_err() {
+            return false;
+        }
+        let (mut now, _) = self.seen.1.wait_timeout_while(locked(&self.seen.0), wait, |s| s.held.0 != id && !s.over).unwrap_or_else(|e| e.into_inner());
+        now.held.1 = on && now.held.0 == id;
+        now.held.0 == id
+    }
+
+    pub(crate) fn holds(&self) -> bool {
+        locked(&self.seen.0).held.1
     }
 
     /// The newest picture when it is not the one the window has (`after`), waiting a moment for it.
@@ -114,7 +138,11 @@ mod tests {
         live.tell(&[json!({"do": "key", "keys": "7"}), json!({"do": "key", "keys": "8"})]).unwrap();
         while live.look(2, wait)["n"] != 3 {}
         assert_eq!(live.look(0, wait)["jpg"], "8");
+        assert!(!live.holds() && !live.hold(true, Duration::from_millis(50)), "nobody said the other hands stopped");
         assert!(!live.unwatched() && !live.is_over());
+        let child = Command::new("sh").args(["-c", "while read -r l; do printf '{\"held\":%s}\\n' \"$(echo \"$l\" | tr -dc 0-9)\"; done"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let live = Live::over(child).unwrap();
+        assert!(live.hold(true, wait) && live.holds() && live.hold(false, wait) && !live.holds());
         assert!(allowed(&json!([{"do": "click"}, {"do": "type"}])).is_ok());
         for bad in [json!(null), json!([{"do": "run"}]), json!([{"do": "get"}]), json!([{}])] {
             assert!(allowed(&bad).is_err(), "{bad}");

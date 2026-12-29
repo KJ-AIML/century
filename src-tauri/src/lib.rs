@@ -184,7 +184,7 @@ fn route(team: &Arc<team::Team>, core: &Arc<Controller>, op: &str, payload: Valu
         return done;
     }
     // Colab computers (controller/colab.rs).
-    if matches!(op, "colab.state" | "colab.start" | "colab.stop" | "colab.terminal" | "colab.look" | "colab.hands" | "colab.hold" | "colab.files" | "colab.save" | "colab.send" | "agent.computer.set") {
+    if matches!(op, "colab.state" | "colab.start" | "colab.stop" | "colab.terminal" | "colab.vm" | "colab.look" | "colab.hands" | "colab.hold" | "colab.files" | "colab.save" | "colab.send" | "agent.computer.set") {
         return core.colab_op(op, &payload);
     }
     // The stop line (store/stop_line.rs): the owner's window sets it and says go on.

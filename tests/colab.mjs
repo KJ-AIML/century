@@ -15,7 +15,7 @@ let html = colabSection(s([computer(), gpu]), now);
 assert.doesNotMatch(html, /<img src=x/);
 assert.match(html, /Colab · CPU · Molt .* is working · on for 1 h 12 min/);
 assert.match(html, /Colab · L4 · serving qwen3:8b/);
-assert.match(html, /537 compute units left\./);
+assert.match(html, /Optional\. Without one[\s\S]*Colab: 537 compute units left\./);
 assert.match(html, /stops when its time is up, even while this device sleeps/);
 assert.match(colabSection(s([computer({ endsAt: now + 48 * 60000 })]), now), /is working · stops in 48 min/);
 assert.match(colabSection(s([computer({ endsAt: now - 1 })]), now), /on for 1 h 12 min/);
@@ -47,7 +47,7 @@ assert.match(colabSection(s([desk]), now), /Colab · CPU · for agents on this d
 
 // The screen tab without a browser: off, starting, failed and on; and which keys go there by name.
 const screenOf = (computers, screen) => computerSurface({ colab: { data: { computers } }, screen }, { resource: "colab-desktop" }, now);
-assert.match(screenOf([]), /This computer is off/);
+assert.match(screenOf([]), /no longer connected/);
 html = screenOf([{ ...desk, state: "starting", step: "Connecting…" }]);
 assert.match(html, /Connecting…/);
 assert.doesNotMatch(html, /cs-take|cs-files|data-screen-slot/);
@@ -57,6 +57,20 @@ assert.doesNotMatch(html, /<img/);
 assert.match(html, /cs-take/);
 assert.match(screenOf([desk], { name: "another", mine: true }), /cs-take/, "another computer's control does not count");
 for (const [e, want] of [[{ key: "a", code: "KeyA" }, ""], [{ key: "ก", code: "KeyD" }, ""], [{ key: "c", code: "KeyC", metaKey: true }, "ctrl+c"], [{ key: "Tab", code: "Tab", shiftKey: true }, "shift+tab"], [{ key: "F5", code: "F5" }, "F5"], [{ key: "ArrowLeft", code: "ArrowLeft", altKey: true }, "alt+left"], [{ key: "Meta", code: "MetaLeft", metaKey: true }, ""]]) assert.equal(keyFor(e), want, JSON.stringify(e));
+
+// The owner's own VM: never "stopped", no units, no time limit, no model, and no word about Colab.
+const own = computer({ name: "studio-vm", source: "vm", use: "agents", machine: "vm", about: "Ubuntu 24.04 " + evil, agents: [] });
+html = colabSection(s([own], { available: false, units: null, vm: true, why: "Install it" }), now);
+assert.match(html, /Your VM · Ubuntu 24.04[\s\S]*No agents yet[\s\S]*Disconnect[\s\S]*cb-new/);
+assert.doesNotMatch(html, /<img src=x|Colab|on for|Install it/);
+const vmDialog = (d, data = {}) => colabDialog({ dialog: { type: "colab-start", ...d }, colab: { data: { available: true, units: 520, computers: [], vm: true, sshKeys: ["id_ed25519", evil], ...data } } }, ["ANTHROPIC_API_KEY"]);
+html = vmDialog({ source: "vm", address: 'a"' + evil });
+assert.match(html, /520 compute units left[\s\S]*value="vm" checked[\s\S]*name="address"[\s\S]*name="port"[\s\S]*~\/.ssh\/id_ed25519[\s\S]*name="keyName"[\s\S]*never turns your VM off[\s\S]*>Connect</);
+assert.doesNotMatch(html, /<img src=x|value="model"|name="machine"|name="limitMinutes"/);
+assert.match(vmDialog({ source: "vm", use: "model" }), /value="agents" checked/, "no model on a VM");
+assert.match(vmDialog({}, { available: false, why: "Install it" }), /value="vm" checked/, "a VM needs no Colab");
+assert.match(vmDialog({ source: "colab" }, { available: false, why: "Install it" }), /Install it/);
+assert.doesNotMatch(dialog({ source: "vm" }), /name="address"/, "not where VMs do not work yet");
 
 const agent = (more = {}) => ({ id: "m", provider: "Claude", mode: "linked", computer: "", ...more });
 assert.equal(worksOnSection(s([gpu, desk]), agent()), "", "no computer for agents");
@@ -108,6 +122,35 @@ if (app) {
     assert.deepEqual(await p.run("window.__colabStart"), { use: "desk", machine: "cpu", idleMinutes: 30, limitMinutes: 120, keyName: "", spaceId: "sp1", model: "" });
     assert.deepEqual(model, { use: "model", machine: "t4", idleMinutes: 30, limitMinutes: 240, keyName: "", spaceId: "sp1", model: "qwen3:8b" });
     await p.done();
+    // The owner's own VM: a wrong address is said in the dialog, and an unknown machine is compared first.
+    const o = await app.open({ kind: "space", rich: true, chanMode: "on", colab: "on", view: { view: "space", activeSpaceId: "sp1", activeSpaceChannelId: "c-board" } });
+    await o.click('#space-rail .sb-head-actions [data-act="space-settings"]');
+    await o.until(o.q('#sa-colab [data-computer="studio-vm"]'), "the VM");
+    await o.click('[data-act="cb-new"]');
+    await o.click('.cb-dialog [name="source"][value="vm"]');
+    await o.until(o.q('.cb-dialog [name="address"]'), "the address");
+    await o.click('.cb-dialog [name="use"][value="desk"]');
+    await o.type('.cb-dialog [name="address"]', "agent@vm.example.com");
+    await o.type('.cb-dialog [name="key"]', "id_ed25519");
+    await o.run(`(window.__vmFail = "Nothing answers with SSH at that address and port.", true)`);
+    await o.click(".cb-dialog button[type=submit]");
+    await o.until(`document.querySelector("#modal-error:not([hidden])")?.textContent.includes("Nothing answers")`, "the reason");
+    await o.run(`(window.__vmFail = "", true)`);
+    await o.click(".cb-dialog button[type=submit]");
+    await o.until(`document.querySelector("#confirm")?.textContent.includes("SHA256:4f0Zk7Qw1yT9")`, "the fingerprint");
+    await o.click('#confirm [data-confirm="no"]');
+    await o.until(`!document.querySelector("#confirm")`, "closed");
+    assert.equal(await o.run("window.__vms.some((p) => p.accept)"), false, "a no connects to nothing");
+    assert.equal(await o.run(`document.querySelector('.cb-dialog [name="address"]').value`), "agent@vm.example.com", "the form is as it was");
+    await o.click(".cb-dialog button[type=submit]");
+    await o.until(`document.querySelector("#confirm")?.textContent.includes("SHA256")`, "asked again");
+    await o.click('#confirm [data-confirm="yes"]');
+    await o.until(o.q('[data-computer="vm"]'), "the new row");
+    assert.deepEqual(await o.run("window.__vms.at(-1)"), { address: "agent@vm.example.com", port: 22, key: "id_ed25519", use: "desk", keyName: "", spaceId: "sp1", accept: "SHA256:4f0Zk7Qw1yT9" });
+    await o.click('[data-act="cb-stop"][data-id="studio-vm"]');
+    await o.until(`document.querySelector("#confirm")?.textContent.includes("The VM stays on")`, "what happens to it");
+    await o.click('#confirm [data-confirm="no"]');
+    await o.done();
     // An agent asks for one: what it is, for how long, what it costs, and the answer.
     for (const lang of ["", "th"]) {
       const c = await app.open({ kind: "space", rich: true, chanMode: "on", colab: "ask", lang, view: { view: "space", activeSpaceId: "sp1", activeSpaceChannelId: "c-general" } });
@@ -202,6 +245,15 @@ if (app) {
     await v.run("new Promise((r) => setTimeout(() => { window.__looks = window.__screen.calls.length; r(true); }, 400))");
     await v.run("new Promise((r) => setTimeout(() => r(true), 700))");
     assert.equal(await v.run("window.__screen.calls.length"), await v.run("window.__looks"), "it is not watched there");
+    // Leaving while the screen still changes hands: it is given back as soon as it was taken.
+    await v.click('[data-act="cs-open"]');
+    await v.until(v.q('#sheet [data-act="cs-take"]'), "open once more");
+    await v.run("(window.__screen.slow = 300, window.__screen.holds.length = 0, true)");
+    await v.click('#sheet [data-act="cs-take"]');
+    await v.click('#space-rail .sb-head-actions [data-act="space-settings"]');
+    await v.until("window.__screen.holds.length === 2", "taken, then given back");
+    assert.deepEqual(await v.run("window.__screen.holds"), [true, false]);
+    assert.equal(await v.run("window.__screen.mine"), false);
     await v.done();
     // Moving an agent: one restart, and a second question when its work can't be saved.
     const a = await app.open({ kind: "local", rich: true, profiles: true, colab: "on", view: { view: "desk", workspaceId: "ws1", sessionId: "s2" } });

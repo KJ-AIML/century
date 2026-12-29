@@ -1,44 +1,76 @@
 #!/bin/bash
-# A small Linux desktop with Chrome on a Colab computer, for agents to use and the owner to watch.
+# A small Linux desktop with Chrome on another computer, for agents to use and the owner to watch.
+# On Colab it runs as root and gives the desktop a user of its own. On the owner's VM it runs as the
+# account they gave: all it makes is in that account's ~/.century, and sudo is only for apt-get.
 # From the owner's colab-model-serve. Safe to run again: what is there already is kept.
 # Nothing listens on the network: Century takes pictures and sends clicks over its own SSH link.
 set -euo pipefail
 # Century's connection keeps new files to root; the desktop's user reads these.
 umask 022
 export DEBIAN_FRONTEND=noninteractive
-ROOT=/opt/century-desktop
 SIZE=1280x800
-CHROME="google-chrome --no-first-run --no-default-browser-check --disable-dev-shm-usage --password-store=basic --no-sandbox --test-type --window-position=0,0 --window-size=1280,760"
+CHROME="--no-first-run --no-default-browser-check --disable-dev-shm-usage --password-store=basic --window-position=0,0 --window-size=1280,760"
 NVIDIA=/usr/lib64-nvidia
-DESK="runuser -u desk -- env DISPLAY=:1 HOME=/home/desk LANG=C.UTF-8"
+if [ "$(id -u)" = 0 ]; then
+  WHO=desk FOLDER=/home/desk ROOT=/opt/century-desktop SCREEN=:1 SUDO="" BIN=/usr/local/bin
+  DESK="runuser -u desk -- env DISPLAY=:1 HOME=/home/desk LANG=C.UTF-8"
+else
+  WHO=$(id -un) FOLDER=$HOME ROOT=$HOME/.century/desktop SCREEN=:47 SUDO="sudo -n" BIN=$HOME/.century/desktop/bin
+  DESK="env DISPLAY=:47 LANG=C.UTF-8 PATH=$BIN:$PATH"
+  CHROME="$CHROME --user-data-dir=$ROOT/chrome"
+fi
+if [ "${1:-}" = stop ]; then
+  # Every program on the screen ends with it. No other screen of this account is touched.
+  pkill -u "$WHO" -f "Xvfb $SCREEN -screen" || true
+  exit 0
+fi
 
 launcher() {
   printf '[Desktop Entry]\nType=Application\nName=%s\nExec=%s\nIcon=/usr/share/icons/Tango/32x32/apps/%s.png\n' "$1" "$2" "$3" > "$ROOT/$1.desktop"
 }
 
 if [ ! -f "$ROOT/installed" ]; then
-  mkdir -p "$ROOT"
-  apt-get update -qq
-  curl -fsSLo /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
-  apt-get install -y -qq --no-install-recommends -o DPkg::Lock::Timeout=120 xvfb fluxbox xdotool imagemagick x11-utils \
-    x11-xkb-utils xterm pcmanfm tint2 tango-icon-theme sudo fonts-thai-tlwg fonts-noto-color-emoji dbus-x11 /tmp/chrome.deb \
+  mkdir -p "$ROOT" "$BIN"
+  PROGRAMS="xvfb fluxbox xdotool imagemagick x11-utils x11-xkb-utils xterm pcmanfm tint2 tango-icon-theme fonts-thai-tlwg fonts-noto-color-emoji dbus-x11"
+  command -v apt-get >/dev/null || { echo "The screen needs Ubuntu or Debian." >&2; exit 1; }
+  [ -z "$SUDO" ] || $SUDO true 2>/dev/null || { echo "This account can't install programs without a password. Let it use sudo without one, then connect again." >&2; exit 1; }
+  $SUDO apt-get update -qq
+  # Google's own Chrome where there is one for this processor, else the system's Chromium.
+  deb=$(mktemp /tmp/chrome-XXXXXX.deb)
+  if command -v google-chrome >/dev/null; then browser=""
+  elif curl -fsSLo "$deb" "https://dl.google.com/linux/direct/google-chrome-stable_current_$(dpkg --print-architecture).deb"; then browser=$deb; chmod 644 "$deb"
+  else browser=chromium; fi
+  $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends -o DPkg::Lock::Timeout=120 $PROGRAMS sudo $browser \
     >"$ROOT/apt.log" 2>&1 || { tail -5 "$ROOT/apt.log" >&2; exit 1; }
-  rm -f /tmp/chrome.deb
-  id desk >/dev/null 2>&1 || useradd -m -s /bin/bash desk
-  # For installing programs. The machine is thrown away; Century's own files on it are root's alone.
-  echo 'desk ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/desk
-  chmod 440 /etc/sudoers.d/desk
-  # Colab's container forbids the namespaces Chrome's sandbox needs.
-  printf '#!/bin/sh\nexec %s "$@"\n' "$CHROME" > /usr/local/bin/desk-chrome
-  printf '#!/bin/sh\nexec xterm -u8 -fa Monospace -fs 11 -geometry 100x30 "$@"\n' > /usr/local/bin/desk-terminal
-  chmod 755 /usr/local/bin/desk-chrome /usr/local/bin/desk-terminal
-  mkdir -p /home/desk/.fluxbox
-  echo 'background: none' > /home/desk/.fluxbox/overlay
-  printf '[begin] (Desktop)\n[exec] (Chrome) {desk-chrome}\n[exec] (Files) {pcmanfm /home/desk}\n[exec] (Terminal) {desk-terminal}\n[end]\n' > /home/desk/.fluxbox/menu
-  echo 'session.screen0.toolbar.visible: false' > /home/desk/.fluxbox/init
-  launcher Chrome desk-chrome web-browser
-  launcher Files 'pcmanfm /home/desk' system-file-manager
-  launcher Terminal desk-terminal utilities-terminal
+  rm -f "$deb"
+  if [ "$WHO" = desk ]; then
+    id desk >/dev/null 2>&1 || useradd -m -s /bin/bash desk
+    # For installing programs. The machine is thrown away; Century's own files on it are root's alone.
+    echo 'desk ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/desk
+    chmod 440 /etc/sudoers.d/desk
+    # Colab's container forbids the namespaces Chrome's sandbox needs.
+    printf '#!/bin/sh\nexec google-chrome --no-sandbox --test-type %s "$@"\n' "$CHROME" > "$BIN/desk-chrome"
+  else
+    # With its sandbox, unless this computer is a container that forbids it.
+    cat > "$BIN/desk-chrome" <<C
+#!/bin/sh
+chrome=\$(command -v google-chrome || command -v chromium)
+"\$chrome" $CHROME "\$@" 2>"$ROOT/chrome.log" && exit 0
+grep -q "No usable sandbox\|move to new namespace" "$ROOT/chrome.log" || exit 1
+exec "\$chrome" --no-sandbox --test-type $CHROME "\$@"
+C
+  fi
+  printf '#!/bin/sh\nexec xterm -u8 -fa Monospace -fs 11 -geometry 100x30 "$@"\n' > "$BIN/desk-terminal"
+  chmod 755 "$BIN/desk-chrome" "$BIN/desk-terminal"
+  # Fluxbox has a home of its own here: in an account without ~/.fluxbox it makes one, and writes its
+  # defaults over the file it was given. What it starts gets the real home back.
+  mkdir -p "$ROOT/fluxbox/.fluxbox"
+  echo 'background: none' > "$ROOT/fluxbox/overlay"
+  printf '[begin] (Desktop)\n[exec] (Chrome) {env HOME=%s desk-chrome}\n[exec] (Files) {env HOME=%s pcmanfm %s}\n[exec] (Terminal) {env HOME=%s desk-terminal}\n[end]\n' "$FOLDER" "$FOLDER" "$FOLDER" "$FOLDER" > "$ROOT/fluxbox/menu"
+  printf 'session.configVersion: 13\nsession.screen0.toolbar.visible: false\nsession.menuFile: %s/fluxbox/menu\nsession.styleOverlay: %s/fluxbox/overlay\n' "$ROOT" "$ROOT" > "$ROOT/fluxbox/init"
+  launcher Chrome "$BIN/desk-chrome" web-browser
+  launcher Files "pcmanfm $FOLDER" system-file-manager
+  launcher Terminal "$BIN/desk-terminal" utilities-terminal
   cat > "$ROOT/tint2rc" <<T
 background_color = #2b2f33 100
 rounded = 4
@@ -65,11 +97,11 @@ task_background_id = 1
 task_active_background_id = 2
 mouse_left = toggle_iconify
 T
-  chown -R desk: /home/desk
+  if [ "$WHO" = desk ]; then chown -R desk: /home/desk "$ROOT/fluxbox"; fi
   touch "$ROOT/installed"
 fi
 
-if [ -e "$NVIDIA/libcuda.so.1" ]; then
+if [ "$WHO" = desk ] && [ -e "$NVIDIA/libcuda.so.1" ]; then
   echo "$NVIDIA" > /etc/ld.so.conf.d/century-nvidia.conf
   ldconfig 2>/dev/null || true
   smi=$(command -v nvidia-smi || ls /opt/bin/nvidia-smi 2>/dev/null || true)
@@ -77,18 +109,18 @@ if [ -e "$NVIDIA/libcuda.so.1" ]; then
 fi
 
 run() { setsid nohup $DESK "$@" >>"$ROOT/desktop.log" 2>&1 </dev/null & }
-cd /home/desk
-if ! pgrep -u desk -x Xvfb >/dev/null; then
+cd "$FOLDER"
+if ! pgrep -u "$WHO" -f "Xvfb $SCREEN -screen" >/dev/null; then
   # Without -noreset it forgets its keyboard whenever the last program on it closes.
-  run Xvfb :1 -screen 0 "${SIZE}x24" -nolisten tcp -noreset
+  run Xvfb $SCREEN -screen 0 "${SIZE}x24" -nolisten tcp -noreset
   for _ in $(seq 80); do $DESK xdpyinfo >/dev/null 2>&1 && break; sleep .25; done
   $DESK xdpyinfo >/dev/null || { echo "The screen did not start." >&2; exit 1; }
   # Characters that are not on the keyboard get lost, so Thai is its second layout.
   $DESK setxkbmap -layout us,th
 fi
-if ! pgrep -u desk -x fluxbox >/dev/null; then
-  run fluxbox
+if ! pgrep -u "$WHO" -f "fluxbox -rc $ROOT" >/dev/null; then
+  run env HOME="$ROOT/fluxbox" fluxbox -rc "$ROOT/fluxbox/init"
   sleep 1
   run tint2 -c "$ROOT/tint2rc"
-  run desk-chrome
+  run "$BIN/desk-chrome"
 fi

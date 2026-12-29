@@ -23,6 +23,23 @@ fn the_colab_tools_words_are_read() {
     assert!(!lists("[colab] colab-agents-2 (CPU) READY", "colab-agents"));
 }
 
+#[test]
+fn a_vms_address_and_host_key_are_checked() {
+    assert_eq!(address("agent@vm.example.com").unwrap(), ("agent", "vm.example.com"));
+    assert!(address("deploy-1@10.0.0.4").is_ok());
+    for bad in ["", "vm", "@vm", "a@", "-oProxyCommand=x@vm", "a@-oProxyCommand=x", "a b@vm", "a@vm;id", "a@vm\nProxyCommand x", "a@b@c", "a@$(id)", "a@vm:22"] {
+        assert!(address(bad).is_err(), "{bad:?}");
+    }
+    let print = |line: &str| Ok(if line.contains("AAAAed") { "SHA256:abc".to_owned() } else { "SHA256:other".into() });
+    let shown = "# vm:22 SSH-2.0\nvm ssh-rsa AAAArsa\nvm ssh-ed25519 AAAAed\n";
+    assert_eq!(judged(shown, "", print).unwrap(), Known::New("ssh-ed25519 AAAAed".into(), "SHA256:abc".into()));
+    // Any key this device knows for that address will do, hashed or not.
+    assert_eq!(judged(shown, "# Host vm found: line 3\n|1|x=|y= ssh-rsa AAAArsa\n", print).unwrap(), Known::Yes("ssh-rsa AAAArsa".into()));
+    assert!(judged(shown, "vm ssh-ed25519 AAAAold\n", print).unwrap_err().contains("different key"));
+    assert!(judged("", "", print).unwrap_err().contains("Nothing answers"));
+    assert!(judged(shown, "", |_| Ok(String::new())).is_err());
+}
+
 #[cfg(unix)]
 #[test]
 fn board_commands_come_back_through_the_helper_with_the_agents_own_name() {
@@ -36,11 +53,13 @@ fn board_commands_come_back_through_the_helper_with_the_agents_own_name() {
     let token = bridge.admit("me", "r1");
     let helper = tmp.path().join("bin").join("century-board");
     std::fs::create_dir_all(helper.parent().unwrap()).unwrap();
-    std::fs::write(&helper, REMOTE.replace("47023", &bridge.port.to_string())).unwrap();
+    std::fs::write(&helper, REMOTE).unwrap();
+    std::fs::create_dir_all(tmp.path().join(".century")).unwrap();
+    std::fs::write(tmp.path().join(".century/board-port"), bridge.port.to_string()).unwrap();
     std::fs::write(tmp.path().join("note.txt"), "from colab").unwrap();
     let call = |token: &str, args: &[&str], input: &[u8]| {
         let mut cmd = Command::new("python3");
-        cmd.arg(&helper).args(args).env("CENTURY_BRIDGE_TOKEN", token).current_dir(tmp.path());
+        cmd.arg(&helper).args(args).env("CENTURY_BRIDGE_TOKEN", token).env("HOME", tmp.path()).current_dir(tmp.path());
         let out = finish(cmd, Some(input), Duration::from_secs(20)).unwrap();
         (out.status.code().unwrap(), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
     };
@@ -49,7 +68,7 @@ fn board_commands_come_back_through_the_helper_with_the_agents_own_name() {
     assert_eq!(call(&token, &["share", "--as", "out.md", "note.txt"], b"").1, "me r1 share --as\nout.md note.txt guest\n");
     let (code, _, err) = call(&token, &["read", "x"], b"");
     assert_eq!((code, err.as_str()), (3, "no\n"));
-    assert!(call(&token, &["sessions"], b"").2.contains("not available on a Colab computer"));
+    assert!(call(&token, &["sessions"], b"").2.contains("not available on another computer"));
     assert!(call("wrong", &["inbox"], b"").2.contains("no longer connected"));
     assert_eq!(std::fs::read_dir(tmp.path().join("in")).unwrap().count(), 0, "sent files do not stay");
     assert_eq!(bridge.seen("me").map(|s| s.0), Some(false));
@@ -79,7 +98,7 @@ fn live_colab_connects_reaches_the_board_and_serves_a_model() {
             println!("stop {:?} still running {:?}", self.0.stop("century-test"), self.0.is_running("century-test"));
         }
     }
-    let cli = Stop(cli);
+    let _cli = Stop(cli);
     let tmp = tempfile::tempdir().unwrap();
     // The folder has a space in it, like the app's own.
     let dir = tmp.path().join("app data");
@@ -91,7 +110,7 @@ fn live_colab_connects_reaches_the_board_and_serves_a_model() {
     let port = free_port().unwrap();
     for round in 0..2 {
         let t = Instant::now();
-        let mut link = Link::open(&cli.0, &dir, name, bridge.port, port).unwrap();
+        let mut link = Link::open(&Via::Colab(Cli::find().unwrap()), &dir, name, bridge.port, port).unwrap();
         println!("round {round} connected in {:?}", t.elapsed());
         assert!(link.is_up());
         let shell = link.shell();
@@ -128,7 +147,7 @@ fn live_colab_ends_itself_after_its_time() {
     let cli = Stop(Cli::find().unwrap());
     cli.0.start(NAME, "cpu").unwrap();
     let tmp = tempfile::tempdir().unwrap();
-    let link = Link::open(&cli.0, tmp.path(), NAME, free_port().unwrap(), 0).unwrap();
+    let link = Link::open(&Via::Colab(Cli::find().unwrap()), tmp.path(), NAME, free_port().unwrap(), 0).unwrap();
     let shell = link.shell();
     let watchers = "pgrep -fc 'century/ends-a[t]' || true";
     shell.helper("ends 3600", None, 60).unwrap();
@@ -167,7 +186,7 @@ fn live_colab_carries_code_there_and_work_back() {
     std::fs::write(&board, "#!/bin/sh\necho \"$CENTURY_SESSION_ID asked $1\"\n").unwrap();
     std::fs::set_permissions(&board, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     let bridge = Bridge::start(board, tmp.path().join("b.db"), tmp.path().join("in")).unwrap();
-    let link = Link::open(&cli.0, &tmp.path().join("app data"), NAME, bridge.port, free_port().unwrap()).unwrap();
+    let link = Link::open(&Via::Colab(Cli::find().unwrap()), &tmp.path().join("app data"), NAME, bridge.port, free_port().unwrap()).unwrap();
     let shell = link.shell();
 
     let repo = tmp.path().join("my project");
@@ -212,37 +231,36 @@ fn live_colab_carries_code_there_and_work_back() {
 fn an_agents_folder_is_prepared_once_and_saved_without_touching_its_own_work() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
-    let home = root.join("home");
     let helper = root.join("century-remote.py");
-    std::fs::write(&helper, REMOTE.replace("/root/.century", home.to_str().unwrap()).replace("/root/", &format!("{}/", root.display())).replace("/content", root.to_str().unwrap())).unwrap();
+    std::fs::write(&helper, REMOTE).unwrap();
     let sh = |script: &str, input: &str| {
         let mut cmd = Command::new("sh");
-        cmd.args(["-ec", script]).current_dir(&root).env("GIT_CONFIG_GLOBAL", "/dev/null").env("H", &helper);
+        cmd.args(["-ec", script]).current_dir(&root).env("GIT_CONFIG_GLOBAL", "/dev/null").env("H", &helper).env("HOME", &root); // Never the real home folder.
         let out = finish(cmd, Some(input.as_bytes()), Duration::from_secs(30)).unwrap();
         assert!(out.status.success(), "{script}: {}", String::from_utf8_lossy(&out.stderr));
         String::from_utf8_lossy(&out.stdout).trim().to_owned()
     };
-    sh("git init -q -b start p; cd p; git config user.name t; git config user.email t@t; echo one > a; echo skip > .gitignore; git add .; git commit -qm one; mkdir -p ../home/repos; git clone -q --bare . ../home/repos/s1.git", "");
+    sh("git init -q -b start p; cd p; git config user.name t; git config user.email t@t; echo one > a; echo skip > .gitignore; git add .; git commit -qm one; mkdir -p ../.century/repos; git clone -q --bare . ../.century/repos/s1.git", "");
     let tree = root.join("rex");
     let spec = json!({"provider": "Claude", "tree": tree, "branch": "colab/rex", "gitName": "KJ", "gitEmail": "k@x", "args": ["true"],
         "files": {"system-prompt.md": "hello"}, "env": {"ANTHROPIC_API_KEY": "made-up-key-0123456789abcdef"}}).to_string();
     sh("python3 $H agent s1", &spec);
-    assert_eq!(sh("cat home/agents/s1/system-prompt.md; git -C rex branch --show-current", ""), "hellocolab/rex");
+    assert_eq!(sh("cat .century/agents/s1/system-prompt.md; git -C rex branch --show-current", ""), "hellocolab/rex");
     assert!(sh("cat .claude.json", "").contains("56789abcdef"));
-    assert!(!sh("cat .claude.json; cat home/agents/s1/system-prompt.md", "").contains("made-up-key"), "only its end is kept");
+    assert!(!sh("cat .claude.json; cat .century/agents/s1/system-prompt.md", "").contains("made-up-key"), "only its end is kept");
     // Work it has not committed, a file git ignores, and something half staged.
     sh("cd rex; echo two > b; echo x > skip; echo three > a; git add a; echo four > a", "");
     let before = sh("git -C rex status --porcelain; git -C rex rev-parse HEAD", "");
     assert_eq!(sh("python3 $H save s1 $PWD/rex", ""), "unfinished");
     assert_eq!(sh("git -C rex status --porcelain; git -C rex rev-parse HEAD", ""), before);
-    assert_eq!(sh("cd home/repos/s1.git; git show saved:a; git show saved:b; git ls-tree --name-only saved | tr '\\n' ' '", ""), "four\ntwo\n.gitignore a b");
+    assert_eq!(sh("cd .century/repos/s1.git; git show saved:a; git show saved:b; git ls-tree --name-only saved | tr '\\n' ' '", ""), "four\ntwo\n.gitignore a b");
     // Started again: its folder is as it left it.
     sh("python3 $H agent s1", &spec);
     assert_eq!(sh("cat rex/a", ""), "four");
     // The key is gone from the disk the moment the agent runs.
-    sh("python3 $H run s1; [ ! -e home/agents/s1/run.json ]", "");
+    sh("python3 $H run s1; [ ! -e .century/agents/s1/run.json ]", "");
     // Codex signs in first, and stays out of a shared background server when it can.
-    sh("mkdir -p home/bin; printf '#!/bin/sh\\ncase \"$1\" in login) cat >/dev/null; exit ${LOGIN:-0};; --help) echo \"$FLAG\";; *) echo \"ran $*\";; esac\\n' > home/bin/codex; chmod +x home/bin/codex", "");
+    sh("mkdir -p .century/bin; printf '#!/bin/sh\\ncase \"$1\" in login) cat >/dev/null; exit ${LOGIN:-0};; --help) echo \"$FLAG\";; *) echo \"ran $*\";; esac\\n' > .century/bin/codex; chmod +x .century/bin/codex", "");
     let codex = json!({"provider": "Codex", "tree": tree, "branch": "colab/rex", "gitName": "KJ", "gitEmail": "k@x", "args": ["codex", "go"],
         "files": {}, "env": {"OPENAI_API_KEY": "made-up"}}).to_string();
     let start = |env: &str| sh(&format!("python3 $H agent s1; {env} python3 $H run s1 2>&1 || true"), &codex);
@@ -250,9 +268,143 @@ fn an_agents_folder_is_prepared_once_and_saved_without_touching_its_own_work() {
     assert_eq!(start("FLAG="), "ran go");
     assert!(start("LOGIN=1").starts_with("Codex could not save its sign-in"));
     // Moved away: no key or setting stays, and coming back starts from its branch again.
-    sh("python3 $H leave s1 $PWD/rex; [ ! -e home/agents/s1 ]; [ ! -e rex ]; [ -d rex.old ]; python3 $H leave s1 $PWD/rex", "");
+    sh("python3 $H leave s1 $PWD/rex; [ ! -e .century/agents/s1 ]; [ ! -e rex ]; [ -d rex.old ]; python3 $H leave s1 $PWD/rex", "");
     sh("python3 $H agent s1", &spec);
     assert_eq!(sh("cat rex/a", ""), "one");
+}
+
+/// The owner's own VM, played by a Colab machine: an ordinary account on a plain Ubuntu, reached over
+/// its own SSH server. With `SHOTS`, pictures go there.
+#[cfg(unix)]
+#[test]
+#[ignore = "starts a real Colab machine on the signed-in account"]
+fn live_colab_plays_the_owners_vm() {
+    const NAME: &str = "century-test-vm";
+    struct Stop(Cli);
+    impl Drop for Stop {
+        fn drop(&mut self) {
+            println!("stop {:?} still running {:?}", self.0.stop(NAME), self.0.is_running(NAME));
+        }
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("c");
+    let cli = Stop(Cli::find().unwrap());
+    cli.0.start(NAME, "cpu").unwrap();
+    let outer = Link::open(&Via::Colab(Cli::find().unwrap()), &dir, NAME, free_port().unwrap(), 0).unwrap();
+    outer.shell().helper("ends 2400", None, 60).unwrap();
+    let key = tmp.path().join("id");
+    assert!(Command::new("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "", "-f"]).arg(&key).status().unwrap().success());
+    let public = std::fs::read_to_string(tmp.path().join("id.pub")).unwrap();
+    outer.shell().run(&format!("useradd -m -s /bin/bash agent && usermod -p '*' agent && echo 'agent ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/agent && install -d -m 700 -o agent /home/agent/.ssh \
+        && echo '{}' > /home/agent/.ssh/authorized_keys && chown agent /home/agent/.ssh/authorized_keys && which sudo git python3 >&2; mkdir -p /run/sshd; ssh-keygen -A >/dev/null; /usr/sbin/sshd -f /dev/null -o ListenAddress=127.0.0.1 -o Port=2222 -o PasswordAuthentication=no", public.trim()), None, 200).unwrap();
+    let port = free_port().unwrap();
+    let mut forward = Command::new("ssh").arg("-F").arg(dir.join(format!("{NAME}.conf"))).args(["-N", "-L", &format!("127.0.0.1:{port}:127.0.0.1:2222"), HOST]).spawn().unwrap();
+    std::thread::sleep(Duration::from_secs(5));
+
+    // Never seen before: its fingerprint first.
+    let Known::New(host_key, print) = host_key("127.0.0.1", port).unwrap() else { panic!("known already") };
+    println!("{print}");
+    let via = |key: &Path| Via::Vm { address: "agent@127.0.0.1".into(), port, key: key.to_string_lossy().into_owned() };
+    trust(&dir, "vm", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA").unwrap();
+    println!("another machine: {}", Link::open(&via(&key), &dir, "vm", 1, 0).err().expect("it is not the one that was agreed to"));
+    trust(&dir, "vm", &host_key).unwrap();
+    println!("another key: {}", Link::open(&via(&dir.join("key")), &dir, "vm", 1, 0).err().expect("a key it does not know"));
+
+    // The board answers there, over a port of this connection.
+    let board = tmp.path().join("century-board");
+    std::fs::write(&board, "#!/bin/sh\necho \"$CENTURY_SESSION_ID asked $1\"\n").unwrap();
+    std::fs::set_permissions(&board, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let bridge = Bridge::start(board, tmp.path().join("b.db"), tmp.path().join("in")).unwrap();
+    let token = bridge.admit("me", "r1");
+    let t = Instant::now();
+    let link = Link::open(&via(&key), &dir, "vm", bridge.port, 0).unwrap();
+    let shell = link.shell();
+    println!("connected in {:?}: {} {}", t.elapsed(), link.about, shell.home);
+    assert_eq!(shell.home, "/home/agent/.century");
+    let t = Instant::now();
+    assert_eq!(shell.run("whoami", None, 30).unwrap(), "agent");
+    println!("a command takes {:?}", t.elapsed());
+    assert_eq!(shell.run(&format!("CENTURY_BRIDGE_TOKEN={token} {HOME}/bin/century-board inbox"), None, 30).unwrap(), "me asked inbox");
+
+    // An agent's work goes there and comes back, in the account's own folder.
+    let repo = tmp.path().join("p");
+    std::fs::create_dir(&repo).unwrap();
+    let git = |args: &[&str]| assert!(Command::new("git").arg("-C").arg(&repo).args(args).status().unwrap().success());
+    git(&["init", "-q", "-b", "main"]);
+    std::fs::write(repo.join("a"), "one").unwrap();
+    git(&["add", "."]);
+    git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "one"]);
+    let tree = format!("{}/agent-1", shell.trees);
+    shell.run(&format!("git init -q --bare {HOME}/repos/s1.git"), None, 30).unwrap();
+    shell.git(&repo, &["push", "-q", &repo_url("s1"), "HEAD:refs/heads/start"], 120).unwrap();
+    let spec = json!({"provider": "Claude", "tree": tree, "branch": "colab/rex", "gitName": "Rex", "gitEmail": "r@x", "args": ["true"], "files": {}, "env": {}});
+    shell.helper("agent s1", Some(spec.to_string().as_bytes()), 60).unwrap();
+    shell.run(&format!("echo two > {tree}/b"), None, 30).unwrap();
+    assert_eq!(shell.helper(&format!("save s1 {tree}"), None, 60).unwrap(), "unfinished");
+    shell.git(&repo, &["fetch", "-q", &repo_url("s1"), "+refs/heads/saved:refs/heads/back"], 120).unwrap();
+    git(&["cat-file", "-e", "back:b"]);
+
+    // The tools, without any of the machine's own Node.js in the way: closed to
+    // that account alone, as Colab's own services may live there.
+    let t = Instant::now();
+    outer.shell().run("chgrp agent /tools/node/bin /opt/bin; chmod 705 /tools/node/bin /opt/bin; true", None, 30).unwrap();
+    install_tools(&link, true, "opencode-ai @openai/codex @anthropic-ai/claude-code").unwrap();
+    println!("tools in {:?}: {}", t.elapsed(), shell.run("command -v node npm claude codex opencode; claude --version; codex --version", None, 60).unwrap());
+
+    // The screen, as that account and with none of its own settings touched.
+    let t = Instant::now();
+    computer::prepare(&shell).unwrap();
+    println!("desktop in {:?}", t.elapsed());
+    std::thread::sleep(Duration::from_secs(8));
+    let live = live::Live::open(&shell).unwrap();
+    let seen = live.look(0, Duration::from_secs(20));
+    println!("{}", seen["problem"]);
+    if let Some(to) = std::env::var_os("SHOTS") {
+        std::fs::write(Path::new(&to).join("vm-desktop.jpg"), STANDARD.decode(seen["jpg"].as_str().unwrap()).unwrap()).unwrap();
+    }
+    // Changing hands. An agent's long text stops in the middle when the owner takes the screen…
+    let words = |n: usize| "abcdefghi ".repeat(n);
+    computer::ask(&shell, &json!({"do": "key", "keys": "ctrl+l"}), 60).unwrap();
+    let (other, text) = (shell.clone(), words(100));
+    let agent = std::thread::spawn(move || computer::ask(&other, &json!({"do": "type", "text": text}), 120));
+    std::thread::sleep(Duration::from_secs(3));
+    let t = Instant::now();
+    assert!(live.hold(true, Duration::from_secs(15)));
+    println!("the owner has it after {:?}", t.elapsed());
+    assert!(agent.join().unwrap().unwrap_err().starts_with("The owner took the screen"));
+    assert!(computer::ask(&shell, &json!({"do": "click", "x": 1, "y": 1}), 60).is_err(), "also one that passed the first check");
+    // …and the owner's stops when they give it back.
+    live.tell(&[json!({"do": "key", "keys": "ctrl+a"}), json!({"do": "type", "text": (0..900).map(|n| format!("{n} ")).collect::<String>()}), json!({"do": "type", "text": "END"})]).unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    let t = Instant::now();
+    assert!(live.hold(false, Duration::from_secs(15)));
+    println!("given back after {:?}", t.elapsed());
+    // Only the text cursor still blinks: two pictures at most, where typing would give one each time.
+    let seen: std::collections::HashSet<String> = (0..6).map(|_| {
+        std::thread::sleep(Duration::from_millis(700));
+        computer::ask(&shell, &json!({"do": "look"}), 60).unwrap()["png"].to_string()
+    }).collect();
+    assert!(seen.len() <= 2, "it is still typing: {} pictures", seen.len());
+    computer::ask(&shell, &json!({"do": "move", "x": 5, "y": 5}), 60).unwrap();
+    // A file that is there stays.
+    std::fs::write(tmp.path().join("n.txt"), "1").unwrap();
+    for name in ["n.txt", "n (2).txt"] {
+        assert_eq!(computer::carry(&shell, &tmp.path().join("n.txt"), "/home/agent/n.txt").unwrap()["path"], format!("/home/agent/{name}"));
+    }
+    let ran = computer::ask(&shell, &json!({"do": "run", "id": "j-00000001", "command": "id -un; pwd", "wait": 10}), 60).unwrap();
+    assert_eq!(ran["output"], "agent\n/home/agent\n");
+    println!("{}", shell.run(&format!("ls -A ~; ls -A {HOME}; cat {HOME}/desktop/chrome.log | tail -3; ls /usr/local/bin/desk-* /etc/sudoers.d/desk 2>&1; true"), None, 30).unwrap());
+    assert!(shell.run("ls -d ~/.fluxbox 2>&1; true", None, 30).unwrap().contains("No such"), "Century's settings are in its own folder");
+    if let (Some(to), png) = (std::env::var_os("SHOTS"), computer::ask(&shell, &json!({"do": "look"}), 60).unwrap()) {
+        std::fs::write(Path::new(&to).join("vm-after.png"), STANDARD.decode(png["png"].as_str().unwrap()).unwrap()).unwrap();
+    }
+    drop(live);
+    computer::close(&shell);
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(shell.run("pgrep -u agent -c 'Xvfb|chrome|fluxbox|tint2' || true", None, 30).unwrap(), "0", "nothing of the desktop is left");
+    drop(link);
+    let _ = forward.kill();
+    let _ = forward.wait();
 }
 
 /// An agent on this device uses the real thing through `century-board computer`, with a board of its
@@ -298,7 +450,7 @@ fn live_colab_screen_is_used_by_an_agent_here() {
 
     let cli = Stop(Cli::find().unwrap());
     cli.0.start(NAME, "cpu").unwrap();
-    let link = Link::open(&cli.0, &tmp.path().join("colab"), NAME, free_port().unwrap(), 0).unwrap();
+    let link = Link::open(&Via::Colab(Cli::find().unwrap()), &tmp.path().join("colab"), NAME, free_port().unwrap(), 0).unwrap();
     link.shell().helper("ends 3600", None, 60).unwrap();
     let t = Instant::now();
     computer::prepare(&link.shell()).unwrap();
@@ -364,6 +516,7 @@ http.server.HTTPServer(("127.0.0.1", 8123), H).serve_forever()
     let owner = |what: &str| store.apply("colab.screen-owner", json!({"name": NAME, "do": what})).unwrap();
     assert_eq!(owner("take"), true);
     assert!(call(&rex, &["click", "1", "1"]).unwrap_err().starts_with("The owner is using the screen"));
+    assert!(live.hold(true, Duration::from_secs(15)));
     let mut n = first["n"].as_u64().unwrap();
     live.tell(&[json!({"fast": true}), json!({"do": "key", "keys": "esc"}), json!({"do": "click", "x": 1100, "y": 300})]).unwrap();
     std::thread::sleep(Duration::from_secs(2));
@@ -389,6 +542,7 @@ http.server.HTTPServer(("127.0.0.1", 8123), H).serve_forever()
     }
     assert!(said["problem"].as_str().unwrap().contains("1280 by 800"), "{}", said["problem"]);
     assert_eq!(owner("give"), true);
+    assert!(live.hold(false, Duration::from_secs(15)));
     call(&rex, &["move", "10", "10"]).unwrap();
     // Its files, as the owner's window lists, brings and carries them.
     let listed = computer::ask(&link.shell(), &json!({"do": "names", "path": "~"}), 40).unwrap();

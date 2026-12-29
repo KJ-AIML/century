@@ -13,6 +13,10 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
     )?;
     // When its time is up, 0 for no limit.
     super::night::add_column(db, "colab_computers", "ends_at", "INTEGER NOT NULL DEFAULT 0")?;
+    // The owner's own VM: `user@host`, its port and the SSH key's path. Never a key itself.
+    for (column, kind) in [("source", "TEXT NOT NULL DEFAULT 'colab'"), ("address", "TEXT NOT NULL DEFAULT ''"), ("ssh_port", "INTEGER NOT NULL DEFAULT 22"), ("ssh_key", "TEXT NOT NULL DEFAULT ''")] {
+        super::night::add_column(db, "colab_computers", column, kind)?;
+    }
     // Who used its screen last, and when: one agent at a time has the mouse.
     super::night::add_column(db, "colab_computers", "screen_by", "TEXT NOT NULL DEFAULT ''")?;
     super::night::add_column(db, "colab_computers", "screen_at", "INTEGER NOT NULL DEFAULT 0")
@@ -41,7 +45,7 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             let mut rows = query(
                 db,
                 "SELECT name,use_for AS \"use\",machine,idle_minutes AS idleMinutes,key_name AS keyName,space_id AS spaceId,model,port,
-                    started_at AS startedAt,active_at AS activeAt,saved_at AS savedAt,ends_at AS endsAt,stop_asked AS stopAsked,
+                    started_at AS startedAt,active_at AS activeAt,saved_at AS savedAt,ends_at AS endsAt,stop_asked AS stopAsked,source,address,ssh_port AS sshPort,ssh_key AS sshKey,
                     screen_by='owner' AS screenMine,screen_at AS screenAt,(SELECT s.name FROM sessions s WHERE s.id=screen_by) AS screenBy FROM colab_computers",
                 "ORDER BY started_at,name",
                 [],
@@ -107,11 +111,12 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             // A used port is kept with the name, so an agent's saved server address works next time.
             let (at, limit) = (now(), p["limitMinutes"].as_i64().unwrap_or(0));
             db.execute(
-                "INSERT INTO colab_computers(name,use_for,machine,idle_minutes,key_name,model,port,started_at,active_at,space_id,ends_at)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8,?9,?10)",
+                "INSERT INTO colab_computers(name,use_for,machine,idle_minutes,key_name,model,port,started_at,active_at,space_id,ends_at,source,address,ssh_port,ssh_key)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8,?9,?10,?11,?12,?13,?14)",
                 params![required(p, "name", 60)?, required(p, "use", 10)?, required(p, "machine", 10)?, p["idleMinutes"].as_i64().unwrap_or(30),
                     text(p, "keyName"), text(p, "model"), p["port"].as_i64().unwrap_or(0), at, text(p, "spaceId"),
-                    if limit > 0 { at + limit * 60_000 } else { 0 }],
+                    if limit > 0 { at + limit * 60_000 } else { 0 },
+                    if p["source"] == "vm" { "vm" } else { "colab" }, text(p, "address"), p["sshPort"].as_i64().unwrap_or(22), text(p, "sshKey")],
             )?;
             if let Some(id) = p["allowed"].as_str() {
                 db.execute("UPDATE colab_allowed SET computer=?2 WHERE id=?1", [id, required(p, "name", 60)?])?;
@@ -133,6 +138,8 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             // Its agents stay where the owner put them: they start again when that computer does.
             let name = required(p, "name", 60)?;
             super::colab_ask::op(db, "colab.ready", &json!({"name": name, "error": "It was stopped before it was ready."}))?;
+            // The next one may get the same name: who asked for this one has no say in that.
+            db.execute("UPDATE colab_allowed SET computer='' WHERE computer=?1", [name])?;
             db.execute("DELETE FROM colab_computers WHERE name=?1", [name])?;
             Ok(json!(true))
         }

@@ -1,4 +1,4 @@
-//! `century-board computer`: an agent on this device uses one of the owner's Colab computers. It
+//! `century-board computer`: an agent on this device uses another computer of the owner. It
 //! runs commands there and works its screen, over the link Century's window holds open.
 //!
 //! Such a computer is started for this alone (`use: desk`). No agent runs on it and no key goes to
@@ -46,6 +46,11 @@ pub(crate) fn prepare(shell: &Shell) -> Result<(), String> {
         .map(drop).map_err(|e| format!("Could not set up its desktop: {e}"))
 }
 
+/// Ends the desktop on a computer that stays on.
+pub(crate) fn close(shell: &Shell) {
+    let _ = shell.run(&format!("[ -f {HOME}/bin/desktop.sh ] && bash {HOME}/bin/desktop.sh stop"), None, 30);
+}
+
 /// Whether a command still runs there. When it can't be asked, it counts as busy.
 pub(crate) fn busy(shell: &Shell) -> bool {
     ask(shell, &json!({"do": "busy"}), 30).map_or(true, |a| a["busy"] != 0)
@@ -60,9 +65,9 @@ pub(crate) fn ask(shell: &Shell, request: &Value, limit: u64) -> Result<Value, S
     }
 }
 
-/// A file of this device onto the computer.
+/// A file of this device onto the computer, beside one that has its name already.
 pub(crate) fn carry(shell: &Shell, file: &Path, to: &str) -> Result<Value, String> {
-    ask(shell, &json!({"do": "put", "to": to, "data": packed(file)?}), 600)
+    ask(shell, &json!({"do": "put", "new": true, "to": to, "data": packed(file)?}), 600)
 }
 
 /// A file of the computer onto this device, where the owner chose in the system's own window.

@@ -251,6 +251,11 @@ mod tests {
         stop(&rex).unwrap();
         assert_eq!(store.apply("colab.rows", json!({})).unwrap()[0]["stopAsked"], 1);
         store.apply("colab.remove", json!({"name": "colab-desktop"})).unwrap();
+        // Another computer that gets the name is not Rex's: not to stop, and not one Rex "already has".
+        add("colab-desktop", json!({}));
+        assert!(stop(&rex).unwrap_err().contains("only a computer you asked for"));
+        assert_eq!(store.apply("colab.rows", json!({})).unwrap()[0]["stopAsked"], 0);
+        store.apply("colab.remove", json!({"name": "colab-desktop"})).unwrap();
         // Until its time is up: the same or a cheaper one without a question, a dearer one with one.
         assert_eq!(ask(&rex, "cpu").unwrap()["status"], "starting");
         let again = wanted();

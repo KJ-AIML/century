@@ -4,7 +4,7 @@
 import { esc, icon } from "./visuals.js";
 import { chatTh } from "./chat-th.js";
 import { backendText } from "./backend-th.js";
-import { computerFacts, screens } from "./colab.js";
+import { computerFacts, screens, stopWord } from "./colab.js";
 import { openTool, savePanels } from "./right-panel.js";
 
 const T = (en, th) => (chatTh() ? th : en);
@@ -19,7 +19,7 @@ export function computerSurface(s, tab, now = Date.now()) {
   const empty = (text, role = "status") => `<div class="cs-empty" role="${role}">${icon("monitor", 18)}<p>${esc(text)}</p></div>`;
   let body, title = name;
   if (!s.colab?.data) body = empty(T("Connecting…", "กำลังเชื่อมต่อ…"));
-  else if (!c) body = empty(T("This computer is off. Everything on it was deleted.", "เครื่องนี้ปิดแล้ว ทุกอย่างบนเครื่องถูกลบ"));
+  else if (!c) body = empty(T("This computer is no longer connected.", "เครื่องนี้ไม่ได้เชื่อมต่อแล้ว"));
   else if (c.state !== "online") body = c.error ? empty(backendText(c.error), "alert") : empty(c.step ? backendText(c.step) : T("Connecting…", "กำลังเชื่อมต่อ…"));
   else {
     title = mine ? T("You control the screen", "คุณคุมหน้าจออยู่") : who ? T(`${who} is using the screen`, `${who} กำลังใช้หน้าจอ`) : T("No one is using the screen", "ไม่มีใครใช้หน้าจออยู่");
@@ -32,7 +32,7 @@ export function computerSurface(s, tab, now = Date.now()) {
   return `<div class="panel-tool cs" data-tool="computer" data-computer-tab="${esc(name)}"><div class="cs-head"><div class="cs-who"><h3>${esc(title)}</h3>` +
     (c ? `<small>${esc(computerFacts(c, now))}</small>` : "") + "</div>" +
     (c ? `<div class="cs-acts">${on ? button("cs-files", name, T("Files", "ไฟล์")) + button("cb-terminal", name, T("Open terminal", "เปิดเทอร์มินัล")) : ""}` +
-      (c.state === "saving" ? "" : button("cb-stop", name, T("Stop", "ปิดเครื่อง"))) +
+      (c.state === "saving" ? "" : button("cb-stop", name, stopWord(c))) +
       (on ? button(mine ? "cs-give" : "cs-take", name, mine ? T("Give back", "คืนหน้าจอ") : T("Take control", "คุมหน้าจอ"), " primary") : "") + "</div>" : "") + `</div>${body}</div>`;
 }
 
@@ -56,7 +56,7 @@ export function filesDialog(s) {
     (!d.files ? `<p class="cs-note" role="status">${esc(d.error ? "" : T("Reading…", "กำลังอ่าน…"))}</p>`
       : d.files.length ? `<ul class="cs-list" data-scroll="cs-files">${d.files.map(row).join("")}</ul>` : `<p class="cs-note">${esc(T("No files here.", "ไม่มีไฟล์ในนี้"))}</p>`) +
     (d.more ? `<p class="cs-note">${esc(T("Only the first 500 are shown.", "แสดงเฉพาะ 500 รายการแรก"))}</p>` : "") +
-    `<p class="cs-note" role="status">${esc(d.busy || T("Files of up to 25 MB. Everything on it is deleted when it stops.", "ไฟล์ละไม่เกิน 25 MB ทุกอย่างบนเครื่องจะหายเมื่อปิด"))}</p>` +
+    `<p class="cs-note" role="status">${esc(d.busy || (known(s, d.name)?.source === "vm" ? T("Files of up to 25 MB.", "ไฟล์ละไม่เกิน 25 MB") : T("Files of up to 25 MB. Everything on it is deleted when it stops.", "ไฟล์ละไม่เกิน 25 MB ทุกอย่างบนเครื่องจะหายเมื่อปิด")))}</p>` +
     `<div id="modal-error" class="form-error" role="alert"${d.error ? "" : " hidden"}>${esc(d.error ? backendText(d.error) : "")}</div>` +
     `<div class="modal-foot"><button type="button" class="button" data-act="cs-send"${d.files && !d.busy ? "" : " disabled"}>${esc(T("Send a file…", "ส่งไฟล์…"))}</button><button type="button" class="button primary" data-act="close-modal">${esc(T("Done", "เสร็จ"))}</button></div></div>`;
 }
@@ -94,11 +94,22 @@ export function installComputerScreen(app) {
     state.screen = next;
     app.paint();
   }
-  async function hold(on, of = name) {
+  // One change of hands after the other, so a "give back" never overtakes the "take" before it.
+  let turn = Promise.resolve(), turns = 0;
+  function hold(on, of = name) {
     if (!on) { queue = []; wanted = false; }
-    await app.invoke("colab.hold", { name: of, on });
-    if (of === name) set({ mine: on, by: "" });
-    if (on) { wanted = true; keys.focus({ preventScroll: true }); }
+    turns++;
+    const change = turn.then(async () => {
+      const done = await app.invoke("colab.hold", { name: of, on });
+      if (!on) { if (of === name) set({ mine: false, by: "" }); return; }
+      if (of !== name) { await app.invoke("colab.hold", { name: of, on: false }); return; } // The owner left meanwhile.
+      if (done !== true) throw new Error(T("The screen did not change hands. Try again.", "เปลี่ยนมือไม่สำเร็จ ลองอีกครั้ง"));
+      set({ mine: true, by: "" });
+      wanted = true;
+      keys.focus({ preventScroll: true });
+    });
+    turn = change.catch(() => {}).then(() => { turns++; });
+    return change;
   }
   async function watch() {
     if (running) return;
@@ -109,12 +120,14 @@ export function installComputerScreen(app) {
         if (last !== name) { last = name; after = 0; }
         // A hidden window shows nothing, but the screen stays the owner's.
         if (document.hidden && !mine()) { await new Promise((r) => setTimeout(r, 1000)); continue; }
-        const asked = name, began = Date.now();
+        const asked = name, began = Date.now(), at = turns;
         try {
           const seen = await app.invoke("colab.look", { name: asked, after });
           if (asked !== name) continue;
           if (seen.jpg) { img.src = "data:image/jpeg;base64," + seen.jpg; img.hidden = false; }
           after = seen.n;
+          // It may have been asked before the screen changed hands: the next one knows.
+          if (at !== turns) { set({ error: seen.problem || "" }); continue; }
           if (mine() && !seen.mine) app.announce(T("The screen was given back, because you were away.", "คืนหน้าจอแล้ว เพราะคุณไม่ได้อยู่ที่หน้าจอนี้"));
           set({ mine: seen.mine === true, by: seen.by || "", error: seen.problem || "" });
         } catch (err) {

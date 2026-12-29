@@ -14,8 +14,10 @@
 #modal:has(.cb-dialog) { width: min(600px, calc(100vw - 32px)); }
 .cb-use strong { display: block; font-size: 13.5px; font-weight: 500; }
 .cb-use small { display: block; margin-top: 3px; font-size: 12.5px; color: var(--fg-muted); }
+.cb-where { grid-template-columns: 1fr 1fr; }
 .cb-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.cb-pair.cb-address { grid-template-columns: 2fr 1fr; }
 .cb-dialog .field-note { margin: 0; }
 .cb-dialog .cb-warn { margin: 0; font-size: 12.5px; color: var(--warn-fg); }
 .cb-models { display: flex; flex-wrap: wrap; gap: 8px; }
-@media (max-width: 560px) { .cb-pair { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .cb-pair, .cb-where { grid-template-columns: 1fr; } }

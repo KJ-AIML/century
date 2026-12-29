@@ -545,6 +545,7 @@ function adminViews() {
       const o = { colab: "on", ...(lang ? { lang } : {}), widths: [1360, 840] }, n = lang ? "-th" : "", see = { eval: `(() => { document.querySelector("#sa-colab").scrollIntoView({ block: "center" }); return true; })()` };
       const list = [...settings, { wait: "#page #sa-colab .cb-row" }, see], ask = [...list, { click: '#page [data-act="cb-new"]' }, { wait: "#modal .cb-dialog" }];
       return [sv("colab-list" + n, list, o), sv("colab-off" + n, [...settings, { wait: "#page #sa-colab" }, see], { ...o, colab: "off" }), sv("colab-start" + n, ask, o),
+        sv("computer-vm" + n, [...ask, { click: '#modal .cb-use input[value="vm"]' }, { wait: '#modal .cb-dialog [name="address"]' }], o),
         sv("colab-start-model" + n, [...ask, { click: '#modal .cb-use input[value="model"]' }, { wait: '#modal .cb-dialog [name="model"]' }], o)];
     }),
     // The screen of a computer agents use (computer-screen.js): watched, in the owner's hands, its files.
