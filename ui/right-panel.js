@@ -15,6 +15,7 @@ import { terminalSurface } from "./terminal-tab.js";
 import { reviewSurface } from "./review-diff.js";
 import { closeFiles, fileView, browseFile, fileAlert, fileSurface, installFilePreview, reloadFile } from "./file-preview.js";
 import { agentFace } from "./faces.js";
+import { computerSurface, screenRows } from "./computer-screen.js";
 
 export const PANEL_STORE = "century-right-panel-v1";
 export const PANEL_FLAG = "century-flag-panel-tools";
@@ -25,9 +26,11 @@ export const PANEL_TOOLS = [
   { id: "terminal", glyph: "terminal", label: "Terminal" },
   { id: "browser", glyph: "monitor", label: "Browser" },
 ];
-const TOOL = Object.fromEntries(PANEL_TOOLS.map((t) => [t.id, t]));
+/** One tab per computer with a screen; the launcher lists those that are on by name. */
+const COMPUTER = { id: "computer", glyph: "monitor", label: "Computer" };
+const TOOL = Object.fromEntries([...PANEL_TOOLS, COMPUTER].map((t) => [t.id, t]));
 /** Tools whose slice has shipped: enabled without the development flag. */
-export const SHIPPED = new Set(["terminal", "review", "file", "browser"]);
+export const SHIPPED = new Set(["terminal", "review", "file", "browser", "computer"]);
 export const toolReady = (s, tool) => toolsEnabled(s) || SHIPPED.has(tool);
 const MAX_CTX = 40, MAX_TABS = 20;
 /** Panel width at or under which every tab is an icon, launcher hints hide and Maximize goes (07a). */
@@ -247,6 +250,8 @@ export function launcher(s, t, { channel = null, members = [], local = [], activ
   const rows = PANEL_TOOLS.filter((tool) => match(L(tool.label)) || (tool.id === "browser" && /^https?:\/\//.test(q))).map((tool) =>
     '<button type="button" class="launch-row" data-act="panel-open" data-id="' + tool.id + '"' + (toolReady(s, tool.id) ? "" : ' disabled aria-disabled="true"') + ">" +
     icon(tool.glyph, 15) + '<span class="launch-label">' + esc(L(tool.label)) + '</span><small class="launch-hint">' + esc(toolReady(s, tool.id) ? hints[tool.id] : L("Coming soon")) + "</small></button>").join("");
+  const machines = screenRows(s).filter((c) => match(c.name)).map((c) => '<button type="button" class="launch-row" data-act="panel-open" data-id="computer" data-name="' + esc(c.name) + '">' +
+    icon(COMPUTER.glyph, 15) + '<span class="launch-label">' + esc(c.name) + '</span><small class="launch-hint">' + esc(c.hint) + "</small></button>").join("");
   const askLabel = L("Side question");
   const side = match(askLabel) ? '<button type="button" class="launch-row" data-act="investigate" data-id="' + esc(t.id) + '"' + (members.length ? "" : ' disabled aria-disabled="true"') + ' title="' + esc(L("Ask an agent")) + '">' +
     icon("ask", 15) + '<span class="launch-label">' + esc(askLabel) + '</span><small class="launch-hint">' +
@@ -257,7 +262,7 @@ export function launcher(s, t, { channel = null, members = [], local = [], activ
     '<span class="bg-pill" data-state="' + row.state + '">' + esc(L(PILL[row.state] || "Offline")) + "</span></button>").join("");
   return '<div class="panel-launcher">' +
     '<label class="panel-search">' + icon("search", 14) + '<input type="search" data-panel-search autocomplete="off" spellcheck="false" maxlength="300" value="' + esc(s.rightPanel?.query || "") + '" placeholder="' + esc(L("Search files or enter a local URL")) + '" aria-label="' + esc(L("Search tools and background tasks")) + '"></label>' +
-    '<div class="launch-list">' + rows + side + (rows || side ? "" : '<p class="wb-empty">' + esc(L("No matching tools.")) + "</p>") + "</div>" +
+    '<div class="launch-list">' + rows + machines + side + (rows || machines || side ? "" : '<p class="wb-empty">' + esc(L("No matching tools.")) + "</p>") + "</div>" +
     '<section class="bg-tasks" aria-label="' + esc(L("Background tasks")) + '"><h3><span class="bg-title">' + esc(L("Background tasks")) + '</span> <span class="count">' + tasks.length + "</span>" +
     '<small class="bg-scope">' + esc(L("All agents on") + " " + place) + "</small></h3>" +
     (list || '<p class="wb-empty">' + esc(L(members.length ? "Nothing running." : "No agents yet.")) + "</p>") +
@@ -274,6 +279,7 @@ export function toolSurface(tab) {
 /** A tab's body: each shipped tool renders from its own module, the rest are placeholders. */
 function toolBody(s, t, tab, { members = [] } = {}) {
   if (tab.tool === "browser") return browserSurface(s);
+  if (tab.tool === "computer") return computerSurface(s, tab);
   if (tab.tool === "terminal") return terminalSurface(s, t, tab, { members });
   if (tab.tool === "review") return reviewSurface(s, tab, { members });
   if (tab.tool === "file") return fileSurface(s, tab, { linked: cardTools(s).files.some((f) => f.path === tab.resource && f.exists) });
@@ -390,7 +396,7 @@ export function installRightPanel({ state, paint, saveView = () => {}, closeMemb
     } else if (act === "panel-open") {
       if (!id || !toolReady(state, id)) return;
       if (id === "browser" && /^https?:\/\//i.test(state.rightPanel.query.trim())) enterAddress(state,state.rightPanel.query.trim());
-      open(el); openTool(state, id); state.rightPanel.query = "";
+      open(el); openTool(state, id, el.dataset.name, el.dataset.name); state.rightPanel.query = "";
       commit(activeTabSel());
     } else if (act === "panel-close") {
       closeTab(state, id); commit(activeTabSel());

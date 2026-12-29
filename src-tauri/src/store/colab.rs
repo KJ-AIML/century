@@ -41,11 +41,18 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             let mut rows = query(
                 db,
                 "SELECT name,use_for AS \"use\",machine,idle_minutes AS idleMinutes,key_name AS keyName,space_id AS spaceId,model,port,
-                    started_at AS startedAt,active_at AS activeAt,saved_at AS savedAt,ends_at AS endsAt,stop_asked AS stopAsked FROM colab_computers",
+                    started_at AS startedAt,active_at AS activeAt,saved_at AS savedAt,ends_at AS endsAt,stop_asked AS stopAsked,
+                    screen_by='owner' AS screenMine,screen_at AS screenAt,(SELECT s.name FROM sessions s WHERE s.id=screen_by) AS screenBy FROM colab_computers",
                 "ORDER BY started_at,name",
                 [],
             )?;
+            let held = now() - SCREEN_HELD_MS;
             for row in &mut rows {
+                let on = row["screenAt"].as_i64().unwrap_or(0) > held;
+                row["screenMine"] = json!(on && row["screenMine"] == 1);
+                if !on {
+                    row["screenBy"] = Value::Null;
+                }
                 row["agents"] = json!(query(
                     db,
                     "SELECT s.id,s.name FROM colab_agents c JOIN sessions s ON s.id=c.session_id",
@@ -76,10 +83,25 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
                 params![name, id, at, SCREEN_HELD_MS],
             )?;
             if taken == 0 {
+                let owner: bool = db.query_row("SELECT screen_by='owner' FROM colab_computers WHERE name=?1", [&name], |r| r.get(0))?;
+                if owner {
+                    return Err(format!("The owner is using the screen of {name}. Wait until they give it back and try again; commands with run still work.").into());
+                }
                 let who: Option<String> = db.query_row("SELECT s.name FROM colab_computers c JOIN sessions s ON s.id=c.screen_by WHERE c.name=?1", [&name], |r| r.get(0)).optional()?;
                 return Err(format!("{} is using the screen of {name}. Try again in two minutes; commands with run still work.", who.unwrap_or_else(|| "Another agent".into())).into());
             }
             Ok(json!(true))
+        }
+        // The owner's own hands. Taking it needs no agent's yes; `keep` holds it only while it is theirs.
+        "colab.screen-owner" => {
+            let (name, at) = (required(p, "name", 60)?, p["at"].as_i64().unwrap_or_else(now));
+            let done = match text(p, "do") {
+                "take" => db.execute("UPDATE colab_computers SET screen_by='owner',screen_at=?2 WHERE name=?1 AND use_for='desk'", params![name, at])?,
+                "keep" => db.execute("UPDATE colab_computers SET screen_at=?2 WHERE name=?1 AND screen_by='owner' AND screen_at>?2-?3", params![name, at, SCREEN_HELD_MS])?,
+                "give" => db.execute("UPDATE colab_computers SET screen_by='',screen_at=0 WHERE name=?1 AND screen_by='owner'", [name])?,
+                _ => return Err("Unknown action.".into()),
+            };
+            Ok(json!(done > 0))
         }
         "colab.add" => {
             // A used port is kept with the name, so an agent's saved server address works next time.
@@ -175,6 +197,22 @@ mod tests {
         screen(&rex, 50_000).unwrap();
         assert!(screen(&max, 50_000 + SCREEN_HELD_MS - 1).is_err());
         screen(&max, 50_000 + SCREEN_HELD_MS).unwrap();
+        // The owner takes it from anyone; agents wait until it is given back or left alone.
+        let owner = |what: &str, at: i64| store.apply("colab.screen-owner", json!({"name": "colab-desktop", "do": what, "at": at})).unwrap() == true;
+        assert!(!owner("keep", 200_000), "not theirs yet");
+        assert!(owner("take", 200_000));
+        assert!(screen(&max, 200_001).unwrap_err().starts_with("The owner is using the screen"));
+        assert!(owner("keep", 300_000));
+        assert!(screen(&max, 300_000 + SCREEN_HELD_MS - 1).is_err());
+        assert!(owner("give", 300_001));
+        screen(&max, 300_002).unwrap();
+        assert!(!owner("give", 300_003), "an agent's turn is not ended by it");
+        let row = || store.apply("colab.rows", json!({})).unwrap().as_array().unwrap().iter().find(|r| r["name"] == "colab-desktop").unwrap().clone();
+        assert!(row()["screenBy"].is_null() && row()["screenMine"] == false, "long ago");
+        screen(&max, now()).unwrap();
+        assert_eq!((&row()["screenBy"], &row()["screenMine"]), (&json!("Max"), &json!(false)));
+        assert!(owner("take", now()) && row()["screenMine"] == true);
+        assert!(!store.apply("colab.screen-owner", json!({"name": "colab-model", "do": "take"})).unwrap().as_bool().unwrap(), "it has no screen");
         store.apply("session.delete", json!({"sessionId": max})).unwrap();
         assert_eq!(store.apply("colab.mine", json!({"sessionId": max})).unwrap(), json!([]), "a deleted agent");
         store.apply("colab.remove", json!({"name": "colab-agents"})).unwrap();

@@ -24,6 +24,15 @@ export function onFor(ms) {
   return h ? T(`${h} h ${min % 60} min`, `${h} ชม. ${min % 60} นาที`) : T(`${min} min`, `${min} นาที`);
 }
 
+/** Those with a screen that are on, in the open Space or in none. */
+export const screens = (s) => computers(s, "desk").filter((c) => c.state === "online" && (!c.spaceId || c.spaceId === s.activeSpaceId));
+/** "Colab · CPU · stops in 42 min · 0.02 units so far". */
+export function computerFacts(c, now = Date.now()) {
+  const units = (((RATES[c.machine] || 0) * Math.max(0, now - c.startedAt)) / 3600000).toFixed(2);
+  return ["Colab", MACHINES[c.machine] || c.machine, endsIn(c, now), T(`about ${units} units so far`, `ใช้ไปประมาณ ${units} หน่วย`)].join(" · ");
+}
+const endsIn = (c, now) => (c.endsAt > now && c.state !== "failed" ? T(`stops in ${onFor(c.endsAt - now)}`, `ปิดเองในอีก ${onFor(c.endsAt - now)}`) : T(`on for ${onFor(now - c.startedAt)}`, `เปิดมา ${onFor(now - c.startedAt)}`));
+
 const STATE = {
   online: () => T("Online", "ออนไลน์"), starting: () => T("Starting", "กำลังเปิด"), saving: () => T("Stopping", "กำลังปิด"),
   lost: () => T("Reconnecting", "กำลังต่อใหม่"), failed: () => T("Not connected", "ต่อไม่ได้"),
@@ -33,11 +42,12 @@ function row(c, now) {
   const names = c.agents.map((a) => a.name).join(", "), busy = c.agents.filter((a) => a.working).map((a) => a.name).join(", ");
   const what = c.use === "model" ? T(`${c.state === "online" ? "serving " : ""}${c.model}`, `${c.state === "online" ? "กำลังรัน " : ""}${c.model}`)
     : c.use === "desk" ? T("for agents on this device", "ให้เอเจนต์ในเครื่องนี้ใช้") : busy ? T(`${busy} ${busy.includes(", ") ? "are" : "is"} working`, `${busy} กำลังทำงาน`) : names || T("No agents yet", "ยังไม่มีเอเจนต์");
-  const small = ["Colab", MACHINES[c.machine] || c.machine, what, c.endsAt > now && c.state !== "failed" ? T(`stops in ${onFor(c.endsAt - now)}`, `ปิดเองในอีก ${onFor(c.endsAt - now)}`) : T(`on for ${onFor(now - c.startedAt)}`, `เปิดมา ${onFor(now - c.startedAt)}`)].join(" · ");
+  const small = ["Colab", MACHINES[c.machine] || c.machine, what, endsIn(c, now)].join(" · ");
   const on = c.state === "online", error = c.error ? backendText(c.error) : "", step = !error && c.step ? backendText(c.step) : "";
   return `<li class="cb-row" data-computer="${esc(c.name)}">${icon("cloud", 16)}<div><strong>${esc(c.name)}</strong><small>${esc(small)}</small>` +
     (step ? `<small role="status">${esc(step)}</small>` : "") + (error ? `<small class="cb-error" role="alert">${esc(error)}</small>` : "") + "</div>" +
     `<span class="cb-state" data-state="${esc(c.state)}">${esc((STATE[c.state] || STATE.failed)())}</span>` +
+    (on && c.use === "desk" ? `<button type="button" class="button compact" data-act="cs-open" data-id="${esc(c.name)}">${esc(T("Open screen", "เปิดหน้าจอ"))}</button>` : "") +
     (on ? `<button type="button" class="button compact" data-act="cb-terminal" data-id="${esc(c.name)}">${esc(T("Open terminal", "เปิดเทอร์มินัล"))}</button>` : "") +
     `<button type="button" class="button compact" data-act="cb-stop" data-id="${esc(c.name)}"${c.state === "saving" ? " disabled" : ""} aria-label="${esc(T(`Stop ${c.name}`, `ปิด ${c.name}`))}">${esc(T("Stop", "ปิดเครื่อง"))}</button></li>`;
 }
@@ -120,7 +130,7 @@ export function installColab(app) {
     } catch { /* The list stays as it was; the next look tries again. */ } finally { loading = false; }
   }
   // Its state changes by itself (starting, saving, Google closing it) while the list is on screen.
-  setInterval(() => { if (!document.hidden && document.querySelector("#sa-colab")) void load(); }, 5000);
+  setInterval(() => { if (!document.hidden && document.querySelector("#sa-colab, #sheet[open] [data-computer-tab], #sheet[open] .panel-launcher")) void load(); }, 5000);
 
   async function stop(name, from) {
     const c = computers(state).find((x) => x.name === name), agents = (c?.agents || []).map((a) => a.name).join(", ");

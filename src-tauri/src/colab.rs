@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub(crate) mod computer;
+pub(crate) mod live;
 
 const REMOTE: &str = include_str!("colab/remote.py");
 /// Ports on the Colab machine (loopback): Century's SSH server, the board, the model server.
@@ -251,6 +252,13 @@ impl Shell {
         } else {
             Err(last_line(&out.stderr))
         }
+    }
+
+    /// A command that stays open, its input and output with it (live.rs).
+    fn open(&self, script: &str) -> Result<Child, String> {
+        let mut cmd = Command::new("ssh");
+        crate::agent_env::clean(&mut cmd).arg("-F").arg(&self.conf).args([HOST, &format!("{PATH}{script}")]);
+        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| format!("Could not run ssh: {e}"))
     }
 
     pub(crate) fn helper(&self, args: &str, input: Option<&[u8]>, limit: u64) -> Result<String, String> {

@@ -28,6 +28,7 @@ import { swapDialog } from "./swap.js";
 import { memoryDialog } from "./memory.js";
 import { routineDialog } from "./night.js";
 import { colabDialog } from "./colab.js";
+import { filesDialog } from "./computer-screen.js";
 import { secretRows } from "./space-admin.js";
 import { paletteShell } from "./search-palette.js";
 import { taskDeleteDialog } from "./task-menu.js";
@@ -135,6 +136,7 @@ export function dialogContent(s) {
   if (d.type === "bring-cards" || d.type === "save-cards") return shell(d, title(d.heading) + transferDialog(d));
   if (d.type === "memory") return memoryDialog(s);
   if (d.type === "routine") return routineDialog(s);
+  if (d.type === "computer-files") return filesDialog(s);
   if (d.type === "colab-start") return colabDialog(s, secretRows(s, s.spaceDetail).map((k) => k.keyName));
   if (d.type === "task-delete") return taskDeleteDialog(s);
   if (d.type === "task-back") return taskBackDialog(s);

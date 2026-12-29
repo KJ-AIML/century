@@ -60,6 +60,25 @@ pub(crate) fn ask(shell: &Shell, request: &Value, limit: u64) -> Result<Value, S
     }
 }
 
+/// A file of this device onto the computer.
+pub(crate) fn carry(shell: &Shell, file: &Path, to: &str) -> Result<Value, String> {
+    ask(shell, &json!({"do": "put", "to": to, "data": packed(file)?}), 600)
+}
+
+/// A file of the computer onto this device, where the owner chose in the system's own window.
+pub(crate) fn bring(shell: &Shell, path: &str, to: &Path) -> Result<(), String> {
+    let bytes = data(&ask(shell, &json!({"do": "get", "path": path}), 600)?, "data")?;
+    std::fs::write(to, bytes).map_err(|e| format!("Could not save {}: {e}", to.display()))
+}
+
+fn packed(file: &Path) -> Result<String, String> {
+    let size = std::fs::metadata(file).map_err(|e| format!("Could not read {}: {e}", file.display()))?;
+    if !size.is_file() || size.len() > MAX_FILE {
+        return Err("Send one file of 25 MB at most. Pack a folder into one file first.".into());
+    }
+    Ok(STANDARD.encode(std::fs::read(file).map_err(|e| e.to_string())?))
+}
+
 /// What the agent typed, as the request the helper takes; `on` and `out` stay here.
 #[derive(Debug, Default, PartialEq)]
 struct Call {
@@ -234,11 +253,7 @@ pub fn agent_command(db: &Path, args: &[String]) -> Result<Value, String> {
         return Ok(json!(format!("{name} is being stopped.")));
     }
     if let Some(file) = &call.send {
-        let size = std::fs::metadata(file).map_err(|e| format!("Could not read {}: {e}", file.display()))?;
-        if !size.is_file() || size.len() > MAX_FILE {
-            return Err("Send one file of 25 MB at most. Pack a folder into one file first.".into());
-        }
-        call.request["data"] = json!(STANDARD.encode(std::fs::read(file).map_err(|e| e.to_string())?));
+        call.request["data"] = json!(packed(file)?);
     }
     let kind = call.request["do"].as_str().unwrap_or("").to_owned();
     let on_screen = !matches!(kind.as_str(), "run" | "job" | "stop-job" | "put" | "get" | "look");

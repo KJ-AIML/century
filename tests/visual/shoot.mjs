@@ -547,6 +547,13 @@ function adminViews() {
       return [sv("colab-list" + n, list, o), sv("colab-off" + n, [...settings, { wait: "#page #sa-colab" }, see], { ...o, colab: "off" }), sv("colab-start" + n, ask, o),
         sv("colab-start-model" + n, [...ask, { click: '#modal .cb-use input[value="model"]' }, { wait: '#modal .cb-dialog [name="model"]' }], o)];
     }),
+    // The screen of a computer agents use (computer-screen.js): watched, in the owner's hands, its files.
+    ...["", "th"].flatMap((lang) => {
+      const o = { colab: "screen", ...(lang ? { lang } : {}), widths: [1360, 840] }, n = lang ? "-th" : "";
+      const open = [...settings, { wait: '#sa-colab [data-act="cs-open"]' }, { click: '#page [data-act="cs-open"]' }, { wait: "#sheet .cs-view img:not([hidden])" }];
+      return [sv("computer-screen" + n, open, o), sv("computer-control" + n, [...open, { click: '#sheet [data-act="cs-take"]' }, { wait: '#sheet [data-act="cs-give"]' }], { ...o, keepFocus: true }),
+        sv("computer-files" + n, [...open, { click: '#sheet [data-act="cs-files"]' }, { wait: "#modal .cs-list" }], o)];
+    }),
     sv("space-settings-th", settings, { lang: "th", widths: [1360] }),
     sv("space-setup", [...settings, { click: '#page .sa-nav [data-act="sa-jump"][data-id="sa-setup"]' }, { wait: "#page #sa-setup" }], { setup: true }),
     sv("space-setup-th", [...settings, { click: '#page .sa-nav [data-act="sa-jump"][data-id="sa-setup"]' }, { wait: "#page #sa-setup" }], { setup: true, lang: "th", widths: [1360] }),

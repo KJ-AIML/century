@@ -567,7 +567,9 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
     }
     // Auto-resume on launch (agent-autostart.js): the report the window turns into one notice.
     const COLAB_MODE = ${JSON.stringify(colab)}, COLAB_AT = ${NOW};
-    const COLAB = COLAB_MODE !== 'on' ? [] : [
+    const COLAB = COLAB_MODE === 'screen' ? [
+      { name: 'colab-desktop', use: 'desk', machine: 'cpu', state: 'online', step: '', error: '', startedAt: COLAB_AT - 18 * 60000, endsAt: COLAB_AT + 42 * 60000, idleMinutes: 30, spaceId: 'sp1', model: '', url: null, agents: [] },
+    ] : COLAB_MODE !== 'on' ? [] : [
       { name: 'colab-agents', use: 'agents', machine: 'cpu', state: 'online', step: '', error: '', startedAt: COLAB_AT - 72 * 60000, endsAt: COLAB_AT + 48 * 60000, idleMinutes: 30, keyName: 'ANTHROPIC_API_KEY', model: '', url: null, savedAt: COLAB_AT - 60000, agents: [{ id: 's2', name: 'Molt', working: true }] },
       { name: 'colab-model', use: 'model', machine: 'l4', state: 'online', step: '', error: '', startedAt: COLAB_AT - 20 * 60000, idleMinutes: 60, keyName: '', model: 'qwen3:8b', url: 'http://localhost:47101', savedAt: 0, agents: [] },
       { name: 'colab-agents-2', use: 'agents', machine: 't4', state: 'failed', step: '', error: 'Google closed this Colab computer. Work saved to git is still here.', startedAt: COLAB_AT - 14 * 3600000, idleMinutes: 0, keyName: 'ANTHROPIC_API_KEY', model: '', url: null, savedAt: COLAB_AT - 3600000, agents: [] },
@@ -1007,9 +1009,30 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
       'prompt.relay': (p) => ({ id: p.messageId, status: 'sent' }),
       // Colab computers (colab.js), 'on' or 'off' (no command line tool). Never the real tool.
       ...(COLAB_MODE ? {
-        'colab.state': () => ({ available: COLAB_MODE === 'on', why: COLAB_MODE === 'on' ? null : "Install Google's Colab command line tool (google-colab-cli), sign in with it once, then try again.", units: COLAB_MODE === 'on' ? 537.11 : null, computers: COLAB }),
+        'colab.state': () => ({ available: COLAB_MODE !== 'off', why: COLAB_MODE !== 'off' ? null : "Install Google's Colab command line tool (google-colab-cli), sign in with it once, then try again.", units: COLAB_MODE !== 'off' ? 537.11 : null, computers: COLAB }),
         'colab.start': (p) => { const c = { name: p.use === 'model' ? 'colab-model-2' : p.use === 'desk' ? 'colab-desktop' : 'colab-agents-2', step: 'Asking Google for a computer…', error: '', state: 'starting', startedAt: Date.now(), savedAt: 0, agents: [], url: null, ...p }; COLAB.push(c); window.__colabStart = p; return c; },
         'colab.stop': (p) => { (window.__colabStops ||= []).push(p); if (window.__colabUnsaved && !p.force) throw "Its work could not be saved. Molt: no space left"; COLAB.splice(COLAB.findIndex((c) => c.name === p.name), 1); return true; },
+        // Its screen: a drawn desktop, one new picture for each thing the owner does on it.
+        ...(() => {
+          const w = (window.__screen = { n: 1, mine: false, by: 'Jackal', acts: [], calls: [] });
+          const draw = () => {
+            const c = Object.assign(document.createElement('canvas'), { width: 1280, height: 800 }), g = c.getContext('2d');
+            const box = (color, x, y, a, b) => { g.fillStyle = color; g.fillRect(x, y, a, b); };
+            box('#2b3440', 0, 0, 1280, 800); box('#f4f4f5', 60, 50, 1160, 640); box('#d9d9de', 60, 50, 1160, 48); box('#ffffff', 220, 60, 700, 28); box('#1c2026', 0, 750, 1280, 50);
+            box('#3b82f6', 20, 760, 30, 30); box('#e0a83a', 64, 760, 30, 30); box('#fb6a4a', 520, 420, 160, 44);
+            g.fillStyle = '#18181b'; g.font = '30px sans-serif'; g.fillText('Linux desktop · ' + w.acts.length, 420, 300);
+            return c.toDataURL('image/jpeg', 0.8).split(',')[1];
+          };
+          return {
+            'colab.look': async (p) => { w.calls.push(p); if (w.fail) throw w.fail; await new Promise((r) => setTimeout(r, 60)); return { n: w.n, jpg: p.after < w.n ? draw() : null, problem: '', over: false, mine: w.mine, by: w.mine ? null : w.by }; },
+            'colab.hold': (p) => { (w.holds ||= []).push(p.on); w.mine = p.on; w.by = null; return true; },
+            'colab.hands': (p) => { if (!w.mine) throw 'Take control of the screen first.'; w.acts.push(...p.acts); w.n++; return true; },
+            'colab.files': (p) => (p.path.endsWith('web') ? { path: '/home/desk/web', home: '/home/desk', files: [{ name: 'page.py', folder: false, size: 2048 }], more: false }
+              : { path: '/home/desk', home: '/home/desk', files: [{ name: 'web', folder: true, size: 0 }, { name: 'result <b>1</b>.png', folder: false, size: 1572864 }], more: false }),
+            'colab.save': (p) => { w.saved = p; return { path: '/tmp/x' }; },
+            'colab.send': (p) => { w.sent = p; return null; },
+          };
+        })(),
         'colab.terminal': (p) => ({ taskId: 'colab:' + p.name, terminalId: 'colab-term' }),
         'agent.computer.set': (p) => { (window.__computerSets ||= []).push(p); if (window.__colabStuck && !p.force) throw 'Its work on colab-agents could not be saved, so it stays there. no space left'; SNAP.sessions.find((x) => x.id === p.sessionId).computer = p.computer; window.__computerSet = p; return { computer: p.computer }; },
       } : {}),

@@ -3,9 +3,12 @@
 //!
 //! Ops: `colab.state`, `colab.start {use, machine, idleMinutes, limitMinutes, keyName, model}`,
 //! `colab.stop {name, force?}`, `colab.terminal {name}`, `agent.computer.set {sessionId, computer}`.
+//! The screen, for the owner: `colab.look {name, after}`, `colab.hold {name, on}`, `colab.hands {name,
+//! acts}`. Its files: `colab.files {name, path}`, `colab.save {name, path}`, `colab.send {name, path}`.
 use super::{field, is_in_app, tuning, worktree, Controller, Reply};
 use crate::agent_launch::{self, Profile};
-use crate::colab::{self, Bridge, Cli, Link, Shell, HOME};
+use crate::colab::live::{self, Live};
+use crate::colab::{self, computer, Bridge, Cli, Link, Shell, HOME};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -32,6 +35,8 @@ struct Machine {
     step: String,
     error: String,
     shell: Option<Shell>,
+    /// Its screen, while the owner looks at it.
+    live: Option<Arc<Live>>,
     /// The owner said stop: the worker waits until the computer is gone, or goes on if it could not be stopped.
     ending: bool,
 }
@@ -168,6 +173,31 @@ impl Controller {
         locked(&self.colab.machines).get(name).filter(|m| m.state == "online").and_then(|m| m.shell.clone()).ok_or_else(|| NOT_ON.into())
     }
 
+    /// The connection to a computer with a screen.
+    fn colab_desk(&self, p: &Value) -> Result<Shell, String> {
+        let name = field(p, "name")?;
+        if !self.colab_rows().iter().any(|r| r["name"] == name && r["use"] == "desk") {
+            return Err("That computer has no screen.".into());
+        }
+        self.colab_shell(name)
+    }
+
+    fn colab_live(&self, p: &Value) -> Result<Arc<Live>, String> {
+        let shell = self.colab_desk(p)?;
+        let mut machines = locked(&self.colab.machines);
+        let m = machines.get_mut(field(p, "name")?).filter(|m| m.state == "online").ok_or(NOT_ON)?;
+        if let Some(live) = m.live.as_ref().filter(|l| !l.is_over()) {
+            return Ok(live.clone());
+        }
+        let made = Arc::new(Live::open(&shell)?);
+        m.live = Some(made.clone());
+        Ok(made)
+    }
+
+    fn colab_owner(&self, name: &str, what: &str) -> Result<bool, String> {
+        Ok(self.store.apply("colab.screen-owner", json!({"name": name, "do": what}))? == true)
+    }
+
     fn colab_bridge(&self) -> Result<Arc<Bridge>, String> {
         let mut slot = locked(&self.colab.bridge);
         if let Some(bridge) = &*slot {
@@ -189,6 +219,46 @@ impl Controller {
                 let key = format!("colab:{name}");
                 let id = self.open_ssh(&key, args)?;
                 Ok(json!({"taskId": key, "terminalId": id}))
+            }
+            "colab.look" => {
+                let (name, live) = (field(p, "name")?, self.colab_live(p)?);
+                let mine = self.colab_owner(name, "keep")?;
+                live.tell(&[json!({"fast": mine})])?;
+                let mut seen = live.look(p["after"].as_u64().unwrap_or(0), Duration::from_millis(700));
+                if seen["over"] == true {
+                    if let Some(m) = locked(&self.colab.machines).get_mut(name) {
+                        m.live = None;
+                    }
+                    return Err("The screen is not connected.".into());
+                }
+                let row = self.colab_rows().into_iter().find(|r| r["name"] == name).ok_or(NOT_ON)?;
+                (seen["mine"], seen["by"]) = (row["screenMine"].clone(), row["screenBy"].clone());
+                Ok(seen)
+            }
+            "colab.hold" => Ok(json!(self.colab_owner(field(p, "name")?, if p["on"] == true { "take" } else { "give" })?)),
+            "colab.hands" => {
+                let name = field(p, "name")?;
+                let acts = live::allowed(&p["acts"])?;
+                if !self.colab_owner(name, "keep")? {
+                    return Err("Take control of the screen first.".into());
+                }
+                self.colab_live(p)?.tell(acts)?;
+                let _ = self.store.apply("colab.touch", json!({"name": name}));
+                Ok(json!(true))
+            }
+            "colab.files" => computer::ask(&self.colab_desk(p)?, &json!({"do": "names", "path": p["path"]}), 40),
+            "colab.save" => {
+                let (shell, path) = (self.colab_desk(p)?, field(p, "path")?);
+                let name = path.rsplit('/').next().unwrap_or("file");
+                let Some(to) = rfd::FileDialog::new().set_title("Save on this device").set_file_name(name).save_file() else { return Ok(Value::Null) };
+                computer::bring(&shell, path, &to)?;
+                Ok(json!({"path": to}))
+            }
+            "colab.send" => {
+                let (shell, folder) = (self.colab_desk(p)?, field(p, "path")?);
+                let Some(file) = rfd::FileDialog::new().set_title("Send a file to this computer").pick_file() else { return Ok(Value::Null) };
+                let name = file.file_name().unwrap_or_default().to_string_lossy();
+                computer::carry(&shell, &file, &format!("{folder}/{name}"))
             }
             "agent.computer.set" => {
                 let id = field(p, "sessionId")?;
@@ -430,7 +500,7 @@ impl Controller {
         if row["use"] == "desk" {
             // What agents do with it is noted when they do it (colab/computer.rs); here, what still runs.
             let Ok(shell) = self.colab_shell(row["name"].as_str().unwrap_or("")) else { return true };
-            return colab::computer::busy(&shell);
+            return computer::busy(&shell);
         }
         let (signals, bridge) = (self.terminals.signals(), locked(&self.colab.bridge).clone());
         row["agents"].as_array().into_iter().flatten().any(|a| {
@@ -629,7 +699,7 @@ fn work(weak: &Weak<Controller>, name: &str, create: bool) -> Result<(), String>
             link.shell().helper(&format!("model {}", field(&row, "model")?), None, 3600)?;
         } else if row["use"] == "desk" {
             step("Setting up its desktop…");
-            colab::computer::prepare(&link.shell())?;
+            computer::prepare(&link.shell())?;
         } else {
             step("Installing the agents' tools…");
             let packages = TOOLS.iter().map(|t| t.2).collect::<Vec<_>>().join(" ");
@@ -660,6 +730,9 @@ fn work(weak: &Weak<Controller>, name: &str, create: bool) -> Result<(), String>
             }
             let Some(c) = core() else { return Ok(()) };
             let row = c.colab_rows().into_iter().find(|r| r["name"] == name).unwrap_or_default();
+            if let Some(m) = locked(&c.colab.machines).get_mut(name) {
+                m.live.take_if(|l| l.unwatched());
+            }
             if saved.elapsed() > SAVE_EVERY {
                 saved = Instant::now();
                 let done = c.colab_save_all(name, &row);
@@ -690,7 +763,7 @@ fn work(weak: &Weak<Controller>, name: &str, create: bool) -> Result<(), String>
         }
         let Some(c) = core() else { return Ok(()) };
         c.colab_edit(name, |m| {
-            m.shell = None;
+            (m.shell, m.live) = (None, None);
             if !m.ending {
                 (m.state, m.step, m.error) = ("lost", "Connecting again…".into(), String::new());
             }

@@ -347,6 +347,61 @@ http.server.HTTPServer(("127.0.0.1", 8123), H).serve_forever()
     see("9-terminal", &["click", "95", "780"]);
     assert!(call(&max, &["click", "1", "1"]).unwrap_err().starts_with("Rex is using the screen"));
     call(&max, &["run", "echo fine"]).unwrap();
+    // The owner watches the same screen, takes it, types there and gives it back.
+    let t = Instant::now();
+    let live = live::Live::open(&link.shell()).unwrap();
+    let keep_jpg = |name: &str, seen: &Value| {
+        let jpg = STANDARD.decode(seen["jpg"].as_str().unwrap()).unwrap();
+        assert!(jpg.starts_with(b"\xff\xd8"));
+        println!("{name}: {} KB", jpg.len() / 1024);
+        if let Some(to) = &shots {
+            std::fs::write(to.join(format!("{name}.jpg")), jpg).unwrap();
+        }
+    };
+    let first = live.look(0, Duration::from_secs(20));
+    keep_jpg("live-1", &first);
+    println!("first picture after {:?}", t.elapsed());
+    let owner = |what: &str| store.apply("colab.screen-owner", json!({"name": NAME, "do": what})).unwrap();
+    assert_eq!(owner("take"), true);
+    assert!(call(&rex, &["click", "1", "1"]).unwrap_err().starts_with("The owner is using the screen"));
+    let mut n = first["n"].as_u64().unwrap();
+    live.tell(&[json!({"fast": true}), json!({"do": "key", "keys": "esc"}), json!({"do": "click", "x": 1100, "y": 300})]).unwrap();
+    std::thread::sleep(Duration::from_secs(2));
+    n = live.look(0, Duration::from_secs(1))["n"].as_u64().unwrap().max(n);
+    // A page only the owner opens: from the first key to the picture that shows it.
+    for (step, acts) in [("live-2-address", json!([{"do": "key", "keys": "ctrl+l"}])), ("live-3-typed", json!([{"do": "type", "text": "http://127.0.0.1:8123/?q=owner"}, {"do": "key", "keys": "enter"}]))] {
+        let t = Instant::now();
+        live.tell(live::allowed(&acts).unwrap()).unwrap();
+        let seen = live.look(n, Duration::from_secs(10));
+        println!("{step}: a new picture after {:?}", t.elapsed());
+        assert!(seen["n"].as_u64().unwrap() > n, "{step}");
+        std::thread::sleep(Duration::from_secs(2));
+        let seen = live.look(0, Duration::from_secs(1));
+        n = seen["n"].as_u64().unwrap();
+        keep_jpg(step, &seen);
+    }
+    assert!(call(&rex, &["job", page]).unwrap().contains("GOT owner\n"));
+    live.tell(&[json!({"do": "click", "x": 5000, "y": 1})]).unwrap();
+    let mut said = live.look(u64::MAX, Duration::from_secs(5));
+    for _ in 0..5 {
+        if said["problem"] != "" { break }
+        said = live.look(u64::MAX, Duration::from_secs(5));
+    }
+    assert!(said["problem"].as_str().unwrap().contains("1280 by 800"), "{}", said["problem"]);
+    assert_eq!(owner("give"), true);
+    call(&rex, &["move", "10", "10"]).unwrap();
+    // Its files, as the owner's window lists, brings and carries them.
+    let listed = computer::ask(&link.shell(), &json!({"do": "names", "path": "~"}), 40).unwrap();
+    println!("{listed}");
+    assert!(listed["files"].as_array().unwrap().iter().any(|f| f["name"] == "web" && f["folder"] == true));
+    std::fs::write(tmp.path().join("ไฟล์ 1.txt"), "hello").unwrap();
+    computer::carry(&link.shell(), &tmp.path().join("ไฟล์ 1.txt"), "/home/desk/web/ไฟล์ 1.txt").unwrap();
+    computer::bring(&link.shell(), "/home/desk/web/ไฟล์ 1.txt", &tmp.path().join("again.txt")).unwrap();
+    assert_eq!(std::fs::read(tmp.path().join("again.txt")).unwrap(), b"hello");
+    assert!(computer::ask(&link.shell(), &json!({"do": "names", "path": "/root"}), 40).is_err());
+    drop(live);
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(link.shell().run("pgrep -fc 'screen.py [l]ive' || true", None, 30).unwrap(), "0", "nothing keeps running for a window that is gone");
     call(&rex, &["fetch", "web/page.py", "--out", "back.py"]).unwrap();
     assert_eq!(std::fs::read(tmp.path().join("back.py")).unwrap(), std::fs::read(tmp.path().join("page.py")).unwrap());
     assert!(call(&rex, &["fetch", "web/page.py", "--out", "back.py"]).is_err(), "a file that is there stays");

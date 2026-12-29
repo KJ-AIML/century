@@ -55,6 +55,7 @@ import { installFileHistory } from "./file-history.js";
 import { installMemory, memoryPage } from "./memory.js";
 import { installNight, nightPage } from "./night.js";
 import { installColab } from "./colab.js";
+import { installComputerScreen } from "./computer-screen.js";
 import { autostartNotice } from "./agent-autostart.js";
 import { installProjectAdmin } from "./project-admin.js";
 import { editActions, conversationMenus } from "./context-actions.js";
@@ -678,6 +679,7 @@ function paint() {
   } else chatFollow.after();
   state.paintPanelComments?.();
   state.paintLocalPages?.();
+  state.paintComputer?.();
   workbench.render();
   state.boardAfterPaint?.();
   placeTerminal({view:state.view, taskId:state.view === "desk" ? state.taskId : "", right:state.view === "desk" ? terminalTab?.afterPaint() || "" : ""});
@@ -3972,6 +3974,14 @@ installMemory({ state, invoke, detailError, announce: (text, error) => announce(
 installNight({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh(), confirm: confirmDialog, app: { openDialog: (d) => openDialog(d), closeModal: () => closeModal(), clearDrafts: (...keys) => clearDrafts(...keys) } });
 const colabUi = installColab({ state, invoke, detailError, paint: () => paint(), openDialog: (d) => openDialog(d), closeModal: () => closeModal(), repaintDialog: () => paintDialog(),
   announce: (text, error) => announce(text, error), confirm: confirmDialog, openTerminal: (task) => openTaskTerminal({ ...task, workspaceName: "Colab", invoke, onError: showError }) });
+state.paintComputer = installComputerScreen({ state, invoke, detailError, paint: () => paint(), openDialog: (d) => openDialog(d), repaintDialog: () => paintDialog(), load: () => colabUi.load(),
+  announce: (text, error) => announce(text, error),
+  // The Space's first chat channel that is open on this device: its panel shows the screen.
+  openChannel: () => {
+    const chat = (state.spaceDetail?.localChannels || []).find((c) => c.kind === "chat" && state.data.tasks.some((t) => t.id === c.localTaskId));
+    if (chat) openTask(chat.localTaskId);
+    return Boolean(chat);
+  } }).afterPaint;
 installContextCare({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh() });
 // Space management (space-admin.js): Tools & secrets, Space settings, Leave / Delete, agent profiles.
 const spaceAdmin = installSpaceAdmin({

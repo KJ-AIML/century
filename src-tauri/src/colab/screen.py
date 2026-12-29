@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What an agent on the owner's own computer does on this one: look at the screen, use the mouse and
 keyboard, run commands. One JSON request on stdin, one JSON answer. Century puts it here (computer.rs)."""
-import base64, json, os, pwd, re, signal, subprocess, sys, time
+import base64, json, os, pwd, re, signal, subprocess, sys, threading, time
 
 JOBS = "/root/.century/jobs"
 MAX_OUTPUT = 12000
@@ -101,6 +101,44 @@ def act(a):
         raise Problem("Unknown action.")
 
 
+def live():
+    """The owner watches: a picture line each time the screen changed. Their mouse and keyboard come
+    in as lines, and are done at once, whatever the picture is doing."""
+    fast, moved, one = threading.Event(), threading.Event(), threading.Lock()
+
+    def say(what):
+        with one:
+            print(json.dumps(what), flush=True)
+
+    def hands():
+        for line in sys.stdin:
+            try:
+                a = json.loads(line)
+                if "fast" in a:
+                    (fast.set if a["fast"] else fast.clear)()
+                    continue
+                act(a)
+            except Exception as e:
+                say({"problem": str(e) or "That did not work."})
+            moved.set()
+        os._exit(0)
+
+    threading.Thread(target=hands, daemon=True).start()
+    last = None
+    while True:
+        moved.clear()
+        began = time.time()
+        try:
+            now = picture("jpg")
+            if now != last:
+                last = now
+                say({"jpg": base64.b64encode(now).decode()})
+        except (Problem, subprocess.TimeoutExpired) as e:
+            say({"problem": str(e)})
+        # Most of the computer's time stays with what runs on it.
+        moved.wait(max(0.15 if fast.is_set() else 1.0, 2 * (time.time() - began)))
+
+
 # ------------------------------------------------------------------ files
 
 def where(home, path):
@@ -113,6 +151,16 @@ def put(a):
     x("mkdir", "-p", os.path.dirname(path))
     x("tee", path, text=base64.b64decode(a["data"]))
     return {"path": path}
+
+
+def names(a):
+    """What is in a folder, without hidden files: folders first."""
+    home = person()[1]
+    path = os.path.normpath(where(home, a.get("path") or "~"))
+    found = x("find", "-L", path, "-mindepth", "1", "-maxdepth", "1", "-not", "-name", ".*", "-printf", "%y\t%s\t%f\\0").decode(errors="replace")
+    rows = [line.split("\t", 2) for line in found.split("\0") if line]
+    files = sorted(({"name": n, "folder": kind == "d", "size": int(size)} for kind, size, n in rows if kind in "df"), key=lambda f: (not f["folder"], f["name"].lower()))
+    return {"path": path, "home": home, "files": files[:500], "more": len(files) > 500}
 
 
 def get(a):
@@ -208,17 +256,17 @@ def job(a):
 
 if __name__ == "__main__":
     os.umask(0o022)
+    if sys.argv[1:] == ["live"]:
+        live()
     ask = json.load(sys.stdin)
     try:
         if ask["do"] in ("run", "job", "stop-job"):
             answer = job(ask)
-        elif ask["do"] in ("put", "get", "busy"):
-            answer = {"put": put, "get": get, "busy": lambda a: busy()}[ask["do"]](ask)
-        elif ask["do"] == "frame":
-            answer = {"jpg": base64.b64encode(picture("jpg")).decode()}
+        elif ask["do"] in ("put", "get", "names", "busy"):
+            answer = {"put": put, "get": get, "names": names, "busy": lambda a: busy()}[ask["do"]](ask)
         else:
             act(ask)
-            answer = {} if ask.get("quiet") else {"png": base64.b64encode(settled()).decode()}
+            answer = {"png": base64.b64encode(settled()).decode()}
     except (Problem, subprocess.TimeoutExpired) as e:
         answer = {"problem": str(e)}
     print(json.dumps(answer))

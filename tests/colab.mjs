@@ -1,6 +1,7 @@
 // Colab computers (ui/colab.js): the list, the Start dialog, "Works on" and a model as a Custom API.
 import assert from "node:assert/strict";
 import { colabDialog, colabLogin, colabModels, colabSection, mostUnits, onFor, worksOnSection } from "../ui/colab.js";
+import { computerSurface, keyFor } from "../ui/computer-screen.js";
 import { setChatLang } from "../ui/chat-th.js";
 import { startApp } from "./visual/app-page.mjs";
 
@@ -43,6 +44,19 @@ assert.match(html, /value="desk" checked[\s\S]*CPU · about 0.08[\s\S]*see its s
 assert.doesNotMatch(html, /name="keyName"|name="model"|Tools &amp; secrets/);
 const desk = computer({ name: "colab-desktop", use: "desk", agents: [] });
 assert.match(colabSection(s([desk]), now), /Colab · CPU · for agents on this device/);
+
+// The screen tab without a browser: off, starting, failed and on; and which keys go there by name.
+const screenOf = (computers, screen) => computerSurface({ colab: { data: { computers } }, screen }, { resource: "colab-desktop" }, now);
+assert.match(screenOf([]), /This computer is off/);
+html = screenOf([{ ...desk, state: "starting", step: "Connecting…" }]);
+assert.match(html, /Connecting…/);
+assert.doesNotMatch(html, /cs-take|cs-files|data-screen-slot/);
+assert.match(screenOf([{ ...desk, state: "failed", error: evil }]), /role="alert"/);
+html = screenOf([desk], { name: "colab-desktop", by: evil });
+assert.doesNotMatch(html, /<img/);
+assert.match(html, /cs-take/);
+assert.match(screenOf([desk], { name: "another", mine: true }), /cs-take/, "another computer's control does not count");
+for (const [e, want] of [[{ key: "a", code: "KeyA" }, ""], [{ key: "ก", code: "KeyD" }, ""], [{ key: "c", code: "KeyC", metaKey: true }, "ctrl+c"], [{ key: "Tab", code: "Tab", shiftKey: true }, "shift+tab"], [{ key: "F5", code: "F5" }, "F5"], [{ key: "ArrowLeft", code: "ArrowLeft", altKey: true }, "alt+left"], [{ key: "Meta", code: "MetaLeft", metaKey: true }, ""]]) assert.equal(keyFor(e), want, JSON.stringify(e));
 
 const agent = (more = {}) => ({ id: "m", provider: "Claude", mode: "linked", computer: "", ...more });
 assert.equal(worksOnSection(s([gpu, desk]), agent()), "", "no computer for agents");
@@ -110,6 +124,85 @@ if (app) {
       if (lang) assert.match(await c.run(`${card}.innerText`), /อนุญาต 1 ชั่วโมง/);
       await c.done();
     }
+    // Its screen in the right panel: watch, take the mouse and keyboard, give them back, files.
+    const v = await app.open({ kind: "space", rich: true, chanMode: "on", colab: "screen", view: { view: "space", activeSpaceId: "sp1", activeSpaceChannelId: "c-general" } });
+    await v.click('#space-rail .sb-head-actions [data-act="space-settings"]');
+    await v.until(v.q('#sa-colab [data-act="cs-open"]'), "Open screen");
+    await v.click('[data-act="cs-open"]');
+    const tab = `document.querySelector("#sheet [data-computer-tab]")`, acts = () => v.run("window.__screen.acts"), clear = () => v.run("(window.__screen.acts.length = 0, true)");
+    await v.until(`${tab}?.querySelector("img")?.naturalWidth === 1280`, "the picture");
+    assert.match(await v.run(`${tab}.innerText`), /Jackal is using the screen[\s\S]*Colab · CPU · stops in 4\d min · about 0.0\d units so far[\s\S]*Take control and Jackal waits/);
+    const send = (type, more = {}) => v.run(`(() => { const box = ${tab}.querySelector(".cs-view"), r = box.getBoundingClientRect(), o = ${JSON.stringify(more)};
+      box.dispatchEvent(new ${type === "wheel" ? "WheelEvent" : "PointerEvent"}(${JSON.stringify(type)}, { bubbles: true, cancelable: true, pointerId: 1, ...o, clientX: r.left + r.width * o.at[0] / 1280, clientY: r.top + r.height * o.at[1] / 800 })); return true; })()`);
+    await v.run(`(Element.prototype.setPointerCapture = () => {}, true)`);
+    await send("pointerdown", { at: [600, 440] });
+    await send("pointerup", { at: [600, 440] });
+    assert.deepEqual(await acts(), [], "watching changes nothing there");
+    await v.click('[data-act="cs-take"]');
+    await v.until(`${tab}.querySelector('[data-act="cs-give"]') && document.activeElement.className === "cs-keys"`, "in control, ready to type");
+    assert.match(await v.run(`${tab}.innerText`), /You control the screen/);
+    const near = (a, b) => assert.ok(Math.abs(a.x - b[0]) <= 2 && Math.abs(a.y - b[1]) <= 2, JSON.stringify(a));
+    await send("pointerdown", { at: [600, 440] });
+    await send("pointerup", { at: [600, 440] });
+    await v.until("window.__screen.acts.length === 1", "a click");
+    let [did] = await acts();
+    assert.deepEqual([did.do, did.button, did.count], ["click", "left", 1]);
+    near(did, [600, 440]);
+    await clear();
+    await send("pointerdown", { at: [100, 100] });
+    await send("pointerup", { at: [300, 200] });
+    await send("wheel", { at: [600, 400], deltaY: 250 });
+    await v.until("window.__screen.acts.length === 2", "a drag and a scroll");
+    did = await acts();
+    assert.deepEqual([did[0].do, did[1].do, did[1].direction, did[1].steps], ["drag", "scroll", "down", 5]);
+    await clear();
+    // Keys go to that computer, not to Century's shortcuts, also with a Thai layout and after a repaint.
+    const key = (k, code, more = {}) => v.run(`(document.querySelector(".cs-keys").dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(k)}, code: ${JSON.stringify(code)}, bubbles: true, cancelable: true, ...${JSON.stringify(more)} })), true)`);
+    const type = (t) => v.run(`(() => { const k = document.querySelector(".cs-keys"); k.value = ${JSON.stringify(t)}; k.dispatchEvent(new InputEvent("input", { bubbles: true })); return true; })()`);
+    await key("k", "KeyK", { metaKey: true });
+    await key("แ", "KeyC", { ctrlKey: true });
+    await key("Escape", "Escape");
+    await type("สวัสดี");
+    await type(" ok");
+    await key("Enter", "Enter");
+    await v.until(`window.__screen.acts.at(-1)?.keys === "enter"`, "the keys");
+    did = await acts();
+    assert.deepEqual(did.filter((a) => a.do === "key").map((a) => a.keys), ["ctrl+k", "ctrl+c", "esc", "enter"]);
+    assert.equal(did.filter((a) => a.do === "type").map((a) => a.text).join(""), "สวัสดี ok");
+    assert.equal(await v.run(`Boolean(document.querySelector("dialog[open]:not(#sheet)")) || !${tab}`), false, "no shortcut of Century ran");
+    // A look that fails says so, and the tab goes on when it works again.
+    await v.run(`(window.__screen.fail = "The screen is not connected.", true)`);
+    await v.until(`${tab}.querySelector(".cs-error")?.textContent.includes("not connected")`, "the error");
+    await v.run(`(delete window.__screen.fail, true)`);
+    await v.until(`!${tab}.querySelector(".cs-error")`, "connected again");
+    assert.equal(await v.run(`document.activeElement.className`), "cs-keys", "a repaint keeps the keyboard there");
+    await key("Escape", "Escape", { shiftKey: true });
+    assert.equal(await v.run(`document.activeElement.dataset.act`), "cs-give", "the way out with a keyboard");
+    await v.click('[data-act="cs-files"]');
+    await v.until(v.q('#modal [data-act="cs-save"]'), "the files");
+    assert.match(await v.run(`document.querySelector("#modal .cs-files").innerText`), /Files on colab-desktop[\s\S]*web[\s\S]*result <b>1<\/b>.png[\s\S]*1.5 MB/);
+    await v.click('#modal [data-act="cs-save"]');
+    await v.until("window.__screen.saved", "saved");
+    assert.deepEqual(await v.run("window.__screen.saved"), { name: "colab-desktop", path: "/home/desk/result <b>1</b>.png" });
+    await v.click('#modal .cs-list [data-act="cs-folder"]');
+    await v.until(`document.querySelector("#modal .cs-path")?.textContent.includes("~/web")`, "the folder");
+    await v.click('#modal .cs-files .button.primary');
+    // Leaving the tab gives the screen back.
+    await v.click('#sheet .panel-tab[data-id="details"]');
+    await v.until("window.__screen.holds.at(-1) === false", "given back");
+    await v.click('#sheet .panel-add');
+    await v.until(v.q('#sheet .launch-row[data-id="computer"][data-name="colab-desktop"]'), "in the launcher");
+    await v.click('#sheet .launch-row[data-id="computer"]');
+    await v.until(`${tab}?.innerText.includes("No one is using the screen")`, "open again");
+    // So does going to another page: nobody watches or holds a screen that is not shown.
+    await v.click('[data-act="cs-take"]');
+    await v.until("window.__screen.holds.at(-1) === true", "taken again");
+    await v.click('#space-rail .sb-head-actions [data-act="space-settings"]');
+    await v.until("window.__screen.holds.at(-1) === false", "given back on another page");
+    await v.run("new Promise((r) => setTimeout(() => { window.__looks = window.__screen.calls.length; r(true); }, 400))");
+    await v.run("new Promise((r) => setTimeout(() => r(true), 700))");
+    assert.equal(await v.run("window.__screen.calls.length"), await v.run("window.__looks"), "it is not watched there");
+    await v.done();
     // Moving an agent: one restart, and a second question when its work can't be saved.
     const a = await app.open({ kind: "local", rich: true, profiles: true, colab: "on", view: { view: "desk", workspaceId: "ws1", sessionId: "s2" } });
     await a.click('#nav [data-view="sessions"]');
