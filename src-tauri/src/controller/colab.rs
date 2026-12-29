@@ -251,7 +251,9 @@ impl Controller {
                 if p["on"] != true {
                     // What the owner still has typing there stops first. When it does not say so, the
                     // connection goes, and with it everything that came over it.
-                    if let Some(live) = locked(&self.colab.machines).get(name).and_then(|m| m.live.clone()).filter(|l| l.holds()) {
+                    // In a statement of its own: the lock must be free again while this waits, and below.
+                    let live = locked(&self.colab.machines).get(name).and_then(|m| m.live.clone());
+                    if let Some(live) = live.filter(|l| l.holds()) {
                         if !live.hold(false, HANDS_OVER) {
                             if let Some(m) = locked(&self.colab.machines).get_mut(name) {
                                 m.live = None;
@@ -416,10 +418,7 @@ impl Controller {
             Known::New(host_key, print) if p["accept"] == print.as_str() => host_key,
             Known::New(_, print) => return Ok(json!({"fingerprint": print})),
         };
-        let first = host.split('.').next().filter(|f| !f.bytes().all(|b| b.is_ascii_digit())).map_or_else(|| "vm".to_owned(), worktree::slug);
-        let base: String = first.chars().take(30).collect();
-        let name = (1..).map(|n| if n == 1 { base.clone() } else { format!("{base}-{n}") }).find(|n| !n.starts_with("colab") && !rows.iter().any(|r| r["name"] == n.as_str()))
-            .unwrap_or_else(|| "vm".into());
+        let name = vm_name(host, |n| rows.iter().any(|r| r["name"] == n));
         colab::trust(&self.colab_dir(), &name, &host_key)?;
         self.store.apply("colab.add", json!({"name": name, "use": kind, "machine": "vm", "idleMinutes": 0, "keyName": if kind == "agents" { key } else { "" },
             "spaceId": space, "source": "vm", "address": target, "sshPort": port, "sshKey": file}))?;
@@ -908,6 +907,18 @@ pub(super) fn is_there(session: &Value) -> bool {
     is_in_app(session) && session["computer"].as_str().is_some_and(|c| !c.is_empty())
 }
 
+/// A name for the owner's VM from its address. Names with "colab" in front are Colab's own.
+fn vm_name(host: &str, taken: impl Fn(&str) -> bool) -> String {
+    let first = host.split('.').next().filter(|f| !f.bytes().all(|b| b.is_ascii_digit())).map(worktree::slug).unwrap_or_default();
+    let base: String = if first.is_empty() || first.starts_with("colab") { "vm".into() } else { first.chars().take(30).collect() };
+    let (mut name, mut n) = (base.clone(), 1);
+    while taken(&name) {
+        n += 1;
+        name = format!("{base}-{n}");
+    }
+    name
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -927,6 +938,15 @@ mod tests {
         assert_eq!(rex("Rex Jr; rm", "colab/other-9f9f9f9f"), ("agent-1a2b3c4d".into(), "colab/rex-jr-rm-1a2b3c4d".into()));
         // Renamed: the same folder and branch, so its work is still its own.
         assert_eq!(rex("Max", "colab/rex-jr-rm-1a2b3c4d\ncolab/other-9f9f9f9f"), ("agent-1a2b3c4d".into(), "colab/rex-jr-rm-1a2b3c4d".into()));
+    }
+
+    #[test]
+    fn a_vm_gets_a_free_name() {
+        assert_eq!(vm_name("studio.example.com", |_| false), "studio");
+        assert_eq!(vm_name("studio.example.com", |n| matches!(n, "studio" | "studio-2")), "studio-3");
+        for host in ["10.0.0.7", "colab-dev.example.com", "Colab"] {
+            assert_eq!(vm_name(host, |n| n == "vm"), "vm-2", "{host}");
+        }
     }
 
     #[test]
