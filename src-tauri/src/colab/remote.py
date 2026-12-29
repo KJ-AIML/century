@@ -1,11 +1,19 @@
 #!/usr/bin/env python3
-"""Century's helper on a Colab computer. As `century-board` it passes board commands to the owner's
+"""Century's helper on a computer that is not the owner's own. As `century-board` it passes board commands to the owner's
 Mac through the tunnel; as `century-remote.py` it prepares, runs and saves agents and serves a model."""
 import base64, json, os, shutil, socket, subprocess, sys, time
 
-HOME = "/root/.century"
-BRIDGE = ("127.0.0.1", 47023)
+HOME = os.path.expanduser("~/.century")
 MAX_FILE = 25 * 1024 * 1024
+
+
+def bridge():
+    """Where the board is. On the owner's VM each connection has a port of its own."""
+    try:
+        with open(f"{HOME}/board-port") as f:
+            return "127.0.0.1", int(f.read())
+    except (OSError, ValueError):
+        return "127.0.0.1", 47023
 
 
 def fail(text):
@@ -43,7 +51,7 @@ def board(args):
     ask = {"token": os.environ.get("CENTURY_BRIDGE_TOKEN", ""), "args": sent, "files": files,
            "stdin": base64.b64encode(data).decode()}
     try:
-        with socket.create_connection(BRIDGE, 15) as s:
+        with socket.create_connection(bridge(), 15) as s:
             s.settimeout(None)
             s.sendall(json.dumps(ask).encode() + b"\n")
             answer = b""
@@ -109,7 +117,7 @@ def agent(session):
                 kept = c.setdefault("customApiKeyResponses", {}).setdefault("approved", [])
                 if key[-20:] not in kept:
                     kept.append(key[-20:])
-        merge_json("/root/.claude.json", ready)
+        merge_json(os.path.expanduser("~/.claude.json"), ready)
     if spec["provider"] == "Codex":
         # Its own Codex folder: a key it signs in with is not another agent's.
         private(f"{HOME}/codex/{session}/config.toml", f'[projects."{tree}"]\ntrust_level = "trusted"\n')
@@ -132,7 +140,7 @@ def run(session):
     if spec["provider"] == "Codex" and key:
         # Its own words may hold parts of the key, so they are not shown.
         if subprocess.run(["codex", "login", "--with-api-key"], input=key, text=True, capture_output=True).returncode:
-            fail("Codex could not save its sign-in on the Colab computer. Start the agent again.")
+            fail("Codex could not save its sign-in on this computer. Start the agent again.")
     args = spec["args"]
     if spec["provider"] == "Codex" and "--no-daemon" not in args:
         # In a shared background server it would keep an older session's names and token. The Mac
@@ -154,7 +162,7 @@ def save(session, tree):
     git(tree, "add", "-A", env=env)
     now = git(tree, "write-tree", env=env)
     if now != git(tree, "rev-parse", f"{head}^{{tree}}"):
-        head = git(tree, "commit-tree", now, "-p", head, "-m", "Century: work in progress on the Colab computer")
+        head = git(tree, "commit-tree", now, "-p", head, "-m", "Century: work in progress on another computer")
         print("unfinished")
     git(tree, "push", "-q", "-f", f"{HOME}/repos/{session}.git", f"{head}:refs/heads/saved")
 
@@ -162,10 +170,24 @@ def save(session, tree):
 def leave(session, tree):
     """The agent moved away: its keys and settings go, and its folder is set aside, so if it comes
     back it starts from its branch and not from this old copy."""
-    for path in (f"{HOME}/agents/{session}", f"{HOME}/codex/{session}", f"{tree}.old"):
-        shutil.rmtree(path, ignore_errors=True)
+    gone(f"{HOME}/agents/{session}", f"{HOME}/codex/{session}")
+    old = f"{tree}.old"
+    shutil.rmtree(old, ignore_errors=True)
     if os.path.isdir(tree):
-        os.rename(tree, f"{tree}.old")
+        os.rename(tree, f"{old}-{int(time.time())}" if os.path.lexists(old) else old)
+
+
+def forget():
+    """Century leaves this computer: every agent's keys and settings, also of those that left before."""
+    gone(f"{HOME}/agents", f"{HOME}/codex")
+
+
+def gone(*paths):
+    for path in paths:
+        shutil.rmtree(path, ignore_errors=True)
+    left = [path for path in paths if os.path.lexists(path)]
+    if left:
+        fail("The API keys there could not be removed: " + ", ".join(left))
 
 
 def model(name):
@@ -193,6 +215,52 @@ def model(name):
         fail("Could not download the model: " + (done.stderr.strip().splitlines() or ["unknown error"])[-1][-300:])
 
 
+WATCH = """
+import os, sys, time, urllib.request
+at, address = sys.argv[1:]
+while True:
+    try:
+        left = float(open(at).read()) - time.time()
+    except (OSError, ValueError):
+        left = 0
+    if left <= 0:
+        try:
+            urllib.request.urlopen(urllib.request.Request(f"http://{address}/unassign", data=b"", method="POST"), timeout=20)
+        except Exception:
+            pass
+    time.sleep(max(1, min(left, 15)))
+"""
+
+
+def ends(seconds):
+    """This machine gives itself back after that many seconds, even when nobody is connected to it."""
+    address = os.environ.get("TBE_RUNTIME_ADDR", "")
+    for pid in [p for p in os.listdir("/proc") if p.isdigit()] if not address else []:
+        # An SSH session does not have Colab's own settings; its other programs do.
+        try:
+            with open(f"/proc/{pid}/environ", "rb") as f:
+                found = [v[17:] for v in f.read().split(b"\0") if v.startswith(b"TBE_RUNTIME_ADDR=")]
+        except OSError:
+            continue
+        if found and found[0]:
+            address = found[0].decode()
+            break
+    if not address:
+        fail("This Colab computer can't end by itself.")
+    at, watcher = f"{HOME}/ends-at", f"{HOME}/ends-pid"
+    private(f"{at}.new", str(time.time() + float(seconds)))
+    os.replace(f"{at}.new", at)
+    try:
+        with open(watcher) as f, open(f"/proc/{f.read().strip()}/cmdline", "rb") as c:
+            if at.encode() in c.read():
+                return
+    except OSError:
+        pass
+    p = subprocess.Popen([sys.executable, "-c", WATCH, at, address], start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    private(watcher, str(p.pid))
+
+
 def busy():
     """Grows with every request the model server answers."""
     try:
@@ -204,4 +272,4 @@ def busy():
 if __name__ == "__main__":
     if os.path.basename(sys.argv[0]) == "century-board":
         board(sys.argv[1:])
-    {"agent": agent, "run": run, "save": save, "leave": leave, "model": model, "busy": busy}[sys.argv[1]](*sys.argv[2:])
+    {"agent": agent, "run": run, "save": save, "leave": leave, "forget": forget, "model": model, "busy": busy, "ends": ends}[sys.argv[1]](*sys.argv[2:])

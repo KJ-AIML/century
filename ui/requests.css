@@ -18,6 +18,9 @@
   background: var(--bg-inset); color: var(--fg-default); font: var(--text-12)/1.45 var(--mono);
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
+.rq-facts { display: grid; grid-template-columns: 92px 1fr; gap: 6px 12px; margin: 0; font-size: var(--text-13); }
+.rq-facts dt { color: var(--fg-muted); }
+.rq-facts dd { margin: 0; color: var(--fg-default); overflow-wrap: anywhere; }
 .rq-form { display: grid; gap: 8px; margin: 0; }
 .rq-options { display: flex; flex-wrap: wrap; gap: 6px; }
 .rq-opt, .rq-send {

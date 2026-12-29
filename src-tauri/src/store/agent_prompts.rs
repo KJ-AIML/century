@@ -431,6 +431,9 @@ fn answer(db: &Connection, id: &str, p: &Value, by: &str, device: &str) -> Resul
                 db.execute("UPDATE agent_prompts SET delivered=1 WHERE id=?1", [id])?;
             }
         }
+        if r["source"] == "computer" {
+            super::colab_ask::answered(db, &r, &answer)?;
+        }
         if r["source"] == "setup" && !waiting {
             if let Some(agent) = r["sessionId"].as_str() {
                 let status = answer["setupStatus"].as_str().unwrap_or_else(|| {

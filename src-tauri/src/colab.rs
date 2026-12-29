@@ -1,4 +1,7 @@
-//! A Google Colab machine as one of the owner's computers.
+//! Another machine as one of the owner's computers: from Google Colab, or a Linux VM of their own.
+//!
+//! The VM (`Via::Vm`) is reached with the owner's own SSH key, as the account they gave. Century puts
+//! its things in that account's ~/.century, takes no more rights than it has and never turns it off.
 //!
 //! The owner's own `colab` CLI starts and stops it. Colab takes one SSH connection per machine, so
 //! Century keeps a single one open (`Link`) and does everything through it: a private SSH server on
@@ -15,15 +18,21 @@ use std::process::{Child, ChildStdin, Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+pub(crate) mod computer;
+pub(crate) mod live;
+
 const REMOTE: &str = include_str!("colab/remote.py");
 /// Ports on the Colab machine (loopback): Century's SSH server, the board, the model server.
 const SSH_PORT: u16 = 47022;
 const BOARD_PORT: u16 = 47023;
 const MODEL_PORT: u16 = 11434;
-pub(crate) const HOME: &str = "/root/.century";
+/// Century's folder there, as a shell writes it. `Shell::home` is the whole path.
+pub(crate) const HOME: &str = "~/.century";
 const HOST: &str = "century-colab";
-/// Where Colab keeps node and npm; its own login shell adds these, Century's SSH server does not.
-const PATH: &str = "export PATH=/opt/bin:/tools/node/bin:$PATH; ";
+const NODE: &str = "https://nodejs.org/dist/latest-v22.x";
+/// Where Colab keeps node and npm (its own login shell adds these, Century's SSH server does not),
+/// and where Century puts them on a VM.
+const PATH: &str = "export PATH=/opt/bin:/tools/node/bin:$HOME/.century/npm/bin:$HOME/.century/node/bin:$PATH; ";
 const MAX_REQUEST: u64 = 80 * 1024 * 1024;
 
 fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -123,13 +132,142 @@ fn lists(text: &str, name: &str) -> bool {
     text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_')).any(|word| word == name)
 }
 
+// ------------------------------------------------------------------ where the machine is
+
+/// The way to a machine, from its row in the store.
+pub(crate) enum Via {
+    Colab(Cli),
+    Vm { address: String, port: u16, key: String },
+}
+
+impl Via {
+    pub(crate) fn of(row: &Value) -> Result<Self, String> {
+        if row["source"] != "vm" {
+            return Cli::find().map(Self::Colab);
+        }
+        let text = |k: &str| row[k].as_str().unwrap_or("").to_owned();
+        Ok(Self::Vm { address: text("address"), port: row["sshPort"].as_u64().unwrap_or(22) as u16, key: text("sshKey") })
+    }
+
+    pub(crate) fn is_vm(&self) -> bool {
+        matches!(self, Self::Vm { .. })
+    }
+
+    /// A VM is the owner's to turn on and off, so for Century it is always there.
+    pub(crate) fn is_running(&self, name: &str) -> Result<bool, String> {
+        match self { Self::Colab(cli) => cli.is_running(name), Self::Vm { .. } => Ok(true) }
+    }
+
+    pub(crate) fn start(&self, name: &str, machine: &str) -> Result<(), String> {
+        match self { Self::Colab(cli) => cli.start(name, machine), Self::Vm { .. } => Ok(()) }
+    }
+
+    pub(crate) fn stop(&self, name: &str) -> Result<(), String> {
+        match self { Self::Colab(cli) => cli.stop(name), Self::Vm { .. } => Ok(()) }
+    }
+}
+
+/// `user@host` in words SSH takes for nothing else.
+pub(crate) fn address(text: &str) -> Result<(&str, &str), String> {
+    let fine = |s: &str, more: &str| !s.is_empty() && s.len() <= 253 && s.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') && s.chars().all(|c| c.is_ascii_alphanumeric() || more.contains(c));
+    text.split_once('@').filter(|(user, host)| fine(user, "._-") && fine(host, ".-")).ok_or_else(|| "Write the address as user@host, for example agent@vm.example.com.".into())
+}
+
+/// The private keys in ~/.ssh that have their public half beside them. Names only.
+pub(crate) fn ssh_keys() -> Vec<String> {
+    let Some(home) = std::env::var_os("HOME") else { return Vec::new() };
+    let mut names: Vec<String> = std::fs::read_dir(Path::new(&home).join(".ssh")).into_iter().flatten().flatten()
+        .filter_map(|e| Some(e.file_name().to_str()?.strip_suffix(".pub")?.to_owned()).filter(|n| e.path().with_file_name(n).is_file())).collect();
+    names.sort();
+    names
+}
+
+/// The host key a VM shows, checked against the owner's known_hosts.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Known {
+    Yes(String),
+    /// Never seen from this device: its fingerprint, for the owner to compare.
+    New(String, String),
+}
+
+pub(crate) fn host_key(host: &str, port: u16) -> Result<Known, String> {
+    let port = port.to_string();
+    let run = |program: &str, args: &[&str], input: Option<&[u8]>| {
+        let mut cmd = Command::new(program);
+        cmd.args(args);
+        finish(cmd, input, Duration::from_secs(20)).map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+    };
+    let shown = run("ssh-keyscan", &["-T", "10", "-p", &port, "-t", "ed25519,ecdsa,rsa", host], None)?;
+    let at = if port == "22" { host.to_owned() } else { format!("[{host}]:{port}") };
+    judged(&shown, &run("ssh-keygen", &["-F", &at], None)?, |line| {
+        run("ssh-keygen", &["-lf", "-"], Some(line.as_bytes())).map(|t| t.split_whitespace().nth(1).unwrap_or("").to_owned())
+    })
+}
+
+/// `shown`: what the machine offers; `known`: the lines this device has for that address.
+fn judged(shown: &str, known: &str, print: impl Fn(&str) -> Result<String, String>) -> Result<Known, String> {
+    let keys = |text: &str| -> Vec<String> {
+        text.lines().filter(|l| !l.starts_with('#')).filter_map(|l| {
+            let words: Vec<&str> = l.split_whitespace().collect();
+            let kind = words.iter().position(|w| w.starts_with("ssh-") || w.starts_with("ecdsa-"))?;
+            Some(format!("{} {}", words[kind], words.get(kind + 1)?))
+        }).collect()
+    };
+    let marked = |mark: &str| known.lines().filter(|l| l.split_whitespace().next() == Some(mark)).collect::<Vec<_>>().join("\n");
+    let (revoked, authority) = (keys(&marked("@revoked")), marked("@cert-authority"));
+    let plain = known.lines().filter(|l| !l.starts_with('@')).collect::<Vec<_>>().join("\n");
+    let (shown, known) = (keys(shown), keys(&plain));
+    if shown.iter().any(|k| revoked.contains(k)) {
+        return Err("Your known_hosts marks that computer's key as revoked, so Century does not connect to it.".into());
+    }
+    if let Some(key) = shown.iter().find(|k| known.contains(k)) {
+        return Ok(Known::Yes(key.clone()));
+    }
+    let key = ["ssh-ed25519", "ecdsa-", "ssh-rsa"].iter().find_map(|t| shown.iter().find(|k| k.starts_with(t))).ok_or("Nothing answers with SSH at that address and port.")?;
+    if !known.is_empty() {
+        return Err("That computer shows a different key than the one in your known_hosts. If you did not reinstall it, someone may be in between. Check it with ssh in a terminal first.".into());
+    }
+    if !authority.is_empty() {
+        return Err("Your known_hosts trusts that computer through a certificate authority, which Century can't check. Add the computer's own key to known_hosts first.".into());
+    }
+    let print = print(&format!("x {key}\n"))?;
+    if !print.starts_with("SHA256:") {
+        return Err("That computer's key could not be read.".into());
+    }
+    Ok(Known::New(key.clone(), print))
+}
+
+/// Keeps the host key the owner agreed to. Connections to this computer accept no other.
+pub(crate) fn trust(dir: &Path, name: &str, key: &str) -> Result<(), String> {
+    crate::agent_launch::private_dir(dir)?;
+    crate::agent_launch::write_private(&dir.join(format!("{name}.known")), &format!("{name} {key}\n"))
+}
+
+/// What Century keeps on this device to reach it.
+pub(crate) fn forget(dir: &Path, name: &str) {
+    for end in ["conf", "known", "sent"] {
+        let _ = std::fs::remove_file(dir.join(format!("{name}.{end}")));
+    }
+}
+
+/// Whether an agent's keys were ever put on this computer, so that they have to be removed there.
+pub(crate) fn keys_sent(dir: &Path, name: &str) -> bool {
+    dir.join(format!("{name}.sent")).exists()
+}
+
+pub(crate) fn sending_keys(dir: &Path, name: &str) -> Result<(), String> {
+    crate::agent_launch::write_private(&dir.join(format!("{name}.sent")), "")
+}
+
 // ------------------------------------------------------------------ the one connection
 
 /// The open connection to a machine. Dropping it ends it, and every terminal on it.
 pub(crate) struct Link {
     child: Child,
     _hold: ChildStdin,
-    conf: PathBuf,
+    shell: Shell,
+    /// What a VM says it is: "Ubuntu 24.04.1 LTS".
+    pub(crate) about: String,
 }
 
 impl Drop for Link {
@@ -150,8 +288,12 @@ fn conf_quote(path: &Path) -> Result<String, String> {
 
 impl Link {
     /// Connects, starts Century's own SSH server on the machine and puts the helper there.
-    pub(crate) fn open(cli: &Cli, dir: &Path, name: &str, bridge: u16, model_port: u16) -> Result<Self, String> {
+    pub(crate) fn open(via: &Via, dir: &Path, name: &str, bridge: u16, model_port: u16) -> Result<Self, String> {
         crate::agent_launch::private_dir(dir)?;
+        let cli = match via {
+            Via::Colab(cli) => cli,
+            Via::Vm { address, port, key } => return Self::open_vm(address, *port, key, dir, name, bridge),
+        };
         let key = dir.join("key");
         if !key.is_file() {
             let mut cmd = Command::new("ssh-keygen");
@@ -182,12 +324,52 @@ impl Link {
              echo '{}' > allowed; kill -0 $(cat pid 2>/dev/null) 2>/dev/null || /usr/sbin/sshd -f /dev/null -o ListenAddress=127.0.0.1 -o Port={SSH_PORT} \
              -o HostKey={HOME}/ssh/host -o AuthorizedKeysFile={HOME}/ssh/allowed -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no \
              -o MaxStartups=50 -o PidFile={HOME}/ssh/pid; echo CENTURY $(cut -d' ' -f1,2 host.pub); exec cat >/dev/null", public.trim());
+        let (link, host) = Self::hold(conf, &setup, "/root/.century", "/content")?;
+        crate::agent_launch::write_private(&known, &format!("[127.0.0.1]:{port} {host}\n"))?;
+        link.ready()
+    }
+
+    /// Straight to the owner's VM. Commands share this connection where the system allows it.
+    fn open_vm(target: &str, port: u16, key: &str, dir: &Path, name: &str, bridge: u16) -> Result<Self, String> {
+        let (user, host) = address(target)?;
+        let (conf, known) = (dir.join(format!("{name}.conf")), dir.join(format!("{name}.known")));
+        // A port of its own each time: after a lost connection the machine may still hold the last one.
+        let board = 20_000 + (uuid::Uuid::new_v4().as_u128() % 12_000) as u16;
+        let identity = if key.is_empty() { String::new() } else { format!("  IdentityFile {}\n  IdentitiesOnly yes\n", conf_quote(Path::new(key))?) };
+        // The system's limit for a socket's path, with what ssh adds while it makes one.
+        let socket = dir.join(format!("{name}.s"));
+        let _ = std::fs::remove_file(&socket);
+        let share = if socket.as_os_str().len() <= 80 { format!("  ControlPath {}\n", conf_quote(&socket)?) } else { String::new() };
+        let master = if share.is_empty() { "" } else { "  ControlMaster yes\n" };
+        crate::agent_launch::write_private(&conf, &format!(
+            "Host century-tunnel\n{master}  ExitOnForwardFailure yes\n  RemoteForward 127.0.0.1:{board} 127.0.0.1:{bridge}\n\
+             Host *\n  HostName {host}\n  Port {port}\n  User {user}\n  HostKeyAlias {name}\n  StrictHostKeyChecking yes\n  UserKnownHostsFile {}\n\
+             \x20 GlobalKnownHostsFile /dev/null\n  BatchMode yes\n{identity}{share}  LogLevel ERROR\n  ConnectTimeout 20\n  ServerAliveInterval 20\n  ServerAliveCountMax 3\n",
+            conf_quote(&known)?,
+        ))?;
+        let setup = format!(
+            "umask 077; [ \"$(uname -s)\" = Linux ] || {{ echo 'That computer does not run Linux.' >&2; exit 1; }}; command -v python3 git >/dev/null || {{ echo 'Install python3 and git on that computer first.' >&2; exit 1; }}; \
+             mkdir -p {HOME}/bin {HOME}/repos {HOME}/work && echo {board} > {HOME}/board-port && . /etc/os-release; echo \"CENTURY $HOME|$PRETTY_NAME\"; exec cat >/dev/null");
+        let (mut link, said) = Self::hold(conf, &setup, "", "")?;
+        let (home, about) = said.split_once('|').unwrap_or((&said, ""));
+        if !home.starts_with('/') || home.contains(['\'', '"', ' ', '\\']) {
+            return Err("Century can't use that account's home folder.".into());
+        }
+        link.shell.home = format!("{home}/.century");
+        link.shell.trees = format!("{home}/.century/work");
+        link.shell.vm = true;
+        link.about = about.chars().take(60).collect();
+        link.ready()
+    }
+
+    /// Opens the connection and keeps it open; what the machine said after "CENTURY ".
+    fn hold(conf: PathBuf, setup: &str, home: &str, trees: &str) -> Result<(Self, String), String> {
         let mut cmd = Command::new("ssh");
-        crate::agent_env::clean(&mut cmd).arg("-F").arg(&conf).args(["century-tunnel", &setup]);
+        crate::agent_env::clean(&mut cmd).arg("-F").arg(&conf).args(["century-tunnel", setup]);
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = cmd.spawn().map_err(|e| format!("Could not run ssh: {e}"))?;
         let (hold, out, mut err) = (child.stdin.take().unwrap(), child.stdout.take().unwrap(), child.stderr.take().unwrap());
-        let link = Self { child, _hold: hold, conf };
+        let link = Self { child, _hold: hold, shell: Shell { conf, home: home.into(), trees: trees.into(), vm: false }, about: String::new() };
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let line = BufReader::new(out).lines().map_while(Result::ok).find_map(|l| l.strip_prefix("CENTURY ").map(str::to_owned));
@@ -206,11 +388,14 @@ impl Link {
         });
         let Ok(Ok(host)) = rx.recv_timeout(Duration::from_secs(60)) else {
             std::thread::sleep(Duration::from_millis(200));
-            return Err(format!("Could not connect to the Colab computer: {}", last_line(locked(&why).as_bytes())));
+            return Err(format!("Could not connect to the computer: {}", last_line(locked(&why).as_bytes())));
         };
-        crate::agent_launch::write_private(&known, &format!("[127.0.0.1]:{port} {host}\n"))?;
-        link.run(&format!("cat > {HOME}/bin/century-remote.py && ln -sf century-remote.py {HOME}/bin/century-board && chmod 700 {HOME}/bin/century-remote.py"), Some(REMOTE.as_bytes()), 40)?;
-        Ok(link)
+        Ok((link, host))
+    }
+
+    fn ready(self) -> Result<Self, String> {
+        self.run(&format!("cat > {HOME}/bin/century-remote.py && ln -sf century-remote.py {HOME}/bin/century-board && chmod 700 {HOME}/bin/century-remote.py"), Some(REMOTE.as_bytes()), 40)?;
+        Ok(self)
     }
 
     pub(crate) fn is_up(&mut self) -> bool {
@@ -218,11 +403,11 @@ impl Link {
     }
 
     pub(crate) fn shell(&self) -> Shell {
-        Shell { conf: self.conf.clone() }
+        self.shell.clone()
     }
 
     fn run(&self, script: &str, input: Option<&[u8]>, limit: u64) -> Result<String, String> {
-        self.shell().run(script, input, limit)
+        self.shell.run(script, input, limit)
     }
 }
 
@@ -230,9 +415,20 @@ impl Link {
 #[derive(Clone)]
 pub(crate) struct Shell {
     conf: PathBuf,
+    /// Century's folder there, and the folder the agents' projects are in.
+    pub(crate) home: String,
+    pub(crate) trees: String,
+    /// The owner's own computer, not one of Colab's.
+    pub(crate) vm: bool,
 }
 
 impl Shell {
+    /// The link Century's window holds to this computer, for a `century-board` that runs beside it.
+    /// Commands fail when it is closed: its port is gone, and the host key is pinned.
+    fn beside(dir: &Path, name: &str) -> Self {
+        Self { conf: dir.join(format!("{name}.conf")), home: String::new(), trees: String::new(), vm: false }
+    }
+
     /// `script` is Century's own text with checked names in it, never the owner's or an agent's.
     pub(crate) fn run(&self, script: &str, input: Option<&[u8]>, limit: u64) -> Result<String, String> {
         let mut cmd = Command::new("ssh");
@@ -241,8 +437,16 @@ impl Shell {
         if out.status.success() {
             Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
         } else {
-            Err(last_line(&out.stderr))
+            // 255 is ssh's own: with nothing said, the connection went.
+            Err(if out.status.code() == Some(255) && out.stderr.trim_ascii().is_empty() { "The connection to the computer was lost.".into() } else { last_line(&out.stderr) })
         }
+    }
+
+    /// A command that stays open, its input and output with it (live.rs).
+    fn open(&self, script: &str) -> Result<Child, String> {
+        let mut cmd = Command::new("ssh");
+        crate::agent_env::clean(&mut cmd).arg("-F").arg(&self.conf).args([HOST, &format!("{PATH}{script}")]);
+        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| format!("Could not run ssh: {e}"))
     }
 
     pub(crate) fn helper(&self, args: &str, input: Option<&[u8]>, limit: u64) -> Result<String, String> {
@@ -266,6 +470,16 @@ impl Shell {
             Err(format!("git {}: {}", args.first().unwrap_or(&""), last_line(&out.stderr)))
         }
     }
+}
+
+/// The agents' tools, installed once. On a VM they go to Century's own folder, with Node.js if it has none.
+pub(crate) fn install_tools(link: &Link, vm: bool, packages: &str) -> Result<(), String> {
+    let npm = if vm {
+        format!("{{ command -v npm >/dev/null || {{ case $(uname -m) in x86_64) a=x64;; *) a=arm64;; esac; cd {HOME} && f=$(curl -fsSL {NODE}/SHASUMS256.txt | grep -o \"[0-9a-f]* *node-v[0-9.]*-linux-$a.tar.xz\") \
+            && n=${{f##* }} && curl -fsSLO {NODE}/$n && echo \"$f\" | sha256sum -c --quiet && mkdir -p node && tar -xJf $n -C node --strip-components=1 && rm -f $n; }}; }} && npm i -g --silent --prefix {HOME}/npm")
+    } else { "npm i -g --silent".into() };
+    link.shell().run(&format!("command -v claude >/dev/null && command -v codex >/dev/null && command -v opencode >/dev/null || {{ {npm} {packages}; }}"), None, 900)
+        .map(drop).map_err(|e| format!("Could not install the agents' tools: {e}"))
 }
 
 pub(crate) fn repo_url(session: &str) -> String {
@@ -300,7 +514,7 @@ const COMMANDS: &[&str] = &[
 fn allowed(args: &[String], files: usize) -> Result<(), String> {
     let op = args.first().map(String::as_str).unwrap_or("--help");
     if !COMMANDS.contains(&op) {
-        return Err(format!("century-board {op} is not available on a Colab computer."));
+        return Err(format!("century-board {op} is not available on another computer."));
     }
     if files > 8 {
         return Err("Attach at most 8 files to one message.".into());
