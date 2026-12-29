@@ -11,7 +11,8 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
             started_at INTEGER NOT NULL, active_at INTEGER NOT NULL, saved_at INTEGER NOT NULL DEFAULT 0);
          CREATE TABLE IF NOT EXISTS colab_agents(session_id TEXT PRIMARY KEY REFERENCES sessions(id), computer TEXT NOT NULL);",
     )?;
-    Ok(())
+    // When its time is up, 0 for no limit.
+    super::night::add_column(db, "colab_computers", "ends_at", "INTEGER NOT NULL DEFAULT 0")
 }
 
 fn text<'a>(v: &'a Value, key: &str) -> &'a str {
@@ -28,7 +29,7 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
             let mut rows = query(
                 db,
                 "SELECT name,use_for AS \"use\",machine,idle_minutes AS idleMinutes,key_name AS keyName,space_id AS spaceId,model,port,
-                    started_at AS startedAt,active_at AS activeAt,saved_at AS savedAt FROM colab_computers",
+                    started_at AS startedAt,active_at AS activeAt,saved_at AS savedAt,ends_at AS endsAt FROM colab_computers",
                 "ORDER BY started_at,name",
                 [],
             )?;
@@ -44,11 +45,13 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
         }
         "colab.add" => {
             // A used port is kept with the name, so an agent's saved server address works next time.
+            let (at, limit) = (now(), p["limitMinutes"].as_i64().unwrap_or(0));
             db.execute(
-                "INSERT INTO colab_computers(name,use_for,machine,idle_minutes,key_name,model,port,started_at,active_at,space_id)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8,?9)",
+                "INSERT INTO colab_computers(name,use_for,machine,idle_minutes,key_name,model,port,started_at,active_at,space_id,ends_at)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8,?9,?10)",
                 params![required(p, "name", 60)?, required(p, "use", 10)?, required(p, "machine", 10)?, p["idleMinutes"].as_i64().unwrap_or(30),
-                    text(p, "keyName"), text(p, "model"), p["port"].as_i64().unwrap_or(0), now(), text(p, "spaceId")],
+                    text(p, "keyName"), text(p, "model"), p["port"].as_i64().unwrap_or(0), at, text(p, "spaceId"),
+                    if limit > 0 { at + limit * 60_000 } else { 0 }],
             )?;
             Ok(json!(true))
         }
@@ -98,13 +101,16 @@ mod tests {
         let rex = store.apply("session.create", json!({"workspaceId": ws, "name": "Rex", "provider": "Claude", "mode": "linked", "locator": "t"})).unwrap()["id"].clone();
         let place = |c: &str| store.apply("colab.place", json!({"sessionId": rex, "computer": c}));
         assert!(place("colab-agents").is_err());
-        store.apply("colab.add", json!({"name": "colab-agents", "use": "agents", "machine": "cpu", "idleMinutes": 30, "keyName": "K"})).unwrap();
+        store.apply("colab.add", json!({"name": "colab-agents", "use": "agents", "machine": "cpu", "idleMinutes": 30, "limitMinutes": 60, "keyName": "K"})).unwrap();
         store.apply("colab.add", json!({"name": "colab-model", "use": "model", "machine": "t4", "model": "m", "port": 4000})).unwrap();
         assert!(place("colab-model").is_err(), "a model computer runs no agents");
         place("colab-agents").unwrap();
         let get = || store.apply("session.get", json!({"sessionId": rex})).unwrap()["computer"].clone();
         assert_eq!(get(), "colab-agents");
         assert_eq!(store.apply("colab.rows", json!({})).unwrap()[0]["agents"][0]["name"], "Rex");
+        let rows = store.apply("colab.rows", json!({})).unwrap();
+        assert_eq!(rows[0]["endsAt"].as_i64().unwrap() - rows[0]["startedAt"].as_i64().unwrap(), 60 * 60_000);
+        assert_eq!(rows[1]["endsAt"], 0, "no limit was chosen");
         for asked in ["Claude", "Codex"] {
             assert_eq!(store.apply("colab.key-for", json!({"name": "colab-agents", "provider": asked})).unwrap(), "Claude");
         }

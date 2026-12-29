@@ -1,7 +1,7 @@
 //! Colab computers on the desktop (crate::colab): one worker per machine starts it, keeps the
 //! connection, saves its agents' work to git here every few minutes, and stops it when idle.
 //!
-//! Ops: `colab.state`, `colab.start {use, machine, idleMinutes, keyName, model}`,
+//! Ops: `colab.state`, `colab.start {use, machine, idleMinutes, limitMinutes, keyName, model}`,
 //! `colab.stop {name, force?}`, `colab.terminal {name}`, `agent.computer.set {sessionId, computer}`.
 use super::{field, is_in_app, tuning, worktree, Controller, Reply};
 use crate::agent_launch::{self, Profile};
@@ -15,6 +15,9 @@ use std::time::{Duration, Instant};
 
 const SAVE_EVERY: Duration = Duration::from_secs(5 * 60);
 const CHECK_EVERY: Duration = Duration::from_secs(60);
+/// The machine ends itself this long after its time is up. Before that, Century saves and stops it.
+const ENDS_LATER_MS: i64 = 3 * 60_000;
+const TIME_UP: &str = "Its time was up, so it stopped. Work saved to git is still here.";
 /// What an agent needs to start there: its tool, installed from npm.
 const TOOLS: &[(&str, &str, &str)] = &[
     ("Claude", "claude", "@anthropic-ai/claude-code"),
@@ -269,9 +272,9 @@ impl Controller {
 
     fn colab_start(self: &Arc<Self>, p: &Value) -> Reply {
         let (kind, machine) = (field(p, "use")?, field(p, "machine")?);
-        let idle = p["idleMinutes"].as_i64().unwrap_or(30);
+        let (idle, limit) = (p["idleMinutes"].as_i64().unwrap_or(30), p["limitMinutes"].as_i64().unwrap_or(0));
         let (key, model) = (p["keyName"].as_str().unwrap_or(""), p["model"].as_str().unwrap_or("").trim());
-        if !matches!(kind, "agents" | "model") || !matches!(machine, "cpu" | "t4" | "l4" | "a100") || !(0..=1440).contains(&idle) {
+        if !matches!(kind, "agents" | "model") || !matches!(machine, "cpu" | "t4" | "l4" | "a100") || !(0..=1440).contains(&idle) || !(0..=1440).contains(&limit) {
             return Err("Choose what the Colab computer is for.".into());
         }
         // Any name the Space saved it under; `colab_key` looks it up below.
@@ -291,7 +294,7 @@ impl Controller {
         let taken: Vec<String> = self.colab_rows().iter().filter_map(|r| r["name"].as_str().map(str::to_owned)).collect();
         let name = (1..).map(|n| if n == 1 { base.to_owned() } else { format!("{base}-{n}") }).find(|n| !taken.contains(n)).unwrap();
         let port = if kind == "model" { colab::free_port()? } else { 0 };
-        self.store.apply("colab.add", json!({"name": name, "use": kind, "machine": machine, "idleMinutes": idle,
+        self.store.apply("colab.add", json!({"name": name, "use": kind, "machine": machine, "idleMinutes": idle, "limitMinutes": limit,
             "keyName": if kind == "agents" { key } else { "" }, "spaceId": space, "model": if kind == "model" { model } else { "" }, "port": port}))?;
         self.colab_known(&name, "starting", "Asking Google for a computer…");
         self.colab_worker(&name, true);
@@ -560,13 +563,14 @@ fn work(weak: &Weak<Controller>, name: &str, create: bool) -> Result<(), String>
             return cli.stop(name);
         }
     }
-    let (mut tries, mut answered) = (0, -1);
+    let (mut tries, mut answered, mut used) = (0, -1, !create);
     loop {
         if !settled(weak, name) {
             return Ok(());
         }
         if !cli.is_running(name)? {
-            return Err("Google closed this Colab computer. Work saved to git is still here.".into());
+            let why = if time_up(&row, crate::store::now_ms()) { TIME_UP } else { "Google closed this Colab computer. Work saved to git is still here." };
+            return Err(why.into());
         }
         step("Connecting…");
         let mut link = match Link::open(&cli, &dir, name, bridge.port, port) {
@@ -574,13 +578,25 @@ fn work(weak: &Weak<Controller>, name: &str, create: bool) -> Result<(), String>
             Err(error) => {
                 tries += 1;
                 if tries >= 5 {
+                    if !used {
+                        // New, with nothing on it: left on, it would only use units.
+                        cli.stop(name)?;
+                    }
                     return Err(error);
                 }
                 std::thread::sleep(Duration::from_secs(5 * tries));
                 continue;
             }
         };
-        tries = 0;
+        (tries, used) = (0, true);
+        if let Some(ends) = row["endsAt"].as_i64().filter(|e| *e > 0) {
+            // First of all: from here on it stops even if this device sleeps or Century is closed.
+            let left = (ends + ENDS_LATER_MS - crate::store::now_ms()).max(30_000) / 1000;
+            if let Err(error) = link.shell().helper(&format!("ends {left}"), None, 60) {
+                cli.stop(name)?;
+                return Err(format!("It was stopped, because it could not be given a time limit. {error}"));
+            }
+        }
         if row["use"] == "model" {
             step("Downloading the model…");
             // The name was checked when the owner typed it.
@@ -619,6 +635,13 @@ fn work(weak: &Weak<Controller>, name: &str, create: bool) -> Result<(), String>
                 let done = c.colab_save_all(name, &row);
                 c.colab_edit(name, |m| m.error = done.err().map(|e| format!("Its work was not saved. {e}")).unwrap_or_default());
             }
+            if time_up(&row, crate::store::now_ms()) {
+                // The machine is about to end itself, so what can't be saved now is lost either way.
+                if c.colab_stop(name, false).is_ok() || c.colab_stop(name, true).is_ok() {
+                    return Ok(());
+                }
+                std::thread::sleep(Duration::from_secs(10));
+            }
             if checked.elapsed() > CHECK_EVERY {
                 checked = Instant::now();
                 if c.colab_active(&row, &mut answered) {
@@ -653,6 +676,10 @@ fn idle(row: &Value, now: i64) -> bool {
     minutes > 0 && now - row["activeAt"].as_i64().unwrap_or(now) >= minutes * 60_000
 }
 
+fn time_up(row: &Value, now: i64) -> bool {
+    row["endsAt"].as_i64().is_some_and(|ends| ends > 0 && now >= ends)
+}
+
 /// Whether this session's agent runs on a Colab computer.
 pub(super) fn is_there(session: &Value) -> bool {
     is_in_app(session) && session["computer"].as_str().is_some_and(|c| !c.is_empty())
@@ -671,6 +698,8 @@ mod tests {
         let row = |minutes: i64| json!({"idleMinutes": minutes, "activeAt": 0});
         assert!(!idle(&row(30), 30 * 60_000 - 1) && idle(&row(30), 30 * 60_000));
         assert!(!idle(&row(0), i64::MAX / 2), "0 is never");
+        let ends = |at: i64| json!({"endsAt": at});
+        assert!(!time_up(&ends(5), 4) && time_up(&ends(5), 5) && !time_up(&ends(0), 9) && !time_up(&json!({}), 9));
         let rex = |name: &str, here: &str| places(&json!({"id": "1a2b-3c4d-5e", "name": name}), here).unwrap();
         assert_eq!(rex("Rex Jr; rm", "colab/other-9f9f9f9f"), ("/content/agent-1a2b3c4d".into(), "colab/rex-jr-rm-1a2b3c4d".into()));
         // Renamed: the same folder and branch, so its work is still its own.

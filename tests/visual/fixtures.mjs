@@ -568,7 +568,7 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
     // Auto-resume on launch (agent-autostart.js): the report the window turns into one notice.
     const COLAB_MODE = ${JSON.stringify(colab)}, COLAB_AT = ${NOW};
     const COLAB = COLAB_MODE !== 'on' ? [] : [
-      { name: 'colab-agents', use: 'agents', machine: 'cpu', state: 'online', step: '', error: '', startedAt: COLAB_AT - 72 * 60000, idleMinutes: 30, keyName: 'ANTHROPIC_API_KEY', model: '', url: null, savedAt: COLAB_AT - 60000, agents: [{ id: 's2', name: 'Molt', working: true }] },
+      { name: 'colab-agents', use: 'agents', machine: 'cpu', state: 'online', step: '', error: '', startedAt: COLAB_AT - 72 * 60000, endsAt: COLAB_AT + 48 * 60000, idleMinutes: 30, keyName: 'ANTHROPIC_API_KEY', model: '', url: null, savedAt: COLAB_AT - 60000, agents: [{ id: 's2', name: 'Molt', working: true }] },
       { name: 'colab-model', use: 'model', machine: 'l4', state: 'online', step: '', error: '', startedAt: COLAB_AT - 20 * 60000, idleMinutes: 60, keyName: '', model: 'qwen3:8b', url: 'http://localhost:47101', savedAt: 0, agents: [] },
       { name: 'colab-agents-2', use: 'agents', machine: 't4', state: 'failed', step: '', error: 'Google closed this Colab computer. Work saved to git is still here.', startedAt: COLAB_AT - 14 * 3600000, idleMinutes: 0, keyName: 'ANTHROPIC_API_KEY', model: '', url: null, savedAt: COLAB_AT - 3600000, agents: [] },
     ];

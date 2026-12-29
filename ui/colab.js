@@ -10,6 +10,11 @@ export const MACHINES = { cpu: "CPU", t4: "T4", l4: "L4", a100: "A100" };
 /** The CLIs that can run there (controller/colab.rs `tool`). */
 const PROVIDERS = ["Claude", "Codex", "OpenCode"];
 const IDLE = [15, 30, 60, 120, 0];
+const LIMITS = [60, 120, 240, 480, 720, 0];
+/** Compute units an hour, as measured on real machines (colab-model-serve). Google publishes no fixed rate. */
+const RATES = { cpu: 0.08, t4: 1.32, l4: 2.73, a100: 11.77 };
+/** The most a machine can cost until its time is up, rounded up to 0.1. */
+export const mostUnits = (machine, minutes) => (Math.ceil(((RATES[machine] || 0) * minutes) / 6 - 1e-9) / 10).toFixed(1);
 const known = (s) => (s.colab?.data && Array.isArray(s.colab.data.computers) ? s.colab.data : null);
 const computers = (s, use) => (known(s)?.computers || []).filter((c) => !use || c.use === use);
 
@@ -28,7 +33,7 @@ function row(c, now) {
   const names = c.agents.map((a) => a.name).join(", "), busy = c.agents.filter((a) => a.working).map((a) => a.name).join(", ");
   const what = c.use === "model" ? T(`${c.state === "online" ? "serving " : ""}${c.model}`, `${c.state === "online" ? "กำลังรัน " : ""}${c.model}`)
     : busy ? T(`${busy} ${busy.includes(", ") ? "are" : "is"} working`, `${busy} กำลังทำงาน`) : names || T("No agents yet", "ยังไม่มีเอเจนต์");
-  const small = ["Colab", MACHINES[c.machine] || c.machine, what, T(`on for ${onFor(now - c.startedAt)}`, `เปิดมา ${onFor(now - c.startedAt)}`)].join(" · ");
+  const small = ["Colab", MACHINES[c.machine] || c.machine, what, c.endsAt > now && c.state !== "failed" ? T(`stops in ${onFor(c.endsAt - now)}`, `ปิดเองในอีก ${onFor(c.endsAt - now)}`) : T(`on for ${onFor(now - c.startedAt)}`, `เปิดมา ${onFor(now - c.startedAt)}`)].join(" · ");
   const on = c.state === "online", error = c.error ? backendText(c.error) : "", step = !error && c.step ? backendText(c.step) : "";
   return `<li class="cb-row" data-computer="${esc(c.name)}">${icon("cloud", 16)}<div><strong>${esc(c.name)}</strong><small>${esc(small)}</small>` +
     (step ? `<small role="status">${esc(step)}</small>` : "") + (error ? `<small class="cb-error" role="alert">${esc(error)}</small>` : "") + "</div>" +
@@ -43,8 +48,8 @@ export function colabSection(s, now = Date.now()) {
   if (!data) return "";
   const units = Number.isFinite(data.units) ? T(`${Math.floor(data.units)} compute units left. `, `เหลือ ${Math.floor(data.units)} หน่วยประมวลผล `) : "";
   const note = data.computers.length || data.available
-    ? units + T("Google closes a Colab computer after 12 to 24 hours, depending on your plan. While it is connected, Century saves agents' work to git every 5 minutes and before it stops. It keeps using units while Century is closed.",
-      "Google จะปิดเครื่อง Colab เองหลัง 12 ถึง 24 ชั่วโมง แล้วแต่แพ็กเกจ ระหว่างเชื่อมต่ออยู่ Century เซฟงานของเอเจนต์ลง git ทุก 5 นาทีและก่อนปิดเครื่อง ถ้าปิด Century ไว้ เครื่องยังเปิดและใช้หน่วยต่อ") : "";
+    ? units + T("A Colab computer stops when its time is up, even while this device sleeps or Century is closed. Without a time limit, Google closes it after 12 to 24 hours. While it is connected, Century saves agents' work to git every 5 minutes and before it stops.",
+      "เครื่อง Colab ปิดเองเมื่อหมดเวลาที่ตั้งไว้ แม้เครื่องนี้หลับหรือปิด Century ถ้าไม่ตั้งเวลา Google จะปิดให้หลัง 12 ถึง 24 ชั่วโมง ระหว่างเชื่อมต่ออยู่ Century เซฟงานของเอเจนต์ลง git ทุก 5 นาทีและก่อนปิดเครื่อง") : "";
   return `<div class="cb" id="sa-colab"><h3>${esc(T("Colab computers", "เครื่อง Colab"))}</h3>` +
     (data.computers.length ? `<ul class="da-rows">${data.computers.map((c) => row(c, now)).join("")}</ul>` : "") +
     (note ? `<p class="cb-note">${esc(note)}</p>` : "") +
@@ -53,18 +58,20 @@ export function colabSection(s, now = Date.now()) {
 }
 
 export function colabDialog(s, keys = []) {
-  const d = s.dialog, model = d.use === "model", machine = d.machine || (model ? "t4" : "cpu"), idle = Number(d.idleMinutes ?? 30);
+  const d = s.dialog, model = d.use === "model", machine = d.machine || (model ? "t4" : "cpu"), idle = Number(d.idleMinutes ?? 30), limit = Number(d.limitMinutes ?? 120);
   const field = (label, body) => `<label class="field"><span>${esc(label)}</span>${body}</label>`;
   const use = (value, title, small) => `<label class="cb-use"><input type="radio" name="use" value="${value}"${(value === "model") === model ? " checked" : ""}><span><strong>${esc(title)}</strong><small>${esc(small)}</small></span></label>`;
-  // Only the CPU's rate was measured; Google publishes no fixed rate for the others.
   const machines = Object.entries(MACHINES).filter(([id]) => !model || id !== "cpu").map(([id, name]) =>
-    `<option value="${id}"${id === machine ? " selected" : ""}>${esc(id === "cpu" ? T("CPU · about 0.08 units an hour", "CPU · ประมาณ 0.08 หน่วยต่อชั่วโมง") : T(`${name} GPU · uses more units`, `GPU ${name} · ใช้หน่วยมากกว่า`))}</option>`).join("");
+    `<option value="${id}"${id === machine ? " selected" : ""}>${esc(T(`${name} · about ${RATES[id]} units an hour`, `${name} · ประมาณ ${RATES[id]} หน่วยต่อชั่วโมง`))}</option>`).join("");
   const idles = IDLE.map((n) => `<option value="${n}"${n === idle ? " selected" : ""}>${esc(n ? T(`After ${n} minutes`, `หลัง ${n} นาที`) : T("Never", "ไม่ปิดเอง"))}</option>`).join("");
+  const limits = LIMITS.map((n) => `<option value="${n}"${n === limit ? " selected" : ""}>${esc(n ? T(n === 60 ? "1 hour" : `${n / 60} hours`, `${n / 60} ชั่วโมง`) : T("No limit", "ไม่จำกัด"))}</option>`).join("");
+  const cost = limit ? T(`Costs at most about ${mostUnits(machine, limit)} units. When the time is up it stops by itself, even while this device sleeps.`, `ใช้ไม่เกินประมาณ ${mostUnits(machine, limit)} หน่วย หมดเวลาแล้วปิดเอง แม้เครื่องนี้หลับอยู่`)
+    : T("It keeps using units until you stop it, it is idle, or Google closes it.", "ใช้หน่วยไปเรื่อยๆ จนกว่าคุณจะปิด ไม่มีงาน หรือ Google ปิดให้");
   return `<div class="modal-inner cb-dialog" data-dialog="colab-start"><div class="modal-head"><h2 id="modal-title">${esc(T("Start a Colab computer", "เปิดเครื่อง Colab"))}</h2>` +
     `<button type="button" class="icon-button" data-act="close-modal" title="${esc(T("Close", "ปิด"))}" aria-label="${esc(T("Close", "ปิด"))}">${icon("x")}</button></div><form class="form-grid" data-form="colab-start">` +
     `<div class="cb-uses" role="radiogroup" aria-label="${esc(T("What it is for", "ใช้ทำอะไร"))}">${use("agents", T("Run agents on it", "ให้เอเจนต์ทำงานบนเครื่องนี้"), T("Agents work there and answer in this Space like on any device.", "เอเจนต์ทำงานที่นั่นและตอบใน Space เหมือนเครื่องอื่น"))}` +
     `${use("model", T("Serve a model on it", "รันโมเดลบนเครื่องนี้"), T("Needs a GPU. Your agents can then pick it as their Custom API.", "ต้องใช้ GPU แล้วเอเจนต์เลือกโมเดลนี้เป็น Custom API ได้"))}</div>` +
-    `<div class="cb-pair">${field(T("Machine", "เครื่อง"), `<select name="machine">${machines}</select>`)}${field(T("Stop when idle", "ปิดเมื่อไม่มีงาน"), `<select name="idleMinutes">${idles}</select>`)}</div>` +
+    `${field(T("Machine", "เครื่อง"), `<select name="machine">${machines}</select>`)}<div class="cb-pair">${field(T("Time limit", "จำกัดเวลา"), `<select name="limitMinutes">${limits}</select>`)}${field(T("Stop when idle", "ปิดเมื่อไม่มีงาน"), `<select name="idleMinutes">${idles}</select>`)}</div><p class="field-note" id="cb-cost">${esc(cost)}</p>` +
     (model ? field(T("Model, as Ollama lists it", "โมเดล ตามชื่อใน Ollama"), `<input name="model" class="mono" required maxlength="200" autocomplete="off" spellcheck="false" placeholder="qwen3:8b" value="${esc(d.model || "")}">`)
       : field(T("API key for its agents", "API key ของเอเจนต์บนเครื่องนี้"), `<select name="keyName" class="mono" required><option value="">${esc(T("Choose a key…", "เลือกคีย์…"))}</option>${keys.map((k) => `<option value="${esc(k)}"${k === d.keyName ? " selected" : ""}>${esc(k)}</option>`).join("")}</select>`) +
         `<p class="field-note">${esc(keys.length ? T("Sent to the computer: this key, or an agent's own key or Custom API, and the secrets its tools use. Your subscription logins stay on this device.", "ที่ส่งไปเครื่องนั้นคือคีย์นี้ หรือคีย์และ Custom API ของเอเจนต์เอง กับความลับที่เครื่องมือของเอเจนต์ใช้ ล็อกอินแพ็กเกจของคุณอยู่ในเครื่องนี้เท่านั้น")
@@ -145,10 +152,11 @@ export function installColab(app) {
   }, true);
   document.addEventListener("change", (e) => {
     const form = formOf(e);
-    if (!form || e.target.name !== "use") return;
-    Object.assign(state.dialog, { use: e.target.value, machine: "" });
+    if (!form || !["use", "machine", "limitMinutes"].includes(e.target.name)) return;
+    const { name, value } = e.target;
+    Object.assign(state.dialog, name === "use" ? { use: value, machine: "" } : { [name]: value });
     app.repaintDialog();
-    document.querySelector(`.cb-dialog [name="use"][value="${e.target.value}"]`)?.focus();
+    document.querySelector(name === "use" ? `.cb-dialog [name="use"][value="${value}"]` : `.cb-dialog [name="${name}"]`)?.focus();
   }, true);
   document.addEventListener("submit", (e) => {
     const form = formOf(e);
@@ -158,7 +166,7 @@ export function installColab(app) {
     const submit = form.querySelector("button[type=submit]"), f = Object.fromEntries(new FormData(form));
     if (submit.disabled) return;
     submit.disabled = true;
-    app.invoke("colab.start", { use: f.use, machine: f.machine, idleMinutes: Number(f.idleMinutes), keyName: f.keyName || "", spaceId: state.dialog.spaceId || "", model: (f.model || "").trim() })
+    app.invoke("colab.start", { use: f.use, machine: f.machine, idleMinutes: Number(f.idleMinutes), limitMinutes: Number(f.limitMinutes), keyName: f.keyName || "", spaceId: state.dialog.spaceId || "", model: (f.model || "").trim() })
       .then(async () => { app.closeModal(); await load(); app.announce(T("Starting a Colab computer. It takes about a minute.", "กำลังเปิดเครื่อง Colab ใช้เวลาประมาณหนึ่งนาที")); })
       .catch((err) => { const slot = document.querySelector("#modal-error"); if (slot) { slot.textContent = app.detailError(err); slot.hidden = false; } })
       .finally(() => { if (submit.isConnected) submit.disabled = false; });

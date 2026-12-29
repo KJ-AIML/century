@@ -113,6 +113,40 @@ fn live_colab_connects_reaches_the_board_and_serves_a_model() {
     }
 }
 
+/// A machine gives itself back when its time is up and nobody is connected: `cargo test -- --ignored live_colab_ends`.
+#[cfg(unix)]
+#[test]
+#[ignore = "starts a real Colab machine on the signed-in account"]
+fn live_colab_ends_itself_after_its_time() {
+    const NAME: &str = "century-test-ends";
+    struct Stop(Cli);
+    impl Drop for Stop {
+        fn drop(&mut self) {
+            println!("stop {:?} still running {:?}", self.0.stop(NAME), self.0.is_running(NAME));
+        }
+    }
+    let cli = Stop(Cli::find().unwrap());
+    cli.0.start(NAME, "cpu").unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let link = Link::open(&cli.0, tmp.path(), NAME, free_port().unwrap(), 0).unwrap();
+    let shell = link.shell();
+    let watchers = "pgrep -fc 'century/ends-a[t]' || true";
+    shell.helper("ends 3600", None, 60).unwrap();
+    assert_eq!(shell.run(watchers, None, 30).unwrap(), "1");
+    // Connected again: the same watcher, a new time.
+    shell.helper("ends 60", None, 60).unwrap();
+    assert_eq!(shell.run(watchers, None, 30).unwrap(), "1");
+    drop(link);
+    let t = Instant::now();
+    std::thread::sleep(Duration::from_secs(20));
+    assert!(cli.0.is_running(NAME).unwrap(), "not before its time");
+    while cli.0.is_running(NAME).unwrap() {
+        assert!(t.elapsed() < Duration::from_secs(300), "it is still on");
+        std::thread::sleep(Duration::from_secs(5));
+    }
+    println!("gone after {:?}", t.elapsed());
+}
+
 /// The whole trip of an agent's work on a real machine, with a throwaway repository and a script in
 /// place of the agent, so no key goes there: `cargo test -- --ignored live_colab_carries`.
 #[cfg(unix)]

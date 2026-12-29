@@ -23,6 +23,7 @@ const TEXT = {
   "Saving its work to git…": "กำลังเซฟงานลง git…",
   "Stopping…": "กำลังปิดเครื่อง…",
   "Google closed this Colab computer. Work saved to git is still here.": "Google ปิดเครื่อง Colab นี้แล้ว งานที่เซฟลง git ยังอยู่ในเครื่องนี้",
+  "Its time was up, so it stopped. Work saved to git is still here.": "หมดเวลาที่ตั้งไว้ เครื่องจึงปิดแล้ว งานที่เซฟลง git ยังอยู่ในเครื่องนี้",
   "That Colab computer is already gone.": "เครื่อง Colab นี้ปิดไปแล้ว",
   "It is not connected, so its latest work can't be saved.": "เครื่องไม่ได้เชื่อมต่ออยู่ จึงเซฟงานล่าสุดไม่ได้",
   "Only Claude, Codex and OpenCode terminal agents can run on a Colab computer.": "มีแค่เอเจนต์ Claude, Codex และ OpenCode แบบเทอร์มินัลที่ทำงานบนเครื่อง Colab ได้",

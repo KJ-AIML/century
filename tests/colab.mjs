@@ -1,6 +1,6 @@
 // Colab computers (ui/colab.js): the list, the Start dialog, "Works on" and a model as a Custom API.
 import assert from "node:assert/strict";
-import { colabDialog, colabLogin, colabModels, colabSection, onFor, worksOnSection } from "../ui/colab.js";
+import { colabDialog, colabLogin, colabModels, colabSection, mostUnits, onFor, worksOnSection } from "../ui/colab.js";
 import { setChatLang } from "../ui/chat-th.js";
 import { startApp } from "./visual/app-page.mjs";
 
@@ -15,7 +15,10 @@ assert.doesNotMatch(html, /<img src=x/);
 assert.match(html, /Colab · CPU · Molt .* is working · on for 1 h 12 min/);
 assert.match(html, /Colab · L4 · serving qwen3:8b/);
 assert.match(html, /537 compute units left\./);
-assert.match(html, /keeps using units while Century is closed/);
+assert.match(html, /stops when its time is up, even while this device sleeps/);
+assert.match(colabSection(s([computer({ endsAt: now + 48 * 60000 })]), now), /is working · stops in 48 min/);
+assert.match(colabSection(s([computer({ endsAt: now - 1 })]), now), /on for 1 h 12 min/);
+assert.deepEqual([mostUnits("cpu", 120), mostUnits("t4", 120), mostUnits("l4", 60), mostUnits("cpu", 0)], ["0.2", "2.7", "2.8", "0.0"]);
 html = colabSection(s([computer({ state: "failed", error: "Google closed this Colab computer. Work saved to git is still here." })]), now);
 assert.match(html, /role="alert">Google closed/);
 assert.doesNotMatch(html, /cb-terminal/, "no terminal without a connection");
@@ -31,7 +34,8 @@ assert.match(dialog({}, []), /Add one in Tools &amp; secrets first/);
 html = dialog({ use: "model" });
 assert.match(html, /name="model"/);
 assert.doesNotMatch(html, /name="keyName"|value="cpu"/, "a model needs a GPU and no key");
-assert.equal((html.match(/units an hour/g) || []).length, 0, "no rate that nobody measured");
+assert.match(html, /T4 · about 1.32 units an hour[\s\S]*value="120" selected[\s\S]*at most about 2.7 units/);
+assert.match(dialog({ limitMinutes: "0" }), /keeps using units until you stop it/);
 
 const agent = (more = {}) => ({ id: "m", provider: "Claude", mode: "linked", computer: "", ...more });
 assert.equal(worksOnSection(s([gpu]), agent()), "", "no computer for agents");
@@ -70,9 +74,11 @@ if (app) {
     await p.click('.cb-dialog [name="use"][value="model"]');
     await p.until(p.q('.cb-dialog [name="model"]'), "the model field");
     await p.type('.cb-dialog [name="model"]', "qwen3:8b");
+    await p.run(`(() => { const x = document.querySelector('.cb-dialog [name="limitMinutes"]'); x.value = "240"; x.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    await p.until(`document.querySelector("#cb-cost")?.textContent.includes("5.3 units")`, "the cost follows the time");
     await p.click(".cb-dialog button[type=submit]");
     await p.until(p.q('[data-computer="colab-model-2"]'), "the new row");
-    assert.deepEqual(await p.run("window.__colabStart"), { use: "model", machine: "t4", idleMinutes: 30, keyName: "", spaceId: "sp1", model: "qwen3:8b" });
+    assert.deepEqual(await p.run("window.__colabStart"), { use: "model", machine: "t4", idleMinutes: 30, limitMinutes: 240, keyName: "", spaceId: "sp1", model: "qwen3:8b" });
     await p.done();
     // Moving an agent: one restart, and a second question when its work can't be saved.
     const a = await app.open({ kind: "local", rich: true, profiles: true, colab: "on", view: { view: "desk", workspaceId: "ws1", sessionId: "s2" } });
