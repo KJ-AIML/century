@@ -31,6 +31,10 @@ pub(super) fn read(id: &str, generation: i64) -> Result<String> {
     KEYS.read(&Device, id, generation, REFUSED_FOR)
 }
 
+pub(super) fn remember(id: &str, generation: i64, key: &str) {
+    KEYS.remember(id, generation, key);
+}
+
 pub(super) fn forget(id: &str) {
     KEYS.forget(id);
 }
@@ -54,6 +58,14 @@ impl Keys {
         };
         *known = Some((generation, answer));
         result
+    }
+
+    /// A new slot, not the old one: a read of the old generation may still hold that.
+    fn remember(&self, id: &str, generation: i64, key: &str) {
+        if let Ok(mut keys) = self.0.lock() {
+            let known = Some((generation, Answer::Key(key.into())));
+            keys.insert(id.into(), Arc::new(Mutex::new(known)));
+        }
     }
 
     fn forget(&self, id: &str) {
@@ -126,6 +138,15 @@ mod tests {
         assert!(keys.read(&vault, "a", 1, REFUSED_FOR).is_err());
         assert_eq!(keys.read(&vault, "a", 2, REFUSED_FOR).unwrap(), "k1");
         assert_eq!(vault.asked(), 2);
+    }
+
+    #[test]
+    fn a_key_checked_by_retry_is_not_asked_for_again() {
+        let (keys, vault) = (Keys::default(), Asking::default());
+        assert!(keys.read(&vault, "a", 1, REFUSED_FOR).is_err());
+        keys.remember("a", 2, "k1");
+        assert_eq!(keys.read(&vault, "a", 2, REFUSED_FOR).unwrap(), "k1");
+        assert_eq!(vault.asked(), 1);
     }
 
     #[test]

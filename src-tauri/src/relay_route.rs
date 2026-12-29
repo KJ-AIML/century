@@ -193,6 +193,9 @@ impl Team {
         let checked = self.ensure_online(ctx)?;
         let secret_ref = checked["secretRef"].as_str().ok_or("Relay profile unavailable.")?;
         let secret = self.relay_secret(secret_ref, ctx.generation)?;
+        // The vault may have waited for the person. Meanwhile the profile can have been changed,
+        // paused or removed, also by another process.
+        self.ensure_online(ctx)?;
         Ok((ctx.origin.clone(), secret))
     }
 

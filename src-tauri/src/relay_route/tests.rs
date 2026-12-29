@@ -59,6 +59,8 @@ struct Mock {
     store: Store,
     /// A relay profile whose generation moves while its next sync call runs (rotation).
     bump: Mutex<Option<String>>,
+    /// SQL another process runs while the vault waits for the person.
+    during_vault: Mutex<Option<&'static str>>,
 }
 
 impl Mock {
@@ -197,6 +199,9 @@ impl Transport for Mock {
         self.answer(&relay, op, binding)
     }
     fn secret(&self, secret_ref: &str) -> Option<String> {
+        if let Some(sql) = self.during_vault.lock().unwrap().take() {
+            self.store.test_execute(sql, &[]);
+        }
         self.relays
             .lock()
             .unwrap()
@@ -240,6 +245,7 @@ fn fixture(relays: Vec<Relay>) -> Fixture {
         log: Mutex::default(),
         store: store.clone(),
         bump: Mutex::default(),
+        during_vault: Mutex::default(),
     });
     mock::install(&db, mock.clone());
     let team = Arc::new(Team::detached(store, db.clone()));
@@ -674,6 +680,22 @@ fn thirty_three_spaces_on_one_relay_take_two_sync_requests() {
     // The relay only ever saw its own IDs, never this device's.
     let text = Value::Array(syncs).to_string();
     assert!(locals.iter().all(|l| !text.contains(l.as_str())));
+}
+
+#[test]
+fn a_profile_changed_while_the_vault_waits_sends_nothing() {
+    let f = fixture(vec![alpha()]);
+    bind_many(&f, ALPHA, 1);
+    for sql in [
+        "UPDATE relay_profiles SET generation=generation+1",
+        "UPDATE relay_profiles SET state='disconnected'",
+    ] {
+        let row = f.team.store().relay_route("route-profile", &json!({"relayId": ALPHA})).unwrap();
+        let ctx = RelayContext::from_store(&row).unwrap();
+        assert!(f.team.credentials(&ctx).is_ok());
+        *f.mock.during_vault.lock().unwrap() = Some(sql);
+        assert!(f.team.credentials(&ctx).is_err(), "{sql}");
+    }
 }
 
 #[test]

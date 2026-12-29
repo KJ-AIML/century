@@ -10,8 +10,23 @@ use std::{
 pub(super) struct Fake {
     pub(super) values: RefCell<HashMap<String, String>>,
     pub(super) locked: Cell<bool>,
+    /// The board file, and the (state, generation) another process saw during a vault change.
+    seen: RefCell<Option<(std::path::PathBuf, Vec<(String, i64)>)>>,
+    remembered: RefCell<Vec<(i64, String)>>,
+}
+impl Fake {
+    fn look(&self) {
+        if let Some((db, seen)) = &mut *self.seen.borrow_mut() {
+            let row = Connection::open(db).unwrap().query_row(
+                "SELECT state,generation FROM relay_profiles", [], |r| Ok((r.get(0)?, r.get(1)?)));
+            seen.extend(row);
+        }
+    }
 }
 impl Vault for Fake {
+    fn remember(&self, _: &str, generation: i64, key: &str) {
+        self.remembered.borrow_mut().push((generation, key.into()));
+    }
     fn read(&self, id: &str) -> Result<String> {
         if self.locked.get() {
             return Err(LOCKED.into());
@@ -23,6 +38,7 @@ impl Vault for Fake {
             .ok_or_else(|| LOCKED.into())
     }
     fn write(&self, id: &str, key: &str) -> Result<()> {
+        self.look();
         if self.locked.get() {
             return Err(LOCKED.into());
         }
@@ -30,6 +46,7 @@ impl Vault for Fake {
         Ok(())
     }
     fn delete(&self, id: &str) -> Result<()> {
+        self.look();
         if self.locked.get() {
             return Err(LOCKED.into());
         }
@@ -133,6 +150,40 @@ fn vault_is_scoped_and_locked_access_fails_closed() {
         1
     );
     assert!(v.read(id).is_err());
+}
+
+#[test]
+fn other_processes_see_a_paused_profile_while_its_key_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("board.db");
+    let store = Store::open(&file).unwrap();
+    let v = Fake::default();
+    let call = |op, p| store.profiles(op, &p, &v, ok);
+    let rows = call("relay.add", json!({"label":"W","origin":"https://example.org","secret":"one"})).unwrap();
+    let id = field(&rows[0], "id").to_owned();
+    *v.seen.borrow_mut() = Some((file, vec![]));
+    let saw = || v.seen.borrow_mut().as_mut().map(|s| std::mem::take(&mut s.1)).unwrap();
+
+    let rows = call("relay.rotate", json!({"id":id,"generation":1,"secret":"two"})).unwrap();
+    assert_eq!(saw(), [("disconnected".to_owned(), 2)]);
+    assert_eq!((&rows[0]["state"], &rows[0]["generation"]), (&json!("connected"), &json!(3)));
+    assert_eq!(*v.remembered.borrow(), [(3, "two".to_owned())]);
+
+    // The vault refuses: the profile goes on with its old key, under a new generation.
+    v.locked.set(true);
+    assert!(call("relay.rotate", json!({"id":id,"secret":"three"})).is_err());
+    assert!(call("relay.remove", json!({"id":id})).is_err());
+    v.locked.set(false);
+    let rows = call("relay.list", json!({})).unwrap();
+    assert_eq!((&rows[0]["state"], &rows[0]["generation"]), (&json!("connected"), &json!(7)));
+    assert_eq!(v.read(&id).unwrap(), "two");
+    saw();
+
+    // Retry keeps the key it has just checked.
+    call("relay.retry", json!({"id":id})).unwrap();
+    assert_eq!(v.remembered.borrow().last().unwrap(), &(8, "two".to_owned()));
+    assert_eq!(call("relay.remove", json!({"id":id})).unwrap(), json!([]));
+    assert_eq!(saw(), [("disconnected".to_owned(), 9)]);
 }
 
 #[test]
