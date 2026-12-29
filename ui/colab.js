@@ -32,7 +32,7 @@ const STATE = {
 function row(c, now) {
   const names = c.agents.map((a) => a.name).join(", "), busy = c.agents.filter((a) => a.working).map((a) => a.name).join(", ");
   const what = c.use === "model" ? T(`${c.state === "online" ? "serving " : ""}${c.model}`, `${c.state === "online" ? "กำลังรัน " : ""}${c.model}`)
-    : busy ? T(`${busy} ${busy.includes(", ") ? "are" : "is"} working`, `${busy} กำลังทำงาน`) : names || T("No agents yet", "ยังไม่มีเอเจนต์");
+    : c.use === "desk" ? T("for agents on this device", "ให้เอเจนต์ในเครื่องนี้ใช้") : busy ? T(`${busy} ${busy.includes(", ") ? "are" : "is"} working`, `${busy} กำลังทำงาน`) : names || T("No agents yet", "ยังไม่มีเอเจนต์");
   const small = ["Colab", MACHINES[c.machine] || c.machine, what, c.endsAt > now && c.state !== "failed" ? T(`stops in ${onFor(c.endsAt - now)}`, `ปิดเองในอีก ${onFor(c.endsAt - now)}`) : T(`on for ${onFor(now - c.startedAt)}`, `เปิดมา ${onFor(now - c.startedAt)}`)].join(" · ");
   const on = c.state === "online", error = c.error ? backendText(c.error) : "", step = !error && c.step ? backendText(c.step) : "";
   return `<li class="cb-row" data-computer="${esc(c.name)}">${icon("cloud", 16)}<div><strong>${esc(c.name)}</strong><small>${esc(small)}</small>` +
@@ -58,9 +58,9 @@ export function colabSection(s, now = Date.now()) {
 }
 
 export function colabDialog(s, keys = []) {
-  const d = s.dialog, model = d.use === "model", machine = d.machine || (model ? "t4" : "cpu"), idle = Number(d.idleMinutes ?? 30), limit = Number(d.limitMinutes ?? 120);
+  const d = s.dialog, use = ["desk", "model"].includes(d.use) ? d.use : "agents", model = use === "model", machine = d.machine || (model ? "t4" : "cpu"), idle = Number(d.idleMinutes ?? 30), limit = Number(d.limitMinutes ?? 120);
   const field = (label, body) => `<label class="field"><span>${esc(label)}</span>${body}</label>`;
-  const use = (value, title, small) => `<label class="cb-use"><input type="radio" name="use" value="${value}"${(value === "model") === model ? " checked" : ""}><span><strong>${esc(title)}</strong><small>${esc(small)}</small></span></label>`;
+  const choice = (value, title, small) => `<label class="cb-use"><input type="radio" name="use" value="${value}"${value === use ? " checked" : ""}><span><strong>${esc(title)}</strong><small>${esc(small)}</small></span></label>`;
   const machines = Object.entries(MACHINES).filter(([id]) => !model || id !== "cpu").map(([id, name]) =>
     `<option value="${id}"${id === machine ? " selected" : ""}>${esc(T(`${name} · about ${RATES[id]} units an hour`, `${name} · ประมาณ ${RATES[id]} หน่วยต่อชั่วโมง`))}</option>`).join("");
   const idles = IDLE.map((n) => `<option value="${n}"${n === idle ? " selected" : ""}>${esc(n ? T(`After ${n} minutes`, `หลัง ${n} นาที`) : T("Never", "ไม่ปิดเอง"))}</option>`).join("");
@@ -69,14 +69,16 @@ export function colabDialog(s, keys = []) {
     : T("It keeps using units until you stop it, it is idle, or Google closes it.", "ใช้หน่วยไปเรื่อยๆ จนกว่าคุณจะปิด ไม่มีงาน หรือ Google ปิดให้");
   return `<div class="modal-inner cb-dialog" data-dialog="colab-start"><div class="modal-head"><h2 id="modal-title">${esc(T("Start a Colab computer", "เปิดเครื่อง Colab"))}</h2>` +
     `<button type="button" class="icon-button" data-act="close-modal" title="${esc(T("Close", "ปิด"))}" aria-label="${esc(T("Close", "ปิด"))}">${icon("x")}</button></div><form class="form-grid" data-form="colab-start">` +
-    `<div class="cb-uses" role="radiogroup" aria-label="${esc(T("What it is for", "ใช้ทำอะไร"))}">${use("agents", T("Run agents on it", "ให้เอเจนต์ทำงานบนเครื่องนี้"), T("Agents work there and answer in this Space like on any device.", "เอเจนต์ทำงานที่นั่นและตอบใน Space เหมือนเครื่องอื่น"))}` +
-    `${use("model", T("Serve a model on it", "รันโมเดลบนเครื่องนี้"), T("Needs a GPU. Your agents can then pick it as their Custom API.", "ต้องใช้ GPU แล้วเอเจนต์เลือกโมเดลนี้เป็น Custom API ได้"))}</div>` +
+    `<div class="cb-uses" role="radiogroup" aria-label="${esc(T("What it is for", "ใช้ทำอะไร"))}">${choice("desk", T("Let agents here use it", "ให้เอเจนต์ในเครื่องนี้ใช้"), T("A Linux desktop with Chrome. Agents stay on this device and work it from here, without an API key.", "เดสก์ท็อป Linux พร้อม Chrome เอเจนต์อยู่ในเครื่องนี้และสั่งงานจากที่นี่ ไม่ต้องใช้ API key"))}` +
+    `${choice("agents", T("Run agents on it", "ให้เอเจนต์ทำงานบนเครื่องนี้"), T("Agents work there and answer in this Space like on any device.", "เอเจนต์ทำงานที่นั่นและตอบใน Space เหมือนเครื่องอื่น"))}` +
+    `${choice("model", T("Serve a model on it", "รันโมเดลบนเครื่องนี้"), T("Needs a GPU. Your agents can then pick it as their Custom API.", "ต้องใช้ GPU แล้วเอเจนต์เลือกโมเดลนี้เป็น Custom API ได้"))}</div>` +
     `${field(T("Machine", "เครื่อง"), `<select name="machine">${machines}</select>`)}<div class="cb-pair">${field(T("Time limit", "จำกัดเวลา"), `<select name="limitMinutes">${limits}</select>`)}${field(T("Stop when idle", "ปิดเมื่อไม่มีงาน"), `<select name="idleMinutes">${idles}</select>`)}</div><p class="field-note" id="cb-cost">${esc(cost)}</p>` +
     (model ? field(T("Model, as Ollama lists it", "โมเดล ตามชื่อใน Ollama"), `<input name="model" class="mono" required maxlength="200" autocomplete="off" spellcheck="false" placeholder="qwen3:8b" value="${esc(d.model || "")}">`)
+      : use === "desk" ? `<p class="field-note">${esc(T("Agents of this Space can run commands on it, see its screen and use its mouse and keyboard. They can become administrator there, so do not sign in to your own accounts on it.", "เอเจนต์ใน Space นี้รันคำสั่ง ดูหน้าจอ และใช้เมาส์กับคีย์บอร์ดของเครื่องนั้นได้ และมีสิทธิ์ผู้ดูแลเครื่อง อย่าล็อกอินบัญชีของคุณบนเครื่องนั้น"))}</p>`
       : field(T("API key for its agents", "API key ของเอเจนต์บนเครื่องนี้"), `<select name="keyName" class="mono" required><option value="">${esc(T("Choose a key…", "เลือกคีย์…"))}</option>${keys.map((k) => `<option value="${esc(k)}"${k === d.keyName ? " selected" : ""}>${esc(k)}</option>`).join("")}</select>`) +
         `<p class="field-note">${esc(keys.length ? T("Sent to the computer: this key, or an agent's own key or Custom API, and the secrets its tools use. Your subscription logins stay on this device.", "ที่ส่งไปเครื่องนั้นคือคีย์นี้ หรือคีย์และ Custom API ของเอเจนต์เอง กับความลับที่เครื่องมือของเอเจนต์ใช้ ล็อกอินแพ็กเกจของคุณอยู่ในเครื่องนี้เท่านั้น")
           : T("No keys on this device for this Space yet. Add one in Tools & secrets first.", "ยังไม่มีคีย์ของ Space นี้ในเครื่อง เพิ่มที่ เครื่องมือและความลับ ก่อน"))}</p>`) +
-    `<p class="cb-warn">${esc(T("Files on it are deleted when it stops. Only work saved to git is kept.", "ไฟล์บนเครื่องจะหายเมื่อปิด เก็บไว้เฉพาะงานที่เซฟลง git"))}</p>` +
+    `<p class="cb-warn">${esc(use === "desk" ? T("Everything on it is deleted when it stops, except what an agent copied back.", "ทุกอย่างบนเครื่องจะหายเมื่อปิด ยกเว้นไฟล์ที่เอเจนต์ดึงกลับมาแล้ว") : T("Files on it are deleted when it stops. Only work saved to git is kept.", "ไฟล์บนเครื่องจะหายเมื่อปิด เก็บไว้เฉพาะงานที่เซฟลง git"))}</p>` +
     `<div id="modal-error" class="form-error" role="alert" hidden></div><div class="modal-foot"><button type="button" class="button" data-act="close-modal">${esc(T("Cancel", "ยกเลิก"))}</button><button type="submit" class="button primary">${esc(T("Start computer", "เปิดเครื่อง"))}</button></div></form></div>`;
 }
 

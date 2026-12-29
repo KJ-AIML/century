@@ -254,3 +254,104 @@ fn an_agents_folder_is_prepared_once_and_saved_without_touching_its_own_work() {
     sh("python3 $H agent s1", &spec);
     assert_eq!(sh("cat rex/a", ""), "one");
 }
+
+/// An agent on this device uses the real thing through `century-board computer`, with a board of its
+/// own: `cargo build --bin century-board && SHOTS=folder cargo test -- --ignored live_colab_screen --nocapture`.
+#[cfg(unix)]
+#[test]
+#[ignore = "starts a real Colab machine on the signed-in account"]
+fn live_colab_screen_is_used_by_an_agent_here() {
+    const NAME: &str = "century-test-screen";
+    struct Stop(Cli);
+    impl Drop for Stop {
+        fn drop(&mut self) {
+            println!("stop {:?} still running {:?}", self.0.stop(NAME), self.0.is_running(NAME));
+        }
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("t.db");
+    let store = crate::store::Store::open(&db).unwrap();
+    let ws = store.apply("workspace.create", json!({"name": "W", "path": tmp.path()})).unwrap()["id"].clone();
+    let agent = |name: &str| store.apply("session.create", json!({"workspaceId": ws, "name": name, "provider": "Claude", "mode": "linked", "locator": name})).unwrap()["id"].as_str().unwrap().to_owned();
+    let (rex, max) = (agent("Rex"), agent("Max"));
+    store.apply("colab.add", json!({"name": NAME, "use": "desk", "machine": "cpu", "limitMinutes": 60})).unwrap();
+    let exe = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/debug/century-board");
+    let shots = std::env::var_os("SHOTS").map(PathBuf::from);
+    let call = |who: &str, args: &[&str]| -> Result<String, String> {
+        let t = Instant::now();
+        let mut cmd = Command::new(&exe);
+        crate::agent_env::clean(&mut cmd).arg("computer").args(args).current_dir(tmp.path()).env("CENTURY_BOARD_DB", &db).env("CENTURY_DB", &db).env("CENTURY_SESSION_ID", who);
+        let out = finish(cmd, None, Duration::from_secs(200)).unwrap();
+        let text = String::from_utf8_lossy(if out.status.success() { &out.stdout } else { &out.stderr }).trim().to_owned();
+        println!("--- {args:?} {:?}\n{text}", t.elapsed());
+        if out.status.success() { Ok(text) } else { Err(text) }
+    };
+    let see = |name: &str, args: &[&str]| {
+        let text = call(&rex, args).unwrap();
+        let path = text.split("Open this picture: ").nth(1).unwrap();
+        assert!(std::fs::read(path).unwrap().starts_with(b"\x89PNG"));
+        if let Some(to) = &shots {
+            std::fs::copy(path, to.join(format!("{name}.png"))).unwrap();
+        }
+    };
+    assert!(call(&rex, &["screenshot"]).unwrap_err().contains("not connected"));
+
+    let cli = Stop(Cli::find().unwrap());
+    cli.0.start(NAME, "cpu").unwrap();
+    let link = Link::open(&cli.0, &tmp.path().join("colab"), NAME, free_port().unwrap(), 0).unwrap();
+    link.shell().helper("ends 3600", None, 60).unwrap();
+    let t = Instant::now();
+    computer::prepare(&link.shell()).unwrap();
+    println!("desktop ready in {:?}", t.elapsed());
+    let t = Instant::now();
+    computer::prepare(&link.shell()).unwrap();
+    println!("again in {:?}", t.elapsed());
+
+    assert!(call(&rex, &["list"]).unwrap().contains("\"ready\": true"));
+    let ran = call(&rex, &["run", "whoami; pwd; ls /root 2>&1; sudo id -u; exit 3"]).unwrap();
+    assert!(ran.starts_with("desk\n/home/desk\nls: cannot open") && ran.contains("\n0\n") && ran.ends_with("exit code 3]"), "{ran}");
+    let long = call(&rex, &["run", "--wait", "1", "echo start; sleep 300"]).unwrap();
+    assert!(long.starts_with("start\n") && long.contains("still running"));
+    assert!(computer::busy(&link.shell()));
+    let id = &long[long.find("j-").unwrap()..][..10];
+    assert!(call(&rex, &["stop-job", id]).unwrap().contains("was stopped"));
+    assert!(!computer::busy(&link.shell()));
+
+    // A page that says what really arrived in it.
+    std::fs::write(tmp.path().join("page.py"), r#"
+import http.server, urllib.parse
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(s):
+        for q in urllib.parse.parse_qs(urllib.parse.urlparse(s.path).query).get("q", []):
+            print("GOT", q, flush=True)
+        s.send_response(200); s.send_header("Content-Type", "text/html; charset=utf-8"); s.end_headers()
+        s.wfile.write(b"<title>Century test</title><form><input name=q autofocus style='font:24px sans-serif;width:900px'></form><div style='height:3000px;background:linear-gradient(red,blue)'></div>")
+    def log_message(s, *a): pass
+http.server.HTTPServer(("127.0.0.1", 8123), H).serve_forever()
+"#).unwrap();
+    call(&rex, &["send", "page.py", "--to", "web/"]).unwrap();
+    let page = call(&rex, &["run", "--wait", "1", "--in", "web", "python3 page.py"]).unwrap();
+    let page = &page[page.find("j-").unwrap()..][..10];
+    see("1-desktop", &["screenshot"]);
+    see("2-address", &["key", "ctrl+l"]);
+    see("3-typed", &["type", "http://127.0.0.1:8123/"]);
+    see("4-page", &["key", "enter"]);
+    let text = "สวัสดีครับ กี่น้ำ สสสส ษส ภาษาไทย ๑๒ ฿ -- \"quoted\" bB";
+    for n in 5..8 {
+        see(&format!("{n}-text"), &["type", text]);
+        see(&format!("{n}-sent"), &["key", "enter"]);
+    }
+    assert_eq!(call(&rex, &["job", page]).unwrap().matches(&format!("GOT {text}\n")).count(), 3);
+    see("8-scrolled", &["scroll", "640", "500", "down"]);
+    see("9-menu", &["click", "640", "500", "--button", "right"]);
+    see("9-terminal", &["click", "95", "780"]);
+    assert!(call(&max, &["click", "1", "1"]).unwrap_err().starts_with("Rex is using the screen"));
+    call(&max, &["run", "echo fine"]).unwrap();
+    call(&rex, &["fetch", "web/page.py", "--out", "back.py"]).unwrap();
+    assert_eq!(std::fs::read(tmp.path().join("back.py")).unwrap(), std::fs::read(tmp.path().join("page.py")).unwrap());
+    assert!(call(&rex, &["fetch", "web/page.py", "--out", "back.py"]).is_err(), "a file that is there stays");
+    assert!(call(&rex, &["fetch", "/root/.century/ssh/host"]).is_err());
+    println!("{}", link.shell().run(&format!("tail -5 /opt/century-desktop/desktop.log; free -m | head -2; ls -la {HOME}"), None, 30).unwrap());
+    drop(link);
+    assert!(call(&rex, &["run", "true"]).unwrap_err().contains("not connected"));
+}

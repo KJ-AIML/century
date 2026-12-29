@@ -19,6 +19,7 @@ const TEXT = {
   "Connecting…": "กำลังเชื่อมต่อ…",
   "Connecting again…": "กำลังเชื่อมต่อใหม่…",
   "Downloading the model…": "กำลังดาวน์โหลดโมเดล…",
+  "Setting up its desktop…": "กำลังเตรียมเดสก์ท็อปของเครื่อง…",
   "Installing the agents' tools…": "กำลังติดตั้งเครื่องมือของเอเจนต์…",
   "Saving its work to git…": "กำลังเซฟงานลง git…",
   "Stopping…": "กำลังปิดเครื่อง…",

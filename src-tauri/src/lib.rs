@@ -7,6 +7,7 @@ pub mod attachments;
 pub mod checkpoint;
 pub mod context_care;
 mod controller;
+pub use colab::computer::agent_command as computer_command;
 mod local_page;
 mod media;
 mod native_console;

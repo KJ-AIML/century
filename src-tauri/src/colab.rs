@@ -15,6 +15,8 @@ use std::process::{Child, ChildStdin, Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+pub(crate) mod computer;
+
 const REMOTE: &str = include_str!("colab/remote.py");
 /// Ports on the Colab machine (loopback): Century's SSH server, the board, the model server.
 const SSH_PORT: u16 = 47022;
@@ -233,6 +235,12 @@ pub(crate) struct Shell {
 }
 
 impl Shell {
+    /// The link Century's window holds to this computer, for a `century-board` that runs beside it.
+    /// Commands fail when it is closed: its port is gone, and the host key is pinned.
+    fn beside(dir: &Path, name: &str) -> Self {
+        Self { conf: dir.join(format!("{name}.conf")) }
+    }
+
     /// `script` is Century's own text with checked names in it, never the owner's or an agent's.
     pub(crate) fn run(&self, script: &str, input: Option<&[u8]>, limit: u64) -> Result<String, String> {
         let mut cmd = Command::new("ssh");

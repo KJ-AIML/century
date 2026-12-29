@@ -37,8 +37,15 @@ assert.doesNotMatch(html, /name="keyName"|value="cpu"/, "a model needs a GPU and
 assert.match(html, /T4 · about 1.32 units an hour[\s\S]*value="120" selected[\s\S]*at most about 2.7 units/);
 assert.match(dialog({ limitMinutes: "0" }), /keeps using units until you stop it/);
 
+// One for agents that stay on this device: no key, and no agent can be moved onto it.
+html = dialog({ use: "desk" }, []);
+assert.match(html, /value="desk" checked[\s\S]*CPU · about 0.08[\s\S]*see its screen and use its mouse[\s\S]*do not sign in to your own accounts/);
+assert.doesNotMatch(html, /name="keyName"|name="model"|Tools &amp; secrets/);
+const desk = computer({ name: "colab-desktop", use: "desk", agents: [] });
+assert.match(colabSection(s([desk]), now), /Colab · CPU · for agents on this device/);
+
 const agent = (more = {}) => ({ id: "m", provider: "Claude", mode: "linked", computer: "", ...more });
-assert.equal(worksOnSection(s([gpu]), agent()), "", "no computer for agents");
+assert.equal(worksOnSection(s([gpu, desk]), agent()), "", "no computer for agents");
 assert.equal(worksOnSection(s([computer()]), agent({ provider: "Grok" })), "");
 assert.equal(worksOnSection(s([computer()]), agent({ mode: "managed" })), "");
 assert.match(worksOnSection(s([computer()]), agent()), /<option value="colab-agents">colab-agents<\/option>/);
@@ -78,7 +85,14 @@ if (app) {
     await p.until(`document.querySelector("#cb-cost")?.textContent.includes("5.3 units")`, "the cost follows the time");
     await p.click(".cb-dialog button[type=submit]");
     await p.until(p.q('[data-computer="colab-model-2"]'), "the new row");
-    assert.deepEqual(await p.run("window.__colabStart"), { use: "model", machine: "t4", idleMinutes: 30, limitMinutes: 240, keyName: "", spaceId: "sp1", model: "qwen3:8b" });
+    const model = await p.run("window.__colabStart");
+    await p.click('[data-act="cb-new"]');
+    await p.click('.cb-dialog [name="use"][value="desk"]');
+    await p.until(`!document.querySelector('.cb-dialog [name="keyName"]')`, "no key is asked");
+    await p.click(".cb-dialog button[type=submit]");
+    await p.until(p.q('[data-computer="colab-desktop"]'), "the desktop's row");
+    assert.deepEqual(await p.run("window.__colabStart"), { use: "desk", machine: "cpu", idleMinutes: 30, limitMinutes: 120, keyName: "", spaceId: "sp1", model: "" });
+    assert.deepEqual(model, { use: "model", machine: "t4", idleMinutes: 30, limitMinutes: 240, keyName: "", spaceId: "sp1", model: "qwen3:8b" });
     await p.done();
     // Moving an agent: one restart, and a second question when its work can't be saved.
     const a = await app.open({ kind: "local", rich: true, profiles: true, colab: "on", view: { view: "desk", workspaceId: "ws1", sessionId: "s2" } });

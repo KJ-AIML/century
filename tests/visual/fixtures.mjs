@@ -998,7 +998,7 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
       // Colab computers (colab.js), 'on' or 'off' (no command line tool). Never the real tool.
       ...(COLAB_MODE ? {
         'colab.state': () => ({ available: COLAB_MODE === 'on', why: COLAB_MODE === 'on' ? null : "Install Google's Colab command line tool (google-colab-cli), sign in with it once, then try again.", units: COLAB_MODE === 'on' ? 537.11 : null, computers: COLAB }),
-        'colab.start': (p) => { const c = { name: p.use === 'model' ? 'colab-model-2' : 'colab-agents-2', step: 'Asking Google for a computer…', error: '', state: 'starting', startedAt: Date.now(), savedAt: 0, agents: [], url: null, ...p }; COLAB.push(c); window.__colabStart = p; return c; },
+        'colab.start': (p) => { const c = { name: p.use === 'model' ? 'colab-model-2' : p.use === 'desk' ? 'colab-desktop' : 'colab-agents-2', step: 'Asking Google for a computer…', error: '', state: 'starting', startedAt: Date.now(), savedAt: 0, agents: [], url: null, ...p }; COLAB.push(c); window.__colabStart = p; return c; },
         'colab.stop': (p) => { (window.__colabStops ||= []).push(p); if (window.__colabUnsaved && !p.force) throw "Its work could not be saved. Molt: no space left"; COLAB.splice(COLAB.findIndex((c) => c.name === p.name), 1); return true; },
         'colab.terminal': (p) => ({ taskId: 'colab:' + p.name, terminalId: 'colab-term' }),
         'agent.computer.set': (p) => { (window.__computerSets ||= []).push(p); if (window.__colabStuck && !p.force) throw 'Its work on colab-agents could not be saved, so it stays there. no space left'; SNAP.sessions.find((x) => x.id === p.sessionId).computer = p.computer; window.__computerSet = p; return { computer: p.computer }; },

@@ -274,7 +274,7 @@ impl Controller {
         let (kind, machine) = (field(p, "use")?, field(p, "machine")?);
         let (idle, limit) = (p["idleMinutes"].as_i64().unwrap_or(30), p["limitMinutes"].as_i64().unwrap_or(0));
         let (key, model) = (p["keyName"].as_str().unwrap_or(""), p["model"].as_str().unwrap_or("").trim());
-        if !matches!(kind, "agents" | "model") || !matches!(machine, "cpu" | "t4" | "l4" | "a100") || !(0..=1440).contains(&idle) || !(0..=1440).contains(&limit) {
+        if !matches!(kind, "agents" | "model" | "desk") || !matches!(machine, "cpu" | "t4" | "l4" | "a100") || !(0..=1440).contains(&idle) || !(0..=1440).contains(&limit) {
             return Err("Choose what the Colab computer is for.".into());
         }
         // Any name the Space saved it under; `colab_key` looks it up below.
@@ -290,7 +290,7 @@ impl Controller {
         }
         *locked(&self.colab.account) = None;
         self.colab_account()?;
-        let base = if kind == "agents" { "colab-agents" } else { "colab-model" };
+        let base = match kind { "agents" => "colab-agents", "desk" => "colab-desktop", _ => "colab-model" };
         let taken: Vec<String> = self.colab_rows().iter().filter_map(|r| r["name"].as_str().map(str::to_owned)).collect();
         let name = (1..).map(|n| if n == 1 { base.to_owned() } else { format!("{base}-{n}") }).find(|n| !taken.contains(n)).unwrap();
         let port = if kind == "model" { colab::free_port()? } else { 0 };
@@ -405,6 +405,11 @@ impl Controller {
             let Ok(shell) = self.colab_shell(row["name"].as_str().unwrap_or("")) else { return true };
             let now = shell.helper("busy", None, 30).ok().and_then(|n| n.parse().ok()).unwrap_or(*answered);
             return std::mem::replace(answered, now) != now;
+        }
+        if row["use"] == "desk" {
+            // What agents do with it is noted when they do it (colab/computer.rs); here, what still runs.
+            let Ok(shell) = self.colab_shell(row["name"].as_str().unwrap_or("")) else { return true };
+            return colab::computer::busy(&shell);
         }
         let (signals, bridge) = (self.terminals.signals(), locked(&self.colab.bridge).clone());
         row["agents"].as_array().into_iter().flatten().any(|a| {
@@ -601,6 +606,9 @@ fn work(weak: &Weak<Controller>, name: &str, create: bool) -> Result<(), String>
             step("Downloading the model…");
             // The name was checked when the owner typed it.
             link.shell().helper(&format!("model {}", field(&row, "model")?), None, 3600)?;
+        } else if row["use"] == "desk" {
+            step("Setting up its desktop…");
+            colab::computer::prepare(&link.shell())?;
         } else {
             step("Installing the agents' tools…");
             let packages = TOOLS.iter().map(|t| t.2).collect::<Vec<_>>().join(" ");

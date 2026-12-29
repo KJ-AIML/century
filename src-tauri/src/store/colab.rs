@@ -12,8 +12,14 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
          CREATE TABLE IF NOT EXISTS colab_agents(session_id TEXT PRIMARY KEY REFERENCES sessions(id), computer TEXT NOT NULL);",
     )?;
     // When its time is up, 0 for no limit.
-    super::night::add_column(db, "colab_computers", "ends_at", "INTEGER NOT NULL DEFAULT 0")
+    super::night::add_column(db, "colab_computers", "ends_at", "INTEGER NOT NULL DEFAULT 0")?;
+    // Who used its screen last, and when: one agent at a time has the mouse.
+    super::night::add_column(db, "colab_computers", "screen_by", "TEXT NOT NULL DEFAULT ''")?;
+    super::night::add_column(db, "colab_computers", "screen_at", "INTEGER NOT NULL DEFAULT 0")
 }
+
+/// An agent keeps the screen this long after it last touched it.
+const SCREEN_HELD_MS: i64 = 2 * 60_000;
 
 fn text<'a>(v: &'a Value, key: &str) -> &'a str {
     v[key].as_str().unwrap_or("")
@@ -42,6 +48,31 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
                 )?);
             }
             Ok(json!(rows))
+        }
+        // The computers this agent, which runs on this device, may use: those started for that, in
+        // its own Space (or in none).
+        "colab.mine" => {
+            let rows = query(
+                db,
+                "SELECT name,machine,started_at AS startedAt,ends_at AS endsAt FROM colab_computers",
+                "WHERE use_for='desk' AND (space_id='' OR EXISTS(SELECT 1 FROM local_spaces l JOIN sessions s ON s.workspace_id=l.workspace_id
+                    WHERE l.space_id=colab_computers.space_id AND s.id=?1)) ORDER BY started_at,name",
+                [required(p, "sessionId", 160)?],
+            )?;
+            Ok(json!(rows))
+        }
+        // Takes the screen for this agent, unless another one is using it.
+        "colab.screen" => {
+            let (name, id, at) = (required(p, "name", 60)?, required(p, "sessionId", 160)?, p["at"].as_i64().unwrap_or_else(now));
+            let taken = db.execute(
+                "UPDATE colab_computers SET screen_by=?2,screen_at=?3 WHERE name=?1 AND (screen_by IN ('',?2) OR screen_at<=?3-?4)",
+                params![name, id, at, SCREEN_HELD_MS],
+            )?;
+            if taken == 0 {
+                let who: Option<String> = db.query_row("SELECT s.name FROM colab_computers c JOIN sessions s ON s.id=c.screen_by WHERE c.name=?1", [&name], |r| r.get(0)).optional()?;
+                return Err(format!("{} is using the screen of {name}. Try again in two minutes; commands with run still work.", who.unwrap_or_else(|| "Another agent".into())).into());
+            }
+            Ok(json!(true))
         }
         "colab.add" => {
             // A used port is kept with the name, so an agent's saved server address works next time.
@@ -114,6 +145,20 @@ mod tests {
         for asked in ["Claude", "Codex"] {
             assert_eq!(store.apply("colab.key-for", json!({"name": "colab-agents", "provider": asked})).unwrap(), "Claude");
         }
+        // Agents on this device use the ones started for that, in their own Space; one has the mouse.
+        let max = store.apply("session.create", json!({"workspaceId": ws, "name": "Max", "provider": "Codex", "mode": "linked", "locator": "u"})).unwrap()["id"].clone();
+        for (name, space) in [("colab-desktop", ""), ("colab-desktop-2", "another-space")] {
+            store.apply("colab.add", json!({"name": name, "use": "desk", "machine": "cpu", "spaceId": space})).unwrap();
+        }
+        assert!(place("colab-desktop").is_err(), "an agent's keys never go where the desktop is");
+        let mine = store.apply("colab.mine", json!({"sessionId": rex})).unwrap();
+        assert_eq!((mine.as_array().unwrap().len(), &mine[0]["name"]), (1, &json!("colab-desktop")));
+        let screen = |who: &Value, at: i64| store.apply("colab.screen", json!({"name": "colab-desktop", "sessionId": who, "at": at}));
+        screen(&rex, 1_000).unwrap();
+        assert!(screen(&max, 2_000).unwrap_err().starts_with("Rex is using the screen"));
+        screen(&rex, 50_000).unwrap();
+        assert!(screen(&max, 50_000 + SCREEN_HELD_MS - 1).is_err());
+        screen(&max, 50_000 + SCREEN_HELD_MS).unwrap();
         store.apply("colab.remove", json!({"name": "colab-agents"})).unwrap();
         assert_eq!(get(), "colab-agents", "it does not start on this Mac by surprise");
         place("").unwrap();
