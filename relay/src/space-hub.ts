@@ -1658,6 +1658,8 @@ export class SpaceHub extends DurableObject<Env> {
       bodyJson: JSON.stringify({ error: "The board changed while you were moving this card. Refresh and try again." }),
     };
     if (payload.fromStage !== undefined && payload.fromStage !== from) return conflict;
+    // Who the sender saw on it: two agents that take a card nobody has, one gets it.
+    if (payload.fromAssigneeId !== undefined && payload.fromAssigneeId !== String(existing.assignee_id ?? "")) return conflict;
     const hasBefore = Object.prototype.hasOwnProperty.call(payload, "before");
     const before = payload.before;
     if (hasBefore && before !== null && typeof before !== "string") {

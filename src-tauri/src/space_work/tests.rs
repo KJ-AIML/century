@@ -589,6 +589,7 @@ fn a_card_assigned_to_an_agent_reaches_it_and_the_agent_claims_and_finishes_it()
     let reply = rows.iter().find(|m| m["replyTo"] == brief["id"]).expect("a reply under the brief");
     assert_eq!(reply["body"], "Done: card \"Unrelated\"");
     assert_eq!(reply["sessionId"], dev.agent.as_str());
+    assert!(with(&hub, &dev, |cx| agent_op(cx, "card-claim", &args(&["b0"]), Some(&dev.lonely))).unwrap_err().contains("in review or done already"));
     // All done: `cards` hides it without --all.
     assert_eq!(with(&hub, &dev, |cx| agent_op(cx, "cards", &[], me)).unwrap()["cards"].as_array().unwrap().len(), 0);
 }

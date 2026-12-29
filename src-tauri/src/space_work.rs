@@ -826,9 +826,14 @@ fn card_op(cx: &Ctx, op: &str, space_id: &str, detail: &Value, session_id: &str,
     if !plain_id(&card_id) {
         return Err("The card has an invalid ID.".into());
     }
-    let holder = text(&card["assigneeId"]);
-    if op == "card-claim" && card["stage"] == "in_progress" && !holder.is_empty() && holder != session_id {
-        return Err(format!("{} is working on this card. Leave it, or ask the owner to give it to you.", text(&card["assignee"])));
+    let holder = text(&card["assigneeId"]).to_owned();
+    if op == "card-claim" && holder != session_id {
+        if card["stage"] == "in_progress" && !holder.is_empty() {
+            return Err(format!("{} is working on this card. Leave it, or ask the owner to give it to you.", text(&card["assignee"])));
+        }
+        if matches!(text(&card["stage"]), "review" | "done") {
+            return Err("This card is in review or done already. Leave it, or ask the owner to open it again.".into());
+        }
     }
     let stage = if op == "card-claim" {
         if card["stage"] == "open" { "in_progress" } else { text(&card["stage"]) }.to_owned()
@@ -843,10 +848,11 @@ fn card_op(cx: &Ctx, op: &str, space_id: &str, detail: &Value, session_id: &str,
     let moved = card["stage"] != stage.as_str();
     if moved {
         patch["stage"] = json!(stage);
-        // Two agents that saw the card in Open: the relay takes the first, and refuses the second.
-        if op == "card-claim" {
-            patch["fromStage"] = card["stage"].clone();
-        }
+    }
+    // Two agents that saw the card free: the relay takes the first, and refuses the second.
+    if op == "card-claim" && patch.as_object().is_some_and(|m| !m.is_empty()) {
+        patch["fromStage"] = card["stage"].clone();
+        patch["fromAssigneeId"] = json!(holder);
     }
     if let Some(summary) = summary {
         result_patch(detail, &card, summary, &mut patch);
@@ -855,7 +861,9 @@ fn card_op(cx: &Ctx, op: &str, space_id: &str, detail: &Value, session_id: &str,
         (cx.relay)("PATCH", &format!("/v1/spaces/{space_id}/board/{card_id}"), Some(&crate::card_notes::signed(cx, space_id, patch.clone(), my_name, session_id))).map_err(|e| {
             if op == "card-claim" && e.contains("The board changed") { "Somebody else took this card just now. Leave it, or look with century-board card-show.".into() } else { e }
         })?;
-        patch.as_object_mut().map(|m| m.remove("fromStage"));
+        for seen in ["fromStage", "fromAssigneeId"] {
+            patch.as_object_mut().map(|m| m.remove(seen));
+        }
         for (k, v) in patch.as_object().into_iter().flatten() {
             card[k] = v.clone();
         }

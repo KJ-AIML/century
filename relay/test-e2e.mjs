@@ -625,6 +625,10 @@ async function main() {
     );
     await assert.rejects(boardApi("PATCH", `/v1/spaces/${spaceId}/board/${rb.id}`, { stage: "shipped" }));
     await assert.rejects(boardApi("PATCH", `/v1/spaces/${spaceId}/board/missing-card`, { stage: "done" }));
+    // A claim says who it saw on the card (`fromAssigneeId`): the second of two claims is a 409.
+    await boardApi("PATCH", `/v1/spaces/${spaceId}/board/${rb.id}`, { assignee: "Crab", assigneeId: "s-1", fromAssigneeId: "" });
+    await assert.rejects(boardApi("PATCH", `/v1/spaces/${spaceId}/board/${rb.id}`, { assignee: "Rex", assigneeId: "s-2", fromAssigneeId: "" }), (err) => err.status === 409);
+    await boardApi("PATCH", `/v1/spaces/${spaceId}/board/${rb.id}`, { assignee: "", assigneeId: "", fromAssigneeId: "s-1" });
 
     // Card activity: notes, evidence and reviews by anyone, moves by the hub itself.
     {
