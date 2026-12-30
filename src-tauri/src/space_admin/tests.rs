@@ -79,6 +79,11 @@ fn local_space(dev: &Device) -> Value {
     dev.store.team("space-local-get", &json!({"spaceId": SP})).unwrap()
 }
 
+/// A Space this device has joined.
+fn update(cx: &Ctx, p: &Value) -> Result<Value, String> {
+    super::update(cx, p, Some(SP))
+}
+
 #[test]
 fn update_sends_only_the_given_fields_and_renames_the_space_here() {
     let dev = device();

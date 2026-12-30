@@ -275,13 +275,11 @@ fn save_space_file(team: &Team, p: &Value) -> Result<Value, String> {
     if let Some(base) = p["baseVersion"].as_u64() {
         body["baseVersion"] = json!(base);
     }
+    let joined = team.local_space_for(p, space_id)?;
     let saved = team.space_api_for(p, "PUT", &format!("/v1/spaces/{space_id}/files"), Some(&body))?;
 
     // Also mirror the saved file into the local ./xxx-ws/ folder if this Space is onboarded.
-    if let Ok(local) = team
-        .store()
-        .team("space-local-get", &json!({"spaceId": space_id}))
-    {
+    if let Some(Ok(local)) = joined.map(|id| team.store().team("space-local-get", &json!({"spaceId": id}))) {
         if let Some(ws_path) = local["local"]["localWsPath"].as_str() {
             let _ = write_saved_file(Path::new(ws_path), rel_path, content);
         }
@@ -329,6 +327,7 @@ fn delete_space_file(team: &Team, p: &Value) -> Result<Value, String> {
         .map(str::trim)
         .filter(|s| is_syncable_rel_path(s))
         .ok_or("Files must be inside docs/, rules/ or share-resources/.")?;
+    let joined = team.local_space_for(p, space_id)?;
     let mut res = team
         .space_api_for(p, "DELETE", &format!("/v1/spaces/{space_id}/files"), Some(&json!({ "relPath": rel_path })))
         .map_err(|err| {
@@ -338,7 +337,10 @@ fn delete_space_file(team: &Team, p: &Value) -> Result<Value, String> {
                 err
             }
         })?;
-    let local = team.store().team("space-local-get", &json!({"spaceId": space_id}))?;
+    let local = match joined {
+        Some(id) => team.store().team("space-local-get", &json!({"spaceId": id}))?,
+        None => Value::Null,
+    };
     res["localCopy"] = json!(match local["local"]["localWsPath"].as_str() {
         Some(ws) => remove_synced_copy(Path::new(ws), rel_path)?,
         None => "none",

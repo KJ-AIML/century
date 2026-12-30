@@ -834,6 +834,52 @@ fn setup_edits_reach_the_named_relay_before_the_space_is_joined() {
     }
 }
 
+/// Two relays may issue the same Space ID. An edit of one of them must not change the other one's
+/// folder, name or cards on this device, before or after it is joined.
+#[test]
+fn setup_edits_change_only_their_own_space_on_this_device() {
+    let f = fixture(vec![legacy(), alpha()]);
+    let old = onboard(&f, &legacy()).unwrap();
+    assert_eq!(old.space, SPACE);
+    let folder = |id: &str| {
+        let row = f.team.store().team("space-local-get", &json!({"spaceId": id})).unwrap();
+        PathBuf::from(row["local"]["localWsPath"].as_str().unwrap())
+    };
+    let name = |id: &str| f.team.store().team("space-local-get", &json!({"spaceId": id})).unwrap()["local"]["name"].clone();
+    let closed = |task: &str| f.team.store().apply("snapshot", json!({})).unwrap()["tasks"]
+        .as_array().unwrap().iter().find(|t| t["id"] == task).map(|t| json!([t["archivedAt"], t["status"]]));
+    let edit = |op: &str, mut p: Value, space: &str| {
+        p["spaceId"] = json!(space);
+        p["relayId"] = json!(ALPHA);
+        crate::spaces::dispatch_space(&f.team, op, &p).unwrap_or_else(|e| panic!("{op}: {e}"))
+    };
+    let legacy_dir = folder(SPACE);
+    let doc = legacy_dir.join("docs/legacymark.md");
+    let before = (std::fs::read_to_string(&doc).unwrap(), name(SPACE), closed(&old.channel));
+    assert!(before.1.is_string() && before.2.is_some());
+    let untouched = |when: &str| {
+        assert_eq!((std::fs::read_to_string(&doc).unwrap(), name(SPACE), closed(&old.channel)), before, "{when}");
+        assert!(!legacy_dir.join("docs/new.md").exists(), "{when}");
+    };
+    let all = |space: &str| {
+        edit("desktop.spaceFileSave", json!({"relPath": "docs/new.md", "content": "alpha"}), space);
+        edit("desktop.spaceFileSave", json!({"relPath": "docs/legacymark.md", "content": "alpha"}), space);
+        edit("desktop.spaceFileDelete", json!({"relPath": "docs/legacymark.md"}), space);
+        edit("desktop.spaceUpdate", json!({"name": "Renamed"}), space);
+        edit("desktop.spaceChannelDelete", json!({"channelId": "general", "confirm": "general"}), space)
+    };
+    assert_eq!(all(SPACE)["localClosed"], Value::Null, "nothing of it is here yet");
+    untouched("before Alpha is joined");
+    // Joined, and still named by the relay's ID: its own folder, name and card change.
+    let new = onboard(&f, &alpha()).unwrap();
+    let card = closed(&new.channel);
+    all(SPACE);
+    assert_eq!(std::fs::read_to_string(folder(&new.space).join("docs/new.md")).unwrap(), "alpha");
+    assert_eq!(name(&new.space), "Renamed");
+    assert_ne!(closed(&new.channel), card, "its channel's card is closed");
+    untouched("after Alpha is joined");
+}
+
 #[test]
 fn ids_known_to_a_profile_never_resolve_to_the_legacy_relay() {
     let f = fixture(vec![legacy(), alpha()]);
