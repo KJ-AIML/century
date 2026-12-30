@@ -7,7 +7,7 @@
 #modal .sw-main .se-sec:first-of-type { margin-top: 0; }
 :is(#modal, #page .sa-setup, #page #sa-device) .se-sec-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 10px; }
 :is(#modal, #page .sa-setup, #page #sa-device) .se-sec-head h4 { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--fg-default); }
-:is(#modal, #page .sa-setup, #page #sa-device) .se-sec-head .sw-sub-act { margin-left: auto; }
+:is(#modal, #page .sa-setup, #page #sa-device) .se-sec-head :is(.sw-sub-act, .se-tick-all) { margin-left: auto; }
 :is(#modal, #page .sa-setup, #page #sa-device) .se-head-icon { display: inline-flex; color: var(--fg-icon); }
 :is(#modal, #page .sa-setup, #page #sa-device) .se-scope { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; font-weight: 500; white-space: nowrap; }
 :is(#modal, #page .sa-setup, #page #sa-device) .se-scope.is-space { background: var(--accent-soft); color: var(--fg-default); box-shadow: inset 0 0 0 1px var(--border-subtle); }

@@ -55,6 +55,14 @@ assert.match(scanBlocks({ ...d, scan: { ...d.scan, isRepo: true, workspace: fals
 assert.match(scanBlocks({ ...d, scanning: WS }, false), /still reading/);
 assert.equal(scanBlocks(d, false), "");
 assert.equal(setupTarget({ ...d, exact: false, wsFolderName: "My Crew" }), WS + "/My-Crew", "the name as the desktop makes it");
+// Select all takes only what can be added; past the Space's limit it says so at once.
+const every = { "add:designs": true, "add:repos/landing": true, "add:site": true };
+assert.match(folderSection(d, false, "team-ws"), /data-act="se-scan-all" data-id="all">Select all</);
+assert.match(folderSection({ ...d, scanTicks: every }, false, "team-ws"), /data-id="none">Clear all</);
+const many = { ...d, scan: { ...d.scan, folders: Array.from({ length: 9 }, (_, i) => ({ name: "f" + i, known: null })), repos: [] }, scanTicks: Object.fromEntries(Array.from({ length: 9 }, (_, i) => ["add:f" + i, true])) };
+assert.match(scanBlocks(many, false), /at most 12 folders. Untick 2 in step 1/);
+assert.match(folderSection(many, false, "team-ws"), /role="alert">A Space keeps at most 12 folders/);
+assert.equal(scanBlocks({ ...many, scanTicks: { ...many.scanTicks, "add:f0": false, "add:f1": false } }, false), "");
 console.log("PASS setup scan logic");
 
 if (!process.env.CHROME_PATH) process.exit(0);
@@ -146,6 +154,24 @@ try {
     await click('#modal [data-act="se-scan-compare"][data-id="docs/SETUP.md"]');
     await until(q('#modal .se-compare [data-op="mine"]'), "compare");
     assert.match(await page.evaluate(`${q("#modal .se-compare")}.textContent`), /my <b>line<\/b>.*space line/);
+    // A tick far down the list stays where it is, also with the keyboard's place in it.
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 620, deviceScaleFactor: 1, mobile: false });
+    const place = () => page.evaluate(`${q("#modal .sw-main")}.scrollTop`);
+    await page.evaluate(`(() => { const t = ${q('#modal [data-se-tick="add:site"]')}; t.scrollIntoView({ block: "center" }); t.focus({ preventScroll: true }); })()`);
+    const before = await place();
+    assert.ok(before > 100, "the list is long enough to scroll");
+    await click('#modal [data-se-tick="add:site"]');
+    assert.equal(await place(), before, "a tick does not scroll the list");
+    assert.equal(await page.evaluate("document.activeElement?.dataset.seTick"), "add:site");
+    await click('#modal [data-act="se-scan-all"]');
+    assert.equal(await place(), before, "nor does Select all");
+    assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('#modal [data-se-tick^="add:"]')].map((t) => t.checked)`), [true, true, true]);
+    await click('#modal [data-act="se-scan-all"]');
+    assert.equal(await page.evaluate(`document.querySelectorAll('#modal [data-se-tick^="add:"]:checked').length`), 0);
+    await click('#modal [data-act="so-step"][data-id="2"]');
+    assert.equal(await place(), 0, "the next step starts at its top");
+    await click('#modal [data-act="so-step"][data-id="1"]');
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 1500, deviceScaleFactor: 1, mobile: false });
     await click('#modal [data-se-tick="add:designs"]');
     await click('#modal [data-se-tick="add:repos/landing"]');
     await click('#modal [data-se-tick="add:site"]');

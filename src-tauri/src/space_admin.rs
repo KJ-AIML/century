@@ -29,7 +29,10 @@ pub(crate) fn dispatch(team: &Team, op: &str, p: &Value) -> Result<Value, String
     let relay = |method: &str, path: &str, body: Option<&Value>| team.space_api(method, path, body);
     let cx = Ctx { store: team.store(), relay: &relay };
     match op {
-        "desktop.spaceUpdate" => update(&cx, p),
+        "desktop.spaceUpdate" => {
+            let relay = |method: &str, path: &str, body: Option<&Value>| team.space_api_for(p, method, path, body);
+            update(&Ctx { store: team.store(), relay: &relay }, p)
+        }
         "desktop.spaceLeave" => {
             // S6b: the Space's relay is resolved before its binding is forgotten, and every
             // Leave call (member removal, last presence) goes to that relay only. A paused or

@@ -245,7 +245,7 @@ fn space_detail(team: &Team, p: &Value) -> Result<Value, String> {
 
 fn create_channel(team: &Team, p: &Value) -> Result<Value, String> {
     let space_id = req_id(p, "spaceId")?;
-    team.space_api("POST", &format!("/v1/spaces/{space_id}/channels"), Some(p))
+    team.space_api_for(p, "POST", &format!("/v1/spaces/{space_id}/channels"), Some(p))
 }
 
 /// What the relay says when a save was made on top of an older version (relay/src/space-hub.ts).
@@ -275,7 +275,7 @@ fn save_space_file(team: &Team, p: &Value) -> Result<Value, String> {
     if let Some(base) = p["baseVersion"].as_u64() {
         body["baseVersion"] = json!(base);
     }
-    let saved = team.space_api("PUT", &format!("/v1/spaces/{space_id}/files"), Some(&body))?;
+    let saved = team.space_api_for(p, "PUT", &format!("/v1/spaces/{space_id}/files"), Some(&body))?;
 
     // Also mirror the saved file into the local ./xxx-ws/ folder if this Space is onboarded.
     if let Ok(local) = team
@@ -330,7 +330,7 @@ fn delete_space_file(team: &Team, p: &Value) -> Result<Value, String> {
         .filter(|s| is_syncable_rel_path(s))
         .ok_or("Files must be inside docs/, rules/ or share-resources/.")?;
     let mut res = team
-        .space_api("DELETE", &format!("/v1/spaces/{space_id}/files"), Some(&json!({ "relPath": rel_path })))
+        .space_api_for(p, "DELETE", &format!("/v1/spaces/{space_id}/files"), Some(&json!({ "relPath": rel_path })))
         .map_err(|err| {
             if crate::space_channels::is_missing_route(&err) {
                 UPDATE_RELAY_FILE_DELETE.to_owned()
