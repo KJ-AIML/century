@@ -54,7 +54,8 @@ export function initials(name) {
 
 export const lineCount = (text) => String(text || "").split("\n").filter((x) => x.trim()).length;
 const clip = (text, n) => { const t = String(text || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t; };
-const firstSentence = (text) => clip(String(text || "").split(/(?<=[.!?。])\s/)[0], 90);
+// No lookbehind: WebKit before 16.4 (macOS before 13.3) can't read it, and then no page opens.
+export const firstSentence = (text) => clip(String(text || "").match(/^[^]*?[.!?。](?=\s)/)?.[0] ?? String(text || ""), 90);
 
 /** Sessions that use a template (the snapshot carries each session's template id). */
 export const usageCount = (sessions, id) => (sessions || []).filter((x) => x.template === id && !x.roomPeer).length;
