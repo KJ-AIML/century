@@ -63,6 +63,8 @@ When creating a session (**New session**), choose how Century connects to each t
 ### Isolated Git Worktrees (Full In-App Lifecycle)
 Tick **Own git worktree** when creating a session to isolate it on its own `century/<name>` branch beside your repo (`<project>.century-worktrees\`), so parallel agents never clobber each other's uncommitted edits.
 
+To give new worktrees local files that git ignores, such as `.env`, list them in a `.worktreeinclude` file at the top of the repo, with the same patterns as `.gitignore`. Century copies them when it creates the worktree (up to 500 files and 50 MB) and never replaces a file that is already there.
+
 Manage the entire branch lifecycle without leaving Century:
 1. **View Diff** — Inspect modified files and bounded previews of untracked files (`<= 8 KiB`) in the built-in reader.
 2. **Commit changes…** — Stage and commit dirty worktree changes in-app using your real git author identity.

@@ -36,11 +36,13 @@ fn status(app: &AppHandle, check: &Check) -> Value {
 }
 
 pub(crate) async fn check(app: &AppHandle) -> Result<Value, String> {
+    // Waits for Century's own look, so a click never fails because of it.
     let state = app.state::<Updates>();
-    let mut check = state
-        .0
-        .try_lock()
-        .map_err(|_| "Update already in progress.")?;
+    let mut check = state.0.lock().await;
+    look(app, &mut check).await
+}
+
+async fn look(app: &AppHandle, check: &mut Check) -> Result<Value, String> {
     if !enabled(app) {
         return Err("Updates are not configured for this build.".into());
     }
@@ -57,7 +59,7 @@ pub(crate) async fn check(app: &AppHandle) -> Result<Value, String> {
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
         .map(|t| t.as_millis() as i64);
-    Ok(status(app, &check))
+    Ok(status(app, check))
 }
 
 /// Century stays open for days while agents are on call, so one look at the start is not enough.
@@ -70,7 +72,13 @@ pub(crate) fn startup(app: AppHandle) {
     std::thread::spawn(move || {
         let mut told = None;
         loop {
-            if let Ok(info) = tauri::async_runtime::block_on(check(&app)) {
+            let found = tauri::async_runtime::block_on(async {
+                // Not during a check or an installation that the owner started.
+                let state = app.state::<Updates>();
+                let mut check = state.0.try_lock().ok()?;
+                look(&app, &mut check).await.ok()
+            });
+            if let Some(info) = found {
                 if news(&mut told, &info) {
                     let _ = app.emit_to("main", "century-update-available", info);
                 }
@@ -125,10 +133,7 @@ fn confirm(expected: Option<&str>, payload: &Value) -> Result<(), String> {
 
 pub(crate) async fn install(app: &AppHandle, payload: &Value) -> Result<Value, String> {
     let state = app.state::<Updates>();
-    let check = state
-        .0
-        .try_lock()
-        .map_err(|_| "Update already in progress.")?;
+    let check = state.0.lock().await;
     let update = check.pending.as_ref().ok_or("No update available.")?;
     confirm(Some(&update.version), payload)?;
     update
