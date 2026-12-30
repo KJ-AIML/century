@@ -239,6 +239,31 @@ impl Team {
         self.relay_call(&ctx, method, path, body)
     }
 
+    /// `space_api` for what the setup screen can change before this device has joined the Space:
+    /// there is no binding yet, so the request names the relay (`relayId`). For a joined Space the
+    /// stored binding decides, and another relay's name is refused.
+    pub(crate) fn space_api_for(
+        &self,
+        p: &Value,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, String> {
+        let id = path_space_id(path).ok_or("Invalid relay API path.")?;
+        let ctx = self.space_context(id, requested_relay(p)?)?;
+        // The relay's ID of a Space joined here: its context goes by this device's ID.
+        let known = ctx.path_id.as_deref().unwrap_or(id);
+        let path = format!("/v1/spaces/{known}{}", &path["/v1/spaces/".len() + id.len()..]);
+        self.relay_call(&ctx, method, &path, body)
+    }
+
+    /// This device's own ID of the Space that `space_api_for` changes: what a change does here
+    /// (files, name, cards) goes by it. None before the Space is joined. The ID in the request
+    /// can also be the one of another relay's Space on this device.
+    pub(crate) fn local_space_for(&self, p: &Value, space_id: &str) -> Result<Option<String>, String> {
+        Ok(self.space_context(space_id, requested_relay(p)?)?.local_space_id)
+    }
+
     /// Before a room operation (enroll, sync, file upload / download): the invitation must
     /// point at the card's bound relay, and that relay must be online. Legacy cards pass.
     pub(crate) fn check_room(&self, task_id: &str, invite: &Value) -> Result<RelayContext, String> {

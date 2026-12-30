@@ -789,6 +789,97 @@ fn paths_are_translated_only_for_their_own_space() {
     let _ = Path::new("");
 }
 
+/// The setup screen changes a Space before this device has joined it: folders and repos ticked in
+/// step 1, the brief, files and channels. Each goes to the relay the screen names.
+#[test]
+fn setup_edits_reach_the_named_relay_before_the_space_is_joined() {
+    let f = fixture(vec![legacy(), alpha(), bravo()]);
+    crate::spaces::dispatch_space(&f.team, "desktop.spaceDetail", &json!({"spaceId": SPACE, "relayId": ALPHA})).unwrap();
+    let edits = [
+        ("desktop.spaceUpdate", json!({"folders": ["repos", "docs", "designs"], "repos": [{"name": "site", "url": "https://github.com/org/site.git"}]})),
+        ("desktop.spaceUpdate", json!({"pinnedBrief": "Read rules first."})),
+        ("desktop.spaceFileSave", json!({"relPath": "docs/a.md", "content": "x"})),
+        ("desktop.spaceFileDelete", json!({"relPath": "docs/a.md"})),
+        ("desktop.spaceCreateChannel", json!({"name": "qa", "kind": "chat"})),
+        ("desktop.spaceChannelUpdate", json!({"channelId": "general", "topic": "t"})),
+        ("desktop.spaceChannelOrder", json!({"ids": ["general"]})),
+        ("desktop.spaceChannelDelete", json!({"channelId": "qa", "confirm": "qa"})),
+    ];
+    let send = |op: &str, edit: &Value, space: &str, relay: Option<&str>| {
+        let mut p = edit.clone();
+        p["spaceId"] = json!(space);
+        if let Some(relay) = relay {
+            p["relayId"] = json!(relay);
+        }
+        crate::spaces::dispatch_space(&f.team, op, &p)
+    };
+    for (op, edit) in &edits {
+        f.mock.clear();
+        assert!(send(op, edit, SPACE, None).unwrap_err().contains("Choose the relay"), "{op}");
+        assert!(f.mock.log.lock().unwrap().is_empty(), "{op}: nothing without a relay");
+        send(op, edit, SPACE, Some(ALPHA)).unwrap_or_else(|e| panic!("{op}: {e}"));
+        let log = f.mock.log.lock().unwrap();
+        assert!(!log.is_empty() && log.iter().all(|(origin, _, _)| origin == "https://relay-alpha.test"), "{op}");
+        assert!(log.iter().all(|(_, _, sent)| sent["body"].get("relayId").is_none()), "{op}: the profile stays here");
+    }
+    // Joined: its own relay with or without the name, and by either ID; never another one.
+    let joined = onboard(&f, &alpha()).unwrap();
+    for (op, edit) in &edits {
+        f.mock.clear();
+        send(op, edit, &joined.space, None).unwrap_or_else(|e| panic!("{op}: {e}"));
+        send(op, edit, &joined.space, Some(ALPHA)).unwrap_or_else(|e| panic!("{op}: {e}"));
+        send(op, edit, SPACE, Some(ALPHA)).unwrap_or_else(|e| panic!("{op}: {e}"));
+        assert!(send(op, edit, &joined.space, Some(BRAVO)).is_err(), "{op}");
+        assert!(f.mock.log.lock().unwrap().iter().all(|(origin, _, _)| origin == "https://relay-alpha.test"), "{op}");
+    }
+}
+
+/// Two relays may issue the same Space ID. An edit of one of them must not change the other one's
+/// folder, name or cards on this device, before or after it is joined.
+#[test]
+fn setup_edits_change_only_their_own_space_on_this_device() {
+    let f = fixture(vec![legacy(), alpha()]);
+    let old = onboard(&f, &legacy()).unwrap();
+    assert_eq!(old.space, SPACE);
+    let folder = |id: &str| {
+        let row = f.team.store().team("space-local-get", &json!({"spaceId": id})).unwrap();
+        PathBuf::from(row["local"]["localWsPath"].as_str().unwrap())
+    };
+    let name = |id: &str| f.team.store().team("space-local-get", &json!({"spaceId": id})).unwrap()["local"]["name"].clone();
+    let closed = |task: &str| f.team.store().apply("snapshot", json!({})).unwrap()["tasks"]
+        .as_array().unwrap().iter().find(|t| t["id"] == task).map(|t| json!([t["archivedAt"], t["status"]]));
+    let edit = |op: &str, mut p: Value, space: &str| {
+        p["spaceId"] = json!(space);
+        p["relayId"] = json!(ALPHA);
+        crate::spaces::dispatch_space(&f.team, op, &p).unwrap_or_else(|e| panic!("{op}: {e}"))
+    };
+    let legacy_dir = folder(SPACE);
+    let doc = legacy_dir.join("docs/legacymark.md");
+    let before = (std::fs::read_to_string(&doc).unwrap(), name(SPACE), closed(&old.channel));
+    assert!(before.1.is_string() && before.2.is_some());
+    let untouched = |when: &str| {
+        assert_eq!((std::fs::read_to_string(&doc).unwrap(), name(SPACE), closed(&old.channel)), before, "{when}");
+        assert!(!legacy_dir.join("docs/new.md").exists(), "{when}");
+    };
+    let all = |space: &str| {
+        edit("desktop.spaceFileSave", json!({"relPath": "docs/new.md", "content": "alpha"}), space);
+        edit("desktop.spaceFileSave", json!({"relPath": "docs/legacymark.md", "content": "alpha"}), space);
+        edit("desktop.spaceFileDelete", json!({"relPath": "docs/legacymark.md"}), space);
+        edit("desktop.spaceUpdate", json!({"name": "Renamed"}), space);
+        edit("desktop.spaceChannelDelete", json!({"channelId": "general", "confirm": "general"}), space)
+    };
+    assert_eq!(all(SPACE)["localClosed"], Value::Null, "nothing of it is here yet");
+    untouched("before Alpha is joined");
+    // Joined, and still named by the relay's ID: its own folder, name and card change.
+    let new = onboard(&f, &alpha()).unwrap();
+    let card = closed(&new.channel);
+    all(SPACE);
+    assert_eq!(std::fs::read_to_string(folder(&new.space).join("docs/new.md")).unwrap(), "alpha");
+    assert_eq!(name(&new.space), "Renamed");
+    assert_ne!(closed(&new.channel), card, "its channel's card is closed");
+    untouched("after Alpha is joined");
+}
+
 #[test]
 fn ids_known_to_a_profile_never_resolve_to_the_legacy_relay() {
     let f = fixture(vec![legacy(), alpha()]);

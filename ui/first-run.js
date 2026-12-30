@@ -501,7 +501,7 @@ export function spaceSetup(s, d) {
         <ol>${stepList}</ol>
         <p class="sw-compact">${esc(th ? `ขั้นที่ ${step} จาก 4 · ${steps[step - 1][0]}` : `Step ${step} of 4 · ${steps[step - 1][0]}`)}</p>
       </nav>
-      <section class="sw-main" aria-labelledby="sw-q">
+      <section class="sw-main" data-scroll="setup-${step}" data-follow="off" aria-labelledby="sw-q">
         <h3 id="sw-q" tabindex="-1">${esc(q)}</h3>
         <p class="sw-lead">${lead}</p>
         ${confirmBar(d, th)}

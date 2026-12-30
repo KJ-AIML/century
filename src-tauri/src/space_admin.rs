@@ -29,7 +29,11 @@ pub(crate) fn dispatch(team: &Team, op: &str, p: &Value) -> Result<Value, String
     let relay = |method: &str, path: &str, body: Option<&Value>| team.space_api(method, path, body);
     let cx = Ctx { store: team.store(), relay: &relay };
     match op {
-        "desktop.spaceUpdate" => update(&cx, p),
+        "desktop.spaceUpdate" => {
+            let relay = |method: &str, path: &str, body: Option<&Value>| team.space_api_for(p, method, path, body);
+            let local = team.local_space_for(p, space_id(p)?)?;
+            update(&Ctx { store: team.store(), relay: &relay }, p, local.as_deref())
+        }
         "desktop.spaceLeave" => {
             // S6b: the Space's relay is resolved before its binding is forgotten, and every
             // Leave call (member removal, last presence) goes to that relay only. A paused or
@@ -89,7 +93,8 @@ fn update_body(p: &Value) -> Result<Value, String> {
     Ok(Value::Object(body))
 }
 
-pub(crate) fn update(cx: &Ctx, p: &Value) -> Result<Value, String> {
+/// `local`: this device's ID of the Space, when it has joined it.
+pub(crate) fn update(cx: &Ctx, p: &Value, local: Option<&str>) -> Result<Value, String> {
     let space = space_id(p)?;
     let body = update_body(p)?;
     let setup = crate::space_setup::has_setup(&body);
@@ -103,10 +108,10 @@ pub(crate) fn update(cx: &Ctx, p: &Value) -> Result<Value, String> {
             err
         }
     })?;
-    if let Some(sent) = body["name"].as_str() {
+    if let (Some(sent), Some(local)) = (body["name"].as_str(), local) {
         // The relay's answer is the stored name; this device's Space row follows it.
         let name = res["space"]["name"].as_str().unwrap_or(sent);
-        let _ = cx.store.team("space-local-rename", &json!({"spaceId": space, "name": name}));
+        let _ = cx.store.team("space-local-rename", &json!({"spaceId": local, "name": name}));
     }
     if let Some(repos_list) = body.get("repos").and_then(Value::as_array) {
         // Also write the repo list into the generated block of docs/SETUP.md (leave the rest untouched).

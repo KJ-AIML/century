@@ -662,11 +662,23 @@ export function scanPlan(d) {
 }
 const hasScan = (d) => { const s = scanOf(d); return Boolean(s?.exists && !s.empty); };
 
+// Same as in src-tauri/src/space_setup.rs.
+const FOLDERS_MAX = 12, REPOS_MAX = 30;
+
+/** More ticked than a Space can keep, or "". */
+function overLimit(d, th) {
+  const plan = scanPlan(d), folders = plan.addFolders.length && layoutOf(d.detail).length + plan.addFolders.length - FOLDERS_MAX;
+  const repos = plan.addRepos.length && reposOf(d.detail).length + plan.addRepos.length - REPOS_MAX;
+  return folders > 0 ? tt(th, `A Space keeps at most ${FOLDERS_MAX} folders. Untick ${folders} in step 1.`, `Space มีได้ไม่เกิน ${FOLDERS_MAX} โฟลเดอร์ เอาติ๊กออก ${folders} รายการในขั้นที่ 1`)
+    : repos > 0 ? tt(th, `A Space keeps at most ${REPOS_MAX} repos. Untick ${repos} in step 1.`, `Space มีได้ไม่เกิน ${REPOS_MAX} repo เอาติ๊กออก ${repos} รายการในขั้นที่ 1`) : "";
+}
+
 /** Why setup can't finish with this folder yet, or "". */
 export function scanBlocks(d, th) {
   if (d.scanning) return tt(th, "Century is still reading the folder. Try again in a moment.", "Century กำลังอ่านโฟลเดอร์อยู่ ลองอีกครั้งในอีกสักครู่");
   const s = scanOf(d);
-  return s?.isRepo && !s.workspace ? scanNote(d, th) : "";
+  if (s?.isRepo && !s.workspace) return scanNote(d, th);
+  return overLimit(d, th);
 }
 
 /** One line under the folder field: what Century found there. */
@@ -688,10 +700,18 @@ export function folderSection(d, th, wsFolder) {
   return hasScan(d) ? scanSection(d, th) : layoutSection(d, th, wsFolder);
 }
 
+/** "Select all" for what is only in this folder; "Clear all" once everything is ticked. */
+function tickAll(mine, ticks, th) {
+  const open = mine.filter((m) => !m.blocked);
+  if (open.length < 2) return "";
+  const all = open.every((m) => ticks[`add:${m.name}`]);
+  return `<button type="button" class="fr-text-btn se-tick-all" data-act="se-scan-all" data-id="${all ? "none" : "all"}">${esc(all ? tt(th, "Clear all", "เอาออกทั้งหมด") : tt(th, "Select all", "เลือกทั้งหมด"))}</button>`;
+}
+
 function scanSection(d, th) {
   const { here, mine, missing } = scanGroups(d), t = d.scanTicks || {};
   const n = (files) => files >= 500 ? tt(th, "500+ files", "500+ ไฟล์") : tt(th, `${files} ${files === 1 ? "file" : "files"}`, `${files} ไฟล์`);
-  const tick = (key, on, label) => `<input type="checkbox" data-se-tick="${esc(key)}"${on ? " checked" : ""} aria-label="${esc(label)}" />`;
+  const tick = (key, on, label) => `<input type="checkbox" data-se-tick="${esc(key)}" data-focus="tick:${esc(key)}"${on ? " checked" : ""} aria-label="${esc(label)}" />`;
   const row = (name, sub, tail = "", lead = "") => {
     const inner = `${lead}${icon("folder", 14)}<code>${esc(name)}</code><small>${esc(sub)}</small>${tail}`;
     return `<li class="se-row se-scan-row">${inner}</li>`;
@@ -699,7 +719,7 @@ function scanSection(d, th) {
   const ok = `<span class="sw-pill ok">${esc(tt(th, "Already here", "มีอยู่แล้ว"))}</span>`;
   const warn = (text) => `<span class="se-pill-warn">${esc(text)}</span>`;
   const btn = (act, id, text, label) => `<button type="button" class="fr-btn" data-act="${act}" data-id="${esc(id)}" aria-label="${esc(label)}">${esc(text)}</button>`;
-  const group = (id, title, sub, kind, rows) => rows ? section(id, title, kind, th, `<p class="se-hint se-scan-sub">${esc(sub)}</p><ul class="se-list" role="list">${rows}</ul>`) : "";
+  const group = (id, title, sub, kind, rows, extra = "", problem = "") => rows ? section(id, title, kind, th, `<p class="se-hint se-scan-sub">${esc(sub)}</p>${problem ? `<p class="se-check is-bad" role="alert">${esc(problem)}</p>` : ""}<ul class="se-list" role="list">${rows}</ul>`, extra) : "";
 
   const hereRows = here.map((h) => {
     if (h.kind === "repo") return row(h.name, h.branch ? `branch ${h.branch}` : "", ok);
@@ -730,7 +750,7 @@ function scanSection(d, th) {
       btn("se-repo-pick", name, tt(th, "Use existing…", "ใช้ของเดิม…"), tt(th, `Use an existing folder for ${name}`, `ใช้โฟลเดอร์เดิมสำหรับ ${name}`)), tick(key, Boolean(t[key]), tt(th, `Clone ${name}`, `โคลน ${name}`)));
   }).join("");
   return group("scan-here", tt(th, "Matches the Space", "ตรงกับ Space"), tt(th, "Used as is. A file that differs keeps your version; you can settle it in Share resources after setup.", "ใช้ของเดิม ไฟล์ที่ไม่ตรงกันจะเก็บของคุณไว้ เลือกเวอร์ชันได้ใน Share resources หลังตั้งค่าเสร็จ"), "device", hereRows)
-    + group("scan-mine", tt(th, "Only in your folder", "มีเฉพาะในโฟลเดอร์คุณ"), tt(th, "Tick what everyone in the Space should get too. It is added when you finish setup.", "ติ๊กสิ่งที่อยากให้ทุกคนใน Space มีด้วย จะเพิ่มเมื่อตั้งค่าเสร็จ"), "space", mineRows)
+    + group("scan-mine", tt(th, "Only in your folder", "มีเฉพาะในโฟลเดอร์คุณ"), tt(th, "Tick what everyone in the Space should get too. It is added when you finish setup.", "ติ๊กสิ่งที่อยากให้ทุกคนใน Space มีด้วย จะเพิ่มเมื่อตั้งค่าเสร็จ"), "space", mineRows, tickAll(mine, t, th), overLimit(d, th))
     + group("scan-missing", tt(th, "Missing from your folder", "ยังไม่มีในโฟลเดอร์คุณ"), tt(th, "Ticked items are made when you finish setup.", "รายการที่ติ๊กจะถูกสร้างเมื่อตั้งค่าเสร็จ"), "device", missingRows);
 }
 
@@ -1189,6 +1209,11 @@ export function installSetupEdit(app) {
       if (d.repoPick?.name !== id || d.repoPick.state !== "match") return;
       await linkRepo(d, id, d.repoPick.path);
       app.announce(T(`${id} uses your folder.`, `${id} ใช้โฟลเดอร์เดิมแล้ว`));
+    },
+    "se-scan-all": async (d, id) => {
+      const ticks = scanGroups(d).mine.filter((m) => !m.blocked).map((m) => [`add:${m.name}`, id === "all"]);
+      d.scanTicks = { ...(d.scanTicks || {}), ...Object.fromEntries(ticks) };
+      paint();
     },
     "se-scan-use": async (d, id) => {
       const found = hasScan(d) && scanGroups(d).missing.find((m) => m.repo?.name === id)?.found;

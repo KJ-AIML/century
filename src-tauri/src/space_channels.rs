@@ -35,11 +35,11 @@ pub(crate) fn dispatch(team: &Team, op: &str, p: &Value) -> Result<Value, String
     match op {
         "desktop.spaceChannelOrder" => {
             let ids = order_ids(p)?;
-            relay(team, "POST", &format!("/v1/spaces/{space}/channels/order"), &json!({ "ids": ids }))
+            relay(team, p, "POST", &format!("/v1/spaces/{space}/channels/order"), &json!({ "ids": ids }))
         }
         "desktop.spaceChannelUpdate" => {
             let channel = plain_id(p, "channelId")?;
-            relay(team, "PATCH", &format!("/v1/spaces/{space}/channels/{channel}"), &update_body(p)?)
+            relay(team, p, "PATCH", &format!("/v1/spaces/{space}/channels/{channel}"), &update_body(p)?)
         }
         // Turn-taking (store/turns.rs): who answers an unaddressed post. Saved on the relay
         // for every device when it stores channel turns (`channelTurns`), else on this device.
@@ -76,13 +76,12 @@ pub(crate) fn dispatch(team: &Team, op: &str, p: &Value) -> Result<Value, String
             if confirm.is_empty() {
                 return Err("Type the channel name to confirm.".into());
             }
-            let mut res = relay(team, "DELETE", &format!("/v1/spaces/{space}/channels/{channel}"), &json!({ "confirm": confirm }))?;
+            let joined = team.local_space_for(p, space)?;
+            let mut res = relay(team, p, "DELETE", &format!("/v1/spaces/{space}/channels/{channel}"), &json!({ "confirm": confirm }))?;
             // W3: this device's card for the channel stops syncing and is archived at once.
-            res["localClosed"] = team
-                .store()
-                .team("space-channel-closed", &json!({ "spaceId": space, "channelId": channel }))
-                .map(|r| r["closed"].clone())
-                .unwrap_or(Value::Null);
+            res["localClosed"] = joined
+                .and_then(|id| team.store().team("space-channel-closed", &json!({ "spaceId": id, "channelId": channel })).ok())
+                .map_or(Value::Null, |r| r["closed"].clone());
             Ok(res)
         }
         "desktop.spaceMessageMeta" => {
@@ -105,7 +104,7 @@ pub(crate) fn dispatch(team: &Team, op: &str, p: &Value) -> Result<Value, String
             let device = team.store().team("space-device-info", &json!({}))?;
             let path = format!("/v1/spaces/{space}/channels/{channel}/messages/{message}");
             let (method, path, body) = message_request(op, &path, p, &device)?;
-            let res = relay(team, method, &path, &body)?;
+            let res = team.space_api(method, &path, Some(&body)).map_err(friendly)?;
             remember_meta(team, space, channel, &json!([res["meta"].clone()]));
             Ok(res)
         }
@@ -132,7 +131,7 @@ pub(crate) fn dispatch(team: &Team, op: &str, p: &Value) -> Result<Value, String
             let (mut removed, mut freed) = (0, 0);
             let mut res = Value::Null;
             for part in ids.chunks(DELETE_FILES_MAX) {
-                res = relay(team, "DELETE", &path, &json!({ "ids": part, "by": by }))?;
+                res = team.space_api("DELETE", &path, Some(&json!({ "ids": part, "by": by }))).map_err(friendly)?;
                 removed += res["removed"].as_i64().unwrap_or(0);
                 freed += res["freed"].as_i64().unwrap_or(0);
                 // The cards on this device say "deleted" at once, before the next sync.
@@ -189,8 +188,9 @@ pub fn refresh_message_overlay(db: &std::path::Path, task: &str) {
     }
 }
 
-fn relay(team: &Team, method: &str, path: &str, body: &Value) -> Result<Value, String> {
-    team.space_api(method, path, Some(body)).map_err(friendly)
+/// For what the setup screen can change too: see `Team::space_api_for`.
+fn relay(team: &Team, p: &Value, method: &str, path: &str, body: &Value) -> Result<Value, String> {
+    team.space_api_for(p, method, path, Some(body)).map_err(friendly)
 }
 
 /// The relay's catch-all 404; Space or channel misses on a current relay name what is missing.
