@@ -36,15 +36,17 @@ fn status(app: &AppHandle, check: &Check) -> Value {
 }
 
 pub(crate) async fn check(app: &AppHandle) -> Result<Value, String> {
+    // Waits for Century's own look, so a click never fails because of it.
     let state = app.state::<Updates>();
-    let mut check = state
-        .0
-        .try_lock()
-        .map_err(|_| "Update already in progress.")?;
+    let mut check = state.0.lock().await;
+    look(app, &mut check).await
+}
+
+async fn look(app: &AppHandle, check: &mut Check) -> Result<Value, String> {
     if !enabled(app) {
         return Err("Updates are not configured for this build.".into());
     }
-    check.pending = None;
+    // Kept until there is an answer: without a network a found update stays installable.
     check.failed = true;
     let updater = app
         .updater_builder()
@@ -57,17 +59,43 @@ pub(crate) async fn check(app: &AppHandle) -> Result<Value, String> {
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
         .map(|t| t.as_millis() as i64);
-    Ok(status(app, &check))
+    Ok(status(app, check))
 }
 
+/// Century stays open for days while agents are on call, so one look at the start is not enough.
+const EVERY: Duration = Duration::from_secs(4 * 60 * 60);
+
 pub(crate) fn startup(app: AppHandle) {
-    tauri::async_runtime::spawn(async move {
-        if let Ok(info) = check(&app).await {
-            if info["version"].is_string() {
-                let _ = app.emit_to("main", "century-update-available", info);
+    if !enabled(&app) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let mut told = None;
+        loop {
+            let found = tauri::async_runtime::block_on(async {
+                // Not during a check or an installation that the owner started.
+                let state = app.state::<Updates>();
+                let mut check = state.0.try_lock().ok()?;
+                look(&app, &mut check).await.ok()
+            });
+            if let Some(info) = found {
+                if news(&mut told, &info) {
+                    let _ = app.emit_to("main", "century-update-available", info);
+                }
             }
+            std::thread::sleep(EVERY);
         }
     });
+}
+
+/// Each version is announced once.
+fn news(told: &mut Option<String>, info: &Value) -> bool {
+    let found = info["version"].as_str();
+    let new = found.is_some() && found != told.as_deref();
+    if new {
+        *told = found.map(str::to_owned);
+    }
+    new
 }
 
 pub(crate) async fn cached(app: &AppHandle) -> Result<Value, String> {
@@ -105,10 +133,7 @@ fn confirm(expected: Option<&str>, payload: &Value) -> Result<(), String> {
 
 pub(crate) async fn install(app: &AppHandle, payload: &Value) -> Result<Value, String> {
     let state = app.state::<Updates>();
-    let check = state
-        .0
-        .try_lock()
-        .map_err(|_| "Update already in progress.")?;
+    let check = state.0.lock().await;
     let update = check.pending.as_ref().ok_or("No update available.")?;
     confirm(Some(&update.version), payload)?;
     update
@@ -142,6 +167,15 @@ mod tests {
         }
         assert_eq!(events[0], json!({"downloaded":3,"total":null}));
         assert_eq!(events.last().unwrap(), &json!({"downloaded":10,"total":10}));
+    }
+
+    #[test]
+    fn a_version_found_again_and_again_is_announced_once() {
+        let mut told = None;
+        let found = |v: Value| json!({ "version": v });
+        let heard: Vec<bool> = [json!(null), json!("0.1.4"), json!("0.1.4"), json!(null), json!("0.1.4"), json!("0.1.5")]
+            .into_iter().map(|v| news(&mut told, &found(v))).collect();
+        assert_eq!(heard, [false, true, false, false, false, true]);
     }
 
     #[test]

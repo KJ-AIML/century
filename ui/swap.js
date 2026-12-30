@@ -19,18 +19,20 @@ const ENOUGH = 30;
 
 let limits = new Map(); // provider → {left, resetAt}
 
+/** The 5-hour and weekly windows of the account that `provider`'s own CLI uses on this computer. */
+export function planRows(live, provider) {
+  const acc = (live?.accounts || []).find((a) => a.id === "native:" + provider && a.status !== "error");
+  return (acc?.groups || []).filter((g) => !/review/i.test(g.title || "")).flatMap((g) => g.rows || [])
+    .filter((r) => /^(5-hour|Weekly) limit$/i.test(r.label || "") && Number.isFinite(r.remainingPercent));
+}
+
 /** Keeps the lowest 5-hour or weekly window of each CLI's own account. Returns whether it changed. */
 export function noteQuotas(live) {
   const next = new Map();
   for (const acc of live?.accounts || []) {
-    if (acc.id !== "native:" + acc.provider || acc.status === "error") continue;
-    for (const group of acc.groups || []) {
-      if (/review/i.test(group.title || "")) continue;
-      for (const row of group.rows || []) {
-        if (!/^(5-hour|Weekly) limit$/i.test(row.label || "") || !Number.isFinite(row.remainingPercent)) continue;
-        const seen = next.get(acc.provider);
-        if (!seen || row.remainingPercent < seen.left) next.set(acc.provider, { left: row.remainingPercent, resetAt: Number(row.resetAtMs) || 0 });
-      }
+    for (const row of planRows(live, acc.provider)) {
+      const seen = next.get(acc.provider);
+      if (!seen || row.remainingPercent < seen.left) next.set(acc.provider, { left: row.remainingPercent, resetAt: Number(row.resetAtMs) || 0 });
     }
   }
   const changed = JSON.stringify([...next]) !== JSON.stringify([...limits]);

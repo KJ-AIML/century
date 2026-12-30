@@ -63,6 +63,8 @@ export function updateNotice(u, t) {
 export function updateController({ state, invoke, repaint, storage, showInstall }) {
   let listening = false;
   let generation = 0;
+  let busy = false;
+  let missed = null;
   const set = value => { state.updates = value; repaint(); };
   function apply(info, startup) {
     const phase = info.enabled === false ? "off" : info.failed ? "error" :
@@ -86,7 +88,9 @@ export function updateController({ state, invoke, repaint, storage, showInstall 
     if (listen) {
       await Promise.allSettled([
         listen("century-update-available", ({ payload }) => {
-          if (!generation) apply(payload, true);
+          // Century looks every few hours. Never over a check or an installation you started.
+          if (busy) missed = payload;
+          else apply(payload, true);
         }),
         listen("century-update-progress", ({ payload }) => {
           if (state.updates?.phase === "installing") set({ ...state.updates, downloaded: payload.downloaded, total: payload.total });
@@ -106,6 +110,7 @@ export function updateController({ state, invoke, repaint, storage, showInstall 
     if (installing && (u.phase !== "available" || !u.version)) return;
     if (!installing && name !== "update-check") return;
     generation++;
+    busy = true;
     set({ ...u, phase: installing ? "installing" : "checking", notice: false, downloaded: 0, total: null });
     try {
       if (installing) {
@@ -114,6 +119,12 @@ export function updateController({ state, invoke, repaint, storage, showInstall 
       } else apply(await invoke("desktop.checkForUpdate"), false);
     } catch (error) {
       set({ phase: "error", installFailed: installing, offline: globalThis.navigator?.onLine === false || /offline|dns|connect/i.test(String(error)) });
+    } finally {
+      busy = false;
+      // Century announces a version once: do not lose it when your own check found no answer.
+      const found = missed;
+      missed = null;
+      if (found && !installing && state.updates.phase === "error") apply(found, true);
     }
   }
   return { start, action };

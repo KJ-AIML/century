@@ -38,7 +38,8 @@ export function contextMeter(session, th = chatTh()) {
   const tip = c.state === "full"
     ? T(`Stopped because its context is full${c.reason ? " (" + c.reason + ")" : ""}`, `หยุดเพราะบริบทเต็ม${c.reason ? " (" + c.reason + ")" : ""}`, th)
     : T(`Context ${c.pct}% used${from ? " · from " + from : ""}. The CLI compacts it by itself.`, `ใช้บริบทไป ${c.pct}%${from ? " · จาก" + from : ""} CLI บีบอัดเองอัตโนมัติ`, th);
-  return `<span class="ctx-meter" data-level="${c.level}" title="${esc(tip)}"><i aria-hidden="true" style="--ctx:${c.pct ?? 100}%"></i>${esc(words)}</span>`;
+  // Often inside a row's button, so not a button itself; the session page has one for the keyboard.
+  return `<span class="ctx-meter" data-level="${c.level}" data-act="context-panel" data-id="${esc(session.id)}" title="${esc(tip)}"><i aria-hidden="true" style="--ctx:${c.pct ?? 100}%"></i>${esc(words)}</span>`;
 }
 
 const restartButton = (id, label, cls, disabled = false) =>
@@ -54,7 +55,8 @@ export function contextCard(session, th = chatTh()) {
       `หยุด · บริบทเต็ม${c.reason ? " (" + c.reason + ")" : ""} เริ่มใหม่พร้อมสรุปจะเปิดเซสชันใหม่ที่ใช้ชื่อ การ์ด และห้องเดิม`, th))}</span></p>`
     : restarting ? `<p class="run-hint" role="status">${esc(T("Restarting with a summary…", "กำลังเริ่มใหม่พร้อมสรุป…", th))}</p>` : "";
   const line = c.pct !== null || c.state === "full"
-    ? `${contextMeter(session, th)}<small>${esc(T("Display only: the CLI compacts its own context.", "แสดงอย่างเดียว: CLI บีบอัดบริบทเอง", th))}${c.restarts ? esc(T(` · restarted with a summary ${c.restarts}×`, ` · เริ่มใหม่พร้อมสรุป ${c.restarts} ครั้ง`, th)) : ""}</small>`
+    ? `${contextMeter(session, th)}<small>${esc(T("Display only: the CLI compacts its own context.", "แสดงอย่างเดียว: CLI บีบอัดบริบทเอง", th))}${c.restarts ? esc(T(` · restarted with a summary ${c.restarts}×`, ` · เริ่มใหม่พร้อมสรุป ${c.restarts} ครั้ง`, th)) : ""}</small>` +
+      `<button type="button" class="button compact" data-act="context-panel" data-id="${esc(session.id)}" aria-haspopup="dialog">${esc(T("Context and limits", "บริบทและโควตา", th))}</button>`
     : "";
   const acts = c.state === "full" || restarting ? `<div class="ctx-acts">${restartButton(session.id, T("Restart with summary", "เริ่มใหม่พร้อมสรุป", th), "button compact primary", restarting)}</div>` : "";
   return `<div class="ctx-row" data-ctx="${esc(c.level)}">${line ? `<div class="ctx-line">${line}</div>` : ""}${note}${acts}</div>`;

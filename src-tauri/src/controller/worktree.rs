@@ -1,8 +1,9 @@
 //! Optional per-session git worktrees. Each session gets its own branch and checkout
 //! beside the project folder, so parallel agents never edit the same files.
 use serde_json::{json, Value};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 const DIFF_BYTE_LIMIT: usize = 256 * 1024;
 pub(crate) const CHECKPOINT_MAX_FILE_BYTES: u64 = 20 * 1024 * 1024; // 20 MB
@@ -152,7 +153,170 @@ pub(crate) fn create_from(repo: &Path, label: &str, start_point: &str) -> Result
     }
     let target = path.to_string_lossy().into_owned();
     git(repo, &["worktree", "add", "-b", &branch, &target, start_point])?;
+    copy_included(repo, &path);
     Ok((path, branch))
+}
+
+/// The file in which a project lists what else a new worktree needs, in .gitignore's syntax.
+const INCLUDE: &str = ".worktreeinclude";
+const INCLUDE_MAX_FILES: usize = 500;
+const INCLUDE_MAX_BYTES: u64 = 50 * 1024 * 1024;
+
+const INCLUDE_MAX_LIST: u64 = 1024 * 1024;
+
+/// Copies local files such as `.env`, which git does not bring along. Only files that git ignores
+/// in the project AND in the new worktree (its branch can have another `.gitignore`, and a file it
+/// does not ignore would be committed), and that `.worktreeinclude` names; never a link, and never
+/// over a file that is there. The worktree is good without them, so nothing here fails it.
+/// Returns how many were copied.
+fn copy_included(repo: &Path, tree: &Path) -> usize {
+    let Ok(root) = git_readonly(repo, &["rev-parse", "--show-toplevel"]).map(PathBuf::from) else { return 0 };
+    let list = root.join(INCLUDE);
+    if !list.symlink_metadata().is_ok_and(|m| m.is_file()) {
+        return 0;
+    }
+    let mut names = named_files(&root, &list).unwrap_or_default();
+    // git refuses a whole list when one name is behind a link.
+    // A copied .gitignore could undo, for the files copied with it, what is checked next.
+    let rules = |n: &String| n.rsplit('/').next().is_some_and(|f| f.eq_ignore_ascii_case(".gitignore"));
+    names.retain(|n| !rules(n) && real_folders(&root, n) && real_folders(tree, n));
+    let names = ignored(tree, &ignored(&root, &names));
+    let (mut files, mut left) = (0, INCLUDE_MAX_BYTES);
+    for name in &names {
+        if files == INCLUDE_MAX_FILES {
+            eprintln!("century: {INCLUDE} names too much; copied {files} files into {}", tree.display());
+            break;
+        }
+        match copy_new(&root, tree, name, left) {
+            Ok(bytes) => {
+                files += 1;
+                left -= bytes;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => {
+                eprintln!("century: {name} was not copied into {}: {e}", tree.display());
+                // It grew while it was read: what is left was spent on it.
+                if e.kind() == std::io::ErrorKind::FileTooLarge {
+                    break;
+                }
+            }
+        }
+    }
+    files
+}
+
+/// The untracked files that `list` names. Reads a bounded part of git's answer.
+fn named_files(root: &Path, list: &Path) -> std::io::Result<Vec<String>> {
+    let mut from = std::ffi::OsString::from("--exclude-from=");
+    from.push(list);
+    let mut child = git_piped(root)
+        .args(["--no-optional-locks", "ls-files", "--others", "--ignored", "-z"])
+        .arg(from)
+        .stdin(Stdio::null())
+        .spawn()?;
+    let mut out = Vec::new();
+    let read = child.stdout.take().map(|o| o.take(INCLUDE_MAX_LIST).read_to_end(&mut out));
+    let _ = child.kill(); // Nothing to stop unless the answer was longer than the bound.
+    let _ = child.wait();
+    read.transpose()?;
+    if out.len() as u64 == INCLUDE_MAX_LIST {
+        eprintln!("century: {INCLUDE} names too much; only the first files are looked at");
+    }
+    // A name that was cut off has no end mark. A repository inside is listed as a folder ("x/").
+    let whole = out.iter().rposition(|b| *b == 0).map_or(0, |end| end + 1);
+    Ok(names(&out[..whole]).filter(|n| !n.ends_with('/')).collect())
+}
+
+/// Those of `names` that git ignores in the checkout `dir`; empty when git cannot tell.
+fn ignored(dir: &Path, list: &[String]) -> Vec<String> {
+    if list.is_empty() {
+        return Vec::new();
+    }
+    let ask = || -> std::io::Result<Vec<String>> {
+        let mut child = git_piped(dir).args(["check-ignore", "-z", "--stdin"]).stdin(Stdio::piped()).spawn()?;
+        let (stdin, input) = (child.stdin.take(), list.join("\0") + "\0");
+        // On its own thread: git answers while it still reads.
+        let writer = std::thread::spawn(move || stdin.map(|mut s| s.write_all(input.as_bytes())));
+        let out = child.wait_with_output()?;
+        let _ = writer.join();
+        if !out.status.success() {
+            return Ok(Vec::new()); // 1: none is ignored. 128: git failed.
+        }
+        Ok(names(&out.stdout).collect())
+    };
+    ask().unwrap_or_default()
+}
+
+fn names(list: &[u8]) -> impl Iterator<Item = String> + '_ {
+    list.split(|b| *b == 0).filter(|n| !n.is_empty()).filter_map(|n| String::from_utf8(n.to_vec()).ok())
+}
+
+fn git_piped(dir: &Path) -> Command {
+    let mut command = Command::new("git");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    command.arg("-C").arg(dir).stdout(Stdio::piped()).stderr(Stdio::null());
+    command
+}
+
+/// Every folder of `name` under `root` is a real folder or not there yet: no link, no junction.
+fn real_folders(root: &Path, name: &str) -> bool {
+    Path::new(name).ancestors().skip(1).filter(|p| !p.as_os_str().is_empty()).all(|p| {
+        match root.join(p).symlink_metadata() {
+            Ok(m) => m.is_dir(),
+            Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        }
+    })
+}
+
+/// Copies one regular file of at most `max` bytes to a place where nothing is yet.
+fn copy_new(root: &Path, tree: &Path, name: &str, max: u64) -> std::io::Result<u64> {
+    let mut read = std::fs::OpenOptions::new();
+    read.read(true);
+    let mut write = std::fs::OpenOptions::new();
+    write.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        read.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        read.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let source = read.open(root.join(name))?;
+    let meta = source.metadata()?;
+    if !meta.is_file() {
+        return Err(std::io::Error::other("it is not a regular file"));
+    }
+    if meta.len() > max {
+        return Err(std::io::Error::other("the files are too large together"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        write.mode(meta.permissions().mode() & 0o777);
+    }
+    let target = tree.join(name);
+    if let Some(folder) = target.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    if !real_folders(tree, name) {
+        return Err(std::io::Error::other("its folder is a link"));
+    }
+    let mut copy = write.open(&target)?;
+    // What is read counts, not the size from before: the file can grow meanwhile.
+    let done = std::io::copy(&mut source.take(max.saturating_add(1)), &mut copy)
+        .and_then(|n| if n > max { Err(std::io::ErrorKind::FileTooLarge.into()) } else { Ok(n) });
+    if done.is_err() {
+        drop(copy);
+        let _ = std::fs::remove_file(&target);
+    }
+    done
 }
 
 /// Returns the `origin` remote URL of a repository, if configured.
@@ -781,6 +945,84 @@ mod tests {
         remove(&repo, &path, &branch);
         assert!(!path.exists(), "removed worktree directory should be gone");
         assert!(git(&repo, &["rev-parse", "--verify", &branch]).is_err(), "removed branch should be gone");
+    }
+
+    #[test]
+    fn a_new_worktree_gets_the_ignored_files_the_project_names() {
+        if Command::new("git").arg("--version").output().is_err() {
+            return;
+        }
+        let dir = tempfile::TempDir::new().unwrap();
+        let repo = dir.path().join("shop");
+        std::fs::create_dir_all(repo.join("api")).unwrap();
+        let write = |name: &str, text: &str| std::fs::write(repo.join(name), text).unwrap();
+        let run = |args: &[&str]| assert!(Command::new("git").arg("-C").arg(&repo).args(args)
+            .output().unwrap().status.success(), "{args:?}");
+        run(&["init", "-q"]);
+        write(".gitignore", ".env*\n*.log\n");
+        write("README.md", "committed");
+        run(&["add", "."]);
+        run(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"]);
+        write(".env", "KEY=1");
+        write("api/.env.local", "KEY=2");
+        write("big.log", "not named");
+        write("draft.txt", "named, but git does not ignore it");
+        write("README.md", "changed here only");
+        // Without the list nothing is copied.
+        let (plain, _) = create(&repo, "plain").unwrap();
+        assert!(!plain.join(".env").exists());
+        write(".worktreeinclude", "# local settings\n.env*\ndraft.txt\nREADME.md\n");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("/etc/hosts", repo.join(".env.link")).unwrap();
+        let (tree, _) = create(&repo, "full").unwrap();
+        assert_eq!(std::fs::read_to_string(tree.join(".env")).unwrap(), "KEY=1");
+        assert_eq!(std::fs::read_to_string(tree.join("api/.env.local")).unwrap(), "KEY=2");
+        assert_eq!(std::fs::read_to_string(tree.join("README.md")).unwrap(), "committed");
+        for stays in ["big.log", "draft.txt", ".env.link", ".worktreeinclude"] {
+            assert!(tree.join(stays).symlink_metadata().is_err(), "{stays}");
+        }
+        assert_eq!(git(&tree, &["status", "--porcelain"]).unwrap(), "", "the new worktree is clean");
+        assert_eq!(copy_included(&repo, &tree), 0, "never over a file that is there");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |p: &Path| p.metadata().unwrap().permissions().mode() & 0o777;
+            std::fs::set_permissions(repo.join(".env"), std::fs::Permissions::from_mode(0o600)).unwrap();
+            let (out, (other, _)) = (dir.path().join("out"), create(&repo, "linked").unwrap());
+            assert_eq!(mode(&other.join(".env")), 0o600, "a private file stays private");
+            std::fs::create_dir(&out).unwrap();
+            std::fs::remove_dir_all(other.join("api")).unwrap();
+            std::fs::remove_file(other.join(".env")).unwrap();
+            std::os::unix::fs::symlink(&out, other.join("api")).unwrap();
+            assert_eq!(copy_included(&repo, &other), 1);
+            assert!(!out.join(".env.local").exists(), "never through a link out of the worktree");
+        }
+        // Too large: no part of it stays, and the next one still fits.
+        assert!(copy_new(&repo, &dir.path().join("small"), ".env", 4).is_err());
+        assert!(!dir.path().join("small/.env").exists());
+        assert_eq!(copy_new(&repo, &dir.path().join("small"), ".env", 5).unwrap(), 5);
+        assert!(copy_new(&repo, &dir.path().join("small"), "api", 5).is_err(), "a folder is not a file");
+        // Local rules of a folder are not copied: they could undo the ones that were checked.
+        write(".worktreeinclude", ".env*\napi/.gitignore\nhuge.log\n");
+        write(".gitignore", ".env*\n*.log\napi/.gitignore\n");
+        write("api/.gitignore", "!.env.other\n");
+        write("api/.env.kept", "KEY=3");
+        std::fs::File::create(repo.join("huge.log")).unwrap().set_len(INCLUDE_MAX_BYTES + 1).unwrap();
+        run(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "rules", ".gitignore"]);
+        let (rules, _) = create(&repo, "rules").unwrap();
+        assert!(rules.join("api/.env.kept").exists());
+        assert!(!rules.join("api/.gitignore").exists() && !rules.join("huge.log").exists());
+        assert_eq!(git(&rules, &["status", "--porcelain"]).unwrap(), "", "clean after the whole copy");
+        // A branch that does not ignore .env must not get one: `git add -A` would commit it.
+        run(&["checkout", "-q", "-b", "older"]);
+        write(".gitignore", "api/\n");
+        write(".worktreeinclude", ".env*\n");
+        run(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "other rules", ".gitignore"]);
+        run(&["checkout", "-q", "-"]);
+        let (old, _) = create_from(&repo, "old", "older").unwrap();
+        assert!(!old.join(".env").exists());
+        assert!(old.join("api/.env.local").exists(), "both ignore this one");
+        assert_eq!(git(&old, &["status", "--porcelain"]).unwrap(), "");
     }
 
     #[test]

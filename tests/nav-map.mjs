@@ -167,6 +167,7 @@ export const DESTINATIONS = [
   { when: (d) => (d.act === "nav" && d.view === "settings") || d.act === "settings-page", expect: () => ({ screen: "settings", crumb: "Settings", notExists: "body.in-space" }) },
   { when: (d) => d.act === "nav" && d.view === "projects", expect: () => ({ screen: "projects", crumb: "All projects", heading: "Projects", notExists: "body.in-space" }) },
   { when: (d) => d.act === "example", expect: () => ({ screen: "examples", crumb: "Examples" }) },
+  { when: (d) => d.act === "context-panel", expect: () => ({ exists: "#quota-popover:popover-open .ctx-panel", stays: true }) },
   { when: (d) => d.act === "quota-menu", expect: () => ({ exists: "#quota-popover:popover-open", stays: true }) },
   { when: (d) => d.act === "workspace-terminal", expect: () => ({ exists: "#terminal-dock[open], body[data-screen=terminal]" }) },
   { when: (d) => ["aw-ask", "aw-assign", "task-people", "read-log"].includes(d.act), expect: () => modal() },

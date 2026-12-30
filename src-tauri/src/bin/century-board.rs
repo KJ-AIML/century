@@ -762,11 +762,16 @@ fn post(store: &Store, db: &std::path::Path, args: &[String], command: &str) -> 
         };
         request["attachments"] = json!(attachments::cli_attach(db, &task, &files)?);
     }
+    let text = request["body"].as_str().unwrap_or("").to_owned();
     let mut posted = store.apply("message.post", request)?;
+    let notice = posted["taskId"].as_str().and_then(|task| store.mention_notice(task, &text));
     if !files.is_empty() {
         let mut rows = json!([posted]);
         attachments::cli_annotate(db, &mut rows);
         posted = rows[0].take();
+    }
+    if let Some(notice) = notice {
+        posted["notice"] = json!(notice);
     }
     Ok(posted)
 }

@@ -81,7 +81,7 @@ assert.match(contextCard(by("gus")), /data-act="context-restart" data-id="gus"/)
 assert.match(contextCard(by("cx")), /Restarting with a summary…/);
 assert.match(contextCard(by("cx")), /data-act="context-restart" data-id="cx" disabled/, "no second restart while it runs");
 assert.match(contextCard(by("cal")), /Display only: the CLI compacts its own context/);
-assert.doesNotMatch(contextCard(by("cal")), /data-act=/, "no action while it works normally");
+assert.doesNotMatch(contextCard(by("cal")), /context-restart/, "no action while it works normally");
 assert.equal(contextCard(by("new")), "", "unknown: nothing");
 assert.equal(contextCard(by("far")), "", "another device's agent");
 const page = sessionsPage({ workspaceId: "w", view: "sessions", sessionId: "cal", data, settings: {} });
@@ -95,6 +95,31 @@ const prof = { sessionId: "gus", provider: "Grok", role: "", persona: "", instru
   tools: { allow: [], deny: [] }, mcpServers: [], mcpExclusive: false, secretKeys: [], missingSecrets: [], editable: true, support: { instructions: "pointer", mcp: false, tools: true } };
 assert.doesNotMatch(agentProfileDialog({ data, settings: {}, ap: { sessionId: "gus", data: prof, draft: draftFrom(prof), templates: [], checks: {} } }), /contextMode|Compact/);
 assert.equal(profilePayload("gus", draftFrom(prof)).contextCare, undefined);
+
+// ---------- the panel behind the meter: context, and the limits of the agent's account ----------
+const { contextPanel } = await import("../ui/context-panel.js");
+const rows = (left, week) => [{ title: "Usage", rows: [{ label: "5-hour limit", remainingPercent: left, resetAtMs: now + 38 * 60000 }, { label: "Weekly limit", remainingPercent: week, resetAtMs: now + 3 * 86400000 }] }, { title: "Code review", rows: [{ label: "Weekly limit", remainingPercent: 1 }] }];
+const pane = (id, over = {}) => contextPanel({ data, liveQuotas: { accounts: [{ id: "native:Claude", provider: "Claude", groups: rows(82, 40) }, { id: "file:x", provider: "Claude", groups: rows(3, 3) }, { id: "native:Codex", provider: "Codex", groups: rows(12, 61) }] }, ...over }, id, now);
+by("cal").context = ctx({ pct: 62, used: 248000, window: 400000 });
+assert.match(pane("cal"), /<h2>Cal &lt;b&gt;<\/h2><span>Claude Code<\/span>/, "name escaped");
+assert.match(pane("cal"), /248k of 400k tokens.*62% used.*ix-meter info.*Claude Code makes room by itself/);
+assert.match(pane("cal"), /5-hour limit.*82% left.*ix-meter ok.*Resets in 38 min.*Weekly limit.*40% left.*ix-meter warn/);
+assert.doesNotMatch(pane("cal"), /[^0-9][13]% left/, "only its own account, without code review");
+assert.match(pane("cx"), /12% left.*ix-meter danger/);
+by("cal").context = ctx({ pct: 30, used: 248000, window: 400000 });
+assert.doesNotMatch(pane("cal"), /248k/, "an old token count does not stand beside a newer percentage");
+assert.match(pane("gus"), /ix-meter danger.*Stopped because its context is full/);
+assert.match(pane("gus"), /No limit report for Grok on this computer/);
+assert.match(pane("gus", { liveQuotas: null, liveQuotasLoading: "all" }), /Checking limits/);
+assert.match(pane("new"), /No reading yet/);
+by("max").authKey = "KEY";
+assert.match(pane("max"), /uses an API key, so it has no plan limits/);
+assert.equal(pane("gone"), "");
+setChatLang({ settings: { language: "th" } });
+assert.match(pane("cal"), /โควตาของบัญชีนี้.*รอบ 5 ชั่วโมง.*เหลือ 82%/);
+setChatLang({});
+assert.match(contextMeter(by("cal")), /data-act="context-panel" data-id="cal"/);
+assert.match(contextCard(by("cal")), /<button type="button"[^>]*data-act="context-panel" data-id="cal"/, "the session page has a button for the keyboard");
 
 // ---------- the app wires the actions ----------
 const appJs = readFileSync(new URL("../ui/app.js", import.meta.url), "utf8");

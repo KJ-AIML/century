@@ -134,7 +134,6 @@ const TEXT = {
   "Claude closed right after it started.": "Claude ปิดไปทันทีหลังเริ่ม",
   "Claude closed right after it started. Gave up after 3 tries.": "Claude ปิดไปทันทีหลังเริ่ม ลอง 3 ครั้งแล้วจึงหยุด",
   "Codex stopped right after it started.": "Codex หยุดไปทันทีหลังเริ่ม",
-  "Update already in progress.": "กำลังอัปเดตอยู่แล้ว",
   "No update available.": "ไม่มีอัปเดตใหม่",
   "Git took longer than 10 seconds. Retry, or review a smaller change.": "Git ใช้เวลาเกิน 10 วินาที ลองอีกครั้ง หรือดูการเปลี่ยนแปลงให้น้อยลง",
   "Enter a commit message before committing.": "เขียนข้อความก่อน commit",

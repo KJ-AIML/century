@@ -11,6 +11,7 @@ function fixture(storage = new Map()) {
     state, invoke(op, payload) {
       calls.push([op, payload]);
       if (op === "desktop.installUpdate") return new Promise(() => {});
+      if (op === "desktop.checkForUpdate" && state.fail) return Promise.reject("no answer");
       return available;
     },
     repaint() {}, showInstall() {},
@@ -48,6 +49,33 @@ test("manual check, single install of confirmed version and progress", async () 
     assert.equal(f.state.updates.downloaded, 100);
     assert.equal(f.state.updates.total, total);
   }
+});
+
+test("a version found while Century stays open is announced, but not over an installation", async () => {
+  const f = fixture();
+  await f.start();
+  await f.controller.action("update-check");
+  const newer = { ...available, version: "0.1.9" };
+  f.events["century-update-available"]({ payload: newer });
+  assert.equal(f.state.updates.version, "0.1.9");
+  assert.equal(f.state.updates.notice, true);
+  void f.controller.action("update-install");
+  f.events["century-update-available"]({ payload: { ...available, version: "0.2.0" } });
+  assert.equal(f.state.updates.phase, "installing");
+  assert.equal(f.state.updates.version, "0.1.9");
+});
+
+test("a version found during your own check is not lost when that check fails", async () => {
+  const f = fixture();
+  await f.start();
+  f.state.fail = true;
+  const checking = f.controller.action("update-check");
+  f.events["century-update-available"]({ payload: { ...available, version: "0.3.0" } });
+  assert.equal(f.state.updates.phase, "checking");
+  await checking;
+  assert.equal(f.state.updates.version, "0.3.0");
+  assert.equal(f.state.updates.notice, true);
+  assert.equal(f.state.updates.phase, "available");
 });
 
 test("About states, escaped notes, Thai copy and indeterminate progress", () => {
