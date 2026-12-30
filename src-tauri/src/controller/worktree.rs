@@ -152,7 +152,60 @@ pub(crate) fn create_from(repo: &Path, label: &str, start_point: &str) -> Result
     }
     let target = path.to_string_lossy().into_owned();
     git(repo, &["worktree", "add", "-b", &branch, &target, start_point])?;
+    copy_included(repo, &path);
     Ok((path, branch))
+}
+
+/// Makes the folder of `target`; refused when a link in the checked-out branch leads out of `tree`.
+fn inside(tree: &Path, target: &Path) -> std::io::Result<()> {
+    let folder = target.parent().unwrap_or(tree);
+    let there = folder.ancestors().find(|p| p.exists()).unwrap_or(tree);
+    if !there.canonicalize()?.starts_with(tree.canonicalize()?) {
+        return Err(std::io::Error::other("its folder is a link out of the worktree"));
+    }
+    std::fs::create_dir_all(folder)
+}
+
+/// The file in which a project lists what else a new worktree needs, in .gitignore's syntax.
+const INCLUDE: &str = ".worktreeinclude";
+const INCLUDE_MAX_FILES: usize = 500;
+const INCLUDE_MAX_BYTES: u64 = 50 * 1024 * 1024;
+
+/// Copies local files such as `.env`, which git does not bring along. Only files that git ignores
+/// and `.worktreeinclude` names; never a link, and never over a file that is there. The worktree
+/// is good without them, so nothing here fails it. Returns how many were copied.
+fn copy_included(repo: &Path, tree: &Path) -> usize {
+    let Ok(root) = git_readonly(repo, &["rev-parse", "--show-toplevel"]).map(PathBuf::from) else { return 0 };
+    let list = root.join(INCLUDE);
+    if !list.symlink_metadata().is_ok_and(|m| m.is_file()) {
+        return 0;
+    }
+    let from = format!("--exclude-from={}", list.display());
+    // A repository inside is listed as a folder ("x/") and stays out.
+    let Ok(named) = git_raw(&root, &["--no-optional-locks", "ls-files", "--others", "--ignored", &from, "-z"]) else { return 0 };
+    if !named.status.success() {
+        return 0;
+    }
+    let (mut files, mut bytes) = (0, 0);
+    for name in String::from_utf8_lossy(&named.stdout).split('\0').filter(|n| !n.is_empty() && !n.ends_with('/')) {
+        let (source, target) = (root.join(name), tree.join(name));
+        let ignored = git_raw(&root, &["check-ignore", "-q", "--", name]).is_ok_and(|o| o.status.success());
+        let Ok(meta) = source.symlink_metadata() else { continue };
+        if !ignored || !meta.is_file() || target.symlink_metadata().is_ok() {
+            continue;
+        }
+        bytes += meta.len();
+        if files == INCLUDE_MAX_FILES || bytes > INCLUDE_MAX_BYTES {
+            eprintln!("century: {INCLUDE} names too much; copied {files} files into {}", tree.display());
+            break;
+        }
+        let copied = inside(tree, &target).and_then(|()| std::fs::copy(&source, &target));
+        match copied {
+            Ok(_) => files += 1,
+            Err(e) => eprintln!("century: {name} was not copied into {}: {e}", tree.display()),
+        }
+    }
+    files
 }
 
 /// Returns the `origin` remote URL of a repository, if configured.
@@ -781,6 +834,53 @@ mod tests {
         remove(&repo, &path, &branch);
         assert!(!path.exists(), "removed worktree directory should be gone");
         assert!(git(&repo, &["rev-parse", "--verify", &branch]).is_err(), "removed branch should be gone");
+    }
+
+    #[test]
+    fn a_new_worktree_gets_the_ignored_files_the_project_names() {
+        if Command::new("git").arg("--version").output().is_err() {
+            return;
+        }
+        let dir = tempfile::TempDir::new().unwrap();
+        let repo = dir.path().join("shop");
+        std::fs::create_dir_all(repo.join("api")).unwrap();
+        let write = |name: &str, text: &str| std::fs::write(repo.join(name), text).unwrap();
+        let run = |args: &[&str]| assert!(Command::new("git").arg("-C").arg(&repo).args(args)
+            .output().unwrap().status.success(), "{args:?}");
+        run(&["init", "-q"]);
+        write(".gitignore", ".env*\n*.log\n");
+        write("README.md", "committed");
+        run(&["add", "."]);
+        run(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"]);
+        write(".env", "KEY=1");
+        write("api/.env.local", "KEY=2");
+        write("big.log", "not named");
+        write("draft.txt", "named, but git does not ignore it");
+        write("README.md", "changed here only");
+        // Without the list nothing is copied.
+        let (plain, _) = create(&repo, "plain").unwrap();
+        assert!(!plain.join(".env").exists());
+        write(".worktreeinclude", "# local settings\n.env*\ndraft.txt\nREADME.md\n");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("/etc/hosts", repo.join(".env.link")).unwrap();
+        let (tree, _) = create(&repo, "full").unwrap();
+        assert_eq!(std::fs::read_to_string(tree.join(".env")).unwrap(), "KEY=1");
+        assert_eq!(std::fs::read_to_string(tree.join("api/.env.local")).unwrap(), "KEY=2");
+        assert_eq!(std::fs::read_to_string(tree.join("README.md")).unwrap(), "committed");
+        for stays in ["big.log", "draft.txt", ".env.link", ".worktreeinclude"] {
+            assert!(tree.join(stays).symlink_metadata().is_err(), "{stays}");
+        }
+        assert_eq!(git(&tree, &["status", "--porcelain"]).unwrap(), "", "the new worktree is clean");
+        assert_eq!(copy_included(&repo, &tree), 0, "never over a file that is there");
+        #[cfg(unix)]
+        {
+            let (out, other) = (dir.path().join("out"), dir.path().join("other"));
+            std::fs::create_dir(&out).unwrap();
+            std::fs::create_dir(&other).unwrap();
+            std::os::unix::fs::symlink(&out, other.join("api")).unwrap();
+            assert_eq!(copy_included(&repo, &other), 1);
+            assert!(!out.join(".env.local").exists(), "never through a link out of the worktree");
+        }
     }
 
     #[test]

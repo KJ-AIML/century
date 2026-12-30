@@ -50,6 +50,20 @@ test("manual check, single install of confirmed version and progress", async () 
   }
 });
 
+test("a version found while Century stays open is announced, but not over an installation", async () => {
+  const f = fixture();
+  await f.start();
+  await f.controller.action("update-check");
+  const newer = { ...available, version: "0.1.9" };
+  f.events["century-update-available"]({ payload: newer });
+  assert.equal(f.state.updates.version, "0.1.9");
+  assert.equal(f.state.updates.notice, true);
+  void f.controller.action("update-install");
+  f.events["century-update-available"]({ payload: { ...available, version: "0.2.0" } });
+  assert.equal(f.state.updates.phase, "installing");
+  assert.equal(f.state.updates.version, "0.1.9");
+});
+
 test("About states, escaped notes, Thai copy and indeterminate progress", () => {
   globalThis.document = { documentElement: {dataset: {theme:"dark"}} };
   const { state } = fixture();

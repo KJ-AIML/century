@@ -128,7 +128,30 @@ fn mentions_match_the_composer_rules() {
     assert!(ids("mail kj@Loki.dev").is_empty());
     assert!(ids("@Lokis").is_empty());
     assert!(ids("`@Loki` and ```\n@Loki\n```").is_empty());
-    assert_eq!(mentioned("@everyone", &roster), Mentions { ids: vec![], everyone: true });
+    assert_eq!(mentioned("@everyone", &roster), Mentions { everyone: true, ..Default::default() });
+}
+
+#[test]
+fn a_name_nobody_has_is_noticed() {
+    let roster = vec![("h".to_owned(), "Hussle".to_owned()), ("c".to_owned(), "Claude 2".to_owned())];
+    let unknown = |body: &str| mentioned(body, &roster).unknown;
+    assert_eq!(unknown("@Husle ช่วยดู @Hussle @hussle"), vec!["Husle", "hussle"]);
+    assert_eq!(unknown("@Loki-2, @Loki-2 and @Claude"), vec!["Loki-2", "Claude"]);
+    assert_eq!(unknown("@Lokiช่วยด้วย"), vec!["Loki"]);
+    assert_eq!(unknown("@สมชาย ช่วยดู"), vec!["สมชาย"]);
+    for fine in ["@You done", "@you", "@Everyone", "@Hussleช่วย", "a@b.co", "@types/node", "@example.com", "`@human`", "@ 5pm", "@2"] {
+        assert!(unknown(fine).is_empty(), "{fine}");
+    }
+}
+
+#[test]
+fn an_agent_hears_that_a_name_is_unknown() {
+    let (_dir, store, task, loki, _wings, _agatar) = room();
+    let task = field(&task, "id");
+    let notice = store.mention_notice(task, "@Lokii please look").unwrap();
+    assert!(notice.contains("called @Lokii,") && notice.contains(&format!("@{}", field(&loki, "name"))), "{notice}");
+    assert_eq!(store.mention_notice(task, "@Loki please look"), None);
+    assert_eq!(store.mention_notice(task, "nobody named"), None);
 }
 
 /// The PC side of the Space: Wings runs here, Loki is on the Mac. A synced "@Loki" post, and

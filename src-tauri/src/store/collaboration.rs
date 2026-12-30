@@ -120,13 +120,15 @@ pub(super) fn roster(db: &Connection, task: &str) -> Result<Vec<(String, String)
 pub(super) struct Mentions {
     pub ids: Vec<String>,
     pub everyone: bool,
+    /// Written like a mention, but no session here has that name.
+    pub unknown: Vec<String>,
 }
 
-/// `@Name` outside code, matched like the composer's mention chips (ui/views.js
-/// mentionedSessions): not after an ASCII word character or `@`, not before an ASCII word
-/// character, longest name first, case-sensitive. `@Everyone` / `@everyone` address everyone.
-/// Two sessions with one name are both addressed.
-pub(super) fn mentioned(body: &str, roster: &[(String, String)]) -> Mentions {
+fn word(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+fn outside_code(body: &str) -> String {
     let mut text = String::with_capacity(body.len());
     for (i, block) in body.split("```").enumerate() {
         if i % 2 == 0 {
@@ -136,20 +138,71 @@ pub(super) fn mentioned(body: &str, roster: &[(String, String)]) -> Mentions {
         }
         text.push(' ');
     }
+    text
+}
+
+fn starts_with_name(rest: &str, name: &str) -> bool {
+    rest.starts_with(name) && !rest[name.len()..].chars().next().is_some_and(word)
+}
+
+/// The name in "@name …" as far as it can be told. Not the owner, and not a package or an address
+/// ("@types/node", "@example.com").
+fn unknown_name(rest: &str) -> Option<String> {
+    let first = rest.chars().next().filter(|c| c.is_alphabetic())?;
+    let part = |c: char| if first.is_ascii() { word(c) || c == '-' } else { !c.is_whitespace() && !c.is_ascii_punctuation() };
+    let end = rest.find(|c| !part(c)).unwrap_or(rest.len());
+    let (name, after) = rest.split_at(end);
+    let mut after = after.chars();
+    let joined = match after.next() {
+        Some('/') => true,
+        Some('.') => after.next().is_some_and(word),
+        _ => false,
+    };
+    let name = name.trim_end_matches('-');
+    (!joined && !name.eq_ignore_ascii_case("you") && name.chars().count() <= 40).then(|| name.to_owned())
+}
+
+impl Store {
+    /// What an agent hears after a post that names nobody here: otherwise it waits for an answer
+    /// from somebody who was never told. None when every name is known.
+    pub fn mention_notice(&self, task: &str, body: &str) -> Option<String> {
+        let db = self.db.lock().ok()?;
+        let roster = roster(&db, task).ok()?;
+        let unknown = mentioned(body, &roster).unknown;
+        if unknown.is_empty() {
+            return None;
+        }
+        let mut names: Vec<String> = roster.into_iter().map(|(_, n)| format!("@{n}")).collect();
+        names.sort();
+        names.dedup();
+        let more = names.len().saturating_sub(12);
+        names.truncate(12);
+        let list = names.join(", ") + &if more > 0 { format!(" and {more} more") } else { String::new() };
+        let asked = unknown.iter().map(|n| format!("@{n}")).collect::<Vec<_>>().join(", ");
+        Some(format!("Posted, but no agent here is called {asked}, so no agent was told by that name. Names here: {list}."))
+    }
+}
+
+/// `@Name` outside code, matched like the composer's mention chips (ui/views.js
+/// mentionedSessions): not after an ASCII word character or `@`, not before an ASCII word
+/// character, longest name first, case-sensitive. `@Everyone` / `@everyone` address everyone.
+/// Two sessions with one name are both addressed.
+pub(super) fn mentioned(body: &str, roster: &[(String, String)]) -> Mentions {
+    let text = outside_code(body);
     let mut names: Vec<&str> = roster.iter().map(|(_, n)| n.as_str()).collect();
     names.extend(["Everyone", "everyone"]);
     names.sort_by_key(|n| std::cmp::Reverse(n.len()));
     names.dedup();
-    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
     let mut out = Mentions::default();
     for (at, _) in text.match_indices('@') {
         if text[..at].chars().next_back().is_some_and(|c| word(c) || c == '@') {
             continue;
         }
         let rest = &text[at + 1..];
-        let Some(name) = names.iter().find(|n| {
-            rest.starts_with(**n) && !rest[n.len()..].chars().next().is_some_and(word)
-        }) else {
+        let Some(name) = names.iter().find(|n| starts_with_name(rest, n)) else {
+            if let Some(name) = unknown_name(rest).filter(|n| !out.unknown.contains(n)) {
+                out.unknown.push(name);
+            }
             continue;
         };
         let people: Vec<&String> = roster.iter().filter(|(_, n)| n == name).map(|(id, _)| id).collect();
