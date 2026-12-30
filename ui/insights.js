@@ -222,7 +222,7 @@ function countdown(at, now) {
   if (hours > 0) return T("in " + hours + " h" + (rest ? " " + rest + " min" : ""), "อีก " + hours + " ชม." + (rest ? " " + rest + " นาที" : ""));
   return T("in " + rest + " min", "อีก " + rest + " นาที");
 }
-function resetText(at, now) {
+export function resetText(at, now) {
   if (!timestamp(at)) return T("Reset time unavailable", "ไม่ทราบเวลารีเซ็ต");
   if (at <= now) return T("Window ended ", "รอบนี้จบเมื่อ ") + stamp(at);
   if (at - now < DAY) return T("Resets ", "รีเซ็ต") + countdown(at, now);
@@ -270,7 +270,7 @@ export function quotaStrip(state) {
     (lowCount > 1 ? '<small class="ix-chip-more">'+esc(lowCount + (th ? " ใกล้หมด" : " low"))+'</small>' : "")+'</button>';
 }
 
-function windowRow(name, left, resetLine, limit, opts = {}) {
+export function windowRow(name, left, resetLine, limit, opts = {}) {
   const low = measured(left) && left <= limit;
   const value = opts.value || (measured(left) ? (opts.short ? pctText(left) : leftText(pctText(left))) : "—");
   return '<div class="ix-window'+(low ? " is-low" : "")+'"><div class="ix-window-head"><span class="ix-window-name">'+(opts.lead || "")+'<span>'+esc(name)+'</span></span>'+

@@ -1,5 +1,5 @@
 /* Context care (context-care.js): the "context 78%" meter on agent rows, chips and the session
-   page, amber from 80%, red when the agent stopped because its context is full. */
+   page, blue, amber from 80%, red when the agent stopped because its context is full. */
 .ctx-meter {
   display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; padding: 0 6px;
   height: 18px; border-radius: 999px; background: var(--pill-neutral-bg); color: var(--pill-neutral-fg);
@@ -13,6 +13,8 @@
 .ctx-meter i::after {
   content: ""; position: absolute; inset: 0 auto 0 0; width: var(--ctx, 0%); border-radius: inherit; background: currentColor;
 }
+.ctx-meter[data-act] { cursor: pointer; }
+.ctx-meter[data-level="ok"] { background: var(--info-bg); color: var(--info-fg); }
 .ctx-meter[data-level="warn"] { background: var(--warn-bg); color: var(--warn-fg); }
 .ctx-meter[data-level="full"] { background: var(--danger-bg); color: var(--danger-fg); }
 .sb-lbl .ctx-meter { margin-left: 4px; }
@@ -24,3 +26,11 @@
 .ctx-acts { display: flex; flex-wrap: wrap; gap: 6px; }
 .ctx-row .run-reason, .ctx-row .run-hint { margin: 0; }
 .ny-kind.is-context { color: var(--danger-fg); }
+/* The panel behind the meter (context-panel.js): the number has the color of its bar. */
+#quota-popover .ctx-panel header .avatar { width: 18px; height: 18px; flex: none; align-self: center; border-radius: 4px; }
+#quota-popover .ctx-panel h3 { margin: 0 0 -4px; font-size: 12px; font-weight: 600; line-height: 1.2; color: var(--fg-muted); }
+#quota-popover .ctx-panel .ix-meter.info i { background: var(--info-fg); }
+#quota-popover .ctx-panel .ix-window:has(.ix-meter.info) .ix-window-val { color: var(--info-fg); }
+#quota-popover .ctx-panel .ix-window:has(.ix-meter.ok) .ix-window-val { color: var(--ok-fg); }
+#quota-popover .ctx-panel .ix-window:has(.ix-meter.warn) .ix-window-val { color: var(--warn-fg); }
+#quota-popover .ctx-panel .ix-window:has(.ix-meter.danger) .ix-window-val { color: var(--danger-fg); }

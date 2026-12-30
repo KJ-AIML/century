@@ -1,6 +1,7 @@
 import { artifactsPanel, bindDividers, cardTools, fileElsewhere, missingFileText, shareRequestBody, sharedInSpace, chapters, clampPane, composerMeter, demoOptions, demoParticipants, modelPicker, stepsCapsule, stepsPanel, workbenchDocument } from "./workbench.js";
 import { buildInsightsReport, handleInsightAction, insightPreferences, insightsPage, quotaStrip, quotasPopover } from "./insights.js";
 import { renderOnboardingDesk } from "./onboard-variants.js";
+import { contextPanel } from "./context-panel.js";
 import { T } from "./chat-th.js";
 
 export function connectWorkbench(s, api) {
@@ -86,6 +87,16 @@ export function connectWorkbench(s, api) {
   });
   function position(host) {
     if(!host.matches(":popover-open"))return;
+    if(host.id==="quota-popover" && s.contextFor) {
+      // A redraw can replace the chip; without one the panel stays where it is.
+      const chip=anchor?.isConnected?anchor:[...document.querySelectorAll('[data-act="context-panel"]')].find(v=>v.dataset.id===s.contextFor&&v.getClientRects().length);
+      if(!chip)return;
+      anchor=chip;
+      const at=chip.getBoundingClientRect();
+      host.style.left=Math.max(10,Math.min(innerWidth-host.offsetWidth-10,at.right+12))+"px";
+      host.style.top=Math.max(10,Math.min(innerHeight-host.offsetHeight-10,at.bottom+60-host.offsetHeight))+"px";
+      return;
+    }
     const elem=anchor?.isConnected?anchor:host.id==="model-popover"?document.querySelector(".compose-model"):document.querySelector('#quota-strip button');
     const rect=elem?.getBoundingClientRect();
     const w=host.offsetWidth,h=host.offsetHeight;
@@ -110,12 +121,16 @@ export function connectWorkbench(s, api) {
   }
   function dismiss() {
     for (const id of ["model-popover","quota-popover"]) if(open(id)) $(id).hidePopover();
-    s.quotaOpen=false;s.picker=null;
+    s.quotaOpen=false;s.contextFor=null;s.picker=null;
   }
+  // A click on the chip of the open panel closes it: the browser does that first, on the press.
+  let closedPanel={id:null,at:0};
+  $("quota-popover").addEventListener("beforetoggle",event=>{if(event.newState==="closed")closedPanel={id:s.contextFor,at:Date.now()};});
+  const quotaPanel=()=>s.contextFor?contextPanel(s,s.contextFor):quotasPopover(s);
   for(const id of ["model-popover","quota-popover"]) $(id).addEventListener("toggle",event=>{
     if(event.newState!=="closed"||open(id))return;
     if(id==="model-popover"){s.picker=null;pendingModels++;}
-    else {s.quotaOpen=false;patch($("quota-strip"),quotaStrip(s));}
+    else {s.quotaOpen=false;s.contextFor=null;patch($("quota-strip"),quotaStrip(s));}
   });
   window.addEventListener("resize",()=>{setCss();for(const id of ["model-popover","quota-popover"])position($(id));});
   function repaintPicker() {
@@ -130,7 +145,7 @@ export function connectWorkbench(s, api) {
       else patch(reader,artifactsPanel(s,true));
     }
     patch($("quota-strip"),quotaStrip(s));
-    if(open("quota-popover")) {patch($("quota-popover"),quotasPopover(s));position($("quota-popover"));}
+    if(open("quota-popover")) {const html=quotaPanel();if(html){patch($("quota-popover"),html);position($("quota-popover"));}else dismiss();}
     if(s.view==="desk"&&s.taskId) {
       if(s.inspectorTab==="steps") patch($("task-steps"),stepsPanel(s));
       if(s.inspectorTab==="evidence") patch($("artifact-files"),artifactsPanel(s));
@@ -234,6 +249,14 @@ export function connectWorkbench(s, api) {
       if(open("quota-popover")){dismiss();render();return true;}
       dismiss();s.quotaOpen=true;render();patch($("quota-popover"),quotasPopover(s));present("quota-popover",button);
       $("quota-popover").querySelector("button")?.focus({preventScroll:true});return true;
+    }
+    if(act==="context-panel"){
+      const again=closedPanel.id===id&&Date.now()-closedPanel.at<400;
+      dismiss();
+      if(again||!contextPanel(s,id)){closedPanel.id=null;render();return true;}
+      s.contextFor=id;patch($("quota-popover"),quotaPanel());present("quota-popover",button);
+      $("quota-popover").querySelector("button")?.focus({preventScroll:true});
+      void loadLiveQuotas();return true;
     }
     if(act==="insight-use-session"){
       const who=s.data.sessions.find(v=>v.id===id&&v.workspaceId===s.workspaceId);
@@ -390,7 +413,7 @@ export function connectWorkbench(s, api) {
       el.setAttribute("aria-valuetext",s.picker.effort);const output=$("model-popover").querySelector(".effort-head span");if(output)output.textContent=s.picker.effort;return true;}
     return false;
   }
-  const verbs=new Set(["quota-menu","model-picker","example-model","close-flyout","apply-model","desk-mode","chapter","open-steps","desk-files","step-toggle","pick-file","preview-file","close-file","ask-share-file","file-format","reveal-file","insert-file","desk-preset","desk-theme","slow-motion","sound-cues","study-provider","study-effort"]);
+  const verbs=new Set(["quota-menu","context-panel","model-picker","example-model","close-flyout","apply-model","desk-mode","chapter","open-steps","desk-files","step-toggle","pick-file","preview-file","close-file","ask-share-file","file-format","reveal-file","insert-file","desk-preset","desk-theme","slow-motion","sound-cues","study-provider","study-effort"]);
   const handles=name=>verbs.has(name)||name==="expand-file"||name==="collapse-file"||name==="focus-style"||name==="desk-accent"||name==="composer-voice"||name==="usage-import-session"||name==="usage-import-claude"||name?.startsWith("insight-")||name?.startsWith("pick-");
   return {load,idle,render,handles,action,onChange,onInput,dismiss,updateCard,previewFile};
 }
