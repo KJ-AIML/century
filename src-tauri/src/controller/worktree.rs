@@ -177,7 +177,9 @@ fn copy_included(repo: &Path, tree: &Path) -> usize {
     }
     let mut names = named_files(&root, &list).unwrap_or_default();
     // git refuses a whole list when one name is behind a link.
-    names.retain(|n| real_folders(&root, n) && real_folders(tree, n));
+    // A copied .gitignore could undo, for the files copied with it, what is checked next.
+    let rules = |n: &String| n.rsplit('/').next().is_some_and(|f| f.eq_ignore_ascii_case(".gitignore"));
+    names.retain(|n| !rules(n) && real_folders(&root, n) && real_folders(tree, n));
     let names = ignored(tree, &ignored(&root, &names));
     let (mut files, mut left) = (0, INCLUDE_MAX_BYTES);
     for name in &names {
@@ -191,7 +193,13 @@ fn copy_included(repo: &Path, tree: &Path) -> usize {
                 left -= bytes;
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(e) => eprintln!("century: {name} was not copied into {}: {e}", tree.display()),
+            Err(e) => {
+                eprintln!("century: {name} was not copied into {}: {e}", tree.display());
+                // It grew while it was read: what is left was spent on it.
+                if e.kind() == std::io::ErrorKind::FileTooLarge {
+                    break;
+                }
+            }
         }
     }
     files
@@ -285,6 +293,9 @@ fn copy_new(root: &Path, tree: &Path, name: &str, max: u64) -> std::io::Result<u
     if !meta.is_file() {
         return Err(std::io::Error::other("it is not a regular file"));
     }
+    if meta.len() > max {
+        return Err(std::io::Error::other("the files are too large together"));
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -300,7 +311,7 @@ fn copy_new(root: &Path, tree: &Path, name: &str, max: u64) -> std::io::Result<u
     let mut copy = write.open(&target)?;
     // What is read counts, not the size from before: the file can grow meanwhile.
     let done = std::io::copy(&mut source.take(max.saturating_add(1)), &mut copy)
-        .and_then(|n| if n > max { Err(std::io::Error::other("the files are too large together")) } else { Ok(n) });
+        .and_then(|n| if n > max { Err(std::io::ErrorKind::FileTooLarge.into()) } else { Ok(n) });
     if done.is_err() {
         drop(copy);
         let _ = std::fs::remove_file(&target);
@@ -991,9 +1002,21 @@ mod tests {
         assert!(!dir.path().join("small/.env").exists());
         assert_eq!(copy_new(&repo, &dir.path().join("small"), ".env", 5).unwrap(), 5);
         assert!(copy_new(&repo, &dir.path().join("small"), "api", 5).is_err(), "a folder is not a file");
+        // Local rules of a folder are not copied: they could undo the ones that were checked.
+        write(".worktreeinclude", ".env*\napi/.gitignore\nhuge.log\n");
+        write(".gitignore", ".env*\n*.log\napi/.gitignore\n");
+        write("api/.gitignore", "!.env.other\n");
+        write("api/.env.kept", "KEY=3");
+        std::fs::File::create(repo.join("huge.log")).unwrap().set_len(INCLUDE_MAX_BYTES + 1).unwrap();
+        run(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "rules", ".gitignore"]);
+        let (rules, _) = create(&repo, "rules").unwrap();
+        assert!(rules.join("api/.env.kept").exists());
+        assert!(!rules.join("api/.gitignore").exists() && !rules.join("huge.log").exists());
+        assert_eq!(git(&rules, &["status", "--porcelain"]).unwrap(), "", "clean after the whole copy");
         // A branch that does not ignore .env must not get one: `git add -A` would commit it.
         run(&["checkout", "-q", "-b", "older"]);
         write(".gitignore", "api/\n");
+        write(".worktreeinclude", ".env*\n");
         run(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "other rules", ".gitignore"]);
         run(&["checkout", "-q", "-"]);
         let (old, _) = create_from(&repo, "old", "older").unwrap();
