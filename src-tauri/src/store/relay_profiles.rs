@@ -4,6 +4,7 @@ use super::*;
 mod device_invites;
 mod keys;
 pub(crate) mod migration;
+mod one_question;
 use std::io::Read;
 
 pub(super) fn initialize(db: &Connection) -> Result<()> {
@@ -53,7 +54,10 @@ fn entry(id: &str) -> Result<keyring::Entry> {
 
 impl Vault for Device {
     fn read(&self, id: &str) -> Result<String> {
-        entry(id)?.get_password().map_err(|_| LOCKED.into())
+        let key = entry(id)?;
+        // Only macOS asks the person about each program.
+        let line = if cfg!(target_os = "macos") { one_question::line(id) } else { None };
+        one_question::ask(line.as_deref(), || key.get_password().map_err(|_| LOCKED.into()))
     }
     fn write(&self, id: &str, secret: &str) -> Result<()> {
         keys::forget(id);
