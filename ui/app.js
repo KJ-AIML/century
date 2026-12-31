@@ -9,7 +9,7 @@ import { updateController, updateNotice } from "./updates.js";
 import { messageSubmission, newProjectSubmission, newTaskSubmission } from "./forms.js";
 import { projects, isGlobal, realProjects } from "./portfolio.js";
 import { examples, exampleIds } from "./examples.js";
-import { openTaskTerminal, typeInTerminal, reattachTaskTerminal, syncTerminalSignals, terminalOverview, showTerminalDock, configureTerminal, placeTerminal } from "./task-terminal.js";
+import { openTaskTerminal, typeInTerminal, reattachTaskTerminal, dropTerminal, terminalState, syncTerminalSignals, terminalOverview, showTerminalDock, configureTerminal, placeTerminal } from "./task-terminal.js";
 import { terminalPage } from "./terminal-view.js";
 import { sidebarFooter, connectSidebarKeys } from "./sidebar.js";
 import { connectWorkbench } from "./workbench-actions.js";
@@ -91,7 +91,8 @@ import { loadDevices } from "./device-access.js";
 import { activeRelay, boundSpaces, discoverSpaces, selectedRelay, roomRelay, relayBanner } from "./space-relay.js";
 import { heldSpace, localDetail, pendingSpaces, showMigration } from "./relay-migration.js";
 import { installChatImages } from "./chat-images.js";
-import { installRequests } from "./requests.js";
+import { answeredHere, installRequests } from "./requests.js";
+import { installRunRequests } from "./run-request.js";
 import { installReadyCheck } from "./ready-check.js";
 import { installAway } from "./away.js";
 import { installPhone } from "./phone-notify.js";
@@ -112,7 +113,7 @@ const $ = (id) => document.getElementById(id);
 // Batch 1 S3 (set up below, painted by paint()).
 let folders = null, switcher = null;
 // Batch 2 P2: the right panel's Terminal tab (set up below; paint() asks it which terminal to dock).
-let terminalTab = null;
+let terminalTab = null, runRequests = null;
 const emptyData = {
   workspaces: [],
   sessions: [],
@@ -682,7 +683,7 @@ function paint() {
   state.paintComputer?.();
   workbench.render();
   state.boardAfterPaint?.();
-  placeTerminal({view:state.view, taskId:state.view === "desk" ? state.taskId : "", right:state.view === "desk" ? terminalTab?.afterPaint() || "" : ""});
+  placeTerminal({view:state.view, taskId:state.view === "desk" ? state.taskId : "", right:(state.view === "desk" ? terminalTab?.afterPaint() : state.view === "inbox" ? runRequests?.afterPaint() : "") || ""});
   membersUi?.sync();
   channelsUi?.sync();
   channelFilesUi?.sync();
@@ -3873,6 +3874,14 @@ const phone = installPhone({ state, invoke, refresh: () => refresh(), paint: () 
 installFirstDay({ paint: () => paint(), announce: (text) => announce(text) });
 installAway({ state, invoke, refresh: () => refresh(), paint: () => paint() });
 installRequests({ state, invoke, refresh: () => refresh(), announce, paint: () => paint() });
+runRequests = installRunRequests({ state, invoke, refresh: () => refresh(), announce, paint: () => paint(), copy, clearDrafts: (...keys) => clearDrafts(...keys), answered: answeredHere, onError: showError,
+  terminals: { terminalState, reattachTaskTerminal, dropTerminal }, openNeeds: (id) => {
+    state.needsTab = "you";
+    state.needsSel = "prompt:" + id;
+    if (state.view === "inbox") return paint();
+    Object.assign(state, { activeSpaceId: "", activeSpaceChannelId: "", spaceSection: "", needsSpace: "" });
+    navigate("inbox", { inboxGlobal: true });
+  } });
 const cardTransfer = installCardTransfer({ state, invoke, refresh: () => refresh(), openDialog, paintDialog });
 installSuggestedCards({ state, invoke, refresh: () => refresh(), announce, reloadSpace: async (id) => { if (state.activeSpaceId === id) await loadSpaceDetail(id, { keepChannel: true }); } });
 installTurns({ state, invoke, refresh: () => refresh(), announce });

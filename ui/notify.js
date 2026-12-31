@@ -61,8 +61,9 @@ export function needsEvents(data, th = false) {
         type: "needs", key: `needs:prompt:${item.row.id}`,
         ...(item.request?.spec.kind === "cards"
           ? { title: item.row.label, body: clip(item.request.spec.cards.map((c) => c.title).join(" · "), 160) }
+          : item.request?.spec.kind === "run" ? { title: T(`${who} asks you to run a command`, `${who} ขอให้คุณรันคำสั่ง`), body: clip(item.row.label || "", 160) }
           : { title: T(`${who} needs your answer`, `${who} รอคำตอบจากคุณ`), body: clip(item.row.label || "", 160) }),
-        target: item.task ? { type: "task", taskId: item.task.id, messageId: item.row.questionId || "" } : { type: "needs", kind: "prompt", id: item.row.id },
+        target: item.task && item.request?.spec.kind !== "run" ? { type: "task", taskId: item.task.id, messageId: item.row.questionId || "" } : { type: "needs", kind: "prompt", id: item.row.id },
       });
       continue;
     }

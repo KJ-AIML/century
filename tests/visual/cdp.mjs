@@ -87,7 +87,10 @@ export async function launch() {
 
   async function close() {
     // Chrome may quit before it answers: never wait for the reply alone.
-    await Promise.race([send("Browser.close").catch(() => {}), new Promise((r) => setTimeout(r, 2000).unref())]);
+    // The timer keeps Node running: once Chrome is gone nothing else does.
+    let timer;
+    await Promise.race([send("Browser.close").catch(() => {}), new Promise((r) => { timer = setTimeout(r, 2000); })]);
+    clearTimeout(timer);
     ws.close();
     await new Promise((r) => { if (proc.exitCode !== null) r(); else { proc.on("exit", r); setTimeout(() => { proc.kill("SIGKILL"); r(); }, 5000).unref(); } });
     try { rmSync(userDir, { recursive: true, force: true }); } catch {}

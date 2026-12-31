@@ -489,3 +489,80 @@ fn direct_setup_block_does_not_close_an_ask() {
     store.apply("message.post", json!({"taskId": task["id"], "author": "You", "recipientId": loki["id"], "kind": "note", "body": body})).unwrap();
     assert_eq!(store.apply("prompt.poll", json!({"id": q["id"]})).unwrap()["status"], "pending");
 }
+
+fn run_ask(store: &Store, loki: &Value, command: &str, extra: Value) -> std::result::Result<Value, String> {
+    let mut p = json!({"sessionId": loki["id"], "source": "run",
+        "spec": {"title": "Sign in to GitHub", "why": "Only you can sign in.", "command": command}});
+    for (k, v) in extra.as_object().unwrap() {
+        p[k] = v.clone();
+    }
+    store.apply("prompt.open", p)
+}
+
+#[test]
+fn a_command_for_the_owner_waits_once_and_its_outcome_reaches_the_inbox() {
+    let (_dir, store, task, loki) = setup();
+    let p = run_ask(&store, &loki, "gh auth login --web", json!({})).unwrap();
+    assert_eq!((p["source"].as_str(), p["status"].as_str(), p["taskId"].as_str()), (Some("run"), Some("pending"), task["id"].as_str()));
+    let card = thread(&store, &task).last().unwrap().clone();
+    let body = card["body"].as_str().unwrap();
+    assert!(body.starts_with("Loki asks you to run a command: Sign in to GitHub\nOnly you can sign in.\nCommand: gh auth login --web"), "{body}");
+    // The same command again is the same request; a stale run and another project's card are refused.
+    assert_eq!(run_ask(&store, &loki, "gh auth login --web", json!({"wait": true})).unwrap()["id"], p["id"]);
+    assert!(run_ask(&store, &loki, "ls", json!({"runId": "old"})).is_err());
+    assert!(run_ask(&store, &loki, "ls", json!({"taskId": "nope"})).is_err());
+    // The owner writing in the conversation, or the agent going on, does not close it.
+    store.apply("message.post", json!({"taskId": task["id"], "author": "You", "recipientId": loki["id"], "kind": "note", "body": "one minute"})).unwrap();
+    store.apply("message.post", json!({"taskId": task["id"], "sessionId": loki["id"], "kind": "note", "body": "ok, doing the rest"})).unwrap();
+    // Nor does a restart of the agent.
+    expire_run(&store.db.lock().unwrap(), loki["id"].as_str().unwrap(), loki["runId"].as_str().unwrap()).unwrap();
+    assert_eq!(store.apply("prompt.pending", json!({})).unwrap().as_array().unwrap().len(), 1);
+    let done = store.apply("prompt.answer", json!({"id": p["id"], "device": "Mac", "choice": "done", "text": "as KJ", "run": {"exit": 0, "stopped": false}})).unwrap();
+    assert_eq!((done["answerLabel"].as_str(), done["delivered"].as_i64()), (Some("Done"), Some(1)));
+    let inbox = store.apply("session.inbox", json!({"sessionId": loki["id"]})).unwrap();
+    let reply = inbox.as_array().unwrap().last().unwrap()["body"].as_str().unwrap().to_owned();
+    assert!(reply.starts_with("Your command request \"Sign in to GitHub\": Done (finished without errors).\nNote: as KJ\n```century-run\n"), "{reply}");
+    assert!(store.apply("prompt.answer", json!({"id": p["id"], "choice": "failed"})).unwrap_err().starts_with("Already answered"));
+}
+
+#[test]
+fn an_agent_has_at_most_five_commands_waiting() {
+    let (_dir, store, _task, loki) = setup();
+    for n in 0..crate::run_request::OPEN_MAX {
+        run_ask(&store, &loki, &format!("echo {n}"), json!({})).unwrap();
+    }
+    assert!(run_ask(&store, &loki, "echo more", json!({})).unwrap_err().contains("already wait"));
+    run_ask(&store, &loki, "echo 0", json!({})).unwrap();
+}
+
+#[test]
+fn a_waiting_command_request_gets_its_outcome_from_poll() {
+    let (_dir, store, _task, loki) = setup();
+    let p = run_ask(&store, &loki, "sudo true", json!({"wait": true})).unwrap();
+    store.apply("prompt.poll", json!({"id": p["id"]})).unwrap();
+    store.apply("prompt.answer", json!({"id": p["id"], "choice": "failed", "run": {"exit": 1}})).unwrap();
+    let polled = store.apply("prompt.poll", json!({"id": p["id"]})).unwrap();
+    assert_eq!((&polled["result"]["result"], &polled["result"]["exitCode"]), (&json!("failed"), &json!(1)));
+    assert_eq!(store.apply("session.inbox", json!({"sessionId": loki["id"]})).unwrap(), json!([]));
+}
+
+#[test]
+fn another_device_can_only_decline_a_command() {
+    let (_dir, store, task, loki) = setup();
+    let p = run_ask(&store, &loki, "gh auth login", json!({})).unwrap();
+    let id = p["id"].as_str().unwrap();
+    let from = |choice: &str, key: &str| {
+        let body = crate::prompts::answer_body(id, "x", &json!({"choice": choice}), "SAM");
+        let db = store.db.lock().unwrap();
+        save_message_with_id(&db, &json!({"taskId": task["id"], "kind": "note", "body": body, "author": "You"}), key).unwrap();
+        db.execute("UPDATE messages SET author='You · SAM' WHERE id=?1", [key]).unwrap();
+        let post = by_id(&db, super::super::MESSAGES, key).unwrap();
+        on_imported(&db, &post).unwrap();
+        row(&db, id).unwrap()["status"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(from("done", "says-done"), "pending");
+    assert_eq!(from("failed", "says-failed"), "pending");
+    assert_eq!(from("decline", "says-no"), "answered");
+    let inbox = store.apply("session.inbox", json!({"sessionId": loki["id"]})).unwrap();
+    assert!(inbox[0]["body"].as_str().unwrap().contains("Declined.\nDo not ask again"), "{inbox}");
+}

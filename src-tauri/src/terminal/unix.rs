@@ -4,7 +4,7 @@ use std::env;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::process::CommandExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::ptr;
@@ -184,6 +184,11 @@ impl Shell {
 
         let mut cmd = match program {
             Program::Shell { .. } => Command::new(default_shell()),
+            Program::Run { command } => {
+                let mut c = Command::new(default_shell());
+                c.args(["-i", "-c", command]);
+                c
+            }
             Program::Agent { exe, args, .. } => {
                 let mut c = Command::new(exe);
                 c.args(args);
@@ -196,6 +201,16 @@ impl Shell {
                 db,
                 &[
                     ("CENTURY_TASK_ID", Some(task.as_str())),
+                    ("CENTURY_SESSION_ID", None),
+                    ("CENTURY_RUN_ID", None),
+                    ("TERM", Some("xterm-256color")),
+                    ("COLORTERM", Some("truecolor")),
+                ],
+            )?,
+            Program::Run { .. } => crate::native_console::board_env(
+                db,
+                &[
+                    ("CENTURY_TASK_ID", None),
                     ("CENTURY_SESSION_ID", None),
                     ("CENTURY_RUN_ID", None),
                     ("TERM", Some("xterm-256color")),
@@ -321,12 +336,17 @@ impl Shell {
                     }
                 }
                 drop(stop_rx);
+                let mut exit = None;
                 if !stopped_by_close {
                     if let Some(mut c) = child_for_reader.lock().unwrap().take() {
-                        let _ = c.wait();
+                        // As a shell reports it: 128 and the signal for a program that was killed.
+                        exit = c.wait().ok().and_then(|s| s.code().or(s.signal().map(|n| 128 + n)));
                     }
                 }
-                out_for_reader.lock().unwrap().eof = true;
+                let mut out = out_for_reader.lock().unwrap();
+                out.exit = exit;
+                out.ended_at = Some(Instant::now());
+                out.eof = true;
             })
             .map_err(|e| format!("Could not start PTY reader thread: {e}"))?;
 

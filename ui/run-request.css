@@ -1,0 +1,45 @@
+/* "Run this for me" (run-request.js): the request in Needs you and in a conversation. Tokens only. */
+.rr-why { margin: 0; color: var(--fg-default); font-size: 13.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+#page .rr-box > header { gap: 12px; }
+.rr-place { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* All of the command shows (no inner scroll), in the order it is stored. */
+#page .rr-code, .rr-card .rr-code { max-height: none; unicode-bidi: bidi-override; }
+.rr-facts { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 8px 16px; margin: 0; padding: 12px 14px; font-size: 13.5px; }
+.rr-facts dt { color: var(--fg-muted); }
+.rr-facts dd { margin: 0; color: var(--fg-default); overflow-wrap: anywhere; }
+.rr-dot { flex: none; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--fg-muted); }
+.rr-dot.is-warn { background: var(--warn-fg); }
+.rr-dot.is-ok { background: var(--ok-fg); }
+.rr-dot.is-danger { background: var(--danger-fg); }
+#page .ny-kind.is-tone-warn { color: var(--warn-fg); }
+#page .ny-kind.is-tone-ok { color: var(--ok-fg); }
+#page .ny-kind.is-tone-danger { color: var(--danger-fg); }
+
+/* While it runs the pane does not scroll: the terminal is docked over the slot, which takes the
+   room that is left (task-terminal.js measureRight). */
+#page .ny-pane.is-running { display: flex; flex-direction: column; overflow: hidden; }
+#page .ny-pane.is-running .ny-detail { flex: 1 1 auto; width: 100%; min-height: 0; }
+#page .ny-pane.is-running .ny-detail > * { flex: none; }
+#page .ny-pane.is-running .ny-detail > .rr-term { display: flex; flex: 1 1 0; flex-direction: column; min-height: 120px; }
+.rr-slot { flex: 1 1 auto; min-height: 0; background: var(--term-bg); }
+#page .rr-field textarea { min-height: 52px; }
+
+/* The card in a conversation: the same parts, without the page's own styles. */
+.rr-card .ny-box { border: 1px solid var(--border-subtle); border-radius: var(--radius-8, 8px); overflow: hidden; background: var(--bg-inset); }
+.rr-card .ny-box > header { display: flex; align-items: center; gap: 12px; padding: 6px 12px; border-bottom: 1px solid var(--border-subtle); color: var(--fg-muted); font-size: var(--text-12); }
+.rr-card .rr-code { margin: 0; padding: 10px 12px; border: 0; background: none; color: var(--fg-default); font: 12.5px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.rr-card .rr-note { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--fg-muted); font-size: var(--text-12); line-height: 1.45; }
+.rr-card .rr-note > .glyph { flex: none; margin-top: 2px; }
+.rr-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.rr-card .ny-btn {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-6);
+  background: var(--bg-surface); color: var(--fg-default); font-size: var(--text-13); cursor: pointer;
+}
+.rr-card .ny-btn:hover { background: var(--bg-hover); }
+.rr-card .ny-btn.is-primary { border-color: var(--primary-bg); background: var(--primary-bg); color: var(--fg-on-primary); }
+.rr-card .ny-btn.is-primary:hover { background: var(--primary-bg-hover); }
+.rr-card .ny-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.rr-now { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--text-13); color: var(--fg-default); }
+.rr-now.is-warn { color: var(--warn-fg); }
+.rr-now.is-ok { color: var(--ok-fg); }
+.rr-now.is-danger { color: var(--danger-fg); }

@@ -192,6 +192,7 @@ century-board reply QUESTION_ID --body "Deduplicated by job ID; both attempts mu
 century-board ask TASK_ID --session SESSION_ID --for you --body "Which logo should ship on the landing page?"
 century-board ask TASK_ID --session SESSION_ID --for Supplier --body "Please send the updated product photo."
 century-board cards-propose TASK_ID --json '[{"title":"Write the release notes","goal":"One page"}]'  # the owner ticks what reaches the board
+century-board run-for-me TASK_ID --title "Sign in to GitHub" --why "Only you can sign in" --command "gh auth login --web"  # the owner runs it from Needs you
 century-board inbox [SESSION_ID] [--after 0]
 century-board wait [SESSION_ID] --after LAST_SEQ --timeout 30
 ```

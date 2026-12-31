@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread::{Builder, JoinHandle};
+use std::time::Instant;
 use windows_sys::Win32::Foundation::HANDLE;
 use windows_sys::Win32::System::Console::{
     ClosePseudoConsole, CreatePseudoConsole, ResizePseudoConsole, COORD, HPCON,
@@ -22,7 +23,7 @@ use windows_sys::Win32::System::JobObjects::{
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, DeleteProcThreadAttributeList, InitializeProcThreadAttributeList,
+    CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess, InitializeProcThreadAttributeList,
     UpdateProcThreadAttribute, WaitForSingleObject, CREATE_UNICODE_ENVIRONMENT,
     EXTENDED_STARTUPINFO_PRESENT, INFINITE, LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION,
     PROC_THREAD_ATTRIBUTE_JOB_LIST, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, STARTF_USESTDHANDLES,
@@ -156,6 +157,24 @@ fn spawn_shell(
             )
             .map_err(io::Error::other)?;
             (wide(powershell()?.as_os_str())?, command, environment)
+        }
+        // PowerShell takes the command as UTF-16 in base64, so nothing in it is read as an argument.
+        // Whether the last command worked decides: `$LASTEXITCODE` may be an
+        // earlier program's (a cmdlet that fails after a failed program reports that program's code).
+        Program::Run { command } => {
+            use base64::Engine;
+            let script = format!(
+                "[Console]::InputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)\n{command}\n$centuryOk = $?; if ($centuryOk) {{ exit 0 }}; if ($LASTEXITCODE) {{ exit $LASTEXITCODE }}; exit 1"
+            );
+            let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+            let line = wide(OsStr::new(&format!("powershell.exe -NoLogo -NoProfile -EncodedCommand {encoded}")))?;
+            let environment = crate::native_console::board_environment(
+                db,
+                &[("CENTURY_TASK_ID", None), ("CENTURY_SESSION_ID", None), ("CENTURY_RUN_ID", None)],
+            )
+            .map_err(io::Error::other)?;
+            (wide(powershell()?.as_os_str())?, line, environment)
         }
         // An agent CLI runs as the session it belongs to, so its board posts carry its identity.
         Program::Agent { app, args, session, run, env } => {
@@ -298,6 +317,7 @@ impl Shell {
         let (output_read, output_write) = pipe()?;
         let win32_input = Arc::new(AtomicBool::new(false));
         let read_mode = win32_input.clone();
+        let exit_output = output.clone();
         let reader = Builder::new()
             .name("century-pty-output".into())
             .spawn(move || {
@@ -315,7 +335,9 @@ impl Shell {
                         Err(_) => break,
                     }
                 }
-                output.lock().unwrap().eof = true;
+                let mut out = output.lock().unwrap();
+                out.ended_at = Some(Instant::now());
+                out.eof = true;
             })?;
         let mut raw = 0;
         check_hresult(unsafe {
@@ -359,6 +381,10 @@ impl Shell {
             .name("century-pty-exit".into())
             .spawn(move || {
                 unsafe { WaitForSingleObject(process.as_raw_handle(), INFINITE) };
+                let mut code = 0u32;
+                if unsafe { GetExitCodeProcess(process.as_raw_handle(), &mut code) } != 0 {
+                    exit_output.lock().unwrap().exit = Some(code as i32);
+                }
                 // A normal shell exit also closes attached descendants and lets the reader drain.
                 watch_control.stop();
             })?;

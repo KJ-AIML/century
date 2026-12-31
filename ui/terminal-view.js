@@ -27,17 +27,20 @@ export function boardCommands(isWin) {
 
 /** A tab for a session runs that session's agent; card and project tabs run the local shell. */
 export const isAgentTab = (taskId) => String(taskId).startsWith("session:");
+/** A command an agent asked you to run (run-request.js): it ends by itself and is no shell. */
+export const isRunTab = (taskId) => String(taskId).startsWith("run:");
 
 /**
  * Where the terminal shows: the Terminal view fills the main column, the panel sits under a task
- * conversation (IA.md §2), "right" docks it in the right work panel's Terminal tab (Batch 2 P2),
+ * conversation (IA.md §2), "right" docks it in the right work panel's Terminal tab (Batch 2 P2)
+ * or in the Needs you pane (a command an agent asked you to run),
  * "" hides it. Nothing shows without an open terminal (the view then renders its empty state in
  * #page). One dialog, so one placement at a time: the view, then the right tab, then the bottom.
  */
 export function terminalMode({ view, taskId, panelOpen, count, right = false }) {
   if (!count) return "";
   if (view === "terminal") return "view";
-  if (view === "desk" && taskId && right) return "right";
+  if (right && (view === "inbox" || view === "desk" && taskId)) return "right";
   if (view === "desk" && taskId && panelOpen) return "panel";
   return "";
 }
@@ -55,6 +58,7 @@ export function terminalStatus(row, signal = "") {
   // The full error is in the banner under the screen (exitNote); the status line stays short.
   if (row.error) return { text: row.failed ? T("Could not start", "เริ่มไม่สำเร็จ") : T("Connection problem", "การเชื่อมต่อมีปัญหา"), tone: "danger" };
   if (row.closing) return { text: T("Closing…", "กำลังปิด…"), tone: "muted" };
+  if (row.exited && isRunTab(row.options?.taskId)) return { text: T("Command ended", "คำสั่งจบแล้ว"), tone: "muted" };
   if (row.exited) return { text: isAgentTab(row.options?.taskId) ? T("Agent exited", "เอเจนต์จบแล้ว") : T("Shell exited", "เชลล์จบแล้ว"), tone: "muted" };
   if (!row.id) return { text: T("Starting…", "กำลังเริ่ม…"), tone: "muted" };
   if (signal === "attention") return { text: T("Needs input", "รอคุณตอบ"), tone: "warn" };
@@ -73,6 +77,7 @@ export function endLabel(row, confirming = false) {
   const agent = isAgentTab(row.options?.taskId);
   if (confirming) return agent ? T("End this agent", "จบเอเจนต์นี้") : T("End this shell", "จบเชลล์นี้");
   if (row.exited || row.failed) return T("Close tab", "ปิดแท็บ");
+  if (isRunTab(row.options?.taskId)) return T("Stop command", "หยุดคำสั่ง");
   return agent ? T("End agent", "จบเอเจนต์") : T("End shell", "จบเชลล์");
 }
 
@@ -82,6 +87,7 @@ export function exitNote(row) {
   if (!row) return "";
   if (row.failed) return backendText(row.error) || T("The terminal could not start.", "เริ่มเทอร์มินัลไม่สำเร็จ");
   if (row.error) return backendText(row.error);
+  if (row.exited && isRunTab(row.options?.taskId)) return "";
   if (row.exited) return isAgentTab(row.options?.taskId) ? T("The agent exited. Its transcript stays on the session.", "เอเจนต์จบแล้ว บันทึกการทำงานยังอยู่ที่เซสชัน") : T("The shell exited.", "เชลล์จบแล้ว");
   return "";
 }

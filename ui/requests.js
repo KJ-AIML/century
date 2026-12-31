@@ -15,6 +15,7 @@ import { chatTh } from "./chat-th.js";
 import { lineDiff } from "./space-work.js";
 import { agentFace } from "./faces.js";
 import { MACHINES } from "./colab.js";
+import { cleanRun, runCard, runWords } from "./run-request.js";
 import { cardPeople, cardsWords, cleanCards, mergeAdded, suggestedCards } from "./suggested-cards.js";
 
 const TAGS = [["request", "century-request:"], ["answer", "century-answer:"], ["status", "century-request-status:"], ["memory", "century-memory:"]];
@@ -23,7 +24,7 @@ const ID = /^[A-Za-z0-9-]{1,64}$/;
 const T = (en, th) => (chatTh() ? th : en);
 const words = {
   needs: (agent) => T(`${agent} needs your answer`, `${agent} รอคำตอบจากคุณ`),
-  kind: { permission: () => T("Permission", "ขออนุญาต"), question: () => T("Question", "คำถาม"), choice: () => T("Terminal menu", "เมนูในเทอร์มินัล"), text: () => T("Terminal is waiting", "เทอร์มินัลรอคำตอบ"), setup: () => T("Space setup", "การตั้งค่า Space"), cards: () => cardsWords.kind() },
+  kind: { permission: () => T("Permission", "ขออนุญาต"), question: () => T("Question", "คำถาม"), choice: () => T("Terminal menu", "เมนูในเทอร์มินัล"), text: () => T("Terminal is waiting", "เทอร์มินัลรอคำตอบ"), setup: () => T("Space setup", "การตั้งค่า Space"), cards: () => cardsWords.kind(), run: () => runWords.kind() },
   option: {
     allow: () => T("Allow once", "อนุญาตครั้งนี้"), always: () => T("Always allow", "อนุญาตเสมอ"), deny: () => T("Deny", "ปฏิเสธ"),
     approve: () => T("Approve", "อนุญาต"), decline: () => T("Decline", "ไม่อนุญาต"),
@@ -95,7 +96,7 @@ const LABEL_MAX = 300, QUESTION_MAX = 1000;
 const clipped = (v, n = LABEL_MAX) => Array.from(String(v ?? "").slice(0, 2 * (n + 1))).slice(0, n + 1).join("");
 /** A request spec from a post or a snapshot row, bounded (it comes from an agent). */
 export function cleanSpec(raw = {}) {
-  const kind = ["permission", "question", "choice", "text", "setup"].includes(raw.kind) ? raw.kind : "text";
+  const kind = ["permission", "question", "choice", "text", "setup", "run"].includes(raw.kind) ? raw.kind : "text";
   const options = (Array.isArray(raw.options) ? raw.options : []).slice(0, 9)
     .map((o) => ({ id: str(o?.id, 16), label: str(o?.label), scope: str(o?.scope), description: str(o?.description), reason: o?.reason === true, trust: o?.trust === true }))
     .filter((o) => o.id && o.label);
@@ -133,6 +134,7 @@ export function cleanSpec(raw = {}) {
     const n = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
     spec.computer = { machine: asked.machine, minutes: n(asked.minutes), most: n(asked.most), units: n(asked.units), instead: str(asked.instead, 60) };
   }
+  if (kind === "run") spec.run = cleanRun(raw.run);
   if (kind === "setup") {
     spec.proposal = raw.proposal && typeof raw.proposal === "object" ? raw.proposal : {};
     spec.before = raw.before && typeof raw.before === "object" ? raw.before : {};
@@ -145,11 +147,12 @@ export function cleanSpec(raw = {}) {
 const ASK_REPLY_RE = /^Answer to your question:(?:\n[^\n]*)*\n```century-answers\n\{[^\n]*\}\n```\s*$/;
 const SETUP_REPLY_RE = /^(?:The owner (?:applied|rejected|tried to apply) your Space setup proposal[^\n]*|The Space setup proposal was closed\.)\n```century-setup\n\{[^\n]*\}\n```\s*$/;
 const CARDS_REPLY_RE = /^The owner (?:chose from your suggested cards|added \d+ more of your suggested cards|did not use your suggested cards)[^\n]*(?:\n[^\n]*)*\n```century-cards\n\{[^\n]*\}\n```\s*$/;
-/** The answer an agent's inbox gets for `century-board ask` or `setup propose` (folded into the card). */
+const RUN_REPLY_RE = /^Your command request "[^\n]*(?:\n[^\n]*)*\n```century-run\n\{[^\n]*\}\n```\s*$/;
+/** The answer an agent's inbox gets for `century-board ask`, `run-for-me` or `setup propose` (folded into the card). */
 export const isAskReply = (m) => {
   if (!m || m.quoteOf || m.sessionId) return false;
   const body = String(m.body || "");
-  return ASK_REPLY_RE.test(body) || SETUP_REPLY_RE.test(body) || CARDS_REPLY_RE.test(body);
+  return ASK_REPLY_RE.test(body) || SETUP_REPLY_RE.test(body) || CARDS_REPLY_RE.test(body) || RUN_REPLY_RE.test(body);
 };
 
 /**
@@ -216,11 +219,19 @@ export function requestFromPost(s, message, outcomes) {
     id: v.id, agent: str(v.agent, 120) || T("Agent", "เอเจนต์"), sessionId: message.sessionId, taskId: message.taskId, messageId: message.id,
     createdAt: message.createdAt, spec: cleanSpec(local?.spec || v), source: local?.source || "", remote: !local,
   };
+  if (base.spec.kind === "run") Object.assign(base, runWhere(s.data, message.sessionId, local));
   if (base.spec.kind === "cards") return cardsRequest(s, base, local, seen);
   if (local) {
     return { ...base, status: local.status, label: local.answerLabel || "", by: local.answeredBy || "", device: deviceWords(s, local.answeredDevice), at: local.answeredAt || 0 };
   }
   return { ...base, status: seen.status || (seen.sent ? "sent" : "pending"), label: seen.label || "", by: seen.by || "", device: deviceWords(s, seen.device), at: seen.at || 0 };
+}
+
+/** Where a command would run, and how it is doing: this device, the project's folder, its terminal. */
+function runWhere(data, sessionId, row) {
+  const session = (data?.sessions || []).find((x) => x.id === sessionId);
+  const project = (data?.workspaces || []).find((w) => w.id === (row?.workspaceId || session?.workspaceId));
+  return { here: deviceWords({ data }, data?.thisDevice), root: session?.worktree || project?.path || "", terminal: row?.terminal || null };
 }
 
 /** A list of suggested cards with what was added so far, from this device's row and the thread. */
@@ -247,13 +258,16 @@ export function openRequests(data) {
     workspaceId: p.workspaceId, createdAt: Number(p.createdAt) || 0, spec: cleanSpec(p.spec), source: p.source || "", remote: Boolean(p.remote),
     status: "pending", runId: p.runId || "",
   })).map((r) => (r.spec.kind === "cards"
-    ? { ...r, spec: { ...r.spec, title: cardsWords.title(r.agent, r.spec.cards.length) }, people: cardPeople(data, r) } : r));
+    ? { ...r, spec: { ...r.spec, title: cardsWords.title(r.agent, r.spec.cards.length) }, people: cardPeople(data, r) } : r.spec.kind === "run" ? { ...r, ...runWhere(data, r.sessionId, data.prompts.find((p) => p.id === r.id)) } : r));
 }
+
+/** Requests the agent does not stop for. */
+export const goesOn = (r) => ["cards", "run"].includes(r?.spec?.kind);
 
 /** Sessions with a request waiting for you (the conversation's status line). */
 export function waitingAgents(data) {
-  // Suggested cards do not stop the agent: it goes on working.
-  return new Map(openRequests(data).filter((r) => r.spec.kind !== "cards").map((r) => [r.sessionId, r]));
+  // Suggested cards and a command for you do not stop the agent: it goes on working.
+  return new Map(openRequests(data).filter((r) => !goesOn(r)).map((r) => [r.sessionId, r]));
 }
 
 const optionLabel = (spec, o, source) => {
@@ -291,7 +305,7 @@ const setupOutcome = (label) => label === "Rejected" ? T("Rejected", "ไม่�
 
 function outcomeLine(r) {
   const chosen = r.spec?.computer && r.spec.options.find((o) => o.label === r.label);
-  const label = r.spec?.kind === "setup" ? setupOutcome(r.label) : chosen ? computerWords.option(r.spec.computer, chosen) : r.label;
+  const label = r.spec?.kind === "setup" ? setupOutcome(r.label) : r.spec?.kind === "run" ? runWords.outcome(r.label) : chosen ? computerWords.option(r.spec.computer, chosen) : r.label;
   const text = r.status === "answered" ? words.answered(label, r.by || "You", r.device || "", r.at)
     : r.status === "sent" ? words.sent(r.agent)
     : (words[r.status] || words.expired)();
@@ -443,10 +457,12 @@ function cardTitle({ ask, title, questions }) {
 export function requestCard(r, { compact = false, provider = "", extra = "" } = {}) {
   if (r.spec.kind === "cards") return suggestedCards(r, { place: compact ? "needs" : "chat", provider });
   const pending = r.status === "pending";
-  const computer = r.spec.computer, needs = computer ? computerWords.wants(r.agent) : words.needs(r.agent);
+  const run = r.spec.kind === "run";
+  const computer = r.spec.computer, needs = run ? runWords.asks(r.agent) : computer ? computerWords.wants(r.agent) : words.needs(r.agent);
   const detail = computer ? (pending ? computerFacts(computer, r.agent) : "") : r.spec.detail ? `<pre class="rq-detail">${esc(r.spec.detail)}</pre>` : "";
   const head = `<header class="rq-head">${provider ? agentFace({ name: r.agent, provider }, "tiny") : icon("ask", 14)}<strong>${esc(needs)}</strong>` +
-    `<span class="rq-kind">${esc(computer ? computerWords.kind() : r.spec.trust ? words.trustKind() : words.kind[r.spec.kind]())}</span></header>`;
+    `<span class="rq-kind">${esc(run ? runWords.kind(r) : computer ? computerWords.kind() : r.spec.trust ? words.trustKind() : words.kind[r.spec.kind]())}</span></header>`;
+  if (run) return runCard(r, { head, outcome: pending ? "" : outcomeLine(r) });
   const body = r.spec.kind === "setup"
     ? (pending ? setupForm(r, { compact }) : outcomeLine(r))
     : pending ? optionsForm(r, { compact }) + (r.source === "codex" || r.source === "ask" || r.spec.ask || computer ? "" : `<p class="rq-note">${esc(words.stillTerminal())}</p>`) : outcomeLine(r);

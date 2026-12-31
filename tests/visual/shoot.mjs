@@ -639,6 +639,13 @@ function requestViews() {
   const needs = [{ click: '#needs-chip [data-act="needs-you"]' }, { wait: 'body[data-screen="inbox"] #page .ny-item[data-kind="prompt"]' }, { click: '#page .ny-item[data-kind="prompt"]' }, { wait: '#page .ny-detail .rq' }];
   return [
     r("request-card", chat, two),
+    // A command an agent asks you to run (run-request.js): in the channel, in Needs you, running
+    // in the pane's terminal, ended; and a Heli permission. EN and TH.
+    ...["", "-th"].flatMap((th) => { const l = th ? { lang: "th" } : {};
+      const at = (mode, wait) => ({ name: `run-${mode}${th}`, kind: "local", rich: true, runs: mode, ...l, view: { view: "desk", workspaceId: "ws1" }, ...two, steps: [...needs.slice(0, 3), { wait }] });
+      return [{ name: "run-chat" + th, kind: "space", runs: "ask", ...l, view: space("c-general"), ...two, steps: [{ wait: '#thread .rr-card [data-act="run-start"]' }] },
+        at("ask", '#page .ny-detail [data-act="run-start"]'), at("heli", '#page .ny-detail .rr-facts'),
+        ...["running", "finished", "failed"].map((m) => at(m, '#terminal-dock[open][data-mode="right"] .xterm-screen'))]; }),
     { name: "setup-proposal-card", kind: "space", prompts: true, setupProposal: true, view: space("c-general"), steps: [{ wait: '#thread .rq[data-request="p6"] [data-act="setup-apply"]' }], ...two },
     { name: "setup-proposal-card-th", kind: "space", prompts: true, setupProposal: true, lang: "th", view: space("c-general"), steps: [{ wait: '#thread .rq[data-request="p6"] [data-act="setup-apply"]' }], widths: [1360] },
     { name: "checkpoint-card", kind: "space", checkpoint: true, view: space("c-general"), steps: [{ wait: '#thread .cp-card [data-act="checkpoint-continue"]' }], ...two },

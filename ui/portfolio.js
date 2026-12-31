@@ -2,7 +2,8 @@ import { ago, btn, esc, icon, modes, projectStages, sessionMark, sessionSignal, 
 import { T } from "./chat-th.js";
 import { exampleMenu } from "./examples.js";
 import { needsView } from "./needs.js";
-import { openRequests, requestWords } from "./requests.js";
+import { goesOn, openRequests, requestWords } from "./requests.js";
+import { runWords } from "./run-request.js";
 import { contextItems } from "./context-care.js";
 import { failureItems } from "./failures.js";
 import { swapItems } from "./swap.js";
@@ -45,7 +46,7 @@ export function attentionItems(data, sample = false) {
     const session = sessionMap.get(request.sessionId);
     const project = projectMap.get(request.workspaceId ?? session?.workspaceId);
     if (!project || !session) continue;
-    const cards = request.spec.kind === "cards";
+    const cards = goesOn(request);
     if (!cards) prompted.add(session.id);
     const candidate = request.taskId ? taskMap.get(request.taskId) : null;
     owner.push({
@@ -90,7 +91,7 @@ export function sessionAttention(items) {
   for (const item of items) {
     const {session,row} = item;
     if (row.runId && row.runId !== session.runId) continue;
-    if (item.request?.spec.kind === "cards") continue; // The agent goes on working.
+    if (goesOn(item.request)) continue; // The agent goes on working.
     if (["failed", "swap", "held", "back"].includes(item.kind)) continue; // Its own status says it.
     if (!bySession.has(session.id)) bySession.set(session.id,item);
   }
@@ -99,13 +100,14 @@ export function sessionAttention(items) {
 
 export function attentionRow(item) {
   const {kind, row, project, session, task} = item;
+  const run = item.request?.spec.kind === "run";
   if (kind === "prompt") {
     return '<article class="portfolio-request" data-request-kind="prompt" data-project="' + esc(project.id) + '">' +
-      '<div class="portfolio-request-top"><span class="portfolio-request-kind approval">' + icon("ask",14) + esc(item.request?.spec.kind === "cards" ? requestWords.kind.cards() : requestWords.needs(session.name)) +
+      '<div class="portfolio-request-top"><span class="portfolio-request-kind approval">' + icon("ask",14) + esc(run ? runWords.asks(session.name) : item.request?.spec.kind === "cards" ? requestWords.kind.cards() : requestWords.needs(session.name)) +
       '</span><time>' + esc(ago(row.createdAt)) + '</time></div><h3>' + esc(row.label) + '</h3><div class="portfolio-origin">' +
       [project.name, task?.title || T("No recorded task", "ไม่ได้ผูกกับงาน"), session.name].map(name => '<span>' + esc(name) + '</span>').join('<i aria-hidden="true">/</i>') +
       '</div><div class="portfolio-request-actions">' +
-      (task ? btn(item.request?.spec.kind === "cards" ? requestWords.kind.cards() : T("Answer", "ตอบ"),"task",{id:task.id,cls:"button compact",tail:"right",attrs:row.questionId ? 'data-at="'+esc(row.questionId)+'"' : ""})
+      (run ? btn(runWords.review(),"run-open",{id:row.id,cls:"button compact",tail:"right"}) : task ? btn(item.request?.spec.kind === "cards" ? requestWords.kind.cards() : T("Answer", "ตอบ"),"task",{id:task.id,cls:"button compact",tail:"right",attrs:row.questionId ? 'data-at="'+esc(row.questionId)+'"' : ""})
         : btn(T("Answer", "ตอบ"),"needs-you",{cls:"button compact",tail:"right"})) +
       btn(T("Open session", "เปิดเซสชัน"),"session",{id:session.id,cls:"text-button"}) + '</div></article>';
   }

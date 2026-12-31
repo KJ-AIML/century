@@ -270,6 +270,7 @@ function membersFixture(mode) {
 // R9 terminal: what the fake PTY prints per tab (ANSI colours, like the design render).
 const E = '\u001b[';
 const TERM_OUT = {
+  'run:p40': '$ gh auth login --hostname github.com --web\r\n\x1b[32m?\x1b[0m What is your preferred protocol for Git operations? \x1b[36mHTTPS\x1b[0m\r\n\r\n\x1b[33m!\x1b[0m First copy your one-time code: \x1b[1mSAMP-LE00\x1b[0m\r\n\x1b[1mPress Enter\x1b[0m to open github.com in your browser... ',
   t2: `${E}2mcentury-jang-ws.century-worktrees/jackal $ ${E}0mcodex\r\n${E}1mCodex${E}0m ${E}2mgpt-5-codex · medium · century/jackal${E}0m\r\n\r\n${E}34m›${E}0m Reproduce at 1040 × 720 light, then fix it in the caption slot only.\r\n\r\n${E}32m•${E}0m Read ui/styles.css ${E}2m(1,794 lines)${E}0m\r\n${E}32m•${E}0m Read ui/index.html\r\n${E}32m•${E}0m Edited ui/styles.css ${E}32m+6${E}0m ${E}31m-2${E}0m\r\n\r\n${E}33mAllow command?${E}0m\r\n  cargo build --release --manifest-path src-tauri/Cargo.toml\r\n\r\n  ${E}1m1${E}0m Yes, once   ${E}1m2${E}0m Yes, always in this folder   ${E}1m3${E}0m No, tell Codex what to do\r\n\r\n${E}2mWaiting for your answer${E}0m `,
   'ws:ws1': `${E}2m~/workspaces/century-jang-ws $${E}0m git status --short\r\n ${E}31mM${E}0m ui/styles.css\r\n ${E}31mM${E}0m ui/index.html\r\n${E}2m~/workspaces/century-jang-ws $${E}0m `,
 };
@@ -341,7 +342,7 @@ function insightsFixtures() {
   return { local: { tools, sessions, accounts: [], usage, scannedAt: NOW }, live, project };
 }
 
-export function initScript({ kind, theme, platform, view, boardPosts = 0, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, filesMode = '', chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, trust = false, ask = false, cards = '', turns = false, imgMode = '', setup = false, setupProposal = false, repos = false, checkpoint = false, surface = '', context = false, hang = [], colab = '', storage = {} }) {
+export function initScript({ kind, theme, platform, view, boardPosts = 0, fullscreen = false, moveMode = '', detailMode = '', rich = false, insights = '', termMode = '', resMode = '', lang = '', membersMode = '', intro = false, longPaths = false, filesMode = '', chanMode = '', workMode = '', notify = false, spaceMode = '', agentMode = '', profiles = false, autostart = false, prompts = false, trust = false, ask = false, cards = '', runs = '', turns = false, imgMode = '', setup = false, setupProposal = false, repos = false, checkpoint = false, surface = '', context = false, hang = [], colab = '', storage = {} }) {
   // Local shots are of the project's own board; the Taskboard of every Space has detailMode 'activity'.
   view = { boardPlace: kind === 'local' && detailMode !== 'activity' ? 'project' : 'all', ...view };
   const ix = insights ? insightsFixtures() : null;
@@ -622,6 +623,22 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
       SNAP.prompts = [...(SNAP.prompts || []),
         { id: 'p5', sessionId: 's2', runId: 'r1', taskId: 't1', messageId: 'ak1', source: 'ask', spec: ASK, status: 'pending', agent: 'Molt', provider: 'Claude', workspaceId: 'ws1', createdAt: ${NOW} - 60000 }];
     }
+    // "Run this for me" (run-request.js): Molt asks KJ to sign in ('ask', 'running', 'finished',
+    // 'failed') or for a Heli permission ('heli'). run.start and run.stop change its terminal.
+    const RUN_MODE = ${JSON.stringify(runs)};
+    if (RUN_MODE) {
+      const th = ${JSON.stringify(lang)} === 'th', heli = RUN_MODE === 'heli', repo = '/Users/kj/workspaces/century-jang-ws/repos/talvyn-mesh';
+      const spec = { kind: 'run', options: [], questions: [], text: false,
+        title: heli ? (th ? 'ขอสิทธิ์ push 24 ชั่วโมง' : 'Push for 24 hours') : th ? 'เข้าสู่ระบบ GitHub' : 'Sign in to GitHub',
+        detail: heli ? (th ? 'ต้อง push ไฟล์ CI ของ 2 repo ระบบไม่ให้ agent อนุมัติให้ตัวเอง' : 'I need to push the CI file of two repositories. Agents may not approve that for themselves.')
+          : th ? 'ต้องใช้สิทธิ์ GitHub เพื่อ push ไฟล์ CI มีแค่คุณที่เข้าสู่ระบบได้' : "I need GitHub access to push the CI file. Only you can sign in, so I can't do this part myself.",
+        run: heli ? { cwd: repo, command: ['talvyn-mesh', 'talvyn-crm'].map((r) => "sample-approve --action git.push --resource '/Users/kj/workspaces/century-jang-ws/repos/" + r + "' --minutes 1440").join(' &&\\n'),
+          heli: { actions: ['git.push'], folders: [repo, repo.replace('mesh', 'crm')], minutes: 1440 } } : { cwd: repo, command: 'gh auth login --hostname github.com --web' } };
+      THREADS.t1.push({ id: 'rn0', seq: 41, taskId: 't1', author: 'Molt', sessionId: 's2', recipientId: null, replyTo: null, kind: 'note',
+        body: 'Molt asks you to run a command: ' + spec.title + '\\n' + tagged('century-request:', { id: 'p40', agent: 'Molt', ...spec }), createdAt: ${NOW} - 15000 });
+      const ended = { finished: { state: 'finished', exit: 0, stopped: false, seconds: 48 }, failed: { state: 'finished', exit: 1, stopped: false, seconds: 3 }, running: { state: 'running', exit: null, stopped: false, seconds: 12 } }[RUN_MODE];
+      SNAP.prompts = [...(SNAP.prompts || []), { id: 'p40', sessionId: 's2', runId: 'r1', taskId: 't1', messageId: 'rn0', source: 'run', spec, status: 'pending', agent: 'Molt', provider: 'Claude', workspaceId: 'ws1', createdAt: ${NOW} - 15000, ...(ended ? { terminal: ended } : {}) }];
+    }
     // Suggested cards (suggested-cards.js): Molt suggests three for the Space board in #general, or
     // Jackal three for the project on its own card. desktop.cardsAdd answers like the backend.
     const CARDS_MODE = ${JSON.stringify(cards)};
@@ -743,7 +760,7 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
       const row = (SNAP.prompts || []).find((x) => x.id === p.id);
       if (!row || row.status !== 'pending') return Promise.reject('This request is closed: it was answered in the terminal or the agent moved on.');
       const option = row.spec.options.find((o) => o.id === p.choice);
-      const label = option ? option.label + (p.text ? ': ' + p.text : '')
+      const label = row.spec.kind === 'run' ? { done: 'Done', failed: "It didn't work", decline: 'Declined' }[p.choice] : option ? option.label + (p.text ? ': ' + p.text : '')
         : row.spec.ask ? row.spec.questions.map((q) => q.header + ': ' + (p.answers || {})[q.question]).join(' · ')
         : (p.text || Object.values(p.answers || {}).join(' · '));
       Object.assign(row, { status: 'answered', answerLabel: label, answeredBy: 'You', answeredDevice: 'KJ-MBP', answeredAt: Date.now() });
@@ -1000,7 +1017,9 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
       'agent.templates.delete': (p) => { const before = TEMPLATES.length; TEMPLATES = TEMPLATES.filter((t) => t.builtin || t.id !== p.id); return { id: p.id, deleted: TEMPLATES.length < before }; },
       'agent.api.test': (p) => ({ outcome:p.auth.model === 'chat-model' ? 'chat' : 'ok' }),
       'agent.mcp.check': (p) => ({ ok: true, checked: 'initialize', ms: 120, message: 'Connected to ' + p.name + '-mcp 1.0 in 120 ms.' }),
-      'prompt.answer': (p) => answerPrompt(p),
+      'prompt.answer': (p) => { (window.__answers ||= []).push(p); return answerPrompt(p); },
+      'run.start': (p) => { (window.__runs ||= []).push(p); if (window.__runFail) throw window.__runFail; SNAP.prompts.find((x) => x.id === p.id).terminal = { state: 'running', exit: null, stopped: false, seconds: 0 }; return { taskId: 'run:' + p.id, terminalId: 'term-run:' + p.id }; },
+      'run.stop': (p) => { SNAP.prompts.find((x) => x.id === p.id).terminal = { state: 'finished', exit: null, stopped: true, seconds: 5 }; return true; },
       'desktop.cardsAdd': (p) => answerCards(p, true),
       'desktop.cardsDismiss': (p) => answerCards(p, false),
       'desktop.spaceSetupApply': (p) => answerPrompt({ ...p, choice: 'apply' }),

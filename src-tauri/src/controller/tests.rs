@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 mod profiles;
 #[cfg(unix)]
 mod prompts;
+mod run_requests;
 mod workbench;
 
 fn wait_for<T>(mut check: impl FnMut() -> Option<T>) -> T {

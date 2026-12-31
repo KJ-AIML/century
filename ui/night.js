@@ -5,6 +5,7 @@
 // A Space whose folder is this project adds the cards of its #task-board; they are read by all-boards.js.
 //
 // Data: `snapshot.night` = {shifts, cards, routines}. What agents and cards say goes through esc().
+import { goesOn } from "./requests.js";
 import { btn, esc, icon, projectStages } from "./visuals.js";
 import { agentFace } from "./faces.js";
 import { attentionItems } from "./portfolio.js";
@@ -59,7 +60,7 @@ export function nightAsks(data, ws) {
   const out = new Map(), sent = new Set(cardsOf(data, ws).filter((c) => c.picked && c.state === "sent").map((c) => c.sessionId));
   for (const { kind, row, request, session } of attentionItems(data).owner) {
     if (!sent.has(session?.id) || row.status === "sending" || !["approval", "terminal", "prompt", "input"].includes(kind)) continue;
-    const left = kind === "input" || kind === "prompt" && (request.source === "ask" || request.spec.ask || request.spec.kind === "cards");
+    const left = kind === "input" || kind === "prompt" && (request.source === "ask" || request.spec.ask || goesOn(request));
     out.set(session.id, [...(out.get(session.id) || []), { words: row.label || "", stopped: !left }]);
   }
   for (const list of out.values()) list.sort((a, b) => Number(b.stopped) - Number(a.stopped));

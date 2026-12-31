@@ -99,7 +99,7 @@ pub fn valid_id(id: &str) -> bool {
 /// Checks and bounds a request spec (from a hook, the screen parser or another device).
 pub fn checked_spec(spec: &Value) -> Result<Value, String> {
     let kind = spec["kind"].as_str().unwrap_or("");
-    if !matches!(kind, "permission" | "question" | "choice" | "text" | "setup") {
+    if !matches!(kind, "permission" | "question" | "choice" | "text" | "setup" | "run") {
         return Err("Unknown request kind.".into());
     }
     let title = one_line(spec["title"].as_str().unwrap_or(""), TITLE_MAX);
@@ -158,7 +158,7 @@ pub fn checked_spec(spec: &Value) -> Result<Value, String> {
         questions.push(out);
     }
     let text = spec["text"] == true;
-    if options.is_empty() && questions.is_empty() && !text && kind != "setup" {
+    if options.is_empty() && questions.is_empty() && !text && !matches!(kind, "setup" | "run") {
         return Err("A request needs options or a text answer.".into());
     }
     let mut out = json!({
@@ -189,6 +189,10 @@ pub fn checked_spec(spec: &Value) -> Result<Value, String> {
         out["computer"] = json!({"machine": asked["machine"], "minutes": asked["minutes"].as_i64().unwrap_or(60),
             "most": asked["most"].as_f64().unwrap_or(0.0), "units": asked["units"].as_f64().unwrap_or(0.0),
             "instead": asked["instead"].as_str().map(|n| one_line(n, 60))});
+    }
+    // A command the owner is asked to run (crate::run_request).
+    if kind == "run" {
+        out["run"] = crate::run_request::checked(&spec["run"]).ok_or("This command request is not readable.")?;
     }
     if kind == "setup" {
         if spec.get("proposal").is_some() {
@@ -369,6 +373,9 @@ pub fn checked_answer(spec: &Value, answer: &Value) -> Result<Value, String> {
         }
         return Ok(out);
     }
+    if spec["kind"] == "run" {
+        return crate::run_request::checked_answer(answer, &text);
+    }
     if spec["kind"] == "setup" {
         let choice = answer["choice"].as_str().unwrap_or("");
         if !matches!(choice, "apply" | "reject") {
@@ -404,6 +411,9 @@ pub fn checked_answer(spec: &Value, answer: &Value) -> Result<Value, String> {
 
 /// The words for an answer, as the request card shows it ("Deny: not on main").
 pub fn answer_label(spec: &Value, answer: &Value) -> String {
+    if spec["kind"] == "run" {
+        return crate::run_request::answer_label(answer);
+    }
     if spec["kind"] == "setup" {
         let status = answer["setupStatus"].as_str().unwrap_or_else(|| match answer["choice"].as_str() {
             Some("reject") => "rejected",
@@ -607,6 +617,7 @@ pub fn claude_decision(input: &Value, answer: &Value) -> Value {
 pub fn request_body(agent: &str, id: &str, spec: &Value) -> String {
     let mut text = match spec["cards"].as_array() {
         Some(cards) => format!("{agent} suggests {} for the board. Nothing is added until you choose.", crate::card_proposals::count_cards(cards.len())),
+        None if spec["run"].is_object() => format!("{agent} asks you to run a command: {}", spec["title"].as_str().unwrap_or("")),
         None if spec["computer"].is_object() => format!("{agent} wants a computer: {}", spec["title"].as_str().unwrap_or("")),
         None => format!("{agent} needs your answer: {}", spec["title"].as_str().unwrap_or("")),
     };
@@ -622,6 +633,9 @@ pub fn request_body(agent: &str, id: &str, spec: &Value) -> String {
         .collect();
     if !labels.is_empty() && !spec["cards"].is_array() {
         text.push_str(&format!("\nOptions: {}", labels.join(" / ")));
+    }
+    if let Some(command) = spec["run"]["command"].as_str() {
+        text.push_str(&format!("\nCommand: {command}"));
     }
     if spec["kind"] == "setup" {
         text.push_str("\nApply for everyone / Reject");

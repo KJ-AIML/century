@@ -35,6 +35,10 @@ const HELP: &str = "Century task board
   century-board ask [TASK_ID] --json JSON | --stdin [--wait [--timeout SECONDS]] [--reply-to MESSAGE_ID]
   century-board ask [TASK_ID] --header TEXT --question TEXT --option LABEL[::DESCRIPTION] ...
                     [--multi] [--recommended LABEL|N] [--no-other] [--wait [--timeout SECONDS]]
+  century-board run-for-me [TASK_ID] --title TEXT --why TEXT --command TEXT | --stdin [--cwd FOLDER]
+                    [--wait [--timeout SECONDS]]
+  century-board run-for-me [TASK_ID] --title TEXT --why TEXT --heli-permission ACTION ... [--folder FOLDER ...]
+                    [--minutes N] [--wait [--timeout SECONDS]]
   century-board cards-propose TASK_ID --json JSON | --stdin
   century-board memory
   century-board remember TASK_ID 'FACT' [--ref PATH] [--replaces NOTE_ID]
@@ -104,6 +108,16 @@ TASK_ID, else to the card where the owner last talked to you, under the owner's 
 {\"status\": \"answered\", \"answers\": [{\"header\", \"question\", \"answer\", \"selected\", \"other\"}]}.
 Without --wait, or when the wait times out, the answer arrives in your inbox as a message
 addressed to you with the same JSON in a ```century-answers block.
+Use run-for-me for a command only the owner can run: a sign-in in a browser, a password, an
+installer, an approval your tools leave to a person. Run everything else yourself. The owner reads
+the whole command in Needs you, runs it with one click in a terminal they can type in, and presses
+Done. It runs on this computer, in --cwd (a folder of this project; your own folder by default). It
+is posted in the conversation, so never put a key or password in it. The outcome (done, failed or
+declined, with the exit code and the owner's note) arrives in your inbox with the same as JSON in a
+```century-run block; the terminal's text does not. For a permission Heli refused you, name each
+action as Heli prints it (--heli-permission git.push) and each repository's folder (--folder);
+--minutes N (1440 at most) lasts that long, without it each one is for a single use. Century writes
+the command. Never write Heli's own approval command yourself.
 card-add puts the card on the Space's #task-board when the project is in a Space, so every
 computer sees it (list: cards; take: card-claim; move: card-move). A project in no Space, or
 --local, keeps it on this computer (list: tasks; take: join; move: move).
@@ -327,6 +341,14 @@ fn execute(args: Vec<String>) -> Result<(), String> {
                 if input.len() > 65536 {
                     return Err("The question JSON is too long.".to_owned());
                 }
+                Ok(input)
+            })?;
+            ask_structured(&store, request)?
+        }
+        "run-for-me" => {
+            let request = run_for_me_request(&args[1..], || {
+                let mut input = String::new();
+                io::stdin().take(65537).read_to_string(&mut input).map_err(|e| e.to_string())?;
                 Ok(input)
             })?;
             ask_structured(&store, request)?
@@ -782,7 +804,12 @@ struct AskRequest {
     open: Value,
     wait: bool,
     timeout: Duration,
+    /// Where the answer arrives when nothing waits for it.
+    inbox: &'static str,
 }
+
+const ASK_INBOX: &str = "The owner's answer arrives in your inbox as a message addressed to you, with the answers in a ```century-answers block (century-board wait).";
+const RUN_INBOX: &str = "The owner sees the command in Needs you and runs it there. The outcome arrives in your inbox as a message addressed to you, with a ```century-run block (century-board wait). Go on with other work meanwhile.";
 
 const ASK_WAIT_SECS: u64 = 110;
 
@@ -871,7 +898,73 @@ fn ask_request(args: &[String], stdin: impl FnOnce() -> Result<String, String>) 
     if let Some(m) = reply_to {
         open["replyTo"] = json!(m);
     }
-    Ok(AskRequest { open, wait, timeout: Duration::from_secs(timeout.unwrap_or(ASK_WAIT_SECS)) })
+    Ok(AskRequest { open, wait, timeout: Duration::from_secs(timeout.unwrap_or(ASK_WAIT_SECS)), inbox: ASK_INBOX })
+}
+
+/// `century-board run-for-me`: a command the owner is asked to run (century_app::run_request).
+fn run_for_me_request(args: &[String], stdin: impl FnOnce() -> Result<String, String>) -> Result<AskRequest, String> {
+    let mut it = args.iter().peekable();
+    let task = match it.peek() {
+        Some(a) if !a.starts_with("--") => it.next().cloned(),
+        _ => None,
+    };
+    let full = |path: String| -> Result<String, String> {
+        // The folder is checked against the project's own when the request is made.
+        let path = std::path::absolute(&path).map_err(|e| format!("{path}: {e}"))?;
+        // `..` by its text only; the store refuses what is left of it.
+        let mut clean = std::path::PathBuf::new();
+        for part in path.components() {
+            if part == std::path::Component::ParentDir { clean.pop(); } else { clean.push(part); }
+        }
+        let path = clean;
+        path.to_str().map(str::to_owned).ok_or_else(|| "That folder's name is not readable text.".to_owned())
+    };
+    let (mut spec, mut actions, mut folders) = (json!({}), Vec::new(), Vec::new());
+    let (mut session, mut from_stdin, mut minutes, mut wait, mut timeout) = (None, false, None, false, None);
+    while let Some(flag) = it.next() {
+        let mut value = || it.next().cloned().ok_or_else(|| format!("Missing value for {flag}."));
+        let number = |raw: String| raw.parse::<u64>().map_err(|_| format!("{flag} needs a whole number."));
+        match flag.as_str() {
+            "--title" => spec["title"] = json!(value()?),
+            "--why" => spec["why"] = json!(value()?),
+            "--command" => spec["command"] = json!(value()?),
+            "--stdin" => from_stdin = true,
+            "--cwd" => spec["cwd"] = json!(full(value()?)?),
+            "--heli-permission" => actions.push(value()?),
+            "--folder" => folders.push(full(value()?)?),
+            "--minutes" => minutes = Some(number(value()?)?),
+            "--session" => session = Some(value()?),
+            "--wait" => wait = true,
+            "--timeout" => timeout = Some(number(value()?)?),
+            _ => return Err(format!("Unknown option {flag}.")),
+        }
+    }
+    if timeout.is_some() && !wait {
+        return Err("--timeout goes with --wait.".into());
+    }
+    if from_stdin {
+        if spec["command"].is_string() {
+            return Err("Give the command one way: --command TEXT or --stdin.".into());
+        }
+        spec["command"] = json!(stdin()?);
+    }
+    if !actions.is_empty() {
+        spec["heli"] = json!({"actions": actions, "folders": folders, "minutes": minutes});
+    } else if !folders.is_empty() || minutes.is_some() {
+        return Err("--folder and --minutes go with --heli-permission. Use --cwd for the folder a command runs in.".into());
+    }
+    let bound = std::env::var("CENTURY_SESSION_ID").ok();
+    let session = identity(session.as_deref())?;
+    let mut open = json!({"sessionId": session, "source": "run", "spec": spec, "wait": wait});
+    if bound.as_deref() == Some(session.as_str()) {
+        if let Some(run) = std::env::var("CENTURY_RUN_ID").ok().filter(|r| !r.trim().is_empty()) {
+            open["runId"] = json!(run);
+        }
+    }
+    if let Some(t) = task {
+        open["taskId"] = json!(t);
+    }
+    Ok(AskRequest { open, wait, timeout: Duration::from_secs(timeout.unwrap_or(ASK_WAIT_SECS)), inbox: RUN_INBOX })
 }
 
 /// Posts the question card; with --wait, polls until the owner answers or the time is up.
@@ -891,7 +984,7 @@ fn ask_with(store: &Store, request: AskRequest, every: Duration) -> Result<Value
         }
         out
     };
-    let inbox = "The owner's answer arrives in your inbox as a message addressed to you, with the answers in a ```century-answers block (century-board wait).";
+    let inbox = request.inbox;
     if !request.wait {
         return Ok(pending(inbox));
     }
@@ -991,6 +1084,29 @@ mod tests {
         assert!(err(&["--session", "loki", "--json", body, "--wait", "--timeout", "soon"]).contains("whole number"));
         assert!(err(&["--session", "loki", "--json", body, "--colour", "red"]).contains("Unknown option"));
         assert!(err(&["--session", "loki", "--body", "Which?"]).contains("--for"), "the older form still asks for --for");
+    }
+
+    #[test]
+    fn run_for_me_reads_a_command_or_a_heli_permission() {
+        let none = || -> Result<String, String> { panic!("stdin not expected") };
+        let r = run_for_me_request(&strings(&["card-1", "--session", "loki", "--title", "Sign in", "--why", "Only you can.",
+            "--command", "gh auth login --web", "--cwd", ".", "--wait", "--timeout", "9"]), none).unwrap();
+        assert_eq!((r.wait, r.timeout), (true, Duration::from_secs(9)));
+        assert_eq!((&r.open["source"], &r.open["taskId"], &r.open["sessionId"]), (&json!("run"), &json!("card-1"), &json!("loki")));
+        assert_eq!(r.open["spec"]["command"], "gh auth login --web");
+        assert!(std::path::Path::new(r.open["spec"]["cwd"].as_str().unwrap()).is_absolute());
+        let piped = run_for_me_request(&strings(&["--session", "loki", "--title", "T", "--why", "W", "--stdin"]), || Ok("a\nb".into())).unwrap();
+        assert_eq!(piped.open["spec"]["command"], "a\nb");
+        let heli = run_for_me_request(&strings(&["--session", "loki", "--title", "Push", "--why", "W", "--heli-permission", "git.push",
+            "--folder", "/a", "--folder", "/b", "--minutes", "1440"]), none).unwrap();
+        assert_eq!(heli.open["spec"]["heli"]["actions"], json!(["git.push"]));
+        assert_eq!(heli.open["spec"]["heli"]["folders"].as_array().unwrap().len(), 2);
+        assert_eq!(heli.open["spec"]["heli"]["minutes"], 1440);
+        let err = |args: &[&str]| run_for_me_request(&strings(args), || Ok("x".into())).err().unwrap();
+        assert!(err(&["--session", "loki", "--command", "ls", "--minutes", "5"]).contains("--heli-permission"));
+        assert!(err(&["--session", "loki", "--command", "ls", "--stdin"]).contains("one way"));
+        assert!(err(&["--session", "loki", "--command", "ls", "--timeout", "5"]).contains("--wait"));
+        assert!(err(&["--session", "loki", "--command"]).contains("Missing value"));
     }
 
     #[test]

@@ -89,6 +89,10 @@ export const STARTS = [
   { name: "computer-request", opts: { ...space("c-general"), colab: "ask" }, steps: [wait('#thread .rq[data-request="p30"] [data-act="prompt-answer"]')], regions: ['#thread .rq[data-request="p30"]'] },
   // Agent requests: the request card's option buttons in #general (requests.js).
   { name: "request-card", opts: { ...space("c-general"), prompts: true }, steps: [wait('#thread .rq[data-request="p1"] [data-act="prompt-answer"]')], regions: ['#thread .rq'] },
+  // A command an agent asks you to run (run-request.js): the card, Needs you, its terminal, Heli.
+  { name: "run-card", opts: { ...space("c-general"), runs: "ask" }, steps: [wait('#thread .rr-card [data-act="run-start"]')], regions: ['#thread .rr-card'] },
+  { name: "run-card-running", opts: { ...space("c-general"), runs: "running" }, steps: [wait('#thread .rr-card [data-act="run-open"]')], regions: ['#thread .rr-card'] },
+  ...["ask", "heli", "running", "finished"].map((m) => ({ name: "run-needs-" + m, opts: { ...local("overview"), runs: m }, steps: [click('#needs-chip [data-act="needs-you"]'), wait('#page .ny-item[data-kind="prompt"]'), click('#page .ny-item[data-kind="prompt"]'), wait('#page .ny-detail [data-act^="run-"]')], regions: ["#page .ny-detail"] })),
   // Agents ask (century-board ask): the question card's rows, Use recommended and Submit; the
   // quick-reply chips under a plain-text option list; files an agent's post names by path.
   { name: "ask-card", opts: { ...space("c-general"), prompts: true, ask: true }, steps: [wait('#thread .rq[data-request="p5"] form.rq-ask'), click('#thread .rq[data-request="p5"] input[name="q0"][value="Thai"]')], regions: ['#thread .rq[data-request="p5"]'] },
@@ -275,6 +279,10 @@ export const DESTINATIONS = [
   { when: (d) => ["ci-lb-prev", "ci-lb-next", "ci-lb-open", "ci-lb-reveal"].includes(d.act), expect: () => ({ exists: "#ci-lightbox[open]", staysPlace: true }) },
   { when: (d) => d.act === "ci-lb-close", expect: () => ({ notExists: "#ci-lightbox[open]", exists: "#sheet[open] .conv-head" }) },
   { when: (d) => ["ci-attach", "ci-remove", "ci-retry", "ci-file-open", "ci-file-reveal"].includes(d.act), expect: () => ({ exists: "#sheet[open] .conv-head", stays: true }) },
+  // A command to run: Run and Open go to Needs you, where its terminal opens; the rest stays put.
+  { when: (d) => d.act === "run-start", expect: () => ({ screen: "inbox", exists: '#terminal-dock[open][data-mode="right"]' }) },
+  { when: (d) => d.act === "run-open", expect: () => ({ screen: "inbox", exists: "#page .ny-detail" }) },
+  { when: (d) => d.act.startsWith("run-") && d.act !== "run-in-century", expect: () => ({ staysPlace: true }) },
   // Agent requests: answering a request card stays in the conversation (the card shows the outcome).
   { when: (d) => ["prompt-answer", "prompt-send", "prompt-recommended"].includes(d.act), expect: () => ({ staysPlace: true, exists: "#sheet[open] .conv-head" }) },
   // Quick replies pick in place and post the code in the same conversation; a named file opens in

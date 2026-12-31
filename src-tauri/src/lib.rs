@@ -33,6 +33,7 @@ mod swap;
 mod team;
 pub mod paths;
 pub mod prompts;
+pub mod run_request;
 pub mod runtime;
 pub mod store;
 mod terminal;

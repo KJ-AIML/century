@@ -11,6 +11,7 @@ import { attentionItems, isGlobal } from "./portfolio.js";
 import { TABLE_MARK } from "./spaces.js";
 import { isInApp, isNative } from "./views.js";
 import { requestCard, requestWords } from "./requests.js";
+import { runDetail, runMeta, runState, runWords } from "./run-request.js";
 import { contextDetail } from "./context-care.js";
 import { failureDetail } from "./failures.js";
 import { swapButton, swapDetail, swapMeta } from "./swap.js";
@@ -29,6 +30,10 @@ export function needsMeta(item) {
     if (item.request?.spec?.kind === "cards") {
       const choose = requestWords.kind.cards();
       return { approval: false, terminal: false, external: false, sending: false, prompt: true, label: choose, verb: choose, short: choose, action: item.task ? "task" : "session", glyph: "board" };
+    }
+    if (item.request?.spec?.kind === "run") {
+      const { label, tone } = runMeta(item.request), verb = runWords.review();
+      return { approval: false, terminal: false, external: false, sending: false, prompt: true, run: true, tone, label, verb, short: verb, action: "run-open", glyph: "terminal" };
     }
     const review = T("Review", "ดูคำขอ"), answer = T("Answer", "ตอบ");
     return { approval: false, terminal: false, external: false, sending: false, prompt: true, label: asking,
@@ -126,7 +131,7 @@ function listItem(item, on) {
   return `<button type="button" class="ny-item${on ? " is-on" : ""}" data-act="needs-select" data-id="${esc(row.id)}" data-kind="${esc(item.kind)}"` +
     ` data-request-kind="${esc(item.kind)}" aria-current="${on ? "true" : "false"}">` +
     `<span class="ny-item-av" aria-hidden="true">${session ? agentFace(session, "ny-provider") : icon(m.glyph, 15)}</span>` +
-    `<span class="ny-item-main"><span class="ny-item-top"><span class="ny-kind${m.sending ? "" : " is-" + item.kind}">${esc(m.label)}</span><time>${esc(ago(row.createdAt))}</time></span>` +
+    `<span class="ny-item-main"><span class="ny-item-top"><span class="ny-kind${m.sending ? "" : " is-" + item.kind}${m.tone ? " is-tone-" + m.tone : ""}">${esc(m.label)}</span><time>${esc(ago(row.createdAt))}</time></span>` +
     `<span class="ny-item-title">${esc(row.label)}</span>` +
     `<span class="ny-item-origin">${origin.map(esc).join(" · ")}</span></span></button>`;
 }
@@ -146,13 +151,15 @@ export function needsDetail(s, item) {
   }
   const path = session?.worktree || project.path || "";
   const meta = [m.label, ago(row.createdAt), row.runId ? T("Run ", "รัน ") + String(row.runId).slice(-8) : ""].filter(Boolean);
-  const origin = [session ? session.provider : "", sessionMode(session), task?.title || "", session?.branch || project.name].filter(Boolean);
+  const origin = [m.run ? session?.name : "", session ? session.provider : "", sessionMode(session), task?.title || "", session?.branch || project.name].filter(Boolean);
   const openCard = task ? btn(T("Open card", "เปิดการ์ด"), "task", { id: task.id, cls: "ny-ghost", attrs: row.questionId ? 'data-at="' + esc(row.questionId) + '"' : "" }) : "";
   const openSession = session ? btn(T("Open session", "เปิดเซสชัน"), "session", { id: session.id, cls: "ny-ghost" }) : "";
   let body = "", acts = "";
   if (m.context) {
     ({ body, acts } = contextDetail(session));
     acts += swapButton(s.data, session);
+  } else if (m.run) {
+    ({ body, acts } = runDetail(item.request));
   } else if (m.prompt) {
     // The same request card as in the conversation, answered here.
     body = requestCard(item.request, { compact: true, provider: session?.provider || "" });
@@ -193,6 +200,9 @@ export function needsDetail(s, item) {
     `<div class="ny-acts">${acts}<span class="ny-spacer"></span>${openCard}${openSession}</div></article>`;
 }
 
+/** The selected request's command has a terminal in the pane. */
+const terminalShows = (item) => item?.kind === "prompt" && item.request?.spec?.kind === "run" && runState(item.request) !== "ask";
+
 function emptyQueue(tab, scope = null, th = false) {
   if (tab === "check") return checkEmpty();
   if (scope && tab !== "others") {
@@ -226,7 +236,7 @@ export function needsView(s) {
   const list = model.tab === "check" ? model.ordered.map((item) => listItem(item, needsKey(item) === key)).join("") : model.groups.map((g) => groupHead(g) + g.items.map((item) => listItem(item, needsKey(item) === key)).join("")).join("");
   return `<div class="ny" data-tab="${model.tab}"${scopeAttr}>${head}<div class="ny-body">` +
     `<nav class="ny-list" aria-label="${model.tab === "others" ? T("Waiting on others", "รอคนอื่น") : model.tab === "check" ? T("Ready to check", "รอตรวจ") : T("Your queue", "คิวของคุณ")}" data-scroll="needs-list">${list}</nav>` +
-    `<div class="ny-pane" data-scroll="needs-detail">${model.selected ? needsDetail(s, model.selected) : ""}</div></div></div>`;
+    `<div class="ny-pane${terminalShows(model.selected) ? " is-running" : ""}" data-scroll="needs-detail">${model.selected ? needsDetail(s, model.selected) : ""}</div></div></div>`;
 }
 
 const typing = (el) => el?.closest?.("input, textarea, select, [contenteditable=true], dialog[open]#modal");

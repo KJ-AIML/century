@@ -20,6 +20,9 @@
 //! - `prompt.unwait {id}`: `century-board ask --wait` gave up waiting; the answer now goes to
 //!   the agent's inbox (returns the row, which may already be answered).
 //!
+//! Source `run` (`century-board run-for-me`, crate::run_request): a command the owner is asked to
+//! run. It waits through a restart of the agent; an answer from another device can only decline.
+//!
 //! Source `ask` (`century-board ask`): an agent's own structured question(s) for the owner.
 //! `prompt.open {sessionId, runId?, source: "ask", spec, wait?, taskId?, replyTo?}` checks the
 //! spec strictly (crate::prompts::ask_spec) and posts the card under the owner's message that
@@ -27,6 +30,7 @@
 //! or, when nothing waits, as a reply in its inbox with the answers in a fenced JSON block.
 use super::{by_id, clipped, new_id, now, optional, query, required, save_message_with_id, Result, SESSIONS, TASKS};
 use crate::prompts::{self, Tag};
+use crate::run_request;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
@@ -153,6 +157,10 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
                 out["result"] = prompts::ask_answer(id, &r["spec"], &r["answer"],
                     r["answeredBy"].as_str().unwrap_or(""), r["answeredDevice"].as_str().unwrap_or(""));
             }
+            if r["source"] == "run" && r["status"] == "answered" {
+                out["result"] = run_request::result(id, &r["answer"],
+                    r["answeredBy"].as_str().unwrap_or(""), r["answeredDevice"].as_str().unwrap_or(""));
+            }
             if r["source"] == "setup" && r["status"] == "answered" {
                 let status = r["answer"]["setupStatus"].as_str().unwrap_or_else(|| {
                     if r["answer"]["choice"] == "reject" { "rejected" } else { "applied" }
@@ -171,7 +179,7 @@ pub(super) fn op(db: &Connection, op: &str, p: &Value) -> Result<Value> {
         "prompt.relay" => relay(db, p),
         "prompt.unwait" => {
             let id = required(p, "id", 80)?;
-            db.execute("UPDATE agent_prompts SET ref='' WHERE id=?1 AND source IN ('ask','setup')", [id])?;
+            db.execute("UPDATE agent_prompts SET ref='' WHERE id=?1 AND source IN ('ask','setup','run')", [id])?;
             let r = row(db, id)?;
             if r["status"] == "answered" && r["delivered"] == 0 {
                 // Answered just before the wait ended: the command prints it now.
@@ -239,12 +247,12 @@ fn open(db: &Connection, p: &Value) -> Result<Value> {
     let session = by_id(db, SESSIONS, required(p, "sessionId", 160)?)?;
     let id_s = session["id"].as_str().unwrap_or_default().to_owned();
     let source = required(p, "source", 16)?;
-    if !matches!(source, "claude" | "pty" | "codex" | "ask" | "setup") {
+    if !matches!(source, "claude" | "pty" | "codex" | "ask" | "setup" | "run") {
         return Err("Unknown request source.".into());
     }
     // An agent's own question may come from a shell that does not know its run.
     let run = match (source, optional(p, "runId", 160)?) {
-        ("ask" | "setup", None) => session["runId"].as_str().unwrap_or_default().to_owned(),
+        ("ask" | "setup" | "run", None) => session["runId"].as_str().unwrap_or_default().to_owned(),
         (_, Some(run)) => run.to_owned(),
         (_, None) => return Err("runId is required.".into()),
     };
@@ -257,6 +265,9 @@ fn open(db: &Connection, p: &Value) -> Result<Value> {
     }
     if source == "setup" {
         return open_setup(db, p, &session, run);
+    }
+    if source == "run" {
+        return open_run(db, p, &session, run);
     }
     let reference = optional(p, "ref", 2048)?.unwrap_or("");
     if !reference.is_empty() {
@@ -391,6 +402,48 @@ fn open_setup(db: &Connection, p: &Value, session: &Value, run: &str) -> Result<
     row(db, &id)
 }
 
+/// `century-board run-for-me`: a command for the owner, on the card the agent names or where the
+/// owner last talked to it. Asking for the same command again returns the open request.
+fn open_run(db: &Connection, p: &Value, session: &Value, run: &str) -> Result<Value> {
+    let id_s = session["id"].as_str().unwrap_or_default();
+    let project = by_id(db, super::WORKSPACES, session["workspaceId"].as_str().unwrap_or_default())?;
+    if project["sample"] == true {
+        return Err("The sample project has no folder to run a command in.".into());
+    }
+    let own = [session["worktree"].as_str().unwrap_or(""), if project["folderless"] == true { "" } else { project["path"].as_str().unwrap_or("") }];
+    let spec = run_request::spec(&p["spec"], &own)?;
+    let task = match optional(p, "taskId", 160)? {
+        Some(t) => {
+            let task = by_id(db, TASKS, t).map_err(|_| "That card is not on this board.")?;
+            if task["workspaceId"] != session["workspaceId"] {
+                return Err("That card belongs to another project.".into());
+            }
+            Some(t.to_owned())
+        }
+        None => current_task(db, id_s)?,
+    }
+    .ok_or("Join a card first, or pass the card ID: century-board run-for-me TASK_ID ...")?;
+    let mut open = query(db, PROMPTS, "WHERE p.status='pending' AND p.source='run' AND p.session_id=?1 ORDER BY p.created_at", [id_s])?;
+    open.iter_mut().for_each(expand);
+    if let Some(same) = open.iter().find(|r| r["spec"]["run"] == spec["run"]) {
+        return Ok(same.clone());
+    }
+    if open.len() >= run_request::OPEN_MAX {
+        return Err(format!("{} of your command requests already wait for the owner. Wait for those first.", open.len()).into());
+    }
+    let id = new_id();
+    let t = now();
+    let body = prompts::request_body(session["name"].as_str().unwrap_or("Agent"), &id, &spec);
+    let message = post(db, &task, Some(id_s), "", &body)?["id"].as_str().unwrap_or_default().to_owned();
+    let waiting = if p["wait"] == true { "wait" } else { "" };
+    db.execute(
+        "INSERT INTO agent_prompts(id,session_id,run_id,task_id,message_id,source,ref,spec,created_at,seen_at)
+         VALUES(?1,?2,?3,?4,?5,'run',?6,?7,?8,?8)",
+        params![id, id_s, run, task, message, waiting, spec.to_string(), t],
+    )?;
+    row(db, &id)
+}
+
 /// Records the first answer and posts the outcome in the request's conversation.
 fn answer(db: &Connection, id: &str, p: &Value, by: &str, device: &str) -> Result<Value> {
     let r = row(db, id)?;
@@ -422,9 +475,13 @@ fn answer(db: &Connection, id: &str, p: &Value, by: &str, device: &str) -> Resul
         // arrives in its inbox as a reply addressed to it.
         let seen: i64 = db.query_row("SELECT seen_at FROM agent_prompts WHERE id=?1", [id], |r| r.get(0))?;
         let waiting = r["ref"] == "wait" && seen > now() - prompts::HOOK_STALE_MS;
-        if r["source"] == "ask" && !waiting {
+        if matches!(r["source"].as_str(), Some("ask" | "run")) && !waiting {
             if let Some(agent) = r["sessionId"].as_str() {
-                let body = prompts::ask_reply_body(id, spec, &answer, by, device);
+                let body = if r["source"] == "run" {
+                    run_request::reply_body(id, spec, &answer, by, device)
+                } else {
+                    prompts::ask_reply_body(id, spec, &answer, by, device)
+                };
                 let saved = save_message_with_id(db, &json!({"taskId": task, "kind": "note", "body": body,
                     "author": "You", "recipientId": agent}), &new_id())?;
                 super::collaboration::route(db, &saved, None)?;
@@ -464,11 +521,11 @@ fn close(db: &Connection, id: &str, status: &str) -> Result<()> {
     Ok(())
 }
 
-/// Closes every open request of a run (the agent stopped or restarted). Suggested cards stay:
-/// nothing waits for them, and the owner may choose days later.
+/// Closes every open request of a run (the agent stopped or restarted). Suggested cards and
+/// commands for the owner stay: nothing in the run waits for them, and the answer goes to the inbox.
 pub(super) fn expire_run(db: &Connection, session: &str, run: &str) -> Result<()> {
     let ids: Vec<String> = db
-        .prepare("SELECT id FROM agent_prompts WHERE session_id=?1 AND run_id=?2 AND status='pending' AND source<>'cards'")?
+        .prepare("SELECT id FROM agent_prompts WHERE session_id=?1 AND run_id=?2 AND status='pending' AND source NOT IN ('cards','run')")?
         .query_map(params![session, run], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     for id in ids {
@@ -518,6 +575,9 @@ fn relay(db: &Connection, p: &Value) -> Result<Value> {
     }
     let checked = prompts::checked_spec(&spec).map_err(|e| e.to_string())?;
     let answer = prompts::checked_answer(&checked, p).map_err(|e| e.to_string())?;
+    if checked["kind"] == "run" && answer["choice"] != "decline" {
+        return Err("Run this on the computer the agent is on.".into());
+    }
     let label = prompts::answer_label(&checked, &answer);
     super::space_channels::ensure_post_reaches_room(db, task, None)?;
     let body = prompts::answer_body(&id, &label, &answer, &this_device());
@@ -547,6 +607,10 @@ pub(super) fn on_imported(db: &Connection, message: &Value) -> Result<()> {
     if r["status"] != "pending" || r["taskId"] != message["taskId"] {
         return Ok(());
     }
+    // A command runs only on this computer, so only its owner here can say how it went.
+    if r["source"] == "run" && answer["choice"] != "decline" {
+        return Ok(());
+    }
     let author = message["author"].as_str().unwrap_or("");
     let device = prompts::device_of_author(author)
         .map(str::to_owned)
@@ -568,6 +632,7 @@ pub(super) fn settle_asks(db: &Connection, message: &Value) -> Result<()> {
         || body.contains(&format!("\n```{}\n", prompts::ASK_ANSWER_FENCE))
         || body.contains(&format!("\n```{}\n", crate::setup_propose::SETUP_ANSWER_FENCE))
         || body.contains(&format!("\n```{}\n", crate::card_proposals::FENCE))
+        || body.contains(&format!("\n```{}\n", run_request::FENCE))
     {
         return Ok(());
     }
@@ -596,7 +661,8 @@ pub(super) fn settle_asks(db: &Connection, message: &Value) -> Result<()> {
                  AND h.seq>c.seq AND h.seq<?3 AND h.body NOT LIKE '%century-answer: {%'
                  AND h.body NOT LIKE '%```century-answers%'
                  AND h.body NOT LIKE '%```century-setup%'
-                 AND h.body NOT LIKE '%```century-cards%'))",
+                 AND h.body NOT LIKE '%```century-cards%'
+                 AND h.body NOT LIKE '%```century-run%'))",
         )?
         .query_map(params![agent, task, seq, by_agent as i64], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;

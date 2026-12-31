@@ -16,6 +16,7 @@ import * as sk from "./skeleton.js";
 import { T, channelTopic, personName } from "./chat-th.js";
 import { cardsStrip, cardsWords } from "./suggested-cards.js";
 import { openRequests } from "./requests.js";
+import { runWords } from "./run-request.js";
 import { namedChip } from "./named-marks.js";
 import { askButton, cardAssignee, cardIssueChips, cardNotes, mineCards, cardProgressLine, cardResultLine, assigneeSelect } from "./agent-work.js";
 import { noteCount } from "./card-page.js";
@@ -162,6 +163,8 @@ function exchangePreview(exchange, names) {
 function requestPreview({ kind, row, session, request, task }) {
   if (request?.spec.kind === "cards") return `<button type="button" class="board-request" data-act="task" data-id="${esc(task.id)}" data-at="${esc(row.questionId || "")}">` +
     `<span class="request-label">${icon("board", 12)}<span>${esc(row.label)}</span></span><b class="request-verb">${esc(cardsWords.kind())}</b></button>`;
+  if (request?.spec.kind === "run") return `<button type="button" class="board-request" data-act="run-open" data-id="${esc(row.id)}" title="${esc(row.label)}">` +
+    `<span class="request-label">${icon("terminal", 12)}<span>${esc(runWords.asks(session.name))}</span></span><span class="request-detail">${esc(row.label)}</span><b class="request-verb">${esc(runWords.review())}</b></button>`;
   const approval = kind === "approval", terminal = kind === "terminal", sending = row.status === "sending", external = !approval && !terminal && row.target !== "you";
   const label = sending ? T("Awaiting confirmation", "รอการยืนยัน") : terminal ? T("Terminal needs input", "เทอร์มินัลรอคุณตอบ") : external ? T("Waiting on ", "รอ ") + (row.target || T("response", "คำตอบ")) : approval ? T("Needs your approval", "รอคุณอนุญาต") : T("Needs your answer", "รอคุณตอบ");
   const verb = sending ? T("View request", "เปิดดูคำขอ") : terminal ? T("Review in terminal", "ดูในเทอร์มินัล") : approval ? T("Review", "ดูคำขอ") : external ? T("Record response", "บันทึกคำตอบ") : T("Answer", "ตอบ");
@@ -232,7 +235,7 @@ export function taskCards(s, { groups, label, model, everywhere = false, sample 
     const mark = moves?.mark(c.id) || "";
     return `<article class="work-card list-card bd-lrow${cls}${needs ? " needs-owner" : ""}${mark ? " " + mark : ""}" ${cardAttrs(model(), c, said(c))}>` +
       `<button type="button" class="board-list-row" data-act="task" data-id="${esc(c.id)}"><span class="bd-lglyph${needs ? " is-needs" : ""}">${icon(needs ? "shield" : "chat", 14)}</span><span class="bd-lt">${esc(c.title)}</span>${c.goal ? `<span class="bd-lm">${esc(c.goal)}</span>` : ""}</button>` +
-      `${first ? `<button type="button" class="bd-lneeds${needs ? "" : " delegated"}" data-act="${first.request?.spec.kind === "cards" ? `task" data-at="${esc(first.row.questionId || "")}` : first.kind === "approval" ? "request" : first.kind === "terminal" ? "open-session-terminal" : "input"}" data-id="${esc(first.request?.spec.kind === "cards" ? first.task.id : first.row.id)}">${esc(requestLabel(first))}</button>` : ""}` +
+      `${first ? `<button type="button" class="bd-lneeds${needs ? "" : " delegated"}" data-act="${first.request?.spec.kind === "cards" ? `task" data-at="${esc(first.row.questionId || "")}` : first.request?.spec.kind === "run" ? "run-open" : first.kind === "approval" ? "request" : first.kind === "terminal" ? "open-session-terminal" : "input"}" data-id="${esc(first.request?.spec.kind === "cards" ? first.task.id : first.row.id)}">${esc(requestLabel(first))}</button>` : ""}` +
       `${tag(c)}${namedChip(s, c.id)}${costChip(c.id)}${members.length ? memberStrip(members, c.id, attention) : ""}<span class="bd-tag">${esc(label(c.stage))}</span>` +
       `${askButton(c.id)}<button type="button" class="board-card-brief bd-icon" data-act="copy-task-brief" data-id="${esc(c.id)}" title="${esc(T("Copy agent brief & board commands for ", "คัดลอก brief และคำสั่งบอร์ดของ ") + c.title)}" aria-label="${T("Copy brief", "คัดลอก brief")}">${icon("copy", 13)}</button>${moreButton(c)}</article>`;
   }
@@ -319,6 +322,7 @@ function questionsSkeleton() {
 
 function requestLabel({ kind, row, session, request }) {
   if (request?.spec.kind === "cards") return row.label;
+  if (request?.spec.kind === "run") return runWords.asks(session.name);
   const sending = row.status === "sending", external = kind !== "approval" && kind !== "terminal" && row.target !== "you";
   return session.name + " · " + (sending ? T("Awaiting confirmation", "รอการยืนยัน") : kind === "terminal" ? T("Terminal needs input", "เทอร์มินัลรอคุณตอบ") : external ? T("Waiting on ", "รอ ") + (row.target || T("response", "คำตอบ")) : kind === "approval" ? T("Needs your approval", "รอคุณอนุญาต") : T("Needs your answer", "รอคุณตอบ"));
 }
