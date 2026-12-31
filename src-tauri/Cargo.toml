@@ -1,6 +1,6 @@
 [package]
 name = "century"
-version = "0.1.3"
+version = "0.1.4"
 description = "A local desktop workspace for parallel coding sessions"
 edition = "2021"
 default-run = "Century"
