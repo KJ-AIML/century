@@ -66,7 +66,10 @@ class Shelves(private val dir: File) {
     val spaces: List<SpaceRow> = emptyList(), val details: Map<String, SpaceDetail> = emptyMap(), val threads: Map<String, Thread> = emptyMap(),
     /** The last post seen, by channel. */
     val read: Map<String, Long> = emptyMap(), val outbox: List<Pending> = emptyList(), val heardAt: Long = 0,
-)
+) {
+    /** The post when it has not reached the relay. */
+    fun waiting(post: String): Pending? = outbox.firstOrNull { it.post.id == post }
+}
 
 data class DeskState(
     val kept: Kept = Kept(), val states: Map<String, SpaceState> = emptyMap(), val link: LinkState = LinkState.Off, val computers: List<LinkDevice> = emptyList(),
@@ -86,6 +89,8 @@ data class DeskState(
 }
 /** How closely the relay is followed. Quiet: for notifications, with the app off the screen; it spares the battery. */
 enum class Pace(internal val board: Long, internal val sync: Long) { Off(0, 0), Quiet(120_000, 120_000), Front(6_000, 15_000) }
+/** A post that was written: `job` ends after the first try to send it, which may have failed ([Kept.waiting]). */
+class Posted(val post: String, val job: Job)
 data class Unread(val posts: Int, val named: Int)
 
 /** Everything the phone shows of one relay, kept up to date while it is started. */
@@ -226,8 +231,8 @@ class Desk(val relay: Relay, private val shelf: Shelf, parent: CoroutineScope, p
     }
 
     /** Shows the post at once and sends it; without a connection it waits and goes later. */
-    fun say(space: String, channel: String, body: String, recipient: String? = null, replyTo: String? = null, kind: String = if (recipient != null) "question" else "note", files: List<Attachment> = emptyList(), quoteOf: String? = null): Job {
-        val post = NewPost(UUID.randomUUID().toString(), body, kind, relay.me.id, relay.me.name, recipient, replyTo, quoteOf, attachments = files.ifEmpty { null })
+    fun say(space: String, channel: String, body: String, recipient: String? = null, replyTo: String? = null, kind: String = if (recipient != null) "question" else "note", files: List<Attachment> = emptyList(), quoteOf: String? = null, id: String = UUID.randomUUID().toString()): Job {
+        val post = NewPost(id, body, kind, relay.me.id, relay.me.name, recipient, replyTo, quoteOf, attachments = files.ifEmpty { null })
         kept { it.copy(outbox = it.outbox + Pending(space, channel, post, now())) }
         // Written down first: Android can end the app at any moment.
         return scope.launch { keep(); flush() }
@@ -272,13 +277,14 @@ class Desk(val relay: Relay, private val shelf: Shelf, parent: CoroutineScope, p
 
     /**
      * Answers a request: on its computer when that is connected, else by a post its computer reads later.
-     * A post never allows anything ([Need.takes]), and a command is only ever run by [run].
+     * Null: its computer took it. A post never allows anything ([Need.takes]), and a command is only ever run by [run].
      */
-    suspend fun answer(need: Need, label: String, answer: Map<String, JsonElement>): Job? {
+    suspend fun answer(need: Need, label: String, answer: Map<String, JsonElement>): Posted? {
         if (!need.takes(answer)) throw OrderError("That computer is not connected.")
         if (need.computer.isNotEmpty()) { order(need.computer, "prompt.answer", "promptId" to JsonPrimitive(need.id), *answer.toList().toTypedArray()); return null }
         if (need.channelId.isEmpty()) throw OrderError("That computer is not connected.")
-        return say(need.spaceId, need.channelId, answerBody(need.id, label, answer, relay.me.name), kind = "note")
+        val id = UUID.randomUUID().toString()
+        return Posted(id, say(need.spaceId, need.channelId, answerBody(need.id, label, answer, relay.me.name), kind = "note", id = id))
     }
 
     /** Runs the command that was shown, in the folder that was shown, on the agent's own computer. */

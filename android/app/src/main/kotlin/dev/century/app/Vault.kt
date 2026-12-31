@@ -40,7 +40,7 @@ class Vault(private val context: Context) {
     private var ruled: Rules? by kept("rules")
     var rules: Rules get() = ruled ?: Rules(); set(v) { ruled = v }
     /** Outside the app only who is said, never what. */
-    val hush get() = rules.hide || lock
+    val hush get() = rules.hide || lock || signInId.isEmpty()
 
     /** A value kept as JSON, read once. */
     private inline fun <reified T : Any> kept(key: String) = object : kotlin.properties.ReadWriteProperty<Any?, T?> {
@@ -68,9 +68,12 @@ class Vault(private val context: Context) {
     fun signIn(url: String, password: String, name: String) =
         prefs.edit().putString("url", url).putString("password", seal(password)).putString("name", name).putString("signIn", UUID.randomUUID().toString()).apply()
 
+    /** The sign-in and its lock go together. */
+    fun forget() { prefs.edit().remove("password").remove("signIn").remove("lock").commit() }
+    /** What is left of it, when nothing works for it any more. */
     fun signOut() {
         told = null; plan = null
-        prefs.edit().remove("password").remove("signIn").remove("leftAt").remove("leftOn").remove("shareTo").remove("planAt").commit()
+        prefs.edit().remove("leftAt").remove("leftOn").remove("shareTo").remove("planAt").commit()
         runCatching { store().deleteEntry(ALIAS) }
     }
 

@@ -46,6 +46,19 @@ class SignInTest {
         d.close()
     }
 
+    /** Another post that names the same request is not the answer. */
+    @Test fun anAnswerIsKnownByItsOwnPost() = runBlocking {
+        val d = desk(Shelves(dir).of("a"))
+        val need = Need("need-1", Spec(kind = "question", title = "t", questions = listOf(Question("Q?"))), "a", "A", 1, "s", "c", "m", "")
+        d.say("s", "c", "about need-1")
+        val sent = d.answer(need, "yes", mapOf("answers" to JsonObject(mapOf("Q?" to JsonPrimitive("yes")))))!!
+        sent.job.join()
+        assertEquals("yes", d.state.value.kept.waiting(sent.post)!!.post.body.lines().first())
+        d.drop(sent.post)
+        assertNull(d.state.value.kept.waiting(sent.post)); assertEquals(1, d.state.value.kept.outbox.size)
+        d.close()
+    }
+
     @Test fun aPostAloneAllowsNothing() = runBlocking {
         fun need(kind: String, computer: String = "", vararg asks: String) = Need("n", Spec(kind = kind, title = "t", questions = asks.map { Question(it) }), "a", "A", 1, "s", "c", "m", computer)
         val d = desk(Shelves(dir).of("a"))

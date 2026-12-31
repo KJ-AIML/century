@@ -73,7 +73,7 @@ const ACTIONS: &[Action] = &[
     Action("work.changes", "review.summary", &["taskId", "sessionId", "base", "scope"], false, &["ok", "problem", "title", "reason", "bases", "head", "branch", "scope", "base", "mergeBase", "ambiguousBases", "ahead", "behind",
         "committed", "staged", "unstaged", "untracked", "totals", "session", "taskId"]),
     Action("work.file", "review.file", &["taskId", "sessionId", "base", "scope", "section", "path", "head"], false, &["ok", "problem", "title", "reason", "branch", "path", "oldPath", "status", "section", "hunks", "binary", "truncated", "lines", "session", "taskId"]),
-    Action("work.commit", "worktree.commit", &["sessionId", "message", "seen"], true, &["committed", "branch", "commit", "fileCount", "message"]),
+    Action("work.commit", "worktree.commit", &["sessionId", "message", "seen"], true, &["committed", "branch", "commit", "fileCount", "message", "hooksChanged"]),
     Action("work.merge", "worktree.merge", &["sessionId", "seen"], true, &["merged", "branch", "baseBranch", "commit", "ahead"]),
     Action("night.shift", "desktop.nightShift", &["workspaceId", "keep", "usd", "startMin", "endMin", "nightly"], true, &[]),
     Action("night.card", "desktop.nightCard", &["workspaceId", "taskId", "sessionId", "picked", "spaceId", "title", "rank"], true, &[]),

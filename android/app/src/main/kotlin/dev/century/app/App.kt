@@ -151,13 +151,14 @@ class App : Application() {
         val old = desk; val mine = now
         open = false
         desk = null; now = null; away = null; target = null
-        lock(false); locked = false
+        // First and in one step: if the app ends here, it does not open again without the lock and with the old password.
+        vault.forget(); lock = false; locked = false
         Notices.listen(this, false); Notices.clear(this); Widgets.draw(this)
         scope.launch(Dispatchers.IO) {
             // Work that was under way may still have told something: only after its end is it all taken away.
             mine?.scope?.coroutineContext?.get(Job)?.cancelAndJoin()
             old?.close(); vault.signOut(); Notices.clear(this@App); Widgets.draw(this@App)
-             forgetOpened(this@App); shelves.keepOnly(null); withContext(Dispatchers.Main) { open = true }
+            forgetOpened(this@App); shelves.keepOnly(null); withContext(Dispatchers.Main) { open = true }
         }
     }
 

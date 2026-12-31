@@ -191,16 +191,16 @@ class AnswerReceiver : BroadcastReceiver() {
                 if (app.vault.hush) return@launch
                 val changed = tr("The question changed. Open the app to answer.", "คำถามเปลี่ยนไปแล้ว เปิดแอปเพื่อตอบ")
                 app.signedIn { desk ->
-                    // Joined, a post can still wait for a connection or have been refused.
-                    fun left() = desk.state.value.kept.outbox.lastOrNull { it.post.body.contains(id) }
+                    var sent: Posted? = null
                     val done = try { withTimeoutOrNull(8_500) {
                         val need = desk.state.value.needs.firstOrNull { it.id == id } ?: throw OrderError(tr("Open the app to answer.", "เปิดแอปเพื่อตอบ"))
                         if (Notices.mark(app, need) != intent.getStringExtra("mark")) throw OrderError(changed)
                         val q = need.quick?.takeIf { q -> q.options.any { it.label == label } } ?: throw OrderError(changed)
                         val (words, answer) = picked(q, listOf(label))
-                        desk.answer(need, words, answer)?.join(); true
+                        sent = desk.answer(need, words, answer); sent?.job?.join(); true
                     } } catch (e: OrderError) { if (e.message == LATE) Notices.unsure(app, id) else Notices.failed(app, id, said(e)); return@signedIn }
-                    val post = left()
+                    // Tried, a post can still wait for a connection or have been refused.
+                    val post = sent?.let { desk.state.value.kept.waiting(it.post) }
                     when {
                         post != null && post.error.isEmpty() -> Notices.waits(app, id)
                         post != null -> Notices.failed(app, id, said(OrderError(post.error)))

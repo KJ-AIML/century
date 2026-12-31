@@ -711,8 +711,10 @@ impl Drop for IndexLock {
 }
 
 /// Commits everything, but only as `expected`. It is staged, compared and committed in an index of its own
-/// with the real one locked, so what is written or staged in this very moment is neither taken along nor lost.
-fn commit_as(repo: &Path, tree: &Path, branch: &str, message: &str, expected: &str) -> Result<(), String> {
+/// with the real one locked, so what others write or stage in this very moment is neither taken along nor lost.
+/// The project's own hooks run as always and may change files and stage them. True: the commit is then not
+/// what was shown.
+fn commit_as(repo: &Path, tree: &Path, branch: &str, message: &str, expected: &str) -> Result<bool, String> {
     let index = git_path(tree, "index")?;
     let lock = IndexLock::take(&index)?;
     still(repo, tree, branch, expected)?;
@@ -730,11 +732,13 @@ fn commit_as(repo: &Path, tree: &Path, branch: &str, message: &str, expected: &s
         Err(format!("git {} failed: {}", args[0], String::from_utf8_lossy(&out.stderr).trim()))
     };
     run(&["add", "-A"])?;
-    if print(repo, tree, branch, &run(&["write-tree"])?)? != expected {
+    let made = run(&["write-tree"])?;
+    if print(repo, tree, branch, &made)? != expected {
         return Err(CHANGED.into());
     }
     run(&["commit", "-m", message])?;
-    lock.finish(&mine, &index).map_err(|e| format!("It was committed, but the Git index could not be written: {e}"))
+    lock.finish(&mine, &index).map_err(|e| format!("It was committed, but the Git index could not be written: {e}"))?;
+    Ok(git_readonly(tree, &["rev-parse", "HEAD^{tree}"])? != made)
 }
 
 fn clamp_utf8(mut text: String, max_bytes: usize) -> (String, bool) {
@@ -933,19 +937,15 @@ pub(super) fn commit(tree: &Path, branch: &str, message: &str, expected: Option<
     }
     let done = match expected {
         Some((repo, seen)) => commit_as(repo, tree, branch, msg, seen),
-        None => git(tree, &["add", "-A"]).and_then(|_| git(tree, &["commit", "-m", msg])).map(drop),
+        None => git(tree, &["add", "-A"]).and_then(|_| git(tree, &["commit", "-m", msg])).map(|_| false),
     };
-    if let Err(err) = done {
-        if err.to_ascii_lowercase().contains("please tell me who you are")
-            || err.to_ascii_lowercase().contains("author identity unknown")
-        {
-            return Err(
-                "Git author identity is not configured. Run `git config user.name` and `git config user.email`, then retry."
-                    .into(),
-            );
+    let hooks_changed = done.map_err(|err| {
+        let low = err.to_ascii_lowercase();
+        if low.contains("please tell me who you are") || low.contains("author identity unknown") {
+            return "Git author identity is not configured. Run `git config user.name` and `git config user.email`, then retry.".to_owned();
         }
-        return Err(err);
-    }
+        err
+    })?;
     let head = git_readonly(tree, &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
     Ok(json!({
         "committed": true,
@@ -953,6 +953,7 @@ pub(super) fn commit(tree: &Path, branch: &str, message: &str, expected: Option<
         "commit": head,
         "fileCount": dirty.len(),
         "message": msg,
+        "hooksChanged": hooks_changed,
     }))
 }
 
@@ -1113,13 +1114,21 @@ mod tests {
             std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let shown = seen(&repo, &tree, &branch).unwrap();
-        commit(&tree, &branch, "two", Some((&repo, &shown))).unwrap();
+        assert_eq!(commit(&tree, &branch, "two", Some((&repo, &shown))).unwrap()["hooksChanged"], false);
         assert_eq!(git(&tree, &["show", "--format=", "--name-only", "HEAD"]).unwrap(), "b.txt\nlater.txt");
         assert!(!lock.exists());
         #[cfg(unix)]
         {
             assert!(!tree.parent().unwrap().join("staged").exists());
             assert_eq!(porcelain_lines(&tree, true), ["?? during.txt"], "the index is the one of the commit");
+
+            // A formatter in a hook stages its own result: it counts, and it is said.
+            std::fs::write(repo.join(".git/hooks/pre-commit"), "#!/bin/sh\necho neat > b.txt\ngit add b.txt\n").unwrap();
+            std::fs::write(tree.join("b.txt"), "messy\n").unwrap();
+            let shown = seen(&repo, &tree, &branch).unwrap();
+            assert_eq!(commit(&tree, &branch, "three", Some((&repo, &shown))).unwrap()["hooksChanged"], true);
+            assert_eq!(git(&tree, &["show", "HEAD:b.txt"]).unwrap(), "neat");
+            assert!(porcelain_lines(&tree, true).is_empty() && !lock.exists());
         }
     }
 

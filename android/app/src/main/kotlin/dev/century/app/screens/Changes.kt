@@ -64,7 +64,7 @@ private fun all(v: Changes) = v.totals.added + v.totals.deleted > 0
     val file = load(agent, open, v, on = open.isNotEmpty() && v != null) { val (section, path) = open.split("/", limit = 2); json.decodeFromJsonElement<FileDiff>(desk.ask(w!!.deviceId, "work.file", id, "taskId" to JsonPrimitive(card), "section" to JsonPrimitive(section), "path" to JsonPrimitive(path), "head" to v!!.head.ifEmpty { null }?.let(::JsonPrimitive))) }
     fun again() = got.again()
     /** What was shown is what is done. When it changed since, the computer refuses and the page reads it again. */
-    suspend fun apply(op: String, vararg f: Pair<String, JsonElement>) { val seen = st?.seen.orEmpty(); sheet = ""; try { desk.order(w!!.deviceId, op, id, "seen" to JsonPrimitive(seen), *f) } finally { again() } }
+    suspend fun apply(op: String, vararg f: Pair<String, JsonElement>): JsonElement { val seen = st?.seen.orEmpty(); sheet = ""; return try { desk.order(w!!.deviceId, op, id, "seen" to JsonPrimitive(seen), *f) } finally { again() } }
     Column(Modifier.fillMaxSize()) {
         Top(tr("Changed files", "ไฟล์ที่แก้"), listOfNotNull(v?.branch?.ifBlank { null } ?: st?.branch?.ifBlank { null } ?: name, v?.takeIf { it.ok && all(it) }?.let { "+${it.totals.added} −${it.totals.deleted}" }).joinToString(" · "), { nav.back() }) { IconBtn("refresh", tr("Read again", "อ่านใหม่"), onClick = ::again) }
         Offline()
@@ -115,7 +115,7 @@ private fun all(v: Changes) = v.totals.added + v.totals.deleted > 0
             var text by rememberSaveable { mutableStateOf("") }
             Txt(tr("Commit ${many(st?.dirtyCount ?: 0, "file")}", "Commit ${st?.dirtyCount} ไฟล์"), Type.title); Txt(tr("On ${st?.branch}, on ${w.device}. Nothing is pushed.", "ที่ ${st?.branch} บน ${w.device} ยังไม่ push"), color = c.fgSoft, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
             Field(text, { text = it.take(160) }, tr("What changed", "แก้อะไรไป"), lines = 3); Spacer(Modifier.height(14.dp))
-            Btn(tr("Commit", "Commit"), Modifier.fillMaxWidth(), Look.Primary, "check", enabled = text.isNotBlank() && sure, busy = act.busy != null) { act.go { apply("work.commit", "message" to JsonPrimitive(text.trim())) } }
+            Btn(tr("Commit", "Commit"), Modifier.fillMaxWidth(), Look.Primary, "check", enabled = text.isNotBlank() && sure, busy = act.busy != null) { act.go { val done = apply("work.commit", "message" to JsonPrimitive(text.trim())); if ((done as? JsonObject)?.get("hooksChanged") == JsonPrimitive(true)) App.me.notice = tr("Committed. The project's Git hooks changed the files first.", "Commit แล้ว แต่ Git hook ของโปรเจกต์แก้ไฟล์ก่อน commit") } }
         }
         "merge" -> Sheet({ sheet = "" }) {
             Txt(tr("Merge into ${st?.baseBranch}?", "Merge เข้า ${st?.baseBranch} ไหม"), Type.title)
