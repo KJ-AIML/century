@@ -1,5 +1,6 @@
 package dev.century.app.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -87,7 +88,7 @@ private fun rush(x: String) = when (x) { "urgent" -> tr("Urgent", "ด่วน"
     Column(Modifier.fillMaxSize()) {
         Top("#${i.number}", d.space.name + " · " + issueWord(i.status), { nav.back() }); Offline()
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp, 4.dp, 16.dp, 24.dp)) {
-            Txt(i.title, Type.title); Txt(tr("${author(i.author)} · ${ago(i.updatedAt)}", "${author(i.author)} · ${ago(i.updatedAt)}"), Type.small, c.fgMuted, Modifier.padding(top = 4.dp, bottom = 14.dp))
+            Txt(i.title, Type.title); Txt(tr("${author(i.author)} · changed ${ago(i.updatedAt)}", "${author(i.author)} · แก้ล่าสุด ${ago(i.updatedAt)}"), Type.small, c.fgMuted, Modifier.padding(top = 4.dp, bottom = 14.dp))
             Panel {
                 Item(issueWord(i.status), tr("State", "สถานะ"), { Sq("activity") }, { sheet = "state" }, trail = { Ico("down", 18.dp) })
                 Item(rush(i.priority), tr("How urgent", "ความสำคัญ"), { Sq("flag", rushTone(i.priority)) }, { sheet = "rush" }, trail = { Ico("down", 18.dp) })
@@ -150,8 +151,17 @@ fun cells(text: String, by: Char): List<List<String>> {
     if (f == null && !new) { Column { Top(path.substringAfterLast('/'), "", { nav.back() }); Empty("file", tr("This file is gone", "ไม่มีไฟล์นี้แล้ว"), tr("It was deleted or renamed.", "ถูกลบหรือเปลี่ยนชื่อแล้ว")) }; return }
     var edit by rememberSaveable { mutableStateOf(new) }
     var text by rememberSaveable { mutableStateOf("") }; var name by rememberSaveable { mutableStateOf("") }; var base by rememberSaveable { mutableIntStateOf(0) }
+    // What was typed is only let go when that is said.
+    var leave by remember { mutableStateOf(false) }
+    val typed = edit && if (new) name.isNotBlank() || text.isNotBlank() else text != f!!.content
+    fun close() { if (typed) leave = true else if (edit && !new) edit = false else nav.back() }
+    BackHandler(edit) { close() }
+    if (leave) Sheet({ leave = false }) {
+        Txt(tr("Leave without saving?", "ออกโดยไม่บันทึกไหม"), Type.title); Spacer(Modifier.height(16.dp))
+        Acts { Btn(tr("Keep writing", "เขียนต่อ"), Modifier.weight(1f)) { leave = false }; Btn(tr("Leave", "ออก"), Modifier.weight(1f), Look.No) { leave = false; if (new) nav.back() else edit = false } }
+    }
     Column(Modifier.fillMaxSize()) {
-        Top(if (new) tr("New file", "ไฟล์ใหม่") else path.substringAfterLast('/'), if (f == null) "" else path.substringBeforeLast('/') + " · " + ago(f.updatedAt), { if (edit && !new) edit = false else nav.back() }, edit) {
+        Top(if (new) tr("New file", "ไฟล์ใหม่") else path.substringAfterLast('/'), if (f == null) "" else path.substringBeforeLast('/') + " · " + ago(f.updatedAt), { close() }, edit) {
             if (!edit && f != null && !fixed(path)) IconBtn("pencil", tr("Edit", "แก้ไข")) { text = f.content; base = f.version; edit = true } }
         Offline()
         if (edit) {
