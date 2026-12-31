@@ -7,6 +7,7 @@
 // the profile names the secrets, Rust resolves them at launch.
 import { esc, icon } from "./visuals.js";
 import { askTemplateDelete, driftNotice } from "./agent-library.js";
+import { accountField } from "./agy-accounts.js";
 import * as sk from "./skeleton.js";
 import { agentFace } from "./faces.js";
 import { colabLogin, colabModels, worksOnSection } from "./colab.js";
@@ -73,7 +74,7 @@ export function billingWords(authKey) {
   return authKey ? T(`Billing: API key · ${authKey}`, `การคิดเงิน: API key · ${authKey}`) : T("Billing: subscription (the CLI's own login)", "การคิดเงิน: แพ็กเกจที่สมัครไว้ (ล็อกอินของ CLI เอง)");
 }
 
-function signInSection(ap, provider, models = "") {
+function signInSection(ap, provider, models = "", account = "") {
   const d = ap.draft, vars = ap.data?.support?.apiKey || [];
   if (!vars.length && !["Pi","OpenCode"].includes(provider)) {
     return `<p class="field-note ap-unsupported">${icon("info", 13)}<span>${esc(T(`API key sign-in: not supported by ${provider}. It uses its own login.`, `ล็อกอินด้วย API key: ${provider} ไม่รองรับ ใช้ล็อกอินของมันเอง`))}</span></p>`;
@@ -85,6 +86,7 @@ function signInSection(ap, provider, models = "") {
       ${vars.length ? `<label class="ap-check-row"><input type="radio" name="authMode" value="apiKey"${api ? " checked" : ""} /><span>${T("API key from this device's secrets", "API key จากความลับในเครื่องนี้")}</span></label>` : ""}
       <label class="ap-check-row"><input type="radio" name="authMode" value="custom"${custom ? " checked" : ""} /><span>${T("Custom API","Custom API")}</span></label>
     </div>
+    ${api || custom ? "" : account}
     ${custom ? models + customApiFields(ap, provider) : ""}
     ${api ? `<label class="field"><span>${T("API key", "API key")}</span><select name="authSecret"><option value="">${T("Choose a secret…", "เลือกความลับ…")}</option>${keys.map((k) => `<option value="${esc(k)}"${d.authSecret === k ? " selected" : ""}>${esc(k)}</option>`).join("")}</select></label>
       ${keys.length ? "" : `<p class="field-note">${T("No secrets on this device for this Space yet. Add the key in Tools & secrets.", "ยังไม่มีความลับของ Space นี้ในเครื่อง เพิ่ม key ได้ที่ เครื่องมือและความลับ")}</p>`}
@@ -207,6 +209,9 @@ export function agentProfileDialog(s) {
   const d = ap.draft, data = ap.data, sup = data.support || {};
   const words = SUPPORT_WORDS[sup.instructions] || SUPPORT_WORDS.none;
   const provider = session.provider || "CLI";
+  // Agents on a Colab computer sign in there.
+  const account = provider === "Agy" && d.agyAccount !== undefined && !(d.computer ?? session.computer)
+    ? accountField(ap.accounts, d.agyAccount, { th: TH, saved: data.agyAccount || "", changedFrom: data.agyAccount || "", act: "ap-agy-sign-in" }) : "";
   const live = isInApp(session) && (s.data?.terminalTasks || []).includes("session:" + session.id);
   const relayOld = data.spaceId && s.spaceDetail?.space?.id === data.spaceId && !Number(s.spaceDetail.agentProfiles);
   const chosen = (ap.templates || []).find((t) => t.id === d.template);
@@ -237,14 +242,16 @@ export function agentProfileDialog(s) {
       <label class="field"><span class="sr-only">${T("Custom instructions", "คำสั่งเฉพาะ")}</span><textarea name="instructions" rows="6" maxlength="8000" placeholder="${esc(T("What this agent should always do, and never do.", "สิ่งที่เอเจนต์นี้ต้องทำเสมอ และห้ามทำ"))}">${esc(d.instructions || "")}</textarea></label>
       <label class="ap-check-row"><input type="checkbox" name="instructionsPrivate"${d.instructionsPrivate ? " checked" : ""} /><span>${T("Keep instructions on this device. Other devices see the role and persona only.", "เก็บคำสั่งไว้ในเครื่องนี้ เครื่องอื่นเห็นแค่บทบาทและบุคลิก")}</span></label>
     </section>
-    <section class="ap-sec" aria-labelledby="ap-sec-auth"><h3 id="ap-sec-auth">${T("Sign-in", "การล็อกอิน")}</h3>${signInSection(ap, provider, d.authMode === "custom" ? colabModels(s, session, d.computer) : "")}</section>
+    <section class="ap-sec" aria-labelledby="ap-sec-auth"><h3 id="ap-sec-auth">${T("Sign-in", "การล็อกอิน")}</h3>${signInSection(ap, provider, d.authMode === "custom" ? colabModels(s, session, d.computer) : "", account)}</section>
     <section class="ap-sec" aria-labelledby="ap-sec-mcp"><h3 id="ap-sec-mcp">${T("Tools & MCP", "เครื่องมือและ MCP")}</h3>${mcp}${tools}</section>
     ${worksOnSection(s, session, d.computer)}
     ${autostartSection(data, d, session)}
     <div class="ap-save-template"><label class="field"><span>${T("Save role, persona and instructions as a template", "บันทึกบทบาท บุคลิก และคำสั่งเป็นเทมเพลต")}</span>
       <span class="input-with-button"><input name="templateName" maxlength="60" autocomplete="off" placeholder="${esc(T("Template name", "ชื่อเทมเพลต"))}" value="${esc(d.templateName || "")}" />
       <button type="button" class="button compact" data-act="ap-template-save">${T("Save template", "บันทึกเทมเพลต")}</button></span></label></div>
-    <p class="field-note ap-apply">${icon("info", 13)}<span>${T("Changes apply from the agent's next turn. MCP servers and tool rules apply when it restarts.", "การเปลี่ยนแปลงมีผลตั้งแต่รอบถัดไปของเอเจนต์ ส่วน MCP server และกฎเครื่องมือมีผลเมื่อเริ่มใหม่")}</span></p>
+    <p class="field-note ap-apply">${icon("info", 13)}<span>${account
+      ? T("Changes apply from the agent's next turn. The agy CLI account applies when it restarts.", "การเปลี่ยนแปลงมีผลตั้งแต่รอบถัดไปของเอเจนต์ ส่วนบัญชี agy CLI มีผลเมื่อเริ่มใหม่")
+      : T("Changes apply from the agent's next turn. MCP servers and tool rules apply when it restarts.", "การเปลี่ยนแปลงมีผลตั้งแต่รอบถัดไปของเอเจนต์ ส่วน MCP server และกฎเครื่องมือมีผลเมื่อเริ่มใหม่")}</span></p>
     ${relayOld ? `<p class="field-note sa-old">${icon("info", 13)}<span>${T("This Cloud Relay does not share roles yet. Other devices see the role after the relay is updated.", "Cloud Relay นี้ยังไม่แชร์บทบาท เครื่องอื่นจะเห็นหลังอัปเดตรีเลย์")}</span></p>` : ""}
     <div class="modal-foot"><button type="button" class="button" data-act="close-modal">${T("Cancel", "ยกเลิก")}</button>
       ${live ? `<button type="button" class="button" data-act="ap-save-restart">${icon("refresh", 14)}${T("Save and restart", "บันทึกและเริ่มใหม่")}</button>` : ""}
@@ -276,6 +283,7 @@ export function draftFrom(data) {
     authMode: data.auth?.mode || "subscription", authSecret: data.auth?.mode==="apiKey" ? data.auth.secret : "",
     baseUrl: data.auth?.baseUrl || "", customModel: data.auth?.model || "", apiFormat: data.auth?.format || "openai-completions",
     customSecret: data.auth?.mode==="custom" ? data.auth.secret : "",
+    ...(data.provider === "Agy" && typeof data.agyAccount === "string" ? { agyAccount: data.agyAccount } : {}),
     ...(data.autostart?.eligible ? { autostart: data.autostart.enabled !== false } : {}),
   };
 }
@@ -285,7 +293,7 @@ export function readDraft(form, draft) {
   if (!form) return draft;
   const val = (n) => form.elements[n]?.value ?? undefined;
   const out = { ...draft };
-  for (const k of ["role", "persona", "instructions", "template", "templateName", "baseUrl", "customModel", "customSecret", "apiFormat", "computer"]) if (val(k) !== undefined) out[k] = val(k);
+  for (const k of ["role", "persona", "instructions", "template", "templateName", "baseUrl", "customModel", "customSecret", "apiFormat", "computer", "agyAccount"]) if (val(k) !== undefined) out[k] = val(k);
   for (const k of ["instructionsPrivate", "mcpExclusive", "autostart"]) if (form.elements[k]) out[k] = form.elements[k].checked;
   const mode = form.querySelector('input[name="authMode"]:checked');
   if (mode) out.authMode = mode.value;
@@ -339,6 +347,7 @@ export function profilePayload(sessionId, d) {
     mcpExclusive: Boolean(d.mcpExclusive),
     auth: d.authMode === "custom" ? { mode:"custom", baseUrl:d.baseUrl, model:d.customModel, secret:d.customSecret || "", format:d.apiFormat } :
       d.authMode === "apiKey" ? { mode: "apiKey", secret: d.authSecret || "" } : { mode: "subscription" },
+    ...(typeof d.agyAccount === "string" ? { agyAccount: d.agyAccount } : {}),
     ...(typeof d.autostart === "boolean" ? { autostart: d.autostart } : {}),
   };
 }
@@ -380,9 +389,11 @@ export function installAgentProfile(app) {
         app.invoke("agent.profile.get", { sessionId }),
         app.invoke("agent.templates.list", {}).catch(() => []),
         app.colab(),
+        (state.data?.sessions || []).find((x) => x.id === sessionId)?.provider === "Agy" ? app.agyAccounts?.() : null,
       ]);
       if (state.ap?.sessionId !== sessionId) return;
       state.ap.data = data;
+      state.ap.accounts = state.agyAccounts;
       state.ap.draft = draftFrom(data);
       state.ap.templates = Array.isArray(templates) ? templates : [];
     } catch (err) {
@@ -455,6 +466,11 @@ export function installAgentProfile(app) {
           repaint();
           document.querySelector(".ap-test")?.scrollIntoView({block:"nearest"});
         } finally { b.textContent = t("Test connection","ทดสอบการเชื่อมต่อ"); }
+      }); return;
+      // The choice is saved first: signing in happens in the terminal, behind this dialog.
+      case "ap-agy-sign-in": run(b, async () => {
+        const project = (state.data?.sessions || []).find((x) => x.id === ap.sessionId)?.workspaceId;
+        if (await save({ quiet: true })) await app.signInAgy(project, id);
       }); return;
       case "ap-use-colab": {
         const login = colabLogin(state, id, state.data.sessions.find((x) => x.id === ap.sessionId)?.provider);
@@ -545,7 +561,7 @@ export function installAgentProfile(app) {
   });
   document.addEventListener("change", (e) => {
     // Switching Command / URL redraws the Add fields; keep what was typed.
-    if (e.target.matches?.('#modal form[data-form="ap-save"] select[name="addTransport"], #modal form[data-form="ap-save"] input[name="authMode"], #modal form[data-form="ap-save"] select[name="authSecret"], #modal form[data-form="ap-save"] select[name="computer"]')) { capture(); repaint(); }
+    if (e.target.matches?.('#modal form[data-form="ap-save"] select[name="addTransport"], #modal form[data-form="ap-save"] input[name="authMode"], #modal form[data-form="ap-save"] select[name="authSecret"], #modal form[data-form="ap-save"] select[name="computer"], #modal form[data-form="ap-save"] select[name="agyAccount"]')) { capture(); repaint(); }
   });
 
   document.addEventListener("submit", (e) => {

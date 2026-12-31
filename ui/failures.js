@@ -5,6 +5,7 @@
 // why the start at launch did not work) and `exitTail` (the last lines of a terminal that ended).
 // A failed run always gets words; the other two only when the reason is one of these, because a
 // normal goodbye is not a failure.
+import { signInCommand } from "./agy-accounts.js";
 import { btn, esc, icon, ago } from "./visuals.js";
 import { agentFace } from "./faces.js";
 import { backendText } from "./backend-th.js";
@@ -145,7 +146,7 @@ export function installFailures({ state, paint, openShell, announce }) {
       paint();
       return;
     }
-    const command = b.dataset.act === "failure-signin" ? SIGN_IN[session.provider] || "" : "";
+    const command = b.dataset.act === "failure-signin" ? signInCommand(session.agyAccount) || SIGN_IN[session.provider] || "" : "";
     await openShell(session, command);
     if (command) announce(T(`Press Enter in the terminal to sign in to ${session.provider}, then restart ${session.name}.`, `กด Enter ในเทอร์มินัลเพื่อล็อกอิน ${session.provider} เสร็จแล้วเริ่ม ${session.name} ใหม่`));
   }, true);

@@ -47,6 +47,7 @@ import { installNeeds } from "./needs.js";
 import { installMembers, insertMention } from "./members.js";
 import { installSpaceAdmin, mergeSpaceSummary, isLeftHere, readLeft, markLeft } from "./space-admin.js";
 import { installAgentProfile } from "./agent-profile.js";
+import { installAgyAccounts } from "./agy-accounts.js";
 import { installAgentLibrary } from "./agent-library.js";
 import { installContextCare } from "./context-care.js";
 import { installFailures } from "./failures.js";
@@ -1499,6 +1500,7 @@ function fillSessionTuning({ retryError = false } = {}) {
   const form = document.querySelector('#modal form[data-form="session"]');
   if (!form) return;
   const provider = form.elements.provider?.value || "";
+  agyAccounts.fill();
   if (form.dataset.mode === "managed") {
     const submit = form.querySelector('.modal-foot button[type="submit"], button.primary[type="submit"]');
     if (submit && provider) submit.textContent = tr("Start " + provider, "เริ่ม " + provider);
@@ -3762,6 +3764,7 @@ document.addEventListener("submit", (e) => {
           if (data.model) p.model = data.model;
           if (data.effort) p.effort = data.effort;
         }
+        if (data.provider === "Agy" && data.agyAccount) p.agyAccount = data.agyAccount;
         if (data.taskId) p.taskId = data.taskId;
         if (fields.get("firstMessage")?.trim()) p.firstMessage = String(fields.get("firstMessage"));
         if (fields.get("worktree")) p.worktree = true;
@@ -3946,9 +3949,10 @@ const setupEdit = installSetupEdit({
   paintDialog: () => paintDialog(),
   setDetail: (next) => { if (state.spaceDetail?.space?.id && state.spaceDetail.space.id === next?.space?.id) state.spaceDetail = next; },
 });
+const agyAccounts = installAgyAccounts({ state, invoke, detailError, announce: (text, error) => announce(text, error), closeModal: () => closeModal(), openShell: typeInProject });
 // Agent profiles (agent-profile.js): role, persona, instructions, Tools & MCP per session.
 installAgentProfile({
-  state, invoke, detailError, colab: () => colabUi.load(),
+  state, invoke, detailError, colab: () => colabUi.load(), agyAccounts: () => agyAccounts.load(), signInAgy: (workspaceId, id) => agyAccounts.signIn(workspaceId, id),
   openDialog: (d) => openDialog(d),
   closeModal: () => closeModal(),
   repaintDialog: () => paintDialog(),
@@ -3968,13 +3972,15 @@ installAgentLibrary({
   newSession: () => { const real = realProjects(state.data); if (isGlobal(state) && real.length !== 1) openDialog({type:"project-target"}); else startSession(isGlobal(state) ? real[0].id : state.workspaceId); },
 });
 // Context care (context-care.js): Restart with summary, Compact, the Settings default.
-installFailures({ state, paint: () => paint(), announce, openShell: async (session, command) => {
-  const project = state.data.workspaces.find((p) => p.id === session.workspaceId);
+installFailures({ state, paint: () => paint(), announce, openShell: (session, command) => typeInProject(session.workspaceId, command) });
+/** The project's terminal with a command typed in; the owner presses Enter. */
+async function typeInProject(workspaceId, command) {
+  const project = state.data.workspaces.find((p) => p.id === workspaceId);
   if (!project?.path) throw new Error(tr("Attach a folder to this project first.", "เลือกโฟลเดอร์ให้โปรเจกต์นี้ก่อน"));
   const taskId = "ws:" + project.id;
   await openTaskTerminal({ taskId, title: project.name + " · Terminal", workspaceName: project.name, invoke, onError: showError });
   typeInTerminal(taskId, command);
-} });
+}
 installSwap({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh(), paint: () => paint(), paintDialog: () => paintDialog(), openDialog: (d) => openDialog(d), closeModal: () => closeModal() });
 installFileHistory({ state, invoke, detailError, announce: (text, error) => announce(text, error), paint: () => paint(), confirm: confirmDialog, reload: (id) => loadSpaceDetail(id, { keepChannel: true }) });
 installMemory({ state, invoke, detailError, announce: (text, error) => announce(text, error), refresh: () => refresh(), paint: () => paint(), confirm: confirmDialog, app: { openDialog: (d) => openDialog(d), closeModal: () => closeModal() },

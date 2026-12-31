@@ -59,6 +59,8 @@ pub struct Profile {
     /// API key sign-in: (secret key name, value). None = the CLI's own login (subscription).
     pub api_key: Option<(String, String)>,
     pub custom: Option<Value>,
+    /// Agy only: the AGY Swap account its CLI runs on (crate::agy_accounts). None = the computer's own.
+    pub agy_account: Option<String>,
 }
 
 impl Profile {
@@ -96,6 +98,7 @@ impl Profile {
             exclusive: v["exclusive"].as_bool().unwrap_or(false),
             warnings: list("warnings"),
             custom: v.get("customApi").filter(|a| a.is_object()).cloned(),
+            agy_account: v["agyAccount"].as_str().filter(|a| !a.is_empty()).map(str::to_owned),
             api_key: v["apiKey"]["value"]
                 .as_str()
                 .map(|value| (v["apiKey"]["secret"].as_str().unwrap_or("").to_owned(), value.to_owned())),
@@ -107,7 +110,7 @@ impl Profile {
     }
 
     pub fn is_empty(&self) -> bool {
-        !self.has_words() && self.allow.is_empty() && self.deny.is_empty() && self.servers.is_empty() && self.api_key.is_none() && self.custom.is_none()
+        !self.has_words() && self.allow.is_empty() && self.deny.is_empty() && self.servers.is_empty() && self.api_key.is_none() && self.custom.is_none() && self.agy_account.is_none()
     }
 }
 
@@ -208,6 +211,8 @@ pub struct Prepared {
     pub handoff: bool,
     /// Century was closed and opened again (controller/autostart.rs): continue this conversation.
     pub resume: Option<String>,
+    /// `resume` is not about Century being closed: the agent is back on the account it is from.
+    pub returned: bool,
     /// The same without a conversation to continue: `handoff` holds the summary.
     pub reopened: bool,
     /// Pi: the ID of the new conversation, chosen by Century.
@@ -218,7 +223,9 @@ pub struct Prepared {
 impl Prepared {
     /// What the kickoff says first.
     pub fn lead(&self) -> Option<&'static str> {
-        if self.resume.is_some() {
+        if self.resume.is_some() && self.returned {
+            Some(crate::context_care::RETURNED_POINTER)
+        } else if self.resume.is_some() {
             Some(crate::context_care::CONTINUED_POINTER)
         } else if self.reopened {
             Some(crate::context_care::REOPENED_POINTER)
@@ -406,7 +413,12 @@ pub fn prepare(db: &Path, session: &str, provider: &str, p: &Profile, guide: &st
                 out.args.push(rule.clone());
             }
         }
-        "Agy" => out.pointer = block.is_some(),
+        "Agy" => {
+            out.pointer = block.is_some();
+            if let Some(account) = &p.agy_account {
+                out.env.extend(crate::agy_accounts::environment(account)?);
+            }
+        }
         // Codex in a terminal (Century's or a native one). Managed Codex uses codex_overrides.
         "Codex" => {
             out.pointer = block.is_some();
@@ -676,6 +688,7 @@ mod tests {
             warnings: vec![],
             api_key: None,
             custom: None,
+            agy_account: None,
         }
     }
 

@@ -14,6 +14,8 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
     const ADDED: &[(&str, &str, &str)] = &[
         ("agent_profiles", "custom_api", "TEXT NOT NULL DEFAULT ''"),
         ("agent_profiles", "auth_secret", "TEXT NOT NULL DEFAULT ''"),
+        // Agy: the AGY Swap account its CLI runs on (crate::agy_accounts); '' = the computer's own.
+        ("agent_profiles", "agy_account", "TEXT NOT NULL DEFAULT ''"),
         // When the session last took its template: a later template update is drift.
         ("agent_profiles", "template_at", "INTEGER NOT NULL DEFAULT 0"),
         ("agent_profile_templates", "provider", "TEXT NOT NULL DEFAULT ''"),
@@ -95,7 +97,7 @@ fn stored(db: &Connection, id: &str) -> Result<Value> {
         db,
         "SELECT role, persona, instructions, instructions_private AS instructionsPrivate, template,
             tools_allow AS toolsAllow, tools_deny AS toolsDeny, mcp_servers AS mcpServers,
-            mcp_exclusive AS mcpExclusive, custom_api AS customApi, auth_secret AS authSecret, template_at AS templateAt,
+            mcp_exclusive AS mcpExclusive, custom_api AS customApi, auth_secret AS authSecret, agy_account AS agyAccount, template_at AS templateAt,
             updated_at AS updatedAt FROM agent_profiles",
         "WHERE session_id=?1",
         [id],
@@ -120,14 +122,14 @@ fn stored(db: &Connection, id: &str) -> Result<Value> {
             "mcpServers": parse(&r["mcpServers"]),
             "mcpExclusive": r["mcpExclusive"].as_i64().unwrap_or(0) != 0,
             "auth": custom.unwrap_or_else(|| auth(text(&r,"authSecret"), text(&session,"provider"))),
-            "updatedAt": r["updatedAt"],
+            "agyAccount": r["agyAccount"], "updatedAt": r["updatedAt"],
         }),
         None => json!({
             "sessionId": id, "provider": session["provider"], "mode": session["mode"],
             "workspaceId": session["workspaceId"],
             "role": "", "persona": "", "instructions": "", "instructionsPrivate": false, "template": "", "templateAt": 0,
             "tools": {"allow": [], "deny": []}, "mcpServers": [], "mcpExclusive": false,
-            "auth": auth("", session["provider"].as_str().unwrap_or("")), "updatedAt": 0,
+            "auth": auth("", session["provider"].as_str().unwrap_or("")), "agyAccount": "", "updatedAt": 0,
         }),
     })
 }
@@ -366,7 +368,7 @@ fn servers(list: &Value) -> Result<Vec<Value>> {
 }
 
 /// `agent.profile.set {sessionId, role?, persona?, instructions?, instructionsPrivate?, template?,
-/// tools?: {allow, deny}, mcpServers?, mcpExclusive?}`: omitted fields keep their value.
+/// tools?: {allow, deny}, mcpServers?, mcpExclusive?, agyAccount?}`: omitted fields keep their value.
 fn set(db: &Connection, p: &Value) -> Result<Value> {
     let id = required(p, "sessionId", 160)?;
     let current = stored(db, id)?;
@@ -404,6 +406,10 @@ fn set(db: &Connection, p: &Value) -> Result<Value> {
         None => current["mcpServers"].as_array().cloned().unwrap_or_default(),
     };
     let exclusive = p["mcpExclusive"].as_bool().unwrap_or(current["mcpExclusive"] == true);
+    let account = pick("agyAccount").unwrap_or_else(|| text(&current, "agyAccount").to_owned());
+    if !account.is_empty() && (text(&current, "provider") != "Agy" || !crate::agy_accounts::valid(&account)) {
+        return Err("Choose an agy CLI account from the list.".into());
+    }
     let login = p.get("auth").filter(|v| !v.is_null()).unwrap_or(&current["auth"]);
     let mut custom = String::new();
     let auth_secret = match login {
@@ -440,15 +446,15 @@ fn set(db: &Connection, p: &Value) -> Result<Value> {
     };
     db.execute(
         "INSERT INTO agent_profiles(session_id,role,persona,instructions,instructions_private,template,
-            tools_allow,tools_deny,mcp_servers,mcp_exclusive,updated_at,auth_secret,template_at,custom_api)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)
+            tools_allow,tools_deny,mcp_servers,mcp_exclusive,updated_at,auth_secret,template_at,custom_api,agy_account)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)
          ON CONFLICT(session_id) DO UPDATE SET role=?2,persona=?3,instructions=?4,instructions_private=?5,
             template=?6,tools_allow=?7,tools_deny=?8,mcp_servers=?9,mcp_exclusive=?10,updated_at=?11,auth_secret=?12,
-            template_at=?13,custom_api=?14",
+            template_at=?13,custom_api=?14,agy_account=?15",
         params![
             id, role, persona, instructions, private, template,
             json!(allow).to_string(), json!(deny).to_string(), json!(mcp).to_string(), exclusive, now(), auth_secret,
-            template_at, custom
+            template_at, custom, account
         ],
     )?;
     if !custom.is_empty() && !auth_secret.is_empty() {
@@ -521,6 +527,7 @@ fn launch(db: &Connection, id: &str) -> Result<Value> {
         "role": row["role"], "persona": row["persona"], "instructions": row["instructions"],
         "allow": row["tools"]["allow"], "deny": row["tools"]["deny"], "exclusive": row["mcpExclusive"],
         "servers": resolved, "warnings": warnings, "apiKey": api_key, "customApi": (row["auth"]["mode"]=="custom").then_some(&row["auth"]), "spaceId": space, "provider": row["provider"],
+        "agyAccount": if row["auth"]["mode"] == "subscription" { row["agyAccount"].clone() } else { Value::Null },
     }))
 }
 
@@ -530,18 +537,18 @@ pub(super) fn annotate(db: &Connection, sessions: &mut Value) -> Result<()> {
     let Some(list) = sessions.as_array_mut() else { return Ok(()) };
     let mut stmt = db.prepare_cached(
         "SELECT p.session_id, p.role, p.persona<>'' OR p.instructions<>'' OR p.mcp_servers<>'[]'
-            OR p.tools_allow<>'[]' OR p.tools_deny<>'[]' OR p.auth_secret<>'', p.auth_secret, p.template,
-            coalesce(t.updated_at > p.template_at, 0),p.custom_api<>''
+            OR p.tools_allow<>'[]' OR p.tools_deny<>'[]' OR p.auth_secret<>'' OR p.agy_account<>'', p.auth_secret, p.template,
+            coalesce(t.updated_at > p.template_at, 0),p.custom_api<>'',p.agy_account
          FROM agent_profiles p LEFT JOIN agent_profile_templates t ON t.id = p.template",
     )?;
-    type Row = (String, bool, String, String, bool, bool);
+    type Row = (String, bool, String, String, bool, bool, String);
     let rows: std::collections::HashMap<String, Row> = stmt
         .query_map([], |r| {
-            Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))
+            Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)))
         })?
         .collect::<rusqlite::Result<_>>()?;
     for s in list {
-        if let Some((role, more, key, template, drift, custom)) = s["id"].as_str().and_then(|id| rows.get(id)) {
+        if let Some((role, more, key, template, drift, custom, account)) = s["id"].as_str().and_then(|id| rows.get(id)) {
             if !template.is_empty() {
                 s["template"] = json!(template);
                 if *drift {
@@ -556,6 +563,10 @@ pub(super) fn annotate(db: &Connection, sessions: &mut Value) -> Result<()> {
                 s["authKey"] = json!(key);
             }
             if *custom { s["customApi"] = json!(true); }
+            // Signing in again is for the account the agent runs on.
+            if !account.is_empty() && key.is_empty() && !*custom {
+                s["agyAccount"] = json!(account);
+            }
             s["hasProfile"] = json!(!role.is_empty() || *more || *custom);
         }
     }

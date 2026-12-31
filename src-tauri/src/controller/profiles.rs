@@ -32,6 +32,8 @@ impl Controller {
                 out["autostart"] = self.store.apply("agent.autostart.get", pick(p, &["sessionId"]))?;
                 Ok(out)
             }
+            // The agy CLI accounts of AGY Swap (crate::agy_accounts).
+            "agent.agyAccounts" => Ok(crate::agy_accounts::list()),
             "agent.templates.list" => self.store.apply(op, json!({})),
             "agent.templates.save" | "agent.templates.delete" => {
                 let out = self.store.apply(op, pick(p, &["id", "name", "role", "persona", "instructions", "provider",
@@ -105,7 +107,7 @@ impl Controller {
                 let mut out = self.store.apply(
                     op,
                     pick(p, &["sessionId", "role", "persona", "instructions", "instructionsPrivate", "template",
-                        "tools", "mcpServers", "mcpExclusive", "auth"]),
+                        "tools", "mcpServers", "mcpExclusive", "auth", "agyAccount"]),
                 )?;
                 // "Start automatically when Century opens" (controller/autostart.rs).
                 out["autostart"] = match p["autostart"].as_bool() {

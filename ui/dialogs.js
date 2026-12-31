@@ -495,6 +495,8 @@ export function dialogContent(s) {
         '">' +
         '<label class="field"><span>' + T("Tool", "เครื่องมือ") + tag(tplProvider) + '</span><select name="provider"' + (tplProvider ? "" : ' data-draft="provider-' + type + '"') + ">" +
           opts(toolOptions, tplProvider || s.defaultProvider || "") + "</select></label>" +
+        // Agy's CLI account (agy-accounts.js fills it when AGY Swap has several).
+        (type === "managed" || type === "native" ? '<div class="agy-account" hidden></div>' : "") +
         '<label class="field"><span>' + T("Nickname (optional)", "ชื่อเรียก (ไม่บังคับ)") + tag(tpl) + '</span><input name="name" maxlength="100" data-draft="new-session-name" placeholder="' + T("Leave blank for a numbered name", "เว้นว่างไว้เพื่อใช้ชื่อพร้อมเลข") + '" autocomplete="off"' +
           (tpl ? ' value="' + esc(uniqueName(templateWords(tpl, s.settings?.language === "th").name, s.data?.sessions)) + '"' : "") + "></label>" +
         (type === "linked"

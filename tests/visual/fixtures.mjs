@@ -1017,6 +1017,7 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
       // Agent profiles (agent-profile.js): one profile per session, five built-in templates, Check.
       'agent.profile.get': (p) => agentProfile(p.sessionId),
       'agent.profile.set': (p) => { window.__profileSet = p; const x = SNAP.sessions.find((y) => y.id === p.sessionId); PROFILES[p.sessionId] = { ...agentProfile(p.sessionId), ...p, mcpServers: p.mcpServers || [], tools: p.tools || { allow: [], deny: [] }, auth: p.auth && p.auth.mode === 'apiKey' ? { mode: 'apiKey', secret: p.auth.secret } : { mode: 'subscription', secret: null } }; if (x) { x.role = p.role || undefined; x.hasProfile = true; x.authKey = p.auth && p.auth.mode === 'apiKey' ? p.auth.secret : undefined; } return agentProfile(p.sessionId); },
+      'agent.agyAccounts': () => window.__agyAccounts || { installed: false, accounts: [] },
       'agent.templates.list': () => TEMPLATES,
       'agent.templates.save': (p) => { const old = TEMPLATES.find((x) => !x.builtin && (x.id === p.id || (!p.id && x.name.toLowerCase() === String(p.name).toLowerCase()))); const t = { id: old ? old.id : 't-' + TEMPLATES.length, builtin: false, name: p.name, role: p.role || '', persona: p.persona || '', instructions: p.instructions || '', provider: p.provider || '', model: p.model || '', effort: p.effort || '', mcpServers: p.mcpServers || [], tools: p.tools || { allow: [], deny: [] }, source: p.source || (old && old.source) || '', updatedAt: Date.now() }; TEMPLATES = old ? TEMPLATES.map((x) => (x === old ? t : x)) : [...TEMPLATES, t]; return t; },
       // Agent library (agent-library.js): apply a template to a session (instructions add or replace), Keep mine.
@@ -1072,7 +1073,7 @@ export function initScript({ kind, theme, platform, view, boardPosts = 0, fullsc
       mcpServers: [{ name: 'github', transport: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-github'], env: [{ var: 'GITHUB_TOKEN', secret: 'GITHUB_TOKEN' }] }, { name: 'docs', transport: 'http', url: 'https://docs.example.com/mcp', bearerSecret: 'DOCS_TOKEN' }] } } : {};
     function agentProfile(id) {
       const x = SNAP.sessions.find((y) => y.id === id) || {};
-      const base = { role: '', persona: '', instructions: '', instructionsPrivate: false, template: '', tools: { allow: [], deny: [] }, mcpServers: [], mcpExclusive: false, auth: { mode: 'subscription', secret: null } };
+      const base = { role: '', persona: '', instructions: '', instructionsPrivate: false, template: '', tools: { allow: [], deny: [] }, mcpServers: [], mcpExclusive: false, auth: { mode: 'subscription', secret: null }, agyAccount: '' };
       const prof = { ...base, ...(PROFILES[id] || {}) };
       const keys = SECRETS.map((k) => k.keyName);
       const missing = [...new Set(prof.mcpServers.flatMap((sv) => [...(sv.env || []).map((e) => e.secret), sv.bearerSecret].filter(Boolean)))].filter((k) => !keys.includes(k));
