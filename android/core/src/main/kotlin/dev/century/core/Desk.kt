@@ -27,7 +27,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 
 /** Where the phone keeps what it has read, so it opens at once and works without a connection. */
@@ -260,7 +259,7 @@ class Desk(val relay: Relay, private val shelf: Shelf, parent: CoroutineScope, p
      * A post never allows anything ([Need.takes]), and a command is only ever run by [run].
      */
     suspend fun answer(need: Need, label: String, answer: Map<String, JsonElement>) {
-        if (!need.takes((answer["choice"] as? JsonPrimitive)?.contentOrNull)) throw OrderError("That computer is not connected.")
+        if (!need.takes(answer)) throw OrderError("That computer is not connected.")
         if (need.computer.isNotEmpty()) { order(need.computer, "prompt.answer", "promptId" to JsonPrimitive(need.id), *answer.toList().toTypedArray()); return }
         if (need.channelId.isEmpty()) throw OrderError("That computer is not connected.")
         say(need.spaceId, need.channelId, answerBody(need.id, label, answer, relay.me.name), kind = "note")

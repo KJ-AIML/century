@@ -64,10 +64,18 @@ data class Need(
     val canRun get() = spec.kind == "run" && computer.isNotEmpty()
     /**
      * Whether this answer may be given. What a post says can differ from what the computer asks, so without
-     * that computer only a plain question is answered; anything else can be read and turned down.
+     * that computer the whole answer has one of two shapes: "no" and nothing else, or answers to the
+     * questions that were shown. Free text could be typed into a terminal, so it never travels in a post.
      */
-    fun takes(choice: String?) = computer.isNotEmpty() || choice in NO || spec.kind == "question" && choice == null
+    fun takes(answer: Map<String, JsonElement>): Boolean {
+        if (computer.isNotEmpty()) return true
+        if (answer.keys == setOf("choice")) return (answer["choice"] as? JsonPrimitive)?.contentOrNull in NO
+        val asked = spec.questions.map { it.question }.toSet()
+        return spec.kind == "question" && asked.isNotEmpty() && "answers" in answer && answer.keys.all { it in PARTS } && answer.values.all { it is JsonObject && it.keys.all(asked::contains) }
+    }
+    fun takes(choice: String) = takes(mapOf("choice" to JsonPrimitive(choice)))
 }
+private val PARTS = setOf("answers", "selected", "other")
 /** The choices that allow nothing. */
 val NO = setOf("deny", "reject", "decline")
 

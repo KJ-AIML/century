@@ -8,6 +8,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
@@ -46,17 +47,24 @@ class SignInTest {
     }
 
     @Test fun aPostAloneAllowsNothing() = runBlocking {
-        fun need(kind: String, computer: String = "") = Need("n", Spec(kind = kind, title = "t"), "a", "A", 1, "s", "c", "m", computer)
-        for (kind in listOf("permission", "choice", "text", "setup", "run")) {
-            assertFalse(kind, need(kind).takes("allow")); assertFalse(kind, need(kind).takes("1")); assertFalse(kind, need(kind).takes(null))
-            assertTrue(kind, need(kind).takes("deny")); assertTrue(kind, need(kind, "mac").takes("allow"))
-        }
-        assertTrue(need("question").takes(null)); assertFalse(need("question").takes("allow"))
+        fun need(kind: String, computer: String = "", vararg asks: String) = Need("n", Spec(kind = kind, title = "t", questions = asks.map { Question(it) }), "a", "A", 1, "s", "c", "m", computer)
         val d = desk(Shelves(dir).of("a"))
-        val refused = runCatching { d.answer(need("permission"), "Allow", mapOf("choice" to JsonPrimitive("allow"))) }.exceptionOrNull()
-        assertTrue(refused is OrderError); assertTrue(d.state.value.kept.outbox.isEmpty())
-        d.answer(need("permission"), "Deny", mapOf("choice" to JsonPrimitive("deny")))
+        fun word(v: String) = JsonPrimitive(v)
+        fun to(q: String) = JsonObject(mapOf(q to word("yes")))
+        val bad = listOf("permission", "choice", "text", "setup", "run", "question").flatMap { k -> listOf(need(k), need(k, "", "Q?")).flatMap { n -> listOf(
+            mapOf("choice" to word("allow")), mapOf("choice" to word("1")), mapOf("text" to word("rm x")), emptyMap(), mapOf("choice" to word("deny"), "text" to word("y")),
+            mapOf("answers" to to("Q?"), "text" to word("y")), mapOf("answers" to to("Q?"), "choice" to word("allow")), mapOf("answers" to to("Other?")), mapOf("answers" to word("y")), mapOf("selected" to to("Q?")),
+        ).map { n to it } } }
+        for ((n, a) in bad) {
+            assertFalse("${n.spec} $a", n.takes(a))
+            assertTrue(runCatching { d.answer(n, "x", a) }.exceptionOrNull() is OrderError)
+        }
+        assertTrue(d.state.value.kept.outbox.isEmpty())
+        assertTrue(need("permission", "mac").takes("allow")); assertFalse(need("permission", "", "Q?").takes(mapOf("answers" to to("Q?"))))
+        d.answer(need("question", "", "Q?"), "yes", mapOf("answers" to to("Q?"), "other" to to("Q?")))
         assertEquals(1, d.state.value.kept.outbox.size)
+        d.answer(need("permission"), "Deny", mapOf("choice" to JsonPrimitive("deny")))
+        assertEquals(2, d.state.value.kept.outbox.size)
         d.close()
     }
 }
