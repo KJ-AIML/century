@@ -74,9 +74,15 @@ fn the_board_leaves_out_folders_and_other_projects() {
     let ws = r.team.store().apply("workspace.create", json!({"name": "Private", "path": other})).unwrap();
     r.team.store().apply("session.create", json!({"workspaceId": ws["id"], "name": "Secret agent", "provider": "Pi", "mode": "linked", "locator": "Pi"})).unwrap();
     let id = r.command("echo hi");
+    let suggest = |ws: &str, fact: &str| r.team.store().test_execute(
+        "INSERT INTO memory_suggestions(id,workspace_id,task_id,message_id,session_id,agent,fact,ref,replaces,created_at) VALUES(?2,?1,?3,'m',?4,'Loki',?2,'','',1)",
+        &[ws, fact, &r.task, &r.agent]);
+    suggest(&r.ws, "Ask first");
+    suggest(ws["id"].as_str().unwrap(), "Private fact");
     let board = r.ask("board", json!({})).unwrap();
     let text = board.to_string();
     assert!(!text.contains("Secret agent") && !text.contains("Private"), "{text}");
+    assert_eq!(board["memory"], json!([{"id": "Ask first", "workspaceId": r.ws, "sessionId": r.agent, "agent": "Loki", "fact": "Ask first", "ref": "", "replaces": "", "createdAt": 1}]));
     // The one folder in it is the one the command runs in: the owner approves command and folder together.
     let mut rest = board.clone();
     let cwd = rest["prompts"][0]["spec"]["run"].as_object_mut().unwrap().remove("cwd").unwrap();

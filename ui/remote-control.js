@@ -20,6 +20,7 @@ export function orderText({ op, name = "", times = 1 }) {
   const a = name || L("an agent", "เอเจนต์"), r = name ? `“${name}”` : L("a request", "คำขอ"), p = name || L("a project", "โปรเจกต์");
   const text = {
     "agent.create": () => L(`Added an agent to ${p}`, `เพิ่มเอเจนต์ใน ${p}`),
+    "agent.join": () => L(`Added ${a} to a channel`, `เพิ่ม ${a} เข้าห้อง`),
     "agent.start": () => L(`Started ${a}`, `เริ่ม ${a}`),
     "agent.stop": () => L(`Ended ${a}`, `จบ ${a}`),
     "agent.model": () => L(`Changed the model of ${a}`, `เปลี่ยนโมเดลของ ${a}`),

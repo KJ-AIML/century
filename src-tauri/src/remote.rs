@@ -56,8 +56,9 @@ struct Action(&'static str, &'static str, &'static [&'static str], bool, &'stati
 const MEMORY: &[&str] = &["workspaceId", "spaceId", "exists", "notes", "max"];
 
 const ACTIONS: &[Action] = &[
-    Action("board", "", &[], false, &["computer", "platform", "version", "spaces", "agents", "on", "prompts", "night", "tools"]),
+    Action("board", "", &[], false, &["computer", "platform", "version", "spaces", "agents", "on", "prompts", "night", "memory", "tools"]),
     Action("agent.create", "", &["workspaceId", "name", "provider", "mode", "taskId", "model", "effort", "worktree", "firstMessage"], true, SESSION),
+    Action("agent.join", "desktop.spaceJoinChannel", &["spaceId", "channelId", "sessionId"], true, &[]),
     Action("agent.start", "session.reopen", &["sessionId"], true, SESSION),
     Action("agent.stop", "", &["sessionId"], true, &[]),
     Action("agent.model", "session.configure", &["sessionId", "model", "effort", "restart"], true, SESSION),

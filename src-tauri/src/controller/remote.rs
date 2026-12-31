@@ -19,6 +19,8 @@ const SHIFT: &[&str] = &["workspaceId", "keep", "usd", "startMin", "endMin", "ni
 const NIGHT_CARD: &[&str] = &["workspaceId", "taskId", "sessionId", "picked", "state", "note", "sentAt", "doneAt", "spaceId", "threadId", "title", "name", "answer"];
 const ROUTINE: &[&str] = &["id", "workspaceId", "sessionId", "taskId", "title", "body", "days", "atMin", "onlyNew", "enabled", "offReason", "fails", "lastDue", "runs"];
 
+const SUGGESTION: &[&str] = &["id", "workspaceId", "sessionId", "agent", "fact", "ref", "replaces", "createdAt"];
+
 /// Only these fields leave the computer: no folders, no keys, nothing added to the board later.
 pub(crate) fn only(row: &Value, keys: &[&str]) -> Value {
     let mut out = Map::new();
@@ -69,6 +71,7 @@ impl Controller {
             "computer": data["thisDevice"], "platform": data["thisPlatform"], "version": data["appVersion"],
             "spaces": spaces.as_array().into_iter().flatten().map(|s| only(s, &["localId", "spaceId", "name", "workspaceId"])).collect::<Vec<_>>(),
             "agents": agents, "on": on, "night": night,
+            "memory": rows(&data["memory"], &|r| here(&r["workspaceId"]) && r["state"] == "open", SUGGESTION),
             "prompts": data["prompts"].as_array().into_iter().flatten().filter(|r| mine(r)).map(prompt_shown).collect::<Vec<_>>(),
             "tools": rows(&data["installedTools"], &|_| true, &["provider", "installed", "supportsManaged"]),
         }))
