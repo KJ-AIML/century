@@ -243,14 +243,11 @@ class Desk(val relay: Relay, private val shelf: Shelf, parent: CoroutineScope, p
 
     /** What the owner writes in a channel: it goes to whom it names, or as the channel's setting says. */
     fun write(space: String, channel: String, text: String, agents: List<Hearer>, quoted: Message? = null, files: List<Attachment> = emptyList()): Job {
-        // An agent's question gets its answer.
-        if (quoted?.kind == "question" && quoted.sessionId != null) return say(space, channel, text, replyTo = quoted.id, kind = "reply", files = files)
         val turns = _state.value.kept.details[space]?.channels?.firstOrNull { it.id == channel }?.turns
-        val to = reach(text, agents, turns, quoted)
-        // A quote wakes nobody, and computers refuse one with a line for its receivers (store/quotes.rs). So a
-        // reply that is for someone is a post of its own that starts with what it is about.
-        if (quoted != null && to is Reach.Nobody) return say(space, channel, text, quoteOf = quoted.id, kind = "note", files = files)
-        return say(space, channel, routed(text, to, agents, quoted), kind = "question", files = files)
+        val to = reach(text, agents, turns, quoted); val asker = asker(quoted, agents)
+        // The answer to a question names who asked: computers keep it that way and compare it with the relay's.
+        if (asker != null && to is Reach.Only && to.ids == listOf(asker)) return say(space, channel, text, recipient = asker, replyTo = quoted!!.id, kind = "reply", files = files)
+        return say(space, channel, routed(text, to, quoted), kind = "question", files = files)
     }
     /** Picks who takes a post nobody was woken for. Nobody in [to]: everyone. */
     fun choose(space: String, channel: String, post: String, to: List<Hearer>): Job = say(space, channel, choiceBody(post, to))
@@ -272,6 +269,10 @@ class Desk(val relay: Relay, private val shelf: Shelf, parent: CoroutineScope, p
             }
         }
     }
+
+    /** The agents in this channel, ID to name. Null: the relay did not say. */
+    suspend fun inside(space: String, channel: String): Map<String, String>? =
+        members(space, channel).takeIf { it.isNotEmpty() }?.flatMap { d -> d.agents.filter { it.inChannel } }?.associate { it.id to it.name }
 
     suspend fun members(space: String, channel: String): List<MemberDevice> =
         tried { json.decodeFromJsonElement<Members>(relay.send(space, "channels/$channel/members", "GET")) }?.devices.orEmpty()

@@ -107,8 +107,7 @@ class ShareActivity : Window() {
                 val up = files.map { g -> sent.getOrPut(ch.id + g.uri) { upload(app, desk, d.space.id, ch.id, g) } }
                 val words = if (kind == "post") text.trim() else text.trim() + "\n\n" + made
                 if (person != null) tell(desk, s, person, d.space.id, ch.id, words, up) else {
-                    val room = desk.members(d.space.id, ch.id).flatMap { m -> m.agents.filter { it.inChannel }.map { it.id } }.toSet().takeIf { it.isNotEmpty() }
-                    desk.write(d.space.id, ch.id, words, hearers(here, room), files = up).join()
+                    desk.write(d.space.id, ch.id, words, hearers(here, desk.inside(d.space.id, ch.id)), files = up).join()
                 }
             }
             val waits = desk.state.value.kept.outbox.any { it.channelId == ch.id }

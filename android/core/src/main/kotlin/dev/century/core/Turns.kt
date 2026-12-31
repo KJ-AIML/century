@@ -32,15 +32,18 @@ fun routeOf(body: String): Route? = lastLine(body, ROUTE)?.takeIf { it["to"] is 
 fun choiceOf(body: String): Choice? = lastLine(body, TURN)?.takeIf { ID.matches(it.str("id")) }
     ?.let { Choice(it.str("id"), it.ids("to"), (it["everyone"] as? JsonPrimitive)?.booleanOrNull == true, it.str("owner")) }
 
-/** An agent a post can go to. */
-data class Hearer(val id: String, val name: String, val onCall: Boolean = true, val inChannel: Boolean = true)
+/** An agent a post can go to. [inChannel] is null while the relay has not said who is in the channel. */
+data class Hearer(val id: String, val name: String, val onCall: Boolean = true, val inChannel: Boolean? = true)
 
-/** Who hears a post, known before it is sent. [by] is why, in the words the computers use. */
+/** What fits in one post: a computer refuses more than 32,768 characters, and the lines of a program need some. */
+const val LONGEST = 30_000
+
+/** Who hears a post, known before it is sent. [by] is why, in the words the computers use; `away` are agents it names that are not in the channel. */
 sealed interface Reach {
     data object Everyone : Reach
-    data class Only(val ids: List<String>, val by: String) : Reach
+    data class Only(val ids: List<String>, val by: String, val away: List<String> = emptyList()) : Reach
     /** `ask`: the owner can still pick someone under the post. `mentions`: the channel only answers to names. */
-    data class Nobody(val by: String) : Reach
+    data class Nobody(val by: String, val away: List<String> = emptyList()) : Reach
 }
 
 /** The agents a text names, as the computers read it (collaboration.rs `mentioned`): not in code, longest name first. */
@@ -58,28 +61,41 @@ private fun named(text: String, agents: List<Hearer>): Pair<List<String>, Boolea
     return ids.toList() to everyone
 }
 
+/** The agent whose question [quoted] is, when a plain reply is its answer. */
+fun asker(quoted: Message?, agents: List<Hearer>): String? =
+    quoted?.takeIf { it.kind == "question" && it.recipientId == null }?.sessionId?.takeIf { id -> agents.any { it.id == id && it.inChannel != false } }
+
 /** Who a new post of the owner reaches. [quoted] is the post it answers to. */
 fun reach(text: String, agents: List<Hearer>, turns: Turns?, quoted: Message? = null): Reach {
     val (ids, everyone) = named(text, agents)
     if (everyone) return Reach.Everyone
-    if (ids.isNotEmpty()) return Reach.Only(ids, "mention")
+    val here = agents.filter { it.inChannel != false }
+    val (inside, outside) = ids.partition { id -> here.any { it.id == id } }
+    val away = (agents.filter { it.id in outside }.map { it.name } - agents.filter { it.id in inside }.map { it.name }.toSet()).distinct()
+    // A question is answered to who asked it, also when the answer names someone else.
+    if (inside.isNotEmpty()) return Reach.Only((inside + listOfNotNull(asker(quoted, agents))).distinct(), "mention", away)
+    if (away.isNotEmpty() && asker(quoted, agents) == null) return Reach.Nobody("ask", away)
     // Answering an agent's post is talking to that agent.
-    quoted?.sessionId?.let { return Reach.Only(listOf(it), "mention") }
-    val here = agents.filter { it.inChannel }
+    quoted?.sessionId?.let { by -> return if (here.any { it.id == by }) Reach.Only(listOf(by), "mention", away) else Reach.Nobody("ask", listOf(quoted.author.substringBefore(" · "))) }
     return when (turns?.mode ?: "routed") {
         "mentions" -> Reach.Nobody("mentions")
         "open" -> Reach.Everyone
         "pipeline" -> turns?.pipeline?.firstOrNull { id -> here.any { it.id == id } }?.let { Reach.Only(listOf(it), "pipeline") } ?: Reach.Everyone
-        else -> (here.singleOrNull() ?: here.singleOrNull { it.onCall })?.let { Reach.Only(listOf(it.id), "single") } ?: Reach.Nobody("ask")
+        // Not guessed while it is unknown who is here.
+        else -> here.takeIf { l -> l.all { it.inChannel == true } }?.let { l -> l.singleOrNull() ?: l.singleOrNull { it.onCall } }?.let { Reach.Only(listOf(it.id), "single") } ?: Reach.Nobody("ask")
     }
 }
 
-/** The post with its line. One that names agents, or everyone, needs none: every computer reads the names. */
-fun routed(text: String, reach: Reach, agents: List<Hearer>, quoted: Message? = null): String {
+/**
+ * The post with its line, which names agents by their IDs: a computer that does not know a name would wake
+ * everyone. Only a post for everyone has no line. What it answers to is a short excerpt and never a quote:
+ * a quote wakes nobody, and a computer refuses one it finds wrong, which stops the channel there.
+ */
+fun routed(text: String, reach: Reach, quoted: Message? = null): String {
     val said = quoted?.let { "> ${excerpt(it)}\n\n" }.orEmpty() + text.trimEnd()
     val (to, by) = when (reach) {
-        Reach.Everyone -> if (quoted != null) agents.filter { it.inChannel }.map { it.id } to "mention" else return said
-        is Reach.Only -> if (reach.by == "mention" && quoted == null) return said else reach.ids to reach.by
+        Reach.Everyone -> return said
+        is Reach.Only -> reach.ids to reach.by
         is Reach.Nobody -> emptyList<String>() to reach.by
     }
     val line = mapOf("v" to JsonPrimitive(1), "to" to JsonArray(to.map(::JsonPrimitive)), "by" to JsonPrimitive(by)) + if (by == "pipeline") mapOf("hop" to JsonPrimitive(0)) else emptyMap()

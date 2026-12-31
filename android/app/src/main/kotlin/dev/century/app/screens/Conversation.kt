@@ -153,9 +153,10 @@ private fun rows(posts: List<Message>, waiting: List<Pending>, needs: Map<String
     val draft = remember(id) { drafts.getOrPut(id) { Draft() } }
     var chosen by remember { mutableStateOf<Message?>(null) }
     // Who is in this channel, not only in its Space. Until the relay says so, everyone in the Space.
-    val members by produceState<Set<String>?>(null, id, s.kept.details[space]?.devices) { desk.members(space, id).flatMap { m -> m.agents.filter { it.inChannel }.map { it.id } }.toSet().takeIf { it.isNotEmpty() }?.let { value = it } }
+    val members by produceState<Map<String, String>?>(null, id, s.kept.details[space]?.devices) { desk.inside(space, id)?.let { value = it } }
     val hearers = remember(here, members) { hearers(here, members) }
-    val chosenFor = remember(thread, s.kept.outbox) { (thread?.choices.orEmpty() + s.kept.outbox.mapNotNull { choiceOf(it.post.body) }).associateBy { it.id } }
+    val waiting = remember(s.kept.outbox) { s.kept.outbox.filter { it.error.isEmpty() }.mapNotNull { choiceOf(it.post.body) } }
+    val chosenFor = remember(thread, waiting) { (thread?.choices.orEmpty() + waiting).associateBy { it.id } }
     LaunchedEffect(id) { desk.pull(space, id) }
     // Seen when its newest post is on the screen.
     LaunchedEffect(thread?.seq, scroll.firstVisibleItemIndex == 0) { if (scroll.firstVisibleItemIndex == 0) desk.seen(id) }
@@ -176,7 +177,7 @@ private fun rows(posts: List<Message>, waiting: List<Pending>, needs: Map<String
         else LazyColumn(Modifier.weight(1f).fillMaxWidth(), scroll, PaddingValues(16.dp, 8.dp), reverseLayout = true) {
             items(list, { it.key }, { it::class }) { r -> when (r) {
                 is Row.Day -> Txt(date(r.at), Type.tiny, c.fgMuted, Modifier.fillMaxWidth().padding(vertical = 12.dp), align = androidx.compose.ui.text.style.TextAlign.Center)
-                is Row.Post -> Pulled({ draft.reply = r.m }) { Post(space, id, r, thread.shown, hearers, chosenFor[r.m.id]) { chosen = r.m } }
+                is Row.Post -> Pulled({ draft.reply = r.m }) { Post(space, id, r, thread.shown, hearers, chosenFor[r.m.id], waiting.any { it.id == r.m.id }) { chosen = r.m } }
                 is Row.Mine -> Waiting(r.p)
             } }
             if (thread.older) item { Txt(tr("Reading older posts", "กำลังอ่านข้อความเก่า"), Type.small, c.fgMuted, Modifier.fillMaxWidth().padding(16.dp), align = androidx.compose.ui.text.style.TextAlign.Center) }
@@ -197,7 +198,7 @@ private fun rows(posts: List<Message>, waiting: List<Pending>, needs: Map<String
     }
 }
 
-@Composable private fun Post(space: String, channel: String, r: Row.Post, all: List<Message>, agents: List<Hearer>, choice: Choice?, onHold: () -> Unit) {
+@Composable private fun Post(space: String, channel: String, r: Row.Post, all: List<Message>, agents: List<Hearer>, choice: Choice?, going: Boolean, onHold: () -> Unit) {
     val m = r.m; val nav = nav
     val request = marker(m.body) as? Marker.Request
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).combinedClickable(onLongClick = onHold, onLongClickLabel = tr("More", "เพิ่มเติม"), onClick = {}).padding(top = if (r.head) 12.dp else 2.dp, bottom = 2.dp), Arrangement.spacedBy(12.dp)) {
@@ -214,7 +215,7 @@ private fun rows(posts: List<Message>, waiting: List<Pending>, needs: Map<String
             val text = remember(m.body) { shownBody(m.body) }
             if (request == null && text.isNotBlank()) Rich(text)
             m.attachments.forEach { Attached(space, channel, it) }
-            if (m.sessionId == null && routeOf(m.body)?.by == "ask") Taker(space, channel, m, all, agents, choice)
+            if (m.sessionId == null && routeOf(m.body)?.by == "ask") Taker(space, channel, m, all, agents, choice, going)
             if (request != null) {
                 val need = r.need ?: Need(request.id, request.spec, m.sessionId.orEmpty(), m.author, m.createdAt, space, channel, m.id)
                 val open = r.need != null && r.done == null
@@ -233,15 +234,17 @@ private fun rows(posts: List<Message>, waiting: List<Pending>, needs: Map<String
 }
 
 /** Under a post that named no one: who should take it, or who was asked to. */
-@Composable private fun Taker(space: String, channel: String, m: Message, all: List<Message>, agents: List<Hearer>, choice: Choice?) {
+@Composable private fun Taker(space: String, channel: String, m: Message, all: List<Message>, agents: List<Hearer>, choice: Choice?, going: Boolean) {
     val desk = desk
     if (choice != null) {
+        // Not asked yet: it still has to reach the relay.
+        if (going) { Txt(if (state.offline) tr("Your choice is not sent. It goes by itself when you are back online.", "ยังไม่ได้ส่งคนที่เลือก จะส่งเองเมื่อมีเน็ต") else tr("Sending", "กำลังส่ง"), Type.small, c.fgMuted); return }
         val names = choice.to.mapNotNull { id -> agents.firstOrNull { it.id == id }?.let { plainName(it.name) } }
         if (choice.everyone) Txt(tr("Asked everyone", "ขอให้ทุกคนรับเรื่องนี้"), Type.small, c.fgMuted)
         else if (names.isNotEmpty()) Txt(tr("Asked ${names.joinToString()}", "ขอให้ ${names.joinToString()} รับเรื่องนี้"), Type.small, c.fgMuted)
         return
     }
-    val here = agents.filter { it.inChannel }.sortedByDescending { it.onCall }
+    val here = agents.filter { it.inChannel != false }.sortedByDescending { it.onCall }
     if (here.isEmpty() || all.any { it.sessionId != null && it.replyTo == m.id }) return
     var more by remember { mutableStateOf(false) }
     Txt(tr("Who should take this?", "ใครควรรับเรื่องนี้?"), Type.small, c.fgMuted, Modifier.padding(top = 6.dp, bottom = 2.dp))
@@ -254,8 +257,11 @@ private fun rows(posts: List<Message>, waiting: List<Pending>, needs: Map<String
     }
 }
 
-/** The agents of a Space as the rules for posts see them. */
-fun hearers(here: List<Who>, inChannel: Set<String>?) = here.map { Hearer(it.id, it.name, it.mood != Mood.Off, inChannel == null || it.id in inChannel) }
+private fun notHere(names: List<String>) = names.joinToString { plainName(it) }.let { tr("$it is not in this channel", "$it ไม่ได้อยู่ในห้องนี้") }
+
+/** The agents of a Space as the rules for posts see them. One whose computer is in the channel but does not report to the Space counts too. */
+fun hearers(here: List<Who>, inChannel: Map<String, String>?) = here.map { Hearer(it.id, it.name, it.mood != Mood.Off, inChannel?.let { l -> it.id in l }) } +
+    inChannel.orEmpty().filterKeys { id -> here.none { it.id == id } }.map { (id, name) -> Hearer(id, name, onCall = false) }
 
 @Composable private fun Waiting(p: Pending) = Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(12.dp)) {
     val desk = desk
@@ -308,6 +314,10 @@ private fun decode(bytes: ByteArray, side: Int): ImageBitmap? {
     }
     val typed = draft.text
     val keys = remember { FocusRequester() }
+    // Picking a post to answer goes straight to typing, once the sheet it was picked in is gone.
+    val front = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    var answering by remember { mutableStateOf(draft.reply?.id) }
+    LaunchedEffect(draft.reply?.id, front) { if (front && draft.reply?.id != answering) { answering = draft.reply?.id; if (answering != null) keys.requestFocus() } }
     val word = remember(typed) { if (typed.selection.collapsed) Regex("(?:^|[^\\w@])@([\\p{L}\\p{M}\\p{N}_-]*)$").find(typed.text.take(typed.selection.start))?.groupValues?.get(1) else null }
     val people = if (word == null) emptyList() else here.filter { plainName(it.name).startsWith(word, true) }.sortedBy { it.mood == Mood.Off }
     val everyone = word != null && here.size > 1 && "everyone".startsWith(word, true)
@@ -324,19 +334,20 @@ private fun decode(bytes: ByteArray, side: Int): ImageBitmap? {
         }
         // Said before it is sent: who gets a turn from it.
         if (typed.text.isNotBlank() && people.isEmpty() && !everyone) {
-            val far = remember(typed.text, here, draft.reply) { to(typed.text) }
+            val far = to(typed.text)
             fun name(id: String) = here.firstOrNull { it.id == id }?.let { plainName(it.name) } ?: draft.reply?.takeIf { it.sessionId == id }?.let { plainName(it.author) }
             Row(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 Ico(when (far) { is Reach.Only -> "at"; Reach.Everyone -> "people"; is Reach.Nobody -> "info" }, 16.dp, c.fgSoft)
                 Txt(when (far) {
-                    is Reach.Only -> far.ids.mapNotNull(::name).let { n -> if (n.isEmpty()) tr("To 1 agent", "ถึงเอเจนต์ 1 ตัว") else tr("To ${n.joinToString()}", "ถึง ${n.joinToString()}") }
+                    is Reach.Only -> far.ids.mapNotNull(::name).let { n -> if (n.isEmpty()) tr("To 1 agent", "ถึงเอเจนต์ 1 ตัว") else tr("To ${n.joinToString()}", "ถึง ${n.joinToString()}") } + if (far.away.isEmpty()) "" else " · " + notHere(far.away)
                     Reach.Everyone -> tr("To everyone in this channel", "ถึงทุกคนในห้อง")
-                    is Reach.Nobody -> tr("Nobody is tagged. It wakes no agent.", "ยังไม่ได้แท็กใคร ส่งแล้วยังไม่ปลุกเอเจนต์")
+                    is Reach.Nobody -> if (far.away.isNotEmpty()) notHere(far.away) else tr("Nobody is tagged. It wakes no agent.", "ยังไม่ได้แท็กใคร ส่งแล้วยังไม่ปลุกเอเจนต์")
                 }, Type.small, c.fgSoft, Modifier.weight(1f), 2)
             }
         }
         val shape = RoundedCornerShape(14.dp)
-        val ready = (typed.text.isNotBlank() || draft.files.isNotEmpty()) && draft.sending == 0
+        val ready = (typed.text.isNotBlank() || draft.files.isNotEmpty()) && draft.sending == 0 && typed.text.length <= LONGEST
+        if (typed.text.length > LONGEST) Note(tr("This is too long for one message. Send it as a file.", "ยาวเกินหนึ่งข้อความ ส่งเป็นไฟล์แทน"), "alert", c.dangerFg)
         Row(Modifier.fillMaxWidth().clip(shape).background(c.bgInput).border(1.dp, c.borderInput, shape).padding(end = 4.dp), verticalAlignment = Alignment.Bottom) {
             BasicTextField(typed, { draft.text = it }, Modifier.weight(1f).focusRequester(keys).padding(start = 16.dp, top = 13.dp, bottom = 13.dp), textStyle = Type.body.copy(color = c.fgDefault), cursorBrush = SolidColor(c.accentFg), maxLines = 6,
                 keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences)) { inner -> Box { if (typed.text.isEmpty()) Txt(tr("Message #$name", "ข้อความถึง #$name"), color = c.fgMuted, max = 1); inner() } }
