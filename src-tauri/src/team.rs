@@ -19,6 +19,7 @@ pub(crate) struct Team {
     enrollment: Mutex<()>,
     node: OnceLock<PathBuf>,
     sync: crate::space_sync::Engine,
+    remote: crate::remote::Links,
 }
 
 impl Team {
@@ -30,6 +31,7 @@ impl Team {
             enrollment: Mutex::default(),
             node: OnceLock::new(),
             sync: crate::space_sync::Engine::default(),
+            remote: crate::remote::Links::default(),
         });
         // W3 perf: one loop for Space presence, "what changed" and room syncs (space_sync.rs).
         // It runs from the app itself (not from whichever view is open), so a device on Local,
@@ -41,6 +43,10 @@ impl Team {
 
     pub(crate) fn sync_engine(&self) -> &crate::space_sync::Engine {
         &self.sync
+    }
+
+    pub(crate) fn remote(&self) -> &crate::remote::Links {
+        &self.remote
     }
 
     pub(crate) fn is_stopping(&self) -> bool {
@@ -56,6 +62,7 @@ impl Team {
             enrollment: Mutex::default(),
             node: OnceLock::new(),
             sync: crate::space_sync::Engine::default(),
+            remote: crate::remote::Links::default(),
         }
     }
 

@@ -9,6 +9,7 @@ use conversations::Start;
 mod models;
 mod profiles;
 mod night;
+mod remote;
 mod oncall_wake;
 mod prompt_watch;
 mod review;

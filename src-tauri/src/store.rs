@@ -50,6 +50,7 @@ mod space_channels;
 mod space_rejoin;
 mod space_move;
 mod night;
+mod remote;
 mod stop_line;
 mod colab;
 mod colab_ask;
@@ -260,6 +261,7 @@ impl Store {
         colab::initialize(&tx)?;
         colab_ask::initialize(&tx)?;
         night::initialize(&tx)?;
+        remote::initialize(&tx)?;
         card_transfer::initialize(&tx)?;
         memory::initialize(&tx)?;
         turns::initialize(&tx)?;
@@ -325,7 +327,7 @@ impl Store {
         }
         let behavior = match op {
             "task.steps" | "peer.steps" => TransactionBehavior::Deferred,
-            "snapshot" | "workspace.get" | "session.get" | "session.logs" | "session.log" | "message.read"
+            "remote.get" | "remote.scope" | "remote.check" | "snapshot" | "workspace.get" | "session.get" | "session.logs" | "session.log" | "message.read"
             | "session.inbox" | "task.get" | "task.thread" | "task.context" | "request.get"
             | "task.members" | "session.tasks" | "insights.read" | "search.query" | "search.agent" => TransactionBehavior::Deferred,
             op if agent_profiles::read_only(op) || agent_autostart::read_only(op) || agent_prompts::read_only(op)
@@ -357,6 +359,7 @@ impl Store {
             op if conversations::is_op(op) => conversations::op(&tx, op, p)?,
             op if away::is_op(op) => away::op(&tx, op, p)?,
             op if night::is_op(op) => night::op(&tx, op, p)?,
+            op if op.starts_with("remote.") => remote::op(&tx, op, p)?,
             op if stop_line::is_op(op) => stop_line::op(&tx, op, p)?,
             op if colab::is_op(op) => colab::op(&tx, op, p)?,
             op if swaps::is_op(op) => swaps::op(&tx, op, p)?,

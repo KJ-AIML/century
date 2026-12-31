@@ -5,8 +5,10 @@
 //! presses Done.
 //!
 //! What keeps this safe:
-//! - Nothing here starts a command. Only the window does (`run.start`, controller/run_requests.rs),
-//!   on the computer the agent runs on. An answer from another device can only decline.
+//! - Nothing here starts a command. Only the owner does (`run.start`, controller/run_requests.rs), on
+//!   the computer the agent runs on: in its window, or from another of the owner's devices once the
+//!   owner turned that on there (crate::remote), which has to send back the command it showed. An
+//!   answer that comes as a post in the conversation can only decline.
 //! - The command is stored when the request is made and never changes, so what the owner read is
 //!   what runs. It may hold no hidden or control characters, and no keys (it is posted in the
 //!   conversation).

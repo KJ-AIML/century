@@ -2662,7 +2662,8 @@ export class SpaceHub extends DurableObject<Env> {
 
   /** The Worker linked these rooms (CenturyRoom.linkHub) and passes on their state. */
   async noteRooms(rows: Array<{ roomId: string; seq: number; rev: number }>): Promise<void> {
-    for (const r of rows) this.roomChangedSync(r.roomId, r.seq, r.rev);
+    // A new channel's first posts can come before its room is linked.
+    for (const r of rows) await this.roomChanged(r.roomId, r.seq, r.rev);
   }
 
   /** A linked channel room reports a new message or a member change. */

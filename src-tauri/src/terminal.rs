@@ -575,6 +575,20 @@ impl Terminals {
             .collect()
     }
 
+    /// What the terminal for `key` shows now, for the owner's other devices (crate::remote): the
+    /// visible rows as text. `at` moves with every output, so an unchanged screen is not sent again.
+    pub(super) fn look(&self, key: &str) -> Option<Value> {
+        let (id, card) = self.0.lock().unwrap().by_id.iter().find(|(_, c)| c.task == key).map(|(id, c)| (id.clone(), c.clone()))?;
+        let out = card.output.lock().unwrap();
+        let (row, col) = out.screen.cursor();
+        let (cols, rows) = out.screen.size();
+        Some(json!({
+            "at": format!("{id}-{}-{cols}x{rows}-{}", out.end, out.eof),
+            "lines": out.screen.lines(), "row": row, "col": col, "cols": cols, "rows": rows,
+            "live": !out.eof, "exit": out.exit,
+        }))
+    }
+
     /// Types `data` into the running terminal for `key` (an answer chosen in Century).
     pub(super) fn send_keys(&self, key: &str, data: &str) -> Result<(), String> {
         let card = {
